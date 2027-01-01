@@ -9,7 +9,7 @@ REAL="$(cd "$HERE/../.." && pwd -P)"
 TREE="${1:-$REAL}"
 LIST="$TREE/scripts/models/supported-models.json"
 LANES="$TREE/scripts/lanes/lanes.json"
-CRITICS="$TREE/scripts/cr/critics.json"
+CRITICS="$TREE/scripts/handover/critics.json"
 ROUTING="$TREE/scripts/lanes/routing-table.json"
 READER_CJS="$REAL/scripts/lib/supported-models.cjs"
 PRICE_SCRIPT="$TREE/scripts/lanes/model-price.mjs"
@@ -92,7 +92,7 @@ out="$(jq -r '
 ' "$LIST" 2>&1)"
 report "schema" "$out"
 
-if reader_out="$(SUPPORTED_MODELS_FILE="$LIST" "$NODE_BIN" "$READER_CJS" list --aliases "$ROUTING" 2>&1)" && [ -n "$reader_out" ]; then
+if reader_out="$(SUPPORTED_MODELS_FILE="$LIST" "$NODE_BIN" "$READER_CJS" list 2>&1)" && [ -n "$reader_out" ]; then
   ok
 else
   bad "reader load: $reader_out"
@@ -173,15 +173,7 @@ out="$(jq -r --slurpfile sm "$LIST" '
 ' "$CRITICS" 2>&1)"
 report "critics.json" "$out"
 
-out="$(jq -r --slurpfile sm "$LIST" '
-  ($sm[0].models | map({(.id): .}) | add) as $map
-  | (.alias // {}) | to_entries[] | .key as $k | .value as $id
-  | ($map[$id]) as $hit
-  | if $hit == null then "alias \($k) targets unsupported model \($id)"
-    elif $hit.status != "current" then "alias \($k) targets non-current model \($id)"
-    elif $hit.lanes != null then "alias \($k) targets lane-restricted model \($id)"
-    else empty end
-' "$ROUTING" 2>&1)"
+out="$(jq -r 'if has("alias") then "holds its own short names (alias); they come from family_defaults" else empty end' "$ROUTING" 2>&1)"
 report "routing-table.json" "$out"
 
 if ! priced_ids="$(jq -r '.models[] | select(.priced != false) | .id' "$LIST" 2>&1)"; then
@@ -260,7 +252,7 @@ base="$tmp/base"
 for rel in \
   scripts/models/supported-models.json \
   scripts/lanes/lanes.json \
-  scripts/cr/critics.json \
+  scripts/handover/critics.json \
   scripts/lanes/routing-table.json \
   scripts/lanes/model-price.mjs \
   scripts/lanes/lib/model-prices.tsv \
@@ -275,7 +267,7 @@ mkdir -p "$base/docs" "$base/scripts/ci"
 printf 'Refers to scripts/models/supported-models.json\n' > "$base/docs/note.md"
 printf '^scripts/models/supported-models\\.json$\n' > "$base/scripts/ci/ci-trust-paths.txt"
 
-fresh() { rm -rf "$tmp/root" && cp -R "$base" "$tmp/root"; }
+fresh() { rm -rf "${tmp:?}/root" && cp -R "$base" "$tmp/root"; }
 edit() {
   if ! jq "$2" "$tmp/root/$1" > "$tmp/edit.json" || ! mv "$tmp/edit.json" "$tmp/root/$1"; then
     bad "fixture edit failed: $1"
@@ -293,7 +285,7 @@ accepts() {
 
 SM=scripts/models/supported-models.json
 LN=scripts/lanes/lanes.json
-CR=scripts/cr/critics.json
+CR=scripts/handover/critics.json
 RT=scripts/lanes/routing-table.json
 
 fresh
@@ -312,8 +304,8 @@ edit "$CR" '.claude_floor.model = "claude-fable-5-1"'
 rejects "R3d critics.json claude_floor with openrouter-only fable-5-1 fails" "lane-restricted model claude-fable-5-1"
 
 fresh
-edit "$RT" '.alias.opus = "claude-opus-5"'
-rejects "R3c routing-table.json alias targeting claude-opus-5 fails" "claude-opus-5"
+edit "$RT" '.alias.opus = "claude-opus-5-6"'
+rejects "R3c routing-table.json with its own short names fails" "holds its own short names"
 
 fresh
 edit "$SM" '.models |= map(select(.id != "gpt-6.1-terra"))'

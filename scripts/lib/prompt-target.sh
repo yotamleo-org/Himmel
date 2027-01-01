@@ -5,7 +5,6 @@ case "${BASH_SOURCE[0]}" in */*) _pt_dir="${BASH_SOURCE[0]%/*}" ;; *) _pt_dir=. 
 HERE="$(CDPATH='' cd -P -- "$_pt_dir" && pwd -P)" || exit 2
 ROOT="$(CDPATH='' cd -P -- "$HERE/../.." && pwd -P)" || exit 2
 RECORD="${PROMPT_TARGETS_FILE:-$ROOT/scripts/models/prompt-targets.json}"
-ALIASES="${PROMPT_TARGETS_ALIASES:-$ROOT/scripts/lanes/routing-table.json}"
 
 usage() {
     echo "usage: prompt-target.sh check --model <model> <file>... | prompt-target.sh read <file>" >&2
@@ -66,7 +65,7 @@ name() {
 }
 
 alias_id() {
-    jq -r --arg a "$1" '.alias[$a] | strings' "$ALIASES" 2>/dev/null
+    bash "$HERE/supported-models.sh" resolve --model "$1" 2>/dev/null
 }
 
 id_family_version() {
@@ -99,7 +98,7 @@ cmd_check() {
             case "$value" in
                 opus|sonnet|haiku|fable)
                     value="$(alias_id "$value")"
-                    [ -n "$value" ] || stop "cannot compare: $ALIASES gives no id for $model" ;;
+                    [ -n "$value" ] || stop "cannot compare: the model list gives no id for $model" ;;
             esac
             parsed="$(id_family_version "$value")" || stop "cannot compare: the version of $model cannot be read"
             read -r id family version <<< "$parsed"

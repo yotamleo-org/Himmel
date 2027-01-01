@@ -997,7 +997,7 @@ bad_out="$(GHSTATE="$W7/state" PATH="$W7/bin:$PATH" DRIFT_REGISTRY="$W7/bad.json
 if grepq "$bad_out" 'carried-upstreams class UNCHECKED'; then ok "malformed registry -> class UNCHECKED"; else bad "malformed registry not UNCHECKED; $bad_out"; fi
 if [ "$bad_rc" -eq 3 ]; then ok "malformed registry run exits 3 (incomplete, not a false 0)"; else bad "malformed registry rc=$bad_rc; expected 3"; fi
 empty_out="$(GHSTATE="$W7/state" PATH="$W7/bin:$PATH" DRIFT_REGISTRY=/dev/null DRIFT_KNOWN_MARKETPLACES=/dev/null DRIFT_MJSON="$empty_mjson" DRIFT_UPSTREAMS="$W7/empty_ups.json" bash "$SCRIPT" 2>&1)"
-if grepq "$empty_out" 'carried upstreams' && ! printf '%s' "$empty_out" | sed -n '/carried upstreams/,$p' | grep -Eq '^  [a-z].*: (CURRENT|BEHIND|UNCHECKED|unknown)'; then
+if grepq "$empty_out" 'carried upstreams' && ! grepq "$(sed -n '/carried upstreams/,$p' <<< "$empty_out")" -E '^  [a-z].*: (CURRENT|BEHIND|UNCHECKED|unknown)'; then
   ok "empty registry -> carried-upstreams section header only (no spurious entries/UNCHECKED)"
 else
   bad "empty registry emitted entries or parse error; $(printf '%s' "$empty_out" | sed -n '/carried upstreams/,$p')"
@@ -1032,7 +1032,7 @@ cat > "$W8/upstreams.json" <<'JSON'
 JSON
 printf '{"plugins":[]}' >"$W8/empty_mjson.json"
 printf '{}' >"$W8/empty_ups.json"
-NOTIMEOUT_PATH="$W8/bin:$W8/notimeout:/mingw64/bin:$HOME/.local/bin"
+NOTIMEOUT_PATH="$W8/bin:$W8/notimeout:$HOME/.local/bin"
 if PATH="$NOTIMEOUT_PATH" command -v timeout >/dev/null 2>&1; then
   bad "PATH-mask setup failed — 'timeout' still resolvable, fallback branch not actually exercised"
 else
@@ -1330,7 +1330,6 @@ for lit in 'scripts/machine-setup/installer-pins.sh NVM_TAG gh:nvm-sh/nvm' \
            'scripts/ci/gcp-runner-startup.sh RUNNER_VERSION gh:actions/runner' \
            'scripts/vm/ci-runner/guest-provision.sh RUNNER_VERSION gh:actions/runner' \
            'scripts/ci/gcp-runner-startup.sh BUN_VERSION gh:oven-sh/bun' \
-           'scripts/cloud/setup-env.sh GL_VER gh:gitleaks/gitleaks' \
            'scripts/observability/install-grafana.sh PROM_VER gh:prometheus/prometheus' \
            'scripts/observability/install-grafana.sh GRAF_VER gh:grafana/grafana'; do
   read -r lf lv lk <<< "$lit"

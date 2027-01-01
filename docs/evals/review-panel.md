@@ -111,7 +111,7 @@ python3 scripts/eval/review-page.py --panel --until 2026-12-06T05:00:00Z --min-f
 
 ## Before and after: the gpt-6.1-sol re-pin
 
-The panel's critic model is pinned in `scripts/cr/critics.json`. The ledger
+The panel's critic model is pinned in `scripts/handover/critics.json`. The ledger
 window covers three re-pins of the `codex` slug: gpt-5.6-sol → gpt-6-astra,
 → gpt-6-sol on 2026-09-23 (#1155), → gpt-6.1-sol on
 2026-09-29 (#1462). The last one is the cleanest comparison: the

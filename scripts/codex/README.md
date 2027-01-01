@@ -184,7 +184,7 @@ bash scripts/codex/dispatch-codex-exec.sh --worktree <worktree-path> [--reasonin
 
 The wrapper enforces these invariants:
 
-1. **Model follows the codex critic in `scripts/cr/critics.json`.**
+1. **Model follows the codex critic in `scripts/handover/critics.json`.**
    The registry is read with Node.js; only an unreadable file uses the named
    fallback (`gpt-6.2-sol`). Readable but invalid data refuses the dispatch.
    `CODEX_CRITICS_FILE` overrides the registry path for tests. A caller-named

@@ -6,9 +6,7 @@ import { makeFakeTelegram } from "./fake-telegram";
 import { ROWS } from "./rows";
 import { DIRECT, NEEDS_YOU, OPERATOR, makeWorld, type World } from "./world";
 
-const posix = process.platform !== "win32";
-
-describe.if(posix)("the harness against the real poller", () => {
+describe("the harness against the real poller", () => {
   let dir = "";
   let run = "";
   beforeAll(async () => {
@@ -43,7 +41,7 @@ async function drain(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<v
   while (!(await reader.read()).done);
 }
 
-test.if(posix)("HTTP: serve leaves nothing running after its parent is killed", async () => {
+test("HTTP: serve leaves nothing running after its parent is killed", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tg-e2e-orphan-"));
   const p = Bun.spawn(["/bin/sh", "-c", `"$0" "$@" & wait`, process.execPath, serve, "--record", join(dir, "calls.jsonl")], { stdout: "pipe", stderr: "ignore" });
   const out = p.stdout.getReader();
@@ -54,7 +52,7 @@ test.if(posix)("HTTP: serve leaves nothing running after its parent is killed", 
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe.if(posix)("sudo", () => {
+describe("sudo", () => {
   let seen: { installed: boolean; fromPoller: string[]; direct: { code: number; refused: number } };
   beforeAll(async () => {
     const p = Bun.spawn([process.execPath, join(import.meta.dir, "harness.ts"), "--sudo-shapes"], { stdout: "pipe", stderr: "inherit" });
@@ -249,7 +247,7 @@ test.each([["2.8", "MERGE-BLOCKED: e2e-2.8 rule"], ["2.9", "e2e-2.9 failure"]])(
   expect(await verdictOf(id, world("something else"))).not.toBe("pass");
 });
 
-test.if(posix)("HTTP: a .env in the checkout reaches no bun the rows start", async () => {
+test("HTTP: a .env in the checkout reaches no bun the rows start", async () => {
   const root = mkdtempSync(join(tmpdir(), "tg-e2e-checkout-"));
   const work = join(root, "work");
   for (const d of [work, join(root, "scripts", "telegram", "e2e")]) mkdirSync(d, { recursive: true });
@@ -263,7 +261,7 @@ test.if(posix)("HTTP: a .env in the checkout reaches no bun the rows start", asy
   rmSync(root, { recursive: true, force: true });
 });
 
-test.if(posix)("HTTP: a child the harness did not build is refused", async () => {
+test("HTTP: a child the harness did not build is refused", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tg-e2e-child-"));
   const p = Bun.spawn([process.execPath, "--no-env-file", join(import.meta.dir, "harness.ts"), "--child", "--rows", "none"], { env: { PATH: process.env.PATH!, HOME: dir, TMPDIR: dir, E2E_T3_DIR: dir }, stdin: new Blob([JSON.stringify({ dir })]), stdout: "ignore", stderr: "pipe" });
   expect(await new Response(p.stderr).text()).toContain("only the harness starts this");
@@ -301,7 +299,7 @@ test("the HTTP front records curl-shaped calls and takes only the made-up token"
   }
 });
 
-test.if(posix)("a relative --json path lands in the caller's folder and survives cleanup", async () => {
+test("a relative --json path lands in the caller's folder and survives cleanup", async () => {
   const caller = mkdtempSync(join(tmpdir(), "tg-e2e-reljson-"));
   try {
     const p = Bun.spawn([process.execPath, join(import.meta.dir, "harness.ts"), "--rows", "1.1", "--json", "rel.json"], { cwd: caller, stdout: "pipe", stderr: "pipe" });

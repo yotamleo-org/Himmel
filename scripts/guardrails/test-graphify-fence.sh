@@ -77,7 +77,7 @@ CLEAN_ENV="-u GRAPHIFY_SALUS_LOCAL_OK -u GRAPHIFY_CLIPPINGS_GLM_OK -u GRAPHIFY_L
 -u OLLAMA_BASE_URL -u OLLAMA_MODEL \
 -u CLAUDE_CODE_USE_BEDROCK -u CLAUDE_CODE_USE_VERTEX -u CLAUDE_CODE_USE_FOUNDRY \
 -u CLAUDE_CODE_USE_GATEWAY -u CLAUDE_CODE_USE_MANTLE -u CLAUDE_CODE_USE_ANTHROPIC_AWS \
--u CLAUDE_CODE_USE_COWORK_PLUGINS -u CLAUDE_CODE_USE_POWERSHELL_TOOL \
+-u CLAUDE_CODE_USE_COWORK_PLUGINS \
 -u DEEPSEEK_API_KEY -u ZAI_API_KEY -u DASHSCOPE_API_KEY -u OPENAI_API_KEY \
 -u ANTHROPIC_API_KEY -u GEMINI_API_KEY -u GOOGLE_API_KEY -u XAI_API_KEY \
 -u OPENROUTER_API_KEY -u NVIDIA_API_KEY -u BASH_ENV"
@@ -335,8 +335,6 @@ run_fence deny no "$HIMMEL" "himmel-code x claude(unknown gateway, no selector) 
     "graphify update $HIMMEL/scripts/thing.sh --backend claude" ANTHROPIC_BASE_URL=https://litellm.internal.example/v1
 run_fence allow no "$HIMMEL" "himmel-code x claude-cli(cowork-plugins flag) -> allow (feature flag, not a reroute)" \
     "graphify update $HIMMEL/scripts/thing.sh --backend claude-cli" CLAUDE_CODE_USE_COWORK_PLUGINS=1
-run_fence allow no "$HIMMEL" "himmel-code x claude-cli(powershell-tool flag) -> allow (feature flag, not a reroute)" \
-    "graphify update $HIMMEL/scripts/thing.sh --backend claude-cli" CLAUDE_CODE_USE_POWERSHELL_TOOL=1
 run_fence allow no "$HIMMEL" "himmel-code x deepseek(bedrock set) -> allow (backend ignores it)" \
     "graphify update $HIMMEL/scripts/thing.sh --backend deepseek" CLAUDE_CODE_USE_BEDROCK=1
 run_fence deny no "$HIMMEL" "salus x claude-cli(bedrock) -> hard deny (invariant)" \
@@ -356,8 +354,8 @@ for reroute in FOUNDRY GATEWAY MANTLE ANTHROPIC_AWS; do
     run_fence deny no "$HIMMEL" "luna x claude-cli, env CLAUDE_CODE_USE_$reroute=1 -> deny" \
         "env CLAUDE_CODE_USE_$reroute=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
 done
-run_fence allow no "$HIMMEL" "luna x claude-cli, command-local CLAUDE_CODE_USE_POWERSHELL_TOOL=1 is no reroute -> allow" \
-    "CLAUDE_CODE_USE_POWERSHELL_TOOL=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
+run_fence allow no "$HIMMEL" "luna x claude-cli, command-local CLAUDE_CODE_USE_COWORK_PLUGINS=1 is no reroute -> allow" \
+    "CLAUDE_CODE_USE_COWORK_PLUGINS=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
 run_fence deny no "$HIMMEL" "luna x claude, command-local ANTHROPIC_API_KEY=x -> deny" \
     "ANTHROPIC_API_KEY=sk-fake graphify update $LUNA/journal-2026.md --backend claude"
 run_fence deny no "$HIMMEL" "luna x claude, command-local ANTHROPIC_AUTH_TOKEN=x -> deny" \

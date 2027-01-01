@@ -27,6 +27,7 @@ cat > "$LANE_STUB" <<EOF
 exec "$STUB" "\$@"
 EOF
 chmod +x "$LANE_STUB"
+SCANNER=1; command -v gitleaks >/dev/null 2>&1 || { SCANNER=0; export PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH"; }
 
 write_note() {
     cat > "$1" <<'EOF'
@@ -132,16 +133,81 @@ if ! grep -Fq "$tok" "$NOTE" && grep -Fxq 'Sent [nonce] to the child.' "$NOTE"; 
 else
     fail "a retask token written by the model stayed in the note"
 fi
+write_note "$NOTE"; cp "$NOTE" "$SB/note.before"
+for report in "" '[{"Secret":'; do
+    env HOME="$SB" PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT="$report" CRYSTALLIZE_CLAUDE_BIN="$STUB" \
+        STUB_MODE=success CRYSTALLIZE_MARKER="$SB/marker" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>"$SB/err"
+    rc=$?
+    if [ "$rc" -eq 0 ] && [ ! -e "$SB/marker" ] && cmp -s "$NOTE" "$SB/note.before" && grep -q 'note untouched' "$SB/err"; then
+        pass "no model call when the secret scan fails (report: ${report:-none})"
+    else
+        fail "the model ran although the secret scan failed (report: ${report:-none})"
+    fi
+done
+mkdir -p "$SB/late"
+cat > "$SB/late/gitleaks" <<'SCAN'
+#!/bin/sh
+cat >/dev/null
+[ ! -e "$SCAN_UNTIL" ]
+SCAN
+cat > "$SB/late/rm" <<'RM'
+#!/bin/sh
+for f; do case "$f" in *.stamp.*) [ ! -s "$f" ] || cp "$f" "$LEFT" ;; esac; done
+exec /bin/rm "$@"
+RM
+chmod +x "$SB/late/gitleaks" "$SB/late/rm"
+rm -f "$SB/marker"
+env HOME="$SB" PATH="$SB/late:$PATH" SCAN_UNTIL="$SB/marker" LEFT="$SB/left.md" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
+    CRYSTALLIZE_MARKER="$SB/marker" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if [ -e "$SB/marker" ] && cmp -s "$NOTE" "$SB/note.before" && [ ! -e "$SB/left.md" ]; then
+    pass "a draft the last scan did not pass never lies in the vault"
+else
+    fail "a draft the last scan did not pass lay in the vault"
+fi
+if [ "$SCANNER" = 1 ]; then
+    cred="alice:example-$(printf 'pass%s' word)"
+    write_note "$NOTE"; printf '{"text":"Tried curl -u %s https://x.example now."}\n' "$cred" > "$TR"
+    env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Tried curl -u $cred https://x.example now." \
+        STUB_TRANSCRIPT_DUMP="$SB/seen.jsonl" \
+        CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+    if grep -Fxq 'Tried curl -u (removed by the secret scan) https://x.example now.' "$NOTE" && grep -q '^crystallized: true$' "$NOTE"; then
+        pass "a secret written by the model is replaced"
+    else
+        fail "a secret written by the model stayed in the note"
+    fi
+    if grep -Fq 'Tried curl -u (removed by the secret scan)' "$SB/seen.jsonl"; then
+        pass "the model reads a transcript without the secret"
+    else
+        fail "the model reads the secret"
+    fi
+    cat > "$SB/watch.sh" <<'WATCH'
+#!/usr/bin/env bash
+cp "$CRYSTALLIZE_NOTE" "$WATCH_DIR/before.md"
+printf '%s\n' "$@" > "$WATCH_DIR/asked.txt"
+"$WATCH_STUB" "$@"
+cp "$WATCH_NOTE" "$WATCH_DIR/live.md"
+WATCH
+    chmod +x "$SB/watch.sh"
+    write_note "$NOTE"; printf '> Said curl -u %s https://x.example\n' "$cred" >> "$NOTE"
+    env HOME="$SB" WATCH_DIR="$SB" WATCH_STUB="$STUB" WATCH_NOTE="$NOTE" CRYSTALLIZE_CLAUDE_BIN="$SB/watch.sh" STUB_MODE=success \
+        STUB_SUMMARY="Tried curl -u $cred https://y.example now." CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+    if [ -s "$SB/before.md" ] && ! grep -Fq "$cred" "$SB/before.md"; then pass "the model reads a note without the secret"; else fail "the model reads the secret in the note"; fi
+    if [ -s "$SB/asked.txt" ] && ! grep -Fq "$NOTE" "$SB/asked.txt"; then pass "the model is not told where the note lies in the vault"; else fail "the model is told where the note lies in the vault"; fi
+    if [ -s "$SB/live.md" ] && ! grep -Fq y.example "$SB/live.md"; then pass "what the model writes is not in the vault before the scan"; else fail "what the model writes is in the vault before the scan"; fi
+    if grep -Fxq 'Tried curl -u (removed by the secret scan) https://y.example now.' "$NOTE" && ! grep -Fq "$cred" "$NOTE"; then pass "the finished note is back in the vault, scanned"; else fail "the finished note is missing or holds the secret"; fi
+else
+    echo "SKIP: no gitleaks here, so the row for the secret scan did not run"
+fi
 rm -rf "$SB"
 
-CFG_MODEL="$(sed -n 's/.*"crystallize_model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SCRIPT_DIR/../../.claude/end-session-wiki.json")"
+LIST_MODEL="$(node "$SCRIPT_DIR/../lib/supported-models.cjs" resolve --model opus)"
 SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-model.XXXXXX")" || exit 1
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; ARGVD="$SB/argv.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"
 env -u CRYSTALLIZE_MODEL CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_ARGV_DUMP="$ARGVD" bash "$CRYS" "$NOTE" "$TR"
 GOT_MODEL="$(awk '/^arg=/{if (prev=="arg=--model") print substr($0,5); prev=$0}' "$ARGVD" 2>/dev/null)"
-if [ -n "$CFG_MODEL" ] && [ "$GOT_MODEL" = "$CFG_MODEL" ]; then pass "model: with no model env the crystallizer passes the config's chosen model ($GOT_MODEL)"; else fail "model: no-env model was '${GOT_MODEL:-<none>}', config says '${CFG_MODEL:-<none>}'"; fi
+if [ -n "$LIST_MODEL" ] && [ "$GOT_MODEL" = "$LIST_MODEL" ]; then pass "model: with no model env the crystallizer passes the current Opus of the model list ($GOT_MODEL)"; else fail "model: no-env model was '${GOT_MODEL:-<none>}', the model list says '${LIST_MODEL:-<none>}'"; fi
 env CRYSTALLIZE_MODEL="env-switch-model" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_ARGV_DUMP="$ARGVD" CRYSTALLIZE_REFRESH=1 bash "$CRYS" "$NOTE" "$TR"
 if grep -qxF 'arg=env-switch-model' "$ARGVD" 2>/dev/null; then pass "model: CRYSTALLIZE_MODEL still overrides the default"; else fail "model: CRYSTALLIZE_MODEL no longer reaches the launcher"; fi
@@ -216,7 +282,7 @@ for a in -p acceptEdits json "Read,Edit"; do
 done
 if grep -qxF 'arg=--permission-mode' "$SB/argv.txt" && ! grep -qxF 'arg=bypassPermissions' "$SB/argv.txt" && ! grep -q '^arg=.*Bash' "$SB/argv.txt"; then pass "cli-default: explicit permission mode, no bypass, no Bash tool"; else fail "cli-default: permission mode or tool grant wrong"; fi
 if grep -qxF 'arg=--output-format' "$SB/argv.txt" && grep -qxF 'arg=--max-budget-usd' "$SB/argv.txt"; then pass "cli-default: --output-format and --max-budget-usd passed"; else fail "cli-default: --output-format or --max-budget-usd missing"; fi
-if grep -qF "cwd=$(cd "$SB/vault" && pwd)" "$SB/argv.txt" 2>/dev/null; then pass "cli-default: cwd is the note's directory"; else fail "cli-default: cwd is not the note's directory"; fi
+if grep -q '^cwd=.*/prim\.' "$SB/argv.txt" 2>/dev/null; then pass "cli-default: cwd is the folder of the copy"; else fail "cli-default: cwd is not the folder of the copy"; fi
 rm -rf "$SB"
 
 cli_sandbox
@@ -240,10 +306,10 @@ rm -rf "$SB"
 cli_sandbox
 mkdir -p "$SB/tree/scripts/luna" "$SB/tree/scripts/lib" "$SB/tmp"
 cp "$CRYS" "$SB/tree/scripts/luna/crystallize-note.sh"
-cp "$SCRIPT_DIR/../lib/llm-backend.sh" "$SB/tree/scripts/lib/llm-backend.sh"
+cp "$SCRIPT_DIR/../lib/llm-backend.sh" "$SCRIPT_DIR/../lib/session-note.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SB/tree/scripts/lib/"
 printf 'native_auth_pin_env() { return 0; }\n' > "$SB/tree/scripts/lib/native-auth-pin.sh"
 RC=0
-env -u CRYSTALLIZE_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT ANTHROPIC_API_KEY=k1 TMPDIR="$SB/tmp" \
+env -u CRYSTALLIZE_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT CRYSTALLIZE_MODEL=opus ANTHROPIC_API_KEY=k1 TMPDIR="$SB/tmp" \
     CRYSTALLIZE_CLAUDE_BIN="$CLI_STUB" STUB_MODE=success CRYSTALLIZE_PREFLIGHT_CMD="$PF_PROCEED" \
     CRYSTALLIZE_MARKER="$SB/marker.txt" CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$SB/tree/scripts/luna/crystallize-note.sh" "$SB/vault/note.md" "$SB/t.jsonl" 2>"$SB/stderr.txt" || RC=$?
@@ -433,8 +499,7 @@ ARGVD="$SB/argv.txt"; LANED="$SB/lane.txt"
 env CRYSTALLIZE_CLAUDE_BIN="$LANE_STUB" STUB_MODE=success CRYSTALLIZE_LANE_DUMP="$LANED" \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_ARGV_DUMP="$ARGVD" \
     bash "$CRYS" "$NOTE" "$TR"
-NOTE_DIR_REAL="$(cd "$(dirname "$NOTE")" && pwd)"
-if grep -qF "cwd=$NOTE_DIR_REAL" "$ARGVD" 2>/dev/null; then pass "workspace: spawn cwd is the note's directory"; else fail "workspace: spawn cwd is NOT the note-dir (out-of-workspace edit risk)"; fi
+if grep -q '^cwd=.*/prim\.' "$ARGVD" 2>/dev/null; then pass "workspace: spawn cwd is the folder of the copy"; else fail "workspace: spawn cwd is NOT the folder of the copy (out-of-workspace edit risk)"; fi
 if grep -qxF 'arg=-p' "$ARGVD" 2>/dev/null; then pass "lane: print-mode call (-p)"; else fail "lane: not a -p call"; fi
 if ! grep -qxF 'arg=--add-dir' "$ARGVD" 2>/dev/null && ! grep -qxF 'arg=--settings' "$ARGVD" 2>/dev/null; then pass "lane: no --add-dir / --settings (the lane refuses both)"; else fail "lane: passes a flag the lane refuses"; fi
 if grep -qxF 'HIMMEL_API_TOOLS=Read,Edit' "$LANED" 2>/dev/null; then pass "lane: tool grant is exactly Read,Edit"; else fail "lane: tool grant is not Read,Edit ($(cat "$LANED" 2>/dev/null))"; fi # read-sink-ok: LANED is the suite's own temp dump

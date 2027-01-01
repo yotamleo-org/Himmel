@@ -58,7 +58,7 @@ done
 chmod +x "$stubbin/crontab" "$stubbin/at" "$stubbin/atq" "$stubbin/atrm" || fail "the scheduler stand-ins are not in place"
 
 run_install() {
-  HOME="$td/home" USERPROFILE="$td/home" \
+  HOME="$td/home" \
     PATH="$stubbin:$PATH" \
     HIMMELCTL_BASH="$bash_bin" HIMMELCTL_INTERACTIVE=0 \
     HIMMELCTL_CACHE_DIR="$td/cache" HIMMEL_LUNA_CONFIG_PATH="$td/cache-luna-config.json" \
@@ -98,7 +98,7 @@ echo "ok: caseA writes exactly one tree ledger row for this session"
 rm -rf "$td/himmel"
 
 run_fallback() {
-  (cd "$td/home" && HOME="$td/home" USERPROFILE="$td/home" HIMMEL_PROVENANCE_DIR="$td/prov" \
+  (cd "$td/home" && HOME="$td/home" HIMMEL_PROVENANCE_DIR="$td/prov" \
     PATH="$stubbin:$PATH" node "$td/bin/himmelctl.js" "$@" 2>&1)
 }
 set +e
