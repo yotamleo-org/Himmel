@@ -460,7 +460,10 @@ scripts/handover/chief-kit/test-focus-refresh-chains.sh	54
 scripts/handover/chief-kit/test-gen-briefs.sh	606
 scripts/handover/chief-kit/test-gen-judge-brief.sh	65
 scripts/handover/chief-kit/test-gh-read.sh	17
-scripts/handover/chief-kit/test-go.sh	372
+scripts/handover/chief-kit/test-go.sh	78
+scripts/handover/chief-kit/test-go-b.sh	92
+scripts/handover/chief-kit/test-go-c.sh	97
+scripts/handover/chief-kit/test-go-d.sh	75
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-himmel-gate.sh	1
