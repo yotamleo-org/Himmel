@@ -90,7 +90,7 @@ Read on demand: `worker-preface.md` names this file when a command is refused or
   Never `cd` into the primary checkout: reach it by absolute path
   (`node <primary>/scripts/jira/dist/index.js <op>`,
   `uv run <primary>/scripts/lib/vmsdk.py …`, `git -C <primary> pull --ff-only`),
-  or `block-write-into-main-checkout` refuses every relative write after it.
+  or every relative write after it lands there.
   Work that needs a clone or checkout of its own goes under
   `~/.himmel/scratch/<name>`, never beside or inside the primary.
 - Never use bare `git stash` / `git stash pop`: the stash stack is shared with

@@ -14,6 +14,8 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 SUT="$HERE/tick.sh"
 
 setup_repair_fixture() {
@@ -158,7 +160,7 @@ reset() {
     base_state
     mkdoc R1
 }
-age_log() { touch -d '20 minutes ago' "$RDIR/repair-run.log"; }
+age_log() { portable_touch_ago 20 "$RDIR/repair-run.log"; }
 tried() {
     local n="$1" i=0
     while [ "$( [ -f "$W/launch-tried" ] && wc -l < "$W/launch-tried" | tr -d ' ' || echo 0)" -lt "$n" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done

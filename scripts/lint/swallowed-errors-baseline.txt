@@ -269,8 +269,6 @@ scripts/hooks/install-main-ref-transaction.sh	cmdsub-devnull	4
 scripts/hooks/install-single-writer-floor.sh	cmdsub-devnull	4
 scripts/hooks/jira-nudge-on-end.sh	cmdsub-devnull	10
 scripts/hooks/jira-nudge-on-end.sh	true-after-read	2
-scripts/hooks/lib-test-write-fence-matrix.sh	cmdsub-devnull	4
-scripts/hooks/lib-test-write-fence-matrix.sh	true-after-read	1
 scripts/hooks/log-classifier-denial.sh	cmdsub-devnull	7
 scripts/hooks/log-classifier-denial.sh	true-after-read	1
 scripts/hooks/mcp-policy.sh	cmdsub-devnull	3
