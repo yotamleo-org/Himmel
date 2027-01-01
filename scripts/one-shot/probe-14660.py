@@ -43,6 +43,7 @@ CASES = {
            ('a refusal on two lines passes', CD, "deny_pattern='" + '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"' + "'", "deny_pattern='" + '"permissionDecision"[ \t]*:[ \t]*"deny"' + "'"),
            ('date starts for every check', CD, '  split_end "$(ask_check)"', '  date >/dev/null; split_end "$(ask_check)"'),
            ('grep starts only for a refusal on two lines', CD, '[[ $out =~ $deny_pattern ]] && is_deny=1 ;;', '[[ $out != *:$' + "'\\n'" + '* ]] || echo x | grep -q x; [[ $out =~ $deny_pattern ]] && is_deny=1 ;;'),
+           ('a refusal on two lines is missing in the log', CD, '\n  log_member\n', '\n  [[ $out == *:$' + "'\\n'" + '* ]] || log_member\n'),
            ('grep starts for every check', CD, '  split_end "$(ask_check)"', '  echo x | grep -q x; split_end "$(ask_check)"')],
  '14302': [('no warning', 'scripts/himmel-doctor.sh', 'emit WARN C45-qmd-refresh', LINE),
            ('a scheduled refresh warns too', 'scripts/himmel-doctor.sh', 'emit OK C45-qmd-refresh', 'emit WARN C45-qmd-refresh'),
