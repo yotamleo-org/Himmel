@@ -451,6 +451,16 @@ env23_case() {
   bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
 }
 env23_state() { jq -c 'if has("env") then .env else "ABSENT" end' "$CASE_SETTINGS"; }
+env23_uninstall() {
+  mkdir -p "$CASE_DIR/.claude/himmel" && : > "$CASE_DIR/.claude/himmel/install-profile.json"
+  out23=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks 2>&1); rc23=$?
+}
+env23_named_and_went_on() {
+  check "RED17 $1: the summary names the block that was not put back" \
+    "$rc23|$(grep -cF -- "- [6/8] ledger: /env in $CASE_SETTINGS was not put back" <<< "$out23")" '2|1'
+  check "RED17 $1: and the later steps still ran" \
+    "$([ -e "$CASE_DIR/.claude/himmel" ] && echo kept || echo removed)|$(grep -c 'Halted at' <<< "$out23")" 'removed|0'
+}
 env23_case red17m
 rm -f "$(env23_backup)"
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
@@ -461,12 +471,19 @@ run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hoo
 check "RED17: with a corrupt /env backup the recorded sum still restores null" "$(env23_state)" 'null'
 env23_case red17s
 env23_ledger 'if .unit=="/env" and .pre.backup != null then .pre.sha = "0000000000000000000000000000000000000000000000000000000000000000" else . end'
-run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
+env23_uninstall
+env23_named_and_went_on "sha mismatch"
 check "RED17: a /env backup that fails its recorded sha leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
 env23_case red17l
 env23_ledger 'if .unit=="/env" and .pre.backup != null then del(.pre.sha) else . end'
-run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
+env23_uninstall
 check "RED17 control: a legacy /env row with no recorded sha still restores null" "$(env23_state)" 'null'
+check "RED17 control: and its summary is clean" "$rc23|$(grep -c '^Uninstall complete' <<< "$out23")" '0|1'
+env23_case red17d
+env23_ledger 'if .unit=="/env" and .pre.backup != null then del(.pre.sha) else . end'
+printf '{bad' > "$(env23_backup)"
+env23_uninstall
+env23_named_and_went_on "old record, damaged copy"
 new_case red17a
 printf '{}\n' > "$CASE_SETTINGS"
 bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null

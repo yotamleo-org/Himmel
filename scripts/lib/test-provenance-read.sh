@@ -821,7 +821,7 @@ prov_end ok
 printf '{"env":{}}\n' > "$S10"
 prov_read_load
 said=$(PATH="$td/nohash:$PATH" prov_read_drop_empty_if_ours "$S10" env 2>&1); rcno=$?
-check "6110: empty block: without a checksum tool the step fails" "$rcno" "1"
+check "6110: empty block: without a checksum tool the block is reported as not put back" "$rcno" "3"
 check "6110: empty block: and says why" "$(printf '%s\n' "$said" | grep -c 'could not compute a checksum')" "1"
 check "6110: empty block: and the file stays as it was" "$(jq -c . "$S10")" '{"env":{}}'
 cp "$PROV_READ_FOLD" "$td/fold.orig"

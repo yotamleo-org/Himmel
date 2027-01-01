@@ -642,6 +642,8 @@ prov_read_apply() {
     esac
 }
 
+PROV_READ_BLOCK_NOT_PUT_BACK=3
+
 prov_read_drop_empty_if_ours() {
     local file="$1" key="$2" dry=0
     shift 2
@@ -651,7 +653,7 @@ prov_read_drop_empty_if_ours() {
     is_empty=$(jq -r --arg k "$key" '(.[$k] // null) as $e | ($e != null and ($e|type)=="object" and ($e|length)==0)' "$file" 2>/dev/null)
     is_absent=$(jq -r --arg k "$key" 'has($k) | not' "$file" 2>/dev/null)
     [ "$is_empty" = "true" ] || [ "$is_absent" = "true" ] || return 0
-    local cpath unit_row="" backup eff_sha null_sha was
+    local cpath unit_row="" backup eff_sha null_sha empty_sha was was_sha
     cpath=$(_prov_abs_path "$file" 2>/dev/null || printf '%s' "$file")
     if [ -n "${PROV_READ_FOLD:-}" ] && [ -f "$PROV_READ_FOLD" ]; then
         unit_row=$(jq -c --arg path "$cpath" --arg unit "/$key" \
@@ -666,15 +668,23 @@ prov_read_drop_empty_if_ours() {
         return 0
     fi
     eff_sha=$(printf '%s' "$unit_row" | jq -r '.eff_pre.sha // empty')
+    backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
     if [ -n "$eff_sha" ]; then
-        null_sha=$(prov_sha_json null) || { _provread_err "could not compute a checksum, so /$key in $file is not put back as it was"; return 1; }
-        [ "$null_sha" = "$eff_sha" ] || return 0
+        if ! null_sha=$(prov_sha_json null) || ! empty_sha=$(prov_sha_json '{}'); then
+            _provread_err "could not compute a checksum, so /$key in $file is not put back as it was"
+            return "$PROV_READ_BLOCK_NOT_PUT_BACK"
+        fi
+        if [ "$null_sha" != "$eff_sha" ]; then
+            [ "$empty_sha" != "$eff_sha" ] && [ -n "$backup" ] || return 0
+            if [ -f "$backup" ] && was=$(_prov_json_canon "$(cat "$backup")") && was_sha=$(prov_sha_text "$was") && [ "$was_sha" = "$eff_sha" ]; then return 0; fi
+            _provread_err "the saved copy of /$key in $file is not the recorded one, so it is not put back as it was: $backup"
+            return "$PROV_READ_BLOCK_NOT_PUT_BACK"
+        fi
     else
-        backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
         [ -n "$backup" ] || return 0
-        if [ ! -f "$backup" ] || ! was=$(jq -c . "$backup" 2>/dev/null) || [ -z "$was" ]; then
+        if [ ! -f "$backup" ] || ! was=$(_prov_json_canon "$(cat "$backup")"); then
             _provread_err "the saved copy of /$key in $file is missing or damaged, so it is not put back as it was: $backup"
-            return 0
+            return "$PROV_READ_BLOCK_NOT_PUT_BACK"
         fi
         [ "$was" = "null" ] || return 0
     fi
