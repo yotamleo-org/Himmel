@@ -37,6 +37,7 @@ echo 'x' > "$repo/scripts/listed/one"
 echo 'x' > "$repo/scripts/only-seen/one"
 echo 'x' > "$repo/scripts/lib/modecheck.sh"
 : > "$repo/scripts/lib/empty.sh"
+ln -s helper.sh "$repo/scripts/lib/link.sh" || exit 2
 printf 'git rev-parse HEAD\n' > "$repo/scripts/test-head.sh"
 printf 'git rev-parse --show-toplevel\n' > "$repo/scripts/test-top.sh"
 echo 'x' > "$repo/scripts/through-git.txt"
@@ -52,6 +53,7 @@ bash "scripts/lib/$name.sh"
 [ ! -x scripts/lib/modecheck.sh ]
 [ ! -s scripts/lib/empty.sh ]
 [ -d scripts/only-seen ]
+readlink scripts/lib/link.sh
 sleep 30 &
 kill -KILL "$!"
 wait "$!" || true
@@ -166,6 +168,8 @@ chmod +x "$repo/scripts/lib/modecheck.sh"
 says mode chosen "replay chooses a test for a new mode of a file it only saw"
 echo 'x' > "$repo/scripts/lib/empty.sh"
 says filled chosen "replay chooses a test for an empty file it only saw that gets content"
+ln -sfn started.sh "$repo/scripts/lib/link.sh"
+says relinked chosen "replay chooses a test for a new target of a link it read"
 rm -r "$repo/scripts/only-seen"
 says emptied chosen "replay chooses a test for a removal that empties a folder it only saw"
 printf 'scripts/test-plant.sh\n' > "$out/skips-1.txt"
@@ -229,6 +233,9 @@ echo '# t' >> "$repo/scripts/ci/suite-tiers.tsv"
 g add -A && g commit -qm "a selector path" || exit 2
 today "$repo" "scripts/test-git.sh scripts/test-top.sh" 3 "today's list is the full run without the daily tier for a selector path, and the red rows say so" \
     "scripts/test-git.sh	chosen	chosen	record,today" "scripts/test-top.sh	chosen	MISSED	record,today"
+printf '[SKIP] ./scripts/test-head.sh — drives a real VM\n' > "$out/left-out-1.txt"
+today "$repo" "scripts/test-head.sh" 2 "today's list has no test that the runner always leaves out" \
+    "scripts/test-head.sh	chosen	MISSED	record,today"
 
 wf="$ROOT/.github/workflows/test-record.yml"
 if grep -qE '^ +shard: \[.*, daily\]$' "$wf" &&
@@ -237,6 +244,9 @@ if grep -qE '^ +shard: \[.*, daily\]$' "$wf" &&
 else
     bad "the workflow records the daily tier"
 fi
+if grep -qF 'replay-record.py --records records > names.txt' "$wf"; then ok "the workflow names every test without a usable record"; else bad "the workflow names every test without a usable record"; fi
+step() { ( cd "$job" && rm -rf temp/fail-logs && STUB_RC=$1 PART=daily SHARD=1/1 MANIFEST=records/manifest-daily.txt RECORDS=records/records-daily.jsonl \
+    RUNNER_TEMP="$job/temp" GITHUB_STEP_SUMMARY="$job/summary" bash -e "$job/step.sh" ) > "$TMP/log" 2>&1; }
 job="$TMP/job"
 mkdir -p "$job/scripts/ci" "$job/.git/info" "$job/temp" || exit 2
 awk '/^      - name: Record this part/ { step = 1; next } step && /^      - / { exit }
@@ -247,15 +257,16 @@ print("[SKIP] ./scripts/test-vm.sh \u2014 drives a real VM")
 os.makedirs(os.environ["FAIL_LOG_DIR"])
 open(os.path.join(os.environ["FAIL_LOG_DIR"], ".run-complete"), "w").close()
 open(sys.argv[sys.argv.index("--out") + 1], "w").write("{}\n")
+sys.exit(int(os.environ["STUB_RC"]))
 EOF
-if ( cd "$job" && PART=daily SHARD=1/1 MANIFEST=records/manifest-daily.txt RECORDS=records/records-daily.jsonl \
-        RUNNER_TEMP="$job/temp" GITHUB_STEP_SUMMARY="$job/summary" bash -e "$job/step.sh" ) > "$TMP/log" 2>&1 &&
+if step 0 &&
     grep -qxF '[SKIP] ./scripts/test-vm.sh — drives a real VM' "$job/records/left-out-daily.txt"; then
     ok "the workflow keeps the runner's reason for each test it leaves out"
 else
     cat "$TMP/log" >&2
     bad "the workflow keeps the runner's reason for each test it leaves out"
 fi
+if grep -qF 'HOME_CANARY_RUNNER_FAIL_OK: "1"' "$wf" && ! step 1; then ok "a part whose run broke a home rule is red"; else bad "a part whose run broke a home rule is red"; fi
 
 [ "$fails" -eq 0 ] || { echo "test-record-reads: $fails failed" >&2; exit 1; }
 echo "test-record-reads: all passed"

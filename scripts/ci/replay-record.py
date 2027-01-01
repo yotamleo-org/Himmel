@@ -13,8 +13,8 @@ test without a usable record is named with the reason. It runs no test and
 chooses nothing.
 
 Today's list is scripts/ci/impacted-selection.sh asked as a pull request asks it,
-with the tiers of scripts/ci/suite-tiers.tsv applied as run-shell-tests.sh does.
-The runner's own fixed skip list is not applied.
+with the tiers of scripts/ci/suite-tiers.tsv applied as run-shell-tests.sh does
+and without the tests that every recorded part left out.
 
 A test is chosen when: it changed; a changed file is one it opened; a removed
 file is one it saw, or was the last one in a folder it saw; a new file is one it
@@ -34,6 +34,7 @@ import sys
 
 TIERS = "scripts/ci/suite-tiers.tsv"
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+LINK = "120000"
 LEFT_OUT = re.compile(r"^\[SKIP\] (.+?) \u2014 (.*)$", re.M)
 SUITE = re.compile(r"^(scripts|templates|marketplace|packaging)/(.*/)?test-[^/]*\.sh$")
 FULL_RUN = re.compile(
@@ -85,6 +86,7 @@ def load(records_dir):
     for path in glob.glob(os.path.join(records_dir, "**", "left-out-*"), recursive=True):
         found = LEFT_OUT.findall(open(path, encoding="utf-8").read())
         parts.append({os.path.normpath(suite): reason for suite, reason in found})
+    left_out = set.intersection(*map(set, parts)) if parts else set()
 
     def why_unusable(suite):
         runs = rows.get(suite, [])
@@ -98,13 +100,13 @@ def load(records_dir):
             return "its run was cut off"
         if runs and suite in status:
             return None
-        if parts and all(suite in part for part in parts):
+        if suite in left_out:
             return "left out by the runner: " + "; ".join(sorted({part[suite] for part in parts}))
         return "no record of a finished run"
 
     usable = {suite: {key: set(value) if isinstance(value, list) else value for key, value in runs[0].items()}
               for suite, runs in rows.items() if why_unusable(suite) is None}
-    return usable, why_unusable
+    return usable, why_unusable, left_out
 
 
 def parents(path):
@@ -138,7 +140,7 @@ def changes(repo, old, new):
     out = []
     for meta, path in zip(parts[::2], parts[1::2]):
         fields = meta.lstrip(":").split()
-        stat_changed = fields[0] != fields[1] or EMPTY_BLOB in fields[2:4]
+        stat_changed = fields[0] != fields[1] or fields[1] == LINK or EMPTY_BLOB in fields[2:4]
         out.append((fields[4][0], path, stat_changed))
     return out
 
@@ -160,7 +162,7 @@ def select(repo, commit, records, fixed):
     return chosen, changed, False
 
 
-def today(repo, commit):
+def today(repo, commit, left_out):
     """The tests the shell shards of a pull request run, and whether that is the full run."""
     run = subprocess.run(
         ["bash", "scripts/ci/impacted-selection.sh", commit + "^", commit],
@@ -174,7 +176,7 @@ def today(repo, commit):
     tree = tree_of(repo, commit)
     rows = git(repo, "show", "%s:%s" % (commit, TIERS)) if TIERS in tree else []
     tiers = dict(row.split("\t")[:2] for row in rows if "\t" in row and not row.startswith("#"))
-    suites = {p for p in tree if SUITE.match(p) and tiers.get(p) != "daily"}
+    suites = {p for p in tree if SUITE.match(p) and tiers.get(p) != "daily"} - left_out
     if lines[0] == "mode full":
         sys.stderr.write("replay-record: today is the full run on %s: %s\n" % (commit, lines[1]))
         return suites, True
@@ -199,7 +201,7 @@ def main():
     ap.add_argument("--fixed", action="append")
     ap.add_argument("--no-today", action="store_true")
     args = ap.parse_args()
-    records, why_unusable = load(args.records)
+    records, why_unusable, left_out = load(args.records)
     fixed = set()
     for path in args.fixed or [os.path.join(args.repo, "scripts/ci/tree-invariant-suites.txt")]:
         for line in open(path, encoding="utf-8"):
@@ -210,7 +212,7 @@ def main():
     def lists(commit):
         if commit not in cache:
             chosen, changed, full = select(args.repo, commit, records, fixed)
-            old, old_full = (None, False) if args.no_today else today(args.repo, commit)
+            old, old_full = (None, False) if args.no_today else today(args.repo, commit, left_out)
             marks = {name for name, is_full in (("record", full), ("today", old_full)) if is_full}
             cache[commit] = (chosen, old, changed, marks)
         return cache[commit]
