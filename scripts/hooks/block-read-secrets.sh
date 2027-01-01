@@ -1037,6 +1037,10 @@ rs_search_pass() {
                 continue
             fi
             if [ "$ends" = 1 ]; then at[${#at[@]}]=$i; continue; fi
+            case "$prog:$w" in
+                grep:--exclude-d*) ;;
+                grep:--exc*) [ -n "$kinds" ] || other=1 ;;
+            esac
             case "$w" in
                 --) ends=1 ;;
                 --no-index) rec=1 ;;
