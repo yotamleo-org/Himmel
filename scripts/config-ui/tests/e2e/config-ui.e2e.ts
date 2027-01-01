@@ -69,9 +69,9 @@ test("an opened section of Agent setup stays open when the inventory arrives and
   await page.locator("summary", { hasText: "Role routes" }).click();
   const routes = page.getByRole("table", { name: "Role routes" });
   await expect(routes).toBeVisible();
-  const before = await routes.elementHandle();
+  await expect(page.locator("#where")).toContainText("? scope");
   release();
-  await expect.poll(() => before!.evaluate((e) => e.isConnected)).toBe(false);
+  await expect(page.locator("#where")).toContainText("user scope");
   await expect(routes).toBeVisible();
   await expect(page.getByRole("table", { name: "Profile permissions" })).toBeHidden();
 });
