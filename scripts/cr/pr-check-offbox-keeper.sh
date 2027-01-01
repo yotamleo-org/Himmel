@@ -486,6 +486,8 @@ job() {
     printf '%s\t%s\n' "$kind" "$name" >"$own/logs/$n.job"
 }
 
+runner_looks=0 shell_unseen=0
+! plain git -C "$co" show "$commit:scripts/ci/run-shell-tests.sh" </dev/null 2>/dev/null | grep SUITE_CHECKOUT_GUARD >/dev/null || runner_looks=1
 batch() {
     local kind=$1 name=$2 list=$3 mode=$4 prefix=$5
     [ -s "$own/$list" ] || return 0
@@ -508,7 +510,7 @@ while IFS= read -r suite; do
 done
 exit "$rc"' _ "$test_home/payload/$list"
     end_all
-    guard check >/dev/null || [ -e "$own/over" ] || : >"$own/broken"
+    guard check >/dev/null || { [ -e "$own/over" ] && shell_unseen=$((1 - runner_looks)); } || : >"$own/broken"
     ! grep -aqs '^run-shell-tests.sh: .* refusing to run \(more \)\{0,1\}suites$' "$own/logs/$jobs.log" || : >"$own/stopped"
 }
 if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
@@ -634,7 +636,7 @@ wait "$clock" 2>/dev/null
 end_all
 if [ -e "$own/over" ] && [ ! -e "$own/broken" ] && ! guard check >/dev/null; then
     [ "$js_unseen" = 0 ] || withdraw_js
-    guard restore >/dev/null || : >"$own/broken"
+    [ "$shell_unseen" = 0 ] && guard restore >/dev/null || : >"$own/broken"
 fi
 left="" after=none
 left=$(sudo -n test ! -L "$co" && sudo -n find "$co" -mindepth 2 -name .git -print -quit) || left="?"
