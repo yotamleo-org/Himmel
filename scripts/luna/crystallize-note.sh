@@ -13,7 +13,6 @@ export CLAUDE_END_SESSION_WIKI=0
 export HIMMEL_WHERE_ARE_WE=0
 
 HIMMEL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
-DEFAULT_MODEL="claude-opus-5-6"
 DEFAULT_BUDGET_USD="1.00"
 
 # shellcheck source=../lib/llm-backend.sh
@@ -168,7 +167,9 @@ ${_rules_content}
     fi
 fi
 
-MODEL="${CRYSTALLIZE_MODEL:-$DEFAULT_MODEL}"
+MODEL="${CRYSTALLIZE_MODEL:-}"
+[ -n "$MODEL" ] || MODEL="$(bash "$HIMMEL_ROOT/scripts/lib/supported-models.sh" resolve --model opus)" \
+    || { echo "crystallize-note: refusing: the model list gives no current Opus -- note untouched" >&2; exit 2; }
 BUDGET_USD="${CRYSTALLIZE_MAX_BUDGET_USD:-$DEFAULT_BUDGET_USD}"
 NOTE_DIR="$(cd "$(dirname "$NOTE_PATH")" 2>/dev/null && pwd)"
 

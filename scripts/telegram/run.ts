@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { isTicketKey } from "./router";
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -367,16 +368,12 @@ async function drain(stream: ReadableStream<Uint8Array>, onChunk?: (s: string) =
   return acc;
 }
 
-type RoutingTable = { alias?: Record<string, string>; efforts?: string[] };
+const { shortNames } = createRequire(import.meta.url)("../lib/supported-models.cjs");
+type RoutingTable = { efforts?: string[] };
 const NOT_A_CLI_EFFORT = "persistent";
 function loadRoutingTable(): RoutingTable {
   try { return JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "routing-table.json"), "utf8")); }
   catch { return {}; }
-}
-export function tierPins(table: RoutingTable | null = loadRoutingTable()): Record<string, string> {
-  const alias = table?.alias;
-  if (!alias || typeof alias !== "object") return {};
-  return Object.fromEntries(Object.entries(alias).filter(([, id]) => typeof id === "string"));
 }
 export function effortLevels(table: RoutingTable | null = loadRoutingTable()): Set<string> {
   return new Set(Array.isArray(table?.efforts) ? table.efforts.filter((e) => e !== NOT_A_CLI_EFFORT) : []);
@@ -406,7 +403,7 @@ const cliEffort = (effort?: string | null): string | undefined => effort && effo
 
 export async function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane?: undefined, modelOverride?: string, settings?: string, extraEnv?: Record<string, string>, mcpConfig?: string, registry?: LaneRegistry, bridge?: BridgeRun, route?: Route | null) {
   if (route === undefined) route = await askRoute(callerModel(modelOverride));
-  const pins = tierPins();
+  const pins: Record<string, string> = shortNames();
   const canonical = (id: string) => Object.hasOwn(pins, id) ? pins[id] : id;
   const named = modelOverride === undefined ? undefined : canonical(modelOverride);
   const model = callerModel(named) ?? route?.model;
