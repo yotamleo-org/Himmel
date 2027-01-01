@@ -914,7 +914,7 @@ assert_eq "cgroup_watch: the two scripts load no file that the step does not kno
 
 units_13
 printf 't 1700000000000001\n' > "$TMP/cw13/himmel-cgroup-warden.service.start"
-touch -d '@1700000000.500000' "$warden_13"
+node -e 'require("node:fs").utimesSync(process.argv[1], 1700000000.5, 1700000000.5)' "$warden_13"
 run_13 --only cgroup_watch
 assert_eq "cgroup_watch, edit later in the start second: rc 0" "0" "$rc_13"
 assert_eq "cgroup_watch, edit later in the start second: restart" "himmel-cgroup-warden.service" "$calls_13"

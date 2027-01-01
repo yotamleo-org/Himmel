@@ -246,10 +246,8 @@ scripts/handover/chief-kit/test-go-gates.sh	gnu-flag	1	pre-existing GNU-only she
 scripts/handover/chief-kit/test-go.sh	mktemp	1
 scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
-scripts/handover/chief-kit/test-pr-stall.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-relay-batch.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-size-override.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-succession-tracker.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-b.sh	gnu-flag	9	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-cpu-caches.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -760,7 +758,6 @@ scripts/test-clean-only.sh	gnu-flag	3	pre-existing GNU-only shell usage baseline
 scripts/test-clean-prune-strays.sh	errexit	1
 scripts/test-clean-prune-strays.sh	mktemp	1
 scripts/test-clean-stray-sweep.sh	errexit	1
-scripts/test-clean-stray-sweep.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-clean-stray-sweep.sh	mktemp	2
 scripts/test-cr-marker-sweep.sh	errexit	1
 scripts/test-cr-marker-sweep.sh	mktemp	1
@@ -771,7 +768,6 @@ scripts/test-himmel-doctor.sh	gnu-flag	1	Existing Linux process fixture checks p
 scripts/test-himmel-doctor.sh	mktemp	77
 scripts/test-himmel-update-axis-b.sh	mktemp	1
 scripts/test-himmel-update-chain.sh	errexit	1
-scripts/test-himmel-update-chain.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-himmel-update-chain.sh	mktemp	1
 scripts/test-himmel-update-check.sh	errexit	1
 scripts/test-himmel-update-hermes.sh	mktemp	1
@@ -832,7 +828,6 @@ scripts/vm/lib/vm-clone.sh	gnu-flag	2	pre-existing GNU-only shell usage baseline
 scripts/vm/microvm/image/guest-agent.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/provenance-roundtrip.sh	gnu-flag	1
 scripts/vm/test-after-report.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/vm/test-lifecycle-update-e2e.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/vm-lease.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/where-are-we/test-statusline-rollup.sh	mktemp	1
 scripts/where-are-we/test-statusline-segment.sh	mktemp	1
