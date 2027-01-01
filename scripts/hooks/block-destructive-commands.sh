@@ -79,7 +79,6 @@ _rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=fals
 _rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
 _rb_outputs=' dist build target coverage htmlcov '
 _rb_locks=' package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb '
-_rb_mounts() { if [ -r /proc/self/mountinfo ]; then cat /proc/self/mountinfo; else mount; fi; }
 _rb_target() {
     local p=$1 rel rest part at kind='' up found typed parts
     case "$p" in */\*) p=${p%/\*} ;; */) p=${p%/} ;; esac
@@ -118,10 +117,8 @@ _rb_target() {
         found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
     fi
     [ -e "$at" ] || return 0
-    found=$(_rb_mounts) || return 1
-    for part in "$at" "${at// /\\040}"; do
-        case "$found" in *" $part "*|*" $part/"*) return 1 ;; esac
-    done
+    found=$(mount) || return 1
+    case "$found" in *" $at "*|*" $at/"*) return 1 ;; esac
     found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
 }
 _rb_start() {
@@ -178,10 +175,8 @@ _find_python_only() {
     for part in "**/$name" "**/$name/**"; do
         found=$(_rb_git "$_rb_cwd" ls-files -- ":(icase,glob)$part") && [ -z "$found" ] || return 1
     done
-    found=$(_rb_mounts) || return 1
-    for part in "$_rb_cwd" "${_rb_cwd// /\\040}"; do
-        case "$found" in *" $part/"*) return 1 ;; esac
-    done
+    found=$(mount) || return 1
+    case "$found" in *" $_rb_cwd/"*) return 1 ;; esac
     found=$(cd -- "$_rb_cwd" && find . -path ./.git -prune -o '(' -iname .git -o -name HEAD -o "${bad[@]}" ')' -print) && [ -z "$found" ] || return 1
     if [ -d "$_rb_cwd/.git" ]; then
         found=$(find "$_rb_cwd/.git/" -name "$name" -print) && [ -z "$found" ] || return 1
