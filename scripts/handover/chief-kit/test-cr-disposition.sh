@@ -238,7 +238,7 @@ printf 'class: other\nclass-reason: fixture\n- adopt-9@%s follow-up:'"$KP"'-6352
 bash "$DISP" record 90 "$SHA" "adopt-9@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JA1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 wvout=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$HDIR" CLAUDE_CODE_SESSION_ID=sess-judge \
-  bash "$HERE/write-verdict.sh" JA1 GO "$SHA" --pr 90 --repo o/other-repo --model claude-opus-5-5 --effort high --evidence-file "$evd/adopt-ev.md" 2>&1) \
+  bash "$HERE/../write-verdict.sh" JA1 GO "$SHA" --pr 90 --repo o/other-repo --model claude-opus-5-5 --effort high --evidence-file "$evd/adopt-ev.md" 2>&1) \
   || { echo "FAIL: cannot write the adopter verdict: $wvout" >&2; fails=$((fails+1)); }
 rc=0; out="$(bash "$DISP" check 90 "$SHA" 2>&1)" || rc=$?
 contains "9: without --repo the adopter bucket is not read" "$out" "[OPEN] crit adopt-9@$FHEAD"
@@ -391,7 +391,7 @@ chk() { rc=0; out="$(bash "$DISP" check "$@" 2>&1)" || rc=$?; }
 wv() {
   local wvout
   wvout=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$HDIR" CLAUDE_CODE_SESSION_ID=sess-judge \
-    bash "$HERE/write-verdict.sh" "$1" GO "$SHA" --pr "$2" --model claude-opus-5-5 --effort high --evidence-file "$3" 2>&1) \
+    bash "$HERE/../write-verdict.sh" "$1" GO "$SHA" --pr "$2" --model claude-opus-5-5 --effort high --evidence-file "$3" 2>&1) \
     || { echo "FAIL - cannot write verdict $1: $wvout"; fails=$((fails+1)); }
 }
 printf '%s\n\n## Evidence checked\n\n- read the diff\n' "$D1BOTH" > "$evd/jv2-ev.md"

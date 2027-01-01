@@ -442,7 +442,8 @@ find "$DIR" -maxdepth 1 -type f ! -name 'test-*' ! -name critic-panel.sh -exec c
 find "$DIR/../lib" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/lib/" \;
 cp "$DIR/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$DIR/../chokepoints.json" "$fx/scripts/chokepoints.json"
-cp "$DIR/../handover/chief-kit/write-verdict.sh" "$DIR/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
+cp "$DIR/../handover/write-verdict.sh" "$fx/scripts/handover/"
+cp "$DIR/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
 git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
 # shellcheck source=../lib/himmel-tmp.sh
 # shellcheck disable=SC1091
@@ -585,7 +586,7 @@ check "$rc" "14" "R-c control: without a judge GO the docs marker stays"
 ev="$jev/ruling.md"
 echo ruling > "$ev"
 ( cd "$work" && PATH="$tmp/gh-bin:$SAFE_PATH" env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess \
-    bash "$fx/scripts/handover/chief-kit/write-verdict.sh" docsj1 GO "$head_now" --pr 1 --evidence-file "$ev" ) >/dev/null 2>"$stderr_file" \
+    bash "$fx/scripts/handover/write-verdict.sh" docsj1 GO "$head_now" --pr 1 --evidence-file "$ev" ) >/dev/null 2>"$stderr_file" \
     || { echo "FAIL: R-c fixture verdict: $(cat "$stderr_file")"; fail=1; }
 rr judge-go --branch "$rb" --head "$head_now"
 check "$rc" "0" "R-c after the cap a judge GO at the head is accepted"

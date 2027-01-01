@@ -187,7 +187,6 @@ marketplace/plugins/obsidian-triage/tests/test-x-scrapling.sh	5
 marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	33
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	1
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	11
-scripts/agents-md/test-pointers.sh	0
 scripts/api-lane/test-claude-api.sh	308
 scripts/ci/test-apt-install.sh	7
 scripts/ci/test-cancel-superseded-runs.sh	1
@@ -546,7 +545,6 @@ scripts/handover/test-compound-extract.sh	1
 scripts/handover/test-fleet-slice-exec.sh	10
 scripts/handover/test-flush.sh	2
 scripts/handover/test-friction-gate-docs.sh	0
-scripts/handover/test-generate-morning-briefing.sh	28
 scripts/handover/test-handover-root-dotenv.sh	18
 scripts/handover/test-jira-dist-primary-4456.sh	4
 scripts/handover/test-worker-handoff-threshold-docs.sh	0
@@ -901,12 +899,10 @@ scripts/lib/test-worktree-inuse.sh	2
 scripts/lint/test-check-history-comments.sh	4
 scripts/lint/test-check-mcp-sdk-v1.sh	1
 scripts/lint/test-check-platform-dropped.sh	4
-scripts/lint/test-check-rule-tags.sh	0
 scripts/lint/test-check-swallowed-errors.sh	2
 scripts/lint/test-check-test-honesty.sh	45
 scripts/lint/test-exit-parity.sh	60
 scripts/lint/test-flag-parity.sh	1
-scripts/lint/test-list-enforced-rules.sh	1
 scripts/lint/test-shell-lint.sh	58
 scripts/lint/test-skill-lint.sh	26
 scripts/lint/test-vendored-domain-modeling.sh	0
@@ -1194,8 +1190,6 @@ scripts/handover/chief-kit/test-holds.sh	112
 scripts/handover/chief-kit/test-series-publish.sh	48
 scripts/jira/test-empty-sector-check.sh	0
 scripts/eval/relay-cost/test-relay-cost.sh	18
-scripts/handover/test-morning-report-cadence.sh	2
-scripts/test-himmel-doctor-morning-report.sh	1
 scripts/handover/chief-kit/test-tick-repair.sh	286
 scripts/test-real-state-guard.sh	35
 scripts/handover/chief-kit/test-size-override.sh	2

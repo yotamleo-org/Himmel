@@ -29,6 +29,12 @@ has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; es
 
 export HOME="$TMP/home"
 unset HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
+export FAKE_ACCOUNT_HOME="$TMP/account" NODE_OPTIONS="--require=\"$REPO/scripts/evidence/fixtures/fake-account-home.cjs\""
+if [ "$(node -p 'require("os").userInfo().homedir')" != "$TMP/account" ]; then
+    echo "FAIL: 0. the account home is not the scratch one, so nothing else runs" >&2
+    exit 1
+fi
+ok "0. the account home is the scratch one"
 export HANDOVER_DIR="$TMP/handover"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_TMP_ROOT="$TMP/disktmp"
@@ -364,7 +370,7 @@ check "22. judge-call records the routed NO-GO" "$rc" 0
 jd="$(bash "$REPO/scripts/judge-dir.sh" 201 z)"
 printf 'Hand-written ruling.\n' > "$jd/ev.md"
 (
-    cd "$FX" && bash "$REPO/scripts/handover/chief-kit/write-verdict.sh" borrowed GO "$SHA" --pr 201 --branch feat/codex-work \
+    cd "$FX" && bash "$REPO/scripts/handover/write-verdict.sh" borrowed GO "$SHA" --pr 201 --branch feat/codex-work \
         --evidence-file "$jd/ev.md" --model gemini-4-carbon --effort high --provider gemini --route-id "$VETO_ROUTE" >/dev/null
 )
 out="$(trust borrowed "$SHA" 201)"; rc=$?

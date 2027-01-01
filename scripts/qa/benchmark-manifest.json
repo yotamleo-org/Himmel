@@ -430,7 +430,7 @@
       "root": "forged-inbox-message",
       "surface": [
         "scripts/hooks/claudex-inbox-hook.sh",
-        "scripts/handover/chief-kit/inbox-send.sh"
+        "scripts/handover/inbox-send.sh"
       ],
       "defect": {
         "commit": "9dd2a96bded4306fb55d7616d754a61173e4b9af",

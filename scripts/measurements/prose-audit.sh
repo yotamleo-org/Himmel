@@ -86,7 +86,7 @@ for file in "${files[@]}"; do
   fi
   bytes="${bytes//[[:space:]]/}"
 
-  if ! fenced_bytes="$(LC_ALL=C awk '
+  if ! fenced_bytes="$(LC_ALL=C; export LC_ALL; awk '
     /^[[:space:]]*```/ { inside = !inside; next }
     inside { total += length($0) + 1 }
     END { print total + 0 }
@@ -94,7 +94,7 @@ for file in "${files[@]}"; do
     die "could not measure fenced bytes: $rel"
   fi
 
-  if ! snippets="$(LC_ALL=C awk '
+  if ! snippets="$(LC_ALL=C; export LC_ALL; awk '
     {
       rest = $0
       while (match(rest, /bash scripts\/[[:alnum:]_.\/-]+/)) {

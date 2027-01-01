@@ -57,7 +57,7 @@ judge_route="$(node "$anchor/scripts/lanes/route.mjs" ask --kind judge --phase f
 origin="$(go_origin_slug "$w/repo" --qualified | tr '[:upper:]' '[:lower:]')" || fail "setup: origin"
 
 printf 'ruling\n' > "$jev/q1.md"
-env CLAUDE_CODE_SESSION_ID="$judge_session" bash "$anchor/scripts/handover/chief-kit/write-verdict.sh" q1 GO "$head" \
+env CLAUDE_CODE_SESSION_ID="$judge_session" bash "$anchor/scripts/handover/write-verdict.sh" q1 GO "$head" \
     --branch feat/cross --base main --evidence-file "$jev/q1.md" --model gemini-4-carbon --effort high --provider gemini --route-id "$judge_route" >"$w/wv.out" 2>&1 ||
     fail "setup: write-verdict"
 record="$(sed -n '$p' "$w/wv.out")"

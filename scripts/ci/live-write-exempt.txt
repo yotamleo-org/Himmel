@@ -19,7 +19,6 @@
 */scripts/handover/chief/test-chief-b.sh writes launch-profiles under HOME
 */scripts/handover/chief/test-chief-c.sh writes launch-profiles under HOME
 */scripts/handover/chief/test-chief.sh writes launch-profiles under HOME
-*/scripts/handover/test-generate-morning-briefing.sh writes launch-profiles under HOME
 */scripts/handover/test-jira-dist-primary-4456.sh writes .claude.json and cadence-ledger.jsonl under HOME
 */scripts/handover/test-worker-lifecycle.sh writes cadence-ledger.jsonl, launch-profiles and launch-logs under HOME
 */scripts/himmelctl/test/test-update-autostash.sh writes .local/state/himmel/bus under HOME

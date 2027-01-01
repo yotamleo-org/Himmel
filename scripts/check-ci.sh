@@ -1514,14 +1514,20 @@ for (const l of lines) {
   }
 }
 process.stdout.write(best ? [best.kind, best.effSev, best.head, best.art, best.per, best.br, best.verdict].join("\u001f") : "none");
-' 2>&1)
+')
     rc=$?
     if [ "$rc" -ne 0 ]; then
-        echo "check-ci: ${ctx}cannot read the CR ledger or its amend key to check the severity of outside-diff finding $id on PR #$num — cannot evaluate the gate: $out" >&2
+        echo "check-ci: ${ctx}cannot read the CR ledger or its amend key to check the severity of outside-diff finding $id on PR #$num — cannot evaluate the gate" >&2
         exit 2
     fi
     IFS=$'\037' read -r kind rsev rhead rart rper rbr rverdict <<<"$out"
-    case "$kind" in mismatch | defer) ;; *) return 1 ;; esac
+    case "$kind" in
+        mismatch | defer) ;;
+        agree | none) return 1 ;;
+        *)
+            echo "check-ci: ${ctx}the severity check of outside-diff finding $id on PR #$num gave no readable answer — cannot evaluate the gate" >&2
+            exit 2 ;;
+    esac
     br="$rbr"
     [ -n "$br" ] || br=$(pr_view --json headRefName --jq .headRefName 2>/dev/null) || br=""
     if [ -n "$br" ]; then br=$(_cr_shq "$br"); else br="<pr-branch>"; fi

@@ -64,7 +64,7 @@ check "the shipped registry documents every table rc ($out)" '[ "$rc" = 0 ]'
 jq 'del(.scripts["scripts/check-ci.sh"].codes["6"])' "$REG" >"$TMP/missing.json"
 out=$(lint "$TMP/missing.json"); rc=$?
 check "RED control: a row removed from the registry fails the lint and names it" '[ "$rc" = 1 ] && [ "$out" = "scripts/check-ci.sh 6" ]'
-out=$(LC_ALL=C lint "$TMP/missing.json"); rc=$?
+out=$(export LC_ALL=C; lint "$TMP/missing.json"); rc=$?
 check "the same RED control holds under LC_ALL=C (the dash separators are locale-independent)" '[ "$rc" = 1 ] && [ "$out" = "scripts/check-ci.sh 6" ]'
 
 echo "$PASS passed, $FAIL failed"

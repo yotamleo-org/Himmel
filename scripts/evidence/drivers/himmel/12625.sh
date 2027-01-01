@@ -9,7 +9,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-wv.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no 
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/handover" "$w/cache/launch-logs" "$w/disktmp" "$w/t3threads" "$w/bin" "$w/jd" "$w/fx" || { echo "EVIDENCE-CLAIM fails: no scratch tree"; exit 1; }
 
-export HOME="$w/home" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_TMP_ROOT="$w/disktmp" HIMMEL_ROUTE_LEDGER="$w/route-ledger.jsonl" USER_SLUG=tuser
+export HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/home/no-lane-policy.json" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_TMP_ROOT="$w/disktmp" HIMMEL_ROUTE_LEDGER="$w/route-ledger.jsonl" USER_SLUG=tuser
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
 export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"
 at=@
@@ -36,7 +36,7 @@ origin_url="$(git -C "$repo" remote get-url origin 2>/dev/null)" || origin_url=h
 ) || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
 cp -R "$repo/scripts" "$fx/scripts" || { echo "EVIDENCE-CLAIM fails: no harness copy in the fixture"; exit 1; }
 repo="$fx"
-WV="$repo/scripts/handover/chief-kit/write-verdict.sh"
+WV="$repo/scripts/handover/write-verdict.sh"
 opus="$(bash "$repo/scripts/lib/supported-models.sh" list --current --family opus | head -n 1)"
 [ -n "$opus" ] || { echo "EVIDENCE-CLAIM fails: no current opus model"; exit 1; }
 sha_codex="$(git -C "$fx" rev-parse feat/codex-work)"

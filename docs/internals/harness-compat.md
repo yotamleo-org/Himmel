@@ -86,14 +86,21 @@ leave them low-priority until there's demand.
 
 A scratch repo held one canary string per candidate file. Claude Code, Grok and
 Antigravity were asked to repeat the canaries they already held; for Codex the
-model-visible prompt input was searched instead. The machine-readable form is
-[`policy/load-map.json`](../../policy/load-map.json). Paths are relative to the
-launch directory unless they start with `~`. The user-level files held no canary
+model-visible prompt input was searched instead. The user-level files held no canary
 and rest on the harness naming the file, except Claude's project `MEMORY.md` and the
 two rules files of the T3-shaped Antigravity home, which did. A `sub/` instruction file was not
 loaded by any harness.
 
-Per harness (files loaded, files not loaded, whether a SessionStart hook can return context, probe id and version): `harnesses` and `rows` in [`policy/load-map.json`](../../policy/load-map.json).
+| Harness | Loaded from the repo | Loaded from the user level |
+|---|---|---|
+| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`; not `AGENTS.md` beside a `CLAUDE.md` | `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`, the project's `MEMORY.md` |
+| Codex | `AGENTS.md` | `~/.codex/AGENTS.md` |
+| Grok Build | the four Claude files, `AGENTS.md`, `AGENT.md`, `.grok/rules/*.md` | `~/.claude/CLAUDE.md`, both `MEMORY.md` files under `~/.grok/memory-v2` |
+| Antigravity | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` | in the T3-shaped home: `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
+
+Text from a SessionStart hook reached the model in Claude Code and in Antigravity (there as an
+`injectSteps` reply, `hookSpecificOutput` was refused). In Grok the hooks ran but their
+`additionalContext` did not reach the model. For Codex it was not tested.
 
 ## T3 harness configuration paths
 
@@ -259,7 +266,11 @@ output is captured and re-emitted only on the adapter's OWN stderr, and
 execution proceeds. The adapter always exits 0: the guardrail's own exit code is
 never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
 as deny JSON like an exit 2. So does `{"decision":"block"}` before a tool call
-or a permission request. A guardrail that refuses and prints nothing gets a
+or a permission request. There an answer on stdout that begins like a JSON object
+and is not exactly one whole object is no verdict and refuses the call, which
+Claude Code's launcher lets run; any other text is a message.
+`scripts/hooks/test-codex-run-hook.sh` compares both for the ways a guardrail can
+end, except running out of time. A guardrail that refuses and prints nothing gets a
 fixed reason with its name ("X refused this call and gave no reason. …"); for
 the two excepted ones an exit 2 counts only with a reason.
 
@@ -715,7 +726,7 @@ Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
 (observability, Claude-only events/plumbing), `trigger-cr-on-pr-create/push`
 (review-owed marker flow is Claude-driven), `block-jira-compound-write`,
 `block-tail-pipe-on-gates`,
-`block-chokepoint-env-prefix`, `guard-memory-capture`,
+`block-chokepoint-env-prefix`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
 needs the tool-name audit above first), `qmd-staleness-notice`
 (warn-only; cheap to mirror), and — the two the
@@ -951,7 +962,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | handover-resume-armed | `.claude/commands/handover-resume-armed.md` | no | no | claude-only (claude-session): recovers a Claude Code session's stop point |
 | lanes | `.claude/commands/lanes.md` | yes | yes |  |
 | luna-backfill | `.claude/commands/luna-backfill.md` | yes | no | an operator job; manual-only |
-| morning-report | `.claude/commands/morning-report.md` | yes | no | an operator job; manual-only |
 | no-comments | `.claude/skills/no-comments/SKILL.md` | no | no | claude-only (claude-tool): its review step spawns the comment-sicko agent with the Agent tool; manual-only |
 | pipeline-cadence | `.claude/commands/pipeline-cadence.md` | yes | no | an operator job; manual-only |
 | plugin-eval | `.claude/commands/plugin-eval.md` | yes | yes | manual-only |

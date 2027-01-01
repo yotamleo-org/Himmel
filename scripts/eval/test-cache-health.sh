@@ -280,11 +280,12 @@ run --dry-run
 has "dry run prints the would-send" "DRY notify:" "$W/run.out"
 [ ! -e "$W/sent" ] && [ ! -e "$STATE/metrics.json" ] && pass "dry run sends and writes nothing" || fail "dry run had side effects"
 
-P="$W/primary"; mkdir -p "$P/scripts/eval" "$P/scripts/luna"
+P="$W/primary"; mkdir -p "$P/scripts/eval" "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$DIR/cache-health-cadence.sh" "$DIR/cache-health.py" "$P/scripts/eval/"
 cp "$DIR/../cadence-cron.sh" "$P/scripts/cadence-cron.sh"
 cp "$DIR/../luna/cadence-alert.sh" "$P/scripts/luna/"
+cp "$DIR/../lib/crontab-locked-rmw.sh" "$DIR/../lib/prim.sh" "$P/scripts/lib/"
 git -C "$P" add -A; git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 BR="$W/bridge"; mkdir -p "$BR/consoles"; : > "$BR/consoles/live-chief.md"
 printf '#!/bin/sh\nexit 0\n' > "$W/sweep.sh"; chmod +x "$W/sweep.sh"

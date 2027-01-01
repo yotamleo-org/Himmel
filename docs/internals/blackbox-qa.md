@@ -250,7 +250,7 @@ A `STALE` line from `lint` names a row that matches no tracked file. It refuses 
 | Question | Command |
 |---|---|
 | causes of a NO-GO | `scripts/ci/ship-loop-measure.py`, from the cause line `scripts/handover/chief-kit/write-verdict.sh` signs |
-| critics' scores | `scripts/cr/cr-scores.sh` |
+| critics' scores | `scripts/handover/cr-scores.sh` |
 | refusals per guard | `scripts/eval/guard-fp-eval.mjs --dry-run` (without that flag it files tickets) |
 | red at night in a suite a pull request skipped | `scripts/ci/nightly-catch.sh` |
 | the test estate and its features | `scripts/qa/qa-test-record.mjs report` |

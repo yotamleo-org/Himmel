@@ -572,12 +572,11 @@ chmod +x "$W/slowcron"
 "$W/slowcron" -bad < /dev/null > /dev/null 2>&1
 check "the slow crontab stub rejects an install argument other than -" 2 "$?"
 printf '0 1 * * * /other/job # HIMMEL-Other\n30 2 * * * /keep/me # HIMMEL-Keep\n' > "$SLOW_TAB"
-mkdir -p "$W/ho"
 STUB_READ_DELAY=1.5 SNYKCAD_CRONTAB="$W/slowcron" SNYKCAD_RUNNER_DIR="$W/runner-lock-a" bash "$CAD" arm > "$W/lock-a.log" 2>&1 & lock_p1=$!
-STUB_READ_DELAY=0.2 MORNINGREPORT_CRONTAB="$W/slowcron" MORNINGREPORT_RUNNER_DIR="$W/runner-lock-b" HANDOVER_DIR="$W/ho" bash "$DIR/../handover/morning-report-cadence.sh" arm > "$W/lock-b.log" 2>&1 & lock_p2=$!
+STUB_READ_DELAY=0.2 DOCTORCAD_CRONTAB="$W/slowcron" DOCTORCAD_RUNNER_DIR="$W/runner-lock-b" bash "$DIR/../doctor-cadence.sh" arm > "$W/lock-b.log" 2>&1 & lock_p2=$!
 wait "$lock_p1" "$lock_p2"
 check "two cadences armed at once: the snyk entry is kept" 1 "$(grep -c '# HIMMEL-SnykScan' "$SLOW_TAB")"
-check "two cadences armed at once: the other cadence entry is kept" 1 "$(grep -c '# HIMMEL-MorningReport' "$SLOW_TAB")"
+check "two cadences armed at once: the other cadence entry is kept" 1 "$(grep -c '# HIMMEL-Doctor' "$SLOW_TAB")"
 check "two cadences armed at once: every unrelated line is kept" 2 "$(grep -c '# HIMMEL-Other\|# HIMMEL-Keep' "$SLOW_TAB")"
 
 echo "passed=$PASSED failed=$FAILED"

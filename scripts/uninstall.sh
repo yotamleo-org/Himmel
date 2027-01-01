@@ -1822,6 +1822,14 @@ ledger_job_outcome() {
   return 0
 }
 
+crontab_rows() (
+  export LC_ALL=C
+  crontab -l
+  _r=$?
+  printf x
+  exit "$_r"
+)
+
 ledger_teardown_bridge_agent() {
   local plist entry="" verdict target status=0 service_not_found=113
   plist=$(m_path "$_ix_bagent")
@@ -2125,7 +2133,7 @@ EOF
   fi
   if command -v crontab >/dev/null 2>&1; then
     _cron_err=$(mktemp)
-    _cron_snap=$(LC_ALL=C crontab -l 2>"$_cron_err"; _r=$?; printf x; exit "$_r")
+    _cron_snap=$(crontab_rows 2>"$_cron_err")
     _cron_rc=$?
     _cron_out=$(printf '%s' "${_cron_snap%x}")
     if [ "$_cron_rc" -eq 0 ]; then
@@ -2165,7 +2173,7 @@ $_cron_hit
 EOF
         else
           _cron_changed=0
-          _cron_now=$(LC_ALL=C crontab -l 2>/dev/null; _r=$?; printf x; exit "$_r") || _cron_changed=1
+          _cron_now=$(crontab_rows 2>/dev/null) || _cron_changed=1
           [ "$_cron_now" = "$_cron_snap" ] || _cron_changed=1
           if [ "$_cron_changed" -eq 0 ] && printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
             case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
@@ -2195,7 +2203,7 @@ EOF
           fi
         fi
       fi
-    elif [ "$_cron_rc" -eq 1 ] && { [ ! -s "$_cron_err" ] || grep -qi 'no crontab' "$_cron_err"; }; then
+    elif [ "$_cron_rc" -eq 1 ] && [ -z "$_cron_out" ] && [[ "$(cat "$_cron_err")" =~ ^([^[:space:]]*crontab:\ )?no\ crontab\ for\ [^[:space:]]+$ ]]; then
       :
     else
       _query_failed=1
@@ -3256,7 +3264,7 @@ remove_command_shim() {
     fail_step "[8/8] command shim $_name: $_f could not be removed"
   fi
 }
-for _shim in himmelctl himmelctl.js himmel; do
+for _shim in himmelctl himmelctl.js himmel himmel-secrets; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
 qmd_boot_unit_is_ours() {

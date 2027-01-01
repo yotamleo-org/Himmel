@@ -381,7 +381,7 @@ func alive(pid string) bool {
 }
 
 func TestBothRunnersLeaveAChild(t *testing.T) {
-	const mustRun = "guard-memory-capture"
+	const mustRun = "guard-outside-issue-create"
 	leaves := func(call string) string { return call + " &\necho $! >\"$SEEN.pid\"\n" }
 	tr := newTrial(t, map[string]string{
 		"apart":   leaves("sleep 300 >/dev/null 2>&1 </dev/null"),
