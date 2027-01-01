@@ -39,7 +39,7 @@ _crmw_locked() {
     local bin="$1" edit="$2" err new rc=0
     CRON_TAB=""
     if command -v "$bin" >/dev/null 2>&1; then
-        if ! CRON_TAB="$(LC_ALL=C "$bin" -l 2>&1)"; then
+        if ! CRON_TAB="$(export LC_ALL=C; "$bin" -l 2>&1)"; then
             err="$CRON_TAB"; CRON_TAB=""
             case "$err" in
                 *"no crontab"*) ;;
