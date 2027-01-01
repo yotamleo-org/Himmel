@@ -624,6 +624,12 @@ for hung in jq awk date; do
     check "a single check, a 2 MB call and a hanging $hung: today's command gets all of it, on time" "$rc ${out//[!0-9]/} $([ $((SECONDS - started)) -le 6 ] && echo yes || echo "no, $((SECONDS - started))")" "2 $((${#big} + 27)) yes"
     pkill -f "^sleep 297[.]$MARK\$"
 done
+ONE=read-checks
+install_fake; one_pin
+one one_allow 180
+told=$(sed -n 's/.*--left-ms \([0-9][0-9]*\)$/\1/p' "$ARGS" 2>/dev/null)
+check "read-checks: the program is told more than five and at most ten seconds" "$([ "${told:-0}" -gt 5000 ] && [ "$told" -le 10000 ] && echo yes || echo "no, ${told:-nothing}")" "yes"
+ONE=PreToolUse.one
 rm -f "$LIVE"
 install_fake
 

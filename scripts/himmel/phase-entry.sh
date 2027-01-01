@@ -32,6 +32,7 @@ job='' dog='' status=''
 
 pinned() { case " $pinned_events " in *" $event "*) return 0 ;; esac; return 1; }
 chain() { [ "$name" = shell-chain ]; }
+SHARES='record-subagent-state=1-1 shell-chain=2-10 read-checks=2-10 before=1-5 other=2-10'
 single() { ! chain && case "$event" in PreToolUse|PermissionRequest) ;; *) return 1 ;; esac; }
 
 answered() {
@@ -428,14 +429,12 @@ start_within() {
 
 case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))
-if single; then
-    [ "$share" -ge 1 ] || share=1
-    [ "$share" -le 5 ] || share=5
-else
-    [ "$share" -ge 2 ] || share=2
-    [ "$share" -le 10 ] || share=10
-fi
-[ "${name#*.}" != record-subagent-state ] || share=1
+kind=other
+case "$event" in PreToolUse|PermissionRequest) kind=before ;; esac
+case " $SHARES" in *" ${name#*.}="*) kind=${name#*.} ;; esac
+span=" $SHARES" span=${span#*" $kind="} span=${span%% *}
+[ "$share" -ge "${span%-*}" ] || share=${span%-*}
+[ "$share" -le "${span#*-}" ] || share=${span#*-}
 [ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
 
 time_left
