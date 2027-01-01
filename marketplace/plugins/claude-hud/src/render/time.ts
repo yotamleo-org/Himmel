@@ -1,6 +1,6 @@
-import type { HourCycleMode, HudConfig, TimeFormatMode } from '../config.js';
-import type { MessageKey } from '../i18n/types.js';
-import { interpolate, t } from '../i18n/index.js';
+import type { HourCycleMode, HudConfig, TimeFormatMode } from '../config.ts';
+import type { MessageKey } from '../i18n/types.ts';
+import { interpolate, t } from '../i18n/index.ts';
 
 interface WallClockOptions {
   hourCycle: HourCycleMode;
@@ -21,6 +21,11 @@ function formatDuration(ms: number): string {
     return hours % 24 > 0 ? `${days}d ${hours % 24}h` : `${days}d`;
   }
   return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
+/** `4m`, `1h 5m`, or `35s` once under a minute is left. */
+export function formatTimeLeft(ms: number): string {
+  return ms <= 59000 ? `${Math.ceil(ms / 1000)}s` : formatDuration(ms);
 }
 
 /** Wall-clock time such as `at 14:30`, with the date when it isn't today. */
