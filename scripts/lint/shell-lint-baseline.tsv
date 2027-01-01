@@ -446,7 +446,6 @@ scripts/hooks/refresh-where-are-we-on-end.sh	errexit	1
 scripts/hooks/test-auto-approve-safe-bash.sh	echo-e	3
 scripts/hooks/test-auto-approve-safe-bash.sh	gnu-flag	1
 scripts/hooks/test-auto-approve-safe-bash.sh	mktemp	1
-scripts/hooks/test-auto-arm-on-cap.sh	gnu-flag	10	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/test-auto-arm-on-cap.sh	mktemp	1
 scripts/hooks/test-block-edit-live-settings.sh	gnu-flag	26
 scripts/hooks/test-block-edit-live-settings.sh	regex-class	1
@@ -459,7 +458,6 @@ scripts/hooks/test-block-unresolved-cr-merge.sh	kill-after	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	mktemp	1
 scripts/hooks/test-check-cr-before-push-precommit.sh	mktemp	1
 scripts/hooks/test-check-cr-before-push.sh	errexit	1
-scripts/hooks/test-check-hookspath.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/test-check-npm-audit-signatures.sh	mktemp	1
 scripts/hooks/test-check-npm-audit.sh	mktemp	2
 scripts/hooks/test-check-oxlint-hardening.sh	mktemp	1
@@ -473,17 +471,14 @@ scripts/hooks/test-codex-run-hook.sh	mktemp	1
 scripts/hooks/test-end-session-wiki.sh	mktemp	2
 scripts/hooks/test-fork-precommit-core.sh	mktemp	1
 scripts/hooks/test-guard-bus-store.sh	mktemp	1
-scripts/hooks/test-hook-rewrite-integrity.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/test-hook-rewrite-integrity.sh	gnu-flag	1	The lock fixture records the Linux start time of its own process. It reads procfs only where it is readable, at scripts/hooks/test-hook-rewrite-integrity.sh:1208; other hosts record no start time.
 scripts/hooks/test-inject-initiative.sh	errexit	1
 scripts/hooks/test-inject-initiative.sh	mktemp	1
 scripts/hooks/test-inject-where-are-we.sh	mktemp	1
 scripts/hooks/test-inject-worktree-nudge.sh	mktemp	1
-scripts/hooks/test-phi-read-mark.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/test-qmd-staleness-notice.sh	mktemp	1
-scripts/hooks/test-quota-gauge-claude-writer.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/test-quota-gauge-claude-writer.sh	mktemp	1
 scripts/hooks/test-quota-gauge-ledger.sh	mktemp	1
-scripts/hooks/test-readiness-session.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/test-reconcile-rtk-hook.sh	mktemp	1
 scripts/hooks/test-record-primary-baseline.sh	mktemp	1
 scripts/hooks/test-refresh-statusline-caches.sh	mktemp	1
