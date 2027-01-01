@@ -5,12 +5,14 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { noStateDb } from "../../state/tests/status-fixture.mjs";
+import { ghStatus } from "../roadmap";
 import { startServer } from "../server";
 import { startView } from "../public/status-start.js";
 import { sourceLine } from "../public/status.js";
 import { createStatusReader } from "../status-reader";
 import { whyWords } from "../status-start";
 import { githubTickets } from "../status-tracker";
+import { issuesOf } from "../tracker-sources";
 import type { Closed, Start, StatusModel } from "../status-types";
 
 const TOKEN = "t".repeat(64);
@@ -139,6 +141,13 @@ test("a project on GitHub shows its issues without any setting, each with the pu
   expect((await closed()).tickets.map((t) => [t.key, t.merged])).toEqual([["#3", [7]]]);
   expect(got.counts).toMatchObject({ total: 4, done: 1, open: 3, openPrs: 1 });
   expect(got.prBase).toBe("https://github.com/example/shop");
+});
+
+test("an answer of GitHub with a malformed issue keeps the sound ones, and a label called constructor is no status", () => {
+  const odd = { number: 31, title: "odd", state: "OPEN", labels: [{ name: "constructor" }, { name: "toString" }], milestone: null };
+  const list = issuesOf(JSON.stringify([odd, { number: 32, state: "OPEN", labels: "x", milestone: { title: 3 } }, { title: "no number" }, null]));
+  expect(list!.map((i) => [i.number, i.title, i.labels!.length, i.milestone, ghStatus(i)])).toEqual([[31, "odd", 2, null, "To Do"], [32, "", 0, null, "To Do"]]);
+  expect(issuesOf("not json")).toBeNull();
 });
 
 test("a checkout that moves to another repository shows nothing of the one before", async () => {

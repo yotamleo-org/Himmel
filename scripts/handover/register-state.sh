@@ -82,8 +82,7 @@ done
 [ -n "$REPO_PATH" ] || { echo "ERR register-state: --repo-path is required" >&2; exit 1; }
 REG="${REG:-${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}}"
 
-# shellcheck disable=SC1003  # '\\' is a literal backslash for tr, not a quote escape
-canon() { (cd "$1" && pwd | tr '\\' '/'); }
+canon() { (cd "$1" && pwd); }
 slugify() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]\{1,\}/-/g; s/^-//; s/-$//'; }
 
 [ -d "$REPO_PATH" ] || { echo "ERR register-state: repo path does not exist: $REPO_PATH" >&2; exit 1; }
@@ -94,7 +93,7 @@ reg_has_path() {
     REG="$REG" RP="$REPO_PATH" node -e '
       const fs=require("fs"), e=process.env;
       let j; try{ j=JSON.parse(fs.readFileSync(e.REG,"utf8")); }catch(err){ console.error("ERR register-state: registry parse error: "+err.message); process.exit(2); }
-      const n=(s)=>String(s||"").replace(/\\/g,"/").replace(/\/+$/,"").toLowerCase();
+      const n=(s)=>String(s||"").replace(/\/+$/,"").toLowerCase();
       for(const k of Object.keys((j&&j.repos)||{})) if(n(j.repos[k].path)===n(e.RP)) process.exit(0);
       process.exit(3);'
 }
@@ -146,7 +145,7 @@ verdict="$(REG="$REG" RP="$REPO_PATH" NAME="$NAME" BUCKET="$BUCKET" node -e '
   let j={repos:{}};
   if(fs.existsSync(e.REG)){ try{ j=JSON.parse(fs.readFileSync(e.REG,"utf8")); }catch(err){ console.error("ERR register-state: registry parse error: "+err.message); process.exit(2); } }
   const repos=(j&&j.repos)||{};
-  const n=(s)=>String(s||"").replace(/\\/g,"/").replace(/\/+$/,"").toLowerCase();  // same fold as the registry readers (resolve-active-item.sh, resume.sh)
+  const n=(s)=>String(s||"").replace(/\/+$/,"").toLowerCase();  // same fold as the registry readers (resolve-active-item.sh, resume.sh)
   for(const k of Object.keys(repos)){
     const samePath=n(repos[k].path)===n(e.RP);
     if(samePath&&k===e.NAME){ console.log("noop"); process.exit(0); }
