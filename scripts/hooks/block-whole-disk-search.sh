@@ -7,8 +7,8 @@
 # and that carry no depth bound of 2 or less. du and ls -R are refused at any depth: du reads the whole tree to add it up.
 # Passed: a root deeper than those trees, a depth bound of 2 or less, git grep, qmd.
 # Chief: the hook input's session is the T3 thread of the active chief registered for this checkout's repo, with one
-# agent above the hook (t3m_caller_is_chief, chief_nearest_ok). A subagent call (agent_id) never is; no variable or
-# file the agent sets moves it.
+# agent above the hook (t3m_caller_is_chief, chief_nearest_ok). A subagent call (agent_id) never is, and no per-call
+# variable moves it; like guard-chief-ctl-role.sh it trusts the chief registry and the T3 database.
 # A workflow guard: input it cannot parse is allowed. Exit 0 allows, exit 2 denies. bash 3.2-safe.
 set -uo pipefail
 
@@ -120,7 +120,7 @@ check_tool() {
                 case ${args[i]} in
                     -maxdepth) depth=${args[i + 1]:-} ;;
                     -exec | -execdir | -ok | -okdir)
-                        while [ "$i" -lt "$n" ] && [ "${args[i]}" != ';' ] && [ "${args[i]}" != + ]; do i=$((i + 1)); done ;;
+                        while [ "$i" -lt "$n" ] && [ "${args[i]}" != ';' ] && { [ "${args[i]}" != + ] || [ "${args[i - 1]}" != '{}' ]; }; do i=$((i + 1)); done ;;
                 esac
                 i=$((i + 1))
             done
@@ -285,12 +285,13 @@ base=$call_cwd
 case $HOOK_SELF in /*) ;; *) HOOK_SELF=$PWD/$HOOK_SELF; HERE=${HOOK_SELF%/*} ;; esac
 cd "$call_cwd" 2>/dev/null || true
 MARK="block-whole-disk-search: refused ("
-if guard_unwrap "$HOOK_SELF" "$cmd" 2>/dev/null; then
-    [ "$GU_CWD_UNKNOWN" = 0 ] || base=""
-else
-    err=$(guard_unwrap "$HOOK_SELF" "$cmd" 2>&1 >/dev/null)
+errf=$(mktemp "${TMPDIR:-/tmp}/whole-disk-search.XXXXXX" 2>/dev/null) || errf=/dev/null
+[ "$errf" = /dev/null ] || trap 'rm -f "$errf"' EXIT
+if ! guard_unwrap "$HOOK_SELF" "$cmd" 2>"$errf" && [ "$errf" != /dev/null ]; then
+    err=$(cat "$errf")
     case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*} ;; esac
 fi
+if [ "$GU_CWD_UNKNOWN" = 1 ] && ! [[ $cmd =~ (^|[^A-Za-z0-9_-])(cd|pushd)([[:space:]]|$) ]]; then base=""; fi
 
 if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
     s=0
@@ -298,7 +299,15 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
         idx=()
         read -r -a idx <<<"${GU_SW[s]:-}"
         core=${GU_CORE[s]:-0}
-        if [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "${#idx[@]}" -gt "$core" ]; then
+        if [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "${#idx[@]}" -gt "$core" ] && [[ ${ST_W[idx[core]]} =~ ^(cd|pushd)$ ]]; then
+            a=${ST_W[idx[core + 1]]:-}
+            [ "$a" != -- ] || a=${ST_W[idx[core + 2]]:-}
+            case $a in
+                '') base=$HOME_N ;;
+                -*) base="" ;;
+                *) if norm_path "$a"; then base=$NP; else base=""; fi ;;
+            esac
+        elif [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "${#idx[@]}" -gt "$core" ]; then
             words=() GLOBBED=""
             for k in "${idx[@]:core}"; do
                 words[${#words[@]}]=${ST_W[k]}
@@ -306,6 +315,7 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
             done
             PIPED=0
             [ "$s" = 0 ] || case ${ST_SEP[s - 1]} in '|' | '|&') PIPED=1 ;; esac
+            for k in ${GU_SR[s]:-}; do case ${ST_RO[k]} in '<' | '0<' | '<<' | '<<-' | '<<<' | '<>') PIPED=1 ;; esac; done
             check_tool "${words[0]##*/}" "${words[@]:1}" || break
         fi
         s=$((s + 1))
