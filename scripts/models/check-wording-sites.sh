@@ -18,7 +18,7 @@ done
 # shellcheck source=../lib/current-models.sh
 . "$ROOT/scripts/lib/current-models.sh" || exit 2
 
-python3 - "$tree" "$inv" "$(current_models_family_regex)" <<'PY'
+python3 -I - "$tree" "$inv" "$(current_models_family_regex)" <<'PY'
 import hashlib, json, os, re, subprocess, sys
 
 root, inv_path, families = sys.argv[1:4]

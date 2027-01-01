@@ -190,7 +190,7 @@ pin="$root/scripts/lib/widget-bin.sh"
 before_pin=$(cat "$pin")
 before_reg=$(cat "$root/scripts/upstreams.json")
 scdir=$(mktemp -d)
-cat > "$scdir/sitecustomize.py" <<'PY'
+cat > "$scdir/disk_full.py" <<'PY'
 import builtins, os
 _real_open = builtins.open
 _target = os.environ.get("DRIFT_TEST_BREAK_PIN_WRITE", "")
@@ -214,8 +214,18 @@ def _patched(path, mode="r", *a, **k):
     return fh
 builtins.open = _patched
 PY
+cat > "$scdir/python3" <<STUB
+#!/usr/bin/env bash
+[ "\${2:-}" = - ] || exec "$(command -v python3)" "\$@"
+shift 2
+exec "$(command -v python3)" -I -c '
+import sys
+exec(compile(open(sys.argv.pop(1)).read(), "disk_full", "exec"))
+exec(compile(sys.stdin.read(), "bump", "exec"))' "$scdir/disk_full.py" "\$@"
+STUB
+chmod +x "$scdir/python3"
 out=$(DRIFT_REPO_ROOT="$root" DRIFT_REGISTRY="$root/scripts/upstreams.json" \
-     DRIFT_TEST_BREAK_PIN_WRITE="$pin" PYTHONPATH="$scdir" \
+     DRIFT_TEST_BREAK_PIN_WRITE="$pin" PATH="$scdir:$PATH" \
      bash "$BUMP" widget 1.2.4 --published "$OLD_PUB" 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "pin write failure is rc=4"; else fail "pin write failure — expected rc=4 got rc=$rc: $out"; fi
 if [ "$(cat "$pin")" = "$before_pin" ]; then

@@ -1538,7 +1538,7 @@ check_rulings_recorded() {
 
 chain_order_line() {
     [ -f "$1/focus-chains.json" ] || return 0
-    python3 -c '
+    python3 -I -c '
 import json, sys
 names = [c.get("name", "") for c in json.load(open(sys.argv[1], encoding="utf-8"))]
 print("Chain order (focus-chains.json): " + "; ".join(n for n in names if n))' "$1/focus-chains.json" 2>/dev/null || true  # swallow-ok: an unreadable chains file leaves the block as the console wrote it
