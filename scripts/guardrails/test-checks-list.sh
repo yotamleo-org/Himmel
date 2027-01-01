@@ -53,18 +53,20 @@ check('every member is started by a hook list', [...members, ...notChecks.member
 const local = [...text('.pre-commit-config.yaml').matchAll(/^\s*- id: (\S+)/gm)].map((m) => m[1]);
 const named = sources.filter((s) => s.path === '.pre-commit-config.yaml').map((s) => s.hook);
 check('the commit checks are those of .pre-commit-config.yaml', [...local.filter((h) => !named.includes(h)), ...named.filter((h) => !local.includes(h))]);
-const flows = sources.filter((s) => s.kind === 'workflow');
-check('every named job is in its workflow', flows.filter((s) => !new RegExp(`^  ${s.job}:`, 'm').test(text(s.path))).map((s) => s.job));
-const onPull = readdirSync(join(root, '.github/workflows')).filter((f) => /^ {2}pull_request\b/m.test(text(`.github/workflows/${f}`).split(/^jobs:/m)[0]));
-const namedFlows = [...flows.map((s) => basename(s.path)), ...notChecks.workflows.names];
-check('the workflows are those that run on a pull request', [...onPull.filter((f) => !namedFlows.includes(f)), ...namedFlows.filter((f) => !onPull.includes(f))]);
+const WF = '.github/workflows/';
+const jobs = readdirSync(join(root, WF)).flatMap((f) => {
+  const [head, body = ''] = text(WF + f).split(/^jobs:/m);
+  return /^ {2}pull_request\b/m.test(head) ? [...body.matchAll(/^ {2}([\w-]+):\s*$/gm)].map((m) => `${f}:${m[1]}`) : [];
+});
+const namedJobs = [...sources.filter((s) => s.kind === 'workflow').map((s) => `${basename(s.path)}:${s.job}`), ...notChecks.jobs.ids];
+check('the jobs are those that run on a pull request (a new one is a check with texts, or a line in notChecks.jobs)', [...jobs.filter((j) => !namedJobs.includes(j)), ...namedJobs.filter((j) => !jobs.includes(j))]);
 const pack = [...text('scripts/precommit-packs/run.sh').matchAll(/fail "(.*)"/g)].map((m) => m[1]);
 check('every rule of the project packs has an entry', ['gitleaks found', 'conflict markers in', 'must be a conventional', 'to protected branch', 'shellcheck reported', 'leak-class gate refused', 'large staged file', 'whitespace problems']
   .filter((r) => !pack.some((p) => p.includes(r)) || !checks.some((c) => c.messages.some((m) => m.includes(r)))));
 const config = text('.pre-commit-config.yaml') + text('scripts/hooks/install-main-ref-transaction.sh');
 const starts = (s) => ({
   hook: () => wired.includes(basename(s.path)) || adapter.includes(basename(s.path)),
-  'git-hook': () => !!s.hook || s.path === 'scripts/precommit-packs/run.sh' || wired.includes(basename(s.path)) || config.includes(basename(s.path)),
+  'git-hook': () => (s.path === '.pre-commit-config.yaml' ? !!s.hook : false) || s.path === 'scripts/precommit-packs/run.sh' || wired.includes(basename(s.path)) || config.includes(basename(s.path)),
   workflow: () => true,
 }[s.kind]?.() ?? false);
 check('every entry is started by something', checks.filter((c) => !c.sources.some(starts)).map((c) => c.id));
@@ -94,10 +96,10 @@ red() {
 }
 red 'a wired guard without an entry' "d.checks=d.checks.filter(c=>c.id!=='secrets-not-read')" 'every wired guard has an entry: block-read-secrets.sh'
 red 'an entry for a check that nothing starts' "d.checks[0].members.push('require-quiet-run.sh')" 'every member is started by a hook list: require-quiet-run.sh'
-red 'an entry that names a file which nothing starts' "d.checks.push({...d.checks[0],id:'ghost',members:[],sources:[{kind:'git-hook',path:'scripts/hooks/read-clamp.sh'}],messages:[],switch:null})" 'every entry is started by something: ghost'
+red 'an entry that names a file which nothing starts' "d.checks.push({...d.checks[0],id:'ghost',members:[],sources:[{kind:'git-hook',path:'scripts/hooks/read-clamp.sh',hook:'artifact-leakage'}],messages:[],switch:null})" 'every entry is started by something: ghost'
 red 'a check that stops without its words' "d.checks[0].messages=[]" 'a check that stops says with which words: secrets-not-read'
 red 'a rule of a project pack without an entry' "d.checks=d.checks.filter(c=>c.id!=='no-half-finished-merge')" 'every rule of the project packs has an entry: conflict markers in'
-red 'a workflow on a pull request without an entry' "d.checks=d.checks.filter(c=>c.id!=='outside-change-is-seen')" 'the workflows are those that run on a pull request: codeowner-review-gate.yml'
+red 'a job on a pull request without an entry' "d.checks=d.checks.filter(c=>c.id!=='outside-change-is-seen')" 'the jobs are those that run on a pull request (a new one is a check with texts, or a line in notChecks.jobs): codeowner-review-gate.yml:gate'
 red 'a check without an example' "d.checks[0].example=''" 'every check has its texts: secrets-not-read.example'
 red 'a commit check without an entry' "d.checks=d.checks.filter(c=>c.id!=='no-leftovers')" 'the commit checks are those of .pre-commit-config.yaml: artifact-leakage'
 red 'a message that no check prints' "d.checks[0].messages=['no such text']" 'every message stands in a source: secrets-not-read'

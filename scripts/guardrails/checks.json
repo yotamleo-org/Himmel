@@ -468,11 +468,11 @@
     {
       "id": "private-folders",
       "name": "Private folders stay here",
-      "gives": "After an agent read a folder you marked as private, its built-in tools no longer start or write to other agents.",
-      "example": "An agent read a file from your health folder. After that it cannot write to other agents.",
-      "whenStopped": "Start a new session for the other work. The mark belongs only to the session that read the private folder.",
-      "whenOff": "Private notes can reach another agent, and through it another company.",
-      "limits": "It knows the built-in agent tools, Higgsfield and graphify. Other connected tools, also those that start agents, and the web are not stopped.",
+      "gives": "The add-ons of Himmel do not send a folder that you marked as private to an outside service.",
+      "example": "An agent wants to upload a picture from your health folder to a drawing service. The upload is refused.",
+      "whenStopped": "Use a file from another folder, or do this step without the outside service.",
+      "whenOff": "Private notes can reach another company through an add-on.",
+      "limits": "It covers Builder.io, Higgsfield and graphify. Other connected tools, other agents and the web are not stopped.",
       "default": "on",
       "switch": null,
       "group": "private",
@@ -1071,7 +1071,7 @@
       "example": "A pull request brings a package from yesterday. It waits until the package is three days old.",
       "whenStopped": "Wait, or take the version before it.",
       "whenOff": "A package that was taken over can get in before anybody has noticed it.",
-      "limits": "The search for known faults needs the key of an outside service. On a pull request from a stranger there is no key, so only the age is checked.",
+      "limits": "One of the two searches for known faults needs the key of an outside service. On a pull request from a stranger there is no key, so only the public list of faults and the age are checked.",
       "default": "off",
       "switch": null,
       "group": "himmel",
@@ -1088,7 +1088,8 @@
       },
       "needs": [],
       "messages": [
-        "YOUNG: "
+        "YOUNG: ",
+        "ERR socket-scan: "
       ],
       "members": [],
       "sources": [
@@ -1110,13 +1111,17 @@
         {
           "kind": "library",
           "path": "scripts/ci/check-lockfile-release-age.mjs"
+        },
+        {
+          "kind": "library",
+          "path": "scripts/security/socket-scan.sh"
         }
       ]
     },
     {
       "id": "no-huge-file",
       "name": "No huge file, no stray spaces",
-      "gives": "A commit with a very large file or with stray spaces at the end of lines is refused.",
+      "gives": "A commit that adds or changes a very large file, or adds stray spaces at the end of lines, is refused.",
       "example": "A video of 300 MB lies in the folder and is saved by mistake. The commit is refused and names the file.",
       "whenStopped": "Take the file out of the commit. If it belongs there, raise hygieneMaxKiB. For spaces, clean the lines that are named.",
       "whenOff": "A huge file stays in the history and makes every copy of the project slow.",
@@ -1176,13 +1181,25 @@
       "telegram-notification.sh",
       "telegram-session-end.sh"
     ],
-    "workflows": {
+    "jobs": {
       "why": "These build and test Himmel itself.",
-      "names": [
-        "config-ui-e2e.yml",
-        "controlplane.yml",
-        "core.yml",
-        "test-record.yml"
+      "ids": [
+        "config-ui-e2e.yml:e2e",
+        "controlplane.yml:controlplane-test",
+        "core.yml:plan",
+        "core.yml:race",
+        "core.yml:test",
+        "core.yml:build",
+        "core.yml:release",
+        "pr.yml:lint",
+        "pr.yml:pick",
+        "pr.yml:go",
+        "pr.yml:part",
+        "pr.yml:arch-package",
+        "pr.yml:program",
+        "pr.yml:tests",
+        "test-record.yml:record",
+        "test-record.yml:missing"
       ]
     }
   }
