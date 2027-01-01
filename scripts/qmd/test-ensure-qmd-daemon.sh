@@ -74,7 +74,8 @@ qmd_reply='{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","cap
 mode="${QMD_MOCK_CURL_MODE:-dead}"
 [ "$mode" = sentinel ] && [ "${QMD_MOCK_SENTINEL_AUTH:-0}" = 1 ] && [ -f "$QMD_MOCK_STATE/alive" ] && mode=auth401
 case "$mode $*" in alive*/health)
-  case "$*" in *"${QMD_MOCK_HEALTH_AT:-}/health") ;; *) exit 7 ;; esac printf '{"status":"ok","uptime":3}'; exit 0 ;; esac
+  case "$*" in *"${QMD_MOCK_HEALTH_AT:-}/health") ;; *) exit 7 ;; esac
+  printf '{"status":"ok","uptime":3}'; exit 0 ;; esac
 case "$mode" in
   alive)   printf '%s' "$qmd_reply"; exit 0 ;;
   foreign) printf '%s' '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"other-server"}}}'; exit 0 ;;
