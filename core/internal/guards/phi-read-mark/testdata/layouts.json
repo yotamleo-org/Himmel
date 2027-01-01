@@ -4,7 +4,23 @@
     "work/private/.salus": "",
     "work/private/b.txt": "x\n",
     "listed/c.txt": "x\n",
-    "house/.config/himmel/phi/phi-roots": "# list\n@ROOT@/listed\n"
+    "spaced/d.txt": "x\n",
+    "house/.jq": "def type: \"none\";\n",
+    "house/.config/himmel/phi/phi-roots": "# list\n@ROOT@/listed\n  @ROOT@/spaced \t\n"
   },
   "links": {"work/through": "@ROOT@/listed"}
+}, "newline": {
+  "files": {
+    "work/open/a.txt": "x\n",
+    "marked/.salus": "",
+    "marked\n/e.txt": "x\n"
+  },
+  "links": {"work/alias": "@ROOT@/marked\n"}
+}, "oddblank": {
+  "files": {
+    "work/open/a.txt": "x\n",
+    "listed/c.txt": "x\n",
+    "blank\u00a0/d.txt": "x\n",
+    "house/.config/himmel/phi/phi-roots": "@ROOT@/blank\u00a0\n@ROOT@/listed\n"
+  }
 }}
