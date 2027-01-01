@@ -984,6 +984,15 @@ mkdir "$x" 2>/dev/null || true; echo made
 t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX") || exit 1
 mkdir "$t/x" "$t/y" || exit 1
 if mkdir "$x" 2>/dev/null && claim_file "$x/owner"; then echo won; fi
+while :; do
+    if mkdir "$x" 2>/dev/null; then
+        claim_file "$x/owner" && break
+        rmdir "$x"
+    fi
+done
+if mkdir "$x" 2>/dev/null; then
+    if claim_file "$x/owner"; then echo won; fi
+fi
 CLAIMEOF
 OUT15M="$(bash "$LINT" "$CLAIM_OK" 2>&1)"
 if grepq "$OUT15M" -F '[mkdir-claim]'; then fail "15m a mkdir that is no claim must pass" "$OUT15M"; else pass "15m a mkdir that is no claim passes"; fi
