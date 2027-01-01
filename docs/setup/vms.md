@@ -168,7 +168,7 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | --- | --- |
 | Neither, or an empty list | Rents nothing |
 | `boat` | Boat alone |
-| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, the next start would cost extra, or the wallet is empty |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, the next start would cost extra, or the wallet does not cover it |
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
@@ -322,6 +322,8 @@ newest `oc1` record says `"extra_starts": "wallet"`, `"auto_topup": "off"` and
 reports the mode `wallet`, extra starts on the invoice are off, the balance is not
 above the recorded one and the next start's price is not above the balance; a paid
 start counts against Boat's limits with wallet.
+When the included starts are used up and the balance is too small, the refusal
+`starts-used-up` says how many starts that were and when the next one frees.
 
 ### Security-posture audit
 
