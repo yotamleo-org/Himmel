@@ -8,7 +8,7 @@
 # Usage: measure-credit.sh <A|B> <key-id> <key-source> <remaining-usd-before> <read-at>
 #   key-source: an op:// reference (read with `op read`) or a private env file
 #               holding one ANTHROPIC_API_KEY=<key> line (never sourced).
-#   remaining-usd-before: the Console's Promotional credits figure, shown at read-at (2027-01-01T06:40+01:00);
+#   remaining-usd-before: the Console's Promotional credits figure, shown at read-at (a time with its zone);
 #               it refreshes the account's snapshot (the gate refuses one older than 600s).
 # Prints only the launcher's verdict, the run's outcome fields and its cost.
 set -u

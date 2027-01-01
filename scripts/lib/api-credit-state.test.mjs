@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -2826,40 +2827,58 @@ test('a pulled reading turns fresh and sets the amount only when the report show
   assert.deepEqual(await f.left(), ['76.000000', '76.000000'], 'spend the report does not show yet still counts');
 });
 
-test('expiry refuses every row that admission refuses, for the same reason, and raises no alert from it', async () => {
+test('expiry refuses every reading and ledger that a named call refuses, for the same reason, and raises no alert from it', async () => {
   const { creditExpiry } = await import(SUT);
-  const cases = {
+  const readings = {
     'marked discrepant': [{ discrepancy: true }, 'unverified-or-discrepant'],
     'not exclusive': [{ exclusive_org: false }, 'unverified-or-discrepant'],
     'unknown source': [{ source: 'hand-edited' }, 'unverified-or-discrepant'],
     'watermark above recorded spend': [{ entered_at: 'at', reconciled_spent_usd: '1.00' }, 'unreconciled-amounts'],
+    'watermark above recorded spend, no entry time': [{ remaining_usd: '40.00', reconciled_spent_usd: '51.00' }, 'unreconciled-amounts'],
     'watermark missing': [{ entered_at: 'at', reconciled_spent_usd: undefined }, 'invalid-money'],
+    'watermark missing, no entry time': [{ reconciled_spent_usd: undefined }, 'invalid-money'],
     'grant not started': [{ starts_at: 86400 }, 'invalid-grant-interval'],
     'observed in the future': [{ observed_at: 3600 }, 'stale-snapshot'],
+    'automatic and older than ten minutes': [{ source: 'automatic-snapshot', observed_at: -700 }, 'stale-snapshot'],
     'cap above the grant': [{ grant_usd: '90.00' }, 'unreconciled-amounts'],
   };
-  const same = (f, name, reason) => {
-    const { state, reason: why, alert, remaining_usd } = creditExpiry(f.env).accounts[0];
-    assert.deepEqual([f.call().reason, state, why, alert, remaining_usd], [reason, 'invalid-reading', reason, undefined, undefined], name);
+  const state = (f, change) => { const l = ledger(f); change(l.accounts); writeFileSync(f.paths.state, JSON.stringify(l)); };
+  const beside = (f) => `${f.paths.state}.initialized`;
+  const ledgers = {
+    'marked discrepant': [(f) => state(f, (a) => { a.A.discrepancy = true; }), 'unverified-or-discrepant'],
+    'other cycle': [(f) => state(f, (a) => { a.A.cycle_id = 'other'; }), 'identity-or-cycle-mismatch'],
+    'other organization': [(f) => state(f, (a) => { a.A.organization_id = 'other'; }), 'identity-or-cycle-mismatch'],
+    'an account that is not configured': [(f) => state(f, (a) => { a.C = { ...a.A, organization_id: 'org-c' }; }), 'unconfigured-ledger-account'],
+    'initialized and gone': [(f) => { f.spend('first', '1.00'); rmSync(f.paths.state); }, 'missing-initialized-ledger'],
+    'initialized, and gone with the marker beside it': [(f) => { f.spend('first', '1.00'); rmSync(f.paths.state); rmSync(beside(f)); }, 'missing-initialized-ledger'],
+    'broken marker': [(f) => writeFileSync(beside(f), 'x'), 'invalid-ledger-sentinel'],
+    'a link': [(f) => { renameSync(f.paths.state, `${f.paths.state}.real`); symlinkSync(`${f.paths.state}.real`, f.paths.state); }, 'aliased-or-invalid-ledger'],
+    'another path than the one asked for': [(f) => { f.env.HIMMEL_API_CREDIT_STATE = `${f.paths.state}.other`; }, 'ledger-path-mismatch'],
   };
-  for (const [name, [fields, reason]] of Object.entries(cases)) {
+  const sound = () => {
     const f = surplus();
-    Object.assign(f.snapshot.accounts.A, { remaining_usd: '80.00' });
-    f.save();
-    assert.equal(creditExpiry(f.env).accounts[0].alert, true, `${name}: the sound row raises no alert`);
-    const a = f.snapshot.accounts.A;
+    f.snapshot.accounts.A.remaining_usd = '80.00'; f.save();
+    assert.equal(creditExpiry(f.env).accounts[0].alert, true, 'the sound reading raises no alert');
+    return f;
+  };
+  const wrong = [];
+  const same = (f, name, reason) => {
+    const summary = creditExpiry(f.env), row = summary.accounts[0];
+    const got = [f.call().reason, row?.reason ?? summary.reason, row?.state ?? 'invalid-reading', row?.alert, row?.remaining_usd];
+    if (!isDeepStrictEqual(got, [reason, reason, 'invalid-reading', undefined, undefined])) wrong.push(`${name}: ${got.join(' ')}`);
+  };
+  for (const [name, [fields, reason]] of Object.entries(readings)) {
+    const f = sound(), a = f.snapshot.accounts.A;
     for (const [k, v] of Object.entries(fields)) a[k] = v === 'at' ? a.observed_at : k === 'starts_at' || k === 'observed_at' ? f.now + v : v;
     f.save();
-    same(f, name, reason);
+    same(f, `reading ${name}`, reason);
   }
-  for (const [field, value, reason] of [['discrepancy', true, 'unverified-or-discrepant'], ['cycle_id', 'other', 'identity-or-cycle-mismatch'],
-    ['organization_id', 'other', 'identity-or-cycle-mismatch']]) {
-    const f = surplus();
-    const state = ledger(f);
-    state.accounts.A[field] = value;
-    writeFileSync(f.paths.state, JSON.stringify(state));
-    same(f, `ledger ${field}`, reason);
+  for (const [name, [change, reason]] of Object.entries(ledgers)) {
+    const f = sound();
+    change(f);
+    same(f, `ledger ${name}`, reason);
   }
+  assert.deepEqual(wrong, []);
 });
 
 test('a settled job from before settle times were kept counts until its time limit has surely passed', async () => {

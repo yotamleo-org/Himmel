@@ -79,8 +79,8 @@ unmarked accounts first.
 enforcing gate, for named and auto calls alike. A reservation past the headroom is refused. A reading
 older than 24 hours counts only as far as our own record leaves as much: the smaller of the two is the
 limit, and the expiry summary and the Status page show that same amount. The lapse warning still goes by the
-reading, so a strict limit cannot hide credit about to expire, but never by a reading a call refuses: the
-summary calls that one unreadable. A reading that is malformed, or a snapshot file
+reading, so a strict limit cannot hide credit about to expire, but never by a reading or a ledger
+that a named call refuses: the summary names the reason instead. A reading that is malformed, or a snapshot file
 that holds no valid snapshot, refuses. An account with no reading at all is limited by its cap and our own
 record. It is off by default.
 

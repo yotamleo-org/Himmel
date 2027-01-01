@@ -177,7 +177,10 @@ function basis(s) {
     if (![s.entered_at, s.observed_at].every(Number.isSafeInteger) || s.entered_at < s.starts_at || s.entered_at > s.observed_at) refuse('invalid-timestamp');
     return { since: s.entered_at, entered: true, mark: s.reconciled_spent_usd };
   }
-  if (s.source === 'operator-console-snapshot' && s.pulled_at !== s.observed_at) return { since: s.observed_at, entered: true, mark: '0' };
+  if (s.source === 'operator-console-snapshot' && s.pulled_at !== s.observed_at) {
+    money(s.reconciled_spent_usd);
+    return { since: s.observed_at, entered: true, legacy: true, mark: '0' };
+  }
   return { since: s.starts_at, entered: false, mark: s.reconciled_spent_usd };
 }
 const unknownEnd = (j) => j.settled_at === undefined && (j.kind === 'batch' || j.repriced === true);
@@ -209,7 +212,7 @@ function expiresAt(config, s, account) {
   const reset = resetAt(config, account);
   return reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
 }
-function spendable(config, s, a, account, now, optional = true) {
+function spendable(config, s, a, account, now, optional) {
   const cap = money(config.cap_usd);
   const month = Number.isInteger(config.reset_day) ? monthWindow(config.reset_day, now) : null;
   const booked = totals(a, month?.since);
@@ -220,7 +223,9 @@ function spendable(config, s, a, account, now, optional = true) {
   const grant = money(s.grant_usd), remaining = money(s.remaining_usd);
   const from = basis(s), mark = money(from.mark);
   const { spent, reserved } = totals(a, from.since, from.entered);
-  if (remaining > grant || cap > grant || mark > spent || mark > grant - remaining) refuse('unreconciled-amounts');
+  const stated = money(s.reconciled_spent_usd);
+  const recorded = from.legacy ? totals(a, s.starts_at).spent : spent;
+  if (remaining > grant || cap > grant || stated > recorded || stated > grant - remaining) refuse('unreconciled-amounts');
   if (s.exclusive_org !== true || s.discrepancy !== false || a?.discrepancy || !SOURCES.includes(s.source)) refuse('unverified-or-discrepant');
   for (const t of [s.starts_at, s.expires_at, s.observed_at]) {
     if (!Number.isSafeInteger(t) || t < 0 || t > 8640000000000) refuse('invalid-timestamp');
@@ -462,6 +467,29 @@ export function configuredAccount(env = process.env) {
   }
 }
 
+function openLedger(config, env, rolling = false) {
+  const real = (path) => { try { return realPathOf(path); } catch { return path; } };
+  const statePath = real(resolve(config.ledger_path));
+  try {
+    const stat = lstatSync(statePath);
+    if (!stat.isFile() || stat.nlink !== 1) refuse('aliased-or-invalid-ledger');
+  } catch (e) { if (e.code !== 'ENOENT') refuse(e.verdict ? e.message : 'unreadable-state'); }
+  if (env.HIMMEL_API_CREDIT_STATE && real(resolve(env.HIMMEL_API_CREDIT_STATE)) !== statePath) refuse('ledger-path-mismatch');
+  const sentinels = [`${statePath}.initialized`, join(realpathSync(dirname(configPathFor(env))), `${basename(statePath)}.config-initialized`)];
+  for (const sentinel of sentinels) {
+    if (existsSync(sentinel) && readFileSync(sentinel, 'utf8') !== 'api-credit-ledger-v1\n') refuse('invalid-ledger-sentinel');
+  }
+  if (!existsSync(statePath) && sentinels.some((sentinel) => existsSync(sentinel))) refuse('missing-initialized-ledger');
+  const state = existsSync(statePath) ? read(statePath) : { version: 1, accounts: {} };
+  ledgerCheck(state);
+  for (const [name, a] of Object.entries(state.accounts)) {
+    if (!own(config.accounts, name)) refuse('unconfigured-ledger-account');
+    if (!rolling) identity(a, config.accounts[name]);
+    else if (a.organization_id !== config.accounts[name].organization_id) refuse('identity-or-cycle-mismatch');
+  }
+  return { state, sentinels };
+}
+
 export function creditState(command, options = {}, env = process.env) {
   let lock, held = false;
   try {
@@ -470,40 +498,19 @@ export function creditState(command, options = {}, env = process.env) {
     if (!proofOnly && !ACCOUNTS.includes(account)) refuse('account-required');
     if (!proofOnly && !['status', 'reserve', 'unknown', 'settle', 'operation', 'rollover', 'exhausted', 'key-rejected', 'key-ok', 'clear-exhausted'].includes(command)) refuse('invalid-command');
     const optional = env.HIMMEL_API_SNAPSHOT_OPTIONAL === '1';
-    const configPath = configPathFor(env);
-    const config = read(configPath);
+    const config = read(configPathFor(env));
     configs(config);
     if (!proofOnly && !own(config.accounts, account)) refuse('account-not-configured');
     const c = config.accounts[account];
     let statePath = resolve(config.ledger_path);
     mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 });
     if (env.HIMMEL_API_CREDIT_STATE) {
-      const requested = resolve(env.HIMMEL_API_CREDIT_STATE);
-      mkdirSync(dirname(requested), { recursive: true, mode: 0o700 });
-      if (realPathOf(requested) !== realPathOf(statePath)) refuse('ledger-path-mismatch');
+      mkdirSync(dirname(resolve(env.HIMMEL_API_CREDIT_STATE)), { recursive: true, mode: 0o700 });
     }
     statePath = realPathOf(statePath);
     lock = `${statePath}.lock`;
     takeLock(lock, env); held = true;
-    try {
-      const stat = lstatSync(statePath);
-      if (!stat.isFile() || stat.nlink !== 1) refuse('aliased-or-invalid-ledger');
-    } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    const sentinels = [`${statePath}.initialized`, join(realpathSync(dirname(configPath)), `${basename(statePath)}.config-initialized`)];
-    for (const sentinel of sentinels) {
-      if (existsSync(sentinel) && readFileSync(sentinel, 'utf8') !== 'api-credit-ledger-v1\n') refuse('invalid-ledger-sentinel');
-    }
-    if (!existsSync(statePath) && sentinels.some((sentinel) => existsSync(sentinel))) refuse('missing-initialized-ledger');
-    const state = existsSync(statePath) ? read(statePath) : { version: 1, accounts: {} };
-    ledgerCheck(state);
-    for (const [name, acc] of Object.entries(state.accounts)) {
-      if (!own(config.accounts, name)) refuse('unconfigured-ledger-account');
-      if (command === 'rollover') {
-        if (acc.organization_id !== config.accounts[name].organization_id) refuse('identity-or-cycle-mismatch');
-        continue;
-      }
-      identity(acc, config.accounts[name]);
-    }
+    const { state, sentinels } = openLedger(config, env, command === 'rollover');
     if (proofOnly) return proofCommand(command, options, env, { config, state, statePath, lock, sentinels });
     let a = state.accounts[account];
     if (command === 'rollover') {
@@ -864,8 +871,7 @@ function expiryRow(c, s, a, account, now) {
   if (s === undefined) return { account, state: 'no-reading' };
   let credit;
   try {
-    if (a) identity(a, c);
-    credit = spendable(c, s, a, account, now);
+    credit = spendable(c, s, a, account, now, false);
   } catch (e) {
     return e.message === 'expired-grant' ? { account, state: 'expired', expires_on: dayOf(expiresAt(c, s, account)) }
       : { account, state: 'invalid-reading', reason: e.message };
@@ -893,8 +899,7 @@ export function creditExpiry(env = process.env, now = Math.floor(Date.now() / 10
     const config = env.HIMMEL_API_CREDIT_CONFIG ? read(path) : readIfPresent(path, undefined);
     if (config === undefined) return { verdict: 'PROCEED', accounts: [] };
     configs(config);
-    const ledger = readIfPresent(config.ledger_path, { version: 1, accounts: {} });
-    ledgerCheck(ledger);
+    const { state: ledger } = openLedger(config, env);
     for (const a of Object.values(ledger.accounts)) sweep(a, now, callTimeout(env));
     const snapshot = readIfPresent(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json'), { version: 1, accounts: {} });
     if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
