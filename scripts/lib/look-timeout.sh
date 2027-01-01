@@ -38,6 +38,7 @@ pid=$!
 (
     proc_tree_watch "$name" "$pid" "$log" '' "$limit" "$most" > "$report"
     trap '' TERM
+    proc_tree_group_alive "$pid" || exit 0
     proc_tree_terminate "$pid" "$grace"
     exit 4
 ) &

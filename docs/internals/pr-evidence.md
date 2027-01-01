@@ -196,7 +196,7 @@ The workflow `proofs-nightly` scans that directory once a night and writes one l
 bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only] [--shard <i>/<n>]
 ```
 
-It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaway clone of HEAD (a plain copy outside a git checkout) with its own scratch `TMPDIR` and `HOME`, with a limit (`--timeout`, default 120 s). A driver that still works at its limit goes on, at most to five times the limit; what was seen is printed as a `[LOOK]` line. The checkout is never touched. Each driver gets one class, printed as a TSV row `<driver> <class> <detail>` and counted in a final `RERUN-SUMMARY` line:
+It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaway clone of HEAD (a plain copy outside a git checkout) with its own scratch `TMPDIR` and `HOME`, with a limit (`--timeout`, default 120 s). A driver that still works at its limit goes on and is told to end at five times the limit; what was seen is printed as a `[LOOK]` line. The checkout is never touched. Each driver gets one class, printed as a TSV row `<driver> <class> <detail>` and counted in a final `RERUN-SUMMARY` line:
 
 | Class | Meaning |
 |---|---|
