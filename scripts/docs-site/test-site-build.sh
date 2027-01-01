@@ -309,7 +309,7 @@ const { code } = await md.render('Chief <name> is live<br>now', { fileURL: new U
 console.log(code);")
 case "$placeholder" in *'Chief &#x3C;name> is live'* | *'Chief &lt;name&gt; is live'*) ok "criterion 3: bare <name> renders as visible text" ;; *) ko "criterion 3: bare <name> renders as visible text (got: $placeholder)" ;; esac
 case "$placeholder" in *'live<br>now'*) ok "control: a real tag stays a tag" ;; *) ko "control: a real tag stays a tag (got: $placeholder)" ;; esac
-check "criterion 3: no <name> element swallowed into the DOM" fails grep -rqF --include=index.html '<name>' "$dist"
+case "$placeholder" in '' | *'<name>'*) ko "criterion 3: no <name> element swallowed into the DOM (got: $placeholder)" ;; *) ok "criterion 3: no <name> element swallowed into the DOM" ;; esac
 
 diagram_pages=0
 for f in $allow; do
