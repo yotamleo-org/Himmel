@@ -231,7 +231,7 @@ test("railItems(p) is the page ids plus the docs link for every page", () => {
 const AREA_PAGES = {
   status: ["status"],
   configuration: ["config", "agentsetup"],
-  telemetry: ["fleet", "toolhealth", "cost", "health", "judges"],
+  telemetry: ["fleet", "toolhealth", "cost", "health", "checks", "judges"],
 };
 const linksOf = (html: string) => [...html.matchAll(/<a [^>]*data-page="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], hidden: / hidden\b/.test(m[0]) }));
 const shownOf = (html: string) => linksOf(html).filter((l) => !l.hidden).map((l) => l.id);
@@ -250,7 +250,7 @@ test("three areas hold every page, only the links of the open one show, none whe
     }
   }
   const run = n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS });
-  expect(shownOf(run)).toEqual(["fleet", "run", "toolhealth", "cost", "health", "judges", "docs"]);
+  expect(shownOf(run)).toEqual(["fleet", "run", "toolhealth", "cost", "health", "checks", "judges", "docs"]);
   for (const other of ["soaks", null]) expect(areasOf(n.railMarkup({ token: TOKEN, current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
 });
 
