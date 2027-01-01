@@ -192,12 +192,19 @@ these fields.
 | --- | --- |
 | `repository` | Public origin as `https://github.com/owner/repo`, without `.git` |
 | `org` | Workspace ID from `instabox usage --json` |
-| `snapshot` | A clean Linux snapshot with the required tools and no private data |
+| `snapshot` | Optional; your own image: a clean Linux snapshot with the required tools and no private data |
 | `policyDir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
 | `atOnce` | Your maximum machine count |
 | `startsPerDay` | Your maximum daily start count |
 | `maxCredit` | The most credit, in dollars, that may ever be used; needed unless automatic top-up reads as off |
 | `never` | Optional; `["unpublished"]` keeps unpublished commits off InstaBox |
+
+The pool names one test-machine image for both services, `TEST_IMAGE` in
+`scripts/vm/boat/boat-pool.sh`. `snapshot` on a `boat` or `instabox` entry
+replaces it. On Boat, `--from` or `--environment` of a call wins over both; a call
+with either never goes to InstaBox. With no
+image of that name on your account, Boat starts a plain machine and InstaBox is
+refused before a start.
 
 `never` on the Boat entry is obeyed the same way: a run it forbids goes to
 InstaBox when that is listed and takes it, and is refused otherwise. With a

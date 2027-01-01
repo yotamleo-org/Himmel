@@ -44,6 +44,11 @@ instabox_room() {
         { log "instabox refused: no free machine or included start, or limits unsafe or unreadable"; return 1; }
 }
 
+instabox_has_image() {
+    INSTA_CLI_SECS=60 instabox_cli snapshot ls --json </dev/null |
+        jq -es --arg o "$1" --arg n "$2" 'any(.[] | .[]?; .name == $n and .orgId == $o and .status == "ready")' >/dev/null 2>&1
+}
+
 instabox_start() {
     local machine="$1" org="$2" snapshot="$3"
     instabox_room "$org" "$4" || return 1
