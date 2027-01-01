@@ -22,7 +22,7 @@ var (
 	exitLine    = regexp.MustCompile(`^Exit code (-?\d+)$`)
 	programName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$`)
 	// The scrub is a superset of ledger-append.sh's scrub_secrets.
-	scrubTokens = regexp.MustCompile(`[0-9]{8,10}\s*:\s*[A-Za-z0-9_-]{35}|sk-[A-Za-z0-9][A-Za-z0-9_-]{15,}|AKIA[0-9A-Z]{16}|(?:gh[pousr]_|github_pat_|glpat-|xox[abpr]-)[A-Za-z0-9_-]*`)
+	scrubTokens = regexp.MustCompile(`[0-9]{8,10}\s*:\s*[A-Za-z0-9_-]{35}|sk-[A-Za-z0-9][A-Za-z0-9_-]{15,}|AKIA[0-9A-Z]{16}|ghs_[A-Za-z0-9_.-]{100,}|(?:gh[pousr]_|github_pat_|glpat-|xox[abpr]-)[A-Za-z0-9_-]*`)
 	scrubBearer = regexp.MustCompile(`(?i)\b(bearer)\s+[A-Za-z0-9._-]{16,}`)
 	scrubURL    = regexp.MustCompile(`(://)[^\s/]+@`)
 	assignment  = regexp.MustCompile(`(?i)([A-Za-z0-9_-]*(?:token|secret|key|password|passwd|auth|credential)[A-Za-z0-9_-]*["']?\s*[=:]\s*)((?:(?:bearer|basic|token)\s+)?(?:"[^"]*"|'[^']*'|[^\s"']+))`)

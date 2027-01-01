@@ -8,6 +8,8 @@ KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 kpfill() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1" && rm -f "$1.kp"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/canon-path.sh
+. "$HERE/../../lib/canon-path.sh" || exit 1
 HASH='#'
 SUT="${SUT:-$HERE/tick.sh}"
 
@@ -589,7 +591,7 @@ check 'D1: '"$KP"'-8620, a decision slice, has no pool-unresolved line' 0 "$(pri
 check 'D1 field: pool-unheld= lists exactly the no-authority keys, not '"$KP"'-8620' \
     'pool-unheld=14:'"$KP"'-10069,'"$KP"'-10088,'"$KP"'-10377,'"$KP"'-10531,'"$KP"'-10660,'"$KP"'-7006,'"$KP"'-8823,'"$KP"'-8957,'"$KP"'-9190,'"$KP"'-9252,'"$KP"'-9525,'"$KP"'-9569,'"$KP"'-9850,'"$KP"'-9917' \
     "$(printf '%s\n' "$du1" | grep '^pool-unheld=')"
-du_seed() { cp "$du/rows" "$du/state/tick-pool-$(printf '%s\n%s' "$(realpath -m "$du_doc")" "$(realpath -m "$DUM")" | cksum | cut -d' ' -f1).rows"; }
+du_seed() { cp "$du/rows" "$du/state/tick-pool-$(printf '%s\n%s' "$(canon_path_partial "$du_doc")" "$(canon_path_partial "$DUM")" | cksum | cut -d' ' -f1).rows"; }
 du_tick() { du_env TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 TOKEN='' bash "$PS_REAL_SUT" --doc "$du_doc" "$@" 2>/dev/null; }
 sed -i '/^## Live state$/a pool-disposition: '"$KP"'-9001 hold x wake=date:2026-11-21' "$du_doc"  # gnu-ok: chief kit is Linux-only
 : > "$du/flag"; : > "$du/R.md"

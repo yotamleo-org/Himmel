@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/test-status-marker.sh -- rows for scripts/lib/status-marker.sh:
-# status_marker_parse over fixtures/status-marker-rows.tsv (shared with the JS
-# and Python twins, which this suite also runs) and status_marker_is_parked.
+# status_marker_parse over fixtures/status-marker-rows.tsv (shared with the
+# Python twin, which this suite also runs) and status_marker_is_parked.
 #
 # STATUS_MARKER_SCRIPT points the rows at another copy of the helper, so a
 # mutant (PARKED-USAGE not accepted) can be shown to turn a row red.
@@ -176,11 +176,6 @@ else
   done
 fi
 
-if command -v node >/dev/null 2>&1; then
-  [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || out=$(bash "$HERE/js-tests-end.sh" -- node --test "$HERE/status-marker.test.mjs" 2>&1) || { echo "FAIL: status-marker.test.mjs" >&2; printf '%s\n' "$out" | tail -40 >&2; FAIL=$((FAIL + 1)); }
-else
-  echo "FAIL: node missing, status-marker.test.mjs not run" >&2; FAIL=$((FAIL + 1))
-fi
 if command -v python3 >/dev/null 2>&1; then
   out=$(python3 -I "$HERE/test-status_marker.py" 2>&1) || { echo "FAIL: test-status_marker.py" >&2; printf '%s\n' "$out" | tail -40 >&2; FAIL=$((FAIL + 1)); }
 else

@@ -46,7 +46,9 @@
 ^scripts/(telegram/operator-digest\.ts|handover/chief-kit/owed-service\.py)$	scripts/handover/chief-kit/test-t4-event-fixes.sh scripts/handover/chief-kit/test-chief-wait-stream.sh scripts/evidence/test-driver-key-store.sh
 ^scripts/config-ui/([^/]+|(public|agui|agui-web)/.*|tests/([^/]+|fixtures/.*))$	bun:scripts/config-ui
 ^scripts/telegram/	bun:scripts/telegram
-^scripts/vault/	bun:scripts/vault/tests
 ^scripts/observability/	bun:scripts/observability
 ^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py
+^(scripts/(jira|bitbucket|himmel-run)|plugins/himmel-(gh|jira)|marketplace/plugins/(himmel-bus|luna-mcp))/.*([^d]|[^m]d|[^.]md)$	scripts/ci/test-pr-plan.sh	wide
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
+^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
+^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide

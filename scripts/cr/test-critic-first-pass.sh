@@ -1624,6 +1624,13 @@ cx STUB_OUT="$CX/secret" --
 check "T13 credential shapes are redacted before parse" \
     "$cx_rc:$(grep -cE 'eyJ|ghp_|BEGIN RSA|MIIinline|xyzzy' "$CX/out"):$(has "$CX/out" '[REDACTED]')" "0:0:yes"
 
+app="ghs""_$(printf 'a_b.c-%.0s' $(seq 1 20))eeee"
+printf '%s\n' '## Critical Issues (1 found)' "- [CRITIC-1]: leaks $app here, not the ghs_ prefix [foo.sh:3]" \
+    '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/secret-app"
+cx STUB_OUT="$CX/secret-app" --
+check "T13b a long GitHub App token goes whole, the prefix alone stays" \
+    "$cx_rc:$(grep -cE 'ghs_a|a_b\.c-|eeee' "$CX/out"):$(has "$CX/out" 'leaks [REDACTED] here, not the ghs_ prefix')" "0:0:yes"
+
 cx STUB_RC=5 STUB_OUT= --
 check "T14 dispatch rc 5 never exits 5" "$cx_rc:$(calls)" "1:3"
 

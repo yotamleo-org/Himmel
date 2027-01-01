@@ -1169,13 +1169,8 @@ jobs:
         if: ${{ !job.container.id }}
         with:
           node-version: '26.15.1'
-      # The bench-run-batch dispatch-luna tests shell out to
-      # scripts/lanes/bench/bank-snapshot.sh, which runs bun. Without bun the
-      # snapshot answers UNKNOWN for both banks and run-batch.sh correctly
-      # refuses to start a paid attempt — so those tests abort fail-closed
-      # before reaching their assertions and the job stays red. Installing bun
-      # keeps the retry-cap / resume / mid-batch-abort contract under a runner
-      # check; SKIP-guarding them instead would exit 0 with nothing exercised.
+      # The usage tests here run scripts/lanes/usage-status.ts with bun and skip
+      # their command line cases without it.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !job.container.id }}
         with:
@@ -1248,6 +1243,15 @@ jobs:
       # own suites). Pre-commit runs them as the fast local gate; this is the
       # authoritative check a bypassed or skipped local hook cannot dodge.
       - run: HOOK_LIB_TEST_REPORT_DIR="$RUNNER_TEMP/js-suite-report/hook-lib" bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label hook-lib-suites/hook-lib-suites -- bash scripts/hooks/check-hook-lib-suites.sh
+      - name: Hooks never open the user's jq library (CI image, strace)
+        if: ${{ !cancelled() && job.container.id }}
+        timeout-minutes: 10
+        run: |
+          if ! command -v strace > /dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends strace
+          fi
+          HIMMEL_REQUIRE_STRACE=1 bash scripts/hooks/test-hook-jq-no-user-library.sh
       - name: JS suite manifest
         if: ${{ !cancelled() }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-hook-lib-suites.txt --report node "$RUNNER_TEMP/js-suite-report/hook-lib/hooks.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/hook-lib/lib.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
@@ -1493,14 +1497,6 @@ jobs:
       # has no package.json of its own and the suites run against the repo tree.
       - run: bash scripts/ci/run-bun-tests.sh scripts/telegram scripts/telegram --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram.xml"
         if: ${{ matrix.pkg == 'telegram' }}
-      # The luna source-identity suites (source-identity + backfill) gate
-      # scripts/vault/**. Runs from the repo root like the
-      # telegram suite (fixtures are repo-relative). Hermetic: a stub `gh` and a
-      # preloaded fetch stub, no network, no live vault.
-      # Both parts feed the already-required aggregate context.
-      - name: Vault tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
-        run: bash scripts/ci/run-bun-tests.sh scripts/vault/tests scripts/vault/tests --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-vault.xml"
       # The read-only config UI (auth/Host/redaction, idle exit,
       # render, the real `himmelctl ui` verb). Repo-root cwd like the suites
       # above; hermetic (stub feed via CONFIG_UI_HIMMELCTL, loopback only).
@@ -1514,7 +1510,7 @@ jobs:
       - run: cd marketplace/plugins/luna-correlate && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/luna-correlate --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml"
         if: ${{ matrix.pkg == 'config-ui' }}
       # telegram-himmel's own suite (tests/poller-gate-shape.test.ts)
-      # had no CI step. Ubuntu only, like the vault step: its fixtures are
+      # had no CI step. Ubuntu only: its fixtures are
       # POSIX-shaped.
       - name: telegram-himmel plugin tests (ubuntu only)
         if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
@@ -1529,7 +1525,7 @@ jobs:
           if [ '${{ matrix.pkg }}' = telegram ]; then
             reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-telegram.xml" .)
           else
-            reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-luna-vitals.xml" scripts/luna-vitals --report bun "$RUNNER_TEMP/js-suite-report/bun-vault.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-config-ui.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml" marketplace/plugins/luna-correlate --report bun "$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml" marketplace/plugins/telegram-himmel --report bun "$RUNNER_TEMP/js-suite-report/bun-observability.xml" .)
+            reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-luna-vitals.xml" scripts/luna-vitals --report bun "$RUNNER_TEMP/js-suite-report/bun-config-ui.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml" marketplace/plugins/luna-correlate --report bun "$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml" marketplace/plugins/telegram-himmel --report bun "$RUNNER_TEMP/js-suite-report/bun-observability.xml" .)
           fi
           bun scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-bun-suites-${{ matrix.pkg }}.txt "${reports[@]}" || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
@@ -2021,8 +2017,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/uv.tgz" -C "$RUNNER_TEMP/uv-bin" --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
           echo "$RUNNER_TEMP/uv-bin" >> "$GITHUB_PATH"
       # scripts/test-template-nostash-hooks.sh hard-SKIPs
-      # (exit 0) without pre-commit on PATH — the exact vacuous-SKIP shape
-      # called out for the vault suites above — so without
+      # (exit 0) without pre-commit on PATH, so without
       # this install the suite is a permanent no-op here, never exercising the
       # real fixer hooks. `shell: bash` matches the install pattern
       # above: python -m pip works identically on every OS in this matrix.

@@ -29,6 +29,7 @@ const PRUNE_EVERY = 60;
 const RUN_GAP_MS = 3 * INTERVAL_MS;
 const DEDUP_MS = 10 * INTERVAL_MS;
 const KEEP_DAYS = { samples: 14, events: 90 };
+const PRUNE_SLACK_MS = 23 * 3_600_000;
 const CHUNK_BYTES = 64 * 1024;
 const LOCK_WAIT_S = 30;
 const TS_KEY = Buffer.from('"ts":"');
@@ -351,12 +352,14 @@ function signalEvents(path: string): Event[] {
 export function prune(env: Env, now: number) {
   for (const [path, days] of [[samplesFile(env), KEEP_DAYS.samples], [eventsFile(env), KEEP_DAYS.events]] as const) {
     if (!existsSync(path)) continue;
-    const cutoff = Buffer.from(new Date(now - days * 86_400_000).toISOString().slice(0, 19));
+    const second = (ms: number) => Buffer.from(new Date(ms).toISOString().slice(0, 19));
+    const cutoff = second(now - days * 86_400_000);
+    const overdue = second(now - days * 86_400_000 - PRUNE_SLACK_MS);
     withLock(path, () => {
       chmodSync(path, 0o600);
       let stale = false;
       eachBlock(path, (buf, end) => {
-        eachExpired(buf, end, cutoff, () => {
+        eachExpired(buf, end, overdue, () => {
           stale = true;
           return "stop";
         });

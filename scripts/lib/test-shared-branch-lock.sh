@@ -229,6 +229,79 @@ else
     fail "T13: release-if-owner on an absent lock should be rc=3 (got $rc)"
 fi
 
+SLOW="$TMPDIR_ROOT/slow-bin"
+mkdir "$SLOW"
+cat > "$SLOW/mkdir" <<'EOF'
+#!/usr/bin/env bash
+last="${!#}"
+if [ "$last" != "$RACE_TARGET" ] || [ -e "$last" ]; then exec "$REAL_MKDIR" "$@"; fi
+: > "$RACE_DIR/looked.$$"
+n=0
+while [ ! -e "$RACE_DIR/go" ]; do
+    n=$((n + 1))
+    [ "$n" -lt 3000 ] || exit 99
+    sleep 0.02
+done
+exec "$REAL_MKDIR" -p "$last"
+EOF
+chmod +x "$SLOW/mkdir"
+REAL_MKDIR="$(command -v mkdir)"
+export REAL_MKDIR
+
+race_acquire() {
+    local branch="$1" path="$2" lane n=0
+    lockdir="$(cd "$REPO" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/himmel-shared-branch/$branch.lock"
+    RACE_DIR="$TMPDIR_ROOT/$branch"
+    mkdir "$RACE_DIR"
+    for lane in race-a race-b; do
+        (
+            PATH="$path" RACE_DIR="$RACE_DIR" RACE_TARGET="$lockdir" bash "$LIB" acquire "$REPO" "$branch" "$lane" >/dev/null 2>&1
+            echo "$?" > "$RACE_DIR/rc.$lane"
+        ) &
+    done
+    while [ "$n" -lt 3000 ]; do
+        n=$((n + 1))
+        set -- "$RACE_DIR"/looked.*
+        [ "$#" -lt 2 ] || break
+        set -- "$RACE_DIR"/rc.*
+        [ ! -e "$1" ] || break
+        sleep 0.02
+    done
+    : > "$RACE_DIR/go"
+    wait
+    set -- "$RACE_DIR"/looked.*
+    LOOKED=0
+    [ ! -e "$1" ] || LOOKED=$#
+    RACE="$(sort -n "$RACE_DIR/rc.race-a" "$RACE_DIR/rc.race-b" | tr '\n' ' ')"
+    WINNER=""
+    for lane in race-a race-b; do
+        [ "$(cat "$RACE_DIR/rc.$lane")" != 0 ] || WINNER="$WINNER$lane"
+    done
+}
+
+race_acquire t14-slow "$SLOW:$PATH"
+if [ "$LOOKED" -eq 2 ] && [ "$RACE" = "0 11 " ] && grep -q "\"lane\":\"$WINNER\"" "$lockdir/owner.json"; then
+    pass "T14: two callers past a slow mkdir -- one wins, the other gets rc=11"
+else
+    fail "T14: slow mkdir let more than one caller win (looked=$LOOKED, rc=$RACE, winner=$WINNER)"
+fi
+race_acquire t14-real "$PATH"
+if [ "$LOOKED" -eq 0 ] && [ "$RACE" = "0 11 " ] && grep -q "\"lane\":\"$WINNER\"" "$lockdir/owner.json"; then
+    pass "T14: control -- the real mkdir has one winner"
+else
+    fail "T14: control with the real mkdir (looked=$LOOKED, rc=$RACE, winner=$WINNER)"
+fi
+
+lockdir="$(dirname "$lockdir")/feat-t15.lock"
+mkdir "$lockdir"
+bash "$LIB" acquire "$REPO" "feat/t15" "new-lane" >/dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 11 ] && [ -d "$lockdir" ] && [ ! -e "$lockdir/owner.json" ]; then
+    pass "T15: a lock dir without an owner file is still held (rc=11)"
+else
+    fail "T15: a lock dir without an owner file must stay held (got rc=$rc)"
+fi
+
 echo "---"
 echo "PASSED=$PASSED FAILED=$FAILED"
 [ "$FAILED" = 0 ]
