@@ -117,7 +117,6 @@ scripts/hooks/block-worker-write-fence.sh	pending	-	-
 scripts/hooks/block-write-into-main-checkout.sh	pending	-	-
 scripts/hooks/cadence-approve-engines.sh	pending	-	-
 scripts/hooks/cadence-deny-background.sh	pending	-	-
-scripts/hooks/cadence-deny-powershell.sh	pending	-	-
 scripts/hooks/check-cr-before-push.sh	static:needs-live-state	-	-
 scripts/hooks/check-cr-marker-on-pr-create.sh	pending	-	-
 scripts/hooks/check-hook-file-parse.sh	pending	-	-

@@ -13,6 +13,7 @@ export HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_TMP_ROOT="$W"
 mkdir -p "$HOME/.config/himmel" "$W/new" "$W/repo" || exit 2
 printf '%064d\n' 7 > "$HOME/.config/himmel/go-hmac.key"
 cp -R "$HERE" "$W/new/cr" && cp -R "$HERE/../lib" "$W/new/lib" || exit 2
+mkdir "$W/new/handover" && cp "$HERE/../handover/known-findings.sh" "$HERE/../handover/known-findings.json" "$W/new/handover/" || exit 2
 cp -R "$W/new" "$W/old" && rm -f "$W/old/cr/ledger-lines.js" || exit 2
 git -C "$W/repo" init -q -b main || exit 2
 for n in one two three; do
@@ -224,7 +225,7 @@ bounded "critic-panel slot order" slot_of new "$W/family.jsonl"
 } > "$W/pre-tail"
 cat "$W/ledger.jsonl" "$W/pre-tail" > "$W/pre.jsonl"
 preflight() {
-    CR_LEDGER="$2" bash "$W/$1/cr/known-findings.sh" --diff "$H2..$H3" --area --branch feat/x --head "$H3" 2>&1 | sed -E 's/\([0-9.]+s\)//'
+    CR_LEDGER="$2" bash "$W/$1/handover/known-findings.sh" --diff "$H2..$H3" --area --branch feat/x --head "$H3" 2>&1 | sed -E 's/\([0-9.]+s\)//'
 }
 same "known-findings preflight" "$(preflight old "$W/pre.jsonl")" "$(preflight new "$W/pre.jsonl")"
 same "known-findings preflight on a missing record" "$(preflight old "$W/missing/x")" "$(preflight new "$W/missing/x")"

@@ -318,7 +318,7 @@ for b in p1 p2 p3 p4 p5; do
 done
 printf '{"kind":"finding","ts":"%s","branch":"p6","head":"h-p6","model":"m","finding_id":"fd-2","severity":"imp","file":"scripts/hooks/foo.sh","line":1,"verdict":"deferred","text":"nothing relevant"}\n' "$TS_NEW" >>"$DL"
 printf 'p6\n' >>"$DM"
-direct=$(cd "$TMP_ROOT" && KNOWN_FINDINGS_FILE="$KF" bash "$SCRIPT_DIR/known-findings.sh" --classify <"$DL" 2>&1 | head -n1 | cut -f2)
+direct=$(cd "$TMP_ROOT" && KNOWN_FINDINGS_FILE="$KF" bash "$SCRIPT_DIR/../handover/known-findings.sh" --classify <"$DL" 2>&1 | head -n1 | cut -f2)
 assert_eq "--classify names the class for the finding" "delegated-class" "$direct"
 out=$(cd "$TMP_ROOT" && KNOWN_FINDINGS_FILE="$KF" JIRA_PROJECT_KEY=TST JIRA_CMD="$JSTUB" JLOG="$JLOG" JSTATE="$JSTATE" bash "$CR" --ledger "$DL" --members "$MEMBERS" --merged-file "$DM" --dry-run 2>&1); rc=$?
 assert_eq "delegated run exits 0" "0" "$rc"

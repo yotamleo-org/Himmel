@@ -29,7 +29,7 @@ printf 'JIRA_TEST_PROJECT=HTEST\nJIRA_BASE_URL=%s\n' "$JIRA_BASE_URL" > "$out/hi
 
 cd "$ROOT/scripts/jira" || exit 1
 JIRA_LIVE_TEST=1 JIRA_LIVE_PROJECT=HTEST HIMMEL_CONFIG_DIR="$out" \
-  node_modules/.bin/vitest run live/jira-live.test.ts --testTimeout=30000 --reporter=json --outputFile="$out/result.json" > "$out/log" 2>&1
+  node_modules/.bin/vitest run live/jira-live.test.ts --testTimeout=30000 --hookTimeout=60000 --reporter=default --reporter=json --outputFile="$out/result.json" > "$out/log" 2>&1
 rc=$?
 
 jq -r '
@@ -49,6 +49,13 @@ jq -r '
 if [ "$rc" -eq 0 ] && jq -e '.numTotalTests > 0 and .numPassedTests == .numTotalTests' "$out/result.json" > /dev/null; then
   echo "jira-live: PASS"
   exit 0
+fi
+if [ "$rc" -ne 0 ] && jq -e '.numTotalTests > 0 and .numPassedTests == .numTotalTests and all(.testResults[]; (.message // "") == "")' "$out/result.json" > /dev/null; then
+  if grep -q 'Hook timed out in [0-9]' "$out/log"; then
+    echo "jira-live: every test passed, then setup or teardown ran out of time"
+  else
+    echo "jira-live: every test passed, then the run failed outside the tests$(grep -oE 'HTTP [1-5][0-9][0-9]|HTEST-[0-9]+' "$out/log" | sort -u | sed 's/^/ /' | tr -d '\n')"
+  fi
 fi
 echo "::error::jira-live: FAIL (exit $rc)"
 exit 1

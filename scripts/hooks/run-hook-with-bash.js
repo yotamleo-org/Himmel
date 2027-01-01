@@ -371,6 +371,7 @@ const READINESS_GUARD = 'guard-readiness-tools.sh';
 const MUST_RUN_CHAIN_MEMBERS = new Set([
   'block-read-secrets.sh',
   'block-destructive-commands.sh',
+  'block-whole-disk-search.sh',
   'block-git-stash.sh',
   'block-rogue-claude-schedule.sh',
   'block-chokepoint-env-prefix.sh',
