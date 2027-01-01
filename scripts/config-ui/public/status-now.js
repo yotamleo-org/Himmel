@@ -87,12 +87,41 @@ const behindWords = (m) => sentences([
   Object.keys(m.work?.failed ?? {}).some((id) => id.startsWith("audit:")) && "An audit could not be read again just now, so its pieces are as they were before.",
 ]);
 
+function mergedTodayWords(m, merged, now) {
+  if (merged.length) return `${fmt(merged.length)} ${merged.length === 1 ? "change was" : "changes were"} merged today, the last one: ${plainTitle(merged[0].title)}.`;
+  if (readToday(m, now)) return "Nothing was merged today yet.";
+  return canRead(m) ? "What was merged today is not known: the list was last read before today." : "What was merged today cannot be read here.";
+}
+
+function stuckWords(work, noList, lost, behind) {
+  const { running, dropped, faster, lost: left } = work;
+  const silent = new Set([...running, ...faster].filter((r) => r.why === "silent").map((r) => r.id)).size, nobody = dropped.length;
+  const unowned = faster.filter((r) => !r.who).length, adrift = work.audit?.pieces.some((p) => p.state === "nobody");
+  if (nobody || silent || noList || lost) {
+    return sentences([
+      noList || lost,
+      behind,
+      lost && !nobody && !silent && !left && !unowned && "Nothing was stuck then.",
+      nobody && `Nobody works on ${pieces(nobody)} yet. The chief hands them out.`,
+      silent && `${pieces(silent)} ${silent === 1 ? "is" : "are"} marked as running, but nothing was heard for over three hours.`,
+    ]);
+  }
+  if (left || unowned || behind) {
+    return sentences([
+      behind,
+      unowned || behind ? "Nothing on the list of open work is stuck." : "Nothing on this page is stuck.",
+      unowned && `The order of work names nobody for ${pieces(unowned)}.`,
+      left && `It is not known who has the ${pieces(left)} that could not be taken in.`,
+    ]);
+  }
+  return adrift ? "Nothing that runs was silent for over three hours." : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.";
+}
+
 export function nowWords(m, now = Date.now()) {
   const { work } = m, listed = hasList(work, "ledger"), asked = askWords(m), noList = !listed && `${NAMES.ledger} cannot be read here.`;
   const lost = !noList && lostWords(m), behind = behindWords(m);
-  const { running, waiting, merged, dropped, unstarted, faster, lost: left } = work, silent = new Set([...running, ...faster].filter((r) => r.why === "silent").map((r) => r.id)).size, nobody = dropped.length;
-  const unowned = faster.filter((r) => !r.who).length;
-  const first = faster.find((r) => r.state === "running"), adrift = work.audit?.pieces.some((p) => p.state === "nobody");
+  const { running, waiting, merged, unstarted, faster, lost: left } = work;
+  const first = faster.find((r) => r.state === "running");
   return {
     now: sentences([
       noList || lost,
@@ -100,21 +129,10 @@ export function nowWords(m, now = Date.now()) {
       unstarted.length && `${pieces(unstarted.length)} ${isAre(unstarted.length)} not started yet.`,
       left && leftOut(left),
       first && `First in line: ${first.text}.`,
-      merged.length ? `${fmt(merged.length)} ${merged.length === 1 ? "change was" : "changes were"} merged today, the last one: ${plainTitle(merged[0].title)}.` : readToday(m, now) ? "Nothing was merged today yet." : canRead(m) ? "What was merged today is not known: the list was last read before today." : "What was merged today cannot be read here.",
+      mergedTodayWords(m, merged, now),
     ]),
     you: sentences([asked.first, asked.later && `${asked.later}: steps that come later and questions.`, asked.unread]),
-    stuck: nobody || silent || noList || lost ? sentences([
-      noList || lost,
-      behind,
-      lost && !nobody && !silent && !left && !unowned && "Nothing was stuck then.",
-      nobody && `Nobody works on ${pieces(nobody)} yet. The chief hands them out.`,
-      silent && `${pieces(silent)} ${silent === 1 ? "is" : "are"} marked as running, but nothing was heard for over three hours.`,
-    ]) : left || unowned || behind ? sentences([
-      behind,
-      unowned || behind ? "Nothing on the list of open work is stuck." : "Nothing on this page is stuck.",
-      unowned && `The order of work names nobody for ${pieces(unowned)}.`,
-      left && `It is not known who has the ${pieces(left)} that could not be taken in.`,
-    ]) : adrift ? "Nothing that runs was silent for over three hours." : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
+    stuck: stuckWords(work, noList, lost, behind),
   };
 }
 
@@ -155,8 +173,7 @@ export function block({ id, title, count, lead, written, rows, all, go }) {
   return box;
 }
 
-/** All open pull requests on hold, each named with its repo, number and hold reason, oldest wait first. */
-export function heldPullRequests(m) {
+function collectSeenOpenPrs(m) {
   const seen = new Map();
   const add = (p) => {
     if (!p || isMergedPr(p)) return;
@@ -167,24 +184,34 @@ export function heldPullRequests(m) {
   for (const t of m.tickets ?? []) for (const p of t.prs ?? []) add(p);
   for (const t of m.otherLive ?? []) for (const p of t.prs ?? []) add(p);
   for (const p of m.loosePrs ?? []) add(p);
+  return seen;
+}
+
+function heldPullRequestEntry(p) {
+  const held = Boolean(p.hold) || Boolean(p.awaitingApproval) || p.pullStep === "Waiting for you" || p.pullStep === "On hold" || p.step === "checks/parked";
+  if (!held) return null;
+  const waitingYou = Boolean(p.awaitingApproval || p.pullStep === "Waiting for you" || p.hold?.who === "you" || p.who === "you");
+  const rawNote = typeof p.note === "string" ? p.note.trim() : "";
+  const reason = p.hold?.reason
+    || (rawNote && !GENERIC_HOLD_NOTES.has(rawNote) ? rawNote : waitingYou ? "Waiting for your approval" : "No hold reason recorded");
+  return {
+    key: prKeyOf(p.repo, p.number),
+    repo: p.repo ?? "",
+    number: p.number,
+    ticket: p.ticket ?? null,
+    reason,
+    who: p.hold?.who || p.who || (waitingYou ? "you" : "the chief"),
+    since: p.hold?.since || p.since || null,
+    waitingYou,
+  };
+}
+
+/** All open pull requests on hold, each named with its repo, number and hold reason, oldest wait first. */
+export function heldPullRequests(m) {
   const out = [];
-  for (const p of seen.values()) {
-    const held = Boolean(p.hold) || Boolean(p.awaitingApproval) || p.pullStep === "Waiting for you" || p.pullStep === "On hold" || p.step === "checks/parked";
-    if (!held) continue;
-    const waitingYou = Boolean(p.awaitingApproval || p.pullStep === "Waiting for you" || p.hold?.who === "you" || p.who === "you");
-    const rawNote = typeof p.note === "string" ? p.note.trim() : "";
-    const reason = p.hold?.reason
-      || (rawNote && !GENERIC_HOLD_NOTES.has(rawNote) ? rawNote : waitingYou ? "Waiting for your approval" : "No hold reason recorded");
-    out.push({
-      key: prKeyOf(p.repo, p.number),
-      repo: p.repo ?? "",
-      number: p.number,
-      ticket: p.ticket ?? null,
-      reason,
-      who: p.hold?.who || p.who || (waitingYou ? "you" : "the chief"),
-      since: p.hold?.since || p.since || null,
-      waitingYou,
-    });
+  for (const p of collectSeenOpenPrs(m).values()) {
+    const entry = heldPullRequestEntry(p);
+    if (entry) out.push(entry);
   }
   const timeOf = (s) => { const t = Date.parse(s ?? ""); return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY; };
   return out.sort((a, b) => timeOf(a.since) - timeOf(b.since) || a.number - b.number || a.repo.localeCompare(b.repo));
@@ -206,24 +233,24 @@ function workBucket(r) {
   return { bucket: "waits", stateLabel: r.waits ? `waits for ${r.waits}` : (r.stage || "not started") };
 }
 
-function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
-  if (row.place === "parked" || row.state === "let go" || parsed.state === "let go") {
-    return { bucket: "parked", stateLabel: row.state === "let go" || parsed.state === "let go" ? "let go" : "parked" };
-  }
-  const silent = matched.some((w) => w.why === "silent") || fasterTwin?.why === "silent";
-  const matchedWait = matched.find((w) => w.waits)?.waits ?? "";
-  const waitText = row.wait || matchedWait;
+function partialMainOrderBucket(row, parsed) {
   const ownWord = parsed.state && parsed.state !== "part on main";
-  if (row.state === REST_NOT_FOUND && (!ownWord || parsed.state === "merged")) return row.wait ? { bucket: "waits", stateLabel: `${REST_NOT_FOUND}, waits for ${row.wait}` } : { bucket: "nobody", stateLabel: REST_NOT_FOUND };
-  if (row.state === "part on main" && row.wait && !ownWord) return { bucket: "waits", stateLabel: `part on main, waits for ${row.wait}` };
-  if (parsed.state) {
-    if (RUN_STATES.has(parsed.state)) return { bucket: "runs", stateLabel: silent ? "silent" : parsed.state };
-    if (WAIT_STATES.has(parsed.state)) return { bucket: "waits", stateLabel: parsed.state === "waits for you" ? "waits for you" : waitText ? `waits for ${waitText}` : parsed.state };
-    if (NOBODY_STATES.has(parsed.state)) return { bucket: "nobody", stateLabel: parsed.state === "next" ? "next" : "nobody has it" };
+  if (row.state === REST_NOT_FOUND && (!ownWord || parsed.state === "merged")) {
+    return row.wait ? { bucket: "waits", stateLabel: `${REST_NOT_FOUND}, waits for ${row.wait}` } : { bucket: "nobody", stateLabel: REST_NOT_FOUND };
   }
-  if (RUN_STATES.has(row.state)) return { bucket: "runs", stateLabel: silent ? "silent" : row.state };
-  if (row.state === "waits" || waitText) return { bucket: "waits", stateLabel: waitText ? `waits for ${waitText}` : "waits" };
-  if (row.landed) return { bucket: "nobody", stateLabel: "not known" };
+  if (row.state === "part on main" && row.wait && !ownWord) return { bucket: "waits", stateLabel: `part on main, waits for ${row.wait}` };
+  return null;
+}
+
+function parsedOrderBucket(state, silent, waitText) {
+  if (!state) return null;
+  if (RUN_STATES.has(state)) return { bucket: "runs", stateLabel: silent ? "silent" : state };
+  if (WAIT_STATES.has(state)) return { bucket: "waits", stateLabel: state === "waits for you" ? "waits for you" : waitText ? `waits for ${waitText}` : state };
+  if (NOBODY_STATES.has(state)) return { bucket: "nobody", stateLabel: state === "next" ? "next" : "nobody has it" };
+  return null;
+}
+
+function matchedOrderBucket(row, matched, fasterTwin, isTopNow, silent) {
   if (matched.some((w) => w.who && w.state === "running")) {
     return { bucket: "runs", stateLabel: silent ? "silent" : (matched.find((w) => w.stage)?.stage || "runs") };
   }
@@ -234,6 +261,23 @@ function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
     return { bucket: "runs", stateLabel: silent ? "silent" : (fasterTwin?.stage || "running") };
   }
   return { bucket: "nobody", stateLabel: row.unread ? "not known" : "nobody has it" };
+}
+
+function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
+  if (row.place === "parked" || row.state === "let go" || parsed.state === "let go") {
+    return { bucket: "parked", stateLabel: row.state === "let go" || parsed.state === "let go" ? "let go" : "parked" };
+  }
+  const silent = matched.some((w) => w.why === "silent") || fasterTwin?.why === "silent";
+  const matchedWait = matched.find((w) => w.waits)?.waits ?? "";
+  const waitText = row.wait || matchedWait;
+  const partialMain = partialMainOrderBucket(row, parsed);
+  if (partialMain) return partialMain;
+  const fromParsed = parsedOrderBucket(parsed.state, silent, waitText);
+  if (fromParsed) return fromParsed;
+  if (RUN_STATES.has(row.state)) return { bucket: "runs", stateLabel: silent ? "silent" : row.state };
+  if (row.state === "waits" || waitText) return { bucket: "waits", stateLabel: waitText ? `waits for ${waitText}` : "waits" };
+  if (row.landed) return { bucket: "nobody", stateLabel: "not known" };
+  return matchedOrderBucket(row, matched, fasterTwin, isTopNow, silent);
 }
 
 function ticketBucket(m, t) {
@@ -251,54 +295,107 @@ function ticketBucket(m, t) {
   return { bucket: "nobody", stateLabel: stepLabel(m, t.step).toLowerCase() };
 }
 
+function skipMergedOrderRow(row, parsed) {
+  return (row.state === "merged" || parsed.state === "merged") && !(row.state === "merged" && row.wait) && !row.landed && row.state !== REST_NOT_FOUND;
+}
+
+function orderReason(row, parsed, stateLabel) {
+  if (stateLabel === "not known" && row.why) return `Not known: ${row.why}`;
+  if (stateLabel === "let go" && !(parsed.state === "let go" && parsed.text)) {
+    return `Let go: ${row.state === "let go" && row.why ? row.why : "no reason is written down"}`;
+  }
+  if (stateLabel === "part on main" && row.state === "part on main" && row.why) return `Part on main: ${row.why}`;
+  if (stateLabel.startsWith(REST_NOT_FOUND) && row.why) return `Not found: ${row.why}`;
+  return "";
+}
+
+function orderWho(isParked, matched, bucket, fasterTwin) {
+  if (isParked) return "";
+  const own = matched.find((w) => w.who)?.who;
+  if (own) return own;
+  return (bucket === "runs" || (bucket === "waits" && fasterTwin?.state === "waiting")) && fasterTwin?.who ? fasterTwin.who : "";
+}
+
+function orderExtraFields(isParked, row, matched, fasterTwin, linkedAudits) {
+  return {
+    place: matched.find((w) => w.place)?.place ?? 0,
+    silent: isParked ? false : (matched.some((w) => w.why === "silent") || fasterTwin?.why === "silent"),
+    since: isParked ? null : (matched.map((w) => w.since).filter(Boolean).sort()[0] ?? fasterTwin?.since ?? null),
+    pieceKeys: linkedAudits.filter((a) => !a.ticket && a.key).map((a) => a.key),
+    waits: isParked ? "" : (row.wait || matched.find((w) => w.waits)?.waits || ""),
+    wakes: matched.find((w) => w.wakes)?.wakes || "",
+    next: matched.find((w) => w.next)?.next || "",
+    worth: linkedAudits[0]?.worth ?? null,
+    audit: linkedAudits[0]?.audit ?? "",
+  };
+}
+
+function buildOrderItem(idx, row, ctx, rankCounter) {
+  const parsed = parseFrontNote(row.note ?? "");
+  const fasterTwin = ctx.consumeFasterMirror(row);
+  if (skipMergedOrderRow(row, parsed) || !ctx.orderInVersion(row)) return null;
+  const placeGroup = row.place ?? "front";
+  const isParked = placeGroup === "parked" || row.state === "let go" || parsed.state === "let go";
+  const matched = isParked ? [] : ctx.matchOrderWork(row);
+  const linkedAudits = isParked ? [] : ctx.consumeOrderAudits(row, matched);
+  const { bucket, stateLabel } = orderBucket(row, parsed, matched, fasterTwin, ctx.topNowSet.has(normTitle(row.title)));
+  const section = bucket === "parked" ? "parked" : placeGroup;
+  const reason = orderReason(row, parsed, stateLabel);
+  const orderRank = section === "front" || section === "behind" ? ++rankCounter[section] : 0;
+  const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
+  if (bucket !== "parked") for (const k of keys) ctx.coveredTickets.add(k);
+  const prs = isParked ? [] : ctx.collectPrs(keys, matched);
+  const who = orderWho(isParked, matched, bucket, fasterTwin);
+  const extra = orderExtraFields(isParked, row, matched, fasterTwin, linkedAudits);
+  return {
+    id: matched[0]?.id ?? `order:${placeGroup}:${idx}`,
+    title: row.title,
+    section,
+    orderRank,
+    place: extra.place,
+    bucket,
+    stateLabel,
+    priority: parsed.priority,
+    note: [parsed.text, reason].filter(Boolean).join(" · "),
+    onMain: row.onMain ?? (row.state === "merged" ? "on main" : ""),
+    moved: section === "behind" && ctx.movedSet.has(row.title),
+    who,
+    busy: isParked ? false : (matched.some((w) => w.busy) || ctx.hasLiveSession(keys)),
+    silent: extra.silent,
+    since: extra.since,
+    keys,
+    pieceKeys: extra.pieceKeys,
+    prs,
+    heldPrs: ctx.heldFor(prs),
+    waits: extra.waits,
+    wakes: extra.wakes,
+    next: extra.next,
+    worth: extra.worth,
+    audit: extra.audit,
+  };
+}
+
 function orderItems(rawOrder, ctx) {
   const rankCounter = { front: 0, behind: 0 }, out = [];
   for (const [idx, row] of rawOrder.entries()) {
-    const parsed = parseFrontNote(row.note ?? "");
-    const fasterTwin = ctx.consumeFasterMirror(row);
-    if ((row.state === "merged" || parsed.state === "merged") && !(row.state === "merged" && row.wait) && !row.landed && row.state !== REST_NOT_FOUND) continue;
-    if (!ctx.orderInVersion(row)) continue;
-    const placeGroup = row.place ?? "front";
-    const isParked = placeGroup === "parked" || row.state === "let go" || parsed.state === "let go";
-    const matched = isParked ? [] : ctx.matchOrderWork(row);
-    const linkedAudits = isParked ? [] : ctx.consumeOrderAudits(row, matched);
-    const { bucket, stateLabel } = orderBucket(row, parsed, matched, fasterTwin, ctx.topNowSet.has(normTitle(row.title)));
-    const section = bucket === "parked" ? "parked" : placeGroup;
-    const reason = stateLabel === "not known" && row.why ? `Not known: ${row.why}` : stateLabel === "let go" && !(parsed.state === "let go" && parsed.text) ? `Let go: ${row.state === "let go" && row.why ? row.why : "no reason is written down"}`
-      : stateLabel === "part on main" && row.state === "part on main" && row.why ? `Part on main: ${row.why}` : stateLabel.startsWith(REST_NOT_FOUND) && row.why ? `Not found: ${row.why}` : "";
-    if (section === "front" || section === "behind") rankCounter[section] = (rankCounter[section] ?? 0) + 1;
-    const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
-    if (bucket !== "parked") for (const k of keys) ctx.coveredTickets.add(k);
-    const prs = isParked ? [] : ctx.collectPrs(keys, matched);
-    const who = isParked ? "" : (matched.find((w) => w.who)?.who || ((bucket === "runs" || (bucket === "waits" && fasterTwin?.state === "waiting")) && fasterTwin?.who ? fasterTwin.who : ""));
-    out.push({
-      id: matched[0]?.id ?? `order:${placeGroup}:${idx}`,
-      title: row.title,
-      section,
-      orderRank: section === "front" || section === "behind" ? rankCounter[section] : 0,
-      place: matched.find((w) => w.place)?.place ?? 0,
-      bucket,
-      stateLabel,
-      priority: parsed.priority,
-      note: [parsed.text, reason].filter(Boolean).join(" · "),
-      onMain: row.onMain ?? (row.state === "merged" ? "on main" : ""),
-      moved: section === "behind" && ctx.movedSet.has(row.title),
-      who,
-      busy: isParked ? false : (matched.some((w) => w.busy) || ctx.hasLiveSession(keys)),
-      silent: isParked ? false : (matched.some((w) => w.why === "silent") || fasterTwin?.why === "silent"),
-      since: isParked ? null : (matched.map((w) => w.since).filter(Boolean).sort()[0] ?? fasterTwin?.since ?? null),
-      keys,
-      pieceKeys: linkedAudits.filter((a) => !a.ticket && a.key).map((a) => a.key),
-      prs,
-      heldPrs: ctx.heldFor(prs),
-      waits: isParked ? "" : (row.wait || matched.find((w) => w.waits)?.waits || ""),
-      wakes: matched.find((w) => w.wakes)?.wakes || "",
-      next: matched.find((w) => w.next)?.next || "",
-      worth: linkedAudits[0]?.worth ?? null,
-      audit: linkedAudits[0]?.audit ?? "",
-    });
+    const item = buildOrderItem(idx, row, ctx, rankCounter);
+    if (item) out.push(item);
   }
   return out;
+}
+
+function workAuditMerge(r, linked) {
+  const primary = linked.length === 1 ? linked[0] : null;
+  const useAuditTitle = primary && /^Row\s+\S+$/i.test(r.text.trim()) && primary.text;
+  return {
+    title: useAuditTitle ? primary.text : r.text,
+    partOnMain: primary?.state === "part",
+    note: primary?.note || "",
+    waits: r.waits || primary?.waits || "",
+    next: r.next || primary?.next || "",
+    worth: primary?.worth ?? null,
+    audit: primary?.audit || "",
+  };
 }
 
 function remainingWorkItems(rows, ctx, fromFaster = false) {
@@ -311,19 +408,18 @@ function remainingWorkItems(rows, ctx, fromFaster = false) {
     const keys = [...new Set([r.key, ...linked.map((p) => p.ticket)].filter(Boolean))];
     for (const k of keys) ctx.coveredTickets.add(k);
     const prs = ctx.collectPrs(keys, [r]);
-    const primary = linked.length === 1 ? linked[0] : null;
-    const useAuditTitle = primary && /^Row\s+\S+$/i.test(r.text.trim()) && primary.text;
+    const merged = workAuditMerge(r, linked);
     const pieceKeys = linked.filter((p) => !p.ticket && p.key).map((p) => p.key);
     out.push({
       id: r.id,
-      title: useAuditTitle ? primary.text : r.text,
+      title: merged.title,
       section: "work",
       orderRank: 0,
       place: fromFaster ? 0 : (r.place || 0),
       bucket,
-      stateLabel: primary?.state === "part" && bucket === "runs" ? "part on main" : stateLabel,
+      stateLabel: merged.partOnMain && bucket === "runs" ? "part on main" : stateLabel,
       priority: "",
-      note: primary?.note || "",
+      note: merged.note,
       onMain: "",
       moved: false,
       who: r.who,
@@ -334,11 +430,11 @@ function remainingWorkItems(rows, ctx, fromFaster = false) {
       pieceKeys,
       prs,
       heldPrs: ctx.heldFor(prs),
-      waits: r.waits || primary?.waits || "",
+      waits: merged.waits,
       wakes: r.wakes || "",
-      next: r.next || primary?.next || "",
-      worth: primary?.worth ?? null,
-      audit: primary?.audit ?? "",
+      next: merged.next,
+      worth: merged.worth,
+      audit: merged.audit,
     });
   }
   return out;
@@ -429,9 +525,13 @@ function isActiveVersion(m) {
   return !ver || (!m.version?.released && (runningVer !== null ? ver === runningVer : (!(m.versions ?? []).length || ver === "none")));
 }
 
-function buildContext(m) {
-  const work = m.work, ver = m.version?.name ?? null, activeVer = isActiveVersion(m);
+function versionMatcher(m) {
+  const ver = m.version?.name ?? null, activeVer = isActiveVersion(m);
   const inVersion = (v) => !ver || v === ver || ((activeVer || ver === "none") && (v == null || v === "none"));
+  return { ver, activeVer, inVersion };
+}
+
+function splitWorkRows(work) {
   const ownById = new Map(), fasterOnly = [];
   if (work) {
     for (const r of [...(work.running ?? []), ...(work.waiting ?? []), ...(work.unstarted ?? []), ...(work.dropped ?? [])]) {
@@ -442,9 +542,15 @@ function buildContext(m) {
       if (!ownById.has(r.id) && !seenFaster.has(r.id)) { seenFaster.add(r.id); fasterOnly.push(r); }
     }
   }
-  const ownWork = [...ownById.values()];
+  return { ownWork: [...ownById.values()], fasterOnly };
+}
+
+const pushMap = (map, k, v) => { if (k) map.set(k, [...(map.get(k) ?? []), v]); };
+
+function buildContext(m) {
+  const work = m.work, { ver, activeVer, inVersion } = versionMatcher(m);
+  const { ownWork, fasterOnly } = splitWorkRows(work);
   const byTitle = new Map(), byKey = new Map(), fasterByTitle = new Map();
-  const pushMap = (map, k, v) => { if (k) map.set(k, [...(map.get(k) ?? []), v]); };
   for (const r of ownWork) {
     pushMap(byTitle, normTitle(r.text), r);
     pushMap(byTitle, strippedNorm(r.text), r);
@@ -609,8 +715,46 @@ export function filterNowItems(items, ui = {}) {
   return { shown, counts, nf: validNf, np };
 }
 
+function topDrawingBar(buckets, summary, unreadableOpen, pickBucket) {
+  const bar = make("div", "w21-now-bar");
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", "Progress by state");
+  if (!unreadableOpen && summary.total > 0) {
+    for (const b of buckets) {
+      if (!b.n) continue;
+      const seg = btn(`w21-now-seg w21-b-${b.id}`, "", () => pickBucket(b.id));
+      seg.style.setProperty("flex", `${b.n} 0 0`);
+      seg.dataset.seg = b.id;
+      seg.setAttribute("aria-label", `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`);
+      seg.title = `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`;
+      if (b.active) seg.setAttribute("aria-pressed", "true");
+      bar.append(seg);
+    }
+  } else {
+    bar.append(make("div", "w21-now-bar-empty"));
+  }
+  return bar;
+}
+
+function topDrawingWarnings(m, now) {
+  const { work } = m, warns = [];
+  const listed = hasList(work, "ledger");
+  if (!listed) warns.push(`${NAMES.ledger} cannot be read here.`);
+  else {
+    const lost = lostWords(m);
+    if (lost) warns.push(lost);
+    else if (now - Date.parse(work.lists.ledger) > OLD.ledger) warns.push(writtenLine(work, "ledger", now).textContent);
+  }
+  const behind = behindWords(m);
+  if (behind) warns.push(behind);
+  if (work?.lost) warns.push(leftOut(work.lost));
+  if (work?.audit?.missing) warns.push(`${fmt(work.audit.missing)} ${work.audit.missing === 1 ? "piece" : "pieces"} of the audit could not be taken in and ${work.audit.missing === 1 ? "is" : "are"} not counted here.`);
+  if (m.top?.moved === null) warns.push("What moved back is not recorded while a file owns the order of work.");
+  return warns;
+}
+
 function topDrawing(m, summary, ui, go, now) {
-  const { work } = m, box = make("section", "w21-now-viz");
+  const box = make("section", "w21-now-viz");
   box.dataset.now = "viz";
   box.setAttribute("aria-label", "Version progress");
   const verTitle = m.version ? (m.version.name === "none" ? "No version" : m.version.name) : "Work progress";
@@ -645,24 +789,7 @@ function topDrawing(m, summary, ui, go, now) {
     { id: "nobody", label: "Has nobody", n: summary.nobody, unread: unreadableOpen, active: ui.nf === "nobody" && !ui.np && !ui.nq },
   ];
 
-  const bar = make("div", "w21-now-bar");
-  bar.setAttribute("role", "group");
-  bar.setAttribute("aria-label", "Progress by state");
-  if (!unreadableOpen && summary.total > 0) {
-    for (const b of buckets) {
-      if (!b.n) continue;
-      const part = btn(`w21-now-seg w21-b-${b.id}`, "", () => pickBucket(b.id));
-      part.style.setProperty("flex", `${b.n} 0 0`);
-      part.dataset.seg = b.id;
-      part.setAttribute("aria-label", `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`);
-      part.title = `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`;
-      if (b.active) part.setAttribute("aria-pressed", "true");
-      bar.append(part);
-    }
-  } else {
-    bar.append(make("div", "w21-now-bar-empty"));
-  }
-  box.append(bar);
+  box.append(topDrawingBar(buckets, summary, unreadableOpen, pickBucket));
 
   const tiles = make("div", "w21-now-tiles");
   for (const b of buckets) {
@@ -678,28 +805,13 @@ function topDrawing(m, summary, ui, go, now) {
   }
   box.append(tiles);
 
-  const warns = [];
-  const listed = hasList(work, "ledger");
-  if (!listed) warns.push(`${NAMES.ledger} cannot be read here.`);
-  else {
-    const lost = lostWords(m);
-    if (lost) warns.push(lost);
-    else if (now - Date.parse(work.lists.ledger) > OLD.ledger) warns.push(writtenLine(work, "ledger", now).textContent);
-  }
-  const behind = behindWords(m);
-  if (behind) warns.push(behind);
-  if (work?.lost) warns.push(leftOut(work.lost));
-  if (work?.audit?.missing) warns.push(`${fmt(work.audit.missing)} ${work.audit.missing === 1 ? "piece" : "pieces"} of the audit could not be taken in and ${work.audit.missing === 1 ? "is" : "are"} not counted here.`);
-  if (m.top?.moved === null) warns.push("What moved back is not recorded while a file owns the order of work.");
-  for (const text of warns) box.append(make("p", "w21-written w21-warn", text));
+  for (const text of topDrawingWarnings(m, now)) box.append(make("p", "w21-written w21-warn", text));
 
   return box;
 }
 
-function actionCards(m, held, withHolds, go, now) {
-  const row = make("div", "w21-now-cards");
+function needsYouCard(m, go, now) {
   const { work } = m, asked = askWords(m);
-
   const you = make("section", "w21-now-card");
   you.dataset.now = "you";
   if (asked.ready) you.dataset.waits = "1";
@@ -712,9 +824,10 @@ function actionCards(m, held, withHolds, go, now) {
   const oldNeeds = hasList(work, "needs") ? writtenLine(work, "needs", now) : null;
   if (oldNeeds?.className.includes("w21-warn")) you.append(oldNeeds);
   if (m.asks?.length) you.append(btn("w21-btn", `Open your list (${fmt(asked.total)})`, () => go({ view: "needs" })));
-  row.append(you);
-  if (!withHolds) return row;
+  return you;
+}
 
+function holdsCard(m, held, now) {
   const holds = make("section", "w21-now-card w21-holds-card");
   holds.dataset.now = "holds";
   if (held.length) holds.dataset.waits = "1";
@@ -749,8 +862,13 @@ function actionCards(m, held, withHolds, go, now) {
   } else {
     holds.append(make("p", "w21-dim", "No pull requests on hold."));
   }
-  row.append(holds);
+  return holds;
+}
 
+function actionCards(m, held, withHolds, go, now) {
+  const row = make("div", "w21-now-cards");
+  row.append(needsYouCard(m, go, now));
+  if (withHolds) row.append(holdsCard(m, held, now));
   return row;
 }
 
@@ -855,6 +973,74 @@ function placeOptions(items, current) {
   return out;
 }
 
+function stateFilterChips(counts, doneCount, nf, go) {
+  const stateChips = make("div", "w21-now-chips");
+  stateChips.setAttribute("role", "group");
+  stateChips.setAttribute("aria-label", "Filter by state");
+  const states = [
+    ["", "All open", counts.all],
+    ["runs", "Runs", counts.runs],
+    ["waits", "Waits", counts.waits],
+    ["nobody", "Has nobody", counts.nobody],
+    ...(counts.parked || nf === "parked" ? [["parked", "Parked / Let go", counts.parked]] : []),
+    ...(doneCount || nf === "done" ? [["done", "Done", doneCount]] : []),
+  ];
+  for (const [id, label, n] of states) {
+    const b = press(btn("w21-chip", `${label} · ${fmt(n)}`, () => go({ nf: id, ...(id === "done" ? { np: "" } : {}), all: "now-list" })), nf === id);
+    b.dataset.nf = id || "all";
+    stateChips.append(b);
+  }
+  return stateChips;
+}
+
+function placeFilterChips(items, nf, np, go) {
+  const places = nf === "done" ? [] : placeOptions(items, np);
+  if (places.length <= 1) return null;
+  const pChips = make("div", "w21-places");
+  pChips.setAttribute("role", "group");
+  pChips.setAttribute("aria-label", "Filter by place");
+  for (const [value, label] of places) {
+    const b = press(btn("w21-chip", label, () => go({ np: value, all: "now-list" })), np === value);
+    b.dataset.placeChip = value || "all";
+    pChips.append(b);
+  }
+  return pChips;
+}
+
+function doneListElement(matchedDone, m) {
+  const ul = make("ul");
+  if (matchedDone === null) {
+    ul.append(make("li", "w21-dim", "Reading done tickets…"));
+  } else if (!matchedDone.length) {
+    ul.append(make("li", "w21-dim", "No done ticket matches."));
+  } else {
+    for (const t of matchedDone) ul.append(doneRow(t, m));
+  }
+  return ul;
+}
+
+function openListElement(visible, now, m) {
+  const ul = make("ul");
+  const multiSection = new Set(visible.map((x) => x.section)).size > 1 || visible.some((x) => x.section === "front" || x.section === "behind");
+  let prevSection = "", prevPlace = "";
+  for (const item of visible) {
+    if (multiSection && item.section !== prevSection) {
+      ul.append(make("li", "w21-place", SECTION_NAMES[item.section] ?? item.section));
+      prevSection = item.section;
+      prevPlace = "";
+    } else if (!multiSection && item.section === "work") {
+      const pk = String(item.place);
+      if (pk !== prevPlace) {
+        ul.append(make("li", "w21-place", placeName(item.place)));
+        prevPlace = pk;
+      }
+    }
+    ul.append(itemRow(item, now, m));
+  }
+  if (!visible.length) ul.append(make("li", "w21-dim", "No piece of work matches these filters."));
+  return ul;
+}
+
 function unifiedListBlock(m, items, summary, ui, go, now) {
   const { shown, counts, nf, np } = filterNowItems(items, ui);
   const q = String(ui.nq ?? "").trim().toLowerCase();
@@ -875,36 +1061,9 @@ function unifiedListBlock(m, items, summary, ui, go, now) {
   box.append(head);
 
   const filters = make("div", "w21-now-filters");
-  const stateChips = make("div", "w21-now-chips");
-  stateChips.setAttribute("role", "group");
-  stateChips.setAttribute("aria-label", "Filter by state");
-  const states = [
-    ["", "All open", counts.all],
-    ["runs", "Runs", counts.runs],
-    ["waits", "Waits", counts.waits],
-    ["nobody", "Has nobody", counts.nobody],
-    ...(counts.parked || nf === "parked" ? [["parked", "Parked / Let go", counts.parked]] : []),
-    ...(doneCount || nf === "done" ? [["done", "Done", doneCount]] : []),
-  ];
-  for (const [id, label, n] of states) {
-    const b = press(btn("w21-chip", `${label} · ${fmt(n)}`, () => go({ nf: id, ...(id === "done" ? { np: "" } : {}), all: "now-list" })), nf === id);
-    b.dataset.nf = id || "all";
-    stateChips.append(b);
-  }
-  filters.append(stateChips);
-
-  const places = nf === "done" ? [] : placeOptions(items, np);
-  if (places.length > 1) {
-    const pChips = make("div", "w21-places");
-    pChips.setAttribute("role", "group");
-    pChips.setAttribute("aria-label", "Filter by place");
-    for (const [value, label] of places) {
-      const b = press(btn("w21-chip", label, () => go({ np: value, all: "now-list" })), np === value);
-      b.dataset.placeChip = value || "all";
-      pChips.append(b);
-    }
-    filters.append(pChips);
-  }
+  filters.append(stateFilterChips(counts, doneCount, nf, go));
+  const pChips = placeFilterChips(items, nf, np, go);
+  if (pChips) filters.append(pChips);
 
   const search = make("input", "w21-find w21-now-find");
   search.type = "search";
@@ -916,39 +1075,14 @@ function unifiedListBlock(m, items, summary, ui, go, now) {
   filters.append(search);
   box.append(filters);
 
-  const ul = make("ul");
   if (nf === "done") {
-    if (matchedDone === null) {
-      ul.append(make("li", "w21-dim", "Reading done tickets…"));
-    } else if (!matchedDone.length) {
-      ul.append(make("li", "w21-dim", "No done ticket matches."));
-    } else {
-      for (const t of matchedDone) ul.append(doneRow(t, m));
-    }
-    box.append(ul);
+    box.append(doneListElement(matchedDone, m));
     return box;
   }
 
   const expanded = ui.all === "now-list" || Boolean(nf || np || ui.nq);
   const visible = expanded ? shown : shown.slice(0, SHOWN);
-  const multiSection = new Set(visible.map((x) => x.section)).size > 1 || visible.some((x) => x.section === "front" || x.section === "behind");
-  let prevSection = "", prevPlace = "";
-  for (const item of visible) {
-    if (multiSection && item.section !== prevSection) {
-      ul.append(make("li", "w21-place", SECTION_NAMES[item.section] ?? item.section));
-      prevSection = item.section;
-      prevPlace = "";
-    } else if (!multiSection && item.section === "work") {
-      const pk = String(item.place);
-      if (pk !== prevPlace) {
-        ul.append(make("li", "w21-place", placeName(item.place)));
-        prevPlace = pk;
-      }
-    }
-    ul.append(itemRow(item, now, m));
-  }
-  if (!visible.length) ul.append(make("li", "w21-dim", "No piece of work matches these filters."));
-  box.append(ul);
+  box.append(openListElement(visible, now, m));
 
   if (!expanded && shown.length > SHOWN) {
     const b = btn("w21-btn", `Show all ${fmt(shown.length)}`, () => go({ all: "now-list" }));
