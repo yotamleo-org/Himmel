@@ -308,6 +308,7 @@ jobs:
       parts: ${{ steps.pick.outputs.parts }}
       go: ${{ steps.pick.outputs.go }}
       arch: ${{ steps.pick.outputs.arch }}
+      program: ${{ steps.pick.outputs.program }}
     defaults:
       run:
         shell: bash -eo pipefail {0}
@@ -323,6 +324,10 @@ jobs:
         run: |
           git diff --name-only -z --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-z"
           if grep -qzE '^(packaging/aur/|scripts/release/build-tarball\.sh$|\.github/workflows/pr\.yml$)' "$RUNNER_TEMP/changed-z"; then echo arch=true >> "$GITHUB_OUTPUT"; fi
+          rc=0; bash scripts/ci/check-phase-program.sh needed HEAD^1 || rc=$?
+          if [ "$rc" = 1 ] && [ "${GITHUB_BASE_REF:-main}" != main ]; then rc=0; fi
+          [ "${GITHUB_BASE_REF:-main}" = main ] || bash scripts/ci/check-phase-program.sh same HEAD^2
+          case "$rc" in 0) echo program=true >> "$GITHUB_OUTPUT" ;; 1) ;; *) exit "$rc" ;; esac
           git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
           PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
           bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" >> "$GITHUB_OUTPUT"
@@ -511,9 +516,34 @@ jobs:
       - name: Test the package in an Arch container
         run: bash packaging/aur/test-pkgbuild.sh --runtime docker
 
+  program:
+    name: program built on ${{ matrix.os }}
+    needs: pick
+    if: ${{ needs.pick.outputs.program == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: The digests of the himmel program come from the named commit
+        run: bash scripts/ci/check-phase-program.sh build origin/main
+
   tests:
     name: tests
-    needs: [pick, part, go, arch-package]
+    needs: [pick, part, go, arch-package, program]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions: {}
@@ -528,9 +558,12 @@ jobs:
           MODULES: ${{ needs.pick.outputs.go }}
           ARCH: ${{ needs.arch-package.result }}
           PACKAGE: ${{ needs.pick.outputs.arch }}
+          PROGRAM: ${{ needs.program.result }}
+          DIGESTS: ${{ needs.pick.outputs.program }}
         run: |
-          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES, arch package: $ARCH $PACKAGE"
+          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES, arch package: $ARCH $PACKAGE, program: $PROGRAM $DIGESTS"
           [ "$PICK" = success ]
           [ "$PART" = success ] || [ "$PART $PARTS" = 'skipped []' ]
           [ "$GO" = success ] || [ "$GO $MODULES" = 'skipped ' ]
           [ "$ARCH" = success ] || [ "$ARCH $PACKAGE" = 'skipped ' ]
+          [ "$PROGRAM" = success ] || [ "$PROGRAM $DIGESTS" = 'skipped ' ]
