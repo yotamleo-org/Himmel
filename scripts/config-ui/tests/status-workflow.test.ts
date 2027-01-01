@@ -113,6 +113,13 @@ test("the one chart draws today's 10 main-line states and 6 side ways, and nothi
   expect(nodeById(root, "queue")!.textContent).toContain("Handed in");
 });
 
+test("13213: only the operator is told to answer what is under Needs you", () => {
+  expect(draw().textContent).toContain("Answer what is under Needs you");
+  const plain = draw({ userView: true }).textContent;
+  expect(plain).not.toContain("Answer what is under Needs you");
+  expect(plain).toContain("Approve pull requests from outside authors or robot accounts");
+});
+
 test("there is no second row of tabs: the seven short steps stand on the chart, and a state says who does it and where it runs", () => {
   const root = draw({}, { wn: "build", wv: "built" });
   expect(svgNodes(root)).toHaveLength(16);

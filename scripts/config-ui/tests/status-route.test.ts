@@ -268,6 +268,19 @@ test("13213: without the operator's view no answer has what only the operator ac
   }
 });
 
+test("13213: without the operator's view the order of work stays, and what the chief noted beside a line does not", async () => {
+  const on = await boot({ db: { work: true, top: true } }).model(), off = await boot({ db: { work: true, top: true }, env: { HIMMEL_STATUS_OPERATOR_VIEW: "off" } }).model();
+  expect(on.top!.front.some((l) => l.note)).toBe(true);
+  expect(on.top!.changed!.why).not.toBe("");
+  expect(on.order!.rows.some((r) => r.note)).toBe(true);
+  expect(off.top).toEqual({ ...on.top!, front: on.top!.front.map(({ note: _, ...l }) => l), changed: null });
+  expect(off.order!.rows).toEqual(on.order!.rows.map(({ note: _, why: _why, ...r }) => r));
+  expect(off.work!.running.map((r) => r.text)).toEqual(on.work!.running.map((r) => r.text));
+  const pieces = await boot({ db: { pieces: true } }).model(), plain = await boot({ db: { pieces: true }, env: { HIMMEL_STATUS_OPERATOR_VIEW: "off" } }).model();
+  expect(pieces.work!.audit!.pieces.some((p) => p.note)).toBe(true);
+  expect(plain.work!.audit!.pieces).toEqual(pieces.work!.audit!.pieces.map((p) => ({ ...p, note: "" })));
+});
+
 test("13230: part=needs gives the cards, what is not ready, the notes and how the ledger was read", async () => {
   const { needs, model } = withLedger({}, stepRow("o1") + stepRow("o2", { next_action: undefined })), m = await model();
   const n = await needs();

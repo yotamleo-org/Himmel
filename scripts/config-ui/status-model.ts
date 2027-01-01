@@ -679,14 +679,17 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
 
 /** Steps that only the operator's own records can fill. */
 const OPERATOR_STEPS = new Set<StepId>(["todo/sign", "todo/proof", "todo/decide", "agent/blocked"]);
-/** The same answer for somebody who is not the operator: their tickets, pull requests and work, and nothing of what only the operator acts on. */
+/** The same answer for somebody who is not the operator: their tickets, pull requests and work, and nothing of what only the operator acts on or what a chief noted beside a line. */
 export function userAnswer(model: StatusModel): Omit<StatusModel, keyof OperatorPart> {
-  const { asks: _asks, notReady: _notReady, notes: _notes, owed: _owed, desks: _desks, work, sources: { owed: _ledger, promises: _promises, ...sources }, ...rest } = model;
+  const { asks: _asks, notReady: _notReady, notes: _notes, owed: _owed, desks: _desks, work, top, order, sources: { owed: _ledger, promises: _promises, ...sources }, ...rest } = model;
   const own = work && (({ needsLost: _lost, lists: { needs: _list, ...lists }, failed, ...w }) => {
     const { needs: _failed, ...others } = failed ?? {};
-    return { ...w, lists, ...(Object.keys(others).length ? { failed: others } : {}) };
+    return { ...w, ...(w.audit ? { audit: { ...w.audit, pieces: w.audit.pieces.map((p) => ({ ...p, note: "" })) } } : {}), lists, ...(Object.keys(others).length ? { failed: others } : {}) };
   })(work);
-  return { ...rest, userView: true, work: own, sources: sources as StatusModel["sources"], stages: model.stages.map((s) => ({ ...s, steps: s.steps.filter((x) => !OPERATOR_STEPS.has(x.id)) })) };
+  return { ...rest, userView: true, work: own,
+    top: top && { ...top, front: top.front.map(({ note: _note, ...line }) => line), changed: null },
+    order: order && { ...order, rows: order.rows.map(({ note: _note, why: _why, ...row }) => row) },
+    sources: sources as StatusModel["sources"], stages: model.stages.map((s) => ({ ...s, steps: s.steps.filter((x) => !OPERATOR_STEPS.has(x.id)) })) };
 }
 
 function notesOf(f: Facts, prs: Pr[], is: Record<"closed" | "merged", (key: string) => boolean>, owedOf: Map<string, number>, noCause: string[], now: number): Note[] {

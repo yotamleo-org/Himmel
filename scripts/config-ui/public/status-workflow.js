@@ -52,6 +52,7 @@ export const STATES = [
 const MAIN_ROWS = Math.max(...STATES.map((s) => s.row));
 const STATE_BY_ID = Object.fromEntries(STATES.map((s) => [s.id, s]));
 const STAGE_BY_ID = Object.fromEntries(STAGES.map((s) => [s.id, s]));
+const NEEDS_YOU = "Answer what is under Needs you";
 const ROLES = [
   ["Chief", "Decides what is built next and what goes to main.", ["Gives each ticket to one worker", "Hands a change in once it is read and green"]],
   ["Worker", "Owns one ticket in its own worktree until it is on main.", ["Writes the change with a test that fails before and passes after", "Runs the proof on a test machine and shows it works end to end", "Uploads it, repairs what the checks or the readers find, joins main when both changed the same lines"]],
@@ -59,7 +60,7 @@ const ROLES = [
   ["Judge", "Read-only, beside the reader.", ["Says whether the change does what the ticket asks and the proof shows it"]],
   ["GitHub", "Automatic checks on pull requests and on main.", ["Runs the seven checks on each new version", "Runs every test there is on main"]],
   ["Merge service", "A small program on the chief’s computer.", ["Puts a change on main when it is read, green and unchanged", "Hands it back with the reason when one of these is missing"]],
-  ["You", "Decide what only you can decide.", ["Approve pull requests from outside authors or robot accounts", "Answer what is under Needs you"]],
+  ["You", "Decide what only you can decide.", ["Approve pull requests from outside authors or robot accounts", NEEDS_YOU]],
 ];
 
 const localUi = { wn: "", ws: "", ww: "", wp: "", wa: "" };
@@ -483,14 +484,14 @@ function renderBar(ui, go) {
   return [make("div", "w21-wfh", `Every state · ${STATES.length} states of one change`), bar];
 }
 
-function renderRoles() {
+function renderRoles(model) {
   const box = make("div", "w21-aud");
   const grid = make("div", "w21-rolg");
   box.append(make("div", "w21-wfh", "Who does what"), grid);
   for (const [name, line, does] of ROLES) {
     const card = make("div", "w21-rol");
     const ul = make("ul");
-    for (const text of does) ul.append(make("li", "", text));
+    for (const text of does.filter((x) => !model.userView || x !== NEEDS_YOU)) ul.append(make("li", "", text));
     card.append(make("b", "", name), make("span", "w21-rll", line), ul);
     grid.append(card);
   }
@@ -579,7 +580,7 @@ function fill(root, model, ui, go) {
   } else {
     lastPop = "";
   }
-  kids.push(stage, renderRoles());
+  kids.push(stage, renderRoles(model));
   root.replaceChildren(...kids);
 }
 
