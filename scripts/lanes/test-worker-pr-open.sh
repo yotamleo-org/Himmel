@@ -1364,7 +1364,7 @@ CB="$TMP_ROOT/c-origin.git"
 C="$TMP_ROOT/c-repo"
 CH="$TMP_ROOT/c-himmel"
 mkdir -p "$CH/scripts/jira/dist" "$CH/scripts/cr"
-printf 'require("fs").appendFileSync(process.env.LOG, process.argv.slice(2).join(" ") + "\\n");\n' > "$CH/scripts/jira/dist/index.js"
+printf 'require("fs").writeFileSync(process.env.ASKED + "/" + process.pid, process.argv.slice(2).join(" ") + "\\n");\n' > "$CH/scripts/jira/dist/index.js"
 # shellcheck disable=SC2016
 echo 'case "$1" in active|verify) exit 0 ;; esac' >"$CH/scripts/cr/pr-check-prepublish.sh"
 git init -q --bare "$CB"
@@ -1384,16 +1384,15 @@ git -C "$C" checkout -q -b feat/acme-3031-core
 echo change >> "$C/core/loop.sh"
 git -C "$C" commit -qam change
 git -C "$C" push -q -u origin feat/acme-3031-core
-printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$C" rev-parse HEAD)" > "$C/.git/cr-critic-scores.jsonl"
 : > "$ARGV_LOG"
-: > "$TMP_ROOT/c-jira.log"
+mkdir -p "$TMP_ROOT/c-asked"
 c_rc=0
 c_out=$(cd "$C" && FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$(git rev-parse HEAD)" \
-    JIRA_PROJECT_KEY=ACME WORKER_SESSION_JIRA_STATUS=0 HIMMEL_REPO="$CH" LOG="$TMP_ROOT/c-jira.log" \
+    JIRA_PROJECT_KEY=ACME WORKER_SESSION_JIRA_STATUS=0 HIMMEL_REPO="$CH" ASKED="$TMP_ROOT/c-asked" \
     bash "$SUT" "$TITLE_FILE" "$BODY_FILE" 2>&1) || c_rc=$?
 assert_eq "core: the open succeeds: $c_out" "0" "$c_rc"
 contains "core: pr create ran" "$(cat "$ARGV_LOG")" "pr create"
-not_contains "core: no question about a signed plan reached Jira" "$(cat "$TMP_ROOT/c-jira.log")" "release "
+not_contains "core: no question about a signed plan reached Jira" "$(cat "$TMP_ROOT/c-asked"/* 2>/dev/null)" "release "
 
 
 echo
