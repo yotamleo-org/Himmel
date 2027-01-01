@@ -231,7 +231,11 @@ case "$*" in
         echo "install ended $code" >>"$machine/order"
         exit "$code" ;;
     *" ssh-keygen -q -t ed25519 "*/guest-key)
-        [ ! -e "$machine/hold-key" ] || wait_for "$machine/signal" 1200 || echo "never released" >>"$machine/hold-key" ;;
+        if [ -e "$machine/hold-key" ] && [ ! -e "$machine/signal" ]; then
+            echo "key held" >>"$machine/order"
+            wait_for "$machine/signal" 1200 || echo "never released" >>"$machine/hold-key"
+        fi ;;
+    *" --uncut scripts/test-tarball-install-vm.sh") echo "install suite" >>"$machine/order" ;;
     *" install -d -m 700 "*/himmel_tmp)
         [ ! -e "$machine/hold" ] || wait_for "$machine/signal" 1200 || echo "never released" >>"$machine/hold" ;;
     *"run-shell-tests.sh --only-list"*)
@@ -2528,7 +2532,7 @@ case_plugin_packages_guest() {
     check "$name: the run counts" ran_at boat
     check "$name: the test finds its packages" plugin_says packages pass 0
     T=scripts check "$name: the install suite passes in its guest" says tarball-install-vm pass 0
-    check "$name: the guest is made after the install and before the first shell test" file_is order $'user\ninstall started\ninstall ended 0\nuser\nshell tests'
+    check "$name: the guest is made after the install and before the first shell test" file_is order $'user\ninstall started\ninstall ended 0\nuser\nshell tests\ninstall suite'
     check "$name: the machine is clean" clean_machine "$MB"
     plugin_limit_keeper
     swap "$KEEPER" 'limit - SECONDS : 0))" && : >"$own/over"' 'limit - SECONDS : 0))" && : >"$own/over" && : >"$HOME/.machine/signal"'
@@ -2536,8 +2540,8 @@ case_plugin_packages_guest() {
     plugin_ask hold-key
     check "$name: the time is up while the key is made: the run counts" ran_at boat
     check "$name: the time is up while the key is made: the hold was released" test -e "$MB/signal" -a ! -s "$MB/hold-key"
-    check "$name: the time is up while the key is made: the install had ended and the guest was begun" test "$(head -n 4 "$MB/order")" = $'user\ninstall started\ninstall ended 0\nuser'
-    check "$name: the time is up while the key is made: no test starts" test -z "$(grep 'shell tests' "$MB/order")"
+    check "$name: the time is up while the key is made: the install had ended, the guest was begun and its key was held" test "$(head -n 5 "$MB/order")" = $'user\ninstall started\ninstall ended 0\nuser\nkey held'
+    check "$name: the time is up while the key is made: no test starts" test "$(wc -l <"$MB/order" | tr -d ' ')" = 5
     check "$name: the time is up while the key is made: the shell test was cut" plugin_says packages cut - "not finished before the limit"
     T=scripts check "$name: the time is up while the key is made: the install suite was cut" says tarball-install-vm cut - "not finished before the limit"
     check "$name: the time is up while the key is made: the machine is clean" clean_machine "$MB"
