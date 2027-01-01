@@ -489,20 +489,18 @@ esac
     def test_concurrent_arms_keep_both_changes(self):
         self.executable('slowcron', '#!/bin/sh\n[ "$1" = -l ] && sleep 0.4\nexec "%s" "$@"\n' % (self.bin / 'crontab'))
         (self.root / 'cron').write_text('0 1 * * * /other/job # HIMMEL-Other\n')
-        (self.root / 'ho').mkdir()
-        morning = SCRIPT.parents[1] / 'handover' / 'morning-report-cadence.sh'
+        doctor = SCRIPT.parents[1] / 'doctor-cadence.sh'
         env = dict(self.env, SECURITY_AUDIT_CRONTAB=str(self.bin / 'slowcron'),
-                   MORNINGREPORT_CRONTAB=str(self.bin / 'slowcron'),
-                   MORNINGREPORT_RUNNER_DIR=str(self.root / 'mr-runner'),
-                   HANDOVER_DIR=str(self.root / 'ho'))
+                   DOCTORCAD_CRONTAB=str(self.bin / 'slowcron'),
+                   DOCTORCAD_RUNNER_DIR=str(self.root / 'doctor-runner'))
         procs = [subprocess.Popen(['bash', str(path), 'arm'], env=env, text=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                 for path in (SCRIPT, morning)]
+                 for path in (SCRIPT, doctor)]
         for proc in procs:
             out, _ = proc.communicate(timeout=30)
             self.assertEqual(proc.returncode, 0, out)
         cron = (self.root / 'cron').read_text()
-        for tag in ('HIMMEL-SecurityAudit', 'HIMMEL-MorningReport', 'HIMMEL-Other'):
+        for tag in ('HIMMEL-SecurityAudit', 'HIMMEL-Doctor', 'HIMMEL-Other'):
             self.assertEqual(cron.count('# ' + tag), 1, cron)
 
     def runner_payload(self):

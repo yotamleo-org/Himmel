@@ -137,6 +137,7 @@ check deny block-read-secrets.sh 'echo $\${Z}" ; ${V}cat .env"'
 row() {
   if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $1: want $2, got $3"; fi
 }
+unset SLOW ONCE NEST
 cat > "$T/stub.sh" <<'EOF'
 c=$(jq -r .tool_input.command)
 echo "$c" >> "$LOG/seen"
@@ -148,7 +149,11 @@ rm -f "$LOG/run.$$"
 [ "$c" != "$KILL" ] || [ -z "${GUARD_EXPANSION_ALONE:-}" ] || kill -9 $$
 if [ "$c" = "${SLOW:-}" ]; then : > "$LOG/slow-began"; sleep 4; : > "$LOG/slow-done"; fi
 if [ "$c" = "${ONCE:-}" ] && [ -n "${GUARD_EXPANSION_ALONE:-}" ]; then exit 2; fi
-if [ "$c" = "$DENY" ]; then echo "stub says no" >&2; exit 2; fi
+if [ "$c" = "$DENY" ]; then
+  n=0
+  while [ -n "${SLOW:-}" ] && [ ! -e "$LOG/slow-began" ] && [ "$n" -lt 100 ]; do n=$((n+1)); sleep 0.1; done
+  echo "stub says no" >&2; exit 2
+fi
 if [ -n "${NEST:-}" ] && [ "$GUARD_EXPANSION_DEPTH" = 1 ]; then
   . "$NEST"
   c='y ${A:-a} ${B:-b} ${C:-c}'

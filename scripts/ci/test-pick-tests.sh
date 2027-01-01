@@ -69,6 +69,12 @@ if grep -qxF "no test of its own: scripts/lib/$absent" "$fx/err"; then pass "the
 ( cd "$repo/scripts" && bash "$pick" scripts/ci/run-shell-tests.sh 2> "$fx/err" ) > "$fx/out"
 if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks from a subfolder"; else fail "nothing picked from a subfolder"; fi
 if grep -qxF $'scripts/ci/test-pick-tests.sh\tnames scripts/ci/run-shell-tests.sh' "$fx/out"; then pass "finds readers from a subfolder"; else fail "missed a reader from a subfolder"; fi
+for f in cr-scores cr-tune standards-cadence install-cr-gate set-impl-family single-family known-findings; do
+    for d in handover cr; do
+        ( cd "$repo" && bash "$pick" "scripts/$d/$f.sh" 2>/dev/null ) > "$fx/out"
+        if grep -q $'^scripts/cr/test-pr-check-run\.sh	' "$fx/out"; then pass "scripts/$d/$f.sh picks the test of the review run"; else fail "scripts/$d/$f.sh misses the test of the review run"; fi
+    done
+done
 
 printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
 is "a row whose suite is gone picks nothing" "" docs/note.md
@@ -207,6 +213,7 @@ docs/internals/lane-calibration.md scripts/models/test-wording-sites.sh scripts/
 docs/launchers.md scripts/models/test-wording-sites.sh
 scripts/models/wording-sites.json scripts/models/test-wording-sites.sh
 LICENSE scripts/handover/test-workflow-chain-e2e.sh scripts/testing/test-flow-commit-push.sh
+.github/workflows/test-record.yml scripts/ci/test-ci-container-jobs.sh
 ROWS
 while read -r path avoids; do
     got=$(cd "$repo" && bash "$pick" "$path" 2> /dev/null | cut -f1)

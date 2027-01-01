@@ -197,6 +197,21 @@ worktree_maintenance() {
     return 0
 }
 
+old_credit_sender_runs() {
+    case "$(ps -ww -U "$(id -u)" -o args= 2>/dev/null)" in
+        *" $1/scripts/handover/morning-report-cadence.sh run"* | *" $1/scripts/handover/../luna/cadence-alert.sh fail api-credit "*) return 0 ;;
+    esac
+    return 1
+}
+
+alert_credit_lapse() {
+    local day i=0
+    while [ "$i" -lt 60 ] && old_credit_sender_runs "$1"; do sleep 2; i=$((i + 1)); done
+    for day in $(node "$1/scripts/lib/api-credit-state.mjs" expiry --due </dev/null); do
+        CADENCE_ALERT_FILE=/dev/null bash "$1/scripts/luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page"
+    done
+}
+
 daily_audit() {
     [ -f "$1/scripts/audits/nightly.py" ] || return 0
     nice -n 19 python3 "$1/scripts/audits/nightly.py" --run </dev/null 9>&- || echo "doctor-cadence: daily audit needs attention" >&2
@@ -219,6 +234,7 @@ cmd_run() (
     [ "$lock_rc" -eq 1 ] && return 0
     [ "$lock_rc" -eq 0 ] || { echo "doctor-cadence: cannot acquire the run lock" >&2; return 2; }
     trap 'daily_audit "$root"' EXIT
+    alert_credit_lapse "$root"
     holds_maintenance "$root"
     worktree_maintenance "$root"
     [ ! -f "$root/scripts/proof/run.sh" ] || bash "$root/scripts/proof/run.sh" </dev/null 9>&- || true

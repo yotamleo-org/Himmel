@@ -138,25 +138,22 @@ assert_no_grep "literal 'unknown' never leaks into the row" 'unknown' "$L"
 assert_no_grep "bucket token never leaks into the row" 'bucket' "$L"
 
 echo "Test T8: wedged/stale cache (usage INVISIBLE) → one source:invisible claude row, used_pct null"
-if touch -d '@1' "$TMP/probe-touch" 2>/dev/null; then
-    S="$TMP/s8"; mkdir -p "$S"
-    C="$TMP/c8.json"; write_cache "$C" 30 14
-    touch -d '@1' "$C"
-    L="$TMP/ledger8.jsonl"
-    AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" HIMMEL_QUOTA_GAUGE_LEDGER="$L" \
-        AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
-        HANDOVER_DIR="$HANDOVER_TEST_DIR" CLAUDE_PROJECT_DIR="" \
-        bash "$HOOK" </dev/null >/dev/null 2>"$STDERR_LOG"
-    assert_rc "wedge escalation still exits 2" 2 $?
-    assert_lines "exactly one ledger row" 1 "$L"
-    assert_grep "row is lane claude" '"lane":"claude"' "$L"
-    assert_grep "row source is invisible" '"source":"invisible"' "$L"
-    assert_grep "used_pct is null (usage unobservable)" '"used_pct":null' "$L"
-    assert_grep "window is null on the invisible row" '"window":null' "$L"
-    assert_grep "reset_at is null on the invisible row" '"reset_at":null' "$L"
-else
-    echo "  SKIP  T8 (touch -d unsupported on this platform)"
-fi
+S="$TMP/s8"; mkdir -p "$S"
+C="$TMP/c8.json"; write_cache "$C" 30 14
+TZ=UTC0 touch -t 197001010000.01 "$C"
+assert_rc "the cache is dated 1970" 0 $?
+L="$TMP/ledger8.jsonl"
+AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" HIMMEL_QUOTA_GAUGE_LEDGER="$L" \
+    AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
+    HANDOVER_DIR="$HANDOVER_TEST_DIR" CLAUDE_PROJECT_DIR="" \
+    bash "$HOOK" </dev/null >/dev/null 2>"$STDERR_LOG"
+assert_rc "wedge escalation still exits 2" 2 $?
+assert_lines "exactly one ledger row" 1 "$L"
+assert_grep "row is lane claude" '"lane":"claude"' "$L"
+assert_grep "row source is invisible" '"source":"invisible"' "$L"
+assert_grep "used_pct is null (usage unobservable)" '"used_pct":null' "$L"
+assert_grep "window is null on the invisible row" '"window":null' "$L"
+assert_grep "reset_at is null on the invisible row" '"reset_at":null' "$L"
 
 echo "Test T9b: one-shot — a session pinned above threshold appends ONE arm-threshold row across repeated checks"
 S="$TMP/s9b"; mkdir -p "$S"

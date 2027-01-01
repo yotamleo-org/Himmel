@@ -2789,6 +2789,39 @@ for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel e
     assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "$w")")"
 done
 
+nf_dir=$(mktemp -d "${TMPDIR:-$HOME}/rs-forms.XXXXXX") || exit 1
+mkdir -p "$nf_dir/certs.pem" "$nf_dir/home/.ssh" "$nf_dir/home/.aws" "$nf_dir/docs/sub" "$nf_dir/many" || exit 1
+for n in certs.pem/a made.key home/.ssh/plain home/.ssh/plain.pub home/.aws/credentials home/.netrc docs/a.md; do echo made up > "$nf_dir/$n"; done
+ln -s made.key "$nf_dir/notes" && ln -s "$nf_dir/certs.pem" "$nf_dir/folder" && ln -s "$nf_dir/home/.ssh" "$nf_dir/way" \
+    && ln -s "$nf_dir/home/.aws" "$nf_dir/cloud" && ln -s home/.netrc "$nf_dir/login" && ln -s notes "$nf_dir/twice" \
+    && ln -s docs/a.md "$nf_dir/readme" && ln -s docs "$nf_dir/pages" && ln -s nowhere "$nf_dir/broken" || exit 1
+for n in 01 02 03 04 05 06 07 08 09 10 11 12; do : > "$nf_dir/many/n$n.md"; done
+ln -s ../made.key "$nf_dir/many/n07-more.md" || exit 1
+nf_rc() { (cd "$nf_dir" && run_case "$1"); }
+for w in 'grep -r x certs.pem/' 'grep -r x certs.pem//' 'grep -r x certs.pem/.' 'grep -r x ./certs.pem/' "grep -r x 'certs.pem/'" \
+    'grep -r x "certs.pem/"' "grep -r x $nf_dir/certs.pem/" 'grep -r x *.pem/' 'rg x certs.pem/' 'grep -r x gone/certs.pem/' \
+    'cd docs && grep -r x ../certs.pem/' "bash -c 'grep -r x certs.pem/'" 'cat < certs.pem/' \
+    'cat notes' 'cat ./notes' "cat $nf_dir/notes" 'cat twice' 'head -3 "notes"' 'cat < notes' "for f in notes; do cat \$f; done" \
+    'grep -r x folder' 'grep -r x folder/' 'cat folder/../notes' 'cat login' 'cat way/plain' 'cat way/*' 'grep -r x way' 'cat cloud/credentials' \
+    'cat many/*' "bash -c 'cat notes'" 'cd docs && cat key-[[:upper:]].env' 'cd docs && cat key-[[:lower:]].env' 'cd docs && grep -r x *.pem/' \
+    'cd docs && cat key-[![:upper:]].env' 'cd docs && cat key-[![:lower:]].env' 'cd docs && cat key-[!_[:lower:]].env' 'cd docs && cat [[:lower:]]d_rs[^[:lower:]]' 'cd docs && cat [[:lower:]]d_rs[!_[:lower:]]' 'cd docs && grep -r x s/sub/certs.pem/' 'cd docs && grep -r red s/sub/certs.pem/' 'cd docs && grep -r sed s/sub/certs.pem/' "cd docs && grep -rE 'sed|perl' s/sub/certs.pem/" "cd docs && sed -n 1p a.md; grep -r x s/sub/certs.pem/" 'cd docs && grep -r x y/certs.pem/'; do
+    assert_rc "14638 refused: $w" 2 "$(nf_rc "$(j_bash "$w")")"
+done
+for w in 'cat readme' 'cat ./readme' 'grep -r x pages' 'grep -r x pages/' 'grep -r x docs/' 'cat broken' 'cat way/plain.pub' 'cat many/n0[1-6].md' \
+    'ls certs.pem/' 'ls -l notes' "sed -E 's/a/x.key/' docs/a.md" "sed -n -E 's/a/.env/' docs/a.md" "sed -E '1s/a/.env/' docs/a.md" \
+    "sed -E 's/a/.env/;y/ab/cd/' docs/a.md" "awk -F: '/x.pem/' docs/a.md" 'cd docs && cat n[[:upper:]].md' 'cd docs && cat n[![:lower:]].md' 'cd docs && cat key-[![:upper:][:lower:]].env'; do
+    assert_rc "14638 allowed: $w" 0 "$(nf_rc "$(j_bash "$w")")"
+done
+assert_rc "14638 Read of a link to a key file" 2 "$(nf_rc "$(j_read "$nf_dir/notes")")"
+assert_rc "14638 Grep in a folder with a key file's name" 2 "$(nf_rc "$(j_grep "$nf_dir/certs.pem/")")"
+assert_rc "14638 Grep in such a folder that is not there" 2 "$(nf_rc "$(j_grep "$nf_dir/gone/certs.pem/")")"
+assert_rc "14638 allowed: a folder change and an expression of sed" 0 "$(nf_rc "$(j_bash "cd docs && sed -E 's/a/x.key/' a.md")")"
+assert_rc "14638 allowed: the same with the full name of sed" 0 "$(nf_rc "$(j_bash "cd docs && /usr/bin/sed 's/a/x.key/' a.md")")"
+assert_rc "14638 allowed: every folder after a folder change" 0 "$(cd "$nf_dir/docs" && run_case "$(j_bash 'cd sub && grep -r x */')")"
+assert_rc "14638 Read of a link to a page" 0 "$(nf_rc "$(j_read "$nf_dir/readme")")"
+assert_rc "14638 Grep in a linked folder of pages" 0 "$(nf_rc "$(j_grep "$nf_dir/pages/")")"
+rm -rf "$nf_dir"
+
 echo ""
 if [ "$FAILED" -eq 0 ]; then
     echo "All cases passed."
