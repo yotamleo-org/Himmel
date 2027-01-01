@@ -3240,7 +3240,7 @@ POLICY
             | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
     }
     places boat instabox
-    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, allowanceUSD:4, creditsUSD:6, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{allowanceUSD:4, creditsUSD:6, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     run -- bash scripts/t/test-ok.sh
@@ -3333,7 +3333,7 @@ POLICY
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no prepaid money: $why" rc_is 125
-        check "no prepaid money: reason" said "no prepaid money left"
+        check "no prepaid money: reason" said "no money left on the plan"
     done
     jq '.cost.costUSD = 7.5' "$F/free" >"$F/usage"
     cp "$F/second" "$CASE/second.kept"
@@ -3361,20 +3361,34 @@ POLICY
         run -- true
         check "used credit is counted once: $why" said "provider=instabox"
     done
-    for why in '.cost.autoTopUp = true' 'del(.cost.autoTopUp)' '.cost.autoTopUp = "false"'; do
+    cp "$F/free" "$F/usage"
+    for why in '{"limits":{"spendCapUSD":null}}' '{"limits":{}}' '{"limits":{"spendCapUSD":"9"}}' ''; do
+        echo "$why" >"$F/workspace"
+        run -- true
+        check "no maxCredit and no spend cap: ${why:-no answer}" rc_is 125
+        check "no maxCredit and no spend cap: names both" said "no monthly spend cap is set at InstaBox, or it cannot be read; set one there, or maxCredit"
+    done
+    echo '{"limits":{"spendCapUSD":0}}' >"$F/workspace"
+    run -- true
+    check "a spend cap of 0 is a cap: runs" said "provider=instabox"
+    jq '.cost.remainingUSD = 2.5' "$F/free" >"$F/usage"
+    run -- true
+    check "the spend cap leaves enough: runs" said "provider=instabox"
+    for why in '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
-        check "no maxCredit, top-up not off: $why" rc_is 125
-        check "no maxCredit, top-up not off: names the setting" said "set maxCredit"
+        check "the spend cap is near or unreadable: $why" rc_is 125
+        check "the spend cap is near or unreadable: reason" said "under the spend cap"
     done
     cp "$CASE/entry" "$CASE/entry.plain"
     jq '.maxCredit = 10' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
-    jq '.cost.autoTopUp = true | .cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
+    rm "$F/workspace"
+    jq '.cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
     run -- true
     check "credit used under maxCredit: runs" said "provider=instabox"
     for why in '.cost.creditsUsedUSD = 8' 'del(.cost.creditsUsedUSD)' '.cost.creditsUsedUSD = "0"'; do
-        jq ".cost.autoTopUp = false | .cost.creditsUsedUSD = 0 | $why" "$F/free" >"$F/usage"
+        jq ".cost.creditsUsedUSD = 0 | $why" "$F/free" >"$F/usage"
         run -- true
         check "maxCredit reached or unreadable: $why" rc_is 125
         check "maxCredit reached or unreadable: reason" said "reaches maxCredit"
@@ -3388,7 +3402,7 @@ POLICY
     check "the next start would pass maxCredit: reason" said "reaches maxCredit"
     jq '.maxCredit = 50' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
-    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, autoTopUp: true,
+    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, remainingUSD: 100.1,
         starts: (.cost.starts + {extraStarts: "pay", nextStartUSD: 0, extraStartUSD: 0.05, extraDayCapUSD: 15, extraMonthUSD: 0})}' "$F/free" >"$F/plan"
     cp "$F/plan" "$F/usage"
     run -- true
@@ -3398,12 +3412,13 @@ POLICY
         jq "$why" "$F/plan" >"$F/usage"
         run -- true
         check "on the plan: $why" rc_is 125
-        check "on the plan: reason" said "no prepaid money left"
+        check "on the plan: reason" said "no money left on the plan"
     done
     jq '.cost.starts.windows[1].used = 8' "$F/plan" >"$F/usage"
     run -- true
     check "on the plan, no included start left: refused" rc_is 125
     check "on the plan, no included start left: reason" said "no free machine or included start"
+    echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     cp "$CASE/entry.plain" "$CASE/entry"
     places boat instabox
     cp "$CASE/second.kept" "$F/second"

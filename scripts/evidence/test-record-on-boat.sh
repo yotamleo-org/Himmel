@@ -25,7 +25,7 @@ FIX="$SUITE/fixture"
 fg() { git -C "$FIX" -c user.name=t -c user.email=t@t.invalid "$@"; }
 mkdir -p "$FIX/scripts/evidence/drivers/test" "$FIX/scripts/vm/boat" "$FIX/scripts/vm/google"
 git -C "$FIX" init -q -b main
-for p in scripts/evidence/record-on-boat.sh scripts/evidence/compose.mjs scripts/evidence/instabox-starts.jq; do
+for p in scripts/evidence/record-on-boat.sh scripts/evidence/compose.mjs scripts/evidence/instabox-usage.jq; do
     [ -f "$ROOT/$p" ] && cp "$ROOT/$p" "$FIX/$p"
 done
 cat > "$FIX/scripts/vm/boat/boat-pool.sh" <<'SH'
@@ -349,12 +349,12 @@ reset; PLACE=instabox; used_up 14.99 18; refused_before "14032 I a single unpaid
 reset; PLACE=instabox; used_up 14.996 18; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a difference below half a cent is rounding" || bad "14032 I rounding (rc=$RC; got: $(head3))"
 reset; PLACE=instabox; used_up 15 23; refused_before "14032 I paid starts already bought use up the credit" no-sandbox-available
-plan() { jq -cn '{cost: {allowanceUSD: 100, costUSD: 1.2, creditRemainingUSD: 98.8, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, autoTopUp: true,
+plan() { jq -cn '{cost: {allowanceUSD: 100, costUSD: 1.2, creditRemainingUSD: 98.8, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, remainingUSD: 99.8,
     starts: {enforced: true, extraStarts: "pay", nextStartUSD: 0, extraStartUSD: 0.05, extraDayCapUSD: 15, extraDay: 0, extraDayUSD: 0, extraMonth: 0, extraMonthUSD: 0}}}' | jq -c "$1" > "$SUITE/usage"; }
 reset; PLACE=instabox; plan .; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14687 a free start uses the plan's allowance, without prepaid credit" || bad "14687 free start on the plan (rc=$RC; got: $(head3))"
 for why in '.cost.costUSD = 98' '.cost.costUSD = 98.1 | .cost.creditsUSD = 0.1' '.cost.costUSD = 100' '.cost.starts.nextStartUSD = 0.05' 'del(.cost.starts.nextStartUSD)' \
-    '.cost.starts.nextStartUSD = "0"' '.cost.overageUSD = 0.1' '.cost.starts.extraDayUSD = 16'; do
+    '.cost.starts.nextStartUSD = "0"' '.cost.overageUSD = 0.1' '.cost.starts.extraDayUSD = 16' '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"'; do
     reset; PLACE=instabox; plan "$why"; refused_before "14687 on the plan, refused: $why" no-sandbox-available
 done
 full='.cost.starts |= (.extraStarts = "fail" | .nextStartUSD = null | .windows = [{window: "day", used: 2500, included: 2500, max: 2500, freesAt: "2027-01-02T00:00:00Z"}])'
