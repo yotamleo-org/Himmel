@@ -134,6 +134,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
   const fork = process.env.QMD_FORK_DIR || path.join(process.env.HOME || os.homedir(), '.himmel', 'qmd-fork');
   const triedSearch = selected.includes('--with-qmd') || fs.existsSync(fork);
   const searchOff = scopedAnswers.qmd === false && !selected.includes('--with-qmd') && !explicitSearch(target);
+  const recordedProject = Boolean(given) || stateLib.listTargets({ forDir: targetPath }).length > 0;
   const results = [];
   for (const item of items) {
     if (configLoadError && CONFIG_OVERRIDE_ITEM_IDS.has(item.id)) {
@@ -272,7 +273,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       severity = 'n/a';
       detail = `${probe.detail} — not selected at install (adopt.sh ${optIn} adds it)`;
     }
-    if (given && CLAUDE_CODE_ITEMS.has(item.id) && severity !== 'green' && !claudeCodeHere(ctx.env)) {
+    if (recordedProject && CLAUDE_CODE_ITEMS.has(item.id) && severity !== 'green' && !claudeCodeHere(ctx.env)) {
       severity = 'n/a';
       detail = `${probe.detail} — only for Claude Code, which is not on this computer`;
     }
