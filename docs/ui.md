@@ -141,7 +141,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   user unit that serves the same pages on a fixed `127.0.0.1` port (47391, or `--port N`)
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
   sources are newer. The token is a mode-600 file, `~/.himmel/state/ui-token`, created once,
-  so the URL survives restarts. Setting a new password renews it, so take the link again
+  so the URL survives restarts. Setting a new password renews it and also ends the live
+  views that are open, each at its next message, at most about 15 seconds later. So take the link again
   after that: `--service url` prints the bookmark, `status` and
   `uninstall` do what they say (uninstall also deletes the token file). The service's own
   output shows the address without the token; `--service url` prints the full link. It needs
