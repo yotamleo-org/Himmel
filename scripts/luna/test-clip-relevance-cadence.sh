@@ -122,7 +122,7 @@ check "the runner carries the routed effort" 'grep -qF -- "--model stub-routed-m
 STUB_EFFORT='two words' bash "$CAD" arm --force >/dev/null 2>&1
 check "effort stays one argument in the generated runner" 'grep -qF -- "--effort two\ words --permission-mode" "$RUNNER"'
 CLIP_RELEVANCE_ROUTE_MJS="$REPO/scripts/lanes/route.mjs" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/no-lane-policy.json" bash "$CAD" arm --force >/dev/null 2>&1
-SITE_MODEL="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["alias"]["sonnet"])' "$REPO/scripts/lanes/routing-table.json")"
+SITE_MODEL="$(node "$REPO/scripts/lib/supported-models.cjs" resolve --model sonnet)"
 check "the real row gives the model the site used before the row, and no effort" 'grep -qF -- "--model $SITE_MODEL --permission-mode" "$RUNNER"'
 check "the ledger names the site's row" 'grep -qF "\"rule\":\"O5\"" "$HIMMEL_ROUTE_LEDGER"'
 REAL_PF="$TMP/real-pf-runner"
