@@ -110,7 +110,7 @@ show_log() {
   local shown=0 lines ended=0
   while [ "$ended" -eq 0 ] && kill -0 "$$" 2>/dev/null; do
     lines='$'
-    if read -r -t 1 _ <&7; then ended=1; else lines=$(wc -l < "$LOG" | tr -d ' '); fi
+    if read -r -t 1 _ <&7 || [ -e "$SANDBOX/over" ]; then ended=1; else lines=$(wc -l < "$LOG" | tr -d ' '); fi
     [ "$lines" != "$shown" ] || continue
     sed -n -e "s/$TOKEN/<honeytoken>/g" -e "$((shown + 1)),${lines}p" -e "${lines}q" "$LOG"
     shown=$lines
@@ -121,6 +121,7 @@ show_log &
 shower=$!
 timeout -k 30 "$TIMEOUT_S" env -u USERPROFILE HOME="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1 7>&-
 rc=$?
+: > "$SANDBOX/over"
 echo >&7
 wait "$shower"
 exec 7>&-
