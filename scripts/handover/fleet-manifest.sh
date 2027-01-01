@@ -354,7 +354,6 @@ retire_sessions() {
         { while IFS= read -r -d '' kv; do
             case "$kv" in
                 WORKER_SESSION_DOC=*) RETIRE_SESSIONS="$RETIRE_SESSIONS${kv#WORKER_SESSION_DOC=}"$'\n' ;;
-                HIMMEL_SIGNER_DOC=*) RETIRE_SESSIONS="$RETIRE_SESSIONS${kv#HIMMEL_SIGNER_DOC=}"$'\n' ;;
             esac
         done; } 2>/dev/null < "$p/environ" && continue
         IFS= read -r st 2>/dev/null < "$p/stat" || { [ -d "$p" ] || continue; RETIRE_SESSIONS=unreadable; return 0; }

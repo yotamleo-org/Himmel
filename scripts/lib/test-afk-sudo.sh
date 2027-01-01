@@ -2174,8 +2174,6 @@ expect_no_ask "an attachment in the place of a body" secret-read "$WJI create --
 expect_no_ask "a flag that a new ticket does not take" disk-wipe "$WJI create --type Task --title t --description \"rm -rf /\""
 expect_no_ask "a body file whose text names a wipe" disk-wipe "$WJI comment ACME-1 --comment-file wipe.sh"
 expect_no_ask "a results doc that is a guard file" guards-off "$WAR /repo/scripts/hooks/guard.sh \"done\""
-expect_no_ask "a sign bullet that has a secret read" secret-read "$WAR d.md \"READY-TO-SIGN spec=/etc/shadow\""
-expect_no_ask "a sign bullet for a doc that names such actions" disk-wipe "$WAR wipe.sh \"READY-TO-SIGN spec=/srv/a.md\""
 expect_no_ask "an owed bucket inside the approval system" approval-system "$WOW add --bucket /etc/himmel --chief Z --kind step --text \"done\""
 expect_no_ask "a force push to main in the text, by its own reading" main-history "$WJI comment ACME-1 \"git push --force origin main\""
 

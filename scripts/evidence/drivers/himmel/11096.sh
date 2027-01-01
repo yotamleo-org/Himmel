@@ -15,7 +15,7 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH"
 w="$(mktemp -d "${HOME:?}/ev-11096.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
 trap 'rm -rf "$w"' EXIT
 
-unset HIMMEL_WORKER HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_SIGNER HIMMEL_RELEASE_MANAGER HIMMEL_SESSION_CLASS HANDOVER_DIR
+unset HIMMEL_WORKER HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_RELEASE_MANAGER HIMMEL_SESSION_CLASS HANDOVER_DIR
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 : >"$w/bad"
 

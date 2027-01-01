@@ -49,7 +49,7 @@ if ! . "$LIB/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&
     exit 3
 fi
 if chief_worker; then
-    echo "grant-delta: refusing - this is a worker, judge or signer session (HIMMEL_CONSOLE_LEG and its kin); a worker never buys its own review round. Ask the chief." >&2
+    echo "grant-delta: refusing - this is a worker or judge session (HIMMEL_CONSOLE_LEG and its kin); a worker never buys its own review round. Ask the chief." >&2
     exit 3
 fi
 case "$(printf '%s' "${HIMMEL_CONSOLE_RELAY:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in

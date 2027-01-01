@@ -2,8 +2,7 @@
 # block-subagent-release-operator.sh — PreToolUse Bash chain member: denies an
 # in-process subagent any Bash command that names both the word `release` and
 # the word `operator`, so a subagent never writes an operator-chain row with
-# `jira release operator ...` (spec-review included: a critic subagent must not
-# record its own verdict). operatorFence in the jira CLI reads only the
+# `jira release operator ...`. operatorFence in the jira CLI reads only the
 # environment, and a subagent inherits the chief's.
 #
 # A security fence, so it fails CLOSED: no jq denies every call, and stdin that

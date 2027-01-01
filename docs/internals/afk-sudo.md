@@ -308,7 +308,7 @@ the same kind) or carry it on too far, and that, a `=` anywhere in a line, comme
 refuse a harmless call whose words name push, a force word and main.
 
 A known writer only writes its text argument down, so the four other rules do not read that text. The writers are
-`append-results.sh` (its bullet, unless it is a `READY-TO-SIGN` one), `owe.sh` (`--text`, `--reason`, `--ruling`) and the
+`append-results.sh` (its bullet), `owe.sh` (`--text`, `--reason`, `--ruling`) and the
 Jira CLI `scripts/jira/dist/index.js` (the text of `comment`, `--desc` of `create`, and `--desc` and `--description` of `edit`).
 A request gets this reading only when it is one plain call, `bash <script> …` or `node <script> …` as an argument list or as
 one shell line (`JIRA_PROJECT_KEY=<KEY>` may lead it), and the script resolves to that file inside the checkout the

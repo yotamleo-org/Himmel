@@ -9,14 +9,14 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 broken() { echo "fixture error: $1"; exit 2; }
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-unset HIMMEL_MAINTAINER_ACTION HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER T3_THREAD_TOOLS_OK T3M_DB TICKET_STATUS_STATE_DIR
+unset HIMMEL_MAINTAINER_ACTION HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT T3_THREAD_TOOLS_OK T3M_DB TICKET_STATUS_STATE_DIR
 . scripts/lib/prim.sh && . scripts/lib/ticket-status.sh || broken "run this driver from the repository root"
 w=$(tmpdir) || broken "no scratch directory"
 trap 'rm -rf "$w"' EXIT
 command -v setsid >/dev/null 2>&1 && [ -r /proc/self/status ] || broken "needs Linux /proc and setsid"
 export HOME="$w/h" T3CODE_HOME="$w/h/.t3" HIMMEL_PROFILE_SETTINGS_DIR="$w/lp" HANDOVER_DIR="$w/hand" USER_SLUG=u
 cp_dir="$(ts_state_dir)/cp"
-rec="$w/hand/u/widget/release/v1"
+rec="$w/hand/u/widget/specs/decisions"
 ud="$w/h/.t3/userdata"
 c="$w/widget/scripts"
 hook="$c/hooks/guard-t3-thread-tools.sh"
@@ -34,11 +34,7 @@ jq -n --arg a "--settings $p/maintainer-hooks.json" '{providerInstances: {
     claudeAgent: {driver: "claudeAgent", enabled: true},
     "claudeAgent_maintainer-hooks": {driver: "claudeAgent", enabled: true, config: {launchArgs: $a}}
 }}' > "$ud/settings.json" || broken "instances"
-jq -cn '("abcd" * 16) as $h | {
-    kind: "spec", id: "O-v1-0001", ts: "2026-12-24T01:00:00Z", mac: "m", prev: "", decision: "1", keys: ["WIDGET-1"],
-    spec_path: "/s.md", spec_sha256: $h, plan_path: null, supersedes: null
-}' > "$rec/operator.jsonl" || broken "signed record"
-echo '{}' > "$rec/release.json"
+printf '%s\n' '{"id":1,"date":"2026-12-24","line":"edit the hook","path":"d.md","status":"in-force","tickets":["WIDGET-1"]}' > "$rec/rulings-in-force.jsonl" || broken "decision record"
 jq -n '{v: 1, chiefs: {
     now: {mode: "t3", state: "active", nwo: "acme/widget", threadId: "T-chief"},
     old: {mode: "t3", state: "retired", nwo: "acme/widget", threadId: "T-retired"}
@@ -61,7 +57,7 @@ launch() {
     local n=0 rc
     jq -cn --arg s "S-$1" --arg m '> **Maintainer:** hook-edit — guard rules
 > RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread
-> **Signed work:** O-v1-0001 WIDGET-1' '{tool_name: "mcp__t3-code__t3_thread_launch", session_id: $s,
+> **Signed work:** decision 1 WIDGET-1' '{tool_name: "mcp__t3-code__t3_thread_launch", session_id: $s,
         tool_input: {modelSelection: {instanceId: "claudeAgent_maintainer-hooks", model: "m"}, workspaceStrategy: {type: "worktree"}, message: $m}}' > "$w/in"
     rm -f "$w/rc"
     setsid -f "$w/t3code" "$w/chain.sh" </dev/null >/dev/null 2>&1

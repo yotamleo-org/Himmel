@@ -5,7 +5,7 @@
 # shellcheck disable=SC2015,SC2016 # ok || bad rows; payloads hold literal ~ and $HOME
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER GUARD_UNWRAP_DEPTH
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT GUARD_UNWRAP_DEPTH
 . scripts/lib/prim.sh || exit 2
 . scripts/lib/testlib-stand-in-program.sh || exit 2
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq missing"; exit 0; }

@@ -388,17 +388,15 @@ if [ "$needs_lib" = 1 ]; then
                 (if $t == "t3_thread_launch" then .tool_input.message else .tool_input.task end)
                 | [split("\n")[] | select(startswith("> **Signed work:**"))]
                 | if length == 1 then .[0] else "" end
-                | capture("^> \\*\\*Signed work:\\*\\* (?<w>O-v[0-9][0-9.]*-[0-9]+|decision [0-9]+) (?<k>[A-Z][A-Z0-9]+-[0-9]+)$")
+                | capture("^> \\*\\*Signed work:\\*\\* (?<w>decision [0-9]+) (?<k>[A-Z][A-Z0-9]+-[0-9]+)$")
                 | .w + "\t" + .k' <<<"$input" 2>/dev/null) || work=""  # swallow-ok: an empty line refuses below
             # shellcheck source=scripts/lib/handover-path.sh
             # shellcheck disable=SC1091
             work_root=$(. "$guard_dir/../lib/handover-path.sh" 2>/dev/null && go_resolve_root "$guard_dir/../.." 2>/dev/null) || work_root=""  # swallow-ok: an empty root refuses below
             work_scope=$(go_verdict_scope "$guard_dir/../.." 2>/dev/null) || work_scope=""  # swallow-ok: an empty scope refuses below
-            held=""
             if [ -z "$work" ] || [ -z "$work_root" ] || [ -z "$work_scope" ] \
-                || ! held=$(t3m_signed_work "$work_root/$work_scope" "${work%%$'\t'*}" "${work#*$'\t'}"); then
-                [ -z "$held" ] || refuse "$tool by the chief (rule maintainer-chief-unsigned)" "the chief signed this paper, and only the operator signs for $held. The operator can start this thread themselves in T3." maintainer-chief-unsigned
-                refuse "$tool by the chief (rule maintainer-chief-unsigned)" "a chief launch on claudeAgent_maintainer-hooks names its work and ticket in exactly one line, \"> **Signed work:** O-v<version>-<number> <KEY>\" or \"> **Signed work:** decision <number> <KEY>\". The paper must be signed for that ticket and not superseded in the release ledger, or the decision in force for it in rulings-in-force.jsonl." maintainer-chief-unsigned
+                || ! t3m_signed_work "$work_root/$work_scope" "${work%%$'\t'*}" "${work#*$'\t'}" >/dev/null; then
+                refuse "$tool by the chief (rule maintainer-chief-unsigned)" "a chief launch on claudeAgent_maintainer-hooks names its work and ticket in exactly one line, \"> **Signed work:** decision <number> <KEY>\". The decision must be in force for that ticket in rulings-in-force.jsonl." maintainer-chief-unsigned
             fi
             chief_maint_ok=1
         fi

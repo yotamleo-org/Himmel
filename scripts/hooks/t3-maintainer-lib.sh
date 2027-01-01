@@ -416,18 +416,10 @@ def chief(home, checkout, session):
         for e in doc["chiefs"].values())
 def text(*values):
     return all(isinstance(v, str) and v.strip() for v in values)
-def sha(v):
-    return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
 def filled(v, ok):
     return isinstance(v, list) and len(v) > 0 and all(ok(x) for x in v)
 def is_key(v):
     return isinstance(v, str) and re.fullmatch(KEY, v) is not None
-def release_row(r):
-    return (text(r["id"], r["kind"], r["ts"], r["mac"]) and isinstance(r["prev"], str)
-            and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{3})?Z", r["ts"])
-            and (r["decision"] is None or text(r["decision"])) and ("keys" not in r or filled(r["keys"], text))
-            and (r.get("supersedes") is None or text(r["supersedes"]))
-            and ("operator_keys" not in r or r["operator_keys"] == [] or filled(r["operator_keys"], text)))
 def ruling_row(r):
     return (type(r["id"]) is int and r["id"] >= 0 and text(r["date"], r["line"], r["path"], r["status"])
             and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", r["date"]) and "\n" not in r["line"]
@@ -458,42 +450,8 @@ def ruled(bucket, number, key):
     if live[number].get("kind") == "disposition" and set(tickets) <= closed:
         return False
     return key in tickets
-def when(r):
-    return r["ts"] if "." in r["ts"] else r["ts"][:-1] + ".000Z"
-def operator_only(ticket, at, marks):
-    own = [m for m in marks if ticket in m.get("keys", [])]
-    station = [m for m in marks if "keys" not in m and when(m) <= at]
-    return any(m.get("signer") != "chief" for m in own[-1:] + station[-1:])
-def is_declared(folder):
-    try:
-        names = os.listdir(folder)
-    except NotADirectoryError:
-        return False
-    return "release.json" in names and bool(os.stat(folder + "/release.json"))
-def signed(bucket, work, key):
-    root = bucket + "/release/"
-    declared = {d: rows(root + d + "/operator.jsonl", release_row) for d in sorted(os.listdir(root)) if is_declared(root + d)}
-    named = [r for r in declared[work[2:work.rindex("-")]] if r["id"] == work]
-    every = [r for d in declared.values() for r in d]
-    if len(named) != 1 or any(r.get("supersedes") == work for r in every):
-        return False
-    r = named[0]
-    if r["kind"] not in ("spec", "spec-review") or (r["decision"] is None) != (r["kind"] == "spec-review"):
-        return False
-    if key not in r.get("keys", []) or not text(r.get("spec_path")) or not sha(r.get("spec_sha256")):
-        return False
-    if r["plan_path"] is not None and not (text(r["plan_path"]) and sha(r.get("plan_sha256"))):
-        return False
-    marks = sorted((m for m in every if m["kind"] == "spec-signer"), key=when)
-    by_operator = r.get("operator_keys", []) if r.get("signer") == "operator" else []
-    tickets = set(r["keys"]) - set(by_operator)
-    if r.get("signer") != "operator":
-        tickets |= {k for m in marks for k in m.get("keys", [])}
-    held = sorted(k for k in tickets if operator_only(k, when(r), marks))
-    print("".join(held[:1]))
-    return not held
 def work(bucket, name, key):
-    return ruled(bucket, int(name[9:]), key) if name.startswith("decision ") else signed(bucket, name, key)
+    return name.startswith("decision ") and ruled(bucket, int(name[9:]), key)
 sys.exit(0 if (chief if mode == "chief" else work)(*sys.argv[2:5]) else 3)
 '
 
