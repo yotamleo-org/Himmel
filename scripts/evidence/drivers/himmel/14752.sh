@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# evidence: a copy of Himmel that lost one program of its chief folder is still known as Himmel: the merge program refuses when the check against the present main cannot be loaded, and that check still applies to the copy; a folder without the chief folder is no Himmel, and its merge goes on as before
+# evidence: a worker's READY goes to the chief, and no program answers it with an approval of its own; the chief's duty list names the ready check as the next step; a copy of Himmel that lost one program of its chief folder is still known as Himmel: the merge program refuses when the check against the present main cannot be loaded, and that check still applies to the copy; a folder without the chief folder is no Himmel, and its merge goes on as before
 # verify: fix
-# mutate: scripts/handover/pr-merge.sh::[ -d "$_pm_anchor/scripts/handover/chief-kit" ] || return 1
-# mutate-with: [ -e "$_pm_anchor/scripts/handover/chief-kit/go.sh" ] || return 1
-# not-shown: GitHub, the review gate and the checks gate, which stubs answer; the other four programs that ask the same question, which their own tests drive
+# mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::qkit=$(q "$kit") ct=$(doc_contract "$ldoc")
+# mutate-with: qkit=$(q "$kit") ct=""
+# not-shown: the waiter that hands the line on, which its own tests drive; GitHub, the review gate and the checks gate, which stubs answer; the other four programs that ask the same question, which their own tests drive
 set -Euo pipefail
+KP=HIMMEL
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_INTERACTION_ANCHOR GH_ADMIN_MERGE_OK HIMMEL_CONSOLE_LEG
 . scripts/lib/prim.sh || exit 2
@@ -62,4 +63,55 @@ got=$(target)
 merge
 [ -s "$w/merges" ] || fail "another project no longer merges (exit $rc)"
 echo "another project: merges as before"
+
+k="$w/ready"
+mkdir -p "$k"
+head=1111111111111111111111111111111111111111
+printf '# worker\n- READY 7 %s GREEN\n' "$head" > "$k/$KP-1-N1-work-2027-01-01.md"
+printf '# chief\n' > "$k/chief.md"
+printf '{}\n' > "$k/fleet.json"
+printf 'READY 7 %s GREEN N1\n' "$head" > "$k/msg"
+printf '#!/bin/sh\necho "%s"\n' "$k/$KP-1-N1-work-2027-01-01.md" > "$w/bin/list"
+cat > "$w/bin/approve" <<'APPROVE'
+#!/bin/sh
+echo asked >> "$APPROVED"
+echo "GO-SENT 7 1111111111111111111111111111111111111111 to N1 bus=#1 qid=go-pr-7"
+APPROVE
+chmod +x "$w/bin/list" "$w/bin/approve"
+: > "$w/approved"
+rc=0
+APPROVED="$w/approved" HOME="$w/home" LE_LIST="$w/bin/list" LE_AUTOGO="$w/bin/approve" LE_STATION_LOG="$w/station.log" \
+    bash scripts/handover/chief-kit/worker-event.sh --doc "$k/chief.md" --fleet "$k/fleet.json" "$k/msg" > "$w/out" 2>&1 || rc=$?
+[ ! -s "$w/approved" ] || fail "a program approves a pull request by itself when a worker says READY"
+[ "$rc" = 10 ] && [ "$(cat "$w/out")" = "ESCALATE marker-READY" ] || fail "a READY does not reach the chief (exit $rc)"
+[ "$(cat "$k/chief.md")" = "# chief" ] || fail "a READY wrote an approval line into the chief's page"
+echo "a worker's READY: the chief gets it, nothing approves it by itself"
+
+h=$(git -C "$a" rev-parse HEAD)
+d="$w/duty"
+mkdir -p "$d/bucket/verdicts" "$d/go/.locks/go" "$d/state" "$d/mirror"
+doc="$d/bucket/$KP-1-N1-work-2027-01-01.md"
+printf '# %s-1 worker N1\n\n> **Completes ticket:** no\n\n## Results (newest at the bottom)\n- 10:05 READY 7 %s GREEN\n' "$KP" "$h" > "$doc"
+printf '# chief\n' > "$d/bucket/chief.md"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"}]}\n' "$doc" > "$d/fleet.json"
+printf '[{"number":7,"headRefName":"feat/work","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$h" > "$d/prs.json"
+printf '[]\n' > "$d/runs.json"
+printf '# source mirror_age_min=1\n' > "$d/dispositions.txt"
+printf '# open-notes: complete n=0 unverified=0 merge_hidden=0 mirror_cursor_age_min=0\n' > "$d/notes.txt"
+printf '#!/bin/sh\necho "{\\"threads\\":[],\\"owned\\":[]}"\n' > "$w/bin/t3-list"
+printf '#!/bin/sh\nexit 1\n' > "$w/bin/none"
+chmod +x "$w/bin/t3-list" "$w/bin/none"
+rc=0
+HOME="$w/home" USER_SLUG=u HIMMEL_GUARD_REFUSALS_LOG="$d/refusals.jsonl" CHIEF_DUTY_SWEEP_PRS="$d/prs.json" CHIEF_DUTY_SWEEP_RUNS="$d/runs.json" \
+    CHIEF_DUTY_SWEEP_GO_ROOT="$d/go" CHIEF_DUTY_SWEEP_MIRROR="$d/mirror" CHIEF_DUTY_SWEEP_DISPOSITIONS="$d/dispositions.txt" \
+    CHIEF_DUTY_SWEEP_RESUME_NOTES="$d/notes.txt" CHIEF_DUTY_SWEEP_GH="$w/bin/none" CHIEF_DUTY_SWEEP_DELTA="$w/bin/none" \
+    CHIEF_DUTY_SWEEP_T3_LIST="$w/bin/t3-list" T3_SEND_BIN="$w/bin/none" TICK_STATE_DIR="$d/state" CANCEL_RUNS_PACE_STATE="$d/pace" \
+    bash scripts/handover/chief-kit/chief-duty-sweep.sh --doc "$d/bucket/chief.md" --workers-from "$d/fleet.json" --bucket "$d/bucket" > "$w/out" 2>&1 || rc=$?
+owed=$(grep '^DUTY go-owed 7@' "$w/out" || true)
+case "$owed" in
+    *"/ready-check.sh --contract no 7 $h, then the judge"*) ;;
+    *) fail "the duty list does not send the chief to the ready check with the answer of the worker's page (exit $rc)" ;;
+esac
+echo "the chief's duty list: the ready check and the judge come next"
+
 echo "EVIDENCE-CLAIM holds"

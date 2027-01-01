@@ -375,7 +375,7 @@ gathering, per the rule below.>
 > (its ticket carries a `residual-depth-<n>` label), record its residuals as a PR
 > comment, and file a ticket only for a High, a security or a data-loss residual.
 > On EVERY verdict whose residual lines cite tickets, pass `--residual-of <the
-> PR's ticket key>` to `write-verdict.sh` (or `verdict-go.sh`): an unlabelled
+> PR's ticket key>` to `write-verdict.sh`: an unlabelled
 > parent stamps depth 1, which starts the chain. It stamps
 > `residual-depth-<n+1>` on each ticket your residual lines cite, and
 > `next-dispatchable.sh` holds depth 1 and above back until the chief records

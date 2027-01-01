@@ -25,7 +25,7 @@
 #   completes the ticket (merge-on-green.sh --jira-transition), no for a partial
 #   merge. A keyed title with no --contract FAILs by default. --observe opts
 #   into a warn-only read for callers that write no GO. --require-contract
-#   stays accepted for compatibility (go.sh, ready-go.sh, auto-go.sh pass it).
+#   stays accepted for compatibility (go.sh passes it).
 #
 # Checks:
 #   1. Shared snapshot: headRefOid == <head-sha> (full 40 chars); mergeStateStatus
@@ -110,7 +110,7 @@
 #      paths are standalone by design.
 #
 # 12. Trust path: trust_path_check (scripts/lib/go-gate.sh, shared with
-#      merge-on-green and ready-go) against the PR's files and the default
+#      merge-on-green) against the PR's files and the default
 #      branch's scripts/ci/ci-trust-paths.txt. Prints `TRUST-PATH: yes|no` just
 #      before the READY-CHECK line; go.sh refuses a plain GO on `yes`. A refusal
 #      (unreadable list, unresolvable default branch, moved head) FAILs and prints

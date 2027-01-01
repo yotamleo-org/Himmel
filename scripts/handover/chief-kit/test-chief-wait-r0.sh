@@ -63,11 +63,6 @@ if [ -f "$STUB/le.by-marker" ] && grep -q ' WRAPPED' "$STUB/le.stdin"; then
     if [ -f "$STUB/le.wrap-rc" ]; then exit "$(cat "$STUB/le.wrap-rc")"; fi
     exit 10
 fi
-# le.merged-escalates: a MERGED line answers rc 10 ESCALATE ambiguous-label, any other line falls through
-if [ -f "$STUB/le.merged-escalates" ] && grep -q ' MERGED' "$STUB/le.stdin"; then
-    printf 'ESCALATE ambiguous-label\n'
-    exit 10
-fi
 # le.out.<n> / le.rc.<n>: the n-th call answers from its own file instead of le.out / le.rc
 if [ -f "$STUB/le.out.$n" ] && [ ! -f "$STUB/le.echo" ]; then
     cat "$STUB/le.out.$n"
@@ -326,61 +321,16 @@ check "(r0r) re-armed waiter starts with N2" "N2 WRAPPED — done" "$(cat "$STUB
 contains "(r0r) later worker wraps across re-arm" "$(cat "$WORK/r0r-rearm.out")" "absorbed since last wake: wraps=1 (N2)"
 stop_waiter
 
-printf 'auto_go\toff\tfeature\tACME-8349\tACME-8404\t2099-01-01\tfixture\n' > "$WORK/flags.tsv"
-export HIMMEL_FLAGS_TSV="$WORK/flags.tsv" HIMMEL_CONFIG_DIR="$WORK/no-conf"
-unset HIMMEL_FLAG_AUTO_GO
+export HIMMEL_CONFIG_DIR="$WORK/no-conf"
 READY_A='- 10:00 READY 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GREEN'
 READY_B='- 10:30 READY 2567 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GREEN'
-
-reset_stub
-fleet r0s
-printf 'ESCALATE auto-go 3 not-ready\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r0s.out" --doc "$D" --workers-from "$M"
-wait_hb "$I" || fail "(r0s) no baseline heartbeat"
-printf -- '%s\n- 10:01 LIVE — waiting on CI\n' "$READY_A" >> "$L"
-wait_wake "$WPID"
-check "(r0s) the READY wakes the chief" "0" "$rc"
-check "(r0s) one worker-event call" "1" "$(cat "$STUB/le.calls" 2>/dev/null)"
-check "(r0s) the call carries the READY bullet, labelled" "N1 READY 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GREEN" "$(cat "$STUB/le.stdin" 2>/dev/null)"
-check "(r0s)(10901-r2a) line 1 names the READY, its worker, PR and head" "WAKE worker-ready N1 pr=2566 head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "$(head -n 1 "$WORK/r0s.out")"
-check "(r0s)(10901-r2a) the block holds one WAKE worker-ready N1" "1" "$(grep -c '^WAKE worker-ready N1 ' "$WORK/r0s.out")"
-contains "(r0s)(10901-r2a) line 2 names the escalation" "$(sed -n 2p "$WORK/r0s.out")" "WAKE worker-event ESCALATE auto-go 3 not-ready rc=10 out=$I.wait.le-N1"
-reset_stub
-printf 'ESCALATE auto-go 3 not-ready\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r0s-rearm.out" --doc "$D" --workers-from "$M"
-wait_hb "$I" || fail "(r0s) no re-arm heartbeat"
-sleep 2.5
-check "(r0s) the same READY is not relayed twice" "" "$(cat "$STUB/le.calls" 2>/dev/null)"
-check "(r0s) no wake on a re-arm" "" "$(cat "$WORK/r0s-rearm.out")"
-stop_waiter
-
-reset_stub
-fleet r0s2
-printf 'HANDLED auto-go N1\n' > "$STUB/le.out"; echo 0 > "$STUB/le.rc"
-echo 1 > "$STUB/le.sleep"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r0s2.out" --doc "$D" --workers-from "$M"
-wait_hb "$I" || fail "(r0s2) no baseline heartbeat"
-printf -- '%s\n%s\n- 10:31 LIVE — next item\n' "$READY_A" "$READY_B" >> "$L"
-n=0
-while [ "$n" -lt 600 ] && [ ! -s "$STUB/le.stdin.2" ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
-n=0
-while [ "$n" -lt 600 ] && [ "$(wc -l < "$I.wait.digest" 2>/dev/null || echo 0)" -lt 2 ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
-check "(r0s2) the first READY goes first" "N1 READY 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GREEN" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
-check "(r0s2) the second READY follows" "N1 READY 2567 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GREEN" "$(cat "$STUB/le.stdin.2" 2>/dev/null)"
-check "(r0s2) a handled READY is a digest line, no wake" "N1 auto-go 2566
-N1 auto-go 2567" "$(cat "$I.wait.digest" 2>/dev/null)"
-check "(r0s2) no chief wake" "" "$(cat "$WORK/r0s2.out")"
-printf -- '- 03:45 [telegram from=1 chat=2] hello\n' >> "$I"
-wait_wake "$WPID"
-check "(r0s2) the next wake counts the scripted GOs apart from the wraps" "absorbed since last wake: wraps=0 () merged=0 () auto-go=2 (#2566,#2567)" "$(tail -n 1 "$WORK/r0s2.out")"
-stop_waiter
 
 reset_stub
 fleet r0s4
 printf -- '%s\n' "$READY_A" >> "$L"
 printf 'N1\t99\n' > "$I.wait.ready"
-printf 'ESCALATE auto-go 3 not-ready\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r0s4.out" --doc "$D" --workers-from "$M"
+printf 'ESCALATE other-reason 3 x\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
+start "$I" "$WORK/r0s4.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s4) no baseline heartbeat"
 sleep 2.5
 check "(r0s4) a stale cursor past the end does not replay the old READY" "" "$(cat "$STUB/le.calls" 2>/dev/null)"
@@ -391,10 +341,10 @@ stop_waiter
 
 reset_stub
 fleet r0s8
-printf 'ESCALATE auto-go 3 not-ready\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
+printf 'ESCALATE other-reason 3 x\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 printf 'N1\t40\n' > "$I.wait.ready"
 printf '{"schema":1,"workers":[]}\n' > "$M"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r0s8.out" --doc "$D" --workers-from "$M"
+start "$I" "$WORK/r0s8.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s8) no baseline heartbeat"
 sleep 1.5
 printf '# worker\n- 10:30 LIVE — restarted\n%s\n' "$READY_A" > "$L"
@@ -410,8 +360,8 @@ stop_waiter
 
 reset_stub
 fleet r0s5
-printf 'HANDLED auto-go N1\n' > "$STUB/le.out"; echo 0 > "$STUB/le.rc"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r0s5.out" --doc "$D" --workers-from "$M"
+printf 'ESCALATE marker-READY\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
+start "$I" "$WORK/r0s5.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s5) no baseline heartbeat"
 L2="$WORK/r0s5/$KP-2-N2-b.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L2"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"},{"doc":"%s","label":"N2"}]}\n' "$L" "$L2" > "$M.new" && mv "$M.new" "$M"
@@ -433,19 +383,19 @@ printf -- '%s\n- 10:01 LIVE — waiting on CI\n' "$READY_A" >> "$L"
 n=0
 while [ "$n" -lt 600 ] && [ ! -s "$STUB/le.stdin" ]; do sleep 0.1; n=$((n + 1)); done
 sleep 2.5
-check "(r0s3) flag off: one worker-event call" "1" "$(cat "$STUB/le.calls" 2>/dev/null)"
-check "(r0s3) flag off: the call carries the READY bullet, labelled" "N1 READY 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GREEN" "$(cat "$STUB/le.stdin" 2>/dev/null)"
-check "(r0s3) flag off: ESCALATE marker-READY is no wake" "" "$(cat "$WORK/r0s3.out")"
-check "(r0s3) flag off: no digest line" "" "$(cat "$I.wait.digest" 2>/dev/null)"
-check "(r0s3) flag off: the cursor moves past the READY" "N1	5" "$(cat "$I.wait.ready" 2>/dev/null)"
+check "(r0s3) one worker-event call" "1" "$(cat "$STUB/le.calls" 2>/dev/null)"
+check "(r0s3) the call carries the READY bullet, labelled" "N1 READY 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GREEN" "$(cat "$STUB/le.stdin" 2>/dev/null)"
+check "(r0s3) ESCALATE marker-READY is no wake" "" "$(cat "$WORK/r0s3.out")"
+check "(r0s3) no digest line" "" "$(cat "$I.wait.digest" 2>/dev/null)"
+check "(r0s3) the cursor moves past the READY" "N1	5" "$(cat "$I.wait.ready" 2>/dev/null)"
 stop_waiter
 reset_stub
 printf 'ESCALATE marker-READY\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 start "$I" "$WORK/r0s3-rearm.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s3) no re-arm heartbeat"
 sleep 2.5
-check "(r0s3) flag off: the same READY is not handed on twice" "" "$(cat "$STUB/le.calls" 2>/dev/null)"
-check "(r0s3) flag off: no wake on a re-arm" "" "$(cat "$WORK/r0s3-rearm.out")"
+check "(r0s3) the same READY is not handed on twice" "" "$(cat "$STUB/le.calls" 2>/dev/null)"
+check "(r0s3) no wake on a re-arm" "" "$(cat "$WORK/r0s3-rearm.out")"
 stop_waiter
 
 reset_stub
@@ -455,80 +405,60 @@ start "$I" "$WORK/r0s6.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s6) no baseline heartbeat"
 printf -- '%s\n- 10:01 LIVE — waiting on CI\n' "$READY_A" >> "$L"
 wait_wake "$WPID"
-check "(r0s6) flag off: a failed hand-on wakes the chief" "0" "$rc"
-contains "(r0s6) flag off: the wake names the failure" "$(head -n 1 "$WORK/r0s6.out")" "WAKE worker-event usage: worker-event.sh"
+check "(r0s6) a failed hand-on wakes the chief" "0" "$rc"
+contains "(r0s6) the wake names the failure" "$(head -n 1 "$WORK/r0s6.out")" "WAKE worker-event usage: worker-event.sh"
 stop_waiter
 
 reset_stub
 fleet r0s7
-printf 'ESCALATE auto-go-error rc=1 x\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
+printf 'ESCALATE other-reason rc=1 x\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 start "$I" "$WORK/r0s7.out" --doc "$D" --workers-from "$M"
 wait_hb "$I" || fail "(r0s7) no baseline heartbeat"
 printf -- '%s\n- 10:01 LIVE — waiting on CI\n' "$READY_A" >> "$L"
 wait_wake "$WPID"
-check "(r0s7) flag off: another rc 10 answer to a READY is one WAKE worker-event" "1" "$(grep -c '^WAKE worker-event ESCALATE auto-go-error rc=1 x rc=10 ' "$WORK/r0s7.out")"
-check "(r0s7)(10901-r2c) flag off: no WAKE worker-ready line" "0" "$(grep -c '^WAKE worker-ready' "$WORK/r0s7.out")"
+check "(r0s7) another rc 10 answer to a READY is one WAKE worker-event" "1" "$(grep -c '^WAKE worker-event ESCALATE other-reason rc=1 x rc=10 ' "$WORK/r0s7.out")"
 stop_waiter
 
-H_C="$(printf '%040d' 0 | tr 0 c)"; H_D="$(printf '%040d' 0 | tr 0 d)"
-H_E="$(printf '%040d' 0 | tr 0 e)"; H_F="$(printf '%040d' 0 | tr 0 f)"
+H_C="$(printf '%040d' 0 | tr 0 c)"
 READY_C="- 21:36 READY 6010 $H_C GREEN"
 WRAP_P='- 21:30 WRAPPED — paused'
 WRAP_C='- 21:40 WRAPPED — PR 6010 left open, READY written'
 WRAP_OUT_RETRY='ESCALATE close-wrapped-failed rc=6 subtree alive'
 RETRYABLE='ESCALATE series-find-failed rc=3 x'
 
-reset_stub; fleet3 r1a
-: > "$STUB/le.by-marker"; printf 'HANDLED auto-go N3\n' > "$STUB/le.out"
-printf -- '%s\n' "$WRAP_P" >> "$L"; printf -- '%s\n' "$WRAP_P" >> "$L2"; printf -- '%s\n' "$READY_C" >> "$L3"
-tick_line "N1:WRAPPED,N2:WRAPPED,N3:READY"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1a.out" --doc "$D" --workers-from "$M"
-wait_call 1 600
-check "(10901-r1a) the newest-marker READY is the first call" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
-stop_waiter
-
-reset_stub; fleet3 r1h
-: > "$STUB/le.by-marker"; printf 'HANDLED auto-go N3\n' > "$STUB/le.out"
-printf -- '%s\n' "$WRAP_P" >> "$L"; printf -- '%s\n' "$WRAP_P" >> "$L2"; printf -- '%s\n' "$READY_C" >> "$L3"
-tick_line "N1:WRAPPED,N2:WRAPPED,N3:READY!stale"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1h.out" --doc "$D" --workers-from "$M"
-wait_call 1 600
-check "(10901-r1h) a READY!stale is still the first call" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
-stop_waiter
-
 reset_stub; fleet3 r1b
-: > "$STUB/le.by-marker"; printf 'HANDLED auto-go N3\n' > "$STUB/le.out"
+: > "$STUB/le.by-marker"; printf 'ESCALATE marker-READY\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 printf -- '%s\n' "$WRAP_P" >> "$L"; printf -- '%s\n' "$WRAP_P" >> "$L2"
 tick_line "N1:WRAPPED,N2:WRAPPED,N3:LIVE"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1b.out" --doc "$D" --workers-from "$M"
+start "$I" "$WORK/r1b.out" --doc "$D" --workers-from "$M"
 wait_call 1 600
 check "(10901-r1b) with no READY the first call is N1's wrap" "N1 WRAPPED — paused" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
 wait_wake "$WPID"
 stop_waiter
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1b2.out" --doc "$D" --workers-from "$M"
+start "$I" "$WORK/r1b2.out" --doc "$D" --workers-from "$M"
 wait_call 2 600
 check "(10901-r1b) after a re-arm the second call is N2's wrap" "N2 WRAPPED — paused" "$(cat "$STUB/le.stdin.2" 2>/dev/null)"
 stop_waiter
 
 reset_stub; fleet3 r1c
-: > "$STUB/le.by-marker"; printf 'HANDLED auto-go N3\n' > "$STUB/le.out"
+: > "$STUB/le.by-marker"; printf 'ESCALATE marker-READY\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 printf -- '%s\n%s\n' "$READY_C" "$WRAP_C" >> "$L3"
 tick_line "N1:LIVE,N2:LIVE,N3:WRAPPED"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1c.out" --doc "$D" --workers-from "$M"
+start "$I" "$WORK/r1c.out" --doc "$D" --workers-from "$M"
 wait_wake "$WPID"
 check "(10901-r1c) the wrapped worker's wrap goes first" "N3 WRAPPED — PR 6010 left open, READY written" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
 stop_waiter
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1c2.out" --doc "$D" --workers-from "$M"
+start "$I" "$WORK/r1c2.out" --doc "$D" --workers-from "$M"
 wait_call 2 600
 check "(10901-r1c) its READY is still relayed after the wrap" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.2" 2>/dev/null)"
 stop_waiter
 
 reset_stub; fleet3 r1g
-: > "$STUB/le.by-marker"; printf 'HANDLED auto-go N3\n' > "$STUB/le.out"
+: > "$STUB/le.by-marker"; printf 'ESCALATE marker-READY\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 printf '%s\n' "$WRAP_OUT_RETRY" > "$STUB/le.wrap-out"; echo 10 > "$STUB/le.wrap-rc"
 printf -- '%s\n%s\n' "$READY_C" "$WRAP_C" >> "$L3"
 tick_line "N1:LIVE,N2:LIVE,N3:WRAPPED"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1g.out" --doc "$D" --workers-from "$M"
+start "$I" "$WORK/r1g.out" --doc "$D" --workers-from "$M"
 wait_call 2 600
 check "(10901-r1g) the first call is the wrap" "N3 WRAPPED — PR 6010 left open, READY written" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
 check "(10901-r1g) the second call is the wrap again" "N3 WRAPPED — PR 6010 left open, READY written" "$(cat "$STUB/le.stdin.2" 2>/dev/null)"
@@ -539,7 +469,7 @@ reset_stub; fleet3 r1d
 : > "$STUB/le.retry-first"; printf '%s\n' "$RETRYABLE" > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 printf -- '%s\n' "$WRAP_P" >> "$L"; printf -- '%s\n' "$WRAP_P" >> "$L2"; printf -- '%s\n' "$READY_C" >> "$L3"
 tick_line "N1:WRAPPED,N2:WRAPPED,N3:READY"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1d.out" --doc "$D" --workers-from "$M"
+start "$I" "$WORK/r1d.out" --doc "$D" --workers-from "$M"
 wait_call 3 600
 check "(10901-r1d) N2's wrap is one of the first three calls" "1" "$(cat "$STUB/le.stdin.1" "$STUB/le.stdin.2" "$STUB/le.stdin.3" 2>/dev/null | grep -c '^N2 WRAPPED — paused$')"
 r1d_s1="$(cat "$STUB/le.stdin.1" 2>/dev/null)"; r1d_s2="$(cat "$STUB/le.stdin.2" 2>/dev/null)"; r1d_s3="$(cat "$STUB/le.stdin.3" 2>/dev/null)"
@@ -554,39 +484,7 @@ printf -- '%s\n' "$WRAP_P" >> "$L"; printf -- '%s\n' "$WRAP_P" >> "$L2"; printf 
 tick_line "N1:WRAPPED,N2:WRAPPED,N3:READY"
 start "$I" "$WORK/r1e.out" --doc "$D" --workers-from "$M"
 wait_call 1 600
-check "(10901-r1e) flag off: the first call is N1's wrap" "N1 WRAPPED — paused" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
-stop_waiter
-
-reset_stub; fleet3 r1f
-: > "$STUB/le.by-marker"; printf '%s\n' "$RETRYABLE" > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
-printf -- '%s\n' "$WRAP_P" >> "$L"; printf -- '%s\n' "$READY_C" >> "$L3"
-tick_line "N1:WRAPPED,N2:LIVE,N3:READY"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1f.out" --doc "$D" --workers-from "$M"
-wait_wake "$WPID"
-check "(10901-r1f) (a) call 1 is N3's retryable READY" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
-check "(10901-r1f) (a) call 2 is N1's wrap, which wakes" "N1 WRAPPED — paused" "$(cat "$STUB/le.stdin.2" 2>/dev/null)"
-stop_waiter
-printf 'HANDLED auto-go N3\n' > "$STUB/le.out"; echo 0 > "$STUB/le.rc"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1f2.out" --doc "$D" --workers-from "$M"
-n=0
-while [ "$n" -lt 600 ] && ! grep -qx 'N3 auto-go 6010' "$I.wait.digest" 2>/dev/null && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
-check "(10901-r1f) (b) call 3 is N3's READY, now handled" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.3" 2>/dev/null)"
-check "(10901-r1f) (b) the digest names the GO" "1" "$(grep -cx 'N3 auto-go 6010' "$I.wait.digest" 2>/dev/null)"
-printf -- '- 21:50 READY 6011 %s GREEN\n' "$H_D" >> "$L3"; printf -- '- 21:51 WRAPPED — paused\n' >> "$L2"
-tick_line "N1:WRAPPED,N2:WRAPPED,N3:READY"
-wait_call 4 600
-check "(10901-r1f) (c) a newer READY of N3 goes before N2's wrap" "N3 READY 6011 $H_D GREEN" "$(cat "$STUB/le.stdin.4" 2>/dev/null)"
-stop_waiter
-
-reset_stub; fleet3 r1j
-: > "$STUB/le.by-marker"; printf 'HANDLED auto-go\n' > "$STUB/le.out"; echo 0 > "$STUB/le.rc"
-printf -- '%s\n' "$WRAP_P" >> "$L"
-printf -- '- 21:32 READY 6020 %s GREEN\n- 21:33 WRAPPED — PR 6020 left open\n' "$H_E" >> "$L2"
-printf -- '- 21:36 READY 6030 %s GREEN\n' "$H_F" >> "$L3"
-tick_line "N1:WRAPPED,N2:WRAPPED,N3:READY"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1j.out" --doc "$D" --workers-from "$M"
-wait_call 1 600
-check "(10901-r1j) N3's newest-marker READY goes first" "N3 READY 6030 $H_F GREEN" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
+check "(10901-r1e) the first call is N1's wrap" "N1 WRAPPED — paused" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
 stop_waiter
 
 reset_stub; fleet3 r1k
@@ -596,52 +494,19 @@ printf -- '%s\n%s\n' "$READY_C" "$WRAP_C" >> "$L3"
 printf 'N3 WRAPPED %s\n' "$(printf '%s\n' "$WRAP_C" | cksum | cut -d' ' -f1)" > "$I.wait.r0"
 printf 'N3\n' > "$I.wait.r0-next"
 tick_line "N1:WRAPPED,N2:LIVE,N3:WRAPPED"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1k.out" --doc "$D" --workers-from "$M"
+start "$I" "$WORK/r1k.out" --doc "$D" --workers-from "$M"
 wait_call 3 600
 check "(10901-r1k) N1's wrap is one of the first two calls" "1" "$(cat "$STUB/le.stdin.1" "$STUB/le.stdin.2" 2>/dev/null | grep -c '^N1 WRAPPED')"
-stop_waiter
-
-reset_stub; fleet3 r1m
-L4="$WORK/r1m/$KP-4-N4-d.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$L4"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"},{"doc":"%s","label":"N2"},{"doc":"%s","label":"N3"},{"doc":"%s","label":"N4"}]}\n' "$L" "$L2" "$L3" "$L4" > "$M"
-printf 'N1\t0\nN2\t0\nN3\t0\nN4\t0\n' > "$I.wait.ready"
-: > "$STUB/le.by-marker"
-printf '%s\n' "$RETRYABLE" > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
-printf '%s\n' "$RETRYABLE" > "$STUB/le.out.1"; echo 10 > "$STUB/le.rc.1"
-printf 'HANDLED auto-go N4\n' > "$STUB/le.out.2"; echo 0 > "$STUB/le.rc.2"
-printf -- '%s\n' "$READY_C" >> "$L3"; printf -- '- 21:37 READY 6040 %s GREEN\n' "$H_D" >> "$L4"
-tick_line "N1:LIVE,N2:LIVE,N3:READY,N4:READY"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1m.out" --doc "$D" --workers-from "$M"
-wait_call 3 600
-check "(10901-r1m) call 1 is N3's retryable READY" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
-check "(10901-r1m) call 2 is N4's READY, not N3's again" "N4 READY 6040 $H_D GREEN" "$(cat "$STUB/le.stdin.2" 2>/dev/null)"
 stop_waiter
 
 reset_stub; fleet3 r1n
 printf '%s\n' "$RETRYABLE" > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
 printf -- '%s\n- 21:38 MERGED #6010 → abcdef01\n' "$READY_C" >> "$L3"
 tick_line "N1:LIVE,N2:LIVE,N3:READY" "N3:MERGED#1"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1n.out" --doc "$D" --workers-from "$M"
+start "$I" "$WORK/r1n.out" --doc "$D" --workers-from "$M"
 wait_call 4 600
-check "(10901-r1n) call 1 is N3's READY" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
-check "(10901-r1n) call 2 is N3's MERGED" "N3 MERGED #6010 → abcdef01" "$(cat "$STUB/le.stdin.2" 2>/dev/null)"
-check "(10901-r1n) call 3 is N3's READY again" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.3" 2>/dev/null)"
-check "(10901-r1n) call 4 is N3's MERGED again" "N3 MERGED #6010 → abcdef01" "$(cat "$STUB/le.stdin.4" 2>/dev/null)"
-stop_waiter
-
-reset_stub; fleet3 r1p
-: > "$STUB/le.merged-escalates"; printf 'HANDLED auto-go N3\n' > "$STUB/le.out"
-printf -- '- 20:09 MERGED #6001 → abcdef01\n' >> "$L"; printf -- '- 20:10 MERGED #6002 → abcdef02\n' >> "$L2"; printf -- '%s\n' "$READY_C" >> "$L3"
-tick_line "N1:LIVE,N2:LIVE,N3:READY" "N1:MERGED#1,N2:MERGED#1"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1p.out" --doc "$D" --workers-from "$M"
-wait_call 1 600
-check "(10901-r1p) a READY goes before another label's escalating MERGED" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.1" 2>/dev/null)"
-wait_wake "$WPID"
-check "(10901-r1p) the MERGEDs are still relayed after the READY (N1)" "N1 MERGED #6001 → abcdef01" "$(cat "$STUB/le.stdin.2" 2>/dev/null)"
-stop_waiter
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r1p2.out" --doc "$D" --workers-from "$M"
-wait_call 3 600
-check "(10901-r1p) and N2's MERGED after a re-arm" "N2 MERGED #6002 → abcdef02" "$(cat "$STUB/le.stdin.3" 2>/dev/null)"
+for c in 1 3; do check "(10901-r1n) call $c is N3's MERGED" "N3 MERGED #6010 → abcdef01" "$(cat "$STUB/le.stdin.$c" 2>/dev/null)"; done
+for c in 2 4; do check "(10901-r1n) call $c is N3's READY" "N3 READY 6010 $H_C GREEN" "$(cat "$STUB/le.stdin.$c" 2>/dev/null)"; done
 stop_waiter
 
 r0s_run() {
@@ -653,39 +518,9 @@ r0s_run() {
     wait_wake "$WPID"
 }
 
-HIMMEL_FLAG_AUTO_GO=1 r0s_run r2e1 'GO-WRITTEN 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa qid=q bus-failed: x' 11
-contains "(10901-r2e) rc 11 GO-WRITTEN is a plain worker-event wake" "$(head -n 1 "$WORK/r2e1.out")" "WAKE worker-event GO-WRITTEN 2566"
-check "(10901-r2e) rc 11 names no WAKE worker-ready" "0" "$(grep -c '^WAKE worker-ready' "$WORK/r2e1.out")"
-stop_waiter
-HIMMEL_FLAG_AUTO_GO=1 r0s_run r2e2 'ESCALATE auto-go 3 not-ready' 12
-contains "(10901-r2e) an auto-go refusal at rc 12 is a plain worker-event wake" "$(head -n 1 "$WORK/r2e2.out")" "WAKE worker-event ESCALATE auto-go 3"
-check "(10901-r2e) rc 12 names no WAKE worker-ready" "0" "$(grep -c '^WAKE worker-ready' "$WORK/r2e2.out")"
-stop_waiter
-
-HIMMEL_FLAG_AUTO_GO=1 CHIEF_WAIT_STREAM_SERVICE=1 r0s_run r2f 'ESCALATE auto-go 3 not-ready' 10
+CHIEF_WAIT_STREAM_SERVICE=1 r0s_run r2f 'ESCALATE other-reason 3 x' 10
 check "(10901-r2f) stream: one worker-event call" "1" "$(cat "$STUB/le.calls" 2>/dev/null)"
-contains "(10901-r2f) stream: line 1 is the plain worker-event wake" "$(head -n 1 "$WORK/r2f.out")" "WAKE worker-event ESCALATE auto-go 3 not-ready"
-check "(10901-r2f) stream: no WAKE worker-ready line" "0" "$(grep -c '^WAKE worker-ready' "$WORK/r2f.out")"
-stop_waiter
-
-HIMMEL_FLAG_AUTO_GO=1 r0s_run r2g 'ESCALATE auto-go-error rc=1 x' 10
-check "(10901-r2g) line 1 names the READY" "WAKE worker-ready N1 pr=2566 head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "$(head -n 1 "$WORK/r2g.out")"
-stop_waiter
-
-HIMMEL_FLAG_AUTO_GO=1 r0s_run r2i 'ESCALATE series-writer-unlisted x' 10
-contains "(10901-r2i) line 1 is the plain worker-event wake" "$(head -n 1 "$WORK/r2i.out")" "WAKE worker-event ESCALATE series-writer-unlisted"
-check "(10901-r2i) no WAKE worker-ready line" "0" "$(grep -c '^WAKE worker-ready' "$WORK/r2i.out")"
-stop_waiter
-
-reset_stub; fleet r2h
-printf 'ESCALATE auto-go 3 not-ready\n' > "$STUB/le.out"; echo 10 > "$STUB/le.rc"
-tick_line "N1:READY"
-HIMMEL_FLAG_AUTO_GO=1 start "$I" "$WORK/r2h.out" --doc "$D" --workers-from "$M"
-wait_hb "$I" || fail "(r2h) no baseline heartbeat"
-printf -- '%s\n' "$READY_A" >> "$L"
-wait_wake "$WPID"
-check "(10901-r2h) the wake block holds exactly one WAKE worker-ready N1" "1" "$(grep -c '^WAKE worker-ready N1 ' "$WORK/r2h.out")"
-check "(10901-r2h) the READY is recorded as named once" "1" "$(grep -cx 'READY 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$I.wait.markerwoke" 2>/dev/null)"
+contains "(10901-r2f) stream: line 1 is the plain worker-event wake" "$(head -n 1 "$WORK/r2f.out")" "WAKE worker-event ESCALATE other-reason 3 x"
 stop_waiter
 
 export PATH="$relay_path"
@@ -725,7 +560,6 @@ tick_line "N1:WRAPPED"
 wait_wake "$WPID"
 check "(r0b) an ESCALATE wakes (rc 0)" "0" "$rc"
 check "(r0b) naming worker-event, the line and the out file" "WAKE worker-event ESCALATE ambiguous-label rc=10 out=$I.wait.le-N1" "$(head -n 1 "$WORK/r0b.out")"
-check "(r0b)(10901-r2b) a wrap's escalation names no READY" "0" "$(head -n 1 "$WORK/r0b.out" | grep -c '^WAKE worker-ready')"
 check "(r0b) then the tick line" "$(cat "$STUB/tick.line")" "$(sed -n 2p "$WORK/r0b.out")"
 check "(r0b) the out file holds worker-event's output" "ESCALATE ambiguous-label" "$(cat "$I.wait.le-N1" 2>/dev/null)"
 start "$I" "$WORK/r0b2.out" --doc "$D" --workers-from "$M"

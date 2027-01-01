@@ -1178,42 +1178,6 @@
       }
     },
     {
-      "id": "c.verdictgo",
-      "lane": "console",
-      "phase": "verify",
-      "label": "verdict-go",
-      "summary": "write-verdict, then go.sh (GO only), then the Results bullet, then the board",
-      "sources": [
-        {
-          "file": "scripts/handover/chief-kit/verdict-go.sh",
-          "anchor": "judge's verdict to the persisted verdict, the GO, the Results bullet"
-        }
-      ],
-      "pos": {
-        "wide": {
-          "x": 1528,
-          "y": 198
-        },
-        "narrow": {
-          "y": 2868
-        }
-      },
-      "step": {
-        "name": "Turn the verdict into approval",
-        "who": "chief",
-        "place": "off the line, only sometimes",
-        "plain": "The chief files the judge's ruling, writes the approval if it is a GO, and updates the notes and board.",
-        "detail": "A GO verdict becomes the GO file.",
-        "changes": [
-          {
-            "text": "The judge's GO becomes the approval by script, with no chief turn.",
-            "state": "in progress"
-          }
-        ],
-        "stage": "check"
-      }
-    },
-    {
       "id": "c.go",
       "lane": "console",
       "phase": "verify",
@@ -1241,16 +1205,6 @@
         "plain": "The chief writes a signed approval for one pull request at one commit. The file is the approval; a new push needs a new one.",
         "badge": "GO",
         "detail": "The chief writes a GO file for this commit.",
-        "changes": [
-          {
-            "text": "A script writes the GO when every check passes; the chief only sees MERGED.",
-            "state": "in progress"
-          },
-          {
-            "text": "The chief sees the scripted GO in its own record and digest.",
-            "state": "done"
-          }
-        ],
         "stage": "check"
       }
     },
@@ -1943,11 +1897,11 @@
       "from": "j.verdict",
       "to": "l.commit",
       "kind": "loop",
-      "condition": "NO-GO: verdict-go runs steps 1 and 3 only; the chief relays it with the token",
+      "condition": "NO-GO: the chief relays it with the token",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/verdict-go.sh",
-          "anchor": "A NO-GO runs steps 1 and 3 only."
+          "file": "scripts/handover/write-verdict.sh",
+          "anchor": "the one writer of a judge's signed verdict record"
         }
       ],
       "path": {
@@ -1961,17 +1915,17 @@
     {
       "id": "e.verdict.go",
       "from": "j.verdict",
-      "to": "c.verdictgo",
+      "to": "c.go",
       "kind": "decision",
       "condition": "GO on this exact head",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/verdict-go.sh",
-          "anchor": "--trust-reviewed \"$QID\" \"$PR\" \"$HEAD_SHA\") || step_fail"
+          "file": "scripts/handover/chief-kit/go.sh",
+          "anchor": "The file IS the GO"
         }
       ],
       "path": {
-        "wide": "M1603,382 H1633 V194 H1603"
+        "wide": "M1603,382 H1633 V250 H1603"
       },
       "move": {
         "lead": "when",
@@ -2507,21 +2461,6 @@
       "sources": [],
       "path": {
         "wide": "M1528,350 V366"
-      },
-      "move": {
-        "lead": "then",
-        "say": ""
-      }
-    },
-    {
-      "id": "f.c.verdictgo.c.go",
-      "from": "c.verdictgo",
-      "to": "c.go",
-      "kind": "flow",
-      "condition": "next step",
-      "sources": [],
-      "path": {
-        "wide": "M1528,218 V234"
       },
       "move": {
         "lead": "then",
@@ -3163,11 +3102,6 @@
           "say": "GO on this exact commit"
         },
         {
-          "at": "c.verdictgo",
-          "caption": "write-verdict, then go.sh --trust-reviewed",
-          "say": "The verdict is filed, then a trust-reviewed GO is written"
-        },
-        {
           "at": "c.go",
           "caption": "Trust-reviewed GO",
           "ghost": "e.go.trustplain",
@@ -3472,7 +3406,6 @@
         "worker-silent": "a worker gone quiet: the chief relaunches it or takes over its one blocked step, operational triage",
         "hold-ask": "a worker's denied trust-path write the chief may grant: the chief runs the printed grant or rules the ask out, operational triage",
         "denial-stuck": "a classifier-denial page still un-acked and unprogressed 30 minutes on: the chief reviews the worker and acks it with ack-denial.sh before the operator is paged, operational triage",
-        "silent-go": "a GO'd PR whose worker went silent: the waiter merged it through merge-on-green.sh --go, or held it and paged, operational triage",
         "unclosed": "a worker window left open on two ticks with no disposition bullet: the chief closes it, parks it with a named wake or gives it up with a reason, operational triage",
         "owed-undelivered": "an operator-owed item with no Telegram delivery receipt after 5 minutes: the chief sends it with the receipt command or tells the operator another way, operational triage",
         "waiting-ask-drift": "the operator's open owed rows and the chief doc's delivered asks disagree: the chief sends the missing ask or closes the stale row, operational triage",
@@ -4003,7 +3936,6 @@
         "c.verify",
         "j.judge",
         "j.verdict",
-        "c.verdictgo",
         "c.go"
       ],
       "measure": "check"

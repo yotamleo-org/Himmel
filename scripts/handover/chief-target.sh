@@ -124,7 +124,7 @@ do_register() {
     [ -z "$succ_doc" ] || valid_abs "$succ_doc" || die 2 "--succeed-doc must be an absolute path"
     [ -z "$succ_tok" ] || [ -n "$succ_doc" ] || die 2 "--succeed-token-file needs --succeed-doc"
 
-    local pred_token_rm="" floor json prev prev_epoch=0 prev_mode="" epoch press state op_ok=0 st token_path="" tok_hash="" ts_epoch ts_iso newjson pred_id="" succ_info=null
+    local pred_token_rm="" floor json prev prev_epoch=0 prev_mode="" epoch state op_ok=0 st token_path="" tok_hash="" ts_epoch ts_iso newjson pred_id="" succ_info=null
     [ "${CHIEF_CTL_ROLE_OK:-}" = 1 ] && op_ok=1
     json="$(read_file)" || die 1 "chief-target.json is unreadable or unparsable; nothing written"
 
@@ -180,7 +180,6 @@ do_register() {
     case "$prev_epoch" in ''|*[!0-9]*|0?*) die 1 "the stored epoch for $chief is not a number; nothing written" ;; esac
     [ "$floor" -le "$prev_epoch" ] || prev_epoch="$floor"
     epoch=$((prev_epoch + 1))
-    if [ -f "$CP_DIR/merge-runner.enabled" ]; then press=runner; else press=chief; fi
     if [ "$mode" = t3 ]; then
         state=active
     else
@@ -192,18 +191,18 @@ do_register() {
     ts_iso="$(date -u -d "@$ts_epoch" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$ts_epoch" +%Y-%m-%dT%H:%M:%SZ)"  # swallow-ok: the BSD date form is the fallback
     newjson="$(printf '%s' "$json" | jq -c \
         --arg c "$chief" --arg nwo "$nwo" --arg mode "$mode" --arg thread "$thread" --arg inbox "$inbox" \
-        --arg doc "$doc" --arg manifest "$manifest" --arg state "$state" --arg press "$press" --arg th "$tok_hash" \
+        --arg doc "$doc" --arg manifest "$manifest" --arg state "$state" --arg th "$tok_hash" \
         --arg ts "$ts_iso" --argjson te "$ts_epoch" --argjson epoch "$epoch" --argjson op "$op_ok" --argjson succ "$succ_info" --argjson primary "$([ "$primary" -eq 1 ] && echo true || echo false)" '
         (if $primary and $mode == "t3" then .chiefs |= with_entries(if (.value.nwo | ascii_downcase) == $nwo then .value.primary = false else . end) else . end)
         | .chiefs[$c] = ({nwo: $nwo, mode: $mode, state: $state, doc: (if $doc == "" then null else $doc end),
               manifest: (if $manifest == "" then null else $manifest end), epoch: $epoch, registered_at: $ts,
-              registered_epoch: $te, press: $press, primary: ($primary and $mode == "t3")}
+              registered_epoch: $te, primary: ($primary and $mode == "t3")}
             + (if $primary and $mode != "t3" then {primary_wanted: true, primary_displace: ($op == 1)} else {} end)
             + (if $succ != null then {succeeds: $succ} else {} end)
             + (if $mode == "t3" then {threadId: $thread} else {inbox: $inbox, token_sha256: $th} end))')" || die 1 "cannot build the entry; nothing written"
     write_file "$newjson" || die 1 "cannot write chief-target.json"
     [ -z "$pred_token_rm" ] || rm -f "$pred_token_rm"
-    printf 'registered %s epoch=%s mode=%s state=%s press=%s\n' "$chief" "$epoch" "$mode" "$state" "$press"
+    printf 'registered %s epoch=%s mode=%s state=%s\n' "$chief" "$epoch" "$mode" "$state"
     [ -z "$token_path" ] || printf 'token_file=%s\n' "$token_path"
     [ "$mode" = t3 ] || return 0
     put_on_record "$thread" "$doc"
@@ -286,7 +285,7 @@ do_retire() {
         reason="lock-free"
     fi
     write_file "$(printf '%s' "$json" | jq -c --arg c "$chief" --argjson e "$(printf '%s' "$entry" | jq -r '.epoch')" 'del(.chiefs[$c]) | .epochs[$c] = ([(.epochs[$c] // 0), $e] | max)')" || die 1 "cannot write chief-target.json"
-    printf 'retired %s epoch=%s press=%s reason=%s\n' "$chief" "$(printf '%s' "$entry" | jq -r '.epoch')" "$(printf '%s' "$entry" | jq -r '.press')" "$reason"
+    printf 'retired %s epoch=%s reason=%s\n' "$chief" "$(printf '%s' "$entry" | jq -r '.epoch')" "$reason"
 }
 
 do_pass-on() {
@@ -306,7 +305,7 @@ do_pass-on() {
     valid_abs "$doc" || die 2 "pass-on needs an absolute --doc"
     [ -f "$doc" ] && [ -r "$doc" ] || die 1 "the document $doc cannot be read; nothing written"
 
-    local json nwo="" found old old_thread limit record rc=0 verdict floor old_epoch epoch press ts_epoch newjson
+    local json nwo="" found old old_thread limit record rc=0 verdict floor old_epoch epoch ts_epoch newjson
     json="$(read_file)" || die 1 "chief-target.json is unreadable or unparsable; nothing written"
     # shellcheck source=../lib/go-gate.sh
     . "$REPO/scripts/lib/go-gate.sh" || die 1 "cannot load scripts/lib/go-gate.sh; nothing written"
@@ -362,17 +361,16 @@ do_pass-on() {
     old_epoch="$(printf '%s' "$found" | jq -r '.[0].value.epoch')"
     case "$old_epoch" in ''|*[!0-9]*|0?*) die 1 "the stored epoch for $old is not a number; nothing written" ;; esac
     epoch=$((floor + 1))
-    if [ -f "$CP_DIR/merge-runner.enabled" ]; then press=runner; else press=chief; fi
     ts_epoch="$(now)"
     newjson="$(printf '%s' "$json" | jq -c \
-        --arg c "$chief" --arg old "$old" --arg nwo "$nwo" --arg thread "$thread" --arg doc "$doc" --arg press "$press" \
+        --arg c "$chief" --arg old "$old" --arg nwo "$nwo" --arg thread "$thread" --arg doc "$doc" \
         --argjson te "$ts_epoch" --argjson epoch "$epoch" --argjson oe "$old_epoch" '
         del(.chiefs[$old])
         | .epochs[$old] = ([(.epochs[$old] // 0), $oe] | max)
         | .chiefs[$c] = {nwo: $nwo, mode: "t3", state: "active", doc: $doc, manifest: null, epoch: $epoch,
-            registered_at: ($te | todateiso8601), registered_epoch: $te, press: $press, primary: true, threadId: $thread}')" || die 1 "cannot build the entry; nothing written"
+            registered_at: ($te | todateiso8601), registered_epoch: $te, primary: true, threadId: $thread}')" || die 1 "cannot build the entry; nothing written"
     write_file "$newjson" || die 1 "cannot write chief-target.json"
-    printf 'passed on %s -> %s epoch=%s press=%s; no branch report is made here, the last list: python3 %q report --repo %q\n' "$old" "$chief" "$epoch" "$press" "$HERE/branch-owners.py" "$REPO"
+    printf 'passed on %s -> %s epoch=%s; no branch report is made here, the last list: python3 %q report --repo %q\n' "$old" "$chief" "$epoch" "$HERE/branch-owners.py" "$REPO"
     put_on_record "$thread" "$doc"
     follow "$chief" "$thread" "$old" "$old_thread"
 }

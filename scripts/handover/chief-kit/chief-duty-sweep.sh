@@ -333,7 +333,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         if [ "$jpage" -lt "$GO_JUDGE_PENDING_STALE_SECS" ]; then
             legitems="$legitems$(printf 'DUTY judge-running %s :: judge %s was dispatched %sm ago :: next: wait for its verdict at this head' "$id" "$jpq" "$((jpage / 60))")"$'\n'
         else
-            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; auto-go refuses this head until it has one :: next: read the judge'"'"'s return; if it ruled, save that verdict under the id %s (bash %s/verdict-go.sh prints the arguments); else send it out again with one Agent call from: python3 -I %s/gen-judge-brief.py %s --chief %s --dispatch-json' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$jpq" "$(q "$kit")" "$(q "$kit")" "$(q "$jpspec")" "$(q "${CHIEF_SESSION_NAME:-${HIMMEL_BUS_NAME:-chief}}")")"$'\n'
+            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; this head waits for it :: next: read the judge'"'"'s return; if it ruled, save that verdict under the id %s with bash %s/write-verdict.sh (its header lists the arguments); else send it out again with one Agent call from: python3 -I %s/gen-judge-brief.py %s --chief %s --dispatch-json' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$jpq" "$(q "$kit")" "$(q "$kit")" "$(q "$jpspec")" "$(q "${CHIEF_SESSION_NAME:-${HIMMEL_BUS_NAME:-chief}}")")"$'\n'
         fi
         continue
     fi
@@ -416,10 +416,8 @@ while IFS=$'\t' read -r label ldoc lane; do
                 continue ;;
         esac
     fi
-    qkit=$(q "$kit")
-    if [ "$lane" = native ]; then
-        nx="bash $qkit/auto-go.sh --dry-run --doc $(q "$doc") --fleet $(q "$from") --worker $label $pr $head"
-    elif ct=$(doc_contract "$ldoc") && [ -n "$ct" ]; then
+    qkit=$(q "$kit") ct=$(doc_contract "$ldoc")
+    if [ -n "$ct" ]; then
         nx="$(contract_compare "$ct" "$pr")bash $qkit/ready-check.sh --contract $ct $pr $head, then the judge or trust review, then bash $qkit/go.sh --contract $ct $pr $head (merges.md)"
     else
         nx="$(contract_find "$pr" "$ldoc")ready-check.sh and, after the judge or trust review, go.sh in $qkit, both with --contract yes or --contract no before $pr $head (merges.md)"

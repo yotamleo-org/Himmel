@@ -351,13 +351,6 @@ scripts/guardrails/test-settings-qmd-allow.sh	pr	guard
 scripts/handover/chief-kit/test-ack-denial.sh	pr	trust-path
 scripts/handover/chief-kit/test-action-zero.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-append-results.sh	pr	trust-path
-scripts/handover/chief-kit/test-auto-go-b.sh	pr	trust-path
-scripts/handover/chief-kit/test-auto-go-c.sh	pr	trust-path
-scripts/handover/chief-kit/test-auto-go-d.sh	pr	trust-path
-scripts/handover/chief-kit/test-auto-go-e.sh	pr	trust-path
-scripts/handover/chief-kit/test-auto-go-f.sh	pr	trust-path
-scripts/handover/chief-kit/test-auto-go-g.sh	pr	trust-path
-scripts/handover/chief-kit/test-auto-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-board-section.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-board.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-brief-lint.sh	pr	trust-path
@@ -425,11 +418,9 @@ scripts/handover/chief-kit/test-ready-check-i.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-j.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-k.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check.sh	pr	trust-path
-scripts/handover/chief-kit/test-ready-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-relay-batch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-run-suite.sh	pr	trust-path
 scripts/handover/chief-kit/test-series-ledger.sh	local	behaviour suite, new (series ledger L0)
-scripts/handover/chief-kit/test-silent-go-merge.sh	pr	trust-path
 scripts/handover/chief-kit/test-shepherd.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-station-sync.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift-b.sh	pr	trust-path
@@ -457,7 +448,6 @@ scripts/handover/chief-kit/test-tick-workers.sh	local	behaviour suite split out 
 scripts/handover/chief-kit/test-tick.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-tracker.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-vault-status.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/chief-kit/test-verdict-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-verdict-retention.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-version-approval-alert.sh	pr	trust-path
 scripts/handover/chief-kit/test-version-status-audit.sh	local	behaviour suite, backfilled

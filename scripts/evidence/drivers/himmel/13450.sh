@@ -2,7 +2,7 @@
 # evidence: a pull request body that lists open work under "## Remaining" is read as unfinished work even beside a deferred or owed line, and a list that says none or only repeats the deferred line adds nothing.
 # verify: fix
 # mutate: scripts/lib/pr_remainder.py::units, remaining = listed
-# not-shown: a real merge or a Jira transition (https://github.com/yotamleo-org/Himmel); the suites scripts/handover/test-merge-on-green-b.sh and scripts/handover/chief-kit/test-auto-go.sh run the callers.
+# not-shown: a real merge or a Jira transition (https://github.com/yotamleo-org/Himmel); the suite scripts/handover/test-merge-on-green-b.sh runs a caller.
 set -u
 
 ROOT="${EVIDENCE_REPO:-$PWD}"

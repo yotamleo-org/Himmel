@@ -5,7 +5,7 @@
 # selector: names .pre-commit-config.yaml check-cr-before-push.sh pr-check.md
 # selector: names panel-first-pass.sh review-round.sh glossary.md grant-round.sh
 # selector: names check-cr-marker-on-pr-create.sh check-ci.sh ready-check.sh judge-ladder.sh
-# selector: names write-verdict.sh verdict-go.sh go.sh merge-on-green.sh
+# selector: names write-verdict.sh go.sh merge-on-green.sh
 # selector: names block-unresolved-cr-merge.sh wrap-subtree-check.sh worker-event.sh
 # selector: names residual-lines.sh wrap-merged.sh close-wrapped-worker.sh succession-tracker.sh
 # selector: names worker-jira-status.sh coderabbit-signal.sh review-merge-gate.sh cr-first-release.sh chief-budget.sh

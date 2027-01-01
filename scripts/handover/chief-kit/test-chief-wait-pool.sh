@@ -1443,7 +1443,7 @@ t11_wait() {
     d="$WORK/t11-$1/worker-N1-x.md"; printf '# worker on branch docs/x\n\n## Results\n- 11:00 READY 77 %s GREEN\n' "$T11_SHA" > "$d"
     m="$WORK/t11-$1/fleet.json"; printf '{"schema":1,"workers":[{"label":"N1","doc":"%s"}]}\n' "$d" > "$m"
     looks 8 env -u GH_READ_OFF -u himmel_github_token_vm2 -u GH_TOKEN PATH="$T11/bin:$PATH" GH_READ_ENV_ROOT="$2" T11_LOG="$T11/$1.log" \
-        HIMMEL_QUOTA_DIR="$T11/quota" HIMMEL_REPO="$T11/repo" HIMMEL_FLAG_AUTO_GO=off CHIEF_WAIT_TICK="$T11/tick.sh" \
+        HIMMEL_QUOTA_DIR="$T11/quota" HIMMEL_REPO="$T11/repo" CHIEF_WAIT_TICK="$T11/tick.sh" \
         CHIEF_WAIT_READY_CHECK="$T11/ready-check.sh" CHIEF_WAIT_DISPOSITION="$T11/disposition.sh" \
         bash "$WAIT" "$I" --workers-from "$m" > "$T11/$1.out" 2>/dev/null
     t11_out="$(grep '^WAKE ready ' "$T11/$1.out")"

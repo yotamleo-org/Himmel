@@ -147,16 +147,6 @@
       }
     },
     {
-      "kind": "silent-go-merge",
-      "class": "monitor",
-      "sender": "scripts/handover/silent-go-merge.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "the line reports a decision (a denial, a refusal, a merge, a launch policy) only an agent with context may make"
-      }
-    },
-    {
       "kind": "claude-only-clear",
       "class": "silent",
       "sender": "scripts/cr/clear-review-marker.sh",

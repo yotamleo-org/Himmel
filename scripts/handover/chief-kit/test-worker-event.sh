@@ -475,101 +475,17 @@ unset LE_DELAY_STARTED LE_DELAY_GO LE_DELAY_DONE
 : > "$W/doc"
 
 H40=0780b95dcad44fe293c7798066626cd52bb2dce0
-wait_for_autogo_call() { local i=0; while [ ! -s "$LE_CALLS" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done; calls="$(cat "$LE_CALLS")"; }
-pause_then_read_calls() { sleep 1; calls="$(cat "$LE_CALLS")"; }
-cat > "$W/autogo" <<'EOF3'
-#!/usr/bin/env bash
-echo "autogo $*" >> "$LE_CALLS"
-[ -z "${LE_AUTOGO_ERR:-}" ] || echo "$LE_AUTOGO_ERR" >&2
-[ -z "${LE_AUTOGO_OUT:-}" ] || echo "$LE_AUTOGO_OUT"
-exit "${LE_AUTOGO_RC:-0}"
-EOF3
-chmod +x "$W/autogo"
-printf 'auto_go\toff\tfeature\t'"$KP"'-8349\t'"$KP"'-8404\t2099-01-01\tfixture\nstacked_series\toff\tfeature\t'"$KP"'-8349\t'"$KP"'-8349\t2099-01-01\tfixture\n' > "$W/flags.tsv"
-export HIMMEL_FLAGS_TSV="$W/flags.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" LE_AUTOGO="$W/autogo"
-unset HIMMEL_FLAG_AUTO_GO
+printf 'stacked_series\toff\tfeature\t'"$KP"'-8349\t'"$KP"'-8349\t2099-01-01\tfixture\n' > "$W/flags.tsv"
+for msg15 in "READY 2553 $H40 GREEN N2088" "N2088 READY 2553 $H40 GREEN" "READY 2553 $H40 GREEN" "READY 2553 abc N2088"; do
+    run "$msg15"; sleep 0.3; calls="$(cat "$LE_CALLS")"
+    check "15 [$msg15] goes to the chief: rc" "$rc" 10
+    check "15 [$msg15] goes to the chief" "$out" "ESCALATE marker-READY"
+    check "15 [$msg15] starts nothing" "$calls" ""
+done
+check "15 a READY writes no line into the chief's page" "$(cat "$W/doc")" ""
 
-run "READY 2553 $H40 GREEN N2088"; wait_for_autogo_call
-check "15a flag off: rc" "$rc" 10
-check "15a flag off: ESCALATE marker-READY, as before" "$out" "ESCALATE marker-READY"
-check "15a flag off: auto-go runs once, dry" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/fleet.json --worker N2088 2553 $H40"
-
-LE_AUTOGO_RC=3 LE_AUTOGO_OUT="auto-go: refusing - chief relay" run "READY 2553 $H40 GREEN N2088"; wait_for_autogo_call
-check "15a1 a failed dry run: rc unchanged" "$rc" 10
-check "15a1 a failed dry run: ESCALATE marker-READY unchanged" "$out" "ESCALATE marker-READY"
-LE_AUTOGO_RC=0 LE_AUTOGO_OUT="WOULD-GO 2553 $H40" run "READY 2553 $H40 GREEN N2088"; wait_for_autogo_call
-check "15a2 a WOULD-GO dry run: still ESCALATE marker-READY" "$out" "ESCALATE marker-READY"
-run "N2088 READY 2553 $H40 GREEN"; wait_for_autogo_call
-check "15a3 a label-first READY dry-runs the same" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/fleet.json --worker N2088 2553 $H40"
-run "READY 2553 abc N2088"; pause_then_read_calls
-check "15a4 no full head: no dry run" "$calls" ""
-run "READY 2553 $H40 GREEN"; pause_then_read_calls
-check "15a5 no worker label: no dry run" "$calls" ""
-check "15a5 no worker label: ESCALATE marker-READY unchanged" "$out" "ESCALATE marker-READY"
-run "READY 2553 $H40 N2078 N2088"; pause_then_read_calls
-check "15a6 two labels: no dry run" "$calls" ""
-
-export HIMMEL_FLAG_AUTO_GO=1
-printf '# chief\n\n## Results\n' > "$W/doc"
-lastb() { tail -n 1 "$W/doc" | sed 's/^- [0-9][0-9]:[0-9][0-9] //'; }
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-check "15b a sent GO is handled: rc" "$rc" 0
-check "15b a sent GO is handled" "$out" "HANDLED auto-go N2088"
-check "15b auto-go runs live (no --dry-run) for the worker" "$calls" "autogo --doc $W/doc --fleet $W/fleet.json --worker N2088 2553 $H40"
-check "15b the chief doc carries the AUTO-GO bullet" "$(lastb)" "AUTO-GO #2553 0780b95d qid=q1 to N2088"
-
-{ sed '$d' "$W/autogo"; printf '%s\n' "head -c 300000 /dev/zero | tr '\\0' 'x' | fold -w 99"; } > "$W/autogo-long"
-chmod +x "$W/autogo-long"
-LE_AUTOGO="$W/autogo-long" LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-check "15 a long auto-go answer keeps its first line: rc" "$rc" 0
-LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 3 ready-go did not print READY-GO PASS" run "READY 2553 $H40 GREEN N2088"
-check "15c an auto-go escalation is passed on: rc" "$rc" 10
-check "15c an auto-go escalation is passed on" "$out" "ESCALATE auto-go 3 ready-go did not print READY-GO PASS"
-check "15c the chief doc carries the AUTO-GO-REFUSED bullet" "$(lastb)" "AUTO-GO-REFUSED #2553 3"
-
-LE_AUTOGO_RC=3 LE_AUTOGO_OUT="auto-go: refusing - chief relay" run "READY 2553 $H40 GREEN N2088"
-check "15d another auto-go exit: rc" "$rc" 10
-contains "15d another auto-go exit is an error, never a retryable -failed" "$out" "ESCALATE auto-go-error rc=3 auto-go: refusing"
-
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=none" run "N2088 READY 2553 $H40 GREEN"
-check "15e a label-first READY routes the same" "$out" "HANDLED auto-go N2088"
-check "15e qid none in the bullet" "$(lastb)" "AUTO-GO #2553 0780b95d qid=none to N2088"
-
-LE_AUTOGO_RC=11 LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1 bus-failed: no live session
-SENDMESSAGE to=${KP}-2-N2088-bar-2026-10-14 :: GO 2553 $H40 - merge with: bash m.sh --go f" run "READY 2553 $H40 GREEN N2088"
-check "15g GO written, bus not delivered: rc 11" "$rc" 11
-contains "15g the message for the chief to send is passed on" "$out" "SENDMESSAGE to=${KP}-2-N2088-bar-2026-10-14 :: GO 2553"
-check "15g the chief doc carries the AUTO-GO bullet, bus failed" "$(lastb)" "AUTO-GO #2553 0780b95d qid=q1 to N2088 bus-failed"
-
-LE_AUTOGO_OUT="WOULD-GO 2553 $H40" run "READY 2553 $H40 GREEN N2088"
-contains "15h a WOULD-GO from a live run is an error" "$out" "ESCALATE auto-go-error rc=0 WOULD-GO"
-LE_AUTOGO_OUT="GO-SENT 2554 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-contains "15h a GO-SENT for another PR is an error" "$out" "ESCALATE auto-go-error rc=0 GO-SENT 2554"
-
-WARN="auto-go: warning - the audit row could not be written to /x"
-LE_AUTOGO_ERR="$WARN" LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-check "15j a sent GO behind a stderr warning is handled" "$out" "HANDLED auto-go N2088"
-LE_AUTOGO_ERR="$WARN" LE_AUTOGO_RC=11 LE_AUTOGO_OUT="GO-WRITTEN 2553 $H40 qid=q1 bus-failed: no live session
-SENDMESSAGE to=${KP}-2-N2088-bar-2026-10-14 :: GO 2553" run "READY 2553 $H40 GREEN N2088"
-check "15j a GO-WRITTEN behind a stderr warning: rc 11" "$rc" 11
-check "15j a GO-WRITTEN behind a stderr warning: its answer line comes first" "$(printf '%s\n' "$out" | head -n 1)" "GO-WRITTEN 2553 $H40 qid=q1 bus-failed: no live session"
-contains "15j a GO-WRITTEN behind a stderr warning: the warning is still passed on" "$out" "$WARN"
-LE_AUTOGO_ERR="$WARN" LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 3 not ready" run "READY 2553 $H40 GREEN N2088"
-check "15j a refusal behind a stderr warning is passed on" "$out" "ESCALATE auto-go 3 not ready"
-
-printf '# chief\n' > "$W/doc"
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
-check "15i a bullet that cannot be written leaves the GO handled: rc" "$rc" 0
-contains "15i a bullet that cannot be written is reported" "$out" "HANDLED auto-go N2088 doc-bullet=failed"
-: > "$W/doc"
-
-run "READY 2553 abc N2088"
-contains "15f a READY with no full head" "$out" "ESCALATE ready-unparsed"
-check "15f auto-go not run" "$calls" ""
-unset HIMMEL_FLAG_AUTO_GO HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR LE_AUTOGO
-
-printf 'auto_go\toff\tfeature\t'"$KP"'-8349\t'"$KP"'-8404\t2099-01-01\tfixture\nstacked_series\toff\tfeature\t'"$KP"'-8349\t'"$KP"'-8349\t2099-01-01\tfixture\n' > "$W/flags16.tsv"
-export HIMMEL_FLAGS_TSV="$W/flags16.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" LE_AUTOGO="$W/autogo" HIMMEL_FLAG_AUTO_GO=1 HIMMEL_FLAG_STACKED_SERIES=1
+printf 'stacked_series\toff\tfeature\t'"$KP"'-8349\t'"$KP"'-8349\t2099-01-01\tfixture\n' > "$W/flags16.tsv"
+export HIMMEL_FLAGS_TSV="$W/flags16.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" HIMMEL_FLAG_STACKED_SERIES=1
 SD="$W/ser-docs"; mkdir -p "$SD"
 SA="$SD/${KP}-5-N8-ser-2026-11-05.md"; SW="$SD/${KP}-5-N9-ser-2026-11-05-RESUME.md"
 printf '%s\n' '## Results' '- 10:00 READY 2553 abc' '- 10:30 WRAPPED hand-off' > "$SA"
@@ -611,160 +527,32 @@ contains "16.4 a non-series WRAPPED still reaches wrap-merged" "$calls" "wrap --
 check "16.4 it finishes: rc" "$rc" 0
 check "16.4 it finishes: HANDLED" "$out" "HANDLED wrap-merged N2078"
 
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N9 bus=#7 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
-check "16.2 a READY from the passes-from doc N8: rc" "$rc" 0
-check "16.2 the GO addressee is the writer" "$out" "HANDLED auto-go N9"
-check "16.2 auto-go is called with the writer's label" "$calls" "autogo --doc $W/doc --fleet $W/s-ok/fleet.json --worker N9 2553 $H40"
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N9 bus=#7 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N9"
-check "16.2b a READY from the writer itself keeps its own label" "$calls" "autogo --doc $W/doc --fleet $W/s-ok/fleet.json --worker N9 2553 $H40"
-
-mkser "$W/s-zero" "$ROW8"
-runf "$W/s-zero/fleet.json" "READY 2553 $H40 GREEN N8"
-check "16.3 writer doc in no manifest entry: rc" "$rc" 10
-check "16.3 writer doc in no manifest entry escalates" "$out" "ESCALATE series-writer-unlisted"
-check "16.3 no auto-go call" "$calls" ""
-mkser "$W/s-two" "$ROW8,$ROW9,{\"doc\":\"$SW\",\"label\":\"N9b\"}"
-runf "$W/s-two/fleet.json" "READY 2553 $H40 GREEN N8"
-check "16.3 writer doc in two manifest entries: rc" "$rc" 10
-check "16.3 writer doc in two manifest entries escalates" "$out" "ESCALATE series-writer-unlisted"
-check "16.3 no auto-go call (two entries)" "$calls" ""
+runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
+check "16.2 a READY from the passes-from doc N8 goes to the chief" "$rc $out" "10 ESCALATE marker-READY"
+check "16.2 and starts nothing" "$calls" ""
 
 mkser "$W/s sp" "$ROW8,$ROW9"
-LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N9 bus=#7 qid=q1" runf "$W/s sp/fleet.json" "READY 2553 $H40 GREEN N8"
-contains "16.2c a space in the bucket path does not shift the role and label fields" "$calls" "--worker N9 2553 $H40"
 LE_CLOSE_RC=0 runf "$W/s sp/fleet.json" "WRAPPED N8. Lock released."
 check "16.1d a space in the bucket path: a passes-from WRAPPED is still closed" "$out" "HANDLED close-wrapped N8"
 
-HIMMEL_FLAG_STACKED_SERIES=0 LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N8 bus=#7 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
-contains "16.5 stacked_series off: a READY keeps its own label" "$calls" "--worker N8 2553"
-
-HIMMEL_FLAG_STACKED_SERIES=bogus LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N8 bus=#7 qid=q1" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"
+HIMMEL_FLAG_STACKED_SERIES=bogus runf "$W/s-ok/fleet.json" "WRAPPED N8. Lock released."
 check "16.7 a stacked_series flag that cannot be read: rc" "$rc" 10
 contains "16.7 it escalates, never reads as off" "$out" "ESCALATE series-flag-unreadable rc=2"
-check "16.7 no auto-go call" "$calls" ""
-
+check "16.7 nothing ran" "$calls" ""
 mkser "$W/s-bad" "$ROW8,$ROW9"; printf '{not json' > "$W/s-bad/series/zz.json"
 runf "$W/s-bad/fleet.json" "WRAPPED N8. Lock released."
 contains "16.6 an unreadable ledger escalates instead of guessing a route" "$out" "ESCALATE series-find-failed rc=1"
 check "16.6 nothing ran" "$calls" ""
 
-cat > "$W/autogo-sleep" <<'EOF17'
-#!/usr/bin/env bash
-echo $$ > "$LE_SLEEP_PID"
-sleep 20
-EOF17
-chmod +x "$W/autogo-sleep"
-export LE_SLEEP_PID="$W/sleep.pid"
-t0=$SECONDS
-HIMMEL_FLAG_AUTO_GO=0 LE_AUTOGO="$W/autogo-sleep" LE_DRYRUN_BOUND=2 runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N2078"
-el=$((SECONDS - t0))
-check "17.1 a hung dry run: rc" "$rc" 10
-check "17.1 a hung dry run: ESCALATE marker-READY" "$out" "ESCALATE marker-READY"
-check "17.1 a hung dry run: the escalation returns within the bound (elapsed under 6s)" "$([ "$el" -lt 6 ] && echo yes || echo "no ${el}s")" yes
-if timeout --version >/dev/null 2>&1; then
-    i=0; while [ "$i" -lt 50 ] && [ ! -s "$LE_SLEEP_PID" ]; do sleep 0.1; i=$((i+1)); done
-    check "17.1b the sleeping dry run started" "$([ -s "$LE_SLEEP_PID" ] && echo yes || echo no)" yes
-    i=0; while [ "$i" -lt 100 ] && [ -s "$LE_SLEEP_PID" ] && kill -0 "$(cat "$LE_SLEEP_PID")" 2>/dev/null; do sleep 0.1; i=$((i+1)); done
-    check "17.1b the bounded dry run is gone once its bound passed" "$(kill -0 "$(cat "$LE_SLEEP_PID" 2>/dev/null)" 2>/dev/null && echo alive || echo gone)" gone
-else
-    echo "ok - 17.1b skipped: no GNU timeout on this host"
-fi
-[ ! -s "$LE_SLEEP_PID" ] || kill "$(cat "$LE_SLEEP_PID")" 2>/dev/null
-pkill -f "$W/autogo-sleep" 2>/dev/null
-unset LE_SLEEP_PID
+unset HIMMEL_FLAG_STACKED_SERIES HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR
 
-HIMMEL_FLAG_AUTO_GO=0 runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"; wait_for_autogo_call
-check "17.2 a series READY: ESCALATE marker-READY unchanged" "$out" "ESCALATE marker-READY"
-check "17.2 a series READY dry-runs under the ledger's writer label, not the message's" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/s-ok/fleet.json --worker N9 2553 $H40"
-HIMMEL_FLAG_AUTO_GO=0 runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N2078"; wait_for_autogo_call
-check "17.3 a non-series READY dry-runs under the message's label" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/s-ok/fleet.json --worker N2078 2553 $H40"
-HIMMEL_FLAG_AUTO_GO=0 HIMMEL_FLAG_STACKED_SERIES=0 runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"; wait_for_autogo_call
-check "17.4 stacked_series off: the dry run keeps the message's label" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/s-ok/fleet.json --worker N8 2553 $H40"
-HIMMEL_FLAG_AUTO_GO=0 runf "$W/s-zero/fleet.json" "READY 2553 $H40 GREEN N8"; wait_for_autogo_call
-check "17.5 the writer is in no manifest entry: the dry run keeps the message's label" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/s-zero/fleet.json --worker N8 2553 $H40"
-HIMMEL_FLAG_AUTO_GO=0 runf "$W/s-bad/fleet.json" "READY 2553 $H40 GREEN N8"; wait_for_autogo_call
-check "17.6 an unreadable ledger: the dry run keeps the message's label" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/s-bad/fleet.json --worker N8 2553 $H40"
-check "17.6 an unreadable ledger: ESCALATE marker-READY, never series-find-failed" "$out" "ESCALATE marker-READY"
-HIMMEL_FLAG_AUTO_GO=0 LE_AUTOGO_RC=3 LE_AUTOGO_OUT="auto-go: refusing" runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N8"; wait_for_autogo_call
-check "17.7 a failing, printing dry run changes nothing: rc" "$rc" 10
-check "17.7 a failing, printing dry run changes nothing: out" "$out" "ESCALATE marker-READY"
-unset HIMMEL_FLAG_AUTO_GO HIMMEL_FLAG_STACKED_SERIES HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR LE_AUTOGO
-
-cat > "$W/list18" <<'EOF18'
-#!/usr/bin/env bash
-printf '%s\n' /h/@@KP@@-9564-N5765f-resumed-2026-11-10-RESUME.md /h/@@KP@@-9500-N5653b-other-2026-11-09-RESUME.md
-EOF18
-kpsub "$W/list18"
-chmod +x "$W/list18"
-export HIMMEL_FLAGS_TSV="$W/flags.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" LE_AUTOGO="$W/autogo" HIMMEL_FLAG_AUTO_GO=1
-GOOUT="GO-SENT 2553 $H40 to N5653b bus=#7 qid=q1"
-LE_LIST="$W/list18" LE_AUTOGO_OUT="$GOOUT" run "READY 2553 $H40 GREEN N5653b"
-check "18a a READY naming N5653b: HANDLED under that label" "$out" "HANDLED auto-go N5653b"
-check "18a a READY naming N5653b: auto-go gets the suffixed label" "$calls" "autogo --doc $W/doc --fleet $W/fleet.json --worker N5653b 2553 $H40"
-LE_LIST="$W/list18" LE_AUTOGO_OUT="$GOOUT" run "READY 2553 $H40 GREEN ${KP}-9564-N5765f-resumed-2026-11-10-RESUME"
-check "18b a READY naming only the session name: auto-go gets the stem's label N5765f" "$calls" "autogo --doc $W/doc --fleet $W/fleet.json --worker N5765f 2553 $H40"
-LE_LIST="$W/list18" LE_AUTOGO_OUT="$GOOUT" run "READY 2553 $H40 GREEN N5653"
-check "18c a READY naming the bare label of a resumed worker: auto-go gets the manifest's N5653b" "$calls" "autogo --doc $W/doc --fleet $W/fleet.json --worker N5653b 2553 $H40"
-LE_LIST="$W/list18" LE_AUTOGO_OUT="$GOOUT" run "N5653b READY 2553 $H40 GREEN"
-check "18d a label-first READY from a suffixed worker: auto-go gets N5653b" "$calls" "autogo --doc $W/doc --fleet $W/fleet.json --worker N5653b 2553 $H40"
-HIMMEL_FLAG_AUTO_GO=0 LE_LIST="$W/list18" run "READY 2553 $H40 GREEN N5653b"; wait_for_autogo_call
-check "18e flag off: the dry run gets the suffixed label" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/fleet.json --worker N5653b 2553 $H40"
-HIMMEL_FLAG_AUTO_GO=0 LE_LIST="$W/list18" run "READY 2553 $H40 GREEN N5653"; wait_for_autogo_call
-check "18f flag off: the dry run for a bare label gets the manifest's label" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/fleet.json --worker N5653b 2553 $H40"
-LE_LIST="$W/list-slug" LE_AUTOGO_OUT="$GOOUT" run "READY 2553 $H40 GREEN N4304b"
-check "18g a slug that mentions N4304b is not its worker: rc" "$rc" 10
-contains "18g a slug that mentions N4304b is not its worker: reason" "$out" "ESCALATE not-in-manifest N4304b"
-check "18g auto-go not run" "$calls" ""
+export HIMMEL_FLAGS_TSV="$W/flags.tsv" HIMMEL_CONFIG_DIR="$W/no-conf"
 LE_LIST="$W/list-slug" run "WRAPPED N4304b"
 contains "18h a WRAPPED naming N4304b: reason" "$out" "ESCALATE not-in-manifest N4304b"
 check "18h wrap-merged not run" "$calls" ""
-LE_LIST="$W/list18" LE_AUTOGO_OUT="$GOOUT" run "READY 2553 $H40 GREEN N565"
-contains "18i a shorter label never matches N5653b: reason" "$out" "ESCALATE not-in-manifest N565"
-check "18i auto-go not run" "$calls" ""
-HIMMEL_FLAG_AUTO_GO=0 LE_LIST="$W/list-slug" run "READY 2553 $H40 GREEN N4304b"; wait_for_autogo_call
-check "18j flag off: the dry run never takes a slug's doc for the worker" "$calls" "autogo --dry-run --doc $W/doc --fleet $W/fleet.json --worker N4304b 2553 $H40"
-unset HIMMEL_FLAG_AUTO_GO HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR LE_AUTOGO
+unset HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR
 
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME
-AG="$W/ag"; mkdir -p "$AG/scripts/handover/chief-kit" "$AG/scripts/guardrails"
-ln -s "$HERE/../../lib" "$AG/scripts/lib"; ln -s "$HERE/../../cr" "$AG/scripts/cr"
-cp "$HERE/auto-go.sh" "$HERE/go-deliver.sh" "$HERE/close-facts.sh" "$AG/scripts/handover/chief-kit/"
-printf '[]\n' > "$AG/scripts/guardrails/himmel-adapters.json"; printf '[]\n' > "$AG/scripts/guardrails/himmel-adopted.json"
-printf '#!/usr/bin/env bash\nprintf "TRUST: hit scripts/ci/x.sh\\nREFACTOR-PROOF: no\\nREADY-GO PASS\\n"\n' > "$AG/scripts/handover/chief-kit/ready-go.sh"
-git init -q "$AG"
-cat > "$W/gh19" <<'EOF19'
-#!/usr/bin/env bash
-case "$*" in
-    "repo view --json nameWithOwner"*) echo o/r ;;
-    "repo view "*"--json defaultBranchRef"*) echo main ;;
-    "pr view "*"--json state,headRefOid,baseRefName"*) printf '{"state":"OPEN","headRefOid":"%s","baseRefName":"main","title":"fix(x): [@@KP@@-1] t (#1)"}\n' "$LE_HEAD19" ;;
-    "pr view "*"--json title"*) echo "fix(x): [@@KP@@-1] t (#1)" ;;
-    "api repos/"*"/files"*) printf 'scripts/ci/x.sh\t\n' ;;
-    *) exit 1 ;;
-esac
-EOF19
-kpsub "$W/gh19"
-printf '#!/usr/bin/env bash\nprintf "'"$KP"'-1\\tTask\\tIn Review\\tsummary\\n"\n' > "$W/jira19"
-chmod +x "$W/gh19" "$W/jira19" "$AG/scripts/handover/chief-kit/auto-go.sh"
-D19="$W/d19"; mkdir -p "$D19" "$W/root19"
-BRIEF19="$D19/${KP}-9564-N5765f-resumed-2026-11-10-RESUME.md"
-printf '> **Completes ticket:** no\n' > "$BRIEF19"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N5765f","lane":"native"}]}\n' "$BRIEF19" > "$D19/fleet.json"
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$BRIEF19" > "$W/list19"; chmod +x "$W/list19"
-printf '# chief\n\n## Live state\nworkers: none\n\n## Results\n' > "$W/doc19"
-export HIMMEL_FLAGS_TSV="$W/flags.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" HIMMEL_FLAG_AUTO_GO=1
-export HANDOVER_DIR="$W/root19" USER_SLUG=u AUTO_GO_ANCHOR="$AG" GH_CMD="$W/gh19" JIRA_CMD="$W/jira19" LE_HEAD19="$H40"
-for msg19 in "READY 2553 $H40 GREEN N5765f" "READY 2553 $H40 GREEN ${KP}-9564-N5765f-resumed-2026-11-10-RESUME"; do
-    out="$(LE_LIST="$W/list19" LE_AUTOGO="$AG/scripts/handover/chief-kit/auto-go.sh" bash "$SCRIPT" --doc "$W/doc19" --fleet "$D19/fleet.json" <(printf '%s\n' "$msg19") 2>&1)"; rc=$?
-    check "19 [$msg19] a suffixed worker's READY on a trust-path hit: rc" "$rc" 10
-    contains "19 [$msg19] it escalates at check 5" "$out" "ESCALATE auto-go 5 "
-    contains "19 [$msg19] the refusal names the trust-path hit" "$out" "trust-path hit"
-done
-row19="$(tail -n 1 "$W/root19/u/"*/auto-go.jsonl 2>/dev/null)"
-check "19 the audit row: checks 1-4 pass, 5 fails" "$(printf '%s' "$row19" | jq -r '[.checks[] | "\(.n)=\(.result)"] | join(",")' 2>/dev/null)" "1=pass,2=pass,3=pass,4=pass,5=fail"
-check "19 the audit row: outcome escalate for the suffixed worker" "$(printf '%s' "$row19" | jq -r '"\(.worker) \(.outcome)"' 2>/dev/null)" "N5765f escalate"
-check "19 no GO file is written" "$(find "$W/root19" -iname '*go*' -not -name 'auto-go.jsonl' -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
-unset HIMMEL_FLAG_AUTO_GO HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR AUTO_GO_ANCHOR GH_CMD JIRA_CMD LE_HEAD19
 
 PKEY=$KP-9848
 PDOC="$W/$PKEY-N42-proof.md"
@@ -818,45 +606,6 @@ contains "16 held lock: the normal path still runs" "$calls" "close --fleet"
 : > "$W/doc"
 LE_LIST="$W/list16" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6016"
 contains "16 not yet closed by the chief: the normal path still runs" "$calls" "close --fleet"
-
-cat > "$W/gh" <<'EOF4'
-#!/usr/bin/env bash
-echo "gh $*" >> "$LE_CALLS"
-[ "${LE_GH_RC:-0}" -eq 0 ] || exit "$LE_GH_RC"
-echo "${LE_GH_STATE:-OPEN} ${LE_GH_HEAD:-0780b95dcad44fe293c7798066626cd52bb2dce0}"
-EOF4
-chmod +x "$W/gh"
-export LE_GH="$W/gh" HIMMEL_FLAGS_TSV="$W/flags.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" LE_AUTOGO="$W/autogo" HIMMEL_FLAG_AUTO_GO=1
-printf '# chief\n\n## Results\n' > "$W/doc"
-STALE="ESCALATE auto-go 2 PR 2553 is MERGED, not OPEN"
-LE_AUTOGO_RC=10 LE_AUTOGO_OUT="$STALE" LE_GH_STATE=MERGED run "READY 2553 $H40 GREEN N2088"
-check "17a a stale READY for a MERGED PR: rc" "$rc" 0
-contains "17a a stale READY for a MERGED PR is handled" "$out" "HANDLED stale-ready N2088"
-lacks "17a no ESCALATE" "$out" "ESCALATE"
-contains "17a the PR state is read through gh" "$calls" "gh pr view 2553 --json state"
-check "17a the chief doc names the worker as closed, not escalated" "$(lastb)" "STALE-READY PR 2553 0780b95d MERGED, N2088 closed, not escalated"
-LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 2 PR 2553 is CLOSED, not OPEN" LE_GH_STATE=CLOSED run "READY 2553 $H40 GREEN N2088"
-check "17a2 a CLOSED PR never landed its work, so it still escalates: rc" "$rc" 10
-contains "17a2 a CLOSED PR still escalates" "$out" "ESCALATE auto-go 2 PR 2553 is CLOSED, not OPEN"
-lacks "17a2 a CLOSED PR is not handled" "$out" "HANDLED"
-LE_AUTOGO_RC=10 LE_AUTOGO_OUT="$STALE" LE_GH_STATE=MERGED LE_GH_HEAD=1111111111111111111111111111111111111111 run "READY 2553 $H40 GREEN N2088"
-check "17a3 a MERGED PR at another head (a fix pushed after the merge) still escalates: rc" "$rc" 10
-contains "17a3 a MERGED PR at another head still escalates" "$out" "ESCALATE auto-go 2 PR 2553 is MERGED, not OPEN"
-lacks "17a3 a MERGED PR at another head is not handled" "$out" "HANDLED"
-LE_AUTOGO_RC=10 LE_AUTOGO_OUT="$STALE" LE_GH_STATE=OPEN run "READY 2553 $H40 GREEN N2088"
-check "17b the refusal text for a PR that is OPEN still escalates: rc" "$rc" 10
-contains "17b the refusal text for a PR that is OPEN still escalates" "$out" "ESCALATE auto-go 2 PR 2553 is MERGED, not OPEN"
-LE_AUTOGO_RC=10 LE_AUTOGO_OUT="$STALE" LE_GH_RC=1 run "READY 2553 $H40 GREEN N2088"
-check "17b2 a PR state that cannot be read still escalates: rc" "$rc" 10
-lacks "17b2 a PR state that cannot be read is not handled" "$out" "HANDLED"
-LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 2 PR 2553's head is now abc, not $H40" LE_GH_STATE=MERGED run "READY 2553 $H40 GREEN N2088"
-contains "17c a head mismatch still escalates" "$out" "ESCALATE auto-go 2 PR 2553's head is now abc"
-LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 2 PR 9999 is MERGED, not OPEN" LE_GH_STATE=MERGED run "READY 2553 $H40 GREEN N2088"
-contains "17c a refusal for another PR still escalates" "$out" "ESCALATE auto-go 2 PR 9999 is MERGED"
-LE_AUTOGO_RC=3 LE_AUTOGO_OUT="auto-go: refusing - chief relay" LE_GH_STATE=MERGED run "READY 2553 $H40 GREEN N2088"
-contains "17d an auto-go failure with no such text still escalates auto-go-error" "$out" "ESCALATE auto-go-error rc=3"
-unset LE_GH HIMMEL_FLAG_AUTO_GO HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR LE_AUTOGO
-: > "$W/doc"
 
 export LE_STATION_STATE="$W/station.state"
 printf '%s\n' "BEHIND:plugins,hermes" > "$LE_STATION_STATE"

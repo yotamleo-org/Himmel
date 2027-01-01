@@ -208,8 +208,7 @@ record. A floor of more than 10 suites, or an estimated 120 seconds from
 (exit 4), and `status` answers `blocked-budget` with a line of advice: the PR merges as it
 is. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
-audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
-prints the next command. In shadow the gate's answer refuses no merge; a caller still
+audit, reason and next command; `ready-check.sh` item 19 prints them. In shadow the gate's answer refuses no merge; a caller still
 refuses when the base changed or cannot be read, or when the gate library or its phase
 cannot be read.
 

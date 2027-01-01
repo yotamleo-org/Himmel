@@ -9,11 +9,8 @@
 // (quiet-run.sh refuses a `..` argv component itself).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { env as hostEnv } from 'node:process';
-import { BASH_BIN } from './lib/resolve-bash.mjs';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { resolveProfile } from '../plugin-profiles.mjs';
@@ -222,12 +219,12 @@ test('the project list carries every gateAllow quiet-run suite rule, so a chief 
   }
 });
 
-const CHIEF_KIT_SCRIPT = /chief-kit\/(go|ready-check|ready-go)\.sh/;
+const CHIEF_KIT_SCRIPT = /chief-kit\/(go|ready-check)\.sh/;
 const NOT_PRINTED_FORM = /^(cd|timeout|nohup|env|[A-Za-z_][A-Za-z0-9_]*=)\b|^bash\s+["'`]?[/~$<]/;
 function printedFormProblems(command) {
   const problems = [];
   if (NOT_PRINTED_FORM.test(command)) problems.push('leading cd, timeout, VAR= or absolute path');
-  if (!/^bash scripts\/handover\/chief-kit\/(go|ready-check|ready-go)\.sh( |$)/.test(command)) problems.push('not the relative bash scripts/handover/chief-kit/<script> form');
+  if (!/^bash scripts\/handover\/chief-kit\/(go|ready-check)\.sh( |$)/.test(command)) problems.push('not the relative bash scripts/handover/chief-kit/<script> form');
   if (matching(ALLOW, command).length !== 1) problems.push(`matches ${matching(ALLOW, command).length} project allow rules, not 1`);
   return problems;
 }
@@ -255,60 +252,14 @@ const docSpans = (scriptRe = CHIEF_KIT_SCRIPT, roots = SCAN_ROOTS, excludes = SP
 };
 const printingShellFiles = () => {
   const files = gitLines(['ls-files', '--', 'scripts']).filter((f) => f.endsWith('.sh') && !/\/test-[^/]*\.sh$/.test(f) && !f.includes('/tests/'));
-  assert.ok(files.includes('scripts/handover/chief-kit/ready-go.sh'), `anti-vacuity: ready-go.sh missing from ${files.length} listed scripts`);
+  assert.ok(files.includes('scripts/handover/chief-kit/ready-check.sh'), `anti-vacuity: ready-check.sh missing from ${files.length} listed scripts`);
   return files;
 };
-const printfNextCommands = () => {
-  const out = [];
-  for (const f of printingShellFiles()) {
-    readFileSync(join(REPO_ROOT, f), 'utf8').split('\n').forEach((line, i) => {
-      const m = /printf '((?:NEXT:|GO )[^']*)'/.exec(line);
-      const cmd = m && /\bbash \S*(?:go|ready-check|ready-go)\.sh.*$/.exec(m[1].replace(/%q/g, 'X').replace(/%s/g, ' X').replace(/ +/g, ' '));
-      if (cmd) out.push({ where: `${f}:${i + 1}`, command: cmd[0].replace(/\\n$/, '').trim() });
-    });
-  }
-  return out;
-};
-function readyGoNextCommands() {
-  const dir = mkdtempSync(join(tmpdir(), 'ready-go-allow-'));
-  try {
-    const kit = join(dir, 'scripts', 'handover', 'chief-kit');
-    const lib = join(dir, 'scripts', 'lib');
-    mkdirSync(kit, { recursive: true });
-    mkdirSync(lib, { recursive: true });
-    copyFileSync(join(REPO_ROOT, 'scripts/handover/chief-kit/ready-go.sh'), join(kit, 'ready-go.sh'));
-    copyFileSync(join(REPO_ROOT, 'scripts/lib/git-clean.sh'), join(lib, 'git-clean.sh'));
-    copyFileSync(join(REPO_ROOT, 'scripts/lib/gate-repo-resolver.sh'), join(lib, 'gate-repo-resolver.sh'));
-    writeFileSync(join(kit, 'ready-check.sh'), 'echo "[PASS] 7. coverage"\necho "READY-CHECK PASS"\n');
-    writeFileSync(join(lib, 'go-gate.sh'), 'trust_path_check() { printf "%s\\n" "${STUB_TRUST:-none}"; }\n');
-    writeFileSync(join(dir, 'gh'), '#!/usr/bin/env bash\ncase "$*" in\n*nameWithOwner*) echo o/r;;\n*defaultBranchRef*) echo main;;\n*title*) echo "fix(x): [ACME-1] t";;\nesac\n', { mode: 0o755 });
-    writeFileSync(join(dir, 'jira'), '#!/usr/bin/env bash\nprintf "%s\\tTask\\tIn Review\\tsummary\\n" "$2"\n', { mode: 0o755 });
-    const out = [];
-    for (const trust of ['none', 'hit scripts/ci/x.sh']) {
-      const r = spawnSync(BASH_BIN, [join(kit, 'ready-go.sh'), '--contract', 'no', '77', 'a'.repeat(40)], {
-        encoding: 'utf8',
-        env: { ...hostEnv, READY_GO_ANCHOR: dir, GH_CMD: join(dir, 'gh'), JIRA_CMD: join(dir, 'jira'), STUB_TRUST: trust },
-      });
-      for (const line of r.stdout.split('\n')) {
-        const m = /^NEXT:.*?(bash \S+go\.sh.*)$/.exec(line);
-        if (m) out.push({ where: `ready-go.sh run (trust ${trust.split(' ')[0]})`, command: m[1].replaceAll(dir, '<tmp>') });
-      }
-    }
-    return out;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-test('every printed GO, ready-check and ready-go command matches one chief allow pattern', () => {
+test('every printed GO and ready-check command matches one chief allow pattern', () => {
   const spans = docSpans();
-  const printfs = printfNextCommands();
-  const runs = readyGoNextCommands();
-  assert.ok(spans.length >= 4, `anti-vacuity: expected the docs spans, got ${spans.length}`);
-  assert.ok(printfs.length >= 2, `anti-vacuity: expected the ready-go printf formats, got ${printfs.length}`);
-  assert.equal(runs.length, 2, 'anti-vacuity: a plain and a trust-hit NEXT line from the real run');
+  assert.ok(spans.length >= 2, `anti-vacuity: expected the docs spans, got ${spans.length}`);
   const bad = [];
-  for (const { where, command } of [...spans, ...printfs, ...runs]) {
+  for (const { where, command } of spans) {
     const problems = printedFormProblems(command);
     if (problems.length) bad.push(`${where}: ${command}\n    ${problems.join('; ')}`);
   }
@@ -375,7 +326,7 @@ test('every printed merge-on-green and merge-fork-pr command matches one allow p
   const printfs = mergePrintfCommands();
   assert.ok(spans.some((s) => s.worker) && spans.some((s) => !s.worker), 'anti-vacuity: worker-facing and chief-facing doc spans');
   assert.ok(spans.length >= 4, `anti-vacuity: expected the doc spans, got ${spans.length}`);
-  assert.equal(printfs.length, 2, 'anti-vacuity: the worker GO message go-deliver.sh words for go.sh, auto-go, verdict-go and go-batch, with and without --go');
+  assert.equal(printfs.length, 2, 'anti-vacuity: the worker GO message go-deliver.sh words for go.sh, with and without --go');
   const bad = [];
   for (const hit of [...spans, ...printfs]) {
     const problems = mergePrintedProblems(hit);
