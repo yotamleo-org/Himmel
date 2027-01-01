@@ -1421,7 +1421,7 @@ qm_case() {
   shift; [ "$#" -eq 0 ] || shift; [ "$#" -eq 0 ] || shift
   [ "$#" -gt 0 ] || set -- anthropic
   if ! { critics_config_resolve "$SCRIPT_DIR/../cr" > "$TMP/qm-slot.json" 2>/dev/null \
-    && node "$SCRIPT_DIR/../cr/critic-pair.cjs" context --root "$QMR" --branch feat/x --head "$head" \
+    && node "$SCRIPT_DIR/../handover/critic-pair.cjs" context --root "$QMR" --branch feat/x --head "$head" \
       --slot-json "$TMP/qm-slot.json" --families "$(IFS=,; echo "$*")" --origin https://github.com/o/r.git --anchor "$SCRIPT_DIR/../.." > "$TMP/qm-ctx.json" \
     && node "$TMP/qm-forge.js" "$TMP/qm-ctx.json" "$LEDGER" "$variant" "$head" "$base"; }; then
     fail=$((fail+1)); echo "FAIL qm_case $variant did not build"; return 1

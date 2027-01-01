@@ -24,8 +24,8 @@ policy_on() { printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HO
 policy_on
 
 T="$W/tree"
-mkdir -p "$T/scripts/cr" "$T/scripts/lib" "$T/scripts/guardrails" "$T/scripts/handover"
-cp "$HERE/../handover/single-family.sh" "$HERE/../handover/known-findings.json" "$T/scripts/handover/"
+mkdir -p "$T/scripts/cr" "$T/scripts/handover" "$T/scripts/lib" "$T/scripts/guardrails"
+cp "$HERE"/../handover/{blast-scope.cjs,critic-pair.cjs,single-family.sh,known-findings.json} "$T/scripts/handover/"
 for f in "$HERE"/*.sh "$HERE"/*.js "$HERE"/*.cjs "$HERE"/*.json; do
     case "$f" in */test-*) continue ;; esac
     [ -f "$f" ] && cp "$f" "$T/scripts/cr/"
@@ -215,11 +215,11 @@ capcount() { if [ -s "$W/cap-$1" ]; then awk -F '\t' -v s="$2" '$1 == s' "$W/cap
 ctx_for() {
     ( export CRITICS_BASE_JSON="$W/reg-$1.json" CRITICS_LOCAL_JSON="$W/no-overlay.json"
       bash -c '. "$1" && critics_config_resolve "$2"' _ "$T/scripts/lib/critics-config.sh" "$T/scripts/cr" > "$W/slot-$1.json"
-      node "$T/scripts/cr/critic-pair.cjs" context --root "$R" --branch feat/x --head "$H" --slot-json "$W/slot-$1.json" --families "$2" \
+      node "$T/scripts/handover/critic-pair.cjs" context --root "$R" --branch feat/x --head "$H" --slot-json "$W/slot-$1.json" --families "$2" \
           --origin https://github.com/yotamleo-org/himmel.git --anchor "$T" > "$W/ctx-$1.json" )
 }
 state_of() {
-    CR_LEDGER="$LEDGER" node "$T/scripts/cr/critic-pair.cjs" state --context "$W/ctx-$1.json" --scope "pair blast base=$B scripts/hooks/guard.sh" \
+    CR_LEDGER="$LEDGER" node "$T/scripts/handover/critic-pair.cjs" state --context "$W/ctx-$1.json" --scope "pair blast base=$B scripts/hooks/guard.sh" \
         | node -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(j.state + (j.why ? ":" + j.why : ""))'
 }
 review_file() { printf '# %s First-Pass Review\n\n%s\n' "$1" "$2" > "$W/out/$1.txt"; }

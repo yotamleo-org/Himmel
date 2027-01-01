@@ -49,7 +49,7 @@ cp "$HERE/../lib/station-id.cjs" "$HERE/../lib/policy-home.cjs" "$HERE/../lib/co
 cp "$HERE/ledger-append.sh" "$fx/scripts/cr/ledger-append.sh"
 cp "$HERE/write-verdicts.sh" "$fx/scripts/cr/write-verdicts.sh"
 cp "$HERE/clear-review-marker.sh" "$fx/scripts/cr/clear-review-marker.sh"
-cp "$HERE/blast-scope.cjs" "$fx/scripts/cr/blast-scope.cjs"
+mkdir -p "$fx/scripts/handover" && cp "$HERE/../handover/blast-scope.cjs" "$fx/scripts/handover/blast-scope.cjs"
 cp "$HERE/ledger-amend-auth.js" "$fx/scripts/cr/ledger-amend-auth.js"
 mkdir -p "$fx/scripts/handover" && cp "$HERE/../handover/known-findings.sh" "$HERE/../handover/known-findings.json" "$fx/scripts/handover/"
 cp "$HERE/critic-pre-existing-tag.py" "$fx/scripts/cr/"

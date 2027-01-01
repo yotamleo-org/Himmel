@@ -2712,7 +2712,7 @@ check "QC5: critic-pair reads the shipped registry: pair roles and every paid ro
   const P = require(process.argv[1]), reg = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   const pair = reg.standby.filter((x) => P.roles(x, reg).includes("pair"));
   const bad = pair.filter((x) => x.provider === "gemini-api" && !(x.standby_reserve_usd > 0));
-  process.stdout.write([reg.pair_scope, pair.map((x) => x.slug).join(","), bad.length].join("|"));' "$HERE/critic-pair.cjs" "$HERE/critics.json" 2>&1)" "blast|gemini-api,claude-pair|0"
+  process.stdout.write([reg.pair_scope, pair.map((x) => x.slug).join(","), bad.length].join("|"));' "$HERE/../handover/critic-pair.cjs" "$HERE/critics.json" 2>&1)" "blast|gemini-api,claude-pair|0"
 
 for fm_url in https://github.com/acme/widgets.git git@github.com:someone/Himmel.git none "$fm/a-local-path"; do
     if [ "$fm_url" = none ]; then fm_repo; else fm_repo "$fm_url"; fi

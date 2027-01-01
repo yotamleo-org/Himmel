@@ -605,9 +605,9 @@ _crg_pair() {
         ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
         if [ -n "$common" ] && [ -n "$node" ] && [ -n "$slot_f" ] && [ -n "$ctx_f" ] \
             && critics_config_resolve "$anchor/scripts/cr" > "$slot_f" 2>/dev/null \
-            && "$node" "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
+            && "$node" "$anchor/scripts/handover/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
                 --slot-json "$slot_f" --families "$authors" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
-            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
+            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/handover/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
                 "$node" -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
                   const fam = (m) => (m && m.family) || "-";
                   process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""

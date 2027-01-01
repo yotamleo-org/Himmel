@@ -19,9 +19,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const cp = require("node:child_process");
 const { HERE, W } = { HERE: process.env.PAIR_HERE, W: process.env.PAIR_W };
-const P = require(path.join(HERE, "critic-pair.cjs"));
+const P = require(path.join(HERE, "..", "handover", "critic-pair.cjs"));
 const LA = path.join(HERE, "ledger-append.sh");
-const CLI = path.join(HERE, "critic-pair.cjs");
+const CLI = path.join(HERE, "..", "handover", "critic-pair.cjs");
 const LIB = path.join(HERE, "..", "lib");
 
 let fails = 0, n = 0;
@@ -724,7 +724,7 @@ row("QP18 the closed reason table", () => {
 });
 
 row("codex-dispatch-refused is in the INVALID set", () => {
-  const src = fs.readFileSync(path.join(HERE, "critic-pair.cjs"), "utf8");
+  const src = fs.readFileSync(path.join(HERE, "..", "handover", "critic-pair.cjs"), "utf8");
   const set = src.match(/const INVALID = new Set\(\[[^\]]*\]\)/);
   assert.ok(set && set[0].includes('"codex-dispatch-refused"'));
 });

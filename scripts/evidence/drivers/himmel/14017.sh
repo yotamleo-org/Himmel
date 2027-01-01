@@ -15,7 +15,7 @@ export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1
 
 unset CRITICS_JSON
 rows="$(CRITICS_BASE_JSON="$PWD/scripts/cr/critics.json" node -e '
-const reg = require("./scripts/cr/critic-pair.cjs").baseRegistry(process.cwd());
+const reg = require("./scripts/handover/critic-pair.cjs").baseRegistry(process.cwd());
 const pair = (reg.standby || []).find((r) => r.slug === "claude-pair");
 console.log(((pair && pair.model) || "none") + " " + ((reg.claude_floor && reg.claude_floor.model) || "none"));
 ')" || fail "the registry reader did not answer"

@@ -201,7 +201,7 @@ high-risk) can need two reviewers from two different model families.
   `claude-pair`, the guard change waits. That is not a degraded result.
 - **A spent Gemini budget.** When only the reserved Gemini budget is left, a
   guard change waits.
-<!-- source: scripts/cr/critic-pair.cjs, scripts/cr/clear-review-marker.sh -->
+<!-- source: scripts/handover/critic-pair.cjs, scripts/cr/clear-review-marker.sh -->
 
 ## Where it runs
 

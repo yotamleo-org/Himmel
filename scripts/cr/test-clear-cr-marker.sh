@@ -70,7 +70,8 @@ build_repo_template() {
         || { echo "FAIL: cp station resolver into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$LEDGER_APPEND" "$REPO_TEMPLATE/scripts/cr/ledger-append.sh" \
         || { echo "FAIL: cp ledger-append.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
-    cp "$(dirname "$CLEAR")/blast-scope.cjs" "$REPO_TEMPLATE/scripts/cr/blast-scope.cjs" \
+    mkdir -p "$REPO_TEMPLATE/scripts/handover"
+    cp "$(dirname "$CLEAR")/../handover/blast-scope.cjs" "$REPO_TEMPLATE/scripts/handover/blast-scope.cjs" \
         || { echo "FAIL: cp blast-scope.cjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/anchor-handoff.sh" "$REPO_TEMPLATE/scripts/cr/anchor-handoff.sh" \
         || { echo "FAIL: cp anchor-handoff.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
@@ -868,15 +869,15 @@ run_clear "$tmp" 0 "diff changes only a hook fixture file → exit 0"
 rm -rf "$tmp"
 
 blast_case scripts/hooks/guard-x.sh full 2026-11-01T10:00:00Z "$(_bl_row feat/x deadbeef0 ran)"
-rm -f "$tmp/scripts/cr/blast-scope.cjs"
+rm -f "$tmp/scripts/handover/blast-scope.cjs"
 run_clear "$tmp" 14 "blast-scope.cjs missing → exit 14"
 if grepq "$LAST_CLEAR_OUT" -F 'reason=blast-radius-unreadable'; then pass; else fail "a missing blast-scope.cjs must refuse as unreadable: $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
 
-_bs_cli() { printf '%b' "$1" | node "$(dirname "$CLEAR")/blast-scope.cjs"; }
+_bs_cli() { printf '%b' "$1" | node "$(dirname "$CLEAR")/../handover/blast-scope.cjs"; }
 if [ "$(_bs_cli 'docs/a.md\0scripts/hooks/guard-x.sh\0')" = touched ]; then pass; else fail "blast-scope CLI: a guard path must print touched"; fi
 if [ "$(_bs_cli 'scripts/hooks/test-x.sh\0scripts/hooks/fixtures/a.sh\0docs/a.md')" = untouched ]; then pass; else fail "blast-scope CLI: test-* and fixture paths must print untouched"; fi
-node "$(dirname "$CLEAR")/blast-scope.cjs" < "$(dirname "$CLEAR")" >/dev/null 2>&1; _bs_rc=$?
+node "$(dirname "$CLEAR")/../handover/blast-scope.cjs" < "$(dirname "$CLEAR")" >/dev/null 2>&1; _bs_rc=$?
 if [ "$_bs_rc" -eq 2 ]; then pass; else fail "blast-scope CLI: an unreadable stdin must exit 2 (got $_bs_rc)"; fi
 
 make_repo || exit 1
@@ -3773,7 +3774,9 @@ family_repo() {
     local lib="$SCRIPT_DIR/../lib" policy=""
     mkdir -p "$tmp/scripts/guardrails" "$tmp/home/.himmel" "$tmp/home/.config/himmel" || return 1
     cp "$lib/model-family.cjs" "$lib/critics-config.sh" "$lib/resolve-node.sh" "$lib/load-dotenv.sh" "$lib/pair-scope.sh" "$lib/go-gate.sh" "$lib/git-clean.sh" "$tmp/scripts/lib/" || return 1
-    cp "$SCRIPT_DIR/blast-scope.cjs" "$SCRIPT_DIR/critic-pair.cjs" "$SCRIPT_DIR/finding-fingerprint.js" "$tmp/scripts/cr/" || return 1
+    mkdir -p "$tmp/scripts/handover" || return 1
+    cp "$SCRIPT_DIR/../handover/blast-scope.cjs" "$SCRIPT_DIR/../handover/critic-pair.cjs" "$tmp/scripts/handover/" || return 1
+    cp "$SCRIPT_DIR/finding-fingerprint.js" "$tmp/scripts/cr/" || return 1
     cp "$SCRIPT_DIR/../guardrails/lib.sh" "$tmp/scripts/guardrails/lib.sh" || return 1
     printf '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"hard"}],"standby":[{"slug":"gemini","provider":"google"}]}\n' \
         > "$tmp/scripts/cr/critics.json"
@@ -4645,7 +4648,7 @@ for late in incomplete truncated review; do
         merge_want="HOLD: k=2 pair not met" clear_want="state=missing"
     fi
     printf '%s\n' "$late_row" > "$tmp/.git/late-pair"
-    cat >> "$tmp/scripts/cr/critic-pair.cjs" <<'JS'
+    cat >> "$tmp/scripts/handover/critic-pair.cjs" <<'JS'
 if (require.main === module && process.argv[2] === "context") {
   fs.appendFileSync(".git/cr-critic-scores.jsonl", fs.readFileSync(".git/late-pair"));
 }

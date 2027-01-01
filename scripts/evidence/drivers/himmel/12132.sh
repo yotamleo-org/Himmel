@@ -38,7 +38,8 @@ codex_model="$(reg codex model)" || { echo "setup: no single codex model in the 
 gemini_model="$(reg gemini-api model)" || { echo "setup: no single gemini-api model in the registry"; exit 2; }
 origin_url="https://github.com/$nwo.git"
 r="$w/repo"
-mkdir -p "$r/scripts/hooks" "$r/scripts/ci"
+mkdir -p "$r/scripts/hooks" "$r/scripts/ci" "$r/scripts/handover"
+cp "$root"/scripts/handover/{blast-scope.cjs,critic-pair.cjs,single-family.sh} "$r/scripts/handover/" || { echo "setup: cannot copy the pair scripts"; exit 2; }
 for d in cr lib guardrails lint; do
     cp -R "$root/scripts/$d" "$r/scripts/" || { echo "setup: cannot copy scripts/$d"; exit 2; }
 done
@@ -83,7 +84,7 @@ reviews() {
     append blast --head "$head" --duration-secs 1
     # shellcheck source=/dev/null
     (. scripts/lib/critics-config.sh && critics_config_resolve scripts/cr) > "$w/slot.json" 2>/dev/null || { echo "setup: no critic slot"; exit 2; }
-    node scripts/cr/critic-pair.cjs context --root "$r" --branch feat/x --head "$head" --slot-json "$w/slot.json" \
+    node scripts/handover/critic-pair.cjs context --root "$r" --branch feat/x --head "$head" --slot-json "$w/slot.json" \
         --families anthropic --origin "$origin_url" --anchor "$r" > "$w/ctx.json" || { echo "setup: no pair context"; exit 2; }
     accepted codex "$codex_model"
     [ "$1" = pair ] || return 0
