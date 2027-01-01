@@ -114,7 +114,7 @@ test("a database that cannot be opened is said, and a machine without one shows 
   expect(readBranches(env)).toBeNull();
 });
 
-test("the filtered pull request list stands alone", () => {
+test("the list leaves when a step is picked, on hold too", () => {
   const { env } = seedBranches(scratch(), { now: NOW });
-  expect(page(env, { step: ["wf/queue"] }).map((s) => s.attrs["aria-label"])).not.toContain("Which branches wait");
+  for (const step of ["wf/queue", "wf/hold"]) expect(page(env, { step: [step] }).map((s) => s.attrs["aria-label"])).not.toContain("Which branches wait");
 });

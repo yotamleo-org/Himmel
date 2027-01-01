@@ -797,7 +797,7 @@ export function breakdown(model, given, go) {
   const ui = { ...given, epics: indexOf(model).epics };
   const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed, buckets = wfPrBuckets(ui);
   if (model.way !== undefined && !depth(ui)) el.append(hanging(model, ui, go, Date.now()));
-  if (model.branches && !depth(ui) && !buckets) el.append(branchWaits(model, ui, go, Date.now()));
+  if (model.branches && !depth(ui) && !list(ui.step).length) el.append(branchWaits(model, ui, go, Date.now()));
   if (buckets) {
     el.append(filters(model, ui, go), prBucketList(model, ui, go, buckets));
   } else {
