@@ -29,7 +29,7 @@ masked() { case "$1" in github_pat_*) printf 'github_pat_…%s' "${1:${#1}-4}" ;
 shows_only_mask() {
     local pre
     case "$2" in github_pat_*) pre=11 ;; *) pre=4 ;; esac
-    grep -qF "$(masked "$2")" "$1" && ! grep -qF "${2:${#2}-5}" "$1" && ! grep -qF "${2:0:pre+1}" "$1"
+    grep -qF "$(masked "$2")" "$1" && ! grep -qF "${2:${#2}-5}" "$1" && ! grep -qF "${2:0:pre+1}" "$1" && ! grep -qF "${2:${#2}/2:12}" "$1"
 }
 TOK_SHORT="ghp""_$(rep A 35)"
 
@@ -449,10 +449,10 @@ app_body="1234567_"
 for ((i = 0; i < 6; i++)); do app_body="$app_body${pat_body:0:30}-${pat_body:30}."; done
 TOK_APP="ghs""_${app_body%.}"
 before=$(sent_count)
-run_hook "$(j_post Bash s49 "APP_VALUE=$TOK_APP")"
+run_hook "$(j_post Bash s49 "APP_VALUE=$TOK_APP. The next sentence")"
 if [ "$rc" = 0 ] && grep -q 'TOKEN-IN-OUTPUT LIVE: a GitHub token' "$TMP/out" && grep -q 'variable APP_VALUE' "$TMP/out" \
     && shows_only_mask "$TMP/out" "$TOK_APP" && shows_only_mask "$TMP/sent.log" "$TOK_APP" && [ "$(sent_count)" = "$((before + 1))" ]; then
-    pass "a long ghs_ token without a checksum pages as LIVE with its prefix and last four only"
+    pass "a long ghs_ token without a checksum, at the end of a sentence, pages as LIVE with its prefix and last four only"
 else fail "long ghs_ token (rc=$rc, count=$(sent_count), before=$before): $(head -c 300 "$TMP/out")"; fi
 if command -v timeout >/dev/null 2>&1; then
     long_body=""

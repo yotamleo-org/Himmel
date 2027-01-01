@@ -204,6 +204,8 @@ if node "$SCAN" --identity "$F/ident2" "$F/id-clean.txt" >/dev/null 2>&1; then p
 printf 'a yotamleo line\n' > "$F/id-bare.txt"
 has identity --identity "$F/ident2" "$F/id-bare.txt" && pass "identity: a bare handle is a hit" || bad "identity: bare handle"
 
+printf 'x\nKEY_gh%s_%s\n' s "$(printf 'a_b.c-%.0s' $(seq 1 20))" > "$F/ghs-glued.txt"
+has provider-key "$F/ghs-glued.txt" && pass "a long ghs_ token glued to a word is a hit" || bad "glued long ghs_ token"
 printf 'x\nthe ghs_ prefix, alone in a sentence\n' > "$F/ghs-prefix.txt"
 if node "$SCAN" "$F/ghs-prefix.txt" >/dev/null 2>&1; then pass "the ghs_ prefix alone in a sentence is clean"; else bad "ghs_ prefix in a sentence"; fi
 
