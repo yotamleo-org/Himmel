@@ -12,6 +12,7 @@ trap 'rm -rf "$t"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR SKIP_CR
 export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 HOME="$t/home" GIT_TERMINAL_PROMPT=0
 mkdir -p "$HOME" "$t/himmel/scripts/cr" "$t/himmel/scripts/ci"
+ln -s "$root/.github" "$t/himmel/" || exit 2
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
 for f in "$root"/scripts/*; do case "${f##*/}" in cr | ci) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
