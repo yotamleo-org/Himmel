@@ -18,6 +18,7 @@ cp="$w/cp"
 mkdir -p "$co/scripts/handover" "$co/scripts/t3" "$cp" "$home/.config/himmel" "$home/.t3/userdata" "$root/.locks/go" "$st/bin" || setup "fixture directories"
 cp -R "$ROOT/scripts/lib" "$co/scripts/lib" || setup "copy lib"
 cp -R "$ROOT/scripts/handover/chief-kit" "$co/scripts/handover/chief-kit" || setup "copy chief kit"
+cp "$ROOT/scripts/handover/silent-go-merge.sh" "$co/scripts/handover/" || setup "copy the merge program"
 cp "$ROOT/scripts/t3/thread-list.sh" "$co/scripts/t3/thread-list.sh" || setup "copy thread list"
 export ST="$st"
 
