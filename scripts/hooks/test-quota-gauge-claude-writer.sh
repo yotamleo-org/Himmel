@@ -141,6 +141,7 @@ echo "Test T8: wedged/stale cache (usage INVISIBLE) → one source:invisible cla
 S="$TMP/s8"; mkdir -p "$S"
 C="$TMP/c8.json"; write_cache "$C" 30 14
 TZ=UTC0 touch -t 197001010000.01 "$C"
+assert_rc "the cache is dated 1970" 0 $?
 L="$TMP/ledger8.jsonl"
 AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" HIMMEL_QUOTA_GAUGE_LEDGER="$L" \
     AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
