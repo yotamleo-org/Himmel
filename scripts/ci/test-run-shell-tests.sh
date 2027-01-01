@@ -446,23 +446,23 @@ command -p sleep 5
 SHEOF
 chmod +x "$sb11/scripts/handover/test-pr-merge.sh" "$sb11/bin/sleep"
 
-want11=2150; [ "$(uname -s)" != "Darwin" ] || want11=4300
+want11=2120; [ "$(uname -s)" != "Darwin" ] || want11=4270
 SLEEP_LOG="$sb11/default-timeout.log" PATH="$sb11/bin:$PATH" \
   env -u SUITE_TIMEOUT -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
 rc11a=$?
 if [ "$rc11a" -eq 0 ] && [ "$(cat "$sb11/default-timeout.log" 2>/dev/null)" = "$want11" ]; then
-  pass "known slow suite receives its ${want11}s path-specific budget"
+  pass "known slow suite is first looked at after ${want11}s, one look before its own budget"
 else
   fail "known slow suite budget: rc=$rc11a recorded=$(cat "$sb11/default-timeout.log" 2>/dev/null) (want rc=0, $want11)"
 fi
 
-SLEEP_LOG="$sb11/explicit-timeout.log" PATH="$sb11/bin:$PATH" SUITE_TIMEOUT=7 \
+SLEEP_LOG="$sb11/explicit-timeout.log" PATH="$sb11/bin:$PATH" SUITE_TIMEOUT=70 \
   env -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
 rc11b=$?
-if [ "$rc11b" -eq 0 ] && [ "$(cat "$sb11/explicit-timeout.log" 2>/dev/null)" = "7" ]; then
+if [ "$rc11b" -eq 0 ] && [ "$(cat "$sb11/explicit-timeout.log" 2>/dev/null)" = "40" ]; then
   pass "explicit SUITE_TIMEOUT overrides the path-specific budget"
 else
-  fail "explicit timeout override: rc=$rc11b recorded=$(cat "$sb11/explicit-timeout.log" 2>/dev/null) (want rc=0, 7)"
+  fail "explicit timeout override: rc=$rc11b recorded=$(cat "$sb11/explicit-timeout.log" 2>/dev/null) (want rc=0, 40: one look before the cap of 70)"
 fi
 for bad in '' '0' 'abc'; do
   log11="$sb11/bad-${bad:-empty}.log"
@@ -3393,7 +3393,7 @@ SHEOF
     st_wait '! st_alive "$_pid"' || kill -KILL "$_pid" 2>/dev/null
     wait "$_pid" 2>/dev/null
   fi
-  ! pgrep -f -x "sleep $st_cap" >/dev/null || _live="$_live watchdog"
+  ! pgrep -f -x "sleep $st_look" >/dev/null || _live="$_live watchdog"
   if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
     && [ -z "$(find "$pj/sem" -name 'slot-*' 2>/dev/null)" ]; then
     pass "55: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
@@ -3402,10 +3402,11 @@ SHEOF
   fi
   for _f in "$pj"/pid.*; do [ ! -e "$_f" ] || kill -KILL "$(cat "$_f")" 2>/dev/null; done
   kill -KILL "$_foreign" 2>/dev/null
-  for _f in $(ps -e -o pid=,command= | awk -v c="$st_cap" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
+  for _f in $(ps -e -o pid=,command= | awk -v c="$st_look" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
   rm -rf "$pj"
 }
 st_cap=$((100000 + $$))
+st_look=$((st_cap - 30))
 st_int=130
 # shellcheck disable=SC2016  # expands in the runner's bash
 [ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ] || st_int=129

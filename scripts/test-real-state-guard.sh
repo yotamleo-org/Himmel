@@ -367,7 +367,7 @@ else
 fi
 
 echo "== inbox door"
-SEND="$root/scripts/handover/chief-kit/inbox-send.sh"
+SEND="$root/scripts/handover/inbox-send.sh"
 INBOX="$HANDOVER_DIR/inbox/ACME-1-chief.md"
 rc=0; bash "$SEND" ACME-1-chief "from a test" >"$TMP/i.out" 2>&1 || rc=$?
 eq "I1 a test's send to a real inbox exits 77" "$rc" 77

@@ -153,7 +153,7 @@ if ! command -v "$CRONTAB_BIN" >/dev/null 2>&1; then
     exit 0
 fi
 read_rc=0
-CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)" || read_rc=$?
+CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" || read_rc=$?
 if [ "$read_rc" -ne 0 ]; then
     case "$CRON_TAB" in
         *"no crontab"*) CRON_TAB="" ;;

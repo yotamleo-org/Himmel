@@ -259,7 +259,7 @@ update_hermes() {
     local head_before
     head_before=$(git -C "$src" rev-parse HEAD 2>/dev/null || echo "?")
     local fetch_err fetch_rc
-    fetch_err=$(LC_ALL=C git -C "$src" fetch -q "$remote" "$merge_ref" 2>&1 >/dev/null) && fetch_rc=0 || fetch_rc=$?
+    fetch_err=$(env LC_ALL=C git -C "$src" fetch -q "$remote" "$merge_ref" 2>&1 >/dev/null) && fetch_rc=0 || fetch_rc=$?
     if [ "$fetch_rc" -ne 0 ]; then
         if grep -qiE 'could not resolve host|failed to connect|connection timed out|connection refused|operation timed out|network is unreachable|temporary failure in name resolution|could not resolve proxy|no route to host|couldn'"'"'t resolve host|network unreachable' <<< "$fetch_err"; then
             echo "    skip: could not reach origin (offline?)."

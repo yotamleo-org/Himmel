@@ -157,8 +157,8 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" = "bash" ]; then
             usage "label 'suite' requires a tracked test-*.sh"
             ;;
     esac
-    if TOPLEVEL_ERR=$(LC_ALL=C git rev-parse --show-toplevel 2>&1 1>/dev/null); then
-        REPO_TOPLEVEL=$(LC_ALL=C git rev-parse --show-toplevel)
+    if TOPLEVEL_ERR=$(env LC_ALL=C git rev-parse --show-toplevel 2>&1 1>/dev/null); then
+        REPO_TOPLEVEL=$(env LC_ALL=C git rev-parse --show-toplevel)
         while [ "${SUITE_PATH#./}" != "$SUITE_PATH" ]; do
             SUITE_PATH="${SUITE_PATH#./}"
         done
