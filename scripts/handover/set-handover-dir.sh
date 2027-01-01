@@ -1,37 +1,6 @@
 #!/usr/bin/env bash
 # set-handover-dir.sh — idempotently set HANDOVER_DIR in the repo .env.
-#
-# Writes (create-or-update) the `HANDOVER_DIR=<path>` line in the primary
-# checkout's .env so the handover shell tooling (via scripts/lib/load-dotenv.sh)
-# and the handover skill resolve state from one configured location instead of
-# a hardcoded path. This is the auto-write step behind `/handover-setup`.
-#
-# Usage:
-#   set-handover-dir.sh <handover-dir> [--env-file <path>]
-#   set-handover-dir.sh --inline [--env-file <path>]
-#   set-handover-dir.sh --read-env [--root <repo-root>]
-#   set-handover-dir.sh --read-config
-#
-#   <handover-dir>   Absolute path to the handover state root (Mode B). Must be
-#                    an existing directory (fail-closed — matches the resolver
-#                    in scripts/lib/handover-path.sh).
-#   --inline         The inline choice (Mode A): write an EMPTY `HANDOVER_DIR=`
-#                    line. An empty value reads as unset (load_dotenv and the
-#                    resolver both test -n), so state stays under
-#                    <repo-root>/handovers. The line is the persisted record:
-#                    it replaces a stale vault or external path, and a re-run
-#                    of adopt.sh leaves it alone instead of re-pinning a vault.
-#   --env-file <p>   Target .env (default: <primary-checkout-root>/.env).
-#
-# Idempotent: re-running with the same value reaches the same end-state (the
-# line is rewritten to the same value); a new value replaces the existing line
-# in place (file order preserved). Commented example lines (`# HANDOVER_DIR=...`)
-# are left untouched — an active line is appended.
-#
-# Exit codes:
-#   0  written (or already correct)
-#   1  usage / input error
-#   2  handover dir does not exist
+# Exit: 0 written or read succeeded, 1 usage, input, or read/write error, 2 handover dir does not exist.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,6 +13,49 @@ ENV_FILE=""
 INLINE=0
 READ_MODE=""
 READ_ROOT=""
+
+usage() {
+    cat <<'EOF'
+set-handover-dir.sh — idempotently set or read HANDOVER_DIR in the repo .env.
+
+Usage:
+  set-handover-dir.sh <handover-dir> [--env-file <path>]
+  set-handover-dir.sh --inline [--env-file <path>]
+  set-handover-dir.sh --read-env [--root <repo-root>]
+  set-handover-dir.sh --read-config
+  set-handover-dir.sh -h | --help
+
+Options:
+  <handover-dir>     Existing handover state root directory (Mode B). Stored
+                     canonicalized with forward slashes.
+  --inline           Mode A: write an empty HANDOVER_DIR= line so handover
+                     state stays under <repo-root>/handovers.
+  --env-file <path>  Target .env file (also --env-file=<path>). Default:
+                     <primary-checkout-root>/.env (or script-relative outside
+                     a git repository).
+  --read-env         Read HANDOVER_DIR from .env only and print
+                     HANDOVER_DIR=<path>, HANDOVER_DIR=<not-a-directory>, or
+                     unset.
+  --root <dir>       Repository root for --read-env (default: primary checkout
+                     root from git, else script-relative root).
+  --read-config      Read HANDOVER_DIR from layered config and print
+                     HANDOVER_DIR=<path>, HANDOVER_DIR=<not-a-directory>, or
+                     unset.
+  -h, --help         Print this help and exit 0.
+
+Behavior:
+  Replaces the first active HANDOVER_DIR= line in place (following up to 20
+  symlinks and preserving file mode when readable), leaving commented lines
+  untouched, or appends a new line when absent.
+
+Exit codes:
+  0  Written (or already set), read succeeded, or --help.
+  1  Usage or input error, conflicting flags, target .env is not a regular
+     file, temp-file creation failed, or read helper failed.
+  2  <handover-dir> does not exist.
+EOF
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --env-file)   ENV_FILE="${2:-}"; shift 2 ;;
@@ -52,6 +64,7 @@ while [ $# -gt 0 ]; do
         --read-env)    READ_MODE=dotenv; shift ;;
         --read-config) READ_MODE=config; shift ;;
         --root)        READ_ROOT="${2:-}"; shift 2 ;;
+        -h|--help)    usage; exit 0 ;;
         -*)           echo "ERR set-handover-dir: unknown flag: $1" >&2; exit 1 ;;
         *)
             if [ -z "$HDIR" ]; then HDIR="$1"; shift

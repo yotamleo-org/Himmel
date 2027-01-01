@@ -13,7 +13,7 @@ for _arg in "$@"; do
   esac
 done
 
-TEMPLATE_CLAUDE_BLOB=1f6f2b22ee7ac91998b27e26a446fb6d09ee3b90
+TEMPLATE_CLAUDE_BLOB=9866c2250bf60597570e91bec0026eb8914b4510
 seed_template_base() {
   [ -f _CLAUDE.md ] && [ ! -f .vault-template.base/_CLAUDE.md ] || return 0
   mkdir -p .vault-template.base

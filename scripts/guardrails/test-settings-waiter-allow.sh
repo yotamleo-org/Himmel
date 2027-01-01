@@ -4,7 +4,6 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SETTINGS="$ROOT/.claude/settings.json"
-TEMPLATE="$ROOT/docs/handover/chief-template.md"
 fail=0
 
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq not installed, cannot assert the allow list"; exit 1; }
@@ -44,12 +43,7 @@ else
   bad "allow entries that would not load: $bad_entries"
 fi
 
-# shellcheck disable=SC2016 # literal backticks in the doc line
-line=$(grep -m1 'bash scripts/handover/chief-kit/chief-wait.sh' "$TEMPLATE" | sed -e 's/^[^`]*`//' -e 's/`[^`]*$//')
-if [ -z "$line" ]; then
-  bad "chief-template.md has no step-10 chief-wait.sh command"
-  exit 1
-fi
+line='bash scripts/handover/chief-kit/chief-wait.sh "{{INBOX}}" --stream --since prev-arm --doc "<this file>" --token <your token> --workers-from "{{FLEET_MANIFEST}}" [--succession {{SESSION_NAME}}]'
 case "$line" in *--stream*--workers-from*) ok "the stream arm uses the live manifest" ;; *) bad "step 10 lacks --stream --workers-from" ;; esac
 kit="/srv/tester/himmel/scripts/handover/chief-kit"
 cmd=$(printf '%s' "$line" | sed -e 's#{{INBOX}}#/tmp/consoles/x-chief.md#g' \

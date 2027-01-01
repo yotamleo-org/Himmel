@@ -76,7 +76,7 @@ for _e in "$REPO_REAL"/scripts/* "$REPO_REAL"/docs/*; do
 done
 mkdir -p "$R/.git/info"
 printf '/scripts/\n/docs/\n' >> "$R/.git/info/exclude"
-BO="$R/scripts/handover/chief-kit/branch-owners.py"
+BO="$R/scripts/handover/branch-owners.py"
 root="$tmp/handovers"; mkdir -p "$root"
 export HANDOVER_DIR="$root"
 
@@ -443,6 +443,27 @@ rm -f "$FAKE_GH/threads-down"
 printf 'not a database\n' > "$tmp/db/himmel-state.db"
 dbenv rep
 check "19 an unreadable database changes nothing" "$rc $(row feat/demo-101-held)" "0 NO-OWNER no"
+
+OLD_BO="$R/scripts/handover/chief-kit/branch-owners.py"
+fwd_rep_rc=0
+fwd_rep_out="$(python3 "$OLD_BO" report --repo "$S" --names "$names" 2>"$tmp/err")" || fwd_rep_rc=$?
+check "20 old chief-kit/branch-owners.py CLI works through the forwarder" "$fwd_rep_rc $(grep -c '^## ' <<<"$fwd_rep_out")" "0 1"
+fwd_imp="$(python3 - "$OLD_BO" "$S" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('bo_old', sys.argv[1]); bo = importlib.util.module_from_spec(spec); spec.loader.exec_module(bo)
+print(bo.result_base(sys.argv[2]) + '.json')
+PY
+)"
+check "20 old chief-kit/branch-owners.py module import exposes result_base" "$fwd_imp" "$(result)"
+mkdir -p "$tmp/fwd/chief-kit"
+cp "$OLD_BO" "$tmp/fwd/chief-kit/branch-owners.py"
+printf '%s\n' 'import sys; print("forwarded:" + "|".join(sys.argv[1:]), end=""); sys.exit(7)' > "$tmp/fwd/branch-owners.py"
+fwd_rc=0; fwd_out="$(python3 "$tmp/fwd/chief-kit/branch-owners.py" report --repo 'x y' 2>&1)" || fwd_rc=$?
+check "20 chief-kit/branch-owners.py forwards arguments and exit to ../branch-owners.py" "$fwd_rc:$fwd_out" "7:forwarded:report|--repo|x y"
+mv "$tmp/fwd/branch-owners.py" "$tmp/outside-bo.py"
+ln -s "$tmp/outside-bo.py" "$tmp/fwd/branch-owners.py"
+esc_rc=0; esc_out="$(python3 "$tmp/fwd/chief-kit/branch-owners.py" report --repo "$S" 2>&1)" || esc_rc=$?
+check "20 chief-kit/branch-owners.py refuses a ../branch-owners.py symlink outside its folder" "$esc_rc:$(grep -cF 'is not a file beside chief-kit' <<<"$esc_out")" "1:1"
 
 echo
 [ "$fails" -eq 0 ] && echo "test-branch-owners: all rows ok" || { echo "test-branch-owners: $fails FAILED"; exit 1; }

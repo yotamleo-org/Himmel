@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/colab/colab-mcp-stdio.py."""
 
 import base64
 import fcntl
@@ -51,8 +50,6 @@ def _isolate_timeout_env(case):
 
 
 class MockColabServer:
-    """Local HTTP server simulating colaboratory.googleapis.com/mcp."""
-
     def __init__(self):
         self.requests = []
         self.routes = []
@@ -1560,8 +1557,6 @@ class TestBoundedInference(unittest.TestCase):
 
 
 class ScriptedClient:
-    """Fake MCP client: scripted create_runtime results, one inventory, delete and proxy logs."""
-
     url = "https://colab.example.invalid/mcp"
     quota_project = "proj-a"
 
@@ -1842,8 +1837,6 @@ class _Body:
 
 
 class _EventStream:
-    """SSE byte stream that fails the test if read past its last scripted line."""
-
     def __init__(self, lines):
         self.headers = {"Content-Type": "text/event-stream"}
         self._lines = list(lines)

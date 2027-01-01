@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
 # scripts/handover/artifact-sync.sh — local-vs-published Artifact parity.
-#
-# Makes the durable local HTML copy of a published Artifact equal-by-construction
-# instead of by discipline: `record` stamps a content hash into a registry the
-# instant a worker publishes from a local path; `check` fails loudly if that local
-# file ever drifts from what was recorded. `slice` is the other half — turning a
-# raw `Artifact action: read` dump (which carries a host-injected frame-runtime
-# preamble) back into a clean local copy safe to republish.
-#
-# Bash 3.2 safe. No jq — flat single-line JSON, one row per artifact URL,
-# read/written with the escape helpers already shared by queue-lock.sh.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

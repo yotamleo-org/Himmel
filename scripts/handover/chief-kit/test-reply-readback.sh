@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-RB="$HERE/reply-readback.sh"
+REPO="$(cd "$HERE/../../.." && pwd)"
+RB="$REPO/scripts/handover/reply-readback.sh"
+OLD_RB="$REPO/scripts/handover/chief-kit/reply-readback.sh"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -121,6 +123,24 @@ gate bash "$RB" gate --inbox "$G" >/dev/null 2>&1; rc=$?
 check "gate passes once the mark is confirmed" 0 "$rc"
 gate bash "$RB" gate --inbox >/dev/null 2>&1; rc=$?
 check "gate --inbox with no path is a usage error" 2 "$rc"
+
+gate env CHIEF_NAME=quiet BRIDGE_ROOT="$WORK/bridge" bash "$OLD_RB" gate >/dev/null 2>&1; rc=$?
+check "old chief-kit path forwards gate for clean chief inbox" 0 "$rc"
+gate env CHIEF_NAME=neon BRIDGE_ROOT="$WORK/bridge" bash "$OLD_RB" gate >/dev/null 2>&1; rc=$?
+check "old chief-kit path forwards gate refusal for open read-back" 3 "$rc"
+mkdir -p "$WORK/fwd/chief-kit"
+cp "$OLD_RB" "$WORK/fwd/chief-kit/reply-readback.sh"
+cat > "$WORK/fwd/reply-readback.sh" <<'EOS'
+#!/usr/bin/env bash
+printf 'SENTINEL:%s\n' "$*"
+exit 42
+EOS
+chmod +x "$WORK/fwd/reply-readback.sh"
+ln -s "$WORK/fwd/chief-kit" "$WORK/fwd-link"
+fwd_out="$(bash "$WORK/fwd/chief-kit/reply-readback.sh" gate --inbox "a b")"; fwd_rc=$?
+check "old chief-kit path delegates to ../reply-readback.sh with exact args and exit code" "42|SENTINEL:gate --inbox a b" "$fwd_rc|$fwd_out"
+sym_out="$(bash "$WORK/fwd-link/reply-readback.sh" open "c d")"; sym_rc=$?
+check "old chief-kit path delegates safely through a symlinked directory" "42|SENTINEL:open c d" "$sym_rc|$sym_out"
 
 if [ "$fails" -ne 0 ]; then
     printf '%d FAILED\n' "$fails"

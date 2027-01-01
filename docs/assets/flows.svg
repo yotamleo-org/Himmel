@@ -294,5 +294,5 @@
 <text class="hf-mono hf-st hf-st4" x="349" y="453" font-size="11" fill="var(--hf-gold)" font-weight="600">READY GREEN</text>
 <text class="hf-sub hf-mono" x="437" y="453">→</text>
 <text class="hf-mono hf-st hf-st5" x="455" y="453" font-size="11" fill="var(--hf-ok)" font-weight="600">○ GO · WRAPPED</text>
-<text class="hf-sub hf-mono" x="940" y="453" text-anchor="end">Plain markdown handovers · local qmd + graphify</text>
+<text class="hf-sub hf-mono" x="940" y="453" text-anchor="end">Plain markdown handovers · local qmd</text>
 </svg>

@@ -4,7 +4,8 @@
 set -uo pipefail
 unset WF EVENT
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
-SCRIPT="${RED_MAIN_SH:-$HERE/red-main.sh}"
+ROOT="$(cd "$HERE/../../.." && pwd -P)"
+SCRIPT="${RED_MAIN_SH:-$ROOT/scripts/handover/red-main.sh}"
 . "$HERE/../../lib/prim.sh" || exit 1
 W="$(tmpdir)" || exit 1
 trap 'rm -rf "$W"' EXIT
@@ -273,6 +274,21 @@ yes "a green push does not close a red Knockout gate episode" '[ "$rc" = 2 ]'
 EVENT=schedule green_one knockout-gate_yml 57
 close e1 defect
 yes "a later green scheduled Knockout gate run allows closing the episode" '[ "$rc" = 0 ]'
+
+echo "# old chief-kit/red-main.sh forwards to scripts/handover/red-main.sh"
+fresh
+SCRIPT="$HERE/red-main.sh" red look
+yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 4 ]'
+mkdir -p "$W/fwd/chief-kit"
+cp "$HERE/red-main.sh" "$W/fwd/chief-kit/red-main.sh"
+printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/red-main.sh"
+# shellcheck disable=SC2034
+fwd_real="$(cd -P "$W/fwd" && pwd -P)"
+out="$(bash "$W/fwd/chief-kit/red-main.sh" a 'b c' 2>&1)"; rc=$?
+yes "chief-kit/red-main.sh forwards arguments and exit to ../red-main.sh" '[ "$rc" = 7 ] && [ "$out" = "here=$fwd_real|forwarded:2|a|b c" ]'
+ln -s "$W/fwd/chief-kit" "$W/kit-link"
+out="$(bash "$W/kit-link/red-main.sh" a 'b c' 2>&1)"; rc=$?
+yes "chief-kit/red-main.sh resolves ../red-main.sh physically through a symlinked chief-kit" '[ "$rc" = 7 ] && [ "$out" = "here=$fwd_real|forwarded:2|a|b c" ]'
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"

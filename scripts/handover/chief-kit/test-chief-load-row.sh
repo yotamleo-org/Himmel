@@ -2,7 +2,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_REAL="$(cd "$HERE/../../.." && pwd)"
-W="$HERE/chief-load-row.sh"
+W="$HERE/../chief-load-row.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/chief-load-row.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 KP=HIMMEL
@@ -641,10 +641,25 @@ rm -f "$CP_STATE_DIR/chief-target.json"
 check "every live writer call of the new fixtures exits 0" "${bad_writes# }" ""
 writers="$(git -C "$REPO_REAL" grep -l -F 'chief-load.jsonl' -- scripts marketplace ':!*.md' ':!*/test-*.sh' | sort | tr '\n' ' ')"
 check "no script but the writer and its reader names the record (one writer)" "$writers" \
-    "scripts/handover/chief-kit/chief-load-report.py scripts/handover/chief-kit/chief-load-row.sh "
+    "scripts/handover/chief-kit/chief-load-report.py scripts/handover/chief-load-row.sh "
 bwriters="$(git -C "$REPO_REAL" grep -l -F 'chief-load-backfill.jsonl' -- scripts marketplace ':!*.md' ':!*/test-*.sh' | sort | tr '\n' ' ')"
 check "no script but the writer and its reader names the backfill record (one writer)" "$bwriters" \
-    "scripts/handover/chief-kit/chief-load-report.py scripts/handover/chief-kit/chief-load-row.sh "
+    "scripts/handover/chief-kit/chief-load-report.py scripts/handover/chief-load-row.sh "
 check "the reader opens the record read-only" "$(grep -cE "open\([^)]*['\"][aw+]" "$HERE/chief-load-report.py")" "0"
+
+FB="$tmp/fwd-bucket"; mkdir -p "$FB"
+fwd_rc=0; bash "$HERE/chief-load-row.sh" --bucket "$FB" --shift S-FWD --next-shift S-NEXT --workers-end 3 --rulings 1 --spans-unknown 0 >/dev/null 2>&1 || fwd_rc=$?
+check "old chief-kit/chief-load-row.sh forwarder appends a row cleanly" "0:S-FWD" "$fwd_rc:$(jq -r '.shift' "$FB/chief-load.jsonl" 2>/dev/null)"
+
+mkdir -p "$tmp/fwd/chief-kit"
+cp "$HERE/chief-load-row.sh" "$tmp/fwd/chief-kit/chief-load-row.sh"
+cat > "$tmp/fwd/chief-load-row.sh" <<'EOF'
+#!/usr/bin/env bash
+IFS='|'; printf 'forwarded:%s\n' "$*"
+exit 42
+EOF
+chmod +x "$tmp/fwd/chief-load-row.sh"
+fwd_rc=0; fwd_out="$(bash "$tmp/fwd/chief-kit/chief-load-row.sh" --bucket "/dir with space" --live-checkpoint 2>&1)" || fwd_rc=$?
+check "old chief-kit/chief-load-row.sh delegates to ../chief-load-row.sh with args and exit intact" "42:forwarded:--bucket|/dir with space|--live-checkpoint" "$fwd_rc:$fwd_out"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

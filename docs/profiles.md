@@ -24,7 +24,7 @@ The tables list what else comes on top. "All three" means Claude, Codex and Anti
 
 | Profile | What it is for | What is special about it | Vendor |
 |---|---|---|---|
-| `user` | Your own everyday session | The same plugins as the `lean` plugin set: planning skills, library docs, the code graph | Claude |
+| `user` | Your own everyday session | The same plugins as the `lean` plugin set: planning skills and library docs | Claude |
 | `bare` | The smallest session | Himmel's own plugins and no others. Your own tool servers still load | Claude |
 | `code` | Coding with language support | TypeScript and Python language servers, a code simplifier. The language servers must be installed on your computer | Claude |
 | `code-ui` | Work on a user interface | A browser the agent can drive | Claude, Antigravity |
@@ -50,7 +50,7 @@ The `design-…` add-ons don't include all the skills of `design`. If you want s
 
 | Profile | What it is for | What is special about it | Vendor |
 |---|---|---|---|
-| `auditor` | Reading code and answering questions about it | The code graph and search. The tools for editing files are taken away; it can still run commands | Claude |
+| `auditor` | Reading code and answering questions about it | Search in notes and docs. The tools for editing files are taken away; it can still run commands | Claude |
 | `lane-review` | Reviewing a change | May run Himmel's review, test and merge scripts without asking | Claude |
 
 ### A chief and its workers

@@ -247,7 +247,7 @@ dispatched, and feeds its priority and availability.
 | Visibility | Observability and failure feedback, the fleet UI, the Telegram side of remote ops. |
 | Quality & proof | CI and test infrastructure, station and VM ops, tool evals and dependency bumps. |
 | Deployment | Install, setup, update, uninstall, and the himmel UI and CLI. |
-| Knowledge & steering | Retrieval (qmd, graphify), the luna vault and knowledge capture, steering docs and skills. |
+| Knowledge & steering | Retrieval (qmd), the luna vault and knowledge capture, steering docs and skills. |
 | Planning & tracking | Jira and roadmap tooling, the version model, the ticket standard. |
 
 ## Follow-ups and intake

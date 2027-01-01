@@ -313,7 +313,7 @@ worktree_prune_under "$repo" "$tmp/scratch"
 check "a symlinked worktrees directory is left alone" test -d "$admin/moved-wt"
 
 for f in scripts/cr/test-install-cr-gate.sh scripts/himmelctl/test/test-wizard-uninstall-converge.sh \
-         scripts/cr/impacted-suites.sh scripts/graphify/graph-cadence.sh scripts/eval/review-panel/run.sh \
+         scripts/cr/impacted-suites.sh scripts/eval/review-panel/run.sh \
          scripts/test-himmel-doctor.sh; do
     check "$f runs no global worktree prune" no_global_prune "$ROOT/$f"
 done
