@@ -13,11 +13,11 @@ export type Cli = { name: string; path: string | null; version: string | null; s
 export type Inventory = { state: State; scanned_at: string; sources: Source[]; tools: InvTool[]; hooks: InvHook[]; clis: Cli[]; servers: ServerRow[] };
 const asked = new WeakMap<Inventory, Entry[]>();
 
-export const CLIS = ["rtk", "qmd", "graphify", "gh", "bun", "node", "codex", "skillspector"];
+export const CLIS = ["rtk", "qmd", "gh", "bun", "node", "codex", "skillspector"];
 const RUNNERS = new Set(["run-hook-with-bash.js", "run-node.sh", "translate-tool-call.sh"]);
 const SCRIPT = /^[\w.-]+\.(?:sh|bash|js|mjs|cjs|py|ts)$/;
 const NAME = /^[\w.:-]{1,120}$/;
-const SKIPS = /guardrail-skip-in-himmel|grep -qs [^;]*CLAUDE_PROJECT_DIR\/\.claude\/settings\.json"?; then exit 0/;
+const SKIPS = /guardrail-skip-in-himmel|translate-tool-call\.sh"? --himmel-skip /;
 const DECLARED_DUALS = new Set(["redirect-webfetch-walled-hosts.sh"]);
 
 function readJson(file: string): Read {
@@ -196,7 +196,8 @@ export function scanToolInventory(env: Env, now: number, { clis: probe = true }:
   try { bytes = statSync(db).size; } catch (e) { dbState = missing(e) ? "absent" : "error"; }
   source("rtk-history", "~/.local/share/rtk/history.db, opened read-only", dbState, { bytes });
 
-  const hooks = [...hookRows.values()], counts = (h: InvHook) => !skipping.get(`${h.source}\0${h.name}`);
+  const hooks = [...hookRows.values()], inProject = new Set(hooks.filter((h) => h.source === "project").map((h) => h.name));
+  const counts = (h: InvHook) => !(skipping.get(`${h.source}\0${h.name}`) && inProject.has(h.name));
   for (const h of hooks) {
     const peer = hooks.some((x) => x.name === h.name && x.source !== h.source && counts(x));
     const pair = hooks.filter((x) => x.name === h.name && counts(x)).every((x) => x.source === "project" || x.source.startsWith("himmel-ops@"));

@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034,SC2153,SC2154  # HBIN, U_BIN, calls and STUB_FAIL_IDS are set by the sourced testlib
-# State-touching invocations point TELEGRAM_CHANNEL_DIR + BRIDGE_ROOT at temp
-# dirs and pass --skip-tasks --skip-plugins --skip-hooks where destructive, so
-# the operator's real bridge, scheduled tasks, plugins, and git hooks are
-# never touched. Two deliberate exceptions: test 2 sets no env overrides (the
-# unknown flag must abort during arg parsing, before any state is read or
-# removed), and test 6 points TELEGRAM_CHANNEL_DIR at $HOME on purpose to
-# prove the suspicious-path guard refuses it (nothing is removed). The
-# bridge-stop step runs only against a stubbed `bun` + supervisor.pid seeded
-# in a temp BRIDGE_ROOT; scheduled-job discovery runs only against
-# PATH-stubbed atq/at/crontab under --dry-run — except 9e/9f, which
-# exercise the WET crontab rewrite against a stdin-capturing crontab stub
-# (PATH puts the stub first, so the real crontab is never invoked).
-# Partial-delete residue detection is not asserted here: bash has no portable
-# way to hold an open handle that blocks rm.
-# Usage: bash scripts/test-uninstall.sh
+# Hermetic tests for scripts/uninstall.sh using temp state dirs and stubbed commands so the operator's real installation is untouched.
 # selector: names unwire-himmel-repo.sh unwire-luna-vault.sh unwire-handover-dir.sh
 set -uo pipefail
 

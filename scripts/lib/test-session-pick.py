@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
 # Promise: without this suite a count could open a recorded session that worked in a private folder, or one in doubt.
-"""Rows for session_pick.py, all with made-up sessions in a made-up home.
-
-Every row stands beside a neighbour that is taken. The files that must stay closed have mode 000, and an audit hook records every open and
-every folder listing, so a look inside any session fails its row.
-"""
 import contextlib
 import glob
 import io
@@ -85,8 +80,6 @@ def repository(path):
 
 
 class World:
-    """A made-up home with the project, its two folders of worktrees, a ticket copy, one foreign mark and one session that is taken."""
-
     def __init__(self, base):
         self.home = os.path.join(base, 'home')
         self.main = repository(os.path.join(self.home, 'Documents', 'github', K))
@@ -127,7 +120,6 @@ class World:
         return path
 
     def session(self, place, label, taken=False, listed=True, sid=None, main=True, helpers=('agent-1.jsonl',)):
-        """Records of a session begun in place. Returns (id, files). listed: its record folder may be walked."""
         top = os.path.join(self.records, code(place))
         sid = sid or self.new_id()
         files = [os.path.join(top, f'{sid}.jsonl')] if main else []
@@ -143,7 +135,6 @@ class World:
         return sid, files
 
     def left_out(self, name, root=None):
-        """An existing worktree of which only the file names of its records may be read."""
         place = self.worktree(name, root)
         self.session(place, name, listed=False)
         return place
@@ -177,14 +168,12 @@ class Case(unittest.TestCase):
                 WATCH['on'] = False
 
     def lock(self, path):
-        """Unreadable by its mode, and for a run as root also by the audit hook."""
         mode = stat.S_IMODE(os.lstat(path).st_mode)
         self.addCleanup(os.chmod, path, mode)
         os.chmod(path, 0)
         WATCH['refused'].add(os.path.normpath(path))
 
     def closed(self):
-        """No record was opened at all, and a left-out folder was read for its file names only."""
         inside = self.w.records + os.sep
         for event, path in WATCH['seen']:
             self.assertFalse(event == 'open' and (path + os.sep).startswith((inside, self.w.elsewhere + os.sep)), 'a record was opened')
@@ -209,13 +198,11 @@ class Case(unittest.TestCase):
         return taken, left
 
     def stops(self, *args, **options):
-        """No session, and nothing under the records was even listed."""
         with self.assertRaises(pick.Stop):
             self.pick(*args, **options)
         self.assertEqual([path for _, path in WATCH['seen'] if path.startswith(self.w.records + os.sep)], [])
 
     def command(self, *args, folders=True):
-        """(exit code, stdout, stderr) of the command, run in this process."""
         if folders:
             w = self.w
             args += ('--records', w.records, '--main', w.main, '--worktrees', w.t3, '--worktrees', w.inner, '--marks', w.marks, '--tickets', w.tickets)

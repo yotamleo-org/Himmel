@@ -9,7 +9,7 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 route="$PWD/scripts/telegram/chief-route.ts"
-seal="$PWD/scripts/handover/chief-kit/critic-seal.sh"
+seal="$PWD/scripts/handover/critic-seal.sh"
 rulings="$PWD/scripts/handover/chief-kit/rulings-in-force.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-filetime.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT

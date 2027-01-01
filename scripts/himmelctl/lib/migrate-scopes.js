@@ -15,7 +15,7 @@ const provLib = require('./provenance.js');
 const { candidates } = require('./candidates.js');
 
 const USAGE = 'usage: himmelctl migrate-scopes --dry-run | --adopt <path>... | --remove [--yes] | --undo';
-const SIX_ITEMS = ['wiring-pretooluse', 'wiring-statusline', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'graphify-mcp', 'station-env-keys'];
+const SIX_ITEMS = ['wiring-pretooluse', 'wiring-statusline', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'station-env-keys'];
 const STATION_CONF_PATHS = { HIMMEL_REPO: 'himmel.repo', LUNA_VAULT_PATH: 'luna.vaultPath', HANDOVER_DIR: 'handover.root' };
 const OPERATOR_KEYS = ['ARMAUTOMERGE', 'CR_PROFILE', 'HIMMEL_INITIATIVE', 'HIMMEL_WHERE_ARE_WE'];
 const SHARED = path.join('.claude', 'settings.json');
@@ -75,7 +75,7 @@ function loadContext(root) {
     root,
     manifest,
     unwireIds: manifest.items
-      .filter((it) => (it.unwire && it.unwire.type === 'wire') || (it.probe && it.probe.type === 'mcp-registered'))
+      .filter((it) => it.unwire && it.unwire.type === 'wire')
       .map((it) => it.id),
     floor: Object.entries(template.enabledPlugins || {}).filter(([k, v]) => v === true && k.endsWith('@himmel')).map(([k]) => k),
     pointerIds: [...new Set(manifest.items
@@ -308,7 +308,6 @@ async function dryRun(ctx) {
     statusLine: 'the local statusLine',
     marketplace: 'the local marketplace entry',
     plugin: 'the committed floor ids',
-    mcp: 'on-demand MCP registration; the CLI stays',
   };
   console.log('User entries --remove would unwire, and their replacement:');
   if (!rows.length) console.log('  none');
@@ -366,11 +365,6 @@ function writeAtomic(file, text, mode) {
 }
 
 const modeOf = (file, fallback) => { try { return fs.statSync(file).mode & 0o7777; } catch (_e) { return fallback; } };
-
-function graphifyEntry() {
-  const servers = jsonFile(claudeJsonFile()).mcpServers;
-  return isObj(servers) && servers.graphify !== undefined ? servers.graphify : null;
-}
 
 function record(file, pre) {
   try {
@@ -444,8 +438,7 @@ async function remove(ctx, { yes, answers }) {
     writeAtomic(`${undoFile()}.prev`, old, 0o600);
     snap = null;
   }
-  if (!snap) snap = { userFile: file, userPre, targetPre, graphify: null, at: new Date().toISOString() };
-  snap.graphify = graphifyEntry() || snap.graphify;
+  if (!snap) snap = { userFile: file, userPre, targetPre, at: new Date().toISOString() };
   snap.userPost = userPre;
   snap.targetPost = targetPre;
   writeUndo(snap);
@@ -511,11 +504,13 @@ function undo() {
   const state = stateLib.load();
   stateLib.restoreTarget(state, 'user', snap.targetPre);
   stateLib.save(state);
-  if (snap.graphify !== null && graphifyEntry() === null) {
+  if (snap.graphify) {
     const file = claudeJsonFile();
     const doc = jsonFile(file);
-    doc.mcpServers = { ...(isObj(doc.mcpServers) ? doc.mcpServers : {}), graphify: snap.graphify };
-    writeAtomic(file, JSON.stringify(doc, null, 2) + '\n', modeOf(file, 0o600));
+    if (!isObj(doc.mcpServers) || doc.mcpServers.graphify === undefined) {
+      doc.mcpServers = { ...(isObj(doc.mcpServers) ? doc.mcpServers : {}), graphify: snap.graphify };
+      writeAtomic(file, JSON.stringify(doc, null, 2) + '\n', modeOf(file, 0o600));
+    }
   }
   fs.rmSync(undoFile(), { force: true });
   console.log('himmelctl: restored the user file and the user-scope record.');

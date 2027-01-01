@@ -36,7 +36,6 @@ SIDE_EFFECT_MEMBERS = {"auto-arm-on-cap.sh", "guard-worker-context-handoff.sh"}
 NON_SH_MEMBERS = (
     "scripts/trust/shadow-ledger.mjs",
     "scripts/observability/session-run-hook.ts",
-    "graphify hook-guard",
 )
 
 def _hermes_map(tool, args):

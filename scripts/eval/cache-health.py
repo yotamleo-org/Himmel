@@ -177,6 +177,7 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
     comp = defaultdict(lambda: defaultdict(int))
     offenders = []
     rows = {}
+    changed = []
     read_n = read_bytes = 0
     for p, stamp in files:
         parsed = cached(cache.get(p), stamp)
@@ -186,6 +187,7 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
                 continue
             read_n += 1
             read_bytes += stamp[1]
+            changed.append(p)
         rows[p] = stamp + list(parsed)
         title, role, turns, comps = parsed
         mine = [t for t in turns if t[0] and t[0] >= r0]
@@ -224,7 +226,7 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
                 window=dict(recent_hours=recent_h, baseline_days=baseline_d),
                 overall=dict(tokens=allr["tokens"], hit_pct=allr["hit_pct"], baseline_hit_pct=allb["hit_pct"],
                              write_share_pct=allr["write_share_pct"], w1h_pct=allr["w1h_pct"]),
-                roles=roles, top_offenders=offenders[:top_n]), offenders, rows, (read_n, read_bytes)
+                roles=roles, top_offenders=offenders[:top_n]), offenders, rows, (read_n, read_bytes, changed)
 
 
 def evaluate(metrics, offenders, a):
@@ -281,7 +283,48 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
-def cmd_check(a, metrics, offenders, cache):
+def write_probe_summary(sd, probe, changed, since, until, now, timeout_s):
+    out_path = os.path.join(sd, "summary.json")
+    if not changed:
+        empty = dict(schema=1, generated_at=int(now), written_at=int(time.time()),
+                     window=dict(since=int(since), until=int(until)),
+                     skipped_files=0,
+                     fleet=dict(sessions=0, turns=0, cache_read=0, total_tokens=0, read_ratio=None,
+                                rewrites=dict(ttl=0, compacted=0, invalidated=0, total=0),
+                                rewrite_tokens=dict(ttl=0, compacted=0, invalidated=0, total=0)),
+                     sessions=[])
+        try:
+            write_atomic(out_path, json.dumps(empty, indent=2) + "\n")
+        except OSError as e:
+            print("cache-health: summary write failed: %s" % e, file=sys.stderr)
+        return
+    try:
+        res = subprocess.run(
+            ["bash", probe, "summary", "--since", str(int(since)), "--until", str(int(until)), *changed],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout_s)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print("cache-health: summary probe failed: %s" % e, file=sys.stderr)
+        return
+    if res.returncode != 0:
+        print("cache-health: summary probe exited %d" % res.returncode, file=sys.stderr)
+        return
+    try:
+        data = json.loads(res.stdout.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        print("cache-health: summary probe printed bad JSON: %s" % e, file=sys.stderr)
+        return
+    if not (isinstance(data, dict) and isinstance(data.get("fleet"), dict) and isinstance(data.get("sessions"), list)):
+        print("cache-health: summary probe output missing fleet/sessions", file=sys.stderr)
+        return
+    data["generated_at"] = int(now)
+    data["written_at"] = int(time.time())
+    try:
+        write_atomic(out_path, json.dumps(data, indent=2) + "\n")
+    except OSError as e:
+        print("cache-health: summary write failed: %s" % e, file=sys.stderr)
+
+
+def cmd_check(a, metrics, offenders, cache, changed):
     sd = a.state_dir
     if not a.dry_run:
         if not a.notify_cmd:
@@ -328,6 +371,10 @@ def cmd_check(a, metrics, offenders, cache):
     if a.dry_run:
         print(json.dumps(metrics, indent=2))
         return 0
+    prev_metrics = load_json(os.path.join(sd, "metrics.json"), {})
+    prev_ts = prev_metrics.get("generated_at") if isinstance(prev_metrics, dict) else None
+    until = int(metrics["generated_at"])
+    since = int(prev_ts) if isinstance(prev_ts, (int, float)) and 0 < prev_ts <= until else int(until - a.recent_hours * 3600)
     write_atomic(os.path.join(sd, "metrics.json"), json.dumps(metrics, indent=2) + "\n")
     write_atomic(st_path, json.dumps(dict(active=next_active)) + "\n")
     hp = os.path.join(sd, "history.jsonl")
@@ -341,6 +388,7 @@ def cmd_check(a, metrics, offenders, cache):
                                 roles={r: metrics["roles"][r]["hit_pct"] for r in ROLES})))
     write_atomic(hp, "\n".join(hist[-HISTORY_KEEP:]) + "\n")
     write_atomic(os.path.join(sd, "cache.json"), json.dumps(cache, separators=(",", ":")) + "\n")
+    write_probe_summary(sd, a.probe_script, changed, since, until, until, a.probe_timeout)
     return 3 if send_failed else 0
 
 
@@ -383,6 +431,8 @@ def main():
     p.add_argument("--compactions-max", type=float, default=4.0)
     p.add_argument("--alert-roles", default="console,worker")
     p.add_argument("--top", type=int, default=10)
+    p.add_argument("--probe-script", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache-probe.sh"))
+    p.add_argument("--probe-timeout", type=float, default=60.0)
     a = p.parse_args()
     now = a.now if a.now is not None else time.time()
     if not os.path.isdir(a.root):
@@ -390,7 +440,7 @@ def main():
         return 2
     try:
         key = code_key()
-        metrics, offenders, rows, (read_n, read_bytes) = compute(
+        metrics, offenders, rows, (read_n, read_bytes, changed) = compute(
             a.root, now, a.recent_hours, a.baseline_days, a.session_min_tokens, a.top,
             load_cache(os.path.join(a.state_dir, "cache.json"), key))
     except OSError as e:
@@ -400,7 +450,7 @@ def main():
         return cmd_report(metrics)
     print("cache-health: %s read %d of %d transcripts (%d bytes)" % (
         time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), read_n, len(rows), read_bytes), file=sys.stderr)
-    return cmd_check(a, metrics, offenders, dict(key=key, files=rows))
+    return cmd_check(a, metrics, offenders, dict(key=key, files=rows), changed)
 
 
 if __name__ == "__main__":

@@ -55,8 +55,7 @@ are in the header comment of its script.
 
 - **Dependency upgrade.** `HIMMEL_VM_E2E_UPGRADE=1` makes the validator run
   `scripts/vm/upgrade-path-e2e.sh` after a green symmetry pass (also runnable
-  alone). The upgrade targets are stage inputs (`UPGRADE_AST_GREP_VERSION`,
-  `UPGRADE_GRAPHIFY_VERSION`), not repo pins. Restore `suite-ready-v4` and power
+  alone). The upgrade target is a stage input (`UPGRADE_AST_GREP_VERSION`), not a repo pin. Restore `suite-ready-v4` and power
   off after.
 - **Over-install.** `HIMMEL_VM_E2E_OVERINSTALL=1` makes the validator run
   `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable
@@ -255,7 +254,11 @@ clean worktree its committed tree is sent; an upload check's pack must also
 match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
 branch name or message) and changes
-that the runner flags as guard code stay off InstaBox. The snapshot must run
+that the runner flags as guard code stay off InstaBox. An unpublished change to
+a file of `scripts/ci/ci-trust-paths.txt` on main, or to a hook, gate, fence,
+harness setting or scan rule, runs on Boat only. The pool passes the caller's
+`GUARD_CHANGE` word to your policy. A `run` with `--boat-only` never goes to
+InstaBox; the last check's order `boat` uses it and waits for no machine. The snapshot must run
 Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
 release. A failed transfer, uncertain start or failed
 command never switches services.

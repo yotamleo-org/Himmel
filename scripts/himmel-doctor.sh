@@ -1071,23 +1071,242 @@ _c24_word_path() {
     w="${w//\\/}"; w="${w//\"/}"; w="${w//\'/}"
     _c24_p="$w"
 }
-_c24_line_paths() {
-    local w prev="" before
-    for w in "$@"; do
-        before="$prev"; prev="$w"
-        _c24_word_path "$w" || continue
+_c24_extract_script_paths() {
+    local raw="$1" w sub dq sq
+    local -a parts
+    case "$raw" in *\\) return 0 ;; esac
+    dq="${raw//[^\"]/}"; sq="${raw//[^\']/}"
+    [ $((${#dq} % 2)) -eq 0 ] && [ $((${#sq} % 2)) -eq 0 ] || return 0
+    case "$raw" in
+        *\\\|*|*\\\;*|*\\\&*|*\\\<*|*\\\>*|*\\\(*|*\\\)*|*\\\{*|*\\\}*|*\\\`*)
+            _c24_word_path "$raw" || return 0
+            case "$_c24_p" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$_c24_p" ;; esac
+            return 0 ;;
+    esac
+    _c24_word_path "$raw" || return 0
+    w="$_c24_p"
+    case "$w" in
+        --qmd-js=*) w="${w#--qmd-js=}" ;;
+        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*) w="${w#*=}" ;;
+    esac
+    IFS='|;&<>(){}`' read -r -a parts <<< "$w"
+    for sub in ${parts[@]+"${parts[@]}"}; do
         while :; do
-            case "$_c24_p" in '$'*|'('*|'{'*|'<'*|'>'*|'&'*|'|'*|'!'*|'`'*) _c24_p="${_c24_p:1}" ;; *) break ;; esac
+            case "$sub" in '$'*|'!'*) sub="${sub:1}" ;; *) break ;; esac
         done
-        while :; do
-            case "$_c24_p" in *')'|*'}'|*';'|*'|'|*'&'|*'`') _c24_p="${_c24_p%?}" ;; *) break ;; esac
-        done
-        case "$before" in --*) continue ;; esac
-        case "$_c24_p" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$_c24_p" ;; esac
+        case "$sub" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$sub" ;; esac
     done
 }
+_c24_unclosed_quote() {
+    local s="$1" i=0 n=${#1} q="" ch=""
+    while [ "$i" -lt "$n" ]; do
+        ch="${s:$i:1}"
+        if [ -z "$q" ]; then
+            if [ "$ch" = "\\" ]; then i=$((i + 2)); continue; fi
+            if [ "$ch" = '"' ] || [ "$ch" = "'" ]; then q="$ch"; fi
+        elif [ "$ch" = "$q" ]; then
+            q=""
+        elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
+            i=$((i + 2)); continue
+        fi
+        i=$((i + 1))
+    done
+    _c24_q="$q"
+}
+
+_c24_after_unquoted_sep() {
+    local s="$1" i=0 n=${#1} q="${2:-}" ch=""
+    _c24_sep=""
+    _c24_tail=""
+    _c24_q="$q"
+    while [ "$i" -lt "$n" ]; do
+        ch="${s:$i:1}"
+        if [ -z "$q" ]; then
+            if [ "$ch" = "\\" ]; then i=$((i + 2)); continue; fi
+            if [ "$ch" = '"' ] || [ "$ch" = "'" ]; then q="$ch"; i=$((i + 1)); continue; fi
+            case "$ch" in
+                ';'|'|'|'&'|')')
+                    _c24_sep="$ch"
+                    _c24_tail="${s:$((i + 1))}"
+                    while :; do
+                        case "$_c24_tail" in ';'*|'|'*|'&'*) _c24_tail="${_c24_tail:1}" ;; *) break ;; esac
+                    done
+                    _c24_q=""
+                    return 0 ;;
+            esac
+        elif [ "$ch" = "$q" ]; then
+            q=""
+        elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
+            i=$((i + 2)); continue
+        fi
+        i=$((i + 1))
+    done
+    _c24_q="$q"
+    return 1
+}
+
+_c24_line_paths() {
+    local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" if_gates="" p in_q="" in_qsub=0 dq sq prev="" before="" in_env=0 in_if=0
+    _c24_found_paths=""
+    _c24_last_gates=""
+    for w in "$@"; do
+        before="$prev"; prev="$w"
+        if [ "$in_qsub" -eq 1 ]; then
+            case "$w" in
+                *\)\"*) w="${w/\)\"/)}"; in_qsub=0 ;;
+                *\`\"*) w="${w/\`\"/\`}"; in_qsub=0 ;;
+            esac
+        fi
+        if [ -n "$in_q" ]; then
+            if _c24_after_unquoted_sep "$w" "$in_q"; then
+                in_q=""; in_cmd=1; skip_echo=0; in_env=0; before=""
+                case "$_c24_sep" in ';'|'|') gate_line="" ;; esac
+                w="$_c24_tail"
+                [ -n "$w" ] || continue
+            else
+                in_q="$_c24_q"
+                continue
+            fi
+        fi
+        case "$w" in '#'*) break ;; esac
+        if [ "$in_test" -eq 1 ]; then
+            case "$w" in
+                ']'|']]')
+                    in_test=0; saw_x=0; neg_test=0; continue ;;
+                '];'|']];')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                    cand_gate=""; continue ;;
+                ']&&'|']]&&')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                    cand_gate=""; continue ;;
+                ']||'|']]||')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; gate_line=""; continue ;;
+                '!')
+                    neg_test=1; continue ;;
+                -x|-f|-e|-r)
+                    saw_x=1; continue ;;
+                '&&')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                    cand_gate=""; continue ;;
+                '||')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; gate_line=""; continue ;;
+                ';')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                    cand_gate=""; continue ;;
+            esac
+            if [ "$saw_x" -eq 1 ]; then
+                if [ "$neg_test" -eq 0 ] && _c24_word_path "$w"; then
+                    cand_gate="${cand_gate}${_c24_p}"$'\n'
+                fi
+                saw_x=0
+            fi
+            continue
+        fi
+        case "$w" in
+            '&&')
+                [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                cand_gate=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            '||'|'|')
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            ';')
+                [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'then')
+                [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'if'|'elif')
+                in_if=1; cand_gate=""; gate_line=""; if_gates=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'else'|'fi'|'fi;')
+                in_if=0; cand_gate=""; gate_line=""; if_gates=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            '{'|'}'|'('|')'|'do'|'done'|'!')
+                in_cmd=1; skip_echo=0; in_env=0; continue ;;
+        esac
+        if [ "$in_cmd" -eq 1 ]; then
+            case "$w" in
+                env|*/env)
+                    in_env=1; continue ;;
+                -*)
+                    [ "$in_env" -eq 1 ] && continue
+                    in_cmd=0 ;;
+                '['|'[['|'test')
+                    in_test=1; saw_x=0; neg_test=0; cand_gate=""; in_cmd=0; in_env=0; continue ;;
+                '{'*|'('*|'!'*)
+                    raw="$w"
+                    while :; do
+                        case "$raw" in '{'*|'('*|'!'*) raw="${raw:1}" ;; *) break ;; esac
+                    done
+                    case "$raw" in
+                        '['|'[['|'test') in_test=1; saw_x=0; neg_test=0; cand_gate=""; in_cmd=0; in_env=0; continue ;;
+                        echo|/bin/echo|/usr/bin/echo) skip_echo=1; in_cmd=0; in_env=0; continue ;;
+                    esac
+                    in_cmd=0; in_env=0 ;;
+                echo|/bin/echo|/usr/bin/echo)
+                    skip_echo=1; in_cmd=0; in_env=0; continue ;;
+                *=*)
+                    case "$w" in
+                        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*)
+                            case "$w" in *\$\(|*\`) in_cmd=1; in_env=0; continue ;; esac
+                            case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
+                            in_cmd=0; in_env=0 ;;
+                        [A-Za-z_]*=\"\$\(*|[A-Za-z_]*=\"\`*)
+                            dq="${w//[^\"]/}"
+                            if [ $((${#dq} % 2)) -eq 1 ]; then
+                                w="${w/=\"/=}"
+                                in_qsub=1
+                            fi
+                            case "$w" in *\$\(|*\`) in_cmd=1; in_env=0; continue ;; esac
+                            case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
+                            in_cmd=0; in_env=0 ;;
+                        *) _c24_unclosed_quote "$w"; [ -z "$_c24_q" ] || in_q="$_c24_q"; continue ;;
+                    esac ;;
+                *) in_cmd=0; in_env=0 ;;
+            esac
+        fi
+        if [ "$skip_echo" -eq 1 ]; then
+            if _c24_after_unquoted_sep "$w" ""; then
+                in_cmd=1; skip_echo=0; in_env=0; before=""
+                case "$_c24_sep" in ';'|'|') gate_line="" ;; esac
+                w="$_c24_tail"
+                case "$w" in
+                    '') continue ;;
+                    echo|/bin/echo|/usr/bin/echo) skip_echo=1; in_cmd=0; continue ;;
+                esac
+                in_cmd=0
+            else
+                in_q="$_c24_q"
+                continue
+            fi
+        fi
+        _c24_unclosed_quote "$w"
+        if [ -n "$_c24_q" ]; then
+            in_q="$_c24_q"
+            continue
+        fi
+        case "$before" in
+            --qmd-js|--) ;;
+            --*)
+                case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+                case "$w" in *';'|*'|') gate_line="" ;; esac
+                continue ;;
+        esac
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            case $'\n'"${gate_line}${if_gates}${_c24_block_gates:-}" in
+                *$'\n'"$p"$'\n'*) continue ;;
+            esac
+            _c24_found_paths="${_c24_found_paths}${p}"$'\n'
+        done < <(_c24_extract_script_paths "$w")
+        case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+        case "$w" in *';'|*'|') gate_line="" ;; esac
+    done
+    _c24_last_gates="$if_gates"
+}
 _c24_dead_cron_paths() {
-    local cron line task cmd words w p runner rline rwords
+    local cron line task cmd words w p runner via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
     cron="$(crontab -l 2>/dev/null)" || return 0
     while IFS= read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
@@ -1097,26 +1316,65 @@ _c24_dead_cron_paths() {
         cmd="${cmd%% # HIMMEL-*}"
         read -r -a words <<< "$cmd"
         runner=""
+        via_shell=0
         for w in ${words[@]+"${words[@]}"}; do
             _c24_word_path "$w" || break
             case "$_c24_p" in *=*) continue ;; esac
-            case "$_c24_p" in /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner" ;; esac
-            break
+            if [ "$via_shell" -eq 1 ]; then
+                case "$_c24_p" in
+                    -c|-[^-]*c*) break ;;
+                    -*) continue ;;
+                    sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
+                        case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
+                        continue ;;
+                    /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                    *) break ;;
+                esac
+            fi
+            case "$_c24_p" in
+                env|*/env|sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
+                    case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
+                    via_shell=1; continue ;;
+                /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                *) break ;;
+            esac
         done
+        _c24_block_gates=""
+        _c24_line_paths ${words[@]+"${words[@]}"}
         while IFS= read -r p; do
+            [ -n "$p" ] || continue
             [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
-        done < <(_c24_line_paths ${words[@]+"${words[@]}"})
+        done <<< "$_c24_found_paths"
         if [ -n "$runner" ] && [ -f "$runner" ] && [ -r "$runner" ]; then
             IFS= read -r -n 2 rline < "$runner" || true
-            [ "$rline" = '#!' ] || continue
-            while IFS= read -r rline; do
-                rline="${rline#"${rline%%[![:space:]]*}"}"
-                case "$rline" in '#'*) continue ;; esac
-                read -r -a rwords <<< "$rline"
-                while IFS= read -r p; do
-                    [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
-                done < <(_c24_line_paths ${rwords[@]+"${rwords[@]}"})
-            done < "$runner"
+            if [ "$rline" = '#!' ] || { [ "$via_shell" -eq 1 ] && [[ "$runner" == *.sh ]]; }; then
+                _c24_block_gates=""
+                while IFS= read -r rline; do
+                    rline="${rline#"${rline%%[![:space:]]*}"}"
+                    case "$rline" in '#'*) continue ;; esac
+                    case " ${rline} " in
+                        *' else '*|*' else;'*|*';else '*|*' elif '*|*' fi '*|*' fi;'*|*';fi '*) _c24_block_gates="" ;;
+                    esac
+                    read -r -a rwords <<< "$rline"
+                    _c24_line_paths ${rwords[@]+"${rwords[@]}"}
+                    while IFS= read -r p; do
+                        [ -n "$p" ] || continue
+                        [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
+                    done <<< "$_c24_found_paths"
+                    case " ${rline} " in
+                        *' if '*|*' elif '*)
+                            if [ -n "$_c24_last_gates" ]; then
+                                case " ${rline} " in
+                                    *' else '*|*' fi '*|*' fi;'*|*';fi '*) ;;
+                                    *) _c24_block_gates="${_c24_block_gates}${_c24_last_gates}" ;;
+                                esac
+                            fi ;;
+                    esac
+                    case " ${rline} " in
+                        *' fi '*|*' fi;'*|*';fi '*) _c24_block_gates="" ;;
+                    esac
+                done < "$runner"
+            fi
         fi
     done <<< "$cron"
 }
@@ -1559,7 +1817,7 @@ check_c30() {
     esac
     if [ "$mainpid" -eq 0 ] || ! kill -0 "$mainpid" 2>/dev/null; then
         emit WARN C30-bridge-liveness "$unit MainPID=$mainpid — armed but not running" \
-            "systemctl --user status $unit   # inspect; to restart: bash scripts/handover/chief-kit/restart-telegram-bridge.sh (this check never restarts it)"
+            "systemctl --user status $unit   # inspect; to restart: bash scripts/handover/restart-telegram-bridge.sh (this check never restarts it)"
         return
     fi
     nrestarts="$("$systemctl_bin" --user show "$unit" -p NRestarts --value 2>/dev/null)"
@@ -2094,7 +2352,7 @@ PY
 )"
         picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
         legacy_n=0; legacy_docs=""
-        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
+        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
         while IFS=$'\t' read -r a b c d h; do
             case "$a" in
                 '') ;;
@@ -2431,6 +2689,7 @@ check_c40_qmd_vec() {
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local vec_timeout=30 init_timeout=10
     if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ]; then
+        _c40_outage_clear
         emit INFO C40-qmd-vec "qmd off by operator (qmd-daemon-off flag) -- vector-health check skipped; turn on: bash marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh on"
         return
     fi
@@ -2609,8 +2868,8 @@ check_c40_qmd_vec() {
     local pending
     pending="$(printf '%s' "$instr" | sed -n 's/.*Note: \([0-9][0-9]*\) documents need embedding.*/\1/p' | head -1)"
     if [ -n "$pending" ]; then
-        local floor="${HIMMEL_DOCTOR_QMD_PENDING_WARN:-50}"
-        [[ "$floor" =~ ^[1-9][0-9]*$ ]] || floor=50
+        local floor="${HIMMEL_DOCTOR_QMD_PENDING_WARN:-400}"
+        [[ "$floor" =~ ^[1-9][0-9]*$ ]] || floor=400
         if [ "$((10#$pending))" -ge "$floor" ]; then
             emit WARN C40-qmd-vec "$pending docs not embedded, invisible to vec search" "bash scripts/luna/qmd-reindex.sh   # update + embed + cleanup"
         else
@@ -2669,6 +2928,7 @@ _c45_boot_unit() {
 }
 
 _c45_refresh() {
+    _qmd_switched_off C45-qmd-refresh "age" && return 0
     [ "$_C45_LIVE" = 1 ] || return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     [ -f "$idx" ] || return 0
@@ -2695,7 +2955,13 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-e
     _c45_refresh
 }
 
+_qmd_switched_off() {
+    [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ] || return 1  # t13b-ok: reads the operator off flag, starts nothing
+    emit INFO "$1" "the notes search is switched off on purpose, so its $2 is not judged"
+}
+
 check_c49_qmd_embed_model() {
+    _qmd_switched_off C49-qmd-embed-model "embedding model" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local tool out rc=0 want have
     tool="$(dirname "${BASH_SOURCE[0]}")/luna/qmd-embed-model.sh"
@@ -2713,6 +2979,7 @@ check_c49_qmd_embed_model() {
 }
 
 check_c56_qmd_orphans() {
+    _qmd_switched_off C56-qmd-orphans "orphan count" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local out line n pct rc=0
     local c56_secs="${HIMMEL_DOCTOR_QMD_TIMEOUT:-15}"
@@ -2752,6 +3019,7 @@ check_c56_qmd_orphans() {
 }
 
 check_c83_qmd_embed_backlog() {
+    _qmd_switched_off C83-qmd-embed-backlog "backlog" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     local f="${HIMMEL_DOCTOR_QMD_REINDEX_STATE:-$(dirname "$idx")/reindex-state}"
     local rc remaining err ts
@@ -2935,7 +3203,7 @@ check_c127_pin_check() {
 }
 
 check_c128_agent_faults() {
-    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0 hooks=0
+    local rf="$REPO_ROOT/scripts/handover/report-fault.sh" out line k n summary="" total=0 hooks=0
     [ -f "$rf" ] || return 0
     out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
     while IFS= read -r line; do
@@ -2946,11 +3214,11 @@ check_c128_agent_faults() {
         total=$((total + n)); summary="$summary${summary:+, }$k=$n"
     done <<< "$out"
     if [ -z "$out" ]; then
-        emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/chief-kit/report-fault.sh --count"
+        emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/report-fault.sh --count"
     elif [ "$hooks" -gt 2 ]; then
         emit WARN C128-agent-faults "$hooks hook crashes or timeouts in the last 24 hours ($summary)" "Check the affected hooks in the agent fault log and rerun the doctor after repair."
     elif [ "$total" -gt 0 ]; then
-        emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
+        emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/report-fault.sh --count"
     else
         emit OK C128-agent-faults "no agent faults reported in the last 24 hours"
     fi
@@ -3018,7 +3286,7 @@ check_c129_state_health() {
     done <<< "$out"
     if [ -n "$crit" ]; then
         emit FAIL C129-state-health "a periodic state store is stale or its writer failed: $crit" \
-            "run the writer the registry $reg names for each id above; for usage that is bash scripts/handover/chief-kit/station-sync.sh, which runs the build and records its result (a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 refreshes the data but does not clear a failed-writer finding); for another id, its scheduled cadence is what failed"
+            "run the writer the registry $reg names for each id above; for usage that is bash scripts/handover/station-sync.sh, which runs the build and records its result (a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 refreshes the data but does not clear a failed-writer finding); for another id, its scheduled cadence is what failed"
     elif [ -n "$warn" ]; then
         emit WARN C129-state-health "a periodic state writer is skipping: $warn" "read its ~/.himmel/state/health record"
     else
@@ -4202,6 +4470,7 @@ _c69_probe_cli() {  # t13b-ok: one bounded read-only vsearch through the bare CL
 }
 
 check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and asks the provider, starts nothing
+    _qmd_switched_off C69-qmd-cli-key "key" && return 0
     local cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml"
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local url="${HIMMEL_DOCTOR_QMD_KEY_URL:-https://openrouter.ai/api/v1/auth/key}"
@@ -4348,7 +4617,7 @@ c65_native_hook() {
     esac
     grep -qxF '# native invariant gate; lint hooks require pre-commit.' "$file" 2>/dev/null || return 1
     grep -qxF "gate=\"\$root/scripts/hooks/$gate\"" "$file" || return 1
-    ! sed -e '/^[[:space:]]*#/d' -e "/^[^\"'\\\\]*[[:space:]]#/s/[[:space:]]#.*\$//" "$file" | grep -oE '(^|[;&|(){]|[[:space:]](then|else|do))[[:space:]]*exit([[:space:]]+[^[:space:];&|]+)?' | grep -qvE 'exit 1$' || return 1
+    ! grep -qvE 'exit 1$' < <(sed -e '/^[[:space:]]*#/d' -e "/^[^\"'\\\\]*[[:space:]]#/s/[[:space:]]#.*\$//" "$file" | grep -oE '(^|[;&|(){]|[[:space:]](then|else|do))[[:space:]]*exit([[:space:]]+[^[:space:];&|]+)?') || return 1
     grep -q "^bash \"\\\$gate\" \"\\\$@\"" "$file" || return 1
     grep -qxF "[ \"\$gate_rc\" -eq 0 ] && [ \"\$backup_rc\" -eq 0 ]" "$file" || return 1
     if [ "$hook" = pre-push ]; then
@@ -4389,9 +4658,6 @@ check_c65_git_gates() {
     if [ -n "${CI:-}" ]; then
         emit INFO C65-git-hooks "CI checkout — dev git hooks and branch protection are not checked here"
         return
-    fi
-    if ! command -v "${HIMMEL_DOCTOR_JQ:-jq}" >/dev/null 2>&1; then
-        emit WARN C65-gate-deps "jq not on PATH — the template-version, template-himmel-plugins and hook-file-parse gates exit 0 without checking" "install jq (scripts/install/deps.json lists it)"
     fi
     if hp_out="$(cd "$REPO_ROOT" && bash "$SELF_DIR/hooks/check-hookspath.sh" 2>&1)"; then :; else
         rc=$?
@@ -4494,7 +4760,7 @@ check_c77_bridge_stale() {
                 return 0 ;;
             1)  subject="$(git -C "$REPO_ROOT" log -1 --format=%s -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)"
                 emit WARN C77-bridge-stale "$unit was started on ${rec:0:9}; scripts/telegram, scripts/lanes or scripts/lib differ in the checkout since (newest: $subject) — the poller runs stale code" \
-                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/restart-telegram-bridge.sh   # this check never restarts it"
                 return 0 ;;
         esac
     fi
@@ -4518,7 +4784,7 @@ check_c77_bridge_stale() {
         stamp="$(cat "$HOME/.himmel/state/bridge-restart.ts" 2>/dev/null)"
         case "$stamp" in ''|*[!0-9]*) ;; *) last_fmt="$(_c77_fmt "$stamp" || echo never)" ;; esac
         emit WARN C77-bridge-stale "$unit started $started_fmt before the newest commit to scripts/telegram, scripts/lanes or scripts/lib ($commit_fmt: $subject) — the poller runs stale code" \
-            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/restart-telegram-bridge.sh   # this check never restarts it"
         return 0
     fi
     emit OK C77-bridge-stale "$unit started after the newest commit to scripts/telegram, scripts/lanes and scripts/lib"
@@ -4709,7 +4975,7 @@ check_c130_component_freshness() {
         if [ -n "$mt" ] && [ $((now - mt)) -gt "$max" ]; then
             age=$(((now - mt) / 3600))
             emit WARN C130-station-sync "station-sync.state has not been written for ${age}h (bound $((max / 3600))h) — the sync tick is stuck or its timer is off" \
-                "bash scripts/handover/chief-kit/station-sync.sh, then check its timer"
+                "bash scripts/handover/station-sync.sh, then check its timer"
         fi
     fi
 
@@ -4756,7 +5022,7 @@ check_c80_status_drift() {
         emit INFO C80-status-drift "no focus-drift.txt yet"
         return 0
     fi
-    s="$("$node_bin" "$SELF_DIR/handover/chief-kit/drift-summary.mjs" --json --drift "$file" 2>/dev/null)" || s=""
+    s="$("$node_bin" "$SELF_DIR/handover/drift-summary.mjs" --json --drift "$file" 2>/dev/null)" || s=""
     [ -n "$s" ] || { emit WARN C80-status-drift "drift-summary.mjs could not read $file"; return 0; }
     hm="$(jq -r '.file.writtenHm' <<< "$s")"; sd="$(jq -r '.sdrift // ""' <<< "$s")"; sd="${sd%%:*}"
     real="$(jq -r '.counts.real' <<< "$s")"; known="$(jq -r '.counts.known' <<< "$s")"; trans="$(jq -r '.counts.transient' <<< "$s")"
@@ -5637,7 +5903,7 @@ _c119_report() {
 }
 
 check_c119_unsigned_ready() {
-    local root buckets="" b rows="" out rc pairs="" nokey=0 unread=0 line stem k any=0 f sl="$SELF_DIR/handover/chief-kit/sign-launch.sh"
+    local root buckets="" b rows="" out rc pairs="" nokey=0 unread=0 line stem k any=0 f sl="$SELF_DIR/handover/sign-launch.sh"
     if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
         buckets="$HIMMEL_BUCKET_DIR"
     else
@@ -5695,7 +5961,7 @@ check_c119_unsigned_ready() {
         return 0
     fi
     _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$pairs" \
-        "sign them, or have a signing helper in a T3 thread sign them; bash scripts/handover/chief-kit/sign-launch.sh list names their documents"
+        "sign them, or have a signing helper in a T3 thread sign them; bash scripts/handover/sign-launch.sh list names their documents"
 }
 
 check_c120_build_unsigned() {
