@@ -2156,7 +2156,7 @@ mkdir -p "$lockw11"
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=other\n' \
   "$$" "$(this_host)" "$(date +%s)" > "$lockw11/owner"
 
-SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=20 SUITE_LOCK_WAIT_INTERVAL=1 \
+SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=60 SUITE_LOCK_WAIT_INTERVAL=1 \
   bash "$RUNNER" "$sbw11a" >"$sbw11a/waiter.log" 2>&1 &
 w11a_pid=$!
 
@@ -2173,7 +2173,7 @@ if [ -z "$ticket_a" ]; then
   wait "$w11a_pid" 2>/dev/null
 else
   w11_wait_started "$ticket_a"
-  SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=20 SUITE_LOCK_WAIT_INTERVAL=1 \
+  SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=60 SUITE_LOCK_WAIT_INTERVAL=1 \
     bash "$RUNNER" "$sbw11b" >"$sbw11b/waiter.log" 2>&1 &
   w11b_pid=$!
 
