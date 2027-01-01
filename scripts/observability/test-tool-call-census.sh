@@ -247,9 +247,9 @@ if [ "$(id -u)" -ne 0 ]; then
         # shellcheck disable=SC2329
         mkdir() {
             command mkdir "$@" || return
-            if [ "$#" -eq 1 ] && [ "$1" = "$PROBE_CENSUS_LOCK" ] && [ ! -f "$1.seen" ]; then
-                : > "$1.seen"
-                chmod 500 "$1"
+            if [ "$#" -eq 1 ] && [ "$1" = "$PROBE_CENSUS_LOCK" ]; then
+                [ -f "$1.tries" ] || chmod 500 "$1"
+                echo try >> "$1.tries"
             fi
         }
         # shellcheck disable=SC2329
@@ -258,6 +258,7 @@ if [ "$(id -u)" -ne 0 ]; then
         bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$probe_out"
     ) > "$probe_out.log" 2>&1 || rc=$?
     assert_eq "a lock folder without a claim lets the next attempt write" "0" "$rc"
+    assert_eq "the lock is taken on a second try" "2" "$(grep -c try "$probe_out.lock.tries")"
     assert_eq "the failed claim leaves no lock directory" "1" "$([ -d "$probe_out.lock" ] && echo 0 || echo 1)"
 fi
 rc=0; bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$OUT" >/dev/null 2>&1 || rc=$?
