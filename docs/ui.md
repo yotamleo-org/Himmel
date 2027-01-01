@@ -194,7 +194,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
   (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
+  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/checks` (Checks: what each check
+  of Himmel gives you, whether it is on in the project the page was started in, an example, what to do when it stops you, what it
+  does not do, how to switch it off, and how often it stopped something where that is recorded. The words come from `scripts/guardrails/checks.json`; the page only reads:
+  `GET /api/checks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
   answer in plain words, and for a judge paper its open points and whole text one tap away, read from the judge rows in himmel-state. Loading
   the page first reads judge sessions changed since the last load from the T3 Code store (sub-agent
   sessions whose title starts with `judge`): yes or no, model, time, the ticket when the title or the
