@@ -883,11 +883,22 @@ A Codex-only gate drops the other one:
 { "panel": [ { "slug": "coderabbit", "drop": true } ] }
 ```
 
+**What the `codex` and `claude` rows mean in your project.** `/pr-check` ends with a
+record in `.git/cr-critic-scores.jsonl`: which model was the reader, which was the judge, and
+the commit for which both answered `none`. That record passes the shipped `codex` row, or the
+`claude` row the installer wrote, whichever models answered. Without it the merge goes through
+with the note `no finished /pr-check is recorded for commit ...`. The merge is held only where
+you asked for a review: a `codex` or `claude` row that you wrote into `critics.local.json`
+needs an answer from that family, and `CR_REQUIRE_CROSS_MODEL` needs one model that is not
+Claude. Then run `/pr-check`, merge on GitHub yourself, or start the session with
+`CR_MERGE_GATE_OK=1`. An open finding holds the merge as before. In the Himmel repository
+itself the `codex` row needs its own review.
+
 A project without Codex needs no hand edit. When `adopt.sh` installs into a project
 (`--scope project`) and finds no `codex` CLI on `PATH`, it writes this Claude-only
 overlay, which adds the `claude` row for that project, to `scripts/cr/critics.local.json`, only if the file is absent: codex stays
 listed as `best-effort` and not required, and a Claude row is the one `hard` reviewer, so
-the merge gate asks for the Claude review `/pr-check` records instead of a Codex one.
+a `/pr-check` by Claude alone is enough.
 
 ```json
 { "panel": [
