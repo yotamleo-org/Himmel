@@ -623,6 +623,17 @@ touch "$F/fail-snapshots"
 run -- true
 check "an unread image list keeps the warm machine" said "reused bx_fake1 (0 starts)"
 rm "$F/fail-snapshots"
+new_case image-expired
+echo "$saved" >"$F/snapshots"
+run -- true
+touch "$F/fail-snapshots"
+clock $((T0 + 7200))
+run -- true
+check "an unread image list and an expired machine: a plain start" bash -c '! grep "^new " "$0" | tail -n 1 | grep -q -- "--from"' "$F/calls.log"
+check "an unread image list and an expired machine: two starts" calls_are new 2
+new_case image-gone
+echo "$saved" >"$F/snapshots"
+run -- true
 echo '{"named":[]}' >"$F/snapshots"
 run -- true
 check "a list without the image drops its warm machine" said "no image $IMG"

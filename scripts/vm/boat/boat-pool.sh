@@ -279,8 +279,10 @@ use_image() {
         has="$(CLI_SECS=60 boat_cli snapshots --limit 1 --json </dev/null 2>/dev/null 9>&- |
             jq -rs --arg n "$TEST_IMAGE" 'select(length == 1 and (.[0].named | type) == "array")
                 | any(.[0].named[]; .name == $n and .status == "ready")' 2>/dev/null)"
+        now
         if [ "$has" = true ] || { [ -z "$has" ] &&
-            state_read | jq -e --arg c "$TYPE//$TEST_IMAGE${PAYLOAD:+/payload}" 'any(.sandboxes[]; .config == $c)' >/dev/null; }; then
+            state_read | jq -e --argjson now "$NOW" --arg c "$TYPE//$TEST_IMAGE${PAYLOAD:+/payload}" 'any(.sandboxes[];
+                .config == $c and .state == "warm" and (.busy != null or ($now - .last_used) < .idle_ttl))' >/dev/null; }; then
             IMAGE="$TEST_IMAGE"
         else
             log "no image $TEST_IMAGE on this Boat account, or its list cannot be read: a new machine starts plain"
