@@ -75,6 +75,15 @@ says "G2 the suites that ran at once were run again" "run again, one at a time"
 says "G2 a held red that came out green is named" "suites/test-b-reads.sh — red or a second try beside a writer, and green on its run again"
 as_sent "G2 the checkout is put back"
 
+repo flakes-again
+suite a-writes "$writes"'; : > "$E/wrote"'
+suite b-flakes 'await wrote; '"$clean"' || exit 1; if [ ! -e "$E/failed" ]; then : > "$E/failed"; exit 1; fi'
+commit
+run 3 "$GUARD"
+ended "G27 a held suite that needs a second try alone keeps the run red" 1
+row "G27 its second try is no pass" "ran 1 suites/test-b-flakes.sh"
+if grepq "$out" -F "green on its run again"; then fail "G27 it is not called green"; else pass "G27 it is not called green"; fi
+
 repo next
 suite a-writes "$writes"'; : > "$E/wrote"'
 suite b-waits 'await wrote'

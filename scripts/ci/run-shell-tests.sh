@@ -3020,7 +3020,7 @@ _guard_settle() {
       _suite_attempts
       lane_suite[0]=""
       _suite_account
-      [ -z "${_gs_was[_gs_i]}" ] || [ "$rc" -ne 0 ] || printf '[CHECKOUT] %s — red or a second try beside a writer, and green on its run again\n' "$suite"
+      [ -z "${_gs_was[_gs_i]}" ] || [ "$rc" -ne 0 ] || [ "$_attempt" -eq 2 ] || printf '[CHECKOUT] %s — red or a second try beside a writer, and green on its run again\n' "$suite"
     fi
   done
   while IFS= read -r _wrote; do
