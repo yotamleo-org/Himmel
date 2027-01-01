@@ -21,7 +21,7 @@ The test (two predeclared contrasts S-V and Q-V on the common cohort):
   score.py summarize --scores S.jsonl --cohort C.json --bank B.jsonl -> the comparison summary
 Exit 0 ok, 3 refusal.
 """
-import argparse, hashlib, json, math, os, re, sys
+import argparse, hashlib, json, math, re, sys
 
 ARMS = ("V", "S", "Q")
 CONTRASTS = (("S-V", "S", "V", True), ("Q-V", "Q", "V", True), ("S-Q", "S", "Q", False))

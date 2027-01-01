@@ -89,7 +89,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 sys.path.insert(0, HERE)
 import adjudication  # noqa: E402
-import eval_feedback  # noqa: E402
 import eval_runs  # noqa: E402
 from wilson import wilson  # noqa: E402
 
@@ -846,8 +845,8 @@ def read_manifest(outputs):
     try:
         with open(path, encoding="utf-8") as fh:
             m = json.load(fh)
-    except (OSError, ValueError):
-        raise ValueError("%s is unreadable" % path)
+    except (OSError, ValueError) as err:
+        raise ValueError("%s is unreadable" % path) from err
     if not isinstance(m, dict) or isinstance(m.get("v"), bool) or m.get("v") not in (1, 2):
         raise ValueError("%s is not a v1 or v2 run manifest" % path)
     for k, kind in (("protocol", dict), ("provenance", dict), ("cases", dict), ("inputs", dict), ("critics", list)):
@@ -1435,8 +1434,8 @@ def check_stamp(repo, rev, outputs):
     try:
         with open(os.path.join(outputs, STAMP), encoding="utf-8") as fh:
             rec = json.load(fh)
-    except (OSError, ValueError):
-        raise ValueError("%s has no readable %s: not a run.sh sweep" % (outputs, STAMP))
+    except (OSError, ValueError) as err:
+        raise ValueError("%s has no readable %s: not a run.sh sweep" % (outputs, STAMP)) from err
     if not isinstance(rec, dict) or rec.get("clean") is not True:
         raise ValueError("%s was swept from a working tree that differs from its HEAD, or other fixtures, panel or tiers, or a subset" % outputs)
     for f, want in (("cbs_hash", cbs_hash(repo, rev)), ("confighash", confighash(repo, rev))):

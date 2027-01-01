@@ -67,10 +67,13 @@ def file_sha(path):
         return hashlib.sha256(fh.read()).hexdigest()
 
 
-def case_inputs(repo, rev, cache={}):
+_CASE_INPUTS = {}
+
+
+def case_inputs(repo, rev):
     """{case id: digest of its supplied inputs (every fixtures/<id>.* file, the key's base)} at <rev>."""
-    if (repo, rev) in cache:
-        return cache[(repo, rev)]
+    if (repo, rev) in _CASE_INPUTS:
+        return _CASE_INPUTS[(repo, rev)]
     key = json.loads(score.tree_key(repo, rev))["cases"]
     pre = score.FIXTURES_REL + "/"
     blobs = {f[len(pre):]: score.tree_blob(repo, rev, f) for f in score.tree_files(repo, rev)
@@ -82,7 +85,7 @@ def case_inputs(repo, rev, cache={}):
             h.update(n.encode() + b"\0" + hashlib.sha256(blobs[n]).digest())
         h.update(json.dumps(c.get("base"), sort_keys=True).encode())
         out[cid] = h.hexdigest()
-    cache[(repo, rev)] = out
+    _CASE_INPUTS[(repo, rev)] = out
     return out
 
 

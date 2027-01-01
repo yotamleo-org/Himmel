@@ -218,8 +218,8 @@ class RealJudge:
         p = subprocess.run(argv, input=text, capture_output=True, text=True, env=env, timeout=600)
         try:
             r = json.loads(p.stdout)
-        except ValueError:
-            raise RuntimeError("no parseable judge result")
+        except ValueError as err:
+            raise RuntimeError("no parseable judge result") from err
         if "usage" in str(r.get("result", "")).lower() and r.get("is_error"):
             raise UsageRefusedInCall(float(r.get("total_cost_usd") or 0))
         line = str(r.get("result", "")).strip()

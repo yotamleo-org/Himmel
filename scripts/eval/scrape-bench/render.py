@@ -24,10 +24,10 @@ def render(rows):
         ran = [r for r in g if r["status"] in ("ok", "error")]
         n = len(ran)
 
-        def pct(k):
+        def pct(k, ran=ran, n=n):
             return "%d%%" % round(100 * sum(1 for r in ran if r.get(k)) / n) if n else "-"
 
-        def med(k):
+        def med(k, ran=ran, n=n):
             return round(statistics.median(r[k] for r in ran), 2) if n else "-"
 
         unknown = sum(1 for r in g if not r.get("credits_known", True))

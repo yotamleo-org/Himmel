@@ -33,7 +33,7 @@ it, capacity/usage-expiry/benign-probe/auth/readiness refusals end admission (FI
 while integrity, overrun, unsettled or unclassified failures stop every paid call. A killed
 answer is never replayed: its triple is excluded and its cost stays. No gate reads a score.
 """
-import argparse, hashlib, importlib.util, itertools, json, os, random, re, shutil, stat, subprocess, sys, tempfile, time
+import argparse, hashlib, importlib.util, itertools, json, os, random, shutil, stat, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", "..", ".."))
@@ -469,8 +469,8 @@ class RealLauncher:
         try:
             p = subprocess.run(cmd, input=render_prompt(question, arm if arm in "VSQ" else "V", self.arms),
                                capture_output=True, text=True, timeout=1800)
-        except subprocess.TimeoutExpired:
-            raise Killed(None, False)
+        except subprocess.TimeoutExpired as err:
+            raise Killed(None, False) from err
         finally:
             if broker:
                 broker.terminate()
@@ -658,8 +658,8 @@ def derive_s_key(source, out):
     0600, into a 0700 directory the caller owns."""
     try:
         fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
-        raise Refuse("the source does not exist or is a symlink")
+    except OSError as err:
+        raise Refuse("the source does not exist or is a symlink") from err
     with os.fdopen(fd, "rb") as f:
         st = os.fstat(f.fileno())
         if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) not in (0o600, 0o400):
@@ -671,8 +671,8 @@ def derive_s_key(source, out):
     parent = os.path.dirname(os.path.abspath(out))
     try:
         pst = os.lstat(parent)
-    except OSError:
-        raise Refuse("the output directory does not exist")
+    except OSError as err:
+        raise Refuse("the output directory does not exist") from err
     if not stat.S_ISDIR(pst.st_mode) or stat.S_IMODE(pst.st_mode) != 0o700 or pst.st_uid != os.getuid():
         raise Refuse("the output directory must be a real 0700 directory owned by the caller")
     write_private(out, value)
@@ -681,8 +681,8 @@ def derive_s_key(source, out):
 def write_private(path, data):
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    except OSError:
-        raise Refuse("the output already exists or is a symlink")
+    except OSError as err:
+        raise Refuse("the output already exists or is a symlink") from err
     try:
         os.fchmod(fd, 0o600)
         os.write(fd, data)

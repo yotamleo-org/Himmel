@@ -198,7 +198,7 @@ def export_without_bank(repo, questions, dest, rev="HEAD"):
                 tf.extractall(dest)
     except (tarfile.TarError, OSError) as e:
         p.kill()
-        raise Usage("cannot export %s for a session: %s" % (repo, e))
+        raise Usage("cannot export %s for a session: %s" % (repo, e)) from e
     if p.wait() != 0:
         raise Usage("cannot export %s for a session: git archive %s failed" % (repo, rev))
     rels = bank_rels(repo, questions)

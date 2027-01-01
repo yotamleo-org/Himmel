@@ -38,8 +38,8 @@ def parse_ts(s):
 def parse_now(s):
     try:
         return parse_ts(s)
-    except ValueError:
-        raise argparse.ArgumentTypeError("not an ISO 8601 timestamp: %r" % s)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError("not an ISO 8601 timestamp: %r" % s) from err
 
 
 def positive_int(s):

@@ -169,7 +169,7 @@ def cohort(log_dir, projects, ceiling, since, model):
     _, by_sid = po.index_transcripts(projects, since or 0)
     counts = {"launches": len(launches), "no_session_id": 0, "no_transcript": 0}
     paths = []
-    for name, rec in sorted(launches.items()):
+    for _name, rec in sorted(launches.items()):
         if not rec["sids"]:
             counts["no_session_id"] += 1
             continue

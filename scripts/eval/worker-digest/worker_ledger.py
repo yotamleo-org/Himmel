@@ -1085,7 +1085,7 @@ def _backfill(a):
         taken, left = pick.select("numbers", [first, datetime.now().date().isoformat()], records=a.projects, main_checkout=True)
     except pick.Stop as err:
         stopped = err
-    for j, session, files in sorted((f, sid, files) for sid, files, _ in taken for f in files
+    for j, session, files in sorted((f, sid, fs) for sid, fs, _ in taken for f in fs
                                     if os.path.basename(f) == sid + ".jsonl"):
         try:
             st = os.stat(j)
