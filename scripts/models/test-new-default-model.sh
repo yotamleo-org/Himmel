@@ -52,13 +52,18 @@ JS
 picks() { node "$tmp/picks.mjs" "$T"; }
 list() { bash "$T/scripts/lib/supported-models.sh" "$@"; }
 
-OPUS="$(list resolve --model opus)"
-HAIKU="$(list resolve --model haiku)"
-GPT="$(list list --current --family gpt | grep -- '-astra$')"
+NAMES="haiku sonnet opus fable"
+olds=() news=()
+for name in $NAMES; do
+  olds+=("$(list resolve --model "$name")")
+  news+=("claude-$name-9-9")
+done
+olds+=("$(list list --current --family gpt | grep -- '-astra$')")
+news+=(gpt-9.9-astra)
+NEW_OPUS=claude-opus-9-9
+NEW_HAIKU=claude-haiku-9-9
 before="$(picks)" || bad "the router gave no picks before the change"
-has "picks before the change" "$before" "$OPUS"
-has "picks before the change" "$before" "$HAIKU"
-has "picks before the change" "$before" "$GPT"
+for old in "${olds[@]}"; do has "picks before the change" "$before" ": $old"; done
 
 LIST="$T/scripts/models/supported-models.json"
 LANES="$T/scripts/lanes/lanes.json"
@@ -79,35 +84,34 @@ add_model() {
 }
 price() { printf '%s\t1\t2\t0.1\t1.25\t2\n' "$1" >> "$PRICES"; }
 
-NEW_OPUS=claude-opus-9-9
-NEW_HAIKU=claude-haiku-9-9
-NEW_GPT=gpt-9.9-astra
 cp "$LANES" "$tmp/old-lanes.json"
-add_model "$OPUS" "$NEW_OPUS" anthropic/claude-opus-9.9
-add_model "$HAIKU" "$NEW_HAIKU" anthropic/claude-haiku-9.9
-add_model "$GPT" "$NEW_GPT" openai/gpt-9.9-astra
+for i in "${!olds[@]}"; do
+  case "${news[i]}" in claude-*) slug="anthropic/${news[i]%-9-9}-9.9" ;; *) slug="openai/${news[i]}" ;; esac
+  add_model "${olds[i]}" "${news[i]}" "$slug"
+done
 
 CHECK="$ROOT/scripts/models/test-supported-models.sh"
 if out="$(bash "$CHECK" "$T" 2>&1)"; then bad "a new default without a price passes"; fi
-has "a new default without a price" "$out" "$NEW_OPUS is unpriced"
-price "$NEW_OPUS"
-price "$NEW_HAIKU"
-price "$NEW_GPT"
+for new in "${news[@]}"; do
+  has "a new default without a price" "$out" "$new is unpriced"
+  price "$new"
+done
 if out="$(bash "$CHECK" "$T" 2>&1)"; then ok; else bad "the list with the new models is refused: $out"; fi
 
 cp "$LANES" "$tmp/new-lanes.json"
 cp "$tmp/old-lanes.json" "$LANES"
 if out="$(node "$T/scripts/lanes/route.mjs" table --lint 2>&1)"; then bad "a new default on no lane passes"; fi
-has "a new default on no lane" "$out" "$NEW_OPUS"
+for name in $NAMES; do has "a new default on no lane" "$out" "claude-$name-9-9"; done
 cp "$tmp/new-lanes.json" "$LANES"
 if out="$(node "$T/scripts/lanes/route.mjs" table --lint 2>&1)"; then ok; else bad "the routing lint refuses the new models: $out"; fi
 
-is "the short name opus" "$(list resolve --model opus)" "$NEW_OPUS"
-is "the short name haiku" "$(list resolve --model haiku)" "$NEW_HAIKU"
+for name in $NAMES; do is "the short name $name" "$(list resolve --model "$name")" "claude-$name-9-9"; done
 is "the OpenRouter name of opus" "$(list resolve --model opus --provider openrouter)" anthropic/claude-opus-9.9
-is "the older Opus can still be named" "$(list resolve --model "$OPUS")" "$OPUS"
+for old in "${olds[@]}"; do is "the older model can still be named" "$(list resolve --model "$old")" "$old"; done
 
-printf '%s\n' "$before" | sed -e "s/: $OPUS\$/: $NEW_OPUS/" -e "s/: $HAIKU\$/: $NEW_HAIKU/" -e "s/: $GPT\$/: $NEW_GPT/" > "$tmp/want"
+swaps=()
+for i in "${!olds[@]}"; do swaps+=(-e "s/: ${olds[i]}\$/: ${news[i]}/"); done
+printf '%s\n' "$before" | sed "${swaps[@]}" > "$tmp/want"
 picks > "$tmp/after" || bad "the router gave no picks after the change"
 if out="$(diff "$tmp/want" "$tmp/after")"; then ok; else bad "the router does not take the new models everywhere it took the old ones: $out"; fi
 
@@ -123,6 +127,7 @@ out="$(cd "$tmp" && PATH="$tmp/bin:$PATH" CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/
   OPENROUTER_API_KEY=not-a-key OPENROUTER_NO_SEED=1 bash "$T/scripts/claude-openrouter" --print-env 2>&1)" || bad "the OpenRouter start ended red"
 has "the OpenRouter start" "$out" "ANTHROPIC_MODEL=anthropic/claude-opus-9.9"
 has "the OpenRouter start" "$out" "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-9.9"
+has "the OpenRouter start" "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-9.9"
 
 cat > "$tmp/claude" <<'SH'
 #!/usr/bin/env bash
@@ -171,6 +176,14 @@ spec.loader.exec_module(enrich)
 print(enrich.current_model(enrich.PROVIDERS["claude"]["model"]))
 PY
 is "the chat notes" "$(python3 "$tmp/notes.py" "$T/scripts/luna/enrich-chat-notes.py")" "$NEW_HAIKU"
+
+# The credit check makes a paid call, so its two helpers are stand-ins in the copied tree.
+cp "$tmp/claude" "$T/scripts/api-lane/claude-api.sh"
+printf 'process.exit(0);\n' > "$T/scripts/api-lane/grant-snapshot.mjs"
+printf 'ANTHROPIC_API_KEY=not-a-key\n' > "$tmp/key"
+rm -f "$tmp/seen"
+MODEL_SEEN="$tmp/seen" bash "$T/scripts/api-lane/measure-credit.sh" A key-a "$tmp/key" 1 "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp/credit" 2>&1
+if [ -f "$tmp/seen" ]; then is "the credit check" "$(cat "$tmp/seen")" "$NEW_HAIKU"; else bad "the credit check started no model: $(cat "$tmp/credit")"; fi
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

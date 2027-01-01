@@ -13,7 +13,9 @@ bad() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
 tmp="$(himmel_tmp_mkdir fixed-model-names-test)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-NAME='(opus|sonnet|haiku|fable|gpt|gemini|grok)-[0-9][a-z0-9.-]*'
+unnumbered="$(bash "$ROOT/scripts/lib/supported-models.sh" list | grep -- - | grep -v -- '-[0-9]' | paste -sd '|' -)"
+[ -n "$unnumbered" ] || { bad "the model list cannot be read"; exit 1; }
+NAME="(opus|sonnet|haiku|fable|gpt|gemini|grok)-[0-9][a-z0-9.-]*|$unnumbered"
 names_in() {
   git -C "$1" grep --untracked -InE "$NAME" -- scripts marketplace .claude \
     ':!*.md' ':!*.json' ':!*.jsonl' ':!*.tsv' ':!*.txt' ':!*.yml' ':!*.yaml' ':!*.html' \
@@ -50,10 +52,10 @@ done < <(LC_ALL=C comm -13 "$tmp/found" "$listed")
 
 mkdir -p "$tmp/tree/scripts/a" && git -C "$tmp/tree" init -q || exit 1
 # shellcheck disable=SC2016
-printf '# claude-opus-5-1 in a comment\nMODEL="${M:-claude-opus-5-6}"; OTHER=openai/gpt-6.2-sol\n' > "$tmp/tree/scripts/a/start"
+printf '# claude-opus-5-1 in a comment\nMODEL="${M:-claude-opus-5-6}"; OTHER=openai/gpt-6.2-sol; THIRD=deepseek-flash\n' > "$tmp/tree/scripts/a/start"
 printf 'M = "claude-opus-5-6"\n' > "$tmp/tree/scripts/a/test-start.py"
 got="$(names_in "$tmp/tree")"
-want="$(printf 'scripts/a/start\tgpt-6.2-sol\nscripts/a/start\topus-5-6')"
+want="$(printf 'scripts/a/start\tdeepseek-flash\nscripts/a/start\tgpt-6.2-sol\nscripts/a/start\topus-5-6')"
 [ "$got" = "$want" ] || bad "a planted name is not found, or a comment or a test counts: $got"
 
 [ "$fail" -eq 0 ] && echo "ok: every fixed model name has its reason"
