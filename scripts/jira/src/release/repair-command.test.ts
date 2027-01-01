@@ -45,7 +45,7 @@ function mirror(issues: Mi[], lastSync = '2026-11-02T09:00:00.000Z') {
 const done = (key: string, fixVersions: string[], resolution = 'Done'): Mi => ({ key, fixVersions, status: 'Closed', category: 'Done', resolution });
 
 function setup() {
-  declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+  declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4' });
   leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
 }
 
@@ -919,7 +919,7 @@ const requestStates = (): string[] => readRows('requests.jsonl').map((q) => `${q
 
 describe('test-version-repair apply through the release manager', () => {
   it('machine drift through rmRun and apply', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4' });
     const issues = [{ key: 'K-2', fixVersions: ['v1.1.4'] }];
     mirror(issues);
     writeJournal([{ key: 'K-2', mechanism: 'create-residual', from: [], to: ['v1.1.4'], entry: '200' }]);
@@ -942,7 +942,7 @@ describe('test-version-repair apply through the release manager', () => {
   });
 
   it('stripped RM-ruled key through rmRun is restored', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4' });
     const issues = [{ key: 'K-4', fixVersions: ['v1.1.3'] }];
     mirror(issues);
     addRuling({ ...ruling('R-R1-0001', 'K-4', 'v1.1.4'), phase: 'receipted' });
@@ -959,7 +959,7 @@ describe('test-version-repair apply through the release manager', () => {
   });
 
   it('outage: no key reaches the operator until the cap is spent', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4' });
     const issues = [{ key: 'K-2', fixVersions: ['v1.1.4'] }];
     mirror(issues);
     writeJournal([{ key: 'K-2', mechanism: 'create-residual', from: [], to: ['v1.1.4'], entry: '200' }]);
@@ -987,7 +987,7 @@ describe('test-version-repair apply through the release manager', () => {
   });
 
   it('outage: a recovery before the cap ends applied with no held entry', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4' });
     const issues = [{ key: 'K-2', fixVersions: ['v1.1.4'] }];
     mirror(issues);
     writeJournal([{ key: 'K-2', mechanism: 'create-residual', from: [], to: ['v1.1.4'], entry: '200' }]);

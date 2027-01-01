@@ -102,7 +102,7 @@ beforeEach(() => {
   writeFileSync(join(root, 'epoch'), '1\n');
   ledgerBefore = process.env.HIMMEL_ADMISSIONS_LEDGER;
   process.env.HIMMEL_ADMISSIONS_LEDGER = join(root, 'admissions-ledger.jsonl');
-  declare(ctx(), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+  declare(ctx(), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4' });
   filed();
 });
 afterEach(() => {

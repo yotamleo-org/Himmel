@@ -4,13 +4,12 @@ Audience: newcomer who has installed himmel, and contributor.
 
 himmel has no hosted UI. Three surfaces exist, all local, and each is started by a
 command you run yourself. Only the config UI can change anything on your machine. Configure switches show a dry-run and ask
-for a confirm, and a typed value is saved on request. A card drop and a Sector select on the Board
-write to Jira at once, with no confirm. The other two surfaces only display. If a user asks "the himmel UI",
+for a confirm, and a typed value is saved on request. The other two surfaces only display. If a user asks "the himmel UI",
 they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Fleet, Tool health, Cost, Health); Fleet, Tool health and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app. Its top bar has three areas: Status, Configuration (Configure, Agent setup) and Telemetry (Fleet, Tool health, Cost, Health, Judges); Fleet, Tool health and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
@@ -18,8 +17,8 @@ they almost always mean the first one.
 
 Serves on `127.0.0.1` only (loopback), behind a per-launch token. It reads the
 same data as `himmelctl report --json`. Health, Tool health, Fleet and the
-inventory only display. What can change something is on Configure and the Board's
-lanes; the table after the switches maps every action to its route. A switch shows its
+inventory only display. What can change something is on Configure;
+the table after the switches maps every action to its route. A switch shows its
 dry-run first, then, once confirmed, runs the `himmelctl` command printed under it and writes:
 
 | Switch | What it writes | Takes effect |
@@ -85,14 +84,6 @@ information rows, so they are not on the list. It takes a minute or two and stop
 (no statusline counts), and any secret value in a row is redacted before the page sees it. The result lives in the
 page only, so press run again any time to re-check. It is `POST /api/setup/verify`, handled by `verifyDoctor` in `scripts/config-ui/setup.ts`.
 
-The Board's lanes also write to Jira: dragging a card to another column
-transitions the ticket, and a card's Sector select sets its Sector field (`jira edit --sector`). Both go
-through `POST /api/roadmap/write` and the Jira CLI; a refusal leaves the card where it was.
-With `TRACKER=local` the boards read the local tracker store instead and need no Jira: cards keep
-their `LOCAL-<n>` ids, and a drop or a Sector select is written to the store through the tracker
-seam (`scripts/lib/tracker.sh`), with the same token gate, lock and audit. With `TRACKER=none`
-both pages say no tracker is configured rather than showing an empty board.
-
 In Project scope, open **Saved answers** to see **Your install answers**. These rows are read-only.
 
 Every write below is a `POST` behind the per-launch token or a login session, a same-origin check and a JSON-only body.
@@ -106,12 +97,12 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
 | Select **run the checks** under **Check this install** | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
 | Set a chat id in Configure → Project scope → Telegram groups. Log in to save, then restart the bridge. | `/api/setup/telegram-group` | `telegramGroupWrite` in `scripts/config-ui/telegram-groups.ts` |
-| Re-run the status drift check (Board, Tidy up) | `/api/board/drift-refresh` | `refreshDrift` in `scripts/config-ui/board.ts` |
+| Re-run the status drift check (no page calls it) | `/api/board/drift-refresh` | `refreshDrift` in `scripts/config-ui/board.ts` |
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
-| Board lane move, card Sector | `/api/roadmap/write` | `roadmapWriteRoute` in `scripts/config-ui/server.ts` (a local card: `localWriteRoute` in the same file, store logic in `scripts/config-ui/local-tracker.ts`) |
+| Move a ticket, set its Sector (no page calls it) | `/api/roadmap/write` | `roadmapWriteRoute` in `scripts/config-ui/server.ts` (a local card: `localWriteRoute` in the same file, store logic in `scripts/config-ui/local-tracker.ts`) |
 
 `node scripts/himmelctl/bin.js ui --help` lists the flags; [himmelctl.md](himmelctl.md) tabulates them.
 
@@ -163,8 +154,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   removed here; the always-on service saves one only after you log in at `/login`
   (set the login with `bun scripts/config-ui/server.ts --set-login <user>`), an ad-hoc `himmelctl ui` needs no login.
   Tracker includes **Every commit names a ticket**. In Project scope, use **preview** to see a dry run
-  before changing **Handover root** or **luna vault path**. The Board only
-  appears when the UI can read a tracker; the old `#/setup` route lands on `#/config`, old `#/shift`
+  before changing **Handover root** or **luna vault path**. The old
+  `#/setup` route lands on `#/config`, old `#/shift`
   links redirect to `#/status?view=live`, and old `#/report` links redirect to `#/status?view=now`), `#/health` (one verdict:
   All clear / Needs a look / Act now, under four tiles, Checks, Usage, Scheduled jobs and Search; a tile
   opens its panel, one at a time, and Checks opens by itself only when something is wrong. The Checks panel holds
@@ -178,10 +169,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   with logs in this checkout, its worktrees and the T3 Code worktrees. The filters do not affect those runs),
   `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
   approved or unapproved verdict and a suggested fix, the other harnesses listed as having no approved list,
-  and a Roles & Profiles list of the role routes and profile permissions this checkout defines), `#/board` (the one per-version page: a drift banner, a version strip, and
-  three tabs, Roadmap (the status lanes of the running version, `?v=<version>` for another or `?v=all` for every
-  one), Chains and Tidy up (status drift, sync and librarian), live from the Jira mirror, or the lanes and librarian
-  from the local tracker store; the old `#/roadmap`, `#/roadmap/<version>` and `#/kanban` routes land on it),
+  and a Roles & Profiles list of the role routes and profile permissions this checkout defines), `#/status` (the one page for work, see below; old addresses of the Board,
+  `#/board`, `#/roadmap`, `#/roadmap/<version>` and `#/kanban`, open its Breakdown with the same version and ticket),
   `#/cost` (Recorded cost shows the day's list-price total by plan
   and any gaps, adding T3 Code usage to transcript costs and skipping Claude sessions already priced there.
   Cost by phase shows how the transcript costs break down. A phase row opens to its parts, each with its
@@ -353,8 +342,8 @@ file the chief renders from its own state; the board is the Fleet page above and
   `UNCHANGED <path>`.
 - **Tracker** (`tracker.py`): release panels and a kanban by Jira version and
   theme. Run `node scripts/jira/dist/index.js mirror` first; without a mirror
-  it has nothing to show. The same view also lives live at `#/board` in the
-  config UI.
+  it has nothing to show. The Status page of the
+  config UI shows the same tickets live.
 
 Both are Linux-only chief tooling; an install without a chief does not
 have them in use.
