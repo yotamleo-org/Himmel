@@ -543,6 +543,21 @@ out_tf=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target
 if grepq "$(git -C "$tf" show HEAD:.claude/settings.json)" MINE; then fail "the repeat committed an edit made before the hook wiring failed: $out_tf"; fi
 grepq "$out_tf" "sweep them in): .*.claude/settings.json" || fail "the repeat does not name the settings (wire-fails): $out_tf"
 echo "ok: settings saved right before the hook wiring fails are named by the repeat and stay out of the install commit"
+tc="$work/trial-copy-fails"; new_trial "$tc" copy-fails
+cat > "$work/late-copy-fails/cat" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  "$tc/"*|"$base_home/"*) ;;
+  /*/settings.json) : > "$work/refused-copy-fails"; exit 1 ;;
+esac
+exec "$(command -v cat)" "\$@"
+STUB
+chmod +x "$work/late-copy-fails/cat"
+out_tc=$(PATH="$work/late-copy-fails:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tc" --commit-install 2>&1) || fail "a failed trial on a copy stopped the install: $out_tc"
+[ -e "$work/refused-copy-fails" ] || fail "fixture: no copy of the settings was read: $out_tc"
+grepq "$out_tc" "could not be tried on a copy first" || fail "the installer does not say that the trial on a copy failed: $out_tc"
+grepq "$out_tc" "left out of the install commit.* .claude/settings.json" || fail "the output does not name the settings (copy-fails): $out_tc"
+echo "ok: when the settings change cannot be tried on a copy, the installer says so, goes on and leaves the file out of the commit"
 te2="$work/trial-no-marker"; new_trial "$te2" no-marker
 mkdir -p "$te2/.git/hooks"; printf '#!/bin/sh\nmkdir -p "%s"\nexit 1\n' "$te2/.git/himmel-install-pending" > "$te2/.git/hooks/prepare-commit-msg"; chmod +x "$te2/.git/hooks/prepare-commit-msg"
 HOME="$base_home" bash "$adopt" --profile core --scope project --target "$te2" --commit-install >/dev/null 2>&1 || true

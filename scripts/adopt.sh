@@ -848,7 +848,10 @@ rewrites_settings() {
 wires_settings() {
   local new
   if [[ $DRY_RUN -eq 1 ]]; then "$@"; return; fi
-  new="$(on_settings_copy "$@" 2>/dev/null)" || new=""
+  if ! new="$(on_settings_copy "$@" 2>/dev/null)"; then
+    new=""
+    echo "  WARNING: this change to $TARGET/.claude/settings.json could not be tried on a copy first, so the file may be left out of the install commit" >&2
+  fi
   find_others_edits .claude/settings.json
   STEP_HASHED=1; STEP_EXPECTS="$new"
   "$@"
