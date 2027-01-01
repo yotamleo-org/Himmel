@@ -941,7 +941,7 @@ function runLifecycleChain(members, bash, input, sessionId, hookInput, childEnv 
     const bound = Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberTimeoutMs(), lifecycleDeadline - Date.now()));
     const memberStart = Date.now();
     const result = spawnMember(bash, member, input, bound, childEnv);
-    const changed = changedVerdict(integrity.files);
+    const changed = refuses(result) ? null : changedVerdict(integrity.files);
     if (changed) {
       denyIntegrityMismatch(member, changed.relPath, changed.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
       continue;
@@ -973,8 +973,12 @@ function refuseMember(member, integrity, ctx, st) {
   return NEXT_MEMBER;
 }
 
+function refuses(result) {
+  return result.status === 2 || isDeny(parseAnswer(result.stdout || ''));
+}
+
 function changedWhileRun(member, result, ctx, st) {
-  if (result.status === 2 || isDeny(parseAnswer(result.stdout || ''))) return undefined;
+  if (refuses(result)) return undefined;
   const changed = changedVerdict(ctx.memberFiles);
   return changed ? refuseMember(member, changed, ctx, st) : undefined;
 }
@@ -2073,8 +2077,9 @@ function main() {
   const readinessGuard = failClosedActive && path.basename(hookScript) === READINESS_GUARD;
   const keptMs = LONE_KEPT_TIMEOUT_MS.get(path.basename(hookScript));
   const bounded = readinessGuard || keptMs !== undefined;
-  const goesOn = NON_GATING_EVENTS.has(hookInput && hookInput.hook_event_name);
-  const capture = integrity.unvouched === true || bounded || goesOn;
+  const event = hookInput && hookInput.hook_event_name;
+  const answers = event === 'PreToolUse' || NON_GATING_EVENTS.has(event);
+  const capture = integrity.unvouched === true || bounded || answers;
   const loneDeadlineMs = bounded ? Math.min(loneGuardTimeoutMs(), keptMs || DEFAULT_LONE_GUARD_TIMEOUT_MS) : 0;
   const result = spawnSync(bash, hookArgs, {
     input: translated.text,
@@ -2087,7 +2092,7 @@ function main() {
   if (timedOut) killProcessGroup(result.pid);
   const readinessTimeout = readinessGuard && timedOut;
   recordHookFault(hookInput, hookScript, result);
-  const changed = result.status === 2 ? null : changedVerdict(integrity.files);
+  const changed = refuses(result) ? null : changedVerdict(integrity.files);
   if (changed) {
     denyIntegrityMismatch(hookScript, changed.relPath, changed.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
     process.exit(verdict(skipOnNonGatingEvent(hookInput, hookScript, changed) ? 0 : 2));

@@ -1044,8 +1044,11 @@ function sourcedClosure(file, root, bytes = fs.readFileSync(file)) {
 
 function fileMark(file) {
   try {
-    const st = fs.statSync(file, { bigint: true });
-    return { file, mark: `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}` };
+    const marks = [fs.lstatSync, fs.statSync].map((ask) => {
+      const st = ask(file, { bigint: true });
+      return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':');
+    });
+    return { file, mark: marks.join(' ') };
   } catch (_e) {
     return { file, mark: null };
   }
@@ -1119,7 +1122,8 @@ const GUARD_DATA_DIRS = ['scripts/harnesses', 'scripts/himmelctl/lib', 'scripts/
 const guardDataVerdicts = new Map();
 
 function verifyGuardData(sessionId, cache) {
-  if (guardDataVerdicts.has(sessionId)) return guardDataVerdicts.get(sessionId);
+  const kept = guardDataVerdicts.get(sessionId);
+  if (kept && changedFile(kept.files) === null) return kept;
   const projectDir = process.env.CLAUDE_PROJECT_DIR;
   const pins = recordPins(loadCachedRecord(sessionId, cache).record) || {};
   const rels = new Set(Object.keys(pins).filter((rel) => GUARD_DATA.test(rel)));

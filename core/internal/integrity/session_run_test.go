@@ -101,7 +101,7 @@ func TestChangeWithinARunAsTheRunner(t *testing.T) {
 		{name: "a shared file finds one more", edits: []edit{{"inner.sh", "part=3\n"}}},
 		{name: "the second check", edits: []edit{{secondCheck, "exit 0\n"}}},
 		{name: "the first check", ok: true, edits: []edit{{firstCheck, "exit 0\n"}}},
-		{name: "guard data", ok: true, edits: []edit{{sharedData, "[]\n"}}},
+		{name: "guard data", edits: []edit{{sharedData, "[]\n"}}},
 	}
 	for _, c := range trials {
 		c.dir, c.records, _ = twoChecks(t)
