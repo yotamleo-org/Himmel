@@ -101,8 +101,8 @@ test("unknown and unavailable show their message and no rows, as the board chang
 test("a failed board poll hides the stale rows with the error, and the rows return on the next good poll with no page load", async ({ page }) => {
   test.setTimeout(45_000);
   await boot(NON_MONOTONIC_QUEUE);
-  let navigations = 0;
-  page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations++; });
+  let loads = 0;
+  page.on("load", () => { loads++; });
   await page.goto(h.url);
   await expect(rows(page)).toHaveCount(4, { timeout: POLL_BUDGET });
 
@@ -119,5 +119,5 @@ test("a failed board poll hides the stale rows with the error, and the rows retu
   await recovered200;
   await expect(rows(page)).toHaveCount(4, { timeout: POLL_BUDGET });
   await expect(rows(page).first()).toHaveText(/^#7 of 12 · ACME-300/);
-  expect(navigations).toBe(1);
+  expect(loads).toBe(1);
 });

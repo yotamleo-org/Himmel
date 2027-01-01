@@ -70,10 +70,11 @@ test("drawer history: a move pushes the place it left, Back pops it", () => {
 });
 
 test("deep links: tab=trends and k=s.<worker>.<stage> round-trip through the fragment", () => {
-  const h = viewHash("tok", "chief-x", "trends", { worker: `${KP}-5-N1-x-2026-10-16`, stage: "ready" });
+  const h = viewHash("chief-x", "trends", { worker: `${KP}-5-N1-x-2026-10-16`, stage: "ready" });
   expect(parseView(h)).toEqual({ tab: "trends", k: { worker: `${KP}-5-N1-x-2026-10-16`, stage: "ready" } });
-  expect(parseView("#t=tok")).toEqual({ tab: "fleet", k: null });
-  expect(parseView("#t=tok&k=s.a.nonsense")).toEqual({ tab: "fleet", k: null });
+  expect(viewHash(null, "fleet", null)).toBe("");
+  expect(parseView("")).toEqual({ tab: "fleet", k: null });
+  expect(parseView("#k=s.a.nonsense")).toEqual({ tab: "fleet", k: null });
   expect(new URLSearchParams(h.slice(1)).get("console")).toBe("chief-x");
 });
 

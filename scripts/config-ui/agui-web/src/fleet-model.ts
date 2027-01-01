@@ -15,16 +15,12 @@ export type Row = {
   cadence?: string | null;
 };
 
-export const runHash = (token: string, run: string) => `#${new URLSearchParams({ t: token, run })}`;
-export const consoleHash = (token: string, name: string) => `#${new URLSearchParams({ t: token, console: name })}`;
+export const runHash = (run: string) => `#${new URLSearchParams({ run })}`;
+export const consoleHash = (name: string) => `#${new URLSearchParams({ console: name })}`;
 export const consoleFromHash = (hash: string): string | null => {
   const p = new URLSearchParams(hash.replace(/^#/, ""));
   return p.get("run") ? null : p.get("console");
 };
-export function fleetToken(hash: string): string | null {
-  const p = new URLSearchParams(hash.replace(/^#/, ""));
-  return p.get("t") && !p.get("run") ? p.get("t") : null;
-}
 
 export const chiefName = (r: Row) => r.console === undefined ? r.parent : r.console;
 export const isLive = (r: Row) => r.live !== false && r.state !== "wrapped" && r.lock !== "released";
@@ -42,7 +38,7 @@ export function chiefOf(r: Row, rows: Row[]): string | null {
   }
   return recorded;
 }
-export const rowHref = (token: string, r: Row) => r.run ? runHash(token, r.run) : r.cloud?.url ?? null;
+export const rowHref = (r: Row) => r.run ? runHash(r.run) : r.cloud?.url ?? null;
 export function orphanReason(r: Row, rows: Row[]): string | null {
   if (r.role === "console" || r.role === "cloud" || r.role === "interactive" || r.state === "wrapped") return null;
   const name = chiefOf(r, rows);

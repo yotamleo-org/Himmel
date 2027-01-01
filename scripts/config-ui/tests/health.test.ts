@@ -59,8 +59,8 @@ test("renderHealth with no feed and no health still renders the strip, the tiles
 test("the Trends section header links to the Fleet page's Trends tab, keeping the session token", () => {
   const plain = renderHealth(null, null);
   expect(plain).toMatch(/<h2 id="h-trends"><a href="\/agui\/#tab=trends"[^>]*>Trends<\/a><\/h2>/);
-  const authed = renderHealth(null, null, { fleetHref: "/agui/#t=abc123" });
-  expect(authed).toMatch(/<h2 id="h-trends"><a href="\/agui\/#t=abc123&amp;tab=trends"[^>]*>Trends<\/a><\/h2>/);
+  const authed = renderHealth(null, null, { fleetHref: "/agui/" });
+  expect(authed).toMatch(/<h2 id="h-trends"><a href="\/agui\/#tab=trends"[^>]*>Trends<\/a><\/h2>/);
 });
 
 test("the Trends section says whether the weekly roll-up job is off, on or unreadable, with a Configure link only when it is off", () => {

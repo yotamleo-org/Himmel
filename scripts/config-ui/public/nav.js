@@ -1,6 +1,6 @@
 // the one page list of the config UI (/) and the AG-UI pages (/agui/), so both documents draw
-// the same rail. app.js imports it as /nav.js; agui-web bundles it. The session token rides only the URL
-// fragment (#t=<token>), never a path or query, so it never reaches a request line.
+// the same rail. app.js imports it as /nav.js; agui-web bundles it. The session token rides only the
+// fragment of a printed URL (#t=<token>): no link drawn here holds it, and no path or query ever does.
 export const GROUPS = [
   { id: "project", label: "Project" },
   { id: "chief", label: "Chief" },
@@ -37,11 +37,24 @@ export const docsHref = (path) => DOCS_URL + path.replace(/^\//, "");
 
 const frag = (o) => "#" + new URLSearchParams(o).toString();
 
-export function pageHref({ here, token, id, run, view }) {
-  if (id === "fleet") return "/agui/" + frag({ t: token });
-  if (id === "run") return "/agui/" + frag({ t: token, run });
-  if (here === "console") return "#/" + id + (view ? "?view=" + view : "");
-  return "/" + frag({ t: token, page: id, ...(view ? { view } : {}) });
+export function pageHref({ here, id, run, view }) {
+  if (id === "fleet") return "/agui/";
+  if (id === "run") return "/agui/" + frag({ run });
+  return (here === "console" ? "" : "/") + "#/" + id + (view ? "?view=" + view : "");
+}
+
+/** Links hold no key, so a tab without one asks the other open tabs of these pages for theirs. */
+export function shareKey(key, take) {
+  const tabs = new BroadcastChannel("himmel.key"), until = Date.now() + 2000;
+  let asking = !key();
+  tabs.onmessage = ({ data }) => {
+    if (data === "ask") { if (key()) tabs.postMessage({ key: key() }); return; }
+    if (!asking || key() || Date.now() > until || !/^[0-9a-f]+$/.test(data?.key)) return;
+    asking = false;
+    take(data.key);
+  };
+  if (asking) tabs.postMessage("ask");
+  return () => tabs.close();
 }
 
 const decodedOrTyped = (s) => { try { return decodeURIComponent(s); } catch (_) { return s; } };
@@ -60,8 +73,8 @@ export function boardAddress(query, version) {
 
 export const shownPage = (p, { layers } = {}) => !LAYERED.includes(p.group) || !!(layers && layers[p.id]);
 
-export function navLinks({ here, token, current, run, layers }) {
-  const link = (p) => ({ ...p, href: pageHref({ here, token, id: p.id, run }), current: p.id === current });
+export function navLinks({ here, current, run, layers }) {
+  const link = (p) => ({ ...p, href: pageHref({ here, id: p.id, run }), current: p.id === current });
   const kept = current === "run" && !layers ? "fleet" : current;
   const shown = PAGES.filter((p) => shownPage(p, { layers }) || (p.id === kept && LAYERED.includes(p.group))).map(link);
   if (run) shown.splice(shown.findLastIndex((p) => p.group === "chief" || p.group === "project") + 1, 0, link({ id: "run", label: "Run", group: "chief", area: "telemetry" }));
@@ -69,10 +82,10 @@ export function navLinks({ here, token, current, run, layers }) {
 }
 
 export const railItems = (current, layers) =>
-  navLinks({ here: "console", token: "", current, run: current === "run" ? "run" : null, layers }).map((l) => l.id);
+  navLinks({ here: "console", current, run: current === "run" ? "run" : null, layers }).map((l) => l.id);
 
-export function railMarkup({ here = "console", token, current, layers, run, dots = {}, theme = "dark" }) {
-  const links = navLinks({ here, token, current, run, layers });
+export function railMarkup({ here = "console", current, layers, run, dots = {}, theme = "dark" }) {
+  const links = navLinks({ here, current, run, layers });
   const open = areaOf(current);
   const dot = (d) => (d ? `<span class="st-dot ${d.cls}" title="${d.title}"></span>` : "");
   const worst = (area) => links.filter((l) => l.area === area && dots[l.id]).map((l) => dots[l.id]).sort((x, y) => WORST_FIRST.indexOf(x.cls) - WORST_FIRST.indexOf(y.cls))[0];
@@ -103,11 +116,11 @@ const ICONS = `
 
 export const drawIcons = (svg) => { svg.innerHTML = ICONS; };
 
-export function barTools({ open, asks, panel = null, here = "console", token }) {
+export function barTools({ open, asks, panel = null, here = "console" }) {
   const n = (count) => (count == null ? "" : ` <b>${count === "?" ? "?" : Number(count)}</b>`);
   const button = (id, inner) => `<button type="button" class="w21-btn" id="${id}" aria-expanded="${panel === id}" aria-controls="w21-pop">${inner}</button>`;
   return button("w21-bell", `<svg class="w21-ic" aria-hidden="true"><use href="#bell"/></svg><span class="w21-sr">Notifications</span>${n(open || null)}`)
-    + `<a class="w21-btn${asks ? " w21-ask" : ""}" id="w21-needs" href="${pageHref({ here, token, id: "status", view: "needs" })}">Needs you${n(asks)}</a>`
+    + `<a class="w21-btn${asks ? " w21-ask" : ""}" id="w21-needs" href="${pageHref({ here, id: "status", view: "needs" })}">Needs you${n(asks)}</a>`
     + button("w21-view", "View settings");
 }
 
@@ -122,7 +135,7 @@ export function barControls({ icons, tools, pop, storage, here = "console", toke
     return { open: notes.newAsks(needs.asks, storage).length, asks: needs.asks.filter((a) => a.now !== false).length };
   };
   const draw = () => {
-    const html = barTools({ ...counts(), panel, here, token: token() });
+    const html = barTools({ ...counts(), panel, here });
     if (html === drawn) return;
     const focused = tools.contains(document.activeElement) ? document.activeElement.id : null;
     drawn = html;

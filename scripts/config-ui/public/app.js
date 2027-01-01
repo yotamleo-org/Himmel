@@ -9,7 +9,7 @@ import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
-import { STALE_LINK, applyTheme, barControls, boardAddress, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
+import { STALE_LINK, applyTheme, barControls, boardAddress, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, shareKey, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
 const plainFetch = typeof window === "undefined" ? null : window.fetch;
@@ -175,7 +175,7 @@ function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };
   const left = linksOf === currentPage.id ? $("#pages .w21-links")?.scrollLeft : undefined;
   linksOf = currentPage.id;
-  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, layers, dots, theme });
+  $("#pages").innerHTML = railMarkup({ current: currentPage.id, layers, dots, theme });
   scrollLinks($("#pages .w21-links"), left);
 }
 
@@ -219,7 +219,7 @@ function healthPage(f) {
   if (healthView.project && !projects) return probeStatus();
   const cur = projects && projects.current;
   const other = healthView.project && cur && healthView.project !== cur;
-  const fleetLink = navLinks({ here: "console", token, current: "health", layers }).find((l) => l.id === "fleet");
+  const fleetLink = navLinks({ here: "console", current: "health", layers }).find((l) => l.id === "fleet");
   const shown = other ? (otherFeed && otherFeed !== "none" ? otherFeed : null) : f;
   const view = { ...healthView, projects, project: healthView.project || cur, foreign: Boolean(other), fleetHref: fleetLink && fleetLink.href, unchecked: Boolean(other) && otherFeed === "none", chief: chiefLive(cur), himmelChief: chiefLive("himmel") };
   const legacy = shown && !other && healthView.mode !== "all" ? renderInventory(shown, state) : "";
@@ -342,6 +342,7 @@ async function loadMode() {
 loadMode();
 function repaintForToken() { loadLayers(); bar.read(); renderPages(); if (feed || currentPage.needsFeed === false) paint(); }
 if (!landing) adoptToken().then((ok) => { if (ok) repaintForToken(); });
+shareKey(() => token, (key) => { keepToken(key); location.reload(); });
 
 function loginHref() { return "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash); }
 function loginBadge() {
@@ -604,7 +605,7 @@ function toolHealthPage() {
     ...l.health.state,
     inventory: inv.data ? (inv.error ? { ...inv.data, stale: inv.error } : inv.data) : inv.error ? { state: "error", reason: inv.error } : null,
     reviewers: rv.data ? (rv.error ? { ...rv.data, stale: rv.error } : rv.data) : rv.error ? { state: "error", reason: rv.error } : undefined,
-  }, token, thUi);
+  }, thUi);
 }
 async function loadAgentSetup() {
   const gen = ++agentSetupGen;
@@ -890,11 +891,7 @@ for (const type of ["click", "auxclick"]) document.addEventListener(type, (e) =>
     if (!ok) return setStatus("This tab is not signed in, so Fleet is not available here: log in, then open Fleet again.");
     repaintForToken();
     if (type === "click") {
-      const href = link.getAttribute("href");
-      const i = href.indexOf("#");
-      const frag = new URLSearchParams(i < 0 ? "" : href.slice(i + 1));
-      frag.set("t", token);
-      location.assign((i < 0 ? href : href.slice(0, i)) + "#" + frag);
+      location.assign(link.getAttribute("href"));
     } else setStatus("Fleet is ready for this tab: open it again.");
   });
 });

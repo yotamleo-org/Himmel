@@ -176,7 +176,7 @@ user. `local-tracker.ts` reads the local ticket list through the tracker seam.
 assistant text, tool-call cards, a run strip of parallel calls over time, and
 the review panel driven by `STATE_SNAPSHOT` / `STATE_DELTA`. It reads
 `/api/agui/<run>` (one constant, `AGUI_URL` in `agui-web/src/stream.ts`) with
-the session token from `#t=<token>&run=<id>`; with no `run` it replays the
+the run from `#run=<id>` and the session token the tab keeps; with neither it replays the
 recorded fixture `agui-web/src/fixture.json`, so it previews without a server.
 
 **Who did what, and where it failed**. Every text and call
@@ -376,8 +376,9 @@ default; the rail's "Light theme" toggle is kept per browser in `localStorage`
 Plain `himmelctl ui` prints ONE URL. It opens Status once Himmel is set up for a project or
 `HANDOVER_DIR` is set, and Configure until then (`landingOf` in `server.ts`); `--agui` opens the fleet. The token
 only ever travels in the URL fragment: the console reads `#t=<token>[&page=<id>]`
-and clears it from the address bar, the AG-UI page keeps `#t=<token>`, and
-requests carry it in the `X-Himmel-Token` header. The rail's Fleet dot is the
+and the AG-UI page `#t=<token>[&run=<id>]`; both clear it from the address bar and keep it in the
+tab's `sessionStorage`, no link they draw holds it, and a tab without one asks the others (`shareKey` in `nav.js`).
+Requests carry it in the `X-Himmel-Token` header. The rail's Fleet dot is the
 census health (ok, degraded = warn, unavailable or unreachable = fail, not yet
 read = off), in the status colours; on the console it is read on load and on
 each page change, never polled, so an open console still idles out. A worker's

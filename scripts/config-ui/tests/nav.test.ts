@@ -11,21 +11,16 @@ const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
 const LAYERS = { fleet: true, toolhealth: true, cost: true };
 const BASE = "http://127.0.0.1:4242";
 
-const tokenOnlyInFragment = (href: string) => {
-  const u = new URL(href, BASE);
-  return !u.pathname.includes(TOKEN) && !u.search.includes(TOKEN);
-};
-
 test("the rail runs Project, Chief, Maintainer, System on every page, plus Run at the end of Chief when a run is open", () => {
   const rail = ["Status", "Configure", "Fleet", "Tool health", "Cost", "Health", "Judges", "Agent setup", "Docs"];
-  expect(navLinks({ here: "console", token: TOKEN, current: "config", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
-  expect(navLinks({ here: "agui", token: TOKEN, current: "fleet", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
-  expect(navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 3), "Run", ...rail.slice(3)]);
+  expect(navLinks({ here: "console", current: "config", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
+  expect(navLinks({ here: "agui", current: "fleet", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
+  expect(navLinks({ here: "agui", current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 3), "Run", ...rail.slice(3)]);
 });
 
 test("the Board is gone from the rail on every page, and its old landings open the Breakdown of Status", () => {
   for (const here of ["console", "agui"] as const) {
-    for (const p of PAGES) expect(navLinks({ here, token: TOKEN, current: p.id }).map((l) => l.label).filter((l) => /board|roadmap|kanban/i.test(l))).toEqual([]);
+    for (const p of PAGES) expect(navLinks({ here, current: p.id }).map((l) => l.label).filter((l) => /board|roadmap|kanban/i.test(l))).toEqual([]);
   }
   for (const page of ["board", "roadmap", "kanban"]) {
     expect(parseLanding(`#t=${TOKEN}&page=${page}`)).toEqual({ token: TOKEN, page: "status", q: "view=breakdown" });
@@ -33,7 +28,7 @@ test("the Board is gone from the rail on every page, and its old landings open t
 });
 
 test("Settings and Setup are gone from the rail: Configure is the one entry, page id config", () => {
-  const ids = navLinks({ here: "console", token: TOKEN, current: "config" }).map((l) => l.id);
+  const ids = navLinks({ here: "console", current: "config" }).map((l) => l.id);
   expect(ids.filter((i) => i === "config")).toHaveLength(1);
   expect(ids).not.toContain("setup");
   expect(PAGES.map((p) => p.label)).not.toContain("Settings");
@@ -51,7 +46,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardAddress: (q, v) => nav.boardAddress(q, v),
-  renderCost: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderCost: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
   STALE_LINK: "", applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: (p) => p,
@@ -133,38 +128,37 @@ test("the retired Morning report page is off the rail and its routes redirect to
 });
 
 test("from the AG-UI pages the Configure link carries the token in the fragment", () => {
-  expect(navLinks({ here: "agui", token: TOKEN, current: "fleet" }).find((l) => l.id === "config")!.href).toBe(`/#t=${TOKEN}&page=config`);
+  expect(navLinks({ here: "agui", current: "fleet" }).find((l) => l.id === "config")!.href).toBe("/#/config");
 });
 
 test("the rail ends with Docs, an external link to DOCS_URL that is never the current page and carries no token", () => {
   for (const here of ["console", "agui"] as const) {
-    const docs = navLinks({ here, token: TOKEN, current: "config" }).at(-1)!;
+    const docs = navLinks({ here, current: "config" }).at(-1)!;
     expect(docs).toMatchObject({ id: "docs", label: "Docs", href: DOCS_URL, current: false, external: true });
     expect(docs.href).not.toContain(TOKEN);
   }
 });
 
 test("exactly the current page is marked current", () => {
-  const links = navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN });
+  const links = navLinks({ here: "agui", current: "run", run: RUN });
   expect(links.filter((l) => l.current).map((l) => l.id)).toEqual(["run"]);
 });
 
-test("from the console, its own pages are in-document routes and the AG-UI pages carry the token in the fragment", () => {
-  const by = Object.fromEntries(navLinks({ here: "console", token: TOKEN, current: "config", layers: LAYERS }).map((l) => [l.id, l.href]));
+test("from the console, its own pages are in-document routes", () => {
+  const by = Object.fromEntries(navLinks({ here: "console", current: "config", layers: LAYERS }).map((l) => [l.id, l.href]));
   expect(by.config).toBe("#/config");
   expect(by.health).toBe("#/health");
-  expect(by.fleet).toBe(`/agui/#t=${TOKEN}`);
+  expect(by.fleet).toBe("/agui/");
 });
 
-test("from the AG-UI page, every link carries the token in the fragment and nowhere else", () => {
-  const links = navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS });
+test("from the AG-UI page, every link names its page and nothing else, so an address that is copied or pictured opens nothing", () => {
+  const links = navLinks({ here: "agui", current: "run", run: RUN, layers: LAYERS });
   const by = Object.fromEntries(links.map((l) => [l.id, l.href]));
-  expect(by.config).toBe(`/#t=${TOKEN}&page=config`);
-  expect(by.health).toBe(`/#t=${TOKEN}&page=health`);
-  expect(by.fleet).toBe(`/agui/#t=${TOKEN}`);
-  expect(by.run).toBe(`/agui/#t=${TOKEN}&run=${RUN}`);
-  for (const l of links) expect(tokenOnlyInFragment(l.href)).toBe(true);
-  expect(pageHref({ here: "agui", token: TOKEN, id: "health" })).toBe(by.health);
+  expect(by.config).toBe("/#/config");
+  expect(by.health).toBe("/#/health");
+  expect(by.fleet).toBe("/agui/");
+  expect(by.run).toBe(`/agui/#run=${RUN}`);
+  expect(pageHref({ here: "agui", id: "health" })).toBe(by.health);
 });
 
 test("the console reads its landing fragment: the token and the page, never an unknown page", () => {
@@ -211,7 +205,7 @@ test("himmelctl ui opens Status once a project is set up or a chief works here, 
 });
 
 const railIds = (html: string) => [...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
-const railOf = (current: string) => (nav as any).railMarkup({ token: TOKEN, current, layers: LAYERS, dots: {}, waiting: 0 }) as string;
+const railOf = (current: string) => (nav as any).railMarkup({ current, layers: LAYERS, dots: {}, waiting: 0 }) as string;
 
 test("the console rail markup holds the same child ids on Health as on Judges, and no picker", () => {
   const health = railOf("health"), judges = railOf("judges");
@@ -249,14 +243,14 @@ test("three areas hold every page, only the links of the open one show, none whe
       expect(shownOf(html)).toEqual([...(pages.length > 1 ? pages : []), "docs"]);
     }
   }
-  const run = n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS });
+  const run = n.railMarkup({ here: "agui", current: "run", run: RUN, layers: LAYERS });
   expect(shownOf(run)).toEqual(["fleet", "run", "toolhealth", "cost", "health", "judges", "docs"]);
-  for (const other of ["soaks", null]) expect(areasOf(n.railMarkup({ token: TOKEN, current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
+  for (const other of ["soaks", null]) expect(areasOf(n.railMarkup({ current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
 });
 
 test("a closed area shows the worst dot of its pages, and the open one leaves it to the links", () => {
   const dotOf = (current: string, dots: object) => {
-    const html = (nav as any).railMarkup({ token: TOKEN, current, layers: LAYERS, dots }) as string;
+    const html = (nav as any).railMarkup({ current, layers: LAYERS, dots }) as string;
     const button = html.split('data-open-area="telemetry"')[1].split("</button>")[0];
     return /class="st-dot (\w+)" title="([^"]*)"/.exec(button)?.slice(1) ?? null;
   };
@@ -277,15 +271,29 @@ test("the bar's controls show a count only once it was read, and Needs you is a 
   expect([...tools({ open: 0, asks: 0 }).matchAll(/ id="([^"]+)"/g)].map((m) => m[1])).toEqual(["w21-bell", "w21-needs", "w21-view"]);
   expect(tools({ open: 0, asks: 0, panel: "w21-view" }).match(/aria-expanded="\w+"/g)).toEqual(['aria-expanded="false"', 'aria-expanded="true"']);
   expect(tools({ open: 0, asks: 0 })).toContain('href="#/status?view=needs"');
-  const href = /id="w21-needs" href="([^"]+)"/.exec(tools({ open: 0, asks: 0, here: "agui", token: TOKEN }))![1];
-  expect(tokenOnlyInFragment(href)).toBe(true);
-  expect(parseLanding(new URL(href, BASE).hash)).toEqual({ token: TOKEN, page: "status", q: "view=needs" });
+  const href = /id="w21-needs" href="([^"]+)"/.exec(tools({ open: 0, asks: 0, here: "agui" }))![1];
+  expect(href).toBe("/#/status?view=needs");
   expect(parseLanding(`#t=${TOKEN}&page=status&view=<b>`)).toEqual({ token: TOKEN, page: "status" });
   expect(parseLanding(`#t=${TOKEN}&page=health&view=needs`)).toEqual({ token: TOKEN, page: "health" });
 });
 
 let stops: (() => void)[] = [];
 afterEach(() => { for (const f of stops) f(); stops = []; });
+
+test("a tab without a key gets it from another open tab, one that has a key or has lost it later does not", async () => {
+  const share = (nav as any).shareKey as (key: () => string, take: (k: string) => void) => () => void;
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+  const tab = (key: string) => { const t = { key, took: [] as string[] }; stops.push(share(() => t.key, (k) => { t.took.push(k); t.key = k; })); return t; };
+  const alone = tab("");
+  await settle();
+  expect(alone.took).toEqual([]);
+  const signedIn = tab(TOKEN), other = tab("b".repeat(64));
+  await settle();
+  other.key = "";
+  const fresh = tab("");
+  await settle();
+  expect([signedIn.took, other.took, fresh.took]).toEqual([[], [], [TOKEN]]);
+});
 
 test("the shared rail files are served like every other page: same headers, no token", async () => {
   const home = mkdtempSync(join(tmpdir(), "nav-home-"));

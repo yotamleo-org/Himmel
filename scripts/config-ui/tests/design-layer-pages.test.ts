@@ -33,7 +33,7 @@ test("Configure and Tool health render their main column on the .pg grid", () =>
   const setupState = { plans: {}, reviewGate: { data: { reviewers: [], env: [], overlay: "critics.local.json" } } };
   const pages: [string, string][] = [
     ["Configure", renderConfigure({ rows: [] }, { tile: null, setup: null, state: setupState, msgs: {} })],
-    ["Tool health", renderToolHealth(null, "t")],
+    ["Tool health", renderToolHealth(null)],
   ];
   for (const [name, html] of pages) {
     expect(html.startsWith('<div class="pg">'), name).toBe(true);
