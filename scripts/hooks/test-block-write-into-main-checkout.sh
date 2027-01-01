@@ -297,6 +297,10 @@ check_both "35e both streams into a name that starts with a digit denies" block 
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& 2stray.txt\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35f both streams into a quoted name in the primary denies" block \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&'$FIX/primary/stray.txt'\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35o rm of a file in the primary behind a stream copy denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm 2>&1 $FIX/primary/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35p a write into the primary right after a stream copy denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 2>&1 >$FIX/primary/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
 check_both "35g a stream copy with a space before the number allows" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& 2\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35h a stream copy in a subshell allows" allow \

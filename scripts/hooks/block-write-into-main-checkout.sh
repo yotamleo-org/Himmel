@@ -1100,10 +1100,14 @@ _bwimc_split_clauses() {
                     fi
                     ;;
                 '&')
-                    pend[np]="$clause"; np=$((np+1)); clause=""
-                    if [ "$prevact" != '>' ] && [ "$prevact" != '<' ] && [ "${_ww:$((i-_wb+1)):1}" != '>' ]; then
-                        for ((k=0; k<np; k++)); do _bwimc_split_emit "${pend[k]}"; done
-                        pend=(); np=0
+                    if [ "$prevact" = '>' ] || [ "$prevact" = '<' ]; then
+                        clause+="${c}"
+                    else
+                        pend[np]="$clause"; np=$((np+1)); clause=""
+                        if [ "${_ww:$((i-_wb+1)):1}" != '>' ]; then
+                            for ((k=0; k<np; k++)); do _bwimc_split_emit "${pend[k]}"; done
+                            pend=(); np=0
+                        fi
                     fi
                     ;;
                 ';'|"$_BWIMC_NL")
