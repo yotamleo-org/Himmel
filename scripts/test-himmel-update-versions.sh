@@ -187,7 +187,7 @@ _qmd_fork_ref() { printf '%s\n' "abcdef1234567890"; }
 EOF
 make_luna_fixture "0.4.47" "0.4.30"
 commit_scaffold
-touch -d '2020-01-01 00:00:00' "$CHECKOUT_DIR/scripts/jira/dist/index.js" 2>/dev/null || { : > "$CHECKOUT_DIR/scripts/jira/dist/index.js"; touch -d '2020-01-01 00:00:00' "$CHECKOUT_DIR/scripts/jira/dist/index.js"; }
+touch -t 202001010000 "$CHECKOUT_DIR/scripts/jira/dist/index.js" 2>/dev/null || { : > "$CHECKOUT_DIR/scripts/jira/dist/index.js"; touch -t 202001010000 "$CHECKOUT_DIR/scripts/jira/dist/index.js"; }
 hb="$TMP/NousResearch/hermes-agent.git"; mkdir -p "$hb"; git init --bare --quiet "$hb"
 hseed="$TMP/hermes-seed"; git clone --quiet "$hb" "$hseed" 2>/dev/null
 git -C "$hseed" config user.email t@t.t; git -C "$hseed" config user.name T

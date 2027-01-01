@@ -194,7 +194,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `afk-grant-denied` | monitor | `scripts/lib/afk-sudo-request` | An AFK grant ask was denied on the phone, or approved and then refused by the helper: the line names what it was for, the session and its chief, and says nothing ran. The chief gets the same line in its bridge inbox. |
 | `silent-go-merge` | monitor | `scripts/handover/chief-kit/silent-go-merge.sh` | A GO'd PR whose worker went silent was merged by the chief's script. |
 | `claude-only-clear` | silent | `scripts/cr/clear-review-marker.sh` | The review marker was cleared on the Claude-only fallback after every other review lane was out. |
-| `version-approval` | escalate | `scripts/handover/chief-kit/version-approval-alert.sh` | An out-of-version approval was signed for a ticket in the current version, for 14 days; 3 approvals are open. Blocks: nothing. Do: check you gave this approval, else revoke it |
+| `version-approval` | escalate | `scripts/handover/version-approval-alert.sh` | An out-of-version approval was signed for a ticket in the current version, for 14 days; 3 approvals are open. Blocks: nothing. Do: check you gave this approval, else revoke it |
 | `codex-reset-ready` | escalate | `scripts/telegram/codex-reset-alert.ts` | Codex weekly bank reached 100% (resets 2026-12-12T09:00:00.000Z) — ready for manual reset. Blocks: nothing. Do: trigger the Codex weekly reset |
 | `cache-health` | monitor | `scripts/eval/cache-health-cadence.sh` | The hourly prompt-cache health check crossed a threshold. |
 | `failure-review` | silent | `scripts/eval/worker-digest/failure_review.py` | The daily failure review found something in the last 24 hours. |
@@ -262,7 +262,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:grafana-DatasourceNoData` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: DatasourceNoData. |
 | `chief-status` | escalate | `docs/handover/running-a-chief.md` | A chief's status summary or merge report that needs no answer. |
 | `spec-cc` | escalate | `scripts/telegram/poller.ts` | The daily list of the core specs the chief signed. `spec-cc.sh` adds one row per signature to `consoles/spec-day.tsv` under the bridge root and sends nothing; the poller sends one message with every row signed before the last 18:00 local time, once. A page goes on request: the poller sends a file to a group only for a sha256-checked `send-file --sign --kind spec-cc` line, and only to the `spec-copy` chat; a plain `--sign` page stays in the DM, and `send-file` refuses a group chat id outright. |
-| `spec-signer` | escalate | `scripts/handover/chief-kit/spec-signer-alert.sh` | Who now signs the specs of a scope, or that the operator's signature was recorded. |
+| `spec-signer` | escalate | `scripts/handover/spec-signer-alert.sh` | Who now signs the specs of a scope, or that the operator's signature was recorded. |
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
 | `critic-floor-only` | silent | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |

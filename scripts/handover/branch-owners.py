@@ -1,31 +1,4 @@
 #!/usr/bin/env python3
-"""branch-owners.py collect --repo <path> [--background]
-branch-owners.py report  --repo <path> [--names <file>]
-
-Which local branches (and worktrees) hold work the trunk lacks, and who owns them.
-
-collect asks git, GitHub and Jira (minutes) and writes one result per repository,
-${HIMMEL_STATE_DIR:-~/.himmel/state}/branch-list/<id>.json, with its caches beside it. One run at a
-time holds <id>.lock. A run that could not read a source keeps the last complete list and records the
-source. --background starts such a run and returns, but only when the list is over 24 hours old and
-the last try over an hour. Nothing in the repository is fetched, deleted or changed.
-
-report prints the section for the next chief (seconds) and writes every name to --names. It reads that
-result and, in the handover root:
-  branch-owners.tsv           branch<TAB>owner[<TAB>date]   good at any commit, the last line counts
-  branch-teams.tsv            owner<TAB>thread id           an owner runs while one of these threads
-                                                            is in the T3 thread list and not settled
-  branch-owners-proposed.tsv  branch<TAB>owner
-It also reads the state database's branch rows: a branch whose row names a running thread is owned without a line
-in the two files above. A row changes nothing else, and with the database off, empty or unreadable nothing at all.
-With no list, or one over 26 hours old, it starts a collect in the background.
-Names file: status, ticket, branch, head, age in days, owner, uncommitted (yes|no|unread). Status is
-OWNED, PROPOSED, NO-OWNER, UNCHECKED (it has an owner, the threads were never read) or CLOSED (ticket).
-
-A pull request counts as taken back when a trunk commit reverts it by its commit or its number: any on a line
-that begins with "Reverts" or "This reverts", or anywhere in a commit titled "revert: ..." or "revert(...): ...".
-Exit: 0 ok or another run holds the lock; 3 collect could not read a source; else a failure.
-"""
 import argparse, collections, hashlib, json, os, re, shlex, socket, subprocess as sp, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -131,7 +104,6 @@ def save(path, value):
 
 
 def settings():
-    """(Jira project key, handover root) as the primary checkout of this script has them; '' for none"""
     primary = os.path.dirname(common_dir(HERE))
     out = run(['bash', '-c', '. "$1/load-dotenv.sh" && . "$1/handover-path.sh" && cd "$2" &&'
                ' load_dotenv --root "$2" JIRA_PROJECT_KEY HANDOVER_DIR && printf "%s\\n" "${JIRA_PROJECT_KEY:-}"'
@@ -148,7 +120,6 @@ def gh(repo, *args):
 
 
 def open_prs(repo):
-    """{branch: [head]} of this repository's open pull requests"""
     opened = collections.defaultdict(list)
     try:
         prs = json.loads(gh(repo, 'pr', 'list', '--state', 'open', '--limit', '1000', '--json', 'headRefName,headRefOid,isCrossRepository'))
@@ -163,7 +134,6 @@ def open_prs(repo):
 
 
 def commit_prs(repo, trunk, heads, cache, undone):
-    """(heads inside a PR merged into the trunk and not taken back, heads inside an open PR of this repository)"""
     old = load(cache)
     known = old.get('shipped', {}) if old.get('trunk') == trunk else {}
 
@@ -204,8 +174,6 @@ def origin_nwo(repo):
 
 
 def reverts(repo, main):
-    """(a test for merge commit and PR number: is it reverted on the trunk, and the revert not itself reverted?,
-    the branch heads whose merge commit or PR number is, the reverted PR numbers)"""
     nwo = origin_nwo(repo)
     pref = rf'(?i:{re.escape(nwo)})?' if nwo else ''
     name = nwo.split('/')[-1]
@@ -232,7 +200,6 @@ def reverts(repo, main):
             back[sha] = own, sure, named
 
     def void(sha, seen):
-        """a wrong yes would hide a branch, so only the exact forms take a revert back"""
         own = back[sha][0]
         return any((sha in sure or own and '#' + own[0] in sure) and not void(other, (*seen, other))
                    for other, (_, sure, _) in back.items() if other not in seen)
@@ -333,7 +300,6 @@ def landed(repo, main, heads, cache):
 
 
 def survey(repo, base, unread):
-    """(rows, notes); a row is ticket, branch, head, commit time, uncommitted, ticket closed"""
     refs = [line.split('\t', 3) for line in git(
         repo, 'for-each-ref', 'refs/heads',
         '--format=%(refname:lstrip=2)%09%(objectname)%09%(committerdate:unix)%09%(contents:subject)').split('\n') if line.count('\t') > 2]
@@ -484,7 +450,6 @@ def stamp(epoch):
 
 
 def running_threads(base, missing, show):
-    """ids of the threads that are not settled, of the last good reading if this one fails; None if there never was one"""
     seen = load(base + '-threads.json')
     try:
         default = 'bash ' + shlex.quote(os.path.join(HERE, '..', 't3', 'thread-list.sh'))
@@ -497,7 +462,6 @@ def running_threads(base, missing, show):
 
 
 def row_holders(repo):
-    """{branch: holder} of this checkout's branch rows; {} when the database is off, empty or unreadable"""
     try:
         tool = os.path.join(HERE, '..', 'state', 'tree-rows.mjs')
         here = socket.gethostname(), common_dir(repo)
@@ -509,7 +473,6 @@ def row_holders(repo):
 
 
 def with_owners(repo, rows, base, missing, show):
-    """(handover root, the rows of the names file)"""
     owners, teams, proposed, root = {}, collections.defaultdict(set), {}, ''
     try:
         root = settings()[1]

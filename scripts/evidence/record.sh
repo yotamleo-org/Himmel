@@ -619,7 +619,7 @@ if [ "$plat" = darwin ]; then
         sandbox=none
     fi
     inner="cd $(printf '%q' "$run/work") && exec $(printf '%q' "$GUEST_BASH") $(printf '%q' "$run/ev/driver.sh")"
-    guest_env=("HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=en_US.UTF-8 TERM=xterm-256color
+    guest_env=("HOME=$run/home" HIMMEL_POLICY_FOLLOWS_HOME=1 "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=en_US.UTF-8 TERM=xterm-256color
         "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_REPO=$run/work")
     if [ "$no_sandbox" -eq 0 ]; then
         rec_cmd=("$SANDBOX_EXEC" -f "$(darwin_profile)" -D "RUN=$run" /usr/bin/env -i "${guest_env[@]}" "$GUEST_BASH" -c "$inner")
@@ -642,6 +642,7 @@ elif [ "$no_sandbox" -eq 0 ]; then
         --setenv PATH "$guest_path" --setenv LANG C.UTF-8 --setenv TERM xterm-256color
         --setenv COLUMNS "$cols" --setenv LINES "$rows" --setenv HOME /home/evidence --setenv USER evidence --setenv LOGNAME evidence # leak-allow: home-path | env-literal-ok: fixed guest home
         --setenv TMPDIR /tmp
+        --setenv HIMMEL_POLICY_FOLLOWS_HOME 1
         --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
     )
     inner="stty cols $cols rows $rows; exec bash /run/evidence/driver.sh"
@@ -650,7 +651,7 @@ elif [ "$no_sandbox" -eq 0 ]; then
 else
     [ -z "$bun_bin" ] || guest_path="$(dirname "$bun_bin"):$guest_path"
     inner="cd $(printf '%q' "$run/work") && stty cols $cols rows $rows; exec bash $(printf '%q' "$run/ev/driver.sh")"
-    cmd_str="$(printf '%q ' /usr/bin/env -i "HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=C.UTF-8 TERM=xterm-256color \
+    cmd_str="$(printf '%q ' /usr/bin/env -i "HOME=$run/home" HIMMEL_POLICY_FOLLOWS_HOME=1 "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=C.UTF-8 TERM=xterm-256color \
         "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
     wrap=()
     sandbox=none

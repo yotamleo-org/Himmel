@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic tests for fold-chat-history (stdlib unittest).
-
-Run: python scripts/luna/test-fold-chat-history.py
-"""
 import importlib.util
 import json
 import re
@@ -21,11 +17,6 @@ _spec.loader.exec_module(fch)
 
 def chain(*msgs, conv_id="conv-1", title="Test chat", create_time=1755500000.0,
           update_time=None, model="gpt-5"):
-    """Build a raw conversation dict whose mapping is a linear chain of msgs.
-
-    Each msg: dict(role=..., ctype=..., parts=[...], hidden=False).
-    Returns the raw conversation dict (as in conversations-*.json).
-    """
     mapping = {"root": {"id": "root", "message": None, "parent": None, "children": []}}
     prev = "root"
     for i, m in enumerate(msgs):
@@ -161,7 +152,6 @@ class TestParseChatgpt(unittest.TestCase):
 
 def gemini_chat(title="Test chat", updated_at="2026-06-20T17:48:45.000Z",
                  turns=(("user", "hi"), ("assistant", "hello"))):
-    """Build a raw Gemini AI-Toolbox chat dict (one file under conversations/)."""
     raw = {
         "exported_at": "2026-07-10T17:31:44.585Z",
         "conversation": [{"role": r, "content": c} for r, c in turns],
@@ -871,7 +861,6 @@ TG_HTML = """<!DOCTYPE html>
 
 
 def _tg_export(td, html=None):
-    """Build a Telegram export dir: messages.html + the referenced full-res photo."""
     ed = Path(td) / "export"
     ed.mkdir()
     (ed / "messages.html").write_text(html or TG_HTML, encoding="utf-8")
@@ -1063,9 +1052,6 @@ class TestCliTelegram(unittest.TestCase):
 
 
 class TestTelegramRobustness(unittest.TestCase):
-    """CR-fix regressions: natural page order, group-scoped
-    assets, and no-clobber on a partial re-export."""
-
     def test_page_key_natural_order(self):
         k = fch._tg_page_key
         self.assertEqual(k(Path("messages.html")), 1)

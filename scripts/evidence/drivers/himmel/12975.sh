@@ -20,7 +20,7 @@ git remote add origin "$PWD/.git/origin"
 git push -q origin main
 mkdir -p scripts/ci scripts/cr scripts/lib scripts/hooks scripts/guardrails src
 cp "$src/cr/"{clear-review-marker.sh,anchor-handoff.sh,review-round.sh,ledger-amend-auth.js,blast-scope.cjs} scripts/cr/
-cp "$src/lib/"{pr-head-reviewed.sh,chokepoint-seam-guard.sh,shared-branch-lock.sh,review-default-base.sh,timeout-bin.sh} scripts/lib/
+cp "$src/lib/"{pr-head-reviewed.sh,chokepoint-seam-guard.sh,shared-branch-lock.sh,prim.sh,review-default-base.sh,timeout-bin.sh} scripts/lib/
 cp "$src/guardrails/lib.sh" scripts/guardrails/
 printf '%s\n' '#!/bin/sh' 'exit 0' > bin/gh
 chmod +x bin/gh

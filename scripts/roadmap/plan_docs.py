@@ -1,20 +1,4 @@
 #!/usr/bin/env python3
-"""plan_docs.py — turn the roadmap plan dir into one
-markdown doc per ticket / version / theme / epic, for a qmd collection, and
-compute the change fingerprint plan-index.sh gates a rebuild on.
-
-Read-only against the plan dir and every --watch path; writes only --docs.
-
-  plan_docs.py --plan-dir D --emit-fp [--watch P]...
-  plan_docs.py --plan-dir D --docs OUT [--graph FILE] [--watch P]...
-
---graph also writes a deterministic graphify node_link graph.json (no LLM, no
-egress): ticket nodes with typed edges inversion (version), intheme, inepic,
-servesgoal to their version/theme/epic/goal nodes.
-
-Inputs: stage1/C<NN>.tsv (theme, epic, goals), stage1/C<NN>.explain.tsv (plain
-text), stage3/placement.tsv (version, layer, rank, reason; the placed set).
-"""
 import argparse
 import csv
 import hashlib
@@ -182,10 +166,10 @@ def build(plan, docs, watches=(), graph=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--plan-dir", required=True)
-    ap.add_argument("--docs")
+    ap.add_argument("--docs", help="folder the docs are written to; required unless --emit-fp is given")
     ap.add_argument("--graph")
     ap.add_argument("--watch", action="append", default=[])
-    ap.add_argument("--emit-fp", action="store_true")
+    ap.add_argument("--emit-fp", action="store_true", help="print the change fingerprint and write nothing")
     a = ap.parse_args()
     if a.emit_fp:
         print(fingerprint(a.plan_dir, a.watch))

@@ -50,6 +50,10 @@ while [ "$i" -lt "${#names[@]}" ]; do
     i=$((i+1))
 done
 
+echo "== the long GitHub App installation token =="
+check "a long ghs_ token matches gh" 10 "shape=gh precision=high" < <(printf 'before %s after\n' "ghs""_$(rep a_b.c- 20)eeee")
+check "the ghs_ prefix alone is clean" 0 "" < <(printf 'the ghs_ prefix of an app, see ghs_installation_notes.for-every-worker\n')
+
 echo "== every shared fixture row: redact_check flags a row that redact() changes and passes one it keeps =="
 TAB=$(printf '\t')
 FIXTURES="$REPO_ROOT/scripts/lib/redact-flag-fixtures.tsv"

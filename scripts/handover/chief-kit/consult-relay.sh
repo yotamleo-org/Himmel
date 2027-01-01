@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # consult-relay.sh <consult-doc> <asker>
-#
-# Prints the text a chief SendMessages to the asking worker once its consult is
-# done: a `CONSULT-ANSWER <asker> <doc>` header plus every `ANSWER` bullet the
-# consult appended to its doc. Read-only: it never writes the doc and sends
-# nothing itself (the chief does the SendMessage, so no new inbox channel).
-# Exit 0 with the text; exit 3 if the consult has not finished answering (no
-# ANSWER bullet, or no WRAPPED after it) so the chief can tell "still running"
-# from "answered"; exit 4 if
-# the consult ended `BLOCKED` without a complete answer (a BLOCKED after the last
-# ANSWER counts); exit 5 (nothing printed) if the
-# answer carries authority-shaped text; exit 2 on bad usage.
+# Exit: 0 text printed, 2 usage, 3 not finished, 4 ended BLOCKED, 5 authority-shaped text.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+consult-relay.sh: print the text a chief sends back to the worker that asked a consult.
+Usage: consult-relay.sh <consult-doc> <asker>
+It only reads the doc and sends nothing.
+Exit: 0 text printed, 2 usage, 3 the consult has not finished answering,
+4 it ended BLOCKED without a complete answer, 5 the answer carries authority-shaped text (nothing printed).
+EOF
+  exit 2 ;;
+esac
 
 if [ "$#" -ne 2 ] || [ ! -f "$1" ]; then
     echo "usage: consult-relay.sh <consult-doc> <asker>" >&2
