@@ -1107,10 +1107,10 @@ function jsonBlockReason(output) {
     : output.hookSpecificOutput && output.hookSpecificOutput.permissionDecisionReason);
 }
 
-function relayDeny(output, stdout, stderr, crashed) {
+function relayDeny(output, stdout, stderr, unread) {
   const blockReason = jsonBlockReason(output);
   if (typeof blockReason === 'string' && blockReason.trim()
-    && (!stderr.trim() || (crashed && !stderr.includes(blockReason.trim())))) {
+    && (!stderr.trim() || (unread && !stderr.includes(blockReason.trim())))) {
     process.stderr.write(`${blockReason}\n`);
   }
   process.stdout.write(stdout);
@@ -1128,9 +1128,9 @@ function collectMemberOutput(result, basename, stdout, stderr, st, run) {
     run.outcome = 'deny';
     run.reason = 'RULE';
     const said = typeof blockReason === 'string' ? blockReason : '';
-    const crashed = result.status !== 0 && result.status !== 2;
-    run.denyLine = denyLine(stderr.trim() && !(crashed && said.trim()) ? stderr : said);
-    return relayDeny(answer, stdout, stderr, crashed);
+    const unread = !output || (result.status !== 0 && result.status !== 2);
+    run.denyLine = denyLine(stderr.trim() && !(unread && said.trim()) ? stderr : said);
+    return relayDeny(answer, stdout, stderr, unread);
   }
   if (status === 0 && output) {
     st.emitters.push({ source: basename, output, raw: stdout });
