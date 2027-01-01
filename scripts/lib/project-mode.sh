@@ -157,7 +157,12 @@ project_mode_id_required() {
         return 0
     fi
     t=$(project_mode_tracker) || return 2
-    if [ "$t" = none ]; then printf '0\n'; else printf '1\n'; fi
+    if [ "$t" = none ]; then printf '0\n'; return 0; fi
+    if [ -z "${TRACKER:-}${JIRA_PROJECT_KEY:-}${TICKET_ID_PATTERN:-}" ] && ! git config --get himmel.tracker >/dev/null 2>&1; then
+        printf '0\n'
+        return 0
+    fi
+    printf '1\n'
 }
 
 project_mode_phases() {

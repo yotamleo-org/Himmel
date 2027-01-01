@@ -56,7 +56,7 @@ const confOf = (o: SetupOpts) => readConfLayers({ HOME: o.home, HIMMEL_CONFIG_DI
 function commitRules(o: SetupOpts) {
   const kv = confOf(o);
   const teamMode = ["on", "1", "true"].includes((kv.HIMMEL_TRACKER_TEAM_MODE ?? "").trim().toLowerCase()) ? "on" : "off";
-  return { tracker: kv.TRACKER ?? null, ticketIdRequired: kv.TICKET_ID_REQUIRED === "1" ? true : kv.TICKET_ID_REQUIRED === "0" ? false : null, teamMode };
+  return { tracker: kv.TRACKER ?? null, ticketIdRequired: kv.TICKET_ID_REQUIRED === "1" ? true : kv.TICKET_ID_REQUIRED === "0" || !(kv.TRACKER || kv.JIRA_PROJECT_KEY || kv.TICKET_ID_PATTERN) ? false : null, teamMode };
 }
 
 function choices(o: SetupOpts) {

@@ -261,9 +261,9 @@ framework stubs with no config to run. Ticket discipline itself is default-on.
 
 Two things to know once they are placed:
 
-- **Ticket discipline is on by default.** The commit-msg gate enforces
-  conventional-commit *shape* always, and a ticket reference unless you opt
-  out. The pattern comes from `TICKET_ID_PATTERN` if set, else
+- **Ticket discipline starts with your ticket system.** The commit-msg gate
+  enforces conventional-commit *shape* always, and a ticket reference once you
+  chose a tracker, a Jira key or an own pattern. The pattern comes from `TICKET_ID_PATTERN` if set, else
   `JIRA_PROJECT_KEY` (`PROJECT-123`), else himmel's own `#N` enumeration
   (`#123`). That enumeration *is* the ticket system for a repo without Jira,
   not a relaxed fallback, and `/handover new-epic` / `/handover new-task`

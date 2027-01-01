@@ -34,7 +34,7 @@ starter install can show are in [Checking the install](#checking-the-install).
 
 | What you see | Why | The fix |
 | --- | --- | --- |
-| `COMMIT REJECTED: no ticket reference matched:` | Every commit message needs a ticket reference by default. The pattern printed right after the message is the one in force. On a starter install it is `#` and a number, such as `#1`; your own pattern, a Jira project key or a tracker prefix changes it. | Add a reference that matches the printed pattern, for example `git commit -m "feat: add hello #1"`. To drop the rule for every project on this machine, run `himmelctl config set commit.tracker none`. |
+| `COMMIT REJECTED: no ticket reference matched:` | A ticket system is chosen on this machine or in this project, so every commit message needs a ticket reference. The pattern printed right after the message is the one in force. For the local list it is `#` and a number, such as `#1`; your own pattern, a Jira project key or a tracker prefix changes it. | Add a reference that matches the printed pattern, for example `git commit -m "feat: add hello #1"`. To drop the rule for every project on this machine, run `himmelctl config set commit.tracker none`. |
 | `COMMIT REJECTED: message does not match conventional commit format.` | Commit messages follow the conventional format `type(scope): message`, with a type such as `feat`, `fix`, `docs` or `chore`. | Reword the message, for example `git commit -m "docs: explain the setup #1"`. The refusal lists every type it accepts. |
 
 ## Checking the install

@@ -71,7 +71,7 @@ Only if this project has a vault:
 Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
     git switch -c chore/install-himmel
     git add -A
-    git commit -m "chore: install himmel #1"
+    git commit -m "chore: install himmel"
 No remote: finish with the next two lines. With a remote: push the branch and open a pull request instead; I merge it myself in the browser.
     git switch main
     git merge --ff-only chore/install-himmel
@@ -228,17 +228,15 @@ fast-forward either way:
 ```bash
 git switch -c chore/install-himmel
 git add -A
-# the commit-msg gate wants a ticket reference
-git commit -m "chore: install himmel #1"
+git commit -m "chore: install himmel"
 git switch main
 git merge --ff-only chore/install-himmel
 ```
 
-Where those plain hooks run, the commit-msg gate rejects a message with no
-ticket reference. When
-`JIRA_PROJECT_KEY` is unset it accepts `#<number>` (or `LOCAL-<number>`), as
-above. On a repository with no ticket convention, switch the requirement off with
-`TICKET_ID_REQUIRED=0 git commit …` (or set it in `~/.himmel/himmel.conf`, which applies to every project on this machine). On a repository with a branch-protected
+Where those plain hooks run, the commit-msg gate checks the form of the message,
+such as `feat: add a page`. It asks for a ticket only after you chose a ticket
+system: with a Jira key it wants `<KEY>-<number>`, with the local list
+`#<number>` (or `LOCAL-<number>`). On a repository with a branch-protected
 default branch, push the branch and merge it through a PR instead of the
 fast-forward. If the project has an `origin`, the worktree helper cuts new
 worktrees from `origin/main`, so the install commit must reach it first, and
@@ -419,7 +417,7 @@ deal, and every guard has an off switch (see
 | Axis | Choice | What lands | What it requires | What it costs |
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
-| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. A starter install also sets up qmd search with small local models: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181; `--without-search` leaves it out. Opt-in on top: the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`; qmd search needs `bun`, which a starter install brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. A starter install also sets up qmd search with small local models: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181; `--without-search` leaves it out. Opt-in on top: the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`; qmd search needs `bun`, which a starter install brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master`, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
 | | `operator` / `custom` | `all` (57 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
@@ -479,11 +477,10 @@ himmel's gates encode himmel's own conventions. Six of them will not fit your
 repo unchanged. Each is *what it assumes → how to change it → how to turn it
 off*.
 
-**1. Ticket IDs in commit messages.** `check-commit-msg.sh` requires every
-commit subject to reference a ticket. It assumes a Jira-style key: with
-`JIRA_PROJECT_KEY` set, the pattern is `<KEY>-<number>`; with no key set it
-falls back to `#<number>`, which is a GitHub issue reference and probably
-already right for you. To use your own convention, set `TICKET_ID_PATTERN` to an
+**1. Ticket IDs in commit messages.** Once you chose a ticket system,
+`check-commit-msg.sh` requires every commit subject to reference a ticket. With
+`JIRA_PROJECT_KEY` set, the pattern is `<KEY>-<number>`; with `TRACKER=local` it
+is `#<number>`. With nothing chosen it asks for none. To use your own convention, set `TICKET_ID_PATTERN` to an
 extended-regex. To switch it off entirely, set `TICKET_ID_REQUIRED=0`. The
 conventional-commit shape is still enforced, only the ticket reference is
 dropped.

@@ -42,9 +42,9 @@ script or git call, so you can run any of them yourself too.
    worktree path; the script does not move a running session, so restart
    `claude` inside that path.
 2. **Edit and commit** in the worktree. The `commit-msg` hook wants a
-   conventional subject, `type: message`, and a ticket reference: `#<number>`
-   unless `JIRA_PROJECT_KEY` is set. `TICKET_ID_REQUIRED=0` or `TICKET_ID_PATTERN`
-   changes that ([how](setup/install.md#adapting-himmel-to-a-repo-that-is-not-himmel)).
+   conventional subject, `type: message`, and, once you chose a ticket system, a
+   ticket reference: your Jira key with a number, or `#<number>` for the local
+   list. `TICKET_ID_REQUIRED=0` or `TICKET_ID_PATTERN` changes that ([how](setup/install.md#adapting-himmel-to-a-repo-that-is-not-himmel)).
 3. **Push** with `git push -u origin <branch>`. The `pre-push` hook refuses a
    push to the default branch and a force-push.
 4. **Open the PR** with `gh pr create`, or in your Git host's web UI (GitHub
@@ -184,7 +184,7 @@ for a feature change.
 
 ## 4. Commit
 
-Use a conventional commit message with a ticket reference (see
+Use a conventional commit message, with a ticket reference if you chose a ticket system (see
 [contributing](contributing.md)):
 
 ```

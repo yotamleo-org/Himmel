@@ -112,15 +112,13 @@ Then the project:
 
 ```bash
 mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
-git commit --allow-empty -m "chore: initial commit #1"
+git commit --allow-empty -m "chore: initial commit"
 pwd
 ```
 
 You should see: `pwd` prints the full path of `~/try-himmel`, the project
 you are about to protect. The installer acts on the folder you run it from,
-so a wrong folder here is a wrong install. The commit is made before any himmel hook
-exists; it still carries a ticket reference (`#1`), as every later commit
-must. Use your own repository instead if you prefer, but it needs at least one
+so a wrong folder here is a wrong install. Use your own repository instead if you prefer, but it needs at least one
 commit and a clean `git status`. No remote is needed.
 
 ### 4. Download himmel next to your projects
@@ -216,14 +214,14 @@ fast-forward. The commit hook also needs gitleaks (step 1):
 ```bash
 git switch -c chore/install-himmel
 git add -A
-git commit -m "chore: install himmel #1"
+git commit -m "chore: install himmel"
 git switch main
 git merge --ff-only chore/install-himmel
 ```
 
-Where the plain git hooks run, the commit-msg gate wants a ticket reference in
-every message (`COMMIT REJECTED: no ticket reference matched`). With no
-`JIRA_PROJECT_KEY` set, `#<number>` satisfies it (as above). On a repo whose `main` is branch-protected, push the branch and
+Where the plain git hooks run, the commit-msg gate wants a type in front of every
+message, such as `feat:`. It asks for a ticket only after you chose a ticket
+system. On a repo whose `main` is branch-protected, push the branch and
 merge it through a PR instead; if your default branch has another name, use it
 in place of `main`. If the repo has an `origin`, push `chore/install-himmel`
 and merge it through a PR before step 9, because the worktree is cut from
@@ -232,7 +230,7 @@ one commit on `main` itself, with `adopt.sh --commit-install`; either way the
 install is in `main`'s history before step 9.)
 
 You should see: `git log --oneline -1` on `main` shows
-`chore: install himmel #1`, and `git status` is clean.
+`chore: install himmel`, and `git status` is clean.
 
 The path of your himmel download (the status line and `HIMMEL_REPO`) is written
 to `.claude/settings.local.json`, which the install lists in `.git/info/exclude`. The
@@ -313,7 +311,7 @@ terminal in the worktree from step 9:
 
 ```bash
 git add hello.txt
-git commit -m "feat: add a greeting #2"
+git commit -m "feat: add a greeting"
 ```
 
 The spare project has no remote, so stop here and go back to step 10 to undo.
@@ -335,10 +333,10 @@ install copies only `scripts/worktree.sh`.
 Commit and push:
 
 ```bash
-git add -A && git commit -m "feat: my change #2" && git push -u origin feat/my-thing
+git add -A && git commit -m "feat: my change" && git push -u origin feat/my-thing
 ```
 
-The conventional-commit gate fires at commit (the `#2` is the ticket reference it wants, see
+The conventional-commit gate fires at commit (it wants the `feat:` in front, see
 step 8). The pre-push hook lets this branch push through; it refuses a default-branch push.
 
 In Claude Code, review the branch against `origin/<base>`:

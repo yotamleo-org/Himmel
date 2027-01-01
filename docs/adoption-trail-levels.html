@@ -368,7 +368,7 @@ next: commit these files on a branch</code></pre></div>
           <ul>
             <li><code>git status</code> is clean. A same-named file in <code>scripts/</code> is backed up before it is replaced, and left alone if the backup fails; a clean tree also shows you exactly what changed.</li>
             <li>You accept that your project <code>statusLine</code> is replaced; the old one is backed up.</li>
-            <li>You know that from now on commits and pushes to main are refused, and a commit message needs a type such as <code>feat:</code> and a ticket reference such as <code>#1</code>.</li>
+            <li>You know that from now on commits and pushes to main are refused, and a commit message needs a type such as <code>feat:</code>. It needs a ticket only after you chose a ticket system.</li>
           </ul>
         </div>
         <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>node ~/himmel/scripts/himmelctl/bin.js install --scope project</code></pre></div>
@@ -390,7 +390,7 @@ installed:
 …
     bash scripts/worktree.sh feat/&lt;scope&gt;   # create the worktree</code></pre></div>
         <p>The refusal names the command that fixes it, and that command is in your project now. Leave Claude with <code>/exit</code>. git refuses a commit on main the same way:</p>
-        <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>git commit --allow-empty -m "chore: try main #1"</code></pre></div>
+        <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>git commit --allow-empty -m "chore: try main"</code></pre></div>
         <div class="io out"><span class="lab">Real output</span><pre><code>ERROR: Committing directly on 'main' is not allowed.</code></pre></div>
         <p class="ok"><span><b>Success:</b> the refusal appears and <code>hello.txt</code> does not exist.</span></p>
       </div></li>
@@ -410,14 +410,14 @@ installed:
         <div class="io out"><span class="lab">Real output</span><pre><code>WARN new-worktree: uniqueness-vs-merged-PR check skipped (forge unreachable)
 WARN new-worktree: no 'origin' remote - branching from local 'main'
 OK new-worktree: feat/try-himmel → …/himmel-trial/.claude/worktrees/feat+try-himmel (log: …)</code></pre></div>
-        <p>Both warnings are normal for a project with no remote. Start <code>claude</code> inside the printed path and ask for <code>hello.txt</code> again; Claude Code asks your permission, as it always does for an edit. Then commit it. The commit rule wants a ticket reference:</p>
+        <p>Both warnings are normal for a project with no remote. Start <code>claude</code> inside the printed path and ask for <code>hello.txt</code> again; Claude Code asks your permission, as it always does for an edit. Then commit it. The commit rule wants a type in front:</p>
         <div class="io cmd"><span class="lab">Run inside the worktree</span><pre><code><span class="p">$ </span>git add hello.txt
+<span class="p">$ </span>git commit -m "add hello"
 <span class="p">$ </span>git commit -m "feat: add hello"
-<span class="p">$ </span>git commit -m "feat: add hello #1"
 <span class="p">$ </span>git log --oneline -1</code></pre></div>
-        <div class="io out"><span class="lab">Real output</span><pre><code>COMMIT REJECTED: no ticket reference matched: (^|[^0-9A-Za-z_])(#|LOCAL-)[0-9]+([^0-9A-Za-z_]|$)
+        <div class="io out"><span class="lab">Real output</span><pre><code>COMMIT REJECTED: message does not match conventional commit format.
 …
-66493de feat: add hello #1</code></pre></div>
+66493de feat: add hello</code></pre></div>
         <p class="ok"><span><b>Success:</b> the second commit goes through, and <code>ls scripts/hooks</code> in the worktree lists himmel's hooks, so the guardrails came with you.</span></p>
       </div></li>
       <li class="step"><div>

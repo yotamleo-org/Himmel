@@ -44,13 +44,20 @@ expect_rc() {
   fi
 }
 
-expect_rc "default ON rejects a ticketless message (adopter defaults)" 1 "chore: no ticket id here"
-expect_rc "default ON accepts #N" 0 "chore: [#12] wire the thing"
-expect_rc "default ON rejects #N inside a longer token (CSS colour)" 1 \
-  "chore: use #123abc for the border"
-expect_rc "default ON accepts a bracketed #N" 0 "chore: [#12] wire the thing"
-expect_rc "default ON accepts a trailing-colon #N" 0 "chore: #12: wire the thing"
-expect_rc "default ON accepts a bare #N at end of subject" 0 "chore: wire the thing #12"
+expect_rc "nothing chosen: a message without a ticket passes" 0 "chore: no ticket id here"
+expect_rc "nothing chosen: the shape is still checked" 1 "no type here"
+expect_rc "the local list rejects a message without a ticket" 1 "chore: no ticket id here" TRACKER=local
+expect_rc "a Jira key rejects a message without a ticket" 1 "chore: no ticket id here" JIRA_PROJECT_KEY=ACME
+expect_rc "an own pattern rejects a message without a ticket" 1 "chore: no ticket id here" 'TICKET_ID_PATTERN=X-[0-9]+'
+git -C "$R" config himmel.tracker local
+expect_rc "the local list in the project's git config rejects a message without a ticket" 1 "chore: no ticket id here"
+git -C "$R" config --unset himmel.tracker
+expect_rc "the local list accepts #N" 0 "chore: [#12] wire the thing" TRACKER=local
+expect_rc "the local list rejects #N inside a longer token (CSS colour)" 1 \
+  "chore: use #123abc for the border" TRACKER=local
+expect_rc "the local list accepts a bracketed #N" 0 "chore: [#12] wire the thing" TRACKER=local
+expect_rc "the local list accepts a trailing-colon #N" 0 "chore: #12: wire the thing" TRACKER=local
+expect_rc "the local list accepts a bare #N at end of subject" 0 "chore: wire the thing #12" TRACKER=local
 expect_rc "Jira posture does not accept bare #N" 1 "chore: [#12] wire the thing" \
   JIRA_PROJECT_KEY=ACME
 expect_rc "Jira posture accepts PROJECT-N without TICKET_ID_REQUIRED" 0 \
@@ -163,7 +170,7 @@ printf 'TICKET_ID_REQUIRED=1\nJIRA_PROJECT_KEY=CONFKEY\n' > "$CFG/himmel.conf"
 expect_rc "redirected himmel.conf is the config the hook reads (accepts its key)" 0 "docs: CONFKEY-9 update docs"
 expect_rc "redirected himmel.conf is the config the hook reads (rejects another key)" 1 "docs: ACME-9 update docs"
 rm -f "$CFG/himmel.conf"
-expect_rc "without a himmel.conf the default #N posture applies" 0 "docs: [#9] update docs"
+expect_rc "without a himmel.conf nothing is chosen and no ticket is asked" 0 "docs: update docs"
 
 expect_warn() {
   local name="$1" want_rc="$2" want_warn="$3" message="$4"
@@ -389,8 +396,10 @@ expect_rel() {
   printf '  FAIL  %s (rc=%s, want %s, output: %s)\n' "$name" "$rc" "$want" "$out"
   failures=$((failures + 1))
 }
+git -C "$R" config himmel.tracker local
 expect_rel "relative call, CDPATH exported, a ticketed message passes" 0 "chore: [#12] wire the thing"
 expect_rel "relative call, CDPATH exported, a ticketless message is refused for the ticket" 1 "chore: no ticket id here" "no ticket reference matched"
+git -C "$R" config --unset himmel.tracker
 
 expect_flag_rc() {
   local name="$1" want="$2" message="$3"

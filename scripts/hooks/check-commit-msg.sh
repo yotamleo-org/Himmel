@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Validates commit message format.
 # Required: conventional commit  type[(scope)]: message
-# A ticket reference is required by DEFAULT; TICKET_ID_REQUIRED=0
-# opts out. The pattern comes from TICKET_ID_PATTERN, else JIRA_PROJECT_KEY
+# A ticket reference is required once a tracker is chosen (TRACKER, git config
+# himmel.tracker, JIRA_PROJECT_KEY or TICKET_ID_PATTERN); TICKET_ID_REQUIRED=1|0
+# decides it outright. The pattern comes from TICKET_ID_PATTERN, else JIRA_PROJECT_KEY
 # (PROJECT-N), else himmel's own `#N` enumeration — the no-Jira ticket system
 # the handover skill's new-epic/new-task allocates, not a relaxed fallback.
 # scripts/lib/project-mode.sh resolves all of it.
@@ -201,7 +202,7 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -E
   echo "COMMIT REJECTED: message does not match conventional commit format."
   echo ""
   echo "  Required:  type(scope): message"
-  echo "  Ticket:    required by default; TICKET_ID_REQUIRED=0 opts out"
+  echo "  Ticket:    required once you chose a ticket system; TICKET_ID_REQUIRED=0 opts out"
   echo ""
   echo "  Types: feat fix chore docs refactor test style perf ci build revert"
   echo ""
