@@ -96,7 +96,7 @@ func TestNoAnswerForASearchOverALoginFolder(t *testing.T) {
 	answers := func(payload string, want bool) {
 		t.Helper()
 		d, err := Check(w.input(payload))
-		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || d.Message != "" || (err == nil) != want {
+		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || d.Message != "" || len(d.Stdout) > 0 || (err == nil) != want {
 			t.Errorf("%s: Go says %+v %v, want an answer %v", payload, d, err, want)
 		}
 	}
@@ -139,7 +139,7 @@ func TestNoAnswerForALoginTokenReachedIndirectly(t *testing.T) {
 	answers := func(payload string, want bool) {
 		t.Helper()
 		d, err := Check(w.input(payload))
-		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || d.Message != "" || (err == nil) != want {
+		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || d.Message != "" || len(d.Stdout) > 0 || (err == nil) != want {
 			t.Errorf("%s: Go says %+v %v, want an answer %v", payload, d, err, want)
 		}
 	}
@@ -148,7 +148,7 @@ func TestNoAnswerForALoginTokenReachedIndirectly(t *testing.T) {
 		if testing.Short() {
 			return
 		}
-		if code, _, said := w.script(t, payload); code != want || (said != "") != (want == 2) {
+		if code, out, said := w.script(t, payload); code != want || out != "" || (said != "") != (want == 2) {
 			t.Errorf("%s: the script says %d %q, want %d", payload, code, said, want)
 		}
 	}

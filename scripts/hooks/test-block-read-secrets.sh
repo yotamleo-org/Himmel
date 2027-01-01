@@ -1755,7 +1755,7 @@ thin_table() (
     cd "$1" || exit 1
     # shellcheck source=../guardrails/lib.sh
     . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
-    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin; do
+    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path codex_home cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin; do
         def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
         [ -n "$def" ] || { echo "GAP no function $f"; exit 1; }
         eval "$def"
@@ -1842,7 +1842,7 @@ thin_again() (
     cd "$1" || exit 1
     # shellcheck source=../guardrails/lib.sh
     . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
-    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin rs_glob_thin_once rs_expand rs_tokens is_reader_cmd is_interp_cmd rs_needs_glob; do
+    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path codex_home cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin rs_glob_thin_once rs_expand rs_tokens is_reader_cmd is_interp_cmd rs_needs_glob; do
         def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
         eval "$def"
     done

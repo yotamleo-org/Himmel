@@ -216,9 +216,7 @@ func (p *proof) words(tokens shell.Tokens, plain string) bool {
 	if !ok {
 		return false
 	}
-	searches := slices.ContainsFunc(segments, func(words []string) bool {
-		return slices.ContainsFunc(words, func(w string) bool { return strings.HasSuffix(w, "grep") || w == "rg" || w == "xargs" })
-	})
+	searches := slices.ContainsFunc(segments, searching)
 	here := slices.ContainsFunc(segments, readsHere)
 	for _, piece := range pieces {
 		base := strings.TrimSuffix(piece[strings.LastIndexByte(piece, '/')+1:], ".exe")
@@ -236,9 +234,23 @@ func (p *proof) words(tokens shell.Tokens, plain string) bool {
 
 var plainSearch = regexp.MustCompile(`^-[rnilRcowEFhHq]+$`)
 
-// readsHere says that the segment may read the folder it runs in: it is no
+// searching says that the segment may go through a folder: grep does it only
+// with an option.
+func searching(words []string) bool {
+	deep := slices.ContainsFunc(words, func(w string) bool {
+		return strings.HasPrefix(w, "--") || strings.HasPrefix(w, "-") && strings.ContainsAny(w, "rRd")
+	})
+	return slices.ContainsFunc(words, func(w string) bool {
+		return w == "rg" || w == "xargs" || strings.HasSuffix(w, "rgrep") || deep && strings.HasSuffix(w, "grep")
+	})
+}
+
+// readsHere says that the segment may search the folder it runs in: it is no
 // plain search with a pattern and a path.
 func readsHere(words []string) bool {
+	if !searching(words) {
+		return false
+	}
 	named := 0
 	for _, w := range words {
 		if !strings.HasPrefix(w, "-") {
