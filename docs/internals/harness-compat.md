@@ -575,17 +575,11 @@ follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
   entry must carry an explicit `timeout` (Codex's default is 600s).
 - **`check-update-available` is NOT Claude-only** and stays wired: since its fix
   it reads local remote-tracking refs and detaches the fetch, replaying in 0.81s.
-- **The timeouts were load, amplified by the wrapper chain.** Replayed on a
-  healthy box (the hook-replay probe), every himmel-owned hook (project
-  + plugin) runs **0.36–1.26s**. But the sandbox-mode wrapper used to spawn a *separate*
-  `bash -c "exit 0"` startup smoke test before the adapter, and
-  under fork pressure the smoke spawn is itself what fails. It now runs the
-  adapter directly and checks its code afterwards: the adapter exits 0 on every
-  normal path (a block lives in its stdout JSON), so a nonzero code
-  in sandbox mode means the adapter never ran → emit the fail-closed deny and
-  exit 0. Propagating that code was strictly worse: Codex rendered
-  "hook exited with code 1" *and* failed open. `--no-sandbox` surfaced the
-  raw child rc for diagnostics. A **no-permission-gate** hook (SessionStart /
+- **The timeouts were load, amplified by the wrapper chain.** Replayed without
+  load, on a host that is no longer supported, every himmel-owned hook (project
+  + plugin) ran **0.36–1.26s**. The wrapper of that time
+  spawned one more shell before the adapter, and under load that spawn was what
+  failed. `.codex/run-hook.sh` starts the adapter directly. A **no-permission-gate** hook (SessionStart /
   Stop) instead carries `--lifecycle`: there is nothing to deny there and the
   event's own output schema rejects a PreToolUse deny envelope, so an adapter
   failure reports honestly (stderr + rc 1) rather than emitting a payload shaped
@@ -595,7 +589,7 @@ follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
   before stdin is read — so the inbound event is unknown there too. Only the
   adapter's `fail_precondition` consults that flag, never `emit_deny`: a real
   guardrail BLOCK on a permission-gate event must not be downgradeable by a stray
-  env var — and for the same reason both wrappers CLEAR any inherited value
+  env var — and for the same reason the wrapper CLEARS any inherited value
   before parsing flags: the wrapper is the only authority on it. The parity gate requires the flag on every SessionStart/Stop entry
   **and forbids it on every permission-gate entry** — the direction that matters,
   since a mis-flagged gate hook would fail open.
@@ -609,7 +603,7 @@ follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
 **PreToolUse dispatcher (RAM program P0-2).** Codex launched a full
 stack of shells and the adapter **per hook entry**, so the nine
 PreToolUse entries a Bash tool call matched cost nine of them (parallel
-diagnostic batches peaked at 119–120 bash processes). A `.codex/run-hook.sh`
+diagnostic batches peaked at 119–120 bash processes, on a host that is no longer supported). A `.codex/run-hook.sh`
 argument may now be a **chain** — `a.sh+b.sh+c.sh` — that one adapter runs in
 order. The guardrail set and order stayed the same; only the number of adapter
 launches dropped. The table is a snapshot from when the dispatcher shipped:

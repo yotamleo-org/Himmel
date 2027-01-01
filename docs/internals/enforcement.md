@@ -855,7 +855,8 @@ own hooks keep their entries.
   and `bash-guard-chain-table-held.test.mjs` run a table of every way a guard can end
   against one entry of its own, read as Claude Code and as Codex; run all three.
 
-**SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
+**SLO: p95 < 1 s per hook.** (Historical figures: every time in this paragraph was
+measured on a host that is no longer supported.) Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a
 `--chain` entry runs its own members serially, so that entry's p95 is their sum
 (measured 2026-08-22: the 10-member Bash chain 2.1 s p95, `warn:slo`, far
