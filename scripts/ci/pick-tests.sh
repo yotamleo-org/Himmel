@@ -37,10 +37,6 @@ fi
 no_tests="" listed=scripts/ci/non-test-files.txt
 case $'\n'"$tree"$'\n' in *$'\n'"$listed"$'\n'*) no_tests=$(git show "${PICK_TREE:-}:$listed") || exit 2 ;; esac
 if [ "$#" -gt 0 ]; then changed=$(printf '%s\n' "$@"); else changed=$(cat) || exit 2; fi
-if [ -n "$moved" ]; then
-    readers=$(python3 -I "$here/moved-file-readers.py" "$PICK_BASE" "${PICK_TREE:-HEAD}") || { echo "pick-tests: cannot list the readers of the moved files" >&2; exit 2; }
-    changed=$changed$'\n'$readers
-fi
 matches=$(printf '%s\n' "$changed" | awk -F/ 'NF && !seen[$NF]++ { print $NF }' |
     { git -c core.quotePath=false grep --full-name --no-color -F -f - ${PICK_TREE:+"$PICK_TREE"} -- \
         ':/*test[-_]*' ':/*.test.*' ':/*.spec.*' || [ "$?" -eq 1 ]; }) || exit 2
@@ -151,8 +147,16 @@ picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]]
     }
 ' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")) || exit 2
-if [ -n "${PICK_SCANS_UP_TO:-}" ]; then
-    scans=$(git show "${PICK_TREE:-}:scripts/ci/final-check-scans.txt" | PICKED=$picked awk -F'\t' -v most="$PICK_SCANS_UP_TO" '
+if [ -n "${PICK_WIDE:-}" ]; then
+    linked=$(python3 -I "$here/linked-tests.py" "${PICK_BASE:-}" "${PICK_TREE:-}" <<< "$changed") || { echo "pick-tests: cannot follow the links of the tests" >&2; exit 2; }
+    linked=$(PICKED=$picked awk -F'\t' '
+        BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
+        $1 == "" || $1 in there { next }
+        $3 != "" { print "left to the full run, " $3 " s: " $1 " (" $2 ")" > "/dev/stderr"; next }
+        { print $1 "\t" $2 }
+    ' <<< "$linked") || exit 2
+    picked=$picked${picked:+${linked:+$'\n'}}$linked
+    scans=$(git show "${PICK_TREE:-}:scripts/ci/final-check-scans.txt" | PICKED=$picked awk -F'\t' -v most="$PICK_WIDE" '
         BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
         $2 == "long" && $3 ~ /^[0-9]+$/ { rows++; if ($3 + 0 <= most + 0 && !($1 in there)) print $1 "\tscan of the whole tree, " $3 " s" }
         END { if (!rows) exit 1 }

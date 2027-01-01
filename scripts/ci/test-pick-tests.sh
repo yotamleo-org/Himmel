@@ -281,11 +281,20 @@ if in_copy env PICK_BASE=no-such-base PICK_TREE="$after" bash "$pick" "$new_hook
 reviewers=scripts/handover/critics.json around=scripts/handover/test-pr-merge.sh
 blob=$(in_copy git rev-parse "$before:$reviewers") && in_copy git read-tree "$before" && in_copy git update-index --force-remove "$reviewers" &&
     in_copy git update-index --add --cacheinfo "100644,$blob,scripts/cr/critics.json" && moved_list=$(in_copy git write-tree) || exit 2
-got=$(in_copy env PICK_BASE="$before" PICK_TREE="$moved_list" bash "$pick" "$reviewers" scripts/cr/critics.json 2> /dev/null | cut -f1)
+got=$(in_copy env PICK_WIDE=0 PICK_BASE="$before" PICK_TREE="$moved_list" bash "$pick" "$reviewers" scripts/cr/critics.json 2> /dev/null | cut -f1)
 if grep -qxF "$around" <<< "$got"; then pass "a moved file starts the test that builds a project around a program that loads its reader"; else fail "a moved $reviewers does not start $around"; fi
 if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi
-got=$(in_copy env PICK_BASE="$moved_list" PICK_TREE="$moved_list" bash "$pick" scripts/cr/critics.json 2> /dev/null | cut -f1)
+got=$(in_copy env PICK_WIDE=0 PICK_BASE="$moved_list" PICK_TREE="$moved_list" bash "$pick" scripts/cr/critics.json 2> /dev/null | cut -f1)
 if [ -n "$got" ] && ! grep -qxF "$around" <<< "$got"; then pass "a changed file that stays in its place does not"; else fail "a file that stays in its place starts $around too"; fi
+while read -r path wants; do
+    got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" "$path" 2> "$fx/err" | cut -f1)
+    for want in $wants; do
+        if grep -qxF "$want" <<< "$got"; then pass "$path starts $want by its links"; else fail "$path does not start $want by its links"; fi
+    done
+done << 'ROWS'
+scripts/ci/run-shell-tests.sh scripts/cr/test-pr-check-offbox.sh scripts/cr/test-pr-check-offbox-b.sh scripts/cr/test-pr-check-offbox-d.sh
+scripts/lib/critics-config.sh scripts/handover/test-pr-merge.sh
+ROWS
 # shellcheck disable=SC2016
 if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
     pass "the pull request and the upload check name the base"
@@ -499,10 +508,10 @@ printf '%s\n' "$named" > "$fx/named"
 run=$(cd "$repo" && bash scripts/ci/run-shell-tests.sh --list --only-list "$fx/named" . 2> /dev/null | sed -n 's/^\[RUN \] //p')
 if [ "$(sort <<< "$run")" = "$(sort <<< "$named")" ]; then pass "and the runner runs each of them"; else fail "the runner leaves out: $(grep -vxF -f <(printf '%s\n' "$run") <<< "$named")"; fi
 
-limit=$(sed -n 's/.*PICK_SCANS_UP_TO=\([0-9]*\) PICK_BASE=.*pick-tests\.sh.*/\1/p' "$repo/.github/workflows/pr.yml")
+limit=$(sed -n 's/.*PICK_WIDE=\([0-9]*\) PICK_BASE=.*pick-tests\.sh.*/\1/p' "$repo/.github/workflows/pr.yml")
 short=$(awk -F'\t' -v most="${limit:-0}" '$2 == "long" && $3 ~ /^[0-9]+$/ && $3 + 0 <= most + 0 { print $1 }' "$repo/scripts/ci/final-check-scans.txt")
 for changed in scripts/hooks/test-guard-unwrap-blanks.sh scripts/eval/routing/run.sh LICENSE; do
-    got=$(cd "$repo" && PICK_SCANS_UP_TO=$limit bash "$pick" "$changed" 2> /dev/null | cut -f1)
+    got=$(cd "$repo" && PICK_WIDE=$limit bash "$pick" "$changed" 2> /dev/null | cut -f1)
     absent=$(grep -vxF -f <(printf '%s\n' "$got") <<< "$short")
     if [ -n "$short" ] && [ -z "$absent" ]; then pass "a pull request that changes $changed starts every scan of the whole tree up to ${limit}s"; else fail "$changed (limit '$limit') does not start: $absent"; fi
     if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi
