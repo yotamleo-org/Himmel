@@ -50,6 +50,17 @@ own_leftovers() {
   : > "$HOME/.himmel/state/tmp-reap.go"
   : > "$HOME/.himmel/state/tmp-reap.passes"
   : > "$HOME/himmel_tmp/locks/tmp-reap-cadence.lock"
+  program_files "$HOME/.himmel"
+}
+
+program_files() {
+  local stem
+  mkdir -p "$1/phase/.lock" "$1/.program.aB1234" "$1/log" || exit 1
+  for stem in himmel placed live off .new.aB1234 .new.aB1234.placed .new.aB1234.live; do : > "$1/phase/$stem" || exit 1; done
+  mkfifo "$1/phase/.tick" || exit 1
+  : > "$1/.program.aB1234/pin"
+  : > "$1/.program.aB1234/himmel"
+  for stem in answered fallback today; do : > "$1/log/$stem.log" || exit 1; done
 }
 
 new_case
@@ -76,6 +87,9 @@ if install_and_uninstall own_leftovers; then
   gone "a: the reaper's last-run stamp is removed" "$HOME/.himmel/state/tmp-reap-last.json"
   gone "a: the reaper's permission is removed" "$HOME/.himmel/state/tmp-reap.go"
   gone "a: the reaper's pass count is removed" "$HOME/.himmel/state/tmp-reap.passes"
+  gone "a: the fast program and its folder are removed" "$HOME/.himmel/phase"
+  gone "a: the rest of a cut-off download is removed" "$HOME/.himmel/.program.aB1234"
+  gone "a: the program's log files and their folder are removed" "$HOME/.himmel/log"
   if grep -q 'uv cache clean' "$X/un.out" && grep -q 'pre-commit clean' "$X/un.out" && grep -q 'uv tool uninstall' "$X/un.out"; then
     ok "a: the shared caches are named with the command that clears them"
   else bad "a: the shared caches are not named"; fi
@@ -91,6 +105,10 @@ foreign_files() {
   printf 'mine\n' > "$HOME/.himmel/state/external-refresh-2026-backup.tsv"
   printf 'mine\n' > "$HOME/himmel_tmp/locks/mine.lock"
   printf 'mine\n' > "$HOME/.himmel/tmp-reap.log.d/run.my-notes.gz"
+  printf 'mine\n' > "$HOME/.himmel/phase/mine.txt"
+  printf 'mine\n' > "$HOME/.himmel/phase/.new.my-own-notes"
+  printf 'mine\n' > "$HOME/.himmel/.program.aB1234/mine.txt"
+  printf 'mine\n' > "$HOME/.himmel/log/mine.log"
   ln -s run.my-notes.gz "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 }
 new_case
@@ -106,6 +124,13 @@ if install_and_uninstall foreign_files; then
   gone "b: the reaper's lock file beside it still goes" "$HOME/himmel_tmp/locks/tmp-reap-cadence.lock"
   gone "b: the reaper's archive beside other files goes" "$HOME/.himmel/tmp-reap.log.d/run.aB123456.gz"
   there "b: a user's file in the archive folder stays" "$HOME/.himmel/tmp-reap.log.d/run.my-notes.gz"
+  gone "b: the fast program beside the user's file goes" "$HOME/.himmel/phase/himmel"
+  there "b: the program's folder keeps a foreign file" "$HOME/.himmel/phase/mine.txt"
+  there "b: a user's file named nearly like an unfinished one stays" "$HOME/.himmel/phase/.new.my-own-notes"
+  gone "b: the downloaded program beside the user's file goes" "$HOME/.himmel/.program.aB1234/himmel"
+  there "b: the download folder keeps a foreign file" "$HOME/.himmel/.program.aB1234/mine.txt"
+  gone "b: the program's log beside the user's file goes" "$HOME/.himmel/log/answered.log"
+  there "b: the log folder keeps a foreign file" "$HOME/.himmel/log/mine.log"
   there "b: a link named like an archive stays" "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 fi
 
@@ -115,10 +140,15 @@ linked_parent() {
   ln -s elsewhere "$X/home/proj/scripts"
   : > "$X/home/proj/elsewhere/run.12345678.gz"
   ln -s "$X/home/proj/elsewhere" "$HOME/.himmel/tmp-reap.log.d" || exit 1
+  program_files "$X/aside"
+  for folder in phase .program.aB1234 log; do ln -s "$X/aside/$folder" "$HOME/.himmel/$folder" || exit 1; done
 }
 new_case
 if install_and_uninstall linked_parent; then
   there "d: an empty folder reached through a link stays" "$X/home/proj/elsewhere/afk"
+  there "d: nothing behind a linked program folder is removed" "$X/aside/phase/himmel"
+  there "d: nothing behind a linked download folder is removed" "$X/aside/.program.aB1234/himmel"
+  there "d: nothing behind a linked log folder is removed" "$X/aside/log/answered.log"
   there "d: uninstall leaves a linked archive folder alone" "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 fi
 
