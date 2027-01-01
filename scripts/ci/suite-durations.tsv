@@ -269,10 +269,6 @@ scripts/ci/test-workflow-red-issue.sh	2
 scripts/ci/test-workflow-red-workflow.sh	0
 scripts/cleanup/test-batch-runners.sh	1
 scripts/cleanup/test-steering-cull-cadence.sh	2
-scripts/cloud/test-check-env.sh	0
-scripts/cloud/test-package-skills.sh	0
-scripts/cloud/test-parity-probe.sh	11
-scripts/cloud/test-setup-env.sh	1
 scripts/codex/test-bump-codex-sessionend-timeout.sh	0
 scripts/codex/test-codex-arg-filter.sh	0
 scripts/codex/test-codex-hook-parity.sh	2
