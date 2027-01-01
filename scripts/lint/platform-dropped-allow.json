@@ -1,27 +1,4 @@
 {
-  "marketplace/plugins/himmel-ops/hooks/hooks.json": {
-    "reason": "matcher Bash/PowerShell keeps guard coverage of the PowerShell tool",
-    "lines": [
-      "        \"matcher\": \"Bash|PowerShell\",",
-      "        \"matcher\": \"Bash|PowerShell|mcp__.*\",",
-      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell\",",
-      "        \"matcher\": \"PowerShell\",",
-      "        \"matcher\": \".*Bash.+|.+Bash.*|PowerShell|mcp__.*\",",
-      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|PowerShell\","
-    ]
-  },
-  "scripts/ci/suite-durations.tsv": {
-    "reason": "registry row for the cadence-deny-powershell detector suite",
-    "lines": [
-      "scripts/hooks/test-cadence-deny-powershell.sh\t0"
-    ]
-  },
-  "scripts/ci/suite-tiers.tsv": {
-    "reason": "registry row for the cadence-deny-powershell detector suite",
-    "lines": [
-      "scripts/hooks/test-cadence-deny-powershell.sh\tpr\ttrust-path"
-    ]
-  },
   "scripts/cleanup/steering-cull-cadence.sh": {
     "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
     "lines": [
@@ -157,26 +134,11 @@
       "(?<!\\bcontext )(?<!\\btime )(?<!\\btoken )(?<!\\brate )(?<!\\bsliding )(?<!\\busage )(?-i:\\b(?:Windows|WINDOWS)\\b)|\\bwsl2?\\b|\\bpowershell\\b|\\bpwsh\\b|\\.ps1\\b|\\bgit[ -]bash\\b|\\bmsys2?\\b|\\bmingw(?:32|64)?\\b|\\bwin32\\b|\\bcmd\\.exe\\b|\\.exe\\b|\\bcygwin(?:_nt)?\\b|\\bMSYS_NO_PATHCONV\\b|\\bMSYS2_ARG_CONV_EXCL\\b"
     ]
   },
-  "scripts/himmelctl/lib/bypass-flags.json": {
-    "reason": "bypass flag of the cadence-deny-powershell detector",
-    "lines": [
-      "      \"name\": \"CADENCE_POWERSHELL_OK\",",
-      "        \"scripts/hooks/cadence-deny-powershell.sh\"",
-      "      \"bypasses\": \"Skips the \\\"cadence deny powershell\\\" guard (scripts/hooks/cadence-deny-powershell.sh).\",",
-      "      \"remedy\": \"CADENCE_POWERSHELL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook\""
-    ]
-  },
   "scripts/hooks/auto-approve-safe-bash.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
       "        find|find.exe|*/find|*/find.exe) ;;",
       "        find|find.exe)    sw_find_walks_unproven_cwd; return ;;"
-    ]
-  },
-  "scripts/hooks/bench-hook-stack.mjs": {
-    "reason": "names the PowerShell tool for guard coverage or transcript parsing",
-    "lines": [
-      "  if (tool === 'Bash' || tool === 'PowerShell') toolInput = { command: 'echo himmel-hook-bench' };"
     ]
   },
   "scripts/hooks/block-agy-salus-egress.sh": {
@@ -454,29 +416,6 @@
       "#                                    no .exe — a `$cmd`/absolute interpreter"
     ]
   },
-  "scripts/hooks/cadence-deny-powershell.sh": {
-    "reason": "the PowerShell-tool deny detector for cadence sessions",
-    "lines": [
-      "# Cadence-scoped PreToolUse DENY hook for the PowerShell tool.",
-      "# cadence-approve-engines.sh and auto-approve-safe-bash.sh alike. The PowerShell",
-      "# vault-lint engine call through the PowerShell tool on 2026-08-20 04:00 —",
-      "# arrived as PowerShell, no hook saw it, the model got an approval-required",
-      "#   * tool_name PowerShell -> exit 2 (deny), stderr shown to the model naming",
-      "#     That read is defence-in-depth only: the `\"matcher\": \"PowerShell\"` block in",
-      "#     safe-command auto-approve reaches a PowerShell call), and the matcher is",
-      "#     independent evidence that the tool IS PowerShell. Failing open here would",
-      "# so nothing downstream can re-grant a PowerShell call.",
-      "#   * CADENCE_POWERSHELL_OK=1 -> exit 0, no decision (see BYPASS below).",
-      "#     interactive sessions keep the PowerShell tool. On POSIX hosts the tool",
-      "# BYPASS: CADENCE_POWERSHELL_OK=1 — a single-run operator carve-out, set in the",
-      "# shell that LAUNCHES Claude Code (`CADENCE_POWERSHELL_OK=1 claude …`). A",
-      "    if [ -n \"$tool\" ] && [ \"$tool\" != \"PowerShell\" ]; then",
-      "if [ \"${CADENCE_POWERSHELL_OK:-}\" = \"1\" ]; then",
-      "echo \"cadence-deny-powershell: the PowerShell tool is denied in a cadence session\" \\",
-      "     \"enumerated-engine auto-approval, so a PowerShell call stalls on an\" \\",
-      "     \"CADENCE_POWERSHELL_OK=1 must be set in the shell that LAUNCHES claude\" \\"
-    ]
-  },
   "scripts/hooks/check-commit-msg.sh": {
     "reason": "classifier vocabulary (platform names the Platforms tested trailer accepts, a pinned copy of scripts/lib/attest-trailers.sh), not a Windows code path",
     "lines": [
@@ -580,12 +519,6 @@
       "ATTEST_PLATFORM_RE='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'"
     ]
   },
-  "scripts/lib/override-env.sh": {
-    "reason": "CADENCE_POWERSHELL_OK bypass of the PowerShell-tool detector",
-    "lines": [
-      "CADENCE_POWERSHELL_OK AGENTS_MD_OK PUSH_FOREIGN_REF_OK DOC_GUARD_OK"
-    ]
-  },
   "scripts/lib/session-transcript.sh": {
     "reason": "names the PowerShell tool for guard coverage or transcript parsing",
     "lines": [
@@ -596,29 +529,6 @@
     "reason": "fixture / eval / probe data for a detector",
     "lines": [
       "#      `[ \"$out\" = \"$tmp/bin/node.exe\" ]` tests `$out`, not `$tmp`; `$tmp` is"
-    ]
-  },
-  "scripts/lib/wire-pretooluse-hooks.sh": {
-    "reason": "names the PowerShell tool for guard coverage or transcript parsing",
-    "lines": [
-      "  {\"name\":\"block-read-secrets\",\"matcher\":\"Bash|PowerShell|Read|Grep\",\"script\":\"scripts/hooks/block-read-secrets.sh\",\"aliases\":[]},"
-    ]
-  },
-  "scripts/lint/swallowed-errors-baseline.txt": {
-    "reason": "baseline row for the cadence-deny-powershell detector",
-    "lines": [
-      "scripts/hooks/cadence-deny-powershell.sh\tcmdsub-devnull\t2",
-      "scripts/hooks/cadence-deny-powershell.sh\ttrue-after-read\t2"
-    ]
-  },
-  "scripts/luna/pipeline-cadence.sh": {
-    "reason": "wires the cadence-deny-powershell detector",
-    "lines": [
-      "    local deny_pwsh_hook=\"$hooks_dir/cadence-deny-powershell.sh\"",
-      "        \"matcher\": \"PowerShell\",",
-      "          { \"type\": \"command\", \"command\": \"\\\"${bash_cmd}\\\" \\\"${deny_pwsh_hook}\\\"\" }",
-      "    [ -r \"$hooks_dir_check/cadence-deny-powershell.sh\" ] || \\",
-      "        echo \"WARN pipeline-cadence: deny-powershell hook not readable at $hooks_dir_check/cadence-deny-powershell.sh (PowerShell-tool calls will bypass every cadence guardrail)\" >&2"
     ]
   },
   "scripts/luna/vault-stall-cadence.sh": {
@@ -649,12 +559,6 @@
     "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
     "lines": [
       "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR snyk-scan-cadence: cron only; Windows is parked\" >&2; return 2 ;; esac"
-    ]
-  },
-  "scripts/testing/unwired-hooks-allowlist.txt": {
-    "reason": "allowlist row for the cadence-deny-powershell detector",
-    "lines": [
-      "cadence-deny-powershell.sh|called by pipeline-cadence.sh and the cadence-approve-engines chain, not project-wired"
     ]
   }
 }

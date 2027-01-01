@@ -175,8 +175,6 @@ scripts/hooks/cadence-approve-engines.sh	cmdsub-devnull	11
 scripts/hooks/cadence-approve-engines.sh	true-after-read	4
 scripts/hooks/cadence-deny-background.sh	cmdsub-devnull	2
 scripts/hooks/cadence-deny-background.sh	true-after-read	2
-scripts/hooks/cadence-deny-powershell.sh	cmdsub-devnull	2
-scripts/hooks/cadence-deny-powershell.sh	true-after-read	2
 scripts/hooks/capture-baseline.sh	cmdsub-devnull	2
 scripts/hooks/check-commit-msg.sh	cmdsub-devnull	4
 scripts/hooks/check-commit-msg.sh	true-after-read	2

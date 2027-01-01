@@ -105,7 +105,7 @@ refused "a script that is neither a path nor builtin: is refused" '.guards[0].sc
 refused "a group with no matcher key is refused" '.groups[0] |= del(.matcher)' "$SCHEMA"
 refused "a duplicate guard id is refused" '.guards[1].id = .guards[0].id' "guard ids are unique"
 refused "a reference to a missing group is refused" '(.guards[] | select(.id == "block-read-secrets") | .group.claude) += ["claude:PreToolUse:999"]' "every group a guard names exists under its table"
-refused "a group reference without an order is refused" '(.guards[] | select(.id == "block-read-secrets") | .order) |= del(.["claude:PreToolUse:2"])' "order has exactly one position per group the guard sits in"
+refused "a group reference without an order is refused" '(.guards[] | select(.id == "block-read-secrets") | .order) |= del(.["claude:PreToolUse:1"])' "order has exactly one position per group the guard sits in"
 refused "two guards at one position are refused" '(.guards[] | select(.id == "block-destructive-commands") | .order["claude:PreToolUse:0"]) = 0' "positions in a group run 0..n-1 with no gap or tie"
 refused "a stale matchers list is refused" '(.guards[] | select(.id == "block-read-secrets") | .matchers.claude) = ["Bash"]' "matchers lists the distinct matchers of the guard's groups, per table"
 refused "an event the guard is not wired at is refused" '(.guards[] | select(.id == "block-read-secrets") | .events) += ["Stop"]' "events equal the events of the guard's groups for a wired guard"
