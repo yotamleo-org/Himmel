@@ -10310,6 +10310,36 @@ test("short answer: round-reset a1", async () => {
   expect(ledgerRows(t.specs, CAP_KEY).at(-1)).toMatchObject({ row: "round", round: 1, epoch: 1 });
 });
 
+const YES_NO = [{ answer: "yes", meaning: "go ahead" }, { answer: "no", meaning: "do not" }];
+const resetOk = (specs: string, d: number) => verb(true, "round-reset", CAP_KEY, "--decision", String(d), "--quote", "ok", "--specs", specs);
+
+test("short answer: round-reset takes ok after a recorded yes or no question", async () => {
+  const t = await roundTree(MAJOR, []); askedFile(t.specs, 1406, "ok", { options: YES_NO });
+  const r = await resetOk(t.specs, 1406);
+  expect(r.err).toBe(""); expect(r.code).toBe(0);
+  expect(rowsOf(t.specs, "reset")).toMatchObject([{ decision: "1406", quote: "ok" }]);
+  await noInvalid(t.specs);
+});
+
+test("short answer: round-reset refuses ok without a recorded question and names both commands", async () => {
+  const t = await roundTree(MAJOR, []); const specs = realpathSync(t.specs);
+  const both = async (d: number, number: string) => {
+    const r = await resetOk(t.specs, d);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain(`ask-question.ts ask --specs ${specs} --decision ${number} --shift <SHIFT> --key ${CAP_KEY} --ask "<question>" --yes-no`);
+    expect(r.err).toContain(`ask-question.ts answer --specs ${specs} --decision ${number} --words "ok"`);
+  };
+  await both(1407, "1407");
+  decide(t.specs, 1408, `${CAP_KEY} operator:\n\nok\n`);
+  await both(1408, "<new number from rulings-in-force.sh next-id>");
+  askedFile(t.specs, 1409, "", { options: YES_NO });
+  const open = await resetOk(t.specs, 1409);
+  expect(open.code).not.toBe(0);
+  expect(open.err).toContain(`ask-question.ts answer --specs ${specs} --decision 1409 --words "ok"`);
+  expect(open.err).not.toContain("ask-question.ts ask ");
+  expect(rowsOf(t.specs, "reset")).toEqual([]);
+});
+
 test("short answer: round-extension a1", async () => {
   const t = await extTree(); askedFile(t.specs, 986, "a1");
   expect((await extend(true, t, { quote: "a1" })).err).toBe("");

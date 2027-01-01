@@ -103,3 +103,10 @@ test("ask --yes-no lists yes and no, and answer yes passes", () => {
   expect(answer(specs, "yes").code).toBe(0);
   expect(shortAnswer(readFileSync(file, "utf8"), "yes", KEY)).toEqual({ ok: true });
 });
+
+test("answer ok to a yes or no question is stored as the operator's own word", () => {
+  const { specs, file } = asked("--yes-no");
+  const r = answer(specs, "ok");
+  expect(r.err).toBe(""); expect(r.code).toBe(0); expect(r.out).toContain("--quote 'ok'");
+  expect(parseQuestion(readFileSync(file, "utf8"))).toMatchObject({ ok: true, q: { answer: "ok" } });
+});
