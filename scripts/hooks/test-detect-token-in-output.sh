@@ -29,7 +29,7 @@ masked() { case "$1" in github_pat_*) printf 'github_pat_…%s' "${1:${#1}-4}" ;
 shows_only_mask() {
     local pre
     case "$2" in github_pat_*) pre=11 ;; *) pre=4 ;; esac
-    grep -qF "$(masked "$2")" "$1" && ! grep -qF "${2:${#2}-5}" "$1" && ! grep -qF "${2:0:pre+1}" "$1"
+    grep -qF "$(masked "$2")" "$1" && ! grep -qF "${2:${#2}-5}" "$1" && ! grep -qF "${2:0:pre+1}" "$1" && ! grep -qF "${2:${#2}/2:12}" "$1"
 }
 TOK_SHORT="ghp""_$(rep A 35)"
 
@@ -444,6 +444,50 @@ if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLAC
 else fail "one more combination, 3 (rc=$rc, count=$(sent_count), before=$before)"; fi
 whole="ya29"".${pat_body:0:8}ya29"".${pat_body:8:5}.${pat_body:13:6}"
 glued_live "one more combination, 4" s48 "$whole" "$(g_masked "$whole")"
+
+app_body="1234567_"
+for ((i = 0; i < 6; i++)); do app_body="$app_body${pat_body:0:30}-${pat_body:30}."; done
+TOK_APP="ghs""_${app_body%.}"
+before=$(sent_count)
+run_hook "$(j_post Bash s49 "APP_VALUE=$TOK_APP. The next sentence")"
+if [ "$rc" = 0 ] && grep -q 'TOKEN-IN-OUTPUT LIVE: a GitHub token' "$TMP/out" && grep -q 'variable APP_VALUE' "$TMP/out" \
+    && shows_only_mask "$TMP/out" "$TOK_APP" && shows_only_mask "$TMP/sent.log" "$TOK_APP" && [ "$(sent_count)" = "$((before + 1))" ]; then
+    pass "a long ghs_ token without a checksum, at the end of a sentence, pages as LIVE with its prefix and last four only"
+else fail "long ghs_ token (rc=$rc, count=$(sent_count), before=$before): $(head -c 300 "$TMP/out")"; fi
+if command -v timeout >/dev/null 2>&1; then
+    long_body=""
+    while [ "${#long_body}" -lt 40000 ]; do long_body="$long_body$app_body"; done
+    before=$(sent_count)
+    j_post Bash s58 "T=ghs""_$long_body" | timeout 10 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+        MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+    rc=$?
+    if [ "$rc" = 0 ] && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a long token of 40,000 characters pages in time"; else fail "a long token of 40,000 characters (rc=$rc, count=$(sent_count), before=$before)"; fi
+    before=$(sent_count)
+    j_post Bash s60 "T=$(printf 'ghs_%.0s' $(seq 1 10000))" | timeout 10 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+        MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+    rc=$?
+    if [ "$rc" = 0 ] && grep -q 'PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then pass "10,000 prefixes in a row are judged in time"; else fail "10,000 prefixes in a row (rc=$rc, count=$(sent_count), before=$before)"; fi
+    one_char=$(printf '%040000d' 0 | tr 0 a)
+    for tail in "" bcdefgh1; do
+        before=$(sent_count); more=0; [ -z "$tail" ] || more=1
+        j_post Bash "s59-$more" "T=ghs""_$one_char$tail" | timeout 10 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+            MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+        rc=$?
+        if [ "$rc" = 0 ] && [ -s "$TMP/out" ] && [ "$(sent_count)" = "$((before + more))" ]; then pass "40,000 equal characters with ${#tail} others behind them are judged in time"; else fail "40,000 equal characters with ${#tail} others (rc=$rc, count=$(sent_count), before=$before)"; fi
+    done
+fi
+before=$(sent_count)
+run_hook "$(j_post Bash s50 "APP_VALUE=ghs""_$(rep a 520)")"
+if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then
+    pass "control: a long ghs_ body of one repeated character stays a placeholder"
+else fail "repeated long ghs_ body (rc=$rc, count=$(sent_count), before=$before)"; fi
+before=$(sent_count)
+run_hook "$(j_post Bash s52 "APP_VALUE=ghs""_$(rep 'a_b.c-' 20)eeee")"
+if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then
+    pass "control: the made-up long token the tests use, seven different characters, sends nothing"
+else fail "made-up long ghs_ token (rc=$rc, count=$(sent_count), before=$before)"; fi
+run_hook "$(j_post Bash s51 "the ghs_ prefix of an app, see ghs_installation_notes.for-every-worker_on-the-fleet.md")"
+if [ "$rc" = 0 ] && [ ! -s "$TMP/out" ]; then pass "control: the ghs_ prefix alone and an ordinary name are silent"; else fail "ghs_ prefix in a sentence fired (rc=$rc)"; fi
 
 ROOT=$(cd "$(dirname "$HOOK")/../.." && pwd)
 if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

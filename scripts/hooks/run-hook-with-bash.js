@@ -541,7 +541,7 @@ function redactSecrets(text) {
     .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+(@)/gi, '$1<redacted>$2')
     .replace(NAMED_SECRET_ASSIGNMENT, '$1<redacted>')
     .replace(/(https?:\/\/[^\s/]*\/bot)[^\s/]+/gi, '$1<redacted>')
-    .replace(/\b(?:gh[pousr]|xox[baprs])_[A-Za-z0-9_-]{10,}/g, '<redacted>')
+    .replace(/ghs_[A-Za-z0-9_.-]{100,}|\b(?:gh[pousr]|xox[baprs])_[A-Za-z0-9_-]{10,}/g, '<redacted>')
     .replace(/\b[A-Za-z0-9_-]{40,}\b/g, '<redacted>');
 }
 
