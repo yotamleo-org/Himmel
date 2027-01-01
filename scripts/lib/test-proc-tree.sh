@@ -60,7 +60,12 @@ unset -f proc_tree_process_identity_matches
 # shellcheck disable=SC1091
 . "$HERE/proc-tree.sh"
 
+started() {
+    local i=0
+    until [[ "$(ps -ww -o command= -p "$livepid")" == "$1"* ]] || [ "$i" -ge 50 ]; do sleep 0.1; i=$((i + 1)); done
+}
 sleep 60 & livepid=$!
+started 'sleep 60'
 
 recorded=$(TZ=Asia/Jerusalem proc_tree_process_identity "$livepid")
 check "T12 identity: ps probe recorded a nonempty identity (not a vacuous pass)" "$([ -n "$recorded" ] && echo 1 || echo 0)" "1"
@@ -70,6 +75,7 @@ kill "$livepid" 2>/dev/null
 
 long_arg=$(printf 'A%.0s' $(seq 1 200))
 bash -c 'while :; do sleep 5; done' "$long_arg" & livepid=$!
+started 'bash -c'
 recorded=$(COLUMNS=20 proc_tree_process_identity "$livepid")
 check "T13 identity: ps probe recorded a nonempty identity (not a vacuous pass)" "$([ -n "$recorded" ] && echo 1 || echo 0)" "1"
 rc=0; COLUMNS=200 proc_tree_liveness_matches "$livepid" "$recorded" || rc=$?
