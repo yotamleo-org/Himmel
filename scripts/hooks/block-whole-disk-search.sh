@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # block-whole-disk-search.sh: PreToolUse Bash guard, refuses an unbounded recursive search or size walk of the whole disk,
-# the home folder or a huge tree in it; only the registered chief passes.
+# the home folder or a huge tree in it; only the registered chief passes. A shell fed a heredoc or here-string has that text judged too.
 #
 # Refused: find, gfind, bfs, fd, fdfind, rg, grep/egrep/fgrep/ugrep/ug with -r or -R, rgrep, du, ls -R and tree whose root
 # is /, $HOME, ~/.claude, ~/.cache, ~/himmel_tmp, ~/.t3, ~/.local/share, ~/.local/state or a folder above one of them,
@@ -309,6 +309,35 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
             check_tool "${words[0]##*/}" "${words[@]:1}" || break
         fi
         s=$((s + 1))
+    done
+fi
+
+SH_RE='(^|[;&|({'"$NL"'])[[:space:]]*((sudo|env|nice|nohup|exec|command|time)[[:space:]]+)*([^[:space:];&|]*/)?(bash|sh|zsh|dash|ksh)([[:space:]]+-[A-Za-z]+)*[[:space:]]*'
+judge_stdin() {
+    local body=$1 err
+    [ -n "$body" ] || return 0
+    err=$(jq -cn --arg c "$body" '{tool_name: "Bash", tool_input: {command: $c}}' | GUARD_UNWRAP_DEPTH=$((${GUARD_UNWRAP_DEPTH:-0} + 1)) "${BASH:-bash}" "$HOOK_SELF" 2>&1 >/dev/null)
+    case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*}; return 1 ;; esac
+    return 0
+}
+if [ -z "$hit" ] && [ "${GUARD_UNWRAP_DEPTH:-0}" -lt 8 ]; then
+    rest=$cmd
+    while [ -z "$hit" ] && [[ $rest =~ ${SH_RE}'<<'(-?)[[:space:]]*[\'\"]?([A-Za-z_][A-Za-z0-9_]*)[\'\"]? ]]; do
+        strip=${BASH_REMATCH[7]} delim=${BASH_REMATCH[8]}
+        rest=${rest#*"${BASH_REMATCH[0]}"}
+        case $rest in *"$NL"*) ;; *) break ;; esac
+        body="" lines=${rest#*"$NL"}
+        while IFS= read -r line; do
+            [ -z "$strip" ] || line=${line#"${line%%[!$'\t']*}"}
+            [ "$line" != "$delim" ] || break
+            body+="$line$NL"
+        done <<<"$lines"
+        judge_stdin "$body" || break
+    done
+    rest=$cmd
+    while [ -z "$hit" ] && [[ $rest =~ ${SH_RE}'<<<'[[:space:]]*(\'([^\']*)\'|\"([^\"]*)\"|([^[:space:]\;\&\|]+)) ]]; do
+        rest=${rest#*"${BASH_REMATCH[0]}"}
+        judge_stdin "${BASH_REMATCH[8]}${BASH_REMATCH[9]}${BASH_REMATCH[10]}" || break
     done
 fi
 

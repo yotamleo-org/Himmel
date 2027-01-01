@@ -64,6 +64,9 @@ refused 'ls --recursi ~' 'ls with --recursive shortened'
 refused 'find ~ -type f -exec grep -maxdepth 1 x {} \;' 'a -maxdepth inside -exec does not bound the walk'
 refused 'find -- ~ -name x' 'find with -- before its root'
 refused 'fd -C ~ notes' 'fd with home as its base folder'
+refused $'bash <<EOF\nfind ~ -type f\nEOF' 'find in a heredoc fed to bash'
+refused $'cd /usr && sh -s <<-\'END\'\n\tdu -sh ~/*\n\tEND' 'du in a quoted, tab-stripped heredoc fed to sh'
+refused "bash <<< 'rg token ~/.claude'" 'rg in a here-string fed to bash'
 
 allowed 'find ~/.claude -maxdepth 2 -name settings.json' 'find with -maxdepth 2'
 allowed 'find / -maxdepth 1 -type d' 'find over / with -maxdepth 1'
@@ -83,6 +86,8 @@ allowed 'find . -type f' 'find of a working folder deeper than the trees' "$HOME
 allowed 'fd -C ~/himmel_tmp/ticket-1 notes .' 'fd with one worktree as its base folder'
 allowed 'printf x | rg needle' 'rg that reads a pipe, in home' "$HOME"
 allowed 'du -sh "$HOME/[drafts]"' 'a quoted bracket is a folder name, not a glob'
+allowed $'cat <<EOF\nfind ~ -type f\nEOF' 'a heredoc given to cat is only text'
+allowed $'bash <<EOF\nfind ~/Documents -name x\nEOF' 'a bounded search in a heredoc fed to bash'
 
 # The chief: a copy of the guard and its libraries in a made-up checkout, a made-up T3 database and chief registry.
 c="$w/widget/scripts"
