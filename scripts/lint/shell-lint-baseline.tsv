@@ -232,10 +232,10 @@ scripts/handover/auto-commit.sh	mktemp	1
 scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	The worker round-trip test observes Linux process liveness and exit state. It skips other hosts at scripts/handover/chief-kit/test-chief-kit-e2e.sh:8.
 scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	2	The Linux sweep fixture inspects a child file descriptor and caller arguments through procfs. The suite skips other hosts at scripts/handover/chief-kit/test-chief-wait-duty.sh:8.
 scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	The relay fixture checks standard input and inherited lock descriptors via Linux procfs. The suite skips other hosts at scripts/handover/chief-kit/test-chief-wait-t3-relay.sh:4.
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-go-gates.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-go.sh	mktemp	1
@@ -250,7 +250,7 @@ scripts/handover/chief-kit/test-tick-parked.sh	gnu-flag	1	pre-existing GNU-only 
 scripts/handover/chief-kit/test-tick-pool-stale.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-state-db.sh	gnu-flag	11	These fixtures read the Linux boot ID and monotonic uptime to check state observation and drop ordering. The suite skips other platforms at scripts/handover/chief-kit/test-tick-state-db.sh:7.
 scripts/handover/chief-kit/test-wrap-merged.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/tick.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/tick.sh	gnu-flag	2	Linux uptime and boot time support state observation and run freshness. Unavailable uptime is cleared at scripts/handover/chief-kit/tick.sh:26 and rejected for observation at scripts/state/observe.sh:368. The run freshness check uses boot time only when numeric at scripts/handover/chief-kit/tick.sh:3749.
 scripts/handover/chief-kit/tick.sh	mktemp	1
 scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	9	renamed from leg-digest-step.sh with its 10 findings; the old path is a forwarder, so git sees no rename
 scripts/handover/chief/chief-bus-exec.sh	kill-after	1
