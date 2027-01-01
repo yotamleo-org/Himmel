@@ -2,7 +2,7 @@ name: Workflow Red
 
 on:
   workflow_run:
-    workflows: [os-verify, "Docs check", Pages, Release, timing-daily, main-full, main-tree-checks, model-nightly, "CI image", fork-drift, proofs-nightly, snyk-weekly, jira-live, install-daily, Core, "Control plane", "config-ui e2e", test-record]
+    workflows: [os-verify, "Docs check", Pages, Release, timing-daily, main-full, main-tree-checks, model-nightly, "CI image", fork-drift, proofs-nightly, snyk-weekly, jira-live, install-daily, Core, "Control plane", "config-ui e2e", test-record, "Program for the safety checks"]
     types: [completed]
   workflow_dispatch:
 
