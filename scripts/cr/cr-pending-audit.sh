@@ -83,7 +83,7 @@ needs_action=0
 orphans=0
 
 branch_matches_ticket() {
-    printf '%s' "$1" | grep -qiE "(^|[^a-zA-Z0-9])${ticket}([^a-zA-Z0-9]|\$)"
+    grep -qiE "(^|[^a-zA-Z0-9])${ticket}([^a-zA-Z0-9]|\$)" < <(printf '%s\n' "$1")
 }
 
 ledger_counts() {

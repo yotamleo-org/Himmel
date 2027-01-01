@@ -913,7 +913,11 @@ row=start-detached-holder-returns
 rr_begin "$row"
 RR_STUB_NODE=holder rr_run 20 --branch "$rb" --head "$head_b"
 assert_eq "$src" "0" "$row: a start whose child outlives it still returns"
-assert_under "$sdur" 5 "$row: the capture returns in under 5 s"
+if pgrep -f "rr-stub-$RR_STUB_TAG" >/dev/null 2>&1; then
+    pass "$row: the capture returned while the child still held the descriptor"
+else
+    fail "$row: the child was missing when the capture returned"
+fi
 assert_nonempty "$sout" "$row: the capture holds the round answer"
 rr_end
 

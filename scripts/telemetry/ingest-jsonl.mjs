@@ -19,7 +19,7 @@ const tree = (v, depth = 0) => (num(v) !== null ? v : v && typeof v === 'object'
 const day = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 const pick = (record, spec) => Object.fromEntries(Object.entries(spec).map(([key, f]) => [key, f(record[key])]));
 
-const LEG_META = ['started_ts', 'leg', 'profile', 'launch_gap', 'tool_health', 'tool_failures'];
+const LEG_META = ['started_ts', 'leg', 'profile', 'launch_role', 'launch_gap', 'tool_health', 'tool_failures'];
 const LEG_CONFIG = ['digest_v', 'profile'];
 const own = (record, keys) => (record && typeof record === 'object' && !Array.isArray(record)
   ? Object.fromEntries(keys.filter(k => record[k] !== undefined).map(k => [k, record[k]])) : {});

@@ -124,7 +124,7 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   every seal there is refused. The Telegram caption opens with the verdict lines
   read from those files (your own caption follows), and a rendered page opens with them too. A critic
   return is sealed, once per file the critic read, with
-  `bash scripts/handover/chief-kit/critic-seal.sh <verdict file> <file it read> <sha the critic quoted>`
+  `bash scripts/handover/critic-seal.sh <verdict file> <file it read> <sha the critic quoted>`
   (the return itself must quote that sha); a verdict with no such line is refused until it is. Minerva seals its own
   returns: after each critic round it runs that command once per file under review, so a spec it wrote a page for
   goes with no hand seal, and a spec it wrote no page for (a build `core-check` answers `NOT-CORE`) goes as its `.md`.

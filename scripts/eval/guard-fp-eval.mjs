@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { chainLogPaths, readDenyRows } from './worker-digest/chain-incidents.mjs';
+import { readChainDenyRows, readDenyRows } from './worker-digest/chain-incidents.mjs';
 import { GUARD_FP_VERDICT, REACTION_WINDOW, denyCalls, findTranscripts, guardFpFromRows } from './worker-digest/tool-health.mjs';
 
 export const WINDOW_DAYS = 7;
@@ -169,8 +169,9 @@ export function findOpenTicket(jira, member, project = null) {
 
 export function evaluate(env, { repoRoot = null, claudeDir, logs = null, now = Date.now(), days = WINDOW_DAYS } = {}) {
   const window = windowOf(now, days);
-  const files = logs?.length ? logs : chainLogPaths(env, repoRoot).run;
-  const { rows, unreadable, readable } = readDenyRows(files, window);
+  const { rows, unreadable, readable } = logs?.length
+    ? readDenyRows(logs, window)
+    : readChainDenyRows(env, repoRoot, window);
   if (readable === 0) return { state: 'absent', logs_unreadable: unreadable, window };
   const report = guardFpFromRows(rows, { claudeDir, ...window });
   const denies = denyCalls(rows, window);

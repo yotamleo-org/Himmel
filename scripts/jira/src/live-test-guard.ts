@@ -1,8 +1,8 @@
 // live-test-guard.ts — the live-test guard; imports env-file.ts only, never client.ts, so client.ts can call it without a cycle.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readlinkSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readEnvFile, sameJiraBase, stationJiraBaseUrl, underTest } from './env-file.js';
 
@@ -68,8 +68,10 @@ export function isClaudeProc(procRoot: string, pid: number): boolean {
   return basename(a0) === 'node' && /\/@anthropic-ai\/claude-code\/cli\.m?js$/.test(a1);
 }
 
-const dirOf = (env: NodeJS.ProcessEnv): string | null =>
-  env.HIMMEL_CONFIG_DIR || (env.HOME ? join(env.HOME, '.himmel') : null);
+const homeDirOf = (env: NodeJS.ProcessEnv): string | null => (env.HOME ? join(env.HOME, '.himmel') : null);
+const dirOf = (env: NodeJS.ProcessEnv): string | null => env.HIMMEL_CONFIG_DIR || homeDirOf(env);
+const recordDirs = (env: NodeJS.ProcessEnv): Set<string> =>
+  new Set([homeDirOf(env), dirOf(env)].filter((d): d is string => !!d && isAbsolute(d)));
 
 function parentOf(procRoot: string, pid: number): number | 'gone' | 'malformed' {
   let status: string;
@@ -96,10 +98,116 @@ function environOf(procRoot: string, pid: number): NodeJS.ProcessEnv | null {
   }
 }
 
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9:%_.-]*$/;
+const validSessionId = (id: string | undefined): id is string =>
+  !!id && id.length <= 240 && !id.includes('..') && SESSION_ID.test(id);
+
+const rawSessionIds = (env: NodeJS.ProcessEnv): string[] =>
+  [env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID, env.T3_THREAD_ID].filter((id): id is string => !!id);
+
+const sessionIds = (env: NodeJS.ProcessEnv): string[] => rawSessionIds(env).filter(validSessionId);
+
+type SessionMark = { own: string; configDir: string };
+
+function sessionMarks(ids: Iterable<string>, dir: string): SessionMark[] | null {
+  const marks: SessionMark[] = [];
+  for (const id of ids) {
+    try {
+      for (const line of readFileSync(join(dir, 'state', 'live-test', id), 'utf8').split('\n')) {
+        if (!line) continue;
+        const tab = line.indexOf('\t');
+        const rawDir = tab === -1 ? dir : (line.slice(tab + 1) || dir);
+        if (!isAbsolute(rawDir)) return null;
+        marks.push({ own: tab === -1 ? line : line.slice(0, tab), configDir: resolve(rawDir) });
+      }
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+    }
+  }
+  return marks;
+}
+
+function ownSessionId(env: NodeJS.ProcessEnv, procRoot: string, pid: number): string | null {
+  const raw = rawSessionIds(env);
+  if (raw.some((id) => !validSessionId(id))) return null;
+  const ids = [...new Set(raw.reverse())];
+  if (ids.length <= 1 || underTest(env)) return ids[0] ?? null;
+  const farthest = new Map(ids.map((id) => [id, 0]));
+  let step = 0;
+  let next = parentOf(procRoot, pid);
+  while (typeof next === 'number' && next > 0) {
+    const anc = next;
+    next = parentOf(procRoot, anc);
+    if (next === 'gone') break;
+    step += 1;
+    const theirs = environOf(procRoot, anc);
+    if (!theirs) continue;
+    for (const id of sessionIds(theirs)) {
+      if (farthest.has(id)) farthest.set(id, step);
+    }
+  }
+  let best = ids[0];
+  let bestDepth = farthest.get(best) ?? 0;
+  for (const id of ids.slice(1)) {
+    const depth = farthest.get(id) ?? 0;
+    if (depth < bestDepth) {
+      best = id;
+      bestDepth = depth;
+    }
+  }
+  return best;
+}
+
+function ancestorEnvDirsAgree(env: NodeJS.ProcessEnv, procRoot: string, pid: number, expected: string): boolean {
+  if (underTest(env)) return true;
+  let next = parentOf(procRoot, pid);
+  while (typeof next === 'number' && next > 0) {
+    const anc = next;
+    next = parentOf(procRoot, anc);
+    if (next === 'gone') break;
+    if (!isClaudeProc(procRoot, anc)) continue;
+    const theirs = environOf(procRoot, anc);
+    if (!theirs) return false;
+    if (!theirs.HIMMEL_JIRA_LIVE_TEST) continue;
+    const d = dirOf(theirs);
+    if (!d || !isAbsolute(d) || resolve(d) !== expected) return false;
+  }
+  return next !== 'malformed';
+}
+
+/** Append this session's mark; every mark is intersected with the others, so a later one can only narrow. */
+export function markSession(value: string, opts: { env?: NodeJS.ProcessEnv; procRoot?: string; pid?: number } = {}): void {
+  const own = value.startsWith('own=') ? value.slice(4) : '';
+  if (parseOwnKeys(own) === null) throw new Error(`jira: live test mark refused: ${value} is not own=<KEY>[,<KEY>] or own=none.`);
+  const env = opts.env ?? process.env;
+  const procRoot = opts.procRoot ?? '/proc';
+  const pid = opts.pid ?? process.pid;
+  const id = ownSessionId(env, procRoot, pid);
+  const existing = liveTestContext({ env, procRoot, pid });
+  const anchored = liveTestContext({ env: { ...env, HIMMEL_JIRA_LIVE_TEST: '', HIMMEL_CONFIG_DIR: '' }, procRoot, pid }).set;
+  const target = existing.set ? existing.configDir : dirOf(env);
+  const home = homeDirOf(env);
+  if (!id || !target || !isAbsolute(target) || (!anchored && (!home || !isAbsolute(home)))) {
+    throw new Error('jira: live test mark refused: no session id or config dir is known, so nothing may be written. Report it and stop.');
+  }
+  const markedDir = resolve(target);
+  const dirs = new Set([...recordDirs(env), markedDir]);
+  if (!ancestorEnvDirsAgree(env, procRoot, pid, markedDir)) {
+    throw new Error('jira: live test mark refused: marked claude ancestors disagree on config dir, so nothing may be written. Report it and stop.');
+  }
+  if (/[\r\n\t]/.test(markedDir)) {
+    throw new Error('jira: live test mark refused: config dir holds a tab or newline, so nothing may be written. Report it and stop.');
+  }
+  for (const dir of dirs) {
+    mkdirSync(join(dir, 'state', 'live-test'), { recursive: true });
+    appendFileSync(join(dir, 'state', 'live-test', id), `${own}\t${markedDir}\n`);
+  }
+}
+
 /**
- * Is this process a live test? The marker is the union of the own env and every claude ancestor's
- * exec-time environ; the own keys are the intersection of every value present (`none` or a malformed
- * value adds the empty set). The config dir is the outermost marked ancestor's, else the own env's.
+ * Is this process a live test? The marker is the union of the own env, the session's record
+ * (`jira live-test --mark`; session ids from every ancestor, config dirs from claude ancestors and those with a session id) and every claude ancestor's exec-time environ; the own keys are the intersection of every value present (`none` or a malformed
+ * value adds the empty set). The config dir is the outermost marked ancestor's, else the first recorded mark's, else the own env's.
  * A malformed or unreadable status or an unreadable claude environ is marked with no keys and no config dir; a
  * vanished ancestor ends the walk. Under the vitest harness (underTest(env)) the walk is skipped.
  */
@@ -115,20 +223,46 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
     values.push(env.HIMMEL_JIRA_LIVE_TEST);
     configDir = dirOf(env);
   }
+  const ancestorIds: string[] = [];
+  const ancestorDirs: string[] = [];
+  let ancestorMarked = false;
   if (!underTest(env)) {
     let next = parentOf(procRoot, opts.pid ?? process.pid);
     while (typeof next === 'number' && next > 0) {
       const pid = next;
       next = parentOf(procRoot, pid);
       if (next === 'gone') break;
-      if (!isClaudeProc(procRoot, pid)) continue;
+      const claude = isClaudeProc(procRoot, pid);
       const theirs = environOf(procRoot, pid);
-      if (!theirs) { failed = true; continue; }
-      if (!theirs.HIMMEL_JIRA_LIVE_TEST) continue;
+      if (!theirs) { failed ||= claude; continue; }
+      const theirIds = sessionIds(theirs);
+      ancestorIds.unshift(...theirIds);
+      if (claude || theirIds.length > 0) ancestorDirs.unshift(...recordDirs(theirs));
+      if (!claude || !theirs.HIMMEL_JIRA_LIVE_TEST) continue;
       values.push(theirs.HIMMEL_JIRA_LIVE_TEST);
       configDir = dirOf(theirs);
+      ancestorMarked = true;
     }
     if (next === 'malformed') failed = true;
+  }
+  const ids = new Set([...ancestorIds, ...sessionIds(env)]);
+  const dirs = new Set([...ancestorDirs, ...recordDirs(env)]);
+  let markConfigDir: string | null = null;
+  for (const d of dirs) {
+    const marks = sessionMarks(ids, d);
+    if (!marks) failed = true;
+    else if (marks.length > 0) {
+      for (const m of marks) {
+        values.push(m.own);
+        if (!markConfigDir) markConfigDir = m.configDir;
+        else if (markConfigDir !== m.configDir) failed = true;
+      }
+    }
+  }
+  if (ancestorMarked) {
+    if (markConfigDir && (!configDir || !isAbsolute(configDir) || resolve(configDir) !== markConfigDir)) failed = true;
+  } else if (markConfigDir) {
+    configDir = markConfigDir;
   }
   if (failed) return { set: true, ownKeys: [], configDir: null };
   if (values.length === 0) return { set: false, ownKeys: [], configDir: null };

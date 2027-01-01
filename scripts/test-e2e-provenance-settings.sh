@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-e2e-provenance-settings.sh -- the settings.json wire libs record what they
-# did in the install-provenance ledger. Drives the real
-# test-e2e-symmetry.sh install phase (statusline, himmel-repo, the PreToolUse trio,
-# the SessionStart hook) plus luna-vault and handover-dir against a scratch HOME,
-# then asserts the ledger rows: op, kind, unit, scope, backup and pre/post shas.
-#
-# RED before the slice: no lib writes a ledger, so provenance.jsonl never exists.
-# jq-only (no git / node / bun). The uninstall side is S6's, not read here.
-#
-# Usage: bash scripts/test-e2e-provenance-settings.sh
+# did in the install-provenance ledger.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 lib="$here/lib"

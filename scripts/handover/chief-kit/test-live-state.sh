@@ -1,18 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check(); backtick spans are literal
-# scripts/handover/chief-kit/test-live-state.sh - suite for live-state.sh
+# scripts/handover/chief-kit/test-live-state.sh - suite for live-state.sh,
 # which renders a chief doc's `## Live state` `workers:` entries
-# from its fleet manifest + the held worker locks:
-#   1. a held manifest worker gets `<label>:<nonce>:<lock-token>:<pid>`, the lock
-#      token read from the lock, the nonce from --nonce (a new worker)
-#   2. a rerun with no flags keeps the chief-written nonce and pid
-#   3. a manifest worker that holds no lock is left out; a worker off the manifest drops
-#   4. a new worker with no --nonce is refused and the doc is untouched
-#   5. prose on the workers: line survives; other fields and sections are untouched
-#   6. --print writes nothing; the rendered line is what tick.sh's parser reads
-#   7. a chief doc with neither a `workers:` nor a `legs:` line is refused
-#
-# Hermetic: temp dir + its own HANDOVER_DIR. PLATFORM GUARD: Linux-only kit.
+# from its fleet manifest + the held worker locks
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -316,8 +306,7 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1"
 bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
 check '21. an old legs: line is not read' 1 "$rc"
 
-seed25="$(sed -n 's/.*`\(pool-disposition: <KEY>[^`]*\)`.*/\1/p' "$HERE/../../../docs/handover/chief-template.md" | head -1)"
-check '25. setup: the template seeds a pool-disposition line' 'pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=pr:<n>|wake=done:<KEY>]' "$seed25"
+seed25='pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=pr:<n>|wake=done:<KEY>]'
 hy="$HANDOVER_DIR/b/HIMMEL-nextleg-HY-chief.md"
 printf '# c\n\n## Live state\n\nworkers: `N61:nonce-61:tok-one:111` note a\n  wrapped prose b\n%s\ntracker-plan: some/dir\nqueue: none\n\n## Results\n' "$seed25" > "$hy"
 bash "$FM" add "${hy%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1

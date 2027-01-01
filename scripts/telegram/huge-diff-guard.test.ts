@@ -1,10 +1,4 @@
-// scripts/telegram/huge-diff-guard.test.ts. Huge-diff lane guard.
-//
-// The real-git cases build the fixture from the SHIPPED artifacts, the
-// tracked graphify-out/graph.json and the repo-root .gitattributes, copied
-// byte-for-byte into a temp repo, never a hand-written mini-mock: this repo
-// has had three incidents of a green suite proving nothing because the
-// fixture diverged from what shipped.
+// scripts/telegram/huge-diff-guard.test.ts — tests for the huge-diff lane guard.
 import { expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";

@@ -1,59 +1,5 @@
 #!/usr/bin/env bash
 # wrap-subtree-check.sh — the structural wrap/halt gate.
-#
-# A worker (or judge) that declares itself closable must first prove its own
-# process subtree is empty. TaskStop on an agent does NOT reap the background
-# shell that agent spawned (fleet halt 2026-09-07: worker N35 reported WRAPPED with
-# a poll loop still alive 2h10m later), and the chief cannot kill it — so the
-# closable-window banner is this script's output, never hand-typed:
-#   CLOSABLE: no non-harness process under claude pid <pid>     rc 0
-#     [ (<n> harness-owned children ignored) + one `ignored pid=…` row each ]
-#   WITHHELD: <n> process(es) still alive under claude pid <pid>   rc 1
-#     pid=<pid> ppid=<ppid> etime=<etime> cmd=<first 100 chars of argv>
-#   WITHHELD: cannot …                                             rc 2
-# rc 2 is fail-CLOSED: an unreadable process table, or no claude session to
-# anchor on, never prints CLOSABLE. On WITHHELD, TaskStop EVERY background task
-# and every agent you spawned, then re-run until it prints CLOSABLE.
-#
-# usage: wrap-subtree-check.sh [--queue-doc <handover-path>] [<claude-pid>]
-# --queue-doc: once the subtree is clean, also require that
-# `queue-lock.sh status <handover-path>` answers `free`; a still-held lock
-# (status rc 11/12) is `WITHHELD: queue lock still held for <doc>` rc 1, any
-# other answer or a status error is `WITHHELD: cannot read the queue lock` rc 2
-# (fail-closed). Without the flag nothing about the queue lock is read.
-# With the lock free and the doc's newest marker bullet a WRAPPED, a worker doc with a merged READY PR is read
-# through `chief-kit/proof_wake.py check` (read-only, no --pull; the rule append-results.sh enforces at the
-# WRAPPED append): a proof row the merge owns that has not run, holds no live wake and needs no outside
-# actor, a proof owed line of the PR body with no row, or an `owed →` phrase naming no owned row id is
-# `WITHHELD: an owed proof is not settled: <BLOCKING line>` rc 1. A doc with no READY bullet or no merged
-# PR (a chief doc always) is not gated. A repo, a merge state or a ledger that cannot be read is
-# `WITHHELD: cannot read ...` rc 2 (fail-closed).
-# Without a pid the session is the nearest ancestor of this script whose argv0
-# is `claude`. The subtree is every descendant of that session EXCEPT this
-# script's own chain (its tool-call wrapper, itself, and its own children) and
-# harness processes: a non-shell-wrapper process whose full argv matches
-# WRAP_SUBTREE_HARNESS_RE (ERE; default: an `mcp-server*` path/word, a
-# `…qmd[.ext] mcp` invocation, or the session's `caffeinate` keep-awake —
-# a descendant of a name-matched process inherits the ignore by walking up
-# to that match, the same rule that already carries an MCP launcher's ignore
-# down to its children), or a
-# DIRECT child of the session that is not a shell-tool wrapper and forked
-# within WRAP_SUBTREE_START_WINDOW seconds
-# (default 10; 0 turns the rule off) of the session itself — the servers a
-# session starts with it (`uv tool uvx … mcp-obsidian`, `graphify-mcp`,
-# `uv run … server.py`) share no name but all fork ~1s after `claude`
-# — plus anything beneath one. Each ignored child is listed as an
-# `ignored pid=…` row with why=, never hidden. A shell-tool wrapper
-# (`<shell> -c source …/shell-snapshots/snapshot-…`) is never harness, whatever
-# its command text says or however early it started: every command a worker runs
-# is in one, so worker-spawned work is always counted. The session pid must itself be a `claude` process: an
-# arbitrary live pid (a leaf, another tool) is refused, never called CLOSABLE.
-#
-# READ-ONLY: this script never signals a process. Bash 3.2-compatible.
-# WRAP_SUBTREE_SELF overrides the pid treated as "this script" (test seam).
-# WRAP_SUBTREE_HOME overrides the home whose .claude/plugins anchors the refresh cwd (test seam; default $HOME).
-# WRAP_SUBTREE_START_WINDOW: seconds after the session start within which a
-# direct child counts as session-started (non-negative integer; default 10).
 # PLATFORM GUARD: Linux procps ps and macOS BSD ps; macOS has no /proc/<pid>/cwd, so a git row there withholds.
 set -uo pipefail
 
@@ -61,6 +7,18 @@ usage='usage: wrap-subtree-check.sh [--queue-doc <handover-path>] [<claude-pid>]
 case "${1:-}" in
     -h|--help)
         printf '%s\n' "$usage"
+        cat <<'HELP'
+
+May this session be closed? Prints CLOSABLE, or WITHHELD with each process that still runs below it.
+Stop your background tasks and agents, then run it again. MCP servers and what started together with
+the session are listed as ignored.
+  --queue-doc   the doc's queue lock must be free too, and its merged pull request owe no proof
+  <claude-pid>  default: the Claude session this runs in
+
+env:  WRAP_SUBTREE_START_WINDOW  seconds after the session start that count as together (default 10)
+      WRAP_SUBTREE_HARNESS_RE    the command lines to ignore
+exit: 0 CLOSABLE, and this help; 1 WITHHELD; 2 usage, or something could not be read
+HELP
         exit 0 ;;
 esac
 root=""

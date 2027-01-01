@@ -1,30 +1,28 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/stop-worker-processes.sh - end a worker's runaway
 # scratchpad processes by one literal path.
-#
-# Usage:
-#   stop-worker-processes.sh <scratchpad dir> [--live]
-#
-# <scratchpad dir> is ONE literal absolute path of the shape
-#   <root>/claude-<uid>/<project>/<session>/scratchpad      (root: /tmp)
-# nothing else is accepted (no relative path, no `..`, no glob, no parent dir),
-# so the verb can only reach processes a worker started from its own scratchpad.
-#
-# DRY RUN BY DEFAULT: without --live it only lists the matching processes.
-# A process matches when its command line names <scratchpad dir>/ or its working
-# directory is <scratchpad dir> or below it, or when it descends from such a process,
-# and the chief's own uid owns it. A signal is sent only while the process still has
-# the start time it had when listed. The
-# script's own process and its ancestors never match. --live sends TERM, waits up
-# to 3 seconds, then sends KILL to what is left.
-#
-# Prints one line per match (pid, command line cut to 120 characters) and a final
-#   matched=<n> stopped=<n> killed=<n> remaining=<n>
-#
-# Exit codes: 0 done (or nothing matched); 1 a process survived KILL; 2 usage or
-# a path that is not a scratchpad dir; 3 refused in a dispatched worker
-# (HIMMEL_WORKER=1 or HIMMEL_CONSOLE_LEG=1: only a chief stops another worker's processes); 4 the processes cannot be listed (no /proc, and ps or lsof is missing or lists nothing).
+# Exit: 0 ok, 1 a process is still there, 2 usage or bad path, 3 refused in a dispatched worker, 4 the processes cannot be listed.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+stop-worker-processes.sh - end the runaway processes of one worker's scratchpad directory.
+
+usage: stop-worker-processes.sh <scratchpad dir> [--live]
+
+<scratchpad dir> is the one full path <root>/claude-<uid>/<project>/<session>/scratchpad; a shorter
+path, a pattern or `..` is refused. A process of yours matches when its command line names the
+directory or it works in it, and every process it started matches too.
+Without --live it only lists them. --live sends TERM, waits up to three seconds, and
+sends KILL to what is left and is still the same process.
+Prints one line for each match, then matched=<n> stopped=<n> killed=<n> remaining=<n>.
+
+exit: 0 ok; 1 a process is still there; 2 usage or not a scratchpad directory;
+      3 refused in a dispatched worker; 4 the processes cannot be listed
+HELP
+        exit 0 ;;
+esac
 
 ROOT="${STOP_WORKER_PROCESSES_ROOT:-/tmp}"
 
