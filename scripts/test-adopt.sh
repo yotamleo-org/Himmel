@@ -296,7 +296,7 @@ new_trial() {
   git -C "$1" config commit.gpgsign false
   git -C "$1" commit -q --allow-empty -m "chore: initial commit"
 }
-for mode in first unborn only busy overtaken; do
+for mode in first unborn only busy moved overtaken; do
   tl="$work/trial-late-$mode"; new_trial "$tl" "git-$mode"
   if [ "$mode" = unborn ]; then git -C "$tl" update-ref -d HEAD; fi
   if [ "$mode" = only ]; then
@@ -312,6 +312,9 @@ HOOK
     chmod +x "$tl/.git/hooks/prepare-commit-msg"
   fi
   before=$(git -C "$tl" rev-parse -q --verify HEAD || true)
+  if [ "$mode" = moved ]; then
+    echo extra > "$tl/extra.txt"; git -C "$tl" add extra.txt; git -C "$tl" commit -q -m "chore: extra"
+  fi
   cat > "$work/late-git-$mode/git" <<STUB
 #!/usr/bin/env bash
 case " \$* " in *" commit "*"chore: add himmel"*)
@@ -322,6 +325,7 @@ case " \$* " in *" commit "*"chore: add himmel"*)
       "$real_git" -C "$tl" add theirs.txt && echo added
       "$real_git" -C "$tl" commit -q --allow-empty -m "chore: theirs" && echo committed ) > "$work/busy.log" 2>&1
   fi
+  if [ "$mode" = moved ]; then ( unset GIT_INDEX_FILE; "$real_git" -C "$tl" reset -q --soft "$before" ); fi
   if [ "$mode" = overtaken ]; then
     "$real_git" "\$@" || exit 1
     made=\$("$real_git" -C "$tl" rev-parse HEAD)
@@ -334,6 +338,12 @@ STUB
   out_tl=$(PATH="$work/late-git-$mode:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tl" --commit-install 2>&1) || fail "the install failed (late, $mode): $out_tl"
   grep -qx late-notes.txt "$tl/.worktreeinclude" || fail "fixture: the edit right before the commit did not happen ($mode): $out_tl"
   [ ! -e "$tl/.git/index.lock" ] || fail "the installer left its lock on the index ($mode)"
+  if [ "$mode" = moved ]; then
+    [ "$(git -C "$tl" rev-parse HEAD)" = "$before" ] || fail "the install commit stays on a branch that moved meanwhile: $(git -C "$tl" log --oneline)"
+    git -C "$tl" diff --cached --name-only | grep -qx extra.txt || fail "what the user's reset left staged is gone"
+    grepq "$out_tl" "the branch moved while the install was being committed" || fail "the output does not say that the branch moved: $out_tl"
+    continue
+  fi
   if [ "$mode" = overtaken ]; then
     [ "$(git -C "$tl" log -2 --format=%s | tr '\n' '|')" = "chore: theirs|chore: add himmel|" ] || fail "a commit made right after the install commit is gone: $(git -C "$tl" log --oneline)"
     grepq "$out_tl" "the install commit holds the installer's version of: .worktreeinclude" || fail "the output does not name the file when another commit followed: $out_tl"

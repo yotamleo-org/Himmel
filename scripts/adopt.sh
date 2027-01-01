@@ -992,10 +992,19 @@ say_overtaken() {
 }
 
 take_out_late_edits() {
-  local made new tree f
+  local made new tree parent f
   local -a late sign=() kept
   made="$(git -C "$TARGET" rev-parse HEAD)" || return 1
-  if [[ "$(git -C "$TARGET" log -1 --format='%P %T' "$made")" != "$base $(git -C "$TARGET" write-tree)" ]]; then made=""; fi
+  if [[ "$(git -C "$TARGET" log -1 --format=%T "$made")" == "$(git -C "$TARGET" write-tree)" ]]; then
+    parent="$(git -C "$TARGET" log -1 --format=%P "$made")"
+    if [[ "$parent" != "$base" && -n "$parent" ]]; then
+      git -C "$TARGET" update-ref -m "the branch moved: take the install commit back" HEAD "$parent" "$made"
+      echo "  the branch moved while the install was being committed, so the install commit is taken back" >&2
+      return 1
+    fi
+  else
+    made=""
+  fi
   [[ "$(git -C "$TARGET" config --type=bool commit.gpgsign)" != true ]] || sign=(-S)
   while [[ ${#ours[@]} -gt 0 ]]; do
     late=(); kept=()
