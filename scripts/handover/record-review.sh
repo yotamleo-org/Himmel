@@ -19,6 +19,7 @@ case "$branch" in *'"'*) usage ;; esac
 git check-ref-format "refs/heads/$branch" || usage
 common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
 
-printf '{"kind":"avail","ts":"%s","branch":"%s","head":"%s","model":"%s","status":"ok","artifact":"diff","perspective":"off","responding_model":"%s"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$branch" "$commit" "$role" "$model" >> "$common/cr-critic-scores.jsonl" || exit 2
+scripts_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 2
+CR_LEDGER="$common/cr-critic-scores.jsonl" bash "$scripts_dir/cr/ledger-append.sh" avail --branch "$branch" --head "$commit" \
+    --model "$role" --status ok --responding-model "$model" --detail "none from $model" || exit 2
 echo "recorded: $role $model, none at $commit"
