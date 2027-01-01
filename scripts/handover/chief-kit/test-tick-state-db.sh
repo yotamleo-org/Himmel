@@ -586,30 +586,23 @@ tk8_lock_blocks() {
     local SCR="$1"
     mkdir -p "$SCR"
     cat > "$SCR/tk8-pool14.new" <<'LOCK'
-it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
-lock-failed=<job>:<lock call exit>[,...] names the prune (wt-prune) or the alert queue (ci-guardrail)
+quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown.
+lock-failed=ci-guardrail:<lock call exit> names the alert queue
 this tick skipped because its lock call failed; a lock another run holds stays silent.
 LOCK
-    printf '%s\n' "it reuses the existing sweep's dirty/locked/in-use gates without new removal logic." > "$SCR/tk8-pool14.old"
+    cat > "$SCR/tk8-pool14.old" <<'LOCK'
+quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown. The tick also
+runs `scripts/worktree.sh prune` at most once an hour under a repository-shared lock;
+it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
+LOCK
     cat > "$SCR/tk8-pool15.new" <<'LOCK'
 lock_failed=""
-if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
+
+wto_summary=0
 LOCK
-    cat > "$SCR/tk8-pool15.old" <<'LOCK'
-if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
-LOCK
-    cat > "$SCR/tk8-pool16.new" <<'LOCK'
-        flock -n 8 || exit "$?"  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
-LOCK
-    cat > "$SCR/tk8-pool16.old" <<'LOCK'
-        flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
-LOCK
-    cat > "$SCR/tk8-pool17.new" <<'LOCK'
-    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
-LOCK
-    cat > "$SCR/tk8-pool17.old" <<'LOCK'
-    ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
-LOCK
+    sed -n '/^if .*REPO\/scripts\/worktree\.sh" \]; then$/,/^wto_summary=0$/p' "$BASE_SUT" > "$SCR/tk8-pool15.old"
+    printf '%s\n' 'skips this read, queue latency (ciq=)' > "$SCR/tk8-pool16.new"
+    printf '%s\n' 'skips this read, the hourly prune below, queue latency (ciq=)' > "$SCR/tk8-pool16.old"
     cat > "$SCR/tk8-pool18.new" <<'LOCK'
 ciguard_rc=1
 if [ -n "$ciguard_base" ]; then
@@ -830,7 +823,7 @@ for n in map(str, range(19, 23)):
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
-for n in map(str, range(14, 25)):
+for n in map(str, (*range(14, 17), *range(18, 25))):
     new, old = (open(sys.argv[4] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 for n in map(str, range(13, 23)):
