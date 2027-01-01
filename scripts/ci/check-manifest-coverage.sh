@@ -100,17 +100,11 @@ while IFS= read -r dir; do
 done <<< "$(awk -F'\t' '$1 == "npm" { print $2 }' <<< "$watched")"
 
 HOLDS="$ROOT/scripts/upstreams/pin-holds.json"
-ignored=$(awk '/^[[:space:]]*-[[:space:]]*dependency-name:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$DEP")
-while IFS= read -r line; do
-  [ -n "$line" ] || continue
-  case "$line" in
-    *'# hold: '?*)
-      key="${line#*# hold: }"
-      jq -e --arg k "$key" 'any(.holds[]; .key == $k)' "$HOLDS" > /dev/null ||
-        err ".github/dependabot.yml: ${line%% *} is left out for the hold '$key', which is not in scripts/upstreams/pin-holds.json (take the line out, or name the row)" ;;
-    *'# kept out: '?*) ;;
-    *) err ".github/dependabot.yml: ${line%% *} is left out without '# hold: <key>' or '# kept out: <reason>'" ;;
-  esac
+ignored=$(awk '/^[[:space:]]*-[[:space:]]*dependency-name:/ { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/["\047 \t]/, ""); print }' "$DEP")
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  jq -e --arg n "$name" '(.kept_out // {} | has($n)) or any(.holds[]; .key == $n or (.key | endswith("/" + $n)))' "$HOLDS" > /dev/null ||
+    err ".github/dependabot.yml: $name is left out, but scripts/upstreams/pin-holds.json has no hold and no kept_out reason for it (take the line out, or write the row)"
 done <<< "$ignored"
 
 manifests=0 exempt=0

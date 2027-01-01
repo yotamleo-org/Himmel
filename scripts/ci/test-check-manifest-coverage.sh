@@ -133,13 +133,13 @@ m=$LIVE
 subst '/"key": "tokenizers"/d' "$m/scripts/upstreams/pin-holds.json"
 subst 's/"key": "pyee", \(.*\)},$/"key": "pyee", \1}/' "$m/scripts/upstreams/pin-holds.json"
 expect "an exclusion whose hold has ended is refused" 1 "$m"
-says "the ended hold is named" "is left out for the hold 'tokenizers'"
+says "the ended hold is named" "tokenizers is left out, but"
 
 live noreason || { echo "live copy failed"; exit 1; }
 m=$LIVE
-subst 's/ # hold: tokenizers$//' "$m/.github/dependabot.yml"
+subst 's/"ubuntu": /"debian": /' "$m/scripts/upstreams/pin-holds.json"
 expect "an exclusion without a hold or a reason is refused" 1 "$m"
-says "the exclusion is named" '"tokenizers" is left out without'
+says "the exclusion is named" "ubuntu is left out, but"
 
 echo "== labels =="
 live nolabels || { echo "live copy failed"; exit 1; }
