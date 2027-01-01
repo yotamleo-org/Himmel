@@ -17,10 +17,10 @@ export type Event = { ts: string; cause: string; unit: string; class?: string; c
 export type Abort = { unit: string; class: string; reason: string };
 export type Cron = { state: string; restarts: number | null; oom_policy: string | null };
 export type Peak = (dir: string, cgroupId: number | null) => number | null;
-export type Proc = { pid: number; ppid: number; name: string; kind: string | null; ticks: number; active: boolean };
+export type Proc = { pid: number; ppid: number; name: string; kind: string | null; ticks: number; active: boolean; ageS?: number };
 export type Procs = Record<string, Proc[]>;
 type Owners = Record<string, { id: string; title: string }[]>;
-export type Alert = { cause: "overload" | "scans"; command?: string; unit: string; text: string };
+export type Alert = { cause: "overload" | "scans" | "machine"; command?: string; unit: string; text: string };
 export type Options = { cpus?: number; procs?: Procs; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
 
 const SOURCE = "sampler";
@@ -41,6 +41,8 @@ const TS_KEY = Buffer.from('"ts":"');
 const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"'];
 const COPIES: Record<string, number> = { scan: 4, lint: 3 };
 const DESKTOP_WAIT_SHARE = 0.1;
+const MACHINE_AGE_S = 600;
+const CLOCK_TICKS = 100;
 const SEND_TRIES = 3;
 const SEND_AGAIN_MS = 20_000;
 const T3_WINDOW = "app-com.t3tools.T3Code.slice";
@@ -109,6 +111,10 @@ export function nameOf(argv: string[]): { name: string; kind: string | null } {
     words = words.slice(next);
   }
   const prog = program(words[0]);
+  if (/^(VBoxHeadless|VirtualBoxVM)$/.test(prog)) {
+    const machine = words[words.indexOf("--comment") + 1];
+    return { name: `VirtualBox machine ${/^[\w.-]{1,40}$/.test(machine) ? machine : "without a plain name"}`, kind: "machine" };
+  }
   if (prog === "shellcheck") return { name: prog, kind: "lint" };
   if (prog === "pre-commit" && words.some((w) => w === "--all-files" || /^-v*av*$/.test(w))) return { name: prog, kind: "sweep" };
   if (prog === "git") {
@@ -119,12 +125,13 @@ export function nameOf(argv: string[]): { name: string; kind: string | null } {
 }
 
 export function readProcs(p: Probes): Procs {
+  const uptime = Number.parseFloat(p.readText("/proc/uptime") ?? "");
   return Object.fromEntries(layout(p).scopes.map(({ unit, dir }) => [unit, (p.readText(`${dir}/cgroup.procs`) ?? "").split("\n").filter(Boolean).flatMap((pid) => {
     const argv = (p.readText(`/proc/${pid}/cmdline`) ?? "").split("\0").filter(Boolean);
     if (!argv.length) return [];
     const stat = p.readText(`/proc/${pid}/stat`) ?? "";
     const f = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
-    return [{ pid: Number(pid), ppid: Number(f[1]) || 0, ...nameOf(argv), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0), active: f[0] === "R" || f[0] === "D" }];
+    return [{ pid: Number(pid), ppid: Number(f[1]) || 0, ...nameOf(argv), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0), active: f[0] === "R" || f[0] === "D", ageS: uptime - Number(f[19]) / CLOCK_TICKS }];
   })]));
 }
 
@@ -394,8 +401,15 @@ function copies(before: Procs, now: Procs, owners: Owners): Alert[] {
   }));
 }
 
+function longMachines(prev: Row | undefined, cur: Row, now: Procs, owners: Owners): Alert[] {
+  const since = prev ? (Date.parse(cur.ts) - Date.parse(prev.ts)) / 1000 : Infinity;
+  return Object.entries(now).flatMap(([unit, list]) => list.filter((x) => x.kind === "machine" && x.ageS! >= MACHINE_AGE_S && x.ageS! - since < MACHINE_AGE_S).map((x): Alert => ({
+    cause: "machine", command: x.name, unit, text: `The ${x.name} has been running on this computer for more than ${MACHINE_AGE_S / 60} minutes, started by ${ownerOf(owners, unit)}.`,
+  })));
+}
+
 export const loadAlerts = (prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] =>
-  [...overload(prev, cur, before, now, owners, threads), ...copies(before, now, owners)];
+  [...overload(prev, cur, before, now, owners, threads), ...copies(before, now, owners), ...longMachines(prev, cur, now, owners)];
 
 function sendChief(text: string, tries = SEND_TRIES) {
   const child = spawn("systemd-run", ["--user", "--collect", "--quiet", "--wait", "--slice=himmel.slice", "--", "bash", join(import.meta.dir, "..", "audits", "chief-alert.sh"), text], { stdio: ["ignore", "ignore", "inherit"] });

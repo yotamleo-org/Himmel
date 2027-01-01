@@ -410,6 +410,20 @@ linux("14719: without a stand-in the sampler itself starts the sender with the o
   expect(command[2]).toStartWith("This computer is overloaded: load 123 on 32 threads.");
 });
 
+linux("14523: a VirtualBox machine that runs longer than ten minutes is named once, with the agent that started it", () => {
+  const b = busy(5);
+  b.f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, "900\n");
+  proc(b.f, 900, 1, "/usr/lib/virtualbox/VBoxHeadless --comment test-machine-2 --startvm 0820 --vrde config", 1);
+  b.f.files.set("/proc/900/stat", `900 (x) S 1 ${"0 ".repeat(17)}100000 0\n`);
+  const at = (minutes: number) => { b.f.files.set("/proc/uptime", `${1000 + minutes * 60}.00 1.00\n`); b.pass(); };
+  at(9.5);
+  expect(b.told).toEqual([]);
+  at(10.5);
+  at(11.5);
+  expect(b.told).toEqual(['The VirtualBox machine test-machine-2 has been running on this computer for more than 10 minutes, started by "e21-worktrees" (thread-w).']);
+  expect(lines(b.h.events).map((e) => [e.cause, e.unit, e.command])).toEqual([["machine", W, "VirtualBox machine test-machine-2"]]);
+});
+
 linux("14719: a load of zero is recorded as zero, and the warden's other state folder names the agent too", () => {
   const b = busy(123.4);
   const from = join(b.h.dir, ".himmel", "state", "cgroup-warden");
