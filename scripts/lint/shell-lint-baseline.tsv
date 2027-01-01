@@ -846,7 +846,7 @@ scripts/hooks/inject-initiative.sh	mkdir-claim	1	pre-existing directory creation
 scripts/hooks/qmd-staleness-notice.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/judge-dir.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/lane-mirror-seed.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/lib/claude-headless.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/claude-headless.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/gh-ci-cache.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/gh-pr-snapshot.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/go-gate.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
