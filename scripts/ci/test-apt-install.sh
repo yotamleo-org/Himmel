@@ -198,7 +198,7 @@ limits="$(awk '/- name: Provision Chromium/ {f=1; next} f && /^      - / {exit}
   f && /timeout -k 10 [0-9]+ apt-get update/ {match($0, /-k 10 [0-9]+/); update=substr($0, RSTART + 6, RLENGTH - 6)}
   END {print cap + 0, plain + 0, alt + 0, update + 0}' "$ROOT/.github/workflows/config-ui-e2e.yml")"
 read -r cap plain alt update <<< "$limits"
-[ "$plain" -gt 0 ] && [ "$alt" -gt 0 ] && [ "$update" -gt 0 ] && [ "$cap" -le 300 ] && [ $((update + plain + 2 * alt + 40)) -lt "$cap" ] \
+[ "$plain" -gt 0 ] && [ $((plain + 10)) -le 75 ] && [ "$alt" -gt 0 ] && [ "$update" -gt 0 ] && [ "$cap" -le 300 ] && [ $((update + plain + 2 * alt + 40)) -lt "$cap" ] \
   && ok "config-ui e2e: every try ends within the step's own limit of 5 minutes" || bad "config-ui e2e limits (cap plain alt update: $limits)"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
