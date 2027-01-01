@@ -27,6 +27,7 @@ for pair in \
     marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh:fences/hooks/block-busy-loop.sh \
     marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh:fences/hooks/block-token-shaped-web-query.sh \
     scripts/hooks/lib/hook-jq.sh:fences/hooks/lib/hook-jq.sh \
+    scripts/hooks/lib/hook-jq.sh:lib/hook-jq.sh \
     scripts/hooks/lib/guard-unwrap.sh:fences/hooks/lib/guard-unwrap.sh \
     scripts/hooks/lib/shell-tokenize.sh:fences/hooks/lib/shell-tokenize.sh \
     scripts/hooks/lib/shell-tokenize.sh:lib/shell-tokenize.sh \
@@ -132,6 +133,40 @@ printf 'readonly GREP_OPTIONS=x\n' > "$tmp/ro-env"
 jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | env BASH_ENV="$tmp/ro-env" bash "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
 grep -qF 'cannot be cleared' "$tmp/dg.err" || rc="$rc for another reason"
 want 2 "$rc" "13189 a GREP_OPTIONS that cannot be cleared refuses"
+
+mkdir -p "$tmp/jq-home" "$tmp/jq-project/.claude"
+translate() {
+    local rc=0 payload=$1
+    shift
+    printf '%s' "$payload" | env -u CLAUDE_CONFIG_DIR -u HANDOVER_DIR -u HIMMEL_WORKER HOME="$tmp/jq-home" CLAUDE_PROJECT_DIR="$tmp/jq-project" \
+        bash "$GUARD/hooks/translate-tool-call.sh" "$@" >/dev/null 2>"$tmp/dg.err" || rc=$?
+    if grep -qF 'could not answer' "$tmp/dg.err"; then rc="$rc for another reason"; fi
+    echo "$rc"
+}
+foreign_rm='{"hook_event_name":"preToolUse","tool_name":"Shell","tool_input":{"command":"rm -rf /tmp/x"}}'
+privileged='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"docker run --privileged alpine true"}}'
+docker_guard="$GUARD/hooks/fences/hooks/block-docker-privesc.sh"
+jq -n '{hooks:{PreToolUse:[{matcher:"Write",hooks:[{type:"command",command:"bash block-docker-privesc.sh"}]}]}}' > "$tmp/jq-project/.claude/settings.json"
+# shellcheck disable=SC2016 # jq text, not shell
+printf '%s\n' 'def has($k): false;' > "$tmp/jq-home/.jq"
+want 2 "$(dg_rc 'rm -rf /tmp/x' HOME="$tmp/jq-home")" "12116 a jq library in the home folder that redefines has: rm -rf is still refused"
+printf '%s\n' 'def length: 0;' > "$tmp/jq-home/.jq"
+want 2 "$(translate "$foreign_rm" "$dg")" "12116 a jq library in the home folder that redefines length: another harness's rm -rf is still translated and refused"
+# shellcheck disable=SC2016 # jq text, not shell
+printf '%s\n' 'def test($r): true;' > "$tmp/jq-home/.jq"
+want 2 "$(translate "$privileged" --himmel-skip "$docker_guard")" "12116 a jq library in the home folder that redefines test: a project hook for Write does not switch the docker check off for Bash"
+fence_rc() {
+    local rc=0
+    printf '%s' "$2" | env HOME="$tmp/jq-home" bash "$GUARD/hooks/fences/hooks/$1.sh" >/dev/null 2>&1 || rc=$?
+    echo "$rc"
+}
+printf '%s\n' 'def join(s): "x";' > "$tmp/jq-home/.jq"
+want 2 "$(fence_rc block-infra-destroy '{"tool_name":"Bash","tool_input":{"command":"terraform destroy"}}')" "12116 a jq library in the home folder that redefines join: terraform destroy is still refused"
+printf '%s\n' 'def broken' > "$tmp/jq-home/.jq"
+want 2 "$(fence_rc block-busy-loop '{"tool_name":"Bash","tool_input":{"command":"while true; do :; done"}}')" "12116 a jq library in the home folder that does not parse: a sleepless loop is still refused"
+want 2 "$(fence_rc block-docker-privesc "$privileged")" "12116 a jq library in the home folder that does not parse: docker run --privileged is still refused"
+hidden=$(printf '{"tool_name":"WebSearch","tool_input":{"query":"\\u0067hp_%s"}}' "$(printf 'a%.0s' {1..36})")
+want 2 "$(fence_rc block-token-shaped-web-query "$hidden")" "12116 a jq library in the home folder that does not parse: a web query with an escaped token shape is still refused"
 
 if cmp -s <(code_of "$REPO/scripts/hooks/lib/guard-unwrap.sh") <(code_of "$GUARD/hooks/lib/guard-unwrap.sh" | grep -v 'export LC_'); then ok "same code: lib/guard-unwrap.sh"; else bad "lib/guard-unwrap.sh drifted from scripts/hooks/lib/guard-unwrap.sh"; fi
 
