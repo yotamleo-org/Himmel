@@ -1173,9 +1173,9 @@ test('a must-run check that refuses in JSON and ends with exit code 1 keeps its 
   });
 });
 
-function launchWithClosedOutput(dir, launcher, args) {
+function launchWithClosedOutput(dir, launcher, args, extra = {}) {
   return new Promise((resolve, reject) => {
-    const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_DIR: join(dir, 'claude') };
+    const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_DIR: join(dir, 'claude'), ...extra };
     const child = spawn('sh', ['-c', 'sleep 0.3; exec sh "$0" "$@"', launcher, ...args], { env });
     child.on('error', reject);
     child.stdin.on('error', () => {});
@@ -1197,6 +1197,8 @@ test('a refusal stays a refusal when nobody reads the output', { skip: process.p
     assert.equal(await launchWithClosedOutput(dir, launcher, chain('deny-exit2.sh')), 2, 'exit 2 with a text');
     assert.equal(await launchWithClosedOutput(dir, launcher, chain('deny-json.sh')), 2, 'a JSON refusal');
     assert.equal(await launchWithClosedOutput(dir, withoutNode, chain('deny-exit2.sh')), 2, 'no Node');
+    const lone = [LAUNCHER, ...READINESS_LONE_ARGS, join(dir, 'echo-nothing.sh')];
+    assert.equal(await launchWithClosedOutput(dir, withoutNode, lone, { HIMMEL_READINESS: '1' }), 2, 'no Node, readiness mode');
     assert.equal(await launchWithClosedOutput(dir, launcher, []), 2, 'no script');
     assert.equal(await launchWithClosedOutput(dir, launcher, chain('echo-nothing.sh')), 0, 'a check that passes');
   } finally {
