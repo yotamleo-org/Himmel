@@ -35,7 +35,7 @@ Run many sessions
   Usage and cost
 Reference
   What holds for your agent
-  Every guardrail and gate
+  Every guardrail
   When a guardrail stops you
   What data leaves your machine
   Running without a terminal
