@@ -4027,7 +4027,8 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         *'<<'*)
             if { [ -r "$SCRIPT_DIR/../lib/bash-ast.sh" ] && . "$SCRIPT_DIR/../lib/bash-ast.sh"; } 2>/dev/null; then
                 hd_rc=0
-                hd_pos=$(bash_ast_positions "$cmd" 2>/dev/null) || hd_rc=$? # swallow-ok: the rc is read next
+                hd_pos=$(bash_ast_positions "$cmd"$'\n'__after_the_bodies__ 2>/dev/null) || hd_rc=$? # swallow-ok: the rc is read next
+                [ "$hd_rc" -ne 0 ] || printf '%s' "$cmd" | shfmt -ln bash --to-json >/dev/null 2>&1 || hd_rc=3 # swallow-ok: 3 keeps the whole command
                 if [ "$hd_rc" -eq 2 ]; then
                     SHFMT_NOTE=1
                 elif [ "$hd_rc" -eq 0 ]; then
@@ -4076,7 +4077,8 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                                     if .hdoc == true then body_ok
                                     else (.op == ">" or .op == ">>") and (.w | target) end))
                             and any(.[]; any(.redirs[]?; .hdoc == true));
-                        if length > 0 and (saved_note(written_out; tee_target) or commit_message)
+                        (if .[-1].argv[0].raw == "__after_the_bodies__" then .[:-1] else [] end)
+                        | if length > 0 and (saved_note(written_out; tee_target) or commit_message)
                         then [.[] | ([.argv[].raw]
                             + [.redirs[] | select(.hdoc != true) | ((.fd // "") | tostring) + .op + " " + (.w.raw // "")])
                             | join(" ")] | join(" ; ")

@@ -244,7 +244,7 @@ check "B-Q4a malformed lineage data refuses readiness (exit 1)" "$rc" "1"
 contains "B-Q4a ...refusal names unreadable lineage" "$out" "cannot read signed author lineage"
 l_reset
 git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
-HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 l_run
 check "B-Q4a signed openai lineage without worker log triggers Codex lane gate (exit 1)" "$rc" "1"
 contains "B-Q4a ...identifies Codex-built via lineage=openai" "$out" "[FAIL] 22. lane gate: Codex-built (lineage=openai)"
@@ -275,7 +275,7 @@ EOF
 chmod +x "$tmp/c22-t3bin/t3"
 l_reset
 git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
-HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 mkdir -p "$L_DIR"
 {
     # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -343,8 +343,8 @@ mixed() {
     j_launch lane-claude-22 claude-opus-5-5 "$c22_crid"
     j_launch lane-mix-22 "$j_model" "$j_rid"
     git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
-    HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:${1:-codex-w22}" --actor launcher --worktree "$REPO" >/dev/null || exit 1
-    [ -n "${1:-}" ] || HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:claude-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+    HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source "t3:${1:-codex-w22}" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+    [ -n "${1:-}" ] || HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/handover/set-impl-family.sh" --model claude-opus-5-5 --source "t3:claude-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 }
 jq '[.lanes[] | select(.provider // "anthropic" | IN("google-antigravity", "openai-codex", "grok-harness")) as $l | $l.models[]? | {key: "\($l.provider)/\(.id)", value: {denied_kinds: ["judge"]}}]
     | {models: from_entries, judge_fallback: {allow_same_family_fallback: true}}' "$REPO_ROOT/scripts/lanes/lanes.json" > "$tmp/j-policy.json" || exit 1
