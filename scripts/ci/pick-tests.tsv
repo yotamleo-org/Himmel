@@ -39,7 +39,7 @@
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
 ^marketplace/plugins/[^/]+/hooks/	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh	wide
-^\.github/workflows/[^/]+\.yml$	scripts/ci/test-ci-container-jobs.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
+^\.github/workflows/[^/]+\.yml$	scripts/ci/test-ci-container-jobs.sh scripts/ci/test-ci-main-cron.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
 ^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run*.sh
 ^\.github/workflows/pr\.yml$	scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
 ^scripts/config-ui/(status-(github|types)\.ts|tests/test-status-page-flow\.sh)$	scripts/evidence/test-driver-key-store.sh
