@@ -21,8 +21,8 @@ run() {
     local suite=$1 prefix=$2 row rc
     shift 2
     [ -f "$suite" ] || { echo "EVIDENCE-CLAIM fails: suite-absent"; exit 1; }
-    TMPDIR="$w" bash "$suite" >"$w/out" 2>&1
-    rc=$?
+    TMPDIR="$w" bash "$suite" 2>&1 | tee "$w/out"
+    rc=${PIPESTATUS[0]}
     for row in "$@"; do
         if grep -qxF "$prefix$row" "$w/out"; then echo "   ok: $row"; else bad="$bad row"; echo "   MISSING: $row"; fi
     done
