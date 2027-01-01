@@ -56,7 +56,7 @@ function transport(set: string[], o: { getStatus?: number } = {}): Transport {
 }
 
 const puts = (t: Transport) => t.calls.filter((c) => c.method !== 'GET');
-const himmel = () => declare(releaseCtx('v1.1.3'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+const himmel = () => declare(releaseCtx('v1.1.3'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4' });
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'leave-'));
@@ -78,7 +78,7 @@ afterEach(() => {
 
 describe('leave check (RED row)', () => {
   it('fix-version ACME-1 --remove v1.1.3 on a ticket holding only v1.1.3 is refused before any PUT', async () => {
-    declare(releaseCtx('v1.1.3'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+    declare(releaseCtx('v1.1.3'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4' });
     versionsTsv('ACME', [['v1.1.2', true], ['v1.1.3', false], ['v1.1.4', false]]);
     const t = transport(['v1.1.3']);
     await expect(setFixVersion('ACME-1', 'remove', 'v1.1.3')).rejects.toThrow(/v1\.1\.3/);

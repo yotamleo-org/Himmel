@@ -4,9 +4,9 @@
 // one-shot fallback that moves into the keyring. The password is made at run time and must never reach a response, the audit
 // line, the keyring item or a file.
 import { test, expect, afterEach } from "bun:test";
-import { randomBytes, scryptSync } from "node:crypto";
+import { randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
@@ -142,6 +142,55 @@ test("the first login set from the setup page keeps that window open", async () 
   const b = boot({ password: null });
   writeLogin(b.loginFile, USER, secret(), { createOnly: true, env: b.env });
   expect((await b.feed({ "x-himmel-token": b.startValue })).status).toBe(200);
+});
+
+/** Opens the live view of a made-up run, does `between`, and gives what arrives from then on until a later line or the end. */
+async function liveView(b: ReturnType<typeof boot>, headers: Record<string, string>, between: () => unknown) {
+  const run = randomUUID(), file = join(b.home, ".claude", "projects", "-made-up", `${run}.jsonl`);
+  const say = (content: string) => appendFileSync(file, JSON.stringify({ type: "user", promptId: content, uuid: content, sessionId: run, timestamp: new Date().toISOString(), message: { role: "user", content } }) + "\n");
+  mkdirSync(dirname(file), { recursive: true });
+  say("first-line");
+  const r = await fetch(`${b.base}/api/agui/${run}`, { headers });
+  expect(r.status).toBe(200);
+  const reader = r.body!.getReader(), dec = new TextDecoder();
+  const until = async (word: string) => {
+    for (let text = ""; ;) {
+      const { done, value } = await reader.read();
+      if (done) return { ended: true, arrived: text.includes(word) };
+      text += dec.decode(value, { stream: true });
+      if (text.includes(word)) return { ended: false, arrived: true };
+    }
+  };
+  expect(await until("first-line")).toEqual({ ended: false, arrived: true });
+  await between();
+  say("later-line");
+  const got = await until("later-line");
+  await reader.cancel();
+  return got;
+}
+
+test("14318: a new password ends a live view that is open, and without one it goes on", async () => {
+  const b = boot({ noIdle: true });
+  for (const headers of [{ cookie: cookieOf(await b.login(USER, b.password)) }, { "x-himmel-token": b.startValue }]) expect(await liveView(b, headers, () => {})).toEqual({ ended: false, arrived: true });
+  const cookie = cookieOf(await b.login(USER, b.password));
+  expect(await liveView(b, { cookie }, () => writeLogin(b.loginFile, USER, secret(), { env: b.env }))).toEqual({ ended: true, arrived: false });
+});
+
+test("14318: a live view opened with the old sign-in while the new password is being saved ends too", async () => {
+  const b = boot({ noIdle: true }), cookie = cookieOf(await b.login(USER, b.password)), hold = `${b.k.store}.hold`;
+  writeFileSync(hold, "");
+  const code = `import { writeLogin } from ${JSON.stringify(join(import.meta.dir, "../login"))}; writeLogin(process.env.LOGIN_FILE, ${JSON.stringify(USER)}, process.env.NEW_PASSWORD);`;
+  const child = Bun.spawn([process.execPath, "-e", code], { env: { ...b.env, LOGIN_FILE: b.loginFile, NEW_PASSWORD: secret() } });
+  try {
+    await until(() => existsSync(`${b.k.store}.held`) || child.exitCode !== null, 20_000);
+    expect(existsSync(`${b.k.store}.held`)).toBe(true);
+    expect(await liveView(b, { cookie }, async () => { rmSync(hold); expect(await child.exited).toBe(0); })).toEqual({ ended: true, arrived: false });
+  } finally { rmSync(hold, { force: true }); child.kill(); }
+});
+
+test("14318: setting the very first login keeps an open live view", async () => {
+  const b = boot({ password: null, noIdle: true });
+  expect(await liveView(b, { "x-himmel-token": b.startValue }, () => writeLogin(b.loginFile, USER, secret(), { createOnly: true, env: b.env }))).toEqual({ ended: false, arrived: true });
 });
 
 test("a token file that goes away or appears ends no window, and brings none back after a new password", async () => {

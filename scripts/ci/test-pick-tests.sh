@@ -491,4 +491,16 @@ printf '%s\n' "$named" > "$fx/named"
 run=$(cd "$repo" && bash scripts/ci/run-shell-tests.sh --list --only-list "$fx/named" . 2> /dev/null | sed -n 's/^\[RUN \] //p')
 if [ "$(sort <<< "$run")" = "$(sort <<< "$named")" ]; then pass "and the runner runs each of them"; else fail "the runner leaves out: $(grep -vxF -f <(printf '%s\n' "$run") <<< "$named")"; fi
 
+limit=$(sed -n 's/.*PICK_SCANS_UP_TO=\([0-9]*\) PICK_BASE=.*pick-tests\.sh.*/\1/p' "$repo/.github/workflows/pr.yml")
+short=$(awk -F'\t' -v most="${limit:-0}" '$2 == "long" && $3 ~ /^[0-9]+$/ && $3 + 0 <= most + 0 { print $1 }' "$repo/scripts/ci/final-check-scans.txt")
+for changed in scripts/hooks/test-guard-unwrap-blanks.sh scripts/eval/routing/run.sh LICENSE; do
+    got=$(cd "$repo" && PICK_SCANS_UP_TO=$limit bash "$pick" "$changed" 2> /dev/null | cut -f1)
+    absent=$(grep -vxF -f <(printf '%s\n' "$got") <<< "$short")
+    if [ -n "$short" ] && [ -z "$absent" ]; then pass "a pull request that changes $changed starts every scan of the whole tree up to ${limit}s"; else fail "$changed (limit '$limit') does not start: $absent"; fi
+    if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi
+done
+for suite in scripts/docs/test-docs-dropped-terms.sh scripts/ci/test-billed-optin.sh; do
+    if grep -qxF "$suite" <<< "$short"; then pass "$suite, which turned main red unseen, is one of them"; else fail "$suite is not one of them"; fi
+done
+
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

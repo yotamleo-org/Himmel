@@ -35,10 +35,13 @@ make_clone() {
     cp "$repo/scripts/lanes/lanes.json" "$d/scripts/lanes/lanes.json"
 }
 
+mkdir -p "$work/claudebin"
+printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' > "$work/claudebin/claude"; chmod +x "$work/claudebin/claude"
+
 run_install() {
     local clone="$1" home="$2"; shift 2
     ( cd "$clone" && env -u HIMMEL_PROVENANCE_IID -u DRY_RUN -u HIMMEL_PROVENANCE_DIR \
-        HOME="$home" \
+        HOME="$home" PATH="$work/claudebin:$PATH" \
         HIMMELCTL_CACHE_DIR="$home/himmelctl-cache" \
         HIMMEL_LUNA_CONFIG_PATH="$home/himmelctl-cache/luna-config.json" \
         HIMMELCTL_BIN_DIR="$home/bin" \

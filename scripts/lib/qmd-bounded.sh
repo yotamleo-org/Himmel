@@ -236,6 +236,40 @@ EOF
   _QMD_LEX_ARGV=(query "${_fa[@]}" --no-rerank -- "$_doc")
 }
 
+_qmd_shrunk_note() {
+  local a take="" wanted=" " index="" file cmd="bash scripts/luna/qmd-reindex.sh --accept-sizes"
+  for a in "$@"; do
+    case "$take" in
+      index) index="$a"; take=""; continue ;;
+      collection) wanted="$wanted$a "; take=""; continue ;;
+    esac
+    case "$a" in
+      --) break ;;
+      --index | --collection) take="${a#--}" ;;
+      -c) take=collection ;;
+      --index=*) index="${a#--index=}" ;;
+      --collection=*) wanted="$wanted${a#--collection=} " ;;
+      -c?*) wanted="$wanted${a#-c} " ;;
+    esac
+  done
+  file="${INDEX_PATH:-${XDG_CACHE_HOME:-${HOME:-}/.cache}/qmd/index.sqlite}"
+  case "$index" in
+    '') ! _qmd_local_cfg >/dev/null || return 0 ;;
+    */*.sqlite) file="$index"; cmd="QMD_INDEX_PATH=$(printf '%q' "$index") $cmd" ;;
+    *) file="${XDG_CACHE_HOME:-${HOME:-}/.cache}/qmd/$index.sqlite"; cmd="$cmd --index $index" ;;
+  esac
+  file="${file%.sqlite}.shrunk"
+  [ -s "$file" ] || return 0
+  CMD="$cmd" awk -F'\t' -v wanted="$wanted" '
+    wanted == " " || index(wanted, " " $1 " ") {
+      out = out sep "\"" $1 "\" had " $2 " documents and " $3 " at the last count"
+      sep = ", "
+    }
+    END {
+      if (out != "") print "qmd-bounded: the search collection " out "; no result there proves nothing, look into the files. If the drop is intended: " ENVIRON["CMD"]
+    }' "$file" >&2
+}
+
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
   _QMD_BOUNDED_MAIN=1
   if [ "$#" -eq 0 ]; then
@@ -293,6 +327,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
       fi
       [ -n "$_qmd_cb_note" ] && printf '%s\n' "$_qmd_cb_note" >&2
       [ -n "$_qmd_err" ] && printf '%s\n' "$_qmd_err" >&2
+      _qmd_shrunk_note "$@"
       exit "$_qmd_rc" ;;
   esac
   qmd_cmd "$@"

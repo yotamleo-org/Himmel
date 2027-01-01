@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # qmd-staleness.sh — report whether the LOCAL qmd index is fresh and complete
 # enough to be trusted, and say so LOUDLY when it is not.
-# Exit: 0 fresh, 1 usage, 2 no qmd, 3 stale, 4 incomplete, 5 both, 6 status unreadable, 7 status failed, 8 required collection absent.
+# Exit: 0 fresh, 1 usage, 2 no qmd, 3 stale, 4 incomplete, 5 both, 6 status unreadable, 7 status failed, 8 required collection absent, 9 collection shrunk.
 set -euo pipefail
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "qmd-staleness: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
@@ -55,6 +55,8 @@ Exit codes:
      corrupt or locked index, a crashed or wedged process)
   8  a REQUIRED collection is ABSENT (needs --require-collections). Wins over
      3, 4 and 5; the banner names every condition.
+  9  SHRUNK — a collection has less than half of the documents it last had.
+     The codes above win over it; the banner names it beside 3, 4, 5 and 8.
 EOF
 }
 
@@ -156,6 +158,25 @@ EOF
     return 3
 }
 
+shrunk_report() {
+    [ -s "$1" ] || return 0
+    awk -F'\t' -v cmd="bash scripts/luna/qmd-reindex.sh --accept-sizes$2" '
+        { printf "  The search collection \"%s\" had %d documents and %d at the last count.\n", $1, $2, $3 }
+        END {
+            print "  A search there can miss what was written. Look into the files."
+            print "  If the drop is intended: " cmd
+        }' "$1"
+    return 9
+}
+
+named_report() {
+    local rc=0 shrunk_rc=0
+    named_index_check "$1" || rc=$?
+    shrunk_report "$QS_CACHE_DIR/$1.shrunk" " --index $1" >&2 || shrunk_rc=$?
+    [ "$rc" -ne 0 ] || rc=$shrunk_rc
+    return "$rc"
+}
+
 if [ -n "$INDEX_NAME" ]; then
     case "$INDEX_NAME" in
         -*|*[!A-Za-z0-9._-]*)
@@ -166,7 +187,7 @@ if [ -n "$INDEX_NAME" ]; then
         echo "ERR qmd-staleness: no config for index '$INDEX_NAME' at $QS_CFG_DIR/$INDEX_NAME.yml." >&2
         exit 1
     fi
-    named_rc=0; named_index_check "$INDEX_NAME" || named_rc=$?
+    named_rc=0; named_report "$INDEX_NAME" || named_rc=$?
     if [ "$named_rc" -eq 0 ] && [ "$QUIET" -ne 1 ]; then
         echo "OK qmd-staleness: index [$INDEX_NAME] has no notes newer than its refresh (or was refreshed within ${MAX_AGE_HOURS}h)."
     fi
@@ -174,7 +195,7 @@ if [ -n "$INDEX_NAME" ]; then
 fi
 
 if [ -f "$QS_CFG_DIR/salus.yml" ]; then
-    SALUS_RC=0; SALUS_OUT=$(named_index_check salus 2>&1) || SALUS_RC=$?
+    SALUS_RC=0; SALUS_OUT=$(named_report salus 2>&1) || SALUS_RC=$?
     # shellcheck disable=SC2329,SC2317  # runs via the EXIT trap below
     salus_report() {
         local rc=$?
@@ -397,7 +418,11 @@ if [ "$PENDING" -gt 0 ]; then INCOMPLETE=1; fi
 MISSING=0
 if [ -n "$MISSING_COLLECTIONS" ]; then MISSING=1; fi
 
-if [ "$STALE" -eq 0 ] && [ "$INCOMPLETE" -eq 0 ] && [ "$MISSING" -eq 0 ]; then
+SHRUNK_INDEX="${QMD_INDEX_PATH:-${INDEX_PATH:-$QS_CACHE_DIR/index.sqlite}}"
+SHRUNK=0
+SHRUNK_OUT=$(shrunk_report "${SHRUNK_INDEX%.sqlite}.shrunk" "") || SHRUNK=1
+
+if [ "$STALE" -eq 0 ] && [ "$INCOMPLETE" -eq 0 ] && [ "$MISSING" -eq 0 ] && [ "$SHRUNK" -eq 0 ]; then
     if [ "$AGE_SOURCE" = "stamp" ]; then
         AGE_DESC="refresh stamp ${AGE_HOURS}h old"
     else
@@ -426,6 +451,7 @@ fi
     if [ "$MISSING" -eq 1 ]; then
         echo "  qmd is MISSING required collection(s): ${MISSING_COLLECTIONS}"
     fi
+    if [ "$SHRUNK" -eq 1 ]; then printf '%s\n' "$SHRUNK_OUT"; fi
     echo "  embed-model=${EMBED_MODEL:-unknown}"
     echo
     if [ "$MISSING" -eq 1 ]; then
@@ -454,4 +480,5 @@ fi
 if [ "$MISSING" -eq 1 ]; then exit 8; fi
 if [ "$STALE" -eq 1 ] && [ "$INCOMPLETE" -eq 1 ]; then exit 5; fi
 if [ "$STALE" -eq 1 ]; then exit 3; fi
-exit 4
+if [ "$INCOMPLETE" -eq 1 ]; then exit 4; fi
+exit 9

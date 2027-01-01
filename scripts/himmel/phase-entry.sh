@@ -32,6 +32,7 @@ job='' dog='' status=''
 
 pinned() { case " $pinned_events " in *" $event "*) return 0 ;; esac; return 1; }
 chain() { [ "$name" = shell-chain ]; }
+SHARES='record-subagent-state=1-1 shell-chain=2-10 read-checks=2-10 +before=1-5 +other=2-10'
 single() { ! chain && case "$event" in PreToolUse|PermissionRequest) ;; *) return 1 ;; esac; }
 
 answered() {
@@ -198,19 +199,33 @@ program_stat() {
 }
 
 pin_program() {
-    LC_ALL=C awk -v name="$name" '
+    local system_name=''
+    case "${2-$(command -p uname -sm)}" in
+        'Linux x86_64') system_name=linux_amd64 ;;
+        'Linux aarch64') system_name=linux_arm64 ;;
+        'Darwin arm64') system_name=darwin_arm64 ;;
+        'Darwin x86_64') system_name=darwin_amd64 ;;
+    esac
+    LC_ALL=C awk -v name="$name" -v system_name="$system_name" '
         function no() { bad = 1; exit 1 }
         function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
         NR == 1 { if ($0 != "# shellcheck shell=bash") no(); next }
         NR == 2 { program = substr($0, 26); if (index($0, "export PHASE_PIN_PROGRAM=") != 1 || !hex(program)) no(); next }
-        NR == 3 { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); next }
+        !wrapped && index($0, "export PHASE_PIN_PROGRAM_") == 1 {
+          if (split(substr($0, 26), pair, "=") != 2 || pair[1] !~ /^(darwin|linux)_(amd64|arm64)$/ || !hex(pair[2]) || pair[1] "" <= system_last "") no()
+          if (system_last == "") program = ""
+          system_last = pair[1]
+          if (pair[1] == system_name) program = pair[2]
+          next
+        }
+        !wrapped { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); wrapped = 1; next }
         { if (index($0, "export PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
           value = substr($0, 25, length($0) - 25)
           if (split(value, part, " ") != 3 || value != part[1] " " part[2] " " part[3]) no()
           if (part[1] !~ /^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)?$/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last "") no()
           last = part[1]
           if (last == name) { found = 1; index_sha = part[2] } }
-        END { if (bad || NR < 3 || !found) exit 1; print program, index_sha }
+        END { if (bad || !wrapped || !found || program == "") exit 1; print program, index_sha }
     ' "$1"
 }
 
@@ -248,7 +263,7 @@ renew_sum() (
 )
 
 noted() {
-    local head='' session='' dir pin note first='' kept='' body='' now
+    local head='' session='' dir pin note first='' kept='' body='' now system
     chain || return 1
     IFS= read -r -n 4096 head 2>/dev/null < "$work/in" || [ -n "$head" ] || return 1
     [[ $head =~ ^\{\"session_id\":\"([A-Za-z0-9_-]{1,128})\" ]] || return 1
@@ -261,11 +276,11 @@ noted() {
     { IFS= read -r first; IFS= read -r -d '' kept; } 2>/dev/null < "$note"
     [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
     now=$(program_stat) || return 1
-    [ "${first#* }" = "$now" ]
+    system=$(command -p uname -sm) && [ -n "$system" ] && [ "${first#* * }" = "$system $now" ]
 }
 
 pinned_ok() {
-    local session dir pin blob now want got note index held kept=''
+    local session dir pin blob now want got note index said held kept='' system
     ! noted || return 0
     [ "${BASH_VERSINFO[0]}" -lt 4 ] || [ -e "$tick" ] || mkfifo -m 600 "$tick" 2>/dev/null
     session=$(HOME=/dev/null jq -r '.session_id // empty' < "$work/in")
@@ -277,23 +292,26 @@ pinned_ok() {
     held=$(record_sum "$dir/$session.json")
     [ -n "$held" ] || return 7
     [ "$held" = "$blob" ] || { renew_sum "$pin" "$session" && [ "$(record_sum "$dir/$session.json")" = "$blob" ]; } || return 7
-    want=$(pin_program "$work/pin") || return 7
+    ! IFS= read -r -d '' kept 2>/dev/null < "$work/pin" || return 7
+    case "$kept" in *$'\n') ;; *) return 7 ;; esac
+    system=$(command -p uname -sm) && [ -n "$system" ] || return 7
+    want=$(pin_program "$work/pin" "$system") || return 7
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
+    said="$blob $want $system"
     held=''
     [ ! -e "$note" ] || IFS= read -r held 2>/dev/null < "$note"
     case "$held" in
-        "$blob "*) [ "$held" = "$blob $now" ] || return 10 ;;
+        "$said "*) [ "$held" = "$said $now" ] || return 10 ;;
         *)
             got=$(sha_of "$bin")
             [ "$got" = "$want" ] || return 10
             [ "$(program_stat)" = "$now" ] || return 10 ;;
     esac
-    IFS= read -r -d '' kept 2>/dev/null < "$work/pin"
-    printf '%s\n%s' "$blob $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
+    printf '%s\n%s' "$said $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
 placed_ok() {
@@ -428,14 +446,12 @@ start_within() {
 
 case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))
-if single; then
-    [ "$share" -ge 1 ] || share=1
-    [ "$share" -le 5 ] || share=5
-else
-    [ "$share" -ge 2 ] || share=2
-    [ "$share" -le 10 ] || share=10
-fi
-[ "${name#*.}" != record-subagent-state ] || share=1
+kind=+other
+case "$event" in PreToolUse|PermissionRequest) kind=+before ;; esac
+case " $SHARES" in *" ${name#*.}="*) kind=${name#*.} ;; esac
+span=" $SHARES" span=${span#*" $kind="} span=${span%% *}
+[ "$share" -ge "${span%-*}" ] || share=${span%-*}
+[ "$share" -le "${span#*-}" ] || share=${span#*-}
 [ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
 
 time_left
