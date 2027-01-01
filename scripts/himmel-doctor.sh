@@ -2916,6 +2916,10 @@ _c45_boot_unit() {
     command -v "$sc" >/dev/null 2>&1 || { emit INFO C45-qmd-boot-unit "no systemctl on PATH -- boot unit $unit not checked"; return 0; }
     out="$("$sc" --user is-enabled "$unit" 2>&1)" || rc=$?
     if [ "$rc" -eq 0 ] && [ "$out" = enabled ]; then
+        if grep -qx 'RemainAfterExit=yes' "${QMD_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}/$unit" 2>/dev/null; then
+            emit WARN C45-qmd-boot-unit "$unit is an older form that does not restart qmd when it dies" "$fix"
+            return 0
+        fi
         emit OK C45-qmd-boot-unit "$unit is enabled -- qmd comes back at login"
         return 0
     fi

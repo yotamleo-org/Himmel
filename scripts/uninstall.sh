@@ -3260,14 +3260,24 @@ for _shim in himmelctl himmelctl.js himmel; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
 qmd_boot_unit_is_ours() {
-  local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
+  local _line _form _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  _line=$(LC_ALL=C sed -n '10p' "$1" 2>/dev/null) || return 1
+  _line=$(LC_ALL=C grep -m1 '^ExecStart=' "$1" 2>/dev/null) || return 1
   [[ "$_line" =~ $_re ]] || return 1
-  printf '%s\n' '[Unit]' 'Description=Himmel qmd search server (starts before the chief and workers)' \
-    'Before=himmel-recover.service' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=120' \
-    'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$_line" '' '[Install]' 'WantedBy=default.target' \
-    | cmp -s - "$1"
+  for _form in supervised oneshot; do
+    {
+      printf '%s\n' '[Unit]' 'Description=Himmel qmd search server (starts before the chief and workers)' 'Before=himmel-recover.service'
+      if [ "$_form" = supervised ]; then
+        printf '%s\n' 'ConditionPathExists=!%h/.himmel/state/qmd-daemon.off' 'ConditionEnvironment=!QMD_DAEMON_DISABLED=1' \
+          'StartLimitIntervalSec=300' 'StartLimitBurst=5' '' '[Service]' 'Type=forking' 'PIDFile=%C/qmd/mcp.pid' \
+          'Restart=on-failure' 'RestartSec=5' 'TimeoutStartSec=120' 'Environment=QMD_IN_UNIT=1'  # t13b-ok: text to compare a unit file with, starts nothing
+      else
+        printf '%s\n' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=120'
+      fi
+      printf '%s\n' 'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$_line" '' '[Install]' 'WantedBy=default.target'
+    } | cmp -s - "$1" && return 0
+  done
+  return 1
 }
 qmd_boot_link_is_ours() {
   [ -L "$1" ] || return 1

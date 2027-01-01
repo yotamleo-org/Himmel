@@ -1065,7 +1065,10 @@ unit="$units/qmd-daemon.service"
 [ -f "$unit" ] || fail "(z12) install: $unit was not written ($out)"
 grep -qxF 'Before=himmel-recover.service' "$unit" || fail "(z12) install: the unit does not order before the chief launcher: $(cat "$unit")"
 grep -qxF 'WantedBy=default.target' "$unit" || fail "(z12) install: the unit is not wanted at boot: $(cat "$unit")"
-grep -qxF 'Type=oneshot' "$unit" || fail "(z12) install: the unit is not a oneshot: $(cat "$unit")"
+for line in 'Type=forking' 'PIDFile=%C/qmd/mcp.pid' 'Restart=on-failure' 'Environment=QMD_IN_UNIT=1' \
+  'ConditionPathExists=!%h/.himmel/state/qmd-daemon.off'; do
+  grep -qxF -- "$line" "$unit" || fail "(z12) install: systemd does not supervise the server, missing $line: $(cat "$unit")"
+done
 grep -qxF "ExecStart=/usr/bin/env bash \"$script\"" "$unit" || fail "(z12) install: the unit does not run the ensure script: $(cat "$unit")"
 grep -qxF 'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$unit" || fail "(z12) install: the unit PATH does not reach bun: $(cat "$unit")"
 grep -qxF -- '--user daemon-reload' "$state/systemctl.log" || fail "(z12) install: no daemon-reload ($(cat "$state/systemctl.log"))"
@@ -1073,7 +1076,7 @@ grep -qxF -- '--user enable qmd-daemon.service' "$state/systemctl.log" || fail "
 first="$(cat "$unit")"
 run_boot --install-boot-unit
 [ "$rc" -eq 0 ] && [ "$(cat "$unit")" = "$first" ] || fail "(z12) install: a second run changed the unit or failed (rc $rc)"
-echo "ok (z12): --install-boot-unit writes an enabled oneshot unit ordered before the chief launcher"
+echo "ok (z12): --install-boot-unit writes an enabled, supervised unit ordered before the chief launcher"
 
 U=qmd-daemon.service; C=himmel-recover.service
 set_show Before "$U" "$C"
@@ -1347,7 +1350,7 @@ gunit="$units/qmd-daemon-gmail.service"
 [ -f "$gunit" ] || fail "(z19) named install: $gunit was not written ($out)"
 for line in 'Environment="QMD_INDEX_NAME=gmail"' 'Environment="QMD_MCP_URL=http://localhost:8183/mcp"' \
   'Environment="QMD_HTTP_TOKEN_FILE=/tok/http-token-gmail"' 'Environment="QMD_HTTP_AUTH_FILE=/tok/http-token-gmail"' \
-  'Environment="QMD_WAIT_TRIES=40"' 'WantedBy=default.target' 'Type=oneshot'; do
+  'Environment="QMD_WAIT_TRIES=40"' 'WantedBy=default.target' 'Type=forking' 'PIDFile=%C/qmd/mcp-gmail.pid'; do
   grep -qxF -- "$line" "$gunit" || fail "(z19) named install: missing $line in $(cat "$gunit")"
 done
 grep -q '^Before=' "$gunit" && fail "(z19) named install: a named unit needs no ordering ($(cat "$gunit"))"
@@ -1423,5 +1426,56 @@ for url in http://localhost/mcp http://localhost:abc/mcp http://localhost:0/mcp 
   case "$out" in *"numeric port"*) ;; *) fail "(z22) $url: no numeric-port refusal ($out)" ;; esac
 done
 echo "ok (z22): a named index is refused on the shared port, in any spelling, and without a numeric port"
+
+cat > "$bin/systemctl-live" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$QMD_MOCK_STATE/systemctl.log"
+case "$2" in
+  show) [ "$QMD_MOCK_SUB" != unreachable ] || exit 1; echo "$QMD_MOCK_SUB" ;;
+  start|restart) [ "${QMD_MOCK_UNIT_FAILS:-0}" = 1 ] && exit 1; touch "$QMD_MOCK_STATE/alive" ;;
+esac
+exit 0
+EOF
+chmod +x "$bin/systemctl-live"
+rm -rf "$units"
+run_unit
+session_start() {
+  rm -f "$state/systemctl.log" "$state/alive"
+  export QMD_MOCK_SUB="$1" QMD_MOCK_UNIT_FAILS="${2:-0}" QMD_IN_UNIT="${3:-}"
+  export QMD_SYSTEMCTL="$bin/systemctl-live" QMD_UNIT_DIR="$units"
+  run_ensure sentinel "$bin:$safe"
+  unset QMD_MOCK_SUB QMD_MOCK_UNIT_FAILS QMD_IN_UNIT QMD_SYSTEMCTL QMD_UNIT_DIR
+  calls="$(cat "$state/systemctl.log" 2>/dev/null || true)"
+}
+session_start dead
+[ "$rc" -eq 0 ] || fail "(z24) unit start: expected rc 0, got $rc ($out)"
+grep -qxF -- '--user start qmd-daemon.service' <<< "$calls" || fail "(z24) a session did not start the server through its unit ($calls)"
+[ ! -e "$state/qmd-argv.log" ] || fail "(z24) a session started its own server although the unit is installed"
+session_start exited
+grep -qxF -- '--user restart qmd-daemon.service' <<< "$calls" || fail "(z24) a unit left active (exited) by the older form was not restarted ($calls)"
+session_start dead 1
+[ "$rc" -eq 1 ] || fail "(z24) a unit that does not come up must be an error: got rc $rc ($out)"
+case "$out" in *"journalctl --user -u qmd-daemon.service"*) ;; *) fail "(z24) no pointer to the unit's log ($out)" ;; esac
+[ ! -e "$state/qmd-argv.log" ] || fail "(z24) a failed unit start fell back to a server inside the session"
+session_start unreachable
+[ "$rc" -eq 0 ] || fail "(z24) no user manager: expected rc 0, got $rc ($out)"
+[ -e "$state/qmd-argv.log" ] || fail "(z24) no user manager: the direct start was not used ($out)"
+session_start dead 0 1
+[ "$rc" -eq 0 ] || fail "(z24) inside the unit: expected rc 0, got $rc ($out)"
+[ -e "$state/qmd-argv.log" ] || fail "(z24) inside the unit the script must start qmd itself ($out)"
+[ -z "$calls" ] || fail "(z24) inside the unit the script called systemctl ($calls)"
+echo "ok (z24): with the unit installed a session starts the server through systemd, never as its own child"
+
+two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
+rm -f "$state/alive" "$state/qmd-argv.log"
+run_idx QMD_IN_UNIT=1 QMD_MOCK_CURL_MODE=sentinel
+[ "$rc" -eq 0 ] || fail "(z25) take-over: expected rc 0, got $rc ($out)"
+kill -0 "$gm_pid" 2>/dev/null || fail "(z25) take-over: another index's server was stopped"
+grep -qx 'mcp --http --daemon' "$state/qmd-argv.log" || fail "(z25) take-over: the unit did not start its own server"
+kill -0 "$dflt_pid" 2>/dev/null && fail "(z25) take-over: the server outside the unit still runs"
+reap_two
+run_idx QMD_IN_UNIT=1
+[ "$rc" -eq 1 ] || fail "(z25) a server the unit cannot own must be an error, not a start: got rc $rc ($out)"
+echo "ok (z25): the unit replaces a server of its index that runs outside it, and leaves other indexes alone"
 
 echo "PASS: all ensure-qmd-daemon cases"

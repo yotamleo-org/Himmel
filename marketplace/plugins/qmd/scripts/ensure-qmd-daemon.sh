@@ -98,10 +98,17 @@ install_boot_unit() {
     printf '[Unit]\n'
     printf 'Description=%s\n' "$desc"
     [ "$QMD_INDEX_NAME" != index ] || printf 'Before=%s\n' "$boot_before"
+    printf 'ConditionPathExists=!%%h/.himmel/state/qmd-daemon.off\n'  # t13b-ok: writes a unit line, starts nothing
+    printf 'ConditionEnvironment=!QMD_DAEMON_DISABLED=1\n'  # t13b-ok: writes a unit line, starts nothing
+    printf 'StartLimitIntervalSec=300\n'
+    printf 'StartLimitBurst=5\n'
     printf '\n[Service]\n'
-    printf 'Type=oneshot\n'
-    printf 'RemainAfterExit=yes\n'
+    printf 'Type=forking\n'
+    printf 'PIDFile=%%C/qmd/%s.pid\n' "$mcp_stem"
+    printf 'Restart=on-failure\n'
+    printf 'RestartSec=5\n'
     printf 'TimeoutStartSec=120\n'
+    printf 'Environment=QMD_IN_UNIT=1\n'
     printf 'Environment=PATH=%%h/.bun/bin:/usr/local/bin:/usr/bin:/bin\n'
     [ -z "$env_lines" ] || printf '%s\n' "$env_lines"
     printf 'ExecStart=/usr/bin/env bash "%s"\n' "${self//%/%%}"
@@ -143,7 +150,7 @@ boot_order_check() {
     echo "boot-order: $boot_unit started before $boot_before (${q}us < ${c}us since boot)"
     return 0
   fi
-  echo "boot-order: $boot_unit started AFTER $boot_before (${q}us > ${c}us since boot)"
+  echo "boot-order: $boot_unit started AFTER $boot_before (${q}us > ${c}us since boot); a restart of $boot_unit since then reads the same"
   return 1
 }
 
@@ -498,8 +505,26 @@ if [ "${1:-}" = "--recycle-if-stale" ]; then
   exit $?
 fi
 
+if [ "${QMD_IN_UNIT:-}" = 1 ]; then
+  pid="$(head -n1 "$pidfile" 2>/dev/null)"
+  case "$pid" in
+    ''|*[!0-9]*) ;;
+    *)
+      if qmd_rss "$pid" >/dev/null; then
+        echo "ensure-qmd-daemon: taking over from the qmd server PID $pid that runs outside $boot_unit" >&2  # t13b-ok: message text only, starts nothing
+        kill -TERM "$pid" 2>/dev/null
+        w=0
+        while [ "$w" -lt 30 ] && kill -0 "$pid" 2>/dev/null; do w=$((w + 1)); sleep 1; done
+      fi ;;
+  esac
+fi
+
 body="$(probe_body)"
 if { [ -n "$body" ] && is_qmd_shaped "$body"; } || alive_auth_required; then
+  if [ "${QMD_IN_UNIT:-}" = 1 ]; then
+    echo "ensure-qmd-daemon: ERROR - a qmd server outside $boot_unit still answers on $QMD_MCP_URL; stop it, then start the unit again." >&2  # t13b-ok: message text only, starts nothing
+    exit 1
+  fi
   if ! index_serves; then
     echo "ensure-qmd-daemon: ERROR - $QMD_MCP_URL answers, but it is not the '$QMD_INDEX_NAME' index's server (no live $pidfile naming --index $QMD_INDEX_NAME); set QMD_MCP_URL to that index's own port." >&2 # t13b-ok: message text only, starts nothing
     exit 1
@@ -511,6 +536,22 @@ if [ -n "$body" ]; then
   echo "ensure-qmd-daemon: ERROR - a process is listening on $QMD_MCP_URL but it is NOT qmd" >&2
   echo "  (the MCP initialize reply has no qmd serverInfo). Port 8181 is taken by another service." >&2
   echo "  Free the port or stop that service, then start a fresh session." >&2
+  exit 1
+fi
+
+if [ "${QMD_IN_UNIT:-}" != 1 ] && grep -qxF 'Environment=QMD_IN_UNIT=1' "$QMD_UNIT_DIR/$boot_unit" 2>/dev/null &&
+  sub_state="$(boot_show SubState "$boot_unit")" && [ -n "$sub_state" ]; then
+  verb=start
+  [ "$sub_state" != exited ] || verb=restart
+  "$QMD_SYSTEMCTL" --user reset-failed "$boot_unit" 2>/dev/null
+  "$QMD_SYSTEMCTL" --user "$verb" "$boot_unit" >&2  # t13b-ok: the supervised start of the one qmd server, a no-op while it runs
+  i=0
+  while [ "$i" -lt "$WAIT_TRIES" ]; do
+    { answers_mcp || alive_auth_required; } && index_serves && exit 0
+    i=$((i + 1))
+    [ "$i" -ge "$WAIT_TRIES" ] || sleep 1
+  done
+  echo "ensure-qmd-daemon: ERROR - $boot_unit does not serve $QMD_MCP_URL. Look: journalctl --user -u $boot_unit" >&2  # t13b-ok: message text only, starts nothing
   exit 1
 fi
 

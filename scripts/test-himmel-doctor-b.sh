@@ -2093,6 +2093,17 @@ else
 fi
 rm -rf "$c44d_t"
 
+echo "== C45-qmd-boot-unit: enabled but the older form that never restarts qmd -> WARN with the install command =="
+c44d_setup; c45b_stub
+printf 'Type=oneshot\nRemainAfterExit=yes\n' > "$c44d_t/qmd-daemon.service"
+out="$(QMD_UNIT_DIR="$c44d_t" C45B_ENABLED=1 c45b_run)"
+if grepq "$out" 'WARN C45-qmd-boot-unit' && grepq "$out" -F 'older form' && grepq "$out" -F -- '--install-boot-unit'; then
+    pass "C45-qmd-boot-unit older form -> WARN naming the --install-boot-unit remedy"
+else
+    fail "C45-qmd-boot-unit older form -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
 echo "== C45-qmd-boot-unit: qmd live and no boot unit -> WARN with the exact install command (RED) =="
 c44d_setup; c45b_stub
 out="$(c45b_run)"
