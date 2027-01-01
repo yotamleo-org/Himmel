@@ -278,9 +278,8 @@ beside `.t3.instance_narrow`:
 ```
 
 - For each listed id the script adds `<id>_relay`: the base entry as regenerated in the
-  same run (same driver and `config`; the server list can differ, see below), `enabled: true`, named `<base displayName> + chief relay`.
+  same run (same driver and `config`), `enabled: true`, named `<base displayName> + chief relay`.
   A hand-edited copy is regenerated from its base; picking the copy in T3 is the click.
-- A copy of a base instance whose server list the script shortened keeps the full list, bus included.
 - A `*_relay` key never marks a profile covered, so the base still refreshes.
 - An `antigravity_*` id gets no `_relay` copy (see "Antigravity profile instances"); the bare
   `antigravity` id still does.

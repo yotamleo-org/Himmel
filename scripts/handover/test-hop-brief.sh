@@ -27,21 +27,9 @@ SHA40=0123456789abcdef0123456789abcdef01234567
 SHA64=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 R32=R-0123456789abcdef0123456789abcdef
 
-node --input-type=module -e '
-const { formatRecord } = await import(process.argv[1]);
-const [chief, pad] = [process.argv[2], process.argv[3]];
-process.stdout.write(JSON.stringify({
-  c: formatRecord({ n: 9, f: chief, c: 1, b: "RULING-C narrow to file x, RETASK token P-N77-1a2b3c4d" }, { console: chief }),
-  cbig: formatRecord({ n: 9, f: chief, c: 1, b: "RULING-C narrow to file x " + pad }, { console: chief }),
-  d: formatRecord({ n: 10, f: "T-peer", c: 1, b: "PEER-D a peer note" }, { console: chief }),
-  r: formatRecord({ n: 11, f: chief, c: 1, b: "RULING-R reply" }, { console: chief, re: 9 }),
-}));' "file://$ROOT/marketplace/plugins/himmel-bus/lib/deliver.mjs" "$CHIEF" "$(printf 'y%.0s' $(seq 1 1400))" >"$T/bus.json" \
-    || { echo "test-hop-brief: formatRecord through node failed" >&2; exit 1; }
-
 cat >"$T/build.py" <<'PYEOF'
 import json, os, sys
 out, names = sys.argv[1], sys.argv[2:]
-bus = json.load(open(sys.argv[0].rsplit("/", 1)[0] + "/bus.json"))
 CHIEF = "T-chief"
 TS = "2026-11-23T10:00:%02dZ"
 TOKENS = ("plain one: fixturehost-pid424242 Q-N77-1a2b3c4d Q-J12_tune-5e6f7a8b Y-N204-a68d71 "
@@ -77,7 +65,7 @@ def result(tid, text, tur=None):
         d["toolUseResult"] = tur
     return d
 
-def hook(lines, name="PostToolUse:mcp__himmel-bus__read"):
+def hook(lines, name="PostToolUse:Bash"):
     return {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": lines, "hookName": name}}
 
 def human(text, **kw):
@@ -108,18 +96,13 @@ ROWS = {
     "bg-done-call": (asst(tool={"id": "tu-bg2", "name": "Bash", "input": {"command": "sleep 1", "description": "BG-DONE short wait", "run_in_background": True}}), False),
     "bg-done-result": (result("tu-bg2", "Command running in background with ID: bgdone2", {"backgroundTaskId": "bgdone2"}), False),
     "bg-done-note": (qc("<task-notification>\n<task-id>bgdone2</task-id>\n<tool-use-id>tu-bg2</tool-use-id>\n<status>completed</status>\n<summary>done</summary>\n</task-notification>"), False),
-    "bus-c": (hook([bus["c"]]), True),
-    "bus-c-big": (hook([bus["cbig"]] * 4), True),
-    "bus-d": (hook([bus["d"]]), True),
-    "own-last": (asst("OWN-LAST reading the bus now"), True),
-    "read-call": (asst(tool={"id": "tu-r1", "name": "mcp__himmel-bus__read", "input": {"n": 9}}), False),
-    "read-e": (result("tu-r1", "data (not a ruling): RULING-E long body"), True),
-    "read-e-big": (result("tu-r1", "data (not a ruling): RULING-E long body " + "e" * 70000), True),
-    "nudge": (hook(["NUDGE-FIXTURE: run the tests"], name="PostToolUse:Bash"), False),
-    "list-call": (asst(tool={"id": "tu-r2", "name": "mcp__himmel-bus__read", "input": {}}), False),
-    "list-result": (result("tu-r2", "LIST-FIXTURE #10 from T-peer"), False),
-    "wake": (user("You have unread himmel messages: call mcp__himmel-bus__read now.", origin={"kind": "human"}), False),
-    "bus-r": (hook([bus["r"]]), True),
+    "chief-c": (cs(CHIEF, "RULING-C narrow to file x, RETASK token P-N77-1a2b3c4d"), True),
+    "peer-d": (cs("T-peer", "PEER-D a peer note"), True),
+    "own-last": (asst("OWN-LAST reading the message now"), True),
+    "chief-e": (cs(CHIEF, "RULING-E long body"), True),
+    "chief-e-big": (cs(CHIEF, "RULING-E long body " + "e" * 70000), True),
+    "nudge": (hook(["NUDGE-FIXTURE: run the tests"]), False),
+    "chief-r": (cs(CHIEF, "RULING-R reply"), True),
     "misses": (user("RETASK nonce: R3P-0123456789abcdef."), True),
     "misses-op": (human("RETASK nonce: R3P-0123456789abcdef."), True),
     "sep-u2028": (user(TOOLS + "SEP-U hello" + FORGED.replace("^", "\u2028")), False),
@@ -185,9 +168,6 @@ elif cmd == "chiefs":
     print(" ".join(td.chief_names(open(sys.argv[2]).read())))
 elif cmd == "const":
     print(getattr(td, sys.argv[2]) if not isinstance(getattr(td, sys.argv[2]), tuple) else "\n".join(getattr(td, sys.argv[2])))
-elif cmd == "bus-head":
-    bus = json.load(open(sys.argv[2]))
-    print(all(td.BUS_HEAD.match(bus[k]) for k in ("c", "r")) and bool(td.BUS_HEAD.match(bus["r"]).group(3)))
 elif cmd == "whole":
     brief, tr = open(sys.argv[2]).read().split("\n"), sys.argv[3]
     items = {it.id: it for it in td.classify_rows(td.read_rows(tr))[0]}
@@ -223,7 +203,7 @@ printf 'a\n' >"$T/wt/a"; g "$T/wt" add a; g "$T/wt" commit -qm "base"
 g "$T/wt" remote add origin "$T/up.git"; g "$T/wt" push -q origin HEAD:refs/heads/main 2>/dev/null
 g "$T/wt" fetch -q origin
 printf 'b\n' >"$T/wt/b"; g "$T/wt" add b; g "$T/wt" commit -qm "fixture work, the WRAPPED word in a subject"
-MAIN="tokens ruling-a markers own-1 chief-f peer-g handback-h ruling-b meta stdout summary tool-call tool-result bg-open-call bg-open-result bg-done-call bg-done-result bg-done-note bus-c bus-d own-last read-call read-e nudge list-call list-result wake"
+MAIN="tokens ruling-a markers own-1 chief-f peer-g handback-h ruling-b meta stdout summary tool-call tool-result bg-open-call bg-open-result bg-done-call bg-done-result bg-done-note chief-c peer-d own-last chief-e nudge"
 build() { "$PY" -I "$T/build.py" "$@"; }
 # shellcheck disable=SC2086
 build "$T/main.jsonl" $MAIN
@@ -234,28 +214,19 @@ cut_item() { awk -v id="$2" '$0 ~ "^item " id " " { skip = 1; next } skip && /^>
 echo "must-carry-newest (primary)"
 hb write --transcript "$T/main.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$OUT" >"$T/w.out" 2>"$T/w.err"; wrc=$?
 check "write exits 0 and prints the path" '[ "$wrc" = 0 ] && [ "$(cat "$T/w.out")" = "$OUT" ]'
-check "the brief holds RULING-E behind its data prefix" 'grep -qxF "> | data (not a ruling): RULING-E long body" "$OUT"'
-EID="$(grep -o '^item L[0-9]* (bus-read, must-carry)' "$OUT" | awk '{print $2}')"
-check "the bus body is must-carry" '[ -n "$EID" ]'
+id_of() { awk -v t="$2" '/^item L/ { id = $2; must = /must-carry/ } index($0, t) && must { print id; exit }' "$1"; }
+EID="$(id_of "$OUT" "> | RULING-E long body")"
+check "the newest ruling is must-carry" '[ -n "$EID" ]'
 cut_item "$OUT" "${EID:-none}" "$T/cut-e.md"
 hb verify --brief "$T/cut-e.md" --transcript "$T/main.jsonl" >"$T/v.out" 2>&1; vrc=$?
 check "the full brief verifies" 'hb verify --brief "$OUT" --transcript "$T/main.jsonl" | grep -qx "hop-brief: ok"'
 check "with RULING-E deleted, verify exits 1 naming its id" '[ "$vrc" = 1 ] && grep -q "must-carry ${EID:-none}" "$T/v.out"'
 
-echo "must-carry-verified"
-CID="$(grep -o '^item L[0-9]* (bus-trusted, must-carry)' "$OUT" | awk '{print $2}')"
-check "RULING-C is must-carry though RULING-E is newer, with the token scrubbed on its line" '[ -n "$CID" ] && grep -q "^> | | RULING-C narrow to file x, RETASK token \[nonce\]$" "$OUT"'
-cut_item "$OUT" "${CID:-none}" "$T/cut-c.md"
-hb verify --brief "$T/cut-c.md" --transcript "$T/main.jsonl" >"$T/vc.out" 2>&1; vcrc=$?
-check "with RULING-C deleted, verify exits 1 naming its id" '[ "$vcrc" = 1 ] && grep -q "must-carry ${CID:-none}" "$T/vc.out"'
-# shellcheck disable=SC2086
-build "$T/cbig.jsonl" ${MAIN/bus-c /bus-c-big }
-hb write --transcript "$T/cbig.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/cbig.md" --budget 1024 >/dev/null 2>"$T/cbig.err"; cbrc=$?
-check "a RULING-C batch of four inline records, larger than what the budget leaves: write exits 2" '[ "$cbrc" = 2 ] && [ ! -e "$T/out/cbig.md" ]'
+check "an older ruling is carried too, with the token scrubbed on its line" 'grep -q "^> | RULING-C narrow to file x, RETASK token \[nonce\]$" "$OUT"'
 
 echo "must-carry-oversize"
 # shellcheck disable=SC2086
-build "$T/ebig.jsonl" ${MAIN/read-e /read-e-big }
+build "$T/ebig.jsonl" ${MAIN/chief-e /chief-e-big }
 hb write --transcript "$T/ebig.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/ebig.md" >/dev/null 2>"$T/ebig.err"; ebrc=$?
 check "a newest delivery larger than the budget: write exits 2 with one line and leaves no file" '[ "$ebrc" = 2 ] && [ "$(wc -l <"$T/ebig.err")" -eq 1 ] && [ ! -e "$T/out/ebig.md" ] && ! ls -A "$T/out" | grep -q "\.tmp-"'
 
@@ -263,22 +234,20 @@ echo "delivery-shapes"
 probe kinds "$T/main.jsonl" "$CHIEF" >"$T/kinds"
 kind_of() { grep -F "_$1" "$T/kinds" | head -1 | awk '{print $3 $4}'; }
 kind_line() { grep -F "$1" "$T/kinds" | head -1 | awk '{print $3 $4}'; }
-for r in RULING-B RULING-F; do check "$r is a delivery" '[ "$(kind_line "$r")" = ED ]'; done
-check "RULING-C is a delivery" '[ "$(kind_line "|_RULING-C")" = ED ] || [ "$(grep bus-trusted "$T/kinds" | awk "{print \$3 \$4}")" = ED ]'
-check "RULING-E is a delivery" '[ "$(kind_line "RULING-E")" = ED ]'
-check "PEER-D is eligible and not a delivery" '[ "$(grep bus-data "$T/kinds" | awk "{print \$3 \$4}")" = E- ]'
+for r in RULING-B RULING-C RULING-E RULING-F; do check "$r is a delivery" '[ "$(kind_line "$r")" = ED ]'; done
+check "PEER-D is eligible and not a delivery" '[ "$(kind_line "PEER-D")" = E- ]'
 check "PEER-G is eligible and not a delivery" '[ "$(kind_line "PEER-G")" = E- ]'
-for k in hook-context bus-list wake meta local-command hand-back; do
+for k in hook-context meta local-command hand-back; do
     check "the $k row is neither eligible nor a delivery" '[ "$(grep " $k " "$T/kinds" | head -1 | awk "{print \$3 \$4}")" = -- ]'
 done
 check "the summary row is neither" '[ "$(kind_line "SUMMARY-FIXTURE")" = -- ]'
-check "with the nudge, the list and the wake line newest, the newest delivery is still RULING-E" '[ "$(grep " D " "$T/kinds" | tail -1 | awk "{print \$1}")" = "$EID" ]'
+check "with the nudge newest, the newest delivery is still RULING-E" '[ "$(grep " D " "$T/kinds" | tail -1 | awk "{print \$1}")" = "$EID" ]'
 check "the oversized summary does not cause exit 2" '[ "$wrc" = 0 ]'
 # shellcheck disable=SC2086
-build "$T/r.jsonl" $MAIN bus-r
+build "$T/r.jsonl" $MAIN chief-r
 hb write --transcript "$T/r.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/r.md" >/dev/null 2>&1
-RID="$(grep -o '^item L[0-9]* (bus-trusted, must-carry)' "$T/out/r.md" | awk '{print $2}')"
-check "a trusted record with re is a delivery and the newest one" '[ "$RID" = "L28" ] && grep -q "^> | bus #11 from T-chief re #9:$" "$T/out/r.md"'
+RID="$(id_of "$T/out/r.md" "> | RULING-R reply")"
+check "a later ruling is the newest delivery" '[ "$RID" = "L24" ]'
 cut_item "$T/out/r.md" "${RID:-none}" "$T/cut-r.md"
 check "with RULING-R deleted, verify exits 1" '! hb verify --brief "$T/cut-r.md" --transcript "$T/r.jsonl" >/dev/null 2>&1'
 
@@ -342,9 +311,7 @@ build "$T/u2.jsonl" tokens ruling-a markers own-1 unreadable chief-f
 hb write --transcript "$T/u2.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/u2.md" >/dev/null 2>&1; u2rc=$?
 check "the same message before RULING-F: write exits 0 and lists it as sender unknown, not must-carry" '[ "$u2rc" = 0 ] && grep -qx "item L5 (sender-unknown)" "$T/out/u2.md" && grep -q "UNREADABLE-U" "$T/out/u2.md"'
 
-echo "bus-shape-pin, wrapper-start-pin, chief-clause-pin"
-check "bus-shape-pin: the head pattern matches the record without and the record with re" '[ "$(probe bus-head "$T/bus.json")" = True ]'
-check "bus-shape-pin: the read prefix occurs word for word in server/index.mjs" 'grep -qF "\`$(probe const READ_PREFIX)\${" "$ROOT/marketplace/plugins/himmel-bus/server/index.mjs"'
+echo "wrapper-start-pin, chief-clause-pin"
 while IFS= read -r s; do
     check "wrapper-start-pin: \"$s\" occurs in usage-attribution.sh" 'grep -qF "startswith(\"$s\")" "$ROOT/scripts/lib/usage-attribution.sh"'
 done < <(probe const CROSS_SESSION_STARTS; probe const MONITOR_STARTS)
@@ -367,14 +334,14 @@ stop_at_heading="$(awk '/^## Results/{s=1;next} s&&/^## /{s=0} s&&/SUCCESSION ac
 check "control: a walk that stops at the next heading names the earlier chief, so the row tells the two apart" '[ "$stop_at_heading" = T-two ]'
 
 echo "no-tool-result"
-for s in TOOL-FIXTURE LIST-FIXTURE NUDGE-FIXTURE STDOUT-FIXTURE SUMMARY-FIXTURE META-FIXTURE; do
+for s in TOOL-FIXTURE NUDGE-FIXTURE STDOUT-FIXTURE SUMMARY-FIXTURE META-FIXTURE; do
     check "the brief holds no $s" '! grep -q "$s" "$OUT"'
 done
 
 echo "no-token"
 for tok in fixturehost-pid424242:queue-lock.sh Q-N77-1a2b3c4d:gen-briefs.py Q-J12_tune-5e6f7a8b:gen-judge-brief.py Y-N204-a68d71:legacy-nonce \
     "$R32:mintRetaskNonce" ABC-N12-deadbeef:three-letter-prefix fixture-host-pid99999:lock-name Z-N5-cafe0123:in-backticks \
-    X-N6-beef4567:before-a-period W-N7-feed89ab:in-backticks-before-a-period P-N77-1a2b3c4d:bus-record; do
+    X-N6-beef4567:before-a-period W-N7-feed89ab:in-backticks-before-a-period P-N77-1a2b3c4d:chief-message; do
     check "the planted token of ${tok##*:} does not survive" '! grep -qF "${tok%:*}" "$OUT"'
 done
 check "the sha and the digest are still there" 'grep -qF "sha $SHA40 digest" "$OUT" && grep -qF "$SHA64" "$OUT"'
@@ -421,7 +388,7 @@ check "verify --fresh exits 0" 'hb verify --brief "$OUT" --transcript "$T/grow.j
 echo "verify-fresh"
 cp "$T/main.jsonl" "$T/newer.jsonl"; build "$T/newer-tail.jsonl" late-user; cat "$T/newer-tail.jsonl" >>"$T/newer.jsonl"
 check "a newer user message: verify exits 0" 'hb verify --brief "$OUT" --transcript "$T/newer.jsonl" >/dev/null'
-check "a newer user message: verify --fresh exits 1 naming it" 'hb verify --brief "$OUT" --transcript "$T/newer.jsonl" --fresh --worktree "$T/wt" | grep -q "fresh: newer delivery L28"'
+check "a newer user message: verify --fresh exits 1 naming it" 'hb verify --brief "$OUT" --transcript "$T/newer.jsonl" --fresh --worktree "$T/wt" | grep -q "fresh: newer delivery L24"'
 cp -R "$T/wt" "$T/wt3"; printf 'c\n' >"$T/wt3/c"; g "$T/wt3" add c; g "$T/wt3" commit -qm later
 check "a new commit: verify exits 0" 'hb verify --brief "$OUT" --transcript "$T/main.jsonl" >/dev/null'
 check "a new commit: verify --fresh exits 1 naming it" 'hb verify --brief "$OUT" --transcript "$T/main.jsonl" --fresh --worktree "$T/wt3" | grep -q "fresh: head moved"'
@@ -509,7 +476,7 @@ cut_item "$T/out/su-pk.md" L3 "$T/out/su-pk-cut.md"
 check "verify --pack refuses a pack that lacks it" 'hb verify --pack "$T/out/su-pk-cut.md" --transcript "$T/su.jsonl" --upto 4 --chiefs "$CHIEF" | grep -q "verify failed: dropped L3"'
 cp "$T/main.jsonl" "$T/sn.jsonl"; build "$T/sn-tail.jsonl" unmarked; cat "$T/sn-tail.jsonl" >>"$T/sn.jsonl"
 hb verify --brief "$OUT" --transcript "$T/sn.jsonl" --fresh --worktree "$T/wt" >"$T/sn.v" 2>&1; snv=$?
-check "a message with no sender that arrives after the brief makes verify --fresh exit 1 naming it" '[ "$snv" = 1 ] && grep -q "fresh: newer sender-unknown row L28" "$T/sn.v"'
+check "a message with no sender that arrives after the brief makes verify --fresh exit 1 naming it" '[ "$snv" = 1 ] && grep -q "fresh: newer sender-unknown row L24" "$T/sn.v"'
 build "$T/sw.jsonl" ruling-a own-1 unmarked-wake
 hb write --transcript "$T/sw.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/sw.md" >/dev/null 2>&1; swrc=$?
 check "a delegated-task wake as the newest row does not stop write" '[ "$swrc" = 0 ] && grep -qx "item L3 (sender-unknown)" "$T/out/sw.md"'
@@ -768,7 +735,7 @@ check "control: a Claude transcript message that only contains Delegated task or
 
 echo "pack (every delivery whole, no budget) and verify --pack"
 items_of() { grep -o '^item L[0-9]*' "$1" | sed 's/^item //' | tr '\n' ' ' | sed 's/ $//'; }
-build "$T/pk.jsonl" ruling-a own-1 chief-f-small peer-g tool-call tool-result bus-c chief-new bus-r late-user
+build "$T/pk.jsonl" ruling-a own-1 chief-f-small peer-g tool-call tool-result chief-c chief-new chief-r late-user
 hb pack --transcript "$T/pk.jsonl" --doc "$DOC" --worktree "$T/wt" --upto 9 --chiefs "$CHIEF" --out "$T/out/pk.md" >"$T/pk.out" 2>&1; pkrc=$?
 check "C4: pack exits 0 and carries every chief and operator delivery up to --upto, oldest first, the last row before it included" '[ "$pkrc" = 0 ] && [ "$(items_of "$T/out/pk.md")" = "L1 L3 L7 L9" ]'
 probe whole "$T/out/pk.md" "$T/pk.jsonl" >"$T/pk.whole"

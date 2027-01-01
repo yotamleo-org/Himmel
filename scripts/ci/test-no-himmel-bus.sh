@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# test-no-himmel-bus.sh — the himmel-bus plugin is gone, and no tracked file names it outside history and its removal.
+# test-no-himmel-bus.sh — the himmel-bus plugin is gone, and no tracked file names it outside history, the readers of old transcripts and its removal.
 # Usage: bash scripts/ci/test-no-himmel-bus.sh   (POSIX bash 3.2)
 set -uo pipefail
 
@@ -18,6 +18,16 @@ scripts/eval/qmd-quality/golden/*
 */fixtures/*
 */testdata/*
 *-fixtures/*'
+READERS='scripts/config-ui/agui/journal-mapper.ts
+scripts/config-ui/tests/agui-journal-mapper.test.ts
+scripts/config-ui/tests/tool-health*.test.ts
+scripts/eval/README.md
+scripts/eval/friction/friction.py
+scripts/eval/lone-comm-count.py
+scripts/eval/review-panel/test-review-panel-b.sh
+scripts/eval/test-handover-cost.sh
+scripts/eval/test-lone-comm-count.sh
+scripts/eval/worker-digest/test-worker-digest.sh'
 REMOVAL='docs/setup/updating.md
 scripts/install/optional-tools.json
 scripts/machine-setup/README.md
@@ -35,6 +45,7 @@ while IFS= read -r p; do
     skip+=(":(exclude)$p")
 done <<EOF
 $HISTORY
+$READERS
 $REMOVAL
 EOF
 

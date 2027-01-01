@@ -102,12 +102,6 @@ once on transition (after its normal debounce), not as the idle age grows.
 
 `focus=<state>` and `sdrift=<n>:<sig8>` are conditional too, from the `focus-state` file `focus-refresh.sh` writes beside your doc (`tick.sh` header, `focus=`). `focus=FAILED:<stage>` or `focus=DIRTY:<age>` means the FOCUS page is not current: re-run `focus-refresh.sh --doc <this file>`; `focus-drift.txt` beside your doc lists the `sdrift=` rows. `chief-wait.sh` does not wake on the tick fields; it wakes on a FAILED refresh, or one DIRTY for 10 minutes, by its own `--status` read.
 
-`busedge=MISSING:<label>[,...]` is conditional too: a held worker (lock FRESH or
-STALE) whose himmel-bus peer record is missing or names another chief (never
-adopted) has no edge to the live chief. It is
-absent when every held worker has a record naming this chief or the bus has no peers dir, and
-`chief-wait.sh` does not wake on it, so read it at the next tick.
-
 A refused or failed T3 thread launch returns its error to the caller and needs no monitor.
 
 Five, and no more — each filters to actionable changes. Tick and Telegram run

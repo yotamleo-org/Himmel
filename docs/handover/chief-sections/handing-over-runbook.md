@@ -35,28 +35,20 @@ worker's brief names *you* as its chief, and a successor is a different session
 on a different socket: the successor names itself to you during its ACTION ZERO,
 you relay each worker to it from your own session, never by hand: `next` leaves every chief a `WAKE relay-on-live` unless it passed `--no-relay-on-live`; with no such wake, run `chief-kit/relay-batch.sh <this doc>
 --successor <it>` once. Either run removes the marker, so the waiter never runs the batch a
-second time. That run starts no model call. A session started today has no bus identity, so for a
-native worker expect the `SENDMESSAGE` line below. If your own session is older and still has one,
-a `BUS-RELAY <label> ok` does not reach a worker started today: write that worker the relay
-yourself, in its T3 thread or, without one, with SendMessage. With a bus identity the run sends each native worker one himmel-bus relay record naming
-the successor (the bus proves you sent it, so the record carries no token), and each claudex
-worker its inbox relay plus the bus record its `bus adopt` needs. A native record that
-fails, or a chief with no bus identity, prints a `SENDMESSAGE` line quoting the worker's
-token for a worker in Live state: send it from your own session. A failed claudex
-notice record prints only `BUS-RELAY-FAIL`: that worker already has its inbox relay. A
-worker in the fleet manifest but missing from Live state prints `NOT-IN-LIVE-STATE` when
-its record fails, when the chief has no bus identity, when it is a claudex worker, or
-when its session does not resolve: relay it by hand if it is live. `SKIPPED`, `UNRESOLVED` and
+second time. That run starts no model call. It prints one `SENDMESSAGE` line per native worker in Live
+state, naming the successor and quoting the worker's token: send it from your own session, in the
+worker's T3 thread or, without one, with SendMessage. It sends each claudex worker its inbox relay
+itself. A worker in the fleet manifest but missing from Live state prints `NOT-IN-LIVE-STATE`
+unless a fresh token is owed to it: relay it by hand if it is live. `SKIPPED`, `UNRESOLVED` and
 `UNRESOLVED-LANE` lines sent nothing: each needs a relay by hand. So does a `FAILED-INBOX` line (its claudex inbox send
-failed). `BUS-RELAY <label> ok` means the bus stored the record, not that the
-worker saw it: delivery needs the worker's `HIMMEL_BUS_NAME` hooks, so the
+failed). The
 successor's `WAKE succession partial` is the backstop for one that never quotes back. The worker
 session's quote-back is the `SUCCESSION accepted` Results bullet in its own doc (the successor's
 waiter tallies it); it sends a `SendMessage` only on a timeout or a decline. That run is the
 relay: never re-run it (a retry resends the claudex inbox relays). Unless you pass
 `--fresh <label>`, it never carries a fresh token, and a relay with none is
 complete (the worker keeps its own): native and claudex workers are not rotated on a
-bus succession, and `WAKE relay-on-live` passes no `--fresh`. A successor that wants fresh
+succession, and `WAKE relay-on-live` passes no `--fresh`. A successor that wants fresh
 tokens before any batch ran has the outgoing chief run `relay-batch.sh <this doc> --successor <it>`
 once with one `--fresh <label>` per worker (that run removes the waiter's marker). A fresh token comes
 only from `--fresh`, from a chain through `worker-token.sh rotate`, or from `worker-token.sh reissue`
@@ -70,17 +62,15 @@ fresh token over, the run records the delivery (`worker-token.sh sent <doc> --to
 record fails it prints `SENT-UNMARKED <label> (<reason>)`, the worker still has the token, and the
 rotation stays pending until you run that `sent` line yourself. With a fresh
 token, the `SENDMESSAGE` line and the claudex inbox
-relay quote the current token and the fresh one, and a native worker owed a fresh token gets
-that `SENDMESSAGE` rather than a bus record (a bus record is token-free). A claudex worker's
-bus record is sent right after its inbox relay. `FRESH-UNUSED <label>` means no relayed
+relay quote the current token and the fresh one. `FRESH-UNUSED <label>` means no relayed
 worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last. The count
-includes successful bus relays, `SENT-INBOX` deliveries and `SENDMESSAGE` lines. A `SENT-INBOX` worker changes
+includes `SENT-INBOX` deliveries and `SENDMESSAGE` lines. A `SENT-INBOX` worker changes
 no chief by it and needs no relay: its document stays its channel, whoever reads it, so it counts as done. It acts
 on no token either, so for it a fresh token marked as sent changes nothing. Send the
 `SENDMESSAGE` relays first, then that line to the successor,
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
-`RELAYED` line. On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line,
+`RELAYED` line. On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line,
 then send `RELAYED <n> of <m>` yourself, n the delivered lines. When the batch lists idle T3 threads
 that no manifest watches, its `RELAYED` line ends ` t3-waiting=<TICKET>@<threadId>[,…]`, a snapshot at the hand-over
 (n and m never count threads); copy that suffix onto a hand-sent line. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands:
@@ -89,7 +79,7 @@ The quote-backs are the successor's to tally; you do not wait for them.
 
 **Before any hand relay, run `worker-token.sh gen <doc>`.** With a rotation pending to the
 successor, relay by SendMessage (never by inbox: a file-inbox worker acts on no token) quoting `current` and the pending token
-(`worker-token.sh rotate <doc> --to <successor>` prints it again), never by bus record.
+(`worker-token.sh rotate <doc> --to <successor>` prints it again).
 Take the current token from `worker-token.sh current <doc>`, never from the span (the
 span only when `current` exits 1: no usable record).
 Once you have sent that pending token, run `worker-token.sh sent <doc> --to <successor>`: until
@@ -132,15 +122,14 @@ tick reads `nonces=UNCONFIRMED:<worker>` until each worker's own `SUCCESSION
 accepted` bullet names the successor (`RELAYED:<worker>`, a relay that kept the
 worker's token, is valid) or the worker has rotated.
 
-Relay cost eval (`scripts/eval/relay-cost/`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
+Relay cost eval (`scripts/eval/relay-cost/`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
 
 **Release your lock right after you send `RELAYED`.** The waiter's `AFTER RELAYED`
 line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the successor
 (naming the workers you could not relay, and why: ACTION ZERO step 9), then run
 `chief.sh wrap`. The relay wake fires only once the successor's lock is held fresh, so
 the launch has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
-successor sends a worker you named as not relayed the token-chain form itself. No bus record
-reaches a successor started today: send a late message to its T3 thread or, without
+successor sends a worker you named as not relayed the token-chain form itself. Send a late message to its T3 thread or, without
 one, with SendMessage. A relay delivered is enough: a worker
 drains it at its next tool round whether you are live or gone (S1), so you wrap
 without waiting for the quote-backs; workers that did not quote back are named
