@@ -660,14 +660,15 @@ take_answer() {
     answer_counts
 }
 last_line() {
+    local says='def says: if type != "object" then . elif .error // .message then del(.stdout, .stderr) elif has("stdout") or has("stderr") or has("exitCode") or .type == "stdout" or .type == "stderr" or .type == "exit" then empty else . end;'
     {
-        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then
-            jq -c 'select(type != "object" or has("error") or has("message") or (has("stdout") or has("stderr") or has("exitCode") or .type == "stdout" or .type == "stderr" or .type == "exit" | not))' "$tmp/stdout"
-        else
-            grep -vE '^[{]"(stdout|stderr|exitCode|type)":' "$tmp/stdout"
-        fi
         decode stdout
         echo
+        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then
+            jq -c "$says says" "$tmp/stdout"
+        else
+            jq -Rr "$says"' (fromjson? // null) as $it | if ($it | type) == "object" then $it | says | tojson elif test("^[{]\"(stdout|stderr|exitCode)\":|^[{]\"type\":\"(stdout|stderr|exit)\"") then empty else . end' "$tmp/stdout"
+        fi
         grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
         decode stderr
     } | grep -v '^OFFBOX1 ' | grep '[^[:space:]]' | tail -n 1 | plain
@@ -689,13 +690,15 @@ keep_raw() {
     name="$unsaved-$id-$$"
     about="its output could not be kept"
     if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost") 2>/dev/null; then
-        rm -rf "${lost:?}/$name"
-        for at in "$lost"/*; do
-            [[ -d "$at" && ! -L "$at" && "${at##*/}" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]{1,60}-[0-9]+$ ]] && kept+=("$at")
-        done
-        [ "${#kept[@]}" -le 19 ] || rm -rf "${kept[@]:0:${#kept[@]}-19}"
-        if { mkdir -m 700 "$lost/$name" && clip "$tmp/stdout" >"$lost/$name/stdout" && clip "$tmp/stderr" >"$lost/$name/stderr"; } 2>/dev/null; then
+        [ ! -d "$lost/$name" ] || [ -L "$lost/$name" ] || rm -rf "${lost:?}/$name"
+        if ! mkdir -m 700 "$lost/$name" 2>/dev/null; then
+            :
+        elif { clip "$tmp/stdout" >"$lost/$name/stdout" && clip "$tmp/stderr" >"$lost/$name/stderr"; } 2>/dev/null; then
             about="its output is kept in ~/.himmel/state/offbox-lost/$name"
+            for at in "$lost"/*; do
+                [[ -d "$at" && ! -L "$at" && "$at" != "$lost/$name" && "${at##*/}" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]{1,60}-[0-9]+$ ]] && kept+=("$at")
+            done
+            [ "${#kept[@]}" -le 19 ] || rm -rf "${kept[@]:0:${#kept[@]}-19}"
         else
             rm -rf "${lost:?}/$name"
         fi

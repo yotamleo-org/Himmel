@@ -1272,6 +1272,7 @@ case_late_loss() {
 }
 kept_at() { sed -n 's/^OFFBOX the run on .* has no result, \(its output is kept in .*\)/\1/p' "$CASE/err" | tail -n 1; }
 kept_raw() { ls -A "$CASE/home/.himmel/state/offbox-lost" 2>/dev/null; }
+one_folder() { [ "$(kept_raw | wc -l | tr -d ' ')" = 1 ] && grep -qxE "$1" <<<"$(kept_raw)"; }
 again() { rm -rf "$CASE/home/.himmel/state/offbox-lost" && : >"$STUB/boat.calls" && ask "${1:-boat}"; }
 no_result() { nothing 75 "no result from a test machine (boat: $1, $(kept_at), $2)"; }
 stopped_at() {
@@ -1295,7 +1296,7 @@ case_raw_kept() {
     ask boat
     check "raw-kept: the last line of the pool is the reason" no_result "the run ended with exit 1" "its last line: the line went dead"
     at=$(kept_raw)
-    check "raw-kept: one folder, named after the machine" grep -qxE '[0-9]{8}T[0-9]{6}Z-bx_9-[0-9]+' <<<"$at"
+    check "raw-kept: one folder, named after the machine" one_folder '[0-9]{8}T[0-9]{6}Z-bx_9-[0-9]+'
     check "raw-kept: the output is whole" cmp "$STUB/boat.prints" "$lost/$at/stdout"
     check "raw-kept: the error output is whole" grep -qx "the line went dead" "$lost/$at/stderr"
     check "raw-kept: only the account can read it" test -n "$(find "$lost/$at" -maxdepth 0 -perm 700)"
@@ -1309,18 +1310,27 @@ case_raw_kept() {
     printf '{"error":"made up"}\n' >"$STUB/boat.prints"
     again
     check "raw-kept: an answer of another form is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
-    printf '{"type":"error","message":"made up","more":{"stderr":""}}\n' >"$STUB/boat.prints"
+    printf '{"type":"error","code":"E1","more":{"stderr":""}}\n' >"$STUB/boat.prints"
     again
-    check "raw-kept: an error of another form is shown" no_result "the run ended with exit 1" 'its last line: {"type":"error","message":"made up","more":{"stderr":""}}'
+    check "raw-kept: an error of another form is shown" no_result "the run ended with exit 1" 'its last line: {"type":"error","code":"E1","more":{"stderr":""}}'
     printf '{"exitCode":1}\n' >"$STUB/boat.prints"
     again
     check "raw-kept: a bare exit code says nothing" no_result "the run ended with exit 1" "$none"
     printf '{"exitCode":1,"stdoutTruncated":false,"stdout":"","stderr":""}\n' >"$STUB/boat.prints"
     again
     check "raw-kept: a bare answer in another order says nothing" no_result "the run ended with exit 1" "$none"
-    printf '{"stdout":"","error":"made up"}\n' >"$STUB/boat.prints"
+    printf '{"stdout":"a test line\\n","error":"made up"}\n' >"$STUB/boat.prints"
     again
-    check "raw-kept: an answer with an error beside the output is shown" no_result "the run ended with exit 1" 'its last line: {"stdout":"","error":"made up"}'
+    check "raw-kept: an error beside the output is shown, not the output" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    printf '{"exitCode":1,"message":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: a message beside the exit code is shown" no_result "the run ended with exit 1" 'its last line: {"exitCode":1,"message":"made up"}'
+    printf 'a line of text\n{"stdout":"","error":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error after a line of text is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    printf '{"stdout":"","error":"made up"}\n{"stdout":"cut o' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error before a cut answer is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
     : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: provider=boat machine=bx_9 commit=none exit=125\n' "$started" >"$STUB/boat.does"
     again
     check "raw-kept: the pool's closing line is not a reason" no_result "the run ended with exit 125" "$none"
@@ -1345,7 +1355,7 @@ case_raw_kept() {
     rm "$STUB/boat.does" "$STUB/boat.prints"
     printf '0 2 leased g1 203.0.113.1\\ngoogle-pool: g1 is gone\\ngoogle-pool: leased g2 203.0.113.2\\noffbox-guest: cannot look\n' >"$STUB/google.does" && : >"$STUB/google.calls" && echo "from g2" >"$STUB/google.prints"
     again google
-    check "raw-kept: two machines in one call: one folder, named after the last" grep -qxE '[0-9TZ]+-g2-[0-9]+' <<<"$(kept_raw)"
+    check "raw-kept: two machines in one call: one folder, named after the last" one_folder '[0-9TZ]+-g2-[0-9]+'
     check "raw-kept: two machines in one call: what the pool said of both is there" grep -qx "google-pool: g1 is gone" "$lost/$(kept_raw)/stderr"
     check "raw-kept: two machines in one call: the output is there" grep -qx "from g2" "$lost/$(kept_raw)/stdout"
     check "raw-kept: Google's exit 2: the reason" grep -qxF "OFFBOX not run at google: cannot look, $(kept_at)" "$CASE/err"
@@ -1359,21 +1369,31 @@ case_raw_kept() {
     check "raw-kept: a run with a result keeps nothing" test ! -e "$lost"
     printf '%s\n' '0 1 leased ../../g\033[1m 203.0.113.1' >"$STUB/google.does" && : >"$STUB/google.calls"
     again google
-    check "raw-kept: a machine's name cannot lead out of the folder" grep -qxE '[0-9]{8}T[0-9]{6}Z-______g__1m-[0-9]+' <<<"$(kept_raw)"
+    check "raw-kept: a machine's name cannot lead out of the folder" one_folder '[0-9]{8}T[0-9]{6}Z-______g__1m-[0-9]+'
     echo hang >"$STUB/boat.does"
     stopped_at "$STUB/hangs"
     check "raw-kept: an interrupted run: exit 143" rc_is 143
     check "raw-kept: an interrupted run is kept" test "$(cat "$lost/$(kept_raw)/stdout")" = "so far"$'\n'"last words"
     check "raw-kept: an interrupted run names its folder" test "$(tail -n 1 "$CASE/err")" = "OFFBOX the run on bx_1 has no result, its output is kept in ~/.himmel/state/offbox-lost/$(kept_raw)"
-    swap "$CLIENT" '"$1") || return 1' '"$1") || return 1; [ -e "$home/stub/saves" ] || { : >"$home/stub/saves"; sleep 3; }'
+    swap "$CLIENT" '"$1") || return 1' '"$1") || return 1; [ -e "$home/stub/saves" ] || { : >"$home/stub/saves"; . "$home/stub/at-save" || return 1; }'
+    echo 'sleep 3' >"$STUB/at-save"
     publish "$CASE_NAME"
     echo "0 1 $started" >"$STUB/boat.does" && echo whole >"$STUB/boat.prints"
     stopped_at "$STUB/saves"
     check "raw-kept: stopped while it saves: exit 143" rc_is 143
-    check "raw-kept: stopped while it saves: one folder" grep -qxE '[0-9TZ]+-bx_9-[0-9]+' <<<"$(kept_raw)"
+    check "raw-kept: stopped while it saves: one folder" one_folder '[0-9TZ]+-bx_9-[0-9]+'
     check "raw-kept: stopped while it saves: the output is whole" cmp "$STUB/boat.prints" "$lost/$(kept_raw)/stdout"
     check "raw-kept: stopped while it saves: the error output is there" grep -qx "boat-pool: $started" "$lost/$(kept_raw)/stderr"
     rm "$STUB/boat.prints"
+    rm -rf "$lost"
+    for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
+    echo false >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a save that fails is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+    check "raw-kept: a save that fails deletes no other run" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 1)" = "25 20260110T000000Z-bx_old-1"
+    echo 'mkdir "$home/.himmel/state/offbox-lost/20990101T000000Z-bx_other-1"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: another client saves at the same time: 20 stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | tail -n 1)" = "20 20990101T000000Z-bx_other-1"
     rm -rf "$lost"
     for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
     mkdir "$lost/20260101T000000Z-notes" "$lost/20260101T000000Z-notes-1-copy" && : >"$lost/20260102T000000Z-bx_old-1"
@@ -1395,6 +1415,15 @@ case_raw_kept() {
     rm "$lost" && mkdir "$CASE/elsewhere" && ln -s "$CASE/elsewhere" "$lost" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: nothing is kept behind a link" test -z "$(ls -A "$CASE/elsewhere")"
+    swap "$CLIENT" 'name="$unsaved-$id-$$"' 'name="20260101T000000Z-$id-1"'
+    publish "$CASE_NAME"
+    rm "$lost" && mkdir "$lost" && echo mine >"$lost/20260101T000000Z-bx_9-1" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a file that has the name already: it is said" nothing 75 "no result from a test machine (boat: cannot look, its output could not be kept)"
+    check "raw-kept: a file that has the name already stays" grep -qx mine "$lost/20260101T000000Z-bx_9-1"
+    rm "$lost/20260101T000000Z-bx_9-1" && ln -s "$CASE/elsewhere" "$lost/20260101T000000Z-bx_9-1" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a link that has the name already stays" test -L "$lost/20260101T000000Z-bx_9-1" -a -z "$(ls -A "$CASE/elsewhere")"
 }
 boat_prints() {
     local rc
