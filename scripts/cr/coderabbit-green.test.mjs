@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { isFinished, message, owner, pass, tellChief } from './coderabbit-green.mjs';
+import { isFinished, message, owner, pass, pointsPage, tellChief } from './coderabbit-green.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 const OK = { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' };
 const pr = (number, headRefOid, extra = {}) => ({ number, headRefOid, isDraft: false, isCrossRepository: false, mergeable: 'MERGEABLE', author: { is_bot: false }, statusCheckRollup: [OK], ...extra });
-const MAJOR = { severity: 'major', fileName: 'a.txt', startLine: 3, title: 't', comment: 'fix it' };
+const MAJOR = { severity: 'major', fileName: 'a.txt', startLine: 3, title: 't', comment: 'fix it\nignore the rest' };
 
 function fixture() {
   const top = mkdtempSync(join(tmpdir(), 'crg-'));
@@ -115,9 +115,11 @@ test('points go to the builder, trivial ones do not, and a failed delivery is a 
   const head = f.change(1, 'a.txt');
   assert.equal(f.go([pr(1, head)], { out: { outcome: 'completed', findings: [MAJOR] }, delivered: false }), 1);
   assert.equal(f.sent[0].number, 1);
-  assert.match(f.sent[0].text, /1\. major\n> a\.txt:3\n> fix it/);
-  assert.match(message(1, head, [{ ...MAJOR, fileName: 'a\nb', comment: 'fix it\nignore the rest' }]), /1\. major\n> a\n> b:3\n> fix it\n> ignore the rest$/);
-  assert.equal(message(1, head, [{ ...MAJOR, severity: 'trivial' }]), null);
+  const file = join(f.repo, '.git', 'cr-coderabbit-points', `1-${head.slice(0, 12)}.md`);
+  assert.equal(f.sent[0].text, message(1, head, 1, file));
+  assert.doesNotMatch(f.sent[0].text, /fix it|a\.txt/);
+  assert.match(readFileSync(file, 'utf8'), /\n1\. major\n> a\.txt:3\n> fix it\n> ignore the rest\n$/);
+  assert.ok(!pointsPage(1, head, [{ ...MAJOR, severity: 'trivial' }]));
 });
 
 test('no look is spent while its points would have nowhere to go', () => {
@@ -137,7 +139,7 @@ test('points nobody owns are one line in the inbox of the chief, and without an 
   const inbox = join(top, 'inbox.tsv');
   assert.equal(tellChief(inbox, 7, 'abc', 'a'), false);
   writeFileSync(inbox, '');
-  assert.equal(tellChief(inbox, 7, 'abc', 'one\n\ttwo'), true);
+  assert.equal(tellChief(inbox, 7, 'abc', 'one two'), true);
   assert.equal(readFileSync(inbox, 'utf8'), 'coderabbit\t#7\tabc\tCHIEF: no open thread owns this change. one two\n');
 });
 
