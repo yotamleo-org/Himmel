@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Portable, sourced bash 3.2+ primitives. No shell options are changed.
-# Only prim_-prefixed state and the four public functions are installed.
+# Only prim_-prefixed state and the five public functions are installed.
 # Paths must be in caller-controlled directories on one local host.
 
 prim_lib_dir="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
@@ -19,6 +19,17 @@ atomic_write() (
     trap 'exit 143' TERM
     cat >| "$prim_temp" || exit "$?"
     mv -f -- "$prim_temp" "$prim_file" || exit "$?"
+)
+
+claim_file() (
+    [ "$#" -eq 1 ] && [ -n "$1" ] || exit 2
+    local prim_claim="$1" prim_probe
+    case "$prim_claim" in /*) ;; *) prim_claim="./$prim_claim" ;; esac
+    if ( set -C; : > "$prim_claim" ) 2>/dev/null; then exit 0; fi
+    if [ -e "$prim_claim" ] || [ -L "$prim_claim" ]; then exit 1; fi
+    prim_probe=$(mktemp "${prim_claim%/*}/.prim-claim.XXXXXX") || exit 2
+    rm -f -- "$prim_probe"
+    exit 1
 )
 
 with_lock() (

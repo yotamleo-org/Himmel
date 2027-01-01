@@ -27,6 +27,7 @@ if [ -r "$LIB" ]; then
     . "$LIB" || exit 1
 else
     atomic_write() { return 97; }
+    claim_file() { return 97; }
     with_lock() { return 97; }
     canon_path() { return 97; }
     tmpdir() { return 97; }
@@ -164,6 +165,52 @@ atomic_failure() {
     for item in "$T/with space"/.[!.]* "$T/with space"/..?*; do
         [ ! -e "$item" ] || return 1
     done
+}
+
+claim_workers() {
+    local root="$1" i pid pids='' won=0 lost=0
+    for i in 1 2 3 4 5 6 7 8; do
+        claim_file "$root/claim" &
+        pids="$pids $!"
+    done
+    for pid in $pids; do
+        wait "$pid"
+        case "$?" in 0) won=$((won + 1)) ;; 1) lost=$((lost + 1)) ;; esac
+    done
+    [ "$won" -eq 1 ] && [ "$lost" -eq 7 ]
+}
+
+claim_second_loses() {
+    local rc
+    claim_file "$T/with space/claim" || return 1
+    printf 'owner\n' > "$T/with space/claim" || return 1
+    claim_file "$T/with space/claim"
+    rc=$?
+    [ "$rc" -eq 1 ] && [ "$(< "$T/with space/claim")" = owner ]
+}
+
+claim_directory_loses() {
+    local rc
+    mkdir "$T/claim-dir" || return 1
+    claim_file "$T/claim-dir"
+    rc=$?
+    [ "$rc" -eq 1 ] && [ -z "$(ls -A "$T/claim-dir")" ]
+}
+
+claim_relative_path() {
+    local rc
+    cd "$T/with space" || return 1
+    claim_file relative || return 1
+    claim_file relative
+    rc=$?
+    [ "$rc" -eq 1 ] && [ -f "$T/with space/relative" ]
+}
+
+claim_missing_parent() {
+    local rc
+    claim_file "$T/absent/claim" 2>/dev/null
+    rc=$?
+    [ "$rc" -eq 2 ] && [ ! -e "$T/absent" ]
 }
 
 lock_result() {
@@ -353,6 +400,12 @@ check 'atomic_write allocates beside target, not TMPDIR' atomic_same_directory
 check 'atomic_write cleans up after input failure' atomic_failure cat
 check 'atomic_write cleans up after rename failure' atomic_failure mv
 check 'atomic_write never tears with four concurrent writers' "$TIMEOUT" 20 "$BASH_BIN" "$0" --atomic-workers "$T"
+mkdir "$T/claims" || exit 1
+check 'claim_file lets exactly one of eight callers win' claim_workers "$T/claims"
+check 'claim_file reports a lost claim as 1 and keeps the content' claim_second_loses
+check 'claim_file reports an existing directory as a lost claim' claim_directory_loses
+check 'claim_file takes a relative path' claim_relative_path
+check 'claim_file reports a missing parent as an error, not a lost claim' claim_missing_parent
 check 'with_lock preserves argv, stdout and command status' lock_result
 check 'with_lock releases after command failure' lock_release
 check 'with_lock serializes four counter increments' "$TIMEOUT" 15 "$BASH_BIN" "$0" --lock-workers "$T"
