@@ -266,6 +266,14 @@ mk bk_none '# '"$KP"'-9422 — an adopter build' "$PA" '> **Contract:** y' "$RES
 bk_set "$KP"-9422 'NONE '"$KP"'-9422 /m/ADOPT'
 bk_lint bash "$LINT" "$tmp/bk_none.md"
 { [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9422 bypass=' <<< "$err"; } && ok "8r9 NONE passes and prints a bypass= line with the key" || bad "8r9 NONE rc=$rc: $err"
+mk bk_gone '# '"$KP"'-9498 — a ticket nobody filed' "$PA" '> **Contract:** y' "$RES0"
+bk_set "$KP"-9498 'NONE '"$KP"'-9498 /m/ADOPT'
+bk_lint bash "$LINT" "$tmp/bk_gone.md"
+{ [ "$rc" -eq 3 ] && grep -Fq "$KP-9498 is not in the Jira mirror" <<< "$err"; } && ok "8r9b NONE for a ticket the mirror does not hold is refused" || bad "8r9b NONE, no ticket rc=$rc: $err"
+cg_ticket "$KP-9499" Task Medium; mv "$tmp/cg-mirror/$KP-9499.md" "$tmp/cg-mirror/$KP-9498.md"
+bk_lint bash "$LINT" "$tmp/bk_gone.md"
+[ "$rc" -eq 3 ] && ok "8r9c a ticket file that names another ticket is refused" || bad "8r9c other key inside rc=$rc: $err"
+rm -f "$tmp/cg-mirror/$KP-9498.md"
 mk bk_appr '# '"$KP"'-9423 — an approved build' "$PA" '> **Contract:** y' "$RES0"
 bk_set "$KP"-9423 'APPROVED '"$KP"'-9423 decision=901 record=O-R1-ov-901'
 bk_lint bash "$LINT" "$tmp/bk_appr.md"

@@ -1110,7 +1110,7 @@ esac
 if [ "$ONLY7" -eq 0 ]; then
     key_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
     key_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || key_title=""
-    key_out=""; key_rc=0; key_names=""; key_mirror=""; key_missing=""
+    key_out=""; key_rc=0; key_names=""; key_mirror=""; key_missing="" key_named=""
     if [ -z "$key_title" ]; then
         key_out="FAIL unread (cannot read the PR title)"
     elif [ ! -f "$key_lib/ticket-status.sh" ]; then
@@ -1133,7 +1133,9 @@ if [ "$ONLY7" -eq 0 ]; then
             key_mirror=$(. "$key_lib/jira-project.sh" && jira_mirror_dir) || key_mirror=""
             while IFS= read -r key_name; do
                 key_name=$(tr '[:lower:]' '[:upper:]' <<< "$key_name")
-                [ -n "$key_mirror" ] && [ -f "$key_mirror/$key_name.md" ] || key_missing="$key_missing $key_name"
+                key_named=unread
+                [ ! -r "$key_mirror/$key_name.md" ] || key_named=$(sed -nE 's/^key: *"?([^"]*)"?.*$/\1/p' "$key_mirror/$key_name.md")
+                case "${key_named%%$'\n'*}" in ''|"$key_name") ;; *) key_missing="$key_missing $key_name" ;; esac
             done <<< "$key_names"
             if [ -n "$key_missing" ]; then
                 key_out="FAIL$key_missing is not in the Jira mirror (check the key in the title, or refresh the mirror: jira mirror)"

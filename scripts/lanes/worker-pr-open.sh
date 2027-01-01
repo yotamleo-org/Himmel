@@ -401,10 +401,21 @@ fetch_base() {
     return 1
 }
 title_names_ticket() {
+    local at rules=""
     # shellcheck source=../lib/ticket-status.sh
     # shellcheck disable=SC1091
-    ! git cat-file -e "refs/remotes/origin/$BASE:scripts/ci/core-paths.txt" 2>/dev/null ||
-        (. "$HERE/../lib/ticket-status.sh" && ticket_keys_from_title "$title" >/dev/null) && return 0
+    (. "$HERE/../lib/ticket-status.sh" && ticket_keys_from_title "$title" >/dev/null) && return 0
+    if ! GIT_TERMINAL_PROMPT=0 timeout -k 5 30 git fetch -q --refmap= origin HEAD; then
+        echo "ERR worker-pr-open: no ticket key in the title, and origin's default branch cannot be read to see whether it needs one" >&2
+        return 1
+    fi
+    for at in "refs/remotes/origin/$BASE" FETCH_HEAD; do
+        rules+=$(git ls-tree --full-tree --name-only "$at" -- scripts/ci/core-paths.txt) || {
+            echo "ERR worker-pr-open: no ticket key in the title, and $at cannot be read to see whether it needs one" >&2
+            return 1
+        }
+    done
+    [ -n "$rules" ] || return 0
     echo "ERR worker-pr-open: no ticket key in the title; put it there as [KEY]" >&2
     return 1
 }
