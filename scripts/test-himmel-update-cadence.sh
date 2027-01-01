@@ -187,6 +187,27 @@ check "still one HIMMEL-Update line" 1 "$(grep -c '# HIMMEL-Update' "$FAKE_CRON"
 has "the line moved to :45" "45 * * * * " "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status says armed" "ARMED      HIMMEL-Update (cron)" <(printf '%s\n' "$out")
+cat > "$W/switch-locale" <<'SH'
+x=$(LC_ALL=C true)
+SH
+if env LC_ALL=xx_NONE bash "$W/switch-locale" 2>&1 | grep 'switch-locale: .*setlocale' >/dev/null; then
+    rc=0; out="$(env LC_ALL=xx_NONE bash "$CAD" status --platform cron 2>&1)" || rc=$?
+    check "status with an unknown locale exits 0" 0 "$rc"
+    check "the status read never switches the locale of bash itself" 0 \
+        "$(printf '%s\n' "$out" | grep -c 'himmel-update-cadence.sh: .*setlocale')"
+else
+    echo "SKIP locale switch: this bash does not report it"
+fi
+if [ "$(uname -s)" = Darwin ]; then
+    for ((attempt = 1; attempt <= 64; attempt++)); do
+        rc=0; out="$(env -u LC_ALL -u LANG bash "$CAD" status --platform cron 2>&1)" || rc=$?
+        if [ "$rc" -ne 0 ]; then
+            fail "repeated cron status read $attempt exited $rc: $out"
+            break
+        fi
+    done
+    [ "$attempt" -le 64 ] || pass "64 repeated cron status reads succeed on macOS"
+fi
 printf '5 * * * * again # HIMMEL-Update\n' >> "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status flags a doubled entry" "[DUPLICATE: 2 cron entries]" <(printf '%s\n' "$out")
