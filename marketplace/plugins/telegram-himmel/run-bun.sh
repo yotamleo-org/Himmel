@@ -16,7 +16,6 @@ _resolve_bun() {
     for d in $dirs; do
         [ -n "$d" ] || continue
         if [ -x "$d/bun" ]; then printf '%s\n' "$d/bun"; IFS="$save_ifs"; return 0; fi
-        if [ -x "$d/bun.exe" ]; then printf '%s\n' "$d/bun.exe"; IFS="$save_ifs"; return 0; fi
     done
     IFS="$save_ifs"
     return 1

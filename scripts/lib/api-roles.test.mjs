@@ -37,7 +37,7 @@ test('rolesPathFor sits beside the credit config', async () => {
   const f = fixture();
   const { rolesPathFor, ROLES } = await import('./api-roles.mjs');
   assert.equal(rolesPathFor(f.env), f.roles);
-  assert.deepEqual(ROLES, ['graphify', 'judge', 'critic']);
+  assert.deepEqual(ROLES, ['judge', 'critic']);
 });
 
 test('a clean critic:[B] map is valid and accounts critic prints B', () => {
@@ -95,6 +95,20 @@ test('an empty or non-array entry is ignored with empty-role and an ignored line
   }
 });
 
+test('a map saved with the dropped graphify role stays valid, serves that kind nothing of its own, and a write of it is refused', () => {
+  for (const old of [['A'], []]) {
+    const f = fixture(doc({ graphify: old, judge: ['B'] }));
+    withAccounts(f, ['A', 'B']);
+    const m = JSON.parse(f.cli(['check']).stdout).roleMap;
+    assert.deepEqual(m, { state: 'valid', roles: { judge: ['B'] }, errors: [] });
+    assert.equal(f.cli(['accounts', 'graphify']).stdout, '');
+    assert.equal(f.cli(['walk', 'graphify']).stdout, 'A,B\n');
+    const w = f.cli(['write'], JSON.stringify(doc({ graphify: old })));
+    assert.equal(w.status, 3);
+    assert.match(w.stdout, /unknown-role:graphify/);
+  }
+});
+
 test('I8: probe and other are never roles', () => {
   const f = fixture(doc({ probe: ['A'], other: ['B'] }));
   const m = JSON.parse(f.cli(['check']).stdout).roleMap;
@@ -113,7 +127,7 @@ test('not JSON, version 2 and roles:[] are invalid: no roles and an invalid-role
     assert.equal(m.state, 'invalid');
     assert.deepEqual(m.roles, {});
     assert.deepEqual(m.errors, [error]);
-    const r = f.cli(['accounts', 'graphify']);
+    const r = f.cli(['accounts', 'critic']);
     assert.equal(r.status, 0);
     assert.equal(r.stdout, '');
     assert.match(r.stderr, new RegExp(`role map invalid \\(${error}\\); the map is ignored and every auto call is refused\\. Fix or remove roles\\.json$`, 'm'));
@@ -121,14 +135,14 @@ test('not JSON, version 2 and roles:[] are invalid: no roles and an invalid-role
 });
 
 test('a list entry that is a JSON object with a null toString never throws: the valid entries stay enforced', () => {
-  const f = fixture('{"version":1,"roles":{"graphify":["C"],"judge":["B",{"toString":null},["A"],7,null]}}');
-  assert.equal(f.cli(['accounts', 'graphify']).stdout.trim(), 'C');
+  const f = fixture('{"version":1,"roles":{"critic":["C"],"judge":["B",{"toString":null},["A"],7,null]}}');
+  assert.equal(f.cli(['accounts', 'critic']).stdout.trim(), 'C');
   const r = f.cli(['accounts', 'judge']);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), 'B');
   const m = JSON.parse(f.cli(['check']).stdout).roleMap;
   assert.equal(m.state, 'partial');
-  assert.deepEqual(m.roles, { graphify: ['C'], judge: ['B'] });
+  assert.deepEqual(m.roles, { critic: ['C'], judge: ['B'] });
   assert.equal(m.errors.length, 4);
   const w = f.cli(['write'], '{"version":1,"roles":{"judge":["B",{"toString":null}]}}');
   assert.equal(w.status, 3, w.stderr);
@@ -149,23 +163,23 @@ test('walk <kind> serves a kind with no entry the default order, and refuses a b
   assert.match(r.stdout, /^refuse invalid-role-map:not-json$/m);
 });
 
-test('accounts graphify with no file prints nothing, nothing on stderr', () => {
+test('accounts critic with no file prints nothing, nothing on stderr', () => {
   const f = fixture();
-  const r = f.cli(['accounts', 'graphify']);
+  const r = f.cli(['accounts', 'critic']);
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
   assert.equal(r.stderr, '');
 });
 
 test('I8: accounts constructor, __proto__ and toString print nothing and exit 0 on a valid map', () => {
-  const f = fixture(doc({ judge: ['B'], graphify: ['A', 'C'] }));
+  const f = fixture(doc({ judge: ['B'], critic: ['A', 'C'] }));
   for (const kind of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
     const r = f.cli(['accounts', kind]);
     assert.equal(r.status, 0, kind);
     assert.equal(r.stdout, '', kind);
     assert.equal(r.stderr, '', kind);
   }
-  assert.equal(f.cli(['accounts', 'graphify']).stdout.trim(), 'A,C');
+  assert.equal(f.cli(['accounts', 'critic']).stdout.trim(), 'A,C');
 });
 
 test('write: mode 600, config.json untouched, no temp file left, round trip reads valid', () => {
@@ -188,7 +202,7 @@ test('write of an empty roles object removes the file', () => {
 });
 
 test('write of an unknown account exits 3 naming it and leaves the file unchanged', () => {
-  const f = fixture(doc({ graphify: ['A'] }));
+  const f = fixture(doc({ critic: ['A'] }));
   const before = readFileSync(f.roles);
   const r = f.cli(['write'], JSON.stringify(doc({ judge: ['E'] })));
   assert.equal(r.status, 3);
@@ -225,7 +239,7 @@ test('check with a valid map prints state, roles, errors [] and ROLES', () => {
   const f = fixture(doc({ judge: ['B'] }));
   const out = JSON.parse(f.cli(['check']).stdout);
   assert.deepEqual(out.roleMap, { state: 'valid', roles: { judge: ['B'] }, errors: [] });
-  assert.deepEqual(out.ROLES, ['graphify', 'judge', 'critic']);
+  assert.deepEqual(out.ROLES, ['judge', 'critic']);
 });
 
 test('the roles dir need not exist for an absent read', () => {
@@ -242,7 +256,7 @@ function withAccounts(f, letters) {
 }
 
 test('check with a valid map and a config holding A and B reports accounts ok and no warnings', () => {
-  const f = fixture(doc({ judge: ['B'], graphify: ['A', 'C'] }));
+  const f = fixture(doc({ judge: ['B'], critic: ['A', 'C'] }));
   withAccounts(f, ['A', 'B']);
   const out = JSON.parse(f.cli(['check']).stdout);
   assert.equal(out.accounts, 'ok');
@@ -250,15 +264,15 @@ test('check with a valid map and a config holding A and B reports accounts ok an
 });
 
 test('check warns no-configured-account for a role whose only letter has no roster row', () => {
-  const f = fixture(doc({ graphify: ['C'], judge: ['B'] }));
+  const f = fixture(doc({ critic: ['C'], judge: ['B'] }));
   withAccounts(f, ['A', 'B']);
   const out = JSON.parse(f.cli(['check']).stdout);
   assert.equal(out.accounts, 'ok');
-  assert.deepEqual(out.warnings, ['no-configured-account:graphify']);
+  assert.deepEqual(out.warnings, ['no-configured-account:critic']);
 });
 
 test('check reports accounts unreadable and no warnings for a missing, non-JSON or invalid config', () => {
-  const f = fixture(doc({ graphify: ['C'] }));
+  const f = fixture(doc({ critic: ['C'] }));
   for (const text of [undefined, '{not json', JSON.stringify({ version: 1, ledger_path: '/x', accounts: { E: {} } })]) {
     if (text !== undefined) writeFileSync(f.config, text);
     const out = JSON.parse(f.cli(['check']).stdout);
@@ -268,10 +282,10 @@ test('check reports accounts unreadable and no warnings for a missing, non-JSON 
   }
 });
 
-const walk = (f) => f.cli(['walk', 'graphify']);
+const walk = (f) => f.cli(['walk', 'critic']);
 
-test('R1: walk graphify prints the map letters, else the configured letters, else every account when the roster cannot be read', () => {
-  const f = fixture(doc({ graphify: ['C'] }));
+test('R1: walk critic prints the map letters, else the configured letters, else every account when the roster cannot be read', () => {
+  const f = fixture(doc({ critic: ['C'] }));
   withAccounts(f, ['A', 'B', 'C']);
   const r = walk(f);
   assert.equal(r.status, 0, r.stderr);
@@ -284,11 +298,11 @@ test('R1: walk graphify prints the map letters, else the configured letters, els
   assert.equal(u.stdout, 'A,B,C,D\n');
 });
 
-test('walk graphify reaches D: a configured D is walked with no map, and a map naming D walks D', () => {
+test('walk critic reaches D: a configured D is walked with no map, and a map naming D walks D', () => {
   const f = fixture();
   withAccounts(f, ['A', 'D']);
   assert.equal(walk(f).stdout, 'A,D\n');
-  const g = fixture(doc({ graphify: ['D', 'B'] }));
+  const g = fixture(doc({ critic: ['D', 'B'] }));
   withAccounts(g, ['B', 'D']);
   const r = walk(g);
   assert.equal(r.status, 0, r.stderr);
@@ -296,9 +310,8 @@ test('walk graphify reaches D: a configured D is walked with no map, and a map n
   assert.equal(JSON.parse(g.cli(['check']).stdout).roleMap.state, 'valid');
 });
 
-test('R2: a map that would widen the walk refuses with exit 3 and names its state or error', () => {
-  const cases = [['{not json', 'refuse invalid-role-map:not-json'], [JSON.stringify({ version: 2, roles: {} }), 'refuse invalid-role-map:version'],
-    [doc({ graphify: ['E'] }), 'refuse empty-role:graphify']];
+test('R2: a broken map refuses with exit 3 and names its state', () => {
+  const cases = [['{not json', 'refuse invalid-role-map:not-json'], [JSON.stringify({ version: 2, roles: {} }), 'refuse invalid-role-map:version']];
   for (const [map, line] of cases) {
     const f = fixture(map);
     withAccounts(f, ['A', 'B', 'C']);
@@ -309,16 +322,16 @@ test('R2: a map that would widen the walk refuses with exit 3 and names its stat
 });
 
 test('R3: damage that does not widen walks as on main', () => {
-  const f = fixture(doc({ graphify: ['C', 'E'] }));
+  const f = fixture(doc({ critic: ['C', 'E'] }));
   withAccounts(f, ['A', 'B', 'C']);
   const r = walk(f);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, 'C\n');
-  assert.match(r.stderr, /graphify entry kept as \[C\]/);
-  const g = fixture(doc({ graphify: ['B'] }));
+  assert.match(r.stderr, /critic entry kept as \[C\]/);
+  const g = fixture(doc({ critic: ['B'] }));
   withAccounts(g, ['A', 'C']);
   assert.equal(walk(g).stdout, 'B\n');
-  const h = fixture(doc({ graphify: ['A'], jduge: ['B'] }));
+  const h = fixture(doc({ critic: ['A'], jduge: ['B'] }));
   withAccounts(h, ['A', 'B', 'C']);
   assert.equal(walk(h).stdout, 'A\n');
 });

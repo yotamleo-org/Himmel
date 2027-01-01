@@ -385,17 +385,6 @@ export const policyLines = (f) => {
 };
 export const commonDirOf = (cwd) => spawnSync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).stdout.trim();
 
-export function graphAlerts(f) {
-  const dedupe = join(f.dir, 'dedupe'), sent = join(f.dir, 'graph-sent.log'), send = join(f.dir, 'graph-send');
-  writeFileSync(send, `#!/bin/bash\nprintf '%s\\n' "$1" >> '${sent}'\n`, { mode: 0o700 });
-  return {
-    env: { CADENCE_ALERT_SEND_CMD: send, CADENCE_ALERT_DEDUPE_DIR: dedupe, CADENCE_ALERT_FILE: join(f.dir, 'cadence-alerts.log'),
-      CADENCE_ALERT_SEND_FAILED_MARK: join(f.dir, 'send-failed') },
-    sentinels: (l = 'A') => (existsSync(dedupe) ? readdirSync(dedupe).filter((n) => n.startsWith(`graph-key-${l}.`)) : []),
-    plant: (l = 'A') => { mkdirSync(dedupe, { recursive: true }); writeFileSync(join(dedupe, `graph-key-${l}.planted`), ''); },
-    messages: () => (existsSync(sent) ? readFileSync(sent, 'utf8').trim().split('\n') : []),
-  };
-}
 export const INVALID = JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key · Fix external API key' });
 export const TOO_LOW = JSON.stringify({ type: 'result', is_error: true, result: 'API Error: 400 Your credit balance is too low to access the Anthropic API.' });
 export const keyMark = (f, l = 'A') => (existsSync(f.paths.state) ? JSON.parse(readFileSync(f.paths.state, 'utf8')).accounts?.[l]?.key_rejected_at : undefined);

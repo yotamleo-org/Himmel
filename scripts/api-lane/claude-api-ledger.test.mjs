@@ -416,13 +416,13 @@ test('HIMMEL_API_ACCOUNT=auto spends the earliest-expiring grant first, never pa
   f.snapshot.accounts.A.expires_at += 7200;
   f.save();
   const env = keyFiles(f);
-  const first = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-auto-1' });
+  const first = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-auto-1' });
   assert.equal(first.status, 0, first.stderr);
   assert.match(readFileSync(f.paths.env, 'utf8'), /^key_tail=BBBB$/m);
   f.snapshot.accounts.B.remaining_usd = '0.05';
   f.snapshot.accounts.B.reconciled_spent_usd = '0.012345';
   f.save();
-  const second = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-auto-2' });
+  const second = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-auto-2' });
   assert.equal(second.status, 0, second.stderr);
   assert.match(readFileSync(f.paths.env, 'utf8'), /^key_tail=AAAA$/m);
   assert.deepEqual(f.record().trim().split('\n').map((l) => JSON.parse(l).account), ['B', 'A']);
@@ -431,7 +431,7 @@ test('HIMMEL_API_ACCOUNT=auto spends the earliest-expiring grant first, never pa
   f.config.enforce_budget = true;
   f.save();
   rmSync(f.paths.log);
-  const third = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-auto-3' });
+  const third = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-auto-3' });
   assert.equal(third.status, 2);
   assert.match(third.stderr, /no account has room/);
   assert.equal(f.called(), false);
@@ -441,7 +441,7 @@ test('auto routing launches on a snapshot older than 24 h and warns', () => {
   const f = fixture();
   for (const a of ['A', 'B']) { f.snapshot.accounts[a].starts_at = f.now - 400000; f.snapshot.accounts[a].observed_at = f.now - 90000; }
   f.save();
-  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-stale-1' });
+  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-stale-1' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /WARN.*credit reading/);
   assert.equal(f.called(), true);
@@ -456,7 +456,7 @@ test('the launcher warning names the stop that applies, the same one as the cred
       f.config.enforce_budget = enforce;
       for (const a of ['A', 'B']) Object.assign(f.snapshot.accounts[a], { source, starts_at: f.now - 400000, observed_at: f.now - 90000 });
       f.save();
-      const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-stop-1' });
+      const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-stop-1' });
       const name = `${source}, enforce_budget ${enforce}: ${r.stderr}`;
       assert.equal(r.status, 0, name);
       assert.match(r.stderr, /WARN: no fresh credit reading/, name);
@@ -469,7 +469,7 @@ test('the launcher warning names the stop that applies, the same one as the cred
 test('auto routing launches with no snapshot file at all, inside the caps', () => {
   const f = fixture();
   rmSync(f.paths.snapshot);
-  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-nosnap-1' });
+  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-nosnap-1' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /WARN.*credit reading/);
   assert.equal(f.called(), true);
@@ -480,7 +480,7 @@ test('auto routing goes on past the bank gate when the old reading and the ledge
   for (const a of ['A', 'B']) { f.snapshot.accounts[a].starts_at = f.now - 400000; f.snapshot.accounts[a].observed_at = f.now - 90000; }
   f.save();
   ledgerAtCap(f);
-  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-over-1' });
+  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-over-1' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /spend estimate has no room/);
   assert.equal(f.called(), true);
@@ -553,7 +553,7 @@ test('a critic call never takes the subscription fallback, for a refusal or a fa
 
 test('a credit-refused auto call marks the account and the same call runs again on the next account', () => {
   const f = fixture();
-  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-dry-1',
+  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-dry-1',
     STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
@@ -564,14 +564,14 @@ test('a credit-refused auto call marks the account and the same call runs again 
   assert.equal(f.status('A').reserved_usd, '0.000000');
   assert.equal(f.status('B').reserved_usd, '0.000000');
   rmSync(`${f.paths.log}.keys`);
-  const next = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-dry-2' });
+  const next = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-dry-2' });
   assert.equal(next.status, 0, next.stderr);
   assert.deepEqual(keysUsed(f), ['BBBB']);
 });
 
 test('a stdin prompt is replayed to the rotated call', () => {
   const f = fixture();
-  const r = spawnSync('bash', [LAUNCH, ...STDIN_ONLY], { env: { ...keyFiles(f), HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify',
+  const r = spawnSync('bash', [LAUNCH, ...STDIN_ONLY], { env: { ...keyFiles(f), HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk',
     HIMMEL_API_JOB_ID: 'job-dry-in', STUB_STDIN: join(f.dir, 'stdin.seen'), STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD },
   input: PROMPT, encoding: 'utf8', cwd: HIMMEL_REPO });
   assert.equal(r.status, 0, r.stderr);
@@ -581,7 +581,7 @@ test('a stdin prompt is replayed to the rotated call', () => {
 
 test('rotation stops after one pass: every account credit-refused exits 6 with one alert and one fallback decision', () => {
   const f = fixture();
-  const r = launch(keyFiles(f), { ...FB_ON, HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-dry-all',
+  const r = launch(keyFiles(f), { ...FB_ON, HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-dry-all',
     STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
@@ -590,7 +590,7 @@ test('rotation stops after one pass: every account credit-refused exits 6 with o
   assert.equal(Number.isInteger(exhaustedAt(f, 'A')), true);
   assert.equal(Number.isInteger(exhaustedAt(f, 'B')), true);
   const off = fixture();
-  const o = launch(keyFiles(off), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-dry-off',
+  const o = launch(keyFiles(off), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-dry-off',
     STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD });
   assert.equal(o.status, 6, o.stderr);
   assert.deepEqual(keysUsed(off), ['AAAA', 'BBBB']);
@@ -600,7 +600,7 @@ test('rotation skips an account already marked exhausted: with the only other ac
   const f = fixture();
   const env = keyFiles(f);
   spawnSync(process.execPath, [STATE, 'exhausted'], { env: { ...f.env, HIMMEL_API_ACCOUNT: 'B' }, encoding: 'utf8' });
-  const r = launch(env, { ...FB_ON, HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-dry-skip',
+  const r = launch(env, { ...FB_ON, HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-dry-skip',
     STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(keysUsed(f), ['AAAA']);
@@ -615,7 +615,7 @@ test('rotation never fires for a named account or a call granted Edit, Write or 
   assert.deepEqual(keysUsed(named), ['AAAA']);
   for (const tool of ['Edit', 'Write', 'Bash']) {
     const w = fixture();
-    const r = launch(keyFiles(w), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: `job-dry-${tool}`,
+    const r = launch(keyFiles(w), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: `job-dry-${tool}`,
       HIMMEL_API_TOOLS: `Read,${tool}`, STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD });
     assert.equal(r.status, 6, `${tool}: ${r.stderr}`);
     assert.deepEqual(keysUsed(w), ['AAAA'], tool);
@@ -653,11 +653,11 @@ test('a tool-granted auto call refused for credit after it already ran several t
 
 test('a caller cannot widen the route through the tried list: a malformed list is ignored, a full one refuses', () => {
   const f = fixture();
-  const all = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-tried-all', HIMMEL_API_ROTATE_TRIED: 'A,B' });
+  const all = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-tried-all', HIMMEL_API_ROTATE_TRIED: 'A,B' });
   assert.equal(all.status, 2, all.stderr);
   assert.match(all.stderr, /every account was already tried/);
   assert.equal(f.called(), false);
-  const bad = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-tried-bad', HIMMEL_API_ROTATE_TRIED: 'A;B' });
+  const bad = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-tried-bad', HIMMEL_API_ROTATE_TRIED: 'A;B' });
   assert.equal(bad.status, 0, bad.stderr);
 });
 
@@ -674,13 +674,13 @@ test('an invalid-key result flags the account, exits 6 and the next auto pick sk
   const f = fixture();
   const env = keyFiles(f);
   const bad = JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key · Fix external API key' });
-  const first = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-key-1', STUB_OUT: bad, STUB_RC: '1' });
+  const first = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-key-1', STUB_OUT: bad, STUB_RC: '1' });
   assert.equal(first.status, 6, first.stderr);
   assert.match(readFileSync(f.paths.env, 'utf8'), /^key_tail=AAAA$/m);
   assert.match(first.stderr, /API key rejected/);
   assert.equal(JSON.parse(f.record().trim().split('\n').pop()).outcome, 'key_invalid');
   assert.equal(Number.isInteger(JSON.parse(readFileSync(f.paths.state, 'utf8')).accounts.A.exhausted_at), true);
-  const second = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-key-2' });
+  const second = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-key-2' });
   assert.equal(second.status, 0, second.stderr);
   assert.match(readFileSync(f.paths.env, 'utf8'), /^key_tail=BBBB$/m);
 });
@@ -711,7 +711,7 @@ test('a successful call whose result text mentions an invalid API key is not a r
 
 test('auto routing refuses a caller-supplied key, which cannot follow the pick', () => {
   const f = fixture();
-  const r = f.run(f.good, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify' });
+  const r = f.run(f.good, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk' });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /auto routing reads the per-account key files/);
   assert.equal(f.called(), false);

@@ -60,7 +60,6 @@ build_hook_sandbox() {
     cp "$real_hooks/auto-approve-safe-bash.sh" "$sb/scripts/hooks/"
     cp "$real_hooks/cadence-deny-background.sh" "$sb/scripts/hooks/"
     cp "$real_hooks/cadence-approve-engines.sh" "$sb/scripts/hooks/"
-    cp "$real_hooks/cadence-deny-powershell.sh" "$sb/scripts/hooks/"
     printf '%s' "$sb/scripts/luna/pipeline-cadence.sh"
 }
 
@@ -89,15 +88,6 @@ chmod +x "$TMP_ROOT/bin/claude"
 printf '#!/bin/sh\necho "no crontab for fakeuser" >&2\nexit 1\n' > "$TMP_ROOT/bin/crontab"
 chmod +x "$TMP_ROOT/bin/crontab"
 export PATH="$TMP_ROOT/bin:$PATH"
-
-FAKE_WSCRIPT="$TMP_ROOT/wscript-fake.exe"
-printf '#!/bin/sh\nexit 0\n' > "$FAKE_WSCRIPT"
-chmod +x "$FAKE_WSCRIPT"
-FAKE_WSH_POWERSHELL="$TMP_ROOT/powershell-wsh-fake.sh"
-printf '#!/bin/sh\necho ABSENT\n' > "$FAKE_WSH_POWERSHELL"
-chmod +x "$FAKE_WSH_POWERSHELL"
-export CADENCE_WSCRIPT_BIN="$FAKE_WSCRIPT"
-export CADENCE_WSH_POWERSHELL="$FAKE_WSH_POWERSHELL"
 
 export WORKSPACE_TRUST_CONFIG="$TMP_ROOT/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP_ROOT/flow-runs.jsonl"
@@ -652,10 +642,10 @@ else
 fi
 frag_body=$(cat "$frag" 2>/dev/null || echo MISSING)
 if command -v jq >/dev/null 2>&1; then
-    if printf '%s' "$frag_body" | jq -e '.hooks.PreToolUse[0].matcher == "Bash"' >/dev/null 2>&1; then
-        pass "fragment is valid JSON wiring a PreToolUse Bash hook"
+    if printf '%s' "$frag_body" | jq -e '[.hooks.PreToolUse[].matcher] == ["Bash"]' >/dev/null 2>&1; then
+        pass "fragment is valid JSON wiring PreToolUse hooks for Bash and nothing else"
     else
-        fail "fragment JSON does not wire a PreToolUse Bash hook" "$frag_body"
+        fail "fragment JSON does not wire PreToolUse hooks for Bash only" "$frag_body"
     fi
     hookcmd=$(printf '%s' "$frag_body" | jq -r '.hooks.PreToolUse[0].hooks[-1].command' 2>/dev/null || echo "")
     hookorder=$(printf '%s' "$frag_body" | jq -r '[.hooks.PreToolUse[0].hooks[].command | gsub("\"";"") | sub("^.*/"; "")] | join(",")' 2>/dev/null || echo "")
@@ -663,12 +653,6 @@ if command -v jq >/dev/null 2>&1; then
         pass "fragment wires deny-background, then approve-engines, then auto-approve"
     else
         fail "fragment PreToolUse hook order is wrong" "$hookorder"
-    fi
-    pwshorder=$(printf '%s' "$frag_body" | jq -r '[.hooks.PreToolUse[] | select(.matcher == "PowerShell") | .hooks[].command | gsub("\"";"") | sub("^.*/"; "")] | join(",")' 2>/dev/null || echo "")
-    if [ "$pwshorder" = "cadence-deny-powershell.sh" ]; then
-        pass "fragment wires a PowerShell matcher denying the PowerShell tool"
-    else
-        fail "fragment PowerShell matcher block is wrong" "$pwshorder"
     fi
 else
     hookcmd="$frag_body"
