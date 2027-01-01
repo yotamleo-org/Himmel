@@ -96,8 +96,10 @@ _refresh_valid() {
     return 0
 }
 
-if ! { TR_TMP="$(mktemp -t crystallize-tr.XXXXXX 2>/dev/null)" \
-    && sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$TRANSCRIPT_PATH" > "$TR_TMP" 2>/dev/null; }; then
+NOTE_DIR="$(cd "$(dirname "$NOTE_PATH")" 2>/dev/null && pwd)"
+# shellcheck source=../lib/session-note.sh
+if ! { . "$HIMMEL_ROOT/scripts/lib/session-note.sh" && TR_TMP="$(mktemp -t crystallize-tr.XXXXXX 2>/dev/null)" \
+    && sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$TRANSCRIPT_PATH" 2>/dev/null | without_secrets "$NOTE_DIR" > "$TR_TMP"; }; then
     echo "crystallize-note: skipped, no redacted copy of the transcript could be made -- note untouched" >&2
     exit 0
 fi
@@ -170,7 +172,6 @@ fi
 
 MODEL="${CRYSTALLIZE_MODEL:-$DEFAULT_MODEL}"
 BUDGET_USD="${CRYSTALLIZE_MAX_BUDGET_USD:-$DEFAULT_BUDGET_USD}"
-NOTE_DIR="$(cd "$(dirname "$NOTE_PATH")" 2>/dev/null && pwd)"
 
 _hash() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{print $1}'; }
 HASH_BEFORE="$(_hash "$NOTE_PATH")"
@@ -267,8 +268,7 @@ if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_A
     else
         NOW="${CRYSTALLIZE_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
         STAMP_TMP="${NOTE_PATH}.stamp.$$"
-        # shellcheck source=../lib/session-note.sh
-        if . "$HIMMEL_ROOT/scripts/lib/session-note.sh" && sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_secrets "$NOTE_DIR" | awk -v now="$NOW" '
+        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_secrets "$NOTE_DIR" | awk -v now="$NOW" '
             /^---$/ { fmc++; print; next }
             fmc==1 && /^crystallized: / { print "crystallized: true"; next }
             fmc==1 && /^crystallized_at:/ { print "crystallized_at: " now; next }

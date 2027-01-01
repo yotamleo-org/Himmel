@@ -3,20 +3,21 @@
 
 # The text on stdin as the secret scan of the vault around folder $1 accepts it. A hit that stands there encoded takes its whole line along.
 without_secrets() {
-    local dir="$1" text found next _
+    local dir="$1" text found next
+    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; cat; return 0; }
     text="$(cat; printf x)"; text="${text%x}"
     while [ -n "$dir" ] && [ ! -f "$dir/.gitleaks.toml" ]; do
         case "$dir" in */*) dir="${dir%/*}" ;; *) dir="" ;; esac
     done
-    for _ in 1 2 3 4 5; do
-        found="$(printf '%s' "$text" | gitleaks stdin --no-banner ${dir:+--config "$dir/.gitleaks.toml"} --report-format json --report-path - 2>/dev/null)" && break
+    until found="$(printf '%s' "$text" | gitleaks stdin --no-banner --log-level fatal ${dir:+--config "$dir/.gitleaks.toml"} --report-format json --report-path -)"; do
         next="$(printf '%s' "$text" | jq -Rsj --slurpfile found <(printf '%s' "$found") '
             "(removed by the secret scan)" as $gone | . as $text | $found[0] as $hits
-            | reduce ($hits[].Secret | select(. != "")) as $s (.; split($s) | join($gone))
+            | reduce ([$hits[].Secret | select(. != "")] | unique[]) as $s (.; split($s) | join($gone))
             | if . != $text then . else
                 [$hits[] | range(.StartLine - 1; .EndLine)] as $lines
                 | split("\n") | to_entries | map(if IN(.key; $lines[]) then $gone else .value end) | join("\n")
-              end' 2>/dev/null && printf x)" || break
+              end' && printf x)" || break
+        [ "$next" != "${text}x" ] || break
         text="${next%x}"
     done
     printf '%s' "$text"

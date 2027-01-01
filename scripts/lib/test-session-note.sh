@@ -108,7 +108,8 @@ key="ghp_$(printf 'aK3%s' 9zQ1mW7xR5tB2nC8vL4dJ6hF0sG1pY9eU)"
 sb="$(mktemp -d -t sn14715.XXXXXX)" || exit 1
 mkdir -p "$sb/sessions/2026"
 printf '[extend]\nuseDefault = true\n[allowlist]\nregexes = ["^%s$"]\n' "$kept" > "$sb/.gitleaks.toml"
-scan() { gitleaks stdin --no-banner --config "$sb/.gitleaks.toml" >/dev/null 2>&1; }
+git -C "$sb" init -q
+vault_takes() { printf '%s\n' "$1" > "$sb/sessions/2026/note.md" && git -C "$sb" add -A && (cd "$sb" && gitleaks git --pre-commit --staged --no-banner) >/dev/null 2>&1; }
 if ! command -v gitleaks >/dev/null 2>&1; then
     echo "SKIP: no gitleaks here, so the rows for the secret scan did not run"
 else
@@ -117,16 +118,17 @@ Encoded: $(printf 'token %s' "$key" | base64 | tr -d '\n')
 Then curl -u $kept https://x.example
 Last line."
     note="$(FINAL_TURN="" NOTE_VAULT="$sb/sessions/2026" render_note "$said")"
-    if printf '%s\n' "$said" | scan; then fail "the example holds nothing the secret scan refuses"; fi
-    if printf '%s\n' "$note" | scan; then pass "the secret scan of the vault accepts the note"; else fail "the secret scan of the vault refuses the note"; fi
+    if vault_takes "$said"; then fail "the example holds nothing the vault refuses"; fi
+    if vault_takes "$note"; then pass "the commit check of the vault takes the note"; else fail "the commit check of the vault refuses the note"; fi
     if printf '%s\n' "$note" | grep -Fxq 'Tried curl -u (removed by the secret scan) https://x.example now.'; then pass "only the secret is replaced"; else fail "the line of the secret is not as expected"; fi
     if printf '%s\n' "$note" | grep -Fxq '(removed by the secret scan)'; then pass "an encoded secret takes its line along"; else fail "the encoded secret was not replaced"; fi
     if printf '%s\n' "$note" | grep -Fxq "Then curl -u $kept https://x.example"; then pass "what the vault allows stays"; else fail "what the vault allows was removed"; fi
+    # shellcheck disable=SC2329  # render_session_note calls it
+    if [ "$(NOTE_VAULT="$sb" render_note $'plain words\n\\ "quotes" $HOME')" = "$(gitleaks() { return 0; }; NOTE_VAULT="$sb" render_note $'plain words\n\\ "quotes" $HOME')" ]; then pass "a note without a secret is unchanged"; else fail "a note without a secret was changed"; fi
     text=$'plain words  \n\n\\ "quotes" $HOME\n\n'
     if [ "$(printf '%s' "$text" | without_secrets "$sb"; printf x)" = "${text}x" ]; then pass "ordinary text is unchanged"; else fail "ordinary text was changed"; fi
 fi
-rm -f "$sb/.gitleaks.toml"
-rmdir "$sb/sessions/2026" "$sb/sessions" "$sb"
+rm -rf "$sb"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

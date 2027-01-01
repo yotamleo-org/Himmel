@@ -134,13 +134,19 @@ else
 fi
 if command -v gitleaks >/dev/null 2>&1; then
     cred="alice:example-$(printf 'pass%s' word)"
-    write_note "$NOTE"
+    write_note "$NOTE"; printf '{"text":"Tried curl -u %s https://x.example now."}\n' "$cred" > "$TR"
     env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Tried curl -u $cred https://x.example now." \
+        STUB_TRANSCRIPT_DUMP="$SB/seen.jsonl" \
         CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
     if grep -Fxq 'Tried curl -u (removed by the secret scan) https://x.example now.' "$NOTE" && grep -q '^crystallized: true$' "$NOTE"; then
         pass "a secret written by the model is replaced"
     else
         fail "a secret written by the model stayed in the note"
+    fi
+    if grep -Fq 'Tried curl -u (removed by the secret scan)' "$SB/seen.jsonl"; then
+        pass "the model reads a transcript without the secret"
+    else
+        fail "the model reads the secret"
     fi
 else
     echo "SKIP: no gitleaks here, so the row for the secret scan did not run"
@@ -253,7 +259,7 @@ rm -rf "$SB"
 cli_sandbox
 mkdir -p "$SB/tree/scripts/luna" "$SB/tree/scripts/lib" "$SB/tmp"
 cp "$CRYS" "$SB/tree/scripts/luna/crystallize-note.sh"
-cp "$SCRIPT_DIR/../lib/llm-backend.sh" "$SB/tree/scripts/lib/llm-backend.sh"
+cp "$SCRIPT_DIR/../lib/llm-backend.sh" "$SCRIPT_DIR/../lib/session-note.sh" "$SB/tree/scripts/lib/"
 printf 'native_auth_pin_env() { return 0; }\n' > "$SB/tree/scripts/lib/native-auth-pin.sh"
 RC=0
 env -u CRYSTALLIZE_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT ANTHROPIC_API_KEY=k1 TMPDIR="$SB/tmp" \
