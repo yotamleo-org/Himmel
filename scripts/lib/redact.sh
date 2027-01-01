@@ -16,9 +16,9 @@ REDACT_SHAPE_RE=(
     "$_redact_flag""'[^']*'""$_redact_tail"
     "$_redact_flag"'"(\\.|[^"\\])*\\?$'
     "$_redact_flag""'[^']*\$"
-    "$_redact_kw"'([A-Za-z0-9_]*[\"'"'"']?[[:space:]]*[:=][[:space:]]*)\"[^\"]*\"'
-    "$_redact_kw"'([A-Za-z0-9_]*[\"'"'"']?[[:space:]]*[:=][[:space:]]*)'"'"'[^'"'"']*'"'"
-    "$_redact_kw"'([A-Za-z0-9_]*[\"'"'"']?[[:space:]]*[:=][[:space:]]*[\"'"'"']?)[^[:space:]\"'"'"']+'
+    "$_redact_kw"'([A-Za-z0-9_]{0,40}[\"'"'"']?[[:space:]]*[:=][[:space:]]*)\"[^\"]*\"'
+    "$_redact_kw"'([A-Za-z0-9_]{0,40}[\"'"'"']?[[:space:]]*[:=][[:space:]]*)'"'"'[^'"'"']*'"'"
+    "$_redact_kw"'([A-Za-z0-9_]{0,40}[\"'"'"']?[[:space:]]*[:=][[:space:]]*[\"'"'"']?)[^[:space:]\"'"'"']+'
     '(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)[[:space:]]+[^[:space:]"'"'"'-][^[:space:]]*'
     '(^|[[:space:]])-p[^[:space:]-][^[:space:]]*'
     "$_redact_user$_redact_tail"

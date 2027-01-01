@@ -1196,7 +1196,7 @@ def run_bodies(rec):
 _KEY = r"([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|" \
        r"[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Aa][Ss][Ss]|[Pp][Ww][Dd])"
 _SP = r"[ \t\r\f\v]"
-_SEP = r"([A-Za-z0-9_]*[\\\"']?" + _SP + r"*[:=]" + _SP + r"*"
+_SEP = r"([A-Za-z0-9_]{0,40}[\\\"']?" + _SP + r"*[:=]" + _SP + r"*"
 _FLAG = r"(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)(" + _SP + r"+|=)"
 _TAIL = r"""(?:[^ \t\r\f\v"'\\]|\\(?:.|$)|"(?:\\.|[^"\\])*(?:"|\\?$)|'[^']*(?:'|$))*"""
 _USER = r"(^|" + _SP + r")(-u" + _SP + r"*|--user(?:" + _SP + r"+|=))" \

@@ -1475,6 +1475,16 @@ test('the queue hides a curl login', () => {
   assert.equal(redactSecrets(madeUpSecrets().curl), 'curl -u <redacted> end');
 });
 
+test('the queue hides a curl login in every way it can be written', () => {
+  const login = ['alice', 'demo999'].join(':');
+  for (const [written, kept] of [
+    [`-u${login}`, '-u<redacted>'], [`--user=${login}`, '--user=<redacted>'], [`--user ${login}`, '--user <redacted>'],
+    [`-u "${login} tail999"`, '-u <redacted>'], [`-u '${login} tail999'`, '-u <redacted>'], [`-u alice:"demo999 tail999"`, '-u <redacted>'],
+  ]) assert.equal(redactSecrets(`curl ${written} end`), `curl ${kept} end`);
+  assert.equal(redactSecrets(`curl -u "${login} tail999`), 'curl -u <redacted>');
+  assert.equal(redactSecrets('date -u+%H:%M'), 'date -u+%H:%M');
+});
+
 test('the queue hides a login inside a web address', () => {
   assert.equal(redactSecrets(madeUpSecrets().site), 'get https://<redacted>@host.example/x end');
 });

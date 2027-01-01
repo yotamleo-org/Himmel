@@ -2020,6 +2020,8 @@ while IFS="$TAB" read -r fin fwant; do
     assert_eq "redact.sh gives the expected output: $fin" "$fwant" "$hook"
     assert_eq "afk_sudo.py is byte-identical to redact.sh: $fin" "$hook" "$port"
 done < "$REPO_ROOT/scripts/lib/redact-flag-fixtures.tsv"
+keywords=$(python3 -I -c 'print("token" * 14000)')
+assert_eq "a long line of key words is read within ten seconds" "$keywords" "$(printf '%s' "$keywords" | timeout 10 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)"
 
 echo "== one approval lets one exact command skip the classifier once =="
 cfg_grant() { cfg "$ALL" false ", \"grant\": {\"enabled\": $1, \"ttl_s\": 900}"; }
