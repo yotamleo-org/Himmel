@@ -114,7 +114,7 @@ case "${printed_argv[1]:-}" in /*) ;; *) fail "the printed adopt.sh path must be
 head_before=$(git -C "$tp" rev-parse HEAD)
 ( cd "$tp" && HOME="$base_home" "${printed_argv[@]}" >/dev/null 2>&1 ) || fail "the printed line failed from the project cwd: $printed_tp"
 [ "$(git -C "$tp" rev-parse HEAD)" != "$head_before" ] || fail "the printed line created no commit"
-git -C "$tp" show --name-only --format= HEAD | grep -q '^scripts/' || fail "the printed line's commit does not hold the installed scripts/"
+grep -q '^scripts/' <<< "$(git -C "$tp" show --name-only --format= HEAD)" || fail "the printed line's commit does not hold the installed scripts/"
 [ "$(git -C "$tp" status --porcelain -- scripts .gitignore .claude/settings.json | wc -l)" -eq 0 ] || fail "the printed line left the install uncommitted"
 echo "ok: the printed --commit-install line runs from the project cwd"
 HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tp" --commit-install >/dev/null
