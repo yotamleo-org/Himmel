@@ -373,7 +373,7 @@ if slug in keep and floor.get("model") and not any(r.get("slug") == slug for r i
     reg["panel"].append(row)
 reg["panel"]=[r for r in reg["panel"] if r["slug"] in keep]
 for r in reg["panel"]:
-    if r.get("model"): r["model"]=subprocess.run(["bash", namer, r["model"]], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
+    if (r.get("model") or "").isalpha(): r["model"]=subprocess.run(["bash", namer, r["model"]], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
 claude_like=lambda p: str(p or "").startswith("claude") or p in ("api", "subscription")
 bill=[r["slug"] for r in reg["panel"] if r.get("tier") in set(tiers.split(",")) and (claude_like(r.get("provider")) or claude_like(r.get("route_provider")))]
 if bill and allow != "1":
