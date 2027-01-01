@@ -95,9 +95,9 @@ func TestNoAnswerForASearchOverALoginFolder(t *testing.T) {
 	}
 	answers := func(payload string, want bool) {
 		t.Helper()
-		_, err := Check(w.input(payload))
-		if got := !errors.Is(err, guards.ErrNoAnswer); got != want {
-			t.Errorf("%s: an answer is %v, want %v", payload, got, want)
+		d, err := Check(w.input(payload))
+		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || (err == nil) != want {
+			t.Errorf("%s: Go says %+v %v, want an answer %v", payload, d, err, want)
 		}
 	}
 	answers(search("moved"), true)
@@ -138,9 +138,9 @@ func TestNoAnswerForALoginTokenReachedIndirectly(t *testing.T) {
 	}
 	answers := func(payload string, want bool) {
 		t.Helper()
-		_, err := Check(w.input(payload))
-		if got := !errors.Is(err, guards.ErrNoAnswer); got != want {
-			t.Errorf("%s: an answer is %v, want %v", payload, got, want)
+		d, err := Check(w.input(payload))
+		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || (err == nil) != want {
+			t.Errorf("%s: Go says %+v %v, want an answer %v", payload, d, err, want)
 		}
 	}
 	for _, p := range []string{

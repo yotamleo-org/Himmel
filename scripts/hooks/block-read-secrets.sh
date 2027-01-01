@@ -377,7 +377,6 @@ login_add() {
     LOGINS[${#LOGINS[@]}]=${f:$((${#dir} + 1))}
 }
 
-# Every login token that a walk over the folder $1 reaches, by its name from there; '?' for a place that cannot be looked at.
 logins_in() {
     local dir=$1 follow=${2:-0} home=${HOME:-/} lower g f d found seen='' noglob=0
     local -a links keep
@@ -437,7 +436,6 @@ logins_in() {
     LOGINS=(${keep[@]+"${keep[@]}"})
 }
 
-# login_folder DIR [KINDS] [HIDDEN] [FOLLOW]: a search over DIR reads a login token.
 login_folder() {
     local f
     logins_in "$1" "${4:-0}"
@@ -1058,7 +1056,6 @@ rs_word_paths() {
     RS_PATHS=(${g[@]+"${g[@]}"})
 }
 
-# RS_HERE: the folder that a command beginning with "cd FOLDER &&" works in, when it changes the folder only this once.
 rs_here_folder() {
     local -a at
     local re=$'(^|[^A-Za-z0-9_])(cd|chdir|pushd|popd|eval|source|CDPATH)|[;&|({\n][[:space:]]*([.][[:space:]]|["$`])'
@@ -1080,7 +1077,6 @@ rs_search_word() {
     return 1
 }
 
-# The command in RS_BODY reads the files it is handed; RS_DEEP says that it goes into folders too.
 rs_takes_files() {
     local w b by='' wrapped=0 rest
     RS_DEEP=0
@@ -1111,7 +1107,6 @@ rs_takes_files() {
     return 0
 }
 
-# What segment $1 prints goes through a pipe to xargs with a command that reads files.
 rs_hands_on() {
     local s=$1 k
     local -a at
@@ -1127,7 +1122,6 @@ rs_hands_on() {
     return 1
 }
 
-# Keeps of the names after $1 those that find's -name patterns in RS_ALTS let through ($1 = 1: those they do not).
 rs_find_names() {
     local not=$1 f b p hit
     shift
@@ -1143,7 +1137,6 @@ rs_find_names() {
     done
 }
 
-# rs_find_from ROOT I: find starts in ROOT, its expression begins at word I of segment $seg.
 rs_find_from() {
     local i=$2 w f not=0 named=0 was=0 kind q out='' outdeep=''
     local -a reach left deep
@@ -1231,10 +1224,9 @@ rs_find_depth() {
     done
 }
 
-# rs_find_pass SEG I: word I of segment SEG is find, and its words are in idx[0..n).
 rs_find_pass() {
     local seg=$1 i=$(($2 + 1)) follow=0 k f
-    local -a roots
+    local -a roots=()
     k=$i
     while [ "$k" -lt "$n" ]; do
         case "${ST_W[idx[k]]}" in -follow) follow=1 ;; esac
@@ -1271,7 +1263,6 @@ rs_find_pass() {
     return 1
 }
 
-# The names that echo, printf or ls in segment $1 writes go to a command that reads them.
 rs_named_pass() {
     local i=$2 f w some=0
     rs_hands_on "$1" || return 1
