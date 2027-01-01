@@ -120,6 +120,43 @@ func TestNoAnswerForASearchOverALoginFolder(t *testing.T) {
 	}
 }
 
+func TestNoAnswerForALoginTokenReachedIndirectly(t *testing.T) {
+	w := build(t)
+	for _, f := range []string{"/home/.claude/.credentials.json", "/work/box/agent/auth.json", "/work/far/cfg/.grok/auth.json", "/work/t3/userdata/providers/x/auth.json", "/work/calm/a.md", "/work/links/a.md", "/work/deep/off/auth.json"} {
+		if err := os.MkdirAll(filepath.Dir(w.root+f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(w.root+f, []byte("made up"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(w.home+"/.claude", w.work+"/links/way"); err != nil {
+		t.Fatal(err)
+	}
+	search := func(path string) string {
+		return `{"tool_name":"Grep","tool_input":{"pattern":"x","path":"` + path + `"}}`
+	}
+	answers := func(payload string, want bool) {
+		t.Helper()
+		_, err := Check(w.input(payload))
+		if got := !errors.Is(err, guards.ErrNoAnswer); got != want {
+			t.Errorf("%s: an answer is %v, want %v", payload, got, want)
+		}
+	}
+	for _, p := range []string{
+		search(w.home), search(w.root), search("/"), search("box"), search("box/agent"), search("far/cfg"), search("t3"), search("t3/userdata"), search("links"),
+		bash("grep -rn x ~"), bash("cd ~ && grep -rn x"), bash("rg x box"), bash("git grep --untracked x -- far/cfg"), bash("grep -R x links"),
+		bash("ls box/agent | xargs cat"), bash("echo t3 | xargs grep -r x"), bash("find ~ -type f | xargs cat"),
+	} {
+		answers(p, false)
+	}
+	for _, p := range []string{search("calm"), bash("grep -rn x calm"), bash("ls calm | xargs cat"), bash("cd calm && grep -rn x"), bash("ls ~"), search("deep/off/none")} {
+		answers(p, true)
+	}
+	w.env = []string{"CODEX_HOME=" + w.work + "/deep/off"}
+	answers(search("deep"), false)
+}
+
 func TestNoAnswerAfterGoingIntoASecretFolder(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the script")

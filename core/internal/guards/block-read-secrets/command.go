@@ -2,6 +2,7 @@ package readsecrets
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -216,20 +217,37 @@ func (p *proof) words(tokens shell.Tokens, plain string) bool {
 		return false
 	}
 	searches := slices.ContainsFunc(segments, func(words []string) bool {
-		return slices.ContainsFunc(words, func(w string) bool { return strings.HasSuffix(w, "grep") || w == "rg" })
+		return slices.ContainsFunc(words, func(w string) bool { return strings.HasSuffix(w, "grep") || w == "rg" || w == "xargs" })
 	})
+	here := slices.ContainsFunc(segments, readsHere)
 	for _, piece := range pieces {
 		base := strings.TrimSuffix(piece[strings.LastIndexByte(piece, '/')+1:], ".exe")
 		if strings.Contains(unwrap.Shells, " "+base+" ") || slices.Contains(finds, piece) {
 			return false
 		}
 		for _, d := range visits {
-			if !p.from(d).candidates(piece) || searches && (p.from(d).login("") || p.from(d).login(piece)) {
+			if !p.from(d).candidates(piece) || searches && (here && p.from(d).login("") || p.from(d).login(piece)) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+var plainSearch = regexp.MustCompile(`^-[rnilRcowEFhHq]+$`)
+
+// readsHere says that the segment may read the folder it runs in: it is no
+// plain search with a pattern and a path.
+func readsHere(words []string) bool {
+	named := 0
+	for _, w := range words {
+		if !strings.HasPrefix(w, "-") {
+			named++
+		} else if !plainSearch.MatchString(w) {
+			return true
+		}
+	}
+	return named < 3 || !strings.HasSuffix(words[0], "grep") && words[0] != "rg"
 }
 
 // known steps to a segment's command word as the script's g4_scan does.
