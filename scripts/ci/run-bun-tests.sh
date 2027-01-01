@@ -270,7 +270,7 @@ for i in "${failed[@]}"; do
 done
 run_round 2 "${failed[@]}"
 for i in "${failed[@]}"; do
-  [ "$(bucket_rc "$i" 2)" -ne 0 ] || [ ! -s "$logs/$i.first.xml" ] || cp "$logs/$i.first.xml" "$(report_of "$i")"
+  [ ! -s "$logs/$i.first.xml" ] || cp "$logs/$i.first.xml" "$(report_of "$i")"
 done
 for i in "${failed[@]}"; do
   if [ "$(bucket_rc "$i" 2)" -eq 86 ] && witness_hit "$i" 2; then
