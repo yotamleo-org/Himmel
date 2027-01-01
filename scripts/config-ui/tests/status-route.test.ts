@@ -22,7 +22,7 @@ function boot(o: Opts = {}) {
   const clock = { ahead: 0 };
   mkdirSync(join(dir, "handover"));
   const env: Record<string, string | undefined> = {
-    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"),
+    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"),
     HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...(src ? src.env : { HIMMEL_JIRA_MIRROR: join(dir, "none"), HIMMEL_REPO: join(dir, "none"), T3CODE_HOME: join(dir, "none"), GH_REPO: "o/n" }), ...o.env,
   };
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env, now: () => Date.now() + clock.ahead });
@@ -245,6 +245,28 @@ function withLedger(o: Opts = {}, rows = stepRow("o1")) {
   return { ...b, file, needs };
 }
 const ids = (n: Needs) => n.asks.map((a) => a.id);
+
+test("13213: without the operator's view no answer has what only the operator acts on, and the work stays", async () => {
+  const on = boot(), off = boot({ env: { HIMMEL_STATUS_OPERATOR_VIEW: "off" } }), unset = boot({ env: { HIMMEL_STATUS_OPERATOR_VIEW: "" } });
+  const full = await on.model(), own = JSON.stringify(full);
+  const settled = async (b: typeof off) => { let m = await b.model(); while (m.sources.github.state === "reading") { await Bun.sleep(50); m = await b.model(); } return m; };
+  expect(full).toMatchObject({ notReady: [{ id: "owed-3" }], promises: [{ n: 1 }, { n: 2 }], counts: { owed: 2 } });
+  expect(own).toContain("Confirm that the old reports still open");
+  for (const b of [off, unset]) {
+    const m = await settled(b), text = JSON.stringify(m);
+    expect(["asks", "notReady", "notes", "owed", "desks"].filter((k) => k in m)).toEqual([]);
+    expect([m.userView, m.promises, m.counts.owed]).toEqual([true, [], 0]);
+    expect(Object.keys(m.sources).sort()).toEqual(["db", "git", "github", "jira", "t3", "workers"]);
+    expect(text).not.toContain("Confirm that the old reports still open");
+    for (const p of full.promises) expect(text).not.toContain(p.text);
+    expect(m.tickets.map((t) => [t.key, t.title, t.promise, t.owed])).toEqual(full.tickets.map((t) => [t.key, t.title, 0, 0]));
+    expect(m.openPullRequests!.map((p) => p.number)).toEqual(full.openPullRequests!.map((p) => p.number));
+    expect(m.stages.flatMap((s) => s.steps.map((x) => x.id)).filter((id) => ["todo/sign", "todo/proof", "todo/decide", "agent/blocked"].includes(id))).toEqual([]);
+    expect(await (await b.ask("?part=needs")).json()).toEqual({ userView: true });
+    const closed = await (await b.ask("?part=closed")).json() as { tickets: Closed[] };
+    expect(closed.tickets.map((t) => [t.promise, t.owed])).toEqual(closed.tickets.map(() => [0, 0]));
+  }
+});
 
 test("13230: part=needs gives the cards, what is not ready, the notes and how the ledger was read", async () => {
   const { needs, model } = withLedger({}, stepRow("o1") + stepRow("o2", { next_action: undefined })), m = await model();

@@ -138,6 +138,16 @@ test("pending questions deliver asks already received and keep them if a retry f
 
 const numbers = (html: string) => [/id="w21-bell".*?<\/button>/.exec(html)![0], /id="w21-needs".*?<\/a>/.exec(html)![0]].map((part) => /<b>([^<]*)<\/b>/.exec(part)?.[1] ?? null);
 
+test("13213: without the operator's view there is no bell and no Needs you, and no word about a list", async () => {
+  const before = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({ userView: true })) as unknown as typeof fetch;
+  try { expect(await loadNeeds("t")).toEqual({ asks: [], notReady: [], notes: [], owed: { state: "off" } }); } finally { globalThis.fetch = before; }
+  const html = barTools({ off: true, token: "t" });
+  expect(html).toContain("View settings");
+  expect(html).not.toMatch(/Needs you|w21-bell|Notifications/);
+  expect(barTools({ open: 0, asks: 0, token: "t" })).toMatch(/Needs you/);
+});
+
 test("the bar shows a question mark for a failed read, and no number when there is nothing to count", () => {
   expect(numbers(barTools({ open: "?", asks: "?" }))).toEqual(["?", "?"]);
   expect(numbers(barTools({ open: null, asks: null }))).toEqual([null, null]);

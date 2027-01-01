@@ -64,7 +64,7 @@ async function world(kind: Kind) {
     undo.push(() => chmodSync(d, 0o700));
   }
   const env: Record<string, string | undefined> = {
-    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off",
+    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off",
     HIMMEL_CONFIG_DIR: join(dir, "conf"), CLAUDE_CONFIG_DIR: join(dir, "cfg"), HIMMEL_USAGE_STORE: usage, HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...state.env, ...src.env,
   };
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env });

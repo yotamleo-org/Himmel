@@ -73,10 +73,11 @@ function tally(tickets) {
 }
 
 const byPrio = (ui) => ui.by === "prio";
-const levels = (ui) => (byPrio(ui) ? ["prio", "promise"] : ["promise", "group"]);
+/** Promises are the operator's: everybody else starts from the epics and areas. */
+const levels = (ui) => (ui.userView ? (byPrio(ui) ? ["prio", "group"] : ["group"]) : byPrio(ui) ? ["prio", "promise"] : ["promise", "group"]);
 export const depth = (ui) => {
   const [first, second] = levels(ui);
-  return has(ui[first]) ? (has(ui[second]) ? 2 : 1) : 0;
+  return has(ui[first]) ? (!second || has(ui[second]) ? 2 : 1) : 0;
 };
 const promiseName = (model, n) => {
   if (String(n) === "0") return "Outside the promises";
@@ -125,8 +126,8 @@ export function rowsOf(model, ui) {
 /** The levels that are open, as crumbs: [[name, patch that leads there]]. */
 export function trailOf(model, ui) {
   const [first, second] = levels(ui), out = [];
-  if (depth(ui) > 0) out.push([nameOf(model, first, ui[first]), { [second]: "", step: "" }]);
-  if (depth(ui) > 1) out.push([nameOf(model, second, ui[second]), { step: "" }]);
+  if (depth(ui) > 0) out.push([nameOf(model, first, ui[first]), { ...(second ? { [second]: "" } : {}), step: "" }]);
+  if (second && depth(ui) > 1) out.push([nameOf(model, second, ui[second]), { step: "" }]);
   return out;
 }
 
@@ -206,8 +207,8 @@ export function filters(model, ui, go, work = null) {
   const promises = [...model.promises.map((p) => [String(p.n), promiseName(model, p.n)]), ["0", "Outside the promises"]];
   bar.append(
     field("Find a ticket", "w21-fld-find", searchBox(ui, go)),
-    field("Group by", "", seg("Group by", [["promise", "Promise"], ["prio", "Priority"]], byPrio(ui) ? "prio" : "promise", (by) => go({ by, promise: "", group: "", prio: "", step: "" }))),
-    field("Promise", "w21-fld-sel", pick("Promise", [["", "All promises"], ...promises], ui.promise, (v) => go({ promise: v, group: "", step: "" }))),
+    field("Group by", "", seg("Group by", [["promise", ui.userView ? "Epic or area" : "Promise"], ["prio", "Priority"]], byPrio(ui) ? "prio" : "promise", (by) => go({ by, promise: "", group: "", prio: "", step: "" }))),
+    ...(ui.userView ? [] : [field("Promise", "w21-fld-sel", pick("Promise", [["", "All promises"], ...promises], ui.promise, (v) => go({ promise: v, group: "", step: "" })))]),
     field("Epic or area", "w21-fld-sel", pick("Epic or area", [["", "All epics and areas"], ...options(promised, (t) => [groupOf(t, epics)], ui.group, (v) => groupName(model, v))], ui.group, (v) => go({ group: v, step: "" }))),
   );
   const types = [...new Set([...options(scope, (t) => [t.type]).map(([v]) => v), ...(ui.type ? [ui.type] : [])])];
@@ -215,7 +216,7 @@ export function filters(model, ui, go, work = null) {
   bar.append(field("Ticket type", "",
     ...types.map((type) => chip(type, ui.type === type, { type: ui.type === type ? "" : type })),
     chip("Blocked", ui.blocked, { blocked: ui.blocked ? "" : "1" }, "Waiting on another ticket, or its checks fail."),
-    chip("Proof owed", ui.owed, { owed: ui.owed ? "" : "1" }, "A proof is still owed. Each of these tickets is also counted in its own step.")));
+    ...(ui.userView ? [] : [chip("Proof owed", ui.owed, { owed: ui.owed ? "" : "1" }, "A proof is still owed. Each of these tickets is also counted in its own step.")])));
   const prios = [...new Set([...scope.map(prioOf), ...(ui.prio ? [ui.prio] : [])])].sort((a, b) => rank(a) - rank(b));
   const word = trackerWord(model);
   const later = (label, any) => {
@@ -310,7 +311,7 @@ function pullRequests(model, t) {
 }
 const whereOf = (model, t, ui) => {
   const { epics } = indexOf(model), promise = promiseName(model, t.promise), group = groupName(model, groupOf(t, epics));
-  return depth(ui) === 2 ? "" : byPrio(ui) ? promise : has(ui.promise) ? group : `${promise} › ${group}`;
+  return depth(ui) === 2 ? "" : ui.userView ? group : byPrio(ui) ? promise : has(ui.promise) ? group : `${promise} › ${group}`;
 };
 
 function placeIn(model, t, ui, under) {

@@ -14,9 +14,9 @@ import { readBranches, readDbFacts, readTicketRuns } from "./status-db";
 import { readGithub, readMainCiRuns, type GhMainCiRun } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
-import { buildStatus, NO_VERSION, ticketMore, ticketSessions, type Facts } from "./status-model";
+import { buildStatus, NO_VERSION, ticketMore, ticketSessions, userAnswer, type Facts } from "./status-model";
 import { RUNS_SHOWN, ticketRuns } from "./status-runs";
-import type { Closed, MainCi, MainCiRun, MergedPr, RedMainItem, Src, SrcId, StatusModel, TicketMore, TicketRuns, TrackerKind } from "./status-types";
+import type { Closed, MainCi, MainCiRun, MergedPr, OperatorPart, RedMainItem, Src, SrcId, StatusModel, TicketMore, TicketRuns, TrackerKind } from "./status-types";
 import { readWaits } from "./status-waits";
 import { finishClosed, readGithubTickets, readLocalTickets, trackerKind, type Merged } from "./status-tracker";
 import { jiraCopy } from "./tracker-sources";
@@ -26,7 +26,7 @@ type Env = Record<string, string | undefined>;
 export type ReaderOpts = { env: Env; senv: () => Env; repo: string; project?: string; now: () => number; redact: (s: string) => string };
 export type StatusReader = {
   read(version?: string): Promise<StatusModel>; closed(version?: string): Promise<{ tag: string; tickets: Closed[] }>;
-  ticket(key: string): Promise<TicketMore | null>; needs(): Promise<Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">>;
+  ticket(key: string): Promise<TicketMore | null>; needs(): Promise<OperatorPart | { userView: true }>;
 };
 
 const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, KEEP_MS = 60_000;
@@ -372,6 +372,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   };
   const project = o.project ?? o.repo;
   const settings = () => reuse("settings", () => { const env = o.senv(); const copy = jiraCopy(env, project); return { env, slug: repoSlug(env, o.repo) ?? null, copy, named: trackerKind(env, project, !!copy) }; });
+  const forOperator = () => settings().env.HIMMEL_STATUS_OPERATOR_VIEW?.trim().toLowerCase() === "on";
+  const notShown = { value: null, reason: "only the operator's view shows it" };
   let ticketsFrom = "";
   let mirror: { id: string; read: ReturnType<typeof createMirror>["read"] } | null = null;
   let history: { id: string; read: ReturnType<typeof createHistory>["read"] } | null = null;
@@ -525,7 +527,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
 
   async function facts(asked?: string, about?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
-    const { env, slug, named, copy } = settings(), from = JSON.stringify([slug, named, copy]);
+    const { env, slug, named, copy } = settings(), operator = forOperator(), from = JSON.stringify([slug, named, copy]);
     if (from !== ticketsFrom) for (const source of [jira, github]) source.forget();
     ticketsFrom = from;
     let kind: TrackerKind = named ?? "none", tied: Merged | undefined;
@@ -538,7 +540,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       }),
       git.read(readGit),
       github.read(() => (slug ? readHub(slug) : { value: null, reason: "this project has no GitHub repository" })),
-      owed.read(() => readOwed(env)),
+      owed.read(() => (operator ? readOwed(env) : notShown)),
       readMainRuns(slug).catch(() => ({ value: null, state: "error" as const })),
     ]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
@@ -553,16 +555,16 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     await turn();
     const w = await workers.read(() => readWorkers(env));
     await turn();
-    const waits = await reuse("waits", async () => readWaits(env));
+    const waits = operator ? await reuse("waits", async () => readWaits(env)) : undefined;
     const version = j ? asked ?? j.current ?? NO_VERSION : null;
     let promised = promises.get(version ?? "");
     if (!promised) promised = new Source<Facts["promises"] & {}>(24 * HOUR, o);
-    const p = await promised.read(() => readPromised(env, version ?? ""));
+    const p = await promised.read(() => (operator ? readPromised(env, version ?? "") : notShown));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     const mainUnavailable = mr.state === "reading" || mr.state === "error";
     const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
-    return { f: { branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { userView: !operator, branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -581,7 +583,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, handInDir(env), join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
-    const { slug, named, copy } = settings(), what = JSON.stringify([asked ?? null, slug, named, copy]), key = what + stamps(), from = o.now();
+    const { slug, named, copy } = settings(), operator = forOperator(), what = JSON.stringify([asked ?? null, slug, named, copy, operator]), key = what + stamps(), from = o.now();
     if (shared && shared.what === what && Math.abs(o.now() - shared.at) < KEEP_MS && (shared.key === key || from < shared.until)) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
     /** until: who asks while it is being built, or within the same time again when that took a second or more, gets this one. */
@@ -590,7 +592,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       const result = buildStatus(f, version, o.now());
       result.model.notes.unshift(...stuckNotes(join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json"), o.now()));
       result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
-      return result;
+      return operator ? result : { ...result, model: userAnswer(result.model) as StatusModel };
     }) };
     run.out.then(() => { const now = o.now(); run.until = now - from < 1_000 ? now : 2 * now - from; }, drop);
     return (shared = run).out;
@@ -604,6 +606,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       return more && { ...more, runs: runsOf(key), agents: agentsOf(f, key) };
     },
     needs: async () => {
+      if (!forOperator()) return { userView: true };
       const { asks, notReady, notes, owed, work } = (await build()).model;
       if (!work?.lists.needs || !owed.reading?.includes("questions")) return { asks, notReady, notes, owed };
       const { reading, ...rest } = owed, kept = reading.filter((p) => p !== "questions");

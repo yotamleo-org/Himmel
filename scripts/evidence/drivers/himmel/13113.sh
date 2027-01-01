@@ -46,7 +46,7 @@ const token = "e".repeat(64);
 const root = join(dir, "root");
 await Bun.write(join(root, ".keep"), "");
 const { PATH } = process["env"];
-const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH, NODE_ENV: "test", HANDOVER_DIR: root, CONFIG_UI_IDLE_MS: "60000", ...seed("seed.json"), ...seed("sources.json") } });
+const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH, NODE_ENV: "test", HANDOVER_DIR: root, CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", ...seed("seed.json"), ...seed("sources.json") } });
 const site = `http://127.0.0.1:${s.port}/`, url = `${site}api/status`;
 const headers = { "X-Himmel-Token": token };
 let bad = "";

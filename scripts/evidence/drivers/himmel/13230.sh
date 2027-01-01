@@ -55,7 +55,7 @@ const filled = { next_action: "Send the message", capability: "own-account", due
 writeFileSync(ledger, row("o1", { action: "next-step", ...filled }) + row("o2", filled));
 const token = "t".repeat(64), none = `${w}/none`;
 const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH: process.env.PATH, HOME: `${w}/home`, HANDOVER_DIR: `${w}/handover`, HIMMEL_BUCKET_DIR: `${w}/bucket`, HIMMEL_CONFIG_DIR: `${w}/conf`,
-  NODE_ENV: "test", HIMMEL_STATE_DB_DIR: none, HIMMEL_JIRA_MIRROR: none, HIMMEL_REPO: none, T3CODE_HOME: none, GH_CMD: none, GH_REPO: "o/n", CONFIG_UI_IDLE_MS: "60000" } });
+  NODE_ENV: "test", HIMMEL_STATE_DB_DIR: none, HIMMEL_JIRA_MIRROR: none, HIMMEL_REPO: none, T3CODE_HOME: none, GH_CMD: none, GH_REPO: "o/n", CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on" } });
 try {
   for (const when of ["whole", "damaged"]) {
     if (when === "damaged") appendFileSync(ledger, '{"op":"add","id":"o3"');

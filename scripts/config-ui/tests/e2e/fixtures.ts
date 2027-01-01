@@ -155,7 +155,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     copyFileSync(stubCad, join(cad, c));
   }
   const env: Record<string, string | undefined> = {
-    ...process.env, PATH: `${ghBin}:${process.env.PATH ?? ""}`, HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json"), CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
+    ...process.env, PATH: `${ghBin}:${process.env.PATH ?? ""}`, HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json"), CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000", HIMMEL_STATUS_OPERATOR_VIEW: "on",
     HIMMEL_CONFIG_AUDIT_ENV_FILE: join(home, "fixture.env"),
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
     TRACKER_HANDOVERS_DIR: undefined, TICKET_STATUS_STATE_DIR: undefined,

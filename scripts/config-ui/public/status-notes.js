@@ -29,6 +29,8 @@ export function newAsks(asks, storage, now = Date.now()) {
   return asks.filter((a) => a.now !== false && past[a.id] !== markOf(a, now));
 }
 
+/** What a page that is not the operator's has of this list. */
+export const NOT_SHOWN = { asks: [], notReady: [], notes: [], owed: { state: "off" } };
 const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "failed" } });
 
 const AGAIN_MS = 2_000, TRIES = 20, READ_LIMIT_MS = 30_000;
@@ -44,6 +46,7 @@ export async function loadNeeds(token, onPartial) {
       if (!r.ok) break;
       got = await r.json();
     } catch (_) { break; }
+    if (got?.userView) return NOT_SHOWN;
     if (!validNeeds(got)) break;
     good = { asks: got.asks, notReady: got.notReady, notes: got.notes, owed: got.owed };
     if (!asking(good) || i === TRIES) break;

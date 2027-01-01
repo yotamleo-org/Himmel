@@ -2,7 +2,7 @@
 import { STATUS_VIEWS, DROPPED, ago, btn, float, fmt, fresh, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
 import { CLEAR, breakdown, depth, match, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
-import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
+import { NOT_SHOWN, VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { columns, deskMessages, kept, live, liveData } from "./status-live.js";
 import { READY, partitionWork, weigh, withItems } from "./status-items.js";
 import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
@@ -86,7 +86,13 @@ export function statusPage(page) {
   const queryOf = (v, rest = {}) => new URLSearchParams({ ...(v ? { version: v } : {}), ...rest });
   const versionOf = (m) => m?.version?.name ?? "";
   /** Without a view in the address the page opens on Breakdown where there are tickets but no record of work, else on Now. */
-  const land = () => { if (answer && !ui.view) ui.view = !answer.work && (answer.tickets.length || answer.versions.some((v) => v.total)) ? "breakdown" : "now"; };
+  const land = () => {
+    ui.userView = !!answer?.userView;
+    if (ui.userView) ui = { ...ui, promise: "", owed: "", view: ui.view === "needs" ? "" : ui.view };
+    if (answer && !ui.view) ui.view = !answer.work && (answer.tickets.length || answer.versions.some((v) => v.total)) ? "breakdown" : "now";
+  };
+  /** GitHub or the open questions are still on their way, so the page asks again. */
+  const reading = () => answer?.owed?.reading ?? (answer?.userView && answer.sources.github.state === "reading");
   const adopt = () => {
     const now = readAddress();
     if (now) ui = { ...ui, ...now };
@@ -301,6 +307,7 @@ export function statusPage(page) {
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, ...health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now())] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = (own = false) => {
+    if (answer?.userView) return NOT_SHOWN;
     let owed = failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" };
     if (own && !failed && answer?.work?.lists?.needs && owed.reading?.includes("questions")) {
       const { reading, ...rest } = owed, kept = reading.filter((p) => p !== "questions");
@@ -314,6 +321,7 @@ export function statusPage(page) {
   }
   function health() {
     const needs = needsOf();
+    if (needs.owed.state === "off") return [];
     if (needs.owed.state === "absent" && !needs.notes.length && !needs.notReady.length) return [];
     const box = fleetHealth(needs);
     box.open = ui.health === "1";
@@ -521,7 +529,7 @@ export function statusPage(page) {
       if (running !== mine) return;
       running = null;
       clearTimeout(again);
-      if (host && !failed && answer?.owed?.reading) again = setTimeout(() => { if (document.visibilityState === "visible") load(); }, AGAIN_MS); // t13b-ok: one shot, cleared with the page
+      if (host && !failed && reading()) again = setTimeout(() => { if (document.visibilityState === "visible") load(); }, AGAIN_MS); // t13b-ok: one shot, cleared with the page
     }) };
     running = mine;
     return mine.promise;
@@ -555,7 +563,7 @@ export function statusPage(page) {
     if (!answer || failed || versionOf(answer) !== ui.v) load();
     else {
       extras();
-      if (answer.owed?.reading) load();
+      if (reading()) load();
     }
     return () => {
       clearInterval(timer);

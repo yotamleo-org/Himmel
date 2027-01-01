@@ -104,10 +104,11 @@ const ICONS = `
 
 export const drawIcons = (svg) => { svg.innerHTML = ICONS; };
 
-export function barTools({ open, asks, panel = null, here = "console", token }) {
+/** off: this is not the operator's view, so nothing here waits for one. */
+export function barTools({ open, asks, off = false, panel = null, here = "console", token }) {
   const n = (count) => (count == null ? "" : ` <b>${count === "?" ? "?" : Number(count)}</b>`);
   const button = (id, inner) => `<button type="button" class="w21-btn" id="${id}" aria-expanded="${panel === id}" aria-controls="w21-pop">${inner}</button>`;
-  return button("w21-bell", `<svg class="w21-ic" aria-hidden="true"><use href="#bell"/></svg><span class="w21-sr">Notifications</span>${n(open || null)}`)
+  return off ? button("w21-view", "View settings") : button("w21-bell", `<svg class="w21-ic" aria-hidden="true"><use href="#bell"/></svg><span class="w21-sr">Notifications</span>${n(open || null)}`)
     + `<a class="w21-btn${asks ? " w21-ask" : ""}" id="w21-needs" href="${pageHref({ here, token, id: "status", view: "needs" })}">Needs you${n(asks)}</a>`
     + button("w21-view", "View settings");
 }
@@ -119,6 +120,7 @@ export function barControls({ icons, tools, pop, storage, here = "console", toke
   let needs = null, panel = null, drawn = null, shownOn = null, stopped = false;
   const counts = () => {
     if (!needs || needs.owed.state === "absent") return { open: null, asks: null };
+    if (needs.owed.state === "off") return { off: true };
     if (needs.owed.state === "failed") return { open: "?", asks: "?" };
     return { open: notes.newAsks(needs.asks, storage).length, asks: needs.asks.filter((a) => a.now !== false).length };
   };

@@ -712,7 +712,7 @@ function actionCards(m, held, withHolds, go, now) {
   const oldNeeds = hasList(work, "needs") ? writtenLine(work, "needs", now) : null;
   if (oldNeeds?.className.includes("w21-warn")) you.append(oldNeeds);
   if (m.asks?.length) you.append(btn("w21-btn", `Open your list (${fmt(asked.total)})`, () => go({ view: "needs" })));
-  row.append(you);
+  if (!m.userView) row.append(you);
   if (!withHolds) return row;
 
   const holds = make("section", "w21-now-card w21-holds-card");

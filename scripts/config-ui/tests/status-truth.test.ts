@@ -322,7 +322,7 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   const dir = scratch(), db = seedStatusDb(dir), src = seedSources(dir), clock = { ahead: 0 };
   const red = { statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }] };
   const gh = seedGithub(dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count", red), ghPr(13, "proj-3-draft", "feat: [PROJ-3] repeat", { mergeable: "CONFLICTING" }), ghPr(14, "stray", "docs: [PROJ-11] a line")]);
-  const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env };
+  const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env };
   const s = startServer({ onIdle: () => {}, port: 0, token: "t".repeat(64), env, now: () => Date.now() + clock.ahead });
   undo.push(() => s.stop());
   const read = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;

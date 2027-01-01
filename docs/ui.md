@@ -328,6 +328,10 @@ when neither has a recent answer it shows the rest, says which of the two is sti
 number that depends on it (with a step picked that is still being read, the groups of the list and **Show more** give no
 count either), and asks again after two seconds.
 
+Most people see the Status page without the part that is only for the operator of an install: no **Needs you** and no bell, no
+promises, no owed proofs and no Fleet health. The server leaves these out of its answer, and Breakdown starts from the epics and areas.
+`himmelctl config set status.operatorView on` switches the operator's part on; not set means off.
+
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
 with its number, under its heading, and each line to run with a **Copy** button. A line whose end is
 missing, that has hidden characters or that holds a masked secret gets none, and says why. The bar counts only the points under a heading that

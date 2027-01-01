@@ -3,7 +3,7 @@ import { test, expect, beforeEach, afterEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STATUS_VIEWS, pctDone, sourceLine } from "../public/status.js";
-import { breakdown } from "../public/status-breakdown.js";
+import { breakdown, depth, rowsOf, trailOf } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
@@ -948,6 +948,29 @@ test("a link to a blocker stays in its row", () => {
   const { el } = draw(DESIGN, like(4, () => ({ blockedBy: ["PROJ-503"] })));
   expect(textsIn(rowOf(el, 500), "w21-won")).toEqual(["PROJ-503"]);
   expect(leadOf(el)).not.toContain("waiting");
+});
+
+test("13213: for somebody who is not the operator Breakdown starts from the epics and areas and names no promise", () => {
+  const user = { ...model, userView: true, promises: [], tickets: model.tickets.map((t) => ({ ...t, promise: 0, owed: 0 })) };
+  const el = draw({ by: "promise", userView: true }, user).el, text = el.textContent;
+  expect(text).not.toMatch(/promise|Proof owed/i);
+  expect(rowsOf(user, { by: "promise", userView: true }).map((r) => r.field)).toEqual(rowsOf(user, { by: "promise", userView: true }).map(() => "group"));
+  const [first] = rowsOf(user, { by: "promise", userView: true });
+  expect([depth({ group: first.value, userView: true }), rowsOf(user, { group: first.value, userView: true })]).toEqual([2, []]);
+  expect(trailOf(user, { group: first.value, userView: true })).toEqual([[first.name, { step: "" }]]);
+  expect(draw({ by: "promise" }).el.textContent).toMatch(/promise/i);
+});
+
+test("13213: an old address of Needs you opens the tickets, and the page has no box for it", async () => {
+  const { asks: _a, notReady: _r, notes: _n, owed: _o, sources: { owed: _l, promises: _p, ...sources }, ...rest } = fixture.model as unknown as Record<string, unknown> & { sources: Record<string, unknown> };
+  await onPage("#/status?view=needs&promise=3", async () => Response.json({ ...rest, sources, promises: [], userView: true }), async (host) => {
+    const told: { owed: { state: string } }[] = [], status = statusPage({ token: "t", onNeeds: (n: never) => { told.push(n); } }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.textContent).not.toMatch(/Needs you|Fleet health|promise/i);
+      expect(told.at(-1)!.owed.state).toBe("off");
+    } finally { unmount(); }
+  });
 });
 
 test("the sentence about the bars goes while a status is open", () => {

@@ -77,7 +77,11 @@ export type Stop = { project: string; at: string; why: string; times: number };
 export type SetUp = { id: string; title: string; text: string; href?: string; command?: string };
 /** part=start. stopped null = no project keeps a record of what was stopped. */
 export type Start = { projects: { name: string; current: boolean; last: string | null }[]; changes: Change[]; stopped: Stop[] | null; next: SetUp[] };
+/** What only the operator of an install acts on. The answer for everybody else has none of it. */
+export type OperatorPart = Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">;
 export type StatusModel = {
+  /** The answer without the operator's part: status.operatorView is not on. */
+  userView?: true;
   /** null = the state database holds no line of the order of work here. */
   top: Top | null;
   /** Absent when none is open and none ended within a day. */

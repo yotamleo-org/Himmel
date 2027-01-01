@@ -833,7 +833,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const { etag, body } = hit;
     return cached(req, etag, () => body);
   }
-  const STATUS_SETTINGS = ["HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "TICKET_STATUS_STATE_DIR", "JIRA_BASE_URL"];
+  const STATUS_SETTINGS = ["HIMMEL_STATUS_OPERATOR_VIEW", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "TICKET_STATUS_STATE_DIR", "JIRA_BASE_URL"];
   let statusEnvHeld: { at: number; env: Env } | null = null;
   const statusEnv = (): Env => {
     const t = performance.now();
