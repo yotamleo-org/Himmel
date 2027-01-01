@@ -569,7 +569,7 @@ _crg_family_hold() {
 }
 
 _crg_pair() {
-    local head="$1" carried="${2:-}" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
+    local head="$1" carried="${2:-}" anchor="" line="" root common origin node pair_js slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
     local carry="" carry_scope="" tip_scope
     _CRG_PAIR_NOTE=""; _CRG_PAIR_HOLD=""
     if [ -n "${HIMMEL_REPO:-}" ]; then
@@ -601,13 +601,15 @@ _crg_pair() {
         state=incomplete; why="config-error"
         origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
         node=$(_ccfg_node) || node=""
+        pair_js="$anchor/scripts/handover/critic-pair.cjs"
+        [ -f "$pair_js" ] || pair_js="$anchor/scripts/cr/critic-pair.cjs"
         slot_f=$(mktemp 2>/dev/null) || slot_f=""
         ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
         if [ -n "$common" ] && [ -n "$node" ] && [ -n "$slot_f" ] && [ -n "$ctx_f" ] \
             && critics_config_resolve "$anchor/scripts/cr" > "$slot_f" 2>/dev/null \
-            && "$node" "$anchor/scripts/handover/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
+            && "$node" "$pair_js" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
                 --slot-json "$slot_f" --families "$authors" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
-            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/handover/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
+            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$pair_js" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
                 "$node" -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
                   const fam = (m) => (m && m.family) || "-";
                   process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""

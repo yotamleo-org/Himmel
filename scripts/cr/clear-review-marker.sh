@@ -1528,7 +1528,7 @@ pair_refused() {
     exit 14
 }
 pair_check() {
-    local anchor="" line="" root origin families slot_f ctx_f got
+    local anchor="" line="" root origin families pair_js slot_f ctx_f got
     local scrub=(-u CRITICS_JSON -u CRITICS_BASE_JSON -u CRITICS_LOCAL_JSON -u HIMMELCTL_CACHE_DIR -u BASH_ENV)
     if [ -n "${HIMMEL_REPO:-}" ]; then
         case "$HIMMEL_REPO" in /*) [ -r "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ] && anchor="$HIMMEL_REPO" ;; esac
@@ -1564,14 +1564,16 @@ pair_check() {
     families="$family_author_families"
     [ "$families" != none ] || families=""
     origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
+    pair_js="$anchor/scripts/handover/critic-pair.cjs"
+    [ -f "$pair_js" ] || pair_js="$anchor/scripts/cr/critic-pair.cjs"
     slot_f=$(mktemp 2>/dev/null) || slot_f=""
     ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
     if [ -z "$slot_f" ] || [ -z "$ctx_f" ]; then pair_refused incomplete config-error; fi
     got=""
     if env "${scrub[@]}" bash -c ". \"\$1/scripts/lib/critics-config.sh\" && critics_config_resolve \"\$1/scripts/cr\"" _ "$anchor" > "$slot_f" 2>/dev/null \
-        && env "${scrub[@]}" node "$anchor/scripts/handover/critic-pair.cjs" context --root "$root" --branch "$branch" --head "$tip" \
+        && env "${scrub[@]}" node "$pair_js" context --root "$root" --branch "$branch" --head "$tip" \
             --slot-json "$slot_f" --families "$families" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
-        got=$(env "${scrub[@]}" CR_LEDGER="$ledger" node "$anchor/scripts/handover/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" --carry-judged "$jg_fixed_ok" 2>/dev/null |
+        got=$(env "${scrub[@]}" CR_LEDGER="$ledger" node "$pair_js" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" --carry-judged "$jg_fixed_ok" 2>/dev/null |
             node -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
               const fam = (m) => (m && m.family) || "-";
               process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""
