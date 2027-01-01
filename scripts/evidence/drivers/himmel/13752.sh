@@ -29,7 +29,6 @@ for tool in pre-commit npm node bun jq gh python3 shfmt timeout; do
     chmod +x "$w/bin/$tool" || fail "cannot run $tool"
 done
 printf 'has_qmd() { return 1; }\nqmd_install_hint() { :; }\n' > "$main/scripts/lib/qmd-bin.sh"
-: > "$main/scripts/lib/graphify-bin.sh"
 : > "$main/scripts/setup/check-jira-key.sh"
 cp "$repo/scripts/setup/ensure-tools.sh" "$main/scripts/setup/" || fail "the tool helper cannot be copied"
 git init -q -b main "$main" || fail "git cannot make the made-up repository"

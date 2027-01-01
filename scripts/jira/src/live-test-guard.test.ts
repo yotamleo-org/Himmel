@@ -16,10 +16,10 @@ vi.mock('node:child_process', async (orig) => {
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  isClaudeProc, jiraIsLoopback, jiraIsUnreachable, liveTestContext, parseOwnKeys, resolveTestProject,
+  isClaudeProc, jiraIsLoopback, jiraIsUnreachable, liveTestContext, liveTestGuard, markSession, parseOwnKeys, resolveTestProject,
   splitUploadUrl, testProjectConfigDir, writeTargets,
 } from './live-test-guard.js';
 
@@ -189,6 +189,204 @@ describe('parseOwnKeys', () => {
     }
     expect(parseOwnKeys('none')).toEqual([]);
     expect(parseOwnKeys('ACME-1,GAMMA-22')).toEqual(['ACME-1', 'GAMMA-22']);
+  });
+});
+
+describe('the session record a T3 start writes', () => {
+  const marked = (id: string, content: string): string => {
+    const dir = station({});
+    mkdirSync(join(dir, 'state', 'live-test'), { recursive: true });
+    writeFileSync(join(dir, 'state', 'live-test', id), content);
+    return dir;
+  };
+  const context = (env: NodeJS.ProcessEnv) => liveTestContext({ procRoot: fakeProc([init, self(30, 1)]), pid: 30, env });
+
+  it.each(['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'T3_THREAD_ID'])('marks the session named by %s', (name) => {
+    const dir = marked('s-1', 'ACME-1\n');
+    expect(context({ HIMMEL_CONFIG_DIR: dir, [name]: 's-1' })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+  });
+
+  it('marks only a non-empty record for this session, leaving an empty or other session unmarked', () => {
+    const dir = marked('s-1', '');
+    writeFileSync(join(dir, 'state', 'live-test', 's-marked'), 'ACME-1\n');
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-marked' }).set).toBe(true);
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-1' }).set).toBe(false);
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-2' }).set).toBe(false);
+  });
+
+  it('keeps only the own keys every mark names', () => {
+    const dir = marked('s-1', 'ACME-1,ACME-2\nACME-2\n');
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-1' }).ownKeys).toEqual(['ACME-2']);
+  });
+
+  it("finds the record in the claude ancestor's config dir when a command names another one", () => {
+    const dir = marked('s-1', 'ACME-1\n');
+    const root = fakeProc([init, claude(10, 1, [`HIMMEL_CONFIG_DIR=${dir}`]), self(30, 10)]);
+    const env = { HIMMEL_CONFIG_DIR: station({}), CLAUDE_CODE_SESSION_ID: 's-1' };
+    expect(liveTestContext({ procRoot: root, pid: 30, env })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+  });
+
+  it('finds the session id on an ancestor when a wrapper drops it', () => {
+    const dir = marked('s-1', 'ACME-1\n');
+    const shell = bash(20, 10, ['CLAUDE_CODE_SESSION_ID=s-1']);
+    const root = fakeProc([init, claude(10, 1, [`HIMMEL_CONFIG_DIR=${dir}`]), shell, self(30, 20)]);
+    expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+  });
+
+  it('finds a codex record when a wrapper drops the session id and the config dir', () => {
+    const dir = marked('s-1', 'ACME-1\n');
+    const shell = bash(20, 1, ['CODEX_THREAD_ID=s-1', `HIMMEL_CONFIG_DIR=${dir}`]);
+    const root = fakeProc([init, shell, self(30, 20)]);
+    expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+  });
+
+  it('reads an ancestor config folder only when that ancestor is claude or carries a session id', () => {
+    const other = station({});
+    mkdirSync(join(other, 'state', 'live-test', 's-1'), { recursive: true });
+    const plain = fakeProc([init, bash(20, 1, [`HIMMEL_CONFIG_DIR=${other}`]), self(30, 20)]);
+    expect(liveTestContext({ procRoot: plain, pid: 30, env: { CLAUDE_CODE_SESSION_ID: 's-1' } }).set).toBe(false);
+    const withId = fakeProc([init, bash(20, 1, [`HIMMEL_CONFIG_DIR=${other}`, 'CLAUDE_CODE_SESSION_ID=s-1']), self(30, 20)]);
+    expect(liveTestContext({ procRoot: withId, pid: 30, env: {} })).toEqual({ set: true, ownKeys: [], configDir: null });
+  });
+
+  it('marks only the worker session id introduced below a launcher ancestor', () => {
+    const home = temp('live-test-home-');
+    const dir = station({});
+    const launcher = bash(10, 1, [`HOME=${home}`, 'CODEX_THREAD_ID=launcher-1']);
+    const worker = claude(20, 10, [`HOME=${home}`, 'CODEX_THREAD_ID=launcher-1', 'CLAUDE_CODE_SESSION_ID=worker-1', `HIMMEL_CONFIG_DIR=${dir}`]);
+    const root = fakeProc([init, launcher, worker, self(30, 20)]);
+    markSession('own=ACME-1', {
+      procRoot: root,
+      pid: 30,
+      env: { HOME: home, CODEX_THREAD_ID: 'launcher-1', CLAUDE_CODE_SESSION_ID: 'worker-1', HIMMEL_CONFIG_DIR: dir },
+    });
+    expect(context({ HOME: home, HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 'worker-1' })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+    expect(context({ HOME: home, HIMMEL_CONFIG_DIR: dir, CODEX_THREAD_ID: 'launcher-1' }).set).toBe(false);
+  });
+
+  it('keeps the parent session config dir when a child sharing HOME marks under another config dir', () => {
+    const home = temp('live-test-home-');
+    const parentDir = station({});
+    const childDir = station({});
+    const parent = claude(10, 1, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${parentDir}`, 'CLAUDE_CODE_SESSION_ID=parent-1']);
+    const child = bash(20, 10, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${childDir}`, 'CODEX_THREAD_ID=child-1']);
+    const root = fakeProc([init, parent, child, self(30, 20)]);
+    markSession('own=ACME-1,ACME-2', {
+      procRoot: fakeProc([init, parent, self(30, 10)]),
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: parentDir, CLAUDE_CODE_SESSION_ID: 'parent-1' },
+    });
+    markSession('own=ACME-1', {
+      procRoot: root,
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: childDir, CODEX_THREAD_ID: 'child-1' },
+    });
+    expect(liveTestContext({
+      procRoot: root,
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: childDir, CODEX_THREAD_ID: 'child-1' },
+    })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: parentDir });
+  });
+
+  it('a Claude worker inheriting a marked Codex session records the launcher config dir even after losing ancestor visibility', () => {
+    const home = temp('live-test-home-');
+    const launcherDir = station({});
+    const workerDir = station({});
+    const launcher = bash(10, 1, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${launcherDir}`, 'CODEX_THREAD_ID=launcher-codex']);
+    const worker = claude(20, 10, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${workerDir}`, 'CODEX_THREAD_ID=launcher-codex', 'CLAUDE_CODE_SESSION_ID=worker-claude']);
+    markSession('own=ACME-1,ACME-2', {
+      procRoot: fakeProc([init, launcher, self(30, 10)]),
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: launcherDir, CODEX_THREAD_ID: 'launcher-codex' },
+    });
+    markSession('own=ACME-1', {
+      procRoot: fakeProc([init, launcher, worker, self(30, 20)]),
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: workerDir, CODEX_THREAD_ID: 'launcher-codex', CLAUDE_CODE_SESSION_ID: 'worker-claude' },
+    });
+    expect(readFileSync(join(home, '.himmel', 'state', 'live-test', 'worker-claude'), 'utf8')).toBe(`ACME-1\t${launcherDir}\n`);
+    expect(context({ HOME: home, HIMMEL_CONFIG_DIR: workerDir, CODEX_THREAD_ID: 'launcher-codex', CLAUDE_CODE_SESSION_ID: 'worker-claude' }))
+      .toEqual({ set: true, ownKeys: ['ACME-1'], configDir: launcherDir });
+  });
+
+  it('refuses --mark and fails closed when a claude ancestor env config dir conflicts with an inherited Codex record', () => {
+    const home = temp('live-test-home-');
+    const codexDir = station({});
+    const claudeDir = station({});
+    const codex = bash(10, 1, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${codexDir}`, 'CODEX_THREAD_ID=codex-1']);
+    const worker = claude(20, 10, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${claudeDir}`, 'HIMMEL_JIRA_LIVE_TEST=ACME-1', 'CODEX_THREAD_ID=codex-1', 'CLAUDE_CODE_SESSION_ID=claude-1']);
+    const root = fakeProc([init, codex, worker, self(30, 20)]);
+    markSession('own=ACME-1,ACME-2', {
+      procRoot: fakeProc([init, codex, self(30, 10)]),
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: codexDir, CODEX_THREAD_ID: 'codex-1' },
+    });
+    const env = { HOME: home, HIMMEL_CONFIG_DIR: claudeDir, CODEX_THREAD_ID: 'codex-1', CLAUDE_CODE_SESSION_ID: 'claude-1' };
+    expect(() => markSession('own=ACME-1', { procRoot: root, pid: 30, env })).toThrow(/no session id or config dir/);
+    expect(liveTestContext({ procRoot: root, pid: 30, env })).toEqual({ set: true, ownKeys: [], configDir: null });
+    expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-1'), 'utf8')).toThrow(/ENOENT/);
+  });
+
+  it('refuses --mark when two marked claude ancestors disagree on config dir', () => {
+    const home = temp('live-test-home-');
+    const outerDir = station({});
+    const innerDir = station({});
+    const outer = claude(10, 1, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${outerDir}`, 'HIMMEL_JIRA_LIVE_TEST=ACME-1']);
+    const inner = claude(20, 10, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${innerDir}`, 'HIMMEL_JIRA_LIVE_TEST=ACME-1', 'CLAUDE_CODE_SESSION_ID=claude-inner']);
+    const root = fakeProc([init, outer, inner, self(30, 20)]);
+    const env = { HOME: home, HIMMEL_CONFIG_DIR: innerDir, CLAUDE_CODE_SESSION_ID: 'claude-inner' };
+    expect(() => markSession('own=ACME-1', { procRoot: root, pid: 30, env })).toThrow(/marked claude ancestors disagree on config dir/);
+    expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-inner'), 'utf8')).toThrow(/ENOENT/);
+  });
+
+  it('refuses --mark when a marked claude ancestor has a relative HIMMEL_CONFIG_DIR', () => {
+    const home = temp('live-test-home-');
+    const rel = claude(10, 1, [`HOME=${home}`, 'HIMMEL_CONFIG_DIR=relative-cfg', 'HIMMEL_JIRA_LIVE_TEST=ACME-1', 'CLAUDE_CODE_SESSION_ID=claude-rel']);
+    const root = fakeProc([init, rel, self(30, 10)]);
+    const env = { HOME: home, HIMMEL_CONFIG_DIR: 'relative-cfg', CLAUDE_CODE_SESSION_ID: 'claude-rel' };
+    expect(() => markSession('own=ACME-1', { procRoot: root, pid: 30, env })).toThrow(/no session id or config dir/);
+    expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-rel'), 'utf8')).toThrow(/ENOENT/);
+  });
+
+  it('writes the mark to the marked claude ancestor absolute config dir and skips a relative worker HIMMEL_CONFIG_DIR', () => {
+    const ancDir = station({});
+    const anc = claude(10, 1, [`HIMMEL_CONFIG_DIR=${ancDir}`, 'HIMMEL_JIRA_LIVE_TEST=ACME-1,ACME-2']);
+    const root = fakeProc([init, anc, self(30, 10)]);
+    const rel = relative(process.cwd(), temp('live-test-rel-'));
+    const env = { HIMMEL_CONFIG_DIR: rel, CLAUDE_CODE_SESSION_ID: 'worker-rel' };
+    markSession('own=ACME-1', { procRoot: root, pid: 30, env });
+    expect(readFileSync(join(ancDir, 'state', 'live-test', 'worker-rel'), 'utf8')).toBe(`ACME-1\t${ancDir}\n`);
+    expect(() => readFileSync(join(rel, 'state', 'live-test', 'worker-rel'), 'utf8')).toThrow(/ENOENT/);
+    expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_CONFIG_DIR: 'elsewhere', CLAUDE_CODE_SESSION_ID: 'worker-rel' } }))
+      .toEqual({ set: true, ownKeys: ['ACME-1'], configDir: ancDir });
+  });
+
+  it('refuses a recorded session a write outside the test project, and lets an ordinary one write', async () => {
+    const url = 'https://station.atlassian.net';
+    const dir = marked('s-1', 'ACME-1\n');
+    writeFileSync(join(dir, 'himmel.conf'), `JIRA_TEST_PROJECT=HTEST\nJIRA_BASE_URL=${url}\n`);
+    const write = (project: string): Promise<void> =>
+      liveTestGuard('/rest/api/3', 'POST', '/issue', { fields: { project: { key: project } } }, url, async <T>() => ({}) as T);
+    vi.stubEnv('HIMMEL_CONFIG_DIR', dir);
+    vi.stubEnv('CODEX_THREAD_ID', '');
+    vi.stubEnv('T3_THREAD_ID', '');
+    try {
+      vi.stubEnv('CLAUDE_CODE_SESSION_ID', 's-1');
+      await expect(write('ACME')).rejects.toThrow(/live-test write refused: .* targets project ACME/);
+      await expect(write('HTEST')).resolves.toBeUndefined();
+      vi.stubEnv('CLAUDE_CODE_SESSION_ID', 's-2');
+      await expect(write('ACME')).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('a record that cannot be read or holds a relative config dir is marked with no keys and no config dir', () => {
+    const dir = station({});
+    mkdirSync(join(dir, 'state', 'live-test', 's-1'), { recursive: true });
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-1' })).toEqual({ set: true, ownKeys: [], configDir: null });
+    writeFileSync(join(dir, 'state', 'live-test', 's-rel'), 'ACME-1\trelative-cfg\n');
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-rel' })).toEqual({ set: true, ownKeys: [], configDir: null });
   });
 });
 

@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
 # test-thread-resolve-docs.sh — Pins the review-thread resolve flow in every
 # doc a worker or a chief reads: one sanctioned resolve path that carries a
-# reason, a denied resolve sent to the chief as `BLOCKED resolve`, and the
-# chief verifying and resolving it itself instead of handing it to the
-# operator.
-#
-# The CLI half (refuses without a reason, replies before resolving) is pinned
-# by plugins/himmel-gh/tests/thread-mutate-cli.test.mjs; this suite pins the
-# prose that routes workers and the chief to it. RED first: against the docs
-# before the flow existed every assertion below fails, none of them vacuously.
-#
-# Docs-only reads, no network, no live state. PLATFORM GUARD:
-# Bash 3.2, grep/awk/sed/tr only.
+# reason, a denied resolve sent to the chief as `BLOCKED resolve`.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

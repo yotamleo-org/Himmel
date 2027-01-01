@@ -1075,6 +1075,11 @@ case_order() {
     check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
     check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
     check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
+    local -a seams=(${SEAMS[@]+"${SEAMS[@]}"})
+    SEAMS=(${seams[@]+"${seams[@]}"} GUARD_CHANGE=open)
+    ask boat-google
+    SEAMS=(${seams[@]+"${seams[@]}"})
+    check "order: the caller's word reaches Boat's pool" grep -qx GUARD_CHANGE=open "$STUB/boat.env"
     check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
     ask google --google-hostkey "$HOSTKEY"
     check "order: at Google also its address" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
@@ -1422,7 +1427,7 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time, no waiting and no second service" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.* --boat-only --timeout 4200 --wait-secs 0 ' "$STUB/boat.calls"
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -2323,6 +2328,24 @@ case_js_setup_fails() {
     T=scripts/bitbucket/src check "js-setup-fails: only the test of that package is red" says env.test.ts red 125
     check "js-setup-fails: the machine is clean" clean_machine "$MB"
 }
+case_clip_packages() {
+    local tools=marketplace/plugins/obsidian-triage/tools
+    real_places
+    mkdir -p "$WT/$tools" "$WT/${tools%/*}/tests"
+    printf 'node_modules/\n' >"$WT/$tools/.gitignore"
+    write "$tools/ensure-deps.sh" 'cd "$(dirname "$0")" && mkdir node_modules && echo here >node_modules/package && echo left >lock.log'
+    write "${tools%/*}/tests/test-clip.sh" "[ \"\$(cat $tools/node_modules/package)\" = here ] && [ ! -e $tools/lock.log ]"
+    jobs_are ok
+    printf 'shell\t%s\n' "${tools%/*}/tests/test-clip.sh" >>"$CASE/jobs"
+    left_out_on
+    ask boat
+    check "clip-packages: the run counts" ran_at boat
+    T=${tools%/*}/tests check "clip-packages: the clip test finds its packages and a clean checkout" says clip pass 0
+    write "$tools/ensure-deps.sh" 'exit 1'
+    ask boat
+    T=${tools%/*}/tests check "clip-packages: without its packages the clip test is red" says clip red 1
+    check "clip-packages: the test beside it keeps its result" says ok pass 0
+}
 case_js_writes() {
     own_anchor
     swap "$ANCHOR/scripts/testing/test-documented-commands.sh" 'cat "$DOCCMD_SRC_ROOT/commands.txt"' 'echo left >"$DOCCMD_SRC_ROOT/stray.txt"; cat "$DOCCMD_SRC_ROOT/commands.txt"'
@@ -2630,7 +2653,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-writes js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails clip-packages js-writes js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

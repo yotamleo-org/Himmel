@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-tier-replay.sh — suite for scripts/ci/tier-replay.sh.
-#
-#   TR1 the repo's suite-tiers.tsv replays clean over the real fixture (rc 0, PASS).
-#   TR2 a catch suite demoted to local fails the replay and is named (rc 1).
-#   TR4 an unknown argument is a usage error (rc 2).
-#   TR5 a local row that a standing skip reaches first is out of the tier floor.
-#   TR6 a trust-owned suite that is no catch, demoted to local, fails and is named (rc 1);
-#       the relative --tiers path resolves against the caller's directory.
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

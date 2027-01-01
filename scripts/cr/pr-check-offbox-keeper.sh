@@ -513,6 +513,12 @@ exit "$rc"' _ "$test_home/payload/$list"
 if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
     plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"
 fi
+clip_tests=marketplace/plugins/obsidian-triage
+if grep -qs "^$clip_tests/" "$own/list" "$own/daily"; then
+    as_test bash "$clip_tests/tools/ensure-deps.sh" </dev/null >&2 || [ -e "$own/over" ] || echo "offbox-guest: cannot install the packages of $clip_tests/tools" >&2
+    end_all
+    guard check >/dev/null || guard restore >/dev/null || [ -e "$own/over" ] || : >"$own/broken"
+fi
 batch shell batch list all ""
 batch daily daily daily daily daily-
 

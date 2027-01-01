@@ -1034,7 +1034,7 @@ _host_script_vouched() {
     [ "$root" != "$p" ] && [ -f "$p" ] && [ "$(canon "$p")" = "$p" ] || return 1
     rel=${p#"$root"/}
     case "$rel" in
-        scripts/handover/chief-kit/*.sh)
+        scripts/handover/chief-kit/*.sh | scripts/handover/rulings-inbox.sh)
             git --literal-pathspecs -C "$root" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 || return 1
             git --literal-pathspecs -C "$root" diff --quiet HEAD -- "$rel" 2>/dev/null || return 1
             ;;
@@ -1148,7 +1148,7 @@ _host_text_masked() {
             done
             _host_flag_mask '--line --words --title --desc --description --why --comment --summary' $aw
             ;;
-        scripts/handover/chief-kit/*.sh | */scripts/handover/chief-kit/*.sh)
+        scripts/handover/chief-kit/*.sh | */scripts/handover/chief-kit/*.sh | scripts/handover/rulings-inbox.sh | */scripts/handover/rulings-inbox.sh)
             _host_flag_mask '--line --words --title --desc --description --comment' $aw
             ;;
         gh)

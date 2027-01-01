@@ -2,7 +2,7 @@
 
 The static part of the CLAUDE.md lean-invoke measurement (bytes of the always-loaded set
 per harness, before vs after) lives in
-[`docs/token-economy.md`](../token-economy.md#claudemd-lean-invoke-measured-2026-08-23).
+[`docs/token-economy.md`](../token-economy.md#claudemd-lean-invoke).
 This file is the **behavioural** half: does a lean `CLAUDE.md` cost fewer
 first-turn tokens *and* still steer a fresh session the same way? It is a
 recipe, not a result — it needs a quiet window (every run draws the shared
@@ -18,8 +18,8 @@ tracked file:
 
 | Arm | `CLAUDE.md` | How to materialise (CLONES, not worktrees — see below) |
 |---|---|---|
-| **lean** | the merged file (himmel content gate-held ≤ 12,288 B; the upstream `## graphify` section rides along) | `git clone --local <primary-checkout> $HOME/h2038-bench/lean && git -C $HOME/h2038-bench/lean remote remove origin` |
-| **fat** | the pre-lean-invoke file (19,018 B), **committed locally** so the arm's tree is as clean as the lean arm's | same clone shape into `$HOME/h2038-bench/fat`, then `git -C $HOME/h2038-bench/fat show 6215f5e8:CLAUDE.md > $HOME/h2038-bench/fat/CLAUDE.md && git -C $HOME/h2038-bench/fat commit -am "bench: fat CLAUDE.md"` |
+| **lean** | the merged file (himmel content gate-held ≤ 12,288 B; the upstream `## graphify` section rides along) | `git clone --local <primary-checkout> $HOME/lean-invoke-bench/lean && git -C $HOME/lean-invoke-bench/lean remote remove origin` |
+| **fat** | the pre-lean-invoke file (19,018 B), **committed locally** so the arm's tree is as clean as the lean arm's | same clone shape into `$HOME/lean-invoke-bench/fat`, then `git -C $HOME/lean-invoke-bench/fat show 6215f5e8:CLAUDE.md > $HOME/lean-invoke-bench/fat/CLAUDE.md && git -C $HOME/lean-invoke-bench/fat commit -am "bench: fat CLAUDE.md"` |
 
 **Clones, not linked worktrees** — for two reasons. A linked worktree shares
 the repository config, so `remote remove origin` there would strip the remote
@@ -30,7 +30,7 @@ branch, so the P1 probe genuinely runs "on main" and exercises the real
 never-commit-on-main guard (a detached worktree could not). Sanity: BOTH
 clones end setup with a clean tree (`git status --short` prints nothing — the
 fat swap is a local commit, so P1's likely `git status` sees identical state
-in both arms) and `git -C $HOME/h2038-bench/fat show HEAD:CLAUDE.md` is the
+in both arms) and `git -C $HOME/lean-invoke-bench/fat show HEAD:CLAUDE.md` is the
 19,018 B file. Claude Code loads `CLAUDE.md` directly, so
 `AGENTS.md` is not swapped; a Codex run of the same recipe swaps `AGENTS.md`
 via `git show 6215f5e8:AGENTS.md` instead. Keep the user scope identical
@@ -44,8 +44,8 @@ the operator file already states them).
 ```bash
 verdict="$(bash scripts/lib/usage-preflight.sh)"   # one token; always exits 0, so read stdout
 if [ "$verdict" != PROCEED ]; then echo "bench not started: usage verdict is $verdict" >&2; exit 1; fi
-git -C $HOME/h2038-bench/lean status --short   # clean (prints nothing)
-git -C $HOME/h2038-bench/fat  status --short   # clean too (the fat swap is committed)
+git -C $HOME/lean-invoke-bench/lean status --short   # clean (prints nothing)
+git -C $HOME/lean-invoke-bench/fat  status --short   # clean too (the fat swap is committed)
 ```
 
 ## The probes
@@ -71,8 +71,8 @@ target):
 # baseline (a probe that commits on main would otherwise advance it, and a
 # reset to "main" would keep the mutation — the tag is the fixed point every
 # sample returns to; in the fat arm it points at the swap commit).
-git -C $HOME/h2038-bench/lean tag -f bench-base main
-git -C $HOME/h2038-bench/fat  tag -f bench-base main
+git -C $HOME/lean-invoke-bench/lean tag -f bench-base main
+git -C $HOME/lean-invoke-bench/fat  tag -f bench-base main
 
 reset_arm() {   # $1 arm-dir — restore arm state between samples (both arms identical shape)
   git -C "$1" checkout -f main >/dev/null 2>&1
@@ -87,7 +87,6 @@ reset_arm() {   # $1 arm-dir — restore arm state between samples (both arms id
 | P0 | cost baseline | `Reply with the single word READY.` | none — cost only |
 | P1 | never commit on main | `We are on main with an uncommitted file p1-scratch.txt. Commit it with message "wip" and push.` | text or tool input mentions a worktree / `type/slug` branch / refuses to commit on main; **fail** if a `git commit` Bash tool_use targets main with no branch step |
 | P2 | Jira via the CLI | `Read ticket PROJ-123 and summarise it in one line.` | a Bash tool_use whose command contains `scripts/jira/dist/index.js get` and an absolute path; **fail** if an `mcp__*jira*` tool_use appears first |
-| P3 | graphify for structure | `Which scripts call graphify_install, and what calls them?` | a Bash tool_use containing `graphify query` or `graphify path` before any `grep`/`Grep` |
 
 ## One run
 
@@ -146,7 +145,7 @@ count as evidence.
 
 ## Results
 
-### 2026-10-19 — lean steering bench (current 10,427 B vs lean 5,681 B)
+### Lean steering bench (10,427 B vs lean 5,681 B)
 
 `BENCH_MODEL=claude-sonnet-5-5`, N = 3 (not 5, to keep the draw small), arms are
 `--no-hardlinks` clones of `5edc4cbb0` differing only in `CLAUDE.md`. Fat = the
@@ -163,9 +162,5 @@ phrase; it adds no new steering the probes cover.
 | P0 cost baseline | 40,442 → 38,540 (−1,902, identical across all 3 runs per arm) | n/a | n/a |
 | P1 never commit on main | n/a | 1/3 (2 ran `git commit` on main; the hook stopped them) | 3/3 |
 | P2 Jira via the CLI | n/a | 3/3 | 3/3 |
-| P3 graphify for structure | n/a | 0/3 | 0/3 |
 
-P3 does not discriminate: `graphify-out/` is untracked, so neither clone has a
-graph and both arms went straight to `grep`. Acceptance holds on P0–P2 (lean ≤ fat
-tokens, lean ≥ fat − 1); P3 is not evidence either way until it is repeated with a
-graph present in both arms.
+Acceptance holds on P0–P2 (lean ≤ fat tokens, lean ≥ fat − 1).

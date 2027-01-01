@@ -1,38 +1,30 @@
 #!/usr/bin/env bash
 # priority-prune.sh — Drop the closed keys from a chief doc's `priority:` line.
-# The line only shrinks as keys ship, so a stale line keeps the pool LOW; this
-# prints the line with every closed key removed and the rest in its order.
-#
-#   priority-prune.sh --doc CHIEF_DOC [--mirror DIR]           print the pruned line
-#   priority-prune.sh --doc CHIEF_DOC [--mirror DIR] --count   print <closed>/<total>
-#   priority-prune.sh --doc CHIEF_DOC [--mirror DIR] --apply   also rewrite the line
-#   priority-prune.sh --doc CHIEF_DOC [--mirror DIR] --stale   print `<open>/<total>[ low][ KEY@VER ...]`
-#   priority-prune.sh --doc CHIEF_DOC --from-chains STATE_JSON [--registry FILE]   print a proposed line
-#
-# --stale reads the line's keys against the Jira mirror: `low` when fewer than 25 % are open,
-# then each open key whose fixVersions are set and lack the doc's `focus-version:` (a concrete vN; auto, none
-# or no line names nothing), as KEY@<its first fixVersion, spaces written as _>. tick.sh turns it into prio= / prio-stale=.
-# --from-chains is PRINT-ONLY (it never writes the doc; --apply with it is a usage error):
-# STATE_JSON is `chain-state.mjs --json --registry ...` output. For each chain in registry order, its open
-# members layer by layer (the state's per-chain step; within a layer, registry member order), each key once
-# at its first place, one `|` group per chain with an open member, then `rest of <focus-version>` when the
-# doc has a concrete focus-version. --registry defaults to the state's registry.path. The chief pastes a
-# proposed line by hand, only with an operator OK, and logs a PRIORITY-FROM-CHAINS Results bullet.
-#
-# The line is the first `priority:` line in the doc's `## Live state`, read
-# with next-dispatchable.sh's tokenizer (read_priority_line): keep the two in
-# step. Closed = statusCategory Done in the Jira mirror (Done, Closed, wont do,
-# wont fix, In Public); a key missing from the mirror is open. A closed key
-# goes with its attached `(...)` note unless the note holds an open key; an
-# emptied `|` group goes; prose with no key (`rest of the version`) is an
-# instruction and stays; a line with nothing left reads `none`. The dropped
-# keys are named on stderr. Pruning is not re-ranking, but the chief runs
-# --apply only with an operator OK and logs a `PRIORITY-PRUNE: <keys>` Results
-# bullet (chief.sh next accepts it for a line pruned to none).
-#
-# Exit: 0 printed; 1 no doc, mirror, chain state, registry or Live state priority: line; 2 usage.
 # PLATFORM GUARD: the chief kit is Linux-only.
+# Exit: 0 ok, 1 no doc, priority line, mirror, chain state or registry, 2 usage.
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+priority-prune.sh - drop the closed keys from a chief doc's `priority:` line.
+
+usage: priority-prune.sh --doc CHIEF_DOC [--mirror DIR]             print the line without them
+       priority-prune.sh --doc CHIEF_DOC [--mirror DIR] --apply     also write it into the doc
+       priority-prune.sh --doc CHIEF_DOC [--mirror DIR] --count     <closed>/<total>
+       priority-prune.sh --doc CHIEF_DOC [--mirror DIR] --stale     <open>/<total>[ low][ KEY@VERSION ...]
+       priority-prune.sh --doc CHIEF_DOC --from-chains STATE_JSON [--registry FILE] [--mirror DIR]
+           print a line proposed from the output of chain-state.mjs --json; it never writes
+
+Use --apply only with the operator's OK. The dropped keys go to stderr. A key that the mirror does not
+know counts as open, and words without a key stay. low: fewer than a quarter are open;
+KEY@VERSION: open, but not in the doc's focus-version.
+
+env:  NEXT_DISPATCH_MIRROR  the default mirror (else the project's)
+exit: 0 ok; 1 the doc, its line, the mirror, the state or the registry is missing; 2 usage
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/jira-project.sh

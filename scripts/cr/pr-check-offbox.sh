@@ -446,7 +446,7 @@ done <"$tmp/to-send" || refuse "cannot check the files to send"
 [ -z "$path" ] || refuse "the list of files to send is cut off"
 
 for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
-for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin:/opt/homebrew/bin" LANG=C)
+for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin:/opt/homebrew/bin" LANG=C ${GUARD_CHANGE:+"GUARD_CHANGE=$GUARD_CHANGE"})
 copy_in_use() {
     local changed
     anchor=$(git -C "$HIMMEL_REPO" rev-parse --verify --quiet 'HEAD^{commit}') || refuse "the commit of the himmel copy in use cannot be read"
@@ -664,6 +664,7 @@ ask() {
         secs=${BOAT_RUN_SECS:-4200}
         boat_open || return 1
         pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default)
+        [ "$order" != boat ] || pool+=(--boat-only)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi
@@ -710,7 +711,7 @@ ask() {
 if [ "$mode" = all ]; then
     write_payload
     until_secs=1200 told=""
-    case "$order" in google) places="google boat" ;; boat) places=boat until_secs=2400 ;; *) places="boat google" ;; esac
+    case "$order" in google) places="google boat" ;; boat) places=boat until_secs=0 ;; *) places="boat google" ;; esac
     if [ -n "$no_boat" ]; then
         printf 'OFFBOX not run at boat: %s\n' "$no_boat" >&2
         places=${places//boat/} until_secs=2400

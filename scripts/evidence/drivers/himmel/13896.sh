@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: scripts whose usage text was only a header comment now print it for --help and exit 0.
 # verify: fix
-# mutate: scripts/cr/escape-classes.sh::Usage: escape-classes.sh
+# mutate: scripts/handover/escape-classes.sh::Usage: escape-classes.sh
 # not-shown: scripts that ignore --help before this change, and the folders not in this change (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
@@ -55,9 +55,9 @@ ln -s /bin/false "$stub/ssh" || exit 2
 PATH="$stub:$PATH" check_guarded_help scripts/test-luna-upgrade-vm.sh 'Usage: bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]'
 PATH="$stub:$PATH" check_guarded_help scripts/test-tarball-install-vm.sh 'Usage: bash scripts/test-tarball-install-vm.sh [user@host] [port] [identity]'
 check_guarded_help scripts/ci/test-workflow-red-workflow.sh 'Env:   WORKFLOW_RED_YML'
-check_guarded_help scripts/cr/advisory-rows.sh 'advisory-rows.sh [<critics.json>]'
+check_guarded_help scripts/handover/advisory-rows.sh 'advisory-rows.sh [<critics.json>]'
 check_guarded_help scripts/cr/doc-freshness-advisory.sh 'Stdout contract'
-check_guarded_help scripts/cr/escape-classes.sh 'Usage: escape-classes.sh'
+check_guarded_help scripts/handover/escape-classes.sh 'Usage: escape-classes.sh'
 
 if [ -n "$fails" ]; then
     echo "EVIDENCE-CLAIM fails:$fails"

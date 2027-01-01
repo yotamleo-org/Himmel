@@ -79,7 +79,8 @@ explicitly disabled here (it is gated behind the separate `design` profile).
 OR-union of the members' `enabledPlugins` (the floor stays on; a member's `drop`
 never turns off another member's `enable`), the de-duplicated `permissions.allow`
 union, the union of the `mcpServers` allowlists, and ONE skill-listing pass over
-the union of the members' required ids. Role/non-additive profiles refuse as
+the union of the members' required ids. `skillOverrides` can shorten the listing only for skills
+that no plugin brings; for a plugin's skills it does nothing. Role/non-additive profiles refuse as
 members. `headed-arm-worker.sh --consult` is a judge-shaped, plugin-scoped session
 with `Edit`/`Write`/`NotebookEdit` denied and a single `append-results.sh` Bash
 allow on its own doc; Bash runs in Claude Code's sandbox, writes confined to the doc file plus temp dirs, reads open; it launches with `--setting-sources ""` so no user/project/local scope's write roots load, with their hooks, deny/ask and env carried instead. Each consult's launch
@@ -89,7 +90,7 @@ cost is joined later from the session transcript, not written at launch.
 `worker-impl` is the profile a worker gets from
 `headed-arm-worker.sh --profile worker-impl`. **The worker profiles are thin on purpose:** `worker-impl`
 is the floor plus base `lean-skills` (kept on every lane, for the test-first skills), with a tool deny list, workflows
-off and an MCP allowlist (`qmd`, `himmel-bus`), because the measured worker floor is schema-shaped, not roster-shaped (~40k of a
+off and an MCP allowlist (`qmd`), because the measured worker floor is schema-shaped, not roster-shaped (~40k of a
 74.3k first-turn floor is tool and MCP schemas, ~9k the base system prompt), so
 a profile by skill set would either resolve to `bare` and
 lose the floor's guards and skills or duplicate `worker-impl` exactly. `worker-eval`
@@ -126,7 +127,7 @@ and of a tail glob is unproven until the chief's first native
 `--profile worker-impl` dispatch. Operator-managed
 user-scope rules remain preserved by `sanitize_settings`.
 
-`worker-impl`'s `mcpServers: ["qmd", "himmel-bus"]` layers `--mcp-config` +
+`worker-impl`'s `mcpServers: ["qmd"]` layers `--mcp-config` +
 `--strict-mcp-config` onto the same profile, stripping USER-level MCP servers
 (`graphify`, `context7`) a worker never calls. `qmd` is kept
 (not `[]`) because `--strict-mcp-config` drops *any* server absent from the
@@ -146,8 +147,8 @@ resolves for every cold `claude` spawn dispatched from a Telegram message,
 via `resolveProfileSettings`
 plus a poller-local `--mcp-config`/`--strict-mcp-config` helper built from
 `mcpServersForProfile`/`collectMcpServerDefs`. Its plugin set is
-the floor plus `obsidian-triage`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
-allowlist without `himmel-bus`. Measured (`profile-context-probe.mjs`): `telegram` = 32541
+the floor plus `obsidian-triage`, and its `mcpServers: ["qmd"]` is the same
+allowlist as `worker-impl`'s. Measured (`profile-context-probe.mjs`): `telegram` = 32541
 first-turn tokens against `contextBudget: 45000`, below the unleaned
 `bare` baseline of 33493 — so unlike `worker-impl`'s token-reduction win, this
 profile's value is deny-by-default correctness (no ambient full `~/.claude`
@@ -1375,7 +1376,7 @@ fallback to the full set) and the profile is picked from the role:
 
 | Launch path | Profile |
 |---|---|
-| `chief.sh` launch / `headed-arm.sh --role chief` | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd and himmel-bus) |
+| `chief.sh` launch / `headed-arm.sh --role chief` | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd) |
 | `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh` |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
 | worker brief (`headed-arm-worker.sh`) | `--profile` / `WORKER_SESSION_PROFILE` win; else a `profile: <name>` line in the brief's first 60 lines; else the unprofiled-launch refusal stands |

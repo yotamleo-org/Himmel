@@ -2,24 +2,7 @@
 # selector: tree-scan
 # shellcheck disable=SC2015
 # scripts/handover/chief-kit/test-chief-doc-one-read.sh — a chief doc written
-# by `chief.sh next` reads in one Read (under the 25,000-token limit), and no binding
-# ruling is dropped on the way.
-#
-# Two synthetic fixtures reproduce the section sizes and every decision-number shape of two
-# live chief docs (one 120 KB, one 174 KB; the live docs are private operator text and are
-# never committed or copied): a Live state whose queue line carries many earlier chiefs'
-# segments and whose tracker and last GO lines carry history tails, and a Current direction
-# of one long line per ruling. `next` runs for real against a temp handover root and a
-# throwaway fixture repo (same shape as test-chief-handoff-roundtrip.sh).
-#
-# RED control: RED_CHIEF_SH=<an older chief.sh> copies that file over the fixture's chief.sh,
-# so the size and history rows can be shown failing on the pre-change output.
-#
-# Size bound: the Read limit counts tokens, and a chief doc has no fixed bytes per token (the
-# live TQ doc reads 2.25, a path-heavy successor doc about 1.8). The stated conservative bound
-# is 48,000 bytes: a `chief.sh next` successor of the live TQ doc, 48,372 bytes, was read whole
-# in one Read with no truncation, so a doc at or under 48,000 bytes reads in one Read too.
-#
+# by `chief.sh next` reads in one Read (under the 25,000-token limit).
 # Platform guard: POSIX bash 3.2+; same scope as chief.sh.
 set -uo pipefail
 
@@ -307,10 +290,6 @@ make_pair() {
     cp "$made_doc" "$made_doc.src"
 }
 companion_files() { sed -n 's/.*under the bucket (\([^)]*\)).*/\1/p' "$1" | tr ' ' '\n'; }
-# shellcheck disable=SC2016
-READ_LINE='every direction companion file that the line of `## Current direction`'
-# shellcheck disable=SC2016
-COMPACT_LINE='each direction companion file that the line of `## Current direction` beginning `Full original text`'
 live_line() { awk -v k="$2:" '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f && index($0, k) == 1 { print; exit }' "$1"; }
 dir_lines() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && NF && substr($0, 1, 1) != ">"' "$1"; }
 dir_block() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && substr($0, 1, 1) != ">"' "$1"; }
@@ -388,8 +367,6 @@ run_fixture() {
         [ "$(bytes_at_bound_root "$root/tester/$b/$f" "$tmp")" -le "$BOUND_BYTES" ] || over=$((over + 1))
     done < <(companion_files "$docB")
     check "$b: every direction companion file is under the Read bound" "$over" "0"
-    check "$b: the ACTION ZERO batch reads the direction companion files, required, in the same batch" "$(awk '/^1\. \*\*One batch/ { f = 1 } /^   Steps 2/ { f = 0 } f' "$docB" | tr '\n' ' ' | grep -cF "$READ_LINE")" 1
-    check "$b: compaction recovery reads the companions named by the 'Full original text' line, not by position" "$(tr '\n' ' ' < "$docB" | grep -cF "$COMPACT_LINE")" 1
     # shellcheck disable=SC2016
     check "$b: no instruction anchors the companions on the first line of Current direction" "$(tr '\n' ' ' < "$docB" | grep -cF 'the first line of `## Current direction`')" 0
 

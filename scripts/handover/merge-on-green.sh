@@ -670,7 +670,7 @@ meta_diag=""
 [ "$meta_rc" -eq 0 ] || meta_diag="$meta$(cat "$meta_err")"
 rm -f "$meta_err"
 if [ "$meta_rc" -ne 0 ]; then
-    if printf '%s' "$meta_diag" | grep -qi 'no pull requests found'; then
+    if grep -qi 'no pull requests found' < <(printf '%s\n' "$meta_diag"); then
         echo "merge-on-green: no open PR for the target — nothing to merge."
         audit "NOOP reason=no-open-pr selector=${selector:-<cwd-branch>}"
         _go_nothing_merged_exit

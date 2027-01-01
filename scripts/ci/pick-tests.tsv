@@ -1,15 +1,31 @@
 # changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>, bun:<dir> = a folder of Bun tests that is no package)<TAB>wide = a repo-wide check, not a test of that file
-^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh
+^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/guardrails/test-hook-probe.sh scripts/hermes/test-parity-measure.sh scripts/lint/test-list-enforced-rules.sh go:core
+^scripts/himmel/phase/(live|speaks-once)$	scripts/himmel/test-phase-twice.sh
+^scripts/hooks/initiative-runbook\.md$	scripts/hooks/test-inject-initiative.sh
+^(\.claude|marketplace/plugins/[^/]+)/agents/[^/]+\.md$	scripts/test-agent-web-tools.sh
+(^|/)(_?CLAUDE|AGENTS)\.md$	scripts/agents-md/test-pointers.sh
+^scripts/hooks/(lib/)?(([^t/]|t([^e/]|e([^s/]|s([^t/]|t[^-/]))))[^/]*|t(e(st?)?)?)\.sh$	scripts/hooks/test-crlf-boundary.sh	wide
+^scripts/hooks/(afk-(denied|prompt)-to-request|auto-approve-safe-bash|block-(destructive-commands|docker-privesc|graphify-egress|infra-destroy|read-secrets)|check-update-available|chief-compact-reinject|detect-token-in-output|inject-(initiative|worktree-nudge)|mcp-policy|notify-chief-on-prompt|permission-allow-gate-shapes|qmd-staleness-notice|record-hook-integrity|remarks-hook|stop-chief-(ask-mirror|idle-guard|telegram-reply)|telegram-(notification|session-end))\.sh$|^scripts/hooks/stop-queue\.mjs$|^marketplace/plugins/himmel-ops/hooks/(block-(agent-native-egress|token-shaped-web-query)|lib/himmel-scope|peer-taint-(gate|mark|resume)|phi-read-mark|run-node)\.sh$|^scripts/(himmel/phase-entry\.sh|observability/session-run-hook\.ts)$|^scripts/lib/(bash-ast|detach|git-clean|guard-empty-expansion|handover-path|initiative-workers|load-dotenv|merge-block-alert|redact|release-check|resolve-node|run-node|session-name|timeout-bin|update-channel|usage-preflight)\.sh$	scripts/hooks/bench-hook-stack.test.mjs	wide
+^(scripts|marketplace/plugins/himmel-ops)/(.*/)?(([^t/]|t([^e/]|e([^s/]|s([^t/]|t[^-/]))))[^/]*|t(e(st?)?)?)\.sh$|^(scripts|marketplace/plugins/himmel-ops)/hooks/(lib/)?(([^t./]|t([^e./]|e([^s./]|s([^t./]|t[^-./]))))[^./]*|t(e(st?)?)?)\.m?js$|^scripts/guardrails/(mcp-policy|egress-matrix)\.json$	scripts/hooks/test-hook-jq-no-user-library.sh	wide
+^marketplace/plugins/obsidian-triage/tools/requirements-[^/]*\.txt$	marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
+^scripts/eval/qmd-quality/golden/.*\.jsonl$	scripts/eval/qmd-quality/test-qmd-quality.sh
+^scripts/state/alerts\.mjs$	scripts/cleanup/test-retire-map-jobs.sh
+^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/test-merge-on-green*.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
-^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh
+^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
 (^|/)test-[^/]*\.sh$	scripts/lib/test-worktree-inuse.sh	wide
+^(scripts|templates|marketplace)/(.*/)?test-[^/]*\.sh$	scripts/ci/test-impacted-selection.sh	wide
 ^packaging/aur/test-pkgbuild\.sh$	scripts/release/test-tarball-vs-clone.sh
 # a package without tests that npm test or bun test can run; config-ui-e2e.yml runs the browser tests
-^marketplace/plugins/obsidian-triage/tools$	no-test-command
+^marketplace/plugins/(himmel-ops/hooks|obsidian-triage/tools)$	no-test-command
 ^scripts/(config-ui/(agui-web|tests/e2e)|hooks|hooks/license-scanner|lint/landmines)$|^site$	no-test-command
+^scripts/(check-ci\.sh|(cr|handover|hooks|lib)/.*\.(sh|py))$|^\.claude/commands/pr-check\.md$|^docs/handover/(worker-preface|chief-sections/[^/]+)\.md$|^\.pre-commit-config\.yaml$	scripts/docs/test-dev-graph.sh	wide
+^scripts/((antigravity|ci|codex|cr|handover|lanes|lib|setup|t3)/.*|quiet-run)\.sh$	scripts/lib/test-chokepoint-seam-guard.sh	wide
+^\.claude/(commands/[^/]+|skills/[^/]+/SKILL)\.md$|^(marketplace/)?plugins/[^/]+/skills/[^/]+/SKILL\.md$|^\.agents/(skills/|skills\.json$)|^scripts/t3/test-antigravity-design-manifest\.sh$	scripts/agents-md/test-skills.sh	wide
+(^|/)test[-_][^/]*\.sh$|\.(test|spec)\.(mjs|cjs|js|ts|tsx)$|(^|/)package\.json$	scripts/ci/test-check-double-start.sh	wide
 ^docs/guide/dev-graph/	scripts/docs/test-workflow-page-drift.sh
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
@@ -22,9 +38,10 @@
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
 ^marketplace/plugins/[^/]+/hooks/	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh	wide
-^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run.sh
+^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run*.sh
 ^\.github/workflows/pr\.yml$	scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
-^scripts/(config-ui/(status-(github|types)\.ts|tests/test-status-page-flow\.sh)|evidence/drivers/himmel/(13113|13638|13844)\.sh)$	scripts/evidence/test-driver-key-store.sh
+^scripts/config-ui/(status-(github|types)\.ts|tests/test-status-page-flow\.sh)$	scripts/evidence/test-driver-key-store.sh
+^scripts/evidence/drivers/.*\.sh$	scripts/evidence/test-driver-key-store.sh	wide
 ^scripts/luna/qmd-staleness\.sh$	scripts/eval/retrieval-eval/test-retrieval-eval.sh	wide
 ^scripts/lib/merge-rows-effective\.py$	scripts/lib/test-ticket-status.sh scripts/handover/chief-kit/test-open-resume-notes.sh
 ^scripts/(telegram/operator-digest\.ts|handover/chief-kit/owed-service\.py)$	scripts/handover/chief-kit/test-t4-event-fixes.sh scripts/handover/chief-kit/test-chief-wait-stream.sh scripts/evidence/test-driver-key-store.sh
@@ -33,3 +50,4 @@
 ^scripts/vault/	bun:scripts/vault/tests
 ^scripts/observability/	bun:scripts/observability
 ^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py
+^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide

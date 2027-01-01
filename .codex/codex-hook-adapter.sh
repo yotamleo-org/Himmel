@@ -45,7 +45,8 @@ read_payload() {
       | (.tool_use_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) as $call
       | select($origin == "test" or $call != null)
       | {
-          origin: $origin,
+          origin: (if ((.session_id | type == "string" and length > 0 and (test("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\\A[0-9]{8}_[0-9]{6}_[0-9a-f]+\\z"; "i") | not))
+            or ($call != null and ($call | length) < 4)) then "test" else $origin end),
           event: (.hook_event_name | event_name),
           session: ((.session_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) // "unknown"),
           callId: $call,
@@ -55,11 +56,14 @@ read_payload() {
       select(length == 1) | .[0] + {himmel_lane: "codex"}
       | ((.hook_event_name // "PreToolUse") | event_name) as $event
       | select($event != null)
-      | $event, "\t", (log_header // ""), "\t", .
-    ' 2>/dev/null <<< "$input")" && [[ $packed == *$'\t'*$'\t'* ]]; then
+      | $event, "\t", (log_header // ""), "\t",
+        ((.session_id | ident("\\A[A-Za-z0-9_-]+\\z")) // ""), "\t", .
+    ' 2>/dev/null <<< "$input")" && [[ $packed == *$'\t'*$'\t'*$'\t'* ]]; then
     ev=${packed%%$'\t'*}
     packed=${packed#*$'\t'}
     run_header=${packed%%$'\t'*}
+    packed=${packed#*$'\t'}
+    session=${packed%%$'\t'*}
     input=${packed#*$'\t'}
     return 0
   fi
@@ -69,7 +73,33 @@ read_payload() {
   fi
   ev="$(printf '%s' "$input" | jq -r '.hook_event_name // "PreToolUse"' 2>/dev/null || echo PreToolUse)"
   run_header="$(printf '%s' "$input" | jq -c --arg origin "$origin" "$header log_header" 2>/dev/null)"
+  session="$(printf '%s' "$input" | jq -r '.session_id | strings | select(test("\\A[A-Za-z0-9_-]+\\z"))' 2>/dev/null)"
   return 0
+}
+
+check_pins() {
+  local dir out line rc
+  pin_refusal=""
+  dir="${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}"
+  [ -n "$session" ] || return 0
+  [ -e "$dir/$session.json" ] || [ -e "$dir/$session.recorder" ] || return 0
+  [ "${#scripts[@]}" -gt 0 ] || return 0
+  out="$(node "$proj/.codex/verify-hooks.js" "${scripts[@]}" 2>&1 <<< "$input")"
+  rc=$?
+  scripts=()
+  while IFS= read -r line; do
+    case "$line" in
+      'pinned-ok '*) scripts+=("${line#pinned-ok }") ;;
+      ?*) pin_refusal="${pin_refusal:+$pin_refusal$nl}$line" ;;
+    esac
+  done <<< "$out"
+  case "$rc" in
+    0) [ -z "$pin_refusal" ] || printf '%s\n' "$pin_refusal" >&2
+       pin_refusal="" ;;
+    2) ;;
+    *) scripts=()
+       pin_refusal="himmel hook-integrity: the pin check did not run (exit $rc); fail closed$nl$pin_refusal" ;;
+  esac
 }
 
 read_clock() {
@@ -117,8 +147,18 @@ log_member() {
 }
 
 log_run() {
-  local exit_code="$1" file dir inv row
-  file="${RUN_HOOK_CHAIN_RUN_LOG:-$proj/.claude/logs/hook-runs.jsonl}"
+  local exit_code="$1" file dir inv row home="$proj" link=
+  if [ -f "$proj/.git" ]; then
+    IFS= read -r link < "$proj/.git" || true
+    link=${link#gitdir: }
+    link=${link%$'\r'}
+    case "$link" in /*|[A-Za-z]:*) ;; *) link="$proj/$link" ;; esac
+    case "$link" in
+      */.git/worktrees/*)
+        [ ! -f "${link%/.git/worktrees/*}/scripts/hooks/run-hook-with-bash.js" ] || home=${link%/.git/worktrees/*} ;;
+    esac
+  fi
+  file="${RUN_HOOK_CHAIN_RUN_LOG:-$home/.claude/logs/hook-runs.jsonl}"
   inv="$(exec od -An -N6 -tx1 /dev/urandom)"
   inv=${inv// /}
   inv=${inv//$'\n'/}
@@ -184,11 +224,26 @@ IFS="$oldifs"
 input="$(exec cat)"
 nl='
 '
+session=""
 read_payload
+check_pins
+if [ "$ev" = SessionStart ] && [ "${scripts[0]:+${scripts[0]##*/}}" = record-hook-integrity.sh ]; then
+  [ -z "$pin_refusal" ] || printf '%s\n' "$pin_refusal" >&2
+  printf '%s' "$input" | bash "${scripts[0]}" >/dev/null 2>&1
+  scripts=("${scripts[@]:1}")
+  check_pins
+fi
+if [ -n "$pin_refusal" ]; then
+  case "$ev" in
+    PreToolUse|PermissionRequest) emit_deny "$pin_refusal" "$ev" ;;
+    SessionStart|UserPromptSubmit|Stop|SessionEnd) printf '%s\n' "$pin_refusal" >&2 ;;
+    *) emit_context "$pin_refusal" "$ev" ;;
+  esac
+fi
 case "$ev" in
   SessionStart|UserPromptSubmit)
     cbody=""
-    for script in "${scripts[@]}"; do
+    for script in ${scripts[@]+"${scripts[@]}"}; do
       one="$( printf '%s' "$input" | bash "$script" 2>&1 )"
       one="${one%$'\r'}"
       [ -n "$one" ] && cbody="${cbody:+$cbody$nl}$one"
@@ -198,7 +253,7 @@ case "$ev" in
     ;;
   Stop|SessionEnd)
     cbody=""
-    for script in "${scripts[@]}"; do
+    for script in ${scripts[@]+"${scripts[@]}"}; do
       one="$( printf '%s' "$input" | bash "$script" 2>&1 )"
       one="${one%$'\r'}"
       [ -n "$one" ] && cbody="${cbody:+$cbody$nl}$one"

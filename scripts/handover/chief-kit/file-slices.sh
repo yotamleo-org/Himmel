@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
 # file-slices.sh: files a signed plan's `## S<id>:` sections as seven-section slice tickets under a parent.
-# A dry run by default (reads Jira only); --apply files NEW slices once, in dependency order. --plan is the signed plan path spec-check's PLAN line prints, never a copy.
-#
-# USAGE  file-slices.sh --plan <plan.md> --parent KEY [--skip ID,...] [--proposed-version V] [--apply] [--jira-cli PATH]
-#   --parent KEY          an Epic gets the slices as children (--parent); any other type as --follow-up-of
-#   --skip ID,...         slice ids that get no ticket (shipped or dispatched under the parent)
-#   --proposed-version V  placement for every NEW slice; an Epic parent without it is refused
-#   --apply               check every NEW slice (create --check), then file them; without it nothing is written
-#   --jira-cli PATH       the Jira CLI entry (default: the primary checkout's scripts/jira/dist/index.js)
-#
-# Output: a header (the parent, its Sector and the `release spec-check` line, then spec-check's stderr word for
-# word), one SKIP|FILED|NEW|REFUSED row per section in plan order with its NOTE lines and, for every row but
-# SKIP, its body between `--- body <id> ---` and `--- end <id> ---`, then `# counts: …`. With --apply:
-# CREATED/LINKED lines in filing order and one `NEXT chief:` re-sign template when anything was created.
-#
-# Exit 0 ok | 1 refused, nothing written | 2 usage | 3 stopped after a write (FILED-SO-FAR, LINK-OWED, OUTCOME-UNKNOWN)
-#
-# A section is SKIP (--skip), else FILED (exactly one title under the parent ends ` (<id>)`), else NEW when its
-# Depends on, Writes, RED and Done parts parse and its body passes ticket-policy-cli.mjs, else REFUSED.
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+file-slices.sh - file the `## S<id>:` sections of a signed plan as tickets under a parent.
+
+usage: file-slices.sh --plan <plan.md> --parent <KEY> [--skip ID,ID] [--proposed-version V]
+                      [--apply] [--jira-cli PATH]
+
+Without --apply it only prints what it would file: one SKIP, FILED, NEW or REFUSED row for each
+section, with its text. --apply checks every new slice first, then files them in dependency order.
+  --plan              the path that spec-check prints on its PLAN line, never a copy
+  --parent            an Epic gets the slices as children and needs --proposed-version;
+                      any other type gets them as follow-ups
+  --skip              sections that get no ticket
+  --proposed-version  proposed for every new slice; the filing rules can choose another version
+  --jira-cli          default: scripts/jira/dist/index.js of the primary checkout
+
+exit: 0 ok; 1 refused, nothing written; 2 usage;
+      3 stopped while filing, also when the first create failed or its outcome is unknown: read
+        FILED-SO-FAR, LINK-OWED and OUTCOME-UNKNOWN, and do not run it again before an unknown
+        ticket is found or ruled out
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/git-clean.sh
