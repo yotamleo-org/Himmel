@@ -265,11 +265,9 @@ fetch_pin() {
         rm -rf "$tmp"
         die 2 "cannot fetch $repo@$commit"
     fi
-    if [ -e "$dir" ]; then
+    if ! node -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$tmp" "$dir" 2>"$WORK/rename.err"; then
         rm -rf "$tmp"
-    else
-        # prim-ok: rename of a private temp checkout into a path that does not exist yet
-        mv "$tmp" "$dir" || { rm -rf "$tmp"; die 2 "cannot move the fetched checkout into $dir"; }
+        [ -d "$dir" ] || { cat "$WORK/rename.err" >&2; die 2 "cannot move the fetched checkout into $dir"; }
     fi
 }
 
