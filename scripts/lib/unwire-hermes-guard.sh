@@ -10,7 +10,7 @@ Usage: unwire-hermes-guard.sh <hermes home> [dry_run]
 Ours, as the former installer wrote it:
   - the entry in config.yaml and profiles/*/config.yaml that runs this home's own
     agent-hooks/parity_guard.py before each tool call, unless that file is there
-    and is not a version Himmel shipped, and the entry with both
+    and is a link or not a version Himmel shipped, and the entry with both
     session-end hooks of one Himmel checkout in the himmel_agent profile, each
     while every value in it is the one the installer wrote (the path to Python or
     Node differs from machine to machine, so any is taken)
@@ -71,6 +71,8 @@ sha_of() {
 }
 
 shipped() { grep -qxF "$(sha_of "$1")" <<< "$2"; }
+
+our_file() { [ -f "$1" ] && [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && shipped "$1" "$2"; }
 
 hermes_runs() {
   command -v pgrep >/dev/null 2>&1 || return 0
@@ -171,7 +173,9 @@ unwire_hermes_guard() {
     return 0
   fi
   own="$guard"
-  if [ -e "$guard" ] && ! shipped "$guard" "$GUARD_SHIPPED"; then own=""; fi
+  if [ -e "$guard" ] || [ -L "$guard" ] || [ -L "${guard%/*}" ]; then
+    our_file "$guard" "$GUARD_SHIPPED" || own=""
+  fi
   for cfg in "$home/config.yaml" "$home"/profiles/*/config.yaml; do
     [ -f "$cfg" ] || continue
     left="$cfg" tmp="" linked=0 agent=0
@@ -209,7 +213,7 @@ unwire_hermes_guard() {
       named=1
     fi
   done
-  if [ -f "$guard" ] && [ ! -L "$guard" ] && [ ! -L "${guard%/*}" ] && shipped "$guard" "$GUARD_SHIPPED"; then
+  if our_file "$guard" "$GUARD_SHIPPED"; then
     if [ "$named" = 1 ]; then
       echo "  kept $guard: a Hermes config still names it"
     elif hermes_runs; then
@@ -226,7 +230,7 @@ unwire_hermes_guard() {
     fi
   fi
   soul="$home/profiles/himmel_agent/SOUL.md"
-  if [ -f "$soul" ] && [ ! -L "$soul" ] && [ ! -L "${soul%/*}" ] && [ ! -L "$home/profiles" ] && shipped "$soul" "$SOUL_SHIPPED"; then
+  if [ ! -L "$home/profiles" ] && our_file "$soul" "$SOUL_SHIPPED"; then
     if [ "$dry" = 1 ]; then
       echo "DRY: would remove $soul"
     elif rm -f -- "$soul"; then

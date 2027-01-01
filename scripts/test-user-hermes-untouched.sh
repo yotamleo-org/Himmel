@@ -145,6 +145,8 @@ our_block="hooks:
     timeout: 10
     fail_closed: true"
 edit_guard() { printf '# mine\n' >> "$1/agent-hooks/parity_guard.py"; }
+link_guard() { mv "$1/agent-hooks/parity_guard.py" "$X/elsewhere/guard.py"; ln -s "$X/elsewhere/guard.py" "$1/agent-hooks/parity_guard.py"; }
+link_folder() { rm -rf -- "$X/elsewhere/hooks"; mv "$1/agent-hooks" "$X/elsewhere/hooks"; ln -s "$X/elsewhere/hooks" "$1/agent-hooks"; }
 link_profile() { cp "$1/config.yaml" "$X/elsewhere/config.yaml"; ln -s "$X/elsewhere" "$1/profiles/linked"; }
 named='still names it'
 keeps "a config in another layout" 'hooks: {pre_tool_call: [{command: "python3 @G@"}]}' "" "$named"
@@ -154,9 +156,11 @@ keeps "a user's hook that only copies the guard" "hooks:
 keeps "a hook that runs another copy" "hooks:
   pre_tool_call:
   - command: '\"/py\" \"/other/agent-hooks/parity_guard.py\"'" "" "$named"
-keeps "a guard the user edited" "$our_block" edit_guard
-if cmp -s "$X/case/config.yaml" "$X/case.was"; then row ok "the entry that runs a guard the user edited: kept"
-else row bad "the entry that runs a guard the user edited went"; fi
+for own in edit_guard link_guard link_folder; do
+    keeps "a guard after $own of the user" "$our_block" "$own"
+    if cmp -s "$X/case/config.yaml" "$X/case.was"; then row ok "the entry that runs a guard after $own: kept"
+    else row bad "the entry that runs a guard after $own went"; fi
+done
 keeps "a linked profile that names the guard" "$our_block" link_profile "$named"
 if cmp -s "$X/elsewhere/config.yaml" "$X/case.was"; then row ok "a config behind a linked folder is unchanged"
 else row bad "a config behind a linked folder changed"; fi
