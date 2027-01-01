@@ -41,7 +41,7 @@ while IFS=$'\t' read -r hook tool text; do
   done
   row "$hook, $tool, letters and a dash outside ASCII" 0 "$hook" "$tool" 'echo "Größe — fertig"' LANG=en_US.UTF-8
 done < "$HOOKS/fixtures/guard-unwrap-blanks.tsv"
-[ "$n" -gt 0 ] || bad "no sample calls were read"
+[ "$n" -eq $((6 * (3 * ${#blanks[@]} + 4))) ] || bad "not all six sample calls were read"
 wait
 second='    (denied with its special blanks read as ordinary spaces)'
 for ((i = 1; i <= n; i++)); do
