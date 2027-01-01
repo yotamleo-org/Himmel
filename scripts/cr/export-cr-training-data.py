@@ -879,7 +879,10 @@ def default_paths(repo=None):
         raise ExportError("cannot find a git repository for the default paths; pass --repo") from exc
     ledger = os.environ.get("CR_LEDGER") or os.path.join(common, "cr-critic-scores.jsonl")
     seeds = os.path.join(top, "scripts", "eval", "review-panel", "key", "seeds.json")
-    kf = os.path.join(top, "scripts", "cr", "known-findings.json")
+    kf = os.path.join(top, "scripts", "handover", "known-findings.json")
+    older = os.path.join(top, "scripts", "cr", "known-findings.json")
+    if os.path.isfile(older) and not os.path.isfile(kf):
+        kf = older
     return top, ledger, seeds, kf
 
 

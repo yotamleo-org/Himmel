@@ -1766,7 +1766,7 @@ if [ "$marker_lane" = "full" ]; then
         ok) ;;
         missing)
             echo "clear-cr-marker: $branch has critic score rows but no pre-round lessons pass — /pr-check step 2.8 (the known-findings preflight) was skipped, so known finding classes reached the panel. Refusing." >&2
-            echo "  Run: bash scripts/cr/known-findings.sh --diff --area   (close every hit: fixed, waived or checked)" >&2
+            echo "  Run: bash scripts/handover/known-findings.sh --diff --area   (close every hit: fixed, waived or checked)" >&2
             echo "  Then record it: bash scripts/cr/ledger-append.sh preflight --head $tip --duration-secs <s> --hit <class>=fixed|checked|waived:<reason>   (a clean pass is the same call with no --hit)" >&2
             echo "  The row must be stamped BEFORE the branch's first score row. If a panel round already ran without it, a row recorded now does not satisfy this gate: ask the chief." >&2
             audit "REFUSED reason=missing-preflight branch=$branch sha=$tip"
