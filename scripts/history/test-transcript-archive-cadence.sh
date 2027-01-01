@@ -394,6 +394,7 @@ days_in "$proj/.claude/settings.json" 30
 out="$(in_proj)"
 has "a project's own 30 stands over the user's 180: WARN" "$out" "$proj/.claude/settings.json (30 days, it stands over your own number in this project)"
 has "its repair names that file" "$out" "180 in $proj/.claude/settings.json, or remove it there"
+retention 30; has "with both below 180 the repair names both files" "$(in_proj)" "180 in $CLAUDE_CONFIG_DIR/settings.json; the extra homes take it over when they are seeded again; also raise it in $proj/.claude/settings.json"; retention 180
 has "outside that project the check is OK" "$(period)" "OK   C154-history-retention"
 days_in "$proj/.claude/settings.local.json" 3650
 has "a project's local number stands over its shared one" "$(in_proj)" "OK   C154-history-retention"
@@ -424,6 +425,9 @@ days_in "$WORK/mdm.plist" 25
 has "an MDM number comes before the managed files" "$(PATH="$WORK/plutil-shim:$PATH" HIMMEL_DOCTOR_MDM_PLIST="$WORK/mdm.plist" period)" "$WORK/mdm.plist (25 days)"
 retention 180
 rm -rf "$HIMMEL_DOCTOR_MANAGED_DIR"
+mkdir -p "$HOME/.claude-deepseek"; days_in "$HOME/.claude-deepseek/settings.json" 180; days_in "$HOME/.claude-deepseek/remote-settings.json" 30
+has "a server policy of an extra home counts for that home" "$(period)" "managed settings decide, $HOME/.claude-deepseek/remote-settings.json (30 days)"
+rm -rf "${HOME:?}/.claude-deepseek"
 mkdir -p "$HOME/.claude" "$HOME/.claude-openrouter"
 printf '{"cleanupPeriodDays": 30}\n' > "$HOME/.claude/settings.json"
 printf '{"cleanupPeriodDays": 180}\n' > "$HOME/.claude-openrouter/settings.json"

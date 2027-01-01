@@ -61,41 +61,46 @@ _hist_low() {
 
 history_check_retention() {
     command -v jq >/dev/null 2>&1 || { emit INFO C154-history-retention "jq missing — the session history period is not read"; return; }
-    local main dir days low="" main_low=0 managed project
+    local main dir days low="" main_low=0 managed main_managed="" managed_low="" project="" fix
     main="$(claude_config_dir)"
     case "$main" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") main="$HOME/.claude" ;; esac
-    managed="$(_hist_managed "$main")"
-    if [ -n "$managed" ]; then
-        days="$(_hist_low "${managed%% *}")"
-        if [ -z "$days" ]; then
-            emit OK C154-history-retention "managed settings keep session history for ${managed%% *} days (${managed#* })"
-        else
-            emit WARN C154-history-retention "Claude Code deletes session history before 180 days: managed settings decide, ${managed#* } ($days)" "ask whoever manages these settings to raise cleanupPeriodDays to 180; your own number does not count against it"
-        fi
-        return
-    fi
     set -- "$main"
     for dir in "${HOME:-}/.claude-deepseek" "${HOME:-}/.claude-openrouter"; do
         if [ "$dir" != "$main" ] && [ -d "$dir" ]; then set -- "$@" "$dir"; fi
     done
     for dir in "$@"; do
+        managed="$(_hist_managed "$dir")"
+        [ "$dir" != "$main" ] || main_managed="$managed"
+        if [ -n "$managed" ]; then
+            days="$(_hist_low "${managed%% *}")"
+            if [ -n "$days" ]; then
+                days="${managed#* } ($days)"
+                case "$managed_low" in *"$days"*) ;; *) managed_low="$managed_low${managed_low:+, }$days" ;; esac
+            fi
+            continue
+        fi
         days="$(_hist_low "$(_hist_retention_days "$dir")")"
         [ -n "$days" ] || continue
         [ "$dir" != "$main" ] || main_low=1
         low="$low${low:+, }$dir ($days)"
     done
-    project="$(_hist_project_file "$main")"
+    [ -n "$main_managed" ] || project="$(_hist_project_file "$main")"
     days=""
     [ -z "$project" ] || days="$(_hist_low "$(_hist_file_days "$project")")"
     [ -z "$days" ] || low="$low${low:+, }$project ($days, it stands over your own number in this project)"
-    if [ -z "$low" ]; then
-        emit OK C154-history-retention "every Claude home keeps session history for 180 days or more"
-    elif [ "$main_low" -eq 1 ]; then
-        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again"
-    elif [ -n "$days" ]; then
-        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "raise cleanupPeriodDays to 180 in $project, or remove it there"
+    if [ -n "$managed_low" ]; then
+        emit WARN C154-history-retention "Claude Code deletes session history before 180 days: managed settings decide, $managed_low${low:+; also in: $low}" "ask whoever manages these settings to raise cleanupPeriodDays to 180; your own number does not count against it"
+    elif [ -n "$low" ]; then
+        fix="seed that home again, it takes the value over from $main: claude-deepseek --reseed or claude-openrouter --reseed"
+        [ -z "$days" ] || fix="raise cleanupPeriodDays to 180 in $project, or remove it there"
+        if [ "$main_low" -eq 1 ]; then
+            fix="set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again${days:+; also raise it in $project, or remove it there}"
+        fi
+        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "$fix"
+    elif [ -n "$main_managed" ]; then
+        emit OK C154-history-retention "managed settings keep session history for ${main_managed%% *} days (${main_managed#* })"
     else
-        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "seed that home again, it takes the value over from $main: claude-deepseek --reseed or claude-openrouter --reseed"
+        emit OK C154-history-retention "every Claude home keeps session history for 180 days or more"
     fi
 }
 

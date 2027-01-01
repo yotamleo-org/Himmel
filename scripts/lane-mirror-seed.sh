@@ -27,7 +27,9 @@ let settings={};
 try { settings=JSON.parse(fs.readFileSync(file,"utf8")); } catch(e) { if(e.code!=="ENOENT") throw e; }
 if(process.argv[2]==="none") delete settings.cleanupPeriodDays;
 else settings.cleanupPeriodDays=Number(process.argv[2]);
-fs.writeFileSync(file,JSON.stringify(settings,null,2)+"\n",{mode:0o600});
+const tmp=file+".history."+process.pid;
+try { fs.writeFileSync(tmp,JSON.stringify(settings,null,2)+"\n",{mode:0o600}); fs.renameSync(tmp,file); }
+catch(e) { fs.rmSync(tmp,{force:true}); throw e; }
 ' "$CONFIG_DIR/settings.json" "$1"
 }
 
