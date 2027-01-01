@@ -35,8 +35,11 @@ printf '%s\n' "\$*" >"$TMP/claude.args"
 printf '%s\n' "\$@" >"$TMP/claude.argv"
 printf '%s|%s\n' "\${ANTHROPIC_API_KEY-unset}" "\${ANTHROPIC_AUTH_TOKEN-unset}" >"$TMP/claude.env"
 echo x >>"$TMP/claude.calls"
+turn_wait() { local n=0; until [ -e "$TMP/turn.\$1" ] || [ "\$n" -ge 600 ]; do n=\$((n + 1)); sleep 0.1; done; }
+[ "\${CLIP_TURN:-}" != second ] || { : >"$TMP/turn.second-started"; turn_wait first-done; }
 [ -f "$TMP/note.fixture" ] && { note="\$(printf '%s\\n' "\$*" | sed -n 's/.*The note path for this run is \\([^ ]*\\)\\. .*/\\1/p')"; [ -n "\$note" ] || note="\$(bash "$CAD" note-path)"; mkdir -p "\$(dirname "\$note")"; cp "$TMP/note.fixture" "\$note"; }
 if [ -f "$TMP/claude.json" ]; then cat "$TMP/claude.json"; else echo '{"is_error":false,"result":"done"}'; fi
+[ "\${CLIP_TURN:-}" != first ] || { : >"$TMP/turn.first-answered"; turn_wait second-started; }
 exit "\$(cat "$TMP/claude.rc" 2>/dev/null || echo 0)"
 EOF
 chmod +x "$STUB/claude"
@@ -292,6 +295,16 @@ bash "$RUNNER" >"$TMP/fire-pb.out" 2>&1 & pb=$!
 wait "$pa" "$pb"
 check "two runners started together end with two different, valid note files and two messages" \
     '[ -s "$TMP/notes/2026-11-20.md" ] && [ -s "$TMP/notes/2026-11-20-2.md" ] && [ ! -s "$TMP/alerts.log" ] && [ "$(grep -c "^cadence:clip-relevance|" "$TMP/send.log")" = 2 ]'
+reset_run
+CLIP_TURN=first bash "$RUNNER" >"$TMP/fire-pa.out" 2>&1 & pa=$!
+n=0; until [ -e "$TMP/turn.first-answered" ] || [ "$n" -ge 600 ]; do n=$((n + 1)); sleep 0.1; done
+CLIP_TURN=second bash "$RUNNER" >"$TMP/fire-pb.out" 2>&1 & pb=$!
+wait "$pa"; rc_a=$?
+: >"$TMP/turn.first-done"
+wait "$pb"; rc_b=$?
+check "a second run that starts after the first one's answer does not empty that answer: both end well, with two messages and no alert" \
+    '[ "$rc_a:$rc_b" = 0:0 ] && [ ! -s "$TMP/alerts.log" ] && [ "$(grep -c "^cadence:clip-relevance|" "$TMP/send.log")" = 2 ]'
+check "the runs leave one result file, last-run.json" '[ "$(cd "$TMP/runner" && echo last-run*)" = last-run.json ]'
 rm -f "$TMP/notes/"2026-11-20*.md
 
 echo "4. failures are loud and send no proposals"
