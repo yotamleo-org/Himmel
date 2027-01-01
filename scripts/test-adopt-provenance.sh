@@ -79,7 +79,8 @@ row="$(prov_row "$p4led/provenance.jsonl" /scripts/hooks/block-edit-on-main.sh)"
 [ "$(jq -r '[.op,.pre.state,.class]|join(",")' <<< "$row")" = "create,absent,code" ] \
   || fail "S4: a copy into a clean target must be a create row: $row"
 listed() { awk -v list="$1" '$0 == list "=(" { f = 1; next } f && /^\)/ { exit } f { n++ } END { print n + 0 }' "$adopt"; }
-p4rows=$(($(listed PORTABLE_FILES) + 2 * $(find "$repo_root/templates/project-skills" -name SKILL.md | wc -l) + 2))
+skills=("$repo_root"/templates/project-skills/*/SKILL.md)
+p4rows=$(($(listed PORTABLE_FILES) + 2 * ${#skills[@]} + 2))
 if command -v codex >/dev/null 2>&1; then
   p4rows=$((p4rows - 1))
   if command -v node >/dev/null 2>&1; then p4rows=$((p4rows + $(listed CODEX_FILES))); fi
