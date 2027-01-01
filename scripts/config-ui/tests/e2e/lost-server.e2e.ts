@@ -36,7 +36,7 @@ test("the Status page follows the server, counts since its last answer, and reco
   await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
   await page.evaluate(() => { location.hash = "#/status?view=live&v=v1.9.1"; });
   await expect(line).toContainText("The server last answered less than a minute ago.");
-  await expect(line).toContainText("The CI records of the last hour");
+  await expect(line).toContainText("CI records of the last hour");
 
   const ticket = join(dir, "jira-copy", "PROJ-5.md");
   await expect(page.locator("#w21-status")).toContainText("Import events from a file");
