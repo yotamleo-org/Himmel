@@ -26,7 +26,6 @@ func Check(input guards.Input) (guards.Decision, error) {
 	if !ok {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
-	// The script reads command only. The shared decoder also accepts cmd.
 	command := call.Doc.Fields["tool_input"].Fields["command"]
 	if command.Kind != hookjson.String || !strings.Contains(command.Text, "merge-on-green.sh") {
 		return guards.Decision{}, nil
