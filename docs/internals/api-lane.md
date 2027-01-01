@@ -78,8 +78,10 @@ unmarked accounts first.
 `"enforce_budget": true` at the top level of the roster `config.json` opts back into the
 enforcing gate, for named and auto calls alike. A reservation past the headroom is refused. A reading
 older than 24 hours counts only as far as our own record leaves as much: the smaller of the two is the
-limit. A reading that is malformed, or a snapshot file that cannot be parsed, refuses. An account with no
-reading at all is limited by its cap and our own record. It is off by default.
+limit, and the expiry summary and the Status page show that same amount. The lapse warning still goes by the
+reading, so a strict limit cannot hide credit about to expire. A reading that is malformed, or a snapshot file
+that holds no valid snapshot, refuses. An account with no reading at all is limited by its cap and our own
+record. It is off by default.
 
 On a credit-exhausted answer (exit 6) to an auto-routed call, the launcher marks the account
 and re-runs the same call on the next unmarked account the call may use, one pass over the
@@ -100,7 +102,8 @@ then on. A settled call from before settle times were kept counts as finished on
 A batch or late-priced call from then has no such limit: it counts until a reading taken after the ledger first
 saw it settled. A reading already on record is taken as read when it was entered. A pulled reading (`--pull`) stays
 cautious: it never raises the figure and keeps subtracting the local spend since the last entered
-reading that the cost report does not show yet.
+reading that the cost report does not show yet. It never makes an entered reading fresh, and a pulled
+one only when the report shows a new figure, so after 24 hours an account needs a new reading from the page.
 
 A crashed ledger transaction can leave the lock directory behind. A waiter reclaims it only
 when it is empty, older than the mutex reclaim age (60 seconds by default, `HIMMEL_API_LOCK_RECLAIM_S`,

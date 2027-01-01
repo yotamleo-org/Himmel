@@ -2612,7 +2612,7 @@ function surplus() {
   const DAY = 86400;
   f.config.accounts.A.cap_usd = '100.00';
   Object.assign(f.snapshot.accounts.A, { grant_usd: '100.00', remaining_usd: '10.00',
-    starts_at: f.now - 10 * DAY, expires_at: f.now + 10 * DAY, observed_at: f.now - DAY });
+    starts_at: f.now - 10 * DAY, expires_at: f.now + 10 * DAY, observed_at: f.now - DAY / 2 });
   f.save();
   const job = (usd, at) => ({ status: 'settled', maximum_usd: usd, actual_usd: usd, ...(at === undefined ? {} : { reserved_at: at, timeout_s: 3600 }) });
   writeFileSync(f.paths.state, JSON.stringify({ version: 1, accounts: { A: { organization_id: 'org-a', cycle_id: 'cycle-a', discrepancy: false,
@@ -2754,8 +2754,70 @@ test('a reading whose entry time lies after its observation is refused everywher
     const auto = JSON.parse(spawnSync(process.execPath, f.args('reserve', ['--id', 'auto', '--usd', '0.01']), { env, encoding: 'utf8' }).stdout);
     assert.deepEqual([auto.reason, pickOnly(f, '0.01', 'A').verdict], ['invalid-timestamp', 'SKIPPED-BANK'], String(entered_at));
   }
-  writeFileSync(f.paths.snapshot, '{');
-  assert.equal(pickOnly(f, '0.01', 'A').verdict, 'SKIPPED-BANK', 'a broken snapshot file opened the auto route');
+});
+
+test('a snapshot file that holds no valid snapshot is refused by every path, never read as no reading', async () => {
+  const f = surplus();
+  const { creditExpiry } = await import(SUT);
+  const env = { ...f.env, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
+  const reserve = (e) => JSON.parse(spawnSync(process.execPath, f.args('reserve', ['--id', 'job', '--usd', '0.01']), { env: e, encoding: 'utf8' }).stdout).verdict;
+  for (const text of ['{', 'null', '[]', '0', '""', '{}', '{"version":1}', '{"version":1,"accounts":null}', '{"version":1,"accounts":{"A":null}}']) {
+    writeFileSync(f.paths.snapshot, text);
+    const summary = creditExpiry(f.env);
+    assert.deepEqual([pickOnly(f, '0.01', 'A').verdict, reserve(env), reserve(f.env)], ['SKIPPED-BANK', 'BANK-UNKNOWN', 'BANK-UNKNOWN'], text);
+    assert.notEqual(summary.accounts[0]?.state ?? 'refused', 'ok', text);
+    assert.notEqual(summary.accounts[0]?.state, 'no-reading', text);
+  }
+});
+
+test('named, auto, status and expiry give one amount for an old reading: the smaller of it and our own record', async () => {
+  const f = surplus();
+  delete f.config.accounts.B; f.save();
+  const { creditExpiry } = await import(SUT);
+  const env = { ...f.env, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
+  const ask = (e, ...args) => JSON.parse(spawnSync(process.execPath, f.args(...args), { env: e, encoding: 'utf8' }).stdout);
+  for (const [reading, amount] of [['80.00', '50.000000'], ['5.00', '5.000000']]) {
+    await f.enter(reading, f.now - 1.5 * f.DAY);
+    const row = creditExpiry(f.env).accounts[0];
+    assert.deepEqual([ask(f.env, 'status').available_est_usd, ask(env, 'status').available_est_usd, row.remaining_usd], [amount, amount, amount]);
+    const past = ['reserve', ['--id', 'past', '--usd', `${Number(amount) + 1}.00`]];
+    assert.deepEqual([ask(f.env, ...past).reason, ask(env, ...past).reason], ['insufficient-headroom', 'insufficient-headroom']);
+  }
+});
+
+test('an old reading our record undercuts still warns about the credit the page showed', async () => {
+  const f = surplus();
+  const { creditExpiry } = await import(SUT);
+  f.put('older', { maximum_usd: '75.00', actual_usd: '75.00' });
+  await f.enter('90.00', f.now - 1.5 * f.DAY);
+  const row = creditExpiry(f.env).accounts[0];
+  assert.deepEqual([row.remaining_usd, row.alert], ['5.000000', true]);
+});
+
+test('a pull does not make an entered reading fresh, whether its figure lags or is lower', async () => {
+  const f = surplus();
+  const at = f.now - 1.5 * f.DAY;
+  await f.enter('80.00', at);
+  f.call('exhausted');
+  for (const [cents, remaining] of [['1000', '80.000000'], ['2100', '79.000000']]) {
+    assert.equal((await f.pull(cents)).remaining_usd, remaining);
+    assert.equal(JSON.parse(readFileSync(f.paths.snapshot)).accounts.A.observed_at, at);
+    assert.deepEqual(await f.left(), ['50.000000', '50.000000']);
+    assert.equal(f.call('reserve', ['--id', 'past', '--usd', '51.00']).reason, 'insufficient-headroom');
+    assert.equal(f.call().marked_exhausted, true);
+  }
+});
+
+test('a pulled reading turns fresh only when the report shows a new figure', async () => {
+  const f = surplus();
+  const at = f.now - 1.5 * f.DAY;
+  Object.assign(f.snapshot.accounts.A, { remaining_usd: '40.00', observed_at: at, pulled_at: at }); f.save();
+  const row = () => JSON.parse(readFileSync(f.paths.snapshot)).accounts.A;
+  await f.pull('6000');
+  assert.deepEqual([row().observed_at, row().pulled_at], [at, at]);
+  await f.pull('6100');
+  assert.ok(row().observed_at >= f.now);
+  assert.equal(row().pulled_at, row().observed_at);
 });
 
 test('a settled job from before settle times were kept counts until its time limit has surely passed', async () => {
@@ -2773,7 +2835,7 @@ test('an old settled batch, or a late-priced call, with no settle time counts un
   const old = { status: 'settled', timeout_s: 60, reserved_at: f.now - 3 * f.DAY };
   f.put('batch', { ...old, kind: 'batch', maximum_usd: '4.00', actual_usd: '3.00' });
   f.put('priced', { ...old, released: true, repriced: true, maximum_usd: '4.00', actual_usd: '1.00' });
-  await f.enter('80.00', f.now - f.DAY);
+  await f.enter('80.00', f.now - f.DAY / 2);
   assert.equal(creditExpiry(f.env).accounts[0].remaining_usd, '76.000000');
   assert.deepEqual(await f.left(), ['76.000000', '76.000000']);
   for (const name of ['batch', 'priced']) {
