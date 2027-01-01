@@ -85,7 +85,12 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 		scripttest.FolderCase{Command: "git reset --hard", InGo: true, Refuse: true},
 	)
 	total := map[string][2]int64{}
+	_, noShfmt := exec.LookPath("shfmt")
 	for _, c := range rows {
+		if noShfmt != nil && strings.HasPrefix(c.Command, "for ") {
+			t.Logf("left out, today's runner needs shfmt for a loop: %.120q", c.Command)
+			continue
+		}
 		dir := cmp.Or(c.Dir, tr.dir)
 		input, err := json.Marshal(map[string]any{
 			"session_id": "s1", "hook_event_name": "PreToolUse", "cwd": dir,
