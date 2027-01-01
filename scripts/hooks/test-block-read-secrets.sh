@@ -3060,7 +3060,7 @@ for w in 'grep -r x *' 'grep -r x w*' 'grep -r x */'; do
     assert_rc "14675 allowed, a file name with bars next to the hidden folder: $w" 0 "$(in_rc crowdhidden "$(j_bash "$w")" '')"
 done
 assert_rc "14675 refused, the hidden folder itself next to a file name with bars" 2 "$(in_rc crowdhidden "$(j_bash 'grep -r x .[a-z]* *')" '')"
-for w in 'ls crowd13/w05 | xargs cat' 'ls crowd13/w0[45] | xargs cat' 'ls crowd13/* | xargs cat' 'ls crowd13/*/ | xargs cat' 'echo crowd13/*/* | xargs cat'; do
+for w in 'ls crowd13/w05 | xargs -I{} cat crowd13/w05/{}' 'ls crowd13/w0[45] | xargs -I{} cat crowd13/w05/{}' 'ls crowd13/* | xargs -I{} cat crowd13/w05/{}' 'ls crowd13/*/ | xargs -I{} cat crowd13/w05/{}' 'ls crowd13/*/* | xargs cat' 'echo crowd13/*/* | xargs cat'; do
     assert_rc "14675 refused, the names of a token among many go through a pipe: $w" 2 "$(in_rc . "$(j_bash "$w")" '')"
 done
 for w in 'grep -r x crowdgrok/.himmel/profiles/grok/*' 'grep -r x crowdgrok/.himmel/profiles/grok/*/' 'grep -r x crowdlink/*' 'grep -R x crowdinner/*' 'grep -r x home/.[a-z]*' 'grep -r x ho*/.[a-z]*' 'grep -r x *' 'grep -r x */' 'grep -r x ~/.t3/userdata/prov*' 'grep -r x crowd*/w*'; do
