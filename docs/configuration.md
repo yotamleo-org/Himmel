@@ -890,7 +890,9 @@ the commit for which both answered `none`. That record passes the shipped `codex
 with the note `no finished /pr-check is recorded for commit ...`. The merge is held only where
 you asked for a review: a `codex` or `claude` row that you wrote into `critics.local.json`
 needs an answer from that family, and `CR_REQUIRE_CROSS_MODEL` needs one model that is not
-Claude. Then run `/pr-check`, merge on GitHub yourself, or start the session with
+Claude. `git config --local himmel.codeReview` decides for the rest: `cross-family-only` holds
+the merge until a model of another family than the writer has read the commit, `off` leaves the
+note out ([all values](guide/lead-and-worker.md#cross-family-code-review)). Then run `/pr-check`, merge on GitHub yourself, or start the session with
 `CR_MERGE_GATE_OK=1`. An open finding holds the merge as before. In the Himmel repository
 itself the `codex` row needs its own review.
 

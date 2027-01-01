@@ -148,9 +148,9 @@ rc=0; out=$(gate_run codex-station "$codex_ok" 2>&1) || rc=$?
 echo "ok: N1 a Codex-enabled adopter keeps codex hard and required"
 
 reviewed() {
-  local target="$work/$1" role="$2" model="$3"
+  local target="$work/$1" role="$2" model="$3" writer="${4:-}"
   ( cd "$target" && unset HIMMEL_REPO && PATH="$saved_path" HOME="$work/$1-home" \
-      bash "$repo_root/scripts/handover/record-review.sh" "$role" feat/x "$HEAD40" "$model" >/dev/null ) \
+      bash "$repo_root/scripts/handover/record-review.sh" "$role" feat/x "$HEAD40" "$model" ${writer:+"$writer"} >/dev/null ) \
     || fail "recording the $role answer in $1 failed"
 }
 older() {
@@ -168,10 +168,11 @@ for name in claude-only codex-station; do
   older "$name"
   expect U1 0 "$name"
   says U1 "$NOTE $HEAD40"
+  says U1 '(missing: reader)'
   says U1 'run /pr-check on this branch'
   reviewed "$name" reader gpt-6.2-sol
   expect U2 0 "$name"
-  says U2 '(missing: judge)'
+  ! grepq "$out" -F "$NOTE" || fail "U2 ($name): a recorded code review is called missing: $out"
   reviewed "$name" judge 'claude-opus-5-6[1m]'
   expect U3 0 "$name"
   ! grepq "$out" -F "$NOTE" || fail "U3 ($name): a finished /pr-check is called missing: $out"
@@ -235,6 +236,56 @@ expect U8 2 codex-station
 says U8 'codex (hard) is not-yet-run'
 rmdir "$work/codex-station/scripts/handover/chief-kit"
 echo "ok: U8 a reviewer that the user requires, and the rule of himmel itself, stay as they are"
+choose() { git -C "$work/$1" config --local himmel.codeReview "$2"; }
+name=codex-station
+older "$name"
+choose "$name" off
+expect W1 0 "$name"
+! grepq "$out" -F "$NOTE" || fail "W1 ($name): a note although the review is switched off: $out"
+choose "$name" gpt-6.2-sol
+expect W1 0 "$name"
+says W1 "$NOTE $HEAD40"
+choose "$name" cross-family-only
+expect W2 2 "$name"
+says W2 'cross-family code review'
+says W2 'nobody has read it'
+says W2 'code-review.sh next'
+says W2 'git config --local himmel.codeReview cross-family'
+reviewed "$name" reader gpt-6.2-sol
+expect W3 2 "$name"
+says W3 'does not say which models wrote and read it'
+older "$name"
+reviewed "$name" reader claude-sonnet-5-6 claude-opus-5-6
+expect W4 2 "$name"
+says W4 'same family as the writer'
+reviewed "$name" reader gpt-6.2-sol claude-opus-5-6
+expect W5 0 "$name"
+choose "$name" 'two words'
+expect W6 2 "$name"
+says W6 'himmel.codeReview is neither'
+git -C "$work/$name" config --local --unset himmel.codeReview
+expect W7 0 "$name"
+echo "ok: W1-W7 $name: cross-family-only holds until another family has read the commit, every other value only notes"
+choose claude-only cross-family-only
+cp "$overlay" "$work/overlay-kept.json"
+printf '{"review":"no_code_review"}\n' > "$overlay"
+older claude-only
+expect W8 2 claude-only
+says W8 'nobody has read it'
+reviewed claude-only reader gpt-6.2-sol claude-opus-5-6
+expect W8 0 claude-only
+cp "$work/overlay-kept.json" "$overlay"
+git -C "$work/claude-only" config --local --unset himmel.codeReview
+echo "ok: W8 cross-family-only also holds where the reviewer list asks for no review"
+mv "$work/codex-station/scripts/handover/code-review.sh" "$work/code-review.kept"
+choose codex-station cross-family-only
+older codex-station
+expect W9 0 codex-station
+says W9 "$NOTE $HEAD40"
+mv "$work/code-review.kept" "$work/codex-station/scripts/handover/code-review.sh"
+git -C "$work/codex-station" config --local --unset himmel.codeReview
+echo "ok: W9 a project without the program gets the note"
+
 printf 'not a record\n' > "$work/codex-station/.git/cr-critic-scores.jsonl"
 expect U9 2 codex-station
 says U9 'cannot be read'
