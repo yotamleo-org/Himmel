@@ -93,11 +93,14 @@ list_window "$FROM_E" "$TO_E"
 mkdir -p "$STORE" || die "cannot create store $STORE"
 LOCK="$STORE/.ci-minutes.lock"; n=0
 # prim-ok: one short writer per store; a bounded mkdir wait beats with_lock's blocking file protocol here.
-until mkdir "$LOCK" 2>/dev/null; do
+until mkdir "$LOCK" 2>/dev/null && claim_file "$LOCK/owner"; do
+  if [ "$?" -eq 2 ]; then
+    rmdir "$LOCK" 2>/dev/null || true
+  fi
   n=$((n + 1)); [ "$n" -lt 600 ] || die "store locked: $LOCK (remove it if no run is active)"
   sleep 0.5
 done
-trap 'rmdir "$LOCK" 2>/dev/null; rm -rf "$WORK"' EXIT
+trap 'rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null; rm -rf "$WORK"' EXIT
 store_batch() {
   [ -s "$WORK/batch.jsonl" ] || return 0
   # shellcheck disable=SC2016  # jq's own $vars
