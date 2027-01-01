@@ -372,6 +372,7 @@ fleet_env() { HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W
 KERNEL_BOOT_ID=/proc/sys/kernel/random/boot_id
 runtime_boot_id() { PYTHONPATH="$HERE/../../lib" python3 -B -c 'import fleet_runtime; print(fleet_runtime.boot_id())'; }
 fixture_boot_id() { if [ -r "$KERNEL_BOOT_ID" ]; then cat "$KERNEL_BOOT_ID"; else runtime_boot_id; fi; }
+compare_boot_id() { check "boot ID: fleet_runtime gives the kernel's" "$(runtime_boot_id)" "$(cat "$KERNEL_BOOT_ID" 2>/dev/null || echo "no kernel boot ID file")"; }
 mk_launched_attempt() {
     local boot; boot="$(fixture_boot_id)" && [ -n "$boot" ] || { echo "FAIL - launched attempt fixture: no boot ID"; exit 1; }
     rm -f "$W/chief.fleet.json" "$W/fleet-control.json"; rm -rf "${W:?}/home" "${W:?}/slots"; mkdir -p "$W/home"
@@ -387,7 +388,9 @@ for lookup in "return 1" "return 0"; do
     check "boot ID fixture ($lookup, no output): stops the test" "$rc" "1"
     check "boot ID fixture ($lookup, no output): says why" "$out" "FAIL - launched attempt fixture: no boot ID"
 done
-lonly check "boot ID: fleet_runtime gives the kernel's" "$(runtime_boot_id)" "$(fixture_boot_id)"
+out=$(KERNEL_BOOT_ID="$W/no-boot-id"; runtime_boot_id() { echo constant; }; compare_boot_id)
+check "boot ID: without the kernel's file the comparison fails" "$out" "FAIL - boot ID: fleet_runtime gives the kernel's: [constant]!=[no kernel boot ID file]"
+lonly compare_boot_id "boot ID: fleet_runtime gives the kernel's"
 mkdoc "- 10:00 WRAPPED - done"
 mk_launched_attempt
 check "settle-closed: fixture holds a launched attempt" "$(jq -r '.attempts.one.phase' "$W/fleet-control.json")" "launched"
