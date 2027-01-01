@@ -164,13 +164,16 @@ if command -v jq >/dev/null 2>&1; then
     check "the uninstall verdict reports a deleted Claude config" adopter 'o="$(verdict unused)" && grep -qF ".claude.json" <<<"$o"'
     mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness" "$TMP/oldhead/scripts/install" "$TMP/nowriter/scripts/install"
     echo '{"items":[]}' >"$TMP/oldhead/scripts/install/manifest.json"
-    cp "$REPO_ROOT/scripts/install/manifest.json" "$TMP/nowriter/scripts/install/"
+    jq -c . "$REPO_ROOT/scripts/install/manifest.json" >"$TMP/nowriter/scripts/install/manifest.json"
     echo '{"env":{"A":"1"}}' >"$TMP/sk/.t3-harness/seed-settings.json"
     echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare ignores empty claude-CLI containers" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
     echo '{"env":{"A":"1"}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare flags a session history period that the uninstall removed" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
     check "settings compare expects no number from a head whose install list does not name it" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; KEPT="$(kept_after "$2")"; seed_settings_kept' _ "$LIFE" "$TMP/oldhead"
+    check "an install list that cannot be read is a setup failure" inlib '
+        VERIFY_HOME="$1"; BE=macos-tart; seed_adopter() { :; }; stage_tree() { echo staged >"$VERIFY_HOME/staged"; }
+        run_path fresh abc abc "$1/no-tree" y >/dev/null 2>&1; [ $? -eq 4 ] && [ ! -e "$VERIFY_HOME/staged" ]' "$TMP/setup"
     check "a head that lists the number and lost its writer is still expected to leave it" test "$(inlib 'kept_after "$1"' "$TMP/nowriter")" = '{cleanupPeriodDays: 180}'
     echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare still flags a leftover plugin entry" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
