@@ -51,6 +51,12 @@ In every project, the removed files now show up as uncommitted changes. Review t
 The full list of what the uninstall touches is in
 [the reference](updating.md#undo-the-install).
 
+## Only one project
+
+No command removes himmel completely from a single project. `himmelctl projects remove <path>`
+only switches off Claude Code's checks there; the Git hooks, the copied files and the checks of
+Codex stay. Do not run it before a full uninstall: the uninstall then stops before its last step.
+
 ## If the uninstall stops
 
 | What you see | What to do |
