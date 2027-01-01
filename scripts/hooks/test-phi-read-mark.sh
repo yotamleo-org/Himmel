@@ -169,8 +169,7 @@ run "$HOOK" "$(post sRslash Bash "$(bash_in "cat ~//priv*/note.md")")"
 expect_mark sRslash "a wildcard after ~// is looked up under the home folder"
 run "$HOOK" "$(post sRneg Bash "$(bash_in "cat README.md scripts/new.sh && git status; echo a/b *.md \$((2*3))")")"
 expect_none sRneg "relative paths of himmel files only are not marked"
-words=$(seq 1 400 | paste -sd ' ' -)
-case "$words" in "1 2 3 "*" 399 400") pass "the 400 words are on one line" ;; *) fail "the 400 words are on one line" "$words" ;; esac
+words=$(echo {1..400})
 run "$HOOK" "$(post sRmany Bash "$(bash_in "echo $words")")"
 expect_none sRmany "400 words that name no file are not marked"
 
