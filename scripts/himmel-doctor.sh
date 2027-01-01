@@ -46,6 +46,10 @@ check_c144_cgroup_thrash_and_semaphore() { cgroup_check_thrash_and_semaphore; }
 # shellcheck source=lib/doctor-history-checks.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/doctor-history-checks.sh"
+# shellcheck source=lib/doctor-go-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-go-checks.sh"
+check_c157_go_answers() { go_check_answers; }
 check_c149_history_copy_schedule() { history_check_copy_schedule; }
 check_c156_history_retention() { history_check_retention; }
 # shellcheck source=lib/load-dotenv.sh
@@ -6543,6 +6547,7 @@ run_check C153 statechart_check_models
 run_check C154 check_c154_t3_entries
 run_check C155 check_c155_programs
 run_check C156 check_c156_history_retention
+run_check C157 check_c157_go_answers
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
