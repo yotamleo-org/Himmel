@@ -241,6 +241,18 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall
 ```
 
+**Only one project?** Add `--scope project`, in that project's folder:
+
+```bash
+node ~/himmel/scripts/himmelctl/bin.js uninstall --scope project --dry-run
+node ~/himmel/scripts/himmelctl/bin.js uninstall --scope project
+```
+
+It takes out this project's git hooks (your own come back), himmel's settings
+and the files himmel copied in. Your other projects, the `himmelctl` command
+and everything else on the computer stay. At the end it names the projects
+that still have himmel. Commit the result.
+
 **Undo first, then delete the download:** the uninstaller lives in it. The
 install also keeps a copy in `~/.himmel/uninstall/`, so undo still works if
 the download is already gone. Run the copy from the same project folder:

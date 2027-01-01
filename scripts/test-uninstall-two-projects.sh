@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: an uninstall in one project is not halted by another project's install.
+# Promise: an uninstall in one project is not halted by another project's install, and with --project it touches that project only.
 set -u
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
@@ -147,10 +147,51 @@ STUB
   echo DONE
 }
 
-for c in a b c d; do "case_$c" > "$TMP/$c.out" 2>&1 & done
+files_of() { ( cd "$1" && find . -type f ! -path './.git/objects/*' ! -path './.git/logs/*' ! -path './.git/index' "${@:2}" -exec cksum {} + | sort -k3 ); }
+
+case_e() {
+  new_case
+  files_of "$A" > "$X/a.before"
+  if install_into "$A" && install_into "$B"; then
+    shared="$A/.claude/settings.local.json"
+    [ -f "$shared" ] || printf '{}\n' > "$shared"
+    jq '.extraKnownMarketplaces = {"himmel-test": {"source": {"source": "directory", "path": "/x"}}, "mine": {"source": {"source": "github", "repo": "me/mine"}}}' "$shared" > "$X/s" && mv "$X/s" "$shared"
+    ( . "$R/scripts/lib/provenance.sh" && prov_begin --writer install-plugins.sh --target "$A" -- && prov_record register marketplace "$shared" --unit himmel-test \
+        --scope project --class code --row marketplaces --writer install-plugins.sh --field 'cli_scope="local"' --field preexisted=false && prov_end ok ) >/dev/null 2>&1 || bad "e: no row for the plugin source"
+    files_of "$B" > "$X/b.installed"
+    files_of "$X/home" ! -path "./proj/*" ! -path "./proj-b/*" ! -path './.himmel/provenance*' ! -path '*/locks/*' > "$X/home.installed"
+    un_rc=0
+    ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --dry-run </dev/null ) > "$X/dry.out" 2>&1 || un_rc=$?
+    if [ "$un_rc" -eq 0 ]; then ok "e: the preview completes"; else bad "e: preview rc $un_rc: $(tail -n 5 "$X/dry.out")"; fi
+    if [ -f "$A/scripts/check-ci.sh" ]; then ok "e: the preview removes nothing"; else bad "e: the preview removed a file"; fi
+    un_rc=0
+    ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
+    if [ "$un_rc" -eq 0 ] && grep -q '^Done: himmel is out of this project' "$X/un.out"; then ok "e: one project is taken out"
+    else bad "e: rc $un_rc: $(tail -n 8 "$X/un.out")"; fi
+    gone "e: its copied files are gone" "$A/scripts/check-ci.sh"
+    unwired "e: its settings are unwired" "$A/.claude/settings.json"
+    if jq -e '.extraKnownMarketplaces == {"mine": {"source": {"source": "github", "repo": "me/mine"}}}' "$shared" >/dev/null 2>&1; then ok "e: only himmel's plugin source left its settings"
+    else bad "e: plugin sources: $(cat "$shared" 2>&1)"; fi
+    files_of "$B" > "$X/b.after"
+    same "e: the other project has the same files" "$X/b.installed" "$X/b.after"
+    files_of "$X/home" ! -path "./proj/*" ! -path "./proj-b/*" ! -path './.himmel/provenance*' ! -path '*/locks/*' > "$X/home.after"
+    same "e: the home folder has the same files" "$X/home.installed" "$X/home.after"
+    if grep -qE 'manifest class|telegram|NEVER' "$X/un.out"; then bad "e: the output speaks of parts that stay: $(grep -E 'manifest class|telegram|NEVER' "$X/un.out" | head -n 3)"
+    else ok "e: the output speaks of this project only"; fi
+    uninstall_from "$B"
+    complete "e: the whole uninstall still completes from the other project"
+    gone "e: and takes its files out" "$B/scripts/check-ci.sh"
+  fi
+  un_rc=0
+  ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --purge-state --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
+  if [ "$un_rc" -eq 2 ]; then ok "e: one project and the operator's state together are refused"; else bad "e: --project --purge-state rc $un_rc"; fi
+  echo DONE
+}
+
+for c in a b c d e; do "case_$c" > "$TMP/$c.out" 2>&1 & done
 wait
 failed=0
-for c in a b c d; do
+for c in a b c d e; do
   cat "$TMP/$c.out"
   grep -qx DONE "$TMP/$c.out" || { bad "$c: the case did not reach its end"; failed=$((failed + 1)); }
   failed=$((failed + $(grep -c '^FAIL ' "$TMP/$c.out")))

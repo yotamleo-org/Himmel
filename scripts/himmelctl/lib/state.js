@@ -269,6 +269,17 @@ function removeTarget(dir) {
   });
 }
 
+function forgetProject(dir) {
+  const key = givenKey(dir);
+  return withStateLock(() => {
+    const state = load();
+    if (state.given) delete state.given[key];
+    if (state.targets) delete state.targets[key];
+    writeState(state);
+    return Object.keys(state.given || {}).sort();
+  });
+}
+
 function userRecords(id) {
   const user = (load().targets || {}).user;
   const entry = user && user.items && user.items[id];
@@ -382,6 +393,7 @@ function cli(argv) {
 }
 
 module.exports = {
+  forgetProject,
   load, save, targetKeyForScope, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
   itemMembership, hasDeliberateOverride, recordedProfileCategory, recordedDesired, additiveReconcile, dropRetiredItems,
   addTarget, removeTarget, listTargets, deleteTarget, userRecords, isMigratedOff, hasMigratedOff, carryMigratedOff, restoreTarget,

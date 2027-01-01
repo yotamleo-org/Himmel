@@ -94,8 +94,10 @@ commands:
                           move this station from user-scope wiring to given
                           projects; --remove and --undo are operator-only
   install                install himmel into this project or your user scope
-  uninstall [--dry-run|-n] [--yes] [--purge-state]
+  uninstall [--dry-run|-n] [--yes] [--scope project | --purge-state]
                           offboard himmel from this machine (thin wrapper)
+                          --scope project takes it out of the current project
+                          only: other projects and himmel itself stay;
                           --dry-run lists every path, plugin, hook and settings
                           key it would remove and touches nothing;
                           default removes himmel's CODE only — operator STATE
@@ -368,7 +370,7 @@ options:
 
 const ALLOWED_OPTIONS = {
   install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withoutSearch', 'askAll'],
-  uninstall: ['dryRun', 'yes', 'purgeState'],
+  uninstall: ['dryRun', 'yes', 'purgeState', 'scope'],
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
@@ -3557,7 +3559,33 @@ function operatorStateBanner(purgeState) {
   })];
 }
 
+async function cmdUninstallProject(args) {
+  if (args.scope !== 'project' || args.purgeState) {
+    console.error('himmelctl: uninstall takes --scope project alone; without --scope it takes himmel off this computer.');
+    return 2;
+  }
+  if (projectTargetIsHimmelCheckout()) {
+    console.error('himmelctl: this is the himmel checkout, not a project: go to the project first (cd <your-project>).');
+    return 2;
+  }
+  const dir = projectTargetDir();
+  const header = () => {
+    console.log(`himmelctl: this takes himmel out of one project: ${dir}`);
+    console.log('  Your other projects and himmel itself stay. Your own files and settings stay.');
+  };
+  const afterRun = (rc) => {
+    if (rc !== 0) return;
+    const left = stateLib.forgetProject(dir);
+    console.log(left.length > 0
+      ? `himmelctl: himmel is out of ${dir}. It is still in: ${left.join(', ')}`
+      : `himmelctl: himmel is out of ${dir}, and no other project is on its list. To take it off this computer too: himmelctl uninstall`);
+    console.log('  Commit the result in this project.');
+  };
+  return uninstallWrapperLib.runUninstallWrapper(args, { bashPath: resolveBash(), repoRoot: repoRoot(), header, afterRun });
+}
+
 async function cmdUninstall(args) {
+  if (args.scope) return cmdUninstallProject(args);
   let offboard = null;
   const header = (purgeState) => {
     console.log('himmelctl: this will offboard himmel from this machine —');

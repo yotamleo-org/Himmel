@@ -405,4 +405,25 @@ for _mode in --dry-run --yes; do
 done
 echo "ok: caseJ real uninstall of an old install, dry and wet: the retired tool is not named and its folder is byte-identical"
 
+hK="$work/hK"; fixtureK="$work/caseK-fixture"; build_fixture "$fixtureK"
+mkdir -p "$hK/.himmelctl-cache" "$hK/one" "$hK/two" "$hK/bin"
+git init -q "$hK/one"; git init -q "$hK/two"
+oneK=$(cd "$hK/one" && pwd -P); twoK=$(cd "$hK/two" && pwd -P)
+jq -n --arg one "$oneK" --arg two "$twoK" '{schemaVersion:1,harness:"claude",targets:{($one):{items:{}},($two):{items:{}}},given:{($one):{},($two):{}}}' > "$hK/.himmelctl-cache/state.json"
+printf 'launcher\n' > "$hK/bin/himmelctl"
+runK() {
+  ( cd "$1" && shift && PATH="$cB" HOME="$hK" HIMMELCTL_BIN_DIR="$hK/bin" HIMMELCTL_CACHE_DIR="$hK/.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hK/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+    HIMMELCTL_REPO_ROOT="$fixtureK" "$node_bin" "$wizard" uninstall "$@" </dev/null 2>&1 )
+}
+outK=$(runK "$hK/one" --scope project --yes) || fail "caseK: taking one project out should exit 0: $outK"
+grep -qF -- '--yes --project' "$fixtureK/uninstall-calls.log" || fail "caseK: uninstall.sh should get --project: $(cat "$fixtureK/uninstall-calls.log")"
+grepq "$outK" -F "It is still in: $twoK" || fail "caseK: the other project should be named: $outK"
+jq -e --arg one "$oneK" --arg two "$twoK" '(.given | keys) == [$two] and (.targets | has($one) | not)' "$hK/.himmelctl-cache/state.json" >/dev/null || fail "caseK: the project should leave the list: $(cat "$hK/.himmelctl-cache/state.json")"
+[ -f "$hK/bin/himmelctl" ] || fail "caseK: the launcher should stay"
+outK=$(runK "$hK/two" --scope project --yes) || fail "caseK: the last project should exit 0: $outK"
+grepq "$outK" -F 'no other project is on its list' || fail "caseK: the last project should be told how to go on: $outK"
+if outK=$(runK "$hK/two" --scope user --yes); then fail "caseK: --scope user should be refused: $outK"; fi
+if outK=$(runK "$hK/two" --scope project --purge-state --yes); then fail "caseK: --scope project --purge-state should be refused: $outK"; fi
+echo "ok: caseK uninstall --scope project takes one project out, keeps the launcher and names the projects that stay"
+
 echo "PASS"

@@ -308,6 +308,8 @@ m_path() {
   printf '%s\n' "$_p"
 }
 
+say_machine() { [ "$ONLY_PROJECT" -eq 1 ] || echo "$@"; }
+
 m_applies() {
   case "${M_ID[$1]}" in aur-package|hermes-guard) [ -e "$(m_path "$1")" ] || return 1 ;; esac
   return 0
@@ -1435,6 +1437,7 @@ fi
 
 echo "==> himmel uninstall (offboard)"
 echo ""
+print_plan() {
 echo "This will:"
 if class_removes "$_ix_bproc"; then
   echo "  1. stop the telegram bun bridge (if running)"
@@ -1583,6 +1586,15 @@ if ! state_removed; then
   echo "  (operator state is KEPT by default; --purge-state also removes the KEEP rows tagged state, and may ask about the qmd search tool)"
 fi
 echo ""
+}
+if [ "$ONLY_PROJECT" -eq 1 ]; then
+  echo "This takes himmel out of one project: $PWD"
+  echo "  its git hooks (your own are put back), its settings, its plugins at project scope and the scripts himmel copied in"
+  echo "  Every other project and himmel on this computer stay as they are."
+  echo ""
+else
+  print_plan
+fi
 
 _TTY_FD8=0
 if [ -t 0 ] && [ -t 1 ]; then exec 8<&0; _TTY_FD8=1; fi
@@ -2008,13 +2020,13 @@ stop_bridge_supervisor_directly() {
   return 0
 }
 
-echo "[1/8] Stopping telegram bridge..."
+say_machine "[1/8] Stopping telegram bridge..."
 class_removes "$_ix_bproc" && class_removes "$_ix_bagent" && ledger_teardown_bridge_agent
 if [ "$LEDGER_OK" -eq 1 ] && class_removes "$_ix_bproc"; then
   ledger_teardown_bridge_unit
 fi
 if ! class_removes "$_ix_bproc"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_bproc]}): bridge left running."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_bproc]}): bridge left running."
   if [ -f "$BRIDGE_ROOT/supervisor.pid" ] \
       && { class_removes "$_ix_channel" || class_removes "$_ix_bridge"; }; then
     echo "  ERROR: the bridge is kept running (manifest class ${M_CLASS[$_ix_bproc]}) but its state would be removed:" >&2
@@ -2050,7 +2062,7 @@ else
 fi
 echo ""
 
-echo "[2/8] Removing telegram pairing + bridge state..."
+say_machine "[2/8] Removing telegram pairing + bridge state..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  SKIPPED: step 1 could not stop the bridge — halted after an earlier failure"
   STEPS_INCOMPLETE+=("[2/8] telegram pairing + bridge state: skipped — halted after an earlier failure")
@@ -2058,7 +2070,7 @@ elif ! class_removes "$_ix_channel" && ! class_removes "$_ix_bridge"; then
   if [ "$KEEP_TELEGRAM_STATE" -eq 1 ]; then
     echo "  kept (--keep-telegram-state)."
   elif state_removed; then
-    echo "  kept (manifest class keep): $CHANNEL_DIR, $BRIDGE_ROOT"
+    say_machine "  kept (manifest class keep): $CHANNEL_DIR, $BRIDGE_ROOT"
   else
     echo "  kept (operator state; pass --purge-state to remove): $CHANNEL_DIR, $BRIDGE_ROOT"
   fi
@@ -2071,7 +2083,7 @@ else
       continue
     fi
     if ! class_removes "$_ix_dir"; then
-      echo "  kept (manifest class ${M_CLASS[$_ix_dir]}): $_dir"
+      say_machine "  kept (manifest class ${M_CLASS[$_ix_dir]}): $_dir"
       continue
     fi
     if suspicious_rm_path "$_dir"; then
@@ -2110,14 +2122,14 @@ else
 fi
 echo ""
 
-echo "[3/8] Removing scheduled jobs (HIMMEL-Resume-*)..."
+say_machine "[3/8] Removing scheduled jobs (HIMMEL-Resume-*)..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
   STEPS_INCOMPLETE+=("[3/8] scheduled jobs: skipped — halted after an earlier failure")
 elif [ "$SKIP_TASKS" -eq 1 ]; then
   echo "  kept (--skip-tasks)."
 elif ! class_removes "$_ix_jobs"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_jobs]})."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_jobs]})."
 else
   _found=0
   _query_failed=0
@@ -2274,7 +2286,7 @@ for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap
     continue
   fi
   if ! class_removes "$_ix_cad"; then
-    echo "  kept (manifest class ${M_CLASS[$_ix_cad]}): $_cad_dir"
+    say_machine "  kept (manifest class ${M_CLASS[$_ix_cad]}): $_cad_dir"
     continue
   fi
   if suspicious_rm_path "$_cad_dir"; then
@@ -2321,7 +2333,7 @@ if [ "$LEDGER_OK" -eq 1 ] && [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] &&
   fi
 fi
 if [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] && { class_removes "$_ix_plug" || class_removes "$_ix_mkt"; }; then
-  if [ "$DRY_RUN" -eq 1 ]; then
+  if [ "$DRY_RUN" -eq 1 ] || [ "$ONLY_PROJECT" -eq 1 ]; then
     if _scope_map=$(mktemp "${TMPDIR:-/tmp}/himmel-uninstall-scope-map.XXXXXX"); then
       trap 'prov_read_cleanup; rm -f "${_scope_map:-}" "${_ledger_owned:-}"' EXIT
       if [ -d "$HIMMEL_CACHE_DIR" ] && [ ! -L "$HIMMEL_CACHE_DIR" ] &&
@@ -2370,7 +2382,7 @@ if [ "$HALTED" -eq 1 ]; then
 elif [ "$SKIP_PLUGINS" -eq 1 ]; then
   echo "  kept (--skip-plugins)."
 elif ! class_removes "$_ix_plug"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_plug]})."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_plug]})."
 elif ! _claude_bin=$(resolve_tool claude); then
   report_unresolved "[4/8] Claude plugins" claude --skip-plugins
 elif [ "$LEDGER_OK" -ne 1 ]; then
@@ -2405,7 +2417,7 @@ else
   if { _kept_plugins=$(PATH="$(dirname "$_claude_bin"):$PATH" \
       bash "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" "${_plug_args[@]}" --report-kept 3>&1 >&4 4>&-); } 4>&1; then
     _plug_outcome="removed"; _plug_reason="ours"
-    if [ -n "$_kept_plugins" ] && [ "$_kept_plugins" != '[]' ]; then
+    if [ "$ONLY_PROJECT" -eq 0 ] && [ -n "$_kept_plugins" ] && [ "$_kept_plugins" != '[]' ]; then
       _shared_enables=$(jq -Rnc '
         [inputs | fromjson? | objects
          | select(.writer == "install-plugins.sh" and .scope == "project" and .iid and (.path | type == "string"))
@@ -2468,7 +2480,7 @@ if [ "$HALTED" -eq 1 ]; then
 elif [ "$SKIP_HOOKS" -eq 1 ]; then
   echo "  kept (--skip-hooks)."
 elif ! class_removes "$_ix_ghooks"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_ghooks]})."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_ghooks]})."
 elif command -v git >/dev/null 2>&1 && ! _hooks_git_probe=$(env LC_ALL=C git -C "$HOOKS_REPO_ROOT" rev-parse --is-inside-work-tree 2>&1); then
   if _hooks_probe_dir="$(CDPATH='' cd -- "$HOOKS_REPO_ROOT" 2>/dev/null && pwd -P)" && [ -n "$_hooks_probe_dir" ]; then
     _hooks_found_git=0
@@ -2767,6 +2779,27 @@ unwire_local_settings() {
   unwire_settings "$local_f"
 }
 
+drop_project_marketplaces() {
+  local u name path
+  while IFS= read -r u; do
+    [ -n "$u" ] && [ "$HALTED" -eq 0 ] || continue
+    name=$(jq -r '.unit' <<< "$u"); path=$(jq -r '.path' <<< "$u")
+    jq -e --arg n "$name" '.extraKnownMarketplaces | objects | has($n)' "$path" >/dev/null 2>&1 || continue
+    if ! rh_helper_ok "project marketplace entry" "$path"; then
+      fail_step "[7/8] Claude marketplaces: skipped $path, it fails the real-home check"
+    elif [ "$DRY_RUN" -eq 1 ]; then
+      echo "DRY: would remove the plugin source $name from $path"
+    elif jq --arg n "$name" 'del(.extraKnownMarketplaces[$n])' "$path" | _provread_atomic_write "$path"; then
+      echo "  removed the plugin source $name from $path"
+      prov_read_outcome removed "$u" ours
+    else
+      fail_step "[7/8] Claude marketplaces: could not remove $name from $path"
+    fi
+  done <<EOF
+$(prov_read_units --kind marketplace | jq -c 'select(.ours == true)')
+EOF
+}
+
 drop_created_local_settings() {
   local u path
   while IFS= read -r u; do
@@ -2888,7 +2921,7 @@ unwire_user_files() {
         fi ;;
     esac
     if ! class_removes "$_ix"; then
-      echo "  kept (manifest class ${M_CLASS[$_ix]}): $_p"
+      say_machine "  kept (manifest class ${M_CLASS[$_ix]}): $_p"
       continue
     fi
     if [ "$_ix" = "$_ix_hud" ]; then
@@ -3075,7 +3108,7 @@ elif [ "$SKIP_SETTINGS" -eq 1 ]; then
   echo "  kept (--skip-settings)."
 else
   if ! class_removes "$_ix_settings"; then
-    echo "  kept (manifest class ${M_CLASS[$_ix_settings]}): $_user_settings"
+    say_machine "  kept (manifest class ${M_CLASS[$_ix_settings]}): $_user_settings"
   elif [ -f "$_user_settings" ]; then
     unwire_settings "$_user_settings"
   else
@@ -3097,7 +3130,7 @@ else
   if [ "$HALTED" -eq 1 ]; then
     echo "  project settings: skipped (halted after an earlier failure)"
   elif ! class_removes "$_ix_pset"; then
-    echo "  project settings: kept (manifest class ${M_CLASS[$_ix_pset]}): $_project_settings"
+    say_machine "  project settings: kept (manifest class ${M_CLASS[$_ix_pset]}): $_project_settings"
   elif [ ! -e "$_project_settings" ] && [ ! -L "$_project_settings" ]; then
     echo "  project settings: none found"
   else
@@ -3173,7 +3206,9 @@ if [ "$HALTED" -eq 1 ]; then
 elif [ "$SKIP_PLUGINS" -eq 1 ]; then
   echo "  kept (--skip-plugins)."
 elif ! class_removes "$_ix_mkt"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_mkt]})."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_mkt]})."
+elif [ "$ONLY_PROJECT" -eq 1 ]; then
+  drop_project_marketplaces
 elif ! _claude_bin=$(resolve_tool claude); then
   report_unresolved "[7/8] Claude marketplaces" claude --skip-plugins
 elif [ "$LEDGER_OK" -ne 1 ]; then
@@ -3272,12 +3307,12 @@ $(prov_read_units --kind json-key | jq -c 'select(.unit == "/enabledPlugins" or 
 EOF
 fi
 
-echo "[8/8] Removing himmelctl cache + state ($HIMMEL_CACHE_DIR)..."
+say_machine "[8/8] Removing himmelctl cache + state ($HIMMEL_CACHE_DIR)..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
   STEPS_INCOMPLETE+=("[8/8] himmelctl cache: skipped — halted after an earlier failure")
 elif ! class_removes "$_ix_cache"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_cache]}): $HIMMEL_CACHE_DIR"
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_cache]}): $HIMMEL_CACHE_DIR"
 elif suspicious_rm_path "$HIMMEL_CACHE_DIR"; then
   echo "  ERROR: refusing to remove suspicious path: '$HIMMEL_CACHE_DIR'" >&2
   fail_step "[8/8] himmelctl cache: refused a suspicious HIMMELCTL_CACHE_DIR ('$HIMMEL_CACHE_DIR')"
@@ -3314,7 +3349,7 @@ fi
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] observability registry: skipped — halted after an earlier failure")
 elif ! class_removes "$_ix_obs"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_obs]}): $OBSERVABILITY_REGISTRY"
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_obs]}): $OBSERVABILITY_REGISTRY"
 elif suspicious_rm_path "$(dirname -- "$OBSERVABILITY_REGISTRY")"; then
   echo "  ERROR: refusing to remove suspicious path: '$OBSERVABILITY_REGISTRY'" >&2
   fail_step "[8/8] observability registry: refused a suspicious HIMMEL_OBSERVABILITY_CONFIG ('$OBSERVABILITY_REGISTRY')"
@@ -3356,7 +3391,7 @@ remove_command_shim() {
   if [ "$HALTED" -eq 1 ]; then
     STEPS_INCOMPLETE+=("[8/8] command shim $_name: skipped — halted after an earlier failure")
   elif ! class_removes "$_row"; then
-    echo "  kept (manifest class ${M_CLASS[$_row]}): $_f"
+    say_machine "  kept (manifest class ${M_CLASS[$_row]}): $_f"
   elif [ ! -e "$_f" ] && [ ! -L "$_f" ]; then
     echo "  absent, skipping: $_f"
   elif [ -L "$_f" ]; then
@@ -3418,7 +3453,7 @@ remove_qmd_boot_unit() {
   if [ "$HALTED" -eq 1 ]; then
     STEPS_INCOMPLETE+=("[8/8] qmd boot unit: skipped — halted after an earlier failure")
   elif ! class_removes "$_ix_qmdunit"; then
-    echo "  kept (manifest class ${M_CLASS[$_ix_qmdunit]}): $_u"
+    say_machine "  kept (manifest class ${M_CLASS[$_ix_qmdunit]}): $_u"
   elif [ ! -e "$_u" ] && [ ! -L "$_u" ]; then
     echo "  absent, skipping: $_u"
   elif target_has_symlinked_component_below_home "$_u"; then
@@ -3445,7 +3480,7 @@ for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   if [ "$HALTED" -eq 1 ]; then
     STEPS_INCOMPLETE+=("[8/8] config file ${M_ID[$_ix]}: skipped — halted after an earlier failure")
   elif ! class_removes "$_ix"; then
-    echo "  kept (manifest class ${M_CLASS[$_ix]}): $_cf"
+    say_machine "  kept (manifest class ${M_CLASS[$_ix]}): $_cf"
   elif suspicious_rm_path "$(dirname -- "$_cf")"; then
     echo "  ERROR: refusing to remove suspicious path: '$_cf'" >&2
     fail_step "[8/8] config file ${M_ID[$_ix]}: refused a suspicious path ('$_cf')"
@@ -3479,7 +3514,7 @@ done
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] config audit backups: skipped — halted after an earlier failure")
 elif ! class_removes "$_ix_ca_backups"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_ca_backups]}): $_cab"
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_ca_backups]}): $_cab"
 elif suspicious_rm_path "$_cab"; then
   echo "  ERROR: refusing to remove suspicious path: '$_cab'" >&2
   fail_step "[8/8] config audit backups: refused a suspicious path ('$_cab')"
@@ -4284,6 +4319,11 @@ if [ "$DRY_RUN" -eq 0 ]; then
     for _step in "${STEPS_INCOMPLETE[@]}"; do echo "  - $_step" >&2; done
     exit 2
   fi
+fi
+
+if [ "$ONLY_PROJECT" -eq 1 ]; then
+  echo "Done: himmel is out of this project."
+  exit 0
 fi
 
 echo "Uninstall complete."
