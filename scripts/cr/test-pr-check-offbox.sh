@@ -1339,6 +1339,10 @@ case_raw_kept() {
         again
         check "raw-kept: an error before the cut $n is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
     done
+    printf '{"error":"cut o' >"$STUB/boat.prints" && printf '0 1 %s\\ncleaning up\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: a cut error is shown, not the error output" no_result "the run ended with exit 1" 'its last line: {"error":"cut o'
+    echo "0 1 $started" >"$STUB/boat.does"
     printf '{"stdout":"cut o' >"$STUB/boat.prints"
     again
     check "raw-kept: a cut answer says nothing" no_result "the run ended with exit 1" "$none"
@@ -1386,35 +1390,6 @@ case_raw_kept() {
     check "raw-kept: an interrupted run: exit 143" rc_is 143
     check "raw-kept: an interrupted run is kept" test "$(cat "$lost/$(kept_raw)/stdout")" = "so far"$'\n'"last words"
     check "raw-kept: an interrupted run names its folder" test "$(tail -n 1 "$CASE/err")" = "OFFBOX the run on bx_1 has no result, its output is kept in ~/.himmel/state/offbox-lost/$(kept_raw)"
-    swap "$CLIENT" '"$1") || return 1' '"$1") || return 1; [ -e "$home/stub/saves" ] || { : >"$home/stub/saves"; . "$home/stub/at-save" || return 1; }'
-    echo 'sleep 3' >"$STUB/at-save"
-    publish "$CASE_NAME"
-    echo "0 1 $started" >"$STUB/boat.does" && echo whole >"$STUB/boat.prints"
-    stopped_at "$STUB/saves"
-    check "raw-kept: stopped while it saves: exit 143" rc_is 143
-    check "raw-kept: stopped while it saves: one folder" one_folder '[0-9TZ]+-bx_9-[0-9]+'
-    check "raw-kept: stopped while it saves: the output is whole" cmp "$STUB/boat.prints" "$lost/$(kept_raw)/stdout"
-    check "raw-kept: stopped while it saves: the error output is there" grep -qx "boat-pool: $started" "$lost/$(kept_raw)/stderr"
-    rm "$STUB/boat.prints"
-    rm -rf "$lost"
-    for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
-    echo false >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
-    ask boat
-    check "raw-kept: a save that fails is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
-    check "raw-kept: a save that fails deletes no other run" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 1)" = "25 20260110T000000Z-bx_old-1"
-    echo 'mkdir "$home/.himmel/state/offbox-lost/20990101T000000Z-bx_other-1"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
-    ask boat
-    check "raw-kept: another client saves at the same time: 20 stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | tail -n 1)" = "20 20990101T000000Z-bx_other-1"
-    true &
-    n=$!
-    wait "$n"
-    rm -rf "$lost" && mkdir -p "$lost/.20250101T000000Z-bx_ended-$n"
-    for n in $(seq 10 34); do mkdir "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
-    printf '%s\n' 'ls "$home/.himmel/state/offbox-lost" >"$home/stub/seen"' 'at="$home/.himmel/state/offbox-lost/.20250101T000000Z-bx_live-'"$$"'"' 'mkdir "$at" && echo one >"$at/stdout" && echo two >"$at/stderr"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
-    ask boat
-    check "raw-kept: a save has no name yet while it is written" test "$(wc -l <"$STUB/seen" | tr -d ' ') $(tail -n 1 "$STUB/seen")" = "25 20260134T000000Z-bx_old-1"
-    check "raw-kept: another client's unfinished save stays whole" test "$(cat "$lost/.20250101T000000Z-bx_live-$$"/std*)" = one$'\n'two
-    check "raw-kept: an unfinished save of an ended client goes, and 20 stay" test "$(kept_raw | grep -c bx_ended) $(kept_raw | grep -vc '^[.]')" = "0 20"
     rm -rf "$lost"
     for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
     mkdir "$lost/20260101T000000Z-notes" "$lost/20260101T000000Z-notes-1-copy" && : >"$lost/20260102T000000Z-bx_old-1"
@@ -1436,18 +1411,58 @@ case_raw_kept() {
     rm "$lost" && mkdir "$CASE/elsewhere" && ln -s "$CASE/elsewhere" "$lost" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: nothing is kept behind a link" test -z "$(ls -A "$CASE/elsewhere")"
-    swap "$CLIENT" 'name="$unsaved-$id-$$"' 'name="20260101T000000Z-$id-1"'
+}
+case_raw_kept_patched() {
+    local lost="$CASE/home/.himmel/state/offbox-lost" started='started bx_9 (slot s9)' none='no line of it says why' n taken
+    stand_in_pools
+    left_out_on
+    jobs_are ok
+    swap "$CLIENT" '"$1") || return 1' '"$1") || return 1; [ -e "$home/stub/saves" ] || { : >"$home/stub/saves"; . "$home/stub/at-save" || return 1; }'
+    swap "$CLIENT" 'mkdir -m 700 "$part"' 'mkdir -m 700 "$part" && { [ -e "$home/stub/makes" ] || { : >"$home/stub/makes"; sleep 3; }; }'
+    swap "$CLIENT" 'part="$lost/.$name"' 'part="$lost/.$name"; [ ! -e "$home/stub/at-name" ] || . "$home/stub/at-name"'
     publish "$CASE_NAME"
-    rm "$lost" && mkdir "$lost" && echo mine >"$lost/20260101T000000Z-bx_9-1" && : >"$STUB/boat.calls"
+    echo "0 1 $started" >"$STUB/boat.does" && echo whole >"$STUB/boat.prints"
+    for n in makes saves; do
+        if [ "$n" = makes ]; then echo : >"$STUB/at-save"; else echo 'sleep 3' >"$STUB/at-save" && rm "$STUB/saves"; fi
+        stopped_at "$STUB/$n"
+        check "raw-kept: stopped while it $n the folder: exit 143" rc_is 143
+        check "raw-kept: stopped while it $n the folder: one folder" one_folder '[0-9TZ]+-bx_9-[0-9]+'
+        check "raw-kept: stopped while it $n the folder: the output is whole" cmp "$STUB/boat.prints" "$lost/$(kept_raw)/stdout"
+        check "raw-kept: stopped while it $n the folder: the error output is there" grep -qx "boat-pool: $started" "$lost/$(kept_raw)/stderr"
+    done
+    rm "$STUB/boat.prints"
+    rm -rf "$lost"
+    for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
+    echo false >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
     ask boat
-    check "raw-kept: a file that has the name already: it is said" nothing 75 "no result from a test machine (boat: cannot look, its output could not be kept)"
-    check "raw-kept: a file that has the name already stays" grep -qx mine "$lost/20260101T000000Z-bx_9-1"
-    rm "$lost/20260101T000000Z-bx_9-1" && mkdir "$lost/20260101T000000Z-bx_9-1" && echo mine >"$lost/20260101T000000Z-bx_9-1/stdout" && : >"$STUB/boat.calls"
+    check "raw-kept: a save that fails is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+    check "raw-kept: a save that fails deletes no other run" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 1)" = "25 20260110T000000Z-bx_old-1"
+    echo 'mkdir "$home/.himmel/state/offbox-lost/20990101T000000Z-bx_other-1"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
     ask boat
-    check "raw-kept: a folder that has the name already stays as it is" test "$(ls "$lost/20260101T000000Z-bx_9-1") $(cat "$lost/20260101T000000Z-bx_9-1/stdout") $rc" = "stdout mine 75"
-    rm -r "$lost/20260101T000000Z-bx_9-1" && ln -s "$CASE/elsewhere" "$lost/20260101T000000Z-bx_9-1" && : >"$STUB/boat.calls"
+    check "raw-kept: another client saves at the same time: 20 stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | tail -n 1)" = "20 20990101T000000Z-bx_other-1"
+    true &
+    n=$!
+    wait "$n"
+    rm -rf "$lost" && mkdir -p "$lost/.20250101T000000Z-bx_ended-$n"
+    for n in $(seq 10 34); do mkdir "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
+    printf '%s\n' 'ls "$home/.himmel/state/offbox-lost" >"$home/stub/seen"' 'at="$home/.himmel/state/offbox-lost/.20250101T000000Z-bx_live-'"$$"'"' 'mkdir "$at" && echo one >"$at/stdout" && echo two >"$at/stderr"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
     ask boat
-    check "raw-kept: a link that has the name already stays" test -L "$lost/20260101T000000Z-bx_9-1" -a -z "$(ls -A "$CASE/elsewhere")"
+    check "raw-kept: a save has no name yet while it is written" test "$(wc -l <"$STUB/seen" | tr -d ' ') $(tail -n 1 "$STUB/seen")" = "25 20260134T000000Z-bx_old-1"
+    check "raw-kept: another client's unfinished save stays whole" test "$(cat "$lost/.20250101T000000Z-bx_live-$$/stdout") $(cat "$lost/.20250101T000000Z-bx_live-$$/stderr")" = "one two"
+    check "raw-kept: an unfinished save of an ended client goes, and 20 stay" test "$(kept_raw | grep -c bx_ended) $(kept_raw | grep -vc '^[.]')" = "0 20"
+    rm -rf "$lost"
+    for n in $(seq 10 34); do mkdir -p "$lost/209901${n}T000000Z-bx_new-1" || exit 1; done
+    sleep 1.1
+    echo 'mkdir "$home/.himmel/state/offbox-lost/20250101T000000Z-bx_late-1"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: two late saves of early runs both stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 2 | cut -d - -f 2 | tr '\n' ' ')" = "20 bx_late bx_9 "
+    for n in 'echo mine >"$lost/$name"' 'mkdir "$lost/$name" && echo mine >"$lost/$name/stdout"' 'ln -s "$home/elsewhere" "$lost/$name"' 'mkdir "$part" && echo mine >"$part/stdout"'; do
+        rm -rf "$lost" && mkdir -p "$lost" "$CASE/home/elsewhere" && echo "$n" >"$STUB/at-name" && : >"$STUB/boat.calls"
+        ask boat
+        taken=$lost/$(kept_raw)
+        check "raw-kept: the name is taken by $n: it is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+        check "raw-kept: the name is taken by $n: it stays" test "$(ls -A "$taken") $(cat "$taken" "$taken/stdout" 2>/dev/null)" = "$(case "$n" in echo*) echo "$taken mine" ;; ln*) echo " " ;; *) echo "stdout mine" ;; esac)"
+    done
 }
 boat_prints() {
     local rc
@@ -3016,7 +3031,7 @@ case_real_boat_program() {
 
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
-place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss raw-kept all-busy
+place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss raw-kept raw-kept-patched all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
 google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation

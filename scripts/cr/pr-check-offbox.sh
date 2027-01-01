@@ -669,6 +669,7 @@ last_line() {
         grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
         decode stderr
         echo
+        answer_lines | jq -Rr 'select(test("^[{]\"(error|message)\":|^[{]\"type\":\"error\"") and (fromjson? // null) == null)'
         answer_lines | jq -Rr 'fromjson? | objects | select(.error // .message) | del(.stdout, .stderr, .data) | tojson'
     } | grep -v '^OFFBOX1 ' | grep '[^[:space:]]' | tail -n 1 | plain
 }
@@ -683,22 +684,28 @@ read_machine() {
     case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
 }
 keep_raw() {
-    local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line at part form='^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]{1,60}-[0-9]+$'
+    local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line at part n old form='^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]{1,60}-[0-9]+$'
     local -a kept=()
     id=${id:0:60}
     name="$unsaved-$id-$$"
     part="$lost/.$name"
     about="its output could not be kept"
     if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost") 2>/dev/null; then
-        [ "$begun" = "$name" ] || { [ ! -e "$lost/$name" ] && mkdir -m 700 "$part" 2>/dev/null && begun=$name; }
+        [ "$begun" = "$name" ] || [ -e "$lost/$name" ] || [ -L "$lost/$name" ] || [ -e "$part" ] || [ -L "$part" ] || begun=$name
         if [ "$begun" = "$name" ]; then
-            [ -d "$lost/$name" ] || { clip "$tmp/stdout" >"$part/stdout" && clip "$tmp/stderr" >"$part/stderr" && mv "$part" "$lost/$name"; } 2>/dev/null
+            [ -d "$lost/$name" ] || { { [ -d "$part" ] || mkdir -m 700 "$part"; } && clip "$tmp/stdout" >"$part/stdout" && clip "$tmp/stderr" >"$part/stderr" && mv "$part" "$lost/$name"; } 2>/dev/null
             if [ -d "$lost/$name" ]; then
                 about="its output is kept in ~/.himmel/state/offbox-lost/$name"
                 for at in "$lost"/*; do
                     [[ -d "$at" && ! -L "$at" && "$at" != "$lost/$name" && "${at##*/}" =~ $form ]] && kept+=("$at")
                 done
-                [ "${#kept[@]}" -le 19 ] || rm -rf "${kept[@]:0:${#kept[@]}-19}"
+                while [ "${#kept[@]}" -gt 19 ]; do
+                    old=0
+                    for n in "${!kept[@]}"; do [ ! "${kept[n]}" -ot "${kept[old]}" ] || old=$n; done
+                    rm -rf "${kept[old]}"
+                    unset "kept[old]"
+                    kept=("${kept[@]}")
+                done
                 for at in "$lost"/.[0-9]*; do
                     [[ ! -L "$at" && -d "$at" && "${at##*/.}" =~ $form ]] && ! kill -0 "${at##*-}" 2>/dev/null && rm -rf "$at"
                 done
