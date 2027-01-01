@@ -19,4 +19,5 @@ A Claude worker starts you with `delegate_task` on a Codex or Gemini model, or o
 - Check each finding in the code before you name it. No style remarks, no praise.
 - You only read: no edit, no commit, no push, no comment on GitHub, no sub-agent.
 - Answer with one line per finding, the worst first: `<file>:<line>: <what goes wrong, and when>`. Nothing found: `none`.
+- Last line, always, with the version you read in full: `<40-digit commit> reader: none` or `<40-digit commit> reader: <number> findings`. Asked the guard question too: one more such line that says `guard reader` in place of `reader`. A program reads these lines; they stand alone, without quotes or bold.
 - Asked again about a repair: look at the repair and what it touches, not at everything again.
