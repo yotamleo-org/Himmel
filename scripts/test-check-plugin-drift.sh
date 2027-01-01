@@ -321,6 +321,8 @@ bump_run "$W_REN/np"
 if [ "$br_rc" -ne 0 ] && grepq "$br_out" "is not above 0.1.0"; then ok "--bump-required (staged): control — a manifest-only edit with no version change is refused"; else bad "--bump-required (staged): unbumped manifest-only edit passed: $br_out"; fi
 PATH="$NO_PY:$PATH" bump_run "$W_REN/np"
 if [ "$br_rc" -ne 0 ] && grepq "$br_out" "python3 does not start"; then ok "--bump-required (staged):RED — a manifest-only edit is refused when python3 does not start"; else bad "--bump-required (staged): manifest-only edit with a python3 that does not start (rc=$br_rc): $br_out"; fi
+PYTHONHOME="$NO_PY" bump_run "$W_REN/np"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "is not above 0.1.0"; then ok "--bump-required (staged):RED — a PYTHONHOME that stops python3 does not hide a manifest-only edit"; else bad "--bump-required (staged): manifest-only edit under a wrong PYTHONHOME (rc=$br_rc): $br_out"; fi
 
 bump_range_run() {
   local seed

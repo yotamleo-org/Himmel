@@ -400,7 +400,7 @@ if [ "${1:-}" = "--model-wording" ]; then
 fi
 
 manifest_version() {
-  git show "$1" 2>/dev/null | python3 -c 'import json,sys
+  git show "$1" 2>/dev/null | python3 -I -c 'import json,sys
 try:
     print(json.load(sys.stdin).get("version",""))
 except Exception:
@@ -408,7 +408,7 @@ except Exception:
 }
 
 manifest_rest() {
-  git show "$1" 2>/dev/null | python3 -c 'import json,sys
+  git show "$1" 2>/dev/null | python3 -I -c 'import json,sys
 try:
     d=json.load(sys.stdin)
     d.pop("version",None)
@@ -418,7 +418,7 @@ except Exception:
 }
 
 version_above() {
-  python3 -c 'import sys
+  python3 -I -c 'import sys
 def key(v):
     return [int(p) if p.isdigit() else p for p in v.replace("-", ".").split(".")]
 sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$1" "$2" 2>/dev/null
@@ -497,7 +497,7 @@ check_bump_required() {
     echo "check-plugin-drift --bump-required: no plugin files changed"
     return 0
   fi
-  if ! python3 -I -c '' >/dev/null 2>&1; then
+  if ! python3 -I -c 'import json' >/dev/null 2>&1; then
     echo "ERR check-plugin-drift --bump-required: python3 does not start — cannot read the plugin manifests" >&2
     return 1
   fi
@@ -519,7 +519,7 @@ check_bump_required() {
       mjson="$(git show ":marketplace/.claude-plugin/marketplace.json" 2>/dev/null)"
       new_spec=":$manifest"
     fi
-    listed="$(printf '%s' "$mjson" | python3 -c 'import json,sys
+    listed="$(printf '%s' "$mjson" | python3 -I -c 'import json,sys
 n=sys.argv[1]
 try:
     ps=json.load(sys.stdin)["plugins"]
@@ -592,7 +592,7 @@ except Exception:
     fi
     tip_ver="$(manifest_version "$tip_ref:$manifest")"
     new_ver="$(manifest_version "$new_spec")"
-    if [ -z "$new_ver" ] || ! python3 -c 'import sys
+    if [ -z "$new_ver" ] || ! python3 -I -c 'import sys
 def key(v):
     return [int(p) if p.isdigit() else p for p in v.replace("-", ".").split(".")]
 sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$tip_ver" "$new_ver" 2>/dev/null; then
