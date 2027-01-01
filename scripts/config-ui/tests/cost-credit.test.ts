@@ -25,7 +25,8 @@ function boot(remaining: Record<string, string>) {
   writeFileSync(config, JSON.stringify({ version: 1, ledger_path: join(dir, "ledger.json"), accounts: Object.fromEntries(
     letters.map((a) => [a, { ...identity(a), cap_usd: "50.00", reset_at: "2099-01-01T00:00:00Z" }])) }));
   writeFileSync(snapshot, JSON.stringify({ version: 1, accounts: Object.fromEntries(letters.map((a) => [a, { ...identity(a),
-    grant_usd: "50.00", remaining_usd: remaining[a], starts_at: now - 21 * DAY, expires_at: now + 9 * DAY, observed_at: now }])) }));
+    grant_usd: "50.00", remaining_usd: remaining[a], starts_at: now - 21 * DAY, expires_at: now + 9 * DAY, observed_at: now,
+    reconciled_spent_usd: "0", exclusive_org: true, discrepancy: false, source: "operator-console-snapshot" }])) }));
   execFileSync("git", ["init", "-q", root]);
   const s = startServer({ onIdle: () => {}, port: 0, root, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"),
     CONFIG_UI_IDLE_MS: "60000", HOME: home, HIMMEL_USAGE_STORE: store, HIMMEL_API_CREDIT_CONFIG: config, HIMMEL_API_CREDIT_SNAPSHOT: snapshot } });

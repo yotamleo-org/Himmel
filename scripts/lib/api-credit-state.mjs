@@ -205,39 +205,42 @@ function totals(a, since, entered) {
 }
 const least = (...amounts) => amounts.reduce((x, y) => (x < y ? x : y));
 const atLeastZero = (amount) => (amount > 0n ? amount : 0n);
-function spendable(config, s, a, now) {
+function expiresAt(config, s, account) {
+  const reset = resetAt(config, account);
+  return reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
+}
+function spendable(config, s, a, account, now, optional = true) {
   const cap = money(config.cap_usd);
   const month = Number.isInteger(config.reset_day) ? monthWindow(config.reset_day, now) : null;
   const booked = totals(a, month?.since);
   const record = { ...booked, cap, month, available: atLeastZero(cap - booked.spent - booked.reserved) };
   if (s === undefined) return record;
+  if (!object(s)) refuse('invalid-snapshot');
+  identity(s, config);
   const grant = money(s.grant_usd), remaining = money(s.remaining_usd);
-  const from = basis(s), mark = money(from.mark ?? '0');
+  const from = basis(s), mark = money(from.mark);
   const { spent, reserved } = totals(a, from.since, from.entered);
-  const consumed = grant - remaining + atLeastZero(spent - mark);
+  if (remaining > grant || cap > grant || mark > spent || mark > grant - remaining) refuse('unreconciled-amounts');
+  if (s.exclusive_org !== true || s.discrepancy !== false || a?.discrepancy || !SOURCES.includes(s.source)) refuse('unverified-or-discrepant');
+  for (const t of [s.starts_at, s.expires_at, s.observed_at]) {
+    if (!Number.isSafeInteger(t) || t < 0 || t > 8640000000000) refuse('invalid-timestamp');
+  }
+  if (s.starts_at >= s.expires_at || s.starts_at > now || s.observed_at < s.starts_at) refuse('invalid-grant-interval');
+  const expires = expiresAt(config, s, account);
+  if (expires <= now) refuse('expired-grant', 'SKIPPED-BANK');
+  const consumed = grant - remaining + spent - mark;
   const age = now - s.observed_at;
   const aged = s.source === 'automatic-snapshot' && age > MAX_AGE;
+  if (age < 0 || (aged && !optional)) refuse('stale-snapshot', 'BANK-STALE');
   const stale = aged || age > ROUTE_MAX_AGE;
   const open = atLeastZero(least(cap, grant) - consumed - reserved);
-  return { grant, remaining, cap, mark, spent, reserved, consumed, age, aged, stale,
+  return { grant, cap, reserved, consumed, age, stale, expires,
     unspent: atLeastZero(grant - consumed - reserved), available: stale ? least(open, record.available) : open };
 }
 function snapshotRow(config, snapshot, a, account, now, optional) {
   if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts) || !own(snapshot.accounts, account)) refuse('missing-snapshot');
   const s = snapshot.accounts[account];
-  if (!object(s)) refuse('invalid-snapshot');
-  identity(s, config);
-  const { grant, remaining, cap, mark, spent, reserved, consumed, age, aged, stale, available } = spendable(config, s, a, now);
-  if (remaining > grant || cap > grant || mark > spent || mark > grant - remaining) refuse('unreconciled-amounts');
-  if (s.exclusive_org !== true || s.discrepancy !== false || a?.discrepancy || !SOURCES.includes(s.source)) refuse('unverified-or-discrepant');
-  for (const t of [s.starts_at, s.expires_at, s.observed_at]) {
-    if (!Number.isSafeInteger(t) || t < 0) refuse('invalid-timestamp');
-  }
-  if (s.starts_at >= s.expires_at || s.starts_at > now || s.observed_at < s.starts_at) refuse('invalid-grant-interval');
-  const reset = resetAt(config, account);
-  const expires = reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
-  if (expires <= now) refuse('expired-grant', 'SKIPPED-BANK');
-  if (age < 0 || (aged && !optional)) refuse('stale-snapshot', 'BANK-STALE');
+  const { grant, cap, reserved, consumed, age, stale, expires, available } = spendable(config, s ?? null, a, account, now, optional);
   return {
     verdict: available > 0n ? 'PROCEED' : 'SKIPPED-BANK', account,
     organization_id: s.organization_id, cycle_id: s.cycle_id,
@@ -248,7 +251,7 @@ function snapshotRow(config, snapshot, a, account, now, optional) {
   };
 }
 function ledgerRow(config, a, account, now, strict = true) {
-  const { cap, month, spent, reserved, available } = spendable(config, undefined, a, now);
+  const { cap, month, spent, reserved, available } = spendable(config, undefined, a, account, now);
   if (strict && a?.discrepancy) refuse('unverified-or-discrepant');
   return {
     verdict: available > 0n ? 'PROCEED' : 'SKIPPED-BANK', account,
@@ -856,24 +859,21 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
 
 const DAY = 86400;
 const UNUSED_WARN_PCT = 10;
+const dayOf = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 function expiryRow(c, s, a, account, now) {
   if (s === undefined) return { account, state: 'no-reading' };
   let credit;
   try {
-    if (!object(s)) refuse('invalid-snapshot');
-    credit = spendable(c, s, a?.organization_id === c.organization_id ? a : undefined, now);
-    identity(s, c);
-    for (const t of [s.starts_at, s.expires_at, s.observed_at]) if (!Number.isSafeInteger(t) || t < 0 || t > 8640000000000) refuse('invalid-timestamp');
-    if (credit.remaining > credit.grant || s.starts_at >= s.expires_at) refuse('unreconciled-amounts');
-  } catch (e) { return { account, state: 'invalid-reading', reason: e.message }; }
-  const reset = resetAt(c, account);
-  const expires = reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
-  const expiresOn = new Date(expires * 1000).toISOString().slice(0, 10);
-  if (expires <= now) return { account, state: 'expired', expires_on: expiresOn };
-  const { grant, consumed, unspent, available, age } = credit;
+    if (a) identity(a, c);
+    credit = spendable(c, s, a, account, now);
+  } catch (e) {
+    return e.message === 'expired-grant' ? { account, state: 'expired', expires_on: dayOf(expiresAt(c, s, account)) }
+      : { account, state: 'invalid-reading', reason: e.message };
+  }
+  const { grant, consumed, unspent, available, age, expires } = credit;
   const elapsed = BigInt(Math.max(1, now - s.starts_at)), ahead = BigInt(expires - now);
   const projected = atLeastZero(unspent - consumed * ahead / elapsed);
-  return { account, state: 'ok', grant_usd: usd(grant), remaining_usd: usd(available), expires_on: expiresOn,
+  return { account, state: 'ok', grant_usd: usd(grant), remaining_usd: usd(available), expires_on: dayOf(expires),
     days_left: Math.ceil((expires - now) / DAY),
     burn_usd_per_day: usd(consumed * BigInt(DAY) / elapsed), projected_unused_usd: usd(projected),
     alert: projected * 100n > BigInt(UNUSED_WARN_PCT) * grant,
@@ -927,7 +927,7 @@ export function expiryLines(summary) {
     if (r.state === 'no-reading') return `${head} unknown (no grant reading)`;
     if (r.state === 'invalid-reading') return `${head} unknown (unreadable grant reading: ${r.reason})`;
     if (r.state === 'expired') return `${head} expired ${r.expires_on}`;
-    return `${head} ${cents(r.remaining_usd)} of ${cents(r.grant_usd)} usd left, expires ${r.expires_on} (${r.days_left}d),`
+    return `${head} ${cents(r.remaining_usd)} of ${cents(r.grant_usd)} usd spendable, expires ${r.expires_on} (${r.days_left}d),`
       + ` burn ${cents(r.burn_usd_per_day)}/d, projected unused ${cents(r.projected_unused_usd)}`
       + `${r.alert ? ' BURN-BEFORE-EXPIRY' : ''}`
       + `${r.reading_age_days === undefined ? '' : ` (reading ${r.reading_age_days}d old)`}`;

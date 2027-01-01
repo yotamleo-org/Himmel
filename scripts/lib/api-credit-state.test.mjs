@@ -2472,8 +2472,8 @@ test('expiry: 9 days left with 40 percent unspent raises the alert; a fully spen
   assert.deepEqual([a.account, a.remaining_usd, a.days_left, a.alert], ['A', '80.000000', 9, true]);
   assert.deepEqual([b.account, b.projected_unused_usd, b.alert], ['B', '0.000000', false]);
   const [la, lb] = f.text();
-  assert.match(la, /^api-credit A: 80\.00 of 200\.00 usd left, expires \d{4}-\d{2}-\d{2} \(9d\), burn 5\.71\/d, projected unused 28\.\d\d BURN-BEFORE-EXPIRY$/);
-  assert.match(lb, /^api-credit B: 0\.00 of 2\.00 usd left, .*projected unused 0\.00$/);
+  assert.match(la, /^api-credit A: 80\.00 of 200\.00 usd spendable, expires \d{4}-\d{2}-\d{2} \(9d\), burn 5\.71\/d, projected unused 28\.\d\d BURN-BEFORE-EXPIRY$/);
+  assert.match(lb, /^api-credit B: 0\.00 of 2\.00 usd spendable, .*projected unused 0\.00$/);
 });
 
 test('expiry: local spend after the console reading lowers the remaining credit', () => {
@@ -2808,16 +2808,58 @@ test('a pull does not make an entered reading fresh, whether its figure lags or 
   }
 });
 
-test('a pulled reading turns fresh only when the report shows a new figure', async () => {
+test('a pulled reading turns fresh and sets the amount only when the report shows a new figure', async () => {
   const f = surplus();
   const at = f.now - 1.5 * f.DAY;
-  Object.assign(f.snapshot.accounts.A, { remaining_usd: '40.00', observed_at: at, pulled_at: at }); f.save();
+  f.put('older', { maximum_usd: '50.00', actual_usd: '50.00', reserved_at: f.now - 11 * f.DAY });
+  f.put('untimed', { maximum_usd: '1.00', actual_usd: '1.00', reserved_at: f.now - 11 * f.DAY });
+  Object.assign(f.snapshot.accounts.A, { remaining_usd: '80.00', observed_at: at, pulled_at: at }); f.save();
   const row = () => JSON.parse(readFileSync(f.paths.snapshot)).accounts.A;
-  await f.pull('6000');
+  await f.pull('2000');
   assert.deepEqual([row().observed_at, row().pulled_at], [at, at]);
-  await f.pull('6100');
+  assert.deepEqual(await f.left(), ['49.000000', '49.000000']);
+  await f.pull('2100');
   assert.ok(row().observed_at >= f.now);
   assert.equal(row().pulled_at, row().observed_at);
+  assert.deepEqual(await f.left(), ['79.000000', '79.000000'], 'spend from before the grant is not on this grant');
+  f.spend('unreported', '3.00');
+  assert.deepEqual(await f.left(), ['76.000000', '76.000000'], 'spend the report does not show yet still counts');
+});
+
+test('expiry refuses every row that admission refuses, for the same reason, and raises no alert from it', async () => {
+  const { creditExpiry } = await import(SUT);
+  const cases = {
+    'marked discrepant': [{ discrepancy: true }, 'unverified-or-discrepant'],
+    'not exclusive': [{ exclusive_org: false }, 'unverified-or-discrepant'],
+    'unknown source': [{ source: 'hand-edited' }, 'unverified-or-discrepant'],
+    'watermark above recorded spend': [{ entered_at: 'at', reconciled_spent_usd: '1.00' }, 'unreconciled-amounts'],
+    'watermark missing': [{ entered_at: 'at', reconciled_spent_usd: undefined }, 'invalid-money'],
+    'grant not started': [{ starts_at: 86400 }, 'invalid-grant-interval'],
+    'observed in the future': [{ observed_at: 3600 }, 'stale-snapshot'],
+    'cap above the grant': [{ grant_usd: '90.00' }, 'unreconciled-amounts'],
+  };
+  const same = (f, name, reason) => {
+    const { state, reason: why, alert, remaining_usd } = creditExpiry(f.env).accounts[0];
+    assert.deepEqual([f.call().reason, state, why, alert, remaining_usd], [reason, 'invalid-reading', reason, undefined, undefined], name);
+  };
+  for (const [name, [fields, reason]] of Object.entries(cases)) {
+    const f = surplus();
+    Object.assign(f.snapshot.accounts.A, { remaining_usd: '80.00' });
+    f.save();
+    assert.equal(creditExpiry(f.env).accounts[0].alert, true, `${name}: the sound row raises no alert`);
+    const a = f.snapshot.accounts.A;
+    for (const [k, v] of Object.entries(fields)) a[k] = v === 'at' ? a.observed_at : k === 'starts_at' || k === 'observed_at' ? f.now + v : v;
+    f.save();
+    same(f, name, reason);
+  }
+  for (const [field, value, reason] of [['discrepancy', true, 'unverified-or-discrepant'], ['cycle_id', 'other', 'identity-or-cycle-mismatch'],
+    ['organization_id', 'other', 'identity-or-cycle-mismatch']]) {
+    const f = surplus();
+    const state = ledger(f);
+    state.accounts.A[field] = value;
+    writeFileSync(f.paths.state, JSON.stringify(state));
+    same(f, `ledger ${field}`, reason);
+  }
 });
 
 test('a settled job from before settle times were kept counts until its time limit has surely passed', async () => {

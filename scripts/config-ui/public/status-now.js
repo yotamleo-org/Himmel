@@ -959,9 +959,9 @@ function creditRow(r) {
   const li = make("li"), text = make("div");
   text.append(make("b", "", `Account ${r.account}`));
   if (r.state === "ok") {
-    text.append(` ${dollars(r.remaining_usd)} of ${dollars(r.grant_usd)} left`);
+    text.append(` ${dollars(r.remaining_usd)} spendable, grant ${dollars(r.grant_usd)}`);
     if (r.reading_age_days) text.append(make("small", "", `by a reading ${days(r.reading_age_days)} old`));
-    if (r.alert) text.append(make("small", "w21-warn", "Some of it will lapse unused"));
+    if (r.alert) text.append(make("small", "w21-warn", "Some of the grant will lapse unused"));
   } else if (r.state !== "expired") text.append(make("small", "w21-warn", "Credit not known: no usable reading"));
   li.append(text, make("span", r.alert ? "w21-warn" : "", r.state === "ok" ? `expires ${r.expires_on} (${days(r.days_left)})` : r.state === "expired" ? `expired ${r.expires_on}` : ""));
   return li;
