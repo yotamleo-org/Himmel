@@ -72,7 +72,6 @@ WIRE_CODEX_SPECS_JQ='
 '
 
 WIRE_ANTIGRAVITY_KEY=himmel-project-checks
-# Antigravity starts a hook in the folder of its hooks.json, so the project is the folder above.
 # shellcheck disable=SC2016  # a jq program: $set/$gate are jq bindings, the rest is text for sh
 WIRE_ANTIGRAVITY_SPEC_JQ='
   "sh -c \u0027for r in .. \"$(git rev-parse --show-toplevel)\" \"$(git rev-parse --git-common-dir)/..\"; do [ -f \"$r/scripts/harnesses/antigravity-checks.sh\" ] && break; done 2>/dev/null; "

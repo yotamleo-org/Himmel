@@ -57,7 +57,6 @@ case "$tool" in
   '') refuse "himmel: the checks could not read this call, so it was refused. If this happens again: $repair" ;;
 esac
 
-# The checks read paths and repositories from the folder the agent works in.
 cd "$(printf '%s' "$call" | jq -r .cwd)" 2>/dev/null ||
   refuse "himmel: the folder of this call cannot be opened, so the call was refused."
 

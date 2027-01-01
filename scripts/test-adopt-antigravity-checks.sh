@@ -47,7 +47,6 @@ uninstall_it() {
   else bad "$1: rc $rc: $(tail -n 8 "$X/un.out")"; fi
 }
 
-# Starts the placed entry as Antigravity does: by its own command text, in the .agents folder of the checkout.
 start_entry() {
   local checkout="$1" cmd
   rc=none
