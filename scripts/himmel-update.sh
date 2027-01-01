@@ -2676,7 +2676,7 @@ _sync_probe_tools() {
         echo "    skip: registry, drift guard, apply-tool-upgrade.sh or python3 not available."
         return 0
     fi
-    entries=$(python3 - "$registry" <<'PY' 2>/dev/null | tr -d '\r'
+    entries=$(python3 -I - "$registry" <<'PY' 2>/dev/null | tr -d '\r'
 import json, sys
 try:
     reg = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -2769,7 +2769,7 @@ _probe_tool_row() { PROBE_TOOL_ROWS="${PROBE_TOOL_ROWS}$1|$2|${3//|//}"$'\n'; }
 _semver_cmp() {
     [ -n "$1" ] && [ -n "$2" ] || return 2
     command -v python3 >/dev/null 2>&1 || return 2
-    python3 - "$1" "$2" <<'PY' 2>/dev/null || return $?
+    python3 -I - "$1" "$2" <<'PY' 2>/dev/null || return $?
 import re, sys
 def key(v):
     v = v.strip().lstrip('vV')

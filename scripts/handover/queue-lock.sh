@@ -286,7 +286,7 @@ _ql_epoch_of_iso() {
         e=$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$iso" +%s 2>/dev/null) || e=""
     fi
     if [ -z "$e" ]; then
-        if py_armor_capture -c 'import sys,datetime
+        if py_armor_capture -I -c 'import sys,datetime
 d = datetime.datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
 print(int(d.timestamp()))' "$iso" 2>/dev/null; then
             e="$PY_ARMOR_OUT"

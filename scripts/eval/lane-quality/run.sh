@@ -707,8 +707,8 @@ apply_config() {
   [ -n "$EFFORT" ] || EFFORT="$ef"
   [ -n "$JUDGE_EFFORT" ] || JUDGE_EFFORT="$jef"
   if [ -n "$td" ]; then
-    root="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$HERE")"
-    td="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$HERE/$td")"
+    root="$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$HERE")"
+    td="$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$HERE/$td")"
     case "$td" in "$root"/*) ;; *) die "--config: tasks_dir must stay under $root" ;; esac
     [ -d "$td" ] || die "--config: tasks_dir '$td' is not a directory"
     TASKS="$td"
@@ -1035,7 +1035,7 @@ arm_dir() {
 }
 
 grader_label() {
-  python3 -c 'import os, re, sys
+  python3 -I -c 'import os, re, sys
 enc = lambda s: re.sub(rb"[^A-Za-z0-9.-]", lambda m: b"_%02x" % m.group()[0], os.fsencode(s)).decode()
 model, effort, lane = sys.argv[1:]
 parts = [p for p in (model, effort) if p] if lane == "native" else [model, effort, lane]
@@ -1205,7 +1205,7 @@ cmd_calibration() {
     init_env
     METERED_PROBE="${LQ_METERED_PROBE:-$REPO/scripts/lanes/openrouter-cost.sh}"
     list="$(mktemp "${TMPDIR:-/tmp}/lq-calibration.XXXXXX")" || die "mktemp failed"
-    [ -z "$sample" ] || python3 -c 'import os, sys; [print(os.path.realpath(l.strip())) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]' \
+    [ -z "$sample" ] || python3 -I -c 'import os, sys; [print(os.path.realpath(l.strip())) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]' \
       "$sample" >"$list.sample" || die "cannot read --sample '$sample'"
     for d in "${dirs[@]}"; do
       d="$(cd "$d" && pwd -P)" || die "cannot resolve $d"

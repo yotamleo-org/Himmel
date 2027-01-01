@@ -81,7 +81,7 @@ EOF
 fi
 
 db_opens() {
-    python3 - "$root/$1" "$1" "$2" "$3" <<'PYTHON'
+    python3 -I - "$root/$1" "$1" "$2" "$3" <<'PYTHON'
 import re
 import sys
 

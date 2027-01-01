@@ -1179,7 +1179,7 @@ prov_read_outcome kept "$(u_for --path "$odd")" user-modified
 take_back=$(LC_ALL=C prov_read_reconcile_report 2>&1 | sed -n 's/^ *save yours, then take back what you had:  //p')
 check "3877 2: no printed command uses quoting that fish cannot read" "$(printf '%s\n' "$take_back" | grep -c -F "\$'")" "0"
 odd_dir="$(prov_dir)"; mkdir -p "$odd_dir/retained-plain" "$odd_dir/retained-a"$'\t'"tab"
-rep_kept=$(LC_ALL=C prov_read_reconcile_report 2>&1)
+rep_kept=$(export LC_ALL=C; prov_read_reconcile_report 2>&1)
 check "3877 2: a folder from an earlier purge keeps its delete command" "$(printf '%s\n' "$rep_kept" | grep -c -F "(rm -rf $odd_dir/retained-plain when done)")" "1"
 check "3877 2: a folder whose name fish could not read quoted is named without a command" "$(printf '%s\n' "$rep_kept" | grep -c -F "$odd_dir/retained-a"$'\t'"tab  (delete it by hand when done)")" "1"
 rmdir "$odd_dir/retained-plain" "$odd_dir/retained-a"$'\t'"tab"

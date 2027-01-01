@@ -157,13 +157,6 @@
       "(?<!\\bcontext )(?<!\\btime )(?<!\\btoken )(?<!\\brate )(?<!\\bsliding )(?<!\\busage )(?-i:\\b(?:Windows|WINDOWS)\\b)|\\bwsl2?\\b|\\bpowershell\\b|\\bpwsh\\b|\\.ps1\\b|\\bgit[ -]bash\\b|\\bmsys2?\\b|\\bmingw(?:32|64)?\\b|\\bwin32\\b|\\bcmd\\.exe\\b|\\.exe\\b|\\bcygwin(?:_nt)?\\b|\\bMSYS_NO_PATHCONV\\b|\\bMSYS2_ARG_CONV_EXCL\\b"
     ]
   },
-  "scripts/himmel-doctor.sh": {
-    "reason": "C99 detector: names the obsolete graphify.EXE path so stale untracked Gemini settings are flagged, never a Windows code path",
-    "lines": [
-      "            if (/(^|[/\\\\])graphify\\.exe$/i.test(executable) ||",
-      "            emit WARN C99-gemini-local \"untracked .gemini/settings.json has obsolete graphify.EXE or missing executable paths\" \\"
-    ]
-  },
   "scripts/himmelctl/lib/bypass-flags.json": {
     "reason": "bypass flag of the cadence-deny-powershell detector",
     "lines": [

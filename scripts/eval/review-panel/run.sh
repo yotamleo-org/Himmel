@@ -101,7 +101,7 @@ if [ -n "$case_repo" ]; then
     src="${src:-$(git -C "$HERE" rev-parse --show-toplevel)}" || exit 2
     patch="$fixtures/$case_repo.patch"
     [ -f "$patch" ] || { echo "run.sh: no fixture $patch" >&2; exit 2; }
-    base="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["cases"].get(sys.argv[2], {}).get("base") or "")' \
+    base="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["cases"].get(sys.argv[2], {}).get("base") or "")' \
         "$key" "$case_repo")" || exit 2
     [ -n "$base" ] || { echo "run.sh: $case_repo has no base in $key" >&2; exit 2; }
     [ ! -e "$out" ] || { echo "run.sh: $out exists - refusing to build a case repo into it" >&2; exit 2; }
@@ -291,13 +291,13 @@ fi
 critics_given=0
 [ -z "$critics" ] || critics_given=1
 if [ -z "$critics" ]; then
-    critics="$(python3 -c 'import json,sys
+    critics="$(python3 -I -c 'import json,sys
 tiers=set(sys.argv[2].split(","))
 print(",".join(r["slug"] for r in json.load(open(sys.argv[1]))["panel"] if r.get("tier") in tiers))' \
         "$registry" "$tiers")" || critics=""
 fi
 
-deltas="$(python3 -c 'import json,sys
+deltas="$(python3 -I -c 'import json,sys
 print(",".join(sorted(c for c, v in json.load(open(sys.argv[1]))["cases"].items() if v.get("delta") is True)))' "$key")" || exit 2
 if [ "$delta_only" = 1 ]; then
     [ -z "$only" ] || { echo "run.sh: --delta and --only are exclusive - no panel call made" >&2; exit 2; }
@@ -305,7 +305,7 @@ if [ "$delta_only" = 1 ]; then
     only="$deltas"
 fi
 
-if [ -n "$only" ] && ! python3 -c 'import json,sys
+if [ -n "$only" ] && ! python3 -I -c 'import json,sys
 cases=json.load(open(sys.argv[1]))["cases"]
 bad=sorted({c for c in sys.argv[2].split(",") if c} - set(cases))
 if bad: sys.exit("run.sh: --only names cases the key lacks: %s - no panel call made" % ",".join(bad))' "$key" "$only"; then
@@ -321,7 +321,7 @@ if [ "${#subjects[@]}" -gt 0 ]; then
     . "$HERE/../lib/disjoint-graders.sh" || { echo "run.sh: cannot load scripts/eval/lib/disjoint-graders.sh" >&2; exit 2; }
     kept=""
     for slug in $(printf '%s' "$critics" | tr ',' ' '); do
-        cid="$(python3 -c 'import json,sys
+        cid="$(python3 -I -c 'import json,sys
 rows = {r["slug"]: r for r in json.load(open(sys.argv[1]))["panel"]}
 r = rows.get(sys.argv[2], {})
 print(r.get("model") or sys.argv[2])' "$registry" "$slug")" || exit 2
@@ -357,7 +357,7 @@ if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1; then
 fi
 
 roster="$out/critics.run.json"
-python3 -c 'import json,sys
+python3 -I -c 'import json,sys
 src,dst,critics,tiers,allow,base=sys.argv[1:7]
 reg=json.load(open(src)); keep=set(critics.split(","))
 base=json.load(open(base)); floor=base.get("claude_floor")
@@ -378,7 +378,7 @@ if bill and allow != "1":
     sys.exit("run.sh: the roster holds a billed claude-api critic (%s) - pass --allow-claude-api or drop it from --critics - no panel call made" % ",".join(bill))
 json.dump(reg, open(dst, "w"))' "$registry" "$roster" "$critics" "$tiers" "$allow_claude" "$base_json" || exit 2
 
-requests="$(python3 -c 'import json,os,subprocess,sys
+requests="$(python3 -I -c 'import json,os,subprocess,sys
 roster,launcher=sys.argv[1:3]
 def stop(why): sys.exit("run.sh: %s - no panel call made" % why)
 rows=json.load(open(roster))["panel"]; pins={}
