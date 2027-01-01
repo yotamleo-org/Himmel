@@ -990,7 +990,7 @@ report_cadence_stale() {
         ! _cadence_paused "$label" || echo "    This job is paused on purpose in the crontab. The command above would switch it on."
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|scripts/luna/pipeline-cadence.sh|--force
-qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cadence.sh|--force
+qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cadence.sh|--force [--time <HH:MM>] [--hourly or --every-hours <N>]
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|scripts/upstreams/upstream-watch-cadence.sh|--force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|scripts/cleanup/steering-cull-cadence.sh|--force --proposal-dir <dir> [--chief <name>] [--backend <b>]
 clip-relevance-cadence|${CLIP_RELEVANCE_RUNNER_DIR:-$uh/.claude/clip-relevance-cadence}|scripts/luna/clip-relevance-cadence.sh|--force [--day <0-6>] [--time <HH:MM>] [--note-dir <dir>]
