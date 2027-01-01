@@ -298,12 +298,13 @@ check "two runners started together end with two different, valid note files and
 reset_run; rm -f "$TMP/runner"/last-run*.json
 CLIP_TURN=first bash "$RUNNER" >"$TMP/fire-pa.out" 2>&1 & pa=$!
 n=0; until [ -e "$TMP/turn.first-answered" ] || [ "$n" -ge 600 ]; do n=$((n + 1)); sleep 0.1; done
+[ -e "$TMP/turn.first-answered" ] || : >"$TMP/turn.missed"
 CLIP_TURN=second bash "$RUNNER" >"$TMP/fire-pb.out" 2>&1 & pb=$!
 wait "$pa"; rc_a=$?
 : >"$TMP/turn.first-done"
 wait "$pb"; rc_b=$?
 check "a second run that starts after the first one's answer does not empty that answer: both end well, with two messages and no alert" \
-    '[ ! -e "$TMP/turn.missed" ] && [ -e "$TMP/turn.first-answered" ] && [ "$rc_a:$rc_b" = 0:0 ] && [ ! -s "$TMP/alerts.log" ] && [ "$(grep -c "^cadence:clip-relevance|" "$TMP/send.log")" = 2 ]'
+    '[ ! -e "$TMP/turn.missed" ] && [ "$rc_a:$rc_b" = 0:0 ] && [ ! -s "$TMP/alerts.log" ] && [ "$(grep -c "^cadence:clip-relevance|" "$TMP/send.log")" = 2 ]'
 check "the runs leave one result file, last-run.json" '[ "$(cd "$TMP/runner" && echo last-run*)" = last-run.json ]'
 rm -f "$TMP/notes/"2026-11-20*.md
 
