@@ -1,19 +1,13 @@
 #!/usr/bin/env bash
-# Build and cache folders that git does not track may be removed; every other recursive delete stays refused.
+# Promise: build and cache folders that git does not track may be removed, and every other recursive delete stays refused.
 # The hook only reads each command, nothing here runs one. Both copies of the hook are asked.
-#
-# Usage: bash scripts/hooks/test-block-destructive-build-folders.sh [<hook> ...]
-#
-# Exit codes:
-#   0 - all cases passed
-#   1 - at least one case failed
 set -uo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 [ "$#" -gt 0 ] || set -- "$repo/scripts/hooks/block-destructive-commands.sh" \
     "$repo/marketplace/plugins/himmel-guard/hooks/block-destructive-commands.sh"
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/build-folders.XXXXXX") || exit 1
+tmp=$(mktemp -d -t build-folders.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 tmp=$(cd "$tmp" && pwd -P) || exit 1
 while IFS= read -r name; do unset "$name"; done < <(git rev-parse --local-env-vars)

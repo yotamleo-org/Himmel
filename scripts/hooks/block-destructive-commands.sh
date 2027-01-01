@@ -150,7 +150,7 @@ _rb_target() {
         found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
     fi
     [ -e "$at" ] || return 0
-    found=$(find "$at" \( -iname .git -o -name HEAD \) -print 2>/dev/null) && [ -z "$found" ]
+    found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
 }
 _rm_build_only() {
     local w n=0 end_opts=0 home words
