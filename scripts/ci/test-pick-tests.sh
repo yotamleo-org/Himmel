@@ -165,6 +165,7 @@ marketplace/plugins/himmel-bus/lib/zz-new.ts scripts/himmel/test-runtime-release
 marketplace/plugins/himmel-bus/lib scripts/himmel/test-runtime-release-pack.sh
 scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
+scripts/cr/test-impacted-suites.sh scripts/cr/test-impacted-suites-b.sh
 scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
 scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
