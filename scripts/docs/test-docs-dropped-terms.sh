@@ -148,6 +148,7 @@ docs/internals/harness-compat.md	diagnostic batches peaked at 119–120 Git Bash
 docs/internals/harness-compat.md	over-declaration is both noise AND a hook killed mid-flight: on Windows the
 docs/internals/harness-compat.md	- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; on Windows (dropped) every hook was observed running as `pwsh -Command`, so see the
 docs/internals/known-findings.md	   | `STALE row=N uses=U reason=<r> …` | delete the CodeRabbit learning in the CodeRabbit UI, keep it with a recorded reason, or assign a new class id (a new class id leaves the old learning in the export, where it keeps counting as `STALE` until deleted in the UI; keeping it with a reason does not remove it from the count). Reasons, first hit wins: `windows`, `glm`, `private-repo-propagation`, `file-gone` (the row's file is absent from `git ls-files`; rows from another repository, or with no repository, are skipped), `closed-deferral HIMMEL-n (<status>)` (it defers to a ticket now Done/Closed) |
+docs/internals/known-findings.md	  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
 docs/internals/known-findings.md	  Retired open-weight critics (kimi, qwen, gptoss, laguna) disproved at 70-90 %
 docs/internals/known-findings.md	  and are already off the panel; codex 23 %, codex-adv 6 %, glm 17 %,
 docs/internals/lane-calibration.md	$2.50 above; Haiku 4.5 was $1 / $5), a tokenizer about 30 % heavier than 4.5, and

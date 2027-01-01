@@ -142,9 +142,9 @@ Read `scripts/upstream/upstream-file-ref/step4-build.md` (under the primary chec
 
 ## 5. Leak gate (mechanical, pre-publish)
 
-Inside the same agent that will push. `grep -E` does not match a literal
-`C:\Users` even when double-escaped (fixture-verified) —
-that check runs as a separate fixed-string (`-F`) pass, case-insensitive and
+Inside the same agent that will push. The `grep -E` pattern
+`C:\\Users` matches the single backslash and misses the doubled one, so the
+check for home paths runs as a separate fixed-string (`-F`) pass, case-insensitive and
 covering the backslash, forward-slash, escaped-backslash (`C:\\Users`,
 as it appears inside JSON/source strings), and mount-style (`/c/Users`)
 spellings.
