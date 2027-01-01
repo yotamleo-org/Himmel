@@ -10339,6 +10339,11 @@ test("short answer: round-reset refuses ok without a recorded question and names
   expect(open.code).not.toBe(0);
   expect(open.err).toContain(`ask-question.ts answer --specs ${specs} --decision 1409 --words ok`);
   expect(open.err).not.toContain("ask-question.ts ask ");
+  askedFile(t.specs, 1413, "");
+  const other = await resetOk(t.specs, 1413);
+  expect(other.code).not.toBe(0);
+  expect(other.err).toContain("that question takes only a1 or a2");
+  expect(other.err).not.toContain("ask-question.ts answer");
   expect(rowsOf(t.specs, "reset")).toEqual([]);
 });
 

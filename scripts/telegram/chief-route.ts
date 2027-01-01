@@ -1603,7 +1603,9 @@ function quoteRefusal(specs: string, raw: string, key: string, d: string, quote:
   if (!parsed.ok) return `decision ${d} has a Question block that does not hold (${parsed.why})`;
   if (!isShort(quote)) return normText(parsed.q.answer ?? "").includes(normText(quote)) ? null : noHold;
   const r = shortAnswer(raw, quote, key);
-  return r.ok ? null : `decision ${d} holds no recorded question for ${key} that "${quote}" answers (${r.why})${parsed.q.answer === null ? shortAnswerHelp(specs, key, d, quote, true) : askAnew}`;
+  if (r.ok) return null;
+  const help = parsed.q.answer !== null ? askAnew : shortAnswer(`${raw}\n${quote}\n`, quote).ok ? shortAnswerHelp(specs, key, d, quote, true) : `; that question takes only ${parsed.q.options.map(o => o.answer).join(" or ")}`;
+  return `decision ${d} holds no recorded question for ${key} that "${quote}" answers (${r.why})${help}`;
 }
 const RULINGS_FILE = "rulings-in-force.jsonl";
 async function numberTaken(directory: string, d: string): Promise<unknown> {
