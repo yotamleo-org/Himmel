@@ -137,8 +137,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 // object of its own: Claude Code would show that in place of the check's words.
 func refusal(out chain.Result, chained bool) (stdout []byte, stderr string) {
 	stderr = out.Stderr
-	said, text := chain.BlockReason(out.Answer), chain.Trim(stderr)
-	if chained && chain.Trim(said) != "" && (text == "" || out.Unread() && !strings.HasPrefix(text, chain.Trim(said))) {
+	if said := chain.BlockReason(out.Output); chained && chain.Trim(said) != "" && chain.Trim(stderr) == "" {
 		stderr = said + "\n" + stderr
 	}
 	return []byte(out.Stdout), stderr
@@ -336,9 +335,6 @@ func (r *run) runCheck(m *member, chained bool) (chain.Result, error) {
 	}
 	if text := readinessRefusal(m.base, out); chained && text != "" {
 		return chain.Result{Kind: chain.Deny, Reason: chain.Trim(text), Stderr: text, Elapsed: out.Elapsed}, nil
-	}
-	if !chained && chain.IsDeny(out.Answer) && out.Unread() {
-		return out, fmt.Errorf("%s: its refusal is in a form the harness does not read", m.base)
 	}
 	// Only a refusal is given before the files are compared again.
 	if out.Kind == chain.Deny {

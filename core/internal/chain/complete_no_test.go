@@ -25,7 +25,7 @@ func TestCompleteNoCountsWhileAChildHoldsTheOutput(t *testing.T) {
 		{"exit 2, window ends", "echo no >&2\nsleep 10 &\nexit 2", 800 * time.Millisecond, Deny, "no"},
 		{"pass, wait ends", "sleep 10 &\nexit 0", 5 * time.Second, Timeout, held},
 		{"cut-off json, wait ends", "printf '{\"decision\":\"block\"'\nsleep 10 &\nexit 0", 5 * time.Second, Timeout, held},
-		{"json no, still running", blockJSON + "\nsleep 10", 800 * time.Millisecond, Deny, "no"},
+		{"json no, still running", blockJSON + "\nsleep 10", 800 * time.Millisecond, Timeout, "ETIMEDOUT"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := Run(context.Background(), b, script(t, "m.sh", c.body), []byte("{}"), os.Environ(), c.bound)

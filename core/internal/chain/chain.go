@@ -39,7 +39,6 @@ type Result struct {
 	Signal     string
 	SignalName string
 	Output     map[string]any
-	Answer     map[string]any // Output, read also behind a byte order mark
 	Stdout     string
 	Stderr     string
 	Reason     string
@@ -238,28 +237,8 @@ func BlockReason(out map[string]any) string {
 	return s
 }
 
-// Unread reports whether the harness itself would not read the check's answer:
-// it stands behind a mark, or the check ended with an error after it.
-func (r *Result) Unread() bool {
-	return r.Output == nil || r.Status != 0 && r.Status != 2
-}
-
-// refused gives the words of a refusal: the answer's own reason where the
-// harness would not read it, else what the check wrote to stderr.
-func (r *Result) refused() {
-	said, text := strings.TrimSpace(BlockReason(r.Answer)), strings.TrimSpace(r.Stderr)
-	r.Kind, r.Reason = Deny, text
-	if text == "" || r.Unread() && said != "" {
-		r.Reason = said
-	}
-}
-
 func classify(r *Result, base string) {
-	r.Output, r.Answer = parseObject(r.Stdout), parseObject(Trim(r.Stdout))
-	if IsDeny(r.Answer) {
-		r.refused()
-		return
-	}
+	r.Output = parseObject(r.Stdout)
 	if base == ReadinessGuard {
 		switch {
 		case r.Signal != "":
@@ -276,8 +255,12 @@ func classify(r *Result, base string) {
 	switch {
 	case r.Signal != "":
 		r.Kind, r.Reason = Crash, "signal "+r.Signal
-	case r.Status == 2:
-		r.refused()
+	case r.Status == 2 || (r.Status == 0 && IsDeny(r.Output)):
+		r.Kind = Deny
+		r.Reason = strings.TrimSpace(r.Stderr)
+		if r.Reason == "" {
+			r.Reason = strings.TrimSpace(BlockReason(r.Output))
+		}
 	case r.Status == 0:
 		r.Kind = Allow
 	default:
