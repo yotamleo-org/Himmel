@@ -2813,9 +2813,9 @@ only_own_entries_left() {
            elif .kind == "json-key" and ((.unit // "") | startswith("/" + $group + "/"))
            then .unit[($group | length) + 2:] | gsub("~1"; "/") | gsub("~0"; "~")
            else empty end] | unique') || return 1
-  jq -e --arg group "$2" --argjson ours "$ours" --argjson sources "$sources" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"'
+  jq -e --arg group "$2" --argjson one "$ONLY_PROJECT" --argjson ours "$ours" --argjson sources "$sources" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"'
     . as $file | .[$group] | type == "object"
-    and all(keys[]; . as $k | ($ours | index($k)) == null or ($group == "extraKnownMarketplaces" and (himmels($file; $k) | not)))
+    and all(keys[]; . as $k | ($ours | index($k)) == null or ($one == 1 and $group == "extraKnownMarketplaces" and (himmels($file; $k) | not)))
     and ($group != "enabledPlugins" or all(keys[]; (split("@") | last) as $s | any($sources[]; . == $s) | not))' "$1" >/dev/null 2>&1
 }
 
