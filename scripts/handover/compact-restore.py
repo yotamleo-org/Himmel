@@ -3,7 +3,7 @@
 
   python3 -I compact-restore.py --doc <worker doc>      the hook's JSON on stdin
 
-Always exits 0, also on a refusal: the gate reads the `HIMMEL-RESTORE` row on stdout, not the exit code.
+Once its arguments parse it exits 0, also on a refusal: the gate reads the `HIMMEL-RESTORE` row on stdout, not the exit code.
 """
 
 import argparse
@@ -174,7 +174,7 @@ def main(argv):
     p = argparse.ArgumentParser(
         prog="compact-restore.py",
         description="The restore after a compaction (SessionStart hook, matcher compact). "
-        "The hook's JSON comes on stdin. Always exits 0, also on a refusal: "
+        "The hook's JSON comes on stdin. Once its arguments parse it exits 0, also on a refusal: "
         "the gate reads the HIMMEL-RESTORE row on stdout, not the exit code.",
     )
     p.add_argument("--doc", required=True, help="the worker doc to restore from")

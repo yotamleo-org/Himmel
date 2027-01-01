@@ -80,7 +80,7 @@ Behavior:
     CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT defaults from
     subagent-caps.sh if not already set.
   - When a disk temp root is available, every instance with a list/absent
-    environment (except ids with spaces, and maintainer entries without
+    environment (except ids outside [A-Za-z0-9._-], and maintainer entries without
     --maintainer-hooks, which keep their original form) gets
     TMPDIR=<root>/session.t3-<id> (tracked in <path>.tmproot; a custom
     TMPDIR is kept) and Claude instances also get
