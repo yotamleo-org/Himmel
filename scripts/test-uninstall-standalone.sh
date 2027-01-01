@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # S12: uninstall.sh running from a standalone BUNDLE (REPO_ROOT
-# with no clone behind it, no scripts/telegram) instead of a clone. The
-# sibling test-uninstall*.sh suites all run the real repo's uninstall.sh in
-# place, where REPO_ROOT == the clone and scripts/telegram always exists —
-# none of them exercise the bundle branches this suite targets.
-#
-# The bundle is built by copying the POSIX closure (design doc
-# standalone-undo.md §3.2) from THIS checkout into a scratch dir,
-# mirroring the real relative layout, so the bundle's own uninstall.sh can
-# source its own scripts/lib/*.sh exactly as it does in the real clone.
-#
-# Never sets HIMMEL_UNINSTALL_REAL_HOME. Every invocation runs under a
-# scratch HOME; the fake supervisor is a harmless `sleep` started under
-# `exec -a`, and this suite kills whatever it starts.
+# with no clone behind it, no scripts/telegram) instead of a clone.
 set -uo pipefail
 
 FAILED=0
@@ -72,7 +60,7 @@ build_closure() {
     cp "$SRC_SCRIPTS/install/uninstall-manifest.tsv" "$BUNDLE/scripts/install/uninstall-manifest.tsv" || return 1
     for f in provenance-read.sh provenance-identity.sh provenance.sh canon-path.sh qmd-bin.sh \
              unwire-statusline.sh unwire-himmel-repo.sh unwire-luna-vault.sh \
-             unwire-handover-dir.sh unwire-pretooluse-hooks.sh wire-pretooluse-hooks.sh claude-config-dir.sh unwire-hud-config.sh \
+             unwire-handover-dir.sh unwire-pretooluse-hooks.sh wire-pretooluse-hooks.sh claude-config-dir.sh settings-write.sh unwire-hud-config.sh \
              unwire-user-claude-md.sh; do
         cp "$SRC_SCRIPTS/lib/$f" "$BUNDLE/scripts/lib/$f" || return 1
     done

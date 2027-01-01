@@ -329,14 +329,22 @@ run_assert core 0
 has "ancestor neg: a new dir with no recorded path under it is unrecorded" 'CHECK ledger ledger FAIL no-unrecorded-write — 1 path'
 
 fresh
+inv A f "$H/proj/.git/info/exclude" a; inv B f "$H/proj/.git/info/exclude" b
+run_assert core 0
+has "exclude: the project's changed info/exclude is not an unrecorded write" 'CHECK ledger ledger PASS no-unrecorded-write '
+inv B f "$H/proj/.git/info/stray" s
+run_assert core 0
+has "exclude neg: another unrecorded file beside it still fails" 'CHECK ledger ledger FAIL no-unrecorded-write — 1 path'
+
+fresh
 printf '17 3 * * * /bin/true # seed\n' >"$LB/seed-state/crontab.txt"; cp "$LB/seed-state/crontab.txt" "$FAKE_CRON"
 cp "$LB/seed-state/crontab.txt" "$LB/crontab-B.txt"
 run_assert all 0
 has "all: no cadence line armed at B is a precondition failure" 'CHECK precondition precondition FAIL cadence-crontab-armed-at-B '
 printf '5 * * * * /x/pipeline.sh # HIMMEL-Pipeline-Harvest\n' >>"$LB/crontab-B.txt"
 run_assert all 0
-has "all: a partly armed crontab (pipeline only) fails naming the missing cadences" 'CHECK precondition precondition FAIL cadence-crontab-armed-at-B — no armed line for: Qmd GraphMap'
-printf '5 * * * * /x/qmd.sh # HIMMEL-Qmd-Reindex\n5 * * * * /x/gm.sh # HIMMEL-GraphMapAst-Luna\n' >>"$LB/crontab-B.txt"
+has "all: a partly armed crontab (pipeline only) fails naming the missing cadences" 'CHECK precondition precondition FAIL cadence-crontab-armed-at-B — no armed line for: Qmd'
+printf '5 * * * * /x/qmd.sh # HIMMEL-Qmd-Reindex\n' >>"$LB/crontab-B.txt"
 run_assert all 0
 has "all: every cadence armed at B passes the precondition" 'CHECK precondition precondition PASS cadence-crontab-armed-at-B '
 run_assert core 0

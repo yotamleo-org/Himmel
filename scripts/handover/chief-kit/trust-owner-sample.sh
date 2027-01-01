@@ -1,33 +1,31 @@
 #!/usr/bin/env bash
 # trust-owner-sample.sh - the owner sampler of the 24-hour trust run (plan section 7 of the 24-hour trust run plan, sampler 1).
-# READ-ONLY: it prints one JSON row per started ticket and writes nothing (no Jira, status, version,
-# launch, ledger or doc).
-#
-#   trust-owner-sample.sh [--mirror DIR] [--bucket DIR] [--config-dir DIR]... [--now ISO]
-#
-# A started ticket is one the Jira mirror lists In Progress, In Review or IN CI. Row:
-#   {ts, key, status, owner_kind, owner, proof, mirror_age_s, stale}
-# owner_kind, the first that holds (a ticket's owner is only what is live, an open PR alone is not one):
-#   worker    a fleet-manifest row whose doc names the ticket (attempt keys or the doc's own HIMMEL-<n> prefix) and
-#             whose session id is proven by a live pid (session-pid.sh pid_proven_by_id: a recycled pid fails)
-#   t3        that fleet row is bound to a T3 thread (`fleet-manifest.sh t3 set`; a `pending` thread binds nothing)
-#   cloud     a cloud-sessions.tsv session of any age: no cloud-takeover done row, PR neither merged nor closed
-#   peer      that fleet row is of lane `peer` (the peer session's own row)
-#   chief-go  a chief doc (*chief*.md in the bucket) carries a READY bullet naming the ticket: the PR waits for that
-#             chief's go
-#   UNOWNED   none of the above
-# mirror_age_s is the age of the mirror's last sync (.cursor.json lastSync beside or above the mirror dir, else the
-# newest ticket file); stale is true past 15 minutes: a stale sample counts neither for nor against a sentence.
-#
-# An unreadable source (cloud PRs and status-events too) prints `UNKNOWN <what>` and exits 3 with no row at all,
-# never a partial list that would call a held ticket UNOWNED, nor a dispatcher-style hold counted as an owner. Exit 2 usage.
-#
-# Defaults: --mirror the jira mirror dir; --bucket the handover bucket (handover_root, user_slug and the primary checkout name) (the fleet manifests,
-# chief docs and cloud-sessions.tsv live there); --config-dir ~/.claude and ~/.claude-codex (the sessions/<pid>.json
-# registries; at least one must be readable). Test seams: CLAUDE_SESSIONS_PROC (the pid proof's /proc), TRUST_OWNER_GH_CMD (gh).
-#
 # PLATFORM GUARD: the chief kit is Linux-only (the pid proof reads /proc). Needs jq, python3, node and gh.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+trust-owner-sample.sh - who holds each started ticket. It writes nothing.
+
+usage: trust-owner-sample.sh [--mirror DIR] [--bucket DIR] [--config-dir DIR]... [--now ISO]
+
+One JSON row for each ticket: ts, key, status, owner_kind, owner, proof, mirror_age_s, stale.
+owner_kind is the first that holds:
+  worker     a fleet row whose session has a live process
+  t3         a fleet row bound to a T3 thread
+  cloud      a cloud session whose pull request is neither merged nor closed
+  peer       a fleet row with lane=peer
+  chief-go   a chief doc says READY for it, so it waits for that chief
+  UNOWNED    none of these; an open pull request alone is no owner
+stale means the mirror is older than 15 minutes; such a sample proves nothing.
+  --config-dir  the Claude folders with the session records (default ~/.claude and ~/.claude-codex)
+  --mirror, --bucket  default: the project's
+
+exit: 0; 2 usage; 3 UNKNOWN <what>, a source could not be read and no row is printed
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=session-pid.sh

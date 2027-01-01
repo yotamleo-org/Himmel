@@ -3,6 +3,7 @@
 # not-shown: live providers, GitHub, delivery, unrelated readiness items, predecessor and disposition checks
 # billed-exempt: Check 25 evidence driver exercises stubbed judge-call.sh locally with no live API spend
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
 trap 'fail "fixture setup or assertion at line $LINENO"' ERR
 refuse() {

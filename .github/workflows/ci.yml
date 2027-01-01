@@ -153,7 +153,7 @@ jobs:
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -163,13 +163,13 @@ jobs:
       packages: read
     timeout-minutes: 30 # p95 sum of the folded jobs ~250s plus one setup; 30 bounds a hung group
     outputs:
-      secret-scan: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan__bash32-parse.outcome) && 'pass' || 'fail' }}
+      secret-scan: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan__bash32-cache.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan__bash32-parse.outcome) && 'pass' || 'fail' }}
       bwk-awk-mktemp-gate: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.bwk-awk-mktemp-gate.outcome) && 'pass' || 'fail' }}
       unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-ratchet.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-record.outcome) && 'pass' || 'fail' }}
       commit-lint: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__slice-registered.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__platforms.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__security.outcome) && 'pass' || 'fail' }}
       jira-cli-smoke: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke__npm.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke.outcome) && 'pass' || 'fail' }}
       guardrail-matrices: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.guardrail-matrices.outcome) && 'pass' || 'fail' }}
-      claude-startup: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun-path.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__cli.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__userns.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__mock-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__apt-image.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__apt-cache.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__apt.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__consult.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__hook-smoke.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__shfmt.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__live-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw-clean.outcome) && 'pass' || 'fail' }}
+      claude-startup: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun-path.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__cli.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__userns.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__mock-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__hook-smoke.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__shfmt.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__live-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw-clean.outcome) && 'pass' || 'fail' }}
       doc-invariants: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__version-writers.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__dev.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__guard.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__self.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__desc-cap.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__positional.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__secrets-doc.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__tooling-catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__llms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__terms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__version-timing.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__hermetic.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__docs-links.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__stage.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__agents-md.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__lanes.outcome) && 'pass' || 'fail' }}
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
@@ -203,15 +203,29 @@ jobs:
           bash scripts/ci/check-actions-pinned.sh
           bash scripts/ci/check-ci-install-locks.sh
           bash scripts/ci/check-flags.sh
+      - id: secret-scan__bash32-cache
+        name: Keep the built bash 3.2
+        if: ${{ !cancelled() }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bash32/bash
+          key: bash32-${{ job.container.id && 'image' || 'host' }}-${{ hashFiles('scripts/ci/check-bash32-parse.sh') }}
       - id: secret-scan__bash32-parse
         name: Every tracked .sh parses under bash 3.2
         if: ${{ !cancelled() }}
         timeout-minutes: 10
+        env:
+          KEPT: ${{ runner.temp }}/bash32
         run: |
-          tarball=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
-          if [ -f "$tarball" ]; then mkdir -p "$RUNNER_TEMP/bash32" && cp "$tarball" "$RUNNER_TEMP/bash32/"; fi
-          bash scripts/ci/check-bash32-parse.sh --build "$RUNNER_TEMP/bash32"
-          bash scripts/ci/test-check-bash32-parse.sh --bash "$RUNNER_TEMP/bash32/bash"
+          bash32="$KEPT/bash"
+          parser=(--bash "$bash32")
+          if ! "$bash32" -c :; then
+            parser=(--build "$KEPT")
+            tarball=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
+            if [ -f "$tarball" ]; then mkdir -p "$KEPT" && cp "$tarball" "$KEPT/"; fi
+          fi
+          bash scripts/ci/check-bash32-parse.sh "${parser[@]}"
+          bash scripts/ci/test-check-bash32-parse.sh --bash "$bash32"
       - id: bwk-awk-mktemp-gate
         if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_bwk_gate == 'false') }}
         timeout-minutes: 10
@@ -329,7 +343,9 @@ jobs:
       - id: claude-startup__userns
         name: Allow unprivileged user namespaces
         if: ${{ !cancelled() }}
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          unshare -rn sh -c 'ip link set lo up' || { echo "::error::the sandbox can't be opened (unshare)"; exit 1; }
       - id: claude-startup
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -341,30 +357,8 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__mock-turn -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-claude-mock-turn.sh
-      # Two "a hook that fails open" smokes on the same mock. MOCK-BACKED:
-      # they prove Claude Code enforces the consult sandbox and that the project hook
-      # chain fires clean in a real session; neither is evidence of real-model behaviour.
-      # The consult sandbox needs bubblewrap and socat on the runner.
-      - id: claude-startup__apt-image
-        name: Record runner image (apt cache key)
-        if: ${{ !cancelled() && !job.container.id }}
-        run: echo "APT_IMAGE=${ImageVersion:-unknown}" >> "$GITHUB_ENV"
-      - id: claude-startup__apt-cache
-        name: Cache apt debs (consult)
-        if: ${{ !cancelled() && !job.container.id }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/apt-archives
-          key: apt-${{ runner.os }}-${{ env.APT_IMAGE }}-consult-${{ hashFiles('.github/scripts/apt-install.sh') }}
-      - id: claude-startup__apt
-        name: Install the consult sandbox prerequisites
-        if: ${{ !cancelled() && !job.container.id }}
-        timeout-minutes: 10
-        run: bash .github/scripts/apt-install.sh bubblewrap socat
-      - id: claude-startup__consult
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__consult -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-mock-consult-sandbox.sh
+      # A "hook that fails open" smoke on the same mock: the project hook chain
+      # fires clean in a real session. It is no evidence of real-model behaviour.
       - id: claude-startup__hook-smoke
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -380,7 +374,7 @@ jobs:
         run: |
           shfmt_ver=3.15.0
           shfmt_sha=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
-          curl -sSfL "https://github.com/mvdan/sh/releases/download/v${shfmt_ver}/shfmt_v${shfmt_ver}_linux_amd64" -o "$RUNNER_TEMP/shfmt"
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/mvdan/sh/releases/download/v${shfmt_ver}/shfmt_v${shfmt_ver}_linux_amd64" -o "$RUNNER_TEMP/shfmt"
           echo "${shfmt_sha}  $RUNNER_TEMP/shfmt" | sha256sum -c -
           sudo install -m 0755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
       - id: claude-startup__live-turn
@@ -780,7 +774,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -825,22 +819,6 @@ jobs:
           key: pre-commit-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ hashFiles('.pre-commit-config.yaml') }}
       # shellcheck resolves `source` across the files of ONE invocation, so its
       # SC2034 verdicts depend on the input set: a split by file count changes them.
-      - name: shellcheck (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          PREPUBLISH_SHELLCHECK_SCOPE: closure
-          SHELLCHECK_RANGE_JOBS: ${{ vars.SHELLCHECK_RANGE_JOBS }}
-        # The narrowing decision comes from the BASE copy of the script, never the
-        # PR's own edited one (a PR could otherwise weaken the check that gates it).
-        # Absent or unreadable at base -> the full sweep, never the head copy.
-        run: |
-          base="${{ github.event.pull_request.base.sha }}"
-          if git show "$base:scripts/ci/shellcheck-pr-range.sh" > "$RUNNER_TEMP/shellcheck-pr-range.sh" && [ -s "$RUNNER_TEMP/shellcheck-pr-range.sh" ]; then
-            bash "$RUNNER_TEMP/shellcheck-pr-range.sh" "$base"
-          else
-            echo "shellcheck-pr-range: script absent at base, ALL FILES" >&2
-            pre-commit run shellcheck --all-files --show-diff-on-failure
-          fi
       - name: Restore shellcheck result cache
         if: github.event_name != 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -872,163 +850,11 @@ jobs:
       # A bypass flag a hook reads but the config UI's display
       # registry lacks is a flag the UI silently cannot show.
       - run: node scripts/install/flag-registry-lint.mjs
-      # The history-comment gate also runs as a pre-commit hook, which a session
-      # without hooks installed never hits. Run it on the PR range, from the BASE
-      # copies of the gate, the classifier and the rule list (a PR cannot widen the
-      # rules that judge it); a missing base sha or base copy is a red job, never a
-      # silent pass; so is a base without the rule list.
-      - name: history-comment gate (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ]; then
-            echo "history-comment gate: PR base sha missing, cannot evaluate" >&2
-            exit 1
-          fi
-          gate="$RUNNER_TEMP/base-history-gate/scripts/lint"
-          mkdir -p "$gate"
-          if ! git show "$BASE_SHA:scripts/lint/check-history-comments.sh" > "$gate/check-history-comments.sh" || [ ! -s "$gate/check-history-comments.sh" ]; then
-            echo "history-comment gate: script absent at base $BASE_SHA, cannot evaluate" >&2
-            exit 1
-          fi
-          for f in ticket-refs.awk ticket-ref-allow.tsv; do
-            if ! git show "$BASE_SHA:scripts/lint/$f" > "$gate/$f" || [ ! -s "$gate/$f" ]; then
-              echo "history-comment gate: $f absent at base $BASE_SHA, cannot evaluate" >&2
-              exit 1
-            fi
-          done
-          bash "$gate/check-history-comments.sh" --range "$BASE_SHA"
-      - name: new-ticket-key gate (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ]; then
-            echo "new-ticket-key gate: PR base sha missing, cannot evaluate" >&2
-            exit 1
-          fi
-          gate="$RUNNER_TEMP/base-ticket-key-gate/scripts/lint"
-          mkdir -p "$gate"
-          if ! git show "$BASE_SHA:scripts/lint/check-new-ticket-ids.sh" > "$gate/check-new-ticket-ids.sh" || [ ! -s "$gate/check-new-ticket-ids.sh" ]; then
-            echo "new-ticket-key gate: script absent at base $BASE_SHA, cannot evaluate" >&2
-            exit 1
-          fi
-          bash "$gate/check-new-ticket-ids.sh" --range "$BASE_SHA"
-      - name: new-comment gate (PR range)
-        if: github.event_name == 'pull_request'
-        run: |
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null || ! base="$(git rev-parse -q --verify 'HEAD^1^{commit}')"; then
-            echo "new-comment gate: checkout is not a merge commit, cannot evaluate" >&2
-            exit 1
-          fi
-          if ! git cat-file -e "$base:scripts/lint/check-new-comments.sh" 2>/dev/null; then
-            echo "new-comment gate: the gate is absent at base $base, nothing to judge with"
-            exit 0
-          fi
-          gate="$RUNNER_TEMP/base-comment-gate/scripts/lint"
-          mkdir -p "$gate"
-          for f in check-new-comments.sh comment-count.awk ticket-refs.awk ticket-ref-allow.tsv; do
-            if ! git show "$base:scripts/lint/$f" > "$gate/$f" || [ ! -s "$gate/$f" ]; then
-              echo "new-comment gate: $f absent at base $base, cannot evaluate" >&2
-              exit 1
-            fi
-          done
-          bash "$gate/check-new-comments.sh" --range "$base"
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: github.event_name == 'pull_request'
-        with:
-          go-version-file: core/go.mod
-          cache: false
-      - name: Go comment gate (PR range)
-        if: github.event_name == 'pull_request'
-        run: |
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null || ! base="$(git rev-parse -q --verify 'HEAD^1^{commit}')"; then
-            echo "Go comment gate: checkout is not a merge commit, cannot evaluate" >&2
-            exit 1
-          fi
-          gate="$RUNNER_TEMP/base-go-comment-gate/scripts"
-          mkdir -p "$gate/lint/gohygiene" "$gate/lib"
-          if ! git cat-file -e "$base:scripts/lint/check-go-hygiene.sh" 2>/dev/null; then
-            echo "Go comment gate: the gate is absent at base $base, nothing to judge with"
-            exit 0
-          fi
-          git show "$base:scripts/lint/check-go-hygiene.sh" > "$gate/lint/check-go-hygiene.sh"
-          if ! grep -qF -e '--range)' "$gate/lint/check-go-hygiene.sh"; then
-            echo "Go comment gate: the gate at base $base has no range mode, nothing to judge with"
-            exit 0
-          fi
-          files="$(git ls-tree -r --name-only "$base" -- scripts/lint/gohygiene)"
-          for f in scripts/lib/prim.sh $files; do
-            if ! git show "$base:$f" > "$gate/${f#scripts/}" || [ ! -s "$gate/${f#scripts/}" ]; then
-              echo "Go comment gate: $f absent at base $base, cannot evaluate" >&2
-              exit 1
-            fi
-          done
-          bash "$gate/lint/check-go-hygiene.sh" --range "$base"
-      # The hardcoded-env-values lint, same two shapes: the PR range from the BASE
-      # copy of the script and its allowlist (a PR cannot widen the allowlist that
-      # judges it), then the whole tree at the tip from this checkout on every
-      # event. A missing base sha or base copy is a red job, never a silent pass.
-      - name: hardcoded-env-values lint (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ]; then
-            echo "hardcoded-env-values lint: PR base sha missing, cannot evaluate" >&2
-            exit 1
-          fi
-          gate="$RUNNER_TEMP/base-env-lint/scripts/ci"
-          mkdir -p "$gate"
-          for f in check-hardcoded-env-values.sh hardcoded-env-values-allow.txt; do
-            if ! git show "$BASE_SHA:scripts/ci/$f" > "$gate/$f" || [ ! -s "$gate/$f" ]; then
-              echo "hardcoded-env-values lint: $f absent at base $BASE_SHA, cannot evaluate" >&2
-              exit 1
-            fi
-          done
-          bash "$gate/check-hardcoded-env-values.sh" "$BASE_SHA"
       - name: hardcoded-env-values lint (whole tree)
         run: bash scripts/ci/check-hardcoded-env-values.sh --tree
-      # REPORT MODE: --warn prints a retired name on an added line,
-      # or a documented flag the CLI refuses, and exits 0 so no PR fails yet.
-      # Drop --warn from both steps (and run the base copy of the scripts, as the
-      # gates above do) once the v1.1.3 rename batches have merged.
-      # The checkout is the PR merge ref, so HEAD^1 is the current base tip; the event
-      # base.sha can lag it and would count lines main gained as this PR's.
-      - name: rename diff gate (PR range, report mode)
-        if: github.event_name == 'pull_request'
-        run: bash scripts/ci/check-rename-diff.sh --warn HEAD^1
+      # REPORT MODE: --warn prints a documented flag the CLI refuses, and exits 0.
       - name: doc literals check (report mode)
         run: bash scripts/ci/check-doc-literals.sh --warn
-      - name: platform-dropped lint (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}"; then
-            echo "platform-dropped lint: PR base missing or unreachable" >&2
-            exit 2
-          fi
-          gate="$GITHUB_WORKSPACE"
-          # Bootstrap only until the gate first lands; later PRs cannot weaken their own policy.
-          if git cat-file -e "$BASE_SHA:scripts/lint/check-platform-dropped.sh" 2>/dev/null; then
-            gate="$RUNNER_TEMP/base-platform-lint"
-            for p in scripts/lint/check-platform-dropped.sh scripts/lint/platform-dropped-allow.json scripts/handover/chief-kit/platform-dropped.re; do
-              mkdir -p "$gate/$(dirname "$p")"
-              if ! git show "$BASE_SHA:$p" > "$gate/$p" || [ ! -s "$gate/$p" ]; then
-                echo "platform-dropped lint: policy absent at base: $p" >&2
-                exit 2
-              fi
-            done
-          fi
-          # The recorded base can predate main's tip; a diff from it would count main's
-          # later lines as this PR's. The merge commit's first parent is the current tip.
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null; then
-            echo "platform-dropped lint: checkout is not a merge commit, cannot tell the PR's own lines" >&2
-            exit 2
-          fi
-          bash "$gate/scripts/lint/check-platform-dropped.sh" --range HEAD^1
       # The whole-tree pre-commit gates with no other CI copy, in ONE step (not a
       # job per hook): a session without hooks, or a --no-verify commit, never ran
       # them. Each runs from its BASE copy so a PR cannot weaken the gate that
@@ -1083,148 +909,20 @@ jobs:
       # complexity ratchet + bug-class hardening gates (and the test-honesty
       # ratchet over the tests) ran only on a committer's
       # machine, so a commit with hooks skipped landed unchecked. A PR runs them
-      # on its CHANGED files only; each script exits 0 with "nothing to lint" when
-      # none of those files is in its scope, so a docs-only PR passes without
-      # fetching oxlint. Every other event (the crons, a dispatch) runs the full
-      # tree. Fail closed: a diff that cannot be computed, or a change to a gate,
-      # its config or this workflow, runs everything; OXLINT_FAIL_CLOSED=1 turns the
-      # gates' own missing-runner fail-open into a red job.
+      # on its CHANGED files in pr.yml; this is the full tree. OXLINT_FAIL_CLOSED=1
+      # turns the gates' own missing-runner fail-open into a red job.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
-      - name: skill size + oxlint complexity/hardening
+      - name: skill size, oxlint and test honesty (whole tree)
+        if: github.event_name != 'pull_request'
         env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OXLINT_FAIL_CLOSED: '1'
         run: |
-          scope=all
-          if [ "$EVENT" = pull_request ]; then
-            changed="$RUNNER_TEMP/lint-changed.txt"
-            if git diff --name-only -z "$BASE_SHA" HEAD > "$changed"; then
-              scope=files
-              if grep -qzxE '\.github/workflows/ci\.yml|\.pre-commit-config\.yaml|scripts/lint/skill-lint\.sh|scripts/lint/skill-size-allowlist\.txt|scripts/hooks/check-oxlint-(complexity|hardening)\.sh' "$changed"; then
-                scope=all
-              fi
-            fi
-          fi
-          echo "lint scope: $scope"
           rc=0
-          if [ "$scope" = files ]; then
-            bash scripts/lint/skill-lint.sh --changed "$BASE_SHA..HEAD" || rc=1
-            set --
-            while IFS= read -r -d '' f; do
-              if [ -n "$f" ]; then set -- "$@" "$f"; fi
-            done < "$changed"
-            bash scripts/hooks/check-oxlint-complexity.sh --files "$@" || rc=1
-            bash scripts/hooks/check-oxlint-hardening.sh --files "$@" || rc=1
-          else
-            bash scripts/lint/skill-lint.sh || rc=1
-            bash scripts/hooks/check-oxlint-complexity.sh || rc=1
-            bash scripts/hooks/check-oxlint-hardening.sh || rc=1
-          fi
-          # test-honesty gate
-          g=2
-          norenames="$RUNNER_TEMP/lint-changed-norenames.txt"
-          if [ "$scope" = files ] && trig=$(node scripts/lint/honesty-surface.mjs --triggers) && [ -n "$trig" ] \
-            && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$norenames"; then
-            g=0
-            grep -qzxE "$trig" "$norenames" || g=$?
-          fi
-          if [ "$g" = 1 ]; then
-            bash scripts/lint/check-test-honesty.sh --files "$@" || rc=1
-          else
-            bash scripts/lint/check-test-honesty.sh || rc=1
-          fi
-          # end test-honesty gate
+          for lint in lint/skill-lint hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do bash "scripts/$lint.sh" || rc=1; done
           exit "$rc"
-      # shell-lint (mktemp template, GNU flags, errexit leak, POSIX ERE,
-      # bash 3.2) ran only on a committer's machine. A PR lints the shell files it
-      # CHANGED against the baseline; a diff that cannot be computed fails closed
-      # (shell-lint exits 2). The checkout is the PR merge ref, so HEAD^1 is the
-      # current base tip; event base.sha can lag it and would lint main's own files.
-      # The runner's preinstalled shellcheck is not the pinned shellcheck-py the pre-commit hook
-      # above runs, so a PR could pass every local gate and fail here. Install that same rev,
-      # read from the pre-commit config, first on PATH.
-      - name: pinned shellcheck for shell-lint
-        if: github.event_name == 'pull_request' && !job.container.id
-        run: |
-          rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
-          [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
-          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/shellcheck-pinned" -r .github/ci-image/requirements-shellcheck.txt
-          echo "$RUNNER_TEMP/shellcheck-pinned/bin" >> "$GITHUB_PATH"
-          echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
-      # The image bakes the same shellcheck-py rev; the next step checks it.
-      - name: pinned shellcheck for shell-lint (CI image)
-        if: github.event_name == 'pull_request' && job.container.id
-        run: |
-          rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
-          [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
-          echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
-      - name: shell-lint changed files
-        if: github.event_name == 'pull_request'
-        run: |
-          sc_ver="$(shellcheck --version)"
-          echo "$sc_ver"
-          printf '%s\n' "$sc_ver" | grep -qxF "version: ${SHELLCHECK_PIN%.*}" || { echo "shellcheck on PATH is not the pinned ${SHELLCHECK_PIN}" >&2; exit 1; }
-          SHELL_LINT_REUSE_SHELLCHECK=1 bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
-      # Flag parity: a doc naming a --flag the script it cites lacks; same merge-ref range as above.
-      - name: flag-parity changed files
-        if: github.event_name == 'pull_request'
-        run: bash scripts/lint/flag-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/flag-parity-baseline.tsv
-      - name: exit-parity changed files
-        if: github.event_name == 'pull_request'
-        run: bash scripts/lint/exit-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/exit-parity-baseline.tsv
-      - name: no literal tmp path lint (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}"; then
-            echo "no-tmp-literal lint: PR base missing or unreachable" >&2
-            exit 2
-          fi
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null; then
-            echo "no-tmp-literal lint: checkout is not a merge commit, cannot tell the PR's own lines" >&2
-            exit 2
-          fi
-          gate="$GITHUB_WORKSPACE"
-          if git cat-file -e "$BASE_SHA:scripts/lint/check-no-tmp-literal.sh" 2>/dev/null; then
-            gate="$RUNNER_TEMP/base-no-tmp-lint"
-            for p in scripts/lint/check-no-tmp-literal.sh scripts/lint/no-tmp-literal-allow.tsv; do
-              mkdir -p "$gate/$(dirname "$p")"
-              if ! git show "$BASE_SHA:$p" > "$gate/$p" || [ ! -s "$gate/$p" ]; then
-                echo "no-tmp-literal lint: $p absent at base" >&2
-                exit 2
-              fi
-            done
-          fi
-          bash "$gate/scripts/lint/check-no-tmp-literal.sh" --range HEAD^1
-      - name: no npx vitest or npx tsc lint (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}"; then
-            echo "no-npx-test-tools lint: PR base missing or unreachable" >&2
-            exit 2
-          fi
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null; then
-            echo "no-npx-test-tools lint: checkout is not a merge commit, cannot tell the PR's own lines" >&2
-            exit 2
-          fi
-          gate="$GITHUB_WORKSPACE"
-          if git cat-file -e "$BASE_SHA:scripts/lint/check-no-npx-test-tools.sh" 2>/dev/null; then
-            gate="$RUNNER_TEMP/base-no-npx-lint"
-            p=scripts/lint/check-no-npx-test-tools.sh
-            mkdir -p "$gate/$(dirname "$p")"
-            if ! git show "$BASE_SHA:$p" > "$gate/$p" || [ ! -s "$gate/$p" ]; then
-              echo "no-npx-test-tools lint: $p absent at base" >&2
-              exit 2
-            fi
-          fi
-          bash "$gate/scripts/lint/check-no-npx-test-tools.sh" --range HEAD^1
       # Advisory, never gating. Names the docs pages the change touches
       # and the remark rows the judge's docs-reviewer run applies to them, and checks
       # the rules table's shape. The review itself is the judge's skill run (no model
@@ -1301,7 +999,7 @@ jobs:
         run: |
           ver=8.30.1
           sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
           echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/gitleaks-bin"
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
@@ -1437,7 +1135,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1517,7 +1215,7 @@ jobs:
     name: hook-lib-suites
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1567,7 +1265,7 @@ jobs:
     name: observability-and-himmelctl-suites
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1646,14 +1344,15 @@ jobs:
         timeout-minutes: 13
         run: |
           bash .github/scripts/apt-install.sh bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning title=userns::the sysctl was refused, so suites that need bubblewrap may fail or skip"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Pinned gitleaks for the state suites
         if: matrix.pkg == 'judge'
         timeout-minutes: 3
         run: |
           ver=8.30.1
           sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
           echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/gitleaks-bin"
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
@@ -1666,13 +1365,13 @@ jobs:
           v=$(sed -n 's/^TLA2TOOLS_VERSION="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
           sum=$(sed -n 's/^TLA2TOOLS_SHA256="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
           jar="$RUNNER_TEMP/tla2tools.jar"
-          curl -fsSL --retry 3 -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
+          curl -fsSL --retry 3 --retry-all-errors -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
           echo "$sum  $jar" | sha256sum -c -
           "$JAVA_HOME_21_X64/bin/java" -version
           echo "TLA2TOOLS=$jar" >> "$GITHUB_ENV"
           echo "JAVA=$JAVA_HOME_21_X64/bin/java" >> "$GITHUB_ENV"
       - if: ${{ !cancelled() && matrix.pkg == 'api' }}
-        run: ls scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/graphify/*.test.mjs scripts/install/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/api -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-api.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/graphify/*.test.mjs scripts/install/*.test.mjs
+        run: ls scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/install/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/api -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-api.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/install/*.test.mjs
       - if: ${{ !cancelled() && matrix.pkg == 'api' }}
         run: ls ./scripts/alibaba/*.test.ts ./scripts/handover/chief-kit/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/bun -- bun test ./scripts/alibaba/*.test.ts ./scripts/handover/chief-kit/*.test.ts --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-other.xml"
       - if: ${{ !cancelled() && matrix.pkg == 'judge' }}
@@ -1751,7 +1450,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1931,7 +1630,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1979,7 +1678,7 @@ jobs:
           # (it would be silly for the SECURITY lane to run an unverified
           # scanner binary). Update `sha` in lockstep with `ver`.
           sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
           echo "${sha}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
@@ -2088,7 +1787,7 @@ jobs:
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]' || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]' || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2138,8 +1837,7 @@ jobs:
       # No `.list`/`.sources` suffix on the glob: ubuntu-24.04 runner images
       # ship these as deb822 `.sources` files, not legacy one-line `.list`
       # files, and a suffix-anchored glob silently matched nothing.
-      # Install bubblewrap (and socat, which the live pilot-4869
-      # jail checks drive) here too so Linux corpus/replay suites exercise the
+      # Install bubblewrap and socat here too so Linux corpus/replay suites exercise the
       # real containment boundary rather than capability-skip.
       # The apt, sudo and pip steps below run on a GitHub-hosted
       # runner only. The himmel-vm guest's `runner` user has no sudo and carries
@@ -2197,7 +1895,9 @@ jobs:
       # the sandboxed suites fail or hit their caps. Same step as claude-startup.
       - name: Allow unprivileged user namespaces (Linux — bwrap sandbox)
         if: runner.os == 'Linux' && runner.environment == 'github-hosted'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       # Same shape as the bun step in lanes-and-trust-suites — a
       # suite in this corpus (test-wizard-luna-sections.sh) shells out to bun
       # and fails closed ("required test tool not found before PATH scrub:
@@ -2264,7 +1964,7 @@ jobs:
         run: |
           ver=8.30.1
           sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
           echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/gitleaks-bin"
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
@@ -2298,7 +1998,7 @@ jobs:
             echo "shfmt ${ver}: using the cached binary"
           else
             rm -f "$bin"
-            curl -sSfL "$url" -o "$bin" || { echo "infra: ${url} is unreachable and the shfmt cache missed; this red is the GitHub release host, not the code, so rerun when it recovers" >&2; exit 1; }
+            curl -sSfL --retry 5 --retry-all-errors "$url" -o "$bin" || { echo "infra: ${url} is unreachable and the shfmt cache missed; this red is the GitHub release host, not the code, so rerun when it recovers" >&2; exit 1; }
             echo "${sha}  ${bin}" | sha256sum -c -
             chmod 755 "$bin"
           fi
@@ -2315,7 +2015,7 @@ jobs:
         run: |
           ver=0.14.0
           sha=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
-          curl -sSfL "https://github.com/astral-sh/uv/releases/download/${ver}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$RUNNER_TEMP/uv.tgz"
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/astral-sh/uv/releases/download/${ver}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$RUNNER_TEMP/uv.tgz"
           echo "${sha}  $RUNNER_TEMP/uv.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/uv-bin"
           tar -xzf "$RUNNER_TEMP/uv.tgz" -C "$RUNNER_TEMP/uv-bin" --strip-components=1 uv-x86_64-unknown-linux-gnu/uv

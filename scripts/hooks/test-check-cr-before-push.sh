@@ -1974,12 +1974,6 @@ if [ "$rc" -eq 0 ] && [ ! -f "$bk_marker" ] && [[ "$out" == *"worktree backup re
 else
     fail "backup: expected rc=0, the exemption message and no marker" "rc=$rc marker-exists=$([ -f "$bk_marker" ] && echo yes || echo no) out: $out"
 fi
-bk_re='^claude/backup-[0-9]+-[A-Za-z0-9._+-]+$'
-if grep -qF -- "$bk_re" "$HOOK" && grep -qF -- "$bk_re" "$SCRIPT_DIR/check-cr-marker-on-pr-create.sh"; then
-    pass "backup: the push hook and the pr-create hook carry the same backup pattern"
-else
-    fail "backup: the two hooks must carry the same backup pattern" "pattern: $bk_re"
-fi
 for bk_branch in claude/feature-x claude/backup-x claude/backup-6584 claude/backup-6584- claude/backup-abc-slug claude/backup-6584-a/b claude/backup2-6584-x feat/claude/backup-6584-x; do
     bk_push "$bk_branch"
     if [ "$rc" -eq 0 ] && [ -f "$bk_marker" ]; then

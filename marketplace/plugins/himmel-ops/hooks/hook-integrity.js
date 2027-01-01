@@ -905,7 +905,12 @@ function isFile(candidate) {
   }
 }
 
-function resolveSourceArg(arg, fileDir, root, assigns) {
+function askedIsFile(candidate, asked) {
+  if (!asked.has(candidate)) asked.set(candidate, isFile(candidate));
+  return asked.get(candidate);
+}
+
+function resolveSourceArg(arg, fileDir, root, assigns, asked) {
   const bare = unquoteWord(arg).match(BARE_VAR);
   const all = bare ? assigns[bare[1]] || [] : [arg];
   const exprs = bare ? all.filter((v) => /\.sh$/.test(unquoteWord(v))) : all;
@@ -918,41 +923,110 @@ function resolveSourceArg(arg, fileDir, root, assigns) {
     if (!bases) { bad = true; continue; }
     for (const base of bases) {
       const candidate = path.resolve(base, tail);
-      if (isFile(candidate)) found.add(candidate);
+      if (askedIsFile(candidate, asked)) found.add(candidate);
     }
   }
   return { hits: [...found], bad };
 }
 
-function sourcedClosure(file, root) {
-  const text = fs.readFileSync(file, 'utf8');
+const BREAKS_SOURCE = /(?:^|[^A-Za-z0-9_.\/-])(?:\.|source)(?:\s+(?:"[^"\\]*|'[^'\\]*|[^\s\\"']*(?:"[^"\\]*)?))?\\$/;
+const CONTINUES = /(?<!\\)(?:\\\\)*\\$/;
+
+function continuedSources(raw) {
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (/^\s*#/.test(raw[i]) || !BREAKS_SOURCE.test(raw[i])) continue;
+    const parts = [raw[i]];
+    let j = i;
+    while (CONTINUES.test(raw[j]) && j + 1 < raw.length) {
+      parts.push(parts.pop().slice(0, -1), raw[++j]);
+    }
+    if (j > i) out.push(parts.join(''));
+  }
+  return out;
+}
+
+const SELF_FOLDER = '\\$\\{BASH_SOURCE(?:\\[0\\])?%/\\*\\}';
+const SELF_FOLDER_REF = new RegExp(SELF_FOLDER, 'g');
+const FOLDER_REF = `\\$\\{?(${VAR_NAME})\\}?(/[A-Za-z0-9_./-]*)?`;
+const FOLDER_FORMS = [
+  [new RegExp(`^${FOLDER_REF}$`), (dir) => dir],
+  [new RegExp(`^\\$\\(\\s*cd\\s+(?:-P\\s+)?(?:--\\s+)?${FOLDER_REF}(?:\\s+2>/dev/null)?\\s*&&\\s*pwd(?:\\s+2>/dev/null)?\\s*\\)$`), (dir) => dir],
+  [new RegExp(`^\\$\\(\\s*dirname\\s+(?:--\\s+)?${FOLDER_REF}\\s*\\)$`), path.dirname],
+];
+const STARTED_PATH = new RegExp(
+  `(?:${SELF_FOLDER}|\\$\\(dirname\\s+"?(?:\\$0|\\$\\{BASH_SOURCE\\[0\\]\\})"?\\)|\\$\\{?(${VAR_NAME})\\}?)/`
+  + '([A-Za-z0-9_./-]+\\.(?:sh|[cm]?js|py)|test-run-guard)\\b',
+  'g',
+);
+
+function assignedFolders(name, word, folders, ownDir, root) {
+  const value = unquoteWord(word).replace(SELF_FOLDER_REF, () => '$0').replace(/pwd -P/g, 'pwd');
+  if (value === '$0') return [ownDir];
+  if (!/\/\.\.(?=[\/\s)]|$)/.test(value) && isSelfDirSubst(value, ownDir, root, {}, 0)) return [ownDir];
+  const dirs = [];
+  for (const [form, folderOf] of FOLDER_FORMS) {
+    const ref = value.match(form);
+    if (!ref || ref[1] === name) continue;
+    for (const dir of folders.get(ref[1]) || []) dirs.push(folderOf(path.join(dir, ref[2] || '')));
+  }
+  return dirs;
+}
+
+function cachedClosure(file, root, bytes, cache) {
+  if (!bytes) return sourcedClosure(file, root);
+  const key = `closure ${file}`;
+  const kept = cache.get(key);
+  if (kept && kept.bytes.equals(bytes) && kept.closure.ownDir === resolveReal(path.dirname(file))
+    && [...kept.closure.asked].every(([candidate, was]) => isFile(candidate) === was)) return kept.closure;
+  const closure = sourcedClosure(file, root, bytes);
+  cache.set(key, { bytes, closure });
+  return closure;
+}
+
+function sourcedClosure(file, root, bytes = fs.readFileSync(file)) {
+  const text = bytes.toString('utf8');
   const lines = text.split('\n').filter((l) => !/^\s*#/.test(l));
   const assigns = {};
-  for (const line of lines) {
-    for (const m of line.matchAll(ASSIGN)) (assigns[m[1]] = assigns[m[1]] || []).push(firstShellWord(m[2]));
-  }
   const fileDir = path.dirname(file);
+  const ownDir = resolveReal(fileDir);
+  const folders = new Map();
+  const helpers = new Set();
+  const asked = new Map();
+  for (const line of lines) {
+    for (const m of line.matchAll(ASSIGN)) {
+      const word = firstShellWord(m[2]);
+      (assigns[m[1]] = assigns[m[1]] || []).push(word);
+      for (const dir of assignedFolders(m[1], word, folders, ownDir, root)) {
+        if (!folders.has(m[1])) folders.set(m[1], new Set());
+        folders.get(m[1]).add(dir);
+      }
+    }
+    for (const [, name, tail] of line.matchAll(STARTED_PATH)) {
+      for (const dir of name ? folders.get(name) || [] : [ownDir]) helpers.add(path.join(dir, tail));
+    }
+  }
   const libs = new Set();
   const unresolved = [];
-  for (const line of lines) {
+  for (const line of [...lines, ...continuedSources(text.split('\n'))]) {
     for (const m of line.matchAll(SOURCE_CMD)) {
       const arg = firstShellWord(line.slice(m.index + m[0].length));
       const word = unquoteWord(arg);
       if (!word.includes('$') && !/\.sh$/.test(word)) {
-        if ([fileDir, root].some((b) => isFile(path.resolve(b, word)))) unresolved.push(line.trim());
+        if ([fileDir, root].some((b) => askedIsFile(path.resolve(b, word), asked))) unresolved.push(line.trim());
         continue;
       }
-      const { hits, bad } = resolveSourceArg(arg, fileDir, root, assigns);
+      const { hits, bad } = resolveSourceArg(arg, fileDir, root, assigns, asked);
       if (bad || !hits.length) unresolved.push(line.trim());
       for (const h of hits) libs.add(h);
     }
     for (const m of line.matchAll(SOURCE_ANY)) {
       const arg = firstShellWord(line.slice(m.index + m[0].length));
       if (!/\.sh$/.test(unquoteWord(arg))) continue;
-      for (const h of resolveSourceArg(arg, fileDir, root, assigns).hits) libs.add(h);
+      for (const h of resolveSourceArg(arg, fileDir, root, assigns, asked).hits) libs.add(h);
     }
   }
-  return { libs: [...libs], unresolved };
+  return { libs: [...libs], unresolved, helpers: [...helpers], ownDir, asked };
 }
 
 const RUNNER_LIBS = ['lib/harness-tool-translate.js', 'lib/harness-tool-map.json'];
@@ -1032,18 +1106,27 @@ function verifyGuardData(sessionId, cache) {
   return verdict;
 }
 
+function followsHelper(file, root, pins) {
+  if (!file.startsWith(`${root}/`)) return false;
+  const rel = file.slice(root.length + 1);
+  if (GUARD_DATA.test(rel)) return false;
+  return nonEmptyString(pins[rel])
+    || (/\.sh$/.test(rel) && PIN_DIRS.some((dir) => rel.startsWith(`${dir}/`)) && isFile(file));
+}
+
 function verifyIntegrityUnbypassed(scriptPath, sessionId, cache) {
   const activeCache = cache || new Map();
   const member = verifyOneFile(scriptPath, sessionId, false, activeCache);
   if (!member.ok || !member.walk) return member;
   const root = normalize(resolveReal(process.env.CLAUDE_PROJECT_DIR));
   const seen = new Set([normalize(resolveReal(scriptPath))]);
-  const queue = [scriptPath];
+  const queue = [{ file: scriptPath, bytes: member.bytes }];
+  const started = [];
   while (queue.length) {
-    const file = queue.shift();
+    const { file, bytes } = queue.shift();
     let closure;
     try {
-      closure = sourcedClosure(file, root);
+      closure = cachedClosure(file, root, bytes, activeCache);
     } catch (e) {
       if (file === scriptPath && e && e.code === 'ENOENT') return { ok: true };
       return { ok: false, relPath: path.relative(root, file), reason: `${SOURCED_DENY}could not read it to find what it sources` };
@@ -1064,8 +1147,23 @@ function verifyIntegrityUnbypassed(scriptPath, sessionId, cache) {
       }
       const verdict = verifyOneFile(lib, sessionId, true, activeCache);
       if (!verdict.ok) return verdict;
-      queue.push(lib);
+      queue.push({ file: lib, bytes: verdict.bytes });
     }
+    started.push(...closure.helpers);
+  }
+  const pins = recordPins(loadCachedRecord(sessionId, activeCache).record) || {};
+  while (started.length) {
+    const file = normalize(started.shift());
+    if (seen.has(file) || !followsHelper(file, root, pins)) continue;
+    seen.add(file);
+    if (seen.size > MAX_CLOSURE_FILES) {
+      return { ok: false, relPath: path.relative(root, file), reason: `${SOURCED_DENY}the closure exceeds ${MAX_CLOSURE_FILES} files` };
+    }
+    const verdict = verifyOneFile(file, sessionId, true, activeCache);
+    if (!verdict.ok) return verdict;
+    if (/\.(?:[cm]?js|py)$/.test(file)) continue;
+    const { libs, helpers } = cachedClosure(file, root, verdict.bytes, activeCache);
+    started.push(...libs, ...helpers);
   }
   return verifyGuardData(sessionId, activeCache);
 }
@@ -1120,6 +1218,7 @@ function verifyOneFile(scriptPath, sessionId, strict, cache) {
     }
   }
   let actual;
+  let bytes;
   let pinned = false;
   for (const key of keys) {
     const expected = pins[key];
@@ -1127,7 +1226,8 @@ function verifyOneFile(scriptPath, sessionId, strict, cache) {
     pinned = true;
     if (actual === undefined) {
       try {
-        actual = gitBlobSha1(fs.readFileSync(scriptPath));
+        bytes = fs.readFileSync(scriptPath);
+        actual = gitBlobSha1(bytes);
       } catch (_e) {
         if (strict) return { ok: false, relPath: key, reason: `${SOURCED_DENY}a sourced lib could not be read` };
         return { ok: true };
@@ -1150,7 +1250,7 @@ function verifyOneFile(scriptPath, sessionId, strict, cache) {
       return { ok: false, relPath, reason: `${SOURCED_DENY}no session pin vouches for this sourced lib` };
     }
   }
-  return { ok: true, walk: true };
+  return { ok: true, walk: true, bytes };
 }
 
 function onAnchorLine(runIn, tip, relPath, actual) {
@@ -1164,18 +1264,20 @@ function onAnchorLine(runIn, tip, relPath, actual) {
 function adoptUnpinnedLib(context) {
   const { projectDir, relPath, record, sessionId, scriptPath } = context;
   const deny = (why) => ({ ok: false, relPath, reason: `${SOURCED_DENY}no session pin vouches for this sourced lib (${why})` });
-  let actual;
+  let bytes;
   try {
-    actual = gitBlobSha1(fs.readFileSync(scriptPath));
+    bytes = fs.readFileSync(scriptPath);
   } catch (_e) {
     return deny('it could not be read');
   }
+  const actual = gitBlobSha1(bytes);
+  const adopted = { ok: true, walk: true, bytes };
   if (!isV2Record(record)) {
     const ref = bootstrapDefaultRef(projectDir);
     if (!ref) return deny('no default branch to compare it with');
     const inProject = (args) => runGit(['-C', projectDir, ...args]);
     return onAnchorLine(inProject, ref, relPath, actual)
-      ? { ok: true, walk: true } : deny(`it is on no commit of ${ref}'s line`);
+      ? adopted : deny(`it is on no commit of ${ref}'s line`);
   }
   const recordPath = integrityRecordPath(sessionId);
   if (!recordPath) return deny('no record path');
@@ -1183,14 +1285,17 @@ function adoptUnpinnedLib(context) {
     const fresh = loadIntegrityRecord(sessionId);
     const current = isV2Record(fresh) && recordPins(fresh) ? fresh : record;
     const pins = recordPins(current) || {};
-    if (pins[relPath] === actual) return { ok: true, walk: true };
+    if (pins[relPath] === actual) return adopted;
     if (nonEmptyString(pins[relPath])) return deny('a pin for it appeared with other bytes');
     const tip = gitStdout(gitInRecordedRepo(current.git_dir, ['rev-parse', '--verify', '--quiet', current.anchor_ref]));
     if (!tip) return deny(`the anchor ref ${current.anchor_ref} could not be resolved`);
     const inRecorded = (args) => gitInRecordedRepo(current.git_dir, args);
     if (!onAnchorLine(inRecorded, tip, relPath, actual)) return deny('it is on no commit of the anchor line');
+    const asked = anchorTipNow(current.git_dir, current.anchor_ref)
+      ? '' : gitStdout(inRecorded(['rev-parse', '--verify', '--quiet', current.anchor_ref]));
     const basis = repinBasis(current, relPath);
     const outcome = underRecordLock({ recordPath, sessionId, record, relPath, actual, basis }, (held) => {
+      if ((anchorTipNow(current.git_dir, current.anchor_ref) || asked) !== tip) return RECORD_MOVED;
       try {
         persistIntegrityRecord(recordPath, { ...held, pins: { ...recordPins(held), [relPath]: actual } });
       } catch (_e) {
@@ -1199,7 +1304,7 @@ function adoptUnpinnedLib(context) {
       return { ok: true };
     });
     if (outcome === RECORD_UNLOCKED) return deny(`could not take the record lock at ${recordPath}.lock`);
-    if (outcome !== RECORD_MOVED) return outcome.ok ? { ok: true, walk: true } : outcome;
+    if (outcome !== RECORD_MOVED) return outcome.ok ? adopted : outcome;
   }
   return deny(`could not take the record lock at ${recordPath}.lock before the record changed again (${REPIN_MAX_ATTEMPTS} tries)`);
 }
@@ -1348,7 +1453,7 @@ function denyIntegrityMismatch(scriptPath, relPath, rawReason, sessionId, hookIn
   }
   if (typeof reason === 'string' && reason.indexOf(SOURCED_DENY) === 0) {
     process.stderr.write(
-      `run-hook-with-bash: DENY ${path.basename(scriptPath)} — a file it sources (${relPath}) cannot be vouched for: `
+      `run-hook-with-bash: DENY ${path.basename(scriptPath)} — a file it sources or starts (${relPath}) cannot be vouched for: `
       + `${reason.slice(SOURCED_DENY.length)}. A guard runs every lib it sources, so an unverified lib is an `
       + 'unverified guard. '
       + `${neverBypassed ? bypassHint : `Legitimate mid-session lib edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the LAUNCHING shell. ${BYPASS_SCOPE}${repair()}`}\n`,

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# doctor-luna-checks.sh — sourced by himmel-doctor.sh: Luna job health, enrichment SLA, QMD and graph freshness.
+# doctor-luna-checks.sh — sourced by himmel-doctor.sh: Luna job health, enrichment SLA and QMD freshness.
 
 _luna_now() { printf '%s' "${HIMMEL_DOCTOR_NOW:-$(date +%s)}"; }
 _luna_state_dir() { printf '%s' "${HIMMEL_STATE_DIR:-${HOME:-}/.himmel/state}"; }
@@ -231,8 +231,11 @@ _luna_unindexed_lag() {
     if [ -z "$oldest" ]; then printf '0'; else printf '%s' $((now - oldest)); fi
 }
 
+_luna_search_off() { [ -e "${QMD_DAEMON_OFF_FLAG:-${HOME:-}/.himmel/state/qmd-daemon.off}" ]; } # t13b-ok: reads the operator's off flag, starts nothing
+
 luna_check_qmd_freshness() {
     local wm lag backlog now wts
+    if _luna_search_off; then emit INFO C137-luna-qmd-freshness "the notes search is switched off on purpose, so its index is not judged"; return; fi
     wm=$(_luna_qmd_watermark_file) || { emit OK C137-luna-qmd-freshness "not yet armed: no qmd-luna-watermark.json"; return; }
     command -v jq >/dev/null 2>&1 || { emit INFO C137-luna-qmd-freshness "jq missing — watermark not read"; return; }
     wts=$(jq -r '.watermark_ts // empty' "$wm" 2>/dev/null)
@@ -262,31 +265,24 @@ _luna_head_lag() {
     printf '%s' $(( $(_luna_now) - first ))
 }
 
-_luna_check_head() {
-    local name="$1" label="$2" pmr fails sha lag
+luna_check_index_freshness() {
+    local pmr fails sha lag remedy="bash $REPO_ROOT/scripts/luna/post-merge-cadence.sh status   # shows the refresh tick and its log"
+    if _luna_search_off; then emit INFO C138-himmel-index-freshness "the notes search is switched off on purpose, so its index is not judged"; return 0; fi
     pmr="${PMR_STATE:-${HOME:-}/.himmel/state/post-merge-refresh}"
-    fails=$(head -n 1 "$pmr/$label.fails" 2>/dev/null | tr -d ' \t\r\n')
+    fails=$(head -n 1 "$pmr/keyword.fails" 2>/dev/null | tr -d ' \t\r\n')
     case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
     if [ "$fails" -ge 3 ]; then
-        emit FAIL C138-himmel-index-freshness "$name refresh failed $fails times in a row" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
+        emit FAIL C138-himmel-index-freshness "qmd refresh failed $fails times in a row" "$remedy"
         return 0
     fi
-    [ -f "$pmr/${name}_head_sha" ] || return 1
-    sha=$(head -n 1 "$pmr/${name}_head_sha" 2>/dev/null | tr -d ' \t\r\n')
-    if ! lag=$(_luna_head_lag "$sha"); then emit INFO C138-himmel-index-freshness "$name watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
+    [ -f "$pmr/qmd_head_sha" ] || { emit OK C138-himmel-index-freshness "not yet armed: no qmd_head_sha watermark"; return 0; }
+    sha=$(head -n 1 "$pmr/qmd_head_sha" 2>/dev/null | tr -d ' \t\r\n')
+    if ! lag=$(_luna_head_lag "$sha"); then emit INFO C138-himmel-index-freshness "qmd watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
     if [ "$lag" -gt 3600 ]; then
-        emit FAIL C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 60m)" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
+        emit FAIL C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 60m)" "$remedy"
     elif [ "$lag" -gt 900 ]; then
-        emit WARN C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 15m)" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
+        emit WARN C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 15m)" "$remedy"
     else
-        emit OK C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main"
+        emit OK C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main"
     fi
-}
-
-luna_check_index_freshness() {
-    local any=1
-    _luna_check_head qmd keyword && any=0
-    grep -qs -- '--halves search' "${HOME:-}/.claude/graphmap-cadence/post-merge-refresh.sh" \
-        || { _luna_check_head graphify graph && any=0; }
-    [ "$any" = 0 ] || emit OK C138-himmel-index-freshness "not yet armed: no qmd_head_sha or graphify_head_sha watermark; the graph signal is C33-graph-stale"
 }

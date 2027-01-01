@@ -34,6 +34,20 @@ assert_rc() {
     fi
 }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/rs-lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then echo "PASS 14008 every check starts with a language"; else echo "FAIL 14008 every check starts with a language: got $lang_seen"; FAILED=$((FAILED + 1)); fi
+
 j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf '%s' "$1" | jq -Rs .)"; }
 j_pwsh()  { printf '{"tool_name":"PowerShell","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 j_read()  { printf '{"tool_name":"Read","tool_input":{"file_path":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
@@ -785,6 +799,7 @@ assert_rc "11550 control: find -exec cat {} (no name)"     0 "$(run_in_shiftdir 
 assert_rc "11550 control: cd empty && find -exec non-secret" 0 "$(run_in_shiftdir 'cd empty && find . -exec cat notes.txt \;')"
 assert_rc "11550 control: a secret name after the terminator" 0 "$(run_in_shiftdir 'find . -exec echo {} \; -name .env')"
 }
+assert_rc "13389 still allowed after a cd: fd -x grep" 0 "$(run_in_shiftdir 'cd empty && fd x -x grep foo {}')"
 rm -rf "$SHIFTDIR"
 nolib=$(mktemp -d "${TMPDIR:-/tmp}/guard-nolib.XXXXXX") || exit 1
 cp "$HOOK" "$nolib/block-read-secrets.sh"
@@ -911,6 +926,18 @@ assert_rc "5277 echo \$GITHUB_TOKEN"         2 "$(run_case "$(j_bash 'echo $GITH
 # shellcheck disable=SC2016
 assert_rc "5277 echo \"\${API_KEY}\""       2 "$(run_case "$(j_bash 'echo "${API_KEY}"')")"
 assert_rc "5277 gh auth token"                  2 "$(run_case "$(j_bash 'gh auth token')")"
+assert_rc "14235 t3 auth session issue"         2 "$(run_case "$(j_bash 't3 auth session issue')")"
+assert_rc "14235 t3 log level before auth"      2 "$(run_case "$(j_bash 't3 --log-level debug auth session issue')")"
+assert_rc "14235 t3 log level before pair"      2 "$(run_case "$(j_bash 't3 --log-level debug pair')")"
+assert_rc "14235 t3 auth pairing create"        2 "$(run_case "$(j_bash 't3 auth pairing create --json')")"
+assert_rc "14235 t3 pair"                       2 "$(run_case "$(j_bash 't3 pair')")"
+assert_rc "14235 t3 pair with a flag"           2 "$(run_case "$(j_bash 't3 pair --tailscale')")"
+assert_rc "14235 t3 by its path"                2 "$(run_case "$(j_bash '/opt/t3/bin/t3 auth session issue --json')")"
+assert_rc "14235 t3 under a wrapper"            2 "$(run_case "$(j_bash 'sudo t3 auth pairing create')")"
+assert_rc "14235 t3 inside bash -c"             2 "$(run_case "$(j_bash "bash -c 't3 auth session issue'")")"
+assert_rc "14235 ctl t3 auth session list"      0 "$(run_case "$(j_bash 't3 auth session list')")"
+assert_rc "14235 ctl t3 auth pairing list"      0 "$(run_case "$(j_bash 't3 auth pairing list')")"
+assert_rc "14235 ctl searching for the command" 0 "$(run_case "$(j_bash "grep -rn 't3 auth session issue' docs")")"
 assert_rc "5277 sudo env"                       2 "$(run_case "$(j_bash 'sudo env')")"
 assert_rc "5277 bash -c env"                    2 "$(run_case "$(j_bash "bash -c 'env'")")"
 assert_rc "5277 ctl env FOO=1 cmd"              0 "$(run_case "$(j_bash 'env FOO=1 ls')")"
@@ -1439,8 +1466,27 @@ fi
 mirror_secret_input=$(j_bash 'cat *')
 mirror_secret_rc=$(cd "$mirror_dir/m" && run_case "$mirror_secret_input")
 assert_rc "7956 secret glob match among mirror files still denies" 2 "$mirror_secret_rc"
+for w in 'rtk proxy cat .env' "rtk run -c 'cat .env'" 'rtk read .env' 'rtk json .env' 'rtk bypass cat .env' "rtk run 'cat .env'" 'date; rtk proxy cat .env'; do
+    assert_rc "13321 $w denies" 2 "$(run_case "$(j_bash "$w")")"
+done
+assert_rc "13321 rtk read of a plain file allows" 0 "$(run_case "$(j_bash 'rtk read README.md')")"
 assert_rc "7956 nonreader input redirect still denies" 2 "$(run_case "$(j_bash 'rtk proxy grep version *.md < .env')")"
 assert_rc "7956 nonreader then reader still denies" 2 "$(run_case "$(j_bash 'rtk proxy grep version *.md; cat .env')")"
+rm "$mirror_dir/m/credentials.json"
+thin_k=5
+for thin_n in 0.pem "HIMMEL-$thin_k.pem" zz.pem; do
+    : > "$mirror_dir/m/$thin_n" || exit 1
+    assert_rc "13321 $thin_n among 80 names denies" 2 "$(cd "$mirror_dir/m" && run_case "$(j_bash 'cat *')")"
+    assert_rc "13321 $thin_n among 80 names denies behind the wrapper" 2 "$(cd "$mirror_dir/m" && run_case "$(j_bash 'rtk proxy cat *')")"
+    rm "$mirror_dir/m/$thin_n"
+done
+assert_rc "13321 80 plain names allow" 0 "$(cd "$mirror_dir/m" && run_case "$(j_bash 'cat *')")"
+mkdir -p "$mirror_dir/.himmel/secrets" "$mirror_dir/.config/himmel" || exit 1
+ln -s "$mirror_dir/.himmel/secrets" "$mirror_dir/m/HIMMEL-$thin_k-link.md" || exit 1
+assert_rc "13321 a link to a secrets folder among 80 names denies" 2 "$(cd "$mirror_dir/m" && run_case "$(j_bash 'cat *')")"
+rm "$mirror_dir/m/HIMMEL-$thin_k-link.md"
+for thin_n in a b c d e f g h i j peer-bridge z; do : > "$mirror_dir/.config/himmel/$thin_n" || exit 1; done
+assert_rc "13321 a bridge file after ten plain names denies" 2 "$(cd "$mirror_dir/.config/himmel" && run_case "$(j_bash 'cat *')")"
 rm -rf "$mirror_dir"
 
 tq_dir=$(. "${HOOK%/*}/../lib/himmel-tmp.sh" && himmel_tmp_mkdir secrets-tq) || exit 1
@@ -1495,31 +1541,31 @@ m10k_run() {
 }
 m10k_build_counting_shim() {
     mkdir -p "$m10k_dir/shim/hooks" "$m10k_dir/shim/guardrails" || exit 1
-    sed 's/^is_secret_path() {/_m10k_isp() {/' "$HOOK" > "$m10k_dir/shim/hooks/block-read-secrets.sh" || exit 1
+    sed -e 's/^is_secret_path() {/_m10k_isp() {/' -e 's/^_fp_plain_file() {/_m10k_fpf() {/' "$HOOK" > "$m10k_dir/shim/hooks/block-read-secrets.sh" || exit 1
     ln -s "${HOOK%/*}/lib" "$m10k_dir/shim/hooks/lib" || exit 1
     ln -s "${HOOK%/*}/../lib" "$m10k_dir/shim/lib" || exit 1
     ln -s "${HOOK%/*}/../harnesses" "$m10k_dir/shim/harnesses" || exit 1
     sed 's/^is_secret_basename() {/_m10k_isb() {/' "${HOOK%/*}/../guardrails/lib.sh" > "$m10k_dir/shim/guardrails/lib.sh" || exit 1
     # shellcheck disable=SC2016 # the shim function bodies are literal text, expanded when the shim runs
-    printf '\nguard_canon_path() { echo c >> "%s/calls"; _guard_canon_path_impl "${1:-}" 1; }\nis_secret_basename() { echo b >> "%s/calls"; _m10k_isb "$@"; }\nis_secret_path() { echo p >> "%s/calls"; _m10k_isp "$@"; }\n' "$m10k_dir" "$m10k_dir" "$m10k_dir" >> "$m10k_dir/shim/guardrails/lib.sh" || exit 1
+    printf '\nguard_canon_path() { echo c >> "%s/calls"; _guard_canon_path_impl "${1:-}" 1; }\nis_secret_basename() { echo b >> "%s/calls"; _m10k_isb "$@"; }\nis_secret_path() { echo p >> "%s/calls"; _m10k_isp "$@"; }\n_fp_plain_file() { echo f >> "%s/calls"; _m10k_fpf "$@"; }\n' "$m10k_dir" "$m10k_dir" "$m10k_dir" "$m10k_dir" >> "$m10k_dir/shim/guardrails/lib.sh" || exit 1
 }
 m10k_count() {
     local rc=0
     : > "$m10k_dir/calls" || exit 1
     (unset CR_FLOOR_KEY_DIR; cd "$m10k_dir/HIMMEL" && printf '%s' "$(j_bash "$1")" | bash "$m10k_dir/shim/hooks/block-read-secrets.sh" >/dev/null 2>"$m10k_dir/shim.err") || rc=$?
-    echo "$rc $(awk '{ n[$1]++ } END { printf "%d %d %d", n["c"], n["b"], n["p"] }' "$m10k_dir/calls")"
+    echo "$rc $(awk '{ n[$1]++ } END { printf "%d %d %d %d", n["c"], n["b"], n["p"], n["f"] }' "$m10k_dir/calls")"
 }
 m10k_build_counting_shim
 : > "$m10k_dir/target.md" || exit 1
 ln -s "$m10k_dir/target.md" "$m10k_dir/link.md" || exit 1
-read -r m10k_rc m10k_canon m10k_base m10k_path <<<"$(m10k_count "cat $m10k_dir/link.md")"
+read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "cat $m10k_dir/link.md")"
 assert_rc "8990 control: a read through a symlink allows through the counting shim" 0 "$m10k_rc"
 if [ "${m10k_canon:-0}" -gt 0 ]; then
     echo "PASS 8990 control: the shim counts a canonicalisation ($m10k_canon)"
 else
     echo "FAIL 8990 control: the shim counted no canonicalisation, so the 8990 bound cannot fail"; FAILED=$((FAILED + 1))
 fi
-m10k_path_per_name=(2 3 1)
+m10k_look_per_name=(2 3 1)
 m10k_cmds=(
     "grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h sector"
     "date; grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h status"
@@ -1531,15 +1577,16 @@ for m10k_cmd in "${m10k_cmds[@]}"; do
     read -r m10k_rc m10k_ms m10k_cpu <<<"$(m10k_run "$m10k_cmd")"
     echo "     8990 shape $m10k_n: rc=$m10k_rc elapsed=${m10k_ms}ms cpu=${m10k_cpu}ms (information only)"
     assert_rc "8990 reader over a 10000-name mirror glob, shape $m10k_n, allows through the real chain" 0 "$m10k_rc"
-    read -r m10k_rc m10k_canon m10k_base m10k_path <<<"$(m10k_count "$m10k_cmd")"
+    read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "$m10k_cmd")"
     assert_rc "8990 shape $m10k_n allows through the counting shim" 0 "$m10k_rc"
-    m10k_floor=$(( ${m10k_path_per_name[m10k_n - 1]} * 10000 ))
-    echo "     8990 shape $m10k_n calls: canonicalise=$m10k_canon basename=$m10k_base path=$m10k_path"
-    if [ "${m10k_path:-0}" -ge "$m10k_floor" ] && [ "$m10k_path" -le $((m10k_floor + 100)) ] &&
+    m10k_floor=$(( ${m10k_look_per_name[m10k_n - 1]} * 10000 ))
+    echo "     8990 shape $m10k_n calls: canonicalise=$m10k_canon basename=$m10k_base path=$m10k_path look=$m10k_look"
+    if [ "${m10k_look:-0}" -ge "$m10k_floor" ] && [ "$m10k_look" -le $((m10k_floor + 100)) ] &&
+        [ "${m10k_path:-0}" -gt 0 ] && [ "$m10k_path" -le 100 ] &&
         [ "${m10k_canon:-99999}" -le 10 ] && [ "${m10k_base:-0}" -gt 0 ] && [ "$m10k_base" -le 50 ]; then
-        echo "PASS 8990 shape $m10k_n does no canonicalisation or basename check per matched name"
+        echo "PASS 8990 shape $m10k_n looks at every matched name and does no path, canonicalisation or basename check per name"
     else
-        echo "FAIL 8990 shape $m10k_n per-name work (canonicalise=${m10k_canon:-unread} bound 10, basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound $m10k_floor to $((m10k_floor + 100)))"; FAILED=$((FAILED + 1))
+        echo "FAIL 8990 shape $m10k_n per-name work (canonicalise=${m10k_canon:-unread} bound 10, basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound 100, look=${m10k_look:-unread} bound $m10k_floor to $((m10k_floor + 100)))"; FAILED=$((FAILED + 1))
     fi
 done
 m10k_home="$m10k_dir/h/.himmel"
@@ -1555,12 +1602,12 @@ for m10k_f in "$m10k_home/secrets/note.txt" "$m10k_home/cr-floor-key/note.txt" "
     : > "$m10k_f" || exit 1
 done
 ln -s "$m10k_home/secrets" "$m10k_dir/into-secrets" || exit 1
-read -r m10k_rc m10k_canon m10k_base m10k_path <<<"$(m10k_count "grep -l version $m10k_home/state/jira-mirror/HIMMEL/*.md")"
+read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "grep -l version $m10k_home/state/jira-mirror/HIMMEL/*.md")"
 assert_rc "9580 reader over the mirror below the himmel folder allows" 0 "$m10k_rc"
-if [ "${m10k_path:-0}" -ge 500 ] && [ "${m10k_base:-0}" -gt 0 ] && [ "$m10k_base" -le 50 ]; then
-    echo "PASS 9580 the mirror below the himmel folder costs no basename check per matched name"
+if [ "${m10k_look:-0}" -ge 500 ] && [ "${m10k_path:-0}" -gt 0 ] && [ "$m10k_path" -le 100 ] && [ "${m10k_base:-0}" -gt 0 ] && [ "$m10k_base" -le 50 ]; then
+    echo "PASS 9580 the mirror below the himmel folder looks at every matched name and costs no path or basename check per name"
 else
-    echo "FAIL 9580 per-name work below the himmel folder (basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} floor 500)"; FAILED=$((FAILED + 1))
+    echo "FAIL 9580 per-name work below the himmel folder (basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound 100, look=${m10k_look:-unread} floor 500)"; FAILED=$((FAILED + 1))
 fi
 for m10k_cmd in "cat $m10k_home/secrets/*" "cat $m10k_home/cr-floor-key/*" "cat $m10k_home/peer-bridge/*" \
     "cat $m10k_dir/h2/.himmel/cr-floor-ke*" "cat $m10k_dir/h2/.himmel/peer-bridg*" "cat $m10k_dir/h2/.himmel/state/api-credi*" \
@@ -1581,6 +1628,138 @@ for m10k_cmd in "cat $m10k_dir/HIMMEL/*" "grep -h sector $m10k_dir/HIMMEL/*"; do
     esac
 done
 rm -rf "$m10k_dir"
+
+thin_patterns() {
+    local f src
+    for f in is_secret_basename login_token_path cloud_cred_path g4_secret_path; do
+        src=$HOOK
+        if [ "$f" = is_secret_basename ]; then src=${HOOK%/*}/../guardrails/lib.sh; fi
+        sed -n "/^$f() {/,/^}/p" "$src" | sed '/^[[:space:]]*#/d' | awk -v f="$f" '
+            { body = body $0 "\n" }
+            END {
+                ends = gsub(/;;/, "\001", body)
+                gsub(/(^|[^A-Za-z_])case [^\n]* in[ \n]/, "\002", body)
+                n = split(body, part, /[\001\002]/)
+                for (i = 1; i <= n; i++) {
+                    p = part[i]; sub(/^[ \n]+/, "", p)
+                    if (!match(p, /^[^()\n]+\)/)) continue
+                    arms++
+                    act = (p ~ /return 1/) ? "allow" : "deny"
+                    m = split(substr(p, 1, RLENGTH - 1), alt, "|")
+                    for (j = 1; j <= m; j++) print f "\t" act "\t" alt[j]
+                }
+                if (arms == 0 || arms != ends) print f "\tunread\t" arms + 0 " of " ends
+            }'
+    done
+}
+thin_table() (
+    cd "$1" || exit 1
+    # shellcheck source=../guardrails/lib.sh
+    . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
+    for f in _canon_parent _fp_dir_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path rs_glob_thin; do
+        def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
+        [ -n "$def" ] || { echo "GAP no function $f"; exit 1; }
+        eval "$def"
+    done
+    unset CR_FLOOR_KEY_DIR
+    HARNESS_TOKEN_GLOBS=()
+    harness_args=()
+    for f in "${HOOK%/*}/../harnesses"/*.json; do harness_args+=(--rawfile "${f##*/}" "$f"); done
+    while IFS= read -r f; do HARNESS_TOKEN_GLOBS+=("$f"); done < <(jq -nr "${harness_args[@]}" --arg out tokens -f "${HOOK%/*}/../harnesses/registry.jq")
+    [ "${#HARNESS_TOKEN_GLOBS[@]}" -gt 0 ] || { echo "GAP no harness globs"; exit 1; }
+    folders=(plain) bases=() base_acts=() seen="|plain|" bseen='|'
+    while IFS=$'\t' read -r fn act pat; do
+        [ "$act" != unread ] || { echo "GAP $fn has an arm this table cannot read ($pat)"; continue; }
+        # shellcheck disable=SC2016 # the pattern texts are literal
+        case "$pat" in '*'|'/*'|'\~/*'|'*/?*/'|'*/*'|/|"''"|.|..|'*" "'|'*.'|'$g') continue ;; esac
+        ex=${pat#/}; ex=${ex#\*/}
+        ex=${ex//'[a-z]'/b}; ex=${ex//'?*'/q}; ex=${ex//'*'/q}
+        # shellcheck disable=SC2254 # the pattern is matched on purpose
+        case "/$ex" in $pat) ;; *) case "$ex" in $pat) ;; *) echo "GAP no made-up name for $pat"; continue ;; esac ;; esac
+        base=${ex##*/} folder=
+        case "$ex" in */*) folder=${ex%/*} ;; esac
+        if [ -n "$folder" ]; then
+            case "$seen" in *"|$folder|"*) ;; *) folders+=("$folder"); seen="$seen$folder|" ;; esac
+            if [ "$act" = deny ] && [ "$pat" != '*/userdata/providers/?*/?*' ] && ! g4_secret_path "$ex"; then echo "GAP the full test does not refuse $ex"; fi
+            base_act=place
+        else
+            base_act=$act
+        fi
+        case "$bseen" in *"|$base|"*) ;; *) bases+=("$base"); base_acts+=("$base_act"); bseen="$bseen$base|" ;; esac
+    done < <(thin_patterns; printf 'harness\tdeny\t%s\n' "${HARNESS_TOKEN_GLOBS[@]}")
+    checked=0 secret=0 top=$PWD
+    base_hits=()
+    for folder in "${folders[@]}"; do
+        root=$top/$checked
+        mkdir -p "$root/$folder" && cd "$root/$folder" || exit 1
+        : > q.md; for n in 1 2 3 4 5 6 7 8; do : > "n$n.md"; done
+        i=0
+        for base in "${bases[@]}"; do
+            cd "$root/$folder" || exit 1
+            : > "$base" || exit 1
+            for form in "$base" "$root/$folder/$base" "$folder/$base"; do
+                if [ "$form" = "$folder/$base" ]; then cd "$root" || exit 1; fi
+                pre=${form%"$base"}
+                checked=$((checked + 1))
+                if is_secret_basename "$form" || g4_secret_path "$form"; then
+                    secret=$((secret + 1)) base_hits[i]="${base_hits[i]:-}|$folder|"
+                    g=("${pre}n1.md" "${pre}n2.md" "${pre}n3.md" "${pre}n4.md" "${pre}n5.md" "${pre}n6.md" "$form" "${pre}n7.md" "${pre}n8.md")
+                    rs_glob_thin
+                    kept=0
+                    for n in "${RS_THIN[@]}"; do if [ "$n" = "$form" ]; then kept=1; fi; done
+                    [ "$kept" = 1 ] || echo "GAP left out: ${form#"$top/"} in $folder"
+                fi
+            done
+            i=$((i + 1))
+        done
+    done
+    i=0
+    while [ "$i" -lt "${#bases[@]}" ]; do
+        if [ "${base_acts[i]}" = deny ]; then
+            found=0
+            for folder in "${folders[@]}"; do
+                case "${base_hits[i]:-}" in *"|$folder|"*) if ! g4_secret_path "$top/$folder/plainq"; then found=1; break; fi ;; esac
+            done
+            [ "$found" = 1 ] || echo "GAP ${bases[i]} is refused nowhere by its name"
+        fi
+        i=$((i + 1))
+    done
+    cd "$top/0/plain" || exit 1
+    # shellcheck disable=SC2034 # rs_glob_thin reads it
+    g=(n1.md n2.md n3.md n4.md n5.md n6.md n7.md n8.md)
+    rs_glob_thin
+    [ "${#RS_THIN[@]}" = 5 ] || echo "GAP plain names are not left out (${#RS_THIN[@]} of 8 kept)"
+    echo "checked $checked names, $secret refused, ${#bases[@]} names in ${#folders[@]} folders"
+)
+thin_dir=$(. "${HOOK%/*}/../lib/himmel-tmp.sh" && himmel_tmp_mkdir secrets-thin) || exit 1
+thin_out=$(thin_table "$thin_dir" 2>&1)
+case "$thin_out" in
+    *GAP*|*rror*) echo "FAIL 13321 a name the full test refuses is left out, or the table is not complete: $thin_out"; FAILED=$((FAILED + 1)) ;;
+    checked*) echo "PASS 13321 every name the full test refuses stays among many names ($thin_out)" ;;
+    *) echo "FAIL 13321 the table did not run: $thin_out"; FAILED=$((FAILED + 1)) ;;
+esac
+thin_again() (
+    cd "$1" || exit 1
+    # shellcheck source=../guardrails/lib.sh
+    . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
+    for f in _canon_parent _fp_dir_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path rs_glob_thin rs_tokens is_reader_cmd is_interp_cmd rs_needs_glob; do
+        def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
+        eval "$def"
+    done
+    unset CR_FLOOR_KEY_DIR
+    HARNESS_TOKEN_GLOBS=()
+    mkdir again || exit 1
+    for n in 01 02 03 04 05 06 07 08 09 10 11 12; do : > "again/n$n.md"; done
+    rs_tokens "cat again/*"
+    : > again/n07.token.json
+    rs_tokens "cat again/*"
+    for t in "${RS_TOKS[@]}"; do if [ "$t" = again/n07.token.json ]; then echo kept; fi; done
+)
+assert_rc "13321 a name that appears between two expansions is scanned" 0 "$(if [ "$(thin_again "$thin_dir")" = kept ]; then echo 0; else echo 1; fi)"
+mkdir "$thin_dir/place" || exit 1
+for thin_n in +a +b +c +d +e +f +g +h +o zz; do : > "$thin_dir/place/$thin_n" || exit 1; done
+assert_rc "13321 an option name that takes a value keeps its place" 2 "$(cd "$thin_dir/place" && run_case "$(j_bash "bash * -c 'cat .env'")")"
+rm -rf "$thin_dir"
 
 p9444_dir=$(mktemp -d "${TMPDIR:-/tmp}/secrets-parents.XXXXXX") || exit 1
 p9444_dir=$(cd "$p9444_dir" && pwd -P) || exit 1
@@ -2445,6 +2624,20 @@ for rs_pin in "RS_T_PY=os.system os.popen os.exec os.spawn subprocess pty.spawn 
     else
         assert_rc "9387 list pin ${rs_pin%%=*}" 0 1
     fi
+done
+
+for w in 'fd x -x @' 'fd x --exec-batch @' 'parallel @ ::: a' "parallel -j 2 '@' ::: a" 'flock f @' "flock -w 5 f -c '@'" 'taskset -c 0 @' \
+    'systemd-run --user -p A=b @' "script -qc '@' /dev/null" "ssh -o ProxyCommand='@' host" "rsync -a -e '@' a b:c" "rsync --rsync-path='@' a b:c" \
+    "tar -cf a.tar -I '@' d" "tar -xf a.tar --to-command='@'" "tar -cf a.tar --checkpoint-action=exec='@' d" \
+    "git -c alias.x='!@' x" "git -c core.pager='@' log" "git rebase -x '@' main" 'git bisect run @' "git submodule foreach '@'" \
+    "git fetch --upload-pack '@' origin" 'fd -Hx @' 'fd -HIx @' 'fd -HX @' 'fd x --exec=@' 'fd x --exec-batch=@'; do
+    assert_rc "13389 started: $w" 2 "$(run_case "$(j_bash "${w//@/cat .env}")")"
+done
+for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel echo ::: a b' 'watch git status' 'flock f git fetch' 'taskset -c 0 ls' \
+    'systemd-run --user --scope ls' "script -qc 'ls' /dev/null" "su -c 'id' user" "rsync -a -e 'ssh -i k' a b:c" \
+    'tar -I zstd -cf a.tzst d' 'git -c core.pager=less log' "git -c alias.x='log -1' x" "git rebase -x 'git status' main" 'git bisect run ls' \
+    "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin' 'fd -ex main' 'fd -tx'; do
+    assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "$w")")"
 done
 
 echo ""

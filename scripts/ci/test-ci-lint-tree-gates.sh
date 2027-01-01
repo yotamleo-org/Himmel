@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic test for the lint-job step of ci.yml that runs the tree-only
 # pre-commit gates (bundle-registry-lint, no-mcp-sdk-v1, fail-open-lint,
-# pip-hashes) from their BASE copies. The step text is extracted from the real
-# workflow and run in a throwaway repo shaped like a PR checkout.
+# pip-hashes) from their BASE copies.
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -42,8 +41,7 @@ cp -R "$REPO_ROOT/scripts/guardrails/." "$S/scripts/guardrails/"
 cp -R "$REPO_ROOT/scripts/hooks/." "$S/scripts/hooks/"
 cp -R "$REPO_ROOT/scripts/lanes/." "$S/scripts/lanes/"
 cp "$REPO_ROOT/.pre-commit-config.yaml" "$S/"
-mkdir -p "$S/scripts/graphify" "$S/scripts/telegram"
-cp "$REPO_ROOT/scripts/graphify/refresh-graph-map.sh" "$S/scripts/graphify/"
+mkdir -p "$S/scripts/telegram"
 printf 'pkg==1.0 --hash=sha256:abc\n' > "$S/requirements.txt"
 printf 'x\n' > "$S/a.txt"
 git -C "$S" add -A; git -C "$S" commit -q -m base
@@ -158,7 +156,7 @@ case "$LINT_CACHE" in *"uses: $CACHE_PIN"*) pass "lint job caches the pre-commit
 case "$LINT_CACHE" in *"path: ~/.cache/pre-commit"*"hashFiles('.pre-commit-config.yaml')"*) pass "pre-commit cache path and key (hash of .pre-commit-config.yaml)" ;; *) fail "pre-commit cache path/key wrong: $LINT_CACHE" ;; esac
 case "$LINT_CACHE" in *"key: "*"job.container.id"*"hashFiles("*) pass "pre-commit key separates the CI-image container from a host run" ;; *) fail "pre-commit key lacks the container/host marker: $LINT_CACHE" ;; esac
 lint_cache_line="$(job_block lint | grep -n -F -- 'name: Cache pre-commit environments' | head -n 1 | cut -d: -f1)"
-lint_sc_line="$(job_block lint | grep -n -F -- '- name: shellcheck (PR range)' | head -n 1 | cut -d: -f1)"
+lint_sc_line="$(job_block lint | grep -n -F -- '- name: shellcheck (all files)' | head -n 1 | cut -d: -f1)"
 if [ -n "$lint_cache_line" ] && [ -n "$lint_sc_line" ] && [ "$lint_cache_line" -lt "$lint_sc_line" ]; then pass "pre-commit cache restores before the first shellcheck step"; else fail "cache step ($lint_cache_line) is not before the shellcheck step ($lint_sc_line)"; fi
 LINT_INFRA="$(step_block lint 'Name a shellcheck release-host outage')"
 case "$LINT_INFRA" in *"failure()"*"cache-hit"*) pass "outage line runs only on a failure with no cache hit" ;; *) fail "outage step missing or ungated: $LINT_INFRA" ;; esac

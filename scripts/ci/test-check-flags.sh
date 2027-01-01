@@ -2,10 +2,6 @@
 # test-check-flags.sh — check-flags.sh on fixture trees: a clean pass, then each failure class
 # (expired row, flag read but unregistered, registered but never read, a read under scripts/hooks/,
 # in a gate script, or on a ci-trust-paths.txt path) and the registry-shape errors.
-# CHECK_FLAGS overrides the script under test (the RED control: a missing script fails every
-# row). bash 3.2-safe.
-#
-# Run: bash scripts/ci/test-check-flags.sh
 # shellcheck disable=SC2015,SC2016  # A && pass || fail reporting idiom (pass never fails); the printf bodies are literal fixture text
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

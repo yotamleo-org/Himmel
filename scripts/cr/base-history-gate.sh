@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
+# base-history-gate.sh: runs the base ref's history-comment gate over a branch before it is pushed.
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
-# Usage: base-history-gate.sh [--base <ref>] [--tip <ref>]
-#   --base  the ref whose copies judge the branch (default: origin/<default branch>)
-#   --tip   the branch tip to judge (default: HEAD)
-# The judged range is merge-base(base, tip)..tip, so a branch behind its base is not charged
-# with the base's own newer commits.
-# Exit: 0 clean (or the gate script is absent from the base ref: nothing to mirror)
-#       1 findings, printed as path:line: <reason>: <text>, then the way out
-#       2 cannot evaluate: a ref does not resolve, the base lacks the classifier or the list, git failed
+# Exit: 0 clean, 1 findings, 2 cannot evaluate.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -22,6 +15,18 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
     --tip)  [ $# -ge 2 ] || usage; tip="$2"; shift 2 ;;
+    -h|--help)
+cat <<'EOF'
+Usage: base-history-gate.sh [--base <ref>] [--tip <ref>]
+  --base  the ref whose copies judge the branch (default: origin/<default branch>)
+  --tip   the branch tip to judge (default: HEAD)
+The judged range is merge-base(base, tip)..tip, so a branch behind its base is not charged
+with the base's own newer commits.
+Exit: 0 for help, a clean result or no gate script on the base ref
+      1 findings, printed as path:line: <reason>: <text>, then the way out
+      2 cannot evaluate: a ref does not resolve, the base lacks the classifier or the list, git failed
+EOF
+      exit 0 ;;
     *) usage ;;
   esac
 done

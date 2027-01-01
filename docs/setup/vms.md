@@ -10,6 +10,21 @@ No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode
 
 Never plan a sign-in on a test machine, of whatever service, and never ask anyone for one. A test there that needs a model uses an OpenRouter test key that stays outside the guest.
 
+## Stations
+
+A station is a computer you keep set up for regular use. You need only one
+[on a supported platform](new-machine.md#support-matrix). The development setup
+uses three stations.
+
+| Station | Role |
+|---------|------|
+| Main Linux station | Daily work and VirtualBox hosting for Linux test VMs. |
+| Always-on Linux box | Runs Home Assistant for the smart home. |
+| Apple Silicon Mac | Development and macOS checks in [Tart VMs](#mac-vms-tart). |
+
+Use a test VM for install, update and uninstall checks so they leave the station
+intact. [The VM registry](#the-vm-registry) describes the VirtualBox guests.
+
 ## Dependency split — test-harness vs user-runtime
 
 Two **different** dependency sets; do not conflate them:
@@ -40,16 +55,12 @@ are in the header comment of its script.
 
 - **Dependency upgrade.** `HIMMEL_VM_E2E_UPGRADE=1` makes the validator run
   `scripts/vm/upgrade-path-e2e.sh` after a green symmetry pass (also runnable
-  alone). The upgrade targets are stage inputs (`UPGRADE_AST_GREP_VERSION`,
-  `UPGRADE_GRAPHIFY_VERSION`), not repo pins. Restore `suite-ready-v4` and power
+  alone). The upgrade target is a stage input (`UPGRADE_AST_GREP_VERSION`), not a repo pin. Restore `suite-ready-v4` and power
   off after.
 - **Over-install.** `HIMMEL_VM_E2E_OVERINSTALL=1` makes the validator run
   `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable
   alone). It installs `OVERINSTALL_BASE_REF`, then `OVERINSTALL_CAND_REF` over it.
   Restore `suite-ready-v4` and power off after.
-- **Graph choices.** `bash scripts/vm/graph-choices-e2e.sh <vm>` proves the adopter
-  graph choices from install to uninstall against a loopback stub API: no real key,
-  no paid call.
 - **Adopted features.** `bash scripts/vm/adopted-features-e2e.sh <vm>` adopts
   himmel into scratch git projects and checks each adopted feature from the
   project, not from the clone. `gh` is a stub, so a live authenticated verdict is
@@ -143,7 +154,7 @@ installed on your computer. The plugin list is shortened, and third-party
 marketplaces are not tried.
 
 It needs the same set-up as `scripts/vm/boat/boat-pool.sh`; `--billed` is your
-consent to the run. The sandbox stays warm for ten minutes, so the next try starts
+consent to the run. The sandbox stays warm for half an hour, so the next try starts
 faster, and is then deleted. Name cases to run only those, for example
 `project-old`. A full run is remembered for the install files it saw, and the
 check before a PR says whether the head's install files were tried.
@@ -157,12 +168,25 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | --- | --- |
 | Neither, or an empty list | Rents nothing |
 | `boat` | Boat alone |
-| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, its active limit is reached or its next start would cost extra |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, or the next start would cost extra |
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
+Before anything is sent, gitleaks looks at it, whichever service is used: the
+commit, changed and new files, the files of an upload check, files inside a `.tar`
+and the words of the command. The rules are those of the default branch as you last
+fetched it (InstaBox: as it is on GitHub now), or those of
+the Himmel checkout when the folder has no default branch. A finding ends the start with exit
+code 125, and so does a scan that cannot run. A commit that was scanned clean is not
+scanned again. The scan does not use a `.gitleaksignore`; an inline `gitleaks:allow`
+marker still counts. `scan --payload <dir> -- <words>` asks the same question without a
+start; exit code 0 means nothing was found.
+
 `acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
-only lower the pool's own limits. The InstaBox entry takes these fields.
+only lower the pool's own limits; without them Boat's limits are the only ones. A
+`run` or `fanout` that gets no new start takes a warm machine, and waits up to an
+hour for a busy one (`--wait-secs` sets another time). The InstaBox entry takes
+these fields.
 
 | Field | Value |
 | --- | --- |
@@ -197,30 +221,37 @@ still needs Boat's CLI and hours left, also when InstaBox stands alone.
 
 Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
 is left, with a small reserve kept back; a figure it cannot read refuses. Paid
-starts the service has not yet rated count as spent. With extra starts off it
-wants what is left of the allowance plus the credits above the reserve, no
-overage, a free next start and room in each included start window. With them on,
-the prepaid credit must cover the next start and what is not yet rated beyond
-the allowance, a daily limit on extra starts must have room, and so must any
-maximum a start window names. It does not read the spending cap. It counts the whole
-workspace. Two computers that start at the same moment can both pass that count.
+starts the service has not yet rated count as spent. It asks for no paid start:
+whether extra starts are on or off, the next start must be free and each start
+window must have an included start left, so the included hour and day numbers
+are a limit, and `startsPerDay` can only lower the day. With extra starts off it also wants what is left of the
+allowance plus the credits above the reserve, and no overage; with them on, the
+prepaid credit above the reserve. It does not read the spending cap. It counts the whole
+workspace. Two computers that start at the same moment can both pass that count,
+and with extra starts on the service may then charge for the second start.
 It never changes these settings. Of each output stream of a run it brings back at
 most the last 16 MiB.
 
-The branch or commit must name a ticket. The pool checks
+The branch or commit must name a ticket. A worktree without a branch name goes by
+its commits and by the branches that hold its commit. A worktree whose head moved
+while its files were being checked, or that has a file marked `assume-unchanged` or
+`skip-worktree`, is refused. When the shared policy refuses, the message ends with
+the rule in one word. The pool checks
 `~/.himmel/state/never-boat` and runs the same `insta_may` function as
 the suite runner. Use only a helper you trust to run locally. It and its
 directory and list must be yours, no link and not writable by others.
 Without that helper or either list, nothing goes to InstaBox.
 
-An unpublished head can go if the shared policy clears the change and the
-entire commit tree passes gitleaks. The scan does not use the branch's
-`.gitleaksignore`; an inline `gitleaks:allow` marker still counts. From a
+An unpublished head can go if the shared policy clears the change. From a
 clean worktree its committed tree is sent; an upload check's pack must also
 match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
 branch name or message) and changes
-that the runner flags as guard code stay off InstaBox. The snapshot must run
+that the runner flags as guard code stay off InstaBox. An unpublished change to
+a file of `scripts/ci/ci-trust-paths.txt` on main, or to a hook, gate, fence,
+harness setting or scan rule, runs on Boat only. The pool passes the caller's
+`GUARD_CHANGE` word to your policy. A `run` with `--boat-only` never goes to
+InstaBox; the last check's order `boat` uses it and waits for no machine. The snapshot must run
 Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
 release. A failed transfer, uncertain start or failed
 command never switches services.
@@ -229,6 +260,10 @@ The machine is deleted after the command and has a server expiry in case
 the caller disappears. The upload check still records `place=boat` with
 an `instabox-` prefix on the machine. The pool reports the actual provider,
 machine, commit and exit code. The upload check still judges its own result.
+
+The sandbox recipe (`scripts/vm/boat/golden-recipe.sh`) installs `nodejs` from NodeSource, which brings npm along.
+Ubuntu's own `npm` package conflicts with it, so do not add it to the package list
+([NodeSource](https://github.com/nodesource/distributions)).
 
 ### Your own limits on Boat
 
@@ -330,11 +365,11 @@ failure (exit `2`).
 
 Under `--profile all` the seed step also drops executable stubs at
 `~/.local/bin/qmd` and `~/.local/bin/graphify`. `suite-ready-v4` ships neither
-tool, and scheduling the qmd and graphmap cadences needs both on `PATH`; without
-them the install exits 1 before any crontab line exists. With
+tool, and scheduling the qmd cadence needs `qmd` on `PATH`; without
+it the install exits 1 before any crontab line exists. With
 the stubs both installs succeed, the harness captures `crontab -l` at
 inventory B, and `cadence-crontab-armed-at-B` (direction `precondition`)
-requires a `# HIMMEL-Pipeline`, `# HIMMEL-Qmd` and `# HIMMEL-GraphMap` line
+requires a `# HIMMEL-Pipeline` and a `# HIMMEL-Qmd` line
 there. A missing line fails that check, and the run cannot go green, but the
 FAIL is in neither RED direction: it means the harness cannot observe the
 cadence removal, not that the uninstall is wrong. A failed install ends the
@@ -375,9 +410,9 @@ python and `ssh`, and does run in CI.
 
 ## Pointing himmel at your VM
 
-The VM scripts find a guest by its VirtualBox name, looked up in the registry
-`scripts/lib/vms.json` (ssh port, guest user, and the `.env` keys for user and
-password). The shipped Ubuntu entry is `ubuntu_new`, on host port `2222`, guest
+The VM scripts look up each guest by its VirtualBox name in
+[the VM registry](#the-vm-registry).
+The shipped Ubuntu entry is `ubuntu_new`, on host port `2222`, guest
 user `himmel`:
 
 - The skill-pass probe drives the VM named `ubuntu_new`, so give your VirtualBox
@@ -390,8 +425,11 @@ user `himmel`:
   go in `vm.registry` (name → object with a non-empty `os` and an integer
   `ssh_port` in 1..65535). A `user`, `user_env` or `pass_env` it leaves out
   comes from the shipped entry of the same name, else from `ubuntu_new`.
-  The clones still log in with the user and password of the `ubuntu_new`
-  registry entry, so that VM's guest account must match them.
+  The clones log in with the user and password of the source VM's registry
+  entry, so a VM with another name needs its own entry. For another account,
+  add that entry with a literal `user` to `scripts/lib/vms.json`: the clone
+  scripts read only that file, not `vm.registry`. `vm.pool.source` does not
+  reach the `himmel-bvl-N` clones; they follow `HIMMEL_VM_AR_SOURCE_VM`.
 - The desktop provisioner requires `--vm-name <name>`. Never point it at
   the headless `ubuntu_new` cloud image.
 - `vm.mode` in `~/.himmel/config.json` says where the VM proof runs: `local`
@@ -401,8 +439,32 @@ user `himmel`:
   `VBOXMANAGE_PATH` when it is not on `PATH`. An explicit `VBOXMANAGE_PATH`
   always wins.
 
+### The VM registry
+
+`scripts/lib/vms.json` is a JSON object keyed by the VM's VirtualBox name.
+To register a guest, add an object under its name with the following fields.
+
+| Field | When needed | Meaning |
+|-------|-------------|---------|
+| `os` | Always | Guest operating system. Use `ubuntu` for the supported VirtualBox guests. |
+| `ssh_port` | Always | Host loopback port forwarded to the guest's SSH port. Give each guest its own port number. |
+| `user` | Required by `launch-guest.sh` and after-report clones | Guest login name. Takes precedence over `user_env`. |
+| `user_env` | When `user` is absent | Name of the environment variable holding the guest login. |
+| `pass_env` | Always | Name of the environment variable holding the guest password. Keep the password out of the registry. |
+
+Set the variables in the primary checkout's `.env`. To start the guest and
+check its SSH connection, [prepare the Python environment](#vmsdkpy-python-environment)
+and run `~/.himmel/vm-venv/bin/python scripts/lib/vmsdk.py <vm> up`.
+
+After-report clones use the source account described above and their own port
+forwards. They need no extra rows. [Tart VMs](#mac-vms-tart) use a separate
+registry at `~/.himmel/vm/tart.json`.
+
+### Ports and guest types
+
 Keep NAT port forwards on loopback (`127.0.0.1`), set with `modifyvm` so they
-survive a power cycle. Run one VM at a time.
+survive a power cycle. Run one VM at a time. After-report clones are the exception: each has its
+own port, so they can run together.
 
 Two guest types are supported: an Ubuntu **desktop** guest set up by
 `ubuntu-vm-setup.py`, and an Ubuntu **server** cloud image provisioned by

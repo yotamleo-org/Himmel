@@ -48,7 +48,7 @@ const fakeJira = async (input: RequestInfo | URL, init?: RequestInit): Promise<R
       }
       return answer({ key: got, fields: { summary: `fresh ${got}`, updated: '2026-12-02T00:00:00.000+0000', comment: { comments: [], total: 0 } } });
     }
-    if (url.searchParams.get('fields') === 'summary,issuetype,description') {
+    if (url.searchParams.get('fields')?.startsWith('summary,issuetype,description')) {
       return answer({ key: got, fields: { summary: 's', issuetype: { name: 'Task' }, description: null } });
     }
     return answer({ key: got, fields: { fixVersions: [], labels: [], status: { name: 'Done', statusCategory: { key: 'done' } } } });

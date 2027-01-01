@@ -22,6 +22,7 @@ no `fromAgy`:
 | `fromProfiles` | the Claude roles to carry, from `scripts/lanes/plugin-profiles.json` |
 | `resolve` | `role`: base minus drop, plus enable, plus floor. `addon`: enable only |
 | `skillAllow`, `allowPluginSkills` | `role` only: the Antigravity worker's skill list, plus every skill of the role's own plugins |
+| `expectedSkills` | Plugin skills the matrix expects after filtering. `--check` lists missing names and T3 skips the affected role. `--apply` warns and installs the available skills. Install the plugin that supplies the missing skills and run `--apply` again. |
 | `sandbox` | `read-only` only; the instance `launchArgs` then carry `-c sandbox_mode="read-only"` |
 
 `codex-profiles.sh` resolves these through `scripts/t3/lib/profile-skills.sh`, the resolver the Antigravity

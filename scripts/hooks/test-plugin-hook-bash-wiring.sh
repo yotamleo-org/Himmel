@@ -92,16 +92,16 @@ for f in $runner_libs; do
     fi
 done
 
-if cmp -s "$HOOKS_DIR/guard-judge-writes.sh" "$PLUGIN_ROOT/hooks/guard-judge-writes.sh"; then
-    ok "plugin guard-judge-writes.sh is byte-identical to scripts/hooks/guard-judge-writes.sh"
-else
-    bad "plugin guard-judge-writes.sh drifted from scripts/hooks/guard-judge-writes.sh"
-fi
-
 if cmp -s "$HOOKS_DIR/guard-rm-writes.sh" "$PLUGIN_ROOT/hooks/guard-rm-writes.sh"; then
     ok "plugin guard-rm-writes.sh is byte-identical to scripts/hooks/guard-rm-writes.sh"
 else
     bad "plugin guard-rm-writes.sh drifted from scripts/hooks/guard-rm-writes.sh"
+fi
+
+if cmp -s <(grep -v '^#' "$HOOKS_DIR/lib/hook-jq.sh") <(grep -v '^#' "$PLUGIN_ROOT/hooks/lib/hook-jq.sh"); then
+    ok "plugin lib/hook-jq.sh holds the same code as scripts/hooks/lib/hook-jq.sh"
+else
+    bad "plugin lib/hook-jq.sh drifted from scripts/hooks/lib/hook-jq.sh"
 fi
 
 for peer_hook in peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh; do

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/test-critic-pre-existing-tag.sh -- tests for critic-pre-existing-tag.py
-# Bash 3.2 safe. Hermetic: a throwaway git repo and a
-# recording stub in place of ledger-append.sh; one row runs the real writer.
-#
+# test-critic-pre-existing-tag.sh: suite for critic-pre-existing-tag.py; hermetic.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

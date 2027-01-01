@@ -1,7 +1,7 @@
 // The UI login: one operator user whose password is kept as a scrypt hash in the OS keyring. The always-on service keeps its sessions in a file, as hashes.
 import { spawnSync } from "node:child_process";
 import { lstatSync, statSync, unlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { readPrivateFile, writePrivateFile } from "./token-file";
 import { testKeyringOff } from "../lib/resolve-secrets.mjs";
@@ -93,6 +93,7 @@ export function writeLogin(path: string, user: string, password: string, o: { cr
   const hash = scryptSync(password, salt, KEYLEN).toString("hex");
   if (o.createOnly && (vaultGet(env) !== null || legacyExists(path))) throw new Error(LOGIN_EXISTS);
   const line = JSON.stringify({ user, salt, hash });
+  if (!o.createOnly) for (const f of ["ui-token", "ui-login-changed"]) writePrivateFile(join(dirname(path), f), `${randomBytes(32).toString("hex")}\n`);
   vaultPut(env, line);
   if (vaultGet(env) !== line) throw new Error("the keyring did not return the login after writing it");
   removeLegacy(path);

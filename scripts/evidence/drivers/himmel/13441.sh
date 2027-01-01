@@ -4,6 +4,7 @@
 # mutate: scripts/hooks/block-unresolved-cr-merge.sh::gate_repo=${named_url%/pull/*}
 # not-shown: a real merge and the real gh client (https://cli.github.com/manual/gh_pr_merge); a stand-in answers for gh.
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 unset CR_MERGE_GATE_OK CI_MERGE_GATE_OK CR_PROFILE CR_APP CRITICS_JSON HIMMEL_REPO HIMMEL_CONSOLE_LEG
 
 cd "${EVIDENCE_REPO:-.}" || exit 2

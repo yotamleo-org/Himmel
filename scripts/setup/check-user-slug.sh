@@ -1,64 +1,22 @@
 #!/usr/bin/env bash
 # USER_SLUG resolve-or-advise.
-#
-# Usage: bash scripts/setup/check-user-slug.sh [--dotenv-root <dir>]
-#
-#   resolved    stdout = the bare slug, stderr = its source line, rc=0
-#   unresolved  stderr = a WARN diagnostic + the consequence + the remedy, rc=3
-#   usage error stderr = the usage line, rc=2
-#   probe broke stderr = which sourced lib failed to load, rc=4 (see below)
-#
-# --dotenv-root <dir> resolves the way a CONSUMER does rather than the way a
-# bare shell does: before falling through to the forge
-# and git-identity sources, bridge <dir>/.env's USER_SLUG the same way
-# scripts/lib/load-dotenv.sh bridges it for scripts/handover/* and the hooks.
-# Without it, setup.sh's own footer told an operator who had JUST typed a slug
-# at step [5/9]'s --fill-env prompt to go and set one — the value lands in
-# .env, which the bare resolver does not read.
-#
-# A value equal to .env.example's is NOT a value: a fresh .env is copied from
-# the example verbatim, placeholder and all, so accepting it would report
-# `your-slug` as a resolved slug — a wrong answer stated confidently, which is
-# worse than the honest "not resolved" this script exists to give.
-#
-# Extracted from setup.sh step 0.5 so the disposition is hermetic-testable
-# (test-check-user-slug.sh), the same reason step 0.4's check-jira-key.sh is
-# its own file.
-#
-# PLATFORM GUARD: POSIX bash 3.2+. This is a step of
-# scripts/setup.sh; it uses POSIX shell plus git, and both `--dotenv-root`
-# sources (load-dotenv.sh, user-slug.sh) are bash-only libs.
-#
-# WHY rc=3 and not rc=1. Step 0.5 used to `exit 1` here, which
-# aborted a contributor install on a stock guest with no USER_SLUG, no
-# authenticated forge CLI and no git identity — measured on the Linux
-# acceptance matrix, cell C4b. That abort was not buying anything:
-#
-#   1. No later setup.sh step reads USER_SLUG, and no sub-script setup.sh
-#      invokes reads it either (checked across scripts/setup/*, handover-link,
-#      the wire-* helpers and install-plugins).
-#   2. Nothing setup.sh WRITES embeds the slug: .env is copied verbatim from
-#      .env.example (which carries the USER_SLUG= placeholder for the operator
-#      to fill), and the settings.json wiring is statusline/HIMMEL_REPO/hooks.
-#   3. `export USER_SLUG` dies with the setup.sh process, so it cannot reach a
-#      consumer even in principle.
-#   4. Every real consumer — scripts/handover/{hop,schedule-resume,worker-timeline},
-#      hooks/block-edit-on-main.sh, lib/load-dotenv.sh, upstreams/upstream-watch
-#      — calls this same resolver itself at use time,
-#      so an unset slug degrades cleanly and self-heals the moment any of the
-#      three sources is set.
-#   5. The abort landed BEFORE step [5/9], which is what creates .env and, under
-#      --fill-env, prompts for USER_SLUG — it pre-empted its own remedy.
-#
-# So the honest shape is to continue, and make the summary
-# say plainly that a step was left undone. rc=3 (not 0) is what lets setup.sh
-# distinguish "resolved" from "advised" and carry it into that summary; a bare
-# rc=0 would hand the caller the same silence 2536 exists to end.
+# PLATFORM GUARD: POSIX bash 3.2+.
 set -uo pipefail
 
 _dotenv_root=""
 case "${1:-}" in
   --dotenv-root) _dotenv_root="${2:-}" ;;
+  -h|--help)
+    cat <<'USAGE'
+check-user-slug.sh - print the resolved USER_SLUG, or say how to set one.
+
+Usage: check-user-slug.sh [--dotenv-root <dir>]
+  --dotenv-root <dir>  also read USER_SLUG from the settings of <dir>, as the hooks and
+                       handover scripts do; the .env.example placeholder does not count
+Exit codes: 0 resolved (the slug on stdout), 2 usage, 3 not resolved (setup continues),
+4 the check itself could not run. The source of the slug and any advice go to stderr.
+USAGE
+    exit 0 ;;
   "") ;;
   *) echo "usage: check-user-slug.sh [--dotenv-root <dir>]" >&2; exit 2 ;;
 esac

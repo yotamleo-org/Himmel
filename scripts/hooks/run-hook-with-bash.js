@@ -175,7 +175,7 @@ function reportDenyLine(ctx) {
   else if (!ctx.doc || ctx.doc.includes("'")) append = 'no append report: no usable handover doc was found for this session';
   return 'run-hook-with-bash: this session can still report while it is refused: ToolSearch select:SendMessage; '
     + `ListAgents; SendMessage to ${ctx.chief}; ${append}. Every other call stays refused: ask your chief to `
-    + 'relaunch you through the bypass queue (docs/internals/bypass-launch-route.md).';
+    + 'start you again.';
 }
 
 function skipOnNonGatingEvent(hookInput, member, integrity) {
@@ -389,6 +389,11 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   'guard-decision-number.sh',
   'block-agy-salus-egress.sh',
   'block-unexpanded-file-path.sh',
+  'block-docker-privesc.sh',
+  'block-infra-destroy.sh',
+  'block-graphify-egress.sh',
+  'block-agent-native-egress.sh',
+  'peer-taint-gate.sh',
   READINESS_GUARD,
 ]);
 
@@ -398,6 +403,11 @@ function envMs(name, fallback) {
 }
 
 const DEFAULT_LONE_GUARD_TIMEOUT_MS = 12_000;
+
+const LONE_KEPT_TIMEOUT_MS = new Map([
+  ['block-agent-native-egress.sh', DEFAULT_LONE_GUARD_TIMEOUT_MS],
+  ['peer-taint-gate.sh', 7_000],
+]);
 
 function killProcessGroup(pid) {
   if (!pid) return false;
@@ -490,13 +500,26 @@ function hostSlow(ctx, st) {
   }
 }
 
+function chainLogDir() {
+  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  let home = projectDir;
+  try {
+    const link = /^gitdir: (.+?)\r?\n?$/.exec(fs.readFileSync(path.join(projectDir, '.git'), 'utf8'));
+    const primary = link && /^(.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(path.resolve(projectDir, link[1]));
+    if (primary && fs.existsSync(path.join(primary[1], 'scripts', 'hooks', 'run-hook-with-bash.js'))) home = primary[1];
+  } catch (_e) {
+    home = projectDir;
+  }
+  return path.join(home, '.claude', 'logs');
+}
+
 function skipLogPath() {
   if (process.env.RUN_HOOK_CHAIN_SKIP_LOG) return process.env.RUN_HOOK_CHAIN_SKIP_LOG;
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  return path.join(projectDir, '.claude', 'logs', 'hook-chain-skips.jsonl');
+  return path.join(chainLogDir(), 'hook-chain-skips.jsonl');
 }
 
 function logChainSkip(row) {
+  if (!process.env.RUN_HOOK_CHAIN_SKIP_LOG && (row.origin !== 'production' || (!row.sessionId && !row.callId))) return;
   try {
     const file = skipLogPath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -557,8 +580,14 @@ function newInvocationId() {
   return crypto.randomBytes(6).toString('hex');
 }
 
-function chainOrigin() {
-  return process.env.RUN_HOOK_CHAIN_SKIP_LOG || process.env.RUN_HOOK_CHAIN_RUN_LOG ? 'test' : 'production';
+const PROGRAM_SESSION_SHAPE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|^\d{8}_\d{6}_[0-9a-f]+$/i;
+
+function chainOrigin(hookInput) {
+  if (process.env.RUN_HOOK_CHAIN_SKIP_LOG || process.env.RUN_HOOK_CHAIN_RUN_LOG) return 'test';
+  const session = hookInput && hookInput.session_id;
+  if (typeof session === 'string' && session && !PROGRAM_SESSION_SHAPE.test(session)) return 'test';
+  const { callId } = callIdentity(hookInput);
+  return callId !== null && callId.length < 4 ? 'test' : 'production';
 }
 
 function bashParseFailure(script, stderr) {
@@ -575,7 +604,7 @@ function recordHookFault(input, script, result) {
   if (!timedOut && result.status === 2 && !bashParseFailure(script, result.stderr)) return;
   if (!timedOut && result.error && !isRecoverableEpipe(result)) return;
   const { event, callId } = callIdentity(input);
-  if (event !== 'PreToolUse' || !callId || chainOrigin() !== 'production') return;
+  if (event !== 'PreToolUse' || !callId || chainOrigin(input) !== 'production') return;
   try {
     const file = process.env.HIMMEL_AGENT_FAULTS_FILE || path.join(os.homedir(), '.himmel', 'state', 'agent-faults.jsonl');
     const name = path.basename(script);
@@ -596,7 +625,7 @@ function recordHookFault(input, script, result) {
 
 function rowIdentity(hookInput, invocation, occurrence) {
   const { callId, tool, event } = callIdentity(hookInput);
-  return { callId, tool, event, invocation, occurrence, origin: chainOrigin() };
+  return { callId, tool, event, invocation, occurrence, origin: chainOrigin(hookInput) };
 }
 
 // eslint-disable-next-line no-control-regex
@@ -626,8 +655,7 @@ function denyLine(message) {
 
 function runLogPath() {
   if (process.env.RUN_HOOK_CHAIN_RUN_LOG) return process.env.RUN_HOOK_CHAIN_RUN_LOG;
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  return path.join(projectDir, '.claude', 'logs', 'hook-runs.jsonl');
+  return path.join(chainLogDir(), 'hook-runs.jsonl');
 }
 
 function shouldLogRun(callId) {
@@ -645,7 +673,7 @@ function logChainRun(ctx, st, code) {
     const row = {
       ts: new Date(ctx.startedAt).toISOString(),
       v: 1,
-      origin: chainOrigin(),
+      origin: chainOrigin(ctx.hookInput),
       event,
       session: ctx.sessionId,
       callId,
@@ -1567,7 +1595,7 @@ function refuseEach(member, { output = null, stderr = '', why = '' }) {
   const name = path.basename(member);
   const deny = isDeny(output);
   const reason = deny ? denyReason(output) : '';
-  const texts = [reason, stderr.trim() === reason.trim() ? '' : stderr, why && `run-hook-with-bash: DENY ${name} (${why}) — failing closed.`]
+  const texts = [reason, stderr.trim() === reason.trim() ? '' : stderr, why && `run-hook-with-bash: DENY ${name} (${why}) — failing closed. Try the same command again; if ${name} refuses it again, report that name.`]
     .filter(says);
   if (texts.length === 0) texts.push(`run-hook-with-bash: DENY ${name} — it refused without a text.`);
   if (deny) {
@@ -1622,7 +1650,9 @@ function judgeEach(result, member, { mustRun, bound, bash }, st) {
   if (error && error.code === 'EREAD') return refuse(`its output could not be read: ${error.message}`);
   if (error && !late && !isRecoverableEpipe(result)) return refuse(`failed to start ${bash}: ${error.message}`);
   if (signal) return refuseEach(member, { output, stderr, why: mustRun || !stderr.trim() ? `signal ${signal}` : '' });
-  if (mustRun && status !== 2 && (late || status !== 0 || stdout)) {
+  const allows = output?.hookSpecificOutput?.permissionDecision === 'allow';
+  const spoke = Boolean(stdout) && (name !== 'peer-taint-gate.sh' || !allows);
+  if (mustRun && status !== 2 && (late || status !== 0 || spoke)) {
     return refuseEach(member, { output, stderr, why: late ? `no answer within ${bound} ms` : `exit ${status}${stdout ? ' with output' : ''}` });
   }
   if (status === 2 && !stdout.trim().startsWith('{') && says(stderr)) {
@@ -1999,20 +2029,33 @@ function main() {
     process.exit(verdict(2));
   }
   const readinessGuard = failClosedActive && path.basename(hookScript) === READINESS_GUARD;
-  const capture = integrity.unvouched === true || readinessGuard;
-  const loneDeadlineMs = readinessGuard ? loneGuardTimeoutMs() : 0;
+  const keptMs = LONE_KEPT_TIMEOUT_MS.get(path.basename(hookScript));
+  const bounded = readinessGuard || keptMs !== undefined;
+  const capture = integrity.unvouched === true || bounded;
+  const loneDeadlineMs = bounded ? Math.min(loneGuardTimeoutMs(), keptMs || DEFAULT_LONE_GUARD_TIMEOUT_MS) : 0;
   const result = spawnSync(bash, hookArgs, {
     input: translated.text,
-    stdio: ['pipe', capture ? 'pipe' : 'inherit', 'inherit'],
+    stdio: ['pipe', capture ? 'pipe' : 'inherit', keptMs ? 'pipe' : 'inherit'],
     env: hookChildEnv(),
     ...(capture ? { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 } : {}),
-    ...(readinessGuard ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
+    ...(bounded ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
   });
-  const readinessTimeout = readinessGuard && result.error && result.error.code === 'ETIMEDOUT';
-  if (readinessTimeout) killProcessGroup(result.pid);
+  const timedOut = bounded && result.error && result.error.code === 'ETIMEDOUT';
+  if (timedOut) killProcessGroup(result.pid);
+  const readinessTimeout = readinessGuard && timedOut;
   recordHookFault(hookInput, hookScript, result);
   if (readinessTimeout) {
     process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`)));
+  }
+  if (keptMs) {
+    const stderr = result.stderr || '';
+    const st = { emitters: [], held: [], asides: [] };
+    const code = judgeEach({ ...result, stdout: result.stdout || '', stderr }, hookScript, { mustRun: true, bound: loneDeadlineMs, bash }, st);
+    if (code !== undefined) {
+      process.exitCode = verdict(code);
+      return;
+    }
+    process.stderr.write(stderr);
   }
   if (result.error && !isRecoverableEpipe(result)) {
     if (capture && typeof result.stdout === 'string') process.stdout.write(result.stdout);
@@ -2047,6 +2090,7 @@ module.exports = {
   hostSlow,
   DEFAULT_LONE_GUARD_TIMEOUT_MS,
   loneGuardTimeoutMs,
+  LONE_KEPT_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
   parseHookArgs,

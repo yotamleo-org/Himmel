@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Promise: a failed matrix worker leaves every sibling and independent check
 # running, while each required aggregator still rejects an incomplete run.
-# Usage: bash scripts/ci/test-ci-pr-fail-fast.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

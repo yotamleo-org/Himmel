@@ -1,5 +1,5 @@
 {
   "name": "luna-mcp",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "HTTPS MCP facade over the local QMD index, with per-key scoping, a path jail, egress admission, an audit log and an outbox for note writes."
 }

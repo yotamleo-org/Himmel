@@ -5,6 +5,7 @@
 # mutate: scripts/telegram/operator-digest.ts::lines.push(`${i + 1}. ${line}`);
 # not-shown: a real chat, the live feed timer or a real T3 chief (https://core.telegram.org/bots/api#sendmessage)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 ROOT="${EVIDENCE_REPO:-.}"
 cd "$ROOT" || { echo "setup: no checkout"; exit 2; }
 ROOT="$PWD"

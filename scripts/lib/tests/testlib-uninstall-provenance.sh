@@ -1,9 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2015,SC2154,SC2034 # sourced: the part sets repo_root and reads the BACKUP_SM, S3_BACKUP and BLK_* values the helpers set
-# testlib-uninstall-provenance.sh -- the shared fixture of the test-uninstall-provenance*.sh family:
-# scratch HOME + provenance dir per case, the fake claude, run_uninstall and the
-# seed_* helpers, then the real-ledger tripwire in uninstall_prov_finish. Sourced, never run;
-# the caller sets here, repo_root and lib first.
+# testlib-uninstall-provenance.sh -- the shared fixture of the test-uninstall-provenance*.sh family
 command -v jq >/dev/null 2>&1 || { echo "test-uninstall-provenance: jq required" >&2; exit 2; }
 # shellcheck source=scripts/lib/provenance.sh
 . "$lib/provenance.sh"
@@ -40,7 +37,8 @@ json_list() {
     fi
 }
 case "$*" in
-    'plugin list --json') json_list "$STUB_PLUGINS_JSON" ;;
+    'plugin list --json') [ "${STUB_LIST_FAIL:-}" != 1 ] || exit 1
+        json_list "$STUB_PLUGINS_JSON" ;;
     'plugin marketplace list --json') json_list "$STUB_MARKETPLACES_JSON" ;;
     'plugin uninstall '* )
         [ "$#" -eq 5 ] && [ "$4" = '--scope' ] || exit 2
@@ -53,6 +51,12 @@ case "$*" in
         jq --arg name "$4" '[.[] | select(.name != $name)]' \
             "$STUB_MARKETPLACES_JSON" > "$STUB_MARKETPLACES_JSON.next"
         mv "$STUB_MARKETPLACES_JSON.next" "$STUB_MARKETPLACES_JSON"
+        if [ -n "${STUB_SETTINGS_JSON:-}" ]; then
+            jq --arg name "$4" 'del(.extraKnownMarketplaces[$name])
+                | if env.STUB_SURVIVOR_EDIT == "1" then .extraKnownMarketplaces.himmel.source.path = "edited" else . end' \
+                "$STUB_SETTINGS_JSON" > "$STUB_SETTINGS_JSON.next"
+            mv "$STUB_SETTINGS_JSON.next" "$STUB_SETTINGS_JSON"
+        fi
         ;;
     'plugin marketplace add '* )
         [ "$#" -eq 6 ] && [ "$5" = '--scope' ] || exit 2
@@ -139,14 +143,14 @@ new_case() {
   CASE_MARKETPLACES_JSON="$CASE_DIR/marketplaces.json"; printf '[]\n' > "$CASE_MARKETPLACES_JSON"
   unset CASE_QMD_FORK_DIR CASE_BUN_INSTALL
   unset CASE_QMD_COLLECTION_PATH
-  unset CASE_CRONTAB_FILE
+  unset CASE_CRONTAB_FILE STUB_SETTINGS_JSON STUB_SURVIVOR_EDIT STUB_LIST_FAIL
 }
 
 run_uninstall() {
   ( cd "$CASE_DIR/cwd" && \
     HIMMEL_USER_SETTINGS="$CASE_SETTINGS" \
-    TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" BRIDGE_ROOT="$HOME/.claude/handover/bridge" \
-    HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" \
+    TELEGRAM_CHANNEL_DIR="${CASE_TG_DIR:-$HOME/.claude/channels/telegram}" BRIDGE_ROOT="${CASE_BRIDGE_DIR:-$HOME/.claude/handover/bridge}" \
+    HIMMELCTL_CACHE_DIR="${CASE_CACHE_DIR:-$HOME/.claude/himmel}" \
     QMD_FORK_DIR="${CASE_QMD_FORK_DIR:-$CASE_DIR/no-qmd-fork}" \
     BUN_INSTALL="${CASE_BUN_INSTALL:-$CASE_DIR/no-bun}" \
     QMD_CALL_LOG="$CASE_DIR/qmd.log" \

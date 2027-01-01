@@ -17,6 +17,8 @@
 # Requires jq. Invoked via bash, never sourced.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"
 # shellcheck source=scripts/lib/provenance.sh
 . "$(dirname "${BASH_SOURCE[0]}")/provenance.sh"
 # shellcheck source=scripts/lib/claude-config-dir.sh
@@ -60,6 +62,7 @@ wire_himmel_repo() {
 
   local himmel_fwd="$himmel"
 
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   if [ -s "$settings" ]; then
@@ -74,7 +77,7 @@ wire_himmel_repo() {
 
   if printf '%s' "$base" | jq --arg repo "$himmel_fwd" \
     '.env = ((.env // {}) + { HIMMEL_REPO: $repo })' \
-    > "$settings.himmelrepo.tmp" && mv "$settings.himmelrepo.tmp" "$settings"; then
+    | atomic_settings_write "$settings"; then
     _wire_himmel_repo_record "$settings" "$base" HIMMEL_REPO "$himmel_fwd" \
       || echo "wire-himmel-repo: warning: provenance record failed (env.HIMMEL_REPO is wired; uninstall will keep it)" >&2
   else

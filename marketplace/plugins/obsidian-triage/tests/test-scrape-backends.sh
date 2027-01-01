@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Wrapper for the thin-body scrape backend chain + ledger unit tests
-# Delegates to the hermetic python test (no network, no
-# FIRECRAWL_API_KEY, no credits). Matches the repo's <name>.sh + <name>.py
-# test-pair convention.
+# Runs the hermetic Python unit tests for the thin-body scrape backend chain and its ledger.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

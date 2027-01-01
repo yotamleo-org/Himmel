@@ -9,13 +9,13 @@ import { mechanismOf } from '../release/version-writes.js';
 import { appendAdmission } from './admissions-ledger.js';
 import { readBodyFile } from './body-file.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
-import { holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake } from './create.js';
-import { agentSession, operatorDirectedRefusal } from '../release/filing-rules.js';
+import { assertBacklogDecision, declaredFor, holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake, verifyWords } from './create.js';
+import { agentSession, isBacklog, operatorDirectedRefusal } from '../release/filing-rules.js';
 import { ancestorValue } from '../release/fence-ancestry.js';
 import { parseLabels } from './labels.js';
 import { requireSectorField, resolveSector, sectorField, sectorOf, sectorOptions } from './sector.js';
 import { bodyDiagnostics, homeVerdict, type BodyInput, type Diagnostic } from '../plain-block.js';
-import { assertVersionExists, buildFixVersionBody, projectFromKey, resolveAffectsVersion } from './versions.js';
+import { assertVersionExists, buildFixVersionBody, projectFromKey, resolveAffectsVersion, versionReadBackError } from './versions.js';
 import { PHASES, isPhaseLabel, phaseSwap, type Phase } from '../phase.js';
 import { DEFAULT_PROOF_TARGET, PROOF_TARGETS, namesProofTarget, readProofMeta, upsertProofMeta, type ProofTarget } from '../proof-meta.js';
 import { needsModelCallArg, proofTargetArg } from './proof-meta-args.js';
@@ -25,6 +25,7 @@ export interface EditOptions {
   severity?: string;
   title?: string;
   description?: string;
+  appendSection?: string;
   parent?: string;
   labels?: string;
   addLabels?: string;
@@ -37,6 +38,8 @@ export interface EditOptions {
   needsModelCall?: boolean;
   proofTarget?: ProofTarget;
 }
+
+const writesBody = (o: EditOptions): boolean => o.description !== undefined || o.appendSection !== undefined;
 
 const proofFlags = (o: EditOptions): boolean => o.needsModelCall !== undefined || o.proofTarget !== undefined;
 
@@ -108,10 +111,11 @@ export function buildEditFields(opts: EditOptions, sectors: readonly string[] = 
     opts.removeLabels === undefined &&
     opts.addFixVersion === undefined &&
     opts.phase === undefined &&
+    opts.appendSection === undefined &&
     !proofFlags(opts)
   ) {
     throw new Error(
-      'Edit requires at least one of --priority, --severity, --title, --desc, --parent, ' +
+      'Edit requires at least one of --priority, --severity, --title, --desc, --append-section, --parent, ' +
         '--labels, --add-labels, --remove-labels, --phase, --fix-version, --add-fix-version, --affects-version, --sector, --needs-model-call, or --proof-target',
     );
   }
@@ -134,7 +138,7 @@ function readBackFieldNames(o: EditOptions): string[] {
     if (sev) names.push(sev);
   }
   if (o.title !== undefined) names.push('summary');
-  if (o.description !== undefined || proofFlags(o)) names.push('description');
+  if (writesBody(o) || proofFlags(o)) names.push('description');
   if (o.parent) names.push('parent');
   if (o.sector !== undefined) names.push(requireSectorField());
   if (o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined || o.phase !== undefined) {
@@ -193,7 +197,7 @@ function verifyReadBack(
     const actual = got['summary'] as string | undefined;
     if (actual?.trim() !== o.title.trim()) bad('title', o.title, actual);
   }
-  if (o.description !== undefined) {
+  if (writesBody(o)) {
     const want = adfText(sent['description']);
     const actual = adfText(got['description']);
     if (actual !== want) bad('description', want, actual);
@@ -324,7 +328,12 @@ function contractDiagnostics(t: Snapshot, body: BodyInput, sectors: readonly str
   return out;
 }
 
-async function checkEditContract(key: string, o: EditOptions): Promise<string[]> {
+interface Appended {
+  base: unknown;
+  description: unknown;
+}
+
+async function checkEditContract(key: string, o: EditOptions, appended?: Appended): Promise<string[]> {
   const sectorId = sectorField();
   let got: { fields?: Record<string, unknown> };
   try {
@@ -341,13 +350,16 @@ async function checkEditContract(key: string, o: EditOptions): Promise<string[]>
     type, description: f['description'] ?? null, labels: f['labels'] as string[],
     parent: (f['parent'] as { key?: string } | undefined)?.key, sector: sectorId ? sectorOf(f) : undefined,
   };
+  if (appended !== undefined && JSON.stringify(before.description) !== JSON.stringify(appended.base)) {
+    throw new Error(`Edit ${key}: the description changed while this edit ran; nothing was written. Run it again.`);
+  }
   const sectors = sectorId ? await sectorOptions() : undefined;
   const after: Snapshot = {
     ...before, labels: labelsAfter(before.labels, o), parent: o.parent ?? before.parent,
     sector: o.sector !== undefined && sectors ? resolveSector(o.sector, sectors) : before.sector,
   };
   const was = contractDiagnostics(before, { format: 'adf', body: before.description }, sectors);
-  const will = contractDiagnostics(after, o.description !== undefined ? { format: 'markdown', body: o.description } : { format: 'adf', body: before.description }, sectors);
+  const will = contractDiagnostics(after, o.description !== undefined ? { format: 'markdown', body: o.description } : { format: 'adf', body: appended?.description ?? before.description }, sectors);
   if (!holdsRemainderAndResidual(before.labels) && holdsRemainderAndResidual(after.labels)) {
     throw new Error(before.labels.includes('remainder')
       ? `${key} is a remainder of its parent, not a review residual; nothing changed`
@@ -365,12 +377,82 @@ async function checkEditContract(key: string, o: EditOptions): Promise<string[]>
 }
 
 const touchesContract = (o: EditOptions): boolean =>
-  o.description !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
+  writesBody(o) || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
+
+function editDecision(key: string, o: { decision?: string; words?: string }): string | undefined {
+  if (o.decision === undefined && o.words === undefined) return undefined;
+  return verifyWords(o, declaredFor(projectFromKey(key)))?.decision;
+}
+
+async function checkParkedBug(key: string, o: EditOptions, dropsVersions: boolean, decision?: string): Promise<void> {
+  if (o.fixVersion !== undefined || o.addFixVersion !== undefined) return;
+  const high = (p: string | undefined): boolean => /^(high|highest|critical|blocker)$/i.test(p ?? '');
+  const security = (l: string[]): boolean => l.some((x) => x.toLowerCase() === 'security');
+  const adds = [o.labels, o.addLabels].some((arg) => arg !== undefined && security(parseLabels(arg)));
+  if (!dropsVersions && !adds && !high(o.priority)) return;
+  const got = await request<{ fields?: { issuetype?: { name?: string }; priority?: { name?: string } | null; labels?: string[]; status?: { name?: string } } }>(
+    'GET', `/issue/${key}?fields=issuetype,priority,labels,status`);
+  const f = got.fields;
+  const type = f?.issuetype?.name;
+  const status = f?.status?.name;
+  if (!type || !status || !Array.isArray(f?.labels)) {
+    throw new Error(`Edit ${key}: the read of the current ticket carried no issue type, status or labels; refusing to edit it blind.`);
+  }
+  if (type.toLowerCase() !== 'bug') return;
+  const priority = o.priority ?? f.priority?.name;
+  const labels = labelsAfter(f.labels, o);
+  const parks = dropsVersions && (status.toLowerCase() === 'to do' || isBacklog(status, labels));
+  const raises = isBacklog(status, labels) && ((high(priority) && !high(f.priority?.name)) || (security(labels) && !security(f.labels)));
+  if (parks || raises) assertBacklogDecision({ type, priority, labels: labels.join(',') || undefined, decision });
+}
+
+function readBodies(options: EditOptions & { desc?: string; descFile?: string }): void {
+  if (options.descFile !== undefined) {
+    options.description = readBodyFile(options.descFile, '--desc-file');
+  } else if (options.desc !== undefined && options.description === undefined) {
+    options.description = options.desc;
+  }
+  if (options.appendSection === undefined) return;
+  if (options.description !== undefined) {
+    throw new Error('Edit --append-section is mutually exclusive with --desc, --description and --desc-file: it adds to the description, they replace it — pick one.');
+  }
+  options.appendSection = readBodyFile(options.appendSection, '--append-section');
+}
+
+async function appendToDescription(key: string, markdown: string, fields: Record<string, unknown>): Promise<Appended> {
+  const added = markdownToAdf(markdown).content;
+  if (added.length === 0) throw new Error(`Edit ${key}: the --append-section file is empty; nothing was changed.`);
+  const got = await request<{ fields?: { description?: { content?: unknown[] } | null } }>('GET', `/issue/${key}?fields=description`);
+  const current = got.fields?.description;
+  if (current === undefined) {
+    throw new Error(`Edit ${key}: the read of the current ticket carried no description field; refusing to append blind.`);
+  }
+  fields['description'] = { type: 'doc', version: 1, ...current, content: [...(current?.content ?? []), ...added] };
+  return { base: current, description: fields['description'] };
+}
 
 async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
   const base = fields['description'] ?? (await request<{ fields?: { description?: unknown } }>('GET', `/issue/${key}?fields=description`)).fields?.description;
   fields['description'] = upsertProofMeta(base, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
+}
+
+async function fetchEditReadBack(
+  key: string,
+  names: string[],
+  fixVersion?: string,
+): Promise<{ fields?: Record<string, unknown> }> {
+  let got: { fields?: Record<string, unknown> };
+  try {
+    got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${names.join(',')}`);
+  } catch (e) {
+    if (fixVersion !== undefined) throw versionReadBackError(key, fixVersion, e);
+    throw new Error(`Edit ${key}: the PUT was sent but the read-back failed (${(e as Error).message}); the outcome is unconfirmed.`);
+  }
+  if (fixVersion !== undefined && !Array.isArray(got?.fields?.['fixVersions'])) {
+    throw versionReadBackError(key, fixVersion, new Error('read-back returned no fixVersions list'));
+  }
+  return got;
 }
 
 export function registerEdit(program: Command): void {
@@ -392,6 +474,11 @@ export function registerEdit(program: Command): void {
       '--desc-file <path>',
       'Read the markdown description from a file (overrides --desc/--description; ' +
         'keeps the shell command single-line for multi-line descriptions)',
+    )
+    .option(
+      '--append-section <path>',
+      'Add the markdown in this file to the end of the description; what the ticket already holds is sent back ' +
+        'as Jira returned it (mutually exclusive with --desc, --description and --desc-file)',
     )
     .option('--parent <key>', 'Parent issue key (e.g. epic) — re-parents the issue')
     .option(
@@ -441,12 +528,14 @@ export function registerEdit(program: Command): void {
     )
     .option(
       '--chief-override <reason>',
-      'Chief session only (HIMMEL_CONSOLE=1): admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
+      'Chief only: admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
     )
     .option('--needs-model-call <yes|no>', 'Set the needs_model_call line in the description (yes or no)', needsModelCallArg)
     .option('--proof-target <target>', `Set the proof_target line in the description: ${PROOF_TARGETS.join('|')} (a body with no line reads as ${DEFAULT_PROOF_TARGET})`, proofTargetArg)
+    .option('--decision <n>', 'The operator decision that lets this edit leave a High or security Bug in the backlog; needs --words')
+    .option('--words <text>', 'The operator\'s exact words in that decision file')
     .option('--by <O-id>', 'The operator record a version change carries out; an edit that takes the ticket out of an open declared version needs it')
-    .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string }) => {
+    .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string; decision?: string; words?: string }) => {
       const bridge = process.env['HIMMEL_BRIDGE_SESSION'] === '1' && ancestorValue('HIMMEL_BRIDGE_SESSION') === '1';
       const agent = agentSession();
       const selfTag = operatorDirectedRefusal(options.labels, bridge, 'edit', agent) ?? operatorDirectedRefusal(options.addLabels, bridge, 'edit', agent);
@@ -456,16 +545,13 @@ export function registerEdit(program: Command): void {
         console.error(phaseRefusal);
         process.exit(2);
       }
-      if (options.descFile !== undefined) {
-        options.description = readBodyFile(options.descFile, '--desc-file');
-      } else if (options.desc !== undefined && options.description === undefined) {
-        options.description = options.desc;
-      }
+      readBodies(options);
       const dropFixVersions = options.residualOf === undefined ? [] : await stampResidual(key, options);
       if (options.affectsVersion !== undefined) {
         options.affectsVersion = await resolveAffectsVersion(projectFromKey(key), options.affectsVersion);
       }
       const fields = buildEditFields(options, options.sector !== undefined ? await sectorOptions() : []);
+      const appended = options.appendSection === undefined ? undefined : await appendToDescription(key, options.appendSection, fields);
       if (proofFlags(options)) await setProofMeta(key, options, fields);
       if (options.fixVersion !== undefined) {
         await assertVersionExists(projectFromKey(key), options.fixVersion);
@@ -474,6 +560,7 @@ export function registerEdit(program: Command): void {
         await assertVersionExists(projectFromKey(key), options.addFixVersion);
       }
       const target = options.fixVersion ?? options.addFixVersion;
+      const decision = editDecision(key, options);
       if (options.gate !== undefined) assertIntakeGate(options.gate);
       let overrideReason: string | undefined;
       const override = chiefOverrideOf(options);
@@ -502,25 +589,21 @@ export function registerEdit(program: Command): void {
       if (dropFixVersions.length > 0) {
         update['fixVersions'] = dropFixVersions.map((name) => ({ remove: { name } }));
       }
-      const current = touchesContract(options) ? await checkEditContract(key, options) : [];
+      const current = touchesContract(options) ? await checkEditContract(key, options, appended) : [];
       if (options.phase !== undefined) {
         const labelOps = [...((update['labels'] as unknown[] | undefined) ?? []), ...phaseSwap(current, options.phase as Phase | 'none').labels];
         if (labelOps.length > 0) update['labels'] = labelOps;
       }
       if (Object.keys(update).length > 0) body.update = update;
       if (body.fields !== undefined || body.update !== undefined) {
+        await checkParkedBug(key, options, dropFixVersions.length > 0, decision);
         if (target !== undefined) await placeBacklog(key, 'To Do', false);
         if (options.by !== undefined) await request('PUT', `/issue/${key}`, body, undefined, { leave: { by: options.by } });
         else await request('PUT', `/issue/${key}`, body);
       }
       const names = [...new Set([...readBackFieldNames(options), ...(dropFixVersions.length > 0 ? ['fixVersions'] : [])])];
       if (names.length > 0) {
-        let got: { fields?: Record<string, unknown> };
-        try {
-          got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${names.join(',')}`);
-        } catch (e) {
-          throw new Error(`Edit ${key}: the PUT was sent but the read-back failed (${(e as Error).message}); the outcome is unconfirmed.`);
-        }
+        const got = await fetchEditReadBack(key, names, options.fixVersion);
         const mismatches = verifyReadBack(key, options, fields, got.fields ?? {});
         const readBackVersions = got.fields?.['fixVersions'];
         const stillThere = Array.isArray(readBackVersions)

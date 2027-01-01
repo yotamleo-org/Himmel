@@ -22,8 +22,6 @@ scripts/chief/test-sweep-cr-threads.sh
 scripts/cr/test-file-deferred-issues.sh
 scripts/cr/test-hermes-critic.sh
 scripts/cr/test-install-cr-gate.sh
-scripts/graphify/test-graph-publish.sh
-scripts/graphify/test-graph-refresh.sh
 scripts/hermes/test-invoke.sh
 scripts/hermes/test-parity-guard.sh
 scripts/install/test-himmel-ops-plugin-enablement.sh
@@ -32,7 +30,6 @@ scripts/install/test-observability-stack-manifest.sh
 scripts/lanes/test-worker-pr-open.sh
 scripts/lanes/tests/bench-dispatch-luna.test.mjs
 scripts/luna/test-backfill-sessions.sh
-scripts/luna/test-graphmap-cadence.sh
 scripts/luna/test-pipeline-cadence.sh
 scripts/luna/test-qmd-cadence.sh
 scripts/luna/test-qmd-reindex.sh

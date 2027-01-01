@@ -1,31 +1,37 @@
 #!/usr/bin/env bash
-# scripts/handover/move-renamed-dirs.sh — rewrite one rename slice's old
-# directory and path spellings in a handover tree. The pairs come from the
-# registry (scripts/lib/rename-aliases.tsv): every row of kind directory or
-# path for the slice has its old spelling rewritten to the new one in the .md
-# and .sh files under the handover root.
-#
-# A spelling matches as a whole path run: not preceded by a name character or
-# a dot (a slash is fine, so an absolute path matches), and not followed by a
-# name character or by a dot and a name character (so console-kit-x and
-# scripts/console.sh stay). A line already naming a pair's new spelling is # old-term-ok
-# left as is for that pair (a guard that keeps both spellings for old-layout
-# trees).
-#
-# Idempotent: a rewrite only replaces old spellings, so a second run changes
-# nothing.
-#
-# Usage:
-#   move-renamed-dirs.sh --slice <S> --handover-root <dir> [--registry <file>] [--check | --dry-run]
-#       rewrite the old spellings in the .md and .sh files under <dir> (.git
-#       pruned, nothing staged).
-#   --dry-run prints a "<count><TAB><file>" line per file that would change,
-#   then changes nothing. --check prints the same and exits 1 when anything is
-#   pending.
-# Exit: 0 done (or nothing pending), 1 --check found pending work, 2 refused
-# (nothing changed).
+# scripts/handover/move-renamed-dirs.sh — rewrite one rename slice's old directory and path spellings in a handover tree.
+# Exit: 0 done or nothing pending, 1 --check found pending work, 2 refused (nothing changed).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+
+help_text() {
+  cat <<'EOF'
+move-renamed-dirs.sh — rewrite one rename slice's old directory and path spellings in a handover tree.
+
+Reads directory and path rows for --slice from the alias registry and rewrites
+matching old spellings in regular *.md and *.sh files under --handover-root
+(.git pruned, symlinks skipped, nothing staged). Matches whole path runs only
+and skips any pair whose new spelling already appears on that line. Idempotent.
+
+Usage:
+  move-renamed-dirs.sh --slice <S> --handover-root <dir> [--registry <file>] [--check | --dry-run]
+  move-renamed-dirs.sh -h | --help
+
+Options:
+  --slice <S>           Slice name in column 5 of the registry (required).
+  --handover-root <dir> Handover directory to scan or rewrite (required).
+  --registry <file>     Alias registry TSV (default: scripts/lib/rename-aliases.tsv).
+  --dry-run             Print "<count><TAB><file>" and totals without modifying files.
+  --check               Like --dry-run, but exit 1 when any replacements are pending.
+                        Mutually exclusive with --dry-run.
+  -h, --help            Show this help and exit 0.
+
+Exit codes:
+  0  Done, nothing pending, or --help.
+  1  --check found pending replacements.
+  2  Bad arguments, missing registry or directory, no rows for slice, or failure.
+EOF
+}
 
 usage() {
   echo "usage: move-renamed-dirs.sh --slice <S> --handover-root <dir> [--registry <file>] [--check | --dry-run]" >&2
@@ -34,6 +40,7 @@ usage() {
 registry="$HERE/../lib/rename-aliases.tsv" slice='' root='' mode=apply
 while [ $# -gt 0 ]; do
   case "$1" in
+    -h|--help) help_text; exit 0 ;;
     --slice) [ $# -ge 2 ] || usage; slice=$2; shift 2 ;;
     --registry) [ $# -ge 2 ] || usage; registry=$2; shift 2 ;;
     --handover-root) [ $# -ge 2 ] || usage; root=$2; shift 2 ;;

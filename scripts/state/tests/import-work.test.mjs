@@ -731,6 +731,27 @@ test('a list of needs with everything done closes its rows, one that lost its sh
   assert.deepEqual([s.run().status, open()], [0, 0]);
 });
 
+test('a section of the needs that says there is nothing is empty, and the run says what it skipped', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': NEEDS });
+  const open = () => s.rows('need').filter((r) => r.state === 'open').length;
+  s.cli('enable');
+  s.run();
+  s.put('needs.md', '# List\n\n## Now\nNothing works until you swap the account\n\n## Done\n- the first step\n');
+  assert.deepEqual([s.run().status, open()], [1, 4]);
+  s.put('needs.md', '# List\n\n## Now, questions\nNone.\n\n## At the desk\n_Nothing at the moment._\n\n## Done\n- the first step\n');
+  const r = s.run();
+  assert.deepEqual([r.status, open()], [0, 0], r.stderr);
+  assert.match(r.stdout, /skipped in needs: 2 lines that say there is nothing/);
+  s.put('needs.md', NEEDS);
+  s.run();
+  for (const mixed of ['# Now\nNone.\nSwap the account\n', '# Now\nSwap the account\n\nNone.\n']) {
+    s.put('needs.md', mixed);
+    assert.deepEqual([s.run().status, open()], [1, 4]);
+  }
+  s.put('needs.md', '# List\n\nWritten today.\n\n## Now\nNone.\n');
+  assert.deepEqual([s.run().status, open()], [0, 0]);
+});
+
 test('a list of needs that lost its shape above Done keeps its rows, Windows line ends change nothing', () => {
   const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': NEEDS });
   const open = () => s.rows('need').filter((r) => r.state === 'open').length;

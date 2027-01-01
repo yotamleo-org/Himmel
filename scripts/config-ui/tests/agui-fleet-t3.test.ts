@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+import { readActiveChief } from "../agui/fleet";
 import * as model from "../agui-web/src/fleet-model";
 import { filterCount, fleetSections, NO_FILTERS, type Row, type T3Node, type T3Tree } from "../agui-web/src/fleet-model";
 import { fleetFixture } from "./agui-fleet-fixture";
@@ -72,6 +73,29 @@ function boot(extra: Record<string, string> = {}, seeds?: Seed[], waits?: boolea
 const reader = (dir: string, body: string) => { const f = join(dir, "t3-stub.sh"); writeFileSync(f, `#!/bin/sh\n${body}\n`); chmodSync(f, 0o755); return f; };
 const fleet = async (port: number) => (await fetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "X-Himmel-Token": TOKEN } })).json() as Promise<any>;
 const scratch = () => { const d = mkdtempSync(join(tmpdir(), "agui-t3-stub-")); cleanups.push(() => rmSync(d, { recursive: true, force: true })); return d; };
+test("12527: the active chief is read from chief-target.json: the primary active entry, its thread and its registration time", () => {
+  const dir = scratch();
+  const neon = { nwo: "acme/widgets", mode: "t3", state: "active", doc: null, manifest: null, epoch: 1, registered_at: "2026-12-09T08:00:00Z", press: "chief", primary: true, threadId: "root-thread" };
+  const cp = join(dir, "cp");
+  mkdirSync(cp, { recursive: true });
+  writeFileSync(join(cp, "chief-target.json"), JSON.stringify({
+    v: 1,
+    chiefs: {
+      "chief-old": { ...neon, primary: false, registered_at: "2026-12-01T00:00:00Z", threadId: "old-thread" },
+      "chief-pending": { ...neon, state: "pending", primary: true, threadId: "p" },
+      "chief-neon": neon,
+    },
+  }));
+  expect(readActiveChief({ CP_STATE_DIR: cp })).toEqual({ id: "chief-neon", threadId: "root-thread", doc: null, registeredAt: Date.parse("2026-12-09T08:00:00Z") });
+  expect(readActiveChief({ CP_STATE_DIR: join(cp, "missing") })).toBeNull();
+  writeFileSync(join(cp, "chief-target.json"), "{not json");
+  expect(readActiveChief({ CP_STATE_DIR: cp })).toBeNull();
+  const home = join(dir, "home");
+  mkdirSync(join(home, ".himmel", "state", "cp"), { recursive: true });
+  writeFileSync(join(home, ".himmel", "state", "cp", "chief-target.json"), JSON.stringify({ v: 1, chiefs: { "chief-neon": neon } }));
+  expect(readActiveChief({ HOME: home })?.id).toBe("chief-neon");
+});
+
 test("the queue counts only waiting runs and dates the oldest request", async () => {
   const { port } = boot({}, [{ ...SEEDS[0], runs: ["running", "queued", "completed", "queued"] }, SEEDS[1]]);
   const { t3Tree } = await fleet(port);

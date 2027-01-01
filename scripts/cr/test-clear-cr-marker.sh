@@ -246,70 +246,16 @@ site_files() {
 
 echo "== clear-review-marker.sh tests =="
 
-# shellcheck disable=SC2016  # ERE fragment; $ is an anchor, do not expand
-skill_invocation_re() {
-    printf 'bash [^[:space:]]*%s\\.sh"?[[:space:]]+%s([[:space:]]|$)' "$1" "$2"
-}
-if grep -Eq "$(skill_invocation_re ledger-append amend)" "$CODEX_SKILL"; then pass; else
-    fail "Codex skill records blocking findings in the CR ledger"
-fi
-if grep -Eq "$(skill_invocation_re ledger-append avail)" "$CODEX_SKILL"; then pass; else
-    fail "Codex skill records critic availability in the CR ledger"
-fi
-# shellcheck disable=SC2016  # literal markdown backticks in the quoted prose; not command substitution
-if grep -Eq 'bash [^[:space:]]*pr-check-context\.sh"?' "$CODEX_SKILL" \
-    && grep -Fq -- 'substituted literal `<branch>` / `<head>` / `<marker>`' "$CODEX_SKILL" \
-    && grep -Fq -- '--head <head>' "$CODEX_SKILL"; then pass; else
-    fail "Codex skill records ledger evidence with the full HEAD SHA"
-fi
-if grep -Eq "$(skill_invocation_re clear-review-marker "'<branch>'")" "$CODEX_SKILL"; then pass; else
-    fail "Codex skill routes marker clearing through clear-review-marker.sh"
-fi
 # shellcheck disable=SC2016  # literal forbidden contract; do not expand $marker
 if grep -Eq '(^|[;&|])[[:space:]]*(if[[:space:]]+)?!?[[:space:]]*rm([[:space:]]|$)[^;&|]*(\$marker|\$\{marker\})' "$CODEX_SKILL"; then
     fail "Codex skill must not clear its CR marker with direct rm"
 else
     pass
 fi
-
-contract_order_ok() {
-    awk '
-        /`/ { next }
-        !head  && /bash [^[:space:]]*pr-check-context\.sh"?/                { head = NR }
-        !find_ && /bash [^[:space:]]*ledger-append\.sh"?[[:space:]]+amend/   { find_ = NR }
-        !avail && /bash [^[:space:]]*ledger-append\.sh"?[[:space:]]+avail/   { avail = NR }
-        !clear && /bash [^[:space:]]*clear-review-marker\.sh"?[[:space:]]+.?<branch>/ { clear = NR }
-        END { exit !(head && find_ && avail && clear &&
-                     head < find_ && head < avail &&
-                     find_ < clear && avail < clear) }
-    ' "$CODEX_SKILL"
-}
-if contract_order_ok; then pass; else
-    fail "Codex skill records ledger evidence before marker clearing"
-fi
-# shellcheck disable=SC2016  # awk field refs ($0) below; do not expand
-ledger_command_has_head() {
-    awk -v kind="$1" '
-        $0 ~ "bash [^[:space:]]*ledger-append\\.sh\"?[[:space:]]+" kind {
-            if (command) invalid = 1
-            command = 1
-            bound = 0
-            seen = 1
-        }
-        command {
-            if (index($0, "--head <head>")) bound = 1
-            if ($0 !~ /\\[[:space:]]*$/) {
-                if (!bound) invalid = 1
-                command = 0
-            }
-        }
-        END { exit !(seen && !command && !invalid) }
-    ' "$CODEX_SKILL"
-}
-if ledger_command_has_head amend && ledger_command_has_head avail; then
-    pass
+if grep -Eq 'bash [^[:space:]]*(clear-review-marker|ledger-append)\.sh' "$CODEX_SKILL"; then
+    fail "Codex skill must not invoke retired marker or ledger scripts"
 else
-    fail "Codex skill binds each ledger evidence command to the full HEAD SHA"
+    pass
 fi
 
 make_repo || exit 1
@@ -978,7 +924,6 @@ rm -rf "$tmp"
 
 _cm_ts=2026-12-01T10:00:00+00:00
 _CM_CODE='# keep the lock order stable\necho hi\n'
-_CM_GONE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 _cm_row() { printf '{"kind":"comments","ts":"2026-12-01T10:30:00Z","branch":"%s","head":"%s","status":"%s"%s%s}' "$1" "$2" "$3" "${4:+,\"count\":$4}" "${5:+,\"reason\":\"$5\"}"; }
 cm_commit() {
     mkdir -p "$1/$(dirname "$2")" && printf '%b' "$3" > "$1/$2" \
@@ -989,7 +934,6 @@ cm_commit() {
 cm_start() {
     make_repo || exit 1
     cm_commit "$tmp" src/a.sh "$_CM_CODE" || fail "cm_commit src/a.sh"
-    _cm_c1="$sha"
 }
 cm_finish() {
     local ts="$1"; shift
@@ -999,44 +943,8 @@ cm_finish() {
 }
 CM_ANCHOR_SELF=1
 
-cm_noaudit() {
-    local log; log=$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)
-    if grepq "$log" -F 'comments=retired' && ! grepq "$log" -E 'comments=(ok|off)'; then pass; else fail "$1: the audit line must carry comments=retired and no row basis"; fi
-}
-
-cm_start; cm_finish "$_cm_ts"
-run_clear "$tmp" 0 "diff adds a code comment, no comments row → exit 0 (the comment-review gate is retired)"
-cm_noaudit "no comments row"
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" ok 2)"
-run_clear "$tmp" 0 "a legacy comments row at the clearing head still parses → exit 0"
-cm_noaudit "legacy ok row"
-rm -rf "$tmp"
-
-cm_start; cm_commit "$tmp" src/b.sh '# a second reason\necho 2\n' || fail "cm_commit src/b.sh"
-cm_finish "$_cm_ts" "$(_cm_row feat/x "$_cm_c1" ok 1)"
-run_clear "$tmp" 0 "a later commit adds a comment, row at an earlier head → exit 0"
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" off '' codex-lane)"
-run_clear "$tmp" 0 "legacy off row with reason codex-lane → exit 0"
-cm_noaudit "legacy off row"
-rm -rf "$tmp"
-
-make_repo || exit 1
-cm_commit "$tmp" src/j.js '/**\n * Does the thing.\n */\nmodule.exports = 1;\n' || fail "cm_commit src/j.js"
-cm_finish "$_cm_ts"
-run_clear "$tmp" 0 "diff adds only a JSDoc block, no row → exit 0"
-rm -rf "$tmp"
-
 cm_start; rm -f "$tmp/scripts/lint/check-history-comments.sh" "$tmp/scripts/lint/ticket-refs.awk"; cm_finish "$_cm_ts"
 run_clear "$tmp" 0 "the comment counter is absent, no row → exit 0 (the gate no longer reads it)"
-rm -rf "$tmp"
-
-cm_start; cm_commit "$tmp" src/b.sh '# a second reason\necho 2\n' || fail "cm_commit src/b.sh"
-cm_finish "$_cm_ts" "$(_cm_row feat/x "$_CM_GONE" ok 1)"
-run_clear "$tmp" 0 "an unresolvable legacy row is ignored → exit 0"
 rm -rf "$tmp"
 
 cm_run_abs() {
@@ -1055,6 +963,7 @@ make_repo || exit 1
 write_marker "$tmp" "$sha"; write_ledger "$tmp"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "empty ledger → exit 14"
+if marker_exists "$tmp"; then pass; else fail "empty ledger: marker must REMAIN"; fi
 rm -rf "$tmp"
 
 make_repo || exit 1
@@ -3704,19 +3613,9 @@ mf_case() {
 CM_ANCHOR_SELF=1
 
 mf_case
-write_ledger "$tmp" "$(avail_ok "$sha")" "$(avail_ok "$B")" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 0 "14a a comments row at A covers B when A..B only merges main's commented lines -> exit 0"
-rm -rf "$tmp"
-
-mf_case
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
 run_clear "$tmp" 0 "14b a clean merge-forward tip with no rows of its own is gated at the reviewed head -> exit 0"
 if grep -qF "trivial-descendant of reviewed head $sha" < <(grep -F "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl"); then pass; else fail "14b: the cleared tip must carry a row naming the reviewed head"; fi
-rm -rf "$tmp"
-
-mf_case '# a branch reason\necho b\n'
-write_ledger "$tmp" "$(avail_ok "$sha")" "$(avail_ok "$B")" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 0 "14c a branch-authored comment beside a merge-forward needs no comments row -> exit 0"
 rm -rf "$tmp"
 
 mf_case 'echo b\n'

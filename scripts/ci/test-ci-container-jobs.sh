@@ -156,7 +156,7 @@ mut=$'  lint:\n    defaults:\n      run:\n        working-directory: .\n    step
 if k1_shell_ok "$mut"; then bad "K1 a step-level shell: bash passes for defaults.run.shell"
 else ok "K1 a step-level shell: bash is not defaults.run.shell"; fi
 if [ "$(sort -u <<< "$refs" | grep -c .)" -eq 1 ]; then ok "K2 every job names the same default ref"; else bad "K2 the jobs name different default refs: $(sort -u <<< "$refs" | tr '\n' ' ')"; fi
-if [ "$(sort -u <<< "$refs" | grep .)" = "ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95" ]; then ok "K7 every job pins the rebuilt CI image digest"; else bad "K7 the jobs pin $(sort -u <<< "$refs" | tr '\n' ' ') instead of the rebuilt image digest"; fi
+if [ "$(sort -u <<< "$refs" | grep .)" = "ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43" ]; then ok "K7 every job pins the rebuilt CI image digest"; else bad "K7 the jobs pin $(sort -u <<< "$refs" | tr '\n' ' ') instead of the rebuilt image digest"; fi
 
 D='ghcr.io/yotamleo-org/himmel-ci@sha256:2222222222222222222222222222222222222222222222222222222222222222'
 old="\${{ ($FORK) && '' || (vars.CI_IMAGE || '$D') }}"
@@ -217,6 +217,51 @@ sed 's#\(himmel-ci@sha256:\)[0-9a-f]\{64\}#\1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 if [ "$(k9_digests "$k9_tmp" | grep -c .)" -eq 2 ] && ! k9_agree "$k9_tmp"; then ok "K9 a workflow pinning another digest is caught"
 else bad "K9 a workflow pinning another digest is not caught"; fi
 rm -rf "$k9_tmp"
+
+k8_plain() { grep -HE '(^|[[:space:]])curl .* -o ' "$1"/*.yml | grep -vF -- '-o /dev/null' | grep -vE -- '--retry [1-9][0-9]* --retry-all-errors'; }
+if [ -z "$(k8_plain "$WF_DIR")" ]; then ok "K8 every download in the workflows tries again"
+else bad "K8 downloads with one try: $(k8_plain "$WF_DIR" | tr '\n' ' ')"; fi
+
+k10_tmp="$(mktemp -d -t ci-sandbox-steps.XXXXXX)" || exit 1
+printf '%s\n' '#!/bin/sh' 'exit 255' > "$k10_tmp/sudo"
+cat > "$k10_tmp/bwrap" <<'BWRAP'
+#!/bin/sh
+[ "$SANDBOX" = opens ] && exit 0
+case " $* " in *" -rn "* | *" --unshare-"*) exit 1 ;; esac
+exit 0
+BWRAP
+cp "$k10_tmp/bwrap" "$k10_tmp/unshare"
+chmod +x "$k10_tmp/sudo" "$k10_tmp/bwrap" "$k10_tmp/unshare"
+for tool in sudo bwrap unshare; do
+  [ "$(PATH="$k10_tmp:$PATH" bash -e -c 'command -v "$1"' bash "$tool")" = "$k10_tmp/$tool" ] ||
+    { echo "FAIL - K10 a step would not run the $tool stand-in" >&2; exit 1; }
+done
+k10_steps() {
+  awk '!on && /sysctl -w kernel.apparmor_restrict_unprivileged_userns=0/ {
+         ind = match($0, /[^ ]/); one = /^ *run: /; l = $0; sub(/^ *(run: )?/, "", l); print l
+         if (one) printf "\036"; else on = 1
+         next }
+       on && /[^ ]/ && match($0, /[^ ]/) < ind { printf "\036"; on = 0 }
+       on { l = $0; sub(/^ */, "", l); print l }' "$1"
+}
+n=0
+while IFS= read -r -d $'\036' step; do
+  n=$((n + 1))
+  if out="$(SANDBOX=refuses PATH="$k10_tmp:$PATH" bash -e -c "$step" </dev/null 2>&1)"; then
+    bad "K10 namespace step $n is green although no sandbox opens"
+  elif grep -qF "::error::the sandbox can't be opened" <<< "$out"; then
+    ok "K10 namespace step $n is red and says why when no sandbox opens"
+  else
+    bad "K10 namespace step $n is red for another reason: $out"
+  fi
+  if SANDBOX=opens PATH="$k10_tmp:$PATH" bash -e -c "$step" </dev/null > /dev/null 2>&1; then
+    ok "K10 namespace step $n is green when the setting is missing and a sandbox opens"
+  else
+    bad "K10 namespace step $n is red although a sandbox opens"
+  fi
+done < <(k10_steps "$CI_YML"; k10_steps "$WF_DIR/proofs-nightly.yml"; k10_steps "$WF_DIR/pr.yml")
+if [ "$n" -eq 5 ]; then ok "K10 ci.yml, proofs-nightly.yml and pr.yml have the five namespace steps"; else bad "K10 ci.yml, proofs-nightly.yml and pr.yml have $n namespace steps, not 5"; fi
+rm -rf "$k10_tmp"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2

@@ -371,6 +371,7 @@ for fx10 in "$FXA10" "$FXW10"; do
   cp -R "$HERE/../../lib" "$fx10/scripts/lib"
   cp "$HERE/../../cr/anchor-handoff.sh" "$fx10/scripts/cr/"
   cp "$SCRIPT" "$fx10/scripts/handover/chief-kit/go.sh"
+  cp "$HERE/../reply-readback.sh" "$fx10/scripts/handover/reply-readback.sh"
   cp "$HERE/reply-readback.sh" "$fx10/scripts/handover/chief-kit/reply-readback.sh"
 done
 rc=0
@@ -437,6 +438,7 @@ S10="$GO_TMP/s10"; S10_REAL="$GO_TMP/s10-real"
 mkdir -p "$S10/scripts/handover/chief-kit" "$S10/scripts/cr" "$S10/scripts/ci" "$S10/handovers" "$S10_REAL"
 git init -q "$S10"
 cp "$SCRIPT" "$S10/scripts/handover/chief-kit/go.sh"
+cp "$HERE/../reply-readback.sh" "$S10/scripts/handover/reply-readback.sh"
 cp "$HERE/reply-readback.sh" "$S10/scripts/handover/chief-kit/reply-readback.sh"
 cp "$HERE/ready-check.sh" "$S10/scripts/handover/chief-kit/ready-check.sh"
 cp "$HERE/cr-disposition.sh" "$S10/scripts/handover/chief-kit/cr-disposition.sh"

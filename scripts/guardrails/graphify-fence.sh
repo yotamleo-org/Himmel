@@ -320,6 +320,7 @@
 #       (the fragments resolve to no valid `.graphify-backend` -> deny), never a
 #       bypass; the command-token path already denies earlier at tokenization -
 #       only the cwd-fallback can carry such a name in.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 set -f
 
@@ -1548,8 +1549,35 @@ classify_clause() {
             ;;
     esac
 
+    # shellcheck disable=SC2016 # literal `$(` / backtick case-patterns, not expansions
+    case "$raw" in
+        '$('*|'`'*)
+            k="$i"; found=0
+            while [ "$k" -lt "$n" ]; do
+                case "$(_strip_cmd "${toks[$k]}")" in graphify|*/graphify) found=1 ;; esac
+                case "${toks[$k]}" in *')'|*'`') k=$((k+1)); break ;; esac
+                k=$((k+1))
+            done
+            case "$s" in
+                bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh)
+                    case "${toks[$k]:-}" in ''|'>'*|'<'*|[0-9]'>'*|'&>'*) found=0 ;; esac ;;
+            esac
+            if [ "$found" = 1 ]; then
+                _gf_deny_on_endpoint_override
+                _gf_deny_on_chdir_unresolved
+                args=()
+                while [ "$k" -lt "$n" ]; do args+=("${toks[$k]}"); k=$((k+1)); done
+                evaluate_invocation ${args[@]+"${args[@]}"}
+            fi
+            case "$s" in
+                bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh) ;;
+                *) return 0 ;;
+            esac
+            ;;
+    esac
+
     case "$s" in
-        bash|sh|*/bash|*/sh)
+        bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh)
             j=$((i+1))
             while [ "$j" -lt "$n" ]; do
                 fs="$(_strip_cmd "${toks[$j]}")"
@@ -1563,33 +1591,25 @@ classify_clause() {
                         classify_clause ${1+"$@"}
                         return
                         ;;
-                    -*) j=$((j+1)); continue ;;
+                    [-+]*[oO]|--rcfile|--init-file)
+                        k=$((j+1))
+                        # shellcheck disable=SC2016 # literal `$(` / backtick case-patterns
+                        case "${toks[$k]:-}" in
+                            *'$('*|*'`'*)
+                                ( classify_clause "${toks[@]:$k}" ) || exit "$?"
+                                while [ "$k" -lt "$n" ]; do
+                                    case "${toks[$k]%[\"\']}" in *')'|*'`') break ;; esac
+                                    k=$((k+1))
+                                done ;;
+                        esac
+                        j=$((k+1)); continue ;;
+                    [-+]*) j=$((j+1)); continue ;;
                     *)
                         classify_clause "${toks[@]:$j}"
                         return
                         ;;
                 esac
             done
-            return 0
-            ;;
-    esac
-
-    # shellcheck disable=SC2016 # literal `$(` / backtick case-patterns, not expansions
-    case "$raw" in
-        '$('*|'`'*)
-            k="$i"; found=0
-            while [ "$k" -lt "$n" ]; do
-                case "$(_strip_cmd "${toks[$k]}")" in graphify|*/graphify) found=1 ;; esac
-                case "${toks[$k]}" in *')'|*'`') k=$((k+1)); break ;; esac
-                k=$((k+1))
-            done
-            if [ "$found" = 1 ]; then
-                _gf_deny_on_endpoint_override
-                _gf_deny_on_chdir_unresolved
-                args=()
-                while [ "$k" -lt "$n" ]; do args+=("${toks[$k]}"); k=$((k+1)); done
-                evaluate_invocation ${args[@]+"${args[@]}"}
-            fi
             return 0
             ;;
     esac

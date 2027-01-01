@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # test-tick-deadwin.sh — tick.sh reports a worker konsole whose session died (its
 # tabtitle names a fleet worker and the konsole has no child process) as
-# `deadwin=<label>:closed|held`, TERMs it only when the worker's lock is free or a
-# newer -r<n> relaunch is live, and chief-wait.sh wakes on a new deadwin.
-# Hermetic: stubs for every external probe, scratch HOME / handover / projects.
-#
+# `deadwin=<label>:closed|held`, TERMs it only when the worker's lock allows it.
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
 KP=HIMMEL

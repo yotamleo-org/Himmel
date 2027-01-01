@@ -11,7 +11,6 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage } from "../public/status-ticket.js";
 import { live } from "../public/status-live.js";
 import { waves } from "../public/status-waves.js";
-import { workflow } from "../public/status-workflow.js";
 import { statusPage } from "../public/status-page.js";
 import { sourceLine } from "../public/status.js";
 import { bellPanel, fleetHealth, loadNeeds, needsLine, needsPage } from "../public/status-notes.js";
@@ -25,8 +24,8 @@ afterEach(() => { while (undo.length) undo.pop()!(); });
 const stop = (group: number) => { try { process.kill(-group, "SIGKILL"); } catch { return; } };
 
 /** A GitHub and an open-questions read that answer only after release(): the gh stand-in waits for a file, the chief document is a named pipe. */
-function boot(o: { gh?: string } = {}) {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "status-first-")), db = seedStatusDb(dir, {}), src = seedSources(dir);
+function boot(o: { gh?: string; now?: Date } = {}) {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "status-first-")), db = seedStatusDb(dir, { ...(o.now ? { now: o.now } : {}) }), src = seedSources(dir, { ...(o.now ? { now: o.now } : {}) });
   mkdirSync(join(dir, "handover"));
   const gate = join(dir, "release"), gh = join(dir, "gh-slow"), doc = join(dir, "x-HANDOFF.md");
   writeFileSync(gh, `#!/bin/sh\nwhile [ ! -e '${gate}' ]; do [ -d '${dir}' ] || exit 1; sleep 0.1; done\n${o.gh ?? `exec '${db.env.GH_CMD}' "$@"`}\n`, { mode: 0o755 });
@@ -56,7 +55,8 @@ const compared = (m: StatusModel) => [m.tickets.map((t) => ({ ...t, sessions: t.
 const unreadStages = (m: StatusModel) => m.stages.filter((s) => s.unread).map((s) => s.id);
 
 test("13445: the first answer does not wait for GitHub or the questions, and marks both", async () => {
-  const b = boot(), from = performance.now(), first = await b.ask("", {}, AbortSignal.timeout(LIMIT_MS)), took = performance.now() - from, m = await first.json() as StatusModel;
+  const now = new Date();
+  const b = boot({ now }), from = performance.now(), first = await b.ask("", {}, AbortSignal.timeout(LIMIT_MS)), took = performance.now() - from, m = await first.json() as StatusModel;
   console.log(`first answer: ${Math.round(took)} ms`);
   expect(took).toBeLessThan(LIMIT_MS);
   expect(m.sources.github).toEqual({ state: "reading", stale: false });
@@ -73,7 +73,7 @@ test("13445: the first answer does not wait for GitHub or the questions, and mar
   expect([done.sources.github.state, done.owed.reading, unreadStages(done)]).toEqual(["ok", undefined, []]);
   expect(done.notReady.map((i) => i.text)).toContain("Choose the name");
   expect((await b.ask("", { "if-none-match": etag })).status).toBe(200);
-  const fast = boot();
+  const fast = boot({ now });
   fast.release();
   expect(compared(await fast.settled())).toEqual(compared(done));
 });
@@ -131,7 +131,7 @@ afterEach(() => { g.document = before.document; g.requestAnimationFrame = before
 
 const UNREAD = ["review", "checks", "go"], DASH = "– still being read";
 const marked = {
-  ...fixture.model, closed: fixture.closed.tickets, more: {}, chain: null, chainNotes: null,
+  ...fixture.model, closed: fixture.closed.tickets, more: {}, chain: null,
   stages: fixture.model.stages.map((s) => (UNREAD.includes(s.id) ? { ...s, unread: true, steps: s.steps.map((x) => ({ ...x, count: null })) } : s)),
   sources: { ...fixture.model.sources, github: { state: "reading", stale: false } },
   owed: { state: "ok", reading: ["github", "questions"] },
@@ -169,11 +169,6 @@ test("13445 Live: an unread stage has a dash, and its ticket spans the unread st
 
 test("13445 Waves: the head over the waves has the same dashes", () => {
   expect(dashed(waves(marked, {}, go) as unknown as El, "w21-sh")).toBe(3);
-});
-
-test("13445 Workflow: the short version has a dash for an unread stage", () => {
-  const el = workflow(marked, {}, go) as unknown as El;
-  expect(el.cls("w21-st").filter((b) => first(b) === DASH).map((b) => b.dataset.stage)).toEqual(UNREAD);
 });
 
 /** A ticket with an open pull request, as the server marks it before GitHub has answered, waiting on a ticket not started. */

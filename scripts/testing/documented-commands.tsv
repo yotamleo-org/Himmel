@@ -1,5 +1,4 @@
 # documented-commands.tsv -- see test-documented-commands.sh for the columns.
-F01	.claude/commands/pr-check.md	wt	ask	bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh" #2887457030	bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh"
 F02	docs/internals/enforcement.md	wt	ask	node scripts/hooks/bench-hook-stack.mjs --runs 7 #1860110119	node scripts/hooks/bench-hook-stack.mjs --runs 7⏎node scripts/hooks/bench-hook-stack.mjs --runs 7 --settings marketplace/plugins/himmel-ops/hooks/hooks.json
 F03	docs/internals/enforcement.md	wt	skip:synopsis-with-placeholders	bash scripts/cr/install-cr-gate.sh --target <path> [--remove] [--status] [--force] #2251612531	bash scripts/cr/install-cr-gate.sh --target path [--remove] [--status] [--force]
 F04	docs/internals/enforcement.md	wt	ask	git config --local himmel.coderabbit true #1235853253	git config --local himmel.coderabbit true
@@ -53,9 +52,6 @@ L40	docs/handover/worker-preface.md	wt	ask	-	bash @ANCHOR@/scripts/handover/work
 L41	docs/handover/worker-preface.md	wt	ask	-	bash @WT@/scripts/handover/worker-start.sh @SCRATCH@ @HEAD@ effort=high model=m
 L45	docs/handover/worker-preface.md	wt	ask	-	git grep -n foo -- scripts
 L46	docs/handover/worker-preface.md	wt	ask	-	git ls-files scripts
-L47	docs/handover/worker-preface.md	wt	ask	-	bash scripts/graphify/worker-graph.sh query "how does the chain run"
-L48	docs/handover/worker-preface.md	wt	ask	-	bash scripts/graphify/worker-graph.sh explain "guard"
-L49	docs/handover/worker-preface.md	wt	ask	-	bash scripts/graphify/worker-graph.sh path "a" "b"
 L50	docs/handover/worker-preface.md	wt	ask	-	scripts/web/fetch-url.sh 'https://x.com/a/status/1'
 L51	docs/handover/worker-preface.md	wt	ask	-	bash scripts/handover/chief-kit/bucket-gitleaks.sh @SCRATCH@
 L52	docs/handover/worker-preface.md	wt	ask	-	bash scripts/cr/impacted-suites.sh

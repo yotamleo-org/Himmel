@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
 # scripts/copilot/dispatch-copilot.sh - the copilot-cli lane's dispatch
 # chokepoint (mirrors the codex chokepoint).
-#
-# It is the ONLY sanctioned entry point for the copilot-cli lane: refuses dispatch outside a physical
-# .claude/worktrees/<wt> path (pwd -P), allow-lists task-shaping flags (-p/--prompt, --model/-m,
-# --print-timeout/--timeout), composes the permission grants itself, pins --model auto unless the caller names one, and appends a
-# JSONL line per dispatch to a ledger (a failed append WARNs, it is not a gate).
-#
-# Usage: dispatch-copilot.sh --worktree <path> [copilot task args...]
-# Environment: COPILOT_BIN (override CLI), COPILOT_LEDGER (default $HOME/.claude/copilot-dispatch.jsonl),
-#   COPILOT_ALLOW_ALL_FALLBACK=1 swaps the granular grants for --allow-all-tools (still --add-dir only, never --allow-all-paths; off by default).
-# Bash 3.2 safe (macOS / Git Bash on Windows).
 set -uo pipefail
 
 COPILOT="${COPILOT_BIN:-copilot}"
@@ -20,6 +10,24 @@ usage() {
     echo "usage: dispatch-copilot.sh --worktree <path> [copilot task args...]" >&2
     exit 2
 }
+
+case "${1:-}" in
+    -h|--help) cat <<'USAGE'
+Dispatch a task to the copilot CLI inside one repo worktree. The wrapper sets the permission flags itself.
+
+Usage: dispatch-copilot.sh --worktree <path> [copilot task args...]
+
+  --worktree <path>   a folder under .claude/worktrees/
+  task args           -p/--prompt, --model/-m (default: auto), --print-timeout/--timeout; any other flag is refused
+
+COPILOT_BIN names the CLI (default: copilot). COPILOT_LEDGER names the dispatch log
+(default: ~/.claude/copilot-dispatch.jsonl); a failed log write only warns.
+COPILOT_ALLOW_ALL_FALLBACK=1 grants every tool instead of the narrow set (default: off).
+The worktree is the only folder added for the file tools; that is no sandbox, a shell command can reach others.
+Exit: 1 the worktree vanished, 2 usage or refused, 127 no copilot CLI, else the exit code of copilot.
+USAGE
+        exit 0 ;;
+esac
 
 WORKTREE=""
 if [ "${1:-}" = "--worktree" ]; then

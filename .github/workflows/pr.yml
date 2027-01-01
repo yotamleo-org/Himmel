@@ -16,7 +16,7 @@ jobs:
     name: secret-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -35,10 +35,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
           node-version: '26.15.1'
+      - name: What this change touches
+        id: scope
+        run: bash scripts/ci/scan-scope.sh "$RUNNER_TEMP/scope" | tee -a "$GITHUB_OUTPUT"
       - id: secret-scan
         timeout-minutes: 10
         run: |
@@ -46,14 +50,34 @@ jobs:
           bash scripts/ci/check-actions-pinned.sh
           bash scripts/ci/check-ci-install-locks.sh
           bash scripts/ci/check-flags.sh
+      - name: Keep the built bash 3.2
+        if: ${{ steps.scope.outputs.shell != 'none' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bash32/bash
+          key: bash32-${{ job.container.id && 'image' || 'host' }}-${{ hashFiles('scripts/ci/check-bash32-parse.sh') }}
       - id: secret-scan__bash32-parse
-        name: Every tracked .sh parses under bash 3.2
+        name: Every changed .sh parses under bash 3.2
+        if: ${{ steps.scope.outputs.shell != 'none' }}
         timeout-minutes: 10
+        env:
+          SHELL_SCOPE: ${{ steps.scope.outputs.shell }}
+          KEPT: ${{ runner.temp }}/bash32
         run: |
-          tarball=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
-          if [ -f "$tarball" ]; then mkdir -p "$RUNNER_TEMP/bash32" && cp "$tarball" "$RUNNER_TEMP/bash32/"; fi
-          bash scripts/ci/check-bash32-parse.sh --build "$RUNNER_TEMP/bash32"
-          bash scripts/ci/test-check-bash32-parse.sh --bash "$RUNNER_TEMP/bash32/bash"
+          bash32="$KEPT/bash"
+          parser=(--bash "$bash32")
+          if ! "$bash32" -c :; then
+            parser=(--build "$KEPT")
+            tarball=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
+            if [ -f "$tarball" ]; then mkdir -p "$KEPT" && cp "$tarball" "$KEPT/"; fi
+          fi
+          if [ "$SHELL_SCOPE" = files ]; then
+            cd "$RUNNER_TEMP/scope/tree"
+            bash "$GITHUB_WORKSPACE/scripts/ci/check-bash32-parse.sh" "${parser[@]}"
+          else
+            bash scripts/ci/check-bash32-parse.sh "${parser[@]}"
+            bash scripts/ci/test-check-bash32-parse.sh --bash "$bash32"
+          fi
 
   leak-classes:
     name: leak-classes
@@ -90,7 +114,7 @@ jobs:
     name: security-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -107,6 +131,11 @@ jobs:
         shell: bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: What this change touches
+        id: scope
+        run: bash scripts/ci/scan-scope.sh "$RUNNER_TEMP/scope" | tee -a "$GITHUB_OUTPUT"
       - if: ${{ !job.container.id }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -119,49 +148,212 @@ jobs:
           bun-version-file: .bun-version
 
       - name: packed files (gz with plain text only)
-        run: python3 -I scripts/ci/check-packed-files.py
+        if: ${{ steps.scope.outputs.secrets != 'none' }}
+        env:
+          SECRETS: ${{ steps.scope.outputs.secrets }}
+        run: |
+          if [ "$SECRETS" = files ]; then cd "$RUNNER_TEMP/scope/tree"; fi
+          python3 -I "$GITHUB_WORKSPACE/scripts/ci/check-packed-files.py"
       - name: gitleaks secret scan (reuses .gitleaks.toml)
-        if: ${{ !job.container.id }}
+        if: ${{ !job.container.id && steps.scope.outputs.secrets != 'none' }}
+        env:
+          SECRETS: ${{ steps.scope.outputs.secrets }}
         run: |
           ver=8.30.1
           sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
           echo "${sha}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          if [ "$SECRETS" = files ]; then cd "$RUNNER_TEMP/scope/tree"; fi
           /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
       - name: gitleaks secret scan (CI image)
-        if: ${{ job.container.id }}
+        if: ${{ job.container.id && steps.scope.outputs.secrets != 'none' }}
+        env:
+          SECRETS: ${{ steps.scope.outputs.secrets }}
         run: |
           gitleaks version
+          if [ "$SECRETS" = files ]; then cd "$RUNNER_TEMP/scope/tree"; fi
           gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
-      - name: every tracked file is read by the scan or counted by it
+      - name: every one of these files is read by the scan or counted by it
+        if: ${{ steps.scope.outputs.secrets != 'none' }}
         env:
+          SECRETS: ${{ steps.scope.outputs.secrets }}
           SCANNER: ${{ job.container.id && 'gitleaks' || '/tmp/gitleaks' }}
-        run: python3 -I scripts/ci/check-packed-files.py --read-text "$SCANNER"
+        run: |
+          if [ "$SECRETS" = files ]; then cd "$RUNNER_TEMP/scope/tree"; fi
+          python3 -I "$GITHUB_WORKSPACE/scripts/ci/check-packed-files.py" --read-text "$SCANNER"
 
       - name: lockfile integrity (npm + bun)
+        if: ${{ steps.scope.outputs.packages != 'false' }}
         run: bash scripts/hooks/check-lockfile-integrity.sh
 
       - name: uv lock integrity (python)
+        if: ${{ steps.scope.outputs.packages != 'false' }}
         run: bash scripts/hooks/check-uv-lock.sh
 
       - name: npm audit (production, high+)
+        if: ${{ steps.scope.outputs.packages != 'false' }}
         run: bash scripts/hooks/check-npm-audit.sh
 
       - name: npm license allowlist
+        if: ${{ steps.scope.outputs.packages != 'false' }}
         run: bash scripts/hooks/check-npm-licenses.sh
 
       - name: print the npm version
+        if: ${{ steps.scope.outputs.packages != 'false' }}
         run: npm --version
 
       - name: npm audit signatures (production)
+        if: ${{ steps.scope.outputs.packages != 'false' }}
         run: bash scripts/hooks/check-npm-audit-signatures.sh
 
-  tests:
-    name: tests
+  lint:
+    name: lint
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 10
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !job.container.id }}
+        with:
+          node-version: '26.15.1'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: ${{ !job.container.id }}
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: pinned shellcheck for shell-lint
+        if: ${{ !job.container.id }}
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/shellcheck-pinned" -r .github/ci-image/requirements-shellcheck.txt
+          echo "$RUNNER_TEMP/shellcheck-pinned/bin" >> "$GITHUB_PATH"
+      - name: lints of the changed lines
+        run: |
+          git rev-parse -q --verify HEAD^2 > /dev/null || { echo "the checkout is not a merge commit, cannot tell the PR's own lines" >&2; exit 2; }
+          rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
+          [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
+          sc_ver="$(shellcheck --version)"
+          printf '%s\n' "$sc_ver" | grep -qxF "version: ${rev%.*}" || { echo "shellcheck on PATH is not the pinned $rev" >&2; exit 1; }
+          lint=scripts/ci/lint-changed.sh
+          if git cat-file -e "HEAD^1:$lint" 2>/dev/null; then
+            git show "HEAD^1:$lint" > "$RUNNER_TEMP/lint-changed.sh"
+            lint="$RUNNER_TEMP/lint-changed.sh"
+          fi
+          bash "$lint" "$RUNNER_TEMP/lint-changed" HEAD^1
+      - name: cheap checks of the whole tree
+        if: ${{ !cancelled() }}
+        run: |
+          red=0
+          check() {
+            local from=$SECONDS verdict=PASS
+            "$@" > "$RUNNER_TEMP/check.log" 2>&1 || { verdict=FAIL; red=1; }
+            echo "$verdict $((SECONDS - from)) s: $*"
+            if [ "$verdict" = PASS ]; then grep -a '^\[FLAKE' "$RUNNER_TEMP/check.log" || true; else tail -n 60 "$RUNNER_TEMP/check.log"; fi
+          }
+          git ls-files scripts > "$RUNNER_TEMP/scripts"
+          [ -s "$RUNNER_TEMP/scripts" ]
+          writers_are_listed() { [ "$(bun scripts/jira/src/release/version-write-lists.ts --list-new-files . < "$RUNNER_TEMP/scripts" | tee /dev/stderr)" = '[]' ]; }
+          awk -F '\t' '$2 == "run" { print $1 }' scripts/ci/final-check-scans.txt > "$RUNNER_TEMP/scans"
+          check bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/scans" .
+          check node scripts/lib/gen-commands-catalog.mjs check
+          check node scripts/lib/gen-secrets-doc.mjs check
+          check bash scripts/docs/gen-tooling-catalog.sh --check
+          check bash scripts/docs/gen-profiles-catalog.sh --check
+          check bash scripts/lib/js-tests-end.sh -- node --test scripts/lanes/tests/skill-listing.test.mjs
+          check bash scripts/lib/js-tests-end.sh -- node --test --test-name-pattern 'no covered call site spawns a bare' scripts/hooks/run-hook-with-bash.test.mjs
+          check node --test --test-name-pattern 'row readers stay in the reviewed files' scripts/state/tests/rows.test.mjs
+          check env TK_ROWS=TK5 bash scripts/handover/chief-kit/test-tick-state-db.sh
+          check python3 scripts/eval/retrieval-eval/retrieval-eval.py check --repo . --questions scripts/eval/retrieval-eval/questions.jsonl
+          check bash scripts/lint/check-test-honesty.sh
+          check bash scripts/cr/test-pr-check-offbox.sh rows-are-sound
+          check bash marketplace/plugins/himmel-ops/scripts/test-minerva-brainstorming-anchors.sh
+          check writers_are_listed
+          exit "$red"
+
+  pick:
+    name: pick the tests
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    outputs:
+      picked: ${{ steps.pick.outputs.picked }}
+      parts: ${{ steps.pick.outputs.parts }}
+      go: ${{ steps.pick.outputs.go }}
+      arch: ${{ steps.pick.outputs.arch }}
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Choose the tests of the changed files
+        id: pick
+        env:
+          CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
+        run: |
+          git diff --name-only -z --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-z"
+          if grep -qzE '^(packaging/aur/|scripts/release/build-tarball\.sh$|\.github/workflows/pr\.yml$)' "$RUNNER_TEMP/changed-z"; then echo arch=true >> "$GITHUB_OUTPUT"; fi
+          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+          bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
+          bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" >> "$GITHUB_OUTPUT"
+
+  go:
+    name: tests go
+    needs: pick
+    if: ${{ needs.pick.outputs.go != '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: '*/go.sum'
+      - name: Go tests of the changed modules
+        env:
+          MODULES: ${{ needs.pick.outputs.go }}
+        run: |
+          for module in $MODULES; do (cd "$module" && go test -count=1 ./...); done
+
+  part:
+    name: tests ${{ matrix.part }}
+    needs: pick
+    if: ${{ needs.pick.outputs.parts != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.pick.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -181,10 +373,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Choose the tests of the changed files
-        run: |
-          picked="$RUNNER_TEMP/picked"
-          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | bash scripts/ci/pick-tests.sh | tee /dev/stderr | cut -f1 > "$picked"
+      - name: The picked tests
+        env:
+          PICKED: ${{ needs.pick.outputs.picked }}
+        run: jq -r '.[]' <<< "$PICKED" | tee "$RUNNER_TEMP/picked"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
@@ -193,46 +385,81 @@ jobs:
         if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ needs.pick.outputs.go }}
+        with:
+          go-version-file: core/go.mod
+          cache: false
       - name: Tools of the shell tests (host)
         if: ${{ !job.container.id }}
         run: |
           bash .github/scripts/apt-install.sh at bubblewrap socat
           sudo systemctl enable --now atd # t13b-ok: stock at daemon on a throwaway CI runner, not a himmel service
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Start atd (CI image)
         if: ${{ job.container.id }}
         run: sudo atd
+      - name: Put pinned uv on PATH (requirements-resolve suite)
+        if: ${{ !job.container.id && !startsWith(matrix.part, 'others ') && contains(needs.pick.outputs.picked, 'test-requirements-resolve.sh') }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          grep '\.sh$' "$RUNNER_TEMP/picked" > "$RUNNER_TEMP/shell" || exit 0
+          shard_list=$(bash scripts/ci/run-shell-tests.sh --list --only-list "$RUNNER_TEMP/shell" --shard "$PART" .)
+          if ! grep -qxF '[RUN ] marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh' <<< "$shard_list"; then exit 0; fi
+          ver=0.14.0
+          sha=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/astral-sh/uv/releases/download/${ver}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$RUNNER_TEMP/uv.tgz"
+          echo "${sha}  $RUNNER_TEMP/uv.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/uv-bin"
+          tar -xzf "$RUNNER_TEMP/uv.tgz" -C "$RUNNER_TEMP/uv-bin" --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
+          echo "$RUNNER_TEMP/uv-bin" >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces (bwrap sandbox)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Run them
         env:
+          HIMMEL_REQUIRE_UV: "1"
           HIMMEL_REPO: ${{ github.workspace }}
           GUARD_CORPUS_TIER: fast
+          PART: ${{ matrix.part }}
         run: |
-          picked="$RUNNER_TEMP/picked" red=""
-          grep '\.sh$' "$picked" > "$RUNNER_TEMP/shell" || true
-          if grep -q '^marketplace/plugins/obsidian-triage/' "$RUNNER_TEMP/shell"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
-          if [ -s "$RUNNER_TEMP/shell" ]; then bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" . || red="$red shell"; fi
+          picked="$RUNNER_TEMP/part" red=""
+          prepare_notes() {
+            if grep -q '^marketplace/plugins/obsidian-triage/' "$picked"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
+          }
+          if [[ "$PART" != "others "* ]]; then
+            grep '\.sh$' "$RUNNER_TEMP/picked" > "$RUNNER_TEMP/shell"
+            if grep -q '^marketplace/plugins/obsidian-triage/' "$RUNNER_TEMP/shell"; then
+              bash scripts/ci/run-shell-tests.sh --list --only-list "$RUNNER_TEMP/shell" --shard "$PART" . | sed -n 's/^\[RUN \] //p' > "$picked"
+              prepare_notes
+            fi
+            bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
+            bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
+            exit
+          fi
+          bash scripts/ci/pick-parts.sh --others "${PART#others }" "$RUNNER_TEMP/picked" > "$picked"
+          [ -s "$picked" ] || { echo "empty part: $PART" >&2; exit 1; }
+          prepare_notes
+          if grep -qE '/(readiness-tools\.test\.mjs|test-proof-transition\.py)$' "$picked"; then (cd scripts/jira && npm ci --ignore-scripts && npm run build); fi
           while IFS= read -r t <&3; do
             echo "== $t"
             case "$t" in
-              *.sh) continue ;;
-              go:*)
-                if grep -qxF "      - '${t#go:}/**'" ".github/workflows/${t#go:}.yml"; then
-                  echo "${t#go:}.yml runs its Go tests on this pull request"
-                else
-                  red="$red $t(no-workflow)"
-                fi ;;
               package:*)
                 (
                   cd "${t#package:}"
                   if [ -f bun.lock ]; then
-                    bun install --frozen-lockfile --ignore-scripts && bun test
+                    bun install --frozen-lockfile --ignore-scripts && bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- bun test
                   else
                     npm ci --ignore-scripts && npm test
                   fi
                 ) || red="$red $t" ;;
+              bun:*) bash scripts/ci/run-bun-tests.sh "${t#bun:}" "${t#bun:}" --path-ignore-patterns='scripts/observability/*.test.mjs' --dots || red="$red $t" ;;
               *.py) python3 "$t" || red="$red $t" ;;
-              *.mjs | *.js) node --test "$t" || red="$red $t" ;;
-              *.ts | *.tsx) bun test "./$t" || red="$red $t" ;;
+              *.mjs | *.js | *.ts | *.tsx)
+                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bash scripts/lib/js-tests-end.sh -- bun test "./$t"
+                elif grep -q "[\"']node:test[\"']" "$t"; then bash scripts/lib/js-tests-end.sh -- node --test "$t"
+                else node --test "$t"; fi || red="$red $t" ;;
               *) echo "no runner here: $t" ;;
             esac
           done 3< "$picked"
@@ -240,4 +467,47 @@ jobs:
             echo "red:$red" >&2
             exit 1
           fi
-          echo "$(grep -vc '^go:' "$picked" || true) test files or packages, all green"
+          echo "$(wc -l < "$picked") test files or packages, all green"
+
+  arch-package:
+    name: arch-package
+    needs: pick
+    if: ${{ needs.pick.outputs.arch == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+      - name: Test the package in an Arch container
+        run: bash packaging/aur/test-pkgbuild.sh --runtime docker
+
+  tests:
+    name: tests
+    needs: [pick, part, go, arch-package]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Every part is green
+        env:
+          PICK: ${{ needs.pick.result }}
+          PART: ${{ needs.part.result }}
+          PARTS: ${{ needs.pick.outputs.parts }}
+          GO: ${{ needs.go.result }}
+          MODULES: ${{ needs.pick.outputs.go }}
+          ARCH: ${{ needs.arch-package.result }}
+          PACKAGE: ${{ needs.pick.outputs.arch }}
+        run: |
+          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES, arch package: $ARCH $PACKAGE"
+          [ "$PICK" = success ]
+          [ "$PART" = success ] || [ "$PART $PARTS" = 'skipped []' ]
+          [ "$GO" = success ] || [ "$GO $MODULES" = 'skipped ' ]
+          [ "$ARCH" = success ] || [ "$ARCH $PACKAGE" = 'skipped ' ]

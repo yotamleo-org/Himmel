@@ -13,9 +13,13 @@
 # call unwire_handover_dir directly, or invoke via bash.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"
+
 unwire_handover_dir() {
   local settings="$1"
   command -v jq >/dev/null 2>&1 || { echo "unwire-handover-dir: jq required" >&2; return 1; }
+  settings_link_refused "$settings" && return 1
   [ -f "$settings" ] || return 0
   local base
   base=$(cat "$settings")
@@ -24,10 +28,12 @@ unwire_handover_dir() {
     echo "unwire-handover-dir: $settings is not valid JSON -- refusing to modify" >&2
     return 1
   fi
-  printf '%s' "$base" | jq '
+  if ! printf '%s' "$base" | jq '
     del(.env.HANDOVER_DIR)
     | if (has("env") and (.env == {})) then del(.env) else . end
-  ' > "$settings.unwirehd.tmp" && mv "$settings.unwirehd.tmp" "$settings"
+  ' | atomic_settings_write "$settings"; then
+    return 1
+  fi
   echo "  removed env.HANDOVER_DIR (if present) -> $settings"
 }
 

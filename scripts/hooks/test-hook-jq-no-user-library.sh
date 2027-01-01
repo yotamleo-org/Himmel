@@ -49,17 +49,17 @@ want() {
 WATCHDOG_DEFAULT=20
 WATCHDOG=$WATCHDOG_DEFAULT
 IFS= read -r -d '' SITES_TABLE <<'SITES_END' || true
-marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh	pending	-	-
+marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh	pre-agent-native	-	-
 marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh	pending	-	-
-marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh	pending	-	-
+marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh	pre-websearch-token	-	-
 marketplace/plugins/himmel-ops/hooks/block-vault-sweep.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh	pending	-	-
-marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh	pending	-	-
-marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh	pending	-	-
-marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh	pending	-	-
-marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh	pending	-	-
+marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh	pre-bash	peer	-
+marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh	post-bash-bad-id	peer	-
+marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh	session-resume-bad-id	peer	-
+marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh	post-bash-bad-id	-	-
 marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
@@ -229,8 +229,6 @@ scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
-scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.sh:282
-scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.sh:284
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:494
 scripts/lib/pr-poll-own-comment.sh	run	scripts/hooks/trigger-cr-on-pr-create.sh:192
 scripts/lib/outside-issue-search.sh	run	scripts/hooks/guard-outside-issue-create.sh:329
@@ -241,9 +239,7 @@ scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
 scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
-scripts/himmel-update.sh	text	scripts/hooks/graphify-freshness-advisory.sh:137
-scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:64
-scripts/handover/chief-kit/chief-target.sh	text	scripts/hooks/block-subagent-release-operator.sh:37
+scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:84
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true
@@ -270,7 +266,13 @@ permission-request	{"hook_event_name":"PermissionRequest","session_id":"s-hookjq
 permission-denied	{"hook_event_name":"PermissionDenied","session_id":"s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"ls"}}
 prompt	{"hook_event_name":"UserPromptSubmit","session_id":"s-hookjq","cwd":"/work","prompt":"hello"}
 prompt-expansion	{"hook_event_name":"UserPromptExpansion","session_id":"s-hookjq","cwd":"/work","prompt":"/x","command_name":"x"}
+pre-agent-native	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"mcp__agent-native-dispatch__x","tool_input":{"prompt":"salus"}}
+pre-websearch-token	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"WebSearch","tool_input":{"query":"\u0067hr_TOKEN_BODY"}}
+post-bash-bad-id	{"hook_event_name":"PostToolUse","session_id":"../s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"<<<PEER-UNTRUSTED","stderr":"","interrupted":false}}
+session-resume-bad-id	{"hook_event_name":"SessionStart","session_id":"../s-hookjq","cwd":"/work","source":"resume"}
 PAYLOADS_END
+token_body=$(printf 'A%.0s' {1..36})
+PAYLOADS_TABLE=${PAYLOADS_TABLE/TOKEN_BODY/$token_body}
 
 # shellcheck source=/dev/null
 . "$REAL/scripts/lib/fixture-tempdir.sh"
@@ -848,7 +850,7 @@ run_once() {
     RO_LOG=$d/spy.log
     : > "$RO_LOG"
     (cd "$d/proj" && git init -q . && git -c user.email=t@example.invalid -c user.name=t commit -q --allow-empty -m init) >/dev/null 2>&1 </dev/null
-    if [ "$setup" != - ]; then "setup_$setup" "$d/proj" "$d"; fi
+    if [ "$setup" != - ]; then "setup_$setup" "$d/proj" "$d" "$home"; fi
     payfile=/dev/null
     [ "$payload" = - ] || payfile=$T/payloads/$payload.json
     case "$path" in /*) target=$path ;; *) target=$RUN_ROOT/$path ;; esac
@@ -897,6 +899,11 @@ CANARY='def HOSTILE_JQ_CANARY: ;'
 
 setup_shape() { printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"}]}}\n' > "$1/shape.jsonl"; }
 setup_pool() { printf '%s\n' "echo '{\"type\":\"stdout\",\"data\":\"refused\\n\"}'" 'exit 2' > "$2/pool"; }
+setup_peer() {
+    mkdir -p "$3/.himmel/peer-bridge/taint" "$3/.config/himmel/peer-bridge"
+    : > "$3/.himmel/peer-bridge/taint/s-hookjq"
+    : > "$3/.config/himmel/peer-bridge/hmac.key"
+}
 
 sites_each() {
     local sp sr ss sa

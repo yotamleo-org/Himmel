@@ -1,134 +1,137 @@
 #!/usr/bin/env bash
 # skill-lint.sh — in-tree SKILL.md frontmatter hygiene gate.
-#
-# A v1 regression guard, not a platform: mechanically-checkable rules over the
-# repo-owned SKILL.md corpus (frontmatter presence, name==dirname, no
-# duplicate name, body size cap) plus one description check: each description
-# is parsed as YAML and must read whole (a ` #` or a second `: ` in a plain
-# value cuts it or breaks it). Description-LENGTH policy is NOT this script's
-# job — that is the existing `skill-description-cap` pre-commit hook
-# (scripts/lanes/skill-cost.mjs --max-desc 120), which is vendoring-aware;
-# duplicating it here would be a second, weaker length policy.
-#
-# In-scope roots (repo-owned, hand-authored SKILL.md):
-#   marketplace/plugins/*/skills/*/SKILL.md
-#   .claude/skills/*/SKILL.md
-#   plugins/himmel-gh/skills/*/SKILL.md
-#   plugins/himmel-jira/skills/*/SKILL.md
-# Slash-command bodies get the SIZE check, the description parse check and
-# the [redirect-only] check (they carry no name:/directory contract):
-#   marketplace/plugins/*/commands/*.md
-#   .claude/commands/*.md
-# Reference files (any other .md at any depth under a skill directory of the
-# four skill roots above) get only the [ref-no-contents] check.
-# Deliberately out of scope: .agents/skills/** (generated Codex-compat
-# mirror), the bench-scorecard test fixture, and any externally-sourced
-# marketplace skill not vendored in this repo. The [mo-no-codex-policy] row
-# alone reads the mirror: its folder names, each folder's SKILL.md
-# frontmatter switch, and its agents/openai.yaml policy line.
-#
-# Usage:
-#   bash scripts/lint/skill-lint.sh              # scan the full in-scope tree
-#   bash scripts/lint/skill-lint.sh --staged     # lint the STAGED (index) content
-#                                                 # of in-scope SKILL.md paths, not
-#                                                 # whatever is currently on disk
-#   bash scripts/lint/skill-lint.sh FILE...      # lint exactly the named files
-#   bash scripts/lint/skill-lint.sh --changed RANGE
-#                                                 # lint only the in-scope files that
-#                                                 # `git diff --name-only --diff-filter=ACMR
-#                                                 # RANGE` lists (added, copied, modified
-#                                                 # or renamed; working-tree content, e.g.
-#                                                 # origin/main...HEAD). Deletions are skipped.
-#                                                 # Exclusive with --staged and FILE...
-#   bash scripts/lint/skill-lint.sh --help
-#
-# Checks:
-#   [no-frontmatter]  file does not open with a `---`/`---` frontmatter block.
-#   [no-name]         frontmatter has no non-empty `name:` field.
-#   [no-description]  frontmatter has no non-empty `description:` field.
-#   [name-mismatch]   `name:` does not equal the skill's parent directory name.
-#   [dup-name]        two or more scanned SKILL.md files share the same
-#                     `name:` value (routing collision risk).
-#   [redirect-only]   a command file only points at a skill: its description
-#                     is only `Use <plugin>:<skill>.` (optionally after
-#                     `Wrapper; `), or its body invokes a skill of its own
-#                     name (`Skill { skill: "<plugin>:<name>"` or ``Invoke the
-#                     `<plugin>:<name>` skill``). Delete it: the skill answers
-#                     to its own name. Exit 1.
-#   [mo-no-codex-policy]
-#                     a folder under .agents/skills is a manual-only skill's
-#                     shared copy (a scanned SKILL.md of its name carries
-#                     `disable-model-invocation: true`, or the copy's own
-#                     SKILL.md does) and has no agents/openai.yaml setting
-#                     `allow_implicit_invocation: false` under `policy:`.
-#                     Every mode reads every mirror folder. The Claude
-#                     switch works only in Claude Code; without the policy
-#                     file Codex may start the skill itself. Exit 1.
-#
-#   [desc-truncated]  a plain `description:` reads shorter as YAML than it is
-#                     written (a ` #` starts a YAML comment, so the model sees
-#                     half of it): quote the value. Exit 1.
-#   [desc-yaml-error] the `description:` does not parse as YAML, or parses as
-#                     a non-string or empty value (`true`, `123`, a date):
-#                     quote the value. Exit 1. Both rows come from
-#                     scripts/lint/skill-desc-yaml.py, run once after the
-#                     per-file loop as `"$SKILL_LINT_PYTHON" -I` (default
-#                     python3) over every scanned file, and printed as their
-#                     own `<path>:` block.
-#   [frontmatter-yaml-error]
-#                     a COMMAND file's whole frontmatter does not parse as a
-#                     YAML mapping (an unquoted `argument-hint: [--a] [--b]`
-#                     is the usual break; Claude Code tolerates it, a strict
-#                     reader drops the header): quote the value. Exit 1. Same
-#                     helper and run as the description rows; SKILL.md headers
-#                     are not checked here, and a description that already
-#                     failed is reported once, as [desc-yaml-error].
-#   [desc-yaml-unchecked]
-#                     PyYAML is not importable (helper exit 3): the parse rows
-#                     are skipped, with a stderr note. Exit 2 when CI=true (CI
-#                     fails closed), otherwise the status is unchanged. Any
-#                     other helper failure (a missing interpreter, a traceback)
-#                     prints the helper's stderr and exits 2.
-#
-#   [size-fail]       body is MORE than SKILL_LINT_FAIL_BYTES (default 20000)
-#                     bytes (exactly 20000 passes, 20001 fails; bytes, not
-#                     characters, so a multibyte body is never counted more
-#                     leniently): split it into a core body plus reference
-#                     files the body reads on demand. Exit 1.
-#   [size-warn]       body is at least SKILL_LINT_WARN_BYTES (default 16000,
-#                     80% of the limit) bytes — an early heads-up before the
-#                     body reaches the fail line. Advisory: printed, exit code
-#                     unchanged. Both thresholds are env-overridable integers
-#                     (at most 15 digits).
-#
-#   [ref-no-contents] a reference file is over 100 lines and none of its
-#                     first 30 lines is a `Contents` or `Table of contents`
-#                     heading: a model that reads only the top misses the
-#                     rest. Add a `## Contents` list of its sections at the
-#                     top. Advisory: printed, exit code unchanged.
-#
-# Upstream-owned bodies (vendored/forked, so trimming them would only drift
-# from upstream) and bodies owned by another ticket are exempt via
-# SKILL_LINT_SIZE_ALLOWLIST (default scripts/lint/skill-size-allowlist.txt):
-# one `<repo-relative path><TAB><reason>` per line, `#` comments allowed.
-# A vendored reference file listed there is exempt from [ref-no-contents]:
-# it stays as upstream wrote it.
-#
-# Note on [dup-name] scope: duplicates are detected only within the set of
-# files actually scanned this run (the full tree by default, or the staged/
-# explicit subset otherwise) — mirroring how the rest of this repo's
-# pre-commit hooks reason about staged content, and keeping fixture-based
-# tests self-contained. CI runs this script over the full tree, so a
-# duplicate introduced against an unstaged sibling is still caught there.
-#
-# Exit: 0 = clean, 1 = findings, 2 = usage error, or the description parse
-# helper could not check (it failed, or PyYAML is missing under CI=true).
-# bash 3.2-safe (no arrays); POSIX ERE only.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 
 usage() {
-    awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"
+    cat <<'EOF'
+skill-lint.sh — in-tree SKILL.md frontmatter hygiene gate.
+
+A v1 regression guard, not a platform: mechanically-checkable rules over the
+repo-owned SKILL.md corpus (frontmatter presence, name==dirname, no
+duplicate name, body size cap) plus one description check: each description
+is parsed as YAML and must read whole (a ` #` or a second `: ` in a plain
+value cuts it or breaks it). Description-LENGTH policy is NOT this script's
+job — that is the existing `skill-description-cap` pre-commit hook
+(scripts/lanes/skill-cost.mjs --max-desc 120), which is vendoring-aware;
+duplicating it here would be a second, weaker length policy.
+
+In-scope roots (repo-owned, hand-authored SKILL.md):
+  marketplace/plugins/*/skills/*/SKILL.md
+  .claude/skills/*/SKILL.md
+  plugins/himmel-gh/skills/*/SKILL.md
+  plugins/himmel-jira/skills/*/SKILL.md
+Slash-command bodies get the SIZE check, the description parse check and
+the [redirect-only] check (they carry no name:/directory contract):
+  marketplace/plugins/*/commands/*.md
+  .claude/commands/*.md
+Reference files (any other .md at any depth under a skill directory of the
+four skill roots above) get only the [ref-no-contents] check.
+Deliberately out of scope: .agents/skills/** (generated Codex-compat
+mirror), the bench-scorecard test fixture, and any externally-sourced
+marketplace skill not vendored in this repo. The [mo-no-codex-policy] row
+alone reads the mirror: its folder names, each folder's SKILL.md
+frontmatter switch, and its agents/openai.yaml policy line.
+
+Usage:
+  bash scripts/lint/skill-lint.sh              # scan the full in-scope tree
+  bash scripts/lint/skill-lint.sh --staged     # lint the STAGED (index) content
+                                                # of in-scope SKILL.md paths, not
+                                                # whatever is currently on disk
+  bash scripts/lint/skill-lint.sh FILE...      # lint exactly the named files
+  bash scripts/lint/skill-lint.sh --changed RANGE
+                                                # lint only the in-scope files that
+                                                # `git diff --name-only --diff-filter=ACMR
+                                                # RANGE` lists (added, copied, modified
+                                                # or renamed; working-tree content, e.g.
+                                                # origin/main...HEAD). Deletions are skipped.
+                                                # Exclusive with --staged and FILE...
+  bash scripts/lint/skill-lint.sh --help
+
+Checks:
+  [no-frontmatter]  file does not open with a `---`/`---` frontmatter block.
+  [no-name]         frontmatter has no non-empty `name:` field.
+  [no-description]  frontmatter has no non-empty `description:` field.
+  [name-mismatch]   `name:` does not equal the skill's parent directory name.
+  [dup-name]        two or more scanned SKILL.md files share the same
+                    `name:` value (routing collision risk).
+  [redirect-only]   a command file only points at a skill: its description
+                    is only `Use <plugin>:<skill>.` (optionally after
+                    `Wrapper; `), or its body invokes a skill of its own
+                    name (`Skill { skill: "<plugin>:<name>"` or ``Invoke the
+                    `<plugin>:<name>` skill``). Delete it: the skill answers
+                    to its own name. Exit 1.
+  [mo-no-codex-policy]
+                    a folder under .agents/skills is a manual-only skill's
+                    shared copy (a scanned SKILL.md of its name carries
+                    `disable-model-invocation: true`, or the copy's own
+                    SKILL.md does) and has no agents/openai.yaml setting
+                    `allow_implicit_invocation: false` under `policy:`.
+                    Every mode reads every mirror folder. The Claude
+                    switch works only in Claude Code; without the policy
+                    file Codex may start the skill itself. Exit 1.
+
+  [desc-truncated]  a plain `description:` reads shorter as YAML than it is
+                    written (a ` #` starts a YAML comment, so the model sees
+                    half of it): quote the value. Exit 1.
+  [desc-yaml-error] the `description:` does not parse as YAML, or parses as
+                    a non-string or empty value (`true`, `123`, a date):
+                    quote the value. Exit 1. Both rows come from
+                    scripts/lint/skill-desc-yaml.py, run once after the
+                    per-file loop as `"$SKILL_LINT_PYTHON" -I` (default: a
+                    Python that can import yaml, else python3) over every
+                    scanned file, and printed as their own `<path>:` block.
+  [frontmatter-yaml-error]
+                    a COMMAND file's whole frontmatter does not parse as a
+                    YAML mapping (an unquoted `argument-hint: [--a] [--b]`
+                    is the usual break; Claude Code tolerates it, a strict
+                    reader drops the header): quote the value. Exit 1. Same
+                    helper and run as the description rows; SKILL.md headers
+                    are not checked here, and a description that already
+                    failed is reported once, as [desc-yaml-error].
+  [desc-yaml-unchecked]
+                    PyYAML is not importable (helper exit 3): the parse rows
+                    are skipped, with a stderr note. Exit 2 when CI=true (CI
+                    fails closed), otherwise the status is unchanged. Any
+                    other helper failure (a missing interpreter, a traceback)
+                    prints the helper's stderr and exits 2.
+
+  [size-fail]       body is MORE than SKILL_LINT_FAIL_BYTES (default 20000)
+                    bytes (exactly 20000 passes, 20001 fails; bytes, not
+                    characters, so a multibyte body is never counted more
+                    leniently): split it into a core body plus reference
+                    files the body reads on demand. Exit 1.
+  [size-warn]       body is at least SKILL_LINT_WARN_BYTES (default 16000,
+                    80% of the limit) bytes — an early heads-up before the
+                    body reaches the fail line. Advisory: printed, exit code
+                    unchanged. Both thresholds are env-overridable integers
+                    (at most 15 digits).
+
+  [ref-no-contents] a reference file is over 100 lines and none of its
+                    first 30 lines is a `Contents` or `Table of contents`
+                    heading: a model that reads only the top misses the
+                    rest. Add a `## Contents` list of its sections at the
+                    top. Advisory: printed, exit code unchanged.
+
+Upstream-owned bodies (vendored/forked, so trimming them would only drift
+from upstream) and bodies owned by another ticket are exempt via
+SKILL_LINT_SIZE_ALLOWLIST (default scripts/lint/skill-size-allowlist.txt):
+one `<repo-relative path><TAB><reason>` per line, `#` comments allowed.
+A vendored reference file listed there is exempt from [ref-no-contents]:
+it stays as upstream wrote it.
+
+Note on [dup-name] scope: duplicates are detected only within the set of
+files actually scanned this run (the full tree by default, or the staged/
+explicit subset otherwise) — mirroring how the rest of this repo's
+pre-commit hooks reason about staged content, and keeping fixture-based
+tests self-contained. CI runs this script over the full tree, so a
+duplicate introduced against an unstaged sibling is still caught there.
+
+Exit: 0 = clean, 1 = findings, 2 = usage error, or the description parse
+helper could not check (it failed, or PyYAML is missing under CI=true).
+bash 3.2-safe (no arrays); POSIX ERE only.
+EOF
 }
 
 _fm_name() {

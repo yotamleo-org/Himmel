@@ -25,6 +25,8 @@ printf '[Service]\nEnvironment=TMPDIR=%s/session.drop\n' "$dk" > "$units/a.servi
 find "$dk" -exec touch -t 200001010000 {} +
 git init -q "$w/repo" || fail "fixture repo"
 
+export TMP_REAP_GO_FILE="$w/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
+echo test-machine > "$TMP_REAP_GO_FILE" || fail "no permission mark"
 echo "1. tmp-reap --apply; under XDG_DATA_HOME a .service names session.svc and a drop-in names session.drop"
 env HIMMEL_TMP_ROOT="$dk" TMP_REAP_TMP_ROOT="$w/tmp" TMP_REAP_ARCHIVE_ROOT="$w/archive" TMP_REAP_SESSIONS_DIR="$w/sessions" \
     TMP_REAP_STATUS_FILE="$w/state/last.json" TMP_REAP_T3_BIN="$w/no-t3" TMP_REAP_REPO="$w/repo" TMP_REAP_HOME="$w/h" \

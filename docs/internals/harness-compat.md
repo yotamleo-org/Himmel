@@ -714,9 +714,8 @@ Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
 `block-tail-pipe-on-gates`,
 `block-chokepoint-env-prefix`, `guard-memory-capture`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
-needs the tool-name audit above first), `graphify` hook-guards
-(Claude-specific tooling), `qmd-staleness-notice` /
-`graphify-freshness-advisory` (warn-only; cheap to mirror), and — the two the
+needs the tool-name audit above first), `qmd-staleness-notice`
+(warn-only; cheap to mirror), and — the two the
 original audit omitted — `telegram-notification.sh`, which is
 **runtime-impossible** (Codex has no `Notification` event, see the matrix above),
 and `telegram-session-end.sh`, which was the gap and is now **mirrored** onto
@@ -855,10 +854,9 @@ launch chain alone measures 0.6-3s under load, the same
 silent-no-run class as earlier timeout incidents. himmel-ops therefore declares `timeout: 3`
 on every SessionEnd entry, and every SessionEnd hook full-body detaches
 so the parent returns well inside the clamp — gate:
-`scripts/hooks/test-session-end-timeout-budget.sh`. The plugin cache is
-version-keyed, so a `hooks.json` change to SessionEnd needs a
-`.claude-plugin/plugin.json` version bump to reach an installed codex (every PR that
-changes a plugin bumps its version, so it arrives with that PR), plus the
+`scripts/hooks/test-session-end-timeout-budget.sh`. A changed `hooks.json`
+reaches an installed codex with the next update, also when the plugin's number
+is unchanged: the installer compares the files of Codex's copy. It needs the
 one-time hook re-trust the Trap above already describes.
 
 ### 2. Instruction file — CLAUDE.md is invisible; AGENTS.md must carry the rules
@@ -940,8 +938,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | fork-resync | `.claude/commands/fork-resync.md` | yes | no | an operator job |
 | gh-pr-comments | `plugins/himmel-gh/skills/gh-pr-comments/SKILL.md` | yes | yes |  |
 | gh-pr-reply | `plugins/himmel-gh/skills/gh-pr-reply/SKILL.md` | yes | yes |  |
-| graph-publish | `.claude/commands/graph-publish.md` | yes | no | an operator job; manual-only |
-| graph-refresh | `.claude/commands/graph-refresh.md` | yes | no | an operator job; manual-only |
 | guard-fp-eval | `.agents/skills/guard-fp-eval/SKILL.md` | yes | no | an operator job with no Claude command; its folder is its own source |
 | handover | `marketplace/plugins/handover/skills/handover/SKILL.md` | yes | yes |  |
 | handover-commit | `.claude/commands/handover-commit.md` | yes | yes | manual-only |

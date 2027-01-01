@@ -10,16 +10,15 @@ they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Shift, Morning report, Fleet, Tool health, Workflow, Cost, Health); Shift, Morning report, Fleet, Tool health, Workflow and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Fleet, Tool health, Cost, Health); Fleet, Tool health and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
 ## The config UI (`himmelctl ui`)
 
 Serves on `127.0.0.1` only (loopback), behind a per-launch token. It reads the
-same data as `himmelctl report --json`. Health, Tool health, Fleet, Workflow and the
-inventory only display. Shift never changes configuration; its poll, `GET /api/shift`, only
-records a closed shift in `shifts.jsonl`. What can change something is on Configure and the Board's
+same data as `himmelctl report --json`. Health, Tool health, Fleet and the
+inventory only display. What can change something is on Configure and the Board's
 lanes; the table after the switches maps every action to its route. A switch shows its
 dry-run first, then, once confirmed, runs the `himmelctl` command printed under it and writes:
 
@@ -33,7 +32,6 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
-| Code graph (Configure, Project scope tile) | `graphify.choices` in `~/.himmel/config.json`, through `POST /api/graph-choices`: the repos to graph, who pays first (`none`, `subscription` or a configured API account), the fallbacks in order and the most USD per pass. A save the checks refuse writes nothing, and a save that drops an account from the route clears that account's `graph-key-<L>` alert. Read-only, with the reason, on a station that publishes the himmel graph or whose config cannot be read | the next daily graph pass |
 | Review gate (Configure, Review tile) | the per-machine overlay `critics.local.json` only, through `POST /api/review-gate`: each reviewer's `mode`, `required` and on/off (`drop`). The shared `scripts/cr/critics.json` is never written | the next review round |
 
 The Review gate card lists the reviewers in the order they run, says in plain words what `hard`, `best-effort` and `advisory`
@@ -98,8 +96,6 @@ both pages say no tracker is configured rather than showing an empty board.
 In Project scope, open **Saved answers** to see **Your install answers**. These rows are read-only.
 
 Every write below is a `POST` behind the per-launch token or a login session, a same-origin check and a JSON-only body.
-The one exception is the Shift page's `GET /api/shift` poll, which records shift state and appends a closed shift to
-`shifts.jsonl` (`tick` in `scripts/config-ui/shift.ts`; under `--read-only` it writes nothing).
 This is the full set of `POST` routes, each mapped to the code that handles it:
 
 | Action | Route | Handled in |
@@ -114,8 +110,6 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
-| Reports and shifts settings (Configure) | `/api/report-settings` | `writeReports` in `scripts/config-ui/report-settings.ts` |
-| Graph choices (Configure, Project scope, Code graph) | `/api/graph-choices` | `writeGraph` in `scripts/config-ui/graph-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 | Board lane move, card Sector | `/api/roadmap/write` | `roadmapWriteRoute` in `scripts/config-ui/server.ts` (a local card: `localWriteRoute` in the same file, store logic in `scripts/config-ui/local-tracker.ts`) |
 
@@ -147,7 +141,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   user unit that serves the same pages on a fixed `127.0.0.1` port (47391, or `--port N`)
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
   sources are newer. The token is a mode-600 file, `~/.himmel/state/ui-token`, created once,
-  so the URL survives restarts: `--service url` prints the bookmark, `status` and
+  so the URL survives restarts. Setting a new password renews it, so take the link again
+  after that: `--service url` prints the bookmark, `status` and
   `uninstall` do what they say (uninstall also deletes the token file). The service's own
   output shows the address without the token; `--service url` prints the full link. It needs
   `HANDOVER_DIR` in the shell that runs `install`. The Chief board on the Fleet page is read from
@@ -159,23 +154,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   the Status page, the bell counts those you have not marked as seen, and **View settings**
   holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
   read, never zero. The counts are read again every minute while the tab is visible.
-- **Pages**: `#/shift` (the Shift page, first under Telemetry: a shift is the whole fleet between cuts, never one chief's run. It
-  shows the chiefs with their span and PR credit, Waiting on you (links out; nothing here acts),
-  Running now and Shipped; a closed shift adds Carried to the next shift and a pager. A shift
-  closes at the last queue-lock release once nothing was held for 60 minutes, or at the 08:00 and
-  20:00 clock cuts once it is at least 4 hours old (all four numbers are set on Configure, under
-  Reports and shifts), and is recorded in `shifts.jsonl` under
-  `$HANDOVER_DIR`. Details: `scripts/config-ui/README.md`), `#/report` (the Morning report page:
-  one report per day, read from the `morning-report-YYYY-MM-DD.md` files the generator writes under
-  `$HANDOVER_DIR`, with a day selector, the window the report covers, five tiles (What shipped,
-  Waits on you, Open PRs, What it spent, What runs next), a Chiefs table and a Spend per shift
-  table. Each spend column names its source and no column is a sum of another; a source that gave
-  no figure reads "not available". A day with no report says "No report was made for" that day;
-  today shows a "so far" view of the shifts closed since midnight, which is not a report and is
-  never saved. The day starts at local midnight on the station unless `report_day` is set to UTC on
-  Configure; a new setting applies from the next report on and past reports keep their window. A
-  shift whose close is written after midnight is counted in exactly one report. The page only
-  reads: `GET /api/reports` and `GET /api/report?day=YYYY-MM-DD`), `#/config` (Configure: five group tiles, Secrets, Review,
+- **Pages**: `#/config` (Configure: five group tiles, Secrets, Review,
   Tracker, Project scope and Remote setup, one open at a time. Close the open tile to see **Check this install**.
   Review keeps its six read-only settings under **Timeouts and tiers**. Secrets starts with Account,
   which creates the UI login once on a fresh install. The tile shows
@@ -184,8 +163,9 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   (set the login with `bun scripts/config-ui/server.ts --set-login <user>`), an ad-hoc `himmelctl ui` needs no login.
   Tracker includes **Every commit names a ticket**. In Project scope, use **preview** to see a dry run
   before changing **Handover root** or **luna vault path**. The Board only
-  appears when the UI can read a tracker; the old `#/setup` route lands on `#/config`), `#/health` (one verdict:
-  All clear / Needs a look / Act now, under four tiles, Checks, Usage, Scheduled jobs and Search & graph; a tile
+  appears when the UI can read a tracker; the old `#/setup` route lands on `#/config`, old `#/shift`
+  links redirect to `#/status?view=live`, and old `#/report` links redirect to `#/status?view=now`), `#/health` (one verdict:
+  All clear / Needs a look / Act now, under four tiles, Checks, Usage, Scheduled jobs and Search; a tile
   opens its panel, one at a time, and Checks opens by itself only when something is wrong. The Checks panel holds
   What is broken and Every item checked as two tabs, the checks grouped by bundle; each failing row and each firing
   alert has one answer to who fixes it, and a chief row says **chief is on it** only while a chief session is live
@@ -196,12 +176,12 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   shows tool-call failure and denial rates by model and lane. On **Hook wiring**, measured runs cover agents
   with logs in this checkout, its worktrees and the T3 Code worktrees. The filters do not affect those runs),
   `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
-  approved or unapproved verdict and a suggested fix, the other harnesses listed as having no approved list), `#/board` (the one per-version page: a drift banner, a version strip, and
+  approved or unapproved verdict and a suggested fix, the other harnesses listed as having no approved list,
+  and a Roles & Profiles list of the role routes and profile permissions this checkout defines), `#/board` (the one per-version page: a drift banner, a version strip, and
   three tabs, Roadmap (the status lanes of the running version, `?v=<version>` for another or `?v=all` for every
   one), Chains and Tidy up (status drift, sync and librarian), live from the Jira mirror, or the lanes and librarian
   from the local tracker store; the old `#/roadmap`, `#/roadmap/<version>` and `#/kanban` routes land on it),
-  `#/workflow` (the development graph and its guided walkthroughs,
-  the same graph as the docs page), `#/cost` (Recorded cost shows the day's list-price total by plan
+  `#/cost` (Recorded cost shows the day's list-price total by plan
   and any gaps, adding T3 Code usage to transcript costs and skipping Claude sessions already priced there.
   Cost by phase shows how the transcript costs break down. A phase row opens to its parts, each with its
   dollars, its share of the phase and a bar; every figure says whether it is counted (read from a ledger or
@@ -226,10 +206,18 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
   (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request the judge's newest answer in plain words,
-  its open points, and the whole paper one tap away, read from the judge papers' rows in himmel-state;
-  until `himmel-state migrate` has run it says so. The page only reads: `GET /api/judges` and
-  `GET /api/judges/paper`), and **Fleet** at `/agui/`.
+  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
+  answer in plain words, and for a judge paper its open points and whole text one tap away, read from the judge rows in himmel-state. Loading
+  the page first reads judge sessions changed since the last load from the T3 Code store (sub-agent
+  sessions whose title starts with `judge`): yes or no, model, time, the ticket when the title or the
+  request names it and, for a `HIMMEL-` ticket, the pull request when the title does, never the
+  answer's text. Yes or no is taken from how the answer opens, and a session that names no `HIMMEL-` ticket is
+  counted in the numbers but has no card;
+  one folded Numbers block counts yes and no by week, the reasons for a no, noes that became a yes on
+  the same commit and the share by judge model, and adds a hand-read table of fault kinds when
+  `~/.himmel/state/config-ui/judge-faults.json` holds one (`{"note": "...", "rows": [{"kind", "share", "catch"}]}`);
+  until `himmel-state migrate` has run it says so. Apart from those rows the page only reads:
+  `GET /api/judges` and `GET /api/judges/paper`), and **Fleet** at `/agui/`.
 - **Fleet and run view (AG-UI).** `/agui/` lists every live Claude session
   with its ticket, PR and state; clicking one opens its run page: assistant
   text, tool-call cards, subagents, failures. The first `himmelctl ui` builds the page
@@ -275,7 +263,9 @@ merged pull requests. `gh` tells, at most once a minute, whether the checks of a
 it conflicts; without it the page says "CI not known" instead of a zero.
 
 Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
-going on, what needs you, and what is stuck or dropped. Below that are the lists: work that nobody has, work that has an
+going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
+row per cause with how often and since when, those that need you first; what ended within a day is folded
+([how alerts are told](cadences.md#when-a-cadence-fails)). Below that are the lists: work that nobody has, work that has an
 owner and is not started, what makes the work itself faster, what runs, what waits, and what was merged today. Running
 work whose owner has been silent for over three hours is marked and counted as stuck, and its list is sorted by place
 first. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
@@ -298,10 +288,21 @@ over a closed one: while an open row names a piece, a closed row's `"main": "par
 long ago that was. While a piece has nobody on it, the answer about what is stuck does not say that every piece of work
 has somebody.
 
+Where the state database also holds the order of work, Now opens with that order in place of the three answers: the
+goal, when the order last changed and why, what is in front, what was in front in the last two days and is now behind,
+what is parked, and what needs you. The goal is one sentence, written with
+`node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
+
+In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
+known), what it waits for, and how many of its tickets are on main.
+The same list holds the dropped work that was not let go: a piece stands under the line that names its ticket, and the pieces on no line
+of the chosen version follow under **Dropped work on no line**. A search or a ticket filter shows those in their own blocks again.
+
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
-next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
-of tickets in it now). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (how one change ships, step by step, with each
+open pull request marked at the step where it stands; a time is shown only where the state database measures one, which
+today is from upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
@@ -325,8 +326,7 @@ has, and the items that are not ready yet, each group with the reason. None of i
 be read the page says so and keeps the last good cards.
 
 With no Jira copy the page falls back to the state database, and
-with neither it says so and shows no ticket. A state bucket may hold extra notes for the Workflow view; `GET
-/api/status?part=chain` answers `null` when it has none.
+with neither it says so and shows no ticket.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

@@ -14,9 +14,6 @@ export const READ_ONLY = [
   'scripts/jira/src/release/stranded.ts',
   'scripts/jira/src/mcp.ts',
   'scripts/config-ui/' + 'roadmap.ts',
-  'scripts/evidence/drivers/' + 'himmel/12547.sh',
-  'scripts/evidence/drivers/' + 'himmel/13085.sh',
-  'scripts/evidence/drivers/' + 'himmel/13211.sh',
   'scripts/evidence/drivers/' + 'himmel/13286.sh',
   'scripts/evidence/drivers/' + 'himmel/13910.sh',
   'scripts/evidence/drivers/' + 'himmel/5214.sh',
@@ -45,7 +42,6 @@ export const READ_ONLY = [
   'scripts/jira/src/commands/roadmap.ts',
   'scripts/jira/src/release/engine-core.ts',
   'scripts/jira/src/release/engine.ts',
-  'scripts/jira/src/release/go-answer.ts',
   'scripts/jira/src/release/leaks.ts',
   'scripts/jira/src/release/operator-acts.ts',
   'scripts/jira/src/release/reducer.ts',
@@ -90,8 +86,11 @@ const namedExempt = (path: string, text: string): boolean => {
   return named !== undefined && tokenLines(text).every((l) => named.includes(l)) && versionWriteSites(text).length === 0;
 };
 
+const madeUpTicket = (path: string, text: string): boolean =>
+  /^scripts\/evidence\/drivers\/himmel\//.test(path) && !scrutinised(text.replace(/\\nfixVersions: \[\\*"[^"\\]*\\*"\]\\n/g, ''));
+
 export const unclassified = (files: Record<string, string>): string[] => Object.entries(files)
-  .filter(([f, text]) => scrutinised(text) && !WRITER_TABLE.some((w) => w.site === f) && !READ_ONLY.includes(f) && !namedExempt(f, text))
+  .filter(([f, text]) => scrutinised(text) && !WRITER_TABLE.some((w) => w.site === f) && !READ_ONLY.includes(f) && !namedExempt(f, text) && !madeUpTicket(f, text))
   .map(([f]) => f).sort();
 
 if (process.argv[2] === '--list-new-files' && process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -1,30 +1,41 @@
 #!/usr/bin/env bash
 # scripts/handover/append-cr-bugs.sh — CR->bug-tracker bridge.
-#
-# Bridges /pr-check panel findings into the active item's bugs.md so the CR
-# fix-loop has an open->resolved lifecycle (the F1 ledger is machine telemetry;
-# reviewer-notes.md is the human trail; THIS gives findings tracked state).
-#
-# Inputs (files, NOT shell vars — /pr-check fences run independently, so 4.7
-# re-resolves its own item dir and writes temp files rather than leaning on 4.6):
-#   --bugs <path>        the active item's bugs.md (bug.sh target)
-#   --findings <path>    Critical/Important findings: "<finding-id>\t<severity>\t<symptom>" per line
-#   --avail <path>       panel availability: "<slug>\tok|unavailable" per line
-#
-# Per finding: open (new) / reopen (matched bug is resolved = regression) / skip
-# (matched bug already open|fixing). Per open bug whose finding-id is ABSENT this
-# run: resolve ONLY if its critic slug is `ok` in --avail (a flaky critic drop
-# must not falsely resolve a still-open bug — the F-D guard). The critic slug is
-# the finding-id with its trailing -<integer> stripped (gptoss-3 -> gptoss);
-# critic slugs never end in -<digits> (pr-check.md registry contract).
-#
-# Best-effort: all errors to stderr, ALWAYS exit 0 — never block the /pr-check gate.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; BUG="$HERE/bug.sh"
 TAB="$(printf '\t')"
 
+usage() {
+  cat <<'EOF'
+append-cr-bugs.sh — bridge /pr-check panel findings into an active handover item's bugs.md.
+
+Best-effort: prints errors to stderr and exits 0 so it never blocks /pr-check.
+
+Usage:
+  append-cr-bugs.sh --bugs <path> --findings <path> [--avail <path>]
+  append-cr-bugs.sh -h | --help
+
+Options:
+  --bugs <path>      Target item's bugs.md file (passed to bug.sh; required).
+  --findings <path>  Existing TSV file of "<finding-id><TAB><severity><TAB><symptom>"
+                     lines (required).
+  --avail <path>     Optional TSV file of "<critic-slug><TAB>ok|unavailable" lines.
+  -h, --help         Show this help and exit 0.
+
+Behavior:
+  For each finding in --findings: opens a new bug if unseen, reopens a matched
+  resolved bug, or skips a matched open/fixing bug. For each open/fixing bug
+  tagged with a CR finding absent from --findings, marks it resolved only when
+  its critic slug (finding-id with trailing -<digits> stripped) is "ok" in
+  --avail, so an unavailable critic cannot falsely resolve an open bug.
+
+Exit codes:
+  0  Always (best-effort, including --help and unknown/missing arguments).
+EOF
+}
+
 bugs="" findings="" avail=""
 while [ $# -gt 0 ]; do case "$1" in
+  -h|--help) usage; exit 0;;
   --bugs) bugs="$2"; shift 2;; --findings) findings="$2"; shift 2;;
   --avail) avail="$2"; shift 2;;
   *) echo "append-cr-bugs: unknown arg $1" >&2; exit 0;;

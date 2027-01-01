@@ -1,150 +1,7 @@
 #!/usr/bin/env bash
 # qmd-staleness.sh — report whether the LOCAL qmd index is fresh and complete
 # enough to be trusted, and say so LOUDLY when it is not.
-#
-# WHY: the index degrades silently, and the degradation is invisible at query
-# time. In one incident the luna collection sat five days stale while notes
-# written that week were simply not searchable. Measured 2026-07-26 a second
-# station was 23h stale, missing an entire collection, and carrying 2722
-# un-embedded chunks — semantic search there was quietly degraded and NOTHING
-# signalled it. scripts/luna/qmd-reindex.sh refreshes the local index;
-# what was missing is the cheap READ
-# that tells a session its substrate cannot be trusted before it answers off it.
-# This is that read.
-#
-# Fail loud beats fail quiet: a session that KNOWS the index is stale can treat
-# misses as unproven. A session that does not know reports a confident absence.
-# A qmd miss is not evidence a fact is absent — that is only true when the index
-# is current, which is exactly what this script establishes.
-#
-# THIS SCRIPT NEVER WRITES. It runs `qmd status` and parses it. It does not
-# reindex or embed — deliberately. The notice points to the local refresh
-# runner; this read never starts it.
-#
-# SHAPE: a deterministic script, like its sibling qmd-reindex.sh — no claude
-# session, no NUL stdin, no settings fragment.
-# Headless-claude billing does not apply; nothing here invokes
-# claude.
-#
-# WHAT `Updated:` ACTUALLY MEASURES — READ THIS BEFORE TRUSTING IT.
-# It is NOT "when the index was last refreshed". qmd computes it as
-#   SELECT MAX(modified_at) FROM documents WHERE active = 1     (cli/qmd.ts)
-# and `modified_at` is written from `statSync(filepath).mtime` (store.ts), i.e.
-# the SOURCE FILE's mtime. So the field means:
-#
-#   "the newest document this index KNOWS ABOUT was edited <n> ago"
-#
-# That is a proxy for index freshness, not a measurement of it, and the two
-# directions are not symmetric:
-#
-#   * A CORPUS THAT HAS BEEN QUIET reads as old even when the index was rebuilt
-#     minutes ago. The age is real; the staleness inference is not. This is why
-#     the notice below states the observation and both of its readings instead
-#     of asserting "the index is stale" — on a slow-moving corpus that assertion
-#     would be wrong daily, and a warning that is wrong daily is one the reader
-#     learns to skip, taking the real warning with it.
-#   * ONE ACTIVE COLLECTION CAN MASK ANOTHER. The MAX is global, so a busy
-#     collection keeps the number recent while a second collection's new files
-#     sit un-indexed. This direction is the dangerous one and this field cannot
-#     see it at all; --require-collections covers only total ABSENCE, not
-#     partial coverage.
-#
-# The honest fix is a durable timestamp written ONLY after a verified refresh
-# (qmd-reindex.sh): this script prefers that stamp (QMD_REFRESH_STAMP) when one
-# is present and readable, and falls back to the MAX(mtime) proxy below when it
-# is absent or malformed — printing which source it used either way, since the
-# two are not equally trustworthy. The signal is still worth having on the
-# fallback path: an index that stopped refreshing while the source corpus
-# kept moving is exactly the case the proxy detects correctly.
-#
-# PARSING IS COUPLED TO HUMAN-READABLE OUTPUT, ON PURPOSE AND UNDER PROTEST:
-# `qmd status` has no machine format. `--format json` is a SEARCH option; there
-# is no `qmd status --format json` (verified 2026-07-27 — it prints the ordinary
-# report and exits 0, so a caller cannot even detect the unsupported flag). That
-# is the same coupling qmd-reindex.sh has, so this script takes the same
-# precaution: it ANCHORS on the block's required fields and
-# exits 6 when it cannot recognise them, rather than treating an unparseable
-# report as healthy. A rewording upstream must surface as a loud "I can no
-# longer read this", never as a silent all-clear.
-#
-# Two specimens this parser was written against (2026-07-27):
-#
-#   host — fresh, complete            second station — stale, incomplete
-#     Documents                         Documents
-#       Total:    17141 files indexed     Total:    14918 files indexed
-#       Vectors:  76055 embedded          Vectors:  72898 embedded
-#       Updated:  2h ago                  Pending:  1193 need embedding (run 'qmd embed')
-#                                         Updated:  1d ago
-#
-# Note the shape difference: `Pending:` is present ONLY when non-zero. Its
-# absence is therefore the healthy case, NOT a parse failure — but that
-# inference is only safe once the block has been positively identified, which
-# is why Total/Vectors/Updated are all required before absence is read as zero.
-#
-# WHY 36h DEFAULT: the reindex cadence fires daily at 05:00 local,
-# so a healthy index is at most ~24h old plus the run's own duration. 36h is one
-# missed cadence fire plus headroom — it trips on a cadence that has actually
-# stopped, not on the ordinary trough of a daily rhythm.
-#
-# WHAT 36h CAN ACTUALLY CERTIFY, given qmd's output granularity: `qmd status`
-# reports ages under a day to the hour but everything above it as whole DAYS
-# (formatTimeAgo floors), so once an index crosses 24h the finest available
-# reading is "1d ago" = somewhere in [24h, 48h). This guard resolves a floored
-# label to its WORST case (see age_hours), so nothing at or above 24h is
-# certifiable under 36h — the practical effect of the default is "warn once the
-# index crosses a day". That is not the headroom the paragraph above describes,
-# and the honest reason is that the headroom is unusable: qmd simply does not
-# report finely enough up there to tell 25h from 47h. The daily rhythm never
-# reaches it (05:00 to 04:59 stays hour-granular), so the default still does not
-# trip on a healthy cadence — only on one that has actually missed a fire, which
-# is a touch earlier than "36h" suggests and never later. An operator who wants
-# the literal one-missed-fire-plus-headroom behaviour sets --max-age-hours 47,
-# the largest age a "1d ago" reading can represent.
-#
-# Usage:
-#   bash scripts/luna/qmd-staleness.sh [--max-age-hours N] [--quiet]
-#       [--require-collections a,b] [--qmd-bin <path>] [--qmd-js <path>]
-#       [--index NAME]
-#
-#   --index NAME       check the NAMED index NAME (e.g. salus) instead of the
-#                      default one: file-based, no qmd call. STALE (rc 3) when
-#                      the index's last refresh is older than the budget AND a
-#                      note in its collection paths is newer than that refresh.
-#                      A default run does this for salus on its own when
-#                      ~/.config/qmd/salus.yml exists. Counts only, never names.
-#   --max-age-hours N  staleness budget in hours        (default: 36)
-#   --quiet            suppress the all-clear line; the STALE/INCOMPLETE
-#                      notice and every error still print
-#   --require-collections a,b
-#                      comma-separated collections that MUST be registered.
-#                      Opt-in: without it, the collection set is not checked.
-#   --qmd-bin <path>   absolute qmd (schedulers fire with a minimal PATH)
-#   --qmd-js <path>    script arg for --qmd-bin, when qmd is bun-served
-#
-# Exit codes (chosen to mirror qmd-reindex.sh, whose 6 means the same thing):
-#   0  index is fresh AND complete (and carries every required collection)
-#   1  usage / input error
-#   2  qmd executable not found or not usable — NOT a claim about the index.
-#      This is the "adopter never installed qmd" case, and it is the ONLY
-#      not-an-index-verdict code a caller may treat as silence.
-#   3  STALE — last update is older than the budget; or, for a named index
-#      (--index NAME, and salus on every default run when salus.yml exists),
-#      notes are newer than its last refresh while that refresh is older than
-#      the budget. A default run keeps its own non-zero code over this one.
-#   4  INCOMPLETE — chunks are still pending embedding
-#   5  STALE and INCOMPLETE
-#   6  (also: a named index whose config yields no readable collection path)
-#      could not READ `qmd status` (qmd reworded its output) — fail-closed,
-#      deliberately distinct from 0 so an unreadable report is never an
-#      all-clear
-#   7  `qmd status` itself FAILED — qmd is installed but could not answer (a
-#      corrupt or locked index, a crashed or wedged process). Split out of 2
-#      deliberately: a caller that silences 2 to spare adopters without qmd
-#      was silencing THIS too, so the one shape the guard exists to catch —
-#      a substrate that stopped answering — produced no warning at all.
-#   8  a REQUIRED collection is ABSENT (needs --require-collections). Takes
-#      precedence over 3/4/5 when several conditions hold; the banner names
-#      every one of them.
+# Exit: 0 fresh, 1 usage, 2 no qmd, 3 stale, 4 incomplete, 5 both, 6 status unreadable, 7 status failed, 8 required collection absent.
 set -euo pipefail
 
 MAX_AGE_HOURS=36
@@ -157,7 +14,47 @@ QMD_INDEX_PATH_DEFAULT="${QMD_INDEX_PATH:-$HOME/.cache/qmd/index.sqlite}"
 QMD_REFRESH_STAMP="${QMD_REFRESH_STAMP:-$(dirname "$QMD_INDEX_PATH_DEFAULT")/refresh-stamp}"
 
 usage() {
-    sed -n '/^# Usage:/,/^set -euo /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+    cat <<'EOF'
+Usage:
+  bash scripts/luna/qmd-staleness.sh [--max-age-hours N] [--quiet]
+      [--require-collections a,b] [--qmd-bin <path>] [--qmd-js <path>]
+      [--index NAME]
+
+  --index NAME       check the NAMED index NAME (e.g. salus) instead of the
+                     default one: file-based, no qmd call. STALE (rc 3) when
+                     the index's last refresh is older than the budget AND a
+                     note in its collection paths is newer than that refresh.
+                     A default run does this for salus on its own when
+                     ~/.config/qmd/salus.yml exists. Counts only, never names.
+  --max-age-hours N  staleness budget in hours        (default: 36)
+  --quiet            suppress the all-clear line; the STALE/INCOMPLETE
+                     notice and every error still print
+  --require-collections a,b
+                     comma-separated collections that MUST be registered.
+                     Without it the collection set is not checked.
+  --qmd-bin <path>   absolute qmd (schedulers fire with a minimal PATH)
+  --qmd-js <path>    script arg for --qmd-bin, when qmd is bun-served
+
+In a stale or incomplete index a search that finds nothing is not evidence that
+a fact is absent. Look into the files before you say so.
+
+Exit codes:
+  0  index is fresh AND complete (and carries every required collection)
+  1  usage / input error
+  2  qmd executable not found or not usable; says nothing about the index
+  3  STALE — last update is older than the budget; or, for a named index
+     (--index NAME, and salus on a default run when salus.yml exists),
+     notes are newer than its last refresh while that refresh is older than
+     the budget. A default run keeps its own non-zero code over this one.
+  4  INCOMPLETE — chunks are still pending embedding
+  5  STALE and INCOMPLETE
+  6  could not READ the `qmd status` report (qmd reworded it), or a named
+     index's config has no readable collection path; never an all-clear
+  7  `qmd status` itself FAILED — qmd is installed but could not answer (a
+     corrupt or locked index, a crashed or wedged process)
+  8  a REQUIRED collection is ABSENT (needs --require-collections). Wins over
+     3, 4 and 5; the banner names every condition.
+EOF
 }
 
 while [ $# -gt 0 ]; do

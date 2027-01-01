@@ -39,6 +39,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { gitClean } from '../../lanes/git-clean.mjs';
+import { claudeOptOutState } from '../../lanes/bank-status-core.mjs';
 import { fundedMaxPctForBank } from '../../lanes/funded-max-pct.mjs';
 import { readToolHealth } from '../../eval/worker-digest/tool-health.mjs';
 import { redact, goalOf } from './redact.mjs';
@@ -287,7 +288,10 @@ const WORKER_SESSION_STATUSES = ['To Do', 'In Progress', 'In Review', 'IN CI', '
 const DONE_STATUS = /^(done|resolved|in public)$/i;
 const OUT_STATUS = /^(closed|won['’]?t do|won['’]?t fix)$/i;
 const RESIDUAL_LABEL = /(^|-)residual(-|$)/;
+const REMAINDER_LABEL = /^remainder$/;
 const RELEASE_LIMIT = 5000;
+const hasRemainder = (labels) => labels.some((l) => REMAINDER_LABEL.test(l));
+const hasResidual = (labels) => !hasRemainder(labels) && labels.some((l) => RESIDUAL_LABEL.test(l));
 const releaseOf = (version) => {
     const a = ['list', '--jql', `project = HIMMEL AND fixVersion = "${version}"`, '--labels', '--limit', String(RELEASE_LIMIT)]; // env-literal-ok: the board's own project key
     let out;
@@ -302,8 +306,9 @@ const releaseOf = (version) => {
     const counted = rows.filter((r) => !OUT_STATUS.test(r.status));
     const open = counted.filter((r) => !DONE_STATUS.test(r.status));
     const byStatus = Object.fromEntries(WORKER_SESSION_STATUSES.map((st) => [st, rows.filter((r) => r.status === st).length]));
-    const residual = open.filter((r) => r.labels.some((l) => RESIDUAL_LABEL.test(l)));
-    return { version, done: counted.length - open.length, total: counted.length, open: open.length, residual: residual.length, byStatus, blockers: open.filter((r) => r.labels.includes('v1-blocker')) };
+    const remainder = open.filter((r) => hasRemainder(r.labels));
+    const residual = open.filter((r) => hasResidual(r.labels));
+    return { version, done: counted.length - open.length, total: counted.length, open: open.length, residual: residual.length, remainder: remainder.length, byStatus, blockers: open.filter((r) => r.labels.includes('v1-blocker')) };
 };
 const releases = versionsDeclared.map(releaseOf);
 const rmState = (() => {
@@ -323,7 +328,7 @@ const rmState = (() => {
     } catch { return { release: releaseDeclared, unavailable: true }; }
 })();
 const releaseSig = releases.map((r) => (r.unavailable ? `${r.version}=unavailable`
-    : `${r.version}=${r.done}/${r.total}/${r.open}/${r.residual}:${WORKER_SESSION_STATUSES.map((st) => r.byStatus[st]).join('/')}:${r.blockers.map((b) => `${b.key}@${b.status}@${redact(b.title)}`).join('+')}`))
+    : `${r.version}=${r.done}/${r.total}/${r.open}/${r.residual}/${r.remainder}:${WORKER_SESSION_STATUSES.map((st) => r.byStatus[st]).join('/')}:${r.blockers.map((b) => `${b.key}@${b.status}@${redact(b.title)}`).join('+')}`))
     .concat(rmState ? [`rm:${rmState.unavailable ? 'unavailable' : JSON.stringify([rmState.status, rmState.burndown, rmState.leaks, rmState.trend])}`] : []).join(',');
 const ciOf = (pr) => {
     const rollup = (pr && pr.statusCheckRollup) || [];
@@ -547,6 +552,7 @@ const boardMirrorDir = () => {
 (() => {
     const out = { window_days: 7, soft_cap: CR_SOFT_CAP, rounds: { prs: 0, mean: null, p90: null }, preflight: { hits: null, per_pr: null, prs: null, merged: null },
         residual: { inflow: null, outflow: null, net: null, per_merged_pr: null, labelled_share: null, outflow_note: 'outflow needs a resolved date in the mirror' },
+        remainder: { inflow: null, outflow: null, net: null, open: null, outflow_note: 'outflow needs a resolved date in the mirror' },
         versions: [], restructure_open: null, before: CR_BEFORE,
         cadence: { stale_after_days: CR_CADENCE_STALE_DAYS, proposals_days: null, proposals_stale: true, restructure_days: null, restructure_stale: true } };
     trend.cr_loop = out;
@@ -610,36 +616,44 @@ const boardMirrorDir = () => {
                 if (f[1] === 'true') released.add(f[0]);
             }
         } catch { }
-        let inflow = 0, restructure = 0, doneMissing = 0, outflow = 0;
-        const slots = new Map(), tickets = new Map();
+        const makeTrack = () => ({ inflow: 0, outflow: 0, doneMissing: 0, open: 0, slots: new Map() });
+        const countInto = (tr, created, resolved, done, isOut, fixVersions) => {
+            if (created >= since) tr.inflow += 1;
+            if (done) {
+                if (Number.isNaN(resolved)) tr.doneMissing += 1; else if (resolved >= since) tr.outflow += 1;
+            } else if (!isOut) {
+                tr.open += 1;
+                for (const v of fixVersions) tr.slots.set(v, (tr.slots.get(v) || 0) + 1);
+            }
+        };
+        let restructure = 0;
+        const resTrack = makeTrack(), remTrack = makeTrack(), tickets = new Map();
         for (const name of readdirSync(dir)) {
             if (!name.endsWith('.md')) continue;
             const head = readFileSync(join(dir, name), 'utf8').slice(0, 3000).split('\n---')[0];
             const val = (k) => { const m = new RegExp(`^${k}: (.*)$`, 'm').exec(head); if (!m) return null; try { return JSON.parse(m[1]); } catch { return m[1]; } };
             const labels = val('labels') || [], status = String(val('status') || ''), cat = String(val('statusCategory') || '');
-            const out = OUT_STATUS.test(status) || OUT_STATUS.test(cat);
-            const done = !out && (DONE_STATUS.test(status) || DONE_STATUS.test(cat));
+            const isOut = OUT_STATUS.test(status) || OUT_STATUS.test(cat);
+            const done = !isOut && (DONE_STATUS.test(status) || DONE_STATUS.test(cat));
             if (labels.some((x) => /^restructure-class-/.test(x))) {
                 for (const k of ['created', 'updated']) {
                     const t = Date.parse(val(k));
                     if (!Number.isNaN(t) && (newestRestructure === null || t > newestRestructure)) newestRestructure = t;
                 }
-                if (!done && !out) restructure += 1;
+                if (!done && !isOut) restructure += 1;
             }
-            const isResidual = labels.some((x) => /(^|-)residual(-|$)/.test(x));
-            tickets.set(name.slice(0, -3), { created: Date.parse(val('created')), isResidual });
-            if (!isResidual) continue;
-            if (Date.parse(val('created')) >= since) inflow += 1;
-            if (done) {
-                const res = Date.parse(val('resolved'));
-                if (Number.isNaN(res)) doneMissing += 1; else if (res >= since) outflow += 1;
-            } else if (!out) {
-                for (const v of val('fixVersions') || []) slots.set(v, (slots.get(v) || 0) + 1);
-            }
+            const isRem = hasRemainder(labels), isRes = hasResidual(labels);
+            const created = Date.parse(val('created'));
+            tickets.set(name.slice(0, -3), { created, isResidual: isRes });
+            if (isRem) countInto(remTrack, created, Date.parse(val('resolved')), done, isOut, val('fixVersions') || []);
+            else if (isRes) countInto(resTrack, created, Date.parse(val('resolved')), done, isOut, val('fixVersions') || []);
         }
         const nMerged = mergedWin ? mergedWin.length : 0;
-        out.residual.inflow = inflow;
-        if (!doneMissing) { out.residual.outflow = outflow; out.residual.net = inflow - outflow; }
+        out.residual.inflow = resTrack.inflow;
+        if (!resTrack.doneMissing) { out.residual.outflow = resTrack.outflow; out.residual.net = resTrack.inflow - resTrack.outflow; }
+        out.remainder.inflow = remTrack.inflow;
+        out.remainder.open = remTrack.open;
+        if (!remTrack.doneMissing) { out.remainder.outflow = remTrack.outflow; out.remainder.net = remTrack.inflow - remTrack.outflow; }
         if (nMerged && deferred) {
             const fresh = [...deferred].map((k) => tickets.get(k)).filter((t) => t && t.created >= since);
             out.residual.per_merged_pr = round2(fresh.length / nMerged);
@@ -647,8 +661,12 @@ const boardMirrorDir = () => {
         }
         out.restructure_open = restructure;
         setCadence('restructure', newestRestructure);
-        out.versions = [...slots].filter(([v]) => !released.has(v)).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
-            .map(([version, n]) => ({ version: redact(version), slots: n, over: n > CR_SOFT_CAP }));
+        const allVers = [...new Set([...resTrack.slots.keys(), ...remTrack.slots.keys()])].filter((v) => !released.has(v))
+            .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+        out.versions = allVers.map((version) => {
+            const n = resTrack.slots.get(version) || 0;
+            return { version: redact(version), slots: n, remainder: remTrack.slots.get(version) || 0, over: n > CR_SOFT_CAP };
+        });
     } catch { }
 })();
 const capSig = (trend.cr_loop.versions || []).filter((v) => v.over).map((v) => `${v.version}=${v.slots}`).join(',');
@@ -774,7 +792,7 @@ const bankOut = { week_pct: pct(/wk(\d+)/), five_hour_pct: pct(/5h(\d+)/) };
 const todayKey = stamp.slice(0, 10);
 const mergedToday = mergedPrs === null ? null : mergedPrs.filter((p) => p.mergedAt && isoOf(Date.parse(p.mergedAt))?.slice(0, 10) === todayKey).length;
 const milestones = releases.map((r) => (r.unavailable ? { version: r.version, unavailable: true }
-    : { version: r.version, done: r.done, total: r.total, open: r.open, residual: r.residual, open_blockers: r.blockers.map((b) => b.key) }));
+    : { version: r.version, done: r.done, total: r.total, open: r.open, residual: r.residual, remainder: r.remainder, open_blockers: r.blockers.map((b) => b.key) }));
 
 const txByTitle = new Map();
 try {
@@ -857,6 +875,11 @@ const LEGEND = {
 };
 const legend = Object.fromEntries(Object.entries(LEGEND).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([n, [color, label]]) => [n, { color, label }]))]));
 
+const usageHold = (() => {
+    const optOut = claudeOptOutState(process.env, now.getTime());
+    if (optOut) return optOut === 'spent' ? 'the current account is at 100 %' : '';
+    return bankOut.week_pct !== null && bankOut.week_pct >= fundedMaxPctForBank('claude', process.env) ? `weekly budget at ${bankOut.week_pct} %` : '';
+})();
 const countState = (s) => legsOut.filter((l) => l.state === s).length;
 const cards = {
     velocity: { recommendation: countState('ready-for-go') ? `${mergedToday === null ? 'merged today unavailable' : `${mergedToday} merged today`}; ${countState('ready-for-go')} READY wait for GO: judge them first`
@@ -865,7 +888,7 @@ const cards = {
                 : mergedToday ? `${mergedToday} merged today; nothing waits for GO` : 'none merged today: check what the live workers are stuck on' },
     health: { recommendation: needsYou.length ? `${needsYou.length} worker${needsYou.length === 1 ? '' : 's'} need you: start with ${needsYou[0].worker} (${needsYou[0].verb})`
         : ciOut.red ? `${ciOut.red} open PR${ciOut.red === 1 ? '' : 's'} red: triage the CI`
-            : bankOut.week_pct !== null && bankOut.week_pct >= fundedMaxPctForBank('claude', process.env) ?`weekly budget at ${bankOut.week_pct} %: hold new dispatches`
+            : usageHold ? `${usageHold}: hold new dispatches`
                 : idle ? `${idle} idle slot${idle === 1 ? '' : 's'}: dispatch the next ticket` : 'fleet healthy: nothing to do' },
     tools: { recommendation: succession.length && !succession[0].pass ? `console succession: ${succession[0].recommendation}`
         : trend.failures && trend.failures.classes.length ? `${trend.failures.classes[0].class} hit ${trend.failures.classes[0].sessions} session${trend.failures.classes[0].sessions === 1 ? '' : 's'}: ${trend.failures.classes[0].route === 'signal' ? 'file a ticket or a memory for it' : `follow ${trend.failures.classes[0].route}`}`
@@ -874,9 +897,9 @@ const cards = {
     roadmap: { recommendation: (() => {
         const ok = milestones.filter((m) => !m.unavailable);
         const blocked = ok.find((m) => m.open_blockers.length);
-        if (blocked) return `${blocked.version}: open ${blocked.open}, residual ${blocked.residual}; clear ${blocked.open_blockers.join(', ')} first`;
+        if (blocked) return `${blocked.version}: open ${blocked.open}, unfinished ${blocked.remainder}, review extras ${blocked.residual}; clear ${blocked.open_blockers.join(', ')} first`;
         const open = ok.find((m) => m.open > 0);
-        if (open) return `${open.version}: open ${open.open}, residual ${open.residual}`;
+        if (open) return `${open.version}: open ${open.open}, unfinished ${open.remainder}, review extras ${open.residual}`;
         if (!milestones.length) return 'add a versions: line to Live state to track milestones';
         return ok.length ? 'every milestone is done' : 'milestones unavailable: check the Jira CLI';
     })() },

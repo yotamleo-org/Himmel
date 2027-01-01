@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2059
 # test-intake-backfill.sh: intake-backfill.sh proposes a version for every open ticket with no fixVersion, from its
-# labels, priority, status and sector, and files nothing. Fixture: a small mirror and its versions file.
-#
-# Run: bash scripts/handover/chief-kit/test-intake-backfill.sh
+# labels, priority, status and sector, and files nothing.
 set -u
 KP=HIMMEL
 HERE="$(cd "$(dirname "$0")" && pwd)"

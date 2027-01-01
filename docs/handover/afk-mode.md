@@ -86,17 +86,17 @@ For work that will need mid-flight decisions or will outlive one context window,
 
 ## The 11 phases (+ step 0: queue lock)
 
-0. **Queue lock:** before Phase 1, run `bash scripts/handover/queue-lock.sh acquire <handover-path>`. rc=0 (fresh acquire or an automatic stale takeover) proceeds straight to Phase 1. **Capture the `release-token: <token>` line the acquire prints and keep the token for Phase 11**: `release` (and `heartbeat`) refuse without it, so a late or wrong-session release can never rm a live lock. The script also persists the token per session, but only under a per-session scope (`QUEUE_LOCK_SESSION_SCOPE`, else `CLAUDE_CODE_SESSION_ID`; never the POSIX session id, which every process in one terminal shares, so a sibling session could recall your token). The script header states the rest of the token contract; the persisted token file is a safety net for a mid-run autocompact, not a replacement for carrying
-   the token forward. **rc=2** means the queue is owned by a LIVE session elsewhere
-   right now (the double-fire shape). Do NOT
+0. **Queue lock:** before Phase 1, run `bash scripts/handover/queue-lock.sh acquire <handover-path>`. rc=0 (fresh acquire, or a takeover from a provably dead owner) proceeds straight to Phase 1. **Capture the `release-token: <token>` line the acquire prints and keep the token for Phase 11**: `release` (and `heartbeat`) refuse without it, so a late or wrong-session release can never rm a live lock. The script also persists the token per session, but only under a per-session scope (`QUEUE_LOCK_SESSION_SCOPE`, else `CLAUDE_CODE_SESSION_ID`; never the POSIX session id, which every process in one terminal shares, so a sibling session could recall your token). The script header states the rest of the token contract; the persisted token file is a safety net for a mid-run autocompact, not a replacement for carrying
+   the token forward. **rc=2** means the queue is owned by a session that is not provably
+   dead (the double-fire shape), however old its heartbeat is. Do NOT
    proceed on this queue: load the coordination file, pick a different
    queue, or stop with a clear message to the operator. Do not set
-   `QUEUE_LOCK_TAKEOVER=1` to push past a FRESH lock unless you have
+   `QUEUE_LOCK_TAKEOVER=1` to push past that lock unless you have
    independently confirmed the other holder is gone (the operator said so,
    or the machine it names is verifiably offline): a live double-acquire
    is the failure this step exists to prevent. Release the lock at wrap
    (Phase 11, with the captured token) or via `/stop`; an un-released lock
-   is covered by the TTL (default **6 h**; `QUEUE_LOCK_TTL_SECONDS` tunes it — TTL sizing is an open operator question on the queue-lock design) so a crashed session never strands the queue. **A live worker does not have to remember to heartbeat:** a PostToolUse hook (`queue-lock.sh self-heartbeat`) refreshes the locks THIS session acquired. Operator: wire that hook VM-first (`wire-session-telemetry-hooks.mjs --on` rewrites `settings.json`; `--check` reports whether it is wired, `--off` removes it); never from a worker. Without the hook, a manual `queue-lock.sh heartbeat <handover-path> <token>` on long sessions is still the lever; the script header states the throttle, the liveness probe and the `AGING` warning.
+   is never freed by age. Past the TTL (default **6 h**; `QUEUE_LOCK_TTL_SECONDS` tunes it) the next `acquire` takes it if its owner is provably dead on this machine. A lock from another machine, or one whose owner cannot be proven dead, needs `QUEUE_LOCK_TAKEOVER=1`, which is logged. **A live worker does not have to remember to heartbeat:** a PostToolUse hook (`queue-lock.sh self-heartbeat`) refreshes the locks THIS session acquired. Operator: wire that hook VM-first (`wire-session-telemetry-hooks.mjs --on` rewrites `settings.json`; `--check` reports whether it is wired, `--off` removes it); never from a worker. Without the hook, a manual `queue-lock.sh heartbeat <handover-path> <token>` on long sessions is still the lever; the script header states the throttle, the liveness probe and the `AGING` warning.
 1. **Plan:** `lean-skills:writing-plans` on the active brief; commit to `<plans-root>/YYYY-MM-DD-<slug>.md` where `<plans-root>` resolves as:
    - `$HANDOVER_DIR/plans/` when `HANDOVER_DIR` is set (Mode B: plans live with handover state in `<state-repo>/handovers/plans/`).
    - `<repo>/docs/superpowers/plans/` otherwise (Mode A default, for backwards-compat;

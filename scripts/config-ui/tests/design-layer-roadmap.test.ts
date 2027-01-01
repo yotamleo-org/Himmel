@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { drift } from "./design-layer.test";
-import { renderBoard, renderRoadmap, renderKanban } from "../public/roadmap.js";
+import { renderBoard, renderKanban } from "../public/roadmap.js";
 
 const PUBLIC = join(import.meta.dir, "../public");
 const data = {
@@ -15,23 +15,17 @@ const data = {
   librarian: { staleInProgress: [], drift: [], unthemed: [], releasedOpen: [], duplicates: [] },
 };
 
-for (const [name, render, input, ui, title] of [
-  ["Roadmap", renderRoadmap, data, {}, "Roadmap"],
-  ["version board", renderRoadmap, data, { ver: "v1.1.3" }, "v1.1.3"],
-  ["Kanban", renderKanban, data, {}, "Kanban"],
-  ["GitHub Roadmap", renderRoadmap, { ...data, source: "github" }, {}, "Roadmap"],
-  ["GitHub Kanban", renderKanban, { ...data, source: "github" }, {}, "Kanban"],
-  ["Board", renderBoard, data, {}, "Board"],
-  ["Board Tidy up", renderBoard, data, { tab: "tidy" }, "Board"],
-  ["GitHub Board", renderBoard, { ...data, source: "github" }, {}, "Board"],
+for (const [name, input, ui] of [
+  ["Board", data, {}],
+  ["Board Tidy up", data, { tab: "tidy" }],
+  ["GitHub Board", { ...data, source: "github" }, {}],
 ] as const) {
-  test(`${name} renders a shared page header and boxed section`, () => {
-    const html = render(input, ui);
+  test(`${name} renders a shared page header and panel section`, () => {
+    const html = renderBoard(input, ui);
     expect(html).toMatch(/<header class="ph">/);
-    expect(html).toContain(`<h1>${title}</h1>`);
-    const board = name.endsWith("Board") || name.startsWith("Board");
-    expect(html).toMatch(board ? /<section[^>]*class="cp[ "]/ : /<section[^>]*class="box"/);
-    if (board) expect(html).not.toContain('class="box"');
+    expect(html).toContain("<h1>Board</h1>");
+    expect(html).toMatch(/<section[^>]*class="cp[ "]/);
+    expect(html).not.toContain('class="box"');
   });
 }
 
@@ -53,18 +47,9 @@ test("Board lanes use the Chains tab's status chips and keep the write controls;
   expect(renderBoard(data, { tab: "tidy" }, null)).toMatch(/<table class="[^"]*\bdata\b/);
 });
 
-test("Roadmap sync uses the shared data table and releases use status pills", () => {
-  const html = renderRoadmap(data, {});
-  expect(html).toMatch(/<table class="[^"]*\bdata\b/);
-  expect(html).toMatch(/class="[^"]*\bpill\b[^"]*">running<\/span>/);
-  expect(html).toContain('data-act="copy"');
-});
-
 test("loading and unavailable states keep the page identity", () => {
-  for (const [render, title] of [[renderRoadmap, "Roadmap"], [renderKanban, "Kanban"], [renderBoard, "Board"]] as const) {
-    for (const input of [null, { state: "absent", reason: "No mirror" }]) {
-      expect(render(input, {})).toContain(`<h1>${title}</h1>`);
-    }
+  for (const input of [null, { state: "absent", reason: "No mirror" }]) {
+    expect(renderBoard(input, {})).toContain("<h1>Board</h1>");
   }
 });
 

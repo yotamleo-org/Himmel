@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the cookieless Scrapling Instagram backend:
-# tools/ig-scrapling-media.py (extraction from recorded post HTML) and its
-# wiring into ig-media-fetch.py as the only backend.
-# Hermetic: NO network. Extraction runs on fixtures/ig-scrapling/*.html; the
-# fetch path runs a stub IG_SCRAPLING_PYTHON that prints canned helper JSON, and
-# stub curl / gallery-dl / ffmpeg on PATH.
+# Hermetic tests for ig-scrapling-media.py and its wiring into ig-media-fetch.py as the only backend.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -2,10 +2,7 @@
 # test-bank-monitor.sh — Deterministic one-shot tests for the
 # 30-minute bank sample ring, burn projections, wake-up suppression, resets,
 # missing data, and the claudex/codex bank input.
-#
-# PLATFORM GUARD: usage-monitor.sh is a POSIX
-# Bash 3.2 monitor consumed by the Linux chief kit; this suite uses its
-# explicit cache, clock, state, and command seams.
+# PLATFORM GUARD: POSIX bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

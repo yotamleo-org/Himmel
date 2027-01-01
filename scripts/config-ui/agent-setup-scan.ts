@@ -3,17 +3,19 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 // @ts-ignore plain CommonJS module shared with the doctor, no types
 import * as shared from "../lib/user-scope-filter.cjs";
+import { decide } from "../lanes/route.mjs";
 
 type Env = Record<string, string | undefined>;
 type State = "ok" | "absent" | "error";
 export type Verdict = "approved" | "unapproved" | "no-list";
 export type Row = { harness: string; scope: "user"; source: string; kind: string; item: string; verdict: Verdict; fix: string };
 export type Source = { harness: string; path: string; state: State };
-export type AgentSetup = { state: State; scanned_at: string; reason?: string; sources: Source[]; rows: Row[] };
+export type AgentSetup = { state: State; scanned_at: string; reason?: string; sources: Source[]; rows: Row[]; catalog: ReturnType<typeof roleCatalog> };
 
 const MAX_ITEM = 300;
 const MAX_LISTED = 60;
 const NAME = /^[\w.@:+-]{1,120}$/;
+const MODEL = /^[\w.@:+/-][\w.@:+/ -]{0,119}$/;
 const FIX: Record<string, string> = {
   allow: "Remove this rule from that settings.json, or add it to scripts/lib/approved-user-scope.json in a PR if it is meant to stay.",
   env: "Remove this variable from the env block of that settings.json.",
@@ -40,11 +42,46 @@ const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "obj
 const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 const isFile = (p: string) => { try { return statSync(p).isFile(); } catch { return false; } };
 
+function roleCatalog(repo: string) {
+  const load = (file: string) => readJson(join(repo, "scripts", "lanes", file)).v;
+  const table = load("routing-table.json");
+  const registry = load("lanes.json");
+  const definitions = load("plugin-profiles.json")?.profiles;
+  if (!Array.isArray(table?.rows) || !Array.isArray(registry?.lanes) || !isObj(definitions)) return null;
+  const id = (v: unknown, pattern = NAME) => typeof v === "string" && pattern.test(v) ? text(v) : "";
+  try {
+    const profiles = Object.entries(definitions).map(([name, p]) => ({
+      name: id(name), inherited: p === null,
+      probeOnly: p?.readiness === true,
+      readOnly: ["Write", "Edit", "NotebookEdit"].every((tool) => p?.disallowedTools?.includes(tool)),
+      gate: p?.gateAllow === true, chief: p?.chiefAllow === true, vm: p?.vmLaunch === true,
+      workflowsDisabled: p?.disableWorkflows === true,
+      denied: [...new Set([p?.denyTools, p?.disallowedTools].flatMap((list) => Array.isArray(list) ? list.map((tool) => id(tool)) : []))].filter(Boolean),
+    })).filter((p) => p.name);
+    const routes = [...table.rows, ...(table.site_rows ?? [])].flatMap((row: any) => row.refusal ? [] : row.kinds.map((kind: string) => {
+      const isolatedRule = { ...row, when: undefined };
+      const result = decide({ ...table, rows: [isolatedRule] }, { lanes: null, trust: "no" }, { kind }, registry);
+      const instances = table.claude_instances?.[kind];
+      return {
+        rule: id(row.id), kind: id(kind), agent: id(result.agent_type), model: id(result.model, MODEL),
+        effort: id(result.effort), review: id(result.review),
+        profiles: instances === undefined ? null : instances
+          .map((instance: unknown) => typeof instance === "string" && id(/^claudeAgent_([a-z0-9-]+)$/.exec(instance)?.[1]))
+          .filter(Boolean),
+      };
+    }));
+    return { profiles, routes };
+  } catch {
+    return null;
+  }
+}
+
 export function scanAgentSetup(env: Env, now: number): AgentSetup {
   const scanned_at = new Date(now).toISOString();
   const home = env.HOME ?? homedir();
-  if (!home) return { state: "absent", scanned_at, reason: "HOME is not set, so no user scope can be read", sources: [], rows: [] };
   const repo = env.HIMMEL_REPO || process.cwd();
+  const catalog = roleCatalog(repo);
+  if (!home) return { state: "absent", scanned_at, reason: "HOME is not set, so no user scope can be read", sources: [], rows: [], catalog };
   const label = (p: string) => text(p.startsWith(home + "/") ? "~" + p.slice(home.length) : p);
   const sources: Source[] = [], rows: Row[] = [];
   const source = (harness: string, path: string, state: State) => sources.push({ harness, path: label(path), state });
@@ -93,5 +130,5 @@ export function scanAgentSetup(env: Env, now: number): AgentSetup {
   noList("systemd user units", units, "unit", u.names);
 
   const state: State = sources.some((s) => s.state === "ok") ? "ok" : sources.some((s) => s.state === "error") ? "error" : "absent";
-  return { state, scanned_at, sources, rows };
+  return { state, scanned_at, sources, rows, catalog };
 }

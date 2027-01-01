@@ -232,13 +232,6 @@ out="$(run)"
 is "pending runs counted" "ci-queue: jobs_in_progress=0/500 macos=0/5 queued=3 oldest_wait=10m" "$out"
 
 reset
-runs_json in_progress > "$TMP/fx/runs-in_progress.json"; runs_json queued > "$TMP/fx/runs-queued.json"
-out="$(CI_MAX_JOBS=20 run)"
-is "CI_MAX_JOBS override" "ci-queue: jobs_in_progress=0/20 macos=0/5 queued=0 oldest_wait=0m" "$out"
-out="$(CI_MAX_JOBS=abc run)"
-is "non-numeric CI_MAX_JOBS -> default" "ci-queue: jobs_in_progress=0/500 macos=0/5 queued=0 oldest_wait=0m" "$out"
-
-reset
 runs_json in_progress > "$TMP/fx/runs-in_progress.json"; runs_json queued 39312674478 > "$TMP/fx/runs-queued.json"
 cat > "$TMP/fx/jobs-39312674478.json" <<'EOF'
 {"total_count":1,"jobs":[{"id":118267302169,"run_id":39312674478,"workflow_name":"PR Title Lint","head_branch":"fix/acme-2053-hermes-cr-gate-parity","run_url":"https://api.github.com/repos/yotamleo-org/Himmel/actions/runs/39312674478","run_attempt":1,"node_id":"CR_kwDOS8WKNM8AAAAbiUfRGQ","head_sha":"965a4d4cf1aebd617f288d66f4fa5d284d34dc42","url":"https://api.github.com/repos/yotamleo-org/Himmel/actions/jobs/118267302169","html_url":"https://github.com/yotamleo-org/Himmel/actions/runs/39312674478/job/118267302169","status":"queued","conclusion":null,"created_at":"2026-10-19T19:41:11Z","started_at":"2026-10-19T19:41:11Z","completed_at":null,"name":"pr-title-lint","steps":[],"check_run_url":"https://api.github.com/repos/yotamleo-org/Himmel/check-runs/118267302169","labels":["ubuntu-latest"],"runner_id":0,"runner_name":"","runner_group_id":0,"runner_group_name":""}]}

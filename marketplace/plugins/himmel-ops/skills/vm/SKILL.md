@@ -40,7 +40,8 @@ Do not use this as an always-on rule.
   free; enumerate via `VBoxManage list vms` + `showvminfo --machinereadable`
   before hardcoding a port. `vmsdk.py himmel-ar-<n>` (n in 1..`HIMMEL_VM_AR_MAX`,
   default 2) reads that port from the clone's NAT rule and takes the user and
-  password from `ubuntu_new`; no registry entry is needed.
+  password from the source VM's registry entry (`ubuntu_new` by default); the
+  clone itself needs no entry.
 - **After-report clones are persistent, never deleted** — `VBoxManage
   unregistervm --delete` is refused by this harness's auto-mode classifier,
   so `scripts/vm/after-report.sh` creates each clone once and restores it to

@@ -4,6 +4,7 @@
 # mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::    elif ct=$(doc_contract "$ldoc")
 # not-shown: ready-check.sh and go.sh accepting the printed line, which need a real pull request (https://docs.github.com/en/rest/pulls/pulls)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails:$1"; exit 1; }
 

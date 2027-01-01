@@ -136,8 +136,13 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
    and moves nothing without `-y`, a flag of `migrate-env.sh` and not of the update: it prints the command to run; after a
    move it names the backup path, and the restore command unless a backup scrub
    ran (a scrubbed backup is not a safe copy back; [detail](#the-env-migration)).
-4. If the graphify pin sync skipped because a Claude session was live, run
-   `bash ~/himmel/scripts/himmel-update.sh --graphify-only` once none is.
+4. himmel no longer uses graphify. The update leaves the program an earlier
+   version installed, your own MCP entry, a hook you changed and every
+   `graphify-out` folder alone; `uv tool uninstall graphifyy` removes the
+   program. Where it took an entry of its own out of a settings file, it names
+   that file and the folder with a copy of it as it was
+   (`~/.himmel/state/graphify-entries-backups/`); delete the copies once you
+   are happy.
 5. **Project scope only:** from the project root, re-run the install without
    `--dry-run`. Each copy it replaces is backed up under the install's
    provenance directory (`provenance-backups/`). Commit the result through a
@@ -472,7 +477,7 @@ fails the update. A full update from the primary checkout also arms an hourly
 After the chain (win or lose, these never abort and always run,
 including on a chain failure), a block of **best-effort advisory
 steps** runs, among them: a codex plugin re-sync, the agent CLI sync, a
-statusLine hud re-wire, the graphify pin sync and graph pull, the config UI
+statusLine hud re-wire, the config UI
 rebuild, the luna-mcp rebuild and `try-restart` of `luna-mcp.service` when the
 pull changed its sources and `~/.local/share/himmel/luna-mcp` resolves to this
 checkout (a failed build leaves the service on its old build),
@@ -487,11 +492,15 @@ plugin-set reconcile, a **retired-plugin
 removal offer** (`scripts/machine-setup/remove-retired-plugin.sh`: silent when the retired
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and
-the two manual commands and removes nothing), stale cadence-runner and
-guardrail-mode block checks, the node/npm/bun toolchain report, the probe-tool
+the two manual commands and removes nothing), stale cadence-runner
+checks, the node/npm/bun toolchain report, the probe-tool
 sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
 `scripts/himmel-update.sh` is the source of truth.
+
+Writing a scheduled job stops after 60 seconds without an answer, so an update
+does not stand still at the macOS permission question; the crontab entry stays as
+it was.
 
 ### Which plugins an update calls
 
@@ -578,9 +587,8 @@ The update refreshes four services itself, so there is no manual follow-up:
   terminal (CI, a pipe, a cron job) it never runs `sudo` and never waits: it
   warns in yellow and prints that exact command. A failed `sudo` is a
   `failed` row and a warning, not a failed update.
-- **bypass launch daemon** (`--only bypass_daemon`). Restarted through its
-  service manager whenever its script changed, as before; a failed restart is
-  a red `failed` row.
+- **old start service**. An update stops and removes `himmel-bypass-launchd.service`
+  (on a Mac its LaunchAgent) where an earlier version installed it: himmel no longer has the program it ran.
 - **memory watcher** (`--only cgroup_watch`, Linux with systemd only). From the primary checkout, the
   updater restarts a running `himmel-cgroup-warden.service` or
   `himmel-cgroup-sampler.service` if its script or a dependency is newer than
@@ -693,7 +701,7 @@ situation, and it exits 4. The update shows that as `incomplete`, not `failed`.
   needs `-y`, a terminal and no agent session on every path. `-y` at a terminal outside an
   agent session does not read the consent, so that command moves gate-policy keys too.
 
-The header of `scripts/setup/migrate-env.sh` is the full reference for every rule above,
+`bash scripts/setup/migrate-env.sh --help` is the full reference for every rule above,
 including the entry and quoting rules and the keyring-comparison rules of the backup scrub.
 
 #### The .env split: what moves, what stays, and a mismatch
@@ -881,8 +889,7 @@ cleanup deletes them, see [Keep a copy of your session history](session-history.
 ### Machine-local catch-up
 
 A merged pin bump reaches this checkout's **repo**. It does not reach the
-**machine**. `git pull` updates `scripts/lib/graphify-bin.sh`; it does not reinstall graphify or reload the
-qmd daemon.
+**machine**. `git pull` updates the pins; it does not reload the qmd daemon.
 
 That staleness is invisible to `scripts/check-plugin-drift.sh`. For a
 `tag_release` / `mode: base` entry the guard reads `synced_base` (a literal in
@@ -892,9 +899,6 @@ instant the bump merges, while the host keeps running the old build. No
 `BEHIND` row will ever tell you about it, which is why these steps are
 unconditional rather than drift-driven:
 
-- **graphify pin sync:** reinstalls at the pinned version. When
-  live `graphify-mcp` processes hold the `uv` tool dir it refuses to force and
-  prints the exact reinstall command instead.
 - **installed-marketplaces catch-up:**
   `scripts/upstreams/update-marketplaces.sh` re-syncs the `mkt-manual` rows
   (`autoUpdate` off) nothing else refreshes. Failure-isolated: every row is
@@ -909,8 +913,7 @@ unconditional rather than drift-driven:
   update`; npm `npm install -g @anthropic-ai/claude-code@latest`; brew/pacman
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
-  `chief.sh --arm` and `headed-arm` launches refuse naming `claude
-  update` (print-only and `--dry-run` warn), and `himmel-doctor` warns
+  `chief.sh` warns naming `claude update`, and `himmel-doctor` warns
   about it.
 - **node/npm/bun toolchain:** reports node against the pinned
   `.nvmrc` at the pin's own granularity (major, major.minor or
@@ -936,9 +939,9 @@ unconditional rather than drift-driven:
   routine no-op.
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
-`config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
+`config_ui`, `qmd_fork`, `hermes`, `luna_template`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
-`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`, `cgroup_watch`,
+`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `cgroup_watch`,
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
@@ -963,8 +966,9 @@ leaves Hermes out and says so. `plugins` and `plugin-refresh` leave out only
 their report and refresh; plugins are still installed and updated, and each row
 says so. `drift-check` names the read-only pass of `--check`; in a full update
 the drift repair follows `drift` only. `codex` (the Codex setup, including the
-installer the drift repair runs) and `luna_mcp` (the Luna search server) work
-with `--skip` only; `--only` does not take them. Steps without a name (among them
+installer the drift repair runs), `luna_mcp` (the Luna search server) and
+`graphify` (the removal of old graphify entries) work with `--skip` only;
+`--only` does not take them. Steps without a name (among them
 the plugin install and update pass) cannot be left out; the cron
 runner migration runs unless an earlier chain step failed, and a failed `hermes`
 step does not stop it. With `pull` on the list a full update still checks the
@@ -989,27 +993,90 @@ Every **enabled** plugin injects its agents + skills + commands into the
 context at session start, whether or not you use it. Ad-hoc `/plugin` installs
 (and older maximal templates) drift the enabled set upward over time, and the
 plugin install step is *additive* (it enables the lean template's plugins but
-never disables the extras), so a manual prune used to drift back after the next
-update.
+never disables the extras), so a plugin himmel installed stays on after the
+template stops wanting it.
 
 The **lean floor** is the set of plugins flagged `true` in
 [`docs/setup/settings-template.json`](settings-template.json). To reconcile your
-`~/.claude/settings.json` back down to it:
+`~/.claude/settings.json` back to it, for the plugins himmel installed:
 
 ```bash
-# preview what would be disabled (writes nothing)
+# preview what would be switched (writes nothing)
 bash scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run
 # apply
 bash scripts/machine-setup/reconcile-enabled-plugins.sh
 ```
 
-It uses a **whitelist**: only floor plugins survive; every other enabled plugin
-(including a future one that ships enabled) is set `false`. **`/himmel-doctor`**
-(its plugin-drift check) reports drift read-only, so you can see the cost before acting.
+Apart from what you list in `settings.local.json` (below), it touches **only
+plugins himmel installed**. That is what the install record
+(`~/.himmel/provenance.jsonl`) says: a plugin that himmel's installer or
+`himmel-update` added and that was not there before. Where such a plugin has an entry in
+`enabledPlugins`, the entry is set to `true` when the template flags the plugin
+`true`, and to `false` when the template says `false` or no longer names it.
+A plugin counts as himmel's only when a record line written for that very
+`settings.json` says so (paths are compared after links are resolved), and
+Claude Code's `installed_plugins.json` gives it an install time no later than
+that line (2 seconds of margin) and no more than one hour before it. Each Claude
+config folder (`CLAUDE_CONFIG_DIR`) is judged by the lines written for its own
+`settings.json`.
+
+Every other plugin stays installed and as you left it, on or off, unless
+`settings.local.json` lists it. When it differs from the floor, one line names
+it with the reason:
+
+- there is no record line for it (you installed it, or the install is older
+  than the record);
+- the record has it only for another `settings.json`, or its line names no
+  settings file or one that cannot be found;
+- it was there before himmel, also when himmel's installer asked for it again;
+- himmel has not installed it since himmel was last uninstalled;
+- it was installed again after himmel installed it (for example you removed it
+  with `claude plugin uninstall` and installed it again);
+- its install time is more than an hour before the record line;
+- `installed_plugins.json` is missing or unreadable, or gives no readable
+  install time for it at user scope;
+- the record no longer matches it (for example it now comes from a different
+  marketplace source).
+
+Nothing at all is written, and the output says why, when the record is missing,
+unreadable or has a broken line, or when the target is not your user
+`settings.json` (the record cannot tell projects apart, so
+`--scope project` changes nothing).
+
+The record cannot show what you did after the install. A plugin himmel
+installed that **you switched on by hand** is switched off again, and one you
+switched off is switched on again while the floor wants it. Use
+`settings.local.json`, below, to keep your choice.
+
+Some plugins that himmel did install are left alone too:
+
+- If your install is older than the record and you ran the installer again, the
+  record says those plugins were already there. They are not switched, and the
+  reason given is "it was there before himmel".
+- A plugin that an older `himmel-update` installed, before the update kept the
+  record, has no record line, so it is not switched.
+- The record keeps the folder of a marketplace that was added from a folder,
+  with links resolved. When that folder changes (a new version of an install
+  from a release archive, or a checkout you moved and added again), the plugins
+  of that marketplace can count as changed by you and are then left alone.
+- Claude Code can give a plugin a new install time when it is installed again
+  while it is already there. That is what a second installer run does with
+  every plugin it lists, and what `/himmel-ops:himmel-update` does when it
+  reinstalls a plugin that its update did not move to the new version, or an
+  `@himmel` plugin whose cached files differ from the checkout.
+  Such a plugin counts as installed again and is left alone. The installer
+  lists the plugins the floor has on and the on-demand ones; a plugin the
+  floor had already dropped at the time of that run is not installed again and
+  is still switched off. A plugin that a second installer run installed again
+  counts as yours from then on, also when the floor drops it later: it stays as
+  you have it.
+
+**`/himmel-doctor`** (its plugin-drift check) counts only himmel's plugins as
+drift and lists the others as left alone.
 
 **Keep a plugin you actually want:** add it to `~/.claude/settings.local.json`.
 The reconciler reads this sibling file and **bakes its entries into
-`settings.json`** on every run, in both directions (a `true` keeps an off-floor
+`settings.json`** on every run that can use the record, in both directions (a `true` keeps an off-floor
 plugin like `codex@openai-codex` enabled; a `false` disables a floor plugin like
 `playwright`), so your choice survives each reconcile. The override is enforced
 by the reconciler itself, not by Claude Code's runtime settings precedence:

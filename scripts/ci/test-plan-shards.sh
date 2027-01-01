@@ -1,37 +1,8 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-plan-shards.sh — scripts/ci/plan-shards.sh: the
-# plan job's list of shell-unit shards that have a suite to run. Each case runs
-# a COPY of plan-shards.sh beside a stub shard-has-work.sh that answers per shard
-# and a stub run-shell-tests.sh whose --list fails unless a case gives it a list.
-#
-#   PS1  every shard has work                  -> all n listed, nothing absent
-#   PS2  no shard has work (docs-only)         -> shards=[] , every shard absent
-#   PS3  some shards empty                     -> only those with work listed
-#   PS4  a probe that fails or prints nothing  -> that shard is listed (fail closed)
-#   PS5  a probe that prints garbage           -> that shard is listed (fail closed)
-#   PS6  usage error (no / non-numeric n)      -> rc 2
-#   PS7  the probe gets the shard spec and root it was asked about
-#   PS8  ci.yml feeds the shard matrix and the shard total from the plan output
-#   PS9  sizing off the real ledger: a few short suites take 1 shard, every
-#        ledger suite keeps all n
-#   PS11 a --list with nothing selected -> shards=[] , total 1
-#   PS12 a --list that fails or lacks its footer -> the probes at n (fail closed)
-#   PS13 the --list gets the runner args after -- and the root
-#   PS14 ci.yml runs the shards through home-canary.sh; no home-canary matrix
-#   PS15 an empty or missing ledger -> the probes at n
-#   PS16 a root omitted before -- defaults to .
-#   PS20 n above the 64 cap is clamped to 64 with a message naming CI_MAX_SHARDS,
-#        at the planner and through ci.yml's own plan step
-#   PS22 ci.yml's plan step with an empty CI_MAX_SHARDS plans a full real-ledger sweep at 32
-#   PS24 ci.yml's plan step asks its --list with a SUITE_MANIFEST, as the shards do
-#   PS21 n of 0 or a negative value is a usage error naming CI_MAX_SHARDS, and
-#        ci.yml's plan step then falls back to its empty output (PS28 sizes it)
-#
+# plan job's list of shell-unit shards that have a suite to run.
 # Platform guard: bash-only; Linux CI is the caller.
-#
-# Usage: bash scripts/ci/test-plan-shards.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 unset EVENT_NAME
 

@@ -18,8 +18,8 @@
 # registry error — and must NOT run the signature check through a verifier that
 # cannot verify (cases 6 and 7).
 #
-# The gate enumerates `find scripts -maxdepth 3 -name package.json` relative to
-# CWD, so each case runs from a temp dir holding scripts/<pkg>/.
+# The gate enumerates the package.json files of the repository at CWD,
+# so each case runs from a temp repository holding scripts/<pkg>/.
 #
 # Usage: bash scripts/hooks/test-check-npm-audit-signatures.sh
 set -uo pipefail
@@ -28,6 +28,9 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 SIG_SH="$SCRIPT_DIR/check-npm-audit-signatures.sh"
+# shellcheck source=scripts/lib/git-clean.sh
+. "$SCRIPT_DIR/../lib/git-clean.sh"
+git_env_scrub
 
 FAILED=0
 assert_eq() {
@@ -52,10 +55,52 @@ make_pkg() {
     elif [ "$extra" = "bunlock" ]; then
         touch "$dir/scripts/testpkg/bun.lock"
     fi
+    git -C "$dir" init -q && git -C "$dir" add scripts || return 1
     echo "$dir"
 }
 
-d1=$(make_pkg '{"name":"z","devDependencies":{"typescript":"^6.0.0"}}')
+_lp_dir=$(mktemp -d -t cr-npmsig-lang.XXXXXX) || exit 1
+cat > "$_lp_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$_lp_dir/lang-seen"
+    (cd "$_lp_dir" && env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$_lp_dir/lang-probe.sh" LANG_SEEN="$_lp_dir/lang-seen" \
+        bash "$SIG_SH" >/dev/null 2>&1 </dev/null) || :
+    lang_seen="$lang_seen$(cat "$_lp_dir/lang-seen")|"
+done
+assert_eq "14303 check-npm-audit-signatures starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+rm -rf "$_lp_dir"
+
+for outside in marketplace/plugins/demo plugins/demo scripts/a/b/c/d; do
+    d0=$(make_pkg '{"name":"z"}') || exit 1
+    mkdir -p "$d0/$outside"
+    printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$d0/$outside/package.json"
+    git -C "$d0" add "$outside" || exit 1
+    rc=0
+    out0=$( cd "$d0" && bash "$SIG_SH" 2>&1 ) || rc=$?
+    assert_eq "prod-dep pkg under $outside, no node_modules → gate blocks (exit 1)" "1" "$rc"
+    if grepq "$out0" -x "     $outside"; then
+        echo "PASS $outside is named among the folders read"
+    else
+        echo "FAIL $outside is named among the folders read"
+        echo "     output: $out0"
+        FAILED=$((FAILED + 1))
+    fi
+    rm -rf "$d0"
+done
+
+df=$(make_pkg '{"name":"z"}') || exit 1
+mkdir -p "$df/scripts/lanes/bench/fixtures/x"
+printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$df/scripts/lanes/bench/fixtures/x/package.json"
+git -C "$df" add scripts || exit 1
+rc=0
+( cd "$df" && bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
+assert_eq "benchmark fixture package is not read (exit 0)" "0" "$rc"
+rm -rf "$df"
+
+d1=$(make_pkg '{"name":"z","devDependencies":{"typescript":"^6.0.0"}}') || exit 1
 rc=0
 out1=$( cd "$d1" && bash "$SIG_SH" 2>&1 ) || rc=$?
 assert_eq "zero-prod-dep pkg → gate exits 0 (skip)" "0" "$rc"
@@ -68,7 +113,7 @@ else
 fi
 rm -rf "$d1"
 
-d2=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}')
+d2=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}') || exit 1
 rc=0
 out2=$( cd "$d2" && bash "$SIG_SH" 2>&1 ) || rc=$?
 assert_eq "prod-dep pkg, no node_modules → gate blocks (exit 1)" "1" "$rc"
@@ -81,7 +126,7 @@ else
 fi
 rm -rf "$d2"
 
-d3=$(make_pkg '{"name":"b","dependencies":{"x":"1.0.0"}}' bunlock)
+d3=$(make_pkg '{"name":"b","dependencies":{"x":"1.0.0"}}' bunlock) || exit 1
 rc=0
 out3=$( cd "$d3" && bash "$SIG_SH" 2>&1 ) || rc=$?
 assert_eq "bun.lock pkg → gate exits 0 (skip)" "0" "$rc"
@@ -111,7 +156,7 @@ run_with_npm() {
     ( cd "$2" && PATH="$npm_stub:$PATH" NPM_LOG="$3" NPM_STUB_VERSION="$1" bash "$SIG_SH" ) > "$4" 2>&1 || rc=$?
 }
 
-d4=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules)
+d4=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules) || exit 1
 log4=$(mktemp)
 rc=0
 ( cd "$d4" && PATH="$npm_stub:$PATH" NPM_LOG="$log4" bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
@@ -120,7 +165,7 @@ assert_eq "prod-dep pkg + node_modules → gate reaches npm audit signatures" "a
 assert_eq "prod-dep pkg + node_modules → gate passes when signatures ok (exit 0)" "0" "$rc"
 rm -rf "$d4"; rm -f "$log4"
 
-d5=$(make_pkg '{"name":"o","optionalDependencies":{"fsevents":"2.3.0"}}')
+d5=$(make_pkg '{"name":"o","optionalDependencies":{"fsevents":"2.3.0"}}') || exit 1
 rc=0
 out5=$( cd "$d5" && bash "$SIG_SH" 2>&1 ) || rc=$?
 assert_eq "optionalDependencies-only pkg, no node_modules → gate blocks (exit 1, not skipped)" "1" "$rc"
@@ -133,7 +178,7 @@ else
 fi
 rm -rf "$d5"
 
-d6=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules)
+d6=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules) || exit 1
 log6=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-log.XXXXXX") || exit 1
 of6=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-out.XXXXXX") || exit 1
 run_with_npm "9.2.0" "$d6" "$log6" "$of6"
@@ -156,13 +201,69 @@ else
 fi
 rm -rf "$d6"; rm -f "$log6" "$of6"
 
-d7=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules)
+d7=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules) || exit 1
 log7=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-log.XXXXXX") || exit 1
 of7=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-out.XXXXXX") || exit 1
 run_with_npm "11.19.1" "$d7" "$log7" "$of7"
 assert_eq "npm 11.19.1 → gate passes (exit 0)" "0" "$rc"
 assert_eq "npm 11.19.1 → gate still reaches npm audit signatures" "audit signatures" "$(tr '\n' ' ' < "$log7" | sed 's/ *$//')"
 rm -rf "$d7"; rm -f "$log7" "$of7"
+
+du=$(make_pkg '{"name":"z"}') || exit 1
+mkdir -p "$du/plugins/café"
+printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$du/plugins/café/package.json"
+git -C "$du" add plugins || exit 1
+outu=$( cd "$du" && bash "$SIG_SH" 2>&1 )
+assert_eq "prod-dep pkg under a non-ASCII folder → the folder is read by its name" "yes" "$(grepq "$outu" -F 'cannot run in plugins/café' && echo yes || echo no)"
+rm -rf "$du"
+
+dn=$(make_pkg '{"name":"z"}') || exit 1
+mkdir -p "$dn/scripts/late" "$dn/scripts/a/b/c" "$dn/plugins/x"
+printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' | tee "$dn/scripts/late/package.json" "$dn/scripts/a/b/c/package.json" "$dn/plugins/x/not-package.json" >/dev/null
+git -C "$dn" add plugins || exit 1
+rc=0
+outn=$( cd "$dn" && bash "$SIG_SH" 2>/dev/null ) || rc=$?
+assert_eq "uncommitted prod-dep pkg under scripts → gate still blocks (exit 1)" "1" "$rc"
+assert_eq "only real package folders are read, each once" "     scripts/late      scripts/testpkg" "$(grep '^     ' <<< "$outn" | tr '\n' ' ' | sed 's/ $//')"
+rm -rf "$dn"
+
+di=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}') || exit 1
+mkdir -p "$di/plugins" && mv "$di/scripts/testpkg" "$di/plugins/" && git -C "$di" add -A || exit 1
+rc=0
+( cd "$di" && GIT_INDEX_FILE="$di/other-index" bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
+assert_eq "a caller's GIT_INDEX_FILE does not hide a package (exit 1)" "1" "$rc"
+mkdir -p "$di/scripts/lanes/bench/fixtures/x" "$di/plugins/upper"
+printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' | tee "$di/scripts/lanes/bench/fixtures/x/package.json" "$di/plugins/upper/PACKAGE.JSON" >/dev/null
+git -C "$di" add -A || exit 1
+for v in LITERAL GLOB NOGLOB ICASE; do
+    rc=0
+    outv=$( cd "$di" && env "GIT_${v}_PATHSPECS=1" bash "$SIG_SH" 2>/dev/null ) || rc=$?
+    assert_eq "a caller's GIT_${v}_PATHSPECS does not change the folders read" "1      plugins/testpkg" "$rc $(grep '^     ' <<< "$outv")"
+done
+rm -rf "$di"
+
+dm=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}') || exit 1
+rm "$dm/scripts/testpkg/package.json"
+rc=0
+outm=$( cd "$dm" && bash "$SIG_SH" 2>&1 ) || rc=$?
+assert_eq "package.json deleted on disk, nothing installed → skipped with a notice (exit 0)" "0 yes" "$rc $(grepq "$outm" 'skipping scripts/testpkg — package.json is not on disk' && echo yes || echo no)"
+rm -r "$dm/scripts/testpkg"
+rc=0
+( cd "$dm" && bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
+assert_eq "package folder deleted on disk → skipped (exit 0)" "0" "$rc"
+mkdir -p "$dm/scripts/testpkg/node_modules"
+rc=0
+outm=$( cd "$dm" && bash "$SIG_SH" 2>&1 ) || rc=$?
+assert_eq "package.json deleted on disk, packages installed → gate blocks and says the file is missing" "1 yes" "$rc $(grepq "$outm" 'scripts/testpkg/package.json is missing' && echo yes || echo no)"
+rm -rf "$dm"
+
+df=$(make_pkg '{"name":"z"}') || exit 1
+rm -rf "$df/.git"
+rc=0
+outf=$( cd "$df" && GIT_CEILING_DIRECTORIES="$(dirname "$df")" bash "$SIG_SH" 2>&1 ) || rc=$?
+assert_eq "folders that cannot be listed → gate blocks (exit 1)" "1" "$rc"
+assert_eq "folders that cannot be listed → the error says so" "yes" "$(grepq "$outf" 'could not be listed' && echo yes || echo no)"
+rm -rf "$df"
 
 rm -rf "$npm_stub"
 

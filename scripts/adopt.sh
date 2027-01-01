@@ -40,9 +40,6 @@
 #                       .claude/settings.local.json. Off by default; needs
 #                       --scope project and a full core/all install. A "false"
 #                       the user set there is left alone.
-#   --with-graphify     Opt in to the graphify CLI (himmel fork) on `core`/`all`.
-#                       Off by default — the adoption verdict stays open; installs
-#                       the CLI only, never over a foreign one (graphify-bin.sh).
 #   --skip-hooks        Do not place the git gate hooks (pre-commit, commit-msg,
 #                       pre-push) in --target. On by default so a fresh adopt is
 #                       gated from its first commit; mirrors uninstall.sh. A target
@@ -85,10 +82,6 @@ HIMMEL_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/qmd-bin.sh"
 
-# shellcheck source=scripts/lib/graphify-bin.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/lib/graphify-bin.sh"
-
 # shellcheck source=scripts/lib/preflight-adopter.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/preflight-adopter.sh"
@@ -117,7 +110,6 @@ LUNA_TARGET_SET=0
 DRY_RUN=0
 FILL_ENV=0
 WITH_USER_RULES=0
-WITH_GRAPHIFY=0
 WITH_QMD=0
 QMD_READY=0
 WITH_BUN=0
@@ -138,7 +130,6 @@ while [[ $# -gt 0 ]]; do
     --dry-run)        DRY_RUN=1; shift ;;
     --fill-env)       FILL_ENV=1; shift ;;
     --with-user-rules) WITH_USER_RULES=1; shift ;;
-    --with-graphify)  WITH_GRAPHIFY=1; shift ;;
     --with-qmd)       WITH_QMD=1; shift ;;
     --with-bun)       WITH_BUN=1; shift ;;
     --with-jira)      WITH_JIRA=1; shift ;;
@@ -305,6 +296,11 @@ seed_merge_trust_paths() {
     echo "DRY: seed merge-gate trust paths in $dest (only if absent)"
     return 0
   fi
+  if ! copy_dir_inside_target "$(dirname "$dest")"; then
+    echo "  not seeded scripts/ci/ci-trust-paths.txt (its folder is a symlink that leads outside the target; nothing written through it)" >&2
+    COPY_REFUSED+=("scripts/ci/ci-trust-paths.txt")
+    return 0
+  fi
   local made; made=$(made_dirs_json "$dest" 2>/dev/null) || made='[]'
   mkdir -p "$(dirname "$dest")"
   local core="$HIMMEL_ROOT/scripts/ci/ci-trust-paths-core.txt" lines
@@ -329,6 +325,11 @@ seed_claude_only_critics() {
   command -v codex >/dev/null 2>&1 && return 0
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: seed the Claude-only reviewer overlay in $dest (no codex CLI on PATH, only if absent)"
+    return 0
+  fi
+  if ! copy_dir_inside_target "$(dirname "$dest")"; then
+    echo "  not seeded scripts/cr/critics.local.json (its folder is a symlink that leads outside the target; nothing written through it)" >&2
+    COPY_REFUSED+=("scripts/cr/critics.local.json")
     return 0
   fi
   local row; row=$(claude_critic_row) || { echo "  warning: route.mjs gave no model for kind judge, so no Claude-only reviewer overlay was seeded in $dest" >&2; return 0; }
@@ -363,8 +364,7 @@ wire_merge_gate() {
   # shellcheck disable=SC2016
   specs=$(wire_chain_specs '$CLAUDE_PROJECT_DIR' | jq -c --arg gate "$WIRE_MERGE_GATE_NAME" 'map(select(.name == $gate))')
   printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ" \
-    > "$settings.mergegate.tmp"
-  mv "$settings.mergegate.tmp" "$settings"
+    | atomic_settings_write "$settings" || return 1
   # shellcheck disable=SC2016
   rows=$(jq -c --argjson pre "$base" --argjson cc "$container_created" '
     .hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("scripts/hooks/block-unresolved-cr-merge.sh"))) as $post
@@ -434,11 +434,56 @@ made_dirs_json() {
     | jq -Rsc 'split("\n") | map(select(. != ""))'
 }
 
+copy_dir_inside_target() {
+  local d="$1" root got
+  [ -d "$TARGET" ] || return 0
+  root="$(CDPATH='' cd -P -- "$TARGET" && pwd -P)" || return 1
+  while [ ! -e "$d" ] && [ ! -L "$d" ]; do d="$(dirname "$d")"; done
+  [ -d "$d" ] || [ -L "$d" ] || return 0
+  got="$(CDPATH='' cd -P -- "$d" 2>/dev/null && pwd -P)" || return 1
+  case "$got/" in "${root%/}/"*) return 0 ;; esac
+  return 1
+}
+
+copy_new_mode() { printf '%o' "$((0$(_prov_mode "$1") & ~$(umask)))"; }
+
+copy_publish() {
+  local src="$1" dest="$2" exec="${3:-}" keep="${4:-}" base="${2##*/}"
+  (
+    root="$(CDPATH='' cd -P -- "$TARGET" && pwd -P)" || exit 1
+    case "$src" in /*) ;; *) src="$PWD/$src" ;; esac
+    CDPATH='' cd -P -- "$(dirname "$dest")" || exit 1
+    case "$(pwd -P)/" in "${root%/}/"*) ;; *) exit 1 ;; esac
+    t="$(mktemp ./.adopt-new.XXXXXX)" || exit 1  # prim-ok: the mode is set on the staged file before the rename
+    trap 'rm -f -- "$t"' EXIT
+    if [ -n "$keep" ]; then
+      cp -p "$src" "$t" || exit 1
+    elif [ -f "./$base" ]; then
+      cp -p "./$base" "$t" && cp "$src" "$t" || exit 1
+    else
+      cp "$src" "$t" && chmod "$(copy_new_mode "$src")" "$t" || exit 1
+    fi
+    [ -z "$exec" ] || chmod +x "$t" || exit 1
+    [ ! -L "./$base" ] && [ ! -d "./$base" ] || exit 1
+    mv -f -- "$t" "./$base"
+  )
+}
+
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
+  if ! copy_dir_inside_target "$(dirname "$dest")"; then
+    echo "  not replaced $f (its folder is a symlink that leads outside the target; nothing written through it)" >&2
+    COPY_REFUSED+=("$f")
+    return 0
+  fi
   local made; made=$(made_dirs_json "$dest" 2>/dev/null) || made='[]'
   run mkdir -p "$(dirname "$dest")" || return 1
+  if [ -L "$dest" ]; then
+    echo "  not replaced $f (the destination is a symlink; left untouched, nothing written through it)" >&2
+    COPY_REFUSED+=("$f")
+    return 0
+  fi
   if [ -f "$dest" ]; then
     op=replace
     if [[ $DRY_RUN -eq 1 ]]; then
@@ -453,29 +498,27 @@ copy_recorded() {
     fi
     pre=(--pre-file "$snap" --backup)
   fi
-  if ! run cp "${COPY_SRC:-$HIMMEL_ROOT/$f}" "$dest"; then
-    if [ "$op" = replace ] && [ -n "$tmp" ]; then
-      if cp -p "$tmp" "$dest"; then
-        echo "  not replaced $f (the copy failed; original restored)" >&2
-      else
-        echo "  ERROR: $f may be truncated and could not be restored; your original is kept at $tmp" >&2
-        tmp=""
-      fi
-      COPY_REFUSED+=("$f")
-      rm -f "$tmp"
-      return 0
-    fi
-    rm -f "$tmp"
-    return 1
+  local src="${COPY_SRC:-$HIMMEL_ROOT/$f}" copied=0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    run cp "$src" "$dest"
+    if [ -n "$exec" ]; then run chmod +x "$dest"; fi
+  else
+    copy_publish "$src" "$dest" "$exec" || copied=1
   fi
-  if [ -n "$exec" ]; then run chmod +x "$dest" || { rm -f "$tmp"; return 1; }; fi
+  if [ "$copied" -ne 0 ]; then
+    rm -f "$tmp"
+    [ "$op" = replace ] || return 1
+    echo "  not replaced $f (the copy failed; the original is untouched)" >&2
+    COPY_REFUSED+=("$f")
+    return 0
+  fi
   if [ -n "$tmp" ] && cmp -s "$tmp" "$dest" && [ "$(_prov_mode "$tmp")" = "$(_prov_mode "$dest")" ]; then
     op=noop; pre=(--pre-file "$snap")
   fi
   if ! prov_record "$op" file "$dest" --scope project --class code --row adopter-scripts \
       --writer adopt.sh "${pre[@]}" --post-file "$dest" --field "made_dirs=$made"; then
     if [ "$op" = replace ] && [ -n "$tmp" ]; then
-      if cp -p "$tmp" "$dest"; then
+      if copy_publish "$tmp" "$dest" "" keep; then
         echo "  not replaced $f (the backup could not be recorded; original restored)" >&2
       else
         echo "  ERROR: $f was overwritten and could not be restored; your original is kept at $tmp" >&2
@@ -500,7 +543,7 @@ copy_recorded() {
 
 copy_refused_exit() {
   [ "${#COPY_REFUSED[@]}" -eq 0 ] && return 0
-  echo "ERROR: ${#COPY_REFUSED[@]} existing file(s) could not be backed up and were left untouched:" >&2
+  echo "ERROR: ${#COPY_REFUSED[@]} existing file(s) could not be replaced safely (no backup possible, or the destination or its folder is a symlink) and were left untouched:" >&2
   printf '  %s\n' "${COPY_REFUSED[@]}" >&2
   exit 1
 }
@@ -626,57 +669,62 @@ repair_matchers() {
   repair_pretooluse_matchers "$local_f" "$specs" "$DRY_RUN"
 }
 
-ensure_worktrees_ignored() {
+warn_unignored() {
+  local line probe
+  local -a open=()
+  [[ -e "$TARGET/.git" && $DRY_RUN -eq 0 ]] || return 0
+  [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  for line in "$@"; do
+    probe="${line#/}"
+    [[ "$probe" != */ ]] || probe="${probe}x"
+    if git -C "$TARGET" ls-files --error-unmatch -- "$probe" >/dev/null 2>&1 \
+      || ! git -C "$TARGET" check-ignore -q --no-index -- "$probe"; then
+      open+=("$line")
+    fi
+  done
+  [[ ${#open[@]} -gt 0 ]] || return 0
+  echo "  WARNING: still not ignored: ${open[*]} -- git already tracks it, a rule in this project's .gitignore takes it back, or the line could not be written; do not commit these" >&2
+}
+
+write_git_exclude() {
   [[ -e "$TARGET/.git" ]] || return 0
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  local common f line
   local -a missing=()
-  if ! { [[ -f "$TARGET/.gitignore" ]] && grep -qx -e '/\{0,1\}\.claude/worktrees/\{0,1\}' "$TARGET/.gitignore"; }; then
-    missing+=(".claude/worktrees/")
-  fi
-  if ! { [[ -f "$TARGET/.gitignore" ]] && grep -qx -e '/\{0,1\}\.env' "$TARGET/.gitignore"; }; then
-    missing+=(".env")
-  fi
-  if ! { [[ -f "$TARGET/.gitignore" ]] && grep -qx -e '/\{0,1\}\.claude/settings\.local\.json' "$TARGET/.gitignore"; }; then
-    missing+=(".claude/settings.local.json")
-  fi
-  [[ ${#missing[@]} -gt 0 ]] || return 0
-  if [[ $DRY_RUN -eq 1 ]]; then
-    echo "DRY: append ${missing[*]} to $TARGET/.gitignore"
+  if ! common=$(git_common_dir "$TARGET"); then
+    echo "  WARNING: no Git folder found for $TARGET -- add these to its exclude file yourself: $*" >&2
     return 0
   fi
-  local before="" op=create
-  local -a pre=(--pre-absent)
-  if [[ -f "$TARGET/.gitignore" ]]; then
-    before="$(mktemp "${TMPDIR:-/tmp}/adopt-ignore.XXXXXX")" || return 1
-    cp -p "$TARGET/.gitignore" "$before" || { rm -f "$before"; return 1; }
-    op=replace
-    pre=(--pre-file "$before" --backup)
+  f="$common/info/exclude"
+  for line in "$@"; do
+    if ! { [[ -f "$f" ]] && grep -qxF -- "$line" "$f"; }; then missing+=("$line"); fi
+  done
+  [[ ${#missing[@]} -gt 0 ]] || return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: add ${missing[*]} to $f"
+    return 0
   fi
-  if [[ -s "$TARGET/.gitignore" && -n "$(tail -c1 "$TARGET/.gitignore")" ]]; then
-    echo >> "$TARGET/.gitignore"
+  if [[ -L "$f" ]]; then
+    echo "  WARNING: $f is a link, so it is left as it is -- add these yourself: ${missing[*]}" >&2
+    return 0
   fi
-  printf '%s\n' "${missing[@]}" >> "$TARGET/.gitignore"
-  if ! prov_record "$op" file "$TARGET/.gitignore" --scope project --class code --row adopter-scripts \
-      --writer adopt.sh "${pre[@]}" --post-file "$TARGET/.gitignore"; then
-    if [[ -n "$before" ]]; then
-      if ! cp -p "$before" "$TARGET/.gitignore"; then
-        echo "ERROR: .gitignore restore failed; original retained at $before" >&2
-        return 1
-      fi
-    else
-      rm -f "$TARGET/.gitignore"
-    fi
-    rm -f "$before"
-    return 1
-  fi
-  rm -f "$before"
-  echo "  .gitignore: added ${missing[*]}"
+  mkdir -p "$common/info" || return 1
+  if [[ -s "$f" && -n "$(tail -c1 "$f")" ]]; then echo >> "$f" || return 1; fi
+  printf '%s\n' '# BEGIN HIMMEL:exclude' "${missing[@]}" '# END HIMMEL:exclude' >> "$f" || return 1
+  echo "  $f: added ${missing[*]}"
+}
+
+ensure_git_exclude() {
+  local rc=0
+  write_git_exclude "$@" || rc=1
+  warn_unignored "$@"
+  return "$rc"
 }
 
 PRE_EDITED=0
 shared_file_hashes() {
   local f
-  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; do
+  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; do
     [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
   done
   return 0
@@ -684,15 +732,27 @@ shared_file_hashes() {
 install_marker() {
   echo "$(git -C "$TARGET" rev-parse --absolute-git-dir)/himmel-install-pending"
 }
+USER_EDITED=""
+mark_install_pending() {
+  [[ $DRY_RUN -eq 0 && $PRE_EDITED -eq 0 && -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  shared_file_hashes > "$(install_marker)"
+}
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  [[ "$(git -C "$TARGET" status --porcelain -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt | wc -l)" -gt 0 ]] || return 0
+  USER_EDITED="$(git -C "$TARGET" status --porcelain --untracked-files=all -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude | cut -c4- | tr '\n' ' ')"
+  [[ -n "$USER_EDITED" ]] || return 0
   local marker; marker="$(install_marker)"
   if [[ -f "$marker" && "$(shared_file_hashes)" == "$(cat "$marker")" ]] \
-     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; then
+     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; then
     return 0
   fi
   PRE_EDITED=1
+  [[ -f "$marker" ]] || return 0
+  local f users=""
+  for f in $USER_EDITED; do
+    grep -qxF -- "$(git -C "$TARGET" hash-object -- "$f" 2>/dev/null)" "$marker" || users+="$f "
+  done
+  USER_EDITED="${users:-$USER_EDITED}"
 }
 
 commit_install() {
@@ -701,13 +761,17 @@ commit_install() {
   local branch f ans
   branch="$(git -C "$TARGET" symbolic-ref --short -q HEAD || true)"
   case "$branch" in main|master) ;; *) return 0 ;; esac
+  if [[ ${#COPY_REFUSED[@]} -gt 0 ]]; then
+    echo "  the install is not committed: some files could not be replaced (listed below)."
+    return 0
+  fi
   if [[ $PRE_EDITED -eq 1 ]]; then
-    echo "  .gitignore or .claude/settings.json already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
+    echo "  these files already had uncommitted edits, so the install is not auto-committed (it would sweep them in): $USER_EDITED"
     echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
     return 0
   fi
   local -a paths=()
-  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .gitignore .worktreeinclude scripts/ci/ci-trust-paths.txt; do
+  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
   done
   grep -qF "$CLAUDE_ONLY_CRITICS_MARKER" "$TARGET/scripts/cr/critics.local.json" 2>/dev/null \
@@ -750,7 +814,6 @@ install_plugins() {
   [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
   if [[ "$SCOPE" == "project" ]]; then
     args+=(--strip-user-enable)
-    [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--settings "$TARGET/.claude/settings.local.json")
     [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--plugin-set starter)
     [[ $WITH_GUARD_PLUGIN -eq 1 ]] && args+=(--also himmel-guard@himmel)
     ( cd "$TARGET" && bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}" )
@@ -975,7 +1038,7 @@ wire_qmd_core() {
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     qmd_fork_served || echo "DRY: qmd_install"
-  elif qmd_fork_served || qmd_install; then
+  elif qmd_install; then
     QMD_READY=1
   else
     echo "  WARNING: qmd install failed — continuing without qmd." >&2
@@ -1008,23 +1071,6 @@ wire_qmd_core() {
     wire_qmd_boot_unit
     start_qmd_server
   fi
-}
-
-wire_graphify_core() {
-  echo "──── Wiring graphify (opt-in, --with-graphify) ────"
-  if [[ $DRY_RUN -eq 1 ]]; then
-    echo "DRY: graphify_install"
-    if [[ "$SCOPE" == "project" ]]; then
-      echo "DRY: register graphify MCP on demand (graph mcp-profile), not in $TARGET/.mcp.json"
-    else
-      echo "DRY: register graphify MCP on demand (graph mcp-profile), not in ~/.claude.json"
-    fi
-    echo "DRY: graphify_price_hooks \"$TARGET\""
-    return 0
-  fi
-  graphify_install || { echo "  WARNING: graphify install failed — continuing without graphify." >&2; return 0; }
-  graphify_register_mcp_on_demand
-  graphify_price_hooks "$TARGET"
 }
 
 build_jira_cli() {
@@ -1180,16 +1226,17 @@ install_native_hooks() {
     echo "  git gate hooks — FAILED (native: cannot stage the pre-commit packs into $packs_dir/packs)" >&2
     return 1
   fi
-  if [[ -n "$payload_dir" ]]; then
-    if [[ $payload_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
-    _native_hook_rec "$hop" tree "$payload_dir" git-hooks "${hpre[@]}" \
-      --post-text "$(cd "$payload_dir" && find . -type f | LC_ALL=C sort)"
-  else
-    if [[ $packs_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
-    _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" \
-      --post-text "$(cd "$packs_dir" && find . -type f | LC_ALL=C sort)"
+  if [[ -z "$payload_dir" ]]; then
+    payload_pre="$packs_pre"
     echo "  git gate hooks — core.hooksPath is set: packs staged in the git directory ($packs_dir), not in the tracked hooks directory"
   fi
+  if [[ $payload_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
+  local sums
+  sums="$(cd "$packs_dir" && find . -type f -print0 | while IFS= read -r -d '' file; do
+      digest=$(prov_sha_file "$file") || exit 1
+      printf '%s  %s\n' "$digest" "$file"
+    done | LC_ALL=C sort)" || return 1
+  _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" --field payload_checksums=true --post-text "$sums"
   if [[ $hooks_path_configured -eq 1 && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
     for script in scripts/precommit-packs/run.sh scripts/precommit-packs/canon.sh scripts/precommit-packs/gitleaks-default.toml scripts/guardrails/leak-classes.sh scripts/lib/staged-net-diff.sh; do
       if ! copy_recorded "$script"; then
@@ -1636,6 +1683,8 @@ do_core() {
   require_tools
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
+    trap '[[ $? -eq 0 ]] || mark_install_pending' EXIT
+    ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
     copy_portable
     seed_merge_trust_paths
     seed_claude_only_critics
@@ -1680,14 +1729,12 @@ do_core() {
   if [[ $WITH_JIRA -eq 1 ]]; then build_jira_cli; fi
   if [[ $WITH_QMD -eq 1 ]]; then wire_qmd_core; fi
   note_unrefreshed_opt_ins
-  [[ $WITH_GRAPHIFY -eq 1 ]] && wire_graphify_core
   wire_statusline_core
   GIVEN_ITEMS+=(wiring-statusline)
   wire_himmel_repo_core
   write_standalone_bundle_core
   if [[ $FILL_ENV -eq 1 ]]; then fill_env_core; fi
   if [[ "$SCOPE" == "project" ]]; then
-    ensure_worktrees_ignored
     ensure_worktreeinclude
     strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
     strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2
@@ -1701,10 +1748,6 @@ given_items_from_files() {
   [[ $DRY_RUN -eq 1 ]] && return 0
   if [[ "${CLAUDE_AVAILABLE:-1}" -ne 0 ]]; then
     GIVEN_ITEMS+=(claude-plugins-pluginSet himmel-ops-plugin)
-  fi
-  local ondemand="${HIMMEL_MCP_ONDEMAND_FILE:-$HOME/.config/himmel/mcp-on-demand.json}"
-  if [[ $WITH_GRAPHIFY -eq 1 && -s "$ondemand" ]]; then
-    jq -e '.mcpServers.graphify' "$ondemand" >/dev/null 2>&1 && GIVEN_ITEMS+=(graphify-mcp)
   fi
   return 0
 }
@@ -1734,6 +1777,10 @@ do_luna() {
 
 _dry_note=""; [[ $DRY_RUN -eq 1 ]] && _dry_note=" (dry-run)"
 echo "==> himmel adopt — profile=$PROFILE scope=$SCOPE${_dry_note}"
+if [[ "$SCOPE" == project ]] && ! copy_dir_inside_target "$TARGET/.claude"; then
+  echo "ERROR: $TARGET/.claude is a symlink that leads outside the target, so nothing was changed. Replace the link with a folder and run adopt again." >&2
+  exit 1
+fi
 if [[ $REPAIR_MATCHERS -eq 1 ]]; then
   repair_matchers || exit 1
   echo "──── Done ────"

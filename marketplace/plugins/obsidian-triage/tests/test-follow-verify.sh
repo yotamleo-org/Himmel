@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Tests for follow-verify.mjs — claim extraction + gh-api
-# resource evidence + claim verification. Pure/stubbed (ghFn/headFn
-# injected); no live network. Cross-platform: bash on Linux/macOS/Git-Bash.
-# Uses node (not bun) for CI.
+# resource evidence + claim verification.
 
 set -u -o pipefail
 
@@ -90,65 +88,76 @@ grep -q 'SAMPLE_DESC_LEN_GE1=true' <<<"$out2" && r=yes || r=no; assert "fetchRep
 grep -q 'STATUS=ok' <<<"$out2" && r=yes || r=no; assert "fetchRepos: status==ok" yes "$r"
 grep -q 'NULL_LOGIN=null' <<<"$out2" && r=yes || r=no; assert "resolveGithub: login null when no github.com mention" yes "$r"
 
-echo "Test 3: verifyClaims"
+echo "Test 3: verifyClaims law"
 
 cat > "$tmpdir/verify.mjs" <<EOF
-import { verifyClaims } from "$lib_url";
-
-function makeDossier(followersText, actualFollowers) {
-  return {
-    handle: "x",
-    repos: { login: "x" },
-    account: { followers: actualFollowers },
-    claims: [
-      { text: "github.com/x/bar", kind: "repo" },
-      { text: followersText, kind: "followers" },
-    ],
-  };
-}
-
-function ghFn(args) {
-  if (args[0] === "api" && args[1] === "repos/x/bar") {
-    return { full_name: "x/bar", owner: { login: "x" } };
+import { extractClaims, verifyClaims } from "$lib_url";
+const THROW = () => { throw new Error("unavailable"); };
+const repo = (owner, stars) => ({ owner: owner && { login: owner }, stargazers_count: stars });
+let bad = 0;
+const url = "https://github.com/x/bar";
+function law(name, kind, text, dossier, deps, want, stars) {
+  for (const [place, claims] of [["bio", extractClaims(text, [])], ["tweet or resolved link", extractClaims("", [text])],
+    ["resolved link and another tweet", extractClaims("building things", text.startsWith(url + " ") ? [url, text.slice(url.length + 1)] : ["", text])]]) {
+    const asked = claims.find(c => c.kind === kind);
+    const got = verifyClaims({ handle: "x", repos: { login: "x" }, account: {}, claims, ...dossier }, deps).find(c => c.kind === kind);
+    if (!asked || got.text !== asked.text || got.status !== want || (stars !== undefined && got.stars !== stars)) {
+      bad++;
+      console.log("BROKEN " + name + ", from the " + place + ": wanted " + want + ", got " + JSON.stringify(got));
+    }
   }
-  throw new Error("unexpected ghFn call: " + JSON.stringify(args));
 }
-function headFn() { return 200; }
 
-// Branch: spike_result "A" + mismatch -> followers claim contradicted.
-// Fetched count lives on dossier.account.followers (Task 5's fetchAccount);
-// accountSource never carries a follower count (Task 0 interface contract).
-const dossierMismatch = makeDossier("120k followers", 5000);
-const resultMismatch = verifyClaims(dossierMismatch, {
-  ghFn, headFn,
-  accountSource: { spike_result: "A" },
-});
-const repoClaimA = resultMismatch.find(c => c.kind === "repo");
-const followersClaimA = resultMismatch.find(c => c.kind === "followers");
-console.log("A_REPO_STATUS=" + repoClaimA.status);
-console.log("A_MISMATCH_FOLLOWERS_STATUS=" + followersClaimA.status);
+for (const login of ["x", "X", null]) {
+  for (const [name, ghFn, match] of [
+    ["same owner", () => repo("x", 7), true], ["same owner, other case", () => repo("X", 7), true],
+    ["other owner", () => repo("stranger", 7), false],
+    ["no owner", () => repo(null, 7), null], ["empty answer", () => null, null], ["error", THROW, null], ["no reader", undefined, null],
+  ]) {
+    const known = login === null ? null : match;
+    const want = known === null ? "unverified" : known ? "verified" : "contradicted";
+    law("repo, " + name + ", login " + login, "repo", url, { repos: { login } }, { ghFn }, want, want === "verified" ? 7 : undefined);
+    for (const [text, near] of [["8 stars", true], ["7 stars", true], ["2 stars", false], ["900 stars", false]]) {
+      law("stars " + text + ", " + name + ", login " + login, "stars", url + " " + text, { repos: { login } }, { ghFn },
+        want !== "verified" ? "unverified" : near ? "verified" : "contradicted");
+    }
+  }
+}
+for (const [text, count] of [["96k stars", 96000], ["1.2m stars", 1200000], ["96,000 stars", 96000]]) {
+  law(text + " against " + count, "stars", url + " " + text, {}, { ghFn: () => repo("x", count) }, "verified");
+  law(text + " against a thousandth", "stars", url + " " + text, {}, { ghFn: () => repo("x", count / 1000) }, "contradicted");
+}
+law("a repo without an address", "repo", "my repo", {}, { ghFn: () => repo("x", 7) }, "unverified");
+law("the repo that was named", "repo", url, {}, { ghFn: a => a.join(" ") === "api repos/x/bar" ? repo("x", 7) : null }, "verified");
+law("stars with no repo named", "stars", "500 stars", {}, { ghFn: () => repo("x", 500) }, "unverified");
 
-// Branch: spike_result "A" + close match -> verified (never contradicted on a match).
-const dossierMatch = makeDossier("5000 followers", 5000);
-const resultMatch = verifyClaims(dossierMatch, {
-  ghFn, headFn,
-  accountSource: { spike_result: "A" },
-});
-console.log("A_MATCH_FOLLOWERS_STATUS=" + resultMatch.find(c => c.kind === "followers").status);
+for (const [text, count] of [["1000 followers", 1000], ["5,000 followers", 5000], ["120k followers", 120000], ["1.2m followers", 1200000]]) {
+  for (const [factor, near] of [[1, true], [0.9, true], [1.1, true], [0.5, false], [2, false], [100, false]]) {
+    for (const source of ["A", "B", null]) {
+      law(text + " against " + factor + " times that, source " + source, "followers", text, { account: { followers: Math.round(count * factor) } },
+        { accountSource: source && { spike_result: source } }, source !== "A" ? "unverified" : near ? "verified" : "contradicted");
+    }
+  }
+  law(text + ", count unknown", "followers", text, { account: { followers: null } }, { accountSource: { spike_result: "A" } }, "unverified");
+}
+for (const [actual, want] of [[1000, "verified"], [999, "contradicted"]]) {
+  law("1150 followers against " + actual, "followers", "1150 followers", { account: { followers: actual } }, { accountSource: { spike_result: "A" } }, want);
+}
 
-// Branch: spike_result "B" -> followers claim stays unverified, never contradicted.
-const dossierB = makeDossier("120k followers", 5000);
-const resultB = verifyClaims(dossierB, {
-  ghFn, headFn,
-  accountSource: { spike_result: "B" },
-});
-console.log("B_FOLLOWERS_STATUS=" + resultB.find(c => c.kind === "followers").status);
+for (const [answer, want] of [[200, "verified"], [204, "verified"], [299, "verified"], [404, "contradicted"], [410, "contradicted"],
+  [199, "unverified"], [301, "unverified"], [403, "unverified"], [429, "unverified"], [500, "unverified"], [undefined, "unverified"], ["200", "unverified"]]) {
+  for (const host of ["maven.com/foo", "udemy.com/foo", "gumroad.com/foo", "deeplearning.ai/foo"]) {
+    law("course " + host + " answering " + answer, "course", "course at " + host, {}, { headFn: u => u === "https://" + host ? answer : 0 }, want);
+  }
+}
+law("course, reader fails", "course", "maven.com/foo", {}, { headFn: THROW }, "unverified");
+law("course, no reader", "course", "maven.com/foo", {}, {}, "unverified");
+law("a role", "role", "founder of Foo", {}, { ghFn: () => repo("x", 7), headFn: () => 200, accountSource: { spike_result: "A" } }, "unverified");
+console.log("BAD=" + bad);
 EOF
 out3="$(node "$tmpdir/verify.mjs" 2>&1)"
-grep -q 'A_REPO_STATUS=verified' <<<"$out3" && r=yes || r=no; assert "verifyClaims: repo claim verified via ghFn owner match" yes "$r"
-grep -q 'A_MISMATCH_FOLLOWERS_STATUS=contradicted' <<<"$out3" && r=yes || r=no; assert "verifyClaims: spike_result A + mismatch -> contradicted" yes "$r"
-grep -q 'A_MATCH_FOLLOWERS_STATUS=verified' <<<"$out3" && r=yes || r=no; assert "verifyClaims: spike_result A + close match -> verified" yes "$r"
-grep -q 'B_FOLLOWERS_STATUS=unverified' <<<"$out3" && r=yes || r=no; assert "verifyClaims: spike_result B -> unverified (never contradicted)" yes "$r"
+[ "$out3" = "BAD=0" ] || printf '%s\n' "$out3"
+assert "verifyClaims: the evidence alone decides verified, contradicted or unverified" "BAD=0" "$(tail -n 1 <<<"$out3")"
 
 echo "Test 4: extractClaims role-mention discipline"
 
@@ -208,88 +217,6 @@ grep -q 'REJECT_LOGIN=null' <<<"$out5b" && r=yes || r=no; assert "resolveGithub:
 grep -q 'DIRECT_LOGIN=realone' <<<"$out5b" && r=yes || r=no; assert "resolveGithub: bio github mention wins over fallback" yes "$r"
 grep -q 'COMPAT_LOGIN=x' <<<"$out5b" && r=yes || r=no; assert "resolveGithub: backward-compat 2-arg opts still extracts from bio" yes "$r"
 grep -q 'COMPAT_NULL=null' <<<"$out5b" && r=yes || r=no; assert "resolveGithub: backward-compat 2-arg opts still returns null when no mention" yes "$r"
-
-echo "Test 6: verifyClaims stars + resolved-URL repo"
-
-cat > "$tmpdir/verify-stars.mjs" <<EOF
-import { extractClaims, verifyClaims } from "$lib_url";
-function ghFn(args) {
-  if (args[0] === "api" && args[1] === "repos/x/bar") {
-    return { full_name: "x/bar", owner: { login: "x" }, stargazers_count: 96000 };
-  }
-  throw new Error("unexpected ghFn call: " + JSON.stringify(args));
-}
-const headFn = () => 200;
-const accountSource = { spike_result: "B" };
-
-// A resolved t.co -> github URL fed as extra claim-source text -> verifiable repo claim,
-// and the verified repo's stargazers_count is captured onto the claim.
-const claims = extractClaims("building things", ["https://github.com/x/bar", "Foo hit 96k stars"]);
-const dossier = { handle: "x", repos: { login: "x" }, account: { followers: null }, claims };
-const verified = verifyClaims(dossier, { ghFn, headFn, accountSource });
-const repoClaim = verified.find(c => c.kind === "repo");
-console.log("REPO_STATUS=" + repoClaim.status);
-console.log("REPO_STARS=" + repoClaim.stars);
-console.log("STAR_MATCH_STATUS=" + verified.find(c => c.kind === "stars").status);
-
-// Star claim far from the verified repo's actual count -> contradicted.
-const claims2 = extractClaims("building things", ["https://github.com/x/bar", "we have 500 stars"]);
-const dossier2 = { handle: "x", repos: { login: "x" }, account: { followers: null }, claims: claims2 };
-const verified2 = verifyClaims(dossier2, { ghFn, headFn, accountSource });
-console.log("STAR_CONTRADICT_STATUS=" + verified2.find(c => c.kind === "stars").status);
-
-// Star claim with no verifiable repo to tie to -> stays unverified.
-const claims3 = extractClaims("building things", ["we have 500 stars"]);
-const dossier3 = { handle: "x", repos: { login: null }, account: { followers: null }, claims: claims3 };
-const verified3 = verifyClaims(dossier3, { ghFn, headFn, accountSource });
-console.log("STAR_UNTIED_STATUS=" + verified3.find(c => c.kind === "stars").status);
-EOF
-out6="$(node "$tmpdir/verify-stars.mjs" 2>&1)"
-grep -q 'REPO_STATUS=verified' <<<"$out6" && r=yes || r=no; assert "verifyClaims: resolved github URL produces a verified repo claim" yes "$r"
-grep -q 'REPO_STARS=96000' <<<"$out6" && r=yes || r=no; assert "verifyClaims: verified repo captures stargazers_count onto claim.stars" yes "$r"
-grep -q 'STAR_MATCH_STATUS=verified' <<<"$out6" && r=yes || r=no; assert "verifyClaims: star claim tied to a verified repo (close match) -> verified" yes "$r"
-grep -q 'STAR_CONTRADICT_STATUS=contradicted' <<<"$out6" && r=yes || r=no; assert "verifyClaims: star claim far from verified repo count -> contradicted" yes "$r"
-grep -q 'STAR_UNTIED_STATUS=unverified' <<<"$out6" && r=yes || r=no; assert "verifyClaims: star claim with no verifiable repo -> unverified" yes "$r"
-
-echo "Test 7: repo null-login + course HEAD status"
-
-cat > "$tmpdir/verify-grounding.mjs" <<EOF
-import { verifyClaims } from "$lib_url";
-
-// A repo the account merely mentions, but the account has NO resolved github
-// login (repos.login null) -> ownership can't be established -> unverified,
-// NOT verified (must not credit someone else's repo as the account's own).
-function ghExists(args) {
-  if (args[0] === "api" && args[1] === "repos/vercel/next.js") {
-    return { owner: { login: "vercel" }, stargazers_count: 100000 };
-  }
-  throw new Error("unexpected ghFn call: " + JSON.stringify(args));
-}
-const noLogin = {
-  handle: "someone", repos: { login: null }, account: { followers: null },
-  claims: [{ text: "github.com/vercel/next.js", kind: "repo" }],
-};
-console.log("NULL_LOGIN_REPO=" + verifyClaims(noLogin, { ghFn: ghExists }).find(c => c.kind === "repo").status);
-
-// Course HEAD status: 200 -> verified, 404 -> contradicted, 403/429/500 ->
-// unverified (ambiguous, not evidence the URL is dead).
-function dossierCourse() {
-  return { handle: "x", repos: { login: null }, account: { followers: null },
-    claims: [{ text: "course at maven.com/foo", kind: "course" }] };
-}
-const codes = { ok: 200, gone: 404, blocked: 403, limited: 429, err: 500 };
-for (const [name, code] of Object.entries(codes)) {
-  const st = verifyClaims(dossierCourse(), { headFn: () => code }).find(c => c.kind === "course").status;
-  console.log("COURSE_" + name.toUpperCase() + "=" + st);
-}
-EOF
-out7="$(node "$tmpdir/verify-grounding.mjs" 2>&1)"
-grep -q 'NULL_LOGIN_REPO=unverified' <<<"$out7" && r=yes || r=no; assert "verifyClaims: repo claim with null account login -> unverified (no false ownership)" yes "$r"
-grep -q 'COURSE_OK=verified' <<<"$out7" && r=yes || r=no; assert "verifyClaims: course HEAD 2xx -> verified" yes "$r"
-grep -q 'COURSE_GONE=contradicted' <<<"$out7" && r=yes || r=no; assert "verifyClaims: course HEAD 404 -> contradicted" yes "$r"
-grep -q 'COURSE_BLOCKED=unverified' <<<"$out7" && r=yes || r=no; assert "verifyClaims: course HEAD 403 -> unverified (not false-contradicted)" yes "$r"
-grep -q 'COURSE_LIMITED=unverified' <<<"$out7" && r=yes || r=no; assert "verifyClaims: course HEAD 429 -> unverified" yes "$r"
-grep -q 'COURSE_ERR=unverified' <<<"$out7" && r=yes || r=no; assert "verifyClaims: course HEAD 500 -> unverified" yes "$r"
 
 total=$((pass + fail))
 echo ""

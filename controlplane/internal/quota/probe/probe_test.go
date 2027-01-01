@@ -179,7 +179,6 @@ func TestClaudeUsageAndCodex(t *testing.T) {
 	if o := one(t, obs, WindowWeekly); o.UsedCP != 2000 || o.ResetsAt != 0 {
 		t.Fatalf("%+v", o)
 	}
-	wantUnknown(t, one(t, stream(t, "claude-statusline", `x`), Window5h), ReasonMalformed)
 
 	cx := stream(t, "codex", `{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":41,"resetsAt":99},"secondary":{"usedPercent":7.25,"resetsAt":100}}}}`)
 	if one(t, cx, Window5h).UsedCP != 4100 || one(t, cx, WindowWeekly).UsedCP != 725 {

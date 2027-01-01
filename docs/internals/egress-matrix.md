@@ -29,8 +29,6 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
   Grok harness id is `grok-harness`, not `grok`, because hermes resolves
   `--provider grok` to its xai provider; `xai-grokbot` is hard-denied except
   for `luna-mcp-read` (decision 2209). These rows open the egress fence only.
-- `refresh-graph-map.sh` keeps `BACKEND=claude-cli` (the claude-only adopter
-  story).
 - **Provider policy — dedicated API and Colab routes (decision 1865,
   2026-12-01).** `google-gemini-api`, `google-gemini-batch`, `openai-api` and
   `google-colab` each have one explicit `himmel-code × inference` allow cell.
@@ -142,10 +140,9 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
   `default: deny` like any unclassified provider. No sanctioned CN extraction
   lane remains for `luna-personal` or `luna-clippings`.
 
-  Consumers: `graphmap-cadence.sh`'s weekly semantic refresh uses
-  `BACKEND="claude-cli"`, drawing the operator's own interactive 5h/weekly
-  subscription usage budget (gated by `usage-preflight.sh` inside
-  `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps `glm`/`zai`
+  Consumers: an extraction with `--backend claude-cli`
+  runs on the operator's Claude subscription, drawing the operator's own interactive 5h/weekly
+  subscription usage budget, which this matrix does not gate. `graphify-fence.sh` maps `glm`/`zai`
   and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
   corpora (it stays allow on `himmel-code`), and has no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
   fail-closed path any other unrecognized backend name does.
@@ -165,8 +162,7 @@ it, and every answer must allow.
 
 **The neutral dir: no guard reads it yet.** The old path above
 stays authoritative: every guard reads it and none reads `~/.config/himmel/phi/`
-until a later change re-points them. The two graph passes
-(`scripts/graphify/semantic-merge.py`) read the lists of every dir.
+until a later change re-points them.
 No PHI list leaves the old path, and no action
 is needed until then. Removing or moving an old list drops its roots from every
 guard. A root listed only under the neutral dir is **not enforced** by any guard, so
@@ -178,8 +174,7 @@ does.
 
 List files are read line by line with surrounding whitespace (and a CRLF `\r`)
 trimmed and whole-line `#` comments skipped — in `graphify-fence.sh`
-(`_under_any_list`), its `graph-refresh.sh` twin, and `refresh-graph-map.sh`'s
-`_corpus_is_salus_root` alike. A line that trims to nothing is
+(`_under_any_list`). A line that trims to nothing is
 skipped, never compared (an empty root would prefix-match every path).
 
 ## Staged-copy corpus declaration (`.graphify-corpus`)
@@ -215,10 +210,9 @@ See the `.graphify-backend file-declared backend` note in the header of `scripts
 ## Direct-eval mode (`--eval`)
 
 The fence is wired only as a PreToolUse hook, which never sees graphify calls a
-script makes itself (cron/at). Non-hook callers — currently
-`scripts/graphify/refresh-graph-map.sh`, before both of its graphify
-dispatches — run the same evaluation directly instead of keeping a private
-copy of the provider map, matrix eval and ledger:
+script makes itself (cron/at). A script that calls graphify runs the same
+evaluation directly instead of keeping a private copy of the provider map,
+matrix eval and ledger:
 
 ```text
 graphify-fence.sh --eval <corpus> <backend> <abs-target> <tool-label>
@@ -275,10 +269,7 @@ graphify-classify.sh <abs-target>           -> the same, read against the config
   names `luna-personal`.
 - **Below the root:** a `.salus` or `.obsidian` anywhere under it, an entry of
   `phi-roots` or `egress-denylist` under it, the configured vault under it, or the
-  himmel checkout under it. The two graph passes on their own leave out only the
-  folders marked `.salus`, `.salus-profile` or `salus` in `.graphify-corpus`, and
-  the listed ones; adding a mark to a folder already in a graph removes its nodes
-  at the next semantic pass. An inline `handovers/` folder below the root is
+  himmel checkout under it. An inline `handovers/` folder below the root is
   **not** a class (A8).
 - **Fail-closed:** an unreadable PHI list, a bad marker or a subtree that cannot
   be read through exits 2, and the caller treats any non-zero exit as a refusal.
@@ -343,7 +334,7 @@ or `false` denies all 15 cells):
   `egress-matrix-eval.mjs` CLI do not read the settings file and keep returning
   `conditional` for the 15 cells, so existing readers (`graphify-fence.sh`,
   `hermes/egress-gate.sh`, `lanes/route.mjs`, `qmd-jina-gate.mjs`,
-  `peer-bridge/egress.ts`, `luna-mcp`, `claude-lane.sh`) stay closed.
+  `luna-mcp`, `claude-lane.sh`) stay closed.
   `evaluateOnStation(matrix, corpus, provider, purpose, home?)` defaults `home`
   to the account's user-database home (`os.userInfo().homedir`), with **no**
   `HOME` or `HIMMEL_CONFIG_DIR` environment override. The grant holds only when
@@ -387,14 +378,11 @@ or `false` denies all 15 cells):
 | `phi-egress-guard.ts` (renamed from `glm-guard.ts`) | same `salus`/denylist row |
 | `scripts/hermes/egress-gate.sh` — the Hermes dispatch sanctioned script (`invoke.sh`, which `dispatch-trusted.sh` execs) | target = the `--prompt-file` path → corpus (`salus` / `luna-personal` / `luna-clippings` / `handover-state`), `--provider` → provider (required for a gated corpus), purpose = `inference`; verdict via `egress-matrix-eval.mjs`. Refuses with rc 4 before hermes spawns; `conditional` is honored only for `handover-state × openai-codex` (brief-scoped: exactly ONE regular file per dispatch — a directory / non-regular path, or a path under the handover root that resolves outside it, is refused), every other conditional cell fails closed. Permitted gated dispatches append `~/.himmel/hermes-egress.jsonl` (resolved path + byte size + sha256 of the dispatched snapshot — the "chokepoint audit is the ledger"). `invoke.sh` dispatches an immutable private mode-0600 snapshot the gate copied into a private directory it creates itself (`mktemp -d`, mode 0700, holding a 0600 file written exclusively under umask 077; the caller passes no destination and removes the directory on every exit path, so the gated bytes never sit in a caller-chosen or umask-perm file and the prompt is never opened for writing; the file identity and the resolved path are re-checked around the copy; a change detected there, or any copy/stat error, refuses), never the gated path again — so a swap or symlink retarget after the copy cannot change what hermes reads. Residual window a shell cannot close: a same-inode in-place edit before the copy, a swap undone before the post-copy checks, or a plain-file replacement landing before the first identity read is not detected. Public-code prompts are not gated, so `qwen`/`alibaba` stays a valid `--model` for `himmel-code` work. Limit: text/stdin prompts carry no path and are not classified |
 | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` | the `salus` × `builder-io` row (hard deny): refuses an `mcp__*agent-native*` call (the hosted Builder.io MCP that `builder-visual@himmel` registers) when the session cwd, its git toplevel or remotes, a `.salus` marker or a phi-roots/egress-denylist root marks salus, or the tool payload names salus. Plugin-shipped so it also fires in a salus session; it does not read the matrix at runtime, and `test-egress-matrix.mjs` pins the row |
-| `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` (plugin lane; `scripts/hooks/phi-read-mark.sh` is the byte-identical Codex-lane copy) and `scripts/peer-bridge/tell.ts` | the refusal side of the `chief-tell` row: a PostToolUse and PostToolUseFailure hook writes `~/.himmel/phi-taint/<session_id>` when a Read, NotebookRead, Grep or Glob path, or a path word in a Bash or Monitor command (absolute, or one that names an entry, folder or wildcard match under the command's folder or `~/` or has a slash and a first folder that stands there, and, when a word is `rm`, `mv`, `unlink`, `shred` or `-delete`, the command's folder itself and what each shorter folder part of a wildcard word names, while that part still holds a wildcard; the text split both as a shell reads quotes and backslashes and on every quote and punctuation character, as given and with backslash-newlines removed; a command holding `$'...'` or `$"..."` marks outright), has a `.salus` or `.salus-profile` marker at or above it (raw or canonical) or `_guard_phi_decision` calls it listed or unreadable, and `tell.ts` refuses a marked session with `refused: phi-root` before it reads its arguments or writes anything. The Read-family path is exact; the Bash and Monitor path is a command-text match, so a full path with a wildcard in it, a path built at run time (a variable, a `cd` then a relative name when the folder the hook is given is not the one the name belongs to) and a command that names no path still escape it. It narrows the residual of the transcript scan and is not a boundary. Fail direction is toward the mark: a missing lib beside the hook, or more than 256 paths, marks. The plugin carries a comment-stripped copy of `scripts/guardrails/phi-egress-lib.sh` beside the hook, and `test-plugin-hook-bash-wiring.sh` pins the two to the same `declare -f` output; a human clears a mark by deleting the file |
+| `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` (plugin lane; `scripts/hooks/phi-read-mark.sh` is the byte-identical Codex-lane copy) | The `chief-tell` lane is retired. A PostToolUse and PostToolUseFailure hook writes `~/.himmel/phi-taint/<session_id>` when a Read, NotebookRead, Grep or Glob path, or a path word in a Bash or Monitor command (absolute, or one that names an entry, folder or wildcard match under the command's folder or `~/` or has a slash and a first folder that stands there, and, when a word is `rm`, `mv`, `unlink`, `shred` or `-delete`, the command's folder itself and what each shorter folder part of a wildcard word names, while that part still holds a wildcard; the text split both as a shell reads quotes and backslashes and on every quote and punctuation character, as given and with backslash-newlines removed; a command holding `$'...'` or `$"..."` marks outright), has a `.salus` or `.salus-profile` marker at or above it (raw or canonical) or `_guard_phi_decision` calls it listed or unreadable. The Read-family path is exact; the Bash and Monitor path is a command-text match, so a full path with a wildcard in it, a path built at run time (a variable, a `cd` then a relative name when the folder the hook is given is not the one the name belongs to) and a command that names no path still escape it. It narrows the residual of the transcript scan and is not a boundary. Fail direction is toward the mark: a missing lib beside the hook, or more than 256 paths, marks. The plugin carries a comment-stripped copy of `scripts/guardrails/phi-egress-lib.sh` beside the hook, and `test-plugin-hook-bash-wiring.sh` pins the two to the same `declare -f` output; a human clears a mark by deleting the file |
 | embedding/rerank pilot client | the `alibaba` × `embedding`/`rerank`/`vision-embedding` cells — all now explicit `deny` (Alibaba de-listed; the pilot is not being pursued) |
 | `scripts/eval/worker-digest/failure_router.py` | the `worker-failure-metadata` × `jira` × `ticketing` row (conditional): the router files and comments only a summary and body its own closed-alphabet check (`check-body`) passes, through the Jira CLI by absolute path, and logs one decision line per send. It does not read the matrix at runtime; `test-egress-matrix.mjs` 5d pins the conditional row |
 | `scripts/eval/worker-digest/slow_tests.py` | the `slow-test-metadata` × `jira` × `ticketing` row (conditional): the collector reads slow-test records from this repository's CI artifacts as untrusted input and files or comments one ticket per slow test file. It sends only fixed text, a test file name that exactly one test file on `origin/main` carries, times, caps and a run count, through the Jira CLI by absolute path. It does not read the matrix at runtime |
-| the peer bridge's egress gate | the `peer-desk` × `peer-telegram` × `peer-message` row (allow), evaluated in-process through the `evaluate` export of `egress-matrix-eval.mjs` (no spawn). The peer desk is a fresh session started for one peer under `~/.himmel/peer-bridge/desk/`; the taint gate lets it read nothing of ours, so the only text it holds, and the only text a reply to the peer can carry, is what the operator types into it. Every other corpus to `peer-telegram` stays default-deny, and `test-egress-matrix.mjs` pins the cell and the CLI's agreement with the import |
-| the peer bridge's reply drafts (`checkOutbound` with `OutCtx.corpus = "operator-reply"`) | the `operator-reply` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is text the operator typed into the Telegram operator bot as a reply to a peer escalation; it becomes a draft and leaves only after the operator approves the exact stored text with a counted tap, and the poller re-derives the corpus from the draft's `source` and re-checks lockdown and the content rules at approval. No other purpose is allowed for `operator-reply` to `peer-telegram`; `test-egress-matrix.mjs` pins the cell |
-| the peer bridge's pairing card gate (`checkCardOutbound`) | the `peer-pairing` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is our own two-line pairing card, which the poller builds from `self.stationName` and the current public station key. The gate rebuilds those exact bytes, checks the station name for a host and runs `redact_check` with no waiver, at queue time and again just before the send. No free text can pass it, the fingerprint is never in it, every other provider and purpose is denied for `peer-pairing` by its own row, and `test-egress-matrix.mjs` pins both rows |
-| the peer bridge's envelope policy (`checkEnvelopeOutbound`, slice B) | the `peer-jobs` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is the typed envelopes `jobs.ts`, the poller and `runner.ts` build from resolved values; every field is a closed enum, a bounded integer, a resolved SHA, a hex value the receiver compares or a suite path on a public repo, so no free text can leave through it. The policy re-validates the envelope with the receiver's schema and canonical encoder, runs the slice A content rules on line 3 alone, and passes line 4 only when it verifies as our own station key's signature over lines 2 and 3. No other corpus reaches `peer-telegram` through this row and no other purpose is allowed for `peer-jobs` to it; `test-egress-matrix.mjs` pins the cell |
+| Retired peer bridge | The `peer-telegram` rows allow `peer-message` for the peer desk (`peer-desk`), reply drafts (`operator-reply`), pairing cards (`peer-pairing`), job envelopes (`peer-jobs`), and `chief-tell`. The bridge no longer consumes these rows. |
 | Atlassian MCP catalog capture (a one-off station script, not a shipped consumer) | the `mcp-tool-catalog` × `atlassian-mcp` × `catalog-fetch` row (allow, operator ruling 2026-10-08): an auth-only `initialize` + `tools/list` call to `https://mcp.atlassian.com/v1/mcp`, no ticket, vault or corpus content. Every `tools/call`, other purpose and other corpus stays default-deny; `test-egress-matrix.mjs` 6 pins the scope |
 | `scripts/cr/pr-check-offbox.sh` (the prepublish check, only when the operator sets `PREPUBLISH_OFFBOX` or `PREPUBLISH_LEFT_OUT`) | no row: it does not read the matrix. It sends Boat one git pack with the changes of a commit against its public base, before a push, plus the names of the suites to run. The commit it makes carries no message, author or earlier commit of the branch. Before packing, it checks added and changed blobs for recorded sessions and keeps their names in the shared git directory under `offbox-copies/` for at least 14 days. A recorded session, an unreadable blob, a list it cannot write, a diff with a path that `secret_path` in `scripts/vm/boat/lib/boat-fence.sh` fences, or an origin that is not a plain `github.com` URL, stops it before a pack exists or anything is sent. With the value `google` or `boat-google` the same payload also goes to our own test machines at Google, over SSH through `scripts/vm/google/google-pool.sh`, only to a machine that shows the host key of the setting; a change whose ticket is on the never-to-Boat list goes only there. With `PREPUBLISH_LEFT_OUT=boat` in the active and account configurations, `check --tests github` sends the changed tree to the test pool for the tests that GitHub leaves out and, at every such check of a branch with `scripts/ci/final-check-scans.txt`, for its `run` rows. Without that setting, the values `google` and `boat-google` send the listed rows to our own test machines under the rules of the sentence before. For one call, `check --tests boat` and its non-certifying trial `check --trial boat` send the same tree to the test pool alone with the shell, JavaScript, TypeScript and fast tests due here and the documented commands. A fenced path or a ticket barred from Boat stops the request. Neither option sends a job to Google or starts a test here when Boat cannot answer. When `vm.places` lists InstaBox, the test pool (`scripts/vm/boat/boat-pool.sh`) may send a run or this payload to InstaBox instead of Boat, under the checks in `docs/setup/vms.md`. The machines have no service account, and no key or login goes along |
 | `scripts/vm/boat/boat-pool.sh` (a copy to a warm Boat sandbox, started by hand or by the row above) | no row: it does not read the matrix. It sends Boat the files of a worktree that git does not ignore, or the plain files of one folder. A path that `secret_path` fences is left out of a worktree copy and refuses a folder. Recorded sessions don't belong in a copy: a file with that shape, or one that cannot be read, refuses the whole copy, unless it equals the commit where the branch left origin's default branch. The check reads whole files and looks inside gzip, ZIP and tar files; a file packed as Zstandard, LZ4 frame, xz, bzip2, 7z or RAR counts as one that cannot be read, and so does a file that holds a 7z or RAR archive behind other bytes, as a self-extracting one does. The file names of each copy, without contents, are written to `~/.himmel/vm/boat-pool/<pool>/copy-*.txt` before the copy starts, also when it then fails; the next copy of that pool removes the lists older than 14 days |

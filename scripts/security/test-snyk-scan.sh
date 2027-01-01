@@ -400,7 +400,7 @@ has "the missing pin is named" "qmd" "$OUT"
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$W/no-such-host/.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/"
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 run forksbuiltin --forks --no-upstream --repo "$(cd "$DIR/../.." && pwd)"
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
-check "the built-in fork table builds from this checkout's pins" "qmd graphify claude-hud" \
+check "the built-in fork table builds from this checkout's pins" "qmd claude-hud" \
     "$(jq -r '[.[].name] | join(" ")' "$OUTDIR/2026-10-23.forks.json" 2>/dev/null)"
 
 CAD="$DIR/snyk-scan-cadence.sh"
@@ -450,6 +450,11 @@ bash "$CAD" arm > "$W/arm2.log" 2>&1
 check "a second arm refuses without --force" 3 "$?"
 bash "$CAD" status > "$W/status.log" 2>&1
 has "status reports ARMED" "ARMED" "$W/status.log"
+cp "$W/crontab.txt" "$W/crontab.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-SnykScan' "$W/crontab.live" | head -1)" > "$W/crontab.txt"
+bash "$CAD" status > "$W/status-paused.log" 2>&1
+has "commented-out row reports not armed" "not armed" "$W/status-paused.log"
+cp "$W/crontab.live" "$W/crontab.txt"
 bash "$CAD" arm --day 9 > "$W/arm-bad.log" 2>&1
 check "arm rejects a bad --day" 1 "$?"
 bash "$CAD" disarm > "$W/disarm.log" 2>&1
@@ -458,6 +463,7 @@ hasnt "disarm removes exactly the entry" "HIMMEL-SnykScan" "$W/crontab.txt"
 
 SBX="$W/snyk-sbx"; mkdir -p "$SBX/scripts/security" "$SBX/scripts/luna" "$W/cron-home"
 cp -R "$DIR/../lib" "$SBX/scripts/lib"
+cp "$DIR/../cadence-cron.sh" "$SBX/scripts/cadence-cron.sh"
 cp "$DIR/../luna/cadence-alert.sh" "$SBX/scripts/luna/"
 cp "$DIR/snyk-scan.sh" "$DIR/snyk-scan-cadence.sh" "$DIR/snyk-code-triage.tsv" "$SBX/scripts/security/"
 git init -q "$SBX"

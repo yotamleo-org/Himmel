@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const spawnSeen = vi.hoisted(() => [] as string[][]);
 vi.mock('node:child_process', async (orig) => {
   const m = await orig<typeof import('node:child_process')>();
   return {
@@ -15,6 +16,10 @@ vi.mock('node:child_process', async (orig) => {
       if ((a[1] as string[] | undefined)?.[1] === 'ledger-verify') return '' as never;
       return m.execFileSync(...a);
     }) as typeof m.execFileSync,
+    spawnSync: ((...a: Parameters<typeof m.spawnSync>) => {
+      if (Array.isArray(a[1])) spawnSeen.push([...(a[1] as string[])]);
+      return m.spawnSync(...a);
+    }) as typeof m.spawnSync,
   };
 });
 const fenceTree = vi.hoisted(() => ({ at: null as { procRoot: string; hostNsPath: string } | null }));
@@ -25,27 +30,34 @@ vi.mock('../release/engine.js', async (orig) => {
     operatorFence: ((c) => m.operatorFence(fenceTree.at ? { ...c, ...fenceTree.at } : c)) as typeof m.operatorFence,
   };
 });
-const goSeen = vi.hoisted(() => ({ out: null as unknown, args: null as unknown }));
-vi.mock('../release/go-answer.js', async (orig) => {
-  const m = await orig<typeof import('../release/go-answer.js')>();
-  return { ...m, goAnswer: ((a, d) => { goSeen.args = a; return (goSeen.out ?? m.goAnswer(a, d)) as ReturnType<typeof m.goAnswer>; }) as typeof m.goAnswer };
-});
 const repairSeen = vi.hoisted(() => ({ opts: null as { apply?: boolean; refuse?: unknown } | null }));
 vi.mock('../release/repair-run.js', async (orig) => {
   const m = await orig<typeof import('../release/repair-run.js')>();
   return { ...m, repairRun: ((c, o) => { repairSeen.opts = o; return m.repairRun(c, o); }) as typeof m.repairRun };
 });
-vi.mock('../client.js', () => ({
-  request: vi.fn(), projectKey: vi.fn(() => 'ACME'), baseUrl: vi.fn(() => 'http://127.0.0.1:9'), authHeader: vi.fn(() => 'Basic eA=='),
-}));
+vi.mock('../client.js', async (orig) => {
+  const m = await orig<typeof import('../client.js')>();
+  return {
+    ...m,
+    request: vi.fn(),
+    projectKey: vi.fn(() => 'ACME'),
+    baseUrl: vi.fn(() => 'http://127.0.0.1:9'),
+    authHeader: vi.fn(() => 'Basic eA=='),
+  };
+});
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
+const chiefMock = vi.hoisted(() => ({ answer: undefined as { chief: boolean; thread: string; why: string } | undefined }));
+vi.mock('../release/chief-thread.js', async (orig) => {
+  const real = await orig<typeof import('../release/chief-thread.js')>();
+  return { ...real, chiefCall: () => chiefMock.answer ?? real.chiefCall() };
+});
 const policyMock = vi.hoisted(() => ({ POLICY: { value: 'chief-default', layer: 'default' } as { value: string; layer: string; reason?: string } }));
 vi.mock('../../../lib/policy.mjs', () => ({ specSignerPolicy: () => policyMock.POLICY }));
 
-import { projectKey, request } from '../client.js';
+import { authHeader, baseUrl, projectKey, request } from '../client.js';
 import { admissionBudget } from '../release/leaks.js';
 import { mechanismOf } from '../release/version-writes.js';
-import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, runReadbackGate, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
+import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, repairGetter, runReadbackGate, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
 import * as engineMod from '../release/engine.js';
 import { defaultRoot } from './mirror.js';
 import { doorJudge } from '../release/door.js';
@@ -113,63 +125,6 @@ function stubJiraHost(): void {
   vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
   vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'ledger.jsonl'));
 }
-
-describe('jira release operator go-answer wiring', () => {
-  const verb = () => {
-    const p = new Command();
-    registerRelease(p);
-    return ['release', 'operator', 'go-answer'].reduce((c, name) => c.commands.find((x) => x.name() === name) as Command, p);
-  };
-
-  it('C1: --help lists the eight flags, and an unknown flag exits non-zero', async () => {
-    const help = verb().helpInformation();
-    for (const flag of ['--update', '--code', '--asked', '--ttl', '--request', '--request-sha256', '--check', '--lookup']) {
-      expect(help).toMatch(new RegExp(`${flag}( |\\n|$)`));
-    }
-    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    await expect(run('operator', 'go-answer', '--request', 'r', '--request-sha256', 's', '--nope')).rejects.toThrow(/unknown option '--nope'/);
-  });
-
-  const lookup = () => run('operator', 'go-answer', '--request', 'r', '--request-sha256', 's', '--lookup', '--update', '900000200');
-
-  it.skipIf(process.platform !== 'linux')('a refusal exits 2 with its reason on stderr', async () => {
-    const said: string[] = [];
-    vi.spyOn(console, 'error').mockImplementation((s: string) => { said.push(s); });
-    vi.stubEnv('CLAUDECODE', '1');
-    try {
-      await lookup();
-      expect(process.exitCode).toBe(2);
-      expect(said).toEqual([expect.stringMatching(/agent session/)]);
-    } finally {
-      process.exitCode = 0;
-    }
-  });
-
-  it('prints the check as two lines and a record as one JSON line, exits 3 with none, and reads the numbers as digits only', async () => {
-    try {
-      goSeen.out = { mode: 'check', key: 'K-1', from: 'v1', ask: 'the ask' };
-      await run('operator', 'go-answer', '--request', 'r', '--request-sha256', 's', '--check', '--code', 'K7P2QX');
-      goSeen.out = { mode: 'record', record: { o: 'O-v1-0001', key: 'K-1', from: 'v1', words: 'a\nb' } };
-      await run('operator', 'go-answer', '--request', 'r', '--request-sha256', 's', '--update', '900000200', '--code', 'K7P2QX', '--asked', '1e3', '--ttl', '60');
-      expect(out).toEqual(['ok key=K-1 from=v1\nask=the ask', '{"o":"O-v1-0001","key":"K-1","from":"v1","words":"a\\nb"}']);
-      expect(goSeen.args).toMatchObject({ request: 'r', requestSha256: 's', update: 900000200, asked: Number.NaN, ttl: 60 });
-      expect(process.exitCode ?? 0).toBe(0);
-      goSeen.out = { mode: 'none' };
-      await lookup();
-      expect(process.exitCode).toBe(3);
-      expect(out).toHaveLength(2);
-    } finally {
-      goSeen.out = null;
-      process.exitCode = 0;
-    }
-  });
-
-  it('G17 (pin): the desk verb takes no --go flag', async () => {
-    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    await expect(run('operator', 'decision', 'v1', '--decision', '1', '--keys', 'K-1', '--op', 'remove', '--go', 'x'))
-      .rejects.toThrow(/unknown option '--go'/);
-  });
-});
 
 describe.skipIf(process.platform !== 'linux')('jira release from a test on the station', () => {
   beforeEach(() => {
@@ -1006,7 +961,61 @@ describe('jira release bucket-check', () => {
     out = [];
     await run('bucket-check', '--mirror', mir, 'ACME-5');
     expect(out).toHaveLength(1);
-    expect(out[0]).toBe('FAILED ACME-5 the live read of ACME-5 failed: fetch failed');
+    expect(out[0]).toBe('FAILED ACME-5 the live read of ACME-5 failed: cannot reach 127.0.0.1:9: blocked port');
+  });
+
+  it('repairGetter names the host and cause on refused connection, mid-body drop and unknown host without leaking queries or masking auth errors', async () => {
+    const { createServer } = await import('node:http');
+    const probe = createServer();
+    await new Promise<void>((ok) => probe.listen(0, '127.0.0.1', ok));
+    const port = (probe.address() as { port: number }).port;
+    await new Promise<void>((ok) => probe.close(() => ok()));
+    const host = `127.0.0.1:${port}`;
+    vi.mocked(baseUrl).mockReturnValueOnce(`http://${host}`);
+    let refusedMsg = '';
+    try {
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      refusedMsg = (e as Error).message;
+    }
+    expect(refusedMsg).toBe(`cannot reach ${host}: connection refused`);
+    expect(refusedMsg).not.toContain('secret-query');
+
+    vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
+    const dropCause = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () => { throw new TypeError('terminated', { cause: dropCause }); },
+    })));
+    let dropMsg = '';
+    try {
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      dropMsg = (e as Error).message;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(dropMsg).toBe('cannot reach origin.atlassian.net: connection closed unexpectedly');
+    expect(dropMsg).not.toContain('secret-query');
+
+    vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
+    vi.mocked(authHeader).mockImplementationOnce(() => { throw new Error('JIRA_API_TOKEN is not set'); });
+    await expect(repairGetter()('/issue/ACME-5?fields=secret-query')).rejects.toThrow('JIRA_API_TOKEN is not set');
+
+    const cause = Object.assign(new Error('getaddrinfo ENOTFOUND no-such-release-host.invalid'), { code: 'ENOTFOUND', hostname: 'no-such-release-host.invalid' });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed', { cause }); }));
+    let unknownMsg = '';
+    try {
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      unknownMsg = (e as Error).message;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(unknownMsg).toBe('cannot reach no-such-release-host.invalid: host not found');
+    expect(unknownMsg).not.toContain('secret-query');
   });
 
   it('an approved key is queued like any other: an INTAKE, an INTAKE on an expired approval and a REVERSION each file their own request', async () => {
@@ -1761,6 +1770,17 @@ describe('the door at the request entry point', () => {
     expect((row.evidence as { chief_placement: { ts: string } }).chief_placement.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
+  it('the registered chief thread files --chief-reason without the variable, and the row names the thread', async () => {
+    await declared();
+    chiefMock.answer = { chief: true, thread: 'T-chief', why: 'registered chief thread T-chief' };
+    try {
+      await ask(doorMirror({ key: 'K-2', priority: 'High' }), ...intake('K-2'), '--chief-reason', 'the release needs it');
+    } finally {
+      chiefMock.answer = undefined;
+    }
+    expect(requests()).toMatchObject([{ key: 'K-2', evidence: { chief_placement: { reason: 'the release needs it', thread: 'T-chief' } } }]);
+  });
+
   it('--chief-reason never places a key later than a version it holds, nor in the backlog while it holds one (P5)', async () => {
     await declared();
     vi.stubEnv('HIMMEL_CONSOLE', '1');
@@ -2117,7 +2137,8 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       await chiefSign('V-1,K-1', p);
       expect(lastSpecRow()).toMatchObject({ signer: 'chief' });
       const warn = errs.find((l) => l.startsWith('WARN spec copy not sent')) ?? '';
-      expect(warn).toContain('spec-cc.sh');
+      expect(warn).toContain('scripts/handover/spec-cc.sh');
+      expect(warn).not.toContain('chief-kit/spec-cc.sh');
       expect(warn).toContain(lastSpecRow().id);
       expect(warn.endsWith(" '-'")).toBe(true);
     });
@@ -2196,7 +2217,7 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
   });
 
   describe('the operator read-back gate before a chief signature', () => {
-    const rb = fileURLToPath(new URL('../../../handover/chief-kit/reply-readback.sh', import.meta.url));
+    const rb = fileURLToPath(new URL('../../../handover/reply-readback.sh', import.meta.url));
     const MIXED = '- 19:21Z [telegram from=1 chat=2 reply_to=77 quote="Needs you: extend the rule?" answers=4] Yes we should verify as part of completion of the work';
     const inboxWithMark = () => {
       const inbox = join(root, 'chief-inbox.md');
@@ -2241,9 +2262,13 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       expect(rowsOf('spec')).toEqual([]);
     });
 
-    it('negative control: no chief inbox resolved passes silently', async () => {
+    it('negative control: no chief inbox resolved passes silently and invokes scripts/handover/reply-readback.sh directly', async () => {
+      spawnSeen.length = 0;
       await chiefSign('K-1', specFile('K-1-gate.md', null));
       expect(rowsOf('spec')).toHaveLength(1);
+      const gateCall = spawnSeen.find((args) => args[1] === 'gate');
+      expect(gateCall?.[0]).toBe(rb);
+      expect(gateCall?.[0]).not.toContain('chief-kit');
     });
   });
 });

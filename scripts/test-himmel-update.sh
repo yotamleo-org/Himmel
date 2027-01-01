@@ -424,6 +424,13 @@ assert_eq "stale approval: the update still exits 0" "0" "$t27_rc"
 t27_last=$(printf '%s\n' "$t27_out" | tail -n 2)
 assert_contains "stale approval: the count is in the last lines" "2 himmel hook entries are not approved in Codex" "$t27_last"
 assert_contains "stale approval: the steps are the last line" "Fix: open codex in the primary checkout .*, run /hooks, review and approve" "$(printf '%s\n' "$t27_out" | tail -n 1)"
+codex_stub_home "$TMP/t27-new" "$(codex_stub_hook plugin himmel-ops@himmel untrusted stop:0:0 'bash /x/pin.sh')"
+mkdir -p "$CHECKOUT_DIR/.codex"
+echo '{}' > "$CHECKOUT_DIR/.codex/hooks.json"
+t27_update t27-new
+rm -r "$CHECKOUT_DIR/.codex"
+assert_eq "checkout not yet trusted in Codex: one notice" "1" "$(printf '%s\n' "$t27_out" | grep -c 'attention: codex hook approval')"
+assert_contains "checkout not yet trusted in Codex: it names the steps" "run /hooks, review and approve" "$(printf '%s\n' "$t27_out" | tail -n 1)"
 t27_update t27-ok
 assert_eq "all approved: exits 0" "0" "$t27_rc"
 assert_lacks "all approved: says nothing about the approval" "codex hook approval\|approved in Codex" "$t27_out"

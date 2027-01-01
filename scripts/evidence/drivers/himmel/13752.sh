@@ -24,13 +24,13 @@ for part in scripts/hooks/install-worktree-owner-hook.sh scripts/lib/worktree-ow
     if [ -f "$repo/$part" ]; then cp "$repo/$part" "$main/$part" || fail "$part cannot be copied"; fi
 done
 mkdir -p "$w/bin" "$main/scripts/setup" "$main/scripts/jira" || fail "no folder for the stand-ins"
-for tool in pre-commit npm node bun jq gh python3; do
+for tool in pre-commit npm node bun jq gh python3 shfmt timeout; do
     printf '#!/bin/sh\nexit 0\n' > "$w/bin/$tool" || fail "cannot write $tool"
     chmod +x "$w/bin/$tool" || fail "cannot run $tool"
 done
 printf 'has_qmd() { return 1; }\nqmd_install_hint() { :; }\n' > "$main/scripts/lib/qmd-bin.sh"
-: > "$main/scripts/lib/graphify-bin.sh"
 : > "$main/scripts/setup/check-jira-key.sh"
+cp "$repo/scripts/setup/ensure-tools.sh" "$main/scripts/setup/" || fail "the tool helper cannot be copied"
 git init -q -b main "$main" || fail "git cannot make the made-up repository"
 git -C "$main" config user.email ev
 git -C "$main" config user.name made-up

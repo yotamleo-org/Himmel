@@ -1,0 +1,4 @@
+ARMED      HIMMEL-Update (systemd)
+  timer      enabled: enabled, active: active
+  run log    ~/.himmel/state/himmel-update-cadence/last-run.log (last write: 2026-12-30 11:45)
+             last line: [exit rc=0]

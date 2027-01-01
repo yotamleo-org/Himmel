@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# mutate-provenance.sh — wet-run helper. Overwrites the
-# project's himmel-installed adopter-scripts unit (proj/scripts/worktree.sh)
-# with a third value, the way an operator would by hand after install: the
-# real-install mirror of test-uninstall-provenance.sh's RED58/RED59. Runs ON
-# the guest, from scripts/vm/provenance-roundtrip.sh, between inventory-B and
-# uninstall.
-#
-# Refuses (rc 2, writing nothing) unless HIMMEL_RT_GUEST=1, or when the target
-# file does not already exist (there is nothing to mutate).
+# mutate-provenance.sh — guest-only: changes the project's installed scripts/worktree.sh, as a hand edit after install would.
 set -u
 export LC_ALL=C
 

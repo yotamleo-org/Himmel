@@ -141,6 +141,7 @@ func TestRotation(t *testing.T) {
 }
 
 func TestRotationLock(t *testing.T) {
+	shortWait(t)
 	l := newLog(t)
 	l.MaxBytes = 3
 	l.Generations = 1
@@ -168,6 +169,7 @@ func TestRotationLock(t *testing.T) {
 }
 
 func TestRotationLockWithoutPID(t *testing.T) {
+	shortWait(t)
 	l := newLog(t)
 	l.MaxBytes = 3
 	l.Generations = 1

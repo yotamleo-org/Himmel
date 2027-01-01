@@ -1,65 +1,6 @@
 #!/usr/bin/env bash
-# plugin-profile — move a plugin between the ALWAYS and ON-DEMAND tiers of the
-# himmel lean profile.
-#
-# WHY this exists: docs/setup/settings-template.json declares two tiers. The
-# ALWAYS tier (`enabledPlugins` entries flagged `true`) is installed AND enabled
-# on every machine. The ON-DEMAND tier (keys of `onDemandPlugins`, each also
-# present in `enabledPlugins` as `false`) is INSTALLED but left DISABLED, so a
-# session starts lean and the capability is still one command away. Reaching an
-# on-demand plugin used to mean a manual `/plugin` toggle or — worse — a hand
-# edit of a live settings.json, which is hook-blocked (block-edit-live-settings)
-# precisely because a hand edit drifts from the template silently.
-#
-# Cadences do NOT use this script: an unattended worker that needs an on-demand
-# plugin force-enables it per run via a settings fragment
-# (scripts/luna/pipeline-cadence.sh) so the machine's own profile
-# stays lean between runs.
-#
-# Usage:
-#   bash plugin-profile.sh list [--json]
-#   bash plugin-profile.sh lean
-#   bash plugin-profile.sh full
-#   bash plugin-profile.sh enable  <spec>
-#   bash plugin-profile.sh disable <spec>
-#
-# Verbs:
-#   list              Print both tiers with each plugin's LIVE enabled/disabled
-#                     state, and the `neededBy` line for every on-demand entry.
-#   lean              Disable every on-demand plugin that is currently enabled.
-#   full              Enable every installed on-demand plugin.
-#   enable  <spec>    Enable one plugin.
-#   disable <spec>    Disable one plugin.
-#
-# <spec> takes the full `plugin@marketplace` form, or a bare plugin name when
-# that name is unambiguous across the template's two tiers.
-#
-# Flags:
-#   --dry-run         Print the `claude plugin …` commands instead of running.
-#   --json            `list` only: emit the tier table as JSON.
-#   --template PATH   Override the template (default: repo settings-template.json).
-#
-# Exit codes:
-#   0  the requested state was reached (including a no-op — already there)
-#   1  a `claude plugin` call failed, or the live state could not be read, or a
-#      write exited 0 but the post-write re-read of `claude plugin list` did not
-#      show the requested USER-scope state (or could not be re-read); also the
-#      bulk aggregate — lean/full: any per-plugin write refused (floor) or failed
-#   2  usage error (unknown verb/flag, unknown or ambiguous <spec>), or a
-#      single disable <spec> refused by the floor
-#
-# Bulk vs single: `lean`/`full` attempt every target and report "requested state
-# not fully reached" as 1; a single `disable <spec>` is refused before any attempt
-# and reports 2. Floor protection is identical either way: a floor plugin is never
-# disabled and no write is issued for it.
-#
-# Post-write verification: after each `claude plugin enable|disable` the script
-# re-reads `claude plugin list` and checks the USER-scope stanza only. It never
-# reads project/local state as user state, so "user scope changed" is a verified
-# claim about user scope alone; project/local settings may still override the
-# effective state. --dry-run performs no write and no re-read.
-#
-# Pure bash + jq, bash 3.2-safe (no associative arrays, no mapfile).
+# plugin-profile.sh — move a plugin between the ALWAYS and ON-DEMAND tiers of the himmel lean profile.
+# Exit: 0 state reached or no-op, 1 claude/state/verify or bulk failure, 2 usage or single floor-disable refusal.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -73,7 +14,54 @@ SPEC=""
 
 FLOOR="handover@himmel himmel-ops@himmel qmd@himmel"
 
-usage() { sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'; }
+usage() {
+  cat <<'EOF'
+plugin-profile — move a plugin between the ALWAYS and ON-DEMAND tiers of the
+himmel lean profile.
+
+Usage:
+  bash plugin-profile.sh list [--json] [--template PATH]
+  bash plugin-profile.sh lean [--dry-run] [--template PATH]
+  bash plugin-profile.sh full [--dry-run] [--template PATH]
+  bash plugin-profile.sh enable  <spec> [--dry-run] [--template PATH]
+  bash plugin-profile.sh disable <spec> [--dry-run] [--template PATH]
+
+Verbs:
+  list              Print both tiers with each plugin's LIVE enabled/disabled
+                    state, and the `neededBy` line for every on-demand entry.
+  lean              Disable every on-demand plugin that is currently enabled.
+  full              Enable every installed on-demand plugin.
+  enable  <spec>    Enable one plugin.
+  disable <spec>    Disable one plugin.
+
+<spec> takes the full `plugin@marketplace` form, or a bare plugin name when
+that name is unambiguous across the template's two tiers.
+
+Flags:
+  --dry-run         Print the `claude plugin …` commands instead of running.
+  --json            `list` only: emit the tier table as JSON.
+  --template PATH   Override the template (default: repo settings-template.json).
+  -h, --help        Show this help and exit.
+
+Exit codes:
+  0  the requested state was reached (including a no-op — already there)
+  1  a `claude plugin` call failed, or the live state could not be read, or a
+     write exited 0 but the post-write re-read of `claude plugin list` did not
+     show the requested scope state (or could not be re-read); also the
+     bulk aggregate — lean/full: any per-plugin write refused (floor) or failed
+  2  usage error (unknown verb/flag, unknown or ambiguous <spec>), scope not
+     recorded, or a single disable <spec> refused by the floor
+
+Bulk vs single: `lean`/`full` attempt every target and report any failure as 1;
+a single `disable <spec>` of a floor plugin is refused before any attempt and
+reports 2. Floor plugins (handover@himmel, himmel-ops@himmel, qmd@himmel) are never disabled.
+
+Post-write verification: after each `claude plugin enable|disable` the script
+re-reads `claude plugin list` (and project settings when targeting local scope)
+to verify the change. Project/local settings may still override effective user
+state. --dry-run performs no write and no re-read.
+EOF
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -376,9 +364,10 @@ apply "$VERB" "$RESOLVED"
 
 if [ "$VERB" = "enable" ] && in_list "$RESOLVED" "$(printf '%s' "$ONDEMAND_SPECS" | tr '\n' ' ')"; then
   echo "  note: this is an ON-DEMAND plugin. An opt-in reconcile"
-  echo "        (HIMMEL_RECONCILE_PLUGINS=1, e.g. via /himmel-ops:himmel-update) writes the template"
-  echo "        map verbatim and will turn it back off. To keep it on permanently on THIS"
+  echo "        (HIMMEL_RECONCILE_PLUGINS=1, e.g. via /himmel-ops:himmel-update) switches it off"
+  echo "        again if it still counts as himmel's. To keep it on permanently on THIS"
   echo "        machine, record \"$RESOLVED\": true in ~/.claude/settings.local.json as"
-  echo "        reconciliation input. The next opt-in reconcile copies it into settings.json;"
-  echo "        the user sibling is not a Claude Code runtime settings layer."
+  echo "        reconciliation input. The next opt-in reconcile copies it into settings.json"
+  echo "        when the install record can be used; the user sibling is not a Claude Code"
+  echo "        runtime settings layer."
 fi

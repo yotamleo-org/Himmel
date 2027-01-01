@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# scripts/luna/vault-stall-cadence.sh detects a luna vault
-# auto-commit stall and remediates ONLY the known-benign classes under
-# handovers/ (a shellcheck/check-json path exclude; a gitleaks finding whose
-# secret fully matches a CLOSED machine-generated shape). Anything else alerts
-# with no commit, and no alert, log or state file ever carries the secret.
-#
-# Every fixture is a scratch git repo under a temp dir; the live vault is never
-# touched. Its .git/hooks/pre-commit is a small stand-in for the vault's
-# no-stash pre-commit wrapper: it honours each hook's `exclude:` in the
-# fixture's .pre-commit-config.yaml, runs the REAL shellcheck and the REAL
-# gitleaks against the fixture's .gitleaks.toml, and prints pre-commit's own
-# `- hook id: <id>` failure format.
+# Tests for scripts/luna/vault-stall-cadence.sh stall detection and remediation.
 # shellcheck disable=SC2016  # fixture bodies and backtick-quoted tokens are literal on purpose
 set -uo pipefail
 
@@ -1494,6 +1483,23 @@ assert_has "T99 a commit of the second the path was first seen does not restart 
 checked_vault
 git -C "$V" reset -q
 assert_has "T100 with nothing staged the history is not walked" "vault-stall: ok (0 staged" "$(run_refusing '*"--format=%ct %H"*')"
+
+checked_vault
+scratch=':(exclude)x/.focus-stage.abc/file.md'
+mkdir -p "$V/${scratch%/*}"; echo scratch >"$V/$scratch"
+git --literal-pathspecs -C "$V" add -f -- "$scratch" || exit 1
+out="$(run_sut)"
+assert_eq "T101 a focus-stage name with pathspec magic leaves the stuck note staged" "notes.md " "$(staged)"
+assert_has "T101 the remaining note raises an alert" "vault-stall: ALERT stall-but-pre-commit-passes" "$out"
+assert_not_has "T101 the stuck note is never called ok" "vault-stall: ok" "$out"
+
+checked_vault
+printf '#!/bin/sh\ncase "$*" in *"rev-parse --path-format=absolute --git-path hooks") exit 0 ;; esac\nexec %s "$@"\n' "$(command -v git)" >"$TMP/failbin/git"
+chmod +x "$TMP/failbin/git"
+out="$(PATH="$TMP/failbin:$PATH" run_sut)"
+rm -f "$TMP/failbin/git"
+assert_has "T102 an empty hooks path stops replay" "vault-stall: ALERT replay-failed (cannot find the hooks folder)" "$out"
+assert_eq "T102 no copy from root was attempted" "no" "$([ -e "$TMP/root-copy" ] && echo yes || echo no)"
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

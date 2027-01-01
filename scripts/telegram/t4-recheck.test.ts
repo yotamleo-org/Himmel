@@ -4,7 +4,6 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, unlin
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { replyViaOutbox, flushOutboxes } from './poller';
-import * as bus from './bus';
 import { owedSendReceipt, owedReceiptSnapshot, rememberConsoleReply, awaitOwedReceipts, routeReply } from './chief-route';
 import * as fsp from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -358,13 +357,13 @@ test('X01-7 / X02-4: the completion marker outlives a failed cursor commit, so a
   expect(sent).toEqual(['ordinary reply']);
   failOwed = false;
   writeFileSync(join(dirOf(f), readdirSync(dirOf(f)).find(n => n.includes('.retry-'))!), '{"attempts":1,"next":0}');
-  const real = { ...bus };
+  const real = { ...fsp };
   let writes = 0;
-  mock.module('./bus', () => ({ ...real, atomicWrite: async (path: string, data: string) => {
-    if (path.endsWith('outbox.jsonl.cursor') && ++writes === 2) throw new Error('injected: cursor write failed');
-    return real.atomicWrite(path, data);
+  mock.module('node:fs/promises', () => ({ ...real, default: real, rename: (...a: any[]) => {
+    if (String(a[1]).endsWith('outbox.jsonl.cursor') && ++writes === 2) return Promise.reject(new Error('injected: cursor write failed'));
+    return (real.rename as any)(...a);
   } }));
-  try { await flushOutboxes(f.root, send); } finally { mock.module('./bus', () => real); }
+  try { await flushOutboxes(f.root, send); } finally { mock.module('node:fs/promises', () => ({ ...real, default: real })); }
   expect(writes).toBeGreaterThanOrEqual(2);
   await flushOutboxes(f.root, send);
   expect(sent.filter(t => t === 'ordinary reply')).toHaveLength(1);

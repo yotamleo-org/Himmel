@@ -20,8 +20,7 @@ R="$W/root"
 mkdir -p "$R" "$W/hand" "$W/qmdcfg" "$W/bin"
 printf 'note\n' > "$R/note.md"
 printf '#!/bin/sh\nexit 0\n' > "$W/bin/claude"; cp "$W/bin/claude" "$W/bin/curl"
-printf '#!/bin/sh\necho call >> "%s"\n' "$W/graphify-calls" > "$W/bin/graphify"
-chmod +x "$W/bin/claude" "$W/bin/graphify" "$W/bin/curl"
+chmod +x "$W/bin/claude" "$W/bin/curl"
 {
   printf 'collections:\n  himmel:\n    path: %s\n    pattern: "**/*.md"\n' "$R"
   printf 'models:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: https://api.jina.ai/v1\n'
@@ -73,15 +72,6 @@ in_home() {
     -u QMD_OPENAI_BASE_URL HOME="$h" HANDOVER_DIR="$W/hand" PATH="$W/bin:$PATH" "$@"
 }
 
-r_refresh() {
-  local out
-  rm -f "$W/graphify-calls"
-  out="$(in_home "$1" GRAPHIFY_MAP_BIN="$W/bin/graphify" bash "$HERE/graphify/refresh-graph-map.sh" \
-    --name phi --corpus-root "$R" --backend claude --maps-dir "$W/maps" --title PHI --slug phi-map 2>&1)"
-  if printf '%s' "$out" | grep -qE 'SALUS by path|folder cannot be proven|graphify-fence: DENY'; then echo deny
-  elif [ -s "$W/graphify-calls" ]; then echo pass
-  else printf 'error %s\n' "$out"; fi
-}
 r_openrouter() {
   local out
   out="$(cd "$R" && in_home "$1" OPENROUTER_API_KEY=fixture OPENROUTER_API_BASE=http://127.0.0.1:1/api/v1 \
@@ -116,7 +106,7 @@ r_parity_term() { in_home "$1" python3 -I "$W/py.py" parity-term "$HERE/hermes/a
 build() {
   local d="$2/.config/claude-glm"
   mkdir -p "$2/.config" "$2/.himmel"
-  printf '{"graphify":{"semantic_api_ok":true}}\n' > "$2/.himmel/config.json"
+  printf '{}\n' > "$2/.himmel/config.json"
   case "$1" in
     absent) : ;;
     empty) mkdir -p "$d" ;;
@@ -128,7 +118,7 @@ build() {
   esac
 }
 
-readers="refresh openrouter lane qmd marked enrich parity_file parity_term"
+readers="openrouter lane qmd marked enrich parity_file parity_term"
 if command -v bun >/dev/null 2>&1; then
   readers="$readers telegram"
 else

@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for companion-liveness.sh.
-# No real Codex install: temp state dirs hold fixture state.json files shaped
-# exactly like lib/state.mjs (queued/running jobs with real+dead pids, empty,
-# missing, corrupt). Asserts the exit-code contract: 0 healthy / 1 findings /
-# 2 cannot-read.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

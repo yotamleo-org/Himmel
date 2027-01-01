@@ -29,8 +29,7 @@ export HIMMEL_SUBAGENT_STATE_DIR="$W/state" CLAUDE_CONFIG_DIR="$W/cfg" HANDOVER_
 mkdir -p "$XDG_RUNTIME_DIR"
 STATE="$HIMMEL_SUBAGENT_STATE_DIR"
 POISON="$STATE.poison"
-KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$LS")"
-KMAX="${KMAX:-2.1.341}"
+KMAX="2.1.341"
 
 SID="11111111-2222-3333-4444-555555555555"
 PROJ="$W/cfg/projects/-fake-project"
@@ -40,7 +39,7 @@ REC="$STATE/$SID.jsonl"
 
 reset_session() {
     rm -rf "$W/cfg"; mkdir -p "$SUB"
-    printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","sessionId":"%s","version":"%s"}\n' "$SID" "$KMAX" > "$PARENT"
+    printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","sessionId":"%s","version":"%s","message":{"content":"go"}}\n' "$SID" "$KMAX" > "$PARENT"
 }
 launch() {
     printf '{"agentType":"console-judge","description":"Judge j%s","toolUseId":"%s","requestShape":"%s"}\n' "$1" "$2" "$3" > "$SUB/agent-$1.meta.json"
@@ -49,7 +48,7 @@ launch() {
 child_runs() { printf '{"type":"assistant","timestamp":"%s"}\n' "$2" >> "$SUB/agent-$1.jsonl"; }
 notify() {
     jq -nc --arg v "$KMAX" --arg a "$1" --arg t "$2" --arg ts "$3" --arg s "$SID" '{type:"queue-operation",operation:"enqueue",version:$v,timestamp:$ts,sessionId:$s,
-        content:("<task-notification>\n<task-id>" + $a + "</task-id>\n<tool-use-id>" + $t + "</tool-use-id>\n<status>completed</status>")}' >> "$PARENT"
+        content:("<task-notification>\n<task-id>" + $a + "</task-id>\n<tool-use-id>" + $t + "</tool-use-id>\n<status>completed</status>\n</task-notification>")}' >> "$PARENT"
 }
 fg_result() {
     jq -nc --arg v "$KMAX" --arg t "$1" --arg ts "$2" '{type:"user",version:$v,timestamp:$ts,message:{content:[{type:"tool_result",tool_use_id:$t,content:"done"}]}}' >> "$PARENT"
@@ -272,6 +271,17 @@ rc=0; out=$(wrap "$DOC2" "$TOKEN2" "handed to B" 2>&1) || rc=$?
 check "wrap: resumed foreground child that handed back (RB shape) -> rc 0" "$rc" "0"
 
 HOOK_SRC="$HERE/../../hooks/record-subagent-state.sh"
+cat > "$W/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$W/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$W/lang-probe.sh" LANG_SEEN="$W/lang-seen" \
+        bash "$HOOK_SRC" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$W/lang-seen")|"
+done
+check "14303 record-subagent-state starts with a language" "$lang_seen" 'C|en_US.UTF-8|unset|'
 FIXPROJ="$W/fixproj"
 FIXHOOK="$FIXPROJ/scripts/hooks/record-subagent-state.sh"
 hash_of() {
@@ -382,45 +392,135 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 reset_record; reset_session
-printf '{"type":"assistant","timestamp":"2026-11-28T12:00:01.000Z","version":"2.1.999"}\n' > "$PARENT"
-rc=0; out=$(read_rec 2>&1) || rc=$?
-check "R2: no record, transcript 2.1.999 -> rc 2" "$rc" "2"
-contains "unprobed transcript supplies the close gate's named cause" "$out" "live-subagents-unprobed-version=2.1.999"
-contains "R2: names the unprobed version" "$out" "live-subagents: unknown - session $SID has no subagent record and its transcript is Claude Code 2.1.999, not a version this check was probed on (2.1.295 to $KMAX) - cannot decide"
+printf '{"type":"assistant","timestamp":"2026-11-28T12:00:01.000Z","version":"2.1.999","message":{"content":[]}}\nnot json\n' > "$PARENT"
 DOC3="$ROOT/u/b/HIMMEL-nextleg-2026-11-28C-demo-chief.md"
 printf '# A chief\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - chief up\n' > "$DOC3"
 acq=$(HANDOVER_DIR="$ROOT" bash "$QL" acquire "$DOC3" lsa-test-chief3 2>&1)
 TOKEN3=$(printf '%s\n' "$acq" | sed -n "s/^release-token: \`\(.*\)\`\$/\\1/p")
 rc=0; out=$(wrap "$DOC3" "$TOKEN3" "handed to C" 2>&1) || rc=$?
-check "R2: chief.sh wrap on an unprobed version -> rc 4" "$rc" "4"
+check "R2: chief.sh wrap on a transcript that cannot be decided -> rc 4" "$rc" "4"
 contains "R2: wrap prints the refusal" "$out" "console: wrap refused: cannot prove this session has no live subagents (above) - run it from the console's own session"
-contains "R2: wrap shows the reader's reason" "$out" "not a version this check was probed on"
+contains "R2: wrap shows the reader's reason" "$out" "holds no turn or a line of an unknown form - cannot decide"
 check "R2: refused -> no WRAPPED written" "$(grep -c WRAPPED "$DOC3")" "0"
 rc=0; HANDOVER_DIR="$ROOT" bash "$QL" status "$DOC3" >/dev/null 2>&1 || rc=$?
 check "R2: refused -> lock still held" "$([ "$rc" -ne 0 ] && echo held)" "held"
 
-printf '{"type":"assistant","timestamp":"2026-11-28T12:00:01.000Z"}\n' > "$PARENT"
-rc=0; out=$(read_rec 2>&1) || rc=$?
-check "R2b: no record, transcript names no version -> rc 2" "$rc" "2"
-contains "R2b: says so" "$out" "live-subagents: unknown - session $SID has no subagent record and its transcript names no Claude Code version - cannot decide"
-printf '{"type":"assistant","timestamp":"2026-11-28T12:00:01.000Z","version":"2.1.294"}\n' > "$PARENT"
-rc=0; out=$(read_rec 2>&1) || rc=$?
-check "R2c: transcript 2.1.294, below the probed range -> rc 2" "$rc" "2"
-contains "R2c: names 2.1.294" "$out" "transcript is Claude Code 2.1.294"
-printf '{"type":"user","timestamp":"2026-11-28T12:00:00.000Z","version":"%s"}\n{"type":"assistant","timestamp":"2026-11-28T12:00:01.000Z","version":"2.1.999"}\n' "$KMAX" > "$PARENT"
-rc=0; out=$(read_rec 2>&1) || rc=$?
-check "R2d: one line at KNOWN_MAX and one at 2.1.999 -> rc 2" "$rc" "2"
-printf '{"type":"assistant","timestamp":"2026-11-28T12:00:01.000Z","version":"2.1.40"}\n' > "$PARENT"
-rc=0; out=$(read_rec 2>&1) || rc=$?
-check "R2: 2.1.40 compares numerically (below 2.1.295) -> rc 2" "$rc" "2"
-printf '{"type":"assistant","timestamp":"2026-11-28T12:00:01.000Z","version":"2.1.999"}\n' > "$PARENT"
+reset_session
 reset_record; session_line SessionStart:compact; rec_line open agent:X; rec_line close agent:X '{"why":"stopped"}'
 rc=0; out=$(read_rec 2>&1) || rc=$?
-check "R2e: a record that starts at a compact is incomplete -> fallback -> rc 2" "$rc" "2"
-contains "R2e: the fallback answered" "$out" "has no subagent record"
+check "R2e: a record that starts at a compact is incomplete -> the transcript decides -> rc 0" "$rc" "0"
+contains "R2e: the fallback answered" "$out" "live-subagents-source=fallback"
 reset_record; rec_line open agent:X; rec_line close agent:X '{"why":"stopped"}'
 rc=0; out=$(read_rec 2>&1) || rc=$?
-check "R2f: a record that starts with an open is incomplete -> fallback -> rc 2" "$rc" "2"
+check "R2f: a record that starts with an open is incomplete -> the transcript decides -> rc 0" "$rc" "0"
+contains "R2f: the fallback answered" "$out" "live-subagents-source=fallback"
+
+call() {
+    jq -nc --arg v "$KMAX" --arg t "$1" --arg ts "$2" --arg n "${3:-Agent}" --argjson x "${4:-null}" '{type:"assistant",version:$v,timestamp:$ts,
+        message:{content:[{type:"tool_use",id:$t,name:$n,input:{}}]}} + ($x // {})' >> "$PARENT"
+}
+call_result() {
+    jq -nc --arg v "$KMAX" --arg t "$1" --arg ts "$2" --argjson e "$3" --argjson r "$4" --arg c "${5:-text}" '{type:"user",version:$v,timestamp:$ts,toolUseResult:$r,
+        message:{content:[{type:"tool_result",tool_use_id:$t,is_error:$e,content:$c}]}}' >> "$PARENT"
+}
+undecided() {
+    rc=0; out=$(detect --session "$SID" 2>&1) || rc=$?
+    check "$1 -> rc 2" "$rc" "2"
+    contains "$1: says why" "$out" "$2"
+    not_contains "$1: gives no count" "$out" "live-subagents="
+}
+finished_pair() {
+    reset_session
+    call toolu_B1 2026-12-31T10:00:00.000Z; launch b1 toolu_B1 background 2026-12-31T10:01:00.000Z
+    call_result toolu_B1 2026-12-31T10:00:01.000Z false '{"isAsync":true,"agentId":"b1"}'
+    notify b1 toolu_B1 2026-12-31T10:01:00.010Z
+    call toolu_G1 2026-12-31T10:02:00.000Z; launch g1 toolu_G1 foreground 2026-12-31T10:03:00.000Z
+    call_result toolu_G1 2026-12-31T10:03:00.010Z false '{"status":"completed","agentId":"g1"}'
+}
+reset_record
+for KMAX in 2.1.999 4.0.0 not-a-version; do
+    finished_pair
+    rc=0; out=$(detect --session "$SID" 2>&1) || rc=$?
+    check "version $KMAX, every helper finished -> rc 0" "$rc" "0"
+    contains "version $KMAX, every helper finished -> count 0" "$out" "live-subagents=0"
+    child_runs b1 2026-12-31T10:05:00.000Z
+    rc=0; out=$(detect --session "$SID" 2>&1) || rc=$?
+    check "version $KMAX, one helper runs again -> rc 1" "$rc" "1"
+    contains "version $KMAX, names the running helper" "$out" "LIVE-SUBAGENT b1 console-judge Judge jb1"
+    contains "version $KMAX, counts only the running helper" "$out" "live-subagents=1"
+    rc=0; out=$(wrap "$DOC3" "$TOKEN3" "handed to C" 2>&1) || rc=$?
+    check "version $KMAX, wrap with a running helper -> rc 4" "$rc" "4"
+    check "version $KMAX, wrap refused -> no WRAPPED written" "$(grep -c WRAPPED "$DOC3")" "0"
+done
+KMAX=2.1.999
+finished_pair
+rc=0; out=$(wrap "$DOC3" "$TOKEN3" "handed to C" 2>&1) || rc=$?
+check "newer version, every helper finished: the wrap goes on -> rc 0" "$rc" "0"
+check "newer version, every helper finished: WRAPPED is written" "$(grep -c WRAPPED "$DOC3")" "1"
+
+finished_pair; rm "$SUB/agent-b1.meta.json" "$SUB/agent-b1.jsonl"
+undecided "a started helper has no entry" "the Agent call toolu_B1 of session $SID has no entry"
+finished_pair; rm -r "$SUB"
+undecided "started helpers and no subagents folder" "of session $SID has no entry"
+finished_pair; rm "$SUB/agent-b1.meta.json"; sed -i.bak '/toolu_B1/d' "$PARENT"
+undecided "a helper's transcript without an entry" "agent-b1.jsonl has no registry entry"
+finished_pair; call toolu_Q1 2026-12-31T10:06:00.000Z
+undecided "a start that has no result and no entry yet" "the Agent call toolu_Q1"
+finished_pair; call toolu_Q2 2026-12-31T10:06:00.000Z Helper; call_result toolu_Q2 2026-12-31T10:06:01.000Z false '{"agentId":"q2"}'
+undecided "a start by a tool of another name" "the Agent call toolu_Q2"
+finished_pair; printf '{"agentType":"t","description":"d","toolUseId":"toolu_B1"}\n' > "$SUB/agent-b1.meta.json"
+undecided "an entry without a request shape" "has the unknown request shape '-'"
+finished_pair; printf '{"agentType":"t","description":"d","toolUseId":"toolu_B1","requestShape":"elsewhere"}\n' > "$SUB/agent-b1.meta.json"
+undecided "an entry with an unknown request shape" "has the unknown request shape 'elsewhere'"
+finished_pair; printf '{"agentType":"t","description":"d","requestShape":"background"}\n' > "$SUB/agent-b2.meta.json"
+undecided "an entry that names no call" "names no toolUseId"
+finished_pair; printf '{"type":"assistant"}\n' > "$SUB/agent-b1.jsonl"
+undecided "a helper's transcript that names no time" "names no time"
+finished_pair; printf '["another form"]\n' >> "$PARENT"
+undecided "a session line of another form" "a line of an unknown form"
+finished_pair; printf '{"type":"assistant","timestamp":"2026-12-31T10:06:00.000Z","message":{"content":{"calls":[]}}}\n' >> "$PARENT"
+undecided "an assistant turn of another form" "a line of an unknown form"
+finished_pair; printf '{"timestamp":"2026-12-31T10:06:00.000Z","message":{"content":[]}}\n' >> "$PARENT"
+undecided "a session line without a type" "a line of an unknown form"
+finished_pair; rm "$SUB/agent-b1.jsonl"
+undecided "an entry without the helper's transcript" "has no child transcript"
+reset_session; printf '{"type":"mode","timestamp":"2026-12-31T10:00:00.000Z"}\n' > "$PARENT"
+undecided "a session transcript without a turn" "holds no turn"
+
+finished_pair; call toolu_E1 2026-12-31T10:06:00.000Z; call_result toolu_E1 2026-12-31T10:06:01.000Z true '"Error: refused"'
+rc=0; detect --session "$SID" >/dev/null 2>&1 || rc=$?
+check "a start that ended in an error needs no entry -> rc 0" "$rc" "0"
+finished_pair; call toolu_C1 2026-12-31T09:00:00.000Z Agent '{"forkedFrom":{"sessionId":"99999999-2222-3333-4444-555555555555"}}'
+rc=0; detect --session "$SID" >/dev/null 2>&1 || rc=$?
+check "a start copied from the session this one continues needs no entry -> rc 0" "$rc" "0"
+call_result toolu_C2 2026-12-31T10:06:00.000Z false '{"success":true,"resumedAgentId":"c1"}'
+undecided "a copied helper that this session resumed, without an entry" "the SendMessage call c1"
+finished_pair; send_use toolu_G2 g1 2026-12-31T10:03:59.000Z
+call_result toolu_G2 2026-12-31T10:04:00.000Z false '{"success":true,"message":"Resuming agent g1","resumedAgentId":"g1"}' '{"success":true,"message":"Resuming agent g1","note":"Resumed agent. Its final report follows"}'
+rc=0; out=$(detect --session "$SID" 2>&1) || rc=$?
+check "a resumed foreground helper whose result only quotes the final-report line -> rc 1" "$rc" "1"
+contains "a resumed foreground helper whose result only quotes the final-report line is named" "$out" "LIVE-SUBAGENT g1"
+finished_pair; call_result toolu_B2 2026-12-31T10:04:00.000Z false '{"success":true,"message":"Resuming agent b1","resumedAgentId":"b1"}'
+rc=0; out=$(detect --session "$SID" 2>&1) || rc=$?
+check "a resumed helper that has not written a line yet -> rc 1" "$rc" "1"
+contains "a resumed helper that has not written a line yet is named" "$out" "LIVE-SUBAGENT b1"
+child_runs b1 2026-12-31T10:05:00.000Z; notify b1 toolu_B2 2026-12-31T10:05:00.010Z
+rc=0; detect --session "$SID" >/dev/null 2>&1 || rc=$?
+check "a resumed helper with its entry, finished again -> rc 0" "$rc" "0"
+finished_pair; call toolu_W1 2026-12-31T10:06:00.000Z Workflow; call_result toolu_W1 2026-12-31T10:06:01.000Z false '{"status":"async_launched","taskId":"w1"}'
+undecided "a workflow without its completion notice" "the Workflow call toolu_W1"
+jq -nc '{type:"queue-operation",operation:"enqueue",timestamp:"2026-12-31T10:06:30.000Z",content:"see <tool-use-id>toolu_W1</tool-use-id> <status>completed</status>"}' >> "$PARENT"
+undecided "a workflow whose id is only quoted" "the Workflow call toolu_W1"
+notify w9 toolu_W1 2026-12-31T10:06:40.000Z
+undecided "a workflow notice of another task" "the Workflow call toolu_W1"
+notify w1 toolu_W1 2026-12-31T10:07:00.000Z
+rc=0; detect --session "$SID" >/dev/null 2>&1 || rc=$?
+check "a workflow with its completion notice -> rc 0" "$rc" "0"
+finished_pair; call toolu_W2 2026-12-31T10:06:00.000Z Workflow; notify w2 toolu_W2 2026-12-31T10:06:00.500Z
+call_result toolu_W2 2026-12-31T10:06:01.000Z false '{"status":"async_launched","taskId":"w2"}'
+rc=0; detect --session "$SID" >/dev/null 2>&1 || rc=$?
+check "a workflow whose notice stands before its start result -> rc 0" "$rc" "0"
+KMAX=2.1.341
 
 reset_session; reset_record; make_fixproj
 session_line; rec_line open agent:X '{"v":2}'

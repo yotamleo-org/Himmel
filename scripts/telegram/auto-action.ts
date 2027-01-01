@@ -1,10 +1,4 @@
 // Remote auto-action dispatch for the Telegram bridge (auth model B2).
-// The TRUSTED bridge parses a structured `/arm` command and invokes the privileged
-// action DIRECTLY. The spawned `claude` agent is never in the trust path. This module
-// owns the bridge-side concerns: the closed op allow-list, the per-op enable-list flag,
-// the typed/non-forwarded eligibility guard, rc->message mapping, and the audit line.
-// The privileged resolution + scheduler invocation live in auto-action.sh (it needs the
-// real himmel shell env: .env, handover-path.sh, py-armor).
 import { join } from "node:path";
 import { appendLine } from "./bus";
 import type { Route } from "./router";
@@ -115,7 +109,7 @@ export async function dispatchAutoAction(deps: { runScript: RunScriptFn }, route
   }
   if (BREAK_GLASS_OPS.has(route.op)) {
     const out = (stdout || "").trim().slice(0, 3500);
-    const what = `${route.op}${route.arg !== "-" ? ` ${route.arg}` : ""}${route.time === "bypass" ? " --hook-bypass" : ""}`;
+    const what = `${route.op}${route.arg !== "-" ? ` ${route.arg}` : ""}`;
     return {
       ok: code === 0, rc: code,
       message: code === 0

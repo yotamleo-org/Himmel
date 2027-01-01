@@ -1,3 +1,4 @@
+import { chiefCall } from '../release/chief-thread.js';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -37,12 +38,18 @@ function admissionsLedgerPath(): string {
   return path;
 }
 
+/** A proven chief thread is named by itself; otherwise the console's name, then the account. */
+function actorName(): string {
+  const { thread } = chiefCall();
+  return thread ? `chief-thread ${thread}` : process.env['HIMMEL_CONSOLE_NAME'] || userInfo().username;
+}
+
 export function appendAdmission(row: AdmissionInput): Admission {
   const path = admissionsLedgerPath();
   const admission: Admission = {
     ts: new Date().toISOString(),
     ...row,
-    actor: process.env['HIMMEL_CONSOLE_NAME'] || userInfo().username,
+    actor: actorName(),
   };
   mkdirSync(dirname(path), { recursive: true });
   appendFileSync(path, JSON.stringify(admission) + '\n');

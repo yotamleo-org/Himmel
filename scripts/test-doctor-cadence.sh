@@ -160,7 +160,6 @@ check "crashed doctor leaves the counts file alone" "$before" "$(cat "$STATE/cou
 
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the 3-WARN baseline run"
-mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
 cat > "$STUB_OUT" <<'OUT'
 himmel-doctor — Linux
 
@@ -168,8 +167,8 @@ WARN C15-plugins: 3 plugin(s) enabled beyond the lean floor (context cost at ses
        → trim enabledPlugins to the lean set   # or run /profile
 WARN C23-unlanded: 2 aged unlanded local branch(es) (of 5 unlanded, 121 landed-elsewhere, 32 stale) — work committed but never opened as a PR, sitting past the age threshold
        → bash scripts/unlanded-work.sh   # review, then open PRs or drop
-WARN C33-graph-stale: graph stale: 12 commits behind main / last cadence run 5h ago FAILED
-       → bash scripts/graphify/graph-cadence.sh
+WARN C24-cadence: a cadence row calls a path that does not exist
+       → bash scripts/luna/qmd-cadence.sh arm
 OK   C99-fine: fine
 
 Summary: 0 FAIL  3 WARN  0 INFO
@@ -179,9 +178,7 @@ plain="$(tail -1 "$SENT")"
 case "$plain" in "himmel-doctor: 3 new findings: "*) pass "doctor alert opens with the plain count" ;; *) fail "doctor alert opens with the plain count (got: $plain)" ;; esac
 case "$plain" in *"WARN C23-unlanded: 2 aged unlanded local branch(es)"*) pass "doctor alert carries the check's text" ;; *) fail "doctor alert carries the check's text (got: $plain)" ;; esac
 case "$plain" in *"WARN C15-plugins: 3 plugin(s) enabled beyond the lean floor"*) pass "doctor alert carries every new WARN's text" ;; *) fail "doctor alert carries every new WARN's text (got: $plain)" ;; esac
-case "$plain" in *"Cause: C33-graph-stale follows from the failing graph cadence"*) pass "doctor alert names the knock-on cause" ;; *) fail "doctor alert names the knock-on cause (got: $plain)" ;; esac
 case "$plain" in *". Do: trim enabledPlugins to the lean set. Log: $STATE/last-run.log") pass "doctor alert ends in the next step and the log" ;; *) fail "doctor alert ends in the next step and the log (got: $plain)" ;; esac
-rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
 
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the split baseline run"
@@ -197,38 +194,6 @@ check "a FAIL and a WARN send two lines" 2 "$(sent_n)"
 case "$(grep '^doctor-fail|' "$SENT")" in *"FAIL C1-new: broken"*) pass "the new FAIL goes out as doctor-fail" ;; *) fail "the new FAIL goes out as doctor-fail (got: $(cat "$SENT"))" ;; esac
 case "$(grep '^cadence:himmel-doctor|' "$SENT")" in *"WARN C2-new: iffy"*) pass "the new WARN goes out as cadence:himmel-doctor" ;; *) fail "the new WARN goes out as cadence:himmel-doctor (got: $(cat "$SENT"))" ;; esac
 case "$(grep '^doctor-fail|' "$SENT")" in *"C2-new"*) fail "the FAIL line carries no WARN" ;; *) pass "the FAIL line carries no WARN" ;; esac
-rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
-doctor_out "" "C99-base"; run_cad_ok "the backoff baseline run"
-mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel-backoff.x"
-cat > "$STUB_OUT" <<'OUT'
-himmel-doctor — Linux
-
-WARN C33-graph-stale: graph stale: 12 commits behind main / last cadence run 5h ago
-       → bash scripts/graphify/graph-cadence.sh
-OK   C99-fine: fine
-
-Summary: 0 FAIL  1 WARN  0 INFO
-OUT
-run_cad_ok "the backoff-only run"
-plain="$(tail -1 "$SENT")"
-case "$plain" in *"follows from the failing graph cadence"*) fail "a backoff-only sentinel is not a knock-on cause (got: $plain)" ;; *"WARN C33-graph-stale: graph stale"*"Do: bash scripts/graphify/graph-cadence.sh"*) pass "a backoff-only sentinel is not a knock-on cause" ;; *) fail "a backoff-only sentinel keeps C33's own step (got: $plain)" ;; esac
-rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel-backoff.x"
-rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
-doctor_out "" "C99-base"; run_cad_ok "the knock-on baseline run"
-mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
-cat > "$STUB_OUT" <<'OUT'
-himmel-doctor — Linux
-
-WARN C33-graph-stale: graph stale: 12 commits behind main / last cadence run 5h ago FAILED
-       → bash scripts/graphify/graph-cadence.sh
-OK   C99-fine: fine
-
-Summary: 0 FAIL  1 WARN  0 INFO
-OUT
-run_cad_ok "the knock-on run"
-plain="$(tail -1 "$SENT")"
-case "$plain" in *"Cause: C33-graph-stale follows from the failing graph cadence"*". Do: bash scripts/graphify/graph-cadence.sh. Log: "*) pass "a knock-on C33 alone still gives C33's own step" ;; *) fail "a knock-on C33 alone still gives C33's own step (got: $plain)" ;; esac
-rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
 
 long_out() {
     local i pad
@@ -330,10 +295,31 @@ printf '%s\n' "$*" >> "$JIRA_LOG"
 case "$1" in
     list) cat "$JIRA_LIST_OUT" 2>/dev/null ;;
     create)
+        if [ "${JIRA_CREATE_FAIL:-0}" = 1 ]; then
+            printf 'jira: warning: title is short\n  Ticket title needs detail\nHTTP 403: plain text secret\nError: private body line\n' >&2
+            exit 1
+        fi
+        if [ "${JIRA_CREATE_FAIL:-0}" = 503 ]; then
+            printf 'jira: OUTCOME UNKNOWN: create may have succeeded (HTTP 503: secret plain gateway body)\nError: second body line\n' >&2
+            exit 1
+        fi
+        if [ "${JIRA_CREATE_FAIL:-0}" = plain ]; then
+            printf 'secret plain proxy body\n' >&2
+            exit 1
+        fi
+        if [ "${JIRA_CREATE_FAIL:-0}" = nokey ]; then
+            echo "ok without key"
+            exit 0
+        fi
+        if [ "${JIRA_CREATE_FAIL:-0}" = partial ]; then
+            echo "Created ACME-9002"
+            printf 'jira: PARTIAL: Created ACME-9002 but transition to Backlog failed\n' >&2
+            exit 1
+        fi
         for heading in '## Impact' '## What' '## Why' '## Plan' '## DoD' '## Agent detail'; do
             case "$*" in *"$heading"*) ;; *) exit 1 ;; esac
         done
-        echo "ACME-9001" ;;
+        echo "Created ACME-9001" ;;
 esac
 exit 0
 SH
@@ -346,15 +332,73 @@ run_cad
 check "a first-seen WARN files no ticket" 0 "$(jira_n create)"
 run_cad
 check "the same WARN in a 2nd consecutive run files one ticket" 1 "$(jira_n create)"
+check "ticketed.tsv records the filed ticket key" "$(printf 'C77-stuck\tACME-9001')" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 grep '^create.*C77-stuck' "$JIRA_LOG" >/dev/null && pass "the ticket names the check id" || fail "the ticket names the check id"
 grep -e '--sector Visibility --backlog --proposed-version backlog --why' "$JIRA_LOG" >/dev/null && pass "the ticket is placed in the backlog" || fail "the ticket is placed in the backlog"
 run_cad
 check "a 3rd run does not file a second ticket" 1 "$(jira_n create)"
+check "ticketed.tsv keeps the key across a 3rd run" "$(printf 'C77-stuck\tACME-9001')" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-fail"
+run_cad
+fail_err="$(JIRA_CREATE_FAIL=1 bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
+case "$fail_err" in
+    *"jira create failed for C77-fail: HTTP 403"*) pass "a failed create prints the first HTTP status error past a multiline warning" ;;
+    *) fail "a failed create prints the first HTTP status error past a multiline warning (got: $fail_err)" ;;
+esac
+case "$fail_err" in
+    *"plain text secret"*|*"private body line"*) fail "a failed create leaked multiline HTTP response body: $fail_err" ;;
+    *) pass "a failed create strips multiline plain-text HTTP response body after status code" ;;
+esac
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-503"
+run_cad
+wrap_err="$(JIRA_CREATE_FAIL=503 bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
+case "$wrap_err" in
+    *"jira create failed for C77-503: jira: OUTCOME UNKNOWN: create may have succeeded (HTTP 503"*) pass "a wrapped 503 create error keeps the wrapper and HTTP 503 status" ;;
+    *) fail "a wrapped 503 create error keeps the wrapper and HTTP 503 status (got: $wrap_err)" ;;
+esac
+case "$wrap_err" in
+    *"secret plain gateway body"*|*"second body line"*) fail "a wrapped 503 create error leaked plain-text response body: $wrap_err" ;;
+    *) pass "a wrapped 503 create error strips plain-text response body after HTTP 503" ;;
+esac
+check "control: a failed create without a created key does not record the check in ticketed.tsv" "" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-plain"
+run_cad
+plain_err="$(JIRA_CREATE_FAIL=plain bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
+case "$plain_err" in
+    *"jira create failed for C77-plain: exit 1"*) pass "a failed create without a jira/Error prefix logs only the exit code" ;;
+    *) fail "a failed create without a jira/Error prefix logs only the exit code (got: $plain_err)" ;;
+esac
+case "$plain_err" in
+    *"secret plain proxy body"*) fail "a failed create leaked plain-text response body: $plain_err" ;;
+    *) pass "a failed create does not log raw plain-text response lines" ;;
+esac
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-nokey"
+run_cad
+nokey_err="$(JIRA_CREATE_FAIL=nokey bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
+case "$nokey_err" in
+    *"returned no ticket key for C77-nokey"*) pass "a keyless create prints a warning" ;;
+    *) fail "a keyless create prints a warning (got: $nokey_err)" ;;
+esac
+check "a keyless create does not record a bare check id in ticketed.tsv" "" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-partial"
+run_cad
+partial_err="$(JIRA_CREATE_FAIL=partial bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
+case "$partial_err" in
+    *"PARTIAL: Created ACME-9002"*) pass "a partial create prints the partial failure line" ;;
+    *) fail "a partial create prints the partial failure line (got: $partial_err)" ;;
+esac
+check "a partial create still records the created key in ticketed.tsv" "$(printf 'C77-partial\tACME-9002')" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 rm -rf "$STATE"; : > "$JIRA_LOG"; printf 'ACME-123\tTask\tTo Do\t[doctor] C78-old persists\n' > "$JIRA_LIST_OUT"
 doctor_out "" "C78-old"
 run_cad; run_cad
 check "an existing ticket is not re-filed" 0 "$(jira_n create)"
 grep -q '^comment ACME-123' "$JIRA_LOG" && pass "the existing ticket gets a comment" || fail "the existing ticket gets a comment"
+check "ticketed.tsv records the commented ticket key" "$(printf 'C78-old\tACME-123')" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 export DOCTORCAD_MIRROR_DIR="$W/mirror"
 mkdir -p "$DOCTORCAD_MIRROR_DIR"
 printf '%s\n' '---' 'statusCategory: "In Progress"' '---' '# ACME-123: Existing tool health work' 'C78-old' > "$DOCTORCAD_MIRROR_DIR/ACME-123.md"
@@ -832,6 +876,16 @@ mv "$WT_SH" "$WT_SH.off"
 run_cad_ok "a run whose primary has no worktree.sh"
 check "no worktree.sh: no prune call, the doctor still ran" "doctor" "$(cat "$GC_LOG")"
 rm -f "$WT_SH.off"
+
+gc_reset
+mkdir -p "$P/scripts/state"
+printf 'if (process.argv[3] === "findings") console.log("you\\ta-1\\thimmel-doctor: C16-hooks: broken.");\n' > "$P/scripts/state/himmel-state.mjs"
+: > "$SENT"
+run_cad_ok "a run whose finding is told by its row"
+check "the row is told once, not once more by the old way" 1 "$(sent_n)"
+CADENCE_ALERT_SEND_CMD=false run_cad
+check "a run whose finding reached nobody says so" 1 "$?"
+rm -rf "$P/scripts/state"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "test-doctor-cadence: all passed"; exit 0; fi

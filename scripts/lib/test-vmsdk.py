@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic + live tests for vmsdk (stdlib unittest; run: python scripts/lib/test-vmsdk.py).
-
-Hermetic tests mock `vbox` and the SSH client, so they run on any box. The
-`TestLiveUbuntu` class is guarded by a reachability probe and is skipped (not
-failed) when ubuntu_new is not up on 127.0.0.1:2222.
-"""
 import contextlib
 import hashlib
 import io
@@ -121,7 +115,6 @@ class _FakeStream:
 
 
 class _FakeClient:
-    """Stand-in for paramiko.SSHClient covering exec_command + close."""
     def __init__(self, rc=0, out="", err=""):
         self._rc, self._out, self._err = rc, out, err
         self.closed = False
@@ -570,7 +563,6 @@ class TestClone(unittest.TestCase):
 
     @staticmethod
     def _guest(cmd, **kw):
-        """A fresh guest: dest absent, mktemp yields a private dir, the rest succeeds."""
         if cmd.startswith("test -e"):
             return (1, "")
         return (0, "/tmp/tok.X" if "mktemp" in cmd else "")
@@ -702,10 +694,6 @@ class TestClone(unittest.TestCase):
 
 
 class TestCloneToken(unittest.TestCase):
-    """The clone PAT never rides a guest command line (ps shows argv), the
-    clone error carries no credential, and the two scripts that still named the
-    pre-move slug clone from the current one."""
-
     def setUp(self):
         envp = mock.patch.dict(os.environ,
             {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p",
@@ -715,8 +703,6 @@ class TestCloneToken(unittest.TestCase):
         dp.start(); self.addCleanup(dp.stop)
 
     def _clone(self, env=None, clone_out=None):
-        """Run clone_himmel on a mocked guest; return (run commands, pushed
-        blobs, error text or None)."""
         vm = vmsdk.VM("ubuntu_new")
         cmds, pushed = [], []
         def fake_run(cmd, **kw):
@@ -800,12 +786,12 @@ class TestCloneToken(unittest.TestCase):
 
 
 class TestAfterReportClones(unittest.TestCase):
-    """himmel-ar-<n> resolve from the registered VM's NAT rule; user/pass come from ubuntu_new."""
-
     SHOWVMINFO_AR2 = 'name="himmel-ar-2"\nForwarding(0)="ssh,tcp,127.0.0.1,2233,,22"\n'
 
     def setUp(self):
-        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False)
+        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw",
+                                            "HIMMEL_VM_AR_SOURCE_VM": "",
+                                            "HIMMEL_VM_MODE_CONFIG": "/nonexistent/config.json"}, clear=False)
         envp.start(); self.addCleanup(envp.stop)
         dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
         dp.start(); self.addCleanup(dp.stop)
@@ -823,6 +809,52 @@ class TestAfterReportClones(unittest.TestCase):
         self.assertEqual(vm.os, "ubuntu")
         self.assertEqual(vm.user, "himmel")
         self.assertEqual(vm.password, "pw")
+
+    def _source_registry(self, source):
+        reg = json.loads(vmsdk._REGISTRY.read_text())
+        reg["customsrc"] = {"os": "ubuntu", "ssh_port": 2299,
+                            "user_env": "custom_vm_user", "pass_env": "custom_vm_pass"}
+        env = {"HIMMEL_VM_AR_SOURCE_VM": source, "custom_vm_user": "builder", "custom_vm_pass": "pw2"}
+        for p in (mock.patch.object(vmsdk, "_load_registry", return_value=reg),
+                  mock.patch.dict(os.environ, env, clear=False)):
+            p.start(); self.addCleanup(p.stop)
+
+    def test_ar_clone_takes_the_account_of_its_source_vm(self):
+        self._source_registry("customsrc")
+        vm = self._ar()
+        self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2233))
+
+    def _pool_source_config(self, source):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        cfg = Path(tmp.name) / "config.json"
+        cfg.write_text(json.dumps({"vm": {"pool": {"source": source}}}))
+        p = mock.patch.dict(os.environ, {"HIMMEL_VM_MODE_CONFIG": str(cfg)}, clear=False)
+        p.start(); self.addCleanup(p.stop)
+
+    def test_ar_clone_takes_the_account_of_the_configured_pool_source(self):
+        self._source_registry("")
+        self._pool_source_config("customsrc")
+        vm = self._ar()
+        self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2233))
+        os.environ["HIMMEL_VM_AR_SOURCE_VM"] = "ubuntu_new"
+        self.assertEqual(self._ar().user, "himmel")
+
+    def test_bvl_clone_takes_the_environment_source_not_the_pool_source(self):
+        info = 'name="himmel-bvl-1"\nForwarding(0)="ssh,tcp,127.0.0.1,2244,,22"\n'
+        self._source_registry("")
+        self._pool_source_config("customsrc")
+        with mock.patch.dict(os.environ, {"HIMMEL_VM_BVL_MAX": "2"}, clear=False), \
+             mock.patch.object(vmsdk.vbox, "_info", return_value=info):
+            self.assertEqual(vmsdk.VM("himmel-bvl-1").user, "himmel")
+            os.environ["HIMMEL_VM_AR_SOURCE_VM"] = "customsrc"
+            vm = vmsdk.VM("himmel-bvl-1")
+            self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2244))
+
+    def test_ar_clone_of_an_unregistered_source_vm_is_unknown(self):
+        self._source_registry("nosuchvm")
+        with self.assertRaises(vmsdk.VMError) as cm:
+            self._ar()
+        self.assertIn("unknown VM", str(cm.exception))
 
     def test_ar_clone_beyond_max_is_unknown(self):
         with self.assertRaises(vmsdk.VMError):
@@ -845,10 +877,10 @@ class TestAfterReportClones(unittest.TestCase):
 
 
 class TestBuilderLoopClones(unittest.TestCase):
-    """himmel-bvl-<n> resolve like himmel-ar-<n>, each name with its own maximum."""
-
     def setUp(self):
-        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False)
+        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw",
+                                            "HIMMEL_VM_AR_SOURCE_VM": "",
+                                            "HIMMEL_VM_MODE_CONFIG": "/nonexistent/config.json"}, clear=False)
         envp.start(); self.addCleanup(envp.stop)
         dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
         dp.start(); self.addCleanup(dp.stop)
@@ -895,8 +927,6 @@ class TestBuilderLoopClones(unittest.TestCase):
 
 
 class TestCloneOnExistingCheckout(unittest.TestCase):
-    """clone onto a leftover ~/himmel checkout fetches and checks out the ref."""
-
     def setUp(self):
         envp = mock.patch.dict(os.environ,
             {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p", "himmel_github_token_vm": "TKN"}, clear=False)
@@ -1032,8 +1062,6 @@ _RUNNINGVMS_UP = '"ubuntu_new" {1482f800-d810-43b9-80c9-29baa40b8c52}\n'
 
 
 class TestReadback(unittest.TestCase):
-    """Every state-changing verb reads its own result back."""
-
     def setUp(self):
         import tempfile
         home = tempfile.mkdtemp()
@@ -1149,8 +1177,6 @@ class TestReadback(unittest.TestCase):
 
 @unittest.skipIf(sys.platform == "darwin", "the resolver skips the keyring on Darwin")
 class TestResolveSecrets(unittest.TestCase):
-    """The Python door to himmel-secrets (rows S0-R5, S0-R2)."""
-
     def setUp(self):
         _kreset()
         self.tmp = Path(tempfile.mkdtemp(prefix="vmsdk-s0b."))
@@ -1246,8 +1272,6 @@ class TestResolveSecrets(unittest.TestCase):
 
 
 class TestDeclaredDeps(unittest.TestCase):
-    """A clean checkout can act on the missing-dependency error."""
-
     def test_missing_dotenv_names_the_uv_invocation(self):
         with mock.patch.dict(sys.modules, {"dotenv": None}):
             with self.assertRaises(vmsdk.VMError) as cm:
@@ -1356,7 +1380,6 @@ class TestSyncRepo(unittest.TestCase):
                 return vmsdk.VM("ubuntu_new")
 
     def _captured_argv(self, vm, local_root, **kw):
-        """Run sync_repo with a mocked subprocess.run and return the argv passed to it."""
         calls = []
         def fake_run(argv, **kwargs):
             calls.append(argv)
@@ -1430,11 +1453,6 @@ class TestSyncRepo(unittest.TestCase):
 
 
 class TestKnownHostsReset(unittest.TestCase):
-    """A snapshot restore regenerates the guest host key, so
-    sync_repo trusts a per-VM known_hosts file that restore() resets. Host-key
-    checking stays on (accept-new) and the station's real known_hosts is never
-    named or written."""
-
     def setUp(self):
         import tempfile
         self.home = tempfile.mkdtemp()
@@ -1547,9 +1565,6 @@ class TestKnownHostsReset(unittest.TestCase):
 
 
 class TestSecretBoundary(unittest.TestCase):
-    """The host->guest copy must exclude the secret set and the
-    guest must be asserted clean; a snapshot of an unverified guest is refused."""
-
     def setUp(self):
         import tempfile
         home = tempfile.mkdtemp()
@@ -1610,9 +1625,6 @@ class TestSecretBoundary(unittest.TestCase):
     _STAGING = ("/tmp/himmel-symmetry-vm", "/tmp/himmel-luna-upgrade-vm")
 
     def _snapshot_with(self, present=(), hits=None, tmp_errors=True):
-        """Run vm.snapshot against a fake guest. `present`: staging dirs that
-        exist; `hits`: {root: find output}; `tmp_errors`: a bare /tmp scan fails
-        like find on root-owned 0700 dirs (systemd-private-*)."""
         vm = self._vm()
         cmds = []
         hits = hits or {}
@@ -1679,7 +1691,6 @@ class TestSecretBoundary(unittest.TestCase):
         snap.assert_not_called()
 
     def _audit(self, hits=None):
-        """Run audit_base against a stubbed guest; returns (restore, down, exc)."""
         vm = self._vm()
         hits = hits or {}
         def fake_run(cmd, *a, **k):
@@ -1952,9 +1963,6 @@ class TestSecretBoundary(unittest.TestCase):
 
 
 class TestScanCommandLocally(unittest.TestCase):
-    """Run the generated scan command under a local
-    `sh` against throwaway fixtures (never a VM)."""
-
     def setUp(self):
         import tempfile
         self.tmp = Path(tempfile.mkdtemp(prefix="test-vmsdk-scan."))
@@ -2021,7 +2029,6 @@ class TestInstallPlugin(unittest.TestCase):
                 return vmsdk.VM("ubuntu_new")
 
     def _make_fake_run(self, side_effects):
-        """Return a fake run() that pops responses from side_effects by command prefix."""
         calls = []
         def fake_run(cmd, **kw):
             calls.append(cmd)
@@ -2133,11 +2140,6 @@ class TestDriveClaude(unittest.TestCase):
                 return vmsdk.VM("ubuntu_new")
 
     def _make_fake_run(self, responses):
-        """Return (fake_run, calls_list).
-
-        responses: list of (substring, (rc, out)) pairs checked in order.
-        Falls back to (0, "") for unmatched commands.
-        """
         calls = []
         def fake_run(cmd, **kw):
             calls.append(cmd)
@@ -2265,7 +2267,6 @@ class TestPushFile(unittest.TestCase):
                 return vmsdk.VM("ubuntu_new")
 
     class _FakeSFTP:
-        """Records putfo/posix_rename calls; can be told to raise mid-upload."""
         def __init__(self, putfo_exc=None):
             self.putfo_calls = []
             self.rename_calls = []
@@ -2402,7 +2403,6 @@ class TestTriggerClaude(unittest.TestCase):
                 return vmsdk.VM("ubuntu_new")
 
     def _expected_remote(self, local, inbox="~/handover-inbox"):
-        """Mirror trigger_claude's immutable collision-resistant inbox naming."""
         import hashlib
         src = Path(local).resolve()
         tag = hashlib.sha1(str(src).encode()).hexdigest()[:8]
@@ -2557,10 +2557,6 @@ _GE_FIXTURE = (Path(__file__).resolve().parents[1] / "vm" / "fixtures" / "guest-
 
 
 class TestGuestExec(unittest.TestCase):
-    """guest_exec: run a command in a himmel test VM only after proving the
-    target is one (ubuntu guest, running, loopback NAT rule to guest port 22 on
-    the registry port), and log every command, refused ones included."""
-
     def setUp(self):
         import tempfile
         self.tmp = tempfile.mkdtemp()
@@ -2908,10 +2904,6 @@ class TestLiveTestMarker(unittest.TestCase):
 
 
 class TestGuestUsage(unittest.TestCase):
-    """guest_usage_percent: the guest account's usage percentage
-    from the usage cache the guest's own statusline writes, or "unknown" when the
-    guest does not expose a fresh one. Never a guess, never a credential file."""
-
     def setUp(self):
         env = mock.patch.dict(os.environ, {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p"}, clear=False)
         env.start()
@@ -3296,7 +3288,6 @@ class TestTartVM(unittest.TestCase):
         return paramiko.RSAKey.generate(2048), paramiko.RSAKey.generate(2048)
 
     def _connect_with(self, key, vm=None):
-        """Drive TartVM.ssh() with a fake paramiko client presenting `key` as the host key."""
         import paramiko
 
         class _FakeClient:

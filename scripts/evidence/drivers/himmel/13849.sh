@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/handover/chief-kit/tick.sh::flock -w 300 -E 75
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 # not-shown: a real next-dispatchable.sh (a stand-in that sleeps two seconds takes its place), the systemd unit that kills a detached scan (https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html), and a run on the station
 
 body="$(cat <<'BODY'

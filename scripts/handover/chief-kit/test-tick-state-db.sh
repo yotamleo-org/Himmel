@@ -130,8 +130,12 @@ settled() {
 
 wrapper_gone() { ! "$REAL_PGREP" -f "_ $DB " >/dev/null 2>&1; }
 drained() { sleep 0.7; wait_for 60 settled; }
-walltime() { local a b; read -r a b < "$1.times"; awk -v a="$a" -v b="$b" 'BEGIN { printf "%.3f", b - a }'; }
-within_by() { awk -v x="$1" -v y="$2" -v m="$3" 'BEGIN { print (x <= y + m) ? 1 : 0 }'; }
+hook_elapsed_ok() {
+    local start end
+    read -r _ _ start < "$1.mark" || return 1
+    read -r _ end < "$1.times" || return 1
+    awk -v start="$start" -v end="$end" 'BEGIN { exit !(end >= start && end - start <= 3.5) }'
+}
 streams_final_equal() {
     local pre="$1" s1 s2
     [ -f "$pre.mark" ] || return 1
@@ -191,18 +195,18 @@ if want_row TK2; then
     : > "$GHLOG"
     rm -rf "$DB"
     run_case ref marker
-    ref_rc="$(cat "$W/tk2-ref.rc")"; ref_wall="$(walltime "$W/tk2-ref")"
+    ref_rc="$(cat "$W/tk2-ref.rc")"
     ok 'TK2 no DB: no state root is created' "$([ ! -e "$DB" ] && echo 1 || echo 0)"
     run_case refnonode marker "$W/nonode:$W/bin"
-    refnn_rc="$(cat "$W/tk2-refnonode.rc")"; refnn_wall="$(walltime "$W/tk2-refnonode")"
+    refnn_rc="$(cat "$W/tk2-refnonode.rc")"
     check_case() {
         local n="$1"
         ok "TK2 $n: the hook ran and both streams were final at its first action" "$(streams_final_equal "$W/tk2-$n" && echo 1 || echo 0)"
         same "TK2 $n: exit status equals the no-DB run" "$(cat "$W/tk2-$n.rc")" "$2"
-        ok "TK2 $n: wall time is at most 3.5 s over the no-DB run" "$(within_by "$(walltime "$W/tk2-$n")" "$3" 3.5)"
+        hook_elapsed_ok "$W/tk2-$n" && pass "TK2 $n: exit within 3.5 s of hook entry" || fail "TK2 $n: hook exceeded 3.5 s or did not start"
     }
     fresh_db
-    run_case enabled marker; check_case enabled "$ref_rc" "$ref_wall"
+    run_case enabled marker; check_case enabled "$ref_rc"
     drained
     fresh_db
     holder_ready="$W/holder.ready"; rm -f "$holder_ready"
@@ -215,19 +219,19 @@ setTimeout(() => {}, 25000);' &
     holder=$!
     wait_for 10 test -f "$holder_ready"
     ok 'TK2 locked: the lock holder holds the write lock before the tick runs' "$([ -f "$holder_ready" ] && echo 1 || echo 0)"  # vacuous-path-ok: the holder writes the marker only after BEGIN IMMEDIATE
-    run_case locked marker; check_case locked "$ref_rc" "$ref_wall"
+    run_case locked marker; check_case locked "$ref_rc"
     kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
     drained
     fresh_db
-    run_case sleep10 sleep10; check_case sleep10 "$ref_rc" "$ref_wall"
-    run_case exit1 exit1; check_case exit1 "$ref_rc" "$ref_wall"
-    run_case nonode marker "$W/nonode:$W/bin"; check_case nonode "$refnn_rc" "$refnn_wall"
+    run_case sleep10 sleep10; check_case sleep10 "$ref_rc"
+    run_case exit1 exit1; check_case exit1 "$ref_rc"
+    run_case nonode marker "$W/nonode:$W/bin"; check_case nonode "$refnn_rc"
     drained
     fresh_db
     st disable >/dev/null 2>&1
     before="$(ls "$DB/spool" | tr '\n' ' ')|$(q 'SELECT count(*) FROM events')|$(q 'SELECT count(*) FROM ingest_runs')|$(q 'SELECT count(*) FROM ingest_obs')"
-    run_case disabled marker; check_case disabled "$ref_rc" "$ref_wall"
-    sleep 1
+    run_case disabled marker; check_case disabled "$ref_rc"
+    wait_for 10 wrapper_gone || fail 'TK2 disabled wrapper did not exit'
     after="$(ls "$DB/spool" | tr '\n' ' ')|$(q 'SELECT count(*) FROM events')|$(q 'SELECT count(*) FROM ingest_runs')|$(q 'SELECT count(*) FROM ingest_obs')"
     same 'TK2 disabled: spool listing, events, ingest_runs and ingest_obs are unchanged' "$after" "$before"
     st enable >/dev/null 2>&1
@@ -678,11 +682,40 @@ POOL
             pi_lk="$pi_out/.lock"; [ -d "$pi_lk" ] || pi_lk="$pi_out/.launch"
             if [ "$(pi_age "$pi_lk")" -ge 3600 ]; then plan_index_summary=FAIL:lock-stuck; else plan_index_summary=REFRESHING; fi
 POOL
+    cat > "$SCR/tk8-pool19.new" <<'POOL'
+        if grep -q '^pool-stale=' < <(printf '%s\n' "$out") && ! grep -q '^pool-stale=skip$' < <(printf '%s\n' "$out"); then
+POOL
+    cat > "$SCR/tk8-pool19.old" <<'POOL'
+        if printf '%s\n' "$out" | grep -q '^pool-stale=' && ! printf '%s\n' "$out" | grep -q '^pool-stale=skip$'; then
+POOL
+    cat > "$SCR/tk8-pool20.new" <<'POOL'
+    if grep -q '^vmismatch=[0-9][0-9]*$' < <(printf '%s\n' "$vm_out") && ! grep -q "$(printf '\tUNKNOWN$')" < <(printf '%s\n' "$vm_out"); then
+POOL
+    cat > "$SCR/tk8-pool20.old" <<'POOL'
+    if printf '%s\n' "$vm_out" | grep -q '^vmismatch=[0-9][0-9]*$' && ! printf '%s\n' "$vm_out" | grep -q "$(printf '\tUNKNOWN$')"; then
+POOL
+    cat > "$SCR/tk8-pool21.new" <<'POOL'
+    elif grep -q 'is not frozen' < <(printf '%s\n' "$lk_out"); then
+POOL
+    cat > "$SCR/tk8-pool21.old" <<'POOL'
+    elif printf '%s\n' "$lk_out" | grep -q 'is not frozen'; then
+POOL
+    cat > "$SCR/tk8-pool22.new" <<'POOL'
+        grep -q '^ALERT' < <(printf '%s\n' "$rm_out") && rm_alert=",ALERT"
+        grep -q '^PARTIAL' < <(printf '%s\n' "$rm_out") && rm_alert="$rm_alert,partial"
+POOL
+    cat > "$SCR/tk8-pool22.old" <<'POOL'
+        printf '%s\n' "$rm_out" | grep -q '^ALERT' && rm_alert=",ALERT"
+        printf '%s\n' "$rm_out" | grep -q '^PARTIAL' && rm_alert="$rm_alert,partial"
+POOL
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
+for n in map(str, range(19, 23)):
+    new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
@@ -711,7 +744,7 @@ tk8_armref_caught() {
     if cmp -s "$SUT" "$1" || [ "$(tk8_armref_sum "$1" "$SCR/tk8-armref-m")" = "$TK8_ARMREF_PIN" ]; then echo 0; else echo 1; fi
 }
 tk8_diff() {
-    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
+    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' -e 's/^\( *[a-z_]*="\$(\)worker_status_lines "\$leg_doc" 2>\/dev\/null | \(.*\) | tail -n 1)"/\1\2 "$leg_doc" 2>\/dev\/null | tail -n 1)"/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
@@ -794,6 +827,10 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
         sed 's/reason\.startswith("stackable on ")/reason.startswith("stacked on ")/' "$SUT" > "$SCR/tk8-mut-holder.sh"
         same 'TK8 another edit on the holder line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-holder.sh" | grep -c '^@@')" 3
+        sed '/^ *ready_line=/s/READY/LIVE/' "$SUT" > "$SCR/tk8-mut-scan.sh"
+        same 'TK8 another edit on a scoped worker scan is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-scan.sh" | grep -c '^@@')" 3
+        sed "s/grep -q 'is not frozen' </grep -q 'not frozen' </" "$SUT" > "$SCR/tk8-mut-pipe.sh"
+        same 'TK8 another edit on a line that no longer reads through a pipe is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pipe.sh" | grep -c '^@@')" 3
     else
         skip "TK8 base commit $BASE_SHA is absent from this clone"
     fi
@@ -846,8 +883,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/handover/chief-kit/gen-judge-brief\.py$' -e '^scripts/handover/chief-kit/test-line-pass\.sh$' -e '^scripts/handover/chief-kit/test-write-verdict\.sh$' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/status-way\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the suite of the paper writer, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list and its path table, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, the Status page reader of who noted a step (status-way.ts), himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite and the merge suite that builds an imported list aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/handover/chief-kit/gen-judge-brief\.py$' -e '^scripts/handover/chief-kit/test-line-pass\.sh$' -e '^scripts/handover/chief-kit/test-write-verdict\.sh$' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/status-way\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' -e '^scripts/handover/chief-kit/status-drift\.sh$' -e '^scripts/handover/chief-kit/test-status-drift\.sh$' -e '^scripts/luna/cadence-alert\.sh$' -e '^scripts/config-ui/tests/status-alerts\.test\.ts$' -e '^scripts/test-doctor-cadence\.sh$' -e '^scripts/handover/chief-kit/test-branch-owners\.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the suite of the paper writer, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list and its path table, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, the Status page reader of who noted a step (status-way.ts), himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite, the merge suite that builds an imported list, the drift report with its suite, and the failure sink that keeps alerts as rows, with the tests of their place on the page and of the daily doctor run, and the suite of the branch owners, aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi
@@ -1246,25 +1283,29 @@ if want_row TK12; then
     mkrel
     for i in $(seq 0 97); do : > "$DB/spool/skip.$i"; done
     ( umask 077; : > "$DB/drain.lock" )
-    flock "$DB/drain.lock" sleep 25 &
+    rm -f "$W/dgate.held"
+    flock "$DB/drain.lock" bash -c ': > "$1"; exec sleep 25' _ "$W/dgate.held" &
     dl=$!
-    sleep 0.2
+    wait_for 10 test -e "$W/dgate.held" || fail 'TK12 the drain lock was never taken'
     rm -f "$DB/test-release/after-lease"
     HIMMEL_STATE_TEST_PAUSE=after-lease st ingest >/dev/null 2>&1 &
     ing=$!
-    sleep 1
-    for i in 1 2 3 4 5; do obs_run >/dev/null 2>&1 & done
-    wait $(jobs -p | grep -v -e "^$dl$" -e "^$ing$") 2>/dev/null
-    sleep 1
+    wait_for 10 test -e "$DB/test-release/after-lease.paused" || fail 'TK12 the ingest never took the lease'
+    tk12_skips_ready() { [ "$(spool_n '^skip\.[0-9]+$')" -ge "$1" ] && wrapper_gone; }
+    tk12_launch() {
+        local i pids=()
+        for i in 1 2 3 4 5; do obs_run >/dev/null 2>&1 & pids+=("$!"); done
+        wait "${pids[@]}" 2>/dev/null
+        wait_for 10 tk12_skips_ready "$1" || fail 'TK12 the wrappers did not finish writing skips'
+    }
+    tk12_launch 100
     same 'TK12 five wrappers whose launches all exit 75 race: exactly 100 skip files exist' "$(spool_n '^skip\.[0-9]+$')" 100
     : > "$DB/test-release/after-lease"
     wait "$ing" 2>/dev/null
     rm -f "$DB/test-release/after-lease"
     same 'TK12 on release the run imported and deleted the skip files it listed' "$(spool_n '^skip\.[0-9]+$')" 0
     same 'TK12 skips counts each once' "$(q "SELECT skips FROM ingest_runs ORDER BY started DESC LIMIT 1")" 100
-    for i in 1 2 3 4 5; do obs_run >/dev/null 2>&1 & done
-    wait $(jobs -p | grep -v -e "^$dl$") 2>/dev/null
-    sleep 1
+    tk12_launch 1
     ok 'TK12 the slots refill, at most 100' "$([ "$(spool_n '^skip\.[0-9]+$')" -le 100 ] && [ "$(spool_n '^skip\.[0-9]+$')" -ge 1 ] && echo 1 || echo 0)"
     kill_tree "$dl"
     drained
@@ -1322,37 +1363,39 @@ if want_row TK11; then
     fresh_db
     export TICK_DEADLINE_SEC=90
     run_tick "$W/tk11-cal"
+    read -r cal_start cal_end < "$W/tk11-cal.times"
+    ok "TK11 the real tick exits before the calibration deadline" "$([ $(( $(ms_of "$cal_end") - $(ms_of "$cal_start") )) -lt $((TICK_DEADLINE_SEC * 1000)) ] && echo 1 || echo 0)"
     e0="$(sed -n 's/.*--tick-elapsed \([0-9]*\).*/\1/p' "$W/tk11-cal.mark.args")"
     ok 'TK11 the calibration run reached the hook' "$([ -n "$e0" ] && echo 1 || echo 0)"
     sweep() {
-        local lbl="$1" ph="$2" d ran_n=0 absent_n=0 left_ok=1 tstart e hook_ms t1_ms
-        for d in 5 6 7 8 9 10 11 12 13 14; do
-            [ "$d" -le 8 ] || [ "$ran_n" -eq 0 ] || break
+        local lbl="$1" elapsed="$2" d ran_n=0 absent_n=0 left_ok=1 e hook_ms t1_ms
+        for d in 5 6 7 8; do
             rm -f "$W/tk11-$lbl-$d.mark" "$W/tk11-$lbl-$d.mark.args"
             export TICK_DEADLINE_SEC="$d"
-            [ -z "$ph" ] || phase_wait "$ph"
-            tstart="$(nowms)"
-            run_tick "$W/tk11-$lbl-$d"
+            TK_SCRIPT="$SUT" TK_ELAPSED="$elapsed" BASH_ENV="$W/tk11-clock" run_tick "$W/tk11-$lbl-$d"
             if [ -f "$W/tk11-$lbl-$d.mark" ]; then
                 ran_n=$((ran_n + 1))
                 e="$(sed -n 's/.*--tick-elapsed \([0-9]*\).*/\1/p' "$W/tk11-$lbl-$d.mark.args")"
+                same "TK11 $lbl D=$d: the fixed clock reached the hook" "$e" "$elapsed"
                 [ $((d - e)) -ge 5 ] || left_ok=0
                 hook_ms="$(hook_started_ms "$W/tk11-$lbl-$d")"
                 read -r _ t1 < "$W/tk11-$lbl-$d.times"; t1_ms="$(ms_of "$t1")"
                 ok "TK11 $lbl D=$d: from hook entry to the tick's exit is at most 3.5 s (with the TERM-deaf child killed by its 1 s grace)" "$([ $((t1_ms - hook_ms)) -le 3500 ] && echo 1 || echo 0)"
-                ok "TK11 $lbl D=$d: the tick exits before the real deadline" "$([ "$t1_ms" -lt $((tstart + d * 1000)) ] && echo 1 || echo 0)"
+                ok "TK11 $lbl D=$d: the tick exits before its deadline" "$([ "$((t1_ms - hook_ms))" -lt $(((d - elapsed) * 1000)) ] && echo 1 || echo 0)"
                 ok "TK11 $lbl D=$d: the streams were final at hook entry" "$(streams_final_equal "$W/tk11-$lbl-$d" && echo 1 || echo 0)"
             else
                 absent_n=$((absent_n + 1))
             fi
             same "TK11 $lbl D=$d: exit status equals the no-DB run" "$(cat "$W/tk11-$lbl-$d.rc")" "$ref_rc"
         done
+        same "TK11 $lbl: only deadlines with at least 5 s left run" "$absent_n:$ran_n" "$elapsed:$((4 - elapsed))"
         ok "TK11 $lbl: whenever the hook ran, at least 5 s of the deadline remained" "$([ "$left_ok" = 1 ] && echo 1 || echo 0)"
         ok "TK11 $lbl: with less than 5 s left the hook did not run (some deadline in the sweep skipped it)" "$([ "$absent_n" -ge 1 ] && echo 1 || echo 0)"
         ok "TK11 $lbl: some deadline in the sweep ran the hook" "$([ "$ran_n" -ge 1 ] && echo 1 || echo 0)"
     }
-    sweep plain ''
-    sweep adverse 95
+    printf '%s\n' 'if [ "$0" = "$TK_SCRIPT" ]; then unset SECONDS; SECONDS="$TK_ELAPSED"; fi' > "$W/tk11-clock"
+    sweep fixed 2
+    sweep adverse 3
     unset STUB_PR_SLEEP TICK_DEADLINE_SEC
     set_observe real
     drained

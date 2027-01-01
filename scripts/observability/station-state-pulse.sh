@@ -15,7 +15,9 @@ TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
 RETRY_HELD_SECONDS=2700
-STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list"
+STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list unsigned_designs ticket_drift"
+DAILY_DIR="$STATE_DIR/daily"
+RUN_LIMIT="${PULSE_RUN_LIMIT:-2950}"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
 # shellcheck source=../lib/state-health.sh
@@ -28,6 +30,8 @@ PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 . "$HERE/../lib/crontab-locked-rmw.sh" || exit 2
 # shellcheck source=../lib/canon-path.sh
 . "$HERE/../lib/canon-path.sh" || exit 2
+# shellcheck source=../cadence-cron.sh
+. "$HERE/../cadence-cron.sh" || exit 2
 
 SELF_ROOT="$(canon_path "$HERE/../..")" || exit 2
 
@@ -118,7 +122,7 @@ step_node() {
 }
 
 healable_count() {
-    case "$1" in BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$' ;; *) echo 0 ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
+    case "$1" in BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork)$' ;; *) echo 0 ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
 }
 
 heal_setting() {
@@ -186,7 +190,7 @@ step_station() {
     local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind heal held=0 tried=0
     local chief="${bucket:+$bucket/$stem}"
     statefile="$STATION_STATE"
-    sync=(bash "$repo/scripts/handover/chief-kit/station-sync.sh")
+    sync=(bash "$repo/scripts/handover/station-sync.sh")
     [ -z "${PULSE_SYNC:-}" ] || sync=("$PULSE_SYNC")
     "$TO" 120 "${PULSE_GIT:-git}" -C "$repo" fetch -q origin main </dev/null >>"$LOG" 2>&1; rc=$?
     if [ "$rc" -ne 0 ]; then step_done station_sync "$rc" "git fetch origin main failed"; return 0; fi
@@ -282,8 +286,8 @@ step_spool() {
         "$(canon_path "$root")"/*) ;;
         *) step_done owe_spool 1 "the chief folder $bucket is not inside the handover folder $root"; return 0 ;;
     esac
-    out="$(printf '[]' | PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date +%s)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
-        --spool "$STATE_DIR/owe-spool.jsonl" --project "$key" --chief "$stem" --handover-root "$root" --repo "$repo" 2>&1)"; rc=$?
+    out="$(PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date +%s)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
+        --spool "$STATE_DIR/owe-spool.jsonl" --project "$key" --chief "$stem" --handover-root "$root" --repo "$repo" 2>&1 <<<"[]")"; rc=$?
     if [ "$rc" -ne 0 ]; then
         printf '== %s owe_spool owed-events rc=%s\n%s\n' "$(date -u +%FT%TZ)" "$rc" "$(printf '%s' "$out" | tail -n 40)" >> "$LOG" 2>/dev/null
         step_done owe_spool "$rc" "owed-events: $(printf '%s' "$out" | tail -n 3)"
@@ -378,7 +382,7 @@ step_usage() {
 
 step_chief_load() {
     local repo="$1" bucket="$2" cl
-    cl=(bash "$repo/scripts/handover/chief-kit/chief-load-row.sh")
+    cl=(bash "$repo/scripts/handover/chief-load-row.sh")
     [ -z "${PULSE_CHIEF_LOAD:-}" ] || cl=("$PULSE_CHIEF_LOAD")
     if [ -z "$bucket" ]; then
         bucket="$STATE_DIR/chief-load"
@@ -406,9 +410,149 @@ step_board() {
 
 step_branch_list() {
     local repo="$1" list
-    list=(python3 "$repo/scripts/handover/chief-kit/branch-owners.py")
+    list=(python3 "$repo/scripts/handover/branch-owners.py")
     [ -z "${PULSE_BRANCHES:-}" ] || list=("$PULSE_BRANCHES")
     step_run branch_list 60 "${list[@]}" collect --background --repo "$repo"
+}
+
+jira_copy_dir() { (. "$HERE/../lib/jira-project.sh" && cd "$1" && jira_mirror_dir 2>/dev/null); }
+
+jira_copy_age() {
+    local dir at
+    dir="$(jira_copy_dir "$1")"
+    at="$(jq -r '.lastSync | sub("\\.[0-9]+"; "") | fromdateiso8601' "$dir/.cursor.json" 2>/dev/null)"
+    case "$at" in ''|*[!0-9]*) echo "Jira copy: age unknown" ;; *) echo "Jira copy: $((($(date +%s) - at) / 3600)) h old" ;; esac
+}
+
+daily_due() { DAILY_DAY="$(date -u +%F)"; [ "$(cat "$DAILY_DIR/$1.day" 2>/dev/null)" != "$DAILY_DAY" ]; }
+
+daily_unknown() {
+    printf '== %s %s unknown: %s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG" 2>/dev/null
+    step_done "$1" 3 "unknown: $2"
+    FAILED="$FAILED unknown"
+}
+
+daily_fits() {
+    [ $((SECONDS + $2)) -gt "$RUN_LIMIT" ] || return 0
+    daily_unknown "$1" "too little time is left in this run"
+    return 1
+}
+
+daily_spend() {
+    { mkdir -p "$DAILY_DIR" && printf '%s\n' "$DAILY_DAY" | atomic_write "$DAILY_DIR/$1.day"; } || FAILED="${FAILED:+$FAILED; }$1 day-unwritable"
+}
+
+daily_close() {
+    step_done "$1" 0 "$2"
+    daily_spend "$1"
+}
+
+daily_clean() {
+    if [ -e "$DAILY_DIR/$1.txt" ]; then
+        { "$TO" 30 bash "$ALERT" clear "$1" >/dev/null && rm -f "$DAILY_DIR/$1.txt"; } \
+            || { step_done "$1" 1 "the old result could not be taken away"; return 0; }
+    fi
+    daily_close "$1" "ok, $2"
+}
+
+daily_finding() {
+    local id="$1" owner="$2" what="$3" age="$4" rows="$5" names="$6" file="$DAILY_DIR/$1.txt" day="$DAILY_DAY"
+    { mkdir -p "$DAILY_DIR" && printf '%s: %s\nowner: %s\n%s\n\n%s\n' "$day" "$what" "$owner" "$age" "$rows" | atomic_write "$file"; } \
+        || { step_done "$id" 1 "cannot write $file"; return 0; }
+    CADENCE_ALERT_KIND=cadence:station-pulse CADENCE_ALERT_EACH=1 CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 "$TO" 30 bash "$ALERT" fail "$id" "$what on $day" "$file" "$names" "$owner: act on the list ($age)" \
+        || { step_done "$id" 1 "the finding was not delivered"; return 0; }
+    daily_close "$id" "$what, owner: $owner, $age"
+}
+
+step_ticket_drift() {
+    local repo="$1" id=ticket_drift secs=60 out rc age drift why=""
+    drift=(bash "$repo/scripts/handover/chief-kit/ticket-work-check.sh" --repo "$repo")
+    [ -z "${PULSE_DRIFT:-}" ] || drift=("$PULSE_DRIFT")
+    daily_due "$id" || return 0
+    if [ -z "${PULSE_DRIFT:-}" ]; then
+        [ -f "${T3_USERDATA:-${T3CODE_HOME:-${HOME:-}/.t3}/userdata}/statev2.sqlite" ] || why=no-t3-store
+        [ -f "$(jira_copy_dir "$repo")/.cursor.json" ] || why=no-copy
+    fi
+    if [ -n "$why" ]; then state_health_skip "$HEALTH_DIR" "$id" "" "$why" || FAILED="${FAILED:+$FAILED; }$id skip-unwritable"; return 0; fi
+    daily_fits "$id" "$secs" || return 0
+    out="$("$TO" "$secs" "${drift[@]}" 2>>"$LOG" </dev/null)"; rc=$?
+    age="$(jira_copy_age "$repo")"
+    if [ "$rc" -eq 0 ] && [ -z "$out" ]; then daily_clean "$id" "$age"; return 0; fi
+    if [ "$rc" -ne 1 ] || [ -z "$out" ]; then daily_unknown "$id" "the ticket check did not finish, rc=$rc"; daily_spend "$id"; return 0; fi
+    daily_finding "$id" "ticket list owner" "ticket states to correct: $(printf '%s\n' "$out" | grep -c .)" "$age" "$out" \
+        "$(printf '%s\n' "$out" | awk 'NR <= 5 { printf "%s%s %s", (NR > 1 ? ", " : ""), $2, $1 } END { if (NR > 5) printf " and %d more", NR - 5 }')"
+}
+
+# shellcheck disable=SC2016
+UNSIGNED_PLAN='
+($rows | split("\n") | map(select(startswith("{")) | fromjson? | objects)) as $r
+| (["C119-unsigned-ready", "C120-build-unsigned"] | map(. as $c
+    | (if $fail != "" then [] else [$r[] | select(.id == $c)] end) as $mine
+    | [$mine[] | select(.sev == "WARN" or .sev == "FAIL") | .msg] as $warn
+    | [$mine[] | select(.sev == "INFO") | .msg] as $info
+    | any($warn[]; contains("(spec-check NO-SPEC)") | not) as $odd
+    | [$warn[] | select(contains("(spec-check NO-SPEC)")) | sub("^.*\\(spec-check NO-SPEC\\)[^:]*: "; "") | split("; ")[]] as $all
+    | ([$all[] | capture("^\\+(?<n>[0-9]+) more$").n | tonumber] | add // 0) as $more
+    | {c: $c, items: [$all[] | select(test("^\\+[0-9]+ more$") | not)], more: $more, rows: ($mine != []),
+       unread: (if $fail != "" then $fail elif $mine == [] then "no \($c) row" elif $odd then "a row in an unknown shape" else $info | join("; ") end),
+       keep: ($mine == [] or $odd or $more > 0 or any($info[]; contains("name no valid ticket key") | not))}
+  )) as $checks
+| ($old.threads[$tid] // {}) as $mine
+| [$checks[] | . as $k | ($mine[$k.c] // {}) as $o
+    | {c: .c, new: (.items - ($o.items // [])), over: ([.more - ($o.more // 0), 0] | max),
+       unread: (if .unread != "" and .unread != ($o.unread // "") then .unread else "" end)}] as $say
+| ([$say[] | (.new | length) + .over] | add) as $n
+| ([$say[] | .c as $c
+      | (.new[] | (capture("^(?<k>[^ ]+) \\((?<d>.*)\\)$") // {k: ., d: ""}) | if $c == "C120-build-unsigned" then "\(.k): in phase:build with no sign record" else "\(.k): \(.d)" end),
+        (if .over > 0 then "\(.over) more the doctor does not name (\($c))" else empty end)]) as $lines
+| [$say[] | select(.unread != "") | "Unsigned work could not be read (\(.c)): \(.unread)"] as $unread
+| def pruned: . as $t | reduce $checks[] as $k ({}; ($t[$k.c] // {}) as $o | .[$k.c] = {
+      items: (($o.items // []) as $i | if $k.keep then $i else $i - ($i - $k.items) end),
+      more: (if $k.rows then [$o.more // 0, $k.more] | min else $o.more // 0 end),
+      unread: (if $k.unread == "" then "" else $o.unread // "" end)});
+  (reduce ($live[]) as $t ({}; if $old.threads[$t] then .[$t] = ($old.threads[$t] | pruned) else . end)) as $kept
+| ($mine | pruned) as $base
+| {msg: (if ($lines + $unread) == [] then "" else
+      (if $n > 0 then ["Unsigned designs and builds you have not been told about: \($n)"] + $lines else [] end) + $unread
+      + ["List them again: bash \($repo)/scripts/himmel-doctor.sh --only C119,C120"] | join("\n") end),
+   unsent: {v: 1, threads: $kept},
+   sent: {v: 1, threads: ($kept + {($tid): (reduce $checks[] as $k ({}; .[$k.c] = {
+      items: ($base[$k.c].items + $k.items | unique),
+      more: (if $k.rows then $k.more else $base[$k.c].more end),
+      unread: $k.unread}))})}}'
+
+step_unsigned() {
+    local repo="$1" id=unsigned_designs told="$STATE_DIR/unsigned-told.json" doctor send rows rc fail="" tid="" live="[]" nwo t doc m best=-1 old plan msg key out send_rc=0 state
+    doctor=(bash "$repo/scripts/himmel-doctor.sh")
+    [ -z "${PULSE_DOCTOR:-}" ] || doctor=("$PULSE_DOCTOR")
+    send=(bash "$repo/scripts/t3/t3-send.sh")
+    [ -z "${PULSE_SEND:-}" ] || send=("$PULSE_SEND")
+    nwo="$("${PULSE_GIT:-git}" -C "$repo" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##' | tr '[:upper:]' '[:lower:]')"
+    while IFS=$'\t' read -r t doc; do
+        m=0
+        [ ! -f "$doc" ] || m="$(stat -c %Y "$doc" 2>/dev/null || stat -f %m "$doc" 2>/dev/null)" || m=0 # gnu-ok: the BSD stat -f is the fallback
+        if [ "$m" -gt "$best" ]; then tid="$t"; best="$m"; fi
+        live="$(jq -cn --argjson l "$live" --arg t "$t" '$l + [$t]')"
+    done < <(jq -r --arg nwo "$nwo" '(.chiefs // {})[] | select(.state == "active" and .mode == "t3" and (.threadId // "") != "" and (.nwo // "" | ascii_downcase) == $nwo) | "\(.threadId)\t\(.doc // "")"' "$CHIEF_TARGET" 2>/dev/null)
+    if [ -z "$tid" ]; then step_skip "$id" "no-t3-chief"; return 0; fi
+    rows="$("$TO" 60 "${doctor[@]}" --only C119,C120 --json --no-color 2>>"$LOG" </dev/null)"; rc=$?
+    case "$rc" in 0|1) rc=0 ;; *) fail="the doctor call failed rc=$rc" ;; esac
+    { printf '== %s %s rc=%s\n' "$(date -u +%FT%TZ)" "$id" "$rc"; printf '%s\n' "$rows" | tail -n 40; } >> "$LOG" 2>/dev/null
+    # swallow-ok: an absent or unreadable told file only tells the open ones once more
+    old="$(jq -c 'select(.v == 1)' "$told" 2>/dev/null)" && [ -n "$old" ] || old='{"v":1,"threads":{}}'
+    plan="$(jq -cn --arg rows "$rows" --arg fail "$fail" --arg tid "$tid" --arg repo "$repo" --argjson live "$live" --argjson old "$old" "$UNSIGNED_PLAN" 2>>"$LOG")" \
+        || { step_done "$id" 1 "cannot judge the doctor output"; return 0; }
+    msg="$(printf '%s' "$plan" | jq -r '.msg')"
+    state=unsent
+    if [ -n "$msg" ]; then
+        key="pulse-unsigned-$(printf '%s\n%s' "$tid" "$msg" | cksum | tr ' ' '-')"
+        out="$(printf '%s\n' "$msg" | "$TO" 30 "${send[@]}" --idempotency-key "$key" --refuse-settled "$tid" - 2>&1)"; send_rc=$?
+        printf '== %s %s send rc=%s\n%s\n' "$(date -u +%FT%TZ)" "$id" "$send_rc" "$(printf '%s' "$out" | tail -n 5)" >> "$LOG" 2>/dev/null
+        [ "$send_rc" -ne 0 ] || state=sent
+    fi
+    printf '%s' "$plan" | jq -c --arg s "$state" '.[$s]' | atomic_write "$told" || { step_done "$id" 1 "cannot write $told"; return 0; }
+    if [ "$send_rc" -ne 0 ]; then step_done "$id" "$send_rc" "send failed: $(printf '%s' "$out" | tail -n 3)"; return 0; fi
+    step_done "$id" "$rc" "${fail:-$state}"
 }
 
 cmd_run() {
@@ -454,6 +598,8 @@ run_body() {
     step_chief_load "$repo" "$bucket"
     step_board "$repo" "$doc"
     step_branch_list "$repo"
+    step_unsigned "$repo"
+    step_ticket_drift "$repo"
     if [ -n "$FAILED" ]; then
         echo "station-state-pulse: FAILED $FAILED" >&2
         alert_fail "$FAILED"
@@ -536,7 +682,7 @@ fmt_ts() {
 cmd_status() {
     local mode=none id f mt last
     cron_read || return 1
-    if timer_enabled; then mode=timer; elif [ -n "$(cron_line)" ]; then mode=cron; fi
+    if timer_enabled; then mode=timer; elif [ -n "$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")" ]; then mode=cron; fi
     if [ "$mode" = none ]; then
         echo "not armed  $TASK_NAME"
     else

@@ -24,7 +24,7 @@ below.
 | Source | Skills vendored | Count |
 |--------|-----------------|-------|
 | [`obra/superpowers`](https://github.com/obra/superpowers) @ 7.1.0 | `brainstorming`, `writing-plans`, `systematic-debugging`, `verification-before-completion` (the 4 himmel invokes) plus `executing-plans`, `finishing-a-development-branch`, `requesting-code-review`, `subagent-driven-development`, `test-driven-development`, `using-git-worktrees`, `writing-skills` (the 7 they hand off to), plus `receiving-code-review` (cited by the worker preface's review-finding step) | 12 of 15 |
-| [`mattpocock/skills`](https://github.com/mattpocock/skills) @ 1.3.2 | `grilling` | 1 of 11 |
+| [`mattpocock/skills`](https://github.com/mattpocock/skills/tree/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling) @ `688f28b1ff` | `grilling` | 1 of 11 |
 | himmel-authored, no upstream | `context7-mcp` (moved here from `~/.claude/skills` — always-on before per-skill toggling existed, so a plugin profile can scope it) | — |
 
 14 skill directories total, replacing 26 (15 + 11) across the two upstream
@@ -68,10 +68,23 @@ measured 1 invocation in 1628 transcripts against ~630 tok/session cost, so
 design/UI work opts in per-dispatch (`--profile design` or the operator's own
 `/profile enable`) rather than every session paying for it.
 
+### Looked at, not vendored: `wayfinder` and `to-spec`
+
+Both are mattpocock/skills skills, read as design references for
+`himmel-ops:minerva`. Neither is copied, and both expect a tracker set up by
+the upstream setup skill.
+
+- `wayfinder` plans work larger than one session as a map of decision tickets.
+  Worth borrowing later: only a question that can be stated precisely becomes a
+  ticket, the rest is listed as not yet specified.
+- `to-spec` writes a spec from the conversation without an interview. Worth
+  borrowing later: agree on the fewest, highest test seams before the spec is
+  written. It has no critic stage, so it does not replace a Minerva stage.
+
 ## Prose is copied VERBATIM — never edit it locally
 
-Every upstream file under `skills/` is copied byte-for-byte from its release,
-except the `See also:` lines `VENDORED.md` lists under `deviation=`.
+Copy upstream files from the pinned revision and apply only the changes
+that `VENDORED.md` lists under `deviation=`.
 **Do not locally edit vendored prose** — not to fix a typo, not to adapt a
 reference, not for any reason. A local edit turns the next re-vendor from a
 straight copy into a manual merge, and the divergence is invisible until
@@ -147,50 +160,43 @@ vendored script is not locally edited to fix this; the fix waits for upstream an
 
 ## Re-vendor procedure
 
-1. Check upstream for a new release: `obra/superpowers` or `mattpocock/skills`
-   (or `bash scripts/check-plugin-drift.sh` — see below).
-2. Re-copy the relevant skill directories verbatim from the new release tag
+1. Check for a new `obra/superpowers` release or changes to
+   `skills/productivity/grilling` on `mattpocock/skills` main.
+2. Re-copy the relevant skill directories verbatim from the reviewed revision
    into `marketplace/plugins/lean-skills/skills/`, preserving the same
    subset rules above (the reference closure for superpowers; `grilling`
-   only for mattpocock/skills — re-check whether a new release changed what
-   the closure needs to include). Then re-add the `See also:` line to each
-   file a `deviation=` row in `VENDORED.md` names;
-   `hooks/test-note-superpowers-prefix.sh` fails while one is missing.
+   only for mattpocock/skills). Restore the deviations in `VENDORED.md`,
+   including the `ROUTE: research` instruction in grilling.
 3. Update `VENDORED.md`'s `vendored_from=<repo>@<version>` lines to the new
-   version.
-4. Bump the matching `synced_base` in `scripts/upstreams.json` (rows
-   `superpowers-skills` / `mattpocock-skills`) to the new version — **in the
-   same commit as step 2**. Bumping `synced_base` without re-copying the
-   trees launders the drift signal `check-plugin-drift.sh` exists to raise.
+   version. For grilling, also move the commit in the `mattpocock-skills` `ref`
+   line at the top of `VENDORED.md` and in the grilling link in this README.
+4. In the same commit, update the superpowers release in `scripts/upstreams.json`
+   or the `mattpocock-skills` ref in `scripts/plugin-upstreams.json` as appropriate.
+   If the grilling revision includes a newer mattpocock/skills release, also move
+   that row's `synced_base` in `scripts/upstreams.json`.
 5. Skim the diff for anything that changes what himmel's own hooks reference
    by name (e.g. a skill rename) — `inject-minerva-critic.sh`'s `grilling`
    matcher and `himmel-ops:minerva`'s SKILL.md both name vendored skills.
-6. Run `bash scripts/check-plugin-drift.sh` and confirm both rows report
-   CURRENT.
+6. Check the release and commit references as described below.
 
 ## How drift is detected
 
-**Release-level, not per-file.** This is a deliberate departure from the
-class-2 `UPSTREAM_PIN` format `telegram-himmel` uses — that
-format parses exactly one `upstream_repo`/`upstream_path`/`upstream_sha256`
-triple per plugin, and this plugin vendors 14 whole skill *directories*
-(`SKILL.md` plus companion prompts/scripts), not one file. A per-file sha256
-pin would need ~36 `gh api` calls per drift check and would still silently
-miss a companion file nobody had enumerated. Instead, `scripts/upstreams.json`
-carries two `tag_release`/`mode: base` rows:
+`bash scripts/check-plugin-drift.sh` checks both repositories for new
+release tags against the baselines in `scripts/upstreams.json`. It also compares
+the `mattpocock-skills` ref in `scripts/plugin-upstreams.json` with the upstream
+default branch, so changes between tags are reported.
 
 ```text
 superpowers-skills   obra/superpowers      synced_base 7.1.0
 mattpocock-skills     mattpocock/skills     synced_base 1.3.2
 ```
 
-`bash scripts/check-plugin-drift.sh` reports BEHIND when the tracked repo's
-latest release tag has moved past `synced_base`. Neither row carries a
-`version_pin`, so `scripts/upstreams/apply-drift-bump.sh` reports them
-**SKIP (manual)** and never touches them automatically — repair is always a
-reviewed re-vendor (the procedure above), the same discipline the luna
-bundled-asset rows use. Bumping `synced_base` by hand without re-copying the
-trees would make the tracker lie about what's actually shipped.
+Neither row carries a `version_pin`, so `scripts/upstreams/apply-drift-bump.sh`
+leaves both updates for manual review.
+
+When that ref is behind, review the changes under
+`skills/productivity/grilling`. Move the pin only when the vendored copy
+matches that revision apart from the recorded deviations.
 
 ## The duplicate rule: if an adopter re-enables the upstream plugin
 

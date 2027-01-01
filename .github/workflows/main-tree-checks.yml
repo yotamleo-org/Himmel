@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
-      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -40,11 +40,9 @@ jobs:
             scripts/handover/chief-kit/test-append-results.sh
             scripts/handover/chief-kit/test-fleet-fill.sh
             scripts/handover/chief-kit/test-go.sh
-            scripts/handover/chief-kit/test-headed-arm-worker-env.sh
             scripts/handover/chief-kit/test-holds.sh
             scripts/handover/chief-kit/test-inbox-audit.sh
             scripts/handover/chief-kit/test-inbox-send.sh
-            scripts/handover/chief-kit/test-launch-confirm.sh
             scripts/handover/chief-kit/test-relay-batch.sh
             scripts/handover/chief-kit/test-status-drift-b.sh
             scripts/handover/chief-kit/test-status-drift.sh
@@ -63,5 +61,4 @@ jobs:
             scripts/lib/test-worktree-ceiling.sh
             scripts/state/test-state-core.sh
             scripts/state/test-state-ingest.sh
-            scripts/station-ops/test-bypass-launchd.sh
         run: bash scripts/ci/run-tree-invariant-suites.sh

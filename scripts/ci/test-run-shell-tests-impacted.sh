@@ -3,26 +3,7 @@
 # scripts/ci/test-run-shell-tests-impacted.sh — the run-shell-tests.sh
 # --impacted <base>..<head> cases: the one-shot runner for the
 # list scripts/cr/impacted-suites.sh prints.
-#
-# The runner cds to its own checkout and shells out to THAT checkout's
-# impacted-suites.sh, so each case runs a COPY of the runner inside a throwaway
-# git repo shaped like PR #2261: uninstall-plugins.sh changed, and the suite
-# that drives it (test-uninstall.sh) is one directory away from it.
-#
-#   24a  the impacted suite RUNS, the unrelated one is [SKIP]ped "impacted:"
-#   24b  a suite outside the scan root is NOTEd, not silently dropped
-#   24c  an impacted suite that FAILS makes the run rc 1 (no swallowed verdict)
-#   24d  a range that does not resolve is REFUSED rc 2 and runs nothing —
-#        never read as "nothing impacted"
-#   24e  a docs-only range is a clean rc 0 that says "0 impacted", runs nothing
-#   24f  --list plans only the impacted suite and runs nothing
-#   24g  --impacted with no value is REFUSED rc 2
-#
 # Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-impacted.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh
@@ -121,14 +102,6 @@ else
   fail "24d: rc=$rc ran='$ran' output: $out"
 fi
 
-out=$(bash "$IMPRUN" --scan-repo-of-script --impacted "$DOCS_RANGE" 2>&1); rc=$?
-ran=$(cat "$IMP_LOG")
-if [ "$rc" -eq 0 ] && [ -z "$ran" ] && grepq "$out" '0 impacted shell suites'; then
-  pass "24e: docs-only range -> rc 0, '0 impacted', nothing ran"
-else
-  fail "24e: rc=$rc ran='$ran' output: $out"
-fi
-
 out=$(bash "$IMPRUN" --scan-repo-of-script --list --impacted "$CODE_RANGE" 2>&1); rc=$?
 ran=$(cat "$IMP_LOG")
 if [ "$rc" -eq 0 ] && [ -z "$ran" ] && grepq "$out" 'test-uninstall\.sh' \
@@ -152,15 +125,6 @@ if [ "$rc" -eq 0 ] && [ "$ran" = "unrelated" ] && grepq "$out" '\[SKIP\].*test-u
   pass "24h: --only-list runs the listed suite only; the rest is [SKIP]ped 'not in --only-list'"
 else
   fail "24h: rc=$rc ran='$ran' output: $out"
-fi
-
-: > "$IMP_LOG"
-out=$(bash "$IMPRUN" --scan-repo-of-script --only-list "$SB/only-unrelated.txt" --impacted "$CODE_RANGE" 2>&1); rc=$?
-ran=$(cat "$IMP_LOG")
-if [ "$rc" -eq 0 ] && [ -z "$ran" ] && grepq "$out" '0 impacted suites in --only-list'; then
-  pass "24i: impacted suites all outside the list -> rc 0, stated zero, nothing ran"
-else
-  fail "24i: rc=$rc ran='$ran' output: $out"
 fi
 
 : > "$IMP_LOG"

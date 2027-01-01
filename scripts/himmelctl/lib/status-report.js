@@ -170,10 +170,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       severity = 'degraded';
     } else {
       severity = 'red';
-      if (item.id === 'graphify-mcp' && !installed && !probe.configError) {
-        severity = 'n/a';
-        detail = `${probe.detail} — opt-in (adopt.sh --with-graphify / claude mcp add graphify)`;
-      }
       if (item.id === 'doc-guard-map') {
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (himmel contributor setup only; adopted/non-contributor checkouts intentionally have the gate off)`;
@@ -181,10 +177,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       if (item.id === 'pipeline-cadence') {
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (bash scripts/luna/pipeline-cadence.sh arm)`;
-      }
-      if (item.id === 'graphmap-cadence') {
-        severity = 'n/a';
-        detail = `${probe.detail} — opt-in (bash scripts/luna/graphmap-cadence.sh arm); Luna graph tasks stay off unless you also run arm --luna-only`;
       }
       if (item.id === 'doctor-cadence') {
         severity = 'n/a';
@@ -258,10 +250,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       if (item.id === 'hermes-checkout' && featureNotSelected('lane:hermes')) {
         severity = 'n/a';
         detail = `${probe.detail} — not selected (hermes lane not chosen; re-run himmelctl install --with-hermes)`;
-      }
-      if (item.id === 'graphify' && activeFeatures !== null && !activeFeatures.has('vault')) {
-        severity = 'n/a';
-        detail = `${probe.detail} — not selected (graphify is an opt-in tool for the vault/knowledge-graph setup; you chose no vault)`;
       }
       if (item.id === 'rtk' && activeFeatures !== null) {
         severity = 'n/a';

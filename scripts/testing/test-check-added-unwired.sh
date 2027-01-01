@@ -2,8 +2,6 @@
 # Tests for check-added-unwired.sh's test-*.sh branch: a suite outside himmel's scan
 # roots counts as wired when a .github/workflows run step names its repo path (an
 # adopter repo runs its suites from CI, not from scripts/ci/run-shell-tests.sh).
-#
-# Usage: bash scripts/testing/test-check-added-unwired.sh
 # shellcheck disable=SC2015  # ok/no never fail, so A && ok || no is a safe if/else here
 # shellcheck disable=SC2016  # the printf bodies are literal fixture text, not expansions
 set -uo pipefail
@@ -16,6 +14,18 @@ trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
 ok() { echo "  PASS  $1"; pass=$((pass+1)); }
 no() { echo "  FAIL  $1"; fail=$((fail+1)); }
+
+cat > "$T/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$T/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$T/lang-probe.sh" LANG_SEEN="$T/lang-seen" \
+        bash "$CHECK" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$T/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else no "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
 
 WF_RUN='name: ci
 on: push
@@ -228,39 +238,27 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$drv/te
 unwired_proof_case "$without_record" "$drv/test/1.sh" "z2 a driver without the DRIVERS line is UNWIRED"
 unwired_proof_case HEAD "$drv/x.sh" "z3 a driver not at project/number is UNWIRED"
 
-echo "== C live executable callers only =="
+echo "== C a .py file, a dead island and the standalone-cli line (which caller counts: test-check-live-caller.sh) =="
 R="$T/live"
-mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ci" "$R/scripts/handover" "$R/scripts/cr" "$R/scripts/tools" \
-  "$R/scripts/observability" "$R/docs" "$R/marketplace/plugins/p/skills/s"
+mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ci" "$R/scripts/handover" "$R/scripts/cr" "$R/scripts/tools" "$R/scripts/observability"
 cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
 cp "$HERE/check-live-caller.sh" "$R/scripts/testing/check-live-caller.sh"
 cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
-printf 'bash scripts/handover/wired.sh\nnode scripts/handover/wired.mjs\nbash scripts/cr/panel-first-pass.sh\n' > "$R/scripts/ci/run-shell-tests.sh"
-printf '#!/usr/bin/env bash\n# bash scripts/tools/cmt.sh\nbash "$dir/real.sh"\n. scripts/tools/libreal.sh\nbash scripts/ci/check-foo.sh\nbash scripts/tools/lonely-gate.sh\nbash scripts/tools/gate-x.sh\n' > "$R/scripts/handover/wired.sh"
-printf '// scripts/tools/jscmt.mjs\nexport {}\n' > "$R/scripts/handover/wired.mjs"
-printf '#!/usr/bin/env bash\npython3 scripts/cr/prefilter-rerank.py\n' > "$R/scripts/cr/panel-first-pass.sh"
-printf '#!/usr/bin/env bash\nbash scripts/tools/testonly.sh\n' > "$R/scripts/handover/test-wired.sh"
-printf 'scripts/tools/mdonly.sh scripts/tools/mdonly.mjs scripts/cr/prefilter-rerank2.py\n' > "$R/docs/runbook.md"
-printf 'x\tscripts/tools/mdonly.sh\n' > "$R/docs/reg.tsv"
-printf '{"a":"scripts/tools/mdonly.mjs","b":"scripts/cr/prefilter-rerank2.py"}\n' > "$R/scripts/observability/ledgers.json"
-printf '```bash\nbash scripts/tools/skillfence.sh\n```\nThe `scripts/tools/skillprose.sh` helper and scripts/tools/skillbare.sh here.\n' > "$R/marketplace/plugins/p/skills/s/SKILL.md"
+printf 'bash scripts/handover/wired.sh\n' > "$R/scripts/ci/run-shell-tests.sh"
+printf '#!/usr/bin/env bash\nbash scripts/ci/check-foo.sh\nbash scripts/tools/lonely-gate.sh\nbash scripts/tools/gate-x.sh\n' > "$R/scripts/handover/wired.sh"
+printf '{"b":"scripts/cr/prefilter-rerank2.py"}\n' > "$R/scripts/observability/ledgers.json"
 git init -q -b main "$R" || exit 1
 git -C "$R" config user.email t@t || exit 1
 git -C "$R" config user.name t || exit 1
 git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
 git -C "$R" checkout -q -b feat/x || exit 1
-for n in mdonly cmt real libreal testonly skillfence skillprose skillbare opcli opcli2 gate-x islandA islandB; do
-  printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/tools/$n.sh"
-done
 printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand when rotating keys\n:\n' > "$R/scripts/tools/opcli.sh"
 printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand when rotating keys\n:\n' > "$R/scripts/tools/opcli2.sh"
 printf '#!/usr/bin/env bash\n# standalone-cli: chief — run by hand\n:\n' > "$R/scripts/tools/lonely-gate.sh"
 printf '#!/usr/bin/env bash\n# standalone-cli: chief — run by hand\n:\n' > "$R/scripts/tools/gate-x.sh"
 printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand\n:\n' > "$R/scripts/ci/check-foo.sh"
+printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/tools/islandB.sh"
 printf '#!/usr/bin/env bash\nbash scripts/tools/islandB.sh\n' > "$R/scripts/tools/islandA.sh"
-printf 'export {}\n' > "$R/scripts/tools/mdonly.mjs"
-printf 'export {}\n' > "$R/scripts/tools/jscmt.mjs"
-printf 'x\n' > "$R/scripts/cr/prefilter-rerank.py"
 printf 'x\n' > "$R/scripts/cr/prefilter-rerank2.py"
 git -C "$R" add -A && git -C "$R" commit -q -m "feat: add tools" || exit 1
 
@@ -270,19 +268,8 @@ added() {
   out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$@" 2>&1) || rc=$?
   [ "$rc" -eq "$want" ] && ok "$label" || no "$label (rc=$rc want $want): $out"
 }
-added 1 "C1 RED: an added .sh named only by an existing .md, .tsv and ledgers.json is UNWIRED" scripts/tools/mdonly.sh
-added 1 "C2 RED: an added .mjs named only by an existing .md and ledgers.json is UNWIRED" scripts/tools/mdonly.mjs
 added 1 "C3 RED: the prefilter-rerank2.py shape (named only by ledgers.json) is UNWIRED" scripts/cr/prefilter-rerank2.py
-added 1 "C4 RED: a mention only in a # comment of a wired .sh is UNWIRED" scripts/tools/cmt.sh
-added 1 "C5 RED: a mention only in a // comment of a wired .mjs is UNWIRED" scripts/tools/jscmt.mjs
-added 1 "C6 GUARD (passes on main too): a caller found only in a test-*.sh is UNWIRED" scripts/tools/testonly.sh
-added 1 "C7 RED: a SKILL.md prose mention is UNWIRED" scripts/tools/skillprose.sh
-added 1 "C8 RED: a SKILL.md bare mention is UNWIRED" scripts/tools/skillbare.sh
 added 1 "C9 GUARD (passes on main too): a dead island A -> B fails both" scripts/tools/islandA.sh scripts/tools/islandB.sh
-added 0 "C10 GREEN: panel-first-pass.sh -> prefilter-rerank.py is wired" scripts/cr/prefilter-rerank.py
-added 0 "C11 GREEN: a real invocation line in a wired script" scripts/tools/real.sh
-added 0 "C12 GREEN: a sourced line in a wired script" scripts/tools/libreal.sh
-added 0 "C13 GREEN: a SKILL.md fenced shell block" scripts/tools/skillfence.sh
 added 0 "C14 GREEN: a standalone-cli: operator declaration on an ordinary name" scripts/tools/opcli.sh
 added 1 "C15 RED: standalone-cli on scripts/ci/check-foo.sh is refused" scripts/ci/check-foo.sh
 added 1 "C16b RED: standalone-cli on a gate- prefixed name is refused" scripts/tools/gate-x.sh
@@ -324,6 +311,45 @@ added 0 "L1 GREEN: a library read by a script the settings start" scripts/hooks/
 added 1 "L2 GUARD (passes on main too): a reader the settings do not start" scripts/hooks/lib/read-by-unstarted.sh
 added 1 "L3 GUARD (passes on main too): a started script that names it only in a comment" scripts/hooks/lib/in-a-comment.sh
 added 1 "L4 GUARD (passes on main too): an unstarted reader with a started script's file name" scripts/hooks/lib/read-by-twin.sh
+
+echo "== W browser tests the runner collects by folder and pattern =="
+R="$T/pw"
+mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ui/e2e" "$R/scripts/flat" "$R/scripts/dyn" "$R/scripts/plain" "$R/scripts/skip" "$R/scripts/narrow" "$R/scripts/one-line" "$R/scripts/unstarted" "$R/.github/workflows"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n  testIgnore: "draft*",\n};\n' > "$R/scripts/skip/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "login*.e2e.ts",\n};\n' > "$R/scripts/narrow/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n  projects: [{ name: "a", testIgnore: "draft*" }],\n};\n' > "$R/scripts/one-line/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/unstarted/playwright.config.ts"
+for n in ui/e2e flat dyn skip narrow one-line; do
+  printf 'on: pull_request\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - working-directory: scripts/%s\n        run: bunx playwright test\n' "$n" > "$R/.github/workflows/${n%%/*}.yml"
+done
+printf 'on: pull_request\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      # - run: cd scripts/unstarted\n      - run: cd scripts/elsewhere && bunx playwright test -c scripts/unstarted/other.config.ts\n' > "$R/.github/workflows/elsewhere.yml"
+cp "$CHECK" "$HERE/check-live-caller.sh" "$R/scripts/testing/"
+cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
+printf '// no testIgnore here\nexport default {\n  testDir: "./specs",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/ui/e2e/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/flat/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: /e2e/,\n};\n' > "$R/scripts/dyn/playwright.config.ts"
+git init -q -b main "$R" || exit 1
+git -C "$R" config user.email t@t || exit 1
+git -C "$R" config user.name t || exit 1
+git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
+git -C "$R" checkout -q -b feat/x || exit 1
+for n in ui/e2e/specs/in ui/e2e/specs/deep/under ui/e2e/other/out flat/flat dyn/dyn plain/plain skip/draft narrow/other one-line/draft unstarted/new; do
+  mkdir -p "$R/scripts/${n%/*}" && printf 'export {}\n' > "$R/scripts/$n.e2e.ts"
+done
+printf 'export {}\n' > "$R/scripts/ui/e2e/specs/helper.ts"
+git -C "$R" add -A && git -C "$R" commit -q -m "feat: add browser tests" || exit 1
+
+added 0 "W1 a browser test in the runner's folder is collected" scripts/ui/e2e/specs/in.e2e.ts
+added 0 "W2 and one in a folder below it" scripts/ui/e2e/specs/deep/under.e2e.ts
+added 0 "W3 testDir . is the settings file's own folder" scripts/flat/flat.e2e.ts
+added 1 "W4 a browser test outside the runner's folder is UNWIRED" scripts/ui/e2e/other/out.e2e.ts
+added 1 "W5 a file in the folder that does not match the pattern is UNWIRED" scripts/ui/e2e/specs/helper.ts
+added 1 "W6 a browser test with no settings file above it is UNWIRED" scripts/plain/plain.e2e.ts
+added 1 "W7 a settings file whose pattern cannot be read collects nothing" scripts/dyn/dyn.e2e.ts
+added 1 "W8 a settings file that leaves files out collects nothing" scripts/skip/draft.e2e.ts
+added 1 "W9 a browser test whose name the pattern does not match is UNWIRED" scripts/narrow/other.e2e.ts
+added 1 "W10 a settings file that leaves files out for one project collects nothing" scripts/one-line/draft.e2e.ts
+added 1 "W11 a settings file no workflow starts the runner for collects nothing" scripts/unstarted/new.e2e.ts
 
 echo
 echo "pass=$pass fail=$fail"

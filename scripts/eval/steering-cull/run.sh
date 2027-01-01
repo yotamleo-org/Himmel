@@ -33,7 +33,7 @@ case "$phase" in red|cut) ;; *) die "--phase red|cut is required" ;; esac
 case "$reps" in ''|*[!0-9]*|0|00*) die "--reps needs a positive integer, not '$reps'" ;; esac
 case "$tmo" in ''|*[!0-9]*|0|00*) die "--timeout needs a positive integer of seconds, not '$tmo'" ;; esac
 case "$ceiling" in *[!0-9]*) die "--ceiling needs an integer cost-eq, not '$ceiling'" ;; esac
-python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) > 0 else 1)' "$max_usd" 2>/dev/null || die "--max-usd needs a positive number, not '$max_usd'"
+python3 -c 'import math,sys; v=float(sys.argv[1]); sys.exit(0 if math.isfinite(v) and v > 0 else 1)' "$max_usd" 2>/dev/null || die "--max-usd needs a positive number, not '$max_usd'"
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"
 python3 "$CULL" check >/dev/null || die "rows.json no longer matches its baseline fixtures (cull.py check)"
@@ -82,11 +82,41 @@ arm_dir() {
     [ -d "$scratch/$1/repo" ] || python3 "$CULL" build --arm "$1" --dest "$scratch/$1" >/dev/null || return 1
     printf '%s\n' "$scratch/$1"
 }
+reserve=0
+if [ -n "$ceiling" ]; then
+    reserve="$(python3 -c 'import sys
+from fractions import Fraction
+sys.path.insert(0, sys.argv[1])
+from cull import W_IN, W_OUT, W_CR, W_CC
+model, maximum = sys.argv[2], Fraction(sys.argv[3])
+weights = [Fraction(str(w)) for w in (W_IN, W_OUT, W_CR, W_CC, W_CC)]
+rates = []
+with open(sys.argv[4], encoding="utf-8") as prices:
+    for line in prices:
+        prefix, *fields = line.rstrip().split("\t")
+        if not prefix.startswith("claude-"):
+            continue
+        if model.startswith(prefix) or prefix.startswith("claude-" + model + "-"):
+            rates.extend(Fraction(v) / w for v, w in zip(fields, weights))
+if not rates:
+    sys.exit("run.sh: cannot reserve cost-eq for an unpriced model")
+print(maximum * 1_000_000 / min(rates))' "$HERE" "$model" "$max_usd" "$REPO/scripts/lanes/lib/model-prices.tsv")" || exit 3
+fi
 spent() { python3 -c 'import json,sys,glob,os
-s = sum(json.load(open(p)).get("cost_eq") or 0 for p in glob.glob(sys.argv[1]+"/*/*/*.summary.json"))
+from fractions import Fraction
+s = 0
+for p in glob.glob(glob.escape(sys.argv[1])+"/*/*/*.summary.json"):
+    with open(p) as f:
+        cost = json.load(f, parse_float=Fraction).get("cost_eq")
+    if cost is None:
+        print("unknown")
+        sys.exit(3 if sys.argv[2] else 0)
+    s += cost
 e = os.path.join(sys.argv[1], "errored-spend.log")
-s += sum(float(x) for x in open(e) if x.strip()) if os.path.exists(e) else 0
-print(int(s))' "$out"; }
+s += sum(Fraction(x.strip()) for x in open(e) if x.strip()) if os.path.exists(e) else 0
+print(float(s))
+if sys.argv[2] and s + Fraction(sys.argv[3]) > int(sys.argv[2]):
+    sys.exit(3)' "$out" "${1-}" "$reserve"; }
 
 for p in $ids; do
     if [ "$phase" = red ]; then arms="baseline red-$(row_of "$p")"; else arms="cut"; fi
@@ -108,9 +138,8 @@ for p in $ids; do
             stem="$out/$p/$arm/$r"
             [ -f "$stem.summary.json" ] && continue
             if [ -n "$ceiling" ]; then
-                s="$(spent)" && [ -n "$s" ] || { echo "run.sh: cannot sum the spent cost-eq before $p/$arm/$r - stopped" >&2; exit 3; }
-                if [ "$s" -ge "$ceiling" ]; then
-                    echo "run.sh: spent $s cost-eq, ceiling $ceiling reached before $p/$arm/$r - stopped" >&2
+                if ! s="$(spent "$ceiling")"; then
+                    echo "run.sh: cannot fit a \$$max_usd call under $ceiling cost-eq before $p/$arm/$r (spent ${s:-unknown}) - stopped" >&2
                     exit 3
                 fi
             fi

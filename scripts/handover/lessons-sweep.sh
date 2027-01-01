@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# scripts/handover/lessons-sweep.sh — proposal-only lessons sweep
-# Read-only: collects resolved/wontfix bug symptoms and
-# CR-finding titles and "## Lessons" bullets of next-session files across every handover item, flags text recurring across
-# >=2 items as lesson CANDIDATES, then prints a digest. Writes nothing — the
-# operator promotes what's worth keeping (no auto-write to vault / CLAUDE.md).
+# scripts/handover/lessons-sweep.sh — proposal-only, read-only lessons sweep.
+# Collects resolved/wontfix bug symptoms, CR findings, and next-session lessons, flagging entries recurring across two or more items.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091

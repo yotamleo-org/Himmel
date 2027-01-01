@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# Hermetic test for wire-statusline.sh. No network,
-# temp dir only. The command is the hud renderer
-# (node) + the .env extra-cmd gate + the dropped hud config.
-#
-# the hud config now lands under ${CLAUDE_CONFIG_DIR:-~/.claude},
-# never beside the settings file — so every case that can reach the drop pins
-# CLAUDE_CONFIG_DIR at a throwaway dir. Without that pin this suite would write
-# into the RUNNER'S real ~/.claude/claude-hud.json.
+# Tests for wire-statusline.sh.
+# Warning: pin CLAUDE_CONFIG_DIR to an absolute temp dir (or HOME for unset, blank, ~, or ~/...); otherwise wire-statusline writes or purges under claude_config_dir() (cases 1-9 inherit the caller's dir).
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/wire-statusline.sh"
@@ -282,9 +276,9 @@ PATH="$rm_bin23:$PATH" CLAUDE_CONFIG_DIR="$cfg23" bash "$HELPER" "$s23" "$REPO_R
 [ "$rc23" -ne 0 ] || fail "23: a failed purge must fail the wire, not report success"
 [ -e "$rm_marker23" ] \
   || fail "23: precondition — the purge was never reached; this case proves nothing about a failed purge"
-[ ! -e "$cfg23/claude-hud.json.tmp" ] \
+[ -z "$(find "$cfg23" -maxdepth 1 -name ".settings-write.*")" ] \
   || fail "23: the staged config was left behind after the failed purge"
-[ ! -e "$s23.statusline.tmp" ] || fail "23: the staged settings file was left behind"
+[ -z "$(find "$proj23/.claude" -name '.settings-write.*')" ] || fail "23: a staged settings file was left behind"
 [ "$(jq -r .statusLine.command "$s23")" = "$old23" ] \
   || fail "23: the settings file was published despite the failed purge — the retry will see no change"
 [ "$(jq -r .display.showPromptCache "$cfg23/claude-hud.json")" = "false" ] \
@@ -341,7 +335,7 @@ CLAUDE_CONFIG_DIR="$cfg26" bash "$HELPER" "$s26" "$REPO_ROOT" >/dev/null 2>&1 ||
 [ -f "$hud26/transcript-cache/deadbeef.json" ] \
   || fail "26: live cache state was purged for a wire that could never publish"
 [ "$(jq -r .statusLine.command "$s26")" = "$old26" ] || fail "26: the settings file was modified"
-[ ! -e "$cfg26/claude-hud.json.tmp" ] || fail "26: the staged config was left behind"
+[ -z "$(find "$cfg26" -maxdepth 1 -name ".settings-write.*")" ] || fail "26: the staged config was left behind"
 echo "ok 26 an untransformable settings file aborts before the purge"
 
 mv_bin27="$TMP/mv27-bin"; mkdir -p "$mv_bin27"
@@ -358,7 +352,7 @@ seed_hud_cache "$hud27"
 cat > "$mv_bin27/mv" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
-  *"$s27.statusline.tmp"*) exit 1 ;;
+  *" $s27") exit 1 ;;
 esac
 exec "$real_mv27" "\$@"
 EOF
@@ -369,7 +363,7 @@ PATH="$mv_bin27:$PATH" CLAUDE_CONFIG_DIR="$cfg27" bash "$HELPER" "$s27" "$REPO_R
 [ "$rc27" -ne 0 ] || fail "27: a failed settings publish must fail the wire"
 [ "$(jq -r .statusLine.command "$s27")" = "$old27" ] \
   || fail "27: precondition — the settings publish is what failed, so the OLD command must still be wired"
-[ ! -e "$s27.statusline.tmp" ] || fail "27: the staged settings file was left behind"
+[ -z "$(find "$proj27/.claude" -name '.settings-write.*')" ] || fail "27: a staged settings file was left behind"
 [ "$(jq -r .display.showPromptCache "$cfg27/claude-hud.json")" = "true" ] \
   || fail "27: the config publish ran first, so it should have landed"
 [ ! -e "$hud27/transcript-cache" ] || fail "27: the purge runs before either publish and should have happened"
@@ -456,8 +450,8 @@ else
     *"$hud32"*) : ;;
     *) fail "32: the failure must name the unreadable directory (got: $err32)" ;;
   esac
-  [ ! -e "$cfg32/claude-hud.json.tmp" ] || fail "32: the staged config was left behind after the failed purge"
-  [ ! -e "$s32.statusline.tmp" ] || fail "32: the staged settings file was left behind"
+  [ -z "$(find "$cfg32" -maxdepth 1 -name ".settings-write.*")" ] || fail "32: the staged config was left behind after the failed purge"
+  [ -z "$(find "$proj32/.claude" -name '.settings-write.*')" ] || fail "32: a staged settings file was left behind"
   [ "$(jq -r .statusLine.command "$s32")" = "$old32" ] \
     || fail "32: the settings file was published despite the failed purge — the retry will see no change"
   [ "$(jq -r .display.showPromptCache "$cfg32/claude-hud.json")" = "false" ] \
@@ -505,9 +499,11 @@ mode35b="$(stat -c %a "$cfg34/claude-hud.json" 2>/dev/null || stat -f %Lp "$cfg3
 if [ "$mode35b" = 640 ]; then want35b=600; else want35b=640; fi
 chmod "$want35b" "$cfg34/claude-hud.json"
 CLAUDE_CONFIG_DIR="$cfg34" bash "$HELPER" "$proj34/.claude/settings.json" "$REPO_ROOT" >/dev/null
-[ "$(hud_rows "cfg34/claude-hud.json" | tail -n 1 | jq -r '[.op, .pre.mode, (.pre.backup != null)] | map(tostring) | join(",")')" = "replace,0$want35b,true" ] \
-  || fail "35b: a mode-only change must record replace with a backup, not noop: $(hud_rows "cfg34/claude-hud.json" | tail -n 1)"
-echo "ok 35b a same-bytes hud config with a different mode records replace and a backup"
+[ "$(stat -c %a "$cfg34/claude-hud.json" 2>/dev/null || stat -f %Lp "$cfg34/claude-hud.json")" = "$want35b" ] \
+  || fail "35b: a re-wire must keep the hud config's mode"
+[ "$(hud_rows "cfg34/claude-hud.json" | tail -n 1 | jq -r .op)" = "noop" ] \
+  || fail "35b: a re-wire that changes nothing must record noop: $(hud_rows "cfg34/claude-hud.json" | tail -n 1)"
+echo "ok 35b a re-wire keeps the hud config's own mode and records noop"
 
 cfg36="$TMP/cfg36"; hud36="$cfg36/plugins/claude-hud"
 proj36="$TMP/proj36"; mkdir -p "$proj36/.claude" "$hud36"
@@ -525,7 +521,7 @@ CLAUDE_CONFIG_DIR="$cfg36" bash "$HELPER" "$proj36/.claude/settings.json" "$REPO
 echo "ok 36 a cache purge records one tree row class state and a no-purge wire records none"
 
 mk_bin37="$TMP/mktemp37-bin"; mkdir -p "$mk_bin37"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$mk_bin37/mktemp"; chmod +x "$mk_bin37/mktemp"
+printf '#!/usr/bin/env bash\ncase "$*" in */.settings-write.*) exec "%s" "$@" ;; esac\nexit 1\n' "$(command -v mktemp)" > "$mk_bin37/mktemp"; chmod +x "$mk_bin37/mktemp"
 cfg37="$TMP/cfg37"; hud37="$cfg37/plugins/claude-hud"
 proj37="$TMP/proj37"; mkdir -p "$proj37/.claude" "$hud37"
 printf '{"display":{"showPromptCache":false}}\n' > "$cfg37/claude-hud.json"
@@ -610,5 +606,85 @@ printf '{"display":{"customLineCommand":"FOO=1 bash \\"/x/scripts/other.sh\\""}}
 ( . "$HERE/unwire-hud-config.sh"; unwire_hud_config "$cfg41" >/dev/null ) || fail "41: unwire errored on a non-himmel config"
 [ -f "$cfg41" ] || fail "41: unwire removed a non-himmel hud config"
 echo "ok 41 the shape check matches only himmel's hud command (bare or one NAME=alnum prefix)"
+
+
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+cfg42="$TMP/cfg42"; proj42="$TMP/proj42/.claude"; mkdir -p "$cfg42" "$proj42"
+printf '{"model":"x"}\n' > "$proj42/mode.json"; chmod 640 "$proj42/mode.json"
+printf 'keep' > "$TMP/victim42"; ln -s "$TMP/victim42" "$proj42/mode.json.statusline.tmp"
+CLAUDE_CONFIG_DIR="$cfg42" bash "$HELPER" "$proj42/mode.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "42: the wire failed on a plain settings file"
+[ "$(cat "$TMP/victim42")" = "keep" ] || fail "42: a link at the old temp name was written through"
+[ "$(mode_of "$proj42/mode.json")" = "640" ] || fail "42: the settings file lost its mode, got $(mode_of "$proj42/mode.json")"
+[ "$(jq -r '.model + ":" + .statusLine.type' "$proj42/mode.json")" = "x:command" ] || fail "42: the wire did not take effect"
+echo "ok 42 the settings file keeps its mode and a link at the old temp name is not written through"
+
+printf '{"model":"z"}\n' > "$proj42/real.json"; ln -s "$proj42/real.json" "$proj42/link.json"
+rc43=0
+err43="$(CLAUDE_CONFIG_DIR="$cfg42" bash "$HELPER" "$proj42/link.json" "$REPO_ROOT" 2>&1 >/dev/null)" || rc43=$?
+[ "$rc43" -ne 0 ] || fail "43: a linked settings file was written"
+[ -L "$proj42/link.json" ] || fail "43: the link was replaced"
+[ "$(jq -c . "$proj42/real.json")" = '{"model":"z"}' ] || fail "43: the link's target was written"
+case "$err43" in *"link to $proj42/real.json"*) : ;; *) fail "43: the message does not name the target (got: $err43)" ;; esac
+echo "ok 43 a linked settings file is refused and its target is named"
+
+cfg44="$TMP/cfg44"; ro44="$TMP/ro44"; mkdir -p "$cfg44" "$ro44"
+printf '{"model":"x"}\n' > "$ro44/settings.json"; chmod 500 "$ro44"
+if [ ! -w "$ro44" ]; then
+  rc44=0
+  CLAUDE_CONFIG_DIR="$cfg44" bash "$HELPER" "$ro44/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || rc44=$?
+  chmod 700 "$ro44"
+  [ "$rc44" -ne 0 ] || fail "44: the wire succeeded on a settings folder that is not writable"
+  [ ! -e "$cfg44/claude-hud.json" ] || fail "44: the hud config was published before the refusal"
+  echo "ok 44 a settings folder that is not writable is refused before anything changes"
+else
+  chmod 700 "$ro44"
+  echo "skip 44: this user writes into any folder"
+fi
+
+cfg45="$TMP/cfg45"; hud45="$cfg45/plugins/claude-hud"
+proj45="$TMP/proj45"; mkdir -p "$proj45/.claude" "$TMP/bin45"
+s45="$proj45/.claude/settings.json"
+echo '{"statusLine":{"type":"command","command":"node old.js"}}' > "$s45"
+cp "$s45" "$TMP/settings45.json"
+seed_hud_cache "$hud45"
+printf '{"old":true}\n' > "$cfg45/claude-hud.json"
+printf '#!/usr/bin/env bash\ncase "$*" in */.claude/.settings-write.*) exit 1 ;; esac\nexec %q "$@"\n' "$(command -v mktemp)" > "$TMP/bin45/mktemp"
+chmod +x "$TMP/bin45/mktemp"
+if PATH="$TMP/bin45:$PATH" CLAUDE_CONFIG_DIR="$cfg45" bash "$HELPER" "$s45" "$REPO_ROOT" >/dev/null 2>&1; then
+  fail "45: a settings file that could not be staged reported success"
+fi
+cmp -s "$TMP/settings45.json" "$s45" || fail "45: the settings file changed"
+[ "$(cat "$cfg45/claude-hud.json")" = '{"old":true}' ] || fail "45: the hud config changed although the settings could not be staged"
+[ -f "$hud45/transcript-cache/deadbeef.json" ] || fail "45: the hud cache was purged although the settings could not be staged"
+echo "ok 45 a failed staging leaves the settings, the hud config and the cache as they were"
+
+cfg46="$TMP/cfg46"; proj46="$TMP/proj46/.claude"; mkdir -p "$cfg46" "$proj46"
+printf 'keep' > "$TMP/victim46"; ln -s "$TMP/victim46" "$cfg46/claude-hud.json.tmp"
+printf '{"old":true}\n' > "$cfg46/claude-hud.json"; chmod 640 "$cfg46/claude-hud.json"
+CLAUDE_CONFIG_DIR="$cfg46" bash "$HELPER" "$proj46/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "46: the wire failed"
+[ "$(cat "$TMP/victim46")" = "keep" ] || fail "46: the hud config was not written in one step"
+[ ! -L "$cfg46/claude-hud.json" ] || fail "46: the hud config became a link"
+[ "$(mode_of "$cfg46/claude-hud.json")" = "640" ] || fail "46: the hud config lost its mode, got $(mode_of "$cfg46/claude-hud.json")"
+jq -e '.old | not' "$cfg46/claude-hud.json" >/dev/null || fail "46: the hud config was not published"
+echo "ok 46 the hud config is written in one step"
+
+cfg47="$TMP/cfg47"; proj47="$TMP/proj47/.claude"; mkdir -p "$cfg47" "$proj47"
+printf '{broken\n' > "$cfg47/claude-hud.json"
+CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: a broken hud config stopped the wire"
+jq -e . "$cfg47/claude-hud.json" >/dev/null || fail "47: the broken hud config was not replaced"
+printf '{"mine":true}\n' > "$TMP/victim47"; rm -f "$cfg47/claude-hud.json"; ln -s "$TMP/victim47" "$cfg47/claude-hud.json"
+CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: a linked hud config stopped the wire"
+[ ! -L "$cfg47/claude-hud.json" ] || fail "47: the linked hud config was not replaced by a file"
+[ "$(cat "$TMP/victim47")" = '{"mine":true}' ] || fail "47: the link's target was written"
+echo "ok 47 a broken or linked hud config is replaced, as before"
+
+if mkfifo "$TMP/fifo48" 2>/dev/null && command -v timeout >/dev/null 2>&1; then
+  rm -f "$cfg47/claude-hud.json"; ln -s "$TMP/fifo48" "$cfg47/claude-hud.json"
+  CLAUDE_CONFIG_DIR="$cfg47" timeout 60 bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "48: a hud config linked to a pipe stopped the wire"
+  [ -f "$cfg47/claude-hud.json" ] && [ ! -L "$cfg47/claude-hud.json" ] || fail "48: the hud config was not replaced by a file"
+  echo "ok 48 a hud config linked to a pipe is replaced without opening it"
+else
+  echo "skip 48: no pipe or time limit program here"
+fi
 
 echo "ALL PASS"

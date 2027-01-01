@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Tests for scripts/lib/project-mode.sh, the tracker/forge mode resolver
-#
-# Walks every row of fixtures/project-modes.tsv and every origin of
-# fixtures/forge-origins.tsv. scripts/lib/project-mode.test.mjs walks the same
-# two tables against project-mode.mjs, so the shell and JS resolvers give
-# identical answers (I2). Each row runs in a fresh directory under `env -i`
-# with no global or system git config, so the operator's own environment
-# cannot leak into an answer.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -114,7 +106,7 @@ esac
 
 [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || echo "TEST: the JS twin agrees (node --test project-mode.test.mjs walks the same tables)"
 if command -v node >/dev/null 2>&1; then
-    [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || if node --test "$SCRIPT_DIR/project-mode.test.mjs" >"$T/node.log" 2>&1; then
+    [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || if bash "$SCRIPT_DIR/js-tests-end.sh" -- node --test "$SCRIPT_DIR/project-mode.test.mjs" >"$T/node.log" 2>&1; then
         PASS=$((PASS + 1))
     else
         FAIL=$((FAIL + 1)); echo "  FAIL  project-mode.test.mjs:"; sed 's/^/    /' "$T/node.log"

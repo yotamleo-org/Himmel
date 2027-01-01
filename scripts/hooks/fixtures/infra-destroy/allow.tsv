@@ -35,3 +35,29 @@ docker-image-ls	docker image ls
 mongosh-find	mongosh --eval "db.users.find()"
 var-command-word-plain	$EDITOR notes.md
 var-command-word-plan	T=terraform; $T plan
+13321-rtk-read	rtk proxy kubectl get pods
+13389-find-exec	find . -exec grep x {} +
+13389-xargs	xargs -n1 echo
+13389-fd	fd x -x wc -l
+13389-parallel	parallel echo ::: a b
+13389-watch	watch git status
+13389-flock	flock f git fetch
+13389-taskset	taskset -c 0 ls
+13389-systemd-run	systemd-run --user --scope ls
+13389-script	script -qc 'ls' /dev/null
+13389-su	su -c 'id' user
+13389-rsync	rsync -a -e 'ssh -i k' a b:c
+13389-tar	tar -I zstd -cf a.tzst d
+13389-git-pager	git -c core.pager=less log
+13389-git-alias	git -c alias.x='log -1' x
+13389-git-rebase	git rebase -x 'git status' main
+13389-git-bisect	git bisect run ls
+13389-git-submodule	git submodule foreach 'git status'
+13389-git-upload-pack	git fetch --upload-pack git-upload-pack origin
+13389-commit-text	git commit -m 'flock f terraform destroy'
+13389-pr-text	gh pr create --title t --body 'watch terraform destroy'
+13389-grep-text	grep 'flock f terraform destroy' notes.md
+13389-echo-text	echo flock f terraform destroy
+13389-fd-extension	fd -ex main
+13389-fd-type	fd -tx
+13389-fd-extension-text	fd -ex terraform destroy

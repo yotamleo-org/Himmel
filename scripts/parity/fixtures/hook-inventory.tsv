@@ -22,14 +22,11 @@ block-read-secrets	PreToolUse	Bash	closed
 block-read-secrets	PreToolUse	PowerShell	closed
 block-read-secrets	PreToolUse	Read|Grep	closed
 block-token-shaped-web-query	PreToolUse	WebSearch|WebFetch	closed
-bus-deliver-hook	PostToolUse	*	open
-bus-deliver-sessionstart	SessionStart	*	open
 check-update-available	SessionStart	*	open
 chief-compact-reinject	SessionStart	compact	open
 detect-token-in-output	PostToolUse	Bash|Read	open
 detect-token-in-output	PostToolUseFailure	Bash|Read	open
 ensure-qmd-daemon	SessionStart	*	open
-graphify-freshness-advisory	SessionStart	*	open
 inject-initiative	SessionStart	*	open
 inject-worktree-nudge	SessionStart	*	open
 mcp-policy	PreToolUse	mcp__.*(delete|Delete|trash|Trash|destructive|Destructive|send_message|reply|forward|share_file|t3_mcp_server_update|tool_call|javascript_tool|browser_evaluate|browser_run_code_unsafe).*	open

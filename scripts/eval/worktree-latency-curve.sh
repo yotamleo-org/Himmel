@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
 # worktree-latency-curve.sh: measure git latency against live worktree count.
-#
-# Builds a throwaway repo under mktemp, grows it to each --steps count of linked
-# worktrees, and at each step times (monotonic clock, median of 3 samples, ms):
-#   list    git worktree list
-#   status  git status in the main worktree
-#   add     git worktree add of one more worktree
-#   remove  git worktree remove of that worktree
-# One TSV row per step on stdout, a '#' header first. Never touches the calling
-# repo or the real HOME; the scratch tree is removed on exit.
-#
-# Usage: worktree-latency-curve.sh [--steps 10,25,50,100,200] [--max 200]
-#                                  [--timeout 300] [--samples 3]
-# Exit: 0 ok; 2 bad usage (including a step above --max); 124 timeout.
-#
-# Bash 3.2-safe; needs python3 for the clock.
+# Exit: 0 ok, 1 no scratch folder or a measurement failed, 2 bad usage, 124 timeout, 143 on INT or TERM.
 
 set -euo pipefail
 
@@ -23,7 +9,27 @@ MAX=200
 TIMEOUT=300
 SAMPLES=3
 
-usage() { sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() {
+    cat <<'USAGE'
+worktree-latency-curve.sh: measure git latency against live worktree count.
+
+Builds a throwaway repo under mktemp, grows it to each --steps count of linked
+worktrees, and at each step times (monotonic clock, median of 3 samples, ms):
+  list    git worktree list
+  status  git status in the main worktree
+  add     git worktree add of one more worktree
+  remove  git worktree remove of that worktree
+One TSV row per step on stdout, a '#' header first. Never touches the calling
+repo or the real HOME; the scratch tree is removed on exit.
+
+Usage: worktree-latency-curve.sh [--steps 10,25,50,100,200] [--max 200]
+                                 [--timeout 300] [--samples 3]
+Exit: 0 ok; 1 no scratch folder; the status of git or another step that failed; 2 bad usage (including a step above --max);
+124 timeout; 143 on INT or TERM.
+
+Bash 3.2-safe; needs python3 for the clock.
+USAGE
+}
 die() { printf 'worktree-latency-curve: %s\n' "$1" >&2; exit 2; }
 
 while [ $# -gt 0 ]; do

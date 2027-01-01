@@ -86,7 +86,6 @@ export function buildCorpusEvidence(vaultRoot, handle) {
   };
 }
 
-// Sample-tweet bodies carry shortened `https://t.co/...` links that hide the
 const SHORT_LINK_RE = /https?:\/\/t\.co\/[A-Za-z0-9]+/gi;
 
 /** Returns the t.co shortened URLs found in `text`. Pure — no network. */

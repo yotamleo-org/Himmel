@@ -163,6 +163,8 @@ check 'R2: ... needs_chief is the table row' "$(jget "$o" needs_chief)" "$(col H
 check 'R2: ... display is the table row' "$(jget "$o" display)" "$(col HALTED-SWEPT display)"
 rem="$(col HALTED-SWEPT remedy)"
 check 'R2: ... remedy is the table row, <doc> filled with the realpath' "$(jget "$o" remedy)" "${rem//<doc>/$swept}"
+noted="$(mkdoc free-swept-noted.md '- 10:30 HALTED — its queue lock (session=s1) was freed by reap' '' '## Notes' '' '- HALTED is what a stopped worker writes')"
+check 'gather: a HALTED bullet in a later section does not hide the sweep' "$(lib ws_gather "$noted" | tr '\t' ' ')" '1 0 FREE HALTED 0 1 - - - -'
 held="$(mkdoc lock-fresh-swept.md '- 10:00 LIVE — working' '- 10:30 HALTED — its queue lock (session=s1) was freed by reap with the holder provably dead and no wrap marker written')"
 o="$(cli --json "$held")"
 check 'R2 control: the same doc with a held lock reads FRESH' "$(jget "$o" state)" FRESH

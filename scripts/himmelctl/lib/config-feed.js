@@ -22,12 +22,9 @@ const CADENCE_STATUS_TIMEOUT_MS = 15000;
 const INITIATIVE_WORKERS = ['execute', 'prcheck', 'pr', 'ticket', 'merge', 'public', 'handover'];
 const INITIATIVE_GUARD = new Set(['merge', 'public']);
 
-const GRAPHMAP_COST = 'free hourly structure refresh; on the publishing station only, a daily himmel extraction on the API lane or the subscription, as its runner was rendered; where the Luna map row is armed, a weekly Luna extraction on the subscription, after a usage check';
 const CADENCES = [
   { name: 'pipeline', script: 'scripts/luna/pipeline-cadence.sh', evidence: 'log', cost: 'runs Claude-backed harvest/synthesize and draws the subscription bank' },
   { name: 'qmd', script: 'scripts/luna/qmd-cadence.sh', evidence: 'log', cost: 'none (local qmd reindex)' },
-  { name: 'graphmap', script: 'scripts/luna/graphmap-cadence.sh', evidence: 'log', cost: GRAPHMAP_COST },
-  { name: 'graph-choices', script: 'scripts/graphify/graph-choices-cadence.sh', evidence: 'log', cost: 'worst-case' },
   { name: 'doctor', script: 'scripts/doctor-cadence.sh', evidence: 'doctor-last', cost: 'none' },
   { name: 'rollup', script: 'scripts/eval/rollup-cadence.sh', evidence: 'log', cost: 'none' },
 ];
@@ -248,12 +245,6 @@ function lastRunFromLogs(name) {
   return best;
 }
 
-function worstCaseText() {
-  const r = spawnSync(process.execPath, [path.join(__dirname, 'graph-choices.js'), 'worst-case'], { encoding: 'utf8', timeout: CADENCE_STATUS_TIMEOUT_MS });
-  const text = String(r.stdout || '').trim();
-  return r.status === 0 && text ? text : 'the stored graph choice could not be read, so its worst case is unknown';
-}
-
 function cadenceRow(c, ctx) {
   const { probedAt, manifest } = ctx;
   const id = `${c.name}-cadence`;
@@ -286,7 +277,7 @@ function cadenceRow(c, ctx) {
     health: broken ? 'warn' : armed ? 'ok' : 'off',
     fix: { remedy: broken ? `bash ${c.script} status` : armed ? '' : `bash ${c.script} arm`, owner: 'user' },
     probedAt,
-    control: { class: 'toggle', action: armed ? 'cadence.disarm' : 'cadence.arm', target: c.name, consent: 'typed', cost: c.cost === 'worst-case' ? worstCaseText() : c.cost, script: c.script },
+    control: { class: 'toggle', action: armed ? 'cadence.disarm' : 'cadence.arm', target: c.name, consent: 'typed', cost: c.cost, script: c.script },
   });
 }
 
@@ -554,4 +545,4 @@ function composeFeed({ manifest, scope, targetPath, answers, items, served, deep
   return out;
 }
 
-module.exports = { buildFeed, classifyRow, SCHEMA, REPROBE_BUDGET_MS, CADENCES, GRAPHMAP_COST, INITIATIVE_WORKERS, DOCTOR_OWNER, PRESENCE_SOURCES, envFileHasKey, remedyFromDetail };
+module.exports = { buildFeed, classifyRow, SCHEMA, REPROBE_BUDGET_MS, CADENCES, INITIATIVE_WORKERS, DOCTOR_OWNER, PRESENCE_SOURCES, envFileHasKey, remedyFromDetail };

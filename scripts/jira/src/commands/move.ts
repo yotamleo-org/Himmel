@@ -5,6 +5,7 @@ import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { JiraTransition } from '../types.js';
 import { CreatePartial, runCreate, type CreateOptions } from '../operations/create.js';
 import { fetchAllComments } from './comments.js';
+import { assertBacklogDecision } from './create.js';
 import { closeTargetGuard, findTransition, isUnfulfilled, TransitionNotFound, transitionIssue, unfulfilledStatus } from './transition.js';
 import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
 
@@ -54,6 +55,8 @@ export interface JiraIssueDetailed {
     summary: string;
     issuetype: { name: string };
     description?: AdfDoc | null;
+    priority?: { name: string } | null;
+    labels?: string[];
   };
 }
 
@@ -212,7 +215,7 @@ export function registerMove(program: Command): void {
           stepLabel = 'GET source issue';
           const src = await request<JiraIssueDetailed>(
             'GET',
-            `/issue/${srcKey}?fields=summary,issuetype,description`,
+            `/issue/${srcKey}?fields=summary,issuetype,description,priority,labels`,
           );
           const srcType = options.type ?? src.fields.issuetype.name;
           const targetSummary = src.fields.summary;
@@ -234,12 +237,19 @@ export function registerMove(program: Command): void {
           const target: CreateOptions = {
             type: srcType, title: targetSummary, adf: targetDesc, project: options.toProject, blocks: [], attach: [],
             parent: options.parent, labels: options.labels, sector: options.sector, fixVersion: options.fixVersion,
-            priority: options.priority, backlog: options.backlog, proposedVersion: options.proposedVersion, why: options.why,
+            priority: options.priority ?? src.fields.priority?.name, backlog: options.backlog, proposedVersion: options.proposedVersion, why: options.why,
             decision: options.decision, words: options.words, gate: options.gate,
           };
           stepLabel = 'CHECK target create';
           try {
-            await runCreate(target, { check: true });
+            const assertSource = (): void => assertBacklogDecision({ type: src.fields.issuetype.name, decision: options.decision,
+              priority: src.fields.priority?.name, labels: src.fields.labels?.join(',') || undefined });
+            if (options.backlog) assertSource();
+            const checked = await runCreate(target, { check: true });
+            if (checked.disposition === 'checked' && checked.backlog) {
+              assertSource();
+              assertBacklogDecision({ type: srcType, decision: options.decision, priority: target.priority, labels: options.labels });
+            }
           } catch (e) {
             console.error(`jira move: the target create was refused, nothing was written: ${(e as Error).message}`);
             process.exit(1);

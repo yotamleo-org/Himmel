@@ -33,7 +33,7 @@ function writeLegacy(path: string, line: string): void {
   chmodSync(path, 0o600);
 }
 
-function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolean; legacy?: boolean; locked?: boolean; envLogin?: string; extra?: Record<string, string> } = {}) {
+function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolean; legacy?: boolean; service?: boolean; locked?: boolean; envLogin?: string; extra?: Record<string, string> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ui-login-"));
   const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project");
   for (const d of [home, root, project]) mkdirSync(d);
@@ -46,7 +46,9 @@ function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolea
   if (o.locked) env.KSTUB_LOCKED = "true";
   if (o.envLogin !== undefined) env[KEY] = o.envLogin;
   Object.assign(env, o.extra);
-  const start = (x: { readOnly?: boolean } = {}) => startServer({ port: 0, token: TOKEN, root, projectRoot: project, noIdle: o.noIdle, readOnly: o.readOnly, onIdle: () => {}, now: () => t, env, fleetScript: "/bin/true", ...x });
+  const tokenFile = join(home, ".himmel", "state", "ui-token"), onFile = randomBytes(32).toString("hex");
+  if (o.service) writeLegacy(tokenFile, onFile);
+  const start = (x: { readOnly?: boolean } = {}) => startServer({ port: 0, token: TOKEN, tokenFromFile: o.service, root, projectRoot: project, noIdle: o.noIdle, readOnly: o.readOnly, onIdle: () => {}, now: () => t, env, fleetScript: "/bin/true", ...x });
   const s = start(), sessionsFile = join(home, ".himmel", "state", "ui-sessions");
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   /** What a server that starts now says to the cookie. */
@@ -62,7 +64,7 @@ function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolea
   const logout = (cookie: string) => post("/api/logout", {}, { cookie });
   const feed = (headers: Record<string, string> = {}) => fetch(base + "/api/feed", { headers });
   const audit = () => { const f = join(home, ".himmel", "state", "config-ui", "actions.jsonl"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
-  return { s, afterRestart, sessionsFile, base, home, project, loginFile, k, env, password: password ?? "", post, login, logout, feed, audit, advance: (ms: number) => { t += ms; } };
+  return { s, tokenFile, startValue: o.service ? onFile : TOKEN, afterRestart, sessionsFile, base, home, project, loginFile, k, env, password: password ?? "", post, login, logout, feed, audit, advance: (ms: number) => { t += ms; } };
 }
 
 const tabValue = expect.stringMatching(/^[0-9a-f]{64}$/);
@@ -113,6 +115,44 @@ test("a new password ends every earlier sign-in, in an open tab too, also over a
   writeLogin(b.loginFile, USER, secret(), { env: b.env });
   for (const headers of [tab, { cookie: c }, { "x-himmel-token": token }]) expect([Object.keys(headers), (await b.feed(headers)).status]).toEqual([Object.keys(headers), 401]);
   expect(await b.afterRestart(c, {}, tab)).toBe(401);
+});
+
+test("after a new password, nothing from before it is accepted", async () => {
+  for (const service of [false, true]) {
+    const b = boot({ noIdle: true, service }), before = { "x-himmel-token": b.startValue };
+    const c = cookieOf(await b.login(USER, b.password));
+    expect([service, (await b.feed(before)).status]).toEqual([service, 200]);
+    writeLogin(b.loginFile, USER, secret(), { env: b.env });
+    expect([service, (await b.feed(before)).status, (await b.feed({ cookie: c })).status]).toEqual([service, 401, 401]);
+    if (service) expect(await b.afterRestart(c, {}, before)).toBe(401);
+  }
+});
+
+test("the sign-in with the new password works at once, and so does what the service hands out now", async () => {
+  for (const service of [false, true]) {
+    const b = boot({ noIdle: true, service }), next = secret();
+    writeLogin(b.loginFile, USER, next, { env: b.env });
+    const r = await b.login(USER, next);
+    expect([service, r.status, (await b.feed({ cookie: cookieOf(r) })).status]).toEqual([service, 200, 200]);
+    if (service) expect((await b.feed({ "x-himmel-token": readFileSync(b.tokenFile, "utf8").trim() })).status).toBe(200);
+  }
+});
+
+test("the first login set from the setup page keeps that window open", async () => {
+  const b = boot({ password: null });
+  writeLogin(b.loginFile, USER, secret(), { createOnly: true, env: b.env });
+  expect((await b.feed({ "x-himmel-token": b.startValue })).status).toBe(200);
+});
+
+test("a token file that goes away or appears ends no window, and brings none back after a new password", async () => {
+  const b = boot({ noIdle: true }), before = { "x-himmel-token": b.startValue };
+  writeLegacy(b.tokenFile, randomBytes(32).toString("hex"));
+  expect((await b.feed(before)).status).toBe(200);
+  rmSync(b.tokenFile);
+  expect((await b.feed(before)).status).toBe(200);
+  writeLogin(b.loginFile, USER, secret(), { env: b.env });
+  rmSync(b.tokenFile);
+  expect((await b.feed(before)).status).toBe(401);
 });
 
 test("Fleet works for a signed-in tab, also over a restart, and again after the next sign-in", async () => {
@@ -616,7 +656,7 @@ const recorder = (spy: Spy) => ({
 const DATA_STUBS: Record<string, unknown> = {
   reviewGateDraft: () => [], verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }),
   projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined, toolHealthLoader: () => ({}), driftSince: () => null, pinsFromSearch: () => [],
-  togglePin: () => ({ pins: [], msg: "" }), parseWorkflowRoute: () => null, apiRolesDraft: () => null, fleetDot: () => ({ cls: "off", title: "" }),
+  togglePin: () => ({ pins: [], msg: "" }), apiRolesDraft: () => null, fleetDot: () => ({ cls: "off", title: "" }),
   healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, landingPage: (p: string) => p, barControls: () => ({ set() {}, read() {}, stop() {} }),
 };
 

@@ -1,35 +1,31 @@
 #!/usr/bin/env bash
-# scripts/cr/doc-freshness-advisory.sh - step-2.7 doc-freshness advisory for
-# /pr-check.
-#
-# WHY a script and not a bash fence: .claude/commands/pr-check.md's step-2.7
-# fence sources scripts/lib/doc-freshness.sh (and load-dotenv.sh) with
-#   . "${CLAUDE_PROJECT_DIR:?}"/scripts/lib/doc-freshness.sh
-# — a runtime-determined path passed to `.` (source). Claude Code's
-# worktree-isolation guard statically refuses that shape, and
-# CLAUDE_PROJECT_DIR is unset in Bash-tool shells anyway. Moving the source
-# into a script whose OWN location resolves the himmel root sidesteps both.
-#
-# ADVISORY ONLY - NEVER BLOCKS: scripts/hooks/check-doc-guard.sh
-# already enforces `block` rows at pre-push. This script always exits 0 - a
-# missing lib, an inactive worker, or a df_detect failure all degrade to
-# silence-plus-exit-0 rather than breaking /pr-check.
-#
-# Usage:
-#   bash scripts/cr/doc-freshness-advisory.sh
-#
-# Stdout contract - same three shapes the fence printed, ASCII only:
-#   Doc-freshness (advisory) - mapped sources changed without their docs:
-#     - <src> -> update <doc>
-#   (Advisory only - does not block this PR.)
-# or, when the advise worker found no drift:
-#   Doc-freshness: no mapped-source-vs-doc drift in range.
-# or nothing at all, when the advise worker is inactive.
-#
-# Exit: always 0.
+# doc-freshness-advisory.sh: /pr-check's advisory on documentation drift.
+# Exit: 0 for an advisory or none, 2 the anchor handoff failed.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+
+case "${1:-}" in
+  -h|--help)
+cat <<'EOF'
+Usage:
+  bash scripts/cr/doc-freshness-advisory.sh
+
+A relative call, also with --help, runs the version in the checkout HIMMEL_REPO names and
+exits 2 when that is unset. An absolute path runs this file.
+
+Stdout contract - same three shapes the fence printed, ASCII only:
+  Doc-freshness (advisory) - mapped sources changed without their docs:
+    - <src> -> update <doc>
+  (Advisory only - does not block this PR.)
+or, when the advise worker found no drift:
+  Doc-freshness: no mapped-source-vs-doc drift in range.
+or nothing at all, when the advise worker is inactive.
+
+Exit: 0 for an advisory or help, 2 if the anchor handoff fails.
+EOF
+    exit 0 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"

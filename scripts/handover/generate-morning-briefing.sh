@@ -1,37 +1,7 @@
 #!/usr/bin/env bash
 # handover/generate-morning-briefing — daily 🌅 Morning Report generator.
-#
-# Core generator and morning-report schema. Templates live
-# git/gh/jira/worktree state into the curated "🌅 Morning Report" schema and
-# writes a dated report to the handover root (`$HANDOVER_DIR`, Mode B) or
-# `<repo>/handovers/` (Mode A) — at ~zero Claude tokens by default. Sections,
-# led by the four answers of v5 frame 16 (a field with no input says so):
-#
-#   ## ✅ What shipped    — merged PR / commit / Done counts
-#   ## ⏳ What waits on you — open PRs + stale worktrees, GOs, worker questions, CI/review state
-#   ## 💸 What it spent   — Claude usage of the last 24h + this report's cost
-#   ## ▶️ What runs next  — in-flight count, release progress + first suggested step
-#   ## TL;DR            — derived counts (heuristic; --llm enriches)
-#   ## ✅ Completed       — merged PRs (gh) + the report day's commits + tickets moved to Done that day
-#   ## 🔴 In-flight WIP   — jira In Progress correlated to worktrees/open-PRs
-#   ## 🧹 Stale worktrees — worktrees on MERGED-PR branches + idle remote branches
-#   ## 📄 Docs drift     — mapped sources changed without their docs
-#   ## Suggested order    — heuristic ordering (--llm enriches)
-#
-# Default run costs ~no Claude tokens. `--llm` enriches TL;DR + Suggested
-# order via a bounded interactive claude turn
-# (the interactive form with stdin closed, NOT the headless -p/--print/--bg
-# forms; stays on Max quota, passes the no-headless gate), failing open
-# per-block to the deterministic heuristic.
-#
-# Output path via the single-root resolver:
-#   - Mode B (HANDOVER_DIR set) → $HANDOVER_DIR/morning-report-$(date +%F).md
-#   - Mode A (inline) → $repo/handovers/morning-report-$(date +%F).md
-#
-# Exit codes:
-#   0  report written (stdout + --out path)
-#   1  usage / input error
-#   2  required tool missing or env unusable
+# billed-opt-in: HIMMEL_BILLED_OK
+# Exit: 0 report written, 1 usage or input error, 2 required tool missing or env unusable.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -96,7 +66,7 @@ Optional:
   --backlog-limit N        Accepted and ignored (the Backlog section was removed).
   --llm                    Enrich TL;DR + Suggested order via a bounded
                            `claude` turn (default OFF). Also enabled by
-                           MORNING_REPORT_LLM=1.
+                           MORNING_REPORT_LLM=1. Requires HIMMEL_BILLED_OK=1.
   --llm-model MODEL        Model for --llm. Default `sonnet`.
   --dry-run                Print the report to stdout; touch no files.
 
@@ -384,7 +354,7 @@ while IFS= read -r br; do
     [ -z "$br" ] && continue
     [ "$br" = "main" ] && continue
     [ "$br" = "$cur_branch" ] && continue
-    merged_pr=$(printf '%s\n' "$pr_map" | awk -F'\t' -v b="$br" 'tolower($2)==tolower(b) && $1=="MERGED"{print $3; exit}')
+    merged_pr=$(awk -F'\t' -v b="$br" 'tolower($2)==tolower(b) && $1=="MERGED"{print $3; exit}' <<<"$pr_map")
     if [ -n "$merged_pr" ]; then
         stale_rows="$stale_rows| \`$br\` | worktree | PR #$merged_pr MERGED | prune |"$'\n'
     fi
@@ -406,7 +376,7 @@ if [ "$briefing_forge" = "github" ] && [ "$pr_map_ok" -eq 1 ] && [ "$open_ok" -e
         rb="${_ref#refs/remotes/origin/}"
         case "$rb" in HEAD|main|"$default_name") continue ;; esac
         [ "$_ts" -le "$stale_cutoff" ] || continue
-        printf '%s\n' "$open_branches" | grep -qixF -- "$rb" && continue
+        grep -qixF -- "$rb" <<<"$open_branches" && continue
         _pr=$(printf '%s\n' "$pr_map" | awk -F'\t' -v b="$rb" '
             tolower($2) == tolower(b) { if ($1 == "OPEN") o = 1; else if ($1 == "MERGED" && !m) m = $3; else if ($1 == "CLOSED" && !c) c = $3 }
             END { if (o) print "OPEN"; else if (m) print "MERGED " m; else if (c) print "CLOSED " c; else print "none" }')
@@ -724,7 +694,7 @@ else if (o.unread.length) console.log("UNREAD\t" + o.unread.join(", "));
 if (o.state === "ok") for (const i of o.items) if (i.actor === "operator") console.log(["ITEM", i.key || "", i.title, i.act].map((s) => String(s).replace(/[\t\n]/g, " ")).join("\t"));' "$owed_reader" 2>/dev/null) \
         || owed_tsv=$'UNREAD\tthe owed reader did not run'
     needs_lines=$(printf '%s\n' "$owed_tsv" | awk -F'\t' '$1=="ITEM"{ printf "Needs you: %s%s (action: %s)\n", ($2 != "" ? $2 " " : ""), $3, $4 }')
-    owed_unread=$(printf '%s\n' "$owed_tsv" | awk -F'\t' '$1=="UNREAD"{ print $2; exit }')
+    owed_unread=$(awk -F'\t' '$1=="UNREAD"{ print $2; exit }' <<<"$owed_tsv")
 fi
 
 owed_line=""
@@ -757,6 +727,7 @@ fi
 tldr_final="$tldr_default"
 order_final="$order_default"
 llm_status=""
+report_rc=0
 
 extract_block() {
     printf '%s\n' "$1" | sed -n "/<<<$2_BEGIN>>>/,/<<<$2_END>>>/p" | sed '1d;$d'
@@ -764,6 +735,13 @@ extract_block() {
 
 if [ "$LLM" -eq 1 ] && [ -n "${CODEX_THREAD_ID:-}" ]; then
     echo "NOTE: skipping --llm under Codex (no nested claude fork); using deterministic heuristics" >&2
+    LLM=0
+fi
+
+if [ "$LLM" -eq 1 ] && [ "${HIMMEL_BILLED_OK:-}" != 1 ]; then
+    echo "WARNING: --llm requires HIMMEL_BILLED_OK=1. Writing the plain report." >&2
+    llm_status="unarmed"
+    report_rc=2
     LLM=0
 fi
 
@@ -786,8 +764,13 @@ ${inprogress_raw}"
     if ! llm_settings=$(bash "$(dirname "${BASH_SOURCE[0]}")/../lanes/profile-settings.sh" bare); then
         llm_status="unresolved"
         echo "WARNING: --llm plugin profile 'bare' did not resolve; using heuristic" >&2
+    elif ! verdict=$(bash "$SCRIPT_DIR/../lib/usage-preflight.sh" </dev/null) || [ "$verdict" != PROCEED ]; then
+        llm_status="skipped"
+        echo "WARNING: skipping --llm because the usage check did not approve the call" >&2
     # launch-guard-ok: unattended text summary (stdin /dev/null, output captured)
-    elif llm_out=$($CLAUDE_CMD --settings "$llm_settings" --model "$LLM_MODEL" "$llm_prompt" </dev/null 2>/dev/null); then
+    elif llm_out=$("$CLAUDE_CMD" -p --settings "$llm_settings" --model "$LLM_MODEL" --permission-mode dontAsk --tools "" \
+        --max-turns 1 --output-format json "$llm_prompt" </dev/null 2>/dev/null |
+        jq -ers 'select(length == 1) | .[0] | select(.is_error != true) | .result | strings' 2>/dev/null); then
         llm_status="ok"
         t=$(extract_block "$llm_out" TLDR);    if [ -n "$t" ]; then tldr_final="$t"; else echo "WARNING: --llm TLDR block empty; using heuristic" >&2; fi
         o=$(extract_block "$llm_out" ORDER);   if [ -n "$o" ]; then order_final=$(if [ -n "$owed_block" ]; then printf '%s\n' "$owed_block"; fi; printf '%s\n' "$o"); else echo "WARNING: --llm ORDER block empty; using heuristic" >&2; fi
@@ -955,6 +938,8 @@ EOF
     case "$llm_status" in
         (ok)         printf -- '- This report: one bounded %s turn (--llm)\n\n' "$LLM_MODEL" ;;
         (failed)     printf -- '- This report: one %s turn (--llm) failed; heuristic used\n\n' "$LLM_MODEL" ;;
+        (unarmed)    printf -- '- This report: no Claude turn (no billing opt-in)\n\n' ;;
+        (skipped)    printf -- '- This report: no Claude turn (usage check did not approve the call)\n\n' ;;
         (unresolved) printf -- '- This report: no Claude turn (--llm plugin profile did not resolve)\n\n' ;;
         (*)          printf -- '- This report: no Claude usage (default run)\n\n' ;;
     esac
@@ -971,7 +956,7 @@ EOF
     else
         printf -- '- Release progress: not available (the generator reads no release input)\n'
     fi
-    printf -- '- Next step: %s\n\n' "$(printf '%s\n' "$order_final" | awk 'NF && !/^_What you owe could not be read/{print; exit}')"
+    printf -- '- Next step: %s\n\n' "$(awk 'NF && !/^_What you owe could not be read/{print; exit}' <<<"$order_final")"
     printf '## 👥 Chiefs\n\n'
     if [ "$shifts_n" -gt 0 ]; then
         printf '| Chief | Span | PRs merged | Shift |\n|---|---|---|---|\n%s\n\n' "$chiefs_rows"
@@ -1043,11 +1028,11 @@ EOF
     if [ -n "$wip_keys" ]; then
         while IFS= read -r key; do
             [ -z "$key" ] && continue
-            title=$(printf '%s\n' "$inprogress_raw" | awk -F'\t' -v k="$key" '$1==k{print $4; exit}')
+            title=$(awk -F'\t' -v k="$key" '$1==k{print $4; exit}' <<<"$inprogress_raw")
             key_lc=$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')
             br=$(printf '%s\n' "$wt_branches" | tr '[:upper:]' '[:lower:]' | grep -F "$key_lc" | head -1 || true)
             if [ -n "$br" ]; then
-                pr=$(printf '%s\n' "$pr_map" | awk -F'\t' -v b="$br" 'tolower($2)==b && $1=="OPEN"{print $3; exit}')
+                pr=$(awk -F'\t' -v b="$br" 'tolower($2)==b && $1=="OPEN"{print $3; exit}' <<<"$pr_map")
                 annotated_branches="$annotated_branches$br"$'\n'
                 if [ -n "$pr" ]; then
                     printf -- '- **%s** — %s — worktree %s, PR #%s\n' "$key" "$title" "$br" "$pr"
@@ -1136,11 +1121,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY briefing: would write to $OUT_FILE"
     echo "DRY briefing: body:"
     printf '%s\n' "$briefing"
-    exit 0
+    exit "$report_rc"
 fi
 
 mkdir -p "$(dirname "$OUT_FILE")"
 printf '%s\n' "$briefing" > "$OUT_FILE"
 [ -n "$ledger_new" ] && printf '%s' "$ledger_new" >>"$ledger"
 echo "briefing: wrote $OUT_FILE ($pr_count PRs, $commit_count commits, ${#ticket_keys[@]} ticket keys)"
-exit 0
+exit "$report_rc"

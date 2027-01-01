@@ -10,6 +10,7 @@ pass() { echo "ok - $1"; }
 fail() { echo "FAIL - $1"; FAILED=1; }
 check() { local name=$1; shift; if "$@"; then pass "$name"; else fail "$name"; fi; }
 has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
+lacks() { ! has "$1" "$2"; }
 
 . "$HERE/_hermetic-home.sh"
 W="$(mktemp -d "${_HPROV_BASE%/}/switches.XXXXXX")" || exit 1
@@ -41,7 +42,7 @@ MAILTO=""
 # a note about 5 things
 17 * * * * PATH=/usr/bin bash /r/tmp-reap.sh --apply # HIMMEL-TmpReap
 $PAUSED 0 6 * * * bash /r/doctor-cadence.sh run # HIMMEL-Doctor
-#codemap-per-merge# 30 * * * * bash /r/ast.sh # HIMMEL-GraphMapAst-Himmel
+#codemap-per-merge# 30 * * * * bash /r/vault-stall.sh # HIMMEL-VaultStall
 #  5 3 * * * bash /r/drift.sh 'a  b' # HIMMEL-DriftFix
 @daily /usr/bin/true	# HIMMEL-WeeklyRollup
 */5 * * * * /home/me/own-job.sh
@@ -63,7 +64,7 @@ check "listing exits 0" [ "$RC" -eq 0 ]
 check "a live job is on" is cron:HIMMEL-TmpReap state on
 check "#2520# reads as paused" is cron:HIMMEL-Doctor state off
 check "#2520# belongs to the operator" is cron:HIMMEL-Doctor owner operator
-check "#codemap-per-merge# reads as paused" is cron:HIMMEL-GraphMapAst-Himmel state off
+check "#codemap-per-merge# reads as paused" is cron:HIMMEL-VaultStall state off
 check "plain # before a himmel job reads as paused" is cron:HIMMEL-DriftFix state off
 check "listing leaves the table alone" same
 check "the shown merge stop command names off.merge" has "$(json_get merge-stops back)" "/off.merge'"
@@ -87,8 +88,8 @@ sw on cron:HIMMEL-StateFeed
 check "and on again" [ "$RC" -eq 0 ]
 check "non-UTF-8 bytes and a trailing blank line survive" same
 
-sw on cron:HIMMEL-GraphMapAst-Himmel
-check "#codemap-per-merge# comes back on" grep -qx '30 \* \* \* \* bash /r/ast.sh # HIMMEL-GraphMapAst-Himmel' "$CT"
+sw on cron:HIMMEL-VaultStall
+check "#codemap-per-merge# comes back on" grep -qx '30 \* \* \* \* bash /r/vault-stall.sh # HIMMEL-VaultStall' "$CT"
 
 reset_tab
 sw on cron:HIMMEL-DriftFix
@@ -125,12 +126,6 @@ printf '6~15 * * * * a # HIMMEL-Range\n' > "$CT"
 check "a randomised range is a job" is cron:HIMMEL-Range state on
 
 reset_tab
-mkdir -p "$HOME/.himmel/state/bypass-service/config"
-sw off cron:HIMMEL-TmpReap --reason x
-check "an unreadable unrelated file does not block a pause" [ "$RC" -eq 0 ]
-rmdir "$HOME/.himmel/state/bypass-service/config"
-
-reset_tab
 sw off cron:HIMMEL-TmpReap
 check "off without --reason exits 2" [ "$RC" -eq 2 ]
 sw off cron:HIMMEL-TmpReap --reason 'a # b'
@@ -152,19 +147,6 @@ sw
 check "no crontab at all is an empty list" [ "$RC" -eq 0 ]
 
 reset_tab
-M="$HOME/.claude/graphmap-cadence"
-mkdir -p "$M"
-check "no marker reads as on" is code-map:semantic state on
-sw off code-map:semantic --reason "spend"
-check "marker off creates the file" [ -e "$M/semantic.paused" ]
-check "marker off reads back" is code-map:semantic reason spend
-sw on code-map:semantic
-check "marker on needs --yes" [ "$RC" -eq 3 ]
-sw on code-map:semantic --yes
-check "marker on removes the file" [ ! -e "$M/semantic.paused" ]
-sw off code-map:semantic-luna --reason x
-check "the second marker works" [ -e "$M/semantic-luna.paused" ]
-
 mkdir -p "$HOME/.himmel/state/cp" "$HOME/.himmel/state/holds"
 : > "$HOME/.himmel/state/cp/off.pr-1"
 : > "$HOME/.himmel/state/holds/OFF"
@@ -174,7 +156,7 @@ check "a guard shows its set value" is guard:block-bare-qmd-query state off
 check "a policy value is listed" is policy:HIMMEL_FLEET_CAP state 50
 check "a merge stop is listed" is merge-stop:pr-1 state off
 check "the holds marker is listed" is holds:write state off
-for id in guard:block-bare-qmd-query policy:HIMMEL_FLEET_CAP merge-stop:pr-1 holds:write ci-runner bypass-launcher; do
+for id in guard:block-bare-qmd-query policy:HIMMEL_FLEET_CAP merge-stop:pr-1 holds:write ci-runner; do
     sw on "$id" --yes
     check "on refuses $id" [ "$RC" -eq 3 ]
     sw off "$id" --reason x
@@ -183,13 +165,26 @@ done
 check "no guard value changed" cmp -s "$HOME/.himmel/config.json" "$W/config.orig"
 check "the merge stop stays" [ -e "$HOME/.himmel/state/cp/off.pr-1" ]
 check "no runner stop file appeared" [ ! -e "$HOME/.himmel/ci-runner.stop" ]
-STOP="$HERE/../../handover/chief-kit/stop.sh"
+STOP="$HERE/../../handover/stop.sh"
 T3_THREAD_ID=other-chief bash "$STOP" pr 8 "made-up reason" >/dev/null
 check "a stop set with stop.sh is listed" is merge-stop:pr-8 state off
 BACK="$(json_get merge-stop:pr-8 back)"
 check "its way back is stop.sh, not rm" has "$BACK" "stop.sh' off pr 8"
 T3_THREAD_ID='' bash -c "$BACK" >/dev/null 2>&1
 check "pasted by somebody else it lifts nothing" [ -e "$HOME/.himmel/state/cp/off.pr-8" ]
+KL="$W/kitless"
+mkdir -p "$KL/scripts/handover" "$KL/scripts/lib" "$KL/scripts/guardrails"
+cp "$STOP" "$KL/scripts/handover/"
+cp "$HERE/../../lib/prim.sh" "$HERE/../../lib/git-clean.sh" "$KL/scripts/lib/"
+cp "$HERE/../../guardrails/guards.json" "$KL/scripts/guardrails/"
+git init -q "$KL"
+check "the copy has no chief-kit folder" [ ! -e "$KL/scripts/handover/chief-kit" ]
+T3_THREAD_ID=other-chief bash "$KL/scripts/handover/stop.sh" pr 9 "made-up reason" >/dev/null
+BACK="$(HIMMELCTL_REPO_ROOT="$KL" json_get merge-stop:pr-9 back)"
+check "with chief-kit absent the way back names scripts/handover/stop.sh" has "$BACK" "$KL/scripts/handover/stop.sh' off pr 9"
+LIFT="$(T3_THREAD_ID=other-chief bash -c "$BACK" 2>&1)"
+check "pasted by its setter it lifts the stop" [ ! -e "$HOME/.himmel/state/cp/off.pr-9" ]
+check "with no missing-file line" lacks "$LIFT" "No such file"
 : > "$HOME/.himmel/state/cp/off.line-pass"
 check "the line pass switch is no merge stop" is merge-stop:line-pass state '<none>'
 check "the line pass switch has its own row" is line-pass state off

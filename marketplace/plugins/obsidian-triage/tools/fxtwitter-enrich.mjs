@@ -48,7 +48,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { listClipFiles } from "./lib/clip-lookup.mjs";
 import { fmScalar, frontmatterBounds } from "./lib/frontmatter.mjs";
-import { replaceIfUnchanged, trackClipWrite } from "./lib/clip-queue.mjs";
+import { replaceIfUnchanged, trackClipWrite, undoClipWrite } from "./lib/clip-queue.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const RATE_LIMIT_MS = 1000;
@@ -276,14 +276,12 @@ function canonicalXUrl(sourceVal) {
 }
 
 function fxtUrlFor(canonical) {
-  // canonical = https://x.com/<user>/status/<id>
   const m = canonical.match(/^https:\/\/x\.com(\/[^/]+\/status\/\d+)/);
   if (!m) return null;
   return `${FXT_BASE}${m[1]}`;
 }
 
 function fxtThreadUrlFor(canonical) {
-  // canonical = https://x.com/<user>/status/<id>
   const m = canonical.match(/^https:\/\/x\.com\/[^/]+\/status\/(\d+)/);
   if (!m) return null;
   return `${FXT_BASE}/2/thread/${m[1]}`;
@@ -1548,21 +1546,22 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
     return { glyph: "x", message: `${rel} -- failed (write): ${e.message}` };
   }
 
+  const failVerification = (reason, error) => {
+    const undo = undoClipWrite(clipPath, newText, text);
+    return { glyph: "x", message: `${rel} -- failed (${reason}; ${undo})${error ? `: ${error.message}` : ""}` };
+  };
   let diskText;
   try {
     diskText = readFileSync(clipPath, "utf-8");
   } catch (e) {
-    writeFileSync(clipPath, text, { encoding: "utf-8" });
-    return { glyph: "x", message: `${rel} -- failed (post-write read; reverted): ${e.message}` };
+    return failVerification("post-write read", e);
   }
   const post = parseFrontmatter(diskText);
   if (!post.present) {
-    writeFileSync(clipPath, text, { encoding: "utf-8" });
-    return { glyph: "x", message: `${rel} -- failed (post-write parse; reverted)` };
+    return failVerification("post-write parse");
   }
   if (post.body !== newBody) {
-    writeFileSync(clipPath, text, { encoding: "utf-8" });
-    return { glyph: "x", message: `${rel} -- failed (G-3 body-write mismatch; reverted)` };
+    return failVerification("G-3 body-write mismatch");
   }
   if (!resetTriage && !stripQuoteSection) {
     if (section || threadSection) {
@@ -1572,20 +1571,17 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
       stripped = stripped.replace(/\n{3,}/g, "\n\n");
       const origNorm = body.replace(/\n{3,}/g, "\n\n");
       if (!stripped.includes(origNorm.trim().slice(0, 200))) {
-        writeFileSync(clipPath, text, { encoding: "utf-8" });
-        return { glyph: "x", message: `${rel} -- failed (G-3 single-section-add; reverted)` };
+        return failVerification("G-3 single-section-add");
       }
     } else if (post.body !== body) {
-      writeFileSync(clipPath, text, { encoding: "utf-8" });
-      return { glyph: "x", message: `${rel} -- failed (G-3 body changed without section; reverted)` };
+      return failVerification("G-3 body changed without section");
     }
   }
   try {
     const yaml = await import("js-yaml");
     yaml.load(post.fmRaw);
   } catch (e) {
-    writeFileSync(clipPath, text, { encoding: "utf-8" });
-    return { glyph: "x", message: `${rel} -- failed (yaml parse; reverted): ${e.message}` };
+    return failVerification("yaml parse", e);
   }
   return { glyph: statusGlyph, message: `${rel} -- ${statusMsg}`, written: Buffer.from(newText) };
 }

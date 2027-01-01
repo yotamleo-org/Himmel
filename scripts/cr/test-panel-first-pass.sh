@@ -2,24 +2,6 @@
 # shellcheck shell=bash extended-analysis=false
 # scripts/cr/test-panel-first-pass.sh -- smoke test for panel-first-pass.sh
 # Bash 3.2 safe.
-#
-# Hermetic: builds a throwaway git repo under mktemp plus a throwaway
-# "scripts" tree that mirrors the real scripts/cr, scripts/guardrails,
-# scripts/lib layout -- a COPY of panel-first-pass.sh under test, REAL
-# (unmodified) copies of guardrails/lib.sh and lib/load-dotenv.sh (this
-# suite does not re-test default_branch/load_dotenv), and a STUBBED
-# critic-panel.sh so no run ever reaches the real one, which spends the
-# operator's paid OpenAI bank. The stub is a PATH-side fixture, not a
-# test-only env seam added to panel-first-pass.sh itself: the script under
-# test always resolves critic-panel.sh from its own HIMMEL_ROOT, so pointing
-# HIMMEL_ROOT at the fixture tree is enough to intercept the call.
-#
-# No writes outside the fixture: asserted at the end by checking the script's
-# own mktemp scratch files (cr-panel-avail.*) never survive in the shared
-# system temp dir. (A whole-repo `git status --porcelain` diff was tried
-# first and dropped: this worktree has other workers committing
-# unrelated scripts/cr/* files concurrently, so that diff is contaminated by
-# noise that has nothing to do with this script.)
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 

@@ -94,7 +94,17 @@
       ],
       "mcpServers": {},
       "uiProfile": true,
-      "t3Entry": false
+      "t3Entry": false,
+      "expectedSkills": [
+        "android",
+        "ios",
+        "ipados",
+        "macos",
+        "tvos",
+        "visionos",
+        "watchos",
+        "web"
+      ]
     },
     "design-reference": {
       "generated": true,
@@ -119,7 +129,34 @@
       ],
       "mcpServers": {},
       "uiProfile": true,
-      "t3Entry": false
+      "t3Entry": false,
+      "expectedSkills": [
+        "academy-guide",
+        "algorithmic-art",
+        "anydesign",
+        "brand-guidelines",
+        "canvas-design",
+        "claude-api",
+        "claude-design",
+        "design-dna",
+        "design-md",
+        "discernment-nudge",
+        "doc-coauthoring",
+        "docx",
+        "frontend-design",
+        "internal-comms",
+        "mcp-builder",
+        "pdf",
+        "popular-web-designs",
+        "pptx",
+        "skill-creator",
+        "slack-gif-creator",
+        "taste-skill",
+        "theme-factory",
+        "web-artifacts-builder",
+        "webapp-testing",
+        "xlsx"
+      ]
     },
     "design-trial": {
       "generated": true,
@@ -144,7 +181,10 @@
       ],
       "mcpServers": {},
       "uiProfile": true,
-      "t3Entry": false
+      "t3Entry": false,
+      "expectedSkills": [
+        "hallmark"
+      ]
     },
     "code-ui": {
       "generated": true,
@@ -177,7 +217,8 @@
           ]
         }
       },
-      "t3Entry": false
+      "t3Entry": false,
+      "expectedSkills": []
     },
     "lane-impl": {
       "generated": true,
@@ -220,7 +261,25 @@
         }
       ],
       "mcpServers": {},
-      "t3Entry": false
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "worker-impl": {
       "generated": true,
@@ -262,19 +321,26 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
-      "t3Entry": false
+      "mcpServers": {},
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "worker-eval": {
       "generated": true,
@@ -316,19 +382,26 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
-      "t3Entry": false
+      "mcpServers": {},
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "worker-docs": {
       "generated": true,
@@ -370,23 +443,30 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
-      "t3Entry": false
+      "mcpServers": {},
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "worker-bus": {
       "generated": true,
-      "purpose": "Himmel-bus integration builds",
+      "purpose": "Code builds, an older name for worker-impl",
       "fromProfiles": [
         "worker-bus"
       ],
@@ -424,19 +504,26 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
-      "t3Entry": false
+      "mcpServers": {},
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "worker-vm": {
       "generated": true,
@@ -478,19 +565,26 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
-      "t3Entry": false
+      "mcpServers": {},
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "worker-e2e": {
       "generated": true,
@@ -540,19 +634,27 @@
             "@playwright/mcp@0.0.83",
             "--headless"
           ]
-        },
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
         }
       },
-      "t3Entry": false
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "worker-gcp": {
       "generated": true,
@@ -594,19 +696,26 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
-      "t3Entry": false
+      "mcpServers": {},
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "lane-review": {
       "generated": true,
@@ -650,11 +759,29 @@
       ],
       "mcpServers": {},
       "sandbox": "read-only",
-      "t3Entry": false
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "auditor": {
       "generated": true,
-      "purpose": "Read-only codebase, security & graphify auditor (read-only unproven; no shell network)",
+      "purpose": "Read-only codebase and security auditor (read-only unproven; no shell network)",
       "fromProfiles": [
         "auditor"
       ],
@@ -677,9 +804,7 @@
         "brainstorming",
         "writing-plans"
       ],
-      "allowPluginSkills": [
-        "graphify@himmel"
-      ],
+      "allowPluginSkills": [],
       "dropSkills": [
         "gemini-prompting"
       ],
@@ -696,7 +821,25 @@
       ],
       "mcpServers": {},
       "sandbox": "read-only",
-      "t3Entry": false
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "handover",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "stuck-playbook",
+        "systematic-debugging",
+        "test-driven-development",
+        "ticket-standard",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     },
     "lane-content": {
       "generated": true,
@@ -741,7 +884,34 @@
         }
       ],
       "mcpServers": {},
-      "t3Entry": false
+      "t3Entry": false,
+      "expectedSkills": [
+        "brainstorming",
+        "contra",
+        "effort-assess",
+        "executing-plans",
+        "grilling",
+        "grow-feed-log",
+        "handover",
+        "luna-ingest",
+        "luna-upgrade",
+        "luna-upgrade-all",
+        "luna-vitals-extract",
+        "minerva",
+        "pr-check",
+        "qmd",
+        "receiving-code-review",
+        "requesting-code-review",
+        "roadmap-clips",
+        "stuck-playbook",
+        "systematic-debugging",
+        "telegram-clip",
+        "test-driven-development",
+        "ticket-standard",
+        "vault-lint",
+        "verification-before-completion",
+        "writing-plans"
+      ]
     }
   }
 }

@@ -20,7 +20,7 @@ every request (about two minutes on the station, most of it the doctor).
   tab becomes visible.
 - **Stale while revalidate.** Once one report has landed, `/api/feed` answers
   the newest one at once and refreshes it behind the scenes after 15 min.
-  An action or a change to the review gate, roles, graph choices, fleet cap or
+  An action or a change to the review gate, roles, fleet cap or
   VM settings drops it. The next request waits for a new report.
 
 ## Health page (`#/health`)
@@ -32,7 +32,7 @@ the page.
 
 The page is built from the v2 mockup. The top section, **Is this project working right now?**,
 holds the verdict strip (the word, its inputs, `checked N ago`, the fail/warn/shared/ok counts) and four tiles:
-Checks, Usage, Scheduled jobs and Search & graph. A tile opens its panel under the strip, one at a time; the open
+Checks, Usage, Scheduled jobs and Search. A tile opens its panel under the strip, one at a time; the open
 tile closes it again. Checks opens by itself only when the verdict is Act now or Needs a look. The open tile rides
 the hash (`#/health?tile=checks|usage|jobs|search`; `tile=none` keeps a self-opened Checks shut; `tab=all` or
 `row=` open Checks). With no feed yet each tile says `waiting for the doctor feed`. Trends and How good are our
@@ -45,7 +45,7 @@ Configure ▸ Tracker.
 | Checks: What is broken · Every item checked | two tabs: feed rows with health `fail` or `warn`, worst first, plus firing alerts, each with ONE fix action (below); and all rows grouped by bundle with a result each, a bundle with a problem open | feed still running |
 | Scheduled jobs (shared) | feed rows with `source: cadence`; the tile reads `a of n armed` | no cadence rows declared |
 | Usage (shared) | the newest row with usage numbers in the last 64 KiB of `$CADENCE_USAGE_LEDGER` (default `~/.himmel/cadence-ledger.jsonl`), never a fresh `usage-preflight`; the tile reads `Claude X % of 5h · Y % of week`; the worker list moved to Fleet and Usage links to it | no ledger row with usage numbers |
-| Search & graph | feed rows with `bundle: search` (doctor owns qmd freshness) | doctor reports no search rows |
+| Search | feed rows with `bundle: search` (doctor owns qmd freshness) | doctor reports no search rows |
 
 **Project picker and Shared.** The page bar at the top of the Health page carries a picker (the rail holds the same links on every page; at 760 px the bar folds behind "Filters (n on)"): the project this UI runs in
 (the page opens on it), the other registered projects (`~/.claude/handover/registry.json`, `repos{name:{path}}`),
@@ -53,9 +53,9 @@ and **All my projects** (`#/health?view=all`). Every feed row carries a `scope` 
 himmel itself, `project` for the rest) and a `fix.by`. The probe declares the scope, `config-feed.js` `classifyRow`
 reads it: a doctor check emits `scope` in `himmel-doctor.sh --json` (the ids in `DOCTOR_SHARED_CHECKS` in
 `scripts/himmel-doctor.sh` are `shared`, every other check is `project`), a manifest item may carry `healthScope` (else its
-kind decides). A row that judges one repo carries `repo`: the doctor's C33 and C70 and the manifest item
-`qmd-himmel-collection` are `project` rows with `repo: himmel`, and a feed saved under another project drops them,
-so they count only toward himmel. The `fix.by` is `configure` (a setting a Configure tile writes, `fix.tile` names it:
+kind decides). A row that judges one repo carries `repo`: the manifest item
+`qmd-himmel-collection` is a `project` row with `repo: himmel`, and a feed saved under another project drops it,
+so it counts only toward himmel. The `fix.by` is `configure` (a setting a Configure tile writes, `fix.tile` names it:
 **Open in Configure**), `operator` (only you can run it: **Copy command**) or `chief` (no button). A project's chief
 row reads **chief is on it** only while the Fleet read finds a live chief session of that project (a session
 named `<KEY>-…`, the key being the project's name uppercased), **for the chief · none running** when it finds none, and
@@ -63,7 +63,7 @@ named `<KEY>-…`, the key being the project's name uppercased), **for the chief
 name the himmel chief the same way: **himmel chief is on it** only while a `HIMMEL-…` chief is live, **for the himmel
 chief · none running** when only another project's chief is. The all-projects view shows the
 Shared rows once, never counted in a project's own verdict, then each project worst first. A failing shared index
-row (the `search` bundle: a C40 backlog, a missing collection, a dead graphmap part) is also named as a `shared, counted
+row (the `search` bundle: a C40 backlog, a missing collection) is also named as a `shared, counted
 once under Shared` note on each project's line without entering its verdict. `GET /api/projects`
 answers each project from its own cached feed (`~/.himmel/state/config-ui/feeds/<name>.json`, written by the UI
 that ran in it) or `not checked`; it never runs a doctor. `GET /api/feed?project=<name>` answers one of them
@@ -130,49 +130,14 @@ unknown. Lane comes only from launch metadata, never from a model name;
 a document fallback reads the assigned worker's title, not sibling mentions. Ledger overrides:
 `HIMMEL_EVAL_RUNS_LEDGER`, `HIMMEL_WORKER_SESSION_FAILURES_LEDGER`.
 
-## Shift page (`#/shift`)
-
-First under Telemetry. A shift is the whole fleet between cuts, never one
-chief's run: every bucket (the voice chief too) counts. `GET /api/shift` (token-gated, GET only; `?id=<opened>` picks a
-closed shift) polls `shift.ts`, which is the one writer of `shifts.jsonl` (`$HANDOVER_DIR/shifts.jsonl`, or `SHIFTS_FILE`),
-under a lock and idempotent on the shift id. The page shows Chiefs (span and PR credit), Waiting on you (links out; nothing
-here acts), Running now and Shipped, and for a closed shift the pager and Carried to the next shift. With no shift open it
-says so and names the last one. The route passes through the same redactor as the others, except that a value which is
-wholly a chief doc name (`HIMMEL-nextleg-2026-10-31LO-roadmap-chief`) stays readable in the chief-name fields: the
-redactor would otherwise read its 32+ letters and digits as a secret.
-
-- **The cut rule.** A shift closes at the last queue-lock release once nothing was held for 60 minutes, or at the 08:00 and
-  20:00 clock cuts once it is at least 4 hours old. It is named day when it opened between 08:00 and 20:00, else night. Stamps
-  are ISO 8601 with the offset in force when the shift opened; the window is half open, `[opened, closed)`, so a PR merged at
-  the close instant belongs to the next shift. The id is the opened stamp. A clock cut opens the next shift only if something
-  was held at the cut; an idle fleet leaves none open until a chief goes live.
-- **Merged PRs.** `gh pr list --search merged:<opened>..<closed> --limit 200` (the board's 60 was too few: 49 PRs merged in one
-  real night). `GH_CMD` overrides `gh`. A page that comes back full is split by time until every PR is read. A failed `gh` read
-  closes nothing: the close waits for the next poll that can read it, so a shift is never written without its PR credit, and the
-  page says the list could not be read instead of showing an empty Shipped. A poll older than the last one applied is ignored.
-  A chief counts as live only while its own doc holds a queue lock.
-- **Attribution.** A PR is credited to the chief whose span holds its merge; a merge in a hand-over gap is named for both and
-  counted once. A chief's span is its first LIVE to its last WRAPPED or HALTED stamp; a doc that never wrapped and holds no queue lock ends at its last stamp, so it is not credited with later merges. A closed shift also records its total merged count, so the last-shift line counts PRs no chief span holds.
-- **The release record is derived.** `queue-lock` keeps no release record, so the last release is the newest lock heartbeat or
-  WRAPPED stamp seen.
-
-## Morning report page (`#/report`)
-
-Second in the rail's Chief group. `GET /api/reports` lists the `morning-report-YYYY-MM-DD.md` files under `$HANDOVER_DIR` (newest first, the
-newest file's age, today's date, and the "so far" shifts closed today read from `shifts.jsonl`); `GET /api/report?day=` parses
-one into blocks (`reports.ts`; the day is validated as a date and joined to a fixed file name, never a path). The generator
-(`scripts/handover/generate-morning-briefing.sh`) is the one writer of the files. It first runs `shift-cli.ts` (one `tick`, so
-a close pending since the last poll is written), then counts every shift row not yet reported once, in a ledger
-`shifts.reported.tsv` beside `shifts.jsonl`: a shift whose close is written after midnight lands in exactly one report. It
-adds a Chiefs table, the PRs merged per shift over `[opened, closed)` and a Spend per shift table whose columns each carry
-their source mark; no column is a sum, and a failing reader reads `not available`. The page shows a 36 h stale banner when
-the newest report is older than that, a degraded-inputs banner for the report's `⚠` lines, and "No report was made for
-<day>" for a missing day. Nothing here writes a report.
-
-The four settings live under `reports` in `~/.himmel/config.json` and are edited on Configure (`GET`/`POST /api/report-settings`,
-validated, saved through `luna-config.js`): `report_day` (`local` or `utc`), `shift_idle_min` (60), `shift_cuts` (`08:00`,
-`20:00`) and `shift_min_run_h` (4). A new `report_day` applies from the next report on; past reports keep the window they
-were made with. A closed shift also stores its Waiting rows as they stood at a clock cut.
+The Station tab's **Tool servers** table (from `GET /api/tool-inventory`) has one
+row per server of Claude Code, Codex (`config.toml` and its plugins) and
+Antigravity (`mcp_config.json`; an empty file means none): which agents have it,
+whether it comes from their own settings, a plugin, a launch profile or the
+project, on or off, and whether it answers now. Only names are shown. A server
+with an HTTP address is sent one `initialize` request with no header, login or
+query string from its entry; a
+server started by a program is not started, only its program is looked for.
 
 ## Status page: waiting messages
 
@@ -200,7 +165,7 @@ and each ticket's state. **Tidy up** carries the saved status-drift rows, then t
 Librarian sections unchanged. An absent mirror shows its reason instead of a board.
 
 `GET /api/board` (token-gated, GET only, read-only, `board.ts`) adds the two reads the Board needs beside `/api/roadmap`:
-the saved status-drift summary (`chief-kit/drift-summary.mjs` over `focus-drift.txt`, named by `HIMMEL_FOCUS_DRIFT` or
+the saved status-drift summary (`scripts/handover/drift-summary.mjs` over `focus-drift.txt`, named by `HIMMEL_FOCUS_DRIFT` or
 `$TRACKER_HANDOVERS_DIR/focus-drift.txt`, else the newest `<handover root>/<slug>/himmel/focus-drift.txt`) and the chain
 read (`chief-kit/chain-state.mjs`, over the registry `HIMMEL_CHAIN_REGISTRY` names, else the newest
 `<handover root>/<slug>/himmel/chains.json`, a `himmel.chain-registry/1` file). The handover root and these names are read
@@ -230,11 +195,6 @@ its 200 s budget and keep the old file. The origin column reads each row's Jira 
 himmel's Jira account when the author's address equals `JIRA_EMAIL`. A person on that same login reads as himmel's account,
 which the page's wording says. A lane card with a known-checker-bug row carries the tag naming the checker ticket. The Team
 mode switch sits on Configure → Tracker (`tracker.teamMode`); Tidy up shows the mode read-only and links there.
-
-The Workflow page (`#/workflow`) draws the development graph: it mounts the docs page's own `dev-graph.js` on its
-`graph.json`, which the server hands out read-only under `/dev-graph/` (not token-gated, like `/agui/`; the files
-are `docs/guide/dev-graph/`'s `.json`, `.js` and `.css` only). A walkthrough step rides the fragment beside the
-route, `#/workflow&w=<id>&s=<n>`.
 
 - **Projects.** The Board covers every Jira project that has a mirror on this machine, wherever config-ui
   is launched (the himmel checkout or an adopter repo). **The enumeration source is the mirror root,
@@ -477,13 +437,14 @@ A finished row links its PR to this checkout's GitHub origin
 rail in this file, and one theme (`public/nav.js`, `public/theme.css`). The bar
 has three areas, and its second row lists the pages of the open one: **Status**
 (Status, Board), **Configuration** (Configure, Agent setup) and **Telemetry**
-(Shift, Morning report, Fleet, plus Run on a run page, Tool health, Workflow,
-Cost, Health). Shift, Morning report and Fleet are the Chief pages; Tool health,
-Workflow and Cost are the Maintainer pages. `GET /api/layers` (`layers.ts`) answers, for each
+(Fleet, plus Run on a run page, Tool health,
+Cost, Health). Fleet is the Chief page; Tool health and
+Cost are the Maintainer pages. Old `#/shift` and `#/report` links redirect to
+`#/status?view=live` and `#/status?view=now`. `GET /api/layers` (`layers.ts`) answers, for each
 Chief and Maintainer page, whether the files that page reads exist (it never
 reads them, so every page load gets an answer at once): Chief pages need
 `HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
-usage store, Workflow status events or CR round markers; with
+usage store; with
 `HIMMEL_UI_READ_MODEL=telemetry`, Tool health and Cost need the telemetry store.
 An entry shows only when present, so an adopter machine sees no Chief or
 Maintainer page; the page you are on stays on the
@@ -505,7 +466,8 @@ fleet row also links to the Health page (its workers and usage cards).
 
 **Service mode.** `server.ts --service` (what `himmelctl ui --service install` runs under
 systemd) takes its token from `~/.himmel/state/ui-token` (`token-file.ts`: created once,
-a symlink or a file that is not mode 600 is refused), never idles out, and rebuilds
+renewed when a new password is set, a symlink or a file that is not mode 600 is refused),
+never idles out, and rebuilds
 `agui-web/dist` at start when it is missing or older than its sources. The board route serves
 `<chief doc>.board.json` (re-read when its mtime moves) before falling back to running
 `board.mjs`. Tests: `tests/service-mode.test.ts` (real server), `tests/service-verb.test.ts`
@@ -513,7 +475,7 @@ a symlink or a file that is not mode 600 is refused), never idles out, and rebui
 
 **Login.** `/login` takes one operator user and password. Set them from your own terminal with
 `bun scripts/config-ui/server.ts --set-login <user>`, which needs a terminal and refuses a pipe or an agent
-session. Saving the VM target, the graph choice or a Telegram group needs this login in every mode. Echo is off
+session. Saving the VM target or a Telegram group needs this login in every mode. Echo is off
 and it asks twice, the minimum is 8 characters. The login is stored in the OS keyring as the item
 `HIMMEL_UI_LOGIN` (through `scripts/lib/himmel-secrets`, so it needs an unlocked Secret Service, or on macOS an unlocked login Keychain), as a scrypt hash,
 never the password. The process env never overrides it, and a locked keyring, or a keyring lookup that fails, answers
@@ -573,7 +535,7 @@ imports, so its suite runs in CI without an install.
 
   | Toggle | Works end to end? |
   |---|---|
-  | cadence arm/disarm (pipeline, qmd, graphmap, doctor) | yes: a crontab entry, `status` reads `ARMED` / `not armed`, the row flips |
+  | cadence arm/disarm (pipeline, qmd, doctor) | yes: a crontab entry, `status` reads `ARMED` / `not armed`, the row flips |
   | initiative on/off (execute, prcheck, pr, ticket, handover) | yes: `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf`, `config get` and the SessionStart hook agree, the row flips |
   | plugin enable/disable (on-demand tier) | yes: user scope flips, `plugin-profile.sh list` agrees, the row flips |
   | lane on/off | written and read back (`probe.kind` always / never), but **the row cannot show which**: it reads `local override in lanes.local.json` for both (config-feed.js `laneRows`) |
@@ -649,10 +611,10 @@ imports, so its suite runs in CI without an install.
   Chains and Tidy up tabs draw from the seeded sources; with no drift file and no registry the page says so and shows
   no count. At 1280 and 390 px, light and dark, every tab draws with no console error and no sideways scroll;
   `E2E_SHOTS=<dir>` saves the build-side screenshot of each frame to pair with the mockup.
-- Morning report e2e (`report.e2e.ts`, same opt-in suite): over a two-day fixture the
-  Morning report page selects the newest day, switches to the earlier one and says so for a
-  day with no report; the four Reports and shifts settings show their defaults on Configure,
-  save, and land in the himmel config. `E2E_SHOTS=<dir>` saves a screenshot of each frame.
+- Cost & retired-route e2e (`report.e2e.ts`, same opt-in suite): verifies the Cost page's credit
+  table on a phone and over-100k route shares, and confirms retired `#/report` / `#/shift` routes
+  redirect to Status while `/report.js`, `/api/reports`, `/api/report`, and `/api/report-settings`
+  return 404 and Configure shows no Reports and shifts box.
 - Fixture teardown e2e (`fixtures-teardown.e2e.ts`, same opt-in suite): the harness's `stopChild` removes a test's
   temp dir only after the server and anything it started have exited. Stub children that ignore SIGTERM or leave a
   grandchild writing into the dir must not leave it behind, and a child that exits promptly is not made to wait.
@@ -685,19 +647,11 @@ imports, so its suite runs in CI without an install.
   autoplay, no `animate` call, no running animation), no horizontal scroll at
   390 px, dark `--bg`, and the error banner for an unknown id or an unjoined
   step. A spec must be named `*.e2e.ts` to be picked up.
-- Workflow page e2e (`dev-graph-ui.e2e.ts`, journey J-DG2, same suite): the rail
-  shows Workflow, the page loads `/dev-graph/graph.json` and draws every node,
-  W1 steps to its last step with `#/workflow&w=&s=` riding the fragment, a deep
-  link restores a step, leaving and coming back does not stack a second graph,
-  and the page runs under the server's CSP with zero violations (a planted
-  inline style proves the detector fires). `/dev-graph/` serves only the
-  `.json`/`.js`/`.css` files of `docs/guide/dev-graph/`: traversal, a path
-  outside the directory, the directory itself and a POST are refused.
 - Fleet page e2e (`fleet-console.e2e.ts`, same opt-in suite, needs `agui-web/dist`): the fleet landing loads with no
   console error and no `securitypolicyviolation` at 1280 and 390 px, light and dark, under the server's
   `default-src 'self'`. `agui-web/src/zod-jitless.ts` is imported first so zod skips its `new Function` probe, which the
   policy would otherwise report as a `script-src` eval violation.
-- Shell consistency e2e (`shell-consistency.e2e.ts`, same opt-in suite, needs `agui-web/dist`): Shift, Morning report,
+- Shell consistency e2e (`shell-consistency.e2e.ts`, same opt-in suite, needs `agui-web/dist`): Status,
   Fleet, a Fleet chief page and Health draw the same rail entries and position and the same identity header (version
   line, Build details, host and scope line); a chief page has a "Back to Fleet" link and browser Back does the same. A
   failed report or one with no himmel identity still draws the rail and an unknown-version header, and the console and
@@ -714,11 +668,11 @@ node scripts/himmelctl/bin.js ui --port 0
 Open the printed URL, `http://127.0.0.1:<port>/#t=<64 hex>` (the token rides
 the fragment). The printed URL opens Configure; click Health in the rail first, because items 1-7 are about Inventory, which lives there. The first report can take a couple of minutes.
 
-- [ ] 1. Controls and Inventory render as bundles in table order (Search & graph … Install & toolchain).
+- [ ] 1. Controls and Inventory render as bundles in table order (Search … Install & toolchain).
 - [ ] 2. A bundle with no fail or warn row is collapsed; one with a fail or warn row opens by default.
 - [ ] 3. Each header shows its headline health plus only the non-zero counts (Bypass flags reads `48 off`).
 - [ ] 4. "Show only problems" hides healthy rows; header counts read `n of N`.
-- [ ] 5. Searching `C45` opens Search & graph with the hit row; clearing restores the default state.
+- [ ] 5. Searching `C45` opens Search with the hit row; clearing restores the default state.
 - [ ] 6. Tab to a header; Enter or Space toggles it; focus stays on that header after the repaint.
 - [ ] 7. Unsorted is absent with 0 unmapped rows; when one exists it is always open and last.
 - [ ] Header: above the page, one line shows `himmel <version> · <describe>`, the 12-char commit, the served checkout and the feed time; a feed without `himmel` reads `version unknown (feed has no himmel identity)`.

@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/ci/check-no-secrets.sh.
-#
-# Creates hermetic sandboxes (mktemp -d), exercises each case, asserts rc.
-# The guard accepts an optional positional scan dir; tests pass the sandbox dir.
-#
-# Usage: bash scripts/ci/test-check-no-secrets.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

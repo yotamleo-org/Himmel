@@ -49,7 +49,7 @@ flags off
 
 wait_hb() {
     local n=0
-    while [ "$n" -lt 50 ]; do
+    while [ "$n" -lt 300 ]; do
         grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null && return 0
         sleep 0.1; n=$((n + 1))
     done

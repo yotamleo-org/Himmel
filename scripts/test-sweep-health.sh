@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic test for `clean-garden.sh --health` and the STUCK state a real sweep
-# records. Temp git repo + real worktrees + a stub gh that reports
-# every feat/* branch as a merged PR at its tip (both the REST cache the prune
-# loop reads and the `pr list` JSON unlanded-work.sh reads). Reporting only: the
-# suite also proves --health never prunes and a sweep's prune decision is
-# unchanged. Pattern follows scripts/test-clean-only.sh.
+# records.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

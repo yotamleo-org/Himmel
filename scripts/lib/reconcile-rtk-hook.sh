@@ -36,6 +36,9 @@
 #   bash reconcile-rtk-hook.sh <settings-json-path> <himmel-path>
 set -uo pipefail
 
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"
+
 BARE_RTK_RE='^[[:space:]]*rtk[[:space:]]+hook[[:space:]]+claude([[:space:]]|$)'
 
 PLAIN_GUARD_RE='^bash "[^"]*/scripts/hooks/rtk-hook-guard[.]sh"$'
@@ -83,11 +86,9 @@ reconcile_rtk_hook() {
     return 0
   fi
 
-  if printf '%s\n' "$after" > "$settings.rtk-reconcile.tmp" \
-     && mv "$settings.rtk-reconcile.tmp" "$settings"; then
+  if printf '%s\n' "$after" | atomic_settings_write "$settings"; then
     echo "  reconcile-rtk-hook: reconciled $settings → exactly one rtk-hook-guard entry."
   else
-    rm -f "$settings.rtk-reconcile.tmp"
     echo "reconcile-rtk-hook: failed to write $settings — left unchanged" >&2
     return 1
   fi

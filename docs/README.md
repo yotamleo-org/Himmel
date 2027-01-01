@@ -30,7 +30,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [setup/migrating.md](setup/migrating.md) — converge an older himmel install (old `adopt.sh`, hand-wired, or a pre-`himmelctl` station) onto the current installer.
 - [setup/updating.md](setup/updating.md) — update the harness (`/himmel-ops:himmel-update`) and upgrade luna vaults (`/luna-upgrade`); also points to the symmetric `scripts/uninstall.sh` teardown.
 - [setup/global-claude-md.md](setup/global-claude-md.md) — Claude Code global config (`~/.claude/`).
-- [setup/vms.md](setup/vms.md) — VM-based dev machines for cross-platform testing.
+- [setup/vms.md](setup/vms.md) — the machines himmel runs on (stations), the test VMs, and the registry that lists the VMs.
 - [setup/profiles/README.md](setup/profiles/README.md) — the install profiles and the shipped `*.install-profile.json` files.
 - [setup/footprint.md](setup/footprint.md) — every file, hook and setting a starter install writes, and what `uninstall` does with it.
 - [setup/vm-mode.md](setup/vm-mode.md) — `vm.mode`: how "VM proof first" is satisfied.

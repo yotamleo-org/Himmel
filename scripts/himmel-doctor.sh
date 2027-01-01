@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # himmel-doctor.sh — diagnose common himmel-harness health problems, print a
 # severity-grouped report with remediation, and (on request) file ONE
-# consolidated GitHub issue. Read-only except `--fix` (heals C1-guardrail wiring).
+# consolidated GitHub issue. Read-only except `--fix`.
 
 set -uo pipefail
 
@@ -145,14 +145,11 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 C152 "
-DOCTOR_REPO_CHECKS=" C33 C70 "
-DOCTOR_REPO_NAME="himmel"
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C86 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
 
 emit() {
-    local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project" repo=""
+    local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
     case "$DOCTOR_SHARED_CHECKS" in *" $cn "*) scope="shared" ;; esac
-    case "$DOCTOR_REPO_CHECKS" in *" $cn "*) repo="$DOCTOR_REPO_NAME" ;; esac
     case "$sev" in
         FAIL) col="$C_RED"; n_fail=$((n_fail+1)) ;;
         WARN) col="$C_YEL"; n_warn=$((n_warn+1)) ;;
@@ -160,8 +157,8 @@ emit() {
         OK)   col="$C_GRN" ;;
     esac
     if [ "$DO_JSON" = 1 ]; then
-        jq -cn --arg sev "$sev" --arg id "$id" --arg msg "$msg" --arg remedy "$remedy" --arg scope "$scope" --arg repo "$repo" \
-            '{sev: $sev, id: $id, msg: $msg, remedy: $remedy, scope: $scope} + (if $repo == "" then {} else {repo: $repo} end)' >&3
+        jq -cn --arg sev "$sev" --arg id "$id" --arg msg "$msg" --arg remedy "$remedy" --arg scope "$scope" \
+            '{sev: $sev, id: $id, msg: $msg, remedy: $remedy, scope: $scope}' >&3
     else
         printf '%s%-4s%s %s: %s\n' "$col" "$sev" "$C_0" "$id" "$msg"
         [ -n "$remedy" ] && printf '       %s→ %s%s\n' "$C_DIM" "$remedy" "$C_0"
@@ -192,18 +189,10 @@ check_c1_guardrail() {
     if [ -n "$stale" ]; then
         local stale_node
         stale_node="$(printf '%s' "$js" | jq -r '[.hooks[] | select(.present and (.nodeResolves|not)) | .nodePath] | .[0] // empty')"
-        emit FAIL C1-guardrail "user-level guardrail hooks point at a missing node ($stale; nodePath=$stale_node) — every tool call errors and the guardrails fail OPEN" "himmel-doctor --fix (re-bakes via setup-hooks --guardrail-mode global)"
-        return 1
+        emit FAIL C1-guardrail "user-level guardrail hooks point at a missing node ($stale; nodePath=$stale_node) — every tool call errors and the guardrails fail OPEN" "himmel no longer installs these hooks: correct that node path in $SETTINGS, or remove the hooks"
+        return 0
     fi
     emit OK C1-guardrail "user-level guardrail block node path resolves"
-    return 0
-}
-
-fix_c1_guardrail() {
-    if check_c1_guardrail; then return 0; fi
-    CLAUDE_USER_SETTINGS="$SETTINGS" bash "$REPO_ROOT/scripts/setup-hooks.sh" --guardrail-mode global --yes
-    echo "  re-checking C1-guardrail after --fix:"
-    check_c1_guardrail
 }
 
 check_c3() {
@@ -487,7 +476,7 @@ check_c8() {
     uh="$(cadence_user_home)"
     while IFS='|' read -r label bat_dir rearm; do
         [ -n "$label" ] || continue
-        if ! ver="$(CADENCE_RUNNER_BASENAMES="$CADENCE_RUNNER_BASENAMES graph-choices" cadence_runner_stamp "$bat_dir")"; then
+        if ! ver="$(cadence_runner_stamp "$bat_dir")"; then
             continue
         fi
         saw_any=1
@@ -500,10 +489,8 @@ check_c8() {
         fi
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|bash scripts/luna/pipeline-cadence.sh arm --force
-graphmap-cadence|${GRAPHMAP_BAT_DIR:-$uh/.claude/graphmap-cadence}|bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed
 qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qmd-cadence.sh arm --force
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|bash scripts/upstreams/upstream-watch-cadence.sh arm --force
-graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|bash scripts/graphify/graph-choices-cadence.sh arm --force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir <dir>
 drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|bash scripts/upstreams/drift-fix-cadence.sh arm --force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
@@ -593,12 +580,13 @@ check_c12() {
 }
 
 check_c13() {
-    local hooks_files=() hooks_json f unverified="" stale="" stale_fix="" served="" served_ver=""
+    local hooks_files=() hooks_json f unverified="" stale="" stale_fix="" stale_user=0 stale_nonuser=0 served="" served_ver="" installed=""
     if [ -n "${DOCTOR_HIMMEL_OPS_HOOKS_JSON:-}" ]; then
         hooks_files=("$DOCTOR_HIMMEL_OPS_HOOKS_JSON")
     else
-        local installed="$CLAUDE_DIR_R/plugins/installed_plugins.json" pins="" cache_hooks=()
-        local known="$CLAUDE_DIR_R/plugins/known_marketplaces.json" pin_ver pin_scope pin_proj pin_fix
+        local pins="" cache_hooks=()
+        installed="$CLAUDE_DIR_R/plugins/installed_plugins.json"
+        local known="$CLAUDE_DIR_R/plugins/known_marketplaces.json" pin_ver pin_scope pin_proj
         if [ -r "$known" ]; then
             served="$(jq -r '.himmel.source | select(.source == "directory") | .path // empty' "$known" 2>/dev/null)"
             [ -n "$served" ] && served="$served/plugins/himmel-ops"
@@ -612,8 +600,11 @@ check_c13() {
                 if [ -n "$served_ver" ] && [ "$pin_ver" != "$served_ver" ] \
                    && [ "$(printf '%s\n%s\n' "$pin_ver" "$served_ver" | sort -V | head -n1)" = "$pin_ver" ]; then
                     stale="$stale $pin_ver${pin_proj:+@$pin_proj}"
-                    pin_fix="claude plugin uninstall himmel-ops@himmel --scope ${pin_scope:-user}"
-                    stale_fix="$stale_fix${stale_fix:+; }${pin_proj:+cd $(printf '%q' "$pin_proj") && }$pin_fix"
+                    if [ "${pin_scope:-user}" = user ] && [ -z "$pin_proj" ]; then
+                        stale_user=1
+                    else
+                        stale_nonuser=1
+                    fi
                     continue
                 fi
                 if [ -f "$f/hooks/hooks.json" ]; then cache_hooks+=("$f/hooks/hooks.json"); else unverified="$unverified $f"; fi
@@ -649,6 +640,14 @@ EOF_CMDS
     elif [ -n "$unverified" ]; then
         emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-ops:himmel-update to reinstall the plugin"
     elif [ -n "$stale" ]; then
+        if [ "$stale_user" -ne 0 ]; then
+            if [ "$CLAUDE_DIR_R" = "$HOME/.claude" ] && [ -z "${CLAUDE_CONFIG_DIR:-}" ]; then
+                stale_fix="claude plugin uninstall himmel-ops@himmel --scope user"
+            else
+                stale_fix="CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_DIR_R") claude plugin uninstall himmel-ops@himmel --scope user"
+            fi
+        fi
+        [ "$stale_nonuser" -eq 0 ] || stale_fix="${stale_fix:+$stale_fix; }prune gone-path himmel pins (dry-run, then add --apply): HIMMEL_INSTALLED_PLUGINS_JSON=$(printf '%q' "$installed") bash $(printf '%q' "$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh") --prune-gone --marketplace himmel (and remove any remaining stale himmel-ops@himmel entries directly from $(printf '%q' "$installed"))"
         emit WARN C13-plugin-hooks "served himmel-ops $served_ver hooks resolve; skipped stale registry pin(s) older than the served plugin:$stale" "remove each stale pin: $stale_fix"
     else
         emit OK C13-plugin-hooks "himmel-ops plugin hooks resolve in this checkout"
@@ -812,6 +811,15 @@ check_c15() {
     drift="$(jq -rn --argjson t "$tmpl_ep" --argjson l "$live_ep" --argjson lo "$local_ep" --argjson od "$tmpl_od" '
         [ $l | to_entries[] | select(.value != false)
           | .key as $k | select( (($t[$k]) != true) and (($lo | has($k)) | not) and (($od | has($k)) | not) ) | $k ] | .[]' 2>/dev/null || true)"
+    # shellcheck source=machine-setup/plugin-ownership.sh
+    . "$SELF_DIR/machine-setup/plugin-ownership.sh"
+    local own own_why others unchecked
+    own="$(CLAUDE_CONFIG_DIR="$CLAUDE_DIR_R" plugin_ownership_json user)"
+    own_why="$(jq -r '.why' <<<"$own" | tr -d '\r')"
+    others="$(jq -Rrs --argjson own "$own" 'split("\n") | map(rtrimstr("\r") | select(length > 0) | select(. as $k | $own.owned | index($k) == null)
+        | . as $k | "\($k) (\($own.other[$k] // (if $own.why != "" then $own.why else "not recorded as installed by himmel" end)))") | join(", ")' <<<"$drift" | tr -d '\r')"
+    unchecked="$(jq -Rrs --argjson own "$own" 'split("\n") | map(rtrimstr("\r") | . as $k | select($own.other | has($k)) | "\($k) (\($own.other[$k]))") | join(", ")' <<<"$drift" | tr -d '\r')"
+    drift="$(jq -Rr --argjson own "$own" 'rtrimstr("\r") | select(. as $k | $own.owned | index($k) != null)' <<<"$drift" | tr -d '\r')"
     count="$(printf '%s\n' "$drift" | grep -c . || true)"
     local on_demand_enabled on_demand_count
     on_demand_enabled="$(jq -rn --argjson l "$live_ep" --argjson od "$tmpl_od" '
@@ -822,14 +830,23 @@ check_c15() {
         [ -n "$od_list" ] || od_list="$(printf '%s' "$on_demand_enabled" | tr '\n' ' ')"
         emit INFO C15-plugins-ondemand "$on_demand_count on-demand plugin(s) intentionally enabled (informational, not drift): $od_list"
     fi
+    if [ -n "$others" ]; then
+        emit INFO C15-plugins-own "on, not on himmel's list, and left alone: $others"
+    fi
     if [ "${count:-0}" -eq 0 ]; then
-        emit OK C15-plugins "enabled plugins are at the lean floor — no drift"
+        if [ -n "$own_why" ]; then
+            emit INFO C15-plugins "drift not checked: $own_why"
+        elif [ -n "$unchecked" ]; then
+            emit INFO C15-plugins "drift not checked for: $unchecked"
+        else
+            emit OK C15-plugins "no plugin of himmel's is on beyond the lean floor"
+        fi
         return
     fi
     local list; list="$(printf '%s' "$drift" | paste -sd, - 2>/dev/null | sed 's/,/, /g')"
     [ -n "$list" ] || list="$(printf '%s' "$drift" | tr '\n' ' ')"
     emit WARN C15-plugins "$count plugin(s) enabled beyond the lean floor (context cost at session start): $list" \
-        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it; once the plugin set is no longer recorded at user scope both only report). Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
+        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it; once the plugin set is no longer recorded at user scope both only report). Apart from what settings.local.json lists, only plugins himmel installed are switched. Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
 }
 
 check_c17() {
@@ -1054,23 +1071,242 @@ _c24_word_path() {
     w="${w//\\/}"; w="${w//\"/}"; w="${w//\'/}"
     _c24_p="$w"
 }
-_c24_line_paths() {
-    local w prev="" before
-    for w in "$@"; do
-        before="$prev"; prev="$w"
-        _c24_word_path "$w" || continue
+_c24_extract_script_paths() {
+    local raw="$1" w sub dq sq
+    local -a parts
+    case "$raw" in *\\) return 0 ;; esac
+    dq="${raw//[^\"]/}"; sq="${raw//[^\']/}"
+    [ $((${#dq} % 2)) -eq 0 ] && [ $((${#sq} % 2)) -eq 0 ] || return 0
+    case "$raw" in
+        *\\\|*|*\\\;*|*\\\&*|*\\\<*|*\\\>*|*\\\(*|*\\\)*|*\\\{*|*\\\}*|*\\\`*)
+            _c24_word_path "$raw" || return 0
+            case "$_c24_p" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$_c24_p" ;; esac
+            return 0 ;;
+    esac
+    _c24_word_path "$raw" || return 0
+    w="$_c24_p"
+    case "$w" in
+        --qmd-js=*) w="${w#--qmd-js=}" ;;
+        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*) w="${w#*=}" ;;
+    esac
+    IFS='|;&<>(){}`' read -r -a parts <<< "$w"
+    for sub in ${parts[@]+"${parts[@]}"}; do
         while :; do
-            case "$_c24_p" in '$'*|'('*|'{'*|'<'*|'>'*|'&'*|'|'*|'!'*|'`'*) _c24_p="${_c24_p:1}" ;; *) break ;; esac
+            case "$sub" in '$'*|'!'*) sub="${sub:1}" ;; *) break ;; esac
         done
-        while :; do
-            case "$_c24_p" in *')'|*'}'|*';'|*'|'|*'&'|*'`') _c24_p="${_c24_p%?}" ;; *) break ;; esac
-        done
-        case "$before" in --*) continue ;; esac
-        case "$_c24_p" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$_c24_p" ;; esac
+        case "$sub" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$sub" ;; esac
     done
 }
+_c24_unclosed_quote() {
+    local s="$1" i=0 n=${#1} q="" ch=""
+    while [ "$i" -lt "$n" ]; do
+        ch="${s:$i:1}"
+        if [ -z "$q" ]; then
+            if [ "$ch" = "\\" ]; then i=$((i + 2)); continue; fi
+            if [ "$ch" = '"' ] || [ "$ch" = "'" ]; then q="$ch"; fi
+        elif [ "$ch" = "$q" ]; then
+            q=""
+        elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
+            i=$((i + 2)); continue
+        fi
+        i=$((i + 1))
+    done
+    _c24_q="$q"
+}
+
+_c24_after_unquoted_sep() {
+    local s="$1" i=0 n=${#1} q="${2:-}" ch=""
+    _c24_sep=""
+    _c24_tail=""
+    _c24_q="$q"
+    while [ "$i" -lt "$n" ]; do
+        ch="${s:$i:1}"
+        if [ -z "$q" ]; then
+            if [ "$ch" = "\\" ]; then i=$((i + 2)); continue; fi
+            if [ "$ch" = '"' ] || [ "$ch" = "'" ]; then q="$ch"; i=$((i + 1)); continue; fi
+            case "$ch" in
+                ';'|'|'|'&'|')')
+                    _c24_sep="$ch"
+                    _c24_tail="${s:$((i + 1))}"
+                    while :; do
+                        case "$_c24_tail" in ';'*|'|'*|'&'*) _c24_tail="${_c24_tail:1}" ;; *) break ;; esac
+                    done
+                    _c24_q=""
+                    return 0 ;;
+            esac
+        elif [ "$ch" = "$q" ]; then
+            q=""
+        elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
+            i=$((i + 2)); continue
+        fi
+        i=$((i + 1))
+    done
+    _c24_q="$q"
+    return 1
+}
+
+_c24_line_paths() {
+    local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" if_gates="" p in_q="" in_qsub=0 dq sq prev="" before="" in_env=0 in_if=0
+    _c24_found_paths=""
+    _c24_last_gates=""
+    for w in "$@"; do
+        before="$prev"; prev="$w"
+        if [ "$in_qsub" -eq 1 ]; then
+            case "$w" in
+                *\)\"*) w="${w/\)\"/)}"; in_qsub=0 ;;
+                *\`\"*) w="${w/\`\"/\`}"; in_qsub=0 ;;
+            esac
+        fi
+        if [ -n "$in_q" ]; then
+            if _c24_after_unquoted_sep "$w" "$in_q"; then
+                in_q=""; in_cmd=1; skip_echo=0; in_env=0; before=""
+                case "$_c24_sep" in ';'|'|') gate_line="" ;; esac
+                w="$_c24_tail"
+                [ -n "$w" ] || continue
+            else
+                in_q="$_c24_q"
+                continue
+            fi
+        fi
+        case "$w" in '#'*) break ;; esac
+        if [ "$in_test" -eq 1 ]; then
+            case "$w" in
+                ']'|']]')
+                    in_test=0; saw_x=0; neg_test=0; continue ;;
+                '];'|']];')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                    cand_gate=""; continue ;;
+                ']&&'|']]&&')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                    cand_gate=""; continue ;;
+                ']||'|']]||')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; gate_line=""; continue ;;
+                '!')
+                    neg_test=1; continue ;;
+                -x|-f|-e|-r)
+                    saw_x=1; continue ;;
+                '&&')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                    cand_gate=""; continue ;;
+                '||')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; gate_line=""; continue ;;
+                ';')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                    cand_gate=""; continue ;;
+            esac
+            if [ "$saw_x" -eq 1 ]; then
+                if [ "$neg_test" -eq 0 ] && _c24_word_path "$w"; then
+                    cand_gate="${cand_gate}${_c24_p}"$'\n'
+                fi
+                saw_x=0
+            fi
+            continue
+        fi
+        case "$w" in
+            '&&')
+                [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                cand_gate=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            '||'|'|')
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            ';')
+                [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'then')
+                [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'if'|'elif')
+                in_if=1; cand_gate=""; gate_line=""; if_gates=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'else'|'fi'|'fi;')
+                in_if=0; cand_gate=""; gate_line=""; if_gates=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            '{'|'}'|'('|')'|'do'|'done'|'!')
+                in_cmd=1; skip_echo=0; in_env=0; continue ;;
+        esac
+        if [ "$in_cmd" -eq 1 ]; then
+            case "$w" in
+                env|*/env)
+                    in_env=1; continue ;;
+                -*)
+                    [ "$in_env" -eq 1 ] && continue
+                    in_cmd=0 ;;
+                '['|'[['|'test')
+                    in_test=1; saw_x=0; neg_test=0; cand_gate=""; in_cmd=0; in_env=0; continue ;;
+                '{'*|'('*|'!'*)
+                    raw="$w"
+                    while :; do
+                        case "$raw" in '{'*|'('*|'!'*) raw="${raw:1}" ;; *) break ;; esac
+                    done
+                    case "$raw" in
+                        '['|'[['|'test') in_test=1; saw_x=0; neg_test=0; cand_gate=""; in_cmd=0; in_env=0; continue ;;
+                        echo|/bin/echo|/usr/bin/echo) skip_echo=1; in_cmd=0; in_env=0; continue ;;
+                    esac
+                    in_cmd=0; in_env=0 ;;
+                echo|/bin/echo|/usr/bin/echo)
+                    skip_echo=1; in_cmd=0; in_env=0; continue ;;
+                *=*)
+                    case "$w" in
+                        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*)
+                            case "$w" in *\$\(|*\`) in_cmd=1; in_env=0; continue ;; esac
+                            case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
+                            in_cmd=0; in_env=0 ;;
+                        [A-Za-z_]*=\"\$\(*|[A-Za-z_]*=\"\`*)
+                            dq="${w//[^\"]/}"
+                            if [ $((${#dq} % 2)) -eq 1 ]; then
+                                w="${w/=\"/=}"
+                                in_qsub=1
+                            fi
+                            case "$w" in *\$\(|*\`) in_cmd=1; in_env=0; continue ;; esac
+                            case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
+                            in_cmd=0; in_env=0 ;;
+                        *) _c24_unclosed_quote "$w"; [ -z "$_c24_q" ] || in_q="$_c24_q"; continue ;;
+                    esac ;;
+                *) in_cmd=0; in_env=0 ;;
+            esac
+        fi
+        if [ "$skip_echo" -eq 1 ]; then
+            if _c24_after_unquoted_sep "$w" ""; then
+                in_cmd=1; skip_echo=0; in_env=0; before=""
+                case "$_c24_sep" in ';'|'|') gate_line="" ;; esac
+                w="$_c24_tail"
+                case "$w" in
+                    '') continue ;;
+                    echo|/bin/echo|/usr/bin/echo) skip_echo=1; in_cmd=0; continue ;;
+                esac
+                in_cmd=0
+            else
+                in_q="$_c24_q"
+                continue
+            fi
+        fi
+        _c24_unclosed_quote "$w"
+        if [ -n "$_c24_q" ]; then
+            in_q="$_c24_q"
+            continue
+        fi
+        case "$before" in
+            --qmd-js|--) ;;
+            --*)
+                case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+                case "$w" in *';'|*'|') gate_line="" ;; esac
+                continue ;;
+        esac
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            case $'\n'"${gate_line}${if_gates}${_c24_block_gates:-}" in
+                *$'\n'"$p"$'\n'*) continue ;;
+            esac
+            _c24_found_paths="${_c24_found_paths}${p}"$'\n'
+        done < <(_c24_extract_script_paths "$w")
+        case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+        case "$w" in *';'|*'|') gate_line="" ;; esac
+    done
+    _c24_last_gates="$if_gates"
+}
 _c24_dead_cron_paths() {
-    local cron line task cmd words w p runner rline rwords
+    local cron line task cmd words w p runner via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
     cron="$(crontab -l 2>/dev/null)" || return 0
     while IFS= read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
@@ -1080,26 +1316,65 @@ _c24_dead_cron_paths() {
         cmd="${cmd%% # HIMMEL-*}"
         read -r -a words <<< "$cmd"
         runner=""
+        via_shell=0
         for w in ${words[@]+"${words[@]}"}; do
             _c24_word_path "$w" || break
             case "$_c24_p" in *=*) continue ;; esac
-            case "$_c24_p" in /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner" ;; esac
-            break
+            if [ "$via_shell" -eq 1 ]; then
+                case "$_c24_p" in
+                    -c|-[^-]*c*) break ;;
+                    -*) continue ;;
+                    sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
+                        case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
+                        continue ;;
+                    /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                    *) break ;;
+                esac
+            fi
+            case "$_c24_p" in
+                env|*/env|sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
+                    case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
+                    via_shell=1; continue ;;
+                /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                *) break ;;
+            esac
         done
+        _c24_block_gates=""
+        _c24_line_paths ${words[@]+"${words[@]}"}
         while IFS= read -r p; do
+            [ -n "$p" ] || continue
             [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
-        done < <(_c24_line_paths ${words[@]+"${words[@]}"})
+        done <<< "$_c24_found_paths"
         if [ -n "$runner" ] && [ -f "$runner" ] && [ -r "$runner" ]; then
             IFS= read -r -n 2 rline < "$runner" || true
-            [ "$rline" = '#!' ] || continue
-            while IFS= read -r rline; do
-                rline="${rline#"${rline%%[![:space:]]*}"}"
-                case "$rline" in '#'*) continue ;; esac
-                read -r -a rwords <<< "$rline"
-                while IFS= read -r p; do
-                    [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
-                done < <(_c24_line_paths ${rwords[@]+"${rwords[@]}"})
-            done < "$runner"
+            if [ "$rline" = '#!' ] || { [ "$via_shell" -eq 1 ] && [[ "$runner" == *.sh ]]; }; then
+                _c24_block_gates=""
+                while IFS= read -r rline; do
+                    rline="${rline#"${rline%%[![:space:]]*}"}"
+                    case "$rline" in '#'*) continue ;; esac
+                    case " ${rline} " in
+                        *' else '*|*' else;'*|*';else '*|*' elif '*|*' fi '*|*' fi;'*|*';fi '*) _c24_block_gates="" ;;
+                    esac
+                    read -r -a rwords <<< "$rline"
+                    _c24_line_paths ${rwords[@]+"${rwords[@]}"}
+                    while IFS= read -r p; do
+                        [ -n "$p" ] || continue
+                        [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
+                    done <<< "$_c24_found_paths"
+                    case " ${rline} " in
+                        *' if '*|*' elif '*)
+                            if [ -n "$_c24_last_gates" ]; then
+                                case " ${rline} " in
+                                    *' else '*|*' fi '*|*' fi;'*|*';fi '*) ;;
+                                    *) _c24_block_gates="${_c24_block_gates}${_c24_last_gates}" ;;
+                                esac
+                            fi ;;
+                    esac
+                    case " ${rline} " in
+                        *' fi '*|*' fi;'*|*';fi '*) _c24_block_gates="" ;;
+                    esac
+                done < "$runner"
+            fi
         fi
     done <<< "$cron"
 }
@@ -1134,7 +1409,7 @@ check_c24() {
         crontab_unavailable=1
     else
         crontab_err="$(crontab -l 2>&1 >/dev/null)"
-        if ! crontab -l >/dev/null 2>/dev/null && ! printf '%s' "$crontab_err" | grep -qi 'no crontab'; then
+        if ! crontab -l >/dev/null 2>/dev/null && ! grep -qi 'no crontab' < <(printf '%s\n' "$crontab_err"); then
             crontab_unavailable=1
         fi
     fi
@@ -1230,11 +1505,11 @@ $scan"
     while IFS='|' read -r pid pppid cmd; do
         case "$pid" in ''|*[!0-9]*) continue ;; esac
         case "$pppid" in ''|*[!0-9]*) continue ;; esac
-        printf '%s\n' "$seen" | grep -qx "$pid" && continue
+        grep -qx "$pid" < <(printf '%s\n' "$seen") && continue
         seen="$pid
 $seen"
         parent_note=""
-        if printf '%s\n' "$live_pids" | grep -qx "$pppid"; then
+        if grep -qx "$pppid" < <(printf '%s\n' "$live_pids"); then
             if [ "$pppid" = 1 ]; then
                 parent_note="reparented to init (pid 1) -- original parent exited"
             else
@@ -1542,7 +1817,7 @@ check_c30() {
     esac
     if [ "$mainpid" -eq 0 ] || ! kill -0 "$mainpid" 2>/dev/null; then
         emit WARN C30-bridge-liveness "$unit MainPID=$mainpid — armed but not running" \
-            "systemctl --user status $unit   # inspect; to restart: bash scripts/handover/chief-kit/restart-telegram-bridge.sh (this check never restarts it)"
+            "systemctl --user status $unit   # inspect; to restart: bash scripts/handover/restart-telegram-bridge.sh (this check never restarts it)"
         return
     fi
     nrestarts="$("$systemctl_bin" --user show "$unit" -p NRestarts --value 2>/dev/null)"
@@ -1681,7 +1956,7 @@ check_c99_gemini_local() {
     local rule="$REPO_ROOT/.agents/rules/graphify.md" cfg="$REPO_ROOT/.gemini/settings.json" stale=0 node_bin rc
     if [ -f "$rule" ] && grep -Eq "(^|[[:space:]\`])graphify[[:space:]]+(query|explain|path|build|update|scan)([[:space:]\`]|$)" "$rule"; then
         emit WARN C99-gemini-local "stale .agents/rules/graphify.md recommends bare graphify" \
-            "use bash scripts/graphify/worker-graph.sh for repository structure; review the local rule manually"
+            "review the local rule manually"
         stale=1
     fi
     if [ -f "$cfg" ] && ! git -C "$REPO_ROOT" ls-files --error-unmatch -- .gemini/settings.json >/dev/null 2>&1; then
@@ -2077,7 +2352,7 @@ PY
 )"
         picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
         legacy_n=0; legacy_docs=""
-        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
+        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
         while IFS=$'\t' read -r a b c d h; do
             case "$a" in
                 '') ;;
@@ -2199,19 +2474,6 @@ check_c32() {
         "bash $REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh"
 }
 
-DOCTOR_C33_CADENCE_INTERVAL_S=$((6 * 3600))
-
-_c33_epoch() {
-    date -d "$1" +%s 2>/dev/null || date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null  # gnu-ok: GNU date -d is paired with the BSD date -j fallback on this same line
-}
-
-_c33_age_human() {
-    local s="$1"
-    if [ "$s" -ge 86400 ]; then printf '%dd' $((s / 86400));
-    elif [ "$s" -ge 3600 ]; then printf '%dh' $((s / 3600));
-    else printf '%dm' $((s / 60)); fi
-}
-
 _c33_alert_delivery() {
     local mark="${HOME:-}/.himmel/state/cadence-alert-send-failed" what
     [ -s "$mark" ] || return 0
@@ -2227,26 +2489,6 @@ doctor_handover_root() {
     fi
 }
 
-_c33_ledger_lock() {
-    local cfg="${HIMMEL_API_CREDIT_CONFIG:-${HOME:-}/.himmel/state/api-credit/config.json}" ledger lock mtime age
-    ledger="$(jq -r '.ledger_path // empty' "$cfg" 2>/dev/null | tr -d '\r')"
-    lock="$ledger.lock"
-    [ -n "$ledger" ] && [ -d "$lock" ] || return 1
-    mtime="$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null)" || return 1
-    age=$(($(date -u +%s) - mtime))
-    [ "$age" -gt 60 ] || return 1
-    printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
-}
-
-_c33_graph_size() {
-    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}" line
-    line="$(python3 "$SELF_DIR/graphify/graph-size.py" check "$out" 2>/dev/null)" || { emit WARN C33-graph-size "graph size not compared: graph-size.py failed" "bash scripts/himmel-update.sh"; return 0; }
-    [ -n "$line" ] || return 0
-    local what="graph shrunk" when="if the shrink was wanted"
-    case "$line" in "the size record"*) what="graph size unknown" when="to replace the record" ;; esac
-    emit WARN C33-graph-size "$what: $line" "$when: bash $(printf '%q' "$SELF_DIR")/graphify/check-graph-freshness.sh --out $(printf '%q' "$out") --accept-size   # if not, rebuild the graph; bash scripts/graphify/check-graph-freshness.sh --out <same dir> names how"
-}
-
 _c33_station_delivery() {
     local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
     [ -s "$mark" ] || [ -d "$mark" ] || return 0
@@ -2259,110 +2501,9 @@ _c33_station_delivery() {
     emit WARN C33-alert-delivery "$why" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
 }
 
-check_c33_graph_stale() {
-    local root ledger
+check_c33_alert_delivery() {
     _c33_alert_delivery
     _c33_station_delivery
-    _c33_graph_size
-    load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
-    if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
-        if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
-            emit OK C33-graph-stale "graph-cadence: inline handover configured (the repo-local handovers/ dir is created on the first handover write) — no ledger yet"
-            return
-        fi
-        emit WARN C33-graph-stale "graph-cadence: handover root is broken (HANDOVER_DIR unresolvable) — graph-cadence.sh refuses to run against it, so no ledger can be written and staleness cannot be determined (this is NOT the same as healthy, nor the same as not yet armed)" "fix HANDOVER_DIR (see /handover-setup); the armed cadence's next fire then writes the ledger (bash scripts/luna/graphmap-cadence.sh status shows the armed task)"
-        return
-    fi
-    ledger="$root/.graph-cadence/ledger.jsonl"
-    if [ ! -f "$ledger" ]; then
-        emit OK C33-graph-stale "graph-cadence: ledger absent ($ledger) — cadence not yet armed or has not fired"
-        return
-    fi
-    local last_line tail_rc=0
-    last_line="$(tail -n 1 "$ledger" 2>/dev/null)" || tail_rc=$?
-    if [ "$tail_rc" -ne 0 ]; then
-        emit WARN C33-graph-stale "graph-cadence: ledger exists at $ledger but could not be READ (tail exited $tail_rc -- permissions or I/O), so staleness cannot be determined (this is NOT the same as healthy)" "check the ledger's permissions and ownership: ls -l $ledger"
-        return
-    fi
-    if [ -z "$last_line" ]; then
-        emit OK C33-graph-stale "graph-cadence: ledger present but empty — cadence has not completed a run yet"
-        return
-    fi
-    if ! command -v jq >/dev/null 2>&1; then
-        emit WARN C33-graph-stale "graph-cadence: jq not on PATH -- cannot read the ledger's last row, so staleness cannot be determined (this is NOT the same as healthy)" "install jq"
-        return
-    fi
-    local behind action ts age_s age_human
-    behind="$(printf '%s' "$last_line" | jq -r '.merges_behind // "?"' 2>/dev/null)"
-    action="$(printf '%s' "$last_line" | jq -r '.action // "?"' 2>/dev/null)"
-    ts="$(printf '%s' "$last_line" | jq -r '.ts // empty' 2>/dev/null)"
-    age_human="unknown"
-    local now_epoch ts_epoch stale_on_age=0 age_undetermined=1
-    now_epoch="$(date -u +%s)"
-    if [ -n "$ts" ] && ts_epoch="$(_c33_epoch "$ts")" && [ -n "$ts_epoch" ]; then
-        age_undetermined=0
-        age_s=$((now_epoch - ts_epoch))
-        [ "$age_s" -ge 0 ] || age_s=0
-        age_human="$(_c33_age_human "$age_s")"
-        [ "$age_s" -gt $((3 * DOCTOR_C33_CADENCE_INTERVAL_S)) ] && stale_on_age=1
-    fi
-    if [ "$action" = "failed" ]; then
-        local err why head_txt fail_remedy lock_now lock_age
-        err="$(printf '%s' "$last_line" | jq -r '.error // empty' 2>/dev/null)"
-        why="$(printf '%s' "$err" | sed -n 's/.*(refused: \([^)]*\)).*/\1/p' | head -n 1)"
-        fail_remedy="read the failing fire in the publish task's run log (bash scripts/luna/graphmap-cadence.sh status names it); once its cause is fixed, the armed cadence's next --semantic fire retries"
-        if [ -n "$why" ]; then
-            why=" (refused: $why)"
-        elif [ -n "$err" ]; then
-            case "$err" in
-                *"no account has room"*) why=" (no API account has credit room)" ;;
-                *"credit exhausted"*) why=" (API credit exhausted)" ;;
-                *) why=" (${err:0:160})" ;;
-            esac
-            case "$err" in
-                *"no account has room"*|*"credit exhausted"*)
-                    fail_remedy="no single command fixes a credit refusal: an API account needs credit room again (top it up or wait for its grant to reset, see docs/internals/api-lane.md); the armed cadence's next --semantic fire then submits the batch -- a run without --semantic only records a skipped row and hides this failure" ;;
-            esac
-        fi
-        case "$err" in
-            *"no account has room"*|*"ledger-locked-or-unwritable"*)
-                if lock_now="$(_c33_ledger_lock)"; then
-                    why=" (credit ledger locked: $lock_now)"
-                    fail_remedy="clear the lock before topping up any account; it is on disk now and may not be what failed that fire, so if the next fire still reports no room, check credit. The next ledger call reclaims an empty lock with no running holder once it is older than the call timeout (HIMMEL_API_CALL_TIMEOUT_S, default 3600s); for any other lock, with no other API-lane job running, confirm the process in the lock's .pid file is not running, then remove the lock folder (docs/internals/api-lane.md)"
-                else
-                    case "$err" in
-                        *"ledger-locked-or-unwritable"*)
-                            lock_age="$(printf '%s' "$err" | sed -n 's/.*\.lock age \([0-9][0-9]*s\),.*/\1/p' | head -n 1)"
-                            if [ -n "$lock_age" ]; then
-                                why=" (credit ledger locked at that fire: lock age $lock_age; no lock older than 60s found now)"
-                            else
-                                why=" (credit ledger locked or unwritable at that fire: lock age not recorded; no lock older than 60s found now)"
-                            fi
-                            fail_remedy="that fire could not use the ledger, which says nothing about credit: the armed cadence's next --semantic fire retries; if it fails the same way, check that the ledger folder is writable (docs/internals/api-lane.md)" ;;
-                    esac
-                fi ;;
-        esac
-        head_txt="graph stale: $behind commits behind main"
-        [ "$behind" = "?" ] && head_txt="graph publish failed (commits behind main not recorded)"
-        emit WARN C33-graph-stale "$head_txt / last cadence run $age_human ago FAILED$why" "$fail_remedy"
-        return
-    fi
-    if [ "$stale_on_age" -eq 1 ]; then
-        emit WARN C33-graph-stale "graph stale: $behind commits behind main / last cadence run $age_human ago (no run in over 3x the armed interval)" "check that the publish task is still armed and firing (bash scripts/luna/graphmap-cadence.sh status shows its next run and run log); a run without --semantic only records a skipped row and hides this"
-        return
-    fi
-    case "$action" in
-        skipped|refreshed|published|published-channel|merged)
-            if [ "$age_undetermined" -eq 1 ]; then
-                emit WARN C33-graph-stale "graph-cadence: last ledger row (action=$action) has a missing or unparseable timestamp -- its age cannot be established, so staleness cannot be ruled out (this is NOT the same as healthy)" "inspect $ledger directly"
-            else
-                emit OK C33-graph-stale "graph stale: $behind commits behind main / last cadence run $age_human ago (action=$action)"
-            fi
-            ;;
-        *)
-            emit WARN C33-graph-stale "graph-cadence: last ledger row's action is unrecognized or undetermined ('$action') -- the row may be malformed/unparseable; staleness cannot be established from it (this is NOT the same as healthy)" "inspect $ledger directly"
-            ;;
-    esac
 }
 
 _c34_subagent_guard_registered() {
@@ -2491,7 +2632,7 @@ check_c37_vendored_skill_dupes() {
 check_c38_uv() {
     local uv_bin="${HIMMEL_DOCTOR_UV:-uv}"
     if command -v "$uv_bin" >/dev/null 2>&1; then
-        emit OK C38-uv-graphify "uv on PATH (graphify can install/update via himmel-update)"
+        emit OK C38-uv "uv on PATH"
         return
     fi
     local hint
@@ -2499,15 +2640,11 @@ check_c38_uv() {
         Darwin) hint="brew install uv" ;;
         *) hint="curl -LsSf https://astral.sh/uv/install.sh | sh" ;;
     esac
-    emit WARN C38-uv-graphify "uv not on PATH — graphify is uv-managed and will never install/update (himmel-update reports 'graphify skipped uv missing')" \
+    emit WARN C38-uv "uv not on PATH — the Python tools that himmel installs and runs with uv are skipped or fail" \
         "$hint (see docs/setup/new-machine.md)"
 }
 
 check_c39_gtimeout_darwin() {
-    if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
-        emit OK C39-gtimeout-darwin "not macOS — GNU timeout probe skipped"
-        return
-    fi
     local t
     for t in ${HIMMEL_DOCTOR_TIMEOUT_BINS:-timeout gtimeout}; do
         if command -v "$t" >/dev/null 2>&1 && "$t" -k 1 1 true >/dev/null 2>&1; then
@@ -2515,7 +2652,12 @@ check_c39_gtimeout_darwin() {
             return
         fi
     done
-    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — graph refresh (refresh-graph-map.sh) runs unbounded and skips its bounded pre-pull auto-commit/fetch" \
+    if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
+        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — commands are read without a time limit" \
+            "sudo apt-get install -y coreutils (Arch: sudo pacman -S coreutils; see docs/setup/new-machine.md)"
+        return
+    fi
+    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — checks and jobs that need a time limit run unbounded or are skipped" \
         "brew install coreutils (installs gtimeout; no PATH change needed — see docs/setup/new-machine.md)"
 }
 
@@ -2547,6 +2689,7 @@ check_c40_qmd_vec() {
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local vec_timeout=30 init_timeout=10
     if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ]; then
+        _c40_outage_clear
         emit INFO C40-qmd-vec "qmd off by operator (qmd-daemon-off flag) -- vector-health check skipped; turn on: bash marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh on"
         return
     fi
@@ -2725,8 +2868,8 @@ check_c40_qmd_vec() {
     local pending
     pending="$(printf '%s' "$instr" | sed -n 's/.*Note: \([0-9][0-9]*\) documents need embedding.*/\1/p' | head -1)"
     if [ -n "$pending" ]; then
-        local floor="${HIMMEL_DOCTOR_QMD_PENDING_WARN:-50}"
-        [[ "$floor" =~ ^[1-9][0-9]*$ ]] || floor=50
+        local floor="${HIMMEL_DOCTOR_QMD_PENDING_WARN:-400}"
+        [[ "$floor" =~ ^[1-9][0-9]*$ ]] || floor=400
         if [ "$((10#$pending))" -ge "$floor" ]; then
             emit WARN C40-qmd-vec "$pending docs not embedded, invisible to vec search" "bash scripts/luna/qmd-reindex.sh   # update + embed + cleanup"
         else
@@ -2785,6 +2928,7 @@ _c45_boot_unit() {
 }
 
 _c45_refresh() {
+    _qmd_switched_off C45-qmd-refresh "age" && return 0
     [ "$_C45_LIVE" = 1 ] || return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     [ -f "$idx" ] || return 0
@@ -2811,7 +2955,13 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-e
     _c45_refresh
 }
 
+_qmd_switched_off() {
+    [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ] || return 1  # t13b-ok: reads the operator off flag, starts nothing
+    emit INFO "$1" "the notes search is switched off on purpose, so its $2 is not judged"
+}
+
 check_c49_qmd_embed_model() {
+    _qmd_switched_off C49-qmd-embed-model "embedding model" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local tool out rc=0 want have
     tool="$(dirname "${BASH_SOURCE[0]}")/luna/qmd-embed-model.sh"
@@ -2829,6 +2979,7 @@ check_c49_qmd_embed_model() {
 }
 
 check_c56_qmd_orphans() {
+    _qmd_switched_off C56-qmd-orphans "orphan count" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local out line n pct rc=0
     local c56_secs="${HIMMEL_DOCTOR_QMD_TIMEOUT:-15}"
@@ -2868,6 +3019,7 @@ check_c56_qmd_orphans() {
 }
 
 check_c83_qmd_embed_backlog() {
+    _qmd_switched_off C83-qmd-embed-backlog "backlog" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     local f="${HIMMEL_DOCTOR_QMD_REINDEX_STATE:-$(dirname "$idx")/reindex-state}"
     local rc remaining err ts
@@ -3051,7 +3203,7 @@ check_c127_pin_check() {
 }
 
 check_c128_agent_faults() {
-    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0 hooks=0
+    local rf="$REPO_ROOT/scripts/handover/report-fault.sh" out line k n summary="" total=0 hooks=0
     [ -f "$rf" ] || return 0
     out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
     while IFS= read -r line; do
@@ -3062,11 +3214,11 @@ check_c128_agent_faults() {
         total=$((total + n)); summary="$summary${summary:+, }$k=$n"
     done <<< "$out"
     if [ -z "$out" ]; then
-        emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/chief-kit/report-fault.sh --count"
+        emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/report-fault.sh --count"
     elif [ "$hooks" -gt 2 ]; then
         emit WARN C128-agent-faults "$hooks hook crashes or timeouts in the last 24 hours ($summary)" "Check the affected hooks in the agent fault log and rerun the doctor after repair."
     elif [ "$total" -gt 0 ]; then
-        emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
+        emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/report-fault.sh --count"
     else
         emit OK C128-agent-faults "no agent faults reported in the last 24 hours"
     fi
@@ -3134,7 +3286,7 @@ check_c129_state_health() {
     done <<< "$out"
     if [ -n "$crit" ]; then
         emit FAIL C129-state-health "a periodic state store is stale or its writer failed: $crit" \
-            "run the writer the registry $reg names for each id above; for usage that is bash scripts/handover/chief-kit/station-sync.sh, which runs the build and records its result (a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 refreshes the data but does not clear a failed-writer finding); for another id, its scheduled cadence is what failed"
+            "run the writer the registry $reg names for each id above; for usage that is bash scripts/handover/station-sync.sh, which runs the build and records its result (a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 refreshes the data but does not clear a failed-writer finding); for another id, its scheduled cadence is what failed"
     elif [ -n "$warn" ]; then
         emit WARN C129-state-health "a periodic state writer is skipping: $warn" "read its ~/.himmel/state/health record"
     else
@@ -3564,6 +3716,7 @@ check_c90_effort_pin() {
         "remove CLAUDE_CODE_EFFORT_LEVEL from the env block of each file named above (set the effort per session with /effort or --effort instead)"
 }
 
+# billed-exempt: read-only diagnostic; it sources the llm-backend.sh resolver to name a backend and makes no model call
 check_c91_api_policy_refusals() {
     command -v jq >/dev/null 2>&1 || { emit INFO C91-api-policy-refusals "jq not on PATH -- API lane policy refusal record not checked"; return 0; }
     # shellcheck source=lib/llm-backend.sh
@@ -3606,99 +3759,6 @@ check_c91_api_policy_refusals() {
     done <<EOF
 $rows
 EOF
-}
-
-check_c92_graph_key() {
-    local out tags unknown role route runners pinned walk="" walk_rc=0 l key gc="$SELF_DIR/himmelctl/lib/graph-choices.js"
-    out="$(node "$SELF_DIR/lib/api-credit-state.mjs" accounts 2>/dev/null)" || out=""
-    case "$out" in
-        '['*) ;;
-        *) if [ -e "${HIMMEL_API_CREDIT_CONFIG:-${HOME:-}/.himmel/state/api-credit/config.json}" ]; then
-               emit INFO C92-graph-key "the API account roster cannot be read -- rejected keys not checked"
-           else
-               emit OK C92-graph-key "no API account is configured, so no key can be rejected"
-           fi
-           return 0 ;;
-    esac
-    # shellcheck source=lib/llm-backend.sh
-    . "$SELF_DIR/lib/llm-backend.sh"
-    tags="$(printf '%s' "$out" | tr '{' '\n' | sed -n "s/^\"account\":\"\\(${LLM_API_ACCOUNT_CLASS}\\)\",.*\"tag\":\"key rejected\".*/\\1/p" | tr '\n' ' ')"
-    unknown="$(printf '%s' "$out" | tr '{' '\n' | sed -n "s/^\"account\":\"\\(${LLM_API_ACCOUNT_CLASS}\\)\",.*\"tag\":\"unknown\".*/\\1/p" | tr '\n' ' ')"
-    [ -z "${unknown// /}" ] || emit INFO C92-graph-key "account(s) ${unknown% }: the credit ledger cannot be read, so a rejected key there is not checked"
-    if [ -z "${tags// /}" ]; then
-        [ -n "${unknown// /}" ] || emit OK C92-graph-key "no API account carries a rejected key"
-        return 0
-    fi
-    role="$(node "$gc" role 2>/dev/null)" || role=""
-    runners="$(node "$gc" lane-runners 2>/dev/null)" || runners=""
-    pinned="$(printf '%s\n' "$runners" | awk 'NF == 2 && $2 ~ /^[A-Z]$/ { printf "%s,", $2 }')"
-    if [ "$role" = adopter ]; then
-        route="$(node "$gc" route 2>/dev/null)" || route=""
-        case "$route" in *'"order":['*) ;; *) emit INFO C92-graph-key "the graph route cannot be read -- rejected keys (${tags% }) not judged"; return 0 ;; esac
-        walk="$(printf '%s' "$route" | sed -n 's/.*"order":\[\([^]]*\)\].*/\1/p' | tr -d '"')"
-    elif [ "$role" = unreadable ] && ! grep -q '^graphmap-publish-himmel.sh' <<< "$runners"; then
-        walk=""
-    else
-        walk="$(node "$SELF_DIR/lib/api-roles.mjs" walk graphify 2>/dev/null)" || walk_rc=$?
-        if [ "$walk_rc" -ne 0 ] && [ "$walk_rc" -ne 3 ]; then
-            emit INFO C92-graph-key "the graph walk cannot be read (api-roles.mjs walk graphify exit $walk_rc) -- rejected keys (${tags% }) not judged"
-            return 0
-        fi
-        [ "$walk_rc" -eq 0 ] || walk=""
-    fi
-    for l in $tags; do
-        key="$(printf '%s' "$out" | tr '{' '\n' | sed -n "s/^\"account\":\"$l\",.*\"key\":\"\\([^\"]*\\)\".*/\\1/p")"
-        case "$key" in ...?|...??|...???|...????) key="key $key" ;; *) key="key: none" ;; esac
-        case ",$walk,$pinned" in
-            *",$l,"*) emit WARN "C92-graph-key-$l" "account $l's API key ($key) was rejected by the provider (tag: key rejected), and the graph walk reaches $l" \
-                "rotate ~/.himmel/state/api-credit/key-$l.env, or remove $l from the route or the graphify role" ;;
-            *) if [ "$walk_rc" -eq 3 ]; then
-                   emit OK "C92-graph-key-$l" "account $l carries a rejected key, but the graph role map is broken, so the graph pass refuses and sends nothing (see C93)"
-               else
-                   emit OK "C92-graph-key-$l" "account $l carries a rejected key, but no graph walk reaches it"
-               fi ;;
-        esac
-    done
-}
-
-check_c93_graph_role() {
-    local out line state errors warn walk_rc=0 roles="${HIMMEL_API_CREDIT_CONFIG:+$(dirname "$HIMMEL_API_CREDIT_CONFIG")/roles.json}"
-    roles="${roles:-~/.himmel/state/api-credit/roles.json}"
-    out="$(node "$SELF_DIR/lib/api-roles.mjs" check 2>/dev/null)" || out=""
-    line="$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{try{const j=JSON.parse(s);const w=j.warnings.filter((x)=>x==="no-configured-account:graphify");console.log([j.roleMap.state,j.roleMap.errors.join(", "),w.join(", ")].join("|"))}catch{}})' 2>/dev/null)"
-    if [ -z "$line" ]; then
-        emit INFO C93-graph-role "api-roles.mjs check gave no answer -- the role map was not checked"
-        return 0
-    fi
-    IFS='|' read -r state errors warn <<EOF
-$line
-EOF
-    node "$SELF_DIR/lib/api-roles.mjs" walk graphify >/dev/null 2>&1 || walk_rc=$?
-    if [ "$walk_rc" -eq 3 ]; then
-        emit WARN C93-graph-role "the API role map is $state (${errors}): the graph pass refuses on auto until it is fixed" \
-            "fix the graphify entry on the API roles card, or remove $roles"
-    elif [ "$state" = partial ] || [ -n "$warn" ]; then
-        emit WARN C93-graph-role "the API role map is $state (${errors:+$errors}${errors:+${warn:+, }}${warn}): the graph pass still runs on the letters the map keeps" \
-            "fix the entries named above on the API roles card, or remove $roles"
-    else
-        emit OK C93-graph-role "the API role map is $state"
-    fi
-}
-
-check_c94_graph_config() {
-    local gc="$SELF_DIR/himmelctl/lib/graph-choices.js" role chk head fix rest
-    role="$(node "$gc" role 2>/dev/null)" || role=""
-    case "$role" in
-        publisher|adopter) emit OK C94-graph-config "the graph config reads (this station is the $role)"; return 0 ;;
-        unreadable) ;;
-        *) emit INFO C94-graph-config "graph-choices.js gave no answer -- the graph config was not checked"; return 0 ;;
-    esac
-    chk="$(node "$gc" check 2>/dev/null)" || chk=""
-    head="$(printf '%s\n' "$chk" | grep -m 1 '^graph config unreadable')" || head=""
-    fix="$(printf '%s\n' "$chk" | awk '/^fix-line: / { sub(/^fix-line: /, ""); print; exit }')"
-    rest="$(printf '%s\n' "$chk" | awk '/^(role=|cause=|linked=|footprint=|graph config unreadable|fix=|fix-line: )/ { next } { printf "%s%s", (n++ ? "; " : ""), $0 }')"
-    emit WARN C94-graph-config "${head:-the graph config cannot be read}: no new semantic spend starts until it reads again" \
-        "${fix:-run node scripts/himmelctl/lib/graph-choices.js check}${rest:+; $rest}"
 }
 
 c95_repo_gone() {
@@ -4227,22 +4287,6 @@ check_c51_firecrawl_parked() {
     emit WARN C51-firecrawl-parked "$n item(s) parked: Firecrawl unavailable (${reason:-unknown})" "parked items retry automatically on the next harvest once credits return (reset ${rd:-unknown})"
 }
 
-# billed-exempt: read-only diagnostic; it sources the llm-backend.sh resolver to name a backend and makes no model call
-check_c52_graphify_ollama() {
-    local backend
-    # shellcheck source=lib/llm-backend.sh
-    . "$SELF_DIR/lib/llm-backend.sh"
-    if ! backend="$(llm_backend_resolve "${GRAPH_CADENCE_SEMANTIC_BACKEND:-claude-cli}")"; then
-        emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND='${GRAPH_CADENCE_SEMANTIC_BACKEND}' is not accepted -- graph-cadence will refuse it" "set GRAPH_CADENCE_SEMANTIC_BACKEND to claude-cli or claude-api (local Ollama is not used)"
-        return 0
-    fi
-    if [ "$backend" != ollama ]; then
-        emit OK C52-graphify-ollama "graph-cadence semantic backend is $backend -- Graphify is NOT using local Ollama"
-        return 0
-    fi
-    emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND=ollama -- graph-cadence's semantic step would use local Ollama, which himmel does not use" "unset GRAPH_CADENCE_SEMANTIC_BACKEND (default claude-cli) or set it to claude-api or claude-cli"
-}
-
 check_c53_vm_mode() {
     # shellcheck source=lib/vm-mode.sh
     . "$SELF_DIR/lib/vm-mode.sh"
@@ -4394,76 +4438,6 @@ check_c71_verdict_scratch() {
     fi
 }
 
-check_c70_graph_semantic() {
-    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}"
-    local check="${HIMMEL_DOCTOR_GRAPH_CHECK:-$SELF_DIR/graphify/check-graph-freshness.sh}"
-    local slug cadence_out station_last cadence_last role remedy gc="$SELF_DIR/himmelctl/lib/graph-choices.js"
-    role="$(node "$gc" role 2>/dev/null)" || role=""
-    if [ "$role" != publisher ]; then
-        remedy="$(node "$gc" remedy 2>/dev/null)" || remedy=""
-        emit OK C70-graph-semantic "this station is not the graph publisher, so its himmel graph's semantic layer is not built here: ${remedy:-the himmel graph comes from us with each update}"
-        return 0
-    fi
-    graph_semantic_station_verdict
-    graph_data_station_verdict
-    slug="$(printf '%s' "$(basename "$REPO_ROOT")" | tr -c 'A-Za-z0-9._-' '-')"
-    cadence_out="${HIMMEL_DOCTOR_CADENCE_OUT:-$HOME/.claude/graph-cadence/$slug/graphify-out}"
-    [ "$cadence_out" != "$out" ] && [ -f "$cadence_out/semantic-runs.jsonl" ] && [ -f "$out/semantic-runs.jsonl" ] || return 0
-    station_last="$(bash "$check" --out "$out" 2>&1 | sed -n 's/^graph-freshness: semantic last=\([^ ]*\).*/\1/p' | head -1)" || true
-    cadence_last="$(bash "$check" --out "$cadence_out" 2>&1 | sed -n 's/^graph-freshness: semantic last=\([^ ]*\).*/\1/p' | head -1)" || true
-    if [ -n "$station_last" ] && [ -n "$cadence_last" ] && [ "$station_last" != "?" ] && [ "$cadence_last" != "?" ] && [[ "$cadence_last" > "$station_last" ]]; then
-        emit WARN C70-graph-semantic "the cadence graph at $cadence_out last merged semantic at last=$cadence_last, but the station graph $out stops at last=$station_last: the cadence never promotes its graph to the station graph, so workers read a frozen semantic layer" \
-            "nothing to run here: until the cadence promotes its graph, the station graph only gets structural (AST) refreshes"
-    fi
-}
-
-graph_data_station_verdict() {
-    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}"
-    local status="${HIMMEL_DOCTOR_GRAPH_DATA_STATUS:-$SELF_DIR/graphify/graph-data-status.sh}"
-    local line rc=0
-    line="$(bash "$status" --repo "$REPO_ROOT" --out "$out" --remote origin \
-        --pause-marker "${GRAPHMAP_BAT_DIR:-$HOME/.claude/graphmap-cadence}/semantic.paused" 2>/dev/null)" || rc=$?
-    line="${line%%$'\n'*}"
-    case "$rc" in
-        1) emit WARN C70-graph-data "$line" "bash scripts/graphify/graph-cadence.sh   # publishes the live graph to graph-data with no model call" ;;
-        0|4) emit OK C70-graph-data "$line" ;;
-        *) emit INFO C70-graph-data "${line:-graph-data status unavailable (exit $rc)}" ;;
-    esac
-}
-
-graph_semantic_station_verdict() {
-    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}"
-    local check="${HIMMEL_DOCTOR_GRAPH_CHECK:-$SELF_DIR/graphify/check-graph-freshness.sh}"
-    local res rc=0 line fail_line stuck_line stale_line
-    if [ ! -d "$out" ]; then
-        emit OK C70-graph-semantic "no graphify-out at $out -- semantic freshness check skipped"
-        return 0
-    fi
-    if [ ! -f "$out/semantic-runs.jsonl" ]; then
-        emit OK C70-graph-semantic "no semantic-runs.jsonl in $out -- no semantic run recorded, check skipped"
-        return 0
-    fi
-    res="$(bash "$check" --out "$out" 2>&1)" || rc=$?
-    line="$(printf '%s\n' "$res" | grep -m1 '^graph-freshness: semantic ')" || true
-    fail_line="$(printf '%s\n' "$res" | sed -n 's/^graph-freshness: FAIL //p' | head -1)"
-    stuck_line="$(printf '%s\n' "$res" | sed -n 's/^graph-freshness: STUCK //p' | head -1)"
-    stale_line="$(printf '%s\n' "$res" | sed -n 's/^graph-freshness: \(SEMANTIC-STALE .*\)/\1/p' | head -1)"
-    if { [ "$rc" -eq 3 ] || [ "$rc" -eq 1 ]; } && [ -n "$stuck_line" ]; then
-        emit WARN C70-graph-semantic "${line:-semantic line unavailable}; $stuck_line${stale_line:+; $stale_line}" \
-            "python3 $(printf '%q' "$SELF_DIR")/graphify/semantic-merge.py unstick --out $(printf '%q' "$out")   # then read bash scripts/handover/chief-kit/graph-pass-detached.sh status first (a series running or 'resumable, continuing' needs no second start) and run bash scripts/handover/chief-kit/graph-pass-detached.sh start only on none or any 'finished' (promoted, exhausted or failed); bash scripts/graphify/check-graph-freshness.sh --out $out names the stuck files"
-    elif { [ "$rc" -eq 3 ] || [ "$rc" -eq 1 ]; } && [ -n "$stale_line" ]; then
-        emit WARN C70-graph-semantic "${line:-semantic line unavailable}; $stale_line" \
-            "bash scripts/handover/chief-kit/graph-pass-detached.sh status   # run this first: a series running or reading 'resumable, continuing' (a capped pass, exit 4, resumes itself) needs no second start; only on none or any 'finished' (promoted, exhausted or failed) run bash scripts/handover/chief-kit/graph-pass-detached.sh start (the station's semantic pass series, detached so it outlives your window); bash scripts/graphify/check-graph-freshness.sh --out $out shows the bounds"
-    elif [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
-        emit INFO C70-graph-semantic "graph-freshness check exited $rc, semantic freshness not judged: ${fail_line:-$(printf '%s\n' "$res" | head -1)}" \
-            "bash scripts/graphify/check-graph-freshness.sh --out $out"
-    elif [ -n "$line" ]; then
-        emit OK C70-graph-semantic "$line"
-    else
-        emit OK C70-graph-semantic "no semantic merge row in $out/semantic-runs.jsonl yet -- check skipped"
-    fi
-}
-
 _c69_probe_key() {  # t13b-ok: reads the key file and asks the provider, starts nothing
     local cfg="$1" lib="$2" curl_bin="$3" url="$4" rc=0 sess_key code=""
     set +x
@@ -4496,6 +4470,7 @@ _c69_probe_cli() {  # t13b-ok: one bounded read-only vsearch through the bare CL
 }
 
 check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and asks the provider, starts nothing
+    _qmd_switched_off C69-qmd-cli-key "key" && return 0
     local cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml"
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local url="${HIMMEL_DOCTOR_QMD_KEY_URL:-https://openrouter.ai/api/v1/auth/key}"
@@ -4642,7 +4617,7 @@ c65_native_hook() {
     esac
     grep -qxF '# native invariant gate; lint hooks require pre-commit.' "$file" 2>/dev/null || return 1
     grep -qxF "gate=\"\$root/scripts/hooks/$gate\"" "$file" || return 1
-    ! sed -e '/^[[:space:]]*#/d' -e "/^[^\"'\\\\]*[[:space:]]#/s/[[:space:]]#.*\$//" "$file" | grep -oE '(^|[;&|(){]|[[:space:]](then|else|do))[[:space:]]*exit([[:space:]]+[^[:space:];&|]+)?' | grep -qvE 'exit 1$' || return 1
+    ! grep -qvE 'exit 1$' < <(sed -e '/^[[:space:]]*#/d' -e "/^[^\"'\\\\]*[[:space:]]#/s/[[:space:]]#.*\$//" "$file" | grep -oE '(^|[;&|(){]|[[:space:]](then|else|do))[[:space:]]*exit([[:space:]]+[^[:space:];&|]+)?') || return 1
     grep -q "^bash \"\\\$gate\" \"\\\$@\"" "$file" || return 1
     grep -qxF "[ \"\$gate_rc\" -eq 0 ] && [ \"\$backup_rc\" -eq 0 ]" "$file" || return 1
     if [ "$hook" = pre-push ]; then
@@ -4683,9 +4658,6 @@ check_c65_git_gates() {
     if [ -n "${CI:-}" ]; then
         emit INFO C65-git-hooks "CI checkout — dev git hooks and branch protection are not checked here"
         return
-    fi
-    if ! command -v "${HIMMEL_DOCTOR_JQ:-jq}" >/dev/null 2>&1; then
-        emit WARN C65-gate-deps "jq not on PATH — the template-version, template-himmel-plugins and hook-file-parse gates exit 0 without checking" "install jq (scripts/install/deps.json lists it)"
     fi
     if hp_out="$(cd "$REPO_ROOT" && bash "$SELF_DIR/hooks/check-hookspath.sh" 2>&1)"; then :; else
         rc=$?
@@ -4788,7 +4760,7 @@ check_c77_bridge_stale() {
                 return 0 ;;
             1)  subject="$(git -C "$REPO_ROOT" log -1 --format=%s -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)"
                 emit WARN C77-bridge-stale "$unit was started on ${rec:0:9}; scripts/telegram, scripts/lanes or scripts/lib differ in the checkout since (newest: $subject) — the poller runs stale code" \
-                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/restart-telegram-bridge.sh   # this check never restarts it"
                 return 0 ;;
         esac
     fi
@@ -4812,7 +4784,7 @@ check_c77_bridge_stale() {
         stamp="$(cat "$HOME/.himmel/state/bridge-restart.ts" 2>/dev/null)"
         case "$stamp" in ''|*[!0-9]*) ;; *) last_fmt="$(_c77_fmt "$stamp" || echo never)" ;; esac
         emit WARN C77-bridge-stale "$unit started $started_fmt before the newest commit to scripts/telegram, scripts/lanes or scripts/lib ($commit_fmt: $subject) — the poller runs stale code" \
-            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/restart-telegram-bridge.sh   # this check never restarts it"
         return 0
     fi
     emit OK C77-bridge-stale "$unit started after the newest commit to scripts/telegram, scripts/lanes and scripts/lib"
@@ -4827,9 +4799,9 @@ check_c78_shfmt() {
     local hint
     case "$(uname -s 2>/dev/null || echo x)" in
         Darwin) hint="brew install shfmt" ;;
-        *) hint="sudo apt-get install -y shfmt (or pacman -S shfmt)" ;;
+        *) hint="sudo apt-get install -y shfmt (Arch: sudo pacman -S shfmt)" ;;
     esac
-    emit WARN C78-shfmt "shfmt not on PATH — the Bash guards that parse commands with it deny any command that names a stash, ref-plumbing or graphify verb" \
+    emit WARN C78-shfmt "shfmt not on PATH — the Bash guards that parse commands with it deny what they cannot read without it: a command that names a stash, ref-plumbing or graphify verb, a qmd search, docker or podman, and writes the syntax-tree engine judges" \
         "$hint (see docs/setup/new-machine.md)"
 }
 
@@ -5003,7 +4975,7 @@ check_c130_component_freshness() {
         if [ -n "$mt" ] && [ $((now - mt)) -gt "$max" ]; then
             age=$(((now - mt) / 3600))
             emit WARN C130-station-sync "station-sync.state has not been written for ${age}h (bound $((max / 3600))h) — the sync tick is stuck or its timer is off" \
-                "bash scripts/handover/chief-kit/station-sync.sh, then check its timer"
+                "bash scripts/handover/station-sync.sh, then check its timer"
         fi
     fi
 
@@ -5050,7 +5022,7 @@ check_c80_status_drift() {
         emit INFO C80-status-drift "no focus-drift.txt yet"
         return 0
     fi
-    s="$("$node_bin" "$SELF_DIR/handover/chief-kit/drift-summary.mjs" --json --drift "$file" 2>/dev/null)" || s=""
+    s="$("$node_bin" "$SELF_DIR/handover/drift-summary.mjs" --json --drift "$file" 2>/dev/null)" || s=""
     [ -n "$s" ] || { emit WARN C80-status-drift "drift-summary.mjs could not read $file"; return 0; }
     hm="$(jq -r '.file.writtenHm' <<< "$s")"; sd="$(jq -r '.sdrift // ""' <<< "$s")"; sd="${sd%%:*}"
     real="$(jq -r '.counts.real' <<< "$s")"; known="$(jq -r '.counts.known' <<< "$s")"; trans="$(jq -r '.counts.transient' <<< "$s")"
@@ -5068,7 +5040,7 @@ check_c80_status_drift() {
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
-        emit WARN C80-status-drift "file $hm is stale: older than one focus refresh" "$refresh"
+        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; for a new one use the check button on the Board page"
         return 0
     fi
     parts=""
@@ -5220,46 +5192,6 @@ check_c86_morning_report() {
             "cat ~/.claude/morning-report-cadence/morning-report-cadence.log"
     else
         emit INFO C86-morning-report "the morning-report cadence was armed under 36 h ago; no report yet"
-    fi
-}
-
-check_c88_graph_api_optin() {
-    local envfile keys="" lanes="" role state drop gc="$SELF_DIR/himmelctl/lib/graph-choices.js"
-    envfile="${HIMMEL_DOCTOR_ENV_FILE:-$(_doctor_env_file)}"
-    role="$(node "$gc" role 2>/dev/null)" || role=""
-    state="$(node "$gc" check 2>/dev/null | awk '/^(role=|fix=|fix-line: |backup=|consent |restore |.* will also be rolled back$)/ { next } { printf "%s%s", (n++ ? "; " : ""), $0 }')" || state=""
-    if [ -f "$envfile" ] && [ -r "$envfile" ]; then
-        # shellcheck source=lib/llm-backend.sh
-        . "$SELF_DIR/lib/llm-backend.sh"
-        keys="$(awk -v cls="$LLM_API_ACCOUNT_CLASS" '{ sub(/\r$/, "") } /^[[:space:]]*#/ { next } {
-            i = index($0, "="); if (i == 0) next
-            k = substr($0, 1, i - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); sub(/^export[[:space:]]+/, "", k)
-            v = substr($0, i + 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); gsub("\"", "", v); gsub("\047", "", v)
-            if (v != "" && !(k in seen) && (k == "ANTHROPIC_API_KEY" || k ~ ("^ANTHROPIC_ORG_" cls "_KEY$"))) { seen[k] = 1; printf "%s%s", (n++ ? ", " : ""), k }
-        }' "$envfile")"
-    fi
-    lanes="$(node "$gc" lane-runners 2>/dev/null | awk '{ printf "%s%s", (n++ ? ", " : ""), $1 }')" || lanes=""
-    if [ "$role" = unreadable ]; then
-        drop="see C94-graph-config for the repair; to drop the lane on purpose: bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed --leave-publisher"
-    else
-        drop="bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed  (drops the lane)"
-    fi
-    if [ "$role" = publisher ]; then
-        emit OK C88-graph-api-optin "the graph cadence's API lane is opted in: this station builds and publishes the himmel graph (graphify.semantic_api_ok is true in ~/.himmel/config.json); to leave the role: remove the key, run bash scripts/lib/config-audit.sh accept, then bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed --leave-publisher"
-    elif [ -n "$lanes" ] && [ -n "$keys" ] && [ "$role" = unreadable ]; then
-        emit WARN C88-graph-api-optin "the graph config cannot be read and $keys is in $envfile; an armed runner still bakes HIMMEL_API_LANE=on ($lanes), but semantic-update.sh refuses the API lane while the config is unreadable${state:+; graph state: $state}" \
-            "$drop"
-    elif [ -n "$lanes" ] && [ -n "$keys" ]; then
-        emit WARN C88-graph-api-optin "the API lane is not opted in, but $keys is in $envfile and an armed runner still bakes HIMMEL_API_LANE=on ($lanes): the cadence draws that key without an opt-in until it is re-rendered${state:+; graph state: $state}" \
-            "$drop"
-    elif [ -n "$lanes" ]; then
-        emit INFO C88-graph-api-optin "the API lane is not opted in and an armed runner bakes HIMMEL_API_LANE=on ($lanes), but .env holds no API key, so the cadence draws no key from .env (a key in the runner's own environment is not checked)${state:+; graph state: $state}" \
-            "$drop"
-    elif [ "$role" != adopter ]; then
-        emit WARN C88-graph-api-optin "the graph config cannot be read, so no semantic pass runs on this station: ${state:-graph-choices.js gave no state}" \
-            "fix ~/.himmel/config.json as the line above says, then bash scripts/lib/config-audit.sh accept (see C94-graph-config)"
-    else
-        emit OK C88-graph-api-optin "the API lane is not opted in (this station is not the graph publisher) and no armed runner carries it${keys:+; $keys in .env is never drawn by the cadence}${state:+; graph state: $state}"
     fi
 }
 
@@ -5438,68 +5370,6 @@ _c101_owned() {
         [ "$all" = 1 ] && return 0
     done <<< "$files"
     return 1
-}
-
-_c103_field() { printf '%s\n' "$2" | sed -n "s/^$1: //p" | head -n 1; }
-
-_c103_systemctl() { "$tb" -k 2 "$secs" "${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" "$@"; }
-
-_c103_manager_blind() {
-    local state tb="$1" secs="$2"
-    if [ "${BYPASSD_SERVICE_OS:-$(uname -s)}" = Darwin ]; then
-        "$tb" -k 2 "$secs" "${HIMMEL_DOCTOR_LAUNCHCTL:-launchctl}" print "gui/$(id -u)" >/dev/null 2>&1 </dev/null || printf 'no answer from the launchd GUI session'
-    else
-        state="$(_systemd_user_unit_state _c103_systemctl himmel-bypass-launchd.service --reason)"
-        case "$state" in unknown*) printf '%s' "${state#unknown: }" ;; esac
-    fi
-}
-
-check_c103_bypass_launcher() {
-    local tb="" t secs out rc why unit status_cmd blind
-    for t in ${HIMMEL_DOCTOR_TIMEOUT_BINS:-timeout gtimeout}; do
-        tb="$(command -v "$t" 2>/dev/null)" && break
-        tb=""
-    done
-    if [ -z "$tb" ]; then
-        emit INFO C103-bypass-launcher "launcher state not read: no timeout or gtimeout to bound the call"
-        return 0
-    fi
-    secs="${HIMMEL_DOCTOR_BYPASS_TIMEOUT:-20}"
-    case "$secs" in ''|*[!0-9]*) secs=20 ;; esac
-    secs=$((10#$secs)); [ "$secs" -gt 0 ] || secs=20
-    if [ -n "${HIMMEL_DOCTOR_BYPASS_STATUS:-}" ]; then status_cmd=("$HIMMEL_DOCTOR_BYPASS_STATUS")
-    else status_cmd=(bash "$REPO_ROOT/scripts/station-ops/bypass-service.sh"); fi
-    out="$("$tb" -k 2 "$secs" "${status_cmd[@]}" status 2>&1 </dev/null)"; rc=$?
-    why=""
-    case "$rc" in
-        0|1) [ -n "$(_c103_field enabled "$out")" ] || why="rc $rc: ${out%%$'\n'*}" ;;
-        124|137) why="timeout" ;;
-        *) why="rc $rc: ${out%%$'\n'*}" ;;
-    esac
-    if [ -n "$why" ]; then
-        emit INFO C103-bypass-launcher "launcher state unreadable: $why"
-        return 0
-    fi
-    unit="$(_c103_field unit "$out")"
-    if [ "$(_c103_field bucket "$out")" = none ]; then
-        emit INFO C103-bypass-launcher "not installed as a service (optional)"
-    elif [ "$(_c103_field enabled "$out")" = no ]; then
-        blind="$(_c103_manager_blind "$tb" "$secs")"
-        if [ -n "$blind" ]; then emit WARN C103-bypass-launcher "launcher state unreadable: $blind"
-        else emit INFO C103-bypass-launcher "off; from your own shell: himmelctl bypass on"; fi
-    elif [ "$(_c103_field 'stop file' "$out")" = yes ]; then
-        emit WARN C103-bypass-launcher "enabled, but a stop file keeps it off; from your own shell: himmelctl bypass on"
-    elif [ "$(_c103_field active "$out")" = no ]; then
-        emit WARN C103-bypass-launcher "enabled but not running (failed or stopped); from your own shell: himmelctl bypass restart"
-    elif [ "${unit#STALE}" != "$unit" ]; then
-        emit WARN C103-bypass-launcher "unit: $unit, from your own shell"
-    elif [ "$(_c103_field code "$out")" = STALE ]; then
-        emit WARN C103-bypass-launcher "runs older code than the checkout; now: bash $REPO_ROOT/scripts/himmel-update.sh --only bypass_daemon; on a Linux chief station, the next handled merge's sync also restarts it" # t13b-ok: names the himmel-update step that restarts the bypass launcher
-    elif [ "$(_c103_field linger "$out")" = no ] && [ "${BYPASSD_SERVICE_OS:-$(uname -s)}" != Darwin ]; then
-        emit WARN C103-bypass-launcher "does not come back after a reboot; once, from your own shell: loginctl enable-linger $(id -un)"
-    else
-        emit OK C103-bypass-launcher "pid $(_c103_field pid "$out"), since $(_c103_field since "$out"), heartbeat $(_c103_field heartbeat "$out")"
-    fi
 }
 
 check_c104_agy_profiles() {
@@ -6033,7 +5903,7 @@ _c119_report() {
 }
 
 check_c119_unsigned_ready() {
-    local root buckets="" b rows="" out rc pairs="" nokey=0 unread=0 line stem k any=0 f sl="$SELF_DIR/handover/chief-kit/sign-launch.sh"
+    local root buckets="" b rows="" out rc pairs="" nokey=0 unread=0 line stem k any=0 f sl="$SELF_DIR/handover/sign-launch.sh"
     if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
         buckets="$HIMMEL_BUCKET_DIR"
     else
@@ -6091,7 +5961,7 @@ check_c119_unsigned_ready() {
         return 0
     fi
     _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$pairs" \
-        "run bash scripts/handover/chief-kit/sign-launch.sh launch --chief <doc> --manifest <file>; bash scripts/himmel-doctor.sh --only C119 lists them again"
+        "sign them, or have a signing helper in a T3 thread sign them; bash scripts/handover/sign-launch.sh list names their documents"
 }
 
 check_c120_build_unsigned() {
@@ -6474,7 +6344,7 @@ check_c148_codex_hook_trust() {
                 else
                     emit WARN "$id" "Codex skips himmel plugin entry $c ($b, matcher $d): $e" "$fix"
                 fi ;;
-            unchecked) emit INFO "$id" "not checked: $a" "fix that, then: bash scripts/himmel-doctor.sh --only C148" ;;
+            unchecked|note) emit INFO "$id" "not checked: $a" "fix that, then: bash scripts/himmel-doctor.sh --only C148" ;;
             trusted) [ "$rc" -eq 0 ] || continue; emit OK "$id" "Codex has all $a himmel hook entries approved" ;;
             *) continue ;;
         esac
@@ -6541,7 +6411,7 @@ check_c152_tmp_reap_cadence() {
 
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
-if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
+run_check C1 check_c1_guardrail
 run_check C3 check_c3
 run_check C4 check_c4
 run_check C5 check_c5
@@ -6565,7 +6435,7 @@ run_check C27 check_c27
 run_check C29 check_c29
 run_check C30 check_c30
 run_check C32 check_c32
-run_check C33 check_c33_graph_stale
+run_check C33 check_c33_alert_delivery
 run_check C34 check_c34
 run_check C35 check_c35
 run_check C36 check_c36_stray_tmp_git
@@ -6585,7 +6455,6 @@ run_check C49 check_c49_qmd_embed_model
 run_check C56 check_c56_qmd_orphans
 run_check C50 check_c50_qmd_fork_stamp
 run_check C51 check_c51_firecrawl_parked
-run_check C52 check_c52_graphify_ollama
 run_check C53 check_c53_vm_mode
 run_check C54 check_c54_hook_copy_reaper
 run_check C55 check_c55_project_mode
@@ -6599,7 +6468,6 @@ run_check C64 check_c64_vm_runner
 run_check C65 check_c65_git_gates
 run_check C68 check_c68_konsole_dbus
 run_check C69 check_c69_qmd_cli_key
-run_check C70 check_c70_graph_semantic
 run_heavy C71 check_c71_verdict_scratch C71-verdict-scratch
 run_check C72 check_c72_design_mcp_auth
 run_check C73 check_c73_bun_compiled
@@ -6615,14 +6483,10 @@ run_check C82 check_c82_mcp_sources
 run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
 run_check C86 check_c86_morning_report
-run_check C88 check_c88_graph_api_optin
 run_check C87 check_c87_stub_handover_state
 run_check C89 check_c89_qmd_rerank
 run_check C90 check_c90_effort_pin
 run_check C91 check_c91_api_policy_refusals
-run_check C92 check_c92_graph_key
-run_check C93 check_c93_graph_role
-run_check C94 check_c94_graph_config
 run_heavy C95 check_c95_barrier_off C95-barrier-off
 run_check C96 check_c96_jira_test_project
 run_check C97 check_c97_codex_mcp_literal_key
@@ -6631,7 +6495,6 @@ run_check C99 check_c99_gemini_local
 run_check C100 check_c100_fleet
 run_check C101 check_c101_guard_refusals
 run_check C102 check_c102_lane_grants
-run_check C103 check_c103_bypass_launcher
 run_check C104 check_c104_agy_profiles
 run_check C105 check_c105_memory_truth
 run_check C106 check_c106_untracked_agent_files

@@ -4,6 +4,8 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { needRows } from "../state/import-work.mjs";
+import { sentAlone } from "./operator-digest";
 import { flushOutboxes } from "./poller";
 
 const first = "11111111-1111-4111-8111-111111111111";
@@ -85,6 +87,66 @@ test("only Now titles from an imported list reach the operator, even with ready 
   f.run(other);
   await f.flush();
   expect(f.seen).toEqual([[555, "Needs you\n1. Swap the account\n2. Try the new command"]]);
+});
+
+const listed = (f: ReturnType<typeof fixture>, text: string, arrived: { kind?: string; text?: string; at?: number } | null) => {
+  f.target(first);
+  execFileSync("node", [join(import.meta.dir, "../state/tests/status-fixture.mjs"), f.d, "work"]);
+  mkdirSync(join(f.d, "consoles"), { recursive: true });
+  const now = Date.now(), note = join(f.d, "consoles/needs-you-sent.jsonl"), sent = join(f.d, "sent-ledger.jsonl");
+  writeFileSync(note, JSON.stringify({ no: "1", text, at: now }) + "\n");
+  if (arrived) writeFileSync(sent, "broken\n" + JSON.stringify({ at: new Date(arrived.at ?? now).toISOString(), message_id: 9, chat: -7, kind: arrived.kind ?? "chief-ask", text: arrived.text ?? `Needs you 1: ${text}` }) + "\n");
+  return { note, sent };
+};
+const swap = "**Swap the account** on both computers.";
+const both = [[555, "Needs you\n1. Swap the account\n2. Try the new command"]] as [number, string][];
+
+test("a listed question is known by its number and its whole title", () => {
+  using f = fixture();
+  const sent = [["7", "**Use port 8080?** It is free."], ["8", "Close ACME-1234 and look at docs/notes.md?"], ["9", "May agents read this folder and that one ".repeat(12).trim()], ["10", "Restart the server after the backup?"]];
+  const rows = (file: string, of: (no: string, text: string) => object) => writeFileSync(join(f.d, file), sent.map(([no, text]) => JSON.stringify(of(no, text)) + "\n").join(""));
+  mkdirSync(join(f.d, "consoles"));
+  rows("consoles/needs-you-sent.jsonl", (no, text) => ({ no, text, at: 5 }));
+  rows("sent-ledger.jsonl", (no, text) => ({ kind: "chief-ask", at: "2026-01-01T00:00:00Z", text: `Needs you ${no}: ${text}` }));
+  const known = sentAlone(f.d), list = needRows("## Now\n" + sent.map(([no, text]) => `${no}. ${text}`).join("\n")) as { data: { no: string; text: string } }[];
+  expect(list.map((r) => known(r.data.no, r.data.text))).toEqual([true, true, true, true]);
+  for (const [no, title] of [["7", "Use port 80?"], ["10", "Restart the server?"], ["8", "Use port 8080?"], ["7", ""]]) expect(known(no, title)).toBe(false);
+});
+
+test("a listed question that went out on its own is not sent again, also when those records are gone later", async () => {
+  for (const before of ["", "(1/2) ", "(the group did not take this)\n"]) {
+    using f = fixture();
+    const { note, sent } = listed(f, swap, { text: `${before}Needs you 1: ${swap}` });
+    f.run();
+    await f.flush();
+    rmSync(note);
+    rmSync(sent);
+    f.run();
+    await f.flush();
+    expect(f.seen).toEqual([[555, "Needs you\n1. Try the new command"]]);
+  }
+});
+
+test("a listed question that was handed over but never arrived is still sent", async () => {
+  for (const arrived of [null, { at: Date.now() - 3_600_000 }, { kind: "chief-reply" }, { text: "Needs you 2: Try the new command" }, { text: 'Needs you: read "Needs you 1: Swap the account"' }]) {
+    using f = fixture();
+    listed(f, swap, arrived);
+    f.run();
+    await f.flush();
+    expect(f.seen).toEqual(both);
+  }
+});
+
+test("a listed question is still sent when another one went out under its number, or a record cannot be read", async () => {
+  for (const broken of [null, "note", "sent"] as const) {
+    using f = fixture();
+    const files = listed(f, broken ? swap : "May we buy a printer?", {});
+    if (broken) { rmSync(files[broken]); mkdirSync(files[broken]); }
+    f.run();
+    if (broken) rmSync(files[broken], { recursive: true });
+    await f.flush();
+    expect(f.seen).toEqual(both);
+  }
 });
 
 test("a new chief sends an unsent inherited step without repeating a delivered one", async () => {

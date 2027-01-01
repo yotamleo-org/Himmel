@@ -1,18 +1,19 @@
 // The account pin store: affinity.json beside roles.json. One pin per kind and full model ID.
-// It holds no secret, and `set` never changes a file that is not a pin store. It does not use dir-lock.mjs,
-// which writes a PID file beside the lock and follows a link there.
+// It holds no secret. `set` checks the store before replacing it and uses a lock without a PID sidecar.
+import { randomUUID } from 'node:crypto';
 import {
   closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync,
   renameSync, rmdirSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ACCOUNTS, configPathFor, creditPaths, realPathOf } from './api-credit-state.mjs';
+import { ACCOUNTS, configPathFor, creditPaths, lockReclaimAge, realPathOf } from './api-credit-state.mjs';
 import { rolesPathFor } from './api-roles.mjs';
 import supportedModels from './supported-models.cjs';
 
 const HOLD_S = 3600;
 const LOCK_WAIT_MS = 2000;
+const LOCK_MTIME_SLACK_MS = 1000;
 const TTLS = ['300', '3600'];
 const KIND = /^[A-Za-z0-9._-]+$/;
 
@@ -69,7 +70,7 @@ function get(env, key, now) {
   if (live(pin, now) && now - pin.since <= HOLD_S) console.log(pin.account);
 }
 
-function checkPaths(env, lockParent) {
+function checkPaths(env, lockParent, temporary) {
   let paths, roles;
   try {
     paths = creditPaths(env);
@@ -82,7 +83,7 @@ function checkPaths(env, lockParent) {
   const temp = join(lockParent ?? lock, 'pin.json');
   const protectedPaths = [[paths.roster, 'roster'], [paths.ledger, 'ledger'], [paths.snapshot, 'credit snapshot'], [roles, 'role map']];
   for (const [path, what] of protectedPaths) {
-    if ([store, lock, temp].some((mine) => samePlace(mine, path))) stop(`no pin written: ${path} is the configured ${what}`);
+    if ([store, lock, temp, temporary].some((mine) => mine && samePlace(mine, path))) stop(`no pin written: ${path} is the configured ${what}`);
   }
   for (const [path, what] of protectedPaths) {
     let stat;
@@ -99,7 +100,9 @@ function takeLock(lock) {
   const sleeper = new Int32Array(new SharedArrayBuffer(4));
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
-    try { mkdirSync(lock, { mode: 0o700 }); return; } catch (e) {
+    const asked = Date.now();
+    const started = performance.now();
+    try { mkdirSync(lock, { mode: 0o700 }); return { asked, started }; } catch (e) {
       if (e.code !== 'EEXIST') stop(`no pin written: ${lock} cannot be made (${reason(e)})`);
       if (Date.now() >= deadline) stop(`no pin written: the lock ${lock} is held`);
       Atomics.wait(sleeper, 0, 0, 50);
@@ -107,14 +110,36 @@ function takeLock(lock) {
   }
 }
 
+const sameFile = (seen, held) => seen?.dev === held.dev && seen.ino === held.ino;
+
 function set(env, key, account, ttl, kept, now) {
   const { store, lock } = checkPaths(env);
-  takeLock(lock);
-  let temp, created = false;
+  const { asked, started } = takeLock(lock);
+  const returned = Date.now();
+  const reclaimMs = lockReclaimAge(env) * 1000;
+  const lost = () => stop(`no pin written: the lock ${lock} this write took is gone or is now another folder`);
+  const madeHere = (folder) => folder?.isDirectory()
+    && performance.now() - started < reclaimMs
+    && returned >= asked && returned - asked < reclaimMs
+    && Number(folder.mtimeMs) >= asked - LOCK_MTIME_SLACK_MS
+    && Number(folder.mtimeMs) <= returned + LOCK_MTIME_SLACK_MS;
+  let held;
+  try { held = openSync(lock, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW); } catch (e) {
+    if (e.code === 'ENOENT') lost();
+    try { if (madeHere(lstatSync(lock))) rmdirSync(lock); } catch {}
+    throw e;
+  }
+  const identity = (path) => lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  let directory, temp, written;
   try {
+    const opened = fstatSync(held, { bigint: true });
+    if (!madeHere(opened)) lost();
+    directory = opened;
+    if (!sameFile(identity(lock), directory)) lost();
     const inside = realpathSync(lock);
     if (inside !== lock) stop(`no pin written: ${lock} moved while it was taken`);
-    if (checkPaths(env, inside).store !== store) stop(`no pin written: ${store} moved while the lock was taken`);
+    temp = join(inside, `pin-${randomUUID()}.tmp`);
+    if (checkPaths(env, inside, temp).store !== store) stop(`no pin written: ${store} moved while the lock was taken`);
     const recognized = () => {
       const found = readStore(store);
       if (found.problem) stop(`no pin written: ${store} ${found.problem}`);
@@ -127,16 +152,28 @@ function set(env, key, account, ttl, kept, now) {
     if (kept && now - own.since > HOLD_S) stop(`no pin written: the kept pin for ${key} is past its one-hour hold`);
     const next = Object.fromEntries(Object.entries(pins).filter(([, p]) => validPin(p) && live(p, now)));
     next[key] = { account, since: kept && own.account === account ? own.since : now, until: now + ttl };
-    temp = join(inside, 'pin.json');
+    if (!sameFile(identity(lock), directory)) lost();
     const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    created = true;
-    try { writeFileSync(fd, `${JSON.stringify({ version: 1, pins: next })}\n`); fsyncSync(fd); } finally { closeSync(fd); }
+    try {
+      written = fstatSync(fd, { bigint: true });
+      if (!sameFile(identity(lock), directory)) lost();
+      writeFileSync(fd, `${JSON.stringify({ version: 1, pins: next })}\n`);
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    if (!sameFile(identity(lock), directory)) lost();
     recognized();
-    renameSync(temp, store);
-    created = false;
+    if (checkPaths(env, inside, temp).store !== store) stop(`no pin written: ${store} moved while it was written`);
+    if (!sameFile(identity(lock), directory)) lost();
+    if (!sameFile(identity(temp), written)) stop(`no pin written: ${temp} moved while it was written`);
+    try { renameSync(temp, store); } catch (e) {
+      if (!sameFile(identity(lock), directory)) lost();
+      throw e;
+    }
+    written = undefined;
   } finally {
-    if (created) { try { unlinkSync(temp); } catch {} }
-    try { rmdirSync(lock); } catch {}
+    try { if (written && sameFile(identity(temp), written)) unlinkSync(temp); } catch {}
+    try { if (directory && sameFile(identity(lock), directory)) rmdirSync(lock); } catch {}
+    try { closeSync(held); } catch {}
   }
 }
 

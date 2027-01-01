@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-jira-cli-smoke.sh — jira-cli-smoke.sh must FAIL on a broken build or a
 # broken dist and PASS on a working CLI. Hermetic: fixture dirs
-# stand in for scripts/jira; the real-CLI case runs only when its deps exist.
+# stand in for scripts/jira; the ci-quick job runs the real one.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -34,12 +34,6 @@ mkfix nohelpop 'if (process.argv.includes("--help")) { console.log("Jira CLI"); 
 if JIRA_SMOKE_DIR="$TMP/nohelpop" JIRA_SMOKE_BUILD=':' bash "$SMOKE" >/dev/null 2>&1; then
   bad "dist failing the mocked op passed the smoke"
 else ok "dist failing the mocked op fails the smoke"; fi
-
-if [ -d "$ROOT/scripts/jira/node_modules" ]; then
-  if bash "$SMOKE" >/dev/null 2>&1; then ok "real jira CLI passes the smoke"; else bad "real jira CLI failed the smoke"; fi
-else
-  echo "SKIP - real jira CLI case (scripts/jira/node_modules absent)"
-fi
 
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed."; exit 1; fi
 echo "all checks passed."

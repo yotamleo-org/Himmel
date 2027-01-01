@@ -84,7 +84,7 @@ Bash(rtk git stash drop*)
 Bash(rtk git stash clear*)
 ```
 
-`permissions.allow` has 175 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 171 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
@@ -142,7 +142,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 23 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `82d613b20a` | ON-DEMAND | `creative`, `design-motion` |
 | `find-docs` | /find-docs: current library, framework and API documentation lookup through the Context7 CLI. | `upstash/context7` sha `3925157a3b`, path `skills/find-docs` | ON-DEMAND | `user` |
 | `frontend-slides` | HTML presentation generator with the bold template pack (upstream plugin manifest, git-subdir). deploy.sh / export-pdf.sh run only when asked. | `zarazhangrui/frontend-slides` tag `v2.1.0`, path `plugins/frontend-slides` | ON-DEMAND | `creative`, `design-slides` |
-| `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/` | ON-DEMAND | `auditor`, `user` |
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
 | `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/` | ALWAYS (floor) | all |
@@ -154,12 +153,12 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
-| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `graphify`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
+| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
 | `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/` | ON-DEMAND | `lane-content`, `telegram` |
-| `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `7aa4900cb2` | ON-DEMAND | `creative`, `design` |
+| `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `plannotator/effective-html` sha `f285e00857` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `571fd52e2d` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
 | `pstack` | Thirteen opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/` | ON-DEMAND | `user` |
@@ -494,6 +493,7 @@ The clipper-pipeline stages (harvest, triage, synthesize, archive) are slash **c
 | Tool | What it does |
 |------|-------------|
 | `component-scan.mjs` | gh-API deep repo component scanner for `luna-ingest --deep`. Inventories skills/commands/agents/tools/plugin manifests; upserts a cross-repo-deduped `30-Resources/Components/` library. No clone — gh tree + raw reads only. |
+| `ingest-clip-repos.py` | Selects saved GitHub projects for `/ingest-clip-repos`, checks redirects and skips existing notes and dismissed projects. |
 | `telegram-clip.mjs` | Telegram → `Clippings/` ingestion entry point. Maps one message (text / bare URL / forward) to a Web-Clipper-shaped clip note so `harvest-clips` ingests it; classifies by URL host, preserves sender/ts/msg-id provenance, idempotent per message-id. Pure Node, no runtime deps (the test uses the vendored `js-yaml`). |
 | `roadmap-aggregate.mjs` | Read-only cross-source roadmap-item aggregator for `roadmap-clips`. Scans daily-note action items, `_deferred.md` backlog, synthesis proposals, promotion candidates, and the component inventory; emits a JSON item inventory the skill clusters into a sequenced 60-Maps roadmap. Pure Node, no runtime deps. |
 | `clip-lookup.mjs` (+ `clip-lookup-cli.mjs`, `is-thin-cli.mjs`) | Single source of truth for *"is this URL already harvested (and enriched) in the vault?"* — filesystem-only canonical-URL/status-id match plus a per-type `isThinClipBody` thinness predicate. `telegram-clip.mjs` (`alreadyFiledByUrl`) and `dedup-sweep.mjs` (`indexVault`) derive their URL key from it; `/read-link` and `harvest-clips` shell out to the CLIs. No vault → returns `null` (never throws), so callers degrade to live fetch. Pure Node, no runtime deps. |
@@ -540,7 +540,7 @@ _Generated from `marketplace/plugins/himmel-ops/commands/*.md` by `scripts/docs/
 
 | Command | Arguments | What it does |
 |---------|-----------|--------------|
-| `/chief` | `new\|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]` | Any repo; start or hand over a chief. Use when asked to run or hand over a chief session. |
+| `/chief` | `new\|start\|recover\|next [--doc <path>] [--bucket <slug>] [--name <slug>] [--dry-run] [--model <m>] [--project <dir>]` | Any repo; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session. |
 | `/cloud-route` | `HIMMEL-<n> [HIMMEL-<n> ...]` | Pick tickets for the cloud lane. |
 | `/fanout` | `[work items, one per line or a numbered list]` | Fan out work to lanes by type. |
 | `/himmel-doctor` |  | Diagnose the health of a himmel install. Use when hooks, lanes or plugins misbehave. |
@@ -620,9 +620,7 @@ through unrewritten because `rtk find` rejects them at runtime.
 ## himmel-doctor (`scripts/himmel-doctor.sh`)
 
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
-`scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail
-user-level guardrail-hook node path (+ `--fix` re-bake; the old C1-node check was
-retired earlier and the ids were NOT renumbered), C3 dirty
+`scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail (report only), C3 dirty
 single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
@@ -677,8 +675,7 @@ usage, 3 scrapling missing (install hint on stderr), 4 fetch failed (status on
 stderr). Companion PreToolUse hook `scripts/hooks/redirect-webfetch-walled-hosts.sh`
 (matcher `WebFetch`) denies WebFetch on a walled host and prints that exact
 command; fail-open, bypass `HIMMEL_WEBFETCH_WALLED_OK=1` in the launching shell.
-Suites: `scripts/web/test-fetch-url.sh`,
-`scripts/hooks/test-redirect-webfetch-walled-hosts.sh`. Codex has no WebFetch
+Suite: `scripts/web/test-fetch-url.sh`. Codex has no WebFetch
 tool, so `.codex/hooks.json` carries no twin.
 
 ## worker-pr-open (`scripts/lanes/worker-pr-open.sh`)
@@ -1019,7 +1016,7 @@ profile→server map.
 | Tier | Meaning | Members |
 |---|---|---|
 | T1 shared HTTP | remote/daemon singleton, 0–1 local procs total | context7 (remote), atlassian, huggingface, vercel |
-| T2 profile-scoped | in a `--mcp-config` profile, launched per lane | playwright, chrome-devtools, graphify, onepassword |
+| T2 profile-scoped | in a `--mcp-config` profile, launched per lane | playwright, chrome-devtools, onepassword |
 | T3 env-gated | default-OFF `mcp-gate.sh`, activated by launch env var | telegram-himmel, luna-correlate |
 | TX CLI-first | no server; a CLI + skill (enforced by `block-backend-tier`) | jira (over atlassian), gh (over github), firecrawl |
 
@@ -1169,129 +1166,13 @@ on demand; nothing here runs automatically.
 
 ---
 
-## Graphify map cadence (`scripts/graphify/`)
-
-Keeps the graphify knowledge-graph maps fresh and publishes a compact, tracked
-view into the vault — the bridge between the derived graph and the KB.
-
-- `scripts/graphify/publish-graph-map.mjs` — curator. Parses a
-  `graphify-out/GRAPH_REPORT.md` and emits a small `type: moc` note (Summary,
-  God Nodes, Surprising Connections, top-N largest communities + provenance
-  frontmatter). The raw report is 3k+ lines / 150KB+ (one heading per community,
-  1500+ of them) — too big to track; this extracts just the navigational value
-  (~100 lines / ~10KB) so the MOC is git-diffable and qmd-useful. Pure core
-  (`parseReport`/`renderMoc`) unit-tested by `publish-graph-map.test.mjs`.
-- `scripts/graphify/refresh-graph-map.sh` — schedulable orchestrator. Per corpus:
-  copies the vault's markdown to a scratchpad carrying a `.graphify-corpus`
-  marker (fence-safe — extraction NEVER touches a live vault), runs
-  `graphify --update` (incremental — only changed files re-extract) + `cluster-only`,
-  promotes the refreshed `graph.json` + `GRAPH_REPORT.md` into the corpus's
-  repo-local `graphify-out/` (the "latest in repo" substrate), then publishes the
-  curated MOC to the vault's `60-Maps/`. `--no-update` republishes from an
-  existing report without re-extracting. DeepSeek peak-window advisory (never
-  hard-refuses). Hermetic test: `test-refresh-graph-map.sh` (stubs graphify).
-- **Cost + cadence:** a full ecosystem sync is ~$2 (measured 2026-07-09);
-  `--update` is a fraction of that, so a **daily** off-peak run is affordable.
-  Schedule per corpus (example, via cron):
-  `bash scripts/graphify/refresh-graph-map.sh --name luna --corpus-root <vault> --backend claude-cli --maps-dir <vault>/60-Maps --title "Graphify Luna Vault Map" --slug graphify-luna-map --corpus-tag luna`
-  (`--backend claude-cli` is the default/sanctioned luna extraction provider —
-  the operating-substrate `anthropic` cell, plain `allow` on luna-personal;
-  authenticates via the operator's own Claude Code subscription, no API key.
-  `--backend kimi` (moonshot) is retired — there is no kimi backend — so it fails closed on luna corpora as an unclassified provider).
-  **Throttle knob (`GRAPHIFY_MAX_CONCURRENCY`, default 6):** concurrency 6
-  overshoots a rate-limited backend's request limit — it 429s (`rate_limit_error`
-  1302) on most chunks and the regen fails. `GRAPHIFY_MAX_CONCURRENCY=1`
-  serializes the extraction + cluster-only LLM calls, which eases request
-  pressure but is NOT true rate-limiting (no pacing/backoff) and cannot beat a
-  hard per-key quota — an exhausted quota 429s even serialized (observed
-  2026-07-21: chunk 1 failed at concurrency 1). Band-aid for the full-extraction
-  cost; the durable fix (seed graphify's semantic cache so a regen is a small
-  incremental, not a 255-chunk full run) is a planned follow-up.
-  Model: the derived graph.json + full report stay repo-local (gitignored,
-  regenerable); only the curated MOC is committed to the vault, so each refresh
-  shows the map's drift as a small git diff.
-- `scripts/luna/graphmap-cadence.sh` — the scheduler that arms this refresh
-  (follow-up to the refresh script; cadence inverted since).
-  A SEPARATE OS-scheduler sibling of `pipeline-cadence.sh` (deliberately not a
-  pipeline-cadence job — that runner's invariant is "every task = a claude
-  session", and a graph refresh is a deterministic script, no claude).
-  `arm`/`status`/`disarm` manage up to **six** tasks, the Luna ones opt-in
-  (`arm --luna-only`; `HIMMEL-GraphSemantic-Luna` only with
-  `--with-luna-semantic`). `HIMMEL-GraphPublish-Himmel` refreshes, publishes
-  and auto-merges himmel's OWN graphify graph every 6h; see
-  [`docs/internals/graph-cadence.md`](internals/graph-cadence.md) for that
-  job's own arm/inspect/remove, ledger shape, and failure-surfacing detail,
-  and for `HIMMEL-GraphSemantic-Luna`. The semantic pair
-  (`HIMMEL-GraphMap-Luna` weekly, default Sunday 13:00 local; `-Himmel`
-  daily, default 13:20 local): the himmel row runs on the **`claude-api`** backend with
-  the API lane env (`HIMMEL_API_LANE=on`, the auto account walk) baked in, only on a station that opted in
-  (`graphify.semantic_api_ok`; otherwise it logs a skip line); the opt-in Luna map row
-  (`arm --luna-only`) stays on **`claude-cli`**, drawing the
-  subscription usage budget, gated by `usage-preflight.sh` inside
-  `refresh-graph-map.sh` (SKIPPED-BANK stops the run) — each firing
-  `refresh-graph-map.sh` for its corpus. A runner armed before the claude-api default keeps its
-  baked backend until `arm --rewrite-armed` (`status` flags it). The
-  structural/AST pair (`HIMMEL-GraphMapAst-Luna` / `-Himmel`) is **asymmetric**
-  since a later change: **himmel hourly** (:15 past), **luna daily** (00:05). Both
-  jobs are free; the asymmetry is about the artifact, not cost — luna is a live
-  vault with an auto-committer, so an hourly in-place update meant ~24 commits a
-  day of graph churn, while himmel has no auto-committer (`/graph-publish` owns
-  shipping its graph). The same decision gitignores luna's **top-level**
-  `graphify-out/`, so that vault's graph is now a per-machine artifact: a fresh
-  clone elsewhere has none until it refreshes there. Each job fires
-  `scripts/graphify/ast-update.sh <abs-path>` — a thin
-  wrapper that takes the semantic job's per-out-dir promote lock (skip-not-wait)
-  before running `graphify update <abs-path> --force` itself, so the free
-  structural AST re-parse can never race the weekly semantic refresh's write to
-  the same `graphify-out` (both sides resolve `GRAPHIFY_OUT` identically —
-  `refresh-graph-map.sh` honours the relative form and refuses an
-  absolute one, which its scratch-then-promote model cannot express): no LLM,
-  no subscription usage budget, no `usage-preflight`, never shells
-  `claude` — and is **free**. crontab (POSIX); dedup-guarded; hermetic test `test-graphmap-cadence.sh`. Arming is
-  an operator flip (the himmel semantic row spends the station's API key on the lane, the Luna row
-  draws the subscription usage budget — the AST pair costs nothing), not auto-armed. `arm
-  --luna-only` also FAILS FAST when `claude` is not resolvable on PATH at arm time — the
-  scheduler's minimal PATH carries neither `graphify` nor `claude` by default, and graphify's
-  claude-cli backend shells the local `claude` CLI internally at fire time; a himmel-only arm needs no
-  `claude` binary. claude-cli itself needs no
-  credential (it authenticates via the operator's own Claude Code
-  subscription) — the original credential gate (kimi ->
-  `MOONSHOT_API_KEY`) no longer applies now that kimi is retired, though the
-  gate's machinery (`.env`-only, no bare shell-export) still covers any
-  API-key backend an operator might hand-edit `BACKEND` to. Without the
-  PATH check an arm could report ARMED while every weekly run failed
-  unattended:
-  `bash scripts/luna/graphmap-cadence.sh arm` (`--luna-time` / `--himmel-time` /
-  `--vault` / `--force` / `--dry-run` / `--ast-only`). A bare arm registers the
-  HIMMEL rows only; the Luna graph tasks are off by default, until graphify shows value over qmd on the vault for its cost, and come only from `arm --luna-only`.
-  `--ast-only` arms/dedup-checks ONLY the free structural (AST) task of the
-  scope being armed (himmel's on a bare arm, Luna's with `--luna-only`),
-  skipping that scope's semantic task (and its backend credential
-  requirement) entirely — a pre-existing semantic task, if any, is left
-  untouched. Lets the free jobs re-arm independently of the choice of
-  semantic backend/egress. To ADD a missing semantic task later,
-  re-arm WITHOUT `--ast-only` and WITH `--force` — a plain re-arm (no
-  `--force`) dedup-blocks on the already-armed AST task instead of adding
-  the missing semantic task.
-  `status` also prints a per-log **run summary**: the
-  `tokens:` totals when the run finished, otherwise `NO tokens summary`, plus
-  the last chunk reached and the count of hollow responses (each of which graphify bisects), with
-  a `HOLLOW-BISECT STORM` marker past one chunk's worth (>15). graphify holds
-  its token counters in memory and prints them only on the normal write path,
-  so a run killed by the run deadline — or by a reboot, as on 2026-08-17 —
-  leaves no totals to emit; the summary is reconstructed from the log after the
-  fact so it survives any termination mode. The run itself is bounded by
-  `GRAPHIFY_RUN_DEADLINE_SECONDS` (default 7200) in `refresh-graph-map.sh`.
-
----
-
 ## qmd reindex cadence (`scripts/luna/qmd-*.sh`)
 
 Keeps the qmd search index from going silently stale. The index once sat 5 days
 stale (luna `lastUpdated` 2026-06-22 with `needsEmbedding: 0`) while notes
 written that week were simply not searchable — every qmd-backed workflow
 (compounding, ingest, synthesis, recall) answered off a stale index and nothing
-signalled it. Same runner/scheduler split as the graphify pair above.
+signalled it. The runner and the scheduler are two scripts.
 
 - `scripts/luna/qmd-reindex.sh` — the RUNNER. `qmd update` (re-index changed
   files) then `qmd embed` (generate missing vectors), then a COMPLETENESS ASSERT:
@@ -1313,12 +1194,12 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   basis for not fencing today; if a fence is ever needed it belongs in the
   runner, not the scheduler. Hermetic test `test-qmd-reindex.sh` (stubs qmd).
 - `scripts/luna/qmd-cadence.sh` — the scheduler that arms it. Deterministic-script
-  shape (the graphmap sibling, NOT a pipeline-cadence job): no claude session, no
+  shape (NOT a pipeline-cadence job): no claude session, no
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.
   `arm`/`status`/`disarm` register ONE daily task, `HIMMEL-Qmd-Reindex`
   (default 05:00 local — AFTER the pipeline jobs that WRITE to the vault
   (Harvest 02:00, Synthesize 03:05, Health 04:00) so the reindex picks up what
-  they wrote instead of racing them, and clear of the graphmap slots 13:00/13:20).
+  they wrote instead of racing them).
   A full local refresh measured 16s + 24s, so daily is cheap. crontab (POSIX);
   dedup-guarded; hermetic
   test `test-qmd-cadence.sh`. Arming is an operator flip, never auto-armed:
@@ -1332,6 +1213,11 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   `--hourly`, and `--qmd-bin` settings if needed; do not pass the retired
   `--ship-to` option. This replaces the old ship runner with local reindexing;
   upgrading the checkout alone does not migrate scheduled tasks.
+- `scripts/luna/post-merge-refresh.sh` — updates the `himmel` collection and embeds
+  what is pending once merges have settled, with no claude session.
+  `scripts/luna/post-merge-cadence.sh on|off|status` keeps its crontab entry,
+  `HIMMEL-PostMergeRefresh`. Hermetic tests `test-post-merge-refresh.sh` and
+  `test-post-merge-cadence.sh`.
 - `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
   between two daily reindexes, with no claude session. `tier1` runs
   `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
@@ -1345,8 +1231,7 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   `test-qmd-luna-tier1.sh`.
 - `scripts/luna/luna-index-hygiene.sh` — keeps graphify's own output out of the luna
   index. Adds `graphify-out/**`, `60-Maps/graph/**` and the verdict scratch trees to the
-  collection's `ignore:` list in the qmd config, adds the graph export and `graphify-out/`
-  to the vault's `.graphifyignore` (read by the hourly AST run), and with `--offload-root`
+  collection's `ignore:` list in the qmd config, and with `--offload-root`
   MOVES the stale in-vault `graphify-out/` to `<root>/graphify-snapshots/` (never rm;
   refused while a promote lock is held or a file changed in the last 24 h). Dry-run unless
   `--apply`; idempotent. Operator-run:
@@ -1583,8 +1468,8 @@ no resident poller and no tokens. Pure bash + `gh` +
   Obsidian closed. `arm` refuses while `github-sync` is enabled in the vault
   (one writer). A refused commit older than `LUNA_VAULT_STALL_THRESHOLD_MIN`
   (default 45) goes through `scripts/luna/vault-stall-chief.sh` as one line
-  naming hook, file and reason: the live chief's inbox first, Telegram only when
-  no chief is live. A push that fails on two runs in a row goes through the same
+  naming hook, file and reason: the live T3 chief first, else a live chief's
+  inbox; Telegram when no chief is live or the T3 send cannot be confirmed. A push that fails on two runs in a row goes through the same
   sink once per episode, saying to pull the remote branch and then push; while
   that episode is open, a run with nothing new to commit still retries the push.
   Test: `scripts/luna/test-vault-sweep-cadence.sh`.
@@ -1616,8 +1501,7 @@ no resident poller and no tokens. Pure bash + `gh` +
   to the next sync. Anything else alerts through
   `scripts/luna/cadence-alert.sh` with rule, file and line only, never the
   secret, and commits nothing. A completed repair is reported in one line
-  (hook, files, what changed) to the live chief's inbox, Telegram only when no
-  chief is live (`scripts/luna/vault-stall-chief.sh`, kind
+  (hook, files, what changed) to the same receivers in the same order (`scripts/luna/vault-stall-chief.sh`, kind
   `cadence:vault-stall-repair`). The cadence skips as `busy` while
   `.git/index.lock` exists, the vault sweeper holds `<git-dir>/vault-writer.lock`
   or another run holds its flock. Each class is
@@ -1760,7 +1644,7 @@ _Generated from the header comment of each script named in the table by `scripts
 | `scripts/codex/dispatch-codex-exec.sh` | The codex-exec lane's dispatch chokepoint. |
 | `scripts/handover/librarian-cadence.sh` | The cron schedule around scripts/handover/librarian.sh. |
 | `scripts/handover/librarian.sh` | Keep the handover bucket's top level short. |
-| `scripts/luna/luna-index-hygiene.sh` | Keep generated graph output out of the luna qmd collection and out of the graphify AST corpus. |
+| `scripts/luna/luna-index-hygiene.sh` | Keep generated graph output out of the luna qmd collection. |
 | `scripts/machine-setup/install-code-kit-clis.sh` | Install the CLIs of the opt-in `code` kit (ast-grep, shfmt, bats). |
 | `scripts/memory/audit-memory-capture.sh` | Decoupled audit of the auto-memory capture discipline. |
 | `scripts/memory/memory-snapshot.sh` | Conflict-aware snapshot and rollback of the auto-memory store. |

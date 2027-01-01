@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a T3 thread whose run or session died is found and woken once, and a message never lands in a thread that waits for a person.
+# Promise: a T3 thread whose run or session died is found and woken once, the parent of a child that waits for an approval is told once, and a message never lands in a thread that waits for a person.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -22,7 +22,7 @@ exit 0
 SH
 unset T3_SEND_DB T3CODE_HOME T3_SEND_PROJECT T3_CTX_DB T3_USERDATA
 
-python3 -I - "$T" "${1:-}" <<'PY'
+python3 -I - "$T" "${1:-}" "$HERE/../../docs/internals/t3-watch-thread-status.md" <<'PY'
 import json
 import os
 import shutil
@@ -32,7 +32,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-TOP, ONLY = Path(sys.argv[1]), sys.argv[2]
+TOP, ONLY, PAGE = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
 P = "orchestration_v2_projection_"
 CASE = "CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.%s') END"
 SCHEMA = f"""
@@ -138,6 +138,18 @@ class World:
 
     def question(self, tid, status="pending", kind="user_input", minutes=15):
         self.put(P + "runtime_requests", runtime_request_id=f"q-{tid}", thread_id=tid, kind=kind, status=status, created_at=ago(minutes))
+
+    def approval(self, tid, request="request-1", minutes=6, status="pending", kind="command"):
+        self.put(P + "runtime_requests", runtime_request_id=request, thread_id=tid, kind=kind, status=status, created_at=ago(minutes))
+
+    def family(self, *kids, parent="lead", **more):
+        """A parent that gave out work and ended its turn, and its children in their turns."""
+        self.thread(parent, **more)
+        self.turn(parent)
+        for kid in kids:
+            self.thread(kid, parent=parent)
+            self.turn(kid, status="running")
+            self.child(parent, kid, "running")
 
     def look(self, *options, project=None):
         env = {**({"T3_SEND_PROJECT": str(project)} if project else {}), "PATH": os.environ["PATH"], "HOME": str(TOP / "home"), "XDG_STATE_HOME": str(self.home), "T3_SEND_DB": str(self.path)}
@@ -447,12 +459,13 @@ def _(w):
     w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
     w.thread("asks", parent="boss")
     w.turn("asks")
-    w.question("asks", kind="approval_request")
+    w.approval("asks", kind="command")
     w.look("--wake")
     w.later(100)
     w.look("--wake")
     check("a chief with an open question gets nothing yet", ("person:chief-waits", []), (w.verdicts().get("kid"), w.calls()))
-    check("an approval alone gives no person row", None, w.verdicts().get("asks"))
+    check("an approval alone gives only an approval row and waits for the parent",
+          ["approval:parent-asks"], [f"{row[0]}:{row[1]}" for row in w.rows if row[2] == "asks"])
 
 
 @case("person: a chief whose own sign-in run is gone")
@@ -583,6 +596,15 @@ def _(w):
     w.lost()
     w.turn("t", note=[{"kind": "shell", "label": "SECRET-LABEL", "id": "job", "awaited": True}])
     check("a loss note on a declared run means T3 has it", ("lost-run:t3-has-it", []), (w.look("--wake"), w.calls()))
+
+
+@case("the loss note itself was renamed")
+def _(w):
+    w.lost()
+    w.turn("t", note=[{"kind": "shell", "id": "job", "awaited": True}])
+    w.db.execute(f"UPDATE {P}runs SET payload_json = replace(payload_json, 'restartCancelledBackgroundWork', 'renamed')")
+    w.look("--wake")
+    check("exit 3 before a missing run can be woken", (3, "", []), (w.rc, w.out, w.calls()))
 
 
 @case("a loss note on an undeclared run")
@@ -972,6 +994,327 @@ def _(w):
     check("a second look at the same time stops", (3, "", []), (w.rc, w.out, w.calls()))
     holder.communicate()
     check("and goes on once the first has ended", "cut-off:woken", w.look("--wake"))
+
+
+@case("approval: found")
+def _(w):
+    w.family("kid")
+    w.approval("kid", minutes=4)
+    check("no row before five minutes", ("", 0), (w.look("--wake"), w.rc))
+    w.approval("kid", minutes=6)
+    asked = w.db.execute(f"SELECT created_at FROM {P}runtime_requests").fetchone()[0]
+    check("from five minutes on a row, and listing alone sends nothing", ("approval:wake", 0, []), (w.look(), w.rc, w.calls()))
+    check("it names the child, its parent, the request and since when", [["approval", "wake", "kid", "lead", "request-1", asked[:19] + "Z"]], w.rows)
+
+
+@case("approval: the parent is told")
+def _(w):
+    w.family("kid")
+    w.approval("kid", kind="file-change")
+    asked = w.db.execute(f"SELECT created_at FROM {P}runtime_requests").fetchone()[0]
+    before = "\n".join(w.db.iterdump())
+    check("one look is enough", ("approval:woken", 0), (w.look("--wake"), w.rc))
+    check("one message, to the parent, refused when it is settled", (1, True, True),
+          (len(w.calls()), w.calls()[:1] != [] and w.calls()[0].startswith("--idempotency-key lost-runs:"), "".join(w.calls()).endswith(" --refuse-settled lead -")))
+    said = "".join(w.messages())
+    check("it names the child, its task, the kind, since when and the way to end it", [True] * 5,
+          [word in said for word in ("thread kid ", "(task lead-kid)", "file-change", f"since {asked[:19]}Z", "task_cancel")])
+    check("T3's data is unchanged", True, before == "\n".join(w.db.iterdump()))
+
+
+@case("approval: once per request")
+def _(w):
+    w.family("kid")
+    w.approval("kid")
+    w.look("--wake")
+    check("a later run does not tell it again", ("approval:already-woken", 1), (w.look("--wake"), len(w.calls())))
+    w.approval("kid", status="resolved")
+    w.approval("kid", "request-2")
+    check("a second request of the same child is a new one", ("approval:woken", "request-2", 2),
+          (w.look("--wake"), "".join(row[4] for row in w.rows), len(w.calls())))
+    w.approval("kid", "request-3", minutes=7)
+    check("two open requests are two rows, and only the new one is told", ({"request-2": "already-woken", "request-3": "woken"}, 3),
+          (w.look("--wake") and {row[4]: row[1] for row in w.rows}, len(w.calls())))
+
+
+@case("approval: not reported")
+def _(w):
+    w.family("works", "answered", "asks", "control")
+    w.turn("works", status="running", start=600)
+    w.approval("answered", "a", minutes=30, status="resolved")
+    w.approval("asks", "b", minutes=30, kind="user_input")
+    w.thread("person")
+    w.thread("fork", parent="lead", relation="fork")
+    for tid in ("person", "fork"):
+        w.turn(tid, status="running")
+        w.approval(tid, "for-" + tid, minutes=30)
+    w.approval("control", "c")
+    w.look("--wake")
+    check("a working child, an answered request, a question, a person's thread and a fork give no row", ({"control": "approval:woken"}, 1), (w.verdicts(), len(w.calls())))
+
+
+NO_ACT = {
+    "parent-settled": lambda w, t: w.change(t, settledOverride="settled"),
+    "parent-settled, by T3": lambda w, t: w.change(t, settledAt=ago(1)),
+    "parent-archived": lambda w, t: w.db.execute(f"UPDATE {P}threads SET archived_at = 'x' WHERE thread_id = ?", (t,)),
+    "parent-snoozed": lambda w, t: w.change(t, snoozedUntil=ago(-60)),
+    "parent-asks": lambda w, t: w.question(t),
+    "parent-asks, for an approval": lambda w, t: w.question(t, kind="command"),
+    "parent-asks, expired question this turn": lambda w, t: w.question(t, "expired"),
+    "parent-asks, cancelled input this turn": lambda w, t: w.item(t, "user_input_request", "cancelled"),
+    "parent-stopped": lambda w, t: w.turn(t, status="interrupted"),
+    "parent-stopped, by a request": lambda w, t: w.item(t, "run_interrupt_request", "completed"),
+    "parent-asks, for a sign-in": lambda w, t: w.list(t, LOGIN),
+    "parent-asks, for a secret": lambda w, t: w.item(t, "secret_request", "waiting", secretStatus="pending"),
+}
+
+
+@case("approval: a parent that cannot act")
+def _(w):
+    for n, reason in enumerate(NO_ACT):
+        w.family(f"kid{n}", parent=f"lead{n}")
+        w.approval(f"kid{n}", f"request-{n}")
+        NO_ACT[reason](w, f"lead{n}")
+    w.family("control")
+    w.question("lead", "expired", minutes=30)
+    w.approval("control", "c")
+    w.look("--wake")
+    for n, reason in enumerate(NO_ACT):
+        check(f"{reason}: only listed, with the reason", "approval:" + reason.split(",")[0], w.verdicts().get(f"kid{n}"))
+    check("only the parent that can act is told", ("approval:woken", 1, True),
+          (w.verdicts().get("control"), len(w.calls()), "".join(w.calls()).endswith(" lead -")))
+
+
+@case("approval: the parent has a pending request that asks no person")
+def _(w):
+    w.family("kid")
+    w.approval("kid")
+    for kind in ("dynamic_tool_call", "auth_refresh"):
+        w.question("lead", kind=kind)
+        check(f"a pending {kind} lets the parent hear about the child", "approval:wake", w.look())
+
+
+@case("approval: the parent waited for a person")
+def _(w):
+    w.family("kid")
+    w.list("lead", LOGIN)
+    w.look()
+    w.list("lead")
+    w.approval("kid")
+    check("its sign-in is gone and nobody knows how it ended, so it is not told", (["approval:parent-asks", "lost-run:waits-for-person"], []),
+          (sorted(w.look("--wake").split()), w.calls()))
+    w.turn("lead", 2, start=0, end=0)
+    check("a newer turn lifts it", ("approval:woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("approval: the child itself gets nothing")
+def _(w):
+    w.thread("lead")
+    w.turn("lead")
+    w.lost(kid={"parent": "lead"})
+    w.approval("kid")
+    w.look("--wake")
+    check("its own lost run is held back by the open request, and the message goes to the parent", (["approval:woken", "lost-run:open-question"], ["lead"]),
+          (sorted(f"{row[0]}:{row[1]}" for row in w.rows), [call.split()[-2] for call in w.calls()]))
+
+
+@case("approval: a parent in its turn")
+def _(w):
+    w.family("kid")
+    w.turn("lead", status="running")
+    w.approval("kid")
+    check("it is told as well", ("approval:woken", 1), (w.look("--wake"), len(w.calls())))
+    w.turn("lead", 2, status="queued", start=1)
+    check("while the message waits for the end of that turn, the row says so", ("approval:told-queued", 0, 1), (w.look("--wake"), w.rc, len(w.calls())))
+    w.turn("lead", end=0)
+    w.turn("lead", 2, status="running", start=0)
+    check("once the parent reads it, it counts as told", ("approval:already-woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("approval: the parent still has an open child")
+def _(w):
+    w.lost(lead={})
+    w.family("kid")
+    w.approval("kid", minutes=30)
+    w.look("--wake")
+    check("the approval message names the parent's loss despite the open child", (1, True),
+          (len(w.calls()), "your own background run job" in "".join(w.messages())))
+    check("both rows say so", {"lead": "lost-run:woken", "kid": "approval:woken"}, w.verdicts())
+    w.turn("lead", 2, start=0, end=0)
+    w.child("lead", "kid", "completed")
+    w.approval("kid", status="resolved")
+    w.look("--wake")
+    check("the loss is told once", 1, len(w.calls()))
+
+
+@case("approval: the parent's loss is not yet due")
+def _(w):
+    w.thread("chief")
+    w.family("kid")
+    w.thread("lead", parent="chief")
+    w.turn("lead", note=[{"id": "job", "runId": "run-lead-1"}])
+    w.approval("kid")
+    w.look("--wake")
+    check("the approval message is held, so no turn starts", [], w.calls())
+    w.later(100)
+    w.look("--wake")
+    check("one message names the approval and the loss", (1, True, True),
+          (len(w.calls()), "task_cancel" in "".join(w.messages()), "your own background run job" in "".join(w.messages())))
+    w.look("--wake")
+    check("nothing is sent again while the turn is not yet visible", 1, len(w.calls()))
+    w.turn("lead", 2, status="running", start=0)
+    w.look("--wake")
+    check("nor once it shows up late", 1, len(w.calls()))
+
+
+@case("approval: the parent's session is unclear")
+def _(w):
+    w.thread("lead")
+    w.turn("lead")
+    w.list("lead", {"taskId": "job", "awaited": True}, session="stopped")
+    w.thread("kid", parent="lead")
+    w.turn("kid", status="running")
+    w.approval("kid")
+    check("only the approval is mentioned", (["approval:woken", "lost-run:session-unclear"], 1, False),
+          (sorted(w.look("--wake").split()), len(w.calls()), "Also" in "".join(w.messages())))
+    entries = [json.loads(line) for line in (w.record() / "ledger.jsonl").read_text().splitlines()]
+    check("only the approval was claimed and sent", [(state, ["approval|kid|-|request-1"]) for state in ("claimed", "sent")],
+          [(entry["state"], entry["keys"]) for entry in entries])
+
+
+@case("approval: beside a cut-off turn of the parent")
+def _(w):
+    w.thread("lead")
+    w.turn("lead", status="failed", error=CLOSED)
+    w.thread("kid", parent="lead")
+    w.turn("kid", status="running")
+    w.child("lead", "kid", "running")
+    w.approval("kid", minutes=30)
+    for option in ((), ("--wake",)):
+        check("the approval waits for the cut-off turn", (["approval:wait", "cut-off:open-child"], []),
+              (sorted(w.look(*option).split()), w.calls()))
+    w.later(100)
+    w.look("--wake")
+    check("then one message names both", (1, True, True),
+          (len(w.calls()), "task_cancel" in w.messages()[-1], "your turn run-lead-1 was cut off" in w.messages()[-1]))
+    w.look()
+    check("the turn counts as delivered", "cut-off:already-woken", w.verdicts().get("lead"))
+
+
+@case("approval: a parent that has to wait takes no place of another")
+def _(w):
+    w.family("kid")
+    w.turn("lead", status="failed", error=CLOSED)
+    w.approval("kid", minutes=30)
+    for n in range(10):
+        w.family(f"kid{n}", parent=f"lead{n}")
+        w.approval(f"kid{n}", f"other-{n}")
+    w.look("--wake")
+    check("the ten others are told in this run", (10, "approval:wait", 0), (len(w.calls()), w.verdicts()["kid"], w.out.count("next-time")))
+
+
+@case("approval: nothing else is open")
+def _(w):
+    w.family("kid", "kid2")
+    w.approval("kid")
+    w.lost(other={})
+    w.look("--wake")
+    check("another thread's lost run is not named", (True, False), ("task_cancel" in "".join(w.messages()), "Also" in "".join(w.messages())))
+
+
+@case("approval: a parent that was told and then left")
+def _(w):
+    w.family("kid")
+    w.approval("kid")
+    w.look("--wake")
+    w.change("lead", settledOverride="settled")
+    check("the row still says that it was told", ("approval:already-woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("approval: a form this script does not know")
+def _(w):
+    for kind, asked in (("renamed_kind", None), ("command", "2026-12-24T10:00:00"), ("command", "soon")):
+        w.family("kid")
+        w.approval("kid", kind=kind)
+        if asked:
+            w.db.execute(f"UPDATE {P}runtime_requests SET created_at = ?", (asked,))
+        check(f"{kind} asked at {asked or 'a good time'}: exit 3 and no message", ("", 3, []), (w.look("--wake"), w.rc, w.calls()))
+    for kind in ("command", "file-read", "file-change", "mcp-elicitation", "permission"):
+        w.approval("kid", kind=kind)
+        check(f"{kind} is an approval", "approval:wake", w.look())
+    for kind in ("user_input", "dynamic_tool_call", "auth_refresh"):
+        w.approval("kid", kind=kind)
+        check(f"{kind} is none", ("", 0), (w.look(), w.rc))
+
+
+@case("approval: two children of one parent")
+def _(w):
+    w.family("kid1", "kid2")
+    w.approval("kid1", "a", minutes=8)
+    w.approval("kid2", "b")
+    check("both requests reach the parent in one message", ("approval:woken approval:woken", ["lead"], True),
+          (w.look("--wake"), [call.split()[-2] for call in w.calls()], all(kid in w.messages()[0] for kid in ("kid1", "kid2"))))
+    check("each request counts as delivered", ("approval:already-woken approval:already-woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("approval: the parent also has a wake due")
+def _(w):
+    w.lost(lead={})
+    w.thread("kid", parent="lead")
+    w.turn("kid", status="running")
+    w.child("lead", "kid", "running")
+    w.approval("kid")
+    w.look("--wake")
+    check("one message covers the child and the parent's own loss", (1, 1, 1),
+          (len(w.calls()), "".join(w.messages()).count("thread kid "), "".join(w.messages()).count("job")))
+    w.look("--wake")
+    check("neither wake is repeated", ({"lead": "lost-run:already-woken", "kid": "approval:already-woken"}, 1),
+          (w.verdicts(), len(w.calls())))
+
+
+@case("approval: the parent recovers before the send")
+def _(w):
+    w.family("first", parent="other")
+    w.approval("first", "a", minutes=12)
+    w.cut("lead")
+    w.thread("kid", parent="lead")
+    w.turn("kid", status="running")
+    w.approval("kid", "b")
+    (box / "act").write_text(f"""python3 -I -c 'import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE {P}runs SET status = ? WHERE thread_id = ?", ("completed", "lead"))
+db.commit()' '{w.path}'
+""")
+    w.look("--wake")
+    check("a recovered turn is left out of the approval message", (2, True, False),
+          (len(w.calls()), "thread kid " in "".join(w.messages()), "Also" in "".join(w.messages())))
+
+
+@case("approval: answered during the sends")
+def _(w):
+    w.family("kid1")
+    w.family("kid2", parent="other")
+    w.approval("kid1", "a", minutes=8)
+    w.approval("kid2", "b")
+    (box / "act").write_text(f"""python3 -I -c 'import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE {P}runtime_requests SET status = ? WHERE runtime_request_id = ?", ("resolved", "b"))
+db.commit()' '{w.path}'
+""")
+    w.look("--wake")
+    check("each request is read again right before its message", ({"kid1": "approval:woken", "kid2": "approval:changed"}, 1), (w.verdicts(), len(w.calls())))
+
+
+@case("the page: a run still listed after its session ended")
+def _(w):
+    w.lost()
+    w.list("t", {"taskId": "job", "awaited": True}, session="error")
+    plain = w.look()
+    w.question("t")
+    stronger = w.look()
+    check("its reason can be a stronger one", ("lost-run:session-unclear", "lost-run:open-question"), (plain, stronger))
+    told = " ".join(PAGE.read_text().split()).split("still listed although its session has ended", 1)[1].split(" - ", 1)[0]
+    check("the page names both", [True, True], [f"`{line.split(':')[1]}`" in told for line in (plain, stronger)])
 
 
 @case("the record has a limit")

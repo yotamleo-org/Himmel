@@ -1,24 +1,9 @@
 #!/usr/bin/env python3
-"""scripts/handover/compact-restore.py - the restore after a compaction (SessionStart, matcher compact).
+"""The restore after a compaction (SessionStart hook, matcher compact).
 
   python3 -I compact-restore.py --doc <worker doc>      the hook's JSON on stdin
 
-Writes two mode-600 files in HIMMEL_WORKER_RESTORE_DIR: contract-<n>.md (a banner naming the current chief,
-token and generation, then the launch contract, copied only when its sha256 equals the launch's) and
-pack-<n>.md (every chief and operator delivery before the hook started, from hop-brief.py pack). Prints a
-header under 2,000 bytes on stdout; its line 1 is `HIMMEL-RESTORE v1 n=<n>`, with ` unresolved` when the
-worker's own record names a chief the proven relays never reached, and ` refused=<reason>` on a refusal.
-
-The chief and token come only from the launch (HIMMEL_CONSOLE_NAME, else the brief's chief clause; the brief's
-token) and the relays succession_walk proves in the session's own transcript. Nothing is minted.
-
-Environment: HIMMEL_CONSOLE_NAME, HIMMEL_WORKER_CONTRACT, HIMMEL_WORKER_CONTRACT_SHA256,
-HIMMEL_WORKER_RESTORE_DIR, HIMMEL_WORKER_RESTORE_GATE (1: the gate holds other calls until both reads), and the
-test seam COMPACT_RESTORE_DEADLINE (seconds, default and ceiling 50).
-
-A refusal (contract, pack, cap or deadline) appends one `BLOCKED — restore <n> refused (<reason>)` bullet
-through append-results.sh and writes no contract copy. No other bullet is written, and none carries a token.
-Always exits 0: the gate reads the hook's row, not the exit code.
+Once its arguments parse it exits 0, also on a refusal: the gate reads the `HIMMEL-RESTORE` row on stdout, not the exit code.
 """
 
 import argparse
@@ -186,8 +171,13 @@ def refused(doc, n, reason):
 
 
 def main(argv):
-    p = argparse.ArgumentParser(prog="compact-restore.py")
-    p.add_argument("--doc", required=True)
+    p = argparse.ArgumentParser(
+        prog="compact-restore.py",
+        description="The restore after a compaction (SessionStart hook, matcher compact). "
+        "The hook's JSON comes on stdin. Once its arguments parse it exits 0, also on a refusal: "
+        "the gate reads the HIMMEL-RESTORE row on stdout, not the exit code.",
+    )
+    p.add_argument("--doc", required=True, help="the worker doc to restore from")
     a = p.parse_args(argv)
     end = time.monotonic() + deadline()
     try:

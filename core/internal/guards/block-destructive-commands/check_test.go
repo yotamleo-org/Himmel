@@ -106,18 +106,6 @@ func FuzzSameAnswerAsScript(f *testing.F) {
 	scripttest.Fuzz(f, suite(f), "Bash", "Bash", "PowerShell")
 }
 
-func BenchmarkAnswer(b *testing.B) {
-	plain := []string{
-		"ls -la", "git status --short", "cat README.md", "grep -rn needle src", "go test ./...",
-		"git commit -m 'add a file'", "cd core && make", "echo done", "gh pr view 12 --json title", "find . -name '*.go'",
-	}
-	var long []string
-	for _, p := range plain {
-		long = append(long, "cat > notes.txt <<'EOF'\n"+strings.Repeat("a line of text, neither short nor long\n", 40)+"EOF\n"+p+" && "+strings.Repeat("echo step; ", 40)+p)
-	}
-	scripttest.Speed(b, suite(b), map[string][]string{"plain": plain, "long": long})
-}
-
 // glibc counts some combining marks as letters; the script answers such a call.
 func TestNoAnswerWhereClassesDiffer(t *testing.T) {
 	_, err := Check(guards.Input{

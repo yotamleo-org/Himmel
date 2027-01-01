@@ -7,7 +7,9 @@ is noted and never changes the verdict. At 1000000 bytes the ledger is renamed t
 
   real-use.py --head <40 hex> [--packet <file>] [--branch <name>]     run inside the reviewed repo
 
-The packet is review-packet.md in the root of the worktree that has the branch, or --packet.
+The packet is ~/himmel_tmp/review-packets/<branch>.md, outside the worktree, because the clean-up keeps a merged
+worktree that holds a handwritten file. review-packet.md in the root of the branch's worktree still counts while that
+file is missing. --packet names another one.
 Exit: 0 go on; 1 refused; 2 usage.
 """
 import argparse
@@ -21,6 +23,7 @@ import sys
 import time
 
 PACKET = 'review-packet.md'
+PACKETS = '~/himmel_tmp/review-packets'
 MARKER = 'scripts/cr/real-use.py'
 FIXED_WAIVERS = ('tests-only', 'text-only', 'after-merge')
 WORD = '(?:%s)' % '|'.join(FIXED_WAIVERS)
@@ -42,7 +45,7 @@ FORM = """Write %s:
     ## real use
     machine: a rented or separate test machine
     command: <what a person or the system starts>
-    log: <path of a log that contains the head>
+    log: <full path of a log that contains the head>
     effect: <one sentence>
     seen: <10+ characters copied from the log that show the effect>
     (or: real use: none, because <tests-only|text-only, or both> or <after-merge TICKET-KEY>)
@@ -79,16 +82,20 @@ def merge_base(head):
     return None
 
 
-def packet_path(head, branch):
+def packet_paths(head, branch):
+    """The packet to read and the place to write it."""
     rc, out = git('worktree', 'list', '--porcelain')
     trees = []
     for block in out.split('\n\n') if rc == 0 else []:
         trees.append(dict(line.partition(' ')[::2] for line in block.split('\n')))
-    for match in (lambda t: branch and t.get('branch') == 'refs/heads/' + branch, lambda t: t.get('HEAD') == head):
-        for tree in trees:
-            if match(tree):
-                return os.path.join(tree['worktree'], PACKET)
-    return os.path.join(git('rev-parse', '--show-toplevel')[1], PACKET)
+    own = [t for t in trees if branch and t.get('branch') == 'refs/heads/' + branch] \
+        or sorted((t for t in trees if t.get('HEAD') == head), key=lambda t: 'branch' not in t)
+    old = os.path.join(own[0]['worktree'] if own else git('rev-parse', '--show-toplevel')[1], PACKET)
+    name = branch or (own[0].get('branch', '') if own else '').replace('refs/heads/', '', 1)
+    if not name:
+        return old, old
+    new = os.path.join(os.path.expanduser(PACKETS), name + '.md')
+    return (old if os.path.exists(old) and not os.path.exists(new) else new), new
 
 
 def sections(text):
@@ -277,7 +284,7 @@ def main():
         return 1
     tests = [n for n in names.split('\n') if TEST_FILE.search(os.path.basename(n))
              and not re.search(r'(^|/)(testdata|fixtures)/', n)]
-    path = a.packet or packet_path(head, a.branch)
+    path, target = (a.packet, a.packet) if a.packet else packet_paths(head, a.branch)
     try:
         with open(path, encoding='utf-8', errors='replace') as f:
             text = f.read()
@@ -295,7 +302,7 @@ def main():
     note('REFUSED at %s, no review round and no judge:' % head[:12])
     for fault in faults:
         print('  ' + fault, file=sys.stderr)
-    print(FORM % path, file=sys.stderr)
+    print(FORM % target, file=sys.stderr)
     return 1
 
 

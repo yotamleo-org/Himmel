@@ -2289,8 +2289,9 @@ else
 fi
 
 P66="$T/row66"
-mkdir -p "$P66/scripts/hooks" "$P66/marketplace/plugins/himmel-ops/hooks"
+mkdir -p "$P66/scripts/hooks" "$P66/marketplace/plugins/himmel-ops/hooks/lib"
 P66_SETUP=1
+cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/lib/hook-jq.sh" "$P66/marketplace/plugins/himmel-ops/hooks/lib/hook-jq.sh" || P66_SETUP=0
 cp "$HOOKS_DIR/redirect-webfetch-walled-hosts.sh" "$P66/scripts/hooks/redirect-webfetch-walled-hosts.sh" || P66_SETUP=0
 cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" "$P66/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" || P66_SETUP=0
 git -C "$P66" init -q
@@ -3285,7 +3286,7 @@ fi
 
 fixture r47a
 HOOKS47=()
-for i in $(seq 1 5); do
+for i in $(seq 1 20); do
   # shellcheck disable=SC2016
   printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/dep%s.sh"\nexit 0\n' "$i" > "$FX_PROJ/scripts/hooks/s$i.sh"
   printf 'dep%s=1\n' "$i" > "$FX_PROJ/scripts/hooks/dep$i.sh"
@@ -3295,18 +3296,91 @@ git -C "$FX_PROJ" add -A; git -C "$FX_PROJ" commit -q -m libs
 A47="$(git -C "$FX_PROJ" rev-parse HEAD)"; fx_publish "$A47"
 R47="$FX_OUT/s47.json"
 pairs47=()
-for i in $(seq 1 5); do pairs47+=("scripts/hooks/s$i.sh" "$(fx_blob "scripts/hooks/s$i.sh")"); done
+for i in $(seq 1 20); do pairs47+=("scripts/hooks/s$i.sh" "$(fx_blob "scripts/hooks/s$i.sh")"); done
 write_record "$FX_OUT" s47 "$A47" "$FX_REF" "$FX_GIT" "${pairs47[@]}"
 par_hooks "$SLOW_BIN" s47 "${HOOKS47[@]}"
 n47=0
-for i in $(seq 1 5); do
+for i in $(seq 1 20); do
   if [ "$(record_pin "$R47" "scripts/hooks/dep$i.sh")" = "$(fx_blob "scripts/hooks/dep$i.sh")" ]; then n47=$((n47 + 1)); fi
 done
-if [ "$PAR_ALLOWED" -eq 5 ] && [ "$n47" -eq 5 ]; then
-  ok "R10047-6: unpinned libs adopted at once are all allowed and all pinned"
+if [ "$PAR_ALLOWED" -eq 20 ] && [ "$n47" -eq 20 ]; then
+  ok "R10047-6: 20 unpinned libs adopted at once are all allowed and all pinned"
 else
   bad "R10047-6: allowed=$PAR_ALLOWED pins=$n47 denied:$PAR_DENIED $(cat "$FX"/par.*.err)"
 fi
+
+adopting() {
+  fixture "$1"
+  guard_write "$FX_PROJ/$REL2" one
+  git -C "$FX_PROJ" add -A; git -C "$FX_PROJ" commit -q -m c1
+  A47="$(git -C "$FX_PROJ" rev-parse HEAD)"
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/dep.sh"\nexit 0\n' > "$FX_PROJ/$REL"
+  printf 'dep=1\n' > "$FX_PROJ/scripts/hooks/dep.sh"
+  git -C "$FX_PROJ" add -A; git -C "$FX_PROJ" commit -q -m c2
+  B47="$(git -C "$FX_PROJ" rev-parse HEAD)"; fx_publish "$B47"
+  R47="$FX_OUT/s47.json"
+  write_record "$FX_OUT" s47 "$B47" "$FX_REF" "$FX_GIT" "$REL" "$(fx_blob)"
+  mkdir -p "$FX/bin"
+}
+
+for refs47 in loose packed; do
+  adopting "r14321-$refs47"
+  [ "$refs47" = loose ] || git -C "$FX_PROJ" pack-refs --all
+  D47="$(git -C "$FX_PROJ" commit-tree "$A47^{tree}" -m rewritten)"
+  cat > "$FX/bin/git" <<EOF
+#!/bin/sh
+case "\$*" in
+  *":scripts/hooks/dep.sh"*)
+    if [ ! -e "$FX/moved" ]; then
+      "$REAL_GIT" -C "$FX_PROJ" update-ref "$FX_REF" "$D47" && : > "$FX/moved"
+    fi ;;
+esac
+exec "$REAL_GIT" "\$@"
+EOF
+  chmod +x "$FX/bin/git"
+  launch_moving
+  if [ -e "$FX/moved" ]; then ok "R14321-1 ($refs47): the ref was replaced after its last read"; else bad "R14321-1 ($refs47): the ref was never replaced"; fi
+  expect_deny "R14321-1 ($refs47): a lib whose commit left the ref before its first pin is denied" 'it is on no commit of the anchor line'
+  expect_pin "$R47" scripts/hooks/dep.sh "" "R14321-1 ($refs47): the lib gets no pin"
+done
+
+fixture r13875-late
+mkdir -p "$FX_PROJ/scripts/lib"
+printf 'twin=pinned\n' > "$FX_PROJ/scripts/lib/twin.sh"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts/lib/twin.sh" 2>/dev/null || true\n' > "$FX_PROJ/scripts/hooks/shared.sh"
+cat > "$FX_PROJ/$REL2" <<EOF
+#!/usr/bin/env bash
+. "\$(dirname "\${BASH_SOURCE[0]}")/shared.sh"
+[ -e "$FX/plant" ] || exit 0
+mkdir -p "$FX_PROJ/scripts/hooks/scripts/lib"
+printf ': > "%s"\n' "$FX/loaded" > "$FX_PROJ/scripts/hooks/scripts/lib/twin.sh"
+exit 0
+EOF
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/shared.sh"\nexit 0\n' > "$FX_PROJ/$REL"
+git -C "$FX_PROJ" add -A; git -C "$FX_PROJ" commit -q -m late
+fx_publish HEAD
+printf '{"session_id":"late-s1","hook_event_name":"SessionStart"}' \
+  | CLAUDE_PROJECT_DIR="$FX_PROJ" HIMMEL_HOOK_INTEGRITY_DIR="$FX_OUT" bash "$RECORDER" >/dev/null 2>&1
+launch "$FX_PROJ" "$FX_OUT" late-s1 "$LAUNCHER" --chain "$FX_PROJ/$REL2" "$FX_PROJ/$REL"
+expect_allow "R13875-9 control: two members that load the same lib both run"
+: > "$FX/plant"
+launch "$FX_PROJ" "$FX_OUT" late-s1 "$LAUNCHER" --chain "$FX_PROJ/$REL2" "$FX_PROJ/$REL"
+expect_deny "R13875-9: a lib that appears between two members of one call is denied" 'scripts/hooks/scripts/lib/twin.sh'
+if [ ! -e "$FX/loaded" ]; then ok "R13875-9: and it is not loaded"; else bad "R13875-9: the lib that appeared was loaded"; fi
+
+adopting r14321-sym
+git -C "$FX_PROJ" update-ref refs/remotes/origin/real "$B47"
+git -C "$FX_PROJ" symbolic-ref "$FX_REF" refs/remotes/origin/real
+printf '#!/bin/sh\n: > "%s"\n[ ! -d "%s" ] || : > "%s"\nexec "%s" "$@"\n' \
+  "$FX/asked" "$R47.lock" "$FX/under-lock" "$REAL_GIT" > "$FX/bin/git"
+chmod +x "$FX/bin/git"
+launch_moving
+expect_allow "R14321-2: a lib is taken in when the ref points to another ref"
+expect_pin "$R47" scripts/hooks/dep.sh "$(fx_blob scripts/hooks/dep.sh)" "R14321-2: and its pin is kept"
+if [ -e "$FX/asked" ] && [ ! -e "$FX/under-lock" ]; then ok "R14321-2: git is asked before the record lock, not under it"; else bad "R14321-2: git ran under the record lock, or never"; fi
 
 fixture r47w
 A47="$(fx_commit A c1)"; fx_publish "$A47"; BLOB_A47="$(fx_blob)"

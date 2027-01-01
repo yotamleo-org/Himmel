@@ -51,6 +51,7 @@
 # `.exe` suffix on the Windows lane (`git.exe push`, `curl.exe`) IS handled.
 #
 # Exit codes: 0 allow; 2 block (stderr shown to the model). Bash 3.2-safe.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 # shellcheck disable=SC2154  # rc is assigned by rc=$? inside the same trap string

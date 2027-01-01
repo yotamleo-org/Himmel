@@ -473,12 +473,14 @@ function snapshot() {
   return snap;
 }
 const WATCH = path.join(STATE, "watch.json");
+// The known set beside a loss alert that is still on its way; the shell makes it watch.json when the alert has arrived.
+const WATCH_NEXT = path.join(STATE, "watch.next.json");
 const loadWatch = () => { try { return JSON.parse(fs.readFileSync(WATCH, "utf8")); } catch { return null; } };
-function saveWatch(snap) {
+function saveWatch(snap, to = WATCH) {
   mkdir(STATE);
-  const tmp = WATCH + ".tmp-" + process.pid;
+  const tmp = to + ".tmp-" + process.pid;
   fs.writeFileSync(tmp, JSON.stringify(snap, null, 1) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, WATCH);
+  fs.renameSync(tmp, to);
 }
 
 function post(id, target, action, script, pid, how) {
@@ -532,6 +534,21 @@ const keepEnv = (live, snap) => {
   const S = snap[".env"];
   return !S || !S.present || sameEnv(live[".env"], S) ? live : Object.assign({}, live, { ".env": S });
 };
+// The known set beside a loss: every other change counts as known, the lost keys stay owed.
+function knownBeside(live, snap, ps) {
+  const out = { ...keepEnv(live, snap) };
+  for (const p of ps) {
+    const was = snap[p.file], is = live[p.file];
+    if (p.kind !== "lost keys") { out[p.file] = was; continue; }
+    const from = p.renames.map((r) => r[0]), to = p.renames.map((r) => r[1]), owed = [...p.lost, ...from];
+    const digests = { ...is.digests };
+    for (const k of to) delete digests[k];
+    for (const k of owed) if (was.digests && k in was.digests) digests[k] = was.digests[k];
+    // in the order snapshot() has, or the next pass pairs equal values another way and finds a new loss
+    out[p.file] = { ...is, keys: [...is.keys.filter((k) => !to.includes(k)), ...owed].sort(), digests };
+  }
+  return out;
+}
 const renamed = (p) => p.renames.map((r) => r[0] + " to " + r[1]).join(", ");
 // The newest backup whose copy of the file is present and holds every lost key.
 function goodBackup(p) {
@@ -761,6 +778,10 @@ function observed(snap, live) {
   const rows = Object.entries(live).map(([n, is]) => {
     const file = path.resolve(is.path), was = snap && snap[n] && path.resolve(snap[n].path) === file ? snap[n] : null;
     const d = was && was.digests ? diff(new Map(Object.entries(was.digests)), new Map(Object.entries(is.digests || {}))) : diff();
+    const said = oldLosses.filter((p) => p.file === n), names = said.flatMap((p) => p.renames || []);
+    const owed = [...said.flatMap((p) => p.lost), ...names.map((r) => r[0])];
+    d.keys_removed = d.keys_removed.filter((k) => !owed.includes(k));
+    d.keys_added = d.keys_added.filter((k) => !names.some((r) => r[1] === k));
     return Object.assign({ path: file, file: n, sha: is.sha256, seen: was ? was.sha256 : null, loss: lost.has(file) }, eventNames(n, d));
   });
   for (const p of losses) if (!rows.some((r) => r.path === path.resolve(p.path))) rows.push({ path: path.resolve(p.path), file: p.file, sha: null, loss: true });
@@ -768,10 +789,12 @@ function observed(snap, live) {
 }
 const ALERTED_DRIFT = path.join(STATE, "alerted-drift"), LAST_PASS = path.join(STATE, "last-pass");
 const mark = (file, text) => { try { mkdir(STATE); fs.writeFileSync(file, text + "\n", { mode: 0o600 }); } catch { /* the next pass writes it */ } };
+const keyNames = (d) => ["added", "removed", "changed"].filter((k) => d[k]).map((k) => ` (${k}: ${d[k].length > 300 ? d[k].slice(0, 300) + "..." : d[k]})`).join("");
 const driftText = (d) => d.path + (d.reason === "write-not-applied" ? " was about to be changed by a himmel writer, and that change never arrived"
   : (d.sha ? " changed" : " was removed") + ", and no himmel write of it is on record")
-  + ["added", "removed", "changed"].filter((k) => d[k]).map((k) => ` (${k}: ${d[k].length > 300 ? d[k].slice(0, 300) + "..." : d[k]})`).join("");
-let lossTold = false;
+  + keyNames(d);
+let lossTold = false, oldLosses = [], beside = null, unsure = false, stateless = false;
+const lossNames = new Map(), words = (l) => (l || "").split(" ").filter(Boolean);
 function recordDrift(live, snap) {
   const first = observed(snap, live);
   let r = stateDb("compare", { files: first });
@@ -779,9 +802,12 @@ function recordDrift(live, snap) {
     const at = new Map(r.differ.map((d) => [d.path, d.event]));
     const files = observed(snap, reread()).filter((f) => at.has(f.path) && first.some((x) => x.path === f.path && x.sha === f.sha))
       .map((f) => Object.assign(f, { event: at.get(f.path) }));
+    unsure = files.length < r.differ.length;
     if (files.length) r = stateDb("drift", { files });
+    if (r.passed) unsure = true;
   }
-  if (r.status !== "ok") { if (!noState(r)) console.log("STATE\t" + stateSays(r, "this pass")); return false; }
+  if (r.status !== "ok") { stateless = noState(r); if (!stateless) console.log("STATE\t" + stateSays(r, "this pass")); return false; }
+  if (r.open.length) console.log("OPEN");
   let told = 0;
   try {
     const m = /^drift:([0-9]+)@(.*)$/.exec(fs.readFileSync(ALERTED_DRIFT, "utf8").trim());
@@ -790,7 +816,12 @@ function recordDrift(live, snap) {
   const fresh = r.open.filter((d) => d.id > told);
   if (!fresh.length) return true;
   const fp = "drift:" + fresh[fresh.length - 1].id + "@" + r.db, covered = new Set(lossTold ? lossesOf(snap, live).map((p) => path.resolve(p.path)) : []);
-  const tell = fresh.filter((d) => !covered.has(d.path));
+  // the loss alert stands for a change when it names all of it; an earlier one that is still untold is told by itself
+  const inLoss = (d) => {
+    const n = lossNames.get(d.path);
+    return n ? ["added", "removed", "changed"].every((k) => words(d[k]).every((w) => words(n[k]).includes(w))) : !unsure && d === fresh.filter((x) => x.path === d.path).at(-1);
+  };
+  const tell = fresh.filter((d) => !covered.has(d.path) || !inLoss(d));
   const textOf = (l) => "⚠️ himmel station config: " + l.map(driftText).join("; ") + ". List: /config backups. Restore: /config restore <id> <code>";
   if (lossTold) {
     const allCovered = [...covered].every((p) => fresh.some((d) => d.path === p));
@@ -817,25 +848,39 @@ function driftRows() {
     ...[...last.values()].map((d) => `DRIFT\t${d.id}\t${d.reason}\t${d.ts}\t${d.file}\t${clean(d.path)}`)];
 }
 
+function sayRenamed(all) {
+  const rn = all.filter((p) => p.kind === "renamed");
+  if (rn.length) console.log("INFO\tℹ️ himmel station config: " + clean(rn.map((p) => `${p.path} renamed: ${renamed(p)}`).join("; ")) + " (same values, nothing lost)");
+}
+// What the same save added and changed in a file that lost a key: the loss alert is the only one for that save.
+function besideLoss(p, was, is) {
+  if (p.kind !== "lost keys" || !was.digests) return "";
+  const d = diff(new Map(Object.entries(was.digests)), new Map(Object.entries(is.digests || {}))), to = p.renames.map((r) => r[1]);
+  const more = eventNames(p.file, { ...d, keys_added: d.keys_added.filter((k) => !to.includes(k)), keys_removed: [] });
+  const said = eventNames(p.file, { keys_added: to, keys_removed: [...p.lost.slice(0, 20), ...p.renames.map((r) => r[0])], keys_changed: [] });
+  // only what the text shows, which cuts a long list
+  lossNames.set(path.resolve(p.path), { added: `${said.added || ""} ${(more.added || "").slice(0, 300)}`, removed: said.removed, changed: (more.changed || "").slice(0, 300) });
+  return keyNames(more);
+}
 function watch(readOnly, live = snapshot(), snap = loadWatch()) {
   if (!snap) { if (!readOnly) { saveWatch(live); keepHealthy(); } return []; }
   const all = problems(snap, live), ps = all.filter(isLoss);
   if (readOnly) return all;
   if (!ps.length) {
     saveWatch(keepEnv(live, snap)); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {}
-    const rn = all.filter((p) => p.kind === "renamed");
-    if (rn.length) console.log("INFO\tℹ️ himmel station config: " + clean(rn.map((p) => `${p.path} renamed: ${renamed(p)}`).join("; ")) + " (same values, nothing lost)");
+    sayRenamed(all);
     return [];
   }
   for (const p of ps) p.backup = goodBackup(p);
-  const text = "⚠️ himmel station config: " + ps.map((p) => describe(p) + (p.backup ? ` (newest good backup ${p.backup})` : " (no backup holds them)")).join("; ")
+  const text = "⚠️ himmel station config: " + ps.map((p) => describe(p) + besideLoss(p, snap[p.file], live[p.file]) + (p.backup ? ` (newest good backup ${p.backup})` : " (no backup holds them)")).join("; ")
     + ". List: /config backups. Restore: /config restore <id> <code>";
   const fp = sha(Buffer.from(JSON.stringify(ps)));
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
-  if (was === fp) return [];
+  if (was === fp) { oldLosses = ps; beside = { set: knownBeside(live, snap, ps), all }; return []; }
   pass.rereads = 1;
   if (!rereadAgrees(snap, ps)) return [];
+  beside = { set: knownBeside(live, snap, ps), all };
   lossTold = true;
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
   pass.alerts = 1;
@@ -900,7 +945,10 @@ try {
     try {
       const live = snapshot(), snap = loadWatch();
       watch(false, live, snap);
-      if (recordDrift(live, snap)) mark(LAST_PASS, new Date().toISOString());
+      const done = recordDrift(live, snap);
+      // beside a loss, a change counts as known when it is on record with its names; without a record every change does, as it does without a loss
+      if (beside && !unsure && (done || stateless)) { saveWatch(beside.set, lossTold ? WATCH_NEXT : WATCH); sayRenamed(beside.all); }
+      if (done) mark(LAST_PASS, new Date().toISOString());
     } catch (e) { pass.failed = true; throw e; } finally { recordPass(); }
   }
   else if (verb === "week") week();
@@ -1027,7 +1075,8 @@ _ca_watch() {
 }
 
 _ca_watch_pass() {
-    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp=""
+    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp="" told=0 still=0
+    rm -f "$state/watch.next.json"
     out="$(_ca_node watch)" || return 1
     while IFS= read -r line; do
         case "$line" in
@@ -1037,6 +1086,7 @@ _ca_watch_pass() {
             INFO*) echo "config-audit: $(printf '%s' "$line" | cut -f2-)" >&2; continue ;;
             COVERED*) [ "$untold" -eq 1 ] || printf '%s\n' "$(printf '%s' "$line" | cut -f2)" > "$state/alerted-drift"; continue ;;
             STATE*) said="$(printf '%s' "$line" | cut -f2-)"; continue ;;
+            OPEN) still=1; continue ;;
             *) continue ;;
         esac
         fp="$(printf '%s' "$line" | cut -f2)"
@@ -1049,7 +1099,9 @@ _ca_watch_pass() {
             *) seen_file=alerted; loss_fp="$fp" ;;
         esac
         echo "config-audit: $text" >&2
+        told=1
         if _ca_alert "$text"; then
+            [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ] || bash "$_CA_DIR/../luna/cadence-alert.sh" noted config-audit "${text#*himmel station config: }" "$state/alerts.jsonl" >&2
             printf '%s\n' "$fp" > "$state/$seen_file"
             case "$line" in UNTOLD-ALL*) printf '%s\n' "$loss_fp" > "$state/alerted" ;; esac
         else
@@ -1059,7 +1111,13 @@ _ca_watch_pass() {
     done <<EOF
 $out
 EOF
+    if [ -f "$state/watch.next.json" ] && [ -n "$loss_fp" ] && [ "$(cat "$state/alerted" 2>/dev/null)" = "$loss_fp" ] \
+        && [ ! "$state/watch.json" -nt "$state/watch.next.json" ]; then
+        mv -f "$state/watch.next.json" "$state/watch.json"
+    fi
+    rm -f "$state/watch.next.json"
     [ -z "$said" ] || echo "config-audit: $said" >&2
+    [ "$told$still" != 00 ] || [ -n "$said" ] || [ -e "$state/alerted" ] || [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ] || bash "$_CA_DIR/../luna/cadence-alert.sh" clear config-audit >&2
     return "$rc"
 }
 

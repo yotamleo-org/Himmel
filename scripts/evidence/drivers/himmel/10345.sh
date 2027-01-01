@@ -3,6 +3,7 @@
 # not-shown: a live Jira, the client hook writing the journal row (covered by the version-writes suite), the refile under one lock (the release-state suite fires the second caller between the read and the withdraw), and macOS
 # tools: bun
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 umask 077
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

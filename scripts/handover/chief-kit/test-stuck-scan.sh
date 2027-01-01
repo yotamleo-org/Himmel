@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2059
 # test-stuck-scan.sh — Exercises stuck-scan.sh against a fixture Jira mirror and
-# PATH-injected stub gh / pgrep / jira CLI. Clock pinned by STUCK_SCAN_NOW.
-# bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-stuck-scan.sh
+# PATH-injected stub gh / pgrep / jira CLI.
 set -u
 KP=HIMMEL
 HERE="$(cd "$(dirname "$0")" && pwd)"

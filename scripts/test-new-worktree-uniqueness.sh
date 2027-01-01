@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # test-new-worktree-uniqueness.sh — tests for the merged-PR uniqueness guard
 # in _new-worktree.sh.
-#
-# Self-contained: builds a throwaway temp git repo, stubs GH_CMD, and runs
-# _new-worktree.sh with --no-install. No live remote or gh binary required.
-#
-# Bash 3.2-safe; shellcheck-clean.
 
 set -euo pipefail
 

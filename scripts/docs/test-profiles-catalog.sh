@@ -120,7 +120,7 @@ cell_eq() {
     [ "$got" = "$3" ] && ok "exact cells: $1 $2" || bad "exact cells: $1 $2" "got:  $got | want: $3"
 }
 cell_eq agent auditor 'auditor | agent | opus | medium | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default'
-cell_eq launch auditor 'auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default'
+cell_eq launch auditor 'auditor | launch | - | - | enable: -; deny: Write, Edit, NotebookEdit | qmd | default'
 cell_eq route audit 'audit | route | deep | medium | auditor | - | -'
 cell_eq route research 'research | route | standard | medium | auditor | - | -'
 cell_eq route critic-spec 'critic-spec | route | deep | high | - | - | -'
@@ -139,7 +139,7 @@ L=scripts/lanes/plugin-profiles.json A=scripts/t3/antigravity-profiles.json C=sc
 t3_row claudeAgent Claude - no "Built-in Claude default (Artifact denied; prefer role-specific claudeAgent_<profile>)"
 t3_row codex Codex - no "Built-in plain Codex default (code builds, Minerva specs/plans, critics & research)"
 t3_row antigravity Antigravity - no "Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics)"
-t3_row claudeAgent_worker-docs Claude worker-docs no "$(purpose_in $L worker-docs)"
+t3_row claudeAgent_worker-impl Claude worker-impl no "$(purpose_in $L worker-impl)"
 t3_row claudeAgent_design Claude design yes "$(purpose_in $L design)"
 t3_row claudeAgent_creative Claude creative yes "$(purpose_in $L creative)"
 t3_row antigravity_worker Antigravity worker no "$(purpose_in $A worker)"

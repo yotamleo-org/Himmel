@@ -4,6 +4,7 @@
 # mutate: scripts/handover/chief-kit/next-dispatchable.sh::or k in closed
 # not-shown: the count on the live ticket mirror, and a GitHub or Jira answer; both are stand-ins here (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

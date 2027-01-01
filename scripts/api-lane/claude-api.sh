@@ -33,8 +33,8 @@
 #        or any other non-zero call exit still happens first, then sends ONE Telegram alert (kind, account, class,
 #        exit code, one-line reason, never the key; one per kind and class per hour; never for the decision-525 auto
 #        refusal, which only appends one line to <alert dir>/policy-refusals.jsonl and never falls back) as the monitor
-#        kind api-lane-alert, which the router sends to the alerts chat (a call-failed alert goes to a chief's bridge inbox instead,
-#        when one is armed; only a refused or rejected one, or no armed chief, reaches the operator); an alert with no operator chat is a stderr line and one
+#        kind api-lane-alert. A call-failed alert goes to the live T3 chief first, then to an armed
+#        chief's inbox if no T3 route exists. An unconfirmed T3 send goes to the operator. An alert with no operator chat is a stderr line and one
 #        <alert dir>/undelivered.jsonl row, never a stamp. Only with HIMMEL_API_FALLBACK=on does it then re-run the same prompt
 #        once as a subscription `claude -p`: native auth (every API-key variable removed), the same model,
 #        permission mode, tool grant and budget cap, --output-format json. The fallback runs only when the native
@@ -152,7 +152,7 @@ redact() {
   printf '%s' "${s:0:200}"
 }
 
-chief_inbox_alert() {
+tell_chief() {
   local line="$1"
   [ -r "$REPO/scripts/lib/merge-block-alert.sh" ] || return 1
   (
@@ -161,6 +161,9 @@ chief_inbox_alert() {
     done
     # shellcheck source=scripts/lib/merge-block-alert.sh
     . "$REPO/scripts/lib/merge-block-alert.sh" || exit 1
+    local t3_rc=0
+    chief_alert_t3 "[api-lane call-failed] $line" || t3_rc=$?
+    case "$t3_rc" in 0) exit 0 ;; 1) exit 1 ;; esac
     [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] || [ -n "${BRIDGE_ROOT:-}" ] || exit 1
     root="${BRIDGE_ROOT:-${HOME:-/tmp}/.claude/handover/bridge}"
     guard_rc=0
@@ -192,7 +195,7 @@ chief_inbox_alert() {
 }
 
 send_alert() {
-  local class="$1" rc="$2" reason="$3" decision="$4" dir stamp account msg repo_name sent why="" undelivered
+  local class="$1" call_rc="$2" reason="$3" decision="$4" dir stamp account msg repo_name sent why="" undelivered
   dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
   stamp="$dir/$KIND_SAFE.$class"
   undelivered="$dir/undelivered.jsonl"
@@ -203,16 +206,16 @@ send_alert() {
   fi
   account="?"
   { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = auto ]; } && account="$HIMMEL_API_ACCOUNT"
-  msg="kind $KIND_SAFE, account $account, $class (exit $rc): $(redact "$reason"); fallback: $(redact "$decision")"
-  if [ "$class" = call-failed ] && chief_inbox_alert "$msg"; then
-    touch "$stamp" 2>/dev/null
-    echo "claude-api: alert: $class sent to the chief inbox, not the operator (kind $KIND_SAFE)" >&2
-    return 0
-  fi
+  msg="kind $KIND_SAFE, account $account, $class (exit $call_rc): $(redact "$reason"); fallback: $(redact "$decision")"
   repo_name="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
   case "$(printf '%s' "$repo_name" | tr '[:upper:]' '[:lower:]')" in
     *salus*) msg="An API lane alert ($class) in $repo_name: content redacted (salus)" ;;
   esac
+  if [ "$class" = call-failed ] && tell_chief "$msg"; then
+    touch "$stamp" 2>/dev/null
+    echo "claude-api: alert: $class sent to the chief (kind $KIND_SAFE)" >&2
+    return 0
+  fi
   (
     for v in $(compgen -e); do
       case "$v" in ANTHROPIC_*|LQ_API_*|CLAUDE_CODE_OAUTH_TOKEN) unset "$v" ;; esac
@@ -239,8 +242,8 @@ send_alert() {
     *) why="the sender exited $sent" ;;
   esac
   [ -n "$why" ] || return 0
-  echo "claude-api: alert NOT delivered ($why): kind $KIND_SAFE, $class (exit $rc); recorded in $undelivered" >&2
-  printf '{"ts":%s,"kind":"%s","class":"%s","rc":%s,"reason":"%s","why":"%s"}\n' "$(date +%s)" "$KIND_SAFE" "$class" "$rc" \
+  echo "claude-api: alert NOT delivered ($why): kind $KIND_SAFE, $class (exit $call_rc); recorded in $undelivered" >&2
+  printf '{"ts":%s,"kind":"%s","class":"%s","rc":%s,"reason":"%s","why":"%s"}\n' "$(date +%s)" "$KIND_SAFE" "$class" "$call_rc" \
     "$(redact "$reason" | sed 's/\\/\\\\/g; s/"/\\"/g')" "$why" >>"$undelivered" 2>/dev/null ||
     echo "claude-api: warning: undelivered alert record not written" >&2
   return 0
@@ -577,6 +580,7 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   if [ "$CHAIN_SUB" = 1 ]; then HIMMEL_API_FALLBACK=on; else HIMMEL_API_FALLBACK=off; fi
   [ -n "$CHAIN_ACCTS" ] || CHAIN_SUB_ONLY=1
   HIMMEL_API_ACCOUNT=auto
+  export HIMMEL_API_ACCOUNT
 fi
 
 if [ "$CHAIN_SUB_ONLY" = 1 ]; then

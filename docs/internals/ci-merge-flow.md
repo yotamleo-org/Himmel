@@ -8,7 +8,7 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 ## CI on main, and why PRs never update-branch
 
-A PR runs `pr.yml`: the three required scans and `tests`, one job with the tests that
+A PR runs `pr.yml`: the three required scans, `lint` for the changed lines, and `tests`, one job with the tests that
 `scripts/ci/pick-tests.sh` names for the changed files. The full run is `ci.yml`, on main only:
 `main-full.yml` starts it at every tenth merged commit, and once a night if main moved. By hand:
 `gh workflow run ci.yml --ref main`. The completed run's `headSha` names the exact commit it
@@ -16,6 +16,8 @@ covered. One full run goes at a time and only the newest waits behind it, so a b
 span ten merges and more; the run prints that range and the main-red issue names it. A merge
 below the tenth has no full run of its own. A red full run does not block a
 merge: like any red main it prints `MAIN-RED advisory:`, and other green PRs keep merging.
+Every job in `ci.yml` sets `timeout-minutes`, but that clock starts only when the job runs, so
+nothing in the workflow bounds how long a job waits for a runner.
 
 Because main is verified separately, a PR does **not** have to contain the current tip of
 main before it merges. Strict ("require branches to be up to date") is **off** on both the

@@ -135,21 +135,27 @@ else
     t13a_allow=(
         "marketplace/plugins/himmel-guard/hooks/hooks.json|PreToolUse|operator ruling 2026-10-16 (adapter split option A): guard-only plugin, opt-in, one destructive-command denial hook, no network, no writes"
         ".agents/hooks.json|PreToolUse|operator ruling 2026-11-23 (decision 1249): Antigravity single-spec guard adapter, no network"
-        ".agents/hooks.json|SessionStart|operator ruling 2026-11-23 (decision 1249): Antigravity integrity and primary baseline session start, no network"
     )
-    t13a_allowed() {
-        local e
-        for e in "${t13a_allow[@]}"; do
-            case "$e" in "$1|$2|"*) return 0 ;; esac
+    t13a_recorder=(
+        ".claude/settings.json|SessionStart|operator ruling 2026-12-31 (decision 3108)"
+        ".codex/hooks.json|SessionStart|operator ruling 2026-12-31 (decision 3108)"
+        ".agents/hooks.json|SessionStart|operator ruling 2026-12-31 (decision 3108)"
+    )
+    t13a_listed() {
+        local row="$1|$2|" e
+        shift 2
+        for e in "$@"; do
+            case "$e" in "$row"*) return 0 ;; esac
         done
         return 1
     }
     t13a_compare() {
-        node --input-type=module - "$1" "$2" "$3" "$REPO/scripts/himmel/go-phase.mjs" <<'T13A'
+        node --input-type=module - "$1" "$2" "$3" "$REPO/scripts/himmel/go-phase.mjs" "$4" <<'T13A'
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const [event, baseFile, headFile, lib] = process.argv.slice(-4);
+const [event, baseFile, headFile, lib, recorder] = process.argv.slice(-5);
+const RECORDER = 'record-hook-integrity.sh';
 const red = (why) => {
   process.stdout.write(`${why}\n`);
   process.exit(1);
@@ -159,13 +165,14 @@ try {
   const read = (text) => {
     const doc = JSON.parse(text);
     if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('not a table');
-    const hooks = doc.hooks ?? {};
-    if (typeof hooks !== 'object' || Array.isArray(hooks)) throw new Error('hooks is not an object');
-    const entries = hooks[event] ?? [];
-    const list = entries.flatMap((entry) => entry.hooks.map((hook) => ({ matcher: entry.matcher ?? null, hook })));
+    const isTable = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const tablesOf = (table) => (Object.hasOwn(table, 'hooks') ? [table.hooks] : Object.values(table).filter(isTable));
+    if (!tablesOf(doc).every(isTable)) throw new Error('hooks is not an object');
+    const entries = tablesOf(doc).flatMap((hooks) => hooks[event] ?? []);
+    const list = entries.flatMap((entry) => (entry.hooks ?? [entry]).map((hook) => ({ matcher: entry.matcher ?? null, hook })));
     const matchers = entries.map((entry) => entry.matcher ?? null);
     const rest = structuredClone(doc);
-    if (rest.hooks) delete rest.hooks[event];
+    for (const hooks of tablesOf(rest)) delete hooks[event];
     return { list, matchers, elsewhere: JSON.stringify(rest).split(event).length - 1 };
   };
   const headText = readFileSync(headFile, 'utf8');
@@ -189,6 +196,19 @@ try {
   const scripts = (command) => String(command).match(/\/scripts\/hooks\/[\w.-]+\.sh"/g) ?? [];
   const within = (some, all) => some.every((s) => some.filter((x) => x === s).length <= all.filter((x) => x === s).length);
   const runner = (command) => SINGLE.test(command) || CHAIN.test(command);
+  const START = new RegExp(CHAIN.source.replace('--entry-timeout-s=\\d+', '--lifecycle'));
+  // a --lifecycle chain ends 0 whatever its scripts say, so it only ever stands in for another one
+  const sameKind = (from, to) => (runner(from) && runner(to)) || (START.test(from) && START.test(to));
+  const withoutRecorder = (command) => {
+    const [, before, joined] = command.match(/^(.* )([\w.-]+\.sh(?:\+[\w.-]+\.sh)+)$/s) ?? [];
+    if (joined) {
+      const members = joined.split('+');
+      const rest = members.filter((member) => member !== RECORDER);
+      return rest.length === members.length - 1 ? before + rest.join('+') : undefined;
+    }
+    const quoted = ` "$CLAUDE_PROJECT_DIR/scripts/hooks/${RECORDER}"`;
+    return START.test(command) && command.split(quoted).length === 3 ? command.replaceAll(quoted, '') : undefined;
+  };
   const unused = [...base.list];
   const take = (entry, fits) => {
     const at = unused.findIndex((b) => b.matcher === entry.matcher && other(b.hook) === other(entry.hook) && fits(b.hook.command, entry.hook.command));
@@ -196,7 +216,8 @@ try {
     return at >= 0;
   };
   const changed = head.list.filter((entry) => !take(entry, (from, to) => from === to));
-  const added = changed.filter((entry) => !take(entry, (from, to) => runner(from) && runner(to) && within(scripts(to), scripts(from))));
+  const added = changed.filter((entry) => !take(entry, (from, to) => sameKind(from, to) && within(scripts(to), scripts(from))))
+    .filter((entry) => recorder !== 'may-join' || !take(entry, (from, to) => withoutRecorder(to) === from));
   if (added.length) red('an entry or a check that the base does not have');
 } catch (error) {
   red(`a table cannot be read: ${error.message.split('\n')[0]}`);
@@ -215,8 +236,10 @@ T13A
             printf '{}\n' > "$T13A_BASE"
         fi
         for t13a_ev in SessionStart PreToolUse; do
-            t13a_allowed "$hf" "$t13a_ev" && continue
-            if ! t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD")"; then
+            t13a_listed "$hf" "$t13a_ev" "${t13a_allow[@]}" && continue
+            t13a_join=refused
+            t13a_listed "$hf" "$t13a_ev" "${t13a_recorder[@]}" && t13a_join=may-join
+            if ! t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD" "$t13a_join")"; then
                 t13a_hit=1
                 echo "FAIL T13(a): new SessionStart/PreToolUse registration in $hf ($t13a_ev): ${t13a_why:-the tables could not be compared}" >&2
             fi

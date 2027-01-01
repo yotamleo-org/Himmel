@@ -2,7 +2,6 @@
 # path<TAB>run<TAB>seconds: run at every final check; a red scan or one without a pass stops the check.
 # path<TAB>long<TAB>seconds<TAB>reason: not run by the final check.
 # Seconds: one remote run at 39ee163092; rows added on 2026-12-28 carry medians of full main runs.
-# scripts/ci/test-final-check-scans.sh lints the file.
 marketplace/plugins/himmel-ops/scripts/test-add-model-skill.sh	run	3
 scripts/api-lane/test-auto-callers.sh	run	3
 scripts/ci/test-billed-optin.sh	long	44	over 5 seconds
@@ -11,11 +10,11 @@ scripts/ci/test-check-manifest-coverage.sh	long	11	over 5 seconds
 scripts/ci/test-check-no-absent-search-tools.sh	run	2
 scripts/ci/test-check-packed-files.sh	long	23	over 5 seconds
 scripts/ci/test-check-removal-ratchets.sh	run	3
-scripts/ci/test-final-check-scans.sh	run	1
 scripts/ci/test-impacted-selection.sh	long	35	over 5 seconds
 scripts/ci/test-js-suite-manifest.sh	run	4
 scripts/ci/test-ledger-drift.sh	run	3
 scripts/ci/test-nightly-catch.sh	run	1
+scripts/ci/test-pick-parts.sh	run	6
 scripts/ci/test-pick-tests.sh	run	1
 scripts/ci/test-plan-shards.sh	run	5
 scripts/ci/test-pr-plan.sh	long	6	over 5 seconds
@@ -23,6 +22,7 @@ scripts/ci/test-run-shell-tests-cap-alert.sh	long	120	over 5 seconds
 scripts/ci/test-run-shell-tests-ledger-fresh.sh	long	150	over 5 seconds
 scripts/ci/test-run-shell-tests-retry.sh	long	88	over 5 seconds
 scripts/ci/test-run-shell-tests.sh	long	189	over 5 seconds
+scripts/ci/test-scan-scope.sh	run	2
 scripts/ci/test-suite-tiers.sh	long	88	over 5 seconds
 scripts/ci/test-tier-replay.sh	long	381	over 5 seconds
 scripts/ci/test-timing-daily.sh	long	11	over 5 seconds
@@ -45,21 +45,18 @@ scripts/docs/test-vendored-skill-links.sh	run	1
 scripts/eval/retrieval-eval/test-staleness-fixture.sh	long	31	over 5 seconds
 scripts/eval/worker-digest/test-failure-review.sh	long	22	over 5 seconds
 scripts/evidence/test-verify.sh	long	108	over 5 seconds
-scripts/graphify/test-quality-sample.sh	run	0
 scripts/handover/chief-kit/test-append-results.sh	long	48	over 5 seconds
 scripts/handover/chief-kit/test-chief-doc-one-read.sh	long	63	over 5 seconds
 scripts/handover/chief-kit/test-fleet-fill.sh	long	31	over 5 seconds
 scripts/handover/chief-kit/test-gen-briefs.sh	long	650	over 5 seconds
 scripts/handover/chief-kit/test-gh-read.sh	long	34	over 5 seconds
 scripts/handover/chief-kit/test-go.sh	long	441	over 5 seconds
-scripts/handover/chief-kit/test-headed-arm-worker-env.sh	long	63	over 5 seconds
 scripts/handover/chief-kit/test-holds.sh	long	119	over 5 seconds
 scripts/handover/chief-kit/test-inbox-audit.sh	run	0
 scripts/handover/chief-kit/test-inbox-send.sh	run	2
 scripts/handover/chief-kit/test-judge-desk.sh	long	95	over 5 seconds
 scripts/handover/chief-kit/test-judge-queue.sh	run	3
 scripts/handover/chief-kit/test-judge-request-prep.sh	long	34	over 5 seconds
-scripts/handover/chief-kit/test-launch-confirm.sh	long	8	over 5 seconds
 scripts/handover/chief-kit/test-model-check-report.sh	long	19	over 5 seconds
 scripts/handover/chief-kit/test-next-dispatchable.sh	long	910	over 5 seconds
 scripts/handover/chief-kit/test-relay-batch.sh	long	143	over 5 seconds
@@ -88,7 +85,6 @@ scripts/hooks/test-hook-rewrite-integrity.sh	long	56	over 5 seconds
 scripts/hooks/test-launcher-lifecycle-integrity.sh	run	3
 scripts/install/test-optional-tools.sh	run	3
 scripts/jira/src/release/allowance.test.ts	long	-	not a shell suite: the check cannot run it
-scripts/lanes/test-lane-canary.sh	long	16	over 5 seconds
 scripts/lanes/test-launch-site-guard.sh	run	1
 scripts/lanes/test-launch-site-profiles.sh	run	0
 scripts/lanes/test-profiles.sh	long	27	over 5 seconds
@@ -124,7 +120,6 @@ scripts/release/test-audience.sh	run	1
 scripts/setup/test-worktree-plugin-install-lint.sh	long	44	over 5 seconds
 scripts/state/test-state-core.sh	long	14	over 5 seconds
 scripts/state/test-state-ingest.sh	long	57	over 5 seconds
-scripts/station-ops/test-bypass-launchd.sh	long	366	over 5 seconds
 scripts/t3/test-antigravity-design-manifest.sh	run	0
 scripts/t3/test-message-channels.sh	run	0
 scripts/telegram/test-message-classes.sh	long	34	over 5 seconds

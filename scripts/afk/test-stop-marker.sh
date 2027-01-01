@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/afk/stop-marker.sh.
-#
-# Covers:
-#   1. set creates marker; check returns rc=0.
-#   2. check on absent marker returns rc=1 (silent).
-#   3. clear removes marker; check returns rc=1 after.
-#   4. Aliases (reset, rm) behave like clear.
-#   5. set is idempotent — calling twice leaves marker intact.
-#   6. clear is idempotent — calling on absent marker reports "already clear".
-#   7. status prints SET when armed + CLEAR when not.
-#   8. Unknown subcommand exits 2.
-#   9. set without write perms exits 3.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

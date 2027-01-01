@@ -16,6 +16,17 @@ that fails for an unrelated reason). Before removing a test it requires a
 candidate-evidence record. A new or repaired assertion is shown RED against the
 broken subject before it goes green.
 
+Five traps that pass at home and fail on GitHub:
+
+- **A full home folder.** GitHub's is nearly empty. Build what the test reads in a scratch `HOME`.
+- **User namespaces.** Some containers have none. Ask first, and report a skip as a skip.
+- **Long output cut off**, often at 64 KB. `process.exit()` in Node drops what a pipe has not taken yet. Set
+  `process.exitCode` and return.
+- **A new prompt file.** Where `scripts/models/test-prompt-targets.sh` looks, it needs its entry in
+  `scripts/models/prompt-targets.json`.
+- **A suite over 600 seconds.** The runner ends it there, unless it has a longer limit of its own. Split it
+  before it gets close.
+
 ## Removal ratchets are one-shot helpers
 
 A removal ratchet checks that something removed stays removed: a retired term,
@@ -264,8 +275,9 @@ not yet cover.
 
 The `tests` job of `pr.yml` asks `scripts/ci/pick-tests.sh` which tests the changed files need: a
 changed test, a test named after a changed file, a changed package, and the rows of
-`scripts/ci/pick-tests.tsv`. It runs them in one job. The Go tests run in `core.yml` and `controlplane.yml`,
-which start by themselves when their folder changes. A changed file without a test of its own is
+`scripts/ci/pick-tests.tsv`. The shell tests are split over as many runners as
+`plan-shards.sh` finds worth it. The Go tests of a changed module run in a job
+beside them; `core.yml` and `controlplane.yml` add the race detector, format and build. A changed file without a test of its own is
 named in the log. Everything else runs in the full run on main.
 
 ### The full run on main
@@ -514,6 +526,27 @@ The reproduction of the telegram failure mode lives in
 default reporter buries the PASS/FAIL summary line in per-case output and
 costs extra tail/grep round-trips to recover it.
 
+## Opting in to billed model calls
+
+If your script makes a billed model call, require an explicit opt-in before
+the call. Give every `test-*-live.sh` suite a header too. Use `#` or `//`
+to match the language.
+
+- `# billed-opt-in: --billed|HIMMEL_BILLED_OK` lists the options the script
+  checks. Keep just one if it accepts only one. To run it on demand, pass
+  `--billed` or set `HIMMEL_BILLED_OK=1` for that command. Without opt-in,
+  exit with status 2 or, for a live suite, print `SKIP` and exit with status 0.
+- `# billed-opt-in: arming` applies when the operator opts in by arming a
+  cadence. The file must be a `*-cadence.sh` script or be named by one.
+- `# billed-exempt: <reason>` explains why the file makes no billed call
+  of its own, for example when it only mentions a command in help text.
+- `# billed-daemon: <capIdentifier>` names the cap a long-running daemon
+  uses to bound its calls.
+
+Run `bash scripts/ci/test-billed-optin.sh --lint` to check the headers.
+The lint looks for each declared option or cap in the code. Test the
+refusal path too, so a missing opt-in cannot trigger a billed call.
+
 ## Plugin evals (on-demand, billed)
 
 `claude plugin eval` runs an agent against a real Claude Code session, so
@@ -626,4 +659,4 @@ rerun, so a `gh` error there reruns nothing and exits 1. The PR heads are
 re-read right before each rerun and a moved head is skipped, so a fleet pass can
 rerun some PRs and still exit 1 when a later re-read or rerun fails.
 
-`bash scripts/lint/flag-parity.sh [--staged | --changed A..B] --baseline scripts/lint/flag-parity-baseline.tsv` fails a doc (`docs/`, `.claude/commands/`, skills) that writes a `--flag` after a tracked script name the script lacks; `--advisory` lists usage-header flags no doc mentions. Pre-commit and the CI lint job run it; ~0.3 s on the full tree.
+`bash scripts/lint/flag-parity.sh [--staged | --changed A..B] --baseline scripts/lint/flag-parity-baseline.tsv` fails a doc (`docs/`, `.claude/commands/`, skills) that writes a `--flag` after a tracked script name the script lacks; `--advisory` lists the flags in a usage header or help text that no doc mentions. Pre-commit and the CI lint job run it; ~0.3 s on the full tree.

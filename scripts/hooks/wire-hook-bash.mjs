@@ -31,12 +31,9 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'block-read-secrets.sh',
   'mcp-policy.sh',
   'detect-token-in-output.sh',
-  'bus-deliver-hook.sh',
   'check-update-available.sh',
   'inject-initiative.sh',
   'qmd-staleness-notice.sh',
-  'graphify-freshness-advisory.sh',
-  'bus-deliver-sessionstart.sh',
   'chief-compact-reinject.sh',
   'remarks-hook.sh',
   'detect-token-in-output.sh',
@@ -233,7 +230,6 @@ function bareCommand(script) {
 
 const INSTALL_EVENT = Object.freeze({
   'inject-search-tools-note.sh': 'PostToolUse',
-  'bus-deliver-hook.sh': 'PostToolUse',
   'record-read-clamp.sh': 'PostToolUse',
   'read-clamp-failure.sh': 'PostToolUseFailure',
   'permission-allow-gate-shapes.sh': 'PermissionRequest',
@@ -241,7 +237,6 @@ const INSTALL_EVENT = Object.freeze({
 });
 
 const INSTALL_MATCHER = Object.freeze({
-  'bus-deliver-hook.sh': '*',
   'inject-search-tools-note.sh': 'Bash',
   'record-read-clamp.sh': 'Read',
   'read-clamp-failure.sh': 'Read',

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-boat-run.sh — offline self-test for the boat.dev backend.
 # Promise: bytes returned from a boat sandbox are released only after the real scanner, the boat key shapes and the needle count all pass.
+# selector: names boat-api.sh boat-gates.sh boat-ledger.sh boat-model.sh fake-boat-api.mjs sshd-fixture.sh
 # shellcheck disable=SC2016
 set -uo pipefail
 umask 022
@@ -27,6 +28,8 @@ check() {
 rc_is() { [ "$rc" -eq "$1" ]; }
 said() { grep -qF -- "$1" "$WORK/err"; }
 empty_out() { [ ! -s "$WORK/out" ]; }
+
+main_checks() {
 OR_KEY="sk-or-v1-$(printf %s {0..9} {a..z})"
 BOAT_KEY="boat_$(printf %s {0..9} {a..p})"
 TOKEN="job-token-4f2c9a7e1b"
@@ -96,7 +99,7 @@ echo "== shard parser, on the real runner's output =="
 . "$HERE/lib/boat-guest.sh" || exit 1
 fx="$WORK/checkout"
 mkdir -p "$fx/scripts/fx"
-cp -r "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/lib" "$fx/scripts/"
+cp -R "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/lib" "$fx/scripts/"
 find "$fx/scripts/ci" "$fx/scripts/lib" -type f -name 'test-*' -delete
 for s in a b c d e f unrelated; do printf '#!/usr/bin/env bash\necho ok\nsleep 1\n' >"$fx/scripts/fx/test-$s.sh"; done
 chmod +x "$fx"/scripts/fx/*.sh
@@ -290,49 +293,122 @@ check "closed: work on a running single run is refused" said "gate closed is not
 rm "$cr/closed"
 closed_run gate-check --run r1 --action model
 check "no closed file: the single run goes on" rc_is 0
+}
 
-if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
+if [ "${0##*/}" = test-boat-run.sh ] && [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
+    main_checks
     mkdir -p "$WORK/noshare" && printf '#!/bin/sh\nexit 1\n' >"$WORK/noshare/unshare" && chmod +x "$WORK/noshare/unshare" || exit 1
-    BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
+    GITHUB_ACTIONS=false BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
     check "skip-without-namespaces: the run without them passes" rc_is 0
     check "skip-without-namespaces: the line is one the runner counts" grep -qE '^[[:space:]]*SKIP([[:space:]:]|$)' "$WORK/probe.out"
-    check "skip-without-namespaces: what is missing and which cases did not run are named" grep -qE 'missing: unprivileged user/network/mount namespace.*not run:.* paid100-b7-wallet' "$WORK/probe.out"
+    check "skip-without-namespaces: what is missing and which cases did not run are named" grep -qE '^SKIP all — missing: unprivileged user/network/mount namespace.*not run:.* paid100-b7-wallet' "$WORK/probe.out"
+    if [ "$(uname -s)" = Linux ]; then
+        GITHUB_ACTIONS=true BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
+        check "GitHub Linux: missing namespaces fail the suite" rc_is 1
+        check "GitHub Linux: the missing prerequisite is named" grep -q 'FAIL.*missing: unprivileged user/network/mount namespace' "$WORK/probe.out"
+    fi
 fi
 
 names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n')"
 missing=()
 unshare -rnm true >/dev/null 2>&1 || missing+=("unprivileged user/network/mount namespace")
 PATH="$PATH:/usr/sbin" command -v sshd >/dev/null || missing+=(sshd)
-for tool in python3 ssh-keygen; do command -v "$tool" >/dev/null || missing+=("$tool"); done
-mkdir -p "$WORK/swap-a" "$WORK/swap-b" && mv -T --exchange "$WORK/swap-a" "$WORK/swap-b" 2>/dev/null || missing+=("mv --exchange")
+for tool in python3 ssh-keygen ssh ip mount timeout flock; do command -v "$tool" >/dev/null || missing+=("$tool"); done
 if [ "${#missing[@]}" -gt 0 ]; then
     why="$(printf '%s, ' "${missing[@]}")"
+    if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$(uname -s)" = Linux ]; then
+        echo "FAIL fixture self-checks and driver cases: missing: ${why%, }"
+        exit 1
+    fi
+    [ "$CASES" -gt 0 ] || { echo "SKIP all — missing: ${why%, }; not run: ${names//$'\n'/ }"; exit 0; }
     echo "  SKIP: fixture self-checks and driver cases: missing: ${why%, }; not run: ${names//$'\n'/ }"
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
     exit
 fi
 
-echo "== fixture self-checks =="
-selfcase="$WORK/selfcheck"
-timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?
-cat "$WORK/out"
-check "fixture self-checks: exit 0 under unshare -rnm" rc_is 0
-check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 11
+cases_for() {
+    local part=${1##*/}
+    case "$part" in
+        test-boat-run.sh) part=1 ;;
+        test-boat-run-?.sh) part=${part%.sh}; part=${part##*-} ;;
+        *) return 1 ;;
+    esac
+    awk -v part="$part" '1 + (NR - 1) % 6 == part' <<<"$names"
+}
+if [ "${0##*/}" = test-boat-run.sh ]; then
+    assigned="$(for suite in "$HERE"/test-boat-run*.sh; do cases_for "$suite"; done | sort)"
+    check "driver cases: each name belongs to exactly one test file" test "$assigned" = "$(sort -u <<<"$names")"
+
+    echo "== fixture self-checks =="
+    selfcase="$WORK/selfcheck"
+    timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?
+    cat "$WORK/out"
+    check "fixture self-checks: exit 0 under unshare -rnm" rc_is 0
+    check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 11
+
+    if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
+        mkdir -p "$WORK/probe-bin" "$WORK/probe-state"
+        printf '#!/usr/bin/env bash\necho 2\n' >"$WORK/probe-bin/nproc"
+        chmod +x "$WORK/probe-bin/nproc"
+        cat >"$WORK/probe-bin/timeout" <<'SH'
+#!/usr/bin/env bash
+limit="$1"
+last=""
+for last; do :; done
+if [ -n "${PROBE_FAIL_RC:-}" ]; then exit "$PROBE_FAIL_RC"; fi
+sync=no
+if [ "$PPID" = "${PROBE_SUITE_PID:-}" ]; then
+    kids="$(cat "/proc/$PROBE_SUITE_PID/task/$PROBE_SUITE_PID/children" 2>/dev/null || true)"
+    kids="${kids% }"
+    [ "$kids" = "$$" ] && sync=yes
+fi
+printf '%s:%s:%s\n' "$last" "$limit" "$sync" >>"$PROBE_DIR/events"
+echo "ok $last: stub"
+SH
+        chmod +x "$WORK/probe-bin/timeout"
+        probe_solo() {
+            local label="$1" suite="$2" cases="$3" want="$4" pdir got
+            pdir="$WORK/probe-state/$label"
+            mkdir -p "$pdir"
+            BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="$cases" PROBE_DIR="$pdir" PATH="$WORK/probe-bin:$PATH" \
+                bash -c 'export PROBE_SUITE_PID="$$"; exec bash "$1"' _ "$HERE/$suite" >"$pdir/out" 2>&1; rc=$?
+            got="$(tr '\n' ' ' <"$pdir/events" 2>/dev/null || true)"
+            check "driver-isolation: $label runs solo before parallel siblings ($want)" test "$rc" -eq 0 -a "$got" = "$want "
+        }
+        probe_solo "paid-waves-after-sibling" test-boat-run-5.sh "model-receipt-acceptance run-paid-waves-and-guard" "run-paid-waves-and-guard:300:yes model-receipt-acceptance:180:no"
+        probe_solo "paid-waves-before-sibling" test-boat-run-5.sh "run-paid-waves-and-guard model-receipt-acceptance" "run-paid-waves-and-guard:300:yes model-receipt-acceptance:180:no"
+        probe_solo "integration-paid20-solo" test-boat-run-4.sh "model-address-parsing integration-paid20" "integration-paid20:300:yes model-address-parsing:180:no"
+        BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="model-receipt-acceptance" PROBE_FAIL_RC=124 \
+            PATH="$WORK/probe-bin:$PATH" bash "$HERE/test-boat-run-5.sh" >"$WORK/probe-rc.out" 2>&1; rc=$?
+        check "driver-failure-rc: timed-out case exits 1 and reports exit 124" bash -c '[ "$1" -eq 1 ] && grep -qF "FAIL model-receipt-acceptance: exit 124 (0 assertions," "$2"' _ "$rc" "$WORK/probe-rc.out"
+    fi
+fi
 
 echo "== driver cases =="
+names="$(cases_for "$0")"
 JOBS="$(nproc)"
-[ "$JOBS" -le 8 ] || JOBS=8
+[ "$JOBS" -le 2 ] || JOBS=2
 check "driver cases: the list is not empty" test -n "$names"
-for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
+run_case() {
+    local name="$1" limit="${2:-180}" dir start="$SECONDS"
+    dir="$WORK/c-$name"
+    timeout "$limit" bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"  # gnu-ok: netns cases run on Linux only
+    echo "$?" >"$WORK/$name.rc"
+    echo $((SECONDS - start)) >"$WORK/$name.secs"
+}
+selected="${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}"
+for name in $selected; do
+    case "$name" in
+        run-paid-waves-and-guard|integration-paid20) run_case "$name" 300 ;;
+    esac
+done
+for name in $selected; do
+    case "$name" in
+        run-paid-waves-and-guard|integration-paid20) continue ;;
+    esac
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
-    (
-        dir="$WORK/c-$name"
-        SECONDS=0
-        timeout 180 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"  # gnu-ok: netns cases run on Linux only
-        echo "$?" >"$WORK/$name.rc"
-        echo "$SECONDS" >"$WORK/$name.secs"
-    ) &
+    run_case "$name" &
 done
 wait
 ran=0
@@ -342,7 +418,7 @@ for name in ${BOAT_CASES:-$names}; do
     grep -v '^ok ' "$WORK/$name.out"
     [ "$rc" -eq 0 ] || tail -n 5 "$WORK/$name.err"
     passed="$(grep -c '^ok ' "$WORK/$name.out")"
-    check "$name: exit 0 ($passed assertions, $(cat "$WORK/$name.secs" 2>/dev/null)s)" test "$rc" -eq 0 -a "$passed" -gt 0
+    check "$name: exit $rc ($passed assertions, $(cat "$WORK/$name.secs" 2>/dev/null)s)" test "$rc" -eq 0 -a "$passed" -gt 0
 done
 echo "driver cases run: $ran"
 

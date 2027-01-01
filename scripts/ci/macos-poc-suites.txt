@@ -17,8 +17,6 @@
 
 # --- hooks (scripts/hooks)
 # PreToolUse/stop hooks and guards run under macOS bash 3.2 and BSD userland; a guard that fails open there is a silent safety hole.
-scripts/hooks/test-block-jira-compound-write.sh
-scripts/hooks/test-block-rogue-claude-schedule.sh
 scripts/hooks/test-block-unresolved-cr-merge.sh
 scripts/hooks/test-block-write-into-main-checkout.sh
 scripts/hooks/test-cadence-approve-engines.sh
@@ -36,7 +34,6 @@ scripts/hooks/test-hook-rewrite-integrity.sh
 scripts/hooks/test-jira-nudge-on-end.sh
 scripts/hooks/test-launcher-lifecycle-integrity.sh
 scripts/hooks/test-peer-taint.sh
-scripts/hooks/test-require-quiet-run.sh
 
 # --- lib (scripts/lib)
 # shared shell libs sourced by every hook and launcher: bash-3.2 syntax, BSD stat/date/sed, mktemp under /private/var.
@@ -105,7 +102,6 @@ scripts/ci/test-run-shell-tests-rotation-guards.sh
 scripts/ci/test-run-shell-tests-rotation.sh
 scripts/ci/test-run-shell-tests-scanroot.sh
 scripts/ci/test-run-shell-tests.sh
-scripts/ci/test-shell-unit-dispatch-name.sh
 scripts/ci/test-suite-concurrency.sh
 scripts/ci/test-suite-lock-brand-gap.sh
 scripts/ci/test-suite-lock-orphan-reaper.sh
@@ -137,7 +133,6 @@ scripts/install/test-capture-operator-profile.sh
 scripts/lanes/test-launch-site-profiles.sh
 scripts/luna/test-backfill-sessions.sh
 scripts/luna/test-crystallize-note.sh
-scripts/luna/test-graphmap-cadence.sh
 scripts/luna/test-qmd-cadence.sh
 scripts/observability/test-ledgers-registry.sh
 scripts/observability/test-promtool-validation.sh

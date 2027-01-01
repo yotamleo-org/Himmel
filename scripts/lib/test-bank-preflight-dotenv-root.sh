@@ -2,20 +2,6 @@
 # test-bank-preflight-dotenv-root.sh — RED-first regression: the
 # fleet cap must come from bank-preflight's OWN checkout's .env, never from
 # whatever git repo the caller's CWD happens to be inside.
-#
-# Fixture: a scratch copy of usage-preflight.sh + load-dotenv.sh laid out as
-# <scratch>/scripts/lib/*, so bank-preflight's own $REPO resolution
-# (dirname "$0"/../..) lands on <scratch>, with <scratch>/.env carrying
-# HIMMEL_FLEET_CAP=15. CWD is then pointed at a SEPARATE, foreign git repo
-# (a bare `git init` mktemp dir) with no .env of its own at all. The old
-# (CWD-based) load_dotenv call resolves the .env root from the CWD repo, not
-# from $REPO, finds no HIMMEL_FLEET_CAP there, and falls back to the default
-# cap of 4 -- this suite asserts the cap is 15 (from the SUT's own checkout),
-# never 4.
-#
-# Hermetic: no live bank fetch, no real ps/proc census, no HOME writes
-# outside the scratch dir, and the real primary checkout's .env is never
-# read (block-read-secrets) -- only a fixture .env this suite writes itself.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PASS=0; FAIL=0

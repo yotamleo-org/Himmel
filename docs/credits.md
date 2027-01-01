@@ -31,7 +31,6 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | 82d613b20ae1ef6e8c1951232d8f8edabf784f95 |
 | find-docs | https://github.com/upstash/context7 | Upstash | MIT | 3925157a3b3e931f5e8fc8538d2c6ba73568f2b8 |
 | frontend-slides | https://github.com/zarazhangrui/frontend-slides | zarazhangrui | MIT | v2.1.0 |
-| graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs / yotamleo (wrapper) | Apache-2.0 | [Package pin](../scripts/lib/graphify-bin.sh) |
 | gsap-skills | https://github.com/greensock/gsap-skills | greensock | MIT | aed9cfd3277740755f6bfc1155c7aa645403b760 |
 | hallmark | https://github.com/Nutlope/hallmark | Nutlope | MIT | 04977e15f3dfd6ee4b74c887dac3eb52665d6c92 |
 | handover | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/handover | yotamleo | MIT | In-tree |
@@ -48,7 +47,7 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | luna-correlate | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/luna-correlate | yotamleo | MIT | In-tree |
 | motion-lexicon | https://github.com/Ryan-yang125/motion-lexicon | Ryan-yang125 | MIT | v6.0.0 |
 | obsidian-triage | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/obsidian-triage | yotamleo | MIT | In-tree |
-| plannotator-effective-html | https://github.com/yotamleo-org/effective-html | plannotator | MIT | 7aa4900cb2ca4765e09a23b6438550f1101dcc9f |
+| plannotator-effective-html | https://github.com/plannotator/effective-html | plannotator | MIT | f285e00857e393b07c3f7bdfddc811161c36d1ec |
 | platform-design-skills | https://github.com/ehmo/platform-design-skills | ehmo | MIT | 571fd52e2d9705253a73b8f919a424ff95ad5bbe |
 | popular-web-designs | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | pstack | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/pstack/VENDORED.md) |
@@ -93,7 +92,7 @@ source of truth for the shipped revision; no pin is invented for dormant forks.
 | yotamleo-org/codex-plugin-cc | https://github.com/openai/codex-plugin-cc | OpenAI | Apache-2.0 | branch main; no pin site registered | upstream-contribution |
 | yotamleo-org/core | https://github.com/home-assistant/core | Home Assistant contributors | Apache-2.0 | branch dev; no pin site registered | upstream-contribution |
 | yotamleo-org/effective-html | https://github.com/plannotator/effective-html | plannotator | MIT | branch himmel-main; [pin site](../marketplace/.claude-plugin/marketplace.json) | runtime-dependency |
-| yotamleo-org/graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs | Apache-2.0 | branch himmel-main; [pin site](../scripts/lib/graphify-bin.sh) | runtime-dependency |
+| yotamleo-org/graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs | Apache-2.0 | branch himmel-main; no pin site registered | dormant |
 | yotamleo-org/hermes-agent | https://github.com/NousResearch/hermes-agent | NousResearch | MIT | branch main; [pin site](../scripts/upstreams.json) | dormant |
 | yotamleo-org/home-assistant.io | https://github.com/home-assistant/home-assistant.io | Home Assistant contributors | CC-BY-NC-SA-4.0 | branch current; no pin site registered | upstream-contribution |
 | yotamleo-org/obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | eugeniughelbur | MIT | branch main; no pin site registered | dormant |

@@ -1094,6 +1094,32 @@ describe('the chief\'s lists: priority review, chief placements and asks apart (
     expect(state(ctx()).asks_apart).toEqual(s.asks_apart);
   });
 
+  it('a removal from the version its parent holds is in asks_apart as backlog', async () => {
+    declared2();
+    mirror([{ key: 'K-1', fixVersions: ['v1'], sector: 'Planning & tracking' }, { key: 'K-53', fixVersions: ['v1'], sector: 'Planning & tracking' }]);
+    jira.fv.set('K-53', ['v1']);
+    ask('K-53', { verb: 'REVERSION', from_v: 'v1', to_v: null, evidence: { follow_up_of: 'K-1', remainder: true } });
+    operatorDecision(ctx(), { decision: '243', keys: ['K-53'], op: 'remove', from_v: 'v1', to_v: null, verbatim: 'x' });
+    await rmRun(ctx(), doorJudge);
+    const [r] = receipted('K-53');
+    expect(r).toMatchObject({ op: { kind: 'remove', from_v: 'v1', to_v: null }, ground: 'door:operator-apart:K-1@v1' });
+    expect(state(ctx()).asks_apart).toEqual([{ key: 'K-53', ruling: r.id, version: 'backlog', parent: 'K-1', parent_version: 'v1' }]);
+  });
+
+  it('a recorded addition to the version its parent holds is not in asks_apart, an addition to another version is', async () => {
+    declared2();
+    const grounds = { 'K-50': 'door:operator-ask-apart:K-1@v1', 'K-51': 'door:operator-apart:K-1@v1', 'K-52': 'door:operator-apart:K-1@v2' };
+    mirror(Object.keys(grounds).map((key) => ({ key, fixVersions: [], sector: 'Planning & tracking' })));
+    for (const key of Object.keys(grounds)) ask(key);
+    await rmRun(ctx(), stub(grounds));
+    const added = { kind: 'add', from_v: null, to_v: 'v1' };
+    expect(receipted('K-50')).toMatchObject([{ op: added, ground: 'door:operator-ask-apart:K-1@v1' }]);
+    expect(receipted('K-51')).toMatchObject([{ op: added, ground: 'door:operator-apart:K-1@v1' }]);
+    const s = state(ctx());
+    expect(s.asks_apart).toEqual([{ key: 'K-52', ruling: receipted('K-52')[0].id, version: 'v1', parent: 'K-1', parent_version: 'v2' }]);
+    expect(s.priority_review).toEqual([]);
+  });
+
   it('state carries the declaration\'s current and versions, and the key of each open and claimed request (U8)', async () => {
     await setup();
     ask('K-2');

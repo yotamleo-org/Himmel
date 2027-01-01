@@ -78,17 +78,6 @@
 # script -- its owner releases it by token as before. See the ONE DOC, ONE KEY
 # block below for the derivation.
 #
-# TTL / STALE TAKEOVER: a lock whose heartbeat is older than
-# QUEUE_LOCK_TTL_SECONDS (default 21600 = 6 h -- sized to cover the 3-4 h
-# overnight-run budget with margin) is STALE. `acquire` against a stale lock SUPERSEDES automatically (armed
-# sessions die, machines sleep -- the design's "fail open with a loud
-# trail" principle). `acquire` against a FRESH foreign lock refuses (rc=2)
-# unless QUEUE_LOCK_TAKEOVER=1 forces the takeover anyway. Every takeover
-# (stale or forced) appends one line to the lock's takeovers.log naming
-# the previous and new holder, so the next reader sees the trail. `status`,
-# `heartbeat` and `release` warn when a lock's heartbeat age exceeds half the
-# TTL (aging).
-#
 # SELF-HEARTBEAT + LIVENESS PROBE: a long worker acquires at step 0
 # and releases at wrap and never heartbeats in between, so after one TTL its
 # lock was silently STALE and takeable under a LIVE holder. Two closures, both
@@ -136,10 +125,6 @@
 #                 root unresolvable, mkdir failed for a reason other than
 #                 "already held", owner.json could not be written -- the
 #                 lock dir is removed again, nothing is acquired)
-#              2  refused -- held by a FRESH foreign lock; holder info
-#                 printed to stderr. Callers (arm-resume.sh, the overnight
-#                 pipeline) treat rc=2 as "work is owned elsewhere: pick a
-#                 different queue, or set QUEUE_LOCK_TAKEOVER=1."
 #   heartbeat: 0  heartbeat refreshed
 #              1  usage error / environment failure (incl. a failed
 #                 owner.json rewrite)
@@ -167,9 +152,6 @@
 #              11 held, FRESH (owner.json printed to stdout; a CORRUPT
 #                 lock dir -- owner.json missing/unreadable -- also
 #                 reports 11, fail-closed, and SAYS it is corrupt)
-#              12 held, STALE -- eligible for takeover (owner.json printed);
-#                 `status: STALE-DEAD` is the same rc 12 when
-#                 the owner is PROVABLY dead (see _ql_owner_provably_dead)
 #   adopt:     0  registered: this session's self-heartbeat now keeps the
 #                 lock fresh (token, sidecar and liveness marker written)
 #              1  usage error / environment failure (incl. the token dir or
@@ -250,6 +232,12 @@ slugs is read-only: it prints `<slug><TAB><path>` for each path, the slug being
 the one acquire names its lock dir with under <root>, so a caller can map docs to
 the dirs `status --sweep` lists without its own copy of the slug rule. rc 1 on a
 usage error.
+
+acquire never takes a held lock by its age. Past QUEUE_LOCK_TTL_SECONDS
+(default 21600) it takes the lock only from an owner that is provably dead (see
+STALE-DEAD below); any other held lock, one held on another host included, is
+refused with rc 2. QUEUE_LOCK_TAKEOVER=1 takes it anyway and logs reason=forced
+in takeovers.log.
 
 preflight is read-only: it prints `COLLISION file=<f> slug=<s>
 session=<id>` for each file you declare (or have changed) that another live
@@ -689,8 +677,16 @@ _ql_lock_is_fresh() {
     _ql_holder_live "$1" "$ttl"
 }
 
+_ql_ancestors() {
+    local p=$$
+    while [ "$p" -gt 1 ] 2>/dev/null; do
+        p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+        printf '%s ' "$p"
+    done
+}
+
 _ql_owner_provably_dead() {
-    local lk="$1" ttl="$2" host raw session pid doc stem procs line cpid cargs
+    local lk="$1" ttl="$2" host raw session pid doc stem procs line cpid cargs claimants=" $$ "
     [ -f "$lk/owner.json" ] || return 1
     host=$(_ql_json_field "$lk/owner.json" host)
     [ -n "$host" ] && [ "$host" = "$(_ql_hostname)" ] || return 1
@@ -713,11 +709,12 @@ _ql_owner_provably_dead() {
     [ -n "$stem" ] || return 1
     procs=$(ps -ww -eo pid=,args= 2>/dev/null) || procs=$(ps -eo pid=,args= 2>/dev/null) || return 1
     [ -n "$procs" ] || return 1
+    [ "${3:-}" != acquire ] || claimants="$claimants$(_ql_ancestors)"
     while IFS= read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
         cpid="${line%% *}"
         cargs="${line#* }"
-        [ "$cpid" = "$$" ] && continue
+        case "$claimants" in *" $cpid "*) continue ;; esac
         case "$cargs" in
             *queue-lock.sh*) continue ;;
             *"$stem"*) return 1 ;;
@@ -750,7 +747,8 @@ _ql_halted_marker() {
 }
 
 _ql_scan_pick() {
-    local lk first="" skip="${2:-}"
+    local lk first="" held="" skip="${2:-}" ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
+    case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
     while IFS= read -r lk; do
         [ -n "$lk" ] || continue
         if [ -n "$skip" ] && { [ "$lk" = "$skip" ] || [ "$lk" -ef "$skip" ]; }; then
@@ -761,10 +759,11 @@ _ql_scan_pick() {
             printf '%s' "$lk"
             return 0
         fi
+        [ -n "$held" ] || _ql_owner_provably_dead "$lk" "$ttl" "${3:-}" || held="$lk"
     done <<EOF
 $(_ql_scan_locks "$1")
 EOF
-    printf '%s' "$first"
+    printf '%s' "${held:-$first}"
 }
 
 _ql_token_dir() { printf '%s/himmel-queue-lock' "${XDG_RUNTIME_DIR:-/tmp}"; }
@@ -881,6 +880,7 @@ _ql_token_forget() {
 
 _ql_owner_matches() {
     [ -f "$1/owner.json" ] || return 1
+    _QL_VERIFIED_GEN=$(_ql_read_gen "$1")
     _ql_token_matches "$2" "$(_ql_json_field "$1/owner.json" session)"
 }
 
@@ -1031,6 +1031,26 @@ _ql_test_pause() {
     return 0
 }
 
+_ql_publish() {
+    local lockdir="$1" pub="$1.pub.$$-$RANDOM$RANDOM" gen
+    mkdir "$pub" 2>/dev/null || return 1
+    if ! printf '%s' "$2" 2>/dev/null > "$pub/owner" || ! _ql_brand_gen "$pub" \
+        || ! _ql_write_owner "$pub" "$2" "$3" "$4" "$5" "$5"; then
+        rm -rf "$pub" 2>/dev/null
+        return 1
+    fi
+    _ql_write_root_marker "$pub" "$6"
+    gen=$(_ql_read_gen "$pub")
+    _ql_test_pause publish-ready
+    # prim-ok: hooks source this file and hook-integrity cannot resolve lib/prim.sh's dynamic source, so it stays off prim.sh
+    mv "$pub" "$lockdir" 2>/dev/null
+    [ "$(_ql_read_gen "$lockdir")" = "$gen" ] && return 0
+    rm -rf "${lockdir:?}/${pub##*/}" "$pub" 2>/dev/null
+    rmdir "$lockdir" 2>/dev/null
+    [ -e "$lockdir" ] && return 2
+    return 1
+}
+
 _ql_takeover_claim_release() {
     local claim="$1" token="$2" current=""
     current=$(cat "$claim/owner" 2>/dev/null) || current=""
@@ -1136,10 +1156,23 @@ queue_lock_acquire() {
     now=$(_ql_now_iso)
     lock_root="$_QL_ROOT"
 
-    local legacy_lk
-    legacy_lk=$(_ql_scan_pick "$ho" "$lockdir")
-    if [ -n "$legacy_lk" ] && _ql_lock_is_fresh "$legacy_lk"; then
-        echo "queue-lock: held (FRESH) under a non-canonical key by session=$(_ql_json_field "$legacy_lk/owner.json" session) host=$(_ql_json_field "$legacy_lk/owner.json" host) -- $legacy_lk"
+    local legacy_lk l_gen l_arbiter l_session l_host
+    local ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
+    case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
+    while :; do
+        legacy_lk=$(_ql_scan_pick "$ho" "$lockdir" acquire)
+        [ -n "$legacy_lk" ] && [ "${QUEUE_LOCK_TAKEOVER:-}" = "1" ] || break
+        l_gen=$(_ql_read_gen "$legacy_lk")
+        l_arbiter=$(_ql_read_arbiter "$legacy_lk")
+        l_session=$(_ql_json_field "$legacy_lk/owner.json" session)
+        l_host=$(_ql_json_field "$legacy_lk/owner.json" host)
+        if _ql_lock_is_fresh "$legacy_lk" || _ql_owner_provably_dead "$legacy_lk" "$ttl" acquire; then break; fi
+        _ql_release_remove "$legacy_lk" "$l_gen" "$l_arbiter" || return 2
+        printf '%s took over from session=%s host=%s lock=%s reason=forced (QUEUE_LOCK_TAKEOVER=1, non-canonical key, owner not proven dead) new_session=%s new_host=%s\n' \
+            "$now" "$l_session" "$l_host" "$legacy_lk" "$session" "$host" >> "$(dirname "$legacy_lk")/takeovers.log"
+    done
+    if [ -n "$legacy_lk" ] && { _ql_lock_is_fresh "$legacy_lk" || ! _ql_owner_provably_dead "$legacy_lk" "$ttl" acquire; }; then
+        echo "queue-lock: held under a non-canonical key by session=$(_ql_json_field "$legacy_lk/owner.json" session) host=$(_ql_json_field "$legacy_lk/owner.json" host) -- $legacy_lk"
         echo "Work is owned elsewhere: one doc, one lock. Its owner releases it by token (release <doc> <token>); check with: queue-lock.sh status <doc>"
         return 2
     fi
@@ -1148,26 +1181,21 @@ queue_lock_acquire() {
         echo "queue-lock: cannot create the lock parent dir '$(dirname "$lockdir")' (permissions? a file in the way?)" >&2
         return 1
     fi
-    # prim-ok: this IS the queue lease (owner.json, generation, takeover) held across processes; with_lock cannot express it
-    if mkdir "$lockdir" 2>/dev/null; then
-        if ( set -C; printf '%s' "$session" > "$lockdir/owner" ) 2>/dev/null; then
-            if ! _ql_brand_gen "$lockdir" \
-                || ! _ql_write_owner "$lockdir" "$session" "$host" "$ho" "$now" "$now"; then
-                rm -rf "$lockdir" 2>/dev/null
-                echo "queue-lock: acquire FAILED -- owner.json (or its generation) could not be written; the lock dir was removed, nothing is acquired" >&2
-                return 1
-            fi
-            _ql_write_root_marker "$lockdir" "$lock_root"
-            _ql_register_owner "$ho" "$session" "$lockdir"
-            echo "queue-lock: acquired (session=$session host=$host)"
-            _ql_arms_retire_both "$ho" "$ho_raw" "$_QL_ROOT"
-            echo "release-token: \`$session\`"
-            return 0
-        elif [ ! -e "$lockdir/owner" ]; then
-            rmdir "$lockdir" 2>/dev/null
-            echo "queue-lock: acquire FAILED -- the owner file could not be created (disk full? permissions?); the empty lock dir was removed, nothing is acquired" >&2
-            return 1
-        fi
+    local pub_rc=2
+    rmdir "$lockdir" 2>/dev/null
+    if [ ! -e "$lockdir" ]; then
+        pub_rc=0
+        _ql_publish "$lockdir" "$session" "$host" "$ho" "$now" "$lock_root" || pub_rc=$?
+    fi
+    if [ "$pub_rc" -eq 0 ]; then
+        _ql_register_owner "$ho" "$session" "$lockdir"
+        echo "queue-lock: acquired (session=$session host=$host)"
+        _ql_arms_retire_both "$ho" "$ho_raw" "$_QL_ROOT"
+        echo "release-token: \`$session\`"
+        return 0
+    elif [ "$pub_rc" -eq 1 ]; then
+        echo "queue-lock: acquire FAILED -- the lock could not be written and published (disk full? permissions?); nothing is acquired" >&2
+        return 1
     fi
 
     if [ ! -f "$lockdir/owner.json" ]; then
@@ -1190,9 +1218,7 @@ queue_lock_acquire() {
     o_started=$(_ql_json_field_str "$o_raw" started)
     o_heartbeat=$(_ql_json_field_str "$o_raw" heartbeat)
 
-    local ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
-    case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
-    local hb_epoch now_epoch age=-1 stale=0
+    local hb_epoch now_epoch age=-1 stale=0 dead=0
     hb_epoch=$(_ql_epoch_of_iso "$o_heartbeat")
     now_epoch=$(_ql_now_epoch)
     if [ -n "$hb_epoch" ] && [ -n "$now_epoch" ]; then
@@ -1209,10 +1235,14 @@ queue_lock_acquire() {
         echo "WARN queue-lock: heartbeat age ${age}s is past the TTL (${ttl}s) but the holder's transcript on this host was written ${_QL_LIVE_AGE}s ago -- the holder is LIVE, not stale" >&2
     fi
 
-    if [ "$stale" -eq 1 ] || [ "${QUEUE_LOCK_TAKEOVER:-}" = "1" ]; then
+    if [ "$stale" -eq 1 ] && _ql_owner_provably_dead "$lockdir" "$ttl" acquire; then dead=1; fi
+
+    if [ "$dead" -eq 1 ] || [ "${QUEUE_LOCK_TAKEOVER:-}" = "1" ]; then
         local reason
-        if [ "$stale" -eq 1 ]; then
-            reason="stale (heartbeat age ${age}s >= ttl ${ttl}s)"
+        if [ "$dead" -eq 1 ]; then
+            reason="stale (heartbeat age ${age}s >= ttl ${ttl}s, owner provably dead)"
+        elif [ "$stale" -eq 1 ]; then
+            reason="forced (QUEUE_LOCK_TAKEOVER=1, heartbeat age ${age}s >= ttl ${ttl}s, owner not proven dead)"
         else
             reason="forced (QUEUE_LOCK_TAKEOVER=1, lock is still FRESH)"
         fi
@@ -1283,41 +1313,34 @@ queue_lock_acquire() {
             return 2
         fi
         local t_doc=""
-        if _ql_owner_provably_dead "$lockdir" "$ttl"; then
+        if _ql_owner_provably_dead "$lockdir" "$ttl" acquire; then
             t_doc=$(_ql_json_field_str "$o_raw" handover)
         fi
-        _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
-        rm -rf "$lockdir" 2>/dev/null
-        local takeover_owner_ok=0
-        # prim-ok: this IS the queue lease takeover (owner.json, generation) held across processes; with_lock cannot express it
-        if mkdir "$lockdir" 2>/dev/null; then
-            if ( set -C; printf '%s' "$session" > "$lockdir/owner" ) 2>/dev/null; then
-                takeover_owner_ok=1
-            elif [ ! -e "$lockdir/owner" ]; then
-                rmdir "$lockdir" 2>/dev/null
-                _ql_takeover_claim_release "$claim" "$claim_token" || true
-                echo "queue-lock: takeover FAILED -- the owner file could not be created (disk full? permissions?); the empty lock dir was removed, nothing is acquired" >&2
-                return 1
-            fi
+        if [ "$dead" -eq 1 ] && { [ -z "$t_doc" ] || [ "$(cat "$lockdir/owner.json" 2>/dev/null)" != "$o_raw" ]; }; then
+            _ql_takeover_claim_release "$claim" "$claim_token" || true
+            echo "queue-lock: takeover aborted -- the owner showed a sign of life after it was read as dead; nothing was deleted" >&2
+            return 2
         fi
-        if [ "$takeover_owner_ok" -eq 1 ]; then
-            if ! _ql_brand_gen "$lockdir" \
-                || ! _ql_write_owner "$lockdir" "$session" "$host" "$ho" "$now" "$now"; then
-                rm -rf "$lockdir" 2>/dev/null
-                _ql_takeover_claim_release "$claim" "$claim_token" || true
-                echo "queue-lock: takeover FAILED -- owner.json (or its generation) could not be written; the lock dir was removed, nothing is acquired" >&2
-                return 1
-            fi
+        rm -rf "$lockdir" 2>/dev/null
+        pub_rc=0
+        _ql_publish "$lockdir" "$session" "$host" "$ho" "$now" "$lock_root" || pub_rc=$?
+        if [ "$pub_rc" -eq 1 ]; then
+            _ql_takeover_claim_release "$claim" "$claim_token" || true
+            echo "queue-lock: takeover FAILED -- the new lock could not be written and published (disk full? permissions?); nothing is acquired" >&2
+            _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
+            return 1
+        fi
+        if [ "$pub_rc" -eq 0 ]; then
             printf '%s took over from session=%s host=%s started=%s heartbeat=%s reason=%s new_session=%s new_host=%s\n' \
                 "$now" "$o_session" "$o_host" "$o_started" "$o_heartbeat" "$reason" "$session" "$host" \
                 >> "$lockdir/takeovers.log"
-            _ql_write_root_marker "$lockdir" "$lock_root"
             _ql_register_owner "$ho" "$session" "$lockdir"
             _ql_takeover_claim_release "$claim" "$claim_token" || true
             echo "queue-lock: took over ($reason) -- previous holder: session=$o_session host=$o_host" >&2
             echo "queue-lock: acquired (session=$session host=$host)"
             _ql_arms_retire_both "$ho" "$ho_raw" "$_QL_ROOT"
             echo "release-token: \`$session\`"
+            _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
             return 0
         fi
         _ql_takeover_claim_release "$claim" "$claim_token" || true
@@ -1336,6 +1359,8 @@ queue_lock_acquire() {
     {
         if [ "$holder_live" -eq 1 ]; then
             echo "queue-lock: held (FRESH) by session=$o_session host=$o_host started=$o_started heartbeat=$o_heartbeat (age ${age}s >= ttl ${ttl}s, but the holder is LIVE: transcript written ${_QL_LIVE_AGE}s ago)"
+        elif [ "$stale" -eq 1 ]; then
+            echo "queue-lock: held (STALE) by session=$o_session host=$o_host started=$o_started heartbeat=$o_heartbeat (age ${age}s >= ttl ${ttl}s) -- its owner is not provably dead, and a lock is never taken by age"
         else
             echo "queue-lock: held (FRESH) by session=$o_session host=$o_host started=$o_started heartbeat=$o_heartbeat (age ${age}s < ttl ${ttl}s)"
         fi
@@ -1422,7 +1447,7 @@ _ql_write_liveness() {
     have=$(cat "$lk/liveness" 2>/dev/null) || have=""
     [ "$want" = "$have" ] && return 0
     tmp="$lk/liveness.tmp.$$"
-    if printf '%s\n' "$want" > "$tmp" 2>/dev/null; then
+    if printf '%s\n' "$want" 2>/dev/null > "$tmp" && [ "$(_ql_read_gen "$lk")" = "${_QL_VERIFIED_GEN-none}" ]; then
         # prim-ok: hooks source this file and hook-integrity cannot resolve lib/prim.sh's dynamic source, so it stays off prim.sh
         mv -f "$tmp" "$lk/liveness" 2>/dev/null || rm -f "$tmp" 2>/dev/null
     else
@@ -1437,7 +1462,7 @@ _ql_acquire_liveness() {
     case "$sid" in *[!A-Za-z0-9_-]*) return 0 ;; esac
     for cand in "${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}"/projects/*/"$sid".jsonl; do
         [ -f "$cand" ] || continue
-        [ -z "${2:-}" ] || _ql_owner_matches "$1" "$2" || return 0
+        _ql_owner_matches "$1" "$2" || return 0
         _ql_write_liveness "$1" "$cand"
         break
     done
@@ -1450,7 +1475,7 @@ _ql_register_owner() {
         return 0
     fi
     _ql_token_persist "$1" "$2" "$3" || true
-    _ql_acquire_liveness "$3"
+    _ql_acquire_liveness "$3" "$2"
 }
 
 queue_lock_adopt() {
@@ -1667,7 +1692,7 @@ queue_lock_release() {
     rel_age=$(_ql_hb_age "$lockdir")
     _ql_test_pause release-verified
     _ql_release_remove "$lockdir" "$rel_gen" "$rel_arbiter" || return "$?"
-    _ql_warn_aging "$rel_age" "$rel_ttl" "the lock was AGING when released: the worker outran half its TTL without a heartbeat and was takeable meanwhile (operator: wire the self-heartbeat hook VM-first (wire-session-telemetry-hooks.mjs --on rewrites settings.json); never from a worker)"
+    _ql_warn_aging "$rel_age" "$rel_ttl" "the lock was AGING when released: the worker outran half its TTL without a heartbeat (operator: wire the self-heartbeat hook VM-first (wire-session-telemetry-hooks.mjs --on rewrites settings.json); never from a worker)"
     _ql_token_forget "$ho" "$session"
     [ "$ho_raw" = "$ho" ] || _ql_token_forget "$ho_raw" "$session"
     _ql_emit_close_evidence
@@ -1705,7 +1730,8 @@ queue_lock_status() {
         _ql_usage >&2
         return 1
     fi
-    local lockdir
+    local lockdir ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
+    case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
     _ql_enter "$ho" "queue-lock: could not resolve handover root" || return 1
     lockdir="$_QL_LOCKDIR"
     ho="$_QL_DOC"
@@ -1730,6 +1756,9 @@ queue_lock_status() {
         if [ -n "$legacy_fresh" ] && _ql_lock_is_fresh "$legacy_fresh"; then
             echo "WARN queue-lock: the canonical lock $lockdir is STALE but a FRESH lock for this doc is keyed at $legacy_fresh (a mis-keyed lock) -- reporting it; nothing is moved" >&2
             lockdir="$legacy_fresh"
+        elif [ -n "$legacy_fresh" ] && _ql_owner_provably_dead "$lockdir" "$ttl" && ! _ql_owner_provably_dead "$legacy_fresh" "$ttl"; then
+            echo "WARN queue-lock: the owner of the canonical lock $lockdir is dead but a lock whose owner is not proven dead is keyed at $legacy_fresh (a mis-keyed lock) -- reporting it; nothing is moved" >&2
+            lockdir="$legacy_fresh"
         fi
     fi
     if [ ! -f "$lockdir/owner.json" ]; then
@@ -1741,8 +1770,6 @@ queue_lock_status() {
     if _ql_gen_unreadable "$lockdir"; then
         echo "WARN queue-lock: this lock's generation file ($lockdir/gen) is unreadable (permissions?) -- every takeover attempt will be refused as if the lock changed hands, even when it did not; recover with QUEUE_LOCK_FORCE_RELEASE=1 queue-lock.sh release '$ho'" >&2
     fi
-    local ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
-    case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
     local o_heartbeat hb_epoch now_epoch age=-1 stale=0
     o_heartbeat=$(_ql_json_field "$lockdir/owner.json" heartbeat)
     hb_epoch=$(_ql_epoch_of_iso "$o_heartbeat")
@@ -1982,7 +2009,7 @@ queue_lock_preflight() {
             [ -n "$other_files" ] || continue
             while IFS= read -r f; do
                 [ -n "$f" ] || continue
-                if printf '%s\n' "$other_files" | grep -qxF -- "$f"; then
+                if grep -qxF -- "$f" < <(printf '%s\n' "$other_files"); then
                     echo "COLLISION file=$(_ql_sweep_path "$f") slug=$slug session=$(_ql_sweep_field "$o_session")"
                     hits=1
                 fi

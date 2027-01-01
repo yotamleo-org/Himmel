@@ -133,7 +133,7 @@ jobs:
         run: |
           ver=3.15.0
           sha=f47c095e05b61181986ae2043ff5025b6b7232ac194a75f519ab3f8e364653a9
-          curl -sSfL "https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_darwin_arm64" -o "$RUNNER_TEMP/shfmt"
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_darwin_arm64" -o "$RUNNER_TEMP/shfmt"
           echo "${sha}  $RUNNER_TEMP/shfmt" | shasum -a 256 -c -
           sudo mkdir -p /usr/local/bin
           sudo install -m 755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
@@ -234,7 +234,7 @@ jobs:
         run: |
           ver=3.15.0
           sha=f47c095e05b61181986ae2043ff5025b6b7232ac194a75f519ab3f8e364653a9
-          curl -sSfL "https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_darwin_arm64" -o "$RUNNER_TEMP/shfmt"
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_darwin_arm64" -o "$RUNNER_TEMP/shfmt"
           echo "${sha}  $RUNNER_TEMP/shfmt" | shasum -a 256 -c -
           sudo mkdir -p /usr/local/bin
           sudo install -m 755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
