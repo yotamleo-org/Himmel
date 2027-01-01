@@ -472,23 +472,23 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const hasRest = (key: string) => issues.get(key)!.labels.some((l) => PART_LABELS.has(l)) || !!db?.partial.has(key) || openChildren.has(key) || holdsOf.has(key) || openPieces.has(key)
     || issues.get(key)!.blockedBy.some(isOpenKey) || (sessions.get(key) ?? []).some((s) => s.kind !== "chief") || workOn(key).some((r) => ["open", "claimed", "running", "waiting"].includes(r.state));
   /** A ticket of any version; null = dropped, so it says nothing about its row. "waits" needs a known blocker or hold, never the mere lack of a sign of work. */
-  const orderState = (key: string): OrderState | "unknown" | null => {
+  const orderState = (key: string): OrderState | "unknown" | "landed" | null => {
     const i = issues.get(key);
     if (!i) return "unknown";
     const own = sessions.get(key) ?? [];
     const step = stepOf(i, { prs: prsOf.get(key) ?? [], sessions: own, openBlockers: i.blockedBy.filter(isOpenKey), held: holdsOf.has(key) });
     if (step === "done/dropped") return null;
     if (step === "done/merged") return "merged";
-    if (f.git?.get(key)?.length && !prsOf.has(key) && !(step.startsWith("agent/") && own.some((s) => s.kind === "build"))) return hasRest(key) ? "part on main" : cannotRead || stillReading ? "unknown" : "merged";
+    if (f.git?.get(key)?.length && !prsOf.has(key) && !(step.startsWith("agent/") && own.some((s) => s.kind === "build"))) return hasRest(key) ? "part on main" : cannotRead || stillReading ? "landed" : "merged";
     if (/^(review|checks|go)\//.test(step)) return "in review";
     if (step.startsWith("agent/")) return "being built";
     if (step === "todo/part" || db?.partial.has(key)) return "part on main";
     return (step === "todo/waits" || i.blockedBy.some(isOpenKey) || holdsOf.has(key)) && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
   };
   /** The state of the open rest; the tickets that are on main are counted beside it. */
-  const rowState = (states: (OrderState | "unknown")[]): OrderState | undefined => {
-    const rest = states.filter((s) => s !== "merged");
-    if (!rest.length) return states.length ? "merged" : undefined;
+  const rowState = (states: (OrderState | "unknown" | "landed")[]): OrderState | undefined => {
+    const rest = states.filter((s) => s !== "merged" && s !== "landed");
+    if (!rest.length) return states.length && !states.includes("landed") ? "merged" : undefined;
     return rest.includes("in review") ? "in review" : rest.includes("being built") ? "being built" : rest.every((s) => s === "waits") ? "waits"
       : rest.length < states.length || rest.includes("part on main") ? "part on main" : undefined;
   };
@@ -524,7 +524,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const why = state === "not known" ? whyNotKnown(r.keys) : state === "let go" ? (dropped ? whyLetGo(r.keys) : r.note!.replace(LET_GO, "") ? undefined : "no reason is written down")
       : state === "part on main" && !on && (cannotRead || stillReading) ? `${cannotRead ? `${cannotRead} could not be read` : `still reading ${stillReading}`}, so more of it may be open` : undefined;
     const unread = state === "not known" && r.keys.length > 0 && !!(cannotRead || stillReading);
-    const landed = unread && r.keys.every((k) => !!f.git?.get(k)?.length);
+    const landed = unread && states.every((s) => s === "merged" || s === "landed");
     return { ...r, state, ...(why ? { why } : {}), ...(unread ? { unread: true as const } : {}), ...(landed ? { landed: true as const } : {}), ...(closing ? { wait: closing } : {}), ...(on && state !== "merged" && state !== "let go" ? { wait: on } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
   };
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];
