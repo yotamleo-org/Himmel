@@ -460,7 +460,7 @@ echo "$outY" | jq -e '.result.failed | length == 1 and .[0].id == "no-bash"' >/d
 echo "$outY" | jq -e '.result.failed[0].reason | test("no usable bash found")' >/dev/null \
   || fail "case y: the failure reason should name the missing bash, not a generic spawn error (got: $outY)"
 echo "$outY" | jq -e '.spawned == 0' >/dev/null \
-  || fail "case y: the entry must be REFUSED before any spawn — spawning the bare 'bash' is exactly the WSL-stub launch this resolution exists to prevent (got: $outY)"
+  || fail "case y: the entry must be REFUSED before any spawn — spawning the bare 'bash' is exactly the unchecked launch this resolution exists to prevent (got: $outY)"
 echo "ok: case y — a cmd:'bash' entry with no resolvable bash is refused before any spawn, naming the missing bash"
 
 repoZ="$work/repoZ"; mkdir -p "$repoZ/scripts/machine-setup"
