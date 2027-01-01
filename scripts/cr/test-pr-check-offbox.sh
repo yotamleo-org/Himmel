@@ -317,7 +317,8 @@ case " $* " in *" -uid "*" -quit "*)
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
     if [ "$1" = / ] && [ -s "$HOME/.machine/vanishing" ]; then
         if [ -e "$HOME/.offbox-unclean" ]; then echo marked; else echo open; fi >>"$HOME/.machine/whole-looks"
-        [ ! -e "$HOME/.machine/mount-edit" ] || { sed -f "$HOME/.machine/mount-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; }
+        [ ! -e "$HOME/.machine/mount-edit" ] || { sed -f "$HOME/.machine/mount-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/mount-edit"; }
+        [ ! -e "$HOME/.machine/mark-sticks" ] || { rm "$HOME/.offbox-unclean" && mkdir "$HOME/.offbox-unclean"; }
         if [ "$(wc -l <"$HOME/.machine/whole-looks" | tr -d " ")" -le "$(cat "$HOME/.machine/vanishing")" ]; then
             [ ! -e "$HOME/.machine/left-half" ] || echo /srv/left
             echo "find: failed to read file names from file system at or below '"'"'/var/lib/ascii-lazy/retired/usr'"'"': No such file or directory" >&2
@@ -2270,18 +2271,31 @@ exit "$rc"'
     rm "$M1/left-half" && : >"$M1/late-mount" && echo '/ \/srv\/late /d' >"$M1/mount-edit"
     looked_again 1
     ends_marked "a mounted place goes away during a look that fails" "marked "
+    echo '/ \/srv\/late /d' >"$M1/mount-edit"
     looked_again 0
     ends_marked "a mounted place goes away during a whole look" "marked "
     echo 's/^none \/srv\/late /other \/srv\/late /' >"$M1/mount-edit"
     looked_again 1
     ends_marked "another disk is at the place after the first look" "marked "
-    rm "$M1/late-mount" "$M1/mount-edit"
+    rm "$M1/late-mount" && printf '$a\\\nnone /srv/new ext4 rw 0 0\n' | tee "$CASE/adds" >"$M1/mount-edit"
+    looked_again 0
+    check "vanishing-folder: a new mounted place during a look: the machine is clean" clean_machine "$M1"
+    check "vanishing-folder: a new mounted place during a look is looked at" looks_are "marked marked "
+    cp "$CASE/adds" "$M1/mount-edit" && echo /srv/new >"$M1/left-on"
+    looked_again 0
+    ends_marked "a new mounted place has a file" "marked marked "
+    rm "$M1/left-on" && : >"$M1/mark-sticks"
+    looked_again 0
+    ends_marked "the mark cannot be taken away" "marked "
+    rm "$M1/mark-sticks"
     looked_again 1 "$CASE/nowhere/mark"
     check "vanishing-folder: the mark cannot be written: no second look" looks_are "open "
     check "vanishing-folder: the mark cannot be written: the program there ends with 91" grep -qx 91 "$CASE/ends"
     : >"$M1/early-mark"
     looked_again 1
     check "vanishing-folder: a mark made during the run: the run counts" ran_at google
+    check "vanishing-folder: a mark made during the run: the machine is still looked at" looks_are "marked marked "
+    check "vanishing-folder: a mark made during the run: no 91" test -s "$CASE/ends" -a -z "$(grep -x 91 "$CASE/ends")"
     check "vanishing-folder: a mark made during the run stays after a clean look" test -e "${M1%/*}/.offbox-unclean"
     rm "$M1/early-mark"
 }

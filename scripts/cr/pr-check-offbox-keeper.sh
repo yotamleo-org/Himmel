@@ -118,7 +118,7 @@ clean_up() {
                 mounted && still || return 1
                 first=("${held[@]}")
                 no_file "${places[@]}"
-                case "$?" in 0) mounted && still; return ;; 1) return 1 ;; esac
+                case "$?" in 0) ! mounted || [ "${held[*]}" != "${first[*]}" ] || return 0 ;; 1) return 1 ;; esac
                 [ -e "$HOME/.offbox-unclean" ] || return 1
                 sleep 1
             done
@@ -197,14 +197,14 @@ finish() {
     kill $(jobs -p) 2>/dev/null
     sudo -n rm -rf "${own:?}/measure"
     rm -f "${own:?}/models.tar"
-    [ -e "$HOME/.offbox-unclean" ] || { : >"$HOME/.offbox-unclean" && fresh=1; }
+    (set -C && : >"$HOME/.offbox-unclean") 2>/dev/null && fresh=1
     if ! drop_guest; then
         fresh=""
         : >"$HOME/.offbox-unclean"
         echo "offbox-guest: cannot remove the guest, so the machine is marked as not clean" >&2
         [ "$rc" != 0 ] || rc=91
     fi
-    [ -z "$tainted" ] || [ "$rc" != 0 ] || rc=91
+    [ -z "$tainted" ] || { fresh="" && [ "$rc" != 0 ]; } || rc=91
     if ! clean_up; then
         fresh=""
         : >"$HOME/.offbox-unclean"
