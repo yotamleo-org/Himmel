@@ -68,7 +68,6 @@ mkdir -p "$race_reg.lock"
 printf '%s\n' first > "$race_reg.lock/owner"
 out=$(
     export RACE_REGISTRY_LOCK="$race_reg.lock"
-    # The registration subprocess invokes these exported test shims.
     # shellcheck disable=SC2329
     mkdir() {
         if [ "$#" -eq 1 ] && [ "$1" = "$RACE_REGISTRY_LOCK" ]; then return 0; fi
