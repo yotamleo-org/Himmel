@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cr-reset.sh <pr> — reset a PR branch's /pr-check review-round counters
 # (the Telegram /cr-reset break-glass op).
-# Exit: 0 reset / 1 bad input / 5 lock or state error / 12 not resettable (closed, fork, or no review-round state for the branch) / 13 gh failed / 19 agent marker.
+# Exit: 0 reset / 1 bad input / 2 help / 5 lock or state error / 12 not resettable (closed, fork, or no review-round state for the branch) / 13 gh failed / 19 agent marker.
 set -uo pipefail
 case "${1:-}" in
 -h|--help)
