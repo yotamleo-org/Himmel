@@ -1456,6 +1456,10 @@ case_raw_kept_patched() {
     echo 'mkdir "$home/.himmel/state/offbox-lost/20250101T000000Z-bx_late-1"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: two late saves of early runs both stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 2 | cut -d - -f 2 | tr '\n' ' ')" = "20 bx_late bx_9 "
+    rm -rf "$lost" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    echo 'if [ -e "$part/stderr" ]; then sleep 1.1; mkdir "$lost/20250101T000000Z-bx_mid-1"; sleep 1.1; else rm "$home/stub/saves"; fi' >"$STUB/at-save"
+    ask boat
+    check "raw-kept: the age of a folder counts from the end of its save" test "$lost/$(kept_raw | tail -n 1)" -nt "$lost/20250101T000000Z-bx_mid-1"
     for n in 'echo mine >"$lost/$name"' 'mkdir "$lost/$name" && echo mine >"$lost/$name/stdout"' 'ln -s "$home/elsewhere" "$lost/$name"' 'mkdir "$part" && echo mine >"$part/stdout"'; do
         rm -rf "$lost" && mkdir -p "$lost" "$CASE/home/elsewhere" && echo "$n" >"$STUB/at-name" && : >"$STUB/boat.calls"
         ask boat

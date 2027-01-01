@@ -693,7 +693,7 @@ keep_raw() {
     if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost") 2>/dev/null; then
         [ "$begun" = "$name" ] || [ -e "$lost/$name" ] || [ -L "$lost/$name" ] || [ -e "$part" ] || [ -L "$part" ] || begun=$name
         if [ "$begun" = "$name" ]; then
-            [ -d "$lost/$name" ] || { { [ -d "$part" ] || mkdir -m 700 "$part"; } && clip "$tmp/stdout" >"$part/stdout" && clip "$tmp/stderr" >"$part/stderr" && mv "$part" "$lost/$name"; } 2>/dev/null
+            [ -d "$lost/$name" ] || { { [ -d "$part" ] || mkdir -m 700 "$part"; } && clip "$tmp/stdout" >"$part/stdout" && clip "$tmp/stderr" >"$part/stderr" && touch "$part" && mv "$part" "$lost/$name"; } 2>/dev/null
             if [ -d "$lost/$name" ]; then
                 about="its output is kept in ~/.himmel/state/offbox-lost/$name"
                 for at in "$lost"/*; do
