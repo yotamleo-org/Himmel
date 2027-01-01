@@ -1030,6 +1030,46 @@ _listed_projects() {
     node "$ROOT/scripts/himmelctl/lib/state.js" list-targets --json | jq -r '.[].path' | tr -d '\r'
 }
 
+report_projects_behind() {
+    local adopt="$ROOT/scripts/adopt.sh" dir out behind=() renew=() q
+    [ -f "$adopt" ] || return 0
+    while IFS= read -r dir; do
+        [ -n "$dir" ] && [ -f "$dir/scripts/hooks/check-commit-msg.sh" ] && [ ! "$dir" -ef "$ROOT" ] || continue
+        if ! out=$(cd "$dir" && bash "$adopt" --profile core --scope project --dry-run 2>&1 </dev/null); then
+            echo "    not checked: $dir (the preview of its copies failed)"
+            continue
+        fi
+        if grep -qE '^  would (replace|add) ' <<< "$out"; then behind+=("$dir"); fi
+    done <<EOF
+$(_listed_projects)
+EOF
+    [ "${#behind[@]}" -gt 0 ] || return 0
+    if [ -n "${UPD_PROJECTS:-}" ]; then
+        printf '\n==> your projects\n'
+        for dir in "${behind[@]}"; do
+            if ! out=$(git -C "$dir" status --porcelain 2>&1) || [ -n "$out" ]; then
+                renew+=("$dir")
+                echo "    left alone: $dir has changes that are not committed"
+            elif out=$(cd "$dir" && bash "$adopt" --profile core --scope project 2>&1 </dev/null); then
+                echo "    renewed: $dir (commit it through a branch, as you committed the install)"
+            else
+                renew+=("$dir")
+                echo "    failed: $dir"
+                printf '%s\n' "$out" | tail -5 | sed 's/^/        /'
+            fi
+        done
+    else
+        renew=("${behind[@]}")
+    fi
+    [ "${#renew[@]}" -gt 0 ] || return 0
+    printf '\n==> these projects still have the older copies of Himmel; to renew one, run its line and commit the result:\n'
+    for dir in "${renew[@]}"; do
+        printf -v q 'cd %q && bash %q --profile core --scope project' "$dir" "$adopt"
+        echo "    $q"
+    done
+    [ -n "${UPD_PROJECTS:-}" ] || echo "    or all that have nothing uncommitted: bash $(printf '%q' "$ROOT/scripts/himmel-update.sh") --projects"
+}
+
 rewire_statusline() {
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local dir
@@ -4515,6 +4555,9 @@ Options (any position):
                       NO_COLOR is set)
   --no-sudo           never run sudo; print the exact command instead (afk-sudo
                       root helper refresh)
+  --projects          full update only: also renew Himmel's copies in each
+                      recorded project that has nothing uncommitted; you commit
+                      the result. Without it the update names those projects
   --refresh-external  retry every external item now (manual-tier marketplaces,
                       unversioned or project-only plugins, stale pins) instead of
                       waiting out HIMMEL_UPDATE_EXTERNAL_TTL_HOURS
@@ -4852,6 +4895,7 @@ for upd_a in "$@"; do
         --no-color) UPD_NO_COLOR=1 ;;
         --no-sudo) UPD_NO_SUDO=1 ;;
         --refresh-external) UPD_REFRESH_EXTERNAL=1 ;;
+        --projects) UPD_PROJECTS=1 ;;
         --skip) upd_skip_next=1; upd_skip_given="$upd_skip_given," ;;
         *) upd_args+=("$upd_a") ;;
     esac
@@ -5155,6 +5199,7 @@ upd_print_parts() {
     echo "    - Codex hook approval check (report only)"
     echo "    - restart notice for running sessions (report only)"
     echo "    - station proof run (scripts/proof/run.sh)"
+    echo "    - projects with older copies of Himmel (named only; --projects renews them)"
 }
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
@@ -5444,4 +5489,5 @@ report_running_sessions || true
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
+report_projects_behind
 [ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"
