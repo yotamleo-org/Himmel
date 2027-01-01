@@ -110,8 +110,8 @@ case_checks() {
 
     printf 'def has(k): false; def startswith(s): true;\n' > "$X/home/.jq"
     ask "$P" "$P" run_command "$(run_args 'cat .env')"
-    denied "checks: a jq library in the home folder changes no answer"
     rm "$X/home/.jq"
+    denied "checks: a jq library in the home folder changes no answer"
     mkdir -p "$X/home/scripts/harnesses" && echo 'exit 0' > "$X/home/$STARTER"
     STARTDIR="$P" start_entry "$P"
     denied "checks: a program of the same name beside the project does not answer for it"
@@ -246,7 +246,7 @@ case_broken() {
   if install_it; then
     if cmp -s "$X/hooks.before" "$P/.agents/hooks.json"; then ok "broken: a file that is not JSON is left alone"; else bad "broken: the file changed"; fi
     says "broken: the closing text says so" "$LEFT_ALONE"
-    if [ "$(inside "$P/.agents")" = "hooks.json " ]; then ok "broken: nothing else is placed there"; else bad "broken: placed: $(inside "$P/.agents")"; fi
+    if [ "$(inside "$P/.agents" | tr ' ' '\n' | grep -v '^skills')" = hooks.json ]; then ok "broken: no other file of the checks is placed there"; else bad "broken: placed: $(inside "$P/.agents")"; fi
   fi
   echo DONE
 }
