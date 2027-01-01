@@ -1722,15 +1722,18 @@ for (const form of ['alone', 'in the chain of a session']) {
   });
 }
 
-test('a check that runs alone: a long output reaches a slow reader whole, and the exit code stays', () => {
-  for (const code of [0, 3]) {
-    withStarted({ [STARTER]: `head -c 1048576 /dev/zero | tr "\\0" x\nexit ${code}\n` }, [], ({ dir, at }) => {
+test('a check that runs alone: a long output reaches a slow reader whole, up to the limit, and the exit code stays', () => {
+  const mib = 1024 * 1024;
+  for (const [code, sent, arrives, ends] of [[0, mib, mib, 0], [3, mib, mib, 3], [0, 257 * mib, 256 * mib, 2]]) {
+    withStarted({ [STARTER]: `head -c ${sent} /dev/zero\nexit ${code}\n` }, [], ({ dir, at }) => {
       const run = spawnSync(resolveBash(), ['-c', '"$@" | { sleep 1; wc -c; }; echo "${PIPESTATUS[0]}"', '-', process.execPath, LAUNCHER, at(STARTER)], {
         cwd: dir,
         encoding: 'utf8',
         input: JSON.stringify({ session_id: 'started', hook_event_name: 'SessionStart' }),
       });
-      assert.deepEqual(run.stdout.trim().split(/\s+/), ['1048576', String(code)], run.stderr);
+      const [arrived, ended] = run.stdout.trim().split(/\s+/).map(Number);
+      assert.equal(ended, ends, run.stderr);
+      assert.ok(sent === arrives ? arrived === sent : arrived >= arrives, `${arrived} of ${sent} arrived`);
     });
   }
 });

@@ -2093,10 +2093,12 @@ function main() {
   const changed = refuses(result) ? null : changedVerdict(integrity.files);
   if (changed) {
     denyIntegrityMismatch(hookScript, changed.relPath, changed.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
-    process.exit(verdict(skipOnNonGatingEvent(hookInput, hookScript, changed) ? 0 : 2));
+    process.exitCode = verdict(skipOnNonGatingEvent(hookInput, hookScript, changed) ? 0 : 2);
+    return;
   }
   if (readinessTimeout) {
-    process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`)));
+    process.exitCode = verdict(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`));
+    return;
   }
   if (keptMs) {
     const stderr = result.stderr || '';
@@ -2111,11 +2113,15 @@ function main() {
   if (result.error && !isRecoverableEpipe(result)) {
     if (typeof result.stdout === 'string') process.stdout.write(result.stdout);
     process.stderr.write(`run-hook-with-bash: failed to start ${bash}: ${result.error.message}\n`);
-    process.exit(verdict(2));
+    process.exitCode = verdict(2);
+    return;
   }
   if (readinessGuard) {
     const fault = readinessProtocolFault(result, typeof result.stdout === 'string' ? result.stdout : '');
-    if (fault !== null) process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), fault)));
+    if (fault !== null) {
+      process.exitCode = verdict(denyReadinessProtocolFault(path.basename(hookScript), fault));
+      return;
+    }
   }
   const out = typeof result.stdout === 'string' ? result.stdout : '';
   const answer = out.trim() ? parseJsonObject(out) : {};
