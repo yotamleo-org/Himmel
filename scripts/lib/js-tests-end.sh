@@ -28,9 +28,9 @@ case "${1:-}" in
         fi ;;
     bun)
         if [ "${2:-}" = test ]; then
-            "$@" 2>&1 | tee "$tmp/said"
+            bun test --reporter=junit "--reporter-outfile=$tmp/ended.xml" "${@:3}" 2>&1 | tee "$tmp/said"
             rc=${PIPESTATUS[0]}
-            if [ "$rc" = 0 ] && ! grep -qE '^Ran [0-9]+ tests? across [0-9]+ files?\.' "$tmp/said"; then
+            if [ "$rc" = 0 ] && ! { [ -s "$tmp/ended.xml" ] && grep -qE '^Ran [0-9]+ tests? across [0-9]+ files?\.' "$tmp/said"; }; then
                 echo "js-tests-end: bun did not report the end of its run: a test file ended the process early" >&2
                 rc=1
             fi
