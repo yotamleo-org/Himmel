@@ -39,7 +39,8 @@ func (g *guard) withoutBodies() {
 	if !known || !note && (g.match(bareHeredocRE, g.cmd) || !g.commitMessage(c.calls)) {
 		o := catCommands{outer: true}
 		if o.all(list) {
-			g.openTarget, _ = g.savedNote(o.calls)
+			note, written = g.savedNote(o.calls)
+			g.openTarget = note && !written
 		}
 		return
 	}
