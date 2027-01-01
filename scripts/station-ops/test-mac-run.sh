@@ -11,8 +11,29 @@ PIDS=""
 trap 'kill $PIDS 2>/dev/null; rm -rf "$W"' EXIT
 export HIMMEL_MAC_RUN_DIR="$W/state"
 unset HIMMEL_MAC_RUN HIMMEL_MAC_RUN_CALLER
-mkdir -p "$W/state"
-echo 2 > "$W/state/places"
+export HIMMEL_MAC_RUN_SETTLE_S=0
+mkdir -p "$W/state" "$W/sys"
+# what the Mac says about itself: the share of its processors that does nothing, and its memory
+cat > "$W/sys/top" <<'SH'
+#!/bin/sh
+echo "CPU usage: 1.0% user, 0.0% sys, 99.0% idle"
+echo "CPU usage: 50.0% user, 5.0% sys, $(cat "$ROOM/idle")% idle"
+SH
+cat > "$W/sys/sysctl" <<'SH'
+#!/bin/sh
+cat "$ROOM/memory"
+SH
+cat > "$W/sys/taskpolicy" <<'SH'
+#!/bin/sh
+[ "$1 $2" = "-c utility" ] || exit 64
+shift 2
+RUN_CLASS=utility exec "$@"
+SH
+chmod +x "$W/sys/top" "$W/sys/sysctl" "$W/sys/taskpolicy"
+export ROOM="$W" PATH="$W/sys:$PATH"
+idle() { echo "$1" > "$W/idle.new" && mv "$W/idle.new" "$W/idle"; }
+idle 90
+echo 1 > "$W/memory"
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: got '$2', want '$3'"; fails=$((fails + 1)); fi; }
 until_true() {
@@ -33,27 +54,48 @@ check "the first run starts" "$(until_true test -s "$W/a1.up")" yes
 hold A a2
 check "a second run of the same ticket waits" "$(until_true waits A)" yes
 hold B b1
-check "another ticket takes the free place, past the one that may not run yet" "$(until_true test -s "$W/b1.up")" yes
+check "another ticket starts while the Mac has room, past the one that may not run yet" "$(until_true test -s "$W/b1.up")" yes
 b1=$LAST
+idle 0.5
 hold C c1
-check "with both places taken the next one waits" "$(until_true waits C)" yes
-check "it says what it waits for" "$(until_true grep -q 'C waits for its turn.*2 of 2 places taken' "$W/c1.err")" yes
+check "with no processor free the next one waits" "$(until_true waits C)" yes
+check "it says what it waits for" "$(until_true grep -q 'C waits for its turn.*2 at work (A, B), 2 waiting' "$W/c1.err")" yes
 hold D d1
 check "one more waits behind it" "$(until_true waits D)" yes
 SINCE=$(($(date +%s) - 600)) hold O o1
 check "and one that has waited elsewhere for ten minutes" "$(until_true waits O)" yes
 : > "$W/b1.stop"
-check "the one that has waited longest gets the free place" "$(until_true test -s "$W/o1.up")" yes
-: > "$W/o1.stop"
-check "then the one that came first" "$(until_true test -s "$W/c1.up")" yes
 wait "$b1"
-check "and the later one still waits" "$([ -e "$W/d1.up" ] && echo started || echo waits)" waits
+sleep 2
+check "a run that ends makes no room by itself while the processors are busy" "$(mr --list | grep -c '^runs')" 1
 : > "$W/a1.stop"
-check "a freed ticket takes its turn in the order it came" "$(until_true test -s "$W/a2.up")" yes
-: > "$W/a2.stop"; : > "$W/c1.stop"
-check "then the last one" "$(until_true test -s "$W/d1.up")" yes
-: > "$W/d1.stop"
+check "with nothing at work one may always go: the one that has waited longest" "$(until_true test -s "$W/o1.up")" yes
+sleep 2
+check "and only that one" "$(mr --list | grep -c '^runs')" 1
+echo 2 > "$W/memory"
+idle 90
+sleep 2
+check "processors alone are not enough while memory is short" "$(mr --list | grep -c '^runs')" 1
+echo 1 > "$W/memory"
+check "with room again all start" "$(until_true test -s "$W/a2.up" -a -s "$W/c1.up" -a -s "$W/d1.up")" yes
+check "in the order they came" "$(cd "$W" && find a2.up -newer c1.up; cd "$W" && find c1.up -newer d1.up)" ""
+: > "$W/o1.stop"; : > "$W/a2.stop"; : > "$W/c1.stop"; : > "$W/d1.stop"
 wait "$LAST"
+until_true test -z "$(mr --list)" >/dev/null
+
+HIMMEL_MAC_RUN_SETTLE_S=600
+hold S s1
+check "a run starts" "$(until_true test -s "$W/s1.up")" yes
+hold T t1
+sleep 2
+check "right after a start the next one waits until that start shows in the numbers" "$([ -e "$W/t1.up" ] && echo started || echo waits)" waits
+: > "$W/s1.stop"
+check "but not once nothing is at work" "$(until_true test -s "$W/t1.up")" yes
+: > "$W/t1.stop"
+wait "$LAST"
+HIMMEL_MAC_RUN_SETTLE_S=0
+# shellcheck disable=SC2016 # expanded by the child
+check "a run works in the class that lets a person's programs go first" "$(mr U -- sh -c 'echo "$RUN_CLASS"')" utility
 
 sleep 300 & boss=$!
 # shellcheck disable=SC2016 # expanded by the child
@@ -78,7 +120,7 @@ check "the exit code is the command's own" "$?" 7
 check "a run inside a run needs no second place" "$(mr G -- python3 -I "$HERE/mac-run.py" G -- echo inside)" inside
 mr G 2>/dev/null
 check "a wrong call runs nothing" "$?" 2
-check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 9
+check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 12
 
 load() { python3 -I -c '
 import os, runpy, sys
@@ -92,7 +134,7 @@ mkdir -p "$W/bin"
 cat > "$W/bin/ps" <<'SH'
 #!/bin/sh
 PATH=/bin:/usr/bin ps "$@"
-case "$*" in *pcpu*) echo "990001 1 150.0 /bin/git"; echo "990002 1 3.0 /bin/sleep"; echo "990003 $(cat "$IN_PID") 80.0 /bin/bun" ;; esac
+case "$*" in *pcpu*) echo "990001 1 ${OUT_IDLE:-150}.0 /bin/git"; echo "990002 1 3.0 /bin/sleep"; echo "990003 $(cat "$IN_PID") 80.0 /bin/bun" ;; esac
 SH
 cat > "$W/bin/lsof" <<'SH'
 #!/bin/sh
@@ -108,10 +150,13 @@ check "more than that names the folders outside the line first, the run with a p
     "The Mac is overloaded: load 62 on 12 processors over five minutes. Outside the waiting line: OUT-1 (150 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
 check "the same again gives no line" "$(seen)" ""
 : > "$MORE"
+check "memory that is short is said even at a low load" "$(rm "$W/state/alerted"; echo 2 > "$W/memory"; PATH="$W/bin:$PATH" load 3 | grep -c 'overloaded: memory is short, load 3')" 1
+echo 1 > "$W/memory"
 check "a new folder outside gives one" "$(seen | grep -c 'Outside the waiting line: .*OUT-2')" 1
 check "and only one" "$(seen)" ""
 touch -t 202001010000 "$W/state/alerted"
 check "after half an hour it says it again" "$(seen | grep -c 'load 62')" 1
+check "a high load of runs in the line alone gives no line" "$(rm "$W/state/alerted"; OUT_IDLE=1 seen)" ""
 : > "$W/h1.stop"
 wait "$LAST"
 
@@ -123,8 +168,8 @@ if command -v zsh >/dev/null && [ -x /usr/bin/python3 ]; then
     over_ssh() { ZDOTDIR="$W/z" SSH_CONNECTION=x zsh -c "$1"; }
     check "a test run over ssh takes its turn by itself, under its folder's name" "$(over_ssh "bash $W/inner_tmp/TICKET-2/prove.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
     ln -s "$HERE/mac-run.py" "$W/mac-run"
-    echo 1 > "$W/state/places"
-    check "a run that names its ticket keeps that name and needs one place" "$(over_ssh "python3 -I $W/mac-run TICKET-3 -- bash $W/inner_tmp/TICKET-2/prove.sh; grep -o 'TICKET-3\", \"waited' $W/state/runs.jsonl; python3 -I $W/mac-run --list | grep -c 'runs .* TICKET-3 '")" "TICKET-3
+    idle 0
+    check "a run that names its ticket keeps that name and does not wait for itself" "$(over_ssh "python3 -I $W/mac-run TICKET-3 -- bash $W/inner_tmp/TICKET-2/prove.sh; grep -o 'TICKET-3\", \"waited' $W/state/runs.jsonl; python3 -I $W/mac-run --list | grep -c 'runs .* TICKET-3 '")" "TICKET-3
 1"
     check "reading a log does not" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; cat $W/inner_tmp/TICKET-2/prove.sh")" "
 $(cat "$W/inner_tmp/TICKET-2/prove.sh")"

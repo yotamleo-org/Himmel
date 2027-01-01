@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Test runs on a shared Mac take turns: at most N at once, one per ticket, the rest in the order they came.
+"""Test runs on a shared Mac take turns: the next one starts when the Mac has room, one per ticket, in the order they came.
 
   mac-run.py <ticket> -- <command...>   wait for the turn, run the command, give back its exit code
   mac-run.py --since <unix time> <ticket> -- <command...>   the same for a run that has waited elsewhere since then
   mac-run.py --auto <shell command>     the same for a command that came over ssh; the ticket is the folder it names
   mac-run.py --shell-line               the line for ~/.zshenv that sends test runs that come over ssh through --auto
   mac-run.py --list                     who runs and who waits
-  mac-run.py --load                     one line when the load was over twice the processors for five minutes, else nothing;
-                                        again only for a new folder outside the line, or after half an hour
+  mac-run.py --load                     one line when memory is short, or when the load was over twice the processors for five minutes and
+                                        folders outside the line work; again only for a new such folder, or after half an hour
 
-N is the number in <state>/places, 4 without the file. A run ends with its ssh connection, and its process
+Room is: at least one processor does nothing, macOS itself does not call memory short, and the last start was long enough ago to show in
+both. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
 group ends with the run, so nothing may be left behind on purpose. A place is a kernel lock: it is free again when its holder is gone.
 """
 import collections
@@ -17,6 +18,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -24,7 +26,7 @@ import time
 
 STATE = os.environ.get("HIMMEL_MAC_RUN_DIR") or os.path.expanduser("~/.himmel/state/mac-run")
 LINE = os.path.join(STATE, "line")
-PLACES = 4
+SETTLE_S = float(os.environ.get("HIMMEL_MAC_RUN_SETTLE_S", 10))  # a start must show in the numbers before the next one
 NOTE_S = 300
 ALERT_S = 1800
 SHARE = 20  # percent of a processor: what a folder outside the line must use to make the line speak again
@@ -69,12 +71,15 @@ def alive(pid):
     return True
 
 
-def places():
-    try:
-        with open(os.path.join(STATE, "places")) as f:
-            return max(1, int(f.read()))
-    except (OSError, ValueError):
-        return PLACES
+def memory_short():
+    """what macOS itself says: 1 is normal, 2 a warning, 4 critical"""
+    return subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], stdout=subprocess.PIPE, universal_newlines=True).stdout.strip() != "1"
+
+
+def room():
+    out = subprocess.run(["top", "-l", "2", "-n", "0", "-s", "2"], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    idle = re.findall(r"CPU usage:.* ([\d.]+)% idle", out)
+    return bool(idle) and float(idle[-1]) * os.cpu_count() >= 100 and not memory_short()
 
 
 def entries():
@@ -115,25 +120,32 @@ class Turn:
         self.file.flush()
 
     def mine_now(self):
-        """True once it is my turn: the first in the line whose ticket does not run yet, while a place is free"""
-        with locked():
-            line = entries()
-            busy = {e["ticket"] for _, e in line if e["runs"]}
-            if sum(e["runs"] for _, e in line) >= places():
+        """True once it is my turn: the first in the line whose ticket does not run yet, when nothing runs or the Mac has room"""
+        seen = None
+        while True:
+            with locked():
+                line = entries()
+                runs = {n: e for n, e in line if e["runs"]}
+                busy = {e["ticket"] for e in runs.values()}
+                first = next((n for n, e in line if not e["runs"] and e["ticket"] not in busy), None)
+                if first != self.name:
+                    return False
+                if not runs or seen == set(runs):
+                    self.me.update(runs=True, began=time.time())
+                    self.write()
+                    return True
+                if time.time() - max(e["began"] for e in runs.values()) < SETTLE_S:
+                    return False
+            if not room():
                 return False
-            first = next((n for n, e in line if not e["runs"] and e["ticket"] not in busy), None)
-            if first != self.name:
-                return False
-            self.me.update(runs=True, began=time.time())
-            self.write()
-            return True
+            seen = set(runs)
 
     def leave(self, rc):
         with locked():
             os.unlink(os.path.join(LINE, self.name))
             if self.me["runs"]:
                 row = {"ticket": self.me["ticket"], "waited_s": round(self.me["began"] - self.me["came"]), "ran_s": round(time.time() - self.me["began"]),
-                       "rc": rc, "places": places(), "load1": round(os.getloadavg()[0], 1)}
+                       "rc": rc, "load1": round(os.getloadavg()[0], 1)}
                 with open(os.path.join(STATE, "runs.jsonl"), "a") as f:
                     f.write(json.dumps(row) + "\n")
 
@@ -195,6 +207,8 @@ def run(ticket, argv, shown, since=None):
             time.sleep(1)
             if boss and not alive(boss):
                 raise Ended("the ssh connection is gone")
+        if shutil.which("taskpolicy"):
+            argv = ["taskpolicy", "-c", "utility"] + argv
         child = subprocess.Popen(argv, start_new_session=True, env=dict(os.environ, HIMMEL_MAC_RUN=ticket))
         while rc == 143:
             try:
@@ -224,7 +238,7 @@ def summary():
     with locked():
         line = entries()
     runs = [e["ticket"] for _, e in line if e["runs"]]
-    return "%d of %d places taken (%s), %d waiting" % (len(runs), places(), ", ".join(runs), len(line) - len(runs))
+    return "%d at work (%s), %d waiting" % (len(runs), ", ".join(runs), len(line) - len(runs))
 
 
 def show():
@@ -243,8 +257,8 @@ def in_line():
 
 
 def load_line():
-    cpus, load = os.cpu_count(), os.getloadavg()[1]
-    if load <= 2 * cpus:
+    cpus, load, short = os.cpu_count(), os.getloadavg()[1], memory_short()
+    if load <= 2 * cpus and not short:
         return
     inside, rows = in_line(), table()
     where = {True: collections.defaultdict(lambda: [0.0, 0]), False: collections.defaultdict(lambda: [0.0, 0])}
@@ -265,6 +279,8 @@ def load_line():
         return ", ".join("%s (%d %% of a processor, %d processes)" % (n, cpu, count) for n, (cpu, count) in top) or "none"
 
     outside = {n: c for n, c in where[False].items() if c[0] >= SHARE}
+    if not outside and not short:  # the runs in the line give way by themselves
+        return
     stamp = os.path.join(STATE, "alerted")
     try:
         with open(stamp) as f:
@@ -273,8 +289,8 @@ def load_line():
             return
     except (OSError, ValueError):
         pass
-    print("The Mac is overloaded: load %d on %d processors over five minutes. Outside the waiting line: %s. In it: %s. Turns: %s."
-          % (load, cpus, names(outside), names(where[True]), summary()))
+    print("The Mac is overloaded: %sload %d on %d processors over five minutes. Outside the waiting line: %s. In it: %s. Turns: %s."
+          % ("memory is short, " if short else "", load, cpus, names(outside), names(where[True]), summary()))
     with open(stamp, "w") as f:
         json.dump(sorted(outside), f)
 
