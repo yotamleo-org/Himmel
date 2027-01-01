@@ -198,6 +198,52 @@ SH
     rm -rf "$lk.claim"
     bash "$LIB" release "$doc" holder8274force >/dev/null 2>&1
 
+    doc="$HANDOVER_DIR/release-audit-snapshot.md"; : > "$doc"
+    lk="$HANDOVER_DIR/.locks/queue/release-audit-snapshot.lock"
+    bash "$LIB" acquire "$doc" audit-old >/dev/null 2>&1
+    out="$(bash -c '
+        ql_lib=$1 doc=$2
+        . "$ql_lib"
+        eval "$(declare -f _ql_release_claim_take | sed "1s/_ql_release_claim_take/_ql_original_release_claim_take/")"
+        _ql_release_claim_take() {
+            QUEUE_LOCK_TAKEOVER=1 bash "$ql_lib" acquire "$doc" audit-new || return "$?"
+            _ql_original_release_claim_take "$@"
+        }
+        QUEUE_LOCK_FORCE_RELEASE=1 queue_lock_release "$doc"
+    ' _ "$LIB" "$doc" 2>&1)"; a_rc=$?
+    if [ "$a_rc" -eq 0 ] && [ ! -e "$lk" ] \
+        && grep -q 'FORCED RELEASE of session=audit-new .*release-audit-snapshot.lock' "${lk%/*}/takeovers.log"; then
+        pass "force-release audit names the holder acquired before its release claim"
+    else
+        fail "force-release audit after takeover: rc=$a_rc out=$out"
+    fi
+
+    doc="$HANDOVER_DIR/release-mutex-diagnostics.md"; : > "$doc"
+    lk="$HANDOVER_DIR/.locks/queue/release-mutex-diagnostics.lock"
+    bash "$LIB" acquire "$doc" mutex-holder >/dev/null 2>&1
+    for mode in normal force; do
+        out="$(bash -c '
+            . "$1"
+            _ql_with_queue_mutation() { return "$mutation_rc"; }
+            mutex_release() {
+                local mutation_rc=$1
+                if [ "$mode" = force ]; then QUEUE_LOCK_FORCE_RELEASE=1 queue_lock_release "$doc"
+                else queue_lock_release "$doc" mutex-holder; fi
+            }
+            doc=$2 mode=$3
+            mutex_release 4; echo "BUSY=$?"
+            mutex_release 127; echo "UNAVAILABLE=$?"
+        ' _ "$LIB" "$doc" "$mode" 2>&1)"
+        if grepq "$out" '^BUSY=2$' && grepq "$out" '^UNAVAILABLE=1$' \
+            && grepq "$out" 'a queue update is in progress' && grepq "$out" 'could not lock the queue directory' \
+            && [ -f "$lk/owner.json" ] && [ ! -e "$lk.claim" ]; then
+            pass "$mode release distinguishes queue mutex contention and backend failure"
+        else
+            fail "$mode release mutex diagnostics: $out"
+        fi
+    done
+    bash "$LIB" release "$doc" mutex-holder >/dev/null 2>&1
+
     if [ "$(id -u)" -ne 0 ]; then
         doc="$HANDOVER_DIR/release-t8274-brand.md"; : > "$doc"
         lk="$HANDOVER_DIR/.locks/queue/release-t8274-brand.lock"
@@ -3550,6 +3596,7 @@ RELEASE_GATE="$TMPDIR_ROOT/claim-expiry-release.gate"
 ) > "$TMPDIR_ROOT/expiry.out" 2>&1 & expiry_pid=$!
 f_wait_reached "$EXPIRY_GATE" || fail "expired claim delete never reached its pause point"
 (
+    trap - EXIT
     # shellcheck source=queue-lock.sh
     . "$LIB"
     _ql_takeover_claim_release "$CLAIM" old-expiry || exit 2
