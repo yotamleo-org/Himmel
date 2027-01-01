@@ -49,7 +49,6 @@ var (
 	armTeePat      = shell.NewERE(armTeeRE)
 	armLnPat       = shell.NewERE(armLnRE)
 	armGitPat      = shell.NewERE(armGitRE)
-	armPSWriterPat = shell.NewERE(armPSWriterRE)
 )
 
 type alternatives struct {

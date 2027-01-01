@@ -451,19 +451,27 @@ else
 fi
 rm -rf "$t"
 
-echo "== C34: this checkout gives no warning about a guard that no hook list starts =="
-t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c34.XXXXXX")" || { fail "C34 own checkout: mktemp -d failed"; exit 1; }
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C34 --no-color 2>&1)"
-if grepq "$out" 'OK   C34-cost-guards' && ! grepq "$out" 'WARN C34'; then pass "C34 own checkout -> no WARN"; else fail "C34 own checkout -> $out"; fi
+echo "== C34: a hook list without guard-subagent-model.sh is no finding =="
+t="$(mktemp -d -t himmel-doctor-c32.XXXXXX)" || { fail "C34 guard taken out: mktemp -d failed"; exit 1; }
+c32_fixture_base "$t"
+cp "$REPO_ROOT/scripts/hooks/guard-subagent-model.sh" "$t/scripts/hooks/guard-subagent-model.sh"
+cp "$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh" "$t/scripts/hooks/guard-implementor-dispatch.sh"
+cp "$REPO_ROOT/scripts/context-fill.sh" "$t/scripts/context-fill.sh"
+cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$t/marketplace/plugins/himmel-ops/hooks/hooks.json"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+c32_line="$(printf '%s' "$out" | grep 'C34-cost-guards')"
+if grepq "$c32_line" 'OK   C34-cost-guards' && ! grepq "$c32_line" 'WARN C34-cost-guards' && ! grepq "$out" -F 'guard-subagent-model'; then
+    pass "C34 -> no line about it for the shipped hook list"
+else
+    fail "C34 guard taken out -> $c32_line"
+fi
 rm -rf "$t"
 
 echo "== C34: guard-implementor-dispatch.sh present but does not mention seven_day -> WARN (dispatch gate is five-hour-blind) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C34 five-hour-blind: mktemp -d failed"; exit 1; }
 c32_fixture_base "$t"
-cp "$REPO_ROOT/scripts/hooks/guard-subagent-model.sh" "$t/scripts/hooks/guard-subagent-model.sh"
 cp "$REPO_ROOT/scripts/context-fill.sh" "$t/scripts/context-fill.sh"
 printf '#!/usr/bin/env bash\n# no weekly bank awareness here\nexit 0\n' > "$t/scripts/hooks/guard-implementor-dispatch.sh"
-printf '{"hooks":{"PreToolUse":[{"matcher":"Agent","hooks":[{"command":"guard-subagent-model.sh"}]}]}}' > "$t/marketplace/plugins/himmel-ops/hooks/hooks.json"
 out="$(run_doctor_fake_repo "$t" "$t/home")"
 c32_line="$(printf '%s' "$out" | grep 'C34-cost-guards' | grep -F 'five-hour-blind')"
 if grepq "$c32_line" 'WARN C34-cost-guards' && grepq "$c32_line" -F 'five-hour-blind'; then
@@ -476,10 +484,8 @@ rm -rf "$t"
 echo "== C34: context-fill.sh present but no --warn-at support -> INFO, not WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C34 no-warn-at: mktemp -d failed"; exit 1; }
 c32_fixture_base "$t"
-cp "$REPO_ROOT/scripts/hooks/guard-subagent-model.sh" "$t/scripts/hooks/guard-subagent-model.sh"
 cp "$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh" "$t/scripts/hooks/guard-implementor-dispatch.sh"
 printf '#!/usr/bin/env bash\n# no fill-threshold flag here\nexit 0\n' > "$t/scripts/context-fill.sh"
-printf '{"hooks":{"PreToolUse":[{"matcher":"Agent","hooks":[{"command":"guard-subagent-model.sh"}]}]}}' > "$t/marketplace/plugins/himmel-ops/hooks/hooks.json"
 out="$(run_doctor_fake_repo "$t" "$t/home")"
 c32_line="$(printf '%s' "$out" | grep 'C34-cost-guards' | grep -F 'warn-at')"
 if grepq "$c32_line" 'INFO C34-cost-guards' && ! grepq "$c32_line" 'WARN C34-cost-guards'; then
