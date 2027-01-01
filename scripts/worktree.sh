@@ -516,7 +516,7 @@ ORIGIN_PR_CACHE=""
 ORIGIN_PR_CACHE_OK=0
 
 fetch_github_pr_cache() {
-    local nwo="$1" state="all"
+    local nwo="$1" state="${2:-all}"
     [ "$ORPHANS" -eq 0 ] || state="open"
     forge_in_primary _gh api --paginate "repos/$nwo/pulls?state=$state&per_page=100" \
         --jq '.[] | [.base.repo.full_name, .head.ref, (if .state == "open" then "open" elif .merged_at != null then "merged" else "closed" end), .head.sha] | @tsv'
@@ -1582,12 +1582,15 @@ tree_claim() {
 }
 
 t3_keeps_unmerged() {
+    local prs="$ORIGIN_PR_CACHE"
     t3_tree "$1" || return 1
     if ! worktree_thread_finished "$1"; then
         WORKTREE_KEEP_REASON="no finished T3 thread names it"
     elif [ "$HAVE_FORGE" -eq 0 ] || [ "$FORGE_KIND" != "github" ] || [ "$ORIGIN_PR_CACHE_OK" -eq 0 ]; then
         WORKTREE_KEEP_REASON="the open pull requests cannot be read"
-    elif awk -F'\t' -v tip="$2" '$3 == "open" && $4 == tip { found = 1 } END { exit !found }' <<<"$ORIGIN_PR_CACHE"; then
+    elif [ "${3:-}" = now ] && ! prs=$(fetch_github_pr_cache "$ORIGIN_NWO" open); then
+        WORKTREE_KEEP_REASON="the open pull requests cannot be read right before the removal"
+    elif awk -F'\t' -v tip="$2" '$3 == "open" && $4 == tip { found = 1 } END { exit !found }' <<<"$prs"; then
         WORKTREE_KEEP_REASON="an open pull request has its commit as head"
     else
         return 1
@@ -1695,7 +1698,7 @@ reclaim_detached() {
         SKIPPED=$((SKIPPED+1)); return 0
     fi
     worktree_owners_forget
-    if worktree_owner_keeps "$wt" || t3_keeps_unmerged "$wt" "$head"; then
+    if worktree_owner_keeps "$wt" || t3_keeps_unmerged "$wt" "$head" now; then
         keep_by_rule "$wt" "$label"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
@@ -1838,7 +1841,7 @@ reclaim_parked() {
         SKIPPED=$((SKIPPED+1)); return 0
     fi
     worktree_owners_forget
-    if worktree_owner_keeps "$wt" || t3_keeps_unmerged "$wt" "$br_tip"; then
+    if worktree_owner_keeps "$wt" || t3_keeps_unmerged "$wt" "$br_tip" now; then
         keep_by_rule "$wt" "parked $br"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
@@ -2295,7 +2298,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             echo "NOTE clean-garden: $br — released stale lock (merged PR at the exact head, no live process, no FRESH lock) ($wt)" >&2
         fi
         worktree_owners_forget
-        if worktree_keep_reason "$wt" || { [ "$tier_b" -eq 1 ] && t3_keeps_unmerged "$wt" "$br_tip"; }; then
+        if worktree_keep_reason "$wt" || { [ "$tier_b" -eq 1 ] && t3_keeps_unmerged "$wt" "$br_tip" now; }; then
             [ "$unlock_pending" -eq 0 ] || restore_lock \
                 || echo "WARN clean-garden: $br could not be re-locked ($wt); lock it again by hand" >&2
             keep_by_rule "$wt" "$br"

@@ -84,7 +84,7 @@ _worktree_inuse_ancestry() {
 worktree_file_open() {
     local real row seen=0 proc="${WORKTREE_INUSE_PROC:-/proc}"
     [ "$(uname -s)" = Linux ] || return 1
-    real=$(cd "$1" && pwd -P) || return 0
+    real=$(cd "$1" && pwd -P | sed 's/[][*?\\]/\\&/g') || return 0
     while IFS= read -r row; do
         [ "$row" != open ] || return 0
         seen=1

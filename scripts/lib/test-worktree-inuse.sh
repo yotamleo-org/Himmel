@@ -638,10 +638,10 @@ fi
 
 if [ "$(uname -s)" = Linux ]; then
     fo_dir="$TMPDIR_ROOT/open-files"
-    mkdir -p "$fo_dir/used" "$fo_dir/free" "$fo_dir/no-proc"
+    mkdir -p "$fo_dir/used[1]" "$fo_dir/free" "$fo_dir/no-proc"
     fo_answer() { WORKTREE_INUSE_PROC="$1" worktree_file_open "$2" && echo open || echo free; }
-    exec 7> "$fo_dir/used/log"
-    fo_out="$(fo_answer /proc "$fo_dir/used") $(fo_answer /proc "$fo_dir/free") $(fo_answer "$fo_dir/no-proc" "$fo_dir/free")"
+    exec 7> "$fo_dir/used[1]/log"
+    fo_out="$(fo_answer /proc "$fo_dir/used[1]") $(fo_answer /proc "$fo_dir/free") $(fo_answer "$fo_dir/no-proc" "$fo_dir/free")"
     exec 7>&-
     if [ "$fo_out" = "open free open" ]; then
         pass "open files: a folder counts as free only when the look at the running programs worked"
