@@ -294,6 +294,12 @@ scan_cp() {
     return 1
 }
 
+# A folder with no colon is the one inside the container; no folder of the host is mounted.
+is_anonymous_volume() {
+    case "$1" in *[\$\`:*?\[\{]*) return 1 ;; /*) return 0 ;; esac
+    return 1
+}
+
 scan_docker_words() {
     local tok cmdtok="" sub="" expectsub=0 skipval=0 compose=0 at=0
     for tok in "$@"; do
@@ -334,7 +340,7 @@ scan_docker_words() {
         fi
         if [ -n "$pending" ]; then
             case "$pending" in
-                v)      check_v "$tok" && return 0 ;;
+                v)      { [ "$compose" = 1 ] && is_anonymous_volume "$tok"; } || { check_v "$tok" && return 0; } ;;
                 mount)  check_mount "$tok" && return 0 ;;
                 user)   is_root_user "$tok" && return 0 ;;
                 cap)    is_dangerous_cap "$tok" && return 0 ;;
@@ -346,8 +352,8 @@ scan_docker_words() {
         fi
         case "$tok" in
             -v|--volume)        pending=v ;;
-            -v*)                check_v "${tok#-v}" && return 0 ;;
-            --volume=*)         check_v "${tok#--volume=}" && return 0 ;;
+            -v*)                { [ "$compose" = 1 ] && is_anonymous_volume "${tok#-v}"; } || { check_v "${tok#-v}" && return 0; } ;;
+            --volume=*)         { [ "$compose" = 1 ] && is_anonymous_volume "${tok#--volume=}"; } || { check_v "${tok#--volume=}" && return 0; } ;;
             --mount)            pending=mount ;;
             --mount=*)          check_mount "${tok#--mount=}" && return 0 ;;
             --privileged)       return 0 ;;
