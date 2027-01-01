@@ -2259,6 +2259,20 @@ assignment name, a `$`/glob command word (any `$`/glob word for
 `$'…'`, `case`, an unterminated quote) falls back to the text rules above, and
 the tar/unzip/checkout mode checks fail closed on it.
 
+**A saved note is plain text when its targets are written out.** When every
+command is `cat` or `tee` and one of them reads a heredoc, the guard drops the
+heredoc text before it judges the command, so the note may name a settings
+file. Each target (every `tee` word, every `>` and `>>` of both) must be written
+out in the command: no variable other than `$HOME` or a leading `$PWD` (read as
+`.`), no substitution, no wildcard, and no path under `/dev/` or `/proc/`. A
+note that fails only on a target is judged as a whole command, and if that
+refuses it the refusal says the target must be written out. The
+text itself must hold no expansion and no backslash. A commit message in a
+quoted heredoc is read the same way. Every other command is judged as a whole,
+its heredoc text included. A `>` target under `$HOME`, `~` or `$PWD` counts as
+written out only if the note does not name that variable itself; a `tee` target does
+either way.
+
 Word boundaries around the verbs and around `cd` are the **complement of a
 word character**, not a list of shell metacharacters. An enumerated class
 missed `(`, `\`, `"` and `'` in successive review rounds. The complement
@@ -2281,8 +2295,8 @@ Line continuations are joined before this check, because bash joins
 **Accepted false denies** (each has a test row): a harmless `cd` plus a
 worktree-settings mention; any `..` beside a worktree-settings mention
 (`cp ../notes.txt .claude/settings.json`); any `$'` beside a `settings` or
-`claude` substring, even for the worktree's own copy; a `cat >> other.md` whose heredoc
-prose names `settings.json` (the hook does not parse where the bytes land);
+`claude` substring, even for the worktree's own copy; a heredoc whose
+text names `settings.json` in any command but such a saved note or commit message;
 a PowerShell read of the file piped or redirected onward (the Bash arm
 allows the read-only chains above); and a worktree's own
 `tar -x -C .claude` extraction — tar's `-C` flag shares its
