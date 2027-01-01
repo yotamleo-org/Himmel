@@ -1622,32 +1622,15 @@ EOF
   [ "$_unverified" -gt 0 ] && echo "  ($_unverified removed without identity verification — legacy record)"
 }
 
-_LIVE_SAVED=$'\n'
-live_is_saved() {
-  local sha
-  [ -f "$1" ] && [ ! -L "$1" ] && sha=$(prov_sha_file "$1") || return 1
-  case "$_LIVE_SAVED" in *$'\n'"$sha $1"$'\n'*) return 0 ;; esac
-  return 1
-}
-
-note_live_saved() {
-  local sha
-  [ -f "$1" ] && [ ! -L "$1" ] && sha=$(prov_sha_file "$1") && _LIVE_SAVED="$_LIVE_SAVED$sha $1"$'\n'
-  return 0
-}
-
-save_live_once() {
-  if live_is_saved "$1" && [ -f "$2" ] && [ ! -L "$2" ]; then return 0; fi
-  save_live_copy "$1" "$2" || return 1
-  note_live_saved "$1"
-}
-
-apply_keeping_saved() {
-  local path saved=0
-  path=$(printf '%s' "$1" | jq -r '.path // ""')
-  live_is_saved "$path" && saved=1
-  prov_read_apply "$@" || return 1
-  [ "$saved" -eq 0 ] || note_live_saved "$path"
+_SAVED_LIVE=$'\n'
+save_live_next() {
+  local n=2
+  _side="$1.himmel-uninstall-backup"
+  case "$_SAVED_LIVE" in *$'\n'"$1"$'\n'*)
+    while [ -e "$_side" ] || [ -L "$_side" ]; do _side="$1.$n.himmel-uninstall-backup"; n=$((n + 1)); done ;;
+  esac
+  save_live_copy "$1" "$_side" || return 1
+  _SAVED_LIVE="$_SAVED_LIVE$1"$'\n'
 }
 
 save_live_copy() {
@@ -1684,7 +1667,7 @@ ledger_apply_unit() {
       return 0 ;;
     remove)
       backup=$(printf '%s' "$u" | jq -r '.eff_pre.backup // empty')
-      if apply_keeping_saved "$u" remove ${_apply_args[@]+"${_apply_args[@]}"}; then
+      if prov_read_apply "$u" remove ${_apply_args[@]+"${_apply_args[@]}"}; then
         [ "$DRY_RUN" -eq 0 ] && echo "  removed $unit"
         prov_read_outcome removed "$u" "$reason" "$backup"
       else
@@ -1695,7 +1678,7 @@ ledger_apply_unit() {
       return 0 ;;
     restore)
       backup=$(printf '%s' "$u" | jq -r '.eff_pre.backup // empty')
-      if apply_keeping_saved "$u" restore ${_apply_args[@]+"${_apply_args[@]}"}; then
+      if prov_read_apply "$u" restore ${_apply_args[@]+"${_apply_args[@]}"}; then
         [ "$DRY_RUN" -eq 0 ] && echo "  restored $unit (from $backup)"
         prov_read_outcome restored "$u" "$reason" "$backup"
       else
@@ -1726,10 +1709,9 @@ $unit"
             case "$_ans" in
               [rR]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
-                _side="$_live.himmel-uninstall-backup"
-                if save_live_once "$_live" "$_side"; then
+                if save_live_next "$_live"; then
                   echo "  saved your current $unit to $_side"
-                  if apply_keeping_saved "$u" restore; then
+                  if prov_read_apply "$u" restore; then
                     echo "  restored $unit (from $backup)"
                     prov_read_outcome restored "$u" "user-modified" "$backup"
                   else
@@ -1752,10 +1734,9 @@ $unit"
             case "$_ans" in
               [dD]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
-                _side="$_live.himmel-uninstall-backup"
-                if save_live_once "$_live" "$_side"; then
+                if save_live_next "$_live"; then
                   echo "  saved your current $unit to $_side"
-                  if apply_keeping_saved "$u" remove --link; then
+                  if prov_read_apply "$u" remove --link; then
                     echo "  removed $unit"
                     prov_read_outcome removed "$u" "user-modified" "$backup"
                   else

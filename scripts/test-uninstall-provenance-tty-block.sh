@@ -611,7 +611,7 @@ printf 'half' > "$DEST87.himmel-uninstall-backup.tmp.$DEAD87"
 RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
 check "RED87: the dead run's copy is gone" "$([ -e "$DEST87.himmel-uninstall-backup.tmp.$DEAD87" ] && echo yes || echo no)" "no"
 
-echo "==== RED88: two changed keys of one settings file are both taken out, also with an unchanged one between them, with one save of the whole file ===="
+echo "==== RED88: two changed keys of one settings file are both taken out, also with an unchanged one between them, each with a save of the file before it ===="
 new_case red88
 SIDE88="$CASE_SETTINGS.himmel-uninstall-backup"
 ( prov_begin --writer wire-himmel-repo.sh -- seed-red88 >/dev/null
@@ -625,10 +625,12 @@ cp "$CASE_SETTINGS" "$CASE_DIR/red88.before"
 out88=$(RUN_TTY_ANSWER=$'y\nd\nd' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
 check "RED88: uninstall completed" "$(printf '%s\n' "$out88" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "1"
 check "RED88: both keys and the unchanged one between them are gone, the user's own stays" "$(jq -c .env "$CASE_SETTINGS")" '{"MY_KEY":"stays"}'
-check "RED88: the save is the file before the first change" \
+check "RED88: the first save is the file before the first change" \
   "$(cmp -s "$SIDE88" "$CASE_DIR/red88.before" && echo same || echo differs)" "same"
+check "RED88: the second save is the file before the second change" \
+  "$(jq -c .env "$CASE_SETTINGS.2.himmel-uninstall-backup")" '{"LUNA_VAULT_PATH":"/opt/mine-2","MY_KEY":"stays"}'
 
-echo "==== RED90: an edit made while the second question is open is kept, not deleted ===="
+echo "==== RED90: an edit made while the second question is open is in the save ===="
 new_case red90
 ( prov_begin --writer wire-himmel-repo.sh -- seed-red90 >/dev/null
   for key in HANDOVER_DIR LUNA_VAULT_PATH; do
@@ -649,7 +651,8 @@ exec "$CASE_DIR/jq.lib" "\$@"
 EOF
 RUN_TTY_ANSWER=$'y\nd\nd' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
 cp -p "$CASE_DIR/jq.lib" "$FAKE_JQ"
-check "RED90: the value typed in the meantime is still there" "$(jq -c .env "$CASE_SETTINGS")" '{"LUNA_VAULT_PATH":"/opt/mine-3","MY_KEY":"stays"}'
+check "RED90: the value typed in the meantime is in the second save" \
+  "$(jq -c .env "$CASE_SETTINGS.2.himmel-uninstall-backup")" '{"LUNA_VAULT_PATH":"/opt/mine-3","MY_KEY":"stays"}'
 
 echo "==== RED89: a link in the file's place is removed when the user says delete, and what it points to stays ===="
 new_case red89
