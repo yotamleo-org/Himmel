@@ -84,6 +84,7 @@ case "${1:-}" in
         echo "phase program: on, $3" ;;
     pinned)
         [ $# -eq 1 ] || usage
+        [ -f "$(dirname "$0")/../hooks/lib/phase-pin.sh" ] || die "no pin file in this checkout"
         pinned_program "$(dirname "$0")/../hooks/lib/phase-pin.sh" ;;
     off)
         [ $# -eq 1 ] || usage
