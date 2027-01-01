@@ -64,7 +64,7 @@ if [ "$rows" -ge 10 ]; then ok "the guard table has $rows rows"; else bad "the g
 wrong="$(wrong_rows "$CONFIG")"
 if [ -z "$wrong" ]; then ok "something starts every check in the table, and its row says where"; else bad "something starts every check in the table, and its row says where" "$(tr '\n' ' ' <<<"$wrong")"; fi
 
-fx="$(mktemp -d "${TMPDIR:-/tmp}/guard-table.XXXXXX")" || exit 1
+fx="$(mktemp -d)" || exit 1
 trap 'rm -rf "$fx"' EXIT
 control() {
   printf '### 3.2 Control\n\n| %s | text | off | none |\n### Workflow-guard switches\n' "$2" > "$fx/page.md"
