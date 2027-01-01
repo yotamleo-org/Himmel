@@ -263,6 +263,32 @@ done < <(k10_steps "$CI_YML"; k10_steps "$WF_DIR/proofs-nightly.yml"; k10_steps 
 if [ "$n" -eq 5 ]; then ok "K10 ci.yml, proofs-nightly.yml and pr.yml have the five namespace steps"; else bad "K10 ci.yml, proofs-nightly.yml and pr.yml have $n namespace steps, not 5"; fi
 rm -rf "$k10_tmp"
 
+shell_start() {
+  CI_YML="$1" job_block "$2" | awk -v first="      - $3" '/^      - / { on = index($0, first) == 1 } on' |
+    grep -vE '^ *#| --list ' | grep -E '^ *(HOME_CANARY_|SUITE_RUN_BUDGET)|bash scripts/ci/(home-canary|run-shell-tests)\.sh' |
+    sed -E 's/^ *(- run: )?//; s|(\.sh) --only-list "[$]RUNNER_TEMP/shell" --shard "[$]PART" \.$|\1 <its tests>|; s|(\.sh) --shard [$][{][{][^}]*[}][}]/[$][{][{][^}]*[}][}] \.$|\1 <its tests>|' | sort
+}
+main_start="$(shell_start "$CI_YML" shell-unit-shard "run: bash scripts/ci/home-canary.sh --shard ")"
+pr_start="$(shell_start "$WF_DIR/pr.yml" part "name: Run them")"
+if grep -qxF 'bash scripts/ci/home-canary.sh <its tests>' <<< "$main_start" && [ "$main_start" = "$pr_start" ]; then
+  ok "K11 a pull request starts its shell tests in the made-up home, as the full run does"
+else
+  bad "K11 the full run starts its shell tests with '$main_start', a pull request with '$pr_start'"
+fi
+# shellcheck disable=SC2016
+k11_args='--only-list "$RUNNER_TEMP/shell" --shard "$PART" .'
+# shellcheck disable=SC2016
+for other in "run-shell-tests.sh $k11_args" "home-canary.sh --runner other.sh $k11_args" 'home-canary.sh --shard "$PART" .' 'home-canary.sh'; do
+  k11_other="$(sed "s|home-canary\.sh --only-list .*|$other|" "$WF_DIR/pr.yml")"
+  if [ "$k11_other" != "$(cat "$WF_DIR/pr.yml")" ] && [ "$(shell_start /dev/stdin part "name: Run them" <<< "$k11_other")" != "$main_start" ]; then
+    ok "K11 control: a start with '$other' in pr.yml is seen"
+  else
+    bad "K11 control: a start with '$other' in pr.yml was not seen"
+  fi
+done
+k11_more="$(sed 's|home-canary\.sh --shard .*|& --skip-extra|' "$CI_YML")"
+if [ "$(shell_start /dev/stdin shell-unit-shard "run: bash scripts/ci/home-canary.sh --shard " <<< "$k11_more")" != "$main_start" ]; then ok "K11 control: one more argument in ci.yml is seen"; else bad "K11 control: one more argument in ci.yml was not seen"; fi
+
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
 exit 1

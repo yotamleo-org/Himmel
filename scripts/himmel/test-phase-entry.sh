@@ -73,6 +73,7 @@ case "${FAKE:-allow}" in
     fault_in_allow) ran 'fault a.sh' 'ran b.sh' allow; exit 0 ;;
     fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo no >&2; exit 42 ;;
     gone) rm -f "${report%/*}/in"; exit 44 ;;
+    why) printf '%s\n' a-check.sh 'the reason' > "$HIMMEL_ENTRY_WHY"; exit 44 ;;
 esac
 FAKE
     chmod 755 "$BIN"
@@ -181,6 +182,8 @@ check "time over: the log says so" "$(grep -c ' cause=time ' "$LOG" 2>/dev/null)
 check "time over: the program was started" "$([ -e "$ARGS" ] && echo yes || echo no)" "yes"
 run status PostToolUse
 check "status fault: the log has cause and status" "$(grep -c ' cause=status status=1 ' "$LOG" 2>/dev/null)" "1"
+run why PostToolUse
+check "program fault: the log keeps the port and the reason" "$(grep -c ' cause=status status=44 session=[^ ]* port=a-check.sh why=the reason$' "$LOG" 2>/dev/null)" "1"
 
 mv "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/shell-chain.checks" "$tmp/checks"
 run allow PostToolUse

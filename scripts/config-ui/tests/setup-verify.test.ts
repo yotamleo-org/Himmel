@@ -102,6 +102,11 @@ test("a doctor that dies after some rows is an error, never a green summary", as
   expect(j.ok).toBeUndefined();
 });
 
+test("a doctor that lacks jq shows the command that installs it", async () => {
+  const j = JSON.parse((await boot({ STUB_NO_JQ: "1" }).verify()).text);
+  expect(j).toEqual({ state: "error", error: "the doctor needs jq on PATH; install it: brew install jq" });
+});
+
 test("an exit code that contradicts the rows is an error", async () => {
   for (const rc of ["0", "3"]) {
     const j = JSON.parse((await boot({ STUB_RC: rc }).verify()).text);

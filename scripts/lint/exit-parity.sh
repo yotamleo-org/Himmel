@@ -112,7 +112,7 @@ esac
 
 : > "$tmp/drift"
 if [ -s "$tmp/files" ]; then
-  (cd "$src" && LC_ALL=C awk -v flist="$tmp/files" '
+  (cd "$src" && export LC_ALL=C && awk -v flist="$tmp/files" '
     BEGIN {
       while ((getline p < flist) > 0) {
         if ((getline q < p) < 0) { print "exit-parity: cannot read " p > "/dev/stderr"; failed = 2; exit 2 }

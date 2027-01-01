@@ -501,6 +501,10 @@ run_suite() {
                         return 2
                     fi ;;
             esac
+            case "$cmd" in
+                *"node --test "*) [[ -n "${HIMMEL_OFFBOX_NODE_REPORTER:-}" && " ${NODE_OPTIONS:-} " = *" --test-reporter=$HIMMEL_OFFBOX_NODE_REPORTER "* ]] || cmd="${cmd/node --test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- node --test }" ;;
+                *"bun test "*) cmd="${cmd/bun test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- bun test }" ;;
+            esac
             eval "$cmd"
             return $? ;;
         *)
@@ -1260,6 +1264,21 @@ scripts/*.js scripts/cr/test-pr-check-run.sh
 !scripts/handover/test-*.sh scripts/cr/test-pr-check-run.sh
 !*.test.mjs scripts/cr/test-pr-check-run.sh
 scripts/cr/* scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/cr-scores.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/cr-tune.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/coderabbit-count.mjs scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/standards-cadence.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/known-findings.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/known-findings.json scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/critics.json scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/perspectives/evidence-claim.md scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/perspectives/outside-security.md scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/install-cr-gate.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/set-impl-family.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/blast-scope.cjs scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/critic-pair.cjs scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/single-family.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/claude-floor.mjs scripts/cr/test-cr-guarded-closure.sh
 *package.json scripts/test-check-plugin-drift.sh
 *package.json scripts/hooks/test-check-npm-licenses.sh
 !*/node_modules/* scripts/hooks/test-check-npm-licenses.sh
@@ -2845,6 +2864,8 @@ fl_phase_rows() {
             elif grep -Fxq "$s" "$p/flakes"; then
                 state=flaky detail=in-pool-retry
             fi
+        elif [ "$state" = fail ] && grep -Fxq "$s" "$p/flakes"; then
+            state=flaky detail=in-pool-retry
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
         if [ "${p##*/}" = P1 ] && [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&

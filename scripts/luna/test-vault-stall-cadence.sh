@@ -346,6 +346,13 @@ cp "$TMP/cron.tab" "$TMP/cron.tab.single"
 grep -F "# HIMMEL-VaultStall" "$TMP/cron.tab.single" | head -1 >>"$TMP/cron.tab"
 assert_has "T12 a doubled entry is flagged with its count" "[DUPLICATE: 2 cron entries]" "$(cadence status)"
 cp "$TMP/cron.tab.single" "$TMP/cron.tab"
+printf '  # %s\n' "$(grep -F '# HIMMEL-VaultStall' "$TMP/cron.tab.single" | head -1)" >>"$TMP/cron.tab"
+assert_eq "T12 a commented copy beside a live row is not flagged duplicate" "0" "$(cadence status | grep -cF DUPLICATE)"
+printf '  # %s\n' "$(grep -F '# HIMMEL-VaultStall' "$TMP/cron.tab.single" | head -1)" >"$TMP/cron.tab"
+assert_has "T12 a commented-out row alone reads not armed" "not armed" "$(cadence status)"
+cadence arm --vault "$TMP/v1" >/dev/null 2>&1; rc=$?
+assert_eq "T12 arm without --force still refuses a commented-out row" "3" "$rc"
+cp "$TMP/cron.tab.single" "$TMP/cron.tab"
 HOME="$TMP/home" VAULT_STALL_STATE_DIR="$TMP/state-t12" "$TMP/runner/vault-stall-cadence.sh" >/dev/null 2>&1
 assert_eq "T12 the runner returns the stamped exit code" "0" "$?"
 assert_eq "T12 the runner stamps its exit code as the log's last line" "[exit rc=0]" "$(tail -n 1 "$TMP/runner/vault-stall-cadence.log")"

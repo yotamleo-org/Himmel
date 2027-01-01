@@ -422,7 +422,7 @@ This list grows as new mirrored artifacts appear; add a row when you create one.
 
 ## Morning review — one report, then drill into PRs
 
-A `/afk-shift` run ends by writing a **consolidated morning report**: one artifact, `overnight-report-YYYY-MM-DD.md`, with one row per dispatched ticket and anything needing a human decision grouped first. `scripts/afk/morning-report.sh` states its row format, ordering, output path and exit codes in its header.
+A `/afk-shift` run ends by writing a **consolidated morning report**: one artifact, `overnight-report-YYYY-MM-DD.md`, with one row per dispatched ticket and anything needing a human decision grouped first. `scripts/afk/morning-report.sh` states its row format, ordering, output path and exit codes in its header. A template picks the sections, one id per line (`header decisions tickets operator-actions unlanded changelog`): `$MORNING_REPORT_TEMPLATE`, else `<handover-root>/morning-report.tmpl`, else the shipped `morning-report.default.tmpl`. Operator actions are always appended.
 
 The morning-review flow is therefore **read one report, then drill into
 PRs**, not per-ticket discovery across N branches/PRs/reports. Rationale

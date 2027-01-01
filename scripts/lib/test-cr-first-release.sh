@@ -11,7 +11,7 @@ BUNDLE="$SCRIPT_DIR/../ci/fixtures/cr-first-measure-bundle.jsonl"
 RL_COMMENTS="$SCRIPT_DIR/fixtures/cr-ratelimit/pr-3215-comments.json"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/crfirst.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
-export HOME="$TMP/home"; mkdir -p "$HOME"
+export HOME="$TMP/home" HIMMEL_POLICY_FOLLOWS_HOME=1; mkdir -p "$HOME"
 S="$TMP/state"; mkdir -p "$S"
 export GH_STUB_STATE="$S"
 export CR_FIRST_LEDGER="$TMP/release-ledger.jsonl" CR_FIRST_ALERTS="$TMP/release-alerts"

@@ -94,5 +94,18 @@ rc="$(unset BRIDGE_ROOT T3_SEND_BIN HIMMEL_TEST_FIXTURE; export HOME="$TMP/home"
 assert_eq "C10 a suite with a stub inbox and no bridge root never reaches the home T3 chief" \
     '0 1 0' "$rc $(count "$TMP/inbox.log") $(count "$home_bridge/t3.log")"
 
+D="$TMP/default-sender/scripts"
+mkdir -p "$D/luna" "$D/lib" "$D/handover" "$D/eval/worker-digest"
+cp "$SINK" "$D/luna/"
+printf 'exit 0\n' >"$D/lib/test-run-guard"
+printf 'echo X-chief\n' >"$D/eval/worker-digest/failure-route-notify.sh"
+cp "$TMP/inbox-send.sh" "$D/handover/inbox-send.sh"
+rm -f "$TMP/inbox.log"
+rc=0
+env -u FAILURE_ROUTE_INBOX_SEND HIMMEL_ALERT_KIND=cadence:vault-stall bash "$D/luna/vault-stall-chief.sh" "msg default" 2>/dev/null || rc=$?
+assert_eq "C12 with no override the line goes through scripts/handover/inbox-send.sh" \
+    "0 X-chief|msg default" "$rc $(cat "$TMP/inbox.log" 2>/dev/null)"
+assert_eq "C13 that program is in this tree" yes "$([ -x "$ROOT/scripts/handover/inbox-send.sh" ] && echo yes)"
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-chief ($0)"; else echo "FAIL: vault-stall-chief — $FAILED failed ($0)" >&2; exit 1; fi

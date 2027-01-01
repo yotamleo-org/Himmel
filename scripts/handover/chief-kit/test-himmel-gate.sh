@@ -133,6 +133,31 @@ runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" orphan-check
 check "7. orphan-check is held to itself, not the pr-check set" 0 "$rc"
 g -C "$ANCHOR" checkout -q -- scripts/lib/load-dotenv.sh
 
+MOVED="cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-findings.sh
+    known-findings.json critics.json perspectives/evidence-claim.md perspectives/outside-security.md
+    install-cr-gate.sh set-impl-family.sh blast-scope.cjs critic-pair.cjs single-family.sh
+    claude-floor.mjs"
+runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" pr-check-env
+check "8. a moved file that is not on main yet does not refuse" 0 "$rc"
+mkdir -p "$ANCHOR/scripts/handover/perspectives"
+for f in $MOVED perspectives/not-moved.md; do echo ': moved' >"$ANCHOR/scripts/handover/$f"; done
+g -C "$ANCHOR" add -A
+g -C "$ANCHOR" commit -qm moved
+for name in pr-check-context pr-check-env; do
+    runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
+    check "8. $name with clean moved files runs" 0 "$rc"
+    for f in $MOVED; do
+        echo ': tampered' >>"$ANCHOR/scripts/handover/$f"
+        runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
+        check "8. $name with a dirty scripts/handover/$f refuses" 2 "$rc"
+        g -C "$ANCHOR" checkout -q -- "scripts/handover/$f"
+    done
+    echo ': tampered' >>"$ANCHOR/scripts/handover/perspectives/not-moved.md"
+    runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
+    check "8. $name is not held to a page that did not move" 0 "$rc"
+    g -C "$ANCHOR" checkout -q -- scripts/handover/perspectives/not-moved.md
+done
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "all himmel-gate cases passed"

@@ -87,7 +87,6 @@ marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	local	behaviour suite
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 packaging/aur/test-pkgbuild-static.sh	pr	static-gate
 packaging/aur/test-pkgbuild.sh	local	new since the audit, behaviour suite
-scripts/agents-md/test-pointers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/api-lane/test-claude-api.sh	pr	trust-path
 scripts/ci/test-apt-install.sh	pr	trust-path
 scripts/ci/test-cancel-superseded-runs.sh	pr	trust-path
@@ -153,6 +152,7 @@ scripts/ci/test-rerun-head.sh	pr	trust-path
 scripts/ci/test-rerun-no-result.sh	pr	trust-path
 scripts/ci/test-root-vitest-sandbox.sh	pr	trust-path
 scripts/ci/test-run-bun-tests-flake.sh	pr	trust-path
+scripts/ci/test-run-shell-tests-checkout-guard.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-discovery.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-flake.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-impacted.sh	pr	trust-path
@@ -484,7 +484,6 @@ scripts/handover/test-compound-extract.sh	local	behaviour suite, new
 scripts/handover/test-fleet-slice-exec.sh	local	new since the audit, behaviour suite
 scripts/handover/test-flush.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-friction-gate-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss
 scripts/handover/test-handover-root-dotenv.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-hop.sh	local	new since the audit, behaviour suite
 scripts/handover/test-jira-dist-primary-4456.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -854,12 +853,10 @@ scripts/lint/test-audit-prompt-sentence.sh	pr	static-gate
 scripts/lint/test-check-history-comments.sh	pr	static-gate
 scripts/lint/test-check-mcp-sdk-v1.sh	pr	static-gate
 scripts/lint/test-check-platform-dropped.sh	pr	static-gate
-scripts/lint/test-check-rule-tags.sh	pr	catch:3125
 scripts/lint/test-check-swallowed-errors.sh	pr	catch:2919
 scripts/lint/test-check-test-honesty.sh	pr	static-gate
 scripts/lint/test-exit-parity.sh	pr	static-gate
 scripts/lint/test-flag-parity.sh	pr	static-gate
-scripts/lint/test-list-enforced-rules.sh	pr	static-gate
 scripts/lint/test-shell-lint.sh	pr	static-gate
 scripts/lint/test-skill-lint.sh	pr	static-gate
 scripts/lint/test-vendored-domain-modeling.sh	pr	static-gate
@@ -1143,8 +1140,6 @@ scripts/handover/chief-kit/test-holds.sh	pr	trust-path
 scripts/handover/chief-kit/test-series-publish.sh	local	behaviour suite, new (series-publish.sh, slice S2c)
 scripts/jira/test-empty-sector-check.sh	local	behaviour suite, new (empty-sector-check.sh)
 scripts/eval/relay-cost/test-relay-cost.sh	local	behaviour suite, new (relay-cost eval checker, pricing, runner)
-scripts/handover/test-morning-report-cadence.sh	local	behaviour suite, new (morning-report-cadence.sh)
-scripts/test-himmel-doctor-morning-report.sh	local	behaviour suite, new (doctor C86-morning-report)
 scripts/handover/chief-kit/test-size-override.sh	pr	trust-path
 scripts/handover/chief-kit/test-chief-doc-one-read.sh	local	behaviour suite, new
 scripts/measurements/test-gh-graphql-callers.sh	local	behaviour suite, new

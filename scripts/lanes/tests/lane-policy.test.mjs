@@ -1,4 +1,5 @@
 // Promise: operator policy changes eligible routes without weakening pins, class floors or provenance.
+import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

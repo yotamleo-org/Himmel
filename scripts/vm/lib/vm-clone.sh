@@ -36,7 +36,7 @@ vm_env_init() {
 
 vbox_py() {
     local code="$1"; shift
-    "$HIMMEL_VM_PYTHON" -c "
+    "$HIMMEL_VM_PYTHON" -I -c "
 import sys
 _repo_root = sys.argv.pop(1)
 sys.path.insert(0, _repo_root + '/scripts/lib')

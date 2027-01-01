@@ -45,8 +45,8 @@ live_witness_seed() {
 }
 
 live_witness_env() {
-  export HOME="$1"
-  unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
+  export HOME="$1" HIMMEL_POLICY_FOLLOWS_HOME=1
+  unset HIMMEL_LUNA_CONFIG_PATH HIMMEL_LANE_POLICY_PATH XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
 }
 
 _lw_names() {

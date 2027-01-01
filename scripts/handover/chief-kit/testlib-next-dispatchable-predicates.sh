@@ -626,6 +626,7 @@ p_tree() {
     PT="$P/tree-$1"; mkdir -p "$PT/scripts/handover" "$PT/marketplace/plugins/himmel-ops"
     cp -R "$HERE" "$PT/scripts/handover/chief-kit"
     cp "$HERE/../proof_staging.py" "$PT/scripts/handover/proof_staging.py"
+    cp "$HERE/../platform-dropped.re" "$PT/scripts/handover/platform-dropped.re"
     cp -R "$HERE/../../lib" "$PT/scripts/lib"
     cp -R "$HERE/../../../marketplace/plugins/himmel-ops/scripts" "$PT/marketplace/plugins/himmel-ops/scripts"
     P_SUT="$PT/scripts/handover/chief-kit/next-dispatchable.sh"
@@ -647,7 +648,7 @@ p_run --why-ticket HIMMEL-11001; p_unknown 'P8(g) malformed mirror'
 has 'P8(g) absent key reason' "$P_OUT" 'not in the mirror or the body file'
 for missing in platform-dropped.re pr_remainder.py proof_staging.py; do
     p_reset; p_mk HIMMEL-11001; p_tree "$missing"
-    case "$missing" in pr_remainder.py) rm "$PT/scripts/lib/$missing" ;; *) rm "$PT/scripts/handover/chief-kit/$missing" ;; esac
+    case "$missing" in pr_remainder.py) rm "$PT/scripts/lib/$missing" ;; platform-dropped.re) rm "$PT/scripts/handover/$missing" ;; *) rm "$PT/scripts/handover/chief-kit/$missing" ;; esac
     p_run --why-ticket HIMMEL-11001; p_unknown "P8(h/i/m) missing $missing"
 done
 p_reset; p_mk HIMMEL-11001
@@ -1137,6 +1138,7 @@ u8_root="$(cd "$(dirname "$SUT")/../../.." && pwd)"
 U8T="$U8/tree"; mkdir -p "$U8T/scripts/handover"
 cp -R "$u8_root/scripts/handover/chief-kit" "$U8T/scripts/handover/chief-kit"
 cp "$u8_root/scripts/handover/proof_staging.py" "$U8T/scripts/handover/proof_staging.py"
+cp "$u8_root/scripts/handover/platform-dropped.re" "$U8T/scripts/handover/platform-dropped.re"
 cp -R "$u8_root/scripts/lib" "$U8T/scripts/lib"
 mkdir -p "$U8T/marketplace/plugins/himmel-ops"
 cp -R "$u8_root/marketplace/plugins/himmel-ops/scripts" "$U8T/marketplace/plugins/himmel-ops/scripts"

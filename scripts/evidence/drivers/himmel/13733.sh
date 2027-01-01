@@ -15,7 +15,7 @@ r="$w/lint-repo"
 hooks="$r/marketplace/plugins/himmel-ops/hooks"
 mkdir -p "$w/home" "$r/scripts/lint" "$r/scripts/handover/chief-kit" "$hooks" || fail "no lint repo"
 cp "$src/scripts/lint/check-platform-dropped.sh" "$src/scripts/lint/platform-dropped-allow.json" "$r/scripts/lint/" || fail "no copy of the check"
-cp "$src/scripts/handover/chief-kit/platform-dropped.re" "$r/scripts/handover/chief-kit/" || fail "no detector copy"
+cp "$src/scripts/handover/platform-dropped.re" "$r/scripts/handover/" || fail "no detector copy"
 g() { env -i PATH="/usr/bin:/bin" HOME="$w/home" git -C "$r" "$@"; }
 { g init -q && g config user.name fixture && g config user.email fixture && g add scripts && g commit -qm base; } || fail "no base commit"
 save() { { g add scripts marketplace && g commit -qm "$1"; } || fail "no $1 commit"; }

@@ -76,7 +76,7 @@
       "kind": "chief-ask",
       "class": "escalate",
       "group": "needs-you",
-      "sender": "scripts/handover/chief-kit/ask-mirror.sh",
+      "sender": "scripts/handover/ask-mirror.sh",
       "cap": "none"
     },
     {
@@ -149,7 +149,7 @@
     {
       "kind": "silent-go-merge",
       "class": "monitor",
-      "sender": "scripts/handover/chief-kit/silent-go-merge.sh",
+      "sender": "scripts/handover/silent-go-merge.sh",
       "on-alert": {
         "do": "escalate",
         "to": "chief",
@@ -622,7 +622,7 @@
       "kind": "cadence:api-credit",
       "class": "escalate",
       "group": "needs-you",
-      "sender": "scripts/handover/morning-report-cadence.sh",
+      "sender": "scripts/doctor-cadence.sh",
       "pin": "fail api-credit",
       "sample": "api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page"
     },
@@ -630,7 +630,7 @@
       "kind": "version-approval",
       "class": "escalate",
       "group": "needs-you",
-      "sender": "scripts/handover/chief-kit/version-approval-alert.sh",
+      "sender": "scripts/handover/version-approval-alert.sh",
       "pin": "_mba_send \"$chat\" \"$text\" version-approval",
       "sample": "An out-of-version approval was signed for a ticket in the current version, for 14 days; 3 approvals are open. Blocks: nothing. Do: check you gave this approval, else revoke it"
     },
@@ -848,7 +848,7 @@
       "kind": "spec-signer",
       "class": "escalate",
       "group": "needs-you",
-      "sender": "scripts/handover/chief-kit/spec-signer-alert.sh",
+      "sender": "scripts/handover/spec-signer-alert.sh",
       "pin": "_mba_send \"$chat\" \"$text\" spec-signer",
       "sample": "\"the chief may sign these\" - spec signer: the station default now signed by the chief, decision 12. Do: check this is the signer you chose"
     },

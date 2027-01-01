@@ -1,13 +1,12 @@
 # The live CATCH events of the test-value audit (2026-10-20), one per row:
 # pr<TAB>head<TAB>job family<TAB>failing suite (repo path), or - for a non-shard job.
-# PR 2822 (test-check-new-shell-platform-guard.sh, since deleted) is the 65th event and is left out.
+# PR 2822 (test-check-new-shell-platform-guard.sh) and PR 3125 (test-check-rule-tags.sh) are left out: both suites are deleted since.
 3208	87cdc3af0	secret-scan	-
 3208	aae450567	secret-scan	-
 3203	8891ac4f7	doc-invariants	-
 3200	055f11420	shell-unit-shard	scripts/parity/test-ws5-invariants.sh
 3172	42b4de3d3	home-canary	-
 3160	e57d206a0	lint	-
-3125	7ac81e6c6	shell-unit-shard	scripts/lint/test-check-rule-tags.sh
 3109	9261f8a53	lanes-and-trust-suites	-
 3218	2cecd4ef9	secret-scan, doc-invariants, guardrail-matrices, jira-cli-smoke, claude-startup, commit-lint, bwk-awk-mktemp-gate, unchecked-mktemp-range	-
 3218	ce6edfce9	commit-lint, jira-cli-smoke, secret-scan, doc-invariants, bwk-awk-mktemp-gate, claude-startup, unchecked-mktemp-range, guardrail-matrices	-

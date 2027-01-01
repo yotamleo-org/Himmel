@@ -112,14 +112,15 @@ EOF
             hh="${RESUME_TIME%:*}"
             # launch-guard-ok: deferred to follow-up g
             mm="${RESUME_TIME#*:}"
+            SR_MARK="HIMMEL-Resume-manual-$(date +%s)-$$"
             cat <<EOF
 # WARNING: 'at' is not installed; falling back to crontab. crontab entries
 # are RECURRING - this fires daily at $RESUME_TIME until you remove it.
 # Step 1 - add a one-line entry to your crontab:
-(crontab -l 2>/dev/null; printf '%s\n' "$mm $hh * * * claude --settings \"$SR_SETTINGS_CRON\"$SR_MCP_CRON \"$SR_PROMPT_CRON\"") | crontab -
+e=\$(mktemp -t himmel-resume.XXXXXX) && { t=\$(export LC_ALL=C; crontab -l 2>"\$e"); case "\$?:\$t:\$(cat "\$e"; rm -f "\$e")" in 0:*|"1::no crontab for \$(id -un)"|"1::crontab: no crontab for \$(id -un)") ;; *) echo "cannot read the crontab, nothing changed"; false ;; esac; } && printf '%s\n' \${t:+"\$t"} "$mm $hh * * * claude --settings \"$SR_SETTINGS_CRON\"$SR_MCP_CRON \"$SR_PROMPT_CRON\" # $SR_MARK" | crontab -
 
 # Step 2 - REMOVE the entry after it has fired once:
-crontab -l | grep -v 'HIMMEL-Resume' | crontab -
+t=\$(crontab -l) && printf '%s\n' "\$t" | grep -v '# $SR_MARK\$' | crontab -
 
 # To install 'at' for one-shot scheduling instead:
 #   Debian/Ubuntu:  sudo apt install at && sudo systemctl enable --now atd
