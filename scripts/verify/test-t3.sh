@@ -172,8 +172,8 @@ if command -v jq >/dev/null 2>&1; then
     check "settings compare flags a session history period that the uninstall removed" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
     check "settings compare expects no number from a head whose install list does not name it" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; KEPT="$(kept_after "$2")"; seed_settings_kept' _ "$LIFE" "$TMP/oldhead"
     check "an install list that cannot be read is a setup failure" inlib '
-        VERIFY_HOME="$1"; BE=macos-tart; seed_adopter() { :; }; stage_tree() { echo staged >"$VERIFY_HOME/staged"; }
-        run_path fresh abc abc "$1/no-tree" y >/dev/null 2>&1; [ $? -eq 4 ] && [ ! -e "$VERIFY_HOME/staged" ]' "$TMP/setup"
+        VERIFY_HOME="$1"; HOME="$1/home"; mkdir -p "$HOME/himmel_tmp"; BE=macos-tart; seed_adopter() { :; }; stage_tree() { echo staged >"$VERIFY_HOME/staged"; false; }
+        o="$(run_path fresh abc abc "$1/no-tree" y 2>&1)"; [ $? -eq 4 ] && grep -q "cannot read the install list" <<<"$o" && [ ! -e "$VERIFY_HOME/staged" ]' "$TMP/setup"
     check "a head that lists the number and lost its writer is still expected to leave it" test "$(inlib 'kept_after "$1"' "$TMP/nowriter")" = '{cleanupPeriodDays: 180}'
     echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare still flags a leftover plugin entry" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
