@@ -923,6 +923,57 @@ rm -f "$user_units_13"/himmel-cgroup-*.service
 run_13 --only cgroup_watch
 assert_eq "cgroup_watch, units not installed: rc 0" "0" "$rc_13"
 assert_eq "cgroup_watch, units not installed: nothing restarted" "" "$calls_13"
+
+echo "Test 14: fast_checks — the update places the program the pin file names, a check only says so, and a failed download changes nothing"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/scripts/himmel" "$CHECKOUT_DIR/scripts/hooks/lib" "$TMP/net14"
+cp "$(dirname "$SCRIPT")/himmel/phase-program.sh" "$CHECKOUT_DIR/scripts/himmel/"
+printf 'the program\n' > "$TMP/net14/program"
+if command -v sha256sum >/dev/null 2>&1; then sum_14=$(sha256sum < "$TMP/net14/program"); else sum_14=$(shasum -a 256 < "$TMP/net14/program"); fi
+sum_14=${sum_14%% *}
+{
+    echo '# shellcheck shell=bash'
+    echo "export PHASE_PIN_PROGRAM=$sum_14"
+    for system_14 in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do echo "export PHASE_PIN_PROGRAM_$system_14=$sum_14"; done
+    echo "export PHASE_PIN_WRAPPER=$sum_14"
+} > "$CHECKOUT_DIR/scripts/hooks/lib/phase-pin.sh"
+cat > "$TMP/net14/curl" <<'STUB'
+#!/bin/sh
+while [ $# -gt 1 ]; do [ "$1" != -o ] || out=$2; shift; done
+case "$1" in */releases/download/phase-program/*) ;; *) exit 7 ;; esac
+[ ! -f "$NET14/down" ] || exit 22
+cat "$NET14/program" > "$out"
+STUB
+chmod +x "$TMP/net14/curl"
+git -C "$CHECKOUT_DIR" add -A
+git -C "$CHECKOUT_DIR" commit --quiet -m "pin"
+git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
+git -C "$CHECKOUT_DIR" update-ref refs/remotes/origin/main HEAD
+home_14="$TMP/home14"; mkdir -p "$home_14/.himmel/state"
+claude_14="$TMP/claude14"; make_claude_stub "$claude_14" 0
+placed_14="$home_14/.himmel/phase/himmel"
+run_14() {
+    rc_14=0
+    out_14=$(HOME="$home_14" NET14="$TMP/net14" PATH="$TMP/net14:$PATH" HIMMEL_UPDATE_CLAUDE_BIN="$claude_14" \
+            CLAUDE_USER_SETTINGS="$home_14/.claude/settings.json" CLAUDE_CONFIG_DIR="$home_14/.claude" \
+            bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_14=$?
+}
+run_14 --check
+assert_contains "fast_checks --check: the row says what an update would do" "fast_checks  *skipped  *check mode" "$out_14"
+assert_eq "fast_checks --check: places nothing" "no" "$([ -e "$placed_14" ] && echo yes || echo no)"
+: > "$TMP/net14/down"
+run_14
+assert_eq "fast_checks, no download: the update still ends well" "0" "$rc_14"
+assert_contains "fast_checks, no download: the row says so" "fast_checks  *failed  *.*the download failed" "$out_14"
+assert_eq "fast_checks, no download: places nothing" "no" "$([ -e "$placed_14" ] && echo yes || echo no)"
+rm "$TMP/net14/down"
+run_14
+assert_eq "fast_checks, full update: rc 0" "0" "$rc_14"
+assert_contains "fast_checks, full update: the row says updated" "fast_checks  *updated" "$out_14"
+assert_eq "fast_checks, full update: the named program is placed" "the program" "$(cat "$placed_14" 2>/dev/null)"
+run_14 --only fast_checks
+assert_eq "fast_checks, the next run: rc 0" "0" "$rc_14"
+assert_not_contains "fast_checks, the next run: nothing to do, no row" "fast_checks  " "$out_14"
 assert_not_contains "cgroup_watch, units not installed: no row" "cgroup_watch  " "$out_13"
 
 units_13
