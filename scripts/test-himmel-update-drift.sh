@@ -31,6 +31,12 @@ mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" "$XDG_CACHE_HOME/qmd" || exit 1
 unset HIMMEL_UPDATE_CHANNEL
 export GIT_CONFIG_GLOBAL="$TMP/gitconfig-global" GIT_CONFIG_NOSYSTEM=1
 
+export MR_TAB="$TMP/cron-tab"; : > "$MR_TAB"
+# shellcheck disable=SC2016  # the stub expands MR_TAB itself
+printf '#!/usr/bin/env bash\n[ "${1:-}" = -l ] || { echo write >> "$MR_TAB.writes"; exit 1; }\ncat "$MR_TAB"\n' > "$TMP/cron-stub"
+chmod +x "$TMP/cron-stub"
+export DOCTORCAD_CRONTAB="$TMP/cron-stub"
+
 pass=0
 fail=0
 assert_pass() { pass=$((pass + 1)); echo "  PASS: $1"; }
@@ -313,33 +319,22 @@ run_update_qmd drift
 grep -q 'converged qmd-index' <<< "$OUT" && assert_pass "stale lock: qmd-index converged" || assert_fail "stale lock blocked convergence: $OUT"
 reset_fix
 
-echo "morning-report cadence: armed once, never twice, never over an operator disarm"
-mkdir -p "$CLONE/scripts/handover" "$TMP/mr-ho" "$TMP/mr-runner" || exit 1
-cp "$src_scripts/handover/morning-report-cadence.sh" "$CLONE/scripts/handover/morning-report-cadence.sh"
-cp "$src_scripts/cadence-cron.sh" "$CLONE/scripts/cadence-cron.sh"
-cp "$src_scripts/lib/test-run-guard" "$src_scripts/lib/git-clean.sh" "$src_scripts/lib/crontab-locked-rmw.sh" "$src_scripts/lib/prim.sh" "$src_scripts/lib/canon-path.sh" "$CLONE/scripts/lib/"
-MRTAB="$TMP/mr-tab"; : > "$MRTAB"
-# shellcheck disable=SC2016  # the stub's own ${1:-} stays literal
-printf '#!/usr/bin/env bash\nif [ "${1:-}" = "-l" ]; then cat "%s"; else cat > "%s"; fi\n' "$MRTAB" "$MRTAB" > "$TMP/mr-crontab"
-chmod +x "$TMP/mr-crontab"
+echo "retired morning-report job: the update says so, and says when nothing sends the credit alert"
 mr_update() {
     reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"
-    RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" HANDOVER_DIR="$TMP/mr-ho" \
-        MORNINGREPORT_CRONTAB="$TMP/mr-crontab" MORNINGREPORT_RUNNER_DIR="$TMP/mr-runner" \
-        bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
+    RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
 }
-mr_rows() { grep -c '# HIMMEL-MorningReport' "$MRTAB"; }
-mr_update drift-check
-[ "$(mr_rows)" -eq 0 ] && assert_pass "check: no cron row written" || assert_fail "check wrote a cron row"
-grep -q 'would run: bash scripts/handover/morning-report-cadence.sh arm --auto' <<< "$OUT" && assert_pass "check: says it would arm" || assert_fail "check: no would-arm line: $OUT"
-mr_update drift
-[ "$(mr_rows)" -eq 1 ] && assert_pass "apply on a never-armed machine arms one row" || assert_fail "apply left $(mr_rows) rows: $OUT"
-mr_update drift
-[ "$(mr_rows)" -eq 1 ] && assert_pass "second apply adds no second row" || assert_fail "second apply left $(mr_rows) rows: $OUT"
-HANDOVER_DIR="$TMP/mr-ho" MORNINGREPORT_CRONTAB="$TMP/mr-crontab" MORNINGREPORT_RUNNER_DIR="$TMP/mr-runner" \
-    bash "$CLONE/scripts/handover/morning-report-cadence.sh" disarm >/dev/null 2>&1 || true
-mr_update drift
-[ "$(mr_rows)" -eq 0 ] && assert_pass "apply after an operator disarm does not re-arm" || assert_fail "apply re-armed over a disarm: $OUT"
+mr_row='10 07 * * * /r # HIMMEL-MorningReport'
+for item in drift drift-check; do
+    printf '%s\n' "$mr_row" > "$MR_TAB"; mr_update "$item"
+    grep -q 'morning-report job is retired' <<< "$OUT" && assert_pass "$item: names the dead line" || assert_fail "$item: dead line not named: $OUT"
+    grep -q 'nothing sends the API credit alert' <<< "$OUT" && grep -q 'doctor-cadence.sh arm' <<< "$OUT" && assert_pass "$item: says the alert has no sender and how to arm it" || assert_fail "$item: lost alert not named: $OUT"
+    printf '%s\n30 05 * * * /d # HIMMEL-Doctor\n' "$mr_row" > "$MR_TAB"; mr_update "$item"
+    grep -q 'morning-report job is retired' <<< "$OUT" && ! grep -q 'nothing sends the API credit alert' <<< "$OUT" && assert_pass "$item: an armed health check leaves only the dead line" || assert_fail "$item: armed health check: $OUT"
+    printf '# %s\n' "$mr_row" > "$MR_TAB"; mr_update "$item"
+    ! grep -q 'morning-report job' <<< "$OUT" && assert_pass "$item: a commented line is quiet" || assert_fail "$item: commented line: $OUT"
+done
+[ ! -e "$MR_TAB.writes" ] && assert_pass "the update never writes the crontab" || assert_fail "the update wrote the crontab"
 
 echo ""
 echo "Results: $pass passed, $fail failed"
