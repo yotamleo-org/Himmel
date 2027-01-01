@@ -285,10 +285,25 @@ if [ "$*" = "-rf $TRACKER_STORE/.lock" ]; then
 fi
 exec "$REAL_RM" "$@"
 SHIM_EOF
-chmod +x "$T/slow-bin/mkdir" "$T/watch-bin/rm"
+mkdir "$T/pair-bin"
+cat > "$T/pair-bin/date" <<'SHIM_EOF'
+#!/usr/bin/env bash
+[ "$1" = -u ] || exec "$REAL_DATE" "$@"
+: > "$RACE_DIR/writing.$$"
+n=0
+while [ "$n" -lt 100 ]; do
+    set -- "$RACE_DIR"/writing.*
+    [ "$#" -lt 2 ] || break
+    n=$((n + 1))
+    sleep 0.02
+done
+exec "$REAL_DATE" -u "${@:2}"
+SHIM_EOF
+chmod +x "$T/slow-bin/mkdir" "$T/watch-bin/rm" "$T/pair-bin/date"
 REAL_MKDIR=$(command -v mkdir)
 REAL_RM=$(command -v rm)
-export REAL_MKDIR REAL_RM
+REAL_DATE=$(command -v date)
+export REAL_MKDIR REAL_RM REAL_DATE
 
 race_count() {
     set -- "$RACE_DIR/$1".*
@@ -340,6 +355,21 @@ fresh_env local
 mkdir "$TRACKER_STORE"
 race_lock "$TRACKER_STORE/.lock" "$PATH"
 eq "mint lock control: the real mkdir has one winner" "0 1 " "$RACE"
+
+fresh_env local
+mkdir "$TRACKER_STORE"
+RACE_DIR="$R/race"
+mkdir "$RACE_DIR"
+for i in 1 2; do
+    # shellcheck disable=SC2016 # The child shell expands its own variables.
+    PATH="$T/slow-bin:$T/pair-bin:$PATH" RACE_DIR="$RACE_DIR" RACE_TARGET="$TRACKER_STORE/.lock" \
+        bash -c '. "$1"; tracker_id_new Task "pair $2"' _ "$LIB" "$i" > "$R/pair.$i" 2>/dev/null &
+done
+race_until looked
+: > "$RACE_DIR/go"
+wait
+eq "mint: two items made at once past a slow mkdir get two numbers" "LOCAL-1 LOCAL-2 " "$(sort "$R/pair.1" "$R/pair.2" | tr '\n' ' ')"
+eq "mint: both items are kept" 2 "$(cat "$TRACKER_STORE"/LOCAL-*.md | grep -c '^title: "pair [12]"$')"
 
 fresh_env local
 dead_lock

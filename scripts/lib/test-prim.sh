@@ -213,6 +213,13 @@ claim_missing_parent() {
     [ "$rc" -eq 2 ] && [ ! -e "$T/absent" ]
 }
 
+claim_trailing_slash() {
+    local rc
+    claim_file "$T/no-folder/"
+    rc=$?
+    [ "$rc" -eq 2 ] && [ ! -e "$T/no-folder" ]
+}
+
 lock_result() {
     local rc out
     # shellcheck disable=SC2016 # The child shell expands its positional arguments.
@@ -406,6 +413,7 @@ check 'claim_file reports a lost claim as 1 and keeps the content' claim_second_
 check 'claim_file reports an existing directory as a lost claim' claim_directory_loses
 check 'claim_file takes a relative path' claim_relative_path
 check 'claim_file reports a missing parent as an error, not a lost claim' claim_missing_parent
+check 'claim_file reports a path that ends in a slash as an error' claim_trailing_slash
 check 'with_lock preserves argv, stdout and command status' lock_result
 check 'with_lock releases after command failure' lock_release
 check 'with_lock serializes four counter increments' "$TIMEOUT" 15 "$BASH_BIN" "$0" --lock-workers "$T"
