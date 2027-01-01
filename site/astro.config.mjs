@@ -100,6 +100,7 @@ export default defineConfig({
             { label: 'Settings & configuration', slug: 'configuration' },
             { label: 'Scheduled jobs', slug: 'cadences' },
             { label: 'The local dashboard', slug: 'ui' },
+            { label: 'Lead agent and workers', slug: 'guide/lead-and-worker' },
             { label: 'Review by a second model', slug: 'guide/second-model-review' },
             { label: 'Telegram bridge', slug: 'telegram-bridge' },
             {

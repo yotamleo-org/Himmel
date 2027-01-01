@@ -19,6 +19,7 @@ himmelctl.md
 configuration.md
 cadences.md
 ui.md
+guide/lead-and-worker.md
 guide/second-model-review.md
 launchers.md
 setup/codex.md
