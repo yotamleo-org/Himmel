@@ -848,7 +848,7 @@ EOF
 _provread_shq() {
     local q
     case "$1" in
-        ''|*[!A-Za-z0-9_./:@+=,-]*) q=$(printf '%sx' "$1" | LC_ALL=C sed "s/[\\']/'\\\\&'/g"); printf "'%s'" "${q%x}" ;;
+        ''|*[!A-Za-z0-9_./:@+=,-]*) q=$(printf '%sx' "$1" | env LC_ALL=C sed "s/[\\']/'\\\\&'/g"); printf "'%s'" "${q%x}" ;;
         *) printf '%s' "$1" ;;
     esac
 }
