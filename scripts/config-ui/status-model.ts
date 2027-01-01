@@ -62,7 +62,7 @@ export type Facts = {
 export class UnknownVersion extends Error {}
 export const NO_VERSION = "none";
 
-const LABELS = UI.stepLabels as Record<string, string>;
+const LABELS = UI.stepLabels as Record<string, string>, OTHER = UI.otherLabels as Record<string, string>;
 const uiStep = (internal: string) => UI.steps.find((s) => s.internal === internal)?.ui ?? internal;
 type Row = [stage: keyof typeof UI.stageLabels, steps: [name: string, live: boolean][]];
 const STAGES: Row[] = [
@@ -609,7 +609,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     "agent/blocked": missed(f.waits?.blocked), "todo/proof": missed(f.waits?.proofs),
     "todo/sign": !f.questions || !f.specsRead || name !== f.jira?.current, "todo/decide": !f.owed || f.sources.owed.state === "error",
   };
-  const gates = CHAIN.tips.gates as unknown as Record<string, [string, string]>;
+  const gates = CHAIN.tips.gates as Record<string, string>;
   const tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex").slice(0, 16);
   const outsideSessions = [...sessions].filter(([k]) => !shown.has(k)).flatMap(([, s]) => s.filter((x) => x.kind !== "chief"));
   const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
@@ -650,9 +650,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],
     ...(f.tracker && f.tracker !== "jira" ? { tracker: f.tracker } : {}),
     sources: f.sources,
-    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: gates[id][0], gateWhy: gates[id][1],
+    owedLabel: LABELS["done/owed"],
+    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: OTHER[`gate/${id}`], gateWhy: gates[id],
       ...(unreadStages.has(id) ? { unread: true as const } : {}),
-      steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? "CI still being read" : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
+      steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? OTHER["reading/checks"] : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
     counts: {
       total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length,
       remainder: tickets.filter((t) => isRemainder(t.labels)).length, residual: tickets.filter((t) => isResidual(t.labels)).length,

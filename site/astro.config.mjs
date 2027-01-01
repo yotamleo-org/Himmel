@@ -86,6 +86,7 @@ export default defineConfig({
             { label: 'What changes on your machine', slug: 'setup/footprint' },
             { label: 'Install profiles', slug: 'setup/profiles' },
             { label: 'Update', slug: 'setup/update' },
+            { label: 'Take himmel out', slug: 'setup/uninstall' },
             { label: 'Updating, or undoing the install', slug: 'setup/updating' },
             { label: 'Moving from an older install', slug: 'setup/migrating' },
             { label: 'Something is wrong', slug: 'troubleshooting' },

@@ -223,7 +223,9 @@ Before pushing, start two read-only sub-agents of your own, side by side
   the proof shows it (`.claude/agents/judge.md`).
 
 Each answers with a short list of findings or `none`. Fix any findings, check
-again, and let the one who found it look at the fix before pushing.
+again, and let only the one who found it look, and only at the fix, before
+pushing. A fix that adds a file or touches a file its finding did not name goes
+to both once more.
 
 ---
 
