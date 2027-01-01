@@ -123,10 +123,12 @@ today_runs() {
     local code said=yes
     ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; in your own terminal, $restore"
     pinned || { command -p sh -c "$today"; today_ends "$?"; }
-    out=$(! uses_runner || export RUN_NODE_VERDICT=1; command -p sh -c "$today"; c=$?; printf x; exit "$c")
+    local ask="eval \"\$1\""
+    ! uses_runner || ask="RUN_NODE_VERDICT=1 RUN_NODE_ASKED_BY=\$\$; export RUN_NODE_VERDICT RUN_NODE_ASKED_BY; $ask"
+    out=$(command -p sh -c "$ask" sh "$today"; c=$?; printf x; exit "$c")
     code=$?
     out=${out%x}
-    ! uses_runner || case "$code" in 90) code=0 ;; 91) code=1 ;; 92) code=2 ;; 0) said=no ;; esac
+    ! uses_runner || case "$code" in 90) code=0 ;; 91) code=1 ;; 92) code=2 ;; 0|2) said=no ;; esac
     today_ends "$code" "$said"
 }
 

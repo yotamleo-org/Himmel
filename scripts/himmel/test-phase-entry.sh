@@ -805,17 +805,17 @@ rm -f "$BIN"
 check "asked for a verdict, today's command allowing ends 90" "$(verdict_rc allow true)" "90"
 runner="$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"
 # shellcheck disable=SC2016
-uses='exit "${RUN_NODE_VERDICT:+${SAYS-90}}" "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"'
+uses=': "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"; exit "${RUN_NODE_VERDICT:+${SAYS-90}}"'
 mkdir -p "${runner%/*}"
 : > "$runner"
 check "an empty runner file refuses the call" "$(verdict_rc allow "$uses")" "2"
 check "and says so" "$(grep -c 'the hook runner is empty or missing' "$tmp/err")" "1"
 echo '//' > "$runner"
 check "a runner file with content runs" "$(verdict_rc allow "$uses")" "90"
-for says in 92 91 0; do
-    check "a runner that ends with $says: refused" "$(SAYS=$says verdict_rc allow "$uses")" "2"
+check "a runner that says 92: refused, nothing added to its text" "$(SAYS=92 verdict_rc allow "$uses") $(grep -c . "$tmp/err")" "2 0"
+for pair in 91:1 0:0 2:2; do
+    check "a runner that ends with ${pair%:*}: refused, the line says it is no answer" "$(SAYS=${pair%:*} verdict_rc allow "$uses") $(grep -c "ended with code ${pair#*:}, which is no answer" "$tmp/err")" "2 1"
 done
-check "a runner that ends with a plain 0: the line says it is no answer" "$(grep -c 'ended with code 0, which is no answer' "$tmp/err")" "1"
 
 whole="$tmp/whole \$draft"
 mkdir -p "$whole/scripts" "$whole/.claude" "$tmp/no-node"
@@ -853,6 +853,9 @@ cut_short() {
 cut_short scripts/lib/run-node.sh
 wired_call 'echo hi'
 check "the wired entry, run-node.sh cut to its first line: refused, with the repair" "$rc $(repair_said)" "2 1"
+head -n "$(grep -n '_why" in$' "$HERE/../lib/run-node.sh" | cut -d: -f1)" "$HERE/../lib/run-node.sh" > "$whole/scripts/lib/run-node.sh"
+wired_call 'echo hi'
+check "the wired entry, run-node.sh cut in the middle of a block: refused, with the repair" "$rc $(repair_said)" "2 1"
 cut_short scripts/hooks/run-hook-with-bash.js
 rm -f "$whole/scripts/lib/run-node.sh"
 wired_call 'echo hi'

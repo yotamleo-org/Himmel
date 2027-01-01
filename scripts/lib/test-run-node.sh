@@ -771,8 +771,16 @@ else
     WORDS=(--optional "$G/absent.sh"); real big; check "14007 control input not read leaves stderr alone" 0 '' ''
     for want in allow:90 one:91 refuse:92; do
         words_for chain "${want%:*}"
-        RUN_NODE_VERDICT=1 real call
+        env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR CLAUDE_DIR="$G/claude" sh -c 'RUN_NODE_ASKED_BY=$$ "$@"; exit $?' sh "${LSH[@]}" "$RUN" "$RUNNER" "${WORDS[@]}" < "$G/call.json" >/dev/null 2>&1
+        rc=$?
         if [ "$rc" = "${want#*:}" ]; then pass "a caller that asks for the verdict gets it: $want"; else fail "a caller that asks for the verdict gets it: $want -> rc=$rc"; fi
+    done
+    for want in allow:0 one:1 refuse:2; do
+        words_for chain "${want%:*}"
+        for stale in 1 '' '*' 1:9; do
+            RUN_NODE_VERDICT=1 RUN_NODE_ASKED_BY=$stale real call
+            if [ "$rc" = "${want#*:}" ]; then pass "an inherited request ('$stale') changes no code: $want"; else fail "an inherited request ('$stale') changes no code: $want -> rc=$rc"; fi
+        done
     done
     printf 'process.stderr.write(process.env.RUN_NODE_VERDICT || "unset");\nprocess.exit(Number(require("fs").readFileSync(0, "utf8").trim()));\n' > "$G/other.js"
     out="$(printf '7\n' | env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR -u RUN_NODE_VERDICT "${LSH[@]}" "$RUN" "$G/other.js" 2>"$G/err.txt")"
