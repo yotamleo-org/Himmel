@@ -191,6 +191,7 @@ export function needsLine(needs) {
   if (!needs || needs.owed.state === "failed" || asking(needs) || !needs.asks.length) return "";
   if (needs.asks.some((a) => a.part)) {
     const now = needs.asks.filter((a) => a.now).length, later = needs.asks.length - now;
+    if (!now && needs.owed.outsideMissing) return "";
     return `${now ? `${counted(now, "thing", "things")} you can do now` : "Nothing to do now"}${later ? `, ${later} for later` : ""}.`;
   }
   const n = needs.asks.length;

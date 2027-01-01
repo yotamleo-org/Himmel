@@ -309,6 +309,12 @@ test("the operator's own list keeps its order, its headings and its numbers, and
   expect(needsLine(list)).toBe("2 things you can do now, 1 for later.");
 });
 
+test("13885: with a point left out, a list with only later points does not say that there is nothing to do now", () => {
+  const asks = [point("c", "8a", { part: "Later", now: false })];
+  expect(needsLine(needs({ asks }))).toBe("Nothing to do now, 1 for later.");
+  expect(needsLine(needs({ asks, owed: { state: "ok", outsideMissing: true } }))).toBe("");
+});
+
 test("a line whose end is missing, with hidden characters or with a masked secret has no copy button and says why", () => {
   const rows: [string, string, string][] = [
     ["Type `ok --one` then `back up --from a --to b…", "back up --from a --to b…", "The end of this line is missing here"],

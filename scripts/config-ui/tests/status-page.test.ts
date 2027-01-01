@@ -459,6 +459,13 @@ test("a list that could not be read gives no all-clear", () => {
   expect(nowWords(withWork(quiet), NOW).stuck).toStartWith("The list of open work could not be read again");
 });
 
+test("13885: a point of your own list that was left out is named, and the page does not say that nothing waits", () => {
+  const said = (needsLost: number, asks: object[] = [], owed = {}) => nowWords({ ...withWork({ needsLost }, asks), owed: { state: "ok", outsideMissing: true, ...owed } }, NOW).you;
+  expect(said(1)).toBe("1 point of your own list could not be taken in and is not on this page.");
+  expect(said(2, [{ id: "a", text: "Swap the account", now: true }])).toBe("1 thing waits for you now. First: Swap the account. 2 points of your own list could not be taken in and are not on this page.");
+  expect(said(1, [], { state: "failed" })).toBe("This list could not be read.");
+});
+
 test.each([["order", "The order of work could not be read again"], ["audit:2026-01-01-made-up", "An audit could not be read again"]])("no all-clear while %s is not read", (id, said) => {
   const quiet = { dropped: [], running: [], faster: [], audit: { missing: 0, pieces: [{ state: "working" }] } };
   const { stuck } = nowWords(withWork({ ...quiet, failed: { [id]: ago(3) } }), NOW);

@@ -275,7 +275,9 @@ written, and says so plainly when that is long ago. An answer whose list is miss
 there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). When the feed
 cannot read one of these files, or `work-import.json` that names them, the rows stay as they were and are marked with the
 time of the first failed read. The page then says which of them could not be read (the list of open work, your own
-list, the order of work or an audit), and gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark. Without work
+list, the order of work or an audit), and gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark.
+A point of your own list that holds something like a password or a key is left out; the page then says how many points are
+missing, never their text, and does not say that nothing waits for you. Without work
 rows the page opens on Breakdown.
 
 Where the state database keeps branch rows, **Breakdown** lists under the pull requests every branch that waits: what it
