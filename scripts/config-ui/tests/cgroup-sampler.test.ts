@@ -199,6 +199,22 @@ linux("14719: an overloaded minute gives the chief one line with the thread, the
   expect(b.told.length).toBe(2);
 });
 
+linux("14523: a desktop program that waits while the session itself does not gives a line", () => {
+  const b = busy(60, 0);
+  const app = `${ROOT}/app.slice`;
+  b.f.dirs.set(app, [...b.f.dirs.get(app)!, "app-com.example.Chat.scope"]);
+  const chat = (us: number) => b.f.files.set(`${app}/app-com.example.Chat.scope/cpu.pressure`, psiCpu(us));
+  scanning(b.f, 3, "R");
+  chat(0);
+  b.pass();
+  expect(b.told).toEqual([]);
+  chat(20e6);
+  b.cpu(W, 1900);
+  b.pass();
+  expect(b.told.length).toBe(1);
+  expect(b.told[0]).toContain("The desktop waited 20.0 of the last 60 seconds.");
+});
+
 linux("14719: agents that bring the load over the thread count give a line, a busy minute below it and load from other programs give none", () => {
   const calm = busy(31.9);
   calm.pass();

@@ -45,7 +45,6 @@ const MACHINE_AGE_S = 600;
 const CLOCK_TICKS = 100;
 const SEND_TRIES = 3;
 const SEND_AGAIN_MS = 20_000;
-const T3_WINDOW = "app-com.t3tools.T3Code.slice";
 
 const home = (env: Env) => env.HOME || homedir();
 const samplesFile = (env: Env) => env.HIMMEL_CGROUP_SAMPLES || join(home(env), ".himmel", "cgroup-samples.jsonl");
@@ -200,9 +199,12 @@ const cpuUsec = (p: Probes, dir: string): number | null => {
   return m ? Number(m[1]) : null;
 };
 
-function desktopWaits(p: Probes, chrome: string[]): Record<string, number> {
+export const DESKTOP_APP = /^app-(?!t3code).+\.(slice|scope|service)$/;
+
+function desktopWaits(p: Probes): Record<string, number> {
   const root = userServiceRoot(p);
-  const dirs = [`${root}/session.slice`, ...[T3_WINDOW, ...chrome].map((u) => `${root}/app.slice/${u}`)];
+  const programs = (p.listDir(`${root}/app.slice`) ?? []).filter((u) => DESKTOP_APP.test(u));
+  const dirs = [`${root}/session.slice`, ...programs.map((u) => `${root}/app.slice/${u}`)];
   return Object.fromEntries(dirs.flatMap((dir) => {
     const total = parsePsi(p.readText(`${dir}/cpu.pressure`))?.some?.total;
     return total === undefined ? [] : [[basename(dir), total]];
@@ -261,7 +263,7 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     btrfs: readBtrfs(p),
     batch_capped: groups["himmel-batch.slice"]?.capped === true,
     load1: Number.isNaN(load1) ? null : load1,
-    desktop_cpu_wait_us: desktopWaits(p, fixed.map((x) => x.unit).filter((u) => CHROME_UNIT.test(u))),
+    desktop_cpu_wait_us: desktopWaits(p),
     heavy: Object.fromEntries(running(procs).map((c) => [c.name, c.total])),
     groups,
     counts,

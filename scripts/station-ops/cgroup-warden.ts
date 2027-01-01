@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import cgroup from "../himmelctl/lib/cgroup.js";
 import { t3Owners } from "../config-ui/agui/fleet";
-import { append } from "./cgroup-sampler";
+import { append, DESKTOP_APP } from "./cgroup-sampler";
 
 type Env = Record<string, string | undefined>;
 export type Class = "chief" | "worker" | "unknown";
@@ -214,8 +214,6 @@ function giveWay(o: Options) {
   const beforeSystemd252 = ["CPUWeight=1"];
   if (setProps(o, unit, ["CPUWeight=idle"]) || setProps(o, unit, beforeSystemd252)) cache.set(unit, "idle");
 }
-
-const DESKTOP_APP = /^app-(?!t3code).+\.(slice|scope|service)$/;
 
 function protectDesktop(o: Options) {
   if (!existsSync(join(stateDir(o.env), "cgroup-warden.desktop-on"))) return;

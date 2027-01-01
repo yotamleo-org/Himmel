@@ -840,8 +840,9 @@ function reset(o) {
   let stderr = '';
   for (const t of touchedUnits(env, o.cls)) {
     if (!fs.existsSync(t.dir)) {
-      const promisedWhenReopened = t.cls === 'desktop' && fs.existsSync(path.join(runtimeDropins(t.unit, env), '50-MemoryLow.conf'));
-      if (promisedWhenReopened) stderr += revertRuntimeCaps(t.unit, env, sc, ['MemoryLow']);
+      const prop = { desktop: 'MemoryLow', idle: 'CPUWeight' }[t.cls];
+      const backWhenReopened = prop && fs.existsSync(path.join(runtimeDropins(t.unit, env), `50-${prop}.conf`));
+      if (backWhenReopened) stderr += revertRuntimeCaps(t.unit, env, sc, [prop]);
       continue;
     }
     if (t.cls === 'idle') {
