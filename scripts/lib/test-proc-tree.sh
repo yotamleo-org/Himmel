@@ -77,10 +77,13 @@ check "T13 identity: COLUMNS mismatch (recorded 20, judged 200) still matches li
 
 kill "$livepid" 2>/dev/null
 
+once=$(mktemp -d "${TMPDIR:-/tmp}/proc-tree.XXXXXX") || exit 1
 # shellcheck disable=SC2317,SC2329  # called by proc_tree_group_members
-ps() { return 143; }
-rc=0; proc_tree_group_alive 4242 || rc=$?
-check "T14 group_alive: a group that ps could not list is not called gone" "$rc" "0"
+ps() {
+    rmdir "$once" 2>/dev/null && return 143
+    echo ' 4243  4242 S'
+}
+check "T14 group_members: a ps that was stopped is asked once more" "$(proc_tree_group_members 4242)" "4243"
 unset -f ps
 rc=0; proc_tree_group_alive 2147483647 || rc=$?
 check "T14 group_alive: a group without a process is gone" "$rc" "1"

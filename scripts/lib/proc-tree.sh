@@ -60,9 +60,7 @@ proc_tree_group_members() {
 }
 
 proc_tree_group_alive() {
-    local members=""
-    members=$(proc_tree_group_members "$1") || return 0
-    [ -n "$members" ]
+    [ -n "$(proc_tree_group_members "$1")" ]
 }
 
 proc_tree_terminate() {

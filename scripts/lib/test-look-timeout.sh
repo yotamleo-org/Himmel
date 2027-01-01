@@ -58,7 +58,7 @@ exec "$REAL_PS" "$@"
 SHEOF
 chmod +x "$t/bin/ps" || exit 1
 
-alive() { if kill -0 "$(cat "$1")" 2>/dev/null; then echo yes; else echo no; fi; }
+alive() { case "$(ps -o stat= -p "$(cat "$1")")" in ''|Z*) echo no ;; *) echo yes ;; esac; }
 look slow 3 60 bash "$t/slow.sh" &
 look hung 08 60 bash "$t/hung.sh" &
 look spin 3 60 bash "$t/spin.sh" &
