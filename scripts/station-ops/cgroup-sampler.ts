@@ -66,7 +66,7 @@ function readOwners(env: Env): Owners {
 
 const ownerOf = (owners: Owners, unit: string): string => {
   const own = owners[unit] ?? [];
-  return own.length ? own.slice(0, 3).map((t) => `"${t.title.replace(/\s+/g, " ").slice(0, 60)}" (${t.id})`).join(" or ") : `an agent without a known thread (${unit})`;
+  return own.length ? own.slice(0, 3).map((t) => `"${/^[\w.#-]{1,40}(?![\w.#-])/.exec(t.title)?.[0] ?? "no short name"}" (${t.id})`).join(" or ") : `an agent without a known thread (${unit})`;
 };
 
 function layout(p: Probes) {
@@ -256,10 +256,9 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
 }
 
 const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh)|pre-commit)$/;
-function lintOf(x: Proc, list: Proc[]): number {
-  const at = new Map(list.map((y) => [y.pid, y]));
-  let root = x.ppid;
-  for (let up = at.get(x.ppid), n = 0; up && n < list.length; up = at.get(up.ppid), n++) if (LINTER.test(up.name)) root = up.pid;
+function lintOf(x: Proc, at: Map<number, Proc>): number | null {
+  let root: number | null = null;
+  for (let up = at.get(x.ppid), n = 0; up && n < at.size; up = at.get(up.ppid), n++) if (LINTER.test(up.name)) root = up.pid;
   return root;
 }
 
@@ -267,10 +266,12 @@ type Running = { name: string; kind: string; total: number; by: { unit: string; 
 function running(procs: Procs): Running[] {
   const out = new Map<string, Running>();
   for (const [unit, list] of Object.entries(procs)) {
+    const at = new Map(list.map((x) => [x.pid, x]));
     for (const name of new Set(list.filter((x) => x.kind).map((x) => x.name))) {
       const own = list.filter((x) => x.name === name);
       const kind = own[0].kind!;
-      const n = kind === "lint" ? new Set(own.map((x) => lintOf(x, list))).size : own.filter((x) => !own.some((y) => y.pid === x.ppid)).length;
+      const n = kind === "lint" ? new Set(own.map((x) => lintOf(x, at)).filter((root) => root !== null)).size : own.filter((x) => !own.some((y) => y.pid === x.ppid)).length;
+      if (!n) continue;
       const c = out.get(name) ?? { name, kind, total: 0, by: [] };
       c.total += n;
       c.by.push({ unit, n });
@@ -366,7 +367,8 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
     return mine > threads ? [] : [{ unit, threads: mine, active, wants: Math.max(mine, active) }];
   }).sort((a, b) => b.wants - a.wants);
   const sum = (pick: (u: (typeof used)[number]) => number) => used.reduce((n, u) => n + pick(u), 0);
-  if (sum((u) => u.wants) < threads / 4) return [];
+  const wanted = sum((u) => u.wants);
+  if (wanted < threads / 4 && load - wanted > threads) return [];
   const was = (prev.desktop_cpu_wait_us ?? {}) as Record<string, number>;
   const waited = Math.max(0, ...Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).map(([u, t]) => (u in was ? t - was[u] : 0))) / 1e6;
   const top = used.slice(0, 3).filter((u, i) => i === 0 || u.wants >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)} and ${u.active}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
