@@ -14,6 +14,7 @@ const { performance } = require('node:perf_hooks');
 const { spawn, spawnSync } = require('node:child_process');
 const {
   RUNNER_LIBS,
+  changedVerdict,
   denyIntegrityMismatch,
   gitBlobSha1,
   hookIntegrityDir,
@@ -937,6 +938,11 @@ function runLifecycleChain(members, bash, input, sessionId, hookInput, childEnv 
     const bound = Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberTimeoutMs(), lifecycleDeadline - Date.now()));
     const memberStart = Date.now();
     const result = spawnMember(bash, member, input, bound, childEnv);
+    const changed = changedVerdict(integrity.files);
+    if (changed) {
+      denyIntegrityMismatch(member, changed.relPath, changed.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
+      continue;
+    }
     if (result.error && !isRecoverableEpipe(result)) {
       skipLifecycleMember(result, member, bound, memberStart, sessionId, hookInput, rowIdentity(hookInput, invocation, occurrence));
       continue;
@@ -955,19 +961,30 @@ function repairLine(member, hookInput) {
   return `himmel hook-integrity: REPAIR ${repairCommand(hookInput)} — ${path.basename(member)} drifted from its pin and was not run for this call`;
 }
 
+function refuseMember(member, integrity, ctx, st) {
+  denyIntegrityMismatch(member, integrity.relPath, integrity.reason, ctx.sessionId, ctx.hookInput, REPAIR_REFUSE_ENV);
+  const notice = skipNotice(ctx.hookInput, member, integrity);
+  if (notice === null) return 2;
+  const output = { systemMessage: notice };
+  st.emitters.push({ source: 'hook-integrity', output, raw: `${JSON.stringify(output)}\n` });
+  return NEXT_MEMBER;
+}
+
+function changedWhileRun(member, result, ctx, st) {
+  if (result.status === 2 || isDeny(parseAnswer(result.stdout || ''))) return undefined;
+  const changed = changedVerdict(ctx.memberFiles);
+  return changed ? refuseMember(member, changed, ctx, st) : undefined;
+}
+
 function gateMemberIntegrity(member, ctx, st) {
   const integrity = verifyProjectHookIntegrity(member, ctx.sessionId, ctx.integrityCache);
+  ctx.memberFiles = integrity.files;
   if (!integrity.ok) {
     if (repairSkip(member, integrity, ctx.hookInput, ctx.sessionId, REPAIR_REFUSE_ENV)) {
       process.stderr.write(`${repairLine(member, ctx.hookInput)}\n`);
       return REPAIR_SKIP;
     }
-    denyIntegrityMismatch(member, integrity.relPath, integrity.reason, ctx.sessionId, ctx.hookInput, REPAIR_REFUSE_ENV);
-    const notice = skipNotice(ctx.hookInput, member, integrity);
-    if (notice === null) return 2;
-    const output = { systemMessage: notice };
-    st.emitters.push({ source: 'hook-integrity', output, raw: `${JSON.stringify(output)}\n` });
-    return NEXT_MEMBER;
+    return refuseMember(member, integrity, ctx, st);
   }
   if (integrity.unvouched && st.unvouchedMember === null) st.unvouchedMember = member;
   return undefined;
@@ -1176,6 +1193,17 @@ function runChainMember(member, ctx, st) {
   const stdout = result.stdout || '';
   const stderr = result.stderr || '';
   const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed, ...fields };
+  const changed = changedWhileRun(member, result, ctx, st);
+  if (changed !== undefined) {
+    const skipped = changed === NEXT_MEMBER;
+    st.runs.push({
+      ...run,
+      outcome: skipped ? 'skip' : 'deny',
+      reason: 'INTEGRITY',
+      ...(skipped ? {} : { denyLine: denyLine('a file of the check changed while it ran') }),
+    });
+    return skipped ? undefined : changed;
+  }
   if (isDeny(parseAnswer(stdout))) {
     st.runs.push(run);
     return collectMemberOutput(result, basename, stdout, stderr, st, run);
@@ -1729,6 +1757,8 @@ async function runEachMember(spec, ctx, st) {
   if (left < bound) return refuseEach(script, { why: `${left} ms left in this entry, its window is ${bound} ms` });
   const result = await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv);
   recordHookFault(ctx.hookInput, script, result);
+  const changed = changedWhileRun(script, result, ctx, st);
+  if (changed !== undefined) return changed === NEXT_MEMBER ? undefined : changed;
   return judgeEach(result, script, { mustRun, bound, bash: ctx.bash }, st);
 }
 
@@ -2053,6 +2083,11 @@ function main() {
   if (timedOut) killProcessGroup(result.pid);
   const readinessTimeout = readinessGuard && timedOut;
   recordHookFault(hookInput, hookScript, result);
+  const changed = result.status === 2 ? null : changedVerdict(integrity.files);
+  if (changed) {
+    denyIntegrityMismatch(hookScript, changed.relPath, changed.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
+    if (skipNotice(hookInput, hookScript, changed) === null) process.exit(verdict(2));
+  }
   if (readinessTimeout) {
     process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`)));
   }

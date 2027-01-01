@@ -1632,6 +1632,103 @@ test('started helper: one without a pin is judged as before', () => {
   });
 });
 
+const PART = 'scripts/lib/part.sh';
+const DATA = 'scripts/guardrails/guards.json';
+const FROM_PART = '. "${BASH_SOURCE[0]%/*}/../lib/part.sh"\n';
+const SWAPS = {
+  'a file it loads is changed': ['printf "part=2\\n" >"$part"\n', PART],
+  'a file it loads is changed and put back': ['cp "$part" "$part.was"; printf "part=2\\n" >"$part"; cat "$part.was" >"$part"\n', PART],
+  'a file it loads is replaced by a copy': ['cp "$part" "$part.new"; mv -f "$part.new" "$part"\n', PART],
+  'a file it loads is gone': ['rm -f "$part"\n', PART],
+  'guard data is changed': ['printf " " >>"$data"\n', DATA],
+  'its own file is changed': ['printf "#\\n" >>"${BASH_SOURCE[0]}"\n', STARTER],
+};
+const swapTree = (body, answer = 'exit 0\n') => ({
+  [STARTER]: `part="\${BASH_SOURCE[0]%/*}/../lib/part.sh"\ndata="\${BASH_SOURCE[0]%/*}/../guardrails/guards.json"\n${FROM_PART}${body}${answer}`,
+  [PART]: 'part_loaded=1\n',
+  [DATA]: '{}\n',
+});
+const RUN_FORMS = {
+  alone: [],
+  'in a chain': ['--chain'],
+  'in a chain of windows': ['--chain', '--entry-timeout-s=120', '--each'],
+};
+
+function runSwap(files, form, event, check) {
+  withStarted(files, [], ({ dir, at }) => {
+    check(spawnSync(process.execPath, [LAUNCHER, ...RUN_FORMS[form], at(STARTER)], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: event, tool_name: 'Bash', tool_input: { command: 'echo hi' } }),
+    }));
+  });
+}
+
+for (const form of Object.keys(RUN_FORMS)) {
+  for (const [name, [body, changed]] of Object.entries(SWAPS)) {
+    test(`changed while it ran, ${form}: ${name}, so the call is refused by that name`, () => {
+      runSwap(swapTree(body), form, 'PreToolUse', (run) => {
+        assert.equal(run.status, 2, run.stderr);
+        assert.ok(run.stderr.includes(`DENY starter.sh — ${changed} changed while the check ran`), run.stderr);
+        assert.match(run.stderr, /Try the same call again/);
+      });
+    });
+  }
+  test(`changed while it ran, ${form}: nothing changed, so the answer counts`, () => {
+    runSwap(swapTree('cat "$part" >/dev/null\n'), form, 'PreToolUse', (run) => assert.equal(run.status, 0, run.stderr));
+  });
+  test(`changed while it ran, ${form}: a refusal stays the check's own`, () => {
+    const files = swapTree(SWAPS['a file it loads is changed'][0], 'echo "no, because" >&2\nexit 2\n');
+    runSwap(files, form, 'PreToolUse', (run) => {
+      assert.equal(run.status, 2, run.stderr);
+      assert.match(run.stderr, /no, because/);
+      assert.doesNotMatch(run.stderr, /changed while the check ran/);
+    });
+  });
+  test(`changed while it ran, ${form}: at the end of a turn it is told and the session goes on`, () => {
+    runSwap(swapTree(SWAPS['a file it loads is changed'][0]), form, 'Stop', (run) => {
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stderr, /changed while the check ran/);
+    });
+  });
+}
+
+test('changed while it ran, at the start of a session: its output is left out and the next check runs', () => {
+  const files = {
+    ...swapTree(SWAPS['a file it loads is changed'][0], 'echo from-the-first\n'),
+    'scripts/hooks/next.sh': 'echo from-the-next\n',
+  };
+  withStarted(files, [], ({ dir, at }) => {
+    const run = spawnSync(process.execPath, [LAUNCHER, '--chain', '--lifecycle', at(STARTER), at('scripts/hooks/next.sh')], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: 'SessionStart' }),
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, 'from-the-next\n');
+    assert.match(run.stderr, /changed while the check ran/);
+  });
+});
+
+const LOADS = {
+  'a name without an ending, after a change of folder': ['cd "$(dirname "$0")/sub"\n. ./env\n', false],
+  'a name without an ending, with source': ['if true; then source settings/env; fi\n', false],
+  'a relative shell file': ['cd "$(dirname "$0")/sub"\n. ./part.sh\n', false],
+  'a jq filter over two lines': ['jq -r \'if . == null then empty else\n  . end | . as $a | . // "x"\'\n', true],
+  'a sentence': ['echo "Done. Next comes the source of it"\n', true],
+  'a shell file behind the own folder': [FROM_PART, true],
+};
+for (const [name, [body, passes]] of Object.entries(LOADS)) {
+  test(`load statement: ${name} ${passes ? 'passes' : 'is refused, because the file cannot be named'}`, () => {
+    const files = { [STARTER]: body, [PART]: 'part=1\n', 'scripts/hooks/sub/env': 'x=1\n', 'scripts/hooks/sub/part.sh': 'x=1\n' };
+    withStarted(files, [], ({ verify }) => {
+      const verdict = verify();
+      assert.equal(verdict.ok, passes, String(verdict.reason));
+      if (!passes) assert.match(verdict.reason, /unresolved source statement/);
+    });
+  });
+}
+
 test('started helper: a shell file added to a pinned folder needs a pin, like a sourced one', () => {
   withStarted({ [STARTER]: 'bash "$(dirname "$0")/../lib/added.sh"\n' }, [], ({ write, verify }) => {
     assert.equal(verify().ok, true);

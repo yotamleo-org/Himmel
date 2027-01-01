@@ -2,14 +2,13 @@ package cli
 
 import (
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
 
 // A check that changes its directory and sources a file by a bare path: the
-// program does not decide, and today's command runs the check once.
-func TestSourcedBarePathIsLeftToToday(t *testing.T) {
+// program does not decide, and today's command refuses without running it.
+func TestSourcedBarePathRunsNowhere(t *testing.T) {
 	tr := newTrial(t, map[string]string{
 		"moved": "echo moved.sh >>\"$SEEN\"\ncd \"$(dirname \"$0\")/sub\" || exit 1\n. ./env\n",
 	})
@@ -26,7 +25,7 @@ func TestSourcedBarePathIsLeftToToday(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want.rc != 0 || !slices.Equal(lines(then), []string{"moved.sh"}) {
+	if want.rc != 2 || !strings.Contains(want.err, "unresolved source statement") || lines(then) != nil {
 		t.Errorf("today: exit %d, ran %q, stderr %q", want.rc, lines(then), want.err)
 	}
 }
