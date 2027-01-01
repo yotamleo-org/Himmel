@@ -562,7 +562,7 @@ describe('version-freeze / version-ready / version-defer', () => {
       process.env.HIMMEL_RELEASE_MANAGER = '';
       process.env.HIMMEL_VERSION_WRITES = '';
       declare({ release: 'R1', dir: join(tmp, 'release', 'R1'), keyPath: join(tmp, 'keys', 'R1.key'), env: {}, now: () => new Date('2026-11-23T10:00:00.000Z'), jira: {} as JiraPort, mirrorRoot: null },
-        { project: 'HIM', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R1 = v1.1.3 + v1.1.4', mode: 'observe' });
+        { project: 'HIM', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R1 = v1.1.3 + v1.1.4' });
     };
     const requests = () => {
       const p = join(tmp, 'release', 'R1', 'requests.jsonl');

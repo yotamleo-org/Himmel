@@ -102,5 +102,45 @@ else
     fail "a retask token reached the note"
 fi
 
+cred="alice:example-$(printf 'pass%s' word)"
+kept="carol:allowed-$(printf 'he%s' re)"
+key="ghp_$(printf 'aK3%s' 9zQ1mW7xR5tB2nC8vL4dJ6hF0sG1pY9eU)"
+sb="$(mktemp -d -t sn14715.XXXXXX)" || exit 1
+mkdir -p "$sb/sessions/2026"
+printf '[extend]\nuseDefault = true\n[allowlist]\nregexes = ["^%s$"]\n' "$kept" > "$sb/.gitleaks.toml"
+git -C "$sb" init -q
+vault_takes() { printf '%s\n' "$1" > "$sb/sessions/2026/note.md" && git -C "$sb" add -A && (cd "$sb" && gitleaks git --pre-commit --staged --no-banner) >/dev/null 2>&1; }
+# shellcheck disable=SC2329  # without_secrets calls it
+gitleaks() { cat >/dev/null; return 1; }
+if [ "$(FINAL_TURN="" NOTE_VAULT="$sb" render_note "plain words" 2>/dev/null | grep -Fxc "plain words")" -ge 1 ]; then pass "a failed scan still saves the note"; else fail "a failed scan lost the note"; fi
+if out="$(printf 'plain words' | without_secrets "$sb" 2>/dev/null)"; rc=$?; [ "$rc|$out" = "3|plain words" ]; then pass "a failed scan is told by its exit code"; else fail "a failed scan looks like a clean one ($rc|$out)"; fi
+unset -f gitleaks
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "SKIP: no gitleaks here, so the rows for the secret scan did not run"
+else
+    said="Tried curl -u $cred https://x.example now.
+Encoded: $(printf 'token %s' "$key" | base64 | tr -d '\n')
+Then curl -u $kept https://x.example
+Last line."
+    note="$(FINAL_TURN="" NOTE_VAULT="$sb/sessions/2026" render_note "$said")"
+    if vault_takes "$said"; then fail "the example holds nothing the vault refuses"; fi
+    if vault_takes "$note"; then pass "the commit check of the vault takes the note"; else fail "the commit check of the vault refuses the note"; fi
+    if printf '%s\n' "$note" | grep -Fxq 'Tried curl -u (removed by the secret scan) https://x.example now.'; then pass "only the secret is replaced"; else fail "the line of the secret is not as expected"; fi
+    if printf '%s\n' "$note" | grep -Fxq '(removed by the secret scan)'; then pass "an encoded secret takes its line along"; else fail "the encoded secret was not replaced"; fi
+    if printf '%s\n' "$note" | grep -Fxq "Then curl -u $kept https://x.example"; then pass "what the vault allows stays"; else fail "what the vault allows was removed"; fi
+    # shellcheck disable=SC2329  # render_session_note calls it
+    if [ "$(NOTE_VAULT="$sb" render_note $'plain words\n\\ "quotes" $HOME')" = "$(gitleaks() { return 0; }; NOTE_VAULT="$sb" render_note $'plain words\n\\ "quotes" $HOME')" ]; then pass "a note without a secret is unchanged"; else fail "a note without a secret was changed"; fi
+    printf '[[rules]]\nid = "marker"\nregex = "removed|needle"\n' > "$sb/.gitleaks.toml"
+    if [ "$(printf 'a needle here' | without_secrets "$sb")" = "(removed by the secret scan)" ]; then pass "a text that stays refused is left out as a whole"; else fail "a text that stays refused came through"; fi
+    rm -f "$sb/.gitleaks.toml"
+    cat > "$sb/.jq" <<'JQ'
+def join($s): "from the user library";
+JQ
+    if [ "$(printf 'curl -u %s https://x.example' "$cred" | HOME="$sb" without_secrets "$sb")" = "curl -u (removed by the secret scan) https://x.example" ]; then pass "the jq library of the user is not loaded"; else fail "the jq library of the user is loaded"; fi
+    text=$'plain words  \n\n\\ "quotes" $HOME\n\n'
+    if [ "$(printf '%s' "$text" | without_secrets "$sb"; printf x)" = "${text}x" ]; then pass "ordinary text is unchanged"; else fail "ordinary text was changed"; fi
+fi
+rm -rf "$sb"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

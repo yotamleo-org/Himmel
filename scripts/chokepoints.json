@@ -3,7 +3,7 @@
     "seam_env_vars": ["CR_REQUIRE_CROSS_MODEL", "HIMMEL_POLICY_FOLLOWS_HOME"]
   },
   "scripts/cr/claude-floor-review.sh": {
-    "seam_env_vars": ["HIMMEL_POLICY_FOLLOWS_HOME", "PROMPT_TARGET_OK", "PROMPT_TARGETS_FILE", "PROMPT_TARGETS_ALIASES", "SUPPORTED_MODEL_OK", "SUPPORTED_MODELS_FILE"]
+    "seam_env_vars": ["HIMMEL_POLICY_FOLLOWS_HOME", "PROMPT_TARGET_OK", "PROMPT_TARGETS_FILE", "SUPPORTED_MODEL_OK", "SUPPORTED_MODELS_FILE"]
   },
   "scripts/cr/docs-audit-panel.sh": {
     "seam_env_vars": ["HIMMEL_POLICY_FOLLOWS_HOME"]
