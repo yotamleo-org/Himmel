@@ -504,9 +504,8 @@ decides whether to hand off to the branch's copy, so nothing about the anchor
 trust changes.
 
 **The fix.** A worker works in its worktree by `cd <worktree path>` from its
-launch directory, never with `EnterWorktree`; its brief says so. Writes into
-the primary stay fenced without the pin: `block-edit-on-main` and
-`block-write-into-main-checkout` resolve the target path, and
+launch directory, never with `EnterWorktree`; its brief says so. Without the
+pin, `block-edit-on-main` resolves the target path of a file edit and
 `check-worktree-isolation` checks the branch at commit time.
 
 **A worker that is already pinned:** `BLOCKED` to the

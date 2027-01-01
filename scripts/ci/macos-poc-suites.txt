@@ -18,7 +18,6 @@
 # --- hooks (scripts/hooks)
 # PreToolUse/stop hooks and guards run under macOS bash 3.2 and BSD userland; a guard that fails open there is a silent safety hole.
 scripts/hooks/test-block-unresolved-cr-merge.sh
-scripts/hooks/test-block-write-into-main-checkout.sh
 scripts/hooks/test-cadence-approve-engines.sh
 scripts/hooks/test-check-commit-msg-precommit.sh
 scripts/hooks/test-check-hook-lib-suites.sh

@@ -751,8 +751,7 @@ follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
   a pwsh→cmd→bash chain for a guaranteed `exit 0`. Now removed, and
   `scripts/codex/test-codex-hook-parity.sh` gates the inventory: every guardrail
   `.codex/hooks.json` wires must also be wired for Claude or sit on a short
-  declared `CODEX_ONLY` allowlist (`block-terminal-write-fence`,
-  `end-session-wiki`), every referenced script must exist, and every lifecycle
+  declared `CODEX_ONLY` allowlist (such as `end-session-wiki`), every referenced script must exist, and every lifecycle
   entry must carry an explicit `timeout` (Codex's default is 600s).
 - **`check-update-available` is NOT Claude-only** and stays wired: since its fix
   it reads local remote-tracking refs and detaches the fetch, replaying in 0.81s.

@@ -137,7 +137,7 @@ side, `tick.sh --burn` suffixes a worker's `burn=` token with `!SOFT` or `!HARD`
 (`burn=N77:32.3k/100.0k!SOFT`); a plain tick is unchanged. Treat `!HARD` like any wrap
 request: ask the worker to hand off.
 
-**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. Run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand for one `STALL <pr> <class> <worker> <detail>` line per stuck PR (classes and `--notify` in its header). The tick carries `stall=<pr>:<class>,...` (`tick.sh` header) and the waiter wakes once per new `conflict` or `no-ci` token; `ci-slow` and `idle` never wake: run the command for the detail.
+**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. Run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand for one `STALL <pr> <class> <worker> <detail>` line per stuck PR (classes: `conflict`, `failing`, `no-ci`, `ci-slow`, `idle`, `unknown`; `failing` is a failed newest run of a check with none still running, `unknown` a PR whose checks GitHub did not hand out in full, read again at the next run). `--notify` messages the owning worker about `conflict` and `no-ci`; add `--chief <session>` to also tell that chief about PRs with no known worker (`conflict`, `failing`, `no-ci`), once per head. The tick carries `stall=<pr>:<class>,...` (`tick.sh` header) and the waiter wakes once per new `conflict` or `no-ci` token; `failing`, `ci-slow`, `idle` and `unknown` never wake: run the command for the detail.
 
 **Stuck tickets.** The tick's `orphans-wip=` field counts In Progress / In Review
 tickets nobody holds. To see every stuck In Progress / In Review / IN CI ticket with

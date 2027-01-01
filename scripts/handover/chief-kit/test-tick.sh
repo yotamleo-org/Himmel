@@ -1130,6 +1130,36 @@ contains 'a date-suffixed -RESUME doc still counts its live session' "$dated_res
 dated_burn_out="$(PATH="$W/bin-dated:$PATH" bash "$SUT" --burn --workers "$KP-555-N41-thing-2026-09-18")"
 contains 'a date-suffixed worker doc still resolves its --burn transcript' "$dated_burn_out" 'burn=N41:60.0k/90.0k'
 
+parts_out="$(TICK_PROGRESS=1 bash "$SUT" --emit-fp --workers "$KP-111-legN61")"
+parts_names="$(printf '%s\n' "$parts_out" | awk '$1 == "#" && $2 == "tick-part" { printf "%s ", $4 }')"
+case "$parts_names" in
+    'workers prs pool checks usage fleet rest output observe end ') pass 'a tick asked for progress names each part in order' ;;
+    *) fail "tick parts not named in order (got '$parts_names')" ;;
+esac
+contains 'a tick asked for progress still prints its line' "$parts_out" 'TICK '
+back_parts="$(TICK_PROGRESS=1 bash -c 'unset EPOCHREALTIME; EPOCHREALTIME=100.000000
+eval "$(sed -n "/^tick_progress=0/,/^}/p" "$1")"
+for EPOCHREALTIME in 101.000000 100.800000 99.000000 101.500000; do tick_part x; done' _ "$SUT" | tr '\n' ' ')"
+if [ "$back_parts" = '# tick-part 1000 x # tick-part 1000 x # tick-part 1000 x # tick-part 1500 x ' ]; then pass 'the times of the parts never go back with the clock'; else fail "the times of the parts went back: $back_parts"; fi
+old_parts="$(TICK_PROGRESS=1 bash -uc 'unset EPOCHREALTIME; SECONDS=5
+eval "$(sed -n "/^tick_progress=0/,/^}/p" "$1")"
+SECONDS=7; tick_part x' _ "$SUT")"
+case "$old_parts" in
+    '# tick-part 2000 x' | '# tick-part 3000 x') pass 'a shell without a fine clock counts the parts in seconds' ;;
+    *) fail "no time of the part without a fine clock (got '$old_parts')" ;;
+esac
+or_parts="$(TICK_PROGRESS=1 CADENCE_USAGE_LANE=openrouter bash "$SUT" --emit-fp --workers "$KP-111-legN61" | grep '^# tick-part')"
+case "$(printf '%s\n' "$or_parts" | sed -nE 's/^# tick-part [0-9]* (fleet|rest)/\1/p' | tr '\n' '|')" in
+    fleet*usage=*'|rest'*) fail "the OpenRouter lane got the subscription's usage before its own ($or_parts)" ;;
+    'fleet'*'|rest usage=openrouter:'*) pass 'on the OpenRouter lane the parts carry only its own usage' ;;
+    *) fail "the OpenRouter lane's usage is missing in the parts ($or_parts)" ;;
+esac
+parts_heads="$(printf '%s\n' "$parts_out" | grep -c '^# queue-head')"
+case "$parts_heads" in
+    1) pass 'a tick asked for progress prints the queue head once' ;;
+    *) fail "queue head printed $parts_heads times" ;;
+esac
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick.sh'
     exit 0
