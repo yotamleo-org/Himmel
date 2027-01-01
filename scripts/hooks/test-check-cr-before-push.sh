@@ -1171,7 +1171,7 @@ stub_lock_root=$(lock_root)
 mkdir -p "$stub_tree/scripts/hooks" "$stub_tree/scripts/guardrails" "$stub_tree/scripts/lib"
 cp "$HOOK" "$stub_tree/scripts/hooks/check-cr-before-push.sh"
 cp "$SCRIPT_DIR/../guardrails/lib.sh" "$stub_tree/scripts/guardrails/lib.sh"
-cp "$SCRIPT_DIR/../lib/pr-head-reviewed.sh" "$stub_tree/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/pr-head-reviewed.sh" "$SCRIPT_DIR/../lib/prim.sh" "$stub_tree/scripts/lib/"
 cp "$LOCK_LIB" "$stub_tree/scripts/lib/shared-branch-lock-real.sh"
 cat > "$stub_tree/scripts/lib/shared-branch-lock.sh" <<STUB
 #!/usr/bin/env bash
