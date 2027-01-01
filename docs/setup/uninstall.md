@@ -62,5 +62,5 @@ Codex stay. Do not run it before a full uninstall: the uninstall then stops befo
 | What you see | What to do |
 |---|---|
 | `ERROR: non-interactive run without --yes` | There was no terminal to answer in. Run it in your own terminal. |
-| `Uninstall INCOMPLETE` | The lines under it name the steps that did not run. Fix the cause, then uninstall again. |
+| `Uninstall INCOMPLETE` | The lines under it name the steps that did not run, or what is still there. Fix the cause, then uninstall again. |
 | `NEEDS YOU` | The number of items the uninstall left alone, for example because you changed them after the install. The lines under it name each one; decide for each whether to delete it. |
