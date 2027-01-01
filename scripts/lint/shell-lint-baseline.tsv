@@ -280,15 +280,6 @@ scripts/handover/test-resume-context.sh	mktemp	1
 scripts/handover/test-resume.sh	mktemp	1
 scripts/handover/test-set-handover-dir.sh	mktemp	1
 scripts/handover/test-worker-lifecycle.sh	mktemp	1
-scripts/hermes/install-himmel-profile.sh	errexit	1
-scripts/hermes/test-agents-reach.sh	errexit	1
-scripts/hermes/test-dispatch-trusted.sh	mktemp	1
-scripts/hermes/test-install-himmel-profile.sh	errexit	1
-scripts/hermes/test-install-himmel-profile.sh	mktemp	1
-scripts/hermes/test-parity-guard.sh	echo-e	1
-scripts/hermes/test-parity-guard.sh	errexit	1
-scripts/hermes/test-parity-guard.sh	mktemp	1
-scripts/hermes/test-tier-coupling.sh	mktemp	1
 scripts/himmel-doctor.sh	gnu-flag	1
 scripts/himmel-doctor.sh	mktemp	3
 scripts/himmel-update.sh	errexit	1
@@ -549,7 +540,6 @@ scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
 scripts/lib/test-qmd-bin.sh	mktemp	1
 scripts/lib/test-register-auto-arm-hook.sh	mktemp	2
-scripts/lib/test-resolve-hermes-py.sh	mktemp	6
 scripts/lib/test-resolve-node.sh	mktemp	8
 scripts/lib/test-run-bun.sh	mktemp	4
 scripts/lib/test-run-guard	gnu-flag	10	The guard does not run on macOS, where it ends at scripts/lib/test-run-guard:8. Elsewhere it uses GNU realpath for paths that may not exist and looks for a test runner among its parents in Linux process data. Each realpath call has its answer for a failure in its own line; a target path, for example, counts as real state at scripts/lib/test-run-guard:49. Without process data no test runner is found, at scripts/lib/test-run-guard:172.
@@ -724,7 +714,6 @@ scripts/test-himmel-update-axis-b.sh	mktemp	1
 scripts/test-himmel-update-chain.sh	errexit	1
 scripts/test-himmel-update-chain.sh	mktemp	1
 scripts/test-himmel-update-check.sh	errexit	1
-scripts/test-himmel-update-hermes.sh	mktemp	1
 scripts/test-himmel-update-plugin-refresh.sh	errexit	1	run, never sourced; split verbatim from the plugin-update suite, whose fixture steps rely on set -e
 scripts/test-himmel-update-plugin-refresh.sh	mktemp	1	split verbatim from the plugin-update suite; mktemp -d honours TMPDIR and the suite runs on Linux only
 scripts/test-himmel-update-plugin-update.sh	errexit	1
@@ -807,7 +796,7 @@ scripts/ci/run-shell-tests.sh	mkdir-claim	6	pre-existing directory creation flag
 scripts/ci/shellcheck-pr-range.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/codex/hook-smoke-demo.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/cr/dependabot-go.sh	mkdir-claim	2	the head's claim is decided by its owner file, created with noclobber; the other folder only marks a failed call
-scripts/cr/impacted-suites.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
+scripts/cr/impacted-suites.sh	mkdir-claim	4	pre-existing directory creation flagged when adding the lock-claim check
 scripts/cr/pr-check-offbox-keeper.sh	mkdir-claim	9	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/cr/pr-check-offbox.guest.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/cr/pr-check-offbox.sh	mkdir-claim	5	existing shell command lists and continuations counted by the expanded lock-claim check
@@ -855,7 +844,7 @@ scripts/lib/interaction-call.sh	mkdir-claim	2	pre-existing directory creation fl
 scripts/lib/observability-registry.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/subagent-caps.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/suite-semaphore.sh	mkdir-claim	2	the claim helper decides by a file created with noclobber; two callers with one queue number only tie, their ticket names differ
-scripts/lib/usage-preflight.sh	mkdir-claim	8	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/usage-preflight.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
 scripts/luna/post-merge-refresh.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/luna/qmd-embed-model.sh	mkdir-claim	3	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/roadmap/plan-index.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check

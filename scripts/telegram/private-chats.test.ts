@@ -60,7 +60,7 @@ test("two private chats that write first at the same time never share a session"
 test("a line about a ticket another private chat started is not passed on, and its writer is told", async () => {
   const r = root(), ran: string[] = [], notes: [number, string][] = [];
   const run = async (s: string) => { ran.push(s); };
-  const say = (chat: number, text: string, id: number) => handleInbound(r, { from: chat, chat_id: chat, text, update_id: id }, run, undefined, undefined, () => true, async (c, t) => { notes.push([c, t]); });
+  const say = (chat: number, text: string, id: number) => handleInbound(r, { from: chat, chat_id: chat, text, update_id: id }, run, undefined, () => true, async (c, t) => { notes.push([c, t]); });
   await say(11, "work on ABC-1", 1);
   await say(22, "ABC-1: how far is it", 2);
   expect(ran).toEqual(["ABC-1"]);

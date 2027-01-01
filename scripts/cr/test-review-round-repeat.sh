@@ -31,6 +31,7 @@ fx="$tmp/fx"
 mkdir -p "$fx/scripts/cr" "$fx/scripts/guardrails" "$fx/scripts/lib" "$fx/scripts/lint" "$fx/scripts/handover/chief-kit"
 find "$HERE" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/cr/" \;
 find "$HERE/../lib" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/lib/" \;
+mkdir -p "$fx/scripts/handover" && find "$HERE/../handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/handover/" \;
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
 cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$fx/scripts/lint/"

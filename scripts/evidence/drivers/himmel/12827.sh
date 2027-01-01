@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the cleaned test files carry no cygpath conversion and the Hermes parity guard suite passes; Telegram accepts a slash-rooted working directory and rejects drive, UNC and relative paths.
+# evidence: the cleaned test files carry no cygpath conversion; Telegram accepts a slash-rooted working directory and rejects drive, UNC and relative paths.
 # verify: fix
 # mutate: scripts/telegram/gate.ts::const ABSOLUTE_CWD = /^\//;
 set -u
@@ -12,7 +12,7 @@ cd "$ROOT" || fail "no checkout"
 bad=""
 
 tests_part() {
-    local files f total=0 left=0 out rc
+    local files f total=0 left=0
     files="scripts/afk/test-build-plan.sh
 scripts/afk/test-morning-report.sh
 scripts/afk/test-self-heal.sh
@@ -20,10 +20,7 @@ scripts/afk/test-stop-marker.sh
 scripts/chief/test-base-status.sh
 scripts/chief/test-sweep-cr-threads.sh
 scripts/cr/test-file-deferred-issues.sh
-scripts/cr/test-hermes-critic.sh
 scripts/cr/test-install-cr-gate.sh
-scripts/hermes/test-invoke.sh
-scripts/hermes/test-parity-guard.sh
 scripts/install/test-himmel-ops-plugin-enablement.sh
 scripts/install/test-mcp-profile-providers.sh
 scripts/install/test-observability-stack-manifest.sh
@@ -62,14 +59,7 @@ scripts/tests/testlib-himmel-doctor.sh"
     done
     echo "   $left of $total files"
 
-    echo "tests: bash scripts/hermes/test-parity-guard.sh"
-    out="$(bash scripts/hermes/test-parity-guard.sh 2>&1)"
-    rc=$?
-    printf '%s\n' "$out" | tail -n 4 | sed 's/^/   /'
-    echo "   exit $rc"
-
     [ "$left" -eq 0 ] || bad="$bad cygpath-left"
-    { [ "$rc" -eq 0 ] && grep -qx 'ALL PASS' <<<"$out"; } || bad="$bad parity-guard-suite"
 }
 
 linux_part() {

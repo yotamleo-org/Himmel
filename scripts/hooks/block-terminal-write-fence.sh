@@ -10,9 +10,7 @@
 # origin/<default> anchor); codex has
 # NO classifier layer (ratified deterministic-guards-only for codex),
 # so this hook is the codex-lane classifier SUBSTITUTE for the terminal write
-# surface. It is the behavioural port of hermes's parity_guard.py
-# (terminal_external_write_reason + the terminal branch of _edit_on_main_reason)
-# into the Claude hook convention, wired ONLY in .codex/hooks.json.
+# surface, wired ONLY in .codex/hooks.json.
 #
 # Two classes, both scoped to a tool_input.command (Bash/PowerShell payloads):
 #
@@ -21,8 +19,8 @@
 #       edit/review/comment/api/…) with a read carve-out (gh issue *, gh pr
 #       view/diff/checks/status/list, gh run view/list/watch); and network CLIs
 #       (curl/wget/iwr/irm/Invoke-WebRequest/Invoke-RestMethod). FAIL-CLOSED:
-#       denied UNLESS the named opt-in CODEX_EXTERNAL_WRITES_OK=1 is set (mirrors
-#       HERMES_EXTERNAL_WRITES_OK semantics), or the operator's config.json
+#       denied UNLESS the named opt-in CODEX_EXTERNAL_WRITES_OK=1 is set,
+#       or the operator's config.json
 #       grants the payload's lane that one exact command shape
 #       (scripts/lib/lane-grants.sh; the rewrite arm takes no grant).
 #

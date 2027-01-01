@@ -398,7 +398,7 @@ else
 fi
 
 red="$(printf '%s\n' "$reached" | outside "scripts/cr scripts/lib scripts/guardrails/lib.sh scripts/check-ci.sh scripts/handover/resolve-active-item.sh")"
-for missed in scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/hermes/invoke.sh scripts/statusline/usage-cache-producer.sh; do
+for missed in scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/statusline/usage-cache-producer.sh; do
   check "$(grep -cxF "$missed" <<< "$red")" "1" "RED control: the 3f62af60 set leaves $missed unguarded"
 done
 
