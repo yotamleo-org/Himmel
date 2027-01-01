@@ -548,7 +548,7 @@ The clip-ingest brief (tracked in the operator's private handover repo) document
 This plugin lives in himmel as **independent triage LOGIC**, not embedded in a fork of any upstream skill. Why:
 
 - **LOGIC stays in himmel.** The `/triage-clips` and `/synthesize-clips` runbooks are pure-markdown agent instructions with no dependency on any specific upstream skill. They run against any vault that has a `Clippings/` folder and (optionally) a `_CLAUDE.md` Folder Map.
-- **Companion plugins.** Triage uses the skills and frontmatter conventions of `obsidian` and `obsidian-second-brain`. Both install from their own sources.
+- **No other plugin and no Obsidian app needed.** Triage reads and writes the Markdown files of the vault where they are.
 
 Trade-off accepted: a few Luna-flavored fallbacks in the command bodies (folder names like `30-Resources/Concepts/`, `20-Areas/`, `50-Journal/Daily/`). All such paths fall back to `<vault>/_CLAUDE.md` Folder Map for non-Luna vaults. Easy to delete the Luna-specific paragraphs if upstreaming a subset to `eugeniughelbur/obsidian-second-brain` later.
 
@@ -560,7 +560,7 @@ This plugin ships as part of himmel's marketplace. With the himmel marketplace r
 /plugin install obsidian-triage
 ```
 
-For optional Obsidian Markdown support, run `/plugin install obsidian@obsidian-skills` from [the upstream marketplace](https://github.com/kepano/obsidian-skills). Without `obsidian-markdown`, `/triage-clips` uses the conservative syntax subset documented in the command.
+`/triage-clips` writes the small set of Obsidian syntax documented in the command. If you already have a skill named `obsidian:obsidian-markdown`, it uses that.
 
 ## Usage
 

@@ -180,7 +180,6 @@ marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-mark-processed.sh	6
 marketplace/plugins/obsidian-triage/tests/test-url-canonical.sh	1
-marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh	1
 marketplace/plugins/obsidian-triage/tests/test-whisper-pin.sh	0
 marketplace/plugins/obsidian-triage/tests/test-x-media-enrich.sh	73
 marketplace/plugins/obsidian-triage/tests/test-x-media-hls-ffmpeg.sh	1
@@ -1497,7 +1496,6 @@ scripts/t3/test-launch-preflight.sh	12
 scripts/t3/test-profile-launch-sweep.sh	10
 scripts/t3/test-thread-context-table.sh	12
 scripts/telegram/test-sender-routes.sh	18
-scripts/telemetry/test-telemetry-db.sh	185
 scripts/test-adopt-adopted-cmds.sh	236
 scripts/test-adopt-native-gates.sh	240
 scripts/test-adopt-qmd-jira.sh	62

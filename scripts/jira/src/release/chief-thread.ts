@@ -1,7 +1,4 @@
-// Who may use the chief-only options of the release tool. A Claude or Codex thread in T3 is
-// judged by its process tree, T3's database and chief-target.json, never by a variable of the
-// call, and an Antigravity worker thread is refused. Everywhere else HIMMEL_CONSOLE=1 marks the
-// chief, as before.
+// Who may use the chief-only options of the release tool.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -40,7 +37,6 @@ function hopName(dir: string): string {
   try {
     exe = readlinkSync(join(dir, 'exe')).replace(/ \(deleted\)$/, '');
   } catch {
-    // another uid's process; its comm still names it
   }
   if (exe.includes('/claude/versions/')) return 'claude';
   const comm = read(join(dir, 'comm')).trim();
@@ -144,7 +140,6 @@ export function chiefCall(opts: ChiefOpts = {}): ChiefCall {
   if (!existsSync(procRoot)) return byMarker;
   const hops = ancestry(procRoot, opts.pid ?? process.pid);
   if (!hops) return { chief: false, why: 'the process tree cannot be read' };
-  // T3 runs Antigravity workers too; only its chief instance keeps the variable.
   if (hops.some((h, i) => h.name === 'agy' && hops[i + 1]?.name === 't3code') && agyRole(procRoot, opts.pid ?? process.pid) === 'worker') {
     return { chief: false, why: 'an Antigravity worker thread of T3 is above the command' };
   }

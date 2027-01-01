@@ -20,8 +20,6 @@ git init -q "$w/repo" || { echo "setup: no fixture repo"; exit 2; }
 git -C "$w/repo" -c user.email=t -c user.name=t commit -q --allow-empty -m init || { echo "setup: no fixture commit"; exit 2; }
 mkdir -p "$w/tree" || { echo "setup: no scratch tree"; exit 2; }
 tar --exclude=node_modules -cf - scripts | tar -xf - -C "$w/tree" || { echo "setup: no copy of the sources"; exit 2; }
-printf '%s\n' 'export const uiReadsTelemetry = () => false;' \
-    'export const readPhaseCostTelemetry = () => { throw new Error("the telemetry read model is not part of this check"); };' > "$w/tree/scripts/telemetry/read.mjs"
 cat > "$w/t3/make.js" <<'JS'
 const { Database } = require("bun:sqlite");
 const db = new Database(process.argv.at(-1));

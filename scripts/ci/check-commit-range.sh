@@ -1,25 +1,18 @@
 #!/usr/bin/env bash
-# check-commit-range.sh — lint every commit message in a range against the
-# project's conventional-commit + ticket gate (scripts/hooks/check-commit-msg.sh),
-# so a PR can't merge non-conventional or untraceable commits.
-#
-# Local parity: the commit-msg hook runs check-commit-msg.sh per commit at author
-# time. This re-checks the WHOLE PR range in CI (covering commits authored where
-# the local hook was bypassed). Bot exemptions require both the trusted PR author
-# supplied by CI and each commit's author metadata to match the exemption list.
-#
-# Usage:
-#   check-commit-range.sh [--merge-ref] [<base-ref-or-sha>]
-# Range = <base>..HEAD. Base resolution order:
-#   0. --merge-ref, when HEAD is a merge commit: HEAD^1 (a PR's merge ref — the
-#      base tip it was merged onto); otherwise falls through to 1..4
-#   1. $1 if given
-#   2. $COMMIT_RANGE_BASE if set
-#   3. git merge-base origin/<default> HEAD   (default branch = main|master)
-#   4. origin/<default>                        (fallback if merge-base fails)
-#
-# Exit: 0 = all commits clean; 1 = >=1 violation; 2 = cannot resolve the range.
+# Lints every commit message of a range with the project's commit message gate.
+# Exit: 0 all clean, 1 violations, 2 the range cannot be resolved.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-commit-range.sh: run the commit message gate over every commit of <base>..HEAD, merges left out.
+Usage: check-commit-range.sh [--merge-ref] [<base-ref-or-sha>]
+--merge-ref: when HEAD is a merge commit, the base is HEAD^1.
+Base otherwise: the argument, else $COMMIT_RANGE_BASE, else the merge base with origin/main or master.
+Exit: 0 all clean, 1 at least one violation, 2 the range cannot be resolved.
+EOF
+  exit 2 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_MSG="$SCRIPT_DIR/../hooks/check-commit-msg.sh"

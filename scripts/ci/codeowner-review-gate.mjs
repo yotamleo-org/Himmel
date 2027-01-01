@@ -1,32 +1,6 @@
 #!/usr/bin/env node
 // scripts/ci/codeowner-review-gate.mjs — decision logic for the required
 // `codeowner-review-gate` status check.
-//
-// Intent: code-owner review is mandatory for OUTSIDE pull requests only. The
-// repository owner's own PRs (every chief worker PR) keep merging through
-// merge-on-green.sh. A ruleset cannot scope a review rule by author, so this is
-// a status check instead. It PASSES when
-//   (a) the PR author has write/maintain/admin permission on the repo, and is
-//       not a bot (Dependabot and every other bot count as outside), or
-//   (b) every code owner CODEOWNERS assigns to the changed paths has a LATEST
-//       (APPROVED / CHANGES_REQUESTED / DISMISSED) review that is APPROVED and
-//       was submitted on the current head sha.
-// Otherwise it FAILS naming who must review. Nothing here can be talked into a
-// pass: every unreadable input, unverifiable owner or empty owner set FAILS.
-//
-// Exit: 0 PASS, 1 policy FAIL, 2 ERROR (bad usage / unreadable input / API
-// failure). Both non-zero fail the job. Stdout's first line is always
-// `codeowner-review-gate: PASS|FAIL|ERROR — <reason>`.
-//
-// Two input modes:
-//   fixtures  --pr-file F --permission-file F --reviews-file F --files-file F
-//             --codeowners-file F                     (offline; the test suite)
-//   live      --repo owner/name --pr-number N --base-sha SHA
-//             (`gh api`; CODEOWNERS is read at the BASE sha, never the PR head,
-//              because an outside PR must not be able to rewrite its own owners)
-//
-// This file runs from the BASE ref (the workflow fetches it from the base sha),
-// so a PR cannot edit its own gate. It never executes anything from the PR.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -290,6 +264,19 @@ function main(argv) {
 }
 
 if (isMain(import.meta.url)) {
+  if (process.argv[2] === '-h' || process.argv[2] === '--help') {
+    console.log([
+    'codeowner-review-gate.mjs: the decision behind the required `codeowner-review-gate` check.',
+    'Passes when the PR author has write or higher on the repo and is not a bot, or when every code owner of',
+    'the changed paths approved the current head: the latest review counts, one that only comments does not.',
+    'The second way needs at least one changed file and one matching owner; without them it fails.',
+    'Anything unreadable fails.',
+    'Usage: --repo owner/name --pr-number N --base-sha SHA    (live; CODEOWNERS is read at the base, never the head)',
+    '       --pr-file F --permission-file F --reviews-file F --files-file F --codeowners-file F    (offline)',
+    'Exit: 0 PASS, 1 FAIL, 2 ERROR (usage, unreadable input or API failure).',
+  ].join('\n'));
+    process.exit(2);
+  }
   let v;
   try {
     v = main(process.argv.slice(2));

@@ -78,7 +78,6 @@ marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	local	behaviou
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	pr	static-gate
 marketplace/plugins/obsidian-triage/tests/test-triage-mark-processed.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-url-canonical.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh	pr	static-gate
 marketplace/plugins/obsidian-triage/tests/test-whisper-pin.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-x-media-enrich.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-x-media-hls-ffmpeg.sh	local	behaviour suite, 0 catches in the 400-PR audit window
