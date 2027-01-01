@@ -74,6 +74,26 @@ for name in history-comments new-ticket-ids new-comments go-comments env-values 
     red "$name"; say $? "$name reports its fault next to the others"
 done
 
+scrub_lint() { lints "$1" "$1" git-env-scrub; }
+git checkout -q -b old-fault main && mkdir -p scripts/lanes && echo 'export const gitClean = 1;' > scripts/lanes/git-clean.mjs &&
+    printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/old.sh && git add -A && git commit -qm old-fault || exit 2
+git checkout -q -b beside old-fault && echo more >> docs/x.md && git commit -qam beside || exit 2
+scrub_lint old-fault; say $? "git-env-scrub leaves a fault alone that the change does not touch"
+n=0
+for f in scripts/guardrails/check-git-env-scrub.sh scripts/guardrails/git-env-baseline.txt scripts/lib/git-clean.sh scripts/lanes/git-clean.mjs scripts/ci/lint-changed.sh; do
+    n=$((n + 1))
+    git checkout -q -b "whole-$n" old-fault && echo >> "$f" && git commit -qam whole || exit 2
+    ! scrub_lint old-fault && red git-env-scrub && grep -q 'scripts/handover/old.sh:2:' "$t/out"
+    say $? "a change to $f shows the fault in a file it does not touch"
+done
+row=SHELL:scripts/handover/new.sh
+git checkout -q -b quieted main && printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/new.sh && echo "$row" >> scripts/guardrails/git-env-baseline.txt && git add -A && git commit -qm quieted || exit 2
+! scrub_lint main && red git-env-scrub && grep -q "^ *$row\$" "$t/out"; say $? "an unscrubbed call stays red when the same change adds its baseline row"
+git checkout -q -b kept quieted && echo 'echo more' >> scripts/handover/new.sh && git commit -qam kept || exit 2
+scrub_lint quieted; say $? "a row that main already has stays valid"
+git checkout -q -b repaired quieted && git show clean:scripts/handover/scrubbed.sh > scripts/handover/new.sh && : > scripts/guardrails/git-env-baseline.txt && git commit -qam repaired || exit 2
+scrub_lint quieted; say $? "a change may scrub the call and take its row out"
+
 git checkout -q -b weaker main && printf 'new.%s\n' exe > scripts/x/list.txt && printf '#!/usr/bin/env bash\nexit 0\n' > scripts/lint/check-platform-dropped.sh &&
     printf '#!/usr/bin/env bash\nexit 0\n' > scripts/guardrails/check-git-env-scrub.sh && printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/unscrubbed.sh &&
     printf '#!/usr/bin/env bash\nexit 0\n' > scripts/ci/lint-changed.sh && git add -A && git commit -qm weaker && git checkout -q main && git merge -q --no-ff -m merge weaker || exit 2
