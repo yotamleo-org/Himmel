@@ -1,16 +1,18 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { isCjkLanguage, setLanguage, t } from '../dist/i18n/index.js';
-import { en } from '../dist/i18n/en.js';
-import { zhHans } from '../dist/i18n/zh-Hans.js';
-import { zhHant } from '../dist/i18n/zh-Hant.js';
+import { isCjkLanguage, setLanguage, t } from '../src/i18n/index.ts';
+import { en } from '../src/i18n/en.ts';
+import { zhHans } from '../src/i18n/zh-Hans.ts';
+import { zhHant } from '../src/i18n/zh-Hant.ts';
+import { ptBR } from '../src/i18n/pt-BR.ts';
 
 afterEach(() => setLanguage('en'));
 
-test('both Chinese locales define every English message key', () => {
+test('every locale defines every English message key', () => {
   const keys = Object.keys(en).sort();
   assert.deepEqual(Object.keys(zhHans).sort(), keys);
   assert.deepEqual(Object.keys(zhHant).sort(), keys);
+  assert.deepEqual(Object.keys(ptBR).sort(), keys);
 });
 
 test('t() follows the language, with zh and zh-TW as aliases', () => {
@@ -28,6 +30,14 @@ test('Traditional Chinese keeps its own wording and patterns', () => {
   assert.equal(t('status.limitReached'), '已達上限');
   assert.equal(t('format.untilTime'), '至 {time}');
   assert.equal(t('format.relativeTime'), '{value} 前');
+});
+
+test('Brazilian Portuguese renders its own labels and is not CJK', () => {
+  setLanguage('pt-BR');
+  assert.equal(t('label.context'), 'Contexto');
+  assert.equal(t('label.usage'), 'Uso');
+  assert.equal(t('format.relativeTime'), 'há {value}');
+  assert.equal(isCjkLanguage(), false);
 });
 
 test('isCjkLanguage is true for every Chinese variant', () => {
