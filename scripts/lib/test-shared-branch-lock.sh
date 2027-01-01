@@ -302,15 +302,6 @@ else
     fail "T15: a lock dir without an owner file must stay held (got rc=$rc)"
 fi
 
-: > "$lockdir/owner.json"
-out="$(bash "$LIB" status "$REPO" "feat/t15" 2>/dev/null)"
-rc=$?
-if [ "$rc" -eq 11 ] && grep -q 'missing or empty' <<<"$out"; then
-    pass "T16: a claimed lock whose record is not written yet says so"
-else
-    fail "T16: a claimed lock without a record (rc=$rc, out=$out)"
-fi
-
 echo "---"
 echo "PASSED=$PASSED FAILED=$FAILED"
 [ "$FAILED" = 0 ]

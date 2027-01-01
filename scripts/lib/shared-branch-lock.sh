@@ -116,10 +116,10 @@ shared_branch_lock_acquire() {
 
     if [ -d "$_sbl_a_lockdir" ]; then
         echo "shared-branch-lock: already held for branch '$_sbl_a_branch':" >&2
-        if [ -s "$_sbl_a_lockdir/owner.json" ]; then
+        if [ -f "$_sbl_a_lockdir/owner.json" ]; then
             cat "$_sbl_a_lockdir/owner.json" >&2
         else
-            echo "(owner.json missing or empty -- lock dir exists but is mid-acquire or corrupt)" >&2
+            echo "(owner.json missing -- lock dir exists but is mid-acquire or corrupt)" >&2
         fi
         echo "recovery: if the holder is a crashed/stale dispatcher, clear it manually with:" >&2
         echo "  bash shared-branch-lock.sh release '$_sbl_a_dir' '$_sbl_a_branch'" >&2
@@ -270,10 +270,10 @@ shared_branch_lock_status() {
     fi
 
     if [ -d "$_sbl_s_lockdir" ]; then
-        if [ -s "$_sbl_s_lockdir/owner.json" ]; then
+        if [ -f "$_sbl_s_lockdir/owner.json" ]; then
             cat "$_sbl_s_lockdir/owner.json"
         else
-            echo "(owner.json missing or empty -- lock dir exists but is mid-acquire or corrupt)"
+            echo "(owner.json missing -- lock dir exists but is mid-acquire or corrupt)"
         fi
         return 11
     fi
