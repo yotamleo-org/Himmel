@@ -28,6 +28,9 @@ gen() {
 if gen "$TMP/chain" --with-chain; then
   if cmp -s "$TMP/chain/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs --with-chain"; fi
   if cmp -s "$TMP/chain/idx/shell-chain.json" "$INDEX" && cmp -s "$TMP/chain/idx/shell-chain.checks" "$CHECKS"; then ok "the stored index and list are what the generator makes"; else bad "the stored index or list is stale"; fi
+  for n in powershell-checks read-checks; do
+    if cmp -s "$TMP/chain/idx/$n.json" "$HERE/phase/$n.json" && cmp -s "$TMP/chain/idx/$n.checks" "$HERE/phase/$n.checks"; then ok "$n: the stored index and list are what the generator makes"; else bad "$n: the stored index or list is stale"; fi
+  done
   if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/chain/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped chain as today's"; else bad "the wirer does not read the wrapped chain as today's"; fi
   if gen "$TMP/again" --with-chain --settings "$TMP/chain/table.json" && cmp -s "$TMP/again/table.json" "$TMP/chain/table.json"; then ok "a table already wrapped gives the same table"; else bad "a table already wrapped gives the same table"; fi
 else
@@ -81,6 +84,14 @@ for body in 'exit 0' ''; do
     bad "a wrapper without the checks-ran ending ('$body'): rc=$rc, $(cat "$TMP/err")"
   fi
 done
+printf 'exit 127\n' > "$wrapper"
+run
+rc=$?
+if [ "$rc" = 2 ] && grep -qF 'install Bash outside the project' "$TMP/err" && ! grep -qF 'git checkout' "$TMP/err"; then
+  ok "no usable bash: refused, and the line says to install Bash and names no file"
+else
+  bad "no usable bash: rc=$rc, $(cat "$TMP/err")"
+fi
 printf 'exit 90\n' > "$wrapper"
 run
 rc=$?
@@ -149,7 +160,7 @@ check_pin() {
   done
 } > "$TMP/pin.expected"
 if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && [ "$(sed -n "s/^export PHASE_PIN_ENTRY='\([^ ]*\) .*/\1/p" "$TMP/pin.sh")" = shell-chain ]; then ok "by default the pin file holds the chain's line alone"; else bad "by default the pin file holds more than the chain's line"; fi
-if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 4 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 6 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
 eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
 reads() {
   local got

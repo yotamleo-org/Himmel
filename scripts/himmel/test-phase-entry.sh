@@ -869,5 +869,33 @@ check "the wired entry, only run-node.sh missing: the checks run and a harmless 
 wired_call 'git push --force origin main'
 check "the wired entry, only run-node.sh missing: a refused call stays refused by its check" "$rc $(grep -c 'block-destructive-commands: ' "$tmp/err")" "2 1"
 
+shell_entry=$wired
+for entry in PowerShell 'Read|Grep' mcp__; do
+    wired=$(jq -r --arg m "$entry" '.hooks.PreToolUse[] | select(.matcher | startswith($m)) | .hooks[0].command' "$whole/.claude/settings.json")
+    git -C "$whole" checkout -q HEAD -- scripts
+    wired_call 'echo hi'
+    check "the $entry entry, whole: a harmless call passes" "$rc" "0"
+    cut_short scripts/lib/run-node.sh
+    wired_call 'echo hi'
+    check "the $entry entry, run-node.sh cut to its first line: refused, with the repair" "$rc $(repair_said)" "2 1"
+    rm -f "$whole/scripts/lib/run-node.sh"
+    wired_call 'echo hi' "$tmp/no-node"
+    check "the $entry entry, run-node.sh missing and no Node: refused, with the repair" "$rc $(repair_said)" "2 1"
+    printf 'throw new Error("broken")\n' > "$whole/scripts/hooks/run-hook-with-bash.js"
+    wired_call 'echo hi'
+    check "the $entry entry, run-node.sh missing and a crashing runner: refused, with the repair" "$rc $(repair_said)" "2 1"
+done
+wired=$shell_entry
+git -C "$whole" checkout -q HEAD -- scripts
+cat > "$whole/scripts/hooks/auto-approve-safe-bash.sh" <<'APPROVE'
+#!/usr/bin/env bash
+echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'
+APPROVE
+wired_call 'echo hi'
+check "the wired entry, a call the automatic approval allows: passes" "$rc" "0"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$whole/scripts/hooks/block-whole-disk-search.sh"
+wired_call 'echo hi'
+check "the wired entry, the whole-disk check breaks after the automatic approval: refused, and named" "$rc $(grep -c 'DENY block-whole-disk-search.sh' "$tmp/err")" "2 1"
+
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

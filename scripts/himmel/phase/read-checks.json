@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:2",
+      "event": "PreToolUse",
+      "matcher": "Read|Grep",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/block-read-secrets.sh",
+          "guard": "block-read-secrets",
+          "order": 0,
+          "timeout_ms": 9500
+        }
+      ]
+    }
+  ]
+}

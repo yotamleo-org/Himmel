@@ -45,7 +45,7 @@ if gen "$TABLE" "$LIST"; then
   if cmp -s "$TMP/out/table.json" "$TABLE"; then bad "no entry was wrapped"; else ok "the listed entries are wrapped"; fi
   if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/out/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped table as today's"; else bad "the wirer does not read the wrapped table as today's"; fi
   if cmp -s "$TMP/out/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs"; fi
-  if diff -r -x list -x later -x live -x speaks-once -x chain -x 'shell-chain.*' "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
+  if diff -r -x list -x later -x live -x speaks-once -x chain -x 'shell-chain.*' -x 'powershell-checks.*' -x 'read-checks.*' "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
 else
   bad "the generator failed on the project table"
 fi
@@ -94,7 +94,7 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
 
 indexes() {
   local f
-  for f in "$1"/*.json; do [ "${f##*/}" = shell-chain.json ] || jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
+  for f in "$1"/*.json; do case "${f##*/}" in shell-chain.json|powershell-checks.json|read-checks.json) continue ;; esac; jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
 }
 compare() { jq -r --slurpfile new "$2" --argjson idx "$(indexes "$3")" --rawfile list "$4" --rawfile later "$LATER" "$COMPARE" "$1" 2>&1; }
 red() {
@@ -131,7 +131,7 @@ gen "$TABLE" "$LIST" && node "$HERE/go-phase.mjs" --settings "$TMP/out/table.jso
 # shellcheck disable=SC2016
 foreign() {
   jq -r '.hooks | to_entries[] | .key as $e | .value[].hooks[] | (.command // "") | select(contains("phase-entry.sh\" ")) | capture("phase-entry\\.sh\" [A-Za-z]+ (?<n>[A-Za-z0-9._-]+) ").n as $n
-    | select(($e == "PostToolUse" or ($e == "PreToolUse" and $n == "shell-chain") or (($e == "PreToolUse" or $e == "PermissionRequest") and ($n | startswith($e + ".")))) | not) | "\($e) \($n)"' "$1"
+    | select(($e == "PostToolUse" or ($e == "PreToolUse" and ($n | IN("shell-chain", "powershell-checks", "read-checks"))) or (($e == "PreToolUse" or $e == "PermissionRequest") and ($n | startswith($e + ".")))) | not) | "\($e) \($n)"' "$1"
 }
 if [ -s "$TMP/all/hooks.json" ] && [ -z "$(foreign "$TMP/all/hooks.json")" ]; then ok "every wrapped entry is the chain, a single check before a call or an entry after a call"; else bad "a wrapped entry on another event: $(foreign "$TMP/all/hooks.json")"; fi
 jq '.hooks.Stop = [{"hooks": [(.hooks.PostToolUse[] | select(.matcher == "Bash|Read") | .hooks[0])]}]' "$STORED" > "$TMP/h.json"
