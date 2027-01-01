@@ -78,7 +78,7 @@ mkdir -p "$tmp/web-project/scripts/hooks"
 printf '%s\n' "tok_re='sample-[[:alnum:]]{4}'" > "$tmp/web-project/scripts/hooks/detect-token-in-output.sh"
 web_rc() {
     local rc=0
-    jq -nc --arg q "$1" '{hook_event_name:"PreToolUse",tool_name:"WebSearch",tool_input:{query:$q}}' | env -u LC_ALL -u LANG -u LC_CTYPE ${2:+"$2"} CLAUDE_PROJECT_DIR="$tmp/web-project" \
+    jq -nc --arg q "$1" '{hook_event_name:"PreToolUse",tool_name:"WebSearch",tool_input:{query:$q}}' | env -u LC_ALL -u LANG -u LC_CTYPE -u WEB_TOKEN_QUERY_OK ${2:+"$2"} CLAUDE_PROJECT_DIR="$tmp/web-project" \
         bash "$GUARD/hooks/translate-tool-call.sh" "$GUARD/hooks/fences/hooks/block-token-shaped-web-query.sh" >/dev/null 2>"$tmp/web.err" || rc=$?
     [ "$rc" != 2 ] || grep -qF 'holds a GitHub-token-shaped string' "$tmp/web.err" || rc="2 for another reason: $(cat "$tmp/web.err")"
     echo "$rc"
