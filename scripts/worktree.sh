@@ -117,7 +117,7 @@ worktrees (/.t3/worktrees/ in the path, or under ~/.t3/worktrees/ or
 $T3CODE_HOME/worktrees/, links followed). A T3 thread worktree stays while an open
 T3 thread owns it, and when the T3 threads cannot be read. Without a merged PR it
 goes only when a settled, archived or deleted T3 thread names it, no open PR has
-its commit as head, and it holds no new file. An ignored review-packet.md does not
+its branch or commit, and it holds no new file. An ignored review-packet.md does not
 keep a tree whose PR merged at its exact head: it is first copied to
 <git dir>/himmel-review-packets/. --include-landed also takes a landed T3
 tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
@@ -1581,17 +1581,28 @@ tree_claim() {
     return 0
 }
 
+T3_OPEN_PRS=""
+T3_OPEN_PRS_READ=0
+t3_read_open_prs() {
+    T3_OPEN_PRS_READ=0
+    t3_tree "$1" && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || return 0
+    if T3_OPEN_PRS=$(fetch_github_pr_cache "$ORIGIN_NWO" open); then T3_OPEN_PRS_READ=1; fi
+}
+
 t3_keeps_unmerged() {
-    local prs="$ORIGIN_PR_CACHE"
+    local prs="$ORIGIN_PR_CACHE" br
+    [ "${3:-}" != now ] || prs="$T3_OPEN_PRS"
     t3_tree "$1" || return 1
     if ! worktree_thread_finished "$1"; then
         WORKTREE_KEEP_REASON="no finished T3 thread names it"
     elif [ "$HAVE_FORGE" -eq 0 ] || [ "$FORGE_KIND" != "github" ] || [ "$ORIGIN_PR_CACHE_OK" -eq 0 ]; then
         WORKTREE_KEEP_REASON="the open pull requests cannot be read"
-    elif [ "${3:-}" = now ] && ! prs=$(fetch_github_pr_cache "$ORIGIN_NWO" open); then
+    elif [ "${3:-}" = now ] && [ "$T3_OPEN_PRS_READ" -eq 0 ]; then
         WORKTREE_KEEP_REASON="the open pull requests cannot be read right before the removal"
-    elif awk -F'\t' -v tip="$2" '$3 == "open" && $4 == tip { found = 1 } END { exit !found }' <<<"$prs"; then
-        WORKTREE_KEEP_REASON="an open pull request has its commit as head"
+    elif ! br=$(git -C "$1" rev-parse --symbolic-full-name HEAD); then
+        WORKTREE_KEEP_REASON="its branch cannot be read"
+    elif awk -F'\t' -v tip="$2" -v br="${br#refs/heads/}" '$3 == "open" && ($4 == tip || $2 == br) { found = 1 } END { exit !found }' <<<"$prs"; then
+        WORKTREE_KEEP_REASON="an open pull request has its branch or its commit"
     else
         return 1
     fi
@@ -1653,6 +1664,7 @@ reclaim_detached() {
         PRUNED=$((PRUNED+1)); return 0
     fi
     tree_claim "$wt" "$label" || return 0
+    t3_read_open_prs "$wt"
     RESUME_HOLD_LOADED=0
     FRESH_LOCK_DOCS_LOADED=0
     FRESH_LOCK_DOCS_FAILED=0
@@ -1820,6 +1832,7 @@ reclaim_parked() {
         note_stuck "$wt" "parked, and its reclaim checkpoint could not be written"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
+    t3_read_open_prs "$wt"
     RESUME_HOLD_LOADED=0
     FRESH_LOCK_DOCS_LOADED=0
     FRESH_LOCK_DOCS_FAILED=0
@@ -2264,6 +2277,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
+        [ "$tier_b" -eq 0 ] || t3_read_open_prs "$wt"
         FRESH_LOCK_DOCS_LOADED=0
         FRESH_LOCK_DOCS_FAILED=0
         if worktree_fresh_locked "$wt" || worktree_in_use "$wt" || t3_maybe_used "$wt"; then

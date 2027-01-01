@@ -96,7 +96,7 @@ if grep -q "api --paginate repos/owner/repo/pulls" <<<"$args"; then
     while IFS=' ' read -r branch sha; do
         printf 'owner/repo\t%s\topen\t%s\n' "$branch" "$sha"
     done < <(git for-each-ref --format='%(refname:short) %(objectname)' refs/heads/open)
-    if [ -n "${STUB_LATE_PR:-}" ] && grep -q "state=open" <<<"$args"; then printf 'owner/repo\tlate\topen\t%s\n' "$STUB_LATE_PR"; fi
+    if [ -n "${STUB_LATE_PR:-}" ] && grep -q "state=open" <<<"$args"; then printf 'owner/repo\t%s\topen\t%s\n' "${STUB_LATE_PR%% *}" "${STUB_LATE_PR#* }"; fi
     exit 0
 fi
 exit 0
@@ -598,8 +598,10 @@ expect "14712: a detached tree of a settled thread stays within the idle hours" 
 out=$(run14 --dry-run)
 expect "14712: a dry run names the tree of a settled thread" "$out" grepq "$out" -F "would reclaim parked t3/s-done"
 expect "14712: a dry run removes nothing" "$out" is_dir "$T14_DONE"
-out=$(STUB_LATE_PR="$T14_TIP" run14)
-expect "14712: a pull request opened during the clean-up keeps the tree" "$out" is_dir "$T14_DONE"
+out=$(STUB_LATE_PR="t3/s-done newer" run14)
+expect "14712: a pull request opened from its branch during the clean-up keeps the tree" "$out" is_dir "$T14_DONE"
+out=$(STUB_LATE_PR="late $T14_TIP" run14)
+expect "14712: a pull request opened at its commit during the clean-up keeps the tree" "$out" is_dir "$T14_DONE"
 out=$(run14)
 expect "14712: the clean tree of a settled thread is removed" "$out" is_gone "$T14_DONE"
 expect "14712: its branch stays" "$out" ref_in "$R14" refs/heads/t3/s-done "$T14_TIP"
