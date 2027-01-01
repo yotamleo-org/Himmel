@@ -2781,13 +2781,15 @@ unwire_local_settings() {
 }
 
 only_own_entries_left() {
-  local ours
+  local ours sources
+  sources=$(prov_read_units --kind marketplace | jq -sc '[.[] | select(.ours == true) | .unit] | unique') || return 1
   ours=$(prov_read_units --path "$1" | jq -sc --arg group "$2" '
     [.[] | if .kind == "marketplace" and $group == "extraKnownMarketplaces" then .unit
            elif .kind == "json-key" and ((.unit // "") | startswith("/" + $group + "/"))
            then .unit[($group | length) + 2:] | gsub("~1"; "/") | gsub("~0"; "~")
            else empty end] | unique') || return 1
-  jq -e --arg group "$2" --argjson ours "$ours" '.[$group] | type == "object" and ((keys - $ours) == keys)' "$1" >/dev/null 2>&1
+  jq -e --arg group "$2" --argjson ours "$ours" --argjson sources "$sources" '.[$group] | type == "object" and ((keys - $ours) == keys)
+    and ($group != "enabledPlugins" or all(keys[]; (split("@") | last) as $s | any($sources[]; . == $s) | not))' "$1" >/dev/null 2>&1
 }
 
 drop_project_marketplaces() {
