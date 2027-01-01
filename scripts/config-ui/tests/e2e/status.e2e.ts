@@ -101,7 +101,7 @@ async function addTicket(mode: Mode) {
   else (await import(FIXTURE)).addTicket(scratchDir, "PROJ-9");
 }
 
-async function open(page: Page, mode: Mode) {
+async function open(page: Page, mode: Mode, tickets: Spec[] = []) {
   problems = [];
   const isSignIn = (url: string) => url.endsWith("/api/fleet-token");
   page.on("console", (m) => { if (m.type() === "error" && !isSignIn(m.location().url)) problems.push(`console: ${m.text()}`); });
@@ -113,6 +113,7 @@ async function open(page: Page, mode: Mode) {
     dbRoot = root;
     if (mode !== "jira" && mode !== "dropped") return env;
     const jira = seedJira(dir);
+    for (const t of tickets) writeIssue(dir, t);
     if (mode === "dropped") for (const [key, version] of [["PROJ-32", "v1.9.1"], ["PROJ-33", "v1.9.2"], ["PROJ-36", "v1.9.1"]]) writeIssue(dir, { key, title: `Ticket of ${key}`, status: "To Do", version, step: "todo/ready" });
     return { ...env, ...jira };
   } });
@@ -728,14 +729,15 @@ test("lines placed with the shift command stand in front, behind and parked", as
 });
 
 if (!OWN) test("14220: every line says why it waits, was let go or is not known", async ({ page }) => {
-  await open(page, "jira");
+  await open(page, "jira", [
+    { ...JIRA[4], status: "To Do", category: "To Do" },
+    { ...JIRA[6], key: "PROJ-30", title: "Send a fax", status: "Won't Do", category: "Done" },
+    { ...JIRA[6], key: "PROJ-31", title: "Find an event" },
+  ]);
   const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
   const shot = async (name: string) => {
     if (process.env.E2E_SHOTS) await page.locator(name.endsWith("now") ? '[data-block="now-list"]' : ".w21-order").screenshot({ path: join(process.env.E2E_SHOTS, `14220-${name}.png`) });
   };
-  writeIssue(scratchDir, { ...JIRA[4], status: "To Do", category: "To Do" });
-  writeIssue(scratchDir, { ...JIRA[6], key: "PROJ-30", title: "Send a fax", status: "Won't Do", category: "Done" });
-  writeIssue(scratchDir, { ...JIRA[6], key: "PROJ-31", title: "Find an event" });
   shift("--front", "Find an event quickly", "--tickets", "PROJ-31");
   shift("--front", "Send the month as a fax", "--tickets", "PROJ-30");
   shift("--front", "Read an event file from a phone", "--tickets", "PROJ-5");
