@@ -24,6 +24,7 @@ case "$SOURCE" in
      KEY="$(sed -n 's/^ANTHROPIC_API_KEY=//p' "$SOURCE" | head -n 1)" ;;
 esac
 MODEL="$(bash "$REPO/scripts/lib/supported-models.sh" resolve --model haiku)" || exit 2
+case "$MODEL" in claude-haiku-*) ;; *) echo "measure-credit: the list's haiku is $MODEL, which is no Haiku" >&2; exit 2 ;; esac
 [ -n "$KEY" ] || { echo "measure-credit: no ANTHROPIC_API_KEY in the key source" >&2; exit 2; }
 
 node "$REPO/scripts/api-lane/grant-snapshot.mjs" "$ACCOUNT" "$BEFORE" --read-at "$READ_AT" || exit 2

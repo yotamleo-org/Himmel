@@ -308,7 +308,10 @@ test('a new default without a lane row is refused, with and without live lane st
   opus.models = opus.models.filter((m) => m.id !== REAL.alias.opus);
   opus.models.push({ ...REG.lanes.find((l) => l.id === 'opus').models.find((m) => m.id === REAL.alias.opus), id: 'claude-opus-1-0' });
   for (const snap of [null, snapshotOf(REG)]) {
-    assert.match(JSON.stringify(decide(withSites(REAL), snap, { kind: 'telegram-run' }, reg)), /has no row on that lane/);
-    assert.equal(decide(withSites(REAL), snap, { kind: 'telegram-run' }, REG).model, REAL.alias.opus);
+    for (const pin of [{}, { named_lane: 'native' }]) {
+      const ask = { kind: 'telegram-run', ...pin };
+      assert.match(JSON.stringify(decide(withSites(REAL), snap, ask, reg)), /has no row on that lane/);
+      assert.equal(decide(withSites(REAL), snap, ask, REG).model, REAL.alias.opus);
+    }
   }
 });

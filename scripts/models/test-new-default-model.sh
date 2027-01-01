@@ -101,8 +101,10 @@ if out="$(bash "$CHECK" "$T" 2>&1)"; then ok; else bad "the list with the new mo
 cp "$LANES" "$tmp/new-lanes.json"
 cp "$tmp/old-lanes.json" "$LANES"
 if out="$(node "$T/scripts/lanes/route.mjs" table --lint 2>&1)"; then bad "a new default on no lane passes"; fi
-for name in $NAMES; do has "a new default on no lane" "$out" "claude-$name-9-9"; done
-has "the router does not fall back to the older model" "$(node "$T/scripts/lanes/route.mjs" ask --kind telegram-run --no-lanes 2>&1)" "but has no row on that lane"
+for new in "${news[@]}"; do has "a new default on no lane" "$out" "$new"; done
+for lane in "" native; do
+  has "the router does not fall back to the older model ($lane)" "$(node "$T/scripts/lanes/route.mjs" ask --kind telegram-run --no-lanes ${lane:+--lane "$lane"} 2>&1)" "but has no row on that lane"
+done
 cp "$tmp/new-lanes.json" "$LANES"
 if out="$(node "$T/scripts/lanes/route.mjs" table --lint 2>&1)"; then ok; else bad "the routing lint refuses the new models: $out"; fi
 
@@ -167,6 +169,12 @@ probe() {
 }
 has "the probe takes the new Haiku" "$(probe "$NEW_HAIKU")" "a probe budget is at most 0.020"
 has "the probe takes no other model" "$(probe "$NEW_OPUS")" "a probe runs haiku only"
+cp "$LIST" "$tmp/good-list.json"
+WRONG_HAIKU=claude-opus-9-8
+sed "s/$NEW_HAIKU/$WRONG_HAIKU/g" "$tmp/good-list.json" > "$LIST"
+is "the list calls an Opus its haiku" "$(list resolve --model haiku)" "$WRONG_HAIKU"
+has "the probe takes no Opus that the list calls haiku" "$(probe "$WRONG_HAIKU")" "a probe runs haiku only"
+cp "$tmp/good-list.json" "$LIST"
 
 cat > "$tmp/notes.py" <<'PY'
 import importlib.util
@@ -185,6 +193,11 @@ printf 'ANTHROPIC_API_KEY=not-a-key\n' > "$tmp/key"
 rm -f "$tmp/seen"
 MODEL_SEEN="$tmp/seen" bash "$T/scripts/api-lane/measure-credit.sh" A key-a "$tmp/key" 1 "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp/credit" 2>&1
 if [ -f "$tmp/seen" ]; then is "the credit check" "$(cat "$tmp/seen")" "$NEW_HAIKU"; else bad "the credit check started no model: $(cat "$tmp/credit")"; fi
+
+rm -f "$tmp/seen"
+sed "s/$NEW_HAIKU/$WRONG_HAIKU/g" "$tmp/good-list.json" > "$LIST"
+has "the credit check takes no Opus that the list calls haiku" "$(MODEL_SEEN="$tmp/seen" bash "$T/scripts/api-lane/measure-credit.sh" A key-a "$tmp/key" 1 "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>&1)" "which is no Haiku"
+if [ -f "$tmp/seen" ]; then bad "the credit check started $(cat "$tmp/seen")"; else ok; fi
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

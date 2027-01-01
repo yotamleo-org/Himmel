@@ -23,7 +23,7 @@ scripts/eval/retrieval-eval/answer-ab.py	haiku-5-5	an eval result compares only 
 scripts/eval/retrieval-eval/pilot/judge.py	sonnet-5-6	an eval result compares only on the same model
 scripts/handover/chief-kit/drift-brief.py	sonnet-5-6	nothing starts this part any more
 scripts/handover/chief-kit/gen-briefs.py	opus-5-6 sonnet-5-6	nothing starts this script any more
-scripts/handover/chief-kit/gen-judge-brief.py	fable-5-2 haiku-5-5 opus-5-5 opus-5-6 sonnet-5-5 sonnet-5-6	the old way to ask for a judge; only judge-request-prep.sh and judge-desk.sh start it, and a worker starts its own judge now
+scripts/handover/chief-kit/gen-judge-brief.py	fable-5-2 haiku-5-5 opus-5-5 opus-5-6 sonnet-5-5 sonnet-5-6	the judge seats of the chief's judge questions; a newer model takes one only after a decision
 scripts/handover/chief-kit/judge-desk.sh	opus-5-6 sonnet-5-6	nothing starts this script any more
 scripts/hooks/guard-t3-route.sh	gemini-pro-orchestrator	a warning about exactly these names
 scripts/lib/chief-context.sh	opus-4-6 sonnet-4-6	the two versions that take the [1m] suffix

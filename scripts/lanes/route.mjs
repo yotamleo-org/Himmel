@@ -858,9 +858,10 @@ function decideOne(table, snapshot, ask, registry) {
   if (lane.bank_refuse || lane.no_model || lane.refuse) {
     return lane.bank_refuse ? refuse('bank-spent', lane.bank_refuse, base.id) : refuse(lane.no_model ? 'no-model-for-class' : 'no-lane', lane.no_model ?? lane.refuse, base.id);
   }
-  const latest = table.alias?.[lane.laneId];
-  if (latest && !present(ask.caller_model) && !claudeLanes(registry).some((l) => l.id === lane.laneId && l.models?.some((m) => m.id === latest))) {
-    return refuse('no-model-for-class', `${latest} is the default ${lane.laneId} but has no row on that lane in lanes.json`, base.id);
+  const tier = claudeLanes(registry).find((l) => l.models?.some((m) => m.id === lane.model));
+  const latest = table.alias?.[tier?.id];
+  if (latest && !present(ask.caller_model) && !tier.models.some((m) => m.id === latest)) {
+    return refuse('no-model-for-class', `${latest} is the default ${tier.id} but has no row on that lane in lanes.json`, base.id);
   }
   const { resolved, error } = fell ?? resolveRouted(registry, lane, { selection, cls, chainName, effort, ruleId: base.id, refuse, snapshot });
   if (error) return error;
@@ -1832,6 +1833,10 @@ function lintModels(table, registry) {
   for (const [alias, id] of Object.entries(table.alias)) {
     if (!claude.has(alias)) gaps.push(`alias ${alias} names lane ${alias}, which is not a Claude tier lane in lanes.json`);
     else if (!claude.get(alias).models?.some((m) => m.id === id)) gaps.push(`alias ${alias} is ${id}, which lane ${alias} does not list`);
+  }
+  const { data, modelsById } = listOrThrow();
+  for (const [family, id] of Object.entries(data.family_defaults)) {
+    if (!table.alias[family] && !every.includes(id) && every.some((m) => modelsById.get(m)?.family === family)) gaps.push(`${id} is the default ${family} model, which no lane lists`);
   }
   for (const row of table.rows) {
     const named = JSON.stringify(row);
