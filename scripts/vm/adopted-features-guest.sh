@@ -56,7 +56,7 @@ row_2() {
   local nm="/cr-scores /cr-tune /cr-learnings-refresh" p="$P2" f out anchor="$WORK/anchor-2"
   _copies_match 2 "$nm" "$p" .claude/commands/cr-scores.md .claude/commands/cr-tune.md .claude/commands/cr-learnings-refresh.md \
     scripts/cr/cr-scores.sh scripts/cr/cr-tune.sh scripts/handover/cr-scores.sh scripts/handover/cr-tune.sh scripts/cr/known-findings.sh scripts/cr/known-findings.json \
-    scripts/cr/standards-cadence.sh scripts/cr/anchor-handoff.sh scripts/lib/handover-path.sh || return 0
+    scripts/cr/standards-cadence.sh scripts/handover/standards-cadence.sh scripts/cr/anchor-handoff.sh scripts/lib/handover-path.sh || return 0
   command -v node >/dev/null 2>&1 || { _fail 2 "$nm" "node is not on the guest PATH (cr-scores.sh needs it)"; return 0; }
   mkdir -p "$anchor"; git init -q -b main "$anchor"
   for f in scripts/cr/anchor-handoff.sh scripts/cr/cr-scores.sh scripts/handover/cr-scores.sh scripts/cr/known-findings.sh scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh; do

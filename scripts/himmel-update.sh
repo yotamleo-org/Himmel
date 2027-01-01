@@ -11,9 +11,6 @@ cd "$ROOT"
 # shellcheck source=lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/cadence-format.sh"
-# shellcheck source=lib/resolve-hermes-py.sh
-# shellcheck disable=SC1091
-. "$ROOT/scripts/lib/resolve-hermes-py.sh"
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/load-dotenv.sh"
@@ -203,127 +200,6 @@ EOF
     return 0
 }
 
-update_hermes() {
-    local mode="$1"
-    local root="${HERMES_HOME:-}"
-    if [ -z "$root" ]; then
-        if [ -n "${LOCALAPPDATA:-}" ]; then root="$LOCALAPPDATA/hermes"
-        else root="$HOME/.hermes"
-        fi
-    fi
-    local src="$root/hermes-agent"
-    [ -d "$src/.git" ] || { [ -d "$root/.git" ] && src="$root"; }
-
-    echo ""
-    echo "==> hermes update"
-    if [ ! -d "$src/.git" ]; then
-        echo "    skip: hermes not installed as a git checkout ($src) — see docs/hermes-runbook.md."
-        return 0
-    fi
-    if ! git -C "$src" remote get-url origin 2>/dev/null | grep -q "NousResearch/hermes-agent"; then
-        echo "    skip: $src is not a NousResearch/hermes-agent checkout — leaving it alone."
-        return 0
-    fi
-
-    local branch remote merge_ref
-    branch=$(git -C "$src" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
-    remote=""; merge_ref=""
-    if [ -n "$branch" ]; then
-        remote=$(git -C "$src" config "branch.$branch.remote" 2>/dev/null || echo "")
-        merge_ref=$(git -C "$src" config "branch.$branch.merge" 2>/dev/null || echo "")
-    fi
-    if [ -z "$remote" ] || [ -z "$merge_ref" ]; then
-        remote="origin"
-        merge_ref="HEAD"
-    fi
-
-    if [ "$mode" = "check" ]; then
-        local here there
-        here=$(git -C "$src" rev-parse HEAD 2>/dev/null || echo "?")
-        there=$(git -C "$src" ls-remote "$remote" "$merge_ref" 2>/dev/null | cut -f1)
-        if [ -z "$there" ]; then
-            echo "    skip: could not reach origin (offline?)."
-            _ver_row hermes "${here:0:7}" - unknown "could not reach origin"
-            return 0
-        fi
-        if [ "$here" != "$there" ]; then
-            echo "    update available — run /himmel-ops:himmel-update (no --check) to pull + reinstall."
-            _ver_row hermes "${here:0:7}" "${there:0:7}" behind
-        else
-            echo "    hermes is current."
-            _ver_row hermes "${here:0:7}" "${there:0:7}" current
-        fi
-        return 0
-    fi
-
-    local head_before
-    head_before=$(git -C "$src" rev-parse HEAD 2>/dev/null || echo "?")
-    local fetch_err fetch_rc
-    fetch_err=$(env LC_ALL=C git -C "$src" fetch -q "$remote" "$merge_ref" 2>&1 >/dev/null) && fetch_rc=0 || fetch_rc=$?
-    if [ "$fetch_rc" -ne 0 ]; then
-        if grep -qiE 'could not resolve host|failed to connect|connection timed out|connection refused|operation timed out|network is unreachable|temporary failure in name resolution|could not resolve proxy|no route to host|couldn'"'"'t resolve host|network unreachable' <<< "$fetch_err"; then
-            echo "    skip: could not reach origin (offline?)."
-            return 0
-        fi
-        echo "    FAILED: hermes git fetch failed ($(printf '%s' "$fetch_err" | head -n1)) — resolve in $src." >&2
-        return 1
-    fi
-    if ! git -C "$src" merge --ff-only -q FETCH_HEAD 2>/dev/null; then
-        local dirty email hist ours old_head dropped
-        dirty=$(git -C "$src" status --porcelain 2>/dev/null) || {
-            echo "    FAILED: hermes git pull was not fast-forward and the checkout state could not be read — resolve in $src." >&2
-            return 1
-        }
-        email=$(git -C "$src" config user.email 2>/dev/null || true)
-        ours=yes
-        if [ -z "$dirty" ] && [ -n "$email" ]; then
-            hist=$(git -C "$src" log --format='%ae%n%ce' FETCH_HEAD..HEAD 2>/dev/null) || {
-                echo "    FAILED: hermes git pull was not fast-forward and the local history could not be read — resolve in $src." >&2
-                return 1
-            }
-            hist=$(tr '[:upper:]' '[:lower:]' <<< "$hist")
-            email=$(tr '[:upper:]' '[:lower:]' <<< "$email")
-            ours=no
-            case $'\n'"$hist"$'\n' in *$'\n'"$email"$'\n'*) ours=yes ;; esac
-        fi
-        if [ "$ours" != no ]; then
-            echo "    FAILED: hermes git pull was not fast-forward (local edits / diverged?) — resolve in $src." >&2
-            return 1
-        fi
-        old_head=$(git -C "$src" rev-parse --short HEAD 2>/dev/null || echo "?")
-        dropped=$(git -C "$src" rev-list --count FETCH_HEAD..HEAD 2>/dev/null || echo "?")
-        git -C "$src" tag -f himmel-pre-resync >/dev/null 2>&1 || {
-            echo "    FAILED: could not record the rescue tag himmel-pre-resync — refusing to resync $src." >&2
-            return 1
-        }
-        git -C "$src" reset --hard -q FETCH_HEAD 2>/dev/null || {
-            echo "    FAILED: hermes resync to upstream HEAD failed — resolve in $src." >&2
-            return 1
-        }
-        echo "    upstream rewrote history — resynced $old_head -> $(git -C "$src" rev-parse --short HEAD 2>/dev/null || echo '?') ($dropped orphaned upstream commit(s) re-pointed; previous HEAD kept at tag himmel-pre-resync)."
-    fi
-    local py
-    py="$(resolve_hermes_py "$src")" || py=""
-    if hermes_pm_launcher "$src" >/dev/null; then
-        echo "    note: hermes is PM-managed (.hermes/bin/hermes) — code pulled; dependencies are refreshed by hermes itself, no pip editable refresh."
-    elif [ -n "$py" ] && [ -x "$py" ]; then
-        "$py" -m pip --version >/dev/null 2>&1 \
-            || "$py" -m ensurepip --upgrade >/dev/null 2>&1 \
-            || echo "    warn: could not bootstrap pip in the hermes venv (ensurepip failed) — see docs/hermes-runbook.md." >&2
-        echo "    refreshing editable install (deps may have changed)…"
-        if ! "$py" -m pip install -e "$src" --quiet; then
-            echo "    FAILED: pip editable refresh failed — see docs/hermes-runbook.md (recover a broken venv pip)." >&2
-            return 1
-        fi
-    else
-        echo "    note: hermes venv python not found — code pulled, but run 'pip install -e .' in the venv if pyproject changed."
-    fi
-    local head_after
-    head_after=$(git -C "$src" rev-parse HEAD 2>/dev/null || echo "?")
-    restart_hermes_gateways "$head_before" "$head_after"
-    return 0
-}
-
 review_panels_in_flight() {
     local rows pid args word exact i script line proc="${HIMMEL_UPDATE_PROC_ROOT:-/proc}"
     local -a argv
@@ -353,65 +229,6 @@ review_panels_in_flight() {
         done
         printf '%s\n' "$line"
     done <<< "$rows"
-    return 0
-}
-
-wait_for_review_panels() {
-    local bound="${HIMMEL_UPDATE_GATEWAY_WAIT_SECS:-300}" waited=0 step panels
-    case "$bound" in ''|*[!0-9]*) bound=300 ;; esac
-    bound=$((10#$bound))
-    while :; do
-        if ! panels=$(review_panels_in_flight); then
-            GATEWAY_HELD_FOR="could not read the process list, so a running review cannot be ruled out"
-            return 1
-        fi
-        [ -z "$panels" ] && return 0
-        panels=${panels//$'\n'/; }
-        if [ "$waited" -ge "$bound" ]; then
-            GATEWAY_HELD_FOR="waited ${waited}s for the review panel still running: $panels"
-            return 1
-        fi
-        [ "$waited" -eq 0 ] && echo "    waiting up to ${bound}s for a running review panel before the gateway restart: $panels"
-        step=$((bound - waited)); [ "$step" -gt 10 ] && step=10
-        sleep "$step"
-        waited=$((waited + step))
-    done
-}
-
-restart_hermes_gateways() {
-    local old_head="$1" new_head="$2"
-    [ "$old_head" = "$new_head" ] && return 0
-    if ! command -v systemctl >/dev/null 2>&1; then
-        echo "    note: hermes-gateway units may be running pre-pull code — systemctl not found; restart by hand: systemctl --user restart hermes-gateway.service (multiplexer) or hermes-gateway-<profile>.service"
-        return 0
-    fi
-    local units unit errfile
-    errfile=$(mktemp 2>/dev/null) || errfile=""
-    if ! units=$(systemctl --user list-units 'hermes-gateway.service' 'hermes-gateway-*.service' --state=running --plain --no-legend 2>"${errfile:-/dev/null}"); then
-        local errline
-        errline=$(head -n1 "${errfile:-/dev/null}" 2>/dev/null)
-        [ -n "$errfile" ] && rm -f "$errfile"
-        echo "    warn: could not list hermes-gateway units (systemctl --user list-units failed: ${errline:-no error output}) — if a gateway is running it still has pre-pull code; restart by hand: systemctl --user restart hermes-gateway.service (multiplexer) or hermes-gateway-<profile>.service" >&2
-        return 0
-    fi
-    [ -n "$errfile" ] && rm -f "$errfile"
-    units=$(printf '%s\n' "$units" | awk '{print $1}')
-    [ -z "$units" ] && return 0
-    echo "    hermes checkout moved — restarting running hermes-gateway units..."
-    local left="${units//$'\n'/ }"
-    while IFS= read -r unit; do
-        [ -z "$unit" ] && continue
-        if ! wait_for_review_panels; then
-            echo "    pending: hermes-gateway restart NOT done (these units still run pre-pull code) — $GATEWAY_HELD_FOR — after that review ends, run: systemctl --user restart $left"
-            return 0
-        fi
-        left="${left#"$unit"}"; left="${left# }"
-        if systemctl --user restart "$unit" >/dev/null 2>&1; then
-            echo "    restarted $unit"
-        else
-            echo "    warn: failed to restart $unit — run 'systemctl --user restart $unit' by hand." >&2
-        fi
-    done <<< "$units"
     return 0
 }
 
@@ -1019,15 +836,7 @@ for (const i of r.items) {
     continue;
   }
   console.log([i.id, i.severity, i.project || "-", String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
-}' 2>/dev/null | if skipped hermes; then sed '/^hermes-/d'; else cat; fi
-}
-
-_drift_ctl_leaving_hermes() {
-    if skipped hermes; then
-        HERMES_HOME=/nonexistent/himmel-hermes-left-out HERMES_PY='' _drift_ctl "$@"
-    else
-        _drift_ctl "$@"
-    fi
+}' 2>/dev/null
 }
 
 _qmd_swap_held() {
@@ -1055,7 +864,7 @@ _codex_unregistered() {
 
 prefetch_drift() {
     [ -n "$UPD_FIFO_DIR" ] && command -v node >/dev/null 2>&1 || return 0
-    _drift_ctl_leaving_hermes status --json > "$UPD_FIFO_DIR/drift" 2>/dev/null 8>&- 9>&- &
+    _drift_ctl status --json > "$UPD_FIFO_DIR/drift" 2>/dev/null 8>&- 9>&- &
     DRIFT_PID=$!
 }
 
@@ -1067,14 +876,13 @@ report_drift() {
     if ! command -v node >/dev/null 2>&1; then
         echo "    skip: node not on PATH."; return 0
     fi
-    ! skipped hermes || echo "    warn: hermes is left out of this drift read because of --skip hermes."
     local status_rc=0
     if [ -n "${DRIFT_PID:-}" ]; then
         wait "$DRIFT_PID" || status_rc=$?
         DRIFT_PID=""
         json="$(cat "$UPD_FIFO_DIR/drift")" || status_rc=$?
     else
-        json="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" || status_rc=$?
+        json="$(_drift_ctl status --json 2>/dev/null)" || status_rc=$?  # swallow-ok: status_rc keeps the failure and is read right below
     fi
     if [ "$status_rc" -eq 0 ] && rows="$(printf '%s' "$json" | _drift_rows)"; then
         [ "$mode" != apply ] || UPD_DRIFT_RAN=1
@@ -1096,10 +904,10 @@ for (const p of r.gone || []) console.log("    not checked: the recorded project
             local project
             while IFS= read -r project; do
                 ( [ "$project" = "-" ] || cd "$project" || exit 1
-                  _drift_ctl_leaving_hermes ensure --items "$id" --yes </dev/null >/dev/null 2>&1 ) || true
+                  _drift_ctl ensure --items "$id" --yes </dev/null >/dev/null 2>&1 ) || true
             done < <(awk -F '\t' -v id="$id" '$1 == id { print $3 }' <<< "$pending")
             local rejson renew
-            if rejson="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && renew="$(printf '%s' "$rejson" | _drift_rows)"; then
+            if rejson="$(_drift_ctl status --json 2>/dev/null)" && renew="$(printf '%s' "$rejson" | _drift_rows)"; then
                 pending="$renew"
                 if grep -q "^$id	" <<< "$pending"; then
                     echo "    $id still drifted after ensure" >&2
@@ -1733,7 +1541,6 @@ STATUS_pull="not-attempted";          DETAIL_pull=""
 STATUS_marketplace="not-attempted";   DETAIL_marketplace=""
 STATUS_jira_cli="not-attempted";      DETAIL_jira_cli=""
 STATUS_qmd_fork="not-attempted";      DETAIL_qmd_fork=""
-STATUS_hermes="not-attempted";        DETAIL_hermes=""
 STATUS_luna_template="not-attempted"; DETAIL_luna_template=""
 STATUS_env_migration="";              DETAIL_env_migration=""
 STATUS_cron_runner_migration="";      DETAIL_cron_runner_migration=""
@@ -2494,27 +2301,6 @@ report_required_tools() {
     return 0
 }
 
-run_hermes_step() {
-    local mode="$1"
-    local out rc
-    if out=$(update_hermes "$mode" 2>&1); then rc=0; else rc=$?; fi
-    printf '%s\n' "$out"
-    DETAIL_hermes="$(_last_line_trimmed "$out")"
-    if [ "$mode" = "check" ]; then
-        STATUS_hermes="skipped"
-        return 0
-    fi
-    if [ "$rc" -ne 0 ]; then
-        STATUS_hermes="failed"
-        return 1
-    fi
-    case "$out" in
-        *"skip:"*) STATUS_hermes="skipped" ;;
-        *)         STATUS_hermes="updated" ;;
-    esac
-    return 0
-}
-
 update_luna_template() {
     local mode="$1"
     load_dotenv LUNA_VAULT_PATH 2>/dev/null || true
@@ -2615,7 +2401,6 @@ print_status_table() {
             marketplace)   status="$STATUS_marketplace";   detail="$DETAIL_marketplace" ;;
             jira_cli)      status="$STATUS_jira_cli";      detail="$DETAIL_jira_cli" ;;
             qmd_fork)      status="$STATUS_qmd_fork";      detail="$DETAIL_qmd_fork" ;;
-            hermes)        status="$STATUS_hermes";        detail="$DETAIL_hermes" ;;
             luna_template) status="$STATUS_luna_template"; detail="$DETAIL_luna_template" ;;
         esac
         if skipped "$id" && [ "$status" != failed ]; then status="left out"; detail="asked for with --skip"; fi
@@ -2625,13 +2410,12 @@ pull
 marketplace
 jira_cli
 qmd_fork
-hermes
 luna_template
 EOF
     local left why
     for left in $UPD_SKIP; do
         case "$left" in
-            pull|marketplace|jira_cli|qmd_fork|hermes|luna_template) continue ;;
+            pull|marketplace|jira_cli|qmd_fork|luna_template) continue ;;
             plugins) why="report left out with --skip; plugins are still installed and updated" ;;
             plugin-refresh) why="refresh left out with --skip; installed plugins are still updated" ;;
             drift-check)
@@ -2843,7 +2627,7 @@ print_versions_table() {
     echo ""
     echo "==> himmel ecosystem versions (read-only — nothing was pulled, rebuilt, restarted or upgraded)"
     printf '    %-14s %-8s %-30s %-30s %s\n' component state installed available note
-    for id in himmel plugins jira_cli qmd_fork hermes luna_template node npm bun; do
+    for id in himmel plugins jira_cli qmd_fork luna_template node npm bun; do
         row=$(grep "^$id|" "$VER_FILE" 2>/dev/null | tail -1 || true)
         if [ -n "$row" ]; then
             IFS='|' read -r _ inst avail state note <<EOF
@@ -2854,7 +2638,6 @@ EOF
             case "$id" in
                 jira_cli)      note="$DETAIL_jira_cli" ;;
                 qmd_fork)      note="$DETAIL_qmd_fork" ;;
-                hermes)        note="$DETAIL_hermes" ;;
                 luna_template) note="$DETAIL_luna_template" ;;
             esac
         fi
@@ -2863,7 +2646,7 @@ EOF
         printf '    %-14s %-8s %-30s %-30s %s\n' "$id" "$state" "$inst" "$avail" "$note"
     done
     local extra_ids
-    extra_ids=$(cut -d'|' -f1 "$VER_FILE" 2>/dev/null | grep -vxE 'himmel|plugins|jira_cli|qmd_fork|hermes|luna_template|node|npm|bun|pm' | awk '!seen[$0]++')
+    extra_ids=$(cut -d'|' -f1 "$VER_FILE" | grep -vxE 'himmel|plugins|jira_cli|qmd_fork|luna_template|node|npm|bun|pm' | awk '!seen[$0]++')
     while IFS= read -r id; do
         [ -n "$id" ] || continue
         row=$(grep "^$id|" "$VER_FILE" | tail -1)
@@ -4556,8 +4339,13 @@ _rs_group_alive() { case "$1" in ''|*[!0-9]*|0|1) return 1 ;; esac; kill -0 -- "
 _rs_busy() {
     local lock pid="" pgid=""
     lock="$(_rs_state_dir)/config-ui/write.lock"
-    if ! HIMMEL_UPDATE_GATEWAY_WAIT_SECS=0 wait_for_review_panels; then
-        RS_BUSY="$GATEWAY_HELD_FOR"
+    local panels
+    if ! panels=$(review_panels_in_flight); then
+        RS_BUSY="could not read the process list, so a running review cannot be ruled out"
+        return 0
+    fi
+    if [ -n "$panels" ]; then
+        RS_BUSY="a review panel still running: ${panels//$'\n'/; }"
         return 0
     fi
     if [ -r "$lock" ]; then
@@ -4653,8 +4441,8 @@ print_usage() {
 Usage: scripts/himmel-update.sh [MODE]
 
 Update the himmel checkout and every component it manages. With no MODE it runs
-the real update: pull, marketplace re-sync, jira CLI rebuild, qmd fork, hermes,
-luna template, then the advisory steps (codex, toolchain,
+the real update: pull, marketplace re-sync, jira CLI rebuild, qmd fork, luna
+template, then the advisory steps (codex, toolchain,
 probe-mode station tools such as rtk).
 
 Modes:
@@ -4670,7 +4458,7 @@ Modes:
                       alone; a running review panel or Config UI action defers
                       the whole run. What the auto-update cadence runs.
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork hermes cgroup_watch'
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork cgroup_watch'
     cat <<'USAGE'
                       luna_template marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
@@ -4691,7 +4479,7 @@ USAGE
 Options (any position):
   --skip <name>[,<name>]
                       full update and --check only: leave these steps out
-                      (the --only names, e.g. --skip hermes,env_migration,
+                      (the --only names, e.g. --skip luna_template,env_migration,
                       and codex = the Codex setup, luna_mcp = the Luna search
                       server, graphify = the removal of old graphify entries,
                       which have no --only form);
@@ -5060,7 +4848,7 @@ case "${1:-}" in
         exit 2 ;;
 esac
 
-UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch telegram afk_helper qmd_fork hermes luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
+UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch telegram afk_helper qmd_fork luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
 UPD_SKIP_MORE="codex luna_mcp graphify"
 
 if [ -n "$upd_skip_given" ]; then
@@ -5071,8 +4859,11 @@ if [ -n "$upd_skip_given" ]; then
             exit 2 ;;
     esac
     IFS=', ' read -r -a upd_names <<< "${upd_skip_given//$'\n'/ }"
+    upd_skip_named=""
     for upd_a in ${upd_names[@]+"${upd_names[@]}"}; do
         [ -n "$upd_a" ] || continue
+        upd_skip_named=1
+        [ "$upd_a" != hermes ] || continue
         case " $UPD_ITEMS $UPD_SKIP_MORE " in
             *" $upd_a "*) case " $UPD_SKIP " in *" $upd_a "*) ;; *) UPD_SKIP="${UPD_SKIP:+$UPD_SKIP }$upd_a" ;; esac ;;
             *)
@@ -5080,11 +4871,13 @@ if [ -n "$upd_skip_given" ]; then
                 exit 2 ;;
         esac
     done
-    if [ -n "$upd_skip_next" ] || [ -z "$UPD_SKIP" ]; then
+    if [ -n "$upd_skip_next" ] || [ -z "$upd_skip_named" ]; then
         echo "update --skip: needs a name — nothing was run. One of: $UPD_ITEMS $UPD_SKIP_MORE" >&2
         exit 2
     fi
 fi
+
+[ "${1:-} ${2:-}" != "--only hermes" ] || exit 0
 
 case "${1:-}" in
     ""|--check|--dry-run|--only|--rebuild-stale)
@@ -5179,7 +4972,6 @@ if [ "${1:-}" = "--only" ]; then
         telegram)      update_telegram_bridge force || only_rc=1 ;;
         afk_helper)    update_afk_helper apply ;;
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
-        hermes)        run_hermes_step apply    || only_rc=1 ;;
         luna_template) update_luna_template apply || only_rc=1 ;;
         marketplaces)  UPD_REFRESH_EXTERNAL=1 sync_marketplaces ;;
         toolchain)     report_toolchain apply ;;
@@ -5243,7 +5035,6 @@ if [ "${1:-}" = "--versions" ]; then
         report_plugin_gap || true
         update_jira_cli check || true
         update_qmd_fork check || true
-        run_hermes_step check || true
         update_luna_template check || true
         report_toolchain check || true
         sync_probe_tools check || true
@@ -5260,7 +5051,6 @@ UPD_CHAIN=(
     "hard|marketplace|update_marketplace apply|claude plugin marketplace update himmel|marketplace"
     "hard|jira_cli|update_jira_cli apply|jira CLI dist rebuild (scripts/jira/dist)|jira CLI"
     "hard|qmd_fork|update_qmd_fork apply|qmd fork update|qmd"
-    "apart|hermes|run_hermes_step apply|hermes update|hermes"
     "hard|luna_template|update_luna_template apply|luna template upgrade (LUNA_VAULT_PATH)|luna template"
 )
 UPD_MIGRATE=(
@@ -5346,7 +5136,7 @@ upd_print_parts() {
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     report_required_tools
-    UPD_STEPS=25
+    UPD_STEPS=24
     check_pull_rc=0
     upd_step "checkout"
     step pull check_pull || check_pull_rc=$?
@@ -5378,8 +5168,6 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step telegram update_telegram_bridge check || true
     upd_step "qmd"
     step qmd_fork update_qmd_fork check || true
-    upd_step "hermes"
-    step hermes run_hermes_step check || true
     upd_step "retired entries"
     step codex clear_retired_harness_entries check
     upd_step "codex plugin"
@@ -5490,8 +5278,7 @@ report_running_sessions() {
 
 chain_rc=0
 SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
-hermes_rc=0
-UPD_STEPS=26
+UPD_STEPS=25
 
 upd_step "checkout"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
@@ -5508,7 +5295,7 @@ for step in "${UPD_CHAIN[@]}"; do
     [ -z "$label" ] || upd_step "$label"
     echo "==> [$chain_n/${#UPD_CHAIN[@]}] $part"
     if ! $cmd; then
-        if [ "$how" = apart ]; then hermes_rc=1; else chain_rc=1; fi
+        chain_rc=1
     fi
 done
 
@@ -5576,7 +5363,7 @@ ensure_bus_state_dirs() {
     return 0
 }
 
-UPD_STEP=7
+UPD_STEP=6
 for step in "${UPD_TAIL[@]}"; do
     upd_run_step "$step"
 done
@@ -5590,18 +5377,9 @@ gap_audit_offer_safe() {
     # shellcheck source=scripts/lib/gap-audit.sh
     # shellcheck disable=SC1091
     (
-        if skipped hermes; then
-            export HERMES_HOME=/nonexistent/himmel-hermes-left-out HERMES_PY=''
-        fi
         . "$lib" && GAP_AUDIT_ROOT="$ROOT" gap_audit_offer
     ) 2>/dev/null || true
 }
-
-if [ "$hermes_rc" -ne 0 ]; then
-    echo "" >&2
-    echo "update: the hermes step failed — see the hermes row above; a failed hermes step does not stop the other steps." >&2
-    chain_rc=1
-fi
 
 if [ "$chain_rc" -ne 0 ]; then
     gap_audit_offer_safe
@@ -5617,9 +5395,10 @@ if [ -z "$UPD_LEFT" ]; then
 else
     printf '\n==> himmel update not complete; the last line says what was skipped.\n'
 fi
-skipped hermes || cat <<'EOF'
-    - hermes (if installed) was pulled + reinstalled; restart its gateway to
-      pick up changes (docs/hermes-runbook.md).
+cat <<'EOF'
+    - Hooks are live immediately (PreToolUse/etc. re-read from disk per call).
+    - Plugins / slash commands / skills load at session start — RESTART any
+      running Claude session to pick them up.
 EOF
 case "$STATUS_luna_template" in
     needs-reconcile)

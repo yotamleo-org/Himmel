@@ -106,7 +106,7 @@ cr_trigger_ledger_record() {
 }
 
 
-CR_TRIGGER_FOREIGN_ADVISORY='foreign repo — not triggering CodeRabbit; run the hermes/codex critic on the diff instead'
+CR_TRIGGER_FOREIGN_ADVISORY='foreign repo — not triggering CodeRabbit; run the codex critic on the diff instead'
 
 _cr_trigger_allowlisted() {
     local want="$1" entry IFS=', '

@@ -11,7 +11,7 @@ die() { echo "offbox-guest: $*" >&2; exit 1; }
 [ "$(id -u)" != 0 ] || die "refused root, for which some suites skip cases"
 payload=$PWD
 root="${payload%/*}/himmel-offbox"
-mode="" url="" base="" commit="" nonce="" jobs="" anchor="" caps=()
+mode="" url="" base="" commit="" nonce="" jobs="" anchor="" main="" caps=()
 while IFS='=' read -r key value; do
     case "$key" in
         mode) mode=$value ;;
@@ -22,13 +22,14 @@ while IFS='=' read -r key value; do
         nonce) nonce=$value ;;
         jobs) jobs=$value ;;
         anchor) anchor=$value ;;
+        main) main=$value ;;
         SUITE_TIMEOUT | SUITE_RUN_BUDGET) caps+=("$key=$value") ;;
         *) die "unknown meta key $key" ;;
     esac
 done <meta || die "cannot read meta"
 case "$mode" in
     batch) [ -n "$nonce" ] && [ -n "$jobs" ] ;;
-    setup) [ -n "$anchor" ] ;;
+    setup) [ -n "$anchor" ] && [ -n "$main" ] ;;
     *) false ;;
 esac && [ -n "$url" ] && [ -n "$base" ] && [ -n "$commit" ] || die "meta is not whole"
 if [ "$mode" = setup ]; then
@@ -106,8 +107,10 @@ LAUNCH
         for wheel in precommit cfgv identify distlib virtualenv nodeenv filelock platformdirs pythondiscovery packaging; do unzip -oq "$root/dl/$wheel" -d "$site" || die "cannot unpack $wheel"; done &&
         rm -f "$env"/bin/[Aa]ctivate* && grep -v '^command = ' "$env/pyvenv.cfg" >"$env/pyvenv.new" && mv "$env/pyvenv.new" "$env/pyvenv.cfg" &&
         "$run/bin/pre-commit" --version >/dev/null && "$env/bin/python" -I -B -c 'import virtualenv, nodeenv' || die "cannot set up pre-commit"
-    git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || git -C "$mirror" fetch -q "$url" '+refs/heads/*:refs/heads/*' || die "cannot fetch from the public repository"
-    git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || die "the station's main commit is not public"
+    for public in "$anchor" "$main"; do
+        git -C "$mirror" cat-file -e "$public^{commit}" 2>/dev/null || git -C "$mirror" fetch -q "$url" '+refs/heads/*:refs/heads/*' || die "cannot fetch from the public repository"
+        git -C "$mirror" cat-file -e "$public^{commit}" 2>/dev/null || die "the station's main commit is not public"
+    done
     if grep -q $'^java\t' "$payload/pins"; then
         { git cat-file -e "$anchor^{commit}" 2>/dev/null || git fetch -q "$mirror" "$anchor"; } || die "cannot fetch the station's main commit into the checkout"
         mkdir "$run/java" "$run/tla" && tar -xzf "$root/dl/java" --no-same-owner -C "$run/java" --strip-components=1 &&

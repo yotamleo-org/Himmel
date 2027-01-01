@@ -91,7 +91,7 @@
       "turn_on": "answer <code>codex</code> to the installer's lanes question (after <code>codex login</code>), or run the install again with <code>--with-codex</code>.",
       "outcome": "Every <code>/pr-check</code> round is read by two model families, and you can see which reviewer's findings hold up.",
       "components": [
-        { "id": "openai-gpt-critic-via-hermes", "name": "OpenAI GPT critic, via the Codex CLI", "status": "shipped", "detail": "<p>A <em>critic</em> is one reviewer model. With the Codex CLI installed and your ChatGPT/Codex login in place, <code>/pr-check</code> calls the GPT critic beside Claude.</p>" },
+        { "id": "openai-gpt-critic", "name": "OpenAI GPT critic", "status": "shipped", "detail": "<p>A <em>critic</em> is one reviewer model. With the Codex CLI installed and your ChatGPT/Codex login in place, <code>/pr-check</code> calls the GPT critic beside Claude.</p>" },
         { "id": "cr-scores-critic-scorecard", "name": "<code>/cr-scores</code> critic scorecard", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Every <code>/pr-check</code> round records its findings and verdicts in a review ledger on your machine. <code>/cr-scores</code> shows, for each critic, how many of its findings held up and how often it was available, and says when a critic is worth dropping.</p>" },
         { "id": "cr-tune-tuning-proposals", "name": "<code>/cr-tune</code> tuning proposals", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Drafts tuning proposals from the findings that were disproved, each citing its ledger rows, and never applies them itself.</p>" },
         { "id": "cr-learnings-refresh-known-findings", "name": "<code>/cr-learnings-refresh</code> known findings", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Updates the list of known findings from the ledger, and from a CodeRabbit learnings export if you use CodeRabbit.</p>" },
@@ -110,8 +110,7 @@
       "cost": ["The GPT critic draws on your ChatGPT/Codex subscription, one call per review round.", "The scorecard and tuning commands use your Claude usage when you run them."],
       "turn_off": "Run the installer again and leave <code>codex</code> out of the lanes answer; <code>/pr-check</code> then reviews with Claude alone.",
       "docs": [
-        { "label": "Codex lane", "href": "setup/codex/" },
-        { "label": "hermes runbook", "href": "hermes-runbook/" }
+        { "label": "Codex lane", "href": "setup/codex/" }
       ]
     },
     {

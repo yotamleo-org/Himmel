@@ -33,7 +33,7 @@ at readiness (the review may still run before PR creation).
 cheap-lane IFF it carries a POSITIVE marker, classified by
 `lane_classify_record` in `scripts/cr/lane-classify.sh`:
 
-- a `codex/*` head branch → `cheap-codex` (the hermes-Codex convention, adopted in
+- a `codex/*` head branch → `cheap-codex` (the Codex branch convention in
   [`harness-compat.md`](harness-compat.md) §10);
 - a `role=worker` launch line naming the PR's head branch in this repo
   (`branch=<name> repo=<bucket>`, in the launch logs) with
@@ -272,7 +272,7 @@ row of its own, so the run exits 1.
 ## 8. Data-egress-safe gate lane
 
 Sensitive (Salus/PHI/secret-touching) artifacts NEVER route through cloud
-critics — the panel is cloud (NIM/hermes), so their chains are
+critics — the panel is cloud, so their chains are
 Claude-session-local review only, today.
 
 **Signal honesty:** the mechanically-testable guard covers PATH/REPO signals
@@ -330,7 +330,7 @@ script reads the PR's full diff from its merge base as text (fetched through
 `pr-check-outside.sh --fetch-only`) and runs none of its files. It runs five hard checks: H1 a bidi or
 invisible character on an added line, H2 a git, install or tool-run file, H3 a changed package
 lifecycle script, H4 a lockfile source off the default registry, and H5 a symlink or gitlink. Then it
-makes one codex critic call under `scripts/cr/perspectives/outside-security.md`. The counts come from
+makes one codex critic call under `scripts/handover/perspectives/outside-security.md`. The counts come from
 the score row that call wrote. Trust-path hits and binary files are flagged in the report and never
 set the verdict. The verdict is `fail` on any hard hit or a Critical, `flagged` on an Important, a
 dropped citation or critic exit 4, else `pass`. The row carries the hash of a report under

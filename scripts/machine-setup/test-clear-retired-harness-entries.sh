@@ -102,6 +102,7 @@ prefix_rule(pattern=["powershell", "-NoProfile", "-Command", "Get-Date"], decisi
 prefix_rule(pattern=["C:\\work\\tools\\x.exe", "--flag"], decision="allow")
 prefix_rule(pattern=["pwsh.exe"], decision="allow")
 prefix_rule(pattern=["hermes", "chat"], decision="allow")
+prefix_rule(pattern=["claudex"], decision="allow")
 prefix_rule(pattern=["bash", "scripts/claude-codex"], decision="allow")
 prefix_rule(pattern=["npm", "test"], decision="allow", justification="my own")
 RULES
@@ -226,8 +227,8 @@ if [ ! -L "$CK/.hermes/skills/keep" ]; then pass "the old skill link is removed"
 if [ -f "$CK/.hermes/skills/mine.md" ]; then pass "a user's file and its folder stay"; else fail "a user's file was removed"; fi
 if [ ! -e "$CK/.gemini/settings.json" ] && [ -f "$CK/.gemini/settings.json.bak" ]; then pass ".gemini settings file removed, the backup beside it stays"; else fail ".gemini holds: $(ls -A "$CK/.gemini" 2>&1)"; fi
 assert_has "the kept backup is named" "settings.json.bak" "$OUT"
-assert_has "a kept Hermes project trust is named" "kept, may be yours: project trust /Users/me/.hermes/hermes-agent" "$OUT"
-assert_has "a user's file in the old skill folder is named" "mine.md" "$OUT"
+assert_has "a kept retired tool's hook record is named" "kept, may be yours: hook record /Users/me/claudex/" "$OUT"
+assert_lacks "no note names the user's Hermes" "hermes" "$(grep '^NOTE' <<< "$OUT")"
 nbak="$(find "$CH" "$T3" -name '*.bak[0-9]*' 2>/dev/null | wc -l | tr -d ' ')"
 assert_eq "both changed files were backed up first (config.toml, one hooks.json)" 2 "$nbak"
 bak="$CH/config.toml.bak1"

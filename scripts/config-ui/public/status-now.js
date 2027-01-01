@@ -953,26 +953,6 @@ function unifiedListBlock(m, items, summary, ui, go, now) {
   return box;
 }
 
-const dollars = (v) => `$${String(v).replace(/(\.\d\d)\d*$/, "$1")}`;
-const days = (n) => `${n} ${n === 1 ? "day" : "days"}`;
-function creditRow(r) {
-  const li = make("li"), text = make("div");
-  text.append(make("b", "", `Account ${r.account}`));
-  if (r.state === "ok") {
-    text.append(` ${dollars(r.remaining_usd)} spendable, grant ${dollars(r.grant_usd)}`);
-    if (r.reading_age_days) text.append(make("small", "", `by a reading ${days(r.reading_age_days)} old`));
-    if (r.alert) text.append(make("small", "w21-warn", "Some of the grant will lapse unused"));
-  } else if (r.state !== "expired") text.append(make("small", "w21-warn", r.named_calls_refused
-    ? "Stale reading: calls by name are refused; automatic calls stay within the account cap" : "Credit not known: no usable reading"));
-  li.append(text, make("span", r.alert ? "w21-warn" : "", r.state === "ok" ? `expires ${r.expires_on} (${days(r.days_left)})` : r.state === "expired" ? `expired ${r.expires_on}` : ""));
-  return li;
-}
-export function creditBlock(accounts) {
-  const el = make("div", "w21-now");
-  el.append(block({ id: "credit", title: "API credit", count: accounts.length, lead: "", written: [], rows: accounts.map(creditRow) }));
-  return el;
-}
-
 export function nowView(m, ui, go, now = Date.now()) {
   const { work } = m, el = make("div", "w21-now");
   const items = nowItems(m);

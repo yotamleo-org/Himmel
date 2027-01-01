@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: three suites are on neither copy of the skip list
+# evidence: two suites are on neither copy of the skip list
 # not-shown: the suites running green, and a hosted CI run
 set -u
 
@@ -16,7 +16,7 @@ list="$(awk '$0 == "SKIP_LIST=\"" { on = 1; next } on && $0 == "\"" { exit } on 
 [ -r "$reasons" ] || fail "no reasons table"
 
 bad=()
-for s in scripts/luna/test-pipeline-cadence.sh scripts/handover/test-hop.sh scripts/test-himmel-update-hermes.sh; do
+for s in scripts/luna/test-pipeline-cadence.sh scripts/handover/test-hop.sh; do
     listed=no
     grep -qxF -- "$s" <<< "$list" && listed=yes
     named="$(awk -F'\t' -v s="$s" '$1 == "skip" && $2 == s' "$reasons")" || fail "could not read the reasons table"

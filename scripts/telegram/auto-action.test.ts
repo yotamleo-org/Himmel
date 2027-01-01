@@ -21,7 +21,7 @@ test("privileged typed ops never execute for non-operators, disabled ops or forw
         authorize: (sender) => sender === 1,
         enabledOps: new Set(enabled ? [op] : []),
         fire: () => { fired = true; },
-      }, async () => "spawn-low");
+      });
       expect(fired).toBe(want);
     }
     const route = classify(text);

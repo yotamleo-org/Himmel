@@ -183,7 +183,7 @@ fi
 if [ "$DORMANT_EXERCISED" -eq 0 ]; then
   bad "dormant refusals exercised zero of $DORMANT_COUNT registry-declared dormant lanes (all probe-unavailable on this host, or the probe lookup above failed) -- a DORMANT-gate case that tests nothing must not report ok"
 fi
-if [ "$DORMANT_COUNT" -eq 3 ] && [ -z "$DORMANT_FAILURES" ]; then ok "all registry-declared dormant lanes require their own opt-in (probe-unavailable here:${DORMANT_SKIPPED:- none})"; else bad "dormant refusals (count=$DORMANT_COUNT failures=$DORMANT_FAILURES)"; fi
+if [ "$DORMANT_COUNT" -eq 2 ] && [ -z "$DORMANT_FAILURES" ]; then ok "all registry-declared dormant lanes require their own opt-in (probe-unavailable here:${DORMANT_SKIPPED:- none})"; else bad "dormant refusals (count=$DORMANT_COUNT failures=$DORMANT_FAILURES)"; fi
 
 
 run_registry env -u HIMMEL_IMPL_LANE LANES_REGISTRY="$REAL_REG" bash "$DISPATCH" --brief-file "$BRIEF" --name unqualified --cwd "$REPO"

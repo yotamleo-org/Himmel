@@ -265,7 +265,7 @@ _provread_json_elem_locate() {
     i=0
     while [ "$i" -lt "$n" ]; do
         elem=$(printf '%s' "$container" | jq -c ".[$i]")
-        esha=$(prov_sha_json "$elem" 2>/dev/null)
+        esha=$(prov_sha_json "$elem") || return 2
         if [ "$esha" = "$elemsha" ]; then printf '[%d]' "$i"; return 0; fi
         sub=$(printf '%s' "$elem" | jq -c 'if (type=="object" and has("hooks") and (.hooks|type=="array")) then .hooks else null end')
         if [ "$sub" != "null" ]; then
@@ -273,7 +273,7 @@ _provread_json_elem_locate() {
             j=0
             while [ "$j" -lt "$m" ]; do
                 sj=$(printf '%s' "$sub" | jq -c ".[$j]")
-                esha=$(prov_sha_json "$sj" 2>/dev/null)
+                esha=$(prov_sha_json "$sj") || return 2
                 if [ "$esha" = "$elemsha" ]; then printf '[%d,"hooks",%d]' "$i" "$j"; return 0; fi
                 j=$((j + 1))
             done
@@ -281,6 +281,12 @@ _provread_json_elem_locate() {
         i=$((i + 1))
     done
     return 1
+}
+
+_provread_json_elem_find() {
+    local rc=0
+    _provread_json_elem_locate "$2" "$3" || rc=$?
+    [ "$rc" -ne 2 ] || { _provread_err "could not compute the checksum of an entry in $1, so nothing is changed there"; return 1; }
 }
 
 prov_read_current() {
@@ -309,16 +315,17 @@ prov_read_current() {
         json-elem)
             ptr=$(printf '%s' "$u" | jq -r '.unit // ""')
             elemsha=$(printf '%s' "$u" | jq -r '.fields.elem_sha // .eff_post.sha // ""')
-            local pj present container
+            local pj present container rc=0
             pj=$(_provread_json_present "$path" "$ptr")
             present=$(printf '%s' "$pj" | jq -r '.present')
             if [ "$present" != "true" ]; then printf 'ABSENT'; return 0; fi
             container=$(printf '%s' "$pj" | jq -c '.value')
-            if _provread_json_elem_locate "$container" "$elemsha" >/dev/null; then
-                printf '%s' "$elemsha"
-            else
-                printf 'ABSENT'
-            fi
+            _provread_json_elem_locate "$container" "$elemsha" >/dev/null || rc=$?
+            case "$rc" in
+                0) printf '%s' "$elemsha" ;;
+                1) printf 'ABSENT' ;;
+                *) return 1 ;;
+            esac
             ;;
         block)
             local ext erc
@@ -471,6 +478,13 @@ prov_read_verdict() {
     if [ -n "$backup" ] && [ -r "$backup" ]; then printf 'restore ours\n'; else printf 'keep no-backup\n'; fi
 }
 
+_provread_block_is_put_back() {
+    local file unit owed
+    file=$(printf '%s' "$1" | jq -r '.path')
+    unit=$(printf '%s' "$1" | jq -r '.unit')
+    owed=$(_PROV_READ_MODE=dry prov_read_drop_empty_if_ours "$file" "${unit#/}" --dry-run 2>&1) && [ -z "$owed" ]
+}
+
 prov_read_unit_resolved() {
     local u="$1" outcome="${2:-}" verdict action reason
     case "$outcome" in
@@ -479,7 +493,7 @@ prov_read_unit_resolved() {
     verdict=$(prov_read_verdict "$u") || return 1
     action="${verdict%% *}"; reason="${verdict#* }"
     case "$action" in
-        surgical) return 0 ;;
+        surgical) _provread_block_is_put_back "$u"; return ;;
     esac
     [ "$action" = "keep" ] && [ "$reason" = "already-base" ] && return 0
     return 1
@@ -497,6 +511,13 @@ _provread_atomic_write() {
     mode=$(_prov_mode "$target" 2>/dev/null) || mode=""
     [ -n "$mode" ] && chmod "$mode" "$tmp" 2>/dev/null
     _provread_guarded mv -f -- "$tmp" "$target"
+}
+
+_provread_backup_is_as_recorded() {
+    local what="$1" want="$2" got
+    shift 2
+    got=$("$@") || { _provread_err "could not compute the checksum of the backup for $what, so it is not restored"; return 1; }
+    [ "$got" = "$want" ] || { _provread_err "backup for $what does not match its recorded sha"; return 1; }
 }
 
 prov_read_apply() {
@@ -547,8 +568,7 @@ prov_read_apply() {
             local tmp
             tmp="$path.provread.$$.tmp"
             cp -p "$backup" "$tmp" || { _provread_err "cannot stage restore of $path"; return 1; }
-            if [ -n "$eff_sha" ] && [ "$(prov_sha_file "$tmp" 2>/dev/null)" != "$eff_sha" ]; then
-                _provread_err "backup for $path does not match its recorded sha"
+            if [ -n "$eff_sha" ] && ! _provread_backup_is_as_recorded "$path" "$eff_sha" prov_sha_file "$tmp"; then
                 rm -f "$tmp"
                 return 1
             fi
@@ -573,15 +593,13 @@ prov_read_apply() {
                     | if ($pc and ($p|length) > 1 and ((getpath($p[:-1]) // null) | type == "object" and (. == {} or ($trust and (to_entries | all(.[]; . as $e | ($claude_trust_defaults | has($e.key)) and $claude_trust_defaults[$e.key] == $e.value)))))) then delpaths([$p[:-1]]) else . end
                 ' "$path" | _provread_atomic_write "$path" || { _provread_err "cannot write $path"; return 1; }
             else
-                local backup val eff_sha
+                local backup val canon eff_sha
                 backup=$(printf '%s' "$u" | jq -r '.eff_pre.backup // empty')
                 eff_sha=$(printf '%s' "$u" | jq -r '.eff_pre.sha // empty')
                 if [ -z "$backup" ] || [ ! -f "$backup" ]; then _provread_err "no readable backup for $ptr in $path"; return 1; fi
                 val=$(cat "$backup") || { _provread_err "cannot read backup $backup"; return 1; }
-                if [ -n "$eff_sha" ] && [ "$(prov_sha_json "$val" 2>/dev/null)" != "$eff_sha" ]; then
-                    _provread_err "backup for $ptr in $path does not match its recorded sha"
-                    return 1
-                fi
+                canon=$(_prov_json_canon "$val") || { _provread_err "backup for $ptr in $path is not valid JSON"; return 1; }
+                if [ -n "$eff_sha" ]; then _provread_backup_is_as_recorded "$ptr in $path" "$eff_sha" prov_sha_text "$canon" || return 1; fi
                 jq --argjson p "$patharr" --argjson v "$val" 'setpath($p; $v)' "$path" | _provread_atomic_write "$path" || { _provread_err "cannot write $path"; return 1; }
             fi
             return 0
@@ -595,7 +613,7 @@ prov_read_apply() {
             if [ "$action" = "remove" ]; then
                 local container relpath depth
                 container=$(jq -c --argjson p "$patharr" 'getpath($p)' "$path")
-                relpath=$(_provread_json_elem_locate "$container" "$elemsha") || relpath=""
+                relpath=$(_provread_json_elem_find "$ptr of $path" "$container" "$elemsha") || return 1
                 if [ -n "$relpath" ]; then
                     depth=$(printf '%s' "$relpath" | jq 'length')
                     if [ "$depth" -eq 1 ]; then
@@ -620,17 +638,15 @@ prov_read_apply() {
                     fi
                 fi
             else
-                local backup val container relpath eff_sha
+                local backup val canon container relpath eff_sha
                 backup=$(printf '%s' "$u" | jq -r '.eff_pre.backup // empty')
                 eff_sha=$(printf '%s' "$u" | jq -r '.eff_pre.sha // empty')
                 if [ -z "$backup" ] || [ ! -f "$backup" ]; then _provread_err "no readable backup for $ptr in $path"; return 1; fi
                 val=$(cat "$backup") || { _provread_err "cannot read backup $backup"; return 1; }
-                if [ -n "$eff_sha" ] && [ "$(prov_sha_json "$val" 2>/dev/null)" != "$eff_sha" ]; then
-                    _provread_err "backup for $ptr in $path does not match its recorded sha"
-                    return 1
-                fi
+                canon=$(_prov_json_canon "$val") || { _provread_err "backup for $ptr in $path is not valid JSON"; return 1; }
+                if [ -n "$eff_sha" ]; then _provread_backup_is_as_recorded "$ptr in $path" "$eff_sha" prov_sha_text "$canon" || return 1; fi
                 container=$(jq -c --argjson p "$patharr" 'getpath($p)' "$path")
-                relpath=$(_provread_json_elem_locate "$container" "$elemsha") || relpath=""
+                relpath=$(_provread_json_elem_find "$ptr of $path" "$container" "$elemsha") || return 1
                 [ -n "$relpath" ] || { _provread_err "current element not found in $ptr of $path"; return 1; }
                 jq --argjson p "$patharr" --argjson r "$relpath" --argjson v "$val" \
                     'setpath($p + $r; $v)' "$path" | _provread_atomic_write "$path" || { _provread_err "cannot write $path"; return 1; }
@@ -638,6 +654,15 @@ prov_read_apply() {
             return 0
             ;;
     esac
+}
+
+PROV_READ_BLOCK_NOT_PUT_BACK=3 PROV_READ_BLOCK_WHY=""
+
+_provread_block_stays() {
+    PROV_READ_BLOCK_WHY="$3"
+    _provread_err "$2 is not put back as it was: $PROV_READ_BLOCK_WHY"
+    prov_read_outcome failed "$1" block-not-put-back "$4"
+    return "$PROV_READ_BLOCK_NOT_PUT_BACK"
 }
 
 prov_read_drop_empty_if_ours() {
@@ -649,7 +674,7 @@ prov_read_drop_empty_if_ours() {
     is_empty=$(jq -r --arg k "$key" '(.[$k] // null) as $e | ($e != null and ($e|type)=="object" and ($e|length)==0)' "$file" 2>/dev/null)
     is_absent=$(jq -r --arg k "$key" 'has($k) | not' "$file" 2>/dev/null)
     [ "$is_empty" = "true" ] || [ "$is_absent" = "true" ] || return 0
-    local cpath unit_row="" backup eff_sha
+    local cpath unit_row="" backup eff_sha null_sha empty_sha was was_sha
     cpath=$(_prov_abs_path "$file" 2>/dev/null || printf '%s' "$file")
     if [ -n "${PROV_READ_FOLD:-}" ] && [ -f "$PROV_READ_FOLD" ]; then
         unit_row=$(jq -c --arg path "$cpath" --arg unit "/$key" \
@@ -664,11 +689,25 @@ prov_read_drop_empty_if_ours() {
         return 0
     fi
     eff_sha=$(printf '%s' "$unit_row" | jq -r '.eff_pre.sha // empty')
+    backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
     if [ -n "$eff_sha" ]; then
-        [ "$(prov_sha_json null 2>/dev/null)" = "$eff_sha" ] || return 0
+        if ! null_sha=$(prov_sha_json null) || ! empty_sha=$(prov_sha_json '{}'); then
+            _provread_block_stays "$unit_row" "/$key in $file" "could not compute a checksum" "$backup"
+            return
+        fi
+        if [ "$null_sha" != "$eff_sha" ]; then
+            [ "$empty_sha" != "$eff_sha" ] && [ -n "$backup" ] || return 0
+            if [ -f "$backup" ] && was=$(_prov_json_canon "$(cat "$backup")") && was_sha=$(prov_sha_text "$was") && [ "$was_sha" = "$eff_sha" ]; then return 0; fi
+            _provread_block_stays "$unit_row" "/$key in $file" "the saved copy is not the recorded one: $backup" "$backup"
+            return
+        fi
     else
-        backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
-        [ -n "$backup" ] && [ -f "$backup" ] && [ "$(jq -c . "$backup" 2>/dev/null)" = "null" ] || return 0
+        [ -n "$backup" ] || return 0
+        if [ ! -f "$backup" ] || ! was=$(_prov_json_canon "$(cat "$backup")"); then
+            _provread_block_stays "$unit_row" "/$key in $file" "the saved copy is missing or damaged: $backup" "$backup"
+            return
+        fi
+        [ "$was" = "null" ] || return 0
     fi
     if [ "$dry" = 1 ]; then printf 'DRY: would restore /%s to null in %s\n' "$key" "$file"; return 0; fi
     jq --arg k "$key" '.[$k] = null' "$file" | _provread_atomic_write "$file" || { _provread_err "cannot write $file"; return 1; }
@@ -886,8 +925,9 @@ prov_read_reconcile_report() {
             block-malformed) why="himmel's block markers are torn, duplicated or unreadable" ;;
             block-unrecorded-modified) why="no install record, and the block is not himmel's template text" ;;
             identity-unreadable) why="could not verify it is himmel's" ;;
-            no-backup) why="himmel recorded no backup to restore from" ;;
+            no-backup) why="himmel has no readable saved copy to restore from" ;;
             step-failed) why="the step failed" ;;
+            block-not-put-back) why="could not be put back as it was before himmel" ;;
             *) why="$reason" ;;
         esac
         shown="${path:-$unit}"

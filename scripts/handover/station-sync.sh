@@ -382,7 +382,7 @@ if [ -e "$clone/.git" ]; then
 fi
 
 vers="$("${UPDATE[@]}" --versions 2>/dev/null)"; vrc=$?
-behind="$(printf '%s\n' "$vers" | awk '$2 == "behind" && $1 != "hermes" { print $1 }' | paste -sd, -)"
+behind="$(printf '%s\n' "$vers" | awk '$2 == "behind" { print $1 }' | paste -sd, -)"
 if [ "$vrc" -gt 1 ] || ! grep -qE '^ +[a-z_-]+ +(current|behind|unknown|info) ' < <(printf '%s\n' "$vers"); then
     behind="${behind:+$behind,}unverified"
 fi

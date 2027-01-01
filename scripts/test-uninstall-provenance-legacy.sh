@@ -330,7 +330,9 @@ run_uninstall --dry-run --yes --keep-telegram-state --skip-tasks --skip-plugins 
 check "RED39 dry-run: exits 0 (no-backup is not a halt)" "$rc39dry" "0"
 AFTER39DRY_BYTES=$(cat "$HUD_LEGACY39")
 check "RED39 dry-run: left the legacy config untouched (preview only)" "$AFTER39DRY_BYTES" "$ORIG39_BYTES"
-run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null; rc39=$?
+run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks > "$CASE_DIR/out39"; rc39=$?
+check "RED39 wet run: the closing report asks you to look at the file whose saved copy is gone" \
+  "$(grep -A3 'NEEDS YOU' "$CASE_DIR/out39" | grep -cF "$HUD_LEGACY39  file  himmel has no readable saved copy")" 1
 check "RED39 wet run: exits 0 (no-backup is not a halt)" "$rc39" "0"
 AFTER39_BYTES=$(cat "$HUD_LEGACY39")
 check "RED39 uninstall: legacy-path config with a pruned backup is kept, byte-identical" \
