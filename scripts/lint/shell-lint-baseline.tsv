@@ -137,7 +137,6 @@ scripts/codex/test-sanitize-plugin-hooks.sh	errexit	1
 scripts/codex/test-sanitize-plugin-hooks.sh	mktemp	1
 scripts/codex/test-startup-health.sh	mktemp	1
 scripts/config-ui/tests/e2e/record-agui-gif.sh	errexit	1
-scripts/config-ui/tests/test-workers.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/context-fill.sh	errexit	1
 scripts/copilot/test-dispatch-copilot.sh	errexit	1
 scripts/cr/emit-gate-fail.sh	errexit	1
