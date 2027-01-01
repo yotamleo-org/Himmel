@@ -17,9 +17,10 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 ## Guides
 
 - [guide/how-a-change-ships.html](guide/how-a-change-ships.html) — how a change moves from plan to merge, and the checks at each step.
-- [guide/dev-graph.html](guide/dev-graph.html) — the development graph: chief, workers, judges, gates and the decisions between them.
+- [guide/dev-graph.html](guide/dev-graph.html): the older development graph, from the time when every merge needed a signed approval.
 - [guide/installer-journey.html](guide/installer-journey.html) — every installer question, what you see, and what each answer changes.
 - [guide/loops-and-graphs.html](guide/loops-and-graphs.html) — how himmel's loops run, what its graphs show, and what each setting changes.
+- [guide/lead-and-worker.md](guide/lead-and-worker.md) — one agent leads, others work: how to start, with any agent in T3 Code.
 - [guide/second-model-review.md](guide/second-model-review.md) — what reviews a change, what a finding can stop, and how to answer one.
 
 ## Setup
