@@ -37,6 +37,7 @@ if (process.argv[2] === 'drive') {
 const jobs = Object.keys(MODELS).flatMap((name) => [keeps(name), ...Object.keys(MODELS[name].faults).map((fault) => breaks(name, fault))]);
 jobs.push(chart);
 let bad = 0;
+let old = 0;
 await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.availableParallelism() - 1)) }, async () => {
   for (let job = jobs.shift(); job; job = jobs.shift()) {
     const lines = [];
@@ -48,7 +49,7 @@ await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.availableParal
     console.log(lines.join('\n'));
   }
 }));
-process.exit(bad ? 1 : 0);
+process.exit(bad ? 1 : old ? 3 : 0);
 
 function keeps(name) {
   return async (say) => {
@@ -68,7 +69,14 @@ function breaks(name, fault) {
     fs.writeFileSync(file, JSON.stringify(steps));
     const real = await drive(name, path.dirname(HERE), file);
     say(real.code === 0, `${name}, fault "${fault}": the real code stops that path`, real.out);
-    const planted = await drive(name, plant(name, fault, source, edits), file);
+    let copy;
+    try { copy = plant(name, fault, source, edits); } catch (e) {
+      if (e.code !== 'ERR_ASSERTION') throw e;
+      old++;
+      lines.push(`OLD - ${name}, fault "${fault}": ${e.message}`);
+      return;
+    }
+    const planted = await drive(name, copy, file);
     say(planted.code === LET_THROUGH, `${name}, fault "${fault}": planted in the real code, it lets the path through`, planted.out);
   };
 }

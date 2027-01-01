@@ -4,7 +4,8 @@ A test checks the orders somebody thought of. A model checks every order of step
 bounds. Use this page when you change how a row is taken, given back or answered, or how a read of
 GitHub is written to the database.
 
-This is a trial. It is not a gate, no check asks for it, and no pull request waits for it.
+This is a trial. A pull request that changes `db.mjs`, `reducers.mjs`, `ingest.mjs`, `shadow.mjs` or this folder
+runs it, as the check `formal models`. It is not a required check.
 
 ## What it holds
 
@@ -50,7 +51,7 @@ So a model that can no longer fail, or that no longer fits the code, ends red.
 |---|---|
 | `the model of the code as it is keeps every rule` is red | The change breaks a rule in some order. Follow the printed path in the code before you change anything |
 | `the real code stops that path` is red | The code does something other than the model says. If the code is wrong, it is a real fault: report it with the path. If the code is right, the model is old: update it |
-| `no longer holds ...` | The line the fault stands on has changed. Read the model against the code again |
+| `OLD - ...` `no longer holds ...` | The line the fault stands on has changed, and the real code still stops the path. Read the model against the code again. The check ends with 3: not checked |
 | `WorkList.mmd is the drawing of this model` is red | Copy the printed chart into `WorkList.mmd`, then draw `WorkList.svg` again, dark, as `marketplace/plugins/pstack/skills/statechart/references/render.md` says |
 
 ## When you change the database

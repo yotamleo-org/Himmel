@@ -156,11 +156,9 @@ a busy slot, a timeout). Do not benchmark, or compare old against new beyond the
 proof, unless your brief asks. A bug that is hard to reproduce
 or a migration gets as many checks as it needs.
 
-**A change to a modelled source is replayed before you freeze.** When
-`scripts/qa/qa-select.mjs` answers Q2 for your change, run
-`scripts/qa/qa-model-replay.mjs` with the same `--base` and `--head`. Exit 1 is a
-confirmed defect; exit 2 is not a pass. Not where no test may run on your computer:
-run it on a rented machine there.
+**A change to a modelled source is replayed by its pull request.** Red in the check
+`formal models` is a defect in the change. Grey with a warning means not checked:
+it is not a pass.
 
 **A test written only to steer the work** (a scaffold) is deleted before
 merge, unless it already is a row of a layer above. The PR keeps the failing

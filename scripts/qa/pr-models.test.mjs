@@ -1,0 +1,113 @@
+// Promise: a pull request that touches code a formal model describes is checked against it: a break is red, what could not be checked is never green, other changes start nothing.
+// Layer: the real programs on a small repository with a stand-in for Java. Nearest test: model-replay.test.mjs, which never asks what a pull request shows.
+// Seen failing: without qa-pr-models.mjs and its jobs every case is red; with CONFIRMED read as clear the planted fault ends green. Deterministic: a scratch repository, a stand-in for Java, no network and no fixed wait.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { repoWith, scratch, station } from './qa-fixtures.mjs';
+import { HERE, REPO } from './qa-lib.mjs';
+
+const REGISTRY = 'scripts/qa/model-registry.json';
+const CODE = { 'thing.sh': 'echo good\n', 'test-thing.sh': 'test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
+const BAD = { 'thing.sh': 'echo bad\n' };
+const SAME = { 'thing.sh': 'echo good # same\n' };
+
+/** A repository whose registry holds one model kept beside the code, matched to the last version of thing.sh. */
+function change(t, edit, { model = {}, checks, java, registryOnly = false } = {}) {
+  const dir = scratch(t);
+  const s = station(dir);
+  const reg = JSON.parse(readFileSync(s.registry, 'utf8'));
+  const [m] = reg.models;
+  const here = (p) => `scripts/${p}`;
+  const files = Object.fromEntries(m.sha256.map(({ path }) => [here(path), readFileSync(join(s.bucket, path), 'utf8')]));
+  Object.assign(m, { spec: here(m.spec), config: here(m.config), sha256: m.sha256.map((x) => ({ ...x, path: here(x.path) })), controls: m.controls.map((c) => ({ spec: here(c.spec), config: here(c.config) })) });
+  const after = { ...CODE, ...edit }['thing.sh'];
+  const blob = spawnSync('git', ['hash-object', '--stdin'], { input: after, encoding: 'utf8' }).stdout.trim();
+  m.synced.blobs = [{ path: 'thing.sh', blob }];
+  Object.assign(m, model);
+  if (checks) reg.path_checks = checks;
+  const registry = { [REGISTRY]: JSON.stringify(reg) };
+  const earlier = { [REGISTRY]: JSON.stringify({ ...reg, models: [{ ...m, synced: { ...m.synced, note: 'earlier' } }] }) };
+  const repo = join(dir, 'repo');
+  const [base, head] = repoWith(repo, [{ ...CODE, ...files, ...(registryOnly ? earlier : registry) }, registryOnly ? registry : edit]);
+  const env = { ...s.env, ...(java ? { JAVA: java } : {}) };
+  delete env.GITHUB_OUTPUT;
+  delete env.GITHUB_STEP_SUMMARY;
+  return (mode) => {
+    const r = spawnSync(process.execPath, [join(HERE, 'qa-pr-models.mjs'), mode, '--base', base, '--head', head, '--repo', repo], { encoding: 'utf8', env });
+    assert.equal(r.status, 0, r.stderr);
+    return { last: r.stdout.trim().split('\n').pop(), out: r.stdout };
+  };
+}
+
+test('a change to other files starts nothing and says nothing', (t) => {
+  assert.equal(change(t, { 'README.md': 'x' })('pick').out, 'models=false\n');
+});
+
+test('a harmless change to a described file is started and ends clear', (t) => {
+  const go = change(t, SAME);
+  assert.equal(go('pick').last, 'models=true');
+  const r = go('run');
+  assert.equal(r.last, 'said=clear', r.out);
+});
+
+test('a fault in the described code is broken and names the failed assertion', (t) => {
+  const r = change(t, BAD)('run');
+  assert.equal(r.last, 'said=broken', r.out);
+  assert.match(r.out, /^::error .*thing: BROKEN: .*FAIL thing is not good/m);
+});
+
+test('no Java, a model of older code and a model that shows a known fault are not checked, each with its reason', (t) => {
+  const cases = [
+    [{ java: '/nonexistent/java' }, /does not run/],
+    [{ model: { synced: { commit: '0'.repeat(40), blobs: [{ path: 'thing.sh', blob: 'f'.repeat(40) }] } } }, /matched to older code/],
+    [{ model: { controls: [] } }, /no planted control/],
+  ];
+  for (const [options, why] of cases) {
+    const r = change(t, SAME, options)('run');
+    assert.equal(r.last, 'said=unchecked', r.out);
+    assert.match(r.out, /^::warning .*thing: NOT CHECKED: /m);
+    assert.match(r.out, why);
+  }
+});
+
+test('a model without a replay, or one kept outside the repository, starts no machine and is named', (t) => {
+  const sum = 'a'.repeat(64);
+  const outside = { spec: 'model/M.tla', config: 'model/M.cfg', controls: [], sha256: ['model/M.tla', 'model/M.cfg'].map((path) => ({ path, sha256: sum })) };
+  for (const [model, why] of [[{ replay: [] }, /NOT CHECKED: it has no replay/], [outside, /NOT CHECKED: its model is not in this repository/]]) {
+    const r = change(t, SAME, { model })('pick');
+    assert.equal(r.last, 'models=false', r.out);
+    assert.match(r.out, why);
+  }
+});
+
+test('an edited entry of the registry is run although no described file changed', (t) => {
+  const go = change(t, {}, { registryOnly: true });
+  assert.equal(go('pick').last, 'models=true');
+  assert.equal(go('run').last, 'said=clear');
+});
+
+test('a check that follows the path: 0 is clear, 1 is broken, 2, 3 or a signal is not checked, and broken wins', (t) => {
+  const check = (end) => [{ id: 'path', sources: ['deep/'], cmd: ['bash', '-c', `echo 'FAIL - the real code lets it through'; ${end}`] }];
+  for (const [end, said] of [['exit 0', 'clear'], ['exit 1', 'broken'], ['exit 2', 'unchecked'], ['exit 3', 'unchecked'], ['kill -9 $$', 'unchecked']]) {
+    const go = change(t, { 'deep/a.mjs': 'x' }, { checks: check(end) });
+    assert.equal(go('pick').last, 'models=true');
+    const r = go('run');
+    assert.equal(r.last, `said=${said}`, r.out);
+  }
+  const both = change(t, { ...SAME, 'deep/a.mjs': 'x' }, { checks: check('exit 1'), java: '/nonexistent/java' })('run');
+  assert.equal(both.last, 'said=broken', both.out);
+});
+
+test('the pull request run asks for the models, and only clear makes the job "formal models" green', () => {
+  const text = readFileSync(join(REPO, '.github/workflows/pr.yml'), 'utf8');
+  const job = (name) => text.match(new RegExp(`^  ${name}:\\n(?:(?:    .*)?\\n)+`, 'm'))[0];
+  assert.match(job('pick'), /id: models\n +run: node scripts\/qa\/qa-pr-models\.mjs pick --base HEAD\^1 --head HEAD\n/);
+  assert.match(job('model-run'), /\n    if: \$\{\{ needs\.pick\.outputs\.models == 'true' \}\}\n/);
+  assert.match(job('model-run'), /said: \$\{\{ steps\.run\.outputs\.said \}\}/);
+  assert.match(job('models'), /\n    if: \$\{\{ needs\.model-run\.outputs\.said == 'clear' \|\| needs\.model-run\.outputs\.said == 'broken' \}\}\n/);
+  const gate = job('models').match(/\n {10}(\[ .*)\n/)[1];
+  for (const [said, status] of [['clear', 0], ['broken', 1]]) assert.equal(spawnSync('bash', ['-ec', gate], { env: { ...process.env, SAID: said } }).status, status);
+});
