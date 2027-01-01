@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Needs you holds only what the operator has to do: an old Jira copy and an item still being prepared give no line there and stand on the Status view, a ledger this machine never had is named nowhere, a ready item is shown, and a list that was not read never says that nothing needs you (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: scripts/config-ui/public/status-notes.js::line("not-ready"
+# mutate: scripts/config-ui/public/status-notes.js::words.append(make("span", "", text), under);
 # tools: bun
 # not-shown: the look in a real browser, and the notifications panel, which the config-ui status tests read (https://bun.sh)
 set -u
