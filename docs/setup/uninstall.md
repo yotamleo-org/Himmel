@@ -43,7 +43,7 @@ In every project, the removed files now show up as uncommitted changes. Review t
 |---|---|
 | himmel's configuration, the install records with their backups, and, if you set them up, the qmd search tool with its start-up service and the Telegram pairing | `node ~/himmel/scripts/himmelctl/bin.js uninstall --purge-state`. It asks again before it removes the search tool. Do this last: it also deletes the records that the uninstall works from. |
 | A small log of changes to himmel's configuration; it holds names, no values | Delete `~/.himmel/state` after the `--purge-state` run. |
-| With the search set up: its index and models, about 2 GB | Delete `~/.cache/qmd`, unless you use qmd without himmel. |
+| With the search set up: its index and models, about 2 GB, and its configuration with an access token | Delete `~/.cache/qmd` and `~/.config/qmd`, unless you use qmd without himmel. |
 | The himmel clone | Delete `~/himmel`, after you have checked it for uncommitted work and worktrees of your own. |
 | Your notes | himmel never deletes them. |
 | `cleanupPeriodDays` in `~/.claude/settings.json`, the number of days Claude Code keeps sessions. himmel sets 180 if it is missing. | Change the value or delete the key. Without it, Claude Code deletes sessions after 30 days. |
@@ -55,8 +55,9 @@ The full list of what the uninstall touches is in
 ## Only one project
 
 No command removes himmel completely from a single project. `himmelctl projects remove <path>`
-only switches off Claude Code's checks there; the Git hooks, the copied files and the checks of
-Codex stay. Do not run it before a full uninstall: the uninstall then stops before its last step.
+only takes himmel out of Claude Code's settings there, such as the checks and the status line;
+the Git hooks, the copied files and the checks of Codex stay. Do not run it before a full
+uninstall: the uninstall then stops before its last step.
 
 ## If the uninstall stops
 
@@ -64,4 +65,4 @@ Codex stay. Do not run it before a full uninstall: the uninstall then stops befo
 |---|---|
 | `ERROR: non-interactive run without --yes` | There was no terminal to answer in. Run it in your own terminal. |
 | `Uninstall INCOMPLETE` | The lines under it name the steps that did not run, or what is still there. Fix the cause, then uninstall again. |
-| `NEEDS YOU` | The number of items the uninstall left alone, for example because you changed them after the install. The lines under it name each one; decide for each whether to delete it. |
+| `NEEDS YOU` with a number above 0 | The number of items the uninstall left alone, for example because you changed them after the install. The lines under it name each one and say what you can do with it. With 0 there is nothing to do. |
