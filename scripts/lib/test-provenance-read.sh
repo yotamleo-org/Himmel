@@ -1150,7 +1150,7 @@ prov_read_outcome kept "$(printf '%s' "$umb" | jq -c '.unit = "/a\u0000b" | .kin
 prov_read_outcome kept "$(printf '%s' "$umb" | jq -c '.path = "/x/after-the-nul" | .unit = "/hooks" | .kind = "json-key"')" user-modified
 check "3877e: a NUL in the ledger does not hide the entry after it" "$(prov_read_reconcile_report 2>&1 | grep -c -F '/x/after-the-nul  json-key  /hooks  changed since install')" "1"
 prov_read_session_begin dry
-prov_read_outcome kept "$(printf '%s' "$umb" | jq -c '.path = "/x/two\nlines"')" user-modified
+prov_read_outcome kept "$(printf '%s' "$umb" | jq -c --arg readable "$w/mb.txt" '.path = "/x/two\nlines" | .eff_pre.backup = $readable')" user-modified
 rep_nl=$(prov_read_reconcile_report 2>&1)
 check "3877e: a file whose name has a line break gets no command that spans lines" "$(printf '%s\n' "$rep_nl" | grep -c -E "^lines|compare:|take back what you had")" "0"
 check "3877e: ... and is named for a look by hand" "$(printf '%s\n' "$rep_nl" | grep -c -F 'review it by hand: /x/two\nlines')" "1"
