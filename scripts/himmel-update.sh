@@ -2308,7 +2308,16 @@ qmd_daemon_serving() {
     esac
 }
 
+upgrade_qmd_boot_units() {
+    local ensure="$ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: path of the existing repo script, starts nothing
+    grep -qsx 'RemainAfterExit=yes' "${QMD_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"/qmd-daemon*.service || return 0  # t13b-ok: reads unit files only, starts nothing
+    [ -f "$ensure" ] || return 0
+    bash "$ensure" --upgrade-boot-units \
+        || echo "    the qmd login service did not come up on its new form; look: systemctl --user status 'qmd-daemon*'"  # t13b-ok: message text only, starts nothing
+}
+
 report_qmd_daemon_restart() {
+    upgrade_qmd_boot_units
     [ "${QMD_DAEMON_RESTART_PENDING:-0}" = "1" ] || return 0
     local ensure="$ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" rc=0  # t13b-ok: path of the existing repo script, starts nothing
     if [ -f "$ensure" ] && [ -n "${QMD_FORK_BUILD_STAMP:-}" ]; then
@@ -5299,16 +5308,7 @@ update_station_facts() {
     [ ! -f "$ROOT/scripts/lib/station-facts-block.sh" ] || bash "$ROOT/scripts/lib/station-facts-block.sh" --update || true
 }
 
-upgrade_qmd_boot_units() {
-    local ensure="$ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: path of the existing repo script, starts nothing
-    grep -qsx 'RemainAfterExit=yes' "${QMD_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"/qmd-daemon*.service || return 0  # t13b-ok: reads unit files only, starts nothing
-    [ -f "$ensure" ] || return 0
-    bash "$ensure" --upgrade-boot-units \
-        || echo "    the qmd login service did not come up on its new form; look: systemctl --user status 'qmd-daemon*'"  # t13b-ok: message text only, starts nothing
-}
-
 restart_qmd_after_build() {
-    upgrade_qmd_boot_units
     report_qmd_daemon_restart
 }
 

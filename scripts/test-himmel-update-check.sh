@@ -1130,11 +1130,11 @@ QUNITS="$TMP/qmd-units"
 mkdir -p "$QUNITS"
 printf 'Type=oneshot\nRemainAfterExit=yes\n' > "$QUNITS/qmd-daemon-gmail.service"
 stub_ensure 0
-out=$(QMD_UNIT_DIR="$QUNITS" run_channel_lib 'unset QMD_DAEMON_RESTART_PENDING; restart_qmd_after_build' 2>&1)
+out=$(QMD_UNIT_DIR="$QUNITS" run_channel_lib 'unset QMD_DAEMON_RESTART_PENDING; report_qmd_daemon_restart' 2>&1)
 assert_eq "32f: an older qmd login unit is upgraded by the update" "--upgrade-boot-units" "$(cat "$QARGS" 2>/dev/null)"
 printf 'Type=forking\n' > "$QUNITS/qmd-daemon-gmail.service"
 stub_ensure 0
-out=$(QMD_UNIT_DIR="$QUNITS" run_channel_lib 'unset QMD_DAEMON_RESTART_PENDING; restart_qmd_after_build' 2>&1)
+out=$(QMD_UNIT_DIR="$QUNITS" run_channel_lib 'unset QMD_DAEMON_RESTART_PENDING; report_qmd_daemon_restart' 2>&1)
 if [ ! -f "$QARGS" ]; then assert_pass "32f: a current unit is left alone"; else assert_fail "32f: a current unit was upgraded again"; fi
 
 rm -f "$QSTUB"
