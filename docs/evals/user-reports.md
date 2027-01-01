@@ -9,7 +9,7 @@
 | Result | Where | Who sees it |
 |---|---|---|
 | A redacted issue draft | `~/.himmel/reports/<id>.md` | You. It goes to `yotamleo-org/Himmel` only after an explicit yes (`himmel_report.py send <id> --yes`); without `--yes` nothing is sent |
-| A local lesson | `~/.himmel/known-findings.local.json`, one `rebuttal` class per report class | Only your setup. Load it with `KNOWN_FINDINGS_FILE=<file> bash scripts/cr/known-findings.sh --list`. A hook refusal also prints a guard-override suggestion (the hook's off switch, set in the launching shell); nothing is applied |
+| A local lesson | `~/.himmel/known-findings.local.json`, one `rebuttal` class per report class | Only your setup. Load it with `KNOWN_FINDINGS_FILE=<file> bash scripts/handover/known-findings.sh --list`. A hook refusal also prints a guard-override suggestion (the hook's off switch, set in the launching shell); nothing is applied |
 
 Redaction runs before anything is written: the credential shapes the CR ledger scrubs, long token-shaped strings, emails
 and home paths, then the repo's gitleaks gate over the draft. A gitleaks hit exits 3 and writes nothing.
