@@ -22,6 +22,8 @@
 #                         so a branch's own critics.json never decides its own
 #                         gate; <cr-dir>/critics.json only outside a git
 #                         checkout or where no `main` carries the file.
+#                         Where scripts/cr/ holds no critics.json, the one in
+#                         scripts/handover/ is read, in both cases.
 #   the overlay (critics.local.json, gitignored), first that applies:
 #     CRITICS_LOCAL_JSON  when set (a missing file then means no overlay);
 #     ${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/critics.local.json;
@@ -80,17 +82,21 @@ _ccfg_local_path() {
 critics_config_resolve() {
     local node
     node=$(_ccfg_node) || { echo "node not found" >&2; return 3; }
-    local crdir="${1:-$_ccfg_dir/../cr}" base local_path common base_text="" from_main=0
+    local crdir="${1:-$_ccfg_dir/../cr}" base local_path common rel base_text="" from_main=0
     if [ -n "${CRITICS_JSON:-}" ]; then
         base="$CRITICS_JSON"; local_path=""
     else
         base="${CRITICS_BASE_JSON:-}"
         if [ -z "$base" ]; then
             base="$crdir/critics.json"
+            [ -f "$base" ] || [ ! -f "$crdir/../handover/critics.json" ] || base="$crdir/../handover/critics.json"
             common=$(git -C "$_ccfg_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
-            if [ -n "$common" ] && base_text=$(git --git-dir="$common" show refs/heads/main:scripts/cr/critics.json 2>/dev/null); then
-                base="${common%/.git}/scripts/cr/critics.json@main"; from_main=1
-            fi
+            for rel in scripts/cr/critics.json scripts/handover/critics.json; do
+                [ -n "$common" ] || break
+                base_text=$(git --git-dir="$common" show "refs/heads/main:$rel" 2>/dev/null) || continue
+                base="${common%/.git}/$rel@main"; from_main=1
+                break
+            done
         fi
         local_path=$(_ccfg_local_path "$crdir")
         [ -f "$local_path" ] || local_path=""

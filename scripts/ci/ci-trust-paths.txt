@@ -133,6 +133,7 @@
 # scripts/eval/review-panel/cbs.txt expands to, the eval's fixtures, key and rows, and the eval libraries score.py imports.
 ^scripts/cr/(critic-|panel-first-pass\.sh$|perspectives/)
 ^scripts/lib/critics-config\.sh$
+^scripts/handover/critics\.json$
 ^scripts/hermes/invoke\.sh$
 ^scripts/eval/review-panel/(cbs\.txt|fixtures/|key/|results\.jsonl|[^/]+\.(sh|py)$)
 ^scripts/eval/lib/([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.py$
