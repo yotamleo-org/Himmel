@@ -165,7 +165,6 @@ cmd_run() {
             break
         elif [ "$?" -eq 2 ]; then
             rmdir "$tsv.lock" 2>/dev/null || true
-            break
         fi
         sleep 1
     done
