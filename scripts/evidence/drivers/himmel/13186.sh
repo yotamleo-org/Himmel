@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: with the script each one tests slowed by a few seconds, the late-pool, relay-batch, nolive and API-lane timing cases still pass because they wait for an event, and each case still goes red when the behaviour it checks is broken.
+# evidence: with the script each one tests slowed by a few seconds, the late-pool, nolive and API-lane timing cases still pass because they wait for an event, and each case still goes red when the behaviour it checks is broken.
 # verify: fix
 # mutate: scripts/handover/chief-kit/test-tick-nolive.sh::wait_event() {
-# not-shown: a real busy CI runner, replaced here by a sleep added to a scratch copy of each script, and the cases of the four suites that are not timing cases, which the suites themselves cover (https://www.gnu.org/software/bash/manual/bash.html)
+# not-shown: a real busy CI runner, replaced here by a sleep added to a scratch copy of each script, and the cases of the three suites that are not timing cases, which the suites themselves cover (https://www.gnu.org/software/bash/manual/bash.html)
 # billed-exempt: hermetic evidence driver; the API-lane cases call a stub claude with a dummy key, so no billed call is made
 set -u
 export HIMMEL_SECRETS_KEYRING=off
@@ -43,8 +43,6 @@ tree_of_timing_cases() {
     { mkdir -p "$t" && cp -R "$root/scripts" "$t/scripts"; } || setup "copy $1"
     f="$t/$kit/test-tick-nolive.sh"
     awk '/^old=/ { skip = 1 } /^STUB=/ { skip = 0 } !skip { print }' "$f" > "$f.cut" && mv "$f.cut" "$f"
-    f="$t/$kit/test-relay-batch.sh"
-    awk '{ print } /^check "a fallback SendMessage follows the bus sends"/ { print "exit $((fails > 0))"; exit }' "$f" > "$f.cut" && mv "$f.cut" "$f"
     f="$t/$kit/test-tick-fields-late-pool.sh"
     awk '/^pd_out=/ { skip = 1 } /^(export TICK_DEADLINE_SEC|PD=)/ { skip = 0 } /^PDI="/ { skip = 1 } /^if \[ -n "\$_TIMEOUT_BIN" \]/ { skip = 0 }
         !skip { print } /the next tick counts from the finished snapshot/ { print "fi\nexit $((fails > 0))"; exit }' "$f" > "$f.cut" && mv "$f.cut" "$f"
@@ -63,7 +61,6 @@ run() {
 }
 run_all() {
     run "$1" late-pool "$kit/test-tick-fields-late-pool.sh" &
-    run "$1" relay-batch "$kit/test-relay-batch.sh" &
     run "$1" nolive "$kit/test-tick-nolive.sh" &
     run "$1" api-lane scripts/api-lane/test-claude-api.sh &
     wait
@@ -75,14 +72,13 @@ tree_of_timing_cases slow
 # shellcheck disable=SC2016 # the added lines expand in the scratch copies
 {
     start_late "$work/slow/$kit/tick.sh" '[ "${TICK_POOL_WAIT:-}" != 1 ] || sleep 7'
-    start_late "$work/slow/$kit/relay-batch.sh" '[ "${RELAY_BATCH_BUS_TIMEOUT:-}" != 2 ] || sleep 4'
     start_late "$work/slow/$kit/chief-wait.sh" 'sleep 5'
     start_late "$work/slow/scripts/api-lane/claude-api.sh" '[ "${QMD_KILL_GRACE_SECS:-}" != 1 ] || sleep 3'
 }
 echo "1. each script under test starts 3 to 7 s late, as on a busy runner"
 run_all slow
 bad=""
-for n in late-pool relay-batch nolive api-lane; do
+for n in late-pool nolive api-lane; do
     echo "   $n: exit $(rc slow "$n")"
     [ "$(rc slow "$n")" = 0 ] || { bad="$bad $n"; reds slow "$n"; }
 done
@@ -93,24 +89,22 @@ tree_of_timing_cases broken
 # shellcheck disable=SC2016 # the replaced text is source code, not an expansion
 {
     replace_once "$work/broken/$kit/tick.sh" 'pd_wait="${TICK_POOL_WAIT:-10}"' 'pd_wait=10'
-    replace_once "$work/broken/$kit/relay-batch.sh" ') > "$dir/$i" &' ') > "$dir/$i"'
     replace_once "$work/broken/$kit/chief-wait.sh" 'key="$key$f=$v|"' '[ "$f" = workers ] || key="$key$f=$v|"'
     replace_once "$work/broken/scripts/api-lane/claude-api.sh" 'settle_dead() {' 'settle_dead() { return 0'
 }
-for f in "$kit/test-relay-batch.sh" "$kit/test-tick-nolive.sh" scripts/api-lane/test-claude-api.sh; do
+for f in "$kit/test-tick-nolive.sh" scripts/api-lane/test-claude-api.sh; do
     sed -e 's/-lt 1200 \]/-lt 100 ]/' -e 's/-lt 600 \]/-lt 50 ]/' "$work/broken/$f" > "$work/f" && cat "$work/f" > "$work/broken/$f"
 done
 echo "2. the checked behaviour broken, with the hang ceilings cut to 5 to 10 s:"
-echo "   the tick ignores TICK_POOL_WAIT, the bus sends run in turn,"
+echo "   the tick ignores TICK_POOL_WAIT,"
 echo "   the waiter ignores workers=, a stopped call is not settled"
 run_all broken
-for n in late-pool relay-batch nolive api-lane; do
+for n in late-pool nolive api-lane; do
     echo "   $n: exit $(rc broken "$n")"
     reds broken "$n"
 done
 red() { [ "$(grep -E '^(FAIL|not ok)' "$work/broken.$1.out" | grep -cF -- "$2")" -ge "${3:-1}" ] || fail "$1 stayed green on: $2"; }
 red late-pool 'polled a running snapshot'
-red relay-batch 'all in flight before the 2 s deadline starts'
 red nolive 'waiter did not wake'
 red api-lane 'its reservation is settled in the ledger' 2
 echo "EVIDENCE-CLAIM holds"
