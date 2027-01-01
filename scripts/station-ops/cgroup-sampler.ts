@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync, writeSync } from "node:fs";
 import { cpus, homedir, hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -49,6 +49,7 @@ const SEND_AGAIN_MS = 20_000;
 const home = (env: Env) => env.HOME || homedir();
 const samplesFile = (env: Env) => env.HIMMEL_CGROUP_SAMPLES || join(home(env), ".himmel", "cgroup-samples.jsonl");
 const eventsFile = (env: Env) => env.HIMMEL_CGROUP_EVENTS_LEDGER || join(home(env), ".himmel", "cgroup-events.jsonl");
+const newsFile = (env: Env) => join(home(env), ".himmel", "state", "chief-news.tsv");
 const unitFile = (env: Env) => join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", "himmel-cgroup-sampler.service");
 
 const wardenFile = (env: Env, name: string) => join(env.HIMMEL_CGROUP_STATE_DIR || join(home(env), ".himmel", "state"), "cgroup-warden", name);
@@ -115,7 +116,8 @@ export function nameOf(argv: string[]): { name: string; kind: string | null } {
     const machine = comment < 0 ? "" : (words[comment + 1] ?? "");
     return { name: `VirtualBox machine ${/^[\w.-]{1,40}$/.test(machine) ? machine : "without a plain name"}`, kind: "machine" };
   }
-  if (prog === "shellcheck") return { name: prog, kind: "lint" };
+  const isTheProgram = words === argv;
+  if (prog === "shellcheck") return { name: prog, kind: isTheProgram ? "lint" : null };
   if (prog === "pre-commit" && words.some((w) => w === "--all-files" || /^-v*av*$/.test(w))) return { name: prog, kind: "sweep" };
   if (prog === "git") {
     const verb = words.slice(1).find((w, i, all) => !w.startsWith("-") && !GIT_VALUE.test(all[i - 1] ?? ""));
@@ -590,8 +592,11 @@ export function tick(o: Options): Row {
   for (const a of fresh) {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: row.groups[a.unit]?.class ?? "unknown", cause: a.cause, command: a.command, threads: owners[a.unit]?.map((t) => t.id) ?? [], reason: a.text });
   }
+  const wakes = lines.length > 0 || fresh.some((a) => a.cause === "overload");
   lines.push(...fresh.map((a) => a.text));
-  if (lines.length) (o.tellChief ?? sendChief)(lines.join(" "));
+  if (lines.length && !wakes && existsSync(newsFile(o.env))) {
+    appendFileSync(newsFile(o.env), `${new Date(row.ts).toTimeString().slice(0, 5)}\tcomputer\t${lines.join(" ")}\n`);
+  } else if (lines.length) (o.tellChief ?? sendChief)(lines.join(" "));
   append(samplesFile(o.env), row);
   return row;
 }

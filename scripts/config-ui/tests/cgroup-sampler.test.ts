@@ -297,6 +297,21 @@ linux("14719: the parallel parts of one lint count as one, and different scans a
   expect(b.told).toEqual(['3 copies of shellcheck run at once: "chief" (thread-c) runs 3.']);
 });
 
+linux("14523: copies go to the chief's news file when there is one, an overload still goes to the chief", () => {
+  const b = busy(5);
+  const news = join(b.h.dir, ".himmel", "state", "chief-news.tsv");
+  writeFileSync(news, "");
+  linting(b.f, 3);
+  b.pass(1, { procs: {} });
+  b.pass();
+  expect(b.told).toEqual([]);
+  expect(readFileSync(news, "utf8")).toMatch(/^\d\d:\d\d\tcomputer\t3 copies of shellcheck run at once: "chief" \(thread-c\) runs 3\.\n$/);
+  const full = busy(123.4);
+  writeFileSync(join(full.h.dir, ".himmel", "state", "chief-news.tsv"), "");
+  full.pass();
+  expect(full.told.length).toBe(1);
+});
+
 linux("14719: the commands that wait for the disk are named before a program that sleeps and used a little more processor time", () => {
   const b = busy(123.4);
   scanning(b.f, 9, "D");
@@ -478,6 +493,7 @@ test("14719: a command is named by its program, script or git verb, never by its
   expect(name("VBoxHeadless --comment").name).toBe("VirtualBox machine without a plain name");
   expect(nameOf(["/opt/app --token=/x/secret"])).toEqual({ name: "app", kind: null });
   expect(name("/cache/py_env/bin/shellcheck a.sh b.sh")).toEqual({ name: "shellcheck", kind: "lint" });
+  expect(name("bash /w/stand-in/shellcheck a.sh")).toEqual({ name: "shellcheck", kind: null });
 });
 
 linux("tick appends a row, one abort row and one Telegram line whose argv parses as reply operator <text>", () => {
