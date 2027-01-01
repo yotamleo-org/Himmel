@@ -1568,6 +1568,7 @@ instabox_eligible() {
     [ -n "$WT" ] || { payload_is_head && ! instabox_fenced_change "$base"; } || { log "instabox refused: payload verification failed"; return 1; }
     { scan_rules "$repo" "$main" && scan_words "$@" && instabox_scan_tree && { [ -n "$WT" ] || instabox_payload; }; } >/dev/null 2>&1 ||
         { scan_refused; exit 125; }
+    [ -z "$SEND_TREE" ] || instabox_pack || { log "instabox refused: cannot pack the change"; return 1; }
 }
 
 offer_instabox() {
