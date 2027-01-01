@@ -26,7 +26,7 @@ waits() { grep -q "^waits .* $1 " <<< "$(mr --list)"; }
 folder() { grep -oE "/(inner_tmp|himmel_tmp)(\.noindex)?/[^/]+" <<< "$1/" | head -n 1 | sed "s#.*/##"; }
 gone() { ! kill -0 "$1" 2>/dev/null; }
 # shellcheck disable=SC2016 # expanded by the child
-hold() { python3 -I "$HERE/mac-run.py" "$1" -- bash -c 'echo $$ > "$1"; while [ ! -e "$2" ]; do sleep 0.05; done' _ "$W/$2.up" "$W/$2.stop" 2> "$W/$2.err" & LAST=$!; PIDS="$PIDS $LAST"; }
+hold() { python3 -I "$HERE/mac-run.py" ${SINCE:+--since "$SINCE"} "$1" -- bash -c 'echo $$ > "$1"; while [ ! -e "$2" ]; do sleep 0.05; done' _ "$W/$2.up" "$W/$2.stop" 2> "$W/$2.err" & LAST=$!; PIDS="$PIDS $LAST"; }
 
 hold A a1
 check "the first run starts" "$(until_true test -s "$W/a1.up")" yes
@@ -40,8 +40,12 @@ check "with both places taken the next one waits" "$(until_true waits C)" yes
 check "it says what it waits for" "$(until_true grep -q 'C waits for its turn.*2 of 2 places taken' "$W/c1.err")" yes
 hold D d1
 check "one more waits behind it" "$(until_true waits D)" yes
+SINCE=$(($(date +%s) - 600)) hold O o1
+check "and one that has waited elsewhere for ten minutes" "$(until_true waits O)" yes
 : > "$W/b1.stop"
-check "the one that came first gets the free place" "$(until_true test -s "$W/c1.up")" yes
+check "the one that has waited longest gets the free place" "$(until_true test -s "$W/o1.up")" yes
+: > "$W/o1.stop"
+check "then the one that came first" "$(until_true test -s "$W/c1.up")" yes
 wait "$b1"
 check "and the later one still waits" "$([ -e "$W/d1.up" ] && echo started || echo waits)" waits
 : > "$W/a1.stop"
@@ -74,7 +78,7 @@ check "the exit code is the command's own" "$?" 7
 check "a run inside a run needs no second place" "$(mr G -- python3 -I "$HERE/mac-run.py" G -- echo inside)" inside
 mr G 2>/dev/null
 check "a wrong call runs nothing" "$?" 2
-check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 8
+check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 9
 
 load() { python3 -I -c '
 import os, runpy, sys

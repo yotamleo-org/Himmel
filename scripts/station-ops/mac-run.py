@@ -2,6 +2,7 @@
 """Test runs on a shared Mac take turns: at most N at once, one per ticket, the rest in the order they came.
 
   mac-run.py <ticket> -- <command...>   wait for the turn, run the command, give back its exit code
+  mac-run.py --since <unix time> <ticket> -- <command...>   the same for a run that has waited elsewhere since then
   mac-run.py --auto <shell command>     the same for a command that came over ssh; the ticket is the folder it names
   mac-run.py --shell-line               the line for ~/.zshenv that sends test runs that come over ssh through --auto
   mac-run.py --list                     who runs and who waits
@@ -98,11 +99,11 @@ def locked():
 
 
 class Turn:
-    def __init__(self, ticket, command):
+    def __init__(self, ticket, command, since):
         os.makedirs(LINE, exist_ok=True)
-        self.me = {"ticket": ticket, "command": command[:200], "came": time.time(), "runs": False}
+        self.me = {"ticket": ticket, "command": command[:200], "came": since, "runs": False}
         with locked():
-            self.name = "%d-%d" % (time.time_ns(), os.getpid())
+            self.name = "%019d-%d" % (since * 1e9, os.getpid())
             self.file = open(os.path.join(LINE, self.name), "w")
             fcntl.flock(self.file, fcntl.LOCK_EX)
             self.write()
@@ -173,7 +174,7 @@ class Ended(Exception):
     pass
 
 
-def run(ticket, argv, shown):
+def run(ticket, argv, shown, since=None):
     if os.environ.get("HIMMEL_MAC_RUN"):  # a run inside a run uses the place it has
         os.execvp(argv[0], argv)
 
@@ -183,7 +184,7 @@ def run(ticket, argv, shown):
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(s, stop)
     boss = caller()
-    turn, child, rc = Turn(ticket, shown), None, 143
+    turn, child, rc = Turn(ticket, shown, min(since or time.time(), time.time())), None, 143
     try:
         said = -NOTE_S
         while not turn.mine_now():
@@ -280,6 +281,9 @@ def load_line():
 
 def main(words):
     os.makedirs(LINE, exist_ok=True)
+    since = None
+    if words[:1] == ["--since"] and len(words) > 1 and words[1].isdigit():
+        since, words = int(words[1]), words[2:]
     if words == ["--list"]:
         show()
     elif words == ["--shell-line"]:
@@ -290,7 +294,7 @@ def main(words):
         m = NAMED.search(words[1]) or FOLDER.search(words[1])
         return run(m.group(1) if m else "ssh-%d" % os.getpid(), ["/bin/zsh", "-c", words[1]], words[1])
     elif len(words) > 2 and words[1] == "--" and not words[0].startswith("-"):
-        return run(words[0], words[2:], " ".join(words[2:]))
+        return run(words[0], words[2:], " ".join(words[2:]), since)
     else:
         print(__doc__, file=sys.stderr)
         return 2
