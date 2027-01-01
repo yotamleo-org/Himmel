@@ -672,7 +672,7 @@
         36,
         46
       ],
-      "what": "One gate sees everything the earlier steps produced: CI on this exact commit, a recorded review if there is one, and CodeRabbit's review threads. Any merge Claude tries in your project goes through it; a merge you make yourself does not. When it cannot read the pull request, CI or CodeRabbit's threads, it refuses too; try again. Only a recorded review or a list of reviewers it cannot read lets the merge through with a warning, and in a clone armed with the CodeRabbit app that holds the merge as well.",
+      "what": "One gate sees everything the earlier steps produced: CI on this exact commit, a recorded review if there is one, and CodeRabbit's review threads. Any merge Claude tries in your project goes through it; a merge you make yourself does not. When it cannot read the pull request, CI or CodeRabbit's threads, it refuses too; try again. Only a recorded review or a list of reviewers it cannot read lets the merge through with a warning, and in a clone armed with the CodeRabbit app that holds the merge as well, unless the reviewer is optional.",
       "loop": [
         "Claude asks to merge",
         "The gate reads CI, the recorded review and CodeRabbit's threads",
