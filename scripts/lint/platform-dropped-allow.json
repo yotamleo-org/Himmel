@@ -601,15 +601,6 @@
       "ATTEST_PLATFORM_RE='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'"
     ]
   },
-  "scripts/lib/graphify-bin.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "// regex requires \"graphify\" (optionally \".exe\"/\".EXE\", optionally quoted)",
-      "const GUARD_RE = /(?:^|[ \\t\\n\"'/\\\\])graphify(?:\\.exe)?[\"']?[ \\t\\n]+(?:hook-guard|hook-check)(?![^ \\t\\n])/i;",
-      "# rationale): \"graphify\" (optionally \".exe\"/\".EXE\", optionally quoted) must",
-      "    r'(?:^|[ \\t\\n\\x22\\x27/\\\\])graphify(?:\\.exe)?[\\x22\\x27]?[ \\t\\n]+(?:hook-guard|hook-check)(?![^ \\t\\n])',"
-    ]
-  },
   "scripts/lib/override-env.sh": {
     "reason": "CADENCE_POWERSHELL_OK bypass of the PowerShell-tool detector",
     "lines": [

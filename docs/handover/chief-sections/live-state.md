@@ -204,7 +204,7 @@ merged-PR list, or a failed history write, keeps the line). A line whose every
 > not the ruling: read its verbatim file before you act on it.
 >
 > **Words handed in.** Whenever a worker's report arrives, run
-> `bash <kit>/rulings-inbox.sh list --bucket <bucket>`, and
+> `bash <repo>/scripts/handover/rulings-inbox.sh list --bucket <bucket>`, and
 > `rulings-inbox.sh add --words-file <file> --line <one line> --session <id> --bucket <bucket>` for each
 > `Operator rule:` in it, with the id from the report and your own folder as `<bucket>`. No id in the report:
 > `--session unknown`. What waits also stands in full before the `Rulings record report:` of each hand-over. The

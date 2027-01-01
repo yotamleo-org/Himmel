@@ -3,4 +3,4 @@
 minimumReleaseAge = 259200
 
 [test]
-preload = ["./tests/setup.ts"]
+preload = ["../../../scripts/jira/vitest.setup.ts", "../../../scripts/jira/bun-test-preload.ts", "./tests/setup.ts"]

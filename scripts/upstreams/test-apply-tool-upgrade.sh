@@ -335,11 +335,11 @@ PY
 assert_rc 2 "non-string element in upgrade.command rejected" -- env DRIFT_REPO_ROOT="$root" DRIFT_REGISTRY="$root/scripts/upstreams.json" bash "$UPGRADE" success
 rm -rf "$root"
 
-echo "[test-apply-tool-upgrade] the REAL registry: graphify is wrong mode for this script"
+echo "[test-apply-tool-upgrade] the REAL registry: qmd is wrong mode for this script"
 REAL_ROOT=$(cd "$SCRIPT_DIR/.." && cd .. && pwd)
 if [ -f "$REAL_ROOT/scripts/upstreams.json" ]; then
-  out=$(DRIFT_REPO_ROOT="$REAL_ROOT" bash "$UPGRADE" graphify --dry-run 2>&1); rc=$?
-  if [ "$rc" -eq 2 ]; then pass "graphify (mode:base) is rc=2 (wrong kind+mode)"; else fail "graphify — expected rc=2 got $rc: $out"; fi
+  out=$(DRIFT_REPO_ROOT="$REAL_ROOT" bash "$UPGRADE" qmd --dry-run 2>&1); rc=$?
+  if [ "$rc" -eq 2 ]; then pass "qmd (mode:base) is rc=2 (wrong kind+mode)"; else fail "qmd — expected rc=2 got $rc: $out"; fi
 else
   echo "  skip — live registry not found at $REAL_ROOT/scripts/upstreams.json"
 fi

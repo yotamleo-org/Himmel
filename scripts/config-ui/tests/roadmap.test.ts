@@ -1794,7 +1794,7 @@ test("readOwed: the round, the classes and the open operator-critical findings c
 
 test("readOwed: a finding whose restore check is owed puts no operator-critical row on the board; after RESTORE-BREAKS the row is back", async () => {
   const { readOwed } = await import("../board");
-  const SEAL = resolve(import.meta.dir, "../../handover/chief-kit/critic-seal.sh");
+  const SEAL = resolve(import.meta.dir, "../../handover/critic-seal.sh");
   const hex = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
   const quote = "the park rm keeps its simple placement under the park root";
   const finding = "- **r1** (major; operator-critical: reverses-ruling) the spec moves the park rm. That reverses decision 1096 rule 1.";
@@ -1883,7 +1883,8 @@ test("9559 slice 1: the aside says the same thing on every tab, and links the ti
   for (const tab of ["roadmap", "chains", "tidy", "nv"]) {
     const a = asideOf(shell(tab, { v: "v1.1.3" }));
     expect(a).toMatch(/waits? for you, any version/);
-    expect(a).toContain("Morning report");
+    expect(a).toContain("Needs you");
+    expect(a).not.toContain("Morning report");
     expect(a).toContain("refresh");
   }
   expect(asideOf(shell("roadmap", { v: "v1.1.3" }))).toMatch(/^\d+ tickets? waits? for you, any version/);
@@ -2295,4 +2296,10 @@ test("a secret stored after a Roadmap read is masked in the next one, and an edi
   expect(await read()).not.toContain(canary);
   s.put(2, issue(2, "In Progress", "In Progress", ["v1.1.2"], "Orphaned wOrk"));
   expect(await read()).toContain("Orphaned wOrk");
+});
+
+test("Board aside links waiting items to Status Needs you instead of the retired Shift page", () => {
+  const html = renderBoard(read(station()), { version: null, theme: null, v: "all", writes: true }, null);
+  expect(html).toContain('href="#/status?view=needs"');
+  expect(html).not.toContain('href="#/shift"');
 });

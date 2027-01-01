@@ -9,7 +9,7 @@ import { ticketPage } from "../public/status-ticket.js";
 import { readDbFacts } from "../status-db";
 import { buildStatus, ticketMore, type Facts } from "../status-model";
 import type { Src, SrcId } from "../status-types";
-import { wordsOf } from "../status-way";
+import { PULL_STEPS, wordsOf } from "../status-way";
 // @ts-ignore plain ESM
 import { GO_STEPS } from "../../state/reducers.mjs";
 // @ts-ignore the fixture is plain ESM
@@ -58,35 +58,36 @@ const recordPage = (f: Facts, key: string) => {
 };
 const lines = (el: El) => el.cls("w21-ev").map((r) => r.children.slice(1).map((c) => (c as El).textContent).join(" / "));
 
+const pullOpen = (id: string, data: Record<string, unknown>, hours = 1): Event => ["row.open", id, { id, type: "pull", data }, at(hours)];
+
 test("three pull requests at three steps: the sentence names the count, the longest wait and who acts, and the groups are in that order", () => {
-  const el = page(facts(wayEvents(NOW)));
-  expect(sentence(el)).toStartWith("3 pull requests hang. PR #21 has waited longest: 3 days, for the agent or the chief.");
-  expect(groups(el).slice(0, 2)).toEqual([["The agent or the chief has to act: 1", "o/n#21"], ["The chief has to act: 2", "o/n#22", "o/n#12"]]);
-  expect(row(el, 21)).toMatch(/^PROJ-1PR #21Go signedWaiting since \d+ \w+( \d+)?, 3 daysNext: Merge it$/);
-  expect(row(el, 12)).toMatch(/Reviewed by the independent reviewer \(judge\)Waiting since .*, 5 hoursNext: Sign the go$/);
+  const github: Facts["github"] = new Map([
+    [21, { ci: "green", conflict: false, branch: "proj-1-month", title: "Month", bot: false, draft: false, head: OLD, updatedAt: at(72) }],
+    [22, { ci: "green", conflict: false, branch: "proj-7-print", title: "Print", bot: false, draft: false, head: NEW, updatedAt: at(26) }],
+    [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(5) }],
+    [13, { ci: "none", conflict: false, branch: "proj-3-draft", title: "Repeat", bot: false, draft: false, head: OLD }],
+    [14, { ci: "none", conflict: false, branch: "stray", title: "Stray", bot: false, draft: false, head: OLD }],
+  ]);
+  const events: Event[] = [
+    pullOpen("p21", { repo: "o/n", number: 21, ticket: "PROJ-1", head: OLD, step: "Queued to merge", since: at(72), waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "yes", merged_at: "" }),
+    pullOpen("p22", { repo: "o/n", number: 22, ticket: "PROJ-7", head: NEW, step: "On hold", since: at(26), waits_for: "chief", hold_reason: "", checks: "passed", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "On hold", since: at(5), waits_for: "chief", hold_reason: "", checks: "passed", conflict: "no", queued: "no", merged_at: "" }),
+  ];
+  const el = page(facts(events, undefined, { github }));
+  expect(sentence(el)).toStartWith("3 pull requests hang. PR #21 has waited longest: 3 days, for the merge program.");
+  expect(groups(el).slice(0, 2)).toEqual([["The merge program has to act: 1", "o/n#21"], ["The chief has to act: 2", "o/n#22", "o/n#12"]]);
+  expect(row(el, 21)).toMatch(/^PROJ-1PR #21Queued to mergeWaiting since \d+ \w+( \d+)?, 3 daysNext: Wait for its turn to merge$/);
+  expect(row(el, 12)).toMatch(/On holdWaiting since .*, 5 hoursNext: Lift the hold or decide next step$/);
   expect(first(el).textContent).not.toMatch(/[0-9a-f]{12}|\/|not urgent/i);
 });
 
-test("a merge recorded for an older head does not hide the pull request that got a new one", () => {
-  const el = page(facts([seen(12, "proj-2-review", OLD, 9), step("PROJ-2", 12, OLD, "manual-merge", 8), seen(12, "proj-2-review", NEW, 4), step("PROJ-2", 12, NEW, "judge", 3)]));
-  expect(row(el, 12)).toContain("Reviewed by the independent reviewer (judge)");
-});
-
-test("a step of an older head has to be repeated and waits since the new head came, and the same step at the present head counts", () => {
-  const old = row(page(facts([seen(12, "proj-2-review", OLD, 9), step("PROJ-2", 12, OLD, "go-signed", 8), seen(12, "proj-2-review", NEW, 4)])), 12);
-  expect(old).toContain("Go signed, but for an older commit: this step has to be repeated");
-  expect(old).toMatch(/, 4 hoursNext: Sign the go again$/);
-  const present = row(page(facts([seen(12, "proj-2-review", NEW, 9), step("PROJ-2", 12, NEW, "go-signed", 8)])), 12);
-  expect(present).toMatch(/PR #12Go signedWaiting since .*, 8 hoursNext: Merge it$/);
-});
-
-test("a step at the present head stands beside older ones, and the furthest of them is the one shown", () => {
-  const f = facts([seen(12, "proj-2-review", OLD, 9), step("PROJ-2", 12, OLD, "go-signed", 8), seen(12, "proj-2-review", NEW, 4), step("PROJ-2", 12, NEW, "checklist", 3), step("PROJ-2", 12, NEW, "ready", 2)]);
-  expect(row(page(f), 12)).toMatch(/PR #12Final checklist doneWaiting since .*, 3 hoursNext: Decide on the go$/);
-});
-
 test("a pull request without a step is counted apart, and without any step the page does not say that nothing hangs", () => {
-  const some = page(facts(wayEvents(NOW)));
+  const github: Facts["github"] = new Map([
+    [12, { ci: "red", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, ciSince: at(2), updatedAt: at(2) }],
+    [13, { ci: "none", conflict: false, branch: "proj-3-draft", title: "Repeat", bot: false, draft: false }],
+    [14, { ci: "none", conflict: false, branch: "stray", title: "Stray", bot: false, draft: false }],
+  ]);
+  const some = page(facts([], undefined, { github }));
   expect(sentence(some)).toEndWith(" 2 more have no step recorded yet, so this page cannot say whether they hang.");
   expect(groups(some).at(-1)).toEqual(["No step recorded yet: 2", "o/n#13", "o/n#14"]);
   const none = page(facts([]));
@@ -94,29 +95,19 @@ test("a pull request without a step is counted apart, and without any step the p
   expect(row(none, 14)).toBe("No ticketPR #14No step recorded yet");
 });
 
-test("a merge that is recorded no longer hangs, and a step of another ticket's pull request with the same number is not taken", () => {
-  const f = facts([step("PROJ-2", 12, HEAD, "go-signed", 8), step("PROJ-2", 12, HEAD, "merged", 1), step("PROJ-77", 13, OLD, "go-signed", 8)]);
-  expect(sentence(page(f))).toBe("No step is recorded yet for 2 open pull requests, so this page cannot say whether they hang. 1 pull request is recorded as merged and still listed as open.");
-});
-
 test("a pull request seen on GitHub before the next database feed has no recorded step", () => {
   const github: Facts["github"] = new Map([[99, { ci: "none", conflict: false, branch: "new", title: "New work", bot: false, draft: false }]]);
   expect(groups(page(facts([], undefined, { github })))).toEqual([["No step recorded yet: 1", "o/n#99"]]);
-});
-
-test("a present head that is not recorded is said in the row", () => {
-  expect(row(page(facts([step("PROJ-3", 13, OLD, "judge", 2)])), 13)).toContain("The present commit of this pull request is not recorded, so the step may have to be repeated.");
 });
 
 test("a database that is missing, switched off or unreadable is named, and the rest of the page stays", () => {
   const none = page(facts([], undefined, { db: null }, { state: "absent", reason: "there is no state database on this machine yet" }));
   expect(first(none).textContent).toBe("This page cannot say which pull requests hang. The state database is not there: there is no state database on this machine yet.");
   expect(none.cls("w21-fbox")).toHaveLength(1);
-  const off = page(facts(wayEvents(NOW), undefined, {}, { state: "disabled", reason: "the state database is switched off, so this is the last recorded data" }));
+  const off = page(facts([], undefined, {}, { state: "disabled", reason: "the state database is switched off, so this is the last recorded data" }));
   expect(first(off).textContent).toContain("The state database is switched off");
-  const bad = page(facts(wayEvents(NOW), undefined, {}, { state: "error", reason: "file is not a database" }));
+  const bad = page(facts([], undefined, {}, { state: "error", reason: "file is not a database" }));
   expect(first(bad).textContent).toContain("The state database could not be read: file is not a database. This is the last good read.");
-  expect(groups(bad)).toHaveLength(3);
 });
 
 test("a group of more than five shows the rest on request", () => {
@@ -128,29 +119,12 @@ test("a group of more than five shows the rest on request", () => {
   expect(groups(page(f, went[0]))[0]).toHaveLength(11);
 });
 
-test("a step of an unlinked pull request stays found after new commits", () => {
-  const el = page(facts([seen(30, "stray", OLD, 9), step("PROJ-9", 30, OLD, "go-signed", 8), seen(30, "stray", NEW, 4)]));
-  expect(row(el, 30)).toContain("Go signed, but for an older commit: this step has to be repeated");
-});
-
-test("a pull request without a recorded commit is not told to merge", () => {
-  const text = row(page(facts([step("PROJ-3", 13, OLD, "go-signed", 2)])), 13);
-  expect(text).toContain("Next: Check which commit is the present one");
-  expect(text).not.toContain("Merge it");
-});
-
 test("where another repository has the same number, a step of the shared ticket is not taken", () => {
   const twin: Event = ["pr.seen", "o/other#12", { repo: "o/other", number: 12, branch: "proj-2-twin", author: "human", is_draft: 0, is_fork: 0, created_at: at(100), head: OLD }, at(9)];
   const f = facts([seen(12, "proj-2-review", NEW, 9), twin, step("PROJ-2", 12, OLD, "go-signed", 8)], "o/n#12");
   const rows = first(page(f)).find((e) => e.dataset.way === "o/n#12").map((e) => e.textContent);
   expect(rows.join("")).not.toContain("Go signed");
   expect(lines(recordPage(f, "o/n#12")).join("|")).not.toContain("Go signed");
-});
-
-test("a recorded merge without a recorded commit keeps the pull request in the list", () => {
-  const el = page(facts([step("PROJ-3", 13, OLD, "merged", 1)]));
-  expect(row(el, 13)).toContain("Next: Check which commit is the present one");
-  expect(sentence(el)).not.toContain("recorded as merged");
 });
 
 const other = (hours: number): Event => ["pr.seen", "o/other#12", { repo: "o/other", number: 12, branch: "proj-9-twin", author: "human", is_draft: 0, is_fork: 0, created_at: at(100), head: NEW }, at(hours)];
@@ -186,11 +160,6 @@ test("a pull request without a ticket has a record of its own, and an unknown on
   expect(ticketMore(facts([], "o/n#99"), "o/n#99")).toBeNull();
 });
 
-test("a step recorded for a pull request the database does not list yet is shown", () => {
-  const github: Facts["github"] = new Map([[99, { ci: "none", conflict: false, branch: "proj-2-new", title: "New work", bot: false, draft: false }]]);
-  expect(row(page(facts([step("PROJ-2", 99, OLD, "go-signed", 2)], undefined, { github })), 99)).toContain("Go signed");
-});
-
 test("a record over the limit says that it is cut, and one at the limit does not", () => {
   const many = (n: number) => recordPage(facts(Array.from({ length: n }, (_, i): Event => ["ticket.record", "PROJ-7", { key: "PROJ-7", state: i % 2 ? "live" : "idle", record_present: 1 }, at(200 - i)]), "PROJ-7"), "PROJ-7");
   const over = many(50), full = many(49);
@@ -200,31 +169,200 @@ test("a record over the limit says that it is cut, and one at the limit does not
   expect(full.textContent).not.toContain("Older ones");
 });
 
-test("every merge step that the state database accepts counts, and one without words shows its plain name and is no merge", () => {
-  for (const name of GO_STEPS) {
-    const el = page(facts([step("PROJ-2", 12, HEAD, name, 2)]));
-    if (wordsOf(name).next) expect(row(el, 12)).toContain(wordsOf(name).said);
-    else expect(sentence(el)).toContain("1 pull request is recorded as merged");
+test("every pull step renders through the way view and legacy merge steps keep words for the record", () => {
+  for (const name of PULL_STEPS) {
+    const github: Facts["github"] = new Map([[12, { ci: "none", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: name === "Draft", head: HEAD, updatedAt: at(1) }]]);
+    const el = page(facts([pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: name, since: at(1), waits_for: "", hold_reason: "", checks: "none", conflict: "no", queued: name === "Queued to merge" ? "yes" : "no", merged_at: name === "Merged" ? at(1) : "" })], undefined, { github }));
+    if (name === "Merged") expect(sentence(el)).toContain("1 pull request is recorded as merged");
+    else expect(row(el, 12)).toContain(name);
   }
+  for (const name of GO_STEPS) expect(typeof wordsOf(name).said).toBe("string");
   expect(GO_STEPS.filter((name: string) => !wordsOf(name).next)).toEqual(["manual-merge", "merged"]);
   expect(wordsOf("made-up-step")).toMatchObject({ said: "Made up step", next: ["the chief", "Check what comes next"] });
 });
 
-test("the last result of the checks counts, and a problem they found takes back the steps before it", () => {
-  const said = (...names: string[]) => row(page(facts(names.map((name, i) => step("PROJ-2", 12, HEAD, name, 9 - i)))), 12);
-  expect(said("reviewed", "checks-refused", "checks-passed")).toMatch(/Checks passedWaiting since .*Next: Report ready$/);
-  expect(said("checks-passed", "checks-refused")).toMatch(/Checks found a problemWaiting since .*Next: Fix it and run the checks again$/);
-  expect(said("checks-passed", "recorded")).toMatch(/Recording of the change publishedWaiting since .*Next: Finish the checks and report ready$/);
-  expect(said("ready", "checks-passed", "recorded")).toContain("Agent ready to merge");
-  expect(said("ready", "go-signed", "checks-refused")).toContain("Checks found a problem");
-  expect(said("ready", "go-signed", "checks-refused", "checks-passed")).toMatch(/Checks passedWaiting since .*Next: Report ready$/);
-  expect(said("checks-refused", "ready")).toContain("Agent ready to merge");
+test("an active queue hold overrides Checks passed without a pull row, unless a same-head worker record reports failing CI", () => {
+  const github: Facts["github"] = new Map([
+    [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
+  ]);
+  const events: Event[] = [
+    ["queue.doc", "hold.md", { doc: "hold.md", repo: "o/n", state: "active" }, at(6)],
+    ["queue.held", "hold.md", { doc: "hold.md", name: "12" }, at(5)],
+  ];
+  const heldModel = buildStatus(facts(events, undefined, { github }), null, NOW.getTime()).model;
+  expect(heldModel.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "checks/parked", pullStep: "On hold", since: at(5) });
+  expect(heldModel.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 12)).toMatchObject({ said: "On hold", since: at(5) });
+  const el = page(facts(events, undefined, { github }));
+  expect(row(el, 12)).toContain("On hold");
+  expect(row(el, 12)).toContain("5 hours");
+  expect(row(el, 12)).not.toContain("Checks passed");
+  expect(groups(el).map(([label]) => label)).toContain("The chief has to act: 1");
+  const ghError = Object.fromEntries(IDS.map((id) => [id, { state: id === "github" ? "error" : "ok", stale: false, ...(id === "github" ? { reason: "offline" } : {}) }])) as Record<SrcId, Src>;
+  const failing = page(facts(events, undefined, { github: null, sources: ghError, workers: { "PROJ-2": [{ pr: 12, head: HEAD, ci: "red" }] } }));
+  expect(row(failing, 12)).toContain("A check failed");
+  expect(row(failing, 12)).not.toContain("On hold");
+  expect(groups(failing).map(([label]) => label)).toContain("The assigned agent has to act: 1");
+  expect(groups(failing).map(([label]) => label)).not.toContain("The chief has to act: 1");
+  const draftGreen = page(facts([["pr.seen", "o/n#13", { repo: "o/n", number: 13, branch: "proj-3-draft", author: "human", is_draft: 1, is_fork: 0, created_at: at(100), head: HEAD }, at(2)]], undefined, { github: null, sources: ghError, workers: { "PROJ-3": [{ pr: 13, head: HEAD, ci: "green" }] } }));
+  expect(row(draftGreen, 13)).toContain("Draft");
+  expect(row(draftGreen, 13)).not.toContain("Checks passed");
+  expect(groups(draftGreen).map(([label]) => label)).toContain("The assigned agent has to act: 1");
+  const liveDrafts: Facts["github"] = new Map([
+    [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: true, head: HEAD, updatedAt: at(1) }],
+    [13, { ci: "red", conflict: false, branch: "proj-3-draft", title: "Repeat", bot: false, draft: true, head: HEAD, updatedAt: at(1) }],
+  ]);
+  const liveDraftEl = page(facts(events, undefined, { github: liveDrafts }));
+  expect(row(liveDraftEl, 12)).toContain("On hold");
+  expect(row(liveDraftEl, 12)).not.toContain("Draft");
+  expect(row(liveDraftEl, 13)).toContain("A check failed");
+  expect(row(liveDraftEl, 13)).not.toContain("Draft");
 });
 
-test("a step from before the pull request counts for it at the same commit, and the ticket's record gives it no pull request number", () => {
-  const events = [step("PROJ-2", 0, HEAD, "reviewed", 3), step("PROJ-3", 0, OLD, "reviewed", 3), step("PROJ-7", 0, OLD, "checks-refused", 2)];
-  const el = page(facts(events));
-  expect(row(el, 12)).toMatch(/PR #12Changes reviewedWaiting since .*Next: Run the checks$/);
-  expect(row(el, 13)).toContain("No step recorded yet");
+test("a pre-PR event still renders in the ticket's record without a pull request number", () => {
+  const events = [step("PROJ-7", 0, OLD, "checks-refused", 2)];
   expect(lines(recordPage(facts(events, "PROJ-7"), "PROJ-7"))).toContain("Before the pull request: Checks found a problem / by: not recorded");
+});
+
+test("GitHub facts give the step without any pr.go_step event, using the exact step words", () => {
+  const github: Facts["github"] = new Map([
+    [12, { ci: "running", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, ciSince: at(2), updatedAt: at(2) }],
+    [13, { ci: "none", conflict: false, branch: "proj-3-draft", title: "Repeat", bot: false, draft: true, head: OLD, updatedAt: at(4) }],
+    [14, { ci: "red", conflict: false, branch: "proj-4-fix", title: "Fix", bot: false, draft: false, head: NEW, ciSince: at(3), updatedAt: at(3) }],
+    [15, { ci: "green", conflict: true, branch: "proj-5-clash", title: "Clash", bot: false, draft: false, head: HEAD, updatedAt: at(5) }],
+    [16, { ci: "green", conflict: false, branch: "proj-6-pass", title: "Pass", bot: false, draft: false, head: HEAD, ciSince: at(1), updatedAt: at(1) }],
+    [17, { ci: "green", conflict: false, branch: "proj-7-done", title: "Done", bot: false, draft: false, head: HEAD, merged: true, updatedAt: at(1) }],
+  ]);
+  const el = page(facts([], undefined, { github }));
+  expect(row(el, 12)).toContain("Checks running");
+  expect(row(el, 13)).toContain("Draft");
+  expect(row(el, 14)).toContain("A check failed");
+  expect(row(el, 15)).toContain("Clashes with main");
+  expect(row(el, 16)).toContain("Checks passed");
+  expect(sentence(el)).toContain("1 pull request is recorded as merged and still listed as open.");
+  expect(groups(el).some(([label]) => label.startsWith("No step recorded yet"))).toBe(false);
+});
+
+test("pull rows supply Queued to merge, On hold and Waiting for you only for the present head, and fall back to GitHub when stale", () => {
+  const github: Facts["github"] = new Map([
+    [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
+    [13, { ci: "green", conflict: false, branch: "proj-3-draft", title: "Repeat", bot: false, draft: false, head: HEAD, updatedAt: at(2) }],
+    [14, { ci: "green", conflict: false, branch: "proj-4-text", title: "Text", bot: false, draft: false, head: HEAD, updatedAt: at(3) }],
+    [15, { ci: "red", conflict: false, branch: "proj-5-stale", title: "Stale", bot: false, draft: false, head: NEW, ciSince: at(1), updatedAt: at(1) }],
+  ]);
+  const events: Event[] = [
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Queued to merge", since: at(1), waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "yes", merged_at: "" }),
+    pullOpen("p13", { repo: "o/n", number: 13, ticket: "PROJ-3", head: HEAD, step: "On hold", since: at(2), waits_for: "chief", hold_reason: "Waiting for release window", checks: "passed", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p14", { repo: "o/n", number: 14, ticket: "PROJ-4", head: HEAD, step: "Waiting for you", since: at(3), waits_for: "you", hold_reason: "Needs operator approval", checks: "passed", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p15", { repo: "o/n", number: 15, ticket: "PROJ-5", head: OLD, step: "Queued to merge", since: at(4), waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "yes", merged_at: "" }),
+  ];
+  const el = page(facts(events, undefined, { github }));
+  expect(row(el, 12)).toContain("Queued to merge");
+  expect(row(el, 13)).toContain("On hold");
+  expect(row(el, 13)).toContain("Waiting for release window");
+  expect(row(el, 14)).toContain("Waiting for you");
+  expect(row(el, 14)).toContain("Needs operator approval");
+  expect(row(el, 15)).toContain("A check failed");
+  expect(row(el, 15)).not.toContain("Queued to merge");
+  expect(groups(el).map(([label]) => label)).toContain("You have to act: 1");
+  expect(groups(el).map(([label]) => label)).toContain("The merge program has to act: 1");
+});
+
+test("GitHub step without a timestamp renders without NaN", () => {
+  const github: Facts["github"] = new Map([
+    [12, { ci: "red", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD }],
+  ]);
+  const el = page(facts([], undefined, { github }));
+  expect(first(el).textContent).not.toContain("NaN");
+  expect(row(el, 12)).toContain("A check failed");
+  expect(row(el, 12)).toContain("Next: Fix the failing checks and push");
+});
+
+test("old pr.go_step events do not override GitHub Checks passed, a lagging db head does not block a fresh pull row, and hold_reason is redacted and path-filtered", () => {
+  const github: Facts["github"] = new Map([
+    [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: NEW, ciSince: at(1), updatedAt: at(1) }],
+    [13, { ci: "green", conflict: false, branch: "proj-3-draft", title: "Repeat", bot: false, draft: false, head: NEW, updatedAt: at(1) }],
+  ]);
+  const events: Event[] = [
+    seen(12, "proj-2-review", OLD, 5),
+    step("PROJ-2", 12, OLD, "go-signed", 4),
+    seen(13, "proj-3-draft", OLD, 5),
+    pullOpen("p13", { repo: "o/n", number: 13, ticket: "PROJ-3", head: NEW, step: "On hold", since: at(1), waits_for: "chief", hold_reason: "Check /srv/notes/plan.md with s3cr3t-token", checks: "passed", conflict: "no", queued: "no", merged_at: "" }),
+  ];
+  const f = facts(events, undefined, { github, plain: (s) => s.replaceAll("s3cr3t-token", "***").replace(/\/srv\/\S+/g, "(file)") });
+  const el = page(f);
+  expect(row(el, 12)).toContain("Checks passed");
+  expect(row(el, 12)).not.toContain("older commit");
+  expect(row(el, 13)).toContain("On hold");
+  expect(row(el, 13)).toContain("Check (file) with ***");
+  expect(row(el, 13)).not.toContain("/srv/notes");
+  expect(row(el, 13)).not.toContain("s3cr3t-token");
+});
+
+test("a fresh GitHub failure, conflict, pass or merge overrides a saved Checks running row on the same commit", () => {
+  const github: Facts["github"] = new Map([
+    [12, { ci: "red", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, ciSince: at(1), updatedAt: at(1) }],
+    [13, { ci: "running", conflict: true, branch: "proj-3-draft", title: "Repeat", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
+    [14, { ci: "green", conflict: false, branch: "proj-4-pass", title: "Pass", bot: false, draft: false, head: HEAD, ciSince: at(1), updatedAt: at(1) }],
+    [15, { ci: "green", conflict: false, branch: "proj-5-done", title: "Done", bot: false, draft: false, head: HEAD, merged: true, updatedAt: at(1) }],
+    [16, { ci: "red", conflict: false, branch: "proj-6-q", title: "Queued fail", bot: false, draft: false, head: HEAD, ciSince: at(1), updatedAt: at(1) }],
+  ]);
+  const events: Event[] = [
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Checks running", since: at(3), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p13", { repo: "o/n", number: 13, ticket: "PROJ-3", head: HEAD, step: "Checks running", since: at(3), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p14", { repo: "o/n", number: 14, ticket: "PROJ-4", head: HEAD, step: "Checks running", since: at(3), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p15", { repo: "o/n", number: 15, ticket: "PROJ-5", head: HEAD, step: "Checks running", since: at(3), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p16", { repo: "o/n", number: 16, ticket: "PROJ-6", head: HEAD, step: "Queued to merge", since: at(3), waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "yes", merged_at: "" }),
+  ];
+  const el = page(facts(events, undefined, { github }));
+  expect(row(el, 12)).toContain("A check failed");
+  expect(row(el, 12)).not.toContain("Checks running");
+  expect(row(el, 13)).toContain("Clashes with main");
+  expect(row(el, 14)).toContain("Checks passed");
+  expect(row(el, 14)).not.toContain("Checks running");
+  expect(sentence(el)).toContain("1 pull request is recorded as merged and still listed as open.");
+  expect(row(el, 16)).toContain("A check failed");
+  expect(row(el, 16)).toContain("Also queued to merge");
+});
+
+test("stale cached GitHub errors, offline worker CI, ready-for-review Draft clearing, and agreeing check timestamps follow precedence", () => {
+  const ghError = Object.fromEntries(IDS.map((id) => [id, { state: id === "github" ? "error" : "ok", stale: false, ...(id === "github" ? { reason: "offline" } : {}) }])) as Record<SrcId, Src>;
+  const cachedGh: Facts["github"] = new Map([
+    [12, { ci: "red", conflict: true, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(2) }],
+  ]);
+  const clearedRow = page(facts([
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Checks passed", since: at(1), waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "no", merged_at: "" }),
+  ], undefined, { github: cachedGh, sources: ghError }));
+  expect(row(clearedRow, 12)).toContain("Checks passed");
+  expect(row(clearedRow, 12)).not.toContain("Clashes with main");
+
+  const offlineHeld = page(facts([
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "On hold", since: at(2), waits_for: "chief", hold_reason: "Paused", checks: "none", conflict: "no", queued: "no", merged_at: "" }),
+  ], undefined, { github: null, sources: ghError, workers: { "PROJ-2": [{ pr: 12, head: HEAD, ci: "red" }] } }));
+  expect(row(offlineHeld, 12)).toContain("On hold");
+  expect(groups(offlineHeld).map(([label]) => label)).toContain("The chief has to act: 1");
+
+  const readyGh: Facts["github"] = new Map([
+    [12, { ci: "none", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
+    [13, { ci: "running", conflict: false, branch: "proj-3-draft", title: "Repeat", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
+  ]);
+  const readyAndWait = page(facts([
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Draft", since: at(5), waits_for: "agent", hold_reason: "", checks: "none", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p13", { repo: "o/n", number: 13, ticket: "PROJ-3", head: HEAD, step: "Checks running", since: at(6), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+  ], undefined, { github: readyGh }));
+  expect(row(readyAndWait, 12)).toContain("No step recorded yet");
+  expect(row(readyAndWait, 12)).not.toContain("Draft");
+  expect(row(readyAndWait, 13)).toMatch(/Checks runningWaiting since .*, 6 hours/);
+});
+
+test("a later update to a pull row for an older head does not displace the current head row", () => {
+  const github: Facts["github"] = new Map([
+    [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: NEW, updatedAt: at(1) }],
+  ]);
+  const events: Event[] = [
+    pullOpen("p12-new", { repo: "o/n", number: 12, ticket: "PROJ-2", head: NEW, step: "Queued to merge", since: at(2), waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "yes", merged_at: "" }, 2),
+    pullOpen("p12-old", { repo: "o/n", number: 12, ticket: "PROJ-2", head: OLD, step: "On hold", since: at(1), waits_for: "chief", hold_reason: "stale", checks: "passed", conflict: "no", queued: "no", merged_at: "" }, 1),
+  ];
+  const el = page(facts(events, undefined, { github }));
+  expect(row(el, 12)).toContain("Queued to merge");
+  expect(row(el, 12)).not.toContain("Checks passed");
 });

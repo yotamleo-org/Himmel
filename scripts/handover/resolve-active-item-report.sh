@@ -1,20 +1,35 @@
 #!/usr/bin/env bash
-# scripts/handover/resolve-active-item-report.sh — /pr-check steps 4.6/4.7's
-# best-effort item-dir resolution, moved out of an inline shell fence
-# guard-pr-check-literal.sh's tokenizer reads a `case`
-# statement's bare `*` default arm as an unresolved scripts/handover/ writer
-# operand whenever the same simple command also invokes a scripts/handover/
-# script, denying pr-check.md's own step 4.6/4.7 fence outright. Wrapping the
-# rc branching in a script — the same move as for the
-# reviewer-notes/bugs writers — keeps the runbook down to one plain
-# `bash "<path>" --branch '<branch>'` call the guard never needs to parse a
-# case out of.
-#
-# Exit: always 0 (best-effort — steps 4.6/4.7 never block the gate, matching
-# resolve-active-item.sh's own graceful-skip contract).
-# stdout: the item dir on a match (rc 0), or an explicit skip line (rc 3).
-# stderr: a distinguishable error line on any other rc.
+# scripts/handover/resolve-active-item-report.sh — best-effort wrapper around resolve-active-item.sh for /pr-check steps 4.6 and 4.7.
+# Exit: 0 best-effort run (prints item dir or skip line to stdout, error to stderr); 2 help.
 set -uo pipefail
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+resolve-active-item-report.sh — best-effort wrapper around resolve-active-item.sh for /pr-check steps 4.6 and 4.7.
+
+Usage:
+  resolve-active-item-report.sh [--branch <name>]
+  resolve-active-item-report.sh -h | --help
+
+Options:
+  --branch <name>  Branch name passed to resolve-active-item.sh (default: empty,
+                   so resolve-active-item.sh uses the current repository branch).
+  -h, --help       Show this help and exit 2 (nonzero so callers capturing
+                   stdout never treat help text as a resolved item directory).
+
+Behavior:
+  Runs resolve-active-item.sh and never blocks the gate: prints the matched
+  item directory on stdout (when inner rc is 0), prints a skip notice on stdout
+  (when inner rc is 3), or prints an error line on stderr (on any other inner
+  rc). Unknown arguments warn on stderr and are ignored.
+
+Exit codes:
+  0  Best-effort run completed.
+  2  Help printed (-h / --help).
+EOF
+    exit 2 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 branch=""
