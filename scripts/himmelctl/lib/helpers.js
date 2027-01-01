@@ -11,7 +11,10 @@ function which(tool, env) {
   for (const dir of dirs) {
     if (!dir) continue;
     try {
-      if (fs.existsSync(path.join(dir, tool))) return path.join(dir, tool);
+      const file = path.join(dir, tool);
+      if (!fs.statSync(file).isFile()) continue;
+      fs.accessSync(file, fs.constants.X_OK);
+      return file;
     } catch (_e) { }
   }
   return null;

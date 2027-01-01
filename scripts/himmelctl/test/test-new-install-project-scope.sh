@@ -129,7 +129,8 @@ rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" HOME="$work/onlycodex" CLA
 [ "$rc" -eq 0 ] && [ -d "$work/codexvault" ] || fail "a second brain with codex only: want 0 and a vault, got $rc: $out"
 [ ! -e "$work/onlycodex/.claude/settings.json" ] || fail "a second brain with codex only made ~/.claude/settings.json"
 printf '{"left":"over"}\n' >"$work/onlycodex/.claude.json"
-rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" install --scope project --without-search) || rc=$?
+mkdir -p "$work/brokenclaude"; : >"$work/brokenclaude/claude"
+rc=0; out=$(PATH="$work/brokenclaude:$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" install --scope project --without-search) || rc=$?
 [ "$rc" -eq 0 ] && [ "$(cat "$work/onlycodex/.claude.json")" = '{"left":"over"}' ] || fail "an install without claude changed a leftover ~/.claude.json (rc=$rc): $(cat "$work/onlycodex/.claude.json")"
 echo "ok: a second brain and a leftover ~/.claude.json stay without Claude Code's files too"
 
