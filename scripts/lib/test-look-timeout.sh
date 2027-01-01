@@ -32,6 +32,10 @@ trap '' TERM
 echo $$ > "$1"
 while :; do sleep 1; done
 SHEOF
+cat > "$t/asks.sh" <<'SHEOF'
+trap 'cp "$1" "$2"; : > "$1"; exit 0' TERM
+while :; do sleep 0.2; done
+SHEOF
 cat > "$t/killed.sh" <<'SHEOF'
 kill -KILL $$
 SHEOF
@@ -42,11 +46,12 @@ while :; do sleep 1; done
 SHEOF
 
 alive() { if kill -0 "$(cat "$1")" 2>/dev/null; then echo yes; else echo no; fi; }
-look slow 03 60 bash "$t/slow.sh" &
-look hung 3 60 bash "$t/hung.sh" &
+look slow 3 60 bash "$t/slow.sh" &
+look hung 08 60 bash "$t/hung.sh" &
 look spin 3 60 bash "$t/spin.sh" &
 look endless 3 6 bash "$t/endless.sh" &
 look deaf 3 60 bash "$t/deaf.sh" "$t/deaf.pid" &
+look asks 3 60 bash "$t/asks.sh" "$t/asks.look" "$t/seen" &
 look killed 20 60 bash "$t/killed.sh" &
 printf 'typed\n' | look input 20 60 cat &
 bash "$HERE/look-timeout.sh" --name term --log "$t/none" --report "$t/term.look" --limit 40 --most 60 --grace 1 -- \
@@ -69,6 +74,8 @@ check "a command that writes without end is stopped" "$(cat "$t/endless.code")" 
 says "at the most it may take" '^\[LOOK\] endless after [67]s .*the run has no time left, stopping it' endless
 check "a command that ignores TERM is stopped" "$(cat "$t/deaf.code")" 124
 check "and is gone" "$(alive "$t/deaf.pid")" no
+check "what was seen is written before the stop reaches the command" "$(grep -c 'no sign of progress, stopping it' "$t/seen")" 1
+check "a command that ends with 0 on the stop still counts as stopped" "$(cat "$t/asks.code")" 124
 check "a killed command gives its own code" "$(cat "$t/killed.code")" 137
 check "the input reaches the command" "$(cat "$t/input.log")" typed
 bash "$HERE/look-timeout.sh" --name x --log "$t/a" --report "$t/a" --limit 1 --most 1 --grace 0 -- true 2>/dev/null

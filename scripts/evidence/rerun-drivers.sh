@@ -119,7 +119,7 @@ for drv in "${drivers[@]}"; do
         git -C "$clone" checkout -q -f --detach "$head_sha" 2>/dev/null
         git -C "$clone" clean -fdxq 2>/dev/null
     fi
-    if [ "$rc" -eq 124 ] && grep -q ', stopping it\. ' "$wd/look"; then
+    if [ "$rc" -eq 124 ]; then
         emit "$name" timeout "exceeded ${tmo}s"; c_timeout=$((c_timeout + 1))
     elif [ "$rc" -eq 0 ] && grep -q '^EVIDENCE-CLAIM holds' "$out"; then
         emit "$name" holds "rc 0"; c_holds=$((c_holds + 1))

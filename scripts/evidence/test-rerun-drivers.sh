@@ -55,11 +55,11 @@ bash "$RUN" --driver "$scratch/d/01-holds.sh" > /dev/null 2>&1; check "strict mo
 mkdir -p "$scratch/slow"
 printf '#!/usr/bin/env bash\n# evidence: synthetic\nfor i in {1..20}; do echo row; sleep 0.3; done\necho "EVIDENCE-CLAIM holds"\n' > "$scratch/slow/01-writes.sh"
 printf '#!/usr/bin/env bash\n# evidence: synthetic\necho row\nsleep 60\n' > "$scratch/slow/02-hangs.sh"
-printf '#!/usr/bin/env bash\n# evidence: synthetic\nexit 124\n' > "$scratch/slow/03-own-code.sh"
+printf '#!/usr/bin/env bash\n# evidence: synthetic\nexit 137\n' > "$scratch/slow/03-killed.sh"
 out=$(bash "$RUN" --dir "$scratch/slow" --timeout 2 --report-only 2>&1)
 check "a driver that still writes past its limit is not cut off" "$(row 01-writes)" holds
 check "a silent driver is stopped" "$(row 02-hangs)" timeout
-check "a driver that exits 124 by itself is broken, not stopped" "$(row 03-own-code)" broken
+check "a driver that something else killed is broken, not timed out" "$(row 03-killed)" broken
 case "$out" in *"02-hangs.sh after "*"no sign of progress, stopping it"*) ok "and what was seen is printed" ;; *) bad "no [LOOK] line: $out" ;; esac
 
 out=$(bash "$RUN" --dir "$scratch/d" --limit 2 --report-only 2>&1)

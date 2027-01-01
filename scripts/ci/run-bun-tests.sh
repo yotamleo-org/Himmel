@@ -162,7 +162,7 @@ run_bucket() {
   else
     cat "$logs/$i.$a.look" >> "$logs/$i.$a.log"
   fi
-  if [ "$rc" -eq 124 ] && grep -q ', stopping it\. ' "$logs/$i.$a.look"; then
+  if [ "$rc" -eq 124 ]; then
     file="none (no test had started)"
     [ ! -s "$logs/$i.$a.file" ] || file=$(<"$logs/$i.$a.file")
     said="[TIMEOUT] $suite — attempt $a: a bun process reached the $lim s limit and was stopped; last test file started: ${file#"$PWD"/}"

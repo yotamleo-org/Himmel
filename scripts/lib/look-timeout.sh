@@ -37,7 +37,9 @@ set -m
 pid=$!
 (
     proc_tree_watch "$name" "$pid" "$log" '' "$limit" "$most" > "$report"
+    trap '' TERM
     proc_tree_terminate "$pid" "$grace"
+    exit 4
 ) &
 watch=$!
 set +m
@@ -45,10 +47,7 @@ trap 'trap "" TERM INT HUP; kill -TERM -"$watch" 2>/dev/null; proc_tree_terminat
 
 wait "$pid" 2>/dev/null
 rc=$?
-if grep -q ', stopping it\. Its processes:$' "$report"; then
-    wait "$watch" 2>/dev/null
-    exit 124
-fi
 kill -TERM -"$watch" 2>/dev/null
 wait "$watch" 2>/dev/null
+[ "$?" -ne 4 ] || rc=124
 exit "$rc"
