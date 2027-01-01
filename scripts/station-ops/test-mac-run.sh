@@ -13,7 +13,6 @@ export HIMMEL_MAC_RUN_DIR="$W/state"
 unset HIMMEL_MAC_RUN HIMMEL_MAC_RUN_CALLER
 export HIMMEL_MAC_RUN_STEP_S=0.1
 mkdir -p "$W/state" "$W/sys"
-# what the Mac says about itself: the share of its processors that does nothing, and its memory
 cat > "$W/sys/top" <<'SH'
 #!/bin/sh
 echo "CPU usage: 1.0% user, 0.0% sys, 99.0% idle"
@@ -46,7 +45,6 @@ until_true() {
 }
 mr() { python3 -I "$HERE/mac-run.py" "$@"; }
 waits() { grep -q "^waits .* $1 " <<< "$(mr --list)"; }
-# the folder a run is named after: the first work folder in its path, which is another one when this test itself runs in such a folder
 folder() { grep -oE "/(inner_tmp|himmel_tmp)(\.noindex)?/[^/]+" <<< "$1/" | head -n 1 | sed "s#.*/##"; }
 gone() { ! kill -0 "$1" 2>/dev/null; }
 # shellcheck disable=SC2016 # expanded by the child
@@ -133,7 +131,6 @@ os.getloadavg, os.cpu_count = (lambda: (1.0, load, 1.0)), (lambda: 12)
 sys.argv = [sys.argv[1], "--load"]
 runpy.run_path(sys.argv[0], run_name="__main__")' "$HERE/mac-run.py" "$1"; }
 check "twice the processors gives no line" "$(load 24)" ""
-# what ps and lsof add: a busy and an idle folder outside the line, and one that belongs to the run with a place
 mkdir -p "$W/bin"
 cat > "$W/bin/ps" <<'SH'
 #!/bin/sh

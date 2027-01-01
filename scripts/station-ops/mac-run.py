@@ -28,10 +28,10 @@ import time
 STATE = os.environ.get("HIMMEL_MAC_RUN_DIR") or os.path.expanduser("~/.himmel/state/mac-run")
 LINE = os.path.join(STATE, "line")
 STEP_S = float(os.environ.get("HIMMEL_MAC_RUN_STEP_S", 5))
-MINUTE, SETTLED = 12, 2  # looks: how far back, and how many after the last start before the next one
+LOOKS_BACK, LOOKS_SINCE_START = 12, 2
 NOTE_S = 300
 ALERT_S = 3600
-SHARE = 20  # percent of a processor: what a folder outside the line must use to make the line speak
+MIN_OUTSIDE_PERCENT = 20
 GRACE_S = 5
 SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && $ZSH_EXECUTION_STRING != *tart* && $ZSH_EXECUTION_STRING =~ "
               "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go)[^;|&]*(test|prove|suite|lint|mut)' ]] && "
@@ -88,11 +88,11 @@ class Idle:
     """what the processors did while this run waits at the head of the line"""
 
     def __init__(self):
-        self.top, self.looks = None, collections.deque(maxlen=MINUTE)
+        self.top, self.looks = None, collections.deque(maxlen=LOOKS_BACK)
 
     def read(self):
         found = filter(None, map(shares, self.top.stdout))
-        next(found, None)  # the first look is the time since the Mac started
+        _since_boot = next(found, None)
         for s in found:
             self.looks.append((time.time(), s[2]))
 
@@ -102,7 +102,7 @@ class Idle:
             threading.Thread(target=self.read, daemon=True).start()
         every = list(self.looks)
         since = [i for t, i in every if t - STEP_S >= last_start]
-        return len(since) >= SETTLED and all(sum(x) / len(x) * os.cpu_count() >= 100 for x in ([i for _, i in every], since)) and not memory_short()
+        return len(since) >= LOOKS_SINCE_START and all(sum(x) / len(x) * os.cpu_count() >= 100 for x in ([i for _, i in every], since)) and not memory_short()
 
     def stop(self):
         if self.top:
@@ -208,7 +208,7 @@ class Ended(Exception):
 
 
 def run(ticket, argv, shown, since=None):
-    if os.environ.get("HIMMEL_MAC_RUN"):  # a run inside a run uses the place it has
+    if os.environ.get("HIMMEL_MAC_RUN"):
         os.execvp(argv[0], argv)
 
     def stop(signum, _frame):
@@ -239,7 +239,7 @@ def run(ticket, argv, shown, since=None):
                 break
             except subprocess.TimeoutExpired:
                 if boss and not alive(boss):
-                    raise Ended("the ssh connection is gone")
+                    raise Ended("the ssh connection is gone") from None
     except Ended as e:
         try:
             print("mac-run: %s ended: %s" % (ticket, e), file=sys.stderr, flush=True)
@@ -283,7 +283,7 @@ def load_line():
     cpus, load, short = os.cpu_count(), os.getloadavg()[1], memory_short()
     stamp = os.path.join(STATE, "alerted")
     if load <= 2 * cpus and not short:
-        if load <= cpus and os.path.exists(stamp):  # this overload is over
+        if load <= cpus and os.path.exists(stamp):
             os.unlink(stamp)
         return
     inside, rows = in_line(), table()
@@ -304,8 +304,8 @@ def load_line():
         top = sorted(of.items(), key=lambda x: x[1], reverse=True)[:4]
         return ", ".join("%s (%d %% of a processor, %d processes)" % (n, cpu, count) for n, (cpu, count) in top) or "none"
 
-    outside = {n: c for n, c in where[False].items() if c[0] >= SHARE}
-    if not outside and not short:  # the runs in the line give way by themselves
+    outside = {n: c for n, c in where[False].items() if c[0] >= MIN_OUTSIDE_PERCENT}
+    if not outside and not short:
         return
     try:
         with open(stamp) as f:
