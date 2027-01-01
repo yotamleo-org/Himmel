@@ -213,7 +213,8 @@ scan() {
             }
         } else if (!is_comment) {
             if (raw ~ pd && unread(s)) { found = 1; if (!quiet) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, at, shown }
-            if (raw ~ pt && s !~ pf) { found = 1; if (!quiet) printf "%s\ttrue-after-read\t%d\t%s\n", F, at, shown }
+            t = raw; sub(pf, "", t)
+            if (t ~ pt) { found = 1; if (!quiet) printf "%s\ttrue-after-read\t%d\t%s\n", F, at, shown }
             if (raw ~ pz) { found = 1; if (!quiet) printf "%s\tdefault-zero\t%d\t%s\n", F, at, shown }
         }
         if (!is_comment) {
