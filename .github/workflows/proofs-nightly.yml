@@ -36,6 +36,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
       - name: Run this part of the proof drivers
         env:
           SHARD: ${{ matrix.shard }}/8
@@ -52,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [13101, 13191, 14152, 14338, 14390, 14470]
+        shard: [13010, 13024, 13127, 13297, 13423, 13903, 14230, 14302, 13101, 13191, 14152, 14338, 14390, 14470]
     container:
       image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
@@ -67,6 +71,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
       - name: Run one proof, then break its claim on purpose
         env:
           PROOF: ${{ matrix.shard }}

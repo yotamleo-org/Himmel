@@ -1,5 +1,5 @@
 """Temporary: runs one proof as it is, then with its claim broken on purpose. Leaves with the next commit."""
-import os, subprocess, sys, tempfile
+import os, subprocess, sys, tempfile, time
 n = sys.argv[1]
 root = os.getcwd()
 D = f'scripts/evidence/drivers/himmel/{n}.sh'
@@ -16,6 +16,37 @@ OT = 'scripts/state/order-tables.mjs'
 DF = '.github/ci-image/Dockerfile'
 IP = 'scripts/machine-setup/installer-pins.sh'
 CASES = {
+ '13010': [('the failed count is never raised', 'scripts/evidence/test-mutate-targets.sh', '    [[ $good -eq 1 ]] || failed=$((failed + 1))', '    :'),
+           ('a safety proof points at no line', 'scripts/api-lane/testlib-claude-api.mjs', 'export const T = guardAcceptedScratchDir(', 'export const T = noSuchText('),
+           ('an ordinary proof points at no line', 'scripts/cr/coderabbit-local.mjs', 'reapSnapshots(root, stateDir);', LINE),
+           ('the check leaves one proof unread', 'scripts/evidence/test-mutate-targets.sh', '\n: > "$scratch/free"\n', '\necho scripts/evidence/drivers/himmel/12840.sh > "$scratch/free"\n')],
+ '13024': [('the pattern line is gone', PJ, '{"name":"github","match":', LINE),
+           ('the pattern takes 35 characters', PJ, 'gh[opusr]_[0-9A-Za-z]{36}', 'gh[opusr]_[0-9A-Za-z]{35}'),
+           ('the pattern wants 37 characters', PJ, 'gh[opusr]_[0-9A-Za-z]{36}', 'gh[opusr]_[0-9A-Za-z]{37}')],
+ '13127': [('a text target is not resolved', RR, 'line="$(MUT_VALUE=', LINE),
+           ('a comment line passes as a target', RR, 'case "$path" in *.sh|*.py) body="${body%%#*}" ;; esac', ':'),
+           ('a stopped driver is not called a timeout', RR, 'c_timeout=$((c_timeout + 1))', 'c_broken=$((c_broken + 1))')],
+ '13297': [('the scratch folder guard line is gone', 'scripts/api-lane/testlib-claude-api.mjs', 'export const T = guardAcceptedScratchDir(', LINE),
+           ('a case from the old file has another name', 'scripts/api-lane/claude-api-routing.test.mjs', "test('the launcher moves per-machine prompt sections", "test('the launcher moves some prompt sections"),
+           ('the replaced case is gone', 'scripts/api-lane/claude-api-ledger.test.mjs', "test('a reading entered by hand does not add back a settlement that finished before it'", "test('something else'"),
+           ('an empty part stays green', 'scripts/api-lane/test-claude-api.sh', 'registered no case in one of its files"; rc=1; fi', 'registered no case in one of its files"; fi')],
+ '13423': [('the repository address is not cleaned', TS, '[ "$scp" -eq 0 ] || u=', LINE),
+           ('an old form is back in a script that also has accepted findings', TS, None, 'probe_form() { s="${s//\\/\\//\\/}"; }'),
+           ('an old form is back in a script without findings', 'scripts/evidence/record.sh', None, 'probe_form() { s="${s//\\/\\//\\/}"; }'),
+           ('a script does not parse', 'scripts/evidence/record.sh', None, 'if then'),
+           ('the lint stops before it reads a file', 'scripts/lint/shell-lint.sh', '\nset -uo pipefail\n', '\nset -uo pipefail\ncase "${1:-}" in *sample.sh) ;; *) exit 1 ;; esac\n')],
+ '13903': [('nothing is written', SC, 'crontab_locked_rmw "$bin" "$edit"', LINE),
+           ('the write takes no lock', SC, 'crontab_locked_rmw "$bin" "$edit" "$@"', 'CRON_TAB="$("$bin" "$@" -l)"; "$edit" | "$bin" "$@" -')],
+ '14230': [('the clock line after bash 5 falls through', CD, 'clock_ms="${t%???}"', LINE, 1),
+           ('a refusal in the text is not seen', CD, '[[ $out =~ $deny_pattern ]] && is_deny=1 ;;', ': ;;'),
+           ('text that only names a refusal is refused', CD, "deny_pattern='" + '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"' + "'", "deny_pattern='" + '"permissionDecision"' + "'"),
+           ('a refusal on two lines passes', CD, "deny_pattern='" + '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"' + "'", "deny_pattern='" + '"permissionDecision"[ \t]*:[ \t]*"deny"' + "'"),
+           ('date starts for every check', CD, '  split_end "$(ask_check)"', '  date >/dev/null; split_end "$(ask_check)"'),
+           ('grep starts only for a refusal on two lines', CD, '[[ $out =~ $deny_pattern ]] && is_deny=1 ;;', '[[ $out != *:$' + "'\\n'" + '* ]] || echo x | grep -q x; [[ $out =~ $deny_pattern ]] && is_deny=1 ;;'),
+           ('grep starts for every check', CD, '  split_end "$(ask_check)"', '  echo x | grep -q x; split_end "$(ask_check)"')],
+ '14302': [('no warning', 'scripts/himmel-doctor.sh', 'emit WARN C45-qmd-refresh', LINE),
+           ('a scheduled refresh warns too', 'scripts/himmel-doctor.sh', 'emit OK C45-qmd-refresh', 'emit WARN C45-qmd-refresh'),
+           ('a commented-out line counts as scheduled', 'scripts/cadence-cron.sh', '!/^[[:space:]]*#/ && index($0, marker)', 'index($0, marker)')],
  '13101': [('the page reads no proof lines', RM, 'return target || model ? { target: detached(', LINE),
            ('the page shows the default instead of the written target', RM, 'detached(target ?? "sandbox")', '"sandbox"'),
            ('the Jira tool has another default', 'scripts/jira/src/proof-meta.ts', "DEFAULT_PROOF_TARGET: ProofTarget = 'sandbox'", "DEFAULT_PROOF_TARGET: ProofTarget = 'container'")],
@@ -37,10 +68,11 @@ CASES = {
 git = lambda *a: subprocess.run(['git', *a], check=True, capture_output=True, text=True).stdout.strip()
 base = git('rev-parse', 'HEAD')
 bad = 0
-def say(ok, label, got):
+def say(ok, label, got, t=[time.time()]):
     global bad
     bad += not ok
-    print(f"{'ok ' if ok else 'BAD'} {n} {label}: {got}", flush=True)
+    print(f"{'ok ' if ok else 'BAD'} {n} {label}: {got} ({time.time() - t[0]:.0f}s)", flush=True)
+    t[0] = time.time()
 def runner():
     r = subprocess.run(['bash', RR, '--driver', D, '--report-only'], capture_output=True, text=True)
     return ' '.join((r.stdout.splitlines() or [r.stderr[-300:]])[0].split('\t')[1:])
