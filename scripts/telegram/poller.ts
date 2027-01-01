@@ -398,6 +398,10 @@ async function handleConsolePolicy(root: string, msg: DeliveredMsg, route: Route
     else if (notifyChat && fromOperator) await notifyChat(msg.chat_id, "locked, reset at the station");
     return true;
   }
+  if (route.kind === "consoles" && !tagged && consoleRoute?.authorize(msg.from, msg.chat_id) && !msg.forwarded && msg.caption === true) {
+    await reply(msg.chat_id, staleConsoleCommand(msg.ts) ? "⚠️ stale, resend — nothing was queued." : "⚠️ /chiefs must be a typed message, not a caption — nothing was sent.");
+    return true;
+  }
   if (["removed", "lockdown", "console", "consoles", "approve"].includes(route.kind) && !eligible) return true;
   if (route.kind === "removed") {
     await reply(msg.chat_id, `⚠️ ${route.verb} was removed — nothing was sent. Write to the chief: /chief <words>.`);

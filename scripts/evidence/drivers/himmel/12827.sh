@@ -21,8 +21,6 @@ scripts/chief/test-base-status.sh
 scripts/chief/test-sweep-cr-threads.sh
 scripts/cr/test-file-deferred-issues.sh
 scripts/cr/test-install-cr-gate.sh
-scripts/graphify/test-graph-publish.sh
-scripts/graphify/test-graph-refresh.sh
 scripts/install/test-himmel-ops-plugin-enablement.sh
 scripts/install/test-mcp-profile-providers.sh
 scripts/install/test-observability-stack-manifest.sh

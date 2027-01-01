@@ -16,7 +16,32 @@ parts() { printf '%s\n' "$@" > "$fx/picked"; got=$(cd "$repo" && bash "$here/pic
 parts scripts/ci/test-pick-tests.sh
 is "one short test takes one runner" 'picked=["scripts/ci/test-pick-tests.sh"] parts=["1/1"] go= '
 parts package:scripts/jira go:core
-is "a package goes apart, Go to its own job" 'picked=["package:scripts/jira"] parts=["others"] go=core '
+is "a package goes apart, Go to its own job" 'picked=["package:scripts/jira"] parts=["others 1/1"] go=core '
+parts test-short.py
+is "one short Python test takes one runner" 'picked=["test-short.py"] parts=["others 1/1"] go= '
+nine=(bun:scripts/telegram scripts/lib/test-fleet-runtime.py scripts/telegram/chief-route.test.ts
+    bun:scripts/config-ui package:scripts/jira scripts/handover/chief-kit/test-chief-wait-stream.py
+    scripts/hooks/run-hook-with-bash.test.mjs package:marketplace/plugins/himmel-bus scripts/handover/chief-kit/test-owed-events.py)
+parts "${nine[@]}"
+labels='["others 1/6","others 2/6","others 3/6","others 4/6","others 5/6","others 6/6"]'
+if [[ "$got" == *" parts=$labels "* ]]; then pass "six runners fit the nine entries"; else fail "wrong split: $got"; fi
+: > "$fx/all"
+for k in 1 2 3 4 5 6; do
+    if bash "$here/pick-parts.sh" --others "$k/6" "$fx/picked" > "$fx/part" &&
+        bash "$here/pick-parts.sh" --others "$k/6" "$fx/picked" > "$fx/again" &&
+        [ -s "$fx/part" ] && cmp -s "$fx/part" "$fx/again"; then pass "part $k is stable"; else fail "missing or unstable part $k"; fi
+    if awk -F '\t' 'NR == FNR { cost[$1] = $2; next } { total += cost[$0] } END { exit (total > 298) }' "$here/other-durations.tsv" "$fx/part"; then
+        pass "part $k fits in 298 seconds"
+    else fail "part $k exceeds the longest entry"; fi
+    cat "$fx/part" >> "$fx/all"
+done
+if diff -u <(sort "$fx/picked") <(sort "$fx/all"); then pass "every entry runs exactly once"; else fail "lost or repeated entries"; fi
+CI_MAX_SHARDS=2 parts "${nine[@]}"
+if [[ "$got" == *' parts=["others 1/2","others 2/2"] '* ]]; then pass "the runner cap wins"; else fail "ignored cap: $got"; fi
+parts test-{1..12}.py
+if [[ "$got" == *' parts=["others 1/1"] '* ]]; then pass "twelve unlisted tests fit"; else fail "too many parts: $got"; fi
+parts test-{1..13}.py
+if [[ "$got" == *' parts=["others 1/2","others 2/2"] '* ]]; then pass "thirteen unlisted tests split"; else fail "wrong default duration: $got"; fi
 parts go:core go:controlplane
 is "Go alone needs no runner of the shell tests" 'picked=[] parts=[] go=core controlplane '
 mkdir -p "$fx/ci" "$fx/lib"
@@ -25,11 +50,29 @@ printf '#!/usr/bin/env bash\n' > "$fx/ci/run-shell-tests.sh"
 echo scripts/ci/test-pick-tests.sh > "$fx/picked"
 if got=$(cd "$repo" && bash "$fx/ci/pick-parts.sh" "$fx/picked" 2> "$fx/err"); then fail "without the table of skipped suites the pick is '$got'"; else pass "without the table of skipped suites the split is red"; fi
 if grep -q 'the table of skipped suites cannot be read' "$fx/err"; then pass "and says why"; else fail "it is red for another reason: $(cat "$fx/err")"; fi
+cp "$here"/{suite-reasons,other-durations}.tsv "$fx/ci/"
+echo 'echo shard_total=1' > "$fx/ci/plan-shards.sh"
+echo 'python3 test-x.py' > "$fx/test-x.sh"
+printf 'test-x.py\ntest-x.sh\n' > "$fx/picked"
+twins() { got=$(cd "$fx" && bash ci/pick-parts.sh picked 2> err | tr '\n' ' '); }
+echo 'echo "[SKIP] test-x.sh — tier: daily only"' > "$fx/ci/run-shell-tests.sh"
+twins
+is "a skipped wrapper leaves Python to run" 'picked=["test-x.py"] parts=["others 1/1"] go= '
+echo 'echo "[RUN ] test-x.sh"' > "$fx/ci/run-shell-tests.sh"
+twins
+is "a wrapper that runs covers its Python twin" 'picked=["test-x.sh"] parts=["1/1"] go= '
+if [ "$(cat "$fx/err")" = 'covered by test-x.sh: test-x.py' ]; then pass "the log names both files once"; else fail "wrong log: $(cat "$fx/err")"; fi
+printf '# test-x.py\npython3 test-y.py\n' > "$fx/test-x.sh"
+twins
+is "a shell test that names its Python twin only in a comment does not cover it" 'picked=["test-x.sh","test-x.py"] parts=["1/1","others 1/1"] go= '
 : > "$fx/picked"; got=$(cd "$repo" && bash "$here/pick-parts.sh" "$fx/picked" | tr '\n' ' ')
 is "nothing picked, no runner" 'picked=[] parts=[] go= '
 parts packaging/aur/test-pkgbuild.sh
 is "a suite that never runs on GitHub, alone: nothing to run, and green" 'picked=[] parts=[] go= '
-if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (not run in CI' "$fx/err"; then pass "and the log names it with its reason"; else fail "the log does not name it: $(cat "$fx/err")"; fi
+if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (needs docker' "$fx/err"; then pass "and the log names it with its reason"; else fail "the log does not name it: $(cat "$fx/err")"; fi
+parts scripts/test-luna-upgrade-skill-vm.py scripts/lib/test-luna-upgrade-skill-vm.py
+is "a Python test that needs a real VM is left out, the one of its helpers runs" 'picked=["scripts/lib/test-luna-upgrade-skill-vm.py"] parts=["others 1/1"] go= '
+if grep -q '^not run here: scripts/test-luna-upgrade-skill-vm.py (drives a real VM' "$fx/err"; then pass "and the log names it with its reason too"; else fail "the log does not name it: $(cat "$fx/err")"; fi
 parts packaging/aur/test-pkgbuild.sh scripts/handover/chief-kit/test-chief-wait.sh scripts/ci/test-pick-tests.sh
 is "beside another test it is left out, like a daily one" 'picked=["scripts/ci/test-pick-tests.sh"] parts=["1/1"] go= '
 parts scripts/ci/test-that-is-nowhere.sh packaging/aur/test-pkgbuild.sh
@@ -66,11 +109,36 @@ while IFS= read -r text; do case "$part" in *"$text"*) ;; *) absent="$absent [$t
 if [ -z "$absent" ]; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts, it lacks:$absent"; fi
 if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass "the job tests always runs: GitHub takes a skipped check for a passed one"; else fail "the job tests can be skipped, and GitHub takes that for passed"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
-verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} bash -e -c "$gate"; }
+verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]' && verdict success skipped '[]' success core; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
 for bad in 'failure skipped []' 'cancelled skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]' 'success skipped [] failure core' 'success skipped [] cancelled core' 'success skipped [] skipped core'; do
     read -r a b c d e <<< "$bad"
     if verdict "$a" "$b" "$c" "$d" "$e"; then fail "the job tests is green with: $bad"; else pass "the job tests is red with: $bad"; fi
+done
+if verdict success skipped '[]' skipped '' success true; then pass "the job tests is green when the Arch package job is"; else fail "the job tests is red with a green Arch package job"; fi
+for arch in failure cancelled skipped; do
+    if verdict success skipped '[]' skipped '' "$arch" true; then fail "the job tests is green with a $arch Arch package job"; else pass "the job tests is red with a $arch Arch package job"; fi
+done
+case "$(job arch-package)" in *'bash packaging/aur/test-pkgbuild.sh --runtime docker'*) pass "pr.yml has a job that runs the Arch package test" ;; *) fail "pr.yml has no job that runs the Arch package test" ;; esac
+if [ "$(job arch-package | sed -n 's/^    if: //p')" = "\${{ needs.pick.outputs.arch == 'true' }}" ]; then pass "the Arch package job runs only when the pick asks for it"; else fail "the Arch package job does not wait for the pick to ask for it"; fi
+mkdir -p "$fx/step/scripts/ci"
+awk '/^      - name: Choose the tests of the changed files$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$wf" | sed 's/^          //' > "$fx/pick-step"
+echo cat > "$fx/step/scripts/ci/pick-tests.sh"
+echo : > "$fx/step/scripts/ci/pick-parts.sh"
+commit() { git -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null commit -q "$@"; }
+arch() {
+    (
+        cd "$fx/step" && rm -rf .git && git init -q . && commit --allow-empty -m base &&
+            mkdir -p "$(dirname "$1")" && echo "$1" > "$1" && git add "$1" && commit -m change &&
+            : > "$fx/output" && RUNNER_TEMP=$fx GITHUB_OUTPUT=$fx/output bash -eo pipefail "$fx/pick-step" > /dev/null 2>&1
+    ) || { echo error; return; }
+    cat "$fx/output"
+}
+for path in packaging/aur/PKGBUILD 'packaging/aur/a "quoted" name' scripts/release/build-tarball.sh .github/workflows/pr.yml; do
+    got=$(arch "$path"); is "a change to $path starts the Arch package job" 'arch=true'
+done
+for path in docs/packaging/aur/note.md scripts/release/build-tarball.sh.md; do
+    got=$(arch "$path"); is "a change to $path does not" ''
 done
 
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

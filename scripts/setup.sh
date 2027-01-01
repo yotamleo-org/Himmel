@@ -8,26 +8,20 @@ trap 'echo "setup interrupted by signal" >&2; exit 130' INT TERM
 SETUP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 WITH_JIRA=0
-WITH_GRAPHIFY=0
 FILL_ENV=0
 setup_extra_args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --with-jira) WITH_JIRA=1 ;;
-    --with-graphify) WITH_GRAPHIFY=1 ;;
     --fill-env) FILL_ENV=1 ;;
     --help|-h)
       cat <<'USAGE'
-Usage: bash scripts/setup.sh [--with-jira] [--with-graphify] [--fill-env]
+Usage: bash scripts/setup.sh [--with-jira] [--fill-env]
 
 Optional flags:
   --with-jira      Require Jira configuration: abort setup if JIRA_PROJECT_KEY
                    is unset. Without the flag the check downgrades to a skip
                    notice and Jira-dependent next-steps are omitted.
-  --with-graphify  Install the graphify knowledge-graph CLI (himmel fork) at
-                   the end of setup. Without the flag, interactive shells
-                   prompt; non-interactive shells skip. Adoption verdict is
-                   still open — this only installs the CLI.
   --fill-env       After creating .env, interactively prompt for each must-set
                    value (Enter to skip / keep current). Non-interactive shells
                    no-op. Without the flag, .env keeps the .env.example placeholders.
@@ -115,9 +109,6 @@ cd "$REPO_ROOT"
 # shellcheck source=lib/qmd-bin.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/qmd-bin.sh"
-# shellcheck source=lib/graphify-bin.sh
-# shellcheck disable=SC1091
-. "$REPO_ROOT/scripts/lib/graphify-bin.sh"
 
 if ! command -v claude >/dev/null 2>&1; then
   echo "  NOTE: 'claude' (Claude Code CLI) not found — himmel is a Claude Code harness;" >&2
@@ -296,34 +287,6 @@ else
   echo "[9/9] Skipped: your user settings are left alone. To install himmel, go to your own project:"
   echo "  cd <your-project>"
   echo "  node \"$REPO_ROOT/scripts/himmelctl/bin.js\" install --scope project"
-fi
-echo ""
-
-echo "OPTIONAL: graphify (knowledge-graph CLI)..."
-_install_graphify=0
-if [ "$WITH_GRAPHIFY" = "1" ]; then
-  _install_graphify=1
-elif [ -t 0 ] && [ -t 1 ]; then
-  printf "  Install graphify (knowledge-graph CLI) now? [y/N] "
-  read -r _ans
-  case "$_ans" in
-    [yY]|[yY][eE][sS]) _install_graphify=1 ;;
-  esac
-else
-  echo "  Skipped (non-interactive, no --with-graphify flag)."
-fi
-
-if [ "$_install_graphify" = "1" ]; then
-  if graphify_install; then
-    graphify_register_mcp_on_demand
-    graphify_price_hooks
-  else
-    echo "  WARNING: graphify install failed; setup continues." >&2
-  fi
-else
-  if [ "$WITH_GRAPHIFY" != "1" ] && { [ -t 0 ] && [ -t 1 ]; }; then
-    echo "  Skipped. Install later: $(graphify_install_hint)"
-  fi
 fi
 echo ""
 

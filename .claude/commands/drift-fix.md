@@ -5,8 +5,8 @@ argument-hint: [--dry-run]
 
 The repair half of the fork-drift loop. The nightly `fork-drift` GitHub Action
 only detects drift and refreshes one tracking issue; closing that
-loop was always a hand-driven ticket, and those stall — one to "bump
-graphify 0.9.22 -> 0.9.23" sat in To Do while the pin advanced past it twice in
+loop was always a hand-driven ticket, and those stall — one bump
+ticket sat in To Do while the pin advanced past it twice in
 unrelated PRs. This runbook is what actually closes it.
 
 Normally fired unattended by `scripts/upstreams/drift-fix-cadence.sh` (daily,
@@ -61,13 +61,13 @@ staleness and only one of them is a `BEHIND` row:
   the binary installed on this machine is still the old one. Last night's own
   merged bump is exactly this case.
 
-`himmel-update.sh` is the engine for that second kind (graphify,
-qmd, the marketplaces, the jira dist). Running it first means step 2
+`himmel-update.sh` is the engine for that second kind (qmd,
+the marketplaces, the jira dist). Running it first means step 2
 reads drift against a machine that is actually current — and its own
 `--only <item>` flag is how you re-run a single step that did not land.
 
 **Its outcome is advisory to this runbook: never abort the drift worker on a
-non-zero rc.** A failed luna-template upgrade must not stop a graphify pin bump,
+non-zero rc.** A failed luna-template upgrade must not stop a pin bump,
 and a `skipped` item is not a failure at all. It produces no repo diff and
 therefore never opens a PR.
 
@@ -107,10 +107,10 @@ From the output, collect every `BEHIND` line whose name is a **`tag_release` /
 carry an in-repo pin this runbook can move. A `BEHIND` line reads:
 
 ```text
-  graphify: BEHIND   (Graphify-Labs/graphify latest tag v0.9.28; installed 0.9.25 — upgrade)  [A]
+  bun-ci: BEHIND   (oven-sh/bun latest tag 1.5.1; installed 1.5.0 — upgrade)  [A]
 ```
 
-→ name `graphify`, target version `v0.9.28`.
+→ name `bun-ci`, target version `1.5.1`.
 
 `npm:<pkg>` / `gh:<owner/repo>` BEHIND lines (the "pinned tools and packages"
 section) are **not** registry entries: they are dependency bumps
@@ -121,11 +121,11 @@ test-honesty suite's pin-equality case goes red. Skip them here; a bump held
 back on purpose is recorded in `scripts/upstreams/pin-holds.json` and reads
 `HELD`, not `BEHIND`.
 
-Do not read "installed 0.9.25" as a probe of the installed binary. That message
+Do not read "installed 1.5.0" as a probe of the installed binary. That message
 is one shared template (`"$repo latest tag $latest; installed $local_ver"`)
 printed for every `tag_release` BEHIND case. For `mode: probe` (rtk)
 `$local_ver` really is a live binary read; for `mode: base`
-(graphify) it is the `synced_base` literal from the registry. The
+(bun-ci) it is the `synced_base` literal from the registry. The
 installed artifact on this machine is step 1A's business, never the guard's.
 
 Also collect every `BEHIND` line whose name is a **`tag_release` / `mode: probe`**
@@ -139,7 +139,7 @@ they went unrepaired for as long as the registry has had them (issue #518).
 
 Also collect every `BEHIND` row of the `== fork branches ==` section (its
 `action=` reads `fork-rebase` or a `gh repo sync` line) and every `BEHIND`
-registry entry that declares a `fork` block (qmd, graphify). Those are our forks,
+registry entry that declares a `fork` block (qmd). Those are our forks,
 brought current in step 2C of this same run.
 
 **Ignore** the rest, and say which you ignored and why:
@@ -199,7 +199,7 @@ Handle the exit code — do not paper over any of them:
 | 0 | bumped (prints `BUMP <name> <old> -> <new>`) | continue |
 | 1 | already at that version | skip it; note the guard/registry disagreement |
 | 2 | usage / registry / **downgrade refused** | **abort the whole run** and report — a refused downgrade means the guard reported a version older than the pin, which is an upstream or registry problem, not something to work around |
-| 3 | SKIP — no `version_pin`, not auto-bumpable | continue with the others; a fork entry (qmd, graphify) lands here because its pin is a fork SHA, so bumping `synced_base` alone would mark the fork as rebased when it isn't. Its pin moves in step 2C with the rebased tip, never by this script |
+| 3 | SKIP — no `version_pin`, not auto-bumpable | continue with the others; a fork entry (qmd) lands here because its pin is a fork SHA, so bumping `synced_base` alone would mark the fork as rebased when it isn't. Its pin moves in step 2C with the rebased tip, never by this script |
 | 4 | bump failed, both files restored | **abort** and report — the registry's `version_pin.template` no longer matches the file |
 | 5 | release-age gate — `--published` missing, or the target is younger than 72 h | skip it, note the date it ages in; a later night retries it |
 
@@ -240,7 +240,7 @@ Both trailers are earned, not decorative — before writing them, actually run:
 
 ```bash
 bash scripts/upstreams/test-apply-drift-bump.sh
-bash scripts/lib/test-graphify-bin.sh      # or the bumped entry's own suite
+bash scripts/lib/test-qmd-bin.sh      # or the bumped entry's own suite
 ```
 
 If a suite fails, fix it or abort. Never write a trailer for a run you did not do.

@@ -1153,7 +1153,7 @@ mcp_present_home="$work/mcp-present-home"; mkdir -p "$mcp_present_home"
 chmod +x "$mcp_present_home/fixture-mcp-stub"
 printf '{"mcpServers":{"fixture":{"command":"%s"}}}' "$(winpath "$mcp_present_home/fixture-mcp-stub")" > "$mcp_present_home/.claude.json"
 mcp_server_missing_home="$work/mcp-server-missing-home"; mkdir -p "$mcp_server_missing_home"
-printf '{"mcpServers":{"graphify":{"command":"graphify-mcp"}}}' > "$mcp_server_missing_home/.claude.json"
+printf '{"mcpServers":{"other":{"command":"other-mcp"}}}' > "$mcp_server_missing_home/.claude.json"
 mcp_file_missing_home="$work/mcp-file-missing-home"; mkdir -p "$mcp_file_missing_home"
 mcp_null_root_home="$work/mcp-null-root-home"; mkdir -p "$mcp_null_root_home"
 printf 'null' > "$mcp_null_root_home/.claude.json"
@@ -1195,48 +1195,45 @@ echo "$outMCP" | jq -e '.[3].configError == true and .[4].configError == true' >
 echo "ok: mcp-registered (fixture-mcp) present/server-missing/file-missing/null-root/malformed via ctx.env.HOME, configError distinguishes broken config from clean absence"
 
 mcp_project_target="$work/mcp-project-target"; mkdir -p "$mcp_project_target"
-: > "$mcp_project_target/graphify-mcp-stub"
-chmod +x "$mcp_project_target/graphify-mcp-stub"
-printf '{"mcpServers":{"graphify":{"command":"%s"}}}' "$(winpath "$mcp_project_target/graphify-mcp-stub")" > "$mcp_project_target/.mcp.json"
+: > "$mcp_project_target/demo-mcp-stub"
+chmod +x "$mcp_project_target/demo-mcp-stub"
+printf '{"mcpServers":{"demo":{"command":"%s"}}}' "$(winpath "$mcp_project_target/demo-mcp-stub")" > "$mcp_project_target/.mcp.json"
 mcp_scope_home="$work/mcp-scope-home"; mkdir -p "$mcp_scope_home"
 printf '{"mcpServers":{"fixture":{"command":"fixture-mcp"}}}' > "$mcp_scope_home/.claude.json"
 
 outScope=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
-// Synthetic descriptor again (see the outMCP comment above), isolates the
-// scope-resolution behavior from the bin deepening on the REAL
-// graphify-mcp item.
-const graphifyItem = { id: 'graphify-mcp', probe: { type: 'mcp-registered', server: 'graphify' } };
+const demoItem = { id: 'demo-mcp', probe: { type: 'mcp-registered', server: 'demo' } };
 const env = Object.assign({}, process.env, { HOME: '$(winpath "$mcp_scope_home")' });
-const projectHit = runProbe(graphifyItem, { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_project_target")', scope: 'project', env });
-const userMiss = runProbe(graphifyItem, { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env });
+const projectHit = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_project_target")', scope: 'project', env });
+const userMiss = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env });
 console.log(JSON.stringify({ projectHit, userMiss }));
 ")
 echo "$outScope" | jq -e '.projectHit.actual == "present"' >/dev/null \
   || fail "mcp-registered project-scope should read <targetPath>/.mcp.json, not ~/.claude.json (got: $outScope)"
 echo "$outScope" | jq -e '.userMiss.actual == "absent"' >/dev/null \
-  || fail "mcp-registered user-scope probe for graphify should NOT see the project-scope .mcp.json registration (got: $outScope)"
+  || fail "mcp-registered user-scope probe should NOT see the project-scope .mcp.json registration (got: $outScope)"
 echo "ok: mcp-registered is scope-aware — project scope resolves .mcp.json, user scope resolves ~/.claude.json, never cross-bleeding"
 
 mcp_od_home="$work/mcp-od-home"; mkdir -p "$mcp_od_home/.config/himmel"
-: > "$mcp_od_home/graphify-mcp-stub"
-chmod +x "$mcp_od_home/graphify-mcp-stub"
+: > "$mcp_od_home/demo-mcp-stub"
+chmod +x "$mcp_od_home/demo-mcp-stub"
 printf '{"mcpServers":{}}' > "$mcp_od_home/.claude.json"
-printf '{"mcpServers":{"graphify":{"command":"%s"}}}' "$(winpath "$mcp_od_home/graphify-mcp-stub")" > "$mcp_od_home/.config/himmel/mcp-on-demand.json"
+printf '{"mcpServers":{"demo":{"command":"%s"}}}' "$(winpath "$mcp_od_home/demo-mcp-stub")" > "$mcp_od_home/.config/himmel/mcp-on-demand.json"
 outOD=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
-const graphifyItem = { id: 'graphify-mcp', probe: { type: 'mcp-registered', server: 'graphify' } };
+const demoItem = { id: 'demo-mcp', probe: { type: 'mcp-registered', server: 'demo' } };
 const env = Object.assign({}, process.env, { HOME: '$(winpath "$mcp_od_home")' });
 delete env.HIMMEL_MCP_ONDEMAND_FILE;
-const userHit = runProbe(graphifyItem, { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env });
-const projectHit = runProbe(graphifyItem, { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_od_home")', scope: 'project', env });
-console.log(JSON.stringify({ userHit, projectHit }));
+const userHit = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env });
+const projectMiss = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_od_home")', scope: 'project', env });
+console.log(JSON.stringify({ userHit, projectMiss }));
 ")
 echo "$outOD" | jq -e '.userHit.actual == "present"' >/dev/null \
   || fail "mcp-registered user-scope probe should read a server registered only in the on-demand registry (got: $outOD)"
-echo "$outOD" | jq -e '.projectHit.actual == "present"' >/dev/null \
-  || fail "mcp-registered project-scope graphify probe should read the on-demand registry (got: $outOD)"
-echo "ok: mcp-registered graphify reads the on-demand registry at user scope and at project scope"
+echo "$outOD" | jq -e '.projectMiss.actual == "absent"' >/dev/null \
+  || fail "mcp-registered project-scope probe should not read the on-demand registry (got: $outOD)"
+echo "ok: mcp-registered reads the on-demand registry at user scope only"
 
 fixture_mcp_item='{ "id": "fixture-mcp", "probe": { "type": "mcp-registered", "server": "fixture", "bin": "fixture-bin", "initMarker": ".fixture-marker" } }'
 mcp_deep_home="$work/mcp-deep-home"; mkdir -p "$mcp_deep_home"
@@ -1397,26 +1394,6 @@ echo "$outCmdNone" | jq -e '.actual == "degraded"' >/dev/null \
   || fail "mcp-registered: a registered entry with NO command field should read degraded: (got: $outCmdNone)"
 echo "ok: mcp-registered — the registered entry's OWN command is validated (absolute-path resolution / bare-name PATH lookup), unconditionally; a wrong, missing, or nonexistent command reads degraded, never silently present"
 
-gmcp_home="$work/gmcp-home"; mkdir -p "$gmcp_home"
-printf '{"mcpServers":{"graphify":{"command":"graphify-mcp-entry"}}}' > "$gmcp_home/.claude.json"
-gmcp_bin_dir="$work/gmcp-bin"; mkdir -p "$gmcp_bin_dir"
-pathGmcp=$(build_path "$gmcp_bin_dir" bash git jq -- graphify-mcp-entry)
-cat > "$gmcp_bin_dir/graphify-mcp-entry" <<'STUB'
-#!/usr/bin/env bash
-exit 0
-STUB
-chmod +x "$gmcp_bin_dir/graphify-mcp-entry"
-outGmcp=$(PATH="$pathGmcp" "$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'graphify-mcp');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gmcp_home")' }) };
-console.log(JSON.stringify(runProbe(item, ctx)));
-")
-echo "$outGmcp" | jq -e '.actual == "present"' >/dev/null \
-  || fail "graphify-mcp (no bin field): registered command resolvable via PATH should read present on the registered-command check alone: (got: $outGmcp)"
-echo "ok: graphify-mcp's dropped bin field is redundant — the registered-command check alone correctly validates its REAL entrypoint"
 
 hd_present_dir="$work/hd-present-handoverdir"; mkdir -p "$hd_present_dir"
 outHDp=$("$node_bin" -e "
@@ -1584,33 +1561,6 @@ echo "$outMacAt" | jq -e '.actual == "absent"' >/dev/null \
   || fail "scheduler-backend on darwin with at but no crontab: want absent (got: $outMacAt)"
 echo "ok: scheduler-backend on darwin probes crontab, not at"
 
-gp_present_stub="$work/gp-present-bin"; mkdir -p "$gp_present_stub"
-pathGPpresent=$(build_path "$gp_present_stub" bash git jq -- graphify)
-cat > "$gp_present_stub/graphify" <<'STUB'
-#!/usr/bin/env bash
-exit 0
-STUB
-chmod +x "$gp_present_stub/graphify"
-outGPp=$(PATH="$pathGPpresent" "$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'graphify');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env: process.env };
-console.log(JSON.stringify(runProbe(item, ctx)));
-")
-echo "$outGPp" | jq -e '.actual == "present"' >/dev/null || fail "dep (graphify) present: (got: $outGPp)"
-
-gp_absent_stub="$work/gp-absent-bin"; mkdir -p "$gp_absent_stub"
-pathGPabsent=$(build_path "$gp_absent_stub" bash git jq -- graphify)
-outGPa=$(PATH="$pathGPabsent" "$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'graphify');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env: process.env };
-console.log(JSON.stringify(runProbe(item, ctx)));
-")
-echo "$outGPa" | jq -e '.actual == "absent"' >/dev/null || fail "dep (graphify) absent: (got: $outGPa)"
-echo "ok: dep (graphify) present/absent — no longer a tautological file-exists on a tracked script"
 
 idh_present="$work/idh-present"; mkdir -p "$idh_present/scripts/guardrails"
 cat > "$idh_present/scripts/guardrails/lib.sh" <<'SH'
@@ -4403,13 +4353,12 @@ echo "ok: family invariant — no probe hardcodes a timeout figure; every messag
 purity_root="$work/purity-repo"
 mkdir -p "$purity_root/scripts/jira/dist" "$purity_root/scripts/bitbucket/dist" \
   "$purity_root/scripts/guardrails" "$purity_root/scripts/lanes" "$purity_root/scripts/telegram" \
-  "$purity_root/scripts/graphify" "$purity_root/scripts/lib" "$purity_root/handovers" "$purity_root/.claude"
+  "$purity_root/scripts/lib" "$purity_root/handovers" "$purity_root/.claude"
 : > "$purity_root/scripts/jira/dist/index.js"
 : > "$purity_root/scripts/bitbucket/dist/index.js"
 : > "$purity_root/scripts/guardrails/lib.sh"
 : > "$purity_root/scripts/lanes/lanes.json"
 : > "$purity_root/scripts/telegram/telegram-api.ts"
-: > "$purity_root/scripts/graphify/check-graph-freshness.sh"
 : > "$purity_root/scripts/lib/doc-guard-map.sh"
 : > "$purity_root/.pre-commit-config.yaml"
 cat > "$purity_root/.env" <<'ENV'

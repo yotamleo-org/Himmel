@@ -1,2 +1,2 @@
 [test]
-preload = ["./tests/keyring-off-preload.ts"]
+preload = ["../jira/vitest.setup.ts", "../jira/bun-test-preload.ts", "./tests/keyring-off-preload.ts"]

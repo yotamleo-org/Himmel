@@ -172,7 +172,7 @@ echo ""
 echo "Test 2: --only <item> runs ONE step, not the chain"
 OUT="$(run_update "$CLONE1" "$FH1" "$STUB1" --only marketplace)"; RC=$?
 assert_eq "--only marketplace exits 0" "0" "$RC"
-for _item in pull marketplace jira_cli qmd_fork luna_template graphify marketplaces; do
+for _item in pull marketplace jira_cli qmd_fork luna_template marketplaces; do
     _o="$(run_update "$CLONE1" "$FH1" "$STUB1" --only "$_item")"; _r=$?
     assert_not_contains "--only $_item resolves its function" "command not found" "$_o"
     if [ "$_r" -eq 127 ]; then
@@ -343,59 +343,54 @@ assert_not_contains "--check does not list an autoUpdate row" "^ *obsidian-skill
 assert_eq "--check invoked the claude stub ZERO times" "" "$(cat "$CALLLOG")"
 
 echo ""
-echo "Test 15: graphify uv-missing skip is loud"
-NO_UV_BIN="$TMP/no-uv-bin"
-mkdir -p "$NO_UV_BIN"
-for _exe in "$NO_PWSH_BIN"/*; do
-    _name="${_exe##*/}"
-    case "$_name" in uv|uvx) continue ;; esac
-    ln -s "$_exe" "$NO_UV_BIN/$_name"
-done
+echo "Test 15: an update over an install with graphify keeps the program and all data"
 make_mock_clone
 CLONE15="$CHECKOUT_DIR"
-cp "$SRC_SCRIPTS/lib/graphify-bin.sh" "$CLONE15/scripts/lib/graphify-bin.sh"
+mkdir -p "$CLONE15/scripts/cleanup" "$CLONE15/scripts/himmelctl/lib" "$CLONE15/scripts/lib"
+cp "$SRC_SCRIPTS/cleanup/retire-map-program.mjs" "$CLONE15/scripts/cleanup/"
+cp "$SRC_SCRIPTS/lib/settings-lock.mjs" "$CLONE15/scripts/lib/"
+FH15="$TMP/home15"; PROJ15="$TMP/proj15"
+printf 'if (process.argv[2] === "list-targets") console.log(JSON.stringify([{ path: "%s" }])); else process.exit(1);\n' "$PROJ15" > "$CLONE15/scripts/himmelctl/lib/state.js"
 git -C "$CLONE15" add -A
-git -C "$CLONE15" commit --quiet -m "graphify-bin fixture"
+git -C "$CLONE15" commit --quiet -m "map program fixture"
 STUB15="$TMP/claude15"; make_claude_stub "$STUB15" 0
-FH15="$TMP/home15"
-OUT="$(PATH="$NO_UV_BIN" run_update "$CLONE15" "$FH15" "$STUB15" --only graphify)"; RC=$?
-assert_eq "--only graphify without uv still exits 0 (advisory)" "0" "$RC"
-assert_contains "no-uv: graphify row is in the status table" "graphify  *skipped  *uv missing" "$OUT"
-assert_contains "no-uv (Linux): checksum-pinned installer hint" "bash scripts/machine-setup/ubuntu.sh   (installs the checksum-pinned uv)" "$OUT"
-assert_not_contains "no-uv (Linux): no curl-pipe hint" "astral.sh/uv/install.sh" "$OUT"
-assert_not_contains "no-uv (Linux): no brew hint" "brew install uv" "$OUT"
-OUT="$(PATH="$NO_UV_BIN" HIMMEL_TEST_UNAME_S=Darwin run_update "$CLONE15" "$FH15" "$STUB15" --only graphify)"
-assert_contains "no-uv (macOS): brew hint" "brew install uv" "$OUT"
-assert_not_contains "no-uv (macOS): no astral hint" "astral.sh/uv/install.sh" "$OUT"
-OUT="$(PATH="$NO_UV_BIN" run_update "$CLONE15" "$FH15" "$STUB15")"; RC=$?
-assert_contains "full run without uv: graphify row is in the status table" "graphify  *skipped  *uv missing" "$OUT"
-UV_OK_BIN="$TMP/uv-ok-bin"; mkdir -p "$UV_OK_BIN"
-printf '#!/bin/sh\nexit 0\n' > "$UV_OK_BIN/uv"; chmod +x "$UV_OK_BIN/uv"
-OUT="$(PATH="$UV_OK_BIN:$NO_UV_BIN" run_update "$CLONE15" "$FH15" "$STUB15" --only graphify)"
-assert_not_contains "uv present: no uv-missing row" "uv missing" "$OUT"
-
-OUT="$(PATH="$NO_UV_BIN" run_update "$CLONE15" "$FH15" "$STUB15" --graphify-only)"; RC=$?
-assert_eq "--graphify-only exits 0 (advisory)" "0" "$RC"
-assert_contains "--graphify-only runs only the graphify step" "graphify  *skipped  *uv missing" "$OUT"
-assert_not_contains "--graphify-only does not run the chain" "git pull --ff-only" "$OUT"
-assert_contains "graphify step names --graphify-only as the way to clear a held skip" "himmel-update.sh --graphify-only" "$OUT"
-
-HELD_BIN="$TMP/held-bin"; mkdir -p "$HELD_BIN" "$TMP/held-tools/graphifyy"
-printf 'requirements = [{ name = "graphifyy", extras = [] }]\n' > "$TMP/held-tools/graphifyy/uv-receipt.toml"
-# shellcheck disable=SC2016
-printf '#!/bin/sh\ncase "$1 $2" in "tool list") echo "graphifyy v0.0.1" ;; "tool dir") echo "%s" ;; esac\nexit 0\n' "$TMP/held-tools" > "$HELD_BIN/uv"
-chmod +x "$HELD_BIN/uv"; printf '#!/bin/sh\necho x\n' > "$HELD_BIN/graphify"; chmod +x "$HELD_BIN/graphify"
-FH15H="$TMP/home15h"
-OUT="$(PATH="$HELD_BIN:$NO_UV_BIN" GRAPHIFY_MCP_HOLDERS=2 UV_TOOL_DIR="$TMP/held-tools" run_update "$CLONE15" "$FH15H" "$STUB15" --graphify-only)"; RC=$?
-assert_eq "held guard: --graphify-only still exits 0 (advisory)" "0" "$RC"
-assert_contains "held guard: status row is skipped with count + versions" "graphify  *skipped  *1 consecutive skip(s): installed v0.0.1" "$OUT"
-assert_contains "held guard: status row names the clearing command" "pin NOT advanced; clear: bash scripts/himmel-update.sh --graphify-only" "$OUT"
-OUT="$(PATH="$HELD_BIN:$NO_UV_BIN" GRAPHIFY_MCP_HOLDERS=2 UV_TOOL_DIR="$TMP/held-tools" run_update "$CLONE15" "$FH15H" "$STUB15" --graphify-only)"
-assert_contains "held guard: second run reads 2 consecutive" "graphify  *skipped  *2 consecutive skip(s)" "$OUT"
-
-LEAK15="$TMP/leak15"; mkdir -p "$LEAK15"
-OUT="$(CLAUDE_CONFIG_DIR="$LEAK15" PATH="$HELD_BIN:$NO_UV_BIN" GRAPHIFY_MCP_HOLDERS=2 UV_TOOL_DIR="$TMP/held-tools" run_update "$CLONE15" "$TMP/home15i" "$STUB15" --graphify-only)"
-assert_eq "held guard: exported CLAUDE_CONFIG_DIR is not written to" "0" "$(find "$LEAK15" -type f | wc -l | tr -d ' ')"
+UV_LOG15="$TMP/uv15.log"; : > "$UV_LOG15"
+BIN15="$TMP/bin15"; mkdir -p "$BIN15" "$FH15/.config/himmel" "$FH15/graphify-out" "$PROJ15/.claude" "$PROJ15/graphify-out"
+printf '#!/bin/sh\nexit 0\n' > "$BIN15/graphify"
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$UV_LOG15" > "$BIN15/uv"
+chmod +x "$BIN15/graphify" "$BIN15/uv"
+echo map > "$FH15/graphify-out/graph.json"
+echo map > "$PROJ15/graphify-out/graph.json"
+echo '{"mcpServers":{"graphify":{"type":"stdio","command":"graphify-mcp"}}}' > "$FH15/.claude.json"
+echo "{\"mcpServers\":{\"graphify\":{\"type\":\"stdio\",\"command\":\"$FH15/.local/bin/graphify-mcp\",\"args\":[],\"env\":{}},\"mine\":{\"command\":\"mine\"}}}" > "$FH15/.config/himmel/mcp-on-demand.json"
+cat > "$PROJ15/.claude/settings.json" <<'JSON'
+{"hooks":{"PreToolUse":[
+ {"matcher":"Grep|Glob","hooks":[{"type":"command","command":"command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0","timeout":3}]},
+ {"matcher":"Grep","hooks":[{"type":"command","command":"graphify hook-guard search"}]}]}}
+JSON
+cp "$FH15/.claude.json" "$TMP/claude15.json.before"
+export UV_TOOL_BIN_DIR="$FH15/.local/bin"
+map_lines() { printf '%s\n' "$1" | grep -c 'Himmel no longer uses graphify' || true; }
+OUT="$(PATH="$BIN15:$PATH" run_update "$CLONE15" "$FH15" "$STUB15" --check)"
+assert_eq "--check prints the line once" "1" "$(map_lines "$OUT")"
+OUT="$(PATH="$BIN15:$PATH" run_update "$CLONE15" "$FH15" "$STUB15" --check --skip graphify)"; RC=$?
+assert_eq "--check --skip graphify exits 0" "0" "$RC"
+assert_eq "--skip graphify leaves the step out" "0" "$(map_lines "$OUT")"
+assert_eq "--check changes no entry" "graphify,mine" "$(jq -r '.mcpServers | keys | join(",")' "$FH15/.config/himmel/mcp-on-demand.json")"
+OUT="$(PATH="$BIN15:$PATH" run_update "$CLONE15" "$FH15" "$STUB15")"; RC=$?
+assert_eq "update exits 0" "0" "$RC"
+assert_eq "update prints the line once" "1" "$(map_lines "$OUT")"
+assert_contains "the line says how to remove the program" "uv tool uninstall graphifyy" "$OUT"
+assert_contains "the line names the files it changed" "is gone from $FH15/.config/himmel/mcp-on-demand.json, $PROJ15/.claude/settings.json;" "$OUT"
+assert_not_contains "the line leaves the user's own file out" "$FH15/.claude.json" "$(printf '%s\n' "$OUT" | grep 'no longer uses graphify')"
+assert_eq "the program stays" "yes" "$([ -x "$BIN15/graphify" ] && echo yes)"
+assert_not_contains "uv is not asked for graphify" "graphify" "$(cat "$UV_LOG15")"
+assert_eq "both map folders stay" "map map" "$(cat "$FH15/graphify-out/graph.json" "$PROJ15/graphify-out/graph.json" | tr '\n' ' ' | sed 's/ $//')"
+assert_eq "the user's MCP entry stays" "$(cat "$TMP/claude15.json.before")" "$(cat "$FH15/.claude.json")"
+assert_eq "only himmel's on-demand entry goes" "mine" "$(jq -r '.mcpServers | keys | join(",")' "$FH15/.config/himmel/mcp-on-demand.json")"
+assert_eq "only himmel's hook goes from a listed project" "graphify hook-guard search" "$(jq -r '.hooks.PreToolUse[].hooks[].command' "$PROJ15/.claude/settings.json")"
+OUT="$(PATH="$BIN15:$PATH" run_update "$CLONE15" "$FH15" "$STUB15")"
+assert_eq "a second update has no entry left to remove" "0" "$(map_lines "$OUT")"
 
 echo ""
 echo "$pass passed, $fail failed"

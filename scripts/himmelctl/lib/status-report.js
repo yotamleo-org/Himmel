@@ -170,10 +170,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       severity = 'degraded';
     } else {
       severity = 'red';
-      if (item.id === 'graphify-mcp' && !installed && !probe.configError) {
-        severity = 'n/a';
-        detail = `${probe.detail} — opt-in (adopt.sh --with-graphify / claude mcp add graphify)`;
-      }
       if (item.id === 'doc-guard-map') {
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (himmel contributor setup only; adopted/non-contributor checkouts intentionally have the gate off)`;
@@ -246,10 +242,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       if (item.id === 'statechart' && probe.cleanAbsence) {
         severity = 'n/a';
         detail = `${probe.detail} — optional (only for local TLA+ model checks)`;
-      }
-      if (item.id === 'graphify' && activeFeatures !== null && !activeFeatures.has('vault')) {
-        severity = 'n/a';
-        detail = `${probe.detail} — not selected (graphify is an opt-in tool for the vault/knowledge-graph setup; you chose no vault)`;
       }
       if (item.id === 'rtk' && activeFeatures !== null) {
         severity = 'n/a';

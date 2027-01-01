@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# uninstall UX contract — path manifest the uninstaller reads,
-# `himmelctl uninstall --dry-run` that touches nothing (byte-identical tree),
-# the code-vs-state split (--purge-state), printed changes, and a positive
-# read-back of hook removal. Every case runs against a throwaway HOME under
-# $TMP — never the operator's. scripts/test-uninstall.sh
-# stays the executor's regression suite; this one owns the UX contract.
+# test-uninstall-ux.sh — tests the uninstall UX contract: path manifest, dry-run, --purge-state, output, and hook removal.
 set -uo pipefail
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"

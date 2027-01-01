@@ -12,6 +12,7 @@
 #
 # Bypass: set DESTRUCTIVE_OK=1 in the shell that launched the agent. Session-
 # sticky; restart without it to re-enable the guard.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 # shellcheck disable=SC2154 # rc is assigned inside the trap string.
@@ -62,12 +63,14 @@ if [ "$tool" != PowerShell ]; then
     guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 fi
 
-cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]\n\r' '[:lower:];;')
+# shellcheck disable=SC2030,SC2031
+cmd_lc=$(export LC_ALL=C; printf '%s' "$cmd" | tr '[:upper:]\n\r' '[:lower:];;')
 _bsnl=$'\\\n'
 _bscrlf=$'\\\r\n'
 cmd_lc_join="$cmd_lc"
 if [[ $cmd == *"$_bsnl"* || $cmd == *"$_bscrlf"* ]]; then
-    cmd_lc_join=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    # shellcheck disable=SC2030,SC2031
+    cmd_lc_join=$(export LC_ALL=C; printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')
     cmd_lc_join="${cmd_lc_join//"$_bscrlf"/}"
     cmd_lc_join="${cmd_lc_join//"$_bsnl"/}"
     cmd_lc_join="${cmd_lc_join//[$'\r\n']/;}"
@@ -213,7 +216,8 @@ _hd_carried_clean() {
 if [[ $cmd_lc != *'<<'* ]]; then
     rm_scrub="$cmd_lc"
 else
-rm_scrub_raw=$(printf '%s' "$cmd" | LC_ALL=C tr '\r' '\n' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+# shellcheck disable=SC2030,SC2031
+rm_scrub_raw=$(export LC_ALL=C; printf '%s' "$cmd" | tr '\r' '\n' | tr '[:upper:]' '[:lower:]')
 if [[ $rm_scrub_raw == *'<<'* ]]; then
     _hd_lone_cr=
     _hd_nocrlf="${cmd//$'\r\n'/}"
@@ -390,7 +394,8 @@ fi
 git_default_branch() {
     local ref
     ref=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null) || return 1
-    printf '%s' "${ref#refs/remotes/origin/}" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+    # shellcheck disable=SC2030,SC2031
+    (export LC_ALL=C; printf '%s' "${ref#refs/remotes/origin/}" | tr '[:upper:]' '[:lower:]')
 }
 
 _gp_w='[^a-z0-9_-]'
@@ -912,7 +917,8 @@ case "$_rm_long_hit:$cmd_lc" in
     1:*|*git*|*gh*|*reset*|*clean*|*push*|*filter-branch*)
         _gp_cd=0
         if contains '(^|[^[:alnum:]_.-])cd([^[:alnum:]_.-]|$)'; then _gp_cd=1; fi
-        _gp_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        # shellcheck disable=SC2030,SC2031
+        _gp_lc=$(export LC_ALL=C; printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')
         _gp_lc=${_gp_lc//"$_bscrlf"/"$_bsnl"}
         _gp_lc=${_gp_lc//$'\r'/$'\n'}
         _gp_scan "$_gp_lc" 0

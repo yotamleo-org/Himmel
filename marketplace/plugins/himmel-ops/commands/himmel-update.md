@@ -30,15 +30,10 @@ the chain** — later items report `not-attempted`, the table still prints, and
 the script exits non-zero.
 
 After the chain (win or lose — these never abort and always run, restoring
-their pre-existing best-effort behavior even on a chain failure) come seven
+their pre-existing best-effort behavior even on a chain failure) come six
 advisory steps: a **codex plugin re-sync**,
-a **statusLine hud re-wire**, a **graphify pin
-sync** — rolls an EXISTING `uv`-managed graphify install
-forward to the pinned version, so a pin bump in this checkout actually
-reaches the machine (`git pull` alone only updates the resolver script, not
-the installed tool); it reinstalls graphify via `uv` when the pinned version
-differs, skips cleanly when `uv` or the install is absent, and never aborts
-the chain on failure — a **plugin install-state report** — `marketplace
+a **statusLine hud re-wire**,
+a **plugin install-state report** — `marketplace
 update` only re-syncs plugins that are *already installed*, so it can't tell
 you a himmel-marketplace plugin is missing, or is being served from a
 non-`@himmel` marketplace whose `autoUpdate` shadows the himmel SHA pin

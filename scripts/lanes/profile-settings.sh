@@ -1,33 +1,30 @@
 #!/usr/bin/env bash
 # scripts/lanes/profile-settings.sh - resolve a named plugin profile to a stable
 # settings file and print its absolute path.
-#
-# For launch paths that are NOT headed-arm-worker.sh (chief arm, arm-resume,
-# hop, schedule-resume, the CR critic, the morning-briefing --llm call): they
-# need `claude --settings <file>` and cannot run the per-worker resolution
-# headed-arm-worker.sh does. The file is written atomically to a per-user dir that
-# outlives the arming process (an `at`/cron relaunch fires hours later), so it
-# is NOT under /tmp.
-#
-# The file is content-addressed: <dir>/<sha256-12 of the resolved
-# JSON>/<profile>.json. Two checkouts whose plugin-profiles.json differ resolve
-# to different paths, so neither can rewrite the settings an armed relaunch
-# already points at; identical content reuses one path. Old files are left alone.
-#
-# Usage: profile-settings.sh <profile> [--mcp-config]
-#   stdout: absolute path of <hash>/<profile>.json; rc 0
-#   --mcp-config: the path of mcp-<hash>/<profile>.mcp.json holding
-#           the profile's mcpServers, for `--mcp-config <file> --strict-mcp-config`;
-#           empty output (rc 0) when the profile declares no mcpServers.
-#   rc 2:   FAIL CLOSED - unknown profile / resolver failure / unwritable dir.
-#           A launch that silently runs with the full plugin set is exactly the
-#           gap this exists to close, so callers must refuse on rc != 0.
-#   rc 4:   the profile's settings carry a maintainer grant (a settings env), so no
-#           file is written: a profile line in a doc must not relaunch it.
-# Env: HIMMEL_PROFILE_SETTINGS_DIR (default $HOME/.himmel/launch-profiles),
-#      HIMMEL_PROFILE_REPO (resolve cwd; default this checkout).
 # Platform: POSIX bash 3.2+, node.
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+profile-settings.sh - write the settings file of a plugin profile and print its path.
+
+usage: profile-settings.sh <profile> [--mcp-config] [--allow-maintainer]
+
+The path holds a hash of the content, so another checkout cannot change a file in use.
+  --mcp-config        print the profile's MCP file instead, to pass with --strict-mcp-config;
+                      nothing when it has none
+  --allow-maintainer  write a profile that carries a maintainer grant; only outside a Claude session
+
+env:  HIMMEL_PROFILE_SETTINGS_DIR  where the files go (default ~/.himmel/launch-profiles)
+      HIMMEL_PROFILE_REPO          the folder the profile is resolved in (default: this checkout)
+      PLUGIN_PROFILES_REGISTRY     the profiles (default: plugin-profiles.json beside this script)
+exit: 0 the path is printed; 2 refused, start nothing (this help too: it prints no path);
+      4 the profile carries a maintainer grant and --allow-maintainer is missing, or
+        --allow-maintainer was given inside a Claude session
+HELP
+        exit 2 ;;
+esac
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PROFILE="${1:-}"
 MODE=settings

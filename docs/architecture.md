@@ -222,8 +222,8 @@ a Haiku session starts with the Agent tool disallowed.
 Every decision a change meets between dispatch and merge — the usage check,
 the fleet cap, the review-round cap, the ready-check, the judge, the GO file —
 is drawn in the development graph
-([`guide/dev-graph.html`](guide/dev-graph.html)); the local dashboard shows the
-same graph on its Workflow page. Tier semantics, effort-before-tier, and cost:
+([`guide/dev-graph.html`](guide/dev-graph.html)). Tier semantics,
+effort-before-tier, and cost:
 [`internals/lane-calibration.md`](internals/lane-calibration.md). The revision
 channel's threat model: [`internals/retask-channel.md`](internals/retask-channel.md).
 Native subagents vs. external lane workers:

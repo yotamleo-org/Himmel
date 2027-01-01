@@ -84,35 +84,9 @@ g -C "$seed" push -q origin HEAD:main || fail "cannot advance the fake upstream"
 printf 'keep\n' > "$home/.hermes/config.yaml"
 
 skill="$home/.hermes/skills/graphify"
-tools="$h/uv-tools"; gpkg="$tools/graphifyy/fake-site/graphify"
-pin="$(. "$clone/scripts/lib/graphify-bin.sh" && _graphify_version)" || fail "no graphify pin"
-mkdir -p "$skill" "$tools/graphifyy/bin" "$gpkg/skills/claude/references" "$gpkg/skills/codex/references" "$gpkg/skills/claw/references" ||
-    fail "cannot lay out the graphify package"
+mkdir -p "$skill" || fail "cannot lay out the Hermes skill"
 printf '0.0.1' > "$skill/.graphify_version"
 printf 'stale\n' > "$skill/SKILL.md"
-for f in skill.md skill-codex.md skill-claw.md skills/claude/references/r.md skills/codex/references/r.md skills/claw/references/r.md; do
-    printf 'new %s\n' "$f" > "$gpkg/$f"
-done
-cat > "$tools/graphifyy/bin/python" <<EOF
-#!/bin/sh
-[ "\$1" = -I ] && shift
-case "\$2" in
-    *__file__*) printf '%s\\n' "$gpkg" ;;
-    *importlib.metadata*) printf '%s\\n' "$pin" ;;
-    "import "*) exit 0 ;;
-    *) exit 1 ;;
-esac
-EOF
-cat > "$bin/uv" <<EOF
-#!/bin/sh
-printf 'uv %s\\n' "\$*" >> "$calls"
-case "\$*" in
-    "tool dir") printf '%s\\n' "$tools" ;;
-    "tool list") printf 'graphifyy v%s\\n' "$pin" ;;
-esac
-exit 0
-EOF
-chmod +x "$tools/graphifyy/bin/python" "$bin/uv"
 
 g init -q "$clone" || fail "cannot commit the mock checkout"
 g -C "$clone" add -A || fail "cannot commit the mock checkout"
@@ -125,7 +99,7 @@ snapshot() { (cd "$home/.hermes" && find . -type d -print -o -type l -print -o -
 before="$(snapshot)"
 
 run() {
-    (cd "$clone" && env -u HIMMEL_DRIFT_CTL -u HERMES_HOME -u HERMES_PY -u LOCALAPPDATA -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u LUNA_VAULT_PATH -u HERMESHOME -u CODEXHOME -u GRAPHIFY_PLUGIN_DIR -u GRAPHIFY_VERSION \
+    (cd "$clone" && env -u HIMMEL_DRIFT_CTL -u HERMES_HOME -u HERMES_PY -u LOCALAPPDATA -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u LUNA_VAULT_PATH -u HERMESHOME -u CODEXHOME \
         HOME="$home" HIMMELCTL_CACHE_DIR="$home/cache" USERPROFILE="" PATH="$bin:/usr/bin:/bin:$PATH" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 \
         HIMMEL_UPDATE_CLAUDE_BIN="$bin/claude" HIMMEL_UPDATE_VERBOSE=1 "$@" 2>&1)
 }
@@ -148,8 +122,6 @@ for mode in --check --versions "" "--only hermes"; do
             [ "$mode" != --check ] || grep -q '==> retired harness entries' <<< "$out" || fail "the retired-entries listing did not run" ;;
     esac
     all="$all$out"
-    [ "$(cat "$skill/.graphify_version")" = 0.0.1 ] || fail "the graphify step rewrote the Hermes skill copy"
-    [ -n "$mode" ] || grep -q 'graphify already at pinned version' <<< "$out" || fail "the graphify step did not run"
 done
 [ "$(snapshot)" = "$before" ] || fail "the fake ~/.hermes changed"
 ! grep -E '^hermes |^systemctl .*hermes' "$calls" || fail "a hermes command or unit was called"

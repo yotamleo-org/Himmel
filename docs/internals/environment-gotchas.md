@@ -594,9 +594,7 @@ maintainer's username into the public mirror.
 This is not a one-off to clean up — the next `graphify install` puts it
 straight back. The tracked lists hold NO graphify hook, neither
 `.claude/settings.json` nor `.codex/hooks.json`, so the correct action after a
-`graphify install` is to delete the entries it added. `himmel-update` never adds
-one: `graphify_price_hooks` only rewrites a graphify hook that a list already
-has, into the portable, fail-open command with a 3 second limit.
+`graphify install` is to delete the entries it added.
 The thing that actually holds the line is the gate, not the memory:
 `settings-portability` (`scripts/hooks/check-settings-portability.sh`) refuses
 the commit that re-introduces the absolute form.

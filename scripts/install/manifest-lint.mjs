@@ -162,10 +162,6 @@
 //     depends on them as external prerequisites it does not itself provide.
 //     A future ticket could still argue for one if a concrete gap surfaces;
 //     this is a scoping call, not an assumption.
-//   - graphify's UPDATE path (it rides uv/PyPI, not any himmel-owned
-//     re-pin automation) and the 11 plain `dep` items' freshness are left
-//     n/a-by-omission — this covers INSTALL-time coverage gaps; it does
-//     not add new update automation the harness doesn't already run.
 //
 // Usage:
 //   node scripts/install/manifest-lint.mjs [path-to-manifest.json]

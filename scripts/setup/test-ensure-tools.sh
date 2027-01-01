@@ -2,22 +2,7 @@
 # shellcheck disable=SC2015
 # test-ensure-tools.sh -- hermetic tests for the package-manager CANDIDATE
 # PROBE in scripts/setup/ensure-tools.sh.
-#
-# The defect this suite pins, measured wet on Ubuntu 24.04 noble: ensure-tools
-# printed "no known apt-get package for 'gh' -- install it manually." on a
-# guest where `apt-cache policy gh` reports Candidate: 2.45.0-1ubuntu0.3 and
-# `apt-get install -y gh` succeeds in a second. Two separate claims are tested:
-# gh IS offered through the manager when the manager has it, and the fallback
-# message never asserts a package does not exist without having ASKED.
-#
-# Hermetic: every case runs against a fixture PATH holding stub
-# apt-cache/apt-get/dnf/brew plus symlinks to the handful of real utilities the
-# script needs -- nothing is installed on the host, and `command -v gh` is
-# genuinely false inside a fixture even on a station where gh is installed.
-#
 # Platform guard: POSIX bash 3.2+; /bin/sh stubs and coreutils host tools.
-#
-# Usage: bash scripts/setup/test-ensure-tools.sh
 set -u
 
 here="$(cd "$(dirname "$0")" && pwd)"

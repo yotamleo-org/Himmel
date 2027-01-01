@@ -3691,6 +3691,16 @@ async function cmdUpdateVersioned(args, layout) {
     err: (m) => console.error(m),
   });
   if (rc !== 0) return rc;
+  const hookRotator = path.join(layout.current, 'scripts', 'observability', 'hook-log-rotate.mjs');
+  if (fs.existsSync(hookRotator)) {
+    let projects = [];
+    try { projects = stateLib.listTargets().map((r) => r.path).filter(Boolean); } catch (_e) { }
+    const rot = spawnSync(process.execPath, [hookRotator, layout.current, ...projects], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] });
+    if (rot.error || rot.status !== 0) {
+      const msg = (rot.stderr || rot.error?.message || `exit ${rot.status}`).split('\n')[0];
+      console.error(`himmelctl: WARN: hook log rotation failed (non-fatal): ${msg}`);
+    }
+  }
   if (!applyHimmelctlPathShim(args)) {
     console.error('himmelctl: WARN: update succeeded, but the PATH launcher could not be written (see above); the update is complete — the launcher is best-effort');
   }
@@ -3794,7 +3804,7 @@ function latestSessionId(projects) {
   return best;
 }
 
-const GIVEN_ITEM_IDS = ['wiring-pretooluse', 'wiring-statusline', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'graphify-mcp', 'pre-commit-hooks'];
+const GIVEN_ITEM_IDS = ['wiring-pretooluse', 'wiring-statusline', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'pre-commit-hooks'];
 
 function recordGivenProject(dir) {
   let manifest;
@@ -3982,7 +3992,7 @@ function cmdProjects(args) {
   const manifest = loadManifest();
   const answers = fs.existsSync(cachePath()) ? loadProfile(cachePath()) : {};
   const rows = stateLib.listTargets().map((r) => {
-    const out = { ...r, rows: statusReportLib.projectRows({ manifest, projectPath: r.path, itemIds: r.items, answers }) };
+    const out = { ...r, rows: statusReportLib.projectRows({ manifest, projectPath: r.path, itemIds: r.items.filter((id) => !STATION_LEVEL_ITEMS.has(id)), answers }) };
     if (args.guard) out.guard = statusReportLib.launchGuardVerdict(r.path);
     return out;
   });

@@ -2,10 +2,6 @@
 # test-handoff-facts.sh — Exercises handoff-facts.sh, the
 # mechanical half of the outgoing chief's HANDOFF: every field `chief.sh
 # next` pre-fills so the chief writes only its judgement notes. bash 3.2-safe.
-#
-# HANDOFF_FACTS overrides the script under test (the RED control).
-#
-# Run: bash scripts/handover/chief-kit/test-handoff-facts.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HF="${HANDOFF_FACTS:-$HERE/handoff-facts.sh}"

@@ -187,24 +187,24 @@ fixture_env() {
 }
 
 status_unexpected_red() {
-  grep -E '(^|[[:space:]])red([[:space:]]|$)' "$1" | grep -vE '(^|[[:space:]])red[[:space:]]+(graphify|rtk|jira-cli-dist-build|bun|uv|gitleaks|shellcheck|gh|scheduler-backend|npm-less-node)([[:space:]]|$)'
+  grep -E '(^|[[:space:]])red([[:space:]]|$)' "$1" | grep -vE '(^|[[:space:]])red[[:space:]]+(rtk|jira-cli-dist-build|bun|uv|gitleaks|shellcheck|gh|scheduler-backend|npm-less-node)([[:space:]]|$)'
 }
 doctor_unexpected_item() {
-  grep -E '^ +· ' "$1" | grep -vE '^ +· (red/graphify|red/rtk|degraded/codex-cli|red/jira-cli-dist-build|red/bun|red/uv|red/gitleaks|red/shellcheck|red/gh|red/scheduler-backend|red/npm-less-node)([: ]|$)'
+  grep -E '^ +· ' "$1" | grep -vE '^ +· (red/rtk|degraded/codex-cli|red/jira-cli-dist-build|red/bun|red/uv|red/gitleaks|red/shellcheck|red/gh|red/scheduler-backend|red/npm-less-node)([: ]|$)'
 }
 
 filter_selftest() {
   local f="$TMP/filter.out"
-  printf '  red  graphify  not found\n' > "$f"
-  [ -z "$(status_unexpected_red "$f")" ] || { echo "FAIL: filter self-test: a graphify red must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
-  printf '  red  graphify  not found\n  red  foo  broken\n' > "$f"
+  printf '  red  rtk  not found\n' > "$f"
+  [ -z "$(status_unexpected_red "$f")" ] || { echo "FAIL: filter self-test: an rtk red must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
+  printf '  red  rtk  not found\n  red  foo  broken\n' > "$f"
   [ -n "$(status_unexpected_red "$f")" ] || { echo "FAIL: filter self-test: a fake red foo passed the status filter"; return 1; }  # vacuous-path-ok: parent shell, real PATH
   printf '   · red/jira-cli-dist-build: x\n   · degraded/codex-cli: y\n' > "$f"
   [ -z "$(doctor_unexpected_item "$f")" ] || { echo "FAIL: filter self-test: the host-tool doctor items must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
-  printf '   · red/graphify: w\n' > "$f"
-  [ -z "$(doctor_unexpected_item "$f")" ] || { echo "FAIL: filter self-test: the doctor red/graphify item must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
-  printf '  red  graphify  a\n  red  rtk  b\n  red  jira-cli-dist-build  c\n' > "$f"
-  [ -z "$(status_unexpected_red "$f")" ] || { echo "FAIL: filter self-test: the graphify, rtk and jira build status reds must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
+  printf '   · red/rtk: w\n' > "$f"
+  [ -z "$(doctor_unexpected_item "$f")" ] || { echo "FAIL: filter self-test: the doctor red/rtk item must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
+  printf '  red  rtk  b\n  red  jira-cli-dist-build  c\n' > "$f"
+  [ -z "$(status_unexpected_red "$f")" ] || { echo "FAIL: filter self-test: the rtk and jira build status reds must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
   printf '  red  bun  a\n  red  scheduler-backend  b\n  red  gh  c\n   · red/uv: d\n   · red/gitleaks: e\n' > "$f"
   [ -z "$(status_unexpected_red "$f")" ] && [ -z "$(doctor_unexpected_item "$f")" ] || { echo "FAIL: filter self-test: the runner toolchain reds must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
   printf '  red  rtk-extra  b\n  red  graph  a\n' > "$f"

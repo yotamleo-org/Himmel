@@ -123,17 +123,6 @@
       "offboard": "advise"
     },
     {
-      "id": "graphify-mcp",
-      "kind": "mcp",
-      "scopes": ["project", "user"],
-      "profiles": ["luna", "all"],
-      "deps": [],
-      "probe": { "type": "mcp-registered", "server": "graphify" },
-      "unwire": { "type": "script", "cmds": ["graphify-bin.sh graphify_unregister_mcp user"] },
-      "removable": "per-item",
-      "provenance": { "kinds": ["mcp"] }
-    },
-    {
       "id": "luna-vault-scaffold",
       "kind": "vault",
       "scopes": ["user"],
@@ -351,16 +340,6 @@
       "deps": [],
       "probe": { "type": "dep", "cmd": "gh" },
       "install": { "type": "dep" },
-      "removable": "full-offboard-only",
-      "offboard": "advise"
-    },
-    {
-      "id": "graphify",
-      "kind": "dep",
-      "scopes": ["user"],
-      "profiles": ["core", "luna", "all"],
-      "deps": [],
-      "probe": { "type": "dep", "cmd": "graphify" },
       "removable": "full-offboard-only",
       "offboard": "advise"
     },

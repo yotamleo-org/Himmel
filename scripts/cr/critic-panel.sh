@@ -1282,7 +1282,7 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
         echo "critic-panel.sh: ledger append helper is not readable: $LEDGER_APPEND" >&2
         exit 5
     fi
-    export CR_TARGET_HEAD="$REVIEW_HEAD" CR_TARGET_BRANCH="$REVIEW_BRANCH" CR_LEDGER="$PANEL_LEDGER"
+    export REVIEW_ROOT CR_TARGET_HEAD="$REVIEW_HEAD" CR_TARGET_BRANCH="$REVIEW_BRANCH" CR_LEDGER="$PANEL_LEDGER"
     if [ -z "${CR_TARGET_PR:-}" ]; then
         CR_TARGET_PR="$(gh pr list --state open --head "$REVIEW_BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)"  # swallow-ok: no PR (or no gh) leaves the key empty
     fi
@@ -2422,6 +2422,7 @@ $rows
 $_fm_slot_rows
 FLOORROWSEOF
 fi
+_missed=0
 _fl_why=""
 if [ -n "$_codex_out" ]; then
     _fl_why="codex ran out"
@@ -2478,6 +2479,7 @@ $_fl_key}"
     elif [ "$_fl_result" = "ran rc=0" ]; then
         critic_loud_alert "$_fl_class" critic-floor-only "$_fl_subject reviewed by Claude only: $_fl_line"
     else
+        _missed=1
         critic_loud_alert "$_fl_class" critic-no-review "$_fl_subject got no review: $_fl_line
 Blocks: the merge of $_fl_subject. Do: rerun the critic panel once a non-Claude critic answers, or review it by hand"
     fi
@@ -2511,6 +2513,7 @@ if [ "$_FM" = 1 ] && [ -z "$_fm_accepted" ]; then
             _fm_subject="${_fm_subject:-the branch ${REVIEW_BRANCH:-?}}"
             _fm_where="${REVIEW_BRANCH:-?}@${REVIEW_HEAD:0:12}"
             if command -v critic_loud_alert >/dev/null 2>&1; then
+                _missed=1
                 critic_loud_alert no-cross-family critic-no-review "$_fm_subject got no cross-family review on $_fm_where: $_fm_text
 Blocks: the merge of $_fm_subject."
             else
@@ -2518,6 +2521,15 @@ Blocks: the merge of $_fm_subject."
             fi
         fi
     fi
+fi
+
+if [ "$_fm_exit9$_missed" = 00 ] && [ -r "$SCRIPT_DIR/critic-alert.sh" ]; then
+    for _ov_spool in "$PANEL_SPOOL_DIR"/avail.*; do
+        [ -f "$_ov_spool" ] && [ "$(tail -n 1 "$_ov_spool" | awk -F '\034' '{print $2}')" = ok ] || continue
+        . "$SCRIPT_DIR/critic-alert.sh"
+        critic_alert_over
+        break
+    done
 fi
 
 _have_panel_findings=0

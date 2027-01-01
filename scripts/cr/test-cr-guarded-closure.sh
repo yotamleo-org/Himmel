@@ -125,7 +125,6 @@ scripts/cr/impacted-suites.sh -> scripts/ci/impacted-selection.sh x3
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/himmelctl/test/test-standalone-bundle.sh x1
-scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
 scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
@@ -137,7 +136,9 @@ scripts/cr/pr-check-offbox.sh -> scripts/qa/qa-model-replay.mjs x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/qa/qa-model-replay.mjs x1
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/test-tarball-install-vm.sh x1
 scripts/lib/core-spec-gate.sh -> scripts/handover/chief-kit/ready-check.sh x1
-scripts/lib/tests-github.sh -> scripts/jira/live/jira-live.test.ts x3"
+scripts/lib/tests-github.sh -> scripts/jira/live/jira-live.test.ts x3
+scripts/cr/escape-classes.sh -> scripts/handover/escape-classes.sh x1
+scripts/cr/advisory-rows.sh -> scripts/handover/advisory-rows.sh x1"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/lib/go-gate.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
@@ -145,7 +146,6 @@ scripts/handover/chief-kit/cr-disposition.sh::dirname \"\\\$common\"\\)/scripts/
 scripts/handover/merge-on-green.sh::(\\\$repo_root/|cd \"\\\$repo_root\" && (HIMMEL_VERSION_WRITER=merge-stamp )?node )scripts/jira/dist/index\\.js
 scripts/telegram/run.ts::\\\$\\{(p\\.cwd|primary)\\}/scripts/jira/dist/index\\.js
 scripts/cr/class-recurrence.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
-scripts/cr/escape-classes.sh::\\(cd \"\\\$\\(dirname \"\\\$common\"\\)\" && JIRA_PROJECT_KEY=\"\\\$\\{JIRA_PROJECT_KEY:-HIMMEL\\}\" node scripts/jira/dist/index\\.js
 scripts/cr/mark-deferred-escape.sh::\\(cd \"\\\$\\(dirname \"\\\$common\"\\)\" && JIRA_PROJECT_KEY=\"\\\$\\{JIRA_PROJECT_KEY:-HIMMEL\\}\" node scripts/jira/dist/index\\.js
 scripts/cr/known-findings.sh::path\\.dirname\\(common\\), \"scripts/jira/dist/index\\.js
 scripts/cr/review-round.sh::\\\$primary_root/scripts/jira/dist/index\\.js

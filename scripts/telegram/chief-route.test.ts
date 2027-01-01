@@ -361,7 +361,7 @@ test("bare /chief and /chiefs retain typed, sender and allowed-chat authority ga
       const g: ConsoleRouteGate = { authorize: (from, chat) => from === 1 && chat === 1, reply: async (_chat, t) => { replies.push(t); } };
       await handleInbound(r, say(text, extra), async () => {}, undefined, undefined, undefined, undefined, undefined, g);
       expect(readFileSync(f, "utf8")).toBe("");
-      expect(replies).toEqual([]);
+      expect(replies).toEqual(text === "/chiefs" && "caption" in extra ? ["⚠️ /chiefs must be a typed message, not a caption — nothing was sent."] : []);
     }
   }
 });

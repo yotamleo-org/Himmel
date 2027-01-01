@@ -121,7 +121,6 @@
 {"id":"h129","query":"full wording of the project CLAUDE.md rules","lex":"CLAUDE.md rule detail","collections":["himmel"],"expect":["himmel/docs/internals/claude-md-detail.md","himmel/CLAUDE.md"]}
 {"id":"h130","query":"how do I add or change a fork adapter registry row","lex":"fork adapter registry row sync rule","collections":["himmel"],"expect":["himmel/docs/internals/fork-adapters.md"]}
 {"id":"h131","query":"what does the shared fork pre-commit core contain","lex":"fork pre-commit core","collections":["himmel"],"expect":["himmel/docs/internals/fork-precommit.md"]}
-{"id":"h132","query":"how often is the knowledge graph republished and what threshold triggers it","lex":"graph publish cadence threshold","collections":["himmel"],"expect":["himmel/docs/internals/graph-cadence.md"]}
 {"id":"h133","query":"how does the install ledger back up bytes before overwriting","lex":"install provenance ledger snap","collections":["himmel"],"expect":["himmel/docs/internals/install-provenance.md"]}
 {"id":"h134","query":"which configuration layer wins when keys conflict","lex":"configuration layers who wins","collections":["himmel"],"expect":["himmel/docs/internals/config-layers.md"]}
 {"id":"h135","query":"inventory of hardcoded environment values and the lint that guards them","lex":"hardcoded environment values inventory lint","collections":["himmel"],"expect":["himmel/docs/internals/hardcoded-env-values.md"]}

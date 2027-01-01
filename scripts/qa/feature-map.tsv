@@ -19,7 +19,6 @@ plugins/himmel-gh/	jira
 plugins/himmel-jira/	jira
 scripts/afk/	handover
 scripts/agents-md/	docs
-scripts/alibaba/	lanes
 scripts/antigravity/	lanes
 scripts/api-lane/	lanes
 scripts/bitbucket/	jira

@@ -1,7 +1,4 @@
-// scripts/telegram/session-status.test.ts
-// Hermetic: no real network send (sendAlert is injected, same pattern as
-// luna-sync-alert.test.ts's checkLunaSync tests), no real token file read,
-// main()'s I/O path is never exercised here.
+// scripts/telegram/session-status.test.ts — hermetic tests for session-status.
 import { expect, test, afterAll } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

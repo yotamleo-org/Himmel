@@ -122,7 +122,6 @@
       "Bash(bash scripts/quiet-run.sh suite -- bash templates/luna-second-brain/scripts/test-*.sh)",
       "Bash(bash scripts/quiet-run.sh suite -- bash scripts/codex/test-*.sh)",
       "Bash(bash scripts/quiet-run.sh suite -- bash scripts/himmelctl/test/test-*.sh)",
-      "Bash(bash scripts/quiet-run.sh suite -- bash scripts/graphify/test-*.sh)",
       "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/test-*.sh)",
       "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/handover/test-*.sh)",
       "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/handover/chief-kit/test-*.sh)",
@@ -136,7 +135,6 @@
       "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash templates/luna-second-brain/scripts/test-*.sh)",
       "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/codex/test-*.sh)",
       "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/himmelctl/test/test-*.sh)",
-      "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/graphify/test-*.sh)",
       "Bash(claude plugin *)",
       "Bash(sed *)",
       "Bash(awk *)",
@@ -302,16 +300,6 @@
             "timeout": 60
           }
         ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-hook.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-hook.sh\"; fi",
-            "timeout": 30
-          }
-        ]
       }
     ],
     "SessionStart": [
@@ -321,11 +309,6 @@
             "type": "command",
             "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --lifecycle \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-update-available.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/qmd-staleness-notice.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --lifecycle \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-update-available.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/qmd-staleness-notice.sh\"; fi",
             "timeout": 60
-          },
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-sessionstart.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-sessionstart.sh\"; fi",
-            "timeout": 30
           }
         ]
       },

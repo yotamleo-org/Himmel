@@ -278,6 +278,11 @@ out=$(plugins_row "1.0.0") || true
 assert_contains "plugins: older installed copy -> behind, names the drift" "^ *plugins  *behind .*alpha(1\\.0\\.0->2\\.0\\.0)" "$out"
 out=$(plugins_row "") || true
 assert_contains "plugins: declared but not installed -> behind" "^ *plugins  *behind  *0/1 installed" "$out"
+jq -nc '{plugins: ({"alpha@himmel": [{version: "2.0.0"}]} + ([range(9000) | {key: "other-\(.)@elsewhere", value: [{version: "1.0.0"}]}] | from_entries))}' > "$TMP/installed.json"
+rc=0
+out=$(HIMMEL_MARKETPLACE_JSON="$TMP/market.json" HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed.json" \
+    LUNA_VAULT_PATH="$TMP/vault" run_update "$fh6" "$TMP/claude-versions" --versions) || rc=$?
+assert_contains "plugins: an installed plugin at the head of a long list is installed" "^ *plugins  *current  *1/1 installed" "$out"
 
 pin_row() {
     printf '%s\n' "$1" > "$TMP/installed-pin.json"

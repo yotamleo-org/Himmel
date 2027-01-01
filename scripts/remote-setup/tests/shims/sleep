@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Test shim for sleep: records the request, then waits at most a twentieth of a second.
-# With $RST/sleep.int present it first sends its caller a SIGINT (a Ctrl-C), once.
-# With $RST/clock present (see the date shim) it moves that clock forward by the requested seconds
-# times $RST/clock.step (default 1), so a wait that is bounded by the clock ends without real waiting.
+# Test shim for sleep: logs the request, optionally advances $RST/clock or signals SIGINT, and sleeps 0.05s.
 RST=${RST:?RST must point at the test dir}
 printf 'sleep %s\n' "$*" >> "$RST/sleep.log"
 if [ -f "$RST/sleep.int" ]; then

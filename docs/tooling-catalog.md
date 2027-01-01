@@ -84,7 +84,7 @@ Bash(rtk git stash drop*)
 Bash(rtk git stash clear*)
 ```
 
-`permissions.allow` has 170 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 168 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
@@ -142,7 +142,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 23 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `82d613b20a` | ON-DEMAND | `creative`, `design-motion` |
 | `find-docs` | /find-docs: current library, framework and API documentation lookup through the Context7 CLI. | `upstash/context7` sha `3925157a3b`, path `skills/find-docs` | ON-DEMAND | `user` |
 | `frontend-slides` | HTML presentation generator with the bold template pack (upstream plugin manifest, git-subdir). deploy.sh / export-pdf.sh run only when asked. | `zarazhangrui/frontend-slides` tag `v2.1.0`, path `plugins/frontend-slides` | ON-DEMAND | `creative`, `design-slides` |
-| `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/` | ON-DEMAND | none |
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
 | `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/` | ALWAYS (floor) | all |
@@ -154,7 +153,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
-| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `graphify`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
+| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
@@ -540,7 +539,7 @@ _Generated from `marketplace/plugins/himmel-ops/commands/*.md` by `scripts/docs/
 
 | Command | Arguments | What it does |
 |---------|-----------|--------------|
-| `/chief` | `new\|next [--bucket <slug>] [--name <slug>] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]` | Any repo; start or hand over a chief. Use when asked to run or hand over a chief session. |
+| `/chief` | `new\|start\|recover\|next [--doc <path>] [--bucket <slug>] [--name <slug>] [--dry-run] [--model <m>] [--project <dir>]` | Any repo; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session. |
 | `/cloud-route` | `HIMMEL-<n> [HIMMEL-<n> ...]` | Pick tickets for the cloud lane. |
 | `/fanout` | `[work items, one per line or a numbered list]` | Fan out work to lanes by type. |
 | `/himmel-doctor` |  | Diagnose the health of a himmel install. Use when hooks, lanes or plugins misbehave. |
@@ -1015,7 +1014,7 @@ profile→server map.
 | Tier | Meaning | Members |
 |---|---|---|
 | T1 shared HTTP | remote/daemon singleton, 0–1 local procs total | context7 (remote), atlassian, huggingface, vercel |
-| T2 profile-scoped | in a `--mcp-config` profile, launched per lane | playwright, chrome-devtools, graphify, onepassword |
+| T2 profile-scoped | in a `--mcp-config` profile, launched per lane | playwright, chrome-devtools, onepassword |
 | T3 env-gated | default-OFF `mcp-gate.sh`, activated by launch env var | telegram-himmel, luna-correlate |
 | TX CLI-first | no server; a CLI + skill (enforced by `block-backend-tier`) | jira (over atlassian), gh (over github), firecrawl |
 
@@ -1165,49 +1164,6 @@ on demand; nothing here runs automatically.
 
 ---
 
-## Graphify map cadence (`scripts/graphify/`)
-
-Keeps the graphify knowledge-graph maps fresh and publishes a compact, tracked
-view into the vault — the bridge between the derived graph and the KB.
-
-- `scripts/graphify/publish-graph-map.mjs` — curator. Parses a
-  `graphify-out/GRAPH_REPORT.md` and emits a small `type: moc` note (Summary,
-  God Nodes, Surprising Connections, top-N largest communities + provenance
-  frontmatter). The raw report is 3k+ lines / 150KB+ (one heading per community,
-  1500+ of them) — too big to track; this extracts just the navigational value
-  (~100 lines / ~10KB) so the MOC is git-diffable and qmd-useful. Pure core
-  (`parseReport`/`renderMoc`) unit-tested by `publish-graph-map.test.mjs`.
-- `scripts/graphify/refresh-graph-map.sh` — orchestrator. Per corpus:
-  copies the vault's markdown to a scratchpad carrying a `.graphify-corpus`
-  marker (fence-safe — extraction NEVER touches a live vault), runs
-  `graphify --update` (incremental — only changed files re-extract) + `cluster-only`,
-  promotes the refreshed `graph.json` + `GRAPH_REPORT.md` into the corpus's
-  repo-local `graphify-out/` (the "latest in repo" substrate), then publishes the
-  curated MOC to the vault's `60-Maps/`. `--no-update` republishes from an
-  existing report without re-extracting. DeepSeek peak-window advisory (never
-  hard-refuses). Hermetic test: `test-refresh-graph-map.sh` (stubs graphify).
-- **Cost:** a full ecosystem sync is ~$2 (measured 2026-07-09);
-  `--update` is a fraction of that. Nothing schedules it. Per corpus:
-  `bash scripts/graphify/refresh-graph-map.sh --name luna --corpus-root <vault> --backend claude-cli --maps-dir <vault>/60-Maps --title "Graphify Luna Vault Map" --slug graphify-luna-map --corpus-tag luna`
-  (`--backend claude-cli` is the default/sanctioned luna extraction provider —
-  the operating-substrate `anthropic` cell, plain `allow` on luna-personal;
-  authenticates via the operator's own Claude Code subscription, no API key.
-  `--backend kimi` (moonshot) is retired — there is no kimi backend — so it fails closed on luna corpora as an unclassified provider).
-  **Throttle knob (`GRAPHIFY_MAX_CONCURRENCY`, default 6):** concurrency 6
-  overshoots a rate-limited backend's request limit — it 429s (`rate_limit_error`
-  1302) on most chunks and the regen fails. `GRAPHIFY_MAX_CONCURRENCY=1`
-  serializes the extraction + cluster-only LLM calls, which eases request
-  pressure but is NOT true rate-limiting (no pacing/backoff) and cannot beat a
-  hard per-key quota — an exhausted quota 429s even serialized (observed
-  2026-07-21: chunk 1 failed at concurrency 1). Band-aid for the full-extraction
-  cost; the durable fix (seed graphify's semantic cache so a regen is a small
-  incremental, not a 255-chunk full run) is a planned follow-up.
-  Model: the derived graph.json + full report stay repo-local (gitignored,
-  regenerable); only the curated MOC is committed to the vault, so each refresh
-  shows the map's drift as a small git diff.
-
----
-
 ## qmd reindex cadence (`scripts/luna/qmd-*.sh`)
 
 Keeps the qmd search index from going silently stale. The index once sat 5 days
@@ -1273,8 +1229,7 @@ signalled it. The runner and the scheduler are two scripts.
   `test-qmd-luna-tier1.sh`.
 - `scripts/luna/luna-index-hygiene.sh` — keeps graphify's own output out of the luna
   index. Adds `graphify-out/**`, `60-Maps/graph/**` and the verdict scratch trees to the
-  collection's `ignore:` list in the qmd config, adds the graph export and `graphify-out/`
-  to the vault's `.graphifyignore` (read by the AST run), and with `--offload-root`
+  collection's `ignore:` list in the qmd config, and with `--offload-root`
   MOVES the stale in-vault `graphify-out/` to `<root>/graphify-snapshots/` (never rm;
   refused while a promote lock is held or a file changed in the last 24 h). Dry-run unless
   `--apply`; idempotent. Operator-run:
@@ -1678,7 +1633,7 @@ _Generated from the header comment of each script named in the table by `scripts
 | `scripts/codex/dispatch-codex-exec.sh` | The codex-exec lane's dispatch chokepoint. |
 | `scripts/handover/librarian-cadence.sh` | The cron schedule around scripts/handover/librarian.sh. |
 | `scripts/handover/librarian.sh` | Keep the handover bucket's top level short. |
-| `scripts/luna/luna-index-hygiene.sh` | Keep generated graph output out of the luna qmd collection and out of the graphify AST corpus. |
+| `scripts/luna/luna-index-hygiene.sh` | Keep generated graph output out of the luna qmd collection. |
 | `scripts/machine-setup/install-code-kit-clis.sh` | Install the CLIs of the opt-in `code` kit (ast-grep, shfmt, bats). |
 | `scripts/memory/audit-memory-capture.sh` | Decoupled audit of the auto-memory capture discipline. |
 | `scripts/memory/memory-snapshot.sh` | Conflict-aware snapshot and rollback of the auto-memory store. |

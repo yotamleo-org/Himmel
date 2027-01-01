@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# scripts/luna/vault-stall-cadence.sh detects a luna vault
-# auto-commit stall and remediates ONLY the known-benign classes under
-# handovers/ (a shellcheck/check-json path exclude; a gitleaks finding whose
-# secret fully matches a CLOSED machine-generated shape). Anything else alerts
-# with no commit, and no alert, log or state file ever carries the secret.
-#
-# Every fixture is a scratch git repo under a temp dir; the live vault is never
-# touched. Its .git/hooks/pre-commit is a small stand-in for the vault's
-# no-stash pre-commit wrapper: it honours each hook's `exclude:` in the
-# fixture's .pre-commit-config.yaml, runs the REAL shellcheck and the REAL
-# gitleaks against the fixture's .gitleaks.toml, and prints pre-commit's own
-# `- hook id: <id>` failure format.
+# Tests for scripts/luna/vault-stall-cadence.sh stall detection and remediation.
 # shellcheck disable=SC2016  # fixture bodies and backtick-quoted tokens are literal on purpose
 set -uo pipefail
 

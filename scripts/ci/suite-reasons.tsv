@@ -1,7 +1,8 @@
 skip	scripts/test-install-symmetry-vm.sh	drives a real VM over SSH
 skip	scripts/test-luna-upgrade-vm.sh	drives a real VM over SSH
+skip	scripts/test-luna-upgrade-skill-vm.py	drives a real VM and a signed-in agent on it; started by hand
 skip	scripts/test-tarball-install-vm.sh	drives a real VM over SSH (tarball-vs-clone acceptance)
-skip	packaging/aur/test-pkgbuild.sh	not run in CI (needs an Arch container + a release-tarball download); the aur-package job is to un-skip it
+skip	packaging/aur/test-pkgbuild.sh	needs docker and an Arch container; the arch-package job in pr.yml runs it
 skip	scripts/statusline/test-usage-fetch-scheduled.sh	needs network + the OpenRouter test key, which CI has not; run it directly with bash on a rented test machine that holds the key
 skip	scripts/testing/test-fakekey-claude-startup.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-claude-mock-turn.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
@@ -119,5 +120,4 @@ station	scripts/lanes/tests/pstack-plugin.test.mjs	it starts node --test itself,
 station	scripts/handover/chief-kit/readiness-tools.test.mjs	it starts node --test itself, so the sign that the file came to its end is not clear there
 station	scripts/codex/test-install-codex-floor.sh	it starts codex, which the test machines do not get
 station	scripts/verify/test-t2-podman.sh	it starts podman, which the test machines do not get
-station	scripts/ci/test-check-claude-md-budget.sh	it starts graphify, which the test machines do not get; cases H and H2 are skipped there
 station	marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	it needs Pillow, which the test machines do not get
