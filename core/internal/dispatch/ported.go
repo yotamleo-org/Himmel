@@ -19,6 +19,7 @@ import (
 	envprefix "himmel/core/internal/guards/block-chokepoint-env-prefix"
 	destructive "himmel/core/internal/guards/block-destructive-commands"
 	dockerprivesc "himmel/core/internal/guards/block-docker-privesc"
+	gitstash "himmel/core/internal/guards/block-git-stash"
 	infradestroy "himmel/core/internal/guards/block-infra-destroy"
 	readsecrets "himmel/core/internal/guards/block-read-secrets"
 	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
@@ -57,6 +58,7 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"block-chokepoint-env-prefix.sh": plain(envprefix.Check),
 	"block-destructive-commands.sh":  plain(destructive.Check),
 	"block-docker-privesc.sh":        plain(dockerprivesc.Check),
+	"block-git-stash.sh":             plain(gitstash.Check),
 	"block-infra-destroy.sh":         plain(infradestroy.Check),
 	"phi-read-mark.sh":               plain(phimark.Check),
 	"block-read-secrets.sh":          plain(readsecrets.Check),
