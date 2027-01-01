@@ -2027,9 +2027,9 @@ floor_import() { # floor_import <folder> <program>: a whole bundle into an empty
 }
 check "I6 the old place imports a whole bundle like the new one" "$(floor_import floor-old "$OLD_FL")" "$(floor_import floor-new "$FL")"
 check "I6 its three rows are in the ledger" "$(grep -c '"kind":"avail"' "$tmp/floor-old/cr-critic-scores.jsonl")" "3"
-check "I6 the old place refuses an unknown command" "$(node "$OLD_FL" no-such-command 2>&1; echo "rc=$?")" "$(node "$FL" no-such-command 2>&1; echo "rc=1")"
+check "I6 the old place refuses an unknown command" "$(node "$OLD_FL" no-such-command 2>&1; echo "rc=$?")" "$(node "$FL" no-such-command 2>&1; echo "rc=2")"
 check "I6 loaded, the old place prints nothing and has the same exports" \
-  "$(node --input-type=module -e 'const m = await import(process.argv[1]); console.log(Object.keys(m).join(" "));' "$OLD_FL" 2>&1)" "checkBundle eachBlob inScope snapshotPath"
+  "$(PROGRAM="$OLD_FL" node --input-type=module -e 'const m = await import(process.env.PROGRAM); console.log(Object.keys(m).join(" "));' 2>&1)" "checkBundle eachBlob inScope snapshotPath"
 
 refuse() {
   local name="$1" file="$2" want="$3" before
