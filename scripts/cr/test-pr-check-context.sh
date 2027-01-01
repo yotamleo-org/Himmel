@@ -1658,7 +1658,10 @@ if literal_replace "$SCRIPT" "$mutant_moved" "':(top)scripts/handover/critics.js
     # ':(top)scripts/handover/critics.json'
    "; then
   place_ctx "$fx_anchor/scripts/cr" "$mutant_moved"
-  check "$(get_kv "$(fx_run)" cr_diff_files)" "" "control: with its entry turned into a comment, the changed critics.json is not named"
+  out_control="$(fx_run)"
+  check "$(fx_outcome "$out_control")" "anchor" "control: with its entry turned into a comment, the run still ends well and keeps the main checkout's copy"
+  check "$(printf '%s\n' "$out_control" | grep -c '^pr-check-context: cr_diff_files=$')" "1" "control: with its entry turned into a comment, cr_diff_files is printed and names nothing"
+  check "$(fx_bytes_named)" "scripts/handover/critics.json " "control: only the byte comparison still sees the changed critics.json"
 else
   echo "FAIL: the control for the moved places could not be built - $(cat "$tmp/literal_replace.err" 2>/dev/null)"
   fail=1
