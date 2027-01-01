@@ -164,8 +164,12 @@ for row in "$dg|git@reset@--hard" "$docker_guard|docker@run@--privileged@x" "$GU
             text=${row#*|}
             blank_call=$(jq -nc --arg c "${text//@/$(printf '%b' "\\x${hex// /\\x}")}" '{hook_event_name:"PreToolUse",tool_name:"PowerShell",tool_input:{command:$c}}')
             rc=$(LANG_ROW=$lang_set; translate "$blank_call" --himmel-skip "${row%%|*}")
-            if [ "$hex" = 20 ]; then { grep -v 'child setpgid' "$tmp/dg.err"; echo '    (denied with its special blanks read as ordinary spaces)'; } > "$tmp/plain.err"
-            elif [ "$hex" != 09 ] && ! grep -Fxf "$tmp/plain.err" "$tmp/dg.err" | cmp -s - "$tmp/plain.err"; then rc="$rc for another reason: $(cat "$tmp/dg.err")"; fi
+            tr '\t' ' ' < "$tmp/dg.err" | grep -E '^(⛔ )?block-|^    ' > "$tmp/said.err"
+            case $hex in
+                20) cp "$tmp/said.err" "$tmp/plain.err"; [ -s "$tmp/plain.err" ] || rc="$rc without a reason" ;;
+                09) cmp -s "$tmp/plain.err" "$tmp/said.err" || rc="$rc for another reason: $(cat "$tmp/dg.err")" ;;
+                *) { cat "$tmp/plain.err"; echo '    (denied with its special blanks read as ordinary spaces)'; } | cmp -s - "$tmp/said.err" || rc="$rc for another reason: $(cat "$tmp/dg.err")" ;;
+            esac
             want 2 "$rc" "14646 ${row##*/}, blank $hex, ${lang_set:-no language}"
         done
     done
