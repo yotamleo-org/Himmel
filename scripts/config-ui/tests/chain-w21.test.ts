@@ -3,6 +3,8 @@ import { test, expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import UI from "../../lib/ui-names.json";
+import { AGENT, CHIEF, JUDGE, RECORDED, wordsOf } from "../../state/way-steps.mjs";
+import { buildStatus } from "../status-model";
 
 const HERE = join(import.meta.dir, ".."), PUBLIC = join(HERE, "public");
 const chain = JSON.parse(readFileSync(join(PUBLIC, "chain-w21.json"), "utf8"));
@@ -21,16 +23,32 @@ test("the chain file holds the step and gate words and nothing of the old drawin
 });
 
 const ROOT = join(HERE, "..");
-/** The drawing of the workflow names its own steps and has its own test. "On hold" is also the state of a pull request. */
-const OWN_NAMES = new Set(["status-flow-list.js"]), ALSO_ELSEWHERE = new Set(["On hold"]);
+/** The drawing of the workflow names its own steps and has its own test. "On hold" and "Checks passed" are also states of a pull request. */
+const OWN_NAMES = new Set(["status-flow-list.js"]), ALSO_ELSEWHERE = new Set(["On hold", "Checks passed"]);
 const typedNames = (source: string) => {
-  const names = [...Object.values(UI.stageLabels), ...Object.values(UI.stepLabels), ...UI.words.map((w) => w.ui)].filter((n) => n.includes(" ") && !ALSO_ELSEWHERE.has(n));
+  const names = [...Object.values(UI.stageLabels), ...Object.values(UI.stepLabels), ...Object.values(UI.otherLabels), ...UI.words.map((w) => w.ui)].filter((n) => n.includes(" ") && !ALSO_ELSEWHERE.has(n));
   return [...new Set(names)].filter((n) => ['"', "'", "`"].some((q) => source.includes(q + n + q) || source.includes(`${q}the ${n}${q}`)));
 };
 
-test("the list of names and the meanings have the same steps", () => {
+test("a page and a report use no word for a step, a gate or a role that is not in the list", () => {
+  const listed = new Set([...Object.values(UI.stageLabels), ...Object.values(UI.stepLabels), ...Object.values(UI.otherLabels), ...UI.words.map((w) => w.ui)]);
+  const unlisted = (words: string[]) => words.filter((w) => !listed.has(w));
+  const nothing = { jira: null, db: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, slug: null };
+  for (const state of ["absent", "reading"] as const) {
+    const sources = Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((id) => [id, { state, stale: false }]));
+    const { model } = buildStatus({ ...nothing, sources } as unknown as Parameters<typeof buildStatus>[0], null, 0);
+    expect(unlisted([model.owedLabel, ...model.stages.flatMap((s) => [s.label, s.gate, ...s.steps.map((x) => x.label)])])).toEqual([]);
+  }
+  expect(RECORDED.length).toBeGreaterThan(10);
+  expect(unlisted(RECORDED.map((step) => wordsOf(step).said))).toEqual([]);
+  expect(unlisted([CHIEF, JUDGE, AGENT].map((who) => who.replace(/^the /, "")))).toEqual([]);
+  expect(unlisted(["Waiting for the reviewer"])).toEqual(["Waiting for the reviewer"]);
+});
+
+test("the list of names and the meanings have the same steps and gates", () => {
   expect(Object.keys(chain.tips.steps).sort()).toEqual(Object.keys(UI.stepLabels).sort());
-  for (const meaning of Object.values(chain.tips.steps)) expect(typeof meaning).toBe("string");
+  expect(Object.keys(chain.tips.gates)).toEqual(Object.keys(UI.stageLabels));
+  for (const meaning of Object.values({ ...chain.tips.steps, ...chain.tips.gates })) expect(typeof meaning).toBe("string");
 });
 
 test("no page and no report types a name of the list itself", () => {

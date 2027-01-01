@@ -46,13 +46,13 @@
       "go/queue": "Its pull request is in the merge queue and waits for its turn. Next: it merges, or it leaves the queue."
     },
     "gates": {
-      "todo": ["Ready to hand out", "Passes when the design is approved or not needed, the ticket is in a version and nothing blocks it."],
-      "agent": ["Tests pass", "Passes when the change is written and every test it touches passes on the agent’s own machine."],
-      "built": ["built/prepush", "Passes when the tests, the proof and the agent review all pass on this exact change. Only then can a pull request open."],
-      "review": ["Review approved", "Passes when the review is approved and every comment is closed."],
-      "checks": ["go/green", "Passes when every CI check passes on the latest change."],
-      "go": ["go/signed", "Passes when the final checklist is clean and the go is signed for this exact change. Nothing merges without it."],
-      "done": ["Proof recorded", "Passes when the proof run is recorded and shows the version does what it promised."]
+      "todo": "Passes when the design is approved or not needed, the ticket is in a version and nothing blocks it.",
+      "agent": "Passes when the change is written and every test it touches passes on the agent’s own machine.",
+      "built": "Passes when the tests, the proof and the agent review all pass on this exact change. Only then can a pull request open.",
+      "review": "Passes when the review is approved and every comment is closed.",
+      "checks": "Passes when every CI check passes on the latest change.",
+      "go": "Passes when the final checklist is clean and the go is signed for this exact change. Nothing merges without it.",
+      "done": "Passes when the proof run is recorded and shows the version does what it promised."
     }
   }
 }
