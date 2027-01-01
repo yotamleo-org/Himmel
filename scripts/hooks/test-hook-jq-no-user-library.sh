@@ -66,7 +66,7 @@ marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
 scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
-scripts/handover/chief-kit/ask-mirror.sh	pending	-	-
+scripts/handover/ask-mirror.sh	pending	-	-
 scripts/handover/chief-kit/delta-class.sh	pending	-	-
 scripts/hooks/afk-denied-to-request.sh	pending	-	-
 scripts/hooks/afk-prompt-to-request.sh	pending	-	-
@@ -235,7 +235,7 @@ scripts/lib/outside-issue-search.sh	run	scripts/hooks/guard-outside-issue-create
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98
-scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
+scripts/handover/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
 scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367

@@ -76,7 +76,7 @@
       "kind": "chief-ask",
       "class": "escalate",
       "group": "needs-you",
-      "sender": "scripts/handover/chief-kit/ask-mirror.sh",
+      "sender": "scripts/handover/ask-mirror.sh",
       "cap": "none"
     },
     {
