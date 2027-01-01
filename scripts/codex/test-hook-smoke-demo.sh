@@ -3,7 +3,7 @@
 #
 # Pins OUR contract only: argument parsing, the hook-failure banner regex
 # (against canned output from BOTH harnesses), the nonzero-on-failure paths,
-# the vacuous-pass guard, and cleanup. Real claude/codex/pwsh are STUBBED on
+# the vacuous-pass guard, and cleanup. Real claude/codex are STUBBED on
 # PATH - this suite never spends a token and never launches an agent.
 #
 # The clone source is a minimal fixture repo, which exercises --from at the
@@ -153,38 +153,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"DONE %s 
 exit 0
 EOF
 
-cat > "$BIN/pwsh" <<'EOF'
-#!/usr/bin/env bash
-json=""; prev=""
-for a in "$@"; do [ "$prev" = "-Json" ] && json="$a"; prev="$a"; done
-[ -n "$json" ] || exit 0
-command -v cygpath >/dev/null 2>&1 && json="$(cygpath -u "$json" 2>/dev/null || printf '%s' "$json")"
-# -Replay executes the Stop/SessionStart hooks for real, so the probe must be
-# launched under the inert environment. Report a project FAIL if it was not.
-if [ "${AUTO_ARM_DISABLE:-}" != "1" ] || [ "${HIMMEL_JIRA_NUDGE:-}" != "0" ]; then
-  printf '%s\n' '{"rows":[{"source":"project","findings":["FAIL:probe-not-inert"]}],"replayResults":[{"source":"project","result":"ok"}]}' > "$json"
-  exit 0
-fi
-case "${SMOKE_STUB_MODE:-clean}" in
-  probe-lintfail)
-    printf '%s\n' '{"rows":[{"source":"project","findings":["FAIL:bare-bash"]}],"replayResults":[{"source":"project","result":"ok"}]}' > "$json" ;;
-  probe-replayfail)
-    printf '%s\n' '{"rows":[{"source":"project","findings":[]}],"replayResults":[{"source":"project","result":"TIMEOUT"}]}' > "$json" ;;
-  probe-empty)
-    printf '%s\n' '{"rows":[],"replayResults":[]}' > "$json" ;;
-  probe-noreplay)
-    # Hooks enumerated but never EXECUTED: zero failures, and therefore a
-    # vacuous pass unless the runner demands a result per enumerated hook.
-    printf '%s\n' '{"rows":[{"source":"project","findings":[]},{"source":"project","findings":[]}],"replayResults":[]}' > "$json" ;;
-  *)
-    # Clean project hooks PLUS a failing PLUGIN hook: plugin failures are
-    # reported by the probe but are not ours, and must not count.
-    printf '%s\n' '{"rows":[{"source":"project","findings":[]},{"source":"plugin:superpowers","findings":["FAIL:bare-bash"]}],"replayResults":[{"source":"project","result":"ok"},{"source":"plugin:superpowers","result":"rc=1"}]}' > "$json" ;;
-esac
-exit 0
-EOF
-
-chmod +x "$BIN"/codex "$BIN"/claude "$BIN"/pwsh
+chmod +x "$BIN"/codex "$BIN"/claude
 
 jq -n --argjson now "$(date +%s)" \
     '{five_hour:{utilization:5},seven_day:{utilization:5},primaries_refreshed_at:$now}' > "$TMP/bank.json"
@@ -640,7 +609,7 @@ toolbox_add() {
     done
 }
 toolbox_add bash git jq sed grep cat mkdir rm chmod date dirname basename \
-    mktemp cygpath timeout find cp mv ln head tail cut tr wc env sleep tee \
+    mktemp timeout find cp mv ln head tail cut tr wc env sleep tee \
     uname hostname id xargs awk
 
 set +e
@@ -650,15 +619,10 @@ assert_rc 2 "all-SKIP run exits 2, not 0" "vacuous-guard: $OUT"
 if grep -q 'NOTHING RAN' <<<"$OUT"
 then pass "all-SKIP run says NOTHING RAN"; else fail "no NOTHING RAN message: $OUT"; fi
 
-if PATH="$TOOLBOX" command -v pwsh >/dev/null 2>&1; then
-    fail "pwsh mask did not work: pwsh is still resolvable under PATH=\$TOOLBOX ($(PATH="$TOOLBOX" command -v pwsh)) - every vacuous-guard/no-positive-control assertion above and below is meaningless"
-else
-    pass "pwsh mask holds: command -v pwsh fails under the toolbox-only PATH"
-fi
 if PATH="$TOOLBOX" command -v git >/dev/null 2>&1; then
     pass "toolbox is not empty: git (a tool the demo genuinely needs) still resolves under it"
 else
-    fail "toolbox came out empty - git does not resolve under PATH=\$TOOLBOX, so the vacuous-guard case above passes on a broken PATH, not a masked pwsh"
+    fail "toolbox came out empty - git does not resolve under PATH=\$TOOLBOX, so the vacuous-guard case above passes on a broken PATH"
 fi
 
 FAKEREPO="$TMP/fakerepo/scripts/codex"; mkdir -p "$FAKEREPO"

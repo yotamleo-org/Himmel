@@ -26,7 +26,7 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-DEPS_ENGINE_LIB="$(winpath "$deps_engine_lib")"
+DEPS_ENGINE_LIB="$deps_engine_lib"
 export DEPS_ENGINE_LIB
 
 write_version_stub() {
@@ -415,8 +415,8 @@ echo "$outI" | jq -e '.below == false and .equal == true and .above == true and 
   || fail "case i: unexpected versionGte results (got: $outI)"
 echo "ok: case i — versionGte: below/equal/above a floor, and a v-prefixed actual, all correct"
 
-outJ=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-help.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-help.himmelctl-cache/luna-config.json")" \
+outJ=$(HIMMELCTL_CACHE_DIR="$work/deps-help.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/deps-help.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" --help)
 grepq "$outJ" 'deps status' || fail "case j: --help should list 'deps status' (got: $outJ)"
 grepq "$outJ" 'deps ensure' || fail "case j: --help should list 'deps ensure' (got: $outJ)"
@@ -424,15 +424,15 @@ grepq "$outJ" 'deps upgrade' || fail "case j: --help should list 'deps upgrade' 
 echo "ok: case j — --help lists deps status|ensure|upgrade"
 
 set +e
-errK1=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-caseK.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-caseK.himmelctl-cache/luna-config.json")" \
+errK1=$(HIMMELCTL_CACHE_DIR="$work/deps-caseK.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/deps-caseK.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" deps 2>&1); rcK1=$?
 set -e
 [ "$rcK1" -eq 2 ] || fail "case k: 'deps' with no verb should exit 2 (got rc=$rcK1): $errK1"
 grepq "$errK1" -F 'status|ensure|upgrade' || fail "case k: error should name the verb requirement (got: $errK1)"
 set +e
-errK2=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-caseK.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-caseK.himmelctl-cache/luna-config.json")" \
+errK2=$(HIMMELCTL_CACHE_DIR="$work/deps-caseK.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/deps-caseK.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" deps bogus 2>&1); rcK2=$?
 set -e
 [ "$rcK2" -eq 2 ] || fail "case k: 'deps bogus' should exit 2 (got rc=$rcK2): $errK2"
@@ -447,10 +447,10 @@ qmdPresentMarker="$work/qmd-present-marker"
 
 cat > "$qmdResolver" <<STUB
 #!/usr/bin/env bash
-has_qmd() { [ -f "$(winpath "$qmdPresentMarker")" ]; }
+has_qmd() { [ -f "$qmdPresentMarker" ]; }
 qmd_cmd() {
   if [ "\$1" = "--version" ]; then echo "qmd 9.9.9 (stub)"; return 0; fi
-  if [ "\$1" = "pull" ]; then printf 'pull\n' >> "$(winpath "$modelsLog")"; return 0; fi
+  if [ "\$1" = "pull" ]; then printf 'pull\n' >> "$modelsLog"; return 0; fi
   return 1
 }
 if [ "\${BASH_SOURCE[0]:-}" = "\${0:-}" ]; then
@@ -459,7 +459,7 @@ if [ "\${BASH_SOURCE[0]:-}" = "\${0:-}" ]; then
     # so cmdDepsEnsure's post-install re-probe (depStatus) reads qmd green and
     # KEEPS it in the installed count: the genuine-install path case p asserts
     # alongside redtool's non-converging fail-closed path.
-    install) printf 'install\n' >> "$(winpath "$installLog")"; printf 'present\n' > "$(winpath "$qmdPresentMarker")" ;;
+    install) printf 'install\n' >> "$installLog"; printf 'present\n' > "$qmdPresentMarker" ;;
     *) exit 2 ;;
   esac
 fi
@@ -510,7 +510,7 @@ JSON
 
 cat > "$fixtureRepo/scripts/lib/fake-install.sh" <<STUB
 #!/usr/bin/env bash
-printf 'install %s\n' "\$*" >> "$(winpath "$installLog")"
+printf 'install %s\n' "\$*" >> "$installLog"
 exit 0
 STUB
 chmod +x "$fixtureRepo/scripts/lib/fake-install.sh"
@@ -521,9 +521,9 @@ link_hermetic_tool bash "$stub"
 depsPath="$stub:$(scrub_path "$PATH" redtool-does-not-exist)"
 
 runDeps() {
-  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_INTERACTIVE=0 PATH="$depsPath" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-runDeps.himmelctl-cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-runDeps.himmelctl-cache/luna-config.json")" \
+  HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_INTERACTIVE=0 PATH="$depsPath" \
+    HIMMELCTL_CACHE_DIR="$work/deps-runDeps.himmelctl-cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$work/deps-runDeps.himmelctl-cache/luna-config.json" \
     "$node_bin" "$wizard" deps "$@"
 }
 
@@ -593,9 +593,9 @@ echo present > "$qmdPresentMarker"
 rm -f "$installLog"
 depsPathQ="$stubQ:$PATH"
 set +e
-outQ=$(HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" PATH="$depsPathQ" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-caseQ.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-caseQ.himmelctl-cache/luna-config.json")" \
+outQ=$(HIMMELCTL_REPO_ROOT="$fixtureRepo" PATH="$depsPathQ" \
+  HIMMELCTL_CACHE_DIR="$work/deps-caseQ.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/deps-caseQ.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" deps ensure --yes </dev/null 2>&1); rcQ=$?
 set -e
 [ "$rcQ" -eq 0 ] || fail "case q: ensure with nothing missing should exit 0 (got rc=$rcQ): $outQ"
@@ -701,14 +701,14 @@ vlog="$work/case-v-priv.log"
 printf '#!/bin/sh\necho 1000\n' > "$vdir/id"; chmod +x "$vdir/id"
 cat > "$vdir/sudo" <<SUDO
 #!/usr/bin/env bash
-echo "sudo \$*" >> "$(winpath "$vlog")"
+echo "sudo \$*" >> "$vlog"
 if [ "\$1" = "-n" ] && [ "\$2" = "true" ] && [ "\$#" -eq 2 ]; then exit 1; fi
 exit 1
 SUDO
 chmod +x "$vdir/sudo"
 cat > "$vdir/apt-get" <<AG
 #!/usr/bin/env bash
-echo "apt-get \$*" >> "$(winpath "$vlog")"
+echo "apt-get \$*" >> "$vlog"
 exit 0
 AG
 chmod +x "$vdir/apt-get"
@@ -726,7 +726,7 @@ wsudoLog="$work/case-w-sudo.log"
 printf '#!/bin/sh\necho 1000\n' > "$wdir/id"; chmod +x "$wdir/id"
 cat > "$wdir/sudo" <<SUDO
 #!/usr/bin/env bash
-echo "sudo \$*" >> "$(winpath "$wsudoLog")"
+echo "sudo \$*" >> "$wsudoLog"
 if [ "\$1" = "-n" ]; then shift; fi
 if [ "\$1" = "true" ] && [ "\$#" -eq 1 ]; then exit 0; fi
 exec "\$@"
@@ -735,7 +735,7 @@ chmod +x "$wdir/sudo"
 waptLog="$work/case-w-aptget.log"
 cat > "$wdir/apt-get" <<AG
 #!/usr/bin/env bash
-echo "apt-get \$*" >> "$(winpath "$waptLog")"
+echo "apt-get \$*" >> "$waptLog"
 exit 0
 AG
 chmod +x "$wdir/apt-get"
@@ -787,7 +787,7 @@ chmod +x "$ydir/sudo"
 yaptLog="$work/case-y-aptget.log"
 cat > "$ydir/apt-get" <<AG
 #!/usr/bin/env bash
-echo "apt-get \$*" >> "$(winpath "$yaptLog")"
+echo "apt-get \$*" >> "$yaptLog"
 if [ "\$1" = "update" ]; then exit 0; fi
 echo "E: Unable to locate package gitleaks" >&2
 exit 100
@@ -807,7 +807,7 @@ zdir="$work/case-z-bin"; mkdir -p "$zdir"
 zcurlLog="$work/case-z-curl.log"
 cat > "$zdir/curl" <<CURL
 #!/usr/bin/env bash
-echo "curl \$*" >> "$(winpath "$zcurlLog")"
+echo "curl \$*" >> "$zcurlLog"
 exit 1
 CURL
 chmod +x "$zdir/curl"
@@ -847,7 +847,7 @@ cat > "$fixtureRepoAA/scripts/install/deps.json" <<JSON
 JSON
 cat > "$fixtureRepoAA/scripts/lib/fake-hometool-install.sh" <<STUB
 #!/usr/bin/env bash
-printf 'install\n' >> "$(winpath "$installLogAA")"
+printf 'install\n' >> "$installLogAA"
 mkdir -p "\$HOME/.bun/bin"
 printf '#!/usr/bin/env bash\necho stub-hometool\n' > "\$HOME/.bun/bin/hometool-not-on-path"
 chmod +x "\$HOME/.bun/bin/hometool-not-on-path"
@@ -859,9 +859,9 @@ link_hermetic_tool bash "$stubAA"
 depsPathAA="$stubAA:$(scrub_path "$PATH" hometool-not-on-path)"
 
 set +e
-outAA=$(HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoAA")" HIMMELCTL_INTERACTIVE=0 PATH="$depsPathAA" HOME="$(winpath "$homeAA")" USERPROFILE="$(winpath "$homeAA")" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-caseAA.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-caseAA.himmelctl-cache/luna-config.json")" \
+outAA=$(HIMMELCTL_REPO_ROOT="$fixtureRepoAA" HIMMELCTL_INTERACTIVE=0 PATH="$depsPathAA" HOME="$homeAA" \
+  HIMMELCTL_CACHE_DIR="$work/deps-caseAA.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/deps-caseAA.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" deps ensure --yes </dev/null 2>&1); rcAA=$?
 set -e
 [ "$rcAA" -eq 0 ] || fail "case aa: ensure --yes should exit 0 once the augmented-PATH re-probe finds hometool (got rc=$rcAA): $outAA"
@@ -901,7 +901,7 @@ cat > "$fixtureRepoCC/scripts/install/deps.json" <<JSON
 JSON
 cat > "$fixtureRepoCC/scripts/lib/fake-hometool-install.sh" <<STUB
 #!/usr/bin/env bash
-printf 'install\n' >> "$(winpath "$installLogCC")"
+printf 'install\n' >> "$installLogCC"
 STUB
 chmod +x "$fixtureRepoCC/scripts/lib/fake-hometool-install.sh"
 
@@ -911,9 +911,9 @@ depsPathCC="$stubCC:$(scrub_path "$PATH" hometool-not-on-path)"
 
 rm -f "$installLogCC"
 set +e
-outCCdry=$(HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoCC")" HIMMELCTL_INTERACTIVE=0 PATH="$depsPathCC" HOME="$(winpath "$homeCC")" USERPROFILE="$(winpath "$homeCC")" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-caseCC-dry.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-caseCC-dry.himmelctl-cache/luna-config.json")" \
+outCCdry=$(HIMMELCTL_REPO_ROOT="$fixtureRepoCC" HIMMELCTL_INTERACTIVE=0 PATH="$depsPathCC" HOME="$homeCC" \
+  HIMMELCTL_CACHE_DIR="$work/deps-caseCC-dry.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/deps-caseCC-dry.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" deps ensure --dry-run </dev/null 2>&1); rcCCdry=$?
 set -e
 [ "$rcCCdry" -eq 0 ] || fail "case cc (dry-run): should exit 0 -- hometool is already present via the augmented PATH, nothing to plan (got rc=$rcCCdry): $outCCdry"
@@ -922,9 +922,9 @@ grepq "$outCCdry" -F 'DRY:' && fail "case cc (dry-run): a dep already present vi
 grepq "$outCCdry" -F 'hometool' && fail "case cc (dry-run): hometool must not be named at all -- it never needed converging (got: $outCCdry)"
 
 set +e
-outCC=$(HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoCC")" HIMMELCTL_INTERACTIVE=0 PATH="$depsPathCC" HOME="$(winpath "$homeCC")" USERPROFILE="$(winpath "$homeCC")" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-caseCC.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-caseCC.himmelctl-cache/luna-config.json")" \
+outCC=$(HIMMELCTL_REPO_ROOT="$fixtureRepoCC" HIMMELCTL_INTERACTIVE=0 PATH="$depsPathCC" HOME="$homeCC" \
+  HIMMELCTL_CACHE_DIR="$work/deps-caseCC.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/deps-caseCC.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" deps ensure --yes </dev/null 2>&1); rcCC=$?
 set -e
 [ "$rcCC" -eq 0 ] || fail "case cc: ensure --yes should exit 0 (got rc=$rcCC): $outCC"
@@ -933,7 +933,7 @@ grepq "$outCC" -F 'about to install' && fail "case cc: must NEVER print 'about t
 [ -f "$installLogCC" ] && fail "case cc: the install script must NEVER run -- hometool was already present via the augmented PATH from the START of the run (got: $(cat "$installLogCC"))"
 echo "ok: case cc — a dep a PRIOR run already installed into ~/.bun/bin reads present from the START of the run (never replanned, never re-installed)"
 
-outDD=$(BIN_JS_LIB="$(winpath "$wizard")" "$node_bin" -e "
+outDD=$(BIN_JS_LIB="$wizard" "$node_bin" -e "
 const path = require('path');
 const { augmentPathForRun } = require(process.env.BIN_JS_LIB);
 const pre = path.join('/usr', 'bin');
@@ -965,7 +965,7 @@ chmod +x "$eedir/sudo"
 eeaptLog="$work/case-ee-aptget.log"
 cat > "$eedir/apt-get" <<AG
 #!/usr/bin/env bash
-echo "apt-get \$*" >> "$(winpath "$eeaptLog")"
+echo "apt-get \$*" >> "$eeaptLog"
 if [ "\$1" = "install" ] && [ "\$3" = "unzip" ]; then
   printf '#!/usr/bin/env bash\necho stub-unzip\n' > "$eedir/unzip"
   chmod +x "$eedir/unzip"
@@ -976,7 +976,7 @@ chmod +x "$eedir/apt-get"
 eecurlLog="$work/case-ee-curl.log"
 cat > "$eedir/curl" <<CURL
 #!/usr/bin/env bash
-echo "curl \$*" >> "$(winpath "$eecurlLog")"
+echo "curl \$*" >> "$eecurlLog"
 exit 1
 CURL
 chmod +x "$eedir/curl"
@@ -1006,7 +1006,7 @@ chmod +x "$ffdir/apt-get"
 ffcurlLog="$work/case-ff-curl.log"
 cat > "$ffdir/curl" <<CURL
 #!/usr/bin/env bash
-echo "curl \$*" >> "$(winpath "$ffcurlLog")"
+echo "curl \$*" >> "$ffcurlLog"
 exit 1
 CURL
 chmod +x "$ffdir/curl"
@@ -1023,13 +1023,13 @@ printf '#!/bin/sh\nexit 0\n' > "$hhdir/unzip"; chmod +x "$hhdir/unzip"
 hhprivLog="$work/case-hh-priv.log"
 cat > "$hhdir/sudo" <<SUDO
 #!/usr/bin/env bash
-echo "sudo \$*" >> "$(winpath "$hhprivLog")"
+echo "sudo \$*" >> "$hhprivLog"
 exit 1
 SUDO
 chmod +x "$hhdir/sudo"
 cat > "$hhdir/apt-get" <<AG
 #!/usr/bin/env bash
-echo "apt-get \$*" >> "$(winpath "$hhprivLog")"
+echo "apt-get \$*" >> "$hhprivLog"
 exit 1
 AG
 chmod +x "$hhdir/apt-get"
@@ -1086,9 +1086,9 @@ link_hermetic_tool bash "$stubGG"
 depsPathGG="$stubGG:$(scrub_path "$PATH" ghosttool-never-lands)"
 
 set +e
-outGG=$(HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoGG")" HIMMELCTL_INTERACTIVE=0 PATH="$depsPathGG" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-caseGG.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-caseGG.himmelctl-cache/luna-config.json")" \
+outGG=$(HIMMELCTL_REPO_ROOT="$fixtureRepoGG" HIMMELCTL_INTERACTIVE=0 PATH="$depsPathGG" \
+  HIMMELCTL_CACHE_DIR="$work/deps-caseGG.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/deps-caseGG.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" deps ensure --yes </dev/null 2>&1); rcGG=$?
 set -e
 [ "$rcGG" -eq 1 ] || fail "case gg: ensure --yes should exit 1 -- the no-op recipe never lands ghosttool (got rc=$rcGG): $outGG"
@@ -1107,7 +1107,7 @@ outTL=$(cd "$repo_root" && "$node_bin" -e '
   const ctx = { repoRoot: process.cwd(), platform: "linux", env: { ...process.env, PATH: process.argv[1] } };
   const status = engine.depStatus(dep, ctx);
   console.log(status.severity, engine.buildDepEntry(dep, ctx, { upgrade: true }).args.at(-1));
-' "$(winpath "$stubTL")" 2>&1) || fail "case timelimit: node failed: $outTL"
+' "$stubTL" 2>&1) || fail "case timelimit: node failed: $outTL"
 [ "$outTL" = "green coreutils" ] || fail "case timelimit: gtimeout alone should read green and upgrade coreutils (got: $outTL)"
 echo "ok: case timelimit — gtimeout alone satisfies the timeout dependency, and an upgrade names coreutils"
 
@@ -1120,7 +1120,7 @@ outTK=$(cd "$repo_root" && "$node_bin" -e '
   const engine = require("./scripts/himmelctl/lib/deps-engine.js");
   const dep = engine.loadDeps(process.cwd()).find((d) => d.id === "timeout");
   console.log(engine.depStatus(dep, { repoRoot: process.cwd(), platform: "linux", env: { ...process.env, PATH: process.argv[1] } }).severity);
-' "$(winpath "$stubTK")" 2>&1) || fail "case timelimit-k: node failed: $outTK"
+' "$stubTK" 2>&1) || fail "case timelimit-k: node failed: $outTK"
 [ "$outTK" = "red" ] || fail "case timelimit-k: a timeout that cannot run -k must not read healthy (got: $outTK)"
 echo "ok: case timelimit-k — a timeout without -k reads as missing"
 

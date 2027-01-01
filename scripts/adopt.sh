@@ -226,7 +226,7 @@ PORTABLE_FILES=(
   scripts/lib/user-slug.sh
   scripts/lib/forge-localgit.sh
   scripts/lib/forge-none.sh
-  scripts/cr/critics.json
+  scripts/handover/critics.json
   scripts/lib/ticket-status.sh
   scripts/lib/merge-rows-effective.py
   scripts/lib/status-marker.sh
@@ -1394,25 +1394,25 @@ build_jira_cli() {
     echo "  jira CLI dist already built — skipping"
     return 0
   fi
-  local pm=""
+  local pm="" get=install
   if command -v npm >/dev/null 2>&1; then
-    pm=npm
+    pm=npm get=ci
   elif command -v bun >/dev/null 2>&1; then
     pm=bun
   fi
   if [[ -z "$pm" ]]; then
     echo "  jira CLI: skipping build (no npm or bun — install one to build dist/)." >&2
-    echo "  Manual: (cd scripts/jira && npm install && npm run build)" >&2
+    echo "  Manual: (cd scripts/jira && npm ci && npm run build)" >&2
     return 0
   fi
   echo "──── Building jira CLI (scripts/jira/dist) ────"
   if [[ $DRY_RUN -eq 1 ]]; then
-    echo "DRY: (cd scripts/jira && $pm install && $pm run build)"
+    echo "DRY: (cd scripts/jira && $pm $get && $pm run build)"
     return 0
   fi
   local ok=1
   if [[ "$pm" == "npm" ]]; then
-    ( cd "$jira_dir" && npm install --silent && npm run build --silent ) || ok=0
+    ( cd "$jira_dir" && npm ci --silent && npm run build --silent ) || ok=0
   else
     ( cd "$jira_dir" && bun install && bun run build ) || ok=0
   fi
@@ -1420,7 +1420,7 @@ build_jira_cli() {
     echo "  jira CLI built. Invoke: node $HIMMEL_ROOT/scripts/jira/dist/index.js --help"
   else
     echo "  WARNING: jira CLI build failed — continuing (the preflight flagged this too)." >&2
-    echo "  Manual: (cd scripts/jira && $pm install && $pm run build)" >&2
+    echo "  Manual: (cd scripts/jira && $pm $get && $pm run build)" >&2
   fi
 }
 
@@ -1975,7 +1975,7 @@ claude_critic_row() {
   if command -v node >/dev/null 2>&1; then
     route=$(node "${ADOPT_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind judge --no-lanes 2>/dev/null) || return 1
   else
-    route=$(jq -c '.claude_floor // empty' "$HIMMEL_ROOT/scripts/cr/critics.json" 2>/dev/null) || return 1
+    route=$(jq -c '.claude_floor // empty' "$HIMMEL_ROOT/scripts/handover/critics.json" 2>/dev/null) || return 1
   fi
   model=$(printf '%s' "$route" | jq -r '.model // empty' 2>/dev/null) || return 1
   effort=$(printf '%s' "$route" | jq -r '.effort // empty' 2>/dev/null) || return 1

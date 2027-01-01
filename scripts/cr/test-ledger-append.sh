@@ -980,7 +980,7 @@ check "E2BIG shim control: a small argv still reaches the real node" "$?" "0"
 E2L="$tmp/e2big-ledger.jsonl"; : > "$E2L"
 E2H=$(printf '%040d' 3204)
 PATH="$E2/bin:$PATH" CR_LEDGER="$E2L" bash "$LA" finding --branch b --head "$E2H" --model m --id e-1 --severity critical --file f --line 3 --verdict agreed 2>"$tmp/e2big.err"
-check "finding write survives the Windows argv cap (rc 0)" "$?" "0"
+check "finding write survives a large argument (rc 0)" "$?" "0"
 check "finding write under the argv cap lands its row" "$(grep -c '"finding_id":"e-1"' "$E2L")" "1"
 PATH="$E2/bin:$PATH" CR_LEDGER="$E2L" bash "$LA" avail --branch b --head "$E2H" --model m --status ok 2>>"$tmp/e2big.err"
 check "avail write under the argv cap lands its row" "$(grep -c '"kind":"avail"' "$E2L")" "1"
