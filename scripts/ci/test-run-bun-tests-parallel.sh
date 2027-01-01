@@ -120,9 +120,28 @@ printf 'PASS: a flaky bucket retries once alone, records FLAKE and keeps its fir
 rm -rf "$tmp/runs" "$tmp/out.xml"; mkdir -p "$tmp/runs" || exit 1
 rc=0
 (cd "$tmp" && BUN_PAR_FAIL_FILE=f2 bash "$RUNNER" fx fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$tmp/out.xml" > "$tmp/output" 2>&1) || rc=$?
-{ [ "$rc" -eq 1 ] && grep -q '^\[FAIL\] fx — failed both attempts' "$tmp/output" && [ "$(runs_of f3)" -eq 2 ] && grep -q '<testsuites .*failures="2"' "$tmp/out.xml"; } ||
+{ [ "$rc" -eq 1 ] && grep -q '^\[FAIL\] fx — failed both attempts' "$tmp/output" && [ "$(runs_of f3)" -eq 2 ] && grep -q '<testsuites .*failures="3"' "$tmp/out.xml"; } ||
   { printf 'FAIL: a flake beside a bucket that fails twice must keep its first failure in the merged JUnit (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
 printf 'PASS: a flake beside a bucket that fails twice keeps its first failure\n'
+mkdir -p "$tmp/turns" || exit 1
+cat > "$tmp/turns/both.test.ts" <<'TS'
+import { test, expect } from "bun:test";
+import { appendFileSync, readFileSync } from "node:fs";
+const path = process.env.BUN_PAR_RUNS + "/both";
+appendFileSync(path, "x\n");
+const turn = readFileSync(path, "utf8").split("\n").length - 1;
+test("only the first try fails", () => expect(turn).toBeGreaterThan(1));
+test("only the second try fails", () => expect(turn).toBe(1));
+TS
+cp "$tmp/fx/f1.test.ts" "$tmp/turns/f1.test.ts" || exit 1
+for jobs in 1 2; do
+  rm -rf "$tmp/runs" "$tmp/out.xml"; mkdir -p "$tmp/runs" || exit 1
+  rc=0
+  (cd "$tmp" && BUN_TEST_JOBS=$jobs bash "$RUNNER" turns turns --reporter=junit --reporter-outfile="$tmp/out.xml" > "$tmp/output" 2>&1) || rc=$?
+  { [ "$rc" -eq 1 ] && [ "$(grep -c '<failure' "$tmp/out.xml")" -eq 2 ] && [ "$(grep -c '^<testsuites ' "$tmp/out.xml")" -eq 1 ] && grep -q '<testsuites .*failures="2"' "$tmp/out.xml"; } ||
+    { printf 'FAIL: the report must hold the failures of both tries (jobs=%s rc=%s)\n' "$jobs" "$rc"; cat "$tmp/output" "$tmp/out.xml"; exit 1; }
+done
+printf 'PASS: a bucket that fails twice reports the failures of both tries\n'
 
 mkdir -p "$tmp/stubbin" || exit 1
 cat > "$tmp/stubbin/bun" <<'STUB'

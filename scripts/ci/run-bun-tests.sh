@@ -205,14 +205,9 @@ only_time() {
     done
   done
 }
-merge_junit() {
-  [ "$nb" -gt 1 ] && [ -n "$outfile" ] || return 0
-  local i present=()
-  for i in $(seq 1 "$nb"); do
-    [ -s "$logs/$i.xml" ] || return 1
-    present+=("$logs/$i.xml")
-  done
-  mkdir -p "$(dirname "$outfile")" || return 1
+join_junit() {
+  local to="$1"
+  shift
   awk '
     FNR == 1 { next }
     /^<testsuites / {
@@ -230,7 +225,17 @@ merge_junit() {
       printf "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
       printf "<testsuites name=\"bun test\" tests=\"%d\" assertions=\"%d\" failures=\"%d\" skipped=\"%d\" time=\"%s\">\n", sum["tests"], sum["assertions"], sum["failures"], sum["skipped"], sum["time"]
       printf "%s</testsuites>\n", body
-    }' "${present[@]}" > "$logs/merged.xml" && cp "$logs/merged.xml" "$outfile"
+    }' "$@" > "$logs/merged.xml" && cp "$logs/merged.xml" "$to"
+}
+merge_junit() {
+  [ "$nb" -gt 1 ] && [ -n "$outfile" ] || return 0
+  local i present=()
+  for i in $(seq 1 "$nb"); do
+    [ -s "$logs/$i.xml" ] || return 1
+    present+=("$logs/$i.xml")
+  done
+  mkdir -p "$(dirname "$outfile")" || return 1
+  join_junit "$outfile" "${present[@]}"
 }
 finish() {
   merge_junit
@@ -270,7 +275,13 @@ for i in "${failed[@]}"; do
 done
 run_round 2 "${failed[@]}"
 for i in "${failed[@]}"; do
-  [ ! -s "$logs/$i.first.xml" ] || cp "$logs/$i.first.xml" "$(report_of "$i")"
+  [ -s "$logs/$i.first.xml" ] || continue
+  report=$(report_of "$i")
+  if [ "$(bucket_rc "$i" 2)" -ne 0 ] && [ -s "$report" ]; then
+    join_junit "$report" "$logs/$i.first.xml" "$report" || exit 1
+  else
+    cp "$logs/$i.first.xml" "$report"
+  fi
 done
 for i in "${failed[@]}"; do
   if [ "$(bucket_rc "$i" 2)" -eq 86 ] && witness_hit "$i" 2; then
