@@ -70,7 +70,7 @@
           <a class="gn pj" href="#gn-build" data-node="gn-build"><rect x="386" y="222" width="228" height="56" rx="10"/><text x="490" y="246">Build in a worktree</text><text class="gsub" x="490" y="266">test → change → run</text><g class="gloop" transform="translate(585 250)"><circle r="11"/><path d="M11 0 l-4 -5 M11 0 l5 -4"/></g></a>
           <a class="gn pj" href="#gn-guard" data-node="gn-guard"><rect x="180" y="334" width="210" height="52" rx="10"/><text x="285" y="358">Guardrails</text><text class="gsub" x="285" y="376">on every tool call</text></a>
           <a class="gn pj" href="#gn-ci" data-node="gn-ci"><rect x="405" y="334" width="190" height="52" rx="10"/><text x="500" y="358">Tests &amp; CI</text><text class="gsub" x="500" y="376">on every push</text></a>
-          <a class="gn cl" href="#gn-review" data-node="gn-review"><rect x="610" y="334" width="210" height="52" rx="10"/><text x="715" y="358">Second-model review</text><text class="gsub" x="715" y="376">Claude + OpenAI GPT</text></a>
+          <a class="gn cl" href="#gn-review" data-node="gn-review"><rect x="610" y="334" width="210" height="52" rx="10"/><text x="715" y="358">Second-model review</text><text class="gsub" x="715" y="376">Reader and judge</text></a>
           <a class="gn gate" href="#gn-gate" data-node="gn-gate"><path d="M500 424 L536 470 L500 516 L464 470 Z"/><text x="500" y="474" class="gsym">⊘</text><text class="gsub" x="500" y="536">Merge gate</text></a>
           <a class="gn hu" href="#gn-approve" data-node="gn-approve"><rect x="628" y="444" width="164" height="52" rx="10"/><text x="710" y="468">Approval</text><text class="gsub" x="710" y="486">you, or the chief</text></a>
           <a class="gn pj" href="#gn-ship" data-node="gn-ship"><rect x="832" y="444" width="146" height="52" rx="10"/><text x="905" y="468">Ship</text><text class="gsub" x="905" y="486">merge + handover</text></a>
@@ -109,10 +109,8 @@
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
           <h4 class="gsubh">Starting a worker</h4>
           <ol class="chain">
-            <li class="ck" data-k="tier" data-src="scripts/handover/chief-kit/headed-arm-worker.sh:1403"><span class="cq">A top-tier worker (opus, fable) without a stated reason?</span><span class="cby">the worker start</span><span class="oc o-refuse">Refuse</span><span class="cnext">Back to the brief, which must say why.</span></li>
             <li class="ck" data-k="cap" data-src="scripts/lib/usage-preflight.sh:675"><span class="cq">Is the fleet at its size cap?</span><span class="cby">the usage check <span class="reach">in your project</span></span><span class="oc o-refuse">Wait</span><span class="cnext">The chief waits until a worker finishes.</span></li>
-            <li class="ck" data-k="usage" data-src="scripts/handover/chief-kit/headed-arm-worker.sh:2414"><span class="cq">Is this lane's usage bank used up? (the usage check says the budget is spent)</span><span class="cby">the worker start</span><span class="oc o-refuse">Refuse</span><span class="cnext">The launch is refused: park the ticket and retry later. A stale or unknown bank reading does not stop the launch.</span></li>
-            <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">The worker starts in its own window, with a one-time token for later changes of plan.</span></li>
+            <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">The worker starts in its own thread, with a one-time token for later changes of plan.</span></li>
           </ol>
           <p class="try" hidden><span class="try-l">What if</span> <button type="button" data-hit="cap">the fleet is full</button><button type="button" data-hit="ok">there is a free slot</button></p>
         </div>
@@ -191,15 +189,15 @@
       <details class="gnd" id="gn-review" data-t="review">
         <summary><span class="gnd-n">Second-model review</span><span class="reach r-clone">from your himmel clone</span></summary>
         <div class="gbody">
-          <p class="gwhat">The automated review has a second model family review the diff: OpenAI GPT through the Codex CLI, with Claude over the API when that lane is on. A project installed without the Codex CLI reviews with Claude alone, and its merge gate asks for that Claude review instead of a Codex one. A finding you agree with sends the change back to the worktree; a pull request cannot open until the review has run, except in a starter install, which does not add that check.</p>
+          <p class="gwhat">A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available.</p>
           <h3 class="gl-h"><b>2</b> The loop inside this step</h3>
-          <ol class="inner"><li>Review round</li><li>Findings</li><li>Agree: fix and push</li><li>Next round, three at most</li><li>Clean: the review is marked done</li></ol>
+          <ol class="inner"><li>Read the diff</li><li>Repair findings</li><li>Rerun affected checks</li><li>Check the request and proof</li><li>Report both answers for the same commit</li></ol>
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
-          <h4 class="gsubh">Each review round</h4>
+          <h4 class="gsubh">Branch review</h4>
           <ol class="chain">
-            <li class="ck" data-k="find" data-src=".claude/commands/pr-check.md:32"><span class="cq">A blocking finding that you agree with?</span><span class="cby">the automated review</span><span class="oc o-refuse">Back to Build</span><span class="cnext">Fix it, push again, and a new review round starts.</span></li>
-            <li class="ck" data-k="cap" data-src="scripts/cr/review-round.sh:1831"><span class="cq">Three full rounds used already?</span><span class="cby">the review round</span><span class="oc o-ask">Ask</span><span class="cnext">One diff-only round may follow, and it blocks only on critical findings or ones that show a flow broken today. A judge NO-GO, every finding of that round fixed, or a red CI run buys one more bounded diff-only round. A fourth full round is refused.</span></li>
-            <li class="ck end" data-k="clean" data-src="scripts/cr/clear-review-marker.sh:1782"><span class="cq">Clean</span><span class="cby">the review-done marker</span><span class="oc o-allow">Allow</span><span class="cnext">The review-owed marker is cleared.</span></li>
+            <li class="ck" data-k="find" data-src=".claude/commands/pr-check.md:17"><span class="cq">Did either reviewer find a problem?</span><span class="cby">the reader or judge</span><span class="oc o-refuse">Back to Build</span><span class="cnext">Fix it, commit the change, rerun the affected checks and return to the reader.</span></li>
+            <li class="ck" data-k="cap" data-src="scripts/cr/review-round.sh:1831"><span class="cq">Legacy panel only. Three full rounds used already?</span><span class="cby">the review round</span><span class="oc o-ask">Ask</span><span class="cnext">One diff-only round may follow, and it blocks only on critical findings or ones that show a flow broken today. A judge NO-GO, every finding of that round fixed, or a red CI run buys one more bounded diff-only round. A fourth full round is refused.</span></li>
+            <li class="ck end" data-k="clean" data-src=".claude/commands/pr-check.md:19"><span class="cq">Both reviewers report no findings on the same commit?</span><span class="cby">the reader and judge</span><span class="oc o-allow">Allow</span><span class="cnext">Report the reviewed commit and both answers.</span></li>
           </ol>
           <p class="try" hidden><span class="try-l">What if</span> <button type="button" data-hit="find">the review finds a real bug</button><button type="button" data-hit="clean">nothing blocking is found</button></p>
           <h4 class="gsubh">Opening the pull request</h4>

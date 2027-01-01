@@ -569,6 +569,43 @@ test("a keyring value holding a quote and a backslash is masked in a tool call's
   expect(text).not.toContain("q7x2");
 });
 
+test.each(process.platform === "darwin" ? ["credentials file"] : ["keyring", "credentials file"])("a %s value on two lines is masked whole and line by line", async (from) => {
+  const h = home(), creds = join(h, "creds");
+  const lines = ["kr-first-q7x2", "kr-second-q7x2"], kr = lines.join("\n");
+  const k = stubKeyring(h);
+  stubKeychain(h);
+  mkdirSync(creds);
+  if (from === "keyring") k.put("FIRECRAWL_API_KEY", kr);
+  else writeFileSync(join(creds, "FIRECRAWL_API_KEY"), kr);
+  const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${lines[1]} files.`)
+    .replace('"command":"ls"', `"command":${JSON.stringify("echo " + kr)}`);
+  journal(h, "-proj", RUN, body);
+  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", CREDENTIALS_DIRECTORY: creds, HOME: h } });
+  const text = await (await get(port, RUN)).text();
+  const args = parse(text).find((e) => e.type === "TOOL_CALL_ARGS" && (e as any).toolCallId === "toolu_ls") as any;
+  expect(JSON.parse(args.delta).command).toBe("echo ‹redacted›");
+  expect(text).toContain("List ‹redacted› files.");
+  expect(text).not.toContain("q7x2");
+});
+
+test("a Keychain value printed as hex is masked decoded, line by line and as hex, and a real hex secret stays masked", async () => {
+  const h = home(), k = stubKeyring(h), bin = join(h, "kbin"), chains = join(h, "Library", "Keychains");
+  const lines = ["kc-first-q7x2", "kc-second-q7x2"], kr = lines.join("\n"), hex = Buffer.from(kr).toString("hex"), real = "9f86d081884c7d65";
+  mkdirSync(chains, { recursive: true });
+  writeFileSync(join(chains, "login.keychain-db"), "");
+  writeFileSync(join(bin, "uname"), "#!/bin/sh\necho Darwin\n", { mode: 0o755 });
+  writeFileSync(join(bin, "security"), `#!/bin/sh\ncase "$*" in\n  show-keychain-info*) exit 0 ;;\n  "find-generic-password -s himmel -a FIRECRAWL_API_KEY -w "*) echo ${hex} ;;\n  "find-generic-password -s himmel -a JIRA_API_TOKEN -w "*) echo ${real} ;;\n  *) exit 44 ;;\nesac\n`, { mode: 0o755 });
+  const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${lines[1]} then ${hex} then ${real} files.`)
+    .replace('"command":"ls"', `"command":${JSON.stringify("echo " + kr)}`);
+  journal(h, "-proj", RUN, body);
+  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", JIRA_API_TOKEN: "", HOME: h } });
+  const text = await (await get(port, RUN)).text();
+  const args = parse(text).find((e) => e.type === "TOOL_CALL_ARGS" && (e as any).toolCallId === "toolu_ls") as any;
+  expect(JSON.parse(args.delta).command).toBe("echo ‹redacted›");
+  expect(text).toContain("List ‹redacted› then ‹redacted› then ‹redacted› files.");
+  for (const shown of ["q7x2", hex, real]) expect(text).not.toContain(shown);
+});
+
 test("a server env secret holding a quote, a backslash and a newline is masked in a tool call's arguments", async () => {
   const h = home();
   const kr = 'kr"only\\q7x2\nq7x2-tail';

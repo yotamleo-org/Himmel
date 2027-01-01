@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lanes/bench/scorecard/review-rounds.sh - review rounds per merged PR
 # for a [--since, --until) window, and their per-day distribution.
-#
-# A round is one counted review-round.sh start on the PR's head branch. That
-# script keeps the count in <git common dir>/cr-review-rounds/<branch>.round, so
-# the count is read from that record, never from transcripts. A merged PR whose
-# branch has no (or a non-numeric) counter is unmeasured: shown as `-`, kept out
-# of the distribution and counted apart.
-#
-# Default output, one line per UTC merge day:
-#   <day> prs=<n> median=<m> p90=<p> max=<x> top=#<pr>:<rounds>,... unmeasured=<k>
-# --tsv prints the per-PR rows instead:  <day> <pr> <branch> <rounds|->
-#
-#
 # Platform guard: POSIX bash 3.2+ plus jq and gh.
-#
-# Usage: review-rounds.sh --since <ISO8601> [--until <ISO8601>] [--tsv]
-# The repo is this checkout's own remote: the counters are this checkout's too.
-# Seams: REVIEW_ROUNDS_GH (gh), REVIEW_ROUNDS_STATE_DIR (the counter dir).
 set -u
 set -o pipefail
 
@@ -29,7 +13,15 @@ while [ $# -gt 0 ]; do
         --since) SINCE="${2:?--since needs a value}"; shift 2 ;;
         --until) UNTIL="${2:?--until needs a value}"; shift 2 ;;
         --tsv) TSV=1; shift ;;
-        -h|--help) usage; exit 0 ;;
+        -h|--help)
+            usage
+            cat >&2 <<'HELP'
+
+Review rounds of each merged pull request of this checkout's repository, one line for each day:
+  <day> prs=<n> median=<m> p90=<p> max=<x> top=#<pr>:<rounds>,... unmeasured=<k>
+--tsv prints day, pull request, branch and rounds instead. `-` means no count was kept.
+HELP
+            exit 0 ;;
         *) echo "review-rounds: unknown argument: $1" >&2; usage; exit 2 ;;
     esac
 done

@@ -70,7 +70,6 @@ const WRITE_ROUTES: [string, unknown][] = [
   ["/api/run", { action: "x", target: "y" }],
   ["/api/board/drift-refresh", {}],
   ["/api/vm", { vm: {} }],
-  ["/api/report-settings", {}],
   ["/api/review-gate", { reviewers: [{ slug: "codex", mode: "hard", required: true, enabled: true, model: "gpt-6.2-test" }] }],
   ["/api/fleet-cap", { cap: 9 }],
   ["/api/roadmap/write", {}],
@@ -107,8 +106,8 @@ test("--read-only: GET and HEAD still work and GET /api/mode says readOnly", asy
   expect((await get(port, "/api/fleet-cap", "HEAD")).status).not.toBe(403);
 });
 
-const GET_ROUTES = ["/api/feed", "/api/projects", "/api/bank", "/api/board", "/api/cost", "/api/fleet-cap", "/api/health", "/api/mode", "/api/phase-stats", "/api/report",
-  "/api/reports", "/api/report-settings", "/api/reviewers", "/api/review-gate", "/api/roadmap", "/api/rollup", "/api/setup", "/api/shift", "/api/sources", "/api/layers",
+const GET_ROUTES = ["/api/feed", "/api/projects", "/api/bank", "/api/board", "/api/cost", "/api/fleet-cap", "/api/health", "/api/mode",
+  "/api/reviewers", "/api/review-gate", "/api/roadmap", "/api/rollup", "/api/setup", "/api/sources", "/api/layers",
   "/api/tool-health", "/api/tool-inventory", "/api/vm"];
 
 test("--read-only: a GET on every route writes nothing, file bytes and mtimes in the scratch tree are unchanged", async () => {
@@ -164,12 +163,6 @@ test("--read-only: a GET on every route writes nothing even when a CLI on the st
   } finally { process.env.PATH = path; rmSync(bin, { recursive: true, force: true }); }
 });
 
-test("RED control, no flag: the same GET sweep records the shift state, so the read-only sweep above is not vacuous", async () => {
-  const port = boot(false);
-  await get(port, "/api/shift");
-  expect(existsSync(join(dir, "handover", "shifts.jsonl.state.json"))).toBe(true);
-});
-
 test("RED control, no flag: the same review-gate POST writes the overlay, and /api/mode says readOnly false", async () => {
   const port = boot(false);
   expect(await (await get(port, "/api/mode")).json()).toEqual({ readOnly: false });
@@ -185,7 +178,7 @@ test("the page carries a hidden read-only banner that app.js shows from GET /api
   expect(app).toContain('fetch("/api/mode"');
   expect(app).toContain('$("#read-only-banner").hidden = false');
   expect(app).toMatch(/async function post\(path, body\) \{\n  if \(readOnly\) return \{ ok: false, status: 403/);
-  for (const sel of ['data-act="plan"', 'data-act="run"', 'data-act="vm-save"', 'data-act="reports-save"', 'data-act="review-gate-save"', 'data-act="setup-remove"', 'data-act="setup-verify"', 'data-act="drift-refresh"', "[data-vm]", "[data-rs]", "[data-fc]", "[data-rg]", "select.rm-theme", "form[data-setup-form]", "form[data-account-form]", "form[data-path-form]"]) {
+  for (const sel of ['data-act="plan"', 'data-act="run"', 'data-act="vm-save"', 'data-act="review-gate-save"', 'data-act="setup-remove"', 'data-act="setup-verify"', 'data-act="drift-refresh"', "[data-vm]", "[data-fc]", "[data-rg]", "select.rm-theme", "form[data-setup-form]", "form[data-account-form]", "form[data-path-form]"]) {
     expect(app.slice(app.indexOf("const WRITE_CONTROLS"), app.indexOf("function lockWrites"))).toContain(sel);
   }
   expect(app).toContain('document.querySelectorAll("[data-rm-card]")');

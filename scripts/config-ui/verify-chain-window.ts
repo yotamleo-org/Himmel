@@ -1,7 +1,7 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { chainLogPaths, chainWindow, readChainLogsAsync, rollupChain } from "../eval/worker-digest/chain-incidents.mjs";
+import { chainLogPaths, chainWindow, eachRunLogLineSync, eachSingleFileLineSync, readChainLogsAsync, rollupChain } from "../eval/worker-digest/chain-incidents.mjs";
 import { startServer, stationRoot } from "./server";
 
 const args = process.argv.slice(2);
@@ -46,6 +46,25 @@ function copyUpTo(from: string, to: string): boolean {
   return true;
 }
 
+function copyRunLogUpTo(from: string, to: string): boolean {
+  mkdirSync(dirname(to), { recursive: true });
+  const fd = openSync(to, "w");
+  let kept: string[] = [], readable = 0;
+  const flush = () => { if (kept.length) writeFileSync(fd, `${kept.join("\n")}\n`); kept = []; };
+  try {
+    readable = eachRunLogLineSync([from], window, (line: string) => {
+      let ts = NaN;
+      try { ts = Date.parse(JSON.parse(line).ts); } catch { }
+      if (line && !(ts > through) && kept.push(line) === 5000) flush();
+    }, { strict: true }).readable;
+    flush();
+  } finally { closeSync(fd); }
+  if (!readable) rmSync(to);
+  return readable > 0;
+}
+
+const window = chainWindow(new URLSearchParams({ since }), through);
+
 function snapshot(): number {
   mkdirSync(join(copyRepo, ".claude", "logs"), { recursive: true });
   mkdirSync(copyHome, { recursive: true });
@@ -53,29 +72,31 @@ function snapshot(): number {
   const slots = new Map<string, string>();
   let bytes = 0;
   for (const name of NAMES) {
+    const copy = name === "run" ? copyRunLogUpTo : copyUpTo;
     for (const file of live[name]) {
       const dir = dirname(file);
       if (!slots.has(dir)) slots.set(dir, join(copyRepo, ".claude", "worktrees", String(slots.size).padStart(4, "0"), ".claude", "logs"));
       const to = join(slots.get(dir)!, FILE[name]);
-      if (copyUpTo(file, to)) bytes += statSync(to).size;
+      if (copy(file, to)) bytes += statSync(to).size;
     }
   }
   return bytes;
 }
 
-const window = chainWindow(new URLSearchParams({ since }), through);
 function independent() {
   const paths = chainLogPaths(env, copyRepo);
   const source = (name: Name) => {
     const rows: unknown[] = [];
     let malformed = 0, files = 0;
-    for (const file of paths[name]) {
-      let text: string;
-      try { text = readFileSync(file, "utf8"); } catch (e: any) { if (e?.code === "ENOENT") continue; throw e; }
-      files++;
-      for (const line of text.split("\n")) {
-        if (!line.trim()) continue;
-        try { rows.push(JSON.parse(line)); } catch { malformed++; }
+    const take = (line: string) => {
+      if (!line.trim()) return;
+      try { rows.push(JSON.parse(line)); } catch { malformed++; }
+    };
+    if (name === "run") {
+      files = eachRunLogLineSync(paths.run, window, take, { strict: true }).readable;
+    } else {
+      for (const file of paths.skip) {
+        try { eachSingleFileLineSync(file, take); files++; } catch (e: any) { if (e?.code === "ENOENT") continue; throw e; }
       }
     }
     return { state: files ? "ok" : "absent", rows, malformed, files };

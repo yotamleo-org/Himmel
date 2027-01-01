@@ -2,24 +2,12 @@
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-append-results.sh
 # scripts/handover/chief-kit/test-fleet-manifest.sh - suite for
 # fleet-manifest.sh, the chief's one writer for its fleet
-# manifest (the JSON `tick.sh --workers-from` reads every sample):
-#   1. add to a missing manifest creates it (schema 1, doc + N-label entry)
-#   2. add is idempotent; a second worker appends in order; list prints docs
-#   3. remove by label and by doc; removing an absent worker is not an error
-#   4. a relative doc is refused (tick would resolve it against a different root)
-#   5. keys the writer does not own survive a rewrite (room for a wider worker manifest)
-#   6. list on a missing or invalid manifest fails (a bad worker entry included);
-#      add refuses to clobber an invalid one
-#   6b. add refuses a doc with whitespace or a glob character (tick word-splits)
-#   7. concurrent adds (two dispatches at once) lose no entry
-#
-# Hermetic: temp dir only. PLATFORM GUARD: the
-# chief kit is Linux-only (util-linux flock). bash 3.2-safe.
+# manifest (the JSON `tick.sh --workers-from` reads every sample)
 KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/fleet-manifest.sh"
+SCRIPT="$HERE/../fleet-manifest.sh"
 
 if ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     echo "skip - test-fleet-manifest.sh: needs flock and jq (the chief kit is Linux-only)"
@@ -31,6 +19,18 @@ trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd)"
 fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
+
+mv0="$tmp/move0"; mkdir -p "$mv0/fwd/scripts/handover/chief-kit" "$mv0/link/scripts/handover" || exit 1
+cp "$HERE/fleet-manifest.sh" "$mv0/fwd/scripts/handover/chief-kit/" || exit 1
+printf 'printf "reached"; printf " [%%s]" "$@"\n' > "$mv0/fwd/scripts/handover/fleet-manifest.sh"
+check '0. the old chief-kit path hands its words unchanged to scripts/handover/fleet-manifest.sh' 'reached [list] [a b]' "$(bash "$mv0/fwd/scripts/handover/chief-kit/fleet-manifest.sh" list 'a b' 2>&1)"
+ln -s "$HERE" "$mv0/link/scripts/handover/chief-kit" || exit 1
+n0=0
+for via in "$SCRIPT" "$HERE/fleet-manifest.sh" "$mv0/link/scripts/handover/chief-kit/fleet-manifest.sh"; do
+    n0=$((n0 + 1)); vdoc="$tmp/ACME-0-N0$n0-move.md"
+    bash "$via" add "$mv0/m$n0.fleet.json" --lane native "$vdoc" >/dev/null 2>&1
+    check "0. add then list through ${via#"$tmp/"}" "$vdoc" "$(bash "$via" list "$mv0/m$n0.fleet.json" 2>&1)"
+done
 
 m="$tmp/console.fleet.json"
 d1="$tmp/ACME-1-N61-a-2026-09-30-RESUME.md"

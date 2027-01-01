@@ -1,5 +1,8 @@
 def toplevel_class($s):
-  if $s.fp == "critic" then "critic" elif $s.fp == "release-mgr" then "release-mgr" else ($s.role // $s.tc_class // $s.tc // $s.ac_class // $s.ac // "other") end;
+  if $s.role == "release-manager" then "release-mgr"
+  elif ($s.role == null or $s.role == "worker") and ($s.fp | IN("critic", "release-mgr")) then $s.fp
+  elif $s.role then $s.role
+  else "unknown" end;
 def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: {} };
 def ekey: "\(.day)|\(.session)|\(.phase)" + (if (.account // "unknown") == "unknown" then "" else "|\(.account)" end);
 [inputs] as $all
@@ -24,7 +27,7 @@ def ekey: "\(.day)|\(.session)|\(.phase)" + (if (.account // "unknown") == "unkn
         | ( $t.models | keys ) as $ms
         | { kind: "phase-cost", day: $h.day, session: $h.session, parent: $h.parent,
             lane: (if ($ms | all(startswith("claude-"))) then "claude" elif ($ms | all(startswith("gpt-"))) then "codex" else "other" end),
-            class: $h.class, model: ($ms | join(",")), phase: $h.phase, account: $h.account, phase_rule: "v1", role_rule: "launch-shape-v2", usage_rule: "final-v2",
+            class: $h.class, model: ($ms | join(",")), phase: $h.phase, account: $h.account, phase_rule: "v1", role_rule: "launch-record-v3", usage_rule: "final-v2",
             calls: $t.calls, in: $t.i, out: $t.o, cache_read: $t.cr, cc_5m: $t.c5, cc_1h: $t.c1,
             usd: (if $t.unp == $t.calls then null else ($t.nano / 1000000000) end),
             mark: (if $t.unp > 0 then "unpriced" elif $h.whole then "counted" else "derived" end) } ) ) as $rows

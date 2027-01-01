@@ -1,10 +1,10 @@
 {
   "v": 4,
-  "generator": "scripts/cr/evals-page-gen.py",
+  "generator": "scripts/handover/evals-page-gen.py",
   "review": {
     "as_of": "2026-12-06",
     "until": "2026-12-06T05:00:00Z",
-    "command": "python3 scripts/cr/evals-page-gen.py data --cache-probe cache-probe.txt --cache-scope 'the sessions of this project modified from 2026-12-03 to 2026-12-05' --until 2026-12-06T05:00:00Z --as-of 2026-12-06",
+    "command": "python3 scripts/handover/evals-page-gen.py data --cache-probe cache-probe.txt --cache-scope 'the sessions of this project modified from 2026-12-03 to 2026-12-05' --until 2026-12-06T05:00:00Z --as-of 2026-12-06",
     "panel": [
       {
         "name": "codex:gpt-6.2-sol",

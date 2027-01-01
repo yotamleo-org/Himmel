@@ -63,7 +63,6 @@
 {"id":"h067","query":"why does a re-tasking message need a nonce","lex":"RETASK nonce threat model","collections":["himmel"],"expect":["himmel/docs/internals/retask-channel.md"]}
 {"id":"h068","query":"why is the ops lane the relay and what moves there","lex":"chief ops lane relay","collections":["himmel"],"expect":["himmel/docs/internals/chief-ops-lane.md"]}
 {"id":"h069","query":"what fields does a chief handoff state carry","lex":"handoff state rulings in flight","collections":["himmel"],"expect":["himmel/docs/handover/chief-handoff-template.md","himmel/docs/handover/chief-template.md"]}
-{"id":"h070","query":"what a lane canary brief asks the lane to do","lex":"lane canary","collections":["himmel"],"expect":["himmel/docs/handover/lane-canary-brief-template.md"]}
 {"id":"h071","query":"a bash command is stopped by a permission prompt, what now","lex":"Symptom permission prompt Bash","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
 {"id":"h072","query":"merge-on-green exits 22 with a main-red gate message","lex":"merge-on-green exit 22 main-red","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
 {"id":"h073","query":"wrap-subtree-check prints WITHHELD although all tasks are stopped","lex":"wrap-subtree-check WITHHELD","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
@@ -124,7 +123,6 @@
 {"id":"h129","query":"full wording of the project CLAUDE.md rules","lex":"CLAUDE.md rule detail","collections":["himmel"],"expect":["himmel/docs/internals/claude-md-detail.md","himmel/CLAUDE.md"]}
 {"id":"h130","query":"how do I add or change a fork adapter registry row","lex":"fork adapter registry row sync rule","collections":["himmel"],"expect":["himmel/docs/internals/fork-adapters.md"]}
 {"id":"h131","query":"what does the shared fork pre-commit core contain","lex":"fork pre-commit core","collections":["himmel"],"expect":["himmel/docs/internals/fork-precommit.md"]}
-{"id":"h132","query":"how often is the knowledge graph republished and what threshold triggers it","lex":"graph publish cadence threshold","collections":["himmel"],"expect":["himmel/docs/internals/graph-cadence.md"]}
 {"id":"h133","query":"how does the install ledger back up bytes before overwriting","lex":"install provenance ledger snap","collections":["himmel"],"expect":["himmel/docs/internals/install-provenance.md"]}
 {"id":"h134","query":"which configuration layer wins when keys conflict","lex":"configuration layers who wins","collections":["himmel"],"expect":["himmel/docs/internals/config-layers.md"]}
 {"id":"h135","query":"inventory of hardcoded environment values and the lint that guards them","lex":"hardcoded environment values inventory lint","collections":["himmel"],"expect":["himmel/docs/internals/hardcoded-env-values.md"]}

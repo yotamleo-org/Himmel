@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the Morning report counts release progress past 1000 tickets from the Jira mirror, takes its spend from the Cost store, ends a closed shift's chief at the close, points the backlog at Status and says when it was written; its page shows today's live shipped count (https://github.com/yotamleo-org/Himmel).
+# evidence: the Morning report generator counts release progress past 1000 tickets from the Jira mirror, takes its spend from the Cost store, ends a closed shift's chief at the close, points the backlog at Status and says when it was written (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/handover/generate-morning-briefing.sh::&& cost_line="${cost_line:+
 # tools: bun
@@ -55,19 +55,6 @@ line spend "Cost at list prices" "**\$3632.10** on 2026-10-28"
 line closed-span "| IC-chief |" "| 09:00 to 20:00 |"
 line backlog "Backlog: on" "Backlog: on Status"
 if grep -q '^> Written: 2' "$report"; then echo "written: stamped"; else echo "written: (no such line)"; bad="$bad written"; fi
-
-echo "== the page tile for today, one shift of 72 PRs closed since the report was written"
-cat > "$w/page.ts" <<EOF
-const { readReport, soFar } = await import("$repo/scripts/config-ui/reports.ts");
-const { renderReport } = await import("$repo/scripts/config-ui/public/report.js");
-const day = "2026-10-28", list = { days: [day], newest: day, ageHours: 16, today: day, soFar: soFar("$w/ho/shifts.jsonl", day) };
-const html = renderReport(list, readReport("$w/ho", day), { day, shiftHref: "#/shift" });
-const at = /What shipped<\/span><span class="num">([^<]*)<\/span>/.exec(html);
-console.log("shipped " + (at ? at[1] : "none") + ", age " + (/written \d\d:\d\d, \d+ (min|hours?) ago/.test(html) ? "shown" : "missing"));
-EOF
-page="$(bun "$w/page.ts" 2>&1)"
-echo "$page"
-[ "$page" = "shipped 72, age shown" ] || bad="$bad page"
 
 echo
 [ -z "$bad" ] || fail "not as claimed:$bad"
