@@ -63,6 +63,12 @@ check "the command that places the program takes this pin file" "$(cat "$tmp/hom
 cp "$tmp/pin" "$PIN"
 rm "$P/scripts/himmel/phase-program.sh"
 check "the commit is named" "$(cat "$P/scripts/himmel/phase-program.commit")" "$first"
+printf 'sha256:%s himmel-%s\n' "$a" "$a" "$b" "$b" "$c" "$c" > "$tmp/assets"
+ask there "$PIN" "$tmp/assets"
+check "every named file lies in the release: there" "$rc" "0"
+printf 'sha256:%s himmel-%s\n' "$a" "$a" "$z" "$b" "$c" "$c" > "$tmp/assets"
+ask there "$PIN" "$tmp/assets"
+check "one file in the release holds other bytes: not there" "$rc" "1"
 before=$(cat "$PIN")
 ask write "$tmp/digests" HEAD
 check "written twice: the same pin file" "$(cat "$PIN")" "$before"

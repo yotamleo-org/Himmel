@@ -42,14 +42,14 @@ jobs:
           open=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not))[0].number // empty')
           tip=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
           printf 'open=%s\ntip=%s\n' "$open" "$tip" >> "$GITHUB_OUTPUT"
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == env.RELEASE) | .assets[] | .digest + " " + .name' > "$RUNNER_TEMP/assets"
           rc=0; bash scripts/ci/propose-phase-program.sh due "$built" || rc=$?
-          if [ "$rc" = 0 ] && [ -n "$open" ]; then
-            git fetch -q origin "$tip"
-            proposed=$(git show FETCH_HEAD:scripts/himmel/phase-program.commit)
-            git show FETCH_HEAD:scripts/hooks/lib/phase-pin.sh > "$RUNNER_TEMP/pin"
+          if [ "$rc" = 0 ] && [ -n "$open" ] && git fetch -q origin "$tip" &&
+            proposed=$(git show FETCH_HEAD:scripts/himmel/phase-program.commit) && git show FETCH_HEAD:scripts/hooks/lib/phase-pin.sh > "$RUNNER_TEMP/pin" &&
+            git merge-base --is-ancestor "$proposed" HEAD && bash scripts/ci/propose-phase-program.sh there "$RUNNER_TEMP/pin" "$RUNNER_TEMP/assets"; then
             cp scripts/hooks/lib/phase-pin.sh "$RUNNER_TEMP/pin.main"
             cp "$RUNNER_TEMP/pin" scripts/hooks/lib/phase-pin.sh
-            ! git merge-base --is-ancestor "$proposed" HEAD || bash scripts/ci/propose-phase-program.sh due "$proposed" || rc=$?
+            bash scripts/ci/propose-phase-program.sh due "$proposed" || rc=$?
             cp "$RUNNER_TEMP/pin.main" scripts/hooks/lib/phase-pin.sh
           fi
           case "$rc" in 0) echo due=true >> "$GITHUB_OUTPUT" ;; 1) ;; *) exit "$rc" ;; esac
@@ -67,16 +67,13 @@ jobs:
           gh release view "$RELEASE" > /dev/null 2>&1 || gh release create "$RELEASE" --target "$(git rev-parse HEAD)" --latest=false --prerelease \
             --title "Program for the safety checks" \
             --notes "Files the normal update takes by itself. Each name ends in the file's SHA-256; the one in use is named in scripts/hooks/lib/phase-pin.sh."
-          lies_there() {
-            local have
-            have=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE" --jq '.assets[] | .digest + " " + .name') && grep -qxF "sha256:$1 himmel-$1" <<< "$have"
-          }
           while IFS='=' read -r system digest; do
-            ! lies_there "$digest" || continue
+            ! grep -qxF "sha256:$digest himmel-$digest" "$RUNNER_TEMP/assets" || continue
             cp "$RUNNER_TEMP/program/himmel-${system/_/-}" "$RUNNER_TEMP/himmel-$digest"
             gh release upload "$RELEASE" "$RUNNER_TEMP/himmel-$digest" --clobber
-            lies_there "$digest" || { echo "::error title=Upload::GitHub holds other bytes than the file for $system."; exit 1; }
           done < "$RUNNER_TEMP/digests"
+          gh api "repos/$GH_REPO/releases/tags/$RELEASE" --jq '.assets[] | .digest + " " + .name' > "$RUNNER_TEMP/assets"
+          bash scripts/ci/propose-phase-program.sh there scripts/hooks/lib/phase-pin.sh "$RUNNER_TEMP/assets"
 
       - name: Propose the digests
         if: steps.due.outputs.due == 'true'
@@ -120,3 +117,12 @@ jobs:
               exit 1
             }
           fi
+
+      - name: Do the files that main names still lie in the release
+        if: ${{ !cancelled() }}
+        run: |
+          git show HEAD:scripts/hooks/lib/phase-pin.sh > "$RUNNER_TEMP/pin.main"
+          bash scripts/ci/propose-phase-program.sh there "$RUNNER_TEMP/pin.main" "$RUNNER_TEMP/assets" || {
+            echo "::error title=A file is missing in the release::Until it is back, updates keep the scripts. Build it with scripts/himmel/build-phase-program.sh from the commit in scripts/himmel/phase-program.commit and upload it under the name himmel-<sha256>."
+            exit 1
+          }

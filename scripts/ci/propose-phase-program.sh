@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # scripts/ci/propose-phase-program.sh - say whether main needs a new himmel program, and write its digests into the pin file.
-# Usage: propose-phase-program.sh due <commit> (exit 0 when the program built from <commit> is behind HEAD, 1 when not) | write <digest-lines> <commit>. Platform guard: POSIX bash 3.2+, git.
+# Usage: propose-phase-program.sh due <commit> (exit 0 when the program built from <commit> is behind HEAD, 1 when not) | write <digest-lines> <commit> | there <pin-file> <asset-lines> (exit 0 when every file the pin file names is among the lines "sha256:<sha256> himmel-<sha256>"). Platform guard: POSIX bash 3.2+, git.
 set -uo pipefail
 
-usage() { echo "usage: propose-phase-program.sh due <commit> | write <digest-lines> <commit>" >&2; exit 2; }
+usage() { echo "usage: propose-phase-program.sh due <commit> | write <digest-lines> <commit> | there <pin-file> <asset-lines>" >&2; exit 2; }
 die() { echo "phase program proposal: $*" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) && cd "$root" || exit 2
 pin=scripts/hooks/lib/phase-pin.sh
@@ -49,5 +49,11 @@ case "${1:-}" in
         cat "$pin.new" > "$pin" || die "cannot write $pin"
         rm -f "$pin.new"
         echo "$commit" > "$named" || die "cannot write $named" ;;
+    there)
+        [ $# -eq 3 ] || usage
+        digests=$(sed -n 's/^export PHASE_PIN_PROGRAM_[a-z0-9_]*=//p' "$2") || die "cannot read $2"
+        for digest in $digests; do
+            grep -qxF "sha256:$digest himmel-$digest" "$3" || { echo "the release has no right file himmel-$digest"; exit 1; }
+        done ;;
     *) usage ;;
 esac
