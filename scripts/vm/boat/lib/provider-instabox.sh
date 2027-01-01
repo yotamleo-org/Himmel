@@ -69,7 +69,6 @@ instabox_start() {
     }
 }
 
-# A machine just accepted reads as stopped for a moment, and the wait then ends in an error.
 instabox_runs() {
     local answer until=$((SECONDS + 30))
     until answer=$(INSTA_CLI_SECS=300 instabox_cli wait "$INSTA_ID" --json </dev/null); do
