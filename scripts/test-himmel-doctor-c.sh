@@ -1414,16 +1414,18 @@ mkdir -p "$c75_t/bin" "$c75_t/home" "$c75_t/claude"
 cat > "$c75_t/bin/secret-tool" <<'STUB'
 #!/usr/bin/env bash
 printf 'secret-tool %s\n' "$*" >>"$C75_LOG"
-[ "$1" = lookup ] || exit 1
-shift
+verb="$1"; shift
+case "$verb" in lookup) ;; search) [ "$1" = --all ] || exit 1; shift ;; *) exit 1 ;; esac
 q=""
 while [ "$#" -ge 2 ]; do q="$q $1=$2"; shift 2; done
 while IFS="$(printf '\t')" read -r attrs val; do
     m=1
     for p in $q; do case " $attrs " in *" $p "*) ;; *) m=0 ;; esac; done
-    if [ "$m" = 1 ]; then printf '%s' "$val"; exit 0; fi
+    [ "$m" = 1 ] || continue
+    if [ "$verb" = lookup ]; then printf '%s' "$val"; exit 0; fi
+    for p in $attrs; do printf 'attribute.%s = %s\n' "${p%%=*}" "${p#*=}" >&2; done
 done <"$C75_STORE"
-exit 1
+[ "$verb" = search ]
 STUB
 cat > "$c75_t/bin/busctl" <<'STUB'
 #!/usr/bin/env bash
@@ -1449,6 +1451,19 @@ c75_reset
 printf 'service=himmel key=JIRA_API_TOKEN scope=user\tplanted-keyring-value\n' > "$c75_t/store"
 out="$(c75_run)"
 if grepq "$out" -F 'OK   C75-keyring' && grepq "$out" -F 'OK   C75-secrets' && grepq "$out" -F '1 from the keyring' && ! grepq "$out" -F 'planted'; then pass "C75 keyring-served station -> two OK rows"; else fail "C75 keyring -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C75-secrets: a shell that still holds the old value -> WARN naming the key; the same value -> no WARN =="
+c75_reset
+printf 'service=himmel key=JIRA_API_TOKEN scope=user\tplanted-keyring-value\n' > "$c75_t/store"
+c75_shell() { env -u JIRA_BASE_URL -u TELEGRAM_BOT_TOKEN -u CREDENTIALS_DIRECTORY JIRA_API_TOKEN="$1" PATH="$c75_t/bin:$FAKEBIN:$PATH" CLAUDE_DIR="$c75_t/claude" HOME="$c75_t/home" \
+    HIMMEL_DOCTOR_ENV_FILE="$c75_t/env" C75_STORE="$c75_t/store" C75_LOG="$c75_t/log" DBUS_SESSION_BUS_ADDRESS="unix:path=$c75_t/bus" \
+    HIMMEL_CONFIG_DIR="" HIMMEL_SECRETS_KEYRING="" bash "$DOC" --root "$REPO_ROOT" --no-color --only C75 2>&1; }
+out="$(c75_shell planted-old-value)"
+if grepq "$out" -F 'WARN C75-secrets: this shell holds another value than the OS keyring' && grepq "$out" -F 'the one used: JIRA_API_TOKEN' && ! grepq "$out" -F 'planted'; then pass "C75 old value in the shell -> WARN naming JIRA_API_TOKEN, no values"; else fail "C75 old shell value -> $(printf '%s' "$out" | head -5)"; fi
+out="$(c75_shell planted-keyring-value)"
+if grepq "$out" -F 'OK   C75-secrets' && ! grepq "$out" -F 'WARN C75-secrets' && ! grepq "$out" -F 'planted'; then pass "C75 the same value in the shell -> no WARN"; else fail "C75 same shell value -> $(printf '%s' "$out" | head -5)"; fi
+: > "$c75_t/store"
+out="$(c75_shell planted-old-value)"
+if grepq "$out" -F 'OK   C75-secrets' && ! grepq "$out" -F 'WARN C75-secrets'; then pass "C75 a secret only in the shell -> no WARN"; else fail "C75 shell only -> $(printf '%s' "$out" | head -5)"; fi
 echo "== C75-config-keys: a served credential whose paired setting resolves nowhere -> WARN naming the setting =="
 c75_reset
 printf 'service=himmel key=JIRA_API_TOKEN scope=user\tplanted-keyring-value\n' > "$c75_t/store"
