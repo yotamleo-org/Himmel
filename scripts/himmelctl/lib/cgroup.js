@@ -19,6 +19,7 @@ const WARDEN_FLAG = '"$HOME/.himmel/state/cgroup-warden.observe"';
 const WARDEN_WANTS = `"$HOME/.config/systemd/user/default.target.wants/${WARDEN_UNIT}"`;
 const CLASSES_SHELL = 'sed -n \'s/^ *"\\(t3code[^"]*\\)": "\\([a-z]*\\)",\\{0,1\\}$/Id=\\1\\nWardenClass=\\2\\n/p\' "$HOME/.himmel/state/cgroup-warden/classes.json"';
 const RESET_PROPS = ['MemoryHigh=infinity', 'MemoryMax=infinity', 'MemorySwapMax=infinity', 'MemoryLow=0', 'CPUWeight=100'];
+const DESKTOP_RESET_PROPS = ['MemoryLow=0'];
 const SLICE_RESET_PROPS = RESET_PROPS.concat(['CPUQuota=', 'IOWeight=100']);
 const BATCH_PREFIX = 'himmel-batch';
 const WARDEN_SLICE_DROPINS = ['CPUWeight', 'CPUQuota', 'IOWeight', 'MemoryHigh', 'MemoryMax'];
@@ -840,7 +841,7 @@ function reset(o) {
     if (armed) {
       stderr += revertRuntimeCaps(t.unit, env, sc);
     } else {
-      const set = sc(['set-property', '--runtime', t.unit, ...(t.capped ? SLICE_RESET_PROPS : RESET_PROPS)]);
+      const set = sc(['set-property', '--runtime', t.unit, ...(t.capped ? SLICE_RESET_PROPS : t.cls === 'desktop' ? DESKTOP_RESET_PROPS : RESET_PROPS)]);
       if (set.status !== 0) stderr += `FAIL ${t.unit}: ${set.error ? set.error.message : set.stderr}\n`;
     }
     if (t.oomAdj) stderr += restoreOomAdj(t.unit, t.dir, env);

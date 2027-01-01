@@ -130,6 +130,14 @@ test('reset_class_filters_the_touched_units', () => {
   assert.deepEqual(b.calls(), []);
 });
 
+test('reset_of_a_desktop_program_takes_back_its_memory_promise_and_nothing_else', () => {
+  const b = box();
+  const d = b.scope('app-com.example.Chat.scope', []);
+  b.touched([{ unit: 'app-com.example.Chat.scope', dir: d, class: 'desktop', oom_adj: false }]);
+  assert.equal(b.run(['--class', 'desktop']).code, 0);
+  assert.deepEqual(b.calls().filter((c) => c.includes('set-property')), ['--user set-property --runtime app-com.example.Chat.scope MemoryLow=0']);
+});
+
 test('reset_class_takes_the_latest_class_of_a_unit', () => {
   const b = box();
   const d = b.scope('t3code-claude-b1.scope', []);
