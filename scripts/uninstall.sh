@@ -2975,7 +2975,7 @@ else
   else
     echo "  no $_user_settings — nothing to unwire."
   fi
-  _hist_moved="${CLAUDE_CONFIG_DIR:+${CLAUDE_CONFIG_DIR/#\~/$HOME}/settings.json}"
+  _hist_moved="$( . "$REPO_ROOT/scripts/lib/claude-config-dir.sh" 2>/dev/null && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && claude_config_dir)" && _hist_moved="$_hist_moved/settings.json" || _hist_moved=""
   [ "$_hist_moved" != "$_user_settings" ] || _hist_moved=""
   for _hist_file in "$_user_settings" ${_hist_moved:+"$_hist_moved"}; do
     if jq -e 'has("cleanupPeriodDays")' "$_hist_file" >/dev/null 2>&1; then

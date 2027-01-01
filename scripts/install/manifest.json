@@ -171,7 +171,7 @@
     {
       "id": "session-history-period",
       "kind": "wiring",
-      "scopes": ["project", "user"],
+      "scopes": ["user"],
       "profiles": ["core", "luna", "all"],
       "deps": [],
       "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "cleanupPeriodDays" },

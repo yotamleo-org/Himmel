@@ -282,7 +282,7 @@ assert_rc "S1 default uninstall" 0 "$rc"
 assert_has "S1 the session history period stays" "180" "$(jq .cleanupPeriodDays "$FX_HOME/.claude/settings.json")"
 assert_has "S1 says why the session history period stays" "kept: cleanupPeriodDays in $FX_HOME/.claude/settings.json (without it Claude Code deletes sessions after 30 days)" "$out"
 mkdir -p "$FX_HOME/other-claude"; printf '{"cleanupPeriodDays":180}' > "$FX_HOME/other-claude/settings.json"
-CLAUDE_CONFIG_DIR="$FX_HOME/other-claude" run_uninstall --dry-run --skip-plugins
+CLAUDE_CONFIG_DIR=" $FX_HOME/other-claude " run_uninstall --dry-run --skip-plugins
 assert_has "S1 the message names the folder CLAUDE_CONFIG_DIR points to" "kept: cleanupPeriodDays in $FX_HOME/other-claude/settings.json" "$out"
 assert_exists "S1 telegram pairing kept by default" "$FX_HOME/.claude/channels/telegram/access.json"
 assert_exists "S1 bridge state kept by default" "$FX_HOME/.claude/handover/bridge/sessions/S1/inbox.jsonl"
