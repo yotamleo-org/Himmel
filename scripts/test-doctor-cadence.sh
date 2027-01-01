@@ -32,6 +32,7 @@ cp "$DIR/doctor-counts.sh" "$P/scripts/doctor-counts.sh" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/lib/worktree-ceiling.sh" "$REAL_ROOT/scripts/lib/load-dotenv.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/cadence-alert.sh"
+cp "$REAL_ROOT/scripts/lib/api-credit-state.mjs" "$REAL_ROOT/scripts/lib/dir-lock.mjs" "$P/scripts/lib/"
 cat > "$P/scripts/himmel-doctor.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s|%s\n' "$PWD" "$0" "$*" >> "$STUB_WHERE"
@@ -91,6 +92,91 @@ kill_cad() {
     return 2
 }
 sent_n() { wc -l < "$SENT" | tr -d ' '; }
+
+now="$(date +%s)"
+DAY=86400
+midnight=$((now - now % DAY))
+acct() { printf '"%s":{"organization_id":"org-%s","cycle_id":"c","cap_usd":"50.00","reset_at":"2099-01-01T00:00:00Z"}' "$1" "$1"; }
+reading() { printf '"%s":{"organization_id":"org-%s","cycle_id":"c","grant_usd":"50.00","remaining_usd":"%s","starts_at":%s,"expires_at":%s,"observed_at":%s,"reconciled_spent_usd":"0","exclusive_org":true,"discrepancy":false,"source":"operator-console-snapshot"}' "$1" "$1" "$2" "$((midnight - 21 * DAY))" "$((midnight + $3 * DAY))" "$now"; }
+{ printf '{"version":1,"ledger_path":"%s/credit-ledger.json","accounts":{' "$W"; acct A; printf ','; acct B; printf ','; acct C; printf ','; acct D; printf '}}\n'; } > "$W/credit-config.json"
+{ printf '{"version":1,"accounts":{'; reading A 0 9; printf ','; reading B 20.00 9; printf ','; reading C 40.00 5; printf ','; reading D 30.00 9; printf '}}\n'; } > "$W/credit-snapshot.json"
+cat > "$W/credit-send.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$CREDIT_SENT"
+SH
+printf '#!/usr/bin/env bash\nexit 1\n' > "$W/send-fails.sh"
+chmod +x "$W/credit-send.sh" "$W/send-fails.sh"
+export CREDIT_SENT="$W/credit-sent.log"; : > "$CREDIT_SENT"
+credit_alert() { printf 'cadence:api-credit|api-credit: prepaid API credit lapses unused on %s. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page. Log: the Status page\n' "$(node -e 'console.log(new Date(process.argv[1] * 1000).toISOString().slice(0, 10))' "$((midnight + $1 * DAY))")"; }
+credit_cad() { HIMMEL_API_CREDIT_CONFIG="$W/credit-config.json" HIMMEL_API_CREDIT_SNAPSHOT="$W/credit-snapshot.json" CADENCE_ALERT_SEND_CMD="$1" run_cad; }
+doctor_out "" ""
+credit_cad "$W/send-fails.sh"; check "a failed credit alert leaves the run rc 0" 0 "$?"
+: > "$STUB_OUT"
+credit_cad "$W/credit-send.sh"
+check "a failed send is tried again: one alert for each expiry date, no amount and no account, even when the doctor crashes" "$(credit_alert 5; credit_alert 9)" "$(grep api-credit "$CREDIT_SENT")"
+doctor_out "" ""
+credit_cad "$W/credit-send.sh"; check "a run with credit about to lapse exits 0" 0 "$?"
+check "a later run sends no credit alert again" "$(credit_alert 5; credit_alert 9)" "$(grep api-credit "$CREDIT_SENT")"
+
+cat > "$W/old-sink.sh" <<'SH'
+#!/usr/bin/env bash
+dir="$HOME/.himmel/state/cadence-alert-sent"; mkdir -p "$dir"
+mark="$dir/$2.$(printf '%s' "$3" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"
+[ ! -e "$mark" ] || exit 0
+HIMMEL_ALERT_KIND="cadence:$2" "$CADENCE_ALERT_SEND_CMD" "$2: $3. Cause: $5. Do: $6. Log: $4" && : > "$mark"
+SH
+cat > "$W/old-job.sh" <<'SH'
+#!/usr/bin/env bash
+here="$(cd "$(dirname "$0")" && pwd)"
+for day in $(node "$here/../lib/api-credit-state.mjs" expiry --due); do
+    CADENCE_ALERT_FILE=/dev/null bash "$here/../luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page"
+done
+SH
+cat > "$W/old-send.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$CREDIT_SENT"
+i=0
+while [ ! -e "$CREDIT_SENT.go" ] && [ "$i" -lt 3000 ]; do sleep 0.1; i=$((i + 1)); done
+SH
+chmod +x "$W/old-send.sh"
+mkdir -p "$P/scripts/handover"
+mkdir -p "$W/no-sleep"; printf '%s\n' '#!/bin/sh' "echo \"\$1\" >> \"$W/slept\"" > "$W/no-sleep/sleep"; chmod +x "$W/no-sleep/sleep"
+for left in job sink stuck; do
+    rm -rf "$HOME/.himmel" "$CREDIT_SENT.go"; : > "$CREDIT_SENT"
+    cp "$W/old-job.sh" "$P/scripts/handover/morning-report-cadence.sh"
+    mv "$P/scripts/luna/cadence-alert.sh" "$W/new-sink.sh"; cp "$W/old-sink.sh" "$P/scripts/luna/cadence-alert.sh"
+    HIMMEL_API_CREDIT_CONFIG="$W/credit-config.json" HIMMEL_API_CREDIT_SNAPSHOT="$W/credit-snapshot.json" CADENCE_ALERT_SEND_CMD="$W/old-send.sh" \
+        bash "$P/scripts/handover/morning-report-cadence.sh" run >/dev/null 2>&1 & old_pid=$!
+    i=0; while [ ! -s "$CREDIT_SENT" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+    rm -f "$P/scripts/handover/morning-report-cadence.sh" "$P/scripts/luna/cadence-alert.sh"; mv "$W/new-sink.sh" "$P/scripts/luna/cadence-alert.sh"
+    [ "$left" = job ] || { kill -9 "$old_pid"; wait "$old_pid" 2>/dev/null; }
+    if [ "$left" = stuck ]; then
+        : > "$W/slept"
+        PATH="$W/no-sleep:$PATH" credit_cad "$W/credit-send.sh"
+        check "an old sender that hangs: the health check stops waiting after 60 waits of two seconds" 60 "$(grep -cx 2 "$W/slept")"
+        for day in 5 9; do
+            n="$(grep -cxF -- "$(credit_alert "$day")" "$CREDIT_SENT")"
+            [ "$n" -ge 1 ] && [ "$n" -le 2 ] && pass "an old sender that hangs: the alert for day $day arrives at least once and at most twice ($n)" || fail "an old sender that hangs: the alert for day $day arrives at least once and at most twice (got $n)"
+        done
+        : > "$CREDIT_SENT.go"
+        i=0; while [[ "$(ps -ww -U "$(id -u)" -o args=)" == *"$P/scripts/handover/../luna/cadence-alert.sh fail"* ]] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+        continue
+    fi
+    credit_cad "$W/credit-send.sh" & cad_pid=$!
+    sleep 2
+    check "an update during the old job's send ($left still running): the health check sends nothing beside it" 1 "$(grep -c api-credit "$CREDIT_SENT")"
+    : > "$CREDIT_SENT.go"; wait "$old_pid" 2>/dev/null; wait "$cad_pid"
+    check "the same health check run ($left) brings it to one alert for each expiry date, so one that lapses before the next run is not missed" "$(credit_alert 5; credit_alert 9)" "$(sort "$CREDIT_SENT")"
+done
+rmdir "$P/scripts/handover"
+rm -rf "$HOME/.himmel"; : > "$CREDIT_SENT"; : > "$W/slept"
+mkdir -p "$W/other/scripts/handover"
+printf '#!/usr/bin/env bash\nwhile [ ! -e "%s" ]; do sleep 0.1; done\n' "$W/other.go" > "$W/other/scripts/handover/morning-report-cadence.sh"
+bash "$W/other/scripts/handover/morning-report-cadence.sh" run & old_pid=$!
+PATH="$W/no-sleep:$PATH" credit_cad "$W/credit-send.sh"
+check "an old job of another checkout neither stops nor delays the credit alerts" "$(credit_alert 5; credit_alert 9) waits=0" "$(sort "$CREDIT_SENT") waits=$(grep -cx 2 "$W/slept")"
+: > "$W/other.go"; wait "$old_pid"
+rm -rf "$HOME/.himmel"; : > "$SENT"; : > "$STUB_WHERE"
 
 doctor_out "C16-hooks" ""
 run_cad
@@ -598,15 +684,14 @@ cat > "$W/slowcron" <<'SH'
 exec "$W/crontab" "$@"
 SH
 chmod +x "$W/slowcron"
-mkdir -p "$W/ho"
 printf '0 1 * * * keepme\n' > "$FAKE_CRON"
 DOCTORCAD_CRONTAB="$W/slowcron" bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1 & p1=$!
-MORNINGREPORT_CRONTAB="$W/slowcron" MORNINGREPORT_RUNNER_DIR="$W/mr-runner" HANDOVER_DIR="$W/ho" \
-    bash "$REAL_ROOT/scripts/handover/morning-report-cadence.sh" arm >/dev/null 2>&1 & p2=$!
+SECURITY_AUDIT_CRONTAB="$W/slowcron" SECURITY_AUDIT_RUNNER_DIR="$W/sa-runner" \
+    bash "$REAL_ROOT/scripts/security/security-audit-cadence.sh" arm >/dev/null 2>&1 & p2=$!
 wait "$p1"; r1=$?; wait "$p2"; r2=$?
 check "concurrent arms both exit 0" "0 0" "$r1 $r2"
 check "concurrent arms keep the doctor entry" 1 "$(grep -c '# HIMMEL-Doctor' "$FAKE_CRON")"
-check "concurrent arms keep the morning-report entry" 1 "$(grep -c '# HIMMEL-MorningReport' "$FAKE_CRON")"
+check "concurrent arms keep the security-audit entry" 1 "$(grep -c '# HIMMEL-SecurityAudit' "$FAKE_CRON")"
 check "concurrent arms keep the unrelated job" 1 "$(grep -c 'keepme' "$FAKE_CRON")"
 
 HOLDS_PY="$P/scripts/handover/chief-kit/holds.py"; mkdir -p "$(dirname "$HOLDS_PY")"

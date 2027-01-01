@@ -958,7 +958,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | handover-resume-armed | `.claude/commands/handover-resume-armed.md` | no | no | claude-only (claude-session): recovers a Claude Code session's stop point |
 | lanes | `.claude/commands/lanes.md` | yes | yes |  |
 | luna-backfill | `.claude/commands/luna-backfill.md` | yes | no | an operator job; manual-only |
-| morning-report | `.claude/commands/morning-report.md` | yes | no | an operator job; manual-only |
 | no-comments | `.claude/skills/no-comments/SKILL.md` | no | no | claude-only (claude-tool): its review step spawns the comment-sicko agent with the Agent tool; manual-only |
 | pipeline-cadence | `.claude/commands/pipeline-cadence.md` | yes | no | an operator job; manual-only |
 | plugin-eval | `.claude/commands/plugin-eval.md` | yes | yes | manual-only |

@@ -142,11 +142,6 @@ for f in .claude/commands/cr-scores.md .claude/commands/cr-tune.md .claude/comma
     *)    [ ! -x "$crtarget/$f" ] || fail "the project's $f (not a script) was made executable" ;;
   esac
 done
-for f in .claude/commands/morning-report.md scripts/handover/generate-morning-briefing.sh scripts/lib/result.sh; do
-  [ -f "$crtarget/$f" ] || fail "$f was not copied into the project"
-  cmp -s "$repo_root/$f" "$crtarget/$f" || fail "the project's $f differs from himmel's"
-done
-echo "ok: the adopted project gets /morning-report and its generator"
 for f in .claude/commands/afk-shift.md scripts/afk/build-plan.sh scripts/afk/self-heal.sh \
          scripts/afk/stop-marker.sh scripts/afk/morning-report.sh scripts/afk/morning-report.default.tmpl \
          scripts/afk/project-state.sh .claude/commands/stop.md; do

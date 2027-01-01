@@ -294,7 +294,7 @@ fi
 for m in $MKT_PRE_A; do allow="$allow|$MK/${m//./\\.}"; done
 allow="$allow)(/|\$)"
 allow="$allow|^($H/\\.local/share|$H/\\.local/state|$H/\\.config/git|$H/\\.config/git/ignore)\$"
-[ "$PURGE" = 1 ] || allow="$allow|^$H/\\.himmel/(himmel\\.conf|state|state/cadence-alert-sent|state/cadence-alert-send-failed|state/cadence-alerts\\.log|state/config-audit|state/config-audit/audit\\.jsonl|state/doctor-cadence|state/doctor-cadence/counts|state/doctor-cadence/last\\.tsv)\$"
+[ "$PURGE" = 1 ] || allow="$allow|^$H/\\.himmel/(himmel\\.conf|state|state/cadence-alert-sent|state/cadence-alert-sent\\.locks(/[A-Za-z0-9_-]+)?|state/cadence-alert-send-failed|state/cadence-alerts\\.log|state/config-audit|state/config-audit/audit\\.jsonl|state/doctor-cadence|state/doctor-cadence/counts|state/doctor-cadence/last\\.tsv)\$"
 allow="$allow|^$H/\\.local/bin/graphify(-mcp)?\$"
 [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.config/qmd(/index\\.yml|/index\\.yml\\.lock\\.sqlite)?\$"
 [ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?\$"

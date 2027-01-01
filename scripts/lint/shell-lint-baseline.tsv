@@ -252,7 +252,6 @@ scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh	gnu-flag	2
 scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh	gnu-flag	2	The historical red control inspects live suite processes through Linux procfs. The check returns early when procfs is absent at scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh:861.
 scripts/handover/fleet-slice-exec.sh	gnu-flag	1	The Linux fleet launcher verifies cgroup membership. The probe requires readable cgroup data at scripts/handover/fleet-slice-exec.sh:21.
 scripts/handover/flush.sh	errexit	1
-scripts/handover/generate-morning-briefing.sh	errexit	1
 scripts/handover/hop.sh	errexit	1
 scripts/handover/hop.sh	gnu-flag	1	Linux process command-line fallback already on main
 scripts/handover/merge-on-green.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -273,8 +272,6 @@ scripts/handover/test-cache-health-line.sh	mktemp	1
 scripts/handover/test-flush.sh	errexit	1
 scripts/handover/test-flush.sh	mktemp	1
 scripts/handover/test-friction-gate-docs.sh	mktemp	1
-scripts/handover/test-generate-morning-briefing.sh	errexit	1
-scripts/handover/test-generate-morning-briefing.sh	mktemp	1
 scripts/handover/test-hop.sh	mktemp	1
 scripts/handover/test-lessons-sweep.sh	mktemp	1
 scripts/handover/test-merge-on-green.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check

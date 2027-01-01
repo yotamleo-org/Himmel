@@ -72,9 +72,9 @@ if jq -e -s 'length > 0 and all(.[]; (keys == ["id","msg","remedy","scope","sev"
 else
     fail "--json -> stdout is not JSON lines: $(head -3 <<< "$js")"
 fi
-sc="$(jq -r 'select(.id | test("^C(22|38|44|45|80|83|86|40|12)-")) | select(.scope != "shared") | .id' <<< "$js")"
-if [ -z "$sc" ] && [ "$(jq -r 'select(.id | test("^C(22|38|44|80|86)-")) | .id' <<< "$js" | grep -c .)" -ge 4 ]; then
-    pass "--json -> C22 C38 C44 C45 C80 C83 C86 (and C40, C12) declare scope shared"
+sc="$(jq -r 'select(.id | test("^C(22|38|44|45|80|83|40|12)-")) | select(.scope != "shared") | .id' <<< "$js")"
+if [ -z "$sc" ] && [ "$(jq -r 'select(.id | test("^C(22|38|44|80)-")) | .id' <<< "$js" | grep -c .)" -ge 3 ]; then
+    pass "--json -> C22 C38 C44 C45 C80 C83 (and C40, C12) declare scope shared"
 else
     fail "--json -> machine checks not declared shared: [$sc]"
 fi
