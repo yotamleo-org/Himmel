@@ -12,14 +12,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: scripts/handover/chief-kit/test-go.sh, name: test-go}
-          - {side: after, suite: scripts/handover/chief-kit/test-go.sh, name: test-go}
-          - {side: after, suite: scripts/handover/chief-kit/test-go-b.sh, name: test-go-b}
-          - {side: after, suite: scripts/handover/chief-kit/test-go-c.sh, name: test-go-c}
-          - {side: after, suite: scripts/handover/chief-kit/test-go-d.sh, name: test-go-d}
-          - {side: before, suite: scripts/eval/review-panel/test-review-panel.sh, name: test-review-panel}
           - {side: after, suite: scripts/eval/review-panel/test-review-panel.sh, name: test-review-panel}
           - {side: after, suite: scripts/eval/review-panel/test-review-panel-c.sh, name: test-review-panel-c}
+          - {side: after, suite: scripts/eval/review-panel/test-review-panel-b.sh, name: test-review-panel-b}
+          - {side: after, suite: scripts/ci/test-suite-tiers.sh, name: test-suite-tiers}
+          - {side: after, suite: scripts/ci/test-suite-no-row.sh, name: test-suite-no-row}
+          - {side: after, suite: scripts/ci/test-pick-tests.sh, name: test-pick-tests}
+          - {side: after, suite: scripts/ci/test-ledger-drift.sh, name: test-ledger-drift}
+          - {side: after, suite: scripts/ci/test-impacted-selection.sh, name: test-impacted-selection}
+          - {side: after, suite: scripts/ci/test-run-tree-invariant-suites.sh, name: test-run-tree-invariant-suites}
+          - {side: after, suite: scripts/ci/test-plan-shards.sh, name: test-plan-shards}
+          - {side: after, suite: scripts/testing/test-check-added-unwired.sh, name: test-check-added-unwired}
+          - {side: after, suite: scripts/handover/test-suite-coverage.sh, name: test-suite-coverage}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
