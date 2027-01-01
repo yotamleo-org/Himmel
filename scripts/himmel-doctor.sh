@@ -2649,11 +2649,11 @@ check_c39_gtimeout_darwin() {
         fi
     done
     if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
-        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — commands are read without a time limit" \
+        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — Himmel's own stand-in takes over where it can, other checks and jobs run without a time limit or are skipped" \
             "sudo apt-get install -y coreutils (Arch: sudo pacman -S coreutils; see docs/setup/new-machine.md)"
         return
     fi
-    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — checks and jobs that need a time limit run unbounded or are skipped" \
+    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — Himmel's own stand-in takes over where it can, other checks and jobs run unbounded or are skipped" \
         "brew install coreutils (installs gtimeout; no PATH change needed — see docs/setup/new-machine.md)"
 }
 
