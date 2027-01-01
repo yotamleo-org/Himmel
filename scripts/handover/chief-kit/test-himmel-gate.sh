@@ -166,6 +166,8 @@ for name in cr-scores known-findings; do
     runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
     check "9. $name with a dirty scripts/handover/$name.sh refuses" 2 "$rc"
     g -C "$ANCHOR" replace refs/heads/main refs/heads/main~1
+    seen=$(g -C "$ANCHOR" ls-tree --name-only refs/heads/main -- "scripts/handover/$name.sh")
+    check "9. the replaced main commit hides scripts/handover/$name.sh from a plain git" "0:" "$?:$seen"
     runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
     check "9. $name with a dirty moved program and a replaced main commit refuses" 2 "$rc"
     g -C "$ANCHOR" replace -d "$(g -C "$ANCHOR" rev-parse refs/heads/main)" >/dev/null
