@@ -16,7 +16,7 @@ This guide is the operational checklist; that doc is the reference.
 ## 1. Prerequisites
 
 - **`codex-cli`** installed and authenticated (`codex --version`; sign in per
-  OpenAI's docs / your hermes OAuth).
+  OpenAI's docs).
 - **`jq`** and **`gh`** on `PATH` (guards + handover flows need them).
 - A himmel checkout (clone the repo). Run Codex **from the primary checkout**.
   If you run from a git worktree, Codex resolves the project root to the main

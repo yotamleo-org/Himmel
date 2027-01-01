@@ -30,6 +30,7 @@ const BUNDLE_FILES_POSIX = [
   'scripts/lib/settings-write.sh',
   'scripts/lib/unwire-hud-config.sh',
   'scripts/lib/unwire-user-claude-md.sh',
+  'scripts/lib/unwire-hermes-guard.sh',
   'scripts/lib/station-facts-block.sh',
   'scripts/machine-setup/uninstall-plugins.sh',
   'docs/setup/settings-template.json',

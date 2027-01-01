@@ -14,7 +14,7 @@
 #
 # Covers:
 #   1. --only rejects a missing / unknown item with rc 2 and names the items.
-#   2. --only <item> runs THAT step and NOT the chain (no "[1/6]" header),
+#   2. --only <item> runs THAT step and NOT the chain (no "[1/5]" header),
 #      still printing the status table.
 #   3. --only pull honours the dirty-tree pre-check.
 #   6. marketplaces catch-up: --check lists the manual-tier rows and invokes
@@ -115,7 +115,6 @@ make_mock_clone() {
     cp "$SCRIPT" "$clone/scripts/himmel-update.sh"
     cp "$SRC_SCRIPTS/guardrails/lib.sh"        "$clone/scripts/guardrails/lib.sh"
     cp "$SRC_SCRIPTS/lib/cadence-format.sh"    "$clone/scripts/lib/cadence-format.sh"
-    cp "$SRC_SCRIPTS/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
     cp "$SRC_SCRIPTS/lib/load-dotenv.sh"       "$clone/scripts/lib/load-dotenv.sh"
     cp "$SRC_SCRIPTS/lib/resolve-bun.sh"        "$clone/scripts/lib/resolve-bun.sh"
     cp "$SRC_SCRIPTS/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
@@ -147,7 +146,6 @@ run_update() {
     PATH="$UNAME_BIN:$PATH" \
     USERPROFILE='' HOME="$fh" \
     HIMMEL_UPDATE_CLAUDE_BIN="$stub" \
-    HERMES_HOME="$TMP/no-hermes" \
     HIMMEL_UPDATE_AUTOSTASH='' \
     DRIFT_KNOWN_MARKETPLACES="${FIXTURE_MKTS:-$TMP/no-such-mkts.json}" \
     CLAUDE_USER_SETTINGS="$fh/.claude/settings.json" \
@@ -165,12 +163,16 @@ assert_contains "--only with no item names the valid items" "marketplaces" "$OUT
 OUT="$(run_update "$CLONE1" "$FH1" "$STUB1" --only bogus-item)"; RC=$?
 assert_eq "--only with an unknown item exits 2" "2" "$RC"
 assert_contains "--only unknown item is named back" "bogus-item" "$OUT"
+assert_not_contains "--only unknown item list does not offer hermes" "hermes" "$OUT"
+OUT="$(run_update "$CLONE1" "$FH1" "$STUB1" --only hermes)"; RC=$?
+assert_eq "--only hermes exits 0" "0" "$RC"
+assert_eq "--only hermes prints nothing" "" "$OUT"
 
 echo ""
 echo "Test 2: --only <item> runs ONE step, not the chain"
 OUT="$(run_update "$CLONE1" "$FH1" "$STUB1" --only marketplace)"; RC=$?
 assert_eq "--only marketplace exits 0" "0" "$RC"
-for _item in pull marketplace jira_cli qmd_fork hermes luna_template marketplaces; do
+for _item in pull marketplace jira_cli qmd_fork luna_template marketplaces; do
     _o="$(run_update "$CLONE1" "$FH1" "$STUB1" --only "$_item")"; _r=$?
     assert_not_contains "--only $_item resolves its function" "command not found" "$_o"
     if [ "$_r" -eq 127 ]; then
@@ -181,8 +183,8 @@ for _item in pull marketplace jira_cli qmd_fork hermes luna_template marketplace
     assert_contains "--only $_item still prints the status table" "==> update chain status" "$_o"
 done
 assert_contains "--only marketplace ran the marketplace step" "marketplace  *updated" "$OUT"
-assert_not_contains "--only did NOT run the chain" "\\[1/6\\]" "$OUT"
-assert_not_contains "--only did NOT run the jira dist rebuild" "\\[3/6\\]" "$OUT"
+assert_not_contains "--only did NOT run the chain" "\\[1/5\\]" "$OUT"
+assert_not_contains "--only did NOT run the jira dist rebuild" "\\[3/5\\]" "$OUT"
 assert_contains "--only still prints the status table" "==> update chain status" "$OUT"
 
 echo ""
@@ -307,7 +309,7 @@ git -C "$CLONE1" checkout --quiet -- file.txt
 echo ""
 echo "Test 3b: --only pull + HIMMEL_UPDATE_AUTOSTASH=1 autostashes and proceeds"
 printf 'dirty\n' >> "$CLONE1/file.txt"
-OUT="$(USERPROFILE='' HOME="$FH1" HIMMEL_UPDATE_CLAUDE_BIN="$STUB1" HERMES_HOME="$TMP/no-hermes" \
+OUT="$(USERPROFILE='' HOME="$FH1" HIMMEL_UPDATE_CLAUDE_BIN="$STUB1" \
       HIMMEL_UPDATE_AUTOSTASH=1 CLAUDE_USER_SETTINGS="$FH1/.claude/settings.json" \
       bash "$CLONE1/scripts/himmel-update.sh" --only pull 2>&1)"; RC=$?
 assert_eq "--only pull + autostash exits 0" "0" "$RC"

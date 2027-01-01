@@ -405,7 +405,7 @@ for r in rows:
     if a["effort"] != r["effort"]:
         stop("critic %s: the roster asks effort %s and the launcher would run %s" % (slug, r["effort"], a["effort"]))
     if "profile_passed" in a and a["profile_passed"] != a["profile"]:
-        stop("critic %s: the launcher asks hermes profile %s and the launch would pass %s (is the profile under the hermes home?)" % (slug, a["profile"], a["profile_passed"]))
+        stop("critic %s: the launcher asks profile %s and the launch would pass %s" % (slug, a["profile"], a["profile_passed"]))
     if slug in pins and pins[slug] != a["path"]:
         stop("critic %s: --path asks %s and the launcher would take %s" % (slug, pins[slug], a["path"]))
     asked[slug]={"handed_provider": handed, "provider": a["provider"], "path": pins.get(slug)}

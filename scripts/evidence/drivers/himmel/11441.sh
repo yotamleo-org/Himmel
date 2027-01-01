@@ -21,7 +21,7 @@ git -C "$clone" config user.email t@t
 git -C "$clone" config user.name t
 git -C "$clone" remote add origin "$work/upstream.git"
 mkdir -p "$clone/scripts/guardrails" "$clone/scripts/lib" "$clone/marketplace/plugins/alpha/.claude-plugin"
-for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
+for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/load-dotenv.sh \
     lib/resolve-bun.sh lib/claude-version.sh lib/update-channel.sh lib/plugin-cache-drift.sh; do
     cp "$repo/scripts/$f" "$clone/scripts/$f"
 done

@@ -73,7 +73,6 @@ scripts/cr/test-panel-first-pass.sh	174
 scripts/cr/test-pr-check-context.sh	212
 scripts/docs/test-dev-graph.sh	6
 scripts/docs/test-docs-dropped-terms.sh	23
-scripts/eval/compaction-handoff/test-compaction-ab.sh	18
 scripts/eval/guard-corpus/test-guard-corpus.sh	85
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	42
 scripts/eval/lane-quality/test-lane-quality.sh	99
@@ -158,8 +157,6 @@ scripts/handover/test-pr-merge.sh	73
 scripts/handover/test-queue-lock.sh	86
 scripts/handover/test-register-state.sh	11
 scripts/handover/test-worker-lifecycle.sh	11
-scripts/hermes/test-parity-guard.sh	46
-scripts/hermes/test-parity-measure.sh	21
 scripts/himmelctl/test/test-luna-config-migration.sh	23
 scripts/himmelctl/test/test-versioned-layout.sh	42
 scripts/himmelctl/test/test-wizard-adopter-profile.sh	47
@@ -257,7 +254,6 @@ scripts/test-check-ci.sh	330
 scripts/test-check-plugin-drift.sh	128
 scripts/test-claude-openrouter.sh	37
 scripts/test-clean-garden-accounting.sh	20
-scripts/test-codex-exec.sh	23
 scripts/test-doctor-cadence.sh	78
 scripts/test-e2e-provenance-settings.sh	17
 scripts/test-e2e-symmetry-isolation.sh	19
@@ -294,7 +290,6 @@ scripts/usage/test-usage.sh	191
 scripts/vm/test-after-report.sh	27
 scripts/vm/test-assert-provenance.sh	18
 scripts/vm/test-ci-runner.sh	12
-scripts/vm/test-codex-guest.sh	12
 scripts/vm/test-dry-run-restore.sh	11
 scripts/vm/test-provenance-roundtrip-dry.sh	53
 scripts/vm/test-vm-lock.sh	23
