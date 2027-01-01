@@ -45,8 +45,9 @@ The agent asks you:
 - **Do you want a short note of each session in a notes folder?** You choose the
   folder for each project, or none. It asks this only if you have Claude Code,
   because only Claude Code writes these notes.
-- **Do you want the local search?** It downloads about 3 GB and keeps a small
-  server running.
+- **Do you want the local search?** It asks this only if you named a notes
+  folder. The search downloads about 3 GB and keeps a small server running. You
+  can add it later with `--with-search`.
 - **Go on?** Before each install it tells you what will change in that project,
   and waits for your yes.
 
