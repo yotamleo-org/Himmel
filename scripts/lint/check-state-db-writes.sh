@@ -33,11 +33,13 @@ scope() {
         scripts/*|marketplace/*) ;;
         *) return ;;
     esac
-    case "$rel" in
+    [ -f "$root/$rel" ] || return
+    case "${rel##*/}" in
         *.sh|*.bash|*.mjs|*.js|*.cjs|*.ts|*.tsx|*.mts|*.py) ;;
-        *) return ;;
+        *.*) return ;;
+        *) [ "$(head -c 2 -- "$root/$rel" 2>/dev/null | tr -d '\0')" = '#!' ] || [ ! -r "$root/$rel" ] || return ;;
     esac
-    [ -f "$root/$rel" ] && printf '%s\n' "$rel"
+    printf '%s\n' "$rel"
 }
 
 list() {
@@ -49,7 +51,7 @@ list() {
         for d in scripts marketplace; do
             [ -d "$root/$d" ] || continue
             find "$root/$d" -type f \( -name '*.sh' -o -name '*.bash' -o -name '*.mjs' -o -name '*.js' \
-                -o -name '*.cjs' -o -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.py' \) -not -path '*/node_modules/*' -print |
+                -o -name '*.cjs' -o -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.py' -o ! -name '*.*' \) -not -path '*/node_modules/*' -print |
                 while IFS= read -r p; do scope "$p"; done
         done
     fi

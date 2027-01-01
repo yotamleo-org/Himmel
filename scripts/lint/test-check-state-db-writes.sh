@@ -100,6 +100,12 @@ for reader in scripts/lib/go-gate.sh scripts/lib/a-helper.sh scripts/state/t.sh 
     if has "USAGE-DB-NAMED $reader:1"; then pass "LG4b $reader is named"; else fail "LG4b $reader is named: $OUT"; fi
 done
 mkroot
+put scripts/lib/a-helper "$(printf '#!/bin/sh\nsqlite3 -readonly himmel-telemetry.db "SELECT 1;"')"
+put scripts/lib/NOTES 'himmel-telemetry.db was the usage store'
+lint
+want "LG4b a helper without a file ending exits 1" 1
+if has "USAGE-DB-NAMED scripts/lib/a-helper:2" && ! has "NOTES"; then pass "LG4b only the program is named, not the note"; else fail "LG4b a helper without a file ending: $OUT"; fi
+mkroot
 put scripts/other/test-t.sh 'sqlite3 -readonly himmel-telemetry.db "SELECT 1;"'
 lint
 want "LG4b a test that reads it exits 0" 0
