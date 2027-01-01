@@ -96,7 +96,7 @@ func TestNoAnswerForASearchOverALoginFolder(t *testing.T) {
 	answers := func(payload string, want bool) {
 		t.Helper()
 		d, err := Check(w.input(payload))
-		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || (err == nil) != want {
+		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || d.Message != "" || (err == nil) != want {
 			t.Errorf("%s: Go says %+v %v, want an answer %v", payload, d, err, want)
 		}
 	}
@@ -122,7 +122,7 @@ func TestNoAnswerForASearchOverALoginFolder(t *testing.T) {
 
 func TestNoAnswerForALoginTokenReachedIndirectly(t *testing.T) {
 	w := build(t)
-	for _, f := range []string{"/home/.claude/.credentials.json", "/work/box/agent/auth.json", "/work/far/cfg/.grok/auth.json", "/work/t3/userdata/providers/x/auth.json", "/work/calm/a.md", "/work/links/a.md", "/work/deep/off/auth.json"} {
+	for _, f := range []string{"/home/.claude/.credentials.json", "/work/box/agent/auth.json", "/work/box/agent/config.toml", "/work/far/cfg/.grok/auth.json", "/work/t3/userdata/providers/x/auth.json", "/work/calm/a.md", "/work/links/a.md", "/work/deep/off/auth.json"} {
 		if err := os.MkdirAll(filepath.Dir(w.root+f), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -139,22 +139,35 @@ func TestNoAnswerForALoginTokenReachedIndirectly(t *testing.T) {
 	answers := func(payload string, want bool) {
 		t.Helper()
 		d, err := Check(w.input(payload))
-		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || (err == nil) != want {
+		if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || d.Message != "" || (err == nil) != want {
 			t.Errorf("%s: Go says %+v %v, want an answer %v", payload, d, err, want)
 		}
 	}
+	script := func(payload string, want int) {
+		t.Helper()
+		if testing.Short() {
+			return
+		}
+		if code, _, said := w.script(t, payload); code != want || (said != "") != (want == 2) {
+			t.Errorf("%s: the script says %d %q, want %d", payload, code, said, want)
+		}
+	}
+	answers(search("links"), false)
 	for _, p := range []string{
-		search(w.home), search(w.root), search("/"), search("box"), search("box/agent"), search("far/cfg"), search("t3"), search("t3/userdata"), search("links"),
+		search(w.home), search(w.root), search("/"), search("box"), search("box/agent"), search("far/cfg"), search("t3"), search("t3/userdata"),
 		bash("grep -rn x ~"), bash("cd ~ && grep -rn x"), bash("rg x box"), bash("git grep --untracked x -- far/cfg"), bash("grep -R x links"),
 		bash("ls box/agent | xargs cat"), bash("echo t3 | xargs grep -r x"), bash("find ~ -type f | xargs cat"),
 	} {
 		answers(p, false)
+		script(p, 2)
 	}
 	for _, p := range []string{search("calm"), bash("grep -rn x calm"), bash("ls calm | xargs cat"), bash("cd calm && grep -rn x"), bash("ls ~"), search("deep/off/none")} {
 		answers(p, true)
+		script(p, 0)
 	}
 	w.env = []string{"CODEX_HOME=" + w.work + "/deep/off"}
 	answers(search("deep"), false)
+	script(search("deep"), 2)
 }
 
 func TestNoAnswerAfterGoingIntoASecretFolder(t *testing.T) {

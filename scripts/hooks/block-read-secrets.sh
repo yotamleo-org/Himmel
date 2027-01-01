@@ -392,6 +392,7 @@ logins_in() {
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
         # shellcheck disable=SC2053 # a descriptor token path is a glob
         if [[ $lower == ${g%/*} ]]; then
+            if [ ! -r "$dir" ] || [ ! -x "$dir" ]; then LOGINS[${#LOGINS[@]}]='?'; fi
             for f in "$dir"/${g##*/}; do
                 if [ -e "$f" ] || [ -L "$f" ]; then LOGINS[${#LOGINS[@]}]=${f##*/}; fi
             done
@@ -1057,9 +1058,13 @@ rs_word_paths() {
 }
 
 rs_here_folder() {
+    local sep
     local -a at
     local re=$'(^|[^A-Za-z0-9_])(cd|chdir|pushd|popd|eval|source|CDPATH)|[;&|({\n][[:space:]]*([.][[:space:]]|["$`])'
     RS_HERE=''
+    for sep in ${ST_SEP[@]+"${ST_SEP[@]}"}; do
+        case "$sep" in '' | '&&' | '||' | ';' | '|' | '|&' | nl) ;; *) return 0 ;; esac
+    done
     read -r -a at <<<"${GU_SW[0]:-}"
     [ "${#at[@]}" = 2 ] && [ "${ST_W[at[0]]}" = cd ] && [ "${ST_SEP[0]:-}" = '&&' ] && [ "${ST_G[at[1]]:-0}" = 0 ] && [ -z "${CDPATH:-}" ] || return 0
     [[ ! ${cmd#*cd} =~ $re ]] || return 0

@@ -2963,7 +2963,7 @@ done
 ln -s "$nf_dir/box/agent" "$nf_dir/linked/agent" && ln -s "$nf_dir/box/agent/auth.json" "$nf_dir/docs/plain-name" || exit 1
 # shellcheck disable=SC2016 # $HOME is for the command under test
 for w in 'grep -r x ~' 'grep -rn x ~/' 'grep -r x "$HOME"' 'grep -r x .' 'grep -r x' 'grep -r x /' 'grep -rn x ~/.config' 'grep -r x ~/.t3' 'grep -r x ~/.t3/userdata' 'grep -r x home' 'grep -r --include=*.json x ~' \
-    'grep -r --exclude-dir=.git x ~' 'rg --hidden x ~' 'rg -. x ~' 'rg -uu x ~' 'rg -u -u x ~' 'rg -n. x ~' 'rg --unrestricted --unrestricted x ~' 'rg -g ".*" x ~' 'rg x ~/.t3' 'ag --hidden x ~' 'ag -u x ~' 'rgrep x ~' 'cd ~ && grep -r x' 'cd ~ && grep -r x .' 'cd docs && grep -r x ..' 'cd docs && cd .. && grep -r x' 'cd docs; cd -; grep -r x' 'cd docs & grep -r x' '(cd docs && ls); grep -r x' "cd docs && eval 'cd ..' && grep -r x" 'cd docs || grep -r x' 'cd docs && . ./a.md; grep -r x' 'cd docs && $GO ~ && grep -r x' 'cd home && rg -uu x' \
+    'grep -r --exclude-dir=.git x ~' 'rg --hidden x ~' 'rg -. x ~' 'rg -uu x ~' 'rg -u -u x ~' 'rg -n. x ~' 'rg --unrestricted --unrestricted x ~' 'rg -g ".*" x ~' 'rg x ~/.t3' 'ag --hidden x ~' 'ag -u x ~' 'rgrep x ~' 'cd ~ && grep -r x' 'cd ~ && grep -r x .' 'cd docs && grep -r x ..' 'cd docs && cd .. && grep -r x' 'cd docs; cd -; grep -r x' 'cd docs & grep -r x' 'cd docs && ls & grep -r x' '$(cd docs && ls); grep -r x' 'echo "$(cd docs && ls)"; grep -r x' '(cd docs && ls); grep -r x' "cd docs && eval 'cd ..' && grep -r x" 'cd docs || grep -r x' 'cd docs && . ./a.md; grep -r x' 'cd docs && $GO ~ && grep -r x' 'cd home && rg -uu x' \
     "bash -c 'grep -r x ~'" 'ls && grep -r x ~ | head' 'grep -r x cfg' 'grep -r x .. docs ~' 'grep -r x far' 'rg x far' 'grep -r --exclude-dir=".*" x far' 'grep -r x ~/.himmel' 'git grep --no-index x -- ~' \
     'find ~/.codex -type f -exec cat {} \;' 'find ~/.codex -type f -exec cat {} +' 'find ~/.codex -exec grep -n x {} +' 'find ~ -type f -exec grep -l x {} +' 'find ~ -name "*.json" -exec cat {} \;' 'find ~/.claude -execdir cat {} \;' 'find ~/.codex -ok cat {} \;' 'find ~/.codex -okdir cat {} \;' \
     'find ~ -name "au*" -exec head {} \;' 'find ~ -iname "AUTH*" -exec head {} \;' 'find ~ -name "*.md" -o -name "*.json" -exec cat {} \;' 'find ~ \( -name "*.md" -o -name "*.json" \) -exec cat {} \;' 'find ~ \( -name "*.json" -o -name "*.md" \) -exec cat {} \;' 'find ~ \( -name "*.json" -size -9 -o -name "*.md" \) -exec cat {} \;' \
@@ -3001,6 +3001,10 @@ done <<'F'
 0|.|box/web|
 0|.|linked|
 F
+mkdir -p "$nf_dir/home/shut/.codex" && chmod 000 "$nf_dir/home/shut/.codex" || exit 1
+assert_rc "14675 refused: a login folder that cannot be looked at" 2 "$(in_rc . "$(j_bash 'grep -r x home/shut/.codex')" '')"
+assert_rc "14675 refused: one kind of file in a login folder that cannot be looked at" 2 "$(in_rc . "$(j_bash 'grep -r --include=*.md x home/shut/.codex')" '')"
+chmod 700 "$nf_dir/home/shut/.codex"
 assert_rc "14675 refused: Read in a Codex home with another name" 2 "$(in_rc . "$(j_read box/agent/auth.json)" '')"
 assert_rc "14675 allowed: Read of an auth.json that is no Codex home's" 0 "$(in_rc . "$(j_read box/web/auth.json)" '')"
 rm -rf "$nf_dir"
