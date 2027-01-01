@@ -414,7 +414,12 @@ replace_seeded_critics() {
   fi
   before="$(mktemp -t adopt-critics.XXXXXX)" && cp -p "$dest" "$before" || return 1
   built="$(mktemp "$dest.XXXXXX")" || { rm -f "$before"; return 1; }
-  if ! cp -p "$dest" "$built" || ! "$content" > "$built"; then rm -f "$before" "$built"; return 1; fi
+  cp -p "$dest" "$built" || { rm -f "$before" "$built"; return 1; }
+  if ! "$content" > "$built"; then
+    rm -f "$before" "$built"
+    echo "  warning: kept scripts/cr/critics.local.json, because route.mjs gave no model for kind judge" >&2
+    return 0
+  fi
   if [[ "$sha" != "$(prov_sha_file "$dest")" ]] || ! mv "$built" "$dest"; then
     rm -f "$before" "$built"
     echo "  kept scripts/cr/critics.local.json: it was changed during this install. Run the install again."
