@@ -1604,7 +1604,7 @@ function quoteRefusal(specs: string, raw: string, key: string, d: string, quote:
   if (!isShort(quote)) return normText(parsed.q.answer ?? "").includes(normText(quote)) ? null : noHold;
   const r = shortAnswer(raw, quote, key);
   if (r.ok) return null;
-  const help = parsed.q.answer !== null ? askAnew : shortAnswer(`${raw}\n${quote}\n`, quote).ok ? shortAnswerHelp(specs, key, d, quote, true) : `; that question takes only ${parsed.q.options.map(o => o.answer).join(" or ")}`;
+  const help = parsed.q.answer !== null || !namesKeyToken(parsed.q.subject, key) ? askAnew : shortAnswer(`${raw}\n${quote}\n`, quote).ok ? shortAnswerHelp(specs, key, d, quote, true) : `; that question takes only ${parsed.q.options.map(o => o.answer).join(" or ")}`;
   return `decision ${d} holds no recorded question for ${key} that "${quote}" answers (${r.why})${help}`;
 }
 const RULINGS_FILE = "rulings-in-force.jsonl";

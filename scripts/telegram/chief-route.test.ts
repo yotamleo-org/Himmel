@@ -10344,6 +10344,11 @@ test("short answer: round-reset refuses ok without a recorded question and names
   expect(other.code).not.toBe(0);
   expect(other.err).toContain("that question takes only a1 or a2");
   expect(other.err).not.toContain("ask-question.ts answer");
+  askedFile(t.specs, 1414, "", { options: YES_NO, subject: "DEMO-9 go", ask: `go ahead, as with ${CAP_KEY}?` });
+  const foreign = await resetOk(t.specs, 1414);
+  expect(foreign.code).not.toBe(0);
+  expect(foreign.err).toContain("--decision <new number from rulings-in-force.sh next-id>");
+  expect(foreign.err).not.toContain("--decision 1414");
   expect(rowsOf(t.specs, "reset")).toEqual([]);
 });
 
