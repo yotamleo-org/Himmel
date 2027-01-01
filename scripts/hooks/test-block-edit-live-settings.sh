@@ -4372,7 +4372,8 @@ lk_rows 2 "13470-14 linked checkout, harness folder by the real path denies" "$N
 HOOK=$HOOK_KEEP
 lk_rows 0 "13470-15 control: linked home, a neighbour folder with a similar name allows" "$LKH/.gemini/config-notes/a.json" HOME="$LKH"
 lk_rows 0 "13470-16 control: a normal home, a neighbour folder with a similar name allows" "$T3H/.gemini/config-notes/a.json" HOME="$T3H"
-lk_rows 0 "13470-19 control: linked T3CODE_HOME, settings in a neighbour of the data folder allow" "$LKA/userdata-backup/settings.json" HOME="$T3H" T3CODE_HOME="$LKA"
+assert_rc "13470-19 linked T3CODE_HOME, settings in a neighbour of the data folder allow" 0 \
+    "$(bash_rc_of "$SANDBOX/wt5" "echo x > $LKA/userdata-backup/settings.json" HOME="$T3H" T3CODE_HOME="$LKA")"
 assert_rc "13470-20 linked T3CODE_HOME, a pattern for the T3 settings by the link denies" 2 \
     "$(bash_rc_of "$WT2" "cp x $LKA/userdata/setting?.json" HOME="$T3H" T3CODE_HOME="$LKA")"
 assert_rc "13470-17 a bare settings name after cd into a T3 data folder in the scratch folder denies" 2 \
