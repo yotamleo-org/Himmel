@@ -132,6 +132,32 @@ else
     fail "record: refuses a case/whitespace variant of the base-href guard" "rc=$rc"
 fi
 
+registry_before=$(cat "$REGISTRY")
+mkdir "$REGISTRY.lock"
+printf '%s\n' first > "$REGISTRY.lock/owner"
+rc=0
+(
+    export RACE_ARTIFACT_LOCK="$REGISTRY.lock"
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_ARTIFACT_LOCK" ]; then return 0; fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    bash "$SCRIPT" record "https://claude.ai/artifact/contender" "$local1"
+) > "$TMP_ROOT/fixture-claim.out" 2>&1 || rc=$?
+if [ "$rc" -eq 2 ] && [ "$(cat "$REGISTRY")" = "$registry_before" ] \
+    && [ "$(cat "$REGISTRY.lock/owner")" = first ]; then
+    pass "record: a false mkdir success does not replace the first claim or write a row"
+else
+    fail "record: a false mkdir success does not replace the first claim or write a row" "rc=$rc $(cat "$TMP_ROOT/fixture-claim.out")"
+fi
+printf '%s\n' "$registry_before" > "$REGISTRY"
+rm -f "$REGISTRY.lock/owner"
+rmdir "$REGISTRY.lock"
+
 echo "=== check ==="
 
 rc=0
