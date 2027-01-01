@@ -21,8 +21,6 @@ scripts/cr/clear-review-marker.sh	true-after-read	27
 scripts/cr/cr-pending-audit.sh	cmdsub-devnull	3
 scripts/cr/cr-pending-audit.sh	true-after-read	2
 scripts/cr/cr-reset.sh	cmdsub-devnull	3
-scripts/cr/cr-scores.sh	cmdsub-devnull	1
-scripts/cr/cr-tune.sh	cmdsub-devnull	1
 scripts/cr/critic-first-pass.sh	cmdsub-devnull	7
 scripts/cr/critic-first-pass.sh	true-after-read	3
 scripts/cr/critic-panel.sh	cmdsub-devnull	21
@@ -37,8 +35,6 @@ scripts/cr/file-deferred-issues.sh	true-after-read	2
 scripts/cr/handover-bridge.sh	cmdsub-devnull	1
 scripts/cr/hermes-critic.sh	cmdsub-devnull	3
 scripts/cr/impacted-suites.sh	cmdsub-devnull	1
-scripts/cr/install-cr-gate.sh	cmdsub-devnull	10
-scripts/cr/install-cr-gate.sh	true-after-read	3
 scripts/cr/known-findings.sh	cmdsub-devnull	3
 scripts/cr/ledger-append.sh	cmdsub-devnull	5
 scripts/cr/ledger-append.sh	true-after-read	2
@@ -98,11 +94,15 @@ scripts/handover/chief-kit/wrap-merged.sh	cmdsub-devnull	5
 scripts/handover/chief/chief.sh	cmdsub-devnull	11
 scripts/handover/close-wrapped-worker.sh	cmdsub-devnull	2
 scripts/handover/close-wrapped-worker.sh	true-after-read	1
+scripts/handover/cr-scores.sh	cmdsub-devnull	1
+scripts/handover/cr-tune.sh	cmdsub-devnull	1
 scripts/handover/cut-tag.sh	cmdsub-devnull	3
 scripts/handover/flush.sh	cmdsub-devnull	3
 scripts/handover/flush.sh	true-after-read	1
 scripts/handover/hop.sh	cmdsub-devnull	2
 scripts/handover/inbox-send.sh	cmdsub-devnull	3
+scripts/handover/install-cr-gate.sh	cmdsub-devnull	10
+scripts/handover/install-cr-gate.sh	true-after-read	3
 scripts/handover/merge-fork-pr.sh	cmdsub-devnull	4
 scripts/handover/merge-on-green.sh	cmdsub-devnull	38
 scripts/handover/merge-on-green.sh	true-after-read	6

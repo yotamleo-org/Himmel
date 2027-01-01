@@ -26,6 +26,7 @@ openssl rand -hex 32 > "$w/.config/himmel/go-hmac.key"
 chmod 600 "$w/.config/himmel/go-hmac.key"
 kit=scripts/handover/chief-kit
 cp -R scripts/{lib,lanes,cr,guardrails,hooks,chokepoints.json,judge-dir.sh} "$w/réview/himmel/scripts/"
+cp scripts/handover/set-impl-family.sh "$w/réview/himmel/scripts/handover/"
 cp scripts/api-lane/{judge-call.sh,judge-result.mjs} "$w/réview/himmel/scripts/api-lane/"
 cp "$kit"/{go.sh,write-verdict.sh,residual-lines.sh} "$w/réview/himmel/$kit/"
 cp scripts/handover/{write-verdict.sh,residual-lines.sh} "$w/réview/himmel/scripts/handover/"
@@ -82,7 +83,7 @@ git -c user.name=test -c user.email=t@localhost commit -qam review
 REVIEW_HEAD=$(git rev-parse HEAD)
 export REVIEW_HEAD
 h=$REVIEW_HEAD
-bash scripts/cr/set-impl-family.sh --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$PWD" >/dev/null
+bash scripts/handover/set-impl-family.sh --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$PWD" >/dev/null
 echo 'Review app and check the report.' > "$w/q"
 echo '[{"state":"CLOSED","isCrossRepository":true},{"state":"MERGED","isCrossRepository":false}]' > "$w/list"
 route() { node scripts/lanes/route.mjs ask --kind judge --phase "$1" --delta-class trust --head "$h" --no-lanes --record | jq -er .route_id; }

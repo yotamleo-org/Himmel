@@ -247,6 +247,8 @@ PORTABLE_FILES=(
   scripts/lib/model-family.cjs
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
+  scripts/handover/cr-scores.sh
+  scripts/handover/cr-tune.sh
   scripts/cr/known-findings.sh
   scripts/cr/known-findings.json
   scripts/cr/standards-cadence.sh
