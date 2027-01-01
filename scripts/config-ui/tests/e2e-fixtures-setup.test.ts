@@ -48,13 +48,11 @@ test("boot() keeps tracker=github issues and tool-inventory gh --version working
   cleanups.push(() => h.stop());
   const { base, token } = parseLaunch(h.url);
   const headers = { "X-Himmel-Token": token };
-  const [sources, roadmap, inv] = await Promise.all([
-    fetch(`${base}/api/sources`, { headers }).then((r) => r.json()) as Promise<any>,
-    fetch(`${base}/api/roadmap`, { headers }).then((r) => r.json()) as Promise<any>,
+  const [status, inv] = await Promise.all([
+    fetch(`${base}/api/status`, { headers }).then((r) => r.json()) as Promise<any>,
     fetch(`${base}/api/tool-inventory`, { headers }).then((r) => r.json()) as Promise<any>,
   ]);
-  expect(sources.sources).toContain("github");
-  expect(roadmap.tickets.map((t: any) => t.id)).toContain("#21");
+  expect(status.tickets.map((t: any) => t.key)).toContain("#21");
   expect(inv.clis.find((c: any) => c.name === "gh")?.state).toBe("ok");
 });
 

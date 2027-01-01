@@ -76,11 +76,9 @@ const WRITE_ROUTES: [string, unknown][] = [
   ["/api/logout", {}],
   ["/api/preview", { action: "x", target: "y" }],
   ["/api/run", { action: "x", target: "y" }],
-  ["/api/board/drift-refresh", {}],
   ["/api/vm", { vm: {} }],
   ["/api/review-gate", { reviewers: [{ slug: "codex", mode: "hard", required: true, enabled: true, model: "gpt-6.2-test" }] }],
   ["/api/fleet-cap", { cap: 9 }],
-  ["/api/roadmap/write", {}],
   ["/api/setup/secret", { name: "X", value: "v" }],
   ["/api/setup/account", { user: "u", password: "p" }],
   ["/api/setup/verify", {}],
@@ -107,6 +105,13 @@ test("--read-only: a POST without the token or origin is 403 too, before auth", 
   expect((await fetch(`http://127.0.0.1:${port}/api/review-gate`, { method: "POST", body: "{}" })).status).toBe(403);
 });
 
+test("the addresses of the Board do not exist: none of them reads, moves a ticket or starts a check", async () => {
+  const port = boot(false), before = tree(dir);
+  for (const r of ["/api/sources", "/api/roadmap", "/api/roadmap/history?key=ACME-1", "/api/board", "/roadmap.js"]) expect([r, (await get(port, r)).status]).toEqual([r, 404]);
+  for (const r of ["/api/roadmap/write", "/api/board/drift-refresh"]) expect([r, (await post(port, r, {})).status]).toEqual([r, 404]);
+  expect(tree(dir)).toEqual(before);
+});
+
 test("--read-only: GET and HEAD still work and GET /api/mode says readOnly", async () => {
   const port = boot(true);
   expect(await (await get(port, "/api/mode")).json()).toEqual({ readOnly: true });
@@ -114,8 +119,8 @@ test("--read-only: GET and HEAD still work and GET /api/mode says readOnly", asy
   expect((await get(port, "/api/fleet-cap", "HEAD")).status).not.toBe(403);
 });
 
-const GET_ROUTES = ["/api/feed", "/api/projects", "/api/bank", "/api/board", "/api/cost", "/api/fleet-cap", "/api/health", "/api/mode",
-  "/api/reviewers", "/api/review-gate", "/api/roadmap", "/api/rollup", "/api/setup", "/api/sources", "/api/layers",
+const GET_ROUTES = ["/api/feed", "/api/projects", "/api/bank", "/api/cost", "/api/fleet-cap", "/api/health", "/api/mode",
+  "/api/reviewers", "/api/review-gate", "/api/rollup", "/api/setup", "/api/layers",
   "/api/tool-health", "/api/tool-inventory", "/api/vm"];
 
 test("--read-only: a GET on every route writes nothing, file bytes and mtimes in the scratch tree are unchanged", async () => {
