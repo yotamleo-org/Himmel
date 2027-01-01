@@ -6,6 +6,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 # shellcheck source=../../lib/canon-path.sh
 . "$HERE/../../lib/canon-path.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
@@ -89,7 +91,7 @@ same 'a fresh line beside it still parks' "$(count_line "$stale" pool-parked 800
 
 launch_log="$W/chief-work/chain/ACME-9-N1-x.launch.log"
 mkdir -p "$W/chief-work/chain"
-: > "$launch_log"; touch -d '2 hours ago' "$launch_log"
+: > "$launch_log"; portable_touch_ago 120 "$launch_log"
 TM="$W/tick-mirror/HIMMEL"; mkdir -p "$TM"
 TS="$W/tick-state"; mkdir -p "$TS"
 seed_fresh_pool_snapshot() {

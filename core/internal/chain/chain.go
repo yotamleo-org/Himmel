@@ -43,6 +43,9 @@ type Result struct {
 	Stderr     string
 	Reason     string
 	Elapsed    time.Duration
+	Unread     bool // the harness cannot read the refusal in Output by itself
+	EndKind    Kind // how the check failed after it wrote its refusal, else empty
+	EndReason  string
 	Held       bool // the check had ended, but its output was open at the end of its time
 }
 
@@ -97,12 +100,13 @@ func (s stream) Write(p []byte) (int, error) {
 	if s.o.over {
 		return 0, errOverflow
 	}
-	if s.o.bufs[0].Len()+s.o.bufs[1].Len()+len(p) > memberMaxBuffer {
+	n, err := s.o.bufs[s.i].Write(p)
+	if s.o.bufs[0].Len()+s.o.bufs[1].Len() > memberMaxBuffer {
 		s.o.over = true
 		close(s.o.overflow)
-		return 0, errOverflow
+		return n, errOverflow
 	}
-	return s.o.bufs[s.i].Write(p)
+	return n, err
 }
 
 func (o *outputs) read() (stdout, stderr string, over bool) {
@@ -175,13 +179,6 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 	case killed == "" && end != 0:
 		_ = killGroup(p.pid)
 	}
-	if killed != "" {
-		if r, no := completeNo(end, filepath.Base(script), stdout, stderr); no && !over {
-			r.Elapsed = elapsed
-			return r
-		}
-		return Result{Kind: Timeout, Reason: killed + killErr, Stdout: stdout, Stderr: stderr, Elapsed: elapsed}
-	}
 	r := Result{Stdout: stdout, Stderr: stderr, Elapsed: elapsed, Status: -1}
 	if end.Signaled() {
 		r.Signal = end.Signal().String()
@@ -189,6 +186,12 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 		r.Status = end.ExitStatus()
 	}
 	classify(&r, filepath.Base(script))
+	if killed != "" && (r.Kind != Deny || over && !IsDeny(r.Output)) {
+		return Result{Kind: Timeout, Reason: killed + killErr, Stdout: stdout, Stderr: stderr, Elapsed: elapsed}
+	}
+	if killed != "" && (over || r.EndKind != "") {
+		r.EndKind, r.EndReason = Timeout, killed+killErr
+	}
 	return r
 }
 
@@ -239,6 +242,26 @@ func BlockReason(out map[string]any) string {
 
 func classify(r *Result, base string) {
 	r.Output = parseObject(r.Stdout)
+	answer := parseObject(Trim(r.Stdout))
+	if r.Status != 2 {
+		classifyEnd(r, base)
+		if !IsDeny(answer) {
+			return
+		}
+		if r.Kind != Allow {
+			r.EndKind, r.EndReason = r.Kind, r.Reason
+		}
+	}
+	said := strings.TrimSpace(BlockReason(answer))
+	r.Kind, r.Reason = Deny, strings.TrimSpace(r.Stderr)
+	r.Unread = r.Output == nil || r.Status != 0 && r.Status != 2
+	if r.Reason == "" || r.Unread && said != "" {
+		r.Reason = said
+	}
+	r.Output = answer
+}
+
+func classifyEnd(r *Result, base string) {
 	if base == ReadinessGuard {
 		switch {
 		case r.Signal != "":
@@ -247,7 +270,7 @@ func classify(r *Result, base string) {
 		case r.Status == 0 && r.Stdout != "":
 			r.Kind, r.Reason = Crash, "readiness guard left its allow/deny protocol: output on exit 0"
 			return
-		case r.Status != 0 && r.Status != 2:
+		case r.Status != 0:
 			r.Kind, r.Reason = Crash, "readiness guard left its allow/deny protocol: rc="+strconv.Itoa(r.Status)
 			return
 		}
@@ -255,12 +278,6 @@ func classify(r *Result, base string) {
 	switch {
 	case r.Signal != "":
 		r.Kind, r.Reason = Crash, "signal "+r.Signal
-	case r.Status == 2 || (r.Status == 0 && IsDeny(r.Output)):
-		r.Kind = Deny
-		r.Reason = strings.TrimSpace(r.Stderr)
-		if r.Reason == "" {
-			r.Reason = strings.TrimSpace(BlockReason(r.Output))
-		}
 	case r.Status == 0:
 		r.Kind = Allow
 	default:

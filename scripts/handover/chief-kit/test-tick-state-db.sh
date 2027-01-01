@@ -18,6 +18,8 @@ SRC="${TK_TREE:-$(cd "$SUITE_HERE/../../.." && pwd)}"
 BASE_SHA=b3135fe81b
 # shellcheck source=../../lib/himmel-tmp.sh
 . "$SRC/scripts/lib/himmel-tmp.sh"
+# shellcheck source=../../lib/portable-time.sh
+. "$SRC/scripts/lib/portable-time.sh"
 SCR="$(himmel_tmp_mkdir tk8523)" || { echo "FAIL - himmel_tmp_mkdir"; exit 1; }
 export TMPDIR="$SCR" LC_ALL=C
 REAL_PGREP="$(command -v pgrep)"
@@ -1589,7 +1591,7 @@ if want_row TK14; then
     : > "$TICKET_STATUS_STATE_DIR/status-events.jsonl"; chmod 600 "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
     mkdir -p -m 700 "$TICKET_STATUS_STATE_DIR/workers" "$HIMMEL_JIRA_MIRROR" "$W/home/.himmel/state/holds"
     printf -- '---\nkey: "%s-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nlinks:\n  blocks: []\n---\n\n# %s-1: s\n' "$fx_kp" "$fx_kp" > "$HIMMEL_JIRA_MIRROR/$fx_kp-1.md"
-    touch -d '-1 hour' "$HIMMEL_JIRA_MIRROR/$fx_kp-1.md"
+    portable_touch_ago 60 "$HIMMEL_JIRA_MIRROR/$fx_kp-1.md"
     printf '{"lastSync":"%s","total":1,"project":"HIMMEL"}' "$(ago 5)" > "$HIMMEL_JIRA_MIRROR/.cursor.json"; chmod 600 "$HIMMEL_JIRA_MIRROR/.cursor.json"
     fresh_db
     st disable >/dev/null 2>&1

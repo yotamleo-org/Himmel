@@ -510,7 +510,7 @@ scripts that fire BEFORE Claude executes tool calls. Among them:
 `block-read-secrets.sh`, `block-destructive-commands.sh`,
 `block-git-stash.sh`, `block-rogue-claude-schedule.sh`,
 `block-chokepoint-env-prefix.sh`, `require-quiet-run.sh`,
-`block-edit-on-main.sh`, `guard-memory-capture.sh`,
+`block-edit-on-main.sh`,
 `orchestrator-inline-guard.sh`, `block-backend-tier.sh`, `mcp-policy.sh`, and
 `auto-arm-on-cap.sh`. Most BLOCK risky operations;
 `auto-approve-safe-bash` GRANTS permission for safe ones so they don't
@@ -808,9 +808,10 @@ own hooks keep their entries.
   look at whether the project is a himmel one, an error or a SIGTERM in the runner
   itself, and any end but a silent exit 0 of a guard that must run (the peer desk check may
   also answer a plain `allow`).
-- **Two entries of their own are judged the same way:** those of the agent-native egress
-  check and the peer desk check. Each has its own window under the entry's timeout, 12 s
-  and 7 s.
+- **Three entries of their own are judged the same way:** those of the agent-native egress
+  check, the peer desk check and the infrastructure check where it runs alone. Each has its
+  own window under the entry's timeout: 12 s, 7 s and 12 s. At the limit the check ends
+  together with the processes it started.
 - **An end without a verdict refuses.** For every way of starting the runner `run-node.sh`
   waits for node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends
   with 90 (allowed), 91 (a check ended with another code) or 92 (refused), and `run-node.sh`
@@ -871,7 +872,7 @@ OVERLORD8 (2026-08-21, 5–7 runs each, serial): the ledger hooks sit at ~60 ms 
 the graphify `hook-guard` binaries at ~150–220 ms, but everything that spawns a
 shell is **dominated by Windows process-start and therefore by whatever else the
 box is doing** — the heaviest guards (`block-backend-tier.sh`,
-`orchestrator-inline-guard.sh`, `auto-arm-on-*`, `guard-memory-capture.sh`) and
+`orchestrator-inline-guard.sh`, `auto-arm-on-*`) and
 the tree-scanning SessionStart injectors (`inject-initiative.sh`,
 `inject-where-are-we.sh`) measured 0.3–0.9 s
 p95 on an idle box, 1.1–1.7 s p95 with a critic panel running alongside, and up
@@ -2533,127 +2534,6 @@ and their flag values) and quoted command words (`'cat' .env`) no longer hide
 the command. Nesting deeper than 4 levels denies: a body the guard cannot read
 fully counts as unreadable, which is fail-closed. An `eval` body is **not**
 re-scanned: `eval 'cat .env'` is allowed, as it was before.
-
-### `guard-memory-capture.sh` — auto-memory capture guard
-
-**Ceiling, and the gap the guard cannot close alone.**
-Besides the ≤200-char line rule the guard holds a ceiling of
-`MEMORY_LINE_CEIL` (default 60) pointer lines. The ceiling is himmel's routing
-rule (one routing line per theme), not the harness load limit (Claude Code loads
-the first 200 lines or 25 KB of the index). It refuses a write that **adds**
-pointer lines past the ceiling; a write that does not add any (a
-shrink, or a same-count in-place edit) passes even while the index is over it, so
-an over-ceiling index can be worked down one line at a time (the index once went
-115 → 56 lines, every dropped line folded verbatim into its theme file). The
-capture log showed `line-ceiling` /
-`line-too-long` denies on 2026-09-18/19 while the index still grew from 74 to
-134 lines. The mechanism is not one rogue writer: the guard is registered only
-on `Edit|Write|MultiEdit|NotebookEdit`, and the default way of working in
-auto-mode is a heredoc, `sed -i` or a short script — a Bash command line is
-opaque to a payload-inspecting guard, and gating Bash would be both leaky and
-noisy. The denies were the guard working on the path it can see.
-
-**The state check — `memory-index-state-notice.sh`.** A SessionStart warn-only
-(last-but-one member of the `--chain --lifecycle` group) that reads
-`MEMORY.md` itself: it reports `line-ceiling` (pointer lines > `MEMORY_LINE_CEIL`)
-and `line-too-long` (any pointer line > `MEMORY_LINE_MAX` chars), whichever tool
-wrote the file, at the moment the harm lands. It also reports `load-limit` (the
-index past `MEMORY_LOAD_LINES`, default 200, or `MEMORY_BUDGET_BYTES`, default
-24400: lines beyond the harness load limit are not loaded at all) and `topic-cap`
-(topic files over `MEMORY_TOPIC_MAX`, from one top-level listing of the memory
-dir). Same rules, knobs and defaults
-as the guard (a suite case pins that they do not drift); whole-file rather than
-diff-scoped, so a legacy violation keeps ringing until the file is fixed. **It
-detects and reports; it does not prevent the write.** Residual gap: a
-non-Write/Edit writer can still break the ceiling within a session and is
-caught at the next session start, not at the write. Silent when healthy, and it
-**fails open** — every error path exits 0, because it runs on every session
-start including chiefs and workers. Cost: one `git rev-parse` and one `awk` pass
-over at most the first 256 KiB of the index, plus one top-level `find`.
-
-**Topic-file cap.** A Write, Edit or MultiEdit that leaves a topic
-file (`*.md` other than `MEMORY.md`; `*.bak` stays exempt) over `MEMORY_TOPIC_MAX`
-(default 8192) bytes **and** bigger than before fires `topic-cap`. Shrinking never
-fires. `MEMORY_TOPIC_MODE` (default `deny` since the memory store was compounded under the caps) picks the outcome: `warn` allows the
-write with an `additionalContext` advisory (no `permissionDecision`) and
-logs a `warn` row; `deny` exits 2, naming the bypass `MEMORY_CAPTURE_OK=1` in the
-launching shell. Both texts send the session to `himmel-ops:memory-compound` to
-split the theme into a hub plus sub-files of about 5 KB, or, mid-task, to add the
-new fact to a sub-file linked from its hub. Writes are sized with
-`jq -j … | wc -c` piped straight through, never through `$( )`, which strips
-trailing newlines. **Fails open:** a topic write the guard cannot size (the
-simulator crashes, or the old file is unreadable for an Edit) is allowed in both
-modes and logs one `topic-cap-undecidable` warn row; an unreadable old file under
-a Write counts as 0 bytes. `MEMORY.md` keeps its fail-closed
-`undecidable-payload` deny. The guard's scope also covers
-`$CLAUDE_CONFIG_DIR/projects/*/memory/*` when that variable is set, matched on the
-path with `.` and `..` segments resolved (a `memory/../../x.md` is out of scope; a
-`memory/../memory/MEMORY.md` is still gated). The topic-cap warning is an
-`additionalContext` advisory with no `permissionDecision`, so it never auto-approves
-a write.
-`memory-bash-line-check.sh` also warns when a Bash command names a topic file over
-the cap.
-
-**Capture log.** Row schema: `scripts/hooks/guard-memory-capture.sh` `log_rec`.
-
-Fires on Edit/Write/MultiEdit/NotebookEdit, scoped to the Claude Code
-auto-memory store (`*/.claude/projects/*/memory/*`). The always-loaded
-`MEMORY.md` index is O(themes), not O(facts): it carries one ≤200-char
-**routing** line per theme, and the facts live in the theme **topic files** it
-names (natively lazy-loaded). This guard enforces only the mechanically-
-decidable **form** rules on that index — everything semantic (is this
-status-only? does a theme already cover it?) is left to the model + the
-`memory-compound` skill.
-
-What it gates, by target:
-- **`MEMORY.md`** — (1) any `- ` pointer line >200 **characters** → deny; (2)
-  a write that ends over ~60 pointer lines **and adds pointer lines** → deny (the
-  structural ceiling on `n`, the O(facts) backstop; a same-count or shrinking
-  write passes, so a bloated index can be shrunk); (3) net growth >400B in one write → deny (raises evasion
-  friction, does not close it); and it logs a **line-count-delta tripwire** on
-  every allowed write. The char rule pins `LC_ALL=C` and then counts characters
-  explicitly — it drops UTF-8 continuation bytes (`\200-\277`) before measuring
-  length, so the count is exact with no locale and no UTF-8-aware `awk`. (This
-  env has no `LANG`/`LC_ALL` by default, which made `awk length()` count bytes,
-  not chars: a multibyte routing-line character like an em-dash could
-  false-deny a compliant line. Asking for a UTF-8 locale instead would bet on
-  one existing — glibc lists `C.utf8`, macOS/BSD have no `C.UTF-8` — and on
-  `awk` honouring it, which mawk does not.) `Edit`/
-  `MultiEdit` to `MEMORY.md` are **decidable**: `simulate-memory-edit.js`
-  applies the payload's replacement(s) (`MultiEdit`'s `edits[]` sequentially;
-  first occurrence unless `replace_all`; an `old_string` not found → allow, the
-  Edit tool itself errors on that) against the on-disk file, and the RESULT
-  runs through the same three checks as `Write` — one code path, so the rules
-  cannot drift between `Write` and `Edit`. `NotebookEdit` is still denied — its
-  payload doesn't reveal the resulting content, so the guard forces a
-  whole-file `Write` it can inspect.
-- **topic files** — the tier-2 landing spot; `Edit` allowed. A write that ends
-  over `MEMORY_TOPIC_MAX` bytes and grows the file is denied by default;
-  `MEMORY_TOPIC_MODE=warn` allows it with an advisory.
-- **`*.bak`** — exempt (compound writes a ~25KB backup by design).
-
-Adopter story is **unconditional**: no vault/qmd predicate. A machine with no
-substrate still gets index form-gating (the rules are pure form) and still
-captures freely into topic files.
-
-Semantics: **deny = exit 2** with a retry contract on stderr (shown to the
-model: "append the durable body to the theme topic file the index routes to,
-then retry with a ≤200-char routing line"). Never `ask` — `ask` hangs
-unattended sessions. Every deny is logged to `.capture-log.jsonl` (append-only
-JSONL: hash + ≤120-char excerpt + target + `lines_delta` + lane), the input to
-the decoupled capture audit. The deny-log excerpt reads `.new_string` as well
-as `.content`, because the index append fires as an `Edit` (measured in the
-Phase-0 spike) — without the fallback every routine deny would log
-empty.
-
-Bypass: `MEMORY_CAPTURE_OK=1` — checked **first**, before any deny branch, and
-**restart-only** (set in the launching shell; a per-call prefix does not reach a
-running session). **Compound is NOT bypass-exempt** — binding compound's own
-output to the 200-char rule is the point (the 2026-07-16 pass emitted a
-1,472-char "pointer" line; `*.bak` covers its backup). Optional advisory on
-allow via `MEMORY_GUARD_ADVISORY=1` (default off; the spike verified
-`additionalContext` reaches the model but arrives *after* the write, so it is a
-next-action nudge, not a pre-action steer).
 
 ### `block-destructive-commands.sh` — deterministic destructive-command floor
 
@@ -6122,10 +6002,14 @@ Google match carries no checksum: it is a PLACEHOLDER when its body after the
 prefix is shorter than 20 characters, has fewer than 8 distinct ones or holds
 such a run. The `himmel-ops` WebSearch/WebFetch guard refuses the same shapes,
 real or not.
-**Writing a fixture:** start a made-up token with `ghp_HIMMELFIXTURE`. A match
-that starts with that prefix is a PLACEHOLDER whatever its checksum or length.
-The exemption applies only at the start of a `ghp_` body, not to the other kinds
-or to a token printed beside or after the fixture.
+**Writing a fixture:** no word excuses a token, so a made-up one is harmless by
+its shape. Build it from pieces at run time, never as one literal. A 36-character
+body gets wrong check digits (one repeated character will do). The long `ghs_`
+form, `github_pat_` and the Google kinds have no check digits: give them at most
+seven different characters, for example `a_b.c-` repeated. Every scanner still
+hides such a value whole, and this check calls it a PLACEHOLDER. Only the test of
+this check builds a value of real shape, hands it over on stdin and prints it
+masked.
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into

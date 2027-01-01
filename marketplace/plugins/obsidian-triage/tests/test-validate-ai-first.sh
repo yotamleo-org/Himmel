@@ -26,6 +26,8 @@ check "hooks.json matcher covers Write and Edit" \
   jq -e '.hooks.PostToolUse[]? | select(.matcher | test("Write")) | select(.matcher | test("Edit"))' "$HOOKS_JSON"
 check "hook keeps its MIT licence header" grep -q "MIT License" "$HOOK"
 check "hook credits obsidian-second-brain" grep -q "eugeniughelbur/obsidian-second-brain" "$HOOK"
+check "lib/hook-jq.sh holds the same code as scripts/hooks/lib/hook-jq.sh" \
+  cmp -s <(grep -v '^#' "$PLUGIN_DIR/../../../scripts/hooks/lib/hook-jq.sh") <(grep -v '^#' "$PLUGIN_DIR/hooks/lib/hook-jq.sh")
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/validate-ai-first.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -42,6 +44,12 @@ run() {
 out="$(run "$tmp/vault/20-Areas/bad.md")"
 check "a vault write without frontmatter is flagged" \
   jq -e '.decision == "block" and (.reason | contains("no frontmatter"))' <<<"$out"
+
+printf '%s\n' 'def HOSTILE_JQ_CANARY: ;' > "$tmp/home/.jq"
+out="$(run "$tmp/vault/20-Areas/bad.md")"
+check "a broken jq library in the home folder does not silence the flag" \
+  jq -e '.decision == "block" and (.reason | contains("no frontmatter"))' <<<"$out"
+rm -f "$tmp/home/.jq"
 
 out="$(run "$tmp/vault/20-Areas/good.md")"
 check "a conforming vault note passes silently" test -z "$out"

@@ -2911,6 +2911,12 @@ _c45_boot_unit() {
         emit OK C45-qmd-boot-unit "qmd is switched off by the operator (qmd-daemon.off) -- no boot unit wanted"  # t13b-ok: report text only, starts nothing
         return 0
     fi
+    local old
+    old="$(cd "${QMD_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}" 2>/dev/null && grep -lsx 'RemainAfterExit=yes' qmd-daemon.service qmd-daemon-*.service | tr '\n' ' ')"  # t13b-ok: reads unit files only, starts nothing
+    if [ -n "$old" ]; then
+        emit WARN C45-qmd-boot-unit "older login unit that does not restart qmd when it dies: ${old% }" "${fix/--install-boot-unit/--upgrade-boot-units}"
+        return 0
+    fi
     [ "${_C45_LIVE:-0}" = 1 ] || return 0
     [ "$(uname -s 2>/dev/null)" = Linux ] || return 0
     command -v "$sc" >/dev/null 2>&1 || { emit INFO C45-qmd-boot-unit "no systemctl on PATH -- boot unit $unit not checked"; return 0; }

@@ -2,7 +2,8 @@
 # Run: bash scripts/handover/chief-kit/test-spec-signer-alert.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SUT="$HERE/spec-signer-alert.sh"
+REPO="$(cd "$HERE/../../.." && pwd)"
+SUT="$REPO/scripts/handover/spec-signer-alert.sh"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -74,6 +75,12 @@ check "(f) too few arguments exit 2" "2" "$rc"
 bash "$SUT" mark V-1 operator 1170 "$WORK/mark.txt" >/dev/null 2>&1; rc=$?
 check "(f) an unknown kind exits 2" "2" "$rc"
 check "(f) and nothing failed or refused was sent" "$before" "$(sent)"
+
+mkdir -p "$WORK/fwd/chief-kit"
+cp "$HERE/spec-signer-alert.sh" "$WORK/fwd/chief-kit/"
+printf '#!/usr/bin/env bash\nprintf "%%s|" "$@"\nexit 77\n' > "$WORK/fwd/spec-signer-alert.sh"
+fwd_out="$(bash "$WORK/fwd/chief-kit/spec-signer-alert.sh" "a b" "" c)"; fwd_rc=$?
+check "(h) the old path hands every argument and the exit code on" "77:a b||c|" "$fwd_rc:$fwd_out"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "$fails FAILED"; exit 1
