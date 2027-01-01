@@ -27,8 +27,10 @@ Usage:
 Modes and options (leading wrapper flags must appear in the order shown):
   --worktree <path>            Existing git worktree under .claude/worktrees/.
                                Its .codex/hooks.json and .codex/hook-chains.conf
-                               must match the primary checkout's, and those
-                               hooks must be trusted in
+                               must match the primary checkout's. One from
+                               before the chain list is accepted as it is: the
+                               primary's checks run there. The primary's hooks
+                               must be trusted in
                                $CODEX_HOME/config.toml, else it refuses.
   --review-scratch <empty-dir> Empty directory for confined read-only review
                                mode (himmel-review sandbox profile, isolated

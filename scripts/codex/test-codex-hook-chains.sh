@@ -312,6 +312,9 @@ if denied "one says no"; then ok "a forbidden call is refused there"; else bad "
 rm "$CONF"
 ask PreToolUse Bash "$LINKED"
 if [ "$RC" -eq 2 ] && [ -z "$OUT$RAN" ] && [[ $ERR == *"the old starter does not know"* ]]; then ok "without any list its own starter is asked, and its refusal stands"; else bad "without any list (rc=$RC out=$OUT ran=$RAN)"; fi
+cp "$FX/.codex/run-hook.sh" "$LINKED/.codex/run-hook.sh"
+ask PreToolUse Bash "$LINKED"
+if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && denied "cannot read .codex/hook-chains.conf"; then ok "without any list Himmel's own starter refuses"; else bad "without any list, Himmel's own starter (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
 ask PreToolUse Bash "$TMP_ROOT/outside"
 if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && jq -e '.decision == "block"' >/dev/null 2>&1 <<< "$OUT"; then ok "outside a checkout the call is refused"; else bad "outside a checkout (rc=$RC out=$OUT)"; fi
 
