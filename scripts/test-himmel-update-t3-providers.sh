@@ -386,6 +386,7 @@ asked_before() {
     check_eq "$1 in the menu: $2" "$2" "$OUT"
 }
 cp "$src_scripts/codex/codex-profiles.json" "$CLONE/scripts/codex/codex-profiles.json" || exit 1
+cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" || exit 1
 asked_before antigravity_worker refreshed
 asked_before codex_design refreshed
 asked_before codex_second-account left
