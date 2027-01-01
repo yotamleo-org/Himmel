@@ -48,7 +48,8 @@ unwire_ucm_extract() {
 }
 
 _ucm_still_as_read() {
-  cmp -s "$as_read" "$target" && return 0
+  local was now
+  if was=$(cksum < "$as_read") && now=$(cksum < "$target") && [ "$was" = "$now" ]; then return 0; fi
   echo "unwire-user-claude-md: $target was changed while its himmel block was being removed -- left untouched, run the uninstall again" >&2
   return 1
 }
