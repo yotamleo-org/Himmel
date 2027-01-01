@@ -72,6 +72,7 @@ mkdir -p "$t/bin" "$t/runner" && printf '#!/bin/sh\necho "version: 0.11.0"\n' > 
 step() { PATH="$t/bin:$PATH" RUNNER_TEMP="$t/runner" bash -e "$t/step.sh" > "$t/out" 2>&1; }
 ! step && red platform-dropped; say $? "GitHub judges with the main copy, also when the change weakens the lint and this program"
 git checkout -q -b half-moved 'weaker^' && git mv scripts/handover/chief-kit/platform-dropped.re scripts/handover/ && git commit -qm half || exit 2
+lints 'weaker^' 'weaker^' platform-dropped; say $? "the dropped-platform pattern can move to the shared handover folder unchanged"
 ! lints half-moved half-moved platform-dropped && grep -q '^FAIL platform-dropped (exit 2)' "$t/out"; say $? "a pattern left in the scratch folder by an earlier run never stands in for a missing one"
 git checkout -q -b moved &&
     sed 's|handover/chief-kit/platform-dropped|handover/platform-dropped|' scripts/lint/check-platform-dropped.sh > "$t/check" && cat "$t/check" > scripts/lint/check-platform-dropped.sh && git commit -qam moved || exit 2
