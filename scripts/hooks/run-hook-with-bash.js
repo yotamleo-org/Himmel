@@ -2129,7 +2129,7 @@ function main() {
   } else {
     process.stdout.write(out);
   }
-  process.exit(verdict(typeof result.status === 'number' ? result.status : 2));
+  process.exitCode = verdict(typeof result.status === 'number' ? result.status : 2);
 }
 
 module.exports = {
