@@ -1,6 +1,6 @@
 // The page of one ticket: its steps, its subtasks, what it is tied to and who works on it.
 import {
-  RUNNING, STOP, btn, cap, dayOf, dbWords, fmt, indexOf, jiraLink, link, make, many, meaning, outsideOf, prLink, span, stageOf, stepLabel, sw, tip, titleOf, typeChip, unreadMark, versionName,
+  RUNNING, STOP, btn, cap, dayOf, dbWords, fmt, indexOf, jiraLink, link, make, many, meaning, outsideOf, prLink, span, stageOf, stepLabel, sw, tip, ticketHref, titleOf, trackerWord, typeChip, unreadMark, versionName,
 } from "./status.js";
 import { listHead, ticketRow } from "./status-breakdown.js";
 
@@ -225,7 +225,7 @@ function outsideList(model, c, go) {
 function rows(model, ui, go, label, keys) {
   if (!keys.length) return [];
   const f = make("section", "w21-list"), { by } = indexOf(model);
-  f.append(cap(label, keys.length), listHead(), ...keys.map((k) => ticketRow(by.get(k), { model, ui }, go)));
+  f.append(cap(label, keys.length), listHead([], trackerWord(model)), ...keys.map((k) => ticketRow(by.get(k), { model, ui }, go)));
   return [f];
 }
 
@@ -312,7 +312,7 @@ function record(model, key, now) {
 function awayPage(model, ui, go, now, token) {
   const el = make("div", "w21-ticket"), more = readMore(model, ui.t), o = outsideOf(model, ui.t);
   if (more === "missing") {
-    el.append(line(`Not found. The ${prOf(ui.t) ? "state database" : "Jira copy"} does not know ${ui.t}.`, "w21-none"));
+    el.append(line(`Not found. The ${prOf(ui.t) ? "state database" : model.tracker ? "ticket list" : "Jira copy"} does not know ${ui.t}.`, "w21-none"));
     return el;
   }
   if (more === "failed" && !o) {
@@ -366,8 +366,8 @@ export function ticketTop(model, ui) {
   const cut = ui.sub ? cutOf(model, t) : [], s = cut[cut.length - Number(ui.sub)];
   if (s) return { title: s.name, trail: [[t.title, { sub: "" }], [s.name, null]], sub: [make("span", "", "Subtask of"), jiraLink(model, t.key), ...s.parts.slice(0, 3).map((p) => prLink(model, p))] };
   const { epics } = indexOf(model), epic = t.parent && epics.has(t.parent) ? t.parent : null, sub = [jiraLink(model, t.key), typeChip(t.type), ...(t.prs ?? []).map((pr) => prLink(model, pr))];
-  sub.push(make("span", STOP.has(t.step) ? "w21-stop" : "", stepLabel(model, t.step)), make("span", "", `${t.jira} in Jira`), make("span", "", t.priority ? `${t.priority} priority` : "No priority"));
-  sub.push(epic ? link(model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(epic)}`, `Epic: ${titleOf(model, epic)}`, "") : make("span", "", `No epic${t.area ? ` · ${t.area}` : ""}`));
+  sub.push(make("span", STOP.has(t.step) ? "w21-stop" : "", stepLabel(model, t.step)), make("span", "", `${t.jira} in ${trackerWord(model) === "Ticket" ? "the list" : trackerWord(model)}`), make("span", "", t.priority ? `${t.priority} priority` : "No priority"));
+  sub.push(epic ? link(ticketHref(model, epic), `Epic: ${titleOf(model, epic)}`, "") : make("span", "", `No epic${t.area ? ` · ${t.area}` : ""}`));
   if (t.proof) sub.push(make("span", "", proofLine(t)));
   if (t.owed) sub.push(make("span", "w21-warn", `${many(t.owed, "proof")} still owed`));
   return { title: t.title, trail: [[t.title, null]], sub };
