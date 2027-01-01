@@ -138,6 +138,7 @@ var edits = []string{
 
 type world struct {
 	root, repo, home, work string
+	env                    []string
 }
 
 func build(t testing.TB) world {
@@ -176,7 +177,7 @@ func build(t testing.TB) world {
 func (w world) input(payload string) guards.Input {
 	return guards.Input{
 		Payload: []byte(payload), Dir: w.work, Root: w.repo,
-		Env: []string{"PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "HOME=" + w.home, "TMPDIR=" + w.root + "/tmp", "PWD=" + w.work},
+		Env: append([]string{"PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "HOME=" + w.home, "TMPDIR=" + w.root + "/tmp", "PWD=" + w.work}, w.env...),
 	}
 }
 
@@ -292,6 +293,9 @@ func payloads(t *testing.T, w world) map[string][]string {
 	return out
 }
 
+// TestSameAnswerAsScript compares every answer that Go gives. A call without one
+// has none to compare: its answer is the script's, which the program then runs.
+// TestBothRunnersWithTheLivePorts in the cli package compares such calls.
 func TestSameAnswerAsScript(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the script")

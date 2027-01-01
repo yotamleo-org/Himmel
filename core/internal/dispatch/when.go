@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -15,8 +16,8 @@ import (
 
 // When is a row's trigger on the parsed command: the row runs when one of its
 // programs, flags or path words is there. It runs all the same when it has no
-// trigger, when the parse is unsure, and when no Go check stands for its
-// script.
+// trigger, when the parse is unsure, and when the trigger was not compared with
+// its script.
 //
 // A path word is only the text of the command. It does not see a file that a
 // program reaches without that word: a target the program puts together (cp
@@ -99,16 +100,20 @@ func (r *run) parsedCommand() (parsed, bool) {
 	return p, sure
 }
 
-// ported says that a Go check stands for the script as it is now. A script
-// without one, or one changed since the two were compared, is unported.
-func (r *run) ported(base string) bool {
-	check, ok := ports[base]
+// proven says that the row's trigger was compared with its script as it is now:
+// the script refuses no call that the trigger leaves out. That the files are the
+// compared ones does not say so, because the trigger is the index's own.
+func (r *run) proven(m *member) bool {
+	check, ok := ports[m.base]
+	if !ok || !reflect.DeepEqual(check.trigger, m.index.When) {
+		return false
+	}
 	for _, f := range check.files {
 		if _, same := r.record.Same(f.Path, f.Blob); !same {
 			return false
 		}
 	}
-	return ok
+	return true
 }
 
 // runsNoWords are the programs that run none of their words as a command, but

@@ -90,7 +90,7 @@ func newPortTrial(t *testing.T, limit int, answer func(guards.Input, string) (gu
 		files = append(files, guards.PortedFile{Path: rel, Blob: integrity.GitBlobSHA1(p.read(rel))})
 	}
 	was := ports
-	ports = map[string]port{"ported.sh": {answer, files}}
+	ports = map[string]port{"ported.sh": {answer: answer, files: files}}
 	t.Cleanup(func() { ports = was })
 	return p
 }
@@ -335,7 +335,7 @@ func noAnswer(guards.Input, string) (guards.Decision, error) {
 // compared puts answer in the table for the bash file as it is now.
 func (p *portTrial) compared(answer func(guards.Input, string) (guards.Decision, error)) {
 	p.record()
-	ports["ported.sh"] = port{answer, []guards.PortedFile{{Path: portScript, Blob: integrity.GitBlobSHA1(p.read(portScript))}}}
+	ports["ported.sh"] = port{answer: answer, files: []guards.PortedFile{{Path: portScript, Blob: integrity.GitBlobSHA1(p.read(portScript))}}}
 }
 
 func TestPortedCheckWithoutAnAnswerRunsItsBashFile(t *testing.T) {

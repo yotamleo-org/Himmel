@@ -406,6 +406,12 @@ EOF")"
 assert_rc "6548k a heredoc without its end mark is not read as data" 2 \
     "$(bash_rc_of "$PRIMARY" "cat > notes.txt <<'EOF'
 a line on .claude/settings.json")"
+for hd_end in '&&' '||' '|'; do
+    assert_rc "6548l a heredoc after a trailing $hd_end is not read as data" 2 \
+        "$(bash_rc_of "$PRIMARY" "cat > notes.txt <<'EOF' $hd_end
+a line on .claude/settings.json
+EOF")"
+done
 assert_rc "6548f an unquoted heredoc body with an expansion naming settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cat >> /tmp/doc.md <<EOF
 - avoided \$PWD/.claude/settings.json

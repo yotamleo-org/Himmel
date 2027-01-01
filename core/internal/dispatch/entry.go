@@ -99,7 +99,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 				return Entry{}, err
 			}
 		}
-		if sure && m.index.When != nil && !m.index.When.matches(command) && r.ported(m.base) {
+		if sure && m.index.When != nil && !m.index.When.matches(command) && r.proven(m) {
 			e.Ran = append(e.Ran, Ran{Name: m.base, Left: true})
 			continue
 		}

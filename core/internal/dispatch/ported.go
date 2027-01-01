@@ -41,6 +41,9 @@ const (
 type port struct {
 	answer func(in guards.Input, bash string) (guards.Decision, error)
 	files  []guards.PortedFile
+	// trigger is the one index trigger that was compared with the bash file.
+	// No check has one yet, so none is left out.
+	trigger *When
 }
 
 // ports is the one table; its files come from the list that guards.Ported reads.
@@ -82,7 +85,7 @@ func portsOf(checks map[string]func(guards.Input, string) (guards.Decision, erro
 	table := map[string]port{}
 	for name, answer := range checks {
 		if len(files[name]) > 0 {
-			table[name] = port{answer, files[name]}
+			table[name] = port{answer: answer, files: files[name]}
 		}
 	}
 	return table

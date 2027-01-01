@@ -98,10 +98,18 @@ func handBack(guards.Input, string) (guards.Decision, error) {
 	return guards.Decision{}, guards.ErrNoAnswer
 }
 
-// stand records handBack as the Go check of the script as it is now.
-func (p *portTrial) stand(name string) {
+// stand records handBack as the Go check of the script as it is now, and trigger
+// as the one that was compared with it.
+func (p *portTrial) stand(name, trigger string) {
+	p.t.Helper()
 	rel := "scripts/hooks/" + name
-	ports[name] = port{handBack, []guards.PortedFile{{Path: rel, Blob: integrity.GitBlobSHA1(p.read(rel))}}}
+	check := port{answer: handBack, files: []guards.PortedFile{{Path: rel, Blob: integrity.GitBlobSHA1(p.read(rel))}}}
+	if trigger != "" {
+		if err := json.Unmarshal([]byte(trigger), &check.trigger); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	ports[name] = check
 }
 
 // replay answers every call with the rows' triggers and without them, and gives
@@ -118,7 +126,7 @@ func replay(t *testing.T, when map[string]string) (differ []string, left int) {
 	p.write("scripts/hooks/force.sh", refusal(`*' --force '*`))
 	p.chain = []string{"remove.sh", "path.sh", "force.sh"}
 	for _, name := range p.chain {
-		p.stand(name)
+		p.stand(name, when[name])
 	}
 	for _, command := range slices.Concat(refusedCalls, passedCalls) {
 		var quoted strings.Builder
@@ -183,8 +191,12 @@ func TestATriggerLeavesOutOnlyAComparedScriptInAKnownFolder(t *testing.T) {
 		}
 	}
 	leftOut(false, "a script without a Go check")
-	p.stand("path.sh")
-	leftOut(true, "a compared script")
+	p.stand("path.sh", "")
+	leftOut(false, "a compared script, but not its trigger")
+	p.stand("path.sh", `{"paths":["secret","key"]}`)
+	leftOut(false, "another trigger than the compared one")
+	p.stand("path.sh", p.when["path.sh"])
+	leftOut(true, "a compared script and trigger")
 	p.cwd = "/x/secret"
 	leftOut(false, "a call made in a folder the row names")
 	p.cwd = ""
