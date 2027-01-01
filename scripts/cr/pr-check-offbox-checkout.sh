@@ -52,7 +52,7 @@ all_changes_seen() {
 case "$verb" in
     check) check ;;
     restore)
-        [ ! -L "$dir" ] && own_repo && [ "$(g symbolic-ref --short HEAD)" = offbox ] && all_changes_seen || exit 2
+        [ ! -L "$dir" ] && own_repo && [ "$(g symbolic-ref --short HEAD)" = offbox ] && all_changes_seen && rm -f "$dir/.git/index.lock" || exit 2
         repos_left -exec rm -rf {} + && g reset -q --hard "$commit" && g clean -qffd || exit 2
         check ;;
     *) exit 2 ;;

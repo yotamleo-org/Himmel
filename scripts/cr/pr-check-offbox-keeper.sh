@@ -634,7 +634,6 @@ wait "$clock" 2>/dev/null
 end_all
 if [ -e "$own/over" ] && [ ! -e "$own/broken" ] && ! guard check >/dev/null; then
     [ "$js_unseen" = 0 ] || withdraw_js
-    as_test rm -f "$co/.git/index.lock" </dev/null
     guard restore >/dev/null || : >"$own/broken"
 fi
 left="" after=none

@@ -239,10 +239,19 @@ if [ "$(cat "$SB/outer/theirs")" = edited ] && [ "$(git -C "$SB/outer" rev-parse
 repo elsewhere
 suite a-points-away 'mv "$R/.git" "$E/git"; printf "gitdir: %s\n" "$E/other/.git" > "$R/.git"'
 commit
-git clone -q "$R" "$E/other" && echo staged > "$E/other/suites/tracked" && git -C "$E/other" add suites/tracked || exit 1
+git clone -q "$R" "$E/other" && echo staged > "$E/other/suites/tracked" && git -C "$E/other" add suites/tracked && : > "$E/other/.git/index.lock" || exit 1
 run 1 "$GUARD"
 ended "G24 a checkout that points to another repository stops the run" 2
-if [ "$(git -C "$E/other" diff --cached --name-only)" = suites/tracked ]; then pass "G24 the other repository keeps its staged change"; else fail "G24 the other repository keeps its staged change"; fi
+if [ "$(git -C "$E/other" diff --cached --name-only)" = suites/tracked ] && [ -e "$E/other/.git/index.lock" ]; then pass "G24 the other repository keeps its staged change"; else fail "G24 the other repository keeps its staged change"; fi
+
+repo locked
+suite a-leaves-a-lock "$writes"'; : > "$R/.git/index.lock"'
+suite b-reads "$clean"
+commit
+run 1 "$GUARD"
+ended "G26 a write beside a lock that a stopped git left is red for the writer" 1
+row "G26 the next suite finds the checkout as it was and passes" "ran 0 suites/test-b-reads.sh"
+as_sent "G26 the checkout is put back"
 
 repo staged
 suite a-stages-and-hides 'echo staged > "$R/suites/tracked"; git -C "$R" add suites/tracked; git -C "$R" update-index --assume-unchanged suites/tracked; echo later > "$R/suites/tracked"'
