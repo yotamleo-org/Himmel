@@ -1540,7 +1540,7 @@ echo "ok (z25): the unit replaces a server of its index that runs outside it, an
 
 old_unit() {
   printf '[Unit]\nDescription=Himmel qmd search server%s\n%s\n[Service]\nType=oneshot\nRemainAfterExit=yes\nTimeoutStartSec=120\nEnvironment=PATH=%%h/.bun/bin:/usr/local/bin:/usr/bin:/bin\n%sExecStart=/usr/bin/env bash "%s"\n\n[Install]\nWantedBy=default.target\n' \
-    "$1" "$2" "$3" "${4:-$script}"
+    "$1" "$2" "${3:-}" "${4:-$script}"
 }
 old_shared() { old_unit " (starts before the chief and workers)" 'Before=himmel-recover.service
 ' "$@" > "$units/qmd-daemon.service"; }
