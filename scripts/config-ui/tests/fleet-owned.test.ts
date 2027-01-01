@@ -59,7 +59,21 @@ test("12586: with a readable store a poll spawns neither thread reader; threads,
   expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "t3", thread: "thr-a" }, { pid: 9999, kind: "orphan" }]);
 });
 
-test("Fleet lists a resumed worktree-less session and its child from the provider database without logs", async () => {
+test.skipIf(process.platform !== "linux")("reading a store with thousands of old sessions writes no temporary file to the drive", async () => {
+  const h = host();
+  const db = new Database(h.db);
+  const add = db.query("INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, driver, payload_json) VALUES (?,?,?,?)");
+  db.transaction(() => {
+    for (let i = 0; i < 12_000; i++) add.run(`old-${i}`, `gone-${i}`, "claudeAgent", JSON.stringify({ nativeThreadRef: { nativeId: `sess-old-${i}` }, pad: "x".repeat(1_000) }));
+  })();
+  db.close();
+  const written = () => Number(/^wchar: (\d+)$/m.exec(readFileSync("/proc/self/io", "utf8"))![1]);
+  const r = reader(h), before = written();
+  expect((await r.read()).t3Tree!.nodes.length).toBe(3);
+  expect(written() - before).toBeLessThan(1_000_000);
+});
+
+test("Fleet lists a resumed worktree-less session and its child from the provider database without logs",async () => {
   const h = host((w) => {
     w.logs = {};
     w.procs.find((p) => p.pid === 400)!.argv = ["claude", "--resume=sess-chief-1"];

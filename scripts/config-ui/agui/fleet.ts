@@ -479,7 +479,7 @@ function t3StoreOf(opts: { script: string; env: Record<string, string | undefine
   try {
     if (!s) {
       const db = openReadOnly(Database, file) as Database;
-      db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_MS}`);
+      db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_MS}; PRAGMA temp_store = MEMORY`);
       s = { db, ino, at: 0, version: null, read: null, reads: 0 };
       stores.set(file, s);
       while (stores.size > STORE_KEEP) dropStore(stores.keys().next().value!);
