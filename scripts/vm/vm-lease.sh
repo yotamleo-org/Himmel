@@ -174,8 +174,7 @@ boot_of() {
 start_epoch() {
     local _w a b c d
     read -r _w a b c d _ <<<"${1#posix:}"
-    env LC_ALL=C TZ=UTC date -d "$a $b $c $d" +%s 2>/dev/null ||
-        env LC_ALL=C TZ=UTC date -j -f '%b %e %T %Y' "$a $b $c $d" +%s
+    env LC_ALL=C TZ=UTC date -d "$a $b $c $d" +%s 2>/dev/null || env LC_ALL=C TZ=UTC date -j -f '%b %e %T %Y' "$a $b $c $d" +%s
 }
 
 kv() {
