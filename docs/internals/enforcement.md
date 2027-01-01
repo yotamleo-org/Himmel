@@ -6123,10 +6123,14 @@ Google match carries no checksum: it is a PLACEHOLDER when its body after the
 prefix is shorter than 20 characters, has fewer than 8 distinct ones or holds
 such a run. The `himmel-ops` WebSearch/WebFetch guard refuses the same shapes,
 real or not.
-**Writing a fixture:** start a made-up token with `ghp_HIMMELFIXTURE`. A match
-that starts with that prefix is a PLACEHOLDER whatever its checksum or length.
-The exemption applies only at the start of a `ghp_` body, not to the other kinds
-or to a token printed beside or after the fixture.
+**Writing a fixture:** no word excuses a token, so a made-up one is harmless by
+its shape. Build it from pieces at run time, never as one literal. A 36-character
+body gets wrong check digits (one repeated character will do). The long `ghs_`
+form, `github_pat_` and the Google kinds have no check digits: give them at most
+seven different characters, for example `a_b.c-` repeated. Every scanner still
+hides such a value whole, and this check calls it a PLACEHOLDER. Only the test of
+this check builds a value of real shape, hands it over on stdin and prints it
+masked.
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into
