@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/hooks/capture-baseline.sh::echo "https://github.com/acme/himmel.git"
 # mutate-with: :
-# not-shown: the pages on GitHub themselves; only the committed files are read
+# not-shown: the pages on GitHub themselves; only the committed files are read; a link to someone's fork of the same name would count as an old address, and there is none
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -26,7 +26,7 @@ while IFS= read -r f; do
             fail "an old address is still linked"
         fi
     done <<EOF
-$(grep -ohiE '(^|[^a-z0-9./-]|https?://|www\.)github\.com/[a-z0-9_.-]+/[a-z0-9_.-]+' "$f" | tr '[:upper:]' '[:lower:]')
+$(grep -ohiE '(https?://|^|[^a-z0-9./-])(www\.)?github\.com/[a-z0-9_.-]+/[a-z0-9_.-]+' "$f" | tr '[:upper:]' '[:lower:]')
 EOF
 done <<EOF
 $files
