@@ -151,6 +151,7 @@ if command -v gitleaks >/dev/null 2>&1; then
     cat > "$SB/watch.sh" <<'WATCH'
 #!/usr/bin/env bash
 cp "$CRYSTALLIZE_NOTE" "$WATCH_DIR/before.md"
+printf '%s\n' "$@" > "$WATCH_DIR/asked.txt"
 "$WATCH_STUB" "$@"
 cp "$WATCH_NOTE" "$WATCH_DIR/live.md"
 WATCH
@@ -159,6 +160,7 @@ WATCH
     env HOME="$SB" WATCH_DIR="$SB" WATCH_STUB="$STUB" WATCH_NOTE="$NOTE" CRYSTALLIZE_CLAUDE_BIN="$SB/watch.sh" STUB_MODE=success \
         STUB_SUMMARY="Tried curl -u $cred https://y.example now." CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
     if [ -s "$SB/before.md" ] && ! grep -Fq "$cred" "$SB/before.md"; then pass "the model reads a note without the secret"; else fail "the model reads the secret in the note"; fi
+    if [ -s "$SB/asked.txt" ] && ! grep -Fq "$NOTE" "$SB/asked.txt"; then pass "the model is not told where the note lies in the vault"; else fail "the model is told where the note lies in the vault"; fi
     if [ -s "$SB/live.md" ] && ! grep -Fq y.example "$SB/live.md"; then pass "what the model writes is not in the vault before the scan"; else fail "what the model writes is in the vault before the scan"; fi
     if grep -Fxq 'Tried curl -u (removed by the secret scan) https://y.example now.' "$NOTE" && ! grep -Fq "$cred" "$NOTE"; then pass "the finished note is back in the vault, scanned"; else fail "the finished note is missing or holds the secret"; fi
 else

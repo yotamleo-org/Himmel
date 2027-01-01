@@ -103,6 +103,7 @@ _hash() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | aw
 # The model edits a copy outside the vault, so nothing unscanned stands in the vault at any time.
 VAULT_NOTE="$NOTE_DIR/$(basename "$NOTE_PATH")"
 VAULT_DIR="$NOTE_DIR"
+case "$VAULT_NOTE" in */sessions/*) NOTE_REL="sessions/${VAULT_NOTE##*/sessions/}" ;; *) NOTE_REL="${VAULT_NOTE##*/}" ;; esac
 VAULT_HASH="$(_hash "$VAULT_NOTE")"
 if ! { EDIT_DIR="$(mktemp -d -t crystallize-note.XXXXXX)" && NOTE_DIR="$(cd "$EDIT_DIR" && pwd)" \
     && NOTE_PATH="$NOTE_DIR/${VAULT_NOTE##*/}" && without_secrets "$VAULT_DIR" < "$VAULT_NOTE" > "$NOTE_PATH"; }; then
@@ -114,7 +115,7 @@ if [ "${CRYSTALLIZE_REFRESH:-}" = "1" ]; then
     PROMPT="You are re-consolidating an already-synthesized Claude Code session note for an Obsidian vault.
 Read the session transcript at: ${TRANSCRIPT_PATH}
 Read the note at: ${NOTE_PATH}
-It is a copy of the vault note: ${VAULT_NOTE}
+It is a copy; its vault-relative path is: ${NOTE_REL}
 This note was already synthesized. Re-read the transcript and the existing sections;
 UPDATE/EXTEND the four sections below, preserving prior synthesis content that is
 still correct — do not discard it:
@@ -141,7 +142,7 @@ else
     PROMPT="You are crystallizing a Claude Code session note for an Obsidian vault.
 Read the session transcript at: ${TRANSCRIPT_PATH}
 Read the note at: ${NOTE_PATH}
-It is a copy of the vault note: ${VAULT_NOTE}
+It is a copy; its vault-relative path is: ${NOTE_REL}
 Rewrite ONLY these sections of that note, in place, distilling the session:
 - ## Summary       (3-6 lines: what was done and the outcome)
 - ## Decisions     (bullet list of decisions made, or _None._)
