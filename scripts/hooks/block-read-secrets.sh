@@ -589,6 +589,7 @@ rs_ast_brace_option() {
                 test("^(--(reg|file($|=)|expression|source)|-([ef]|[^-].*[ef]))")) | not' >/dev/null 2>&1 || RS_BRACE_OPT=1
         else
             RS_BRACE_OPT=1
+            command -v shfmt >/dev/null 2>&1 || RS_BRACE_NOTE="shfmt not on PATH, so the braces in this command could not be read. ${BASH_AST_SHFMT_INSTALL:-}"
         fi
     fi
     [ "$RS_BRACE_OPT" = 1 ]
@@ -2596,7 +2597,7 @@ case "$tool" in
             normalized=$REPLY
         fi
         block=0
-        RS_BRACE_OPT=''
+        RS_BRACE_OPT='' RS_BRACE_NOTE=''
         RS_JQ_PROG_SAFE=1
         rs_jq_re='(^|[^A-Za-z0-9_.-])(xargs|parallel|find)($|[^A-Za-z0-9_.-])'
         if [ "${GUARD_UNWRAP_DEPTH:-0}" != 0 ] || [[ $cmd =~ $rs_jq_re ]]; then RS_JQ_PROG_SAFE=0; fi
@@ -2640,6 +2641,7 @@ EOF
             echo "⛔ block-read-secrets: refusing $tool command that reads a secret file:" >&2
             echo "    $cmd" >&2
             if [ -n "$g4_note" ]; then echo "    ($g4_note)" >&2; fi
+            if [ -n "$RS_BRACE_NOTE" ]; then echo "    $RS_BRACE_NOTE" >&2; fi
             jira_hint "$cmd"
             bypass_hint
             if [ -n "$glued_tok" ]; then glued_hint "$glued_tok"; fi

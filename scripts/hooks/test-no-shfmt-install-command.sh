@@ -32,7 +32,7 @@ names_it() {
 check() {
     local want="$1" hook="$2" cmd="$3" out rc
     out=$(cd "$T/work" && jq -cn --arg c "$cmd" --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
-        | env -u HIMMEL_WORKER HOME="$T/home" CLAUDE_PROJECT_DIR="$T/work" XDG_STATE_HOME="$T/state" PATH="$bin" BWIMC_ENGINE=ast bash "$hook" 2>&1 >/dev/null); rc=$?
+        | env -i HOME="$T/home" CLAUDE_PROJECT_DIR="$T/work" XDG_STATE_HOME="$T/state" PATH="$bin" BWIMC_ENGINE=ast "$BASH" "$hook" 2>&1 >/dev/null); rc=$?
     if [ "$rc" != "$want" ]; then fail=$((fail + 1)); echo "FAIL ${hook#"$ROOT"/}: exit $rc, not $want: $out"; return; fi
     names_it "${hook#"$ROOT"/}" "$out"
 }
@@ -47,10 +47,19 @@ check 2 "$ROOT/scripts/hooks/block-bare-qmd-query.sh" 'qmd query words'
 check 2 "$ROOT/scripts/hooks/block-git-stash.sh" 'git stash drop'
 check 2 "$ROOT/scripts/hooks/block-graphify-egress.sh" 'graphify update notes.md'
 check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" 'cd empty && cat .en*'
+check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" "grep -n '.env' f{1,2}"
 check 2 "$ROOT/scripts/hooks/block-bank-lift-writes.sh" 'echo ls | bash'
 check 2 "$ROOT/scripts/hooks/block-edit-live-settings.sh" "$live"
 check 2 "$ROOT/scripts/hooks/block-write-into-main-checkout.sh" 'echo x > out.txt'
 check 0 "$ROOT/scripts/hooks/cadence-approve-engines.sh" 'gh api user'
+
+out=$(jq -cn --arg f "$T/home/.claude/settings.json" --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Write",tool_input:{file_path:$f,content:"{}"},cwd:$d}' \
+    | env -i HOME="$T/home" CLAUDE_PROJECT_DIR="$T/work" PATH="$bin" SHFMT_NOTE=1 "$BASH" "$ROOT/scripts/hooks/block-edit-live-settings.sh" 2>&1 >/dev/null); rc=$?
+case "$rc:$out" in
+    2:*unbound* | 2:*shfmt*) fail=$((fail + 1)); echo "FAIL a refused Write with SHFMT_NOTE from outside: $out" ;;
+    2:*) pass=$((pass + 1)); echo "ok   a refused Write takes no shfmt note from outside" ;;
+    *) fail=$((fail + 1)); echo "FAIL a Write to the live settings: exit $rc, not 2: $out" ;;
+esac
 
 for lib in "$ROOT/scripts/lib/bash-ast.sh" "$FENCES/lib/bash-ast.sh"; do
     # shellcheck disable=SC2016 # $1 belongs to the inner bash
