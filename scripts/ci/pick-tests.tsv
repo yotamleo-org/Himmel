@@ -1,5 +1,6 @@
 # changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>, bun:<dir> = a folder of Bun tests that is no package)<TAB>wide = a repo-wide check, not a test of that file
 ^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/guardrails/test-hook-probe.sh go:core
+^(scripts|VERSION|marketplace/plugins/(himmel-ops/hooks|himmel-bus/lib))(/|$)	scripts/himmel/test-runtime-release-pack.sh	wide
 ^scripts/himmel/phase/(live|speaks-once)$	scripts/himmel/test-phase-twice.sh
 ^scripts/hooks/initiative-runbook\.md$	scripts/hooks/test-inject-initiative.sh
 ^(\.claude|marketplace/plugins/[^/]+)/agents/[^/]+\.md$	scripts/test-agent-web-tools.sh
@@ -24,11 +25,13 @@
 ^scripts/(check-ci\.sh|(cr|handover|hooks|lib)/.*\.(sh|py))$|^\.claude/commands/pr-check\.md$|^docs/handover/(worker-preface|chief-sections/[^/]+)\.md$|^\.pre-commit-config\.yaml$	scripts/docs/test-dev-graph.sh	wide
 ^scripts/((antigravity|ci|codex|cr|handover|lanes|lib|setup|t3)/.*|quiet-run)\.sh$	scripts/lib/test-chokepoint-seam-guard.sh	wide
 ^\.claude/(commands/[^/]+|skills/[^/]+/SKILL)\.md$|^(marketplace/)?plugins/[^/]+/skills/[^/]+/SKILL\.md$|^\.agents/(skills/|skills\.json$)|^scripts/t3/test-antigravity-design-manifest\.sh$	scripts/agents-md/test-skills.sh	wide
+^(\.claude|(marketplace/)?plugins/[^/]+)/((commands|agents)/[^/]+|skills/[^/]+/SKILL)\.md$|^(marketplace/)?plugins/[^/]+/\.claude-plugin/plugin\.json$|^marketplace/plugins/himmel-bus/server/index\.mjs$|^scripts/eval/routing/.*\.jsonl?$	scripts/eval/routing/test-score.sh	wide
 (^|/)test[-_][^/]*\.sh$|\.(test|spec)\.(mjs|cjs|js|ts|tsx)$|(^|/)package\.json$	scripts/ci/test-check-double-start.sh	wide
 ^docs/guide/dev-graph/	scripts/docs/test-workflow-page-drift.sh
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
 ^scripts/cr/[^/]*\.sh$	scripts/cr/test-pr-check-run.sh	wide
+^scripts/handover/(cr-scores|cr-tune|standards-cadence|install-cr-gate|set-impl-family|single-family|known-findings)\.sh$	scripts/cr/test-pr-check-run.sh	wide
 ^(\.claude/commands/pr-check|docs/handover/(worker-preface[^/]*|chief-template)|docs/internals/enforcement|scripts/cr/pr-check-ref/[^/]*)\.md$	scripts/testing/test-documented-commands.sh
 ^scripts/ci/suite-reasons\.tsv$	scripts/cr/test-pr-check-offbox.sh
 ^scripts/state/[^/]*\.mjs$	scripts/cr/test-cr-guarded-closure.sh	wide

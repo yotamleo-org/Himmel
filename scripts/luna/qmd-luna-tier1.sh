@@ -275,7 +275,7 @@ disarm() {
 
 status() {
     local tab rc=0 tier entry log
-    tab=$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1) || rc=$?
+    tab=$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1) || rc=$?
     if [ "$rc" -ne 0 ]; then
         case "$tab" in
             *"no crontab"*) tab="" ;;

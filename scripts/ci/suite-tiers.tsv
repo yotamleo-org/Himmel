@@ -152,6 +152,7 @@ scripts/ci/test-rerun-head.sh	pr	trust-path
 scripts/ci/test-rerun-no-result.sh	pr	trust-path
 scripts/ci/test-root-vitest-sandbox.sh	pr	trust-path
 scripts/ci/test-run-bun-tests-flake.sh	pr	trust-path
+scripts/ci/test-run-shell-tests-checkout-guard.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-discovery.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-flake.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-impacted.sh	pr	trust-path

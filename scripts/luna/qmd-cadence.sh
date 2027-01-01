@@ -307,7 +307,7 @@ cron_read() {
     local err_file rc
     err_file=$(mktemp -t qmd-cadence.err.XXXXXX)
     set +e
-    CRON_TAB=$(LC_ALL=C "$CRONTAB_BIN" -l 2>"$err_file")
+    CRON_TAB=$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>"$err_file")
     rc=$?
     set -e
     if [ "$rc" -ne 0 ]; then

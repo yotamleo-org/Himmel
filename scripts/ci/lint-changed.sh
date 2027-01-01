@@ -4,7 +4,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub)
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -37,10 +37,8 @@ run_lint() {
         env-values)
             from_rules scripts/ci/{check-hardcoded-env-values.sh,hardcoded-env-values-allow.txt} && bash "$gate/scripts/ci/check-hardcoded-env-values.sh" "$base" ;;
         platform-dropped)
-            rm -f "$gate"/scripts/handover/{,chief-kit/}platform-dropped.re || return
-            p=scripts/handover/platform-dropped.re
-            git cat-file -e "$rules:$p" 2> /dev/null || p=scripts/handover/chief-kit/platform-dropped.re
-            from_rules scripts/lint/{check-platform-dropped.sh,platform-dropped-allow.json} "$p" && bash "$gate/scripts/lint/check-platform-dropped.sh" --range "$base" ;;
+            rm -f "$gate/scripts/handover/platform-dropped.re" || return
+            from_rules scripts/lint/{check-platform-dropped.sh,platform-dropped-allow.json} scripts/handover/platform-dropped.re && bash "$gate/scripts/lint/check-platform-dropped.sh" --range "$base" ;;
         no-tmp-literal)
             from_rules scripts/lint/{check-no-tmp-literal.sh,no-tmp-literal-allow.tsv} && bash "$gate/scripts/lint/check-no-tmp-literal.sh" --range "$base" ;;
         no-npx-test-tools)
@@ -84,6 +82,8 @@ run_lint() {
             git diff --name-only --diff-filter=d -z "$base" HEAD > "$tmp/scrub" || return
             while IFS= read -r -d '' p; do paths+=("$p"); done < "$tmp/scrub"
             bash "$gate/scripts/guardrails/check-git-env-scrub.sh" --files ${paths[@]+"${paths[@]}"} ;;
+        swallowed-errors)
+            from_rules scripts/lint/check-swallowed-errors.sh scripts/lib/prim.sh && bash "$gate/scripts/lint/check-swallowed-errors.sh" --range "$base" ;;
         *) echo "no lint has this name" >&2; return 2 ;;
     esac
 }
