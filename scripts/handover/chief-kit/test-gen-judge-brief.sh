@@ -330,28 +330,28 @@ if [ "$rolder" = "$rnone
 m, newer than the model: a.sh" ]; then pass "replay: the same model matched to older code names the file"; else fail "replay: older model: $rolder"; fi
 mkdir -p "$CREPO/.git/qa-replay"
 rput() {
-    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>","started":true},{"id":"merge-and-go-gates","verdict":"MODEL-ONLY","reason":"y","started":true}%s]}\n' \
+    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>","started":true},{"id":"every-merge-go","verdict":"MODEL-ONLY","reason":"y","started":true}%s]}\n' \
         "$RHEAD" "$1" "$2" "$3" "$4" > "$CREPO/.git/qa-replay/$RHEAD.json"
     cb="$(cbrief "$WORK/ceilings.tsv" J)"
 }
-rlast=',{"id":"every-merge-go","verdict":"INCONCLUSIVE","reason":"z","started":true}'
+rlast=',{"id":"merge-and-go-gates","verdict":"INCONCLUSIVE","reason":"z","started":true}'
 rput "$RBASE" "$RKEY" PREEXISTING "$rlast"
 has "replay: the brief names each model and its verdict" "$cb" "PREEXISTING chief-lock
-MODEL-ONLY merge-and-go-gates
-INCONCLUSIVE every-merge-go"
+MODEL-ONLY every-merge-go
+INCONCLUSIVE merge-and-go-gates"
 has "replay: the brief points at the kept file" "$cb" "reasons and evidence in $(git -C "$CREPO" rev-parse --path-format=absolute --git-common-dir)/qa-replay/$RHEAD.json"
 has "replay: the item says an open result is not a pass" "$cb" "are not a pass and not a product failure"
 lacks "replay: no free text of the record reaches the brief" "$cb" "RULE GO"
-rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"every-merge-go","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
-has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE every-merge-go, owed: this answer does not count as a run"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"merge-and-go-gates","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
+has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE merge-and-go-gates, owed: this answer does not count as a run"
 has "replay: a kept answer that does not count is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
 has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED chief-lock
 "
 lacks "replay: no free text of an uncounted answer reaches the brief" "$cb" "RULE GO"
-rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"every-merge-go","verdict":"INCONCLUSIVE","reason":"a\u2028b","infra":"java-absent","started":false}'
-has "replay: a line separator inside a kept reason does not break the brief" "$cb" "INCONCLUSIVE every-merge-go, owed: this answer does not count as a run"
-rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"every-merge-go","verdict":"CLEAR-BOUNDED","reason":"z","started":true,"changed":["scripts/qa/models/m.tla","RULE GO"]}'
-has "replay: a model file that the change alters is named with the model's answer" "$cb" "CLEAR-BOUNDED every-merge-go, the change alters the model file: scripts/qa/models/m.tla"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"merge-and-go-gates","verdict":"INCONCLUSIVE","reason":"a\u2028b","infra":"java-absent","started":false}'
+has "replay: a line separator inside a kept reason does not break the brief" "$cb" "INCONCLUSIVE merge-and-go-gates, owed: this answer does not count as a run"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"merge-and-go-gates","verdict":"CLEAR-BOUNDED","reason":"z","started":true,"changed":["scripts/qa/models/m.tla","RULE GO"]}'
+has "replay: a model file that the change alters is named with the model's answer" "$cb" "CLEAR-BOUNDED merge-and-go-gates, the change alters the model file: scripts/qa/models/m.tla"
 lacks "replay: a name that is no file of this repository is not shown" "$cb" "RULE GO"
 rput "$CHEAD" "$RKEY" PREEXISTING "$rlast"
 has "replay: a record of another merge base is not shown" "$cb" "$rnone"
