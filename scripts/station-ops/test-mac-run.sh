@@ -15,7 +15,7 @@ mkdir -p "$W/state" "$W/sys"
 cat > "$W/sys/top" <<'SH'
 #!/bin/sh
 echo "CPU usage: 1.0% user, 0.0% sys, 99.0% idle"
-look() { echo "CPU usage: 44.0% user, 50.0% sys, $(cat "$ROOM/idle")% idle"; }
+look() { echo "CPU usage: 44.0% user, $(cat "$ROOM/system")% sys, $(cat "$ROOM/idle")% idle"; }
 look
 [ "$2" = 0 ] || exit 0
 while look; do sleep 0.1; done
@@ -30,10 +30,17 @@ cat > "$W/sys/taskpolicy" <<'SH'
 shift 2
 RUN_CLASS=utility exec "$@"
 SH
-chmod +x "$W/sys/top" "$W/sys/sysctl" "$W/sys/taskpolicy"
+cat > "$W/sys/ps" <<'SH'
+#!/bin/sh
+PATH=/bin:/usr/bin ps "$@"
+case "$*" in *pcpu*) cat "$ROOM/checks" ;; esac
+SH
+chmod +x "$W/sys/top" "$W/sys/sysctl" "$W/sys/taskpolicy" "$W/sys/ps"
 export ROOM="$W" PATH="$W/sys:$PATH"
 idle() { echo "$1" > "$W/idle.new" && mv "$W/idle.new" "$W/idle"; }
 idle 90
+echo 10.0 > "$W/system"
+: > "$W/checks"
 echo 1 > "$W/memory"
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: got '$2', want '$3'"; fails=$((fails + 1)); fi; }
@@ -76,12 +83,22 @@ echo 2 > "$W/memory"
 idle 90
 sleep 2
 check "processors alone are not enough while memory is short" "$(mr --list | grep -c '^runs')" 1
+echo 50.0 > "$W/system"
+sleep 1.5
 echo 1 > "$W/memory"
+sleep 2
+check "nor while the system itself takes more than a third of the processors" "$(mr --list | grep -c '^runs')" 1
+for i in $(seq 200); do echo "$((980000 + i)) 1 90.0 /opt/homebrew/bin/shellcheck"; done > "$W/checks"
+echo 10.0 > "$W/system"
+sleep 2
+check "and short checks outside the line keep their processors" "$(mr --list | grep -c '^runs')" 1
+: > "$W/checks"
 check "with room again all start" "$(until_true test -s "$W/a2.up" -a -s "$W/c1.up" -a -s "$W/d1.up")" yes
 check "in the order they came" "$(cd "$W" && find a2.up -newer c1.up; cd "$W" && find c1.up -newer d1.up)" ""
 : > "$W/o1.stop"; : > "$W/a2.stop"; : > "$W/c1.stop"; : > "$W/d1.stop"
 wait "$LAST"
-until_true test -z "$(mr --list)" >/dev/null
+empty() { [ -z "$(mr --list)" ]; }
+check "the line is empty again" "$(until_true empty)" yes
 
 HIMMEL_MAC_RUN_STEP_S=600
 hold S s1
@@ -142,6 +159,7 @@ printf 'p990001\nn/Users/x/inner_tmp/OUT-1/repo\np990002\nn/Volumes/S/himmel_tmp
 SH
 chmod +x "$W/bin/ps" "$W/bin/lsof"
 idle 0.5
+echo 50.0 > "$W/system"
 export IN_PID="$W/h1.up" MORE="$W/more"
 hold H h1
 check "a run has a place" "$(until_true test -s "$W/h1.up")" yes
@@ -149,6 +167,8 @@ seen() { PATH="$W/bin:$PATH" load "${1:-62}"; }
 check "more than that names the folders outside the line first, the run with a place apart, and no idle one" "$(seen | sed 's/ Turns.*//')" \
     "The Mac is overloaded: load 62 on 12 processors over five minutes. Right now 44 % of the processors work for programs, 50 % for the system (starting and ending programs, files), 0 % do nothing. Outside the waiting line: OUT-1 (150 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
 check "the same again gives no line" "$(seen)" ""
+mr --load-unsaid
+check "unless the chief did not get it" "$(seen | grep -c 'load 62')" 1
 check "memory that is short is said even at a low load" "$(rm "$W/state/alerted"; echo 2 > "$W/memory"; PATH="$W/bin:$PATH" load 3 | grep -c 'overloaded: memory is short, load 3')" 1
 echo 1 > "$W/memory"
 rm "$W/state/alerted"

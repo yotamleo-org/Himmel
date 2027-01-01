@@ -29,6 +29,7 @@ STATE = os.environ.get("HIMMEL_MAC_RUN_DIR") or os.path.expanduser("~/.himmel/st
 LINE = os.path.join(STATE, "line")
 STEP_S = float(os.environ.get("HIMMEL_MAC_RUN_STEP_S", 5))
 LOOKS_BACK, LOOKS_SINCE_START = 12, 2
+MAX_SYSTEM_PERCENT = 35
 NOTE_S = 300
 ALERT_S = 3600
 MIN_OUTSIDE_PERCENT = 20
@@ -86,6 +87,17 @@ def shares(line):
     return tuple(float(x) for x in m.groups()) if m else None
 
 
+def mean(looks, column):
+    return sum(x[column] for x in looks) / len(looks)
+
+
+def shellchecks_outside(runs):
+    """the builders' short checks go past the line: each one keeps a processor free for the next"""
+    rows = table()
+    inside = {p for name, _ in runs for p in below(int(name.split("-")[1]))}
+    return sum(name == "shellcheck" and pid not in inside for pid, (_, _, name) in rows.items())
+
+
 class Idle:
     """what the processors did while this run waits at the head of the line"""
 
@@ -96,15 +108,18 @@ class Idle:
         found = filter(None, map(shares, self.top.stdout))
         _since_boot = next(found, None)
         for s in found:
-            self.looks.append((time.time(), s[2]))
+            self.looks.append((time.time(), s[1], s[2]))
 
-    def room(self, last_start):
+    def room(self, runs):
         if not self.top:
             self.top = subprocess.Popen(["top", "-l", "0", "-n", "0", "-s", "%g" % STEP_S], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
             threading.Thread(target=self.read, daemon=True).start()
         every = list(self.looks)
-        since = [i for t, i in every if t - STEP_S >= last_start]
-        return len(since) >= LOOKS_SINCE_START and all(sum(x) / len(x) * os.cpu_count() >= 100 for x in ([i for _, i in every], since)) and not memory_short()
+        since = [x for x in every if x[0] - STEP_S >= max(e["began"] for _, e in runs)]
+        if len(since) < LOOKS_SINCE_START or mean(every, 1) > MAX_SYSTEM_PERCENT or memory_short():
+            return False
+        wanted = 100 * (1 + shellchecks_outside(runs))
+        return all(mean(x, 2) * os.cpu_count() >= wanted for x in (every, since))
 
     def stop(self):
         if self.top:
@@ -154,10 +169,10 @@ class Turn:
         """True once it is my turn: the first in the line whose ticket does not run yet, when nothing runs or the Mac has room"""
         with locked():
             line = entries()
-            runs = [e for _, e in line if e["runs"]]
-            busy = {e["ticket"] for e in runs}
+            runs = [(n, e) for n, e in line if e["runs"]]
+            busy = {e["ticket"] for _, e in runs}
             first = next((n for n, e in line if not e["runs"] and e["ticket"] not in busy), None)
-            if first != self.name or runs and not self.idle.room(max(e["began"] for e in runs)):
+            if first != self.name or runs and not self.idle.room(runs):
                 return False
             self.me.update(runs=True, began=time.time())
             self.write()
@@ -168,7 +183,7 @@ class Turn:
             os.unlink(os.path.join(LINE, self.name))
             if self.me["runs"]:
                 row = {"ticket": self.me["ticket"], "waited_s": round(self.me["began"] - self.me["came"]), "ran_s": round(time.time() - self.me["began"]),
-                       "rc": rc, "load1": round(os.getloadavg()[0], 1)}
+                       "rc": rc, "load1": round(os.getloadavg()[0], 1), "ended": round(time.time())}
                 with open(os.path.join(STATE, "runs.jsonl"), "a") as f:
                     f.write(json.dumps(row) + "\n")
 
@@ -347,10 +362,12 @@ def main(words):
         print(SHELL_LINE % os.path.realpath(__file__))
     elif words == ["--load"]:
         load_line()
+    elif words == ["--load-unsaid"]:
+        os.unlink(os.path.join(STATE, "alerted"))
     elif len(words) == 2 and words[0] == "--auto":
         named, folder = NAMED.search(words[1]), FOLDER.search(words[1])
         ticket = named.group(2) if named else folder.group(1) if folder else "ssh-%d" % os.getpid()
-        return run(ticket, ["/bin/zsh", "-c", words[1]], words[1], int(named.group(1)) if named and named.group(1) else None)
+        return run(ticket, ["/bin/zsh", "-c", words[1]], words[1], int(named.group(1)) if named and named.group(1) else since)
     elif len(words) > 2 and words[1] == "--" and not words[0].startswith("-"):
         return run(words[0], words[2:], " ".join(words[2:]), since)
     else:
