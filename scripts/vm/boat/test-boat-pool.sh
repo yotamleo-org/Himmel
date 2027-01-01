@@ -3603,6 +3603,7 @@ POLICY
     done
     check "starts used up: no InstaBox start" test "$(grep -c '^create ' "$F/second")" = 0
     jq "$used_up" "$F/free" >"$F/after"
+    echo "too many requests" >"$F/message"
     cp "$F/free" "$F/usage"
     : >"$F/second"
     echo gone >"$F/limited"
@@ -3622,16 +3623,18 @@ POLICY
         check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
     done
     echo gone >"$F/limited"
-    for why in "shows a free start again" "cannot be read"; do
+    for why in "shows a free start again" "cannot be read" "cannot be read, and the refusal names the day"; do
         cp "$F/free" "$F/usage"
         cp "$F/free" "$F/after"
-        [ "$why" != "cannot be read" ] || : >"$F/after"
+        [[ "$why" != "cannot be read"* ]] || : >"$F/after"
+        reason="instabox refused: its rate limit was reached; it says to try again from 2027-01-02 00:00:00 UTC"
+        [[ "$why" != *day ]] || { reason="$today"; echo "starts per day limit reached: all 8 starts" >"$F/message"; }
         (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
         rc=$?
         check "a refused start, the usage $why: Boat takes it" said "provider=boat machine=bx_fake"
-        check "a refused start, the usage $why: reason" said "instabox refused: its rate limit was reached; it says to try again from 2027-01-02 00:00:00 UTC"
+        check "a refused start, the usage $why: reason" said "$reason"
     done
-    rm "$F/limited" "$F/after"
+    rm "$F/limited" "$F/after" "$F/message"
     cp "$F/free" "$F/usage"
     : >"$F/second"
     : >"$F/calls.log"

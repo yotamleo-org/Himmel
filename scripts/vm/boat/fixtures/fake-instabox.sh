@@ -12,7 +12,7 @@ case "$1" in
         if [ -f "$f/limited" ]; then
             jq -cn --arg name "$3" '[{name: $name}]' >"$f/left"
             [ ! -f "$f/after" ] || cp "$f/after" "$f/usage"
-            echo '{"error":{"code":"rate_limited","message":"starts per day limit reached","status":429,"retryable":true,"retryAt":"2027-01-02T00:00:00Z"}}'
+            jq -cn --arg message "$(cat "$f/message")" '{error: {code: "rate_limited", $message, status: 429, retryable: true, retryAt: "2027-01-02T00:00:00Z"}}'
             exit 5
         fi
         if [ -f "$f/signal" ]; then
