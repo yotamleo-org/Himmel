@@ -1049,9 +1049,10 @@ keep_by_rule() {
 keep_review_packet() {
     local wt="$1" br="$2" tip="$3" dir="$COMMON_DIR_ABS/himmel-review-packets" to sum
     [ "$REVIEW_PACKET_IGNORED" -eq 1 ] && [ -e "$wt/review-packet.md" ] || return 0
-    sum=$(git hash-object --no-filters -- "$wt/review-packet.md" 2>/dev/null) || return 1
+    mkdir -p "$dir" 2>/dev/null && cp -p "$wt/review-packet.md" "$dir/.new-$$" 2>/dev/null || return 1
+    sum=$(git hash-object --no-filters -- "$dir/.new-$$" 2>/dev/null) || return 1
     to="$dir/$(printf '%s' "$br" | sed -E 's/[^A-Za-z0-9._-]/-/g')-${tip:0:12}-${sum:0:12}.md"
-    mkdir -p "$dir" 2>/dev/null && cp -p "$wt/review-packet.md" "$to" 2>/dev/null && cmp -s "$wt/review-packet.md" "$to" || return 1
+    mv -f "$dir/.new-$$" "$to" 2>/dev/null && cmp -s "$wt/review-packet.md" "$to" || return 1
     echo "SAVED clean-garden: the review packet of $br -> $to"
 }
 
@@ -1508,6 +1509,10 @@ resume_held() {
     grep -qxF -- "$wt_norm" <<<"$RESUME_HOLD_CWDS"
 }
 
+t3_maybe_used() {
+    t3_tree "$1" && { [ -n "$WORKTREE_INUSE_UNSURE" ] || worktree_file_open "$1"; }
+}
+
 WORKTREE_HOLD=""
 worktree_held() {
     local wt="$1" locked="$2" check_idle="$3" idle
@@ -1520,7 +1525,7 @@ worktree_held() {
     if resume_held "$wt"; then WORKTREE_HOLD="named by a RESUME brief"; return 0; fi
     if worktree_fresh_locked "$wt"; then WORKTREE_HOLD="$WORKTREE_FRESH_LOCK_DETAIL"; return 0; fi
     if worktree_in_use "$wt"; then WORKTREE_HOLD="in use by a live process"; return 0; fi
-    if [ -n "$WORKTREE_INUSE_UNSURE" ] && t3_tree "$wt"; then WORKTREE_HOLD="lsof could not say whether a program works in it"; return 0; fi
+    if t3_maybe_used "$wt"; then WORKTREE_HOLD="a program may have a file open in it"; return 0; fi
     return 1
 }
 
@@ -1690,7 +1695,7 @@ reclaim_detached() {
         SKIPPED=$((SKIPPED+1)); return 0
     fi
     worktree_owners_forget
-    if worktree_owner_keeps "$wt"; then
+    if worktree_owner_keeps "$wt" || t3_keeps_unmerged "$wt" "$head"; then
         keep_by_rule "$wt" "$label"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
@@ -1833,7 +1838,7 @@ reclaim_parked() {
         SKIPPED=$((SKIPPED+1)); return 0
     fi
     worktree_owners_forget
-    if worktree_owner_keeps "$wt"; then
+    if worktree_owner_keeps "$wt" || t3_keeps_unmerged "$wt" "$br_tip"; then
         keep_by_rule "$wt" "parked $br"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
@@ -2170,7 +2175,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             echo "KEEP clean-garden: $br ($wt): T3 worktree without an exact-head merged-PR proof" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
-        if worktree_keep_reason "$wt"; then
+        if worktree_keep_reason "$wt" || { [ "$tier_b" -eq 1 ] && t3_keeps_unmerged "$wt" "$br_tip"; }; then
             keep_by_rule "$wt" "$br"
             SKIPPED=$((SKIPPED+1)); continue
         fi
@@ -2195,9 +2200,9 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1))
             continue
         fi
-        if [ -n "$WORKTREE_INUSE_UNSURE" ] && t3_tree "$wt"; then
+        if t3_maybe_used "$wt"; then
             keep_class "$wt" t3
-            echo "KEEP clean-garden: $br ($wt): T3 worktree, and lsof could not say whether a program works in it"
+            echo "KEEP clean-garden: $br ($wt): T3 worktree, and a program may have a file open in it"
             SKIPPED=$((SKIPPED+1))
             continue
         fi
@@ -2258,7 +2263,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
 
         FRESH_LOCK_DOCS_LOADED=0
         FRESH_LOCK_DOCS_FAILED=0
-        if worktree_fresh_locked "$wt" || worktree_in_use "$wt" || { [ -n "$WORKTREE_INUSE_UNSURE" ] && t3_tree "$wt"; }; then
+        if worktree_fresh_locked "$wt" || worktree_in_use "$wt" || t3_maybe_used "$wt"; then
             keep_class "$wt" live
             echo "WARN clean-garden: $br gained a hold during prune — kept ($wt)" >&2
             note_stuck "$wt" "a hold appeared during the prune"
@@ -2290,7 +2295,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             echo "NOTE clean-garden: $br — released stale lock (merged PR at the exact head, no live process, no FRESH lock) ($wt)" >&2
         fi
         worktree_owners_forget
-        if worktree_keep_reason "$wt"; then
+        if worktree_keep_reason "$wt" || { [ "$tier_b" -eq 1 ] && t3_keeps_unmerged "$wt" "$br_tip"; }; then
             [ "$unlock_pending" -eq 0 ] || restore_lock \
                 || echo "WARN clean-garden: $br could not be re-locked ($wt); lock it again by hand" >&2
             keep_by_rule "$wt" "$br"

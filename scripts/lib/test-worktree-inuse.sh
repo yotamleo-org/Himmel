@@ -502,6 +502,13 @@ case "$(uname -s)" in
         else
             fail "T14: a partial lsof answer passed as a proof that nobody is inside"
         fi
+        printf '#!%s\necho p%s\necho p%s\nexit 1\n' "$BASH" "$$" "$PPID" > "$t14_part"
+        WORKTREE_INUSE_LSOF="$t14_part" worktree_in_use "$t14_dir" 2>/dev/null
+        if [ "$?" -eq 1 ] && [ "$WORKTREE_INUSE_UNSURE" = 1 ]; then
+            pass "T14: a parent process inside the folder is not counted as nobody"
+        else
+            fail "T14: a parent process inside the folder went unnoticed"
+        fi
         WORKTREE_INUSE_LSOF_TIMEOUT=60 worktree_in_use "$t14_dir" 2>/dev/null
         t14_rc=$?
         if [ "$t14_rc" -eq 1 ] && [ -z "$WORKTREE_INUSE_UNSURE" ]; then

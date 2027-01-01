@@ -541,7 +541,16 @@ if [ "$(uname -s)" = Darwin ]; then
     out=$(RUN_REPO="$RA" run_wt prune)
     expect "14712: the same T3 tree goes once the program ended" "$out" is_gone "$WT_T3U"
 fi
+WT_T3F=$(mkw "$RA" t3f feat/t3f 1 "$HOME/.t3/worktrees/proj/t3f") || exit 1
+(cd / && exec sleep 300 9<"$WT_T3F/README") & T3F_PID=$!
+out=$(RUN_REPO="$RA" run_wt prune)
+expect "14712: a T3 tree stays while a program elsewhere has one of its files open" "$out" test -d "$WT_T3F"
+kill "$T3F_PID"; wait "$T3F_PID" 2>/dev/null
+out=$(RUN_REPO="$RA" run_wt prune)
+expect "14712: and it goes once the file is closed" "$out" is_gone "$WT_T3F"
 R14=$(mk_fix_repo repo14712) || exit 1
+git -C "$R14" branch open/s-old
+{ git -C "$R14" commit -q --allow-empty -m second && push_to "$R14" main && push_to "$R14" open/s-old; } || exit 1
 P14="$HOME/.t3/worktrees/p14"
 T14_OPEN=$(mkw "$R14" s-open t3/s-open 1 "$P14/s-open") || exit 1
 T14_DONE=$(mkw "$R14" s-done t3/s-done 1 "$P14/s-done") || exit 1
@@ -557,12 +566,15 @@ T14_NOTHREAD=$(mkw "$R14" s-nothread t3/s-nothread 1 "$P14/s-nothread") || exit 
 T14_DNOTHREAD=$(mkw_detached "$R14" s-dnothread "$P14/s-dnothread") || exit 1
 T14_PR=$(mkw "$R14" s-pr open/s-pr 1 "$P14/s-pr") || exit 1
 T14_DPR=$(mkw_detached "$R14" s-dpr "$P14/s-dpr") || exit 1
-git -C "$T14_DPR" checkout -q --detach open/s-pr
+git -C "$T14_DPR" checkout -q --detach open/s-old
+T14_SAMEPR=$(mkw "$R14" s-samepr t3/s-samepr 0 "$P14/s-samepr") || exit 1
+git -C "$T14_SAMEPR" reset -q --hard open/s-pr
+push_to "$R14" t3/s-samepr
 for b in t3/s-lock t3/s-nothread open/s-pr; do push_to "$R14" "$b"; done
 for b in s-open s-done s-dirty; do push_to "$R14" "t3/$b"; done
 printf 'x\n' > "$T14_DIRTY/notes.txt"
 T14_TIP=$(git -C "$R14" rev-parse t3/s-done)
-t3_table "$TMP_ROOT/t3s14/userdata" "$T14_OPEN" "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" "$T14_DOPEN" "$T14_DNEW" "$T14_LOCK" "$T14_PR" "$T14_DPR" || exit 1
+t3_table "$TMP_ROOT/t3s14/userdata" "$T14_OPEN" "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" "$T14_DOPEN" "$T14_DNEW" "$T14_LOCK" "$T14_PR" "$T14_DPR" "$T14_SAMEPR" || exit 1
 t3_settle() {
     python3 -I - "$TMP_ROOT/t3s14/userdata/statev2.sqlite" "$@" <<'PY'
 import json, sqlite3, sys
@@ -577,7 +589,7 @@ run14() { T3_USERDATA="$TMP_ROOT/t3s14/userdata" RUN_REPO="$R14" run_wt prune "$
 out=$(run14)
 expect "14712 control: with its thread open every T3 tree stays" "$out" is_dir "$T14_DONE"
 expect "14712 control: with its thread open a detached T3 tree stays" "$out" is_dir "$T14_DET"
-t3_settle "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" "$T14_DNEW" "$T14_LOCK" "$T14_PR" "$T14_DPR" || exit 1
+t3_settle "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" "$T14_DNEW" "$T14_LOCK" "$T14_PR" "$T14_DPR" "$T14_SAMEPR" || exit 1
 T14_DTIP=$(git -C "$T14_DET" rev-parse HEAD)
 out=$(WORKTREE_ORPHAN_HOURS=24 run14)
 expect "14712: the tree of a settled thread stays within the idle hours" "$out" is_dir "$T14_DONE"
@@ -596,11 +608,18 @@ expect "14712: a locked settled tree stays" "$out" is_dir "$T14_LOCK"
 expect "14712: a tree no T3 thread names stays" "$out" is_dir "$T14_NOTHREAD"
 expect "14712: a detached tree no T3 thread names stays" "$out" is_dir "$T14_DNOTHREAD"
 expect "14712: a settled tree with an open pull request stays" "$out" is_dir "$T14_PR"
+expect "14712: a settled tree at the head of an open pull request of another branch stays" "$out" is_dir "$T14_SAMEPR"
 expect "14712: a detached settled tree at the head of an open pull request stays" "$out" is_dir "$T14_DPR"
 expect "14712: the tree of an open thread stays" "$out" is_dir "$T14_OPEN"
 expect "14712: a detached tree of an open thread stays" "$out" is_dir "$T14_DOPEN"
 expect "14712: a settled tree with a new file stays" "$out" is_file "$T14_DIRTY/notes.txt"
 expect "14712: a settled tree with commits on no remote stays" "$out" is_dir "$T14_LOCAL"
+T14_LAND=$(mkw "$R14" s-land land/s-land 1 "$P14/s-land") || exit 1
+printf 's-land\n' > "$R14/s-land.txt"
+{ git -C "$R14" add s-land.txt && git -C "$R14" commit -q -m "landed s-land" && push_to "$R14" main; } || exit 1
+out=$(run14 --include-landed)
+expect "14712: a landed tree no T3 thread names stays" "$out" is_dir "$T14_LAND"
+expect "14712: and the reason is named" "$out" grepq "$out" -E "s-land.*no finished T3 thread names it"
 RP=$(mk_fix_repo repoPacket) || exit 1
 printf 'review-packet.md\nown-notes.txt\n' >> "$RP/.git/info/exclude"
 WT_PK=$(mkw "$RP" pk feat/pk 1) || exit 1

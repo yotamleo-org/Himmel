@@ -81,6 +81,13 @@ _worktree_inuse_ancestry() {
     printf '%s' "$chain"
 }
 
+worktree_file_open() {
+    local real proc="${WORKTREE_INUSE_PROC:-/proc}"
+    [ "$(uname -s)" = Linux ] || return 1
+    real=$(cd "$1" 2>/dev/null && pwd -P) || return 0
+    [ -n "$(find "$proc" -mindepth 3 -maxdepth 3 -path '*/fd/*' -lname "$real/*" -print -quit 2>/dev/null)" ]
+}
+
 worktree_in_use() {
     local path="$1"
     local probe="${path}.worktree-inuse-probe"
@@ -149,7 +156,10 @@ worktree_in_use() {
         _worktree_inuse_lsof_scan "$path" || inuse_lsof_unsure=1
         inuse_lsof_ancestry=$(_worktree_inuse_ancestry)
         for inuse_lsof_pid in $_WORKTREE_INUSE_LSOF_PIDS; do
-            case "$inuse_lsof_ancestry" in *" $inuse_lsof_pid "*) continue ;; esac
+            case "$inuse_lsof_ancestry" in *" $inuse_lsof_pid "*)
+                [ "$inuse_lsof_pid" = "$$" ] || WORKTREE_INUSE_UNSURE=1
+                continue ;;
+            esac
             WORKTREE_INUSE_RESULT="in-use-confirmed"
             WORKTREE_INUSE_DETAIL="Process $inuse_lsof_pid holds a file or working directory inside '$path' -- confirmed via lsof, not inferred from a blocked rename. Holder command: ($(ps -o command= -p "$inuse_lsof_pid" 2>/dev/null | cut -c1-80))."
             return 0
