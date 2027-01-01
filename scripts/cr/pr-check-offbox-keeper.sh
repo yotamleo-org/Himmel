@@ -85,9 +85,10 @@ mounted() {
     while read -r what at type options _; do
         case "$type" in proc | sysfs | cgroup | cgroup2 | securityfs | debugfs | tracefs | configfs | pstore | efivarfs | bpf | fusectl | devpts | binfmt_misc | autofs | selinuxfs | nsfs | rpc_pipefs) continue ;; esac
         case ",$options," in *,ro,*) continue ;; esac
+        what="$what $type $at"
         printf -v at '%b' "$at"
         case "$at" in /run/user/*) continue ;; esac
-        places+=("$at") held+=("$what $type $at")
+        places+=("$at") held+=("$what")
     done </proc/self/mounts
     [ "${#places[@]}" != 0 ]
 }
@@ -106,6 +107,7 @@ no_file() {
 }
 gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && no_file "${shared[@]}"; }
 clean_up() {
+    local look
     [ -n "$test_home" ] || return 0
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
@@ -118,7 +120,10 @@ clean_up() {
                 mounted && still || return 1
                 first=("${held[@]}")
                 no_file "${places[@]}"
-                case "$?" in 0) ! mounted || [ "${held[*]}" != "${first[*]}" ] || return 0 ;; 1) return 1 ;; esac
+                look=$?
+                [ "$look" != 1 ] && mounted && still || return 1
+                [ "$look" != 0 ] || [ "${held[*]}" != "${first[*]}" ] || return 0
+                first=("${held[@]}")
                 [ -e "$HOME/.offbox-unclean" ] || return 1
                 sleep 1
             done
@@ -189,6 +194,13 @@ drop_guest() {
     clean_up && [ "$stopped" = 0 ]
 }
 # shellcheck disable=SC2329
+unclean() {
+    fresh=""
+    : >"$HOME/.offbox-unclean"
+    if [ -e "$HOME/.offbox-unclean" ]; then echo "offbox-guest: $1, so the machine is marked as not clean" >&2; else echo "offbox-guest: $1, and the machine cannot be marked as not clean" >&2; fi
+    [ "$rc" != 0 ] || rc=91
+}
+# shellcheck disable=SC2329
 finish() {
     local rc=$? fresh=""
     trap '' HUP INT TERM PIPE
@@ -198,19 +210,9 @@ finish() {
     sudo -n rm -rf "${own:?}/measure"
     rm -f "${own:?}/models.tar"
     (set -C && : >"$HOME/.offbox-unclean") 2>/dev/null && fresh=1
-    if ! drop_guest; then
-        fresh=""
-        : >"$HOME/.offbox-unclean"
-        echo "offbox-guest: cannot remove the guest, so the machine is marked as not clean" >&2
-        [ "$rc" != 0 ] || rc=91
-    fi
+    drop_guest || unclean "cannot remove the guest"
     [ -z "$tainted" ] || { fresh="" && [ "$rc" != 0 ]; } || rc=91
-    if ! clean_up; then
-        fresh=""
-        : >"$HOME/.offbox-unclean"
-        echo "offbox-guest: cannot remove everything of $user, so the machine is marked as not clean" >&2
-        [ "$rc" != 0 ] || rc=91
-    fi
+    clean_up || unclean "cannot remove everything of $user"
     if [ -n "$fresh" ] && ! rm -f "$HOME/.offbox-unclean"; then
         echo "offbox-guest: cannot take the mark away, so the machine stays marked as not clean" >&2
         [ "$rc" != 0 ] || rc=91

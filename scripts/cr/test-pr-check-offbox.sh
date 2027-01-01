@@ -259,6 +259,8 @@ case "$*" in
 esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
+    program "$login/sleep" 'if [ -e "$HOME/.machine/sleep-edit" ] && [ -e "$HOME/.machine/whole-looks" ]; then sed -f "$HOME/.machine/sleep-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/sleep-edit"; fi
+exec '"$(command -v sleep)"' "$@"'
     program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && PYTHONDONTWRITEBYTECODE=1 "$front/pre-commit") >"$HOME/.machine/said" 2>&1; :'
     program "$login/useradd" '[ ! -e "$HOME/.machine/early-mark" ] || : >"$HOME/.offbox-unclean"
 name=${!#} machine="$HOME/.machine"
@@ -2232,7 +2234,7 @@ case_unclean_machine() {
 }
 looked_again() {
     echo "$1" >"$M1/vanishing"
-    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/whole-looks" "$CASE/ends" && : >"$M1/sessions" && mounts_of >"$M1/table"
+    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/whole-looks" "$CASE/ends" "$CASE/says" && : >"$M1/sessions" && mounts_of >"$M1/table"
     [ "$#" = 1 ] || ln -s "$2" "${M1%/*}/.offbox-unclean"
     ask google
 }
@@ -2248,8 +2250,10 @@ case_vanishing_folder() {
     real_places
     jobs_are ok
     mv "$CASE/home/.local/bin/ssh" "$CASE/home/.local/bin/ssh.real"
-    program "$CASE/home/.local/bin/ssh" '"$0.real" "$@"
+    program "$CASE/home/.local/bin/ssh" '"$0.real" "$@" 2>'"'$CASE'"'/says.$$
 rc=$?
+cat '"'$CASE'"'/says.$$ >>'"'$CASE'"'/says
+cat '"'$CASE'"'/says.$$ >&2
 echo "$rc" >>'"'$CASE'"'/ends
 exit "$rc"'
     for times in 0 1 4; do
@@ -2262,6 +2266,7 @@ exit "$rc"'
     done
     looked_again 99
     ends_marked "every look fails" "$looks"
+    check "vanishing-folder: every look fails: the mark is said" grep -q "^offbox-guest: cannot remove everything of offbox-.*, so the machine is marked as not clean$" "$CASE/says"
     : >"$M1/left-elsewhere"
     looked_again 1
     ends_marked "the second look finds a file" "marked marked "
@@ -2277,20 +2282,29 @@ exit "$rc"'
     echo 's/^none \/srv\/late /other \/srv\/late /' >"$M1/mount-edit"
     looked_again 1
     ends_marked "another disk is at the place after the first look" "marked "
+    echo '/ \/srv\/late /d' >"$M1/mount-edit" && printf '$a\\\nnone /srv/late ext4 rw 0 0\n' >"$M1/sleep-edit"
+    looked_again 1
+    ends_marked "a mounted place goes away during a look and is back before the next" "marked "
+    rm "$M1/sleep-edit"
     rm "$M1/late-mount" && printf '$a\\\nnone /srv/new ext4 rw 0 0\n' | tee "$CASE/adds" >"$M1/mount-edit"
     looked_again 0
     check "vanishing-folder: a new mounted place during a look: the machine is clean" clean_machine "$M1"
     check "vanishing-folder: a new mounted place during a look is looked at" looks_are "marked marked "
+    cp "$CASE/adds" "$M1/mount-edit" && echo '/ \/srv\/new /d' >"$M1/sleep-edit"
+    looked_again 0
+    ends_marked "a new mounted place is gone before the next look" "marked "
     cp "$CASE/adds" "$M1/mount-edit" && echo /srv/new >"$M1/left-on"
     looked_again 0
     ends_marked "a new mounted place has a file" "marked marked "
     rm "$M1/left-on" && : >"$M1/mark-sticks"
     looked_again 0
     ends_marked "the mark cannot be taken away" "marked "
+    check "vanishing-folder: the mark cannot be taken away: it is said" grep -qx "offbox-guest: cannot take the mark away, so the machine stays marked as not clean" "$CASE/says"
     rm "$M1/mark-sticks"
     looked_again 1 "$CASE/nowhere/mark"
     check "vanishing-folder: the mark cannot be written: no second look" looks_are "open "
     check "vanishing-folder: the mark cannot be written: the program there ends with 91" grep -qx 91 "$CASE/ends"
+    check "vanishing-folder: the mark cannot be written: it is said" grep -q "^offbox-guest: cannot remove everything of offbox-.*, and the machine cannot be marked as not clean$" "$CASE/says"
     : >"$M1/early-mark"
     looked_again 1
     check "vanishing-folder: a mark made during the run: the run counts" ran_at google
