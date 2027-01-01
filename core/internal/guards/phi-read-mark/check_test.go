@@ -92,7 +92,9 @@ func TestSameMarkAsScript(t *testing.T) {
 			want.Message += "marked"
 			marked++
 		}
-		want.Silent, got.Silent = false, false
+		if want.Silent {
+			t.Errorf("%s %v %v: the script gave no answer", call.tool, call.args, env)
+		}
 		if want != got {
 			t.Errorf("%s %v %v: answers differ\n script %+v\n go     %+v", call.tool, call.args, env, want, got)
 		}
@@ -100,6 +102,26 @@ func TestSameMarkAsScript(t *testing.T) {
 	t.Logf("%d calls: %d answered in Go, %d marked", len(calls)*len(languages), answered, marked)
 	if marked < 30 || answered-marked < 10 {
 		t.Errorf("%d calls answered in Go, %d marked", answered, marked)
+	}
+}
+
+// Which blanks end a line of the list differs per system, so a list with a rare
+// one is the script's to read, unless another line already gives the mark.
+func TestNoAnswerForRareBlanksInTheList(t *testing.T) {
+	for file, wantHanded := range map[string]bool{"blank\u00a0/d.txt": true, "work/open/a.txt": true, "listed/c.txt": false} {
+		for _, lang := range []string{"", "C.UTF-8"} {
+			handed := false
+			w := scripttest.NewWorld(t, scripttest.Suite{Data: "testdata", Check: func(in guards.Input) (guards.Decision, error) {
+				d, err := Check(in)
+				handed = errors.Is(err, guards.ErrNoAnswer)
+				return d, err
+			}})
+			input := `{"tool_name":"Read","session_id":"s-1","tool_input":{"file_path":"` + scripttest.RootMark + "/" + file + `"}}`
+			w.Go(scripttest.Case{Input: input, Layout: "oddblank", Env: map[string]string{"LANG": lang}})
+			if handed != wantHanded {
+				t.Errorf("%q with LANG=%q: handed to the script = %v", file, lang, handed)
+			}
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package scripttest
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -117,8 +118,8 @@ func AnsweredAlike(t *testing.T, s Suite, cases []Case) (answered, refused int) 
 	var answers, refusals atomic.Int64
 	forEach(cases, func(i int) {
 		c := cases[i]
-		got := w.Go(c)
-		if strings.Contains(got.Message, guards.ErrNoAnswer.Error()) {
+		got, err := w.ask(c)
+		if errors.Is(err, guards.ErrNoAnswer) {
 			return
 		}
 		answers.Add(1)

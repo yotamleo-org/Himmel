@@ -31,6 +31,7 @@ type call struct {
 	home, cwd string
 	sid       string
 	paths     []string
+	unsure    bool
 }
 
 // Check marks the session when a tool call touches a path under a private root.
@@ -106,6 +107,9 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 		listed, ok := c.listed(p)
 		if listed || !ok {
 			return c.mark(), nil
+		}
+		if c.unsure {
+			return guards.Decision{}, guards.ErrNoAnswer
 		}
 	}
 	return guards.Decision{}, nil
@@ -344,6 +348,10 @@ func (c *call) listed(path string) (hit, ok bool) {
 				return false, false
 			}
 			for line := range strings.SplitSeq(strings.ReplaceAll(string(raw), "\x00", ""), "\n") {
+				if c.loc.Unsure(line) {
+					c.unsure = true
+					continue
+				}
 				line = c.loc.TrimSpaceRight(c.loc.TrimSpaceLeft(line))
 				if line == "" || line[0] == '#' {
 					continue

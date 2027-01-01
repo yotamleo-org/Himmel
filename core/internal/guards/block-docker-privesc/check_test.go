@@ -80,18 +80,22 @@ func TestSameAnswerOnMixedCommands(t *testing.T) {
 		"caf\u00e9 --cap-add=ALL",
 	} {
 		for _, tool := range []string{"Bash", "PowerShell", "Read"} {
-			for lang, env := range map[string]map[string]string{"none": {"LANG": ""}, "ctype": {"LANG": "", "LC_CTYPE": "C.UTF-8"}, "utf8": {}} {
-				cases = append(cases, scripttest.Case{Name: fmt.Sprintf("%d %s %s", i, tool, lang), Tool: tool, Command: &cmd, Env: env})
+			for j, env := range []map[string]string{{"LANG": ""}, {"LANG": "", "LC_CTYPE": "C.UTF-8"}, {}} {
+				cases = append(cases, scripttest.Case{Name: fmt.Sprintf("%d %s %d", i, tool, j), Tool: tool, Command: &cmd, Env: env})
 			}
 		}
 	}
-	for name, input := range map[string]string{
-		"empty": "", "no command": `{"tool_name":"Bash","tool_input":{}}`, "no input": `{"tool_name":"Bash"}`,
-		"null": `{"tool_name":"Bash","tool_input":{"command":null}}`, "false": `{"tool_name":"Bash","tool_input":{"command":false}}`,
-		"number": `{"tool_name":"Bash","tool_input":{"command":5}}`, "list": `{"tool_name":"Bash","tool_input":{"command":["docker"]}}`,
-		"torn": `{"tool_name":"Bash","tool_input":{"command":"ls`,
+	for i, input := range []string{
+		"",
+		`{"tool_name":"Bash","tool_input":{}}`,
+		`{"tool_name":"Bash"}`,
+		`{"tool_name":"Bash","tool_input":{"command":null}}`,
+		`{"tool_name":"Bash","tool_input":{"command":false}}`,
+		`{"tool_name":"Bash","tool_input":{"command":5}}`,
+		`{"tool_name":"Bash","tool_input":{"command":["docker"]}}`,
+		`{"tool_name":"Bash","tool_input":{"command":"ls`,
 	} {
-		cases = append(cases, scripttest.Case{Name: name, Input: input})
+		cases = append(cases, scripttest.Case{Name: fmt.Sprintf("input %d", i), Input: input})
 	}
 	cases = append(cases, scripttest.Mix(cases, 400, 11625, "Bash", "PowerShell")...)
 	answered, refused := scripttest.AnsweredAlike(t, scripttest.Suite{Script: script, Data: "testdata", Check: Check}, cases)
