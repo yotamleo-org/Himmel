@@ -1,12 +1,30 @@
 #!/usr/bin/env bash
 # session-note.sh — Pure markdown renderer for end-session-wiki session notes.
 
-# The text on stdin as the secret scan of the vault around folder $1 accepts it.
-# A hit that stands there encoded takes its whole line along, and a text that stays refused is left out as a whole.
+without_cut_keys() {
+    HOME=/dev/null jq -Rsj '
+        "PRIVATE KEY(?: BLOCK)?" as $name
+        | "(?:-----BEGIN [A-Z0-9 _]*)?\($name)-----" as $open
+        | "-----END [A-Z0-9 _]*\($name)(?:-----)?" as $close
+        | "(?:[\\s\"\u0027`,>]|\\\\+(?:[nrt]|\\n))*" as $gap
+        | "(?:[ \\t\\r\"\u0027`,>]|\\\\+r)*(?:\\n|\\\\+n)[ \\t>\"\u0027`]*" as $newline
+        | "[A-Za-z0-9+/=]{20,}" as $long
+        | "(?=[A-Za-z]*(?:[0-9+/=]|[a-z][A-Z]))[A-Za-z0-9+/=]{1,19}(?![A-Za-z0-9+/=]|[ \\t]*[^\\s\"\u0027`,\\\\…])" as $short
+        | "(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash): [^\\n\\\\]*" as $header
+        | "(?>(?:\($gap)(?:\($header)|\($long))|\($newline)\($short))*)" as $body
+        | gsub("\($open)(?:[^-]|-(?!----BEGIN ))*?\($close)"
+            + "|\($open)\($body)(?:\($gap)-----END[A-Z0-9 _]*-*)?"
+            + "|(?:(?<![A-Za-z0-9+/=])(?:\($long)|\($short))\($body)\($gap))?\($close)"; "(removed by the secret scan)")'
+}
+
 without_secrets() {
     local dir="$1" text found next _
-    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; cat; return 3; }
     text="$(cat; printf x)"; text="${text%x}"
+    case "$text" in *"PRIVATE KEY"*)
+        next="$(printf '%s' "$text" | without_cut_keys && printf x)" || { printf '(removed by the secret scan)'; return 4; }
+        text="${next%x}" ;;
+    esac
+    command -v gitleaks >/dev/null || { echo "session-note: gitleaks is not installed, so the secret scan did not run" >&2; printf '%s' "$text"; return 3; }
     while [ -n "$dir" ] && [ ! -f "$dir/.gitleaks.toml" ]; do
         case "$dir" in */*) dir="${dir%/*}" ;; *) dir="" ;; esac
     done
