@@ -191,7 +191,7 @@ Three non-obvious things the runner depends on, in both directions:
   object store.
 
 Side effects are held off two ways. The feature flags are documented opt-outs
-only — `HIMMEL_INITIATIVE=` (empty), `HIMMEL_JIRA_NUDGE=0`,
+only — `HIMMEL_INITIATIVE=0` (an empty value is filled again from `himmel.conf`), `HIMMEL_JIRA_NUDGE=0`,
 `CLAUDE_END_SESSION_WIKI=0`, `AUTO_ARM_DISABLE=1`. On top of that the runner
 blanks every ambient credential a hook could reach out with, by prefix/suffix
 rule rather than a list (`TELEGRAM_*`, `JIRA_*`, `ATLASSIAN_*`, `OBSIDIAN_*`,

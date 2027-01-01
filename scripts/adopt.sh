@@ -470,11 +470,73 @@ seed_merge_trust_paths() {
 }
 
 CLAUDE_ONLY_CRITICS_MARKER='"_generated": "adopt.sh found no codex CLI'
+claude_only_critics() {
+  local row; row=$(claude_critic_row) || return 1
+  cat <<JSON
+{
+  "_generated": "adopt.sh found no codex CLI, so this project reviews with Claude alone. Delete this file once codex is installed to make codex a hard, required reviewer again.",
+  "panel": [
+    { "slug": "codex", "mode": "best-effort", "required": false },
+    $row
+  ]
+}
+JSON
+}
+
+codex_again_critics() {
+  printf '{\n  %s at first. Codex is here now, so this file changes nothing and you may delete it.",\n  "panel": []\n}\n' "$CLAUDE_ONLY_CRITICS_MARKER"
+}
+
+replace_seeded_critics() {
+  local dest="$1" content="$2" kept="$3" done_line="$4" sha before built
+  if ! sha="$(recorded_sha "$dest")" || [[ -z "$sha" || "$sha" != "$(prov_sha_file "$dest")" ]]; then
+    echo "  kept scripts/cr/critics.local.json: $kept"
+    return 0
+  fi
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: write $dest anew ($done_line)"
+    return 0
+  fi
+  before="$(mktemp -t adopt-critics.XXXXXX)" && cp -p "$dest" "$before" || return 1
+  built="$(mktemp "$dest.XXXXXX")" || { rm -f "$before"; return 1; }
+  cp -p "$dest" "$built" || { rm -f "$before" "$built"; return 1; }
+  if ! "$content" > "$built"; then
+    rm -f "$before" "$built"
+    echo "  warning: kept scripts/cr/critics.local.json, because route.mjs gave no model for kind judge" >&2
+    return 0
+  fi
+  if [[ "$sha" != "$(prov_sha_file "$dest")" ]] || ! mv "$built" "$dest"; then
+    rm -f "$before" "$built"
+    echo "  kept scripts/cr/critics.local.json: it was changed during this install. Run the install again."
+    return 0
+  fi
+  wrote scripts/cr/critics.local.json
+  echo "  scripts/cr/critics.local.json: $done_line"
+  prov_record replace file "$dest" --scope project --class code --row adopter-scripts \
+    --writer adopt.sh --pre-file "$before" --post-file "$dest" \
+    || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
+  rm -f "$before"
+}
+
 seed_claude_only_critics() {
-  local dest="$TARGET/scripts/cr/critics.local.json"
+  local dest="$TARGET/scripts/cr/critics.local.json" codex=0
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
-  [[ -e "$dest" || -L "$dest" ]] && return 0
-  command -v codex >/dev/null 2>&1 && return 0
+  ! command -v codex >/dev/null 2>&1 || codex=1
+  if [[ -f "$dest" && ! -L "$dest" ]] && { seeded_critics || [[ -n "$(recorded_sha "$dest")" ]]; }; then
+    if [[ $codex -eq 1 ]] && jq -e '.panel | length > 0' "$dest" >/dev/null 2>&1; then
+      replace_seeded_critics "$dest" codex_again_critics \
+        "it was written when this project had no codex CLI, but not in this form by an install on this computer and in this folder. Delete it if Codex should review here." \
+        "codex is here now, so it is a required reviewer again"
+      return
+    fi
+    if [[ $codex -eq 0 ]] && jq -e '.panel == []' "$dest" >/dev/null 2>&1; then
+      replace_seeded_critics "$dest" claude_only_critics \
+        "it asks for a Codex review, and there is no codex CLI here. Delete it and run the install again if this project should review with Claude alone." \
+        "no codex CLI found any more, so this project reviews with Claude alone"
+      return
+    fi
+  fi
+  [[ -e "$dest" || -L "$dest" || $codex -eq 1 ]] && return 0
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: seed the Claude-only reviewer overlay in $dest (no codex CLI on PATH, only if absent)"
     return 0
@@ -484,18 +546,9 @@ seed_claude_only_critics() {
     COPY_REFUSED+=("scripts/cr/critics.local.json")
     return 0
   fi
-  local row; row=$(claude_critic_row) || { echo "  warning: route.mjs gave no model for kind judge, so no Claude-only reviewer overlay was seeded in $dest" >&2; return 0; }
+  local list; list=$(claude_only_critics) || { echo "  warning: route.mjs gave no model for kind judge, so no Claude-only reviewer overlay was seeded in $dest" >&2; return 0; }
   local made; made=$(made_dirs_json "$dest" 2>/dev/null) || made='[]'
-  (set -C; mkdir -p "$(dirname "$dest")" && cat > "$dest" <<JSON
-{
-  "_generated": "adopt.sh found no codex CLI, so this project reviews with Claude alone. Delete this file once codex is installed to make codex a hard, required reviewer again.",
-  "panel": [
-    { "slug": "codex", "mode": "best-effort", "required": false },
-    $row
-  ]
-}
-JSON
-  ) || {
+  (set -C; mkdir -p "$(dirname "$dest")" && printf '%s\n' "$list" > "$dest") || {
     echo "  error: cannot seed $dest" >&2
     return 1
   }
