@@ -977,6 +977,19 @@ test("a link to a blocker stays in its row", () => {
   expect(leadOf(el)).not.toContain("waiting");
 });
 
+test("14220: no open ticket leaves Waiting on empty", () => {
+  const waits = (step: string, extra: object = {}) => textsIn(rowOf(draw({ by: "prio", prio: "Low", promise: "1" }, like(2, () => ({ step, blockedBy: [], note: undefined, owed: 0, ...extra }))).el, 500), "w21-won");
+  const open = model.stages.filter((s) => s.id !== "done").flatMap((s) => s.steps).filter((s) => s.live).map((s) => s.id);
+  expect(open.length).toBeGreaterThan(20);
+  for (const step of open) expect([step, Boolean(waits(step)[0]) && waits(step)[0] !== "–"]).toEqual([step, true]);
+  expect(waits("todo/ready")).toEqual(["A free agent"]);
+  expect(waits("todo/backlog")).toEqual(["A place in the work"]);
+  expect(waits("todo/held")).toEqual(["Reason not known"]);
+  expect(waits("todo/held", { note: "Waiting for the chief’s decision" })).toEqual(["Waiting for the chief’s decision"]);
+  expect(waits("todo/part", { owed: 1 })).toEqual(["A proof"]);
+  expect(waits("done/merged")).toEqual(["–"]);
+});
+
 test("the sentence about the bars goes while a status is open", () => {
   const hints = (ui: Patch) => draw(ui).el.find((e) => e.className === "w21-hint").map((e) => e.textContent).join(" ");
   expect(hints({ by: "prio" })).toContain("share of its row");
