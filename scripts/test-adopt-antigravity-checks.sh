@@ -256,7 +256,7 @@ case_empty() {
     says "empty: the closing text says so" "$LEFT_ALONE"
   fi
   rm "$P/.agents/hooks.json"
-  mkfifo "$P/.agents/hooks.json"
+  PATH="$REALPATH" mkfifo "$P/.agents/hooks.json" || bad "empty: fixture pipe"
   if install_it; then says "empty: a pipe in its place does not stop the install" "$LEFT_ALONE"; fi
   uninstall_it "empty: nor the uninstall"
   echo DONE
