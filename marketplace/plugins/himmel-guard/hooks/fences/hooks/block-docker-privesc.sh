@@ -243,13 +243,14 @@ scan_cp() {
 }
 
 scan_docker_words() {
-    local tok cmdtok="" sub="" expectsub=0 skipval=0 at=0
+    local tok cmdtok="" sub="" expectsub=0 skipval=0 compose=0 at=0
     for tok in "$@"; do
         at=$((at + 1))
         tok=$(strip_quotes "$tok")
         if [ "$expectsub" = "0" ]; then
             case "${tok##*/}" in
                 docker|podman) cmdtok="$tok"; expectsub=1 ;;
+                docker-compose|podman-compose) cmdtok="$tok"; expectsub=1 compose=1 ;;
             esac
             continue
         fi
@@ -257,6 +258,9 @@ scan_docker_words() {
         case "$tok" in
             -H|--host|--context|--config|-l|--log-level|--tlscacert|--tlscert|--tlskey)
                 skipval=1 ;;
+            -f|--file|-p|--project-name|--project-directory|--profile|--env-file|--ansi|--parallel|--progress)
+                skipval=$compose ;;
+            compose) compose=1 ;;
             -*|container) ;;
             *) sub="$tok"; break ;;
         esac
@@ -308,6 +312,8 @@ scan_docker_words() {
             --device=*)         is_block_device "${tok#--device=}" && return 0 ;;
             --volumes-from|--volumes-from=*) return 0 ;;
             --rm|--detach|--interactive|--tty|--init|--read-only|--publish-all|--no-healthcheck|--oom-kill-disable|--sig-proxy|--quiet|--disable-content-trust|--*=*) ;;
+            -T|--no-TTY|--no-deps|--build|--service-ports|--use-aliases|--remove-orphans|--quiet-build|--quiet-pull)
+                                [ "$compose" = 1 ] || pending=skip ;;
             --*|-*[!ditPq]*)    pending=skip ;;
             -*) ;;
             *'$'*|*'`'*|*'<'*|*'>'*) stop=0 ;;
@@ -352,10 +358,11 @@ deny_priv() {
 IFS= read -r -d '' DP_JQ <<'DP_JQ_EOF' || true
 def b: (. // "") | sub("^.*[/\\\\]"; "");
 def w: if .t == "lit" then .v else (.raw // "") end;
-def isd: .t == "lit" and (.v | b | IN("docker", "podman"));
+def d: b | IN("docker", "podman", "docker-compose", "podman-compose");
+def isd: .t == "lit" and (.v | d);
 def words: map(w) | if any(test("[\u001f\n]")) then empty else join("\u001f") end;
 .[]
-| if (.prog | b | IN("docker", "podman")) then (.argv | words)
+| if (.prog | d) then (.argv | words)
   elif .opaque != null then
     .argv as $a
     | ([range(0; $a | length) | select($a[.] | isd)] | .[]) as $g
