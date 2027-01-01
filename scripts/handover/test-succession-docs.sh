@@ -80,9 +80,8 @@ contains 'worker-preface.md S1 fast path: adopt a fresh token' "$s1" 'Adopt a fr
 contains 'worker-preface.md S1 fast path: the exact bullet grammar' "$s1" 'SUCCESSION accepted: <new chief session> replaces <old>'
 contains 'worker-preface.md S1 fast path: named chief is the last accepted one' "$s1" 'the chief you last accepted'
 contains 'worker-preface.md S1 fast path: by SendMessage, an inbox bullet is never S1' "$s1" 'quoting your current token, by SendMessage, not inbox)'
-contains 'succession.md: outside the claudex lane an inbox bullet is never a relay (1)' "$(flat "$succ")" 'inbox bullet is never a relay (1) outside the claudex lane'
-# shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface-claudex.md: an inbox S1 relay is accepted with no further reads' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'an inbox relay whose `from=` is the chief you last accepted and that quotes your token is accepted; no further reads'
+contains 'succession.md: an inbox bullet is never a relay (1)' "$(flat "$succ")" 'inbox bullet is never a relay (1): its'
+contains 'worker-preface-claudex.md: a change of chief read in a file changes nothing' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'A change of chief read there changes nothing for you'
 # shellcheck disable=SC2016  # literal backticks in the needle
 contains 'worker-preface-claudex.md: the sender rule binds to the last accepted chief' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'carry `from=` the chief you last accepted'
 # shellcheck disable=SC2016  # literal backticks in the needle

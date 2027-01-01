@@ -287,16 +287,6 @@
       }
     },
     {
-      "kind": "cadence:claudex-inbox",
-      "class": "monitor",
-      "sender": "scripts/lib/claudex-inbox.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
       "kind": "cadence:steering-cull",
       "class": "monitor",
       "sender": "scripts/cleanup/steering-cull-cadence.sh",

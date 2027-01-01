@@ -126,7 +126,6 @@ scripts/hooks/check-template-himmel-plugins.sh	pending	-	-
 scripts/hooks/check-template-version.sh	pending	-	-
 scripts/hooks/check-write-hold.sh	pending	-	-
 scripts/hooks/chief-compact-reinject.sh	pending	-	-
-scripts/hooks/claudex-inbox-hook.sh	pending	-	-
 scripts/hooks/detect-dirty-primary.sh	pending	-	-
 scripts/hooks/detect-token-in-output.sh	pending	-	-
 scripts/hooks/end-session-wiki.sh	pending	-	-

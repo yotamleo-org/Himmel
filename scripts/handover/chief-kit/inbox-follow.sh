@@ -4,11 +4,6 @@
 #   inbox-follow.sh [--wake] [--once|--peek] <inbox-file>
 #
 # --wake emits a fixed JSON wake envelope per complete line, never inbox text
-# On claudex, use only the worker's own inbox from handover_root()
-# plus its launch session name. This .md.cursor is independent of the hook's
-# .cursor/<session> delivery cursor: a wake is not authoritative delivery or
-# model acknowledgement. Monitor suppression may lose a wake; inspect pending
-# hook delivery on every expiry before re-arming.
 #
 # The chief armed `tail -n0 -F <inbox>` under a 30-min Monitor and re-armed it
 # on expiry, so a line the bridge appended between the expiry and the re-arm was
