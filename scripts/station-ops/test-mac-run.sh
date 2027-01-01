@@ -251,8 +251,8 @@ P" "P|cat" "P&&true"; do
         check "and this form of it: $form" "$(over_ssh "timeout() { shift; \"\$@\"; }; ${form//P/$W/inner_tmp/TICKET-2/prove.sh}")" "$(folder "$W/inner_tmp/TICKET-2")"
     done
     mkdir "$W/inner_tmp/TICKET-2/bin"
-    for tool in pytest cargo python3; do cp "$W/inner_tmp/TICKET-2/prove.sh" "$W/inner_tmp/TICKET-2/bin/$tool"; done
-    for form in "pytest -q" "cargo test" "python3 -m pytest"; do
+    for tool in pytest vitest bunx cargo python3; do cp "$W/inner_tmp/TICKET-2/prove.sh" "$W/inner_tmp/TICKET-2/bin/$tool"; done
+    for form in "pytest -q" "cargo test" "python3 -m pytest" "bunx vitest run" "$W/inner_tmp/TICKET-2/bin/vitest run"; do
         check "and $form" "$(over_ssh "PATH=$W/inner_tmp/TICKET-2/bin:\$PATH; $form")" "$(folder "$W/inner_tmp/TICKET-2")"
     done
     cp "$W/inner_tmp/TICKET-2/prove.sh" "$W/inner_tmp/TICKET-2/test-restart.sh"
