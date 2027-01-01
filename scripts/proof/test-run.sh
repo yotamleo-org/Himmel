@@ -15,9 +15,6 @@ check() {
 # shellcheck source=../lib/git-clean.sh
 . "$REAL/scripts/lib/git-clean.sh"
 git_env_scrub
-# shellcheck source=../lib/timeout-bin.sh
-. "$REAL/scripts/lib/timeout-bin.sh"
-[ -n "$_TIMEOUT_BIN" ] || { echo "SKIP no GNU timeout: the runner runs no check without one"; exit 0; }
 
 W="$(mktemp -d -t proof-run.XXXXXX)" || exit 1
 W="$(cd "$W" && pwd -P)" || exit 1
@@ -71,6 +68,7 @@ put_check PRJ-6 2026-12-20 vm 'echo ran > ~/vm-ran; exit 0'
 put_check PRJ-7 2026-12-20 mac 'echo ran > ~/mac-ran; exit 0'
 put_check PRJ-8 2026-12-20 station 'sleep 30; exit 0'
 put_check PRJ-9 2026-12-20 station 'echo committed; exit 2'
+put_check PRJ-17 2026-12-20 station 'for i in {1..17}; do echo row; sleep 0.3; done; exit 0'
 put_check PRJ-11 2026-12-20 station 'echo ok; exit 0'
 put_check PRJ-12 2026-12-20 station 'echo ok; exit 0'
 put_check PRJ-13 2026-12-20 operator 'echo ran > ~/operator-ran; exit 0'
@@ -107,6 +105,7 @@ add_proof PRJ-12
 add_proof PRJ-12
 add_proof AB2-15
 add_proof PRJ-16
+add_proof PRJ-17
 
 open_n() {
     bash "$KIT/owe-real.sh" list --bucket "$BUCKET" --json | jq --arg k "$1" '[.[] | select(.key == $k
@@ -157,6 +156,8 @@ done
 check "a vm, mac or operator check is never attempted" 0 "$(compgen -G "$HOME/*-ran" | grep -c .)"
 check "a check past its timeout closes nothing" 1 "$(open_n PRJ-8)"
 check "... and posts nothing" 0 "$(lines_n PRJ-8 .)"
+check "... and its output says what was seen" 1 "$(grep -c '^\[LOOK\] PRJ-8 .*no sign of progress, stopping it' "$HOME/.himmel/state/proof/runs/PRJ-8-latest.log")"
+check "a check past its timeout that still prints is not cut off" 0 "$(open_n PRJ-17)"
 check "an edited check is not run: the committed one is" 1 "$(open_n PRJ-9)"
 check "an untracked check is not run" 1 "$(open_n PRJ-10)"
 check "a check with no expires line is not run" 1 "$(open_n PRJ-14)"
