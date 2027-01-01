@@ -387,7 +387,7 @@ fi
 COMMON_DIR=$(git rev-parse --git-common-dir 2>/dev/null) || {
     echo "ERR clean-garden: not in a git repo" >&2; exit 1
 }
-PRIMARY_WORKTREE=$(cd "$(dirname "$COMMON_DIR")" && pwd)
+PRIMARY_WORKTREE=$(cd "$(dirname "$COMMON_DIR")" && pwd -P)
 COMMON_DIR_ABS=$(cd "$COMMON_DIR" && pwd)
 
 if [ "$NO_PRUNE" -eq 0 ] && [ -z "$ONLY_TARGET" ] && [ "$HEALTH" -eq 0 ] && [ "$ORPHANS" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] \
