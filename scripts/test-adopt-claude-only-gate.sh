@@ -149,8 +149,8 @@ echo "ok: N1 a Codex-enabled adopter keeps codex hard and required"
 
 reviewed() {
   local target="$work/$1" role="$2" model="$3"
-  ( cd "$target" && unset HIMMEL_REPO CR_LEDGER && PATH="$saved_path" HOME="$work/$1-home" \
-      bash "$repo_root/scripts/cr/ledger-append.sh" avail --branch feat/x --head "$HEAD40" --model "$role" --responding-model "$model" --status ok >/dev/null ) \
+  ( cd "$target" && unset HIMMEL_REPO && PATH="$saved_path" HOME="$work/$1-home" \
+      bash "$repo_root/scripts/handover/record-review.sh" "$role" feat/x "$HEAD40" "$model" >/dev/null ) \
     || fail "recording the $role answer in $1 failed"
 }
 older() {

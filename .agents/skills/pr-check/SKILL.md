@@ -19,8 +19,8 @@ Run `/pr-check` with no arguments in the repository under review. Follow steps 4
 
 5. **Record.** When both answered `none` on the same HEAD, run both lines in the reviewed worktree, with the full SHA and the exact model id that answered. The merge check of a project that installed Himmel reads them. Never record an answer nobody gave.
 
-   `bash "$HIMMEL_REPO/scripts/cr/ledger-append.sh" avail --branch <branch> --head <sha> --model reader --responding-model <reader model> --status ok`
+   `bash "$HIMMEL_REPO/scripts/handover/record-review.sh" reader <branch> <sha> <reader model>`
 
-   `bash "$HIMMEL_REPO/scripts/cr/ledger-append.sh" avail --branch <branch> --head <sha> --model judge --responding-model <judge model> --status ok`
+   `bash "$HIMMEL_REPO/scripts/handover/record-review.sh" judge <branch> <sha> <judge model>`
 
 6. **Report.** Give the repository, branch, reviewed SHA, both models and their answers. A missing answer leaves the review incomplete.
