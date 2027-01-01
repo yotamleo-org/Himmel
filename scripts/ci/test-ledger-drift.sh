@@ -455,7 +455,7 @@ cat >"$RN/ghbin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ "$2" = list ]; then
   while [ $# -gt 1 ] && [ "$1" != --jq ]; do [ "$1" != --limit ] || limit=$2; shift; done
-  printf '%s' '[{"databaseId":222,"event":"pull_request"},{"databaseId":111,"event":"push"},{"databaseId":333,"event":"push"}]' | jq ".[:$limit]" | jq -r "$2"
+  printf '%s' '[{"databaseId":222,"event":"pull_request","headBranch":"main"},{"databaseId":444,"event":"workflow_dispatch","headBranch":"fix/x"},{"databaseId":111,"event":"merge_group","headBranch":"gh-readonly-queue/main/pr-1-a"},{"databaseId":333,"event":"push","headBranch":"main"}]' | jq ".[:$limit]" | jq -r "$2"
   exit
 fi
 id=${2#*/actions/runs/}
@@ -508,7 +508,7 @@ cat >"$RN/ghbin/gh" <<'STUB'
 case "$*" in
   "run list "*)
     while [ "$1" != --jq ]; do shift; done
-    echo '[{"databaseId":111,"event":"push"}]' | jq -r "$2" ;;
+    echo '[{"databaseId":111,"event":"push","headBranch":"main"}]' | jq -r "$2" ;;
   "api repos/$GH_WANT_REPO/actions/runs/111/jobs?per_page=30 --paginate --jq "*)
     jq -r --arg only "$GH_ONLY" "{jobs: [.jobs[] | select(.name | startswith(\$only))]} | $5" <<'JOBS'
 {"jobs":[

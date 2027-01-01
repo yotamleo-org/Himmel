@@ -184,6 +184,25 @@ if step and "        if: ${{ !cancelled() && github.event_name != 'merge_group' 
 else:
     bad("C9 commit-lint runs in a merge queue, where no author is named")
 
+# A check that the queue leaves out needs its line and its reason on the page.
+page = read(os.path.join(workflows, "../../docs/internals/ci-merge-flow.md")) or ""
+table = page.partition("### Where each check runs in the queue\n")[2].partition("\n## ")[0]
+lines = [l for l in table.splitlines() if l.startswith("| `")]
+there = []
+for f in sorted(os.listdir(workflows)):
+    head, _, jobs = (read(os.path.join(workflows, f)) or "").partition("\njobs:\n")
+    if re.search(r"^  (pull_request|pull_request_review|push):", head, re.M):
+        there += ["`%s` %s" % (f, j) for j in re.findall(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", jobs, re.M)]
+named = []
+for l in lines:
+    first, where = [c.strip() for c in l.strip("|").split("|")][:2]
+    f, _, jobs = first.partition(" ")
+    named += ["%s %s" % (f, j) for j in jobs.split(", ")] if len(where) > 10 else []
+if there and sorted(there) == sorted(named):
+    ok("C10 the page says for each job of a pull request or of main where the queue runs it, or why not")
+else:
+    bad("C10 docs/internals/ci-merge-flow.md: not named %s; named but gone or twice %s" % (sorted(set(there) - set(named)), sorted(set(n for n in named if n not in there or named.count(n) > 1))))
+
 sys.exit(1 if fails else 0)
 PY
 rc=$?

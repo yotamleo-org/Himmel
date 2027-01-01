@@ -26,11 +26,39 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 `merge_group` is the event GitHub sends for an entry of a merge queue. Without a queue it never comes, so these parts do nothing today:
 
 - `ci.yml` runs in full for the entry. Its last job `tests` passes on the verdict of `ci-gate`, and the three scans and `lint` report under their own names.
-- That run leaves the commit titles out: the event names no author, so a change without a ticket from dependabot or from outside would fail and hold up everybody behind it.
+- That run leaves the titles out. `lint` of `pr.yml` checks the title before, by the account that opened the pull request: dependabot needs no ticket, another robot or an outside contributor needs the shape only. A commit's author name plays no part. After a title was changed, start that job again.
+- `queue-touched.yml` runs the checks that only some files need, when the entry touches them. `scripts/ci/touched.sh` reads the files of the first three from their own workflows.
 - `codeowner-review-gate.yml` and `lockfile-release-age.yml` start with their job skipped, which counts as passed: the pull request already passed both.
 - `pr.yml` must not get the event: it compares the two parents of a pull request's merge commit.
 
 A new required check needs the event too. One that never reports fails every merge of the queue.
+
+GitHub lets an entry read only the saved ShellCheck results of main, never those of another entry. `lint-results.yml` renews them after each merge, without a full run.
+
+### Where each check runs in the queue
+
+`test-ci-gate.sh` (C10) compares this table with the workflows.
+
+| Today | In the queue |
+|---|---|
+| `pr.yml` secret-scan, leak-classes, security-scan | `ci.yml`, jobs of the same names, over the whole tree |
+| `pr.yml` lint | `ci.yml` lint over the whole tree. Not again: the lints that compare one change's lines with what was there before, and the title. They depend on the change alone, and it already passed them |
+| `pr.yml` pick, part, tests | `ci.yml`, all tests instead of the picked ones. Not there: the long tests of `full-run-leaves-out.txt`, which run once a day |
+| `pr.yml` go | `queue-touched.yml` core and controlplane |
+| `pr.yml` arch-package, program, model-run, models | `queue-touched.yml` arch-package, program, models |
+| `core.yml` plan, race, test, build | `queue-touched.yml` core |
+| `controlplane.yml` controlplane-test | `queue-touched.yml` controlplane |
+| `config-ui-e2e.yml` e2e | `queue-touched.yml` config-ui-e2e |
+| `codeowner-review-gate.yml` gate | Skipped, counts as passed: a review belongs to the pull request |
+| `lockfile-release-age.yml` lockfile-release-age | Skipped, counts as passed: it reads only the packages the change itself adds |
+| `socket-scan.yml` scan | Not run: it reads only the packages the change itself adds, and every scan costs quota |
+| `test-record.yml` record, missing | Not run: a pull request runs them only to try the nightly recording after an edit to it |
+| `main-tree-checks.yml` tree-checks | `ci.yml`: its tests are part of the full run |
+| `main-full.yml` count | Not run: it only starts `ci.yml` |
+| `lint-results.yml` refill | Not run: it renews what the queue reads, on main |
+| `ci-image.yml` build, digest-bump | Not run: they publish the image from main |
+| `core-release.yml` build, release | Not run: a tag starts them |
+| `release.yml` tarball | Not run: a tag starts it |
 
 ## CI on main, and why PRs never update-branch
 
