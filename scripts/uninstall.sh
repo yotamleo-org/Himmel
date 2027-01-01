@@ -597,6 +597,7 @@ suspicious_rm_path() {
   protected_path "$1" && return 0
   case "$1" in
     ""|"/"|"$HOME"|"$HOME/") return 0 ;;
+    [A-Za-z]:|[A-Za-z]:/|[A-Za-z]:\\) return 0 ;;
   esac
   if [ -d "$1" ]; then
     _resolved=$(cd -- "$1" 2>/dev/null && pwd -P) || _resolved=""
