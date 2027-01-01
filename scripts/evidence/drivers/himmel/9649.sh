@@ -14,7 +14,7 @@ mkdir -p "$w/bucket" "$w/bucket2" || fail "fixture folders"
 eval "$(sed -n '/^compress_direction() {/,/^}/p' scripts/handover/chief/chief.sh)" || fail "compress_direction not found"
 word="$(printf 'ruling text %.0s' $(seq 1 50))"
 rulings() { local i; for i in $(seq "$1" "$2"); do printf 'OPERATOR 11-05 AB (BINDING, carry to every successor; decision %d): %s\n\n' "$((900 + i))" "$word"; done; }
-index_bytes() { LC_ALL=C awk '/^OPERATOR / { n += length($0) + 1 } END { print n + 0 }'; }
+index_bytes() ( export LC_ALL=C; awk '/^OPERATOR / { n += length($0) + 1 } END { print n + 0 }' )
 
 one="$(rulings 1 30 | compress_direction "$w/bucket" 2026-12-16 2>"$w/e1")" || fail "the first succession failed"
 b1="$(printf '%s\n' "$one" | index_bytes)"

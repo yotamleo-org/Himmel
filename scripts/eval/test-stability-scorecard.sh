@@ -67,6 +67,46 @@ check "jira list at the 500-row cap exits 1" "$rc" 1
 check "jira list at the cap reads unknown" "$(sed -n 7p "$td/s.tsv" | cut -f9)" unknown
 [ ! -d "$td/s.tsv.lock" ] && ok "no lock left behind" || bad "no lock left behind"
 
+mkdir "$td/race.tsv.lock"
+printf '%s\n' first > "$td/race.tsv.lock/owner"
+export RACE_SCORE_LOCK="$td/race.tsv.lock"
+(
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_SCORE_LOCK" ]; then return 0; fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    SCORECARD_TSV="$td/race.tsv" bash "$tool" run --date 2026-10-25
+) > "$td/race.log" 2>&1
+check "race: a false mkdir success does not start the second writer" "$?" 1
+[ ! -e "$td/race.tsv" ] && ok "race: no scorecard was written" || bad "race: no scorecard was written"
+check "race: the second writer leaves the first claim" "$(cat "$td/race.tsv.lock/owner")" first
+
+mkdir "$td/release.tsv.lock"
+printf '%s\n' first > "$td/release.tsv.lock/owner"
+RACE_SCORE_LOCK="$td/release.tsv.lock"
+(
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_SCORE_LOCK" ]; then echo try >> "$1.tries"; fi
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_SCORE_LOCK" ] && [ -f "$1/owner" ]; then
+            rm "$1/owner" && rmdir "$1"
+            return
+        fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    SCORECARD_TSV="$td/release.tsv" bash "$tool" run --date 2026-10-25
+) > "$td/race-release.log" 2>&1
+check "race: the waiter succeeds if the holder releases after mkdir" "$?" 0
+check "race: the waiter takes the lock on a second try" "$(grep -c try "$RACE_SCORE_LOCK.tries")" 2
+[ -s "$td/release.tsv" ] && ok "race: the waiter writes its scorecard after release" || bad "race: the waiter writes its scorecard after release"
+
 printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse --git-common-dir >/dev/null 2>&1 || exit 7' 'echo "'"${KP}"'-9 z"' >"$td/jgit.sh"
 mkdir "$td/nogit"
 (cd "$td/nogit" && SCORECARD_JIRA_CMD="bash $td/jgit.sh" SCORECARD_TSV="$td/cwd.tsv" bash "$tool" run --date 2026-10-25 >/dev/null 2>&1); rc=$?
