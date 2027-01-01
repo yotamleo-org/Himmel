@@ -293,7 +293,7 @@ scripts/eval/bug-origin/test-bug-origin-report.sh	pr	trust-path
 scripts/eval/cr-ledger/test-cr-ledger.sh	pr	static-gate
 scripts/eval/friction/test-friction.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/guard-corpus/test-guard-corpus.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/eval/judge-accuracy/test-judge-accuracy.sh	local	behaviour suite, new
+scripts/eval/judge-accuracy/test-judge-accuracy.sh	pr	trust-path
 scripts/eval/judge-accuracy/test-judge-accuracy-cadence.sh	local	behaviour suite, new
 scripts/eval/lane-quality/test-lane-quality.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	local	behaviour suite, new, no audit-window history

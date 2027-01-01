@@ -52,6 +52,7 @@ check scripts/lib/test-pair-scope.sh false false
 check scripts/cr/test-critic-pair.sh false false
 check scripts/handover/done-check.sh false true
 check scripts/handover/chief-kit/station-sync.sh false true
+check scripts/handover/station-sync.sh false true
 check scripts/handover/chief-kit/owed-events.py false true
 check scripts/handover/chief-kit/append-results.sh false true
 check scripts/eval/conflicts/conflicts.py false true
