@@ -155,3 +155,20 @@ process.stdout.write(before + " " + h.verifyProjectHookIntegrity(path.join(dir, 
 		})
 	}
 }
+
+// A refusal over guard data lasts only as long as the data differs.
+func TestGuardDataPutRightIsReadAgain(t *testing.T) {
+	dir, records, files := twoChecks(t)
+	s, err := OpenSessionRecord(records, dir, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dir, sharedData), "[]\n")
+	if _, err := s.VerifyCheck(filepath.Join(dir, firstCheck)); err == nil {
+		t.Fatal("changed guard data passed")
+	}
+	put(t, filepath.Join(dir, sharedData), files[sharedData])
+	if _, err := s.VerifyCheck(filepath.Join(dir, secondCheck)); err != nil {
+		t.Errorf("guard data put right: %v", err)
+	}
+}
