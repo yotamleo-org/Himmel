@@ -59,6 +59,23 @@ test("Configuration shows the assigned agent, route defaults and profile permiss
   expect(await page.locator("body").textContent()).not.toContain(canary);
 });
 
+test("an opened section of Agent setup stays open when the inventory arrives and the page is drawn again", async ({ page }) => {
+  h = await boot();
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/feed", async (route) => { await held; await route.continue(); });
+  await page.goto(h.url);
+  await openPage(page, "agentsetup");
+  await page.locator("summary", { hasText: "Role routes" }).click();
+  const routes = page.getByRole("table", { name: "Role routes" });
+  await expect(routes).toBeVisible();
+  const before = await routes.elementHandle();
+  release();
+  await expect.poll(() => before!.evaluate((e) => e.isConnected)).toBe(false);
+  await expect(routes).toBeVisible();
+  await expect(page.getByRole("table", { name: "Profile permissions" })).toBeHidden();
+});
+
 test("1. Inventory renders as bundles in table order", async ({ page }) => {
   await open(page);
   expect(await titles(page, "inventory")).toEqual(ALL);
