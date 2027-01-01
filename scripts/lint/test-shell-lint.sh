@@ -573,7 +573,7 @@ g=$(LC_ALL=C grep "a>b" "$1")
 h="$(LC_ALL=C grep "$(sed -n 1p "$1" 2>/dev/null)" "$2")"
 printf '%s\n' "$a$b$c$d$e$f$g$h" # not g=$(LC_ALL=C ls 2>&1)
 printf '%s\n' "\$(LC_ALL=C ls 2>&1)"
-i=$(LC_ALL=C grep "a\">b" "$1")
+i=$(LC_ALL=C grep "a\">b" "$1");# not i=$(LC_ALL=C ls 2>&1)
 cat <<'SHOWN'
 g=$(LC_ALL=C ls 2>&1)
 SHOWN
