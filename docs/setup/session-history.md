@@ -22,7 +22,7 @@ never deletes, moves or changes a transcript, and it makes no network call.
   higher. If you delete the line, the next update writes 180 again.
 - **The check.** `/himmel-doctor` (C154) warns when the number in force is missing
   or below 180, for your main Claude folder and for the extra ones the launchers
-  make (`~/.claude-graphify`, `~/.claude-deepseek`, `~/.claude-openrouter`). The
+  make (`~/.claude-deepseek`, `~/.claude-openrouter`). The
   extra ones take the number of your main folder over each time they are seeded.
 - **Uninstall** leaves the number in place and says so: without it, Claude Code
   would delete everything older than 30 days at the next session start.

@@ -1,28 +1,7 @@
 #!/usr/bin/env bash
 # orphan-loops.sh — read-only inventory of long-lived shell-tool wrappers
 # joined to the owning claude session.
-#
-# Claude Code runs every Bash-tool call as `<shell> -c source
-# ~/.claude/shell-snapshots/snapshot-<shell>-….sh … && eval '<command>'`.
-# TaskStop on an agent does NOT reap the background shell that agent spawned
-# (fleet halt 2026-09-07: a poll loop outlived its wrapped worker by 2h10m), and a
-# chief cannot kill it, so the only defence is to SEE it at the next tick
-# instead of at reboot time. Default output is one line, `orphans=<summary>`:
-#   orphans=none                         no wrapper older than the floor
-#   orphans=<owner>:<count>/<oldest>m,…  wrappers per owning session name
-#   orphans=?                            the process table could not be read
-# <owner> is the live claude session up the wrapper's ppid chain: its -n name,
-# else its session record's `.name` (a T3 thread's title), else `pid<N>`. It is
-# `orphan` only when the chain never reaches a live claude session (reparented to
-# init/systemd). The age floor is 30 minutes: a live tool call is normal, so
-# only a wrapper older than TICK_ORPHAN_MIN (or --min) counts.
-#
-# --list prints one `pid=<pid> owner=<name> age=<n>m[ session=<pid>]` row per wrapper
-# instead of the summary, so the chief has a pid to hand to the worker.
-#
-# READ-ONLY: this script never signals a process. Bash 3.2-compatible.
-# PLATFORM GUARD: Linux-only (procps ps, /proc), like
-# the rest of the chief kit.
+# PLATFORM GUARD: Linux-only (procps ps, /proc).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,7 +23,19 @@ while [ "$#" -gt 0 ]; do
         --min)
             [ "$#" -ge 2 ] || { usage >&2; exit 2; }
             min="$2"; shift 2 ;;
-        -h|--help) usage; exit 0 ;;
+        -h|--help)
+            usage
+            cat <<'HELP'
+
+Counts the shell commands of Claude sessions that run longer than --min. It ends nothing.
+  orphans=none
+  orphans=<owner>:<count>/<oldest>m,...   the owner is a session; `orphan` when its session is gone
+  orphans=?                               the processes cannot be read
+--list prints pid, owner and age of each instead.
+
+exit: 0 for every answer; 2 usage
+HELP
+            exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
 done

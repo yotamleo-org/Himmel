@@ -1,36 +1,5 @@
 #!/usr/bin/env bash
-# test-restart-bridge.sh. Hermetic V6 coverage for restart-bridge.sh.
-# Never starts a real bridge, never touches the
-# operator's ~/.claude/handover/bridge or ~/.claude/channels/telegram, a
-# fake `bun` on PATH plus a sandboxed HOME/BRIDGE_ROOT/BRIDGE_LOCK_DIR AND a
-# sandboxed --repo root stand in for everything real. Cases that genuinely
-# cannot run on this host (no `flock`) SKIP, printing why, rather than faking
-# a pass.
-#
-# Three things here exist because this suite was once proven to SIGKILL
-# the operator's live production bridge while reporting "17 passed, 0 failed":
-#   * its own fixture repo root ($WORK/repo), the launcher scopes kills to the
-#     launching instance's $repo/scripts/telegram, so sharing the real checkout
-#     made the fixture's bridge dir identical to production's;
-#   * a foreign-bridge case (a decoy `bun supervisor.ts` running from ANOTHER
-#     bridge dir must survive our `stop`), with a red-control.sh mutation
-#     control proving that case is non-vacuous;
-#   * cases for the HIMMEL_TEST_FIXTURE=1 refusals (rc=3): no BRIDGE_ROOT, and
-#     --repo pointing at the launcher's own checkout.
-# CR rounds added the rest, and the last three are a matched set, they pin the
-# two identity sources against each other, which is where every earlier round
-# of this ticket went wrong by fixing one and breaking the other:
-#   * FOREIGN (different root AND checkout): survives start and stop, and the
-#     launcher WARNS rather than passing over it silently;
-#   * SHARED ROOT (our ledger, foreign cwd, entry written after the process
-#     started): IS swept, otherwise a worktree and the primary checkout both
-#     poll one token;
-#   * RECYCLED PID (our ledger, foreign cwd, process started AFTER the ledger
-#     was written): is NOT swept.
-# Staleness, not cwd, is what separates the last two, each has its own RED
-# control mutating the freshness comparison in the opposite direction.
-#
-# Usage: bash scripts/telegram/test-restart-bridge.sh
+# test-restart-bridge.sh — hermetic tests for restart-bridge.sh.
 set -uo pipefail
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/restart-bridge-test.XXXXXX") || exit 1

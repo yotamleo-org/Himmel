@@ -262,7 +262,7 @@ chmod +x "$qbin/bun"
 qhome="$work/qhome"; mkdir -p "$qhome"
 set +e
 out=$(PATH="$qbin:$work/bin:$qmd_free_path" HOME="$qhome" bash "$adopt" \
-      --profile all --scope user --target "$work/ign-q" --luna-target "$work/qvault" --with-graphify --with-qmd --with-jira --dry-run 2>&1); rc=$?
+      --profile all --scope user --target "$work/ign-q" --luna-target "$work/qvault" --with-qmd --with-jira --dry-run 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "dry-run adopt exited rc=$rc (expected 0)"
 grepq "$out" 'DRY:.*fix-qmd-stub'    || fail "dry-run missing fix-qmd-stub DRY line"
@@ -272,11 +272,8 @@ grepq "$out" 'DRY: qmd_register_collection .* himmel$' || fail "dry-run missing 
 grepq "$out" 'DRY: qmd_register_collection .* luna$'   || fail "dry-run missing luna register DRY line"
 grepq "$out" 'DRY: mkdir -p .*/qvault/handovers$' || fail "dry-run missing HANDOVER_DIR mkdir DRY line"
 grepq "$out" 'DRY: wire env.HANDOVER_DIR' || fail "dry-run missing HANDOVER_DIR wire DRY line"
-grepq "$out" 'Wiring graphify (opt-in' || fail "dry-run --with-graphify missing the graphify wiring banner"
-grepq "$out" 'DRY: graphify_install'   || fail "dry-run --with-graphify missing graphify_install DRY line"
-grepq "$out" 'DRY: register graphify MCP on demand' || fail "dry-run --with-graphify missing the graphify MCP registration DRY line"
 grepq "$out" 'DRY:.*(cd scripts/jira && bun install && bun run build)' || fail "dry-run missing build_jira_cli DRY line"
-echo "ok: dry-run emits all qmd step DRY lines (core G1/G3/G4 + luna G5) + build_jira_cli + graphify opt-in DRY"
+echo "ok: dry-run emits all qmd step DRY lines (core G1/G3/G4 + luna G5) + build_jira_cli"
 
 fbin="$work/fbin"; mkdir -p "$fbin"
 cat > "$fbin/bun" <<'STUB'
@@ -290,13 +287,6 @@ cat > "$fbin/git" <<'STUB'
 exit 0
 STUB
 chmod +x "$fbin/git"
-cat > "$fbin/uv" <<STUB
-#!/usr/bin/env bash
-echo "UV \$*" >> "$work/uv-calls-11"
-exit 0
-STUB
-chmod +x "$fbin/uv"
-: > "$work/uv-calls-11"
 fhome="$work/fhome"; mkdir -p "$fhome"
 set +e
 out=$(PATH="$fbin:$work/bin:$qmd_free_path" HOME="$fhome" bash "$adopt" \
@@ -306,10 +296,3 @@ set -e
 grepq "$out" 'Installing qmd fork' || fail "qmd_install not invoked (call order)"
 grepq "$out" -E 'WARNING.*qmd install failed' || fail "missing qmd install WARNING (WARN-not-fail)"
 echo "ok: qmd install failure WARNs and adopt continues (WARN-not-fail, rc=0)"
-if grepq "$out" 'Wiring graphify'; then
-  fail "default core adopt (no --with-graphify) ran the graphify wiring (opt-in regression)"
-fi
-if grep -q 'tool install' "$work/uv-calls-11"; then
-  fail "default core adopt (no --with-graphify) invoked uv tool install (opt-in regression)"
-fi
-echo "ok: graphify stays un-wired on a default core adopt (opt-in only, zero uv installs)"

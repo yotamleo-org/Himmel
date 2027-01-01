@@ -1,115 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # uninstall.sh — offboard the himmel operator surface.
-# Symmetric teardown of what setup.sh + install-plugins.sh onboard:
-#
-#   [1/8] stop the telegram bun bridge      (bun supervisor.ts --kill)
-#   [2/8] remove telegram pairing + bridge state
-#         (channel dir incl. access.json + bot-token .env; bridge root)
-#   [3/8] remove HIMMEL-Resume-* scheduled jobs
-#   [4/8] uninstall installed Claude plugins at their own scope
-#         (machine-setup/uninstall-plugins.sh --plugins-only; the install
-#         profile supplies only the fallback scope)
-#   [5/8] uninstall git hooks (pre-commit/pre-push/commit-msg)
-#   [6/8] unwire user + current-project settings.json (statusLine, env.HIMMEL_REPO,
-#         env.LUNA_VAULT_PATH, env.HANDOVER_DIR, the UNIVERSAL hooks — what
-#         setup.sh/adopt wired; himmel's own project settings are kept)
-#   [7/8] remove Claude marketplaces (only when no installed plugins remain)
-#   [8/8] remove the himmelctl cache + state dir ~/.claude/himmel
-#          (install-profile.json, state.json)
-#
-# Two removal choices, never conflated:
-#   default          himmel's OWN code — plugins, git hooks, settings.json
-#                    wiring, scheduled jobs, marketplaces, the himmelctl cache.
-#                    Operator STATE (telegram pairing + bridge state) is KEPT.
-#   --purge-state    additionally removes that operator state.
-# Every surface either choice touches is listed in the path manifest
-# scripts/install/uninstall-manifest.tsv, which THIS script reads (targets,
-# code-vs-state class, printed footprint) — see HIMMEL_UNINSTALL_MANIFEST.
-#
-# Removes ONLY (the fixed target set, no discovery/globbing):
-#   $HOME/.claude/channels/telegram (or $TELEGRAM_CHANNEL_DIR)   [state]
-#   $HOME/.claude/handover/bridge   (or $BRIDGE_ROOT)            [state]
-#   $HOME/.claude/himmel            (or $HIMMELCTL_CACHE_DIR)
-# An override pointing INSIDE a protected location (e.g. $HOME/.ssh,
-# $HOME/Documents) is refused unless it names exactly one of these three.
-#
-# Destructive. Fail-closed: without --yes an interactive run prompts; a
-# non-interactive run aborts (rc=2). --dry-run prints every action without
-# executing anything. A WET run (no --dry-run) additionally refuses to run
-# at all against what looks like a live operator $HOME unless
-# HIMMEL_UNINSTALL_REAL_HOME=1 is set (rc=3) — see Env below (
-# after the 2026-09-03 incident where a mutation-test run swept the
-# operator's real ~/.claude, ~/.ssh, ~/.gitconfig, ~/.codex, ~/.local).
-#
-# Usage:
-#   bash scripts/uninstall.sh [--dry-run] [--yes [--ask-search-tool]]
-#        [--purge-state] [--keep-backups] [--skip-plugins] [--skip-tasks]
-#        [--skip-hooks] [--skip-settings]
-#
-# Provenance ledger: when scripts/lib/provenance.sh recorded
-# what install/adopt actually wrote (docs/internals/install-provenance.md),
-# [4/8], [6/8] and [7/8] use it to tell a pre-existing plugin/marketplace/
-# statusLine/env.HANDOVER_DIR/hud-config/adopter-script from one himmel itself
-# put there — the former is kept or restored from its recorded backup, never
-# blindly removed. With no readable ledger for this $HOME those six rows are
-# kept with a hand command instead (the conservative pre-S6 behaviour).
-#
-# Flags:
-#   --dry-run              Print actions instead of running them.
-#   --yes                  Skip the confirmation prompt. --ask-search-tool: still ask about the qmd search tool.
-#   --purge-state          ALSO remove operator state: the telegram channel dir
-#                          (bot token + access.json) and the bridge state.
-#                          Without it that state is kept (the conservative
-#                          default); the bridge process is stopped either way.
-#                          Also removes the provenance ledger + its backups,
-#                          last.
-#   --keep-backups         Keep provenance-backups/ after a clean, ledger-
-#                          driven run instead of pruning it (backups are kept
-#                          on a halt regardless). Under --purge-state, retains
-#                          the ledger AND provenance-backups/ together into a
-#                          never-auto-deleted retained-<UTC stamp>/ directory
-#                          beside them, instead of deleting either.
-#   --keep-telegram-state  Accepted for compatibility; state is already kept by
-#                          default. Contradicts --purge-state (rc=2).
-#   --skip-plugins         Keep Claude plugins + marketplaces installed.
-#   --skip-tasks           Keep HIMMEL-Resume-* scheduled jobs (at / cron).
-#   --skip-hooks           Keep the repo's pre-commit git hooks.
-#   --skip-settings        Keep user- and current-project settings.json wiring
-#                          (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
-#   --source-only          Test seam: define the functions, then
-#                          stop before any action — `. uninstall.sh --source-only`.
-#
-# Env overrides (tests):
-#   HIMMEL_UNINSTALL_MANIFEST — default scripts/install/uninstall-manifest.tsv
-#                          (next to this script); the fixture-manifest seam.
-#   TELEGRAM_CHANNEL_DIR — default $HOME/.claude/channels/telegram
-#   BRIDGE_ROOT          — default $HOME/.claude/handover/bridge
-#                          (same var the bridge's bus.ts honors)
-#   HIMMEL_USER_SETTINGS — default $HOME/.claude/settings.json (the [6/8] target)
-#   HIMMELCTL_CACHE_DIR  — default $HOME/.claude/himmel (the [8/8] target;
-#                          same var himmelctl itself honors)
-#   HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
-#                          default is this script's repo), and also for
-#                          HOOKS_REPO_ROOT below (the [5/8] git-hooks target)
-#                          when set — same fixture-repo seam. When unset,
-#                          HOOKS_REPO_ROOT instead defaults to $PWD
-#                          — a REAL project-scope run never
-#                          sets this var, so [5/8] targets $PWD — the
-#                          repo adopt.sh actually installed hooks into, not
-#                          necessarily the checkout providing this script.
-#   HIMMEL_UNINSTALL_REAL_HOME — must be "1" for a WET (non-dry-run) run to
-#                          proceed when $HOME carries a live-operator marker
-#                          set by the operator's own shell, or
-#                          by the wizard's confirmed teardown spawn
-#                          (scripts/himmelctl/bin.js), or by the VM harness.
-#
-# Exit codes: 0 = done (absent items are notes); 2 = aborted
-# (no confirmation), bad flag, or INCOMPLETE — a step that had to run could
-# not, e.g. its tool was unresolvable, or a removal was refused/
-# failed, which halts later steps (another project's file still to restore does not); 3 = a wet run was refused
-# because $HOME looks like a live operator profile.
-# "Uninstall complete." is printed only on 0.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
 
@@ -146,7 +37,140 @@ while [ $# -gt 0 ]; do
     --skip-settings)       SKIP_SETTINGS=1 ;;
     --source-only)         SOURCE_ONLY=1 ;;
     -h|--help)
-      sed -n '2,/^set -u/p' "$0" | sed '/^# shellcheck /d' | sed 's/^# \{0,1\}//' | sed '$d'
+      cat <<'EOF'
+uninstall.sh — offboard the himmel operator surface.
+Symmetric teardown of what setup.sh + install-plugins.sh onboard:
+
+  [1/8] stop the telegram bun bridge      (bun supervisor.ts --kill)
+  [2/8] remove telegram pairing + bridge state
+        (channel dir incl. access.json + bot-token .env; bridge root)
+  [3/8] remove HIMMEL-Resume-* scheduled jobs
+  [4/8] uninstall installed Claude plugins at their own scope
+        (machine-setup/uninstall-plugins.sh --plugins-only; the install
+        profile supplies only the fallback scope)
+  [5/8] uninstall git hooks (pre-commit/pre-push/commit-msg)
+  [6/8] unwire user + current-project settings.json (statusLine, env.HIMMEL_REPO,
+        env.LUNA_VAULT_PATH, env.HANDOVER_DIR, the UNIVERSAL hooks — what
+        setup.sh/adopt wired; himmel's own project settings are kept)
+  [7/8] remove Claude marketplaces (only when no installed plugins remain)
+  [8/8] remove the himmelctl cache + state dir ~/.claude/himmel
+         (install-profile.json, state.json), the observability registry
+         (~/.himmel/observability.json), himmel shims/caches/leftovers,
+         and with --purge-state Himmel's configuration files
+         (~/.himmel/himmel.conf, himmel.conf.local, config.json), a
+         himmel-matching qmd boot unit, the qmd fork (if confirmed),
+         provenance ledger/backups, and standalone uninstaller
+
+Two removal choices, never conflated:
+  default          himmel's OWN code — plugins, git hooks, settings.json
+                   wiring, scheduled jobs, marketplaces, the himmelctl cache,
+                   the observability registry, shims, and caches/leftovers.
+                   Operator STATE (telegram pairing, bridge state, Himmel's
+                   configuration files, himmel-matching qmd boot unit, qmd
+                   fork, provenance ledger) is KEPT.
+  --purge-state    additionally removes that operator state.
+Every surface either choice touches is listed in the path manifest
+scripts/install/uninstall-manifest.tsv, which THIS script reads (targets,
+code-vs-state class, printed footprint) — see HIMMEL_UNINSTALL_MANIFEST.
+
+Removes ONLY the fixed target set listed in scripts/install/uninstall-manifest.tsv
+(no arbitrary discovery/globbing), including:
+  $HOME/.claude/channels/telegram  (or $TELEGRAM_CHANNEL_DIR)        [state]
+  $HOME/.claude/handover/bridge    (or $BRIDGE_ROOT)                 [state]
+  $HOME/.claude/himmel             (or $HIMMELCTL_CACHE_DIR)         [code]
+  $HOME/.himmel/observability.json (or $HIMMEL_OBSERVABILITY_CONFIG) [code]
+  $HOME/.himmel/{himmel.conf,himmel.conf.local,config.json}          [state]
+  plus the other manifest-listed cadence dirs, shims, caches, leftovers,
+  himmel-matching qmd boot unit, qmd fork (if confirmed), provenance
+  ledger/backups, and standalone uninstaller.
+An override pointing INSIDE a protected location (e.g. $HOME/.ssh,
+$HOME/Documents) is refused unless it names one of the manifest's allowed
+target paths under $HOME.
+
+Destructive. Fail-closed: without --yes an interactive run prompts; a
+non-interactive run aborts (rc=2). --dry-run prints every action without
+executing anything. A WET run (no --dry-run) additionally refuses to run
+at all against what looks like a live operator $HOME unless
+HIMMEL_UNINSTALL_REAL_HOME=1 is set (rc=3) — see Env below (
+after the 2026-09-03 incident where a mutation-test run swept the
+operator's real ~/.claude, ~/.ssh, ~/.gitconfig, ~/.codex, ~/.local).
+
+Usage:
+  bash scripts/uninstall.sh [--dry-run] [--yes [--ask-search-tool]]
+       [--purge-state] [--keep-backups] [--skip-plugins] [--skip-tasks]
+       [--skip-hooks] [--skip-settings]
+
+Provenance ledger: when scripts/lib/provenance.sh recorded
+what install/adopt actually wrote (docs/internals/install-provenance.md),
+[4/8], [6/8] and [7/8] use it to tell a pre-existing plugin/marketplace/
+statusLine/env.HANDOVER_DIR/hud-config/adopter-script from one himmel itself
+put there — the former is kept or restored from its recorded backup, never
+blindly removed. With no readable ledger for this $HOME those six rows are
+kept with a hand command instead (the conservative pre-S6 behaviour).
+
+Flags:
+  --dry-run              Print actions instead of running them.
+  --yes                  Skip the confirmation prompt. --ask-search-tool: still ask about the qmd search tool.
+  --purge-state          ALSO remove operator state: the telegram channel dir
+                         (bot token + access.json), the bridge state, Himmel's
+                         configuration files ($HOME/.himmel/himmel.conf,
+                         himmel.conf.local, config.json), a qmd boot unit that
+                         matches himmel's template (only the ExecStart path to
+                         ensure-qmd-daemon.sh may vary; any other unit is kept),
+                         the qmd fork (if confirmed), the standalone
+                         uninstaller, and the provenance ledger + its backups,
+                         last. Without it that state is kept (the conservative
+                         default); the bridge process is stopped either way.
+  --keep-backups         Keep provenance-backups/ after a clean, ledger-
+                         driven run instead of pruning it (backups are kept
+                         on a halt regardless). Under --purge-state, retains
+                         the ledger AND provenance-backups/ together into a
+                         retained-<UTC stamp>/ directory beside them, instead
+                         of deleting either. That directory is never cleaned up
+                         by itself.
+  --keep-telegram-state  Accepted for compatibility; state is already kept by
+                         default. Contradicts --purge-state (rc=2).
+  --skip-plugins         Keep Claude plugins + marketplaces installed.
+  --skip-tasks           Keep HIMMEL-Resume-* scheduled jobs (at / cron).
+  --skip-hooks           Keep the repo's pre-commit git hooks.
+  --skip-settings        Keep user- and current-project settings.json wiring
+                         (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
+  --source-only          Test seam: define the functions, then
+                         stop before any action — `. uninstall.sh --source-only`.
+
+Env overrides (tests):
+  HIMMEL_UNINSTALL_MANIFEST — default scripts/install/uninstall-manifest.tsv
+                         (next to this script); the fixture-manifest seam.
+  TELEGRAM_CHANNEL_DIR — default $HOME/.claude/channels/telegram
+  BRIDGE_ROOT          — default $HOME/.claude/handover/bridge
+                         (same var the bridge's bus.ts honors)
+  HIMMEL_USER_SETTINGS — default $HOME/.claude/settings.json (the [6/8] target)
+  HIMMELCTL_CACHE_DIR  — default $HOME/.claude/himmel (the [8/8] target;
+                         same var himmelctl itself honors)
+  HIMMEL_OBSERVABILITY_CONFIG — default $HOME/.himmel/observability.json
+                         (the [8/8] observability registry target)
+  HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
+                         default is this script's repo), and also for
+                         HOOKS_REPO_ROOT below (the [5/8] git-hooks target)
+                         when set — same fixture-repo seam. When unset,
+                         HOOKS_REPO_ROOT instead defaults to $PWD
+                         — a REAL project-scope run never
+                         sets this var, so [5/8] targets $PWD — the
+                         repo adopt.sh actually installed hooks into, not
+                         necessarily the checkout providing this script.
+  HIMMEL_UNINSTALL_REAL_HOME — must be "1" for a WET (non-dry-run) run to
+                         proceed when $HOME carries a live-operator marker
+                         set by the operator's own shell, or
+                         by the wizard's confirmed teardown spawn
+                         (scripts/himmelctl/bin.js), or by the VM harness.
+
+Exit codes: 0 = done (absent items are notes); 2 = aborted
+(no confirmation), bad flag, or INCOMPLETE — a step that had to run could
+not, e.g. its tool was unresolvable, or a removal was refused/
+failed, which halts later steps (another project's file still to restore does not); 3 = a wet run was refused
+because $HOME looks like a live operator profile.
+"Uninstall complete." is printed only on 0.
+EOF
       exit 0
       ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;

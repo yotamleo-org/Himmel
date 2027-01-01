@@ -17,10 +17,7 @@ scripts/himmelctl/lib/status-report.js
 scripts/himmelctl/lib/install-engine.js
 scripts/himmelctl/lib/migrate-scopes.js'
 
-REGISTRY_TRANSITIONAL='scripts/handover/chief-kit/headed-arm-worker.sh'
-
 OTHER_STATE_JSON='scripts/codex/companion-liveness.sh
-scripts/config-ui/shift.ts
 scripts/handover/chief-kit/focus-refresh.sh
 scripts/handover/chief-kit/tick.sh
 scripts/himmel-doctor.sh
@@ -32,8 +29,8 @@ scripts/eval/prose-ablation/marks/P2-handover-plugin.tsv
 scripts/handover/artifact-sync.sh
 scripts/handover/auto-commit.sh
 scripts/handover/chief-kit/close-facts.sh
-scripts/handover/chief-kit/fleet-manifest.sh
 scripts/handover/chief/chief.sh
+scripts/handover/fleet-manifest.sh
 scripts/handover/queue-lock.sh
 scripts/handover/register-state.sh
 scripts/handover/resolve-active-item.sh
@@ -62,7 +59,6 @@ in_list() { grep -qxF -- "$1" <<< "$2"; }
 registry_classes_of() {
   local f="$1" n=0
   if is_test_file "$f"; then n=$((n + 1)); fi
-  if in_list "$f" "$REGISTRY_TRANSITIONAL"; then n=$((n + 1)); fi
   if in_list "$f" "$REGISTRY_OTHER_FACT"; then n=$((n + 1)); fi
   echo "$n"
 }
@@ -106,7 +102,7 @@ check_tree() {
 out=$(check_tree "$repo_root") || fail "the tree breaks the single-reader rule: $out"
 ok "state.js alone writes targets and given; every state and registry reader is classed"
 
-for f in $(printf '%s\n%s\n%s\n' "$REGISTRY_TRANSITIONAL" "$REGISTRY_OTHER_FACT" "$OTHER_STATE_JSON"); do
+for f in $(printf '%s\n%s\n' "$REGISTRY_OTHER_FACT" "$OTHER_STATE_JSON"); do
   [ -e "$repo_root/$f" ] || fail "the class list names $f, which does not exist"
 done
 ok "every named file in the class lists exists"

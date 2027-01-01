@@ -1,23 +1,4 @@
 // review-panel.ts — reads /pr-check review output out of tool-call text.
-//
-// Pure readers, all tolerant (no match gives null or [], never a throw):
-//   parsePanelReport(text) — the critic panel's merged report, as printed by
-//     scripts/cr/critic-panel.sh ("# Critic Panel Review (r/t critics responded)"
-//     then "## Critical Issues (N found)" / "## Important Issues" / "## Suggestions"
-//     sections of "- [<id>]: <text> [<file>:<line>]" bullets), plus the
-//     "pr-check: round R of M on <branch>" line panel-first-pass prints before it.
-//   extractVerdicts(text) — the write-verdicts grammar
-//     ("VERDICT [<id>] = agreed|disproved|conflict|unaddressed" or
-//     "VERDICT [<id>] = deferred -> <TICKET>").
-//   extractLedgerVerdicts(command) — the CR ledger's "ledger-append.sh finding"
-//     rows and "ledger-append.sh amend --set verdict=..." amends.
-//   commandVerdicts(command, readFile) — what one shell command records: a
-//     write-verdicts.sh run (its --from-file resolved by readFile) plus any
-//     ledger rows. Text that only quotes a verdict line records nothing.
-//
-// The state shape is the contract agreed with the AG-UI page (worker N1346):
-// { review: { pr?, head?, round?, maxRounds?, findings: [{ id, severity, title,
-// file?, line?, verdict?, ticket? }] } }. An absent verdict means open.
 
 export type Severity = "crit" | "major" | "imp" | "minor" | "sug";
 export type Verdict = "agreed" | "disproved" | "conflict" | "unaddressed" | "deferred" | "fixed";

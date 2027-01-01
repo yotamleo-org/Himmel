@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-tier-replay.sh — suite for scripts/ci/tier-replay.sh.
-#
-#   TR1 the repo's suite-tiers.tsv replays clean over the real fixture (rc 0, PASS).
-#   TR2 a catch suite demoted to local fails the replay and is named (rc 1).
-#   TR4 an unknown argument is a usage error (rc 2).
-#   TR5 a local row that a standing skip reaches first is out of the tier floor.
-#   TR6 a trust-owned suite that is no catch, demoted to local, fails and is named (rc 1);
-#       the relative --tiers path resolves against the caller's directory.
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -41,7 +32,6 @@ row() {
 echo "== tier-replay.sh"
 row "TR1: the repo tier file selects every catch and trust-owned suite" 0 "tier-replay: PASS"
 floor() { sed -n 's/.*tier floor \([0-9]*\) of.*/\1/p' "$1"; }
-floor1=$(floor "$tmp/out")
 
 demote scripts/parity/test-ws5-invariants.sh "$tmp/catch.tsv"
 row "TR2: a demoted catch suite is a miss" 1 \
@@ -51,7 +41,11 @@ demote scripts/ci/test-run-shell-tests.sh "$tmp/trust.tsv"
 
 row "TR4: an unknown argument is a usage error" 2 "usage:" --bogus
 
-demote scripts/testing/test-mock-consult-sandbox.sh "$tmp/skipped.tsv"
+awk -F'\t' -v OFS='\t' '$1 == "scripts/testing/test-mock-hook-smoke.sh" { $2 = "pr"; $3 = "guard" } { print }' \
+  "$REPO_ROOT/scripts/ci/suite-tiers.tsv" > "$tmp/promoted.tsv"
+bash "$REPLAY" --tiers "$tmp/promoted.tsv" > "$tmp/out" 2>&1
+floor1=$(floor "$tmp/out")
+demote scripts/testing/test-mock-hook-smoke.sh "$tmp/skipped.tsv"
 row "TR5a: a demoted standing-skip suite still replays clean" 0 "tier-replay: PASS" --tiers "$tmp/skipped.tsv"
 floor5=$(floor "$tmp/out")
 if [ -n "$floor1" ] && [ "$floor5" = "$((floor1 - 1))" ]; then

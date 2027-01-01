@@ -84,7 +84,6 @@ items=$(given_items "$out" "$s1")
 for id in wiring-pretooluse wiring-statusline pre-commit-hooks; do
   has_item "$id" "$items" || fail "a: $s1 lacks item $id: $items"
 done
-has_item graphify-mcp "$items" && fail "a: $s1 lists graphify-mcp, which this adopt did not wire: $items"
 [ "$(jq -c . "$HOME/.claude/settings.json")" = '{"theme":"dark","cleanupPeriodDays":180}' ] || fail "a: the adopt changed more than the history period in the user settings file"
 user_settings_sha=$(sha "$HOME/.claude/settings.json")
 ok "a: adopt.sh --scope project lists $s1 with $items; the user settings file gains only the history period"
@@ -132,13 +131,14 @@ ok "d: add-target on a worktree leaves one entry, $s1"
 
 (
   cd "$wt" || exit 1
-  HIMMELCTL_CACHE_DIR="$work/profile-cache" node "$statejs" add-target "$wt" --items graphify-mcp || exit 1
+  HIMMELCTL_CACHE_DIR="$work/profile-cache" node "$statejs" add-target "$wt" --items himmel-ops-plugin || exit 1
   HIMMELCTL_CACHE_DIR="$work/profile-cache" node - "$statejs" "$repo_root/scripts/install/manifest.json" "$s1" <<'NODE'
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const state = require(process.argv[2]);
 const { statusReport, installedProjectsReport } = require(path.join(path.dirname(process.argv[2]), 'status-report.js'));
 const manifest = require(process.argv[3]);
+manifest.items.find(i => i.id === 'himmel-ops-plugin').profiles = ['luna', 'all'];
 const primary = process.argv[4];
 const projects = state.listTargets();
 const answers = { scope: 'project', profile: 'starter', qmd: false };
@@ -147,13 +147,13 @@ for (const profile of ['core', 'all', 'luna']) {
   const data = state.load();
   const target = state.reconcileTarget(data, manifest, answers, { profile, scope: 'project' });
   if (profile === 'core') {
-    assert.equal(target.items['graphify-mcp'].enabled, false);
+    assert.equal(target.items['himmel-ops-plugin'].enabled, false);
     assert.equal(target.items['wiring-statusline'].enabled, true);
   }
   state.save(data);
   assert.deepEqual(Object.keys(data.targets), [primary]);
   const report = installedProjectsReport({ manifest, answers, projects });
-  assert.deepEqual(report.items.filter(i => i.project).map(i => [i.project, i.id, i.desired]), [[primary, 'graphify-mcp', true]]);
+  assert.deepEqual(report.items.filter(i => i.project).map(i => [i.project, i.id, i.desired]), [[primary, 'himmel-ops-plugin', true]]);
   const preview = statusReport({ manifest, scope: 'project', targetPath: process.cwd(), answers, state: data, itemIds: station });
   for (const result of [report, preview]) {
     assert.deepEqual(result.items.filter(i => station.includes(i.id)).map(i => i.desired), [profile !== 'core', profile !== 'core']);
@@ -298,14 +298,16 @@ local_has_owned() {
 }
 
 g1="$work/g1"; new_repo "$g1"
-( cd "$g1" && PATH="$stub_bin:$PATH" bash "$adopt" --profile all --scope project --target "$g1" --with-graphify --luna-target "$work/vault-g1" ) > "$work/adopt-g1.log" 2>&1 \
-  || { cat "$work/adopt-g1.log" >&2; fail "m: adopt.sh --with-graphify failed"; }
+( cd "$g1" && PATH="$stub_bin:$PATH" bash "$adopt" --profile all --scope project --target "$g1" --luna-target "$work/vault-g1" ) > "$work/adopt-g1.log" 2>&1 \
+  || { cat "$work/adopt-g1.log" >&2; fail "m: adopt.sh failed"; }
 git -C "$g1" add -A || fail "m: git add failed"
 git -C "$g1" -c core.hooksPath=/dev/null commit -q -m adopted || fail "m: commit failed"
 out=$(projects_json "$g1"); items=$(given_items "$out" "$g1")
-has_item graphify-mcp "$items" || fail "m: the entry does not record graphify-mcp: $items"
 has_item wiring-pretooluse "$items" || fail "m: the entry does not record wiring-pretooluse: $items"
-jq -e '.mcpServers.graphify' "$HIMMEL_MCP_ONDEMAND_FILE" >/dev/null || fail "m: the on-demand file lacks graphify"
+node "$statejs" add-target "$g1" --items graphify-mcp >/dev/null || fail "m: cannot add the item an older adopt recorded"
+out=$(projects_json "$g1") || fail "m: projects --json failed on an item an older adopt recorded: $out"
+jq -e --arg k "$g1" '.projects[] | select(.path == $k) | (.rows | length > 0) and all(.rows[]; .actual != "unknown")' <<< "$out" >/dev/null || fail "m: an item an older adopt recorded is shown as unknown: $out"
+printf '{"mcpServers":{"graphify":{"command":"graphify-mcp"}}}\n' > "$HIMMEL_MCP_ONDEMAND_FILE" || fail "m: cannot write the on-demand file"
 local_g1="$g1/.claude/settings.local.json"
 local_has_owned "$local_g1" || fail "m: the adopt left no station key in the primary's local file: $(cat "$local_g1")"
 tmp=$(mktemp "$work/local.XXXXXX") || fail "m: mktemp failed"

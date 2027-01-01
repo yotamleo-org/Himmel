@@ -555,6 +555,7 @@ class SpoolDrain(unittest.TestCase):
         shutil.copy(self.tool, kit / 'owed-events.py')
         for name in ('proof_wake.py', 'proof_staging.py'):
             shutil.copy(HERE / name, kit / name)
+        shutil.copy(HERE.parent / 'proof_staging.py', kit.parent / 'proof_staging.py')
         record = Path(self.tmp.name) / 'adds.log'
         (kit / 'owe.sh').write_text(
             '#!/usr/bin/env bash\n'

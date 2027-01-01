@@ -179,7 +179,7 @@ the chief bucket.
 The classifier (`scripts/lanes/cloud-route.mjs`, first match wins): BLOCKED for a
 ticket not To Do or a file held by an open PR or the chief's list; HOOK-BYPASS
 for `scripts/hooks/`; LOCAL-NATIVE for a trust path (`scripts/ci/ci-trust-paths.txt`),
-a Jira/qmd/graphify/luna/handover-state need, more than 3 asks, or no named file.
+a Jira/qmd/luna/handover-state need, more than 3 asks, or no named file.
 Every verdict carries a one-line reason, and one record per ticket (ticket, class,
 reason, brief path, time) is appended to `cloud-route.jsonl` in the bucket.
 Tests: `node --test scripts/lanes/tests/cloud-route.test.mjs` (fixture tickets,

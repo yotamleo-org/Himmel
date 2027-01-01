@@ -76,7 +76,7 @@ async function world(kind: Kind) {
   const seen = {
     statusDb: status.sources.db.state, statusT3: status.sources.t3.state, cost: cost.t3.state, tools: tools.coverage.t3?.state, rtk: rtkHistory(env)(["a"]).state,
   };
-  return { files, before, status, cost, seen, nav: layersOf(env, join(dir, "rounds")), tools: renderToolHealth({ data: tools }, "") as string };
+  return { files, before, status, cost, seen, nav: layersOf(env), tools: renderToolHealth({ data: tools }, "") as string };
 }
 
 for (const kind of ["closed", "open"] as const)

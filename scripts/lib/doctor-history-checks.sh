@@ -23,7 +23,7 @@ history_check_retention() {
     local main dir days low="" main_low=0
     main="$(claude_config_dir)"
     set -- "$main"
-    for dir in "${GRAPHIFY_CLAUDE_CONFIG_DIR:-${HOME:-}/.claude-graphify}" "${HOME:-}/.claude-deepseek" "${HOME:-}/.claude-openrouter"; do
+    for dir in "${HOME:-}/.claude-deepseek" "${HOME:-}/.claude-openrouter"; do
         if [ "$dir" != "$main" ] && [ -d "$dir" ]; then set -- "$@" "$dir"; fi
     done
     for dir in "$@"; do
@@ -40,7 +40,7 @@ history_check_retention() {
     elif [ "$main_low" -eq 1 ]; then
         emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again"
     else
-        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "seed that home again, it takes the value over from $main: claude-deepseek --reseed, claude-openrouter --reseed or bash $(printf '%q' "$REPO_ROOT/scripts/graphify/seed-claude-config.sh")"
+        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "seed that home again, it takes the value over from $main: claude-deepseek --reseed or claude-openrouter --reseed"
     fi
 }
 

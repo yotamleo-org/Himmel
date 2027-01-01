@@ -33,8 +33,7 @@ the new model:
   caller-set body;
 - `scripts/verify/openrouter-host-proxy.mjs`: the slim request shape;
 - `scripts/verify/llm-health.mjs` and `scripts/verify/llm-health-budget.mjs`: thinking
-  settings and output caps;
-- `scripts/graphify/semantic-batch.mjs`: `--max-tokens`, effort, and how replies are parsed.
+  settings and output caps.
 
 Anthropic's 5.6 migration guides for Opus and Sonnet broke these; check each again for the
 next model:
@@ -101,10 +100,8 @@ Find every mention of the model it joins or replaces before editing:
 
 These hard-code ids. Change each one the new model serves:
 
-- `scripts/claude-openrouter` (defaults and allow-list) and the `OR_MODEL` map in
-  `scripts/handover/chief-kit/headed-arm-worker.sh`;
-- the Claude worker defaults in `headed-arm-worker.sh`, `scripts/handover/headed-arm.sh`
-  and `scripts/handover/chief-kit/judge-desk.sh`;
+- `scripts/claude-openrouter` (defaults and allow-list);
+- the Claude worker defaults in `scripts/handover/chief-kit/judge-desk.sh`;
 - per-model effort rules in `scripts/api-lane/openai-api.mjs`, and the probe model in
   `scripts/api-lane/claude-api.sh`.
 

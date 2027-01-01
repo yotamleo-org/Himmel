@@ -351,13 +351,11 @@ run "$tmp/nllink"; expect "symlink_to_newline_dir_does_not_alias_sibling" 2 ""
 verdict "$W" "$tmp/nlsib"$'\n' --ref main; expect "verdict_newline_path_refused" 2 ""
 
 callers_ok=1
-for f in scripts/handover/headed-arm.sh scripts/handover/chief-kit/headed-arm-worker.sh \
-         scripts/handover/chief/chief.sh; do
-  if grep -q -e 'guardrail-block' -e 'rewriteSettingsText' -e 'register-state.sh --check' "$W/$f"; then
-    callers_ok=0; echo "  $f carries layer logic"
-  fi
-  grep -q 'launch-guard-check.sh' "$W/$f" || { callers_ok=0; echo "  $f does not name launch-guard-check.sh"; }
-done
+f=scripts/handover/chief/chief.sh
+if grep -q -e 'guardrail-block' -e 'rewriteSettingsText' -e 'register-state.sh --check' "$W/$f"; then
+  callers_ok=0; echo "  $f carries layer logic"
+fi
+grep -q 'launch-guard-check.sh' "$W/$f" || { callers_ok=0; echo "  $f does not name launch-guard-check.sh"; }
 [ "$callers_ok" = 1 ] && pass "callers_carry_no_layer_logic" || fail "callers_carry_no_layer_logic"
 
 [ "$(git -C "$tmp/adopter" status --porcelain)" = "$before" ] && pass "writes_nothing_in_folder" || fail "writes_nothing_in_folder"

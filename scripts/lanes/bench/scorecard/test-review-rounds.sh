@@ -2,10 +2,6 @@
 # scripts/lanes/bench/scorecard/test-review-rounds.sh - RED/GREEN suite for
 # review-rounds.sh: review rounds per merged PR, read from the round counters
 # review-round.sh records per branch, and their per-day distribution.
-#
-# Builds a fixture counter dir (a nested feat/ branch, a flat one, a PR with no
-# counter) and a gh stub returning five merged PRs over two UTC days.
-#
 # Platform guard: POSIX bash 3.2+.
 set -u
 

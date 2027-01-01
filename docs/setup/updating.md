@@ -136,8 +136,13 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
    and moves nothing without `-y`, a flag of `migrate-env.sh` and not of the update: it prints the command to run; after a
    move it names the backup path, and the restore command unless a backup scrub
    ran (a scrubbed backup is not a safe copy back; [detail](#the-env-migration)).
-4. If the graphify pin sync skipped because a Claude session was live, run
-   `bash ~/himmel/scripts/himmel-update.sh --graphify-only` once none is.
+4. himmel no longer uses graphify. The update leaves the program an earlier
+   version installed, your own MCP entry, a hook you changed and every
+   `graphify-out` folder alone; `uv tool uninstall graphifyy` removes the
+   program. Where it took an entry of its own out of a settings file, it names
+   that file and the folder with a copy of it as it was
+   (`~/.himmel/state/graphify-entries-backups/`); delete the copies once you
+   are happy.
 5. **Project scope only:** from the project root, re-run the install without
    `--dry-run`. Each copy it replaces is backed up under the install's
    provenance directory (`provenance-backups/`). Commit the result through a
@@ -472,7 +477,7 @@ fails the update. A full update from the primary checkout also arms an hourly
 After the chain (win or lose, these never abort and always run,
 including on a chain failure), a block of **best-effort advisory
 steps** runs, among them: a codex plugin re-sync, the agent CLI sync, a
-statusLine hud re-wire, the graphify pin sync, the config UI
+statusLine hud re-wire, the config UI
 rebuild, the luna-mcp rebuild and `try-restart` of `luna-mcp.service` when the
 pull changed its sources and `~/.local/share/himmel/luna-mcp` resolves to this
 checkout (a failed build leaves the service on its old build),
@@ -582,9 +587,8 @@ The update refreshes four services itself, so there is no manual follow-up:
   terminal (CI, a pipe, a cron job) it never runs `sudo` and never waits: it
   warns in yellow and prints that exact command. A failed `sudo` is a
   `failed` row and a warning, not a failed update.
-- **bypass launch daemon** (`--only bypass_daemon`). Restarted through its
-  service manager whenever its script changed, as before; a failed restart is
-  a red `failed` row.
+- **old start service**. An update stops and removes `himmel-bypass-launchd.service`
+  (on a Mac its LaunchAgent) where an earlier version installed it: himmel no longer has the program it ran.
 - **memory watcher** (`--only cgroup_watch`, Linux with systemd only). From the primary checkout, the
   updater restarts a running `himmel-cgroup-warden.service` or
   `himmel-cgroup-sampler.service` if its script or a dependency is newer than
@@ -697,7 +701,7 @@ situation, and it exits 4. The update shows that as `incomplete`, not `failed`.
   needs `-y`, a terminal and no agent session on every path. `-y` at a terminal outside an
   agent session does not read the consent, so that command moves gate-policy keys too.
 
-The header of `scripts/setup/migrate-env.sh` is the full reference for every rule above,
+`bash scripts/setup/migrate-env.sh --help` is the full reference for every rule above,
 including the entry and quoting rules and the keyring-comparison rules of the backup scrub.
 
 #### The .env split: what moves, what stays, and a mismatch
@@ -886,8 +890,7 @@ session transcripts before Claude Code's own cleanup deletes them, see [Keep a c
 ### Machine-local catch-up
 
 A merged pin bump reaches this checkout's **repo**. It does not reach the
-**machine**. `git pull` updates `scripts/lib/graphify-bin.sh`; it does not reinstall graphify or reload the
-qmd daemon.
+**machine**. `git pull` updates the pins; it does not reload the qmd daemon.
 
 That staleness is invisible to `scripts/check-plugin-drift.sh`. For a
 `tag_release` / `mode: base` entry the guard reads `synced_base` (a literal in
@@ -897,9 +900,6 @@ instant the bump merges, while the host keeps running the old build. No
 `BEHIND` row will ever tell you about it, which is why these steps are
 unconditional rather than drift-driven:
 
-- **graphify pin sync:** reinstalls at the pinned version. When
-  live `graphify-mcp` processes hold the `uv` tool dir it refuses to force and
-  prints the exact reinstall command instead.
 - **installed-marketplaces catch-up:**
   `scripts/upstreams/update-marketplaces.sh` re-syncs the `mkt-manual` rows
   (`autoUpdate` off) nothing else refreshes. Failure-isolated: every row is
@@ -914,8 +914,7 @@ unconditional rather than drift-driven:
   update`; npm `npm install -g @anthropic-ai/claude-code@latest`; brew/pacman
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
-  `chief.sh --arm` and `headed-arm` launches refuse naming `claude
-  update` (print-only and `--dry-run` warn), and `himmel-doctor` warns
+  `chief.sh` warns naming `claude update`, and `himmel-doctor` warns
   about it.
 - **node/npm/bun toolchain:** reports node against the pinned
   `.nvmrc` at the pin's own granularity (major, major.minor or
@@ -941,9 +940,9 @@ unconditional rather than drift-driven:
   routine no-op.
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
-`config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`,
+`config_ui`, `qmd_fork`, `hermes`, `luna_template`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
-`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`, `cgroup_watch`,
+`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `cgroup_watch`,
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
@@ -968,8 +967,9 @@ leaves Hermes out and says so. `plugins` and `plugin-refresh` leave out only
 their report and refresh; plugins are still installed and updated, and each row
 says so. `drift-check` names the read-only pass of `--check`; in a full update
 the drift repair follows `drift` only. `codex` (the Codex setup, including the
-installer the drift repair runs) and `luna_mcp` (the Luna search server) work
-with `--skip` only; `--only` does not take them. Steps without a name (among them
+installer the drift repair runs), `luna_mcp` (the Luna search server) and
+`graphify` (the removal of old graphify entries) work with `--skip` only;
+`--only` does not take them. Steps without a name (among them
 the plugin install and update pass) cannot be left out; the cron
 runner migration runs unless an earlier chain step failed, and a failed `hermes`
 step does not stop it. With `pull` on the list a full update still checks the

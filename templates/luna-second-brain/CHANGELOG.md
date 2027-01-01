@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.180] — 2026-12-31
+
+### Removed
+- `docs/retrieval-routing.md` and the graph lines of `_CLAUDE.md`: Himmel no longer uses the graphify program. Your notes, a `graphify-out/` folder and the program itself stay as they are.
+
 ## [0.4.179] — 2026-12-31
 
 ### Changed

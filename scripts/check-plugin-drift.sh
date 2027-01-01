@@ -49,7 +49,7 @@
 #           release` reads the maintainer's latest-non-prerelease via the Releases
 #           API instead of the highest semver tag — for upstreams whose tags are
 #           NON-MONOTONIC (a stale higher-semver tag would otherwise be a phantom
-#           "latest"; graphify's months-old v1.0.0 vs its current v0.9.x line).
+#           "latest"; a months-old higher number beside the current line).
 #           `tag_prefix` (with latest_source: release) strips a tag stream's prefix
 #           from the release tag before comparing — bun tags `bun-v1.4.4`, so the
 #           entry keeps a bare synced_base and a bare BEHIND version.

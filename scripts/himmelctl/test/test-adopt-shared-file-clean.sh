@@ -192,29 +192,23 @@ jq -e '.mcpServers.other.command == "other-mcp"' "$S3/.mcp.json" >/dev/null 2>&1
 
 }
 
-graph_and_install() {
+ensure_and_install() {
 S3b="$work/graph"; new_repo "$S3b"
 rm -f "$HIMMEL_MCP_ONDEMAND_FILE"
-( cd "$S3b" && "${noclaude[@]}" PATH="$stub_bin:$PATH" bash "$adopt" --scope project --target "$S3b" --profile all --luna-target "$work/vault3b" --with-graphify ) > "$work/adopt3b.log" 2>&1 \
-  || { cat "$work/adopt3b.log" >&2; die "adopt.sh --with-graphify into $S3b failed"; }
-[ ! -e "$S3b/.mcp.json" ] || jq -e '(.mcpServers.graphify // null) == null' "$S3b/.mcp.json" >/dev/null 2>&1 && pass "three b: .mcp.json has no graphify server" || fail "three b: .mcp.json has no graphify server" "$(cat "$S3b/.mcp.json" 2>&1)"
-jq -e '.mcpServers.graphify.command | test("graphify-mcp$")' "$HIMMEL_MCP_ONDEMAND_FILE" >/dev/null 2>&1 && pass "three b: the on-demand file holds mcpServers.graphify" || fail "three b: the on-demand file holds mcpServers.graphify" "$(cat "$HIMMEL_MCP_ONDEMAND_FILE" 2>&1)"
-listed=$(cd "$S3b" && node "$wizard" projects --json 2>&1 | jq -c --arg p "$S3b" '[.projects[] | select(.path == $p) | .items[]] | index("graphify-mcp") != null')
-[ "$listed" = "true" ] && pass "three b: the list entry records graphify-mcp" || fail "three b: the list entry records graphify-mcp" "$listed"
+( cd "$S3b" && "${noclaude[@]}" PATH="$stub_bin:$PATH" bash "$adopt" --scope project --target "$S3b" --profile all --luna-target "$work/vault3b" ) > "$work/adopt3b.log" 2>&1 \
+  || { cat "$work/adopt3b.log" >&2; die "adopt.sh into $S3b failed"; }
 
 cp "$W/docs/setup/profiles/adopter-project.install-profile.json" "$HIMMELCTL_CACHE_DIR/install-profile.json" || die "cp install profile"
 state_file="$HIMMELCTL_CACHE_DIR/state.json"
 jq --arg k "$S3b" '.targets[$k] = {profile:"all",scope:"project",items:{"wiring-statusline":{enabled:true,overrides:{}},"graphify-mcp":{enabled:true,overrides:{}}},lastEnsured:null}' "$state_file" > "$work/state.tmp" \
   && mv "$work/state.tmp" "$state_file" || die "cannot seed targets[$S3b]"
 sh_before=$(sha "$S3b/.claude/settings.json"); mcp_before=$( [ -e "$S3b/.mcp.json" ] && sha "$S3b/.mcp.json" || echo none )
-( cd "$S3b" && "${noclaude[@]}" PATH="$stub_bin:$PATH" node "$wizard" ensure --profile all --items wiring-statusline,graphify-mcp --yes --no-network </dev/null ) > "$work/ensure4.log" 2>&1
-( cd "$S3b" && "${noclaude[@]}" PATH="$stub_bin:$PATH" node "$wizard" status --items wiring-statusline,graphify-mcp --json ) > "$work/status4.json" 2> "$work/status4.err"
+( cd "$S3b" && "${noclaude[@]}" PATH="$stub_bin:$PATH" node "$wizard" ensure --profile all --items wiring-statusline --yes --no-network </dev/null ) > "$work/ensure4.log" 2>&1
+( cd "$S3b" && "${noclaude[@]}" PATH="$stub_bin:$PATH" node "$wizard" status --items wiring-statusline --json ) > "$work/status4.json" 2> "$work/status4.err"
 [ "$(sha "$S3b/.claude/settings.json")" = "$sh_before" ] && pass "four: ensure and status leave the shared file byte-identical" || fail "four: ensure and status leave the shared file byte-identical"
 [ "$( [ -e "$S3b/.mcp.json" ] && sha "$S3b/.mcp.json" || echo none )" = "$mcp_before" ] && pass "four: ensure and status leave .mcp.json as it was" || fail "four: ensure and status leave .mcp.json as it was"
-for id in wiring-statusline graphify-mcp; do
-  st=$(jq -r --arg id "$id" '[.items[]? | select(.id == $id) | .actual] | first // "missing"' "$work/status4.json" 2>/dev/null)
-  [ "$st" = present ] && pass "four: $id reports green ($st)" || fail "four: $id reports green" "got $st; $(head -c 300 "$work/status4.err") $(head -c 300 "$work/ensure4.log") $(jq -c '[.items[] | {id, desired, actual}]' "$work/status4.json" 2>&1 | head -c 400)"
-done
+st=$(jq -r --arg id wiring-statusline '[.items[]? | select(.id == $id) | .actual] | first // "missing"' "$work/status4.json" 2>/dev/null)
+[ "$st" = present ] && pass "four: wiring-statusline reports green ($st)" || fail "four: wiring-statusline reports green" "got $st; $(head -c 300 "$work/status4.err") $(head -c 300 "$work/ensure4.log") $(jq -c '[.items[] | {id, desired, actual}]' "$work/status4.json" 2>&1 | head -c 400)"
 
 S5="$work/install"; new_repo "$S5"
 V5="$work/vault5"; mkdir -p "$V5" && printf '{"template":"luna-second-brain"}' > "$V5/.vault-template.json" || die "stamp $V5"
@@ -236,7 +230,7 @@ grep -qxF "LUNA_VAULT_PATH=$V5" "$HOME/.himmel/himmel.conf" 2>/dev/null \
 
 }
 
-groups=(user_settings shared_settings graph_and_install)
+groups=(user_settings shared_settings ensure_and_install)
 pids=()
 for group in "${groups[@]}"; do
   (
