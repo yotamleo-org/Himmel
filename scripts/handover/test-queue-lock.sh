@@ -3528,6 +3528,85 @@ else
 fi
 bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
 
+l_lock claim-expiry-snapshot "$DEAD_TOKEN" "$DEAD_HOST"
+CLAIM="$L_LK.claim"
+mkdir "$CLAIM"; printf '%s' old-expiry > "$CLAIM/owner"
+_t_touch_at "$(( $(date -u +%s) - 300 ))" "$CLAIM"
+EXPIRY_GATE="$TMPDIR_ROOT/claim-expiry.gate"
+RELEASE_GATE="$TMPDIR_ROOT/claim-expiry-release.gate"
+: > "$EXPIRY_GATE"; : > "$RELEASE_GATE"
+(
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    rm() {
+        if [ "$#" -eq 2 ] && [ "$1" = -rf ] && [ "$2" = "$CLAIM" ]; then
+            QUEUE_LOCK_TEST_PAUSE_AT=claim-delete QUEUE_LOCK_TEST_PAUSE_FILE="$EXPIRY_GATE" _ql_test_pause claim-delete
+        fi
+        command rm "$@"
+    }
+    queue_lock_acquire "$L_DOC" expiry-winner
+) > "$TMPDIR_ROOT/expiry.out" 2>&1 & expiry_pid=$!
+f_wait_reached "$EXPIRY_GATE" || fail "expired claim delete never reached its pause point"
+(
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    _ql_takeover_claim_release "$CLAIM" old-expiry || exit 2
+    QUEUE_LOCK_FORCE_RELEASE=1 QUEUE_LOCK_TEST_PAUSE_AT=forced-proved QUEUE_LOCK_TEST_PAUSE_FILE="$RELEASE_GATE" \
+        queue_lock_release "$L_DOC"
+) > "$TMPDIR_ROOT/expiry-release.out" 2>&1 & expiry_release_pid=$!
+replacement_reached=0
+if f_wait_reached "$RELEASE_GATE"; then replacement_reached=1; fi
+rm -f "$EXPIRY_GATE"
+wait "$expiry_pid"; expiry_rc=$?
+rm -f "$RELEASE_GATE"
+wait "$expiry_release_pid"; expiry_release_rc=$?
+if [ "$replacement_reached" = 0 ] && [ "$expiry_rc" = 0 ] && [ "$expiry_release_rc" = 2 ] \
+    && grep -q '"session":"expiry-winner"' "$L_LK/owner.json"; then
+    pass "claim expiry cannot cross a release that replaces the inspected claim"
+else
+    fail "expiry snapshot: replacement=$replacement_reached takeover=$expiry_rc release=$expiry_release_rc"
+fi
+bash "$LIB" release "$L_DOC" expiry-winner >/dev/null 2>&1
+
+l_lock claim-drop-snapshot "$DEAD_TOKEN" "$DEAD_HOST"
+CLAIM="$L_LK.claim"
+mkdir "$CLAIM"; printf '%s' old-drop > "$CLAIM/owner"
+_t_touch_at "$(( $(date -u +%s) - 300 ))" "$CLAIM"
+DROP_GATE="$TMPDIR_ROOT/claim-drop.gate"
+RELEASE_GATE="$TMPDIR_ROOT/claim-drop-release.gate"
+: > "$DROP_GATE"; : > "$RELEASE_GATE"
+(
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    rm() {
+        if [ "$#" -eq 2 ] && [ "$1" = -f ] && [ "$2" = "$CLAIM/owner" ]; then
+            QUEUE_LOCK_TEST_PAUSE_AT=claim-unlink QUEUE_LOCK_TEST_PAUSE_FILE="$DROP_GATE" _ql_test_pause claim-unlink
+        fi
+        command rm "$@"
+    }
+    _ql_takeover_claim_release "$CLAIM" old-drop
+) > "$TMPDIR_ROOT/drop.out" 2>&1 & drop_pid=$!
+f_wait_reached "$DROP_GATE" || fail "claim drop never reached its pause point"
+bash "$LIB" acquire "$L_DOC" drop-first > "$TMPDIR_ROOT/drop-acquire.out" 2>&1
+drop_acquire_rc=$?
+if [ "$drop_acquire_rc" = 0 ]; then
+    ( QUEUE_LOCK_FORCE_RELEASE=1 QUEUE_LOCK_TEST_PAUSE_AT=forced-proved QUEUE_LOCK_TEST_PAUSE_FILE="$RELEASE_GATE" \
+        bash "$LIB" release "$L_DOC" ) > "$TMPDIR_ROOT/drop-release.out" 2>&1 & drop_release_pid=$!
+    f_wait_reached "$RELEASE_GATE" || fail "replacement release never reached its pause point"
+fi
+rm -f "$DROP_GATE"
+wait "$drop_pid"; drop_rc=$?
+QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$L_DOC" drop-winner >/dev/null 2>&1; final_rc=$?
+rm -f "$RELEASE_GATE"
+if [ "$drop_acquire_rc" = 0 ]; then wait "$drop_release_pid"; fi
+if [ "$drop_acquire_rc" = 2 ] && [ "$drop_rc" = 0 ] && [ "$final_rc" = 0 ] \
+    && grep -q '"session":"drop-winner"' "$L_LK/owner.json"; then
+    pass "a claimant checking its brand cannot unlink a replacement release claim"
+else
+    fail "drop snapshot: first takeover=$drop_acquire_rc drop=$drop_rc final takeover=$final_rc"
+fi
+bash "$LIB" release "$L_DOC" drop-winner >/dev/null 2>&1
+
 l_lock both-keys 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
 mv "$L_LK" "$F_HO/.locks/queue/both-legacy.lock"
 l_lock both-keys "$DEAD_TOKEN" "$DEAD_HOST"
