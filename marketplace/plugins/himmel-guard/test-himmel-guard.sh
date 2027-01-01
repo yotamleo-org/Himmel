@@ -360,7 +360,7 @@ want 0 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a p
 hook_for "$(jq -rn --arg c "$own_bash" '$c | sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "127) exit 0 ;; ")')" "$own"
 want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook that lets a call through when no bash is found: the guard still runs"
 # shellcheck disable=SC2016 # jq text, not shell
-for said in '${gone?}' '$(exit 1)' '`exit 1`'; do
+for said in '${gone?}' '$(exit 1)' '`exit 1`' '$cause'; do
     for place in 'is missing, so this call' 'this call is refused[.]' 'the hook entry ended'; do
         hook_for "$(jq -rn --arg c "$own_bash" --arg p "$place" --arg s "$said" '$c | sub($p; $s)')" "$own"
         want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook whose message holds $said instead of '$place': the guard still runs"
