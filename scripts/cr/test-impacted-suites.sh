@@ -3181,7 +3181,7 @@ flr_hold_mutex() {
     if [ -z "$release" ]; then
         sleep "$duration"
     else
-        for (( i=0; i<50; i++ )); do
+        for (( i=0; i<600; i++ )); do
             if [ -e "$release" ]; then break; fi
             sleep .1
         done
@@ -4029,20 +4029,23 @@ fi
 cat > "$FLH/head-lock-late.sh" <<'EOS'
 #!/usr/bin/env bash
 set -uo pipefail
-. /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_acquire\(\) \{/p' "$1" | sed '$d')"
-fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=4; what="$3" contested="${4:-}"
+. /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_release\(\) \{/p' "$1" | sed '$d')"
+own_tree_done() { :; }
+fl_fast_local_slots() { echo 1; }
+stop() { kill -TERM "$$"; sh -c 'kill -TERM "$PPID"'; }
+fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=4; fl_from_run=1; work="$2/work"; what="$3" contested="${4:-}"
 trap ': > "$fl_lock_dir/done"' EXIT
 mkdir() {
     command mkdir "$@" || return
     [ "${1##*/}" != "$contested" ] || echo yes >> "$fl_lock_dir/made"
-    [ "$what" != stop-folder ] || [ "${1##*/}" != "$contested" ] || kill -TERM "$$"
+    [ "$what" != stop-folder ] || [ "${1##*/}" != "$contested" ] || stop
 }
 printf() {
+    [ "$what" != stop-number ] || stop
     builtin printf "$@"
-    [ "$what" != stop-number ] || kill -TERM "$$"
 }
 sleep() {
-    [ "$what" != stop-waiting ] || kill -TERM "$$"
+    [ "$what" != stop-waiting ] || stop
     command sleep "$@"
 }
 hold() {
@@ -4059,7 +4062,7 @@ rm() {
     fi
     command rm "$@"
 }
-case "$what" in stop-*) trap fl_head_lock_release EXIT; trap 'exit 143' TERM ;; esac
+case "$what" in stop-*) fl_mutex_acquire; echo "the stop was lost: $?"; exit 1 ;; esac
 rc=0
 fl_head_lock_acquire || rc=$?
 if [ "$rc" = 75 ]; then exit 0; elif [ "$rc" != 0 ]; then echo "acquire ended with $rc"; exit "$rc"; fi
@@ -4129,15 +4132,17 @@ for fls_name in head-deadbeef.lock head-deadbeef.lock.reclaim; do
         fi
     done
 done
-fls_rd="$FLH/stop-waiting"
-mkdir -p "$fls_rd/head-deadbeef.lock"
-printf '%s\n' "$$" > "$fls_rd/head-deadbeef.lock/pid"
-bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" stop-waiting > "$fls_rd.out" 2>&1; rc=$?
-if [ "$rc" = 143 ] && [ "$(cat "$fls_rd/head-deadbeef.lock/pid")" = "$$" ]; then
-    pass 'FLS10 TERM while another caller holds the lock leaves that lock alone'
-else
-    fail "FLS10 stop-waiting: rc=$rc left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
-fi
+for fls_number in "$$" ''; do
+    fls_rd="$FLH/stop-waiting-${fls_number:-none}"
+    mkdir -p "$fls_rd/head-deadbeef.lock"
+    [ -z "$fls_number" ] || printf '%s\n' "$fls_number" > "$fls_rd/head-deadbeef.lock/pid"
+    bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" stop-waiting > "$fls_rd.out" 2>&1; rc=$?
+    if [ "$rc" = 143 ] && [ -d "$fls_rd/head-deadbeef.lock" ] && [ "$(cat "$fls_rd/head-deadbeef.lock/pid" 2>/dev/null)" = "$fls_number" ]; then
+        pass "FLS10 TERM while another caller has the lock (number: ${fls_number:-not written yet}) leaves it alone"
+    else
+        fail "FLS10 stop-waiting (number: ${fls_number:-none}): rc=$rc left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+    fi
+done
 
 flr_case fls-term
 (flr_hold_mutex "$FLH/term-ready" 0 "$FLH/term-release") &
