@@ -404,9 +404,9 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
   --chief <session> --decision <d> --quote "<operator words>"` then folds the reopened
   findings into the build brief; it is allowed once per ticket and only from writer round
   6. Once it is spent the only route left is the operator's `round-reset`.
-- **Minors and mediums never buy a round.** The ledger keeps every finding, and
-  the build brief gets the ones no later round answered, through `fold-list`, as
-  `## Folded critic findings`. Coverage is kind-scoped: `spec:F1` and `plan:F1`
+- **Minors and mediums never buy a round.** The ledger keeps every finding.
+  `chief-route.ts fold-list --spec <spec>` prints the ones no later round
+  answered; the chief puts them into the build brief. Coverage is kind-scoped: `spec:F1` and `plan:F1`
   are separate. After a minors-only round 5, use the signing route below: do not
   ask for round 6.
 - **Past round 6.** Write the verbatim-decision file and

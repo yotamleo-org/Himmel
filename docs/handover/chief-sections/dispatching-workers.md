@@ -78,7 +78,10 @@ the dispatcher pass your tick keeps and the other launch checks. It is
 read-only and runs no dispatcher pass; with no usable pass it prints one banner
 line and no per-ticket reason.
 
-**A core ticket builds only after a signed minerva spec.**
+**Core tickets, and the record of a signed spec.** No tool asks for a signed
+plan any more: the operator dropped it on 1 January 2027. A core ticket is
+listed, briefed, built and merged like any other. The commands below still
+write and read the old records until they are removed.
 
 - **What core means.** The operator's definition: the ship loop, the chain a
   ticket travels from filing to merge. That is the chief, how versions are
@@ -260,18 +263,12 @@ line and no per-ticket reason.
   - The core paths are the dispatch and launch gates
     (`scripts/ci/core-paths.txt:15`) and the release engine
     (`scripts/ci/core-paths.txt:21`) among the others listed above.
-- **Where it is still asked.** `gen-briefs.py` refuses a core worker with no
-  `SPEC ok`, and `next-dispatchable.sh` lists such a ticket as a `DESIGN` row.
-  The start of a worker (`brief-lint.sh`, `launch-preflight.sh`,
-  `relay-bind.sh`), the pull request (`worker-pr-open.sh`) and `ready-check.sh`
-  ask for no signed plan: the operator dropped it on 1 January 2027.
-- **The minerva design worker needs no spec.** Its `Writes:` line names only
+- **The minerva design worker.** Its `Writes:` line names only
   the `.md` files of the state repo's `specs/` folder (and, beside an absolute
   spec, that spec's own minerva files, below), each as an absolute path under
-  the handover root. `gen-briefs.py` reads such a worker as a design worker, and
-  a key that is core only because of its label gets `BYPASS design`.
+  the handover root. `gen-briefs.py` reads such a worker as a design worker.
 - **A design worker's `Writes:` line also names its spec's minerva files.**
-  `gen-briefs.py` adds them itself, after the core gate, for every absolute spec
+  `gen-briefs.py` adds them itself for every absolute spec
   under `specs/design`, `specs/designs` or `specs/spec` on a design worker: the
   `<stem>.estimate.json`, the `<stem>.html` page, the plan in `specs/plans/`, and
   the spec and plan critic returns r1 to r6 beside the spec. So a design worker's

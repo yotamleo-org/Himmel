@@ -20,7 +20,6 @@ lacks() { case "$2" in *"$3"*) fail "$1 (found '$3' in: $2)" ;; *) pass "$1" ;; 
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/file-slices-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
-SPEC_PATH="$WORK/bucket/specs/designs/${KP}-10314-given-scopes.md"
 P=$KP-10314
 
 cat > "$WORK/stub.cjs" <<'JS'
@@ -36,21 +35,6 @@ const failMode = (f, n) => { const m = rd(f, '').trim().split(/\s+/); return m[0
 switch (a[0]) {
   case 'list': process.stdout.write(rd('list.txt', '')); break;
   case 'get': process.stdout.write(rd('get.txt', '')); break;
-  case 'release': {
-    const out = rd('spec.out', '');
-    process.stdout.write(out);
-    const pi = a.indexOf('--plan');
-    if (pi >= 0 && fs.existsSync(at('plan.refuse'))) {
-      process.stderr.write(rd('plan.refuse', '') + rd('spec.err', ''));
-      process.exit(1);
-    }
-    if (pi >= 0 && out.startsWith('SPEC ok ') && !fs.existsSync(at('plan.none'))) {
-      const sha = rd('plan.sha', '').trim() || require('crypto').createHash('sha256').update(fs.readFileSync(a[pi + 1])).digest('hex');
-      process.stderr.write(`PLAN ${a[2]} ${a[pi + 1]} ${sha} O-v1.1.3-1243\n`);
-    }
-    process.stderr.write(rd('spec.err', ''));
-    process.exit(Number(rd('spec.rc', '0').trim()));
-  }
   case 'create': {
     if (a.includes('--check')) {
       const c = bump('check.count');
@@ -102,8 +86,6 @@ row() {
     cp "$WORK/stub.cjs" "$R/stub.cjs"
     printf '%s\n' "$LIVE_LIST" > "$R/list.txt"
     printf '%s\n\nImpact\nThe parent body.\n%s\n' "$LIVE_GET_HEAD" "$LIVE_GET_META" > "$R/get.txt"
-    printf 'SPEC ok %s %s O-v1.1.3-1243\n' "$P" "$SPEC_PATH" > "$R/spec.out"
-    printf '0\n' > "$R/spec.rc"
     : > "$R/argv.log"
 }
 epic() { printf ''"$KP"'-10314\tEpic\tTo Do\tSafety & enforcement: given scopes\n\nSector: Safety & enforcement\n' > "$R/get.txt"; }
@@ -114,13 +96,6 @@ checks() { grep -E '^\["create"' "$R/argv.log" 2>/dev/null | grep -c '"--check"'
 nth() { grep -E "^\[\"$1\"" "$R/argv.log" 2>/dev/null | grep -v '"--check"' | sed -n "$2p"; }
 run() { local p="$1"; shift; OUT="$(bash "$SUT" --plan "$p" "$@" --jira-cli "$R/stub.cjs" 2>&1)"; RC=$?; }
 run_raw() { OUT="$(bash "$SUT" "$@" --jira-cli "$R/stub.cjs" 2>&1)"; RC=$?; }
-sha_of() { python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
-stub_plan_re() {
-    python3 -I -c '
-import re, sys
-m = re.findall(r"^PLAN_RE = r\x27(.*)\x27$", open(sys.argv[1], encoding="utf-8").read(), re.M)
-sys.exit(0 if len(m) == 1 and re.fullmatch(m[0], sys.argv[2]) else 1)' "$SUT" "$1"
-}
 body() { printf '%s\n' "$OUT" | awk -v id="$1" '$0 == "--- body " id " ---" {on=1; next} $0 == "--- end " id " ---" {on=0} on'; }
 
 header() {
@@ -140,7 +115,7 @@ base() {
     slice S2 'the adopted chain' 'S1.' 'scripts/lib/launch-guard-p.mjs' 'test-launch-guard-p-adopted.sh'
     slice S3 'the shared file strips' 'S1, S2. '"$KP"'-1 lands in this same PR.' 'scripts/adopt.sh' 'test-adopt-shared-file-clean.sh'
 }
-F="$WORK/plans"; mkdir -p "$F" "$(dirname "$SPEC_PATH")"
+F="$WORK/plans"; mkdir -p "$F"
 base > "$F/base.md"
 edit() {
     awk -v id="$3" -v pre="$4" -v rep="$5" '
@@ -202,7 +177,7 @@ check "R1 the stub log has no write verb (I1)" 0 "$(writes)"
 for id in S1 S2 S3; do if [ -n "$(body $id)" ]; then pass "R1 a body follows $id"; else fail "R1 no body for $id"; fi; done
 lacks "R1 S3's trailing sentence never becomes an edge (I4)" "$(body S3)" ''"$KP"'-1 '
 has "R1 S3's Edges line names both slice dependencies" "$(body S3)" 'Edges: S1 (not filed yet) blocks S3 (hard); S2 (not filed yet) blocks S3 (hard)'
-has "R1 the header names the parent, its type and Sector, and the spec-check line" "$OUT" "parent $P (Story, Sector \"Safety & enforcement\") signed: SPEC ok $P"
+has "R1 the header names the parent, its type and Sector" "$OUT" "parent $P (Story, Sector \"Safety & enforcement\")"
 
 row r1b; filed $KP-77 S2 'the adopted chain'; run "$F/four-no-red.md" --parent "$P" --skip S1
 check "R1b a REFUSED row exits 1" 1 "$RC"
@@ -261,14 +236,8 @@ for c in "$c1" "$c2" "$c3"; do
 done
 has "R6 CREATED lines" "$OUT" 'CREATED S3 '"$KP"'-9003'
 has "R6 LINKED line" "$OUT" 'LINKED '"$KP"'-9002 blocks '"$KP"'-9003'
-next_line="$(printf '%s\n' "$OUT" | grep '^NEXT chief:')"
-check "R6d one NEXT chief line, last" "$next_line" "$(printf '%s\n' "$OUT" | tail -1)"
-has "R6d --keys is the parent and the three created keys" "$next_line" "--keys $P,${KP}-9001,${KP}-9002,${KP}-9003 "
-has "R6d it names the stub's spec path" "$next_line" "--spec $SPEC_PATH "
-has "R6d it supersedes the stub's O-id" "$next_line" "--supersedes O-v1.1.3-1243 "
-has "R6d it names the plan" "$next_line" "--plan $F/base.md "
-row r6d; filed $KP-77 S2 'the adopted chain'; run "$F/base.md" --parent "$P" --apply
-has "R6d a FILED key is in --keys too" "$(printf '%s\n' "$OUT" | grep '^NEXT chief:')" "--keys $P,${KP}-9001,${KP}-77,${KP}-9002 "
+lacks "R6d nothing is left to sign" "$OUT" 'NEXT chief:'
+check "R6d Jira is asked nothing about a signature" 0 "$(calls release)"
 
 row r6b; run "$F/dep-m1.md" --parent "$P" --apply
 check "R6b exits 0" 0 "$RC"
@@ -301,86 +270,22 @@ check "R7c a failed link exits 3" 3 "$RC"
 has "R7c FILED-SO-FAR has three keys" "$OUT" 'FILED-SO-FAR S1='"$KP"'-9001 S2='"$KP"'-9002 S3='"$KP"'-9003'
 has "R7c the owed link is printed" "$OUT" "LINK-OWED node $R/stub.cjs link ${KP}-9003 --blocked-by ${KP}-9002"
 
-row r8; printf 'NO-SPEC %s\n' "$P" > "$R/spec.out"; printf '1\n' > "$R/spec.rc"
-run "$F/base.md" --parent "$P" --apply
-check "R8 11634-F12 NO-SPEC refuses --apply" 1 "$RC"; check "R8 11634-F12 no write verb (I9)" 0 "$(writes)"; check "R8 11634-F12 no check call" 0 "$(checks)"
-run "$F/base.md" --parent "$P"
-check "R8 11634-F12 the dry run refuses too" 1 "$RC"; has "R8 11634-F12 the dry run prints the line it got" "$OUT" "signed: NO-SPEC $P"
-has "R8 11634-F12 the dry run names the binding" "$OUT" "REFUSED: binding: spec-check --plan did not answer SPEC ok for $P with exit 0 (exit 1: NO-SPEC $P); its stderr is above"
-row r8b; printf 'SPEC ok %s %s O-v1.1.3-1243\n' "$P" "$WORK/bucket/specs/designs/${KP}-9999-other.md" > "$R/spec.out"
-run "$F/base.md" --parent "$P" --apply
-check "R8b a spec the plan does not name refuses --apply" 1 "$RC"; check "R8b no write verb" 0 "$(writes)"
-has "R8b the refusal is the signature one" "$OUT" 'REFUSED: signature:'; lacks "R8b not the binding refusal" "$OUT" 'REFUSED: binding:'
-row r8c; printf 'SPEC-STALE %s %s O-v1.1.3-1243\n' "$P" "$SPEC_PATH" > "$R/spec.out"; printf '1\n' > "$R/spec.rc"
-run "$F/base.md" --parent "$P" --apply
-check "R8c 11634-F12 SPEC-STALE refuses --apply" 1 "$RC"; check "R8c 11634-F12 no write verb" 0 "$(writes)"; check "R8c 11634-F12 no check call" 0 "$(checks)"
-run "$F/base.md" --parent "$P"
-check "R8c 11634-F12 the dry run refuses too" 1 "$RC"; has "R8c 11634-F12 the dry run prints the line" "$OUT" "signed: SPEC-STALE $P"
-has "R8c 11634-F12 the dry run names the binding" "$OUT" "(exit 1: SPEC-STALE $P $SPEC_PATH O-v1.1.3-1243)"
-row r17; unbound="WARN $P plan unbound: the record O-v1.1.3-1243 signed plan $F/base.md without its hash; re-sign with --supersedes O-v1.1.3-1243 to bind it"
-punb="PLAN-UNBOUND $P O-v1.1.3-1243 the record O-v1.1.3-1243 binds no plan hash; re-sign $P with --plan and --supersedes O-v1.1.3-1243"
-printf '%s\n' "$unbound" > "$R/spec.err"; printf '%s\n' "$punb" > "$R/plan.refuse"
-run "$F/base.md" --parent "$P"
-check "R17 11634-F7 the dry run exits 1" 1 "$RC"
-has "R17 11634-F7 the header relays the PLAN-UNBOUND line word for word" "$(printf '%s\n' "$OUT" | sed -n 1,4p)" "$punb"
-has "R17 11634-F7 the header relays the unbound warning word for word" "$(printf '%s\n' "$OUT" | sed -n 1,4p)" "$unbound"
-check "R17 11634-F7 PLAN-UNBOUND comes first" "$(printf '%s\n%s' "$punb" "$unbound")" "$(printf '%s\n' "$OUT" | sed -n 2,3p)"
-has "R17 11634-F7 the dry run refuses on the binding" "$OUT" "REFUSED: binding: spec-check --plan did not answer SPEC ok for $P with exit 0 (exit 1: SPEC ok $P"
-run "$F/base.md" --parent "$P" --apply
-check "R17 11634-F7 --apply exits 1" 1 "$RC"; check "R17 11634-F7 --apply creates nothing" 0 "$(calls create)"; check "R17 11634-F7 --apply checks nothing" 0 "$(checks)"
 
-zero="$(printf '%064d' 0)"; base_sha="$(sha_of "$F/base.md")"
 row f1; run_raw "$F/base.md" --parent "$P"
 check "11634-F1 a positional plan exits 2" 2 "$RC"; has "11634-F1 it names --plan" "$OUT" "the plan goes in --plan PATH, not as an argument: $F/base.md"
 check "11634-F1 no Jira call" 0 "$(grep -c . "$R/argv.log" 2>/dev/null)"
 row f2; run_raw --parent "$P"
 check "11634-F2 no --plan exits 2" 2 "$RC"; has "11634-F2 it says --plan is required" "$OUT" '--plan PATH is required'
 check "11634-F2 no Jira call" 0 "$(grep -c . "$R/argv.log" 2>/dev/null)"
-row f3; run "$F/base.md" --parent "$P"
-has "11634-F3 spec-check gets --plan with the absolute plan" "$(cat "$R/argv.log")" '["release","spec-check","'"$P"'","--plan","'"$F"'/base.md"]'
-pl="$(printf '%s\n' "$OUT" | grep -m1 '^PLAN ')"
-if stub_plan_re "$pl"; then pass "11634-F3 the stub's PLAN line matches file-slices' PLAN_RE"; else fail "11634-F3 the stub's PLAN line does not match PLAN_RE: $pl"; fi
-row f4
-printf '%s\n%s\n' "PLAN $P $F/base.md $base_sha O-v1.1.3-1243" "PLAN-UNBOUND $P O-v1.1.3-1243 $F/base.md has sha256 $base_sha, not the bound $zero" > "$R/plan.refuse"
-refusal="REFUSED: binding: spec-check --plan did not answer SPEC ok for $P with exit 0 (exit 1: SPEC ok $P $SPEC_PATH O-v1.1.3-1243); its stderr is above"
-run "$F/base.md" --parent "$P"
-check "11634-F4 the dry run exits 1" 1 "$RC"; has "11634-F4 the header has the PLAN line" "$(printf '%s\n' "$OUT" | sed -n 1,4p)" "PLAN $P $F/base.md $base_sha O-v1.1.3-1243"
-has "11634-F4 the header has the PLAN-UNBOUND line" "$(printf '%s\n' "$OUT" | sed -n 1,4p)" "PLAN-UNBOUND $P O-v1.1.3-1243 $F/base.md has sha256 $base_sha, not the bound $zero"
-has "11634-F4 the dry run refuses on the binding" "$OUT" "$refusal"
-run "$F/base.md" --parent "$P" --apply
-check "11634-F4 --apply exits 1" 1 "$RC"; has "11634-F4 --apply refuses on the binding" "$OUT" "$refusal"
-check "11634-F4 --apply creates nothing" 0 "$(calls create)"; check "11634-F4 --apply checks nothing" 0 "$(checks)"
-row f5; printf '%s\n' "$zero" > "$R/plan.sha"
-for mode in dry apply; do
-    if [ "$mode" = apply ]; then run "$F/base.md" --parent "$P" --apply; else run "$F/base.md" --parent "$P"; fi
-    check "11634-F5 $mode exits 1" 1 "$RC"
-    has "11634-F5 $mode names the changed bytes" "$OUT" "REFUSED: binding: the plan bytes parsed here have sha256 $base_sha, not the checked $zero; the plan changed while it was checked"
-done
-check "11634-F5 nothing created" 0 "$(calls create)"; check "11634-F5 nothing checked" 0 "$(checks)"
-row f6; : > "$R/plan.none"
-for mode in dry apply; do
-    if [ "$mode" = apply ]; then run "$F/base.md" --parent "$P" --apply; else run "$F/base.md" --parent "$P"; fi
-    check "11634-F6 $mode exits 1" 1 "$RC"
-    has "11634-F6 $mode names the missing PLAN line" "$OUT" "REFUSED: binding: spec-check printed no PLAN line for $P"
-done
-check "11634-F6 nothing created" 0 "$(calls create)"; check "11634-F6 nothing checked" 0 "$(checks)"
-row f6b; printf 'SPEC ok %s %s O-v1.1.3-1243\n' "${KP}-9998" "$SPEC_PATH" > "$R/spec.out"
-for mode in dry apply; do
-    if [ "$mode" = apply ]; then run "$F/base.md" --parent "$P" --apply; else run "$F/base.md" --parent "$P"; fi
-    check "11634-F6b $mode exits 1" 1 "$RC"
-    has "11634-F6b $mode refuses another key's SPEC ok" "$OUT" "REFUSED: binding: spec-check --plan did not answer SPEC ok for $P"
-done
-check "11634-F6b nothing created" 0 "$(calls create)"; check "11634-F6b nothing checked" 0 "$(checks)"
 row f8; mkdir -p "$R/a dir"; cp "$F/base.md" "$R/a dir/base.md"
 run "$R/a dir/base.md" --parent "$P" --apply
-has "11634-F8 the spaced absolute path is one argument" "$(cat "$R/argv.log")" '["release","spec-check","'"$P"'","--plan","'"$R"'/a dir/base.md"]'
+has "11634-F8 the spaced absolute path reaches the ticket text" "$OUT" "Plan section: $R/a dir/base.md#S1"
 check "11634-F8 --apply files three" 3 "$(calls create)"
 row f9; mkdir -p "$R/crlf"; awk '{ printf "%s\r\n", $0 }' "$F/base.md" > "$R/crlf/base.md"
-norm() { printf '%s\n' "$1" | sed -e "s#$2#PLAN#g" | grep -v '^PLAN '; }
+norm() { printf '%s\n' "$1" | sed -e "s#$2#PLAN#g"; }
 run "$F/base.md" --parent "$P"; lf_out="$OUT"
 run "$R/crlf/base.md" --parent "$P"; crlf_out="$OUT"
-has "11634-F9 the logged call carries --plan" "$(cat "$R/argv.log")" '"--plan","'"$R"'/crlf/base.md"'
-check "11634-F9 the dry run equals the LF copy's apart from the plan path and the PLAN line" "$(norm "$lf_out" "$F/base.md")" "$(norm "$crlf_out" "$R/crlf/base.md")"
+check "11634-F9 the dry run equals the LF copy's apart from the plan path" "$(norm "$lf_out" "$F/base.md")" "$(norm "$crlf_out" "$R/crlf/base.md")"
 mkdir -p "$R/cr"; tr '\n' '\r' < "$F/base.md" > "$R/cr/base.md"
 run "$R/cr/base.md" --parent "$P"; cr_out="$OUT"
 check "11634-F9 a CR-only copy dry-runs like the LF copy" "$(norm "$lf_out" "$F/base.md")" "$(norm "$cr_out" "$R/cr/base.md")"
@@ -389,15 +294,10 @@ check "11634-F9 --apply files three" 3 "$(calls create)"
 check "11634-F9 no create argument holds a carriage return" 0 "$(grep -E '^\["create"' "$R/argv.log" | grep -cF '\r')"
 doc="$REPO/docs/handover/chief-sections/release-manager.md"
 if grep -qF 'file-slices.sh --plan <plan> --parent <KEY>' "$doc"; then pass "11634-F10 the doc runs file-slices with --plan"; else fail "11634-F10 the doc lacks 'file-slices.sh --plan <plan> --parent <KEY>'"; fi
-if grep -qF 'the signed plan path the PLAN line prints, never a copy' "$doc"; then pass "11634-F10 the doc says the plan is the signed path"; else fail "11634-F10 the doc lacks the signed-plan sentence"; fi
 if grep -qE 'file-slices\.sh <plan>' "$doc"; then fail "11634-F10 the doc still runs file-slices.sh <plan>"; else pass "11634-F10 no positional file-slices line"; fi
 row f11; printf '\377\n' > "$R/bad.md"; run "$R/bad.md" --parent "$P"
 check "11634-F11 a plan that is not UTF-8 exits 2" 2 "$RC"; has "11634-F11 it says it cannot read the plan" "$OUT" 'cannot read the plan'
 check "11634-F11 no release call" 0 "$(calls release)"
-row f13; run "$F/base.md" --parent "$P"
-check "11634-F13 the dry run exits 0" 0 "$RC"; has "11634-F13 the header has the default PLAN line" "$OUT" "PLAN $P $F/base.md $base_sha O-v1.1.3-1243"
-run "$F/base.md" --parent "$P" --apply
-check "11634-F13 --apply files three" 3 "$(calls create)"
 
 row r9; run "$F/base.md" --parent "$P"
 for id in S1 S2 S3; do
@@ -478,7 +378,7 @@ row r18; run "$F/no-goal.md" --parent "$P" --apply
 check "R18 no Goal exits 1" 1 "$RC"; has "R18 names it" "$OUT" 'REFUSED: no **Goal:** line'; check "R18 no write verb" 0 "$(writes)"
 row r18b; run "$F/no-revision.md" --parent "$P"
 check "R18 no revision still dry-runs" 0 "$RC"; has "R18 one revision NOTE" "$OUT" 'NOTE: plan has no revision'
-has "R18 the Why names no revision" "$(body S1)" "Slice of $P, signed plan no-revision.md. Plan dependency: none"
+has "R18 the Why names no revision" "$(body S1)" "Slice of $P, plan no-revision.md. Plan dependency: none"
 
 row r19; run "$F/base.md" --parent "$P" --apply
 check "R19 control: a clean plan files all three" 3 "$(calls create)"

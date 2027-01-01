@@ -922,17 +922,6 @@ describe('signed minerva specs', () => {
       expect(got.code).toBe(got.before);
     });
 
-    it('11634-S1b the PLAN line matches the one PLAN_RE that file-slices.sh parses', async () => {
-      const { plan, r } = bound();
-      const got = await runCli('spec-check', 'K-1');
-      const repo = fileURLToPath(new URL('../../../../', import.meta.url));
-      const found = readFileSync(join(repo, 'scripts/handover/chief-kit/file-slices.sh'), 'utf8').match(/^PLAN_RE = r'(.*)'$/gm) ?? [];
-      expect(found.length, 'one PLAN_RE line').toBe(1);
-      const body = (found[0].match(/^PLAN_RE = r'(.*)'$/) as RegExpMatchArray)[1].replaceAll('(?P<', '(?<');
-      const m = new RegExp(`^(?:${body})$`).exec(got.err[0] ?? '');
-      expect(m?.groups).toMatchObject({ key: 'K-1', path: plan, sha: sha(plan), id: r.id });
-    });
-
     it('11634-S2 the bound plan passes the binding and only the PLAN note is added', () => {
       const { p, plan, r } = bound();
       const out = specCheck(specEnv(), ['K-1'], null, { plan });

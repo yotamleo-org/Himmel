@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# file-slices.sh: files a signed plan's `## S<id>:` sections as seven-section slice tickets under a parent.
+# file-slices.sh: files a plan's `## S<id>:` sections as seven-section slice tickets under a parent.
 set -u
 
 case "${1:-}" in
     -h|--help)
         cat <<'HELP'
-file-slices.sh - file the `## S<id>:` sections of a signed plan as tickets under a parent.
+file-slices.sh - file the `## S<id>:` sections of a plan as tickets under a parent.
 
 usage: file-slices.sh --plan <plan.md> --parent <KEY> [--skip ID,ID] [--proposed-version V]
                       [--apply] [--jira-cli PATH]
 
 Without --apply it only prints what it would file: one SKIP, FILED, NEW or REFUSED row for each
 section, with its text. --apply checks every new slice first, then files them in dependency order.
-  --plan              the path that spec-check prints on its PLAN line, never a copy
+  --plan              the plan in the handover folder, never a copy
   --parent            an Epic gets the slices as children and needs --proposed-version;
                       any other type gets them as follow-ups
   --skip              sections that get no ticket
@@ -33,7 +33,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 git_env_scrub
 
 python3 -I - "$HERE" "$@" <<'PY'
-import atexit, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import atexit, json, os, re, shutil, subprocess, sys, tempfile
 
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = sys.argv[1]
@@ -44,7 +44,6 @@ import holds
 
 USAGE = 'usage: file-slices.sh --plan <plan.md> --parent KEY [--skip ID,...] [--proposed-version V] [--apply] [--jira-cli PATH]'
 KEY_RE = r'[A-Z][A-Z0-9]*-\d+'
-PLAN_RE = r'^PLAN (?P<key>\S+) (?P<path>.+) (?P<sha>[0-9a-f]{64}) (?P<id>\S+)$'
 
 
 def usage(msg=''):
@@ -95,11 +94,9 @@ if cli is None:
         usage('no default Jira CLI (%s): pass --jira-cli' % g.stderr.strip())
     cli = os.path.join(os.path.dirname(g.stdout.strip()), 'scripts', 'jira', 'dist', 'index.js')
 try:
-    raw = open(plan, 'rb').read()
-    text = raw.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+    text = open(plan, 'rb').read().decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
 except (OSError, UnicodeDecodeError) as e:
     usage('cannot read the plan: %s' % e)
-plan_sha = hashlib.sha256(raw).hexdigest()
 plan_abs = os.path.abspath(plan)
 plan_file = os.path.basename(plan)
 
@@ -139,7 +136,7 @@ def para(ls, k, first):
 FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
 SEC = re.compile(r'^## (S\d+[a-z]*(?:-\d+)?):\s*(.*)$')
 STEP = re.compile(r'^## (M\d+):')
-goal = spec_line = None
+goal = None
 sections, step_ids = [], set()
 fence, cur, fenced_as = None, None, ''
 for k in range(start, len(lines)):
@@ -170,8 +167,6 @@ for k in range(start, len(lines)):
         cur['lines'].append(line)
     elif goal is None and line.startswith('**Goal:**'):
         goal = para(lines, k, line[len('**Goal:**'):])
-    elif spec_line is None and line.startswith('**Spec:**'):
-        spec_line = line
 
 if goal is None:
     refuse_run('no **Goal:** line')
@@ -293,38 +288,10 @@ rows = [x.split('\t') for x in r.stdout.splitlines() if re.match(KEY_RE + '\t', 
 if len(rows) >= 500:
     refuse_run('the search returned %d rows; the list may be cut' % len(rows))
 
-r = jira('release', 'spec-check', parent, '--plan', plan_abs)
-sig_line = r.stdout.strip().splitlines()[0] if r.stdout.strip() else '(no line, exit %d)' % r.returncode
-sig = re.match(r'^SPEC ok (\S+) (\S+)(?: (\S+))?', sig_line) if r.returncode == 0 else None
-spec_path = sig.group(2) if sig else ''
-oid = (sig.group(3) or '') if sig else ''
-signed = bool(sig and sig.group(1) == parent and spec_line and os.path.basename(spec_path) in spec_line)
-pl = None
-for w in r.stderr.splitlines():
-    m = re.fullmatch(PLAN_RE, w)
-    if m and m.group('key') == parent:
-        pl = m
-        break
-if not sig or sig.group(1) != parent:
-    first = r.stdout.strip().splitlines()[0] if r.stdout.strip() else '(no line)'
-    bind_why = 'spec-check --plan did not answer SPEC ok for %s with exit 0 (exit %d: %s); its stderr is above' % (parent, r.returncode, first)
-elif not pl:
-    bind_why = 'spec-check printed no PLAN line for %s' % parent
-elif pl.group('sha') != plan_sha:
-    bind_why = 'the plan bytes parsed here have sha256 %s, not the checked %s; the plan changed while it was checked' % (plan_sha, pl.group('sha'))
-else:
-    bind_why = None
-
-print('file-slices: plan %s parent %s (%s, Sector "%s")%s signed: %s' % (
-    plan, parent, ptype, sector, ' proposed-version %s' % version if version else '', sig_line))
-for w in r.stderr.splitlines():
-    if w.strip():
-        print(w)
+print('file-slices: plan %s parent %s (%s, Sector "%s")%s' % (
+    plan, parent, ptype, sector, ' proposed-version %s' % version if version else ''))
 if revision is None:
     print('NOTE: plan has no revision')
-if bind_why:
-    refuse_run('binding: ' + bind_why)
-
 filed = {}
 bad = []
 for sid in slice_ids:
@@ -408,7 +375,7 @@ def body_of(s, keys):
     out = [
         '## Impact', goal, 'This slice: %s.' % heading, '',
         '## What', 'Slice %s of %s (%s, section %s): %s.' % (s['id'], parent, plan_file, s['id'], heading), '',
-        '## Why', 'Slice of %s, signed plan %s%s. Plan dependency: %s.' % (parent, plan_file, rev, strip_end(s['dep']) if s['dep'] is not None else 'no Depends on: line'), '',
+        '## Why', 'Slice of %s, plan %s%s. Plan dependency: %s.' % (parent, plan_file, rev, strip_end(s['dep']) if s['dep'] is not None else 'no Depends on: line'), '',
         '## Plan',
         '1. Write the RED test first: %s.' % (s['red'] or 'no RED: line'),
         '2. Change the files on the Writes line as plan section %s states.' % s['id'],
@@ -486,9 +453,6 @@ if count['REFUSED'] or cycle:
     sys.exit(1)
 if not apply:
     sys.exit(0)
-
-if not signed:
-    refuse_run('signature: --apply needs "SPEC ok %s <spec>" with the plan\'s **Spec:** line naming that spec; got: %s' % (parent, sig_line))
 
 created, owed, unknown = [], [], None
 
@@ -569,9 +533,4 @@ for s in order:
             owed.extend((key, x) for x in dks[n:])
             stop()
         print('LINKED %s blocks %s' % (d, key))
-
-if created:
-    ks = ','.join([parent] + [keys[s['id']] for s in sections if s['id'] in keys])
-    print('NEXT chief: re-sign %s with keys %s: jira release operator spec <release> --keys %s --spec %s --plan %s --supersedes %s plus the --verdict, --decision and --verbatim-file of the signature being superseded'
-          % (parent, ks, ks, spec_path, plan_abs, oid))
 PY

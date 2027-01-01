@@ -21,9 +21,9 @@ import sys
 spec = importlib.util.spec_from_file_location('gen_briefs', sys.argv[1])
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-got = mod.classify(['phase:waiting'], None, None, [], False, False, [], False, False, None, None, ['x'], key='K-1')
+got = mod.classify(['phase:waiting'], None, None, [], False, [], None, ['x'], key='K-1')
 print('classify phase:waiting ->', got[0])
-held = mod.classify(['held'], None, None, [], False, False, [], False, False, None, None, ['x'], key='K-1')
+held = mod.classify(['held'], None, None, [], False, [], None, ['x'], key='K-1')
 print('classify held ->', held[0])
 sys.exit(0 if got[0] == 'build' and held[0] == 'held' else 1)
 PYEOF

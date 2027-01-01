@@ -32,7 +32,6 @@ mf() {
 }
 BUCKET="$WORK/bucket"; REPO="$WORK/repo"; mkdir -p "$REPO"
 unset HIMMEL_BUS_NAME
-export HIMMEL_CORE_CHECK_BATCH=off
 
 cat > "$WORK/wt.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -56,38 +55,8 @@ const fs = require('fs');
 const a = process.argv.slice(2);
 const opt = (n) => { const i = a.indexOf(n); return i < 0 ? null : a[i + 1]; };
 const mirror = opt('--mirror');
-const ticket = (k) => {
-  let t;
-  try { t = fs.readFileSync(mirror + '/' + k + '.md', 'utf8'); } catch (e) { return null; }
-  const f = (n) => ((t.match(new RegExp('^' + n + ': (.*)$', 'm')) || [])[1] || '').replace(/"/g, '');
-  return { type: f('type'), prio: f('priority'), labels: f('labels') };
-};
-if (a[0] === 'release' && a[1] === 'core-check') {
-  const paths = (opt('--paths') || '').split(',').filter(Boolean);
-  const abs = paths.find((p) => p.startsWith('/'));  // the real CLI throws on an absolute --paths (core.ts expandPaths)
-  if (abs) { console.error('release core-check: --paths takes repository-relative paths; ' + abs + ' is absolute'); process.exit(1); }
-  const hit =paths.find((p) => /^(scripts\/handover\/|marketplace\/plugins\/himmel-bus\/)/.test(p));
-  for (const k of a.slice(a.indexOf('--key') + 1)) {
-    const t = ticket(k);
-    if (!t) console.log((fs.existsSync(process.env.CG_STUB_UNKNOWN + '/' + k) ? 'UNKNOWN ' : 'NOT-CORE ') + k);  // only a key the suite marks is a mirror miss
-    else if (t.labels.includes('core') && !hit && a.includes('--docs-only') && paths.length > 0 && paths.every((p) => p.startsWith('docs/') || p.endsWith('.md'))) console.log('BYPASS ' + k + ' design label-only core ticket, docs-only Writes');
-    else if (fs.existsSync(process.env.CG_STUB_NEEDS + '/' + k)) process.stdout.write(fs.readFileSync(process.env.CG_STUB_GOLDEN, 'utf8'));
-    else if (t.type === 'Bug' && /^(Highest|Blocker)$/.test(t.prio)) console.log('BYPASS ' + k + ' emergency Bug at ' + t.prio);
-    else if (t.type === 'Bug') console.log('BYPASS ' + k + ' bug a Bug is not gated');
-    else if (hit) console.log('CORE ' + k + ' ' + hit);
-    else if (t.labels.includes('core')) console.log('CORE ' + k + ' label core');
-    else console.log('NOT-CORE ' + k);
-  }
-} else if (a[0] === 'release' && a[1] === 'spec-check') {
-  let missing = 0;
-  for (const k of a.slice(a.indexOf('--mirror') + 2)) {
-    let r = '';
-    if (process.env.CG_STUB_SPECLINE && fs.existsSync(process.env.CG_STUB_SPECLINE + '/' + k)) { console.log(fs.readFileSync(process.env.CG_STUB_SPECLINE + '/' + k, 'utf8').trim()); continue; }
-    try { r = fs.readFileSync(process.env.CG_STUB_SIGNED + '/' + k, 'utf8').trim(); } catch (e) { missing = 1; }
-    console.log(r ? 'SPEC ok ' + k + ' ' + r : 'NO-SPEC ' + k);
-  }
-  process.exit(missing);
-} else if (a[0] === 'release' && a[1] === 'bucket-check') {
+if (process.env.JIRA_ARGV) fs.appendFileSync(process.env.JIRA_ARGV, a.slice(0, 2).join(' ') + '\n');
+if (a[0] === 'release' && a[1] === 'bucket-check') {
   for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('IN ' + k + ' current=v1.1.3 via=mirror');
 } else if (a[0] === 'mirror') {
   if (process.env.MIRROR_LOG) fs.appendFileSync(process.env.MIRROR_LOG, 'mirror ' + a.join(' ') + ' project=' + process.env.JIRA_PROJECT_KEY + '\n');
@@ -101,19 +70,13 @@ if (a[0] === 'release' && a[1] === 'core-check') {
   process.exit(2);
 }
 EOF
-export GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js" CG_STUB_SIGNED="$WORK/cg-signed" CG_STUB_UNKNOWN="$WORK/cg-unknown"; mkdir -p "$CG_STUB_UNKNOWN"
+export GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js"
 LT_FIXTURES="$(cd "$HERE/../../jira/src/fixtures" && pwd)"; export LT_FIXTURES
-sed "s/ACME-/$KP-/g" "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" > "$WORK/golden.line"
-export CG_STUB_NEEDS="$WORK/cg-needs" CG_STUB_GOLDEN="$WORK/golden.line"; mkdir -p "$CG_STUB_NEEDS"
 export BRIEF_LINT_JIRA_CLI="$GEN_BRIEFS_JIRA_CLI" BRIEF_LINT_MIRROR="$GEN_BRIEFS_MIRROR"
 cat > "$WORK/stub-route.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$ROUTE_LOG"
 case "$1" in
-fold-list)
-    b="$(basename "$3")"
-    if [ -f "$ROUTE_STUB/$b.fail" ]; then cat "$ROUTE_STUB/$b.fail" >&2; exit 1; fi
-    [ ! -f "$ROUTE_STUB/$b.fold" ] || cat "$ROUTE_STUB/$b.fold" ;;
 round-status)
     if [ -f "$ROUTE_STUB/$2.fail" ]; then cat "$ROUTE_STUB/$2.fail" >&2; exit 1; fi
     root_tag="${4//\//_}"
@@ -379,7 +342,6 @@ python3 "$SUT" "$WORK/lane-nomodel.json" --base 4ccb59d --chief BZ --bucket "$WO
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["model"]="claude-opus-5-5"; l[0]["tier"]={"category":"design","reason":"multi-step design"}; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-opus.json"
 python3 "$SUT" "$WORK/lane-opus.json" --base 4ccb59d --chief BZ --bucket "$WORK/b22" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-opus.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-opus.err" && ! ls "$WORK/b22"/*-N901-*.md >/dev/null 2>&1 && pass "an opus model on a non-native lane is refused before anything is written" || fail "opus on a non-native lane rc=$rc"
-
 
 ct_brief() {
     python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0].pop("completes", None); l[0]["scope"]=sys.argv[3]; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ct.json" "$1" || { fail "completes-ticket fixture setup failed"; return 1; }
@@ -1418,7 +1380,7 @@ norm() { sed -E 's#BZ-N[0-9]+-[0-9a-f]{8}#NONCE#g; s#sr-b-[a-z]+#BUCKET#g' "$1";
 lacks "S2a: flag off, the brief carries no Series line" "$(cat "$WORK/sr-b-off/$KP-9301-N931-sr-a-2026-10-08.md")" "**Series"
 unset HIMMEL_CONFIG_DIR
 
-CG="$WORK/cg"; mkdir -p "$CG/mirror" "$CG/specs" "$CG_STUB_SIGNED"
+CG="$WORK/cg"; mkdir -p "$CG/mirror" "$CG/specs"
 export HIMMEL_CONFIG_DIR="$WORK/no-conf"
 printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$CG/mirror/.cursor.json"
 cg_mirror() {
@@ -1433,125 +1395,14 @@ cgrun() {
     GEN_BRIEFS_MIRROR="$CG/mirror" python3 "$SUT" "$CG/$1.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$CG/b-$1" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" 2>&1
 }
 cg_brief() { ls "$CG/b-$1"/*-N941-cg-2026-10-08.md 2>/dev/null; }
-cg_log() { printf '%s' "$CG/b-$1/core-gate.jsonl"; }
-cg_rows() { [ -f "$(cg_log "$1")" ] && grep -c "\"key\": \"$2\"" "$(cg_log "$1")" || echo 0; }
-cg_field() { python3 -I -c 'import json, sys; [print(r.get(sys.argv[3])) for r in map(json.loads, open(sys.argv[1])) if r["key"] == sys.argv[2]]' "$(cg_log "$1")" "$2" "$3" 2>/dev/null; }
-cg_sign() {
-    mkdir -p "$CG/specs/$1"
-    printf '# %s: a fixture design\n' "$2" > "$CG/specs/$1/spec-$1-2026-11-01.md"
-    printf '%s O-R1-%s\n' "$CG/specs/$1/spec-$1-2026-11-01.md" "$1" > "$CG_STUB_SIGNED/$2"
-}
 
 CORE_WRITES="scripts/handover/chief-kit/next-dispatchable.sh"
-cg_mirror "$KP"-9411 Task Medium '[]'
+cg_mirror "$KP"-9411 Task Medium '["core"]'
 cg_workers nospec "$KP"-9411 "$CORE_WRITES" ''
-cgo="$(cgrun nospec)"; rc=$?
-[ "$rc" = 1 ] && has "a build leg with core Writes and no spec exits 1 naming the missing spec" "$cgo" "$KP-9411 is core" || fail "a build leg with core Writes and no spec exits 1 naming the missing spec (rc=$rc): $cgo"
-has "the refusal names the spec-check line (NO-SPEC <KEY>)" "$cgo" "NO-SPEC $KP-9411"
-has "the refusal names the matched path" "$cgo" "$CORE_WRITES"
-has "the refusal says how to sign: minerva, then jira release operator spec" "$cgo" "run minerva, then jira release operator spec"
-[ -z "$(cg_brief nospec)" ] && ! ls "$CG/b-nospec"/*-N941-*.md >/dev/null 2>&1 && pass "a refused core worker gets no brief" || fail "a refused core worker was written"
-[ "$(cg_rows nospec "$KP"-9411)" = 1 ] && [ "$(cg_field nospec "$KP"-9411 outcome)" = refused ] && pass "the refusal appends one refused row" || fail "refused row: $(cat "$(cg_log nospec)" 2>/dev/null)"
-cgo="$(cgrun nospec)"; rc=$?
-[ "$rc" = 1 ] && [ "$(cg_rows nospec "$KP"-9411)" = 1 ] && pass "a re-run reaching the same outcome for the same key and brief appends no second row" || fail "re-run rows=$(cg_rows nospec "$KP"-9411) rc=$rc"
-
-cg_sign one "$KP"-9412
-cg_mirror "$KP"-9412 Task Medium '[]'
-cg_workers signed "$KP"-9412 "$CORE_WRITES" ''
-cgo="$(cgrun signed)"; rc=$?
-[ "$rc" = 0 ] && pass "a core build leg with a signed spec generates (rc 0)" || fail "signed rc=$rc: $cgo"
-has "the signed brief carries a Spec: line with the spec path and record id" "$(cat "$(cg_brief signed)" 2>/dev/null)" "> **Spec:** $KP-9412 $CG/specs/one/spec-one-2026-11-01.md (O-R1-"
-[ "$(cg_rows signed "$KP"-9412)" = 1 ] && [ "$(cg_field signed "$KP"-9412 outcome)" = spec ] && pass "the signed spec appends one spec row" || fail "spec row: $(cat "$(cg_log signed)" 2>/dev/null)"
-BRIEF_LINT_MIRROR="$CG/mirror" bash "$HERE/brief-lint.sh" "$(cg_brief signed)" 2>"$CG/lint.err"; rc=$?
-[ "$rc" = 0 ] && pass "the signed brief passes brief-lint.sh" || fail "signed brief-lint rc=$rc: $(cat "$CG/lint.err")"
-
-cg_mirror "$KP"-9413 Task Medium '["core"]'
-cg_workers design "$KP"-9413 "docs/internals/core-gate-fixture.md" ''
-cgo="$(cgrun design)"; rc=$?
-[ "$rc" = 0 ] && pass "a label-only design leg (docs-only Writes) passes (rc 0)" || fail "design rc=$rc: $cgo"
-has "the design leg's brief carries a Core gate bypass=design line" "$(cat "$(cg_brief design)" 2>/dev/null)" "> **Core gate:** $KP-9413 bypass=design"
-[ "$(cg_rows design "$KP"-9413)" = 1 ] && [ "$(cg_field design "$KP"-9413 outcome)" = bypass ] && [ "$(cg_field design "$KP"-9413 bypass)" = design ] && pass "the design leg appends one bypass row of kind design" || fail "design row: $(cat "$(cg_log design)" 2>/dev/null)"
-
-NK=$KP-9640
-cg_mirror "$KP"-9640 Task Medium '[]'
-touch "$CG_STUB_NEEDS/$KP-9640"
-cg_workers needs "$KP"-9640 "$CORE_WRITES" ''
-cgo="$(cgrun needs)"; rc=$?
-[ "$rc" = 1 ] && has "a BYPASS-NEEDS-SPEC key is refused naming the missing record" "$cgo" "no spec-review record for $KP-9640" || fail "a BYPASS-NEEDS-SPEC key is refused naming the missing record (rc=$rc): $cgo"
-has "the BYPASS-NEEDS-SPEC refusal says the bypass waives the signature, never the spec" "$cgo" "waives the signature, never the spec"
-lacks "the BYPASS-NEEDS-SPEC refusal is not a CORE-CHECK-FAILED" "$cgo" "CORE-CHECK-FAILED"
-[ -z "$(cg_brief needs)" ] && ! ls "$CG/b-needs"/*-N941-*.md >/dev/null 2>&1 && pass "a BYPASS-NEEDS-SPEC worker gets no brief" || fail "a BYPASS-NEEDS-SPEC worker was written"
-[ "$(cg_rows needs "$NK")" = 1 ] && [ "$(cg_field needs "$NK" outcome)" = refused ] && [ "$(cg_field needs "$NK" bypass)" = operator ] && pass "the refusal appends one refused row with bypass set" || fail "needs row: $(cat "$(cg_log needs)" 2>/dev/null)"
-[ "$(python3 -I -c 'import json, sys; print(*[len(json.loads(l)) for l in open(sys.argv[1])])' "$(cg_log needs)" 2>/dev/null)" = 9 ] && pass "the refused row has exactly the nine keys" || fail "needs row keys: $(cat "$(cg_log needs)" 2>/dev/null)"
-cgo="$(cgrun needs)"; rc=$?
-[ "$rc" = 1 ] && [ "$(cg_rows needs "$NK")" = 1 ] && pass "a re-run of the BYPASS-NEEDS-SPEC refusal appends no second row" || fail "needs re-run rows=$(cg_rows needs "$NK") rc=$rc"
-cg_mirror "$KP"-9640 Task Medium '["core"]'
-cg_workers needsdesign "$KP"-9640 "docs/internals/core-gate-fixture.md" ''
-cgo="$(cgrun needsdesign)"; rc=$?
-[ "$rc" = 0 ] && [ "$(cg_field needsdesign "$NK" bypass)" = design ] && pass "a docs-only design leg for a key with no spec is still allowed" || fail "needs design rc=$rc: $cgo $(cat "$(cg_log needsdesign)" 2>/dev/null)"
-export CG_SPECS_DIR="$CG/specs/needs"; mkdir -p "$CG_SPECS_DIR"
-for f in $KP-9640-spec.md $KP-9640-plan.md $KP-9640-critic-spec-r1.md; do printf '# fixture\n' > "$CG_SPECS_DIR/$f"; done
-cgo_with="$(cgrun needs)"; rc_with=$?
-rm -f "${CG_SPECS_DIR:?}/"*
-cgo_without="$(cgrun needs)"; rc_without=$?
-[ "$rc_with" = "$rc_without" ] && [ "$cgo_with" = "$cgo_without" ] && [ "$rc_with" = 1 ] && pass "gen-briefs decides nothing from spec files: the same answer with the fixture specs removed" || fail "specs changed the answer: rc $rc_with vs $rc_without: [$cgo_with] vs [$cgo_without]"
-rm -f "$CG_STUB_NEEDS/$KP-9640"
-
-export CG_STUB_SPECLINE="$WORK/cg-specline"; mkdir -p "$CG_STUB_SPECLINE"
-SK=$KP-9477
-SL_CORE="worker N941: $SK is core ($CORE_WRITES)"
-cg_mirror "$SK" Task Medium '[]'
-sl_gen() {
-    printf '%s\n' "$2" > "$CG_STUB_SPECLINE/$SK"
-    cg_workers "$1" "$SK" "$CORE_WRITES" ''
-    cgo="$(cgrun "$1")"; rc=$?
-}
-sl_gen sno 'SPEC-NEEDS-OPERATOR '"$KP"'-9477 /state/specs/'"$KP"'-9477-spec.md C-R1-9477 O-M1-9477'
-{ [ "$rc" = 1 ] && [ -z "$(cg_brief sno)" ]; } && has "SPEC-NEEDS-OPERATOR from the stub CLI refuses the worker and names the governing record and the chief signature" "$cgo" \
-    "$SL_CORE and needs the operator's own signature (O-M1-9477): the chief's signature C-R1-9477 does not count; see jira release signer-check $SK, then the operator signs it (jira release operator spec <release> ... --signer operator --supersedes C-R1-9477)" \
-    || fail "SPEC-NEEDS-OPERATOR refusal (rc=$rc): $cgo"
-lacks "the SPEC-NEEDS-OPERATOR refusal is not a CORE-CHECK-FAILED" "$cgo" "CORE-CHECK-FAILED"
-[ "$(cg_rows sno "$SK")" = 1 ] && [ "$(cg_field sno "$SK" outcome)" = refused ] && [ "$(cg_field sno "$SK" spec_check)" = "$(cat "$CG_STUB_SPECLINE/$SK")" ] \
-    && pass "the SPEC-NEEDS-OPERATOR refusal appends one refused row carrying the line" || fail "sno row: $(cat "$(cg_log sno)" 2>/dev/null)"
-sl_gen ssu 'SPEC-SIGNER-UNKNOWN '"$KP"'-9477 C-R1-9477 release v1.1.3 chain unreadable'
-{ [ "$rc" = 1 ] && [ -z "$(cg_brief ssu)" ]; } && has "SPEC-SIGNER-UNKNOWN refuses naming the why" "$cgo" \
-    "$SL_CORE and its chief signature C-R1-9477 cannot be checked: signer records unreadable: release v1.1.3 chain unreadable; repair the release named, then re-run" \
-    || fail "SPEC-SIGNER-UNKNOWN refusal (rc=$rc): $cgo"
-lacks "the SPEC-SIGNER-UNKNOWN refusal never says run minerva" "$cgo" "minerva"
-[ "$(cg_field ssu "$SK" outcome)" = refused ] && pass "the SPEC-SIGNER-UNKNOWN refusal appends a refused row" || fail "ssu row: $(cat "$(cg_log ssu)" 2>/dev/null)"
-mkdir -p "$CG/specs/sl"; printf '# %s: a fixture design\n' "$SK" > "$CG/specs/sl/spec.md"
-sl_gen sokc "SPEC ok $SK $CG/specs/sl/spec.md C-R1-9477"
-[ "$rc" = 0 ] && [ -n "$(cg_brief sokc)" ] && pass "R1 twin: a chief-signed SPEC ok generates" || fail "chief-signed SPEC ok rc=$rc: $cgo"
-sl_gen soko "SPEC ok $SK $CG/specs/sl/spec.md O-R1-9477"
-[ "$rc" = 0 ] && [ -n "$(cg_brief soko)" ] && pass "R3 twin: an operator-signed SPEC ok generates" || fail "operator-signed SPEC ok rc=$rc: $cgo"
-n=0
-while IFS=$'\t' read -r want line; do
-    n=$((n + 1)); sl_gen "fx$n" "$line"; erc=1
-    case "$want" in
-        none) exp='CORE-CHECK-FAILED spec-check printed no parseable line for '"$KP"'-9477' ;;
-        'SPEC ok '*) exp="$SL_CORE"; erc=0 ;;
-        SPEC-STALE\ *|NO-SPEC\ *) exp="$SL_CORE and has no signed minerva spec: $line;" ;;
-        SPEC-NEEDS-OPERATOR\ *) sig="${want#* sig=}"; sig="${sig%% *}"
-            exp="$SL_CORE and needs the operator's own signature (${want#* governing=}): the chief's signature $sig does not count;" ;;
-        SPEC-SIGNER-UNKNOWN\ *) sig="${want#* sig=}"; sig="${sig%% *}"
-            exp="$SL_CORE and its chief signature $sig cannot be checked: signer records unreadable: ${want#* why=};" ;;
-        *) exp="no such answer: $want" ;;
-    esac
-    if [ "$erc" = 0 ]; then
-        { [ "$rc" = 0 ] && [ -n "$(cg_brief "fx$n")" ]; } && pass "fixture line $n parses to its answer: $want" || fail "fixture [$line] want [$want] (rc=$rc want 0): $cgo"
-    else
-        { [ "$rc" = 1 ] && case "$cgo" in *"$exp"*) true ;; *) false ;; esac; } && pass "fixture line $n parses to its answer: $want" || fail "fixture [$line] want [$want] (rc=$rc want 1, missing '$exp'): $cgo"
-    fi
-done < <(sed "s/@@KP@@/$KP/g" "$HERE/fixtures/spec-check-lines.txt")
-[ "$n" -ge 11 ] && pass "every line of fixtures/spec-check-lines.txt parses to its expected answer, the spaced path included; a cut line is no answer ($n lines)" \
-    || fail "the fixture held $n lines, want at least 11"
-rm -f "$CG_STUB_SPECLINE/$SK"
-
-cg_mirror "$KP"-9440 Task Medium '["core"]'
-cg_workers absdesign "$KP"-9440 "$WORK/handovers/specs/core-gate-fixture.md" ''
-cgo="$(cgrun absdesign)"; rc=$?
-[ "$rc" = 0 ] && pass "a label-only leg writing an absolute handover-root .md is a design leg (rc 0)" || fail "absolute design rc=$rc: $cgo"
-[ "$(cg_field absdesign "$KP"-9440 bypass)" = design ] && pass "the absolute-path design leg appends one bypass row of kind design" || fail "absolute design row: $(cat "$(cg_log absdesign)" 2>/dev/null)"
+cgo="$(JIRA_ARGV="$CG/asked" cgrun nospec)"; rc=$?
+[ "$rc" = 0 ] && [ -n "$(cg_brief nospec)" ] && pass "a build leg on a core script with no signed plan gets its brief" || fail "a build leg on a core script with no signed plan rc=$rc: $cgo"
+[ -s "$CG/asked" ] && ! grep -qE '^release ' "$CG/asked" && pass "and Jira is asked for no signature" || fail "Jira was asked: $(cat "$CG/asked" 2>/dev/null)"
+[ ! -e "$CG/b-nospec/core-gate.jsonl" ] && pass "and no gate log is written" || fail "a gate log was written"
 
 LK_FIX="$HERE/fixtures/leg-kind-lines.txt"
 LK_DESIGN="$(sed -n 1p "$LK_FIX" 2>/dev/null)"; LK_BUILD="$(sed -n 2p "$LK_FIX" 2>/dev/null)"
@@ -1576,7 +1427,7 @@ NWB="$WORK/nowrites-bucket/$KP-9001-N901-plain-fix-2026-10-08.md"
 got="$(lk_lines "$NWB")"
 [ -f "$NWB" ] && [ -z "$got" ] && pass "a Writes: none named leg renders no Leg kind line" || fail "none named Leg kind: '$got' ($NWB)"
 lkbad=0
-for n in lkdesign lkbuild lkdocs lkstray signed; do
+for n in lkdesign lkbuild lkdocs lkstray; do
     while IFS= read -r ln; do grep -Fxq -- "$ln" "$LK_FIX" || lkbad=1; done <<LKEOF
 $(lk_lines "$(cg_brief "$n")")
 LKEOF
@@ -1584,111 +1435,7 @@ LKEOF
 done
 [ "$lkbad" = 0 ] && pass "every rendered Leg kind line is a line of fixtures/leg-kind-lines.txt (grep -Fx)" || fail "a rendered Leg kind line is not in $LK_FIX"
 
-cg_mirror "$KP"-9414 Bug Medium '[]'
-cg_workers bug "$KP"-9414 "$CORE_WRITES" ''
-cgo="$(cgrun bug)"; rc=$?
-[ "$rc" = 0 ] && pass "a Bug on core Writes passes (rc 0)" || fail "bug rc=$rc: $cgo"
-has "the Bug's brief carries a Core gate bypass=bug line" "$(cat "$(cg_brief bug)" 2>/dev/null)" "> **Core gate:** $KP-9414 bypass=bug"
-[ "$(cg_rows bug "$KP"-9414)" = 1 ] && [ "$(cg_field bug "$KP"-9414 bypass)" = bug ] && pass "the Bug appends one bypass row of kind bug" || fail "bug row: $(cat "$(cg_log bug)" 2>/dev/null)"
-
-cg_mirror "$KP"-9415 Bug Highest '[]'
-cg_workers emergency "$KP"-9415 "$CORE_WRITES" ''
-cgo="$(cgrun emergency)"; rc=$?
-[ "$rc" = 0 ] && pass "an emergency (a Bug at Highest) on core Writes passes (rc 0)" || fail "emergency rc=$rc: $cgo"
-has "the emergency's brief carries a Core gate bypass=emergency line" "$(cat "$(cg_brief emergency)" 2>/dev/null)" "> **Core gate:** $KP-9415 bypass=emergency"
-[ "$(cg_rows emergency "$KP"-9415)" = 1 ] && [ "$(cg_field emergency "$KP"-9415 bypass)" = emergency ] && pass "the emergency appends one bypass row of kind emergency" || fail "emergency row: $(cat "$(cg_log emergency)" 2>/dev/null)"
-
-cg_mirror "$KP"-9416 Task Medium '["core"]'
-cg_workers designcore "$KP"-9416 "marketplace/plugins/himmel-bus/SKILL.md" ''
-cgo="$(cgrun designcore)"; rc=$?
-[ "$rc" = 1 ] && has "a design leg writing core code is refused, not bypassed" "$cgo" "$KP-9416 is core" || fail "design-core rc=$rc: $cgo"
-[ -z "$(cg_brief designcore)" ] && [ "$(cg_field designcore "$KP"-9416 outcome)" = refused ] && pass "the refused design-core leg writes no brief and one refused row" || fail "design-core: $(cat "$(cg_log designcore)" 2>/dev/null)"
-
-cg_mirror "$KP"-9417 Task Medium '[]'
-cg_workers cb "$KP"-9417 "$CORE_WRITES" ',"core_bypass":"operator said so"'
-cgo="$(cgrun cb)"; rc=$?
-[ "$rc" = 1 ] && has "a worker carrying core_bypass is refused naming it" "$cgo" "core_bypass is refused" || fail "core_bypass rc=$rc: $cgo"
-cg_workers bp "$KP"-9417 "$CORE_WRITES" ',"bypass":"emergency"'
-cgo="$(cgrun bp)"; rc=$?
-[ "$rc" = 1 ] && has "a worker carrying bypass is refused naming it" "$cgo" "bypass is refused" || fail "bypass rc=$rc: $cgo"
-[ -z "$(cg_brief cb)$(cg_brief bp)" ] && pass "a worker carrying a bypass key gets no brief" || fail "a bypass-key worker was written"
-
-touch "$CG_STUB_UNKNOWN/$KP-9418"
-cg_workers miss "$KP"-9418 "$CORE_WRITES" ''
-cgo="$(cgrun miss)"; rc=$?
-[ "$rc" = 1 ] && has "a mirror miss is refused" "$cgo" "$KP-9418" || fail "mirror miss rc=$rc: $cgo"
-[ "$(cg_rows miss "$KP"-9418)" = 1 ] && [ "$(cg_field miss "$KP"-9418 outcome)" = unknown ] && pass "the mirror miss appends one unknown row" || fail "unknown row: $(cat "$(cg_log miss)" 2>/dev/null)"
-
-cg_mirror "$KP"-9419 Task Medium '[]'
-cg_workers nodist "$KP"-9419 "$CORE_WRITES" ''
-cgo="$(GEN_BRIEFS_JIRA_CLI="$CG/no-dist/index.js" cgrun nodist)"; rc=$?
-[ "$rc" = 1 ] && has "no dist/: CORE-CHECK-FAILED" "$cgo" "CORE-CHECK-FAILED" || fail "no dist on rc=$rc: $cgo"
-[ "$(cg_field nodist "$KP"-9419 outcome)" = failed ] && pass "no dist/ appends a failed row" || fail "failed row: $(cat "$(cg_log nodist)" 2>/dev/null)"
-[ -z "$(cg_brief nodist)" ] && pass "a core-check that cannot run writes no brief" || fail "a brief was written with no dist"
-printf '// valid JavaScript that exits 0 and prints no verdict line\n' > "$CG/junk.js"
-cgo="$(GEN_BRIEFS_JIRA_CLI="$CG/junk.js" cgrun nodist)"; rc=$?
-[ "$rc" = 1 ] && has "a core-check that prints nothing parseable is CORE-CHECK-FAILED" "$cgo" "CORE-CHECK-FAILED" || fail "unparseable rc=$rc: $cgo"
-printf "console.log('BYPASS $KP-9419');\n" > "$CG/truncated.js"
-cgo="$(GEN_BRIEFS_JIRA_CLI="$CG/truncated.js" cgrun nodist)"; rc=$?
-[ "$rc" = 1 ] && has "a truncated BYPASS line (no kind, no reason) is CORE-CHECK-FAILED, never a bypass" "$cgo" "CORE-CHECK-FAILED" || fail "truncated BYPASS rc=$rc: $cgo"
-[ -z "$(cg_brief nodist)" ] && pass "a truncated BYPASS line writes no brief" || fail "a brief was written for a truncated BYPASS line"
-
-cg_mirror "$KP"-9421 Task Medium '[]'
-cg_workers off "$KP"-9421 "$CORE_WRITES" ''
-cgo="$(HIMMEL_FLAG_CORE_GATE=0 cgrun off)"; rc=$?
-[ "$rc" = 1 ] && has "the old flag variable set to 0: a core build leg with no spec is refused" "$cgo" "$KP-9421 is core" || fail "old flag 0 rc=$rc: $cgo"
-[ -z "$(cg_brief off)" ] && [ "$(cg_rows off "$KP"-9421)" = 1 ] && pass "the refusal writes no brief and one refused row" || fail "old flag 0 wrote a brief or a wrong log: $(cat "$(cg_log off)" 2>/dev/null)"
-cg_sign two "$KP"-9421
-cg_workers on9421 "$KP"-9421 "$CORE_WRITES" ''
-cgo="$(cgrun on9421)"; rc=$?
-[ "$rc" = 0 ] && pass "the same worker with a signed spec generates (rc 0)" || fail "on9421 rc=$rc: $cgo"
-
 WS="$WORK/handovers/yotamleo/himmel/specs"; mkdir -p "$WS/designs" "$WS/ledgers/spec-rounds"
-NOLEDGER_KEY="$KP-9432" EMPTY_KEY="$KP-9439"
-# shellcheck disable=SC2016  # the instruction line's backticks are literal product text
-INSTR='each kind-scoped id is a `## Ticket coverage` line: `- <kind>:<id>: done` or `- <kind>:<id>: deferred → HIMMEL-<n>` (for example `spec:F1` and `plan:F1` are separate)'
-cg_signed_at() {
-    printf '%s O-R1-%s\n' "$2" "$1" > "$CG_STUB_SIGNED/$1"
-}
-cg_mirror "$KP"-9431 Task Medium '[]'; cg_signed_at "$KP"-9431 "$WS/designs/$KP-9431-fold.md"
-printf -- '- m-a (minor) spec r3 %s\n- c1 (minor; out-of-closure) spec r4 %s\n- F1 (minor) spec r3 %s\n- F1 (medium) plan r3 %s\n' "$WS/designs/$KP-9431-fold.md.critic-spec-r3.md" "$WS/designs/$KP-9431-fold.md.critic-spec-r4.md" "$WS/designs/$KP-9431-fold.md.critic-spec-r3.md" "$WS/designs/$KP-9431-fold.md.critic-plan-r3.md" > "$ROUTE_STUB/$KP-9431-fold.md.fold"
-cg_workers r13 "$KP"-9431 "$CORE_WRITES" ''
-: > "$ROUTE_LOG"; cgo="$(cgrun r13)"; rc=$?
-B13="$(cat "$(cg_brief r13)" 2>/dev/null)"
-[ "$rc" = 0 ] && pass "R13: a signed key with folded findings generates (rc 0)" || fail "R13 rc=$rc: $cgo"
-has "R13: the brief carries the Folded critic findings heading" "$B13" "## Folded critic findings"
-has "R13: the brief carries the first fold-list line" "$B13" "- m-a (minor) spec r3 $WS/designs/$KP-9431-fold.md.critic-spec-r3.md"
-has "R13: the brief carries the second fold-list line" "$B13" "- c1 (minor; out-of-closure) spec r4 $WS/designs/$KP-9431-fold.md.critic-spec-r4.md"
-has "folded kind collisions reach brief: complete SPEC F1 provenance" "$B13" "- F1 (minor) spec r3 $WS/designs/$KP-9431-fold.md.critic-spec-r3.md"
-has "folded kind collisions reach brief: complete PLAN F1 provenance" "$B13" "- F1 (medium) plan r3 $WS/designs/$KP-9431-fold.md.critic-plan-r3.md"
-has "R13: the block ends with the Ticket coverage instruction line" "$B13" "$INSTR"
-has "R13: the stand-in saw fold-list --spec <the SPEC ok path>" "$(cat "$ROUTE_LOG")" "fold-list --spec $WS/designs/$KP-9431-fold.md"
-BRIEF_LINT_MIRROR="$CG/mirror" bash "$HERE/brief-lint.sh" "$(cg_brief r13)" 2>"$CG/lint13.err"; rc=$?
-[ "$rc" = 0 ] && pass "R13: the brief with the folded block passes brief-lint.sh" || fail "R13 brief-lint rc=$rc: $(cat "$CG/lint13.err")"
-cg_mirror "$KP"-9432 Task Medium '[]'; cg_signed_at "$KP"-9432 "$WS/designs/$KP-9432-fold.md"
-cg_workers r13none "$KP"-9432 "$CORE_WRITES" ''
-cgo="$(cgrun r13none)"; rc=$?
-B13N="$(cat "$(cg_brief r13none)" 2>/dev/null)"
-[ "$rc" = 0 ] && has "R13 sibling: a key with no ledger gets none recorded" "$B13N" "> **Folded critic findings:** none recorded ($NOLEDGER_KEY has no round ledger)" || fail "R13 sibling rc=$rc: $cgo"
-lacks "R13 sibling: no Folded critic findings heading when nothing is folded" "$B13N" "## Folded critic findings"
-printf '{"v":1}\n' > "$WS/ledgers/spec-rounds/$KP-9439.jsonl"
-cg_mirror "$KP"-9439 Task Medium '[]'; cg_signed_at "$KP"-9439 "$WS/designs/$KP-9439-fold.md"
-cg_workers r13empty "$KP"-9439 "$CORE_WRITES" ''
-cgo="$(cgrun r13empty)"; rc=$?
-[ "$rc" = 0 ] && has "R13 sibling: a key whose ledger folds nothing says so" "$(cat "$(cg_brief r13empty)" 2>/dev/null)" "> **Folded critic findings:** none recorded (${EMPTY_KEY}'s ledger folds no finding)" || fail "R13 empty-ledger rc=$rc: $cgo"
-cg_mirror "$KP"-9433 Task Medium '[]'; cg_signed_at "$KP"-9433 "$WS/designs/$KP-9687-borrowed.md"
-printf -- '- m-z (minor) spec r3 %s\n' "$WS/designs/$KP-9687-borrowed.md.critic-spec-r3.md" > "$ROUTE_STUB/$KP-9687-borrowed.md.fold"
-cg_workers r13b "$KP"-9433 "$CORE_WRITES" ''
-: > "$ROUTE_LOG"; cgo="$(cgrun r13b)"; rc=$?
-[ "$rc" = 0 ] && has "R13b: the brief carries the borrowed spec's folded line" "$(cat "$(cg_brief r13b)" 2>/dev/null)" "- m-z (minor) spec r3" || fail "R13b rc=$rc: $cgo"
-has "R13b: the stand-in saw the SPEC ok path" "$(cat "$ROUTE_LOG")" "fold-list --spec $WS/designs/$KP-9687-borrowed.md"
-lacks "R13b: no fold-list path built from the worker's key" "$(grep '^fold-list' "$ROUTE_LOG")" "$KP-9433"
-cg_mirror "$KP"-9438 Task Medium '[]'; cg_signed_at "$KP"-9438 "$WS/designs/$KP-9438-fold.md"
-printf ''"$KP"'-9438 ledger line 3 does not parse; restore it from the state repo history\n' > "$ROUTE_STUB/$KP-9438-fold.md.fail"
-cg_workers r13fail "$KP"-9438 "$CORE_WRITES" ''
-cgo="$(cgrun r13fail)"; rc=$?
-[ "$rc" = 1 ] && has "R13: a failing fold-list refuses the brief naming its error" "$cgo" "$KP-9438 ledger line 3 does not parse" || fail "R13 fold-list failure rc=$rc: $cgo"
-[ -z "$(cg_brief r13fail)" ] && pass "R13: a failing fold-list writes no brief" || fail "R13: a brief was written though fold-list failed"
 
 T13=''"$KP"'-9434 has had its writer rounds'
 cg_mirror "$KP"-9434 Task Medium '[]'
@@ -1993,18 +1740,18 @@ o="$(LT_STUB_FILE="$WORK/lt-key-test.json" ltrun keyhit)"; rc=$?
 [ "$rc" = 1 ] && pass "I10 tripwire: test project key TEST matches TEST-4" || fail "I10 key TEST-4 rc=$rc: $o"
 ltmk vfj 'w["live_test"]="jira"'
 o="$(LT_STUB_RC=1 ltrun vfj)"; rc=$?
-{ [ "$rc" = 1 ] && [ -z "$(ltbrief vfj)" ]; } && has "I10 the verb failing dies like CORE-CHECK-FAILED for a live_test jira worker" "$o" "CORE-CHECK-FAILED jira live-test" || fail "I10 verb failure (jira worker) rc=$rc: $o"
+{ [ "$rc" = 1 ] && [ -z "$(ltbrief vfj)" ]; } && has "I10 the verb failing dies like LIVE-TEST-FAILED for a live_test jira worker" "$o" "LIVE-TEST-FAILED jira live-test" || fail "I10 verb failure (jira worker) rc=$rc: $o"
 ltmk vfu ''
 o="$(LT_STUB_RC=1 ltrun vfu)"; rc=$?
-{ [ "$rc" = 1 ] && [ -z "$(ltbrief vfu)" ]; } && has "I10 the verb failing dies like CORE-CHECK-FAILED for an unmarked worker (the key scan never skips)" "$o" "CORE-CHECK-FAILED jira live-test" || fail "I10 verb failure (unmarked) rc=$rc: $o"
+{ [ "$rc" = 1 ] && [ -z "$(ltbrief vfu)" ]; } && has "I10 the verb failing dies like LIVE-TEST-FAILED for an unmarked worker (the key scan never skips)" "$o" "LIVE-TEST-FAILED jira live-test" || fail "I10 verb failure (unmarked) rc=$rc: $o"
 printf 'not json\n' > "$WORK/lt-junk.json"
 ltmk vjunk ''
 o="$(LT_STUB_FILE="$WORK/lt-junk.json" ltrun vjunk)"; rc=$?
-[ "$rc" = 1 ] && has "I10 a verb answer that does not parse dies like CORE-CHECK-FAILED" "$o" "CORE-CHECK-FAILED jira live-test" || fail "I10 unparseable verb rc=$rc: $o"
+[ "$rc" = 1 ] && has "I10 a verb answer that does not parse dies like LIVE-TEST-FAILED" "$o" "LIVE-TEST-FAILED jira live-test" || fail "I10 unparseable verb rc=$rc: $o"
 printf '{}\n' > "$WORK/lt-empty.json"
 ltmk vempty ''
 o="$(LT_STUB_FILE="$WORK/lt-empty.json" ltrun vempty)"; rc=$?
-[ "$rc" = 1 ] && has "I10 a verb answer with no test_project field dies like CORE-CHECK-FAILED" "$o" "no test_project field" || fail "I10 empty verb object rc=$rc: $o"
+[ "$rc" = 1 ] && has "I10 a verb answer with no test_project field dies like LIVE-TEST-FAILED" "$o" "no test_project field" || fail "I10 empty verb object rc=$rc: $o"
 lacks "I10 control: an unmarked worker with no phrase generates with no Live test line" "$b1" "**Live test:**"
 # shellcheck disable=SC2016  # python source in single quotes
 lt16="$(python3 -I -c '
@@ -2200,8 +1947,6 @@ o1="$(cgrun p4proof)"; rc1=$?; o2="$(cgrun p4plain)"; rc2=$?
 { [ "$rc1" = 0 ] && [ "$rc2" = 0 ]; } && pass "P4 the proof entry and the same entry without a kind both generate under a core key" || fail "P4 rc=$rc1/$rc2: $o1 $o2"
 same="$(python3 -I -c 'import json,sys; a,b=(json.load(open(f))[0] for f in sys.argv[1:3]); print(all(a.get(k,"native" if k=="lane" else None)==b.get(k,"native" if k=="lane" else None) for k in ("model","profile","lane")), a["profile"])' "$CG/p4proof.json.out" "$CG/p4plain.json.out" 2>&1)"
 [ "$same" = "True worker-docs" ] && pass "P4 the same model, profile and lane (worker-docs)" || fail "P4 model/profile/lane differ: $same"
-cl1="$(grep '^> \*\*Core gate:\*\*' "$(cg_brief p4proof)" 2>/dev/null)"; cl2="$(grep '^> \*\*Core gate:\*\*' "$(cg_brief p4plain)" 2>/dev/null)"
-{ [ -n "$cl1" ] && [ "$cl1" = "$cl2" ]; } && pass "P4 the same Core gate line with and without the kind" || fail "P4 Core gate lines: [$cl1] vs [$cl2]"
 [ "$(lk_lines "$(cg_brief p4plain)")" = "$LK_DESIGN" ] && [ -z "$(lk_lines "$(cg_brief p4proof)")" ] && pass "P4 only the entry without the kind carries the design Leg kind line" || fail "P4 Leg kind: proof [$(lk_lines "$(cg_brief p4proof)")] plain [$(lk_lines "$(cg_brief p4plain)")]"
 
 MS_ROOT="$WORK/handovers"; MS_DIR="$WS/designs"; MS_PLANS="$WS/plans"
@@ -2293,10 +2038,10 @@ MS3K=$KP-9465; MS3="$MS_DIR/$MS3K-x"
 cg_mirror "$MS3K" Task Medium '["core"]'
 ms_gen ms3bare "$MS3K" "$MS3.md $MS3.estimate.json $MS3.html"
 B3="$(cg_brief ms3bare)"
-{ [ "$rc" = 0 ] && ms_has "$(cat "$B3" 2>/dev/null)" "> **Core gate:** $MS3K bypass=design" && [ "$(lk_lines "$B3")" = "$LK_DESIGN" ]; } && pass "R3 a bare estimate and page beside the spec: rc 0, bypass=design, design Leg kind line" || fail "R3 bare rc=$rc: $cgo"
+{ [ "$rc" = 0 ] && [ "$(lk_lines "$B3")" = "$LK_DESIGN" ]; } && pass "R3 a bare estimate and page beside the spec: rc 0, design Leg kind line" || fail "R3 bare rc=$rc: $cgo"
 ms_gen ms3tick "$MS3K" "\`$MS3.md\` \`$MS3.estimate.json\` \`$MS3.html\`"
 B3T="$(cg_brief ms3tick)"
-{ [ "$rc" = 0 ] && ms_has "$(cat "$B3T" 2>/dev/null)" "> **Core gate:** $MS3K bypass=design" && [ "$(lk_lines "$B3T")" = "$LK_DESIGN" ]; } && pass "R3 the same names in backticks: rc 0, bypass=design, design Leg kind line" || fail "R3 backticks rc=$rc: $cgo"
+{ [ "$rc" = 0 ] && [ "$(lk_lines "$B3T")" = "$LK_DESIGN" ]; } && pass "R3 the same names in backticks: rc 0, design Leg kind line" || fail "R3 backticks rc=$rc: $cgo"
 for b in "$B3" "$B3T"; do
     r3n="$(ms_line "$b" | sed 's/^> \*\*Writes:\*\* //' | tr ' ' '\n' | grep -c .)"
     r3d="$(ms_line "$b" | sed 's/^> \*\*Writes:\*\* //' | tr ' ' '\n' | sort | uniq -d)"
@@ -2304,21 +2049,21 @@ for b in "$B3" "$B3T"; do
 done
 mkdir -p "$WORK/outside-ms/specs/designs"; : > "$WORK/outside-ms/real.json"
 ln -s "$WORK/outside-ms" "$MS_ROOT/lnk-ms"; ln -s "$WORK/outside-ms/real.json" "$MS_DIR/$MS3K-sym.estimate.json"
-ms3_refused() {
+ms3_build() {
     ms_gen "$1" "$MS3K" "$2"
-    { [ "$rc" = 1 ] && [ -z "$(cg_brief "$1")" ] && ms_has "$cgo" "$MS3K is core"; } && pass "R3 control: $3 is refused as before" || fail "R3 control $3 rc=$rc: $cgo"
+    { [ "$rc" = 0 ] && [ "$(lk_lines "$(cg_brief "$1")")" = "$LK_BUILD" ]; } && pass "R3 control: $3 makes a build leg" || fail "R3 control $3 rc=$rc: $cgo"
 }
-ms3_refused ms3data "$MS3.md $MS_DIR/$MS3K-data.json" "a non-sibling .json beside the spec"
-ms3_refused ms3list "$MS_DIR/ ($MS3K-x.md, $MS3K-x.estimate.json)" "the absolute dir/ (a, b) list form"
-ms3_refused ms3out "$WORK/outside-ms/specs/designs/$MS3K-x.md $WORK/outside-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate outside the handover root"
-ms3_refused ms3lnk "$MS_ROOT/lnk-ms/specs/designs/$MS3K-x.md $MS_ROOT/lnk-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate reached through a symlink out of the root"
-ms3_refused ms3sym "$MS_DIR/$MS3K-sym.md $MS_DIR/$MS3K-sym.estimate.json" "an estimate that is a symlink to a file outside the root"
+ms3_build ms3data "$MS3.md $MS_DIR/$MS3K-data.json" "a non-sibling .json beside the spec"
+ms3_build ms3list "$MS_DIR/ ($MS3K-x.md, $MS3K-x.estimate.json)" "the absolute dir/ (a, b) list form"
+ms3_build ms3out "$WORK/outside-ms/specs/designs/$MS3K-x.md $WORK/outside-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate outside the handover root"
+ms3_build ms3lnk "$MS_ROOT/lnk-ms/specs/designs/$MS3K-x.md $MS_ROOT/lnk-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate reached through a symlink out of the root"
+ms3_build ms3sym "$MS_DIR/$MS3K-sym.md $MS_DIR/$MS3K-sym.estimate.json" "an estimate that is a symlink to a file outside the root"
 cg_mirror "$KP"-9469 Task Medium '["core"]'
 ms_gen ms3flip "$KP"-9469 "docs/foo.md; grep scripts/ (x.sh, y.sh) -n"
-{ [ "$rc" = 1 ] && [ -z "$(cg_brief ms3flip)" ] && ms_has "$cgo" "$KP-9469 is core"; } && pass "R3 control: a Writes text whose read-only strip leaves build paths stays a build leg, refused as core" || fail "R3 control read-only strip rc=$rc: $cgo"
+{ [ "$rc" = 0 ] && [ "$(lk_lines "$(cg_brief ms3flip)")" = "$LK_BUILD" ]; } && pass "R3 control: a Writes text whose read-only strip leaves build paths stays a build leg" || fail "R3 control read-only strip rc=$rc: $cgo"
 cg_mirror "$KP"-9470 Task Medium '["core"]'
 ms_gen ms3ro "$KP"-9470 "docs/foo.md (grep -n x $MS_DIR/$KP-9470-x.md) $MS_DIR/$KP-9470-x.estimate.json"
-{ [ "$rc" = 1 ] && [ -z "$(cg_brief ms3ro)" ] && ms_has "$cgo" "$KP-9470 is core"; } && pass "R3 control: a spec named only in a read-only clause exempts no sibling, refused as core" || fail "R3 control spec in a read-only clause rc=$rc: $cgo"
+{ [ "$rc" = 0 ] && [ "$(lk_lines "$(cg_brief ms3ro)")" = "$LK_BUILD" ]; } && pass "R3 control: a spec named only in a read-only clause exempts no sibling: a build leg" || fail "R3 control spec in a read-only clause rc=$rc: $cgo"
 ms_gen ms3symonly "$MS3K" "$MS_DIR/$MS3K-sym.md"
 B3S="$(cg_brief ms3symonly)"
 r3s_est="$(ms_added "$B3S" x | grep -cxF "$MS_DIR/$MS3K-sym.estimate.json")"
@@ -2912,38 +2657,6 @@ sys.stdout.write(body)
 PYEOF
 mkdir -p "$P9/override"
 printf '#!/usr/bin/env bash\nexec python3 -I "%s/gh.py" "%s" "%s" "$@"\n' "$P9" "$FX9" "$P9" > "$P9/gh.sh"; chmod +x "$P9/gh.sh"
-cat > "$P9/jira.js" <<'EOF'
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const a = process.argv.slice(2);
-const keysAfter = (flag, skip) => a.slice(a.indexOf(flag) + skip);
-const log = (s) => { if (process.env.STUB9_LOG) fs.appendFileSync(process.env.STUB9_LOG, s + '\n'); };
-if (a[0] === 'release' && a[1] === 'core-check' && process.env.STUB9_CORE) {
-  log('core-check ' + keysAfter('--key', 1).join(' '));
-  const m = process.env.STUB9_CORE;
-  const only = process.env.STUB9_CORE_ONLY;
-  if (m === 'exit2' && (!only || keysAfter('--key', 1).includes(only))) process.exit(2);
-  if (m === 'exit2') { for (const k of keysAfter('--key', 1)) console.log('NOT-CORE ' + k); process.exit(0); }
-  if (m !== 'noline') for (const k of keysAfter('--key', 1)) console.log(m === 'NOT-CORE' || m === 'UNKNOWN' ? m + ' ' + k : m === 'CORE' ? 'CORE ' + k + ' ' + (process.env.STUB9_CORE_WHY || 'label core') : m + ' ' + k + ' design fixture reason');
-  process.exit(0);
-}
-if (a[0] === 'release' && a[1] === 'spec-check' && process.env.STUB9_SPEC) {
-  log('spec-check ' + keysAfter('--mirror', 2).join(' '));
-  const m = process.env.STUB9_SPEC;
-  if (m === 'exit2') process.exit(2);
-  if (m === 'noline') process.exit(0);
-  let bad = 0;
-  for (const k of keysAfter('--mirror', 2)) {
-    if (m === 'ok' || (m.startsWith('no-only:') && m.slice(8) !== k)) console.log('SPEC ok ' + k + ' specs/designs/' + k + '-x.md O-v1.1.3-1');
-    else if (m.startsWith('no-only:')) { console.log('NO-SPEC ' + k); bad = 1; }
-    else if (m === 'mixed') { const v = { 99101: 'SPEC ok ' + k + ' specs/designs/a.md O-v1.1.3-1', 99102: 'NO-SPEC ' + k, 99103: 'SPEC-SIGNER-UNKNOWN ' + k + ' O-v1.1.3-1 records unreadable' }[k.slice(7)] || 'NO-SPEC ' + k; bad = bad || !v.startsWith('SPEC ok'); console.log(v); }
-    else { console.log(m.replace('KEY', k)); bad = 1; }
-  }
-  process.exit(bad);
-}
-const r = spawnSync('node', [process.env.STUB9_BASE].concat(a), { stdio: 'inherit' });
-process.exit(r.status === null ? 2 : r.status);
-EOF
 cat > "$P9/chain-stub.mjs" <<'EOF'
 import { appendFileSync } from 'node:fs';
 const a = process.argv.slice(2);
@@ -2953,7 +2666,6 @@ const out = {};
 for (const k of a[a.indexOf('--holds') + 1].split(',')) out[k] = [{ on: process.env.STUB9_CS_ON || 'SENTINEL-WAKE', until: null, reason: 'r', owner: 'o', clears: 'x', status: 'open', added: '2026-11-09T09:00:00Z' }];
 process.stdout.write(JSON.stringify(out) + '\n');
 EOF
-export STUB9_BASE="$GEN_BRIEFS_JIRA_CLI"
 w9() {
     local ks k1 wr=''
     ks="$(printf '%s' "$2" | sed -e 's/[^,][^,]*/"&"/g' -e 's/"\([0-9][0-9]*\)"/"HIMMEL-\1"/g')"
@@ -2969,14 +2681,14 @@ g9() {
     printf '[%s]\n' "$*" > "$c/w.json"
     unset IFS
     o9="$(GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_MIRROR="${M9:-$P9/mirror}" TICKET_STATUS_STATE_DIR="${S9:-$P9/state}" GEN_BRIEFS_GIT_DIR="${GD9:-$P9/repo}" GEN_BRIEFS_MAIN_REF="${MR9:-origin/main}" \
-        GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" python3 "${SUT9:-$SUT}" "$c/w.json" --base "${BASE9:-4ccb59dd6de2eba962c75f136096cd7b721ae312}" \
+        GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" python3 "${SUT9:-$SUT}" "$c/w.json" --base "${BASE9:-4ccb59dd6de2eba962c75f136096cd7b721ae312}" \
         --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$c/b" --date 2026-11-29 --repo "${R9:-$REPO}" --handover-root "$WORK/handovers" --no-worktree ${X9:+--manifest} ${X9:+"$(mf "$X9")"} 2>&1)"
     rc9=$?
 }
 ba() { printf '"brief_anyway":{"HIMMEL-%s":"%s"}' "$1" "$2"; }
 cm() { printf ',"checked_main":"%s"' "$1"; }
 P9HEAD="$(git -C "$P9/repo" rev-parse origin/main 2>/dev/null)"
-K8020=$KP-8020; K9648=$KP-9648; K9475=$KP-9475; D59=$KP-9559; A16=99106; B16=99107
+K8020=$KP-8020; K9648=$KP-9648; K9475=$KP-9475; A16=99106; B16=99107
 brief9() { cat "$P9/$1"/b/HIMMEL-*-"$2"-*.md 2>/dev/null; }
 ok9() { if [ "$rc9" = 0 ] && [ -n "$(brief9 "$2" "$3")" ]; then pass "$1"; else fail "$1: rc $rc9, no brief for $3: $(printf '%s' "$o9" | tail -2)"; fi; }
 plan9() { cp "$FX9/synthetic/$2" "$P9/$1/b/specs/plans/$3-plan.md"; }
@@ -3096,14 +2808,6 @@ gb.repo = regdir
 open(os.path.join(regdir, 'scripts', 'lib', 'rename-aliases.tsv'), 'w').write('scripts/old\tscripts/new\tdirectory\n')
 row('9722 T3 writes_share: a pre-rename spelling shares with its new one', gb.writes_share(['scripts/old/x.sh'], ['scripts/new/x.sh']))
 gb.repo = frepo
-for line in open(os.path.join(fx, 'design-step-corpus.tsv'), encoding='utf-8'):
-    key, want, step = line.rstrip('\n').split('\t', 2)
-    got = gb.design_step('\n## Description\n\nPlan\n1. ' + step + '\n')
-    if got != (want == '1'):
-        row('9722 T3 design_step: %s gives %s' % (key, want), False, got)
-        break
-else:
-    row('9722 T3 design_step: every design-step-corpus.tsv line gives its expected column (9559 true, 9372 and 8412 false)', True)
 fb = open(os.path.join(fx, 'synthetic', 'plan-files-block.md')).read()
 sh = open(os.path.join(fx, 'synthetic', 'plan-shared.md')).read()
 mx = open(os.path.join(fx, 'synthetic', 'plan-mixed.md')).read()
@@ -3140,27 +2844,22 @@ row('9722 T3 merge_state: a contract=no row gives a partial', mr(('K-1', '1', 'n
 row('9722 T3 merge_state: a contract=no row newer than contract=yes reopens the key', mr(('K-1', '2', 'yes'), ('K-1', '3', 'no')) == (set(), {'K-1': ['3']}))
 row('9722 T3 merge_state: unreadable rows give None', gb.merge_state(None) is None)
 
-C = lambda labels, **kw: gb.classify(labels, kw.get('rem'), kw.get('written', []), kw.get('paths', []), kw.get('partial', False), kw.get('done', False), kw.get('holds', []),
-                                       kw.get('design', False), kw.get('leg', False), kw.get('spec'), kw.get('step'), kw.get('writes', ['scripts/config-ui/x.ts']), key='@@KP@@-1', owed_line=kw.get('owed', ''), spec_why=kw.get('why', ''))
+C = lambda labels, **kw: gb.classify(labels, kw.get('rem'), kw.get('written', []), kw.get('paths', []), kw.get('done', False), kw.get('holds', []),
+                                       kw.get('step'), kw.get('writes', ['scripts/config-ui/x.ts']), key='@@KP@@-1', owed_line=kw.get('owed', ''))
 op = lambda on='@@KP@@-7006', st='open', added='2026-11-09T09:00:00Z': dict(on=on, until=None, reason='r', owner='o', clears='%s completes' % on, status=st, added=added)
 remaining = lambda text, pr='1': dict(kind='remaining', text=text, pr=pr)
 row('9722 T3 classify: precedence, done-pending first', C(['held', 'phase:last-step'], done=True)[0] == 'done-pending')
 got = C(['held', 'phase:last-step'], holds=[op()])
 row('9722 T3 classify: held plus last-step with an open hold gives held, the wake from the hold', got == ('held', 'wake=@@KP@@-7006 (r, o)'), got)
 row('9722 T3 classify: held is never overridden by a remainder path', C(['held'], rem=remaining('edit scripts/x.sh'), written=['scripts/x.sh'])[0] == 'held')
-row('9722 T3 classify: a stale phase:last-step over a remaining written path is overridden', C(['phase:last-step'], rem=remaining('edit scripts/config-ui/x.ts'), written=['scripts/config-ui/x.ts'], partial=True)[0] == 'build')
-got = C(['phase:waiting'], rem=remaining('edit scripts/config-ui/x.ts'), written=['scripts/config-ui/x.ts'], partial=True)
+row('9722 T3 classify: a stale phase:last-step over a remaining written path is overridden', C(['phase:last-step'], rem=remaining('edit scripts/config-ui/x.ts'), written=['scripts/config-ui/x.ts'])[0] == 'build')
+got = C(['phase:waiting'], rem=remaining('edit scripts/config-ui/x.ts'), written=['scripts/config-ui/x.ts'])
 row('13093 classify: phase:waiting is a retired label and withholds nothing', got[0] != 'waiting' and got[0] != 'held', got)
-row('9722 T3 classify: an owed answer naming a path stays last-step', C([], rem=dict(kind='owed', text="the operator's station proof of scripts/x.sh", pr='1'), written=['scripts/x.sh'], partial=True)[0] == 'last-step')
-got = C(['phase:last-step'], rem=remaining('edit scripts/config-ui/roadmap.ts'), written=['scripts/config-ui/roadmap.ts'], paths=['scripts/config-ui/roadmap.ts'], partial=True, writes=['scripts/config-ui/public/setup.js'])
+row('9722 T3 classify: an owed answer naming a path stays last-step', C([], rem=dict(kind='owed', text="the operator's station proof of scripts/x.sh", pr='1'), written=['scripts/x.sh'])[0] == 'last-step')
+got = C(['phase:last-step'], rem=remaining('edit scripts/config-ui/roadmap.ts'), written=['scripts/config-ui/roadmap.ts'], paths=['scripts/config-ui/roadmap.ts'], writes=['scripts/config-ui/public/setup.js'])
 row('9722 T3 classify: the override goes on to the later checks (writes-miss)', got[0] == 'writes-miss', got)
-row('9722 T3 classify: a resolved basename alone never overrides last-step (9556)', C(['phase:last-step'], rem=remaining('two owed VM rows'), paths=['scripts/handover/chief-kit/go.sh'], partial=True)[0] == 'last-step')
-row('9722 T3 classify: has_partial=True with phase:design gives build (I6)', C(['phase:design'], partial=True, spec='NO-SPEC @@KP@@-1')[0] == 'build')
-row('9722 T3 classify: phase:sliced and phase:ready with a design step give build', C(['phase:sliced'], design=True, spec='NO-SPEC @@KP@@-1')[0] == 'build' and C(['phase:ready'], design=True, spec='NO-SPEC @@KP@@-1')[0] == 'build')
-row('9722 T3 classify: phase:last-step overridden with a design step gives build', C(['phase:last-step'], design=True, rem=remaining('edit scripts/config-ui/x.ts'), written=['scripts/config-ui/x.ts'], partial=True, spec='NO-SPEC @@KP@@-1')[0] == 'build')
-row('9722 T3 classify: has_partial=None with phase:design gives build, never design-first', C(['phase:design'], partial=None, spec='NO-SPEC @@KP@@-1')[0] == 'build')
-row('9722 T3 classify: design_leg=True with phase:design gives build', C(['phase:design'], leg=True, spec='NO-SPEC @@KP@@-1')[0] == 'build')
-row('9722 T3 classify: design_leg=False with phase:design and NO-SPEC gives design-first', C(['phase:design'], spec='NO-SPEC @@KP@@-1')[0] == 'design-first')
+row('9722 T3 classify: a resolved basename alone never overrides last-step (9556)', C(['phase:last-step'], rem=remaining('two owed VM rows'), paths=['scripts/handover/chief-kit/go.sh'])[0] == 'last-step')
+row('9722 T3 classify: phase:design withholds nothing', C(['phase:design']) == ('build', ''))
 holds_rows = [
     ([op(st='released')], 'wake=unnamed'),
     ([op(added='2026-11-09T09:00:00Z'), op('@@KP@@-2', 'cleared', '2026-11-09T10:00:00Z')], 'wake=@@KP@@-7006 (r, o)'),
@@ -3175,13 +2874,8 @@ for hs, want in holds_rows:
     row('9722 T3 classify: holds %s give %s' % ([h['status'] for h in hs] if hs else hs, want), got[0] == 'held' and got[1].startswith(want), got)
 got = C(['phase:waiting'])
 row('13093 classify: phase:waiting gives build with no wake', got == ('build', ''), got)
-row('9722 T3 classify: spec_line None on a design-trigger key gives design-unknown', C(['phase:design'], spec=None)[0] == 'design-unknown')
-row('9722 T3 classify: an owed chief answer gives last-step', C([], rem=dict(kind='owed', text='x', pr='1'), partial=True)[0] == 'last-step')
-row('9722 T3 classify: SPEC-STALE gives design-first', C(['phase:design'], spec='SPEC-STALE @@KP@@-1 x')[0] == 'design-first')
-got = C(['phase:design'], spec='SPEC-NEEDS-OPERATOR @@KP@@-1 core O-v1.1.3-9 G-77')
-row('9722 T3 classify: SPEC-NEEDS-OPERATOR gives design-first naming its governing id', got[0] == 'design-first' and 'G-77' in got[1], got)
-row('9722 T3 classify: SPEC-SIGNER-UNKNOWN gives design-unknown', C(['phase:design'], spec='SPEC-SIGNER-UNKNOWN @@KP@@-1 O-1 x')[0] == 'design-unknown')
-got = C([], rem=dict(kind='owed', text='line one\nline two', pr='1'), partial=True)
+row('9722 T3 classify: an owed chief answer gives last-step', C([], rem=dict(kind='owed', text='x', pr='1'))[0] == 'last-step')
+got = C([], rem=dict(kind='owed', text='line one\nline two', pr='1'))
 row('9722 T3 classify: a reason with a newline comes back on one line', '\n' not in got[1] and 'line one line two' in got[1], got)
 print('\n'.join(out))
 PYEOF
@@ -3222,7 +2916,6 @@ has "9722 H5: --holds gives the same hold entries as --json for the registry's k
 many9="$(seq -f 'HIMMEL-%g' 1 8000 | paste -sd, -)"
 has "9722 H7: a --holds answer past the 64 KiB pipe buffer arrives whole through a pipe" "$(node "$HERE/chain-state.mjs" --holds "$many9" --mirror "$FX9/mirror/$KP" --state "$H9/s1" --now 2026-11-09T12:00:00Z | python3 -I -c 'import json,sys; b=sys.stdin.read(); d=json.loads(b); print("whole %d keys %d bytes" % (len(d), len(b)))' 2>&1)" "whole 8000 keys"
 
-export STUB9_CORE=NOT-CORE
 g9 r1 "$(w9 N7001 9662 "$CFG")"
 has "9722 R1: the 9662 shape gives NO-BRIEF LAST-STEP with #5019's text" "$o9" "NO-BRIEF N7001 ${KP}-9662 LAST-STEP"
 has "9722 R1: the reason quotes #5019's remainder" "$o9" "the chief's after merge"
@@ -3255,46 +2948,18 @@ mkdir -p "$P9/r2m-home/.himmel/state/jira-mirror/HIMMEL" "$P9/r2m-home/.himmel/s
 cp "$P9/m-held/${KP}-8020.md" "$P9/r2m-home/.himmel/state/jira-mirror/HIMMEL/"
 sed 's/'"$KP"'-8020/FOO-8020/g' "$P9/m-held/${KP}-8020.md" > "$P9/r2m-home/.himmel/state/jira-mirror/FOO/FOO-8020.md"
 : > "$P9/r2m.log"; printf '[%s,%s]\n' "$(w9 N7008 8020 "$CFG")" "$(w9 N7009 FOO-8020 "$CFG")" > "$P9/r2m.json"
-o9="$(cd "$P9" &&HOME="$P9/r2m-home" STUB9_CS_LOG="$P9/r2m.log" GEN_BRIEFS_CHAIN_STATE="$P9/chain-stub.mjs" env -u GEN_BRIEFS_MIRROR TICKET_STATUS_STATE_DIR="$P9/s-held1" GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" \
+o9="$(cd "$P9" &&HOME="$P9/r2m-home" STUB9_CS_LOG="$P9/r2m.log" GEN_BRIEFS_CHAIN_STATE="$P9/chain-stub.mjs" env -u GEN_BRIEFS_MIRROR TICKET_STATUS_STATE_DIR="$P9/s-held1" GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" \
     python3 "$SUT" "$P9/r2m.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$P9/r2m-b" --date 2026-11-29 --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree 2>&1)"
 [ "$(wc -l < "$P9/r2m.log" | tr -d ' ')" = 2 ] && grep -q 'jira-mirror/HIMMEL' "$P9/r2m.log" && grep -q 'jira-mirror/FOO' "$P9/r2m.log" && pass "9722 R2m: a run over two mirror_dir groups calls chain-state once per group, each with its own --mirror" || fail "9722 R2m: calls: $(cat "$P9/r2m.log") out: $(printf '%s' "$o9" | tail -3)"
 
 mkdir -p "$P9/m-9559"; cp "$P9"/mirror/*.md "$P9/m-9559/"; cp "$FX9/synthetic/${KP}-9559-inprogress.md" "$P9/m-9559/${KP}-9559.md"
-STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-9559" g9 r3 "$(w9 N7010 9559 "$CFG")"
-has "9722 R3: 9559 with code Writes gives DESIGN-FIRST" "$o9" "NO-BRIEF N7010 ${KP}-9559 DESIGN-FIRST"
-has "9722 R3: the DESIGN-FIRST line ends with a design-leg fragment naming only that key" "$o9" 'design-leg: {"keys": ["'"$KP"'-9559"]'
-STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-9559" g9 r3b "$(w9 N7011 9559 "$WORK/handovers/u/b/specs/designs/$D59-x.md")"
-lacks "9722 R3: bucket-only Writes (the design leg) are briefed" "$o9" "NO-BRIEF"
-[ -n "$(brief9 r3b N7011)" ] && pass "9722 R3: the design-leg brief is written" || fail "9722 R3: no design-leg brief: $(printf '%s' "$o9" | tail -3)"
+M9="$P9/m-9559" g9 r3 "$(w9 N7010 9559 "$CFG")"
+lacks "9722 R3: a phase:design ticket with code Writes is not withheld" "$o9" "NO-BRIEF"
+[ -n "$(brief9 r3 N7010)" ] && pass "9722 R3: and gets its brief" || fail "9722 R3: no brief: $(printf '%s' "$o9" | tail -3)"
 mkdir -p "$P9/m-wait9"; cp "$P9"/mirror/*.md "$P9/m-wait9/"; sed 's/"phase:design"/"phase:waiting"/' "$P9/m-9559/${KP}-9559.md" > "$P9/m-wait9/${KP}-9559.md"
-STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-wait9" g9 r3w1 "$(w9 N8190 9559 "$CFG")"
-has "13093: a retired waiting label with no signed spec gives DESIGN-FIRST through build_gate" "$o9" "NO-BRIEF N8190 ${KP}-9559 DESIGN-FIRST"
-STUB9_SPEC=ok M9="$P9/m-wait9" g9 r3w2 "$(w9 N8191 9559 "$CFG")"
-lacks "13093: a retired waiting label with a signed spec is not withheld" "$o9" "NO-BRIEF N8191"
-[ -n "$(brief9 r3w2 N8191)" ] && pass "13093: the signed retired-label ticket is briefed" || fail "13093: no brief for the signed retired-label ticket: $(printf '%s' "$o9" | tail -3)"
-STUB9_SPEC=exit2 M9="$P9/m-9559" g9 r3x "$(w9 N7012 9559 "$CFG")" "$(w9 N7013 99103 "$CFG")"
-has "9722 R3: a spec-check that cannot run gives DESIGN-UNKNOWN" "$o9" "NO-BRIEF N7012 ${KP}-9559 DESIGN-UNKNOWN"
-[ -n "$(brief9 r3x N7013)" ] && pass "9722 R3: a second worker is still briefed" || fail "9722 R3: no second brief: $(printf '%s' "$o9" | tail -3)"
-STUB9_SPEC=noline M9="$P9/m-9559" g9 r3n "$(w9 N7014 9559 "$CFG")"
-has "9722 R3: a spec-check with no line for 9559 gives DESIGN-UNKNOWN" "$o9" "NO-BRIEF N7014 ${KP}-9559 DESIGN-UNKNOWN"
-STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-9559" g9 r3d "$(w9 N7015 9559 docs/internals/x.md)"
-has "9722 R3: repo-docs-only Writes are not a design leg" "$o9" "NO-BRIEF N7015 ${KP}-9559 DESIGN-FIRST"
-mkdir -p "$P9/m-abs"; cp "$P9"/m-9559/*.md "$P9/m-abs/"
-STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-abs" g9 r3a "$(w9 N7016 9559 "$WORK/handovers/u/b/specs/designs/$D59-x.md /opt/elsewhere/notes.md")"
-has "9722 R3: a stray absolute path outside the handover root is not the design leg (plan P4)" "$o9" "NO-BRIEF N7016 ${KP}-9559 DESIGN-FIRST"
-STUB9_SPEC='NO-SPEC KEY' STUB9_CORE=NOT-CORE M9="$P9/m-9559" g9 r3v1 "$(w9 N7017 9559 "$CFG")"
-has "9722 R3v: NOT-CORE goes to spec-check (DESIGN-FIRST on NO-SPEC)" "$o9" "${KP}-9559 DESIGN-FIRST"
-for verb in CORE BYPASS BYPASS-NEEDS-SPEC UNKNOWN; do
-    STUB9_CORE=$verb STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-9559" g9 "r3v-$verb" "$(w9 N7017 9559 "$CFG")"
-    lacks "9722 R3v: core-check $verb gets no NO-BRIEF line from build_gate" "$o9" "NO-BRIEF"
-done
-STUB9_CORE=noline M9="$P9/m-9559" g9 r3vn "$(w9 N7017 9559 "$CFG")"
-has "9722 R3v: a core-check with no line gives DESIGN-UNKNOWN" "$o9" "NO-BRIEF N7017 ${KP}-9559 DESIGN-UNKNOWN"
-mkdir -p "$P9/m-mixed"; for k in 99101 99102 99103; do sed 's/"phase:sliced"/"phase:design"/' "$P9/mirror/$KP-$k.md" > "$P9/m-mixed/$KP-$k.md"; done
-STUB9_SPEC=mixed M9="$P9/m-mixed" S9="$P9/state-empty9" g9 r3m "$(w9 N7018 99101,99102,99103 "$CFG")"
-has "9722 R3 (spec F10): in one spec-check that exits 1, SPEC ok is briefed" "$(brief9 r3m N7018)" "${KP}-99101"
-has "9722 R3 (spec F10): NO-SPEC in the same call gives DESIGN-FIRST" "$o9" "${KP}-99102 DESIGN-FIRST"
-has "9722 R3 (spec F10): SPEC-SIGNER-UNKNOWN in the same call gives DESIGN-UNKNOWN" "$o9" "${KP}-99103 DESIGN-UNKNOWN"
+M9="$P9/m-wait9" g9 r3w2 "$(w9 N8191 9559 "$CFG")"
+lacks "13093: a retired waiting label is not withheld" "$o9" "NO-BRIEF N8191"
+[ -n "$(brief9 r3w2 N8191)" ] && pass "13093: the retired-label ticket is briefed" || fail "13093: no brief for the retired-label ticket: $(printf '%s' "$o9" | tail -3)"
 
 mkdir -p "$P9/r4/b/specs/plans"; plan9 r4 plan-files-block.md "${KP}"-99101; g9 r4 "$(w9 N7019 99101 scripts/config-ui/gamma.ts)"
 has "9722 R4: Writes on Task 2 of a Files-block plan with Task 1 half done give WRITES-MISS plan task 1" "$o9" "NO-BRIEF N7019 ${KP}-99101 WRITES-MISS plan task 1"
@@ -3427,14 +3092,14 @@ cp "$P9/mirror/${KP}-99106.md" "$P9/m-stale/${KP}-99106.md"
 g9 r11 "$(w9 N7047 99106 "$CFG")"
 has "9722 R11: a contract=yes merge row gives DONE-PENDING" "$o9" "NO-BRIEF N7047 ${KP}-99106 DONE-PENDING"
 
-for c in done-pending:${KP}-99106:mirror:state held:${KP}-8020:m-held:s-held1 last-step:${KP}-9662:mirror:state design-first:${KP}-9559:m-9559:state writes-miss:${KP}-9487:mirror:state; do
+for c in done-pending:${KP}-99106:mirror:state held:${KP}-8020:m-held:s-held1 last-step:${KP}-9662:mirror:state writes-miss:${KP}-9487:mirror:state; do
     IFS=: read -r cls key md sd <<EOF
 $c
 EOF
     wr="$CFG"; [ "$cls" = writes-miss ] && wr='scripts/config-ui/public/setup.js'
     ex=''; b9=''; want="> **Brief anyway:** $key "
     [ "$cls" = last-step ] && { ex="$(cm "$P9HEAD")"; b9="$P9HEAD"; want="> **Delivered check:** $key LAST-STEP — checked main at ${P9HEAD:0:7}: the chief reopened it"; }
-    BASE9="$b9" STUB9_SPEC='NO-SPEC KEY' M9="$P9/$md" S9="$P9/$sd" g9 "r7-$cls" "$(w9 N7048 "$key" "$wr" "\"brief_anyway\":{\"$key\":\"the chief reopened it\"}$ex")"
+    BASE9="$b9" M9="$P9/$md" S9="$P9/$sd" g9 "r7-$cls" "$(w9 N7048 "$key" "$wr" "\"brief_anyway\":{\"$key\":\"the chief reopened it\"}$ex")"
     has "9722 R7: brief_anyway keeps a $cls key (LAST-STEP with checked_main, 11235 Q-3), the run prints its line" "$o9" "$want"
     has "9722 R7: the $cls brief carries that line" "$(brief9 "r7-$cls" N7048)" "$want"
 done
@@ -3442,17 +3107,6 @@ for bad in "$(ba 1 x)" "$(ba 9662 ' ')" "$(ba 9662 "$(printf 'x%.0s' $(seq 1 201
     g9 r7r "$(w9 N7049 9662 "$CFG" "$bad")"
     [ "$rc9" = 1 ] && [ ! -e "$P9/r7r/w.json.out" ] && has "9722 R7r: validate refuses brief_anyway ${bad:16:30}" "$o9" "brief_anyway" || fail "9722 R7r: ${bad:0:40} rc $rc9"
 done
-mkdir -p "$P9/m-core"; cp "$P9"/m-9559/*.md "$P9/m-core/"
-STUB9_CORE=CORE STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-core" g9 r7b "$(w9 N7050 9559 "$CFG")"
-has "9722 R7b: a core design-trigger key still dies in core_worker_gate" "$o9" "${KP}-9559 is core"
-lacks "9722 R7b: build_gate prints no NO-BRIEF for it" "$o9" "NO-BRIEF"
-[ "$(grep -c . "$P9/r7b/b/core-gate.jsonl" 2>/dev/null || echo 0)" -le 1 ] && pass "9722 R7b: build_gate adds no core-gate.jsonl row (only the core gate's own)" || fail "9722 R7b: $(cat "$P9/r7b/b/core-gate.jsonl")"
-STUB9_CORE=CORE STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-core" g9 r7b2 "$(w9 N7050 9559 "$CFG" "$(ba 9559 x)")"
-has "9722 R7b: with brief_anyway the core key still dies" "$o9" "${KP}-9559 is core"
-[ "$rc9" != 0 ] && [ -z "$(brief9 r7b2 N7050)" ] && ! ls "$P9/r7b2/b"/*-N7050-*.md >/dev/null 2>&1 && pass "9722 R7b: brief_anyway writes no brief for the core key" || fail "9722 R7b2: rc $rc9 or a brief was written"
-STUB9_CORE=exit2 STUB9_CORE_ONLY=${KP}-9559 M9="$P9/m-9559" g9 r7c "$(w9 N7051 9559 "$CFG")" "$(w9 N7052 99103 "$CFG")"
-has "9722 R7c: a core-check that cannot run gives DESIGN-UNKNOWN" "$o9" "NO-BRIEF N7051 ${KP}-9559 DESIGN-UNKNOWN"
-[ -n "$(brief9 r7c N7052)" ] && pass "9722 R7c: a second worker is briefed" || fail "9722 R7c: no second brief"
 mkdir -p "$P9/m-miss"; cp "$P9"/mirror/*.md "$P9/m-miss/"; rm -f "$P9/m-miss/${KP}-99107.md"
 M9="$P9/m-miss" g9 r7d "$(w9 N7052 99107 "$CFG")"
 has "9722 R7d: a missing mirror file gives no check: mirror unreadable" "$o9" "N7052 ${KP}-99107 no check: mirror unreadable"
@@ -3460,9 +3114,8 @@ lacks "9722 R7d: and no NO-BRIEF line" "$o9" "NO-BRIEF"
 mkdir -p "$P9/s-bad"; mkdir -p "$P9/s-bad/status-events.jsonl"
 S9="$P9/s-bad" g9 r7dm "$(w9 N7053 99107 "$CFG")"
 has "9722 R7d: unreadable merge rows give no check: merge rows unreadable" "$o9" "no check: merge rows unreadable"
-STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-9559" S9="$P9/s-bad" g9 r7e "$(w9 N7054 9559 "$CFG")"
-lacks "9722 R7e: phase:design with the merge rows unreadable is never DESIGN-FIRST" "$o9" "DESIGN-FIRST"
-has "9722 R7e: it carries the merge rows note" "$o9" "N7054 ${KP}-9559 no check: merge rows unreadable"
+M9="$P9/m-9559" S9="$P9/s-bad" g9 r7e "$(w9 N7054 9559 "$CFG")"
+has "9722 R7e: a phase:design ticket carries the merge rows note" "$o9" "N7054 ${KP}-9559 no check: merge rows unreadable"
 
 g9 r8 "$(w9 N7055 9662,99103 "$CFG")" "$(w9 N7056 99107 "$CFG")"
 [ -n "$(ls "$P9"/r8/b/*-99103-N7055-*.md 2>/dev/null)" ] && pass "9722 R8: the stem starts with the first key left, ${KP}-99103" || fail "9722 R8: $(ls "$P9/r8/b")"
@@ -3523,16 +3176,13 @@ lacks "9722 R13b: a GIT_DIR in the environment does not move the git reads" "$o9
 ok9 "9722 R13b: and N7065 is briefed" r13b N7065
 printf '[%s]\n' "$(w9 N7066 99103 scripts/config-ui/x.ts)" > "$P9/r13.json"
 R13="$P9/r13-repo"; git clone -q "$P9/repo" "$R13" 2>/dev/null; git -C "$R13" update-ref refs/remotes/origin/main "$(git -C "$P9/repo" rev-parse HEAD)"
-o9="$(cd "$P9" && env -u GEN_BRIEFS_GIT_DIR -u GEN_BRIEFS_MAIN_REF GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/s-sq" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" \
+o9="$(cd "$P9" && env -u GEN_BRIEFS_GIT_DIR -u GEN_BRIEFS_MAIN_REF GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/s-sq" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" \
     python3 "$SUT" "$P9/r13.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$P9/r13-b" --date 2026-11-29 --repo "$R13" --handover-root "$WORK/handovers" --no-worktree 2>&1)"
 lacks "9722 R13: with the git seams unset the --repo checkout and origin/main are read" "$o9" "changed files unreadable"
 printf 'down\n' > "$P9/s-sq/gh-mode"
 S9="$P9/s-sq" g9 r14 "$(w9 N7067 99103 scripts/config-ui/x.ts)"
 has "9722 R14: a partial PR whose body cannot be read gives no check: remainder unreadable" "$o9" "N7067 ${KP}-99103 no check: remainder unreadable"
 printf 'up\n' > "$P9/s-sq/gh-mode"
-mkdir -p "$P9/s-r12"; printf 'down\n' > "$P9/s-r12/gh-mode"; grep ''"$KP"'-9559' "$FX9/synthetic/merge-rows-extra.jsonl" > "$P9/s-r12/status-events.jsonl"
-STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-9559" S9="$P9/s-r12" g9 r12 "$(w9 N7068 9559 "$CFG")"
-lacks "9722 R12 (control): 9559 with a contract=no merge row and every body read failing is never DESIGN-FIRST" "$o9" "DESIGN-FIRST"
 
 KIT9="$P9/kit"; mkdir -p "$KIT9/scripts/handover/chief-kit" "$KIT9/scripts/lib"
 ROOT9="$(cd "$HERE/../../.." && pwd)"
@@ -3549,21 +3199,13 @@ SUT9="$KIT9/scripts/handover/chief-kit/gen-briefs.py" M9="$P9/m-r15" S9="$P9/s-r
 has "9722 R15a: the owed kind is pr_remainder's (a sentinel answer gives LAST-STEP SENTINEL-OWED)" "$o9" "NO-BRIEF N7069 ${KP}-99107 LAST-STEP SENTINEL-OWED"
 STUB9_CS_ON=SENTINEL-WAKE GEN_BRIEFS_CHAIN_STATE="$P9/chain-stub.mjs" M9="$P9/m-held" S9="$P9/s-held1" g9 r15b "$(w9 N7070 8020 "$CFG")"
 has "9722 R15b: the wake is chain-state's (a sentinel hold gives wake=SENTINEL-WAKE)" "$o9" "wake=SENTINEL-WAKE"
-STUB9_SPEC=ok M9="$P9/m-9559" g9 r15c "$(w9 N7071 9559 "$CFG")"
-lacks "9722 R15c: the signature is spec-check's (SPEC ok briefs a phase:design key)" "$o9" "NO-BRIEF"
-[ "$rc9" = 0 ] && [ -n "$(brief9 r15c N7071)" ] && pass "9722 R15c: the SPEC ok key is briefed" || fail "9722 R15c: rc $rc9, no brief"
-mkdir -p "$P9/m-zzz"; sed 's/"phase:design"/"phase:zzz"/' "$P9/m-9559/${KP}-9559.md" > "$P9/m-zzz/${KP}-9559.md"
-STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-zzz" g9 r15d "$(w9 N7072 9559 "$CFG")"
-lacks "9722 R15d: a phase name phase.ts lacks is a label: the key is not design-first" "$o9" "NO-BRIEF"
-STUB9_CORE=CORE STUB9_CORE_WHY=SENTINEL-CORE STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-core" g9 r15e "$(w9 N7073 9559 "$CFG")"
-has "9722 R15e: core-ness is core-check's (the core gate's refusal carries SENTINEL-CORE)" "$o9" "SENTINEL-CORE"
 mkdir -p "$P9/m-two"; sed 's/"phase:design"/"phase:design","phase:ready"/' "$P9/m-9559/${KP}-9559.md" > "$P9/m-two/${KP}-9559.md"
-STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-two" g9 r15w "$(w9 N7074 9559 "$CFG")"
+M9="$P9/m-two" g9 r15w "$(w9 N7074 9559 "$CFG")"
 has "9722 P5: two phase labels print a WARN and read as no label" "$o9" "carries more than one phase: label; read as none"
 lacks "9722 R15 grep: gen-briefs.py holds no ANSWER_KINDS and no hold-release fold" "$(grep -n -e ANSWER_KINDS -e "'hold-release'" "$SUT")" ":"
 
 mkdir -p "$P9/r10b/b/specs/plans"; printf '[%s,%s]\n' "$(w9 N7075 9662 "$CFG")" "$(w9 N7076 99107 "$CFG")" > "$P9/r10b.json"
-: > "$WORK/wt.log"; o9="$(cd "$REPO" && GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/state" GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" \
+: > "$WORK/wt.log"; o9="$(cd "$REPO" && GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/state" GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" \
     python3 "$SUT" "$P9/r10b.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$P9/r10b/b" --date 2026-11-29 --repo "$REPO" --handover-root "$WORK/handovers" --manifest "$(mf "$P9/r10b/b/chief.fleet.json")" 2>&1)"
 has "9722 R10b: the mixed run briefs the other worker" "$(ls "$P9/r10b/b")" "-N7076-"
 has "9722 R10b: the surviving worker reaches the worktree stub" "$(cat "$WORK/wt.log")" "feat/s-n7076"
@@ -3573,15 +3215,15 @@ lacks "9722 R10b: no brief or manifest add names it" "$(ls "$P9/r10b/b"; printf 
 
 D1="$P9/d1"; mkdir -p "$D1/b/specs/plans"; cp "$FX9/plans/${KP}-9597-ponytail-to-ledger.md" "$D1/b/specs/plans/"
 sed "s#/home/fixture/Documents/luna/handovers#$WORK/handovers#g" "$FX9/workers.json" > "$D1/w.json"
-o9="$(cd "$P9" && STUB9_CORE=NOT-CORE STUB9_SPEC='no-only:'"$KP"'-9559' GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/state" GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_MAIN_REF=origin/main \
-    GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" python3 "$SUT" "$D1/w.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 \
+o9="$(cd "$P9" && GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/state" GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_MAIN_REF=origin/main \
+    GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" python3 "$SUT" "$D1/w.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 \
     --chief HIMMEL-nextleg-2026-11-09WL-roadmap-chief --bucket "$D1/b" --date 2026-11-09 --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree 2>&1)"
 printf '%s\n' "$o9" > "$D1/transcript.txt"
-for kc in 9662:LAST-STEP 9558:LAST-STEP 9623:LAST-STEP 9423:LAST-STEP 8020:LAST-STEP 9487:WRITES-MISS 9559:DESIGN-FIRST; do
+for kc in 9662:LAST-STEP 9558:LAST-STEP 9623:LAST-STEP 9423:LAST-STEP 8020:LAST-STEP 9487:WRITES-MISS; do
     has "9722 D1: the dry run withholds $KP-${kc%%:*} as ${kc#*:}" "$o9" "$KP-${kc%%:*} ${kc#*:} "
 done
 has "9722 D1: 9597 is briefed with its Plan check line" "$(cat "$D1"/b/*-9597-*.md 2>/dev/null)" "> **Plan check:** next undone task 1"
-lacks "9722 D1: no written brief's H1 names a withheld key" "$(grep -h '^# ' "$D1"/b/HIMMEL-*.md 2>/dev/null | grep -E 'HIMMEL-(9662|9558|9623|9423|8020|9487|9559)\b')" "HIMMEL"
+lacks "9722 D1: no written brief's H1 names a withheld key" "$(grep -h '^# ' "$D1"/b/HIMMEL-*.md 2>/dev/null | grep -E 'HIMMEL-(9662|9558|9623|9423|8020|9487)\b')" "HIMMEL"
 while IFS="$(printf '\t')" read -r cl ck _; do
     [ -n "$cl" ] || continue
     [ -n "$(ls "$D1"/b/*-"$cl"-*.md 2>/dev/null)" ] && pass "9722 D1: control worker $cl ($ck) is briefed" || fail "9722 D1: control worker $cl ($ck) was not briefed"
@@ -3589,13 +3231,13 @@ done < "$FX9/briefed-control.txt"
 cat > "$P9/disjoint.py" <<'PYEOF'
 import sys
 fx = sys.argv[1]
-trig = ('phase:last-step', 'phase:design', 'held')
-eight = {'HIMMEL-%s' % n for n in (9662, 9558, 9623, 9423, 8020, 9487, 9559, 9597)}
+trig = ('phase:last-step', 'held')
+cases = {'HIMMEL-%s' % n for n in (9662, 9558, 9623, 9423, 8020, 9487, 9597)}
 gated = {l.split('\t')[0] for l in open(fx + '/fixture-expect.tsv') if any(t in l.rstrip('\n').split('\t')[2].split(',') for t in trig)}
 ctl = {k for l in open(fx + '/briefed-control.txt') if l.strip() for k in l.split('\t')[1].split(',')}
-print('disjoint' if ctl and not ctl & (eight | gated) else 'overlap: %s' % sorted(ctl & (eight | gated)))
+print('disjoint' if ctl and not ctl & (cases | gated) else 'overlap: %s' % sorted(ctl & (cases | gated)))
 PYEOF
-has "9722 D1 (plan P2): briefed-control.txt is disjoint from the eight cases and every class-trigger key" "$(python3 -I "$P9/disjoint.py" "$FX9" 2>&1)" "disjoint"
+has "9722 D1 (plan P2): briefed-control.txt is disjoint from the seven cases and every class-trigger key" "$(python3 -I "$P9/disjoint.py" "$FX9" 2>&1)" "disjoint"
 
 DG="$WORK/dg"; DGR="$DG/repo"; mkdir -p "$DG/m" "$DG/s" "$DG/home" "$DG/notrepo" "$DG/home1c/.himmel/state/jira-mirror/HIMMEL"
 dgit() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$DGR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
@@ -3968,16 +3610,6 @@ has "13093: the brief ship step runs pr-check-prepublish.sh check before the pus
 has "13093: the brief ship step names the prepublish certificate" "$gb" "prepublish certificate"
 lacks "13093: no brief names the retired phase:waiting" "$gb" "phase:waiting"
 if grep -q 'phase:waiting' "$(dirname "$0")/gen-briefs.py"; then fail "13093: gen-briefs.py still names the retired phase:waiting"; else pass "13093: gen-briefs.py names no phase:waiting"; fi
-
-cat > "$WORK/retired-wait.py" <<'PYEOF'
-import importlib.util, os, sys
-spec = importlib.util.spec_from_file_location('gen_briefs', os.path.join(sys.argv[1], 'gen-briefs.py'))
-gb = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(gb)
-print(gb.classify(['phase:waiting'], None, False, [], False, False, None, True, False, 'NO-SPEC', None, '')[0])
-PYEOF
-rw="$(python3 -B "$WORK/retired-wait.py" "$(dirname "$0")" 2>&1)"
-[ "$rw" = "design-first" ] && pass "13093: a retired waiting label alone still lets the no-phase design check run" || fail "13093: retired waiting label gave '$rw', want design-first"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

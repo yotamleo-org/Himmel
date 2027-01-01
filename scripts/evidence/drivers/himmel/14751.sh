@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# evidence: a change to a core script with no signed plan starts its worker, opens its pull request and passes the ready check, and nothing asks Jira for a signature; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
+# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, and nothing asks Jira for a signature; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/handover/chief-kit/ready-check.sh::    [ "${key_out%% *}" = PASS ] || mark_fail
-# mutate-with: :
-# not-shown: GitHub and Jira, which stubs answer, and the brief writer and the work list, which still ask until the next pull request
+# mutate: scripts/handover/chief-kit/gen-briefs.py::    wp = write_paths(l['writes_folded']).split()
+# mutate-with:     die('a core script needs a signed plan')
+# not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the signing commands, which stay until the next pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
@@ -19,6 +19,7 @@ cat > "$w/jira/index.js" <<'JS'
 const [area, verb, ...rest] = process.argv.slice(2);
 require('fs').appendFileSync(process.env.ASKED, `${area} ${verb}\n`);
 const key = rest[rest.length - 1];
+if (area === 'live-test') { process.stdout.write(require('fs').readFileSync(process.env.LT_FILE, 'utf8')); return; }
 if (verb === 'core-check') console.log(`CORE ${key} scripts/handover/chief-kit/go.sh`);
 else if (verb === 'spec-check') { console.log(`NO-SPEC ${key}`); process.exitCode = 1; }
 else if (verb === 'bucket-check') console.log(key.endsWith('-2') ? `DONE ${key}` : `IN ${key} current=v1 via=mirror`);
@@ -69,6 +70,58 @@ cat "$w/out"
 grep -Eq '^\[PASS\] 23\. .*-100$' <<< "$(grep -A1 '^core ' "$w/out")" || fail "the ready check refuses a core script with no signed plan"
 grep -Eq '^\[FAIL\] 23\. .*no ticket key in the title' "$w/out" || fail "a title without a ticket key is not refused"
 grep -q '^keyless 1$' "$w/out" || fail "the ready check lets a title without a ticket key through"
+
+B=ACME
+kit=scripts/handover/chief-kit
+core=scripts/handover/chief-kit/ready-check.sh
+mkdir -p "$w/bucket" "$w/handovers" "$w/state" "$w/repo/.claude/worktrees"
+: > "$w/state/status-events.jsonl"
+printf '#!/bin/sh\nexit 0\n' > "$w/route.sh"
+printf '#!/bin/sh\nexit 1\n' > "$w/forge-down.sh"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nmkdir -p "$PWD/.claude/worktrees/$(printf %%s "$1" | tr / +)"\n' > "$w/wt.sh"
+chmod +x "$w/route.sh" "$w/forge-down.sh" "$w/wt.sh"
+cat > "$w/workers.json" <<JSON
+[{"label":"N1","completes":"yes","keys":["$B-1"],"slug":"core-fix","branch":"fix/acme-1-core-fix","title":"a core fix","desc":"fix the core thing","why":"it is broken","prior":"none found (searched core thing)","writes":"$core","scope":"$core","scope_short":"$core","commit":"fix(x): [$B-1] fix the core thing"}]
+JSON
+bash "$kit/fleet-manifest.sh" control init "$w/bucket/fleet.json" --target 4 > /dev/null
+: > "$w/asked"
+rc=0
+ASKED="$w/asked" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/home/none" LT_FILE="$repo/scripts/jira/src/fixtures/live-test-none.json" \
+    GEN_BRIEFS_JIRA_CLI="$w/jira/index.js" GEN_BRIEFS_MIRROR="$w/mirror" GEN_BRIEFS_ROUTE_CMD="$w/route.sh" \
+    GEN_BRIEFS_GH_CMD="$w/forge-down.sh" GEN_BRIEFS_WORKTREE_CMD="$w/wt.sh" GEN_BRIEFS_NO_WT_CHECK=1 \
+    TICKET_STATUS_STATE_DIR="$w/state" BRIEF_LINT_JIRA_CLI="$w/jira/index.js" BRIEF_LINT_MIRROR="$w/mirror" \
+    python3 "$kit/gen-briefs.py" "$w/workers.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ \
+    --bucket "$w/bucket" --date 2027-01-01 --repo "$w/repo" --handover-root "$w/handovers" \
+    --manifest "$w/bucket/fleet.json" > "$w/out" 2>&1 || rc=$?
+written=$(find "$w/bucket" -name "$B-1-*.md")
+if [ "$rc" != 0 ] || [ -z "$written" ]; then fail "no brief is written for a core script with no signed plan"; fi
+if grep -Eq 'core-check|spec-check' "$w/asked"; then fail "the brief writer asks Jira for a signature"; fi
+echo "brief for a core script, no signed plan: written"
+
+mkdir -p "$w/list/$B" "$w/git" "$w/fleet"
+printf 'v1.0.1\tfalse\t\n' > "$w/list/$B.versions.tsv"
+printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: a core script\n\n## Description\n\nWrites: %s\n\nDoD\n- the row is green\n\nProof\n- a row that fails before the change\n' \
+    "$B-31" "$B-31" "$core" > "$w/list/$B/$B-31.md"
+git init -q -b main "$w/git"
+git -C "$w/git" -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init
+printf '{"schema":1,"workers":[]}\n' > "$w/fleet/fleet.json"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1 $2" in "pr list") exit 0 ;; esac\nexit 1\n' > "$w/gh-none"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nfor k in "$@"; do printf "%%s\\tLOCAL-NATIVE\\tstub\\n" "$k"; done\n' > "$w/classify"
+chmod +x "$w/gh-none" "$w/classify"
+: > "$w/asked"
+rc=0
+ASKED="$w/asked" HOME="$w/home" HANDOVER_DIR="$w/handovers" USER_SLUG=tester TICKET_STATUS_STATE_DIR="$w/state" \
+    HIMMEL_ADMISSIONS_LEDGER="$w/no-ledger" NEXT_DISPATCH_BODY_CACHE=off NEXT_DISPATCH_NOW=1796000000 \
+    NEXT_DISPATCH_GIT_DIR="$w/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$w/list/$B" \
+    NEXT_DISPATCH_GH_CMD="$w/gh-none" NEXT_DISPATCH_CLASSIFY_CMD="$w/classify" NEXT_DISPATCH_JIRA_CLI="$w/jira/index.js" \
+    bash "$kit/next-dispatchable.sh" --workers-from "$w/fleet/fleet.json" --top 5 > "$w/out" 2> "$w/err" || rc=$?
+[ "$rc" = 0 ] || fail "the work list ended with exit $rc"
+grep -q "^LOCAL[^[:space:]]*[[:space:]]$B-31[[:space:]]" "$w/out" || fail "the work list does not offer a core script with no signed plan as work"
+if grep -Eq 'core-check|spec-check' "$w/asked"; then fail "the work list asks Jira for a signature"; fi
+echo "core script on the work list, no signed plan: offered"
 
 export HOME="$w/home" JIRA_PROJECT_KEY="ACME" TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM="1"
 anchor="$w/anchor"
