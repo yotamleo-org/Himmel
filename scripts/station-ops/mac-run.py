@@ -5,7 +5,8 @@
   mac-run.py --auto <shell command>     the same for a command that came over ssh; the ticket is the folder it names
   mac-run.py --shell-line               the line for ~/.zshenv that sends test runs that come over ssh through --auto
   mac-run.py --list                     who runs and who waits
-  mac-run.py --load                     one line when the load was over twice the processors for five minutes, else nothing
+  mac-run.py --load                     one line when the load was over twice the processors for five minutes, else nothing;
+                                        again only for a new folder outside the line, or after half an hour
 
 N is the number in <state>/places, 4 without the file. A run ends with its ssh connection, and its process
 group ends with the run, so nothing may be left behind on purpose. A place is a kernel lock: it is free again when its holder is gone.
@@ -24,12 +25,14 @@ STATE = os.environ.get("HIMMEL_MAC_RUN_DIR") or os.path.expanduser("~/.himmel/st
 LINE = os.path.join(STATE, "line")
 PLACES = 4
 NOTE_S = 300
-ALERT_S = 600
+ALERT_S = 1800
+SHARE = 20  # percent of a processor: what a folder outside the line must use to make the line speak again
 GRACE_S = 5
 SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && $ZSH_EXECUTION_STRING != *tart* && $ZSH_EXECUTION_STRING =~ "
               "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go)[^;|&]*(test|prove|suite|lint|mut)' ]] && "
               "exec /usr/bin/python3 -I %s --auto $ZSH_EXECUTION_STRING  # test runs take turns: mac-run.py")
-FOLDER = re.compile(r"/(?:inner_tmp|himmel_tmp)/([^/\s'\";]+)")
+FOLDER = re.compile(r"/(?:inner_tmp|himmel_tmp)(?:\.noindex)?/([^/\s'\";]+)")
+NAMED = re.compile(r"mac-run(?:\.py)?\s+([^-\s]\S*)\s+--\s")
 
 
 def table():
@@ -231,12 +234,19 @@ def show():
         print("%-7s %6d s  %s  %s" % ("runs" if e["runs"] else "waits", time.time() - began, e["ticket"], e["command"].replace("\n", " ")))
 
 
+def in_line():
+    """the processes of the runs that have a place"""
+    with locked():
+        holders = [int(name.split("-")[1]) for name, e in entries() if e["runs"]]
+    return {p for h in holders for p in below(h)}
+
+
 def load_line():
     cpus, load = os.cpu_count(), os.getloadavg()[1]
-    stamp = os.path.join(STATE, "alerted")
-    if load <= 2 * cpus or os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < ALERT_S:
+    if load <= 2 * cpus:
         return
-    rows, where = table(), collections.defaultdict(lambda: [0.0, 0])
+    inside, rows = in_line(), table()
+    where = {True: collections.defaultdict(lambda: [0.0, 0]), False: collections.defaultdict(lambda: [0.0, 0])}
     out = subprocess.run(["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout
     pid = None
     for line in out.splitlines():
@@ -245,12 +255,27 @@ def load_line():
         elif line[0] == "n" and pid in rows:
             m = FOLDER.search(line[1:] + "/")
             if m:
-                where[m.group(1)][0] += rows[pid][1]
-                where[m.group(1)][1] += 1
-    top = sorted(where.items(), key=lambda x: x[1], reverse=True)[:4]
-    names = ", ".join("%s (%d %% of a processor, %d processes)" % (n, cpu, count) for n, (cpu, count) in top) or "no work folder"
-    print("The Mac is overloaded: load %d on %d processors over five minutes. Folders that cause most of it: %s. Turns: %s." % (load, cpus, names, summary()))
-    open(stamp, "w").close()
+                one = where[pid in inside][m.group(1)]
+                one[0] += rows[pid][1]
+                one[1] += 1
+
+    def names(of):
+        top = sorted(of.items(), key=lambda x: x[1], reverse=True)[:4]
+        return ", ".join("%s (%d %% of a processor, %d processes)" % (n, cpu, count) for n, (cpu, count) in top) or "none"
+
+    outside = {n: c for n, c in where[False].items() if c[0] >= SHARE}
+    stamp = os.path.join(STATE, "alerted")
+    try:
+        with open(stamp) as f:
+            known = json.load(f)
+        if time.time() - os.path.getmtime(stamp) < ALERT_S and not set(outside) - set(known):
+            return
+    except (OSError, ValueError):
+        pass
+    print("The Mac is overloaded: load %d on %d processors over five minutes. Outside the waiting line: %s. In it: %s. Turns: %s."
+          % (load, cpus, names(outside), names(where[True]), summary()))
+    with open(stamp, "w") as f:
+        json.dump(sorted(outside), f)
 
 
 def main(words):
@@ -262,7 +287,7 @@ def main(words):
     elif words == ["--load"]:
         load_line()
     elif len(words) == 2 and words[0] == "--auto":
-        m = FOLDER.search(words[1])
+        m = NAMED.search(words[1]) or FOLDER.search(words[1])
         return run(m.group(1) if m else "ssh-%d" % os.getpid(), ["/bin/zsh", "-c", words[1]], words[1])
     elif len(words) > 2 and words[1] == "--" and not words[0].startswith("-"):
         return run(words[0], words[2:], " ".join(words[2:]))

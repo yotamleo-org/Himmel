@@ -23,7 +23,7 @@ until_true() {
 mr() { python3 -I "$HERE/mac-run.py" "$@"; }
 waits() { grep -q "^waits .* $1 " <<< "$(mr --list)"; }
 # the folder a run is named after: the first work folder in its path, which is another one when this test itself runs in such a folder
-folder() { grep -oE "/(inner_tmp|himmel_tmp)/[^/]+" <<< "$1/" | head -n 1 | sed "s#.*/##"; }
+folder() { grep -oE "/(inner_tmp|himmel_tmp)(\.noindex)?/[^/]+" <<< "$1/" | head -n 1 | sed "s#.*/##"; }
 gone() { ! kill -0 "$1" 2>/dev/null; }
 # shellcheck disable=SC2016 # expanded by the child
 hold() { python3 -I "$HERE/mac-run.py" "$1" -- bash -c 'echo $$ > "$1"; while [ ! -e "$2" ]; do sleep 0.05; done' _ "$W/$2.up" "$W/$2.stop" 2> "$W/$2.err" & LAST=$!; PIDS="$PIDS $LAST"; }
@@ -83,13 +83,33 @@ os.getloadavg, os.cpu_count = (lambda: (1.0, load, 1.0)), (lambda: 12)
 sys.argv = [sys.argv[1], "--load"]
 runpy.run_path(sys.argv[0], run_name="__main__")' "$HERE/mac-run.py" "$1"; }
 check "twice the processors gives no line" "$(load 24)" ""
-mkdir -p "$W/inner_tmp/TICKET-1"
-(cd "$W/inner_tmp/TICKET-1" && exec sleep 300) & PIDS="$PIDS $!"
-case "$(uname)" in
-    Darwin) check "more than that names the folder" "$(load 62 | grep -c "load 62 on 12 processors over five minutes.*$(folder "$W/inner_tmp/TICKET-1") (")" 1 ;;
-    *) check "more than that gives a line" "$(load 62 | grep -c 'load 62 on 12 processors over five minutes')" 1 ;;
-esac
-check "and not again within ten minutes" "$(load 62)" ""
+# what ps and lsof add: a busy and an idle folder outside the line, and one that belongs to the run with a place
+mkdir -p "$W/bin"
+cat > "$W/bin/ps" <<'SH'
+#!/bin/sh
+PATH=/bin:/usr/bin ps "$@"
+case "$*" in *pcpu*) echo "990001 1 150.0 /bin/git"; echo "990002 1 3.0 /bin/sleep"; echo "990003 $(cat "$IN_PID") 80.0 /bin/bun" ;; esac
+SH
+cat > "$W/bin/lsof" <<'SH'
+#!/bin/sh
+printf 'p990001\nn/Users/x/inner_tmp/OUT-1/repo\np990002\nn/Volumes/S/himmel_tmp/IDLE-1\np990003\nn/Users/x/inner_tmp.noindex/IN-1/a\n'
+[ ! -e "$MORE" ] || printf 'p990001\nn/Users/x/inner_tmp/OUT-2\n'
+SH
+chmod +x "$W/bin/ps" "$W/bin/lsof"
+export IN_PID="$W/h1.up" MORE="$W/more"
+hold H h1
+check "a run has a place" "$(until_true test -s "$W/h1.up")" yes
+seen() { PATH="$W/bin:$PATH" load 62; }
+check "more than that names the folders outside the line first, the run with a place apart, and no idle one" "$(seen | sed 's/ Turns.*//')" \
+    "The Mac is overloaded: load 62 on 12 processors over five minutes. Outside the waiting line: OUT-1 (150 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
+check "the same again gives no line" "$(seen)" ""
+: > "$MORE"
+check "a new folder outside gives one" "$(seen | grep -c 'Outside the waiting line: .*OUT-2')" 1
+check "and only one" "$(seen)" ""
+touch -t 202001010000 "$W/state/alerted"
+check "after half an hour it says it again" "$(seen | grep -c 'load 62')" 1
+: > "$W/h1.stop"
+wait "$LAST"
 
 if command -v zsh >/dev/null && [ -x /usr/bin/python3 ]; then
     mkdir -p "$W/z" "$W/inner_tmp/TICKET-2"
@@ -98,6 +118,10 @@ if command -v zsh >/dev/null && [ -x /usr/bin/python3 ]; then
     echo 'echo "$HIMMEL_MAC_RUN"' > "$W/inner_tmp/TICKET-2/prove.sh"
     over_ssh() { ZDOTDIR="$W/z" SSH_CONNECTION=x zsh -c "$1"; }
     check "a test run over ssh takes its turn by itself, under its folder's name" "$(over_ssh "bash $W/inner_tmp/TICKET-2/prove.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
+    ln -s "$HERE/mac-run.py" "$W/mac-run"
+    echo 1 > "$W/state/places"
+    check "a run that names its ticket keeps that name and needs one place" "$(over_ssh "python3 -I $W/mac-run TICKET-3 -- bash $W/inner_tmp/TICKET-2/prove.sh; grep -o 'TICKET-3\", \"waited' $W/state/runs.jsonl; python3 -I $W/mac-run --list | grep -c 'runs .* TICKET-3 '")" "TICKET-3
+1"
     check "reading a log does not" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; cat $W/inner_tmp/TICKET-2/prove.sh")" "
 $(cat "$W/inner_tmp/TICKET-2/prove.sh")"
     check "nor does a shell that did not come over ssh" "$(ZDOTDIR="$W/z" SSH_CONNECTION="" zsh -c "bash $W/inner_tmp/TICKET-2/prove.sh")" ""
