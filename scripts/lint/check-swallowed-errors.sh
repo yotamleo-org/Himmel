@@ -86,11 +86,18 @@ export P_AND_LEAVE="^[ \\t]*&&[ \\t]*(\\{[ \\t]*((echo|printf)[ \\t][^|;]*;[ \\t
 export P_NAMED="\\)\"?[ \\t]*\\|\\|[ \\t]*(\\{[ \\t]*)?(die|deny|refuse|usage|fail)([ \\t;}]|\$)"
 export P_KEPT='\)"?[ \t]*\|\|[ \t]*(\{[ \t]*)?[A-Za-z_]*(rc|RC)=(\$\?|[1-9])'
 export P_UNKNOWN="\\|\\|[ \\t]*[A-Za-z_][A-Za-z0-9_]*=[\"']?(\\?|unknown|UNKNOWN|UNREAD|FAILED)[\"']?([ \\t;})]|\$)"
+export P_LITERAL="\\[\\[?[ \\t]+\"?\\$\\(.*2>/dev/null[^)]*\\)\"?[ \\t]+==?[ \\t]+[\"']?[^\"'\$ \\t]"
+export P_FLAG="\\|\\|[ \\t]*(\\{[ \\t]*)?[A-Za-z_][A-Za-z0-9_]*=[\"']?[A-Za-z0-9?]"
+export P_CUT="(^|[;&|({!]|then|if|elif|do|else)[ \\t]*(!)?[ \\t]*(printf|echo)[ \\t][^|]*\\|[ \\t]*(LC_ALL=C[ \\t]+)?grep[ \\t]+(-[A-Za-z]*q|--quiet|-[A-Za-z]+[ \\t]+-[A-Za-z]*q)"
+export P_FEED="<[ \\t]+<\\([ \\t]*(find|git|gh|jq|curl|ls|ssh|python3|node|bash|[a-z_]+_(ssh|read|list|files))[ \\t]"
+export P_TWO="(\\[\\[?|test)[ \\t]+\"?\\$\\(.*\\)\"?[ \\t]+(!=|==?)[ \\t]+\"?\\$\\("
 export P_TO_END="(^|[ \\t;])read[ \\t]([^|;&<]|<<)*-d[ \\t]*(''|\"\")([^|;&<]|<<)*\\|\\|[ \\t]*(true|:)[ \\t]*(#.*)?\$"
 OK_VALUE="(return[ \\t]+(0|''|\"\"|\\[\\]|\\{\\}|true)|process\\.exit\\(0\\))[ \\t]*;?"
 export P_RETURN="(^|[;{)][ \\t]*)$OK_VALUE([ \\t]*\\}.*)?\$"
 export P_CATCH='(^|[^.A-Za-z0-9_$])catch[ \t]*(\([^)]*\))?[ \t]*\{[ \t]*'
 export P_CATCH_VALUE="${P_CATCH}${OK_VALUE}[ \\t]*\\}"
+export P_CATCH_EMPTY="${P_CATCH}\\}"
+export P_CATCH_SET="(^|[;{)][ \\t]*)[A-Za-z_\$][A-Za-z0-9_.\$]*[ \\t]*=[ \\t]*(undefined|null|0|''|\"\"|\\[\\]|\\{\\}|new (Map|Set)\\(\\))[ \\t]*;?([ \\t]*\\}.*)?\$"
 export P_PROMISE="\\.catch\\([ \\t]*(\\([^)]*\\)|[A-Za-z_\$][A-Za-z0-9_\$]*)[ \\t]*=>[ \\t]*(0|''|\"\"|\\[\\]|\\(\\{\\}\\)|true|process\\.exit\\(0\\))[ \\t]*\\)"
 
 export P_MARK='(#|//|/\*).*swallow-ok[:][ \t]*([^ \t<"]|$)'
@@ -101,7 +108,8 @@ scan() {
         pd = ENVIRON["P_DEVNULL"]; pt = ENVIRON["P_TRUE"]; pz = ENVIRON["P_ZERO"]; prev_ok = 0
         ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pa = ENVIRON["P_ASSIGN"]; pw = ENVIRON["P_WORD"]; px = ENVIRON["P_COMMAND"]; pe = ENVIRON["P_REDIRECT"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
         pl = ENVIRON["P_LEAVE"]; po = ENVIRON["P_OR_LEAVE"]; pn = ENVIRON["P_AND_LEAVE"]; pd_named = ENVIRON["P_NAMED"]; pk_rc = ENVIRON["P_KEPT"]; pu = ENVIRON["P_UNKNOWN"]; pf = ENVIRON["P_TO_END"]
-        js = (F ~ /\.mjs$/); pk = ENVIRON["P_MARK"]
+        pce = ENVIRON["P_CATCH_EMPTY"]; pcs = ENVIRON["P_CATCH_SET"]; plit = ENVIRON["P_LITERAL"]; pflag = ENVIRON["P_FLAG"]; pcut = ENVIRON["P_CUT"]; pfeed = ENVIRON["P_FEED"]; ptwo = ENVIRON["P_TWO"]
+        js = (F ~ /\.(mjs|js|ts|tsx)$/); pk = ENVIRON["P_MARK"]
     }
     function idle(line, text) { if (line) printf "%s\tidle-mark\t%d\t%s\n", F, line, text }
     function leave_catch() { if (!used) idle(muted, muted_text); muted = 0; used = 0 }
@@ -111,11 +119,14 @@ scan() {
         for (k = at + 1; k <= NR && k <= at + 12; k++) if (L[k] !~ /^[ \t]*#/ && mention(L[k], v)) return 1
         return 0
     }
-    function empty_refused(v, rest,   k, left, kind, text, seen) {
-        text = rest; seen = 0
+    function empty_refused(v, rest,   k, left, kind, text, seen, said) {
+        text = rest; seen = 0; said = 0
         for (k = at; k <= NR && seen < 8; ) {
-            if (text !~ /^[ \t]*#/ && mention(text, v)) {
+            if (text ~ /^[ \t]*(echo|printf)[ \t]+"[^"]*"[ \t]*$/ && mention(text, v)) said = 1
+            else if (text !~ /^[ \t]*#/ && mention(text, v)) {
                 left = substr(text, 1, RSTART - 1); text = substr(text, RSTART + 1)
+                if (left ~ /(\[\[?|test)[ \t]+"?$/ && text ~ ("^([{]" v "[}]|" v ")\"?[ \t]+==?[ \t]+[\"\047]?[^\"\047$ \t]")) return 1
+                if (said) return 0
                 if (left !~ /(^|[ \t;])(\[\[?|test)[ \t]+-[nz][ \t]+"?$/) return 0
                 kind = (left ~ /-n[ \t]+"?$/) ? "n" : "z"
                 if (!sub("^([{]" v "(:?-)?[}]|" v ")\"?[ \t]*(\\]\\]?)?", "", text)) return 0
@@ -141,6 +152,10 @@ scan() {
         }
         v = p; if (!match(v, /[A-Za-z_][A-Za-z0-9_]*=/)) return 0
         v = substr(v, RSTART, RLENGTH - 1)
+        if (match(p, pflag)) {
+            w = substr(p, RSTART, RLENGTH); sub(/=.*$/, "", w); sub(/^.*[|{ \t]/, "", w)
+            if (w != v) return 1
+        }
         if (gsub("(^|[^A-Za-z0-9_$])" v "=", "&", line) > 2) return 0
         rest = line; sub("^.*[^A-Za-z0-9_$]" v "=", "", rest); if (rest == line) sub("^" v "=", "", rest)
         return empty_refused(v, rest)
@@ -199,8 +214,8 @@ scan() {
                 gsub(/(=>|function[^{]*\))[ \t]*\{[^{}]*\}/, "f", t)
                 if (inner && depth - 1 <= inner && sub(/^\}/, "", t)) { depth--; inner = 0 }
                 code = t
-                if (s ~ pv || s ~ pp) found = 1
-                else if (depth > 0 && !inner && code ~ pr) { if (silent) used = 1; else found = 1 }
+                if (s ~ pv || s ~ pp || s ~ pce) found = 1
+                else if (depth > 0 && !inner && (code ~ pr || code ~ pcs)) { if (silent) used = 1; else found = 1 }
                 if (found && !quiet) printf "%s\tcatch-value\t%d\t%s\n", F, at, shown
                 if (depth > 0 && !inner && code ~ /(=>|function[^{]*\))[ \t]*\{$/) inner = depth
                 if (depth > 0) { depth += gsub(/\{/, "", t); depth -= gsub(/\}/, "", t); if (depth < 0) depth = 0 }
@@ -213,9 +228,12 @@ scan() {
                 }
             }
         } else if (!is_comment) {
-            if (raw ~ pd && unread(s)) { found = 1; if (!quiet) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, at, shown }
+            if (raw ~ pd && !(raw ~ plit && gsub(/2>\/dev\/null/, "&", raw) == 1 && (known = 1)) && unread(s)) { found = 1; if (!quiet) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, at, shown }
             t = raw; if (sub(pf, "", t)) known = 1
             if (t ~ pt) { found = 1; if (!quiet) printf "%s\ttrue-after-read\t%d\t%s\n", F, at, shown }
+            if (pipefail && raw ~ pcut) { found = 1; if (!quiet) printf "%s\tcut-pipe\t%d\t%s\n", F, at, shown }
+            if (raw ~ pfeed) { found = 1; if (!quiet) printf "%s\tlost-read\t%d\t%s\n", F, at, shown }
+            if (raw ~ ptwo) { found = 1; if (!quiet) printf "%s\ttwo-reads\t%d\t%s\n", F, at, shown }
             if (raw ~ pz) { found = 1; if (!quiet) printf "%s\tdefault-zero\t%d\t%s\n", F, at, shown }
         }
         if (!is_comment) {
@@ -225,7 +243,7 @@ scan() {
         }
         prev_ok = (is_comment && ok)
     }
-    { L[NR] = $0 }
+    { L[NR] = $0; if ($0 ~ /^[ \t]*set[ \t].*pipefail/) pipefail = 1 }
     END {
         for (at = 1; at <= NR; at++) { $0 = L[at]; judge() }
         if (silent) leave_catch()
@@ -259,7 +277,7 @@ judge_range() {
         esac
         case "$old$path" in *[$'\t\n\\']*) die "a changed path holds a tab, a line break or a backslash" ;; esac
         unread=0
-        case "$path" in */test-*.sh | */test-*.mjs | */testlib-*.sh | */testlib-*.mjs | *.test.mjs | */fixtures/* | */testdata/* | *.md) continue ;; *.sh | *.mjs) ;; *) unread=1 ;; esac
+        case "$path" in */test-*.sh | */test-*.mjs | */testlib-*.sh | */testlib-*.mjs | *.test.mjs | *.test.js | *.test.ts | *.test.tsx | *.spec.ts | */fixtures/* | */testdata/* | *.md) continue ;; *.sh | *.mjs | *.js | *.ts | *.tsx) ;; *) unread=1 ;; esac
         : > "$WORK/left"
         { [ -z "$old" ] || [ "$old" = "$path" ] || at HEAD "$old" "$WORK/left"; } || die "cannot read $old"
         { at "$before" "$old" "$WORK/was" && at HEAD "$path" "$WORK/is"; } || die "cannot read $path"
