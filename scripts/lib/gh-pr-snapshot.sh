@@ -86,7 +86,8 @@ for pr in "$@"; do
     head=$(head_now "$pr") || exit 1
     valid_head "$head" || exit 1
     printf '%s\n' "$head" > "$work/$pr.head"
-    file="$dir/$key-$pr.json"
+    file="$work/$pr.stored"
+    cp "$dir/$key-$pr.json" "$file" 2>/dev/null
     if jq -e --arg repository "$repository" --arg h "$head" --argjson n "$pr" --argjson now "$now" --argjson ttl "$ttl" "$validation"'
         .repository == $repository and .head == $h and .value.headRefOid == $h and .value.number == $n and (.value | valid) and
         (.at | type == "number") and ($now - .at >= 0 and $now - .at < $ttl)
