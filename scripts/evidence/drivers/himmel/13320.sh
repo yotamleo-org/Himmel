@@ -2,13 +2,13 @@
 # evidence: A "Needs you:" reply from the T3 thread the live-chief pointer names posts one chief-ask with that thread as sender and without owed or doc flags; the same ask again posts nothing, a worker thread posts nothing, and without a pointer nothing is posted and the run says so.
 # verify: feature
 # not-shown: a real Telegram message (https://core.telegram.org/bots/api#sendmessage) and a reply landing in a live T3 thread, which need the running bridge with its live-chief pointer
-# mutate: scripts/handover/chief-kit/ask-mirror.sh::[ "$(live_thread)" = "$own" ] || exit 0
+# mutate: scripts/handover/ask-mirror.sh::[ "$(live_thread)" = "$own" ] || exit 0
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-script="$PWD/scripts/handover/chief-kit/ask-mirror.sh"
+script="$PWD/scripts/handover/ask-mirror.sh"
 [ -f "$script" ] || fail "no ask-mirror.sh at this ref"
 common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$PWD/.git"
 project="$(basename "$(dirname "$common")" | tr '[:upper:]' '[:lower:]')"

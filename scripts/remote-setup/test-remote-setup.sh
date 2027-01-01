@@ -720,6 +720,57 @@ case_bot_same_token_skips_store() {
     check "the token is still stored" file_has "$(STORE_FILE)" "$tok"
 }
 
+case_not_installed_names_the_install() {
+    local tok
+    : > "$T/himmelctl.uninstalled"
+    run_sut "$T/in" status
+    check "status exits 3" eq "$RC" 3
+    check "status names the install" has "$LAST" "scripts/himmelctl/bin.js install --scope user"
+    check "status does not blame a part" lacks "$LAST" "could not be read"
+    run_sut --json "$T/in" status --json
+    check "the JSON says what is wrong" has "$(part_field 0 error)" "not installed"
+    tok=$(mk_token 111)
+    set_getme 111 cand_bot
+    set_onboard 777
+    feed "$tok"
+    run_sut "$T/in" bot
+    check "bot exits 3" eq "$RC" 3
+    check "bot names the install" has "$LAST" "scripts/himmelctl/bin.js install --scope user"
+    check "bot did not ask for the token" lacks "$(cat "$T/out")" "Paste the bot token"
+    check "and stored none" test ! -e "$(STORE_FILE)"
+    local plain=$ROOT
+    cp -R "$ROOT" "$T/a clone"
+    ROOT="$T/a clone"
+    run_sut "$T/in" status
+    ROOT=$plain
+    check "a path with a space is printed so that it can be pasted" has "$LAST" 'a\ clone/scripts/himmelctl/bin.js install'
+    rm -f "$T/himmelctl.uninstalled"
+    : > "$T/himmelctl.vanishes"
+    feed "$tok"
+    run_sut "$T/in" bot
+    check "an install that goes away during the run is named too" has "$LAST" "scripts/himmelctl/bin.js install --scope user"
+    rm -f "$T/himmelctl.vanishes" "$T/himmelctl.uninstalled"
+    set_item distinct-tokens degraded "the main bot and the bridge bot are the same bot"
+    feed "$tok"
+    run_sut "$T/in" bot
+    check "the token that run left unchecked is checked by the next one" has "$LAST" "the stored token collides with another bot"
+    check "and nothing was paired with it" eq "$(onboard_calls)" 0
+    feed ""
+    run_sut "$T/in" bot
+    check "it is checked too when it is kept with Enter" has "$LAST" "the stored token collides with another bot"
+    check "and the bridge was not turned on with it" eq "$(grep -c '^bridge enable' "$T/himmelctl.calls")" 0
+    set_item distinct-tokens green ""
+    : > "$T/himmelctl.vanishes-late"
+    feed "$tok"
+    run_sut "$T/in" bot
+    check "an install that goes away after the bridge is on is named too" has "$LAST" "scripts/himmelctl/bin.js install --scope user"
+    rm -f "$T/himmelctl.vanishes-late" "$T/himmelctl.uninstalled" "$T/onboard.calls" "$T/items.json"
+    rm -rf "$HOME_FIX/.claude"
+    feed "$tok"
+    run_sut "$T/in" bot
+    check "once installed, the same run goes on" eq "$(onboard_calls)" 1
+}
+
 case_bot_post_write_check_that_cannot_run_is_a_fix() {
     local tok
     tok=$(mk_token 111)
@@ -1190,7 +1241,7 @@ case_onboard_parse_rejects_chat_from_mismatch() {
     check "and takes no id" has "$PARSED" "id= "
 }
 
-CASES="status_sudo_part_reads_the_station_config status_part1_not_ok_gates_part_3 monitor_checks_then_writes_both_and_echoes_neither monitor_a_wrong_value_is_named_and_writes_nothing mk_token_ends_when_tr_ignores_sigpipe guard_matrix_every_writer usage_exits_2 usage_rows_every_subcommand contract_rows_every_subcommand curl_argv_is_exact getme_401_gives_revoked_fix tg_429_waits_retry_after_once outside_checkout_gives_cd_fix status_skips_unshipped_parts status_na_counts_not_ok status_runs_under_claudecode status_json_is_single_object_on_success status_json_on_item_failure status_json_never_appends_done_line status_reads_no_daemon_log_or_mode bot_red_bridge_id_as_main_refuses bot_relay_id_as_main_refuses bot_notice_id_as_main_refuses bot_different_id_without_replace_refuses bot_same_bot_new_token_is_stored bot_same_token_skips_store bot_post_write_check_that_cannot_run_is_a_fix bot_post_write_distinct_tokens_failure_restores_previous bot_post_write_restore_failure_is_not_reported_as_restored bot_enter_reuses_a_quoted_stored_token harness_ignores_a_telegram_env_from_the_launching_shell bot_run1_writes_the_allowlist_from_the_start_press bot_interrupted_run_resumes_from_the_saved_token_on_enter bot_existing_access_json_other_id_fixes_unchanged bot_allowlist_made_while_pairing_waits_is_not_overwritten bot_allowlist_that_cannot_be_written_is_a_fix_and_writes_nothing bot_existing_access_json_bad_shape_fixes_before_the_prompt bot_rerun_with_an_allowlist_never_pairs bot_canary_token_absent_everywhere bot_done_rerun_changes_no_config_artifact bot_inputs_are_only_the_g2_set bot_sigint_during_onboard_restarts_unit bot_mac_bootout_before_onboard bot_pairing_stops_a_bridge_that_runs_without_a_unit token_with_trailing_space_is_trimmed curl_exit_6_restarts_unit_and_fixes onboard_parse_real_producer onboard_parse_rejects_malformed onboard_parse_rejects_duplicate_or_forged_line onboard_parse_rejects_chat_from_mismatch"
+CASES="status_sudo_part_reads_the_station_config status_part1_not_ok_gates_part_3 monitor_checks_then_writes_both_and_echoes_neither monitor_a_wrong_value_is_named_and_writes_nothing mk_token_ends_when_tr_ignores_sigpipe guard_matrix_every_writer usage_exits_2 usage_rows_every_subcommand contract_rows_every_subcommand curl_argv_is_exact getme_401_gives_revoked_fix tg_429_waits_retry_after_once outside_checkout_gives_cd_fix status_skips_unshipped_parts status_na_counts_not_ok status_runs_under_claudecode status_json_is_single_object_on_success status_json_on_item_failure status_json_never_appends_done_line status_reads_no_daemon_log_or_mode bot_red_bridge_id_as_main_refuses bot_relay_id_as_main_refuses bot_notice_id_as_main_refuses bot_different_id_without_replace_refuses bot_same_bot_new_token_is_stored bot_same_token_skips_store not_installed_names_the_install bot_post_write_check_that_cannot_run_is_a_fix bot_post_write_distinct_tokens_failure_restores_previous bot_post_write_restore_failure_is_not_reported_as_restored bot_enter_reuses_a_quoted_stored_token harness_ignores_a_telegram_env_from_the_launching_shell bot_run1_writes_the_allowlist_from_the_start_press bot_interrupted_run_resumes_from_the_saved_token_on_enter bot_existing_access_json_other_id_fixes_unchanged bot_allowlist_made_while_pairing_waits_is_not_overwritten bot_allowlist_that_cannot_be_written_is_a_fix_and_writes_nothing bot_existing_access_json_bad_shape_fixes_before_the_prompt bot_rerun_with_an_allowlist_never_pairs bot_canary_token_absent_everywhere bot_done_rerun_changes_no_config_artifact bot_inputs_are_only_the_g2_set bot_sigint_during_onboard_restarts_unit bot_mac_bootout_before_onboard bot_pairing_stops_a_bridge_that_runs_without_a_unit token_with_trailing_space_is_trimmed curl_exit_6_restarts_unit_and_fixes onboard_parse_real_producer onboard_parse_rejects_malformed onboard_parse_rejects_duplicate_or_forged_line onboard_parse_rejects_chat_from_mismatch"
 
 CASES="$CASES bot_rejects_link_to_matching_allowlist_during_pairing bot_partial_allowlist_write_publishes_nothing bot_dangling_allowlist_link_fixes_before_the_prompt"
 

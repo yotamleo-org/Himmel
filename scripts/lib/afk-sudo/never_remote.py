@@ -11,19 +11,20 @@ A word that derives more than MAX_FORMS forms, or whose path the kernel cannot w
 any reason but a missing name or a name under a non-directory), is refused as `oversize`. Every rule is a membership test on that set, so
 there is no shell syntax or word order to model and no shape list to keep closing; main-history tests the same forms
 one command at a time (`units`), so words spread over a lint's arguments or a brief's lines are not a push.
-For a brief-lint run alone, guards-off reads a text line by line for commands that change a guard file, not for a mention.
+For one plain call of a known writer (`WRITERS`), the text it writes down is data for every rule but main-history.
 Co-occurrence over-blocks (an unrelated `main` next to `git push -f`); that cost
 is accepted.
 """
 import fnmatch
-import hashlib
 import os
 import re
+import shlex
 import stat
 
 TRIM = "\"'`;&|(){}<>,"
 HOME_FORMS = ("~", "$HOME", "${HOME}")
 MAX_FORMS = 64
+TEXT_CAP = 1 << 20
 
 
 def landing(p):
@@ -92,27 +93,13 @@ PROTECTED = ("main", "master", "*/main", "*/master", "*:main", "*:master", "refs
 HIMMEL_DIRS = ("/etc/himmel", "/usr/local/libexec/himmel", "/var/lib/himmel", "/var/log/himmel")
 GUARD_FILES = ("*/.claude/settings*.json", "*/scripts/hooks", "*/scripts/hooks/*")
 GUARD_FLAGS = ("--dangerously-skip-permissions", "bypassPermissions")
-LINT_FLAGS = ("--core-only", "--judge", "--skip-bucket")
-LINT_SCRIPT = "scripts/handover/chief-kit/brief-lint.sh"
-LAUNCHERS = (("bash",), ("/bin/bash",), ("/usr/bin/bash",), ("/usr/bin/env", "bash"))
-WORD_BREAK = re.compile(r"[\s()\[\]{},;=:<>|&`]+")
-READ_ONLY = re.compile(r"\s*(?:cat|head|tail|wc|grep|ls|stat|diff)\s[^;&|`$<>()]*$")
-LIST_ITEM = re.compile(r"\s*(?:[-+]|\d+[.)])\s[^;&|`$<>]*$")
-MARKDOWN = re.compile(r"\s*(?:>|[-+*|#]|\d+[.)])")
-QUOTED_PATH = re.compile(r"`[^`\s;&|$()<>]+`")
-CALL = re.compile(r"[\w\]]\(|\(\s*[\"'`]")
-MUTATOR = re.compile(r"(?<![\w.-])(?:rm|rmdir|mv|cp|ln|tee|chmod|chown|chattr|dd|install|rsync|truncate|shred|touch|unlink|mkdir"
-                     r"|patch|ed|ex|sponge|xargs|tar|unzip|curl|wget|sort)(?![\w./-])"
-                     r"|(?<![\w.-])(?:sed|perl|ruby|awk)(?![\w./-]).*?\s(?:-[a-zA-Z]*i|--in-place)"
-                     r"|(?<![\w.-])git(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+(?:checkout|restore|rm|mv|apply|reset|clean|stash)\b"
-                     r"|\s-(?:delete|exec|execdir)\b"
-                     r"|\b(?:open|write\w*|remove|unlink|rename|replace|rmtree|copy\w*|move|chmod|symlink|truncate)\(")
-USE = r"(?:\$\{{?|[(,]\s*){0}(?![\w-])|(?<![\w-]){0}\.(?:write_text|write_bytes|unlink|rename|replace|chmod|symlink_to|touch)\b"
-REDIRECT = re.compile(r"(?<![=-])>(?!&[0-9-])[>|&]?[ \t]*(?!/dev/null\b)([^\s;&|<>()]+)")
-BINDS = re.compile(r"(?<![\w-])([A-Za-z_]\w*)(?:\[[^\]]*\])?[ \t]*\+?=|\bfor[ \t]+(\w+)[ \t]+in\b|\bread[ \t]+(?:-\w+[ \t]+)*((?:\w+[ \t]*)+)|\bset[ \t]+(--)")
-OFF_SWITCH = re.compile(r"(?:^|[;&|({]|\$\()[ \t]*(?:(?:export|env|sudo|readonly|typeset|declare|then|do|else|if|elif|while|until|time|!)[ \t]+(?:-\w+[ \t]+)*"
-                        r"|[A-Za-z_]\w*=\S*[ \t]+)*(?:HIMMEL_\w*_OK|\w*_BYPASS\w*)=1\b")
-BRIDGE_STOP = re.compile(r"\b(?:systemctl\b.*\b(?:stop|disable|mask|kill)|p?kill)\b")
+APPEND_RESULTS = "scripts/handover/chief-kit/append-results.sh"
+OWE = "scripts/handover/chief-kit/owe.sh"
+JIRA = "scripts/jira/dist/index.js"
+WRITERS = ((APPEND_RESULTS, "bash"), (OWE, "bash"), (JIRA, "node"))
+OWE_TEXT = ("--text", "--reason", "--ruling")
+JIRA_TEXT = {"create": ("--desc",), "edit": ("--desc", "--description")}
+PLAIN_LINE = re.compile(r"""(?:[A-Za-z0-9_./:@%+,= \t-]|\\'|'[^'\0]*'|"(?:[^"$`\\\0]|\\["$`\\]|\$[A-Za-z_]\w*(?!\w|\[|:[A-Za-z&]))*")*""")
 
 
 def _path_forms(w, cwd, home):
@@ -304,98 +291,55 @@ def _approval_system(ws, home):
     return _any(ws, ("/etc/sudoers*", "*/afk-sudo/install.sh")) or "visudo" in ws
 
 
-def _lints(argv, cwd, trust, cmd):
-    """The text of the trusted brief-lint.sh when argv alone runs it on one brief, else None. It reads the brief as data.
-    `trust` is (checkout, sha256): the script must resolve inside that checkout and hold those bytes."""
-    checkout, pin = trust or ("", "")
-    if any(c in a for a in [*argv, cmd or ""] for c in "\r\n"):
-        return None
-    for launcher in LAUNCHERS:
-        if argv[:len(launcher)] == list(launcher):
-            argv = argv[len(launcher):]
-            break
-    if (not pin or not checkout or not os.path.isabs(checkout) or not argv
-            or sum(a not in LINT_FLAGS for a in argv[1:]) != 1 or any(a.startswith("-") and a not in LINT_FLAGS for a in argv)):
-        return None
-    root = os.path.realpath(checkout)
-    trusted = os.path.join(root, LINT_SCRIPT)
-    if os.path.realpath(trusted) != trusted or os.path.realpath(os.path.join(cwd, argv[0])) != trusted:
-        return None
+def _written(writer, args):
+    """The indexes of the arguments the writer only writes down. An argument that starts with `-` is none, and neither is
+    a READY-TO-SIGN bullet, whose file names append-results.sh hands on to be read."""
+    if writer == APPEND_RESULTS:
+        found = [1] if len(args) == 2 and "READY-TO-SIGN" not in args[1] else []
+    elif writer == JIRA and args[:1] == ["comment"]:
+        found = [2] if len(args) > 2 and not args[1].startswith("-") else []
+    else:
+        flags = OWE_TEXT if writer == OWE else JIRA_TEXT.get(args[0], ()) if writer == JIRA and args else ()
+        found = [i for i in range(1, len(args)) if args[i - 1] in flags]
+    return {i for i in found if not args[i].startswith("-")}
+
+
+def _text(path, opener):
+    """What the file at `path` holds, decoded like a file copy of the request, else None. `opener` refuses what no
+    program should read as root; a file over TEXT_CAP is None."""
     try:
-        with open(trusted, "rb") as f:
-            body = f.read()
-    except OSError:
+        with opener(path) as f:
+            head = f.read(TEXT_CAP + 1)
+    except (OSError, ValueError):
         return None
-    return body.decode("utf-8", "replace") if hashlib.sha256(body).hexdigest() == pin else None
+    return head.decode("utf-8", "replace") if len(head) <= TEXT_CAP else None
 
 
-def _guard_word(words, cwd, home):
-    for w in words:
-        forms = _forms(w, False, cwd, home)
-        if forms is None or "hooks.json" in forms or _any({f for f in forms if "/.claude/worktrees/" not in f}, GUARD_FILES):
-            return True
-    return False
-
-
-def _inert(line, cwd, home):
-    """Whether a line that names a guard file cannot hand that path to a program: a comment, a plain read, a list item,
-    or markdown that names it only alone in backticks. Anything else may be a command, so it is refused."""
-    if re.match(r"\s*#", line) or READ_ONLY.match(line):
-        return True
-    if CALL.search(line):
-        return False
-    if LIST_ITEM.match(QUOTED_PATH.sub(" ", line)):
-        return True
-    rest = re.sub(r"[\"'\\]", "", QUOTED_PATH.sub(" ", line))
-    return bool(MARKDOWN.match(line)) and not _guard_word(rest.split() + WORD_BREAK.split(rest), cwd, home)
-
-
-def _bound(lines, cwd, home):
-    """The names a line binds to a value that names a guard file, over the lines an open `(` carries it on."""
-    names, open_names, depth = set(), [], 0
-    for line in lines:
-        here = BINDS.findall(line)
-        if here or depth > 0:
-            open_names += [n for m in here for g in m for n in g.split()]
-            depth = max(depth + line.count("(") - line.count(")"), 0)
-            if _guard_word(re.sub(r"[()\[\],]", " ", line).replace("=", " ").split(), cwd, home):
-                names |= {"@" if n == "--" else n for n in open_names}
-            if not depth:
-                open_names = []
-    return names
-
-
-def _mutating_text(text, cwd, home):
-    """Whether a command in text changes a guard file or sets an off switch: per line, plus a guard path bound to a
-    name or entered with `cd` and then changed on another line."""
-    text = re.sub(r"\\\n", "", text)
-    text = re.sub(r"(\||&&)[ \t]*\n", r"\1 ", text)
-    raw = text.split("\n")
-    lines = [re.sub(r"[\"'\\]", "", line) for line in raw]
-    changed, entered = [], False
-    for line, bare in zip(raw, lines):
-        if OFF_SWITCH.search(bare):
-            return True
-        if any(f in bare for f in GUARD_FLAGS) and re.search(r"(?<![\w.-])claude(?![\w./-])", bare):
-            return True
-        if "telegram-bridge" in bare and BRIDGE_STOP.search(bare):
-            return True
-        targets = REDIRECT.findall(bare)
-        if targets and _guard_word(targets, cwd, home):
-            return True
-        mutates = bool(MUTATOR.search(bare))
-        named = _guard_word(bare.split() + WORD_BREAK.split(bare), cwd, home)
-        if named and (mutates or not _inert(line, cwd, home)):
-            return True
-        if mutates or targets:
-            changed.append(bare)
-        entered |= named and bool(re.search(r"(?<![\w-])(?:cd|pushd)\s", bare))
-    if not changed:
-        return False
-    if entered:
-        return True
-    names = _bound(lines, cwd, home)
-    return any(re.search(r"\$[@*0-9]" if n == "@" else USE.format(re.escape(n)), c) for n in names for c in changed)
+def _writer_sets(argv, texts, cwd, home, checkout, opener, cmd):
+    """The word sets of a request that is one plain call of a known writer inside `checkout`, else None: the call without
+    the text it writes down and what the results doc already holds, with every other file copy and the stdin, and then
+    each line of the writer itself."""
+    line = argv[2] if cmd is None and len(argv) == 3 and argv[:2] == ["bash", "-c"] else cmd
+    if line is not None:
+        if not PLAIN_LINE.fullmatch(line):
+            return None
+        argv = shlex.split(line)
+    if argv and re.fullmatch(r"JIRA_PROJECT_KEY=[A-Z][A-Z0-9]*", argv[0]):
+        argv = argv[1:]
+    if not (checkout and opener) or len(argv) < 2:
+        return None
+    root, script = os.path.realpath(checkout), os.path.realpath(os.path.join(cwd, argv[1]))
+    writer = next((w for w, program in WRITERS if argv[0] == program and script == os.path.join(root, w)), None)
+    if writer is None:
+        return None
+    body = _text(script, opener)
+    if body is None:
+        return None
+    written = _written(writer, argv[2:])
+    data = (cmd, body, _text(os.path.join(cwd, argv[2]), opener) if writer == APPEND_RESULTS and written else None)
+    call = argv[:2] + [a for i, a in enumerate(argv[2:]) if i not in written]
+    return ([word_set(call, [t for t in texts if t not in data], cwd, home)]
+            + [word_set([], [part], cwd, home) for part in body.replace("\\\n", "").split("\n")])
 
 
 def _guards_off(ws, home):
@@ -413,19 +357,15 @@ RULES = (("disk-wipe", _disk_wipe), ("secret-read", _secret_read), ("main-histor
          ("approval-system", _approval_system), ("guards-off", _guards_off))
 
 
-def check(argv, texts, cwd, home, extra=(), trust=None, cmd=None):
-    """The name of the first rule the request trips, else None. `extra` only adds patterns; `trust` pins the
-    brief-lint.sh that is excepted, and `cmd` is the command string when the request is one."""
+def check(argv, texts, cwd, home, extra=(), cmd=None, checkout=None, opener=None):
+    """The name of the first rule the request trips, else None. `extra` only adds patterns; `cmd` is the command string
+    when the request is one, and `checkout` is the one whose `WRITERS` are known. `opener` opens a file for reading its bytes."""
     ws = word_set(argv, texts, cwd, home)
-    if ws is None:
+    sets = _writer_sets(argv, texts, cwd, home, checkout, opener, cmd) or [ws]
+    if ws is None or None in sets:
         return "oversize"
     for name, rule in RULES:
-        script = _lints(argv, cwd, trust, cmd) if rule is _guards_off else None
-        if script is not None:
-            own = word_set(argv, [], cwd, home)
-            if own is None or rule(own, home) or any(_mutating_text(t, cwd, home) for t in texts if t != script):
-                return name
-        elif rule(units(argv, texts, cwd, home) if rule is _main_history else ws, home):
+        if any(rule(s, home) for s in ([units(argv, texts, cwd, home)] if rule is _main_history else sets)):
             return name
     if any(isinstance(p, str) and p and _any(ws, (p,)) for p in extra):
         return "extra"

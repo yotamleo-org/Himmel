@@ -48,7 +48,3 @@ Run the vault-lint engine against a vault root. Deterministic, report-only, file
 
 **Flags:** `--json` prints full per-finding detail (useful for piping); `--config PATH` overrides
 the profile location; `--no-report` suppresses the written report (stdout-only run).
-
-**Vendor-drift guard:** `marketplace/plugins/obsidian-triage/skills/vault-lint/check-vendor-drift.sh`
-(lean-invoke — run manually or via `/himmel-ops:himmel-update`; not a pre-commit hook) flags when the upstream
-`claude-obsidian:wiki-lint` this skill generalizes has changed, so capability gaps surface for review.

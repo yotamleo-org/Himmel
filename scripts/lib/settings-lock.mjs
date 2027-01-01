@@ -1,18 +1,5 @@
 // scripts/lib/settings-lock.mjs — exclusive lock around .claude/settings.json
 // writes, shared by the two sanctioned writers (wire-hook-bash, wire-trust-hooks).
-//
-// WHY. Each writer does read -> transform -> atomic-rename. Without coordination,
-// a writer that replaces settings.json AFTER another's read and BEFORE its rename
-// is silently overwritten — including a permissions change. The re-read inside
-// writeAtomic narrows that window; it does not close it. This module holds ONE
-// exclusive lock across the whole read -> transform -> write/rename sequence for
-// BOTH writers, so they serialise rather than race.
-//
-// SCOPE. Local only — not a distributed lock. Atomic-create (openSync 'wx') is
-// the exclusion primitive: O_CREAT|O_EXCL fails with EEXIST if the file exists,
-// which is the test-and-set we need. A stale lock (holder crashed) is swept once
-// the holder's pid is confirmed dead. The fd is closed after writing the pid so
-// the lockfile is never held open.
 
 import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 

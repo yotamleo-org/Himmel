@@ -407,7 +407,7 @@ check "a gh health row is still published over a good file" "$(grep -c '^HEALTH 
 
 cat >"$tmp/bin/drift-bound" <<'EOS'
 #!/usr/bin/env bash
-if [ -r "/proc/$PPID/cmdline" ]; then tr '\0' ' ' < "/proc/$PPID/cmdline"; else ps -ww -o args= -p "$PPID"; fi |
+ps -ww -o args= -p "$PPID" |
     awk '{for (i = 1; i + 2 <= NF; i++) if ($i == "-k" && $(i+1) == 2) {print $(i+2); exit}}' > "$DRIFT_BOUND_OUT"
 echo "sdrift=0"
 EOS

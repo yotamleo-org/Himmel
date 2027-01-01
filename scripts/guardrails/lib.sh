@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
 # scripts/guardrails/lib.sh - shared git-state predicates.
-#
-# Sourced by (non-exhaustive - grep for `guardrails/lib.sh` for the full
-# consumer set):
-#   - scripts/hooks/check-worktree-isolation.sh
-#   - scripts/hooks/check-pr-lane-isolation.sh
-#   - scripts/hooks/check-merged-branch.sh
-#   - scripts/hooks/check-push-target.sh
-#   - scripts/hooks/block-edit-on-main.sh
-#   - scripts/hooks/block-read-secrets.sh
-#   - scripts/guardrails/guard-gh.sh
-#
-# Contract: each predicate returns one of:
-#   0 - true  (predicate holds)
-#   1 - false (predicate does not hold)
-#   2 - internal error: predicate cannot be evaluated (git missing, repo
-#       broken, required ref absent). Callers MUST treat rc=2 as fail-closed.
-#
-# rc=2 is silent (predicates do NOT print to stderr); the caller is the right
-# place to emit a context-specific diagnostic on fail-closed paths. Use the
-# `guard_call` helper below in `if` contexts - bare `if predicate; then ...`
-# collapses rc=1 and rc=2 into one branch and silently fails-OPEN on errors.
-#
-# Each predicate accepts an optional first arg DIR (defaults to PWD).
-# Exception: `is_main_ref` takes a ref string (not a directory) as its only
-# arg; see its docstring.
 
 set -uo pipefail
 

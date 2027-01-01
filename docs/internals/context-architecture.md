@@ -149,15 +149,3 @@ time. Treat root-file growth as debt. Before adding anything to the
 always-loaded surface, ask which row of the layering table it belongs to — the
 answer is rarely the root file. When reference detail already exists in a
 `docs/` file, the root should carry a **pointer**, not a copy.
-
-## Rule tags — enforced vs prose
-
-Every rule line (a column-0 `-`/`*` bullet) of `CLAUDE.md`, `docs/handover/worker-preface.md`,
-`docs/handover/worker-preface-native.md` and `docs/handover/chief-template.md`
-ends with a tag on its last line: `[enforced: <name>]` when a hook or gate backs
-it, else `[prose]`. A `[prose]` rule is the escalation backlog (see the layering
-model above). For an enforced rule the file keeps a one-line pointer; the detail
-lives in the hook's own header.
-
-`scripts/lint/check-rule-tags.sh` (pre-commit `check-rule-tags`) checks the tags
-and `scripts/lint/list-enforced-rules.sh` prints the enforced-rule table.

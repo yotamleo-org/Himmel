@@ -283,8 +283,6 @@ _suite_timeout_for() {
         printf '3400'; return 0 ;;
       scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings.sh)
         printf '3600'; return 0 ;;
-      scripts/hooks/test-block-write-into-main-checkout-evaldata.sh|*/scripts/hooks/test-block-write-into-main-checkout-evaldata.sh)
-        printf '3600'; return 0 ;;
     esac
     printf '%s' $(( $(_suite_timeout_for "$1" linux) * darwin_cap_mult ))
     return 0
@@ -347,8 +345,6 @@ _suite_timeout_for() {
       printf '1250' ;;
     scripts/himmelctl/test/test-wizard-probes.sh|*/scripts/himmelctl/test/test-wizard-probes.sh)
       printf '1200' ;;
-    scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
-      printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
       printf '900' ;;
     scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate.sh)
@@ -361,6 +357,66 @@ _suite_timeout_for() {
       printf '%s' "$SUITE_TIMEOUT" ;;
   esac
 }
+_suite_procs() {
+  ps -e -o pid=,ppid=,pgid=,stat=,time=,comm= 2>/dev/null | awk -v root="$1" '
+    { pid[NR]=$1; up[NR]=$2; grp[NR]=$3; st[NR]=$4; t[NR]=$5; name[NR]=$6 }
+    END {
+      in_suite[root]=1
+      do {
+        more=0
+        for (i=1; i<=NR; i++) if (!(pid[i] in in_suite) && (grp[i]==root || (up[i] in in_suite))) { in_suite[pid[i]]=1; more=1 }
+      } while (more)
+      for (i=1; i<=NR; i++) if (pid[i] in in_suite) {
+        d=0; c=t[i]
+        if (split(c, a, "-")==2) { d=a[1]; c=a[2] }
+        n=split(c, a, ":"); sec=0
+        for (k=1; k<=n; k++) sec=sec*60+a[k]
+        sum+=sec+d*86400
+        if (st[i] !~ /^Z/) printf "    %s %s %s %s\n", pid[i], st[i], t[i], name[i]
+      }
+      printf "%d\n", sum
+    }'
+}
+_suite_log_stat() {
+  stat -c '%s %Y' "$1" 2>/dev/null || stat -f '%z %m' "$1" 2>/dev/null
+}
+_suite_watch() {
+  local suite=$1 pid=$2 log=$3 rcfile=$4 cap=$5 limit=$6
+  local from=$SECONDS at look=$(( cap / 2 )) size cpu=0 was_size=0 was_cpu=0 silent procs seen why end=0 age
+  [ "$limit" -ge "$cap" ] || limit=$cap
+  [ "$look" -le 30 ] || look=30
+  [ "$look" -ge 1 ] || look=1
+  sleep $((cap - look))
+  while [ ! -s "$rcfile" ]; do
+    at=$((SECONDS - from))
+    read -r size silent < <(_suite_log_stat "$log") || size=$was_size silent=''
+    procs=$(_suite_procs "$pid")
+    cpu=$((${procs##*$'\n'} + 0))
+    if [ "$at" -ge "$cap" ]; then
+      age=unknown
+      if [ -n "$silent" ]; then silent=$(( $(date +%s) - silent )) age="${silent}s ago"; fi
+      seen="$suite after ${at}s (cap ${cap}s): log $size bytes ($((size - was_size)) new), processor ${cpu}s ($((cpu - was_cpu)) new), last line $age"
+      why=''
+      if [ "$size" -eq "$was_size" ] && { [ "$cpu" -eq "$was_cpu" ] || [ "${silent:-$cap}" -ge "$cap" ]; }; then
+        why='no sign of progress'
+      elif [ "$at" -ge "$limit" ]; then
+        why='the run has no time left'
+        end=3
+      fi
+      if [ -n "$why" ]; then
+        [ ! -s "$rcfile" ] || return 1
+        printf '[LOOK] %s; %s, stopping it. Its processes:\n' "$seen" "$why"
+        case "$procs" in *$'\n'*) printf '%s\n' "${procs%$'\n'*}" ;; esac
+        return "$end"
+      fi
+      printf '[LOOK] %s; still working, not stopped\n' "$seen"
+      [ $((at + look)) -le "$limit" ] || look=$((limit - at))
+    fi
+    was_size=$size was_cpu=$cpu
+    sleep "$look"
+  done
+  return 1
+}
 SUITE_RUN_BUDGET=$(_suite_num SUITE_RUN_BUDGET "${SUITE_RUN_BUDGET:-7200}" 7200)
 
 retry_budget=$SUITE_RUN_BUDGET
@@ -368,6 +424,8 @@ case "${HOME_CANARY_TIMEOUT:-}" in
   ''|*[!0-9]*) ;;
   *) retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
 esac
+watch_budget=$SUITE_RUN_BUDGET
+[ "$retry_budget" -ge "$watch_budget" ] || watch_budget=$retry_budget
 
 SUITE_ROTATE="${SUITE_ROTATE:-1}"
 
@@ -3044,16 +3102,18 @@ _suite_attempts() {
     else
       ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
-  suite_pid=$! suite_ident='' watch_ident=''
-  ( sleep "$suite_timeout"
-    [ -s "$rcfile" ] && exit 0
+  suite_pid=$! suite_ident='' watch_ident='' suite_began=$SECONDS
+  ( _suite_watch "$suite" "$suite_pid" "$log" "$rcfile" "$suite_timeout" "$((watch_budget - (SECONDS - run_start)))"
+    watch_end=$?
+    { [ "$watch_end" -eq 1 ] || [ -s "$rcfile" ]; } && exit 0
     if proc_tree_terminate "$suite_pid"; then
       printf '[TIME] %s — exceeded %ss; suite and its descendants terminated\n' \
         "$suite" "$suite_timeout"
     else
       printf '[TIME] %s — exceeded %ss; WARNING: descendants survived termination\n' \
         "$suite" "$suite_timeout"
-    fi ) 8>&- 9>&- &
+    fi
+    exit "$watch_end" ) 8>&- 9>&- &
   watch_pid=$!
   set +m
   exec 9>&-
@@ -3077,6 +3137,8 @@ _suite_attempts() {
   fi
 
   wait "$suite_pid" 2>/dev/null
+  past_cap=0
+  [ $((SECONDS - suite_began)) -lt "$suite_timeout" ] || past_cap=1
 
   capped=0
   if [ -s "$rcfile" ]; then
@@ -3087,7 +3149,9 @@ _suite_attempts() {
     capped=1
     timed_out=$((timed_out + 1))
   fi
+  run_spent=0
   wait "$watch_pid" 2>/dev/null
+  [ "$?" -ne 3 ] || run_spent=$capped
   watch_pid=''
   rm -f "$rcfile"
   _survivors=""
@@ -3162,7 +3226,11 @@ WITNESSMSGS
     break
   fi
   if [ "$rc" -ne 0 ] && [ "$live_fail" -eq 0 ] && [ "$_attempt" -eq 1 ] && ! _suite_no_retry "$suite"; then
-    if [ "$capped" -eq 1 ] && [ $(( SECONDS - run_start + suite_timeout )) -ge "$retry_budget" ]; then
+    if [ "$capped" -eq 1 ] && [ "$run_spent" -eq 1 ]; then
+      printf '[NO-RETRY] %s was still working when the run'\''s %ss budget was used up; it is not run again\n' "$suite" "$watch_budget"
+      break
+    fi
+    if { [ "$capped" -eq 1 ] || [ "$past_cap" -eq 1 ]; } && [ $(( SECONDS - run_start + suite_timeout )) -ge "$retry_budget" ]; then
       printf '[NO-RETRY] %s exceeded its %ss cap; a rerun cannot finish inside the run'\''s %ss budget (%ss left)\n' \
         "$suite" "$suite_timeout" "$retry_budget" "$(( retry_budget - (SECONDS - run_start) ))"
       break
@@ -3216,13 +3284,15 @@ _suite_account() {
     printf '\nran no case\n' >> "$log"
   fi
   ran=$((ran + 1))
-  suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
+  _told_rc=$rc
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then _told_rc=$first_rc; fi
+  suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$_told_rc" "$dur"
   _quar=0
   if [ "$rc" -ne 0 ] && [ "$cases" != none ] && _suite_quarantined "$suite_key"; then
     _quar=1
   fi
   _cap_alert=0
-  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ] && [ "${run_spent:-0}" -eq 0 ]; then
     _trust=0
     ! _suite_trust_path "$suite_key" || _trust=1
     read -r _t2 _o2 <<< "$(_log_fail_rows "$log" "$_trust")"
@@ -3242,7 +3312,7 @@ ${suite_key#"$manifest_root"/}
       esac
     fi
   fi
-  _mf_rc=$rc
+  _mf_rc=$_told_rc
   [ "$_cap_alert" -eq 0 ] || _mf_rc=0
   manifest_add "ran $_mf_rc ${mf_rel:-}"
 
@@ -3276,6 +3346,8 @@ ${suite_key#"$manifest_root"/}
   elif [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     flake=$((flake + 1))
     flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, passed on retry)
+"
+    failed_suites="${failed_suites}  ${suite} (FLAKE: first run rc=${first_rc}, passed on retry)
 "
     printf '[FLAKE] %s (first run rc=%s, passed on retry, %ss)\n' "$suite" "$first_rc" "$dur"
     grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$first_log" 2>/dev/null | head -n 10 | sed 's/^[[:space:]]*/    first attempt: /'
@@ -3343,7 +3415,7 @@ ${suite_key#"$manifest_root"/}
   fi
   rm -f "$log"
   [ -z "$first_log" ] || rm -f "$first_log" "$first_log.rc" "$first_log.survivors"
-  [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
+  [ "$_told_rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
 }
 
 # shellcheck disable=SC2317,SC2329  # invoked from the lane's TERM trap
@@ -3374,7 +3446,7 @@ _lane_launch() {
     _w_wt0=$witness_watched _w_wh0=$witness_hard _w_ww0=$witness_warn
     _suite_attempts
     { for _v in rc capped _attempt first_rc first_capped first_log log start suite_end suite_timeout \
-                suite relpath suite_key mf_rel; do
+                suite relpath suite_key mf_rel run_spent; do
         printf '%s=%q\n' "$_v" "${!_v:-}"
       done
       printf '_w_timed_out=%s\n' "$((timed_out - _w_t0))"
@@ -3696,7 +3768,7 @@ fi
 printf ' PASS: %s\n SKIP: %s\n FAIL: %s\n' "$pass" "$skip" "$fail"
 printf ' skipped=%s (suites counted in PASS that printed a SKIP line)\n' "$skipped_ran"
 if [ "$flake" -gt 0 ]; then
-  printf ' FLAKE: %s (failed once, passed on the single retry; not counted in PASS or FAIL)\n' "$flake"
+  printf ' FLAKE: %s (failed once, passed on the single retry; red unless quarantined)\n' "$flake"
   printf 'Flaked suites (ledger: %s):\n%s' "${SUITE_FLAKE_LEDGER:-none}" "$flaked_suites"
 fi
 if [ "$quarantined" -gt 0 ]; then
@@ -3738,7 +3810,7 @@ if [ -n "$report_pr" ]; then
   summary_block=$(printf '== Summary ==\n head: %s\n %s\n scope: %s\n PASS: %s\n SKIP: %s\n FAIL: %s\n skipped=%s (suites counted in PASS that printed a SKIP line)' "$REPORT_HEAD" "$scanning_line" "$scan" "$pass" "$skip" "$fail" "$skipped_ran")
   if [ "$flake" -gt 0 ]; then
     summary_block="${summary_block}
-$(printf ' FLAKE: %s (failed once, passed on the single retry; not counted in PASS or FAIL)' "$flake")"
+$(printf ' FLAKE: %s (failed once, passed on the single retry; red unless quarantined)' "$flake")"
   fi
   if [ "$timed_out" -gt 0 ]; then
     summary_block="${summary_block}
@@ -3808,13 +3880,14 @@ if [ "$SUITE_ROTATE" != "0" ]; then
   fi
 fi
 
-if [ "$fail" -gt 0 ]; then
+if [ "$fail" -gt 0 ] || [ "$flake" -gt 0 ]; then
   _failed_report
   printf 'Disposition order for a red suite:\n'
   printf '  1. CAP EXCEEDED  -> the runner'"'"'s watchdog killed it; re-run that suite alone\n'
   printf '                      (or raise its entry in _suite_timeout_for) before reading it as a bug.\n'
   printf '  2. fails on main too -> pre-existing; not your diff.\n'
   printf '  3. passes on main    -> re-run it ALONE before blaming your diff.\n'
+  printf '  4. FLAKE -> it passes only sometimes: repair the test or what it tests; starting the run again repairs nothing.\n'
   exit 1
 fi
 if [ "$budget_expired" -eq 1 ]; then
@@ -3841,9 +3914,5 @@ if [ "$ran" -eq 0 ]; then
   printf 'ERROR: no suites ran under scan root "%s" (all discovered suites were skipped) — refusing to report green.\n' "$scan" >&2
   exit 1
 fi
-if [ "$flake" -gt 0 ]; then
-  echo "OK: all $ran run suites passed ($flake of them only on a retry — FLAKE, see the ledger) ($skip skipped) skipped=$skipped_ran"
-else
-  echo "OK: all $ran run suites passed ($skip skipped) skipped=$skipped_ran"
-fi
+echo "OK: all $ran run suites passed ($skip skipped) skipped=$skipped_ran"
 exit 0

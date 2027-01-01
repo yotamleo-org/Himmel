@@ -7,6 +7,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 SUT="$HERE/tick.sh"
 WAIT="$HERE/chief-wait.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/tick-nolive-test.XXXXXX")" || exit 1
@@ -105,7 +107,7 @@ out="$(run_from "$m")"
 check 'WRAPPED / READY / LIVE / BLOCKED / held-lock legs are never NOLIVE' 'N903:WRAPPED,N904:FREE,N905:FREE,N906:FREE,N910:FRESH' "$(field workers "$out")"
 
 nm="$(mkleg 907-N907-nomanifest)"
-touch -d '30 minutes ago' "$nm"
+portable_touch_ago 30 "$nm"
 check 'no manifest, no launch log: the doc mtime starts the clock (old = NOLIVE)' 'N907:NOLIVE' "$(field workers "$(bash "$SUT" --workers "$nm" 2>/dev/null)")"
 touch "$nm"
 check 'no manifest, no launch log: a fresh doc is still FREE' 'N907:FREE' "$(field workers "$(bash "$SUT" --workers "$nm" 2>/dev/null)")"
@@ -123,7 +125,7 @@ check 'a leg whose custom-title transcript ends in continued-in reads FORKED at 
 m="$(manifest "$fk:30" "$nf:30" "$nt:30")"
 check 'FORKED wins over NOLIVE; a missing transcript is skipped (NOLIVE by age, never FORKED)' 'N908:FORKED,N909:NOLIVE,N911:NOLIVE' "$(field workers "$(run_from "$m")")"
 printf '%s\n' '{"type":"custom-title","customTitle":"ACME-9908-N908-forked","sessionId":"s2"}' '{"type":"assistant","sessionId":"s2"}' > "$W/projects/p/s2.jsonl"
-touch -d '1 minute ago' "$W/projects/p/s1.jsonl"
+portable_touch_ago 1 "$W/projects/p/s1.jsonl"
 check 'the newest transcript under the title decides: a live continuation is not FORKED' 'N908:NOLIVE' "$(field workers "$(run_from "$(manifest "$fk:30")")")"
 rm -f "$W/projects/p/s2.jsonl"
 printf '%s\n' '- 10:00 WRAPPED — done' >> "$fk"
@@ -140,7 +142,7 @@ export TICK_NOLIVE_MIN=08
 check 'a leading-zero TICK_NOLIVE_MIN is decimal, not an octal error (9 min is NOLIVE)' 'N901:NOLIVE' "$(field workers "$(run_from "$(manifest "$old:9")")")"
 unset TICK_NOLIVE_MIN
 ln="$(mkleg 914-N914-logorder)"
-touch -d '30 minutes ago' "$ln"
+portable_touch_ago 30 "$ln"
 {
     printf '%s armed: name=ACME-9914-N914-logorder doc=%s signal=x deadline=y role=leg\n' "$(/bin/date -d '40 minutes ago' +%F_%T)" "$ln"  # gnu-ok: Linux-only kit
     printf '%s armed: name=ACME-9914-N914-logorder doc=%s signal=x deadline=y role=leg\n' "$(/bin/date -d '2 minutes ago' +%F_%T)" "$ln"  # gnu-ok: Linux-only kit

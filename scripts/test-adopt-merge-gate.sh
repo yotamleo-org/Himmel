@@ -13,6 +13,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/himmel-adopt-merge.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 export HIMMEL_PROVENANCE_DIR="$work/prov"
 export CLAUDE_CONFIG_DIR="$work/claude-config"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
 saved_path="$PATH"
 mkdir -p "$work/bin" || exit 1
 cat > "$work/bin/claude" <<STUB || exit 1
@@ -271,9 +272,9 @@ STUB
   HOME="$home" HIMMEL_PROVENANCE_DIR="$ledger" bash "$adopt" --profile core --scope project --target "$fresh" >/dev/null || exit 1
   jq -se '[.[] | select(.kind == "json-elem" and .unit == "/hooks/PreToolUse" and .op == "insert")] | length == 4 and all(.[]; .container_created == true)' "$ledger/provenance.jsonl" >/dev/null \
     || fail "every inserted hook must record ownership of the newly created PreToolUse container"
-  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 125' "$ledger/provenance.jsonl" >/dev/null \
-    || fail "expected 123 portable file rows plus the trust policy and Claude-only overlay seeds"
-  echo "ok: all four hooks record fresh-container ownership for uninstall; all 125 file rows recorded"
+  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 122' "$ledger/provenance.jsonl" >/dev/null \
+    || fail "expected 120 portable file rows plus the trust policy and Claude-only overlay seeds"
+  echo "ok: all four hooks record fresh-container ownership for uninstall; all 122 file rows recorded"
 )
 
 mkdir -p "$work/merge-gate-foreign-worktree"

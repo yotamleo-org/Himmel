@@ -1,41 +1,6 @@
 #!/usr/bin/env bash
 # himmel-tmp.sh - the disk-backed temp root that test runs and launched
 # sessions use instead of /tmp, which is RAM-backed (tmpfs) on a station.
-#
-#   HIMMEL_TMP_ROOT    the root; default <passwd home>/himmel_tmp ($HOME when the
-#                      passwd entry cannot be read), so a fixture HOME never moves it
-#
-# Functions:
-#   himmel_tmp_root            print the root; non-zero when it is not an
-#                              absolute path of plain characters (launchers
-#                              splice it into an env line unquoted), holds a
-#                              . or .. or // component, or resolves (through
-#                              its nearest existing ancestor) to / or into a
-#                              known RAM temp dir (himmel_tmp_ram)
-#   himmel_tmp_ram <path>      0 when <path> is RAM-backed: under /dev/shm, or
-#                              on a tmpfs/ramfs filesystem (stat -f of its
-#                              nearest existing ancestor; on macOS the mount
-#                              table). A type that cannot be read (an error, or
-#                              HIMMEL_TMP_FSTYPE_UNKNOWN=1, a seam that only
-#                              refuses more) counts as RAM for any path
-#   himmel_tmp_home_root       print <passwd home>/himmel_tmp, never moved by
-#                              HIMMEL_TMP_ROOT or TMPDIR: the home of the
-#                              machine-wide locks (locks/) every run must share
-#   himmel_suite_lock_dir <key>
-#                              print run-shell-tests' default lock dir for a
-#                              scan key: <home root>/locks/himmel-shell-suite-<key>.lock
-#   himmel_judge_scratch_root [uid]
-#                              print <root>/claude-<uid>, where judge scratch dirs
-#                              (judge-dir.sh's j<PR>[a-z]) live; non-zero when the
-#                              root is refused or the uid is not a number
-#   himmel_judge_scratch_legacy_root [uid]
-#                              print /tmp/claude-<uid>, the old judge scratch root a
-#                              judge started before the switch still holds; readers
-#                              accept it, nothing creates a dir there
-#   himmel_tmp_mkdir <label>   make <root>/<label>.XXXXXX (mode 700, the root
-#                              made mode 700 when absent) and print it;
-#                              non-zero, printing nothing, when it cannot
-#
 # Platform guard: bash 3.2+, mkdir and mktemp. Sourceable; no set -e.
 
 _ht_dir="${BASH_SOURCE[0]%/*}"

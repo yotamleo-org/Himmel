@@ -3,8 +3,6 @@
 
 set -uo pipefail
 
-unset HIMMEL_SECRETS_KEYRING
-
 repo_root=$(git rev-parse --show-toplevel)
 # shellcheck disable=SC1091
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
@@ -131,6 +129,10 @@ n_item_cad=$(jq '[.rows[]|select(.source=="cadence")]|length' "$out")
 folded=$(jq -r '[.items[].id|select(.=="pipeline-cadence" or .=="doctor-cadence" or .=="rollup-cadence")]|length' "$repo_root/scripts/install/manifest.json")
 [ "$n_item" -eq $((manifest_n - folded)) ] || fail "item rows $n_item != manifest $manifest_n - folded $folded"
 pass "a1 item rows and 4 cadence rows"
+HIMMEL_SECRETS_KEYRING=off run_report > "$work/switch.json" 2>/dev/null || fail "a2 report exited non-zero"
+jq -e '([.rows[]|select(.source=="flag")|.declared.desired]|unique)==["off"] and .summary.off>0 and .summary.off==([.rows[]|select(.health=="off")]|length)' "$work/switch.json" >/dev/null || fail "a2 the word off is blacked out in the report"
+if grep -q "$CANARY" "$work/switch.json"; then fail "a2 a secret value reached the feed"; fi
+pass "a2 a switch word under a secret-looking name stays readable everywhere else"
 
 [ "$(jq '[.rows[]|select(.source=="doctor")]|length' "$out")" -eq 3 ] || fail "doctor rows != 3"
 jq -e '[.rows[]|select(.id=="doctor:C3-luna")]|length==1' "$out" >/dev/null || fail "doctor:C3-luna row id"
@@ -157,7 +159,7 @@ classify() { "$node_bin" -e 'const f=require(process.argv[1]);const [src,id]=pro
 classifyJ() { "$node_bin" -e 'const f=require(process.argv[1]);const r=f.classifyRow(JSON.parse(process.argv[2]));console.log([r.scope,r.by,r.tile||"-"].join(" "))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$1"; }
 [ "$(classifyJ '{"source":"doctor","id":"doctor:C12-gh-auth","scope":"shared","fix":{"remedy":"gh auth login"}}')" = "shared operator -" ] || fail "a4 gh auth"
 [ "$(classifyJ '{"source":"doctor","id":"doctor:C12-gh-auth","scope":"shared","fix":{"remedy":""}}')" = "shared chief -" ] || fail "a4 an operator row with no command falls to the chief"
-for c in C38-uv C44-skill-index C45-qmd-daemon C83-qmd-embed-backlog C80-status-drift C86-morning-report C40-qmd-vec; do
+for c in C38-uv C44-skill-index C45-qmd-daemon C83-qmd-embed-backlog C80-status-drift C40-qmd-vec; do
   row=$(printf '{"source":"doctor","id":"doctor:%s","scope":"shared","fix":{"remedy":""}}' "$c")
   [ "$(classifyJ "$row")" = "shared chief -" ] || fail "a4 $c declared shared reads $(classifyJ "$row")"
 done
@@ -316,14 +318,14 @@ pass "g secret presence per consumer source, no values emitted, manifest fully c
 if [ "$(uname -s)" = Darwin ]; then
 echo "SKIP: g5 — the resolver skips the keyring on Darwin (macOS Keychain backend is a follow-up)"
 else
-WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:BITBUCKET_EMAIL > "$work/g5a.json" 2>/dev/null || fail "g5 report exited non-zero"
+HIMMEL_SECRETS_KEYRING='' WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:BITBUCKET_EMAIL > "$work/g5a.json" 2>/dev/null || fail "g5 report exited non-zero"
 [ "$(sec BITBUCKET_EMAIL "$work/g5a.json")" = absent ] || fail "g5 BITBUCKET_EMAIL read as present with no .env line and an empty keyring"
 printf 'service=himmel key=BITBUCKET_EMAIL scope=user\tkeyring-only-email-ffff\n' > "$KSTUB_STORE"; : > "$KSTUB_LOG"
-WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:BITBUCKET_EMAIL > "$work/g5b.json" 2>/dev/null || fail "g5 report exited non-zero"
+HIMMEL_SECRETS_KEYRING='' WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:BITBUCKET_EMAIL > "$work/g5b.json" 2>/dev/null || fail "g5 report exited non-zero"
 [ "$(sec BITBUCKET_EMAIL "$work/g5b.json")" = present ] || fail "g5 a keyring-only BITBUCKET_EMAIL did not read as present (S0-R8)"
 grep -q 'secret-tool lookup .*BITBUCKET_EMAIL' "$KSTUB_LOG" || fail "g5 the stub log shows no lookup argv (got: $(cat "$KSTUB_LOG"))"
 if grep -q 'keyring-only-email-ffff' "$KSTUB_LOG" "$work/g5b.json"; then fail "g5 the keyring value reached the log or the feed"; fi
-KSTUB_LOOKUP_FAIL=1 WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:BITBUCKET_EMAIL > "$work/g5c.json" 2>/dev/null || fail "g5 report exited non-zero"
+KSTUB_LOOKUP_FAIL=1 HIMMEL_SECRETS_KEYRING='' WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:BITBUCKET_EMAIL > "$work/g5c.json" 2>/dev/null || fail "g5 report exited non-zero"
 [ "$(sec BITBUCKET_EMAIL "$work/g5c.json")" = absent ] || fail "g5 a failing keyring lookup must read as absent, not present"
 : > "$KSTUB_STORE"
 pass "g5 a keyring-only repo-.env secret reads present (value never emitted); a failing lookup reads absent"
@@ -345,6 +347,9 @@ o=$(rj 'const l=r.envValues("DB_PASSWORD=ab12\n",p.parseDotEnv);process.stdout.w
 case "$o" in *"is ab12 "*) fail "h1 a 4-char secret value was not scrubbed: $o";; esac
 case "$o" in *ab12xyz*) :;; *) fail "h1 a short literal shredded a longer word: $o";; esac
 pass "h1 short secret values scrubbed on word boundaries"
+o=$(rj 'process.stdout.write(r.envValues("A_TOKEN=off\nB_SECRET=true\nC_TOKEN=\"False\"\nD_TOKEN=0\nE_TOKEN=offside\n",p.parseDotEnv).join(" "))') || fail "h1b node run failed"
+[ "$o" = offside ] || fail "h1b switch words are taken for secret values: $o"
+pass "h1b a switch word is no secret value, a longer word is"
 o=$(rj 'const raw="API_SECRET=\"firstlinesecret\nsecondlinesecret\"\nOTHER_TOKEN=\"danglingquote\n";const l=r.envValues(raw,p.parseDotEnv);process.stdout.write(r.redact("a firstlinesecret b secondlinesecret c danglingquote d",{literals:l}))') || fail "h2 node redaction run failed"
 for v in firstlinesecret secondlinesecret danglingquote; do
   case "$o" in *"$v"*) fail "h2 multiline/unbalanced-quote value leaked ($v): $o";; esac

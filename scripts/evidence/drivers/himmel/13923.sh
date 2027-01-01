@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the retired modes of the two eval programs, the scorecard and the context table are refused as unknown, and the kept ones still answer.
+# evidence: the retired modes of the two eval programs and the context table are refused as unknown, and the kept ones still answer.
 # not-shown: the separate Linux and macOS caller inventory and any private commands outside the repository
 # verify: fix
 # mutate: scripts/eval/retrieval-eval/retrieval-eval.py::raise Usage("name a subcommand
@@ -22,7 +22,6 @@ for m in mine-luna vault-report; do
     name="retrieval-eval $m"; run python3 "$retrieval" "$m" --help; refused "invalid choice"
 done
 name="score compare-paired"; run python3 "$score" compare-paired --help; refused "invalid choice"
-name="fleet-scorecard --exposure-screen"; run bash "$repo/scripts/lanes/bench/scorecard/fleet-scorecard.sh" --exposure-screen "$tmp/none"; refused "unrecognized arguments"
 for m in window inventory coverage routing; do
     name="thread-context-table --$m"; run bash "$table" "--$m" 2026-01-01T00:00:00Z 2026-01-02T00:00:00Z; refused "unrecognized arguments"
 done
