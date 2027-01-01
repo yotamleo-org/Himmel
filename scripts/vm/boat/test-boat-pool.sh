@@ -631,6 +631,15 @@ clock $((T0 + 7200))
 run -- true
 check "an unread image list and an expired machine: a plain start" bash -c '! grep "^new " "$0" | tail -n 1 | grep -q -- "--from"' "$F/calls.log"
 check "an unread image list and an expired machine: two starts" calls_are new 2
+new_case image-left-lease
+echo "$saved" >"$F/snapshots"
+run -- true
+jq -c '.sandboxes[0].busy = {pid: 99999999, since: 1, until: 2}' "$CASE/pool/shared/pool.json" >"$CASE/r" && cp "$CASE/r" "$CASE/pool/shared/pool.json"
+touch "$F/fail-snapshots"
+clock $((T0 + 7200))
+pool acquire --billed
+check "an unread image list and a left-over lease: acquire starts a plain machine" bash -c '! grep "^new " "$0" | tail -n 1 | grep -q -- "--from"' "$F/calls.log"
+check "an unread image list and a left-over lease: two starts" calls_are new 2
 new_case image-gone
 echo "$saved" >"$F/snapshots"
 run -- true
