@@ -370,6 +370,16 @@ out=$(bash "$INSTALLER" --target "$d/work" --impl-family --remove 2>&1); rc=$?
     && grep -Fq "requires a value" <<< "$out" \
     && pass || fail "T33 rc=$rc out=$out"
 
+echo "T34: the old place installs, reports and refuses like the new one"
+d="$TMP_ROOT/f34"; mk_foreign_repo "$d" || exit 1
+old="$SCRIPT_DIR/install-cr-gate.sh"
+out=$(bash "$old" --target "$d/work" 2>&1); rc=$?
+[ "$rc" -eq 0 ] && grep -Fq '# himmel-cr-gate-v1' "$d/work/.git/hooks/pre-push" \
+    && [ "$(bash "$old" --target "$d/work" --status 2>&1)" = "$(bash "$INSTALLER" --target "$d/work" --status 2>&1)" ] \
+    && pass || fail "T34 install rc=$rc out=$out"
+out=$(bash "$old" --bogus 2>&1); rc=$?
+[ "$rc" -eq 2 ] && [ "$out" = "$(bash "$INSTALLER" --bogus 2>&1)" ] && pass || fail "T34 wrong argument rc=$rc out=$out"
+
 echo
 if [ "$SKIP" -gt 0 ]; then
     echo "install-cr-gate tests: $PASS passed, $FAIL failed, $SKIP skipped"
