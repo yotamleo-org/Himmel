@@ -2417,11 +2417,9 @@ js_restore_limit() {
     ask google --js-jobs "$1"
     check "$CASE_NAME: the run counts" ran_at google
     check "$CASE_NAME: the finished shell suite keeps its result" says ok pass 0
+    check "$CASE_NAME: the writer whose checkout was being put back has no result" says writes.test.mjs cut - "not finished before the limit"
 }
-case_js_restore_limit() {
-    js_restore_limit 1
-    check "js-restore-limit: the writer whose checkout was being put back has no result" says writes.test.mjs cut - "not finished before the limit"
-}
+case_js_restore_limit() { js_restore_limit 1; }
 case_js_wave_limit() { js_restore_limit 2; }
 case_shell_stop() {
     real_places

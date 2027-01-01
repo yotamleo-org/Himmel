@@ -580,13 +580,13 @@ wave() {
 wave "$js_jobs"
 one_at_a_time=1
 if [ ! -e "$own/broken" ] && ! js_wrote=$(guard check) && [ ! -e "$own/over" ]; then
+    for file in "$own"/logs/*.job; do
+        grep -q $'^js\t' "$file" || continue
+        grep -qx "OFFBOX-END $nonce 0" "${file%.job}.log" || : >"${file%.job}.was-red"
+        rm -f "$file"
+    done
     if guard restore >/dev/null && [ -n "$js_wrote" ]; then
         echo "offbox-guest: a test wrote into the checkout, so these tests run again one at a time" >&2
-        for file in "$own"/logs/*.job; do
-            grep -q $'^js\t' "$file" || continue
-            grep -qx "OFFBOX-END $nonce 0" "${file%.job}.log" || : >"${file%.job}.was-red"
-            rm -f "$file"
-        done
         for group in "$own"/groups/*.taken; do rmdir "$group"; done
         wave 1
         [ -e "$own/over" ] || while IFS= read -r path; do
