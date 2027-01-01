@@ -5451,18 +5451,18 @@ check_c107_codex_profiles() {
 }
 
 check_c154_t3_entries() {
-    local id=C154-t3-entries prog="${HIMMEL_DOCTOR_T3_INSTANCES:-$REPO_ROOT/scripts/t3/provider-instances.sh}"
+    local prog="${HIMMEL_DOCTOR_T3_INSTANCES:-$REPO_ROOT/scripts/t3/provider-instances.sh}"
     local t3="${T3CODE_HOME:-$HOME/.t3}" settings entry left codex home mode state n=0
     settings="$t3/userdata/settings.json"
     [ -e "$settings" ] && [ -f "$prog" ] || return 0
     if ! left="$(env -u CODEX_HOME bash "$prog" --unowned --settings-file "$settings" 2>&1)"; then
-        emit WARN "$id" "cannot tell which T3 Code entries belong to a himmel profile: ${left%%$'\n'*}" "run it to see why: bash $(printf '%q --unowned --settings-file %q' "$prog" "$settings")"
+        emit WARN C154-t3-entries "cannot tell which T3 Code entries belong to a himmel profile: ${left%%$'\n'*}" "run it to see why: bash $(printf '%q --unowned --settings-file %q' "$prog" "$settings")"
         return 0
     fi
     while IFS= read -r entry; do
         [ -n "$entry" ] || continue
         n=$((n + 1))
-        emit INFO "$id" "T3 Code entry $entry belongs to no himmel profile; keep it if you made it on purpose" \
+        emit INFO C154-t3-entries "T3 Code entry $entry belongs to no himmel profile; keep it if you made it on purpose" \
             "bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
     done <<< "$left"
     codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.key != "codex" and .value.driver? == "codex" and .value.enabled != false)
@@ -5473,7 +5473,7 @@ check_c154_t3_entries() {
         if [ "$mode" = managed ]; then
             [ "$state" = unauthenticated ] || continue
             n=$((n + 1))
-            emit WARN "$id" "T3 Code entry $entry is not signed in to Codex" "T3 Code keeps this account itself: sign in again in T3 Code under Settings, Providers, $entry"
+            emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "T3 Code keeps this account itself: sign in again in T3 Code under Settings, Providers, $entry"
             continue
         fi
         case "$home" in
@@ -5487,9 +5487,9 @@ check_c154_t3_entries() {
             *) [ ! -e "$home/auth.json" ] || continue ;;
         esac
         n=$((n + 1))
-        emit WARN "$id" "T3 Code entry $entry is not signed in to Codex" "CODEX_HOME=$(printf '%q' "$home") codex login"
+        emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "CODEX_HOME=$(printf '%q' "$home") codex login"
     done <<< "$codex"
-    [ "$n" -gt 0 ] || emit OK "$id" "every T3 Code entry belongs to a himmel profile, and every Codex entry is signed in"
+    [ "$n" -gt 0 ] || emit OK C154-t3-entries "every T3 Code entry belongs to a himmel profile, and every Codex entry is signed in"
 }
 
 check_c140_profile_e2e() {
