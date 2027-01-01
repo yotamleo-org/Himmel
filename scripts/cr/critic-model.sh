@@ -6,10 +6,12 @@ set -uo pipefail
 name="${1:?usage: critic-model.sh <model>}"
 case "$name" in haiku|sonnet|opus|fable) ;; *) printf '%s\n' "$name"; exit 0 ;; esac
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || exit 2
+# shellcheck source=scripts/lib/git-clean.sh
+. "$root/scripts/lib/git-clean.sh" || exit 2
 reader="$root/scripts/lib/supported-models.cjs"
 list="$(node "$reader" path)" || exit 2
-if git -C "$root" show-ref --verify --quiet refs/heads/main; then
-  text="$(git -C "$root" show "refs/heads/main:$list")" || exit 2
+if git_clean -C "$root" show-ref --verify --quiet refs/heads/main; then
+  text="$(git_clean -C "$root" show "refs/heads/main:$list")" || exit 2
 else
   text="$(cat "$root/$list")" || exit 2
 fi

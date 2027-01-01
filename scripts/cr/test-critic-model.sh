@@ -13,7 +13,7 @@ T="$tmp/tree"
 LIST="$T/$(node "$ROOT/scripts/lib/supported-models.cjs" path)" || exit 1
 mkdir -p "$T/scripts" "$tmp/home" || exit 1
 cp -R "$ROOT/scripts/cr" "$ROOT/scripts/lib" "$ROOT/scripts/handover" "$ROOT/scripts/models" "$ROOT/scripts/guardrails" "$T/scripts/" || exit 1
-export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home"
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 git_t() { git -C "$T" -c user.name=t -c user.email=t@example.invalid "$@"; }
 model() { bash "$T/scripts/cr/critic-model.sh" "$1" 2>/dev/null; }
 newer() {
