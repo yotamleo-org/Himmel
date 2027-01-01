@@ -1092,6 +1092,8 @@ for c in "bash -c -e '$_w11884'" "sh -c -e '$_w11884'" "zsh -c -e '$_w11884'" "b
     "bash -c 2>/dev/null -e '$_w11884'" "bash -c -- 2>/dev/null '$_w11884'" \
     "nice -n 5 bash -c -e '$_w11884'" "flock /outside/l bash -c -e '$_w11884'" \
     "flock /outside/l bash -euo pipefail -c -e '$_w11884'" "bash -o pipefail -c -e '$_w11884'" "bash --rcfile x -c -e '$_w11884'" \
+    "flock -w 5 bash bash -c -e '$_w11884'" "sudo -u bash bash -c -e '$_w11884'" "find . -exec bash -c -e '$_w11884' ;" \
+    "runuser -u bob -- bash -c -e '$_w11884'" "env A=b timeout 5 bash -c -e '$_w11884'" \
     "bash -c -e 'echo x > $FIX/primary/f'" "bash -c -e 'git -C $FIX/primary commit -m x'" \
     "bash -c '$_w11884'" "zsh -coerrexit '$_w11884'" "bash -c '-x; $_w11884'"; do
     check_both "11884 $c from a worktree denies" block "$(_j11798 "$c" "$FIX/wt")"
@@ -1099,7 +1101,9 @@ done
 for c in "bash -c -e 'echo hi'" "bash -c -o pipefail 'echo hi'" "bash -c -e 'touch $FIX/wt/f'" \
     "bash -c -e 'cat \"\$1\"' _ $FIX/primary/README.md" "bash -c 'echo hi' -e '$_w11884'" \
     "bash -c -o pipefail 'echo hi' '$_w11884'" "bash -c -e" \
-    "flock -s $FIX/wt/l grep -c -e '$_w11884' README.md" "bash -s -- -c -e '$_w11884' </dev/null"; do
+    "flock -s $FIX/wt/l grep -c -e '$_w11884' README.md" "bash -s -- -c -e '$_w11884' </dev/null" \
+    "flock -s $FIX/wt/l grep -e bash -c -e '$_w11884' README.md" "timeout 5 grep -e bash -c -e '$_w11884' README.md" \
+    "bash -s -- bash -c -e '$_w11884' </dev/null"; do
     check_both "11884 ctl $c from a worktree allows" allow "$(_j11798 "$c" "$FIX/wt")"
 done
 
