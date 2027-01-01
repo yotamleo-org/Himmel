@@ -37,7 +37,7 @@ MIN_OUTSIDE_PERCENT = 20
 GRACE_S = 5
 SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && ! $ZSH_EXECUTION_STRING =~ '(^|[ /;&|])tart ' && $ZSH_EXECUTION_STRING =~ "
               "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go|make)[^;|&]*(test|prove|suite|lint|mut)"
-              "|(^|[;&|[:cntrl:]]) *([A-Za-z0-9_]+=[^ ]* +|(env|nice|timeout|gtimeout|caffeinate|exec)( +(-[a-z]+|[0-9]+[smh]?))* +)*"
+              "|(^|[;&|[:cntrl:]]) *([A-Za-z0-9_]+=[^ ;|&[:cntrl:]]* +|(env|nice|timeout|gtimeout|caffeinate|exec)( +(-[a-z]+|[0-9]+[smh]?))* +)*"
               "[^ ;|&]*(test|prove|suite|lint|mut)[^ /;|&]*[.](sh|py|mjs)([ ;|&[:cntrl:]]|$)' ]] && "
               "exec /usr/bin/python3 -I %s --auto $ZSH_EXECUTION_STRING  # test runs take turns: mac-run.py")
 FOLDER = re.compile(r"/(?:inner_tmp|himmel_tmp)(?:\.noindex)?/([^/\s'\";]+)")
