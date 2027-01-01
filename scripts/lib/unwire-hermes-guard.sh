@@ -9,7 +9,8 @@ Usage: unwire-hermes-guard.sh <hermes home> [dry_run]
 
 Ours, as the former installer wrote it:
   - the entry in config.yaml and profiles/*/config.yaml that runs this home's own
-    agent-hooks/parity_guard.py before each tool call, and the entry with both
+    agent-hooks/parity_guard.py before each tool call, unless that file is there
+    and is not a version Himmel shipped, and the entry with both
     session-end hooks of one Himmel checkout in the himmel_agent profile, each
     while every value in it is the one the installer wrote (the path to Python or
     Node differs from machine to machine, so any is taken)
@@ -109,7 +110,7 @@ without_our_hooks() {
       n = split(cmd, part, "\"")
       if (n < 5 || part[1] != "" || part[n] != "") return 0
       if (name == "pre_tool_call")
-        return n == 5 && part[2] ~ /(^|[\/\\])python[0-9.]*(\.exe)?$/ && part[3] == " " && part[4] == ENVIRON["GUARD"] && val["timeout"] == "10" \
+        return n == 5 && part[2] ~ /(^|[\/\\])python[0-9.]*(\.exe)?$/ && part[3] == " " && part[4] != "" && part[4] == ENVIRON["GUARD"] && val["timeout"] == "10" \
           && (!("fail_closed" in val) || val["fail_closed"] == "true") \
           && (bare(val["matcher"]) == ".*" || bare(val["matcher"]) == "write_file|patch|read_file|search_files|terminal|delete_file|remove_file|move_file|rename_file|mcp__.*")
       if (name != "on_session_finalize" || ENVIRON["AGENT"] != 1 || val["timeout"] != "20" || ("matcher" in val) || ("fail_closed" in val)) return 0
@@ -162,13 +163,15 @@ without_our_hooks() {
 }
 
 unwire_hermes_guard() {
-  local home="${1%/}" dry="${2:-0}" cfg tmp left rc=0 named=0 did=0 guard soul linked agent out
+  local home="${1%/}" dry="${2:-0}" cfg tmp left rc=0 named=0 did=0 guard own soul linked agent out
   [ -d "$home" ] || return 0
   guard="$home/$GUARD_REL"
   if [ -L "$home" ]; then
     [ ! -f "$guard" ] || echo "  kept what himmel put into $home: that folder is a link"
     return 0
   fi
+  own="$guard"
+  if [ -e "$guard" ] && ! shipped "$guard" "$GUARD_SHIPPED"; then own=""; fi
   for cfg in "$home/config.yaml" "$home"/profiles/*/config.yaml; do
     [ -f "$cfg" ] || continue
     left="$cfg" tmp="" linked=0 agent=0
@@ -177,7 +180,7 @@ unwire_hermes_guard() {
     if [ "$linked" = 0 ] && grep -qF -e parity_guard.py -e /refresh-where-are-we-on-end.sh "$cfg"; then
       out=0
       if tmp="$(mktemp "$cfg.himmel.XXXXXX")" && cp -p "$cfg" "$tmp"; then
-        without_our_hooks "$cfg" "$guard" "$agent" > "$tmp" || out=$?
+        without_our_hooks "$cfg" "$own" "$agent" > "$tmp" || out=$?
         [ "$out" -ne 9 ] || { rm -f -- "$tmp"; tmp=""; }
       else
         out=1

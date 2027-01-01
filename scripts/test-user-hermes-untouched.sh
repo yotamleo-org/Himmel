@@ -155,6 +155,8 @@ keeps "a hook that runs another copy" "hooks:
   pre_tool_call:
   - command: '\"/py\" \"/other/agent-hooks/parity_guard.py\"'" "" "$named"
 keeps "a guard the user edited" "$our_block" edit_guard
+if cmp -s "$X/case/config.yaml" "$X/case.was"; then row ok "the entry that runs a guard the user edited: kept"
+else row bad "the entry that runs a guard the user edited went"; fi
 keeps "a linked profile that names the guard" "$our_block" link_profile "$named"
 if cmp -s "$X/elsewhere/config.yaml" "$X/case.was"; then row ok "a config behind a linked folder is unchanged"
 else row bad "a config behind a linked folder changed"; fi
