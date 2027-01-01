@@ -25,7 +25,7 @@ canon_path() {
         return 0
     fi
     if command -v python3 >/dev/null 2>&1; then
-        if out=$(python3 -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ]; then # swallow-ok: callers fail closed on rc 1
+        if out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ]; then # swallow-ok: callers fail closed on rc 1
             printf '%s' "${out%/}"
             return 0
         fi
@@ -513,10 +513,9 @@ case "$TOOL_NAME" in
         ;;
     Bash|run_command)
         if [ -n "$AGENT_CWD" ]; then
-            if _cwd_real="$(canon_path "$AGENT_CWD")"; then
-                check_forbidden_homes "$_cwd_real"
-                check_own_worktree_cmd_tokens "$_cwd_real"
-            fi
+            _cwd_real="$(canon_path "$AGENT_CWD")" || deny "cannot resolve the command's working folder — fail closed"
+            check_forbidden_homes "$_cwd_real"
+            check_own_worktree_cmd_tokens "$_cwd_real"
             unset _cwd_real
         fi
         check_read_text "$CMD_LINE"

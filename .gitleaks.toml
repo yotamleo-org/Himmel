@@ -13,6 +13,12 @@ id = "himmel-telegram-bot-token"
 description = "Telegram bot API token"
 regex = '''[0-9]{8,10}:[A-Za-z0-9_-]{35}'''
 
+[[rules]]
+id = "himmel-github-app-token-long"
+description = "GitHub App installation token, long form"
+regex = '''ghs_[0-9A-Za-z_.-]{100,}'''
+keywords = ["ghs_"]
+
 # Operator ruling — a retired third-party org's name (a repo we
 # no longer maintain) must never reappear in this repo, its commits, or its
 # PRs. The pattern is written in an obfuscated form (a single-char class

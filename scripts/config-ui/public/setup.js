@@ -226,6 +226,7 @@ export const SETUP_CHECKS = [
   { id: "C75", reason: "The OS keyring answers and himmel-secrets reads it, secrets are not served from .env, and every served credential has its setting." },
   { id: "C78", reason: "shfmt is on PATH; without it the Bash guards deny commands that name a stash, ref-plumbing or graphify verb." },
   { id: "C81", reason: "No hook script is wired from more than one settings layer, so none runs twice per call." },
+  { id: "C155", reason: "jq, rg, fd, ffmpeg, shellcheck and the himmel-secrets command are on PATH; without one, the jobs that use it fail." },
   { id: "C96", reason: "A Jira test project is configured, so a live-test brief can be generated and its writes land there." },
 ];
 const SETUP_IDS = new Set(SETUP_CHECKS.map((c) => c.id));

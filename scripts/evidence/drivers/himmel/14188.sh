@@ -39,7 +39,7 @@ head_of() { git -C "$v" rev-parse HEAD; }
 ever() { git -C "$v" log --all --format= --name-only -- "$1"; }
 pushed() { [ "$(head_of)" = "$(git -C "$bare" rev-parse main)" ]; }
 
-tok="ghp_HIMMELFIXTURE$(printf 'a1b2c3d4e5%.0s' 1 2 3 | cut -c1-23)"
+tok="ghp_$(printf 'a1b2c3d4e5%.0s' 1 2 3 4 | cut -c1-36)"
 printf 'note\n' >"$v/note.md"
 printf 'x %s\n' "$tok" >"$v/leak.md"
 rc=0; sync || rc=$?

@@ -35,7 +35,7 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/close-wrapped-worker.sh"
+REPO="$(cd "$HERE/../../.." && pwd)"; SCRIPT="$REPO/scripts/handover/close-wrapped-worker.sh"
 QL="$HERE/../queue-lock.sh"
 # shellcheck source=../../lib/flock.sh
 . "$HERE/../../lib/flock.sh"
@@ -369,15 +369,40 @@ rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "11183 HALTED then LIVE, lock free: still refused (rc 4)" "$rc" "4"
 
 fleet_env() { HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/slots" "$@"; }
+KERNEL_BOOT_ID=/proc/sys/kernel/random/boot_id
+runtime_boot_id() { PYTHONPATH="$HERE/../../lib" python3 -B -c 'import fleet_runtime; print(fleet_runtime.boot_id())'; }
+fixture_boot_id() { if [ -r "$KERNEL_BOOT_ID" ]; then cat "$KERNEL_BOOT_ID"; else runtime_boot_id; fi; }
+UUID_RE='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+is_boot_id() { [[ "$1" =~ $UUID_RE ]]; }
+compare_boot_id() {
+    local kernel
+    if kernel="$(cat "$KERNEL_BOOT_ID" 2>/dev/null)" && is_boot_id "$kernel"; then
+        check "boot ID: fleet_runtime gives the kernel's" "$(runtime_boot_id)" "$kernel"
+    else
+        echo "FAIL - boot ID: the kernel's file cannot be read"; fails=$((fails+1))
+    fi
+}
 mk_launched_attempt() {
+    local boot
+    if ! boot="$(fixture_boot_id)" || ! is_boot_id "$boot"; then echo "FAIL - launched attempt fixture: no boot ID"; exit 1; fi
     rm -f "$W/chief.fleet.json" "$W/fleet-control.json"; rm -rf "${W:?}/home" "${W:?}/slots"; mkdir -p "$W/home"
     fleet_env bash "$HERE/fleet-manifest.sh" control init "$W/chief.fleet.json" --target 2 >/dev/null
     fleet_env bash "$HERE/fleet-manifest.sh" add "$W/chief.fleet.json" --lane native --pending "$DOC" >/dev/null
-    local who; who=$(jq -n --arg h "$(uname -n)" --arg b "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo mac-boot)" '{host:$h,boot:$b,pid:999999,start:"1"}')
+    local who; who=$(jq -n --arg h "$(uname -n)" --arg b "$boot" '{host:$h,boot:$b,pid:999999,start:"1"}')
     jq --arg d "$DOC" --arg n "$SESSION_NAME" --arg m "$W/chief.fleet.json" --argjson w "$who" \
         '.attempts.one = {attempt_id:"one",phase:"launched",doc:$d,name:$n,keys:[],manifest:$m,family:.family,owner:$w,committer:$w,began_ticks:0,initial_marker:"",handoff_started:true}' \
         "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
 }
+for lookup in "return 1" "return 0" "echo no kernel boot ID file"; do
+    rc=0; out=$(KERNEL_BOOT_ID="$W/no-boot-id"; eval "runtime_boot_id() { $lookup; }"; mk_launched_attempt; echo "went on") || rc=$?
+    check "boot ID fixture (lookup: $lookup): stops the test" "$rc" "1"
+    check "boot ID fixture (lookup: $lookup): says why" "$out" "FAIL - launched attempt fixture: no boot ID"
+done
+for answer in "00000000-0000-4000-8000-000000000001" "no kernel boot ID file"; do
+    out=$(KERNEL_BOOT_ID="$W/no-boot-id"; runtime_boot_id() { echo "$answer"; }; compare_boot_id)
+    check "boot ID: without the kernel's file the case fails, whatever the helper says ($answer)" "$out" "FAIL - boot ID: the kernel's file cannot be read"
+done
+lonly compare_boot_id "boot ID: fleet_runtime gives the kernel's"
 mkdoc "- 10:00 WRAPPED - done"
 mk_launched_attempt
 check "settle-closed: fixture holds a launched attempt" "$(jq -r '.attempts.one.phase' "$W/fleet-control.json")" "launched"
@@ -853,7 +878,8 @@ check "record written: nothing left in pending/.tmp" "$(find "$SWEEP_STATE/pendi
 rm -f "$W/sessions/210.json" "$W/proc/210/stat"
 mkcmdline 210 claude -n "$SESSION_NAME" work
 reset_calls
-rc=0; out=$(CWL_SWEEP_STATE="/proc/no-such-dir/state" run "$DOC" 2>&1) || rc=$?
+: > "$W/not-a-dir"
+rc=0; out=$(CWL_SWEEP_STATE="$W/not-a-dir/state" run "$DOC" 2>&1) || rc=$?
 check "record written: a failed record write still exits 0" "$rc" "0"
 contains "record written: a failed record write prints the WARN" "$out" "close-wrapped-worker: WARN cannot queue the close sweep record"
 exact_count "record written: the TERM was still sent" "$(cat "$CALLS")" "kill -TERM 210" "1"
@@ -1258,7 +1284,8 @@ exact_count "ledger-fail: TERM still sent" "$(cat "$CALLS")" "kill -TERM 210" "1
 check "ledger-fail: no row written" "$([ -e "$LC_LEDGER" ] && { wc -l < "$LC_LEDGER" | tr -d ' '; } || echo 0)" "0"
 reset_calls
 rc=0; out=$(CWL_PROJECTS_DIR="$LC_PROJ" run "$DOC" 2>&1) || rc=$?
-WORKER_SESSION_COST_LEDGER="/proc/no-such-dir/x.jsonl" sweep_now
+: > "$W/not-a-dir"
+WORKER_SESSION_COST_LEDGER="$W/not-a-dir/x.jsonl" sweep_now
 check "ledger-unwritable: close still rc 0" "$rc" "0"
 check "ledger-unwritable: the record says cost=failed:write" "$(rec_field cost)" "failed:write"
 SESSION_NAME="$SESSION_SAVE"; DOC="$DOC_SAVE"

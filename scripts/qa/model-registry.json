@@ -294,6 +294,10 @@
             "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
           },
           {
+            "path": "scripts/handover/inbox-send.sh",
+            "blob": null
+          },
+          {
             "path": "scripts/handover/chief-kit/append-results.sh",
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           },
@@ -385,6 +389,10 @@
             "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
           },
           {
+            "path": "scripts/handover/inbox-send.sh",
+            "blob": null
+          },
+          {
             "path": "scripts/handover/chief-kit/append-results.sh",
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           },
@@ -474,6 +482,10 @@
             "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
           },
           {
+            "path": "scripts/handover/inbox-send.sh",
+            "blob": null
+          },
+          {
             "path": "scripts/handover/chief-kit/append-results.sh",
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           },
@@ -557,6 +569,10 @@
           {
             "path": "scripts/handover/chief-kit/inbox-send.sh",
             "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
+          },
+          {
+            "path": "scripts/handover/inbox-send.sh",
+            "blob": null
           },
           {
             "path": "scripts/handover/chief-kit/append-results.sh",
@@ -797,6 +813,10 @@
           {
             "path": "scripts/handover/chief-kit/write-verdict.sh",
             "blob": "133982c28b8a139383ab103082c016e00e0f9ae6"
+          },
+          {
+            "path": "scripts/handover/write-verdict.sh",
+            "blob": null
           },
           {
             "path": "scripts/handover/merge-on-green.sh",

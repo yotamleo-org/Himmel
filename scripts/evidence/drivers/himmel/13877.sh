@@ -46,7 +46,7 @@ seat=claudeAgent_console-judge
 jq -n --arg p "$seat" --arg m claude-opus-5-5 \
     '{thread: {threadId: "judge", providerInstanceId: $p, model: $m, createdBy: "agent"}, error: null}' \
     > "${T3_FIXTURE_DIR}"/judge.json || fail "no made-up thread"
-bash "$repo/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$fx" > "$tmp/family" 2>&1 \
+bash "$repo/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$fx" > "$tmp/family" 2>&1 \
     || fail "the author family was not recorded: $(cat "$tmp/family")"
 
 route() { node "$repo/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class "$1" --head "$head" --no-lanes --record | jq -er .route_id; }

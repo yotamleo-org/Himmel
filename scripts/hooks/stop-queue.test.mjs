@@ -30,6 +30,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SELF = join(HERE, 'stop-queue.mjs');
 
 const scratch = () => makeTmpDir('stop-queue-test-');
+process.env.HIMMEL_STOP_QUEUE_DIR = scratch();
 
 const appendJob = (marker, text) => [
   process.execPath, '-e',
@@ -1448,6 +1449,9 @@ test('captured stderr is redacted before it reaches the durable log', () => {
   assert.match(redactSecrets('curl https://api.telegram.org/bot99:XYZ/sendMessage'),
     /api\.telegram\.org\/bot<redacted>/);
   assert.match(redactSecrets('ghp_abcdefghijklmnopqrst'), /<redacted>/);
+  const app = 'gh' + 's_' + 'a_b.c-'.repeat(20) + 'eeee';
+  assert.equal(redactSecrets(`sent ${app} end`), 'sent <redacted> end');
+  assert.equal(redactSecrets('the ghs_ prefix of an app'), 'the ghs_ prefix of an app');
   assert.match(redactSecrets(`opaque ${'a'.repeat(48)} blob`), /opaque <redacted> blob/);
   assert.equal(redactSecrets('git: not a repository (or any parent)'),
     'git: not a repository (or any parent)');

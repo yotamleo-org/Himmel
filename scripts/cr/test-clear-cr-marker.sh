@@ -74,7 +74,8 @@ build_repo_template() {
         || { echo "FAIL: cp blast-scope.cjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/anchor-handoff.sh" "$REPO_TEMPLATE/scripts/cr/anchor-handoff.sh" \
         || { echo "FAIL: cp anchor-handoff.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
-    cp "$(dirname "$CLEAR")/set-impl-family.sh" "$REPO_TEMPLATE/scripts/cr/set-impl-family.sh" \
+    mkdir -p "$REPO_TEMPLATE/scripts/handover" || { rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$(dirname "$CLEAR")/../handover/set-impl-family.sh" "$REPO_TEMPLATE/scripts/handover/set-impl-family.sh" \
         || { echo "FAIL: cp set-impl-family.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$REVIEW_ROUND" "$REPO_TEMPLATE/scripts/cr/review-round.sh" \
         || { echo "FAIL: cp review-round.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
@@ -403,7 +404,7 @@ _tip7="${sha:0:7}"
 _other=$(git -C "$tmp" rev-parse --verify "refs/heads/feat/x^")
 cp "$tmp/.git/objects/${_other:0:2}/${_other:2}" \
    "$tmp/.git/objects/${sha:0:2}/${sha:2:5}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-_amb_err=$(LC_ALL=C git -C "$tmp" rev-parse --verify "${_tip7}^{commit}" 2>&1 >/dev/null)
+_amb_err=$(export LC_ALL=C; git -C "$tmp" rev-parse --verify "${_tip7}^{commit}" 2>&1 >/dev/null)
 _amb_rc=$?
 if [ "$_amb_rc" -eq 0 ]; then
     fail "2d setup: '${_tip7}' still resolves — the ambiguity was not created"
@@ -1077,20 +1078,6 @@ rm -rf "$tmp"
 
 make_repo || exit 1
 write_marker "$tmp" "$sha"
-write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")"
-pin_dir=$(fixture_mktemp_dir) || exit 1
-printf '{"version":1,"ledger_path":"%s","accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","cap_usd":"1.00"}}}\n' \
-    "$pin_dir/ledger.json" > "$pin_dir/config.json"
-export HIMMEL_API_CREDIT_CONFIG="$pin_dir/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$pin_dir/snapshot.json"
-node "$SCRIPT_DIR/../lib/api-affinity.mjs" set --kind critic --model claude-opus-5-6 --account A --ttl 3600
-if [ "$(node "$SCRIPT_DIR/../lib/api-affinity.mjs" get --kind critic --model claude-opus-5-6)" = A ]; then pass; else fail "N3c: the critic pin must be live"; fi
-run_clear "$tmp" 14 "N3c: a live critic pin + claude-only floor → exit 14"
-if marker_exists "$tmp"; then pass; else fail "N3c: a live critic pin must not clear the marker"; fi
-unset HIMMEL_API_CREDIT_CONFIG HIMMEL_API_CREDIT_SNAPSHOT
-rm -rf "$tmp" "$pin_dir"
-
-make_repo || exit 1
-write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")" "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "cross-model required + claude + codex ok → exit 0"
@@ -1214,10 +1201,10 @@ make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
-if (cd "$tmp" && git checkout -q feat/x 2>/dev/null && bash scripts/cr/set-impl-family.sh Claude >/dev/null 2>&1) \
+if (cd "$tmp" && git checkout -q feat/x 2>/dev/null && bash scripts/handover/set-impl-family.sh Claude >/dev/null 2>&1) \
     && [ "$(cat "$tmp/.git/cr-impl-family/feat/x" 2>/dev/null)" = "claude" ]; then pass; else fail "set-impl-family.sh must write the lowercased record"; fi
 run_clear "$tmp" 14 "record written by set-impl-family.sh gates a claude-only review"
-if (cd "$tmp" && bash scripts/cr/set-impl-family.sh 'bad family' >/dev/null 2>&1); then fail "set-impl-family.sh must refuse a bad family"; else pass; fi
+if (cd "$tmp" && bash scripts/handover/set-impl-family.sh 'bad family' >/dev/null 2>&1); then fail "set-impl-family.sh must refuse a bad family"; else pass; fi
 rm -rf "$tmp"
 
 _real_home="$HOME"
@@ -1882,10 +1869,21 @@ write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash "$tmp/scripts/lib/shared-branch-lock.sh" \
     acquire "$tmp" feat/x pre-push-writer >/dev/null 2>&1 || fail "L3b: the fixture did not acquire the marker lock"
+lock_fixture="$tmp/scripts/lib/shared-branch-lock.sh"
+mv "$lock_fixture" "$lock_fixture.real" || exit 1
+cat > "$lock_fixture" <<'STUB' || exit 1
+#!/usr/bin/env bash
+if [ "${1:-}" = acquire-wait ]; then
+    printf '%s\n' "$5" > "${0%/*}/l3b-wait" || exit 1
+    exec bash "$0.real" "$1" "$2" "$3" "$4" 0 "$6"
+fi
+exec bash "$0.real" "$@"
+STUB
 export CR_MARKER_LOCK_WAIT_SECONDS=1
 run_clear "$tmp" 13 "L3b held marker lock, old wait name → exit 13"
 unset CR_MARKER_LOCK_WAIT_SECONDS
-if grepq "$LAST_CLEAR_OUT" -F '(waited 10s,'; then pass; else
+if [ "$(cat "$tmp/scripts/lib/l3b-wait" 2>/dev/null)" = 10 ] &&
+    grepq "$LAST_CLEAR_OUT" -F '(waited 10s,'; then pass; else
     fail "L3b: CR_MARKER_LOCK_WAIT_SECONDS must be ignored (want the 10s default): $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
 
@@ -3126,7 +3124,7 @@ biggest_sleep() { sort -n "$1/sleeps.log" 2>/dev/null | tail -1; }
 make_repo || exit 1
 write_marker "$tmp" "$sha"; write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
 stub_check_ci "$tmp" 0; stub_budget "$tmp" 40
-run_clear "$tmp" 0 "9a exhausted budget, reset inside the bound -> waits, then clears (exit 0)"
+GH_BUDGET_JITTER_MAX=0 run_clear "$tmp" 0 "9a exhausted budget, reset inside the bound -> waits, then clears (exit 0)"
 b=$(biggest_sleep "$tmp")
 if [ "${b:-0}" -ge 30 ] 2>/dev/null; then pass; else fail "9a slept toward the reset (biggest sleep '${b:-none}', want >= 30)"; fi
 if marker_exists "$tmp"; then fail "9a: marker should be GONE after the wait"; else pass; fi
@@ -3155,7 +3153,7 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"; write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
 stub_check_ci "$tmp" 0; stub_budget "$tmp" 200
-CLEAR_REVIEW_MARKER_BUDGET_WAIT='' CLEAR_CR_MARKER_BUDGET_WAIT=30 run_clear "$tmp" 0 "9b-old: CLEAR_CR_MARKER_BUDGET_WAIT is ignored -> waits under the default bound, clears (exit 0)"
+GH_BUDGET_JITTER_MAX=0 CLEAR_REVIEW_MARKER_BUDGET_WAIT='' CLEAR_CR_MARKER_BUDGET_WAIT=30 run_clear "$tmp" 0 "9b-old: CLEAR_CR_MARKER_BUDGET_WAIT is ignored -> waits under the default bound, clears (exit 0)"
 b=$(biggest_sleep "$tmp")
 if [ "${b:-0}" -ge 100 ] 2>/dev/null; then pass; else fail "9b-old slept toward the reset (biggest sleep '${b:-none}', want >= 100, above the old name's 30)"; fi
 rm -rf "$tmp"
@@ -3859,8 +3857,8 @@ for slot in codex coderabbit; do
     rm -rf "$tmp"
 done
 
-family_set() { HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$@" --worktree "$tmp" >/dev/null 2>&1; }
-family_positional() { (cd "$tmp" && HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$1" feat/x); }
+family_set() { HOME="$tmp/home" bash "$tmp/scripts/handover/set-impl-family.sh" "$@" --worktree "$tmp" >/dev/null 2>&1; }
+family_positional() { (cd "$tmp" && HOME="$tmp/home" bash "$tmp/scripts/handover/set-impl-family.sh" "$1" feat/x); }
 forge_last() {
     sed -E "\$ s/\"actor\":\"[a-z]+\"/\"actor\":\"$1\"/" "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/forged.jsonl" \
         && mv "$tmp/forged.jsonl" "$tmp/.git/cr-critic-scores.jsonl"

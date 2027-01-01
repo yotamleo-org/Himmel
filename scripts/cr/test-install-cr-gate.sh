@@ -5,8 +5,8 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-INSTALLER="$SCRIPT_DIR/install-cr-gate.sh"
 REPO_ROOT="$SCRIPT_DIR/../.."
+INSTALLER="$REPO_ROOT/scripts/handover/install-cr-gate.sh"
 # shellcheck source=scripts/lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
@@ -91,22 +91,22 @@ echo "T2: install again -> already-current, byte-identical"
 before=$(md5sum "$hook" 2>/dev/null || cksum "$hook")
 out=$(bash "$INSTALLER" --target "$d/work" 2>&1); rc=$?
 after=$(md5sum "$hook" 2>/dev/null || cksum "$hook")
-[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -Fq "already-current" && [ "$before" = "$after" ] \
+[ "$rc" -eq 0 ] && grep -Fq "already-current" <<< "$out" && [ "$before" = "$after" ] \
     && pass || fail "T2 rc=$rc out=$out"
 
 echo "T3: --status after install -> installed"
 out=$(bash "$INSTALLER" --target "$d/work" --status 2>&1); rc=$?
-[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -Fq "installed" && pass || fail "T3 rc=$rc out=$out"
+[ "$rc" -eq 0 ] && grep -Fq "installed" <<< "$out" && pass || fail "T3 rc=$rc out=$out"
 
 echo "T4: --remove -> hook gone; --status -> absent"
 out=$(bash "$INSTALLER" --target "$d/work" --remove 2>&1); rc=$?
 out2=$(bash "$INSTALLER" --target "$d/work" --status 2>&1); rc2=$?
-[ "$rc" -eq 0 ] && [ ! -e "$hook" ] && [ "$rc2" -eq 0 ] && printf '%s' "$out2" | grep -Fq "absent" \
+[ "$rc" -eq 0 ] && [ ! -e "$hook" ] && [ "$rc2" -eq 0 ] && grep -Fq "absent" <<< "$out2" \
     && pass || fail "T4 rc=$rc out=$out rc2=$rc2 out2=$out2"
 
 echo "T5: --remove again -> nothing to remove"
 out=$(bash "$INSTALLER" --target "$d/work" --remove 2>&1); rc=$?
-[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -Fq "nothing to remove" && pass || fail "T5 rc=$rc out=$out"
+[ "$rc" -eq 0 ] && grep -Fq "nothing to remove" <<< "$out" && pass || fail "T5 rc=$rc out=$out"
 
 echo "T6: --remove on a hand-written foreign pre-push -> exit 2, untouched"
 printf '#!/bin/sh\necho foreign\n' > "$hook"; chmod +x "$hook"
@@ -149,17 +149,17 @@ bash "$INSTALLER" --target "$d3/work" >/dev/null 2>&1
 sed_inplace -e 's|^gate=.*|gate=/no/such/gate.sh|' \
        -e 's|^# himmel-cr-gate-path: .*|# himmel-cr-gate-path: /no/such/gate.sh|' "$hook3"
 out=$(bash "$INSTALLER" --target "$d3/work" --status 2>&1); rc=$?
-[ "$rc" -eq 1 ] && printf '%s' "$out" | grep -Fq "stale" && pass || fail "T12 rc=$rc out=$out"
+[ "$rc" -eq 1 ] && grep -Fq "stale" <<< "$out" && pass || fail "T12 rc=$rc out=$out"
 
 echo "T13: running that edited fixture hook directly -> exit 2 + named remedy on stderr"
 out=$(bash "$hook3" </dev/null 2>&1); rc=$?
-[ "$rc" -eq 2 ] && printf '%s' "$out" | grep -Fq "install-cr-gate.sh" && pass || fail "T13 rc=$rc out=$out"
+[ "$rc" -eq 2 ] && grep -Fq "install-cr-gate.sh" <<< "$out" && pass || fail "T13 rc=$rc out=$out"
 
 echo "T15: installer invoked from a THROWAWAY LINKED WORKTREE -> baked path names the PRIMARY checkout"
 expected_primary=$(git -C "$REPO_ROOT" worktree list --porcelain | sed -n 's/^worktree //p;1q')
 w15="$TMP_ROOT/f15-worktree"
 if git -C "$REPO_ROOT" worktree add --detach -q "$w15" >/dev/null 2>&1; then
-    installer15="$w15/scripts/cr/install-cr-gate.sh"
+    installer15="$w15/scripts/handover/install-cr-gate.sh"
     d5="$TMP_ROOT/f5"; mk_foreign_repo "$d5" || exit 1
     bash "$installer15" --target "$d5/work" >/dev/null 2>&1
     baked=$(baked_path_of "$d5/work/.git/hooks/pre-push")
@@ -188,7 +188,7 @@ echo "T17: target whose origin is non-github -> exit 0, install succeeds, warnin
 d7="$TMP_ROOT/f7"; mk_foreign_repo "$d7" || exit 1
 git -C "$d7/work" remote set-url origin https://bitbucket.org/o/n
 out=$(bash "$INSTALLER" --target "$d7/work" 2>&1); rc=$?
-[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -Fq "not github.com" && pass || fail "T17 rc=$rc out=$out"
+[ "$rc" -eq 0 ] && grep -Fq "not github.com" <<< "$out" && pass || fail "T17 rc=$rc out=$out"
 
 echo "T20: repo-local core.hooksPath='~/hooks' is TILDE-EXPANDED by git, not treated as repo-relative [codex-2]"
 d9="$TMP_ROOT/f9"; mk_foreign_repo "$d9" || exit 1
@@ -200,7 +200,7 @@ out=$(HOME="$fake_home" bash "$INSTALLER" --target "$d9/work" 2>&1); rc=$?
     && [ ! -e "$d9/work/~" ] \
     && [ ! -e "$d9/work/.githooks" ] \
     && [ -f "$d9/work/.git/hooks/pre-push" ] \
-    && printf '%s' "$out" | grep -Fq "$fake_home/hooks" \
+    && grep -Fq "$fake_home/hooks" <<< "$out" \
     && pass || fail "T20 rc=$rc out=$out"
 
 echo "T21: a GLOBAL-scope core.hooksPath installs PER-REPO and warns [codex-1]"
@@ -212,9 +212,9 @@ out=$(GIT_CONFIG_GLOBAL="$g10" bash "$INSTALLER" --target "$d10/work" 2>&1); rc=
 [ "$rc" -eq 0 ] \
     && [ -f "$d10/work/.git/hooks/pre-push" ] \
     && [ ! -e "$shared_hooks/pre-push" ] \
-    && printf '%s' "$out" | grep -Fq "INSTALLED BUT INERT" \
-    && printf '%s' "$out" | grep -Fq "core.hooksPath '$d10/work/.git/hooks'" \
-    && printf '%s' "$out" | grep -Fq "rev-parse --path-format=absolute --git-common-dir" \
+    && grep -Fq "INSTALLED BUT INERT" <<< "$out" \
+    && grep -Fq "core.hooksPath '$d10/work/.git/hooks'" <<< "$out" \
+    && grep -Fq "rev-parse --path-format=absolute --git-common-dir" <<< "$out" \
     && pass || fail "T21 rc=$rc out=$out"
 
 echo "T21b: a GLOBAL hooks dir that CHAINS to the repo hook reports 'should fire', not inert"
@@ -232,8 +232,8 @@ g12="$TMP_ROOT/gitconfig-global-chain"
 printf '[core]\n\thooksPath = %s\n' "$chain_hooks" > "$g12"
 out=$(GIT_CONFIG_GLOBAL="$g12" bash "$INSTALLER" --target "$d12/work" 2>&1); rc=$?
 [ "$rc" -eq 0 ] \
-    && printf '%s' "$out" | grep -Fq "appears to CHAIN" \
-    && ! printf '%s' "$out" | grep -Fq "INSTALLED BUT INERT" \
+    && grep -Fq "appears to CHAIN" <<< "$out" \
+    && ! grep -Fq "INSTALLED BUT INERT" <<< "$out" \
     && pass || fail "T21b rc=$rc out=$out"
 
 echo "T22: a rewrite lands COMPLETE and leaves no staging residue (not failed-write coverage)"
@@ -244,7 +244,7 @@ sed_inplace -e 's|^gate=.*|gate=/deliberately/different/path.sh|' \
        -e 's|^# himmel-cr-gate-path: .*|# himmel-cr-gate-path: /deliberately/different/path.sh|' "$hook11"
 before11=$(cat "$hook11")
 out_dry=$(bash "$INSTALLER" --target "$d11/work" --status 2>&1)
-printf '%s' "$out_dry" | grep -Fq "stale" || fail "T22 precondition: edited hook should read 'stale', got: $out_dry"
+grep -Fq "stale" <<< "$out_dry" || fail "T22 precondition: edited hook should read 'stale', got: $out_dry"
 out=$(bash "$INSTALLER" --target "$d11/work" 2>&1); rc=$?
 residue=$(find "$d11/work/.git/hooks" -name '*.himmel-tmp.*' 2>/dev/null)
 [ "$rc" -eq 0 ] \
@@ -256,15 +256,15 @@ residue=$(find "$d11/work/.git/hooks" -name '*.himmel-tmp.*' 2>/dev/null)
 
 echo "T23: a gate path holding shell/sed metacharacters round-trips intact [codex-3]"
 meta_root="$TMP_ROOT/meta&dir\$x"
-mkdir -p "$meta_root/scripts/cr" "$meta_root/scripts/hooks"
-cp "$INSTALLER" "$meta_root/scripts/cr/install-cr-gate.sh"
+mkdir -p "$meta_root/scripts/handover" "$meta_root/scripts/hooks"
+cp "$INSTALLER" "$meta_root/scripts/handover/install-cr-gate.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$meta_root/scripts/hooks/check-cr-before-push.sh"
 chmod +x "$meta_root/scripts/hooks/check-cr-before-push.sh"
 git init -q "$meta_root"
 git -C "$meta_root" config user.name himmel-test
 git -C "$meta_root" config user.email himmel-test@example.invalid
 d13="$TMP_ROOT/f13"; mk_foreign_repo "$d13" || exit 1
-out=$(bash "$meta_root/scripts/cr/install-cr-gate.sh" --target "$d13/work" 2>&1); rc=$?
+out=$(bash "$meta_root/scripts/handover/install-cr-gate.sh" --target "$d13/work" 2>&1); rc=$?
 hook13="$d13/work/.git/hooks/pre-push"
 if [ "$rc" -eq 0 ] && [ -f "$hook13" ]; then
     # shellcheck disable=SC2154  # $gate is assigned by the eval on this line
@@ -283,17 +283,17 @@ g14="$TMP_ROOT/gitconfig-global-14"
 printf '[core]\n\thooksPath = %s\n' "$shared14" > "$g14"
 out=$(GIT_CONFIG_GLOBAL="$g14" bash "$INSTALLER" --target "$d14/work" 2>&1); rc=$?
 [ "$rc" -eq 0 ] \
-    && printf '%s' "$out" | grep -Fq "core.hooksPath '$d14/work/.git/hooks'" \
-    && ! printf '%s' "$out" | grep -Eq "core\.hooksPath[= ]+'?\.git/hooks'?" \
+    && grep -Fq "core.hooksPath '$d14/work/.git/hooks'" <<< "$out" \
+    && ! grep -Eq "core\.hooksPath[= ]+'?\.git/hooks'?" <<< "$out" \
     && pass || fail "T24 rc=$rc out=$out"
 
 echo "T18a: a bare trailing --target -> usage error, NOT an infinite loop"
 out=$(run_bounded 15 bash "$INSTALLER" --target 2>&1); rc=$?
-[ "$rc" -eq 2 ] && printf '%s' "$out" | grep -Fq "requires a value" && pass || fail "T18a rc=$rc out=$out"
+[ "$rc" -eq 2 ] && grep -Fq "requires a value" <<< "$out" && pass || fail "T18a rc=$rc out=$out"
 
 echo "T18b: unknown flag -> usage error"
 out=$(run_bounded 15 bash "$INSTALLER" --target "$d/work" --bogus 2>&1); rc=$?
-[ "$rc" -eq 2 ] && printf '%s' "$out" | grep -Fq "unknown argument" && pass || fail "T18b rc=$rc out=$out"
+[ "$rc" -eq 2 ] && grep -Fq "unknown argument" <<< "$out" && pass || fail "T18b rc=$rc out=$out"
 
 echo "T19 (e2e, LAST): install then git push origin feat/x -> marker written with pushed SHA"
 d8="$TMP_ROOT/f8"; mk_foreign_repo "$d8" || exit 1
@@ -369,6 +369,24 @@ out=$(bash "$INSTALLER" --target "$d/work" --impl-family --remove 2>&1); rc=$?
 [ "$rc" -eq 2 ] && [ -x "$d/work/.git/hooks/pre-push" ] && [ ! -e "$d/work/.git/cr-impl-family" ] \
     && grep -Fq "requires a value" <<< "$out" \
     && pass || fail "T33 rc=$rc out=$out"
+
+echo "T34: the old place installs, reports and refuses like the new one"
+d="$TMP_ROOT/f34"; mk_foreign_repo "$d" || exit 1
+old="$SCRIPT_DIR/install-cr-gate.sh"
+out=$(bash "$old" --target "$d/work" 2>&1); rc=$?
+[ "$rc" -eq 0 ] && grep -Fq '# himmel-cr-gate-v1' "$d/work/.git/hooks/pre-push" \
+    && [ "$(bash "$old" --target "$d/work" --status 2>&1)" = "$(bash "$INSTALLER" --target "$d/work" --status 2>&1)" ] \
+    && pass || fail "T34 install rc=$rc out=$out"
+out=$(bash "$old" --bogus 2>&1); rc=$?
+[ "$rc" -eq 2 ] && [ "$out" = "$(bash "$INSTALLER" --bogus 2>&1)" ] && pass || fail "T34 wrong argument rc=$rc out=$out"
+
+echo "T35: a set GIT_DIR does not change the repository that --target names"
+for at in "$old" "$INSTALLER"; do
+    f35="$TMP_ROOT/f35-$(basename "$(dirname "$at")")"; mk_foreign_repo "$f35/a" || exit 1; mk_foreign_repo "$f35/b" || exit 1
+    out=$(GIT_DIR="$f35/b/work/.git" bash "$at" --target "$f35/a/work" 2>&1); rc=$?
+    [ "$rc" -eq 0 ] && grep -Fq '# himmel-cr-gate-v1' "$f35/a/work/.git/hooks/pre-push" && [ ! -e "$f35/b/work/.git/hooks/pre-push" ] \
+        && pass || fail "T35 $at rc=$rc out=$out"
+done
 
 echo
 if [ "$SKIP" -gt 0 ]; then

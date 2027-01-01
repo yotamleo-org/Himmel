@@ -2,11 +2,21 @@
 # Codex reads refusals and context as JSON on stdout. Checks may also refuse with exit 2.
 set -u
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+unset RS_GLOB_MEMO
+
+started_for=PreToolUse
+[ "${HIMMEL_CODEX_HOOK_EVENT:-}" != PermissionRequest ] || started_for=PermissionRequest
 
 emit_deny() {
-  local r="$1" ev="${2:-PreToolUse}"
+  local r="$1" ev="${2:-$started_for}"
   case "$ev" in PreToolUse|PermissionRequest) ;; *) ev="PreToolUse" ;; esac
   [ "${#r}" -le 8000 ] || r="${r:0:8000} [shortened]"
+  if [ "$ev" = PermissionRequest ]; then
+    printf '%s' "$r" | jq -Rsc \
+      '{hookSpecificOutput:{hookEventName:"PermissionRequest",decision:{behavior:"deny",message:.}}}' 2>/dev/null ||
+      printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"blocked fail-closed (jq could not format the reason)"}}}\n'
+    exit 0
+  fi
   printf '%s' "$r" | jq -Rsc --arg ev "$ev" \
     '{hookSpecificOutput:{hookEventName:$ev,permissionDecision:"deny",permissionDecisionReason:.}}' 2>/dev/null ||
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"blocked fail-closed (jq could not format the reason)"}}\n'
@@ -16,8 +26,8 @@ emit_deny() {
 emit_context() {
   local r="$1" ev="$2"
   case "$ev" in PostToolUse|SessionStart|UserPromptSubmit) ;; *) ev="PostToolUse" ;; esac
-  jq -cn --arg ev "$ev" --arg r "$r" \
-    '{hookSpecificOutput:{hookEventName:$ev,additionalContext:$r}}'
+  printf '%s' "$r" | jq -Rsc --arg ev "$ev" \
+    '{hookSpecificOutput:{hookEventName:$ev,additionalContext:.}}'
   exit 0
 }
 
@@ -25,6 +35,9 @@ fail_precondition() {
   if [ "${HIMMEL_CODEX_HOOK_LIFECYCLE:-}" = "1" ]; then
     printf '%s; advisory hook did not run\n' "$1" >&2
     exit 1
+  fi
+  if [ "$(jq -rs 'select(length == 1) | .[0].hook_event_name? // empty' 2>/dev/null)" = PermissionRequest ]; then
+    started_for=PermissionRequest
   fi
   emit_deny "$1"
 }
@@ -226,6 +239,8 @@ nl='
 '
 session=""
 read_payload
+[ "$started_for" != PermissionRequest ] || ev=PermissionRequest
+case "$ev" in ''|*"$nl"*) [ "${HIMMEL_CODEX_HOOK_LIFECYCLE:-}" = "1" ] || ev=PreToolUse ;; esac
 check_pins
 if [ "$ev" = SessionStart ] && [ "${scripts[0]:+${scripts[0]##*/}}" = record-hook-integrity.sh ]; then
   [ -z "$pin_refusal" ] || printf '%s\n' "$pin_refusal" >&2
@@ -245,7 +260,7 @@ case "$ev" in
     cbody=""
     for script in ${scripts[@]+"${scripts[@]}"}; do
       one="$( printf '%s' "$input" | bash "$script" 2>&1 )"
-      one="${one%$'\r'}"
+      case "$one" in *$'\r') one="${one%?}" ;; esac
       [ -n "$one" ] && cbody="${cbody:+$cbody$nl}$one"
     done
     [ -n "$cbody" ] && emit_context "$cbody" "$ev"
@@ -255,7 +270,7 @@ case "$ev" in
     cbody=""
     for script in ${scripts[@]+"${scripts[@]}"}; do
       one="$( printf '%s' "$input" | bash "$script" 2>&1 )"
-      one="${one%$'\r'}"
+      case "$one" in *$'\r') one="${one%?}" ;; esac
       [ -n "$one" ] && cbody="${cbody:+$cbody$nl}$one"
     done
     [ -n "$cbody" ] && printf '%s\n' "$cbody" >&2
@@ -266,41 +281,114 @@ esac
 advisory=""
 failed=""
 run_members=""
+deny_behavior_pattern='"decision"[[:space:]]*:[[:space:]]*\{.*"behavior"[[:space:]]*:[[:space:]]*"deny"'
+permission_denied() {
+  local behavior
+  behavior="$(printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' |
+    jq -rn 'inputs | .hookSpecificOutput?.decision?.behavior? // empty' 2>/dev/null)"
+  case "$nl$behavior$nl" in
+    *"${nl}deny$nl"*) return 0 ;;
+    *"${nl}allow$nl"*) return 1 ;;
+  esac
+  [[ $1 =~ $deny_behavior_pattern ]]
+}
 deny_pattern='"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'
+block_denied() {
+  case "$1" in *'"decision"'*) ;; *) return 1 ;; esac
+  printf '%s\n' "$1" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
+  [ "$?" != 1 ] && { printf '%s\n' "$1" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
+    printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }
+}
+only_watches() {
+  case "${script##*/}" in auto-arm-on-cap.sh|guard-worker-context-handoff.sh) return 0 ;; esac
+  return 1
+}
+judge_answer() {
+  local start="${1:0:200}" found
+  verdict=pass
+  case "$1" in *'{'*) ;; *) return 0 ;; esac
+  if block_denied "$1" || { [ "$ev" = PermissionRequest ] && permission_denied "$1"; }; then
+    verdict=deny
+    return
+  fi
+  start="${start#$'\xef\xbb\xbf'}"
+  start="${start#"${start%%[![:space:]]*}"}"
+  [ -n "$start" ] || start="$(printf '%s' "$1" | tr -d '[:space:]' 2>/dev/null | head -c 200)"
+  if [ -n "$start" ]; then
+    [ "${start:0:1}" = '{' ] || return 0
+    start="${start:1}"
+    start="${start#"${start%%[![:space:]]*}"}"
+    case "${start:0:1}" in '"'|'}'|'') ;; *) return 0 ;; esac
+  fi
+  found="$(printf '%s' "$1" | node -e '
+    const answer = JSON.parse(require("node:fs").readFileSync(0, "utf8").trim());
+    const isObject = answer && typeof answer === "object" && !Array.isArray(answer);
+    const isDeny = isObject && (answer.decision === "block" || answer.hookSpecificOutput?.permissionDecision === "deny");
+    console.log(isDeny ? "deny" : isObject ? "pass" : "unread");' 2>/dev/null)"
+  case "$found" in pass|deny) verdict=$found ;; *) verdict=unread ;; esac
+}
+end_mark=$'\036'"$RANDOM$RANDOM$RANDOM:"
+split_end() {
+  local rest
+  body="${1%"$end_mark"*}"; end=""; late=""
+  [ "${#body}" -lt "${#1}" ] || return 0
+  rest="${1:$((${#body} + ${#end_mark}))}"
+  end="${rest%%$'\036'*}"
+  late="${rest:$((${#end} + 1))}"
+}
+ask_check() {
+  local said body end late
+  exec 3>&1
+  said="$( { printf '%s' "$input" | bash "$script" 2>&3 3>&-; printf '%s%s\036' "$end_mark" "${PIPESTATUS[1]}"; } )"
+  split_end "$said"
+  said="$body$late"
+  verdict=pass
+  case "$ev" in
+    PreToolUse|PermissionRequest)
+      judge_answer "$said"
+      if [ "$verdict" = unread ] && [ -n "$late" ]; then
+        judge_answer "$late"
+        [ "$verdict" != pass ] || judge_answer "$body"
+      fi ;;
+  esac
+  printf '%s%s%s:%s:%s\036' "$said" "$end_mark" "$end" "$verdict" "${#said}"
+}
 restore_nocasematch=0
 shopt -q nocasematch && restore_nocasematch=1
 start_log
 for script in "${scripts[@]}"; do
-  captured="$( { printf '%s' "$input" | bash "$script" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
-  code="${captured##*EXIT:}"
-  out="${captured%EXIT:*}"
-  out="${out%$'\n'}"; out="${out%$'\r'}"
+  split_end "$(ask_check)"
+  IFS=: read -r code verdict length <<< "$end"
+  case "$length" in
+    ''|*[!0-9]*) remarked="$body$late"; said=""; code=none; verdict=pass ;;
+    *)
+      remarked="${body:0:$((${#body} - length))}$late"
+      said="${body:$((${#body} - length))}" ;;
+  esac
+  case "$said" in
+    '') out="$remarked" ;;
+    *) case "$remarked" in ''|*$'\n') ;; *) remarked="$remarked$nl" ;; esac
+       out="$remarked$said" ;;
+  esac
+  case "$out" in *$'\n') out="${out%?}" ;; esac
+  case "$out" in *$'\r') out="${out%?}" ;; esac
 
   is_deny=0
   [ "$code" = "2" ] && is_deny=1
+  [ "$verdict" = deny ] && is_deny=1
   shopt -u nocasematch
-  if [[ ${out//$'\n'/X} =~ $deny_pattern ]]; then
-    is_deny=1
-  fi
+  case "$out" in
+    *'"permissionDecision"'*) [[ $out =~ $deny_pattern ]] && is_deny=1 ;;
+  esac
   [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch
   case "$ev" in
     PreToolUse|PermissionRequest)
-      case "$out" in
-        *'"decision"'*)
-          printf '%s\n' "$out" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
-          if [ "$?" != 1 ] && { printf '%s\n' "$out" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
-             printf '%s\n' "$out" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }; then
-            is_deny=1
-          fi ;;
-      esac
+      [ "$is_deny" = 1 ] || ! block_denied "$out" || is_deny=1
       if [ "$is_deny" = 1 ]; then
         case "$out" in
           *[![:space:]]*) ;;
-          *)
-            case "${script##*/}" in
-              auto-arm-on-cap.sh|guard-worker-context-handoff.sh) is_deny=0 ;;
-              *) out="${script##*/} refused this call and gave no reason. Tell the chief." ;;
-            esac ;;
+          *) if only_watches; then is_deny=0
+             else out="${script##*/} refused this call and gave no reason. Tell the chief."; fi ;;
         esac
       fi ;;
   esac
@@ -308,9 +396,14 @@ for script in "${scripts[@]}"; do
   member_outcome=allow; member_reason=""
   if [ "$is_deny" = "1" ]; then
     member_outcome=deny; member_reason=RULE
-  elif [ "$code" != "0" ]; then
+  elif [ "$code" != "0" ] || [ "$verdict" = unread ]; then
+    why="exit ${code:-none}"
     member_outcome=error; member_reason="EXIT=$code"
-    failed="${failed:+$failed, }${script##*/} (exit ${code:-none})"
+    if [ "$code" = 0 ]; then
+      why="its answer is not complete"
+      member_reason=PROTOCOL
+    fi
+    only_watches || failed="${failed:+$failed, }${script##*/} ($why)"
   fi
   log_member
 
@@ -318,6 +411,15 @@ for script in "${scripts[@]}"; do
     run_log 2
     case "$ev" in
       PreToolUse|PermissionRequest)
+        if [ "${#out}" -gt 8000 ]; then
+          if [[ $remarked =~ [^[:space:]].* ]]; then remarked="${BASH_REMATCH[0]}"; else remarked=""; fi
+          if [[ $said =~ [^[:space:]].* ]]; then said="${BASH_REMATCH[0]}"; else said=""; fi
+          if [ -n "$remarked" ] && [ -n "$said" ]; then
+            [ "${#remarked}" -le 3900 ] || remarked="${remarked:0:3900} [shortened]$nl"
+            [ "${#said}" -le 3900 ] || said="${said:0:3900} [shortened]"
+          fi
+          out="$remarked$said"
+        fi
         emit_deny "$out" "$ev"
         ;;
       *)
@@ -330,9 +432,8 @@ for script in "${scripts[@]}"; do
 done
 
 if [ -n "$failed" ]; then
-  case "$ev:$name" in
-    *:auto-arm-on-cap.sh|*:guard-worker-context-handoff.sh) ;;
-    PreToolUse:*|PermissionRequest:*)
+  case "$ev" in
+    PreToolUse|PermissionRequest)
       run_log 2
       emit_deny "no verdict from $failed; the call was not run. Try it once more, then tell the chief${advisory:+$nl$advisory}" "$ev" ;;
   esac

@@ -186,7 +186,7 @@ lib_ok=0
 if { [ -r "$here/t3-maintainer-lib.sh" ] && . "$here/t3-maintainer-lib.sh"; } 2>/dev/null && declare -F t3m_instance_ok >/dev/null 2>&1; then lib_ok=1; fi
 
 load_go_gate() {
-    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker chief_nearest_ok go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
     if ! { [ -r "$here/../lib/go-gate.sh" ] && . "$here/../lib/go-gate.sh"; } 2>/dev/null || ! declare -F agy_lane_role >/dev/null 2>&1; then
@@ -253,35 +253,6 @@ MAINT_ID=claudeAgent_maintainer-hooks
 RETASK_MARKER='> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread'
 chief_maint_ok=0
 maint_route="" maint_checked=0 caller_sid=""
-
-chief_nearest_ok() {
-    local pid="${BASHPID:-$$}" n=0 count=0 below="" st ppid kind exe comm
-    [ -d /proc/self ] || { printf 0; return 0; }
-    while :; do
-        n=$((n + 1))
-        [ "$n" -le 64 ] || { printf 0; return 0; }
-        { st=$(<"/proc/$pid/status"); } 2>/dev/null || { printf 0; return 0; }
-        ppid=""
-        case "$st" in
-            *$'\n'PPid:*) ppid="${st#*$'\n'PPid:}"; ppid="${ppid%%$'\n'*}"; ppid="${ppid//[[:space:]]/}" ;;
-        esac
-        case "$ppid" in '' | *[!0-9]*) printf 0; return 0 ;; esac
-        # shellcheck disable=SC2218  # defined by the go-gate.sh load_go_gate sourced
-        kind=$(_go_agy_kind /proc "$pid")
-        if [ "$below" = claude ] && [ "$kind" != t3code ]; then printf 0; return 0; fi
-        below="$kind"
-        case "$kind" in
-            agy | claude) count=$((count + 1)) ;;
-            other)
-                exe=$(_go_agy_exe /proc "$pid") || exe=""
-                IFS= read -r comm < "/proc/$pid/comm" 2>/dev/null || comm=""
-                if [ "${exe##*/}" = codex ] || [ "$comm" = codex ]; then count=$((count + 1)); fi ;;
-        esac
-        if [ "$pid" = 1 ] || [ "$ppid" = 0 ]; then break; fi
-        pid="$ppid"
-    done
-    if [ "$count" = 1 ] && [ "$below" != claude ]; then printf 1; else printf 0; fi
-}
 
 caller_session() {
     local inst rc vr

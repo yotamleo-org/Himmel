@@ -84,7 +84,7 @@ parse_out="$STATE_DIR/auto-arm-sub-parse.$$"
 payload_tmp="$STATE_DIR/auto-arm-sub-payload.$$"
 printf '%s\n' "$payload" > "$payload_tmp" 2>/dev/null || true
 set +e
-py_armor - "$payload_tmp" <<'PY' >"$parse_out" 2>/dev/null
+py_armor -I - "$payload_tmp" <<'PY' >"$parse_out" 2>/dev/null
 import json, sys
 try:
     with open(sys.argv[1]) as f:

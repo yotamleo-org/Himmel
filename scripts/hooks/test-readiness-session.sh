@@ -46,7 +46,7 @@ unset QUEUE_LOCK_SESSION_SCOPE QUEUE_LOCK_ON_BEHALF QUEUE_LOCK_FORCE_RELEASE QUE
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 modeof() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
-uuid() { cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr 'A-F' 'a-f'; }
+uuid() { printf '%04x%04x-%04x-4%03x-8%03x-%04x%04x%04x\n' "$RANDOM" "$RANDOM" "$RANDOM" "$((RANDOM % 4096))" "$((RANDOM % 4096))" "$RANDOM" "$RANDOM" "$RANDOM"; }
 qenv() { env -i PATH="$PATH" HOME="$FAKEHOME" XDG_RUNTIME_DIR="$XDG" HANDOVER_DIR="$HD" "$@"; }
 penv() {
   case "${PROJ_ENV-}" in
@@ -498,6 +498,7 @@ done
 
 FP="$tmp/fprim"; mkdir -p "$FP/scripts/handover" "$FP/scripts/lib" "$FP/.claude" "$tmp/unhooked/.claude"
 cp -p "$REPO_ROOT/scripts/handover/queue-lock.sh" "$FP/scripts/handover/"; cp -p "$REPO_ROOT"/scripts/lib/*.sh "$FP/scripts/lib/"
+cp -R "$REPO_ROOT/scripts/lib/flock-fallback" "$FP/scripts/lib/"
 printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"node x/run-hook-with-bash.js y"}]}]}}\n' > "$FP/.claude/settings.json"
 printf '{}\n' > "$tmp/unhooked/.claude/settings.json"
 mkdir -p "$tmp/orphan"; cp -p "$HOOK" "$tmp/orphan/readiness-session.sh"
