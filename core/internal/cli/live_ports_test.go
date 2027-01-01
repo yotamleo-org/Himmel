@@ -64,7 +64,7 @@ func (tr *trial) liveIndex(name string, more ...string) string {
 // Today's runner says the same words when a check wrote too much, so only the
 // time it took shows that it ran out of time.
 var (
-	programLate = regexp.MustCompile(`^himmel hook: [a-z-]+\.sh: no answer within [0-9]+ ms \(ETIMEDOUT\)\n$`)
+	programLate = regexp.MustCompile(`^himmel hook: [a-z-]+\.sh: (?:no answer within [0-9]+ ms \(ETIMEDOUT\)|no time was left for it)\n$`)
 	todayLate   = regexp.MustCompile(`(?m)^run-hook-with-bash: (?:DENY|SKIP) [a-z-]+\.sh \(budget=([0-9]+)ms elapsed=([0-9]+)ms\) — .*did not evaluate this call`)
 )
 
@@ -87,6 +87,7 @@ func TestOnlyRunningOutOfTimeIsNoAnswer(t *testing.T) {
 	}
 	for said, want := range map[string]bool{
 		"himmel hook: block-read-secrets.sh: no answer within 9461 ms (ETIMEDOUT)\n":       true,
+		"himmel hook: block-destructive-commands.sh: no time was left for it\n":            true,
 		"himmel hook: block-read-secrets.sh: exit 1: curl: no route (ETIMEDOUT)\n":         false,
 		"himmel hook: block-read-secrets.sh: no answer within 9461 ms (ENOBUFS)\n":         false,
 		"himmel hook: block-read-secrets.sh: no answer within 9461 ms (ETIMEDOUT)\nmore\n": false,
