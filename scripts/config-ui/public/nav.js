@@ -46,9 +46,11 @@ export function pageHref({ here, token, id, run, view }) {
 
 /** Where an old address of the Board leads. */
 export function boardAddress(query, version) {
-  const p = new URLSearchParams(query), v = version ? new URLSearchParams("v=" + version).get("v") : p.get("v"), at = p.get("at"), tab = p.get("tab");
+  const p = new URLSearchParams(query), tab = p.get("tab"), at = p.get("at") || p.get("why")?.split(".")[0];
+  let v = version || p.get("v");
+  try { if (version) v = decodeURIComponent(version); } catch (_) { /* a broken escape stays as it was typed */ }
   if (tab === "tidy") return "#/health";
-  const to = new URLSearchParams({ view: tab === "chains" && !at ? "waves" : "breakdown" });
+  const to = new URLSearchParams({ view: tab === "chains" ? "waves" : "breakdown" });
   if (tab === "nv") to.set("v", "none");
   else if (v && v !== "all") to.set("v", v);
   if (at) to.set("t", at);
