@@ -33,7 +33,7 @@ test("the credit table on a phone splits no word and keeps the mark in view", as
     await openPage(page, "cost");
     const card = page.locator("[data-credit-card]");
     await expect(card.locator('tr[data-credit="B"][data-state="alert"]')).toBeVisible();
-    await card.scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.querySelector("[data-credit-card]")!.scrollIntoView());
     await page.screenshot({ path: join(process.env.E2E_SHOTS ?? dir, "credit-390.png") });
 
     const seen = await card.evaluate((el) => {
