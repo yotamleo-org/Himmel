@@ -210,6 +210,10 @@ echo "ok: U7 a user who asks for a model that is not Claude still gets one"
 
 printf '{"panel":[{"slug":"codex","mode":"hard"}]}\n' > "$work/codex-station/scripts/cr/critics.local.json"
 expect U8 2 codex-station
+says U8 '(missing: reader and judge)'
+reviewed codex-station reader claude-sonnet-5-6
+reviewed codex-station judge claude-opus-5-6
+expect U8 2 codex-station
 says U8 'a reading by codex, which your own reviewer list requires'
 older codex-station
 reviewed codex-station reader gpt-6.2-sol
