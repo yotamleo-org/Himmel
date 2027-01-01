@@ -105,6 +105,10 @@ allowed "cd ~/himmel_tmp/ticket-1 && bash -c 'find . -type f'" 'a nested shell a
 allowed $'cd ~/Documents && bash <<EOF\nfind . -name x\nEOF' 'a heredoc after cd from home into a narrow folder' "$HOME"
 allowed "cd ~/Documents && bash -c 'find . -name x'" 'a nested shell after cd from home into a narrow folder' "$HOME"
 refused "bash -c 'find . -name x'; cd ~/Documents" 'a nested shell before a cd still runs in home' "$HOME"
+refused $'cat <<A; bash <<B\ntext\nA\nfind ~ -type f\nB' 'a shell heredoc opened on the same line after one given to cat'
+refused "cd ~/.claude && bash -c \"bash -c 'find . -type f'\"" 'a relative root two shells deep after cd into a huge tree'
+allowed $'printf \'%s\\n\' "bash <<EOF\nfind ~ -type f\nEOF"' 'a heredoc written inside a quoted argument is only text'
+allowed "cd ~/himmel_tmp/ticket-1 && bash -c \"bash -c 'find . -type f'\"" 'a relative root two shells deep after cd into one worktree'
 
 # The chief: a copy of the guard and its libraries in a made-up checkout, a made-up T3 database and chief registry.
 c="$w/widget/scripts"
