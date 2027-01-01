@@ -1184,6 +1184,10 @@ signalled it. The runner and the scheduler are two scripts.
   concurrency proof — nothing exercised reads racing the writes. It is the
   basis for not fencing today; if a fence is ever needed it belongs in the
   runner, not the scheduler. Hermetic test `test-qmd-reindex.sh` (stubs qmd).
+  It also remembers how many documents each collection had. One that had 20 or
+  more and now has less than half is named in the log, in every search of it, at
+  session start and by `/himmel-doctor`. Bring the files back and refresh, or, if
+  the drop is intended, run `bash scripts/luna/qmd-reindex.sh --accept-sizes`.
 - `scripts/luna/qmd-cadence.sh` — the scheduler that arms it. Deterministic-script
   shape (NOT a pipeline-cadence job): no claude session, no
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.

@@ -11,6 +11,7 @@ USAGE_TRACK=0
 USAGE_BEFORE=unknown
 CHUNKS_TOTAL=0
 NO_CLEANUP=0
+ACCEPT_SIZES=0
 UPDATE_COLLECTION=""
 UPDATE_ARGS=(update)
 INDEX_NAME=""
@@ -52,6 +53,9 @@ Flags:
                     collection is embedded. Writes no refresh stamp or reindex-state
                     (the update covered one collection), leaves an earlier one alone,
                     and skips cleanup.
+  --accept-sizes    Take the present number of documents in each collection as
+                    normal, which ends the warning about a collection that lost
+                    most of its documents. Refreshes nothing.
   --dry-run         Print what would run; execute nothing.
 
 Exit: 0 ok | 1 usage | 2 qmd unusable | 3 update failed | 4 embed failed
@@ -65,6 +69,10 @@ Exit: 0 ok | 1 usage | 2 qmd unusable | 3 update failed | 4 embed failed
 
 It takes no lock of its own and does not stop a running qmd daemon: a second run
 beside it is left to qmd's own locks and ends 9 or 75.
+
+A full refresh remembers how many documents each collection has. A collection that
+had 20 or more and now has less than half is reported here, in search, at session
+start and by himmel-doctor, until the documents are back or --accept-sizes is run.
 
 Environment (defaults):
   QMD_REINDEX_BUSY_WAIT_SECS (180)     how long the update waits for a busy index
@@ -254,6 +262,7 @@ while [ $# -gt 0 ]; do
             fi
             shift ;;
         --no-cleanup) NO_CLEANUP=1; shift ;;
+        --accept-sizes) ACCEPT_SIZES=1; shift ;;
         --dry-run)   DRY_RUN=1; shift ;;
         -h|--help)   usage; exit 0 ;;
         *)
@@ -263,6 +272,11 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+if [ "$ACCEPT_SIZES" -eq 1 ] && [ -n "$UPDATE_COLLECTION" ]; then
+    echo "ERR qmd-reindex: --accept-sizes covers every collection and does not go with --update-collection" >&2
+    exit 1
+fi
 
 case "$UPDATE_COLLECTION" in
     '') ;;
@@ -296,6 +310,9 @@ fi
 # shellcheck source=../lib/qmd-bin.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/qmd-bin.sh"
+# shellcheck source=../lib/prim.sh
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh"
 
 if [ -z "$QMD_BIN" ]; then
     _resolved=""
@@ -381,6 +398,52 @@ write_reindex_state() {
     return 0
 }
 
+record_sizes() {
+    local accept="$1" base="${QMD_INDEX_PATH%.sqlite}" status rows
+    status=$(run_qmd status 2>/dev/null) || return 1
+    [ -e "$base.sizes" ] || : >"$base.sizes" || return 1
+    [ -e "$base.shrunk" ] || : >"$base.shrunk" || return 1
+    rows=$(awk -v accept="$accept" '
+        part == "old" { if (split($0, f, "\t") == 2) good[f[1]] = f[2]; next }
+        part == "told" { if (split($0, f, "\t") == 3) told[f[1]] = $0; next }
+        /^[^[:space:]]/ { listed = ($0 ~ /^Collections/); documents = ($0 ~ /^Documents/); next }
+        documents && $1 == "Total:" && $2 == "0" { empty = 1 }
+        listed && $2 ~ /^\(qmd:/ { name = $1; unread[name] = 1; next }
+        listed && name != "" && $1 == "Files:" && $2 ~ /^[0-9]+$/ {
+            now = $2 + 0
+            was = good[name] + 0
+            if (accept == 0 && was >= 20 && now * 2 < was) print "shrunk\t" name "\t" was "\t" now
+            else was = now
+            print "size\t" name "\t" was
+            delete good[name]
+            delete unread[name]
+            name = ""
+            seen = 1
+        }
+        END {
+            for (name in unread) {
+                half = 1
+                if (name in told) print "shrunk\t" told[name]
+                if (name in good) print "size\t" name "\t" good[name]
+                delete good[name]
+            }
+            for (name in good) if (accept == 0 && good[name] >= 20) {
+                print "shrunk\t" name "\t" good[name] "\t0"
+                print "size\t" name "\t" good[name]
+            }
+            exit (!(seen || empty) || (accept == 1 && half))
+        }' part=old "$base.sizes" part=told "$base.shrunk" part=new - <<<"$status") || return 1
+    awk -F'\t' '$1 == "size" { print $2 "\t" $3 }' <<<"$rows" | atomic_write "$base.sizes" || return 1
+    awk -F'\t' '$1 == "shrunk" { print $2 "\t" $3 "\t" $4 }' <<<"$rows" | atomic_write "$base.shrunk" || return 1
+    awk -F'\t' -v cmd="bash scripts/luna/qmd-reindex.sh --accept-sizes$IDX_DESC" '$1 == "shrunk" {
+        printf "WARN qmd-reindex: the search collection \"%s\" had %d documents and %d at the last count. If that is intended: %s\n", $2, $3, $4, cmd
+    }' <<<"$rows" >&2
+}
+
+if [ "$DRY_RUN" -eq 1 ] && [ "$ACCEPT_SIZES" -eq 1 ]; then
+    echo "DRY qmd-reindex: would take the present document counts as normal (no changes made)"
+    exit 0
+fi
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY qmd-reindex: would run: $(qmd_bin_desc)$IDX_DESC ${UPDATE_ARGS[*]}"
     echo "DRY qmd-reindex: would run: $(qmd_bin_desc)$IDX_DESC embed"
@@ -411,6 +474,15 @@ for marker in (lock, os.path.join(os.path.dirname(db) or ".", ".maintenance.mark
 ' "$QMD_INDEX_PATH" "${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}"
 }
 maintenance_refuse || exit 10
+
+if [ "$ACCEPT_SIZES" -eq 1 ]; then
+    if ! record_sizes 1; then
+        echo "ERR qmd-reindex: the document counts could not be read or saved; run the same command again." >&2
+        exit 6
+    fi
+    echo "qmd-reindex: the present document counts are now taken as normal"
+    exit 0
+fi
 
 if [ -z "$UPDATE_COLLECTION" ]; then
     rm -f "$QMD_REFRESH_STAMP" 2>/dev/null || true
@@ -664,5 +736,8 @@ stamp_then_cleanup() {
         exit 8
     fi
 }
+if [ -z "$UPDATE_COLLECTION" ] && ! record_sizes 0; then
+    echo "WARN qmd-reindex: the document counts could not be read or saved; a collection that lost documents would go unnoticed." >&2
+fi
 if [ "$NO_CLEANUP" -eq 1 ]; then write_refresh_stamp; write_reindex_state 0 0 none; else stamp_then_cleanup; fi
 echo "qmd-reindex: OK $(stamp) — index refreshed, all content hashes embedded"
