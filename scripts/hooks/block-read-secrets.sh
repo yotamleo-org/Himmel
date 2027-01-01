@@ -3406,6 +3406,9 @@ case "$tool" in
     Bash)
         cmd="$_rd_cmd"
         [ -z "$cmd" ] && exit 0
+        if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | "${BASH:-bash}" "${BASH_SOURCE[0]}" >/dev/null; then
+            exit 2
+        fi
         if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
             case "${BASH_SOURCE[0]}" in
                 */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;;

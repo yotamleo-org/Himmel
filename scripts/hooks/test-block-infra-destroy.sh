@@ -71,6 +71,7 @@ nl=$'\n'
 assert_rc "substitution in an unquoted heredoc denies" 2 "$(run_hook "cat <<EOF${nl}\$(terraform destroy)${nl}EOF")"
 assert_rc "wrapped substitution in a heredoc denies" 2 "$(run_hook "cat <<EOF${nl}x \$(sudo terraform destroy) y${nl}EOF")"
 assert_rc "backtick in an unquoted heredoc denies" 2 "$(run_hook "cat <<-EOF${nl}\`kubectl delete pod web-1\`${nl}EOF")"
+assert_rc "env -S split at a vertical tab denies" 2 "$(run_hook $'env -S "terraform\vdestroy"')"
 assert_rc "quoted heredoc is data" 0 "$(run_hook "cat <<'EOF'${nl}\$(terraform destroy)${nl}EOF")"
 assert_rc "verb as heredoc data beside a benign substitution" 0 "$(run_hook "cat <<EOF${nl}\$(date) terraform destroy${nl}EOF")"
 assert_rc "bypass INFRADESTROYOK=1" 0 "$(run_hook "$first_deny" INFRADESTROYOK=1)"

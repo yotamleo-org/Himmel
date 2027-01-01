@@ -71,6 +71,9 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     echo "block-infra-destroy: cannot load $_gu_lib - failing closed" >&2
     exit 2
 fi
+if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | "${BASH:-bash}" "${BASH_SOURCE[0]}" >/dev/null; then
+    exit 2
+fi
 guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
 guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 
