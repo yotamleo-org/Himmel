@@ -109,7 +109,7 @@ else
         || die "cannot list merged PRs (pass --merged-file): $(cat "$W/gh.err")"
 fi
 
-CLASSIFY="$HERE/known-findings.sh" LEDGER="$LEDGER" MERGED="$W/merged.txt" DAYS="$DAYS" PR_MIN="$PR_MIN" DEFER_MIN="$DEFER_MIN" node -e '
+CLASSIFY="$HERE/../handover/known-findings.sh" LEDGER="$LEDGER" MERGED="$W/merged.txt" DAYS="$DAYS" PR_MIN="$PR_MIN" DEFER_MIN="$DEFER_MIN" node -e '
 const fs = require("fs");
 const e = process.env;
 const merged = new Set(fs.readFileSync(e.MERGED, "utf8").split("\n").map(s => s.trim()).filter(Boolean));

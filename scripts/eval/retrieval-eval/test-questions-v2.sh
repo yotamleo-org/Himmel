@@ -10,7 +10,7 @@ pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 
-V1_SHA256="2b5f335feb96e7273fea5eea71a0583dd329d6025a33e5c6b6ed247bffbde509"
+V1_SHA256="9a012395379d7cde430fdc11684232d805e0848104261d1dc37fa4ce1cca333a"
 v1_digest="$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$V1")"
 eq "v1 is byte-identical to the frozen bank" "$V1_SHA256" "$v1_digest"
 

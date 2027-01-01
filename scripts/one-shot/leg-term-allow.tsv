@@ -16,7 +16,7 @@
 ^scripts/setup/migrate-renamed-names\.py$		K6 migration reads the old names
 ^scripts/himmelctl/lib/probes\.js$		K6 regexes that read the old spelling
 ^scripts/jira/reconcile-lib\.mjs$		K6 regexes that read the old spelling
-^scripts/cr/known-findings\.json$		K6 generated CR history keys
+^scripts/handover/known-findings\.json$		K6 generated CR history keys
 ^templates/luna-second-brain/CHANGELOG\.md$		K6 history
 ^scripts/one-shot/(check-leg-term\.sh|leg-term-allow\.tsv)$		the helper and its allowlist name the term
 .	(block|guard)-leg-[a-z-]+	K5 old hook names; leaves with the rename forwarders and read-both paths

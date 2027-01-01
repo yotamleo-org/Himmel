@@ -26,7 +26,7 @@ zstd -q -o "$archive" -- "$w/old.jsonl" || { echo "EVIDENCE-CLAIM fails: no fixt
 
 export_run() {
     python3 -I "$tree/scripts/cr/export-cr-training-data.py" --repo "$w/repo" --ledger "$ledger" \
-        --seeds-key "$tree/scripts/eval/review-panel/key/seeds.json" --known-findings "$tree/scripts/cr/known-findings.json" \
+        --seeds-key "$tree/scripts/eval/review-panel/key/seeds.json" --known-findings "$tree/scripts/handover/known-findings.json" \
         --out-dir "$1" --no-gitleaks > "$w/export.log" 2>&1
 }
 count() { cat "$1"/*.jsonl 2>/dev/null | wc -l | tr -d ' '; }

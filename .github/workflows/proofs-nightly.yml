@@ -40,6 +40,9 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
+      - name: Install strace (proof 14480 records what a test reads)
+        timeout-minutes: 7
+        run: bash .github/scripts/apt-install.sh strace
       - name: Run this part of the proof drivers
         env:
           SHARD: ${{ matrix.shard }}/8
