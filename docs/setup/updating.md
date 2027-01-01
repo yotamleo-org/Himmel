@@ -1,5 +1,7 @@
 # Updating, or undoing the install
 
+Only want to update? [Update](update.md) has the two steps; this page is the full reference.
+
 Audience: newcomer, after the first install.
 
 **The task:** bring one himmel install up to a newer version and confirm it
@@ -146,11 +148,13 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
    that file and the folder with a copy of it as it was
    (`~/.himmel/state/graphify-entries-backups/`); delete the copies once you
    are happy.
-5. **Project scope only:** from the project root, re-run the install without
-   `--dry-run`. Each copy it replaces is backed up under the install's
+5. **Your projects.** Each project has its own copies of himmel's hooks and scripts. At its
+   end the update names each project whose copies are older, with the line to run.
+   `bash ~/himmel/scripts/himmel-update.sh --projects` renews all of them that have
+   nothing uncommitted. Each copy it replaces is backed up under the install's
    provenance directory (`provenance-backups/`). Commit the result through a
    branch and PR, as you committed the install
-   ([install.md](install.md#persist-commit-it-before-you-branch)):
+   ([install.md](install.md#persist-commit-it-before-you-branch)). By hand, from the project root:
 
    ```bash
    bash ~/himmel/scripts/adopt.sh --profile core --scope project
@@ -568,6 +572,7 @@ the script directly for that:
 | `-v`, `-vv`, `-vvv`, `--verbose` | Print every step, as the script always did. |
 | `--no-color` | Never colour the output. |
 | `--no-sudo` | Never run `sudo`; print the exact command instead. |
+| `--projects` | Full update only: also renew himmel's copies in each recorded project that has nothing uncommitted. |
 
 Without `-vvv`, a full update and `--check` hide steps that had nothing to do
 (up to date, skipped, unchanged) and print only genuine changes, warnings and
@@ -613,6 +618,15 @@ The update refreshes four services itself, so there is no manual follow-up:
   The updater checks a restarted unit again after three seconds
   (`HIMMEL_CGROUP_CONFIRM_SECS`). A stopped or missing unit, or one installed
   from another checkout, is left alone. `--check` previews the restart.
+- **fast program for the safety checks** (`--only fast_checks`). The checks before a shell command run
+  as scripts, or much faster in one small program. The repository names the checksum of that program for
+  each system; until the first of these checksums is published, this step does nothing. It runs in the
+  main folder of the repository only, not in a linked worktree. If the program in `~/.himmel/phase` is
+  another one or missing, the updater downloads the
+  named one from Himmel's releases on GitHub and places it only if its checksum fits. If that fails, or
+  there is none for your system, the scripts go on answering: slower, never less strict. `--check` previews it.
+  After `bash scripts/himmel/phase-program.sh off` it stays off until you switch it on again. An update
+  that is placing the program at that very moment ends the step and takes the program away again.
 - **telegram bridge** (`--only telegram`, Linux with systemd only; on a Mac run
   `himmelctl bridge disable` and then `himmelctl bridge enable` after the bridge
   changes). When the pull changed
@@ -959,7 +973,7 @@ unconditional rather than drift-driven:
 `config_ui`, `statechart`, `qmd_fork`, `luna_template`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `cgroup_watch`,
-`telegram`, `afk_helper`, `agy_profiles`, `harness_links`, `tmp_reap`) without
+`fast_checks`, `telegram`, `afk_helper`, `agy_profiles`, `harness_links`, `tmp_reap`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs near the end
 of a full update, and skips with one line when T3 is not installed. A profile with a

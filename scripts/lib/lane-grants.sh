@@ -480,7 +480,7 @@ lane_deny_guidance() {
     if [ "$lane" = antigravity ]; then
         echo "    The antigravity lane has no grant for this command shape in this checkout."
         echo "    Commit locally and report the branch/blocker to your chief or the operator"
-        echo "    (operator grants live in lane_grants.antigravity in ~/.himmel/config.json; env *_OK vars are stripped on Antigravity)."
+        echo "    (operator grants live in lane_grants.antigravity in ~/.himmel/config.json)."
     else
         echo "    This lane has no grant for this command shape in this checkout."
         echo "    Commit locally and report the branch/blocker to your chief or the operator"

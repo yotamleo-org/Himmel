@@ -12,7 +12,7 @@
 {"id":"h014","query":"what happens the first time I edit a file on main","lex":"block-edit-on-main surprise","collections":["himmel"],"expect":["himmel/docs/daily-loop.md","himmel/docs/internals/enforcement.md"]}
 {"id":"h015","query":"when are Platforms tested and Security reviewed trailers required on a commit","lex":"attestation trailers Platforms tested","collections":["himmel"],"expect":["himmel/docs/daily-loop.md","himmel/docs/security-review.md"]}
 {"id":"h016","query":"first steps for a brand new user, installing and making a first change","lex":"getting started first loop","collections":["himmel"],"expect":["himmel/docs/getting-started.md"]}
-{"id":"h017","query":"what does HIMMEL_INITIATIVE do and how do I switch it off","lex":"HIMMEL_INITIATIVE initiative runbook","collections":["himmel"],"expect":["himmel/docs/getting-started.md","himmel/scripts/hooks/initiative-runbook.md"]}
+{"id":"h017","query":"what does HIMMEL_INITIATIVE do and how do I switch it off","lex":"HIMMEL_INITIATIVE initiative runbook","collections":["himmel"],"expect":["himmel/docs/configuration.md","himmel/scripts/hooks/initiative-runbook.md"]}
 {"id":"h018","query":"which slash commands manage the worktree lifecycle","lex":"slash commands worktree lifecycle","collections":["himmel"],"expect":["himmel/docs/commands-catalog.md"]}
 {"id":"h019","query":"which pre-commit and pre-push gates will a contributor hit","lex":"pre-commit pre-push gates contributing","collections":["himmel"],"expect":["himmel/docs/contributing.md"]}
 {"id":"h020","query":"what problems is this harness meant to prevent","lex":"five failure modes","collections":["himmel"],"expect":["himmel/docs/why-himmel.md"]}

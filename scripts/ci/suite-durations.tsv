@@ -288,7 +288,9 @@ scripts/cr/test-anchor-handoff.sh	1
 scripts/cr/test-artifact-critic.sh	0
 scripts/cr/test-claude-floor-review.sh	16
 scripts/cr/test-clean-main-merge.sh	10
-scripts/cr/test-clear-cr-marker.sh	534
+scripts/cr/test-clear-cr-marker-b.sh	210
+scripts/cr/test-clear-cr-marker-c.sh	221
+scripts/cr/test-clear-cr-marker.sh	195
 scripts/cr/test-cr-guarded-closure.sh	10
 scripts/cr/test-cr-pending-audit.sh	2
 scripts/cr/test-cr-round-metrics.sh	23
@@ -1143,7 +1145,6 @@ scripts/cr/test-critic-first-pass-claude.sh	107
 scripts/cr/test-escape-classes.sh	0
 scripts/cr/test-mark-deferred-escape.sh	0
 scripts/cr/test-standards-cadence.sh	0
-scripts/docs/test-dev-graph.sh	10
 scripts/eval/test-handover-cost.sh	2
 scripts/guardrails/test-himmel-adapters.sh	0
 scripts/guardrails/test-settings-dispatch-allow.sh	0
