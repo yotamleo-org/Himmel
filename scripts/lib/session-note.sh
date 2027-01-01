@@ -1,27 +1,5 @@
 #!/usr/bin/env bash
 # session-note.sh — Pure markdown renderer for end-session-wiki session notes.
-#
-# Source this file, then call render_session_note.
-#
-# render_session_note
-#   Reads ALL context from environment variables (no git, no date, no file I/O).
-#   Emits the rendered Markdown note to stdout.
-#
-# Required env vars:
-#   REPO_NAME           — git repo name (e.g. "himmel")
-#   BRANCH              — current branch (e.g. "feat/luna-backfill")
-#   WORKTREE_ABS        — absolute path to worktree (slash-normalised)
-#   FILES_COUNT         — integer count of files touched
-#   FILES_RAW           — newline-separated list of file paths (may be empty)
-#   NOW_ISO             — ISO 8601 UTC timestamp (e.g. "2026-06-20T08:00:00Z")
-#   DURATION_MINUTES    — integer duration in minutes
-#   SESSION_ID          — session identifier from the SessionEnd payload
-#   SOURCE              — capture source ("live" for hook, "claude-backfill" for backfill)
-#   CRYSTALLIZED        — "true" if an LLM crystallized the note, else "false" (default false)
-#   CRYSTALLIZED_AT     — ISO 8601 timestamp of crystallization, else empty (default empty)
-#   LAST_ASSISTANT      — last assistant turn text (may be empty)
-#   TRANSCRIPT_READABLE — 1 if transcript was readable, 0 otherwise
-#   KEPT_COMMANDS       — filtered command list (may be empty)
 
 render_session_note() {
     local summary="" summary_src="${FINAL_TURN:-}"

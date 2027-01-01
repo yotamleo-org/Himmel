@@ -1,43 +1,5 @@
 #!/usr/bin/env node
-// claude-floor.mjs — the claude-floor review's snapshot + provenance stamp
-// One file, so the signer (claude-floor-review.sh)
-// and the verifier (clear-review-marker.sh floor_provenance_ok) share ONE
-// definition of the signed payload.
-//
-//   snapshot <head> <dest>  materialise every tracked file at <head> from its
-//                           RAW blob (no smudge/clean filter, no eol or
-//                           working-tree-encoding conversion): the reviewer
-//                           reads exactly the bytes the provenance hash covers.
-//                           A symlink becomes an inert file holding its target.
-//   sign <artifact.json> <registry-row.json>
-//                           print the artifact with a `stamp` added: an ed25519
-//                           signature over its provenance fields, made with the
-//                           private key in the key dir. Refuses unless the
-//                           registry row is a completed, is_error=false
-//                           dispatch with the artifact's dispatch + session id.
-//   verify <artifact.json>  exit 0 iff the stamp verifies against the PUBLIC key
-//                           in the key dir; else exit 1 with the reason on stderr.
-//   key-check               exit 0 iff a matching key pair is provisioned (the
-//                           signer checks this BEFORE spending a review).
-//   init-key                OPERATOR, once: create the key dir (0700) with
-//                           signing.key (0600) + signing.pub. Idempotent; never
-//                           overwrites. A missing key fails every other command
-//                           CLOSED and names this command.
-//
-// Key dir: $CR_FLOOR_KEY_DIR, default ~/.himmel/cr-floor-key — outside every
-// worktree, git dir and review snapshot. Tests point it at a temp dir.
-//
-// Trust boundary. The headless reviewer runs with tools Read/Grep/Glob/Write,
-// cwd = the snapshot, no Bash, under --permission-mode acceptEdits. What keeps
-// it out of the key dir is Claude Code's working-directory permission model: a
-// read or write outside cwd needs a grant the non-interactive session is never
-// given. That is NOT OS isolation (the process could open the file), and it is
-// unproven here: no test runs a live headless review. The
-// signer signs only after reading its own claude-headless.sh registry row
-// (completed, is_error=false, a session id), and the payload binds that row's
-// dispatch id and session id. The verifier needs only the public key, so the
-// gate holds no secret: moving the private key to another uid later changes
-// the signer alone.
+// claude-floor.mjs — the claude-floor review's snapshot and provenance stamp, shared by signer and verifier.
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -507,6 +469,18 @@ function bundleImport(file) {
 }
 
 const isCli = (() => { try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href; } catch (_) { return false; } })();
+if (isCli && (process.argv[2] === '-h' || process.argv[2] === '--help')) {
+  process.stdout.write(`claude-floor.mjs: snapshot, sign and verify the headless Claude review.
+Usage: node claude-floor.mjs snapshot <head> <dest> | sign <artifact.json> <registry-row.json> |
+         verify <artifact.json> | key-check | init-key | bundle-export <head> <branch> <ledger> <out> |
+         bundle-verify <file> | bundle-import <file> | bundle-rows-check <ledger> <dir> <head> <branch> |
+         station-import <file> <ledger>
+init-key is for the operator, once; it never overwrites a key. A missing key fails closed.
+Key dir: CR_FLOOR_KEY_DIR, default ~/.himmel/cr-floor-key.
+Exit: 0 ok, 2 usage; any other status is a failure (reason on stderr).
+`);
+  process.exit(2);
+}
 const [cmd, ...args] = process.argv.slice(2);
 if (!isCli) {}
 else if (cmd === "snapshot" && args.length === 2) snapshot(args[0], args[1]);

@@ -6,6 +6,8 @@ set -u
 unset DBUS_SESSION_BUS_ADDRESS PULSE_REPO
 
 repo="$PWD"
+# shellcheck source=../../../lib/portable-time.sh
+. "$repo/scripts/lib/portable-time.sh" || exit 1
 w="$(mktemp -d "${TMPDIR:?}/ev-pulse.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" || { echo "EVIDENCE-CLAIM fails: no scratch home"; exit 1; }
@@ -52,7 +54,7 @@ printf '#!/usr/bin/env bash\n: > "%s"\n' "$w/outside-ran" > "$w/outside.sh"
 ln -s "$w/outside.sh" "$w/healroot/scripts/link-out.sh"
 [ -L "$w/healroot/scripts/link-out.sh" ] && [ -s "$w/healroot/scripts/link-out.sh" ] || { echo "EVIDENCE-CLAIM fails: no out-of-tree heal script fixture"; exit 1; }
 : > "$HOME/st/old.json"
-touch -d '3 days ago' "$HOME/st/old.json"
+portable_touch_ago 4320 "$HOME/st/old.json"
 printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-out.sh\to\n' > "$w/reg.tsv"
 out="$(HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" HIMMEL_STATE_HEALTH_HEAL_ROOT="$w/healroot" HIMMEL_STATE_HEALTH_REGISTRY="$w/reg.tsv" HIMMEL_STATE_HEALTH_DIR="$w/health" bash scripts/himmel-doctor.sh --root "$repo" --only C129 --fix --no-color 2>&1)"
 line="$(printf '%s\n' "$out" | grep -E 'C129 --fix' | head -n 1)"

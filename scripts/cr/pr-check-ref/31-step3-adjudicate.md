@@ -36,10 +36,10 @@ implementation PR after historical RED and correct-control GREEN proof.
    - Cite a row by its id only; never quote its ceiling or trigger. No row text goes into a GitHub reply or review comment, a VERDICT reason, the CR ledger, a PR body or `file-deferred-issues.sh` input.
    - If the header's count exceeds the rows shown (the rtk filter can collapse the block), re-run `rtk proxy bash <himmel_dir>/scripts/ledger/ceiling-lookup.sh --range <captured base sha>...<head>`. A `withheld` header means this session is not Claude: it sees no rows, and that is by design.
 
-   **Persist the verdicts structurally, not in prose.** Write them through `write-verdicts.sh` to the branch-scoped prior-blocking file, `<git-common-dir>/cr-prior-blocking/<branch>`; step 4's cross-check derives the blocking count from them with its exclusion rule, and `scripts/cr/orphan-check.sh` derives the orphan half from the same file. The `<branch>` scope is load-bearing: `<git-common-dir>` is shared by every worktree and concurrent `/pr-check` runs are normal here (`scripts/cr/write-verdicts.sh:5-13`).
+   **Persist the verdicts structurally, not in prose.** Write them through `write-verdicts.sh` to the branch-scoped prior-blocking file, `<git-common-dir>/cr-prior-blocking/<branch>`; step 4's cross-check derives the blocking count from them with its exclusion rule, and `scripts/cr/orphan-check.sh` derives the orphan half from the same file. The `<branch>` scope is load-bearing: `<git-common-dir>` is shared by every worktree and concurrent `/pr-check` runs are normal here.
 
    ```bash
-   # --branch takes step 0's printed `branch=` LITERAL, single-quoted. Author one VERDICT line per candidate in a scratch file with the Write tool: zero lines when 3.0 produced no candidates (never skip the call), and never placeholder lines, only the REAL verdicts. Why --from-file and the Write tool, and the himmel-lane spelling: scripts/cr/write-verdicts.sh:5-34,88-100.
+   # --branch takes step 0's printed `branch=` LITERAL, single-quoted. Author one VERDICT line per candidate in a scratch file with the Write tool: zero lines when 3.0 produced no candidates (never skip the call), and never placeholder lines, only the REAL verdicts. Why --from-file and the Write tool: an inline heredoc or `<` is refused, and a refused write leaves no verdicts, which reads as 0 blockers.
    bash "<himmel_dir>/scripts/cr/write-verdicts.sh" prior-blocking --branch '<branch>' --from-file <scratch-path>
    ```
 

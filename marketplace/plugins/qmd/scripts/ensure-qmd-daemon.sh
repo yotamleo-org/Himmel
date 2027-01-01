@@ -86,40 +86,255 @@ unit_env_lines() {
   esac
 }
 
-install_boot_unit() {
-  local self unit env_lines desc
-  self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/ensure-qmd-daemon.sh" || return 1  # t13b-ok: this script's own path, starts nothing
-  unit="$QMD_UNIT_DIR/$boot_unit"
-  env_lines="$(unit_env_lines)" || return 1
+off_flag_line() {
+  local f="${QMD_DAEMON_OFF_FLAG:-}"
+  [ -n "$f" ] && [ "$f" != "$HOME/.himmel/state/qmd-daemon.off" ] || return 0
+  case "$f" in
+    /*) unit_env_line QMD_DAEMON_OFF_FLAG "$f" ;;
+    *) echo "ensure-qmd-daemon: QMD_DAEMON_OFF_FLAG must be an absolute path to go into the boot unit" >&2; return 1 ;;  # t13b-ok: message text only, starts nothing
+  esac
+}
+
+write_boot_unit() {
+  local unit="$1" exec_line="$2" env_lines="$3" stem="${1##*/}" index desc
+  stem="${stem%.service}"
+  index="${stem#qmd-daemon}"; index="${index#-}"
   desc="Himmel qmd search server (starts before the chief and workers)"
-  [ "$QMD_INDEX_NAME" = index ] || desc="Himmel qmd search server, $QMD_INDEX_NAME index"
-  mkdir -p "$QMD_UNIT_DIR" || return 1
+  [ -z "$index" ] || desc="Himmel qmd search server, $index index"
   {
     printf '[Unit]\n'
     printf 'Description=%s\n' "$desc"
-    [ "$QMD_INDEX_NAME" != index ] || printf 'Before=%s\n' "$boot_before"
+    [ -n "$index" ] || printf 'Before=%s\n' "$boot_before"
+    printf 'ConditionEnvironment=!QMD_DAEMON_DISABLED=1\n'  # t13b-ok: writes a unit line, starts nothing
+    printf 'StartLimitIntervalSec=300\n'
+    printf 'StartLimitBurst=5\n'
     printf '\n[Service]\n'
-    printf 'Type=oneshot\n'
-    printf 'RemainAfterExit=yes\n'
+    printf 'Type=forking\n'
+    printf 'PIDFile=%%t/%s.pid\n' "$stem"
+    printf 'Restart=on-failure\n'
+    printf 'RestartSec=5\n'
     printf 'TimeoutStartSec=120\n'
+    printf 'Environment=QMD_UNIT_PIDFILE=%%t/%s.pid\n' "$stem"
     printf 'Environment=PATH=%%h/.bun/bin:/usr/local/bin:/usr/bin:/bin\n'
     [ -z "$env_lines" ] || printf '%s\n' "$env_lines"
-    printf 'ExecStart=/usr/bin/env bash "%s"\n' "${self//%/%%}"
+    printf '%s\n' "ExecCondition=/bin/sh -c 'test ! -e \"\$\${QMD_DAEMON_OFF_FLAG:-\$\$HOME/.himmel/state/qmd-daemon.off}\"'"  # t13b-ok: writes a unit line, starts nothing
+    printf '%s\n' "$exec_line"
     printf '\n[Install]\n'
     printf 'WantedBy=default.target\n'
-  } > "$unit.tmp" || { echo "ensure-qmd-daemon: cannot write $unit" >&2; return 1; }  # t13b-ok: message text only, starts nothing
-  mv "$unit.tmp" "$unit" || { echo "ensure-qmd-daemon: cannot write $unit" >&2; return 1; }  # t13b-ok: message text only, starts nothing
+  } > "$unit.$$.tmp" && mv "$unit.$$.tmp" "$unit" && return 0
+  echo "ensure-qmd-daemon: cannot write $unit" >&2  # t13b-ok: message text only, starts nothing
+  return 1
+}
+
+install_boot_unit() {
+  local self unit env_lines off_line
+  self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/ensure-qmd-daemon.sh" || return 1  # t13b-ok: this script's own path, starts nothing
+  unit="$QMD_UNIT_DIR/$boot_unit"
+  env_lines="$(unit_env_lines)" || return 1
+  off_line="$(off_flag_line)" || return 1
+  [ -z "$off_line" ] || env_lines="${env_lines:+$env_lines
+}$off_line"
+  mkdir -p "$QMD_UNIT_DIR" || return 1
+  write_boot_unit "$unit" "ExecStart=/usr/bin/env bash \"${self//%/%%}\"" "$env_lines" || return 1
   "$QMD_SYSTEMCTL" --user daemon-reload || { echo "ensure-qmd-daemon: systemctl --user daemon-reload failed" >&2; return 1; }  # t13b-ok: reloads unit files, starts nothing
   "$QMD_SYSTEMCTL" --user enable "$boot_unit" || { echo "ensure-qmd-daemon: systemctl --user enable $boot_unit failed" >&2; return 1; }  # t13b-ok: enables the boot unit this mode exists to install
+  ! unit_loaded "$boot_unit" || hand_over "$boot_unit" || return 1
   echo "ensure-qmd-daemon: installed and enabled $unit (runs $self at login$([ "$QMD_INDEX_NAME" = index ] && echo ", before $boot_before")); re-run after the plugin path changes"  # t13b-ok: message text only, starts nothing
 }
 
 boot_show() { "$QMD_SYSTEMCTL" --user show -p "$1" --value "$2" 2>/dev/null; }
+
+unit_loaded() {
+  local dir file
+  dir="$(cd -- "$QMD_UNIT_DIR" 2>/dev/null && pwd)" || return 1
+  file="${dir/#\/\///}/$1"
+  [ -f "$file" ] && [ "$(boot_show FragmentPath "$1")" = "$file" ]
+}
+
+server_port() {
+  local index=index port="$shared_port" http=0 command="" program
+  program="${1##*/}"
+  case "${program%.exe}" in
+    qmd) shift ;;
+    bun|node) case "${2##*/}" in qmd|qmd.js) shift 2 ;; *) return 1 ;; esac ;;
+    *) return 1 ;;
+  esac
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --index|--port|--host)
+        [ "$#" -ge 2 ] || return 1
+        case "$1" in --index) index="$2" ;; --port) port="$2" ;; esac
+        shift ;;
+      --index=*) index="${1#*=}" ;;
+      --port=*) port="${1#*=}" ;;
+      --host=*) ;;
+      --http) http=1 ;;
+      mcp) [ -z "$command" ] || return 1; command=mcp ;;
+      *) return 1 ;;
+    esac
+    shift
+  done
+  [ "$command$http" = mcp1 ] && [ "$index" = "$QMD_INDEX_NAME" ] && echo "$port"
+}
+
+server_pid() {
+  { set +x; } 2>/dev/null
+  local dir word
+  local -a argv
+  for dir in "${QMD_PROC:-/proc}"/[0-9]*; do
+    [ -O "$dir" ] || continue
+    argv=()
+    while IFS= read -r -d '' word; do argv+=("$word"); done 2>/dev/null < "$dir/cmdline"
+    [ "${#argv[@]}" -gt 1 ] && [ "$(server_port "${argv[@]}")" = "$1" ] || continue
+    echo "${dir##*/}"
+    return 0
+  done
+  return 1
+}
+
+serves_from_unit() {
+  local main host="${3#*://}"
+  case "$("$QMD_CURL" -g -s -m 2 "${3%%://*}://${host%%/*}/health" 2>/dev/null)" in *'"status":"ok"'*) ;; *) return 1 ;; esac
+  main="$(boot_show MainPID "$1")"
+  [ "$(boot_show ActiveState "$1")" = active ] && [ -n "$main" ] && [ "$(server_pid "$2")" = "$main" ]
+}
+
+wait_serving() {
+  local tries
+  case "${QMD_WAIT_TRIES:-}" in ''|*[!0-9]*) tries=10 ;; *) tries=$((10#$QMD_WAIT_TRIES)) ;; esac
+  while :; do
+    serves_from_unit "$1" "$2" "$3" && return 0
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || return 1
+    sleep 1
+  done
+}
+
+unit_url() {
+  boot_show Environment "$1" | LC_ALL=C awk '
+    { s = s (NR > 1 ? "\n" : "") $0 }
+    END {
+      n = length(s)
+      for (i = 1; i <= n + 1; i++) {
+        c = substr(s, i, 1)
+        if (c == "\\") { i++; w = w substr(s, i, 1) }
+        else if (q != "") { if (c == q) q = ""; else w = w c }
+        else if (c == "" || c == " ") {
+          if (index(w, "QMD_MCP_URL=") == 1) { print substr(w, 13); exit }
+          w = ""
+        }
+        else if (c == "\"" || c == "\047") { if (c == "\047") sub(/[$]$/, "", w); q = c }
+        else w = w c
+      }
+    }'
+}
+
+hand_over() {
+  local unit="$1" stem="${1%.service}" port="$shared_port" url pid main tasks QMD_INDEX_NAME=index
+  if ! unit_loaded "$unit"; then
+    echo "ensure-qmd-daemon: systemd does not use $QMD_UNIT_DIR/$unit; no server was moved" >&2  # t13b-ok: message text only, starts nothing
+    return 1
+  fi
+  url="$(unit_url "$unit")"
+  if [ "$stem" != qmd-daemon ]; then
+    QMD_INDEX_NAME="${stem#qmd-daemon-}"
+    port="$(url_port "$url")" || { echo "ensure-qmd-daemon: $unit names no usable QMD_MCP_URL; no server was moved" >&2; return 1; }  # t13b-ok: message text only, starts nothing
+  fi
+  url="${url:-http://localhost:$shared_port/mcp}"
+  pid="$(server_pid "$port")"
+  main="$(boot_show MainPID "$unit")"
+  case "$main" in ''|0|*[!0-9]*) main="" ;; esac
+  if [ -n "$main" ] && [ "${pid:-$main}" = "$main" ]; then
+    wait_serving "$unit" "$port" "$url" && return 0
+    pid="$main"
+  fi
+  tasks="$(boot_show TasksCurrent "$unit")"
+  case "$tasks" in ''|0|*[!0-9]*) tasks="" ;; esac
+  if [ -z "$pid$tasks" ]; then
+    [ "$(boot_show SubState "$unit")" != exited ] || "$QMD_SYSTEMCTL" --user stop "$unit"  # t13b-ok: clears the stale active state of a unit with no process, starts nothing
+    return
+  fi
+  "$QMD_SYSTEMCTL" --user restart "$unit" && wait_serving "$unit" "$port" "$url" && return 0  # t13b-ok: moves the one running qmd server of this index into its unit
+  pid="$(server_pid "$port")"
+  echo "ensure-qmd-daemon: $unit does not serve its index after the restart${pid:+, the server is PID $pid}. Look: journalctl --user -u $unit, then run this again" >&2  # t13b-ok: message text only, starts nothing
+  return 1
+}
+
+read_older_unit() {
+  local unit="$1" index="${1##*/}" f one before="Before=$boot_before"$'\n' desc="(starts before the chief and workers)"
+  index="${index%.service}"; index="${index#qmd-daemon}"; index="${index#-}"
+  [ -z "$index" ] || { before=""; desc=", $index index"; }
+  exec_line="$(grep -m1 '^ExecStart=' "$unit")"
+  env_lines=""
+  for f in QMD_INDEX_NAME QMD_MCP_URL QMD_HTTP_TOKEN_FILE QMD_HTTP_AUTH_FILE QMD_WAIT_TRIES; do
+    one="$(grep -m1 "^Environment=\"$f=..*\"\$" "$unit")" && env_lines="$env_lines$one"$'\n'
+  done
+  case "$index:$env_lines" in
+    :*QMD_INDEX_NAME=*) return 1 ;;
+    :*|"$index:Environment=\"QMD_INDEX_NAME=$index\""$'\n''Environment="QMD_MCP_URL='*) ;;
+    *) return 1 ;;
+  esac
+  grep -qE '^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$' <<< "$exec_line" || return 1
+  [ -n "$index" ] || desc=" $desc"
+  printf '[Unit]\nDescription=Himmel qmd search server%s\n%s\n[Service]\nType=oneshot\nRemainAfterExit=yes\nTimeoutStartSec=120\n%s\n%s%s\n\n[Install]\nWantedBy=default.target\n' \
+    "$desc" "$before" 'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$env_lines" "$exec_line" | cmp -s - "$unit"
+}
+
+upgrade_boot_unit() {
+  local unit="$1" exec_line runs env_lines off_line=""
+  if [ -L "$unit" ] || ! read_older_unit "$unit"; then
+    echo "ensure-qmd-daemon: $unit is an older form with edits of its own; left alone. Replace it: --install-boot-unit" >&2  # t13b-ok: message text only, starts nothing
+    return 1
+  fi
+  env_lines="${env_lines%$'\n'}"
+  runs="${exec_line#*\"}"; runs="${runs%\"}"; runs="${runs//%%/%}"
+  if ! grep -q 'QMD_UNIT_PIDFILE' "$runs" 2>/dev/null; then
+    echo "ensure-qmd-daemon: $unit ran $runs, which is missing or too old; it now runs $self" >&2  # t13b-ok: message text only, starts nothing
+    exec_line="ExecStart=/usr/bin/env bash \"${self//%/%%}\""
+  fi
+  [ -n "$manager_env" ] || off_line="$(off_flag_line)" || return 1
+  [ -z "$off_line" ] || env_lines="${env_lines:+$env_lines
+}$off_line"
+  backup="$(mktemp "$unit.older.XXXXXX")" && cp -p "$unit" "$backup" && write_boot_unit "$unit" "$exec_line" "$env_lines"
+}
+
+upgrade_boot_units() {
+  local unit rc=0 self manager_env backup i
+  local -a units=() upgraded=() backups=()
+  self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/ensure-qmd-daemon.sh" || return 1  # t13b-ok: this script's own path, starts nothing
+  manager_env="$("$QMD_SYSTEMCTL" --user show-environment 2>/dev/null | sed -n '/^QMD_DAEMON_OFF_FLAG=/p'; exit "${PIPESTATUS[0]}")" || { echo "ensure-qmd-daemon: the systemd user manager does not answer; no unit was changed" >&2; return 1; }  # t13b-ok: message text only, starts nothing
+  for unit in "$QMD_UNIT_DIR"/qmd-daemon.service "$QMD_UNIT_DIR"/qmd-daemon-*.service; do
+    if grep -qsx 'RemainAfterExit=yes' "$unit"; then
+      unit_loaded "${unit##*/}" || { echo "ensure-qmd-daemon: systemd does not use $unit; left alone" >&2; rc=1; continue; }  # t13b-ok: message text only, starts nothing
+      upgrade_boot_unit "$unit" || { rc=1; continue; }
+      upgraded+=("$unit"); backups+=("$backup")
+    fi
+    ! grep -qs '^Environment=QMD_UNIT_PIDFILE=' "$unit" || units+=("$unit")
+  done
+  [ "${#units[@]}" -gt 0 ] || return "$rc"
+  if ! "$QMD_SYSTEMCTL" --user daemon-reload; then  # t13b-ok: reloads unit files, starts nothing
+    for ((i = 0; i < ${#upgraded[@]}; i++)); do mv "${backups[i]}" "${upgraded[i]}"; done
+    echo "ensure-qmd-daemon: systemctl --user daemon-reload failed; the older units were put back, run this again" >&2  # t13b-ok: message text only, starts nothing
+    return 1
+  fi
+  for ((i = 0; i < ${#upgraded[@]}; i++)); do
+    echo "ensure-qmd-daemon: upgraded ${upgraded[i]}: systemd now restarts the qmd server when it dies. The older file is ${backups[i]}"  # t13b-ok: message text only, starts nothing
+  done
+  for unit in "${units[@]}"; do hand_over "${unit##*/}" || rc=1; done
+  return "$rc"
+}
+
 boot_mono() {
   local t
   t="$(boot_show "$2" "$1")" || return 1
   case "$t" in ''|*[!0-9]*) return 1 ;; esac
   echo "$((10#$t))"
+}
+
+first_journaled() {
+  "${QMD_JOURNALCTL:-journalctl}" --user -b -q -o export --user-unit="$1" \
+    MESSAGE_ID=7d4958e842da4a758f6c1cdc7b36dcc5 MESSAGE_ID=39f53479d3a045ac8e11786248231fbf 2>/dev/null |
+    awk -F= -v want="$2" '$1 == "__MONOTONIC_TIMESTAMP" { t = $2 } $1 == "MESSAGE_ID" && (want == "" || $2 == want) { print t; exit }'
 }
 
 boot_order_check() {
@@ -139,24 +354,34 @@ boot_order_check() {
     echo "boot-order: $boot_before did not start this boot (nothing to order against); $boot_unit started at ${q}us since boot"
     return 0
   fi
+  q="$(first_journaled "$boot_unit" 39f53479d3a045ac8e11786248231fbf)"
+  c="$(first_journaled "$boot_before" "")"
+  if [ -z "$q" ] || [ -z "$c" ]; then
+    echo "boot-order: the journal of this boot does not hold the first starts of $boot_unit and $boot_before; cannot tell the order"
+    return 1
+  fi
   if [ "$q" -le "$c" ]; then
-    echo "boot-order: $boot_unit started before $boot_before (${q}us < ${c}us since boot)"
+    echo "boot-order: $boot_unit started before $boot_before (${q}us < ${c}us since boot, first starts in the journal)"
     return 0
   fi
-  echo "boot-order: $boot_unit started AFTER $boot_before (${q}us > ${c}us since boot)"
+  echo "boot-order: $boot_unit started AFTER $boot_before (${q}us > ${c}us since boot, first starts in the journal)"
   return 1
 }
 
 case "${1:-}" in
   --install-boot-unit) install_boot_unit; exit $? ;;
+  --upgrade-boot-units) upgrade_boot_units; exit $? ;;
   --boot-order-check) boot_order_check; exit $? ;;
 esac
 
 QMD_DAEMON_OFF_FLAG="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"
+unit_pidfile="${QMD_UNIT_PIDFILE:-}"
+nothing_started_rc=0
+[ -z "$unit_pidfile" ] || nothing_started_rc=1
 if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$QMD_DAEMON_OFF_FLAG" ]; then
   echo "ensure-qmd-daemon: INFO - qmd is OFF by operator choice; not launching. Turn it back on: bash \"$(dirname -- "${BASH_SOURCE[0]}")/qmd-daemon-switch.sh\" on (or remove $QMD_DAEMON_OFF_FLAG / unset QMD_DAEMON_DISABLED)"
   [ "${1:-}" = "--recycle-if-stale" ] && exit 10  # t13b-ok: exit code only, starts nothing
-  exit 0
+  exit "$nothing_started_rc"
 fi
 
 PROBE_TIMEOUT=2
@@ -498,8 +723,19 @@ if [ "${1:-}" = "--recycle-if-stale" ]; then
   exit $?
 fi
 
+if [ -n "$unit_pidfile" ] && pid="$(server_pid "${url_port_n:-$shared_port}")"; then
+  echo "ensure-qmd-daemon: taking over from the qmd server PID $pid that runs outside $boot_unit" >&2  # t13b-ok: message text only, starts nothing
+  kill -TERM "$pid" 2>/dev/null
+  w=0
+  while [ "$w" -lt 30 ] && kill -0 "$pid" 2>/dev/null; do w=$((w + 1)); sleep 1; done
+fi
+
 body="$(probe_body)"
 if { [ -n "$body" ] && is_qmd_shaped "$body"; } || alive_auth_required; then
+  if [ -n "$unit_pidfile" ]; then
+    echo "ensure-qmd-daemon: ERROR - a qmd server outside $boot_unit still answers on $QMD_MCP_URL; stop it, then start the unit again." >&2  # t13b-ok: message text only, starts nothing
+    exit 1
+  fi
   if ! index_serves; then
     echo "ensure-qmd-daemon: ERROR - $QMD_MCP_URL answers, but it is not the '$QMD_INDEX_NAME' index's server (no live $pidfile naming --index $QMD_INDEX_NAME); set QMD_MCP_URL to that index's own port." >&2 # t13b-ok: message text only, starts nothing
     exit 1
@@ -511,6 +747,22 @@ if [ -n "$body" ]; then
   echo "ensure-qmd-daemon: ERROR - a process is listening on $QMD_MCP_URL but it is NOT qmd" >&2
   echo "  (the MCP initialize reply has no qmd serverInfo). Port 8181 is taken by another service." >&2
   echo "  Free the port or stop that service, then start a fresh session." >&2
+  exit 1
+fi
+
+supervised_by=""
+[ -n "$unit_pidfile" ] || ! unit_loaded "$boot_unit" || supervised_by="$(boot_show PIDFile "$boot_unit")"
+if [ "${supervised_by##*/}" = "${boot_unit%.service}.pid" ]; then
+  verb=start
+  [ "$(boot_show SubState "$boot_unit")" != exited ] || verb=restart
+  "$QMD_SYSTEMCTL" --user "$verb" "$boot_unit" >&2  # t13b-ok: the supervised start of the one qmd server, a no-op while it runs
+  i=0
+  while [ "$i" -lt "$WAIT_TRIES" ]; do
+    { answers_mcp || alive_auth_required; } && index_serves && exit 0
+    i=$((i + 1))
+    [ "$i" -ge "$WAIT_TRIES" ] || sleep 1
+  done
+  echo "ensure-qmd-daemon: ERROR - $boot_unit does not serve $QMD_MCP_URL. Look: journalctl --user -u $boot_unit" >&2  # t13b-ok: message text only, starts nothing
   exit 1
 fi
 
@@ -590,10 +842,10 @@ if ! mkdir "$swap_lock" 2>/dev/null; then
     case "$swap_role" in
       ensure)
         swap_holder="$(cat "$swap_lock/index" 2>/dev/null)"
-        [ "${swap_holder:-index}" != "$QMD_INDEX_NAME" ] || exit 0
+        [ "${swap_holder:-index}" != "$QMD_INDEX_NAME" ] || exit "$nothing_started_rc"
         swap_max="$swap_wait"
         swap_step=1 ;;
-      off) exit 0 ;;
+      off) exit "$nothing_started_rc" ;;
       swap) break ;;
     esac
     if swap_lock_stale "$swap_lock"; then swap_lock_reclaim; fi
@@ -655,7 +907,7 @@ start_rc=0
 start_marker="$qmd_state_dir/starting$idx_sfx"
 if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$QMD_DAEMON_OFF_FLAG" ]; then
   echo "ensure-qmd-daemon: INFO - qmd was turned OFF while this start was in progress; not launching."
-  exit 0
+  exit "$nothing_started_rc"
 fi
 idx_flag=""
 [ "$QMD_INDEX_NAME" = index ] || idx_flag="$QMD_INDEX_NAME"
@@ -678,7 +930,9 @@ while [ "$i" -lt "$WAIT_TRIES" ]; do
   body="$(probe_body)"
   if { { [ -n "$body" ] && is_qmd_shaped "$body"; } || alive_auth_required; } && index_serves; then
     rm -f "$start_marker"
-    exit 0
+    [ -n "$unit_pidfile" ] || exit 0
+    head -n1 "$pidfile" > "$unit_pidfile"
+    exit $?
   fi
   i=$((i + 1))
   if [ "$i" -lt "$WAIT_TRIES" ]; then

@@ -16,7 +16,7 @@ export const BUILT: Record<Slice, () => boolean> = {
   B: () => source("scripts/telegram/live-chief.ts") !== "",
   C: () => source("scripts/telegram/telegram-api.ts").includes("setMessageReaction"),
   D: () => /chief-route[^\n]*\back\b|\back\|/.test(source("scripts/hooks/stop-chief-telegram-reply.sh")),
-  E: () => source("scripts/handover/chief-kit/ask-mirror.sh").includes("live-chief"),
+  E: () => source("scripts/handover/ask-mirror.sh").includes("live-chief"),
   F: () => source("scripts/lib/merge-block-alert.sh").includes("chief_alert_t3"),
   G: () => !source("scripts/telegram/chief-route.ts").includes("t3-register <name>"),
   none: () => false,
@@ -231,7 +231,7 @@ export const ROWS: Row[] = [
     const at = w.tg.calls.length;
     const payload = JSON.stringify({ session_id: "e2e", transcript_path: "", last_assistant_message: "Needs you: e2e-2.3 pick one of two" });
     const mirror = async (thread: string) => {
-      const { rc, err } = await w.run(["bash", join(REPO, "scripts", "handover", "chief-kit", "ask-mirror.sh")], { T3CODE_THREAD_ID: thread }, payload);
+      const { rc, err } = await w.run(["bash", join(REPO, "scripts", "handover", "ask-mirror.sh")], { T3CODE_THREAD_ID: thread }, payload);
       if (rc !== 0) throw new Error(`ask mirror exit ${rc}: ${err.slice(0, 120)}`);
     };
     await mirror(OLD_THREAD);

@@ -394,7 +394,7 @@ op_close_wrapped() {
             return 23
         fi
     fi
-    closer="${BREAK_GLASS_CLOSE_CMD:-bash $PRIMARY/scripts/handover/chief-kit/close-wrapped-worker.sh}"
+    closer="${BREAK_GLASS_CLOSE_CMD:-bash $PRIMARY/scripts/handover/close-wrapped-worker.sh}"
     while IFS= read -r doc; do
         [ -n "$doc" ] || continue
         # shellcheck disable=SC2086 # the seam is a command line by design

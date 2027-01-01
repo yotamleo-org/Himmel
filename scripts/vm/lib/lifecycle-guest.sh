@@ -106,20 +106,25 @@ lc_dirty() {
 }
 lc_uptime_ms() {
     local up
-    read -r up _ </proc/uptime
+    if ! { read -r up _ </proc/uptime; } 2>/dev/null; then
+        echo "update: Linux guest uptime is unavailable" >&2
+        return 2
+    fi
     echo $((10#${up/./} * 10))
 }
 lc_update() {
-    local n="$1" src="$2" work="$3" hard="$4" ul marker t0 ms rc fresh hb ha
+    local n="$1" src="$2" work="$3" hard="$4" ul marker t0 t1 ms rc fresh hb ha
     [ -f "$src/scripts/himmel-update.sh" ] || { echo "update: no $src/scripts/himmel-update.sh" >&2; return 2; }
     mkdir -p "$work" || return 2
     ul="$HOME/.himmel/logs"; ul="$ul/himmel-update-latest.log"
     marker="$work/marker-$n"
     hb=$(git -C "$src" rev-parse HEAD 2>/dev/null)
     echo "LC-DIRTY $(lc_dirty "$src")"
-    touch "$marker"; t0=$(lc_uptime_ms)
+    touch "$marker"
+    t0=$(lc_uptime_ms) || return 2
     ( cd "$src" && lc_env timeout -s KILL "$hard" bash scripts/himmel-update.sh ) </dev/null >"$work/update-$n.console" 2>&1; rc=$?
-    ms=$(( $(lc_uptime_ms) - t0 + 10 ))
+    t1=$(lc_uptime_ms) || return 2
+    ms=$(( t1 - t0 + 10 ))
     if [ "$rc" -eq 137 ] && [ "$ms" -ge $((hard * 1000)) ]; then rc=124; fi
     echo "LC-RC $rc"
     echo "LC-ELAPSED $(( (ms + 999) / 1000 ))"

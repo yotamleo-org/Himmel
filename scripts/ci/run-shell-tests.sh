@@ -283,8 +283,6 @@ _suite_timeout_for() {
         printf '3400'; return 0 ;;
       scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings.sh)
         printf '3600'; return 0 ;;
-      scripts/hooks/test-block-write-into-main-checkout-evaldata.sh|*/scripts/hooks/test-block-write-into-main-checkout-evaldata.sh)
-        printf '3600'; return 0 ;;
     esac
     printf '%s' $(( $(_suite_timeout_for "$1" linux) * darwin_cap_mult ))
     return 0
@@ -346,8 +344,6 @@ _suite_timeout_for() {
     scripts/handover/test-auto-commit.sh|*/scripts/handover/test-auto-commit.sh)
       printf '1250' ;;
     scripts/himmelctl/test/test-wizard-probes.sh|*/scripts/himmelctl/test/test-wizard-probes.sh)
-      printf '1200' ;;
-    scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
       printf '900' ;;
@@ -3216,7 +3212,9 @@ _suite_account() {
     printf '\nran no case\n' >> "$log"
   fi
   ran=$((ran + 1))
-  suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
+  _told_rc=$rc
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then _told_rc=$first_rc; fi
+  suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$_told_rc" "$dur"
   _quar=0
   if [ "$rc" -ne 0 ] && [ "$cases" != none ] && _suite_quarantined "$suite_key"; then
     _quar=1
@@ -3242,7 +3240,7 @@ ${suite_key#"$manifest_root"/}
       esac
     fi
   fi
-  _mf_rc=$rc
+  _mf_rc=$_told_rc
   [ "$_cap_alert" -eq 0 ] || _mf_rc=0
   manifest_add "ran $_mf_rc ${mf_rel:-}"
 
@@ -3276,6 +3274,8 @@ ${suite_key#"$manifest_root"/}
   elif [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     flake=$((flake + 1))
     flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, passed on retry)
+"
+    failed_suites="${failed_suites}  ${suite} (FLAKE: first run rc=${first_rc}, passed on retry)
 "
     printf '[FLAKE] %s (first run rc=%s, passed on retry, %ss)\n' "$suite" "$first_rc" "$dur"
     grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$first_log" 2>/dev/null | head -n 10 | sed 's/^[[:space:]]*/    first attempt: /'
@@ -3343,7 +3343,7 @@ ${suite_key#"$manifest_root"/}
   fi
   rm -f "$log"
   [ -z "$first_log" ] || rm -f "$first_log" "$first_log.rc" "$first_log.survivors"
-  [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
+  [ "$_told_rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
 }
 
 # shellcheck disable=SC2317,SC2329  # invoked from the lane's TERM trap
@@ -3696,7 +3696,7 @@ fi
 printf ' PASS: %s\n SKIP: %s\n FAIL: %s\n' "$pass" "$skip" "$fail"
 printf ' skipped=%s (suites counted in PASS that printed a SKIP line)\n' "$skipped_ran"
 if [ "$flake" -gt 0 ]; then
-  printf ' FLAKE: %s (failed once, passed on the single retry; not counted in PASS or FAIL)\n' "$flake"
+  printf ' FLAKE: %s (failed once, passed on the single retry; red unless quarantined)\n' "$flake"
   printf 'Flaked suites (ledger: %s):\n%s' "${SUITE_FLAKE_LEDGER:-none}" "$flaked_suites"
 fi
 if [ "$quarantined" -gt 0 ]; then
@@ -3738,7 +3738,7 @@ if [ -n "$report_pr" ]; then
   summary_block=$(printf '== Summary ==\n head: %s\n %s\n scope: %s\n PASS: %s\n SKIP: %s\n FAIL: %s\n skipped=%s (suites counted in PASS that printed a SKIP line)' "$REPORT_HEAD" "$scanning_line" "$scan" "$pass" "$skip" "$fail" "$skipped_ran")
   if [ "$flake" -gt 0 ]; then
     summary_block="${summary_block}
-$(printf ' FLAKE: %s (failed once, passed on the single retry; not counted in PASS or FAIL)' "$flake")"
+$(printf ' FLAKE: %s (failed once, passed on the single retry; red unless quarantined)' "$flake")"
   fi
   if [ "$timed_out" -gt 0 ]; then
     summary_block="${summary_block}
@@ -3808,13 +3808,14 @@ if [ "$SUITE_ROTATE" != "0" ]; then
   fi
 fi
 
-if [ "$fail" -gt 0 ]; then
+if [ "$fail" -gt 0 ] || [ "$flake" -gt 0 ]; then
   _failed_report
   printf 'Disposition order for a red suite:\n'
   printf '  1. CAP EXCEEDED  -> the runner'"'"'s watchdog killed it; re-run that suite alone\n'
   printf '                      (or raise its entry in _suite_timeout_for) before reading it as a bug.\n'
   printf '  2. fails on main too -> pre-existing; not your diff.\n'
   printf '  3. passes on main    -> re-run it ALONE before blaming your diff.\n'
+  printf '  4. FLAKE -> it passes only sometimes: repair the test or what it tests; starting the run again repairs nothing.\n'
   exit 1
 fi
 if [ "$budget_expired" -eq 1 ]; then
@@ -3841,9 +3842,5 @@ if [ "$ran" -eq 0 ]; then
   printf 'ERROR: no suites ran under scan root "%s" (all discovered suites were skipped) — refusing to report green.\n' "$scan" >&2
   exit 1
 fi
-if [ "$flake" -gt 0 ]; then
-  echo "OK: all $ran run suites passed ($flake of them only on a retry — FLAKE, see the ledger) ($skip skipped) skipped=$skipped_ran"
-else
-  echo "OK: all $ran run suites passed ($skip skipped) skipped=$skipped_ran"
-fi
+echo "OK: all $ran run suites passed ($skip skipped) skipped=$skipped_ran"
 exit 0

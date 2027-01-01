@@ -5,8 +5,10 @@
 # not-shown: the ledger writers' rollover, critic text, dependency floors, luna-mcp version and marketplace text (their suites do, https://github.com/yotamleo-org/Himmel)
 set -u
 
-probe="$(mktemp "${TMPDIR:?}/ev-13030.XXXXXX")" || exit 2 # prim-ok: isolated driver scratch in the evidence sandbox
-trap 'rm -f "$probe"' EXIT
+work="$(mktemp -d "${TMPDIR:?}/ev-13030.XXXXXX")" || exit 2 # prim-ok: isolated driver scratch in the evidence sandbox
+trap 'rm -rf "$work"' EXIT
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
+probe="$work/probe.mjs"
 
 cat >"$probe" <<'JS' || exit 2
 import { readFileSync } from 'node:fs';

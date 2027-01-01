@@ -39,7 +39,7 @@ ones change something.
 | `ui` | yes (unless `--read-only`) | The page can write your config by default; `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
 | `migrate-scopes` | `--adopt`, `--remove`, `--undo` (`--dry-run` only prints) | move several projects off a machine-wide install |
 | `cgroup` | see `himmelctl --help` | Linux memory limits for a station |
-| `t3-compact` | `apply`, `vacuum` | Linux: compact the T3 Code database |
+| `t3-compact` | `apply`, `vacuum` | Linux: compact the T3 Code database. `apply` refuses every plan, because the usage store it needs is removed |
 | `--version [--all]` | no | |
 
 Shared flags: `--dry-run` / `-n` prints the plan and changes nothing (for
@@ -203,7 +203,10 @@ report` and check for non-zero rows and a PROVEN collection line.
 guards, policy values, the write holds, merge stops, the CI runner and the
 stop files. Each row has an
 id, a state, since when, the reason, the owner (chief or operator), where it
-lives and the way back. A guard row shows the configured value only.
+lives and the way back. A guard row shows the mode that applies: guards that share
+one stored key show the strictest of their values. A guard that can only enforce is
+always listed as `on`, even if no hook list starts it. A guard with other modes is
+listed only if a started program reads its mode.
 
 `switches off <id> --reason <text>` and `switches on <id>` change only cron jobs
 already in the crontab. Every other row is listed with the operator's own

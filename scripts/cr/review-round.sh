@@ -1,129 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # Branch-scoped /pr-check review state, capped at three full rounds.
-# The first round and a start --full review the whole PR; every later one reviews the
-# increment from the reviewed head R (increment_of) and its class decides the
-# spend: carried, a free class (<branch>.free) or work.
-# After three full rounds the only round left is ONE delta round for a work
-# increment, when R raised a finding, or through the triggers below.
-# A 4th full round and a second delta are refused. Every start writes
-# <branch>.scope, which defer reads.
-# State lives under the repository's shared git common directory, so head
-# commits and merge-forwards do not reset it and linked worktrees agree.
-# A third trigger - a judge NO-GO on the last reviewed head, as
-# chief-kit/write-verdict.sh records it in this repo's verdict scope - buys
-# one more delta round per reviewed head, even after the fix delta was used.
-# Consumed records are kept in <branch>.verdicts; their repeated-class veto
-# runs for every class past the cap.
-# A conflict-resolving merge whose lines are not all inside conflict spans needs
-# a judge GO carrying `delta-scope: merge-resolution` and `delta-from:`, bound
-# like the scope records.
-# Every verdict record read here (NO-GO delta, layer-decision,
-# scope) must carry write-verdict.sh's mac under the GO key; a hand-written or
-# edited record disqualifies its qid. Scope records also bind to this branch's
-# PR/branch, and any NO-GO for the new head blocks the scope round. The key is
-# readable by the same uid, so the ceiling is a same-uid forger;
-# a lint-only record still rests on the judge's word.
-# Once the delta round ran, one more delta round, from the head it
-# reviewed, is admitted without a judge record when that head raised critic
-# findings and every one is recorded fixed there. Consumed once: the .delta pair
-# carries trigger postcap-fixed and a post-cap round never chains into another.
-# A CI-red reviewed head (delta round spent or not) buys ONE bounded delta
-# round with no judge record: the last reviewed head has a COMPLETED check-run with conclusion failure (read through
-# gh api, none still running), the increment since it is at most 40 diff lines, and
-# the PR has not had this unlock before (.cired). Recorded in the ledger.
-# A non-empty --base-sha is verified once at intake against the
-# REMOTE only (gh api: default branch name, then compare <sha>...<default> must
-# be identical or ahead); no local ref names or vouches for it. Offline, no gh
-# or an unreadable answer therefore refuses every --base-sha round (exit 8).
-# A start at the head the last counted round ran on, below the cap, reuses that
-# round.
-# A started round counts unless a give-back rule applies. A round whose panel aborted
-# before it ran is given back (`abort`). A round whose panel exited 0 or 1 is given
-# back by panel-first-pass (`abort --unanswered`) when the round spent a counter step,
-# a non-Claude critic that this run's panel reported failed has an `unavailable` row
-# with a provider-failure reason written during the round, and no critic has an ok or
-# finding row at the head. At most three rounds are given back per outage; the fourth
-# counts. A same-head re-run that writes no fresh `unavailable` row counts. Panel exits
-# 2, 5 and 6 settle as before.
-# A start with --head first writes <branch>.start.bak, a snapshot of every round
-# file before and after it. A round whose panel aborted after start reviewed
-# nothing and spends nothing: `abort` restores the snapshot, so the count, the
-# delta slot, the CI-red unlock and a consumed judge record all come back. A
-# round a dead session left with no panel row is continued by a start at its
-# head, or given back by a start at another head two hours after it began;
-# `settle` keeps such a round counted and drops its snapshot.
-# The snapshot also holds a random attempt id and the ledger's byte length and
-# whole-prefix sha256 at the start. `abort --unanswered` gives a round back only when
-# the --evidence a caller passes (each <slug>:<reason> its own panel printed) has a
-# ledger row at or after that length, and the first <length> bytes still hash the
-# same. Its commit point is one line in <branch>.outage, append-only:
-# "<L> <fp> <attempt id> <round> <head> <head .head went back to, or none>", L and fp
-# being the ledger view it decided on. The restore and the snapshot removal follow,
-# each one rename; while a charged line's snapshot remains, start and settle exit 5,
-# and a re-run by the starter (or after it ended) finishes it without re-deciding.
-# Exit 0 prints "<round> <head .head names, or none>"; 8 refused, nothing written; 5
-# an error before the charge; 9 charged but unfinished, or a round file moved after
-# the charge (re-run, or cr-reset.sh moves the snapshot aside); 1 --head is not .head.
-# `repair-11815 [--apply]` is the chief's one-off give-back of rounds 2 and 3 of the
-# 11815 branch, which ran while codex was down. The rp_* table below was captured
-# read-only on 2026-11-29: each round file's sha256 (or absent), and rp_p, the byte
-# offset just past the branch's newest round-bearing ledger row, with rp_pfp, the
-# sha256 of the ledger's bytes [0, rp_p). It changes state only on that state, on I1
-# (the counter at one) or on I2 (I1 with .head the answered head), with no .outage and no
-# snapshot; before its charge no avail, finding, round-scope, judge-go or attempt row
-# of the branch may start at or after rp_p. --apply writes .round, then .head, then
-# the two .outage lines; I2 with exactly those lines is "already repaired". Exit 0 done
-# or a dry run; 8 refused, naming the first mismatch; 5 a lock or write error.
-# defer also exits 6, writing nothing, when --defer-to or CR_DEFER_TO names the PR's own
-# ticket: a key of that project in the branch name, or the first in the one open PR's title.
-# defer exits 6 when automatic residual filing cannot resolve the parent from
-# the open PR title (or, before round four, the branch's commit subjects) or
-# cannot create a ticket; supply --defer-to to recover
-# against the recorded findings without rerunning the panel. A hardening
-# finding with no recorded fu_why also exits 6 until --fu-why <code> names one
-# of unseen-failure|no-check|vacuous-check|no-recovery|silent-rot.
-# Decisions 746, 762: a polish Suggestion/nit files no ticket. With no
-# --defer-to, defer amends its row verdict=deferred, fu_class=polish with no
-# deferred_to, and the marker still clears; defer makes no tracker call for it. An
-# unresolvable tracker setting exits 6.
-# A Suggestion keeps its ledger class: escape blocks (exit 4) and hardening takes
-# the hardening road on a Jira repo.
-# A finding raised Critical or Important and amended lower is routed by the
-# severity it was raised with, so defer never drops it as polish (exit 4). A
-# hardening finding is filed only with --fu-override <judge verdict id|decision-N>;
-# without one defer exits 6 naming the flag. A pre-existing Important classed polish
-# cannot be dropped: reclassify it or supply --defer-to <plain ticket>.
-# Defer also drops unadjudicated polish Suggestions/nits from ancestor
-# rounds on this branch. It exits 4 if unresolved earlier findings remain
-# without eligible work, and propagates the final clearance result after writing.
-# A Suggestions-only round below the cap closes early on a change that touches
-# no CI trust path. Its polish rows file nothing (see above); an explicit
-# --defer-to attaches pending findings at the requested head to that existing ticket, and a
-# hardening row with an override is filed as ONE
-# batch residual per branch and keeps its key in
-# <branch>.deferred-to, which every later early close reuses, adding its
-# findings to that ticket as a comment (a failed comment exits 6; rerun to
-# retry it); the start of a
-# new loop's first round removes it and cr-reset.sh moves it aside. With no PR
-# title key the batch's parent is the first [KEY-n] in the branch's commit
-# subjects. A .deferred-to that cannot be removed or written exits 5, like
-# every other state-file error; a write failure names the filed key for
-# --defer-to.
-# start runs bounded: an outer holds CR_REVIEW_START_TIMEOUT_SECS (1 to 280, default
-# 240) over a body in its own process group, with its output in temp files. A body that
-# answered, or exited by itself, is never refused. At the bound the outer stops the
-# body's group, releases the counter lock only when its record names the body, and
-# exits 5 with one line naming the last step reached and the processes it was waiting
-# on. It does not give the round back: the files stay as a hand kill leaves them, and
-# the next start settles them. When ps cannot confirm the caller, start does not split
-# and runs unbounded, with one stderr line saying so.
-# start --branch with --head and --base-sha also sizes the PR (added plus deleted lines since the merge-base with --base-sha, test and fixture paths left out) and keeps its round-1 size in <branch>.size0.
-# A later start at 1.5x that size and 100 lines more exits 8 (SCOPE-GROWTH BREAKER), writing only a loop-stop row; a branch with no .size0 is seeded at its current size. start --pr and a start without --base-sha are not sized. A start exits 10 (REPEAT-STOP) when one file or known class was flagged Critical or Important at 3 reviewed heads, lifted per head by judge-go. A start --branch that would run a panel also exits 8, nothing counted, while real-use.py refuses the branch's review note at the head (a `real-use:` line): the builder's to answer, not the chief's.
-# The chief lifts the breaker for one head with chief-kit/grant-round.sh --rebaseline (a signed judge GO), and the next start at that head re-arms .size0.
-# cr-reset.sh moves .size0 aside with the rest of the loop state, and abort restores it from the snapshot.
-# Bash 3.2-safe.
 # Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
+# Exit: 0 ok, 1 no or failed, 2 usage, 3 still open, 4 open findings, 5 lock or state error, 6 residual ticket not written, 8 refused, 9 give-back unfinished, 10 REPEAT-STOP.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
@@ -159,6 +38,38 @@ usage() {
     exit 2
 }
 
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+review-round.sh: branch review-round state of /pr-check, capped at three full rounds.
+Usage:
+  review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]
+  review-round.sh start|check --pr <n> --head <40-hex sha>   (outside PR; check records no round)
+  review-round.sh defer --branch <name> --head <sha> [--defer-to <ticket>] [--fu-why <code>] [--fu-override <id>]
+  review-round.sh promote [--check] --branch <name> --head <sha> [--review-head <sha>]   (--check promotes nothing)
+  review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]
+  review-round.sh judge-go --cross-family --pr <n> --branch <name> --head <sha> --verdict <path>
+  review-round.sh abort --branch <name> --head <sha> | abort --pr <n> --head <40-hex sha>
+  review-round.sh abort --unanswered --branch <name> --head <sha> [--evidence <slug>:<reason>]...
+  review-round.sh settle --branch <name> --head <sha>
+  review-round.sh repair-11815 [--apply]   (one-off; a dry run without --apply)
+  review-round.sh trivial-descendant [--tests-only] <from-sha> <to-sha>
+  review-round.sh clean-merge-forward <from-sha> <to-sha>
+After three full rounds the only round left is ONE delta round over what changed since.
+A 4th full round and a second delta are refused. Three things buy one more delta round:
+- a judge NO-GO on the last reviewed head: one more delta round per reviewed head;
+- the delta round raised critic findings and every one is recorded fixed there (once);
+- A CI-red reviewed head (delta round spent or not) buys ONE bounded delta round, once per PR.
+--defer-to names a ticket other than the PR's own; --fu-why is one of unseen-failure, no-check,
+vacuous-check, no-recovery, silent-rot. defer may file a ticket in the tracker.
+Env: CR_REVIEW_START_TIMEOUT_SECS (1 to 280, default 240) bounds start, unless start says it runs unbounded.
+Exit: trivial-descendant and clean-merge-forward 0 yes, 1 no. start: 8 round refused or
+SCOPE-GROWTH BREAKER, 10 REPEAT-STOP, 5 lock or state error or timeout. defer: 4 open
+earlier findings, 6 no ticket, parent or reason could be settled.
+Any call: 2 usage or a refused anchor hand-off.
+EOF
+  exit 2 ;;
+esac
 rp_branch=fix/himmel-11815-cr-one-node-start-per-document
 rp_h3=746fb2c00b0565a5b1f80a694934e8405e817cd1
 rp_h2=06c1deeef3e298c21cf707b1d3eb64c57c5e7238

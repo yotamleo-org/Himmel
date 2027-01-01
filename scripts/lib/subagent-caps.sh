@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
 # subagent-caps.sh - the subagent caps every claude session himmel launches
-# starts with. Sourced by each launcher; one copy of the values, never one per
-# launcher.
-#
-# On source it sets:
-#   SUBAGENT_CAPS_ENV              the NAME=VALUE pairs, an array, for an
-#                                  `env NAME=VALUE ... claude` launch line: the
-#                                  four caps, then TMPDIR=<a new session dir
-#                                  under the disk temp root> (lib/himmel-tmp.sh)
-#                                  and CLAUDE_CODE_TMPDIR=/tmp, which keeps
-#                                  claude's own scratch where the guards allow
-#                                  it while every child it runs gets the disk
-#                                  TMPDIR. No usable root adds neither pair.
-# Functions:
-#   subagent_caps_export           export every pair into the current shell
-#
+# starts with.
 # Platform guard: any POSIX bash 3.2+ (macOS ships 3.2); no external commands
-# beyond mkdir and mktemp.
 
 SUBAGENT_CAPS_ENV=(
     "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2"
