@@ -444,25 +444,34 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       } catch (e) { fail(e); }
     });
   }), unshare);
-  const readIssues = behind<{ tickets: Facts["jira"] & {}; merged: Merged }>(GITHUB_MS, o.now, async () => {
+  /** What GitHub said about one repository is never shown for another. */
+  function ofRepo<T>(get: () => Promise<Got<T>>, first = false): () => Promise<Got<T>> {
+    let of: string | null | undefined, read: () => Promise<Got<T>>;
+    return () => {
+      const { slug } = settings();
+      if (of !== slug) { of = slug; read = behind(GITHUB_MS, o.now, get, unshare, first); }
+      return read();
+    };
+  }
+  const readIssues = ofRepo<{ tickets: Facts["jira"] & {}; merged: Merged }>(async () => {
     const { env, slug } = settings();
     if (!slug) return { value: null, reason: "this project has no GitHub repository" };
     const got = await readGithubTickets(env, project, slug, o.redact);
     return "absent" in got ? { value: null, reason: got.absent } : { value: got, at: new Date(o.now()).toISOString() };
-  }, unshare, true);
-  const readHub = behind<Facts["github"] & {}>(GITHUB_MS, o.now, async () => {
+  }, true);
+  const readHub = ofRepo<Facts["github"] & {}>(async () => {
     const { env, slug, named } = settings();
     const res = await readGithub(env, slug, named === "github" || named === null);
     const at = new Date(o.now()).toISOString();
     if (!("prs" in res)) return { value: null, reason: res.absent };
     return { value: res.prs, at };
-  }, unshare);
-  const readMainRuns = behind<GhMainCiRun[]>(GITHUB_MS, o.now, async () => {
+  });
+  const readMainRuns = ofRepo<GhMainCiRun[]>(async () => {
     const { env, slug } = settings();
     const res = await readMainCiRuns(env, slug);
     if (!("runs" in res)) return { value: null, state: "absent" };
     return { value: res.runs, state: "ok" };
-  }, unshare);
+  });
   const readOrder = behind<Facts["order"] & {}>(ORDER_MS, o.now, () => new Promise((done) => {
     const { env } = settings();
     execFile("bash", [PRIORITY, "export-json"], { env: env as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
@@ -505,8 +514,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
 
   async function facts(asked?: string, about?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
-    const { env, slug, named, copy } = settings(), from = JSON.stringify([named, copy]);
-    if (from !== ticketsFrom) jira.forget();
+    const { env, slug, named, copy } = settings(), from = JSON.stringify([slug, named, copy]);
+    if (from !== ticketsFrom) for (const source of [jira, github]) source.forget();
     ticketsFrom = from;
     let kind: TrackerKind = named ?? "none", tied: Merged | undefined;
     const [j, g, h, l, mr] = await Promise.all([
