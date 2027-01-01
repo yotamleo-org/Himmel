@@ -117,8 +117,6 @@ scripts/handover/chief-kit/write-verdict.sh	true-after-read	1
 scripts/handover/chief/chief.sh	cmdsub-devnull	12
 scripts/handover/flush.sh	cmdsub-devnull	4
 scripts/handover/flush.sh	true-after-read	1
-scripts/handover/generate-morning-briefing.sh	cmdsub-devnull	14
-scripts/handover/generate-morning-briefing.sh	true-after-read	11
 scripts/handover/hop.sh	cmdsub-devnull	5
 scripts/handover/worker-resume-brief.sh	cmdsub-devnull	7
 scripts/handover/worker-resume-brief.sh	true-after-read	1

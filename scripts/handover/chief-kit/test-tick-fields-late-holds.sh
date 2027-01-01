@@ -536,15 +536,12 @@ contains 'a failed run reports through cadence-alert fail' "$(cat "$sr/alerts")"
 sr_cad disarm >/dev/null 2>&1
 same 'disarm removes the row' "$(sr_n HIMMEL-LedgerDrift)" '0'
 same 'disarm keeps the other cron line' "$(sr_n HIMMEL-Other)" '1'
-printf '#!/usr/bin/env bash\necho gen\n' > "$sr/gen.sh"
-mr_env() { HOME="$sr/home" HANDOVER_DIR="$sr/ho" HIMMEL_CRONTAB_LOCK="$sr/lock" SR_TAB="$sr/tab" SR_SLOW=1 MORNINGREPORT_CRONTAB="$sr/crontab" MORNINGREPORT_RUNNER_DIR="$sr/mr-runner" MORNINGREPORT_GENERATOR="$sr/gen.sh" "$@"; }
-mkdir -p "$sr/ho"
-mr_env bash "$HERE/../morning-report-cadence.sh" arm >/dev/null 2>&1 &
+HOME="$sr/home" HIMMEL_CRONTAB_LOCK="$sr/lock" SR_TAB="$sr/tab" SR_SLOW=1 DOCTORCAD_CRONTAB="$sr/crontab" DOCTORCAD_RUNNER_DIR="$sr/doctor-runner" bash "$HERE/../../doctor-cadence.sh" arm >/dev/null 2>&1 &
 sr_p1=$!
 SR_SLOW=1 sr_cad arm >/dev/null 2>&1 &
 sr_p2=$!
 wait "$sr_p1" "$sr_p2"
-same 'two cadences armed at once on a slow crontab both land' "$(sr_n HIMMEL-LedgerDrift)$(sr_n HIMMEL-MorningReport)$(sr_n HIMMEL-Other)" '111'
+same 'two cadences armed at once on a slow crontab both land' "$(sr_n HIMMEL-LedgerDrift)$(sr_n HIMMEL-Doctor)$(sr_n HIMMEL-Other)" '111'
 rm -rf "$sr"
 
 rv="$W/review593"

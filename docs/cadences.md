@@ -3,7 +3,7 @@
 A **cadence** is a recurring job himmel can schedule on your machine: a crontab entry
 (Linux, macOS) that fires a runner on a schedule.
 Every cadence is **off until you schedule it**: the install wizard only offers the
-ones whose precondition holds, and nothing schedules itself except `morning-report`, which `himmel-update` schedules once.
+ones whose precondition holds, and nothing schedules itself.
 
 The wizard menu is not a hand-written list. It reads
 `scripts/himmelctl/lib/cadence-registry.json`, one row per cadence, and a
@@ -80,20 +80,15 @@ _Generated from `scripts/himmelctl/lib/cadence-registry.json` by `scripts/docs/g
 | `himmel-update` | hourly rebuild after updates | `scripts/himmel-update-cadence.sh` | installed from a git checkout | Hourly: rebuild and restart the built parts a moved checkout left behind; it pulls nothing. systemd user timer, LaunchAgent or cron. Runs `himmel-update.sh --rebuild-stale` (config UI, Jira CLI, marketplace), and rotates `hook-runs.jsonl` daily by rename (8 days plain, gzipped after, 90 days kept; normal updates run the rotation too). A failed run raises `cadence-alert.sh`. Uninstall does not remove it; run `disarm` first |
 <!-- END GENERATED cadence-table -->
 
-`morning-report` (`scripts/handover/morning-report-cadence.sh`) is not in the
-registry, so the install wizard does not offer it. It runs daily at 07:10 local
-and writes `morning-report-<date>.md` into the handover root, with no Claude
-session (0 tokens). `himmel-update` schedules it once (`arm --auto`) and never
-reschedules one you disarmed. `himmel-doctor` warns when the newest report is
-over 36 hours old.
-On the Himmel repository it also opens or refreshes a pull request when a merged
-release note is missing from `CHANGELOG.md`.
-Before the report, each run checks the API credit readings and sends one
+Before its checks, each `doctor` run reads the API credit and sends one
 `cadence:api-credit` alert for each expiry date that is 14 days away or less
 with more than a tenth of its grant projected to go unused.
 
+The daily `morning-report` job is retired. If `crontab -l` still shows a
+`# HIMMEL-MorningReport` line, delete that line with `crontab -e`.
+
 `history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
-the registry either, so the install wizard does not offer it, and nothing
+the registry, so the install wizard does not offer it, and nothing
 schedules it for you. `arm --dest <folder> [--older-than <days>] [--time HH:MM]`
 installs a daily 03:30 local copy of old session transcripts (it only copies;
 no Claude session, no network). It also accepts `run`. `himmel-doctor` warns when

@@ -26,7 +26,7 @@ const readShell = (page: Page): Promise<Shell> => page.evaluate(() => {
   };
 });
 
-test("Shift, Morning report, Fleet, a chief page and Health draw one rail and one identity header, and the chief page links back", async ({ page }) => {
+test("Status, Fleet, a chief page and Health draw one rail and one identity header, and the chief page links back", async ({ page }) => {
   expect(aguiBuilt(), "agui-web/dist is not built: cd scripts/config-ui/agui-web && bun install && bun run build").toBe(true);
   h = await bootAgui("", { fleet: true });
   const { origin, hash } = new URL(h.url);

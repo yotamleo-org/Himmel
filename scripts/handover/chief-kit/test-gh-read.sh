@@ -171,7 +171,7 @@ run_gh_read "$W/root" pr view 12
 lacks "B2 the token is not in argv" "$READTOK" "$(sed 's/^tok=[^ ]* //' "$GHLOG")"
 lacks "B2b the token is not in the stderr" "$READTOK" "$(cat "$W/err")"
 for f in scripts/check-ci.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/tick.sh \
-        scripts/handover/generate-morning-briefing.sh scripts/handover/merge-fork-pr.sh \
+        scripts/handover/merge-fork-pr.sh \
         scripts/handover/merge-forward-check.sh scripts/handover/merge-on-green.sh scripts/handover/pr-merge.sh \
         scripts/handover/chief-kit/auto-go.sh scripts/handover/chief-kit/board.mjs scripts/handover/chief-kit/cancel-runs.sh \
         scripts/handover/chief-kit/chain-graph.py scripts/handover/chief-kit/chain-plan-core.sh scripts/handover/chief-kit/chief-wait.sh \

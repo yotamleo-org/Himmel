@@ -10,8 +10,8 @@
 # itself changed in range). Project-relative — map + doc targets resolve from
 # the host repo root, so adopters check THEIR docs against THEIR code.
 #
-# SAFE UNDER `set -e`: the consumers (inject-doc-freshness.sh,
-# generate-morning-briefing.sh) source this under `set -euo pipefail`, so every
+# SAFE UNDER `set -e`: its consumer (inject-doc-freshness.sh)
+# sources this under `set -euo pipefail`, so every
 # command-substitution whose pipeline can legitimately match nothing is guarded
 # with `|| true`/`|| x=""` — otherwise pipefail would abort the loop mid-way and
 # silently drop later rows (critic #1).

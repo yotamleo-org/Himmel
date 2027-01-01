@@ -145,7 +145,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C86 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
 
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
@@ -1383,7 +1383,7 @@ check_c24() {
     local dead; dead="$(_c24_dead_cron_paths | sort -u)"
     if [ -n "$dead" ]; then
         emit FAIL C24-cadence-registry "an installed cron runner calls a path that does not exist: $(printf '%s' "$dead" | tr '\n' ';' | sed 's/;$//; s/;/; /g')" \
-            "re-arm that cadence with its script's 'arm --force' (failure review: bash scripts/eval/worker-digest/failure-review-cadence.sh arm --force --time <HH:MM> --vault <vault> [--live]); himmel-update re-arms a failure-review runner whose script moved in the rename"
+            "re-arm that cadence with its script's 'arm --force' (failure review: bash scripts/eval/worker-digest/failure-review-cadence.sh arm --force --time <HH:MM> --vault <vault> [--live]); himmel-update re-arms a failure-review runner whose script moved in the rename; the morning report is retired: delete a HIMMEL-MorningReport line with crontab -e"
     fi
     local registry; registry="$(observability_registry_path)"
     if [ ! -f "$registry" ]; then
@@ -5151,50 +5151,6 @@ check_c133_user_residue() {
     done <<<"$rows"
 }
 
-check_c86_morning_report() {
-    local root newest="" m now age cron runner rm_
-    load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
-    if ! root="$(doctor_handover_root)" || [ -z "$root" ] || [ ! -d "$root" ]; then
-        emit INFO C86-morning-report "no handover root resolved -- morning report age not checked"
-        return 0
-    fi
-    # shellcheck disable=SC2012  # names are morning-report-YYYY-MM-DD.md only
-    newest="$(ls "$root"/morning-report-????-??-??.md 2>/dev/null | sort | tail -n 1)"
-    now="$(date +%s)"
-    if [ -n "$newest" ]; then
-        m="$(stat -c %Y "$newest" 2>/dev/null || stat -f %m "$newest" 2>/dev/null)" || m=""
-        case "$m" in ''|*[!0-9]*) emit INFO C86-morning-report "cannot read the mtime of $newest"; return 0 ;; esac
-        age=$(( (now - m) / 3600 ))
-        if [ "$age" -gt 36 ]; then
-            emit WARN C86-morning-report "the newest morning report ($(basename "$newest")) is ${age} h old, over 36 h, so no report is being written" \
-                "bash scripts/handover/morning-report-cadence.sh status  (arm: bash scripts/handover/morning-report-cadence.sh arm)"
-        else
-            emit OK C86-morning-report "the newest morning report ($(basename "$newest")) is ${age} h old"
-        fi
-        return 0
-    fi
-    cron="$(LC_ALL=C "${MORNINGREPORT_CRONTAB:-crontab}" -l 2>/dev/null | grep -F '# HIMMEL-MorningReport')" || cron=""
-    if [ -z "$cron" ]; then
-        emit INFO C86-morning-report "no morning report under $root and the cadence is not armed" \
-            "bash scripts/handover/morning-report-cadence.sh arm  (himmel-update arms it)"
-        return 0
-    fi
-    runner="${MORNINGREPORT_RUNNER_DIR:-$HOME/.claude/morning-report-cadence}/morning-report-cadence.sh"
-    rm_="$(stat -c %Y "$runner" 2>/dev/null || stat -f %m "$runner" 2>/dev/null)" || rm_=""
-    case "$rm_" in
-        ''|*[!0-9]*)
-            emit WARN C86-morning-report "the morning-report cadence is armed but its runner is missing or unreadable ($runner), so no report can be written" \
-                "bash scripts/handover/morning-report-cadence.sh arm --force"
-            return 0 ;;
-    esac
-    if [ $(( (now - rm_) / 3600 )) -gt 36 ]; then
-        emit WARN C86-morning-report "the morning-report cadence is armed but no report exists under $root" \
-            "cat ~/.claude/morning-report-cadence/morning-report-cadence.log"
-    else
-        emit INFO C86-morning-report "the morning-report cadence was armed under 36 h ago; no report yet"
-    fi
-}
-
 check_c102_lane_grants() {
     local out line lanes="" fix
     fix="edit lane_grants in ~/.himmel/config.json by hand; see docs/internals/enforcement.md#lane-capability-grants"
@@ -6482,7 +6438,6 @@ run_check C81 check_c81_hook_layers
 run_check C82 check_c82_mcp_sources
 run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
-run_check C86 check_c86_morning_report
 run_check C87 check_c87_stub_handover_state
 run_check C89 check_c89_qmd_rerank
 run_check C90 check_c90_effort_pin

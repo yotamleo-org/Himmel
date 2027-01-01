@@ -6839,30 +6839,27 @@ When both filters pass and a matched in-scope file is found, the detector
 emits a tab-separated finding line (`source-file TAB required-doc TAB reason`).
 It **always exits 0** — a broken warn-only hook must never stall a session.
 
-**Three surfaces, all gated by `HIMMEL_DOC_FRESHNESS`:**
+**Two surfaces, both gated by `HIMMEL_DOC_FRESHNESS`:**
 - **`advise` surface** — `/pr-check` prints findings at review time (pre-push).
 - **`session` surface** — `scripts/hooks/inject-doc-freshness.sh` (SessionStart
   hook) injects a `<system-reminder>` block over `origin/main...HEAD` at the
   start of each feature-branch session.
-- **`morning` surface** — `generate-morning-briefing.sh` includes a freshness
-  section in the daily morning report.
 
 **`HIMMEL_DOC_FRESHNESS` grammar** (default OFF; grammar mirrors `HIMMEL_INITIATIVE`):
-- `1` / `all` / `true` / `on` / `yes` — all three surfaces active.
-- Comma-subset e.g. `advise,session` — only those surfaces; `morning` stays off.
+- `1` / `all` / `true` / `on` / `yes` — both surfaces active.
+- Comma-subset e.g. `advise` — only that surface; `session` stays off.
 - `0` / `false` / `off` / `no` / unset — all surfaces off.
 - No `gate` surface — the hard blocking gate is `check-doc-guard.sh`, controlled
   by `.himmel-dev` + `DOC_GUARD_OK`.
 
-Read from the himmel clone's `.env` by the `session` and `morning` surfaces
+Read from the himmel clone's `.env` by the `session` surface
 (via `scripts/lib/load-dotenv.sh`); the `advise` surface also reads `.env` at
 `/pr-check` call time. A value exported in the launching shell or set in
 `~/.claude/settings.json "env" {}` overrides `.env`.
 
 **Bash-only.** There is no PowerShell execution path for
-these three surfaces: `/pr-check` is a Claude slash command running in Bash,
-the SessionStart hook is wired via Bash, and `generate-morning-briefing.sh`
-is a Bash script.
+these two surfaces: `/pr-check` is a Claude slash command running in Bash,
+and the SessionStart hook is wired via Bash.
 
 Smoke tests: `scripts/lib/test-doc-freshness.sh`,
 `scripts/hooks/test-inject-doc-freshness.sh`.

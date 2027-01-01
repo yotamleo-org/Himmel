@@ -11,9 +11,6 @@ test.afterEach(async () => { await h?.stop(); });
 const RAIL = (tracker: TrackerKind) => tracker === "local"
   ? ["Status", "Configure", "Judges", "Fleet", "Health", "Agent setup", "Docs"]
   : ["Status", "Configure", "Board", "Judges", "Fleet", "Health", "Agent setup", "Docs"];
-const TITLE_RAIL = (tracker: TrackerKind) => tracker === "local"
-  ? ["Configure", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]
-  : ["Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"];
 
 async function open(page: Page, tracker: TrackerKind, landing = "") {
   h = await boot({}, { tracker });
@@ -22,8 +19,7 @@ async function open(page: Page, tracker: TrackerKind, landing = "") {
 }
 
 for (const tracker of ["jira", "local", "github", "none"] as TrackerKind[]) {
-  const railInRegisteredTitle = TITLE_RAIL(tracker).join(", ");
-  test(`rail with the ${tracker} tracker: ${railInRegisteredTitle}`, async ({ page }) => {
+  test(`rail with the ${tracker} tracker: ${RAIL(tracker).join(", ")}`, async ({ page }) => {
     await open(page, tracker);
     await expect.poll(() => railLabels(page)).toEqual(RAIL(tracker));
     await eachAreaShowsOnlyItsLinks(page);

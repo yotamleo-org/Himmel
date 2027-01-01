@@ -243,7 +243,6 @@ scripts/test-himmel-doctor-c.sh	docs
 scripts/test-himmel-doctor-given-scopes.sh	docs
 scripts/test-himmel-doctor-hook-layers.sh	guards
 scripts/test-himmel-doctor-mcp-sources.sh	docs
-scripts/test-himmel-doctor-morning-report.sh	docs
 scripts/test-himmel-doctor-t1.sh	docs
 scripts/test-himmel-doctor.sh	docs
 scripts/test-himmel-update-axis-b.sh	install

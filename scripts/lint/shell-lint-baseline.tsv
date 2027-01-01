@@ -204,7 +204,6 @@ scripts/handover/chief/chief.sh	errexit	1
 scripts/handover/chief/chief-bus-exec.sh	kill-after	1
 scripts/handover/chief/test-chief.sh	gnu-flag	2
 scripts/handover/flush.sh	errexit	1
-scripts/handover/generate-morning-briefing.sh	errexit	1
 scripts/handover/hop.sh	errexit	1
 scripts/handover/hop.sh	gnu-flag	2
 scripts/handover/pr-merge.sh	errexit	1
@@ -223,8 +222,6 @@ scripts/handover/test-cache-health-line.sh	mktemp	1
 scripts/handover/test-flush.sh	errexit	1
 scripts/handover/test-flush.sh	mktemp	1
 scripts/handover/test-friction-gate-docs.sh	mktemp	1
-scripts/handover/test-generate-morning-briefing.sh	errexit	1
-scripts/handover/test-generate-morning-briefing.sh	mktemp	1
 scripts/handover/test-hop.sh	mktemp	1
 scripts/handover/test-lessons-sweep.sh	mktemp	1
 scripts/handover/test-merge-on-green.sh	gnu-flag	1
