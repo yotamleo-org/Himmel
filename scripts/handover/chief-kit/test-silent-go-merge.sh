@@ -57,10 +57,13 @@ CO="$WORK/checkout"
 mkdir -p "$CO/scripts/handover"
 git -C "$CO" init -q
 SGM_DIR="$(cd "$(dirname "$SGM")" && pwd)"
-ln -s "$SGM_DIR/chief-kit" "$CO/scripts/handover/chief-kit"
-ln -s "$SGM_DIR/${SGM##*/}" "$CO/scripts/handover/${SGM##*/}"
-ln -s "$(cd "$SGM_DIR/../lib" && pwd)" "$CO/scripts/lib"
-SGM="$CO/scripts/handover/${SGM##*/}"
+case "$SGM_DIR" in
+    */chief-kit) HO_DIR="${SGM_DIR%/chief-kit}"; SGM="chief-kit/${SGM##*/}" ;;
+    *) HO_DIR="$SGM_DIR"; SGM="${SGM##*/}"; ln -s "$HO_DIR/$SGM" "$CO/scripts/handover/$SGM" ;;
+esac
+ln -s "$HO_DIR/chief-kit" "$CO/scripts/handover/chief-kit"
+ln -s "$(cd "$HO_DIR/../lib" && pwd)" "$CO/scripts/lib"
+SGM="$CO/scripts/handover/$SGM"
 cat > "$CO/scripts/handover/merge-on-green.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s %s\n' "$0" "$*" >> "$STUB/merges"
