@@ -224,7 +224,8 @@ taken against it.
 With `maxCredit` set, nothing starts once the credit used comes within the same
 reserve of it, so a refill cannot raise what the pool may spend; without it the
 pool refuses unless the service reads automatic top-up as off. The upload check
-still needs Boat's CLI and hours left, also when InstaBox stands alone.
+leaves Boat out (`--no-boat`) when Boat's plan has 60 hours or fewer left or they
+cannot be read; with InstaBox in the list the run then goes there.
 
 Sign in to the InstaBox CLI separately. The pool rents only while the plan's
 allowance or prepaid money is left, with a small reserve kept back; a figure it cannot read refuses. Paid

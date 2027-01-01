@@ -3266,8 +3266,11 @@ POLICY
     check "the second service: its start is announced before it is there" test "$(grep -oE '^boat-pool: (starting|started) instabox' "$CASE/err" | paste -sd ' ' -)" = "boat-pool: starting instabox boat-pool: started instabox"
     cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
     cp "$CASE/limits.kept" "$F/limits.json"
+    fake '.nextStartDollars = 0'
+    : >"$F/calls.log"
     run --no-boat -- true
     check "a run that leaves Boat out: the second service runs it" said "provider=instabox"
+    check "a run that leaves Boat out: Boat could, and is not asked" no_calls
     fake '.nextStartDollars = 0 | .starts.day.used = .starts.day.limit'
     run -- true
     check "the day window is full: the second service runs it" said "provider=instabox"
