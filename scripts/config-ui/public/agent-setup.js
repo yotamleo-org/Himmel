@@ -44,8 +44,8 @@ function roleCatalog(catalog) {
     return `<tr><td>${esc(p.name)}</td><td>${esc(kinds.join(", ") || "—")}</td><td>${esc(defaults.join(", ") || "Set by the role or caller")}</td><td>${esc(boundaries(p))}</td></tr>`;
   }).join("");
   return `<section class="card">${heading}<p class="sub">The role sets the default model and effort. The assigned agent can use any listed Claude profile. Actual assignments depend on availability. Each row is one rule on its own: when several rules match a task, such as a large change to protected files, the review or effort can differ.</p>` +
-    `<details><summary>Role routes (${routes.length})</summary><div class="tw"><table class="tbl" aria-label="Role routes"><thead><tr><th>Role and rule</th><th>Assigned agent</th><th>Model</th><th>Effort</th><th>Claude profiles</th><th>Review</th></tr></thead><tbody>${roles}</tbody></table></div></details>` +
-    `<details><summary>Profile permissions (${profiles.length})</summary><div class="tw"><table class="tbl" aria-label="Profile permissions"><thead><tr><th>Profile</th><th>Explicitly listed for</th><th>Model and effort by role</th><th>Permission flags</th></tr></thead><tbody>${permissions}</tbody></table></div></details></section>`;
+    `<details data-setup="routes"><summary>Role routes (${routes.length})</summary><div class="tw"><table class="tbl" aria-label="Role routes"><thead><tr><th>Role and rule</th><th>Assigned agent</th><th>Model</th><th>Effort</th><th>Claude profiles</th><th>Review</th></tr></thead><tbody>${roles}</tbody></table></div></details>` +
+    `<details data-setup="profiles"><summary>Profile permissions (${profiles.length})</summary><div class="tw"><table class="tbl" aria-label="Profile permissions"><thead><tr><th>Profile</th><th>Explicitly listed for</th><th>Model and effort by role</th><th>Permission flags</th></tr></thead><tbody>${permissions}</tbody></table></div></details></section>`;
 }
 
 export function renderAgentSetup(model) {

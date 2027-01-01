@@ -205,8 +205,8 @@ trap, which releases `<store>/.lock`. A cadence caller must use plain `timeout <
 never `-k` or `-s KILL`. A SIGKILL skips the trap and leaves the lock with the run's pid
 in `<store>/.lock/pid`. After 300 s the next run refuses with
 `store locked: <path> (owner pid N, not running; remove it with rm -r if no run is active)`.
-The lock is never taken over automatically. A lock that `usage-read.sh` holds carries
-no pid, and the refusal says `owner unknown`.
+The lock is never taken over automatically. A lock that `usage-read.sh` holds also
+records its pid. A missing or empty pid record appears as `owner unknown`.
 
 **A store written before the windows** has one `phase-cost-state/emitted.json` and no
 checkpoint. Its first windowed run reads every session once and appends each phase row

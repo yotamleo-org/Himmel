@@ -5609,7 +5609,7 @@ function parseConfigValue(keys, spec, text, asJson) {
 function setLeaf(doc, keys, value) {
   let node = doc;
   keys.slice(0, -1).forEach((key, i) => {
-    if (!Object.prototype.hasOwnProperty.call(node, key)) node[key] = {};
+    if (!Object.prototype.hasOwnProperty.call(node, key) || node[key] === null) node[key] = {};
     if (!isObject(node[key])) throw Object.assign(new Error(`${keys.slice(0, i + 1).join('.')} is not an object in config.json`), { code: 'EINVALID_CONFIG' });
     node = node[key];
   });

@@ -307,10 +307,12 @@ function paint() {
   const focusD = document.activeElement && document.activeElement.closest && document.activeElement.closest(".drawer") ? { act: document.activeElement.dataset.act, cmd: document.activeElement.dataset.cmd } : null;
   const focusJ = currentPage.id === "judges" ? captureJudgesFocus() : null;
   if (currentPage.id === "judges") judgesView.focused = focusJ?.id ?? null;
+  const setupOpen = [...document.querySelectorAll("#main details[data-setup][open]")].map((d) => d.dataset.setup);
   const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
   try { $("#main").innerHTML = currentPage.render(feed); } finally { if (currentPage.id === "judges") judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();
+  for (const d of document.querySelectorAll("#main details[data-setup]")) if (setupOpen.includes(d.dataset.setup)) d.open = true;
   for (const t of typing) { const i = document.querySelector(t.sel); if (i) { if (t.edited) i.value = t.value; if (t.had) { i.focus(); i.setSelectionRange(t.from, t.to); } } }
   $("#nav").innerHTML = "";
   $("#top").innerHTML = renderHeader(feed) + loginBadge();

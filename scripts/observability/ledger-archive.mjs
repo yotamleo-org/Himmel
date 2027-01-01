@@ -5,12 +5,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync, constants, existsSync, fchmodSync, fchownSync, fstatSync, fsyncSync, linkSync, lstatSync,
   mkdirSync, openSync, readFileSync, readSync, readdirSync,
-  realpathSync, renameSync, rmdirSync, rmSync, statSync, statfsSync, unlinkSync, writeFileSync,
+  realpathSync, renameSync, rmSync, statSync, statfsSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectionLock, findBin } from '../where-are-we/lib/runtime.mjs';
+import { releaseUsageStoreLock, takeUsageStoreLock } from '../usage/store-lock.mjs';
 
 import { DatabaseSync } from 'node:sqlite';
 import { Worker, workerData } from 'node:worker_threads';
@@ -155,16 +156,19 @@ function startTime(pid) {
 
 function acquireFence(path, usageStore, phase = noop, deadline) {
   const dir = join(dirname(path), '.lock'), owner = join(dir, 'owner.json');
-  let ownerBytes;
+  let ownerBytes, releasePid;
   if (usageStore) {
     checkCommit(path, 'usage-records');
     ownerBytes = json({ pid: process.pid, start_time: startTime(process.pid), op: 'ledger-archive',
       started_at: new Date().toISOString() });
-    try { mkdirSync(dir, { mode: 0o700 }); }
-    catch (e) { if (e.code === 'EEXIST') throw new Error('ledger lock busy'); throw e; }
+    releasePid = takeUsageStoreLock(dir, 'ledger lock busy');
   }
   const releaseStore = () => {
-    if (usageStore) { rmSync(owner, { force: true }); rmdirSync(dir); }
+    if (!releasePid) return;
+    const release = releasePid;
+    releasePid = null;
+    try { rmSync(owner, { force: true }); }
+    finally { release(); }
   };
   let lock;
   try {
@@ -937,7 +941,7 @@ export function recoverOrphanLock(options) {
       (!alive(info.pid) || startTime(info.pid) !== info.start_time), 'unknown or live usage lock owner');
     recoverLocked(path, options);
     unlinkSync(owner);
-    rmdirSync(dir);
+    releaseUsageStoreLock(dir);
   } finally { lock.release(); }
 }
 

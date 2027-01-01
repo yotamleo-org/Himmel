@@ -320,7 +320,7 @@ has "f writing the invalid entry is refused" "unknown guard id" \
     "$(js "$f" "l.update((d) => { d.policy.guards.nope = 'warn'; });")"
 check "f two changed registry leaves spawn policy.mjs once" \
     "$(HIMMEL_LUNA_CONFIG_PATH="$f" "$node_bin" -r "$work/counter.cjs" -e '
-require(process.argv[1]).update((d) => { d.policy.guards["read-clamp"] = "warn"; d.policy.limits = { fleetCap: 3 }; });' "$lunacfg" 2>/dev/null)" "spawns=1"
+require(process.argv[1]).update((d) => { d.policy.guards["guard-worker-wakeup"] = "warn"; d.policy.limits = { fleetCap: 3 }; });' "$lunacfg" 2>/dev/null)" "spawns=1"
 
 tree="$work/flagtree/scripts"
 mkdir -p "$tree/himmelctl" "$tree/guardrails"

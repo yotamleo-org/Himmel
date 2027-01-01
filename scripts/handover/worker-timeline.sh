@@ -27,7 +27,7 @@
 #     gate-run where derivable, and a one-line wall-clock summary
 #     (total worker time + % waiting).
 #
-# Source paths are env-overridable (see test-worker-timeline.sh):
+# Source paths are env-overridable:
 #   WORKER_SESSION_TIMELINE_WORKER_CLAUDEX,
 #   WORKER_SESSION_TIMELINE_CR_LEDGER, WORKER_SESSION_TIMELINE_CHAIN_LEDGER.
 #
