@@ -4,7 +4,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/cut-tag.sh"
+SCRIPT="$HERE/../cut-tag.sh"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/cut-tag-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
@@ -367,6 +367,21 @@ rc=0; out=$(tt_run "$tmp/emptyroot" "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
 check "control, no read token: the tag is cut, rc 0" "$rc" "0"
 check "control: all five calls log tok=main" "$(logn '^tok=main ')" "5"
 check "control: no call logs tok=read" "$(logn '^tok=read ')" "0"
+
+SCRIPT="$HERE/cut-tag.sh"
+reset_calls
+rc=0; out=$(GH_STUB_MAINFAIL=rate tt_run "$tmp/ttroot" "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
+check "old path forwards: the tag is cut, rc 0" "$rc" "0"
+contains "old path forwards: created message" "$out" "created refs/tags/$CLEAN_VERSION"
+check "old path forwards: the check-runs read logs tok=read" "$(logn "^tok=read argv=api repos/octo/demo/commits/$SHA/check-runs")" "1"
+check "old path forwards: the tag ref write logs tok=main" "$(logn '^tok=main argv=api repos/octo/demo/git/refs ')" "1"
+mkdir -p "$tmp/fw/chief-kit"
+cp "$HERE/cut-tag.sh" "$tmp/fw/chief-kit/cut-tag.sh"
+cat > "$tmp/fw/cut-tag.sh" <<'STUB'
+printf 'moved program got:'; printf ' [%s]' "$@"; echo
+STUB
+out=$(bash "$tmp/fw/chief-kit/cut-tag.sh" "$CLEAN_VERSION" "$SHA" --version-override "two words" 2>&1)
+check "old path forwards: the program one folder up gets the same words" "$out" "moved program got: [$CLEAN_VERSION] [$SHA] [--version-override] [two words]"
 
 echo "----"
 if [ "$fails" -eq 0 ]; then

@@ -204,6 +204,10 @@ function assertCompleteTail(path) {
  */
 export function ledgerLock(path, options = {}) {
   refuseAuthority(options.id, path);
+  if (!options.registry) {
+    assert(options.id !== 'hook-runs' && basename(path || '').toLowerCase() !== 'hook-runs.jsonl',
+      'hook-runs uses daily-rename-gz; ledger-archive refuses it');
+  }
   const registered = options.registry ? registeredLedger({ ...options, path }) : null;
   const canonical = registered?.path ?? canonicalFile(path);
   refuseAuthority(options.id, canonical);

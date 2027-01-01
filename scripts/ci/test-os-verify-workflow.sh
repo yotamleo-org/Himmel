@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
 # scripts/ci/test-os-verify-workflow.sh -- static suite for the dispatch-only os-verify.yml workflow that replaces ci.yml's force_all_os input.
-# The workflow exists to verify impacted suites on ONE chosen OS on demand, so
-# three properties must hold or it is worse than what it replaces:
-#   1. it can only ever be DISPATCHED (a pull_request/push/schedule trigger
-#      would put the paid macOS/Windows workers back on every PR);
-#   2. every job name carries the `os-verify / ` prefix, so a dispatch on a PR
-#      head can never post a check-run that satisfies (or shadows) one of the
-#      required contexts by name;
-#   3. a real failure fails the job (no continue-on-error).
-# Pure text assertions over the workflow file plus mutation controls that prove
-# each check can fail; no network.
-#
-# Usage: bash scripts/ci/test-os-verify-workflow.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

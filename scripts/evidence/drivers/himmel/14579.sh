@@ -44,7 +44,7 @@ page="$(node scripts/state/verdicts.mjs list 2>/dev/null | node --input-type=mod
     console.log(html.replace(/<[^>]*>/g, " ").replace(/ +/g, " ").trim());
 ')"
 echo "page: $page"
-case "$page" in *"demo #7 The judge said no."*) ;; *) fail "the page does not say the answer in plain words" ;; esac
+case "$page" in *"demo #7"*"The judge said no."*) ;; *) fail "the page does not say the answer in plain words" ;; esac
 case "$page" in *"Why: WHY NO-GO: the list is empty"*) ;; *) fail "the page does not show the open point" ;; esac
 echo "EVIDENCE-CLAIM holds"
 exit 0

@@ -16,27 +16,6 @@ import { BASH_BIN } from './lib/resolve-bash.mjs';
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json'), 'utf8'));
 const FLOOR = REG.floor;
 
-test('graphify permits only the T3 result tool, including when a new tool is installed', () => {
-  const settings = resolveProfile(REG, 'graphify');
-  const submit = 'mcp__t3-code__t3_submit_output';
-  assert.deepEqual(settings.permissions.allow, [submit]);
-  assert.deepEqual(mcpServersForProfile(REG, 'graphify'), []);
-  assert.throws(() => resolveProfile(REG, 'graphify,code'), /cannot be composed/);
-  assert.throws(() => resolveProfile(REG, 'graphify', { addPlugins: ['graphify@himmel'] }), /add-plugins/);
-  const [rule] = settings.hooks.PreToolUse;
-  assert.equal(rule.matcher, '*');
-  const [hook] = rule.hooks;
-  assert.equal(hook.type, 'command');
-  const run = input => spawnSync('sh', ['-c', hook.command], { input }).status;
-  assert.equal(run(JSON.stringify({ tool_name: submit })), 0);
-  for (const tool of ['Read', 'Write', 'Bash', 'Agent', 'Skill', 'WebFetch', 'ToolSearch',
-    'mcp__t3-code__t3_thread_launch', 'mcp__t3-code__preview_open', 'mcp__other__t3_submit_output', 'FutureTool']) {
-    assert.equal(run(JSON.stringify({ tool_name: tool })), 2, tool);
-  }
-  assert.equal(run('{}'), 2);
-  assert.equal(run('invalid'), 2);
-});
-
 const MINI = {
   floor: ['handover@himmel', 'qmd@himmel'],
   catalog: ['handover@himmel', 'qmd@himmel', 'obsidian@x', 'skill-creator@y', 'coderabbit@y'],
@@ -1363,20 +1342,15 @@ function runbookCodeLines(text) {
 }
 
 const REF_DIR = join(REPO_ROOT, 'scripts', 'cr', 'pr-check-ref');
-const readRunbook = (relPath) => {
-  const text = readFileSync(join(REPO_ROOT, relPath), 'utf8');
-  if (relPath !== '.claude/commands/pr-check.md') return text;
-  const refs = readdirSync(REF_DIR).filter((f) => f.endsWith('.md')).sort();
-  return text + refs.map((f) => readFileSync(join(REF_DIR, f), 'utf8')).join('');
-};
+const panelReferences = readdirSync(REF_DIR).filter((f) => f.endsWith('.md')).sort()
+  .map((f) => readFileSync(join(REF_DIR, f), 'utf8')).join('\n');
 
-const criticCalls = (relPath) => runbookCodeLines(readRunbook(relPath))
-  .map((l) => l.trim())
-  .filter((l) => !l.startsWith('#') && CRITIC_LINE_RE.test(l));
 const HIMMEL_LANE = (line) => line.replace(/^bash "<himmel_dir>\/(scripts\/[^"\s]+)"/, 'bash $1');
 
-test('/pr-check (Claude twin): every external-critic call matches a worker-impl allow rule on the himmel lane', () => {
-  const calls = criticCalls('.claude/commands/pr-check.md');
+test('retained panel references: every external-critic call matches a worker-impl allow rule on the himmel lane', () => {
+  const calls = runbookCodeLines(panelReferences)
+    .map((l) => l.trim())
+    .filter((l) => !l.startsWith('#') && CRITIC_LINE_RE.test(l));
   const seen = new Set(calls.map((l) => EXTERNAL_CRITICS.find((n) => l.includes(`/${n}.sh`))));
   assert.deepEqual([...seen].sort(), [...EXTERNAL_CRITICS].sort(), 'anti-vacuity: every external critic must have a call line');
   for (const line of calls) {
@@ -1386,21 +1360,18 @@ test('/pr-check (Claude twin): every external-critic call matches a worker-impl 
   }
 });
 
-test('/pr-check (Codex twin): its external-critic calls name only scripts that have a worker-impl rule', () => {
-  const calls = criticCalls('.agents/skills/pr-check/SKILL.md');
-  assert.ok(calls.length > 0, 'anti-vacuity: expected at least the panel-first-pass call');
-  for (const line of calls) {
-    const name = EXTERNAL_CRITICS.find((n) => line.includes(`/${n}.sh`));
-    assert.ok(REG.gateAllow.some((r) => r.includes(`scripts/cr/${name}.sh`)), `no worker-impl rule names ${name}`);
-  }
+test('retained panel references document the himmel-lane spelling and the operator ruling', () => {
+  assert.match(panelReferences, /`himmel_dir=` equals `repo=`/, 'missing the himmel-lane substitution condition');
+  assert.match(panelReferences, /bash scripts\/cr\/<script>\.sh/, 'missing the relative spelling');
+  assert.match(panelReferences, /authoris(?:es|ed)\s+sending\s+review\s+diffs\s+to\s+Codex/, 'missing the operator ruling note');
 });
 
 for (const file of ['.claude/commands/pr-check.md', '.agents/skills/pr-check/SKILL.md']) {
-  test(`${file} documents the himmel-lane relative spelling and the operator ruling`, () => {
-    const text = readRunbook(file);
-    assert.match(text, /`himmel_dir=` equals `repo=`/, 'missing the himmel-lane substitution condition');
-    assert.match(text, /bash scripts\/cr\/<script>\.sh/, 'missing the relative spelling');
-    assert.match(text, /authoris(?:es|ed)\s+sending\s+review\s+diffs\s+to\s+Codex/, 'missing the operator ruling note');
+  test(`${file} sends the diff to a reader without invoking panel scripts`, () => {
+    const text = readFileSync(join(REPO_ROOT, file), 'utf8');
+    assert.match(text, /one read-only reader from another model family.*HEAD SHA and diff/);
+    assert.doesNotMatch(text, CRITIC_LINE_RE);
+    assert.doesNotMatch(text, /pr-check-ref/);
   });
 }
 
@@ -1923,16 +1894,6 @@ test('worker family keeps the floor, and drops lean-skills on native only on wor
   const chief = resolveProfile(REG, 'chief', { installed: [] }).enabledPlugins;
   assert.equal(chief['lean-skills@himmel'], false, 'chief drops lean-skills@himmel');
   for (const id of REG.floor) assert.equal(chief[id], true, `chief keeps the floor: ${id}`);
-});
-
-test('graphify@himmel is known and no profile enables it', () => {
-  const id = 'graphify@himmel';
-  assert.ok(REG.catalog.includes(id));
-  for (const [name, def] of Object.entries(REG.profiles)) {
-    if (def === null) continue;
-    const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
-    assert.equal(p[id], false, `${name}: ${id} must be off`);
-  }
 });
 
 test('a profile on the 35000 budget requires a plugin, so skillOverrides engage', () => {

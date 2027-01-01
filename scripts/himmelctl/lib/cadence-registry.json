@@ -1,11 +1,12 @@
 {
-  "$comment": "Per-cadence wizard registry: one row per cadence UNIT (script-level granularity) the install wizard can offer to arm. bin.js's askCadences()/CADENCE_REGISTRY enumerate from this file; the menu is never a hardcoded list in bin.js. `script` is a repo-root-relative path to a cmd_arm()/cmd_status()/cmd_disarm() cadence script (test-wizard-cadence-registry.sh's staleness lint asserts both facts for every row). `requires`: 'vault' rows are only offered when vault!=='none'; 'env:<KEY>' rows are only offered when <KEY> is set in the primary checkout's .env (bin.js's offeredCadenceRows(), readEnvVarFile()); 'none' rows are always offered, filtered out otherwise in every case, so the answer stays genuinely undefined, never fabricated. `needs_git` (optional boolean) rows are offered only when the install is a git checkout. `recommended` is a static per-row signal (today: only pipeline). The wizard's actual per-run pre-selected default comes from PROFILE_PRESETS[profile].cadenceIds in bin.js, not from this flag. scripts/graphify/ggs-cadence.sh is DELIBERATELY EXCLUDED from this registry. It is operator-personal hardware (a Spider Farmer GGS BLE controller cadence), not a general installer surface. `vm_proof` (optional boolean; today vault-stall only, which is gated on its VM proof) means arming the cadence on the station wants VM proof first: the row is still OFFERED, but askCadences() pre-selects it only when the vm.mode route (`scripts/lib/vm-mode.sh route`, always the resolver: on the config as written, or a temp copy with the wizard's vm answer applied, bin.js vmProofRoute()) is a VM (rc 0: local|remote); under vm.mode=none (rc 1) only an explicit selection arms it, under a resolver error (rc 2) it is not armable at all, and a non-interactive path (--from-profile) never arms it under none or error.",
+  "$comment": "Per-cadence wizard registry: one row per cadence UNIT (script-level granularity) the install wizard can offer to arm. bin.js's askCadences()/CADENCE_REGISTRY enumerate from this file; the menu is never a hardcoded list in bin.js. `script` is a repo-root-relative path to a cmd_arm()/cmd_status()/cmd_disarm() cadence script (test-wizard-cadence-registry.sh's staleness lint asserts both facts for every row). `requires`: 'vault' rows are only offered when vault!=='none'; 'env:<KEY>' rows are only offered when <KEY> is set in the primary checkout's .env (bin.js's offeredCadenceRows(), readEnvVarFile()); 'none' rows are always offered, filtered out otherwise in every case, so the answer stays genuinely undefined, never fabricated. `needs_git` (optional boolean) rows are offered only when the install is a git checkout. `recommended` is a static per-row signal (today: only pipeline). The wizard's actual per-run pre-selected default comes from PROFILE_PRESETS[profile].cadenceIds in bin.js, not from this flag. `vm_proof` (optional boolean; today vault-stall only, which is gated on its VM proof) means arming the cadence on the station wants VM proof first: the row is still OFFERED, but askCadences() pre-selects it only when the vm.mode route (`scripts/lib/vm-mode.sh route`, always the resolver: on the config as written, or a temp copy with the wizard's vm answer applied, bin.js vmProofRoute()) is a VM (rc 0: local|remote); under vm.mode=none (rc 1) only an explicit selection arms it, under a resolver error (rc 2) it is not armable at all, and a non-interactive path (--from-profile) never arms it under none or error.",
   "cadences": [
     {
       "id": "pipeline",
       "label": "luna pipeline",
       "script": "scripts/luna/pipeline-cadence.sh",
       "description": "daily fetch-health/harvest/synthesize + weekly health runs against the vault",
+      "doc_note": "`arm --vault <path>`",
       "requires": "vault",
       "recommended": true
     },
@@ -14,6 +15,7 @@
       "label": "qmd reindex",
       "script": "scripts/luna/qmd-cadence.sh",
       "description": "daily qmd update+embed+completeness assert over every configured collection",
+      "doc_note": "Keeps the index from going silently stale",
       "requires": "vault",
       "recommended": false
     },
@@ -22,6 +24,7 @@
       "label": "upstream drift-fix",
       "script": "scripts/upstreams/drift-fix-cadence.sh",
       "description": "nightly /drift-fix (bump auto-bumpable pins, open an ordinary PR) + /fork-resync (rebase carried forks, audit-only) — stops at the PR/audit, never merges",
+      "doc_note": "Extra flag `--resync-time`",
       "requires": "none",
       "recommended": false
     },
@@ -38,6 +41,7 @@
       "label": "weekly security findings audit",
       "script": "scripts/security/security-audit-cadence.sh",
       "description": "weekly read-only diff of existing GitHub, Snyk, Arnica and CodeRabbit findings; optional sources skip without scanning or paid calls",
+      "doc_note": "No LLM call. `arm --day 0-6 --time HH:MM` (default Monday 07:00). See [setup and sources](#weekly-security-findings-audit)",
       "requires": "none",
       "recommended": false
     },
@@ -53,7 +57,8 @@
       "id": "rollup",
       "label": "weekly roll-up",
       "script": "scripts/eval/rollup-cadence.sh",
-      "description": "weekly (Monday 06:00) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read — git and local scripts only, no claude session, no bank",
+      "description": "weekly (Monday 06:00 local) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read — git and local scripts only, no claude session, no usage",
+      "doc_note": "Runs `weekly-rollup.py write --versions 2` from the primary checkout; its first run back-fills 12 weeks. Also accepts `run` and `arm --day 0-6 --time HH:MM`; Configure shows it as a switch, and Trends says whether it is off or on and not run yet",
       "requires": "none",
       "recommended": false
     },
@@ -62,6 +67,7 @@
       "label": "Google Health vitals pull",
       "script": "scripts/luna-vitals/connectors/pull-cadence.sh",
       "description": "daily Google Health connector pull to a review artifact — no claude session; only offered once GOOGLE_HEALTH_REFRESH_TOKEN is configured (docs/luna/google-health-connector-setup.md)",
+      "doc_note": "Setup: [luna/google-health-connector-setup.md](luna/google-health-connector-setup.md)",
       "requires": "env:GOOGLE_HEALTH_REFRESH_TOKEN",
       "recommended": false
     },
@@ -70,6 +76,7 @@
       "label": "vault auto-commit stall watch",
       "script": "scripts/luna/vault-stall-cadence.sh",
       "description": "every 15 min: detect a stalled vault auto-commit, remediate only known-benign pre-commit refusals under handovers/ (shellcheck/check-json exclude, closed-shape gitleaks allowlist), alert on everything else without the secret",
+      "doc_note": "Triggers when paths are staged and either the newest commit is older than `VAULT_STALL_MIN` minutes (default 25), or a path that a pass first saw staged that long ago has been in no commit since, so another writer's commit does not hide the stall; the check's own repair commit restarts that wait. Tells the live chief what it repaired. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>`",
       "requires": "vault",
       "recommended": false,
       "vm_proof": true
@@ -87,6 +94,7 @@
       "label": "hourly rebuild after updates",
       "script": "scripts/himmel-update-cadence.sh",
       "description": "hourly: rebuild and restart the built parts a moved checkout left behind; it pulls nothing. systemd user timer, LaunchAgent or cron",
+      "doc_note": "Runs `himmel-update.sh --rebuild-stale` (config UI, Jira CLI, marketplace), and rotates `hook-runs.jsonl` daily by rename (8 days plain, gzipped after, 90 days kept; normal updates run the rotation too). A failed run raises `cadence-alert.sh`. Uninstall does not remove it; run `disarm` first",
       "requires": "none",
       "needs_git": true,
       "recommended": false

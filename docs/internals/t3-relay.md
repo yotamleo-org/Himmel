@@ -2,8 +2,7 @@
 
 A T3 relay is a thread that wakes other T3 threads, relays a ruling into one, creates or settles a thread
 on the chief's word. It sits idle between messages, so it is launched **when the chief needs one** (or when
-the last one has gone silent) on a very slim profile, and it is never kept alive (operator decision 1219,
-11-22). This replaces the earlier plan to keep a relay alive under T3's 2-hour limit.
+the last one has gone silent) on a very slim profile, and it is never kept alive.
 
 ## The profile
 

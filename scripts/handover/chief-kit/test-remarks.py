@@ -16,9 +16,10 @@ import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-KIT = pathlib.Path("scripts/handover/chief-kit")
+HANDOVER = pathlib.Path("scripts/handover")
+KIT = HANDOVER / "chief-kit"
 WIRED = pathlib.Path("scripts/hooks/remarks-hook.sh")
-PARTS = (KIT / "remarks.py", WIRED, *(pathlib.Path("scripts/lib") / name for name in (
+PARTS = (HANDOVER / "remarks.py", KIT / "remarks.py", WIRED, *(pathlib.Path("scripts/lib") / name for name in (
     "git-clean.sh", "handover-layout.tsv", "handover-path.sh", "load-dotenv.sh", "redact.sh")))
 LONG = "please make the made-up lamp turn blue when the made-up kettle is warm, and tell me once it does that"
 LAUNCHED = "mcp:launch:0a1b2c"
@@ -51,7 +52,7 @@ def checkout(path):
         (path / part).write_bytes((ROOT / part).read_bytes())
     git(path, "add", ".")
     git(path, "-c", "user.name=n", "-c", "user.email=n@example.invalid", "commit", "-qm", "made up")
-    return path / KIT / "remarks.py"
+    return path / HANDOVER / "remarks.py"
 
 
 class Remarks(unittest.TestCase):
@@ -574,7 +575,7 @@ class Remarks(unittest.TestCase):
         main, tree = self.work / "main", self.work / "tree"
         git(main, "worktree", "add", "-q", str(tree))
         (main / "inbox").mkdir()
-        across = self.run_tool_at(main / "inbox", "list", tool=tree / KIT / "remarks.py")
+        across = self.run_tool_at(main / "inbox", "list", tool=tree / HANDOVER / "remarks.py")
         self.assertIn("must not be inside a checkout", across.stderr)
         alone = checkout(self.work / "copy")
         (self.work / "copy" / "scripts" / "lib" / "redact.sh").unlink()
@@ -632,6 +633,58 @@ class Remarks(unittest.TestCase):
                 self.assertEqual(slow.stdout, "")
             else:
                 self.assertIn("collect failed", slow.stdout)
+
+    def test_old_chief_kit_path_forwards(self):
+        old_tool = self.work / "main" / KIT / "remarks.py"
+        self.say("a", "made-up remark via old path")
+        collected = subprocess.run(
+            [sys.executable, "-I", str(old_tool), "collect", "--since", "2030-01-01T00:00", "--bucket", str(self.work)],
+            capture_output=True, text=True,
+            env={**os.environ, "HOME": str(self.home), "T3_USERDATA": str(self.work)},
+        )
+        self.assertEqual(collected.returncode, 0, collected.stderr)
+        self.assertIn("1 new; 1 remarks, 1 not handled", collected.stdout)
+        listed = subprocess.run(
+            [sys.executable, "-I", str(old_tool), "list", "--bucket", str(self.work)],
+            capture_output=True, text=True,
+            env={**os.environ, "HOME": str(self.home), "T3_USERDATA": str(self.work)},
+        )
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertIn("made-up remark via old path", listed.stdout)
+
+        fw = self.work / "fw"
+        (fw / "chief-kit").mkdir(parents=True)
+        shutil.copy2(ROOT / KIT / "remarks.py", fw / "chief-kit" / "remarks.py")
+        (fw / "remarks.py").write_text(
+            "import json, sys\nprint(json.dumps(sys.argv[1:]))\nsys.exit(42)\n"
+        )
+        sent = ["collect", "--since", "2030-01-01T00:00", "--bucket", "my dir"]
+        fwd = subprocess.run([sys.executable, "-I", str(fw / "chief-kit" / "remarks.py"), *sent],
+                             capture_output=True, text=True)
+        self.assertEqual(fwd.returncode, 42, fwd.stderr)
+        self.assertEqual(json.loads(fwd.stdout), sent)
+
+        esc = self.work / "esc"
+        outside = self.work / "elsewhere"
+        (esc / "chief-kit").mkdir(parents=True)
+        outside.mkdir()
+        marker = outside / "ran"
+        (outside / "target.py").write_text(f"import pathlib\npathlib.Path({str(marker)!r}).write_text('ran')\n")
+        shutil.copy2(ROOT / KIT / "remarks.py", esc / "chief-kit" / "remarks.py")
+        (esc / "remarks.py").symlink_to(outside / "target.py")
+        escaped = subprocess.run([sys.executable, "-I", str(esc / "chief-kit" / "remarks.py"), "list"],
+                                 capture_output=True, text=True)
+        self.assertNotEqual(escaped.returncode, 0)
+        self.assertIn("not a file beside chief-kit", escaped.stderr)
+        self.assertFalse(marker.exists())
+
+        miss = self.work / "miss"
+        (miss / "chief-kit").mkdir(parents=True)
+        shutil.copy2(ROOT / KIT / "remarks.py", miss / "chief-kit" / "remarks.py")
+        missing = subprocess.run([sys.executable, "-I", str(miss / "chief-kit" / "remarks.py"), "list"],
+                                 capture_output=True, text=True)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("not a file beside chief-kit", missing.stderr)
 
 
 if __name__ == "__main__":

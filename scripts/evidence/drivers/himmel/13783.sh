@@ -2,7 +2,7 @@
 # evidence: A stop command killed during its send, then repeated, leaves status successful.
 # not-shown: a real T3 server; a stand-in answers the thread commands, and no hold placed by hand is tried
 # verify: fix
-# mutate: scripts/handover/chief-kit/stop.sh::printf '#retried\t%s\n' "$stamp" >> "$old" || say "WARNING: could not record retry in $old"
+# mutate: scripts/handover/stop.sh::printf '#retried\t%s\n' "$stamp" >> "$old" || say "WARNING: could not record retry in $old"
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

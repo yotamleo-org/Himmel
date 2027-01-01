@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines
 # Tests for scripts/telegram/break-glass.sh and scripts/cr/cr-reset.sh
-#: the shell half of the Telegram break-glass ops. Everything is
-# a fixture: a bare origin + primary clone + linked worktree under mktemp, a
-# fake HOME, and stubs for gh, systemctl, the bank preflight, the T3 send and thread lookup,
-# chief.sh and close-wrapped-worker.sh. No real launch, merge or restart.
-# BREAK_GLASS_SUT / CR_RESET_SUT override the scripts under test (RED control).
+#: the shell half of the Telegram break-glass ops.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

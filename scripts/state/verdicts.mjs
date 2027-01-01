@@ -1,14 +1,58 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import * as D from './db.mjs';
-import { openReadOnly } from './open-readonly.mjs';
+import { mayExist, openReadOnly } from './open-readonly.mjs';
 
 const { StateDbError } = D;
 const SCHEMA = 4;
 const TICKET = /\b(?!(?:UTF|SHA|ISO|RFC|CVE|MD|AES)-)[A-Z]{2,}-[0-9]+\b/;
+const KNOWN_TICKET = /(?:^|[^a-z0-9])(himmel-[0-9]+)(?=$|[^a-z0-9])/i;
+const BRANCH_TICKET = /(?:^|\/)(?!(?:pr|utf|sha|iso|rfc|cve|md|aes|round|step|part|slice|feat|fix|chore|docs|test|ci|build|refactor|perf|revert)-)([a-z]{2,12}-[0-9]+)(?=$|[^a-z0-9])/i;
+const EXPLICIT_TICKET = /^(?!(?:UTF|SHA|ISO|RFC|CVE|MD|AES)-)([A-Z][A-Z0-9]*-[0-9]+)$/i;
+
+const ticketIn = (s, exact = false) => {
+  if (typeof s !== 'string' || !s) return null;
+  if (exact) {
+    const e = s.trim().match(EXPLICIT_TICKET);
+    if (e) return e[1].toUpperCase();
+  }
+  const u = s.match(TICKET);
+  if (u) return u[0];
+  const k = s.match(KNOWN_TICKET);
+  return k ? k[1].toUpperCase() : null;
+};
+
+const branchTicket = (s) => {
+  const direct = ticketIn(s);
+  if (direct) return direct;
+  if (typeof s !== 'string' || !s) return null;
+  const m = s.match(BRANCH_TICKET);
+  return m ? m[1].toUpperCase() : null;
+};
+
+const repoMatches = (dbRepo, rowRepo, slug) => {
+  if (!dbRepo) return false;
+  const a = dbRepo.toLowerCase();
+  if (rowRepo && rowRepo.includes('/')) return a === rowRepo.toLowerCase();
+  const b = String(rowRepo || slug || '').toLowerCase();
+  return Boolean(b) && (a === b || a.endsWith(`/${b}`));
+};
+
+function paperTicket(file) {
+  if (!stillThere(file)) return null;
+  const lines = fs.readFileSync(file, 'utf8').replaceAll('\r', '').split('\n');
+  const at = lines.findIndex((l) => /^## Verdict\s*$/.test(l));
+  const first = at < 0 ? -1 : lines.findIndex((l, i) => i > at && l.trim());
+  const end = first < 0 ? -1 : lines.findIndex((l, i) => i > first + 1 && !l.trim());
+  const header = first < 0 ? [] : lines.slice(first + 2, end < 0 ? undefined : end);
+  const raw = header.find((l) => l.startsWith('ticket: '))?.slice(8).trim();
+  return ticketIn(raw, true) ?? ticketIn(lines[0] ?? '');
+}
 
 export function parsePaper(text) {
   const lines = text.replaceAll('\r', '').split('\n');
@@ -194,13 +238,131 @@ const LIST_LIMIT = 100;
 export function latestByPr(db, limit = LIST_LIMIT) {
   const newest = db.prepare(`SELECT * FROM verdicts WHERE (pr IS NOT NULL OR (path LIKE 't3:%' AND repo IS NOT NULL)) AND verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
     ORDER BY written_at DESC, name LIKE 'import-%', path`);
+  const push = (map, k, v) => { const list = map.get(k); if (list) list.push(v); else map.set(k, [v]); };
+  const mergesByPr = new Map(), mergesByHead = new Map();
+  for (const m of db.prepare('SELECT repo, number, ticket, sha FROM merges ORDER BY event_id DESC').all()) {
+    push(mergesByPr, m.number, m);
+    if (m.sha) push(mergesByHead, m.sha, m);
+  }
+  const prsByPr = new Map(), prsByHead = new Map();
+  for (const p of db.prepare('SELECT repo, number, ticket, branch, head FROM prs ORDER BY event_id DESC').all()) {
+    push(prsByPr, p.number, p);
+    if (p.head) push(prsByHead, p.head, p);
+  }
+  const slicesByPr = new Map();
+  for (const s of db.prepare('SELECT repo, pr, ticket FROM slices WHERE pr IS NOT NULL ORDER BY event_id DESC').all()) push(slicesByPr, s.pr, s);
+  const knownTickets = new Set(db.prepare('SELECT key FROM tickets').all().map((r) => r.key));
+  const stepByHeadPr = new Map(), stepsByHead = new Map(), stepsByPr = new Map();
+  for (const e of db.prepare("SELECT subject AS ticket, json_extract(body,'$.number') AS pr, json_extract(body,'$.head_sha') AS head FROM events WHERE kind='pr.go_step' ORDER BY id DESC").all()) {
+    const t = ticketIn(e.ticket, true);
+    if (!t) continue;
+    const ePr = typeof e.pr === 'number' && e.pr > 0 ? e.pr : null;
+    if (e.head && ePr !== null && !stepByHeadPr.has(`${e.head}#${ePr}`)) stepByHeadPr.set(`${e.head}#${ePr}`, t);
+    if (e.head) push(stepsByHead, e.head, { pr: ePr, ticket: t });
+    if (ePr !== null) push(stepsByPr, ePr, { head: e.head || null, ticket: t });
+  }
+  const runByHead = new Map();
+  for (const r of db.prepare("SELECT json_extract(body,'$.commit') AS head, json_extract(body,'$.ticket') AS ticket FROM rows WHERE type='run' ORDER BY event_id DESC").all()) {
+    const t = ticketIn(r.ticket, true);
+    if (r.head && t && !runByHead.has(r.head)) runByHead.set(r.head, t);
+  }
+  const slugOf = (r) => (r.path.startsWith('t3:') ? r.repo : path.basename(path.dirname(path.dirname(path.dirname(r.path)))));
+  const verdictsByHead = new Map(), verdictsByPr = new Map();
+  for (const v of db.prepare(`SELECT path, repo, pr, head FROM verdicts WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'`).all()) {
+    const entry = { repo: v.repo, slug: slugOf(v), pr: v.pr };
+    if (v.head) push(verdictsByHead, v.head, entry);
+    if (v.pr !== null) push(verdictsByPr, v.pr, entry);
+  }
+  const samePr = (a, b) => a === null || b === null || a === b;
+  const verdictRepoMatches = (v, r, repo) => {
+    if (v.repo?.includes('/') && r.repo?.includes('/')) return v.repo.toLowerCase() === r.repo.toLowerCase();
+    if (v.repo?.includes('/')) return repoMatches(v.repo, r.repo, repo);
+    if (r.repo?.includes('/')) return repoMatches(r.repo, v.repo, v.slug);
+    const a = String(v.repo || v.slug || '').toLowerCase();
+    const b = String(r.repo || repo || '').toLowerCase();
+    return Boolean(a) && a === b;
+  };
+  const prKnownTicket = (p) => {
+    const t = ticketIn(p.ticket, true);
+    return t && knownTickets.has(t) ? t : null;
+  };
+  const ticketFor = (r, repo) => {
+    if (r.path.startsWith('t3:')) {
+      const fromThread = ticketIn(r.branch, true);
+      if (fromThread) return fromThread;
+    }
+    const merges = r.pr !== null ? (mergesByPr.get(r.pr) ?? []) : [];
+    const prs = r.pr !== null ? (prsByPr.get(r.pr) ?? []) : [];
+    const slices = r.pr !== null ? (slicesByPr.get(r.pr) ?? []) : [];
+    const prVerdicts = r.pr !== null ? (verdictsByPr.get(r.pr) ?? []) : [];
+    const headPrs = r.head ? (prsByHead.get(r.head) ?? []) : [];
+    const headMerges = r.head ? (mergesByHead.get(r.head) ?? []) : [];
+    const headSteps = r.head ? (stepsByHead.get(r.head) ?? []) : [];
+    const headVerdicts = r.head ? (verdictsByHead.get(r.head) ?? []) : [];
+    const hasPrDbRow = merges.length > 0 || prs.length > 0 || slices.length > 0;
+    const prRepoOk =
+      merges.every((m) => repoMatches(m.repo, r.repo, repo)) &&
+      prs.every((p) => repoMatches(p.repo, r.repo, repo)) &&
+      slices.every((s) => repoMatches(s.repo, r.repo, repo)) &&
+      (hasPrDbRow || (
+        prVerdicts.every((v) => verdictRepoMatches(v, r, repo)) &&
+        (!r.head || (
+          headPrs.every((p) => !samePr(p.number, r.pr) || repoMatches(p.repo, r.repo, repo)) &&
+          headMerges.every((m) => !samePr(m.number, r.pr) || repoMatches(m.repo, r.repo, repo)) &&
+          headVerdicts.every((v) => !samePr(v.pr, r.pr) || verdictRepoMatches(v, r, repo))
+        ))
+      ));
+    const headScoped = Boolean(r.head) &&
+      headPrs.every((p) => repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) &&
+      headMerges.every((m) => repoMatches(m.repo, r.repo, repo) && samePr(m.number, r.pr)) &&
+      headSteps.every((s) => samePr(s.pr, r.pr) && (s.pr === null || prRepoOk)) &&
+      headVerdicts.every((v) => verdictRepoMatches(v, r, repo) && samePr(v.pr, r.pr));
+    const stepHeadOk = (stHead) => {
+      if (!stHead) return true;
+      const stPrs = prsByHead.get(stHead) ?? [];
+      const stMerges = mergesByHead.get(stHead) ?? [];
+      if (!stPrs.every((p) => repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr))) return false;
+      if (!stMerges.every((m) => repoMatches(m.repo, r.repo, repo) && samePr(m.number, r.pr))) return false;
+      if (!hasPrDbRow) {
+        const stVerdicts = verdictsByHead.get(stHead) ?? [];
+        if (!stVerdicts.every((v) => verdictRepoMatches(v, r, repo) && samePr(v.pr, r.pr))) return false;
+      }
+      return true;
+    };
+    if (r.pr !== null) {
+      for (const m of merges) if (repoMatches(m.repo, r.repo, repo)) { const t = ticketIn(m.ticket, true); if (t) return t; }
+      for (const s of slices) if (repoMatches(s.repo, r.repo, repo)) { const t = ticketIn(s.ticket, true); if (t) return t; }
+    }
+    if (!r.path.startsWith('t3:')) {
+      const fromPaper = paperTicket(r.path);
+      if (fromPaper) return fromPaper;
+    }
+    for (const p of prs) if (repoMatches(p.repo, r.repo, repo)) { const t = prKnownTicket(p); if (t) return t; }
+    for (const p of headPrs) if (repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) { const t = prKnownTicket(p); if (t) return t; }
+    if (r.pr !== null && prRepoOk) {
+      if (r.head && stepHeadOk(r.head)) {
+        const st = stepByHeadPr.get(`${r.head}#${r.pr}`);
+        if (st) return st;
+      }
+      for (const st of stepsByPr.get(r.pr) ?? []) {
+        if (stepHeadOk(st.head)) return st.ticket;
+      }
+    }
+    if (headScoped) {
+      const run = runByHead.get(r.head);
+      if (run) return run;
+    }
+    for (const p of prs) if (repoMatches(p.repo, r.repo, repo)) { const t = branchTicket(p.branch); if (t) return t; }
+    for (const p of headPrs) if (repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) { const t = branchTicket(p.branch); if (t) return t; }
+    return branchTicket(r.branch) ?? ticketIn(r.qid);
+  };
   const out = new Map();
   for (const r of newest.iterate()) {
-    const repo = r.path.startsWith('t3:') ? r.repo : path.basename(path.dirname(path.dirname(path.dirname(r.path))));
+    const repo = slugOf(r);
     const key = `${repo}#${r.pr ?? r.branch}`;
     if (out.has(key)) continue;
     const points = JSON.parse(r.points).map((p) => ({ ...p, state: p.kind === 'leftover' && TICKET.test(p.text) ? 'filed' : 'open' }));
-    out.set(key, { id: r.path, repo, pr: r.pr, branch: r.branch, verdict: r.verdict, cause: r.cause, model: r.model, writtenAt: r.written_at, points });
+    out.set(key, { id: r.path, repo, pr: r.pr, branch: r.branch, ticket: ticketFor(r, repo), verdict: r.verdict, cause: r.cause, model: r.model, writtenAt: r.written_at, points });
     if (out.size === limit) break;
   }
   return [...out.values()];
@@ -251,6 +413,79 @@ export function numbersOf(db) {
 export function paperText(db, file) {
   if (!db.prepare('SELECT 1 x FROM verdicts WHERE path=?').get(file) || !stillThere(file)) throw new StateDbError('missing', 'no such paper');
   return fs.readFileSync(file, 'utf8');
+}
+
+const ROOT_ENV_KEYS = ['HOME', 'HIMMEL_STATE_DB_DIR', 'HIMMEL_TMP_ROOT', 'TICKET_STATUS_STATE_DIR', 'HIMMEL_JIRA_MIRROR', 'JIRA_PROJECT_KEY'];
+const dbEnvCache = new Map();
+const snapshotRootEnv = (env) => Object.fromEntries(ROOT_ENV_KEYS.filter((k) => env[k] !== undefined).map((k) => [k, env[k]]));
+const rememberDbEnv = (file, env) => {
+  dbEnvCache.delete(file);
+  if (dbEnvCache.size >= 64) dbEnvCache.delete(dbEnvCache.keys().next().value);
+  dbEnvCache.set(file, env);
+};
+
+export function judgesDbFile(env = process.env) {
+  try {
+    const file = D.resolveRoot({ env }).dbPath;
+    rememberDbEnv(file, snapshotRootEnv(env));
+    return file;
+  } catch {
+    const file = env.HIMMEL_STATE_DB_DIR
+      ? path.join(env.HIMMEL_STATE_DB_DIR, 'himmel-state.db')
+      : path.join(env.HOME || os.homedir(), '.himmel', 'state', 'db', 'himmel-state.db');
+    rememberDbEnv(file, null);
+    return file;
+  }
+}
+
+export function stateDbJudgesWatermark(Database, file, env) {
+  if (!file) return null;
+  let checkEnv;
+  if (env != null) checkEnv = env;
+  else if (dbEnvCache.has(file)) {
+    checkEnv = dbEnvCache.get(file);
+    if (!checkEnv) return null;
+  } else checkEnv = process.env;
+  let resolved;
+  try { resolved = D.resolveRoot({ env: checkEnv }).dbPath; } catch { return null; }
+  if (resolved !== file) return null;
+  if (!mayExist(file)) return 'db:absent';
+  let db;
+  try {
+    db = openReadOnly(Database, file, 1000);
+    db.exec('PRAGMA busy_timeout = 1000');
+    const all = (sql) => (typeof db.query === 'function' ? db.query(sql).all() : db.prepare(sql).all());
+    const one = (sql) => (typeof db.query === 'function' ? db.query(sql).get() : db.prepare(sql).get());
+    const iter = (sql) => (typeof db.query === 'function' ? db.query(sql).iterate() : db.prepare(sql).iterate());
+    const meta = all(`SELECT key, value FROM meta
+      WHERE key IN ('enabled', 'schema_version', 'judge_threads_floor', 'judge_threads_read')
+      ORDER BY key`);
+    const m = Object.fromEntries(meta.map((r) => [r.key, r.value]));
+    if (m.enabled !== '1' || Number(m.schema_version) < SCHEMA) {
+      return `db:off:${m.enabled ?? ''}:${m.schema_version ?? ''}`;
+    }
+    const h = crypto.createHash('sha256');
+    for (const r of meta) h.update(`m:${r.key}=${r.value}\n`);
+    const agg = one(`SELECT
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM merges) AS merges,
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM prs) AS prs,
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM slices WHERE pr IS NOT NULL) AS slices,
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM tickets) AS tickets,
+      (SELECT count(*) || ':' || coalesce(max(id), 0) FROM events WHERE kind = 'pr.go_step') AS steps,
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM rows WHERE type = 'run') AS runs`);
+    h.update(`a:${agg.merges}|${agg.prs}|${agg.slices}|${agg.tickets}|${agg.steps}|${agg.runs}\n`);
+    let count = 0;
+    for (const r of iter(`SELECT path, stamp, pr, repo, branch, head, verdict, model, written_at, cause, points
+      FROM verdicts ORDER BY path`)) {
+      count++;
+      h.update(`v:${r.path}\0${r.stamp}\0${r.pr ?? ''}\0${r.repo ?? ''}\0${r.branch ?? ''}\0${r.head ?? ''}\0${r.verdict ?? ''}\0${r.model ?? ''}\0${r.written_at ?? ''}\0${r.cause ?? ''}\0${r.points}\n`);
+    }
+    return `db:sql:${count}:${h.digest('hex')}`;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
 }
 
 function main([op, arg, ...extra]) {
