@@ -83,7 +83,7 @@ with open(path, "wb") as f:
     f.write(data)
 PY
 
-made_up="ghp_HIMMELFIXTURE$(printf 'a1b2c3d4e5%.0s' 1 2 3 | cut -c1-23)"
+made_up="ghp_$(printf 'a1b2c3d4e5%.0s' 1 2 3 4 | cut -c1-36)"
 
 new_repo() {
   d=$1

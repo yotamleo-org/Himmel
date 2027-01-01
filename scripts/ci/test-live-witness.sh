@@ -20,6 +20,13 @@ mkdir -p "$HOME"
 export SUITE_LIVE_EXEMPT="$sb/exempt-none"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME LIVE_WITNESS_ACCOUNT_HOME
 
+if HIMMEL_LUNA_CONFIG_PATH="$sb/outer.json" HIMMEL_LANE_POLICY_PATH="$sb/outer-lanes.json" HIMMEL_POLICY_FOLLOWS_HOME=0 bash "$LW" run --label policy -- bash -c '
+    [ "${HIMMEL_POLICY_FOLLOWS_HOME:-}" = 1 ] && [ -z "${HIMMEL_LUNA_CONFIG_PATH:-}${HIMMEL_LANE_POLICY_PATH:-}" ] && [ -f "$HOME/.himmel/config.json" ]'; then
+  pass "policy follows the decoy home"
+else
+  fail "the wrapped command inherited the caller's settings"
+fi
+
 echo "== W1: a write under the decoy HOME exits 86 and names the label and the path =="
 out=$(bash "$LW" run --label x -- bash -c 'mkdir -p "$HOME/.claude/p"' 2>&1)
 rc=$?

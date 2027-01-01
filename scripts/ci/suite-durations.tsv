@@ -187,7 +187,6 @@ marketplace/plugins/obsidian-triage/tests/test-x-scrapling.sh	5
 marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	33
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	1
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	11
-scripts/agents-md/test-pointers.sh	0
 scripts/api-lane/test-claude-api.sh	308
 scripts/ci/test-apt-install.sh	7
 scripts/ci/test-cancel-superseded-runs.sh	1
@@ -900,12 +899,10 @@ scripts/lib/test-worktree-inuse.sh	2
 scripts/lint/test-check-history-comments.sh	4
 scripts/lint/test-check-mcp-sdk-v1.sh	1
 scripts/lint/test-check-platform-dropped.sh	4
-scripts/lint/test-check-rule-tags.sh	0
 scripts/lint/test-check-swallowed-errors.sh	2
 scripts/lint/test-check-test-honesty.sh	45
 scripts/lint/test-exit-parity.sh	60
 scripts/lint/test-flag-parity.sh	1
-scripts/lint/test-list-enforced-rules.sh	1
 scripts/lint/test-shell-lint.sh	58
 scripts/lint/test-skill-lint.sh	26
 scripts/lint/test-vendored-domain-modeling.sh	0

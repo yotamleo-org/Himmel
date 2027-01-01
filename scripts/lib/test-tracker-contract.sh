@@ -258,6 +258,140 @@ eq "I5 live-pid lock blocks rc" 1 "$rc"
 has "I5 live-pid lock message names the owner" "$livepid" "$(cat "$R/blocked.err")"
 [ ! -e "$TRACKER_STORE/LOCAL-1.md" ] && ok || bad "I5 a mint went through a live lock"
 
+mkdir "$T/slow-bin" "$T/watch-bin"
+cat > "$T/slow-bin/mkdir" <<'SHIM_EOF'
+#!/usr/bin/env bash
+last="${!#}"
+if [ "$last" != "$RACE_TARGET" ] || [ -e "$last" ]; then exec "$REAL_MKDIR" "$@"; fi
+: > "$RACE_DIR/looked.$$"
+n=0
+while [ ! -e "$RACE_DIR/go" ]; do
+    n=$((n + 1))
+    [ "$n" -lt 3000 ] || exit 99
+    sleep 0.02
+done
+exec "$REAL_MKDIR" -p "$last"
+SHIM_EOF
+cat > "$T/watch-bin/rm" <<'SHIM_EOF'
+#!/usr/bin/env bash
+if [ "$*" = "-rf $TRACKER_STORE/.lock" ]; then
+    : > "$RACE_DIR/removing.$$"
+    n=0
+    while [ ! -e "$RACE_DIR/go-remove" ]; do
+        n=$((n + 1))
+        [ "$n" -lt 3000 ] || exit 99
+        sleep 0.02
+    done
+fi
+exec "$REAL_RM" "$@"
+SHIM_EOF
+mkdir "$T/pair-bin"
+cat > "$T/pair-bin/date" <<'SHIM_EOF'
+#!/usr/bin/env bash
+[ "$1" = -u ] || exec "$REAL_DATE" "$@"
+: > "$RACE_DIR/writing.$$"
+n=0
+while [ "$n" -lt 100 ]; do
+    both=("$RACE_DIR"/writing.*)
+    [ "${#both[@]}" -lt 2 ] || break
+    n=$((n + 1))
+    sleep 0.02
+done
+exec "$REAL_DATE" "$@"
+SHIM_EOF
+chmod +x "$T/slow-bin/mkdir" "$T/watch-bin/rm" "$T/pair-bin/date"
+REAL_MKDIR=$(command -v mkdir)
+REAL_RM=$(command -v rm)
+REAL_DATE=$(command -v date)
+export REAL_MKDIR REAL_RM REAL_DATE
+
+race_count() {
+    set -- "$RACE_DIR/$1".*
+    if [ -e "$1" ]; then echo "$#"; else echo 0; fi
+}
+race_until() {
+    local n=0
+    while [ "$n" -lt 3000 ] && [ "$(race_count "$1")" -lt 2 ] && [ "$(race_count rc)" -eq 0 ]; do
+        n=$((n + 1))
+        sleep 0.02
+    done
+}
+race_lock() {
+    local path="$2" i
+    RACE_DIR="$R/race"
+    mkdir "$RACE_DIR"
+    for i in 1 2; do
+        # shellcheck disable=SC2016 # The child shell expands its own variables.
+        PATH="$path" RACE_DIR="$RACE_DIR" RACE_TARGET="$1" TRACKER_LOCK_TRIES=1 bash -c '
+            . "$1"
+            _tracker_local_lock "$TRACKER_STORE"
+            echo "$?" > "$RACE_DIR/rc.$2"
+            n=0
+            while [ "$n" -lt 3000 ] && { [ ! -e "$RACE_DIR/rc.1" ] || [ ! -e "$RACE_DIR/rc.2" ]; }; do
+                n=$((n + 1))
+                sleep 0.02
+            done
+        ' _ "$LIB" "$i" 2>/dev/null &
+    done
+    race_until looked
+    : > "$RACE_DIR/go"
+    race_until removing
+    : > "$RACE_DIR/go-remove"
+    wait
+    RACE=$(sort -n "$RACE_DIR/rc.1" "$RACE_DIR/rc.2" | tr '\n' ' ')
+}
+dead_lock() {
+    mkdir -p "$TRACKER_STORE/.lock"
+    bash -c 'echo $$' > "$TRACKER_STORE/.lock/owner"
+}
+
+fresh_env local
+mkdir "$TRACKER_STORE"
+race_lock "$TRACKER_STORE/.lock" "$T/slow-bin:$PATH"
+eq "mint lock: both callers were past the look of a slow mkdir" 2 "$(race_count looked)"
+eq "mint lock: a slow mkdir has one winner" "0 1 " "$RACE"
+
+fresh_env local
+mkdir "$TRACKER_STORE"
+race_lock "$TRACKER_STORE/.lock" "$PATH"
+eq "mint lock control: the real mkdir has one winner" "0 1 " "$RACE"
+
+fresh_env local
+mkdir "$TRACKER_STORE"
+RACE_DIR="$R/race"
+mkdir "$RACE_DIR"
+for i in 1 2; do
+    # shellcheck disable=SC2016 # The child shell expands its own variables.
+    PATH="$T/slow-bin:$T/pair-bin:$PATH" RACE_DIR="$RACE_DIR" RACE_TARGET="$TRACKER_STORE/.lock" \
+        bash -c '. "$1"; tracker_id_new Task "pair $2"' _ "$LIB" "$i" > "$R/pair.$i" 2>/dev/null &
+done
+race_until looked
+: > "$RACE_DIR/go"
+wait
+eq "mint: two items made at once past a slow mkdir get two numbers" "LOCAL-1 LOCAL-2 " "$(sort "$R/pair.1" "$R/pair.2" | tr '\n' ' ')"
+eq "mint: both items are kept" 2 "$(cat "$TRACKER_STORE"/LOCAL-*.md | grep -c '^title: "pair [12]"$')"
+eq "mint: both items carry their creation time" 2 "$(cat "$TRACKER_STORE"/LOCAL-*.md | grep -cE '^created: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$')"
+
+fresh_env local
+dead_lock
+race_lock "$TRACKER_STORE/.lock.reclaim" "$T/slow-bin:$T/watch-bin:$PATH"
+eq "dead mint lock: one caller removes it past a slow mkdir" 1 "$(race_count removing)"
+eq "dead mint lock: a slow mkdir has one winner" "0 1 " "$RACE"
+[ ! -e "$TRACKER_STORE/.lock.reclaim" ] && ok || bad "dead mint lock: the reclaim claim was left behind"
+
+fresh_env local
+dead_lock
+race_lock "$TRACKER_STORE/.lock.reclaim" "$T/watch-bin:$PATH"
+eq "dead mint lock control: one caller removes it" 1 "$(race_count removing)"
+eq "dead mint lock control: one winner" "0 1 " "$RACE"
+
+fresh_env local
+mkdir "$TRACKER_STORE"
+# shellcheck disable=SC2016 # The child shell expands its own variables.
+TRACKER_LOCK_TRIES=1 bash -c '. "$1"; claim_file() { return 2; }; _tracker_local_lock "$TRACKER_STORE"' _ "$LIB" 2>/dev/null; rc=$?
+eq "mint lock: a claim that ends in an error is no win" 1 "$rc"
+[ ! -e "$TRACKER_STORE/.lock" ] && ok || bad "mint lock: a claim that ended in an error left the lock behind"
+
 fresh_env local
 mkdir -p "$TRACKER_STORE/next-id.tmp"
 out=$(tracker_id_new Task "no advance" 2>/dev/null); rc=$?

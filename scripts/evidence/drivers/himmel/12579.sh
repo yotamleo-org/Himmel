@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 const [root, dir] = process.argv.slice(2);
 const ledger = dir + "/route-ledger.jsonl";
 const ask = (id, ...more) => spawnSync(process.execPath, [root + "/scripts/lanes/route.mjs", "ask", "--kind", "edit-list", "--no-lanes", "--record",
-  "--session", "s1", "--tool-use-id", id, ...more], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_ROUTE_LEDGER: ledger } });
+  "--session", "s1", "--tool-use-id", id, ...more], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LANE_POLICY_PATH: dir + "/no-lane-policy.json", HIMMEL_ROUTE_LEDGER: ledger } });
 ask("a1");
 ask("a2", "--step", "+1", "--authority", "check:out.txt");
 try {

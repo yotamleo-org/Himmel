@@ -212,6 +212,7 @@ cat > "$work/fake-systemctl" <<STUB
 echo "\$*" >> "$work/systemctl.calls"
 case "\$*" in
   "--user daemon-reload"|"--user enable qmd-daemon.service") ;;
+  "--user show -p FragmentPath --value qmd-daemon.service") echo; exit 0 ;;
   *) echo "fake-systemctl: unexpected arguments: \$*" >&2; exit 2 ;;
 esac
 [ "\${FAKE_SYSTEMCTL_FAIL:-}" = "\$2" ] && exit 1
@@ -233,7 +234,8 @@ if [ "$(uname -s)" = "Linux" ]; then
   [ -f "$bhome/units/qmd-daemon.service" ] || fail "RED: adopt with qmd present did not write qmd-daemon.service"
   grep -Fxq -- '--user enable qmd-daemon.service' "$work/systemctl.calls" \
     || fail "RED: adopt did not enable qmd-daemon.service"
-  ! grep -Fvxq -e '--user daemon-reload' -e '--user enable qmd-daemon.service' "$work/systemctl.calls" \
+  ! grep -Fvxq -e '--user daemon-reload' -e '--user enable qmd-daemon.service' \
+    -e '--user show -p FragmentPath --value qmd-daemon.service' "$work/systemctl.calls" \
     || fail "adopt passed systemctl an argument the boot unit never uses"
   grepq "$(cat "$bhome/units/qmd-daemon.service")" -F "$repo_root/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" \
     || fail "boot unit does not run this checkout's ensure-qmd-daemon.sh"

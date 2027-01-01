@@ -1,9 +1,8 @@
 # changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>, bun:<dir> = a folder of Bun tests that is no package)<TAB>wide = a repo-wide check, not a test of that file
-^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/guardrails/test-hook-probe.sh scripts/hermes/test-parity-measure.sh scripts/lint/test-list-enforced-rules.sh go:core
+^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/guardrails/test-hook-probe.sh scripts/hermes/test-parity-measure.sh go:core
 ^scripts/himmel/phase/(live|speaks-once)$	scripts/himmel/test-phase-twice.sh
 ^scripts/hooks/initiative-runbook\.md$	scripts/hooks/test-inject-initiative.sh
 ^(\.claude|marketplace/plugins/[^/]+)/agents/[^/]+\.md$	scripts/test-agent-web-tools.sh
-(^|/)(_?CLAUDE|AGENTS)\.md$	scripts/agents-md/test-pointers.sh
 ^scripts/hooks/(lib/)?(([^t/]|t([^e/]|e([^s/]|s([^t/]|t[^-/]))))[^/]*|t(e(st?)?)?)\.sh$	scripts/hooks/test-crlf-boundary.sh	wide
 ^scripts/hooks/(afk-(denied|prompt)-to-request|auto-approve-safe-bash|block-(destructive-commands|docker-privesc|graphify-egress|infra-destroy|read-secrets)|check-update-available|chief-compact-reinject|detect-token-in-output|inject-(initiative|worktree-nudge)|mcp-policy|notify-chief-on-prompt|permission-allow-gate-shapes|qmd-staleness-notice|record-hook-integrity|remarks-hook|stop-chief-(ask-mirror|idle-guard|telegram-reply)|telegram-(notification|session-end))\.sh$|^scripts/hooks/stop-queue\.mjs$|^marketplace/plugins/himmel-ops/hooks/(block-(agent-native-egress|token-shaped-web-query)|lib/himmel-scope|peer-taint-(gate|mark|resume)|phi-read-mark|run-node)\.sh$|^scripts/(himmel/phase-entry\.sh|observability/session-run-hook\.ts)$|^scripts/lib/(bash-ast|detach|git-clean|guard-empty-expansion|handover-path|initiative-workers|load-dotenv|merge-block-alert|redact|release-check|resolve-node|run-node|session-name|timeout-bin|update-channel|usage-preflight)\.sh$	scripts/hooks/bench-hook-stack.test.mjs	wide
 ^(scripts|marketplace/plugins/himmel-ops)/(.*/)?(([^t/]|t([^e/]|e([^s/]|s([^t/]|t[^-/]))))[^/]*|t(e(st?)?)?)\.sh$|^(scripts|marketplace/plugins/himmel-ops)/hooks/(lib/)?(([^t./]|t([^e./]|e([^s./]|s([^t./]|t[^-./]))))[^./]*|t(e(st?)?)?)\.m?js$|^scripts/guardrails/(mcp-policy|egress-matrix)\.json$	scripts/hooks/test-hook-jq-no-user-library.sh	wide
@@ -51,4 +50,7 @@
 ^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py
 ^(scripts/(jira|bitbucket|himmel-run)|plugins/himmel-(gh|jira)|marketplace/plugins/(himmel-bus|luna-mcp))/.*([^d]|[^m]d|[^.]md)$	scripts/ci/test-pr-plan.sh	wide
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
+^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
 ^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide
+^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
+^scripts/hooks/run-hook-with-bash\.js$	go:core
