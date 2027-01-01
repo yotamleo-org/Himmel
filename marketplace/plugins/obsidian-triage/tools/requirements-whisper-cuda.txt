@@ -20,3 +20,4 @@ nvidia-cudnn-cu12==9.29.0.40 ; platform_machine == 'x86_64' and sys_platform == 
     --hash=sha256:69e3b98a4307d9981cdb9503e252a9c7d1d760ded838b5728db98b714ba97088 \
     --hash=sha256:d9b9184290e7f9997bcd7ccaef4e992f7f736e0717755bbd6002afac611e97aa
     # via -r requirements-whisper-cuda.in
+# proof

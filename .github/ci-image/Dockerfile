@@ -111,3 +111,4 @@ RUN python3 -m pip install --no-cache-dir --break-system-packages --ignore-insta
 # trust stores. The apt ca-certificates above is unpinned, so a rebuild takes the fixed
 # package; this fails the build if the distrusted root is still in the bundle.
 RUN ! find /usr/share/ca-certificates /etc/ssl/certs -name 'emSign_ECC_Root_CA_-_G3*' | grep -q .
+# proof
