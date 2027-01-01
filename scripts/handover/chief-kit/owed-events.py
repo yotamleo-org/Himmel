@@ -7,7 +7,7 @@ with owe.sh close; the identity survives restart/succession and never reopens.
 A past-due or undated keyed non-proof step is named by its own row id in pending; no row is
 written for it. Open proof rows follow explicit wakes or fire immediately for a source PR.
 Legacy keyed rows without either surface as notices only. Proof rows never enter step deadline handling.
-The original row ID is the notification input. Only proof-launch.sh builds briefs
+The original row ID is the notification input. A proof worker's brief names the rows
 and arms workers, so observing a proof never creates another obligation.
 A wake that ran out of its window unfired gets one `proof-wake-expired` notice, a failed reader one
 `proof-wake-read-failed` notice a day, a row held by a staging need one open `proof-staged` notice (again seven days

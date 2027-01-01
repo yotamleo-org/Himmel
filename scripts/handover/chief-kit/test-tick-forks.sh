@@ -1,16 +1,7 @@
 #!/usr/bin/env bash
-# PLATFORM GUARD: The chief kit is Linux-only
-# (pgrep, atq, suite locks, and claudex/konsole); this Bash 3.2 suite
-# exercises that platform-specific script.
+# test-tick-forks.sh — tick.sh starts few processes for one tick.
+# PLATFORM GUARD: the chief kit is Linux-only.
 # shellcheck disable=SC2154  # fails is set by the sourced tick-test-fixture.sh
-# test-tick-forks.sh -- the per-document loops of a tick fork a bounded number of external
-# commands, however many documents they walk: the inbox summary loop, the open-PR loop and the
-# release-state read. A counting shim on PATH logs every call of the commands those loops used
-# to run per document; a row adds documents and compares the log, so a cut that comes back
-# shows as a count, not as a timing. A tick also forks in poll loops that run a varying number
-# of times, so a count is the least of three ticks, the first of which fills the state files a
-# later one only reads. Each row first pins the output (the field still prints what it did),
-# then the budget.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

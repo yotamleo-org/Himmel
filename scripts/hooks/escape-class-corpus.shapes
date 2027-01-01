@@ -53,6 +53,7 @@ expansion-indirect-empty|||${!R} with R=Q and Q unset is empty (an unset R is a 
 expansion-adjacent-empty|||$V${Z} of two unset names is empty|||$V${Z}@@P@@
 expansion-empty-word|||an unset $V as its own word vanishes|||$V @@P@@
 expansion-empty-arg|||${V:-} between words is an empty argument|||@@P1@@ ${V:-} @@PR@@
+started-by-another|||flock takes its lock on the folder, then starts the payload|||flock . @@P@@
 # zsh class: the station shell, and Claude Code's Bash
 # tool, is zsh. These cut a value WITHOUT braces or with zsh-only flags; a
 # guard that models bash reads them as literal text. Rows named zsh-* are

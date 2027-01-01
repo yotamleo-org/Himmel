@@ -1,16 +1,6 @@
 // scripts/lanes/tests/profile-manifest.test.mjs
 // Static (hermetic, no spawning) half of the profile
-// context-budget architecture tests. Pins, per non-operator profile, the
-// EXACT enabled-plugin-id set and the contextBudget the registry declares,
-// so any registry edit that grows a profile's surface (bloat) or drops one
-// (manifest drift, e.g. a rename) goes RED until this fixture is updated in
-// the SAME commit — a reviewer sees the diff, not a silent surface change.
-//
-// Deliberately catalog-only (no opts.installed): this file must run inside
-// pre-commit with no network/agent stack, so the resolve below cannot depend
-// on the machine's live plugin universe (that gap is the measured probe's
-// job — scripts/lanes/profile-context-probe.mjs — which is NOT wired into
-// this hermetic suite because it spawns real, billed `claude` calls).
+// context-budget architecture tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

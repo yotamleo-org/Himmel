@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-egress-refresh.sh — hermetic suite for scripts/vm/ci-runner/egress-refresh.sh:
-# the allow-list the himmel-vm guest loads covers the hosts the shell-unit-shard
-# job reaches. getent, curl and nft are stubs; the jq filter is real.
-#
-# Fixture: hosts and addresses were resolved on 2026-10-18 and the CIDRs copied
-# from api.github.com/meta that cover them (web/api/git, same entries in each).
-#
+# test-egress-refresh.sh — hermetic suite for scripts/vm/ci-runner/egress-refresh.sh
 # Platform guard (linux-only): the SUT drives nft.
 # shellcheck disable=SC2015  # `check && ok || bad` is the suite's assertion idiom
 set -u

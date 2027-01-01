@@ -634,7 +634,7 @@ has "collection_gap_visible: a snapshot with no PR merged in the window says so,
 case "$Z$G" in *SECRET-BODY-TEXT*|*"gh api"*) fail "zero_thread_pr_vs_uncaptured: no review text or receipt reason text reaches the report";; *) pass "zero_thread_pr_vs_uncaptured: no review text or receipt reason text reaches the report";; esac
 
 ROOT="$(cd "$HERE/../.." && pwd)"
-python3 -I "$ROOT/scripts/cr/evals-page-gen.py" render --out "$TMP/evals-page.md" >/dev/null 2>&1
+python3 -I "$ROOT/scripts/handover/evals-page-gen.py" render --out "$TMP/evals-page.md" >/dev/null 2>&1
 missing=""
 while IFS= read -r p; do
   [ -e "$ROOT/$p" ] || missing="$missing $p"

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-vi.mock('../client.js', () => ({ request: vi.fn(), projectKey: () => 'ACME' }));
+vi.mock('../client.js', () => ({ request: vi.fn(), projectKey: () => 'ACME', severityField: () => undefined }));
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import {
@@ -16,6 +16,7 @@ import {
   type AdfDoc,
   type JiraComment,
 } from './move.js';
+import { registerEdit } from './edit.js';
 import { registerRelease } from './release.js';
 import { appendChain, loadKey } from '../release/ledger.js';
 import { makeNdStub } from '../operations/testlib-readiness-stub.js';
@@ -439,11 +440,83 @@ describe('K9: jira move and the keep record on its source', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  const source = (issuetype: string, priority: string, labels: string[] = []) => {
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation((async (method: string, path: string, body?: never) => {
+      const answer = await base(method, path, body);
+      if (method === 'GET' && path.startsWith('/issue/ACME-2?fields=summary')) {
+        const fields = (answer as { fields: Record<string, unknown> }).fields;
+        return { fields: { ...fields, issuetype: { name: issuetype }, priority: { name: priority }, labels } };
+      }
+      return answer;
+    }) as never);
+  };
+
+  it.each([[[]], [['--priority', 'Medium']]])('refuses to park a High Bug with --backlog and no decision %j', async (extra) => {
+    source('Bug', 'High');
+    await expect(cliK9(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--backlog', '--proposed-version', 'backlog',
+      '--why', 'later', ...extra])).rejects.toThrow(/^exit /);
+    expect(errors()).toContain('enters the backlog only by an operator decision');
+    expect(writes()).toEqual([]);
+  });
+
+  it('refuses a move that the rules would file to the backlog when the source is a security Bug', async () => {
+    source('Bug', 'Medium', ['security']);
+    await expect(cliK9(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--type', 'Task', '--labels', 'standalone',
+      '--sector', 'Ship loop'])).rejects.toThrow(/^exit /);
+    expect(errors()).toContain('enters the backlog only by an operator decision');
+    expect(writes()).toEqual([]);
+  });
+
+  it('refuses a move to the backlog that adds security to the target of a Medium Bug', async () => {
+    source('Bug', 'Medium');
+    await expect(cliK9(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--type', 'Task', '--labels', 'standalone,security',
+      '--sector', 'Ship loop'])).rejects.toThrow(/^exit /);
+    expect(errors()).toContain('enters the backlog only by an operator decision');
+    expect(writes()).toEqual([]);
+  });
+
+  const decisionFile = () => writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"Park this one for later"\n');
+  const DECIDED = ['--decision', '9', '--words', 'Park this one for later'];
+
+  it('parks a High Bug with --backlog when the operator decision is named', async () => {
+    decisionFile();
+    source('Bug', 'High');
+    await cliK9(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--type', 'Task', '--labels', 'standalone', '--sector', 'Ship loop',
+      '--backlog', '--proposed-version', 'backlog', '--why', 'later', '--dry-run', ...DECIDED]);
+    expect(exits()).toEqual([]);
+    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain('DRY-RUN jira move: ACME-2');
+  });
+
+  it('edit raises a backlog Bug to High only with the operator decision', async () => {
+    decisionFile();
+    const base = mockRequest.getMockImplementation()!;
+    let priority = 'Medium';
+    mockRequest.mockImplementation((async (method: string, path: string, body?: never) => {
+      if (method === 'PUT') priority = 'High';
+      if (method === 'GET' && path.startsWith('/issue/ACME-2?fields=')) {
+        return { fields: { issuetype: { name: 'Bug' }, priority: { name: priority }, labels: [], status: { name: 'Backlog' } } };
+      }
+      return base(method, path, body);
+    }) as never);
+    const raise = (...a: string[]) => cliK9(registerEdit, ['edit', 'ACME-2', '--priority', 'High', ...a]);
+    await expect(raise()).rejects.toThrow(/only by an operator decision/);
+    expect(writes()).toEqual([]);
+    await raise(...DECIDED);
+    expect(writes().map((c) => c[0])).toEqual(['PUT']);
+  });
+
+  it('files the target with the source priority when --priority is not given', async () => {
+    source('Task', 'High');
+    await moveK9();
+    expect((posts('/issue')[0]![2] as { fields: { priority?: unknown } }).fields.priority).toEqual({ name: 'High' });
+  });
+
   it.each([
     ['wont do', []],
     ['wont do', ['--dry-run']],
     ['Reject', []],
-  ])('refuses a kept source before the create: --target-status %s %j', async (target, extra) => {
+  ])('refuses a kept source before the create: --target-status %s %j',async (target, extra) => {
     keepRow();
     await expect(moveK9('--target-status', target, ...(extra as string[]))).rejects.toThrow(/^exit /);
     expect(exits()[0]).toBe(4);

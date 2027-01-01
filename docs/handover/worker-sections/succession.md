@@ -56,11 +56,10 @@ lands as a `bus-adopt:` bullet just above, ending `[via anchor]` (the primary
 checkout's bus CLI, so a worktree cut before a bus fix still adopts with the
 fixed code) or `[via worktree]` (no primary checkout's CLI was found, so your own
 older copy ran). The outgoing chief stamps its
-successor on the bus (`chief.sh next` runs `bus succeed <successor>`), and
+successor on the bus (`bus succeed <successor>`, once the successor has
+registered), and
 `bus adopt` accepts a stamped hop while that chief is still live, so no
-per-worker relay record is needed. A pasted launch (no `--arm`) registers the
-successor only when it is pasted, so there the outgoing chief runs
-`bus succeed <successor>` itself once the successor has registered. A refusal
+per-worker relay record is needed. A refusal
 is a recorded fact, not a reason to park: its text names the refused hop, a
 chief on the token chain that never stamped this successor or stamped a different
 one (an unstamped live chief is still refused, also after the old chief is

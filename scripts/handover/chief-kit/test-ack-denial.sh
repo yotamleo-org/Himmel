@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # test-ack-denial.sh — Exercises ack-denial.sh (the operator's ack
 # of a paged classifier denial) and denial-ack-lib.sh (the shared record
-# helpers). Scratch ack dir only (HIMMEL_DENIAL_ACK_DIR): never the real
-# ~/.himmel/state. bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-ack-denial.sh
+# helpers).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ACK="${ACK_DENIAL:-$HERE/ack-denial.sh}"

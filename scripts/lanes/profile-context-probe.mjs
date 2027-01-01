@@ -1,40 +1,6 @@
 // scripts/lanes/profile-context-probe.mjs
-// Measured half of the profile context-budget architecture
-// tests. Spawns REAL `claude` calls (billed, subject to the 5h/weekly bank —
-// see scripts/lib/usage-preflight.sh), so this file is NEVER part of the CI
-// node --test glob. It exists to (a) prove plugin injection actually landed
-// (init event `plugins[].source` == the resolved enabled set) and (b) catch
-// context-footprint regressions against each profile's registry contextBudget.
-// The companion scripts/lanes/tests/profile-context-probe.test.mjs exercises
-// only the PURE functions below (parse/extract/evaluate/format) against a
-// checked-in fixture — no live spawn there.
-//
+// Measures each profile's context against its budget with real, billed claude calls.
 // billed-opt-in: --billed|HIMMEL_BILLED_OK
-// node scripts/lanes/profile-context-probe.mjs [--billed] [--profile <name>] [--ledger live|<path>] [--no-ledger]
-// node scripts/lanes/profile-context-probe.mjs [--billed] --tool-bytes [--untrimmed] [--profile <name>]
-//
-// --tool-bytes: per-tool byte ranking. Routes one turn per profile through a local
-// logging proxy (ANTHROPIC_BASE_URL) and ranks the tool schemas in the request that
-// actually went to the API. --untrimmed strips the profile's denyTools and
-// disableWorkflows first, giving the "before" numbers. Prints only; no verdict, no ledger.
-//
-// Exit codes: 0 all profiles pass, 1 any profile fails, 3 bank-preflight skip.
-//
-// Ledger default: a casual/dev invocation
-// of this script must NEVER write to the live flow-runs ledger — a FAILED row
-// there pages the operator (HimmelFlowRunError), and a red row from local
-// iteration/debugging is not an incident. So the DEFAULT is no ledger write at
-// all, the inverse of verify-return.mjs's opt-OUT (--no-ledger) convention.
-// Opt IN explicitly, mirroring verify-return.mjs's flag shape:
-//   --ledger live       write to the real production path (ledgerPath()) —
-//                       this is what the readiness cadence should pass so its
-//                       runs DO count.
-//   --ledger <path>     write to an explicit scratch path (dev/measurement —
-//                       equivalently, export HIMMEL_FLOW_RUNS_LEDGER).
-//   HIMMEL_FLOW_RUNS_LEDGER env var — an explicit opt-in same as verify-
-//                       return.mjs's ledgerPath() override; also honored with
-//                       no CLI flag at all.
-//   (nothing set)        no ledger write — the safe default.
 import { spawnSync, spawn } from 'node:child_process';
 import http from 'node:http';
 import https from 'node:https';
@@ -590,7 +556,29 @@ function main() {
   process.exitCode = anyFailed ? 1 : 0;
 }
 
-if (isMain(import.meta.url)) {
+const HELP = `profile-context-probe.mjs - measure each profile's context against its budget
+and check that its enabled plugins were loaded and no others but built-in or synced ones.
+It makes real, billed claude calls, so it needs --billed or HIMMEL_BILLED_OK=1.
+
+Usage:
+  node profile-context-probe.mjs --billed [--profile <name>] [--ledger live|<path> | --no-ledger]
+  node profile-context-probe.mjs --billed --tool-bytes [--untrimmed] [--profile <name>]
+
+  --profile <name>  one profile (default: all but operator; with --tool-bytes: those with denyTools)
+  --ledger live     write the results to HIMMEL_FLOW_RUNS_LEDGER when set, else to the live flow-run
+                    ledger, where a failed row pages the operator
+  --ledger <path>   write them to this file
+  --no-ledger       write no ledger, even with HIMMEL_FLOW_RUNS_LEDGER set
+  --tool-bytes      rank the tool schemas of one request per profile by size; prints only, no verdict and no ledger
+  --untrimmed       with --tool-bytes: measure without the profile's tool limits
+
+Without --ledger or HIMMEL_FLOW_RUNS_LEDGER no ledger is written.
+Exit codes: 0 pass, 1 a profile failed, 2 usage or setup error, 3 skipped (not opted in, or the bank preflight said no).
+`;
+
+if (isMain(import.meta.url) && ['-h', '--help'].includes(process.argv[2])) {
+  process.stdout.write(HELP);
+} else if (isMain(import.meta.url)) {
   await loadListingLib();
   const toolBytesOpts = (() => { try { return parseProbeArgs(process.argv.slice(2)); } catch { return null; } })();
   if (toolBytesOpts?.toolBytes) await toolBytesMain(toolBytesOpts);

@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in check(), as in test-append-results.sh
-# scripts/handover/chief-kit/test-worker-doc-lock.sh - suite for worker-doc-lock.sh
-# every writer of a handover doc shares one lock, so the
-# launcher's session_ids: front-matter rewrite never drops a concurrent
-# append-results.sh bullet.
-#   1. an append fired while a rewrite sits between its re-check and its mv
-#      waits for the mv and survives (the race #2043's cksum re-check missed)
-#   2. concurrent appends and rewrites: no bullet and no recorded id is lost
-#   3. the rewrite leaves no temp file and keeps the doc's mode
-#   4. no flock on PATH: append-results.sh and the rewrite still write, unlocked
-#   5. live-state.sh and inbox-send.sh --doc wait for the same lock
-#
-# Never runs the launcher: the rewrite is called through the sourced helper.
-# Hermetic: temp dir only. Platform guard: bash 3.2+.
+# scripts/handover/chief-kit/test-worker-doc-lock.sh — suite for worker-doc-lock.sh shared handover-doc locking.
+# Platform guard: bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

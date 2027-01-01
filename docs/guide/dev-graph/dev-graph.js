@@ -1,14 +1,4 @@
 // dev-graph.js — renders docs/guide/dev-graph/graph.json as an SVG.
-//
-// One ES module, no dependencies. It touches the DOM only through
-// createElementNS/setAttribute (never a style attribute) and the CSSOM, so a page
-// under `default-src 'self'` can mount it. Styles live in dev-graph.css and
-// name tokens only.
-//
-// Usage: mount(el, data) -> { el, destroy() }
-//   data is the parsed graph.json (version 1). The wide drawing uses
-//   data.view.wide plus pos.wide and path.wide; the narrow drawing (a single
-//   column for phones) uses pos.narrow.y and lists each edge as a stub.
 
 const NS = 'http://www.w3.org/2000/svg';
 const TOKEN = /^--[a-z0-9-]+$/;

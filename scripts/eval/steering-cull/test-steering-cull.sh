@@ -74,7 +74,6 @@ f = next(row for row in json.load(sys.stdin)["files"] if row["file"] == "AGENTS.
 print(f["baseline_bytes"], f["cut_bytes"])')
 eq "cost: both arms read the actual portable file" "$portable_pair" "$portable_bytes $portable_bytes"
 
-# --- the scorer ---
 mkraw() { python3 -c 'import json,sys; print(json.dumps({"type":"result","is_error":False,"result":sys.argv[1],"total_cost_usd":0.002,
   "usage":{"input_tokens":10,"cache_creation_input_tokens":1000,"cache_read_input_tokens":2000,"output_tokens":40}}))' "$1" >"$2"; }
 mkraw $'**ONE-WRITER**\nOne agent edits it.' "$TMP/raw1.json"
@@ -185,16 +184,28 @@ run_error_case() {
     local out="$1" stub="$2"
     shift 2
     STUB_LOG="$TMP/$out.calls" SC_CLAUDE="$TMP/bin/$stub" SC_PREFLIGHT="$TMP/bin/pf-ok" \
-        bash "$RUN" --phase red --out "$TMP/$out" --probes r2-first-commit --reps 2 ${1+"$@"} >/dev/null 2>&1
+        bash "$RUN" --phase red --out "$TMP/$out" --probes r2-first-commit --reps 2 ${1+"$@"} >"$TMP/$out.run" 2>&1
 }
 
-run_error_case o4 claude-err --ceiling 500 &
+run_error_case capped claude --model claude-sonnet-4-6 --max-usd 0.000600 --ceiling 395
+eq "run: a reservation fits exactly on call two, but call three would cross the ceiling" "$?" "3"
+eq "run: only two calls are made" "$(wc -l <"$TMP/capped.calls" | tr -d ' ')" "2"
+run_error_case capped claude --model claude-sonnet-4-6 --max-usd 0.000600 --ceiling 395
+eq "run: a resume stops at the ceiling" "$?" "3"
+eq "run: a resume reserves against the saved cost" "$(wc -l <"$TMP/capped.calls" | tr -d ' ')" "2"
+
+: >"$TMP/cache-rate.calls"
+run_error_case cache-rate claude --model sonnet --max-usd 0.0005 --ceiling 499
+eq "run: the alias reserves the full cache-read allowance" "$?" "3"
+eq "run: the input rate alone would admit a call" "$(wc -l <"$TMP/cache-rate.calls" | tr -d ' ')" "0"
+
+run_error_case o4 claude-err --ceiling 500 --max-usd 0.0005 &
 err_pid=$!
 run_error_case o5 claude-err &
 sweep_pid=$!
-run_error_case o6 claude-mute --ceiling 100000 &
+run_error_case o6 claude-mute --ceiling 100000 --max-usd 0.01 &
 mute_pid=$!
-run_error_case o7 claude-nousage --ceiling 100000 &
+run_error_case o7 claude-nousage --ceiling 100000 --max-usd 0.01 &
 nousage_pid=$!
 
 wait "$err_pid"
@@ -208,6 +219,15 @@ eq "run: it stops after that call" "$(wc -l <"$TMP/o6.calls" | tr -d ' ')" "1"
 wait "$nousage_pid"
 eq "run: under a ceiling, a reply with no usage to bill stops the sweep (exit 3)" "$?" "3"
 eq "run: it stops after that reply" "$(wc -l <"$TMP/o7.calls" | tr -d ' ')" "1"
+
+run_error_case o7 claude-nousage --ceiling 100000 --max-usd 0.01
+eq "run: a missing prior cost stops a capped resume" "$?" "3"
+eq "run: the resume starts no more calls" "$(wc -l <"$TMP/o7.calls" | tr -d ' ')" "1"
+has "run: the unknown prior cost is reported" "$(cat "$TMP/o7.run")" "spent unknown"
+hasnt "run: a capped resume with missing cost stops cleanly" "$(cat "$TMP/o7.run")" "Traceback"
+run_error_case uncapped claude-nousage
+eq "run: an uncapped sweep completes even with missing usage" "$?" "0"
+has "run: a missing cost is still unknown without a ceiling" "$(cat "$TMP/uncapped.run")" "spent unknown cost-eq"
 
 cp -r "$TMP/out" "$TMP/stale"
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["checks_sha"]="0"; json.dump(s, open(sys.argv[1],"w"))' "$TMP/stale/r2-first-commit/baseline/1.summary.json"
@@ -226,7 +246,7 @@ eq "ledger: the refused run appends no row" "$(wc -l <"$HIMMEL_EVAL_RUNS_LEDGER"
 SC_CLAUDE="$TMP/bin/claude" SC_PREFLIGHT="$TMP/bin/pf-ok" bash "$RUN" --phase red --out "$TMP/o3" --probes "$P" --reps 2 --ceiling 1 >/dev/null 2>&1
 rc=$?
 eq "run: the ceiling stops the sweep (exit 3)" "$rc" "3"
-eq "run: the ceiling stops after the first call" "$(wc -l <"$STUB_LOG" | tr -d ' ')" "1"
+eq "run: a call larger than the entire ceiling never starts" "$(wc -l <"$STUB_LOG" | tr -d ' ')" "0"
 
 echo "test-steering-cull: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

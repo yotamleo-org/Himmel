@@ -1,52 +1,6 @@
 #!/usr/bin/env bash
-# install-plugins — install all true-flagged Claude Code plugins listed in
-# docs/setup/settings-template.json.
-#
-# Reads `enabledPlugins` (plugin@marketplace keys, installing only entries
-# flagged `true`) and `extraKnownMarketplaces` from the
-# template, registers each marketplace
-# via `claude plugin marketplace add`, sets `autoUpdate: true` on every
-# template-flagged marketplace already registered in the scope's settings.json
-# (the CLI has no auto-update flag, so this is patched straight into that file)
-# then installs each plugin via `claude plugin install
-# <plugin>@<marketplace> --scope <scope>`.
-#
-# Usage:
-#   bash install-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH] [--himmel-path PATH] [--plugin-set starter]
-#
-# Flags:
-#   --dry-run            Print commands instead of running them.
-#   --scope SCOPE        Where to declare the marketplaces + plugins:
-#                        user (default, ~/.claude — every project),
-#                        project (this repo's .claude/settings.json,
-#                        shared on clone), or local (this repo's gitignored
-#                        .claude/settings.local.json). For project/local the
-#                        target is the CURRENT directory — run from the repo
-#                        you want the plugins scoped to.
-#   --template PATH      Override default template path.
-#   --himmel-path PATH   Override $HIMMEL_PATH used for <himmel-path>
-#                        placeholder expansion (defaults to repo root
-#                        inferred from script location).
-#   --strip-user-enable  With --scope project only (given scopes, spec A26): plugins
-#                        are installed at USER scope (the one scope whose record counts in
-#                        every worktree), and the user `enabledPlugins` keys this run added
-#                        are removed again, so enablement lives only in project files. The
-#                        template's true-flagged ids (the floor) go to the shared
-#                        .claude/settings.json; the marketplace entries go to the gitignored
-#                        .claude/settings.local.json. On-demand ids are not written.
-#   --settings PATH      Override the scope-resolved settings.json target
-#                        (used by the marketplace autoUpdate patch and the
-#                        force-enable step below; a hermetic-test seam,
-#                        mirrors reconcile-enabled-plugins.sh's own flag).
-#
-# Exit codes:
-#   0  installed (or --dry-run completed)
-#   1  install failure (missing prerequisite, marketplace/plugin step failed,
-#      or a settings file that is not valid JSON)
-#   2  usage error (unknown flag, invalid --scope)
-#   3  refused: a settings file parses but its enabledPlugins /
-#      extraKnownMarketplaces is not a JSON object — checked before
-#      any install work, and the file is left untouched
+# install-plugins.sh — install all true-flagged Claude Code plugins listed in docs/setup/settings-template.json.
+# Exit: 0 installed or dry-run, 1 install or JSON failure, 2 usage error, 3 wrong-shape settings key.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -71,9 +25,66 @@ while [[ $# -gt 0 ]]; do
     --strip-user-enable) STRIP_USER=1; shift ;;
     --plugin-set)    [[ $# -ge 2 ]] || { echo "ERROR: --plugin-set requires a value" >&2; exit 2; }; PLUGIN_SET="$2"; shift 2 ;;
     --also)          [[ $# -ge 2 ]] || { echo "ERROR: --also requires a value" >&2; exit 2; }; ALSO="$2"; shift 2 ;;
-    --settings)      [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }; SETTINGS="$2"; shift 2 ;;
+    --settings)
+      [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }
+      [[ "${HIMMEL_PLUGIN_INSTALL_TEST:-}" == 1 ]] || { echo "ERROR: --settings is only for tests. Use --scope instead." >&2; exit 2; }
+      SETTINGS="$2"; shift 2 ;;
     -h|--help)
-      sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
+      cat <<'EOF'
+install-plugins — install all true-flagged Claude Code plugins listed in
+docs/setup/settings-template.json.
+
+Reads `enabledPlugins` (plugin@marketplace keys, installing entries flagged
+`true`), `onDemandPlugins` (unless `--plugin-set starter`), and
+`extraKnownMarketplaces` from the template, registers each marketplace via
+`claude plugin marketplace add`, sets `autoUpdate: true` on template-flagged
+marketplaces that were not in the scope's settings file before, and installs
+each plugin via `claude plugin install <plugin>@<marketplace> --scope <scope>`.
+
+Usage:
+  bash install-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH] [--himmel-path PATH] [--strip-user-enable] [--plugin-set starter] [--also SPEC]
+
+Flags:
+  --dry-run            Print commands instead of running them.
+  --scope SCOPE        Where to declare the marketplaces + plugins:
+                       user (default, ~/.claude — every project),
+                       project (this repo's .claude/settings.json,
+                       shared on clone), or local (this repo's gitignored
+                       .claude/settings.local.json). For project/local the
+                       target is the CURRENT directory — run from the repo
+                       you want the plugins scoped to.
+  --template PATH      Override default template path.
+  --himmel-path PATH   Override $HIMMEL_PATH used for <himmel-path>
+                       placeholder expansion (defaults to repo root
+                       inferred from script location).
+  --strip-user-enable  With --scope project only (given scopes): plugins are
+                       installed at USER scope, and the user `enabledPlugins`
+                       keys this run added are removed again; those that were
+                       there before stay. The template's true-flagged ids go to
+                       .claude/settings.json (not written in the Himmel
+                       checkout itself); marketplace entries go to
+                       .claude/settings.local.json. On-demand ids are not written.
+  --plugin-set starter With --strip-user-enable only: limit enabledPlugins to
+                       the template's starterPlugins list and skip on-demand plugins.
+  --also SPEC          Install one additional plugin@marketplace spec.
+  --settings PATH      Override the scope-resolved settings.json target
+                       (requires HIMMEL_PLUGIN_INSTALL_TEST=1).
+  -h, --help           Show this help and exit.
+
+Environment:
+  CLAUDE_CONFIG_DIR        Claude config directory (default: ~/.claude).
+  HIMMEL_RECONCILE_PLUGINS Set to 1/all/true/yes with --scope user to also run
+                           reconcile-enabled-plugins.sh afterwards.
+
+Exit codes:
+  0  installed (or --dry-run completed)
+  1  install failure (missing prerequisite, marketplace/plugin step failed,
+     or a settings file that is not valid JSON)
+  2  usage error (unknown flag, invalid --scope or flag combination)
+  3  refused: a settings file parses but its enabledPlugins /
+     extraKnownMarketplaces is not a JSON object — checked before
+     any install work, and the file is left untouched
+EOF
       exit 0
       ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;
@@ -266,8 +277,9 @@ case "$SCOPE" in
   local)   SETTINGS_FILE="$PWD/.claude/settings.local.json" ;;
 esac
 PROV_SETTINGS_FILE="$SETTINGS_FILE"
-[[ -n "$SETTINGS" ]] && SETTINGS_FILE="$SETTINGS"
 LOCAL_FILE="$PWD/.claude/settings.local.json"
+[[ $STRIP_USER -eq 1 && "$PWD" -ef "$REPO_ROOT" ]] && SETTINGS_FILE="$LOCAL_FILE"
+[[ -n "$SETTINGS" ]] && SETTINGS_FILE="$SETTINGS"
 USER_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 MKT_FILE="$SETTINGS_FILE"
 [[ $STRIP_USER -eq 1 ]] && MKT_FILE="$LOCAL_FILE"
@@ -512,22 +524,41 @@ SPECS=$(echo "$EXPANDED" | jq -r --arg set "$PLUGIN_SET" --arg also "$ALSO" '
 ' | tr -d '\r' | sort -u)
 INSTALL_SPEC_LIST=()
 INSTALL_OUT_LIST=()
+INSTALL_PRE_LIST=()
+register_plugin() {
+  prov_register plugin "$1" "$2" \
+    --field "marketplace=$(jq -nc --arg v "${1##*@}" '$v')" \
+    --field "project_path=$(jq -nc --arg v "$PROV_PROJECT_PATH" '$v')"
+}
 while IFS= read -r SPEC; do
   [[ -z "$SPEC" ]] && continue
   echo "  install: $SPEC"
   PLUGIN_PRE=false; plugin_preexisted "$SPEC" && PLUGIN_PRE=true
   if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
-    prov_register plugin "$SPEC" "$PLUGIN_PRE" \
-      --field "marketplace=$(jq -nc --arg v "${SPEC##*@}" '$v')" \
-      --field "project_path=$(jq -nc --arg v "$PROV_PROJECT_PATH" '$v')"
+    register_plugin "$SPEC" "$PLUGIN_PRE"
   fi
   INSTALL_SPEC_LIST+=("$SPEC")
   INSTALL_OUT_LIST+=("$RUN_STEP_OUT")
+  INSTALL_PRE_LIST+=("$PLUGIN_PRE")
 done <<< "$SPECS"
 
 if [[ $DRY_RUN -eq 1 ]]; then
   echo "──── Done (dry-run; verify skipped) ────"
   exit 0
+fi
+
+if LISTED=$(claude plugin list 2>&1 </dev/null); then
+  LISTED=$(echo "$LISTED" | grep -oE '[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+' || true)
+  for ((i = 0; i < ${#INSTALL_SPEC_LIST[@]}; i++)); do
+    SPEC=${INSTALL_SPEC_LIST[$i]}
+    grep -qxF "$SPEC" <<< "$LISTED" && continue
+    echo "  plugin install retry in 2 seconds: $SPEC" >&2
+    sleep 2
+    if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
+      register_plugin "$SPEC" "${INSTALL_PRE_LIST[$i]}"
+    fi
+    INSTALL_OUT_LIST[i]+=${RUN_STEP_OUT:+$'\n'$RUN_STEP_OUT}
+  done
 fi
 
 if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]]; then

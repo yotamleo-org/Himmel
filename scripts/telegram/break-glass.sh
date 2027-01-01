@@ -1,72 +1,6 @@
 #!/usr/bin/env bash
-# break-glass.sh <op> <arg> <time>. Operator break-glass ops.
-#
-# Reached ONLY through auto-action.sh, which the trusted Telegram bridge spawns
-# on the typed path (operator id + allowed chat + whole,
-# non-forwarded, non-caption message + a per-op TELEGRAM_AUTO_ACTIONS name).
-# Every op here except station-status is also behind the bridge's one-time
-# `/confirm <code>` step (auto-action.ts CONFIRM_OPS); this script never sees
-# an unconfirmed mutating request from the bridge.
-#
-# Ops (arg "-" means none):
-#   station-status    -        read-only snapshot: load, memory, bank, today's
-#                              VM test spend per account (UTC day, only when the
-#                              ledger has a row for it), chiefs, last tick,
-#                              waiter heartbeats, primary state
-#   revert-main       <pr>     open GitHub's revert PR for the PR that is the
-#                              default branch's HEAD, merge it with --admin
-#                              (break-glass: operator-initiated, confirm-coded,
-#                              audited) while it is still HEAD, then sync the
-#                              primary
-#   repin-hooks       -        fast-forward the primary to origin/<default>; the
-#                              monotonic re-pin heals each session's
-#                              hook-integrity pin once its hooks equal the tip
-#   launch-worker        <N-label> <bypass|->
-#                              ask the chief's T3 thread to launch ONE worker in
-#                              its own linked worktree (resume a manifest worker, or
-#                              start a fresh one from the chief-written
-#                              launch-<label>.sh whose sha256 the chief
-#                              recorded); with bypass, ONLY
-#                              HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 is exported
-#   cr-reset          <pr>     scripts/cr/cr-reset.sh: back up and reset the PR
-#                              branch's review-round counters
-#   close-wrapped     <N-label|-> chief-kit/close-wrapped-worker.sh on that worker,
-#                              or on every fleet worker (it refuses unless the
-#                              lock is free and the tail is WRAPPED)
-#   relaunch-chief  <name>   `chief.sh next --name <name>` (no --arm), then wake
-#                              the chief's thread; *_OK scrubbed (no bypass flag)
-#   restart-bridge    -        restart telegram-bridge.service 3 s from now, so
-#                              the reply and audit line land first
-#   allow-rule        <id>     add ONE permission allow rule to the
-#                              primary's untracked local settings file. The rule
-#                              text comes only from the checked-in registry
-#                              allow-rules.json (id -> exact text), never from the
-#                              message; idempotent, and the old file is backed up
-#                              (<file>.bak-<epoch>-<pid>) before every write.
-#                              the <time> slot carries the sha256
-#                              of the rule text the operator approved; a registry
-#                              whose current text hashes differently is refused
-#                              (26), and a "-" or malformed hash is refused (1)
-#
-# Exit codes:
-#   (allow-rule: 20 registry missing / 26 id not in the registry or its entry is
-#   not one clean line of text / 27 target unreadable, not the expected shape, or
-#   the write failed)
-#   0 done / 1 bad input (close-wrapped: a named close refused) / 2 unknown
-#   op / 5, 12, 13 also relayed from cr-reset.sh / 12 PR not revertable (not merged, or
-#   not on the default branch) / 13 gh or fetch failed / 18 merge or ff failed
-#   / 25 revert merged but its record could not be written
-#   / 19 agent marker (CLAUDECODE) / 20 prerequisite missing (unit, script) /
-#   21 primary not on the default branch or has tracked changes / 22 primary
-#   diverged from origin / 23 worker label does not resolve to exactly one worker
-#   with a present linked worktree / 24 hooks still differ after the sync
-#
-# Seams (tests): BREAK_GLASS_PRIMARY (primary checkout), BREAK_GLASS_GH (gh),
-# BREAK_GLASS_SYSTEMCTL (systemctl), BREAK_GLASS_RESTART_CMD,
-# BREAK_GLASS_CHIEF_CMD, BREAK_GLASS_SEND_CMD, BREAK_GLASS_THREAD_CMD, BREAK_GLASS_BANK_CMD,
-# BREAK_GLASS_FLEET (fleet manifest), BREAK_GLASS_STATE (wake messages),
-# BREAK_GLASS_MERGE_TRIES / BREAK_GLASS_MERGE_SLEEP, BREAK_GLASS_ALLOW_REGISTRY
-# (registry file), BREAK_GLASS_ALLOW_TARGET (file allow-rule writes).
+# break-glass.sh — operator break-glass operations invoked through auto-action.sh.
+# Exit: 0 done, 1 bad input, 2 unknown op, 19 CLAUDECODE set, 20 prereq missing, 12/13/18/21/22/23/24/25/26/27 op failure (or relayed cr-reset/chief rc; see --help).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -74,6 +8,93 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/git-clean.sh"
 git_env_scrub
 FLEET_WORKERS='.workers'
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+break-glass.sh — operator break-glass operations invoked through auto-action.sh.
+
+TRUST BOUNDARY: Must ONLY be reached through auto-action.sh on the trusted
+Telegram bridge's typed path (operator id, allowed chat, whole non-forwarded
+non-caption message, per-op TELEGRAM_AUTO_ACTIONS allowlist) and, for every op
+except station-status, after the bridge's one-time /confirm <code> gate;
+mutating ops here (including --admin revert/merge) enforce no confirmation or
+allowlist check themselves.
+Operations refuse (exit 19) when CLAUDECODE is set. Scrubs *_OK,
+TELEGRAM_BOT_TOKEN, and TELEGRAM_OWN_POLLER before running operations.
+
+Usage:
+  break-glass.sh <op> <arg> <time>
+  break-glass.sh -h | --help
+
+Operations (pass "-" where an argument is unused):
+  station-status - -         Read-only snapshot: host/uptime, load, available
+                             memory, primary repo state, usage bank, today's VM
+                             spend (when present), chiefs, last tick age, waiters.
+  revert-main <pr> -         Open and admin-squash-merge GitHub's revert PR for
+                             <pr> while it is origin/<default>'s HEAD, record
+                             completion, and fast-forward the primary (re-syncs
+                             only if already recorded as reverted).
+  repin-hooks - -            Fast-forward the primary to origin/<default> and
+                             verify scripts/hooks and scripts/guardrails match.
+  launch-worker <N-label> -  Resolve the single manifest worker with a linked
+                             worktree and ask the chief's T3 thread to launch it
+                             (<time> must be "-").
+  cr-reset <pr> -            Run scripts/cr/cr-reset.sh <pr> and relay its exit code.
+  close-wrapped <N-label|-> -
+                             Run chief-kit/close-wrapped-worker.sh on one worker
+                             (exits 1 if refused) or on all fleet workers ("-",
+                             exits 0 even if some are refused).
+  relaunch-chief <name> -    Run chief.sh next --name <name> and wake the
+                             registered T3 chief thread onto the successor doc.
+  restart-bridge - -         Schedule a user systemd restart of
+                             telegram-bridge.service in 3 seconds.
+  allow-rule <id> <sha256>   Add the reviewed rule <id> from allow-rules.json to
+                             <primary>/.claude/settings.local.json when <sha256>
+                             (64 lowercase hex chars) matches the rule text;
+                             idempotent, backs up an existing file before writing.
+
+Environment:
+  BRIDGE_ROOT                Bridge root for waiter heartbeat files
+                             (default: $HOME/.claude/handover/bridge).
+  BREAK_GLASS_PRIMARY        Primary checkout override.
+  BREAK_GLASS_GH             gh binary override (default: gh).
+  BREAK_GLASS_SYSTEMCTL      systemctl binary override (default: systemctl).
+  BREAK_GLASS_RESTART_CMD    Restart command override for restart-bridge.
+  BREAK_GLASS_CHIEF_CMD      chief.sh command override for relaunch-chief.
+  BREAK_GLASS_SEND_CMD       t3-send.sh command override.
+  BREAK_GLASS_THREAD_CMD     chief-thread.sh command override.
+  BREAK_GLASS_USAGE_CMD      Usage preflight command override.
+  BREAK_GLASS_FLEET          Chief fleet manifest JSON path override.
+  BREAK_GLASS_STATE          State dir for revert markers and wake messages
+                             (default: $HOME/.himmel/state/break-glass).
+  BREAK_GLASS_MERGE_TRIES    Revert PR merge retry count (default: 10).
+  BREAK_GLASS_MERGE_SLEEP    Seconds between revert merge retries (default: 3).
+  BREAK_GLASS_ALLOW_REGISTRY allow-rules.json path override.
+  BREAK_GLASS_ALLOW_TARGET   Target settings.local.json path override.
+  BREAK_GLASS_CR_RESET       cr-reset.sh path override.
+  BREAK_GLASS_CLOSE_CMD      close-wrapped-worker.sh command override.
+
+Exit codes:
+  0   Done (or --help).
+  1   Missing arguments, bad input, or named close-wrapped refused.
+  2   Unknown operation.
+  12  PR not revertable (not merged into default branch, or default branch moved).
+  13  gh call or git fetch failed.
+  18  Merge, fast-forward, or bridge restart scheduling failed.
+  19  Refused inside a Claude session (CLAUDECODE set).
+  20  Prerequisite missing or unreadable (primary checkout, systemd unit, or registry).
+  21  Primary not on default branch or has tracked changes.
+  22  Primary diverged from origin/<default>.
+  23  Fleet manifest, worker, worktree, model, or chief T3 thread resolution/send failed.
+  24  Hooks still differ from origin/<default> after sync.
+  25  Revert PR merged but completion record could not be written.
+  26  allow-rule registry invalid, id missing/control-char, or sha256 mismatch.
+  27  allow-rule target is a symlink, invalid settings JSON, or backup/write failed.
+  Other non-zero codes may be relayed from cr-reset.sh (e.g. 5, 12, 13) or chief.sh.
+EOF
+        exit 0 ;;
+esac
 
 OP="${1:-}"; ARG="${2:-}"; TIME="${3:-}"
 if [ -z "$OP" ] || [ -z "$ARG" ] || [ -z "$TIME" ]; then
@@ -159,6 +180,7 @@ op_station_status() {
         "$(git -C "$PRIMARY" rev-parse --short HEAD 2>/dev/null)" \
         "$( [ -z "$(git -C "$PRIMARY" status --porcelain --untracked-files=no 2>/dev/null)" ] && echo clean || echo dirty)"
     bank="${BREAK_GLASS_BANK_CMD:-bash $PRIMARY/scripts/lib/usage-preflight.sh}"
+    bank="${BREAK_GLASS_USAGE_CMD:-${bank}}"
     echo "bank:"
     # shellcheck disable=SC2086 # the seam is a command line by design
     timeout 20 $bank 2>&1 | head -n 8 | sed 's/^/  /' # gnu-ok: the bridge runs only on the Linux station
@@ -274,13 +296,6 @@ fleet_manifest() {
     printf '%s\n' "$fleet"
 }
 
-# launch-guard-ok: operator emergency path
-have_detach() {
-    command -v setsid >/dev/null 2>&1 && command -v nohup >/dev/null 2>&1 && return 0
-    echo "ERR break-glass: setsid/nohup missing; cannot detach a launch" >&2
-    return 1
-}
-
 chief_thread() {
     local cmd="${BREAK_GLASS_THREAD_CMD:-bash $PRIMARY/scripts/t3/chief-thread.sh}" t
     # shellcheck disable=SC2086 # the seam is a command line by design
@@ -317,50 +332,23 @@ valid_label() {
     return 0
 }
 
-launch_from_launcher() {
-    local label="$1" bypass="$2" fleet="$3" launcher sidecar want have line
-    sidecar="${fleet%.json}.launchers.sha256"
-    line="$(awk -v n="launch-$label.sh" '{ f = $0; sub(/^[0-9a-f]+  /, "", f); k = split(f, a, "/"); if (a[k] == n) l = $0 } END { print l }' "$sidecar" 2>/dev/null)"
-    want="${line%%  *}"
-    launcher="${line#*  }"
-    if [ -z "$line" ] || [ ! -f "$launcher" ]; then
-        echo "ERR break-glass: $label is not in $(basename "$fleet") and has no recorded launch-$label.sh" >&2
-        return 23
-    fi
-    have="$(sha256sum "$launcher" | cut -d' ' -f1)"
-    if [ -z "$want" ] || [ "$want" != "$have" ]; then
-        echo "ERR break-glass: launch-$label.sh does not match the sha256 the chief recorded; refusing" >&2
-        return 23
-    fi
-    scrub_env
-    [ "$bypass" = "bypass" ] && export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1
-    have_detach || return 23
-    setsid nohup bash "$launcher" >/dev/null 2>&1 &  # t13b-ok: one operator-confirmed worker launch, detached once, not a service
-    echo "launching $label from $launcher ($bypass, pid $!)"
-    return 0
-}
-
 op_launch_worker() {
-    local label="$ARG" bypass="$TIME" fleet docs n doc wt gitdir common model state thread msg
+    local label="$ARG" fleet docs n doc wt gitdir common model state thread msg
     valid_label "$label" || { echo "ERR break-glass: bad worker label: '$label'" >&2; return 1; }
-    case "$bypass" in bypass|-) ;; *) echo "ERR break-glass: bad bypass flag: '$bypass'" >&2; return 1 ;; esac
+    [ "$TIME" = - ] || { echo "ERR break-glass: launch-worker takes only a label, not '$TIME'" >&2; return 1; }
     fleet="$(fleet_manifest)" || return 23
     docs="$(jq -r --arg l "$label" "$FLEET_WORKERS"'[]? | select(.label == $l) | .doc' "$fleet" 2>/dev/null)" \
         || { echo "ERR break-glass: cannot read $(basename "$fleet")" >&2; return 23; }
     n="$(printf '%s' "$docs" | grep -c .)"
     if [ "$n" -eq 0 ]; then
-        launch_from_launcher "$label" "$bypass" "$fleet"
-        return $?
+        echo "ERR break-glass: $label is not in $(basename "$fleet"); ask the chief's thread to brief it" >&2
+        return 23
     fi
     if [ "$n" -ne 1 ]; then
         echo "ERR break-glass: $label matches $n workers in $(basename "$fleet"); need exactly one" >&2
         return 23
     fi
     doc="$docs"
-    if [ "$bypass" = "bypass" ]; then
-        echo "ERR break-glass: --hook-bypass is only for a sha256-recorded launch-$label.sh; send /launch-worker $label without it" >&2
-        return 23
-    fi
     [ -f "$doc" ] || { echo "ERR break-glass: worker doc missing: $doc" >&2; return 23; }
     wt="$(sed -n '1,/^---$/{s/^resume_cwd:[[:space:]]*//p;}' "$doc" | head -n 1)"
     [ -n "$wt" ] && [ -d "$wt" ] || { echo "ERR break-glass: worktree missing for $label: '${wt}'" >&2; return 23; }

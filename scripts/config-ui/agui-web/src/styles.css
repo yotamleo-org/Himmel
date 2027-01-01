@@ -1,9 +1,4 @@
-/* The AG-UI run view. The palette, the fonts and the rail are config-ui's (public/theme.css, the docs site's shared tokens), but prose is set
-   in --sans and only machine text (tool names, args, paths) in --mono. The one bold element is the run
-   strip: parallel tool calls as lanes over time, one band per agent. Each agent carries one of six
-   colours (--ag0..5, none of them the status green or red) on its band, its row in the agent list and the rail
-   beside its work; failures alone are red (errors, failed suites) or amber (denials, BLOCKED reports).
-   Motion is limited to bars growing and the text caret. */
+/* The AG-UI run view. The palette, the fonts and the rail are config-ui's (public/theme.css). */
 :root{--tint:18%;
   --ag0:var(--accent); --ag1:var(--road); --ag2:var(--alpha); --ag3:var(--note); --ag4:var(--camp); --ag5:var(--muted);
 }
@@ -15,7 +10,6 @@ code{font-size:.9em;background:var(--panel);padding:0 4px;border-radius:2px}
 button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
-/* The bar stays in view on a long run: status, the failure count and the jump controls are always one glance away. */
 .head{position:sticky;top:0;z-index:2;background:var(--bg)}
 [id^="call-"],[id^="msg-"]{scroll-margin-top:120px}
 .top{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:10px 24px;border-bottom:1px solid var(--line);font:12.5px var(--mono)}
@@ -30,8 +24,6 @@ button{font:inherit;color:inherit}
 .btn:hover{border-color:var(--accent)}
 .replay{margin-left:auto}
 .fails{color:var(--fail);font-variant-numeric:tabular-nums}
-/* failure navigator: a sentence, two worded buttons, then every failure as a numbered list; the current one is marked
-   (.on-f) on its strip bar, its agent row and its call card */
 .fnav{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px 24px;border-bottom:1px solid var(--line)}
 .fnav-now{margin:0;flex:1 1 320px;color:var(--fail);font:12.5px var(--mono);overflow-wrap:anywhere}
 .fnav-btns{display:flex;gap:6px}
@@ -48,7 +40,6 @@ button{font:inherit;color:inherit}
 li.on-f{outline-offset:-2px}
 .dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--ag)}
 
-/* run strip */
 .strip{padding:12px 24px 14px;border-bottom:1px solid var(--line);max-height:min(30vh,240px);overflow-y:auto;overscroll-behavior:contain}
 .axis{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--dim);margin-bottom:6px;font-variant-numeric:tabular-nums}
 .band{display:grid;grid-template-columns:240px minmax(0,1fr);gap:12px;align-items:start;padding:3px 0;border-top:1px solid var(--line);transition:opacity .2s}
@@ -71,14 +62,12 @@ button.band-name{width:100%;padding:0;background:none;border:0;text-align:left;c
 .bar.failed.denied,.bar.failed.blocked{--c:var(--warn)}
 .bar:hover{background:color-mix(in srgb,var(--c) calc(var(--tint) * 2),var(--bg))}
 
-/* transcript + panel */
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:40px;padding:24px;max-width:1200px}
 .transcript{min-width:0}
 .turn{display:flex;justify-content:space-between;font:500 11.5px var(--mono);color:var(--dim);letter-spacing:.06em;
   margin:8px 0 12px;padding-bottom:4px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 .turn span:first-child{text-transform:uppercase}
 .turn:not(:first-child){margin-top:28px}
-/* One agent's consecutive work: its name once, then a rail in its colour; a subagent's sits one step in. */
 .block{border-left:2px solid var(--ag);padding:0 0 2px 14px;margin:0 0 14px}
 .block.sub{margin-left:18px}
 .agent-head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin:0 0 6px;font:12px var(--mono)}
@@ -132,7 +121,6 @@ button.band-name{width:100%;padding:0;background:none;border:0;text-align:left;c
 .agent-name{grid-row:1;grid-column:2;font:600 12.5px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent-count{grid-row:1;grid-column:3;font:11.5px var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
 .agent-meta{grid-row:2;grid-column:2;font:11.5px var(--mono);color:var(--dim)}
-/* running / done / failed, in the status colours; the call a running agent is in, or when it last acted. */
 .agent-state{grid-row:2;grid-column:3;font:500 11.5px var(--mono);color:var(--dim)}
 .agent-state.running{color:var(--ok)}.agent-state.failed{color:var(--fail)}
 .agent-now{grid-row:4;grid-column:2/4;font:11.5px var(--mono);color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -166,10 +154,8 @@ button.band-name{width:100%;padding:0;background:none;border:0;text-align:left;c
 .verdict.open{color:var(--warn)}.verdict.agreed,.verdict.fixed{color:var(--ok)}.verdict.deferred{color:var(--accent)}
 .verdict.disproved{color:var(--off);border-color:var(--line)}.verdict.conflict,.verdict.unaddressed{color:var(--fail)}
 
-/* the fleet landing */
 .fleet{max-width:1100px;margin:0 auto;padding:20px 24px}
 .fleet-rows{list-style:none;margin:0;padding:0}
-/* sections, and a card whose status (left) and lineage (right) never interleave. */
 .fleet-sec{margin:0 0 18px}
 .fleet-sec>summary{list-style:none;cursor:pointer;display:flex;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line);
   font:600 var(--fs-xs) var(--font-ui);text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
@@ -183,7 +169,6 @@ button.band-name{width:100%;padding:0;background:none;border:0;text-align:left;c
 .fleet-attn .fleet-head{display:inline}
 .fleet-why{color:var(--warn);font-weight:600}.fleet-why.fail{color:var(--fail)}
 .fleet-attn .fleet-meter{display:block;max-width:220px}
-/* orphans — sessions no live chief watches, then tick's stale shell-tool wrappers. */
 .fleet-orphans>summary{color:var(--fail)}
 .fleet-orphan-list{list-style:none;margin:6px 0;padding:0;font:var(--fs-sm) var(--font-ui)}
 .fleet-orphan{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:5px 0;border-bottom:1px dashed var(--line)}
@@ -201,7 +186,6 @@ button.band-name{width:100%;padding:0;background:none;border:0;text-align:left;c
 .meta.stale{opacity:.55}
 .fleet-skel{display:grid;gap:8px}
 .fleet-skel i{display:block;height:72px;border-radius:10px;background:var(--surface)}
-/* A card is one line (chevron, state dot, name link, activity, context, state); its chevron opens the detail below. */
 .fleet-row{margin:var(--s1) 0;min-width:0;background:var(--surface);border:1px solid var(--rule);border-radius:10px}
 .fleet-line{display:grid;grid-template-columns:14px 10px minmax(0,auto) minmax(0,1fr) 56px auto;gap:4px 10px;align-items:center;padding:var(--s2) var(--s3);font:var(--fs-sm) var(--font-ui)}
 .fleet-chev{all:unset;cursor:pointer;color:var(--dim);font:12px var(--mono);width:14px}
@@ -224,7 +208,6 @@ button.band-name{width:100%;padding:0;background:none;border:0;text-align:left;c
 .fleet-detail,.fleet-detail>*{min-width:0;overflow-wrap:anywhere}
 .fleet-status{display:flex;flex-direction:column;gap:2px;min-width:0}
 .fleet-lineage{display:flex;flex-direction:column;gap:2px;min-width:0;padding-left:12px;border-left:1px solid var(--line);font:12px var(--mono);color:var(--dim)}
-/* The filter bar in the fleet page. */
 .fleet-filters{display:grid;gap:6px;margin:0 0 16px}
 .fleet-search{width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--fg);font:var(--fs-xs) var(--font-ui)}
 .fleet-chips{display:flex;flex-wrap:wrap;gap:5px}
@@ -255,7 +238,6 @@ a.fleet-head:hover .fleet-name,a.fleet-head:focus-visible .fleet-name{text-decor
 .fleet-activity{font-size:13.5px;overflow-wrap:anywhere}
 .fleet-activity b{font:600 12.5px var(--mono);margin-right:4px}
 .fleet-fails{color:var(--fail)}
-/* the fleet as a tree under the operator, and each row's graph, subagents and token usage */
 .fleet-root{margin:0;color:var(--dim);font:600 var(--fs-xs) var(--font-ui);text-transform:uppercase;letter-spacing:.06em}
 .fleet-node{list-style:none}
 .fleet-kids{margin-left:14px;padding-left:14px;border-left:2px solid var(--line)}
@@ -304,10 +286,8 @@ a.fleet-head:hover .fleet-name,a.fleet-head:focus-visible .fleet-name{text-decor
   .bar,.band{transition:none}
   .caret{animation:none}
 }
-/* the page column beside the shared rail, and a fleet row's link to the chief. */
 .pane{min-width:0}
 .fleet-link{justify-self:start;color:var(--accent);font:12px var(--mono)}
-/* chief sections and their fleet rail. */
 .fleet-chief{margin:14px 0 6px}
 .fleet-chief>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
 .fleet-chief>summary::-webkit-details-marker{display:none}
@@ -318,7 +298,6 @@ a.fleet-head:hover .fleet-name,a.fleet-head:focus-visible .fleet-name{text-decor
 .fleet-chief a.chief-page{margin-left:auto;color:var(--accent);font:var(--fs-xs) var(--font-ui)}
 .fleet-chief a.chief-page[aria-current=page]{color:var(--fg);font-weight:600}
 
-/* board: legend chips, stage dots, Trends cards, the worker drawer. --c is a legend colour (a theme token). */
 :root{--vio:var(--road)}
 .bd-chip{display:inline-block;font:11.5px var(--mono);padding:0 7px;border:1px solid color-mix(in srgb,var(--c) 55%,var(--line));border-radius:999px;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);white-space:nowrap}
 .bd-legend{margin:6px 0;font:12px var(--mono);color:var(--dim)}.bd-legend summary{cursor:pointer}
@@ -377,7 +356,6 @@ a.bd-link{margin-right:10px}.bd-link+.bd-link,.bd-chip+.bd-link{margin-left:10px
 .bd-table{width:100%;font:12.5px var(--mono);border-collapse:collapse}.bd-table th,.bd-table td{text-align:left;padding:4px 6px;border-bottom:1px dashed var(--line);vertical-align:top}
 .bd-brief{white-space:pre-wrap;overflow-wrap:anywhere;font:12px var(--mono)}
 @media (max-width:700px){.bd-drawer{width:100vw}}
-/* Chief notes strip: density rules of spec 8044 section 3 - a one-line header, a title clamped to two lines with its full text in a data-tip bubble. */
 .bd-notes{margin:6px 0 10px}
 .bd-notes>summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;font:600 var(--fs-xs) var(--font-ui);color:var(--dim)}
 .bd-notes-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:var(--s2);margin-top:6px}

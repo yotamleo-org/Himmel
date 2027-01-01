@@ -762,7 +762,6 @@ check_sandbox() {
         api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || break
         [ "$API_STATUS" = 200 ] || break
         state="$(jq -r '.sandbox.state // ""' <<<"$API_BODY" 2>/dev/null)"
-        # a fork stays unhydrated while its snapshot copies in: https://docs.boat.dev/api/reference/sandboxes/get-sandbox.md
         ! jq -e '.sandbox.hydrated == false' <<<"$API_BODY" >/dev/null 2>&1 || case "$state" in ready|idle) state=hydrating ;; esac
         case "$state" in
             ready|idle)

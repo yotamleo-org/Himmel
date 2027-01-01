@@ -1,12 +1,5 @@
 #!/usr/bin/env node
-// scripts/jira/audit-blocks-links.mjs. READ-ONLY audit of Blocks links on open tickets.
-//
-// Prints a TSV of every Blocks link with a proposed flip. It only
-// issues GETs; it never creates, deletes or edits a link. An operator approves
-// the list before any flip is applied by hand (`unlink` then `link --blocks`).
-//
-// Usage: node audit-blocks-links.mjs [--project HIMMEL] [--jira-cli <dist/index.js>]
-//
+// audit-blocks-links.mjs — read-only list of the Blocks links on open tickets, each with a proposed flip.
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -73,6 +66,17 @@ async function loadOpenIssues({ request, project }) {
 
 async function main() {
   const argv = process.argv.slice(2);
+  if (argv.includes('-h') || argv.includes('--help')) {
+    console.log(`Print every Blocks link on the open tickets as TSV, with a proposal to keep or flip it.
+It changes no link. A flip deletes an existing Jira link, so the operator approves the list first;
+then apply it by hand with \`unlink\` and \`link --blocks\`.
+
+Usage: audit-blocks-links.mjs [--project <KEY>] [--jira-cli <dist/index.js>]
+
+--project defaults to JIRA_PROJECT_KEY, --jira-cli to dist/index.js beside this script (build it first).
+Exit: 0 printed, 1 Jira could not be read, 2 no project.`);
+    process.exit(0);
+  }
   const opt = (name, dflt) => {
     const i = argv.indexOf(name);
     return i >= 0 ? argv[i + 1] : dflt;

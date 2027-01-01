@@ -2,10 +2,6 @@
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines, as in test-next-dispatchable.sh
 # test-priority.sh — Exercises priority.sh (path, show, propose, apply) and fill_order.py on a fixture state repo, a
 # fixture Jira mirror (HOLDS_MIRROR) and fixture candidates: no real record, mirror or state repo is touched.
-# PRIORITY_SH overrides the script under test (the RED control: a stub that exits 2 fails every row on its own assertion).
-# bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-priority.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="${PRIORITY_SH:-$HERE/priority.sh}"

@@ -14,7 +14,7 @@ import tempfile
 import time
 
 SCRIPTS = Path(__file__).resolve().parents[1]
-spec = spec_from_file_location("owners", SCRIPTS / "handover/chief-kit/branch-owners.py")
+spec = spec_from_file_location("owners", SCRIPTS / "handover/branch-owners.py")
 owners = module_from_spec(spec)
 spec.loader.exec_module(owners)
 git = owners.git

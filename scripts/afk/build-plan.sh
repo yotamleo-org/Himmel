@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
 # afk/build-plan — emit a plan.md for /afk-shift.
-#
-# Queries jira for tickets matching the operator's filter, then prints a
-# dispatch plan to stdout (or `--out` file). The plan is what the
-# `/afk-shift` slash command shows the operator before they
-# confirm dispatch. The dispatch step itself is handled by Claude
-# (subagent Task tool); this script only emits the plan.
-#
-# Output shape:
-#   # AFK shift plan — <timestamp>
-#
-#   Filter:
-#     project=<KEY> status=<status> limit=<N> priority=<order>
-#
-#   Tickets (1..N):
-#   1. <KEY> — <type> — <status> — <title>
-#   2. ...
-#
-#   Dispatch tree:
-#     - one worktree per ticket: <type-slug>/<key>-<title-slug>
-#     - one Task subagent per ticket
-#     - per-agent guardrails: existing PreToolUse hooks (no extra config)
-#
-# Exit codes:
-#   0  plan written to stdout (or --out path)
-#   1  usage / input error
-#   2  jira CLI failed
-#   3  no tickets matched (warn — operator can still proceed manually)
+# Exit: 0 plan written, 1 usage or input error, 2 jira CLI missing or failed, 3 no ticket matched.
 set -euo pipefail
 
 PROJECT="${AFK_PROJECT:-}"
@@ -72,6 +46,9 @@ Environment overrides:
                      `$repo/.where-are-we/ledger.jsonl`). Tests seed a temp ledger.
   PROVISION_CMD      Override the provision CLI (default
                      `node $repo/scripts/where-are-we/provision.mjs`).
+
+Exit codes: 0 plan written, 1 usage or input error, 2 jira CLI missing or failed,
+3 no ticket matched.
 EOF
 }
 

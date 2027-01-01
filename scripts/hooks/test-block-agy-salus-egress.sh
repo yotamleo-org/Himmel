@@ -254,7 +254,20 @@ ws_dirs() {
     printf '%s]' "$out"
 }
 expect_rc "U5 8 workspace paths, none salus: allowed" 0 "$HOOK" "$(hook_payload search_web '' "$PLAIN_DIR" "$(ws_dirs 8)")"
-expect_rc "U5 9 workspace paths refused" 2 "$HOOK" "$(hook_payload search_web '' "$PLAIN_DIR" "$(ws_dirs 9)")"
+expect_rc "U5 9 workspace paths, none salus: allowed" 0 "$HOOK" "$(hook_payload search_web '' "$PLAIN_DIR" "$(ws_dirs 9)")"
+WS50="$(ws_dirs 50)"
+expect_rc "U5 50 workspace paths, none salus: allowed" 0 "$HOOK" "$(hook_payload search_web '' "$PLAIN_DIR" "$WS50")"
+expect_rc "U5 50 workspace paths, none salus, salus cwd: refused" 2 "$HOOK" "$(hook_payload search_web '' "$SALUS_VAULT" "$WS50")"
+for place in 0:0-first 24:3-middle 49:z-last; do
+    mkdir -p "$TMP/ws/${place#*:}"; touch "$TMP/ws/${place#*:}/.salus"
+    expect_rc "U5 50 workspace paths, a salus vault ${place#*-}: refused" 2 "$HOOK" \
+        "$(hook_payload search_web '' "$PLAIN_DIR" "$(jq -c --argjson at "${place%%:*}" --arg v "$TMP/ws/${place#*:}" '.[$at] = $v' <<<"$WS50")")"
+done
+expect_rc "U5 50 workspace paths, one relative: refused" 2 "$HOOK" "$(hook_payload search_web '' "$PLAIN_DIR" "$(jq -c '.[24] = "rel/dir"' <<<"$WS50")")"
+expect_rc "U5 50 workspace paths, one empty: refused" 2 "$HOOK" "$(hook_payload search_web '' "$PLAIN_DIR" "$(jq -c '.[24] = ""' <<<"$WS50")")"
+printf '#!%s\nprintf "%%s\\n" "$#" > %q\nexit 10\n' "$REAL_BASH" "$TMP/py.args" > "$SHIM/python3"
+printf '%s' "$(hook_payload search_web '' "$PLAIN_DIR" "$(jq -c '. + . + .' <<<"$WS50")")" | env PATH="$SHIM" "$SHIM/bash" "$HOOK" >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$TMP/py.args" 2>/dev/null)" = 54 ]; then ok "U5 150 workspace paths, each named three times: the classifier gets 50 and the cwd"; else bad "U5 repeated workspace paths (rc=$rc arguments=$(cat "$TMP/py.args" 2>/dev/null))"; fi
 expect_rc "U5 a numeric workspace entry refused" 2 "$HOOK" "$(hook_payload search_web '' "$PLAIN_DIR" '[7]')"
 expect_rc "U5 workspace_paths as a string refused" 2 "$HOOK" "$(hook_payload search_web '' "$PLAIN_DIR" '"/tmp"')"
 expect_rc "U5 workspace_paths as an object refused" 2 "$HOOK" "$(hook_payload search_web '' "$PLAIN_DIR" '{}')"

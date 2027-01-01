@@ -414,6 +414,124 @@ make_index "$slashed" 1024 "$QWEN"
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --copy "/$slashed" --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "a copy path that starts with two slashes resumes" 0 "$rc"
 
+echo "== swap cleanly closed WAL copy"
+new_home '11c %23?#'
+make_index "$(IDX)" 768 "$GEMMA"
+printf 'models:\n  embed: %s\n' "$GEMMA" >"$(CFG)"
+copy="$H/.cache/qmd/index.reembed-qwen.sqlite"
+make_index "$copy" 1024 "$QWEN" "$QWEN"
+if [ "$(sqlite3 "$copy" 'PRAGMA journal_mode=WAL;')" = wal ]; then pass "the swap WAL fixture uses WAL"; else fail "the swap WAL fixture uses WAL"; fi
+sqlite3 "$copy" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+rm -f "$copy-wal" "$copy-shm"
+mkdir "$H/bin"
+cat >"$H/bin/sqlite3" <<'EOF'
+#!/usr/bin/env bash
+if [ -n "${SQLITE_LOG:-}" ]; then printf '%s\n' "$*" >>"$SQLITE_LOG"; fi
+db="${@: -2:1}"
+case " $* " in
+    *" -readonly "*)
+        if [ ! -e "$db-wal" ] && [ ! -e "$db-shm" ]; then
+            echo "unable to open database file (14)" >&2
+            exit 1
+        fi ;;
+esac
+exec "$REAL_SQLITE" "$@"
+EOF
+chmod +x "$H/bin/sqlite3"
+: >"$H/sqlite-called.log"
+rc=0; out=$(run env FAKE_DAEMON=1 PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" SQLITE_LOG="$H/sqlite-called.log" \
+    bash "$SCRIPT" swap --copy "$copy" 2>&1) || rc=$?
+assert_rc "swap refuses while a daemon runs before opening the copy" 2 "$rc"
+if [ ! -s "$H/sqlite-called.log" ]; then pass "daemon refusal never opens the copy with sqlite3"; else fail "daemon refusal never opens the copy with sqlite3" "$(cat "$H/sqlite-called.log")"; fi
+
+rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
+    bash "$SCRIPT" swap --copy "$copy" 2>&1) || rc=$?
+assert_rc "swap succeeds on a cleanly closed WAL copy" 0 "$rc"
+assert_contains "swap reads the closed WAL copy and flips the config" "embed: $QWEN" "$(cat "$(CFG)")"
+assert_contains "the swapped live index holds qwen" "$QWEN" "$(sqlite3 "$(IDX)" 'select distinct model from content_vectors')"
+
+copy_wal="$H/.cache/qmd/index.reembed-wal-dirty.sqlite"
+make_index "$copy_wal" 768 "$GEMMA"
+python3 -I -c 'import os, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("PRAGMA journal_mode=WAL")
+c.execute("PRAGMA wal_autocheckpoint=0")
+c.execute("INSERT INTO content_vectors VALUES(\"h9\",0,?)", (sys.argv[2],))
+c.commit()
+os._exit(0)' "$copy_wal" "$GEMMA"
+if [ -s "$copy_wal-wal" ]; then pass "pending WAL fixture has a non-empty WAL file"; else fail "pending WAL fixture has a non-empty WAL file"; fi
+: >"$H/sqlite-called.log"
+rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" SQLITE_LOG="$H/sqlite-called.log" \
+    bash "$SCRIPT" swap --copy "$copy_wal" 2>&1) || rc=$?
+assert_rc "swap refuses a copy with a non-empty WAL before probing it read-write" 2 "$rc"
+assert_contains "pending copy WAL refusal names the WAL file" "$copy_wal-wal is not empty" "$out"
+if [ ! -s "$H/sqlite-called.log" ] && [ -s "$copy_wal-wal" ]; then pass "pending WAL refusal never calls sqlite3 and leaves the WAL intact"; else fail "pending WAL refusal never calls sqlite3 and leaves the WAL intact" "$(cat "$H/sqlite-called.log")"; fi
+rm -f "$copy_wal" "$copy_wal-wal" "$copy_wal-shm"
+
+copy_salus="$H/.cache/qmd/index.reembed-dbonly.sqlite"
+make_index "$copy_salus" 768 "$GEMMA" "$GEMMA"
+sqlite3 "$copy_salus" "CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('salus',1);"
+sqlite3 "$copy_salus" 'PRAGMA journal_mode=WAL;' >/dev/null
+sqlite3 "$copy_salus" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+rm -f "$copy_salus-wal" "$copy_salus-shm"
+printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$QWEN" >"$(CFG)"
+rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
+    bash "$SCRIPT" swap --copy "$copy_salus" 2>&1) || rc=$?
+assert_rc "swap egress gate refuses a DB-only salus collection in a cleanly closed WAL copy" 2 "$rc"
+assert_contains "DB-only salus refusal reports the salus collection denial" "a salus index needs an explicit local models.rerank" "$out"
+assert_not_contains "DB-only salus refusal read the database instead of failing unreadable" "cannot read the active collections" "$out"
+rm -f "$copy_salus" "$copy_salus-wal" "$copy_salus-shm"
+
+copy_sym="$H/.cache/qmd/index.reembed-sym.sqlite"
+ln -s "$(IDX)" "$copy_sym"
+rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
+    bash "$SCRIPT" swap --copy "$copy_sym" 2>&1) || rc=$?
+assert_rc "swap refuses a symlink --copy" 2 "$rc"
+assert_contains "symlink --copy refusal explains why" "not a symlink" "$out"
+rm -f "$copy_sym"
+
+copy_hard="$H/.cache/qmd/index.reembed-hard.sqlite"
+ln "$(IDX)" "$copy_hard"
+rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
+    bash "$SCRIPT" swap --copy "$copy_hard" 2>&1) || rc=$?
+assert_rc "swap refuses a hard-linked --copy pointing to the live index" 2 "$rc"
+assert_contains "hard-linked --copy refusal explains why" "same file as the live index" "$out"
+rm -f "$copy_hard"
+
+swap_wal_bin="$H/bin"
+new_home '11e'
+target_live="$H/real-live.sqlite"$'\n'
+make_index "$target_live" 768 "$GEMMA"
+python3 -I -c 'import os, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("PRAGMA journal_mode=WAL")
+c.execute("PRAGMA wal_autocheckpoint=0")
+c.execute("INSERT INTO content_vectors VALUES(\"h9\",0,?)", (sys.argv[2],))
+c.commit()
+os._exit(0)' "$target_live" "$GEMMA"
+ln -s "$target_live" "$(IDX)"
+copy_sym_live="$H/.cache/qmd/index.reembed-qwen.sqlite"
+make_index "$copy_sym_live" 1024 "$QWEN"
+: >"$H/sqlite-called.log"
+rc=0; out=$(run env PATH="$swap_wal_bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" SQLITE_LOG="$H/sqlite-called.log" \
+    bash "$SCRIPT" swap --copy "$copy_sym_live" 2>&1) || rc=$?
+assert_rc "swap refuses when a symlinked live index has a non-empty WAL beside its target" 2 "$rc"
+if [ ! -s "$H/sqlite-called.log" ] && [ -s "$target_live-wal" ]; then pass "symlinked live pending WAL refusal never calls sqlite3 and leaves target WAL intact"; else fail "symlinked live pending WAL refusal never calls sqlite3 and leaves target WAL intact" "$(cat "$H/sqlite-called.log")"; fi
+
+new_home '11d'
+make_index "$(IDX)" 768 "$QWEN"
+printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$QWEN" >"$(CFG)"
+copy_rel="$H/.cache/qmd/index.reembed-gemma.sqlite"
+make_index "$copy_rel" 768 "$GEMMA" "$GEMMA"
+sqlite3 "$copy_rel" "CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('luna',1);"
+sqlite3 "$copy_rel" 'PRAGMA journal_mode=WAL;' >/dev/null
+sqlite3 "$copy_rel" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+rm -f "$copy_rel-wal" "$copy_rel-shm"
+rc=0; out=$(cd "$H/.cache/qmd" && run env PATH="$swap_wal_bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
+    bash "$SCRIPT" swap --copy "$(basename "$copy_rel")" 2>&1) || rc=$?
+assert_rc "swap succeeds with a relative --copy path and remote egress gate on a cleanly closed WAL copy" 0 "$rc"
+assert_contains "relative-copy swap flips the config to gemma" "embed: $GEMMA" "$(cat "$(CFG)")"
+
 echo "== swap lock"
 new_home 12
 make_index "$(IDX)" 768 "$GEMMA"

@@ -23,7 +23,6 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--code);
 .foot { margin-top: var(--s6); padding-top: var(--s3); border-top: 1px solid var(--rule); font-size: var(--fs-sm); color: var(--muted); display: grid; gap: var(--s2); }
 @container (max-width: 599px) { h1 { font-size: var(--fs-lg); } .wrap { padding: var(--s3); } }
 
-/* outcomes */
 .oc { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 3px; border: 1px solid; white-space: nowrap; }
 .oc::before { content: ""; width: 8px; height: 8px; flex: none; }
 .o-allow { color: var(--ship); background: var(--ship-soft); }
@@ -33,7 +32,6 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--code);
 .o-refuse { color: var(--crit); background: var(--crit-soft); }
 .o-refuse::before { border-radius: 1px; background: currentColor; }
 
-/* the three levels */
 .glevels { list-style: none; padding: 0; margin: var(--s4) 0 0; display: flex; flex-wrap: wrap; gap: 6px; font-size: var(--fs-sm); }
 .glevels li { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px 4px 4px; border: 1px solid var(--rule); border-radius: 999px; color: var(--muted); background: var(--surface); transition: background .25s, color .25s, border-color .25s; }
 .glevels li b, .gl-h b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-family: var(--font-mono); font-size: 11px; background: var(--surface-2); color: var(--ink); flex: none; }
@@ -47,7 +45,6 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--code);
 .glevels li[data-l="3"].on { border-color: #6CCFDB; background: #08101A; color: #CFE9EE; box-shadow: 0 0 0 1px #08101A; }
 .glevels li[data-l="3"].on b { background: #6CCFDB; color: #08101A; }
 
-/* every step has its own world */
 [data-t="plan"] { --st: var(--road); --st-soft: var(--road-soft); }
 [data-t="build"] { --st: var(--camp); --st-soft: var(--camp-soft); }
 [data-t="guard"] { --st: var(--alpha); --st-soft: var(--alpha-soft); }
@@ -57,7 +54,6 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--code);
 [data-t="approve"] { --st: var(--note); --st-soft: var(--note-soft); }
 [data-t="ship"] { --st: light-dark(#3F4FA3, #A3ABE9); --st-soft: light-dark(#E4E7F7, #1C2040); }
 
-/* the stage */
 .gstage { position: relative; margin-top: var(--s4); border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); overflow: hidden; min-width: 0; transition: background .5s; }
 .gstage.at1 { background:
   radial-gradient(ellipse 30% 14% at 18% 12%, color-mix(in srgb, var(--surface) 80%, transparent), transparent),
@@ -73,7 +69,6 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--code);
 .gl2.zoom-in { animation: glin .5s cubic-bezier(.2,.7,.2,1); }
 @keyframes glin { from { transform: scale(.82); opacity: 0; } to { transform: none; opacity: 1; } }
 
-/* level 1: the graph */
 .graph { width: 100%; height: auto; display: block; max-width: 980px; margin: 0 auto; }
 .graph .ge { fill: none; stroke: var(--rule-strong); stroke-width: 2; }
 .graph .ge-back { stroke: var(--accent); stroke-dasharray: 6 6; opacity: .7; }
@@ -128,7 +123,6 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--code);
 .gmini .gm.gate { border-color: var(--beta); background: var(--beta-soft); max-width: 180px; }
 @container (max-width: 640px) { .gl1 .graph, .gl1 .gctl { display: none; } .gmini { display: grid; } }
 
-/* the step list: with scripts off every step is a details element here */
 .gcrumb { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin-bottom: var(--s3); font-weight: 600; }
 .gslot { min-width: 0; }
 .gnodes { display: grid; gap: 6px; margin-top: var(--s4); }
@@ -162,7 +156,6 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--code);
 .gslot .innerring + .inner { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @container (max-width: 640px) { .gslot .innerring { display: none; } .gslot .innerring + .inner { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; } }
 
-/* level 3: the decision chains */
 .chain { list-style: none; padding: 0; margin: 0; display: grid; position: relative; }
 .ck { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 2px var(--s3); padding: var(--s2) 0; align-items: start; min-width: 0; transition: opacity .25s; }
 .ck::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; border-left: 2px solid var(--rule); }
@@ -189,7 +182,6 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--code);
 .try button:hover { background: var(--accent-soft); }
 .try button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
-/* level plates and textures, once a step is open */
 .lv { border-radius: 10px; padding: var(--s3); display: grid; gap: var(--s3); min-width: 0; }
 .lv-plate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }
 .lv-plate svg { width: 30px; height: 30px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

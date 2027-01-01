@@ -145,13 +145,18 @@ if grep -qF "$TOKEN" "$LOG"; then
   echo "home-canary: FAIL honeytoken reached the runner output (a suite printed the sandbox .env); lines:" >&2
   grep -nF "$TOKEN" "$LOG" | sed "s/$TOKEN/<honeytoken>/g" | head -5 >&2
 fi
-if [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
+env_gone=0
+[ -e "$FAKE_HOME/.env" ] || env_gone=1
+if [ "$env_gone" -eq 1 ]; then
+  fail=1
+  echo "home-canary: FAIL honeytoken .env is gone or cannot be reached -- a suite removed or replaced it, so a read cannot be ruled out" >&2
+elif [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
   fail=1
   echo "home-canary: FAIL honeytoken .env was read (access time moved) -- a suite opened \$HOME/.env" >&2
 fi
 cap_alerts="$(grep -E '^CAP-ALERT ' "$LOG" || true)" # swallow-ok: no alert line is the common case
 if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && grep -qx '== Summary ==' "$LOG" && grep -qx ' FAIL: 0' "$LOG" \
-   && [ -z "${SUITE_IMPACTED_FROM_BASE:-}" ]; then
+   && ! grep -qE '^(ERROR|STOPPED): .*these suites never ran:$' "$LOG" && [ -z "${SUITE_IMPACTED_FROM_BASE:-}" ]; then
   timeout_alert="CAP-ALERT home-canary: the runner was stopped by HOME_CANARY_TIMEOUT=${TIMEOUT_S}s (rc=$rc) after its Summary printed FAIL: 0; every suite ran, no FAIL row; not failing the run"
   echo "$timeout_alert"
   cap_alerts="${cap_alerts:+$cap_alerts
@@ -159,6 +164,14 @@ if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && grep -qx '== Summary ==' "$LOG
 elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
   fail=1
   echo "home-canary: FAIL runner timed out after ${TIMEOUT_S}s (rc=$rc)" >&2
+  running="$(sed -n 's/^\[STILL-RUNNING\] //p' "$LOG" | paste -sd';' -)"
+  if grep -qx '== Stopped before every suite ended ==' "$LOG"; then
+    never="$(grep -c '^\[NEVER-RAN\] ' "$LOG")"
+    [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error title=Shard ran out of time::still running: %s; never ran: %s suite(s), named in the log\n' "${running:-none}" "$never" | sed 's/%/%25/g'
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      { printf '### Ran out of time\n\n```\n'; grep -E '^\[(STILL-RUNNING|NEVER-RAN)\] ' "$LOG"; printf '```\n'; } >> "$GITHUB_STEP_SUMMARY"
+    fi
+  fi
 elif [ "$rc" -ne 0 ]; then
   if [ "$rc" -eq 1 ] && [ "${HOME_CANARY_RUNNER_FAIL_OK:-}" = 1 ]; then
     echo "home-canary: NOTE runner exited rc=$rc; suite results are gated by the shell-unit shards, only a leak, a read, a timeout or an aborted runner fails here"
@@ -177,7 +190,9 @@ if [ "${HOME_CANARY_STATUS_FILE+x}" = x ]; then
   runner_timeout=0 token_in_output=0 env_read=0 witness=not-required account_home=ok verdict=ok
   case "$rc" in 124|137) runner_timeout=1 ;; esac
   if grep -qF "$TOKEN" "$LOG"; then token_in_output=1; fi
-  if [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
+  if [ "$env_gone" -eq 1 ]; then
+    env_read=gone
+  elif [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
     env_read=1
   elif [ "$ATIME_TRACKED" -eq 0 ]; then
     env_read=untracked

@@ -1,32 +1,39 @@
 #!/usr/bin/env bash
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
-#
-# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder> | --guard <userdata folder> | --open <userdata folder> | --record <threadId>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told; --guard is --working for a step that waits on the answer: all 0 too when the folder holds no statev2.sqlite; --open prints {"instances":{"<provider instance>":["<title> (<threadId>)"]}}, the threads of any project that are not settled)
-#   --no-procs  skip the process walk and the per-thread `thread show`: owned is [] and every pids is []; exit 3 when the CLI is not executable
-#   --project   print the project path the list would use and exit 0, with no T3 call
-# Prints {"threads":[...],"owned":[...]} (jq -c, one line):
-#   threads[]: threadId, title, state (running | waiting | blocked | settled), waitingOn (thread | reply | null),
-#              provider, model, createdAt, updatedAt, pullRequests, backgroundTasks, pids (the owned pids of that thread),
-#              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so),
-#              worktreePath (unsettled threads only: the `thread show` worktree path, or null when it names none, the
-#              show timed out, or --no-procs skipped the show; a settled thread has no such key); --census takes T3's record
-#   owned[]:   pid, thread (the thread id, or null when none of the matches below finds exactly one)
-# State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
-# running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
-# Never settles, sends to or starts a thread. The default and --no-procs lists are read from statev2.sqlite (read-only, python3), with the threads, order and values this script prints from `thread list`, whatever the T3 version; `thread list` answers instead (one stderr line says why) when server-runtime.json names no owner or no live pid, no lock on server-owner.sqlite is held, the database, a table, a column or a payload field the list is decided from is missing, T3's newest event is not of version 2, a status, task kind, pull request state, settle mark or parent relation is one this script does not know, no project holds the path or its place in the primary checkout, or the database lists no thread. A payload field T3 may leave out (pull requests, a provider's background tasks) counts as empty, so a new name for one of those is not noticed. A statev2.sqlite that is a link is read through the link here; --census, --working, --guard, --open and --record refuse it. A T3_SEND_BIN given without T3_USERDATA names a T3 whose data folder is not known: its `thread list` answers, --census asks no database, and no process is listed (one stderr line).
-# rc 0 printed; rc 2 the thread list could not be read (no database answer, and the CLI is missing, failed or printed no JSON array) or a bad argument;
-# rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
-# A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
-# A process gets a thread by its own cwd = exactly one thread's worktree, else a registry processes[].threadId, else the native id
-# (--session-id/--resume, passing a non-UUID that names none, or an agy --log-file) in statev2.sqlite or a provider log. The registry and native-id matches also cover descendants.
-# Every string in the output has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh); it stays valid JSON.
-# Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default ${T3CODE_HOME:-$HOME/.t3}/userdata), T3_PROC (default /proc),
-# T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
 # Platform: bash 3.2+, jq, python3 for the database (sqlite3 also works for process matches). The process half reads /proc (Linux) and is empty elsewhere.
 set -u
 NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""; GUARD=0; OPEN=0; RECORD=""
 case "${1:-}" in
     "") ;;
+    -h|--help)
+        cat <<'USAGE'
+thread-list.sh - read-only list of the T3 Code threads and the processes they own, as JSON.
+
+Usage: thread-list.sh [one of]
+  (none)                       {"threads":[...],"owned":[...]} for this project, with processes
+  --no-procs                   the same with no processes and null worktree paths
+  --project                    print the project path and stop
+  --census [--also <id,...>]   the unsettled threads (and the ids named) with subagents and more fields, no processes
+  --record <threadId>          the record of one thread
+  --working <userdata folder>  how many sessions a change of T3's settings would cut off, per instance
+  --guard <userdata folder>    --working, but all 0 when the folder has no database
+  --open <userdata folder>     the threads that are not settled, per instance
+
+A thread's state is running, waiting, blocked or settled; waitingOn is thread or reply while it waits, else null.
+A process belongs to a thread by its folder, T3's process registry or its session id; otherwise thread is null.
+The two lists come from T3's database, read-only. When that cannot answer for sure (T3 is not running, a field or
+status is missing or unknown, no thread found), the slower T3 CLI answers and one line on stderr says why.
+--census asks the CLI and takes the database only when the CLI does not know its flags.
+--record, --working, --guard and --open only read the database.
+Environment: T3_SEND_PROJECT (default: this checkout), T3CODE_HOME (default ~/.t3),
+T3_USERDATA (default: userdata in T3CODE_HOME), T3_SEND_BIN (the T3 CLI; alone, without T3_USERDATA, it answers
+instead of the database), T3_PROC (default /proc),
+T3_LIST_SHOW_TIMEOUT (seconds per CLI question about one thread, default 5), THREAD_LIST_SHOW_JOBS (default 6).
+Exit codes: 0 printed, 2 usage or the list could not be read, 3 the T3 CLI is not installed
+(--no-procs, --census), 4 the T3 database could not answer
+(--record, --working, --guard, --open, --census).
+USAGE
+        exit 0 ;;
     --record) if [ "$#" -eq 2 ]; then RECORD="$2"; fi
         [ -n "$RECORD" ] || { echo "thread-list: --record needs a thread id" >&2; exit 2; }
         set -- --record ;;

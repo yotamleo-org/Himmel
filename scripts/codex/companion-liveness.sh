@@ -1,44 +1,30 @@
 #!/usr/bin/env bash
 # companion-liveness.sh - flag stuck codex-companion jobs.
-#
-# WHY: the codex-companion background task-worker can die silently, leaving its
-# job pinned at "queued"/"running" in the per-workspace job registry forever;
-# any dispatcher polling `codex-companion status` then waits for a job whose
-# runner is already dead. This probe reads the registry for a workspace and
-# reports active jobs older than a threshold whose recorded runner pid is dead
-# (or was never a separate process), so the stall is visible instead of silent.
-#
-# GROUNDING (verified on this machine + codex-companion 1.0.5 source):
-#   State dir (lib/state.mjs resolveStateDir):
-#     $CLAUDE_PLUGIN_DATA/state/<slug>-<sha256(realpath(workspace))[:16]>/
-#     slug = basename(workspace) with [^A-Za-z0-9._-]+ -> '-'. Fallback state
-#     root when CLAUDE_PLUGIN_DATA is unset: <os.tmpdir>/codex-companion.
-#     On this box: ~/.claude/plugins/data/codex-openai-codex/state/
-#       <workspace>-380d03577bfc6dc9/state.json
-#   state.json shape (lib/state.mjs): { version, config, jobs: [ {
-#       id, kind, kindLabel, title, workspaceRoot, jobClass, status,
-#       createdAt, updatedAt, startedAt, completedAt, pid, logFile, ... } ] }
-#   status in queued|running|completed|failed|cancelled; ACTIVE = queued|running
-#     (codex-companion.mjs isActiveJobStatus). A backgrounded worker records its
-#     detached pid (enqueueBackgroundTask: pid = child.pid); a foreground job
-#     records pid=null (runs inside the parent, no separate runner).
-#   Example real record (completed): pid=null, status="completed",
-#     updatedAt="2026-07-07T10:14:16.500Z".
-#
-# RESOLUTION ORDER (first hit wins):
-#   CODEX_STATE_DIR   - a single <slug>-<hash> dir (used verbatim; test seam).
-#   CODEX_STATE_ROOT  - the 'state' dir that CONTAINS the <slug>-<hash> dirs.
-#   CLAUDE_PLUGIN_DATA/state
-#   ~/.claude/plugins/data/codex-openai-codex/state   (this machine's default)
-# Workspace = $1 or $PWD; its slug selects <state-root>/<slug>-* dirs.
-# Threshold = CODEX_STUCK_THRESHOLD_SECS (default 1800 = 30m).
-#
-#   scripts/codex/companion-liveness.sh [workspace-dir]
-# Exit codes (mirrors scripts/codex/startup-health.sh contract):
-#   0 = healthy (no stuck jobs)   1 = findings (stuck jobs)   2 = cannot read
+# Exit: 0 no stuck job, 1 stuck jobs, 2 cannot read.
 set -euo pipefail
 
 THRESHOLD="${CODEX_STUCK_THRESHOLD_SECS:-1800}"
+case "${1:-}" in
+  -h|--help)
+    cat <<'USAGE'
+companion-liveness.sh - report codex-companion jobs that are active but have no live runner.
+
+Usage: companion-liveness.sh [workspace-dir]     (default: the current directory)
+
+Such a job whose time is unknown is reported whatever its age.
+
+Environment:
+  CODEX_STUCK_THRESHOLD_SECS  report only jobs at least this old (default 1800)
+  CODEX_STATE_DIR             read this one job-state directory
+  CODEX_STATE_ROOT            look for the workspace's state directory only in here; without it: in
+                              $CLAUDE_PLUGIN_DATA/state, ~/.claude/plugins/data/codex-openai-codex/state
+                              and codex-companion in $TMPDIR, else $TEMP, else the
+                              system temp folder
+
+Exit codes: 0 no stuck job, 1 stuck jobs listed, 2 node missing or state unreadable.
+USAGE
+    exit 0 ;;
+esac
 WORKSPACE="${1:-$PWD}"
 
 NODE_BIN=""

@@ -1,7 +1,4 @@
 // harness for the AG-UI page e2e and the README GIF recorder.
-// Boots the REAL `himmelctl ui --port 0 --agui <run>` (the same spawn as fixtures.ts, so the
-// in-session refusal stays untouched) with a temp HOME whose ~/.claude/projects holds a
-// session journal the test APPENDS to while the page is open: a live stream over the real SSE path.
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

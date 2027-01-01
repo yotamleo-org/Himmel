@@ -2,7 +2,9 @@
 # Run: bash scripts/handover/chief-kit/test-spec-cc.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SUT="$HERE/spec-cc.sh"
+REPO="$(cd "$HERE/../../.." && pwd)"
+SUT="$REPO/scripts/handover/spec-cc.sh"
+OLD_SUT="$REPO/scripts/handover/chief-kit/spec-cc.sh"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -60,6 +62,22 @@ check "(d) a list that cannot be written exits 1" "1" "$rc"
 
 bash "$SUT" O-v1-0006 K-1 "$SPEC" >/dev/null 2>&1; rc=$?
 check "(e) too few arguments exit 2" "2" "$rc"
+
+out="$(bash "$OLD_SUT" O-v1-0007 K-7 "$SPEC" "$SHA" - 2>&1)"; rc=$?
+check "(g) old chief-kit path forwards spec listing" "$(printf '0:|The lamp turns on\tK-7')" "$rc:$out|$(listed | tail -n 1)"
+mkdir -p "$WORK/fwd/chief-kit"
+cp "$OLD_SUT" "$WORK/fwd/chief-kit/spec-cc.sh"
+cat > "$WORK/fwd/spec-cc.sh" <<'EOS'
+#!/usr/bin/env bash
+printf 'SENTINEL:%s\n' "$*"
+exit 42
+EOS
+chmod +x "$WORK/fwd/spec-cc.sh"
+ln -s "$WORK/fwd/chief-kit" "$WORK/fwd-link"
+fwd_out="$(bash "$WORK/fwd/chief-kit/spec-cc.sh" O-1 K-9 "a b" deadbeef - 2>&1)"; fwd_rc=$?
+check "(h) old chief-kit path delegates to ../spec-cc.sh with exact args and exit code" "42|SENTINEL:O-1 K-9 a b deadbeef -" "$fwd_rc|$fwd_out"
+sym_out="$(bash "$WORK/fwd-link/spec-cc.sh" O-2 K-10 "c d" cafebabe - 2>&1)"; sym_rc=$?
+check "(i) old chief-kit path delegates safely through a symlinked directory" "42|SENTINEL:O-2 K-10 c d cafebabe -" "$sym_rc|$sym_out"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "$fails FAILED"; exit 1

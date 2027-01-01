@@ -1,8 +1,4 @@
-// The login form: POST /api/login, and on success the server's HttpOnly session cookie opens the chief at the page the user came from (/ by default).
-// The password goes in the request body only; nothing is kept in the page or in browser storage.
-// ?next= says where to go afterwards (the page that sent the user here). Only a path on this site counts: it must start with
-// one "/" and nothing after it may turn it into another host: no second "/" or "\" right after it, no "\" or control
-// character anywhere (a browser reads "\" as "/" and drops a tab or newline, so "/\t/host" would be "//host").
+// The login form.
 const nextRaw = new URLSearchParams(location.search).get("next");
 const next = nextRaw !== null && /^\/(?![/\\])/.test(nextRaw) && !/[\\\u0000-\u001f\u007f]/.test(nextRaw) && new URL(nextRaw, location.origin).origin === location.origin ? nextRaw : "/";
 const form = document.getElementById("login");

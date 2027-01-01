@@ -1,12 +1,4 @@
 // scripts/where-are-we/lib/provision.mjs — L3 orchestrator seam.
-// PURE (no I/O). Two directions of the same push-side seam over the L1 contract:
-//   renderSlice  — READ: the relevant slice for a ticket KEY, to embed in a
-//                  spawned subagent's prompt (the PUSH complement to L2's pull-
-//                  side SessionStart inject).
-//   buildEmitRecord — WRITE: the single structured record the orchestrator
-//                  appends (via the existing single writer appendRecords) to
-//                  populate next_action/blockers/awaiting_operator for a KEY.
-// L3 adds NO new fold/query/render logic and NO second writer path.
 import { query } from './query.mjs';
 import { renderItem } from './render.mjs';
 import { UsageError } from './errors.mjs';

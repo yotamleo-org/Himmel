@@ -3,14 +3,6 @@
 #
 # Usage: worktree-batch.sh plan           list the next batch (read-only)
 #        worktree-batch.sh apply <file>   prune each listed worktree
-#
-# plan reads `worktree.sh prune --dry-run`, prints the first 10 "would prune"
-# paths, one per line, then "# candidates=<n> batch=<k> next-run=<m>".
-# apply refuses a file listing more than 10 paths before touching any, then
-# runs `worktree.sh prune --only <path>` per path, so every prune gate
-# (dirty, locked, in use, open PR) still decides. A path still present after
-# its prune counts as kept; a path already gone before its prune counts as absent.
-# It ends with "worktree-batch: removed=<n> kept=<n> absent=<n>".
 set -uo pipefail
 
 CAP=10

@@ -2,13 +2,7 @@
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines
 # test-drift-summary.sh — Exercises drift-summary.mjs (rows sorted into real, known checker bug
 # and transient; stale and unknown; the team-mode key) and known-bugs-sync.sh (the known-bug
-# file kept in step with the checker ticket's Jira links, the newer edit winning). A fake jira
-# (KBS_JIRA) answers `links` and `history --json` from fixture files and records every call, so
-# nothing reaches the live project. DRIFT_SUMMARY and KNOWN_BUGS_SYNC override the scripts under
-# test (the RED control: a missing script fails every row). bash 3.2-safe; times are set with touch -t
-# (BSD and GNU), so the suite runs on macOS and Linux.
-#
-# Run: bash scripts/handover/chief-kit/test-drift-summary.sh
+# file kept in step with the checker ticket's Jira links, the newer edit winning).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUM="${DRIFT_SUMMARY:-$HERE/drift-summary.mjs}"
@@ -328,6 +322,8 @@ rk_sum() { HOME="$RK/home" HIMMEL_CONFIG_DIR="$RK/conf" HIMMELCTL_CACHE_DIR="$RK
 mirror PROJ-7980 Done
 out="$(rk_sum)"
 eq 'a himmel.conf key and no --mirror-dir reads the checker ticket from jira-mirror/<that key>' "$(jqv "$out" '.counts.known')" 1
+out_moved="$(HOME="$RK/home" HIMMEL_CONFIG_DIR="$RK/conf" HIMMELCTL_CACHE_DIR="$RK/cache" node "$HERE/../drift-summary.mjs" --json --drift "$DRIFT" --now "$NOW" 2>&1)"
+eq 'shared scripts/handover/drift-summary.mjs resolves jira-mirror via ../lib/jira-project.sh' "$(jqv "$out_moved" '.counts.known')" 1
 out="$(rk_sum --mirror-dir "$MIR")"
 eq '--mirror-dir still wins over the resolver' "$(jqv "$out" '.counts.known')" 0
 
@@ -335,6 +331,7 @@ CO="$WORK/checkout"; SH="$WORK/state-home"
 mkdir -p "$CO/scripts/handover/chief-kit" "$SH"
 cp -R "$HERE/../../lib" "$CO/scripts/lib"
 cp "$SYNC" "$CO/scripts/handover/chief-kit/known-bugs-sync.sh"
+cp "$HERE/../drift-summary.mjs" "$CO/scripts/handover/drift-summary.mjs"
 cp "$SUM" "$CO/scripts/handover/chief-kit/drift-summary.mjs"
 [ ! -f "$HERE/known-checker-bugs.tsv" ] || cp "$HERE/known-checker-bugs.tsv" "$CO/scripts/handover/chief-kit/"
 co_git() { git -C "$CO" -c user.name=t -c user.email=t@example.invalid "$@"; }
@@ -363,6 +360,9 @@ out="$(HOME="$SH" DRIFT_SUMMARY_KNOWN="$WORK/empty.tsv" node "$SUM" --json --dri
 eq 'DRIFT_SUMMARY_KNOWN still overrides the default state file' "$(jqv "$out" '.counts.known')" 0
 out="$(co_sum --known "$WORK/empty.tsv")"
 eq '--known still overrides the default state file' "$(jqv "$out" '.counts.known')" 0
+printf '%s\n' 'process.stdout.write("forwarded:" + process.argv.slice(2).join(" ") + "\n");' > "$CO/scripts/handover/drift-summary.mjs"
+out="$(node "$CO/scripts/handover/chief-kit/drift-summary.mjs" --json --now 42 2>&1)"
+eq 'chief-kit/drift-summary.mjs delegates args to ../drift-summary.mjs instead of keeping a copy' "$out" 'forwarded:--json --now 42'
 
 if [ "$fails" -gt 0 ]; then printf '%s failure(s)\n' "$fails"; exit 1; fi
 echo "all passed"

@@ -6,8 +6,8 @@ The worker starts its own reader and judge and switches on GitHub's merge.
 The document a chief writes to dispatch one worker (see
 [`../glossary.md`](../glossary.md)). File it in the chief's bucket as
 `<TICKET>-N<k>-<slug>-<date>-RESUME.md` (e.g.
-`PROJ-123-N191-scorecard-discovery-2026-09-20-RESUME.md`), and hand its path
-to `chief-kit/headed-arm-worker.sh` as the worker's handover doc with the session
+`PROJ-123-N191-scorecard-discovery-2026-09-20-RESUME.md`), and name its path
+in the worker thread's first message as its handover doc, with the session
 name `<TICKET>-N<k>-<slug>` — the doc name minus `-<date>-RESUME.md`. The worker's
 **label** is `N<k>`: it is what a chief writes on its `## Live state`
 worker line (its field name: [`chief-sections/live-state.md`](chief-sections/live-state.md))
@@ -87,7 +87,7 @@ template_version: 3
 
 > <Live test line, only for a worker that writes to a real Jira (workers.json
 > `live_test: "jira"`): gen-briefs.py writes here the line
-> `> **Live test:** jira TEST own=KEY-1,KEY-2 — every Jira write this session makes goes to TEST; …`,
+> `> **Live test:** jira TEST own=KEY-1,KEY-2 — first run the jira CLI's `live-test --mark own=KEY-1,KEY-2`, then `live-test --require`: …`,
 > with TEST from `jira live-test --json` (the station's `JIRA_TEST_PROJECT`)
 > and `own=` from the worker's keys, and `headed-arm-worker.sh` turns that line
 > into the `HIMMEL_JIRA_LIVE_TEST` marker (it refuses `--headless` for such a
@@ -348,9 +348,8 @@ template_version: 3
 >    quoting 1418 and giving its reason; the chief never skips the file.
 >    **A billed call the auto-mode classifier refuses** (`HIMMEL_BILLED_OK=1`) can never be approved
 >    from the phone: wrap at once with a resume brief and send your chief its absolute path with the
->    refused line, never a paste line for the operator. The chief files it with
->    `scripts/handover/chief-kit/billed-bypass-req.sh` and the operator answers one go code
->    (`docs/internals/bypass-launch-route.md`). A refused API-lane call without that flag may already
+>    refused line, never a paste line for the operator. Only the operator
+>    can run a billed command, in a terminal of their own. A refused API-lane call without that flag may already
 >    have a phone card pending: tell your chief and file no second ask.
 >    **Nothing is filed on a repo we do not own before a duplicate search.** Run
 >    `bash scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<title keywords>"`,
@@ -455,7 +454,7 @@ Edit both together.
 | Writes naming a file the pinned guards run (hook bypass) | A worker that saves an edit to a file a guard runs or sources is locked out of its tools: 47 refusals with 9 percent recovery for 2026-11-12 to 2026-11-26. `brief-lint.sh` refuses such a Writes line (exit 3, no flag clears it) at gen time and at launch, unless `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` is set (a partial kit copy with no `hook-integrity.js` skips the rule and says so). The fix is `"hook": true` on the worker, only when the ticket really edits the file; the bypass also switches off the worker write fence's pin-dir and anchor fences for the whole session. |
 | Inherited PR block (resume or takeover only) | A resumed worker merges forward and pushes a PR the base has since made obsolete, because "no conflicts" reads as "still current". A takeover that rewrites the branch drops the original authors' credit. |
 | `description:` line (required) | A worker is named everywhere by its label and ticket (`N1452`, `PROJ-123`), which says nothing about what it is doing, least of all with no tracker or forge to fetch a title from. The front-matter line is the one plain-language description a surface shows NEXT TO the label (never instead: tooling keys on the label); `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`, and `headed-arm-worker.sh` refuses the launch (no flag skips it). Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. A doc whose `## Results` already holds a bullet has run, so it resumes without one. |
-| Prior art line (required) | In the 7 days to 2026-10-06 the qmd tool was called 93 times, 85 of them by 16 of 565 workers and none by a chief or judge: nothing in the brief asked for retrieval, so work was re-derived or duplicated (audit; graphify non-adoption was measured before). The chief runs the retrieval once at dispatch and every worker inherits it. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes) and `headed-arm-worker.sh` refuses the launch unless `--no-prior-art-check` is passed. |
+| Prior art line (required) | Without a line that asks for retrieval, hardly any worker searches first, so work is re-derived or duplicated. The chief runs the retrieval once at dispatch and every worker inherits it. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes) and `headed-arm-worker.sh` refuses the launch unless `--no-prior-art-check` is passed. |
 | Exemplar line (optional) | A worker told only to "add a gate" copies the nearest older gate, which may be the stale shape. Naming the one file that shows the paved path (e.g. `scripts/hooks/check-unchecked-mktemp.sh`, `scripts/handover/chief-kit/test-ready-check.sh`) makes the worker imitate that. Instructional only, no validator: judge it by drift before anyone gates it. |
 | The standing preface | Every rule the brief no longer repeats — reporting, RETASK asymmetry, RED-first, trailers in the first commit, GO-gated merge, the fill ceiling. It is injected by `--profile`, so a brief that omits it AND uses `--no-profile` is a worker running on vibes (a launch with neither is refused). |
 | `completes-ticket:` line | `merge-on-green.sh` closes the ticket only on `--jira-transition` (opt-in, because a default closes multi-PR tickets early). Without the line every worker guesses whether its PR finishes the ticket: in one shift six bare merges did not close their tickets and five were closed by hand. It is a per-brief decision, never a default. |

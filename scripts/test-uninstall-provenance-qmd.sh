@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016,SC2034 # SC2016: the RED35 fixtures write literal shell text into scratch launchers; the CASE_QMD_* values are read by run_uninstall in the sourced fixture
 # test-uninstall-provenance-qmd.sh -- the RED20-RED37 cases (the qmd fork checkout and collection).
-# One of six files (test-uninstall-provenance.sh, -qmd, -qmd-ask, -qmd-again, -legacy, -tty-block) split from one 525 s
-# suite so no CI shard is bounded by it. The shared fixture is
-# scripts/lib/tests/testlib-uninstall-provenance.sh; each piece ends with its own real-ledger tripwire.
-# jq-only. Usage: bash scripts/test-uninstall-provenance-qmd.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
@@ -49,7 +45,12 @@ check "RED20a: the ledger records the collection as kept" \
   "$(jq -r 'select(.op=="kept" and .unit=="qmd-vault") | .reason' "$HIMMEL_PROVENANCE_DIR/provenance.jsonl")" "index-never-changed"
 check "RED20a: default run keeps the stub byte-identical" "$(cat "$STUB20A")" "$(cat "$SUITE_TMP/red20a-stub-before")"
 check "RED20a: stub kept line printed" \
-  "$(printf '%s\n' "$out20a" | grep -c 'qmd plugin stub himmel patched')" "1"
+  "$(printf '%s\n' "$out20a" | grep -cF "kept: $STUB20A — the qmd plugin stub himmel patched")" "1"
+rm -f "$STUB20A"
+out20a=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc20a=$?
+check "RED20a: a missing recorded stub does not block purge" "$rc20a" "0"
+check "RED20a: no kept line for a missing recorded stub" \
+  "$(printf '%s\n' "$out20a" | grep -c 'qmd plugin stub himmel patched')" "0"
 
 new_case red20b
 CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
@@ -140,8 +141,8 @@ check "RED21a: default run keeps the fork checkout stamp byte-identical" "$(cat 
 check "RED21a: default run keeps the global symlink pointed at the fork dir" \
   "$(readlink "$GLOBAL_DIR21A" 2>/dev/null)" "$CASE_QMD_FORK_DIR"
 check "RED21a: default run keeps the stub byte-identical" "$(cat "$STUB21A")" "$(cat "$SUITE_TMP/red21a-stub-before")"
-check "RED21a: stub kept line printed" \
-  "$(printf '%s\n' "$out21a" | grep -c 'qmd plugin stub himmel patched')" "1"
+check "RED21a: no line about a plugin file nothing records" \
+  "$(printf '%s\n' "$out21a" | grep -c 'qmd plugin stub himmel patched')" "0"
 
 new_case red21b
 CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
@@ -165,8 +166,8 @@ check "RED21b: --purge-state still keeps the global symlink pointed at the fork 
 check "RED21b: --purge-state never calls qmd collection remove for an unrecorded collection" \
   "$(grep -c 'collection remove' "$CASE_DIR/qmd.log" 2>/dev/null || echo 0)" "0"
 check "RED21b: --purge-state still keeps the stub byte-identical" "$(cat "$STUB21B")" "$(cat "$SUITE_TMP/red21b-stub-before")"
-check "RED21b: stub kept line still printed under --purge-state" \
-  "$(printf '%s\n' "$out21b" | grep -c 'qmd plugin stub himmel patched')" "1"
+check "RED21b: no line about a plugin file nothing records under --purge-state" \
+  "$(printf '%s\n' "$out21b" | grep -c 'qmd plugin stub himmel patched')" "0"
 
 echo "==== RED22 (slice3): no ledger at all -- --purge-state keeps qmd, it cannot tell installed from pre-existing ===="
 new_case red22
@@ -189,8 +190,8 @@ check "RED22: --purge-state with no ledger never calls qmd collection remove" \
 check "RED22: --purge-state with no ledger keeps the stub byte-identical" "$(cat "$STUB22")" "$(cat "$SUITE_TMP/red22-stub-before")"
 check "RED22: no-ledger kept message printed" \
   "$(printf '%s\n' "$out22" | grep -c 'provenance cannot tell a himmel-created qmd')" "1"
-check "RED22: stub kept line printed" \
-  "$(printf '%s\n' "$out22" | grep -c 'qmd plugin stub himmel patched')" "1"
+check "RED22: no line about a plugin file nothing records" \
+  "$(printf '%s\n' "$out22" | grep -c 'qmd plugin stub himmel patched')" "0"
 
 echo "==== RED23 (slice3 chief ruling 1): a redirected/tampered fork-checkout stamp path is refused, never rm -rf'd ===="
 new_case red23

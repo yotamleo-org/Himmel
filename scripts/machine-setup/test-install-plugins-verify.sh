@@ -13,6 +13,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; echo "$(basename
 FAILED=0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_PLUGIN_INSTALL_TEST=1
 export HIMMEL_PROVENANCE_DIR="$TMP/provenance"
 
 STUB_DIR="$TMP/bin"

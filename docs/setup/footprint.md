@@ -41,7 +41,7 @@ and are outside the starter uninstall manifest.
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
-| Three git hooks: pre-commit, commit-msg and pre-push | `.git/hooks/` | project | himmel | Removed | `git-hooks` |
+| Three git hooks: pre-commit, commit-msg and pre-push | `.git/hooks/` | project | himmel | Removed; a hook or the folder beside them that you changed since the install is moved to `<name>.himmel-edited` and named under NEEDS YOU | `git-hooks` |
 | Any hook of yours the install displaced, saved as `<hook>.himmel-backup` | `.git/hooks/` | project | you | Restored to `<hook>` when that name is free, otherwise kept beside the current hook; never deleted | `git-hook-backups` |
 | Lines that keep himmel's private files out of Git (project scope) | `.git/info/exclude` | project | himmel | Removed, the marked block only; your own lines stay | `git-exclude` |
 | himmel's hooks and the enabled plugin; this machine's status line, `env` keys, copies of the guard hooks and session-start hook | `.claude/settings.json`; `.claude/settings.local.json` (git-ignored) | project | himmel | Removed; keys himmel did not add stay | `project-settings` |
@@ -54,7 +54,7 @@ and are outside the starter uninstall manifest.
 | The same optional block for Gemini CLI or Antigravity | `~/.gemini/GEMINI.md` | user | himmel | Strip the recorded managed block; keep files with no install record | `user-gemini-md` |
 | The status-line config | `~/.claude/claude-hud.json` | user | himmel | Removed while it is still himmel's | `hud-config` |
 | A trust entry for the project, so Claude Code does not ask again | `~/.claude.json` | user | himmel | Removed while it is still himmel's own, with the entry itself when install created it and nothing but these Claude Code defaults remains in it (an empty `allowedTools`, `mcpContextUris`, `mcpServers`, `enabledMcpjsonServers` or `disabledMcpjsonServers`, `projectOnboardingSeenCount` at 0, either `hasClaudeMdExternalIncludes…` flag at false), so any other key or value keeps the entry; an entry you had before is kept | `workspace-trust` |
-| The `himmelctl` and `himmel` commands on your PATH, small launchers install writes | `~/.local/bin/himmelctl`, `~/.local/bin/himmelctl.js`, `~/.local/bin/himmel` | user | himmel | Removed while each still carries himmel's marker; a file or link of the same name that is not himmel's is left alone | `himmelctl-shims` |
+| The `himmelctl` and `himmel` commands on your PATH, small launchers install writes | `~/.local/bin/himmelctl`, `~/.local/bin/himmelctl.js`, `~/.local/bin/himmel` | user | himmel | Removed while each still carries himmel's marker; one you changed since the install is moved to `<name>.himmel-edited` and named under NEEDS YOU; a file or link of the same name that is not himmel's is left alone | `himmelctl-shims` |
 | The installer's cache: your install answers, update-check stamps and launch records | `~/.claude/himmel/` | user | himmel | Removed | `himmelctl-cache` |
 | The install record: every write, and a backup of each file it replaced | `~/.himmel/provenance.jsonl`, `~/.himmel/provenance-backups/` | user | you | Kept; `--purge-state` removes them | `provenance-ledger` |
 | A copy of the uninstaller, so undo still works after you delete the download | `~/.himmel/uninstall/` | user | himmel | Kept; `--purge-state` removes it, last | `standalone-uninstaller` |
@@ -69,7 +69,7 @@ A starter install, `--with-qmd` and the `luna` profile set these up.
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
 | The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes it only if install created it and you answer yes when asked. The index stays | `qmd-fork` |
-| The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed while it still carries himmel's marker; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
+| The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed once the search tool it leads to is gone, while it still carries himmel's marker; kept and named while the tool stays; an install writes it again when it is missing; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
 | The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
 Unless you pass `--without-search`, the starter install downloads about 3 GB in all: the qmd clone
@@ -105,7 +105,7 @@ let setup save your commit rules and other answers.
 | The qmd refresh job's runner scripts | `~/.claude/qmd-cadence/` | user | himmel | Removed | `cadence-qmd-dir` |
 | The graph-map job's runner scripts | `~/.claude/graphmap-cadence/` | user | himmel | Removed | `cadence-graphmap-dir` |
 | The daily graph job's runner script and its log | `~/.claude/graph-choices-cadence/` | user | himmel | Removed | `cadence-graph-choices-dir` |
-| The graphs the daily graph job builds for the repos you chose | `~/.local/share/himmel/graphify/choices/` | user | himmel | Removed; a re-run rebuilds them | `graph-choices-graphs` |
+| The graphs the daily graph job builds for the repos you chose | `~/.local/share/himmel/graphify/choices/` | user | himmel | Removed; himmel no longer builds them, so copy them first if you want to keep them | `graph-choices-graphs` |
 | The list of jobs a health check expects to see run | `~/.himmel/observability.json` | user | himmel | Removed | `observability-registry` |
 | Antigravity skill copies | `~/.himmel/cache/agy-skills/` | user | himmel | Removed | `agy-skills-cache` |
 | himmel's own cache files | `~/.himmel/cache/` | user | himmel | Removed; the folder stays while anything else is in it | `himmel-cache` |

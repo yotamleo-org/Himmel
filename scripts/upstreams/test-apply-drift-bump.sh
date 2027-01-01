@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/test-apply-drift-bump.sh — hermetic suite for the
 # mechanical upstream pin bumper.
-#
-# Fully offline: every case builds a throwaway repo root (registry + a fake pin
-# file) under a temp dir and points the script at it via DRIFT_REGISTRY /
-# DRIFT_REPO_ROOT. No network, no gh, no git.
-#
-# bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -399,11 +393,9 @@ out=$(DRIFT_REPO_ROOT="$root" DRIFT_REGISTRY="$root/scripts/upstreams.json" bash
 if [ "$rc" -eq 3 ]; then pass "a no-version_pin entry stays SKIP without --published (rc=3)"; else fail "forked without --published — expected rc=3 got rc=$rc: $out"; fi
 rm -rf "$root"
 
-echo "[test-apply-drift-bump] the REAL registry: neither graphify nor qmd is auto-bumpable"
+echo "[test-apply-drift-bump] the REAL registry: qmd is not auto-bumpable"
 REAL_ROOT=$(cd "$SCRIPT_DIR/.." && cd .. && pwd)
 if [ -f "$REAL_ROOT/scripts/upstreams.json" ]; then
-  out=$(DRIFT_REPO_ROOT="$REAL_ROOT" bash "$BUMP" graphify 99.99.99 --dry-run 2>&1); rc=$?
-  if [ "$rc" -eq 3 ]; then pass "graphify is SKIP (fork SHA pin, no version_pin, not auto-bumpable)"; else fail "graphify — expected rc=3 (SKIP) got $rc: $out"; fi
   out=$(DRIFT_REPO_ROOT="$REAL_ROOT" bash "$BUMP" qmd 99.99.99 --dry-run 2>&1); rc=$?
   if [ "$rc" -eq 3 ]; then pass "qmd is SKIP (SHA pin, no version_pin, not auto-bumpable)"; else fail "qmd — expected rc=3 (SKIP) got $rc: $out"; fi
   out=$(DRIFT_REPO_ROOT="$REAL_ROOT" bash "$BUMP" bun-ci 99.99.99 --dry-run --published "$OLD_PUB" 2>&1); rc=$?

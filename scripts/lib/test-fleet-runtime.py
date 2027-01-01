@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Offline integration checks for the public fleet writer and launch gates."""
 import ast
 import collections
 import ctypes
@@ -606,10 +605,6 @@ class Runtime(unittest.TestCase):
                     FLEET_CAP_OK='1', HIMMEL_API_LANE='on')
 
     def anchorless_tree(self, name='tree'):
-        """Symlinks to every entry of ENTRYPOINTS, except that scripts/, scripts/handover/, scripts/handover/chief-kit/ and scripts/lib/ are real
-        directories and the seam guard, the preflight and the runtime are copies. The guard resolves its root from its own directory, so a launch
-        run from this tree is not on a primary checkout, which is what a CI checkout is: there it refuses a Claude Code marker beside a seam,
-        and the worker exports a marker. The runtime accepts a stamp only from the preflight beside it, so the two are copied together."""
         tree = self.bucket / name
         if tree.exists():
             return tree
@@ -643,64 +638,6 @@ class Runtime(unittest.TestCase):
             self.assertIn('fleet-paused', p.stderr)
             self.assertFalse((self.bucket / 'slots' / self.doc.stem).exists())
 
-    def test_actual_worker_refuses_pause_even_with_stubbed_preflight(self):
-        preflight = self.stub('preflight', 'echo PROCEED')
-        target = self.stub('worker-target', 'touch "$HOME/worker-spawn"\nprintf "launched\\n" > "$HEADED_ARM_OUTCOME_FILE"')
-        jira = self.bucket / 'jira.js'
-        jira.write_text('for (const key of process.argv.slice(2).filter(x=>/^TEST-/.test(x))) console.log(process.argv.includes("bucket-check") ? "IN " + key + " current=v1.1.3 via=mirror" : "NOT-CORE " + key);')
-        env = dict(self.launch_env(), HEADED_ARM_WORKER_PREFLIGHT=preflight, HEADED_ARM_WORKER_TARGET=target,
-                   BRIEF_LINT_JIRA_CLI=str(jira), WORKER_SESSION_REPO=str(ROOT))
-        p = self.entry('scripts/handover/chief-kit/headed-arm-worker.sh',
-                       ('--fleet', self.m, '--no-profile', self.doc.stem, self.doc,
-                        self.bucket / 'sig', '1', self.bucket / 'launch.log', 'claude-sonnet-5-5'), env)
-        self.assertEqual(p.returncode, 10, p.stderr)
-        self.assertIn('fleet-paused', p.stderr)
-        self.assertFalse((self.bucket / 'worker-spawn').exists())
-        self.assertEqual(json.loads(self.m.read_text())['workers'], [], p.stderr)
-
-    def headed_env(self):
-        record = self.bucket / 'spawned'
-        proc = self.bucket / 'proc/9001'
-        proc.mkdir(parents=True, exist_ok=True)
-        (proc / 'comm').write_text('claude\n')
-        (proc / 'cmdline').write_bytes(b'claude\0-n\0' + self.doc.stem.encode() + b'\0')
-        konsole = self.stub('konsole', 'touch "$HOME/spawned"\nsleep 3')
-        pgrep = self.stub('pgrep', '[ -e "$HOME/spawned" ] && { echo 9001; exit 0; }\nexit 1')
-        return dict(self.launch_env(), KONSOLE_CMD=konsole, PGREP_CMD=pgrep,
-                    HEADED_ARM_PROC=str(proc.parent), HEADED_ARM_REPO=str(ROOT),
-                    HEADED_ARM_LOCK_DIR=str(self.bucket / 'locks'), KONSOLE_HOLD_LAUNCH='0')
-
-    def test_actual_headed_arm_pause_and_unmanaged_control(self):
-        env = self.headed_env()
-        p = self.entry('scripts/handover/headed-arm.sh',
-                       (self.doc.stem, self.doc, self.bucket / 'sig', '1', self.bucket / 'log'), env)
-        self.assertEqual(p.returncode, 10, p.stderr)
-        self.assertFalse((self.bucket / 'spawned').exists())
-
-    def test_actual_unmanaged_headed_launch_is_compatible(self):
-        loose = self.bucket / 'loose'
-        loose.mkdir()
-        doc = loose / 'notes.md'
-        doc.write_text('# unmanaged\n')
-        env = self.headed_env()
-        env.pop('FLEET_LAUNCH_MANIFEST', None)
-        env.pop('FLEET_LAUNCH_DOC', None)
-        p = self.entry('scripts/handover/headed-arm.sh',
-                       (self.doc.stem, doc, self.bucket / 'sig', '1', self.bucket / 'log'), env)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertTrue((self.bucket / 'spawned').exists())
-
-    def test_actual_headed_arm_active_claim_commit_spawn_receipt(self):
-        self.active()
-        env = self.headed_env()
-        p = self.entry('scripts/handover/headed-arm.sh',
-                       (self.doc.stem, self.doc, self.bucket / 'sig', '1', self.bucket / 'log'), env)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertTrue((self.bucket / 'spawned').exists())
-        attempts = json.loads((self.bucket / 'fleet-control.json').read_text())['attempts']
-        self.assertEqual([a['phase'] for a in attempts.values()], ['launched'])
-        self.assertTrue(next(iter(attempts.values()))['owner']['start'])
-
     def test_actual_api_pause_before_configuration_or_fallback(self):
         binary = self.stub('paid-call', 'touch "$HOME/paid"\nexit 0')
         env = dict(self.launch_env(), HIMMEL_API_CLAUDE_BIN=binary, HIMMEL_API_FALLBACK='on')
@@ -720,21 +657,6 @@ class Runtime(unittest.TestCase):
             (slot / 'lane').write_text('api')
         p = self.entry('scripts/lib/usage-preflight.sh', env=self.launch_env())
         self.assertEqual(p.stdout.strip(), 'SKIPPED-FLEET', p.stderr)
-
-    def test_actual_worker_active_launch_claims_and_settles(self):
-        self.active()
-        env = self.headed_env()
-        jira = self.bucket / 'jira.js'
-        jira.write_text('for (const key of process.argv.slice(2).filter(x=>/^TEST-/.test(x))) console.log(process.argv.includes("bucket-check") ? "IN " + key + " current=v1.1.3 via=mirror" : "NOT-CORE " + key);')
-        env.update(BRIEF_LINT_JIRA_CLI=str(jira), WORKER_SESSION_REPO=str(ROOT),
-                   HEADED_ARM_WORKER_PREFLIGHT=self.stub('preflight', 'echo PROCEED'))
-        p = self.entry('scripts/handover/chief-kit/headed-arm-worker.sh',
-                       ('--fleet', self.m, '--no-profile', self.doc.stem, self.doc,
-                        self.bucket / 'sig', '1', self.bucket / 'log', 'claude-sonnet-5-5'), env)
-        log = self.bucket / 'log'
-        self.assertEqual(p.returncode, 0, p.stderr + p.stdout + (log.read_text() if log.exists() else ''))
-        self.assertTrue((self.bucket / 'spawned').exists())
-        self.assertEqual(json.loads(self.m.read_text())['workers'][0]['attempt']['phase'], 'launched')
 
     def test_finish_leaves_a_launched_attempt_launched_and_frees_nothing(self):
         self.active()
@@ -816,54 +738,6 @@ class Runtime(unittest.TestCase):
                 self.fail('launcher exited before barrier: ' + process.communicate()[1])
             time.sleep(.02)
         self.fail('launcher barrier timed out')
-
-    def start_headed(self, env):
-        p = subprocess.Popen(['bash', str(self.anchorless_tree() / 'scripts/handover/headed-arm.sh'), self.doc.stem,
-                              str(self.doc), str(self.bucket / 'sig'), '1', str(self.bucket / 'log')],
-                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        self.addCleanup(lambda: p.poll() is None and p.kill())
-        return p
-
-    def test_real_reservation_pause_race_releases_only_owned_slot(self):
-        self.active()
-        hook = self.stub('admission-hook', '''[ "$1" = admission-complete ] || exit 0
-touch "$HOME/reserved"
-for i in {1..400}; do [ -e "$HOME/continue" ] && exit 0; sleep .02; done
-exit 1''')
-        env = dict(self.headed_env(), FLEET_ADMIT_TEST_HOOK=hook)
-        p = self.start_headed(env)
-        self.wait_file(self.bucket / 'reserved', p)
-        slots = self.bucket / 'slots'
-        own = slots / self.doc.stem
-        self.assertTrue((own / 'managed.json').is_file())
-        foreign = slots / 'other-attempt'
-        foreign.mkdir()
-        (foreign / 'managed.json').write_text(json.dumps({'attempt_id': 'foreign', 'owner': {'pid': p.pid}}))
-        self.pause()
-        (self.bucket / 'continue').touch()
-        out, err = p.communicate(timeout=12)
-        self.assertEqual(p.returncode, 10, out + err)
-        self.assertFalse((self.bucket / 'spawned').exists())
-        self.assertFalse(own.exists())
-        self.assertTrue(foreign.exists())
-        self.assertEqual(json.loads(self.m.read_text())['workers'], [])
-
-    def test_real_committed_spawn_is_reported_by_later_pause(self):
-        self.active()
-        env = self.headed_env()
-        env['KONSOLE_CMD'] = self.stub('konsole-barrier', '''touch "$HOME/spawned"
-for i in {1..400}; do [ -e "$HOME/continue" ] && break; sleep .02; done
-sleep 3''')
-        p = self.start_headed(env)
-        self.wait_file(self.bucket / 'spawned', p)
-        self.pause()
-        ack = json.loads(self.rt('ack').stdout)
-        self.assertFalse(ack['quiescent'])
-        self.assertEqual(len(ack['in_flight']), 1)
-        self.assertEqual(ack['in_flight'][0]['phase'], 'committed')
-        (self.bucket / 'continue').touch()
-        out, err = p.communicate(timeout=12)
-        self.assertEqual(p.returncode, 0, out + err)
 
     def test_actual_scheduled_gate_rechecks_pause_after_restart(self):
         helper = ROOT / 'scripts/lib/fleet_runtime.py'
@@ -986,57 +860,6 @@ exit 1''')
         self.addCleanup(lambda: p.poll() is None and (p.terminate(), p.wait(timeout=5)))
         self.wait_file(ready, p)
         return p
-
-    def test_completed_launch_releases_target_one_with_real_census(self):
-        self.call('control', 'set', self.m, '--mode', 'active', '--target', '1', '--expect-gen', '1')
-        env = self.real_census_env()
-        launcher = self.bucket / 'offline-claude'
-        launcher.write_text('#!' + sys.executable + '\nimport ctypes,json,os,time\nfrom pathlib import Path\n'
-            'ctypes.CDLL(None).prctl(15,b"claude",0,0,0)\n'
-            'b=Path(os.environ["HOME"])\n'
-            '(b/"worker-env.json").write_text(json.dumps({k:v for k,v in os.environ.items() if k.startswith("FLEET_LAUNCH_") or k in ("WORKER_SESSION_DOC","WORKER_SESSION_ATTEMPT_ID")}))\n'
-            '(b/"worker-pid").write_text(str(os.getpid()))\n'
-            'while not (b/"end-worker").exists(): time.sleep(.02)\n'
-            'with Path(os.environ["WORKER_SESSION_DOC"]).open("a") as f: f.write("- 12:00 WRAPPED ended\\n")\n')
-        launcher.chmod(0o755)
-        konsole = self.stub('real-konsole', 'while [ "$1" != -e ]; do shift; done\nshift\nexec "$@"')
-        env.update(KONSOLE_CMD=konsole, HEADED_ARM_LAUNCHER=str(launcher), HEADED_ARM_REPO=str(ROOT),
-                   HEADED_ARM_LOCK_DIR=str(self.bucket / 'locks'), KONSOLE_HOLD_LAUNCH='0')
-        for number in range(3):
-            doc = self.bucket / ('ACME-' + str(900 + number) + '-N1-worker.md')
-            doc.write_text('# offline worker\n')
-            self.call('add', self.m, doc, '--lane', 'native', '--pending')
-            p = self.entry('scripts/handover/headed-arm.sh',
-                           (doc.stem, doc, self.bucket / 'sig', '1', self.bucket / 'log'), env)
-            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-            worker_pid = int((self.bucket / 'worker-pid').read_text())
-            self.addCleanup(lambda pid=worker_pid: subprocess.run(['kill', str(pid)], capture_output=True))
-            record = next(iter(json.loads((self.bucket / 'fleet-control.json').read_text())['attempts'].values()))
-            self.assertEqual(record['phase'], 'launched')
-            doc.write_text(doc.read_text() + '- 11:59 WRAPPED still alive\n')
-            self.call('control', 'ack', self.m)
-            self.assertTrue((self.bucket / 'slots' / doc.stem / 'managed.json').exists())
-            self.assertIn(record['attempt_id'], json.loads((self.bucket / 'fleet-control.json').read_text())['attempts'])
-            (self.bucket / 'end-worker').touch()
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline:
-                try:
-                    if rt_lib().proc_fields(worker_pid)[0] == 'Z':
-                        break
-                except FileNotFoundError:
-                    break
-                time.sleep(.02)
-            else:
-                self.fail('offline worker did not end')
-            if number == 0:
-                self.call('control', 'ack', self.m)
-                self.assertFalse((self.bucket / 'slots' / doc.stem).exists())
-            (self.bucket / 'end-worker').unlink()
-        self.call('control', 'ack', self.m)
-        self.assertEqual(json.loads((self.bucket / 'fleet-control.json').read_text())['attempts'], {})
-        child_env = json.loads((self.bucket / 'worker-env.json').read_text())
-        self.assertNotIn('FLEET_LAUNCH_ATTEMPT', child_env)
-        self.assertTrue(child_env['WORKER_SESSION_ATTEMPT_ID'])
 
     def test_proven_precommit_death_releases_but_handoff_and_commit_stay_unknown(self):
         self.active()
@@ -1474,20 +1297,6 @@ exit 1''')
         (slot / 'managed.json').write_text(json.dumps(replacement))
         self.call('runtime', 'release', '--attempt-id', 'one', '--pid', os.getpid())
         self.assertEqual(json.loads((slot / 'managed.json').read_text()), replacement)
-
-    def test_actual_chief_launch_while_workers_paused_is_quiescent(self):
-        doc = self.bucket / 'chief-handover.md'
-        doc.write_text('# chief recovery\n')
-        env = self.headed_env()
-        env.pop('FLEET_LAUNCH_MANIFEST')
-        env.pop('FLEET_LAUNCH_DOC')
-        p = self.entry('scripts/handover/headed-arm.sh',
-                       (self.doc.stem, doc, self.bucket / 'sig', '1', self.bucket / 'log'), env)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertTrue((self.bucket / 'spawned').exists())
-        ack = json.loads(self.call('control', 'ack', self.m).stdout)
-        self.assertTrue(ack['quiescent'], ack)
-        self.assertEqual(json.loads((self.bucket / 'fleet-control.json').read_text()).get('attempts'), {})
 
     def test_commit_itself_reconciles_terminal_attempt(self):
         self.active()
@@ -1967,8 +1776,6 @@ exit 1''')
         return path
 
     def batch_scenario(self):
-        """Docs in every state disposition tells apart: an anchored bucket (real attempts and receipts, then attempts written
-        straight into the anchor) and a directory with no anchor."""
         self.active()
         docs = {'pending': self.doc}
         self.rt('begin')
@@ -2113,7 +1920,6 @@ exit 1''')
         return p
 
     def forge(self, aid='one', **fields):
-        """Change the recorded identity of the attempt's owner and committer, as a reused pid or another boot would."""
         anchor = self.bucket / 'fleet-control.json'
         data = json.loads(anchor.read_text())
         for who in ('owner', 'committer'):
@@ -2366,7 +2172,6 @@ exit 1''')
         self.assertEqual(hints, [], 'the hint is text for the chief: no code reads it')
 
     def carrier(self, variable='WORKER_SESSION_ATTEMPT_ID', value='one', argument=None):
-        """A real child process of another name that carries the attempt id in its environment, or as an argument."""
         env = dict(self.env)
         if variable:
             env[variable] = value
@@ -2376,7 +2181,6 @@ exit 1''')
         return p
 
     def opaque(self, name):
-        """A process of this user whose environment cannot be read (not dumpable) and whose argument names `name`."""
         code = 'import ctypes,time; ctypes.CDLL(None).prctl(4,0,0,0,0); time.sleep(30)'
         p = subprocess.Popen([sys.executable, '-c', code, '-n', name], env=dict(self.env, WORKER_SESSION_ATTEMPT_ID='one'))
         self.addCleanup(lambda: (p.terminate(), p.wait(timeout=5)) if p.poll() is None else None)
@@ -2654,17 +2458,22 @@ exit 1''')
         if lock:
             self.env = dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-' + lock, 'exit %d' % {'held': 11, 'free': 0}[lock]))
         live = None
-        if session:
-            code = 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(30)'
-            live = subprocess.Popen(['claude', '-c', code], executable=sys.executable, env=dict(self.env, WORKER_SESSION_DOC=str(old)))
-            time.sleep(.2)
         try:
+            if session:
+                ready = self.bucket / 'sibling-ready'
+                ready.unlink(missing_ok=True)
+                code = ('import ctypes,os,time; from pathlib import Path; '
+                        'assert ctypes.CDLL(None).prctl(15,b"claude",0,0,0) == 0; '
+                        'Path(os.environ["READY"]).touch(); time.sleep(30)')
+                live = subprocess.Popen(['claude', '-c', code], executable=sys.executable, stderr=subprocess.PIPE,
+                                        text=True, env=dict(self.env, WORKER_SESSION_DOC=str(old), READY=str(ready)))
+                self.wait_file(ready, live)
             return self.rt('begin', aid='n1', doc=new, ok=ok)
         finally:
             self.env = saved
             if live:
                 live.terminate()
-                live.wait(timeout=5)
+                live.communicate(timeout=5)
 
     def refused_beside_old_sibling(self, key, empty=None, **kwargs):
         p = self.begin_beside_old_sibling(key, empty, **kwargs)
@@ -3234,7 +3043,6 @@ exit 1''')
 
 
 class KeyHeld(unittest.TestCase):
-    """`fleet_runtime.py key-held <KEY> --bucket <dir>`: 0 and the holder for a live owner record of a worker doc of KEY, else 1."""
     KEY = 'TEST-7'
     OWNER = {'host': 'h', 'boot': 'b', 'pid': 4242, 'start': '1'}
 
@@ -3455,8 +3263,6 @@ class KeyHeld(unittest.TestCase):
 
 
 class PortableProcessQueries(unittest.TestCase):
-    """The process identity reads answer without /proc, as on macOS; PROC_QUERY_PORTABLE=1 forces that path on any host."""
-
     def setUp(self):
         patcher = mock.patch.dict(os.environ, {'PROC_QUERY_PORTABLE': '1'})
         patcher.start()

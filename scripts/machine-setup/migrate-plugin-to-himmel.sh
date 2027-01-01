@@ -1,37 +1,53 @@
 #!/usr/bin/env bash
-# migrate-plugin-to-himmel.sh — switch a plugin's install source from an
-# external marketplace to himmel's SHA-pinned @himmel entry.
-#
-# WHY: himmel vendors some upstream plugins into its own marketplace pinned to a
-# reviewed commit SHA (supply-chain policy). If the same plugin is ALSO installed
-# from its external marketplace with autoUpdate:true, that auto-updating copy
-# shadows the pin — defeating the whole point. This re-points the install at
-# @himmel and removes the now-orphaned external marketplace.
-# Orphaned project-scope registry records are backed up and pruned; existing
-# projects use scoped uninstall when the CLI supports it.
-#
-# WHAT MOVES (config preservation): `claude plugin install <name>@himmel`
-# re-creates the enabledPlugins entry under the @himmel key (enabled), so the
-# plugin stays enabled across the switch. Plugin-specific state (vault paths,
-# .env, etc.) lives outside the marketplace registration and is never touched.
-# Only the now-unused external marketplace registration is removed.
-#
-# RUN THIS OPERATOR-PRESENT, IN A FRESH SESSION. It mutates settings.json via
-# `claude plugin` (enabledPlugins + extraKnownMarketplaces); doing it inside the
-# session that's also editing plugins risks cache staleness, and agent-side
-# settings.json mutation is a self-mod HARD-veto — so this is an
-# operator step, not an autonomous one.
-#
-# Usage:
-#   migrate-plugin-to-himmel.sh [--apply] [--target <name>] <name@market> ...
-#     (no flag)        dry-run: print the exact commands, change nothing (default)
-#     --apply          actually run the uninstall/install/marketplace-remove
-#     --target <name>  destination marketplace name (default: himmel)
-#
-# Example (migrating a plugin off BOTH stale sources onto @himmel):
-#   migrate-plugin-to-himmel.sh --apply \
-#     example@old-fork-marketplace example@old-bundled-marketplace
+# migrate-plugin-to-himmel.sh — switch installed plugins from an external marketplace to @himmel and remove unused external marketplaces.
 set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+migrate-plugin-to-himmel.sh — switch a plugin's install source from an external
+marketplace to himmel's SHA-pinned @himmel entry and remove the source
+marketplace (kept when jq and the registry show other plugins still use it; if
+either is missing, removal is still attempted).
+
+WARNING: Run operator-present in a fresh session (not inside an agent session
+editing plugins). With --apply, mutates settings.json via `claude plugin`
+(uninstall/install/marketplace remove) and backs up + prunes orphaned
+project-scope records in installed_plugins.json. Default is dry-run (prints
+commands, changes nothing).
+
+Usage:
+  migrate-plugin-to-himmel.sh [--apply] [--target <name>] <name@market> ...
+
+Options:
+  --apply          Run the uninstall, install, prune, and marketplace-remove steps
+                   (default: dry-run)
+  --target <name>  Destination marketplace name (default: himmel)
+  -h, --help       Show this help and exit 0
+
+Config preservation:
+  `claude plugin install <name>@<target>` re-creates the enabledPlugins entry;
+  plugin-specific state (vault paths, .env, etc.) is not touched by this script.
+  Existing projects use scoped uninstall when supported; orphaned project-scope
+  records are pruned after a timestamped backup.
+
+Environment:
+  HIMMEL_INSTALLED_PLUGINS_JSON  Registry path (default:
+                                 $HOME/.claude/plugins/installed_plugins.json)
+
+Exit codes:
+  0  ok or dry-run (failed uninstalls, project-scope installs, and marketplace
+     removals are logged and ignored, so apply can still exit 0 and print
+     "migration applied")
+  1  claude CLI missing, missing --target value, concurrent registry edit, or a
+     prune step failed
+  2  usage error (missing/invalid spec, unknown flag) or prim.sh missing
+  other  a user-scope install failed: the claude CLI's own exit code
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+esac
 
 # shellcheck source=../lib/prim.sh
 . "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/prim.sh" || { echo "migrate-plugin-to-himmel: cannot load scripts/lib/prim.sh" >&2; exit 2; }
@@ -46,9 +62,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --apply)  APPLY=1; shift ;;
         --target) TARGET="${2:?--target needs a value}"; shift 2 ;;
-        -h|--help)
-            sed -n '2,/^set /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
-            exit 0 ;;
+        -h|--help) usage; exit 0 ;;
         -*) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;
         *)  SPECS+=("$1"); shift ;;
     esac

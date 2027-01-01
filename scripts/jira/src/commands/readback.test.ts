@@ -1,11 +1,11 @@
-// Write-then-read-back suite. Each row runs a CLI write, then reads
-// the issue back and asserts the change landed as asked, the way a human reads
-// Jira. The stub is not an author-written canned reply: it is a stateful Jira
-// replaying the recorded shapes in fixtures/jira-recorded.json and the recorded
-// link pair in fixtures/blocks-links-real-get.json, so a write that Jira would
-// drop is dropped here too. The nightly twin is live/jira-live.test.ts.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
+// Write-then-read-back suite.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 
 vi.mock('../client.js', async (importOriginal) => {
@@ -105,6 +105,7 @@ class FakeJira {
   request = async (method: string, path: string, body?: unknown): Promise<unknown> => {
     const issuePath = /^\/issue\/([A-Z]+-\d+)(\/transitions|\?fields=(.*))?$/.exec(path);
     if (method === 'GET' && path === '/issueLinkType') return { issueLinkTypes: recorded.issueLinkTypes };
+    if (method === 'GET' && /^\/issue\/[A-Z]+-\d+\/comment\?/.test(path)) return { comments: [], total: 0 };
     if (method === 'GET' && /^\/project\/[A-Z]+\/versions$/.test(path)) return recorded.versions;
     if (issuePath) {
       const [, key, sub, fields] = issuePath;
@@ -311,5 +312,164 @@ describe('writes fail loud when Jira drops them', () => {
     jira.dropped.add('issuelinks');
     await expect(run('link', 'ACME-1', '--blocks', 'ACME-2')).rejects.toThrow(/was not changed/);
     expect(out.join('\n')).not.toContain('Linked');
+  });
+});
+
+describe('version write whose read-back fails reports applied and not verified', () => {
+  const distIndex = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
+  let server: Server;
+  let port = 0;
+  let root = '';
+  let failReadBack = false;
+  let readBackBody: string | undefined;
+  let failPut = false;
+  let puts = 0;
+  let heldVersions: Named[] = [];
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), 'readback-cli-'));
+    mkdirSync(join(root, 'release'), { recursive: true });
+    failReadBack = false;
+    readBackBody = undefined;
+    failPut = false;
+    puts = 0;
+    heldVersions = [fixVersion('v1.1.3')];
+    server = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (chunk) => { raw += String(chunk); });
+      req.on('end', () => {
+        const path = (req.url ?? '').replace(/^\/rest\/api\/3/, '');
+        if (req.method === 'GET' && path === '/project/ACME/versions') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(recorded.versions));
+          return;
+        }
+        if (req.method === 'GET' && path === '/issue/ACME-1?fields=status,labels,fixVersions') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ fields: { status: recorded.status, labels: [], fixVersions: heldVersions } }));
+          return;
+        }
+        if (req.method === 'PUT' && path === '/issue/ACME-1') {
+          puts += 1;
+          if (failPut) {
+            res.writeHead(503, { 'content-type': 'text/plain', 'retry-after': '0' });
+            res.end('Service Unavailable');
+            return;
+          }
+          const body = JSON.parse(raw || '{}') as { fields?: { fixVersions?: Named[] }; update?: { fixVersions?: Array<{ add?: Named }> } };
+          if (body.fields?.fixVersions) heldVersions = body.fields.fixVersions.map((v) => fixVersion(v.name));
+          for (const op of body.update?.fixVersions ?? []) {
+            if (op.add && !heldVersions.some((v) => v.name === op.add!.name)) heldVersions.push(fixVersion(op.add.name));
+          }
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        if (req.method === 'GET' && path === '/issue/ACME-1?fields=fixVersions') {
+          if (failReadBack) {
+            res.writeHead(503, { 'content-type': 'text/plain', 'retry-after': '0' });
+            res.end('Service Unavailable');
+            return;
+          }
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(readBackBody ?? JSON.stringify({ key: 'ACME-1', fields: { fixVersions: heldVersions } }));
+          return;
+        }
+        res.writeHead(404, { 'content-type': 'text/plain' });
+        res.end(`unmodelled ${req.method} ${path}`);
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    port = (server.address() as { port: number }).port;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const runCli = (args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [distIndex, ...args], {
+        env: {
+          PATH: process.env.PATH,
+          HOME: root,
+          HIMMEL_CONFIG_DIR: join(root, 'conf'),
+          HIMMEL_RELEASE_STATE_DIR: join(root, 'release'),
+          HIMMEL_ADMISSIONS_LEDGER: join(root, 'admissions.jsonl'),
+          HANDOVER_DIR: join(root, 'handover'),
+          HIMMEL_SECRETS_KEYRING: 'off',
+          JIRA_TEST_NO_INSTALL_ENV: '1',
+          NODE_ENV: 'test',
+          JIRA_BASE_URL: `http://127.0.0.1:${port}`,
+          JIRA_ALLOW_HOST: `127.0.0.1:${port}`,
+          JIRA_EMAIL: 'fixture@example.invalid',
+          JIRA_API_TOKEN: 'fixture-token',
+          JIRA_PROJECT_KEY: 'ACME',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => { stdout += String(d); });
+      child.stderr.on('data', (d) => { stderr += String(d); });
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code, stdout, stderr }));
+    });
+
+  it.each([
+    ['fix-version --add', ['fix-version', 'ACME-1', '--add', 'v1.0.41']],
+    ['edit --fix-version', ['edit', 'ACME-1', '--fix-version', 'v1.0.41']],
+  ])('%s: read-back 503 after PUT reports applied and not verified, exits 1', async (_label, args) => {
+    failReadBack = true;
+    const res = await runCli(args);
+    expect(puts).toBe(1);
+    expect(res.code).toBe(1);
+    expect(res.stdout).toBe('');
+    expect(res.stderr.trim()).toBe(
+      'PUT applied for ACME-1 (v1.0.41) but the read-back failed: HTTP 503: Service Unavailable; check with get before retrying',
+    );
+  });
+
+  it.each([
+    ['fix-version --add', ['fix-version', 'ACME-1', '--add', 'v1.0.41']],
+    ['edit --fix-version', ['edit', 'ACME-1', '--fix-version', 'v1.0.41']],
+  ])('%s: PUT 503 itself does not claim PUT applied', async (_label, args) => {
+    failPut = true;
+    const res = await runCli(args);
+    expect(puts).toBe(1);
+    expect(res.code).toBe(1);
+    expect(res.stderr).not.toContain('PUT applied');
+    expect(res.stderr).toContain('HTTP 503');
+  });
+
+  it.each([
+    ['fix-version --add (missing fixVersions)', ['fix-version', 'ACME-1', '--add', 'v1.0.41'], JSON.stringify({ key: 'ACME-1', fields: {} })],
+    ['edit --fix-version (missing fixVersions)', ['edit', 'ACME-1', '--fix-version', 'v1.0.41'], JSON.stringify({ key: 'ACME-1', fields: {} })],
+    ['fix-version --add (null body)', ['fix-version', 'ACME-1', '--add', 'v1.0.41'], 'null'],
+    ['edit --fix-version (null body)', ['edit', 'ACME-1', '--fix-version', 'v1.0.41'], 'null'],
+  ])('%s: read-back 200 without fixVersions list reports applied and not verified, exits 1', async (_label, args, body) => {
+    readBackBody = body;
+    const res = await runCli(args);
+    expect(puts).toBe(1);
+    expect(res.code).toBe(1);
+    expect(res.stdout).toBe('');
+    expect(res.stderr.trim()).toBe(
+      'PUT applied for ACME-1 (v1.0.41) but the read-back failed: read-back returned no fixVersions list; check with get before retrying',
+    );
+  });
+
+  it('fix-version --add: healthy read-back output is unchanged byte for byte', async () => {
+    const res = await runCli(['fix-version', 'ACME-1', '--add', 'v1.0.41']);
+    expect(res.code).toBe(0);
+    expect(res.stdout).toBe('ACME-1 fixVersion +v1.0.41\n');
+    expect(res.stderr).toBe('ARRIVAL-LEFT-OUT ACME-1 v1.0.41: no release is declared\n');
+  });
+
+  it('edit --fix-version: healthy read-back output is unchanged byte for byte', async () => {
+    const res = await runCli(['edit', 'ACME-1', '--fix-version', 'v1.0.41']);
+    expect(res.code).toBe(0);
+    expect(res.stdout).toBe(`ACME-1 edited\nbrowse: http://127.0.0.1:${port}/browse/ACME-1\n`);
+    expect(res.stderr).toBe('ARRIVAL-LEFT-OUT ACME-1 v1.0.41: no release is declared\n');
   });
 });

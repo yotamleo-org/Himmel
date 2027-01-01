@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: with the long files at their recorded times the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards, the same list of times, with the old times of the suites removed since, balances the recorded runs within the limit of 1.3, and the 16 install sequences stand once each in eleven files, at most four in one.
+# evidence: with the long files at their recorded times the runner puts test-gate, test-adopt-sequences and test-claude-api each into a different one of the 20 shards, the same list of times, with the old times of the suites removed since, balances the recorded runs within the limit of 1.3, and the 16 install sequences stand once each in eleven files, at most four in one.
 # verify: fix
 # mutate: scripts/ci/suite-tiers.tsv::scripts/test-adopt-sequences-l.sh
 # not-shown: a finished GitHub run with the new plan, the seconds of the eleven files there, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
@@ -11,8 +11,7 @@ T="$(tmpdir)" || exit 1
 trap 'rm -rf "$T"' EXIT
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
 
-arm="scripts/handover/chief-kit/test-headed-arm-worker"
-heavy="scripts/evidence/test-gate.sh scripts/test-adopt-sequences.sh scripts/api-lane/test-claude-api.sh $arm.sh $arm-b.sh $arm-c.sh $arm-d.sh $arm-e.sh"
+heavy="scripts/evidence/test-gate.sh scripts/test-adopt-sequences.sh scripts/api-lane/test-claude-api.sh"
 others="1028 900 854 853 814 724 606 585 574 534 528 528 525 512 504 486 481 480 428 406 405 403 400 400 388 382 381 374 372 372 362 359 355 352
 346 345 338 335 335 330 329 328 322 319 305 300 299 298 295 292 286 286 285 280 271 265 263 261 259 257 253 248 247 241 241 241 240 237 236 236
 235 229 228 225 224 220 216 214 214 212 211 209 208 196 196 192 191 191 190 190 188 187 185 178 176 172 169 166 162 161 161 159 158"
@@ -27,7 +26,7 @@ for s in $others; do
     printf '%s\t%s\n' "$T/root/$f" "$s" >> "$T/seconds.tsv"
     n=$((n + 1))
 done
-echo "1. the list: 8 heavy files, the suite concurrency test and $n other long files of pull request 8048 by their seconds"
+echo "1. the list: 3 heavy files, the suite concurrency test and $n other long files of pull request 8048 by their seconds"
 
 mkdir "$T/shards" || fail "no scratch directory"
 export SUITE_DURATIONS="$T/seconds.tsv"
@@ -56,7 +55,7 @@ for i in $(seq 1 20); do
     echo "   shard $i: ${here#, }"
     [ "$c" -eq 1 ] || bad="$bad $i"
 done
-[ "$planned" -eq 8 ] || fail "the plan holds $planned of the 8 heavy files"
+[ "$planned" -eq 3 ] || fail "the plan holds $planned of the 3 heavy files"
 [ -z "$bad" ] || fail "heavy files meet in shard$bad"
 
 echo "3. the install sequences, file by file"

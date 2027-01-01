@@ -1,9 +1,5 @@
 // scripts/lanes/tests/codex-bank-probe.test.mjs
-// Fixture-driven tests for the codex bank probe + TTL'd cache read. No test
-// spawns the real `codex` binary: the probe e2e tests drive it against
-// fixtures/codex-appserver-stub.mjs via CODEX_USAGE_PROBE_CMD, and everything
-// else exercises the pure helpers in codex-bank-probe-core.mjs /
-// bank-status-core.mjs directly.
+// Fixture-driven tests for the codex bank probe + TTL'd cache read.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
