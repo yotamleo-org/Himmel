@@ -205,7 +205,6 @@ scripts/lib/himmel-scope.sh	pending	-	-
 scripts/lib/lane-grants.sh	pending	-	-
 scripts/lib/merge-block-alert.sh	pending	-	-
 scripts/lib/outside-issue-search.sh	pending	-	-
-scripts/lib/pair-scope.sh	pending	-	-
 scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
 scripts/lib/pr-poll-own-comment.sh	pending	-	-
 scripts/lib/qmd-bounded.sh	pending	-	-
@@ -219,8 +218,6 @@ scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
 scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
-scripts/luna/qmd-staleness.sh	pending	-	-
-scripts/telegram/chief-census.sh	pending	-	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
 
@@ -248,10 +245,6 @@ scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:84
 scripts/lib/qmd-bounded.sh	run	scripts/hooks/block-whole-disk-search.sh:426
 scripts/handover/inbox-send.sh	run	scripts/hooks/notify-chief-on-prompt.sh:57
-scripts/telegram/chief-census.sh	run	scripts/lib/merge-block-alert.sh:114
-scripts/lib/pair-scope.sh	run	scripts/lib/review-merge-gate.sh:585
-scripts/luna/qmd-staleness.sh	run	scripts/hooks/qmd-staleness-notice.sh:191
-scripts/luna/qmd-staleness.sh	run	scripts/hooks/qmd-staleness-notice.sh:198
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true
