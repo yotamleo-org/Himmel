@@ -4,7 +4,9 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 # shellcheck source=lib/crontab-locked-rmw.sh
 . scripts/lib/crontab-locked-rmw.sh || exit 1
-W="$(mktemp -d "${TMPDIR:-/tmp}/failed-crontab-read.XXXXXX")" || exit 1
+# shellcheck source=lib/himmel-tmp.sh
+. scripts/lib/himmel-tmp.sh || exit 1
+W="$(himmel_tmp_mkdir failed-crontab-read)" || exit 1
 trap 'rm -rf "$W"' EXIT
 FAILED=0
 pass() { echo "PASS $1"; }

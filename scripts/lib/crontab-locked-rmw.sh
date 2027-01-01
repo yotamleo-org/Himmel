@@ -6,7 +6,6 @@
 # shellcheck source=prim.sh
 . "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prim.sh" || return 1
 
-# crontab_is_empty <exit code of crontab -l> <its message>: true only when crontab says that this user has no table.
 crontab_is_empty() {
     local says='^([^[:space:]]*crontab: )?no crontab for [^[:space:]]+$'
     [ "$1" -eq 1 ] && [[ "$2" =~ $says ]]
