@@ -499,15 +499,15 @@ export HIMMEL_DENIAL_ACK_DIR="$WORK/acks" READS="$WORK/wakes.reads"
 mkdir -p "$WORK/bridge/consoles"; INBOX="$WORK/bridge/consoles/c.md"; : > "$INBOX"
 write_doc "none"
 arm() { timeout "$2" bash "$WAIT" "$INBOX" --workers N1.md --doc "$DOC" > "$1" 2>/dev/null; wrc=$?; }  # gnu-ok: Linux-only kit
-arm_two_reads() {
+arm_three_reads() {
     local pid rc
     export READS="$1.reads"; : > "$READS"
     timeout -k 60 180 bash "$WAIT" "$INBOX" --workers N1.md --doc "$DOC" > "$1" 2>/dev/null & pid=$!  # gnu-ok: Linux-only kit
-    until [ "$(wc -l < "$READS")" -ge 2 ] || ! kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+    until [ "$(wc -l < "$READS")" -ge 3 ] || ! kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
     went_on=no
     kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null; rc=$?
-    [ "$rc" -eq 143 ] && [ "$(wc -l < "$READS")" -ge 2 ] && went_on=yes
+    [ "$rc" -eq 143 ] && [ "$(wc -l < "$READS")" -ge 3 ] && went_on=yes
 }
 
 printf 'UNMAPPED 4325 fix/%s-8288-orphan\n' "$KPL" > "$STUB/orphans.out"
@@ -518,7 +518,7 @@ arm "$WORK/w2.out" 180
 check "waiter: the orphan wake exits 0" "0" "$wrc"
 check "waiter: the next underfilled sample wakes orphan-pr naming the PR" "WAKE orphan-pr 4325" "$(head -n1 "$WORK/w2.out")"
 check "waiter: the wake carries the UNMAPPED line" "1" "$(grep -c "^UNMAPPED 4325 fix/${KPL}-8288-orphan\$" "$WORK/w2.out")"
-arm_two_reads "$WORK/w3.out"
+arm_three_reads "$WORK/w3.out"
 check "waiter: the same orphan set does not re-wake inside the window" "" "$(cat "$WORK/w3.out")"
 check "waiter: the quiet arm finished a read and went on to the next" "yes" "$went_on"
 printf 'UNMAPPED 4325 fix/%s-8288-orphan\nUNMAPPED 4400 fix/%s-9000-new\n' "$KPL" "$KPL" > "$STUB/orphans.out"
@@ -527,12 +527,12 @@ check "waiter: the joining-PR wake exits 0" "0" "$wrc"
 check "waiter: a PR joining the orphan set wakes at once" "WAKE orphan-pr 4325,4400" "$(head -n1 "$WORK/w4.out")"
 : > "$STUB/orphans.out"
 : > "$STUB/orphan.unavailable"
-arm_two_reads "$WORK/w4u.out"
+arm_three_reads "$WORK/w4u.out"
 check "waiter: an unavailable read is finished and the waiter goes on to the next" "yes" "$went_on"
 check "waiter: an unavailable read prints no wake" "" "$(cat "$WORK/w4u.out")"
 check "waiter: an unavailable read keeps the marker" "yes" "$([ -e "$INBOX.wait.orphan" ] && echo yes || echo no)"
 rm -f "$STUB/orphan.unavailable"
-arm_two_reads "$WORK/w5.out"
+arm_three_reads "$WORK/w5.out"
 check "waiter: a clean read is finished and the waiter goes on to the next" "yes" "$went_on"
 check "waiter: a clean read clears the marker" "no" "$([ -e "$INBOX.wait.orphan" ] && echo yes || echo no)"
 
