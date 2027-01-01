@@ -2170,13 +2170,26 @@ while the registry does not load (`READ_SECRETS_OK=1` in the launching shell is
 the operator route). The codex and gemini token paths and
 T3's `userdata/providers/` token rule also stay in the hook, so no descriptor
 edit unfences them. When `CODEX_HOME` is set where the hook runs, the
-`auth.json` in that folder counts as a token path too.
+`auth.json` in that folder counts as a token path too, and so does one that lies
+next to a `config.toml`, an `installation_id`, an `auth.json.lock` or a
+`sessions` folder: that is a Codex home, whatever its name is.
 
-A search over a whole folder that directly holds such a token is refused: the
-Grep tool, `grep -r`, `rg`, `ag` and `git grep --no-index`. A search of a
-subfolder or of a named file is allowed, and so is one that is held to another
-kind of file that is never a token, such as Markdown, `jsonl` or code
-(`--include='*.md'`, `rg -g '*.md'`, `glob` in the Grep tool).
+A command that reads the files of a folder is refused when such a token lies in
+that folder or further down: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`
+with `--no-index` or `--untracked`, `find` with `-exec`, `-execdir`, `-ok` or
+`-okdir` and a command that reads files, and names that go through a pipe to
+`xargs` with such a command. Further down means the known places: the home
+folder's token paths, `CODEX_HOME`, T3's provider folders, Himmel's Codex
+profiles, and the same names directly below the folder. The hook does not search
+the disk for more.
+
+Allowed is what leaves the token out: a subfolder or a named file; one kind of
+file that is never a token, such as Markdown, `jsonl` or code (`--include='*.md'`,
+`rg -g '*.md'`, `glob` in the Grep tool); for `find` any `-name` that does not
+match the token, and `-maxdepth`; and a search from further up that skips hidden
+folders, which `rg` and `ag` do by themselves and `grep` does with
+`--exclude-dir='.*'`. Names from a command substitution or a read loop, and
+programs that copy or pack a whole folder, are not judged this way.
 
 **`env -S` text.** The Bash arm decodes GNU `env -S` escapes
 (`\c \f \n \r \t \v \# \$ \_ \\ \' \"`, `${NAME}`) and judges the decoded

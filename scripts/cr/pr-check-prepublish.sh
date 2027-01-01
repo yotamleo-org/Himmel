@@ -229,7 +229,7 @@ run_tests() {
     machine_pid=$!
     while kill -0 "$machine_pid" 2> /dev/null; do
         if [ "$waited" -ge 600 ]; then why="the rented machine gave no answer within ten minutes"
-        elif [ "$waited" -ge 60 ] && ! grep -qE '^boat-pool: (started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
+        elif [ "$waited" -ge 60 ] && ! grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
         if [ -n "$why" ]; then
             end_machine
             no_answer "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
@@ -245,7 +245,7 @@ run_tests() {
         no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
         return
     fi
-    [ "$tests_at" != github ] || tests_at=boat
+    [ "$tests_at" != github ] || tests_at=machine
     while IFS=$'\t' read -r name verdict code _ why; do
         if [ "$name" = changed-lines ]; then judge_lint "$verdict" "$code" "$why"; continue; fi
         case "$verdict:$code" in

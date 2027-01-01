@@ -1,10 +1,14 @@
 // The Fleet page's board model: the join of himmel.board/1 workers to /api/agui/fleet rows, the drawer's keyboard
 // reducer, the deep-link fragment, and the stage segments the drill-in strip draws.
-import { test, expect } from "bun:test";
+import { test, expect, beforeAll } from "bun:test";
 import { join } from "node:path";
 import { applyKey, briefNext, BRIEF_IDLE, ciCount, failKind, incomingQueueView, joinBoard, needsShown, normalizeBoard, openAt, parseView, STAGES, stageSegments, viewHash, type Board, type BoardWorker, type Drawer } from "../agui-web/src/board-model";
 import * as fleetModel from "../agui-web/src/fleet-model";
 import type { Row } from "../agui-web/src/fleet-model";
+import { rebuildAguiIfStale } from "../server";
+
+beforeAll(() => rebuildAguiIfStale(() => {}), 120_000);
+
 const KP = "HIMMEL";
 const PFX_H = "HIMMEL";
 

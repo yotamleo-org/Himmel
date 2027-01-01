@@ -6,7 +6,7 @@ import { apiRolesDraft, renderConfigure, rolesPreview } from "../public/setup.js
 
 const secrets = ["JIRA_API_TOKEN", "TELEGRAM_BOT_TOKEN"].map((name) => ({ name, collect: "file", status: "set", feature: "core" }));
 const setup = { secrets, account: { status: "not-set", create: "ui" }, commit: { tracker: "jira", ticketIdRequired: true }, choices: { paths: [], forge: { value: "github" } } };
-const ROLES = ["graphify", "judge"];
+const ROLES = ["judge", "critic"];
 const row = (account: string, configured: boolean, tag: string, extra: Record<string, unknown> = {}) => ({ account, configured, cap_usd: configured ? "40.000000" : null, tag, organization_id: "org-LEAK", key_id: "key-LEAK", ...extra });
 const ROWS = [row("A", true, "room"), row("B", true, "stale reading"), row("C", false, "not configured")];
 const data = (state: string, roles: Record<string, string[]>, errors: string[] = [], over: Record<string, unknown> = {}) =>
@@ -47,9 +47,9 @@ test("absent: the empty-state card says the defaults apply and the accounts and 
 });
 
 test("valid: roles sit on their account rows, an unconfigured mapped account says it is skipped at pick time", () => {
-  const html = tile(fixture(data("valid", { judge: ["B"], graphify: ["A", "C"] })));
+  const html = tile(fixture(data("valid", { judge: ["B"], critic: ["A", "C"] })));
   const rowOf = (l: string) => text((html.match(new RegExp(`<tr[^>]*data-account-row="${l}"[\\s\\S]*?</tr>`)) || [""])[0]);
-  expect(rowOf("A")).toContain("graphify");
+  expect(rowOf("A")).toContain("critic");
   expect(rowOf("B")).toContain("judge");
   expect(rowOf("C")).toContain("skipped at pick time");
   expect(rowOf("A")).toContain("$40 cap");
@@ -58,7 +58,7 @@ test("valid: roles sit on their account rows, an unconfigured mapped account say
 });
 
 test("partial: each error line shows and the other entries still apply", () => {
-  const html = tile(fixture(data("partial", { graphify: ["A"], judge: ["B"] }, ["unknown-account:judge:E", "unknown-role:jduge"])));
+  const html = tile(fixture(data("partial", { critic: ["A"], judge: ["B"] }, ["unknown-account:judge:E", "unknown-role:jduge"])));
   expect(html).toContain("unknown-account:judge:E");
   expect(html).toContain("unknown-role:jduge");
   expect(text(html)).toContain("the other entries still apply");
@@ -74,10 +74,10 @@ test("invalid: the whole file is ignored and the editor starts empty", () => {
 });
 
 test("a valid map whose role has no configured account shows the warning card", () => {
-  const html = tile(fixture(data("valid", { graphify: ["C"] }, [], { warnings: ["no-configured-account:graphify"] })));
+  const html = tile(fixture(data("valid", { critic: ["C"] }, [], { warnings: ["no-configured-account:critic"] })));
   expect(html).toContain('class="card warn role-card"');
-  expect(text(html)).toContain("graphify is mapped only to C, which is not configured");
-  expect(html).toContain("no-configured-account:graphify");
+  expect(text(html)).toContain("critic is mapped only to C, which is not configured");
+  expect(html).toContain("no-configured-account:critic");
 });
 
 test("account config unreadable: one crit row with the CLI's reason, no bank tags, the map and editor still show", () => {
@@ -96,20 +96,20 @@ test("no organization or key id string reaches the page", () => {
 });
 
 test("a role row with B and C pressed renders both aria-pressed true, and no toggle is a plan action", () => {
-  const d = data("valid", { graphify: ["B", "C"] });
+  const d = data("valid", { critic: ["B", "C"] });
   const html = tile(fixture(d));
   const toggle = (role: string, account: string) => (html.match(new RegExp(`<button[^>]*data-role="${role}" data-account="${account}"[^>]*>`)) || [""])[0];
-  expect(toggle("graphify", "B")).toContain('aria-pressed="true"');
-  expect(toggle("graphify", "C")).toContain('aria-pressed="true"');
-  expect(toggle("graphify", "A")).toContain('aria-pressed="false"');
+  expect(toggle("critic", "B")).toContain('aria-pressed="true"');
+  expect(toggle("critic", "C")).toContain('aria-pressed="true"');
+  expect(toggle("critic", "A")).toContain('aria-pressed="false"');
   expect(toggle("judge", "A")).toContain('aria-pressed="false"');
   const section = html.slice(html.indexOf("<h3>Multi accounts</h3>"));
   expect(section).not.toContain('data-act="plan"');
 });
 
 test("rolesPreview shows the added line, and an empty draft shows file removed", () => {
-  const added = rolesPreview({ judge: ["B"] }, { judge: ["B"], graphify: ["A"] });
-  expect(added.diff).toContainEqual({ sign: "+", text: '"graphify": ["A"]' });
+  const added = rolesPreview({ judge: ["B"] }, { judge: ["B"], critic: ["A"] });
+  expect(added.diff).toContainEqual({ sign: "+", text: '"critic": ["A"]' });
   expect(added.diff.filter((l: any) => l.sign === "-")).toEqual([]);
   expect(added.changes).toBe(1);
   const removed = rolesPreview({ judge: ["B"] }, {});
@@ -131,7 +131,7 @@ test("the Preview block shows only when asked and makes no server call; Save, Pr
 });
 
 test("the Secrets tile value carries the role text: up to two roles, default roles, or role map error", () => {
-  expect(text(tile(fixture(data("valid", { judge: ["B"], graphify: ["A", "C"] }))))).toContain("judge→B · graphify→A,C");
+  expect(text(tile(fixture(data("valid", { judge: ["B"], critic: ["A", "C"] }))))).toContain("judge→B · critic→A,C");
   expect(text(tile(fixture(data("absent", {}))))).toContain("default roles");
   expect(text(tile(fixture(data("partial", { judge: ["B"] }, ["unknown-role:x"]))))).toContain("role map error");
   expect(text(tile(fixture(data("invalid", {}, ["invalid-role-map:not-json"]))))).toContain("role map error");

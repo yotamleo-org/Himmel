@@ -60,3 +60,50 @@ atomic_settings_stage() {
   fi
   printf '%s' "$tmp"
 }
+
+_settings_history_state() {
+  [ -e "$1" ] || { echo absent; return; }
+  [ -f "$1" ] && [ -r "$1" ] || { echo bad; return; }
+  jq -rs '
+    if length == 0 then "absent"
+    elif length > 1 or (.[0] | type) != "object" then "bad"
+    elif .[0] | has("cleanupPeriodDays") then "set"
+    else "absent" end' "$1" 2>/dev/null || echo bad
+}
+
+_settings_lock() {
+  local lock="$1.lock" tries=0 holder
+  until (set -C; printf '%s\n' "$$" > "$lock") 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 50 ]; then
+      holder=unknown
+      if [ -r "$lock" ] && [ ! -L "$lock" ]; then read -r holder < "$lock" || holder="${holder:-unknown}"; fi
+      case "$holder" in *[!0-9]*) holder=unknown ;; esac
+      echo "settings-write: $lock is held by process $holder or cannot be created; $1 is unchanged. If no such process runs, remove that file and run this step again." >&2
+      return 1
+    fi
+    sleep 0.1
+  done
+}
+
+settings_keep_history() {
+  local file="$1" dry="${2:-0}" state rc=0
+  command -v jq >/dev/null 2>&1 || { echo "settings-write: jq is missing, so the session history period was not set in $file" >&2; return 1; }
+  state="$(_settings_history_state "$file")"
+  if [ "$state" = absent ]; then
+    ! settings_link_refused "$file" || return 1
+    if [ "$dry" = 1 ]; then echo "DRY: would set cleanupPeriodDays to 180 in $file"; return 0; fi
+    mkdir -p "$(dirname "$file")" && _settings_lock "$file" || return 1
+    state="$(_settings_history_state "$file")"
+    if [ "$state" = absent ]; then
+      { [ ! -e "$file" ] || cat "$file"; } | jq -s '(.[0] // {}) | if has("cleanupPeriodDays") then . else . + {cleanupPeriodDays: 180} end' | atomic_settings_write "$file" || rc=1
+    fi
+    rm -f -- "$file.lock"
+    [ "$rc" = 0 ] || return 1
+  fi
+  case "$state" in
+    absent) echo "  session history: Claude Code keeps sessions for 180 days (cleanupPeriodDays in $file)" ;;
+    set) echo "  session history: cleanupPeriodDays already stands in $file, left as it is" ;;
+    *) echo "settings-write: $file cannot be read as one JSON object; the file is unchanged and the session history period was not set" >&2; return 1 ;;
+  esac
+}
