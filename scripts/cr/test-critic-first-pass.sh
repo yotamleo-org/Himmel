@@ -767,6 +767,7 @@ check "retention: a recent raw artifact survives" "$([ -e "$s_raw_dir/fresh-run.
 
 S_HEAD="7777777777777777777777777777777777777777"
 : > "$tmp/plain-file"
+check "unwritable ledger dir: its parent is a plain file" "$([ -f "$tmp/plain-file" ] && echo y)" "y"
 s_out_bad="$(printf '%s' "$DIFF" | CR_LEDGER="$tmp/plain-file/ledger.jsonl" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter 2>/dev/null)"; s_rc_bad2=$?
 check "unwritable ledger dir: rc 0 and stdout intact" "$s_rc_bad2:$(grepq "$s_out_bad" -F '## Suggestions (0 found)' && echo y || echo n)" "0:y"
 
