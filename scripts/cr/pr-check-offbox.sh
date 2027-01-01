@@ -31,7 +31,7 @@ policy_tests_here() {
     local at said value
     for at in "$1" "$1/.himmel" "$1/.himmel/config.json"; do
         if [ -L "$at" ] && [ ! -e "$at" ]; then die "$at is a link that leads nowhere"; fi
-        said=$(LC_ALL=C ls -d -- "$at" 2>&1) && continue
+        said=$(env LC_ALL=C ls -d -- "$at" 2>&1) && continue
         case "$said" in *": No such file or directory") return 0 ;; *) die "$at cannot be read" ;; esac
     done
     value=$(jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0].policy else error("no settings") end
