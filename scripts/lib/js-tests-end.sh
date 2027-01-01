@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts JavaScript tests and is red when a test file stops before the end of its tests, also with exit code 0.
-# Usage: js-tests-end.sh -- node [option...] --test [option...] <file>... | js-tests-end.sh -- bun test [argument...]
-# Exit: the code of node or bun, 1 when that was 0 and an end is missing, 2 usage.
+# Usage: js-tests-end.sh -- node [option...] --test [option...] <file>... | js-tests-end.sh -- bun test [argument...] | js-tests-end.sh -- npm test
+# Exit: the code of node, bun or npm, 1 when that was 0 and an end is missing, 2 usage.
 set -uo pipefail
 reporter="$(cd "$(dirname "${BASH_SOURCE[0]}")/../ci" && pwd)/node-suite-reporter.mjs"
 [ "${1:-}" = -- ] && shift
@@ -36,6 +36,26 @@ case "${1:-}" in
             fi
             exit "$rc"
         fi ;;
+    npm)
+        if [ "$*" = "npm test" ]; then
+            commands=$(npm pkg get scripts) || exit 1
+            asked=0
+            if grep -qE -e '--test([^-[:alnum:]]|$)' <<< "$commands"; then
+                asked=1
+                if [[ "$commands" == *NODE_OPTIONS* ]]; then
+                    echo "js-tests-end: the scripts of this package set NODE_OPTIONS, which drops the question for the end of node's tests; give node the option itself" >&2
+                    exit 1
+                fi
+                export NODE_OPTIONS="${NODE_OPTIONS:-} --test-reporter=$reporter --test-reporter-destination=$tmp/events --test-reporter=spec --test-reporter-destination=stdout"
+            fi
+            npm test
+            rc=$?
+            if [ "$rc" = 0 ] && [ "$asked" = 1 ] && ! grep -qaF '{"complete":true}' "$tmp/events" 2> /dev/null; then
+                echo "js-tests-end: node --test stands in the scripts of this package, but no run of it reported its end" >&2
+                rc=1
+            fi
+            exit "$rc"
+        fi ;;
 esac
-echo "usage: js-tests-end.sh -- node [option...] --test [option...] <file>... | js-tests-end.sh -- bun test [argument...]" >&2
+echo "usage: js-tests-end.sh -- node [option...] --test [option...] <file>... | js-tests-end.sh -- bun test [argument...] | js-tests-end.sh -- npm test" >&2
 exit 2
