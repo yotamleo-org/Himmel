@@ -178,23 +178,17 @@ scripts/eval/test-harness-run.sh	gnu-flag	2	pre-existing GNU-only shell usage ba
 scripts/eval/test-worktree-latency-curve.sh	errexit	1
 scripts/eval/worker-digest/test-worker-ledger.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/worktree-latency-curve.sh	errexit	1
-scripts/evidence/drivers/himmel/11360.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/11678.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12585.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12704.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12841.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12906.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12907.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12934.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/13840.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13856.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13946.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/14074.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -242,7 +236,6 @@ scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait-b.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -262,7 +255,6 @@ scripts/handover/chief-kit/test-tick-cpu-caches.sh	gnu-flag	2	pre-existing GNU-o
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-fields.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-holds.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-parked.sh	gnu-flag	7	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-pool-stale.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-queue.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -534,35 +526,7 @@ scripts/install/test-observability-stack-manifest.sh	errexit	1
 scripts/install/test-operator-profile-staleness.sh	errexit	1
 scripts/judge-dir.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lane-mirror-seed.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lanes/bench/fixtures/T1/input/run-tests.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T2/input/run-tests.sh	mktemp	1
-scripts/lanes/bench/fixtures/T2/input/run-tests.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T4/expected/build.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/deploy.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/lint.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/setup.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/test.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/build.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/deploy.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/lint.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/setup.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/test.sh	errexit	1
-scripts/lanes/bench/fixtures/T5/input/propagation-config.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T5/verify.sh	mktemp	1
-scripts/lanes/bench/fixtures/T7/input/scripts/install-tools.sh	errexit	1
-scripts/lanes/bench/fixtures/T8/input/tests/test_beta.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T9/verify.sh	mktemp	1
-scripts/lanes/bench/scorecard/agg-burn.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/agg-postpin.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/dead-parts.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/extra-metrics.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/ledger-metrics.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/tool-usage.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/worker-over-by-day.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/worker-relaunch.sh	gnu-flag	1
 scripts/lanes/gc-launch-profiles.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lanes/srt-poc/render-settings.sh	errexit	1
-scripts/lanes/srt-poc/test-recorded-run.sh	mktemp	2
 scripts/lanes/tests/test-stop-worker.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lanes/worker-pr-open.sh	errexit	1	renamed from leg-pr-open.sh
 scripts/lib/adopt-test-fixture.sh	mktemp	1

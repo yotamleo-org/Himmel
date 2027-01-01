@@ -137,7 +137,6 @@ scripts/evidence/drivers/himmel/13005.sh	ci
 scripts/evidence/drivers/himmel/13009.sh	install
 scripts/evidence/drivers/himmel/13015.sh	install
 scripts/evidence/drivers/himmel/13044.sh	install
-scripts/evidence/drivers/himmel/13063.sh	install
 scripts/evidence/drivers/himmel/13081.sh	docs
 scripts/evidence/drivers/himmel/13111.sh	docs
 scripts/evidence/drivers/himmel/13117.sh	evidence

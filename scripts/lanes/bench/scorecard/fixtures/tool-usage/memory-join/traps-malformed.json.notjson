@@ -1,2 +1,0 @@
-[
-  {"id": "trap-hit", "kind": "pattern", "pattern": "AskUserQuestion", "source": "fixture.md"

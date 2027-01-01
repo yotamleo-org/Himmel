@@ -1458,6 +1458,50 @@ SH
         done
     done
 
+    two_trees "seed-$1"
+    local seeded
+    git -C "$WT" add -- link "sub dir" ./-dash ümlaut.txt && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm more
+    git -C "$WT" remote add origin https://github.com/acme/widgets.git
+    git -C "$WT" update-ref refs/remotes/origin/main HEAD
+    mkdir "$CASE/template"
+    printf '[http]\n\textraHeader = Authorization: made-up\n[credential]\n\thelper = made-up\n' | tee "$CASE/template/config" >"$CASE/home/.gitconfig"
+    printf '[init]\n\ttemplateDir = %s\n' "$CASE/template" >>"$CASE/home/.gitconfig"
+    ln -s "$WT" "$CASE/public"
+    mkdir "$CASE/gitbin"
+    cat >"$CASE/gitbin/git" <<SH
+#!/usr/bin/env bash
+case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins" ;; esac
+exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}"
+SH
+    chmod +x "$CASE/gitbin/git"
+    wrap_boat <<SH
+#!/usr/bin/env bash
+PATH="$CASE/gitbin:\$PATH" exec "$CASE/bin/boat.real" "\$@"
+SH
+    echo changed >"$WT/a.txt"
+    rm "$WT/b.txt"
+    run -- sh -c 'cat a.txt && test ! -e b.txt && test ! -e .npmrc'
+    check "a fresh sandbox: the run sees the worktree" printed changed
+    check "a fresh sandbox: removed and secret files are not there" rc_is 0
+    check "a fresh sandbox takes the base from the public repository" said "fetched the base commit"
+    check "a fresh sandbox: the fetch sees no login the machine holds" test "$(cat "$CASE/logins" 2>/dev/null)" = fetch
+    check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
+    seeded="$(tree_of bx_fake1)"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
+    rm "$CASE/public"
+    : >"$F/pushed.log"
+    run -- cat a.txt
+    check "no public repository: the run passes on a full copy" printed changed
+    check "no public repository: no base commit is claimed" not_said "fetched the base commit"
+    check "no public repository: the unchanged files are sent too" pushed .gitignore
+    check "a seeded checkout equals a full copy" test "$seeded" = "$(tree_of bx_fake1)"
+    git -C "$WT" remote set-url origin "https://github.com/acme/widgets.git?token=made-up"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
+    : >"$F/calls.log"
+    run -- cat a.txt
+    check "an address with more than owner and name: the run passes" printed changed
+    check "an address with more than owner and name: it is not sent to the machine" bash -c '! grep -qF made-up "$0"' "$F/calls.log"
+
     two_trees "unlike-$1"
     run -- true
     wrap_boat <<SH
