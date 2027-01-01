@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applySection } from "../../handover/chief-kit/board-section.mjs";
-import { findDoc } from "../agui/board";
+import { findDoc, readBoardFile } from "../agui/board";
 import { startServer } from "../server";
 import { stubKeychain, stubKeyring } from "./keyring-stub";
 
@@ -99,6 +99,16 @@ test("findDoc: a doc symlinked outside the handover root is null; one that resol
     symlinkSync(join(bucket, "real.md"), join(bucket, "alias.md"));
     expect(await findDoc(root, "escape")).toBeNull();
     expect(await findDoc(root, "alias")).toBe(realpathSync(join(bucket, "real.md")));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("readBoardFile: a board file is read only when it is a file itself", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "agui-boardfile-"));
+  try {
+    writeFileSync(join(dir, "own.board.json"), '{"from":"own"}');
+    symlinkSync(join(dir, "own.board.json"), join(dir, "other.board.json"));
+    expect((await readBoardFile(join(dir, "own.md")))?.body).toEqual({ from: "own" });
+    expect(await readBoardFile(join(dir, "other.md"))).toBeNull();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
