@@ -89,8 +89,9 @@ H_BASE=$(branch baseline scripts/guardrails/git-env-baseline.txt '# edit')
 plan() { (cd "$SB" && bash "$SB/scripts/ci/pr-plan.sh" "$@" 2>/dev/null); }
 val() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -1; }
 all_is() {
-  printf '%s\n' "$1" | grep '^run_' | grep -qv "=$2\$" && return 1  # pipefail-ok: a few lines of output
-  printf '%s\n' "$1" | grep -q '^run_'  # pipefail-ok: a few lines of output
+  local runs
+  runs=$(grep '^run_' <<< "$1") || return 1
+  ! grep -qv "=$2\$" <<< "$runs"
 }
 
 out=$(plan "$BASE" "$H_TRUST")
@@ -199,7 +200,7 @@ BEGIN { while ((getline p < tracked) > 0) T[p] = 1 }
 END { for (k in out) print k }
 AWK
 TRUST_ALT=$(grep -vE '^[[:space:]]*(#|$)' "$SRC_ROOT/scripts/ci/ci-trust-paths.txt" | sed -E 's/.*/(&)/' | paste -sd'|' -)
-trusted() { printf '%s\n' "$1" | grep -qE "$TRUST_ALT"; }  # pipefail-ok: one line
+trusted() { grep -qE "$TRUST_ALT" <<< "$1"; }
 for p in scripts/evidence/record.sh scripts/verify/paths.tsv scripts/handover/chief-kit/owe.sh \
   scripts/testing/check-added-unwired.sh scripts/handover/chief-kit/rulings-in-force.sh; do
   if trusted "$p"; then pass "T1 trust path: $p"; else fail "T1 not a trust path: $p"; fi
@@ -243,21 +244,21 @@ audit_case A6 plugin_version_bump "$EF"
 tests_under 'scripts/jira|scripts/bitbucket|scripts/himmel-run|plugins/himmel-gh|plugins/himmel-jira|marketplace/plugins/himmel-bus|marketplace/plugins/luna-mcp' > "$EF"
 audit_case A9 node_suites "$EF"
 printf '%s\n' scripts/testing/test-fakekey-claude-startup.sh > "$EF"
-if audit_closure "$EF" | grep -qx 'scripts/lanes/plugin-profiles.mjs'; then
+if closure=$(audit_closure "$EF") && grep -qx 'scripts/lanes/plugin-profiles.mjs' <<< "$closure"; then
   pass "A11 audit closure reaches scripts/lanes/plugin-profiles.mjs from test-fakekey-claude-startup.sh"
 else fail "A11 audit closure missed a known reference (vacuous audit)"; fi
 job_block() {
   awk -v j="  $1:" '$0 == j { on = 1; next } on && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { exit } on { print }' "$CI_YML"
 }
 plan_gated() { grep -qE 'needs:[[:space:]]*(\[[^]]*)?plan|needs\.plan'; }
-if printf '    needs: plan\n' | plan_gated && printf "    if: \${{ needs.plan.outputs.run_x == 'false' }}\n" | plan_gated; then
+if plan_gated <<< '    needs: plan' && plan_gated <<< "    if: \${{ needs.plan.outputs.run_x == 'false' }}"; then
   pass "A8 control: the matcher detects a plan dependency"
 else fail "A8 control: the matcher missed a plan dependency (vacuous pin)"; fi
 for pair in lanes-and-trust-suites:lanes_and_trust hook-lib-suites:hook_lib observability-and-himmelctl-suites:observability_and_himmelctl other-js-suites:other_js lint:lint claude-startup:claude_startup bun-suites:bun_suites; do
   job=${pair%%:*}; grp=${pair##*:}
   blk=$(job_block "$job")
   if [ -z "$blk" ]; then fail "A8 job $job not found in ci.yml (vacuous pin)"
-  elif printf '%s\n' "$blk" | plan_gated; then fail "A8 job $job depends on plan or gates on its outputs again"
+  elif plan_gated <<< "$blk"; then fail "A8 job $job depends on plan or gates on its outputs again"
   elif grep -qE "^${grp}[[:space:]]" "$INPUTS_SRC" || grep -q "run_${grp}" "$CI_YML"; then fail "A8 gate group $grp is back (gate line or ci.yml output)"
   else pass "A8 job $job is ungated"; fi
 done

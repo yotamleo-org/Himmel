@@ -4,7 +4,7 @@ _redact_kw='([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk]
 _redact_flag='(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)([[:space:]]+|=)'
 _redact_tail='([^[:space:]"'"'"'\\]|\\(.|$)|"(\\.|[^"\\])*("|\\?$)|'"'"'[^'"'"']*('"'"'|$))*'
 REDACT_SHAPE_RE=(
-    'gh[pousr]_[A-Za-z0-9]{20,}'
+    'ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}'
     'github_pat_[A-Za-z0-9_]{20,}'
     'sk-ant-[A-Za-z0-9_-]{20,}'
     'AKIA[0-9A-Z]{16}'

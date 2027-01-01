@@ -118,7 +118,8 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 // object of its own: Claude Code would show that in place of the check's words.
 func refusal(out chain.Result, chained bool) (stdout []byte, stderr string) {
 	stderr = out.Stderr
-	if said := chain.BlockReason(out.Output); chained && chain.Trim(said) != "" && chain.Trim(stderr) == "" {
+	written, said := chain.Trim(stderr), chain.BlockReason(out.Output)
+	if reason := chain.Trim(said); reason != "" && (chained && written == "" || out.Unread && !strings.HasPrefix(written, reason)) {
 		stderr = said + "\n" + stderr
 	}
 	return []byte(out.Stdout), stderr
@@ -310,7 +311,7 @@ func (r *run) runCheck(m *member, chained bool) (chain.Result, error) {
 		}
 		out = chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), time.Until(stop))
 	}
-	if out.Held {
+	if out.Held && !chain.IsDeny(out.Output) {
 		out.Kind = chain.Timeout
 		return out, fmt.Errorf("%s: a child still held its output after %d ms", m.base, bound.Milliseconds())
 	}

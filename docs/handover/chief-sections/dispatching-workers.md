@@ -218,7 +218,7 @@ line and no per-ticket reason.
     For a key at `operator` the decision must be newer than every record of the
     key, its parent and the station default in force. He gets a Telegram line
     naming his keys and the ones you signed; if it fails, no row is written.
-  - **The alert seams.** The alert runs `scripts/handover/chief-kit/spec-signer-alert.sh`
+  - **The alert seams.** The alert runs `scripts/handover/spec-signer-alert.sh`
     for 30 seconds at most. It is refused, and nothing is written where it
     must succeed, while `MERGE_BLOCK_ALERT_CMD`, `TELEGRAM_ACCESS_PATH` or
     `BRIDGE_ROOT` is set and `HIMMEL_TEST_FIXTURE` is not `1`.
@@ -515,7 +515,7 @@ token; if it is gone, relaunch it.
 from a fleet manifest that `scripts/handover/fleet-manifest.sh add|remove` keeps
 (an add needs `--lane <lane>`, the lane the worker runs on),
 re-read every sample, so a dispatch or wrap needs no waiter re-start.
-Pass `--fleet <manifest>` to `chief-kit/close-wrapped-worker.sh` and it removes the doc
+Pass `--fleet <manifest>` to `scripts/handover/close-wrapped-worker.sh` and it removes the doc
 only on a successful close (including benign prune skips). A failed or refused close leaves the manifest
 unchanged. An update failure returns nonzero and reports that the close already happened; it does not undo it. A reader of the family's pause switch
 (`scripts/lib/fleet-control.sh`) starts managed work only on `state=ok` with `mode=active`, and

@@ -22,5 +22,5 @@ else exit 0; fi
 [ -n "$reply_digest" ] || exit 0
 
 printf '%s' "$payload" | HIMMEL_STOP_QUEUE_ENV_EXTRA="${HIMMEL_STOP_QUEUE_ENV_EXTRA:+$HIMMEL_STOP_QUEUE_ENV_EXTRA,}HANDOVER_DIR,BRIDGE_ROOT,TELEGRAM_ACCESS_PATH,T3CODE_THREAD_ID" \
-    node "$HOOKS/stop-queue.mjs" enqueue --key "chief-ask-mirror-$reply_digest" -- bash "$REPO/scripts/handover/chief-kit/ask-mirror.sh" >/dev/null 2>&1  # swallow-ok: the queue falls back on its own, a nudge never blocks
+    node "$HOOKS/stop-queue.mjs" enqueue --key "chief-ask-mirror-$reply_digest" -- bash "$REPO/scripts/handover/ask-mirror.sh" >/dev/null 2>&1  # swallow-ok: the queue falls back on its own, a nudge never blocks
 exit 0

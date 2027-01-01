@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
 import { CLIS } from "../tool-inventory";
+import { usePolicyHome } from "./policy-home";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const BIN = join(import.meta.dir, "../../himmelctl/bin.js");
@@ -15,7 +16,13 @@ const TOKEN = "t".repeat(64);
 const BASE = { panel: [{ slug: "codex", model: "gpt-6.1-sol", provider: "openai-codex", tier: "paid", mode: "hard", required: true }] };
 let dir = "";
 let stop: (() => void) | null = null;
-afterEach(() => { stop?.(); stop = null; if (dir) rmSync(dir, { recursive: true, force: true }); dir = ""; });
+let restoreHome: (() => void) | null = null;
+afterEach(() => {
+  stop?.(); stop = null;
+  restoreHome?.(); restoreHome = null;
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  dir = "";
+});
 
 const KEEP = new Set(["node", "bun"]);
 const scratchBins = new Map<string, string>();
@@ -37,6 +44,7 @@ function pathWithoutProbedClis(path: string | undefined): string {
 function boot(readOnly: boolean, extraEnv: Record<string, string> = {}) {
   dir = mkdtempSync(join(tmpdir(), "read-only-"));
   mkdirSync(join(dir, "home", ".himmel"), { recursive: true });
+  restoreHome = usePolicyHome(join(dir, "home"));
   mkdirSync(join(dir, "station"));
   mkdirSync(join(dir, "handover"));
   writeFileSync(join(dir, "critics.json"), JSON.stringify(BASE, null, 2) + "\n");

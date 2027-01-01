@@ -16,6 +16,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/luna-config-test.XXXXXX") || fail "mktemp -d f
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
+export HOME="$work" HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
+unset HIMMEL_LUNA_CONFIG_PATH
 
 lib_w="$(winpath "$lib")"
 
