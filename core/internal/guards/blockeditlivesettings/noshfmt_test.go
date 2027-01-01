@@ -16,6 +16,9 @@ func TestMissingShfmtNamesTheCommand(t *testing.T) {
 	resolver := false
 	for _, name := range []string{"dirname", "jq", "git", "cat", "realpath", "python3"} {
 		path, err := exec.LookPath(name)
+		if name == "realpath" && err == nil {
+			err = exec.Command(path, "-m", "/no/such/place").Run()
+		}
 		if name == "realpath" || name == "python3" {
 			if err != nil {
 				continue
@@ -30,7 +33,7 @@ func TestMissingShfmtNamesTheCommand(t *testing.T) {
 		}
 	}
 	if !resolver {
-		t.Skip("neither realpath nor python3")
+		t.Skip("neither realpath -m nor python3")
 	}
 	in := []byte(`{"tool_name":"Bash","tool_input":{"command":"cat >> notes.md <<'EOF'\n- avoided ~/.claude/settings.json\nEOF"},"cwd":"` + dir + `"}`)
 	r, err := Check(guards.Input{Payload: in, Env: []string{"PATH=" + tools, "HOME=" + dir}, Dir: dir}, filepath.Dir(suite(t).Script))
