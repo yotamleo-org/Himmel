@@ -6,7 +6,6 @@ const ST = { ok: "● ok", warn: "◐ warn", fail: "✕ fail", off: "○ off", i
 const READ_ONLY = {
   "launch-shell variable": "set in launching shell",
   "secrets are presence-only": "presence probe",
-  "Windows only": "Windows only",
   "probe failure": "probe failure",
 };
 
@@ -289,7 +288,7 @@ const CADENCE_PATH = {
 const EFFECT = {
   "cadence.arm": "at the next scheduled run", "cadence.disarm": "at the next scheduled run",
   "plugin.enable": "the next Claude Code session (Claude Code only)", "plugin.disable": "the next Claude Code session (Claude Code only)", "profile.set": "the next Claude Code session (Claude Code only)",
-  "config.lanes": "next time work is handed to a lane", "config.initiative": "the next Claude Code or Codex session", "config.commitRules": "your next commit", "config.tracker": "the next Board read and the next doctor run",
+  "config.lanes": "next time work is handed to a lane", "config.initiative": "the next Claude Code or Codex session", "config.commitRules": "your next commit", "config.tracker": "the next read of your tickets and the next doctor run",
   "config.paths": "the next command or session that reads it",
 };
 const PATH_KEYS = { "handover-root": "handover.root", "luna-vault": "luna.vaultPath" };

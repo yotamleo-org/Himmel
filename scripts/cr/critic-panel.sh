@@ -92,7 +92,7 @@ else
 fi
 
 _MERGED_REG=""
-_REG_BASE="${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}"
+_REG_BASE="${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}"
 if [ -n "${CRITICS_JSON:-}" ]; then
     REG="$CRITICS_JSON"
 elif [ -r "$SCRIPT_DIR/../lib/critics-config.sh" ] && . "$SCRIPT_DIR/../lib/critics-config.sh" \
@@ -750,7 +750,7 @@ _pair_split_stage() {
     _ss_common="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _ss_common=""  # swallow-ok: an empty common dir skips the advisory file
     [ -n "$_ss_common" ] || return 0
     if ! _ss_sum="$(PY="$_PAIR_PY" ENRICHED="$PANEL_SPOOL_DIR/.finding-enriched.jsonl" LEDGER="$PANEL_LEDGER" \
-        CATALOG="$_pair_anchor/scripts/cr/known-findings.json" ACCEPTED="$_PAIR_FIRST,$_PAIR_SECOND" \
+        CATALOG="$_pair_anchor/scripts/handover/known-findings.json" ACCEPTED="$_PAIR_FIRST,$_PAIR_SECOND" \
         SIDE="$_ss_common/cr-advisory/$REVIEW_BRANCH.jsonl" BRANCH="$REVIEW_BRANCH" HEAD="$REVIEW_HEAD" RUN="$_PAIR_RUN" \
         SPLITOUT="$PANEL_SPOOL_DIR/split.json" WITHHELD="$PANEL_SPOOL_DIR/withheld.ids" _pair_js splitwrite 2>/dev/null)"; then
         echo "critic-panel.sh: the pair consensus filter could not run; every finding stays on the ledger" >&2

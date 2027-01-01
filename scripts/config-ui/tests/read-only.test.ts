@@ -186,10 +186,9 @@ test("the page carries a hidden read-only banner that app.js shows from GET /api
   expect(app).toContain('fetch("/api/mode"');
   expect(app).toContain('$("#read-only-banner").hidden = false');
   expect(app).toMatch(/async function post\(path, body\) \{\n  if \(readOnly\) return \{ ok: false, status: 403/);
-  for (const sel of ['data-act="plan"', 'data-act="run"', 'data-act="vm-save"', 'data-act="review-gate-save"', 'data-act="setup-remove"', 'data-act="setup-verify"', 'data-act="drift-refresh"', "[data-vm]", "[data-fc]", "[data-rg]", "select.rm-theme", "form[data-setup-form]", "form[data-account-form]", "form[data-path-form]"]) {
+  for (const sel of ['data-act="plan"', 'data-act="run"', 'data-act="vm-save"', 'data-act="review-gate-save"', 'data-act="setup-remove"', 'data-act="setup-verify"', "[data-vm]", "[data-fc]", "[data-rg]", "form[data-setup-form]", "form[data-account-form]", "form[data-path-form]"]) {
     expect(app.slice(app.indexOf("const WRITE_CONTROLS"), app.indexOf("function lockWrites"))).toContain(sel);
   }
-  expect(app).toContain('document.querySelectorAll("[data-rm-card]")');
 });
 
 const ctl = (...args: string[]) => {

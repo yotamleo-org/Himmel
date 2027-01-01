@@ -17,7 +17,6 @@ SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-himmel-update-toolchain.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-export USERPROFILE=''
 export HOME="$TMP/home"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config"
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"

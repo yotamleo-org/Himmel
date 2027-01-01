@@ -21,7 +21,7 @@ for it exists, suspect the rule's path glob before its wording.
 
 1. Refresh evidence (ledger always; the export when you have one):
    ```bash
-   bash scripts/cr/known-findings.sh --refresh --learnings "<path-to-export>.csv"
+   bash scripts/handover/known-findings.sh --refresh --learnings "<path-to-export>.csv"
    ```
    (`--refresh` alone re-mines only the ledger.) This rewrites only each class's
    `evidence` block, `refreshed_at`, and (with `--learnings`) the top-level
@@ -41,7 +41,7 @@ for it exists, suspect the rule's path glob before its wording.
    - `STATUS-UNKNOWN` — re-run once Jira is reachable; never delete on it.
 3. Judgment layer (the session): a `PROPOSE-CLASS` draft, a `PROMOTE-HINT` row,
    a "Top unmatched" learning with ≥ 50 uses, or any class the step-2.8 hit
-   counter keeps naming, becomes a new entry in `scripts/cr/known-findings.json`
+   counter keeps naming, becomes a new entry in `scripts/handover/known-findings.json`
    — pick `kind` (fix / rebuttal / checklist), a deterministic `detector` where
    one exists, and a `learning_match` regex so the next refresh attributes it. A
    learning that merely restates a rule a shell-lint check or `.coderabbit.yaml`
@@ -62,7 +62,7 @@ for it exists, suspect the rule's path glob before its wording.
    check that `stale_rows` has dropped to the rows kept in CodeRabbit.
 5. `bash "$HIMMEL_REPO/scripts/cr/test-known-findings.sh"` must stay green (the
    test is not shipped to adopted projects); if ids changed,
-   paste the output of `bash scripts/cr/known-findings.sh --list` over the class
+   paste the output of `bash scripts/handover/known-findings.sh --list` over the class
    table in [`docs/internals/known-findings.md`](../../docs/internals/known-findings.md)
    (it prints the table; nothing edits the doc for you). Land it as a normal
    branch + PR (the JSON is versioned; it feeds every critic prompt).

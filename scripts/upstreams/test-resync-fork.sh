@@ -154,8 +154,8 @@ entry = {
 }
 if pin_mode != "no-fork":
     fork = {
-        "fork_repo": os.path.join(root, "fork").replace("\\", "/"),
-        "upstream_repo": os.path.join(root, "upstream").replace("\\", "/"),
+        "fork_repo": os.path.join(root, "fork"),
+        "upstream_repo": os.path.join(root, "upstream"),
         "work_dir": "${RESYNC_TEST_WORKROOT}",
     }
     if pin_mode in ("ref", "ref_double"):

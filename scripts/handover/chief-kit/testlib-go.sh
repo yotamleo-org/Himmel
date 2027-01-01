@@ -72,7 +72,7 @@ verdict() {
   case "$extra" in 'delta: no-op'$'\n'*) dh=$extra; extra="" ;; esac
   mkdir -p "$1/$VSCOPE/verdicts/$2"
   printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: %s\neffort: %s\n%s%s\nreason\n\n## Evidence checked\n\ne\n%s' \
-    "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "${VMODEL:-claude-opus-5-5}" "${VEFFORT:-high}" "${VPROVIDER:+provider: $VPROVIDER$'\n'}" "$dh" "$extra" > "$vf"
+    "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "${VMODEL:-claude-opus-5-6}" "${VEFFORT:-high}" "${VPROVIDER:+provider: $VPROVIDER$'\n'}" "$dh" "$extra" > "$vf"
   [ "${VSIGN:-1}" = 1 ] || return 0
   vsign "$2" "$vf"
 }
@@ -135,7 +135,7 @@ averdict() {
   local vf="$ROOT23/$1/verdicts/$2/judge.md" vmac
   mkdir -p "$ROOT23/$1/verdicts/$2"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\n%smodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$SHA" "${3:+$3
+  printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\n%smodel: claude-opus-5-6\neffort: high\n\nreason\n' "$2" "$SHA" "${3:+$3
 }" > "$vf"
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" judge' _ "$HERE/../../lib/go-gate.sh" "$1" "$2" < "$vf")" || { echo "FAIL - cannot sign $vf"; fails=$((fails+1)); return 1; }
   printf 'mac: %s\n' "$vmac" >> "$vf"

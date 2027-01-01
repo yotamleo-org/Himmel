@@ -9,7 +9,7 @@ SOURCE_ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update-migrations.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/claude"
-export HIMMELCTL_CACHE_DIR="$TMP/cache" USERPROFILE=''
+export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export CODEX_BIN="$TMP/not-installed" CLAUDE_BIN="$TMP/not-installed"
 export HIMMEL_UPDATE_CLAUDE_BIN="$TMP/not-installed"
 unset HIMMEL_UPDATE_CHANNEL

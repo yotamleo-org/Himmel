@@ -592,6 +592,7 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-subagent-release-operator.sh',
       'block-tail-pipe-on-gates.sh',
       'block-unexpanded-file-path.sh',
+      'block-whole-disk-search.sh',
       'block-write-into-main-checkout.sh',
       'check-cr-marker-on-pr-create.sh',
       'guard-chief-ctl-role.sh',
@@ -3419,7 +3420,6 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['block-new-comment-edit.sh', 'workflow nudge, fails open on its own errors: a starved skip lets one comment-adding edit through, and the pre-commit gate still judges the commit'],
   ['block-station-load-test.sh', 'worker-only workflow guard, fails open on its own infra errors: a starved skip lets one load command through, and a must-run deny would fail every worker call on a loaded station'],
   ['block-unbounded-tmp-walk.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one unbounded himmel_tmp walk through, and a must-run deny would fail every call on a loaded station'],
-  ['block-whole-disk-search.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one whole-disk search through, and a must-run deny would fail every call on a loaded station'],
 ]);
 
 for (const name of [
@@ -3530,15 +3530,18 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
         const command = hook.command;
         if (typeof command !== 'string' || !command.includes('run-hook-with-bash.js') || !command.includes('--chain') || command.includes('--chain --lifecycle')) continue;
         const where = `settings PreToolUse chain (matcher ${group.matcher}, first member ${(command.match(/hooks\/([A-Za-z0-9._-]+\.sh)/) || [])[1]}, timeout ${shownTimeout(hook.timeout)})`;
-        if (classifyCommand(command).kind !== 'owned') {
+        const { kind, phase } = classifyCommand(command);
+        if (kind !== 'owned') {
           problems.push(`${where}: not in the wirer's owned form`);
           continue;
         }
         const declared = [...new Set([...command.matchAll(/--entry-timeout-s=(\S*)/g)].map((m) => m[1]))];
         const missing = declared.length === 0 ? defaultTimeoutProblem(hook.timeout) : null;
         if (missing !== null) problems.push(`${where}: no declared ceiling and ${missing}`);
+        const limit = phase ? phase.limit : hook.timeout;
+        const fits = !phase || phase.declared === hook.timeout;
         for (const value of declared) {
-          if (!CEILING_DIGITS.test(value) || Number(value) !== hook.timeout) problems.push(`${where}: declared --entry-timeout-s=${value} differs from its timeout`);
+          if (!CEILING_DIGITS.test(value) || Number(value) !== limit || !fits) problems.push(`${where}: declared --entry-timeout-s=${value} differs from its timeout`);
         }
       }
     }
@@ -3581,11 +3584,10 @@ test('R5: every --chain caller keeps its declared ceiling within its host timeou
   assert.deepEqual(chainCeilingProblems(REAL_CEILING_FILES), []);
 });
 
-test('R5: two Claude Code PreToolUse chains are checked, and each declares 180 s under a 180 s timeout', () => {
+test('R5: two Claude Code PreToolUse chains are checked, and each declares 180 s under 192 s', () => {
   const seen = [];
   scratchSettings((hook) => { seen.push({ declared: hook.command.match(/--entry-timeout-s=(\S*)/)?.[1], timeout: hook.timeout }); });
-  assert.equal(seen.length, 2);
-  for (const entry of seen) assert.deepEqual(entry, { declared: '180', timeout: 180 });
+  assert.deepEqual(seen, [{ declared: '180', timeout: 192 }, { declared: '180', timeout: 192 }]);
 });
 
 test('R5 (I1 mutation 2): a declared ceiling under the old timeout is refused, naming each entry', () => {

@@ -97,7 +97,7 @@ mkdir -p "$VERD/J102"
 printf '# VERDICT J102 - judge\n\nwriter-session: x\nwritten-at: 2026-11-25T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 102\n\nevidence\nmac: 00\n' "$H102" > "$VERD/J102/judge.md"
 
 mkdir -p "$HANDOVER_DIR/lane/$SCOPE/verdicts/lane-pr103"
-printf '# VERDICT lane-pr103 - lane\n\nwriter-session: x\nwritten-at: 2026-11-25T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 103\nmodel: claude-opus-5-5\neffort: high\nlane-rubric: R1-R4\n\nevidence\nmac: 00\n' "$H103" > "$HANDOVER_DIR/lane/$SCOPE/verdicts/lane-pr103/lane.md"
+printf '# VERDICT lane-pr103 - lane\n\nwriter-session: x\nwritten-at: 2026-11-25T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 103\nmodel: claude-opus-5-6\neffort: high\nlane-rubric: R1-R4\n\nevidence\nmac: 00\n' "$H103" > "$HANDOVER_DIR/lane/$SCOPE/verdicts/lane-pr103/lane.md"
 
 FIX="$tmp/fix"; mkdir -p "$FIX/bus" "$FIX/running"
 cat > "$tmp/gh" <<'STUB'

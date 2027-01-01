@@ -11,9 +11,9 @@ Complete checklist for getting a new machine to full working state.
 |---|---|---|
 | **Supported** | Linux | CI-gated on every PR (required check): [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain). Adopter round trip verified. |
 | **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
-| **Not supported** | Windows, WSL included | Dropped. |
+| **Not supported** | Windows | Windows is not supported. |
 
-**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
+**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; Arch: a recipe to build the package yourself, in [`packaging/aur/`](../../packaging/aur/), **not on the AUR yet**; brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 
 See [`docs/internals/harness-compat.md`](../internals/harness-compat.md) for the
 same tiering applied to hook/skill/agent compatibility.
@@ -24,7 +24,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
-| Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
+| Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, Arch recipe | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
 | macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | checked by hand on a Mac |
 
 ---
@@ -1019,15 +1019,15 @@ himmel for every project it also installs the plugins and wires the statusline,
 > ```bash
 > cd ~/himmel
 > # with bun instead of npm: bun install && bun run build
-> cd scripts/jira && npm install && npm run build && cd ../..
+> cd scripts/jira && npm ci && npm run build && cd ../..
 > # verify
 > node scripts/jira/dist/index.js list
-> # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm install && npm run build
+> # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm ci && npm run build
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 
 To **update** an existing checkout later, run `cd ~/himmel && bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
-`git pull` is what delivers himmel updates; marketplace `autoUpdate` does not.
+Updating the himmel checkout is what delivers himmel updates; marketplace `autoUpdate` does not, while the marketplace is a folder of that checkout (the normal setup).
 See [`updating.md`](updating.md).
 
 ### `himmelctl status` — read-only install-state check

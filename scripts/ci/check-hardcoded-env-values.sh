@@ -38,10 +38,15 @@ done
 
 diff_args=(-U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --diff-filter=AMR)
 case "$mode" in
-    staged) diff_cmd=(git diff --cached "${diff_args[@]}") ;;
+    staged)
+        diff_cmd=(git diff --cached "${diff_args[@]}")
+        base=HEAD
+        tip=""
+        ;;
     tree)
         empty_tree=$(git hash-object -t tree /dev/null) || { echo "check-hardcoded-env-values: cannot name the empty tree" >&2; exit 2; }
         diff_cmd=(git diff "${diff_args[@]}" "$empty_tree" "$tip")
+        base="$tip"
         ;;
     *)
         if [ -z "$base" ]; then
@@ -58,8 +63,43 @@ esac
 tree=0
 [ "$mode" = tree ] && tree=1
 
+copies=""
+trap '[ -z "$copies" ] || rm -rf "$copies"' EXIT
+
+makers_git() {
+    (
+        for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+        GIT_TERMINAL_PROMPT=0 git "$@"
+    )
+}
+
+carried_line() {
+    local file="$1" body="$2" dir="$1" record upstream pin known copy theirs
+    while :; do
+        case "$dir" in */*) dir="${dir%/*}" ;; *) return 1 ;; esac
+        git cat-file -e "$tip:$dir/VENDORED.md" 2>/dev/null && break
+    done
+    record=$(git show "$tip:$dir/VENDORED.md") || return 1
+    upstream=$(awk '$1 == "upstream_repo:" { print $2; exit }' <<< "$record")
+    pin=$(awk '$1 == "pinned_commit:" { print $2; exit }' <<< "$record")
+    [[ "$upstream" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || return 1
+    [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || return 1
+    known=$(git show "$base:$dir/VENDORED.md" 2>/dev/null) || return 1
+    known=$(awk '$1 == "upstream_repo:" { print $2; exit }' <<< "$known")
+    [ "$known" = "$upstream" ] || return 1
+    if [ -z "$copies" ]; then
+        # shellcheck source=scripts/lib/prim.sh
+        . "$here/../lib/prim.sh" && copies=$(tmpdir) || return 1
+    fi
+    copy="$copies/${upstream#https://github.com/}"
+    [ -d "$copy" ] || makers_git clone -q --bare --single-branch --filter=blob:none "$upstream" "$copy" || return 1
+    makers_git -C "$copy" merge-base --is-ancestor "$pin" HEAD || return 1
+    theirs=$(makers_git -C "$copy" show "$pin:${file#"$dir"/}") || return 1
+    grep -Fxq -- "$body" <<< "$theirs"
+}
+
 rc=0
-"${diff_cmd[@]}" | awk -v allowfile="$allow" -v tree="$tree" '
+hits=$("${diff_cmd[@]}" | awk -v allowfile="$allow" -v tree="$tree" '
 BEGIN {
     n = 0
     while ((getline line < allowfile) > 0) {
@@ -98,20 +138,21 @@ inhdr && /^\+\+\+ / {
         if (cls[c] == "home-path") gsub(/\/home\/runner([^a-z0-9_-]|$)/, " ", scan)
         if (scan ~ re[c]) {
             printf "%s:%d: %s: %s\n", file, cur, cls[c], body
-            bad++
             break
         }
     }
 }
-END {
-    if (bad) {
-        printf "check-hardcoded-env-values: %d new hardcoded value(s). Read it from config (scripts/lib/env-value.sh) or discover it; if it is an intentional identity, add `env-literal-ok: <reason>` on the line.\n", bad > "/dev/stderr"
-        exit 1
-    }
-}' || rc=$?
+') || rc=$?
+[ "$rc" -eq 0 ] || { echo "check-hardcoded-env-values: git diff failed" >&2; exit 2; }
 
-case "$rc" in
-    0) exit 0 ;;
-    1) exit 1 ;;
-    *) echo "check-hardcoded-env-values: git diff failed" >&2; exit 2 ;;
-esac
+bad=0
+while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    rest="${hit#*: }"
+    carried_line "${hit%%:*}" "${rest#*: }" && continue
+    printf '%s\n' "$hit"
+    bad=$((bad + 1))
+done <<< "$hits"
+[ "$bad" -eq 0 ] && exit 0
+echo "check-hardcoded-env-values: $bad new hardcoded value(s). Read it from config (scripts/lib/env-value.sh) or discover it; if it is an intentional identity, add \`env-literal-ok: <reason>\` on the line." >&2
+exit 1

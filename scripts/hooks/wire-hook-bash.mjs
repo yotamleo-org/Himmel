@@ -129,9 +129,12 @@ const LEGACY_WIRED_RE = new RegExp(
 const PHASE_DIR = join(HERE, '..', 'himmel', 'phase');
 const FIRST_PHASE_RE = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w.-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
 const PHASE_WRAPPER = "command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\"";
-const PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; 127) echo "himmel: this call is refused. If the line above says that no bash was found, install it outside the project, in your own terminal; otherwise the lines above name the command that was not found" >&2 ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal (this drops your own changes to it): git checkout HEAD -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const EARLIER_PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const PHASE_RE = new RegExp(`^${PHASE_WRAPPER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\w+) ([\\w.-]+) ([1-9][0-9]*) '([\\s\\S]*)'$`);
 const PHASE_FORMS = [
-  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: PHASE_END, re: new RegExp(`^${PHASE_WRAPPER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\w+) ([\\w.-]+) ([1-9][0-9]*) '([\\s\\S]*)'$`) },
+  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: PHASE_END, re: PHASE_RE },
+  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: EARLIER_PHASE_END, re: PHASE_RE },
   { head: '', end: ' || exit 2', re: FIRST_PHASE_RE },
 ];
 
@@ -144,12 +147,14 @@ function phaseLines(file) {
   }
 }
 
-const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
+const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout HEAD -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
+const EARLIER_MISSING = MISSING_WRAPPER.replace('checkout HEAD', 'checkout');
 
 export function readPhaseEntry(command) {
   if (typeof command !== 'string') return null;
-  const refused = command.startsWith(MISSING_WRAPPER);
-  const rest = refused ? command.slice(MISSING_WRAPPER.length) : command;
+  const opening = [MISSING_WRAPPER, EARLIER_MISSING].find((b) => command.startsWith(b));
+  const refused = opening !== undefined;
+  const rest = command.slice(opening?.length ?? 0);
   let m = null;
   let refusing = false;
   for (const form of PHASE_FORMS) {
@@ -173,8 +178,8 @@ export function readPhaseEntry(command) {
   const wired = today.match(WIRED_RE);
   const checks = phaseLines(`${key}.checks`).join();
   if (!wired || !checks || launcherSuffixScripts(wired[1].slice(1))?.scripts.join() !== checks) return null;
-  const share = name === 'record-subagent-state' ? 1 : Math.max(1, Math.min(5, Math.floor(Number(limit) / 3)));
-  return { event, name, limit: Number(limit), declared: single ? Number(limit) + share + 2 : Number(limit), today };
+  const share = name === 'record-subagent-state' ? 1 : Math.max(1, Math.min(single ? 5 : 10, Math.floor(Number(limit) / 3)));
+  return { event, name, limit: Number(limit), declared: before ? Number(limit) + share + 2 : Number(limit), today };
 }
 
 export function classifyCommand(command) {
@@ -386,8 +391,9 @@ function assertDeclaredCeilings(entries) {
   for (const { path: where, hook, classified } of entries) {
     const declared = classified.declaredS;
     if (!declared) continue;
-    if (declared < 61 || declared > 600 || hook.timeout !== declared) {
-      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${hook.timeout}, from 61 to 600`);
+    const limit = classified.phase ? classified.phase.limit : hook.timeout;
+    if (declared < 61 || declared > 600 || limit !== declared) {
+      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${limit}, from 61 to 600`);
     }
   }
 }

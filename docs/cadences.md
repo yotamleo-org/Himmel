@@ -42,6 +42,9 @@ choose a time that avoids other long jobs and set it with
 `bash scripts/luna/qmd-cadence.sh arm --time HH:MM`.
 `/himmel-doctor` warns when the local server is running,
 the index is over two days old and no refresh is scheduled.
+It also warns when a collection lost more than half of its documents. If you
+removed them on purpose, run
+`bash scripts/luna/qmd-reindex.sh --accept-sizes` and the warning ends.
 
 ## When a cadence fails
 
@@ -52,6 +55,7 @@ hashes do not make a new cause, and the same cause is told at most once a day.
 - **Telegram** gets what only you can solve or what can lose data: the notes vault cannot be committed, a security finding, a sign-in, a changed settings file, a refused account key, a disk or memory that runs full, a failed backup, a state database that is broken.
 - **The chief's inbox** gets one line for every other new cause. It is the file or link `~/.himmel/state/chief-inbox.tsv`; without it Telegram gets these too.
   An alert that gives no cause goes there too, whatever it is about.
+- Each check of the doctor is one row, with the number of its findings and the first three. It ends when the next run finds nothing for that check. A new failure in a check that is open already is told too.
 - A warning of the doctor stands on the page only, and so does a job of the notes search while that is switched off on purpose.
 - For the author of a job: `findings <worker> <doctor-output>` hands over all findings of a run at once and ends those that are gone; it exits 3 where no rows are kept, and then nothing was told. `noted <worker> <reason> <log>` keeps the row of an alert the job has told itself. `CADENCE_ALERT_EACH=1` tells every new reason, for a dated report. A job with its own `CADENCE_ALERT_FILE` keeps no rows.
 - `node scripts/state/himmel-state.mjs alert close <id> "<why>"` ends the row of a job you have removed.
@@ -110,7 +114,7 @@ under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.
 `state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
-(`hold-auto-release.sh`), looks for new red runs of main (`red-main.sh look`) and
+(`hold-auto-release.sh`), looks for new red runs of main and new issues (`red-main.sh look`) and
 runs the Codex reset alert, with no Claude session and no chief tick. A pull request
 merged since the last run is recorded, and the ticket in its title goes to Done with one
 line naming it. It stays open when the text has a line `completes-ticket: no` or
