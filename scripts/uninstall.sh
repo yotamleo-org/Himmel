@@ -1045,7 +1045,8 @@ remove_git_exclude() {
 remove_review_settings() {
   local key f rc
   command -v git >/dev/null 2>&1 || return 0
-  f="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path config 2>/dev/null)" || return 0
+  [ -e "$HOOKS_REPO_ROOT/.git" ] || return 0
+  f="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path config)" || return 1
   case "$f" in /*) ;; *) f="$HOOKS_REPO_ROOT/$f" ;; esac
   for key in himmel.codeReview himmel.codeReviewJudge himmel.coderabbit himmel.coderabbitRequired; do
     rc=0
