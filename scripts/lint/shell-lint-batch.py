@@ -173,7 +173,7 @@ def dependents(root, changed):
     if names.returncode not in (0, 1):
         raise RuntimeError(f"git grep exited {names.returncode}")
     origins = [Path(root) / os.fsdecode(name) for name in names.stdout.split(b"\0") if name]
-    origins = [path for path in origins if path.is_file() and is_shell(path)]
+    origins = [path for path in origins if path.is_file() and (not path.suffix or is_shell(path))]
     readers = collections.defaultdict(set)
     for origin, sources in source_graph(list(dict.fromkeys([*seeds, *origins])), root).items():
         for source in sources:
@@ -184,7 +184,7 @@ def dependents(root, changed):
         new = readers[queue.pop()] - found
         found |= new
         queue.extend(new)
-    return sorted(found - set(seeds))
+    return sorted(path for path in found - set(seeds) if is_shell(path))
 
 
 def parse_file(path):

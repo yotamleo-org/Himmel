@@ -1858,7 +1858,7 @@ if [ "$HAVE_SHELLCHECK" = 1 ]; then
     SRC="$TMP_ROOT/sources"
     mkdir -p "$SRC/lib"
     sources_commit() { (cd "$SRC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm "$1") || exit 2; }
-    sources_lint() { SRC_OUT="$(cd "$SRC" && bash "$LINT" --changed HEAD~1..HEAD "$@" 2>&1)"; SRC_RC=$?; }
+    sources_lint() { SRC_OUT="$(cd "$SRC" && bash "$LINT" --changed HEAD^1..HEAD "$@" 2>&1)"; SRC_RC=$?; }
     git init -q "$SRC" || exit 2
     printf 'disable=SC1091\n' > "$SRC/.shellcheckrc"
     cat > "$SRC/quiet.subshell" <<'EOF'
@@ -1946,12 +1946,15 @@ EOF
 quiet "$0"
 echo "$LC_ALL"
 EOF
+    sed 1d "$SRC/lib/middle.sh" | sed 's/quiet[.]sh/quiet/' > "$SRC/lib/bridge"
+    sed 's/quiet$/bridge/' "$SRC/plain.sh" > "$SRC/bridged.sh"
     sed 1d "$SRC/quiet.plain" > "$SRC/lib/quiet"
     sources_commit "library without a shebang"
     sed 1d "$SRC/quiet.subshell" > "$SRC/lib/quiet"
     sources_commit "library without a shebang, with the subshell"
     sources_lint --with-sources
     assert_contains "21z a library without .sh and shebang counts too" "/plain.sh:" "$SRC_OUT"
+    assert_contains "21z a library between the two without .sh and shebang counts too" "/bridged.sh:" "$SRC_OUT"
 fi
 OUT21X="$(bash "$LINT" --with-sources "$CLEAN" 2>&1)"; EC21X=$?
 if [ "$EC21X" -eq 2 ]; then pass "21x --with-sources without a range exits 2"; else fail "21x expected exit 2, got $EC21X" "$OUT21X"; fi
