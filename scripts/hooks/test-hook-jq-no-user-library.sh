@@ -480,19 +480,33 @@ function wrapperLine(lines) {
   return lines.findIndex((l) => l === OWN_WRAPPER || /^if ! \{ \[ -r "[^"]*lib\/hook-jq\.sh" \] && \. /.test(l)) + 1;
 }
 
-function inFunction(lines, n) {
+function functionAt(lines, n) {
   for (let i = n - 1; i >= 0; i--) {
-    if (/^[})]/.test(lines[i])) return false;
-    if (/^\w+\(\) *[{(]/.test(lines[i])) return true;
+    if (/^[})]/.test(lines[i])) return '';
+    const m = /^(\w+)\(\) *[{(]/.exec(lines[i]);
+    if (m) return m[1];
   }
-  return false;
+  return '';
+}
+
+function inFunction(lines, n) { return functionAt(lines, n) !== ''; }
+
+function runsOnLoad(lines, n) {
+  const body = lines.map((l, i) => [functionAt(lines, i + 1), /^\s*#/.test(l) ? '' : l.replace(/^\w+\(\)/, '')]);
+  const live = new Set(['']);
+  for (const name of live) {
+    for (const f of new Set(body.map((b) => b[0]))) {
+      if (f && !live.has(f) && body.some((b) => b[0] === name && new RegExp('(^|[\\s;&|({!])' + f + '($|[\\s;&|)])').test(b[1]))) live.add(f);
+    }
+  }
+  return live.has(functionAt(lines, n));
 }
 
 function bareCalls(top) {
   const own = rd(top).split('\n');
   const covered = wrapperLine(own);
   const out = [];
-  const before = own.slice(0, Math.max(covered - 1, 0)).filter((l) => /(^|[;&|{(]|then|else)\s*(\.|source)\s/.test(l)).join('\n');
+  const before = own.slice(0, Math.max(covered - 1, 0)).filter((l) => !/^\s*#/.test(l)).join('\n');
   for (const lib of covered ? sourcedClosureFn()(path.join(ROOT, top), ROOT).libs : []) {
     const first = path.relative(ROOT, lib);
     if (!before.includes(path.basename(lib)) || WRAPPERS.includes(first)) continue;
@@ -500,7 +514,7 @@ function bareCalls(top) {
       const lines = rd(rel).split('\n');
       const at = wrapperLine(lines);
       for (const h of l2Lines(rel)) {
-        if (h.shape !== 'bare' || (at && h.n > at) || inFunction(lines, h.n)) continue;
+        if (h.shape !== 'bare' || (at && h.n > at) || !runsOnLoad(lines, h.n)) continue;
         out.push(top + ': ' + rel + ':' + h.n + ' runs before the wrapper: ' + h.text);
       }
     }
@@ -539,7 +553,7 @@ function resolveTarget(tailRaw, callerRel) {
   return hits.length === 1 ? hits[0] : null;
 }
 
-const LAUNCH = /(?:^|[^\w./$])(?:(?:detach_run|detach_queued\s+\S+(?:\s+--cleanup\s+\S+)?)\s+)?(bash|sh|exec)\s+((?:-\w+\s+)*)("[^"]*"|'[^']*'|[^\s;|&)]+)/g;
+const LAUNCH = /(?:^|[^\w./$])(?:(?:detach_run|detach_queued\s+\S+(?:\s+--cleanup\s+\S+)?)\s+)?(bash|sh|exec(?!\s+(?:bash|sh)\s))\s+((?:-\w+\s+)*)("[^"]*"|'[^']*'|[^\s;|&)]+)/g;
 
 function childHits(callerRel, scopeSet, every) {
   const hits = [];
@@ -1680,7 +1694,8 @@ lc_rows() {
         FXR=$T/lintfx-bare
         fx scripts/hooks/a.sh <<'FX'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$HERE/../lib/early.sh"
+LIB="$HERE/../lib/early.sh"
+. "$LIB"
 if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 bash "$HERE/../tools/mid.sh"
 FX
@@ -1689,10 +1704,14 @@ X=$(jq -n 1)
 later() {
   jq -n 2
 }
+now() {
+  jq -n 5
+}
+now
 FX
         fx scripts/tools/mid.sh <<'FX'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-bash "$HERE/deep.sh"
+exec bash "$HERE/deep.sh"
 echo "bash scripts/tools/named.sh"
 FX
         fx scripts/tools/deep.sh <<'FX'
@@ -1711,7 +1730,7 @@ FX
         : > "$T/no-children.tsv"
         out=$(lint_at "$FXR" bare "$T/no-children.tsv" | cut -d: -f1-3)
         FXR=$T/lintfx
-        if [ "$out" = "$(printf '%s\n' 'scripts/hooks/a.sh: scripts/lib/early.sh:1 runs before the wrapper' 'scripts/tools/deep.sh: scripts/lib/plain.sh:2')" ]; then ok "Lc:bare the scan finds a library that runs jq before the wrapper and a script started two steps away"; else bad Lc:bare "$out"; fi
+        if [ "$out" = "$(printf '%s\n' 'scripts/hooks/a.sh: scripts/lib/early.sh:1 runs before the wrapper' 'scripts/hooks/a.sh: scripts/lib/early.sh:6 runs before the wrapper' 'scripts/tools/deep.sh: scripts/lib/plain.sh:2')" ]; then ok "Lc:bare the scan finds a library that runs jq before the wrapper and a script started two steps away"; else bad Lc:bare "$out"; fi
     fi
     if want Lc:mjs-spawn; then
         out=$(lint_at "$FXR" l2js scripts/hooks/mjs-spawn.mjs)
