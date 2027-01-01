@@ -1508,11 +1508,11 @@ case_left_out_no_start() {
         check "left-out-no-start: $reason: Boat is asked once" asked 0 1
     done
     local no rest empty="admission refused: wallet-empty" watcher="boat-pool: the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool prepublish-google"
-    printf '0 125 %s\\n%s\n' "$empty" "$watcher" >"$STUB/boat.does"
+    printf '0 125 %s\\n%s\n' "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-no-start: the line on the watcher does not hide Boat's reason" nothing 75 "no result from a test machine (boat: $empty)"
     while IFS='|' read -r no rest; do
-        printf '0 125 starting instabox\\nboat-pool: instabox refused: %s\\nboat-pool: %s\\n%s\n' "$no" "$empty" "$watcher" >"$STUB/boat.does"
+        printf '0 125 starting instabox\\nboat-pool: instabox refused: %s\\nboat-pool: %s\\n%s\n' "$no" "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
         ask boat
         check "left-out-no-start: each service with its own reason: $no" nothing 75 "no result from a test machine (boat: $empty; instabox: $no$rest)"
     done <<'ROWS'
@@ -1532,7 +1532,7 @@ ROWS
     ask boat
     check "left-out-no-start: 60 hours left, with InstaBox in the list: it runs there" ran_at boat
     check "left-out-no-start: 60 hours left, with InstaBox in the list: Boat is left out" grep -q -- ' --no-boat ' "$STUB/boat.calls"
-    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: barred ticket' >"$STUB/boat.does"
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: barred ticket' >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-no-start: 60 hours left and InstaBox refuses: both reasons" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60; instabox: barred ticket; use the Mac)"
     rm "$STUB/boat.does"
