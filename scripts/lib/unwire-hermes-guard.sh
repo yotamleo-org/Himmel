@@ -11,7 +11,8 @@ Ours, as the former installer wrote it:
   - the entry in config.yaml and profiles/*/config.yaml that runs this home's own
     agent-hooks/parity_guard.py before each tool call, and the entry with both
     session-end hooks of one Himmel checkout in the himmel_agent profile, each
-    while every value in it is the one the installer wrote
+    while every value in it is the one the installer wrote (the path to Python or
+    Node differs from machine to machine, so any is taken)
   - agent-hooks/parity_guard.py, while it is byte for byte a version Himmel shipped
   - profiles/himmel_agent/SOUL.md, while it is byte for byte a text Himmel shipped
 
@@ -106,12 +107,13 @@ without_our_hooks() {
       }
       cmd = plain(val["command"])
       n = split(cmd, part, "\"")
-      if (n < 5 || part[1] != "" || part[2] == "" || part[n] != "") return 0
+      if (n < 5 || part[1] != "" || part[n] != "") return 0
       if (name == "pre_tool_call")
-        return n == 5 && part[3] == " " && part[4] == ENVIRON["GUARD"] && val["timeout"] == "10" \
+        return n == 5 && part[2] ~ /(^|[\/\\])python[0-9.]*(\.exe)?$/ && part[3] == " " && part[4] == ENVIRON["GUARD"] && val["timeout"] == "10" \
           && (!("fail_closed" in val) || val["fail_closed"] == "true") \
           && (bare(val["matcher"]) == ".*" || bare(val["matcher"]) == "write_file|patch|read_file|search_files|terminal|delete_file|remove_file|move_file|rename_file|mcp__.*")
       if (name != "on_session_finalize" || ENVIRON["AGENT"] != 1 || val["timeout"] != "20" || ("matcher" in val) || ("fail_closed" in val)) return 0
+      if (part[2] !~ /(^|[\/\\])node(\.exe)?$/) return 0
       hooks = part[4]
       if (!sub(/\/scripts\/hooks\/run-hook-with-bash\.js$/, "/scripts/hooks/", hooks)) return 0
       return cmd == "\"" part[2] "\" \"" part[4] "\" --chain --lifecycle \"" hooks "refresh-where-are-we-on-end.sh\" \"" hooks "telegram-session-end.sh\""
@@ -153,12 +155,14 @@ without_our_hooks() {
       }
       for (e in gone) if (gone[e] == entries[e]) { drop[e] = 1; lost++; h = block[e] }
       if (lost && lost == kids) drop[h] = 1
-      for (i = 1; i <= NR; i++) if (odd || !(i in drop)) print line[i]
+      if (odd) exit 9
+      for (i = 1; i <= NR; i++) if (!(i in drop)) { print line[i]; kept++ }
+      if (kept == NR) exit 9
     }' "$1"
 }
 
 unwire_hermes_guard() {
-  local home="${1%/}" dry="${2:-0}" cfg tmp left rc=0 named=0 did=0 guard soul linked agent
+  local home="${1%/}" dry="${2:-0}" cfg tmp left rc=0 named=0 did=0 guard soul linked agent out
   [ -d "$home" ] || return 0
   guard="$home/$GUARD_REL"
   if [ -L "$home" ]; then
@@ -171,20 +175,25 @@ unwire_hermes_guard() {
     [ "$cfg" != "$home/profiles/himmel_agent/config.yaml" ] || agent=1
     if [ -L "$cfg" ] || { [ "$cfg" != "$home/config.yaml" ] && { [ -L "$home/profiles" ] || [ -L "${cfg%/*}" ]; }; }; then linked=1; fi
     if [ "$linked" = 0 ] && grep -qF -e parity_guard.py -e /refresh-where-are-we-on-end.sh "$cfg"; then
-      if ! tmp="$(mktemp "$cfg.himmel.XXXXXX")" || ! cp -p "$cfg" "$tmp" || ! without_our_hooks "$cfg" "$guard" "$agent" > "$tmp"; then
+      out=0
+      if tmp="$(mktemp "$cfg.himmel.XXXXXX")" && cp -p "$cfg" "$tmp"; then
+        without_our_hooks "$cfg" "$guard" "$agent" > "$tmp" || out=$?
+        [ "$out" -ne 9 ] || { rm -f -- "$tmp"; tmp=""; }
+      else
+        out=1
+      fi
+      if [ "$out" -ne 0 ] && [ "$out" -ne 9 ]; then
         echo "  ERROR: could not work on $cfg" >&2
         [ -z "$tmp" ] || rm -f -- "$tmp"
         rc=1
         named=1
         continue
       fi
-      left="$tmp"
+      left="${tmp:-$cfg}"
     fi
     ! grep -qF parity_guard.py "$left" || named=1
     [ -n "$tmp" ] || continue
-    if cmp -s "$cfg" "$tmp"; then
-      rm -f -- "$tmp"
-    elif [ "$dry" = 1 ]; then
+    if [ "$dry" = 1 ]; then
       rm -f -- "$tmp"
       echo "DRY: would remove himmel's hook entries from $cfg"
     elif mv -- "$tmp" "$cfg"; then

@@ -4,6 +4,7 @@
 # selector: names adopt.sh uninstall.sh himmel-doctor.sh bin.js unwire-hermes-guard.sh
 # shellcheck disable=SC2034,SC2154
 set -u
+MACHINE_PATH="$PATH"
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
@@ -140,7 +141,7 @@ keeps() {
 our_block="hooks:
   pre_tool_call:
   - matcher: .*
-    command: '\"/py\" \"@G@\"'
+    command: '\"/usr/bin/python3\" \"@G@\"'
     timeout: 10
     fail_closed: true"
 edit_guard() { printf '# mine\n' >> "$1/agent-hooks/parity_guard.py"; }
@@ -159,6 +160,7 @@ if cmp -s "$X/elsewhere/config.yaml" "$X/case.was"; then row ok "a config behind
 else row bad "a config behind a linked folder changed"; fi
 keeps "an entry whose matcher the user anchored" "${our_block/matcher: /matcher: &shared }" "" "$named"
 keeps "an entry with another timeout" "${our_block/timeout: 10/timeout: 60}" "" "$named"
+keeps "an entry with another program" "${our_block/python3/my-wrapper}" "" "$named"
 keeps "an entry under another event" "${our_block/pre_tool_call/post_tool_call}" "" "$named"
 
 ends() {
@@ -188,13 +190,19 @@ rm -f -- "$X/case"
 
 HERMES_RUNS=0 keeps "a guard while Hermes runs" "$our_block" true 'Restart Hermes'
 HERMES_RUNS=3 keeps "a guard when the search for Hermes fails" "$our_block" true 'Restart Hermes'
-unwire() { bash "$R/scripts/lib/unwire-hermes-guard.sh" "$@"; }
-if command -v pgrep >/dev/null 2>&1; then
+h="$X/noeol"
+mkdir -p "$h"
+printf 'hooks:\n  pre_tool_call:\n  - command: cp parity_guard.py /backup' > "$h/config.yaml"
+cp "$h/config.yaml" "$X/case.was"
+if [ -z "$(unwire "$h" 2>&1)" ] && cmp -s "$h/config.yaml" "$X/case.was"; then row ok "a config without a last line end and without our entry: nothing said, nothing changed"
+else row bad "a config without a last line end was rewritten or named"; fi
+unwire() { env PATH="$MACHINE_PATH" bash "$R/scripts/lib/unwire-hermes-guard.sh" "$@"; }
+if real_pgrep="$(PATH="$MACHINE_PATH" command -v pgrep)"; then
     bash -c 'exec -a /x/hermes-agent/venv/bin/python sleep 60' &
     sleep 1
     keeps "a guard while a real process of Hermes is there" "$our_block" true 'Restart Hermes'
     kill "$!"; wait "$!" 2>/dev/null
-    if ! pgrep -u "$(id -u)" -f 'hermes_cli|/hermes-agent/' >/dev/null; then
+    if ! "$real_pgrep" -u "$(id -u)" -f 'hermes_cli|/hermes-agent/' >/dev/null; then
         mkdir -p "$X/hermes/agent-hooks"
         cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$X/hermes/agent-hooks/parity_guard.py"
         unwire "$X/hermes/" > /dev/null 2>&1
