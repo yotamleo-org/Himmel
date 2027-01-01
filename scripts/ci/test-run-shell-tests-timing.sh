@@ -32,15 +32,15 @@ cat > "$sb16b/endless/test-endless.sh" <<'SHEOF'
 #!/usr/bin/env bash
 while [ "$SECONDS" -lt 40 ]; do echo row; sleep 1; done
 SHEOF
-run16b() { SUITE_TIMEOUT=$2 SUITE_RUN_BUDGET=$3 HOME_CANARY_TIMEOUT='' env -u SUITE_TIER_MODE bash "$RUNNER" "$sb16b/$1" > "$sb16b/$1.out" 2>&1; echo "$?" > "$sb16b/$1.rc"; }
-while read -r name16b cap16b budget16b; do
-  SUITE_LOCK=0 run16b "$name16b" "$cap16b" "$budget16b" </dev/null
+run16b() { SUITE_TIMEOUT=$2 SUITE_RUN_BUDGET=$3 HOME_CANARY_TIMEOUT=$4 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb16b/$1" > "$sb16b/$1.out" 2>&1; echo "$?" > "$sb16b/$1.rc"; }
+while read -r name16b cap16b budget16b outer16b; do
+  SUITE_LOCK=0 run16b "$name16b" "$cap16b" "$budget16b" "$outer16b" </dev/null
 done <<'ROWS'
 slow 4 60
 hung 4 7
 spin 4 7
 think 6 60
-endless 4 10
+endless 4 10 60
 ROWS
 see16b() {
   if [ "$(cat "$sb16b/$2.rc")" = "$3" ] && grepq "$(cat "$sb16b/$2.out")" -E "$4"; then pass "16b: $1"; else fail "16b: $1 (want rc $3 and $4): $(cat "$sb16b/$2.out")"; fi
@@ -53,6 +53,7 @@ see16b 'and it still counts as timed out' hung 1 'TIMED OUT: 1'
 see16b 'a suite that computes without a line is stopped at its cap' spin 1 'test-spin\.sh after [456]s .*no sign of progress, stopping it'
 see16b 'a suite that computes shortly after a line goes on' think 0 '\[PASS\].*test-think\.sh'
 see16b 'a suite that writes without end is stopped by the run budget' endless 1 'test-endless\.sh after 1[01]s .*the run has no time left, stopping it'
+see16b 'and is not run again though the outer deadline is later' endless 1 '\[NO-RETRY\] [^ ]*test-endless\.sh was still working'
 rm -rf "$sb16b"
 fi
 

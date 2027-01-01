@@ -471,7 +471,8 @@ Bounds are the backstop for everything the seam does not cover:
   measured slow suites) and `SUITE_RUN_BUDGET` (default 7200s) in
   `scripts/ci/run-shell-tests.sh` already cap each suite and the whole run; an
   expired suite is reported `rc=124` and counted under `TIMED OUT`. At its cap,
-  and every 30 seconds after it, a suite is looked at: it goes on while its log
+  and every 30 seconds after it (half the cap, if that is shorter), a suite is
+  looked at: it goes on while its log
   grew since the last look, or while the processor time of its processes changed
   and its last line is less than one cap old. Otherwise a `[LOOK]` line says
   what was seen (log, processor time, processes) before it is stopped. Past its

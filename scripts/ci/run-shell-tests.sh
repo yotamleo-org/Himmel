@@ -399,6 +399,7 @@ _suite_watch() {
         why='no sign of progress'
       elif [ "$at" -ge "$limit" ]; then
         why='the run has no time left'
+        : > "$rcfile.spent"
       fi
       if [ -n "$why" ]; then
         [ ! -s "$rcfile" ] || return 1
@@ -3144,7 +3145,9 @@ _suite_attempts() {
   fi
   wait "$watch_pid" 2>/dev/null
   watch_pid=''
-  rm -f "$rcfile"
+  run_spent=0
+  [ ! -e "$rcfile.spent" ] || run_spent=1
+  rm -f "$rcfile" "$rcfile.spent"
   _survivors=""
   [ "$capped" -eq 1 ] || [ ! -s "$survfile" ] || _survivors=$(cat "$survfile")
   rm -f "$survfile"
@@ -3217,6 +3220,10 @@ WITNESSMSGS
     break
   fi
   if [ "$rc" -ne 0 ] && [ "$live_fail" -eq 0 ] && [ "$_attempt" -eq 1 ] && ! _suite_no_retry "$suite"; then
+    if [ "$capped" -eq 1 ] && [ "$run_spent" -eq 1 ]; then
+      printf '[NO-RETRY] %s was still working when the run'\''s %ss budget was used up; it is not run again\n' "$suite" "$watch_budget"
+      break
+    fi
     if [ "$capped" -eq 1 ] && [ $(( SECONDS - run_start + suite_timeout )) -ge "$retry_budget" ]; then
       printf '[NO-RETRY] %s exceeded its %ss cap; a rerun cannot finish inside the run'\''s %ss budget (%ss left)\n' \
         "$suite" "$suite_timeout" "$retry_budget" "$(( retry_budget - (SECONDS - run_start) ))"
