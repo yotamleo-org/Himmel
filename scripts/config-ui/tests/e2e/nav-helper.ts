@@ -18,6 +18,7 @@ export async function openArea(page: Page, area: string) {
 
 export async function openPage(page: Page, id: string) {
   const area = await link(page, id).getAttribute("data-area");
+  if (area && await page.locator(`#pages a[data-area="${area}"]`).count() === 1) return openArea(page, area);
   if (area && await page.locator(`#pages [data-open-area="${area}"]`).getAttribute("aria-current") !== "true") await openArea(page, area);
   await link(page, id).click();
 }
@@ -35,7 +36,7 @@ export async function eachAreaShowsOnlyItsLinks(page: Page) {
     await expect(async () => {
       const mine = (await pagesByArea(page))[area];
       expect(mine.length, `${area} holds a page`).toBeGreaterThan(0);
-      expect(await page.locator("#pages a[data-area]:visible").evaluateAll((as) => as.map((a) => a.getAttribute("data-page")))).toEqual(mine);
+      expect(await page.locator("#pages a[data-area]:visible").evaluateAll((as) => as.map((a) => a.getAttribute("data-page")))).toEqual(mine.length > 1 ? mine : []);
     }).toPass({ timeout: 10_000 });
   }
 }

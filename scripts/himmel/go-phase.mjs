@@ -9,7 +9,10 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BEFORE_CALL, declaredSeconds, shareSeconds } from './phase-share.mjs';
 import { effective, loadRegistry, REGISTRY } from './registry-effective.mjs';
+
+export { declaredSeconds };
 
 const DIR = String.raw`\$CLAUDE_PROJECT_DIR/scripts`;
 const RUNNER = String.raw`"${DIR}/hooks/run-hook-with-bash\.js"`;
@@ -28,7 +31,6 @@ const EARLIER_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "h
 export const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout HEAD -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
 const EARLIER_MISSING = MISSING_WRAPPER.replace('checkout HEAD', 'checkout');
 
-const BEFORE_CALL = new Set(['PreToolUse', 'PermissionRequest']);
 const CHAIN_NAMES = new Set(Object.values(CHAINS));
 const APPROVAL_CHECK = 'approval-grant-check.sh';
 
@@ -36,16 +38,6 @@ const isSingleBeforeCall = (event, name) => BEFORE_CALL.has(event) && !CHAIN_NAM
 
 export function entryKey(event, name) {
   return isSingleBeforeCall(event, name) ? `${event}.${name}` : name;
-}
-
-export function shareSeconds(event, name, limit) {
-  if (name === 'record-subagent-state') return 1;
-  const third = Math.floor(limit / 3);
-  return isSingleBeforeCall(event, name) ? Math.max(1, Math.min(5, third)) : Math.min(10, Math.max(2, third));
-}
-
-export function declaredSeconds(event, name, limit) {
-  return BEFORE_CALL.has(event) ? limit + shareSeconds(event, name, limit) + 2 : limit;
 }
 
 export function unwrap(text) {

@@ -88,18 +88,72 @@ _wire_statusline_purge_hud_cache() {
     shopt -u failglob dotglob 2>/dev/null || true
     shopt -s nullglob 2>/dev/null || true
     dropped=0
-    for entry in "$hud_dir"/*; do
+    for entry in "$hud_dir"/* "$hud_dir"/data/*; do
       [ -e "$entry" ] || continue
-      case "${entry##*/}" in
-        config.json|daily-cost.json|.*) continue ;;
+      case "${entry#"$hud_dir"/}" in
+        config.json|config.undo.json|daily-cost.json|data/daily-cost.json|.*) continue ;;
+        data) if [ -d "$entry" ] && [ ! -L "$entry" ]; then continue; fi ;;
       esac
       rm -rf "$entry" || exit 1
-      [ -z "$list" ] || printf '%s\n' "${entry##*/}" >> "$list"
+      [ -z "$list" ] || printf '%s\n' "${entry#"$hud_dir"/}" >> "$list"
       dropped=1
     done
     [ "$dropped" -eq 1 ] && echo "  dropped stale hud cache state → $hud_dir"
     exit 0
   )
+}
+
+_WIRE_HUD_OURS='^(HIMMEL_[A-Z0-9_]*=[^ ]+ )?bash "[^"]*/scripts/statusline/hud-custom-lines[.]sh"$'
+
+_WIRE_HUD_MAX_BYTES=65536
+
+_wire_statusline_hud_too_large() { [ "$(printf '%s\n' "$1" | wc -c)" -gt "$_WIRE_HUD_MAX_BYTES" ]; }
+
+_wire_statusline_read_hud() {
+  local content rc=0
+  [ ! -L "$1" ] || return 1
+  [ -f "$1" ] || { echo '{}'; return 0; }
+  content="$(sh "$(dirname "${BASH_SOURCE[0]}")/run-node.sh" -e '
+    const fs = require("fs");
+    const [path, max] = process.argv.slice(1);
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    try {
+      const fd = fs.openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      const info = fs.fstatSync(fd);
+      const bytes = info.isFile() && info.size <= max ? fs.readFileSync(fd) : "";
+      const value = JSON.parse(bytes.toString("utf8"));
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("not settings");
+      fs.writeFileSync(1, bytes);
+    } catch {
+      process.exitCode = 3;
+    }
+  ' "$1" "$_WIRE_HUD_MAX_BYTES" </dev/null)" || rc=$?
+  case "$rc" in 0) printf '%s' "$content" ;; 3) return 1 ;; *) return 2 ;; esac
+}
+
+_wire_statusline_hud_jq() {
+  local program="$1"; shift
+  jq -n --arg ours "$_WIRE_HUD_OURS" "$@" '
+    def is_ours: (.display | type) == "object" and (.display.customLineCommand | type == "string" and test($ours));
+    def renew($template): if is_ours then .display.customLineCommand = $template.display.customLineCommand else . end;
+    def without($o): with_entries(.key as $k
+      | if ($o | has($k) | not) then .
+        elif ([.value, $o[$k]] | all(type == "object")) then .value |= without($o[$k])
+        else empty end);
+    '"$program"
+}
+
+_wire_statusline_hud_all_himmels() {
+  # shellcheck disable=SC2016
+  [ "$(_wire_statusline_hud_jq '($legacy | is_ours) and $template * ($legacy | renew($template)) == $template' \
+    --argjson template "$1" --argjson legacy "$2")" = true ]
+}
+
+_wire_statusline_merge_hud() {
+  # shellcheck disable=SC2016
+  _wire_statusline_hud_jq '($legacy | if is_ours then del(.display.customLineCommand) else . end) as $lower
+    | ($template | without($lower)) * $own | renew($template) | select(. != $own)' \
+    --argjson template "$1" --argjson own "$2" --argjson legacy "$3"
 }
 
 wire_statusline() {
@@ -114,9 +168,6 @@ wire_statusline() {
   local hud_old_cfg="$hud_dir/config.json"
   local hud_cfg_path; hud_cfg_path="$(claude_config_dir)/claude-hud.json"
   local prev_hud_cfg=""
-  if [ -f "$hud_cfg_path" ]; then prev_hud_cfg="$(cat "$hud_cfg_path")"
-  elif [ -f "$hud_old_cfg" ]; then prev_hud_cfg="$(cat "$hud_old_cfg")"
-  fi
 
   settings_link_refused "$settings" && return 1
   local settings_dir; settings_dir="$(dirname "$settings")"
@@ -139,12 +190,38 @@ wire_statusline() {
   local prev_cmd; prev_cmd="$(printf '%s' "$base" | jq -r '.statusLine.command? // ""')"
 
   local hud_src="${himmel_fwd}/marketplace/plugins/claude-hud/config/himmel-config.json"
-  local hud_cfg=""
+  local hud_cfg="" hud_drop_legacy=0
   local hud_staged=""
   if [ -f "$hud_src" ]; then
     mkdir -p "$(claude_config_dir)"
-    hud_cfg="$(cat "$hud_src")"
-    hud_cfg="${hud_cfg//<himmel-path>/$himmel_fwd}"
+    local hud_template hud_own hud_legacy hud_rc=0
+    hud_template="$(cat "$hud_src")"
+    hud_template="${hud_template//<himmel-path>/$himmel_fwd}"
+    hud_legacy="$(_wire_statusline_read_hud "$hud_old_cfg")" || hud_rc=$?
+    if [ "$hud_rc" = 1 ]; then
+      echo "wire-statusline: warning: $hud_old_cfg cannot be read as settings; it stays as it is" >&2
+      hud_legacy='{}'
+    fi
+    if [ "$hud_rc" != 2 ] && _wire_statusline_hud_all_himmels "$hud_template" "$hud_legacy"; then hud_drop_legacy=1; hud_legacy='{}'; fi
+    if [ "$hud_rc" = 2 ]; then
+      echo "wire-statusline: warning: Node did not start, so $hud_old_cfg could not be checked; the display settings stay as they are" >&2
+    elif hud_own="$(_wire_statusline_read_hud "$hud_cfg_path")"; then
+      hud_cfg="$(_wire_statusline_merge_hud "$hud_template" "$hud_own" "$hud_legacy")" || {
+        echo "wire-statusline: the display settings could not be merged; nothing was changed" >&2
+        return 1
+      }
+      prev_hud_cfg="$hud_own"
+      [ -n "$hud_cfg" ] || hud_cfg="$hud_own"
+      if _wire_statusline_hud_too_large "$hud_cfg"; then hud_cfg="$(printf '%s' "$hud_cfg" | jq -c .)" || return 1; fi
+      if _wire_statusline_hud_too_large "$hud_cfg"; then
+        echo "wire-statusline: warning: $hud_cfg_path would grow past what the status line reads; the display settings stay as they are" >&2
+        hud_cfg=""
+      fi
+    else
+      echo "wire-statusline: warning: $hud_cfg_path cannot be read as settings; it stays as it is" >&2
+    fi
+  fi
+  if [ -n "$hud_cfg" ]; then
     hud_staged="$(printf '%s\n' "$hud_cfg" | atomic_settings_stage "$hud_cfg_path" replace)" || return 1
   fi
 
@@ -178,9 +255,7 @@ wire_statusline() {
     if [ "$hud_rec" = 1 ]; then _wire_statusline_record_hud "$hud_cfg_path" "$hud_snap" || hud_rec=0; fi
     [ "$hud_rec" = 1 ] || echo "wire-statusline: warning: provenance record failed (the hud config is written; uninstall will keep it)" >&2
     rm -f "$hud_snap"
-    if [ -f "$hud_old_cfg" ] && jq -e '((.display.customLineCommand? // "") | test("^([A-Z][A-Z0-9_]*=[A-Za-z0-9]+ )?bash \"[^\"]*/scripts/statusline/hud-custom-lines[.]sh\"$"))' "$hud_old_cfg" >/dev/null 2>&1; then
-      rm -f "$hud_old_cfg"
-    fi
+    if [ "$hud_drop_legacy" = 1 ]; then rm -f "$hud_old_cfg"; fi
   fi
 
   atomic_settings_commit "$staged" "$settings" || return 1
