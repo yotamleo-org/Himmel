@@ -1,23 +1,5 @@
 name: Lockfile Release Age
 
-# A lockfile entry a PR adds must have been public for 3 days
-# (scripts/ci/check-lockfile-release-age.mjs), unless it is on the security-fix
-# allowlist scripts/ci/release-age-allow.txt. A hijacked release is usually pulled
-# within hours, so CI never reaches a fresh minor or patch release.
-#
-# Runs on EVERY pull_request, Dependabot's included, with no `paths:` filter: a
-# required check behind a path filter never reports on a PR that skips it. A PR
-# that changes no lockfile adds no entry, so the script reads nothing from the
-# network and passes in seconds.
-#
-# Nothing here installs the dependencies it checks: the script only parses
-# lockfiles as text and asks the registry for publish times. The base is the merge
-# commit's first parent (HEAD^1), the base-branch tip this PR is merged onto, so an
-# entry another PR merged meanwhile is not charged to this one.
-#
-# Fail-closed: a publish time that cannot be read (registry unreachable after 3
-# tries) fails the job; re-run it. The script and allowlist under scripts/ci/ are
-# trust paths, so a PR that edits them needs a trust-reviewed console GO.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -28,7 +10,6 @@ permissions:
 
 concurrency:
   group: lockfile-release-age-${{ github.event.pull_request.number || github.ref }}
-  # Never cancel a RUNNING check (a CANCELLED context on a required check).
   cancel-in-progress: false
 
 jobs:
@@ -38,8 +19,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A pull_request run needs the merge commit and its first parent (the base tip);
-          # a dispatch run needs the history back to the merge-base with the default branch.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

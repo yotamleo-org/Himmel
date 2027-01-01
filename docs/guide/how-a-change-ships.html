@@ -177,11 +177,11 @@
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
           <h4 class="gsubh">Reading the result</h4>
           <ol class="chain">
-            <li class="ck" data-k="red" data-src="scripts/check-ci.sh:95"><span class="cq">A check failed? (exit 1)</span><span class="cby">the CI reader</span><span class="oc o-refuse">Back to Build</span><span class="cnext">A red job on your pull request is yours to fix.</span></li>
-            <li class="ck" data-k="threads" data-src="scripts/check-ci.sh:109"><span class="cq">Green, but review threads are open? (exit 3)</span><span class="cby">the CI reader</span><span class="oc o-refuse">Back to review</span><span class="cnext">Answer and resolve the threads.</span></li>
-            <li class="ck" data-k="block" data-src="scripts/check-ci.sh:120"><span class="cq">GitHub will block the merge? (exit 5 or 6)</span><span class="cby">the CI reader</span><span class="oc o-ask">Ask</span><span class="cnext">A branch rule or a conflict: your call.</span></li>
-            <li class="ck" data-k="wait" data-src="scripts/check-ci.sh:102"><span class="cq">Cannot tell yet? (exit 2)</span><span class="cby">the CI reader</span><span class="oc o-ask">Wait</span><span class="cnext">Run the CI reader again, or repair the read.</span></li>
-            <li class="ck end" data-k="green" data-src="scripts/check-ci.sh:90"><span class="cq">Green and resolved (exit 0)</span><span class="cby">the CI reader</span><span class="oc o-allow">Allow</span><span class="cnext">Ready to merge.</span></li>
+            <li class="ck" data-k="red" data-src="scripts/check-ci.sh:6"><span class="cq">A check failed? (exit 1)</span><span class="cby">the CI reader</span><span class="oc o-refuse">Back to Build</span><span class="cnext">A red job on your pull request is yours to fix.</span></li>
+            <li class="ck" data-k="threads" data-src="scripts/check-ci.sh:8"><span class="cq">Green, but review threads are open? (exit 3)</span><span class="cby">the CI reader</span><span class="oc o-refuse">Back to review</span><span class="cnext">Answer and resolve the threads.</span></li>
+            <li class="ck" data-k="block" data-src="scripts/check-ci.sh:10"><span class="cq">GitHub will block the merge? (exit 5 or 6)</span><span class="cby">the CI reader</span><span class="oc o-ask">Ask</span><span class="cnext">A branch rule or a conflict: your call.</span></li>
+            <li class="ck" data-k="wait" data-src="scripts/check-ci.sh:7"><span class="cq">Cannot tell yet? (exit 2)</span><span class="cby">the CI reader</span><span class="oc o-ask">Wait</span><span class="cnext">Run the CI reader again, or repair the read.</span></li>
+            <li class="ck end" data-k="green" data-src="scripts/check-ci.sh:5"><span class="cq">Green and resolved (exit 0)</span><span class="cby">the CI reader</span><span class="oc o-allow">Allow</span><span class="cnext">Ready to merge.</span></li>
           </ol>
           <p class="try" hidden><span class="try-l">What if</span> <button type="button" data-hit="red">a test fails</button><button type="button" data-hit="green">everything is green</button></p>
         </div>
@@ -234,7 +234,7 @@
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
           <h4 class="gsubh">Before READY</h4>
           <ol class="chain">
-            <li class="ck" data-k="ci" data-src="scripts/check-ci.sh:95"><span class="cq">CI red, or threads open?</span><span class="cby">the CI reader <span class="reach">in your project</span></span><span class="oc o-refuse">Back to Build</span><span class="cnext">Same exits as Tests &amp; CI.</span></li>
+            <li class="ck" data-k="ci" data-src="scripts/check-ci.sh:6"><span class="cq">CI red, or threads open?</span><span class="cby">the CI reader <span class="reach">in your project</span></span><span class="oc o-refuse">Back to Build</span><span class="cnext">Same exits as Tests &amp; CI.</span></li>
             <li class="ck" data-k="ready" data-src="scripts/handover/chief-kit/ready-check.sh:2984"><span class="cq">Does the chief's ready-check fail? (head, CI, threads, open findings, release note)</span><span class="cby">the readiness check <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-refuse">Refuse</span><span class="cnext">The worker fixes the one line that failed.</span></li>
             <li class="ck" data-k="trust" data-src="scripts/handover/chief-kit/go.sh:596"><span class="cq">Does the change touch a trust path (guards, gates, CI)?</span><span class="cby">the approval writer <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-ask">Ask a judge</span><span class="cnext">A separate judge session rules GO or NO-GO on that exact commit.</span></li>
             <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">The worker reports READY and waits. Waiting for approval is the only wait a worker is allowed.</span></li>
