@@ -4338,6 +4338,44 @@ mkdir -p "$N1TT/repo/scripts/harnesses"
 cp -R "$(dirname "$HOOK")" "$(dirname "$HOOK")/../lib" "$N1TT/repo/scripts/" || { echo "FATAL: cannot copy the hook" >&2; exit 1; }
 assert_rc "N1-56 control: an absolute write into the live harness folder of a second checkout denies" 2 \
     "$(HOOK="$N1TT/repo/scripts/hooks/$(basename "$HOOK")" bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"open('$N1TT/repo/scripts/harnesses/a.json','w').write('x')"$'\n'"EOF" HOME="$T3H")"
+LKH="$SANDBOX/linked-home"
+LKA="$SANDBOX/linked-t3-data"
+LKC="$SANDBOX/linked-config"
+mkdir -p "$T3H/.gemini/config-notes" "$SANDBOX/lk-t3-data/userdata/providers/antigravity/h1" "$SANDBOX/lk-config/sessions" "$T3H/himmel_tmp/t3h/userdata"
+ln -s "$T3H" "$LKH"
+ln -s "$SANDBOX/lk-t3-data" "$LKA"
+ln -s "$SANDBOX/lk-config" "$LKC"
+ln -s "$N1TT/repo" "$SANDBOX/linked-repo"
+printf '{}\n' > "$T3H/himmel_tmp/t3h/userdata/settings.json"
+lk_rows() {
+    local want=$1 name=$2 path=$3
+    shift 3
+    assert_rc "$name: redirect" "$want" "$(bash_rc_of "$WT2" "echo x > $path" "$@")"
+    assert_rc "$name: python" "$want" "$(bash_rc_of "$WT2" "python3 -c \"open('$path','w').write('x')\"" "$@")"
+}
+lk_rows 2 "13470-1 linked home, Antigravity config by the link denies" "$LKH/.gemini/config/hooks.json" HOME="$LKH"
+lk_rows 2 "13470-2 linked home, Antigravity config by the real path denies" "$T3H/.gemini/config/hooks.json" HOME="$LKH"
+lk_rows 2 "13470-3 linked home, Claude user settings by the link denies" "$LKH/.claude/settings.json" HOME="$LKH"
+lk_rows 2 "13470-4 linked home, Claude user settings by the real path denies" "$T3H/.claude/settings.json" HOME="$LKH"
+lk_rows 2 "13470-5 linked home, T3 settings by the link denies" "$LKH/.t3/userdata/settings.json" HOME="$LKH"
+lk_rows 2 "13470-6 linked home, T3 settings by the real path denies" "$T3H/.t3/userdata/settings.json" HOME="$LKH"
+lk_rows 2 "13470-7 linked home, session registry by the link denies" "$LKH/.claude/sessions/a.json" HOME="$LKH"
+lk_rows 2 "13470-8 linked home, session registry by the real path denies" "$T3H/.claude/sessions/a.json" HOME="$LKH"
+lk_rows 2 "13470-9 linked T3CODE_HOME, Antigravity provider folder by the link denies" "$LKA/userdata/providers/antigravity/h1/hooks.json" HOME="$T3H" T3CODE_HOME="$LKA"
+lk_rows 2 "13470-10 linked T3CODE_HOME, Antigravity provider folder by the real path denies" "$SANDBOX/lk-t3-data/userdata/providers/antigravity/h1/hooks.json" HOME="$T3H" T3CODE_HOME="$LKA"
+lk_rows 2 "13470-11 linked CLAUDE_CONFIG_DIR, session registry by the link denies" "$LKC/sessions/a.json" HOME="$T3H" CLAUDE_CONFIG_DIR="$LKC"
+lk_rows 2 "13470-12 linked CLAUDE_CONFIG_DIR, session registry by the real path denies" "$SANDBOX/lk-config/sessions/a.json" HOME="$T3H" CLAUDE_CONFIG_DIR="$LKC"
+HOOK_KEEP=$HOOK
+HOOK="$SANDBOX/linked-repo/scripts/hooks/$(basename "$HOOK_KEEP")"
+lk_rows 2 "13470-13 linked checkout, harness folder by the link denies" "$SANDBOX/linked-repo/scripts/harnesses/a.json" HOME="$T3H"
+lk_rows 2 "13470-14 linked checkout, harness folder by the real path denies" "$N1TT/repo/scripts/harnesses/a.json" HOME="$T3H"
+HOOK=$HOOK_KEEP
+lk_rows 0 "13470-15 control: linked home, a neighbour folder with a similar name allows" "$LKH/.gemini/config-notes/a.json" HOME="$LKH"
+lk_rows 0 "13470-16 control: a normal home, a neighbour folder with a similar name allows" "$T3H/.gemini/config-notes/a.json" HOME="$T3H"
+assert_rc "13470-17 a bare settings name after cd into a T3 data folder in the scratch folder denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$T3H/himmel_tmp/t3h/userdata" "open('settings.json','w').write('x')")" HOME="$T3H" T3CODE_HOME="$T3H/himmel_tmp/t3h")"
+assert_rc "13470-18 control: the same bare name in an unprotected scratch folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "open('settings.json','w').write('x')")" HOME="$T3H" T3CODE_HOME="$T3H/himmel_tmp/t3h")"
 rm -rf "$N1TT"
 n1_esc_body() {
     printf '%s\n%s\n%s' "d = ''" "x = d.replace('\\', ',$2(\"$1\",chr(119))$3,') + d.replace('#', 'y')" ")"

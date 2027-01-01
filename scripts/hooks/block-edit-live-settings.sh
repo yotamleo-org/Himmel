@@ -644,6 +644,7 @@ canon() {
 FENCE_DONE=0 T3_FILES="" T3_DIRS="" REG_DIRS="" AGY_DIRS="" HRN_DIRS=""
 _hrn_live_dir() {
     local root="$SCRIPT_DIR/../.." line=""
+    case "$SCRIPT_DIR" in */scripts/hooks) root=${SCRIPT_DIR%/scripts/hooks} ;; esac
     _HRN="$root/scripts/harnesses"
     [ -f "$root/.git" ] || return 0
     IFS= read -r line <"$root/.git" || [ -n "$line" ] || return 0
@@ -651,6 +652,16 @@ _hrn_live_dir() {
     line=${line%$'\r'}
     case "$line" in /* | [A-Za-z]:*) ;; *) line="$root/$line" ;; esac
     case "$line" in */.git/worktrees/*) _HRN="${line%/.git/worktrees/*}/scripts/harnesses" ;; esac
+}
+
+_fence_add() {
+    case "$1" in
+        f) T3_FILES="$T3_FILES$2"$'\n' ;;
+        d) T3_DIRS="$T3_DIRS$2"$'\n' ;;
+        r) REG_DIRS="$REG_DIRS$2"$'\n' ;;
+        a) AGY_DIRS="$AGY_DIRS$2"$'\n' ;;
+        h) HRN_DIRS="$HRN_DIRS$2"$'\n' ;;
+    esac
 }
 
 fence_paths() {
@@ -692,6 +703,10 @@ fence_paths() {
     local g w ok nc
     while [ "$i" -lt "$n" ]; do
         g=${fp_got[i]%/} w=${fp_want[i]%/} ok=0
+        line=${w//\\//}
+        if [ "$line" != "$g" ]; then
+            case "$line" in /* | [A-Za-z]:/*) _fence_add "${fp_kind[i]}" "$line" ;; esac
+        fi
         if [ -n "$g" ]; then
             if [ -L "$w" ]; then
                 ok=1
@@ -704,13 +719,7 @@ fence_paths() {
             fi
         fi
         if [ "$ok" = 1 ]; then
-            case "${fp_kind[i]}" in
-                f) T3_FILES="$T3_FILES$g"$'\n' ;;
-                d) T3_DIRS="$T3_DIRS$g"$'\n' ;;
-                r) REG_DIRS="$REG_DIRS$g"$'\n' ;;
-                a) AGY_DIRS="$AGY_DIRS$g"$'\n' ;;
-                h) HRN_DIRS="$HRN_DIRS$g"$'\n' ;;
-            esac
+            _fence_add "${fp_kind[i]}" "$g"
         fi
         i=$((i + 1))
     done
@@ -730,6 +739,13 @@ _fence_match() {
     done <<<"$1"
     [ "$nc" = 1 ] || shopt -u nocasematch
     return "$hit"
+}
+
+_fenced_path() {
+    fence_paths
+    _fence_match "$T3_FILES" "$1" || _fence_match "$T3_DIRS" "$1" \
+        || _fence_match "$REG_DIRS" "$1" under || _fence_match "$AGY_DIRS" "$1" under \
+        || _fence_match "$HRN_DIRS" "$1" under
 }
 
 _is_agy_artifact_path() {
@@ -949,6 +965,9 @@ _text_names_t3_data_dir() {
     [[ $1 =~ $dir_re ]] && return 0
     case "$1" in *t3code_home*|*userdata/settings*) return 0 ;; esac
     [ -n "${T3CODE_HOME:-}" ] || return 1
+    t3home=${T3CODE_HOME//\\//}
+    t3home=$(printf '%s' "${t3home%/}" | tr '[:upper:]' '[:lower:]')
+    case "$1" in *"$t3home/userdata"*) return 0 ;; esac
     t3home=$(canon "$T3CODE_HOME" | tr '[:upper:]' '[:lower:]') || t3home=""
     t3home=${t3home%/}
     [ -n "$t3home" ] || return 1
@@ -1811,7 +1830,7 @@ resolve_repo_context() {
     is_primary_cwd=0
     primary_root_lc=""
     own_root_lc=""
-    home_root_lc=""
+    home_root_lc="" home_given_lc=""
     local _d _prev repo_anchor="" raw_git_dir raw_git_common
     local abs_git_dir abs_git_common git_dir_real git_common_real primary_root home_real
     _d="$cwd"; _prev=""
@@ -1843,6 +1862,7 @@ resolve_repo_context() {
         fi
     fi
     if [ -n "${HOME:-}" ]; then
+        home_given_lc=$(printf '%s' "${HOME%/}" | tr '[:upper:]' '[:lower:]' | tr -d "\"'")
         home_real=$(canon "$HOME") || home_real=""
         if [ -n "$home_real" ]; then
             home_real="${home_real%/}"
@@ -1870,6 +1890,9 @@ mentions_primary_or_home() {
     fi
     if [ -n "$home_root_lc" ]; then
         case "$c_noquotes" in *"$home_root_lc/.claude"*) return 0 ;; esac
+    fi
+    if [ -n "$home_given_lc" ]; then
+        case "$c_noquotes" in *"$home_given_lc/.claude"*) return 0 ;; esac
     fi
     local out
     # shellcheck disable=SC2016 # literal unexpanded $home/${home} text, not expansion
@@ -2163,6 +2186,8 @@ _py_body_readonly() {
                     [A-Za-z0-9_]*)
                         case "$wp" in */* | *..* | *.[Cc][Ll][Aa][Uu][Dd][Ee]* | *[!A-Za-z0-9_.-]*) return 1 ;; esac
                         [ -L "${_PYH_CD_DIR:-/nonexistent}/$wp" ] && return 1
+                        wp=$(canon "${_PYH_CD_DIR:-/nonexistent}/$wp") || return 1
+                        _is_agy_artifact_path "$wp" || ! _fenced_path "$wp" || return 1
                         ob=${ob/"$wm"/ x }
                         continue
                         ;;
@@ -2173,12 +2198,7 @@ _py_body_readonly() {
             wp=$(canon "$wp") || return 1
             case "$wp" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) return 1 ;; esac
             case "$wp" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*) return 1 ;; esac
-            fence_paths
-            _fence_match "$T3_FILES" "$wp" && return 1
-            _fence_match "$T3_DIRS" "$wp" && return 1
-            _fence_match "$REG_DIRS" "$wp" under && return 1
-            _fence_match "$AGY_DIRS" "$wp" under && return 1
-            _fence_match "$HRN_DIRS" "$wp" under && return 1
+            _fenced_path "$wp" && return 1
             ob=${ob/"$wm"/ x }
         done
         ob=$(printf '%s' "$ob" | sed -E 's/\.[[:space:]]*write(lines)?[[:space:]]*\(/.append(/g')
