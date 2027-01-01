@@ -1222,18 +1222,20 @@ REDACT = [(re.compile(a), b) for a, b in (
     (_USER + _TAIL, r"\1\2[REDACTED]"))]
 PEM_BEGIN = re.compile(r"-----BEGIN[A-Z ]*PRIVATE KEY-----")
 PEM_END = re.compile(r"-----END[A-Z ]*PRIVATE KEY-----")
+PEM_WHOLE = re.compile(PEM_BEGIN.pattern + ".*" + PEM_END.pattern)
 
 
 def redact(s):
     out, inkey = [], False
     for line in s.split("\n"):
         if inkey:
-            inkey = not PEM_END.search(line)
+            ends = list(PEM_END.finditer(line))
+            inkey = not ends or bool(PEM_BEGIN.search(line, ends[-1].end()))
             continue
-        if PEM_BEGIN.search(line):
-            inkey = not PEM_END.search(line)
-            whole = r"-----BEGIN[A-Z ]*PRIVATE KEY-----.*" + ("" if inkey else r"-----END[A-Z ]*PRIVATE KEY-----")
-            line = re.sub(whole, "[REDACTED-PEM]", line, count=1)
+        line = PEM_WHOLE.sub("[REDACTED-PEM]", line, count=1)
+        begin = PEM_BEGIN.search(line)
+        if begin:
+            line, inkey = line[:begin.start()] + "[REDACTED-PEM]", True
         for rx, rep in REDACT:
             line = rx.sub(rep, line)
         out.append(line)

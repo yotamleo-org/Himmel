@@ -2020,7 +2020,9 @@ while IFS="$TAB" read -r fin fwant; do
     assert_eq "redact.sh gives the expected output: $fin" "$fwant" "$hook"
     assert_eq "afk_sudo.py is byte-identical to redact.sh: $fin" "$hook" "$port"
 done < "$REPO_ROOT/scripts/lib/redact-flag-fixtures.tsv"
-for f in 'SECRET_KEY="value ' "SECRET_KEY='value " 'run --token "value ' 'secret: '; do
+begin=$(printf -- '-----BEGIN %s KEY-----' PRIVATE) end=$(printf -- '-----END %s KEY-----' PRIVATE)
+for f in 'SECRET_KEY="value ' "SECRET_KEY='value " 'run --token "value ' 'secret: ' \
+    "SECRET_KEY=\"$end\" " "x $end " "$begin one $end " "$begin"$'\n'"body0 $end "; do
     f="$f$(printf -- '-----BEGIN %s KEY-----\nbody1 words\nbody2\n-----END %s KEY-----\nafter' PRIVATE PRIVATE)"
     hook=$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "$f")
     port=$(printf '%s' "$f" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)
