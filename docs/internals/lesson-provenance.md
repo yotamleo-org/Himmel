@@ -171,7 +171,7 @@ inverts the rule: a small closed set of command-position verbs **proven to
 only read** (`cat`/`grep`/`ls`/`diff`/`wc`/`sed` without `-i`/`find`
 without `-delete`/`-exec`/`git` read-verbs/interpreters running a script file) is exempt from operand checking; **every other verb has every operand scanned as a write-target candidate.** A redirect target that classifies as an enforcement path always denies, whatever the verb, and the git hook-routing shape-deny always runs. The per-clause model, the process-substitution check and the accepted out-of-charter gaps (`git apply`/`patch`, a target built by string concatenation inside an inline-eval string, deferred `find -exec`/`xargs` arguments, an unrecognized wrapper) are in the header of `scripts/guardrails/lesson-write-fence.sh` (sections 4.a to 4.d and the ACCEPTED list). This fence is **defense-in-depth under the automated review and operator-merge gate, not a replacement for it**: a bad lesson can never disable the gate that would catch it, because the gate itself sits outside the fence's write path.
 
-The deny-list is `scripts/guardrails/enforcement-paths.json`, the source of truth (13 entries: 9 prefix, 4 basename); each entry carries its `class` and `why` (guardrails, hooks, self-gate, settings, pre-commit, routing, parity-guard, claude-md).
+The deny-list is `scripts/guardrails/enforcement-paths.json`, the source of truth (15 entries: 9 prefix, 6 basename); each entry carries its `class` and `why` (guardrails, hooks, self-gate, settings, pre-commit, routing, parity-guard, claude-md).
 
 **The dispatcher contract.** Any future lessons→code dispatcher MUST export
 `HIMMEL_LESSON_LOOP=1` for every worker it spawns, on **both** lanes: Claude

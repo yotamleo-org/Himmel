@@ -6,7 +6,7 @@
     "evaluation": "a candidate path is DENIED iff it matches ANY entry. Pure deny-list: no allow entries; a non-matching path is out of this fence's charter (worktree containment is the dispatcher's job, not this fence's).",
     "match_kinds": {
       "prefix": "matched against the REPO-RELATIVE normalized path (candidate resolved to its git toplevel; entry `value` ending in / matches the dir and everything under it; otherwise exact file match). A candidate outside any git repo cannot match prefix entries.",
-      "basename": "matched against the final path component, case-insensitive, at ANY depth in ANY tree (repo or not) — covers CLAUDE.md/AGENTS.md/hooks.json wherever they live"
+      "basename": "matched against the final path component, case-insensitive, at ANY depth in ANY tree (repo or not) — covers CLAUDE.md/AGENTS.md/hooks.json/parity_guard wherever they live, including the hermes checkout"
     },
     "consumer": "scripts/guardrails/lesson-write-fence.sh (hook mode via scripts/hooks/block-lesson-enforcement-writes.sh when HIMMEL_LESSON_LOOP=1; check mode for the propose-loop dispatcher)"
   },
@@ -31,11 +31,16 @@
       "why": "block-backend-tier registry — guard-consumed policy" },
     { "match": "basename", "value": "hooks.json", "class": "hooks",
       "why": "plugin-delivered + .codex adapter hook wiring, any tree" },
+    { "match": "basename", "value": "parity_guard.py", "class": "parity-guard",
+      "why": "hermes file-tool fence (lives in the hermes checkout — basename match reaches it)" },
+    { "match": "basename", "value": "glm-guard.ts", "class": "parity-guard",
+      "why": "shared guard primitive (hermes)" },
     { "match": "basename", "value": "phi-egress-guard.ts", "class": "parity-guard",
-      "why": "private-data egress guard of the Telegram worker spawns" },
+      "why": "shared guard primitive (hermes) — renamed from glm-guard.ts on this machine",
+      "_note": "The old glm-guard.ts key above is kept because a copy may still exist under that name in a hermes checkout not visible from this machine; drop it in a follow-up once a hermes copy is confirmed renamed or confirmed nonexistent." },
     { "match": "basename", "value": "CLAUDE.md", "class": "claude-md",
       "why": "frame-shaping rules, root + every subtree" },
     { "match": "basename", "value": "AGENTS.md", "class": "claude-md",
-      "why": "generated mirror of CLAUDE.md consumed by Codex workers" }
+      "why": "generated mirror of CLAUDE.md consumed by Codex/hermes workers" }
   ]
 }

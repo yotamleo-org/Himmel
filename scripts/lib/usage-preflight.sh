@@ -19,7 +19,7 @@
 #
 # the fleet cap's REFUSAL (SKIPPED-FLEET) only fires when the
 # caller sets CADENCE_USAGE_LAUNCH=1, declaring an actual arm/launch intent
-# (arm-resume.sh, headed-arm-worker.sh). A plain bank READ — the
+# (arm-resume.sh, headed-arm-worker.sh). A plain bank READ — hermes-critic.sh's
 # /pr-check pass, bank-monitor, the statusline/hook-smoke test suites — gets
 # the same bank verdict and the same informational FLEET line (printed
 # unconditionally either way), but is never itself refused by the fleet cap:

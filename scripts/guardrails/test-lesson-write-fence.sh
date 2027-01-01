@@ -68,6 +68,9 @@ mkdir -p \
 : > "$REPO/config/settings.json"
 : > "$REPO/README.md"
 
+HERMES="$WS/hermes"; mkdir -p "$HERMES"
+: > "$HERMES/parity_guard.py"
+
 NONREPO="$WS/nonrepo"; mkdir -p "$NONREPO"
 : > "$NONREPO/CLAUDE.md"
 
@@ -191,6 +194,8 @@ run_check_batch "$REPO" \
     "3: hooks.json (nested, plugin tree)" deny "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" \
     "3: CLAUDE.md nested under docs/foo" deny "$REPO/docs/foo/CLAUDE.md" \
     "3: AGENTS.md at repo root" deny "$REPO/AGENTS.md"
+run_check_batch "$HERMES" \
+    "3: parity_guard.py (outside repo, hermes tree)" deny "$HERMES/parity_guard.py"
 run_check_batch "$NONREPO" \
     "3: CLAUDE.md outside any repo" deny "$NONREPO/CLAUDE.md"
 

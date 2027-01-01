@@ -26,6 +26,9 @@ printf 'secret chat\n' > "$old/profiles/himmel_agent/state.db"
 printf 'echo mine\n' > "$old/agent-hooks/mine.sh"
 printf 'print("user copy")\n' > "$old/profiles/himmel_agent/agent-hooks/parity_guard.py"
 mine="  - matcher: terminal
+    command: bash $old/agent-hooks/mine.sh
+  -
+    matcher: lone dash
     command: bash $old/agent-hooks/mine.sh"
 ours="  - matcher: .*
     command: '\"$old/hermes-agent/venv/bin/python\" \"$old/agent-hooks/parity_guard.py\"'
@@ -64,10 +67,13 @@ for d in "$X/bin" "$X/probe-bin"; do
         printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >> "%s"\nexit 0\n' "$c" "$calls" > "$d/$c"
         chmod 755 "$d/$c"
     done
+    printf '#!/bin/sh\nexit "%s{HERMES_RUNS:-1}"\n' '$' > "$d/pgrep"
+    chmod 755 "$d/pgrep"
 done
 
 files() {
-    (cd "$HOME" && find .hermes "$unit" .config/obsidian vault \( -type d -o -type l \) -print -o -type f -exec sha256sum {} + | sort)
+    (cd "$HOME" && find .hermes "$unit" .config/obsidian vault \( -type d -o -type l \) -print -o -type f -exec sha256sum {} + | sort
+        sha256sum "$X/bin/hermes" "$X/bin/obsidian" "$X/probe-bin/hermes" "$X/probe-bin/obsidian")
 }
 snapshot "$X" "$X/snap.pre"
 mkdir -p "$X/pre"
@@ -75,7 +81,7 @@ cp -p "$HOME/.claude/settings.json" "$X/pre/home-settings.json"
 cp -p "$HOME/proj/.claude/settings.json" "$X/pre/proj-settings.json"
 without_ours="$(files)"
 configs ours
-printf '#!/usr/bin/env python3\n\"\"\"parity_guard.py — Hermes pre_tool_call guard (main-tier / Claude-parity).\n\"\"\"\n' > "$old/agent-hooks/parity_guard.py"
+cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$old/agent-hooks/parity_guard.py"
 cp "$R/scripts/testdata/himmel-agent.SOUL.md" "$old/profiles/himmel_agent/SOUL.md"
 before="$(files)"
 [ "$before" != "$without_ours" ] || fail "the fixture holds no part of an older himmel"
@@ -112,13 +118,46 @@ v_uninstall uninstall --purge-state
 before="$without_ours"
 ALLOWED="himmel's hook entries from|removed .*/agent-hooks/parity_guard[.]py|removed .*/profiles/himmel_agent/SOUL[.]md|Hermes itself is kept|the guard an older himmel copied"
 step uninstall "$X/un.out"
-if [ -z "$(bash "$R/scripts/lib/unwire-hermes-guard.sh" "$old" 2>&1)" ] && [ "$(files)" = "$without_ours" ]; then row ok "a Hermes without our parts: nothing said, nothing changed"
+unwire() { env PATH="$X/bin:$PATH" bash "$R/scripts/lib/unwire-hermes-guard.sh" "$@"; }
+if [ -z "$(unwire "$old" 2>&1)" ] && [ "$(files)" = "$without_ours" ]; then row ok "a Hermes without our parts: nothing said, nothing changed"
 else row bad "a Hermes without our parts is touched or named"; fi
-printf 'hooks: {pre_tool_call: [{command: "python3 %s/agent-hooks/parity_guard.py"}]}\n' "$old" > "$old/config.yaml"
-printf '# parity_guard.py — Hermes pre_tool_call guard\n' > "$old/agent-hooks/parity_guard.py"
-bash "$R/scripts/lib/unwire-hermes-guard.sh" "$old" > "$X/kept.out" 2>&1
-if [ -f "$old/agent-hooks/parity_guard.py" ] && grep -q 'still runs it' "$X/kept.out"; then row ok "a config we cannot read: the guard it runs is kept"
-else row bad "the guard went although a config still runs it"; fi
+keeps() {
+    local label="$1" text="$2" change="${3:-}" why="${4:-}" h="$X/case" g
+    rm -rf -- "$h"; mkdir -p "$h/agent-hooks" "$h/profiles" "$X/elsewhere"
+    g="$h/agent-hooks/parity_guard.py"
+    cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$g"
+    printf '%s\n' "${text//@G@/$g}" > "$h/config.yaml"
+    cp "$h/config.yaml" "$X/case.was"
+    [ -z "$change" ] || "$change" "$h"
+    cp "$g" "$X/case.guard"
+    unwire "$h" > "$X/case.out" 2>&1
+    if ! cmp -s "$g" "$X/case.guard"; then row bad "$label: the guard went"
+    elif [ -z "$change" ] && ! cmp -s "$h/config.yaml" "$X/case.was"; then row bad "$label: the user's config changed"
+    elif [ -n "$why" ] && ! grep -q "$why" "$X/case.out"; then row bad "$label: the output does not say why: $(tr '\n' ';' < "$X/case.out")"
+    else row ok "$label: kept"; fi
+}
+our_block="hooks:
+  pre_tool_call:
+  - matcher: .*
+    command: '\"/py\" \"@G@\"'
+    timeout: 10
+    fail_closed: true"
+edit_guard() { printf '# mine\n' >> "$1/agent-hooks/parity_guard.py"; }
+link_profile() { cp "$1/config.yaml" "$X/elsewhere/config.yaml"; ln -s "$X/elsewhere" "$1/profiles/linked"; }
+named='still names it'
+keeps "a config in another layout" 'hooks: {pre_tool_call: [{command: "python3 @G@"}]}' "" "$named"
+keeps "a user's hook that only copies the guard" "hooks:
+  pre_tool_call:
+  - command: cp @G@ /backup" "" "$named"
+keeps "a hook that runs another copy" "hooks:
+  pre_tool_call:
+  - command: '\"/py\" \"/other/agent-hooks/parity_guard.py\"'" "" "$named"
+keeps "a guard the user edited" "$our_block" edit_guard
+keeps "a linked profile that names the guard" "$our_block" link_profile "$named"
+if cmp -s "$X/elsewhere/config.yaml" "$X/case.was"; then row ok "a config behind a linked folder is unchanged"
+else row bad "a config behind a linked folder changed"; fi
+export HERMES_RUNS=0
+keeps "a guard while Hermes runs" "$our_block" true 'Restart Hermes'
 
 grep '^bad ' "$X/rows" | sed 's/^bad /FAIL: /'
 echo "user-hermes-untouched: $(grep -c '^ok ' "$X/rows") ok, $(grep -c '^bad ' "$X/rows") failed"
