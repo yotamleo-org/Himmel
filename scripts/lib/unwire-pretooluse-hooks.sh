@@ -43,6 +43,12 @@ _unwire_codex_pat() {
 _UNWIRE_PRE_PAT="$(_unwire_list_pat trio 2>/dev/null || true)"
 _UNWIRE_CHAIN_PAT="$(_unwire_list_pat chain 2>/dev/null || true)"
 _UNWIRE_ANTIGRAVITY_KEY=himmel-project-checks
+_UNWIRE_ANTIGRAVITY_OURS_JQ='
+  def ours: type == "object" and keys == ["PreToolUse"] and (.PreToolUse | type == "array" and length == 1)
+    and (.PreToolUse[0].hooks? | type == "array" and length == 1)
+    and (.PreToolUse[0].hooks[0].command? | type == "string"
+      and test("\\Ash -c \u0027for r in [^\u0027]* bash \"[$]r/scripts/harnesses/antigravity-checks[.]sh\" [^\u0027]*\u0027 antigravity-checks[.]sh( \u0027[^\u0027]*\u0027)+\\z"));
+'
 _UNWIRE_SS_PAT='scripts/hooks/inject-initiative[.]sh'
 _UNWIRE_SE_PAT='scripts/hooks/end-session-wiki[.]sh'
 
@@ -160,11 +166,15 @@ unwire_antigravity_hooks() {
   settings_link_refused "$settings" && return 1
   [ -s "$settings" ] || return 0
   # shellcheck disable=SC2016  # a jq program: $k is a jq binding
-  if ! out=$(jq --arg k "$_UNWIRE_ANTIGRAVITY_KEY" 'if (.[$k] | tostring | contains("antigravity-checks.sh")) then del(.[$k]) else empty end' "$settings"); then
+  if ! out=$(jq --arg k "$_UNWIRE_ANTIGRAVITY_KEY" "$_UNWIRE_ANTIGRAVITY_OURS_JQ"' if (.[$k] | ours) then del(.[$k]) elif has($k) then "changed" else empty end' "$settings"); then
     echo "unwire-pretooluse-hooks: $settings could not be read as a hook list -- left unchanged" >&2
     return 1
   fi
   [ -n "$out" ] || return 0
+  if [ "$out" = '"changed"' ]; then
+    echo "  left the entry $_UNWIRE_ANTIGRAVITY_KEY in $settings: it is not as the install wrote it. Remove it yourself if you do not want it."
+    return 0
+  fi
   if [ "$dry_run" -eq 1 ]; then
     echo "DRY: remove himmel's Antigravity checks from $settings"
     return 0

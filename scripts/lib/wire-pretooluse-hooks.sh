@@ -82,6 +82,13 @@ WIRE_CODEX_SPECS_JQ='
 '
 
 WIRE_ANTIGRAVITY_KEY=himmel-project-checks
+# An entry of this name is himmel's only in the exact form the install writes.
+WIRE_ANTIGRAVITY_OURS_JQ='
+  def ours: type == "object" and keys == ["PreToolUse"] and (.PreToolUse | type == "array" and length == 1)
+    and (.PreToolUse[0].hooks? | type == "array" and length == 1)
+    and (.PreToolUse[0].hooks[0].command? | type == "string"
+      and test("\\Ash -c \u0027for r in [^\u0027]* bash \"[$]r/scripts/harnesses/antigravity-checks[.]sh\" [^\u0027]*\u0027 antigravity-checks[.]sh( \u0027[^\u0027]*\u0027)+\\z"));
+'
 # shellcheck disable=SC2016  # a jq program: $set/$gate are jq bindings, the rest is text for sh
 WIRE_ANTIGRAVITY_SPEC_JQ='
   "sh -c \u0027for r in .. \"$(git rev-parse --show-toplevel)\" \"$(git rev-parse --git-common-dir)/..\"; do [ -f \"$r/scripts/harnesses/antigravity-checks.sh\" ] && break; done 2>/dev/null; "
@@ -272,7 +279,7 @@ wire_antigravity_hooks() {
     echo "  the Antigravity checks are already in $settings"
     return 0
   fi
-  if [[ -n "$old" && "$old" != *antigravity-checks.sh* ]]; then
+  if [[ -n "$old" ]] && ! jq -e "$WIRE_ANTIGRAVITY_OURS_JQ ours" <<<"$old" >/dev/null; then
     echo "wire-pretooluse-hooks: $settings has an entry of your own named $WIRE_ANTIGRAVITY_KEY -- give it another name, then install again" >&2
     return 1
   fi
