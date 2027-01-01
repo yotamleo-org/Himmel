@@ -12,9 +12,9 @@ though its socket is alive.
 **No program brings a ruling into its session.** `inbox-send.sh <worker-session>
 --file <path> --doc <worker doc>` writes the inbox file and mirrors the ruling
 under `## Chief Rulings`; the worker reads that section after each wake. To it
-that text proves no sender: it follows an answer inside its brief, a narrowing or
-a halt, and nothing wider. For a wider scope, halt the worker and start one with
-a new brief. A change of chief needs no message: the worker reports in its
+that text proves no sender, so only a narrowing or a halt counts. For anything
+else, an answer to its question included, halt the worker and start one with a
+new brief. A change of chief needs no message: the worker reports in its
 document, whoever reads it. Merge its PR yourself.
 
 The other way round, worker → chief is the worker's document, or the same script

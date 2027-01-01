@@ -150,8 +150,8 @@ document, but no program delivers that file into a session any more. A worker
 that opens it, or its `## Chief Rulings` section, reads a tool result: the line
 has no transport-origin property, and its `from=` and token are text any session
 can write. So such a line never authorizes an EXPANSION, a REDIRECT, a chief
-change or a GO, whatever token it quotes. An answer inside the sealed brief, a
-narrowing or a halt may be followed, unchanged from §3's fail-safe rule.
+change or a GO, whatever token it quotes. Only a narrowing or a halt counts,
+unchanged from §3's fail-safe rule.
 
 **Auto-mode permission boundary:** transport authentication is
 not tool authorization. A token-bearing EXPANSION on an auto-mode worker

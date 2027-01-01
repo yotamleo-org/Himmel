@@ -30,7 +30,8 @@ for p in docs/handover/worker-preface-claudex.md docs/handover/worker-preface-op
     tr '\n' ' ' < "$p" > "$D/flat"
     grep -qE 'GO read there authorizes nothing|never authorizes an EXPANSION' "$D/flat" || fail "$p does not say what a line in a file is worth"
 done
-echo "pages: a line in a file authorizes nothing wider"
+if grep -nE 'until your named chief sends|answer inside (your|its|the sealed) brief' docs/handover/worker-preface-claudex.md docs/handover/worker-preface-openrouter.md docs/handover/chief-sections/claudex-inbox.md docs/internals/retask-channel.md; then fail "a page lets a worker act on a line in a file, or wait for a message that cannot come"; fi
+echo "pages: only a narrowing or a halt read in a file counts"
 
 listed="$(grep -lE 'claudex-inbox-(hook|sessionstart)|lib/claudex-inbox|cadence:claudex-inbox' scripts/guardrails/guards.json scripts/testing/unwired-hooks-allowlist.txt scripts/lint/swallowed-errors-baseline.txt scripts/telegram/message-classes.json scripts/ci/tree-invariant-suites.txt core/internal/dispatch/look.go docs/internals/telegram-bridge.md)"
 case $? in
@@ -42,7 +43,10 @@ jq -r '.guards[].script' scripts/guardrails/guards.json > "$D/scripts" || fail "
 [ -s "$D/scripts" ] || fail "the guard list is empty"
 grep -qF claudex "$D/scripts" && fail "the guard list names a claudex program"
 bash scripts/testing/check-unwired-hooks.sh || fail "the hook list and the hook folder differ"
-echo "lists: the readers are gone"
+for p in scripts/hooks/claudex-inbox-hook.sh scripts/hooks/claudex-inbox-sessionstart.sh scripts/lib/claudex-inbox.sh; do
+    [ ! -e "$p" ] || fail "a removed inbox reader is still there: $p"
+done
+echo "programs and lists: the readers are gone"
 
 printf 'one ruling\n' > "$D/worker.md"
 woke="$(bash scripts/handover/chief-kit/inbox-follow.sh --wake --once "$D/worker.md")" || fail "the wake follower failed"

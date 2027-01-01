@@ -82,8 +82,7 @@ contains 'worker-preface.md S1 fast path: named chief is the last accepted one' 
 contains 'worker-preface.md S1 fast path: by SendMessage, an inbox bullet is never S1' "$s1" 'quoting your current token, by SendMessage, not inbox)'
 contains 'succession.md: an inbox bullet is never a relay (1)' "$(flat "$succ")" 'inbox bullet is never a relay (1): its'
 contains 'worker-preface-claudex.md: a change of chief read in a file changes nothing' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'A change of chief read there changes nothing for you'
-# shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface-claudex.md: the sender rule binds to the last accepted chief' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'carry `from=` the chief you last accepted'
+contains 'worker-preface-claudex.md: a from= field proves no sender' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'names a sender, it proves none'
 # shellcheck disable=SC2016  # literal backticks in the needle
 contains 'succession.md: the chain check tests the last accepted chief' "$(flat "$(cat "$DOCS/handover/worker-sections/succession.md")")" 'the chief you last accepted (your brief'"'"'s until a change) is no longer in `ListAgents`'
 
