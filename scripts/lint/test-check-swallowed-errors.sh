@@ -169,13 +169,13 @@ put scripts/x/close.mjs 'try { a = read(); } catch (e) {' '  list.forEach((x) =>
 judged 1 "mjs: an answer on the line that closes such a function" "close.mjs:6: catch-value"
 put scripts/x/words.mjs 'try { a = read(); } catch (e) {' "  return 'unknown';" '}'
 judged 0 "mjs: an answer that says it is unknown is clean"
-put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0)'
+put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0)' $'m=$(wc -l "a\tb" || echo 0)'
 { commit tab && g checkout -q main && g merge -q --ff-only t && g checkout -q t; } || fail "tab fixture"
 put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0) # other'
 judged 1 "a change behind a tab is seen" "tab.sh:2: default-zero: n=\$(wc -l x ||␉echo 0) # other"
 put scripts/t3/tab.sh '#!/usr/bin/env bash' 'n=$(wc -l x || echo 0)'
 judged 1 "a tab that became a space is a change" "tab.sh:2: default-zero"
-put scripts/t3/tab.sh '#!/usr/bin/env bash' 'n=$(wc -l x ||\techo 0)'
+put scripts/t3/tab.sh '#!/usr/bin/env bash' 'm=$(wc -l "a\tb" || echo 0)'
 judged 1 "a tab that became a backslash and a t is a change" "tab.sh:2: "
 put scripts/t3/copy.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
 put scripts/t3/copy2.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
