@@ -1623,7 +1623,6 @@ EOF
 }
 
 _SAVED_LIVE=$'\n'
-# One file can hold several changed units; the save this run made before the first change covers them all.
 save_live_once() {
   case "$_SAVED_LIVE" in *$'\n'"$1"$'\n'*) [ -f "$2" ] && [ ! -L "$2" ]; return ;; esac
   save_live_copy "$1" "$2" || return 1
