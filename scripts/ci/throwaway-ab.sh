@@ -8,7 +8,7 @@ if [ "$SIDE" = before ]; then
 fi
 start=$SECONDS
 case "$SUITE" in
-  *.ts) (cd scripts/config-ui && bun install --frozen-lockfile && bun test "${SUITE#scripts/config-ui/}") > "$w/out" 2>&1; rc=$?; tail -n 8 "$w/out"; exit "$rc" ;;
+  *.ts) bun test "./$SUITE" > "$w/out" 2>&1; rc=$?; tail -n 8 "$w/out"; exit "$rc" ;;
 esac
 HOME="$w/home" bash "$SUITE" > "$w/out" 2>&1
 rc=$?

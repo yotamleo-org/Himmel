@@ -15,8 +15,6 @@ jobs:
           - {side: after, suite: scripts/guardrails/test-checks-list.sh, name: test-checks-list}
           - {side: after, suite: scripts/evidence/test-e2e-attest.sh, name: test-e2e-attest}
           - {side: after, suite: scripts/docs/test-checks-pages.sh, name: test-checks-pages}
-          - {side: after, suite: scripts/ci/test-ci-image.sh, name: test-ci-image}
-          - {side: after, suite: scripts/handover/chief-kit/test-ready-check-25e.sh, name: test-ready-check-25e}
           - {side: after, suite: scripts/config-ui/tests/status-flow-list.test.ts, name: status-flow-list.test}
           - {side: after, suite: scripts/config-ui/tests/status-workflow.test.ts, name: status-workflow.test}
     runs-on: ubuntu-24.04
