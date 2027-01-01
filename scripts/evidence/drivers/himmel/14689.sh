@@ -57,7 +57,8 @@ SCRATCH="$d" TIMEOUT=60
 PATH="$d/bin:$PATH"
 HERE="$tree/scripts/vm/boat"
 log() { echo "  $*"; }
-. "$HERE/lib/provider-instabox.sh" || broken "no pool code"
+cp "$tree"/scripts/vm/boat/lib/provider-instabox.sh "$d/pool.sh" || broken copy
+. "$d/pool.sh" || broken "no pool code"
 bad=""
 want() { grep -qF -- "$2" <<<"$out" || bad="${bad:-$1}"; printf '%s\n%s\n' "$1" "$out"; }
 pool() {
