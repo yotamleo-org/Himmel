@@ -11,6 +11,8 @@ Three steps, in this order:
 
 If `himmelctl` is not on your `PATH`, use `node ~/himmel/scripts/himmelctl/bin.js` instead.
 
+<a id="committing"></a>
+
 ## himmel refused something
 
 A refusal means that a guardrail works as intended. Most say in the first lines why, and how to
@@ -25,7 +27,7 @@ go on.
 | `gitleaks not found on PATH` | Every commit is scanned for secrets with gitleaks, which is not installed. | Install gitleaks; the message says how. Then commit again. |
 | `gitleaks found a secret in the staged changes` | The staged changes contain something that looks like a key or a password. | The lines above the message name the file and the line. Remove the secret, stage the file again and commit. |
 | `block-edit-on-main: refusing to edit` | The agent tried to edit a file in the primary checkout of your project. Switching the branch there does not help. | Create a worktree, as in the first row, and let the agent work there. |
-| `block-read-secrets: refusing` | The agent tried to read a file that may contain credentials, such as `.env`. | Nothing: this is what the check is for. Give the agent the non-secret facts it needs. |
+| `block-read-secrets: refusing` | The agent tried to read a file that may contain credentials, such as `.env`, or the check could not rule that out. | For a file with credentials, nothing: give the agent the non-secret facts it needs. For another command, let the agent follow the message, for example split the command. |
 
 The two `block-` checks work with Claude Code and Codex. Codex runs them only after you have
 opened `codex` in the project, typed `/hooks` and approved them.
@@ -86,7 +88,7 @@ session.
 | `ERROR: non-interactive run without --yes` | The uninstall asks for confirmation, and there is no terminal to answer in. | Run it in your own terminal. |
 | `himmelctl: projects remove is operator-only` | You, not an agent, decide to take himmel out of a project. | Run it in your own terminal. |
 | `NEEDS YOU` | The uninstall counts here what it left alone, for example because it was changed since the install. | Read the list under it and decide about each line yourself. |
-| `Uninstall INCOMPLETE` | At least one step did not run. | The lines under it name the steps. Fix the cause, then uninstall again. |
+| `Uninstall INCOMPLETE` | At least one step did not run, or something himmel owns is still there. | The lines under it name it. Fix the cause, then uninstall again. |
 
 ## Checking the install
 
