@@ -311,6 +311,17 @@ bump_fixture "$W_REN/h" foo
 bump_run "$W_REN/h"
 if [ "$br_rc" -eq 0 ]; then ok "--bump-required (staged): control — rename with the entry repointed passes"; else bad "--bump-required (staged): proper rename failed: $br_out"; fi
 
+NO_PY="$W_REN/no-python"
+mkdir -p "$NO_PY"
+printf '#!/bin/sh\nexit 1\n' > "$NO_PY/python3"
+chmod +x "$NO_PY/python3"
+bump_fixture "$W_REN/np" foo
+(cd "$W_REN/np" && printf '{"name": "foo", "version": "0.1.0", "description": "new"}\n' > "$P/foo/.claude-plugin/plugin.json" && git add -A)
+bump_run "$W_REN/np"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "is not above 0.1.0"; then ok "--bump-required (staged): control — a manifest-only edit with no version change is refused"; else bad "--bump-required (staged): unbumped manifest-only edit passed: $br_out"; fi
+PATH="$NO_PY:$PATH" bump_run "$W_REN/np"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "python3 does not start"; then ok "--bump-required (staged):RED — a manifest-only edit is refused when python3 does not start"; else bad "--bump-required (staged): manifest-only edit with a python3 that does not start (rc=$br_rc): $br_out"; fi
+
 bump_range_run() {
   local seed
   seed="$(git -C "$1" rev-parse -q --verify HEAD)" || { bad "--bump-required range fixture $1: no seed commit"; return; }
@@ -335,6 +346,11 @@ bump_fixture "$W_REN/rdc" "plügin"
 (cd "$W_REN/rdc" && printf '# edited\n' > "$P/plügin/skill.md" && git add -A)
 bump_range_run "$W_REN/rdc"
 if [ "$br_rc" -ne 0 ] && grepq "$br_out" "plügin changed but its plugin.json version 0.1.0 is not above 0.1.0"; then ok "--bump-required (range):RED — an unbumped edit to a non-ASCII-named plugin fails and names it"; else bad "--bump-required (range): unbumped non-ASCII plugin edit passed: $br_out"; fi
+
+bump_fixture "$W_REN/rnp" foo
+(cd "$W_REN/rnp" && printf '{"name": "foo", "version": "0.1.0", "description": "new"}\n' > "$P/foo/.claude-plugin/plugin.json" && git add -A)
+PATH="$NO_PY:$PATH" bump_range_run "$W_REN/rnp"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "python3 does not start"; then ok "--bump-required (range):RED — a manifest-only edit is refused when python3 does not start"; else bad "--bump-required (range): manifest-only edit with a python3 that does not start (rc=$br_rc): $br_out"; fi
 
 bump_quoted_edit() {
   (cd "$1" && printf '# edited\n' > "$P/foo/a\"b.md" && git add -A)

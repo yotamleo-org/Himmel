@@ -497,6 +497,10 @@ check_bump_required() {
     echo "check-plugin-drift --bump-required: no plugin files changed"
     return 0
   fi
+  if ! python3 -I -c '' >/dev/null 2>&1; then
+    echo "ERR check-plugin-drift --bump-required: python3 does not start — cannot read the plugin manifests" >&2
+    return 1
+  fi
 
   local names
   names="$(printf '%s\n' "$changed" | sed -n "s#^${rel}/\\([^/]*\\)/.*#\\1#p" | sort -u)"
