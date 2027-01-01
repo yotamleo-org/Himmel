@@ -74,7 +74,8 @@ build_repo_template() {
         || { echo "FAIL: cp blast-scope.cjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/anchor-handoff.sh" "$REPO_TEMPLATE/scripts/cr/anchor-handoff.sh" \
         || { echo "FAIL: cp anchor-handoff.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
-    cp "$(dirname "$CLEAR")/set-impl-family.sh" "$REPO_TEMPLATE/scripts/cr/set-impl-family.sh" \
+    mkdir -p "$REPO_TEMPLATE/scripts/handover" || { rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$(dirname "$CLEAR")/../handover/set-impl-family.sh" "$REPO_TEMPLATE/scripts/handover/set-impl-family.sh" \
         || { echo "FAIL: cp set-impl-family.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$REVIEW_ROUND" "$REPO_TEMPLATE/scripts/cr/review-round.sh" \
         || { echo "FAIL: cp review-round.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
@@ -1200,10 +1201,10 @@ make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
-if (cd "$tmp" && git checkout -q feat/x 2>/dev/null && bash scripts/cr/set-impl-family.sh Claude >/dev/null 2>&1) \
+if (cd "$tmp" && git checkout -q feat/x 2>/dev/null && bash scripts/handover/set-impl-family.sh Claude >/dev/null 2>&1) \
     && [ "$(cat "$tmp/.git/cr-impl-family/feat/x" 2>/dev/null)" = "claude" ]; then pass; else fail "set-impl-family.sh must write the lowercased record"; fi
 run_clear "$tmp" 14 "record written by set-impl-family.sh gates a claude-only review"
-if (cd "$tmp" && bash scripts/cr/set-impl-family.sh 'bad family' >/dev/null 2>&1); then fail "set-impl-family.sh must refuse a bad family"; else pass; fi
+if (cd "$tmp" && bash scripts/handover/set-impl-family.sh 'bad family' >/dev/null 2>&1); then fail "set-impl-family.sh must refuse a bad family"; else pass; fi
 rm -rf "$tmp"
 
 _real_home="$HOME"
@@ -3856,8 +3857,8 @@ for slot in codex coderabbit; do
     rm -rf "$tmp"
 done
 
-family_set() { HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$@" --worktree "$tmp" >/dev/null 2>&1; }
-family_positional() { (cd "$tmp" && HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$1" feat/x); }
+family_set() { HOME="$tmp/home" bash "$tmp/scripts/handover/set-impl-family.sh" "$@" --worktree "$tmp" >/dev/null 2>&1; }
+family_positional() { (cd "$tmp" && HOME="$tmp/home" bash "$tmp/scripts/handover/set-impl-family.sh" "$1" feat/x); }
 forge_last() {
     sed -E "\$ s/\"actor\":\"[a-z]+\"/\"actor\":\"$1\"/" "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/forged.jsonl" \
         && mv "$tmp/forged.jsonl" "$tmp/.git/cr-critic-scores.jsonl"
