@@ -119,7 +119,7 @@ export function build(source, registry, list, later = []) {
         cursor = at + raw.length;
         const declared = declaredSeconds(event, name, hook.timeout);
         if (wrapped && declared !== hook.timeout) {
-          const limit = text.slice(cursor).match(/^,\s*"timeout": /);
+          const limit = text.slice(cursor).match(/^,\s*"timeout":\s*/);
           if (!limit) throw new Error(`go-phase: ${id} does not state its time limit right after its command`);
           out += `${limit[0]}${declared}`;
           cursor += limit[0].length + String(hook.timeout).length;

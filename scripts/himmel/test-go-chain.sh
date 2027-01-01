@@ -34,6 +34,9 @@ if gen "$TMP/chain" --with-chain; then
   if ! cmp -s "$TMP/was.json" "$TMP/chain/table.json" && node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/was.json" 2>&1 | grep 'already wired' > /dev/null && gen "$TMP/upgraded" --with-chain --settings "$TMP/was.json" && cmp -s "$TMP/upgraded/table.json" "$TMP/chain/table.json"; then ok "a table with the ending text of before is read, and brought up to date"; else bad "a table with the ending text of before is not read"; fi
   jq '(.hooks.PreToolUse[] | select(.matcher | IN("Bash", "Read|Grep")) | .hooks[0].timeout) = 180' "$TMP/was.json" > "$TMP/was180.json"
   if gen "$TMP/upgraded180" --with-chain --settings "$TMP/was180.json" && cmp -s "$TMP/upgraded180/table.json" "$TMP/chain/table.json"; then ok "a table whose two chains have 180 seconds outside is brought up to date"; else bad "a table whose two chains have 180 seconds outside is not brought up to date"; fi
+  one_line() { node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))))' "$1"; }
+  one_line "$TMP/chain/table.json" > "$TMP/one.json"
+  if gen "$TMP/oneline" --with-chain --settings "$TMP/one.json" && cmp -s "$TMP/oneline/table.json" "$TMP/one.json"; then ok "a wrapped table on one line gives the same table"; else bad "a wrapped table on one line does not give the same table"; fi
   if gen "$TMP/again" --with-chain --settings "$TMP/chain/table.json" && cmp -s "$TMP/again/table.json" "$TMP/chain/table.json"; then ok "a table already wrapped gives the same table"; else bad "a table already wrapped gives the same table"; fi
 else
   bad "the generator failed on the project table"
