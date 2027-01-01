@@ -195,7 +195,7 @@ if [ "$ONLY_PROJECT" -eq 1 ] && [ "$PURGE_STATE" -eq 1 ]; then
 fi
 [ "$ONLY_PROJECT" -eq 0 ] || KEEP_BACKUPS=1
 if [ "$ONLY_PROJECT" -eq 1 ]; then
-  if _top="$(LC_ALL=C git rev-parse --show-toplevel 2>&1)"; then
+  if _top="$(env LC_ALL=C git rev-parse --show-toplevel 2>&1)"; then
     if ! [ "$(git rev-parse --git-dir)" -ef "$(git rev-parse --git-common-dir)" ]; then
       _top="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
     fi
