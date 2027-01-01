@@ -75,12 +75,24 @@ func allows(in guards.Input) bool {
 	if !ok {
 		return false
 	}
+	if codex, _ := shell.Lookup(in.Env, "CODEX_HOME"); codex != "" {
+		if !strings.HasPrefix(codex, "/") {
+			codex = in.Dir + "/" + codex
+		}
+		real, err := filepath.EvalSymlinks(codex)
+		if err != nil || strings.ContainsAny(codex+real, "*?[]\\\n") {
+			return false
+		}
+		for _, d := range []string{filepath.Clean(codex), real} {
+			tokens = append(tokens, strings.ToLower(d)+"/auth.json")
+		}
+	}
 	p := &proof{dir: in.Dir, home: home, tokens: tokens, in: in, script: script, proven: map[string]bool{}}
 	switch c.tool {
 	case "Read":
 		return c.file == "" || p.path(c.file)
 	case "Grep":
-		return c.path == "" || p.path(c.path)
+		return !p.login(c.path) && (c.path == "" || p.path(c.path))
 	case "Bash":
 		cmd := strings.TrimRight(c.command, "\n")
 		return p.command(cmd, unwrap.Settings{QuoteArgs: true})
@@ -114,5 +126,6 @@ func read(payload []byte) (call, bool) {
 		tool: field("tool_name"), file: field("tool_input", "file_path"),
 		path: field("tool_input", "path"), command: field("tool_input", "command"),
 	}
+	field("tool_input", "glob")
 	return c, ok && !strings.Contains(c.tool, "\n")
 }

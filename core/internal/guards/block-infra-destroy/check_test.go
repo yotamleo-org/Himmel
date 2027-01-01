@@ -2,7 +2,10 @@ package infradestroy
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +77,68 @@ func TestSameAnswerAsScript(t *testing.T) {
 	}
 }
 
+// The commands of the script's own suite and mixtures of them.
+func TestSameAnswerOnTheSuite(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the script")
+	}
+	script, err := filepath.Abs("../../../../scripts/hooks/block-infra-destroy.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []scripttest.Case
+	for _, list := range []string{"deny", "allow", "deny-powershell"} {
+		raw, err := os.ReadFile(filepath.Dir(script) + "/fixtures/infra-destroy/" + list + ".tsv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(raw)) {
+			id, cmd, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+			if !ok {
+				continue
+			}
+			cmd = strings.ReplaceAll(cmd, `\n`, "\n")
+			for _, tool := range []string{"Bash", "PowerShell"} {
+				cases = append(cases, scripttest.Case{Name: list + " " + id + " " + tool, Tool: tool, Command: &cmd})
+			}
+		}
+	}
+	for i, cmd := range []string{
+		"rtk terraform destroy",
+		"rtk proxy dropdb app",
+		"rtk run -c 'terraform destroy'",
+		"/usr/bin/rtk ls && helm uninstall r",
+		`bash -c $'r\x74k terraform destroy'`,
+		"ssh host terraform destroy",
+		"find . -name x -exec dropdb {} \\;",
+		"fd -x kubectl delete pod",
+		"flock /x -c 'dropdb app'",
+		"watch -n 1 terraform destroy",
+		"parallel helm uninstall ::: a b",
+		"git -c alias.x='!dropdb app' x",
+		"git submodule foreach 'terraform destroy'",
+		"systemd-run --uid=0 dropdb app",
+		"su -c 'dropdb app'",
+		"script -c 'dropdb app' /dev/null",
+		"tar --checkpoint-action=exec='dropdb app' -cf x y",
+		"rsync -e 'dropdb app' a b",
+		"ssh -o ProxyCommand='dropdb app' host",
+		"xargs kubectl delete pod < f",
+	} {
+		for _, tool := range []string{"Bash", "PowerShell"} {
+			cases = append(cases, scripttest.Case{Name: fmt.Sprintf("started-%d %s", i, tool), Tool: tool, Command: &cmd})
+		}
+	}
+	s := scripttest.Suite{Script: script, Data: "testdata", Check: Check}
+	whole := len(cases)
+	cases = append(cases, scripttest.Mix(cases, 400, 11625, "Bash", "Bash", "PowerShell")...)
+	answered, refused := scripttest.AnsweredAlike(t, s, cases)
+	t.Logf("%d cases, %d of them mixed: %d answered in Go, %d refused", len(cases), len(cases)-whole, answered, refused)
+	if answered < len(cases)/2 || refused < 100 {
+		t.Errorf("only %d of %d cases were answered in Go and %d refused", answered, len(cases), refused)
+	}
+}
+
 // The script reads more than Go does here, so Go must give no answer.
 func TestNoAnswerWhereTheScriptReadsMore(t *testing.T) {
 	script, err := filepath.Abs("../../../../scripts/hooks/block-infra-destroy.sh")
@@ -89,8 +154,11 @@ func TestNoAnswerWhereTheScriptReadsMore(t *testing.T) {
 	w := scripttest.NewWorld(t, s)
 	wrapped := "bash -c 'cat <''<EOF\n$(dropdb x)\nEOF'"
 	plain, read := "ls", "Read"
+	reader, hidden := "rtk terraform destroy", `bash -c $'r\x74k terraform destroy'`
 	for name, c := range map[string]scripttest.Case{
 		"a substitution in a wrapped heredoc": {Tool: "Bash", Command: &wrapped},
+		"the reader rtk":                      {Tool: "Bash", Command: &reader},
+		"the reader rtk in a shell text":      {Tool: "Bash", Command: &hidden},
 		"no jq":                               {Tool: "Bash", Command: &plain, Env: map[string]string{"PATH": "/nowhere"}},
 		"no jq, another tool":                 {Tool: read, Command: &plain, Env: map[string]string{"PATH": "/nowhere"}},
 	} {
