@@ -144,6 +144,26 @@ for report in "" '[{"Secret":'; do
         fail "the model ran although the secret scan failed (report: ${report:-none})"
     fi
 done
+mkdir -p "$SB/late"
+cat > "$SB/late/gitleaks" <<'SCAN'
+#!/bin/sh
+cat >/dev/null
+[ ! -e "$SCAN_UNTIL" ]
+SCAN
+cat > "$SB/late/rm" <<'RM'
+#!/bin/sh
+for f; do case "$f" in *.stamp.*) [ ! -s "$f" ] || cp "$f" "$LEFT" ;; esac; done
+exec /bin/rm "$@"
+RM
+chmod +x "$SB/late/gitleaks" "$SB/late/rm"
+rm -f "$SB/marker"
+env HOME="$SB" PATH="$SB/late:$PATH" SCAN_UNTIL="$SB/marker" LEFT="$SB/left.md" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
+    CRYSTALLIZE_MARKER="$SB/marker" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if [ -e "$SB/marker" ] && cmp -s "$NOTE" "$SB/note.before" && [ ! -e "$SB/left.md" ]; then
+    pass "a draft the last scan did not pass never lies in the vault"
+else
+    fail "a draft the last scan did not pass lay in the vault"
+fi
 if [ "$SCANNER" = 1 ]; then
     cred="alice:example-$(printf 'pass%s' word)"
     write_note "$NOTE"; printf '{"text":"Tried curl -u %s https://x.example now."}\n' "$cred" > "$TR"

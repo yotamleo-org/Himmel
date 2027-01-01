@@ -20,7 +20,7 @@ without_secrets() {
             printf '%s' "$text"
             return 3
         fi
-        next="$(printf '%s' "$text" | jq -Rsj --slurpfile found <(printf '%s' "$found") '
+        next="$(printf '%s' "$text" | HOME=/dev/null jq -Rsj --slurpfile found <(printf '%s' "$found") '
             "(removed by the secret scan)" as $gone | . as $text | $found[0] as $hits
             | reduce ([$hits[].Secret | select(. != "")] | unique[]) as $s (.; split($s) | join($gone))
             | if . != $text then . else
@@ -30,7 +30,7 @@ without_secrets() {
         text="${next%x}"
     done
     printf '(removed by the secret scan)'
-    return 3
+    return 4
 }
 
 render_session_note() {

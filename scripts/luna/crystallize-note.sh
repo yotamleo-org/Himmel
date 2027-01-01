@@ -269,12 +269,12 @@ if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_A
     if [ "${CRYSTALLIZE_REFRESH:-}" != "1" ] || _refresh_valid "$NOTE_PATH"; then
         NOW="${CRYSTALLIZE_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
         STAMP_TMP="${VAULT_NOTE}.stamp.$$"
-        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_secrets "$VAULT_DIR" | awk -v now="$NOW" '
+        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_secrets "$VAULT_DIR" > "$EDIT_DIR/scanned" && awk -v now="$NOW" '
             /^---$/ { fmc++; print; next }
             fmc==1 && /^crystallized: / { print "crystallized: true"; next }
             fmc==1 && /^crystallized_at:/ { print "crystallized_at: " now; next }
             { print }
-        ' > "$STAMP_TMP" 2>/dev/null && grep -q '^---$' "$STAMP_TMP" && [ "$(_hash "$VAULT_NOTE")" = "$VAULT_HASH" ]; then
+        ' "$EDIT_DIR/scanned" > "$STAMP_TMP" 2>/dev/null && grep -q '^---$' "$STAMP_TMP" && [ "$(_hash "$VAULT_NOTE")" = "$VAULT_HASH" ]; then
             # prim-ok: publish the completed stamp without another allocation and retain its umask-derived mode.
             mv -f "$STAMP_TMP" "$VAULT_NOTE" 2>/dev/null || rm -f "$STAMP_TMP" 2>/dev/null || true
         else

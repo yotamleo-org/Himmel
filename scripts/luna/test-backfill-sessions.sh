@@ -768,6 +768,18 @@ else
 fi
 
 echo ""
+echo "Case 12a: reheal keeps the old note when the report of the secret scan cannot be read"
+NOTE12A="$VAULT12/sessions/2026/06/2026-06-20-0001-testrepo.md"
+write_husk_note "$NOTE12A" "reheal-sess-report"
+seed_named_transcript "$PROJ_ROOT12" "reheal-sess-report" "$TRANSCRIPT_FIXTURES/normal.jsonl"
+cp "$NOTE12A" "$SB/before.md"
+out12a=$(env -u CRYSTALLIZE_CLAUDE_BIN PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$CLP" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT='[{"Secret":' \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$BACKFILL" --reheal --projects-dir "$PROJ_ROOT12" --luna-vault-path "$VAULT12" \
+    --state-file "$SB/state-12a.json" --vault-registry "$VAULT_REG" 2>&1)
+assert_contains "reheal(report): nothing is counted as healed" "healed=0" "$out12a"
+if cmp -s "$NOTE12A" "$SB/before.md"; then pass "reheal(report): the old note is unchanged"; else fail "reheal(report): the old note was replaced" "$(head -n 3 "$NOTE12A")"; fi
+
+echo ""
 echo "Case 12b: reheal mechanical re-render (API lane off)"
 
 reheal_lane_off() {

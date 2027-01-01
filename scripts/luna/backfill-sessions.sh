@@ -1762,7 +1762,7 @@ _mechanical_reheal() {
         CRYSTALLIZED_AT="" \
         NOTE_VAULT="$(dirname "$note")" \
         render_session_note
-    )"
+    )" || return 1
     [ -n "$markdown" ] || return 1
     local tmp="${note}.reheal.$$"
     # prim-ok: the temp is named by PID and takes the umask mode; atomic_write would reset it to 0600

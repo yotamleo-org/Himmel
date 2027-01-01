@@ -133,6 +133,10 @@ Last line."
     printf '[[rules]]\nid = "marker"\nregex = "removed|needle"\n' > "$sb/.gitleaks.toml"
     if [ "$(printf 'a needle here' | without_secrets "$sb")" = "(removed by the secret scan)" ]; then pass "a text that stays refused is left out as a whole"; else fail "a text that stays refused came through"; fi
     rm -f "$sb/.gitleaks.toml"
+    cat > "$sb/.jq" <<'JQ'
+def join($s): "from the user library";
+JQ
+    if [ "$(printf 'curl -u %s https://x.example' "$cred" | HOME="$sb" without_secrets "$sb")" = "curl -u (removed by the secret scan) https://x.example" ]; then pass "the jq library of the user is not loaded"; else fail "the jq library of the user is loaded"; fi
     text=$'plain words  \n\n\\ "quotes" $HOME\n\n'
     if [ "$(printf '%s' "$text" | without_secrets "$sb"; printf x)" = "${text}x" ]; then pass "ordinary text is unchanged"; else fail "ordinary text was changed"; fi
 fi
