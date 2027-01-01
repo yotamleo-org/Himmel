@@ -11,8 +11,8 @@ import tempfile
 
 
 HERE = Path(__file__).parent
-SOURCE_DIRECTIVE = re.compile(rb"^[ \t]*#[ \t]*shellcheck[ \t]+source=([^\s#]+)", re.M)
-SOURCE_COMMAND = re.compile(rb"(?:^|[;&|()\s])(?:\.|source)[ \t]+([^\s;&|)#]+)", re.M)
+SOURCE_DIRECTIVE = re.compile(rb"^[ \t]*#[ \t]*shellcheck[ \t]+(?:[^\n]*[ \t])?source=([^\s#]+)", re.M)
+SOURCE_COMMAND = re.compile(rb"(?:^|[;&|()\s])(?:\.|source)[ \t]+(?:--[ \t]+)?([^\s;&|)#]+)", re.M)
 
 
 def shellcheck_env():
@@ -69,7 +69,7 @@ def source_graph(files, shellcheck_dir):
     base_dir = Path(shellcheck_dir) if shellcheck_dir else Path.cwd()
     deps = {path: [] for path in files}
     for origin in files:
-        data = origin.read_bytes()
+        data = origin.read_bytes() if origin.is_file() else b""
         tokens = SOURCE_DIRECTIVE.findall(data) + SOURCE_COMMAND.findall(data)
         seen = set()
         for raw in tokens:
@@ -165,24 +165,26 @@ def is_shell(path):
         return path.suffix == ".sh" or bool(re.match(rb"^#![^\n]*sh", source.readline(8192)))
 
 
-def dependents(root, files):
-    command = ["git", "grep", "-lzIE", r"(^|[^[:alnum:]_])(\.|source)[[:space:]]|shellcheck[[:space:]]+source=", "--", ":!scripts/statusline/"]
+def dependents(root, changed):
+    names = subprocess.check_output(["git", "diff", "-z", "--name-only", "--no-renames", changed, "--"], cwd=root)
+    seeds = [Path(root) / os.fsdecode(name) for name in names.split(b"\0") if name]
+    command = ["git", "grep", "-lzIE", r"(^|[^[:alnum:]_])(\.|source)[[:space:]]|shellcheck[[:space:]].*source=", "--", ":!scripts/statusline/"]
     names = subprocess.run(command, cwd=root, stdout=subprocess.PIPE)
-    if names.returncode > 1:
+    if names.returncode not in (0, 1):
         raise RuntimeError(f"git grep exited {names.returncode}")
     origins = [Path(root) / os.fsdecode(name) for name in names.stdout.split(b"\0") if name]
     origins = [path for path in origins if path.is_file() and is_shell(path)]
     readers = collections.defaultdict(set)
-    for origin, sources in source_graph(list(dict.fromkeys([*files, *origins])), root).items():
+    for origin, sources in source_graph(list(dict.fromkeys([*seeds, *origins])), root).items():
         for source in sources:
             readers[source].add(origin)
-    found = set(files)
-    queue = list(files)
+    found = set(seeds)
+    queue = list(seeds)
     while queue:
         new = readers[queue.pop()] - found
         found |= new
         queue.extend(new)
-    return sorted(found - set(files))
+    return sorted(found - set(seeds))
 
 
 def parse_file(path):
@@ -289,11 +291,12 @@ def scan_batches(batches, shellcheck, covered, sc_dir, sc_env, follow, readers):
         cpus = max(1, int(subprocess.check_output(["nproc"], stderr=subprocess.DEVNULL)))
     except (OSError, ValueError, subprocess.SubprocessError):
         cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    workers = max(1, min(cpus, len(batches)))
+    sc_workers = min(cpus, 2) if follow else cpus
+    workers = max(1, min(sc_workers, len(batches)))
     parse_workers = max(1, min(4, cpus // workers))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         yield from pool.map(lambda batch: scan(*batch, shellcheck and not covered.issuperset(batch[0]), sc_dir, sc_env, follow, parse_workers), batches)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(cpus, 2)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=sc_workers) as pool:
         yield from pool.map(lambda start: shellcheck_findings(readers[start:start + 4], [], sc_dir, sc_env, follow), range(0, len(readers), 4))
 
 
@@ -338,12 +341,12 @@ def lint(scratch):
         if shell or scratch not in path.parents:
             checked += 1
     files = list(shell_files)
-    follow = with_sources == "1" and shellcheck == "1"
+    follow = bool(with_sources) and shellcheck == "1"
     sc_dir = scratch if staged else root if follow else None
     covered = reusable_files(root, files) if shellcheck == "2" else set()
-    needs_sc = shellcheck != "0" and not covered.issuperset(files)
+    needs_sc = follow or shellcheck != "0" and not covered.issuperset(files)
     sc_env = shellcheck_env() if needs_sc else None
-    readers = dependents(root, files) if follow and files else []
+    readers = dependents(root, with_sources) if follow else []
     shell_files.update((path, str(path)) for path in readers)
     deps = source_graph(files, sc_dir) if needs_sc and not follow and len(files) > 128 else None
     batches = batches_for(files, deps)
@@ -358,7 +361,7 @@ def lint(scratch):
             counts = collections.Counter(tag for tag, _ in findings)
             rows.extend(f"{key}\t{tag}\t{n}\n" for tag, n in counts.items() if tag != "parse")
             report = [(tag, msg) for tag, msg in findings if tag == "parse" or
-                      (write != "1" and counts[tag] > limits.get((key, tag), 0))]
+                      (write != "1" and counts[tag] > (0 if path in readers else limits.get((key, tag), 0)))]
             if report:
                 failures += 1
                 print(f"{name}:")
