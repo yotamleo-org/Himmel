@@ -186,10 +186,39 @@ case_e() {
   echo DONE
 }
 
-for c in a b c d e; do "case_$c" > "$TMP/$c.out" 2>&1 & done
+case_f() {
+  local inner shared
+  new_case
+  inner="$A/inner"
+  mkdir -p "$inner" && git -C "$inner" init -q -b main || exit 1
+  printf 'inner\n' > "$inner/readme"
+  commit_all "$inner" || { echo "fixture commit failed" >&2; exit 1; }
+  if install_into "$A" && install_into "$inner"; then
+    shared="$A/.claude/settings.local.json"
+    jq '.extraKnownMarketplaces.himmel = {"source": {"source": "github", "repo": "me/fork"}}' "$shared" > "$X/s" && mv "$X/s" "$shared"
+    files_of "$inner" > "$X/inner.installed"
+    un_rc=0
+    ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
+    if [ "$un_rc" -eq 0 ] && grep -q '^Done: himmel is out of this project' "$X/un.out"; then ok "f: a project with another project inside is taken out"
+    else bad "f: rc $un_rc: $(grep -E '^  - |NOT touched|ERROR|WARN' "$X/un.out" | head -n 8)"; fi
+    gone "f: its copied files are gone" "$A/scripts/check-ci.sh"
+    files_of "$inner" > "$X/inner.after"
+    if [ -f "$inner/scripts/check-ci.sh" ]; then ok "f: the project inside has its files"; else bad "f: the project inside lost its files"; fi
+    same "f: the project inside is unchanged" "$X/inner.installed" "$X/inner.after"
+    if jq -e '.extraKnownMarketplaces == {"himmel": {"source": {"source": "github", "repo": "me/fork"}}}' "$shared" >/dev/null 2>&1; then ok "f: a source the user put in under the same name stays"
+    else bad "f: plugin sources: $(cat "$shared" 2>&1)"; fi
+    mkdir "$X/away" && mv "$X/home/.himmel/provenance"* "$X/away/"
+    ( cd "$inner" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1
+    if grep -q 'kept (no ledger): plugins of this project' "$X/un.out" && ! grep -q 'uninstall-plugins.sh' "$X/un.out"; then ok "f: without the install record no plugin of the computer is offered for removal"
+    else bad "f: without the install record: $(grep -iE 'plugin' "$X/un.out" | head -n 4)"; fi
+  fi
+  echo DONE
+}
+
+for c in a b c d e f; do "case_$c" > "$TMP/$c.out" 2>&1 & done
 wait
 failed=0
-for c in a b c d e; do
+for c in a b c d e f; do
   cat "$TMP/$c.out"
   grep -qx DONE "$TMP/$c.out" || { bad "$c: the case did not reach its end"; failed=$((failed + 1)); }
   failed=$((failed + $(grep -c '^FAIL ' "$TMP/$c.out")))

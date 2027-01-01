@@ -2385,6 +2385,8 @@ elif ! class_removes "$_ix_plug"; then
   say_machine "  kept (manifest class ${M_CLASS[$_ix_plug]})."
 elif ! _claude_bin=$(resolve_tool claude); then
   report_unresolved "[4/8] Claude plugins" claude --skip-plugins
+elif [ "$LEDGER_OK" -ne 1 ] && [ "$ONLY_PROJECT" -eq 1 ]; then
+  echo "  kept (no ledger): plugins of this project cannot be told from those of the whole computer"
 elif [ "$LEDGER_OK" -ne 1 ]; then
   echo "  kept (no ledger): himmel's template plugins"
   ledger_owned_hand_command
@@ -2780,6 +2782,11 @@ unwire_local_settings() {
   unwire_settings "$local_f"
 }
 
+# shellcheck disable=SC2016
+_OWN_SOURCE_JQ='def value: (.source? // {}) | if type == "object" then (.repo // .url // .path // "") else "" end;
+  def himmels($file; $n): ($file.extraKnownMarketplaces[$n] | value) as $now | ($template[0].extraKnownMarketplaces[$n] | value) as $given
+    | if $n == "himmel" then ($now | endswith("/marketplace")) else ($given == "" or $now == $given) end;'
+
 only_own_entries_left() {
   local ours sources
   sources=$(prov_read_units --kind marketplace | jq -sc '[.[] | select(.ours == true) | .unit] | unique') || return 1
@@ -2788,7 +2795,9 @@ only_own_entries_left() {
            elif .kind == "json-key" and ((.unit // "") | startswith("/" + $group + "/"))
            then .unit[($group | length) + 2:] | gsub("~1"; "/") | gsub("~0"; "~")
            else empty end] | unique') || return 1
-  jq -e --arg group "$2" --argjson ours "$ours" --argjson sources "$sources" '.[$group] | type == "object" and ((keys - $ours) == keys)
+  jq -e --arg group "$2" --argjson ours "$ours" --argjson sources "$sources" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"'
+    . as $file | .[$group] | type == "object"
+    and all(keys[]; . as $k | ($ours | index($k)) == null or ($group == "extraKnownMarketplaces" and (himmels($file; $k) | not)))
     and ($group != "enabledPlugins" or all(keys[]; (split("@") | last) as $s | any($sources[]; . == $s) | not))' "$1" >/dev/null 2>&1
 }
 
@@ -2798,7 +2807,10 @@ drop_project_marketplaces() {
     [ -n "$u" ] && [ "$HALTED" -eq 0 ] || continue
     name=$(jq -r '.unit' <<< "$u"); path=$(jq -r '.path' <<< "$u")
     jq -e --arg n "$name" '.extraKnownMarketplaces | objects | has($n)' "$path" >/dev/null 2>&1 || continue
-    if ! rh_helper_ok "project marketplace entry" "$path"; then
+    if ! jq -e --arg n "$name" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"' . as $file | himmels($file; $n)' "$path" >/dev/null 2>&1; then
+      echo "  kept your own plugin source $name in $path"
+      prov_read_outcome kept "$u" user-modified
+    elif ! rh_helper_ok "project marketplace entry" "$path"; then
       fail_step "[7/8] Claude marketplaces: skipped $path, it fails the real-home check"
     elif [ "$DRY_RUN" -eq 1 ]; then
       echo "DRY: would remove the plugin source $name from $path"
