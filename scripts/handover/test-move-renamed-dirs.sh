@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# scripts/handover/test-move-renamed-dirs.sh — Covers move-renamed-dirs.sh on a
-# fixture handover tree with a fixture registry of made-up pairs: the .md and
-# .sh files under the root trade each old spelling for the new one without
-# touching look-alikes, dual-spelled lines, other slices, other file types or
-# .git; --check and --dry-run report pending work and change nothing; a second
-# run changes nothing; bad arguments are refused.
+# scripts/handover/test-move-renamed-dirs.sh — hermetic tests for move-renamed-dirs.sh on a fixture handover tree and alias registry.
 # shellcheck disable=SC2016  # fixture lines carry a literal $R
 set -uo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

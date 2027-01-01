@@ -115,65 +115,29 @@ rm -f "$FAKE/marketplace/plugins/obsidian-triage/tools/ensure-deps.sh"
 mkdir -p "$FAKE/scripts/lib"
 cp "$ROOT/scripts/lib/qmd-bounded.sh" "$FAKE/scripts/lib/qmd-bounded.sh"
 printf '%s\n' 'qmd_cmd() { qmd "$@"; }' > "$FAKE/scripts/lib/qmd-bin.sh"
-# shellcheck disable=SC2016  # literal fixture text, expanded by nothing
-printf '%s\n' '_graphify_version() { printf '"'"'%s\n'"'"' "${GRAPHIFY_VERSION:-9.8.7}"; }' > "$FAKE/scripts/lib/graphify-bin.sh"
 run "$EMPTY" --dry-run
-for step in graphify graphify-graph qmd qmd-index; do
+for step in qmd qmd-index; do
   case "$OUT" in *"step=$step "*) ok "dry-run plans step $step" ;; *) bad "dry-run omits step $step: $OUT" ;; esac
 done
-case "$OUT" in *"step=graphify action=install graphifyy==9.8.7 "*) ok "graphify installs at the in-repo pin" ;; *) bad "graphify not at the in-repo pin: $OUT" ;; esac
-case "$OUT" in *"graphifyy["*) bad "graphify installs a backend extra: $OUT" ;; *) ok "graphify installs no semantic-backend extra" ;; esac
-case "$OUT" in *"step=graphify-graph action=build graphify update "*) ok "graph build is the AST-only update" ;; *) bad "graph build is not 'graphify update': $OUT" ;; esac
-case "$OUT" in *"--backend"*|*"/graphify "*) bad "setup plans a semantic graphify run: $OUT" ;; *) ok "no semantic graphify run planned" ;; esac
 case "$OUT" in *"step=qmd-index action=add $FAKE --name himmel"*) ok "qmd indexes only this repo as himmel" ;; *) bad "qmd-index not the repo-only himmel collection: $OUT" ;; esac
 case "$OUT" in *luna*|*vault*|*HANDOVER*) bad "setup plans a vault or handover path: $OUT" ;; *) ok "no vault or handover path planned" ;; esac
 case "$OUT" in *"qmd pull"*|*"qmd embed"*) bad "setup plans a model pull or embed: $OUT" ;; *) ok "qmd stays BM25-only (no pull, no embed)" ;; esac
 order="$(printf '%s\n' "$OUT" | sed -n 's/^step=\([^ ]*\) .*/\1/p' | tr '\n' ' ')"
-case "$order" in *"graphify graphify-graph "*"qmd qmd-index "*) ok "graph build follows its install, index follows qmd" ;; *) bad "graphify/qmd step order: $order" ;; esac
+case "$order" in *"qmd qmd-index "*) ok "index follows qmd" ;; *) bad "qmd step order: $order" ;; esac
 GQ="$TMP/gq"; mkdir -p "$GQ"; cp "$HAVE"/* "$GQ/"
 ln -s "$(command -v timeout)" "$GQ/timeout"
 ln -s "$(command -v dirname)" "$GQ/dirname"
 for t in env bash mktemp cat rm sleep pkill; do ln -s "$(command -v "$t")" "$GQ/$t"; done
-printf '#!/bin/sh\nexit 0\n' > "$GQ/graphify"
 # shellcheck disable=SC2016  # $1/$2 belong to the stub script
 printf '#!/bin/sh\n[ "$1 $2" = "collection list" ] && echo "himmel (qmd://himmel/)"\nexit 0\n' > "$GQ/qmd"
-chmod +x "$GQ/graphify" "$GQ/qmd"
+chmod +x "$GQ/qmd"
 run "$GQ" --dry-run
-case "$OUT" in *"step=graphify action=skip"*) ok "present graphify is skipped" ;; *) bad "present graphify not skipped: $OUT" ;; esac
 case "$OUT" in *"step=qmd action=skip"*) ok "present qmd is skipped" ;; *) bad "present qmd not skipped: $OUT" ;; esac
 case "$OUT" in *"step=qmd-index action=refresh $FAKE --name himmel"*) ok "an existing himmel collection is rebuilt from this clone" ;; *) bad "existing himmel collection not refreshed (stale index): $OUT" ;; esac
-GV="$TMP/gver"; mkdir -p "$GV"; cp "$GQ"/* "$GV/"
-for t in head grep; do ln -s "$(command -v "$t")" "$GV/$t"; done
-printf '#!/bin/sh\necho "graphify 9.8.6"\n' > "$GV/graphify"; chmod +x "$GV/graphify"
-run "$GV" --dry-run
-case "$OUT" in *"step=graphify action=install graphifyy==9.8.7 "*) ok "graphify off the pin is reinstalled at the pin" ;; *) bad "graphify off the pin not reinstalled: $OUT" ;; esac
-printf '#!/bin/sh\necho "graphify 9.8.7"\n' > "$GV/graphify"
-run "$GV" --dry-run
-case "$OUT" in *"step=graphify action=skip"*) ok "graphify at the pin is skipped" ;; *) bad "graphify at the pin not skipped: $OUT" ;; esac
-cp "$FAKE/scripts/lib/graphify-bin.sh" "$TMP/graphify-bin.plain"
-FSHA="0123456789abcdef0123456789abcdef01234567"
-{
-  # shellcheck disable=SC2016  # literal fixture text
-  printf '%s\n' '_graphify_version() { printf '"'"'%s\n'"'"' "${GRAPHIFY_VERSION:-9.8.7+himmel.1}"; }'
-  printf '%s\n' "_graphify_fork_ref() { printf '%s\\n' \"\${GRAPHIFY_FORK_REF:-$FSHA}\"; }"
-} > "$FAKE/scripts/lib/graphify-bin.sh"
-printf '#!/bin/sh\necho "graphify 9.8.7"\n' > "$GV/graphify"
-run "$GV" --dry-run
-case "$OUT" in *"step=graphify action=install graphifyy @ git+https://github.com/yotamleo-org/graphify@$FSHA "*) ok "upstream base off the fork pin reinstalls from the fork ref" ;; *) bad "fork ref not installed: $OUT" ;; esac
-printf '#!/bin/sh\necho "graphify 9.8.7+himmel.1"\n' > "$GV/graphify"
-run "$GV" --dry-run
-case "$OUT" in *"step=graphify action=skip"*) ok "the stamped fork build is at the pin" ;; *) bad "stamped fork build not at the pin: $OUT" ;; esac
-cp "$TMP/graphify-bin.plain" "$FAKE/scripts/lib/graphify-bin.sh"
 GF="$TMP/gfail"; mkdir -p "$GF"; cp "$HAVE"/* "$GF/"
 for t in timeout sh tail mkdir bash; do ln -s "$(command -v "$t")" "$GF/$t"; done
-printf '#!/bin/sh\necho "pip boom" >&2\nexit 1\n' > "$GF/python3"; chmod +x "$GF/python3"
 printf '#!/bin/sh\nexit 0\n' > "$GF/qmd"; chmod +x "$GF/qmd"
 mkdir -p "$FAKE/scripts/jira/dist" "$FAKE/marketplace/plugins/obsidian-triage/tools/node_modules"; : > "$FAKE/scripts/jira/dist/index.js"
-OUT="$(env -i PATH="$GF" HIMMEL_CLOUD_ROOT="$FAKE" TMPDIR="$TMP" "$BASH_BIN" "$SETUP" 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ]; then ok "failing graphify install keeps rc 0"; else bad "failing graphify install rc=$RC: $OUT"; fi
-case "$OUT" in *"step=graphify FAILED"*) ok "graphify install failure is reported" ;; *) bad "graphify install failure silent: $OUT" ;; esac
-case "$OUT" in *"step=graphify-graph action=skip"*) ok "no graph build without graphify" ;; *) bad "graph build attempted without graphify: $OUT" ;; esac
-case "$OUT" in *"step=qmd-index action=add"*) ok "a failed graphify install does not stop qmd" ;; *) bad "qmd-index not reached after the graphify failure: $OUT" ;; esac
 cp "$ROOT/scripts/lib/qmd-bounded.sh" "$FAKE/scripts/lib/qmd-bounded.sh"
 cat > "$FAKE/scripts/lib/qmd-bin.sh" <<EOF
 qmd_cmd() { /bin/sh "$TMP/installed-qmd" "\$@"; }
@@ -193,15 +157,6 @@ if [ -f "$TMP/qmd-registered" ] && [ "$(cat "$TMP/qmd-registered")" = "$FAKE" ];
 OUT="$(env -i PATH="$GF" HOME="$TMP/home" HIMMEL_CLOUD_ROOT="$FAKE" TMPDIR="$TMP" "$BASH_BIN" "$SETUP" 2>&1)"; RC=$?
 case "$OUT" in *"step=qmd-index FAILED"*"himmel collection missing after setup"*) ok "missing collection fails setup step loudly" ;; *) bad "missing collection silently succeeds: $OUT" ;; esac
 rm -f "$TMP/qmd-no-register"
-cat > "$GF/graphify" <<EOF
-#!/bin/sh
-/bin/pwd > "$TMP/graph-cwd"
-mkdir -p graphify-out
-printf '{}\\n' > graphify-out/graph.json
-EOF
-chmod +x "$GF/graphify"
-OUT="$(env -i PATH="$GF" HOME="$TMP/home" HIMMEL_CLOUD_ROOT="$FAKE" TMPDIR="$TMP" "$BASH_BIN" "$SETUP" 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(cat "$TMP/graph-cwd")" = "$FAKE" ] && [ -f "$FAKE/graphify-out/graph.json" ]; then ok "setup builds graph inside the session checkout"; else bad "graph not built inside checkout: $OUT"; fi
 rm -rf "$FAKE/scripts/jira/dist" "$FAKE/marketplace/plugins/obsidian-triage/tools/node_modules" "$FAKE/scripts/lib"
 
 GT="$TMP/gitrepo"; mkdir -p "$GT/.git/hooks" "$GT/scripts/jira"
@@ -256,7 +211,6 @@ else
 fi
 
 recipe_text="$(cat "$RECIPE")"
-case "$recipe_text" in *'bash scripts/cloud/setup-env.sh'*'graphify query "cloud route classification" --graph graphify-out/graph.json'*) ok "probe builds and queries the classified session graph" ;; *) bad "probe still queries the unclassified cached graph" ;; esac
 case "$recipe_text" in *'bash scripts/lib/qmd-bounded.sh search "cloud environment" -c himmel'*) ok "probe searches through bounded repo-only qmd" ;; *) bad "probe does not use bounded scoped search" ;; esac
 
 HOST="$TMP/it's a \$x dir"
@@ -267,15 +221,11 @@ HB="$TMP/hostile"; mkdir -p "$HB"; cp "$HAVE"/* "$HB/"
 for t in timeout sh tail mkdir bash dirname pwd mktemp cat rm sleep pkill head grep; do ln -s "$(command -v "$t")" "$HB/$t"; done
 # shellcheck disable=SC2016  # stub script text, expanded when the stub runs
 printf '#!/bin/sh\necho "jira:$(pwd)" >> "$HIMMEL_PWD_LOG"\nexit 0\n' > "$HB/npm"
-# shellcheck disable=SC2016
-printf '#!/bin/sh\necho "graphify:$(pwd)" >> "$HIMMEL_PWD_LOG"\nexit 0\n' > "$HB/graphify"
 printf '#!/bin/sh\nexit 0\n' > "$HB/qmd"
-chmod +x "$HB/npm" "$HB/graphify" "$HB/qmd"
+chmod +x "$HB/npm" "$HB/qmd"
 : > "$TMP/pwd.log"
 OUT="$(env -i PATH="$HB" HIMMEL_CLOUD_ROOT="$HOST" TMPDIR="$TMP" HIMMEL_PWD_LOG="$TMP/pwd.log" "$BASH_BIN" "$SETUP" 2>&1)"; RC=$?
 case "$OUT" in *"step=jira-dist FAILED"*) bad "jira build broke on a hostile clone path: $OUT" ;; *) ok "jira build survives a quote/space/\$ clone path" ;; esac
-case "$OUT" in *"step=graphify-graph FAILED"*) bad "graphify update broke on a hostile clone path: $OUT" ;; *) ok "graphify update survives a quote/space/\$ clone path" ;; esac
-if grep -qxF "graphify:$HOST" "$TMP/pwd.log"; then ok "graphify ran in the verbatim clone path"; else bad "graphify did not run in the verbatim path: $(cat "$TMP/pwd.log")"; fi
 if grep -qxF "jira:$HOST/scripts/jira" "$TMP/pwd.log"; then ok "jira build ran in the verbatim jira dir"; else bad "jira build did not run in the verbatim path: $(cat "$TMP/pwd.log")"; fi
 
 if bash -n "$SETUP"; then ok "bash -n clean"; else bad "bash -n failed"; fi

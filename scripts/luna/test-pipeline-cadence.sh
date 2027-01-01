@@ -431,7 +431,7 @@ assert_contains "harvest x-media-enrich call takes no shell prefix" "with no tim
 assert_contains "harvest x-media-enrich says the fetch ends inside the tool timeout" "stops starting clips once its 1200 s run budget is spent" "$harvest_sh_plain"
 assert_contains "harvest runner sets the fetch budget and a tool limit above it" "export X_MEDIA_BUDGET_S=1200 BASH_MAX_TIMEOUT_MS=1500000" "$harvest_sh"
 assert_contains "harvest x-media-enrich prints one named done line with its counts" "X-MEDIA-ENRICH done: <E> enriched, <F> failed, <P> pending" "$harvest_sh_plain"
-assert_contains "harvest x-media-enrich pending counts failed and partial retries too" "the sum of its partial and failed counts and its remaining and not started counts" "$harvest_sh_plain"
+assert_contains "harvest x-media-enrich pending counts failed, partial and held clips too" "the sum of its partial and failed counts and its remaining and not started counts, plus its held count" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich names an unfinished step" "X-MEDIA-ENRICH unfinished: <reason>" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich still runs digest and re-scan after a tool timeout" "still run the digest and re-scan steps for the clips it wrote" "$harvest_sh_plain"
 if command -v jq >/dev/null 2>&1; then

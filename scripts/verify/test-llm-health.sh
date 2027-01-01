@@ -495,4 +495,4 @@ test('a described tool call, another tool, another file or a turn-limit result i
 });
 EOF
 export REPO WORK
-node --test "$WORK/health.test.mjs"
+bash "$REPO/scripts/lib/js-tests-end.sh" -- node --test "$WORK/health.test.mjs"

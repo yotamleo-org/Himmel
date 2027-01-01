@@ -16,7 +16,7 @@ jobs:
     name: secret-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -114,7 +114,7 @@ jobs:
     name: security-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -211,7 +211,7 @@ jobs:
     name: lint
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -280,8 +280,8 @@ jobs:
           check node scripts/lib/gen-secrets-doc.mjs check
           check bash scripts/docs/gen-tooling-catalog.sh --check
           check bash scripts/docs/gen-profiles-catalog.sh --check
-          check node --test scripts/lanes/tests/skill-listing.test.mjs
-          check node --test --test-name-pattern 'no covered call site spawns a bare' scripts/hooks/run-hook-with-bash.test.mjs
+          check bash scripts/lib/js-tests-end.sh -- node --test scripts/lanes/tests/skill-listing.test.mjs
+          check bash scripts/lib/js-tests-end.sh -- node --test --test-name-pattern 'no covered call site spawns a bare' scripts/hooks/run-hook-with-bash.test.mjs
           check node --test --test-name-pattern 'row readers stay in the reviewed files' scripts/state/tests/rows.test.mjs
           check env TK_ROWS=TK5 bash scripts/handover/chief-kit/test-tick-state-db.sh
           check python3 scripts/eval/retrieval-eval/retrieval-eval.py check --repo . --questions scripts/eval/retrieval-eval/questions.jsonl
@@ -301,6 +301,7 @@ jobs:
       picked: ${{ steps.pick.outputs.picked }}
       parts: ${{ steps.pick.outputs.parts }}
       go: ${{ steps.pick.outputs.go }}
+      arch: ${{ steps.pick.outputs.arch }}
     defaults:
       run:
         shell: bash -eo pipefail {0}
@@ -314,7 +315,10 @@ jobs:
         env:
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
         run: |
-          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | bash scripts/ci/pick-tests.sh | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
+          git diff --name-only -z --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-z"
+          if grep -qzE '^(packaging/aur/|scripts/release/build-tarball\.sh$|\.github/workflows/pr\.yml$)' "$RUNNER_TEMP/changed-z"; then echo arch=true >> "$GITHUB_OUTPUT"; fi
+          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+          bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
           bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" >> "$GITHUB_OUTPUT"
 
   go:
@@ -349,7 +353,7 @@ jobs:
         part: ${{ fromJSON(needs.pick.outputs.parts) }}
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -394,34 +398,58 @@ jobs:
       - name: Start atd (CI image)
         if: ${{ job.container.id }}
         run: sudo atd
+      - name: Put pinned uv on PATH (requirements-resolve suite)
+        if: ${{ !job.container.id && !startsWith(matrix.part, 'others ') && contains(needs.pick.outputs.picked, 'test-requirements-resolve.sh') }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          grep '\.sh$' "$RUNNER_TEMP/picked" > "$RUNNER_TEMP/shell" || exit 0
+          shard_list=$(bash scripts/ci/run-shell-tests.sh --list --only-list "$RUNNER_TEMP/shell" --shard "$PART" .)
+          if ! grep -qxF '[RUN ] marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh' <<< "$shard_list"; then exit 0; fi
+          ver=0.14.0
+          sha=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/astral-sh/uv/releases/download/${ver}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$RUNNER_TEMP/uv.tgz"
+          echo "${sha}  $RUNNER_TEMP/uv.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/uv-bin"
+          tar -xzf "$RUNNER_TEMP/uv.tgz" -C "$RUNNER_TEMP/uv-bin" --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
+          echo "$RUNNER_TEMP/uv-bin" >> "$GITHUB_PATH"
       - name: Allow unprivileged user namespaces (bwrap sandbox)
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Run them
         env:
+          HIMMEL_REQUIRE_UV: "1"
           HIMMEL_REPO: ${{ github.workspace }}
           GUARD_CORPUS_TIER: fast
           PART: ${{ matrix.part }}
         run: |
-          picked="$RUNNER_TEMP/picked" red=""
-          grep '\.sh$' "$picked" > "$RUNNER_TEMP/shell" || true
-          if grep -q '^marketplace/plugins/obsidian-triage/' "$picked"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
-          if [ "$PART" != others ]; then
+          picked="$RUNNER_TEMP/part" red=""
+          prepare_notes() {
+            if grep -q '^marketplace/plugins/obsidian-triage/' "$picked"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
+          }
+          if [[ "$PART" != "others "* ]]; then
+            grep '\.sh$' "$RUNNER_TEMP/picked" > "$RUNNER_TEMP/shell"
+            if grep -q '^marketplace/plugins/obsidian-triage/' "$RUNNER_TEMP/shell"; then
+              bash scripts/ci/run-shell-tests.sh --list --only-list "$RUNNER_TEMP/shell" --shard "$PART" . | sed -n 's/^\[RUN \] //p' > "$picked"
+              prepare_notes
+            fi
             bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
             bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
           fi
+          bash scripts/ci/pick-parts.sh --others "${PART#others }" "$RUNNER_TEMP/picked" > "$picked"
+          [ -s "$picked" ] || { echo "empty part: $PART" >&2; exit 1; }
+          prepare_notes
           if grep -qE '/(readiness-tools\.test\.mjs|test-proof-transition\.py)$' "$picked"; then (cd scripts/jira && npm ci --ignore-scripts && npm run build); fi
           while IFS= read -r t <&3; do
             echo "== $t"
             case "$t" in
-              *.sh) continue ;;
               package:*)
                 (
                   cd "${t#package:}"
                   if [ -f bun.lock ]; then
-                    bun install --frozen-lockfile --ignore-scripts && bun test
+                    bun install --frozen-lockfile --ignore-scripts && bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- bun test
                   else
                     npm ci --ignore-scripts && npm test
                   fi
@@ -429,7 +457,9 @@ jobs:
               bun:*) bash scripts/ci/run-bun-tests.sh "${t#bun:}" "${t#bun:}" --path-ignore-patterns='scripts/observability/*.test.mjs' --dots || red="$red $t" ;;
               *.py) python3 "$t" || red="$red $t" ;;
               *.mjs | *.js | *.ts | *.tsx)
-                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bun test "./$t"; else node --test "$t"; fi || red="$red $t" ;;
+                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bash scripts/lib/js-tests-end.sh -- bun test "./$t"
+                elif grep -q "[\"']node:test[\"']" "$t"; then bash scripts/lib/js-tests-end.sh -- node --test "$t"
+                else node --test "$t"; fi || red="$red $t" ;;
               *) echo "no runner here: $t" ;;
             esac
           done 3< "$picked"
@@ -437,11 +467,30 @@ jobs:
             echo "red:$red" >&2
             exit 1
           fi
-          echo "$(grep -vc '\.sh$' "$picked" || true) test files or packages, all green"
+          echo "$(wc -l < "$picked") test files or packages, all green"
+
+  arch-package:
+    name: arch-package
+    needs: pick
+    if: ${{ needs.pick.outputs.arch == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+      - name: Test the package in an Arch container
+        run: bash packaging/aur/test-pkgbuild.sh --runtime docker
 
   tests:
     name: tests
-    needs: [pick, part, go]
+    needs: [pick, part, go, arch-package]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions: {}
@@ -454,8 +503,11 @@ jobs:
           PARTS: ${{ needs.pick.outputs.parts }}
           GO: ${{ needs.go.result }}
           MODULES: ${{ needs.pick.outputs.go }}
+          ARCH: ${{ needs.arch-package.result }}
+          PACKAGE: ${{ needs.pick.outputs.arch }}
         run: |
-          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES"
+          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES, arch package: $ARCH $PACKAGE"
           [ "$PICK" = success ]
           [ "$PART" = success ] || [ "$PART $PARTS" = 'skipped []' ]
           [ "$GO" = success ] || [ "$GO $MODULES" = 'skipped ' ]
+          [ "$ARCH" = success ] || [ "$ARCH $PACKAGE" = 'skipped ' ]

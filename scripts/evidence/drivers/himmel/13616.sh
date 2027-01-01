@@ -2,7 +2,7 @@
 # evidence: station-sync.sh --pr does not restart the Status page for a merge the main checkout does not have yet, says the restart is owed, and the next sync after the checkout has moved restarts it exactly once.
 # verify: fix
 # not-shown: The real himmel-ui.service, the rebuild itself, GitHub and the live main checkout (https://www.freedesktop.org/software/systemd/man/latest/systemctl.html); a stand-in for the update counts the restarts, a stand-in names the merge, the checkout is a scratch repository.
-# mutate: scripts/handover/chief-kit/station-sync.sh::git -C "$PRIMARY" merge-base --is-ancestor "$1" HEAD 2>/dev/null
+# mutate: scripts/handover/station-sync.sh::git -C "$PRIMARY" merge-base --is-ancestor "$1" HEAD 2>/dev/null
 set -u
 
 . scripts/lib/prim.sh

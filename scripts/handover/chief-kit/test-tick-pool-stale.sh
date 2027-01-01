@@ -2,16 +2,7 @@
 # shellcheck disable=SC2059  # the ticket-key prefix is spliced into printf format text on purpose
 # test-tick-pool-stale.sh — tick.sh --pool-stale re-checks every Live-state
 # `pool-disposition:` line whose target names a ticket key or `PR <n>` and reports
-# pool-stale=<n>:<KEY>,... when every named blocker is Done or merged (`?` for an unreadable
-# target, never stale; a still-open target stays quiet), and residual-unversioned=<n>:<KEY>,...
-# for open residuals of open focus-version tickets that carry no fixVersion, leaving out a To Do
-# ticket below High whose last release ruling is its own BACKLOG (or a MOVE to backlog). Fixture mirror and
-# a stub gh (TICK_GH_CMD) only: no Jira, GitHub or live chief doc is touched.
-#
-# SUT overrides the script under test (the RED control: a tick without --pool-stale fails
-# every row). PLATFORM GUARD: the chief kit is Linux-only. bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-tick-pool-stale.sh
+# pool-stale=<n>:<KEY>,... when every named blocker is Done or merged.
 set -u
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')

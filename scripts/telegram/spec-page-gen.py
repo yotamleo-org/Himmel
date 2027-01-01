@@ -11,7 +11,7 @@ a body line starting with Status:, and a body line saying "not for signature" ma
 refuse (naming file and line) and write nothing, because the draft state lives in the missing critic
 seal. Only the plain spellings are refused: a decorated one (a bold or quoted Status:, other draft
 wording) is not, and the page reaches the operator only after a critic reads those bytes. It prints two lines, the sha256 of the md it read and of the page it wrote; the critic
-reads both files, quotes both shas, and both get sealed (chief-kit/critic-seal.sh, one run per file),
+reads both files, quotes both shas, and both get sealed (scripts/handover/critic-seal.sh, one run per file),
 because send-file wants a seal for the page's own bytes.
 """
 import hashlib

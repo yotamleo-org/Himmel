@@ -37,6 +37,7 @@ fresh() { local lock=$1 py=$2 name=$3 rc=0 out
 }
 fresh "$tools/requirements-whisper.txt" 3.12 whisper
 fresh "$tools/requirements-scrapling.txt" 3.11.5 scrapling
+fresh "$tools/requirements-whisper-cuda.txt" 3.12 cuda
 
 sed 's/^curl-cffi==.*/curl-cffi==0.15.0 \\/' "$tools/requirements-scrapling.txt" > "$tmp/stale.txt"
 rc=0; out=$(resolve 3.11.5 "$tmp/stale.txt") || rc=$?

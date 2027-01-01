@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-append-cr-bugs.sh — CR->bug bridge.
-# Verifies: open Critical/Important findings as tracked bugs (deduped by
-# finding-id), reopen on regression, and resolve a vanished finding ONLY when
-# the raising critic was panel-available that run (the F-D guard).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; S="$HERE/append-cr-bugs.sh"; BUG="$HERE/bug.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT

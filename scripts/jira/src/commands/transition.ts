@@ -356,7 +356,7 @@ export function registerTransition(program: Command): void {
           'GET', `/issue/${key}?fields=description,status`);
         if (issue.fields.description === undefined) throw new Error('proof: current requirements unreadable');
         const mirror = renderIssue(issue, []);
-        const output = execFileSync('python3', [fileURLToPath(new URL('../../../handover/chief-kit/proof-validate.py', import.meta.url)),
+        const output = execFileSync('python3', [fileURLToPath(new URL('../../../handover/proof-validate.py', import.meta.url)),
           '--bucket', options.proofBucket!, mode, options.proof!, '--decision', options.proofDecision!, '--current-stdin',
           ...(decisionHash ? ['--decision-hash', decisionHash] : [])],
           { input: JSON.stringify({ key, mirror, status: issue.fields.status?.name, category: issue.fields.status?.statusCategory?.key, unstamped }), encoding: 'utf8', timeout: 100_000 });

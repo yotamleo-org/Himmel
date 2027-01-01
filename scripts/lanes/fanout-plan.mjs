@@ -1,18 +1,5 @@
 // scripts/lanes/fanout-plan.mjs
 // Deterministic work-type -> lane routing for /fanout.
-//
-// Fan-out has been a per-dispatch HABIT, not a primitive: /afk-shift
-// dispatches with no model named at all, and a destructive worktree cleanup
-// was once fanned out to Sonnet (judgement/irreversible work belongs at
-// Fable). buildFanoutPlan() reports every violation as an error and never emits a plan
-// entry for one, so a command built on top of this cannot silently dispatch it.
-//
-// Off its recommendation (a destructive item on a type other than `judgement`,
-// or a named lane that is not claude-tier) an item plans only with a valid
-// `reason` (or `authority`), recorded as the entry's `deviation`; the router's
-// KEEP answer (spent bank, egress) still applies to the lane. A lane the live
-// roster (resolve.mjs --json) marks `dormant` is refused outright: dormant is a
-// policy closure, not merely "unavailable".
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -116,6 +103,19 @@ function liveLaneRoster() {
 }
 
 if (process.argv[1]?.endsWith('fanout-plan.mjs')) {
+  if (['-h', '--help'].includes(process.argv[2])) {
+    process.stdout.write(`fanout-plan.mjs - give each work item of a fan-out a lane, a model and an effort.
+
+usage: node fanout-plan.mjs [items.json]       without a file it reads stdin
+
+The input is a JSON array; each item needs an id and a type (judgement, reasoning, research, bulk,
+implementation). A destructive item of another type than judgement, or a lane outside the Claude
+tiers, needs a reason; the plan then shows it as a deviation. A dormant lane is always refused.
+
+exit: 0 the plan is printed as JSON; 1 refused, each item to fix is named; 2 unreadable input
+`);
+    process.exit(0);
+  }
   let items;
   try { items = readItems(process.argv[2]); }
   catch (e) { process.stderr.write(`fanout-plan: cannot read items — ${e.message}\n`); process.exit(2); }

@@ -22,7 +22,7 @@ disable-model-invocation: true
    For each proposal marked `skill: correct`, read `marketplace/plugins/pstack/skills/correct/SKILL.md` in the Himmel checkout and apply the correction ladder to the cited class. Draft or extend its restructure ticket; do not implement from this read-only tuning run. Require a check that rejects a genuine historical ordinary defect and passes a correct control before retiring the class in the implementation PR.
 6. Deferred-escape classes: fixes whose root cause was a deferred review residual carry the `deferred-escape` label and the residual's `class-<id>` (written by himmel's `scripts/cr/mark-deferred-escape.sh`, not shipped to adopted projects). Tally them:
    ```bash
-   bash "$HIMMEL_REPO/scripts/cr/escape-classes.sh"
+   bash "$HIMMEL_REPO/scripts/handover/escape-classes.sh"
    ```
    Read the `top escape class:` line and propose one calibration change for that class: a tighter defer rule in `$HIMMEL_REPO/scripts/cr/critics.json` or `.coderabbit.yaml`, or a promotion on the known-findings ladder. When it says `none`, report the unclassified tickets and propose nothing until they carry a class label. When stderr carries `WARN escape-classes` (the 500-row cap), the tally is partial: get complete counts before choosing a class. A ticket listed as `unclassified` is reported as such and never assigned a class. Approval follows step 5: critic and CodeRabbit rules are operator-approved, a ladder promotion takes the catalog/lint/standard-line route (GO with an opus judge); write the proposal into the step 4 file, never apply it in this run.
 7. Re-run note: the miner is read-only and idempotent; re-running after new /pr-check rounds refreshes the clusters.

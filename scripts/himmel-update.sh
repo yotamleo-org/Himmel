@@ -100,7 +100,7 @@ report_plugin_gap() {
         if [ -n "$other" ]; then
             shadowed="$shadowed  $name  (currently: $other)
 "
-        elif printf '%s\n' "$installed_specs" | grep -Fxq "$name@$mp_name"; then
+        elif grep -Fxq "$name@$mp_name" < <(printf '%s\n' "$installed_specs"); then
             ok=$((ok + 1))
             iv=$(jq -r --arg k "$name@$mp_name" "$entry_q | .version // empty" "$installed_json" 2>/dev/null | tr -d '\r' || true)
             lp="$ROOT/marketplace/plugins/$name/.claude-plugin/plugin.json"
@@ -1261,7 +1261,7 @@ _rewire_statusline_file() {
     fi
 
     cur=$(jq -r '.statusLine.command? // ""' "$settings" 2>/dev/null || printf '')
-    if ! printf '%s' "$cur" | grep -Eq "$match_re"; then
+    if ! grep -Eq "$match_re" < <(printf '%s\n' "$cur"); then
         echo "    skip: statusLine not himmel-wired — leaving it alone."
         return 0
     fi
@@ -1729,7 +1729,6 @@ STATUS_jira_cli="not-attempted";      DETAIL_jira_cli=""
 STATUS_qmd_fork="not-attempted";      DETAIL_qmd_fork=""
 STATUS_hermes="not-attempted";        DETAIL_hermes=""
 STATUS_luna_template="not-attempted"; DETAIL_luna_template=""
-STATUS_graphify="";                   DETAIL_graphify=""
 STATUS_env_migration="";              DETAIL_env_migration=""
 STATUS_cron_runner_migration="";      DETAIL_cron_runner_migration=""
 STATUS_t3_providers="";               DETAIL_t3_providers=""
@@ -2295,7 +2294,7 @@ qmd_daemon_serving() {
             -H 'Accept: application/json, text/event-stream' \
             -d "$payload" "$url" 2>/dev/null)" || return 1
     fi
-    if printf '%s' "$body" | grep -Eq '"serverInfo"[[:space:]]*:[[:space:]]*\{[^}]*"name"[[:space:]]*:[[:space:]]*"qmd"'; then
+    if grep -Eq '"serverInfo"[[:space:]]*:[[:space:]]*\{[^}]*"name"[[:space:]]*:[[:space:]]*"qmd"' < <(printf '%s\n' "$body"); then
         return 0
     fi
     hostport="${url#*://}"; hostport="${hostport%%/*}"
@@ -2570,7 +2569,7 @@ update_luna_template() {
         return 0
     fi
     if [ "$rc" -eq 0 ]; then
-        if printf '%s' "$out" | grep -qi "already current"; then
+        if grep -qi "already current" < <(printf '%s\n' "$out"); then
             STATUS_luna_template="up-to-date"
         else
             STATUS_luna_template="updated"
@@ -2636,9 +2635,6 @@ EOF
         esac
         printf '    %-14s %-14s %s\n' "$left" "left out" "$why"
     done
-    if [ -n "$STATUS_graphify" ]; then
-        printf '    %-14s %-14s %s\n' "graphify" "$STATUS_graphify" "$DETAIL_graphify"
-    fi
     if [ -n "$STATUS_env_migration" ]; then
         printf '    %-14s %-14s %s\n' "env_migration" "$STATUS_env_migration" "$DETAIL_env_migration"
     fi
@@ -2992,43 +2988,6 @@ EOF
 }
 
 _probe_tool_row() { PROBE_TOOL_ROWS="${PROBE_TOOL_ROWS}$1|$2|${3//|//}"$'\n'; }
-
-sync_graphify() {
-    local lib="$ROOT/scripts/lib/graphify-bin.sh"
-    echo "==> graphify pin sync"
-    echo "    (skips while a live Claude session holds graphify-mcp; to clear it, reconnect /mcp or quit the holders, then re-run: bash scripts/himmel-update.sh --graphify-only — e.g. with no session live, from a scheduled slot)"
-    if [ ! -f "$lib" ]; then
-        echo "    skip: graphify-bin.sh not found ($lib)."
-        return 0
-    fi
-    if ! command -v uv >/dev/null 2>&1; then
-        local uv_hint
-        if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
-            uv_hint="brew install uv"
-        else
-            uv_hint="bash scripts/machine-setup/ubuntu.sh   (installs the checksum-pinned uv)"
-        fi
-        echo "    WARNING: uv not on PATH — graphify is uv-managed and will NOT install or update"
-        echo "    on this machine until uv is installed. Install uv: $uv_hint   (see docs/setup/new-machine.md)"
-        STATUS_graphify="skipped"; DETAIL_graphify="uv missing — $uv_hint"
-        return 0
-    fi
-    # shellcheck source=lib/graphify-bin.sh
-    # shellcheck disable=SC1090,SC1091
-    if ! . "$lib" 2>/dev/null; then
-        echo "    warn: could not load graphify-bin.sh (non-fatal)." >&2
-        return 0
-    fi
-    graphify_update || echo "    warn: graphify pin sync did not complete — see the message above for the resulting state." >&2
-    local skip_summary
-    skip_summary="$(graphify_pin_skip_summary)"
-    if [ -n "$skip_summary" ]; then
-        STATUS_graphify="skipped"
-        DETAIL_graphify="$skip_summary — pin NOT advanced; clear: bash scripts/himmel-update.sh --graphify-only (no live session)"
-    fi
-    graphify_price_hooks
-    return 0
-}
 
 _semver_cmp() {
     [ -n "$1" ] && [ -n "$2" ] || return 2
@@ -4707,7 +4666,7 @@ Modes:
 USAGE
     printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork hermes cgroup_watch'
     cat <<'USAGE'
-                      luna_template graphify marketplaces toolchain tools
+                      luna_template marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
                       plugin-refresh (update version-behind @himmel plugins in
                       user and project scopes, prune entries for deleted
@@ -4720,8 +4679,6 @@ USAGE
                       harness_links (link shared user skills into set-up
                       harness homes)
                       tmp_reap (arm the hourly reaper of the disk temp root)
-  --graphify-only     alias for --only graphify: clear a graphify pin-sync skip
-                      from a slot with no live Claude session
   --plugins-check     just the plugin install-state report; no git, no network
   -h, --help          this text
 
@@ -4730,7 +4687,8 @@ Options (any position):
                       full update and --check only: leave these steps out
                       (the --only names, e.g. --skip hermes,env_migration,
                       and codex = the Codex setup, luna_mcp = the Luna search
-                      server, which have no --only form);
+                      server, graphify = the removal of old graphify entries,
+                      which have no --only form);
                       the status table shows each as left out
   -v, -vv, -vvv, --verbose
                       print the full step-by-step output; the default shows
@@ -5081,9 +5039,6 @@ if [ -t 1 ]; then UPD_TTY_OUT=1; fi
 
 case "${1:-}" in
     ""|--check|--dry-run|--versions|--only|--plugins-check|--rebuild-stale) ;;
-    --graphify-only)
-        shift
-        set -- --only graphify "$@" ;;
     -h|--help)
         print_usage
         exit 0 ;;
@@ -5093,8 +5048,8 @@ case "${1:-}" in
         exit 2 ;;
 esac
 
-UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch telegram afk_helper qmd_fork hermes luna_template graphify marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
-UPD_SKIP_MORE="codex luna_mcp"
+UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch telegram afk_helper qmd_fork hermes luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
+UPD_SKIP_MORE="codex luna_mcp graphify"
 
 if [ -n "$upd_skip_given" ]; then
     case "${1:-}" in
@@ -5214,7 +5169,6 @@ if [ "${1:-}" = "--only" ]; then
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
         hermes)        run_hermes_step apply    || only_rc=1 ;;
         luna_template) update_luna_template apply || only_rc=1 ;;
-        graphify)      sync_graphify ;;
         marketplaces)  UPD_REFRESH_EXTERNAL=1 sync_marketplaces ;;
         toolchain)     report_toolchain apply ;;
         clis)          sync_agent_clis apply || only_rc=1 ;;
@@ -5239,9 +5193,27 @@ if [ "${1:-}" = "--only" ]; then
     exit "$only_rc"
 fi
 
+rotate_hook_logs() {
+    local script="$ROOT/scripts/observability/hook-log-rotate.mjs" err="" dir
+    local dirs=("$ROOT")
+    [ -f "$script" ] && command -v node >/dev/null 2>&1 || return 0
+    if command -v jq >/dev/null 2>&1; then
+        while IFS= read -r dir; do
+            [ -z "$dir" ] || [ "$dir" -ef "$ROOT" ] || dirs+=("$dir")
+        done <<EOF
+$(_listed_projects 2>/dev/null || true)
+EOF
+    fi
+    if ! err="$(node "$script" "${dirs[@]}" 2>&1 >/dev/null)"; then
+        printf '    warn: hook log rotation failed (non-fatal): %s\n' "${err%%$'\n'*}" >&2
+    fi
+    return 0
+}
+
 if [ "${1:-}" = "--rebuild-stale" ]; then
     rebuild_rc=0
     rebuild_stale || rebuild_rc=$?
+    rotate_hook_logs
     exit "$rebuild_rc"
 fi
 
@@ -5290,8 +5262,7 @@ UPD_TAIL=(
     "hard|-|update_antigravity_backstop apply|antigravity user-scope hook backstop|antigravity backstop"
     "soft|clis|sync_agent_clis apply|Claude Code and Codex programs|agent CLIs"
     "hard|-|rewire_statusline|status line wiring in Claude settings"
-    "hard|graphify|sync_graphify|graphify program pin|graphify"
-    "soft|-|retire_map_program|the graphify plugin switch himmel wrote in Claude settings"
+    "soft|graphify|retire_map_program|graphify entries himmel wrote (the program stays)"
     "soft|config_ui|update_config_ui apply|config UI rebuild and restart|config UI"
     "soft|statechart|update_statechart_renderer apply|statechart renderer|statechart renderer"
     "soft|luna_mcp|update_luna_mcp|luna-mcp rebuild and restart|luna MCP"
@@ -5321,6 +5292,7 @@ UPD_TAIL=(
     "soft|t3_providers|sync_t3_providers|T3 provider instances"
     "soft|harness_links|sync_harness_links|skill links for other agents"
     "soft|tmp_reap|sync_tmp_reap|disk temp cleaner (hourly job)"
+    "soft|-|rotate_hook_logs|hook run log rotation"
 )
 
 update_station_facts() {
@@ -5429,7 +5401,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     upd_step "cron runners"
     run_cron_runner_migration check || true
     retire_map_jobs --check || true
-    retire_map_program --check || true
+    skipped graphify || retire_map_program --check || true
     upd_print_parts
     print_status_table
     exit 0
@@ -5505,7 +5477,7 @@ report_running_sessions() {
 chain_rc=0
 SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
 hermes_rc=0
-UPD_STEPS=27
+UPD_STEPS=26
 
 upd_step "checkout"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
