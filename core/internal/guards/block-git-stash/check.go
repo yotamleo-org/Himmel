@@ -1,4 +1,4 @@
-// Package gitstash answers for commands that do not name a stash verb.
+// Package gitstash answers for Bash commands that do not name a stash verb.
 // The Bash guard handles all possible stash operations.
 package gitstash
 
@@ -19,7 +19,7 @@ func Check(input guards.Input) (guards.Decision, error) {
 		}
 	}
 	call, ok := input.Call()
-	if !ok || (call.Tool != "Bash" && call.Tool != "PowerShell") {
+	if !ok || call.Tool != "Bash" {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	args := call.Doc.Fields["tool_input"]
