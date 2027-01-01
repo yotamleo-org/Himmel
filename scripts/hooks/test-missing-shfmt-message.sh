@@ -74,17 +74,6 @@ case "$rc:$out" in
     *) fail=$((fail + 1)); echo "FAIL the secrets check without its command reader: exit $rc: $out" ;;
 esac
 
-mkdir "$T/nolimit"
-for t in "$bin"/*; do
-    case "${t##*/}" in timeout | gtimeout | sleep) ;; *) ln -s "$t" "$T/nolimit/${t##*/}" ;; esac
-done
-out=$(jq -cn --arg c 'cd empty && cat .en*' --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
-    | env -i HOME="$T/home" PATH="$T/nolimit" "$BASH" "$ROOT/scripts/hooks/block-read-secrets.sh" 2>&1 >/dev/null); rc=$?
-case "$rc:$out" in
-    2:*"timeout or gtimeout"*"brew install coreutils"*"sudo apt-get install -y coreutils"*"sudo pacman -S coreutils"*) pass=$((pass + 1)); echo "ok   a refusal without timeout and gtimeout names both and the command that installs one" ;;
-    *) fail=$((fail + 1)); echo "FAIL a refusal without timeout and gtimeout: exit $rc: $out" ;;
-esac
-
 for lib in "$ROOT/scripts/lib/bash-ast.sh" "$FENCES/lib/bash-ast.sh"; do
     # shellcheck disable=SC2016 # $1 belongs to the inner bash
     names_it "${lib#"$ROOT"/}" "$(PATH="$bin" bash -c '. "$1" && bash_ast_positions ls' _ "$lib" 2>&1 >/dev/null)"

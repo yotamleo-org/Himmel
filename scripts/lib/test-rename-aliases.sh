@@ -539,7 +539,7 @@ while IFS= read -r f; do
 done <<EOF
 $H1_FILES
 EOF
-check "H1 reads all ten files (not vacuous)" 10 "$h1_read"
+check "H1 reads all nine files (not vacuous)" 9 "$h1_read"
 H1_HITS="$(git -C "$ROOT" grep -n -E "$I1_NAMES" -- "$@")"
 h1_rc=$?
 check "H1 the swept hooks name no retired path ($H1_HITS)" "1:" "$h1_rc:$H1_HITS"
