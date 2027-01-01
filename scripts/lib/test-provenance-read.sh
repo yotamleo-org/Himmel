@@ -795,6 +795,8 @@ u=$(u_for --path "$S9")
 bkje=$(field "$u" '.eff_pre.backup')
 cp -p "$bkje" "$td/je1.bk.orig"
 BEFORE_JE=$(cat "$S9")
+PATH="$td/nohash:$PATH" prov_read_verdict "$u" >/dev/null 2>&1; rcno=$?
+check "6110: hook entry: without a checksum tool it is not taken for absent" "$rcno" "1"
 said=$(PATH="$td/nohash:$PATH" prov_read_apply "$u" restore 2>&1); rcno=$?
 check "6110: hook entry: without a checksum tool the restore is refused" "$rcno" "1"
 check "6110: hook entry: and the message names the missing checksum, not a mismatch" "$(printf '%s\n' "$said" | grep -c 'could not compute the checksum'):$(printf '%s\n' "$said" | grep -c 'does not match')" "1:0"
@@ -831,7 +833,7 @@ mv "$bk10" "$td/bk10.orig"
 for state in missing empty damaged; do
     case "$state" in empty) : > "$bk10" ;; damaged) printf '{{{' > "$bk10" ;; esac
     said=$(prov_read_drop_empty_if_ours "$S10" env 2>&1)
-    check "6110: old record without a checksum: a saved copy that is $state is named" "$(printf '%s\n' "$said" | grep -cF "missing or damaged, so it is not put back as it was: $bk10")" "1"
+    check "6110: old record without a checksum: a saved copy that is $state is named" "$(printf '%s\n' "$said" | grep -cF "is not put back as it was: the saved copy is missing or damaged: $bk10")" "1"
     check "6110: old record without a checksum: $state: the file stays as it was" "$(jq -c . "$S10")" '{"env":{}}'
 done
 printf '{}' > "$bk10"

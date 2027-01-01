@@ -403,7 +403,7 @@ drop_empty_block() {
   prov_read_drop_empty_if_ours "$file" "$key" "$@" || rc=$?
   case "$rc" in
     0) ;;
-    "$PROV_READ_BLOCK_NOT_PUT_BACK") STEPS_INCOMPLETE+=("$step ledger: /$key in $file was not put back as it was before himmel") ;;
+    "$PROV_READ_BLOCK_NOT_PUT_BACK") STEPS_INCOMPLETE+=("$step ledger: /$key in $file was not put back as it was before himmel: $PROV_READ_BLOCK_WHY") ;;
     *)
       echo "  WARN: could not drop the now-empty /$key from $file" >&2
       fail_step "$step ledger: could not drop the now-empty /$key from $file" ;;
@@ -1362,10 +1362,6 @@ if command -v jq >/dev/null 2>&1; then
   _prov_ledger_path="$(prov_ledger_path 2>/dev/null || true)"
   case "$PROV_READ_STATE" in
     ok)
-      if prov_read_units | jq -se 'any(.[]; (.eff_post.sha? // .eff_pre.sha? // "") != "")' >/dev/null && ! prov_sha_text probe >/dev/null; then
-        echo "ERROR: the checksum program of this computer does not work (sha256sum, or shasum where that is missing), so your files cannot be compared with the install record. Nothing was changed. Repair it and run this again." >&2
-        exit 2
-      fi
       LEDGER_OK=1
       echo "provenance: ledger $_prov_ledger_path — $PROV_READ_ROWS rows ($PROV_READ_BAD_ROWS skipped)"
       if [ "$PROV_READ_PARTIAL" -eq 1 ]; then
@@ -1642,7 +1638,11 @@ save_live_copy() {
 
 ledger_apply_unit() {
   local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
-  verdict=$(prov_read_verdict "$u") || { fail_step "$_step ledger verdict: could not read current state for a unit"; return 0; }
+  if ! verdict=$(prov_read_verdict "$u"); then
+    if prov_sha_text probe >/dev/null; then fail_step "$_step ledger verdict: could not read current state for a unit"
+    else fail_step "$_step ledger verdict: the checksum program of this computer does not work (sha256sum, or shasum where that is missing), so your files cannot be compared with the install record"; fi
+    return 0
+  fi
   action="${verdict%% *}"; reason="${verdict#* }"
   unit=$(printf '%s' "$u" | jq -r 'if .kind == "block" then (.path // .unit // "?") else (.unit // .path // "?") end')
   _apply_args=()

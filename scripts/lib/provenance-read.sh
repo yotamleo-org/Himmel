@@ -317,6 +317,7 @@ prov_read_current() {
             if _provread_json_elem_locate "$container" "$elemsha" >/dev/null; then
                 printf '%s' "$elemsha"
             else
+                prov_sha_text probe >/dev/null || return 1
                 printf 'ABSENT'
             fi
             ;;
@@ -647,7 +648,14 @@ prov_read_apply() {
     esac
 }
 
-PROV_READ_BLOCK_NOT_PUT_BACK=3
+PROV_READ_BLOCK_NOT_PUT_BACK=3 PROV_READ_BLOCK_WHY=""
+
+_provread_block_stays() {
+    PROV_READ_BLOCK_WHY="$3"
+    _provread_err "$2 is not put back as it was: $PROV_READ_BLOCK_WHY"
+    prov_read_outcome failed "$1" block-not-put-back "$4"
+    return "$PROV_READ_BLOCK_NOT_PUT_BACK"
+}
 
 prov_read_drop_empty_if_ours() {
     local file="$1" key="$2" dry=0
@@ -676,23 +684,20 @@ prov_read_drop_empty_if_ours() {
     backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
     if [ -n "$eff_sha" ]; then
         if ! null_sha=$(prov_sha_json null) || ! empty_sha=$(prov_sha_json '{}'); then
-            _provread_err "could not compute a checksum, so /$key in $file is not put back as it was"
-            prov_read_outcome failed "$unit_row" block-not-put-back "$backup"
-            return "$PROV_READ_BLOCK_NOT_PUT_BACK"
+            _provread_block_stays "$unit_row" "/$key in $file" "could not compute a checksum" "$backup"
+            return
         fi
         if [ "$null_sha" != "$eff_sha" ]; then
             [ "$empty_sha" != "$eff_sha" ] && [ -n "$backup" ] || return 0
             if [ -f "$backup" ] && was=$(_prov_json_canon "$(cat "$backup")") && was_sha=$(prov_sha_text "$was") && [ "$was_sha" = "$eff_sha" ]; then return 0; fi
-            _provread_err "the saved copy of /$key in $file is not the recorded one, so it is not put back as it was: $backup"
-            prov_read_outcome failed "$unit_row" block-not-put-back "$backup"
-            return "$PROV_READ_BLOCK_NOT_PUT_BACK"
+            _provread_block_stays "$unit_row" "/$key in $file" "the saved copy is not the recorded one: $backup" "$backup"
+            return
         fi
     else
         [ -n "$backup" ] || return 0
         if [ ! -f "$backup" ] || ! was=$(_prov_json_canon "$(cat "$backup")"); then
-            _provread_err "the saved copy of /$key in $file is missing or damaged, so it is not put back as it was: $backup"
-            prov_read_outcome failed "$unit_row" block-not-put-back "$backup"
-            return "$PROV_READ_BLOCK_NOT_PUT_BACK"
+            _provread_block_stays "$unit_row" "/$key in $file" "the saved copy is missing or damaged: $backup" "$backup"
+            return
         fi
         [ "$was" = "null" ] || return 0
     fi

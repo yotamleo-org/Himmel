@@ -457,7 +457,7 @@ env23_uninstall() {
 }
 env23_named_and_went_on() {
   check "RED17 $1: the summary names the block that was not put back" \
-    "$rc23|$(grep -cF -- "- [6/8] ledger: /env in $CASE_SETTINGS was not put back" <<< "$out23")" '2|1'
+    "$rc23|$(grep -cF -- "- [6/8] ledger: /env in $CASE_SETTINGS was not put back as it was before himmel: the saved copy is" <<< "$out23")" '2|1'
   check "RED17 $1: and the later steps still ran" \
     "$([ -e "$CASE_DIR/.claude/himmel" ] && echo kept || echo removed)|$(grep -c 'Halted at' <<< "$out23")" 'removed|0'
 }
@@ -476,7 +476,7 @@ env23_named_and_went_on "sha mismatch"
 check "RED17 sha mismatch: its saved copy is kept" "$([ -f "$(env23_backup)" ] && echo kept || echo gone)" kept
 check "RED17 sha mismatch: the closing report asks you to look at it" \
   "$(grep -c "$CASE_SETTINGS  json-key  /env  could not be put back" <<< "$out23")" 1
-out23=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks --purge-state 2>&1)
+out23=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks --purge-state 2>&1)
 check "RED17 sha mismatch: a purge keeps the saved copy and the record too" \
   "$([ -f "$(env23_backup)" ] && echo kept || echo gone)|$(grep -c 'these backups are still held' <<< "$out23")" 'kept|1'
 check "RED17: a /env backup that fails its recorded sha leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
@@ -495,10 +495,9 @@ mkdir -p "$SUITE_TMP/nohash"
 for tool in sha256sum shasum; do printf '#!/bin/sh\nexit 127\n' > "$SUITE_TMP/nohash/$tool"; chmod +x "$SUITE_TMP/nohash/$tool"; done
 before23=$(cat "$CASE_SETTINGS")
 PATH="$SUITE_TMP/nohash:$PATH" env23_uninstall
-check "RED17 no checksum program: uninstall says so and stops" \
-  "$rc23|$(grep -c '^ERROR: the checksum program of this computer does not work' <<< "$out23")" '2|1'
-check "RED17 no checksum program: before it changes anything" \
-  "$([ "$(cat "$CASE_SETTINGS")" = "$before23" ] && echo same || echo changed)|$(grep -c '^\[1/8\]' <<< "$out23")" 'same|0'
+check "RED17 no checksum program: the summary says so" \
+  "$rc23|$(grep -c '^  - .*the checksum program of this computer does not work' <<< "$out23")" '2|1'
+check "RED17 no checksum program: the settings stay as they were" "$(cat "$CASE_SETTINGS")" "$before23"
 new_case red17a
 printf '{}\n' > "$CASE_SETTINGS"
 bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
