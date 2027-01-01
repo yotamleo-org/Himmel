@@ -218,8 +218,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   (it needs bun and takes about a minute); if that build fails, the
   other pages still work, and you can build this one by hand with
   `cd scripts/config-ui/agui-web && bun install && bun run build`.
-- **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set and open
-  `/agui/#console=<chief doc name>`. The page then shows the
+- **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set, open
+  the address it prints, and then `/agui/#console=<chief doc name>` in the same browser. The page then shows the
   chief's board (the `board.mjs --json` output, served read-only and redacted at the
   token-gated `GET /api/agui/board?console=<name>`, read from the board JSON file beside the doc). **Fleet** tab: verb-led
   rows for what needs you, and on each running row its goal, six stage dots (dispatch,

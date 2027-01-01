@@ -44,18 +44,21 @@ export function pageHref({ here, id, run, view }) {
   return (here === "console" ? "" : "/") + "#/" + id + (view ? "?view=" + view : "");
 }
 
-/** Links hold no key, so a tab without one asks the other open tabs of these pages for theirs. */
-export function shareKey(key, take) {
+const keyWorks = async (key) => { try { return (await fetch("/api/mode", { headers: { "X-Himmel-Token": key }, cache: "no-store" })).ok; } catch (_) { return false; } };
+/** Links hold no key, so a tab without one asks the other open tabs of these pages for theirs. A tab gives only a key that still works. */
+export function shareKey(key, take, works = keyWorks) {
   const tabs = new BroadcastChannel("himmel.key"), until = Date.now() + 2000;
   let asking = !key();
+  let closed = false;
+  const give = async (mine) => { if (mine && await works(mine) && !closed) tabs.postMessage({ key: mine }); };
   tabs.onmessage = ({ data }) => {
-    if (data === "ask") { if (key()) tabs.postMessage({ key: key() }); return; }
+    if (data === "ask") { give(key()); return; }
     if (!asking || key() || Date.now() > until || !/^[0-9a-f]+$/.test(data?.key)) return;
     asking = false;
     take(data.key);
   };
   if (asking) tabs.postMessage("ask");
-  return () => tabs.close();
+  return () => { closed = true; tabs.close(); };
 }
 
 const decodedOrTyped = (s) => { try { return decodeURIComponent(s); } catch (_) { return s; } };

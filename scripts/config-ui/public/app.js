@@ -44,7 +44,7 @@ let lastProbe = null;
 const landing = parseLanding(location.hash);
 const TAB_KEY = "himmel.fleet-token";
 const keptToken = () => { try { return sessionStorage.getItem(TAB_KEY) || ""; } catch (_) { return ""; } };
-const keepToken = (t) => { try { sessionStorage.setItem(TAB_KEY, t); } catch (_) {} };
+const keepToken = (t) => { try { sessionStorage.setItem(TAB_KEY, t); return true; } catch (_) { return false; } };
 let token = landing ? landing.token : keptToken();
 if (landing) keepToken(token);
 async function adoptToken() {
@@ -346,7 +346,7 @@ async function loadMode() {
 loadMode();
 function repaintForToken() { loadLayers(); bar.read(); renderPages(); if (feed || currentPage.needsFeed === false) paint(); }
 if (!landing) adoptToken().then((ok) => { if (ok) repaintForToken(); });
-shareKey(() => token, (key) => { keepToken(key); location.reload(); });
+shareKey(() => token, (key) => { if (keepToken(key)) location.reload(); });
 
 function loginHref() { return "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash); }
 function loginBadge() {

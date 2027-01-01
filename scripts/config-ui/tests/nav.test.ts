@@ -280,11 +280,12 @@ test("the bar's controls show a count only once it was read, and Needs you is a 
 let stops: (() => void)[] = [];
 afterEach(() => { for (const f of stops) f(); stops = []; });
 
-test("a tab without a key gets it from another open tab, one that has a key or has lost it later does not", async () => {
-  const share = (nav as any).shareKey as (key: () => string, take: (k: string) => void) => () => void;
+test("a tab without a key gets one that still works from another open tab, one that has a key or has lost it later does not", async () => {
+  const DEAD = "d".repeat(64);
+  const share = (nav as any).shareKey as (key: () => string, take: (k: string) => void, works: (k: string) => Promise<boolean>) => () => void;
   const settle = () => new Promise((r) => setTimeout(r, 50));
-  const tab = (key: string) => { const t = { key, took: [] as string[] }; stops.push(share(() => t.key, (k) => { t.took.push(k); t.key = k; })); return t; };
-  const alone = tab("");
+  const tab = (key: string) => { const t = { key, took: [] as string[] }; stops.push(share(() => t.key, (k) => { t.took.push(k); t.key = k; }, async (k) => k !== DEAD)); return t; };
+  const alone = tab(""), old = tab(DEAD);
   await settle();
   expect(alone.took).toEqual([]);
   const signedIn = tab(TOKEN), other = tab("b".repeat(64));
@@ -292,7 +293,18 @@ test("a tab without a key gets it from another open tab, one that has a key or h
   other.key = "";
   const fresh = tab("");
   await settle();
-  expect([signedIn.took, other.took, fresh.took]).toEqual([[], [], [TOKEN]]);
+  expect([old.took, signedIn.took, other.took, fresh.took]).toEqual([[], [], [], [TOKEN]]);
+});
+
+test("a page takes a shared key with one reload, and does not reload in a browser that keeps nothing", () => {
+  const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
+  const keep = /^const keepToken = .*$/m.exec(src)![0], take = /^shareKey\(.*$/m.exec(src)![0];
+  const reloads = (setItem: () => void) => {
+    let n = 0;
+    new Function("sessionStorage", "TAB_KEY", "token", "shareKey", "location", `${keep}\n${take}`)({ setItem }, "k", "", (_: unknown, got: (k: string) => void) => got(TOKEN), { reload: () => { n++; } });
+    return n;
+  };
+  expect([reloads(() => {}), reloads(() => { throw new Error("storage is off"); })]).toEqual([1, 0]);
 });
 
 test("the shared rail files are served like every other page: same headers, no token", async () => {
