@@ -1081,6 +1081,7 @@ rs_ast_prove() {
                 compgen -G "$pat" || [ "$?" -le 1 ] || exit 3
                 exit 0
             ) || { RS_AST_WHY="the glob $pat could not be expanded in $d"; return 1; }
+            if m=$(LC_ALL=C sort -u <<<"$ms"); then ms=$m; fi
             while IFS= read -r m; do
                 [ -n "$m" ] || continue
                 case "$m" in /*) ;; *) m=$d/$m ;; esac
@@ -1384,6 +1385,7 @@ g4_glob_secret() {
     set +f
     # shellcheck disable=SC2086 # the glob is the point
     for m in $v; do
+        case "$m" in /* | '~'*) ;; *) if [ -z "${CR_FLOOR_KEY_DIR:-}" ] && _fp_plain_file "$PWD/$m"; then continue; fi ;; esac
         if is_secret_path "$m"; then set -f; return 0; fi
     done
     set -f

@@ -21,6 +21,8 @@ FAIL_CODE=""
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/cadence-format.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$ROOT/scripts/lib/crontab-locked-rmw.sh" || exit 2
 
 resolve_primary() {
     local common
@@ -133,15 +135,11 @@ finish_run() {
 }
 
 cron_read() {
-    local err
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
-    if CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    err="$CRON_TAB"; CRON_TAB=""
-    case "$err" in
-        *"no crontab"*) return 0 ;;
-        *) echo "ERR clip-relevance-cadence: cannot read the crontab: $err" >&2; return 1 ;;
-    esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" && { CRON_TAB=""; return 0; }
+    echo "ERR clip-relevance-cadence: cannot read the crontab: $CRON_TAB" >&2; CRON_TAB=""; return 1
 }
 cron_row_re() { printf '^[[:space:]]*[^#[:space:]].*[[:space:]]# %s[[:space:]]*$' "$TASK_NAME"; }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -E "$(cron_row_re)" || true; }

@@ -115,10 +115,8 @@ read_tab() {
     local rc=0
     CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" || rc=$?
     [ "$rc" -ne 0 ] || return 0
-    case "$CRON_TAB" in
-        *"no crontab"*) CRON_TAB="" ;;
-        *) die 4 "cannot read the crontab: $CRON_TAB" ;;
-    esac
+    crontab_is_empty "$rc" "$CRON_TAB" || die 4 "cannot read the crontab: $CRON_TAB"
+    CRON_TAB=""
 }
 
 cmd_status() {
