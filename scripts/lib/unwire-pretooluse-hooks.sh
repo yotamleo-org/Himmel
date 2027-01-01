@@ -164,14 +164,18 @@ unwire_antigravity_hooks() {
   [ -s "$settings" ] || return 0
   rule="$(_unwire_antigravity)" || { echo "unwire-pretooluse-hooks: no Antigravity entry from wire-pretooluse-hooks.sh" >&2; return 1; }
   # shellcheck disable=SC2016  # a jq program: $k and $spec are jq bindings
-  if ! out=$(jq --arg k "$_UNWIRE_ANTIGRAVITY_KEY" --argjson spec "${rule##*$'\n'}" "${rule%$'\n'*}"' if (.[$k] | ours($spec)) then del(.[$k]) elif has($k) then "changed" else empty end' "$settings"); then
+  if ! out=$(jq --arg k "$_UNWIRE_ANTIGRAVITY_KEY" --argjson spec "${rule##*$'\n'}" "${rule%$'\n'*}"' if (.[$k] | ours($spec)) then del(.[$k]) elif has($k) then (if .[$k] | tostring | contains("harnesses/antigravity-checks.sh") then "changed" else "other" end) else empty end' "$settings"); then
     echo "unwire-pretooluse-hooks: $settings could not be read as a hook list -- left unchanged" >&2
     return 1
   fi
   [ -n "$out" ] || return 0
-  if [ "$out" = '"changed"' ]; then
+  if [ "$out" = '"other"' ]; then
     echo "  left the entry $_UNWIRE_ANTIGRAVITY_KEY in $settings: it is not as the install wrote it. Remove it yourself if you do not want it."
     return 0
+  fi
+  if [ "$out" = '"changed"' ]; then
+    echo "  left the entry $_UNWIRE_ANTIGRAVITY_KEY in $settings: it is not as the install wrote it, and it starts Himmel's checks. Without them Antigravity would refuse every call, so the uninstall stops here. Take the entry out yourself, then run the uninstall again." >&2
+    return 1
   fi
   if [ "$dry_run" -eq 1 ]; then
     echo "DRY: remove himmel's Antigravity checks from $settings"
