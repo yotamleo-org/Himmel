@@ -366,8 +366,8 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
             if [[ ${words[0]##*/} =~ ^(bash|sh|zsh|dash|ksh)$ ]]; then
                 for k in ${GU_SR[s]:-}; do
                     case ${ST_RO[k]} in
-                        '<<' | '<<-' | [0-9]'<<' | [0-9]'<<-') IN_BODIES[${#IN_BODIES[@]}]=${DG_HDB[HD_ORD[k]]:-} IN_BASES[${#IN_BASES[@]}]=$base ;;
-                        '<<<' | [0-9]'<<<') IN_BODIES[${#IN_BODIES[@]}]=${ST_W[k]} IN_BASES[${#IN_BASES[@]}]=$base ;;
+                        '<<' | '<<-' | '0<<' | '0<<-') IN_BODIES[${#IN_BODIES[@]}]=${DG_HDB[HD_ORD[k]]:-} IN_BASES[${#IN_BASES[@]}]=$base ;;
+                        '<<<' | '0<<<') IN_BODIES[${#IN_BODIES[@]}]=${ST_W[k]} IN_BASES[${#IN_BASES[@]}]=$base ;;
                     esac
                 done
             fi

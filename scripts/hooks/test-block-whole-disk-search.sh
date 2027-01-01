@@ -109,6 +109,8 @@ refused $'cat <<A; bash <<B\ntext\nA\nfind ~ -type f\nB' 'a shell heredoc opened
 refused "cd ~/.claude && bash -c \"bash -c 'find . -type f'\"" 'a relative root two shells deep after cd into a huge tree'
 allowed $'printf \'%s\\n\' "bash <<EOF\nfind ~ -type f\nEOF"' 'a heredoc written inside a quoted argument is only text'
 allowed "cd ~/himmel_tmp/ticket-1 && bash -c \"bash -c 'find . -type f'\"" 'a relative root two shells deep after cd into one worktree'
+allowed $'bash -c true 3<<\'EOF\'\nfind ~ -type f\nEOF' 'a heredoc on another file descriptor is not shell input'
+allowed "bash -c true 3<<< 'du -sh ~'" 'a here-string on another file descriptor is not shell input'
 
 # The chief: a copy of the guard and its libraries in a made-up checkout, a made-up T3 database and chief registry.
 c="$w/widget/scripts"
