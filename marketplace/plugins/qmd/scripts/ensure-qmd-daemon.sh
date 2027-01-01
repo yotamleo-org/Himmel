@@ -685,7 +685,7 @@ stale_recycle() {
   echo "$$" > "$recycle_lock/owner"
   # shellcheck disable=SC2064 # expand now: the lock path and our pid are fixed for this run
   trap "[ \"\$(cat '$recycle_lock/owner' 2>/dev/null)\" = '$$' ] && rm -rf '$recycle_lock'" EXIT
-  date +%s > "$recycle_lock/at"
+  date +%s >| "$recycle_lock/at"
 
   read_pidfile || { echo "$who: the pidfile vanished while waiting for the lock - cannot verify" >&2; return 1; }
   if [ "$pf_m" -lt "$stamp_m" ] && pid_is_ours "$pid" "$pf_m"; then

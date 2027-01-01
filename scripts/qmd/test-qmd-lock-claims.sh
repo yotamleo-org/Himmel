@@ -61,8 +61,9 @@ case "$*" in */recycle.stamp) [ ! -d "$LOCK" ] || inside holder ;; esac
 exec "$REAL_CAT" "$@"
 EOF_STUB
 stub rmdir <<'EOF_STUB'
-[ "$1" != "$CONTESTED" ] || : > "$S/lost"
-exec "$REAL_RMDIR" "$@"
+"$REAL_RMDIR" "$@" && exit 0
+[ "$1" != "$CONTESTED" ] || [ ! -d "$1" ] || : > "$S/lost"
+exit 1
 EOF_STUB
 stub date <<'EOF_STUB'
 if [ "$*" = +%s ] && [ "$MODE" = slow ] && [ ! -d "$LOCK" ]; then echo 1; exit 0; fi
