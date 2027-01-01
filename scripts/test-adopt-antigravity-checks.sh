@@ -119,7 +119,11 @@ case_checks() {
     STARTDIR="$P" start_entry "$P"
     names_the_install "checks: nor when the project has lost its own"
     mv "$X/starter" "$P/$STARTER"
-    rm -r "$X/home/scripts"
+    mkdir -p "$X/home/gits/scripts/harnesses" && cp "$X/home/$STARTER" "$X/home/gits/$STARTER"
+    git init -q --separate-git-dir "$X/home/gits/apart.git" "$X/home/apart" || bad "checks: fixture with its git folder apart"
+    STARTDIR="$X/home/apart" start_entry "$P"
+    names_the_install "checks: nor a program beside a git folder that lies apart"
+    rm -r "$X/home/scripts" "$X/home/gits" "$X/home/apart"
 
     for t in search_web update_steps invoke_subagent mcp_docs_search; do
       ask "$P" "$P" "$t" '{"Query":"x"}'
