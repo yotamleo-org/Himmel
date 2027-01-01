@@ -27,7 +27,16 @@ Shapes:
   true-after-read  "|| true" or "|| :" after any $(...) or a read on the line
   default-zero     "|| echo 0" or "|| echo []", also with printf
   catch-value      .mjs: a catch that answers 0, '', [], {}, true or process.exit(0)
-  idle-mark        a "swallow-ok: <reason>" that exempts nothing
+  idle-mark        a "swallow-ok: <reason>" that exempts nothing; at a harmless form below it
+                   may stay
+Harmless, and never reported:
+  read -d '' with "|| true"     it always ends with a failure, at the end of its input;
+                                not with "< file", which may be missing
+  x=$(...) || rc=$?             when one of the next lines reads that code
+  x=$(...) || die "..."         also deny, refuse, usage and fail
+  x=$(...) || x=unknown         also '?', UNREAD and FAILED
+  x=$(...), an empty x refused  the first line that reads x is [ -n "$x" ] || return 1,
+                                [ -z "$x" ] && exit 1 or the same with "if"
 "swallow-ok: <reason>" on the line, or on the comment line above, exempts it.
 Exit: 0 clean, or the baseline was written; 1 new findings (path:line: shape: text);
       2 usage error or cannot evaluate.
@@ -70,6 +79,14 @@ export P_WORD='(^|[ \t;&|{!(])[A-Za-z_][A-Za-z0-9_]*\+?=[^ \t]*$'
 export P_COMMAND='^[ \t]+[^ \t;|&)}#<>\\]'
 export P_REDIRECT='^[ \t]+([0-9]*[<>]+[&|]?|&>+)[ \t]*("[^"]*"|[^ \t;|&)"])+'
 export P_MASKED='(^|[;&|{][ \t]*)(local|declare|typeset|export|readonly)[ \t][^;]*="?\$\('
+LEAVE='((return|exit)[ \t]+([1-9]|"?\$)|(die|deny|refuse|usage|fail)([ \t;}]|$))'
+export P_LEAVE="^$LEAVE"
+export P_OR_LEAVE="^[ \\t]*\\|\\|[ \\t]*(\\{[ \\t]*((echo|printf)[ \\t][^|;]*;[ \\t]*)?)?$LEAVE"
+export P_AND_LEAVE="^[ \\t]*&&[ \\t]*(\\{[ \\t]*((echo|printf)[ \\t][^|;]*;[ \\t]*)?)?$LEAVE"
+export P_NAMED="\\)\"?[ \\t]*\\|\\|[ \\t]*(\\{[ \\t]*)?(die|deny|refuse|usage|fail)([ \\t;}]|\$)"
+export P_KEPT='\)"?[ \t]*\|\|[ \t]*(\{[ \t]*)?[A-Za-z_]*(rc|RC)=(\$\?|[1-9])'
+export P_UNKNOWN="\\|\\|[ \\t]*[A-Za-z_][A-Za-z0-9_]*=[\"']?(\\?|unknown|UNKNOWN|UNREAD|FAILED)[\"']?([ \\t;})]|\$)"
+export P_TO_END="(^|[ \\t;])read[ \\t]([^|;&<]|<<)*-d[ \\t]*(''|\"\")([^|;&<]|<<)*\\|\\|[ \\t]*(true|:)[ \\t]*(#.*)?\$"
 OK_VALUE="(return[ \\t]+(0|''|\"\"|\\[\\]|\\{\\}|true)|process\\.exit\\(0\\))[ \\t]*;?"
 export P_RETURN="(^|[;{)][ \\t]*)$OK_VALUE([ \\t]*\\}.*)?\$"
 export P_CATCH='(^|[^.A-Za-z0-9_$])catch[ \t]*(\([^)]*\))?[ \t]*\{[ \t]*'
@@ -83,10 +100,51 @@ scan() {
     BEGIN {
         pd = ENVIRON["P_DEVNULL"]; pt = ENVIRON["P_TRUE"]; pz = ENVIRON["P_ZERO"]; prev_ok = 0
         ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pa = ENVIRON["P_ASSIGN"]; pw = ENVIRON["P_WORD"]; px = ENVIRON["P_COMMAND"]; pe = ENVIRON["P_REDIRECT"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
+        pl = ENVIRON["P_LEAVE"]; po = ENVIRON["P_OR_LEAVE"]; pn = ENVIRON["P_AND_LEAVE"]; pd_named = ENVIRON["P_NAMED"]; pk_rc = ENVIRON["P_KEPT"]; pu = ENVIRON["P_UNKNOWN"]; pf = ENVIRON["P_TO_END"]
         js = (F ~ /\.mjs$/); pk = ENVIRON["P_MARK"]
     }
     function idle(line, text) { if (line) printf "%s\tidle-mark\t%d\t%s\n", F, line, text }
     function leave_catch() { if (!used) idle(muted, muted_text); muted = 0; used = 0 }
+    function mention(text, v) { return match(text, "\\$(" v "|[{]" v ")([^A-Za-z0-9_]|$)") }
+    function looked_at(v, rest,   k) {
+        if (mention(rest, v)) return 1
+        for (k = at + 1; k <= NR && k <= at + 12; k++) if (L[k] !~ /^[ \t]*#/ && mention(L[k], v)) return 1
+        return 0
+    }
+    function empty_refused(v, rest,   k, left, kind, text, seen) {
+        text = rest; seen = 0
+        for (k = at; k <= NR && seen < 8; ) {
+            if (text !~ /^[ \t]*#/ && mention(text, v)) {
+                left = substr(text, 1, RSTART - 1); text = substr(text, RSTART + 1)
+                if (left !~ /(^|[ \t;])(\[\[?|test)[ \t]+-[nz][ \t]+"?$/) return 0
+                kind = (left ~ /-n[ \t]+"?$/) ? "n" : "z"
+                if (!sub("^([{]" v "(:?-)?[}]|" v ")\"?[ \t]*(\\]\\]?)?", "", text)) return 0
+                sub(/(\[\[?|test)[ \t]+-[nz][ \t]+"?$/, "", left)
+                if (kind == "n") return left ~ /(^|;)[ \t]*$/ && text ~ po
+                if (left ~ /(^|;)[ \t]*$/) return text ~ pn
+                if (left !~ /(^|;)[ \t]*if[ \t]+$/ || !sub(/^[ \t]*;[ \t]*then[ \t]*/, "", text)) return 0
+                for (; k <= NR; text = L[k]) { sub(/^[ \t]+/, "", text); if (text != "" && text !~ /^#/) return text ~ pl; if (++k > NR) break }
+                return 0
+            }
+            if (k > at && text ~ "(^|[;&|({]|then|else|do)[ \t]*" v "[+]?=") return 0
+            if (++k > NR) break
+            text = L[k]; if (text !~ /^[ \t]*(#|$)/) seen++
+        }
+        return 0
+    }
+    function told(p, line,   v, w, rest) {
+        if (p ~ pd_named || line ~ pu) return 1
+        if (match(p, pk_rc)) {
+            w = substr(p, RSTART, RLENGTH); sub(/^.*[|{ \t]/, "", w); sub(/=.*$/, "", w)
+            rest = line; sub("^.*[|{ \t]" w "=", "", rest)
+            return looked_at(w, rest)
+        }
+        v = p; if (!match(v, /[A-Za-z_][A-Za-z0-9_]*=/)) return 0
+        v = substr(v, RSTART, RLENGTH - 1)
+        if (gsub("(^|[^A-Za-z0-9_$])" v "=", "&", line) > 2) return 0
+        rest = line; sub("^.*[^A-Za-z0-9_$]" v "=", "", rest); if (rest == line) sub("^" v "=", "", rest)
+        return empty_refused(v, rest)
+    }
     function unread(line,   i, c, n, part, parts, stack, top, two, from, lost, rest, word) {
         n = 1; from = 0; split("", lost); parts = ""; stack = ""
         for (i = 1; i <= length(line); i++) {
@@ -121,18 +179,18 @@ scan() {
         for (i = 1; i <= n; i++) {
             sub(/^[ \t]+/, "", part[i])
             if (part[i] !~ pd) continue
-            if (lost[i] || part[i] ~ pm || part[i] !~ pa || (part[i] !~ ph && (i == n || part[i + 1] !~ /^[ \t]*[a-z_]*rc=\$\?/))) return 1
+            if (lost[i] || part[i] ~ pm || part[i] !~ pa || (part[i] !~ ph && !(told(part[i], line) && (known = 1)) && (i == n || part[i + 1] !~ /^[ \t]*[a-z_]*rc=\$\?/))) return 1
         }
         return 0
     }
-    {
+    function judge() {
         s = $0; sub(/^[ \t]+/, "", s); sub(/\r$/, "", s)
         shown = s; gsub(/\t/, "␉", shown)
         is_comment = js ? (s ~ /^(\/\/|\/\*|\*)/) : (s ~ /^#/)
-        ok = (index($0, "swallow-ok:") > 0); mark = ($0 ~ pk && (!is_comment || s ~ /^[#\/* \t]*swallow-ok[:]/)) ? NR : 0
-        if (UNREAD) { idle(mark, shown); next }
+        ok = (index($0, "swallow-ok:") > 0); mark = ($0 ~ pk && (!is_comment || s ~ /^[#\/* \t]*swallow-ok[:]/)) ? at : 0
+        if (UNREAD) { idle(mark, shown); return }
         if (is_comment) { idle(above, above_text); above = mark; above_text = shown }
-        found = 0; opens = 0; quiet = (ok || prev_ok); raw = $0
+        found = 0; opens = 0; known = 0; quiet = (ok || prev_ok); raw = $0
         if (ok && !is_comment) { if (!sub(/\/\*[^*]*swallow-ok[:][^*]*\*\//, "", s)) sub(/swallow-ok[:].*$/, "", s); raw = s }
         if (js) {
             if (!is_comment) {
@@ -143,7 +201,7 @@ scan() {
                 code = t
                 if (s ~ pv || s ~ pp) found = 1
                 else if (depth > 0 && !inner && code ~ pr) { if (silent) used = 1; else found = 1 }
-                if (found && !quiet) printf "%s\tcatch-value\t%d\t%s\n", F, NR, shown
+                if (found && !quiet) printf "%s\tcatch-value\t%d\t%s\n", F, at, shown
                 if (depth > 0 && !inner && code ~ /(=>|function[^{]*\))[ \t]*\{$/) inner = depth
                 if (depth > 0) { depth += gsub(/\{/, "", t); depth -= gsub(/\}/, "", t); if (depth < 0) depth = 0 }
                 if (depth <= inner) inner = 0
@@ -155,18 +213,24 @@ scan() {
                 }
             }
         } else if (!is_comment) {
-            if (raw ~ pd && unread(s)) { found = 1; if (!quiet) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, NR, shown }
-            if (raw ~ pt) { found = 1; if (!quiet) printf "%s\ttrue-after-read\t%d\t%s\n", F, NR, shown }
-            if (raw ~ pz) { found = 1; if (!quiet) printf "%s\tdefault-zero\t%d\t%s\n", F, NR, shown }
+            if (raw ~ pd && unread(s)) { found = 1; if (!quiet) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, at, shown }
+            t = raw; if (sub(pf, "", t)) known = 1
+            if (t ~ pt) { found = 1; if (!quiet) printf "%s\ttrue-after-read\t%d\t%s\n", F, at, shown }
+            if (raw ~ pz) { found = 1; if (!quiet) printf "%s\tdefault-zero\t%d\t%s\n", F, at, shown }
         }
         if (!is_comment) {
-            if (!found && !opens) idle(mark, shown)
-            if (!found || ok) idle(above, above_text)
+            if (!found && !opens && !known) idle(mark, shown)
+            if ((!found && !known) || ok) idle(above, above_text)
             above = 0
         }
         prev_ok = (is_comment && ok)
     }
-    END { if (silent) leave_catch(); idle(above, above_text) }'
+    { L[NR] = $0 }
+    END {
+        for (at = 1; at <= NR; at++) { $0 = L[at]; judge() }
+        if (silent) leave_catch()
+        idle(above, above_text)
+    }'
 }
 
 die() { echo "check-swallowed-errors: $1, cannot evaluate" >&2; exit 2; }
