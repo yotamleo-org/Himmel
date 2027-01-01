@@ -10,6 +10,12 @@ sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
     else shasum -a 256 "$1" | awk '{ print $1 }'; fi
 }
+this_system() {
+    local os='' machine=''
+    case "$OSTYPE" in linux*) os=linux ;; darwin*) os=darwin ;; esac
+    case "$HOSTTYPE" in x86_64|amd64) machine=amd64 ;; aarch64|arm64*) machine=arm64 ;; esac
+    printf '%s_%s' "$os" "$machine"
+}
 
 [ -n "${HOME:-}" ] || die "no home directory"
 dir=$HOME/.himmel/phase
@@ -24,8 +30,10 @@ case "${1:-}" in
         [ -f "$2" ] || die "no file at $2"
         pin=$(dirname "$0")/../hooks/lib/phase-pin.sh
         [ -f "$pin" ] || die "no pin file in this checkout; nothing changed"
-        grep -q '^export PHASE_PIN_PROGRAM=' "$pin" || die "the pin file of this checkout has no program line for this computer; nothing changed"
-        grep -qx "export PHASE_PIN_PROGRAM=$3" "$pin" || die "the pin file of this checkout names another digest; nothing changed"
+        line=PHASE_PIN_PROGRAM
+        ! grep -q '^export PHASE_PIN_PROGRAM_' "$pin" || line=PHASE_PIN_PROGRAM_$(this_system)
+        grep -q "^export $line=" "$pin" || die "the pin file of this checkout has no program line for this computer; nothing changed"
+        grep -qx "export $line=$3" "$pin" || die "the pin file of this checkout names another digest; nothing changed"
         [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
         [ ! -d "$dir/placed" ] || die "$dir/placed is a directory; remove it first"
         mkdir -p "$dir" || die "cannot create $dir"

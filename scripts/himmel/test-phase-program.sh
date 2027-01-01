@@ -44,6 +44,17 @@ check "no pin file: nothing placed" "$(place_state)" "absent"
 printf '%s\n' "export PHASE_PIN_WRAPPER=$zeros" > "$PIN"
 check "a pin file without a program line: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: the pin file of this checkout has no program line for this computer; nothing changed
 rc=1"
+for named in darwin_arm64 linux_amd64; do
+    printf '%s\n' '# shellcheck shell=bash' "export PHASE_PIN_PROGRAM=$digest" "export PHASE_PIN_PROGRAM_$named=$digest" "export PHASE_PIN_WRAPPER=$zeros" > "$PIN"
+    said=$(OSTYPE=darwin26 HOSTTYPE=arm64 bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")
+    case "$named" in
+        darwin_arm64) check "the pin names a digest for this system: on places it" "$said" "phase program: on, $digest
+rc=0" ;;
+        *) check "the pin names digests for other systems only: on is refused" "$said" "phase program: the pin file of this checkout has no program line for this computer; nothing changed
+rc=1" ;;
+    esac
+    cmd off
+done
 write_pin "$zeros"
 
 cmd on "$built" 0000000000000000000000000000000000000000000000000000000000000000

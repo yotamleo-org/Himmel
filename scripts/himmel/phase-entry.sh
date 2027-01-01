@@ -197,20 +197,34 @@ program_stat() {
     stat -L -c '%s %i %y %z' "$bin" 2>/dev/null || stat -L -f '%z %i %Fm %Fc' "$bin"
 }
 
+this_system() {
+    local os='' machine=''
+    case "$OSTYPE" in linux*) os=linux ;; darwin*) os=darwin ;; esac
+    case "$HOSTTYPE" in x86_64|amd64) machine=amd64 ;; aarch64|arm64*) machine=arm64 ;; esac
+    printf '%s_%s' "$os" "$machine"
+}
+
 pin_program() {
-    LC_ALL=C awk -v name="$name" '
+    LC_ALL=C awk -v name="$name" -v system_name="$(this_system)" '
         function no() { bad = 1; exit 1 }
         function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
         NR == 1 { if ($0 != "# shellcheck shell=bash") no(); next }
         NR == 2 { program = substr($0, 26); if (index($0, "export PHASE_PIN_PROGRAM=") != 1 || !hex(program)) no(); next }
-        NR == 3 { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); next }
+        !wrapped && index($0, "export PHASE_PIN_PROGRAM_") == 1 {
+          if (split(substr($0, 26), pair, "=") != 2 || pair[1] !~ /^(darwin|linux)_(amd64|arm64)$/ || !hex(pair[2]) || pair[1] "" <= system_last "") no()
+          if (system_last == "") program = ""
+          system_last = pair[1]
+          if (pair[1] == system_name) program = pair[2]
+          next
+        }
+        !wrapped { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); wrapped = 1; next }
         { if (index($0, "export PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
           value = substr($0, 25, length($0) - 25)
           if (split(value, part, " ") != 3 || value != part[1] " " part[2] " " part[3]) no()
           if (part[1] !~ /^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)?$/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last "") no()
           last = part[1]
           if (last == name) { found = 1; index_sha = part[2] } }
-        END { if (bad || NR < 3 || !found) exit 1; print program, index_sha }
+        END { if (bad || !wrapped || !found || program == "") exit 1; print program, index_sha }
     ' "$1"
 }
 

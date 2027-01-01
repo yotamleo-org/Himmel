@@ -262,6 +262,33 @@ printf '%s\n' "$SHELL_LINE" "export PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "$(entry
 record_session
 run allow PreToolUse
 pinned_out "no wrapper line"
+system_pin() {
+    local program=$1
+    shift
+    install_fake
+    printf '%s\n' "$SHELL_LINE" "export PHASE_PIN_PROGRAM=$program" "$@" "export PHASE_PIN_WRAPPER=$ZEROS" "$(entry_line shell-chain)" > "$PIN"
+    record_session
+    OSTYPE=darwin26 HOSTTYPE=${machine:-arm64} run allow PreToolUse
+}
+system_line() { printf 'export PHASE_PIN_PROGRAM_%s=%s' "$1" "$2"; }
+own=$(sha_of "$BIN")
+system_pin "$ZEROS" "$(system_line darwin_arm64 "$own")" "$(system_line linux_amd64 "$ZEROS")"
+today_not_run "the line of this system names the program"
+machine=aarch64 system_pin "$ZEROS" "$(system_line darwin_arm64 "$own")"
+today_not_run "the other name of the same machine"
+system_pin "$own" "$(system_line darwin_arm64 "$ZEROS")" "$(system_line linux_amd64 "$own")"
+pinned_out "only the line of another system names the program" pin-changed
+system_pin "$own" "$(system_line linux_amd64 "$own")"
+pinned_out "lines per system without one for this system"
+system_pin "$ZEROS" "$(system_line darwin_arm64 "$own")" "$(system_line darwin_arm64 "$own")"
+pinned_out "a system twice"
+system_pin "$ZEROS" "$(system_line linux_amd64 "$ZEROS")" "$(system_line darwin_arm64 "$own")"
+pinned_out "systems out of order"
+system_pin "$ZEROS" "$(system_line darwin_arm64 "$own")" "$(system_line solaris_sparc "$own")"
+pinned_out "an unknown system"
+system_pin "$ZEROS" "$(system_line darwin_arm64 "${own%?}")"
+pinned_out "a short digest for a system"
+form_fault "a line per system after the wrapper" "$(system_line darwin_arm64 "$own")" "$(entry_line shell-chain)"
 install_fake
 write_pin "$(entry_line group-0)" "$(entry_line group-b)" "$(entry_line shell-chain)"
 run allow PreToolUse
