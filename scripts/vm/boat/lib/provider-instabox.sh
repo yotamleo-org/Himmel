@@ -7,35 +7,16 @@ instabox_cli() {
     timeout ${foreground:+"$foreground"} -k 2 "$secs" env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
 }
 
-instabox_used_up() { jq -er -f "$HERE/../../evidence/instabox-starts.jq" 2>/dev/null; }
+instabox_used_up() { jq -L "$HERE/../../evidence" -er 'include "instabox-usage"; used_up' 2>/dev/null; }
 
 instabox_room() {
-    local org="$1" config="$2" usage money why
-    money='def money: type == "number" and . >= 0;
-        def rated: if has("extraStartsUSD") then .extraStartsUSD elif .starts.extraMonthUSD == 0 then 0 else null end;
-        def unrated: [.starts.extraMonthUSD - rated, 0] | max;
-        def spent: .costUSD + unrated;
-        def balance: .creditsUSD - ([spent - ([.allowanceUSD, .costUSD] | max), 0] | max);'
+    local org="$1" config="$2" usage why
     usage=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null) || usage=""
     if why=$(instabox_used_up <<<"$usage"); then log "instabox refused: $why"; return 1; fi
-    jq -se "$money"'
-        length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
-            and (.overageUSD | money) and (.starts.extraMonthUSD | money) and (rated | money)
-            and (if .starts.extraStarts == "pay" then balance > 2 or (.starts.nextStartUSD == 0
-                and .overageUSD == 0 and ((([.allowanceUSD - spent, 0] | max) + balance) * 1000000 | round) > 2000000)
-              else .overageUSD == 0 and ([.allowanceUSD - spent, 0] | max) + balance > 2 end))' <<<"$usage" >/dev/null 2>&1 ||
-        { log "instabox refused: no prepaid money left, or it cannot be read"; return 1; }
-    jq -se --argjson c "$config" "$money"'
-        .[0].cost
-        | if ($c | has("maxCredit")) then (.creditsUsedUSD | type == "number" and . >= 0)
-              and (.starts.nextStartUSD | type == "number" and . >= 0)
-              and ([.creditsUsedUSD + unrated, spent - .allowanceUSD] | max) + .starts.nextStartUSD + 2 < $c.maxCredit
-          else .autoTopUp == false end' <<<"$usage" >/dev/null 2>&1 || {
-        if jq -e 'has("maxCredit")' <<<"$config" >/dev/null; then log "instabox refused: the credit used reaches maxCredit, or cannot be read"
-        else log "instabox refused: automatic top-up does not read as off; set maxCredit on the instabox entry in vm.places"; fi
-        return 1
-    }
-    jq -se --argjson c "$config" "$money"'
+    why=$(jq -L "$HERE/../../evidence" -sr --argjson c "$config" 'include "instabox-usage";
+        if length == 1 then .[0] else null end | money_refused($c.maxCredit)' <<<"$usage" 2>/dev/null) || why="its usage answer cannot be read"
+    [ -z "$why" ] || { log "instabox refused: $why"; return 1; }
+    jq -se --argjson c "$config" '
             def count: type == "number" and . >= 0 and . == floor;
             length == 1 and (.[0] | .org.id == $c.org
                 and (.machines | count) and (.limits.maxMachines | count)

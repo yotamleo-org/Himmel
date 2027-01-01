@@ -81,14 +81,14 @@ test("a live chief's group header counts its running and waiting-for-GO sessions
   await expect(group).toHaveJSProperty("open", true);
 });
 
-test("the AG-UI Fleet rail lists the same page ids as the console rail on Board", async ({ page }) => {
+test("the AG-UI Fleet rail lists the same page ids as the console rail on Health", async ({ page }) => {
   test.skip(noDist, NO_DIST);
   h = await bootAgui("", { fleet: true });
   const { origin, hash } = new URL(h.url);
   const ids = (p: typeof page) => p.locator("nav.pages a[data-page]").evaluateAll((as) => as.map((a) => a.getAttribute("data-page")).join());
   const fleetPage = await page.context().newPage();
-  const settled = Promise.all([page.waitForResponse("**/api/sources"), fleetPage.waitForResponse("**/api/sources")]);
-  await page.goto(`${origin}/${hash}&page=board`);
+  const settled = Promise.all([page.waitForResponse("**/api/layers"), fleetPage.waitForResponse("**/api/layers")]);
+  await page.goto(`${origin}/${hash}&page=health`);
   await fleetPage.goto(h.url);
   await settled;
   await expect(page.locator("nav.pages a[data-page]:visible").first()).toBeVisible();

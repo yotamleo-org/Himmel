@@ -1457,6 +1457,63 @@ test('captured stderr is redacted before it reaches the durable log', () => {
     'git: not a repository (or any parent)');
 });
 
+const madeUpSecrets = () => {
+  const words = ['bear', 'curl', 'site'].map((name) => `${name}${'9'.repeat(3)}`);
+  return {
+    words,
+    bearer: ['sent Bearer', words[0], 'end'].join(' '),
+    curl: ['curl -u', ['alice', words[1]].join(':'), 'end'].join(' '),
+    site: ['get https://', ['alice', words[2]].join(':'), '@host.example/x end'].join(''),
+  };
+};
+
+test('the queue hides a short bearer token', () => {
+  assert.equal(redactSecrets(madeUpSecrets().bearer), 'sent Bearer <redacted> end');
+});
+
+test('the queue hides a curl login', () => {
+  assert.equal(redactSecrets(madeUpSecrets().curl), 'curl -u <redacted> end');
+});
+
+test('the queue hides a curl login glued, quoted, escaped or cut off', () => {
+  const login = ['alice', 'demo999'].join(':');
+  for (const [written, kept] of [
+    [`-u${login}`, '-u<redacted>'], [`--user=${login}`, '--user=<redacted>'], [`--user ${login}`, '--user <redacted>'],
+    [`-u "${login} tail999"`, '-u <redacted>'], [`-u '${login} tail999'`, '-u <redacted>'], [`-u alice:"demo999 tail999"`, '-u <redacted>'],
+    [`-u ${login}\\ tail999`, '-u <redacted>'], [`-u "${login}\\\ntail999"`, '-u <redacted>'],
+  ]) assert.equal(redactSecrets(`curl ${written} end`), `curl ${kept} end`);
+  assert.equal(redactSecrets(`curl -u "${login} tail999`), 'curl -u <redacted>');
+  assert.equal(redactSecrets(`curl -u "${login}\\`), 'curl -u <redacted>');
+  assert.equal(redactSecrets('date -u+%H:%M'), 'date -u+%H:%M');
+  const long = '"-u'.repeat(60000), start = process.cpuUsage().user;
+  redactSecrets(long);
+  assert.ok(process.cpuUsage(undefined).user - start < 2e6, 'a long line without a login took over two seconds');
+});
+
+test('the queue hides a login inside a web address', () => {
+  assert.equal(redactSecrets(madeUpSecrets().site), 'get https://<redacted>@host.example/x end');
+});
+
+test('a failing job that prints logins leaves none of them in the queue log', async () => {
+  const dir = scratch();
+  try {
+    const made = madeUpSecrets();
+    const text = [made.bearer, made.curl, made.site].join('\n');
+    enqueue(dir, {
+      name: 'logins',
+      argv: [process.execPath, '-e', `console.error(${JSON.stringify(text)}); process.exit(1)`],
+      payload: '',
+    });
+    await work(dir);
+    const row = logRows(dir).find((r) => r.ev === 'ran' && r.stderr);
+    assert.ok(row, 'no stderr captured');
+    assert.equal(row.rc, 1);
+    assert.match(row.stderr, /host\.example/);
+    const log = readFileSync(join(dir, 'queue.jsonl'), 'utf8');
+    for (const word of made.words) assert.equal(log.includes(word), false, `${word} was written to the log`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a job stderr row in the log carries no credential', async () => {
   const dir = scratch();
   try {

@@ -400,11 +400,11 @@ function trackerPanel({ setup, state, msgs }) {
       <p class="sub">Jira's site, email, API token and project key are entered in the <a href="#/config?tile=secrets">Secrets tab</a>, like every other secret.</p></div>
     <div class="col"><h3>Commit rules · what a commit carries</h3>${ticketRow(c, true)}
       <div class="srow"><span class="id">Ticket pattern <span class="tag">read-only</span></span><span class="det">From <code>JIRA_PROJECT_KEY</code>; your own <code>TICKET_ID_PATTERN</code> in <code>~/.himmel/himmel.conf</code> wins. Typed in the terminal.</span></div>
-      <h3>Board · who edits this Jira project</h3>
-      <div class="srow"><span class="id">Team mode</span><span class="det">Off: only you and himmel edit this project, so a real drift on the Board is a himmel bug and the doctor WARNs. On: several people edit Jira, so a drift is ordinary tidy-up and the doctor only reports it.</span>
+      <h3>Team mode · who edits this Jira project</h3>
+      <div class="srow"><span class="id">Team mode</span><span class="det">Off: only you and himmel edit this project, so a ticket whose status is wrong is a himmel bug and the doctor WARNs. On: several people edit Jira, so it is ordinary tidy-up and the doctor only reports it.</span>
         <span>${ON_OFF.map(([v, l]) => choice(l, "config.tracker", "team-mode", v, c.teamMode, MK)).join(" ")}</span></div></div></div>
     ${open.length ? `<div class="dryrun">${open.map((k) => planHtml(k, plans[k])).join("")}</div>` : ""}
-    <p class="foot"><b>Saved to</b> <code>~/.himmel/himmel.conf</code> (tracker, rule, Team mode) after a dry run you confirm · takes effect on your next commit; Team mode on the next Board read and doctor run</p>`;
+    <p class="foot"><b>Saved to</b> <code>~/.himmel/himmel.conf</code> (tracker, rule, Team mode) after a dry run you confirm · takes effect on your next commit; Team mode on the next doctor run</p>`;
 }
 
 function scopePanel({ setup, feed, state, msgs }) {

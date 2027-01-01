@@ -75,7 +75,8 @@ const defaultRepoOf = (m) => (m.prBase ? m.prBase.split("/").slice(-2).join("/")
 
 function askWords(m) {
   const { work, asks = [] } = m, ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length;
-  const unread = (work?.failed?.needs && `${NAMES.needs} could not be read again, so something may wait for you that is not here.`) || unreadList(m) || (m.owed?.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
+  const unread = (work?.failed?.needs && `${NAMES.needs} could not be read again, so something may wait for you that is not here.`)
+    || (work?.needsLost && m.owed?.state !== "failed" && `${fmt(work.needsLost)} ${work.needsLost === 1 ? "point" : "points"} of your own list could not be taken in, so ${work.needsLost === 1 ? "it is missing here or still shows its" : "they are missing here or still show their"} old text.`) || unreadList(m) || (m.owed?.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
   return {
     total: asks.length, ready: ready.length, laterCount: later, unread, later: later ? `${fmt(later)} more can wait` : "",
     first: ready.length ? `${fmt(ready.length)} ${ready.length === 1 ? "thing waits" : "things wait"} for you now. First: ${ready[0].text}.` : unread ? "" : "Nothing waits for you right now.",

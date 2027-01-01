@@ -13,6 +13,7 @@ FIXTURE_DIR="$SCRIPT_DIR/testdata"
 TRANSCRIPT_FIXTURES="$SCRIPT_DIR/../hooks/testdata/transcripts"
 CLAUDE_STUB="$SCRIPT_DIR/../hooks/testdata/bin/claude-stub.sh"
 export HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A
+command -v gitleaks >/dev/null 2>&1 || export PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH"
 
 [ -f "$BACKFILL" ] || { echo "FAIL: backfill-sessions.sh not found at $BACKFILL"; exit 1; }
 [ -f "$GOLDEN" ]   || { echo "FAIL: golden fixture not found at $GOLDEN"; exit 1; }
@@ -148,6 +149,11 @@ STATE_FILE="$SB/state.json"
 mkdir -p "$VAULT" "$REPO" "$PROJ_ROOT"
 
 setup_projects_dir "$PROJ_ROOT" "$REPO" "$VAULT"
+
+out0=$(PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT='[{"Secret":' bash "$BACKFILL" \
+    --projects-dir "$PROJ_ROOT" --project "$REPO" --state-file "$STATE_FILE" --vault-registry "$VAULT_REG" 2>&1)
+assert_contains "an unreadable report of the secret scan is named" "the report of the secret scan cannot be read" "$out0"
+if [ -z "$(find "$VAULT" -type f -name '*.md')" ]; then pass "and no note is written, so the next run tries again"; else fail "a note was written with an unreadable report of the secret scan"; fi
 
 out1=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT" \
@@ -765,6 +771,18 @@ else
         fail "reheal(mech): session_id mutated"
     fi
 fi
+
+echo ""
+echo "Case 12a: reheal keeps the old note when the report of the secret scan cannot be read"
+NOTE12A="$VAULT12/sessions/2026/06/2026-06-20-0001-testrepo.md"
+write_husk_note "$NOTE12A" "reheal-sess-report"
+seed_named_transcript "$PROJ_ROOT12" "reheal-sess-report" "$TRANSCRIPT_FIXTURES/normal.jsonl"
+cp "$NOTE12A" "$SB/before.md"
+out12a=$(env -u CRYSTALLIZE_CLAUDE_BIN PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$CLP" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT='[{"Secret":' \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$BACKFILL" --reheal --projects-dir "$PROJ_ROOT12" --luna-vault-path "$VAULT12" \
+    --state-file "$SB/state-12a.json" --vault-registry "$VAULT_REG" 2>&1)
+assert_contains "reheal(report): nothing is counted as healed" "healed=0" "$out12a"
+if cmp -s "$NOTE12A" "$SB/before.md"; then pass "reheal(report): the old note is unchanged"; else fail "reheal(report): the old note was replaced" "$(head -n 3 "$NOTE12A")"; fi
 
 echo ""
 echo "Case 12b: reheal mechanical re-render (API lane off)"
