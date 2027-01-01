@@ -1020,12 +1020,18 @@ _ql_gen_unreadable() {
 }
 
 _ql_with_queue_mutation() (
+    local mutation="$1"
+    shift
     # shellcheck source=../lib/flock.sh
     # shellcheck disable=SC1091
     . "$_QL_SCRIPT_DIR/../lib/flock.sh" || return 1
     [ -n "$HIMMEL_FLOCK_BIN" ] || return 1
     himmel_flock -w 2 -E 2 9 || return "$?"
-    "$@"
+    case "$mutation" in
+        _ql_write_owner) _ql_write_owner "$@" ;;
+        _ql_takeover_remove_if_unchanged) _ql_takeover_remove_if_unchanged "$@" ;;
+        *) return 1 ;;
+    esac
 ) 9<"${2%/*}"
 
 _ql_takeover_remove_if_unchanged() {
