@@ -14,11 +14,11 @@ const DAY = 86400;
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
-async function status(remaining: Record<string, string>, daysLeft: number, o: { unread?: string; readingAge?: number } = {}) {
+async function status(remaining: Record<string, string>, daysLeft: number, o: { unread?: string; readingAge?: number; clock?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "status-credit-"));
   const home = join(dir, "home"), root = join(dir, "root");
   mkdirSync(home); mkdirSync(root);
-  const now = Math.floor(Date.now() / 1000);
+  const now = Date.parse(o.clock ?? "2030-06-01T12:00:00Z") / 1000;
   const config = join(dir, "config.json"), snapshot = join(dir, "snapshot.json");
   const letters = Object.keys(remaining), midnight = now - (now % DAY);
   const identity = (a: string) => ({ organization_id: `org-${a}`, cycle_id: "c" });
@@ -28,7 +28,7 @@ async function status(remaining: Record<string, string>, daysLeft: number, o: { 
     grant_usd: "50.00", remaining_usd: remaining[a], starts_at: midnight - 21 * DAY, expires_at: midnight + daysLeft * DAY, observed_at: now - (o.readingAge ?? 0) * DAY,
     reconciled_spent_usd: "0", exclusive_org: true, discrepancy: false, source: "operator-console-snapshot" }])) }));
   execFileSync("git", ["init", "-q", root]);
-  const s = startServer({ onIdle: () => {}, port: 0, root, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"),
+  const s = startServer({ onIdle: () => {}, port: 0, root, token: TOKEN, now: () => now * 1000, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"),
     CONFIG_UI_IDLE_MS: "60000", HOME: home, HIMMEL_API_CREDIT_CONFIG: config, HIMMEL_API_CREDIT_SNAPSHOT: snapshot } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "X-Himmel-Token": TOKEN } })).json();
@@ -39,13 +39,15 @@ test("status route: an account about to lapse with credit unspent is named in on
   expect(model.credit).toMatch(/^API credit will lapse unused: account B loses about \$[789] on \d{1,2} \w+ \(in 9 days\)\.$/);
 });
 
-test("status route: every account has its row with credit left and expiry, the spent and the unread one too", async () => {
-  const { creditAccounts } = await status({ A: "0", B: "20.00" }, 9, { unread: "C" });
-  expect(creditAccounts).toEqual([
-    { account: "A", state: "ok", remaining_usd: "0.000000", grant_usd: "50.000000", expires_on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), days_left: 9, alert: false },
-    { account: "B", state: "ok", remaining_usd: "20.000000", grant_usd: "50.000000", expires_on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), days_left: 9, alert: true },
-    { account: "C", state: "no-reading" },
-  ]);
+test("status route: every account has its row with credit left and expiry, the spent and the unread one too, up to the last second of a day", async () => {
+  for (const clock of ["2030-06-01T00:00:01Z", "2030-06-01T23:59:59Z"]) {
+    const { creditAccounts } = await status({ A: "0", B: "20.00" }, 9, { unread: "C", clock });
+    expect(creditAccounts).toEqual([
+      { account: "A", state: "ok", remaining_usd: "0.000000", grant_usd: "50.000000", expires_on: "2030-06-10", days_left: 9, alert: false },
+      { account: "B", state: "ok", remaining_usd: "20.000000", grant_usd: "50.000000", expires_on: "2030-06-10", days_left: 9, alert: true },
+      { account: "C", state: "no-reading" },
+    ]);
+  }
 });
 
 test("status route: an account with no reading is said to be unread, alone or beside one about to lapse", async () => {
