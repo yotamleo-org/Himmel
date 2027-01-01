@@ -832,7 +832,6 @@ scripts/judge-dir.sh	mkdir-claim	4	existing shell command lists and continuation
 scripts/lane-mirror-seed.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/claude-headless.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/gh-ci-cache.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/lib/gh-pr-snapshot.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/go-gate.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/host-caps.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/interaction-call.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check

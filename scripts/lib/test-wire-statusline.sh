@@ -196,7 +196,8 @@ printf '{"display":{"showPromptCache":false}}\n' > "$cfg16/claude-hud.json"
 seed_hud_cache "$hud16"
 CLAUDE_CONFIG_DIR="$cfg16" bash "$HELPER" "$s16" "$REPO_ROOT" >/dev/null
 [ ! -e "$hud16/transcript-cache" ] || fail "18: a stale hud config did not trigger the purge"
-[ "$(jq -r .display.showPromptCache "$cfg16/claude-hud.json")" = "true" ] || fail "18: hud config not refreshed"
+[ "$(jq -c '[.display.showPromptCache, .display.timeFormat]' "$cfg16/claude-hud.json")" = '[false,"absolute"]' ] \
+  || fail "18: the user's value is gone, or a missing key was not added"
 echo "ok 18 a changed hud config drops the cache state"
 
 mkdir -p "$hud16/data/speed-cache" "$hud16/stripped"
@@ -332,7 +333,7 @@ seed_hud_cache "$hud24"
   wire_statusline "$s24" "$REPO_ROOT"
 ) >/dev/null || fail "24: sourced wire_statusline failed under dotglob"
 [ -f "$cfg24/claude-hud.json" ] || fail "24: the staged config was purged under dotglob — nothing published"
-[ "$(jq -r .display.showPromptCache "$cfg24/claude-hud.json")" = "true" ] \
+[ "$(jq -r .display.customLineCommand "$cfg24/claude-hud.json")" = "bash \"$REPO_ROOT/scripts/statusline/hud-custom-lines.sh\"" ] \
   || fail "24: the published config under dotglob is not this clone's"
 [ ! -e "$hud24/transcript-cache" ] || fail "24: the purge itself did not run under dotglob"
 echo "ok 24 the purge skips the staged config even with dotglob set"
@@ -390,7 +391,7 @@ PATH="$mv_bin27:$PATH" CLAUDE_CONFIG_DIR="$cfg27" bash "$HELPER" "$s27" "$REPO_R
 [ "$(jq -r .statusLine.command "$s27")" = "$old27" ] \
   || fail "27: precondition — the settings publish is what failed, so the OLD command must still be wired"
 [ -z "$(find "$proj27/.claude" -name '.settings-write.*')" ] || fail "27: a staged settings file was left behind"
-[ "$(jq -r .display.showPromptCache "$cfg27/claude-hud.json")" = "true" ] \
+[ "$(jq -r .display.timeFormat "$cfg27/claude-hud.json")" = "absolute" ] \
   || fail "27: the config publish ran first, so it should have landed"
 [ ! -e "$hud27/transcript-cache" ] || fail "27: the purge runs before either publish and should have happened"
 
@@ -441,9 +442,9 @@ s31="$proj31/.claude/settings.json"
 printf '{"display":{"customLineCommand":"FOO=1 bash \\"/old/himmel/scripts/statusline/hud-custom-lines.sh\\""}}\n' > "$cfg31/claude-hud.json"
 CLAUDE_CONFIG_DIR="$cfg31" bash "$HELPER" "$s31" "$REPO_ROOT" >/dev/null
 expected31="bash \"$REPO_ROOT/scripts/statusline/hud-custom-lines.sh\""
-[ "$(jq -r .display.customLineCommand "$cfg31/claude-hud.json")" = "$expected31" ] \
-  || fail "31: a foreign FOO=1 prefix must not be carried"
-echo "ok 31a a foreign prefix is not carried"
+[ "$(jq -r .display.customLineCommand "$cfg31/claude-hud.json")" = 'FOO=1 bash "/old/himmel/scripts/statusline/hud-custom-lines.sh"' ] \
+  || fail "31: a line with a prefix of the user's own was replaced"
+echo "ok 31a a line with a prefix of the user's own stays"
 
 cfg31b="$TMP/cfg31b"; hud31b="$cfg31b/plugins/claude-hud"
 proj31b="$TMP/proj31b"; mkdir -p "$proj31b/.claude" "$hud31b"
@@ -506,9 +507,94 @@ bk33="$(printf '%s' "$row33" | jq -r .pre.backup)"
 [ "$([ -f "$bk33" ] && sha_of "$bk33")" = "$seed33" ] || fail "33: the backup does not hold the user's prior config bytes ($bk33)"
 [ "$(printf '%s' "$row33" | jq -r .post.sha)" = "$(sha_of "$cfg33/claude-hud.json")" ] \
   || fail "33: post.sha does not match the config that was published"
-[ "$(jq -r .display.customLineCommand "$cfg33/claude-hud.json")" != "echo mine" ] \
-  || fail "33: behaviour changed — the install must still overwrite the config"
-echo "ok 33 a replaced hud config is recorded and its prior bytes are backed up"
+[ "$(jq -c '[.display.customLineCommand, .display.showPromptCache, .display.timeFormat]' "$cfg33/claude-hud.json")" = '["echo mine",false,"absolute"]' ] \
+  || fail "33: the user's own values are gone, or a missing key was not added"
+echo "ok 33 the user's hud values stay, missing keys are added, and the prior bytes are backed up"
+
+wire_case() {
+  local name="$1"
+  c33="$TMP/$name"; mkdir -p "$c33/plugins/claude-hud" "$c33/p"
+  [ "$2" = - ] || printf '%s\n' "$2" > "$c33/claude-hud.json"
+  [ "$3" = - ] || printf '%s\n' "$3" > "$c33/plugins/claude-hud/config.json"
+  err33="$(CLAUDE_CONFIG_DIR="$c33" bash "$HELPER" "$c33/p/settings.json" "$REPO_ROOT" 2>&1 >/dev/null)" || fail "$name: wire failed: $err33"
+}
+ours33="bash \"$REPO_ROOT/scripts/statusline/hud-custom-lines.sh\""
+moved33='"customLineCommand":"bash \"/old/himmel/scripts/statusline/hud-custom-lines.sh\""'
+
+full33="$(sed "s#<himmel-path>#$REPO_ROOT#g" "$REPO_ROOT/marketplace/plugins/claude-hud/config/himmel-config.json" \
+  | jq -c '.display.showPromptCache = null | .display.timeFormat = "" | .display.sevenDayThreshold = 50 | .mine = [1]')"
+wire_case 33b "$full33" -
+[ "$(cat "$c33/claude-hud.json")" = "$full33" ] || fail "33b: a config that lacks nothing was rewritten: $(cat "$c33/claude-hud.json")"
+wire_case 33c '{"display":null,"mine":1}' -
+[ "$(jq -c . "$c33/claude-hud.json")" = '{"display":null,"mine":1}' ] || fail "33c: a switched-off section was filled"
+wire_case 33d "{\"display\":{$moved33,\"timeFormat\":\"relative\"}}" -
+[ "$(jq -r '.display | .customLineCommand + "|" + .timeFormat' "$c33/claude-hud.json")" = "$ours33|relative" ] \
+  || fail "33d: after a moved clone want the new path and the user's value: $(cat "$c33/claude-hud.json")"
+big33="{\"display\":{\"timeFormat\":\"relative\"},\"pad\":\"$(printf '%070000d' 0)\"}"
+for bad33 in '{not json' '' "$big33"; do
+  wire_case 33e "$bad33" -
+  [ "$(cat "$c33/claude-hud.json")" = "$bad33" ] || fail "33e: a config that cannot be read as settings was overwritten"
+  case "$err33" in *"$c33/claude-hud.json cannot be read as settings"*) ;; *) fail "33e: no message names the file: $err33" ;; esac
+  [ "$(jq -r .statusLine.type "$c33/p/settings.json")" = command ] || fail "33e: the statusLine was not wired"
+done
+if [ "$(id -u)" != 0 ]; then
+  chmod 000 "$c33/claude-hud.json"; rm "$c33/p/settings.json"
+  CLAUDE_CONFIG_DIR="$c33" bash "$HELPER" "$c33/p/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "33e: a config without read permission stopped the wiring"
+  chmod 600 "$c33/claude-hud.json"
+  [ "$(cat "$c33/claude-hud.json")" = "$bad33" ] || fail "33e: a config without read permission was overwritten"
+fi
+for odd33 in nul nan; do
+  c33="$TMP/33e-$odd33"; mkdir -p "$c33/plugins/claude-hud" "$c33/p"
+  if [ "$odd33" = nul ]; then printf '{"display":{"customLineCommand":"echo \000"}}' > "$c33/claude-hud.json"; else printf '{"a":nan}' > "$c33/claude-hud.json"; fi
+  cp "$c33/claude-hud.json" "$c33/before"
+  CLAUDE_CONFIG_DIR="$c33" bash "$HELPER" "$c33/p/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "33e: a file the status line refuses stopped the wiring ($odd33)"
+  cmp -s "$c33/before" "$c33/claude-hud.json" || fail "33e: a file the status line refuses was written as a good one ($odd33)"
+done
+for size33 in 40000 65400; do
+  own33="{\"display\":{\"timeFormat\":\"relative\"},\"pad\":\"$(printf "%0${size33}d" 0)\"}"
+  wire_case "33e-$size33-new" "$own33" -
+  [ "$(jq -r .display.timeFormat "$c33/claude-hud.json")" = relative ] || fail "33e: a value of a large config is gone ($size33)"
+  [ "$(wc -c < "$c33/claude-hud.json")" -le 65536 ] || fail "33e: the config grew past what the status line reads ($size33)"
+  [ "$size33" = 40000 ] || [ "$(cat "$c33/claude-hud.json")" = "$own33" ] || fail "33e: a config without room for more was changed"
+  [ "$size33" != 40000 ] || jq -e '.display.customLineCommand' "$c33/claude-hud.json" >/dev/null || fail "33e: a config of 40 KB got no missing key"
+  wire_case "33e-$size33-old" - "$own33"
+  jq -e '.display | has("customLineCommand") and (has("timeFormat") | not)' "$c33/claude-hud.json" >/dev/null || fail "33e: a value of a large older config is hidden by a default ($size33)"
+  [ "$(cat "$c33/plugins/claude-hud/config.json")" = "$own33" ] || fail "33e: a large older config was changed ($size33)"
+done
+deep33="{\"display\":{\"timeFormat\":\"relative\"},\"pad\":$(printf '%0100d' 0 | sed 's/0/[/g')$(printf '%0100d' 0 | sed 's/0/]/g')"
+deep33="$deep33$(for i in $(seq 9); do printf ',"pad%s":%s%s' "$i" "$(printf '%0100d' 0 | sed 's/0/[/g')" "$(printf '%0100d' 0 | sed 's/0/]/g')"; done)}"
+wire_case 33e-deep "$deep33" -
+jq -e '.display.timeFormat == "relative" and (.display | has("customLineCommand")) and has("pad9")' "$c33/claude-hud.json" >/dev/null || fail "33e: a nested config got no missing key, or lost a value"
+[ "$(wc -c < "$c33/claude-hud.json")" -le 65536 ] || fail "33e: a nested config grew past what the status line reads"
+if [ "$(id -u)" != 0 ]; then
+  c33="$TMP/33e-perm"; mkdir -p "$c33/plugins/claude-hud" "$c33/p"
+  printf '{"mine":1}' > "$c33/plugins/claude-hud/config.json"; chmod 000 "$c33/plugins/claude-hud/config.json"
+  err33="$(CLAUDE_CONFIG_DIR="$c33" bash "$HELPER" "$c33/p/settings.json" "$REPO_ROOT" 2>&1 >/dev/null)" || fail "33e: an older config without read permission stopped the wiring"
+  case "$err33" in *"plugins/claude-hud/config.json cannot be read as settings"*) ;; *) fail "33e: no message names the older file: $err33" ;; esac
+  chmod 600 "$c33/plugins/claude-hud/config.json"
+  [ "$(cat "$c33/plugins/claude-hud/config.json")" = '{"mine":1}' ] || fail "33e: an older config without read permission was changed"
+fi
+echo "ok 33b-33e own values, a switched-off section and an unreadable file stay; only himmel's own line is renewed"
+
+legacy33="$TMP/33f/plugins/claude-hud/config.json"
+wire_case 33f - '{"display":{"timeFormat":"relative","customLineCommand":"echo mine"}}'
+[ "$(jq -c '.display | [has("timeFormat"), has("customLineCommand"), .contextValue]' "$c33/claude-hud.json")" = '[false,false,"both"]' ] \
+  || fail "33f: the new file hides values of the user's config.json: $(cat "$c33/claude-hud.json")"
+[ "$(jq -r .display.timeFormat "$legacy33")" = relative ] || fail "33f: the user's config.json changed"
+for upper33 in - '{"display":{"showPromptCache":false}}'; do
+  old33="{\"lineLayout\":\"compact\",\"display\":{$moved33,\"timeFormat\":\"relative\"}}"
+  wire_case 33g "$upper33" "$old33"
+  [ "$(cat "$c33/plugins/claude-hud/config.json")" = "$old33" ] || fail "33g: an older file with a value of the user was removed or changed"
+  [ "$(jq -r '.display | .customLineCommand + "|" + (has("timeFormat") | tostring)' "$c33/claude-hud.json")" = "$ours33|false" ] \
+    || fail "33g: want himmel's new path above it and the user's value not hidden: $(cat "$c33/claude-hud.json")"
+  rm "$c33/claude-hud.json"
+done
+wire_case 33h - "{\"display\":{$moved33,\"timeFormat\":\"absolute\"}}"
+[ ! -e "$c33/plugins/claude-hud/config.json" ] || fail "33h: an older file with only himmel's values was not removed"
+[ "$(jq -r .display.timeFormat "$c33/claude-hud.json")" = absolute ] || fail "33h: a value of the removed file is missing in the new one"
+wire_case 33i - "{\"mine\":1}{\"display\":{$moved33}}"
+[ -e "$c33/plugins/claude-hud/config.json" ] || fail "33i: an older file that is not one JSON object was removed"
+echo "ok 33f-33i the older config.json goes only when nothing of the user is in it"
 
 cfg34="$TMP/cfg34"
 proj34="$TMP/proj34"; mkdir -p "$proj34/.claude"
@@ -691,24 +777,49 @@ CLAUDE_CONFIG_DIR="$cfg46" bash "$HELPER" "$proj46/settings.json" "$REPO_ROOT" >
 [ "$(cat "$TMP/victim46")" = "keep" ] || fail "46: the hud config was not written in one step"
 [ ! -L "$cfg46/claude-hud.json" ] || fail "46: the hud config became a link"
 [ "$(mode_of "$cfg46/claude-hud.json")" = "640" ] || fail "46: the hud config lost its mode, got $(mode_of "$cfg46/claude-hud.json")"
-jq -e '.old | not' "$cfg46/claude-hud.json" >/dev/null || fail "46: the hud config was not published"
+jq -e '.old and (.display.customLineCommand | type == "string")' "$cfg46/claude-hud.json" >/dev/null || fail "46: the hud config was not published, or a value of the user is gone"
 echo "ok 46 the hud config is written in one step"
 
 cfg47="$TMP/cfg47"; proj47="$TMP/proj47/.claude"; mkdir -p "$cfg47" "$proj47"
 printf '{broken\n' > "$cfg47/claude-hud.json"
 CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: a broken hud config stopped the wire"
-jq -e . "$cfg47/claude-hud.json" >/dev/null || fail "47: the broken hud config was not replaced"
+[ "$(cat "$cfg47/claude-hud.json")" = '{broken' ] || fail "47: the broken hud config was changed"
 printf '{"mine":true}\n' > "$TMP/victim47"; rm -f "$cfg47/claude-hud.json"; ln -s "$TMP/victim47" "$cfg47/claude-hud.json"
-CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: a linked hud config stopped the wire"
-[ ! -L "$cfg47/claude-hud.json" ] || fail "47: the linked hud config was not replaced by a file"
+err47="$(CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" 2>&1 >/dev/null)" || fail "47: a linked hud config stopped the wire"
+case "$err47" in *"$cfg47/claude-hud.json cannot be read as settings"*) ;; *) fail "47: no message names the linked hud config: $err47" ;; esac
+[ -L "$cfg47/claude-hud.json" ] || fail "47: the linked hud config became a file, so the status line would start to read it"
 [ "$(cat "$TMP/victim47")" = '{"mine":true}' ] || fail "47: the link's target was written"
-echo "ok 47 a broken or linked hud config is replaced, as before"
+rm "$cfg47/claude-hud.json"; mkdir -p "$cfg47/plugins/claude-hud"; ln -s "$TMP/victim47" "$cfg47/plugins/claude-hud/config.json"
+CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: a linked older hud config stopped the wire"
+jq -e 'has("mine") | not' "$cfg47/claude-hud.json" >/dev/null || fail "47: a value behind the older link came into force"
+mkdir "$TMP/bin47"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$TMP/reads47" "$(command -v cat)" > "$TMP/bin47/cat"
+chmod +x "$TMP/bin47/cat"
+for linked47 in "$cfg47/claude-hud.json" "$cfg47/plugins/claude-hud/config.json"; do
+  rm -f "$cfg47/claude-hud.json" "$cfg47/plugins/claude-hud/config.json" "$TMP/reads47"
+  ln -s "$TMP/victim47" "$linked47"
+  PATH="$TMP/bin47:$PATH" CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: the wire failed with $linked47 as a link"
+  PATH="$TMP/bin47:$PATH" cat "$TMP/victim47" >/dev/null
+  grep -qxF "$TMP/victim47" "$TMP/reads47" || fail "47: the recording cat does not record"
+  ! grep -qF "$linked47" "$TMP/reads47" || fail "47: $linked47 was read although it is a link"
+done
+echo "ok 47 a broken or linked hud config stays as it is, and nothing behind a link comes into force"
+
+cfg49="$TMP/cfg49"; proj49="$TMP/proj49/.claude"; mkdir -p "$cfg49/plugins/claude-hud" "$proj49" "$TMP/lib49"
+cp "$(dirname "$HELPER")"/*.sh "$TMP/lib49/"
+printf '#!/bin/sh\nexit 2\n' > "$TMP/lib49/run-node.sh"
+printf '{"display":{"timeFormat":"relative"}}\n' > "$cfg49/plugins/claude-hud/config.json"
+CLAUDE_CONFIG_DIR="$cfg49" bash "$TMP/lib49/wire-statusline.sh" "$proj49/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "49: the wire failed while Node did not start"
+[ ! -e "$cfg49/claude-hud.json" ] || fail "49: new display settings hide the older ones that could not be checked"
+CLAUDE_CONFIG_DIR="$cfg49" bash "$HELPER" "$proj49/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "49: the wire failed once Node started again"
+jq -e '.display | has("customLineCommand") and (has("timeFormat") | not)' "$cfg49/claude-hud.json" >/dev/null || fail "49: a default hides the value of the older config"
+echo "ok 49 older display settings are not hidden while Node does not start"
 
 if mkfifo "$TMP/fifo48" 2>/dev/null && command -v timeout >/dev/null 2>&1; then
   rm -f "$cfg47/claude-hud.json"; ln -s "$TMP/fifo48" "$cfg47/claude-hud.json"
   CLAUDE_CONFIG_DIR="$cfg47" timeout 60 bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "48: a hud config linked to a pipe stopped the wire"
-  [ -f "$cfg47/claude-hud.json" ] && [ ! -L "$cfg47/claude-hud.json" ] || fail "48: the hud config was not replaced by a file"
-  echo "ok 48 a hud config linked to a pipe is replaced without opening it"
+  [ -L "$cfg47/claude-hud.json" ] || fail "48: the link to a pipe was replaced"
+  echo "ok 48 a hud config linked to a pipe stays and is not opened"
 else
   echo "skip 48: no pipe or time limit program here"
 fi
