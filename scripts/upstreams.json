@@ -180,7 +180,7 @@
         "families": [
           "gpt"
         ],
-        "sha256": "310df0b8a239b4ee65d620d82877a24cf8a4f3338b542e9d33d37264c0bb3d13"
+        "sha256": "372c15ee4dcb395f8a9c09cebf9b0a1f22aadc8ebb1156f463a5283423ecdb00"
       },
       {
         "name": "openai-model-list",
