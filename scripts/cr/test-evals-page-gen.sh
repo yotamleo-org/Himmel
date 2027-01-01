@@ -122,7 +122,7 @@ b=json.load(open(sys.argv[1]))["review"]["pooled"]["bootstrap"]
 print(b is not None and 0 <= b["lo"] <= b["hi"] <= 100)' "$OUT")" "True"
 eq "meta: as-of date" "$(jget "$OUT" review/as_of)" "2026-10-25"
 
-CS="$(CR_LEDGER="$L" bash "$HERE/cr-scores.sh" 2>/dev/null)"; cs_rc=$?
+CS="$(CR_LEDGER="$L" bash "$HERE/../handover/cr-scores.sh" 2>/dev/null)"; cs_rc=$?
 eq "parity: cr-scores.sh exits 0 on the fixture ledger" "$cs_rc" "0"
 a_row="$(printf '%s\n' "$CS" | awk '$1 == "alpha" { print $2, $3; exit }')"
 b_row="$(printf '%s\n' "$CS" | awk '$1 == "beta" { print $2, $3; exit }')"

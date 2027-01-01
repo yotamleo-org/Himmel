@@ -622,7 +622,7 @@ else
   chmod 644 "$TMP/u24-rules"
   assert_rc 'U24 unwritable target fails' 1 "$rc"
   u_same 'U24 unwritable target left byte-identical' "$TMP/u24-rules" "$TMP/u24-before"
-  u24_kept="$(find "$TMP/u24tmp" -name 'unwire-ucm.*' | head -n 1)"
+  u24_kept="$(find "$TMP/u24tmp" -type f -path '*/unwire-ucm.*/stripped' | head -n 1)"
   if [ -n "$u24_kept" ] && [ "$(cat "$u24_kept")" = "mine" ]; then echo 'PASS U24 stripped content kept in the temp file'
   else echo 'FAIL U24 no recoverable temp file with the operator text'; FAILED=$((FAILED + 1)); fi
   assert_has 'U24 error names the preserved temp file' "unwire-ucm." "$out"

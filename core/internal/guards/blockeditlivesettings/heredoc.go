@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	"mvdan.cc/sh/v3/syntax"
+
 	"himmel/core/internal/shell"
 )
 
@@ -22,7 +24,7 @@ func (g *guard) withoutBodies() {
 		return
 	}
 	file, err := shell.Parse(strings.NewReader(g.cmd))
-	if err != nil {
+	if err != nil || !bodiesClosed(g.cmd) {
 		return
 	}
 	list, err := shell.Model(file, shell.Env{Home: g.home})
@@ -47,6 +49,17 @@ func (g *guard) withoutBodies() {
 	if text := chomp(joinedCalls(c.calls)); text != "" {
 		g.cmd = text
 	}
+}
+
+const afterBodies = "__after_the_bodies__"
+
+func bodiesClosed(cmd string) bool {
+	file, err := shell.Parse(strings.NewReader(cmd + "\n" + afterBodies))
+	if err != nil || len(file.Stmts) == 0 {
+		return false
+	}
+	last, ok := file.Stmts[len(file.Stmts)-1].Cmd.(*syntax.CallExpr)
+	return ok && len(last.Args) == 1 && last.Args[0].Lit() == afterBodies
 }
 
 func (c *catCommands) all(list []shell.Statement) bool {
