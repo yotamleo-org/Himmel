@@ -47,6 +47,8 @@ complete() {
   else bad "$1: rc $un_rc: $(tail -n 8 "$X/un.out")"; fi
 }
 
+review_settings() { git -C "$1" config --local --list | grep -c '^himmel\.code'; }
+
 case_a() {
   new_case
   if install_into "$A"; then
@@ -66,10 +68,19 @@ case_a() {
 case_b() {
   new_case
   if install_into "$A" && install_into "$B"; then
+    git -C "$A" config user.name mine
+    for p in "$A" "$B"; do git -C "$p" config himmel.codeReview off; git -C "$p" config himmel.codeReviewJudge never; git -C "$p" config himmel.coderabbit true; git -C "$p" config himmel.coderabbitRequired true; done
+    ( cd "$B" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --dry-run --skip-tasks </dev/null ) > "$X/dry.out" 2>&1
+    if [ "$(grep -c 'DRY: would remove the setting himmel\.' "$X/dry.out")" -eq 4 ] && [ "$(review_settings "$B")" -eq 4 ]; then ok "b: the preview names the four code review settings and keeps them"
+    else bad "b: the preview on the code review settings: $(grep 'himmel\.code' "$X/dry.out" | head -n 4)"; fi
     uninstall_from "$B"
     complete "b: with two projects installed, the second uninstalls first"
+    if [ "$(review_settings "$B")" -eq 0 ] && [ "$(review_settings "$A")" -eq 4 ]; then ok "b: its code review settings are gone, the first project's stay"
+    else bad "b: code review settings left: $(review_settings "$B") in the second, $(review_settings "$A") in the first"; fi
     uninstall_from "$A"
     complete "b: then the first uninstalls"
+    if [ "$(review_settings "$A")" -eq 0 ] && [ "$(git -C "$A" config user.name)" = mine ]; then ok "b: the first project's are gone too, the user's own line stays"
+    else bad "b: git settings of the first project: $(git -C "$A" config --local --list | grep -E '^(himmel|user)\.')"; fi
     gone "b: the first project's files are gone" "$A/scripts/check-ci.sh"
     gone "b: the second project's files are gone" "$B/scripts/check-ci.sh"
     unwired "b: the first project is unwired" "$A/.claude/settings.json"

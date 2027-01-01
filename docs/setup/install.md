@@ -49,6 +49,7 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 a) Which projects get Himmel?
 b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
 c) Only if I named a notes vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. It only reads the vault. If I name no vault, leave the search out and tell me that --with-search adds it later.
+d) Once, for all projects: do I want the cross-family code review? Tell me this first, in these words: "Before a merge, a model from a different family than the author reviews the diff, for example Codex reviews what Claude wrote. Models of one family tend to miss the same bugs. It runs once per change; after that only the fixes are reviewed again. If you have only one family, or the other one has used up its allowance, a model of the same family reviews instead." If I have no preference, leave it on.
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: node, jq, python3, gitleaks, shfmt. On a Mac, with Homebrew (if it is missing, show me how to install it from https://brew.sh first):
@@ -67,6 +68,8 @@ Preview, and tell me in two sentences what it will change:
     node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
 After my yes, install. The first time can take a quarter of an hour: run it in the background and wait for its end.
     node ~/himmel/scripts/himmelctl/bin.js install --scope project
+Only if I said no to the code review in d):
+    bash ~/himmel/scripts/handover/code-review.sh set review off
 Only if this project has a vault:
     bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
 Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.

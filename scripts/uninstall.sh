@@ -320,6 +320,7 @@ _ix_plug=$(m_index plugins) || exit 2
 _ix_ghooks=$(m_index git-hooks) || exit 2
 _ix_hbak=$(m_index git-hook-backups) || exit 2
 _ix_gexcl=$(m_index git-exclude) || exit 2
+_ix_review=$(m_index review-settings) || exit 2
 _ix_mkt=$(m_index marketplaces) || exit 2
 _ix_ucm=$(m_index user-claude-md) || exit 2
 _ix_uam=$(m_index user-agents-md) || exit 2
@@ -1041,6 +1042,29 @@ remove_git_exclude() {
   return 1
 }
 
+remove_review_settings() {
+  local key f rc
+  command -v git >/dev/null 2>&1 || return 0
+  f="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path config 2>/dev/null)" || return 0
+  case "$f" in /*) ;; *) f="$HOOKS_REPO_ROOT/$f" ;; esac
+  for key in himmel.codeReview himmel.codeReviewJudge himmel.coderabbit himmel.coderabbitRequired; do
+    rc=0
+    git config --file "$f" --get-all "$key" >/dev/null || rc=$?
+    [ "$rc" -ne 1 ] || continue
+    if [ "$rc" -ne 0 ]; then
+      echo "  ERROR: could not read $f -- himmel's code review settings may still be in it" >&2
+      return 1
+    elif [ "$DRY_RUN" -eq 1 ]; then
+      echo "  DRY: would remove the setting $key from $f"
+    elif rh_helper_ok "review settings" "$f" && git config --file "$f" --unset-all "$key"; then
+      echo "  removed the setting $key from $f"
+    else
+      echo "  ERROR: could not remove the setting $key from $f" >&2
+      return 1
+    fi
+  done
+}
+
 restore_hook_backups() {
   local hooks_dir hook backup target grep_rc rc=0
   hooks_dir="$(resolve_native_hooks_dir)"
@@ -1488,6 +1512,7 @@ else
   else
     echo "     keep displaced hook backups (manifest class ${M_CLASS[$_ix_hbak]})"
   fi
+  if class_removes "$_ix_review"; then echo "     and remove this repo's code review settings from .git/config (himmel.codeReview, himmel.coderabbit)"; fi
 fi
 if [ "$SKIP_SETTINGS" -eq 1 ]; then
   echo "  6. keep user- and current-project settings.json wiring, the working-principles blocks and the hud config (--skip-settings)"
@@ -2526,6 +2551,9 @@ else
   fi
   if [ "$HALTED" -eq 0 ] && class_removes "$_ix_gexcl" && ! remove_git_exclude; then
     fail_step "[5/8] git hooks: himmel's lines are still in .git/info/exclude"
+  fi
+  if [ "$HALTED" -eq 0 ] && class_removes "$_ix_review" && ! remove_review_settings; then
+    fail_step "[5/8] git hooks: himmel's code review settings are still in .git/config"
   fi
 fi
 echo ""
