@@ -76,7 +76,9 @@ check "S12 floor-review --family with no value is a usage error, exit 2" "$rc:$(
 printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}' > "$HOME/.himmel/config.json"
 OLD="$REPO/scripts/cr/single-family.sh"
 check "S13 the old place gives the same answer" "$(bash "$OLD" 2>&1; echo "rc=$?")" $'mode=declared family=gemini\nrc=0'
-check "S13 the old place hands on an argument nobody reads" "$(bash "$OLD" --bogus 2>&1; echo "rc=$?")" "$(bash "$SUT" --bogus 2>&1; echo "rc=$?")"
+mkdir -p "$WORK/fwd/scripts/cr" "$WORK/fwd/scripts/handover" && cp "$OLD" "$WORK/fwd/scripts/cr/" || exit 1
+printf '%s\n' 'printf "[%s]" "$@"; exit 7' > "$WORK/fwd/scripts/handover/single-family.sh"
+check "S13 the old place hands on every argument and the exit code" "$(bash "$WORK/fwd/scripts/cr/single-family.sh" --bogus "a b" 2>&1; echo "rc=$?")" "[--bogus][a b]rc=7"
 
 if [ "$FAILS" -gt 0 ]; then echo "FAIL test-single-family ($FAILS failures)" >&2; exit 1; fi
 echo "PASS test-single-family"
