@@ -863,10 +863,10 @@ commit_install() {
     echo "DRY: git -C $TARGET add + commit --no-verify the installed files"
     return 0
   fi
-  local own; own="$(mktemp -d -t adopt-index.XXXXXX)" || return 1
-  commit_in_own_index "$own/index" "$branch" "${paths[@]}" \
+  local own; own="$(git -C "$TARGET" rev-parse --absolute-git-dir)/adopt-index.$$" || return 1
+  commit_in_own_index "$own" "$branch" "${paths[@]}" \
     || echo "  WARNING: could not commit the install - commit it by hand" >&2
-  rm -rf "$own"
+  rm -f "$own" "$own.lock"
 }
 
 commit_in_own_index() {
