@@ -139,8 +139,24 @@ check "when its ssh is gone it ends with 143" "$?" 143
 check "and so does what it started" "$(until_true gone "$(cat "$W/e.child")")" yes
 check "its place is free" "$(mr --list | wc -l | tr -d ' ')" 0
 
+sleep 300 & boss=$!
+cat > "$W/detach.py" <<'PY'
+import subprocess, sys, time
+p = subprocess.Popen(["sleep", "300"], start_new_session=True)
+time.sleep(3)
+open(sys.argv[1], "w").write(str(p.pid))
+PY
+# shellcheck disable=SC2016 # expanded by the child
+HIMMEL_MAC_RUN_CALLER=$boss python3 -I "$HERE/mac-run.py" E -- bash -c 'python3 -I "$1" "$2"; touch "$2.on"; sleep 300' _ "$W/detach.py" "$W/e2.child" 2>/dev/null & run=$!
+check "a program has detached itself and its parent is gone" "$(until_true test -e "$W/e2.child.on")" yes
+kill "$boss"
+wait "$run"
+check "it ends with the run as well" "$(until_true gone "$(cat "$W/e2.child")")" yes
+
 hold F f1
 check "a run is there" "$(until_true test -s "$W/f1.up")" yes
+check "the list shows its command" "$(mr --list | grep -c '^runs .* F  bash -c echo')" 1
+check "but no file keeps it" "$(cat "$W"/state/line/* | grep -c 'bash')" 0
 kill -9 "$LAST"
 wait "$LAST" 2>/dev/null
 check "a killed holder frees its place" "$(mr --list | wc -l | tr -d ' ')" 0
@@ -151,7 +167,7 @@ check "the exit code is the command's own" "$?" 7
 check "a run inside a run needs no second place" "$(mr G -- python3 -I "$HERE/mac-run.py" G -- echo inside)" inside
 mr G 2>/dev/null
 check "a wrong call runs nothing" "$?" 2
-check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 15
+check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 16
 
 load() { python3 -I -c '
 import os, runpy, sys

@@ -12,8 +12,8 @@
 
 Room is: macOS does not call memory short, the system itself took at most 35 % of the processors over the last minute, and at least one
 processor did nothing, both over that minute and since the last start. While fewer runs than a third of the processors work, only
-memory counts: work outside the line would hold everyone back. The builders' ShellChecks, which do not wait in the line, count as one run there. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
-group ends with the run, so nothing may be left behind on purpose. A place is a kernel lock: it is free again when its holder is gone.
+memory counts: work outside the line would hold everyone back. The builders' ShellChecks, which do not wait in the line, count as one run there. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and what it
+started ends with the run, so nothing may be left behind on purpose. A place is a kernel lock: it is free again when its holder is gone.
 """
 import collections
 import fcntl
@@ -147,10 +147,10 @@ def locked():
 
 
 class Turn:
-    def __init__(self, ticket, command, since):
+    def __init__(self, ticket, since):
         os.makedirs(LINE, mode=0o700, exist_ok=True)
         self.idle = Idle()
-        self.me = {"ticket": ticket, "command": command[:200], "came": since, "runs": False}
+        self.me = {"ticket": ticket, "came": since, "runs": False}
         with locked():
             self.name = "%019d-%d" % (since * 1e9, os.getpid())
             self.file = open(os.path.join(LINE, self.name), "w")
@@ -187,15 +187,10 @@ class Turn:
 
 
 def end_tree(child, known):
-    """ends the run and everything it started, also what moved to a group of its own"""
-    mine = {}
+    """ends what the run started and is still there, also what moved to a group of its own"""
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        if child.poll() is None:
-            known |= below(child.pid)
-        now = born()
+        known = followed(known)
         for pid in known:
-            if pid not in now or mine.setdefault(pid, now[pid]) != now[pid]:
-                continue
             try:
                 os.kill(pid, sig)
             except (ProcessLookupError, PermissionError):
@@ -208,15 +203,16 @@ def end_tree(child, known):
             time.sleep(0.1)
 
 
-def born():
-    """{pid: when it started}: a number that another process got since then is not the same process"""
-    out = subprocess.run(["ps", "-Ao", "pid=,lstart="], stdout=subprocess.PIPE, universal_newlines=True).stdout
-    return {int(pid): when for pid, when in (line.split(None, 1) for line in out.splitlines())}
+def followed(known):
+    """{pid: when it started} of those in known that still live, and of all below them; a number that another process got since is not the same process"""
+    out = subprocess.run(["ps", "-Ao", "pid=,ppid=,lstart="], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    rows = {int(pid): (int(parent), when) for pid, parent, when in (line.split(None, 2) for line in out.splitlines())}
+    same = {p for p, when in known.items() if p in rows and when in (None, rows[p][1])}
+    return {p: rows[p][1] for p in below(same, rows)}
 
 
-def below(pid):
-    rows = table()
-    found, grew = {pid}, True
+def below(roots, rows):
+    found, grew = set(roots), True
     while grew:
         more = {p for p, r in rows.items() if r[0] in found} - found
         found |= more
@@ -233,7 +229,7 @@ class Ended(Exception):
     pass
 
 
-def run(ticket, argv, shown, since=None):
+def run(ticket, argv, since=None):
     if os.environ.get("HIMMEL_MAC_RUN"):
         os.execvp(argv[0], argv)
 
@@ -243,7 +239,7 @@ def run(ticket, argv, shown, since=None):
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(s, stop)
     boss = caller()
-    turn, child, rc = Turn(ticket, shown, min(since or time.time(), time.time())), None, 143
+    turn, child, known, rc = Turn(ticket, min(since or time.time(), time.time())), None, {}, 143
     try:
         said = -NOTE_S
         while not turn.mine_now():
@@ -258,12 +254,14 @@ def run(ticket, argv, shown, since=None):
         if shutil.which("taskpolicy"):
             argv = ["taskpolicy", "-c", "utility"] + argv
         child = subprocess.Popen(argv, start_new_session=True, env=dict(os.environ, HIMMEL_MAC_RUN=ticket))
+        known = {child.pid: None}
         while rc == 143:
             try:
                 code = child.wait(timeout=1)
                 rc = code if code >= 0 else 128 - code
                 break
             except subprocess.TimeoutExpired:
+                known = followed(known)
                 if boss and not alive(boss):
                     raise Ended("the ssh connection is gone") from None
     except Ended as e:
@@ -276,9 +274,7 @@ def run(ticket, argv, shown, since=None):
             signal.signal(s, signal.SIG_IGN)
         turn.idle.stop()
         if child:
-            left = group_left(child.pid)
-            if left:
-                end_tree(child, left)
+            end_tree(child, {**dict.fromkeys(group_left(child.pid)), **known})
         turn.leave(rc)
     return rc
 
@@ -293,16 +289,18 @@ def summary():
 def show():
     with locked():
         line = entries()
-    for _, e in line:
+    out = subprocess.run(["ps", "-wwAo", "pid=,args="], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    args = dict(x.split(None, 1) for x in out.splitlines() if len(x.split(None, 1)) == 2)
+    for name, e in line:
         began = e.get("began", e["came"])
-        print("%-7s %6d s  %s  %s" % ("runs" if e["runs"] else "waits", time.time() - began, e["ticket"], e["command"].replace("\n", " ")))
+        print("%-7s %6d s  %s  %s" % ("runs" if e["runs"] else "waits", time.time() - began, e["ticket"], re.sub(r"^.*?(--auto|--) ", "", args.get(name.split("-")[1], ""))[:200]))
 
 
 def in_line():
     """the processes of the runs that have a place"""
     with locked():
         holders = [int(name.split("-")[1]) for name, e in entries() if e["runs"]]
-    return {p for h in holders for p in below(h)}
+    return below(holders, table())
 
 
 def load_line():
@@ -365,9 +363,9 @@ def main(words):
     elif len(words) == 2 and words[0] == "--auto":
         named, folder = NAMED.search(words[1]), FOLDER.search(words[1])
         ticket = named.group(2) if named else folder.group(1) if folder else "ssh-%d" % os.getpid()
-        return run(ticket, ["/bin/zsh", "-c", words[1]], words[1], int(named.group(1)) if named and named.group(1) else since)
+        return run(ticket, ["/bin/zsh", "-c", words[1]], int(named.group(1)) if named and named.group(1) else since)
     elif len(words) > 2 and words[1] == "--" and not words[0].startswith("-"):
-        return run(words[0], words[2:], " ".join(words[2:]), since)
+        return run(words[0], words[2:], since)
     else:
         print(__doc__, file=sys.stderr)
         return 2
