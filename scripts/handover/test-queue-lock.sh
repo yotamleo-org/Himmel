@@ -3576,6 +3576,32 @@ else
 fi
 bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
 
+l_lock heartbeat-before-delete-lock "$DEAD_TOKEN" "$DEAD_HOST"
+old_record=$(cat "$L_LK/owner.json")
+(
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    eval "$(declare -f _ql_with_queue_mutation | sed '1s/_ql_with_queue_mutation/_ql_original_queue_mutation/')"
+    _ql_with_queue_mutation() {
+        if [ "$1" = _ql_takeover_remove_if_unchanged ] || [ "$2" = _ql_takeover_remove_if_unchanged ]; then
+            bash "$LIB" heartbeat "$L_DOC" "$DEAD_TOKEN" > "$TMPDIR_ROOT/heartbeat-before-delete-lock.out" 2>&1
+            printf '%s\n' "$?" > "$TMPDIR_ROOT/heartbeat-before-delete-lock.rc"
+        fi
+        _ql_original_queue_mutation "$@"
+    }
+    queue_lock_acquire "$L_DOC" second
+) > "$TMPDIR_ROOT/takeover-after-heartbeat.out" 2>&1
+rc=$?
+heartbeat_rc=$(cat "$TMPDIR_ROOT/heartbeat-before-delete-lock.rc" 2>/dev/null)
+if [ "$rc" -eq 2 ] && [ "$heartbeat_rc" = 0 ] \
+    && grep -Fq "\"session\":\"$DEAD_TOKEN\"" "$L_LK/owner.json" \
+    && [ "$(cat "$L_LK/owner.json")" != "$old_record" ]; then
+    pass "takeover rechecks ownership after a heartbeat wins the queue mutex"
+else
+    fail "heartbeat before takeover mutex: takeover=$rc heartbeat=$heartbeat_rc out=$(cat "$TMPDIR_ROOT/takeover-after-heartbeat.out")"
+fi
+bash "$LIB" release "$L_DOC" "$DEAD_TOKEN" >/dev/null 2>&1
+
 l_lock claim-expiry-snapshot "$DEAD_TOKEN" "$DEAD_HOST"
 CLAIM="$L_LK.claim"
 mkdir "$CLAIM"; printf '%s' old-expiry > "$CLAIM/owner"
