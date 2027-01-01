@@ -681,8 +681,11 @@ last_line() {
 clip() {
     local size
     size=$(wc -c <"$1") || return 1
-    [ "$size" -gt 10000000 ] || { head -c 10000000 "$1"; return; }
-    head -c 5000000 "$1" && printf '\n[%s bytes are left out here]\n' "$((size - 10000000))" && tail -c 5000000 "$1"
+    if [ "$size" -gt 10000000 ]; then
+        head -c 5000000 "$1" && printf '\n[%s bytes are left out here]\n' "$((size - 10000000))" && tail -c 5000000 "$1"
+    else
+        head -c 10000000 "$1"
+    fi
 }
 read_machine() {
     machine=$(sed -n -e 's/^google-pool: leased //p' -e 's/^boat-pool: started \([A-Za-z0-9_-]*\) .*/\1/p' -e 's/^boat-pool: reused \([A-Za-z0-9_-]*\) .*/\1/p' "$tmp/stderr" | tail -n 1)
