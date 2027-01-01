@@ -2223,7 +2223,7 @@ assert_contains "a staged .bash file without a first line that names the shell i
 git -C "$BX" commit -qm lib || exit 2
 OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"
 assert_contains "a changed .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
-if cut -f2 "$SCRIPT_DIR/shell-lint-baseline.tsv" | grep -qx shellcheck; then fail "the baseline allows a ShellCheck finding"; else pass "the baseline allows no ShellCheck finding"; fi
+if grepq "$(cut -f2 "$SCRIPT_DIR/shell-lint-baseline.tsv")" -x shellcheck; then fail "the baseline allows a ShellCheck finding"; else pass "the baseline allows no ShellCheck finding"; fi
 
 printf '\nCase 24: baseline growth needs a reason\n'
 
