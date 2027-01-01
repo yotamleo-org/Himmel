@@ -93,7 +93,7 @@ export function report(c) {
   ].join('\n');
 }
 
-function main(argv) {
+export function main(argv) {
   const window = {};
   for (let i = 0; i < argv.length; i += 2) {
     if (!['--since', '--until'].includes(argv[i]) || Number.isNaN(Date.parse(argv[i + 1]))) {
