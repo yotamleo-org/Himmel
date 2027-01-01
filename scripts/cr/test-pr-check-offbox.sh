@@ -1404,7 +1404,8 @@ case_raw_kept() {
     check "raw-kept: a run that began before 20 kept ones keeps its own" grep -q OFFBOX1 "$lost/$(kept_raw | head -n 1)/stdout"
     rm -rf "$lost" && mkdir "$lost" && chmod 777 "$lost" && : >"$STUB/boat.calls"
     ask boat
-    check "raw-kept: a folder that was open to others is closed first" test -n "$(find "$lost" -maxdepth 0 -perm 700)" -a -n "$(kept_raw)"
+    check "raw-kept: nothing is kept where others can write" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+    check "raw-kept: where others can write, the folder stays as it is" test -n "$(find "$lost" -maxdepth 0 -perm 777)" -a -z "$(kept_raw)"
     rm -rf "$lost" && : >"$lost" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: a folder that cannot be made is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"

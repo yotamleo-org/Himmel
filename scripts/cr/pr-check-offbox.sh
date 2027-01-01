@@ -690,7 +690,7 @@ keep_raw() {
     name="$unsaved-$id-$$"
     part="$lost/.$name"
     about="its output could not be kept"
-    if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost" && chmod 700 "$lost") 2>/dev/null; then
+    if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost") 2>/dev/null && [ -n "$(find "$lost" -maxdepth 0 -type d ! -perm -020 ! -perm -002)" ]; then
         [ "$begun" = "$name" ] || [ -e "$lost/$name" ] || [ -L "$lost/$name" ] || [ -e "$part" ] || [ -L "$part" ] || begun=$name
         if [ "$begun" = "$name" ]; then
             [ -d "$lost/$name" ] || { { [ -d "$part" ] || mkdir -m 700 "$part"; } && clip "$tmp/stdout" >"$part/stdout" && clip "$tmp/stderr" >"$part/stderr" && touch "$part" && mv "$part" "$lost/$name"; } 2>/dev/null
