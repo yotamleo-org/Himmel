@@ -596,6 +596,71 @@ test('rotation stops after one pass: every account credit-refused exits 6 with o
   assert.deepEqual(keysUsed(off), ['AAAA', 'BBBB']);
 });
 
+let dryRun = 0;
+const dry = (env, account, kind, extra = {}) => launch(env, { HIMMEL_API_ACCOUNT: account, HIMMEL_API_KIND: kind,
+  HIMMEL_API_JOB_ID: `job-credit-${dryRun += 1}`, STUB_DEAD_TAILS: 'AAAA,BBBB,CCCC,DDDD', STUB_DEAD_OUT: DEAD, ...extra });
+const said = (f) => alertText(f).split('\n').filter((l) => l.startsWith('msg=')).map((l) => l.slice(4));
+
+test('used-up credit: one of two accounts sends nothing, the last one sends one message for every kind of call', () => {
+  const f = fixture();
+  const env = keyFiles(f);
+  const first = dry(env, 'A', 'bulk');
+  assert.equal(first.status, 6, first.stderr);
+  assert.match(first.stderr, /account A credit exhausted/);
+  assert.match(first.stderr, /accounts with credit left: B/);
+  assert.deepEqual(said(f), []);
+  assert.equal(dry(env, 'B', 'bulk').status, 6);
+  assert.deepEqual(said(f), ['All API accounts are used up (A, B). Work that runs on the API stops: reviews, judges, evals and bulk jobs. The next credit comes on 1 January 2099 (A).']);
+  for (const kind of ['bulk', 'critic', 'other']) assert.equal(dry(env, 'A', kind).status, 6, kind);
+  assert.equal(said(f).length, 1, 'the message came again');
+});
+
+test('used-up credit: after a call that succeeded the next end of credit sends one message again', () => {
+  const f = fixture();
+  const env = keyFiles(f);
+  for (const account of ['A', 'B']) dry(env, account, 'bulk');
+  assert.equal(said(f).length, 1);
+  assert.equal(dry(env, 'B', 'bulk', { STUB_DEAD_TAILS: 'AAAA' }).status, 0);
+  dry(env, 'A', 'bulk');
+  assert.equal(said(f).length, 1, 'B has credit again');
+  dry(env, 'B', 'bulk');
+  assert.equal(said(f).length, 2);
+});
+
+test('used-up credit: the names and number come from the config, and a message that failed is sent later', () => {
+  const f = fixture();
+  const env = fourAccounts(f);
+  delete f.config.accounts.B;
+  for (const c of Object.values(f.config.accounts)) delete c.reset_at;
+  f.save();
+  for (const account of ['D', 'A']) dry(env, account, 'bulk');
+  assert.deepEqual(said(f), []);
+  dry(env, 'C', 'bulk', { ALERT_RC: '1' });
+  dry(env, 'C', 'bulk');
+  assert.equal(said(f).length, 2);
+  assert.match(said(f)[1], /^All API accounts are used up \(A, C, D\)\..*Your settings do not say when the next credit comes\.$/);
+  const g = fixture();
+  const one = keyFiles(g);
+  delete g.config.accounts.B;
+  g.save();
+  dry(one, 'A', 'bulk');
+  assert.match(said(g)[0], /^Your only API account \(A\) is used up\./);
+});
+
+test('a refused key sends its own message for each account, and the last used-up account still sends one', () => {
+  const f = fixture();
+  const env = fourAccounts(f);
+  delete f.config.accounts.D;
+  f.save();
+  const wrong = { STUB_DEAD_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key' }) };
+  for (const account of ['A', 'B', 'A']) assert.equal(dry(env, account, 'bulk', wrong).status, 6);
+  assert.equal(said(f).length, 2);
+  assert.match(said(f)[0], /account A, rejected .*API key rejected/);
+  assert.match(said(f)[1], /account B, rejected .*API key rejected/);
+  dry(env, 'C', 'bulk');
+  assert.match(said(f)[2], /^All API accounts are used up \(C\)\. The key of A, B is refused\./);
+});
+
 test('rotation skips an account already marked exhausted: with the only other account marked, the fallback follows', () => {
   const f = fixture();
   const env = keyFiles(f);

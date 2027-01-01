@@ -51,6 +51,7 @@ KEY="" STATE_DIR="" WORKER_SESSION_NAME="" OUT="" FB_OUT="" PROMPT_FILE="" NO_FB
 CHAIN_ON=0 CHAIN_ACCTS="" CHAIN_SUB=0 CHAIN_SUB_ONLY=0
 SCRATCH_CWD="" CALL_DIR=. STUB_WATCH=()
 STATION_CHAIN=0 STATION_STRICT_REJECTION=0 STATION_CHAIN_REJECTED=0
+ALERT_DIR="${HIMMEL_API_ALERT_DIR:-${HOME:-${TMPDIR:-}}/.himmel/state/api-lane-alerts}"
 KIND_SAFE="${HIMMEL_API_KIND:-other}"
 case "$KIND_SAFE" in ""|*[!A-Za-z0-9._-]*) KIND_SAFE=other ;; esac
 JOB_SAFE="${HIMMEL_API_JOB_ID:-}"
@@ -168,18 +169,24 @@ tell_chief() {
 }
 
 send_alert() {
-  local class="$1" call_rc="$2" reason="$3" decision="$4" dir stamp account msg repo_name sent why="" undelivered
-  dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
-  stamp="$dir/$KIND_SAFE.$class"
-  undelivered="$dir/undelivered.jsonl"
-  mkdir -p "$dir" 2>/dev/null || return 0
+  local class="$1" call_rc="$2" reason="$3" decision="$4" stamp account msg repo_name sent why="" undelivered
+  stamp="$ALERT_DIR/$KIND_SAFE.$class"
+  undelivered="$ALERT_DIR/undelivered.jsonl"
+  mkdir -p "$ALERT_DIR" 2>/dev/null || return 0
+  [ "$class" != rejected ] || stamp="$stamp-$HIMMEL_API_ACCOUNT"
   if [ -n "$(find "$stamp" -maxdepth 0 -mmin -60 2>/dev/null)" ]; then # gnu-ok: BSD find has -maxdepth/-mmin too
     echo "claude-api: alert: one already sent for $KIND_SAFE $class within the hour" >&2
     return 0
   fi
+  if [ "$class" = credit-out ]; then
+    stamp="$ALERT_DIR/credit-out"
+    (set -C; : >"$stamp") 2>/dev/null || { echo "claude-api: alert: the message that all accounts are used up was already sent" >&2; return 0; }
+  fi
   account="?"
   { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = auto ]; } && account="$HIMMEL_API_ACCOUNT"
-  msg="kind $KIND_SAFE, account $account, $class (exit $call_rc): $(redact "$reason"); fallback: $(redact "$decision")"
+  msg="kind $KIND_SAFE, account $account, $class (exit $call_rc): $(redact "$reason")"
+  case "$decision" in off\ *) ;; *) msg="$msg; fallback: $(redact "$decision")" ;; esac
+  [ "$class" != credit-out ] || msg="$reason"
   repo_name="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
   case "$(printf '%s' "$repo_name" | tr '[:upper:]' '[:lower:]')" in
     *salus*) msg="An API lane alert ($class) in $repo_name: content redacted (salus)" ;;
@@ -215,11 +222,27 @@ send_alert() {
     *) why="the sender exited $sent" ;;
   esac
   [ -n "$why" ] || return 0
+  [ "$class" != credit-out ] || rm -f "$stamp"
   echo "claude-api: alert NOT delivered ($why): kind $KIND_SAFE, $class (exit $call_rc); recorded in $undelivered" >&2
   printf '{"ts":%s,"kind":"%s","class":"%s","rc":%s,"reason":"%s","why":"%s"}\n' "$(date +%s)" "$KIND_SAFE" "$class" "$call_rc" \
     "$(redact "$reason" | sed 's/\\/\\\\/g; s/"/\\"/g')" "$why" >>"$undelivered" 2>/dev/null ||
     echo "claude-api: warning: undelivered alert record not written" >&2
   return 0
+}
+
+alert_rejected() {
+  local left
+  [ "$REJECTED" != key_invalid ] || send_alert rejected "$@"
+  left="$(state credit-left)"
+  case "$left" in
+    "none: "*)
+      left="${left#none: }"
+      case "$3" in running*) left="$left This call goes on with the subscription." ;; esac
+      send_alert credit-out "$1" "$left" "$3" ;;
+    *)
+      rm -f "$ALERT_DIR/credit-out"
+      echo "claude-api: alert: no message about used-up credit, accounts with credit $left" >&2 ;;
+  esac
 }
 
 sub_preflight() {
@@ -297,11 +320,10 @@ fail_over() {
   [ "$FAILING_OVER" = 0 ] || return 0
   FAILING_OVER=1
   if [ "$class" = refused-policy ]; then
-    local dir repo_json
-    dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
+    local repo_json
     repo_json="$(printf '%s' "${POLICY_REPO:-none}" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"
-    { mkdir -p "$dir" && printf '{"ts":%s,"kind":"%s","repo":"%s","job_id":"%s","branch":"%s","head":"%s"}\n' \
-      "$(date +%s)" "$KIND_SAFE" "$repo_json" "$JOB_SAFE" "$R_BRANCH" "$R_HEAD" >>"$dir/policy-refusals.jsonl"; } 2>/dev/null ||
+    { mkdir -p "$ALERT_DIR" && printf '{"ts":%s,"kind":"%s","repo":"%s","job_id":"%s","branch":"%s","head":"%s"}\n' \
+      "$(date +%s)" "$KIND_SAFE" "$repo_json" "$JOB_SAFE" "$R_BRANCH" "$R_HEAD" >>"$ALERT_DIR/policy-refusals.jsonl"; } 2>/dev/null ||
       echo "claude-api: warning: policy refusal record not written" >&2
     echo "claude-api: policy refusal: this call was not sent, and no alert or fallback follows. Name an account ($LLM_API_ACCOUNTS_TEXT) instead of auto" >&2
     return 0
@@ -336,6 +358,8 @@ fail_over() {
     echo "claude-api: alert: none sent, a chain of sub alone is the user's own choice" >&2
   elif [ "$class" = refused ] && [ "$KIND_SAFE" != eval ]; then
     echo "claude-api: alert: none sent, a refusal alerts for HIMMEL_API_KIND=eval only (kind $KIND_SAFE)" >&2
+  elif [ "$class" = rejected ]; then
+    alert_rejected "$rc" "$reason" "$decision"
   else
     send_alert "$class" "$rc" "$reason" "$decision"
   fi
@@ -1079,7 +1103,7 @@ if [ "$REJECTED" = key_invalid ]; then
 elif [ "$RC" -eq 0 ]; then
   state key-ok >/dev/null 2>&1 || true
 fi
-[ "$RC" -ne 0 ] || state clear-exhausted >/dev/null 2>&1 || true
+[ "$RC" -ne 0 ] || { state clear-exhausted >/dev/null 2>&1; rm -f "$ALERT_DIR/credit-out"; }
 
 write_record
 

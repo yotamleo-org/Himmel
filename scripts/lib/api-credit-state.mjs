@@ -759,6 +759,35 @@ function accountRows(env, config) {
   });
 }
 
+const dayText = (at) => new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+export function creditLeft(env = process.env) {
+  const config = read(configPathFor(env));
+  configs(config);
+  const now = Math.floor(Date.now() / 1000), stateDir = dirname(config.ledger_path);
+  const left = [], used = [], keyRefused = [], renewals = [];
+  for (const [account, c] of Object.entries(config.accounts)) {
+    const current = account === env.HIMMEL_API_ACCOUNT;
+    if (!current && keyTail(stateDir, account) === 'none') continue;
+    const r = creditState('status', {}, { ...env, HIMMEL_API_ACCOUNT: account, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' });
+    const month = Number.isInteger(c.reset_day) ? monthWindow(c.reset_day, now) : null;
+    const reset = own(c, 'reset_at') ? instant(c.reset_at) : null;
+    const renewed = Math.max(month?.since ?? 0, reset !== null && reset <= now ? reset : 0, r.observed_at ?? 0);
+    if (Number.isInteger(r.key_rejected_at)) keyRefused.push(account);
+    else if (current || r.verdict === 'SKIPPED-BANK' || (Number.isInteger(r.exhausted_at) && r.exhausted_at >= renewed)) {
+      used.push(account);
+      for (const at of [month?.next, reset]) if (at > now) renewals.push({ at, account });
+    } else left.push(account);
+  }
+  if (left.length > 0) return `left: ${left.join(', ')}`;
+  if (used.length === 0) return 'left: none, every key is refused';
+  const next = renewals.sort((x, y) => x.at - y.at)[0];
+  const only = used.length + keyRefused.length === 1;
+  return `none: ${only ? `Your only API account (${used[0]}) is used up.` : `All API accounts are used up (${used.join(', ')}).`}`
+    + (keyRefused.length > 0 ? ` The key of ${keyRefused.join(', ')} is refused.` : '')
+    + ' Work that runs on the API stops: reviews, judges, evals and bulk jobs.'
+    + (next ? ` The next credit comes on ${dayText(next.at)} (${next.account}).` : ' Your settings do not say when the next credit comes.');
+}
+
 function checkLockPlaces(env, locks, ledger, snapshot) {
   const no = (detail) => refuse('lock-path-in-use', 'BANK-UNKNOWN', `${detail}; nothing was changed`);
   const look = (read, path) => {
@@ -1051,6 +1080,7 @@ function main() {
     return;
   }
   if (command === 'accounts') { console.log(JSON.stringify(accountTags(process.env))); return; }
+  if (command === 'credit-left') { console.log(creditLeft(process.env)); return; }
   if (command === 'expiry') {
     const summary = creditExpiry(process.env);
     if (args[0] === '--text') for (const line of expiryLines(summary)) console.log(line);
