@@ -5,8 +5,6 @@
 set -u
 
 src="$PWD/scripts/handover/chief-kit"
-# shellcheck source=../../../lib/portable-time.sh
-. "$src/../../lib/portable-time.sh" || exit 1
 for f in silent-worker-act.sh chief-wait.sh; do
     [ -f "$src/$f" ] || { echo "setup: $f is absent"; exit 2; }
 done
@@ -42,7 +40,7 @@ name=DEMO-1-N1-w-2026-11-25
 wdoc="$w/bucket/$name.md"
 chief="$w/bucket/chief.md"
 printf '# worker\n\n## Results\n' > "$wdoc"
-portable_touch_ago 180 "$wdoc"
+touch -d '3 hours ago' "$wdoc"
 printf '# chief\n\n## Results\n' > "$chief"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"}]}\n' "$wdoc" > "$w/fleet.json"
 {
