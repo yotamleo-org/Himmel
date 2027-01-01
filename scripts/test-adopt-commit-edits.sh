@@ -31,6 +31,7 @@ fi
 [ "$mode:\${1:-} \${2:-}" != "stopped:plugin list" ] || exit 1
 exec bash "$work/bin/claude" "\$@"
 STUB
+  chmod +x "$work/editbin/claude"
   flag=(); [ "$mode" != commit ] || flag=(--commit-install)
   rc_tw=0
   out_tw=$(PATH="$work/editbin:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tw" ${flag[@]+"${flag[@]}"} 2>&1) || rc_tw=$?
