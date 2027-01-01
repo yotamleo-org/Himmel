@@ -77,8 +77,8 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 machine_pid=""
-fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
+failed=0 tests_at=none tested=0 linted=0 red_tests=0 machine_pid=""
+fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; [ "$1" != tests ] || red_tests=1; }
 pass() { printf 'PASS %s\n' "$1"; }
 tmp=$(tmpdir) || die "no scratch directory"
 # shellcheck disable=SC2329
@@ -183,6 +183,7 @@ judge_lint() {
         red:*)
             if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$log"; then
                 linted=1
+                small_red=1
                 fail lint "GitHub will refuse these lines:"
                 awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$log" | head -n 200 | sed 's/^/    /'
                 return
@@ -268,6 +269,17 @@ run_tests() {
     [ "$failed" != 0 ] || [ "$tested" = 0 ] || pass "tests ($tested green on a rented machine)"
 }
 
+record_answers() {
+    local small=yes proof=none
+    if [ "$linted" = 0 ]; then small=none; fi
+    if [ "$small_red" = 1 ]; then small=no; fi
+    if [ "$tested" != 0 ]; then proof=yes; fi
+    if [ "$red_tests" = 1 ]; then proof=no; fi
+    set -- "small:$small:$SECONDS"
+    if [ "$tests_at" != none ] || [ "$red_tests" = 1 ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
+    timeout 20 node --no-warnings "$anchor/state/gates.mjs" "$branch" "$tip" "$(git remote get-url origin)" "$@" > /dev/null 2>&1 || true
+}
+
 if [ ! -f "$title" ] || [ ! -f "$body" ]; then die "supply --title-file and --body-file"; fi
 [ "$branch" != "$db" ] || die "need a feature branch"
 [ -z "$(git status --porcelain)" ] || die "commit or remove these first: $(git status --porcelain | head -n 5 | paste -sd ' ' -)"
@@ -280,7 +292,9 @@ git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads"
 rm -f "$cert" || die "cannot take back the old record"
 texts
 scan_range
+small_red=$failed before_tests=$SECONDS
 [ "$failed" != 0 ] || run_tests
+record_answers
 if [ "$failed" = 0 ]; then
     [ "$(git rev-parse HEAD)" = "$tip" ] || die "the branch moved during the check"
     mkdir -p "${cert%/*}" && printf '%s\n' 'short 1' "branch $branch" "head $tip" "inputs $title_sum $body_sum" "tests $tests_at $tested" |

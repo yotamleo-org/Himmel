@@ -319,7 +319,8 @@ next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (ho
 open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files). Above its chart stand the **quality gates** between the code
 and main: what each one checks, who does it, how long it takes, how often it fails and what waits there now. A number is shown only where
 one is measured: the time from upload to merged comes from the state database, the time and the failures of the GitHub checks from the
-newest pushes to pull requests that are at least an hour old, read every half hour. Everything else says "no number yet". Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+newest pushes to pull requests that are at least an hour old, read every half hour. Lint and secret scan, and the proof, count what the check before an upload
+(`scripts/cr/pr-check-prepublish.sh`) wrote into the state database in the last seven days; a check that got no answer counts neither way. Everything else says "no number yet". Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below

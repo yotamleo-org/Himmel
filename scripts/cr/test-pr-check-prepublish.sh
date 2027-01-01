@@ -11,15 +11,21 @@ t=$(tmpdir) || exit 2
 trap 'rm -rf "$t"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR SKIP_CR
 export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 HOME="$t/home" GIT_TERMINAL_PROMPT=0
-mkdir -p "$HOME" "$t/himmel/scripts/cr" "$t/himmel/scripts/ci"
+mkdir -p "$HOME" "$t/himmel/scripts/cr" "$t/himmel/scripts/ci" "$t/himmel/scripts/state"
 ln -s "$root/.github" "$t/himmel/" || exit 2
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
-for f in "$root"/scripts/*; do case "${f##*/}" in cr | ci) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
+for f in "$root"/scripts/*; do case "${f##*/}" in cr | ci | state) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
 for f in "$root"/scripts/ci/*; do [ "${f##*/}" = lint-changed.sh ] || ln -s "$f" "$t/himmel/scripts/ci/"; done
 cat > "$t/himmel/scripts/ci/lint-changed.sh" <<'FAKE'
 #!/usr/bin/env bash
 echo ran > "$(cd "$(dirname "$0")/../../.." && pwd)/lint.ran"
+FAKE
+for f in "$root"/scripts/state/*; do [ "${f##*/}" = gates.mjs ] || ln -s "$f" "$t/himmel/scripts/state/"; done
+cat > "$t/himmel/scripts/state/gates.mjs" <<'FAKE'
+import fs from 'node:fs';
+fs.writeFileSync(`${process.cwd()}.gates`, process.argv.slice(2).join(' ').replace(/:\d+(?= |$)/g, ''));
+process.exit(1);
 FAKE
 for f in "$root"/scripts/cr/*; do [ "${f##*/}" = pr-check-offbox.sh ] || ln -s "$f" "$t/himmel/scripts/cr/"; done
 cat > "$t/himmel/scripts/cr/pr-check-offbox.sh" <<'FAKE'
@@ -165,6 +171,10 @@ ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && to
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
 [ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }
+
+left() { [ "$(cat "$t/$1.gates")" = "fix/count $(git -C "$t/$1" rev-parse HEAD) $t/origin.git $2" ]; }
+left clean 'small:yes proof:yes' && left secret 'small:no' && left text 'small:no' && left lint 'small:no proof:yes' && left red 'small:yes proof:no' && left lintslow 'small:none proof:yes' && left nomachine 'small:none proof:none' && left notests 'small:yes'
+say $? "the small checks and the proof each leave their answer, and a failed write does not stop the check"
 
 push() { cd "$t/$1" && printf 'refs/heads/fix/count %s refs/heads/fix/count %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 |
     bash "$root/scripts/hooks/check-cr-before-push.sh" origin "$t/origin.git" > "$t/$1.out" 2>&1; }
