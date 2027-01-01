@@ -109,8 +109,8 @@ scan_range() {
         fail secret-scan "the branch has a merge with more than two parents: ${out%%$'\n'*} -> make it again as merges of two branches each"
         return
     fi
-    if ! { git archive "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore |
-        tar -xf - -C "$main" && git init -q "$scan"; }; then
+    if ! { git archive -o "$tmp/main.tar" "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore &&
+        tar -xf "$tmp/main.tar" -C "$main" && git init -q "$scan"; }; then
         fail secret-scan "the scan cannot be set up -> check that main holds the two scanners"
         return
     fi
@@ -230,7 +230,7 @@ judge_lint() {
 show_red() {
     local log=${1//\//_}.log
     if [ -f "$tmp/out/logs/$log" ]; then tail -n 40 "$tmp/out/logs/$log"
-    else awk -v s="$1" '/^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log | tail -n 40; fi | sed 's/^/    /'
+    else awk -v s="$1" 'FNR == 1 { show = 0 } /^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log | tail -n 40; fi | sed 's/^/    /'
 }
 no_git_copy() {
     grep -qF -- "/$1 asks for a writable git copy (suite-sandbox: git-overlay), but bubblewrap cannot mount a writable git copy" "$tmp/out"/logs/*.log

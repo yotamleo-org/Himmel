@@ -74,6 +74,7 @@ while IFS=$'\t' read -r kind name; do
     elif [ "$work" = red ]; then
         printf '%s\tred\t1\t1\t\n' "$name"
         printf '    | %s (x.log)\n    | expected 2, got 3\n' "$name" > "$out/logs/batch.log"
+        seq -f 'ok %g of another test' 50 > "$out/logs/later.log"
     else printf '%s\tpass\t0\t1\t\n' "$name"; fi
 done < "$jobs" > "$out/verdicts"
 FAKE
@@ -175,7 +176,7 @@ ended alonebroke 1 && told alonebroke 'ShellCheck broke off (here)' && told alon
 told lintclash 'the change cannot be merged with main at 0123'; say $? "the reason is shown" lintclash
 ended notests 0 && told notests 'none for a rented machine' && told notests 'PASS lint' && told notests GREEN && [ ! -e "$t/notests.asked" ]; say $? "a change without tests is linted too, and rents no machine" notests
 [ "$(cat "$t/clean.main")" = "$newer" ]; say $? "the lint gets the newest main, also when the branch is older"
-ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3'; say $? "a red test is refused and its output shown" red
+ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3' && ! told red 'of another test'; say $? "a red test is refused and its own output shown, not another test's" red
 ended hang 1 && told hang 'is red (exit 124)'; say $? "a test that hangs is refused" hang
 ended dirty 1 && told dirty 'is red (the checkout'; say $? "a test that writes into the checkout is refused" dirty
 ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writable git copy: scripts/x/test-foo.sh' && told nocopy 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nocopy GREEN && ! told nocopy 'green on'
