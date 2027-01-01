@@ -73,5 +73,10 @@ check "S11 a missing config.json is mode=none, exit 0" "$rc:$(cat "$WORK/missing
 bash "$REPO/scripts/cr/floor-review.sh" --family >"$WORK/fam.out" 2>"$WORK/fam.err"; rc=$?
 check "S12 floor-review --family with no value is a usage error, exit 2" "$rc:$(grep -c usage "$WORK/fam.err")" "2:1"
 
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}' > "$HOME/.himmel/config.json"
+OLD="$REPO/scripts/cr/single-family.sh"
+check "S13 the old place gives the same answer" "$(bash "$OLD" 2>&1; echo "rc=$?")" $'mode=declared family=gemini\nrc=0'
+check "S13 the old place hands on an argument nobody reads" "$(bash "$OLD" --bogus 2>&1; echo "rc=$?")" "$(bash "$SUT" --bogus 2>&1; echo "rc=$?")"
+
 if [ "$FAILS" -gt 0 ]; then echo "FAIL test-single-family ($FAILS failures)" >&2; exit 1; fi
 echo "PASS test-single-family"
