@@ -951,6 +951,7 @@ echo $((now + 100)) > "$WATCH_DIR/now"
 WATCHDATE
 cat > "$W/clock/sleep" <<'WATCHSLEEP'
 #!/bin/sh
+echo slept >> "$WATCH_DIR/sleeps"
 [ ! -f "$WATCH_DIR/long-sleep" ] || echo 2000 > "$WATCH_DIR/now"
 WATCHSLEEP
 chmod +x "$W/bin/sudo" "$W/bin/post" "$W/clock/date" "$W/clock/sleep"
@@ -964,10 +965,12 @@ watch_grant 1 pending; watch_rc=$?
 assert_eq "RED $KP-11434: a watcher that starts after its limit still asks for the status once" "status abcdefgh" "$(cat "$W/calls")"
 assert_eq "and it stops there" 0 "$watch_rc"
 assert_eq "and it posts nothing" "" "$(cat "$W/posts")"
+watch_grant 1 pending "$W/clock"
+assert_eq "a watcher that starts after its limit ends without a sleep" "status abcdefgh no" "$(cat "$W/calls") $([ -e "$W/sleeps" ] && echo yes || echo no)"
 watch_grant 1 denied
 assert_contains "RED $KP-11434: a watcher that starts after its limit posts an outcome that is there" "denied, nothing ran" "$(cat "$W/posts")"
 watch_grant 1000 pending "$W/clock"; watch_rc=$?
-assert_eq "RED $KP-11434: the waiter stops at expiry plus its margin" 3 "$(wc -l < "$W/calls" | tr -d ' ')"
+assert_eq "the waiter stops at expiry plus its margin" 2 "$(wc -l < "$W/calls" | tr -d ' ')"
 assert_eq "and its end is no error" 0 "$watch_rc"
 assert_eq "and it posts nothing at its limit" "" "$(cat "$W/posts")"
 : > "$W/long-sleep"

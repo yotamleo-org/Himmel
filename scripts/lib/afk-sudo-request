@@ -175,6 +175,7 @@ if [ -n "$watch" ]; then
         st=$(sudo -n "$HELPER" status "$watch" 2>/dev/null | sed -n 's/^result=\([^ ]*\).*/\1/p') || st=query-failed
         case "${st:-query-failed}" in
             pending | running | query-failed)
+                [ "$(date +%s)" -lt "$deadline" ] || break
                 sleep "${AFK_SUDO_POLL_S:-3}"
                 [ "$(date +%s)" -lt "$deadline" ] || break ;;
             expired) say "expired, nothing ran" afk-grant-expired ;;
