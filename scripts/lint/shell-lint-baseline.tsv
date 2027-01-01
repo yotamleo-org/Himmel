@@ -22,7 +22,6 @@ marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/sdd-w
 marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/task-brief	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/systematic-debugging/find-polluter.sh	errexit	1
 marketplace/plugins/obsidian-triage/evals/telegram-clip-basic/fixture.sh	errexit	1
-marketplace/plugins/obsidian-triage/skills/vault-lint/check-vendor-drift.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	regex-class	1
@@ -67,7 +66,6 @@ marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	mkt
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-whisper-pin.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-x-media-enrich.sh	bash32	1
 marketplace/plugins/obsidian-triage/tests/test-x-media-enrich.sh	mktemp	1
