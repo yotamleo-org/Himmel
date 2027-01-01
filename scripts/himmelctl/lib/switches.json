@@ -19,6 +19,10 @@
     { "id": "line-pass", "file": ".himmel/state/cp/off.line-pass", "off": "rm ~/.himmel/state/cp/off.line-pass", "on": "mkdir -p ~/.himmel/state/cp && touch ~/.himmel/state/cp/off.line-pass" },
     { "id": "wake-threads", "file": ".himmel/state/cp/off.wake-threads", "off": "rm ~/.himmel/state/cp/off.wake-threads", "on": "mkdir -p ~/.himmel/state/cp && touch ~/.himmel/state/cp/off.wake-threads" }
   ],
+  "modeReaders": {
+    "antigravity_orchestration": { "script": "scripts/hooks/antigravity-hook-adapter.sh", "startedBy": ".agents/hooks.json" },
+    "worktree_ceiling": { "script": "scripts/lib/worktree-ceiling.sh", "startedBy": "scripts/_new-worktree.sh" }
+  },
   "hotSwitch": {
     "id": "hot-checks",
     "script": "himmel_tmp/13326-hot2/switch.sh",

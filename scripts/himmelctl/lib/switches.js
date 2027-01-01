@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { resolveBash } = require('./helpers.js');
+const { policyConfigPath } = require('../../lib/policy-home.cjs');
 const data = require('./switches.json');
 
 const USAGE = 'usage: himmelctl switches [--json] | switches off <id> --reason <text> | switches on <id> [--yes]';
@@ -149,22 +150,80 @@ function hotRows() {
   return [listed(hot.id, on ? 'on' : 'off', script, `bash ${quote(script)} ${on ? 'off' : 'on'}`)];
 }
 
+function onlyEnforces(guard) {
+  return guard.allowedModes.every((mode) => mode === 'enforce');
+}
+
+function modeIsRead(guard) {
+  return Object.keys(guard.group).length > 0 || Object.hasOwn(data.modeReaders, guard.legacyKey);
+}
+
+function olderSetting(root, key) {
+  const lib = path.join(root, 'scripts', 'lib', 'workflow-guards.sh');
+  return spawnSync(resolveBash(), ['-c', '. "$1" && _wg_config_lookup "$2"', 'switches', lib, key],
+    { encoding: 'utf8', timeout: 30000 }).stdout === '1';
+}
+
+function modeReader(root) {
+  const read = new Map();
+  const ask = (...words) => {
+    const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'policy.mjs'), ...words],
+      { cwd: root, encoding: 'utf8', timeout: 30000 });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  return ({ id, legacyKey }) => {
+    if (!read.has(id)) {
+      const mode = JSON.parse(ask('explain', 'guard', id, olderSetting(root, legacyKey) ? '1' : '0'));
+      const raised = mode && mode.layer !== 'error' && mode.value !== 'off' ? ask('raised', id) : 'off';
+      read.set(id, mode && raised && { ...mode, raised: raised !== 'off' });
+    }
+    return read.get(id);
+  };
+}
+
+function ownCommand(config) {
+  const account = path.dirname(path.dirname(config));
+  const real = (dir) => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
+  const words = [
+    ...(process.env.HIMMEL_LUNA_CONFIG_PATH ? ['-u HIMMEL_LUNA_CONFIG_PATH'] : []),
+    ...(home() && real(home()) !== real(account) ? [`HOME=${quote(account)}`] : []),
+  ];
+  return words.length ? `env ${words.join(' ')} himmelctl` : 'himmelctl';
+}
+
+function guardRow(guard, { root, config, modeOf, registry }) {
+  const id = `guard:${guard.id}`;
+  const where = `${config} policy.guards`;
+  if (onlyEnforces(guard)) return listed(id, 'on', where, 'this check only enforces; there is nothing to switch');
+  const sharers = registry.filter((g) => g.id === guard.id || (guard.legacyKey && g.legacyKey === guard.legacyKey))
+    .map((g) => ({ id: g.id, mode: modeOf(g) }));
+  if (sharers.some((g) => !g.mode)) return listed(id, 'unreadable', where, 'himmelctl config list policy');
+  if (sharers.some((g) => g.mode.layer === 'error')) return listed(id, 'on', where, 'the settings could not be read, so this check enforces; see what is wrong: himmelctl config list policy');
+  const value = ['enforce', 'warn', 'off'].find((mode) => sharers.some((g) => g.mode.value === mode));
+  const raised = sharers.filter((g) => g.mode.raised).map((g) => `policy.guards.${g.id}`);
+  const change = value === 'off' ? [`${guard.id} enforce`] : sharers.filter((g) => g.mode.value !== 'off').map((g) => `${g.id} off`);
+  const back = raised.length
+    ? `${raised.join(', ')} raised in ${path.join(root, '.himmel', 'project.conf')}; change it there first`
+    : `from your own terminal: ${change.map((words) => `${ownCommand(config)} config set policy.guards.${words}`).join(' && ')}`;
+  const others = sharers.filter((g) => g.id !== guard.id).map((g) => g.id);
+  const shared = others.length ? ` (one switch with ${others.join(', ')}; the strictest value applies to all)` : '';
+  return listed(id, value === 'enforce' ? 'on' : value, where + shared, back);
+}
+
 function policyRows(root) {
-  const config = path.join(home(), '.himmel', 'config.json');
+  const config = policyConfigPath();
   let policy;
   try {
+    if (!fs.statSync(config).isFile()) return [listed('policy', 'unreadable', config, `this is no regular file; look at it: ls -l ${quote(config)}`)];
     policy = JSON.parse(fs.readFileSync(config, 'utf8')).policy || {};
   } catch (e) {
     if (e.code !== 'ENOENT') return [listed('policy', 'unreadable', config, 'himmelctl config list policy')];
     policy = {};
   }
-  const { guards: set = {}, ...rest } = policy;
   const registry = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'guardrails', 'guards.json'), 'utf8')).guards;
-  const rows = registry.filter((guard) => guard.tier === 'workflow').map((guard) => {
-    const mode = set[guard.id] ?? guard.defaultMode;
-    return listed(`guard:${guard.id}`, mode === 'enforce' ? 'on' : String(mode), `${config} policy.guards (configured value)`,
-      `from your own terminal: himmelctl config set policy.guards.${guard.id} ${mode === 'off' ? guard.defaultMode : 'off'}`);
-  });
+  const modeOf = modeReader(root);
+  const rows = registry.filter((guard) => guard.tier === 'workflow' && (onlyEnforces(guard) || modeIsRead(guard)))
+    .map((guard) => guardRow(guard, { root, config, modeOf, registry }));
   const walk = (prefix, value) => {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       for (const [key, child] of Object.entries(value)) walk(`${prefix}.${key}`, child);
@@ -172,9 +231,9 @@ function policyRows(root) {
     }
     const name = prefix.slice(1);
     rows.push(listed(`policy:${name}`, typeof value === 'string' ? value : JSON.stringify(value), config,
-      `from your own terminal: himmelctl config reset policy.${name}`));
+      `from your own terminal: ${ownCommand(config)} config reset policy.${name}`));
   };
-  walk('', rest);
+  walk('', Object.fromEntries(Object.entries(policy).filter(([key]) => key !== 'guards')));
   return rows;
 }
 
