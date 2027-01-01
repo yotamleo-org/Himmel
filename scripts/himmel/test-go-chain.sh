@@ -46,6 +46,20 @@ const today = JSON.parse(unwrap(JSON.stringify(readFileSync(live, "utf8").replac
 process.exit(wrap("PreToolUse", "shell-chain", 180, today) === readFileSync(next, "utf8").replace(/\n$/, "") ? 0 : 1);
 ' "$TMP/live" "$TMP/new" "$HERE/go-phase.mjs"; then ok "the new command carries today's chain word for word, with its time limit"; else bad "the new command does not carry today's chain"; fi
 
+outer() { jq -r "$entry | .timeout" "$1"; }
+if [ "$(outer "$LIVE") $(outer "$STORED")" = '192 192' ]; then ok "the chain's entry has 192 seconds in both tables"; else bad "the chain's entry has $(outer "$LIVE") and $(outer "$STORED") seconds, not 192"; fi
+for seconds in 180 191 193; do
+  jq "($entry | .timeout) = $seconds" "$STORED" > "$TMP/other.json"
+  if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/other.json" >/dev/null 2>&1; then bad "the wirer accepts $seconds seconds around the chain"; else ok "the wirer refuses $seconds seconds around the chain"; fi
+done
+bare=$(node --input-type=module -e '
+const { unwrap } = await import(process.argv[2]);
+const { readFileSync } = await import("node:fs");
+const entry = JSON.parse(unwrap(readFileSync(process.argv[1], "utf8"))).hooks.PreToolUse.find((e) => e.matcher === "Bash").hooks[0];
+console.log(entry.timeout, entry.command.includes("phase-entry.sh"), entry.command.includes("--entry-timeout-s=180 "));
+' "$STORED" "$HERE/go-phase.mjs")
+if [ "$bare" = '180 false true' ]; then ok "without the wrapper the chain has its 180 seconds again"; else bad "without the wrapper: $bare"; fi
+
 sed 's/; else .*//' "$TMP/new" | grep -o 'scripts/hooks/[A-Za-z0-9._-]*\.sh' | grep -v '/run-hook' > "$TMP/want"
 jq -r '.groups[0].members[].script' "$INDEX" > "$TMP/got"
 if [ -s "$TMP/want" ] && cmp -s "$TMP/want" "$TMP/got"; then ok "the index holds every check of the chain, in today's order"; else bad "the index and the chain differ"; fi
