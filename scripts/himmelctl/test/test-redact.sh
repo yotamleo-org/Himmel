@@ -121,6 +121,8 @@ const SHAPES = {
   'a signed token': 'ey' + 'J' + LET + '.' + LET + '.' + LET,
   'a bearer header': 'Bear' + 'er ' + LET,
 };
+const APP = 'gh' + 's_' + 'a_b.c-'.repeat(86) + 'eeee';
+const OLD_APP = 'gh' + 's_' + LET.repeat(2).slice(0, 36);
 const hides = (out, value) => eq(out.includes(value.slice(-12)), false, 'still readable');
 
 const MADE = 'zq9K'.repeat(4);
@@ -376,6 +378,8 @@ row('group AA: ordinary text stays readable', () => { for (const text of ['API_T
 row('group W: ordinary text stays readable', () => { for (const text of COUNT_PLAIN) eq(redact(text), text); });
 
 row('keys row 1', () => hides(redact('mcp__x__' + KEY), KEY));
+row('a long app token is hidden whole', () => { for (const lead of ['sent ', 'n_', '7']) eq(redact(lead + APP + ' end'), lead + REDACTED + ' end'); });
+row('control: an old app token is hidden', () => eq(redact('sent ' + OLD_APP + ' end'), 'sent ' + REDACTED + ' end'));
 row('keys row 2', () => eq(redact(KEY + '0123'), REDACTED));
 row('keys row 3', () => hides(redact('gh' + 'p_' + LET), LET));
 row('keys row 4', () => hides(redact('n_gh' + 'p_' + '7' + LET), LET));
@@ -392,6 +396,8 @@ for (const what of ['the cloud key', 'a code-host token', 'a chat token']) {
 }
 
 const PLAIN = [
+  'the ghs_ prefix of an app in a sentence',
+  'ghs_installation_notes.for-every-worker',
   'highp_fragmentShaderUniforms',
   'read_task-list-of-every-open-thing',
   'the risk-assessment-for-next-month page',
@@ -410,6 +416,8 @@ row('control: a UUID id stays readable', () => eq(redact('0a1b2c3d-4e5f-6a7b-8c9
   const { pathToFileURL } = require('url');
   const page = await import(pathToFileURL(path.join(process.env.RD_ROOT, 'scripts/handover/chief-kit/redact.mjs')));
   row('page redactor: keys row 1', () => hides(page.redact('mcp__x__' + KEY), KEY));
+  row('page redactor: a long app token is hidden whole', () => { for (const lead of ['sent ', 'n_', '7']) eq(page.redact(lead + APP + ' end'), lead + '[key] end'); });
+  for (const kind of ['p', 'o', 'u', 's', 'r']) row('page redactor: a gh' + kind + '_ token is hidden', () => eq(page.redact('sent gh' + kind + OLD_APP.slice(3) + ' end'), 'sent [key] end'));
   for (const what of ['the cloud key', 'a code-host token', 'a fine-grained code-host token', 'a chat token', 'a model key']) {
     row('page redactor, group A: ' + what, () => hides(page.redact('n_' + SHAPES[what]), SHAPES[what]));
     row('page redactor, group B: ' + what, () => hides(page.redact('7' + SHAPES[what]), SHAPES[what]));

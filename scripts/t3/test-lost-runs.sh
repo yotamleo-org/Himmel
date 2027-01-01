@@ -17,6 +17,8 @@ box="$(cd "$(dirname "$0")/../../../box" && pwd)"
 n="$(find "$box" -name 'message.*' | wc -l | tr -d ' ')"
 cat > "$box/message.$n"
 printf '%s\n' "$*" >> "$box/calls"
+printf '%s\n' "${T3_SEND_PROJECT:-}" >> "$box/projects"
+recipient="${@: -2:1}"
 [ ! -f "$box/act" ] || . "$box/act"
 exit 0
 SH
@@ -377,6 +379,21 @@ def _(w):
     check("a fork's message goes to the chief option", ["boss"], [call.split()[-2] for call in w.calls()])
 
 
+@case("person: a parent that is closed")
+def _(w):
+    for tid in ("parent", "boss"):
+        w.thread(tid)
+        w.turn(tid)
+    w.thread("kid", parent="parent")
+    w.turn("kid")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.change("parent", settledOverride="settled")
+    w.look("--wake", "--chief-thread", "boss")
+    w.later(100)
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief option hears of it, also without a manifest", ["boss"], [call.split()[-2] for call in w.calls()])
+
+
 @case("person: a sign-in that ended well")
 def _(w):
     w.thread("boss")
@@ -589,6 +606,9 @@ def _(w):
     w.db.execute(f"UPDATE {P}threads SET archived_at = 'x' WHERE thread_id = 'c'")
     w.db.execute(f"UPDATE {P}threads SET project_id = 'other' WHERE thread_id = 'd'")
     check("settled, archived and foreign threads give no row", ("", []), (w.look("--wake"), w.calls()))
+    w.thread("boss")
+    w.turn("boss")
+    check("and the chief is told nothing about them", ("", []), (w.look("--wake", "--chief-thread", "boss"), w.calls()))
 
 
 @case("a loss note")
@@ -1336,6 +1356,144 @@ def _(w):
     path.write_text(damaged)
     w.look("--wake")
     check("a damaged line stops the look before the record is cut", (3, True), (w.rc, path.read_text() == damaged))
+
+
+@case("report and the chief's word")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.lost(awaited=False)
+    out = str(w.home / "report.json")
+    check("a thread with no lead is listed", "lost-run:no-lead", w.look("--wake", "--chief-thread", "boss", "--report", out))
+    check("and the chief is told", (1, True), (len(w.calls()), w.calls()[0].endswith(" --refuse-settled boss -")))
+    check("with the thread and what happened", True, "t: lost-run (no-lead)" in w.messages()[0])
+    data = json.loads(Path(out).read_text())
+    check("the report names thread, lead and kind", [("lost-run", "t", None)], [(r["kind"], r["thread"], r["lead"]) for r in data["rows"]])
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief is told once", 1, len(w.calls()))
+    w.db.execute(f"DROP TABLE {P}runtime_requests")
+    w.look("--report", out)
+    check("state that cannot be read is said in the report", (3, True), (w.rc, json.loads(Path(out).read_text())["error"]))
+
+
+@case("the chief's word: a thread settled while another message is sent")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.cut("other")
+    w.lost(awaited=False)
+    settle = f"UPDATE {P}threads SET payload_json = json_set(payload_json, '\\$.settledOverride', 'settled') WHERE thread_id = 't'"
+    (box / "act").write_text(f"sqlite3 '{w.path}' \"{settle}\"\n")
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief hears nothing about it", ["other"], [call.split()[-2] for call in w.calls()])
+
+
+@case("the chief's word: a parent whose snooze ends while another message is sent")
+def _(w):
+    for tid in ("boss", "parent"):
+        w.thread(tid)
+        w.turn(tid)
+    w.cut("other")
+    w.change("parent", snoozedUntil=ago(-60))
+    w.thread("kid", parent="parent")
+    w.turn("kid", status="running")
+    w.question("kid", kind="command")
+    wake_up = f"UPDATE {P}threads SET payload_json = json_set(payload_json, '\\$.snoozedUntil', NULL) WHERE thread_id = 'parent'"
+    (box / "act").write_text(f"sqlite3 '{w.path}' \"{wake_up}\"\n")
+    w.look("--wake", "--chief-thread", "boss")
+    check("the approval was held by the snooze", "approval:parent-snoozed", w.verdicts().get("kid"))
+    check("the chief is not told, the parent can hear it itself", ["other"], [call.split()[-2] for call in w.calls()])
+    (box / "act").unlink()
+    w.look("--wake", "--chief-thread", "boss")
+    check("and the parent does at the next run", "parent", w.calls()[-1].split()[-2])
+
+
+@case("the chief's word: T3 takes over after a send that failed")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.cut("one", "two")
+    takes = "INSERT OR IGNORE INTO orchestration_v2_effect_outbox (effect_id, status) VALUES ('effect:restart-continuation:run-one-1', 'pending')"
+    (box / "act").write_text(f"case $recipient in boss) ;; *) sqlite3 '{w.path}' \"{takes}\"; echo 'WRITE_STATE: none' >&2; exit 1 ;; esac\n")
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief hears of the one that nobody has, not of the one T3 has", (True, False), ("two: cut-off" in w.messages()[-1], "one: cut-off" in w.messages()[-1]))
+
+
+@case("the off file made during a run")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.cut("one", "two")
+    w.lost(awaited=False)
+    off = w.home / "off"
+    off.touch()
+    w.look("--wake", "--off-file", str(off), "--chief-thread", "boss")
+    check("a file that is there right before a send stops it, whatever was due", [], w.calls())
+    off.unlink()
+    (box / "act").write_text(f"touch '{off}'\n")
+    w.look("--wake", "--off-file", str(off), "--chief-thread", "boss")
+    check("no further message is begun, to nobody", 1, len(w.calls()))
+    check("the sender gets the file too, for the time until it sends, and takes the id only as an id", True, f" --halt-if-exists {off} --exact-id " in w.calls()[0])
+    off.unlink()
+    (box / "act").unlink()
+    w.look("--wake", "--off-file", str(off), "--chief-thread", "boss")
+    check("without the file the rest goes out", ["boss", "one", "two"], sorted(call.split()[-2] for call in w.calls()))
+
+
+@case("the off file stops the same message again and again")
+def _(w):
+    w.cut()
+    off = w.home / "off"
+    (box / "act").write_text(f"touch '{off}'; echo 't3-send: halted' >&2; exit 9\n")
+    for _ in range(4):
+        off.unlink(missing_ok=True)
+        said = w.look("--wake", "--off-file", str(off))
+    check("a send that the file stopped is no failed one", ("cut-off:next-time", 0, 4), (said, w.rc, len(w.calls())))
+    off.unlink(missing_ok=True)
+    (box / "act").unlink()
+    check("without the file it goes out", ("cut-off:woken", 5), (w.look("--wake", "--off-file", str(off)), len(w.calls())))
+
+
+@case("a project named by a folder inside it")
+def _(w):
+    w.cut()
+    w.look("--wake", project=TOP / "repo/scripts")
+    check("the sender gets T3's own id of the project", ["p"], (box / "projects").read_text().split())
+
+
+@case("the chief's word keeps the limits of a run")
+def _(w):
+    w.cut("boss")
+    w.lost(awaited=False)
+    w.look("--wake", "--chief-thread", "boss")
+    check("a chief that was just woken gets no second message in the same run", 1, len(w.calls()))
+    w.look("--wake", "--chief-thread", "boss")
+    check("it is told at the next run", (2, True), (len(w.calls()), "t: lost-run (no-lead)" in w.messages()[-1]))
+
+
+@case("the chief's word is no eleventh message")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.cut(*(f"t{n:02}" for n in range(10)))
+    w.lost(awaited=False)
+    w.look("--wake", "--chief-thread", "boss")
+    check("ten in the first run", 10, len(w.calls()))
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief at the next", (11, "boss"), (len(w.calls()), w.calls()[-1].split()[-2]))
+
+
+@case("a run listed after its session ended is shown and told")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.thread("t")
+    w.turn("t")
+    w.list("t", {"taskId": "job"}, session="stopped")
+    out = str(w.home / "report.json")
+    check("it is only listed", "lost-run:session-unclear", w.look("--wake", "--chief-thread", "boss", "--report", out))
+    check("the report holds it with what it waited for", [("t", ["job"])], [(r["thread"], r["ids"]) for r in json.loads(Path(out).read_text())["rows"]])
+    check("and the chief is told", (1, True), (len(w.calls()), "t: lost-run (session-unclear)" in "".join(w.messages())))
 
 
 @case("arguments")

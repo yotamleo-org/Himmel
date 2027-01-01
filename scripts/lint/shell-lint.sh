@@ -50,9 +50,10 @@ Checks:
   [bash32]      bash 4+ constructs (declare -A, mapfile/readarray, ${var,,}/
                 ${var^^}, |&, &>>; a $(case ... in arm) without its leading
                 paren) — not 3.2-safe, the macOS default.
-  [gnu-flag]    GNU-only flags (sed -i no-suffix, date -d, readlink -f, grep -P,
-                stat -c) without a same-line BSD fallback; exempt via
-                `# gnu-ok: <reason>`.
+  [gnu-flag]    GNU-only flags and Linux/GNU habits (sed -i no-suffix, date -d,
+                readlink -f, grep -P, stat -c, touch -d, seq -s, \b in sed,
+                realpath -m, /proc/ paths, hard-coded /usr/bin/bash) without a
+                same-line BSD fallback; exempt via `# gnu-ok: <reason>`.
   [echo-e]      `echo -e` / `echo -n` — non-portable; use printf.
   [prim-tmpdir] `mktemp -d` in a non-test script: use `tmpdir` from scripts/lib/prim.sh.
   [prim-lock]   a `mkdir` lock directory or a raw `flock`: use `with_lock`.
@@ -99,6 +100,7 @@ BASH32='(^|[^[:alnum:]_])(declare[[:space:]]+-[A-Za-z]*A[A-Za-z]*|mapfile|readar
 COPIED_PROGRAM='(^|[^[:alnum:]_./-])cp([[:space:]]+-[A-Za-z-]+)*[[:space:]]+["'"'"']?(\$\((command[[:space:]]+-v|type[[:space:]]+-[pP]|which)[[:space:]]|/(usr/)?s?bin/|\$[{]?BASH[}"[:space:]])'
 
 GNU_FLAG_PAT='(^|[^[:alnum:]_-])(sed[[:space:]]+-i([[:space:]]|$)|date[[:space:]]+(-d|--date)|readlink[[:space:]]+-f|grep[[:space:]]+-[A-Za-z]*P|stat[[:space:]]+(-c|--format))'
+GNU_SHEBANG_BASH_PAT='^#![[:space:]]*(/usr/bin/env[[:space:]]+(-S[[:space:]]+)?)?/usr/bin/bash($|[^[:alnum:]_./-])'
 
 ECHO_FLAG='(^|[^[:alnum:]_-])echo[[:space:]]+-[A-Za-z]*[en][A-Za-z]*'
 
@@ -274,7 +276,7 @@ if [ -z "$FILES$STAGED_FILES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
     exit "$GROWTH_FAIL"
 fi
 
-export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT ECHO_FLAG
+export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT GNU_SHEBANG_BASH_PAT ECHO_FLAG
 export PRIM_TMPDIR PRIM_ATOMIC PRIM_CANON PRIM_PROBE
 export PRIM_LOCK
 export COPIED_PROGRAM

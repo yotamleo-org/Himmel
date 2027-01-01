@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# scripts/guardrails/test-check-git-env-scrub.sh: exercises
-# check-git-env-scrub.sh against tracked fixtures under
-# scripts/guardrails/git-env-scrub-cases/ (deliberately NOT named fixtures/ or
-# test-fixtures/ — the checker itself excludes paths under those directory
-# names, which would make every fixture here invisible to it).
-#
+# scripts/guardrails/test-check-git-env-scrub.sh: check-git-env-scrub.sh against the cases in git-env-scrub-cases/.
 # Platform guard: POSIX bash 3.2+, same as the other guardrail tests here.
 set -uo pipefail
 

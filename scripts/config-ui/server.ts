@@ -968,8 +968,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const model = await status.read(version), { generatedAt, ...rest } = model;
       const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
       const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
-      const credit = creditLine(creditExpiry(env));
-      const steady = maskLiterals(JSON.stringify({ ...rest, sources, ...(credit ? { credit } : {}) })), base = jiraBase();
+      const summary = creditExpiry(env, Math.floor(now() / 1000)), credit = creditLine(summary);
+      const creditAccounts = summary.accounts.map(({ account, state, remaining_usd, grant_usd, expires_on, days_left, alert, reading_age_days, named_calls_refused }) =>
+        ({ account, state, remaining_usd, grant_usd, expires_on, days_left, alert, reading_age_days, named_calls_refused }));
+      const steady = maskLiterals(JSON.stringify({ ...rest, sources, ...(credit ? { credit } : {}), ...(creditAccounts.length ? { creditAccounts } : {}) })), base = jiraBase();
       const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
       let last = changed.get(shown);
       if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });

@@ -218,7 +218,7 @@ expect "U3: a missing inventory is rc 2" "$RC" 2
 U4="$WORK/u4"; rm -rf "$U4"; mkdir -p "$U4/src/scripts" "$U4/home/.himmel/logs" "$U4/wk"
 git -C "$U4/src" init -q -b main && git -C "$U4/src" -c user.name=fixture -c user.email=fixture commit -q --allow-empty -m init
 printf '#!/usr/bin/env bash\nmkdir -p "$HOME/.himmel/logs"\nprintf "    pull           up-to-date     already at v1.1.2 (stable)\\n    marketplace    updated        re-synced\\n    jira_cli       failed\\n" >"$HOME/.himmel/logs/himmel-update-latest.log"\necho "ERROR: boom"\nexit "${FAKE_RC:-0}"\n' >"$U4/src/scripts/himmel-update.sh"
-touch -d '2001-01-01 00:00:00' "$U4/home/.himmel/logs/himmel-update-latest.log"
+touch -t 200101010000 "$U4/home/.himmel/logs/himmel-update-latest.log"
 upd() { OUT=$(HOME="$U4/home" LC_GUEST_PATH="$PATH" bash "$GUEST" update 1 "$U4/src" "$U4/wk" 60 2>&1); RC=$?; }
 upd
 expect "U4: update exits 0 on a run that ran" "$RC" 0
@@ -232,7 +232,7 @@ has "U4: the elapsed seconds are reported, a started second counts whole" '^LC-E
 has "U4: a clean tree reports LC-DIRTY 0" '^LC-DIRTY 0$'
 has "U4: HEAD before and after are the same" "^LC-HEAD ([0-9a-f]{40}) \\1\$"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$U4/src/scripts/himmel-update.sh"
-touch -d '2001-01-01 00:00:00' "$U4/home/.himmel/logs/himmel-update-latest.log"
+touch -t 200101010000 "$U4/home/.himmel/logs/himmel-update-latest.log"
 upd
 has "U4: a log the run did not write is stale (-nt)" '^LC-LOG stale$'
 rm -f "$U4/home/.himmel/logs/himmel-update-latest.log"; upd

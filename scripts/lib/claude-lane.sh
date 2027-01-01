@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # claude-lane.sh — lane seam for headless `claude` spawn sites.
-# Source it, then: claude_lane_resolve <repo-root>
-# Sets CLAUDE_LANE_CMD (array) to the command a site execs in place of `claude`:
-#   HIMMEL_CLAUDE_LANE unset / empty / native -> claude            (today's argv, unchanged)
-#   openrouter                                -> <repo>/scripts/claude-openrouter
-# Anything else refuses (rc 2) — never a silent fallback to native. The lane
-# launchers exec `claude "$@"`, so a site keeps its own flags, permission mode
-# and --output-format json parsing. claude_lane_resolve does NO egress check:
-# claude-openrouter classifies the corpus by cwd, while the wired sites run
-# claude from a TMPDIR scratch cwd, so the launcher does not see the reviewed repo.
-# A site that reviews a repo therefore calls claude_lane_egress <reviewed-repo>
-# after it: it classifies that repo and asks the egress matrix.
-# bash 3.2-safe.
 # shellcheck disable=SC2034  # CLAUDE_LANE_CMD is read by the sourcing site
 claude_lane_resolve() {
   local root="${1:?claude_lane_resolve: repo root required}"

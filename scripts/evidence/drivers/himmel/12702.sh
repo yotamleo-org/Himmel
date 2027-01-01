@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the named bash 3.2 traps (case patterns without a leading paren inside a substitution, a heredoc inside one, unguarded empty-array expansions) are gone from the five suites and tier-replay.sh
+# evidence: the named bash 3.2 traps (case patterns without a leading paren inside a substitution, a heredoc inside one, unguarded empty-array expansions) are gone from the four suites and tier-replay.sh
 # not-shown: any run under bash 3.2; this Linux sandbox only reads the source shapes, the Mac mini BEFORE and AFTER logs are the run proof
 # not-shown: the changed suites' own assertions, which the unit suites cover
 # shellcheck disable=SC2016
@@ -19,13 +19,10 @@ site() {
 sub="$(mktemp -d "${TMPDIR:?}/ev-12702.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$sub"' EXIT
 awk '/^ *got="\$\($/ { f = 1 } f; f && /esac/ { f = 0 }' scripts/guardrails/test-phi-list-paths.sh > "$sub/phi"
-grep -F 'r="$(' scripts/lib/test-worker-state.sh > "$sub/worker"
 awk '/^ *out="\$\(while/ { f = 1 } f; f && /done <<<.*\)"$/ { f = 0 }' scripts/models/test-supported-models.sh > "$sub/models"
 
 site "$sub/phi" "case in substitution (phi-list-paths)" \
     '^[[:space:]]*(bash|cjs|py)\) with_deadline' '(bash) with_deadline'
-site "$sub/worker" "case in substitution (worker-state)" \
-    "(in |;; )(''|\*swept\*|\*'<doc>'\*|\*) *\)" "in ('') echo none"
 site "$sub/models" "case in substitution (supported-models)" \
     '(in |;; |^[[:space:]]*)(\*\.\*|\*|\[0-9\]\*|claude-\*\|gpt-\*|gemini-\*)\)' '(claude-*|gpt-*)'
 site scripts/ci/tier-replay.sh "empty array (tier-replay)" \
@@ -39,5 +36,5 @@ if [ "$bad" -eq 0 ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
-echo "EVIDENCE-CLAIM fails: $bad of 6 sites did not verify as free of the bash 3.2 trap shape"
+echo "EVIDENCE-CLAIM fails: $bad of 5 sites did not verify as free of the bash 3.2 trap shape"
 exit 1

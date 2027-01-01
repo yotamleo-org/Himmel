@@ -216,6 +216,8 @@ load_config() {
     # shellcheck disable=SC2034
     BOAT_GATES_DIR="$EVIDENCE/gates"
 }
+TEST_IMAGE=himmel-suites-4
+IMAGE=""
 PLACED=0 PLACES=""
 INCLUDED_ONLY=0
 included() { [ "$INCLUDED_ONLY" = 0 ] || jq -e '.nextStartDollars == 0' <<<"$1" >/dev/null 2>&1; }
@@ -262,6 +264,31 @@ may_use() {
     fi
     [ "$PLACED" = 0 ] || boat_entry_limits
     return 0
+}
+
+use_image() {
+    local mine="" has
+    IMAGE="$FROM"
+    [ -z "$FROM$ENVIRONMENT" ] || return 0
+    if [ "$PLACED" = 1 ]; then
+        mine="$(bash "$PLACES_READER" entry boat | jq -r '.snapshot // empty')" || die 2 "vm.places: the Boat entry cannot be read"
+    fi
+    if [ -n "$mine" ]; then
+        IMAGE="$mine"
+    else
+        has="$(CLI_SECS=60 boat_cli snapshots --limit 1 --json </dev/null 2>/dev/null 9>&- |
+            jq -rs --arg n "$TEST_IMAGE" 'select(length == 1 and (.[0].named | type) == "array")
+                | any(.[0].named[]; .name == $n and .status == "ready")' 2>/dev/null)"
+        now
+        if [ "$has" = true ] || { [ -z "$has" ] &&
+            state_read | jq -e --argjson now "$NOW" --arg c "$TYPE//$TEST_IMAGE${PAYLOAD:+/payload}" 'any(.sandboxes[];
+                .config == $c and .state == "warm" and (.busy != null or ($now - .last_used) < .idle_ttl))' >/dev/null; }; then
+            IMAGE="$TEST_IMAGE"
+        else
+            log "no image $TEST_IMAGE on this Boat account, or its list cannot be read: a new machine starts plain"
+        fi
+    fi
+    CONFIG="$TYPE//$IMAGE${PAYLOAD:+/payload}"
 }
 
 admit_start() {
@@ -446,7 +473,7 @@ start_one() {
     [ "$PLAN" != paid100 ] || claim "$slot" || { rc=$?; unplace "$slot"; return "$rc"; }
     set -- new --type "$TYPE" --ttl $((IDLE_TTL + 300)) --no-env --label "himmel-pool=$LABEL" --label "himmel-pool-slot=$slot" --json
     [ -z "$ENVIRONMENT" ] || set -- "$@" --environment "$ENVIRONMENT"
-    [ -z "$FROM" ] || set -- "$@" --from "$FROM"
+    [ -z "$IMAGE" ] || set -- "$@" --from "$IMAGE"
     new="$(boat_cli "$@" </dev/null 2>"$SCRATCH/new.err")"
     rc=$?
     id="$(jq -rs '[.[] | objects] | (map(select(.event == "ready")) + .) | map(.id | strings) | first // empty' <<<"$new" 2>/dev/null)" || id=""
@@ -965,11 +992,18 @@ sync_whole() {
     record_checkout "$id" full || return 1
     log "synced $n changed, 0 removed to $id"
 }
+seed_checkout() {
+    local url
+    [ "$BASE" != none ] && url="$(public_url "$2")" && may_send || return 1
+    CLI_SECS=60 boat_cli exec "$1" --timeout 30 -- sh -c 'bare_git() { env -i PATH="$PATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 git "$@"; }
+        rm -rf "$1" && bare_git init -q --template= "$1" && cd "$1" && bare_git fetch -q --no-tags --depth=1 "$2" "$3" && bare_git checkout -q --detach FETCH_HEAD' sh "$DEST" "$url" "$BASE" \
+        </dev/null >/dev/null 2>&1 && log "fetched the base commit on $1"
+}
 sync_tree() {
     local id="$1" wt="$2" prev="$3" rc
     list_worktree "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
     keep_list "$id" "$SCRATCH/sync.$id.paths" || return 2
-    if [ -n "$prev" ]; then
+    if [ -n "$prev" ] || seed_checkout "$id" "$wt"; then
         sync_difference "$id" "$wt"
         rc=$?
         case "$rc" in 0 | 2) return "$rc" ;; esac
@@ -1080,7 +1114,7 @@ SPOILED=0
 SCRATCH=""
 WATCHABLE=0
 settle() {
-    if [ "$SPOILED" = 1 ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
+    if [ "$SPOILED" = 1 ] || [ -e "$SCRATCH/dead.$1" ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
 }
 on_exit() {
     local rc=$? id
@@ -1135,6 +1169,7 @@ cmd_acquire() {
     setup
     WATCHABLE=1
     tidy
+    use_image
     while :; do
         ids="$(idle_ids)" || die 2 "$MALFORMED"
         ready="$ids"
@@ -1387,7 +1422,7 @@ public_url() {
         git@github.com:*) from="https://github.com/${from#git@github.com:}" ;;
         ssh://git@github.com/*) from="https://github.com/${from#ssh://git@github.com/}" ;;
     esac
-    [[ "$from" =~ ^https://github\.com/ ]] && printf '%s\n' "$from"
+    [[ "$from" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/?$ ]] && printf '%s\n' "$from"
 }
 
 public_refs() (
@@ -1524,12 +1559,17 @@ offer_instabox() {
     config=$(bash "$PLACES_READER" entry instabox) && config=$(jq -ce '
         def name: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$");
         def positive: type == "number" and . >= 1 and . == floor;
-        select((.org | name) and (.snapshot | name) and (.atOnce | positive) and (.startsPerDay | positive)
+        select((.org | name) and (.snapshot | . == null or name) and (.atOnce | positive) and (.startsPerDay | positive)
             and (.policyDir | type == "string" and startswith("/"))
             and (.repository | type == "string" and test("^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")))' <<<"$config" 2>/dev/null) ||
-        { log "instabox refused: the vm.places entry needs org, snapshot, repository, policyDir, atOnce and startsPerDay"; return 1; }
-    org=$(jq -r .org <<<"$config") snapshot=$(jq -r .snapshot <<<"$config") url=$(jq -r .repository <<<"$config")
+        { log "instabox refused: the vm.places entry needs org, repository, policyDir, atOnce and startsPerDay"; return 1; }
+    org=$(jq -r .org <<<"$config") snapshot=$(jq -r '.snapshot // empty' <<<"$config") url=$(jq -r .repository <<<"$config")
     instabox_eligible "$@" || return 1
+    if [ -z "$snapshot" ]; then
+        snapshot=$TEST_IMAGE
+        instabox_has_image "$org" "$snapshot" ||
+            { log "instabox refused: no snapshot $snapshot in this workspace; name yours as snapshot on the instabox entry of vm.places"; return 1; }
+    fi
     machine=$(od -An -tx1 -N10 /dev/urandom | tr -d ' \n') && [ "${#machine}" = 20 ] || return 1
     machine="pool-$ticket-$machine"
     dest="/data/home/$machine"
@@ -1577,6 +1617,7 @@ cmd_run() {
         "instabox boat") offer_instabox "$@" || { may_use && tidy; } ;;
         *) tidy ;;
     esac
+    [ -n "$INSTA_ID" ] || use_image
     local before=""
     [ -z "$WT" ] || before=$(git -C "$WT" rev-parse HEAD 2>/dev/null)
     [ -n "$INSTA_ID" ] || boat_scan "$@" >/dev/null 2>&1 || { scan_refused; exit 125; }
@@ -1639,6 +1680,7 @@ cmd_run() {
     rc=$?
     [ -z "$head" ] || log "provider=boat machine=$LEASE_ID commit=$head exit=$rc"
     [ "$rc" != 0 ] || SPOILED=0
+    [ "$rc" != 125 ] || SPOILED=1
     settle "$LEASE_ID" "$WT"
     exit "$rc"
 }
@@ -1663,7 +1705,8 @@ fanout_worker() {
                 # shellcheck disable=SC2086
                 remote "$id" $runner "$suite" >"$SCRATCH/out.$i" 2>&1
                 rc=$?
-            else
+            fi
+            if [ "$rc" = 125 ]; then
                 ready=0
                 : >"$SCRATCH/dead.$id"
             fi
@@ -1694,6 +1737,7 @@ cmd_fanout() {
     check_worktree
     boat_scan "$(cat "$SCRATCH/suites")" >/dev/null 2>&1 || { scan_refused; exit 125; }
     tidy
+    use_image
     want="$n"
     [ "$want" -le "$WIDTH" ] || want="$WIDTH"
     [ "$want" -le "$MAX" ] || want="$MAX"
@@ -1727,9 +1771,7 @@ cmd_fanout() {
         k=$((k + 1))
     done
     wait
-    for id in $ids; do
-        if [ -e "$SCRATCH/dead.$id" ]; then drop "$id" || log "cannot delete $id; reap retries it"; else release "$id" "$WT"; fi
-    done
+    for id in $ids; do settle "$id" "$WT"; done
     while IFS= read -r suite; do
         rc="" id=""
         [ ! -f "$SCRATCH/rc.$i" ] || IFS=$'\t' read -r rc id <"$SCRATCH/rc.$i"

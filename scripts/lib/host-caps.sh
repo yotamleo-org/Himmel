@@ -2,30 +2,6 @@
 # Platform guard: POSIX bash 3.2+ (macOS, Linux).
 # Sourced by shell-test fixtures: capability probes for what a
 # fixture is about to ASSERT, so a host that cannot express the case SKIPs it
-# loudly instead of failing it (or, worse, passing it vacuously).
-#
-# The hosts that cannot:
-#   root (CI, docker) file-mode read/write denial is not enforced against uid 0
-#   macOS             BSD stat has no `-c` (the mode readback needs `-f %Lp`)
-#
-# Every probe MEASURES the behaviour on a scratch file under ${TMPDIR:-/tmp};
-# none of them keys off `uname` or `id -u`, so a Linux host where the case IS
-# expressible never skips. All return 0 = capable, 1 = not; none print.
-#
-#   host_mode_of <path>       octal mode, GNU or BSD stat; empty if neither works
-#   host_modes_stick          chmod 0600 / 0400 / 0700 read back exactly, and
-#                             `mkdir -m 700 -p` can re-secure an existing dir
-#   host_can_deny_read        chmod 000 makes a file unreadable to this user
-#   host_can_deny_write       chmod 555 makes a dir refuse a new file
-#   host_symlinks_real        `ln -s` makes a real link (`-L`), not a copy
-#   host_newline_paths        a directory name may hold a literal newline
-#   host_isolated_bash_boots  a bash linked (else copied) into an otherwise EMPTY
-#                             dir starts
-#   host_skip <reason...>     print the one stdout line `SKIP <reason>`
-#
-# This file sets no shell options and leaves no globals, so it is safe to source
-# under `set -u` / `set -e`. A probe that cannot even make its scratch dir
-# reports "not capable" (the conservative answer: the caller SKIPs, loudly).
 
 host_mode_of() {
     [ -n "${1-}" ] || return 1

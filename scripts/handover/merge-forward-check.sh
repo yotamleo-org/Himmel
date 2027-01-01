@@ -1,80 +1,25 @@
 #!/usr/bin/env bash
 # scripts/handover/merge-forward-check.sh.
-# Read-only decision for the worker preface's merge-forward rule. Invariant: a worker
-# never merges, or merges forward past, a red its own change introduced.
-# Merge-forward cures ONLY a red inherited from a broken base.
-#
-#   merge-forward-check.sh --pr <file> --main-base <file> --main-latest <file>
-#                          --pr-cases <file> --base-cases <file>
-#                          --base-sha <sha> --main-base-sha <sha> --latest-sha <sha>
-#                          --pr-sha <sha> --main-base-conclusion <conclusion>
-#                          [--base-cover <file> --base-cover-sha <sha> --base-cover-from <sha>
-#                           --base-cover-conclusion <conclusion>] [--no-fetch]
-#
-# --no-fetch: skip `git fetch` (the claudex developer lane forbids it) and read the local
-# origin/main as it stands. It REFUSEs (exit 1) unless that origin/main already contains --latest-sha.
-# The default path still runs `git fetch --quiet origin main`.
-#
-# Each job file is one run's job list, one `<job name><TAB><conclusion>` per line
-# (e.g. from `gh run view <id> --json jobs`):
-#   --pr           the PR's own CI run
-#   --main-base    main's CI run AT THE PR's MERGE-BASE commit (cron or dispatch; an
-#                  EMPTY regular file when no run exists at that exact commit)
-#   --main-latest  main's latest completed CI run
-# Each case file lists the failing cases of a run, one `<job><TAB><case>` per
-# line, read from the failed-job logs:
-#   --pr-cases     the PR run's failing cases      --base-cases  the base run's
-# ALLOW only if EVERY red PR job is red on --main-base (so it was inherited),
-# every failing case of that PR job is among the base run's failing cases for
-# the same job (a PR shard runs only the impacted suites and main shards run the
-# full sweep, so a matching job name alone proves nothing: an extra failing case
-# is the PR's own red), AND the job is success on --main-latest (so main has
-# since been fixed). Everything else REFUSES: a job missing from either main run,
-# a job green at the base, a job red on latest main, a PR job with no recorded
-# failing case or with a case the base run did not fail.
-# The job files carry no commit sha, so the shas are REQUIRED and non-empty:
-# --base-sha must equal `git merge-base origin/main HEAD` (computed here, after a
-# fetch, from the worker's own repo) and --main-base-sha (the base run's headSha
-# from `gh run list --commit`); --latest-sha (the latest run's headSha) must equal
-# an ancestor-or-equal of `git rev-parse origin/main` (main CI is a
-# 7 h cron plus dispatch, so the latest completed run is usually behind the tip)
-# and a descendant-or-equal of the verdict run (the covering run, else the
-# merge-base), so a run from before the base cannot stand in for latest.
-# --pr-sha (the PR run's headSha) must equal `git rev-parse HEAD`, so an
-# older PR run cannot stand in for the current head.
-# Exit 0 = ALLOW  1 = REFUSE  2 = usage / unreadable input
-#      3 = nothing to merge forward: no red on the PR, or (--chain-s2 mode) the predecessor is already in HEAD
-# Red = failure | timed_out | startup_failure.
-# --main-base-conclusion / --base-cover-conclusion are the RUN's conclusion from
-# `gh run view <id> --json conclusion` (`none` when no run exists at the merge-base):
-# a cancelled run keeps the job rows that had finished, and its aggregator job fails
-# because its shards were cancelled, so the rows alone read as a real red.
-# main CI runs on a cron and on dispatch, so most
-# merge-bases have NO run at their own commit (an empty --main-base file), and a
-# run that exists may be cancelled. Either way the base verdict comes from the
-# next completed main run covering the merge-base — the
-# same contiguous-range attribution main-sweep-red uses: --base-cover-from (the
-# previous completed sweep's headSha) must be a strict ancestor of the merge-base,
-# the merge-base an ancestor of --base-cover-sha, and that sha on origin/main;
-# --base-cases are then the covering run's failing cases. Without the trio
-# (--base-cover, --base-cover-sha, --base-cover-from) a base with no completed run
-# REFUSEs: wait for the next cron or dispatch run. A run whose conclusion is
-# cancelled is cancelled whatever its job rows say, and --main-base-conclusion /
-# --base-cover-conclusion carry that, so the script no longer trusts the rows alone.
-# only success and failure are completed verdicts; any other conclusion
-# REFUSEs (cancelled routes a base to the cover), and none is accepted for the base
-# only with an empty file and never for a cover.
-# the covering run is usually the one that carries the fix, so a red the PR
-# inherited reads green there and looked like the PR's own. --base-cases-local <file>
-# (`<job><TAB><case>`, the cases reproduced FAILING at the merge-base by running the failing
-# suite there in a scratch worktree) lets a COVERING-run verdict yield: a job green on the
-# cover is still inherited when EVERY failing case of the PR's job is in that file, and it is
-# green on latest. It never overrides a completed run at the merge-base itself, and a case the
-# PR's own diff introduced does not fail at the merge-base, so it stays the PR's own red.
-# The file is bound to the merge-base: a required `# merge-base <40-hex>` header equal to
-# --base-sha (missing or mismatched exits 2), `# command` and `# log` headers that the ALLOW
-# line cites, and rows `<job><TAB><case><TAB><exit status>` (a zero status is no reproduction).
+# Exit: 0 ALLOW, 1 REFUSE, 2 usage or unreadable input, 3 nothing to merge forward.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+merge-forward-check.sh: may a red PR be cured by merging main forward? Only a red it inherited may.
+Usage: merge-forward-check.sh --pr <file> --main-base <file> --main-latest <file> --pr-cases <file> --base-cases <file>
+         --base-sha <sha> --main-base-sha <sha> --latest-sha <sha> --pr-sha <sha> --main-base-conclusion <c>
+         [--base-cover <file> --base-cover-sha <sha> --base-cover-from <sha> --base-cover-conclusion <c>]
+         [--base-cases-local <file>] [--no-fetch]
+       merge-forward-check.sh --chain-s2 <pr> --predecessor <pred> --pr <file> --pr-sha <sha>
+Job files: <job><TAB><conclusion> per line. Case files: <job><TAB><case>.
+--main-base is main's run at the merge-base (empty file when none); --base-cover is the next
+completed main run covering it. --base-cases-local holds cases reproduced failing at the
+merge-base: a "# merge-base <sha>" line, "# command" and "# log" lines, then <job><TAB><case><TAB><status>.
+--no-fetch reads the local origin/main as it stands.
+Exit: 0 ALLOW, 1 REFUSE, 2 usage or unreadable input, 3 nothing to merge forward.
+EOF
+  exit 2 ;;
+esac
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 GH_READ_BIN="$SCRIPT_DIR/../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
