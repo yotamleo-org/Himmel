@@ -5003,7 +5003,7 @@ c130_station_heal() {
     case "$since" in
         ''|*[!0-9]*) since=" (no pulse has skipped a heal since)" ;;
         *)
-            if since="$(env LC_ALL=C date -d "@$since" '+%d %b %H:%M' || env LC_ALL=C date -r "$since" '+%d %b %H:%M')" 2>/dev/null; then
+            if { since="$(env LC_ALL=C date -d "@$since" '+%d %b %H:%M' || env LC_ALL=C date -r "$since" '+%d %b %H:%M')"; } 2>/dev/null; then
                 since=" since $since"
             else
                 since=" (pulse timestamp unavailable)"
