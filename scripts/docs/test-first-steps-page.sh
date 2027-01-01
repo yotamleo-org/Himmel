@@ -71,10 +71,17 @@ messages = {
     "block-edit-on-main: refusing to edit": "scripts/hooks/block-edit-on-main.sh",
     "Committing directly on 'main' is not allowed.": "scripts/hooks/check-worktree-isolation.sh",
     "Open codex in this folder once, type /hooks and approve them; until then Codex runs without them.": "scripts/adopt.sh",
-    "same model family": ".claude/commands/pr-check.md",
 }
 check("every quoted message is one the program gives",
       [f"{m} ({f})" for m, f in messages.items() if f"`{m}`" not in text or m not in read(f)])
+
+say = blocks(text, "text")
+placed = re.search(r"^PROJECT_SKILLS=\((.+)\)$", read("scripts/adopt.sh"), re.M).group(1).split()
+asked = [s for b in say for s in re.findall(r"\bskill ([\w-]+) of this project", b)]
+check("the sentences for the second reading work with every agent",
+      [f"a command of one agent: {b.strip()}" for b in say if re.search(r"(?<!\S)[/$][a-z]", b)]
+      + [f"not placed by the install: {s}" for s in asked if s not in placed]
+      + [f"not asked for: {s}" for s in ("reader", "judge") if s not in asked])
 
 types = re.search(r"BRANCH_RE='\^\(([a-z|]+)\)", read("scripts/_new-worktree.sh")).group(1).split("|")
 check("the page lists the branch types the program takes", [t for t in types if f"`{t}/`" not in text])

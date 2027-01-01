@@ -102,9 +102,9 @@ mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
 git commit --allow-empty -m "chore: first commit"
 ```
 
-This is enough up to your first commit in phase 4. The second reading there and a
-pull request need a remote. To try them too, make an empty repository on GitHub
-and connect it now, before the install:
+This is enough up to the second reading in phase 4. A pull request needs a remote.
+To try that too, make an empty repository on GitHub and connect it now, before the
+install:
 
 ```bash
 git remote add origin <address-of-your-repository>
@@ -160,21 +160,28 @@ Two rules to know for your own changes:
 - The commit message starts with a type, such as `feat:`, and a ticket reference such as
   `#1` is in it. You have no tickets? [Switch that rule off](troubleshooting.md#committing).
 
-**Now the second reading.** You ask for it; it does not start by itself. It is
-`/himmel-ops:pr-check`, from himmel's plugin for Claude Code, and the project needs
-a remote named `origin`. Without one, stop here. Say:
+**Now the second reading.** You ask for it; it does not start by itself. The
+install put two skills for it into the project, `reader` and `judge`, for Claude,
+Codex and Grok Build. Open a new thread in the project folder, if you can with an
+agent of another model family than the one that made the change, and say:
 
 ```text
-Review the change in that folder with /himmel-ops:pr-check. It must add hello.txt with one line of text and nothing else.
+Use the skill reader of this project on the branch feat/try-himmel.
 ```
 
-If you have Codex too, add: "The second model is Codex; `codex exec` works on this
-computer."
+The reader looks for faults and changes nothing. You get one line for each fault, or
+`none`. Ask the first thread to repair what it found. Then open another new thread
+and say:
 
-First a reader looks for faults. The agent repairs what it finds, and the reader
-looks again. Then a judge compares the change with what you asked for. The answer
-names both models. If only one model family is there, it says
-`same model family`.
+```text
+Use the skill judge of this project on the last commit of the branch feat/try-himmel. The request was: add hello.txt with one line of text and nothing else. The proof is the commit itself.
+```
+
+The judge says whether the change does what you asked for, in the same form.
+
+A lead agent can do all this for you: see [Lead agent and workers](guide/lead-and-worker.md).
+In Claude Code, `/himmel-ops:pr-check` is a further way. It needs a remote named
+`origin`.
 
 When you are content, ask the agent to push the branch and open a pull request.
 You merge it.
