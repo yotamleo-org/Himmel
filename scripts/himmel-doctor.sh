@@ -5466,7 +5466,8 @@ check_c154_t3_entries() {
             "env -u CODEX_HOME bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
     done <<< "$left"
     codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.key != "codex" and .value.driver? == "codex" and .value.enabled != false)
-        | [.key, ([.value.config.shadowHomePath?, .value.config.homePath?, (.value.environment[]? | objects | select(.name == "CODEX_HOME") | .value)] | map(strings | select(length > 0)) | first // "-"), (.value.config.setupMode? // "-")] | @tsv' "$settings" 2>/dev/null)"
+        | [.key, ([.value.config.shadowHomePath?, .value.config.homePath?] | map(strings | select(length > 0)) | first)
+            // ([.value.environment[]? | objects | select(.name == "CODEX_HOME") | .value // ""] | last | if . == "" then "hidden" else . end) // "-"), (.value.config.setupMode? // "-")] | @tsv' "$settings" 2>/dev/null)"
     while IFS=$'\t' read -r entry home mode; do
         [ -n "$entry" ] || continue
         state="$(jq -r '.auth.status? // empty' "$t3/caches/$entry.json" 2>/dev/null)"
@@ -5477,6 +5478,7 @@ check_c154_t3_entries() {
             continue
         fi
         case "$home" in
+            hidden) continue ;;
             -) home="${CODEX_HOME:-$HOME/.codex}" ;;
             \~) home="$HOME" ;;
             \~/*) home="$HOME/${home#??}" ;;

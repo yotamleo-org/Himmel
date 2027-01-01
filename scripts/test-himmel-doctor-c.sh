@@ -2728,7 +2728,8 @@ jq --arg t "$c154_t" '.providerInstances += {
     codex_keyring:{driver:"codex",config:{shadowHomePath:($t + "/out")}},
     codex_tilde:{driver:"codex",config:{shadowHomePath:"~/signed-in"}},
     codex_plain:{driver:"codex"},
-    codex_env:{driver:"codex",environment:[{name:"CODEX_HOME",value:($t + "/in")}]},
+    codex_env:{driver:"codex",environment:[{name:"CODEX_HOME",value:($t + "/out")},{name:"CODEX_HOME",value:($t + "/in")}]},
+    codex_secret:{driver:"codex",environment:[{name:"CODEX_HOME",value:"",sensitive:true}]},
     codex_account:{driver:"codex",config:{setupMode:"managed"}},
     codex_off:{driver:"codex",enabled:false,config:{shadowHomePath:($t + "/out")}}}' "$c154_t/t3/userdata/settings.json" > "$c154_t/new" && mv "$c154_t/new" "$c154_t/t3/userdata/settings.json"
 c154_state codex_expired unauthenticated
@@ -2743,7 +2744,7 @@ if grepq "$out" -F "CODEX_HOME=$c154_t/out codex login" && grepq "$out" -F 'WARN
 if grepq "$out" -F "CODEX_HOME=$c154_t/in codex login" && grepq "$out" -F 'WARN C154-t3-entries: T3 Code entry codex_expired is not signed in'; then pass "C154 T3 Code recorded an expired sign-in -> WARN although the file exists"; else fail "C154 expired -> $(printf '%s' "$out" | grep -A1 C154)"; fi
 if grepq "$out" -F 'T3 Code entry codex_plain is not signed in' && grepq "$out" -F "CODEX_HOME=$c154_t/shared codex login"; then pass "C154 no home of its own and no sign-in there -> WARN with the shared home"; else fail "C154 shared home -> $(printf '%s' "$out" | grep -A1 C154)"; fi
 if grepq "$out" -F 'T3 Code entry codex_account is not signed in' && grepq "$out" -F 'sign in again in T3 Code'; then pass "C154 an account T3 Code keeps itself -> WARN that points to T3 Code"; else fail "C154 kept account -> $(printf '%s' "$out" | grep -A1 C154)"; fi
-if [ "$(printf '%s\n' "$out" | grep -c 'WARN C154')" = 4 ]; then pass "C154 renewed since, signed in without a file, a home under ~ or in its environment, switched off and built-in entries are not named"; else fail "C154 others -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if [ "$(printf '%s\n' "$out" | grep -c 'WARN C154')" = 4 ]; then pass "C154 renewed since, signed in without a file, a home under ~ or in its environment, a hidden home, switched off and built-in entries are not named"; else fail "C154 others -> $(printf '%s' "$out" | grep -A1 C154)"; fi
 if ! grepq "$out" -F "$c154_secret"; then pass "C154 never shows a sign-in file's content"; else fail "C154 shows a sign-in file's content"; fi
 c154_state codex unauthenticated
 out="$(c154_run)"

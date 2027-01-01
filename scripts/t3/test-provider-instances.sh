@@ -2225,6 +2225,8 @@ con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', '
 con.commit()
 PY
 mkdir -p "$UO/scratch"
+jq --arg v "$(cd "$UO/scratch" && pwd -P)/session.t3-claudeAgent_worker-impl" '.providerInstances["claudeAgent_worker-impl"].environment = [{name:"TMPDIR",value:$v}]' "$UO/seeded.json" > "$UO/settings.json"
+cp "$UO/settings.json" "$UO/seeded.json"
 out="$(HIMMEL_TMP_ROOT="$UO/scratch" bash "$GEN" --apply --close-working-sessions --remove codex_studio --settings-file "$UO/settings.json" 2>&1)"; rc=$?
 expect_eq "Uo an open thread keeps the entry: rc 5" "$rc" 5
 expect_ok "Uo with an open thread nothing is written" cmp -s "$UO/settings.json" "$UO/seeded.json"
