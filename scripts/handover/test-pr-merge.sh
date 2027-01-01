@@ -606,6 +606,7 @@ pm_build() {
     cp -R "$SCRIPT_DIR/../lib" "$PMA/scripts/lib"
     cp "${PM_SCRIPT_SRC:-$SCRIPT_DIR/pr-merge.sh}" "$PMA/scripts/handover/pr-merge.sh"
     cp -R "$SCRIPT_DIR/../cr/." "$PMA/scripts/cr/"
+    cp "$SCRIPT_DIR/critics.json" "$SCRIPT_DIR/blast-scope.cjs" "$SCRIPT_DIR/critic-pair.cjs" "$PMA/scripts/handover/"
     : > "$PMA/scripts/handover/chief-kit/go.sh"
     cat > "$PMA/scripts/lib/interaction-gate.sh" <<GATE
 INTERACTION_GATE=enforce
@@ -845,6 +846,7 @@ pm7_build() {
     local f
     rm -rf "$PM7"; mkdir -p "$PM7_SEED/scripts/ci" "$PM7_SEED/scripts/hooks" "$PM7_SEED/scripts/handover/chief-kit" "$PM7_SEED/scripts/lint"
     cp -R "$SCRIPT_DIR/../lib" "$PM7_SEED/scripts/lib"; cp -R "$SCRIPT_DIR/../cr" "$PM7_SEED/scripts/cr"; cp "${PM_SCRIPT_SRC:-$SCRIPT_DIR/pr-merge.sh}" "$PM7_SEED/scripts/handover/pr-merge.sh"
+    cp "$SCRIPT_DIR/critics.json" "$SCRIPT_DIR/blast-scope.cjs" "$SCRIPT_DIR/critic-pair.cjs" "$PM7_SEED/scripts/handover/"
     for f in ci/home-canary.sh ci/live-witness.sh ci/run-shell-tests.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
         mkdir -p "$PM7_SEED/scripts/$(dirname "$f")"; cp "$SCRIPT_DIR/../$f" "$PM7_SEED/scripts/$f"
     done

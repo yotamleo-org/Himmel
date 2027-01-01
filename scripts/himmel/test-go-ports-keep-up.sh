@@ -20,14 +20,17 @@ const sum = (kind, ...parts) => parts.reduce((h, p) => h.update(p), crypto.creat
 
 const red = new Map();
 const ports = new Map();
+const onlyBash = new Map();
 let files = 0, port = '', shfmt = '';
 for (const line of read(LIST).toString().split('\n')) {
   if (!line || line.startsWith('#')) continue;
   const check = /^check (\S+\.sh)$/.exec(line);
   const row = /^([0-9a-f]{64}) ([0-9a-f]{40}) (\S+)$/.exec(line);
+  const bash = /^bash (\S+\.sh)$/.exec(line);
   const pin = /^shfmt (\d+\.\d+\.\d+)$/.exec(line);
   if (check && !ports.has(check[1])) ports.set(port = check[1], new Map());
-  else if (row && port && !ports.get(port).has(row[3])) { ports.get(port).set(row[3], row); files += 1; }
+  else if (row && port && !ports.get(port).has(row[3]) && !onlyBash.get(port)?.has(row[3])) { ports.get(port).set(row[3], row); files += 1; }
+  else if (bash && port && !ports.get(port).has(bash[1]) && !onlyBash.get(port)?.has(bash[1])) onlyBash.set(port, (onlyBash.get(port) || new Set()).add(bash[1]));
   else if (pin && !shfmt) shfmt = pin[1];
   else red.set(`${LIST}: ${line}`, 'no check, no sums with their path and no shfmt version, or there twice');
 }
@@ -54,6 +57,7 @@ const anyLive = [...ports.keys()].some((name) => live.has(name));
 for (const [name, sums] of ports) {
   const say = (what) => (live.has(name) ? red : noted).set(`${name}: ${what}`, STALE);
   if (!sums.has(`scripts/hooks/${name}`)) say(`scripts/hooks/${name}`);
+  const unread = new Set(onlyBash.get(name));
   for (const [rel, [, sha256, blob]] of sums) {
     let body;
     try { body = read(rel); } catch { say(rel); continue; }
@@ -61,8 +65,13 @@ for (const [name, sums] of ports) {
     if (!rel.endsWith('.sh')) continue;
     const { libs, unresolved } = sourcedClosure(path.join(root, rel), root);
     if (unresolved.length) say(`${rel} reads in ${unresolved.join(' | ')}`);
-    for (const lib of libs) if (!sums.has(path.relative(root, lib))) say(path.relative(root, lib));
+    for (const lib of libs) {
+      const at = path.relative(root, lib);
+      if (!sums.has(at) && !onlyBash.get(name)?.has(at)) say(at);
+      unread.delete(at);
+    }
   }
+  for (const rel of unread) red.set(`${name}: bash ${rel}`, 'no file of this check reads it in; take the line out');
 }
 
 for (const [rel, pattern] of [
@@ -113,6 +122,32 @@ if [ $? = 1 ] && grep -q '^FAIL block-read-secrets\.sh: scripts/hooks/block-read
     echo "ok   a chain's port that is behind turns this red"
 else
     echo "FAIL a chain's port that is behind did not turn this red"
+    rc=1
+fi
+sed 's|^bash scripts/lib/go-gate\.sh$|bash scripts/lib/no-such-lib.sh|' "$root/core/internal/guards/ported.sha256" > "$own" || exit 1
+out="$(GO_PORTS_LIST="$own" compare)"
+if [ $? = 1 ] && grep -qF 'FAIL block-whole-disk-search.sh: scripts/lib/go-gate.sh:' <<<"$out" && grep -qF 'FAIL block-whole-disk-search.sh: bash scripts/lib/no-such-lib.sh:' <<<"$out"; then
+    echo "ok   a file read in that the list leaves out, and a bash line for a file nothing reads in, turn this red"
+else
+    echo "FAIL a file the list leaves out, or a bash line for a file nothing reads in, did not turn this red"
+    rc=1
+fi
+for again in 'bash scripts/lib/go-gate.sh' "$(grep -m 1 ' scripts/hooks/lib/guard-unwrap\.sh$' "$root/core/internal/guards/ported.sha256")"; do
+    awk -v again="$again" '{ print } $1 == "check" { on = ($2 == "block-whole-disk-search.sh") } on && $1 == "check" { print "bash " substr(again, match(again, /[^ ]*$/)) }' \
+        "$root/core/internal/guards/ported.sha256" > "$own" || exit 1
+    out="$(GO_PORTS_LIST="$own" compare)"
+    if [ $? = 1 ] && grep -qF "FAIL $own: $again: no check," <<<"$out"; then
+        echo "ok   a file named twice turns this red: ${again##* }"
+    else
+        echo "FAIL a file named twice did not turn this red: ${again##* }"
+        rc=1
+    fi
+done
+files="$(awk '$1 == "check" { on = ($2 == "block-whole-disk-search.sh"); next } on && NF == 3 { printf "%s ", $3 }' "$root/core/internal/guards/ported.sha256")"
+if [ "$files" = "scripts/hooks/block-whole-disk-search.sh scripts/hooks/lib/hook-jq.sh scripts/hooks/lib/guard-unwrap.sh scripts/hooks/lib/shell-tokenize.sh " ]; then
+    echo "ok   the whole-disk check is compared with 4 files"
+else
+    echo "FAIL the whole-disk check is compared with: $files"
     rc=1
 fi
 exit "$rc"
