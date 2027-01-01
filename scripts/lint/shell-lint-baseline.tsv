@@ -171,7 +171,7 @@ scripts/eval/lane-quality/test-trajectory.sh	gnu-flag	1
 scripts/eval/qmd-quality/backfill-ledger.sh	mktemp	1
 scripts/eval/relay-cost/test-real-bus-delivery.sh	gnu-flag	1	The test registers peers with real Linux process start ticks. It skips on other platforms at scripts/eval/relay-cost/test-real-bus-delivery.sh:4.
 scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	The fixture reads Linux PID 1 to verify the isolated namespace. The real namespace test requires working bwrap at scripts/eval/retrieval-eval/pilot/test-run-pilot.sh:202.
-scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	The scrape benchmark reads Linux MemAvailable to estimate provider memory. It stops before launching the provider when the initial sample is unavailable at scripts/eval/scrape-bench/vm-run-local.sh:15.
 scripts/eval/test-burst-cost.sh	gnu-flag	1	The live fork-count case requires readable Linux system counters at scripts/eval/test-burst-cost.sh:69. The synthetic-counter cases still run without procfs.
 scripts/eval/test-harness-run.sh	gnu-flag	2	The runner test reads Linux process states to confirm descendant exit. The suite skips Darwin at scripts/eval/test-harness-run.sh:6 because the runner requires Linux.
 scripts/eval/test-worktree-latency-curve.sh	errexit	1

@@ -312,6 +312,27 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual((rows[0]["status"], rows[0]["metrics"]["success_rate"]), ("partial", None))
 
 
+class GuestRunnerTests(unittest.TestCase):
+    def test_missing_memory_sample_stops_before_provider(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            awk = path / "awk"
+            awk.write_text("#!/bin/sh\nexit 0\n")
+            awk.chmod(0o755)
+            python = path / "python3"
+            python.write_text('#!/bin/sh\n: > "$TMPDIR/provider-ran"\n')
+            python.chmod(0o755)
+            result = subprocess.run(
+                ["bash", str(Path(__file__).with_name("vm-run-local.sh")), "lightpanda"],
+                env={**os.environ, "PATH": f"{path}:{os.environ['PATH']}", "TMPDIR": directory},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("guest memory availability is unreadable", result.stderr)
+            self.assertFalse((path / "provider-ran").exists())
+
+
 class RenderTests(unittest.TestCase):
     def test_table_per_category_and_provider(self):
         rows = [
