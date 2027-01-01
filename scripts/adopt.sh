@@ -847,6 +847,13 @@ snapshot_user_edits() {
   USER_EDITED="${users:-$USER_EDITED}"
 }
 
+say_left_out() {
+  if [[ ${#OTHERS_EDITS[@]} -gt 0 ]]; then
+    echo "  left out of the install commit, because they changed while the installer ran: ${OTHERS_EDITS[*]}"
+    echo "  Look at them and commit them yourself."
+  fi
+}
+
 commit_install() {
   [[ -e "$TARGET/.git" ]] || return 0
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
@@ -863,11 +870,16 @@ commit_install() {
     return 0
   fi
   local -a paths=()
+  if [[ $DRY_RUN -eq 0 ]]; then
+    find_others_edits
+    for f in "${PORTABLE_FILES[@]}"; do [[ -e "$TARGET/$f" ]] || note_others_edit "$f"; done
+  fi
   for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
   done
   if seeded_critics; then paths+=(scripts/cr/critics.local.json); fi
   if [[ -z "$(git -C "$TARGET" status --porcelain -- "${paths[@]}")" ]]; then
+    [[ $COMMIT_INSTALL -ne 1 ]] || say_left_out
     return 0
   fi
   if [[ $COMMIT_INSTALL -ne 1 ]]; then
@@ -890,10 +902,7 @@ commit_install() {
   commit_in_own_index "$own" "$branch" "${paths[@]}" \
     || echo "  WARNING: could not commit the install - commit it by hand" >&2
   rm -f "$own" "$own.lock"
-  if [[ ${#OTHERS_EDITS[@]} -gt 0 ]]; then
-    echo "  left out of the install commit, because they changed while the installer ran: ${OTHERS_EDITS[*]}"
-    echo "  Look at them and commit them yourself."
-  fi
+  say_left_out
 }
 
 commit_in_own_index() {

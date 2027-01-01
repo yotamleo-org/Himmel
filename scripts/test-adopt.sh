@@ -370,6 +370,27 @@ git -C "$tx" cat-file -e HEAD:scripts/guardrails/lib.sh 2>/dev/null || fail "wit
 [ "$(grep -F 'left out of the install commit' <<< "$out_tx" | sed 's/.*ran: //')" = .worktreeinclude ] || fail "the output does not name just the deleted file: $out_tx"
 echo "ok: a file deleted while the installer runs is named and stays in git, and core.autocrlf leaves nothing else out"
 
+tg="$work/trial-gone"; new_trial "$tg" gone
+cat > "$work/late-gone/git" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *"symbolic-ref --short -q HEAD"*)
+    if [ ! -e "$work/edited-gone" ] && [ -e "$tg/scripts/worktree.sh" ] && grep -qxF .claude/settings.local.json "$tg/.worktreeinclude" 2>/dev/null; then
+      : > "$work/edited-gone"; rm -f "$tg/scripts/worktree.sh" "$tg/.worktreeinclude"
+    fi ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$work/late-gone/git"
+out_tg=$(PATH="$work/late-gone:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tg" --commit-install 2>&1) || fail "the install failed (gone): $out_tg"
+[ -e "$work/edited-gone" ] || fail "fixture: the deletion right before the commit did not happen: $out_tg"
+git -C "$tg" cat-file -e HEAD:scripts/guardrails/lib.sh || fail "the install commit lacks an untouched installed file (gone): $out_tg"
+for gone in scripts/worktree.sh .worktreeinclude; do
+  if git -C "$tg" cat-file -e "HEAD:$gone" 2>/dev/null; then fail "a file deleted before the commit is in it ($gone)"; fi
+  grepq "$out_tg" "left out of the install commit.* $gone" || fail "the output does not name the deleted $gone: $out_tg"
+done
+echo "ok: files deleted after they were installed and before the commit are named"
+
 tr="$work/trial-reverted"; new_trial "$tr" reverted
 cat > "$work/late-reverted/git" <<STUB
 #!/usr/bin/env bash
