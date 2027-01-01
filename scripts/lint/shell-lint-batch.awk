@@ -173,6 +173,7 @@ function scan_cmdsub(s, start, n,   i, c, depth, q, bq, case_d, word, wstart, in
             if (c == " " || c == "\t") continue
             if (c == "#" && (i == start + 2 || substr(s, i - 1, 1) ~ /[ \t;|&(){}]/)) break
             if (c == "\\") { cpos = 0; i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "{") { i = scan_param_exp(s, i, n); cpos = 0; continue }
             if (c == "$" && substr(s, i + 1, 1) == "'") { q = "$'"; cpos = 0; i++; continue }
             if (c == "'" || c == "\"") { q = c; cpos = 0; continue }
             if (c == "`") { bq = 1; cpos = 0; continue }
@@ -762,6 +763,12 @@ function has_trailing_bs(s,   n, i, bs) {
     return (bs % 2) == 1
 }
 
+function collect_substitution_heredocs(s, start, endp,   inner) {
+    if (substr(s, start + 2, 1) == "(") return
+    inner = substr(s, start + 2, endp - start - 1 - (substr(s, endp, 1) == ")"))
+    if (index(inner, "<<")) collect_heredocs(inner)
+}
+
 function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, rtgt, ru, endp, nxt, ws, ad, cur_cmd, has_file_redir, cmd_hd_start, idx, tok, u, base, cmd_pos, is_display_cat, is_fd_dup, is_doc_tgt) {
     n = length(s)
     i = 1
@@ -950,14 +957,26 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, rtgt, ru, endp, 
                 while (j <= n && substr(s, j, 1) != "\"") {
                     nxt = substr(s, j, 1)
                     if (nxt == "\\") { tok = tok substr(s, j, 2); j += 2; continue }
-                    if (nxt == "$" && substr(s, j + 1, 1) == "(") { endp = scan_cmdsub(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
+                    if (nxt == "$" && substr(s, j + 1, 1) == "(") {
+                        endp = scan_cmdsub(s, j, n)
+                        collect_substitution_heredocs(s, j, endp)
+                        tok = tok substr(s, j, endp - j + 1)
+                        j = endp + 1
+                        continue
+                    }
                     if (nxt == "`") { endp = scan_backtick(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
                     tok = tok nxt; j++
                 }
                 if (j <= n) { tok = tok "\""; j++ }
                 continue
             }
-            if (c == "$" && substr(s, j + 1, 1) == "(") { endp = scan_cmdsub(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
+            if (c == "$" && substr(s, j + 1, 1) == "(") {
+                endp = scan_cmdsub(s, j, n)
+                collect_substitution_heredocs(s, j, endp)
+                tok = tok substr(s, j, endp - j + 1)
+                j = endp + 1
+                continue
+            }
             if (c == "$" && substr(s, j + 1, 1) == "{") { endp = scan_param_exp(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
             if (c == "`") { endp = scan_backtick(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
             tok = tok c; j++
@@ -1152,6 +1171,7 @@ function advance_ml_quote(s,   n, i, c, endp, subs, rem, iq, start_i, ws, pre_co
                 if (c == " " || c == "\t") { ws = 1; continue }
                 if (c == "#" && ws) break
                 if (c == "\\") { ws = 0; cpos = 0; i++; continue }
+                if (c == "$" && substr(s, i + 1, 1) == "{") { i = scan_param_exp(s, i, n); ws = 0; cpos = 0; continue }
                 if (c == "'" || c == "\"") { iq = c; ws = 0; cpos = 0; continue }
                 if (c == ";" && (substr(s, i + 1, 1) == ";" || substr(s, i + 1, 1) == "&")) {
                     if (ml_cs_case_d > 0 && ml_cs_depth == ml_cs_base_d[ml_cs_case_d]) ml_cs_in_pat[ml_cs_case_d] = 1
@@ -1488,6 +1508,11 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
             i = j
             continue
         }
+        if (st["wrap"] == 2 && st["skip"] && substr(s, i, 2) == "{}") {
+            st["skip"] = 0
+            i += 2
+            continue
+        }
         if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{" || c == "}") {
             if (st["cmd_pos"] && st["pa_n"] > 0) commit_bash_assigns(st, depth)
             else st["pa_n"] = 0
@@ -1535,6 +1560,11 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
         j = i
         while (j <= n) {
             c = substr(s, j, 1)
+            if (st["wrap"] == 2 && tok == "-I" && substr(s, j, 2) == "{}") {
+                tok = tok "{}"
+                j += 2
+                continue
+            }
             if (c ~ /[ \t;|&(){}<>]/) break
             if (c == "\\") { tok = tok substr(s, j, 2); j += 2; continue }
             if (c == "$" && substr(s, j + 1, 1) == "'") {
@@ -2015,7 +2045,7 @@ FNR == 1 {
                 gnu_buf = ""
                 gnu_code = strip_prim_messages(gnu_raw, 1)
                 if (hd_head > hd_tail && index(gnu_code, "<<")) collect_heredocs(gnu_code)
-                if (hd_head > hd_tail) scan_multiline_quote(gnu_raw)
+                if (hd_head > hd_tail || hd_skip_q[hd_head]) scan_multiline_quote(gnu_raw)
                 if (!gnu_prev_ok && !gnu_has_ok) {
                     gnu_hit = 0
                     if (gnu_code ~ ENVIRON["GNU_FLAG_PAT"] && gnu_code !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/) gnu_hit = 1
