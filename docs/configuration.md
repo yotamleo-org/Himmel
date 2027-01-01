@@ -55,6 +55,12 @@ after this one are the full map.
 
 ### Review by a second model
 
+`/pr-check` uses one reader and one judge and starts no review panel. The
+critic tier and the cross-model rule below set up the panel, which runs only
+when you start `scripts/cr/critic-panel.sh` yourself; `CR_PROFILE=none` also
+tells the merge gate that no reviewer gates the repo. How the review works:
+[Review by a second model](guide/second-model-review.md).
+
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
 | Critic tier: `none` (Claude only, no external spend), `free` or `paid`. No free reviewer is listed today, so `free` uses the paid Codex reviewer where Codex is set up; only `none` is sure to spend nothing outside Claude | machine · `CR_PROFILE=<tier>` in `~/.himmel/himmel.conf` | next `/pr-check` | `bash scripts/cr/critic-panel.sh --check` probes the critics of the selected tier | remove the line (tier `free`) | `scripts/cr/critic-panel.sh` |
@@ -124,13 +130,17 @@ Every off switch, by layer: [§5](#5-off-switches).
 
 ### Preferred GPT model
 
-Himmel uses `gpt-6.3-astra` as its GPT model unless you pick another.
+Himmel uses `gpt-6.2-sol` as its GPT model unless you pick another. Himmel takes another one when you name it, or for work that asks for the top class.
 
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
-| Your preferred GPT model, for example `gpt-6.2-sol` | user · `{"models": {"gpt": "gpt-6.2-sol"}}` in `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR`), written only by you | the next launch or routing call, with no release | `node scripts/lanes/route.mjs ask --kind implement --lane codex-t3 --no-lanes` names your model | delete the `models.gpt` key | `scripts/lib/supported-models.cjs`, `scripts/lanes/route.mjs` |
+| Your preferred GPT model, for example `gpt-6.3-astra` | user · `{"models": {"gpt": "gpt-6.3-astra"}}` in `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR`), written only by you | the next launch or routing call, with no release | `node scripts/lanes/route.mjs ask --kind implement --lane codex-t3 --no-lanes` names your model | delete the `models.gpt` key | `scripts/lib/supported-models.cjs`, `scripts/lanes/route.mjs` |
 
-An id that is not a current GPT model falls back to `gpt-6.3-astra` in the model list and in lane routing, and the model list prints a warning naming `models.gpt`.
+An id that is not a current GPT model falls back to `gpt-6.2-sol` in the model list and in lane routing, with a warning naming `models.gpt`.
+
+Himmel's own default is one line, `gpt` under `family_defaults` in `scripts/models/supported-models.json`. Your key wins over it.
+
+A Codex thread that is started without a model does not ask Himmel. It takes the `model` line of Codex's own settings, `~/.codex/config.toml`.
 
 ### Codex spent limit
 
@@ -393,7 +403,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 |---|---|---|---|
 | `block-edit-on-main` *(only where the installer added it, to your project or your user)* | Edit/Write on a repo that is on `main`, or in the primary checkout | auth-gated | `EDIT_ON_MAIN_OK=1`; per-repo: a gitignored `.single-writer` file at the repo root |
 | `block-read-secrets` | Read/Grep/Bash touching `.env`, keys, credentials | auth-gated | `READ_SECRETS_OK=1` |
-| `block-destructive-commands` | recursive `rm`, `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
+| `block-destructive-commands` | recursive `rm` (except [build and cache folders](../marketplace/plugins/himmel-guard/README.md) that git does not track), `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
 | `block-unresolved-cr-merge` *(only where the installer added it, to your project)* | `gh pr merge` — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
 | `block-graphify-egress` *(plugin)* + `scripts/guardrails/graphify-fence.sh` | any `graphify` run — corpus × provider egress policy | HARD (fail-closed EXIT trap) | none for hard-deny cells; narrow per-cell opt-ins only (`GRAPHIFY_SALUS_LOCAL_OK`) |
@@ -403,7 +413,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 | `check-update-available` | SessionStart checks for updates and Codex hook approvals. It also warns when himmel's own git config has `core.bare=true`. The background update check fetches from your clone's remote, including release tags on a release channel. Package installs without Git ask GitHub for the latest release. With `codex` installed, a foreground check asks Codex which himmel hooks it runs. A signed-in Codex contacts chatgpt.com. The lock wait and check share about five seconds. Each checkout and Codex home reuses the result for 24 hours unless the hook files, plugin settings, approvals or project trust change. If the check fails, each session repeats “not checked” and the reason until the next check. | warn-only | `UPDATE_CHECK_DISABLE=1` turns off both checks, not the `core.bare` warning |
 | `inject-initiative` | SessionStart | warn-only (opt-in; injects the drive-to-ship directive) | unset `HIMMEL_INITIATIVE` (default OFF) |
 | `block-git-stash` *(Codex and Antigravity)* | `git stash` and its mutating verbs (`push`, `save`, `pop`, `drop`, `clear`, `branch`, `store`); every worktree shares one `refs/stash` | auth-gated | `GIT_STASH_OK=1` |
-| `block-whole-disk-search` | `find`, `bfs`, `fd`, `rg`, `grep -r`, `du`, `ls -R` or `tree` over `/`, the home folder, `~/.claude`, `~/.cache`, `~/himmel_tmp`, `~/.t3`, `~/.local/share` or `~/.local/state` with no depth bound of 2 or less (`du` and `ls -R` at any depth); the refusal names `git grep`, qmd, a depth bound and a narrower folder | workflow guard: it allows on its own errors (missing jq or library); a crash of the guard is refused by the Codex adapter | none; only the registered chief's T3 session passes, proven from the hook input, the chief registry and the T3 database |
+| `block-whole-disk-search` | `find`, `bfs`, `fd`, `rg`, `grep -r`, `du`, `ls -R` or `tree` over `/`, the home folder, `~/.claude`, `~/.cache`, `~/himmel_tmp`, `~/.t3`, `~/.local/share` or `~/.local/state` with no depth bound of 2 or less (`du` and `ls -R` at any depth); the refusal names `git grep`, qmd, a depth bound and a narrower folder. It sees the command of a call, also inside `bash -c` and here-documents, but not what a script file or a program runs, and it does not count copies | workflow guard: it allows on its own errors (missing jq or library); a crash of the guard is refused by the Codex adapter | none; only the registered chief's T3 session passes, proven from the hook input, the chief registry and the T3 database |
 | `mcp-policy` | every `mcp__*` call, classified against `scripts/guardrails/mcp-policy.json` and audited | denies a `destructive` call on a registered server unless `allow_destructive` names it; otherwise warn-only (`observe` mode), and a server set to `enforce` denies | the registry's `mode` and `enforce_classes` |
 | `stop-chief-idle-guard` | Stop: a chief session ending its turn while it still holds its queue lock (once per turn) | workflow guard (fail-open) | release the lock (wrap) or `/chief next` |
 | `stop-chief-ask-mirror` | Stop: a finished reply holding `Needs you:`, handed to `ask-mirror.sh` through the stop queue so the ask reaches Telegram | workflow nudge (fail-open) | — |
@@ -782,6 +792,9 @@ to `'0'`, or the CI range gate refuses every commit.
 
 **Review & merge (the automated review loop)**
 
+The `CR_*` and `CRITIC_*` rows act on the review panel, which `/pr-check` no longer
+starts ([Review by a second model](#review-by-a-second-model)).
+
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
 | `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier `/pr-check` runs. `none` = claude-only, panel skipped — the guaranteed no-external-spend setting. Unset → tier `free`, which (with no free critic row in `scripts/handover/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A lane without its key/CLI can't run and fails open — open onto the **mandatory claude-only floor**, never onto "no review": when every cross-model critic is absent or produced nothing, `/pr-check` performs the full diff review itself and the gate still requires that recorded review to clear (`scripts/cr/critic-panel.sh` exit contract — all critics failed → caller falls back claude-only; the backstop + hatch invariants live in `.claude/commands/pr-check.md` step 3.5). So "no codex" = a Claude self-review, not zero CR. The fail-open is for **absent** lanes only — a lane that *ran* and errored records `unavailable`, and if that failed attempt is the sole evidence at the HEAD the gate stays closed (`scripts/cr/clear-review-marker.sh` exit 14). To make the Claude-alone floor *insufficient*, set `CR_REQUIRE_CROSS_MODEL` (three rows down). Setting `CR_PROFILE=none` in the process environment also turns off the CodeRabbit App gates (next row); `check-ci.sh` reads the environment, not `himmel.conf`. |
@@ -833,8 +846,7 @@ flag and state, and the effective set.
 As shipped: codex `hard`, `required: true`; CodeRabbit `best-effort`. There is
 no standing claude row. A separate `standby` list holds `gemini-api` and `claude-pair`,
 the reviewers that make two on a guard change in family mode, which `CR_IMPL_FAMILY_SINCE`
-under `"policy"` in `~/.himmel/config.json` turns on; see
-[Two reviewers on guard changes](guide/second-model-review.md#two-reviewers-on-guard-changes).
+under `"policy"` in `~/.himmel/config.json` turns on.
 The top-level `claude_floor` field is not a panel row:
 `critic-panel.sh` runs one Claude critic on your subscription only when codex ran
 out (quota), or when no non-Claude critic answered for a lasting reason, and it
@@ -887,8 +899,12 @@ the merge gate asks for the Claude review `/pr-check` records instead of a Codex
 The generated file carries a `_generated` note and an install with
 `--commit-install` commits it, so worktrees carry it too. An overlay you wrote yourself
 is never replaced or committed by the installer. A project that has `codex` on `PATH`
-at install time gets no overlay and keeps codex `hard` and `required: true`. To make
-codex a hard reviewer again after you install it, delete `scripts/cr/critics.local.json`.
+at install time gets no overlay and keeps codex `hard` and `required: true`. When you
+get codex later, run the install again: it replaces the generated overlay with one that
+changes nothing, so codex is a hard reviewer again, and back when codex is gone. It does so
+only with an overlay that an install on this computer wrote in this folder and nobody changed.
+Any other one stays, for example in a fresh clone, and the install says so; delete it to make
+codex a hard reviewer.
 
 **Rows whose provider has no launcher.** The supported providers are `openai-codex`,
 `claude-api` (alias `api`), `claude-subscription` (alias `subscription`) and `gemini-api`.
@@ -927,9 +943,7 @@ paragraph IS the rationale and stays here, in the public doc; the longer-form
 argument behind it, and the budget/termination parts deliberately NOT
 implemented yet, are in the review-posture design note in the state repo.
 
-**Initiative & autonomy** — grammar first, since
-[getting-started.md](getting-started.md) intentionally covers only the
-default subset:
+**Initiative & autonomy** — grammar first:
 
 - Full auto-ship step vocabulary (`scripts/lib/initiative-workers.sh`):
   `plan,execute,prcheck,pr,ticket,merge,public,handover` — 8 tokens, `plan`

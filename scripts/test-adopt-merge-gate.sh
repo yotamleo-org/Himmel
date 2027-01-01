@@ -268,8 +268,10 @@ STUB
     || fail "every inserted hook must record ownership of the newly created PreToolUse container"
   local rows
   rows=$(awk '/^PORTABLE_FILES=\(/ { f = 1; next } f && /^\)/ { exit } f { n++ } END { print n + 2 }' "$adopt")
+  local skills=("$repo_root"/templates/project-skills/*/SKILL.md)
+  rows=$((rows + 2 * ${#skills[@]}))
   jq -se --argjson rows "$rows" '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == $rows' "$ledger/provenance.jsonl" >/dev/null \
-    || fail "expected $rows file rows: the list in adopt.sh plus the trust policy and Claude-only overlay seeds"
+    || fail "expected $rows file rows: the list in adopt.sh and each skill in two places, plus the trust policy and Claude-only overlay seeds"
   echo "ok: all four hooks record fresh-container ownership for uninstall; all $rows file rows recorded"
 )
 
