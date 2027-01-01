@@ -249,8 +249,11 @@ size=$(wc -c < "$MCP_POLICY_AUDIT_LOG" | tr -d ' ')
 if [ -f "$MCP_POLICY_AUDIT_LOG.1" ] && [ "$size" -le 800 ]; then ok "audit log rotates past max_bytes (live $size bytes)"; else bad "no rotation (live $size bytes, .1 present: $([ -f "$MCP_POLICY_AUDIT_LOG.1" ] && echo y || echo n))"; fi
 unset MCP_POLICY_REGISTRY
 
+mkdir -p "$TMP/full/.claude" "$TMP/full/.codex"
+cp "$REPO_ROOT/.claude/settings.json" "$TMP/full/.claude/"
+node "$REPO_ROOT/scripts/codex/hook-chains.mjs" "$REPO_ROOT/.codex/hooks.json" > "$TMP/full/.codex/hooks.json"
 for list in .claude/settings.json .codex/hooks.json; do
-    missed=$(jq -rn --slurpfile p "$REPO_ROOT/scripts/guardrails/mcp-policy.json" --slurpfile h "$REPO_ROOT/$list" '
+    missed=$(jq -rn --slurpfile p "$REPO_ROOT/scripts/guardrails/mcp-policy.json" --slurpfile h "$TMP/full/$list" '
         [$h[0].hooks.PreToolUse[] | select(any(.hooks[].command; test("mcp-policy\\.sh"))) | .matcher] as $starts
         | $p[0].servers | to_entries[] | .key as $server | (.value.allow_destructive // []) as $allowed
         | (.value.tools | objects | to_entries[]) | select(.value == "destructive") | .key as $tool
@@ -260,7 +263,7 @@ for list in .claude/settings.json .codex/hooks.json; do
 done
 
 CHAIN_CMD="$REPO_ROOT/.codex/run-hook.sh"
-CHAIN_ARG=$(jq -r '[.hooks.PreToolUse[] | select(.matcher | startswith("mcp__")) | .hooks[].command | capture("--sandbox (?<chain>[^ ]+)\\z").chain][0] // empty' "$REPO_ROOT/.codex/hooks.json")
+CHAIN_ARG=$(jq -r '[.hooks.PreToolUse[] | select(.matcher | startswith("mcp__")) | .hooks[].command | capture("--sandbox (?<chain>[^ ]+)\\z").chain][0] // empty' "$TMP/full/.codex/hooks.json")
 if [ -z "$CHAIN_ARG" ]; then
     bad ".codex/hooks.json mcp-policy.sh entry could not be extracted"
     CHAIN_ARG="mcp-policy.sh"
@@ -278,7 +281,7 @@ for t in mcp__qmd__query mcp__nosuch__thing; do
 done
 
 : > "$MCP_POLICY_AUDIT_LOG"
-out=$(call mcp__claude_ai_Gmail__send_message | bash "$CHAIN_CMD" --sandbox "$CHAIN_ARG" 2>&1)
+out=$(call mcp__claude_ai_Gmail__send_message | bash "$CHAIN_CMD" --sandbox chain:before 2>&1)
 if grep -q 'mcp-policy: refusing' <<< "$out"; then
     ok "codex chain denies a destructive call through mcp-policy"
 else
