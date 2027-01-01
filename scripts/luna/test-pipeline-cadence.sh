@@ -136,7 +136,7 @@ assert_contains "resolve_user_home POSIX shape is \$HOME" "/posix/home" "$ruh_po
 assert_not_contains "resolve_user_home returns home only (no Documents append)" "Documents" "$ruh_posix"
 
 ruh_floor=$(run_ruh -u HOME)
-if [ -n "$ruh_floor" ] && [ -d "$ruh_floor" ]; then pass "resolve_user_home names a folder that exists when HOME is unset"; else fail "resolve_user_home names a folder that exists when HOME is unset" "$ruh_floor"; fi
+if [ -z "${ruh_floor%/*}" ] && [ "${ruh_floor##*/}" = tmp ]; then pass "resolve_user_home falls back to the temporary folder when HOME is unset"; else fail "resolve_user_home falls back to the temporary folder when HOME is unset" "$ruh_floor"; fi
 dv_d=$(run_dv -u LUNA_VAULT_PATH -u HOME)
 if [ "$dv_d" = "$ruh_floor/Documents/luna" ]; then pass "default_vault follows resolve_user_home when HOME is unset"; else fail "default_vault follows resolve_user_home when HOME is unset" "$dv_d"; fi
 

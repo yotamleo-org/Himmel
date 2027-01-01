@@ -1412,8 +1412,7 @@ function isUsableFile(p, { execCheck } = {}) {
 }
 
 function whichExecutable(tool, env) {
-  const rawPath = ('PATH' in env) ? env.PATH : (('Path' in env) ? env.Path : '');
-  for (const dir of String(rawPath || '').split(path.delimiter)) {
+  for (const dir of String(env.PATH || '').split(path.delimiter)) {
     if (!dir) continue;
     const candidate = path.join(dir, tool);
     if (isUsableFile(candidate, { execCheck: true }).ok) return candidate;

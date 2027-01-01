@@ -63,25 +63,13 @@ no_such_bash_w="$work/no-such-bash/bash"
 
 whichEnvTest="$work/which-env-test-bin"; mkdir -p "$whichEnvTest"
 : > "$whichEnvTest/probe-tool"
-outWhichScrubbed=$("$node_bin" -e "
+outWhich=$("$node_bin" -e "
 const { which } = require('$helpers_lib_w');
-// PATH explicitly empty (the scrub); Path carries a REAL, resolvable dir:
-// the pre-fix code would fall through to it and find 'probe-tool'.
-const env = { PATH: '', Path: '$whichEnvTest' };
-console.log(JSON.stringify(which('probe-tool', env)));
+console.log(JSON.stringify([{ PATH: '' }, { PATH: '$whichEnvTest' }].map((env) => which('probe-tool', env))));
 ")
-echo "$outWhichScrubbed" | jq -e '. == null' >/dev/null \
-  || fail "which(): an explicitly-empty PATH must NOT fall through to a present Path (got: $outWhichScrubbed)"
-echo "ok: which() honors key-presence — a deliberately scrubbed PATH:'' is NOT treated as absent-so-fall-through-to-Path"
-
-outWhichPathFallback=$("$node_bin" -e "
-const { which } = require('$helpers_lib_w');
-const env = { Path: '$whichEnvTest' };
-console.log(JSON.stringify(which('probe-tool', env)));
-")
-echo "$outWhichPathFallback" | jq -e '. != null' >/dev/null \
-  || fail "which(): PATH key genuinely absent should still fall back to Path (got: $outWhichPathFallback)"
-echo "ok: which() — PATH key genuinely absent still falls back to Path (the fallback itself still works)"
+echo "$outWhich" | jq -e --arg hit "$whichEnvTest/probe-tool" '. == [null, $hit]' >/dev/null \
+  || fail "which(): an empty PATH must find nothing, the tool's folder must find it (got: $outWhich)"
+echo "ok: which() — an empty PATH finds nothing, a PATH with the tool finds it"
 
 feA_present="$work/feA-present"; mkdir -p "$feA_present/scripts/guardrails"
 : > "$feA_present/scripts/guardrails/lib.sh"
@@ -773,8 +761,8 @@ sk4_target_backslash=$("$node_bin" -e "console.log(process.argv[1].split('/').jo
 sk4_home_b="$work/sk4-home-b"
 write_sk4_ledger "$sk4_home_b" "$sk4_target_backslash" "$sk4_cache_foo_w"
 outSK4b=$(run_sk4 "$sk4_home_b" "$sk4_target_w")
-echo "$outSK4b" | jq -e '.actual == "present"' >/dev/null \
-  || fail "verifyPluginSet: projectPath spelled with backslashes must still match a forward-slash targetPath (got: $outSK4b)"
+echo "$outSK4b" | jq -e '.actual == "degraded"' >/dev/null \
+  || fail "verifyPluginSet: projectPath spelled with backslashes names another path and must NOT match (got: $outSK4b)"
 
 sk4_home_c="$work/sk4-home-c"
 write_sk4_ledger "$sk4_home_c" "$work/sk4-some-other-project" "$sk4_cache_foo_w"

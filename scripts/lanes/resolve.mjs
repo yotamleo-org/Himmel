@@ -167,7 +167,7 @@ function hermesInstalled(env) {
     catch { return false; }
   };
   if (env.HERMES_PY && isExe(env.HERMES_PY)) return true;
-  const root = env.HERMES_HOME || join(env.HOME || '', '.hermes');
+  const root = env.HERMES_HOME || join(env.HOME || homedir(), '.hermes');
   for (const src of [join(root, 'hermes-agent'), root]) {
     if (isExe(join(src, 'venv', 'bin', 'python'))) return true;
     const launcher = join(src, '.hermes', 'bin', 'hermes');

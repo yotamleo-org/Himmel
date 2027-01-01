@@ -152,7 +152,7 @@ for path in sorted(glob.glob(os.path.join(target, '*.sh'))):
 
     # The path helper winpath() is gone. A call to it gives an empty value, and an
     # empty HIMMELCTL_CACHE_DIR falls through to the operator's real home.
-    if '$(winpath ' in full_text:
+    if re.search(r'(\$\(|`)\s*winpath\b', full_text):
         violations_total += 1
         offenders.add(os.path.basename(path))
         print(f'WINPATH-UNDEFINED in {path}: uses $(winpath ...), which is gone; write the plain path')
@@ -279,6 +279,15 @@ set -e
 grepq "$nowpOut" 'WINPATH-UNDEFINED' \
   || fail "case c2: expected a WINPATH-UNDEFINED finding (got: $nowpOut)"
 echo "ok: case c2 — positive control: \$(winpath ...) is flagged even though both vars are textually present"
+for call in "\$( winpath h)" "\$(winpath"$'\t'"h)" "\`winpath h\`"; do
+  printf '#!/usr/bin/env bash\nx="%s"\n' "$call" > "$work/nowinpath/test-fake-nowinpath.sh"
+  set +e
+  nowpOut=$(check_dir "$work/nowinpath" 2>&1); nowpRc=$?
+  set -e
+  { [ "$nowpRc" -ne 0 ] && grepq "$nowpOut" 'WINPATH-UNDEFINED'; } \
+    || fail "case c2: the call $call must be flagged too (rc=$nowpRc): $nowpOut"
+done
+echo "ok: case c2 — the call is flagged with other spacing and in backticks"
 
 set +e
 realOut=$(check_dir "$REAL_TEST_DIR" 2>&1); realRc=$?
