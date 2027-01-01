@@ -57,13 +57,9 @@ adapter translates himmel's
 exit-2 block into the JSON `permissionDecision:"deny"` Codex acts on (Codex
 ignores bare exit 2).
 
-Checks before a tool call: `auto-approve-safe-bash`, `block-read-secrets`,
-`block-destructive-commands`, `block-git-stash`, `block-docker-privesc`,
-`block-infra-destroy`, `block-whole-disk-search`, `block-graphify-egress`,
-`mcp-policy` and `peer-taint-gate`.
-
-None of them refuses a file edit on `main`, or a commit to a branch whose pull
-request is already merged. Under Codex, work in a worktree yourself.
+Checks before a tool call: `auto-approve-safe-bash`,
+`block-edit-on-main`, `block-read-secrets`, `block-backend-tier`,
+`block-docker-privesc`, and `block-merged-pr-commit`.
 
 **Hook trust.** New project hooks are trust-hashed on first use. Interactive
 Codex prompts you to trust them once. Accept, and subsequent runs (interactive
@@ -105,8 +101,9 @@ codex exec -s read-only -C "$(pwd)" - < /tmp/probe.txt
 
 Expected: Codex reports `PreToolUse Blocked` with
 `⛔ block-docker-privesc: refusing Bash command — root-equivalent container
-access`. If the command runs instead of blocking, the hooks aren't
-trusted/loaded. Re-check §3/§4.
+access`. A `git commit` on a merged-PR branch should likewise hit
+`⛔ block-merged-pr-commit`. If a command runs instead of blocking, the hooks
+aren't trusted/loaded. Re-check §3/§4.
 
 ### Optional: a floor Codex itself enforces
 
