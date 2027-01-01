@@ -34,6 +34,9 @@ state="$work/state"
 mkdir -p "$state"
 bin="$work/bin"
 mkdir -p "$bin"
+printf '#!/bin/sh\nexit 1\n' > "$bin/no-ps"
+chmod +x "$bin/no-ps"
+export QMD_PS="$bin/no-ps"
 
 if ! command -v timeout >/dev/null 2>&1; then
   cat > "$bin/timeout" <<'TOEOF'
@@ -1043,10 +1046,12 @@ cat > "$bin/systemctl" <<'EOF'
 echo "$*" >> "$QMD_MOCK_STATE/systemctl.log"
 if [ "${1:-}" = --user ] && [ "${2:-}" = show ]; then
   f="$QMD_MOCK_STATE/show-${4:-}-${6:-}"
-  [ -f "$f" ] && cat "$f"  # read-sink-ok: the stub reads only its own fixture directory
+  if [ -f "$f" ]; then cat "$f"  # read-sink-ok: the stub reads only its own fixture directory
+  elif [ "$4" = FragmentPath ]; then echo "$QMD_UNIT_DIR/$6"; fi
   exit 0
 fi
 case "${2:-}" in
+  restart) [ -z "${QMD_MOCK_MAIN:-}" ] || echo "$QMD_MOCK_MAIN" > "$QMD_MOCK_STATE/show-MainPID-$3"; exit "${QMD_MOCK_RESTART_RC:-0}" ;;
   show-environment) exit "${QMD_MOCK_MANAGER_RC:-0}" ;;
   daemon-reload) exit "${QMD_MOCK_RELOAD_RC:-0}" ;;
 esac
@@ -1158,6 +1163,12 @@ ps3="$work/ps3"
 mkdir -p "$ps3"
 cat > "$ps3/ps" <<'EOF'
 #!/usr/bin/env bash
+if [ "$1" = -u ]; then
+  for f in "$QMD_MOCK_STATE"/ps3-args-*; do
+    kill -0 "${f##*-}" 2>/dev/null && echo "${f##*-} $(cat "$f")"
+  done
+  exit 0
+fi
 pid="${!#}"
 kill -0 "$pid" 2>/dev/null || exit 1
 echo "$pid" >> "$QMD_MOCK_STATE/ps3-pids.log"
@@ -1467,6 +1478,7 @@ case "$2" in
     case "$4" in
       PIDFile) [ "$QMD_MOCK_SUB" = older ] || echo "/run/user/1000/${6%.service}.pid" ;;
       SubState) echo "$QMD_MOCK_SUB" ;;
+      FragmentPath) [ "$QMD_MOCK_SUB" = elsewhere ] && echo "/elsewhere/$6" || echo "$QMD_UNIT_DIR/$6" ;;
     esac ;;
   start|restart) [ "${QMD_MOCK_UNIT_FAILS:-0}" = 1 ] && exit 1; touch "$QMD_MOCK_STATE/alive" ;;
 esac
@@ -1483,8 +1495,11 @@ session_start() {
   calls="$(cat "$state/systemctl.log" 2>/dev/null || true)"
 }
 session_start dead
-[ -z "$calls" ] && [ -e "$state/qmd-argv.log" ] || fail "(z24) a home without the unit file reached a unit of the same name ($calls)"
+case "$calls" in *' start '*) fail "(z24) a home without the unit file reached a unit of the same name ($calls)" ;; esac
+[ -e "$state/qmd-argv.log" ] || fail "(z24) without the unit file the direct start was not used"
 run_unit
+session_start elsewhere
+case "$calls" in *' start '*) fail "(z24) a unit systemd loaded from another home was started ($calls)" ;; esac
 session_start dead
 [ "$rc" -eq 0 ] || fail "(z24) unit start: expected rc 0, got $rc ($out)"
 grep -qxF -- '--user start qmd-daemon.service' <<< "$calls" || fail "(z24) a session did not start the server through its unit ($calls)"
@@ -1527,13 +1542,17 @@ kill -0 "$dflt_pid" 2>/dev/null && fail "(z25) take-over: the server outside the
 reap_two
 run_idx QMD_UNIT_PIDFILE="$work/unit.pid"
 [ "$rc" -eq 1 ] || fail "(z25) a server the unit cannot own must be an error, not a start: got rc $rc ($out)"
-for reused in start argv; do
-  two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
-  et=00:05
-  if [ "$reused" = start ]; then touch_ago "$xdg3/qmd/mcp.pid" 600; else et=10:00:00; set_proc "$dflt_pid" 1048576 "qmd search mcp"; fi
+two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
+rm -f "$xdg3/qmd/"*.pid "$state/alive"
+run_idx QMD_UNIT_PIDFILE="$work/unit.pid" QMD_MOCK_CURL_MODE=sentinel
+kill -0 "$dflt_pid" 2>/dev/null && fail "(z25) a server whose pid file is in another cache directory was not taken over ($out)"
+reap_two
+for other in 'bash -c qmd mcp --http --port 8181' 'node /x/agent.js qmd mcp --http --port 8181' 'bun /x/qmd.js search mcp' \
+  'bun /x/qmd.js mcp --http --port 9999' 'bun /x/qmd.js --index salus mcp --http --port 8181'; do
+  two_procs "$other" 1048576 "$gmail_argv" 1048576
   rm -f "$state/alive"
-  run_idx QMD_UNIT_PIDFILE="$work/unit.pid" QMD_MOCK_CURL_MODE=sentinel QMD_PS3_ETIME="$et"
-  kill -0 "$dflt_pid" 2>/dev/null || fail "(z25) a process that only reuses the pid was killed ($reused, $out)"
+  run_idx QMD_UNIT_PIDFILE="$work/unit.pid" QMD_MOCK_CURL_MODE=sentinel
+  kill -0 "$dflt_pid" 2>/dev/null || fail "(z25) a process that is not this index's server was killed ($other, $out)"
   reap_two
 done
 echo "ok (z25): the unit replaces a server of its index that runs outside it, and leaves other indexes alone"
@@ -1573,17 +1592,39 @@ two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
 rm -f "$xdg3/qmd/mcp-gmail.pid"
 set_show SubState qmd-daemon.service dead
 set_show SubState qmd-daemon-gmail.service exited
-upgrade
+set_proc "$gm_pid" 1048576 "sleep"
+echo mine > "$units/qmd-daemon.service.old"
+upgrade QMD_MOCK_MAIN="$dflt_pid"
+[ "$(cat "$units/qmd-daemon.service.old")" = mine ] || fail "(z26) the upgrade overwrote a backup it did not make"
 [ "$rc" -eq 0 ] || fail "(z26) --upgrade-boot-units: expected rc 0, got $rc ($out)"
 [ "$(cat "$units/qmd-daemon.service")" = "$new_default" ] || fail "(z26) the shared unit differs from a fresh one: $(cat "$units/qmd-daemon.service")"
 [ "$(cat "$units/qmd-daemon-gmail.service")" = "$new_gmail" ] || fail "(z26) the named unit lost a setting: $(cat "$units/qmd-daemon-gmail.service")"
 [ "$calls" = '--user daemon-reload
 --user restart qmd-daemon.service
 --user stop qmd-daemon-gmail.service' ] || fail "(z26) expected: a server alive in a session moves into its inactive unit, a stopped one behind an active unit stays stopped ($calls)"
-[ "$(ls "$units")" = 'qmd-daemon-gmail.service
-qmd-daemon.service' ] || fail "(z26) the upgrade left files behind ($(ls "$units"))"
+[ "$(cat "$units"/qmd-daemon-gmail.service.older.* "$units"/qmd-daemon.service.older.*)" = "$before" ] || fail "(z26) the older files were not kept ($(ls "$units"))"
+set_show SubState qmd-daemon-gmail.service dead
 upgrade
-[ "$rc" -eq 0 ] && [ -z "$calls" ] || fail "(z26) a second upgrade touched systemd again (rc $rc, $calls)"
+[ "$rc" -eq 0 ] && [ "$calls" = '--user daemon-reload' ] || fail "(z26) a second upgrade started or stopped something (rc $rc, $calls)"
+
+set_show MainPID qmd-daemon.service 0
+old_shared
+upgrade QMD_MOCK_RESTART_RC=1
+[ "$rc" -eq 1 ] || fail "(z26) a failed handover must be an error: got rc $rc ($out)"
+upgrade
+[ "$rc" -eq 1 ] || fail "(z26) a restart that leaves the server outside its unit must be an error: got rc $rc ($out)"
+upgrade QMD_MOCK_MAIN="$dflt_pid"
+[ "$rc" -eq 0 ] || fail "(z26) a rerun after a failed handover: expected rc 0, got $rc ($out)"
+case "$calls" in *'restart qmd-daemon.service'*) ;; *) fail "(z26) a rerun after a failed handover did not move the server ($calls)" ;; esac
+set_proc "$gm_pid" 1048576 "bun /x/dist/cli/qmd.js --index gmail mcp --http --port 8183"
+upgrade QMD_MOCK_MAIN="$gm_pid"
+case "$calls" in *'restart qmd-daemon-gmail.service'*) ;; *) fail "(z26) a named server with no pid file in this cache directory was not moved ($calls)" ;; esac
+set_show FragmentPath qmd-daemon.service /elsewhere/qmd-daemon.service
+set_show MainPID qmd-daemon.service 0
+upgrade
+[ "$rc" -eq 1 ] || fail "(z26) a unit systemd loaded from elsewhere: expected rc 1, got $rc ($out)"
+case "$calls" in *'restart qmd-daemon.service'*) fail "(z26) a unit systemd loaded from elsewhere was restarted ($calls)" ;; esac
+rm -f "$state/show-FragmentPath-qmd-daemon.service"
 
 old_shared "" "$work/gone/ensure-qmd-daemon.sh"
 upgrade
@@ -1603,9 +1644,18 @@ rm -f "$state"/show-*
 
 old_shared 'MemoryMax=2G
 '
-edited="$(cat "$units/qmd-daemon.service")"
-upgrade
-[ "$rc" -eq 1 ] && [ "$(cat "$units/qmd-daemon.service")" = "$edited" ] || fail "(z26) a unit with the user's own edits was overwritten or passed over in silence (rc $rc, $out)"
+upgrade_edited() {
+  edited="$(cat "$units/qmd-daemon.service")"
+  upgrade
+  [ "$rc" -eq 1 ] && [ "$(cat "$units/qmd-daemon.service")" = "$edited" ] || fail "(z26) a unit with the user's own edits ($1) was overwritten or passed over in silence (rc $rc, $out)"
+}
+upgrade_edited "a line added"
+old_unit " (starts before the chief and workers)" "" > "$units/qmd-daemon.service"
+upgrade_edited "a line removed"
+old_shared 'Environment="QMD_WAIT_TRIES=40"
+Environment="QMD_MCP_URL=http://localhost:8181/mcp"
+'
+upgrade_edited "lines reordered"
 run_unit QMD_DAEMON_OFF_FLAG=/flags/qmd.off
 grep -qxF 'Environment="QMD_DAEMON_OFF_FLAG=/flags/qmd.off"' "$units/qmd-daemon.service" || fail "(z26) a custom off flag did not reach the unit"
 echo "ok (z26): only --upgrade-boot-units changes older units: settings kept, running servers moved, stopped ones left stopped, all undone when systemd does not reload"
