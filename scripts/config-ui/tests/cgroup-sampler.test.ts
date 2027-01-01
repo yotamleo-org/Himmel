@@ -264,6 +264,26 @@ linux("14719: the parallel parts of one lint count as one, and different scans a
   expect(b.told).toEqual(['3 copies of shellcheck run at once: "chief" (thread-c) runs 3.']);
 });
 
+linux("14719: agents whose commands run in one of two looks only are not blamed for a load just over the limit", () => {
+  const b = busy(33);
+  b.cpu(W, 110);
+  b.cpu(C, 110);
+  scanning(b.f, 3, "D");
+  b.pass(1, { procs: {} });
+  expect(b.told).toEqual([]);
+});
+
+linux("14719: lints of changed files only are not copies of the full lint", () => {
+  const b = busy(5);
+  for (let i = 0; i < 4; i++) {
+    proc(b.f, 2000 + 2 * i, 1, "python3 /h/bin/pre-commit run shellcheck --files a.sh", 1);
+    proc(b.f, 2001 + 2 * i, 2000 + 2 * i, "shellcheck a.sh", 1);
+  }
+  b.f.files.set(`${HOME_SLICE}/${C}/cgroup.procs`, Array.from({ length: 8 }, (_, i) => 2000 + i).join("\n") + "\n");
+  expect(b.pass().heavy).toEqual({});
+  expect(b.told).toEqual([]);
+});
+
 linux("14719: the minute of 1 January, overload with eight scans and four lints, gives exactly one line", () => {
   const b = busy(123.4);
   scanning(b.f, 8, "D");
@@ -275,13 +295,15 @@ linux("14719: the minute of 1 January, overload with eight scans and four lints,
   expect(b.told.length).toBe(1);
 });
 
-linux("14719: a title whose first word is as long as a token is not shown", () => {
-  const b = busy(60);
-  writeFileSync(join(b.h.dir, ".himmel", "state", "cgroup-warden", "owners.json"), JSON.stringify({ [W]: [{ id: "thread-w", title: "long" + "a1".repeat(18) }] }));
-  b.pass();
-  expect(b.told.length).toBe(1);
-  expect(b.told[0]).toContain('most of all "no short name" (thread-w) with 14.2');
-  expect(b.told[0]).not.toContain("longa1");
+linux("14719: a title whose first word looks like a token is not shown", () => {
+  for (const word of ["long" + "a1".repeat(18), "AK" + "IA" + "Z7".repeat(8)]) {
+    const b = busy(60);
+    writeFileSync(join(b.h.dir, ".himmel", "state", "cgroup-warden", "owners.json"), JSON.stringify({ [W]: [{ id: "thread-w", title: word }] }));
+    b.pass();
+    expect(b.told.length).toBe(1);
+    expect(b.told[0]).toContain('most of all "no short name" (thread-w) with 14.2');
+    expect(b.told[0]).not.toContain(word.slice(0, 6));
+  }
 });
 
 linux("14719: agents that overload the computer by waiting for the disk are named although they use little processor time", () => {

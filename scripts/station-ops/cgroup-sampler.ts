@@ -66,7 +66,7 @@ function readOwners(env: Env): Owners {
 
 const ownerOf = (owners: Owners, unit: string): string => {
   const own = owners[unit] ?? [];
-  return own.length ? own.slice(0, 3).map((t) => `"${/^[\w.#-]{1,24}(?![\w.#-])/.exec(t.title)?.[0] ?? "no short name"}" (${t.id})`).join(" or ") : `an agent without a known thread (${unit})`;
+  return own.length ? own.slice(0, 3).map((t) => `"${/^[A-Z]?[a-z0-9-]{1,23}(?![\w.#-])/.exec(t.title)?.[0] ?? "no short name"}" (${t.id})`).join(" or ") : `an agent without a known thread (${unit})`;
 };
 
 function layout(p: Probes) {
@@ -255,7 +255,7 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   };
 }
 
-const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh)|pre-commit)$/;
+const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh))$/;
 function lintOf(x: Proc, at: Map<number, Proc>): number | null {
   let root: number | null = null;
   for (let up = at.get(x.ppid), n = 0; up && n < at.size; up = at.get(up.ppid), n++) if (LINTER.test(up.name)) root = up.pid;
@@ -362,9 +362,10 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
     const was = prev.groups[unit];
     const from = was?.cgroup_id === g.cgroup_id ? was?.cpu_usec : 0;
     if (!g.class || typeof g.cpu_usec !== "number" || typeof from !== "number") return [];
-    const active = Math.max(...[before, now].map((p) => (p[unit] ?? []).filter((x) => x.active).length));
+    const seen = [before, now].map((p) => (p[unit] ?? []).filter((x) => x.active).length);
+    const active = Math.max(...seen);
     const mine = (g.cpu_usec - from) / 1e6 / span;
-    return mine > threads ? [] : [{ unit, threads: mine, active, wants: Math.max(mine, active) }];
+    return mine > threads ? [] : [{ unit, threads: mine, active, wants: Math.max(mine, Math.min(...seen)) }];
   }).sort((a, b) => b.wants - a.wants);
   const sum = (pick: (u: (typeof used)[number]) => number) => used.reduce((n, u) => n + pick(u), 0);
   const wanted = sum((u) => u.wants);
