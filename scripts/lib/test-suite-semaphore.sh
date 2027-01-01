@@ -2463,12 +2463,10 @@ rq_pass_row "run-shell-tests.sh whose wait budget is spent exits 75 and leaves n
 
 # shellcheck source=testlib-late-mkdir.sh
 . "$REPO_ROOT/scripts/lib/testlib-late-mkdir.sh"
-# race_row NAME FOLDER BODY: BODY in two processes that claim FOLDER at the same moment.
-# Whoever gets in calls hold: it stays until the other one is in too or has ended.
 race_row() {
-    local mode d got pids
+    local name="$1" folder="$2" body="$3" mode d got pids
     for mode in once late; do
-        d="$SCRATCH/race-$1-$mode" pids=''
+        d="$SCRATCH/race-$name-$mode" pids=''
         mkdir -p "$d/sem/slot-1"
         cat >"$d/body.sh" <<RACER
 D='$d'
@@ -2481,9 +2479,9 @@ hold() {
         sleep 0.1
     done
 }
-$3
+$body
 RACER
-        if ! late_mkdir "$d/bin" "$2" "$mode"; then fail "race: $1, $mode: fixture"; continue; fi
+        if ! late_mkdir "$d/bin" "$folder" "$mode"; then fail "race: $name, $mode: fixture"; continue; fi
         for _ in 1 2; do
             env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$d/sem" PATH="$d/bin:$PATH" \
                 bash "$d/body.sh" "$REPO_ROOT/scripts/lib/suite-semaphore.sh" >>"$d/log" 2>&1 &
@@ -2493,11 +2491,11 @@ RACER
         wait $pids
         got=$(wc -l 2>/dev/null <"$d/in" | tr -d ' ')
         if [ "$got" = 1 ] && [ "$(find "$d/bin" -name 'looked.*' | wc -l)" -ge 2 ]; then
-            pass "race: $1, $mode: one of two gets in"
+            pass "race: $name, $mode: one of two gets in"
         else
-            fail "race: $1, $mode: ${got:-none} of two got in, want 1: $(tail -n 3 "$d/log")"
+            fail "race: $name, $mode: ${got:-none} of two got in, want 1: $(tail -n 3 "$d/log")"
         fi
-        if [ -e "$d/sem/$2" ]; then fail "race: $1, $mode: $2 is left behind"; else pass "race: $1, $mode: $2 is gone"; fi
+        if [ -e "$d/sem/$folder" ]; then fail "race: $name, $mode: $folder is left behind"; else pass "race: $name, $mode: $folder is gone"; fi
     done
 }
 race_row slot slot-2 '_suite_sem_try "$D/sem/slot-2" race || exit 0
