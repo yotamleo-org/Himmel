@@ -285,6 +285,34 @@ check_both "34c control: echo x > primary/spaced.txt (already spaced) still deni
 
 check_both "35 echo x 2>&1 (fd-dup) still allows after the attached-> fix (codex-1 regression guard)" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 2>&1\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35a both streams into the primary, a space before the name, denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& $FIX/primary/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35b both streams into the primary, no space, denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&$FIX/primary/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35c both streams into the primary, a stream number in front, denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 1>&$FIX/primary/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35d both streams into a bare name in the primary denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&stray.txt\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35e both streams into a name that starts with a digit denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& 2stray.txt\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35f both streams into a quoted name in the primary denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&'$FIX/primary/stray.txt'\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35g a stream copy with a space before the number allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& 2\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35h a stream copy in a subshell allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"(echo x >&2)\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35i a moved and a closed stream allow" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 3>&1- 2>&-\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35j a copy of the stream a variable names allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&\$fd\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35k a quoted stream number allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&'2'\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35l both streams into the worktree allow" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& $FIX/wt/stray.txt\",\"cwd\":\"$FIX/wt\"}}"
+check_both "35m both streams into a folder outside allow" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&$FIX/outside-13412/a.txt\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35n rm in the worktree with a stream copy behind a space allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm >& 2 $FIX/wt/stray.txt\",\"cwd\":\"$FIX/primary\"}}"
 
 check_both "36a echo hi > wt/link-to-primary.txt (symlink into primary) denies (codex-3)" block \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo hi > $FIX/wt/link-to-primary.txt\",\"cwd\":\"$FIX/wt\"}}"

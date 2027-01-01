@@ -72,7 +72,8 @@
 # walk, the clause splitter, the redirect pre-pass, the tokenizer — now
 # agrees on what a token IS, and NO loop may consume a token outside its own
 # class:
-#   redirect-op  `[fd]>`/`>>` with the optional clobber `|` — recognised by
+#   redirect-op  `[fd]>`/`>>` with the optional clobber `|`, and `>&` before a
+#                word that is no stream number — recognised by
 #                _bwimc_redirect_op_of and handled ONLY by the redirect walk.
 #                Every operand loop (tee, rm, touch, ln, sed -i, cp/mv) tests
 #                for it BEFORE treating a token as a filename and hands it on.
@@ -3678,7 +3679,20 @@ if [ "$_bwimc_hbq" = 7 ] && [ "${#_bwimc_readings[@]}" -gt 1 ]; then
     fi
 fi
 
+_bwimc_copy_re="^[\"']?([0-9]+-?|-)[]\"'\`)}]*\$"
+_bwimc_is_stream_copy() {
+    [[ "$1" =~ $_bwimc_copy_re ]]
+}
+
+_bwimc_amp_rest() {
+    case "$_bwimc_op_rest" in
+        '&') _bwimc_op_rest="" _bwimc_op_amp=1 ;;
+        '&'*) _bwimc_is_stream_copy "${_bwimc_op_rest#&}" || _bwimc_op_rest="${_bwimc_op_rest#&}" ;;
+    esac
+}
+
 _bwimc_redirect_op_of() {
+    _bwimc_op_amp=0
     case "$1" in
         *'>'*) : ;;
         *'<'*) : ;;
@@ -3687,6 +3701,7 @@ _bwimc_redirect_op_of() {
     if [[ "$1" =~ ^([0-9]*|\&)(\>\>?)(\|?)(.*)$ ]]; then
         _bwimc_op_rest="${BASH_REMATCH[4]}"
         _bwimc_op_write=1
+        _bwimc_amp_rest
         return 0
     fi
     case "$1" in
@@ -3700,6 +3715,7 @@ _bwimc_redirect_op_of() {
     if [[ "$1" =~ ^([0-9]*)(\<)(.*)$ ]]; then
         _bwimc_op_rest="${BASH_REMATCH[3]}"
         _bwimc_op_write=0
+        _bwimc_amp_rest
         return 0
     fi
     return 1
@@ -3981,7 +3997,8 @@ _bwimc_check_interp_body() {
                         t2="${_bwimc_ibc_toks[$i]}"
                         case "$t2" in
                             '&'*) : ;;
-                            *) [ "$_bwimc_op_write" = 1 ] && { _bwimc_cd_guard "$t2"; _bwimc_check_target "$t2" "$_bwimc_ecwd"; } ;;
+                            *) [ "$_bwimc_op_write" = 1 ] && ! { [ "$_bwimc_op_amp" = 1 ] && _bwimc_is_stream_copy "$t2"; } \
+                                && { _bwimc_cd_guard "$t2"; _bwimc_check_target "$t2" "$_bwimc_ecwd"; } ;;
                         esac
                     fi
                     i=$((i+1))
@@ -4224,7 +4241,8 @@ while IFS= read -r _bwimc_rclause; do
                     _bwimc_rt2="${_bwimc_rtoks[$_bwimc_ri]}"
                     case "$_bwimc_rt2" in
                         '&'*) : ;;
-                        *) [ "$_bwimc_op_write" = 1 ] && { _bwimc_cd_guard "$_bwimc_rt2"; _bwimc_check_target "$_bwimc_rt2" "$_bwimc_ecwd"; } ;;
+                        *) [ "$_bwimc_op_write" = 1 ] && ! { [ "$_bwimc_op_amp" = 1 ] && _bwimc_is_stream_copy "$_bwimc_rt2"; } \
+                            && { _bwimc_cd_guard "$_bwimc_rt2"; _bwimc_check_target "$_bwimc_rt2" "$_bwimc_ecwd"; } ;;
                     esac
                 fi
             fi
