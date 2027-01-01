@@ -1020,8 +1020,6 @@ _ql_gen_unreadable() {
 }
 
 _ql_with_queue_mutation() (
-    # Lock the queue directory, whose inode survives a holder replacement.
-    # A heartbeat and the final takeover check plus delete share this lock.
     # shellcheck source=../lib/flock.sh
     # shellcheck disable=SC1091
     . "$_QL_SCRIPT_DIR/../lib/flock.sh" || return 1
