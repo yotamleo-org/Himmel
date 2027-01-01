@@ -183,7 +183,7 @@ echo "answers: $(status_marker_parse '- 10:00 PARKED-BANK x') $(status_marker_ne
 SH
 )
 check "with a missing language each function still answers" "answers: PARKED-USAGE READY READY#1" "$(grep '^answers' <<< "$said")"
-check "no function switches the language of bash itself" "0" "$(grep -c 'status-marker.sh: .*setlocale' <<< "$said")"
+check "no function switches the language of bash itself" "0" "$(grep -c ': line [0-9]*: .*setlocale' <<< "$said")"
 
 if command -v python3 >/dev/null 2>&1; then
   out=$(python3 -I "$HERE/test-status_marker.py" 2>&1) || { echo "FAIL: test-status_marker.py" >&2; printf '%s\n' "$out" | tail -40 >&2; FAIL=$((FAIL + 1)); }

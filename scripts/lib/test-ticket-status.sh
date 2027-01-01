@@ -1323,13 +1323,15 @@ for lang_set in C C.UTF-8 en_US.UTF-8; do
     check "14303 $lang_set: a succession is read in the caller's language" "$(env LC_ALL="$lang_set" bash "$tmp/lang-read.sh" "$HERE" "$tmp" 2>/dev/null | tr '\n' ' ')" "word next "
 done
 
-err="$(env LC_ALL=xx_NONE bash -s -- "$HERE/ticket-status.sh" 2>&1 <<'SH'
+err="$(env LC_ALL=xx_NONE bash -s -- "$HERE/ticket-status.sh" "$tmp/lang-next.md" 2>&1 <<'SH'
 . "$1" && due=$(ts_await_due 2026-01-01T00:00:00Z chief 2026-01-02)
 echo "due: $due $?"
+echo "newest: $(ts_marker_newest "$2")"
 SH
 )"
 check "with a missing language ts_await_due still gives the due date" "$(grep '^due: ' <<< "$err")" "due: 2026-01-02T23:59:59Z 0"
-check "ts_await_due never switches the language of bash itself" "$(grep -c 'ticket-status.sh: .*setlocale' <<< "$err")" 0
+check "with a missing language ts_marker_newest still finds the newest" "$(grep '^newest: ' <<< "$err")" "newest: SUCCESSION"
+check "neither function switches the language of bash itself" "$(grep -c ': line [0-9]*: .*setlocale' <<< "$err")" 0
 
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-ticket-status.sh"
