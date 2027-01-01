@@ -99,7 +99,7 @@ cd <your-project>
 ```
 
 **Prerequisites**, checked by the installer, which fails fast with install
-hints: `git`, `bash` 3.2+, `node` with `npm`, `jq`, `python3`, `gitleaks` and `shfmt`. A new install first looks for [T3 Code](https://t3.codes), git and at least one agent on
+hints: `git`, `bash` 3.2+, `node` with `npm`, `jq`, `python3`, `gitleaks` and `shfmt`. A new install first looks for [T3 Code](https://t3.codes), [git](https://git-scm.com/downloads) and at least one agent on
 your `PATH`: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini](https://antigravity.google/product/antigravity-cli) or [Grok](https://docs.x.ai/build/overview).
 Himmel installs none of them, and none of the programs. When something is missing, it names it all in one sentence, with the line to install it, and stops before it changes anything.
 Claude Code must be version 2.1.295 or newer (an older one stops the install before it writes a file:
@@ -114,13 +114,13 @@ A chief and its workers run as T3 Code threads; the guards and commit checks wor
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
+sudo apt-get install -y nodejs npm jq python3 curl gitleaks shfmt
 ```
 
 **On a Mac**, get the tools from Homebrew. Add `gh` and `bun` if you want them:
 
 ```bash
-brew install node git jq python bash uv gitleaks shfmt
+brew install node jq python bash uv gitleaks shfmt
 ```
 
 A new Mac leaves three things for you to do:
