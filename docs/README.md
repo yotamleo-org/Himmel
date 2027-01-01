@@ -59,6 +59,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 
 ## How enforcement works (internals)
 
+- [what-holds-for-your-agent.md](what-holds-for-your-agent.md) — which checks hold in your own project with Claude, Codex, Gemini and Grok; its table is made by `scripts/docs/gen-checks-pages.mjs`.
 - [internals/enforcement.md](internals/enforcement.md) — every hook, the pre-commit/pre-push gates, the guardrail matrix, and Claude-invocation billing.
 - [internals/handover-system.md](internals/handover-system.md) — the full cross-session handover system + user-slug resolution.
 - [internals/jira-plugin.md](internals/jira-plugin.md) — the local Jira CLI ↔ Atlassian MCP op mapping.
