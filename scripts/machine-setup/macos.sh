@@ -70,7 +70,7 @@ step "Verify Homebrew is present (installs uv + bun below)"
 step "Install the dev toolchain via Homebrew (git node jq python bash coreutils shfmt shellcheck gitleaks gh ffmpeg ripgrep fd)"
 {
   if [ "$HAVE_BREW" -eq 1 ]; then
-    brew install git node jq python bash coreutils shfmt shellcheck gitleaks gh ffmpeg ripgrep fd
+    brew install git node jq python bash coreutils shfmt shellcheck gitleaks gh && brew install ffmpeg ripgrep fd
   else
     echo "  skipped: Homebrew not found (see previous step) — install the tools with Homebrew and re-run." >&2
     false
