@@ -9,6 +9,7 @@ Get started
   What changes on your machine
   Install profiles
   Update
+  Take himmel out
   Updating, or undoing the install
   Moving from an older install
 Use it

@@ -1,6 +1,7 @@
 # Updating, or undoing the install
 
 Only want to update? [Update](update.md) has the two steps; this page is the full reference.
+Want himmel gone? [Take himmel out](uninstall.md) says how, and what stays.
 
 Audience: newcomer, after the first install.
 
