@@ -31,6 +31,7 @@
     { "fork_repo": "yotamleo-org/home-assistant.io", "branch": "current", "exclude": true, "reason": "env-literal-ok: fork identity registry; Home Assistant voice docs fork belongs to the voice add-on, not a himmel version" },
     { "fork_repo": "t3code", "owner": "personal", "role": "upstream-contribution" },
     { "fork_repo": "t3-boat-and-instabox-usage", "owner": "personal", "role": "upstream-contribution" },
+    { "fork_repo": "open-surround", "owner": "personal", "role": "upstream-contribution", "upstream-pr": "giacomomicoli/open-surround#49" },
     { "fork_repo": "yotamleo/effective-html", "role": "upstream-contribution", "upstream-pr": "plannotator/effective-html#31", "hold-owner": "chief", "hold-since": "2026-10-26", "hold-reason": "env-literal-ok: fork identity registry; head repo of upstream plannotator/effective-html#31, which merged; row stays while the fork exists, until the operator retires it" },
     { "fork_repo": "yotamleo/claude-obsidian", "hold-reason": "env-literal-ok: fork identity registry; de-forked: upstream absorbed our carried delta at v2.2.0 and marketplace.json pins AgriciDaniel/claude-obsidian directly; the fork is a retired archive, not consumed" },
     { "fork_repo": "yotamleo/claude-squad", "hold-reason": "env-literal-ok: fork identity registry; fork archived and the cs integration removed; nothing consumes it" }
