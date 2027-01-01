@@ -697,7 +697,7 @@ tag="rr-stub-${RR_STUB_TAG:-x}"
 case "${RR_STUB_NODE:-}" in
     hang) [ "${MODE:-}" != avail ] || exec -a "$tag" sleep 600 ;;
     holder) [ "${3:-}" != before ] || ( exec -a "$tag" sleep 30 & ) ;;
-    slow) [ "${MODE:-}" != avail ] || sleep 1 ;;
+    slow) [ "${MODE:-}" != avail ] || sleep 8 ;;
     slow-seen) [ "${MODE:-}" != seen ] || sleep 1 ;;
     term-trap) [ "${MODE:-}" != avail ] || exec bash -c 'trap "" TERM; exec -a "$0" sleep 600' "$tag" ;;
 esac
