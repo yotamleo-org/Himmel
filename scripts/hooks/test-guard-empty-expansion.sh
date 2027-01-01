@@ -137,6 +137,7 @@ check deny block-read-secrets.sh 'echo $\${Z}" ; ${V}cat .env"'
 row() {
   if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $1: want $2, got $3"; fi
 }
+unset SLOW ONCE NEST
 cat > "$T/stub.sh" <<'EOF'
 c=$(jq -r .tool_input.command)
 echo "$c" >> "$LOG/seen"
