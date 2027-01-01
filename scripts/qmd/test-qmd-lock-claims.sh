@@ -81,7 +81,7 @@ real_rm="$(type -P rm)" real_cat="$(type -P cat)" real_head="$(type -P head)" re
 call() {
   env -i HOME="$d/home" TMPDIR="$d" S="$d" LOCK="$lock" REAL_RM="$real_rm" REAL_CAT="$real_cat" REAL_HEAD="$real_head" \
     REAL_RMDIR="$real_rmdir" REAL_DATE="$real_date" MODE="$mode" CONTESTED="$cache/$contested" \
-    ALIVE="$alive" QMD_MCP_URL=http://127.0.0.1:9/mcp QMD_WAIT_TRIES=1 QMD_STALE_LOCK_WAIT=15 \
+    ALIVE="$alive" QMD_DAEMON_OFF_FLAG="${off_flag:-$d/home/off}" QMD_MCP_URL=http://127.0.0.1:9/mcp QMD_WAIT_TRIES=1 QMD_STALE_LOCK_WAIT=15 \
     PATH="$d/bin:$stubs:$PATH" bash "$@"
 }
 
@@ -100,7 +100,7 @@ race() {
     local pids=()
     for i in 1 2; do
       if [ "$i" = 2 ] && [ -n "$rival" ]; then
-        call "$rival" > "$d/out.$i" 2>&1 &
+        off_flag="$d/never-off" call "$rival" > "$d/out.$i" 2>&1 &
       else
         call "${@//CACHE/$cache}" > "$d/out.$i" 2>&1 &
       fi
