@@ -11,6 +11,9 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PS="${PR_STALL:-$HERE/pr-stall.sh}"
 FIX="$HERE/fixtures/pr-stall"
+# shellcheck source=../../lib/git-clean.sh
+. "$HERE/../../lib/git-clean.sh" || exit 2
+git_env_scrub
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
