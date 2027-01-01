@@ -1414,16 +1414,18 @@ mkdir -p "$c75_t/bin" "$c75_t/home" "$c75_t/claude"
 cat > "$c75_t/bin/secret-tool" <<'STUB'
 #!/usr/bin/env bash
 printf 'secret-tool %s\n' "$*" >>"$C75_LOG"
-[ "$1" = lookup ] || exit 1
-shift
+verb="$1"; shift
+case "$verb" in lookup) ;; search) [ "$1" = --all ] || exit 1; shift ;; *) exit 1 ;; esac
 q=""
 while [ "$#" -ge 2 ]; do q="$q $1=$2"; shift 2; done
 while IFS="$(printf '\t')" read -r attrs val; do
     m=1
     for p in $q; do case " $attrs " in *" $p "*) ;; *) m=0 ;; esac; done
-    if [ "$m" = 1 ]; then printf '%s' "$val"; exit 0; fi
+    [ "$m" = 1 ] || continue
+    if [ "$verb" = lookup ]; then printf '%s' "$val"; exit 0; fi
+    for p in $attrs; do printf 'attribute.%s = %s\n' "${p%%=*}" "${p#*=}" >&2; done
 done <"$C75_STORE"
-exit 1
+[ "$verb" = search ]
 STUB
 cat > "$c75_t/bin/busctl" <<'STUB'
 #!/usr/bin/env bash
