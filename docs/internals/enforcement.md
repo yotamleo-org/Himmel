@@ -2103,13 +2103,13 @@ No program guards the live settings. Two lines under `permissions.deny` in
   main checkout. The line has effect only when the checkout is in that folder, the
   one that `permissions.additionalDirectories` names too.
 
-Claude Code refuses its edit tools on them, and a redirect, `tee` or `sed` that
-names the file. The copy in a worktree matches neither line, so a change of the
+Claude Code refuses its edit tools on them, and a redirect, `tee`, `cp` or `sed -i`
+that names the file, with permission prompts on or off. The copy in a worktree matches neither line, so a change of the
 settings is made there and comes in through a pull request.
 `scripts/guardrails/test-live-settings-lines.sh` holds both sides.
 
 What the lines do not stop: a command whose program opens the file itself, for
-example `python3`, `node` or `cp`, and the `settings.local.json` beside each file.
+example `python3` or `node`, and the `settings.local.json` beside each file.
 Nothing on this computer stops those; a change of the repository's file is seen
 only when it reaches a pull request. The lines bind Claude Code alone. Codex,
 Antigravity and Grok Build keep such rules in settings of their own, and Himmel
