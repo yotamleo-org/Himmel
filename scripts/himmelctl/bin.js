@@ -3297,6 +3297,19 @@ function claudeVersionOk() {
 
 async function cmdInstall(args) {
   if (!args.dryRun && which('bash') && !claudeVersionOk()) return 1;
+  const existing = existingUserScope();
+  const installedBefore = (existing && (which('jq') || fs.existsSync(cachePath()))) || stateLib.listTargets({ forDir: process.cwd() }).length > 0;
+  if (!installedBefore) {
+    const absent = [
+      [which('t3') || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3')), 'T3 Code (https://t3.codes)'],
+      [which('git'), 'git (https://git-scm.com/downloads)'],
+      [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
+    ].filter(([there]) => !there).map(([, name]) => name);
+    if (absent.length > 0) {
+      console.error(`himmelctl: Himmel needs T3 Code, git and at least one agent. Nothing was installed. Install ${absent.join(', and ')}; then open a new terminal and run the same command again.`);
+      if (!args.dryRun) return 1;
+    }
+  }
   let profileAnswers = null;
   if (args.fromProfile) {
     profileAnswers = loadProfile(args.fromProfile, !args.dryRun);
@@ -3314,24 +3327,12 @@ async function cmdInstall(args) {
     return 1;
   }
 
-  const existing = existingUserScope();
   if (!existing) {
     if (args.scope === 'user' || (profileAnswers && profileAnswers.scope === 'user')) {
       console.error(USER_SCOPE_REFUSAL);
       return 2;
     }
     args.defaultScope = null;
-  }
-  if (!existing || !which('jq')) {
-    const absent = [
-      [which('t3') || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3')), 'T3 Code (https://t3.codes)'],
-      [which('git'), 'git (https://git-scm.com/downloads)'],
-      [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
-    ].filter(([there]) => !there).map(([, name]) => name);
-    if (absent.length > 0) {
-      console.error(`himmelctl: Himmel needs T3 Code, git and at least one agent. Nothing was installed. Install ${absent.join(', and ')}; then open a new terminal and run the same command again.`);
-      if (!args.dryRun) return 1;
-    }
   }
 
   let missing = hardGateCheck();

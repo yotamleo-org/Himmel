@@ -123,6 +123,13 @@ stops_without "every agent missing" "$work/t3:$work/git" "$agent_line"
 stops_without "all missing" "$work/tools" "T3 Code (https://t3.codes), and git (https://git-scm.com/downloads), and $agent_line"
 TOOLS=$work/git stops_without "T3 Code and jq missing" "$work/claude" "T3 Code (https://t3.codes)"
 
+jq '.cadences.graphmap = "armed"' "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" >"$work/own-profile.json" || fail "own profile fixture"
+cp "$work/own-profile.json" "$work/own-profile.before"
+rc=0; out=$(bare_ctl "$work/git:$work/claude" install --from-profile "$work/own-profile.json") || rc=$?
+if [ "$rc" -ne 1 ] || ! grep -qF 'Nothing was installed. Install T3 Code' <<<"$out"; then fail "T3 Code missing, own profile: want the stop, got $rc: $out"; fi
+cmp -s "$work/own-profile.json" "$work/own-profile.before" || fail "T3 Code missing: the user's own profile file was changed"
+echo "ok: the stop leaves the user's own profile file alone"
+
 rc=0; out=$(bare_ctl "$work/git" install --scope project --dry-run) || rc=$?
 [ "$rc" -eq 0 ] || fail "preview with parts missing: want 0, got $rc: $out"
 grep -qF "Install T3 Code (https://t3.codes), and $agent_line;" <<<"$out" || fail "preview with parts missing: no clear sentence: $out"
@@ -137,6 +144,16 @@ goes_on() {
 for t in claude codex agy gemini grok; do goes_on "T3 Code, git and only $t" "$work/t3:$work/git:$work/$t"; done
 mkdir "$work/bare-home/.t3"
 goes_on "the folder of T3 Code, git and only codex" "$work/git:$work/codex"
+rmdir "$work/bare-home/.t3"
+
+mkdir -p "$work/bare-home/.claude/himmel"
+cp "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" "$work/bare-home/.claude/himmel/install-profile.json"
+rc=0; out=$(TOOLS=$work/git bare_ctl "$work/claude" install) || rc=$?
+if ! grep -q 'missing required tools' <<<"$out" || grep -q 'Himmel needs' <<<"$out"; then fail "an earlier install without jq must not be taken for a new one (rc=$rc): $out"; fi
+echo "ok: an earlier install without jq is asked for jq only"
+rm "$work/bare-home/.claude/himmel/install-profile.json"
+HOME="$work/bare-home" HIMMELCTL_CACHE_DIR="$work/bare-home/.claude/himmel" "$node_bin" "$repo_root/scripts/himmelctl/lib/state.js" add-target "$work/adopter" >/dev/null || fail "cannot record the project"
+goes_on "a project that already has Himmel, without T3 Code," "$work/git:$work/codex"
 
 mkdir -p "$work/fakeroot" "$work/status" "$work/qmdcfg"
 printf 'collections:\n  himmel:\n    path: /x\n' >"$work/qmdcfg/index.yml"
