@@ -150,7 +150,7 @@ lc_never_caller() {
 lc_root_surface() {
   local r="$1" re="$2"
   case "$r" in
-    .claude/settings.json|.codex/hooks.json|marketplace/plugins/*/hooks/hooks.json|.pre-commit-config.yaml|scripts/proof/run.sh|scripts/evidence/record.sh|scripts/ci/run-shell-tests.sh)
+    .claude/settings.json|.codex/hooks.json|.codex/hook-chains.conf|marketplace/plugins/*/hooks/hooks.json|.pre-commit-config.yaml|scripts/proof/run.sh|scripts/evidence/record.sh|scripts/ci/run-shell-tests.sh)
       return 0 ;;
     .github/workflows/*.yml|.github/workflows/*.yaml)
       case "${r#.github/workflows/}" in */*) return 1 ;; esac

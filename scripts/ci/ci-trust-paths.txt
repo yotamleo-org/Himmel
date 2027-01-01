@@ -179,6 +179,7 @@
 ^scripts/handover/chief-kit/(test-)?size-override\.sh$
 # Hook config files outside the audited dirs.
 ^\.codex/hooks\.json$
+^\.codex/hook-chains\.conf$
 ^marketplace/plugins/[^/]+/hooks/hooks\.json$
 ^scripts/handover/chief-kit/(test-)?close-facts\.sh$
 ^scripts/handover/chief-kit/(test-)?close-sweep\.sh$

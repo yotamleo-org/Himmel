@@ -243,8 +243,10 @@ hand-written `bash $CLAUDE_PROJECT_DIR/scripts/hooks/…` resolves to
 
 **The fix.** Tracked
 `.codex/hooks.json` routes `command` through `.codex/run-hook.sh --sandbox`,
-which derives + exports `CLAUDE_PROJECT_DIR` from its own location. The wrapper
-delegates to `.codex/codex-hook-adapter.sh`, which runs the guardrail and,
+which derives + exports `CLAUDE_PROJECT_DIR` from its own location. There is
+one entry per moment (`chain:<moment>`), and the wrapper starts the lines of
+`.codex/hook-chains.conf` that fit the moment and the tool, side by side. For
+each line it delegates to `.codex/codex-hook-adapter.sh`, which runs the guardrail and,
 for exit 2 before a tool call, re-emits the block as Codex's JSON
 `permissionDecision:"deny"` (the guardrail's stderr → reason) and exits 0.
 **A guardrail that gives no verdict refuses the call too:** before a tool call
@@ -310,10 +312,11 @@ Codex context channel (the JSON `additionalContext` field is).
 (`scripts/hooks/test-codex-sessionstart-hooks.sh`) proves the adapter emits the
 `additionalContext` JSON end-to-end through `run-hook.sh`; a **live Codex
 SessionStart probe** (does Codex inject that additionalContext into the model at
-session start?) remains pending. Two operational notes: (a) adding hooks
-changes the trusted set, so the next Codex session re-trust-hashes
+session start?) remains pending. Two operational notes: (a) a new or changed
+entry changes the trusted set, so the next Codex session re-trust-hashes
 `.codex/hooks.json` (non-interactive `codex exec` needs
-`--dangerously-bypass-hook-trust` until trusted); (b) `inject-where-are-we`'s
+`--dangerously-bypass-hook-trust` until trusted); a check added to a chain in
+`.codex/hook-chains.conf` does not; (b) `inject-where-are-we`'s
 detached background ledger refresh likely won't survive Codex's hook sandbox, so
 under Codex the synchronous render still fires but the ledger may not refresh
 (known limitation; the render is the load-bearing half).
@@ -677,11 +680,21 @@ launches dropped. The table is a snapshot from when the dispatcher shipped:
 | Read, Grep | 2 / ~6 | 2 / ~4 | 1 + `.*` auto-relaunch |
 | Edit/Write family | 3 | 2 / ~5 | 2-chain + `.*` auto-relaunch |
 
-Today `.codex/hooks.json` has a 21-member and a 14-member Bash chain, a 4-member Edit/Write
-chain and a 2-member Read/Grep chain, and every tool also matches three `.*`
-entries (`auto-arm-on-cap`, `guard-worker-context-handoff` and
-`peer-taint-gate`). SessionStart is one 6-member chain.
+Today `.codex/hooks.json` has five entries, one per moment, and
+`.codex/hook-chains.conf` says which checks run for which tool.
 
+- **An entry names a moment, not the checks.** Codex approves an entry by a
+  hash over its command text and time limit, so names of checks in the text cost
+  every user a new approval with each added guard. The entries carry
+  `chain:<moment>`, and each line of `.codex/hook-chains.conf` gives a moment, a
+  time limit, a tool pattern and the checks in order;
+  `.codex/run-hook.sh` starts each fitting line as one adapter with
+  `a.sh+b.sh+c.sh`. A missing list, an unreadable line, a broken tool pattern and
+  a tool that no line covers deny before any check runs; a line that does not
+  finish denies too. The adapter takes no `:` in a file name, so a chain name is
+  never read as one. `scripts/codex/test-codex-hook-chains.sh` pins the text of
+  every entry, and programs read the members through
+  `scripts/codex/hook-chains.mjs`.
 - **The separator is `+`, never `,`.** cmd.exe treated `,` (like space, tab, `;`,
   `=`) as an argument delimiter, so `--sandbox a.sh,b.sh` arrived as `%2=a.sh`
   and the chain silently truncated to its first guardrail — every later guard
@@ -701,7 +714,8 @@ entries (`auto-arm-on-cap`, `guard-worker-context-handoff` and
   a tool at most once (`.*` exempt). The parity gate asserts that, because two
   matching blocks silently re-multiply the launches and would not stand out in a
   diff.
-- `--lifecycle` semantics are untouched, and Stop stays one entry per hook.
+- `--lifecycle` semantics are untouched. The checks of Stop keep a line each, so
+  one that hangs does not hold up the others.
   SessionStart is now chained too: ONE
   `.codex/run-hook.sh --sandbox --lifecycle a.sh+b.sh+c.sh+d.sh` entry, 4
   launches → 1 — so its positional trust keys shift 4→1 and the operator must
@@ -715,7 +729,8 @@ entries (`auto-arm-on-cap`, `guard-worker-context-handoff` and
 (`[hooks.state.'<file>:<event>:<block>:<hook>']` + `trusted_hash`). Editing
 `.codex/hooks.json` shifts those indices, so entries re-prompt for trust on the
 next interactive session — and an operator-set `enabled = false` follows the
-*position*, not the hook it was aimed at.
+*position*, not the hook it was aimed at. To add or remove a guard, edit its line
+in `.codex/hook-chains.conf`; that leaves every entry and its trust as they are.
 
 **codex-cli 0.153's clamp is loud, not silent.** Beyond capping
 SessionEnd hook timeouts to 3s, it now prints `⚠ clamping SessionEnd hook

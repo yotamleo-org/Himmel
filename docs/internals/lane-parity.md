@@ -306,8 +306,8 @@ record never taints them.
 
 Reading the gaps:
 
-- **Codex.** Most `gap-ticketed` Codex cells name the chain in `.codex/hooks.json`
-  to add the guard to. The exceptions are the salus egress floor, which
+- **Codex.** Most `gap-ticketed` Codex cells name the tool
+  whose line in `.codex/hook-chains.conf` the guard joins. The exceptions are the salus egress floor, which
   the Codex lane's salus work owns, and the capability rows (role profile,
   Minerva), which need launcher or skill work rather than a hook edit.
 - **Codex role profiles in T3.** The `codex_<profile>` instances carry a role or add-on skill set through a
