@@ -4805,6 +4805,28 @@ check_c78_shfmt() {
         "$hint (see docs/setup/new-machine.md)"
 }
 
+# Test seam: HIMMEL_DOCTOR_PROGRAM_PATH is searched for the programs instead of PATH.
+check_c154_programs() {
+    local lib="$SELF_DIR/setup/ensure-tools.sh" missing
+    # shellcheck source=setup/ensure-tools.sh disable=SC1091,SC2030
+    missing="$(. "$lib" && PATH="${HIMMEL_DOCTOR_PROGRAM_PATH:-$PATH}" && for t in jq rg fd ffmpeg shellcheck; do _ensure_have "$t" || printf '%s ' "$t"; done)"
+    missing="${missing% }"
+    if [ -n "$missing" ]; then
+        # shellcheck source=setup/ensure-tools.sh disable=SC1091,SC2031,SC2086
+        emit WARN C154-programs "not on PATH: $missing — jq: most scripts; rg and fd: fast search; ffmpeg: notes from videos and recordings; shellcheck: script checks" \
+            "$(. "$lib" && _ensure_install_cmd $missing) (see docs/setup/new-machine.md)"
+    else
+        emit OK C154-programs "jq, rg, fd, ffmpeg and shellcheck are on PATH"
+    fi
+    # shellcheck disable=SC2030,SC2031
+    if (PATH="${HIMMEL_DOCTOR_PROGRAM_PATH:-$PATH}"; command -v himmel-secrets >/dev/null 2>&1); then
+        emit OK C154-himmel-secrets "the himmel-secrets command is on PATH"
+    else
+        emit WARN C154-himmel-secrets "the himmel-secrets command is not on PATH — commands in the docs that start with himmel-secrets fail" \
+            "node scripts/himmelctl/bin.js install (writes it to ~/.local/bin, which must be on PATH)"
+    fi
+}
+
 check_c79_plugin_cache_drift() {
     local manifest="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
     local installed="$CLAUDE_DIR_R/plugins/installed_plugins.json"
@@ -6533,6 +6555,7 @@ run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
 run_check C153 statechart_check_models
+run_check C154 check_c154_programs
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

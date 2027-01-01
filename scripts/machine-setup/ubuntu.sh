@@ -50,8 +50,8 @@ step "Update package manager"
 sudo apt update
 sudo apt upgrade -y
 
-step "Install core tools: git, Python, jq, curl, shellcheck, gitleaks, shfmt, coreutils"
-sudo apt install -y git python3 python3-pip jq curl xz-utils shellcheck gitleaks shfmt coreutils
+step "Install core tools: git, Python, jq, curl, shellcheck, gitleaks, shfmt, coreutils, ffmpeg, ripgrep, fd"
+sudo apt install -y git python3 python3-pip jq curl xz-utils shellcheck gitleaks shfmt coreutils ffmpeg ripgrep fd-find
 
 step "Install nvm + Node from .nvmrc"
 export NVM_DIR="$HOME/.nvm"

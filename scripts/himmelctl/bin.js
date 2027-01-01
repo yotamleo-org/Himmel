@@ -3632,6 +3632,8 @@ function applyHimmelctlPathShim(args) {
     const shBody = `#!/usr/bin/env sh\n# ${launcherLib.SHIM_MARKER}\nexec node "$(dirname "$0")/himmelctl.js" "$@"\n`;
     if (!launcherLib.writeMarkedLauncher(launcher, shBody, 0o755)) return false;
     launcherLib.writeMarkedLauncher(path.join(binDir, 'himmel'), shBody, 0o755);
+    const secrets = path.join(repoRootPath, 'scripts', 'lib', 'himmel-secrets').replace(/'/g, "'\\''");
+    launcherLib.writeMarkedLauncher(path.join(binDir, 'himmel-secrets'), `#!/usr/bin/env sh\n# ${launcherLib.SHIM_MARKER}\nexec bash '${secrets}' "$@"\n`, 0o755);
   } catch (e) {
     console.error(`himmelctl: failed to write PATH launcher in ${binDir}: ${e.message}`);
     return false;

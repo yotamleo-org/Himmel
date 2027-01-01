@@ -49,7 +49,7 @@ echo "==> himmel setup"
 echo ""
 
 _have_tool() ( . "$SETUP_DIR/setup/ensure-tools.sh"; _ensure_have "$1" )
-_install_cmd() ( . "$SETUP_DIR/setup/ensure-tools.sh"; _ensure_install_cmd "$1" )
+_install_cmd() ( . "$SETUP_DIR/setup/ensure-tools.sh"; _ensure_install_cmd "$@" )
 
 echo "[0/9] Verifying foundational tools on PATH..."
 _missing=()
@@ -72,6 +72,15 @@ if [ "${#_missing[@]}" -gt 0 ]; then
     _have_tool "$_tool" || _still+=("$_tool")
   done
   _missing=("${_still[@]}")
+fi
+
+_wanted=()
+for _tool in ffmpeg rg fd shellcheck; do
+  _have_tool "$_tool" || _wanted+=("$_tool")
+done
+if [ "${#_wanted[@]}" -gt 0 ]; then
+  echo "  Not needed to go on, but some jobs want them: ${_wanted[*]}"
+  echo "    install: $(_install_cmd "${_wanted[@]}")"
 fi
 
 _bash_major=$(bash -c 'echo "${BASH_VERSION:0:1}"' 2>/dev/null || echo "?")

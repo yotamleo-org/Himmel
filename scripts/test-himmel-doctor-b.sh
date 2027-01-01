@@ -987,6 +987,47 @@ c78_setup() {
     c78_absent="$c78_t/no-shfmt"
 }
 
+echo "== C154: each missing program is named with the command that installs it =="
+c154_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c154.XXXXXX")" || { fail "C154 setup: mktemp -d failed"; exit 1; }
+mkdir -p "$c154_t/darwin" "$c154_t/apt"
+printf '#!/bin/sh\necho Darwin\n' > "$c154_t/darwin/uname"
+printf '#!/bin/sh\nexit 0\n' > "$c154_t/apt/apt-get"
+chmod +x "$c154_t/darwin/uname" "$c154_t/apt/apt-get"
+c154_run() { PATH="$1:$FAKEBIN:$PATH" HIMMEL_DOCTOR_PROGRAM_PATH="$c154_t/p" CLAUDE_DIR="$c154_t/claude" HOME="$c154_t/home" bash "$DOC" --only C154 --no-color 2>&1; }
+c154_fill() {
+    local t
+    rm -rf "$c154_t/p"; mkdir -p "$c154_t/p"
+    for t in jq rg fd ffmpeg shellcheck himmel-secrets; do
+        case " $* " in *" $t "*) continue ;; esac
+        printf '#!/bin/sh\nexit 0\n' > "$c154_t/p/$t"; chmod +x "$c154_t/p/$t"
+    done
+}
+c154_fill
+out="$(c154_run "$c154_t/apt")"
+if grepq "$out" 'OK   C154-programs' && grepq "$out" 'OK   C154-himmel-secrets' && ! grepq "$out" 'WARN C154'; then pass "C154 all there -> OK"; else fail "C154 all there -> $out"; fi
+for c154_row in jq:jq:jq rg:ripgrep:ripgrep fd:fd-find:fd ffmpeg:ffmpeg:ffmpeg shellcheck:shellcheck:shellcheck; do
+    IFS=: read -r c154_cmd c154_apt c154_brew <<< "$c154_row"
+    c154_fill "$c154_cmd"
+    out="$(c154_run "$c154_t/apt")"; out2="$(c154_run "$c154_t/darwin")"
+    if grepq "$out" "WARN C154-programs: not on PATH: $c154_cmd —" && grepq "$out" -F "sudo apt-get install -y $c154_apt (see" \
+       && grepq "$out2" -F "brew install $c154_brew (see" && grepq "$out" 'OK   C154-himmel-secrets'; then
+        pass "C154 no $c154_cmd -> WARN with the apt-get and the brew command"
+    else
+        fail "C154 no $c154_cmd -> $out / $out2"
+    fi
+done
+c154_fill fd; printf '#!/bin/sh\nexit 0\n' > "$c154_t/p/fdfind"; chmod +x "$c154_t/p/fdfind"
+out="$(c154_run "$c154_t/apt")"
+if grepq "$out" 'OK   C154-programs'; then pass "C154 Ubuntu's fdfind counts as fd"; else fail "C154 fdfind -> $out"; fi
+c154_fill rg ffmpeg himmel-secrets
+out="$(c154_run "$c154_t/apt")"
+if grepq "$out" -F 'sudo apt-get install -y ripgrep ffmpeg (see' && grepq "$out" 'WARN C154-himmel-secrets' && grepq "$out" -F 'himmelctl/bin.js install'; then
+    pass "C154 two programs and the command missing -> one install command, and how to get the command"
+else
+    fail "C154 several missing -> $out"
+fi
+rm -rf "$c154_t"
+
 echo "== C78: no shfmt on Linux -> WARN naming the denied verbs, apt-get remedy (RED) =="
 c78_setup
 if PATH="$FAKEBIN:$PATH" bash -c 'command -v "$1"' _ "$c78_absent" >/dev/null 2>&1 || [ "$(PATH="$FAKEBIN:$PATH" uname -s)" != Linux ]; then
