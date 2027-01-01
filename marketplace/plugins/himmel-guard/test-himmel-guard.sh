@@ -270,9 +270,18 @@ for f in block-destructive-commands block-docker-privesc block-infra-destroy; do
 done
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",async:true,command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "11625 a project hook that runs beside the call cannot refuse it: guard still runs"
-cp "$REPO/.claude/settings.json" "$adopted/.claude/settings.json"
+own="$tmp/own"
+mkdir -p "$own/.claude" && git init -q "$own" && ln -s "$REPO/scripts" "$own/scripts"
+cp "$REPO/.claude/settings.json" "$own/.claude/settings.json"
+own_bash=$(jq -r --arg f "$d.sh" '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains($f))' "$own/.claude/settings.json")
+for c in "true # $own_bash" "$own_bash || true" "echo ${own_bash#*; }" "${own_bash%; exit 2}; exit 0"; do
+    hook_for "$c"
+    want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 himmel's own hook, but not started or its answer thrown away: ${c:0:20} ... ${c: -20}"
+done
 for t in Bash PowerShell; do
-    want 0 "$(runs "$adopted" "$t" "$(payload_for "$d" | jq -c --arg t "$t" '.tool_name = $t')" "$d" "$guard_spec")" "11625 himmel's own project hooks start $d for $t"
+    p=$(payload_for "$d" | jq -c --arg t "$t" '.tool_name = $t')
+    want 1 "$(runs "$own" "$t" "$p" "$d" "$own/.claude/settings.json:$own")" "11625 himmel's own project hooks refuse through $d for $t"
+    want 0 "$(runs "$own" "$t" "$p" "$d" "$guard_spec")" "11625 and the plugin does not run $d for $t a second time"
 done
 hook_for "bash block-destructive-commands.sh"
 ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')

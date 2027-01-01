@@ -51,12 +51,14 @@ wired_by_project() {
     text=$(<"$settings")
     case "$text" in *"$1"*|*'\u'*) ;; *) return 1 ;; esac
     tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
-    local dir='"([^"`(]*/)?' name=${1//./[.]} any file launch chain started
+    local dir='"([^"`(]*/)?' name=${1//./[.]} any file launch chain entry started
     any="${dir}[^\"/]*[.]sh\""
     file="($dir$name\"|([A-Za-z0-9_./-]*/)?$name)"
     launch="(command -p sh ${dir}run-node[.]sh\"|node) ${dir}run-hook-with-bash[.]js\"( --chain( --each| --entry-timeout-s=[0-9]+)*( $any)*)? $file( $any)*"
     chain="($launch|if \\[ -f ${dir}run-node[.]sh\" \\]; then $launch; else $launch; fi)"
-    started="\\A\\s*(((command -p )?(ba)?sh )?$file|$chain)\\s*\\z|${dir}phase-entry[.]sh\" PreToolUse [a-z-]+ [0-9]+ '$chain'"
+    entry="\\[ -f ${dir}phase-entry[.]sh\" \\] \\|\\| \\{ echo \"[^\"]*\" >&2; exit 2; \\}; HIMMEL_ENTRY_VERDICT=1 command -p sh -c '[^']*' ${dir}phase-entry[.]sh\""
+    entry="$entry PreToolUse [a-z-]+ [0-9]+ '$chain'; c=[$][?]; case [$]c in 90\\) exit 0 ;; 2\\) ;; \\*\\) echo \"[^\"]*\" >&2 ;; esac; exit 2"
+    started="\\A\\s*(((command -p )?(ba)?sh )?$file|$chain|$entry)\\s*\\z"
     jq -e --arg started "$started" --arg t "$tool" '[.hooks.PreToolUse[]?
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
         | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings | select(test($started))] != []' \
