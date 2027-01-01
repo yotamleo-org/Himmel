@@ -190,8 +190,8 @@ has "status says armed" "ARMED      HIMMEL-Update (cron)" <(printf '%s\n' "$out"
 cat > "$W/switch-locale" <<'SH'
 x=$(LC_ALL=C true)
 SH
-if LC_ALL=xx_NONE bash "$W/switch-locale" 2>&1 | grep 'switch-locale: .*setlocale' >/dev/null; then
-    rc=0; out="$(LC_ALL=xx_NONE bash "$CAD" status --platform cron 2>&1)" || rc=$?
+if env LC_ALL=xx_NONE bash "$W/switch-locale" 2>&1 | grep 'switch-locale: .*setlocale' >/dev/null; then
+    rc=0; out="$(env LC_ALL=xx_NONE bash "$CAD" status --platform cron 2>&1)" || rc=$?
     check "status with an unknown locale exits 0" 0 "$rc"
     check "the status read never switches the locale of bash itself" 0 \
         "$(printf '%s\n' "$out" | grep -c 'himmel-update-cadence.sh: .*setlocale')"
