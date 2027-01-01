@@ -20,8 +20,6 @@
 #       shell-unit-shard starts atd in the container
 #   K6  each containerized job sets LANG and LC_ALL to C.UTF-8 in its job env:
 #       the image sets no locale, so bash would count bytes, not characters
-#   K11 pr.yml starts its shell tests through home-canary.sh with the settings of
-#       ci.yml, so a test that is red on main is red in the pull request
 #
 # Usage: bash scripts/ci/test-ci-container-jobs.sh
 # Exit codes: 0 -- all cases passed; 1 -- at least one failed.
