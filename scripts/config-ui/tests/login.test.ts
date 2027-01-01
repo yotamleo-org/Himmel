@@ -145,7 +145,7 @@ test("the first login set from the setup page keeps that window open", async () 
 });
 
 /** Opens the live view of a made-up run, does `between`, and gives what arrives from then on until a later line or the end. */
-async function liveView(b: ReturnType<typeof boot>, headers: Record<string, string>, between: () => void) {
+async function liveView(b: ReturnType<typeof boot>, headers: Record<string, string>, between: () => unknown) {
   const run = randomUUID(), file = join(b.home, ".claude", "projects", "-made-up", `${run}.jsonl`);
   const say = (content: string) => appendFileSync(file, JSON.stringify({ type: "user", promptId: content, uuid: content, sessionId: run, timestamp: new Date().toISOString(), message: { role: "user", content } }) + "\n");
   mkdirSync(dirname(file), { recursive: true });
@@ -162,7 +162,7 @@ async function liveView(b: ReturnType<typeof boot>, headers: Record<string, stri
     }
   };
   expect(await until("first-line")).toEqual({ ended: false, arrived: true });
-  between();
+  await between();
   say("later-line");
   const got = await until("later-line");
   await reader.cancel();
@@ -174,6 +174,15 @@ test("14318: a new password ends a live view that is open, and without one it go
   for (const headers of [{ cookie: cookieOf(await b.login(USER, b.password)) }, { "x-himmel-token": b.startValue }]) expect(await liveView(b, headers, () => {})).toEqual({ ended: false, arrived: true });
   const cookie = cookieOf(await b.login(USER, b.password));
   expect(await liveView(b, { cookie }, () => writeLogin(b.loginFile, USER, secret(), { env: b.env }))).toEqual({ ended: true, arrived: false });
+});
+
+test("14318: a live view opened with the old sign-in while the new password is being saved ends too", async () => {
+  const b = boot({ noIdle: true }), cookie = cookieOf(await b.login(USER, b.password)), hold = `${b.k.store}.hold`;
+  writeFileSync(hold, "");
+  const code = `import { writeLogin } from ${JSON.stringify(join(import.meta.dir, "../login"))}; writeLogin(process.env.LOGIN_FILE, ${JSON.stringify(USER)}, process.env.NEW_PASSWORD);`;
+  const child = Bun.spawn([process.execPath, "-e", code], { env: { ...b.env, LOGIN_FILE: b.loginFile, NEW_PASSWORD: secret() } });
+  while (!existsSync(`${b.k.store}.held`)) await Bun.sleep(20);
+  expect(await liveView(b, { cookie }, async () => { rmSync(hold); expect(await child.exited).toBe(0); })).toEqual({ ended: true, arrived: false });
 });
 
 test("14318: setting the very first login keeps an open live view", async () => {

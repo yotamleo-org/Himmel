@@ -176,7 +176,7 @@ test("13711: a background task list that is no list marks only its own agent as 
 });
 
 test("13711: a pull request list that is torn or no list marks only its own agent as not known", async () => {
-  expect(await statesOf([builder("torn", { list: "[{" }), builder("nolist", { list: { number: 7020 } }), builder("done", { tasks: [] })])).toEqual({ torn: ["waiting", "unknown"], nolist: ["waiting", "unknown"], done: ["finished", null] });
+  expect(await statesOf([builder("torn", { list: "[{" }), builder("nolist", { list: { number: 7020 } }), builder("empty", { list: "" }), builder("off", { list: false }), builder("done", { tasks: [] })])).toEqual({ torn: ["waiting", "unknown"], nolist: ["waiting", "unknown"], empty: ["waiting", "unknown"], off: ["waiting", "unknown"], done: ["finished", null] });
 });
 
 test("13711: an empty entry in a pull request list is skipped and the others stay", async () => {

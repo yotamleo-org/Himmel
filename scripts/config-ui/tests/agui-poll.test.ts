@@ -101,15 +101,15 @@ test("after a failed poll the next one asks for the body, not a 304 that leaves 
   expect(seen.data).toEqual([{ version: 1 }, { version: 1 }]);
 });
 
-test("13711: a poll that gets no answer ends after a minute as an error, and the next one asks again", async () => {
+test("13711: a poll that gets no answer ends after half a minute as an error, and the next one asks again", async () => {
   const p = page(), real = p.env.fetch, timeout = AbortSignal.timeout, limits: number[] = [], stop = new AbortController();
   AbortSignal.timeout = (ms) => { limits.push(ms); return stop.signal; };
   p.env.fetch = (_url, init) => new Promise((_, no) => init.signal?.addEventListener("abort", () => no(init.signal!.reason)));
   try {
     const { seen } = watch(p);
     await p.settle();
-    await p.advance(30_000);
-    expect([limits, seen.errors]).toEqual([[60_000], []]);
+    await p.advance(29_000);
+    expect([limits, seen.errors]).toEqual([[30_000], []]);
     stop.abort(new Error("no answer"));
     await p.settle();
     expect(seen.errors).toEqual(["no answer"]);

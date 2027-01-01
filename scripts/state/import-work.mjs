@@ -281,7 +281,7 @@ export function main(dir, repo, cache) {
     const stale = have.filter((r) => r.actor === ACTOR && (unread.includes(r.body.src) || (want.damaged && r.body.src?.startsWith('list:audit:'))) && !r.body.failed)
       .map((cur) => ({ cur, kind: 'row.set', state: cur.state, data: { ...cur.body, failed: since } }));
     const list = [...changes(have, want).filter((c) => !isCount(c.data)), ...stale], refused = apply(R, db, list, L.leakCheck, order?.event_id);
-    const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state)).map((c) => c.data.src)), held = (prefix) => refused.filter((s) => absent.has(s) && s.startsWith(prefix)).length;
+    const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state)).map((c) => c.data.src)), held = (prefix) => refused.filter((s) => s.startsWith(prefix) && (prefix === 'need:' || absent.has(s))).length;
     const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held(COUNTED[r.src])) } })), read: [] });
     refused.push(...apply(R, db, counts));
     list.push(...counts);

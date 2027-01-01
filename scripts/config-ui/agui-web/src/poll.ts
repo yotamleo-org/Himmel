@@ -1,5 +1,5 @@
 export const HEARTBEAT_URL = "/api/mode";
-const FAST_MS = 5_000, SLOW_MS = 30_000, HIDDEN_MS = 60_000, IDLE_AFTER_MS = 5 * 60_000, READ_LIMIT_MS = 60_000;
+const FAST_MS = 5_000, SLOW_MS = 30_000, HIDDEN_MS = 60_000, IDLE_AFTER_MS = 5 * 60_000, READ_LIMIT_MS = 30_000;
 
 export type PollEnv = {
   fetch: (url: string, init: RequestInit) => Promise<Response>;

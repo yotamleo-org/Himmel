@@ -263,7 +263,7 @@ the T3 sessions and the worker records say which step an open ticket is in, and 
 merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
 it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
 that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
-Fleet give up on a read after a minute without an answer, say so and ask again.
+Fleet give up on a read after 30 seconds without an answer, say so with the time of the last answer, and ask again.
 
 Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
 going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
@@ -277,8 +277,8 @@ there is nothing. The rows come from the files that the state feed copies ([cade
 cannot read one of these files, or `work-import.json` that names them, the rows stay as they were and are marked with the
 time of the first failed read. The page then says which of them could not be read (the list of open work, your own
 list, the order of work or an audit), and gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark.
-A point of your own list that holds something like a password or a key is left out; the page then says how many points are
-missing, never their text, and does not say that nothing waits for you. Without work
+A point of your own list that holds something like a password or a key is left out; a point that gets one later
+keeps its old text. The page then says how many points that concerns, never their text, and does not say that nothing waits for you. Without work
 rows the page opens on Breakdown.
 
 Where the state database keeps branch rows, **Breakdown** lists under the pull requests every branch that waits: what it

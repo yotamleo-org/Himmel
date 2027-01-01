@@ -40,7 +40,7 @@ const ago = (ms: number) => {
 const mins = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
 const since = (at: number | null, now: number) => (at === null ? "?" : mins(Math.max(0, Math.floor((now - at) / 60000))));
 
-export type FleetState = { fleet: Fleet | null; error: string | null; asOf?: number };
+export type FleetState = { fleet: Fleet | null; error: string | null; asOf?: number; heard?: number };
 
 export function useFleet(token: string | null): FleetState {
   const [st, setSt] = useState<FleetState>({ fleet: null, error: null });
@@ -48,8 +48,8 @@ export function useFleet(token: string | null): FleetState {
     if (!token) return;
     return startPoll<Fleet>({
       url: FLEET_URL, token,
-      onData: (f, asOf) => setSt({ fleet: f, error: null, asOf }),
-      onFresh: (asOf) => setSt((v) => ({ ...v, error: null, asOf })),
+      onData: (f, asOf) => setSt({ fleet: f, error: null, asOf, heard: Date.now() }),
+      onFresh: (asOf) => setSt((v) => ({ ...v, error: null, asOf, heard: Date.now() })),
       onError: (error) => setSt((v) => ({ ...v, error })),
       describe: (status) => status === 401 ? STALE_LINK : `the server answered ${status}`,
     });
@@ -92,7 +92,7 @@ function Section({ id, title, count, initial, force = false, className, children
 }
 
 export function FleetPage({ token, state, console: selected = null }: { token: string; state: FleetState; console?: string | null }) {
-  const { fleet, error, asOf } = state;
+  const { fleet, error, asOf, heard } = state;
   const readAt = asOf ?? fleet?.generatedAt ?? 0;
   const [now, setNow] = useState(Date.now());
   const [filters] = useFilters();
@@ -151,7 +151,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
       </header>
       <main className="fleet" aria-label="Fleet">
         {error && (fleet
-          ? <p className="run-error fleet-stale" role="alert">The fleet view stopped: {error}. Showing the snapshot from {ago(now - readAt)}.</p>
+          ? <p className="run-error fleet-stale" role="alert">The fleet view stopped: {error}. Showing the snapshot from {ago(now - readAt)}.{heard ? ` The last answer came ${ago(now - heard)}.` : ""}</p>
           : <p className="run-error" role="alert">The fleet view stopped: {error}.</p>)}
         {unavailable && <p className="run-error" role="alert">The process census failed: this list is not the fleet.</p>}
         {fleet?.census === "degraded" && <p className="quiet">Some sessions could not be read; the list may be incomplete.</p>}

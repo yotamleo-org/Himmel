@@ -32,7 +32,7 @@ export function newAsks(asks, storage, now = Date.now()) {
 
 const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "failed" } });
 
-const AGAIN_MS = 2_000, TRIES = 20;
+const AGAIN_MS = 2_000, TRIES = 20, READ_LIMIT_MS = 30_000;
 
 const validNeeds = (v) => !!v && [v.asks, v.notReady, v.notes].every(Array.isArray) && typeof v.owed?.state === "string";
 
@@ -41,7 +41,7 @@ export async function loadNeeds(token, onPartial) {
   for (let i = 0; ; i++) {
     let got;
     try {
-      const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+      const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) });
       if (!r.ok) break;
       got = await r.json();
     } catch (_) { break; }

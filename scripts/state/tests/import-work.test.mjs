@@ -821,6 +821,9 @@ test("a point of the operator's list with a secret is counted, the others are wr
   s.put('needs.md', points('Use the new one.'));
   assert.equal(s.run().status, 0);
   assert.deepEqual([open(), lost()], [['Swap the account', 'Try it once'], { ledger: '0', needs: '0' }]);
+  s.put('needs.md', points(`Now use ${token}`));
+  assert.equal(s.run().status, 1);
+  assert.deepEqual([open(), lost()], [['Swap the account', 'Try it once'], { ledger: '0', needs: '1' }]);
 });
 
 test('a point keeps its commands and its line breaks', () => {

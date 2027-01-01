@@ -552,7 +552,7 @@ function t3TreeOf({ rows, waits }: StoreRead, env: Record<string, string | undef
     const nodes = rows.map((r): T3Node => {
       let prs: T3Node["prs"] = [], links: any[] = [];
       try {
-        const list = r.prs ? JSON.parse(r.prs) : [];
+        const list = r.prs == null ? [] : JSON.parse(String(r.prs));
         if (!Array.isArray(list)) waits.unread.add(r.id);
         links = Array.isArray(list) ? list : [];
         prs = Array.isArray(list) ? list.flatMap((p: any) => Number.isSafeInteger(p?.number) ? [{ number: p.number as number, url: typeof p.url === "string" && p.url.startsWith("https://") ? p.url : null, open: p.snapshot?.state === "open" }] : []) : [];

@@ -287,7 +287,7 @@ test("the Status page feeds the bar all four fields, and says so when a read is 
   });
 });
 
-test("13711: a read that gets no answer ends after a minute, the page says so, and the next read asks again", async () => {
+test("13711: a read that gets no answer ends after half a minute, the page says so, and the next read asks again", async () => {
   await onPage("#/status?view=breakdown&v=v0.9.1", async () => Response.json(fixture.model), async (host) => {
     const world = globalThis as unknown as { fetch: (url: string, init?: RequestInit) => Promise<Response> }, through = world.fetch;
     const timeout = AbortSignal.timeout, limits: number[] = [], stop = new AbortController();
@@ -297,10 +297,10 @@ test("13711: a read that gets no answer ends after a minute, the page says so, a
       AbortSignal.timeout = (ms) => { limits.push(ms); return stop.signal; };
       world.fetch = (_, init) => new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal!.reason)));
       const hung = status.load();
-      expect(limits).toEqual([60_000]);
+      expect(limits).toEqual([30_000]);
       stop.abort(new Error("no answer"));
       await hung;
-      expect(host.textContent).toContain("The server does not answer. This is the last good read.");
+      expect(host.textContent).toContain("The server does not answer. This is the last good read. The last answer came less than a minute ago.");
       world.fetch = through;
       await status.load();
       expect(host.textContent).not.toContain("The server does not answer.");
@@ -461,8 +461,8 @@ test("a list that could not be read gives no all-clear", () => {
 
 test("13885: a point of your own list that was left out is named, and the page does not say that nothing waits", () => {
   const said = (needsLost: number, asks: object[] = [], owed = {}) => nowWords({ ...withWork({ needsLost }, asks), owed: { state: "ok", outsideMissing: true, ...owed } }, NOW).you;
-  expect(said(1)).toBe("1 point of your own list could not be taken in and is not on this page.");
-  expect(said(2, [{ id: "a", text: "Swap the account", now: true }])).toBe("1 thing waits for you now. First: Swap the account. 2 points of your own list could not be taken in and are not on this page.");
+  expect(said(1)).toBe("1 point of your own list could not be taken in, so it is missing here or still shows its old text.");
+  expect(said(2, [{ id: "a", text: "Swap the account", now: true }])).toBe("1 thing waits for you now. First: Swap the account. 2 points of your own list could not be taken in, so they are missing here or still show their old text.");
   expect(said(1, [], { state: "failed" })).toBe("This list could not be read.");
 });
 
