@@ -965,11 +965,18 @@ sync_whole() {
     record_checkout "$id" full || return 1
     log "synced $n changed, 0 removed to $id"
 }
+seed_checkout() {
+    local url
+    [ "$BASE" != none ] && url="$(public_url "$2")" && may_send || return 1
+    boat_cli exec "$1" --timeout 120 -- sh -c 'rm -rf "$1" && git init -q "$1" && cd "$1" &&
+        GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --depth=1 "$2" "$3" && git checkout -q --detach FETCH_HEAD' sh "$DEST" "$url" "$BASE" \
+        </dev/null >/dev/null 2>&1 && log "fetched the base commit on $1"
+}
 sync_tree() {
     local id="$1" wt="$2" prev="$3" rc
     list_worktree "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
     keep_list "$id" "$SCRATCH/sync.$id.paths" || return 2
-    if [ -n "$prev" ]; then
+    if [ -n "$prev" ] || seed_checkout "$id" "$wt"; then
         sync_difference "$id" "$wt"
         rc=$?
         case "$rc" in 0 | 2) return "$rc" ;; esac

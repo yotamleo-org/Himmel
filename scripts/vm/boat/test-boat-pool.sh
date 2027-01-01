@@ -1458,6 +1458,28 @@ SH
         done
     done
 
+    two_trees "seed-$1"
+    local seeded
+    git -C "$WT" add -- link "sub dir" ./-dash ümlaut.txt && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm more
+    git -C "$WT" remote add origin https://github.com/acme/widgets.git
+    git -C "$WT" update-ref refs/remotes/origin/main HEAD
+    printf '[url "%s"]\n\tinsteadOf = https://github.com/acme/widgets.git\n' "$WT" >"$CASE/home/.gitconfig"
+    echo changed >"$WT/a.txt"
+    rm "$WT/b.txt"
+    run -- sh -c 'cat a.txt && test ! -e b.txt && test ! -e .npmrc'
+    check "a fresh sandbox: the run sees the worktree, without removed and secret files" printed changed
+    check "a fresh sandbox takes the base from the public repository" said "fetched the base commit"
+    check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
+    check "a fresh sandbox: no full copy" not_said "copying the whole checkout"
+    seeded="$(tree_of bx_fake1)"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
+    printf '[url "%s"]\n\tinsteadOf = https://github.com/acme/widgets.git\n' "$CASE/nowhere" >"$CASE/home/.gitconfig"
+    : >"$F/pushed.log"
+    run -- cat a.txt
+    check "no public repository: the run passes on a full copy" printed changed
+    check "no public repository: the unchanged files are sent too" pushed .gitignore
+    check "a seeded checkout equals a full copy" test "$seeded" = "$(tree_of bx_fake1)"
+
     two_trees "unlike-$1"
     run -- true
     wrap_boat <<SH
