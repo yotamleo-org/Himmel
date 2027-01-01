@@ -107,7 +107,8 @@ mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"
     printf 'complete 0\n' >"$WORK/tree/fast.txt" && printf 'ok   one command\nOK documented commands: 1 rows, every row passes the chain\n' >"$WORK/tree/commands.txt" || return 1
     printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse -q --verify HEAD^2 >/dev/null && [ "$2" = HEAD^1 ] || exit 2' \
         '! git diff "$2" HEAD | grep "^+.*made-up fault" || { echo "FAIL one (exit 1):"; exit 1; }' \
-        '[ ! -f says-nothing.txt ] || exit 0' 'echo "PASS one"' '! git cat-file -e HEAD^1:clash.txt 2>/dev/null || echo "on the newer main"' >"$WORK/tree/scripts/ci/lint-changed.sh" || return 1
+        '[ ! -f hangs.txt ] || sleep 300' '[ ! -f says-nothing.txt ] || exit 0' 'echo "PASS one"' '! git cat-file -e HEAD^1:clash.txt 2>/dev/null || echo "on the newer main"' >"$WORK/tree/scripts/ci/lint-changed.sh" &&
+        printf '  - repo: https://github.com/shellcheck-py/shellcheck-py\n    rev: v1.2.3.4\n' >"$WORK/tree/.pre-commit-config.yaml" || return 1
     (
         cd "$WORK/tree" && mkdir templates marketplace packaging && touch templates/kept marketplace/kept packaging/kept && printf '*.log\n' >.gitignore && echo helper >helper.txt && echo kept >kept.log && ln -s helper.txt link.txt &&
             printf '#!/bin/sh\n' >run-me && chmod +x run-me && chmod +x "$T"/*.sh &&
@@ -132,6 +133,7 @@ stand_in() {
             printf '    ! grep -q unreachable go.mod\n    exit\nfi\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)"; } >"$2" ;;
         uv) printf '#!/bin/sh\necho uv %s\n' "$(listed UV_VERSION)" >"$2" ;;
         claude) printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$(listed CLAUDE_VERSION)" >"$2" ;;
+        shellcheck) printf '#!/bin/sh\necho stand-in-shellcheck\necho version: 1.2.3\n' >"$2" ;;
         *) printf '#!/bin/sh\necho stand-in-%s\n' "$1" >"$2" ;;
     esac && chmod +x "$2"
 }
@@ -1813,6 +1815,18 @@ case_lint_job() {
     ask google --main "$newer"
     check "lint-job: a finding is red" says lint red 1
     check "lint-job: the finding is here" grep -q '^+a made-up fault' "$OUT/logs/changed-lines.log"
+    write .pre-commit-config.yaml "$(sed 's/1.2.3.4/1.3.0.1/' "$WORK/tree/.pre-commit-config.yaml")"
+    ask google --main "$newer"
+    check "lint-job: another ShellCheck than the pinned one is no result" says lint red 2
+    check "lint-job: the pin is named" grep -qxF 'the machine has another ShellCheck than the pinned 1.3.0.1' "$OUT/logs/changed-lines.log"
+    write .pre-commit-config.yaml "$(cat "$WORK/tree/.pre-commit-config.yaml")"
+    rm "$WT/fault.txt"
+    write hangs.txt ''
+    jobs_are lint ok
+    ask google --main "$newer"
+    check "lint-job: a lint that hangs is stopped after a minute" says lint red 124
+    check "lint-job: the test after it still runs" says ok pass 0
+    jobs_are lint
     write clash.txt other
     ask google --main "$newer"
     check "lint-job: a clash with main is no finding" says lint red 2

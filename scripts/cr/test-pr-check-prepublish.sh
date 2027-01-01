@@ -45,6 +45,7 @@ while IFS=$'\t' read -r kind name; do
         case "$work" in
             lint) printf 'PASS one\nFAIL two (exit 1):\n    foo.sh:2: a finding\nPASS three\nFAIL four (exit 2):\n    another\n' ;;
             lintbroke) printf 'PASS one\nFAIL two (exit 2):\n    cannot evaluate\n' ;;
+            lintslow) code=124 ;;
             lintclash) code=2; echo 'the change cannot be merged with main at 0123' ;;
             *) code=0; echo 'PASS one' ;;
         esac > "$out/logs/$name.log"
@@ -100,7 +101,7 @@ mkdir -p .git/cr-pending/fix && echo owed > .git/cr-pending/fix/count
 make secret "key=$key"
 make private "cat /home/$(printf 'somebody')/notes.md"
 make lint 'cd nowhere'
-for w in lintbroke lintclash lintcut; do make "$w"; done
+for w in lintbroke lintclash lintcut lintslow; do make "$w"; done
 for w in notests busynotests; do
     git clone -q "$t/origin.git" "$t/$w" && cd "$t/$w" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
 done
@@ -118,7 +119,7 @@ mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintbroke lintclash lintcut notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine"
+runs="long clean secret private lint lintbroke lintclash lintcut lintslow notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -131,7 +132,7 @@ ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
 ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a private folder name is refused" private
 ended lint 1 && told lint 'FAIL lint: GitHub will refuse' && told lint 'foo.sh:2: a finding' && ! told lint 'PASS one' && ! told lint 'PASS three' && ! told lint ALLOWED; say $? "a red lint is refused and its finding shown" lint
-for w in lintbroke lintclash lintcut; do
+for w in lintbroke lintclash lintcut lintslow; do
     ended "$w" 0 && told "$w" 'NOTE lint: NOT RUN' && told "$w" 'UPLOAD ALLOWED, LINT NOT RUN:' && told "$w" '1 green on a rented machine' && ! told "$w" GREEN; say $? "a lint without an answer is named in the last line ($w)" "$w"
 done
 told lintclash 'the change cannot be merged with main at 0123'; say $? "the reason is shown" lintclash

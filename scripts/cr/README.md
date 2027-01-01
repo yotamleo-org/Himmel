@@ -45,7 +45,7 @@ It names everything that is red in one go:
 
 Only when these are green it asks for a rented machine. There it runs the lints of the
 changed lines (`scripts/ci/lint-changed.sh`, ShellCheck among them) on a merge of the change
-with main, as GitHub's `lint` job does, and the tests of the touched piece. Neither runs on
+with main, as GitHub's `lint` job does, for a minute at most, and the tests of the touched piece. Neither runs on
 your computer. A red lint makes the check red and shows the finding.
 `scripts/ci/pick-tests.sh` chooses the tests. Without a free machine within a minute, and for a
 suite that takes longer than 90 seconds, it says so and leaves the tests to GitHub, where
