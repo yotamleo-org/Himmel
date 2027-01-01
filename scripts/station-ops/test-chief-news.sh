@@ -35,7 +35,7 @@ chmod +x "$T/bin/gh" "$T/bin/send"
 export GH_DIR="$T/gh" PATH="$T/bin:$PATH" STATION_CHECK_SEND="$T/bin/send"
 
 chief() { printf '{"chiefs":{"a":{"state":"%s","mode":"t3","primary":true,"nwo":"o/r","threadId":"chief-1"}}}\n' "$1" > "$S/cp/chief-target.json"; }
-A=1111111111111111111111111111111111111111 B=2222222222222222222222222222222222222222
+A=1111111111111111111111111111111111111111 B=2222222222222222222222222222222222222222 C=3333333333333333333333333333333333333333
 pr() {
     jq -cn --argjson n "$1" --arg h "$2" --argjson d "$3" --arg m "$4" --arg c "$5" --arg t "$6" --arg l "${7:-SUCCESS}" '
         def run($n; $r; $at): {__typename: "CheckRun", name: $n, startedAt: $at} + (if $r == "" then {status: "IN_PROGRESS", conclusion: ""} else {status: "COMPLETED", conclusion: $r} end);
@@ -73,7 +73,7 @@ has "a new alarm wakes" "$sent" "alarm: 2027-01-01T10:00:01Z scan new finding"
 is "a known one does not" "$(grep -c 'feed failed' "$T/gh/sent")" 0
 quiet "no alarm twice"
 
-open "$(pr 10 $A false MERGEABLE "$NOW" "")"; quiet "checks that run are no news"
+open "$(pr 10 $A false MERGEABLE "$NOW" "")"; quiet "checks that run are no news"; quiet "also in the second look"
 open "$(pr 10 $A false MERGEABLE "$NOW" SUCCESS)"; quiet "one look at ended checks is not enough"
 round; has "two looks: green, a newer run counts" "$sent" "#10 $A checks green"
 quiet "green is told once"
@@ -81,6 +81,9 @@ open "$(pr 10 $B false CONFLICTING "$NOW" FAILURE)"; round
 has "a clash with main is told at once" "$sent" "#10 $B clashes with main"
 round; has "a new version is looked at afresh" "$sent" "#10 $B checks RED tests"
 is "the clash is told once per version" "$(grep -c clashes "$T/gh/sent")" 0
+open "$(pr 10 $C false CONFLICTING "$NOW" FAILURE)"; round
+has "the next version clashes too: told again" "$sent" "#10 $C clashes with main"
+round; has "the next version is red too: told again" "$sent" "#10 $C checks RED tests"
 open; echo '{"state":"MERGED"}' > "$T/gh/view.10"; round
 has "a merged one is told" "$sent" "#10 merged"
 quiet "and once"
@@ -90,7 +93,7 @@ quiet "a draft's checks and clash are no news"; quiet "also in the second look"
 edit '.drafts = "2026-12-31"'; round; edit '.waiting[].at -= 301'; round
 has "old drafts are listed once a day" "$sent" "drafts that go on or go: #11 ("
 is "a young draft is not" "$(grep -c '#12' "$T/gh/sent")" 0
-quiet "not twice on one day"
+round; edit '.waiting[].at -= 301'; quiet "not twice on one day"
 
 printf 'stop\t-\t-\tnobody is there\n' >> "$S/chief-inbox.tsv"; chief retired
 quiet "without a registered chief nothing is sent"
