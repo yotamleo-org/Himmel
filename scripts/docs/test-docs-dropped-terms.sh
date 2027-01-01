@@ -217,7 +217,6 @@ docs/internals/lane-calibration.md	  this repo pins ox-alpha by name, which is d
 docs/internals/lane-calibration.md	| `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
 docs/setup/footprint.md	| The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
 docs/setup/install.md	> **Windows is not supported**. himmel runs on Linux and macOS.
-docs/setup/install.md	      { "matcher": "Bash|PowerShell|Read|Grep",
 docs/setup/new-machine.md	| **Not supported** | Windows, WSL included | Dropped. |
 docs/setup/new-machine.md	in `~/.config/claude-glm/phi-roots` (the harness-wide PHI config directory; the
 docs/setup/new-machine.md	name outlived the GLM lane).
