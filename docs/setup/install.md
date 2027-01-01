@@ -31,7 +31,7 @@ Install Himmel (https://github.com/yotamleo-org/Himmel) on this computer, in the
 Rules for the whole job:
 - Ask me one question at a time and wait for my answer.
 - Install only for the projects I name, never with --scope user. Do not edit my agent's settings in my home folder yourself.
-- The installer also puts a few things in my home folder: its own state, its plugin, a command in ~/.local/bin, Bun and the local search. Claude Code, if I have it, then keeps session history for 180 days. That is expected: tell me, and do not stop for it.
+- The installer also puts a few things in my home folder: its own state, a command in ~/.local/bin, Bun and the local search. With Claude Code also its plugin, and session history is then kept for 180 days; without Claude Code it warns that it skips the plugin. That is expected: tell me, and do not stop for it.
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
@@ -39,7 +39,7 @@ Rules for the whole job:
 
 1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json, ~/.claude/CLAUDE.md and ~/.codex/config.toml.
 Found nothing: go on. Found something: show me what, and ask whether to keep it or to take it out. Keep it: stop here and help me with docs/setup/updating.md of that folder instead.
-Take it out: an old uninstaller can stop halfway, so rename ~/himmel to ~/himmel-old, do step 4 now, and run the new uninstaller in each project that has Himmel, the preview first:
+Take it out: an old uninstaller can stop halfway, so rename ~/himmel to ~/himmel-old if that folder is there, do step 4 now, and run the new uninstaller in each project that has Himmel, the preview first:
     node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
     node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and delete nothing yourself.
@@ -60,7 +60,7 @@ If git has no user.name or user.email yet, ask me for both and set them.
 4. Download Himmel, once, outside my projects:
     git clone https://github.com/yotamleo-org/Himmel ~/himmel
 
-5. Then one project after the other. It must have no uncommitted changes; if it has some, ask me.
+5. Then one project after the other. It must be on its main branch and have no uncommitted changes; if not, ask me.
     cd <your-project>
 Preview, and tell me in two sentences what it will change:
     node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
@@ -78,7 +78,7 @@ No remote: finish with the next two lines. With a remote: push the branch and op
 
 6. Check each project and show me every line that is red:
     node ~/himmel/scripts/himmelctl/bin.js status
-Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a file there. It must refuse and name a worktree. With any other agent, Himmel checks my commits in this project, not yet each step of the agent: I ask it to commit something on the main branch, and git must refuse.
+Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a file there. It must refuse and name a worktree. With any other agent, Himmel checks my commits in this project, not yet each step of the agent: I ask it to commit something on main or master, and git must refuse. A project with its own .pre-commit-config.yaml checks only what that file lists: then tell me that, and that this page names the Himmel hooks to add.
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
