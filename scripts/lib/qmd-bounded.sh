@@ -236,7 +236,7 @@ EOF
 }
 
 _qmd_shrunk_note() {
-  local a take="" wanted=" " index="" file suffix=""
+  local a take="" wanted=" " index="" file cmd="bash scripts/luna/qmd-reindex.sh --accept-sizes"
   for a in "$@"; do
     case "$take" in
       index) index="$a"; take=""; continue ;;
@@ -253,14 +253,13 @@ _qmd_shrunk_note() {
   done
   file="${INDEX_PATH:-${XDG_CACHE_HOME:-${HOME:-}/.cache}/qmd/index.sqlite}"
   case "$index" in
-    '') ;;
-    */*.sqlite) file="$index" ;;
-    *) file="${XDG_CACHE_HOME:-${HOME:-}/.cache}/qmd/$index.sqlite" ;;
+    '') ! _qmd_local_cfg >/dev/null || return 0 ;;
+    */*.sqlite) file="$index"; cmd="INDEX_PATH='$index' $cmd" ;;
+    *) file="${XDG_CACHE_HOME:-${HOME:-}/.cache}/qmd/$index.sqlite"; cmd="$cmd --index $index" ;;
   esac
-  if [ -n "$index" ]; then suffix="${index##*/}"; suffix=" --index ${suffix%.sqlite}"; fi
   file="${file%.sqlite}.shrunk"
   [ -s "$file" ] || return 0
-  awk -F'\t' -v wanted="$wanted" -v cmd="bash scripts/luna/qmd-reindex.sh --accept-sizes$suffix" '
+  awk -F'\t' -v wanted="$wanted" -v cmd="$cmd" '
     wanted == " " || index(wanted, " " $1 " ") {
       out = out sep "\"" $1 "\" had " $2 " documents and has " $3 " now"
       sep = ", "

@@ -170,7 +170,9 @@ case "${1:-}" in
         if [ -e "$STATE/fail-status" ]; then exit 1; fi
         files=5
         if [ -e "$STATE/files" ]; then files=$(cat "$STATE/files"); fi
-        printf 'Documents\n  Total:    %s files indexed\n\nCollections\n  notes (qmd://notes/)\n    Pattern:  **/*.md\n    Files:    %s (updated 1h ago)\n' "$files" "$files"
+        printf 'Documents\n  Total:    %s files indexed\n\n' "$files"
+        if [ "$files" = none ]; then exit 0; fi
+        printf 'Collections\n  notes (qmd://notes/)\n    Pattern:  **/*.md\n    Files:    %s (updated 1h ago)\n' "$files"
         ;;
     *)
         echo "qmd-fake: unsupported argv: $*" >&2
@@ -1339,6 +1341,13 @@ sized 700
 sized 100
 sized 650
 assert_rc "documents that are back end the report" "0:0" "$rc:$(wc -c <"$SHRUNK" 2>/dev/null | tr -d ' ')"
+sized none
+assert_contains "a collection that is gone is reported" '"notes" had 650 documents and has 0 now' "$out"
+sized none
+assert_contains "it is still reported by the next run" '"notes" had 650 documents and has 0 now' "$out"
+sized none --accept-sizes
+sized none
+assert_not_contains "a collection let go on purpose is silent" "documents and has" "$out"
 reset_state; : >"$STATE/fail-status"
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --accept-sizes 2>&1) || rc=$?
 assert_rc "unreadable counts are never accepted" 6 "$rc"

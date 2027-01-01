@@ -256,6 +256,11 @@ printf 'luna\t1195\t4\n' >"$TMP/t8idx/index.shrunk"
 t8_note() { INDEX_PATH="$TMP/t8idx/index.sqlite" QMD_VOCAB_EXPAND=0 t8 search "$@" 2>&1 >/dev/null | grep -c '"luna" had 1195 documents and has 4 now.*--accept-sizes$'; }
 assert_eq "T8g a shrunken collection is named when it or everything is searched, and only then" "1 1 1 0" \
     "$(t8_note -c luna x) $(t8_note --collection=luna x) $(t8_note x) $(t8_note -c himmel x)"
+assert_eq "T8h an index named by its path gets a command for that index" "1" \
+    "$(QMD_VOCAB_EXPAND=0 t8 search --index "$TMP/t8idx/index.sqlite" x 2>&1 >/dev/null | grep -cF "INDEX_PATH='$TMP/t8idx/index.sqlite' bash scripts/luna/qmd-reindex.sh --accept-sizes")"
+mkdir -p "$TMP/t8local/.qmd"
+: >"$TMP/t8local/.qmd/index.yml"
+assert_eq "T8i a folder with its own index hears nothing about the shared one" "0" "$(cd "$TMP/t8local" && t8_note x)"
 
 mkdir -p "$TMP/t10bin"
 printf '%s\n' '#!/bin/sh' \

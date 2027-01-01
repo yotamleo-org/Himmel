@@ -404,6 +404,7 @@ record_sizes() {
     [ -e "$base.sizes" ] || : >"$base.sizes" || return 1
     rows=$(awk -v accept="$accept" '
         part == "old" { if (split($0, f, "\t") == 2) good[f[1]] = f[2]; next }
+        /^Documents/ { documents = 1 }
         /^[^[:space:]]/ { listed = ($0 ~ /^Collections/); next }
         listed && $2 ~ /^\(qmd:/ { name = $1; next }
         listed && name != "" && $1 == "Files:" && $2 ~ /^[0-9]+$/ {
@@ -412,12 +413,19 @@ record_sizes() {
             if (accept == 0 && was >= 20 && now * 2 < was) print "shrunk\t" name "\t" was "\t" now
             else was = now
             print "size\t" name "\t" was
+            delete good[name]
             name = ""
             seen = 1
         }
-        END { exit !seen }' part=old "$base.sizes" part=new - <<<"$status") || return 1
-    awk -F'\t' '$1 == "shrunk" { print $2 "\t" $3 "\t" $4 }' <<<"$rows" | atomic_write "$base.shrunk" || return 1
+        END {
+            for (name in good) if (accept == 0 && good[name] >= 20) {
+                print "shrunk\t" name "\t" good[name] "\t0"
+                print "size\t" name "\t" good[name]
+            }
+            exit !(seen || documents)
+        }' part=old "$base.sizes" part=new - <<<"$status") || return 1
     awk -F'\t' '$1 == "size" { print $2 "\t" $3 }' <<<"$rows" | atomic_write "$base.sizes" || return 1
+    awk -F'\t' '$1 == "shrunk" { print $2 "\t" $3 "\t" $4 }' <<<"$rows" | atomic_write "$base.shrunk" || return 1
     awk -F'\t' -v cmd="bash scripts/luna/qmd-reindex.sh --accept-sizes$IDX_DESC" '$1 == "shrunk" {
         printf "WARN qmd-reindex: the search collection \"%s\" had %d documents and has %d now. If that is intended: %s\n", $2, $3, $4, cmd
     }' <<<"$rows" >&2
