@@ -95,13 +95,6 @@ for wt_form in "$WT" "$(cd "$WT" 2>/dev/null && pwd -P)"; do
     [ -n "$wt_form" ] || continue
     case "$doc_after" in *"$wt_form"*) wt_seen=1 ;; esac
 done
-if command -v cygpath >/dev/null 2>&1; then
-    for wt_flag in -m -ml; do
-        wt_form="$(cygpath "$wt_flag" "$WT" 2>/dev/null)"
-        [ -n "$wt_form" ] || continue
-        case "$doc_after" in *"$wt_form"*) wt_seen=1 ;; esac
-    done
-fi
 if [ "$wt_seen" -eq 1 ]; then ok "worktree path appears in the brief"; else ko "worktree path missing from the brief"; fi
 base_sha=$(git -C "$REPO" merge-base feat/acme-2369-fixture origin/main)
 head_sha=$(git -C "$REPO" rev-parse feat/acme-2369-fixture)

@@ -14,17 +14,17 @@ mk() {
     "hooks": {
       "PreToolUse": [
         {"matcher":"Bash","hooks":[
-          {"type":"command","command":"bash C:/h/scripts/hooks/auto-approve-safe-bash.sh"},
+          {"type":"command","command":"bash /srv/h/scripts/hooks/auto-approve-safe-bash.sh"},
           {"type":"command","command":"bash /opt/rtk-hook-guard.sh"}
         ]},
-        {"matcher":"Edit|Write|MultiEdit|NotebookEdit","hooks":[{"type":"command","command":"bash C:/h/scripts/hooks/block-edit-on-main.sh"}]},
-        {"matcher":"Bash|PowerShell|Read|Grep","hooks":[{"type":"command","command":"bash C:/h/scripts/hooks/block-read-secrets.sh"}]},
-        {"matcher":"*","hooks":[{"type":"command","command":"bash C:/h/scripts/hooks/auto-arm-on-cap.sh"}]}
+        {"matcher":"Edit|Write|MultiEdit|NotebookEdit","hooks":[{"type":"command","command":"bash /srv/h/scripts/hooks/block-edit-on-main.sh"}]},
+        {"matcher":"Bash|PowerShell|Read|Grep","hooks":[{"type":"command","command":"bash /srv/h/scripts/hooks/block-read-secrets.sh"}]},
+        {"matcher":"*","hooks":[{"type":"command","command":"bash /srv/h/scripts/hooks/auto-arm-on-cap.sh"}]}
       ],
       "SessionStart": [
         {"hooks":[
-          {"type":"command","command":"bash C:/h/scripts/hooks/check-update-available.sh"},
-          {"type":"command","command":"bash C:/h/scripts/hooks/inject-initiative.sh"}
+          {"type":"command","command":"bash /srv/h/scripts/hooks/check-update-available.sh"},
+          {"type":"command","command":"bash /srv/h/scripts/hooks/inject-initiative.sh"}
         ]}
       ]
     }
@@ -44,7 +44,7 @@ check "SC12 sibling survives"       "$(jq -r '[.hooks.SessionStart[].hooks[].com
 check "SessionStart stanza kept"    "$(jq '.hooks.SessionStart | length' "$s1")" "1"
 
 s3="$td/s3.json"
-printf '%s' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"bash C:/h/scripts/hooks/inject-initiative.sh"}]}]}}' > "$s3"
+printf '%s' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"bash /srv/h/scripts/hooks/inject-initiative.sh"}]}]}}' > "$s3"
 bash "$unwire" "$s3" >/dev/null
 check "empty SessionStart stanza pruned" "$(jq '.hooks.SessionStart | length' "$s3")" "0"
 
@@ -75,12 +75,12 @@ s9="$td/s9.json"
 printf '%s' '{
   "hooks": {
     "PreToolUse": [
-      {"matcher":"Bash","hooks":[{"type":"command","command":"if [ -f \"C:/h/scripts/hooks/auto-approve-safe-bash.sh\" ]; then bash \"C:/h/scripts/hooks/auto-approve-safe-bash.sh\"; else echo \"himmel: hook script missing (C:/h/scripts/hooks/auto-approve-safe-bash.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi"}]},
-      {"matcher":"Edit|Write|MultiEdit|NotebookEdit","hooks":[{"type":"command","command":"if [ -f \"C:/h/scripts/hooks/block-edit-on-main.sh\" ]; then bash \"C:/h/scripts/hooks/block-edit-on-main.sh\"; else echo \"himmel: hook script missing (C:/h/scripts/hooks/block-edit-on-main.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi"}]},
-      {"matcher":"Bash|PowerShell|Read|Grep","hooks":[{"type":"command","command":"if [ -f \"C:/h/scripts/hooks/block-read-secrets.sh\" ]; then bash \"C:/h/scripts/hooks/block-read-secrets.sh\"; else echo \"himmel: hook script missing (C:/h/scripts/hooks/block-read-secrets.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi"}]}
+      {"matcher":"Bash","hooks":[{"type":"command","command":"if [ -f \"/srv/h/scripts/hooks/auto-approve-safe-bash.sh\" ]; then bash \"/srv/h/scripts/hooks/auto-approve-safe-bash.sh\"; else echo \"himmel: hook script missing (/srv/h/scripts/hooks/auto-approve-safe-bash.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi"}]},
+      {"matcher":"Edit|Write|MultiEdit|NotebookEdit","hooks":[{"type":"command","command":"if [ -f \"/srv/h/scripts/hooks/block-edit-on-main.sh\" ]; then bash \"/srv/h/scripts/hooks/block-edit-on-main.sh\"; else echo \"himmel: hook script missing (/srv/h/scripts/hooks/block-edit-on-main.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi"}]},
+      {"matcher":"Bash|PowerShell|Read|Grep","hooks":[{"type":"command","command":"if [ -f \"/srv/h/scripts/hooks/block-read-secrets.sh\" ]; then bash \"/srv/h/scripts/hooks/block-read-secrets.sh\"; else echo \"himmel: hook script missing (/srv/h/scripts/hooks/block-read-secrets.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi"}]}
     ],
     "SessionStart": [
-      {"hooks":[{"type":"command","command":"if [ -f \"C:/h/scripts/hooks/inject-initiative.sh\" ]; then bash \"C:/h/scripts/hooks/inject-initiative.sh\"; else echo \"himmel: hook script missing (C:/h/scripts/hooks/inject-initiative.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi"}]}
+      {"hooks":[{"type":"command","command":"if [ -f \"/srv/h/scripts/hooks/inject-initiative.sh\" ]; then bash \"/srv/h/scripts/hooks/inject-initiative.sh\"; else echo \"himmel: hook script missing (/srv/h/scripts/hooks/inject-initiative.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi"}]}
     ]
   }
 }' > "$s9"
@@ -96,11 +96,11 @@ se_cmds() { jq -c '[.hooks.SessionEnd[]?.hooks[]?.command]' "$1"; }
 mk_se() {
   printf '%s' '{
     "hooks": {
-      "PreToolUse": [{"matcher":"Bash","hooks":[{"type":"command","command":"bash C:/h/scripts/hooks/auto-approve-safe-bash.sh"}]}],
+      "PreToolUse": [{"matcher":"Bash","hooks":[{"type":"command","command":"bash /srv/h/scripts/hooks/auto-approve-safe-bash.sh"}]}],
       "SessionEnd": [
         {"hooks":[{"type":"command","command":"echo theirs"}]},
-        {"hooks":[{"type":"command","command":"bash C:/h/scripts/hooks/end-session-wiki.sh","timeout":99}]},
-        {"hooks":[{"type":"command","command":"if [ -f \"C:/h/scripts/hooks/end-session-wiki.sh\" ]; then bash \"C:/h/scripts/hooks/end-session-wiki.sh\"; fi","shell":"bash","timeout":30}]}
+        {"hooks":[{"type":"command","command":"bash /srv/h/scripts/hooks/end-session-wiki.sh","timeout":99}]},
+        {"hooks":[{"type":"command","command":"if [ -f \"/srv/h/scripts/hooks/end-session-wiki.sh\" ]; then bash \"/srv/h/scripts/hooks/end-session-wiki.sh\"; fi","shell":"bash","timeout":30}]}
       ]
     }
   }' > "$1"
@@ -111,7 +111,7 @@ bash "$unwire" "$sa" >/dev/null; unse "$sa" >/dev/null
 check "sessionend_unwire_only_ours: theirs kept, both ours gone" "$(se_cmds "$sa")" '["echo theirs"]'
 check "sessionend_unwire_only_ours: trio gone with it" "$(jq '[.hooks.PreToolUse[]?.hooks[]?] | length' "$sa")" "0"
 sb="$td/sb.json"
-printf '%s' '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"bash C:/h/scripts/hooks/end-session-wiki.sh"}]}]}}' > "$sb"
+printf '%s' '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"bash /srv/h/scripts/hooks/end-session-wiki.sh"}]}]}}' > "$sb"
 unse "$sb" >/dev/null
 check "sessionend_unwire_only_ours: an emptied SessionEnd is deleted" "$(jq -c '.hooks | has("SessionEnd")' "$sb")" "false"
 
@@ -123,7 +123,7 @@ mkdir -p "$td/rem/.claude"; mk_se "$td/rem/.claude/settings.json"
 check "sessionend_remediation_leaves_it" "$(jq '[.hooks.SessionEnd[].hooks[]] | length' "$td/rem/.claude/settings.json")" "3"
 
 sg="$td/sg.json"
-printf '%s' '{"hooks":{"SessionEnd":[{"matcher":"x","hooks":[{"type":"command","command":"echo a"},{"type":"command","command":"bash C:/h/scripts/hooks/end-session-wiki.sh"}]}]}}' > "$sg"
+printf '%s' '{"hooks":{"SessionEnd":[{"matcher":"x","hooks":[{"type":"command","command":"echo a"},{"type":"command","command":"bash /srv/h/scripts/hooks/end-session-wiki.sh"}]}]}}' > "$sg"
 unse "$sg" >/dev/null
 check "sessionend_shared_group_kept" "$(jq -c '[.hooks.SessionEnd[0].matcher, (.hooks.SessionEnd[0].hooks | map(.command))]' "$sg")" '["x",["echo a"]]'
 
