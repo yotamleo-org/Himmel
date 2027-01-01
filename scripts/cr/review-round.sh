@@ -4,7 +4,7 @@
 # Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
 # Exit: 0 ok, 1 no or failed, 2 usage, 3 still open, 4 open findings, 5 lock or state error, 6 residual ticket not written, 8 refused, 9 give-back unfinished, 10 REPEAT-STOP.
 set -uo pipefail
-if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "review-round.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 export GIT_NO_REPLACE_OBJECTS=1

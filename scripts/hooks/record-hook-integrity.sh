@@ -74,7 +74,7 @@ set -uo pipefail
 CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$CLAUDE_PROJECT_DIR" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
-jq() { HOME=/dev/null command jq "$@"; }
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 command -v git >/dev/null 2>&1 || exit 0
 
 payload="$(cat)"

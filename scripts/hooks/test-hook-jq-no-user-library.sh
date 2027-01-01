@@ -641,7 +641,7 @@ function assignedJqPaths(lines) {
   return vars;
 }
 
-const OWN_WRAPPER = 'jq() { HOME=/dev/null command jq "$@"; }';
+const OWN_WRAPPER = 'if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi';
 function ownWrapper(rel) { return rd(rel).split('\n').includes(OWN_WRAPPER); }
 
 function l2Lines(rel) {
