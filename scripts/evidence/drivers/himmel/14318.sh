@@ -28,7 +28,7 @@ const first = randomBytes(32).toString("hex"), pw = () => randomBytes(12).toStri
 const file = `${state}/ui-token`, login = `${state}/ui-login`;
 writeLogin(login, "me", pw(), { env });
 writeFileSync(file, `${first}\n`, { mode: 0o600 });
-const serve = (service) => startServer({ port: 0, token: first, tokenFromFile: service, noIdle: true, onIdle: () => {}, env: { ...env }, root: `${w}/root`, projectRoot: `${w}/project`, fleetScript: "/bin/true" });
+const serve = (service) => startServer({ port: 0, token: first, tokenFromFile: service, noIdle: true, onIdle: () => {}, env: { ...env }, root: `${w}/root`, projectRoot: `${w}/project`, fleetScript: "/usr/bin/true" });
 const service = serve(true), hand = serve(false);
 const ask = async (s, headers) => ((await fetch(`http://127.0.0.1:${s.port}/api/mode`, { headers })).status === 401 ? "refused" : "accepted");
 const value = (v) => ({ "x-himmel-token": v });
@@ -37,8 +37,11 @@ const run = randomUUID(), runs = `${home}/.claude/projects/made-up`;
 mkdirSync(runs, { recursive: true });
 const say = (content) => appendFileSync(`${runs}/${run}.jsonl`, `${JSON.stringify({ type: "user", promptId: content, uuid: content, sessionId: run, timestamp: new Date().toISOString(), message: { role: "user", content } })}\n`);
 say("line one");
-const view = await fetch(`http://127.0.0.1:${service.port}/api/agui/${run}`, { headers: value(first) });
-if (view.status !== 200) throw new Error(`the live view answered ${view.status}`);
+const open = () => fetch(`http://127.0.0.1:${service.port}/api/agui/${run}`, { headers: value(first) });
+let view = await open();
+// The server answers 503 until the keyring has answered; on a busy computer that takes a few seconds.
+for (let n = 0; view.status === 503 && n < 15; n++) { await Bun.sleep(2000); view = await open(); }
+if (view.status !== 200) throw new Error(`the live view answered ${view.status}: ${await view.text()}`);
 const reader = view.body.getReader(), dec = new TextDecoder();
 const arrives = async (word) => {
   for (let text = ""; ;) {
