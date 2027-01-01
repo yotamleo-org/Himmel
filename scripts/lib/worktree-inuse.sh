@@ -64,7 +64,6 @@ _worktree_inuse_lsof_scan() {
     wait "$lsof_pid" 2>/dev/null
     _WORKTREE_INUSE_LSOF_PIDS=$(sed -n 's/^p\([0-9][0-9]*\)$/\1/p' "$out" | sort -u | tr '\n' ' ')
     rm -f "$out"
-    # lsof also lists this shell (-p), so an empty answer means it did not work.
     [ -n "$_WORKTREE_INUSE_LSOF_PIDS" ]
 }
 
@@ -254,11 +253,10 @@ seeded_settings_only() {
     return "$rc"
 }
 
-# worktree.sh sets this to 1 for a tree whose pull request merged at its exact head; it copies the file away before the removal.
-REVIEW_PACKET_OK=0
+REVIEW_PACKET_IGNORED=0
 is_ignorable_ignored_stray() {
     local rc=0 scratch="${2:-0}"
-    [ "$1" != review-packet.md ] || [ "$REVIEW_PACKET_OK" -ne 1 ] || return 0
+    [ "$1" != review-packet.md ] || [ "$REVIEW_PACKET_IGNORED" -ne 1 ] || return 0
     ignorable_artifact "$1" || rc=$?
     case "$rc" in
         0|3|5|6) return 0 ;;

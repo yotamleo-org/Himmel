@@ -1047,7 +1047,7 @@ keep_by_rule() {
 
 keep_review_packet() {
     local wt="$1" br="$2" tip="$3" dir="$COMMON_DIR_ABS/himmel-review-packets" to
-    [ "$REVIEW_PACKET_OK" -eq 1 ] && [ -e "$wt/review-packet.md" ] || return 0
+    [ "$REVIEW_PACKET_IGNORED" -eq 1 ] && [ -e "$wt/review-packet.md" ] || return 0
     to="$dir/$(printf '%s' "$br" | sed -E 's/[^A-Za-z0-9._-]/-/g')-${tip:0:12}.md"
     mkdir -p "$dir" 2>/dev/null && cp -p "$wt/review-packet.md" "$to" 2>/dev/null && cmp -s "$wt/review-packet.md" "$to" || return 1
     echo "SAVED clean-garden: the review packet of $br -> $to"
@@ -2060,7 +2060,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1))
             continue
         fi
-        REVIEW_PACKET_OK=0
+        REVIEW_PACKET_IGNORED=0
         if [ -z "$br" ]; then
             if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt" && ! t3_tree "$wt"; then
                 keep_class "$wt" outside
@@ -2113,7 +2113,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             continue
         fi
 
-        [ "$mergeable" -eq 0 ] || ! tier_a_proven || REVIEW_PACKET_OK=1
+        [ "$mergeable" -eq 0 ] || ! tier_a_proven || REVIEW_PACKET_IGNORED=1
 
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
@@ -2308,7 +2308,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             FAILED=$((FAILED+1))
         fi
     done
-    REVIEW_PACKET_OK=0
+    REVIEW_PACKET_IGNORED=0
     tree_release
     WORKER_SESSION_SCRATCH_OK=1
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
