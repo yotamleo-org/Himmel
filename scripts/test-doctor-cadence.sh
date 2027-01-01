@@ -136,7 +136,7 @@ cat > "$W/old-send.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$CREDIT_SENT"
 i=0
-while [ ! -e "$CREDIT_SENT.go" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+while [ ! -e "$CREDIT_SENT.go" ] && [ "$i" -lt 3000 ]; do sleep 0.1; i=$((i + 1)); done
 SH
 chmod +x "$W/old-send.sh"
 mkdir -p "$P/scripts/handover"
@@ -151,7 +151,9 @@ for left in job sink stuck; do
     rm -f "$P/scripts/handover/morning-report-cadence.sh" "$P/scripts/luna/cadence-alert.sh"; mv "$W/new-sink.sh" "$P/scripts/luna/cadence-alert.sh"
     [ "$left" = job ] || { kill -9 "$old_pid"; wait "$old_pid" 2>/dev/null; }
     if [ "$left" = stuck ]; then
+        : > "$W/slept"
         PATH="$W/no-sleep:$PATH" credit_cad "$W/credit-send.sh"
+        check "an old sender that hangs: the health check stops waiting after 60 waits of two seconds" 60 "$(grep -cx 2 "$W/slept")"
         for day in 5 9; do
             n="$(grep -cxF -- "$(credit_alert "$day")" "$CREDIT_SENT")"
             [ "$n" -ge 1 ] && [ "$n" -le 2 ] && pass "an old sender that hangs: the alert for day $day arrives at least once and at most twice ($n)" || fail "an old sender that hangs: the alert for day $day arrives at least once and at most twice (got $n)"
