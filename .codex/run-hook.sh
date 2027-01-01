@@ -32,13 +32,18 @@ case "$hook" in
     why="cannot read .codex/hook-chains.conf"
     if [ -f "$list" ] && [ -r "$list" ]; then
       why="not in .codex/hook-chains.conf"
+      members=""
       while read -r chain checks || [ -n "$chain" ]; do
         [ "$chain" = "${hook#chain:}:" ] || continue
-        why="no checks in .codex/hook-chains.conf"
-        [ -z "$checks" ] || { why=""; hook=${checks// /+}; }
-        break
+        if [ -n "$members" ]; then why="twice in .codex/hook-chains.conf"; break; fi
+        case "$checks" in
+          '') why="no checks in .codex/hook-chains.conf"; break ;;
+          *[!A-Za-z0-9_.\ -]*|*'  '*) why="its line in .codex/hook-chains.conf is not a list of file names"; break ;;
+        esac
+        why=""
+        members=${checks// /+}
       done < "$list"
     fi
-    [ -z "$why" ] || hook="$hook ($why)" ;;
+    if [ -n "$why" ]; then hook="$hook ($why)"; else hook=$members; fi ;;
 esac
 exec bash "$CLAUDE_PROJECT_DIR/.codex/codex-hook-adapter.sh" "$hook"

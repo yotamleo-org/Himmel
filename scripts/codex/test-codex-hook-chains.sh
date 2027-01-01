@@ -18,6 +18,9 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 for tool in jq git node; do
   command -v "$tool" >/dev/null 2>&1 || { echo "$tool not on PATH - required for this test" >&2; exit 1; }
 done
+echo "== no entry carries the name of a check =="
+named="$(jq -r '.hooks[][].hooks[].command | sub(".* run-hook[.]sh"; "") | select(test("[.]sh"))' "$HOOKS_JSON")"
+if [ -z "$named" ]; then ok "a new check does not change the text of an entry"; else bad "a new check changes the text of these entries:$named"; fi
 [ -f "$LIST" ] || { echo "FAIL .codex/hook-chains.conf is missing: the entries of .codex/hooks.json carry the names of the checks, so a new check changes their text" >&2; exit 1; }
 
 # shellcheck source=../lib/prim.sh
@@ -63,6 +66,31 @@ else
   bad "an entry of .codex/hooks.json changed. Changing its text or time limit costs every user a new approval in Codex. To add or remove a check, edit .codex/hook-chains.conf instead"
   diff "$TMP_ROOT/entries.want" "$TMP_ROOT/entries.now"
 fi
+
+echo "== no check was lost when the entries got a chain =="
+while IFS=: read -r name old; do
+  kept=""
+  while IFS= read -r check; do
+    case "$old " in *" $check "*) kept="$kept $check" ;; esac
+  done < <(sed -n "s/^$name: //p" "$LIST" | tr ' ' '\n')
+  if [ "$kept" = "$old" ]; then ok "$name still starts what it started before, in that order"
+  else bad "$name started$old before, of these now$kept"; fi
+done <<'EOF'
+shell: auto-approve-safe-bash.sh block-read-secrets.sh block-destructive-commands.sh block-git-stash.sh block-docker-privesc.sh block-infra-destroy.sh block-whole-disk-search.sh
+shell-egress: block-graphify-egress.sh
+read: block-read-secrets.sh
+mcp-write: mcp-policy.sh
+any-tool: peer-taint-gate.sh
+mcp-run: mcp-policy.sh
+output: detect-token-in-output.sh
+output-peer: peer-taint-mark.sh
+output-phi: phi-read-mark.sh
+session-start: record-hook-integrity.sh check-update-available.sh inject-initiative.sh inject-where-are-we.sh inject-doc-freshness.sh record-primary-baseline.sh peer-taint-resume.sh
+stop-status: refresh-where-are-we-on-end.sh
+stop-ticket: jira-nudge-on-end.sh
+stop-wiki: end-session-wiki.sh
+session-end: telegram-session-end.sh
+EOF
 
 echo "== the entries start the checks of the list =="
 FX="$TMP_ROOT/fx"
@@ -147,6 +175,10 @@ refuses "a chain without a name" chain: "not in .codex/hook-chains.conf"
 refuses "a chain name without its mark" shell "'shell' not found"
 sed 's/^shell: .*/shell:/' "$LIST" > "$FX/.codex/hook-chains.conf"
 refuses "an empty chain" chain:shell "no checks in .codex/hook-chains.conf"
+printf 'shell: block-git-stash.sh\nshell: block-git-stash.sh chain-probe.sh\n' > "$FX/.codex/hook-chains.conf"
+refuses "a chain that is listed twice" chain:shell "twice in .codex/hook-chains.conf"
+printf 'shell: block-git-stash.sh+chain-probe.sh\n' > "$FX/.codex/hook-chains.conf"
+refuses "a chain with another mark between its checks" chain:shell "is not a list of file names"
 printf 'shell: block-git-stash.sh no-such-check.sh\n' > "$FX/.codex/hook-chains.conf"
 refuses "a chain with a check that is not there" chain:shell "'no-such-check.sh' not found"
 : > "$FX/.codex/hook-chains.conf"
@@ -193,6 +225,8 @@ sed 's/^read: .*/read:/' "$LIST" > "$TMP_ROOT/empty.conf"
 reader_fails "an empty chain" "$TMP_ROOT/empty.conf"
 { cat "$LIST"; echo 'read: chain-probe.sh'; } > "$TMP_ROOT/twice.conf"
 reader_fails "a chain that is listed twice" "$TMP_ROOT/twice.conf"
+sed 's/^shell: \([^ ]*\) /shell: \1+/' "$LIST" > "$TMP_ROOT/mark.conf"
+reader_fails "another mark between two checks" "$TMP_ROOT/mark.conf"
 reader_fails "a missing list" "$TMP_ROOT/none.conf"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
