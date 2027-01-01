@@ -6045,7 +6045,7 @@ check_c121_reviewer_effort() {
         reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # read-sink-ok: operator-set override of the registry path; the file is only parsed by jq and never executed
     else
         reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""
-        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/handover/critics.json" 2>/dev/null)" || reg=""
+        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/handover/critics.json" 2>/dev/null)" || reg=""  # swallow-ok: an empty list is reported as "not checked" below
     fi
     rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (if has("effort") then (.effort | if type == "string" then . else "?" end) else "-" end)] | @tsv' 2>/dev/null)" || rows=""
     if [ -z "$rows" ]; then
