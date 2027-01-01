@@ -522,15 +522,15 @@ for program in present absent; do
     rm -f "$RECORDS/s-1.json" "$TODAY_LOG"
     [ "$program" = present ] || rm -f "$BIN"
     ends PreToolUse 'echo allow-answer; exit 1'
-    check "program $program, today's chain ends with 1 before a command: the command is not stopped" "$rc" "0"
+    check "program $program, today's chain ends with 1 before a command: the command is refused" "$rc" "2"
     check "program $program: nothing it printed is an answer" "$out" ""
     check "program $program: what it printed is on stderr" "$(grep -c '^allow-answer$' "$tmp/err")" "1"
-    check "program $program: one line names the code" "$(grep -c 'ended with code 1' "$tmp/err")" "1"
+    check "program $program: one line names the code, the repair and where to do it" "$(grep -c 'ended with code 1, .*in your own terminal. If Node is missing, install it. If the hook runner is broken, restore it (this drops your own changes to these two files): git -C .* checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh$' "$tmp/err")" "1"
     check "program $program: the code is recorded" "$(grep -c ' entry=shell-chain event=PreToolUse status=1$' "$TODAY_LOG" 2>/dev/null)" "1"
     ends PreToolUse 'kill -9 $$'
-    check "program $program, today's command ended by a signal: refused, and the line names it" "$rc $(grep -c 'signal 9 (KILL)' "$tmp/err")" "2 1"
+    check "program $program, today's command ended by a signal: refused, and the line names it and the repair" "$rc $(grep -c 'signal 9 (KILL).*in your own terminal. If Node is missing, install it. If the hook runner is broken, restore it (this drops your own changes to these two files): git -C .* checkout HEAD -- ' "$tmp/err")" "2 1"
     ends PreToolUse 'echo allow-answer; no-such-program-13011'
-    check "program $program, today's command ends with 127: not refused, line and record, no answer" "$rc [$out] $(grep -c 'ended with code 127' "$tmp/err") $(grep -c ' status=127$' "$TODAY_LOG" 2>/dev/null)" "0 [] 1 1"
+    check "program $program, today's command ends with 127: refused, line and record, no answer" "$rc [$out] $(grep -c 'ended with code 127' "$tmp/err") $(grep -c ' status=127$' "$TODAY_LOG" 2>/dev/null)" "2 [] 1 1"
     ends PreToolUse 'cat; exit 2'
     check "program $program, today's chain ends with 2: its stdout and its call pass" "$out $rc" "$PAYLOAD 2"
     ends PreToolUse 'exit 0'
@@ -542,10 +542,10 @@ install_fake
 for code in 1 127; do
     rm -f "$ARGS" "$TODAY_LOG"
     FAKE=refuse_plain ends PreToolUse "echo allow-answer; exit $code"
-    check "a refusal the launcher can't take, then today's command ends with $code: refused, no answer" "$rc [$out] $([ -e "$ARGS" ] && echo asked) $(grep -c 'had reported a refusal' "$tmp/err")" "2 [] asked 1"
+    check "a refusal the launcher can't take, then today's command ends with $code: refused, no answer" "$rc [$out] $([ -e "$ARGS" ] && echo asked) $(grep -c 'no answer, so the call is refused' "$tmp/err")" "2 [] asked 1"
     check "a refusal the launcher can't take, then an end with $code: the code is recorded" "$(grep -c " entry=shell-chain event=PreToolUse status=$code\$" "$TODAY_LOG" 2>/dev/null)" "1"
     FAKE=status ends PreToolUse "exit $code"
-    check "a fault that is no refusal, then today's command ends with $code: not refused" "$rc" "0"
+    check "a fault that is no refusal, then today's command ends with $code: refused" "$rc" "2"
 done
 FAKE=refuse_plain ends UserPromptSubmit 'exit 1'
 check "a refusal the launcher can't take, then an odd end, on a prompt: refused" "$rc" "2"
@@ -579,7 +579,11 @@ one_pin
 one one_refuse
 check "a live single check: a refusal adds no word" "$rc [$out$(cat "$tmp/err")]" "2 []"
 one one_end
-check "a live single check that ended with 7: not refused, nothing on stdout, the text on stderr" "$rc [$out] $(grep -c '^said$' "$tmp/err") $(times_run)" "0 [] 1 0"
+check "a live single check that ended with 7: refused, nothing on stdout, the text on stderr" "$rc [$out] $(grep -c '^said$' "$tmp/err") $(times_run)" "2 [] 1 0"
+for code in 0 2 7; do
+    one why 30 "exit $code"
+    check "a live single check whose program gives no answer (44), then today's command ends with $code: today's 0 or 2 decides, the rest is refused" "$rc $([ -e "$ARGS" ] && echo asked)" "$([ "$code" = 0 ] && echo 0 || echo 2) asked"
+done
 
 not_live() {
     local code
@@ -587,7 +591,7 @@ not_live() {
         one one_allow 30 "echo run >> \"\$CALLS\"; echo today-out; exit $code"
         case "$code" in
             0|2) check "$1, today ends $code: as today, the program not started" "$rc [$out] $(times_run) $([ -e "$ARGS" ] && echo started)" "$code [today-out] 1 " ;;
-            *) check "$1, today ends $code: not refused, stdout empty" "$rc [$out] $(times_run) $([ -e "$ARGS" ] && echo started)" "0 [] 1 " ;;
+            *) check "$1, today ends $code: refused, stdout empty" "$rc [$out] $(times_run) $([ -e "$ARGS" ] && echo started)" "2 [] 1 " ;;
         esac
     done
     one one_allow 30 'kill -9 $$'
@@ -808,6 +812,35 @@ check "an empty runner file refuses the call" "$(verdict_rc allow "$uses")" "2"
 check "and says so" "$(grep -c 'the hook runner is empty or missing' "$tmp/err")" "1"
 echo '//' > "$runner"
 check "a runner file with content runs" "$(verdict_rc allow "$uses")" "90"
+
+whole="$tmp/whole \$draft"
+mkdir -p "$whole/scripts" "$whole/.claude" "$tmp/no-node"
+cp -R "$HERE/../hooks" "$HERE/../lib" "$HERE/../himmel" "$HERE/../guardrails" "$HERE/../harnesses" "$whole/scripts/"
+cp "$HERE/../../.claude/settings.json" "$whole/.claude/"
+git -C "$whole" init -q
+git -C "$whole" add -A
+git -C "$whole" -c user.name=t -c user.email=t@example.invalid commit -qm t
+for tool in bash sh cat jq mkdir rm sed awk stat sleep date grep tr head tail dirname basename uname kill mv cmp env ls cut wc; do ln -s "$(command -v "$tool")" "$tmp/no-node/$tool"; done
+wired=$(jq -r '.hooks.PreToolUse[].hooks[].command // empty | select(contains("PreToolUse shell-chain "))' "$whole/.claude/settings.json")
+wired_call() {
+    printf '{"session_id":"s-9","hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"%s","tool_use_id":"t1","tool_input":{"command":"%s"}}' "$whole" "$1" |
+        (cd "$whole" && PATH="${2:-$PATH}" CLAUDE_PROJECT_DIR="$whole" /bin/sh -c "$wired") > /dev/null 2>"$tmp/err"
+    rc=$?
+}
+repair_said() { grep -c 'in your own terminal. If Node is missing, install it. If the hook runner is broken, restore it (this drops your own changes to these two files): git -C .* checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh$' "$tmp/err"; }
+wired_call 'echo hi'
+check "the wired entry, whole: a harmless call passes" "$rc" "0"
+rm -f "$whole/scripts/lib/run-node.sh"
+wired_call 'echo hi' "$tmp/no-node"
+check "the wired entry, run-node.sh missing and no Node: refused, with the repair" "$rc $(repair_said)" "2 1"
+printf 'throw new Error("broken")\n' > "$whole/scripts/hooks/run-hook-with-bash.js"
+wired_call 'echo hi'
+check "the wired entry, run-node.sh missing and a crashing runner: refused, with the repair" "$rc $(repair_said)" "2 1"
+git -C "$whole" add -A
+(cd "$tmp" && sh -c "$(grep -o 'git -C .* checkout HEAD -- .*' "$tmp/err")") > /dev/null 2>&1; rc=$?
+check "the named repair, typed as it stands in another folder, brings both files back, staged damage too" "$rc [$(git -C "$whole" status --porcelain -- scripts)]" "0 []"
+wired_call 'echo hi'
+check "the wired entry after the named repair: a harmless call passes again" "$rc" "0"
 
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]
