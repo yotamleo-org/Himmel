@@ -29,8 +29,8 @@ for (const line of read(LIST).toString().split('\n')) {
   const bash = /^bash (\S+\.sh)$/.exec(line);
   const pin = /^shfmt (\d+\.\d+\.\d+)$/.exec(line);
   if (check && !ports.has(check[1])) ports.set(port = check[1], new Map());
-  else if (row && port && !ports.get(port).has(row[3])) { ports.get(port).set(row[3], row); files += 1; }
-  else if (bash && port && !ports.get(port).has(bash[1])) onlyBash.set(port, (onlyBash.get(port) || new Set()).add(bash[1]));
+  else if (row && port && !ports.get(port).has(row[3]) && !onlyBash.get(port)?.has(row[3])) { ports.get(port).set(row[3], row); files += 1; }
+  else if (bash && port && !ports.get(port).has(bash[1]) && !onlyBash.get(port)?.has(bash[1])) onlyBash.set(port, (onlyBash.get(port) || new Set()).add(bash[1]));
   else if (pin && !shfmt) shfmt = pin[1];
   else red.set(`${LIST}: ${line}`, 'no check, no sums with their path and no shfmt version, or there twice');
 }
@@ -132,6 +132,17 @@ else
     echo "FAIL a file the list leaves out, or a bash line for a file nothing reads in, did not turn this red"
     rc=1
 fi
+for again in 'bash scripts/lib/go-gate.sh' "$(grep -m 1 ' scripts/hooks/lib/guard-unwrap\.sh$' "$root/core/internal/guards/ported.sha256")"; do
+    awk -v again="$again" '{ print } $1 == "check" { on = ($2 == "block-whole-disk-search.sh") } on && $1 == "check" { print "bash " substr(again, match(again, /[^ ]*$/)) }' \
+        "$root/core/internal/guards/ported.sha256" > "$own" || exit 1
+    out="$(GO_PORTS_LIST="$own" compare)"
+    if [ $? = 1 ] && grep -qF "FAIL $own: $again: no check," <<<"$out"; then
+        echo "ok   a file named twice turns this red: ${again##* }"
+    else
+        echo "FAIL a file named twice did not turn this red: ${again##* }"
+        rc=1
+    fi
+done
 files="$(awk '$1 == "check" { on = ($2 == "block-whole-disk-search.sh"); next } on && NF == 3 { printf "%s ", $3 }' "$root/core/internal/guards/ported.sha256")"
 if [ "$files" = "scripts/hooks/block-whole-disk-search.sh scripts/hooks/lib/hook-jq.sh scripts/hooks/lib/guard-unwrap.sh scripts/hooks/lib/shell-tokenize.sh " ]; then
     echo "ok   the whole-disk check is compared with 4 files"
