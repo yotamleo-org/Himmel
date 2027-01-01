@@ -213,6 +213,7 @@ docs/internals/lane-calibration.md scripts/models/test-wording-sites.sh scripts/
 docs/launchers.md scripts/models/test-wording-sites.sh
 scripts/models/wording-sites.json scripts/models/test-wording-sites.sh
 LICENSE scripts/handover/test-workflow-chain-e2e.sh scripts/testing/test-flow-commit-push.sh
+.github/workflows/test-record.yml scripts/ci/test-ci-container-jobs.sh
 ROWS
 while read -r path avoids; do
     got=$(cd "$repo" && bash "$pick" "$path" 2> /dev/null | cut -f1)
