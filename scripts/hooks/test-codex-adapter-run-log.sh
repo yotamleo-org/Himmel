@@ -55,6 +55,21 @@ check "chain row lists members up to the refusal" '[.members[] | "\(.member):\(.
 run odd.sh >/dev/null
 check "a check without a verdict is an error member of a refused run" '.exit == 2 and .members[0].outcome == "error" and .members[0].reason == "EXIT=7"'
 
+mkdir -p "$T/pins" && : > "$T/pins/00000000-0000-4000-8000-000000000001.json"
+cat > "$T/.codex/verify-hooks.js" <<'STUB'
+for (const file of process.argv.slice(2)) {
+  if (file.endsWith('/deny.sh')) process.stderr.write(`changed: ${file}\n`);
+  else process.stdout.write(`pinned-ok ${file}\n`);
+}
+process.exitCode = 2;
+STUB
+before="$(rows)"
+out="$(HIMMEL_HOOK_INTEGRITY_DIR="$T/pins" run allow.sh+deny.sh)"
+is "$(rows)" "$((before + 1))" "a call refused by the pin check leaves one row"
+check "the row names the changed check as deny/INTEGRITY" "$SHAPE and .exit == 2 and [.members[] | \"\(.member):\(.outcome):\(.reason)\"] == [\"deny.sh:deny:INTEGRITY\"]"
+case "$out" in *'"permissionDecision":"deny"'*changed:*) ok "the pin refusal still reaches Codex";; *) bad "pin refusal output changed: $out";; esac
+rm -rf "$T/pins" "$T/.codex/verify-hooks.js"
+
 run allow.sh+allow.sh >/dev/null
 check "repeated member counts occurrences" '[.members[].occurrence] == [1,2]'
 check "run and member durations are nonnegative numbers" '
