@@ -429,9 +429,7 @@ g4_secret_path() {
         _tolower_ascii "$c"; floor_key_dir_path "$_TOLOWER_OUT" && return 0
         _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
         cloud_cred_path "$_TOLOWER_OUT" && return 0
-        d="$raw"
-        case "$d" in /*) ;; *) d="$PWD/${d#./}" ;; esac
-        if [ "$c" != "$d" ]; then
+        if [ "$c" != "$raw" ]; then
             is_secret_basename "$c" && return 0
             g4_secret_path "$c" resolved && return 0
         fi
