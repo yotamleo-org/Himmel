@@ -2,15 +2,17 @@
 
 Audience: newcomer. You have a Mac or a Linux computer and talk to a coding
 agent. You type sentences. The same steps as commands are folded away for those
-who want them.
+who want them. On a Mac you need Apple Silicon; Intel Macs are not supported.
 
 himmel puts checks around the agent you already use, and a second reading in
 front of your pull request. Five phases take you there: paste, choose, see it
 hold, first change, go on.
 
-You need [git](https://git-scm.com/downloads), [T3 Code](https://t3.codes), and
+You need [git](https://git-scm.com/downloads), and
 [Claude Code](https://claude.com/claude-code) or
-[Codex](https://developers.openai.com/codex/cli).
+[Codex](https://developers.openai.com/codex/cli). This page is written for
+[T3 Code](https://t3.codes). In a terminal, "a new thread" is a new session of
+your agent.
 
 ## 1. Paste
 
@@ -40,9 +42,9 @@ The agent asks you:
 
 - **Which projects get himmel?** Each is a git repository with at least one
   commit.
-- **Do you want a short note of each session in a notes folder?**
-  You choose the folder for each project, or none. Only Claude Code writes these
-  notes.
+- **Do you want a short note of each session in a notes folder?** You choose the
+  folder for each project, or none. It asks this only if you have Claude Code,
+  because only Claude Code writes these notes.
 - **Do you want the local search?** It downloads about 3 GB and keeps a small
   server running.
 - **Go on?** Before each install it tells you what will change in that project,
@@ -100,6 +102,15 @@ mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
 git commit --allow-empty -m "chore: first commit"
 ```
 
+This is enough up to your first commit in phase 4. The second reading there and a
+pull request need a remote. To try them too, make an empty repository on GitHub
+and connect it now, before the install:
+
+```bash
+git remote add origin <address-of-your-repository>
+git push -u origin main
+```
+
 </details>
 
 ## 3. See it hold
@@ -149,9 +160,9 @@ Two rules to know for your own changes:
 - The commit message starts with a type, such as `feat:`, and a ticket reference such as
   `#1` is in it. You have no tickets? [Switch that rule off](troubleshooting.md#committing).
 
-**Now the second reading.** You ask for it; it does not start by itself. It comes
-with himmel's plugin for Claude Code, and the project needs a remote named
-`origin`. Say:
+**Now the second reading.** You ask for it; it does not start by itself. It is
+`/himmel-ops:pr-check`, from himmel's plugin for Claude Code, and the project needs
+a remote named `origin`. Without one, stop here. Say:
 
 ```text
 Review the change in that folder with /himmel-ops:pr-check. It must add hello.txt with one line of text and nothing else.
@@ -177,6 +188,11 @@ cd .claude/worktrees/feat+try-himmel
 echo "hello" > hello.txt
 git add hello.txt
 git commit -m "feat: add a greeting #1"
+```
+
+With a remote, push the branch:
+
+```bash
 git push -u origin feat/try-himmel
 ```
 
