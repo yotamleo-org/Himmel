@@ -3014,7 +3014,7 @@ while IFS='|' read -r file also; do
     n=$((n + 1))
     crowd "$n" && mkdir -p "$nf_dir/crowd$n/$(dirname "$file")" && echo made up > "$nf_dir/crowd$n/$file" || exit 1
     [ -z "$also" ] || echo made up > "$nf_dir/crowd$n/$also" || exit 1
-    for w in "grep -r x crowd$n/*" "grep -r x crowd$n/*/" "rg -uu x $nf_dir/crowd$n/*" "cd crowd$n && grep -rn x *" "find crowd$n/* -type f -exec cat {} +" "grep -r x crowd?$n crowd$n/w*/"; do
+    for w in "grep -r x crowd$n/w05" "grep -r x crowd$n/w0[45]" "grep -r x crowd$n/*" "grep -r x crowd$n/*/" "rg -uu x $nf_dir/crowd$n/*" "cd crowd$n && grep -rn x *" "find crowd$n/* -type f -exec cat {} +" "grep -r x crowd?$n crowd$n/w*/"; do
         case "$w:$file" in *'/w*/':w* | *'/*:'* | *'/*/:'* | *'x *:'* | 'find '*) assert_rc "14675 refused, $file among many: $w" 2 "$(in_rc . "$(j_bash "$w")" '')" ;; esac
     done
 done <<'G'
@@ -3039,6 +3039,22 @@ crowd deep && mkdir -p "$nf_dir/crowddeep/w05/.himmel/profiles/grok" "$nf_dir/cr
 for n in 01 02 03 04 05 06 07 08 09 10; do mkdir -p "$nf_dir/crowdgrok/.himmel/profiles/grok/$n" && echo made up > "$nf_dir/crowdgrok/.himmel/profiles/grok/$n/note.md" || exit 1; done
 assert_rc "14675 allowed: many profile folders without a token" 0 "$(in_rc . "$(j_bash 'grep -r x crowdgrok/.himmel/profiles/grok/*')" '')"
 echo made up > "$nf_dir/crowdgrok/.himmel/profiles/grok/07/mcp_credentials.json" || exit 1
+for n in 'w[5]x' 'w 5' 'w*'; do
+    rm -rf "$nf_dir/crowdname"
+    crowd name && mkdir -p "$nf_dir/crowdname/$n/.codex" && echo made up > "$nf_dir/crowdname/$n/.codex/auth.json" || exit 1
+    for w in "grep -r x 'crowdname/$n'" 'grep -r x crowdname/*' 'grep -r x crowdname/*/' 'grep -r x crowdnam?/*'; do
+        assert_rc "14675 refused, a folder called $n: $w" 2 "$(in_rc . "$(j_bash "$w")" '')"
+    done
+done
+for n in 01 02 03 04 05 06 07 08 09 10; do mkdir -p "$nf_dir/crowdcase/.A$n" || exit 1; done
+mkdir -p "$nf_dir/crowdcase/.CODEX" && echo made up > "$nf_dir/crowdcase/.CODEX/auth.json" || exit 1
+for w in 'grep -r x crowdcase/.CODEX' 'grep -r x crowdcase/.C*' 'grep -r x crowdcase/.[A-Z]*' 'grep -r x crowdcas?/.[A-Z]*'; do
+    assert_rc "14675 refused, in capitals: $w" 2 "$(in_rc . "$(j_bash "$w")" '')"
+done
+crowd hidden && mkdir -p "$nf_dir/crowdhidden/.out/agent" && echo made up > "$nf_dir/crowdhidden/.out/agent/auth.json" && echo made up > "$nf_dir/crowdhidden/.out/agent/config.toml" || exit 1
+for w in 'grep -r x crowdhidden/w0[1-3]' 'grep -r x crowdhidden/*' 'grep -r x crowdhidden/*/'; do
+    assert_rc "14675 allowed, the token is in a hidden folder the wildcard leaves out: $w" 0 "$(in_rc . "$(j_bash "$w")" '')"
+done
 for w in 'grep -r x crowdgrok/.himmel/profiles/grok/*' 'grep -r x crowdgrok/.himmel/profiles/grok/*/' 'grep -r x crowdlink/*' 'grep -R x crowdinner/*' 'grep -r x home/.[a-z]*' 'grep -r x ho*/.[a-z]*' 'grep -r x *' 'grep -r x */' 'grep -r x ~/.t3/userdata/prov*' 'grep -r x crowd*/w*'; do
     assert_rc "14675 refused, among many: $w" 2 "$(in_rc . "$(j_bash "$w")" '')"
 done

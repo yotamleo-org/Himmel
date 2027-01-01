@@ -378,10 +378,11 @@ login_add() {
 }
 
 unset KNOWN_LOGINS RS_HERE
+KNOWN_LOOKED=0
 known_logins() {
     local home=${HOME:-/} g f noglob=0
-    [ -z "${KNOWN_LOGINS+set}" ] || return 0
-    home=${home%/} KNOWN_LOGINS=()
+    [ "$KNOWN_LOOKED" = 0 ] || return 0
+    home=${home%/} KNOWN_LOGINS=() KNOWN_LOOKED=1
     case $- in *f*) noglob=1 ;; esac
     set +f
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
@@ -1100,7 +1101,7 @@ rs_near() {
 }
 
 rs_look() {
-    local follow=$1 pattern=${RS_PATTERN%/} names='|.|..|userdata|providers|' heads='|auth.json|userdata|' near='' up='' last='' f k b nc=0 dots=0
+    local follow=$1 pattern=${RS_PATTERN%/} names='|.|..|userdata|providers|' heads='|auth.json|userdata|' near='' up='' last='' f k b listed nc=0 dots=0
     local -a g known above
     RS_LOOK=(${RS_PATHS[@]+"${RS_PATHS[@]}"})
     [ "${#RS_PATHS[@]}" -gt 8 ] || return 0
@@ -1132,11 +1133,16 @@ rs_look() {
         heads=${heads#*|}
         for f in ${g[@]+"${g[@]}"}; do if [ -e "$f" ] || [ -L "$f" ]; then rs_look_at "${f%/*}"; fi; done
     done
+    listed=$(IFS='|'; printf '|%s|' "${RS_PATHS[*]}")
     if shopt -q dotglob; then dots=1; fi
     shopt -s dotglob
     rs_expand_path "$pattern/*/auth.json"
     [ "$dots" = 1 ] || shopt -u dotglob
-    for f in ${g[@]+"${g[@]}"}; do if [ -e "$f" ] || [ -L "$f" ]; then f=${f%/*}; rs_look_at "${f%/*}"; fi; done
+    for f in ${g[@]+"${g[@]}"}; do if [ -e "$f" ] || [ -L "$f" ]; then
+        f=${f%/*}
+        f=${f%/*}
+        [[ $listed != *"|$f|"* && $listed != *"|$f/|"* ]] || rs_look_at "$f"
+    fi; done
     if [ "$follow" = 1 ]; then
         for b in "$pattern/*" "$pattern/.[!.]*"; do
             rs_expand_path "$b"
@@ -1149,10 +1155,9 @@ rs_look() {
         *)
             rs_near
             if [ "$near" != all ]; then
-                k=$(IFS='|'; printf '|%s|' "${RS_PATHS[*]}")
                 last=one near=${near#|}
                 while [ -n "$near" ]; do
-                    if [[ $k == *"$b${near%%|*}|"* || $k == *"$b${near%%|*}/|"* ]]; then last=''; break; fi
+                    if [[ $listed == *"$b${near%%|*}|"* || $listed == *"$b${near%%|*}/|"* ]]; then last=''; break; fi
                     near=${near#*|}
                 done
             fi ;;
