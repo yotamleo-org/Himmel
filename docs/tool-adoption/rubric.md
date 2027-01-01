@@ -164,7 +164,7 @@ not the surprise margin.
 
 1. **Upstream alive?** Last push, open issues, licence. A "dead upstream"
    reason expires when upstream resumes.
-2. **Scanner trip still applies?** Re-run Hermes `skills_guard`
+2. **Scanner trip still applies?** Re-run `skills_guard`
    (`scan_skill`, source `community`) at the current pin, and read every
    critical hit at its cited line before calling it real or a false
    positive.

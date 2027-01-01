@@ -242,7 +242,7 @@ load_manifest() {
       user-settings)    _want="settings path 6" ;;
       project-settings) _want="settings path 6" ;;
       user-claude-md)   _want="file path 6" ;;
-      user-agents-md|user-gemini-md) _want="file path 6" ;;
+      user-agents-md|user-gemini-md|hermes-guard) _want="file path 6" ;;
       hud-config)       _want="file path 6" ;;
       workspace-trust)  _want="file path 6" ;;
       marketplaces)     _want="marketplaces - 7" ;;
@@ -282,6 +282,7 @@ m_path() {
     _p="${!_var}"
     [ "${M_ID[$_i]}" = "standalone-uninstaller" ] && _p="$_p/uninstall"
     [ "${M_ID[$_i]}" = "bridge-launchagent" ] && _p="${_p%/}/com.himmel.telegram-bridge.plist"
+    [ "${M_ID[$_i]}" = "hermes-guard" ] && _p="${_p%/}/agent-hooks/parity_guard.py"
     printf '%s\n' "$_p"
     return 0
   fi
@@ -295,7 +296,7 @@ m_path() {
 }
 
 m_applies() {
-  [ "${M_ID[$1]}" = "aur-package" ] && [ ! -e "$(m_path "$1")" ] && return 1
+  case "${M_ID[$1]}" in aur-package|hermes-guard) [ -e "$(m_path "$1")" ] || return 1 ;; esac
   return 0
 }
 m_what() {
@@ -321,6 +322,7 @@ _ix_mkt=$(m_index marketplaces) || exit 2
 _ix_ucm=$(m_index user-claude-md) || exit 2
 _ix_uam=$(m_index user-agents-md) || exit 2
 _ix_ugm=$(m_index user-gemini-md) || exit 2
+_ix_hermes=$(m_index hermes-guard) || exit 2
 _ix_hud=$(m_index hud-config) || exit 2
 _ix_trust=$(m_index workspace-trust) || exit 2
 _ix_qmd=$(m_index qmd-fork) || exit 2
@@ -2984,6 +2986,20 @@ EOF
   done
 }
 
+unwire_hermes() {
+  local _home _dry=0
+  class_removes "$_ix_hermes" || return 0
+  _home="$(m_path "$_ix_hermes")"
+  _home="${_home%/agent-hooks/parity_guard.py}"
+  [ -d "$_home" ] || return 0
+  [ "$DRY_RUN" -eq 0 ] || _dry=1
+  if ! rh_helper_ok unwire-hermes-guard "$_home"; then
+    fail_step "[6/8] Hermes guard: skipped $_home — it fails the real-home check"
+  elif ! bash "$REPO_ROOT/scripts/lib/unwire-hermes-guard.sh" "$_home/" "$_dry"; then
+    fail_step "[6/8] Hermes guard: himmel's part in $_home could not be removed"
+  fi
+}
+
 _user_settings="$USER_SETTINGS"
 _project_settings="$(m_path "$_ix_pset")"
 _UNWIRE_SETTINGS_SL_MASKED=""
@@ -3001,6 +3017,7 @@ else
     echo "  no $_user_settings — nothing to unwire."
   fi
   [ "$HALTED" -eq 1 ] || unwire_user_files
+  [ "$HALTED" -eq 1 ] || unwire_hermes
   if [ "$HALTED" -eq 1 ]; then
     echo "  project settings: skipped (halted after an earlier failure)"
   elif ! class_removes "$_ix_pset"; then

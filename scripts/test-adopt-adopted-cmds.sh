@@ -134,7 +134,7 @@ out=$(PATH="$pcbin:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" \
   || fail "adopt failed: $out"
 for f in .claude/commands/cr-scores.md .claude/commands/cr-tune.md .claude/commands/cr-learnings-refresh.md \
          scripts/cr/cr-scores.sh scripts/cr/cr-tune.sh scripts/handover/cr-scores.sh scripts/handover/cr-tune.sh scripts/cr/known-findings.sh scripts/cr/known-findings.json \
-         scripts/cr/standards-cadence.sh scripts/cr/anchor-handoff.sh scripts/lib/handover-path.sh; do
+         scripts/cr/standards-cadence.sh scripts/handover/standards-cadence.sh scripts/cr/anchor-handoff.sh scripts/lib/handover-path.sh; do
   [ -f "$crtarget/$f" ] || fail "$f was not copied into the project"
   cmp -s "$repo_root/$f" "$crtarget/$f" || fail "the project's $f differs from himmel's"
   case "$f" in

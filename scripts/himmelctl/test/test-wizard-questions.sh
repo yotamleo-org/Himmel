@@ -493,7 +493,7 @@ out=$(PATH="$c9path" HOME="$h9" HIMMELCTL_CACHE_DIR="$h9.himmelctl-cache" HIMMEL
 1
 1
 1
-2
+1
 1
 INPUT
 )
@@ -502,10 +502,8 @@ set -e
 [ "$rc" -eq 0 ] || fail "case9: numbered-answer run should succeed (got rc=$rc): $out"
 grepq "$out" '"profile": "starter"' \
   || fail "case9: answering '1' for profile should record starter (got: $out)"
-grepq "$out" '"hermes"' \
-  || fail "case9: answering '2' for lanes (codex|hermes, default none) should record hermes (got: $out)"
 grepq "$out" '"codex"' \
-  && fail "case9: answering '2' for lanes should select ONLY hermes, not codex nor the empty default — proves the digit was parsed, not defaulted (got: $out)"
+  || fail "case9: answering '1' for lanes (codex, default none) should record codex — proves the digit was parsed, not defaulted (got: $out)"
 grepq "$out" '"alwaysOn": true' \
   || fail "case9: answering '1' for always-on (yes|no, default no) should record the NON-default true — proves the digit was parsed, not defaulted (got: $out)"
 grepq "$out" -F '  1) starter (recommended — press Enter) —' \

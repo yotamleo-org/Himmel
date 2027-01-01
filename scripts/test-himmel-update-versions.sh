@@ -6,8 +6,7 @@
 # Same mock-clone technique as test-himmel-update-chain.sh: himmel-update.sh
 # resolves its own repo root from BASH_SOURCE, so it is copied into a throwaway
 # clone (with a local bare upstream) and run from there. Every external tool is
-# a fixture (claude stub that LOGS every call, stub upgrade.sh, stub qmd-bin.sh,
-# a NousResearch-named local hermes checkout) — the
+# a fixture (claude stub that LOGS every call, stub upgrade.sh, stub qmd-bin.sh) — the
 # real update chain is never run against the station.
 #
 # Covers:
@@ -95,7 +94,6 @@ make_mock_clone() {
     local src_scripts; src_scripts="$(dirname "$SCRIPT")"
     cp "$src_scripts/guardrails/lib.sh"        "$clone/scripts/guardrails/lib.sh"
     cp "$src_scripts/lib/cadence-format.sh"    "$clone/scripts/lib/cadence-format.sh"
-    cp "$src_scripts/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
     cp "$src_scripts/lib/load-dotenv.sh"       "$clone/scripts/lib/load-dotenv.sh"
     cp "$src_scripts/lib/resolve-bun.sh"        "$clone/scripts/lib/resolve-bun.sh"
     cp "$src_scripts/lib/claude-version.sh"     "$clone/scripts/lib/claude-version.sh"
@@ -127,7 +125,7 @@ EOF
 
 run_update() {
     local fh="$1" cl="$2"; shift 2
-    HOME="$fh" HIMMEL_UPDATE_CLAUDE_BIN="$cl" HERMES_HOME="$TMP/no-hermes" \
+    HOME="$fh" HIMMEL_UPDATE_CLAUDE_BIN="$cl" \
         HIMMEL_UPDATE_AUTOSTASH='' CLAUDE_USER_SETTINGS="$fh/.claude/settings.json" \
         LUNA_VAULT_PATH="${LUNA_VAULT_PATH:-}" \
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1
@@ -188,14 +186,6 @@ EOF
 make_luna_fixture "0.4.47" "0.4.30"
 commit_scaffold
 touch -t 202001010000 "$CHECKOUT_DIR/scripts/jira/dist/index.js" 2>/dev/null || { : > "$CHECKOUT_DIR/scripts/jira/dist/index.js"; touch -t 202001010000 "$CHECKOUT_DIR/scripts/jira/dist/index.js"; }
-hb="$TMP/NousResearch/hermes-agent.git"; mkdir -p "$hb"; git init --bare --quiet "$hb"
-hseed="$TMP/hermes-seed"; git clone --quiet "$hb" "$hseed" 2>/dev/null
-git -C "$hseed" config user.email t@t.t; git -C "$hseed" config user.name T
-printf 'a\n' > "$hseed/a"; git -C "$hseed" add a; git -C "$hseed" commit --quiet -m one
-hdef=$(git -C "$hseed" rev-parse --abbrev-ref HEAD); git -C "$hseed" push --quiet origin "HEAD:$hdef" 2>/dev/null
-mkdir -p "$TMP/hermes-home"; git clone --quiet "$hb" "$TMP/hermes-home/hermes-agent" 2>/dev/null
-printf 'b\n' > "$hseed/b"; git -C "$hseed" add b; git -C "$hseed" commit --quiet -m two
-git -C "$hseed" push --quiet origin "HEAD:$hdef" 2>/dev/null
 seed2="$TMP/himmel-seed"; git clone --quiet "$UPSTREAM_BARE" "$seed2" 2>/dev/null
 git -C "$seed2" config user.email t@t.t; git -C "$seed2" config user.name T
 printf 'new\n' > "$seed2/new.txt"; git -C "$seed2" add new.txt; git -C "$seed2" commit --quiet -m "upstream advance"
@@ -207,7 +197,6 @@ export LUNA_VAULT_PATH="$TMP/vault"
 before_head=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
 before_status=$(git -C "$CHECKOUT_DIR" status --porcelain --ignore-submodules)
 before_home=$(find "$fh3" \( -type f -exec cksum {} \; -o -type d -print \) 2>/dev/null | sort)
-before_hermes=$(git -C "$TMP/hermes-home/hermes-agent" rev-parse HEAD)
 UNAME_BIN="$TMP/uname-bin"; mkdir -p "$UNAME_BIN"
 REAL_UNAME="$(command -v uname)"
 {
@@ -220,7 +209,7 @@ STUB
 chmod +x "$UNAME_BIN/uname"
 rc=0
 out=$(HOME="$fh3" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-versions" PATH="$UNAME_BIN:$PATH" \
-      HERMES_HOME="$TMP/hermes-home" HIMMEL_UPDATE_AUTOSTASH='' CLAUDE_USER_SETTINGS="$fh3/.claude/settings.json" \
+      HIMMEL_UPDATE_AUTOSTASH='' CLAUDE_USER_SETTINGS="$fh3/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --versions 2>&1) || rc=$?
 # shellcheck disable=SC2001  # indent every line; a ${//} rewrite reads worse
 echo "$out" | sed 's/^/    | /'
@@ -229,7 +218,7 @@ assert_contains "versions: header" "ecosystem versions" "$out"
 assert_contains "versions: himmel row is behind" "^ *himmel  *behind" "$out"
 assert_contains "versions: jira_cli row is behind" "^ *jira_cli  *behind" "$out"
 assert_contains "versions: qmd_fork row is behind, names the pin" "^ *qmd_fork  *behind .*abcdef1" "$out"
-assert_contains "versions: hermes row is behind" "^ *hermes  *behind" "$out"
+assert_not_contains "versions: no hermes row or note" "hermes" "$out"
 assert_contains "versions: luna_template installed vs available" "^ *luna_template  *behind  *v0\\.4\\.30  *v0\\.4\\.47" "$out"
 assert_not_contains "versions: no cli_proxy row (retired)" "cli_proxy" "$out"
 assert_contains "versions: node behind the .nvmrc pin" "^ *node  *behind .*999" "$out"
@@ -241,7 +230,6 @@ assert_eq "versions: claude stub never invoked" "" "$(cat "$log3")"
 assert_eq "versions: himmel HEAD unchanged (no pull)" "$before_head" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
 assert_eq "versions: himmel tree unchanged" "$before_status" "$(git -C "$CHECKOUT_DIR" status --porcelain --ignore-submodules)"
 assert_eq "versions: fake HOME unchanged" "$before_home" "$(find "$fh3" \( -type f -exec cksum {} \; -o -type d -print \) 2>/dev/null | sort)"
-assert_eq "versions: hermes checkout unchanged (no pull)" "$before_hermes" "$(git -C "$TMP/hermes-home/hermes-agent" rev-parse HEAD)"
 
 echo "Test 4: --versions with everything current -> rc 0"
 make_mock_clone

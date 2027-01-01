@@ -11,7 +11,7 @@ SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 TMP="$(. "$(dirname "$0")/lib/himmel-tmp.sh" && himmel_tmp_mkdir himmel-update-rebuild-stale)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-unset CLAUDE_CONFIG_DIR CODEX_HOME HERMES_HOME HIMMEL_HOME HIMMEL_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME \
+unset CLAUDE_CONFIG_DIR CODEX_HOME HIMMEL_HOME HIMMEL_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME \
     HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_AUTOSTASH HIMMEL_UPDATE_LOG_DIR HIMMEL_UPDATE_VERBOSE HIMMEL_UPDATE_NO_SUDO \
     HIMMELCTL_CACHE_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR HIMMEL_MARKETPLACE_JSON HIMMEL_INSTALLED_PLUGINS_JSON \
     HIMMEL_UPDATE_LIB HIMMEL_UPDATE_LOGGING CLAUDECODE NO_COLOR FORCE_COLOR RS_MOVE_HEAD RS_BUN_FAIL PS_ROWS HIMMEL_RS_OWN_GROUP
@@ -85,7 +85,7 @@ make_rs_repo() {
     mkdir -p "$CHECKOUT_DIR/scripts/guardrails" "$CHECKOUT_DIR/scripts/lib"
     cp "$SCRIPT" "$CHECKOUT_DIR/scripts/himmel-update.sh"
     cp "$SRC_SCRIPTS/guardrails/lib.sh" "$CHECKOUT_DIR/scripts/guardrails/lib.sh"
-    for lib in cadence-format resolve-hermes-py load-dotenv resolve-bun claude-version update-channel plugin-cache-drift; do
+    for lib in cadence-format load-dotenv resolve-bun claude-version update-channel plugin-cache-drift; do
         cp "$SRC_SCRIPTS/lib/$lib.sh" "$CHECKOUT_DIR/scripts/lib/$lib.sh"
     done
     mkdir -p "$CHECKOUT_DIR/scripts/config-ui/agui-web/dist" "$CHECKOUT_DIR/scripts/jira/dist"

@@ -135,7 +135,7 @@ past ordinary mistake and accepts a valid control, and the check is wired
 into the normal local and CI path. Keep judgment classes and rebuttals until
 their own retirement conditions are met. Do not remove review evidence.
 
-`bash scripts/cr/standards-cadence.sh --since 7d` (run from `/cr-tune` step 5) reads
+`bash scripts/handover/standards-cadence.sh --since 7d` (run from `/cr-tune` step 5) reads
 `known-findings.sh --ladder` and writes `<handover-root>/cr-tune/proposals-YYYY-MM-DD.md`.
 It is lean-invoke, not a hook, and changes nothing but that file. Tests:
 `scripts/cr/test-standards-cadence.sh`.

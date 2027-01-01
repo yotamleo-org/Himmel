@@ -186,4 +186,11 @@ greenH3=$(echo "$outH3" | jq -c '[.items[] | select(.severity=="green") | .id] |
 [ "$greenH3" = '["bitbucket-cli-build","jira-cli-dist-build"]' ] || fail "case h3: project-scope items must stay green under a legacy project record on himmel's own checkout (got: $outH3)"
 echo "ok: case h3 — project-scope items stay checked against the checkout (green, not n/a)"
 
+outR=$(runStatusBE --json --items hermes-checkout,hermes-lanes); rcR=$?
+[ "$rcR" -eq 0 ] || fail "case r: retired item ids should exit 0 (got rc=$rcR): $outR"
+echo "$outR" | jq -e '.schemaVersion == 1 and .items == []' >/dev/null || fail "case r: --json should print an empty item list (got: $outR)"
+outR2=$(runStatusBE --items hermes-lanes 2>&1); rcR2=$?
+[ "$rcR2" -eq 0 ] && [ -z "$outR2" ] || fail "case r: without --json it should be silent (rc=$rcR2): $outR2"
+echo "ok: case r — retired item ids: empty JSON list with --json, silence without"
+
 echo "PASS"

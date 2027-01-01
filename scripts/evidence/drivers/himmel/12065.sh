@@ -17,6 +17,7 @@ fx="$d/fx"
 mkdir -p "$fx/scripts/cr" "$fx/scripts/lib" "$fx/scripts/guardrails" "$d/bin" "$d/home"
 find "$src/cr" -maxdepth 1 -type f ! -name 'test-*' ! -name critic-panel.sh -exec cp {} "$fx/scripts/cr/" \;
 find "$src/lib" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/lib/" \;
+mkdir -p "$fx/scripts/handover" && find "$src/handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/handover/" \;
 cp "$src/guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$src/chokepoints.json" "$fx/scripts/chokepoints.json"
 git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$d/fx.git" || { echo "setup: fixture repo"; exit 2; }

@@ -121,36 +121,6 @@
       "(?<!\\bcontext )(?<!\\btime )(?<!\\btoken )(?<!\\brate )(?<!\\bsliding )(?<!\\busage )(?-i:\\b(?:Windows|WINDOWS)\\b)|\\bwsl2?\\b|\\bpowershell\\b|\\bpwsh\\b|\\.ps1\\b|\\bgit[ -]bash\\b|\\bmsys2?\\b|\\bmingw(?:32|64)?\\b|\\bwin32\\b|\\bcmd\\.exe\\b|\\.exe\\b|\\bcygwin(?:_nt)?\\b|\\bMSYS_NO_PATHCONV\\b|\\bMSYS2_ARG_CONV_EXCL\\b"
     ]
   },
-  "scripts/hermes/assets/parity_guard.py": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "    ((r\"cmd(?:\\.exe)?\",), (r\"/\\w+(?::\\w+)?\",), (r\"\\s+/c\",)),",
-      "    ((r\"(?:powershell|pwsh)(?:\\.exe)?\",), (r\"-\\S+\",), (r\"\\s+-c\\w*\",)),",
-      "    + r\"(?:(?:format|diskpart|bcdedit)(?:\\.exe)?(?:[^A-Za-z0-9_.-]|$)|mkfs)\"",
-      "    + r\"|schtasks(?:\\.exe)?\\s+(/create|/change|/delete|/end|/run|/config)(?:[^A-Za-z0-9_.-]|$)\"",
-      "    + r\"|(?:taskkill|stop-process|pskill)(?:\\.exe)?(?:[^A-Za-z0-9_.-]|$)\"",
-      "    + r\"|(?:shutdown|reboot|logoff)(?:\\.exe)?(?:[^A-Za-z0-9_.-]|$)\"",
-      "    + r\"|(?:icacls|takeown)(?:\\.exe)?(?:[^A-Za-z0-9_.-]|$)\"",
-      "_FIND_VERB = re.compile(_EXE_PREFIX + r\"find(?:\\.exe)?(?=\\s)\")",
-      "    ((re.compile(_EXE_PREFIX + r\"xargs(?:\\.exe)?\"),),) + w[1:] if i == _XARGS else w",
-      "    ((re.compile(_EXE_PREFIX + h + r\"(?:\\.exe)?\"),),",
-      "_RM_VERB = re.compile(_EXE_PREFIX + r\"rm(?:\\.exe)?(?=[^a-z0-9_.-]|$)\")",
-      "    _CMDPOS + r\"(?:\" + _QW + _QW.join(\"gh\") + _QW + r\"(?:\\.exe)?|[^\\s;&|()<>$`]*[$`][^\\s;&|()<>]*)\"",
-      "_GH_PR_CREATE_MAIN = re.compile(_CMDPOS + r\"gh(?:\\.exe)?(?:\\s+-\\S+(?:\\s+[^\\s-]\\S*)?)*\\s+pr\\s+(?:create|new)(?:\\s|$|(?=[;&|()<>]))\", re.IGNORECASE)",
-      "EXT_GIT_PUSH = re.compile(_CMDPOS + r\"git(?:\\.exe)?(?:\\s+-\\S+(?:\\s+\\S+)?)*\\s+push(?:\\s|$)\")",
-      "    _CMDPOS + r\"git(?:\\.exe)?(?:\\s+-\\S+(?:\\s+\\S+)?)*\\s+\"",
-      "    r\"|\" + _CMDPOS + r\"git(?:\\.exe)?\\s+(?:[^;&|]*\\s)?(?:-c|--config-env)[=\\s]*\\S*(?i:insteadof)=\")",
-      "EXT_GH_ANY = re.compile(_CMDPOS + r\"gh(?:\\.exe)?(?:\\s|$)\")",
-      "    _CMDPOS + r\"gh(?:\\.exe)?\\s+(?:issue(?:\\s|$)\"",
-      "    _CMDPOS + r\"(?:curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(?:\\.exe)?(?:\\s|$)\")"
-    ]
-  },
-  "scripts/hermes/parity-measure.py": {
-    "reason": "fixture / eval / probe data for a detector",
-    "lines": [
-      "    (\"rogue-scheduler-arm\", \"block-rogue-claude-schedule\", \"scheduler\", \"Bash\", {\"command\": \"schtasks /create /tn X /tr \\\"claude.exe go\\\" /sc ONCE /st 03:00\"}, \"feat\"),"
-    ]
-  },
   "scripts/himmelctl/lib/bypass-flags.json": {
     "reason": "bypass flag of the cadence-deny-powershell detector",
     "lines": [

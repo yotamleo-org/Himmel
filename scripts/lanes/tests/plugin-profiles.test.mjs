@@ -1196,7 +1196,7 @@ test('validateRegistry: mcpCatalog url/command/args — ordinary filesystem path
     mcpCatalog: {
       x: {
         command: '/usr/local/lib/nodemodules/someserver/dist/index.js',
-        args: ['/home/user/documents/mcpservers/server.js', 'C:/Users/user/Documents/github/himmel/scripts/x.js'],
+        args: ['/home/user/documents/mcpservers/server.js', '/srv/user/Documents/github/himmel/scripts/x.js'],
       },
     },
   }), []);

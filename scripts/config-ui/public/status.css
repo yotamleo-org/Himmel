@@ -228,7 +228,6 @@
 .w21-written.w21-warn{color:var(--beta)}
 
 .w21-now{padding:0 20px 28px}
-.w21-credit{margin:18px 20px 0;padding:12px 16px;border:1px solid var(--beta);border-radius:12px;background:var(--surface);font-weight:600}
 .w21-status .w21-goal{margin:0 0 6px;color:var(--muted);font-size:14px;font-weight:600}
 .w21-goal+h1{max-width:none}
 .w21-now-viz{margin-top:18px;padding:16px 18px;border:1px solid var(--rule);border-radius:12px;background:var(--surface)}

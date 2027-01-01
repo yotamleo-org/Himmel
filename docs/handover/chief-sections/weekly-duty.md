@@ -14,7 +14,7 @@ does not replace this.
 - **Run the detector first, then the cadence, then the conflicts and dependency
   lines**, from the primary checkout, each as one bare command:
   `bash scripts/cr/class-recurrence.sh --days 14` then
-  `bash scripts/cr/standards-cadence.sh --since 7d` then
+  `bash scripts/handover/standards-cadence.sh --since 7d` then
   `python3 -I scripts/eval/conflicts/conflicts.py week --days 7` then
   `python3 -I scripts/eval/deps/deps.py week --days 7`.
   `class-recurrence.sh` files or folds `restructure-class-*` tickets;

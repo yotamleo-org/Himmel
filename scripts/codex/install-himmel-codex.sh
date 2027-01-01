@@ -2,10 +2,7 @@
 # install-himmel-codex.sh
 #
 # Provision himmel under the Codex CLI by managing user-global plugin state in
-# ~/.codex/config.toml the SAME way scripts/hermes/install-himmel-profile.sh
-# provisions the hermes side. This is the codex-CLI half of the split:
-#   hermes side : scripts/hermes/install-himmel-profile.{sh,ps1}  (CR/model profile)
-#   codex side  : scripts/codex/install-himmel-codex.{sh,ps1}     (this file)
+# ~/.codex/config.toml.
 #
 # It drives the `codex` CLI, so Codex owns the config writes (trust hashes, MCP
 # secrets, long-path marketplace sources); the one line `codex mcp add` cannot set,

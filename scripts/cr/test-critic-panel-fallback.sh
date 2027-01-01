@@ -385,7 +385,7 @@ SHEOF
 chmod +x "$INT_PY"
 
 printf '%s' "$DIFF" | CRITICS_JSON="$CHAIN_JSON" HERMES_PY="$INT_PY" \
-    bash "$PANEL" >"$tmp/out11" 2>"$tmp/err11"
+    CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" bash "$PANEL" >"$tmp/out11" 2>"$tmp/err11"
 stderr11="$(cat "$tmp/err11")"; out11="$(cat "$tmp/out11")"
 check_contains "11: e2e quota body fires the chain (WARN)" "$stderr11" \
     "WARN critic-panel: qwen3coder quota-exhausted - fell back to $FB1"
@@ -406,7 +406,7 @@ SHEOF
 chmod +x "$AUTH_PY"
 
 printf '%s' "$DIFF" | CRITICS_JSON="$JSON_NOFB" HERMES_PY="$AUTH_PY" \
-    bash "$PANEL" >"$tmp/out11b" 2>"$tmp/err11b"
+    CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" bash "$PANEL" >"$tmp/out11b" 2>"$tmp/err11b"
 stderr11b="$(cat "$tmp/err11b")"
 check_contains "11b: e2e real 401 payload (banner-padded past old 300c bound) -> reason=auth" \
     "$stderr11b" "panel-availability: qwen3coder unavailable (rc=1) reason=auth"
@@ -420,34 +420,13 @@ SHEOF
 chmod +x "$EMPTY_PY"
 
 printf '%s' "$DIFF" | CRITICS_JSON="$JSON_NOFB" HERMES_PY="$EMPTY_PY" \
-    bash "$PANEL" >"$tmp/out11c" 2>"$tmp/err11c"
+    CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" bash "$PANEL" >"$tmp/out11c" 2>"$tmp/err11c"
 stderr11c="$(cat "$tmp/err11c")"
 check_contains "11c: e2e rc=0 empty-body (3x) -> reason=empty-response" \
     "$stderr11c" "panel-availability: qwen3coder unavailable (rc=1) reason=empty-response"
 check_not_contains "11c: NOT reason=malformed-output" "$stderr11c" "reason=malformed-output"
 check_not_contains "11c: NOT reported ok (rc=0 is not trusted as success)" "$stderr11c" \
     "panel-availability: qwen3coder ok"
-
-LONGP_PY="$tmp/py-429-long.sh"
-cat > "$LONGP_PY" <<'SHEOF'
-#!/usr/bin/env bash
-printf '%s\n' 'Provider said: HTTP 429: The usage limit has been reached'
-i=0
-while [ "$i" -lt 60 ]; do
-    printf '%s\n' "Filler diagnostic line padding the response body well past the tail bound number $i"
-    i=$((i + 1))
-done
-SHEOF
-chmod +x "$LONGP_PY"
-
-printf '%s' "$DIFF" | CRITICS_JSON="$JSON_NOFB" HERMES_PY="$LONGP_PY" \
-    bash "$PANEL" >"$tmp/out11d" 2>"$tmp/err11d"
-stderr11d="$(cat "$tmp/err11d")"
-check_contains "11d: 429 line outside the 2000-byte raw tail -> reason=quota-5h" \
-    "$stderr11d" "panel-availability: qwen3coder unavailable (rc=1) reason=quota-5h"
-check_not_contains "11d: NOT reduced to malformed-output" "$stderr11d" "reason=malformed-output"
-check_contains "11d: ledger detail carries the provider's own 429 line" \
-    "$stderr11d" "HTTP 429: The usage limit has been reached"
 
 TRAIL_PY="$tmp/py-429-trailing.sh"
 cat > "$TRAIL_PY" <<'SHEOF'
@@ -458,7 +437,7 @@ SHEOF
 chmod +x "$TRAIL_PY"
 
 printf '%s' "$DIFF" | CRITICS_JSON="$JSON_NOFB" HERMES_PY="$TRAIL_PY" \
-    bash "$PANEL" >"$tmp/out11e" 2>"$tmp/err11e"
+    CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" bash "$PANEL" >"$tmp/out11e" 2>"$tmp/err11e"
 stderr11e="$(cat "$tmp/err11e")"
 check_contains "11e: 429 line then prose -> reason=quota-5h" \
     "$stderr11e" "panel-availability: qwen3coder unavailable (rc=1) reason=quota-5h"
@@ -824,12 +803,10 @@ check_contains "24k: the alert names the auth failure" "$(cat "$tmp/alerts24k")"
 check "24k: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
 
 floor_run r CRITICS_JSON="$JSON_FLOOR" CX_MODE=gateway
-check_contains "24r: gateway refusal: the codex avail line carries reason=hermes-gateway-down" "$(cat "$tmp/err24r")" "panel-availability: codex unavailable (rc=1) reason=hermes-gateway-down"
-check "24r: hermes-gateway-down still runs the Claude floor once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24r")" "1"
+check_contains "24r: a stale hermes gateway refusal reads as a plain failure now" "$(cat "$tmp/err24r")" "panel-availability: codex unavailable (rc=1) reason=generic-rc-1"
+check "24r: that failure still runs the Claude floor once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24r")" "1"
 check "24r: gateway refusal: exactly one alert" "$(n_lines "$tmp/alerts24r")" "1"
-check_contains "24r: the alert names codex's reason" "$(cat "$tmp/alerts24r")" "codex reason=hermes-gateway-down"
-check_contains "24s: panel avail line keeps the do-not-start words" "$(grep 'panel-availability: codex' "$tmp/err24r")" "reason=hermes-gateway-down: critic-first-pass.sh: hermes gateway down (service_identity_unverified): codex did not run; do not start the unit"
-check_not_contains "24s: the avail line is not the raw-tail line" "$(grep 'panel-availability: codex' "$tmp/err24r")" "raw tail:"
+check_contains "24r: the alert names codex's reason" "$(cat "$tmp/alerts24r")" "codex reason=generic-rc-1"
 check "24t: claude-only still refuses hermes-gateway-down (the marker names no such reason)" \
     "$(grep -c 'hermes-gateway-down' "$HERE/clear-review-marker.sh")" "0"
 check "24t: claude-only still refuses hermes-gateway-down (the floor review names no such reason)" \

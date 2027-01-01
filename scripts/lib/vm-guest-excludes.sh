@@ -40,7 +40,7 @@ _vm_guest_loop_globs() {
 
 _vm_guest_inert_lanes_test() {
   local Q='\"' S=' *' id ids entry ere sq="'"
-  id='(codex-exec|hermes-oneshot)'
+  id='(codex-exec)'
   ids="(${Q}${id}${Q}(${S},${S}${Q}${id}${Q})*)?"
   entry="\\{${S}${Q}id${Q}${S}:${S}${Q}${id}${Q}${S},${S}${Q}probe${Q}${S}:${S}"
   entry="${entry}\\{${S}${Q}kind${Q}${S}:${S}${Q}(always|never)${Q}${S}\\}${S}\\}"

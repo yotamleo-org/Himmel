@@ -53,7 +53,7 @@ test("ledgerPath honors HIMMEL_QUOTA_GAUGE_LEDGER override (T22)", () => {
 });
 
 test("ledgerPath default is <HOME>/.himmel/quota-gauge.jsonl (T22)", () => {
-  expect(ledgerPath({ HOME: "C:/Users/test" })).toBe(join("C:/Users/test", ".himmel", "quota-gauge.jsonl"));
+  expect(ledgerPath({ HOME: "/srv/test" })).toBe(join("/srv/test", ".himmel", "quota-gauge.jsonl"));
 });
 
 test("appendQuotaGauge writes one \\n-terminated line; 10 keys canonical order; null rendered", () => {

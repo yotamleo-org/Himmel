@@ -684,7 +684,7 @@ unchanged; only the launcher's own process count falls.
   himmel.coderabbit true`, `coderabbit-available.sh`) or be named in `CR_TRIGGER_REPOS`
   (comma-separated `owner/repo` allowlist). Anything else gets a stderr advisory
   and no comment — the sanctioned review path for a foreign diff is the
-  hermes/codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
+  codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
   `cr_trigger_post_review` (`scripts/lib/coderabbit-trigger-ledger.sh`), the one seam
   both hooks and the forge seam post through.
 - **The Claude lane.** `claudeLane` (exported by `run-hook-with-bash.js`) is true
@@ -2553,8 +2553,7 @@ re-scanned: `eval 'cat .env'` is allowed, as it was before.
 ### `block-destructive-commands.sh` — deterministic destructive-command floor
 
 Fires on Bash/PowerShell. Shared floor with the Codex lane — ports the
-`TERMINAL_DESTRUCTIVE` command classes from
-`scripts/hermes/assets/parity_guard.py` — blocking catastrophic/
+command classes of the retired parity fence — blocking catastrophic/
 shared-machine/irreversible shapes at COMMAND POSITION regardless of
 tool-permission config: recursive `rm` / Windows `del`/`erase`/`rd`/`rmdir`,
 disk/boot mutation (`format`/`diskpart`/`bcdedit`/`mkfs`), disk wipe
@@ -2731,9 +2730,6 @@ the race-free `git tag wip-<slug> "$(git stash create)"`, restored with
 `git stash apply wip-<slug>`. Both of those are allowed forms, so the escape
 hatch is not needed for them; `push` then `tag stash@{0}` is NOT equivalent,
 because another session can drop the entry between the two commands.
-Deliberately NOT part of the
-`parity_guard.py` floor: that ports catastrophic/shared-machine terminal
-shapes, and this is fleet policy about one checkout's shared ref namespace.
 The brief-level twin is `STASH_BAN_LINE` in the lane worker prompts. Fails
 CLOSED on missing `jq` or malformed JSON. Bypass: `GIT_STASH_OK=1` (launching
 shell, session-sticky). Spec: `scripts/hooks/test-block-git-stash.sh`.
@@ -5485,7 +5481,7 @@ as one JSON envelope line (`v`, `ts`, `host`, `source`, `kind`, `session`)
 payload, a bad session id). A broken record never blocks a call that carries a valid
 block: the block check still runs and only the reuse check is skipped. Bypass:
 `RETASK_GUARD_OK=1` in the launching shell (no row is written). Not covered, owned by a follow-up ticket: the
-Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`, Hermes,
+Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`,
 `brief-lint.sh` and the skill templates.
 
 ### `read-clamp.sh` — read-clamp PreToolUse hook

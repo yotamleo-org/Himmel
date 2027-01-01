@@ -1040,7 +1040,7 @@ test("quiet-run orphan gauge is linux-only, reads the injected proc root, and fa
 });
 
 function sessionStart(sessionId: string, startedAt: string, transcriptPath: string | null, host = "test-host"): SessionRunRow {
-  return { v: 1, kind: "session", ev: "start", session_id: sessionId, cwd: "C:\\repo", transcript_path: transcriptPath, host, started_at: startedAt, pid: null };
+  return { v: 1, kind: "session", ev: "start", session_id: sessionId, cwd: "/srv/repo", transcript_path: transcriptPath, host, started_at: startedAt, pid: null };
 }
 
 function sessionEndRow(sessionId: string, endedAt: string, reason: SessionEndReason): SessionRunRow {

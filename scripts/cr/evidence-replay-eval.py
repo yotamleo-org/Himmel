@@ -39,7 +39,7 @@ PAID_CAP = 40
 GENUINE_DAYS = 14
 BLOCKING = ('crit', 'imp')
 VERIFY_PATH = 'scripts/evidence/verify.py'
-RUBRIC_PATH = 'scripts/cr/perspectives/evidence-claim.md'
+RUBRIC_PATH = 'scripts/handover/perspectives/evidence-claim.md'
 
 
 class Refused(Exception):

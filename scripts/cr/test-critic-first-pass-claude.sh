@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-critic-first-pass-claude.sh — the Claude critic row.
 # critic-first-pass.sh routes a claude-api / claude-subscription provider to the
-# official claude binary instead of hermes. Fakes record argv/env/cwd; nothing
+# official claude binary. Fakes record argv/env/cwd; nothing
 # here reaches a network or spends.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -140,6 +140,13 @@ has "1 the prompt reaches the launcher on stdin" "<diff>" "$REC/stdin"
 has "1 the prompt on stdin opens with the critic marker" "[critic-first-pass]" "$REC/stdin"
 hasnt "1 the argv never tells the critic to read a file" "review-prompt" "$REC/argv"
 has "1 cost logged from the usage block" "cost_usd=0.1234" "$W/err"
+
+node -e 'const s="Provider said: HTTP 429: The usage limit has been reached\n"+"Filler diagnostic line padding the response body well past the tail bound\n".repeat(60);process.stdout.write(JSON.stringify({type:"result",subtype:"success",is_error:false,result:s,total_cost_usd:0,usage:{}}))' > "$W/long429.json"
+fresh_rec long429
+ENVELOPE="$W/long429.json" run_cfp claude-api
+check "1b a long 429 body exits 1" 1 "$RC"
+has "1b the quota signal outside the tail surfaces on stderr" "critic-first-pass.sh: raw signal: Provider said: HTTP 429: The usage limit has been reached" "$W/err"
+
 fresh_rec 1k
 CR_TARGET_BRANCH=feat/keyed CR_TARGET_HEAD=abc1234 CR_TARGET_PR=4242 run_cfp claude-api
 has "1k branch reaches the launcher" "HIMMEL_API_BRANCH=feat/keyed" "$REC/env"
@@ -294,7 +301,7 @@ has "10m the panel's signal line is the BROKE line, not the empty raw tail" "cri
 
 mk_tree() {
     local T="$W/tree.$1" f
-    rm -rf "$T"; mkdir -p "$T/scripts/cr" "$T/scripts/lib" "$T/scripts/hermes"
+    rm -rf "$T"; mkdir -p "$T/scripts/cr" "$T/scripts/lib"
     for f in "$REPO"/scripts/cr/*; do ln -s "$f" "$T/scripts/cr/$(basename "$f")"; done
     for f in "$REPO"/scripts/lib/*; do ln -s "$f" "$T/scripts/lib/$(basename "$f")"; done
     rm "$T/scripts/cr/critic-first-pass.sh"; cp "$CFP" "$T/scripts/cr/critic-first-pass.sh"
@@ -325,9 +332,9 @@ run_cfp claude-subscription
 check "10j a subscription bank verdict of SKIPPED-BANK is a decision: exits 5" 5 "$RC"
 
 fresh_rec 11a; mk_tree 11a
-printf '%s\n' '#!/usr/bin/env bash' 'echo "invoke crashed" >&2' 'exit 5' > "$TREE/scripts/hermes/invoke.sh"
-RC=0; printf '%s\n' "$DIFF" | bash "$CFP_RUN" --model qwen/qwen3-coder-480b-a35b-instruct >"$W/out" 2>"$W/err" || RC=$?
-check "11a a hermes invoke that exits 5 is a failure (1), not a skip" 1 "$RC"
+RC=0; printf '%s\n' "$DIFF" | bash "$CFP_RUN" --model qwen/qwen3-coder-480b-a35b-instruct --provider openrouter >"$W/out" 2>"$W/err" || RC=$?
+check "11a an unknown provider has no launcher: a clean skip, exit 5, not hermes" 5 "$RC"
+has "11a stderr names the unknown provider" "unknown provider 'openrouter'" "$W/err"
 fresh_rec 11b; bank 10; mk_tree 11b
 mkdir -p "$W/shim11b"
 printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *"j.type"*) cat >/dev/null; exit 5 ;; esac' "exec $(command -v node) \"\$@\"" > "$W/shim11b/node"

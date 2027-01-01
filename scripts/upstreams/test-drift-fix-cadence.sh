@@ -425,7 +425,7 @@ assert_has "$runbook" "OWED to the operator (<command>)" "drift-fix report templ
 assert_has "$runbook" "not a failed run" "drift-fix says an OWED fork is not a failed run"
 assert_has "$flatbook" "never retry the push" "drift-fix reports a failed plain push and never retries it"
 assert_has "$runbook" "ls-remote --exit-code fork refs/heads/himmel-main-upstream-" "drift-fix proves the new refs are free before it pushes"
-assert_has "$runbook" "bash scripts/himmel-update.sh --skip hermes,env_migration,codex" "drift-fix's unattended catch-up leaves Hermes, the key migration and Codex to a person"
+assert_has "$runbook" "bash scripts/himmel-update.sh --skip env_migration,codex" "drift-fix's unattended catch-up leaves the key migration and Codex to a person"
 assert_lacks "$runbook" "bash scripts/worktree.sh prune" "drift-fix removes only its own worktree"
 resyncbook=$(cat "$SCRIPT_DIR/../../.claude/commands/fork-resync.md")
 assert_lacks "$resyncbook" 'resync-fork.sh <name> --push`' "fork-resync no longer allows resync-fork.sh --push to publish"
