@@ -249,20 +249,21 @@ build_archive
 . "$HERE/../lib/flock.sh"
 exec 9<"$ARC"
 if himmel_flock -n 9; then
-    mkdir "$ARC/.prune.lock"
-    printf '%s\n' "$$" > "$ARC/.prune.lock/pid"
     out="$(
         export RACE_PRUNE_LOCK="$ARC/.prune.lock"
         # shellcheck disable=SC2329
         mkdir() {
-            if [ "$#" -eq 1 ] && [ "$1" = "$RACE_PRUNE_LOCK" ]; then return 0; fi
+            if [ "$#" -eq 1 ] && [ "$1" = "$RACE_PRUNE_LOCK" ]; then
+                command mkdir -p "$1"
+                return
+            fi
             command mkdir "$@"
         }
         export -f mkdir
         run --dest "$ARC" --apply
     )"; rc=$?
-    [ "$rc" -eq 2 ] && exists proj-a/old1.jsonl && pass "a false mkdir success does not enter a held archive" || fail "false mkdir rc=$rc: $out"
-    [ "$(cat "$ARC/.prune.lock/pid" 2>/dev/null || true)" = "$$" ] && pass "the other prune holder keeps its pid" || fail "prune holder lost its pid"
+    [ "$rc" -eq 2 ] && grep -q 'another prune run holds' <<< "$out" && exists proj-a/old1.jsonl && pass "the mutex stops a false mkdir winner before it writes" || fail "false mkdir rc=$rc: $out"
+    [ ! -e "$ARC/.prune.lock" ] && pass "the losing writer does not create an owner record" || fail "the losing writer created an owner record"
 else
     fail "the archive mutex could not be opened for the fixture"
 fi
