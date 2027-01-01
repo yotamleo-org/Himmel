@@ -265,7 +265,7 @@ _provread_json_elem_locate() {
     i=0
     while [ "$i" -lt "$n" ]; do
         elem=$(printf '%s' "$container" | jq -c ".[$i]")
-        esha=$(prov_sha_json "$elem" 2>/dev/null)
+        esha=$(prov_sha_json "$elem") || return 2
         if [ "$esha" = "$elemsha" ]; then printf '[%d]' "$i"; return 0; fi
         sub=$(printf '%s' "$elem" | jq -c 'if (type=="object" and has("hooks") and (.hooks|type=="array")) then .hooks else null end')
         if [ "$sub" != "null" ]; then
@@ -273,7 +273,7 @@ _provread_json_elem_locate() {
             j=0
             while [ "$j" -lt "$m" ]; do
                 sj=$(printf '%s' "$sub" | jq -c ".[$j]")
-                esha=$(prov_sha_json "$sj" 2>/dev/null)
+                esha=$(prov_sha_json "$sj") || return 2
                 if [ "$esha" = "$elemsha" ]; then printf '[%d,"hooks",%d]' "$i" "$j"; return 0; fi
                 j=$((j + 1))
             done
@@ -309,17 +309,17 @@ prov_read_current() {
         json-elem)
             ptr=$(printf '%s' "$u" | jq -r '.unit // ""')
             elemsha=$(printf '%s' "$u" | jq -r '.fields.elem_sha // .eff_post.sha // ""')
-            local pj present container
+            local pj present container rc=0
             pj=$(_provread_json_present "$path" "$ptr")
             present=$(printf '%s' "$pj" | jq -r '.present')
             if [ "$present" != "true" ]; then printf 'ABSENT'; return 0; fi
             container=$(printf '%s' "$pj" | jq -c '.value')
-            if _provread_json_elem_locate "$container" "$elemsha" >/dev/null; then
-                printf '%s' "$elemsha"
-            else
-                prov_sha_text probe >/dev/null || return 1
-                printf 'ABSENT'
-            fi
+            _provread_json_elem_locate "$container" "$elemsha" >/dev/null || rc=$?
+            case "$rc" in
+                0) printf '%s' "$elemsha" ;;
+                1) printf 'ABSENT' ;;
+                *) return 1 ;;
+            esac
             ;;
         block)
             local ext erc
@@ -472,20 +472,22 @@ prov_read_verdict() {
     if [ -n "$backup" ] && [ -r "$backup" ]; then printf 'restore ours\n'; else printf 'keep no-backup\n'; fi
 }
 
+_provread_block_is_put_back() {
+    local file unit owed
+    file=$(printf '%s' "$1" | jq -r '.path')
+    unit=$(printf '%s' "$1" | jq -r '.unit')
+    owed=$(_PROV_READ_MODE=dry prov_read_drop_empty_if_ours "$file" "${unit#/}" --dry-run 2>&1) && [ -z "$owed" ]
+}
+
 prov_read_unit_resolved() {
-    local u="$1" outcome="${2:-}" verdict action reason backup
+    local u="$1" outcome="${2:-}" verdict action reason
     case "$outcome" in
         removed|restored) return 0 ;;
     esac
-    backup=$(printf '%s' "$u" | jq -r '.eff_pre.backup? // empty')
-    case "$_PROV_READ_FAILED_BACKUPS
-" in *"
-${backup:-none}
-"*) return 1 ;; esac
     verdict=$(prov_read_verdict "$u") || return 1
     action="${verdict%% *}"; reason="${verdict#* }"
     case "$action" in
-        surgical) return 0 ;;
+        surgical) _provread_block_is_put_back "$u"; return ;;
     esac
     [ "$action" = "keep" ] && [ "$reason" = "already-base" ] && return 0
     return 1

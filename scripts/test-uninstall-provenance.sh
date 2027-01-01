@@ -480,6 +480,17 @@ out23=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks --purge-sta
 check "RED17 sha mismatch: a purge keeps the saved copy and the record too" \
   "$([ -f "$(env23_backup)" ] && echo kept || echo gone)|$(grep -c 'these backups are still held' <<< "$out23")" 'kept|1'
 check "RED17: a /env backup that fails its recorded sha leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
+new_case red17t
+printf '{"hooks":null}\n' > "$CASE_SETTINGS"
+bash "$lib/wire-pretooluse-hooks.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
+env23_ledger 'if .unit=="/hooks" and .pre.backup != null then .pre.sha = "0000000000000000000000000000000000000000000000000000000000000000" else . end'
+saved23=$(jq -r 'select(.unit=="/hooks" and .pre.backup != null) | .pre.backup' "$HIMMEL_PROVENANCE_DIR/provenance.jsonl" | head -n1)
+env23_uninstall
+check "RED17 hooks: the empty block is left and its saved copy is kept" \
+  "$(jq -c .hooks "$CASE_SETTINGS")|$([ -f "$saved23" ] && echo kept || echo gone)" '{}|kept'
+out23=$(run_uninstall --yes --skip-settings --skip-tasks --skip-plugins --skip-hooks --purge-state 2>&1)
+check "RED17 hooks: a later purge that skips the settings keeps the saved copy" \
+  "$([ -f "$saved23" ] && echo kept || echo gone)|$(grep -c 'these backups are still held' <<< "$out23")" 'kept|1'
 env23_case red17l
 env23_ledger 'if .unit=="/env" and .pre.backup != null then del(.pre.sha) else . end'
 env23_uninstall

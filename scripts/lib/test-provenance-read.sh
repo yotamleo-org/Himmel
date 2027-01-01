@@ -797,6 +797,19 @@ cp -p "$bkje" "$td/je1.bk.orig"
 BEFORE_JE=$(cat "$S9")
 PATH="$td/nohash:$PATH" prov_read_verdict "$u" >/dev/null 2>&1; rcno=$?
 check "6110: hook entry: without a checksum tool it is not taken for absent" "$rcno" "1"
+mkdir -p "$td/oncehash"
+for tool in sha256sum shasum; do
+    real=$(command -v "$tool") || continue
+    cat > "$td/oncehash/$tool" <<EOF
+#!/bin/sh
+in=\$(cat)
+[ "\$in" != '$elemQ' ] || exit 1
+printf %s "\$in" | $real "\$@"
+EOF
+    chmod +x "$td/oncehash/$tool"
+done
+PATH="$td/oncehash:$PATH" prov_read_verdict "$u" >/dev/null 2>&1; rcno=$?
+check "6110: hook entry: a checksum that fails only for this entry is not taken for absent" "$rcno" "1"
 said=$(PATH="$td/nohash:$PATH" prov_read_apply "$u" restore 2>&1); rcno=$?
 check "6110: hook entry: without a checksum tool the restore is refused" "$rcno" "1"
 check "6110: hook entry: and the message names the missing checksum, not a mismatch" "$(printf '%s\n' "$said" | grep -c 'could not compute the checksum'):$(printf '%s\n' "$said" | grep -c 'does not match')" "1:0"
