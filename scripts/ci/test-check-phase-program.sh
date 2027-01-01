@@ -108,6 +108,11 @@ pin "export PHASE_PIN_PROGRAM=$zeros"
 commit corrected >/dev/null
 ask_same
 check "the target branch corrects the branch's digest: red, the branch itself still has the wrong one" "$rc" "1"
+git -C "$P" checkout -q "$head" -- "$PIN"
+echo "$code" > "$NAMED"
+commit renamed >/dev/null
+ask_same
+check "the target branch changes only the named commit: red" "$rc" "1"
 check "no build folder is left behind" "$(git -C "$P" worktree list | wc -l | tr -d ' ')" "1"
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
