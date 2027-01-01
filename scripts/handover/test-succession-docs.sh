@@ -280,7 +280,7 @@ for pf in "$PREFACE" "$JUDGE"; do
     name="$(basename "$pf")"
     absent "$name lock instruction carries no HANDOVER_DIR= prefix" "$(cat "$pf")" "$prefix_shape"
     lock1="$(section "$pf" '^## Before you start' | awk '/^1\. / { f = 1 } /^2\. / { f = 0 } f')"
-    contains "$name step 1 uses the exported HANDOVER_DIR, not a typed one" "$(flat "$lock1")" 'already exported'
+    contains "$name step 1 says to type no HANDOVER_DIR prefix" "$(flat "$lock1")" 'no prefix'
     contains "$name step 1 says <doc> is the absolute path" "$(flat "$lock1")" '**absolute**'
     contains "$name step 1 says why a bare doc name breaks the key" "$(flat "$lock1")" 'not relativized'
 done

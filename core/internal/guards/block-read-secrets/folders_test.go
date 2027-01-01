@@ -1,0 +1,84 @@
+package readsecrets
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"himmel/core/internal/guards"
+	"himmel/core/internal/guards/scripttest"
+)
+
+// The script runs for every row, and the row says which answer it must give and
+// whether Go gives one too. Go never has an answer where the script refuses. The
+// last two rows bring a remembered glob as the script writes it, with one
+// harmless folder only: a first reading does not believe it, a nested one does.
+func TestLargeFoldersAndLongCommands(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the script")
+	}
+	w := build(t)
+	many := w.root + "/many"
+	cases := scripttest.ManyFolders(t, many, w.home+"/.himmel/secrets")
+
+	glob := many + "/linked/*/"
+	entry, err := exec.Command("/bin/bash", "-c", `cd "$1" || exit 1; g=($2); IFS=' '; sum=$(printf '%s' "${g[*]}" | cksum)
+printf '\002%s|%s|%s\003%s\003' "$PWD" "$2" "$sum" "$3"`, "-", w.work, glob, many+"/linked/run-1/").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	memo := "RS_GLOB_MEMO=" + string(entry)
+	cases = append(cases,
+		scripttest.FolderCase{Command: "grep -r x " + glob, Env: []string{memo}, Refuse: true},
+		scripttest.FolderCase{Command: "grep -r x " + glob, Env: []string{memo, "GUARD_UNWRAP_DEPTH=1", "GUARD_EXPANSION_DEPTH=1", "RS_UNROLL_DEPTH=1"}},
+	)
+
+	if made, err := os.ReadDir(filepath.Join(many, "clean")); err != nil || len(made) != 2000 {
+		t.Fatalf("the folder holds %d entries, %v", len(made), err)
+	}
+	for _, c := range cases {
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+			at := w
+			if c.Dir != "" {
+				at.work = c.Dir
+			}
+			at.env = c.Env
+			p := bash(c.Command)
+			code, out, said := at.script(t, p)
+			want := 0
+			if c.Refuse {
+				want = 2
+			}
+			if code != want || out != "" || (said != "") != c.Refuse {
+				t.Errorf("%.200q: the script says %d %q %q, want %d", c.Command, code, out, said, want)
+			}
+			d, err := Check(at.input(p))
+			if err != nil && !errors.Is(err, guards.ErrNoAnswer) || d.Refuse || d.Message != "" || (err == nil) != c.InGo {
+				t.Errorf("%.200q: Go says %+v %v, want an answer %v", c.Command, d, err, c.InGo)
+			}
+			t.Logf("script %d, answered in Go %v: %.120q", code, err == nil, c.Command)
+		})
+	}
+}
+
+func TestNoAnswerInsideASecretFolder(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the script")
+	}
+	w := build(t)
+	w.work = w.home + "/.ssh"
+	if err := os.WriteFile(w.work+"/plain", []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"cat plain", "cat ./plain", "head -n 3 plain"} {
+		if code, _, _ := w.script(t, bash(c)); code != 2 {
+			t.Errorf("%q: the script says %d, want 2", c, code)
+		}
+		if _, err := Check(w.input(bash(c))); !errors.Is(err, guards.ErrNoAnswer) {
+			t.Errorf("%q: Go allows what the script refuses", c)
+		}
+	}
+}

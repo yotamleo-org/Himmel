@@ -19,7 +19,7 @@ W="$(cd "$W" && pwd -P)" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME HIMMEL_UPDATE_CADENCE_STATE_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR \
-    AUTOUPD_PLATFORM AUTOUPD_PROC_VERSION AUTOUPD_RUNNER_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR CADENCE_ALERT_SEND_CMD \
+    AUTOUPD_PLATFORM AUTOUPD_RUNNER_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR CADENCE_ALERT_SEND_CMD \
     STUB_SYSTEMCTL_FAIL STUB_LAUNCHCTL_FAIL STUB_CRON_READ_FAIL STUB_CRON_WRITE_FAIL STUB_GUARD_RC STUB_UPD_RC STUB_GATE
 
 P="$W/primary"; WT="$W/wt"
@@ -27,6 +27,7 @@ mkdir -p "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$REAL_ROOT/scripts/lib/prim.sh" "$REAL_ROOT/scripts/lib/canon-path.sh" "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$P/scripts/lib/"
 cp "$DIR/himmel-update-cadence.sh" "$P/scripts/himmel-update-cadence.sh"
+cp "$DIR/cadence-cron.sh" "$P/scripts/cadence-cron.sh"
 cat > "$P/scripts/himmel-update.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$PWD" "$*" >> "$STUB_UPD_LOG"
@@ -172,7 +173,7 @@ has "an ampersand in the runner path is XML-escaped" "a&amp;b" "$PL"
 AUTOUPD_PLATFORM=launchd cad disarm
 rm -f "$PL"
 
-echo "== cron (WSL, or where systemd is absent)"; export AUTOUPD_PLATFORM=cron
+echo "== cron when systemd is unavailable"; export AUTOUPD_PLATFORM=cron
 printf '0 3 * * * keepme\n' > "$FAKE_CRON"
 cad arm --platform cron
 check "arm exits 0" 0 "$rc"
@@ -187,6 +188,27 @@ check "still one HIMMEL-Update line" 1 "$(grep -c '# HIMMEL-Update' "$FAKE_CRON"
 has "the line moved to :45" "45 * * * * " "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status says armed" "ARMED      HIMMEL-Update (cron)" <(printf '%s\n' "$out")
+cat > "$W/switch-locale" <<'SH'
+x=$(LC_ALL=C true)
+SH
+if env LC_ALL=xx_NONE bash "$W/switch-locale" 2>&1 | grep 'switch-locale: .*setlocale' >/dev/null; then
+    rc=0; out="$(env LC_ALL=xx_NONE bash "$CAD" status --platform cron 2>&1)" || rc=$?
+    check "status with an unknown locale exits 0" 0 "$rc"
+    check "the status read never switches the locale of bash itself" 0 \
+        "$(printf '%s\n' "$out" | grep -c 'himmel-update-cadence.sh: .*setlocale')"
+else
+    echo "SKIP locale switch: this bash does not report it"
+fi
+if [ "$(uname -s)" = Darwin ]; then
+    for ((attempt = 1; attempt <= 64; attempt++)); do
+        rc=0; out="$(env -u LC_ALL -u LANG bash "$CAD" status --platform cron 2>&1)" || rc=$?
+        if [ "$rc" -ne 0 ]; then
+            fail "repeated cron status read $attempt exited $rc: $out"
+            break
+        fi
+    done
+    [ "$attempt" -le 64 ] || pass "64 repeated cron status reads succeed on macOS"
+fi
 printf '5 * * * * again # HIMMEL-Update\n' >> "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status flags a doubled entry" "[DUPLICATE: 2 cron entries]" <(printf '%s\n' "$out")
@@ -218,13 +240,9 @@ check "no sub-command exits 1" 1 "$(bash "$CAD" >/dev/null 2>&1; echo $?)"
 case "$(uname -s)" in
     Darwin) cad status; has "macOS picks launchd" "(launchd)" <(printf '%s\n' "$out") ;;
     Linux)
-        printf 'Linux version 5.15.153.1-microsoft-standard-WSL2\n' > "$W/proc-wsl"
-        printf 'Linux version 6.8.0-generic\n' > "$W/proc-plain"
-        AUTOUPD_PROC_VERSION="$W/proc-wsl" cad status
-        has "WSL picks cron" "(cron)" <(printf '%s\n' "$out")
-        AUTOUPD_PROC_VERSION="$W/proc-plain" cad status
+        cad status
         has "Linux with systemctl picks the systemd user timer" "(systemd)" <(printf '%s\n' "$out")
-        AUTOUPD_PROC_VERSION="$W/proc-plain" AUTOUPD_SYSTEMCTL="$W/bin/no-such-systemctl" cad status
+        AUTOUPD_SYSTEMCTL="$W/bin/no-such-systemctl" cad status
         has "Linux without systemctl falls back to cron" "(cron)" <(printf '%s\n' "$out") ;;
 esac
 

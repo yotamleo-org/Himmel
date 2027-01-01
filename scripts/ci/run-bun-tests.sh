@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Retries a failing bun suite once, preserving the caller's working directory.
-# Exit: 0 passed, 1 merge or setup failed, 2 usage, 86 live state write, 124 no time, else bun's.
+# Exit: 0 passed on the first try, 1 passed only on the retry, or merge or setup failed, 2 usage, 86 live state write, 124 no time, else bun's.
 set -uo pipefail
 case "${1:-}" in
 -h|--help)
@@ -11,7 +11,7 @@ The name labels the run and sets its default time limits; what to test stands in
 test files runs as concurrent buckets; other flags than --dots,
 --reporter=junit, --reporter-outfile and --path-ignore-patterns run serially.
 Variables: BUN_TEST_JOBS (default 4, cap 8; 1 runs serially).
-Exit: 0 passed (first try or retry), 1 reports could not be merged or setup failed, 2 usage or a
+Exit: 0 passed on the first try, 1 passed only on the retry (FLAKE), or reports could not be merged or setup failed, 2 usage or a
 refused exempt file, 124 no time left, 86 a write into live himmel state (never retried on the first
 attempt), else the failing retry's bun code.
 EOF
@@ -27,6 +27,7 @@ suite="$1"; shift
 . "$ROOT/scripts/lib/prim.sh" || exit 1
 # shellcheck source=scripts/lib/portable-timeout.sh
 . "$ROOT/scripts/lib/portable-timeout.sh" || exit 1
+LOOK="$ROOT/scripts/lib/look-timeout.sh"
 logs=$(tmpdir) || exit 1
 trap 'rm -rf "$logs"' EXIT
 jobs=${BUN_TEST_JOBS:-4}
@@ -137,24 +138,31 @@ else
   done
 fi
 run_bucket() {
-  local i="$1" a="$2" l rc began=$SECONDS lim file said
-  local args=()
-  lim=$((total - SECONDS + started))
+  local i="$1" a="$2" l rc began=$SECONDS lim most file said
+  local args=() look=()
+  most=$((total - SECONDS + started))
+  [ "$most" -ge 1 ] || most=1
+  lim=$most
   [ "$lim" -le "$limit" ] || lim=$limit
-  [ "$lim" -ge 1 ] || lim=1
+  look=(bash "$LOOK" --name "$suite attempt $a" --log "$logs/$i.$a.log" --report "$logs/$i.$a.look" --limit "$lim" --most "$most" --grace 0 --)
   export BUN_TEST_TRACE="$logs/$i.$a.file"
   export BUN_TEST_PART=1/1
   [ ! -s "$logs/part.$i" ] || BUN_TEST_PART=$(<"$logs/part.$i")
   rm -f "$logs/$i.xml"
-  while IFS= read -r l; do args+=("$l"); done < "$logs/args.$i"
+  while IFS= read -r l; do [ "$a$l" = 2--dots ] || args+=("$l"); done < "$logs/args.$i"
   if [ "$nb" -eq 1 ]; then
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- "${look[@]}" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
     rc=${PIPESTATUS[0]}
   else
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- "${look[@]}" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
     rc=$?
   fi
-  if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ $((SECONDS - began)) -ge "$lim" ]; then
+  if [ "$nb" -eq 1 ]; then
+    tee -a "$logs/$i.$a.log" < "$logs/$i.$a.look"
+  else
+    cat "$logs/$i.$a.look" >> "$logs/$i.$a.log"
+  fi
+  if [ "$rc" -eq 124 ] && [ $((SECONDS - began)) -ge "$lim" ] && grep -q ', stopping it\. Its processes:$' "$logs/$i.$a.look"; then
     file="none (no test had started)"
     [ ! -s "$logs/$i.$a.file" ] || file=$(<"$logs/$i.$a.file")
     said="[TIMEOUT] $suite — attempt $a: a bun process reached the $lim s limit and was stopped; last test file started: ${file#"$PWD"/}"
@@ -210,14 +218,9 @@ only_time() {
     done
   done
 }
-merge_junit() {
-  [ "$nb" -gt 1 ] && [ -n "$outfile" ] || return 0
-  local i present=()
-  for i in $(seq 1 "$nb"); do
-    [ -s "$logs/$i.xml" ] || return 1
-    present+=("$logs/$i.xml")
-  done
-  mkdir -p "$(dirname "$outfile")" || return 1
+join_junit() {
+  local to="$1"
+  shift
   awk '
     FNR == 1 { next }
     /^<testsuites / {
@@ -235,7 +238,17 @@ merge_junit() {
       printf "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
       printf "<testsuites name=\"bun test\" tests=\"%d\" assertions=\"%d\" failures=\"%d\" skipped=\"%d\" time=\"%s\">\n", sum["tests"], sum["assertions"], sum["failures"], sum["skipped"], sum["time"]
       printf "%s</testsuites>\n", body
-    }' "${present[@]}" > "$logs/merged.xml" && cp "$logs/merged.xml" "$outfile"
+    }' "$@" > "$logs/merged.xml" && cp "$logs/merged.xml" "$to"
+}
+merge_junit() {
+  [ "$nb" -gt 1 ] && [ -n "$outfile" ] || return 0
+  local i present=()
+  for i in $(seq 1 "$nb"); do
+    [ -s "$logs/$i.xml" ] || return 1
+    present+=("$logs/$i.xml")
+  done
+  mkdir -p "$(dirname "$outfile")" || return 1
+  join_junit "$outfile" "${present[@]}"
 }
 finish() {
   merge_junit
@@ -267,8 +280,68 @@ if [ "${#failed[@]}" -eq 0 ]; then
   printf '[PASS] %s\n' "$suite"
   exit 0
 fi
+record_flake() {
+  local cases="$1" title="$2" ledger repo sha escaped retry_elapsed_ms=$(( (SECONDS - start) * 1000 ))
+  ledger="${SUITE_FLAKE_LEDGER:-${HOME:+$HOME/.himmel/suite-flake-ledger.jsonl}}"
+  repo="${SUITE_FLAKE_REPO_ID:-}"
+  if [ -z "$repo" ] && [ -r "$ROOT/scripts/lib/flake-repo-id.sh" ]; then
+    # shellcheck source=scripts/lib/flake-repo-id.sh
+    . "$ROOT/scripts/lib/flake-repo-id.sh"
+    repo=$(_flake_repo_id "$ROOT")
+  fi
+  sha=$(git -C "$ROOT" rev-parse HEAD)
+  if [ -n "$ledger" ] && [ -n "$repo" ] && [ ! -L "$ledger" ]; then
+    if ! { mkdir -p "$(dirname "$ledger")" && jq -cn \
+        --arg host "$(hostname)" --arg suite "$suite" --arg repo "$repo" \
+        --arg case "${cases:0:1000}" --arg sha "$sha" --arg run "${GITHUB_RUN_ID:-}" \
+        --argjson ts "$(date +%s)" --argjson rc "$first_rc" --argjson retry_elapsed_ms "$retry_elapsed_ms" \
+        '{v:1,ts:$ts,host:$host,source:"run-bun-tests",kind:"flake",suite:$suite,repo:$repo,case:$case,rc:$rc,sha:$sha,run:$run,retry_elapsed_ms:$retry_elapsed_ms}' >> "$ledger"; }; then
+      printf 'WARN: could not append flake ledger: %s\n' "$ledger" >&2
+    fi
+  else
+    printf 'WARN: flake not recorded: missing ledger/repo or symlink ledger\n' >&2
+  fi
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    escaped="${suite//%/%25}"
+    escaped="${escaped//$'\r'/%0D}"
+    escaped="${escaped//$'\n'/%0A}"
+    printf '::warning title=FLAKE::%s\n' "$escaped"
+  fi
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ ! -L "$GITHUB_STEP_SUMMARY" ]; then
+    # shellcheck disable=SC2016 # Markdown backticks are literal.
+    printf '\n### FLAKE: %s\n\n- `%s` (first rc=%s, retry_ms=%s)\n' "$title" "$suite" "$first_rc" "$retry_elapsed_ms" >> "$GITHUB_STEP_SUMMARY" || true
+  fi
+}
+recovered_cases() {
+  local i
+  for i in "${failed[@]}"; do
+    [ ! -e "$logs/$i.2.stopped" ] || continue
+    grep -Eq 'Ran [0-9]+ tests? across' "$logs/$i.2.log" || continue
+    awk '
+      /[._](test|spec)\.[cm]?[jt]sx?:$/ { file = $0; next }
+      !/^\((pass|fail)\) / { next }
+      { key = file substr($0, 7); sub(/ \[[0-9.]+m?s\]$/, "", key) }
+      FILENAME == ARGV[1] { if (/^\(pass/) passed[key]; else again[key]; next }
+      /^\(fail/ && (key in passed) && !(key in again) { print substr(file, 1, 300); print substr($0, 1, 300) }
+    ' "$logs/$i.2.log" "$logs/$i.1.log"
+  done | head -n 6
+}
 start=$SECONDS
+report_of() { if [ "$nb" -eq 1 ]; then printf '%s' "$outfile"; else printf '%s' "$logs/$1.xml"; fi; }
+for i in "${failed[@]}"; do
+  report=$(report_of "$i")
+  [ -z "$report" ] || ! grep -q ' failures="[1-9]' "$report" || mv "$report" "$logs/$i.first.xml"
+done
 run_round 2 "${failed[@]}"
+for i in "${failed[@]}"; do
+  [ -s "$logs/$i.first.xml" ] || continue
+  report=$(report_of "$i")
+  if [ "$(bucket_rc "$i" 2)" -ne 0 ] && [ -s "$report" ]; then
+    join_junit "$report" "$logs/$i.first.xml" "$report" || rm -f "$report"
+  else
+    cp "$logs/$i.first.xml" "$report"
+  fi
+done
 for i in "${failed[@]}"; do
   if [ "$(bucket_rc "$i" 2)" -eq 86 ] && witness_hit "$i" 2; then
     printf '[FAIL] %s — live-state write on the retry\n' "$suite"
@@ -279,6 +352,11 @@ for i in "${failed[@]}"; do
   rc=$(bucket_rc "$i" 2)
   [ "$rc" -ne 0 ] || continue
   if only_time "${failed[@]}"; then mark_no_result; fi
+  recovered=$(recovered_cases)
+  if [ -n "$recovered" ]; then
+    printf '[FLAKE] %s — these passed on the single retry, others failed twice:\n%s\n' "$suite" "$recovered"
+    record_flake "$recovered" "some tests passed on the single retry, others failed twice"
+  fi
   printf '[FAIL] %s — failed both attempts (first rc=%s, retry rc=%s)\n' "$suite" "$(bucket_rc "$i" 1)" "$rc"
   finish "$rc"
 done
@@ -288,34 +366,6 @@ if ! merge_junit; then
   exit 1
 fi
 printf '[FLAKE] %s — passed on single retry (first rc=%s, retry_ms=%s)\n' "$suite" "$first_rc" "$retry_elapsed_ms"
-ledger="${SUITE_FLAKE_LEDGER:-${HOME:+$HOME/.himmel/suite-flake-ledger.jsonl}}"
-repo="${SUITE_FLAKE_REPO_ID:-}"
-if [ -z "$repo" ] && [ -r "$ROOT/scripts/lib/flake-repo-id.sh" ]; then
-  # shellcheck source=scripts/lib/flake-repo-id.sh
-  . "$ROOT/scripts/lib/flake-repo-id.sh"
-  repo=$(_flake_repo_id "$ROOT")
-fi
-sha=$(git -C "$ROOT" rev-parse HEAD)
 cases=$(awk '/^\[TIMEOUT\]/ {hung=hung substr($0,1,300) "\n"; next} /\.test\.[cm]?[jt]sx?:/ {file=$0} /\(fail\)|^[[:space:]]*(not ok|FAIL|\[FAIL\])/ {if (++n <= 3) rows=rows substr(file,1,300) "\n" substr($0,1,300) "\n"} END {printf "%s%s", hung, rows}' "$logs/1.log")
-if [ -n "$ledger" ] && [ -n "$repo" ] && [ ! -L "$ledger" ]; then
-  if ! { mkdir -p "$(dirname "$ledger")" && jq -cn \
-      --arg host "$(hostname)" --arg suite "$suite" --arg repo "$repo" \
-      --arg case "${cases:0:1000}" --arg sha "$sha" --arg run "${GITHUB_RUN_ID:-}" \
-      --argjson ts "$(date +%s)" --argjson rc "$first_rc" --argjson retry_elapsed_ms "$retry_elapsed_ms" \
-      '{v:1,ts:$ts,host:$host,source:"run-bun-tests",kind:"flake",suite:$suite,repo:$repo,case:$case,rc:$rc,sha:$sha,run:$run,retry_elapsed_ms:$retry_elapsed_ms}' >> "$ledger"; }; then
-    printf 'WARN: could not append flake ledger: %s\n' "$ledger" >&2
-  fi
-else
-  printf 'WARN: flake not recorded: missing ledger/repo or symlink ledger\n' >&2
-fi
-if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  escaped="${suite//%/%25}"
-  escaped="${escaped//$'\r'/%0D}"
-  escaped="${escaped//$'\n'/%0A}"
-  printf '::warning title=FLAKE::%s\n' "$escaped"
-fi
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ ! -L "$GITHUB_STEP_SUMMARY" ]; then
-  # shellcheck disable=SC2016 # Markdown backticks are literal.
-  printf '\n### FLAKE: suite passed on single retry\n\n- `%s` (first rc=%s, retry_ms=%s)\n' "$suite" "$first_rc" "$retry_elapsed_ms" >> "$GITHUB_STEP_SUMMARY" || true
-fi
-exit 0
+record_flake "$cases" "suite passed on single retry"
+exit 1

@@ -58,7 +58,7 @@ git -C "$fs/opt/himmel" checkout -q --detach FETCH_HEAD
 [ "$(git -C "$fs/opt/himmel" rev-parse HEAD)" = "$HIMMEL_PIN" ] || die "the himmel clone is not at the pin $HIMMEL_PIN"
 in_fs git config --system --add safe.directory '*'
 in_fs bash -c 'cd /opt/himmel && PRE_COMMIT_HOME=/opt/pre-commit pre-commit install-hooks'
-hooks="$(in_fs python3 -c '
+hooks="$(in_fs python3 -I -c '
 import yaml
 for r in yaml.safe_load(open("/opt/himmel/.pre-commit-config.yaml"))["repos"]:
     if r["repo"] in ("local", "meta"):

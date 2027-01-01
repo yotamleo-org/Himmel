@@ -2339,7 +2339,7 @@ assert_eq "$promote_lines_after" "$((promote_lines_before + 1))" "malformed-ledg
 
 fi
 mkdir -p "$fx/scripts/handover/chief-kit"
-cp "$HERE/../handover/chief-kit/write-verdict.sh" "$fx/scripts/handover/chief-kit/write-verdict.sh"
+cp "$HERE/../handover/write-verdict.sh" "$fx/scripts/handover/write-verdict.sh"
 cp "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/delta-class.sh"
 for lib in go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh; do
     cp "$HERE/../lib/$lib" "$fx/scripts/lib/$lib"
@@ -2368,7 +2368,7 @@ trap 'rm -rf "$tmp" "$jev"' EXIT
 printf 'class: option-parsing\n\nthe fix does not hold\n' > "$jev/judge-evidence.md"
 judge() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$1" "$2" "$3" \
         --pr 1 --evidence-file "$jev/judge-evidence.md" >/dev/null 2>"$tmp/judge-$1.err" || fail "judge writes $1 $2"
 }
 start_round() {
@@ -2376,7 +2376,7 @@ start_round() {
 }
 judge_go() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$1" GO "$2" \
         --pr "$3" --evidence-file "$jev/judge-evidence.md" >/dev/null 2>"$tmp/judge-go-$1.err" || fail "judge writes GO $1 at $2"
 }
 if _rounds_part a; then
@@ -2454,7 +2454,7 @@ for pb_case in pb-accept pb-branch-ok pb-go pb-other-head pb-other-pr pb-no-pr-l
         pb-other-branch) pb_branch=some-other-branch ;;
     esac
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4632 \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$pb_case" "$pb_word" "$pb_head" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$pb_case" "$pb_word" "$pb_head" \
         --pr "$pb_pr" ${pb_branch:+--branch "$pb_branch"} --evidence-file "$jev/judge-evidence.md" \
         >/dev/null 2>"$tmp/judge-$pb_case.err" || fail "judge writes $pb_case"
     [ "$pb_case" != pb-unsigned ] || sed -i.bak '/^mac: /d' "$vscope/$pb_case/judge.md"
@@ -2489,7 +2489,7 @@ for pb_case in pv-bound pv-gh-fails pv-no-pr-line pv-other-pr pv-other-branch; d
     esac
     for pb_head in "$pb_anc" "$pb_r3"; do
         env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4632 \
-            bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$pb_case" NO-GO "$pb_head" \
+            bash "$fx/scripts/handover/write-verdict.sh" "$pb_case" NO-GO "$pb_head" \
             --pr "$pb_pr" ${pb_branch:+--branch "$pb_branch"} --evidence-file "$jev/judge-evidence.md" \
             >/dev/null 2>"$tmp/judge-$pb_case.err" || fail "judge writes $pb_case"
     done
@@ -2566,7 +2566,7 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
     printf 'class: %s\nclass-reason: fixture\n%s\n\nnext finding\n' "$cc_next_class" "$cc_layer" > "$jev/judge-evidence.md"
     if [ "$class_case" = go-layer-unbound-nogo-buys-nothing ]; then
         env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
-            bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$class_case-next" NO-GO "$cc_second" \
+            bash "$fx/scripts/handover/write-verdict.sh" "$class_case-next" NO-GO "$cc_second" \
             --pr 2 --evidence-file "$jev/judge-evidence.md" >/dev/null 2>"$tmp/judge-$class_case-next.err" || fail "judge writes $class_case-next for another PR"
     else
         judge "$class_case-next" NO-GO "$cc_second"
@@ -2583,7 +2583,7 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
     if [ "$class_case" = foreign-pr-layer-decision-refused ]; then
         printf 'class: option-parsing\nlayer-decision: os signed for another PR\n\nforeign\n' > "$jev/judge-evidence.md"
         env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
-            bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "a-$class_case-next" NO-GO "$cc_second" \
+            bash "$fx/scripts/handover/write-verdict.sh" "a-$class_case-next" NO-GO "$cc_second" \
             --pr 2 --evidence-file "$jev/judge-evidence.md" >/dev/null 2>"$tmp/judge-foreign.err" || fail "judge writes foreign-pr record"
     fi
     if [ "$class_case" = unreadable-sibling-fails-closed ]; then
@@ -2641,7 +2641,7 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
                     rm -f "$tmp/noop-index"
                     cc_noop="$vscope/$class_case-next/delta-noop-$cc_fourth.md" cc_nrc=0
                     (cd "$repo" && env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY HIMMEL_REPO="$repo" CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
-                        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$class_case-next" GO "$cc_fourth" \
+                        bash "$fx/scripts/handover/write-verdict.sh" "$class_case-next" GO "$cc_fourth" \
                         --pr 1 --evidence-file "$jev/judge-evidence.md" --delta-noop "$cc_third") \
                         >/dev/null 2>"$tmp/judge-$class_case-noop.err" || cc_nrc=$?
                     assert_eq "$cc_nrc" "2" "13392 $class_case: the writer signs no carry over a commit of its own"
@@ -3259,7 +3259,7 @@ for sx_case in sx-ok sx-unsigned sx-edited sx-other-pr sx-other-branch sx-nogo-b
         sx-other-branch) sx_branch=some-other-branch ;;
     esac
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4984 \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$sx_case" GO "$sx_head" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$sx_case" GO "$sx_head" \
         --pr "$sx_pr" ${sx_branch:+--branch "$sx_branch"} --evidence-file "$jev/judge-evidence.md" \
         >/dev/null 2>"$tmp/judge-$sx_case.err" || fail "judge writes $sx_case"
     case "$sx_case" in
@@ -3273,7 +3273,7 @@ for sx_case in sx-ok sx-unsigned sx-edited sx-other-pr sx-other-branch sx-nogo-b
         sx-bound-nogo-beside)
             printf 'class: tool-defaults\n\na bound NO-GO for the same head\n' > "$jev/judge-evidence.md"
             (cd "$repo" && env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY HIMMEL_REPO="$repo" CLAUDE_CODE_SESSION_ID=judge-sess-5109 \
-                bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$sx_case-nogo" NO-GO "$sx_head" \
+                bash "$fx/scripts/handover/write-verdict.sh" "$sx_case-nogo" NO-GO "$sx_head" \
                 --pr 1 --evidence-file "$jev/judge-evidence.md" --bind-reviewed "$sx_r3") \
                 >/dev/null 2>"$tmp/judge-$sx_case-nogo.err" || fail "judge writes $sx_case-nogo bound" ;;
     esac
@@ -3958,7 +3958,7 @@ jga_origin="$(git -C "$repo" remote get-url origin)"
 jga_fx_origin="$(git -C "$fx" remote get-url origin 2>/dev/null)" || jga_fx_origin=""
 jga_rec() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-7828 \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$1" GO "$2" \
         --pr 1 ${3:+"$3" "$4"} --evidence-file "$jev/judge-evidence.md" \
         >/dev/null 2>"$tmp/judge-$1.err" || fail "judge writes $1"
 }
@@ -3997,7 +3997,7 @@ jga_url=https://github.com/yotamleo-org/himmel-voice.git
 cired_rows 'completed\tsuccess\tlint\n'
 jna_rec() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-7828 \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$1" "$2" "$3" \
         --pr 1 ${4:+"$4" "$5"} --evidence-file "$jev/judge-evidence.md" \
         >/dev/null 2>"$tmp/judge-$1.err" || fail "judge writes $1"
 }
@@ -4045,7 +4045,7 @@ git -C "$repo" remote set-url origin "$jga_origin"
 git -C "$repo" checkout -q jg63c
 jgo_rec() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-6303 \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$1" "$2" "$3" \
         --pr "$4" ${5:+--branch "$5"} --evidence-file "$jev/judge-evidence.md" \
         >/dev/null 2>"$tmp/judge-$1.err" || fail "judge writes $1"
 }
@@ -4083,7 +4083,7 @@ assert_eq "$jgo_vrc" "2" "6303 (i) a branch name that breaks the JSON row is ref
 assert_has "$jgo_out" "cannot be written into a ledger row" "6303 (i) the refusal names the ledger row"
 jgo_recb() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-6427 \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$1" GO "$2" \
         --branch "$3" --evidence-file "$jev/judge-evidence.md" \
         >/dev/null 2>"$tmp/judge-$1.err" || fail "judge writes $1 (branch-bound)"
 }

@@ -346,7 +346,7 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -n "$SESSION_ID" ]; then
     STOP_NOTE_RECORD="$STOP_STATE/$SESSION_SLUG.path"
     if [ "${1:-}" != "--locked-stop" ]; then
         if mkdir -p "$STOP_STATE"; then
-            printf '%s' "$PAYLOAD" | python3 -B -c '
+            printf '%s' "$PAYLOAD" | python3 -I -B -c '
 import fcntl
 import hashlib
 import os

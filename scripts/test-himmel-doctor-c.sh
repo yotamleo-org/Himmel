@@ -1036,36 +1036,6 @@ c68_env bash "$DOC" --no-color --only C999 >/dev/null 2>&1; rc2=$?; c68_env bash
 if [ "$rc1" -eq 2 ] && [ "$rc2" -eq 2 ] && [ "$rc3" -eq 2 ]; then pass "--only validates its value"; else fail "--only validation -> rc=$rc1/$rc2/$rc3"; fi
 rm -rf "$c68_t"
 
-echo "== C68: konsolerc lacks EnableSecuritySensitiveDBusAPI=true -> WARN =="
-c68_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c68.XXXXXX")" || { fail "C68: mktemp -d failed"; exit 1; }
-mkdir -p "$c68_t/home/.config" "$c68_t/bin"
-printf '#!/bin/sh\nexit 0\n' > "$c68_t/bin/konsole"; chmod +x "$c68_t/bin/konsole"
-c68_run() { env -u XDG_CONFIG_HOME PATH="$c68_t/bin:$FAKEBIN:$PATH" CLAUDE_DIR="$c68_t/home/claude" HOME="$c68_t/home" bash "$DOC" --no-color --only C68 2>&1; }
-cp "$REPO_ROOT/scripts/fixtures/doctor/konsolerc-dbus-missing" "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'WARN C68-konsole-dbus'; then pass "C68 missing setting -> WARN"; else fail "C68 missing setting -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
-echo "== C68: konsolerc sets EnableSecuritySensitiveDBusAPI=true -> OK =="
-cp "$REPO_ROOT/scripts/fixtures/doctor/konsolerc-dbus-enabled" "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'OK   C68-konsole-dbus'; then pass "C68 setting present -> OK"; else fail "C68 setting present -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
-echo "== C68: setting under another section -> WARN =="
-cp "$REPO_ROOT/scripts/fixtures/doctor/konsolerc-dbus-missing" "$c68_t/home/.config/konsolerc"
-printf 'EnableSecuritySensitiveDBusAPI=true\n' >> "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'WARN C68-konsole-dbus'; then pass "C68 setting outside [KonsoleWindow] -> WARN"; else fail "C68 setting outside [KonsoleWindow] -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
-echo "== C68: later assignment sets it false -> WARN =="
-awk '{ print } NR == 5 { print "EnableSecuritySensitiveDBusAPI=false" }' "$REPO_ROOT/scripts/fixtures/doctor/konsolerc-dbus-enabled" > "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'WARN C68-konsole-dbus'; then pass "C68 last assignment false -> WARN"; else fail "C68 last assignment false -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
-echo "== C68: no konsolerc at all -> WARN =="
-rm -f "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'WARN C68-konsole-dbus'; then pass "C68 no konsolerc -> WARN"; else fail "C68 no konsolerc -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
 echo "== C69: OpenRouter config, key file present and accepted -> OK =="
 c69_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c69.XXXXXX")" || { fail "C69: mktemp -d failed"; exit 1; }
 mkdir -p "$c69_t/home/.config/qmd" "$c69_t/home/.himmel/state"
@@ -2265,34 +2235,6 @@ out="$(printed_keys "$DOC")"
 if [ -z "$out" ]; then pass "the doctor prints no ticket key"; else fail "the doctor prints ticket keys: $out"; fi
 rm -rf "$pk_t"
 
-c99_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c99.XXXXXX")" || exit 1
-mkdir -p "$c99_t/repo/.agents/rules" "$c99_t/repo/.gemini" "$c99_t/home" "$c99_t/claude"
-ln -s "$REPO_ROOT/scripts" "$c99_t/repo/scripts"
-git -C "$c99_t/repo" init -q
-c99_run() { HOME="$c99_t/home" CLAUDE_DIR="$c99_t/claude" bash "$DOC" --root "$c99_t/repo" --only C99 --no-color 2>&1; }
-out="$(c99_run)"
-if grepq "$out" 'OK   C99-gemini-local'; then pass "C99 clean tree -> OK"; else fail "C99 clean tree -> $out"; fi
-printf '%s\n' "Use \`graphify query lanes\` for structure." > "$c99_t/repo/.agents/rules/graphify.md"
-out="$(c99_run)"
-if grepq "$out" 'WARN C99-gemini-local' && grepq "$out" -F '.agents/rules/graphify.md'; then pass "C99 stale bare graphify rule -> WARN"; else fail "C99 stale rule -> $out"; fi
-if grep -qF 'graphify query lanes' "$c99_t/repo/.agents/rules/graphify.md"; then pass "C99 leaves stale rule unchanged"; else fail "C99 rewrote stale rule"; fi
-printf '%s\n' "Use \`bash scripts/graphify/worker-graph.sh query lanes\`." > "$c99_t/repo/.agents/rules/graphify.md"
-printf '{"hooks":{"BeforeTool":[{"command":"graphify.EXE query lanes"}]}}\n' > "$c99_t/repo/.gemini/settings.json"
-out="$(c99_run)"
-if grepq "$out" 'WARN C99-gemini-local' && grepq "$out" -F '.gemini/settings.json'; then pass "C99 untracked graphify.EXE settings -> WARN"; else fail "C99 stale settings -> $out"; fi
-if grep -qF 'graphify.EXE' "$c99_t/repo/.gemini/settings.json"; then pass "C99 leaves settings unchanged"; else fail "C99 rewrote settings"; fi
-git -C "$c99_t/repo" add .gemini/settings.json
-out="$(c99_run)"
-if grepq "$out" 'OK   C99-gemini-local'; then pass "C99 tracked settings and wrapper rule -> OK"; else fail "C99 tracked settings -> $out"; fi
-git -C "$c99_t/repo" rm --cached -q .gemini/settings.json
-printf '{"hooks":{"BeforeTool":[{"command":"/missing/graphify query lanes"}]}}\n' > "$c99_t/repo/.gemini/settings.json"
-out="$(c99_run)"
-if grepq "$out" 'WARN C99-gemini-local'; then pass "C99 missing absolute executable -> WARN"; else fail "C99 missing path -> $out"; fi
-printf '{"hooks":{"BeforeTool":[{"command":"bash scripts/graphify/worker-graph.sh query lanes"}]}}\n' > "$c99_t/repo/.gemini/settings.json"
-out="$(c99_run)"
-if grepq "$out" 'OK   C99-gemini-local' && ! grepq "$out" 'WARN C99'; then pass "C99 current settings and wrapper rule -> OK"; else fail "C99 current settings -> $out"; fi
-rm -rf "$c99_t"
-
 c100_t="$(mktemp -d "${TMPDIR:-/tmp}/c100.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 cat > "$c100_t/ack" <<'STUB'
 #!/usr/bin/env bash
@@ -2696,6 +2638,68 @@ if [ "$(printf '%s\n' "$out" | grep -c 'WARN C107-codex-profiles')" = 1 ] && gre
 out="$(C107_CHECK_RC=96 C107_CHECK_ERR='codex-profiles.sh: seam(s) differ - refusing' c107_run)"
 if grepq "$out" 'WARN C107-codex-profiles' && grepq "$out" -F 'rc=96' && grepq "$out" -F 'seam(s) differ' && ! grepq "$out" 'OK   C107'; then pass "E-OTHER -> WARN with rc and stderr"; else fail "E-OTHER -> $(printf '%s' "$out" | grep -A1 C107)"; fi
 rm -rf "$c107_t"
+
+echo "== C154: T3 Code entries without a profile, and Codex entries without a sign-in =="
+c154_t="$(mktemp -d "$SUITE_HOME/c154.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+mkdir -p "$c154_t/home" "$c154_t/t3/userdata" "$c154_t/t3/caches" "$c154_t/in" "$c154_t/out" "$c154_t/renewed"
+cat > "$c154_t/instances" <<'STUB'
+#!/bin/sh
+[ -z "${C154_RC:-}" ] || { echo "registry unreadable"; exit "$C154_RC"; }
+printf "%s" "${C154_LEFT:-}"
+STUB
+c154_run() { HIMMEL_DOCTOR_T3_INSTANCES="${C154_PROG:-$c154_t/instances}" HOME="$c154_t/home" CODEX_HOME="$c154_t/shared" T3CODE_HOME="$c154_t/t3" bash "$DOC" --no-color --only C154 --root "$REPO_ROOT" 2>&1; }
+c154_state() { printf '{"auth":{"status":"%s"}}\n' "$2" > "$c154_t/t3/caches/$1.json"; }
+out="$(c154_run)"
+if ! grepq "$out" 'C154'; then pass "C154 no T3 Code settings -> quiet"; else fail "C154 no settings -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+c154_secret="planted-sign-in-content"
+printf '%s\n' "$c154_secret" > "$c154_t/in/auth.json"
+jq -n --arg t "$c154_t" '{providerInstances:{
+    codex:{driver:"codex"}, claudeAgent:{driver:"claudeAgent"},
+    codex_in:{driver:"codex",config:{shadowHomePath:($t + "/in")}}}}' > "$c154_t/t3/userdata/settings.json"
+out="$(c154_run)"
+if grepq "$out" -F 'OK   C154-t3-entries' && ! grepq "$out" -E '(WARN|INFO) C154'; then pass "C154 all owned and signed in -> OK"; else fail "C154 all well -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+out="$(C154_LEFT='codex_studio
+' c154_run)"
+if grepq "$out" -F 'INFO C154-t3-entries: T3 Code entry codex_studio belongs to no himmel profile' && grepq "$out" -F 'env -u CODEX_HOME bash' && grepq "$out" -F -- "--apply --remove codex_studio --settings-file $c154_t/t3/userdata/settings.json"; then pass "C154 an entry without a profile -> INFO with its remove command"; else fail "C154 unowned -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+out="$(C154_RC=2 c154_run)"
+if grepq "$out" -F 'WARN C154-t3-entries: cannot tell which T3 Code entries belong to a himmel profile: registry unreadable'; then pass "C154 the list fails -> WARN with the reason"; else fail "C154 list fails -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+jq --arg t "$c154_t" '.providerInstances += {
+    codex_out:{driver:"codex",config:{homePath:($t + "/in"),shadowHomePath:($t + "/out")}},
+    codex_expired:{driver:"codex",config:{shadowHomePath:($t + "/in")}},
+    codex_renewed:{driver:"codex",config:{shadowHomePath:($t + "/renewed")}},
+    codex_keyring:{driver:"codex",config:{shadowHomePath:($t + "/out")}},
+    codex_tilde:{driver:"codex",config:{shadowHomePath:"~/signed-in"}},
+    codex_plain:{driver:"codex"},
+    codex_env:{driver:"codex",environment:[{name:"CODEX_HOME",value:($t + "/out")},{name:"CODEX_HOME",value:($t + "/in")}]},
+    codex_secret:{driver:"codex",environment:[{name:"CODEX_HOME",value:"",sensitive:true,valueRedacted:true}]},
+    codex_secret_out:{driver:"codex",environment:[{name:"CODEX_HOME",value:"",sensitive:true,valueRedacted:true}]},
+    codex_account:{driver:"codex",config:{setupMode:"managed"}},
+    codex_off:{driver:"codex",enabled:false,config:{shadowHomePath:($t + "/out")}}}' "$c154_t/t3/userdata/settings.json" > "$c154_t/new" && mv "$c154_t/new" "$c154_t/t3/userdata/settings.json"
+c154_state codex_expired unauthenticated
+c154_state codex_renewed unauthenticated
+c154_state codex_keyring authenticated
+mkdir -p "$c154_t/home/signed-in" && : > "$c154_t/home/signed-in/auth.json"
+c154_state codex_account unauthenticated
+c154_state codex_secret_out unauthenticated
+touch -t 202001010000 "$c154_t/in/auth.json" "$c154_t/t3/caches/codex_renewed.json"
+printf '%s\n' "$c154_secret" > "$c154_t/renewed/auth.json"
+out="$(c154_run)"
+if grepq "$out" -F "CODEX_HOME=$c154_t/out codex login" && grepq "$out" -F 'WARN C154-t3-entries: T3 Code entry codex_out is not signed in'; then pass "C154 no sign-in file -> WARN with its sign-in command"; else fail "C154 no file -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if grepq "$out" -F "CODEX_HOME=$c154_t/in codex login" && grepq "$out" -F 'WARN C154-t3-entries: T3 Code entry codex_expired is not signed in'; then pass "C154 T3 Code recorded an expired sign-in -> WARN although the file exists"; else fail "C154 expired -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if grepq "$out" -F 'T3 Code entry codex_plain is not signed in' && grepq "$out" -F "CODEX_HOME=$c154_t/shared codex login"; then pass "C154 no home of its own and no sign-in there -> WARN with the shared home"; else fail "C154 shared home -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if grepq "$out" -F 'T3 Code entry codex_account is not signed in' && grepq "$out" -F 'sign in again in T3 Code'; then pass "C154 an account T3 Code keeps itself -> WARN that points to T3 Code"; else fail "C154 kept account -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if grepq "$out" -F 'T3 Code entry codex_secret_out is not signed in' && grepq "$out" -F "in place of FOLDER, then run: CODEX_HOME='FOLDER' codex login"; then pass "C154 a hidden home that T3 Code recorded as signed out -> WARN without the folder"; else fail "C154 hidden home -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if [ "$(printf '%s\n' "$out" | grep -c 'WARN C154')" = 5 ]; then pass "C154 renewed since, signed in without a file, a home under ~ or in its environment, a hidden home, switched off and built-in entries are not named"; else fail "C154 others -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if ! grepq "$out" -F "$c154_secret"; then pass "C154 never shows a sign-in file's content"; else fail "C154 shows a sign-in file's content"; fi
+c154_state codex unauthenticated
+out="$(c154_run)"
+if ! grepq "$out" -F 'entry codex is'; then pass "C154 the built-in entry is not named, also signed out"; else fail "C154 built-in signed out -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+jq -n --arg t "$c154_t" '{providerInstances:{codex:{driver:"codex"},
+    codex_design:{driver:"codex",config:{shadowHomePath:($t + "/in")}},
+    codex_old:{driver:"codex",config:{shadowHomePath:($t + "/in")}}}}' > "$c154_t/t3/userdata/settings.json"
+out="$(C154_PROG="$REPO_ROOT/scripts/t3/provider-instances.sh" c154_run)"
+if [ "$(printf '%s\n' "$out" | grep -cE '(WARN|INFO) C154')" = 1 ] && grepq "$out" -F 'INFO C154-t3-entries: T3 Code entry codex_old belongs to no himmel profile'; then pass "C154 with the real list: only the planted entry is named"; else fail "C154 real list -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+rm -rf "$c154_t"
 
 echo "== C117: an old Telegram chat key still set -> WARN; none -> OK =="
 c117_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c117.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }

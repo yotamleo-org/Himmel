@@ -17,6 +17,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY G
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 POOL_SH="$HERE/boat-pool.sh"
+IMG="$(sed -n 's/^TEST_IMAGE=//p' "$POOL_SH")"
 # shellcheck source=../../lib/himmel-tmp.sh
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
 WORK="$(himmel_tmp_mkdir boat-pool-test)" || exit 1
@@ -605,14 +606,93 @@ jq -c '.auto_topup = "on"' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CA
 pool acquire --billed --pool topup
 check "wallet: a record with automatic top-up is not used" said "admission refused: extra-starts-not-fail"
 
+# shellcheck disable=SC2329
+boat_places() { mkdir -p "$CASE/home/.himmel" && jq -cn --argjson e "$1" '{vm: {places: [{kind: "boat"} + $e]}}' >"$CASE/home/.himmel/config.json"; }
+echo "== the test-machine image =="
+saved="{\"named\":[{\"name\":\"$IMG\",\"status\":\"ready\"}]}"
+new_case image-none
+run -- true
+check "no image on the account: exit 0" rc_is 0
+check "no image on the account: said" said "no image $IMG"
+check "no image on the account: a plain machine" bash -c '! grep -q -- "^new .*--from" "$0"' "$F/calls.log"
+new_case image-default
+echo "$saved" >"$F/snapshots"
+run -- true
+check "the repository's image starts the machine" grep -q -- "^new .*--from $IMG\$" "$F/calls.log"
+touch "$F/fail-snapshots"
+run -- true
+check "an unread image list keeps the warm machine" said "reused bx_fake1 (0 starts)"
+rm "$F/fail-snapshots"
+new_case image-expired
+echo "$saved" >"$F/snapshots"
+run -- true
+touch "$F/fail-snapshots"
+clock $((T0 + 7200))
+run -- true
+check "an unread image list and an expired machine: a plain start" bash -c '! grep "^new " "$0" | tail -n 1 | grep -q -- "--from"' "$F/calls.log"
+check "an unread image list and an expired machine: two starts" calls_are new 2
+new_case image-left-lease
+echo "$saved" >"$F/snapshots"
+run -- true
+jq -c '.sandboxes[0].busy = {pid: 99999999, since: 1, until: 2}' "$CASE/pool/shared/pool.json" >"$CASE/r" && cp "$CASE/r" "$CASE/pool/shared/pool.json"
+touch "$F/fail-snapshots"
+clock $((T0 + 7200))
+pool acquire --billed
+check "an unread image list and a left-over lease: acquire starts a plain machine" bash -c '! grep "^new " "$0" | tail -n 1 | grep -q -- "--from"' "$F/calls.log"
+check "an unread image list and a left-over lease: two starts" calls_are new 2
+new_case image-gone
+echo "$saved" >"$F/snapshots"
+run -- true
+echo '{"named":[]}' >"$F/snapshots"
+run -- true
+check "a list without the image drops its warm machine" said "no image $IMG"
+check "a list without the image: a plain start" bash -c '! grep "^new " "$0" | tail -n 1 | grep -q -- "--from"' "$F/calls.log"
+check "a list without the image: two starts" calls_are new 2
+new_case image-own
+echo "$saved" >"$F/snapshots"
+boat_places '{"snapshot":"mine"}'
+run -- true
+check "the entry's snapshot replaces it" grep -q -- '^new .*--from mine' "$F/calls.log"
+new_case image-from
+echo "$saved" >"$F/snapshots"
+boat_places '{"snapshot":"mine"}'
+run --from other -- true
+check "--from wins" grep -q -- '^new .*--from other' "$F/calls.log"
+new_case image-environment
+echo "$saved" >"$F/snapshots"
+run --environment base -- true
+check "--environment wins: no image" bash -c 'grep -q -- "^new .*--environment base" "$0" && ! grep -q -- "--from" "$0"' "$F/calls.log"
+
+echo "== a run that ends 125 leaves no warm machine =="
+new_case setup-125
+run -- sh -c 'exit 125'
+check "a run ending 125: exit 125" rc_is 125
+check "a run ending 125: its machine is deleted" gone bx_fake1
+run -- true
+check "a run ending 125: the next run gets a new machine" calls_are new 2
+new_case setup-125-fanout
+printf 'exit 125\n' >"$WT/scripts/t/test-125.sh"
+printf 'scripts/t/%s\n' test-125.sh test-ok.sh >"$CASE/suites"
+pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --max-sandboxes 1
+check "a suite ending 125: its machine is deleted" gone bx_fake1
+check "a suite ending 125: no later suite runs on that machine" printed "[ERROR] scripts/t/test-ok.sh"
+new_case setup-125-stopped
+printf 'exit 125\n' >"$WT/scripts/t/test-125.sh"
+printf 'for _ in $(seq 600); do [ ! -e "%s/go" ] || break; sleep 0.05; done\n' "$CASE" >"$WT/scripts/t/test-wait.sh"
+printf 'scripts/t/%s\n' test-125.sh test-wait.sh >"$CASE/suites"
+(pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --max-sandboxes 2) &
+for _ in $(seq 600); do ! ls "$CASE"/pool/shared/scratch.*/dead.bx_fake1 >/dev/null 2>&1 || break; sleep 0.05; done
+kill -TERM "$(state '.sandboxes[0].busy.pid')"
+: >"$CASE/go"
+wait "$!"
+check "a fanout stopped after a suite ended 125: that machine is deleted" gone bx_fake1
+
 echo "== the day limit of vm.places, with no number of the caller =="
 new_case place-budget
 # shellcheck disable=SC2329
 seeded() {
     mkdir -p "$CASE/pool/$1" && jq -cn --argjson n "$2" --argjson t "$T0" '{version: 1, sandboxes: [], starts: [range($n) | $t]}' >"$CASE/pool/$1/pool.json"
 }
-# shellcheck disable=SC2329
-boat_places() { mkdir -p "$CASE/home/.himmel" && jq -cn --argjson e "$1" '{vm: {places: [{kind: "boat"} + $e]}}' >"$CASE/home/.himmel/config.json"; }
 boat_places '{"startsPerDay": 200}'
 seeded above 120
 pool acquire --billed --pool above --max-starts-per-day place
@@ -1084,7 +1164,7 @@ check "the second reason is omitted" not_said "maintenance in progress"
 : >"$F/new.out"
 pool acquire --billed
 check "a silent refusal: the exit code and status page" said "exit 7, see https://status.boat.dev"
-printf '{"event":"error","error":"%s"}\n' "ghp""_HIMMELFIXTURE0123456789abcdefghijklm" >"$F/new.out"
+printf '{"event":"error","error":"%s"}\n' "ghp""_0123456789abcdefghijklmnopqrstuvwxyz" >"$F/new.out"
 pool acquire --billed
 check "a key-shaped JSON reason is withheld" not_said "0123456789abcdef"
 check "none of the five failed starts is retried" calls_are new 5
@@ -1457,6 +1537,50 @@ SH
             check "compare $step $fault: the run passes on the full copy" rc_is 0
         done
     done
+
+    two_trees "seed-$1"
+    local seeded
+    git -C "$WT" add -- link "sub dir" ./-dash ümlaut.txt && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm more
+    git -C "$WT" remote add origin https://github.com/acme/widgets.git
+    git -C "$WT" update-ref refs/remotes/origin/main HEAD
+    mkdir "$CASE/template"
+    printf '[http]\n\textraHeader = Authorization: made-up\n[credential]\n\thelper = made-up\n' | tee "$CASE/template/config" >"$CASE/home/.gitconfig"
+    printf '[init]\n\ttemplateDir = %s\n' "$CASE/template" >>"$CASE/home/.gitconfig"
+    ln -s "$WT" "$CASE/public"
+    mkdir "$CASE/gitbin"
+    cat >"$CASE/gitbin/git" <<SH
+#!/usr/bin/env bash
+case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins" ;; esac
+exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}"
+SH
+    chmod +x "$CASE/gitbin/git"
+    wrap_boat <<SH
+#!/usr/bin/env bash
+PATH="$CASE/gitbin:\$PATH" exec "$CASE/bin/boat.real" "\$@"
+SH
+    echo changed >"$WT/a.txt"
+    rm "$WT/b.txt"
+    run -- sh -c 'cat a.txt && test ! -e b.txt && test ! -e .npmrc'
+    check "a fresh sandbox: the run sees the worktree" printed changed
+    check "a fresh sandbox: removed and secret files are not there" rc_is 0
+    check "a fresh sandbox takes the base from the public repository" said "fetched the base commit"
+    check "a fresh sandbox: the fetch sees no login the machine holds" test "$(cat "$CASE/logins" 2>/dev/null)" = fetch
+    check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
+    seeded="$(tree_of bx_fake1)"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
+    rm "$CASE/public"
+    : >"$F/pushed.log"
+    run -- cat a.txt
+    check "no public repository: the run passes on a full copy" printed changed
+    check "no public repository: no base commit is claimed" not_said "fetched the base commit"
+    check "no public repository: the unchanged files are sent too" pushed .gitignore
+    check "a seeded checkout equals a full copy" test "$seeded" = "$(tree_of bx_fake1)"
+    git -C "$WT" remote set-url origin "https://github.com/acme/widgets.git?token=made-up"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
+    : >"$F/calls.log"
+    run -- cat a.txt
+    check "an address with more than owner and name: the run passes" printed changed
+    check "an address with more than owner and name: it is not sent to the machine" bash -c '! grep -qF made-up "$0"' "$F/calls.log"
 
     two_trees "unlike-$1"
     run -- true
@@ -3142,6 +3266,23 @@ POLICY
     check "the day window is full: the second service runs it" said "provider=instabox"
     check "used-up starts: Boat has no start" calls_are new 0
     cp "$CASE/limits.kept" "$F/limits.json"
+    cp "$CASE/entry" "$CASE/entry.named"
+    jq 'del(.snapshot)' "$CASE/entry.named" >"$CASE/entry"
+    places instabox
+    : >"$F/second"
+    run -- true
+    check "no image named and none saved: InstaBox refuses" rc_is 125
+    check "no image named and none saved: reason" said "no snapshot $IMG"
+    check "no image named and none saved: no machine" test "$(grep -c '^create ' "$F/second")" = 0
+    echo "[{\"name\":\"$IMG\",\"orgId\":\"demo\",\"status\":\"ready\"}]" >"$F/snapshots"
+    run -- true
+    check "no image named: the repository's image" grep -q "^create .*--snapshot $IMG " "$F/second"
+    cp "$CASE/entry.named" "$CASE/entry"
+    places instabox
+    : >"$F/second"
+    run -- true
+    check "the entry's image replaces it" grep -q '^create .*--snapshot clean ' "$F/second"
+    rm "$F/snapshots"
     places instabox
     : >"$F/second"
     : >"$CASE/late-commit"

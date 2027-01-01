@@ -12,7 +12,7 @@ mkdir -p "$w/home" "$w/proj/gone" || { echo "EVIDENCE-CLAIM fails: no scratch ho
 export HOME="$w/home"
 for n in one two; do
     printf '{"type":"assistant","timestamp":"2025-10-09T08:00:00.000Z","message":{"id":"%s","role":"assistant","usage":{"input_tokens":2}}}\n' "$n" >"$w/proj/$n.jsonl"
-    touch -d @1760000000 "$w/proj/$n.jsonl"
+    TZ=UTC0 touch -t 202510090853.20 "$w/proj/$n.jsonl"
 done
 cat >"$w/wrap.py" <<'PY'
 import os, runpy, sys, types

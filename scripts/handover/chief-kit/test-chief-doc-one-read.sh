@@ -294,13 +294,14 @@ live_line() { awk -v k="$2:" '$0 == "## Live state" { f = 1; next } f && /^## / 
 dir_lines() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && NF && substr($0, 1, 1) != ">"' "$1"; }
 dir_block() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && substr($0, 1, 1) != ">"' "$1"; }
 
-bytes_at_bound_root() {
-    local n c LC_ALL=C
+bytes_at_bound_root() (
+    export LC_ALL=C
+    local n c
     case "$1" in "$tmp"/*) ;; *) return 1 ;; esac
     n="$(wc -c < "$1" | tr -d ' ')" || return 1
     c="$(grep -oF -- "$2" "$1" | wc -l | tr -d ' ')"
     echo "$((n - c * (${#2} - BOUND_ROOT_BYTES)))"
-}
+)
 
 run_fixture() {
     local b="$1" src out docB hist

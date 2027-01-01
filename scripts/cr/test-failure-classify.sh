@@ -9,6 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 FC="$HERE/failure-classify.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+export HOME="${tmp:?}" HIMMEL_POLICY_FOLLOWS_HOME=1
 fails=0
 
 check() {

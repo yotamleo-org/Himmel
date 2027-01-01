@@ -45,7 +45,7 @@ fi
 
 mkdir -p "$work/dl-bad"
 cp "$tarball.sha256" "$work/dl-bad/"
-python3 - "$tarball" "$work/dl-bad/$name" <<'PY'
+python3 -I - "$tarball" "$work/dl-bad/$name" <<'PY'
 import sys
 b = bytearray(open(sys.argv[1], 'rb').read())
 b[len(b) // 2] ^= 0xFF

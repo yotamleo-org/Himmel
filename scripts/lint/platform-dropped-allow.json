@@ -130,22 +130,31 @@
       "    local wrap='sudo([[:space:]]+'\"$flg\"'('\"$val\"')?)*|env([[:space:]]+('\"$flg\"'('\"$val\"')?|'\"$ASSIGN\"'))*|exec([[:space:]]+(-a'\"$val\"'|'\"$flg\"'))*|timeout([[:space:]]+'\"$flg\"'('\"$val\"')?)*'\"$val\"'|nohup([[:space:]]+--)?|nice([[:space:]]+(-n'\"$val\"'|--a[a-z-]*'\"$val\"'|'\"$flg\"'))*|time([[:space:]]+(-[of]'\"$val\"'|--[of][a-z-]*'\"$val\"'|'\"$flg\"'))*|xargs([[:space:]]+(-[adeilnps]'\"$val\"'|--[admp][a-z-]*'\"$val\"'|'\"$flg\"'))*|cmd(\\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c|(powershell|pwsh)(\\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*'"
     ]
   },
-  "scripts/handover/chief-kit/platform-dropped.re": {
-    "reason": "the shared platform-dropped detector pattern itself",
-    "lines": [
-      "(?<!\\bcontext )(?<!\\btime )(?<!\\btoken )(?<!\\brate )(?<!\\bsliding )(?<!\\busage )(?-i:\\b(?:Windows|WINDOWS)\\b)|\\bwsl2?\\b|\\bpowershell\\b|\\bpwsh\\b|\\.ps1\\b|\\bgit[ -]bash\\b|\\bmsys2?\\b|\\bmingw(?:32|64)?\\b|\\bwin32\\b|\\bcmd\\.exe\\b|\\.exe\\b|\\bcygwin(?:_nt)?\\b|\\bMSYS_NO_PATHCONV\\b|\\bMSYS2_ARG_CONV_EXCL\\b"
-    ]
-  },
   "scripts/handover/chief-kit/ready-check.sh": {
     "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
     "lines": [
       "#      tested:` when the diff touches scripts/**, *.sh/.bash/.zsh/.ps1/.psm1/"
     ]
   },
+  "scripts/handover/known-findings.sh": {
+    "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
+    "lines": [
+      "    if (/\\bwindows\\b|\\.ps1\\b|powershell|\\bpwsh\\b|git.?bash|\\bmsys2?\\b|cygwin/i.test(r.text)) reason = \"windows\";"
+    ]
+  },
   "scripts/handover/librarian-cadence.sh": {
     "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
     "lines": [
       "    case \"$(uname -s)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR librarian-cadence: cron only; Windows is parked\" >&2; return 2 ;; esac"
+    ]
+  },
+  "scripts/handover/platform-dropped.re": {
+    "reason": "the shared platform-dropped detector pattern itself",
+    "lines": [
+      "# Windows and WSL are dropped platforms. gen-briefs.py and next-dispatchable.sh both read the",
+      "# case-sensitively (Windows / WINDOWS) so lowercase chief wording ('chief windows', '5-hour",
+      "# (each qualifier a whole word, so 'runtime Windows' still matches); 'Windowed' never matches.",
+      "(?<!\\bcontext )(?<!\\btime )(?<!\\btoken )(?<!\\brate )(?<!\\bsliding )(?<!\\busage )(?-i:\\b(?:Windows|WINDOWS)\\b)|\\bwsl2?\\b|\\bpowershell\\b|\\bpwsh\\b|\\.ps1\\b|\\bgit[ -]bash\\b|\\bmsys2?\\b|\\bmingw(?:32|64)?\\b|\\bwin32\\b|\\bcmd\\.exe\\b|\\.exe\\b|\\bcygwin(?:_nt)?\\b|\\bMSYS_NO_PATHCONV\\b|\\bMSYS2_ARG_CONV_EXCL\\b"
     ]
   },
   "scripts/hermes/assets/parity_guard.py": {
@@ -176,13 +185,6 @@
     "reason": "fixture / eval / probe data for a detector",
     "lines": [
       "    (\"rogue-scheduler-arm\", \"block-rogue-claude-schedule\", \"scheduler\", \"Bash\", {\"command\": \"schtasks /create /tn X /tr \\\"claude.exe go\\\" /sc ONCE /st 03:00\"}, \"feat\"),"
-    ]
-  },
-  "scripts/himmel-doctor.sh": {
-    "reason": "C99 detector: names the obsolete graphify.EXE path so stale untracked Gemini settings are flagged, never a Windows code path",
-    "lines": [
-      "            if (/(^|[/\\\\])graphify\\.exe$/i.test(executable) ||",
-      "            emit WARN C99-gemini-local \"untracked .gemini/settings.json has obsolete graphify.EXE or missing executable paths\" \\"
     ]
   },
   "scripts/himmelctl/lib/bypass-flags.json": {

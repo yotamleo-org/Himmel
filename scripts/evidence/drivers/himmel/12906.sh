@@ -8,6 +8,8 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+# shellcheck source=../../../lib/portable-time.sh
+. "scripts/lib/portable-time.sh" || exit 1
 tool=scripts/history/transcript-archive.sh
 [ -f "$tool" ] || fail "no transcript copy script at this ref"
 for t in zstd sqlite3 python3; do command -v "$t" >/dev/null 2>&1 || fail "$t is missing"; done
@@ -24,7 +26,7 @@ done
 zstd -q --rm "$w/codex/rollout-zst.jsonl" -o "$w/codex/rollout-zst.jsonl.zst"
 printf 'not a zstd stream' > "$w/codex/rollout-corrupt.jsonl.zst"
 rm "$w/codex/rollout-corrupt.jsonl"
-touch -d "60 days ago" "$w"/codex/rollout-*
+portable_touch_ago 86400 "$w"/codex/rollout-*
 sq() { sqlite3 -init /dev/null "$@"; }
 src_sum() { (cd "$1" && find . -type f ! -name '*-shm' -exec sha256sum {} + | sort | sha256sum); }
 codex_before="$(src_sum "$w/codex")"
@@ -74,7 +76,7 @@ PY
 python3 -I "$w/hold.py" "$w/agy/conv.db" "$w/ready" "$w/stop" &
 holder=$!
 for _ in $(seq 1 100); do [ -e "$w/ready" ] && break; sleep 0.1; done
-touch -d "60 days ago" "$w"/agy/conv.db*
+portable_touch_ago 86400 "$w"/agy/conv.db*
 agy_before="$(src_sum "$w/agy")"
 mkdir "$w/plain"
 cp "$w/agy/conv.db" "$w/plain/c.db"

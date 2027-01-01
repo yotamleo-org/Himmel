@@ -16,6 +16,8 @@ while [ $# -gt 0 ]; do
       cat <<'EOF'
 preflight-adopter.sh: check-only adopter preflight. Run it before adopt.sh to see the
 common fresh-machine gaps (uv/pipx, npm, unbuilt scripts/jira/dist) in one pass.
+Programs that only some jobs want (ffmpeg, rg, fd, shellcheck, timeout) are named
+with the command that installs them; they are no warning.
 It fixes nothing and, without --strict, exits 0 even with warnings.
 
 Usage:
@@ -43,6 +45,9 @@ if [ "$NO_VAULT" -eq 0 ]; then
 fi
 preflight_check_npm_invocable || warns=$((warns + 1))
 preflight_check_jira_dist     || warns=$((warns + 1))
+# shellcheck source=setup/ensure-tools.sh
+# shellcheck disable=SC1091
+( . "$SCRIPT_DIR/setup/ensure-tools.sh"; ensure_name_wanted ffmpeg rg fd shellcheck timeout )
 
 if [ "$warns" -gt 0 ]; then
   echo "──── $warns warning(s). adopt.sh will warn on these too."

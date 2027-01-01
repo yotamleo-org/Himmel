@@ -71,6 +71,7 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     echo "block-infra-destroy: cannot load $_gu_lib - failing closed" >&2
     exit 2
 fi
+guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
 if [ "$tool" != PowerShell ]; then
     guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
     guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
@@ -108,8 +109,9 @@ while IFS=$'\002' read -r _vid _vbins _vall _vany _vtext _valways _vnote; do
     done
 done <<<"$rules"
 
+tr() { command tr "$@" || { printf FAILED; return 1; }; }
 SCAN_BIN=
-lc_cmd=$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')
+lc_cmd=$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]') || exit 2
 
 deny() {
     {
@@ -176,6 +178,7 @@ scan_words() {
         SCAN_BIN=
     else
         bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}
+        [ "$bin" = "${bin%FAILED}" ] || exit 2
     fi
     case "$bin" in *'$'*|*'`'*) bin='*' ;; esac
     case " $runners " in
@@ -198,6 +201,7 @@ scan_words() {
             done
             [ $# -gt 0 ] || return 0
             bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}
+            [ "$bin" = "${bin%FAILED}" ] || exit 2
             case "$bin" in *'$'*|*'`'*) bin='*' ;; esac
             ;;
     esac
@@ -224,11 +228,9 @@ if [ "$tool" != PowerShell ] && [ "${GU_TOKENIZED:-0}" = 1 ]; then
         s=$((s + 1))
     done
 else
-    _flat=${cmd//[;&|()\"\'\`]/ }
-    _flat=${_flat//$'\n'/ }
+    _flat=$(printf '%s' "$cmd" | LC_ALL=C tr ';&|()"\047`\n' ' ') || exit 2
     read -r -a _all <<<"$_flat"
-    _flat=${lc_cmd//[;&|()\"\'\`]/ }
-    _flat=${_flat//$'\n'/ }
+    _flat=$(printf '%s' "$lc_cmd" | LC_ALL=C tr ';&|()"\047`\n' ' ') || exit 2
     read -r -a _lc <<<"$_flat"
     FLAT_SPAN=256
     _k=0

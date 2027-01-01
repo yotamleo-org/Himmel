@@ -3,7 +3,7 @@ set -uo pipefail
 LIB="$(cd "$(dirname "$0")" && pwd)"
 WORK=$(mktemp -d -t model-family.XXXXXX) || exit 1
 trap 'rm -rf "$WORK"' EXIT
-export HOME="$WORK/home"
+export HOME="$WORK/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME/.config/himmel" || exit 1
 printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key" || exit 1
 
@@ -119,7 +119,7 @@ echo "S1row slot ordering and standby metadata"
 
 git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m base || exit 1
 git -C "$repo" update-ref refs/remotes/origin/main HEAD || exit 1
-writer="$LIB/../cr/set-impl-family.sh"
+writer="$LIB/../handover/set-impl-family.sh"
 rc=0
 bash "$writer" --model gpt-6.2-sol --source t3:fixture --actor launcher --worktree "$repo" || rc=$?
 test "$rc" -eq 11 || exit 1

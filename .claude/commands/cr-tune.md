@@ -5,7 +5,7 @@ disable-model-invocation: true
 
 1. Run the mechanical miner and the scorecard:
    ```bash
-   bash scripts/cr/cr-tune.sh
+   bash scripts/handover/cr-tune.sh
    bash scripts/cr/cr-scores.sh
    ```
 2. Judgment layer (the session): map each disproved cluster / calibration flag / re-litigation signal to a named concept class (e.g. "test-fixture over-verification", "CR-round re-litigation", "docs-mirror noise"). Evidence bar: a proposal needs ≥3 supporting disproved rows from one cluster or an operator-confirmed known-limitation pattern; anything thinner is listed under "weak signals — do not tune yet".

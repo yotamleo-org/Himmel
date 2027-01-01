@@ -42,7 +42,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../../lib/timeout-bin.sh"
 GH_CMD="${CI_CADENCE_GH:-$SCRIPT_DIR/../../lib/gh-read.sh}"
 STATE_FILE="${CI_CADENCE_STATE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/ci-cadence.cache}"
-WORKFLOWS="main-full.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 snyk-weekly.yml:168 config-ui-e2e.yml:24 controlplane.yml:24 core.yml:24 docs-check.yml:24 install-daily.yml:24 jira-live.yml:24 knockout-gate.yml:24 model-nightly.yml:24 proofs-nightly.yml:24 timing-daily.yml:24"
+WORKFLOWS="main-full.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 snyk-weekly.yml:168 config-ui-e2e.yml:24 controlplane.yml:24 core.yml:24 docs-check.yml:24 install-daily.yml:24 jira-live.yml:24 knockout-gate.yml:24 model-nightly.yml:24 proofs-nightly.yml:24 test-record.yml:24 timing-daily.yml:24"
 _CI_CADENCE_TMP=""
 
 now() { local n="${CI_CADENCE_NOW:-}"; case "$n" in ''|*[!0-9]*) date +%s ;; *) printf '%s\n' "$n" ;; esac; }
@@ -232,15 +232,11 @@ cmd_run() {
 }
 
 cron_read() {
-    local err
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
-    if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    err="$CRON_TAB"; CRON_TAB=""
-    case "$err" in
-        *"no crontab"*) return 0 ;;
-        *) echo "ERR ci-cadence: cannot read the crontab: $err" >&2; return 1 ;;
-    esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" && { CRON_TAB=""; return 0; }
+    echo "ERR ci-cadence: cannot read the crontab: $CRON_TAB" >&2; CRON_TAB=""; return 1
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 

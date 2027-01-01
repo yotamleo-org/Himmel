@@ -22,6 +22,8 @@ check() {
 
 echo "== every high shape is replaced =="
 check "github token" "tok ghp_$(rep b 36) end" "tok [REDACTED] end"
+check "long github app token goes whole" "tok ghs""_$(rep a_b.c- 20)eeee end" "tok [REDACTED] end"
+check "the ghs_ prefix alone stays" "the ghs_ prefix of an app" "the ghs_ prefix of an app"
 check "anthropic key" "k sk-ant-api03-$(rep d 30)" "k [REDACTED]"
 check "aws key" "AKIA$(rep E 16) x" "[REDACTED] x"
 check "bearer header" "Authorization: Bearer $(rep a 30)" "Authorization: Bearer [REDACTED]"
@@ -65,6 +67,14 @@ elif bash -c '. "$1" && printf "%s" "-p2222" | redact_check >/dev/null' _ "$LIB"
 else
     pass "redact_check still flags -p"
 fi
+
+err="$(env LC_ALL=xx_NONE bash -s -- "$LIB" 2>&1 <<'SH'
+. "$1" && printf text | redact_check
+echo "clean text: $?"
+SH
+)"
+if grep -qxF 'clean text: 0' <<< "$err"; then pass "redact_check reads a clean text to its end with a missing language"; else fail "redact_check reads a clean text to its end with a missing language" "$err"; fi
+if grep -q 'redact.sh: .*setlocale' <<< "$err"; then fail "redact_check never switches the language of bash itself" "$err"; else pass "redact_check never switches the language of bash itself"; fi
 
 echo "redact-high: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

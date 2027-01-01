@@ -757,6 +757,35 @@ chmod +x "$FX/npx-stub/npx" || fail "cannot make the npx stub executable"
 out="$( cd "$FX" && PATH="$FX/npx-stub:$PATH" bash "$IS" --run scripts/jira/x.test.ts 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" 'scripts/jira/node_modules/.bin/vitest is missing' && grepq "$out" 'never falls back to npx'; then pass "--run: a missing local vitest binary is rc 2 naming the path"; else fail "--run missing vitest binary: rc=$rc out=$out"; fi
 if [ ! -e "$FX/npx-called" ]; then pass "--run: a missing local vitest binary never falls back to npx"; else fail "--run called npx when the vitest binary was missing"; fi
+
+js_end_rows() {
+    local label="$1" path="$2" head="$3" inner="$4" body want got ok missing='did not report the end of its run'
+    mkf "${path/js-end/inner}" "$head"$'\n''test("inner", () => {});'
+    while IFS='|' read -r body want; do
+        mkf "$path" "$head"$'\n'"${body/INNER/$inner}"
+        ( cd "$FX" && env -u NODE_OPTIONS HIMMEL_OFFBOX_NODE_REPORTER=/not/installed.mjs bash "$IS" --run "$path" >"$FX/js-end.out" 2>&1 ); got=$?
+        ok=0
+        case "$want" in
+            green) [ "$got" -eq 0 ] && ok=1 ;;
+            early) [ "$got" -ne 0 ] && grep -q "$missing" "$FX/js-end.out" && ok=1 ;;
+            red) [ "$got" -eq 1 ] && grep -q 'seen-failure' "$FX/js-end.out" && ! grep -q "$missing" "$FX/js-end.out" && ok=1 ;;
+        esac
+        if [ "$ok" = 1 ]; then pass "13966 --run $label: $want for: $body"; else fail "13966 --run $label: rc=$got, wanted $want for: $body: $(tail -n 5 "$FX/js-end.out")"; fi
+    done <<'ROWS'
+test("one", () => {}); test("two", () => { process.exit(0); }); test("three", () => {});|early
+process.exit(0); test("one", () => {});|early
+import { spawnSync } from "node:child_process"; test("one", () => { delete process.env.NODE_TEST_CONTEXT; process.exit(spawnSync(process.execPath, INNER, { stdio: "inherit" }).status); });|early
+test("one", () => { throw Error("seen-failure"); });|red
+test("one", () => {}); test.skip("two", () => {});|green
+ROWS
+}
+js_end_rows node scripts/lessons/tests/js-end.test.mjs 'import { test } from "node:test";' '["--test", new URL("./inner.test.mjs", import.meta.url).pathname]'
+js_end_rows bun scripts/config-ui/tests/js-end.test.ts 'import { test } from "bun:test";' '["test", new URL("./inner.test.ts", import.meta.url).pathname]'
+mkf ended.mjs-other.mjs 'export default async function* (events) { for await (const event of events) yield `${event.type}\n`; }'
+mkf scripts/lessons/tests/js-end.test.mjs 'import { test } from "node:test"; test("one", () => { process.exit(0); });'
+( cd "$FX" && HIMMEL_OFFBOX_NODE_REPORTER="$FX/ended.mjs" NODE_OPTIONS="--test-reporter=$FX/ended.mjs-other.mjs --test-reporter-destination=stdout" bash "$IS" --run scripts/lessons/tests/js-end.test.mjs >"$FX/js-end.out" 2>&1 ); rc=$?
+if [ "$rc" -ne 0 ] && grep -q 'did not report the end of its run' "$FX/js-end.out"; then pass "13966 --run node: another reporter with a longer path does not stand in for the end record"; else fail "13966 --run node, longer reporter path: rc=$rc: $(tail -n 5 "$FX/js-end.out")"; fi
+rm -rf "$FX/scripts/lessons" "$FX/scripts/config-ui" "$FX/js-end.out" "$FX/ended.mjs-other.mjs"
 rm -rf "$FX/scripts/jira" "$FX/npx-stub" "$FX/npx-called"
 
 change scripts/machine-setup/uninstall-plugins.sh
@@ -1164,6 +1193,22 @@ change scripts/lanes/unrelated.sh
 out="$(run_is "$range")"
 if ! grepq "$out" "^${GC}\$"; then pass "an unreferenced scripts/lanes file does not select the closure suite"; else fail "closure row over-selected scripts/lanes: $out"; fi
 
+moved_places="cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-findings.sh
+  known-findings.json critics.json perspectives/evidence-claim.md perspectives/outside-security.md
+  install-cr-gate.sh set-impl-family.sh blast-scope.cjs critic-pair.cjs single-family.sh
+  claude-floor.mjs"
+for f in $moved_places perspectives/not-moved.md; do mkf "scripts/handover/$f" 'moved'; done
+git -C "$FX" add -A
+git -C "$FX" commit -q -m "chore: moved review files"
+for f in $moved_places; do
+  change "scripts/handover/$f"
+  out="$(run_is "$range")"
+  if grepq "$out" "^${GC}\$"; then pass "moved review file scripts/handover/$f -> test-cr-guarded-closure.sh"; else fail "moved review file missed: scripts/handover/$f: $out"; fi
+done
+change scripts/handover/perspectives/not-moved.md
+out="$(run_is "$range")"
+if ! grepq "$out" "^${GC}\$"; then pass "a page that did not move does not select the closure suite"; else fail "closure row over-selected scripts/handover/perspectives: $out"; fi
+
 mkf scripts/lib/brand-new.sh 'echo new'
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: arm-1 fixture"
@@ -1349,7 +1394,7 @@ elif ! cp "$(dirname "$IS")/anchor-handoff.sh" "$SHIM4/oldcr/anchor-handoff.sh";
 elif ! git -C "$(dirname "$IS")" show "$OLD_IS_SHA:scripts/cr/impacted-suites.sh" > "$SHIM4/oldcr/impacted-suites.sh"; then
     fail "old-selector control setup: $OLD_IS_SHA is present but its selector could not be read"
 else
-    old_out="$( cd "$FX" && LC_ALL=C bash "$SHIM4/oldcr/impacted-suites.sh" "$range" 2>/dev/null )"
+    { old_out="$( cd "$FX" && env LC_ALL=C bash "$SHIM4/oldcr/impacted-suites.sh" "$range" )"; } 2>/dev/null
     cmp_out="$(grep -vxF scripts/parity/test-ws5-invariants.sh <<< "$out")"
     if [ "$old_out" = "$cmp_out" ] && [ -n "$old_out" ]; then pass "same list as the pre-change selector (old-selector control)"; else fail "old selector differs: old=[$old_out] new=[$out]"; fi
 fi
@@ -1893,7 +1938,7 @@ else
     out="$( cd "$CL" && "$_TIMEOUT_BIN" "$l_bound" bash "$IS" "$lrange" 2>/dev/null )"; rc=$?
     l_wall=$((SECONDS - l_start))
     l_want="$(for s in $(seq 1 900); do printf 'scripts/test-big-%s.sh\n' "$s"; done | LC_ALL=C sort)"
-    l_got="$(LC_ALL=C sort <<< "$out")"
+    l_got="$(env LC_ALL=C sort <<< "$out")"
     if [ "$rc" -eq 0 ] && [ "$l_got" = "$l_want" ]; then pass "L1 a 900-suite range is read in ${l_wall}s inside the ${l_bound} s bound, with exactly the 900 suite names"; else fail "L1 large range: rc=$rc suites=$(grep -c . <<< "$out") wall=${l_wall}s (rc 124 = over the ${l_bound} s bound; first line: $(head -n 1 <<< "$out"))"; fi
 fi
 
@@ -1923,6 +1968,10 @@ TI_AS=scripts/ci/test-check-no-absent-search-tools.sh
 tv_mk "$TI_AS" '# fixture: names no scanned file'
 tv_mk .claude/agents/judge.md
 tv_mk scripts/hooks/fixture-hook.sh
+TI_WS=scripts/models/test-check-wording-sites.sh
+tv_mk "$TI_WS"
+tv_mk scripts/cr/critics.json
+tv_mk scripts/handover/critics.json
 TI_LP=scripts/lanes/test-lane-parity-check.sh
 TI_LP_IN=".claude/settings.json marketplace/plugins/himmel-ops/hooks/hooks.json .codex/hooks.json .agents/hooks.json scripts/hooks/antigravity-hook-adapter.sh docs/internals/lane-parity.md"
 mkdir -p "$TV/scripts/lanes"
@@ -1970,6 +2019,11 @@ if grepq "$out" -Fx "$TI_AS"; then pass "TI6b a hook script changed selects test
 tv_change scripts/unrelated/foo.sh
 out="$(tv_is "$tv_range")"
 if ! grepq "$out" -Fx "$TI_AS"; then pass "TI6c negative control: an unrelated file does not select test-check-no-absent-search-tools.sh"; else fail "TI6c unrelated path: $out"; fi
+for f in scripts/handover/critics.json scripts/cr/critics.json; do
+    tv_change "$f"
+    out="$(tv_is "$tv_range")"
+    if grepq "$out" -Fx "$TI_WS"; then pass "TI6f $f changed selects test-check-wording-sites.sh"; else fail "TI6f $f: $out"; fi
+done
 for f in $TI_LP_IN; do
     tv_change "$f"
     out="$(tv_is "$tv_range")"
@@ -2293,8 +2347,8 @@ done
 if [ -z "$lx_u" ]; then
     fail "IS6 control: neither C.UTF-8 nor en_US.UTF-8 is reported as LC_CTYPE by locale on this host"
 else
-    lx_i1=$( cd "$LX" && LC_ALL=C bash "$IS" --lister-id 2>/dev/null )
-    lx_i2=$( cd "$LX" && LC_ALL="$lx_u" bash "$IS" --lister-id 2>/dev/null )
+    { lx_i1=$( cd "$LX" && env LC_ALL=C bash "$IS" --lister-id ); } 2>/dev/null
+    { lx_i2=$( cd "$LX" && env LC_ALL="$lx_u" bash "$IS" --lister-id ); } 2>/dev/null
     if [ -n "$lx_i1" ] && [ -n "$lx_i2" ] && [ "$lx_i1" != "$lx_i2" ]; then pass "IS6 --lister-id differs between LC_ALL=C and $lx_u"; else fail "IS6 lister id under C / $lx_u: $lx_i1 / $lx_i2"; fi
 fi
 mkdir -p "$LS/shim-locale-2nd" "$LS/shim-locale-fail"
@@ -2859,6 +2913,7 @@ while IFS= read -r s; do
         capkill-abort:P[12]:test-fl-a.sh|capkill-abort-nofirst:P[12]:test-fl-a.sh|capkill-both:P[12]:test-fl-a.sh|capkill-nofirst:P[12]:test-fl-a.sh|capkill-firstdir:P[12]:test-fl-a.sh) fate='ran 124' ;;
         capkill-p2:P1:test-fl-a.sh) fate='ran 1' ;;
         flake:P1:test-fl-a.sh)
+            fate='ran 1'
             printf '{"suite":"%s"}\n' "$s" > "$FAIL_LOG_DIR/flake-ledger.jsonl"
             printf '[FLAKE] %s (first run rc=1, passed on retry, 1s)\n' "$s" ;;
         cap:P1:test-fl-a.sh|cap-log:P1:test-fl-a.sh)
@@ -3765,9 +3820,9 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     if [ -e "$FLH/lw-live-ready" ] || ! kill -0 "$flr_holder" 2>/dev/null; then break; fi
     sleep .1
 done
-flr_run SUITE_LOCK_WAIT=10 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
+flr_run SUITE_LOCK_WAIT=60 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 wait "$flr_holder"; flr_holder_rc=$?
-if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 10 ]; then pass 'FL-LW6 SUITE_LOCK_WAIT=10 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=10: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 60; then pass 'FL-LW6 SUITE_LOCK_WAIT=60 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=60: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header status complete 'FL-LW6 live wait completes run instead of lock-wait-expired'
 
 flq_t=HIMMEL-; flq_b=himmel-
@@ -4353,7 +4408,7 @@ mkdir -p "$NB/scripts"
 nb_skip=""
 nb_setup_bad=""
 printf '# probe\n' > "$NB/scripts/nb-probe.sh" && [ -f "$NB/scripts/nb-probe.sh" ] || nb_setup_bad=1
-[ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" = UTF-8 ] || nb_skip="no C.UTF-8 locale"
+{ [ "$(LC_ALL=C.UTF-8; export LC_ALL; locale charmap)" = UTF-8 ]; } 2>/dev/null || nb_skip="no C.UTF-8 locale"
 if [ -z "$nb_skip" ] && [ -z "$nb_setup_bad" ]; then
     { printf '# selector: tree-scan\n' > "$NB/$nb_bin" && [ -f "$NB/$nb_bin" ]; } 2>/dev/null || nb_skip="the filesystem cannot hold a non-UTF-8 name"
 fi
@@ -4369,7 +4424,7 @@ else
     git -C "$NB" add -A
     git -C "$NB" commit -q -m "feat: add a file"
     nb_range="$(git -C "$NB" rev-parse HEAD~1)..$(git -C "$NB" rev-parse HEAD)"
-    nb_out="$( cd "$NB" && LC_ALL=C.UTF-8 bash "$IS" "$nb_range" 2>/dev/null )"; nb_rc=$?
+    { nb_out="$( cd "$NB" && { LC_ALL=C.UTF-8; export LC_ALL; bash "$IS" "$nb_range"; } )"; } 2>/dev/null; nb_rc=$?
     if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
 fi
 
@@ -4407,11 +4462,11 @@ if [ -z "$rs_root" ]; then
 else
     rs_probe "TMPDIR unset" 0 -u TMPDIR
     rs_ram="$(findmnt -n -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
-    [ -n "$rs_ram" ] || rs_ram="$(awk '$3 == "tmpfs" { print $2; exit }' /proc/mounts 2>/dev/null)"
+    [ -n "$rs_ram" ] || rs_ram="$(mount 2>/dev/null | sed -n 's/^.* on \(\/.*\) type tmpfs (.*$/\1/p' | head -n 1)"
     if [ -n "$rs_ram" ]; then
         rs_probe "RAM TMPDIR, nonzero" 7 TMPDIR="$rs_ram"
     elif [ "$(uname -s)" = Linux ]; then
-        fail "--run scratch: Linux always has a tmpfs mount, but neither findmnt nor /proc/mounts showed one"
+        fail "--run scratch: Linux always has a tmpfs mount, but neither findmnt nor mount showed one"
     else
         echo "SKIP: no tmpfs mount found on this host, the RAM TMPDIR case does not apply"
     fi
@@ -4730,12 +4785,12 @@ bt_git commit -q -m odd || { fail "batch: could not commit the odd fixture"; exi
 bt_change || { fail "batch: could not commit the change after the odd fixture"; exit 1; }
 bt_utf8=""
 for bt_l in C.UTF-8 en_US.UTF-8; do
-    if bt_charmap="$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" && [ "$bt_charmap" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
+    if { bt_charmap="$(LC_ALL="$bt_l"; export LC_ALL; locale charmap)"; } 2>/dev/null && [ "$bt_charmap" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
     printf '  note  batch: locale %s gives no UTF-8 charmap here\n' "$bt_l"
 done
 if [ -z "$bt_utf8" ]; then
     fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
-elif ! bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"; then
+elif ! bt_odd_out="$(LC_ALL="$bt_utf8"; export LC_ALL; bt_is)"; then
     fail "batch: lister failed for the odd fixture: $(cat "$BT/.git/shim/err")"
 else
     pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"

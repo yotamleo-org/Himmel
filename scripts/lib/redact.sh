@@ -4,7 +4,7 @@ _redact_kw='([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk]
 _redact_flag='(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)([[:space:]]+|=)'
 _redact_tail='([^[:space:]"'"'"'\\]|\\(.|$)|"(\\.|[^"\\])*("|\\?$)|'"'"'[^'"'"']*('"'"'|$))*'
 REDACT_SHAPE_RE=(
-    'gh[pousr]_[A-Za-z0-9]{20,}'
+    'ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}'
     'github_pat_[A-Za-z0-9_]{20,}'
     'sk-ant-[A-Za-z0-9_-]{20,}'
     'AKIA[0-9A-Z]{16}'
@@ -109,7 +109,7 @@ redact_check() {
     _in=$(cat && printf x) || return 2
     _in=${_in%x}
     while [ "$_i" -lt "${#REDACT_SHAPE_RE[@]}" ]; do
-        LC_ALL=C grep -E -q -e "${REDACT_SHAPE_RE[$_i]}" 2>/dev/null <<<"$_in"
+        (export LC_ALL=C; grep -E -q -e "${REDACT_SHAPE_RE[$_i]}" 2>/dev/null <<<"$_in")
         _rc=$?
         if [ "$_rc" = 0 ]; then
             printf 'shape=%s precision=%s\n' "${REDACT_SHAPE_NAMES[$_i]}" "${REDACT_SHAPE_PRECISION[$_i]}"
@@ -118,7 +118,7 @@ redact_check() {
         [ "$_rc" = 1 ] || return 2
         _i=$((_i+1))
     done
-    _pem=$(LC_ALL=C awk '/-----BEGIN[A-Z ]*PRIVATE KEY-----/ { print "y"; exit }' <<<"$_in") || return 2
+    _pem=$(env LC_ALL=C awk '/-----BEGIN[A-Z ]*PRIVATE KEY-----/ { print "y"; exit }' <<<"$_in") || return 2
     if [ "$_pem" = y ]; then
         printf 'shape=%s precision=%s\n' "${REDACT_SHAPE_NAMES[$_i]}" "${REDACT_SHAPE_PRECISION[$_i]}"
         return $((10 + _i))

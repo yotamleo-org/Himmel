@@ -12,8 +12,8 @@ case "${1:-}" in
     CRONTAB_BIN="${PULLCADENCE_CRONTAB:-crontab}"
 
     _CADENCE_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    # shellcheck source=../../lib/prim.sh
-    . "$_CADENCE_SCRIPT_DIR/../../lib/prim.sh"
+    # shellcheck source=../../lib/crontab-locked-rmw.sh
+    . "$_CADENCE_SCRIPT_DIR/../../lib/crontab-locked-rmw.sh"
 
     resolve_user_home() {
         if [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
@@ -48,6 +48,8 @@ case "${1:-}" in
     # shellcheck source=../../lib/cadence-format.sh
     # shellcheck disable=SC1091
     . "$_CADENCE_SCRIPT_DIR/../../lib/cadence-format.sh"
+    # shellcheck source=../../cadence-cron.sh
+    . "$_CADENCE_SCRIPT_DIR/../../cadence-cron.sh" || exit 4
     # shellcheck source=../../lib/observability-registry.sh
     # shellcheck disable=SC1091
     . "$_CADENCE_SCRIPT_DIR/../../lib/observability-registry.sh"
@@ -177,11 +179,11 @@ EOF
         local err_file rc
         err_file=$(mktemp -t pull-cadence.err.XXXXXX)
         set +e
-        CRON_TAB=$(LC_ALL=C "$CRONTAB_BIN" -l 2>"$err_file")
+        CRON_TAB=$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>"$err_file")
         rc=$?
         set -e
         if [ "$rc" -ne 0 ]; then
-            if [ "$rc" -eq 1 ] && { [ ! -s "$err_file" ] || grep -qi 'no crontab' "$err_file"; }; then
+            if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err_file")"; then
                 CRON_TAB=""
             else
                 echo "ERR pull-cadence: crontab -l failed (rc=$rc) — refusing to treat as an empty crontab:" >&2
@@ -233,11 +235,12 @@ cmd_status() {
         }
         cron_read
         echo "pull-cadence status:"
-        local entry sched n_entries dup=""
-        entry=$(cron_existing | head -1)
+        local entries entry sched n_entries dup=""
+        entries=$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")
+        entry=${entries%%$'\n'*}
         if [ -n "$entry" ]; then
             sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
-            n_entries=$(cron_existing | grep -c . || true)
+            n_entries=$(printf '%s\n' "$entries" | grep -c .)
             [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"
             echo "ARMED      $TASK_NAME (cron: $sched)$dup"
         else

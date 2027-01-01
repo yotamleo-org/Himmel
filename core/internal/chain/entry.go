@@ -76,17 +76,15 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	var over bool
 	r.Stdout, r.Stderr, over = p.out.read()
 	r.Elapsed = time.Since(start)
-	if !known {
-		r.Kind, r.Reason = Timeout, stopped+killErr
-		return r
-	}
-	if end.Signaled() {
+	switch {
+	case !known:
+	case end.Signaled():
 		r.Signal, r.SignalName = end.Signal().String(), signalName(end.Signal())
-	} else {
+	default:
 		r.Status = end.ExitStatus()
 	}
 	classify(&r, filepath.Base(script))
-	if r.Kind == Deny || r.Kind == Allow && !over {
+	if !over && (r.Kind == Allow || r.Kind == Deny && r.EndKind == "") {
 		return r
 	}
 	if stopped == "" {
@@ -95,6 +93,9 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 			return r
 		}
 		stopped = "ENOBUFS"
+	}
+	if r.Kind == Deny {
+		return r
 	}
 	r.Kind, r.Reason = Timeout, stopped+killErr
 	return r

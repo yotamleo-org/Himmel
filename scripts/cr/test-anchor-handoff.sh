@@ -210,7 +210,7 @@ for entry in $(git -C "$REPO_ROOT" grep -l -F '/anchor-handoff.sh" || exit 2' --
     out=$(cd "$fx" && env -i PATH="$ev/fakebin:/usr/bin:/bin" HOME="$fx" bash "$fx/$entry" 2>&1 </dev/null | tr '\n' ' ')
     check "$out|$([ -e "$sent" ] && echo sourced || echo clean)" "REACHED |clean" "T25 $entry: a PATH-shadowed dirname must not pick the sourced hand-off"
 done
-t25_want="scripts/cr/clear-review-marker.sh scripts/cr/cr-scores.sh scripts/cr/doc-freshness-advisory.sh scripts/cr/docs-audit-panel.sh scripts/cr/impacted-suites.sh scripts/cr/known-findings.sh scripts/cr/ledger-append.sh scripts/cr/orphan-check.sh scripts/cr/panel-first-pass.sh scripts/cr/review-round.sh scripts/cr/write-verdicts.sh scripts/handover/chief-kit/auto-go.sh scripts/handover/chief-kit/chief-wait.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/himmel-gate.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/merge-fork-pr.sh scripts/handover/merge-on-green.sh"
+t25_want="scripts/cr/clear-review-marker.sh scripts/cr/cr-scores.sh scripts/cr/doc-freshness-advisory.sh scripts/cr/docs-audit-panel.sh scripts/cr/impacted-suites.sh scripts/cr/known-findings.sh scripts/cr/ledger-append.sh scripts/cr/orphan-check.sh scripts/cr/panel-first-pass.sh scripts/cr/review-round.sh scripts/cr/write-verdicts.sh scripts/handover/chief-kit/auto-go.sh scripts/handover/chief-kit/chief-wait.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/himmel-gate.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/cr-scores.sh scripts/handover/merge-fork-pr.sh scripts/handover/merge-on-green.sh scripts/handover/write-verdict.sh"
 t25_got=$(git -C "$REPO_ROOT" grep -l -F '/anchor-handoff.sh" || exit 2' -- scripts/cr scripts/handover ':!*test-*' | sort | tr '\n' ' ' | sed 's/ $//')
 check "$t25_got" "$t25_want" "T25 hand-off entry set matches the pinned list ($t25_n found)"
 
@@ -223,6 +223,28 @@ for t26_v in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRE
     [ "$t26_have" = "$t26_sites" ] || { t26_bad=$((t26_bad + 1)); echo "  T26: $t26_v missing from $((t26_sites - t26_have)) of $t26_sites env -u sites"; }
 done
 check "$t26_bad|$([ "$t26_sites" -ge 5 ] && echo sites-found)" "0|sites-found" "T26 every anchor-handoff env -u site scrubs the full 14-var set"
+
+t27() {
+    local m=$1 t27
+    t27="$tmp/t27-$m"
+    mkdir -p "$t27/scripts/cr" "$t27/scripts/handover"
+    git init -q "$t27"
+    cp "$DIR/anchor-handoff.sh" "$DIR/$m.sh" "$t27/scripts/cr/"
+    # shellcheck disable=SC2016  # the stub's own arguments, not an expansion
+    printf '#!/usr/bin/env bash\nprintf "%%s|" MAIN "$#" "$@"\n' > "$t27/scripts/handover/$m.sh"
+    git -C "$t27" add -A
+    git -c user.email=t@t -c user.name=t -c commit.gpgsign=false -C "$t27" commit -q -m base
+    git -C "$t27" worktree add -q "$t27-wt" -b t27 >/dev/null 2>&1
+    printf '#!/usr/bin/env bash\necho BRANCH\n' > "$t27-wt/scripts/handover/$m.sh"
+    t27_run() { (cd "$t27-wt" && env -u CR_ANCHOR_HANDED_OFF -u HIMMEL_REPO "$@" 2>/dev/null; echo "rc=$?") | tr '\n' ' '; }
+    check "$(t27_run HIMMEL_REPO="$t27" bash "scripts/cr/$m.sh" --x 'a b')" "MAIN|2|--x|a b|rc=0 " "T27 $m: the relative old path runs the main checkout's moved program with the same arguments"
+    check "$(t27_run bash "scripts/cr/$m.sh")" "rc=2 " "T27 $m: no HIMMEL_REPO exits 2"
+    check "$(t27_run bash "$t27-wt/scripts/cr/$m.sh")" "BRANCH rc=0 " "T27 $m: the full path runs the worktree's own program"
+    { sed '/anchor-handoff/q' "$DIR/$m.sh"; echo 'echo BRANCH'; } > "$t27-wt/scripts/cr/$m.sh"
+    t27_out=$(cd "$t27-wt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$t27" bash "scripts/cr/$m.sh" --x 'a b' 2>"$tmp/t27-err"; echo "rc=$?")
+    check "$t27_out|$(grep -cF "handing off to the anchor's copy ($t27/scripts/cr/$m.sh)" "$tmp/t27-err")" "MAIN|2|--x|a b|rc=0|1" "T27 $m: an old file changed after its hand-off block never answers: the main checkout's program does, and stderr says so"
+}
+t27 cr-scores
 
 echo "anchor-handoff: $pass passed, $([ "$fail" = 0 ] && echo 0 || echo some) failed"
 exit "$fail"

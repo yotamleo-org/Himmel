@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the project table's own entry before a shell command asks a placed program that matches the pin, and runs today's chain, refusals included, without one and after the off command. Still held: every wired check is read without an unresolved source statement, with phase-entry.sh counted as a launcher that judges no call. Still held: before an ordinary shell command the changed plugin checks start no more of the fifteen counted tools than the number named here, and they give the same answer to every call tried here: allowed or refused. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through. A later call of a program already proven in the session starts at most six of the counted programs in the wrapper, on Linux, and a pin file changed after it still runs today's command.
+# evidence: the project table's own entry before a shell command asks a placed program that matches the pin, and runs today's chain, refusals included, without one and after the off command. Still held: every wired check is read without an unresolved source statement, with phase-entry.sh counted as a launcher that judges no call. Still held: before an ordinary shell command the changed plugin checks start no more of the fifteen counted tools than the number named here, and they give the same answer to every call tried here: allowed or refused. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on each fault of the himmel runtime tried here, except when that runtime has removed the kept call: then today's command does not run. Before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script under core and scripts as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard, called directly because no hook list starts it, refuses a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through. A later call of a program already proven in the session starts at most six of the counted programs in the wrapper, on Linux, and a pin file changed after it still runs today's command.
 # verify: fix
 # mutate: scripts/himmel/phase-entry.sh::! noted || return 0
 # billed-exempt: local Go tests with the standard library only; the commands given to the plugin checks are hook input text and none of them is run
@@ -21,8 +21,8 @@ run() {
     local suite=$1 prefix=$2 row rc
     shift 2
     [ -f "$suite" ] || { echo "EVIDENCE-CLAIM fails: suite-absent"; exit 1; }
-    TMPDIR="$w" bash "$suite" >"$w/out" 2>&1
-    rc=$?
+    TMPDIR="$w" bash "$suite" 2>&1 | tee "$w/out" | while IFS= read -r row; do printf '   | %s\n' "$row"; done
+    rc=${PIPESTATUS[0]}
     for row in "$@"; do
         if grep -qxF "$prefix$row" "$w/out"; then echo "   ok: $row"; else bad="$bad row"; echo "   MISSING: $row"; fi
     done
@@ -52,7 +52,7 @@ mv "$w/pin.stand-in" "$copy/scripts/hooks/lib/phase-pin.sh" || fail "cannot plac
 git -C "$copy" init -q || fail "git init of the copy"
 git -C "$copy" add -A || fail "git add of the copy"
 git -C "$copy" -c user.name=ev -c user.email=evidence@invalid commit -qm copy --no-verify || fail "cannot commit the copy"
-refused="bash scripts/himmel/phase-program.sh off"
+refused="git push --force origin main"
 session() { (cd "$copy" && env HOME="$made" CLAUDE_PROJECT_DIR="$copy" "$@"); }
 printf '%s' '{"session_id":"ev","hook_event_name":"SessionStart","source":"startup"}' |
     session bash scripts/hooks/record-hook-integrity.sh >/dev/null 2>&1
@@ -84,8 +84,8 @@ node scripts/himmel/go-phase.mjs --with-chain --list /dev/null --hooks-out "$w/h
 [ "$(head -n 1 "$w/pin.sh")" = "# shellcheck shell=bash" ] || fail "the first line of the pin file does not name the shell"
 values=$(sed 1d "$w/pin.sh" | wc -l)
 [ "$values" -gt 0 ] && [ "$(sed 1d "$w/pin.sh" | grep -c '^export PHASE_PIN_')" -eq "$values" ] || fail "a value of the pin file is not exported"
-[ "$(env -i PATH="$PATH" BASH_ENV="$w/pin.sh" bash -c env | grep -c '^PHASE_PIN_')" -eq "$values" ] ||
-    fail "a shell that reads the pin file does not hand its values on"
+handed=$(env -i PATH="$PATH" BASH_ENV="$w/pin.sh" bash -c env | grep -c '^PHASE_PIN_')
+[ "$handed" -eq "$values" ] || fail "a shell that reads the pin file hands on $handed of its $values values"
 eval "$(sed -n '/^pin_program() {/,/^}/p' scripts/himmel/phase-entry.sh)"
 takes() { name=shell-chain pin_program "$1" >/dev/null 2>&1; }
 takes "$w/pin.sh" || fail "the wrapper does not take the written pin file"
@@ -186,7 +186,7 @@ if (!valid(guard)) throw new Error("a complete guard is refused");
 if (valid({ ...guard, tier: "other" })) throw new Error("a guard of an unknown tier is accepted");
 ') || fail "the registry schema does not hold the guard tiers"
 
-echo "== the write guard refuses calls that place, change or switch the program"
+echo "== the write guard, called directly, refuses calls that place, change or switch the program"
 sandbox=$(cd "$sandbox" && pwd -P) || fail "no sandbox path"
 made="$sandbox/home"
 dot=.
@@ -222,6 +222,7 @@ printf '{"plugins":{"himmel-ops@himmel":[{"scope":"user"}]}}\n' >"$w/user/.claud
 printf '{"enabledPlugins":{"himmel-ops@himmel":true}}\n' >"$w/user/.claude/settings.json"
 printf '{}\n' >"$w/proj/.claude/settings.json"
 printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash block-infra-destroy.sh"}]}]}}\n' >"$w/wired/.claude/settings.json"
+: >"$w/wired/block-infra-destroy.sh"
 for dir in "$w/proj" "$w/wired"; do
     git init -q "$dir" || { echo "setup: git init"; exit 2; }
 done
@@ -272,6 +273,11 @@ tried merged-commit 0 proj "git commit -m x" "$tree/scripts/hooks/block-merged-p
 tried plugin-wrapper 2 proj "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
 tried plugin-wrapper 0 proj "terraform plan" "$translate" --himmel-skip "$destroy"
 tried project-has-the-check 0 wired "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
+rm "$w/wired/block-infra-destroy.sh" || { echo "setup: cannot remove the sample check"; exit 2; }
+tried project-names-a-missing-check 2 wired "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
+live="$tree/scripts/hooks/block-edit-live-settings.sh"
+tried finished-heredoc 0 proj $'cat > notes.txt <<\'EOF\'\na line on .claude/settings.json\nEOF' "$live"
+tried unfinished-heredoc 2 proj $'cat > notes.txt <<\'EOF\'\na line on .claude/settings.json' "$live"
 
 [ -z "$bad" ] || fail "${bad# }"
 echo "EVIDENCE-CLAIM holds"

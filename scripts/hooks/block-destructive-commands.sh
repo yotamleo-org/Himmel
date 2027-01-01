@@ -73,6 +73,7 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     echo "block-destructive-commands: cannot load $_gu_lib - failing closed" >&2
     exit 2
 fi
+guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
 if [ "$tool" != PowerShell ]; then
     guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
     guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
@@ -158,8 +159,17 @@ contains() {
         || { [ "$_noexp" = 1 ] && [[ $cmd_lc_noexp =~ $re ]]; }
 }
 
-_c_strip_quotes() { local LC_ALL=C; REPLY=${1//[\"\'\\]/}; }
-_c_keep_char() { local LC_ALL=C; REPLY=${1//[^$2]/}; }
+_c_strip_quotes() {
+    local LC_ALL=C
+    if [ "${#1}" -le 1000 ]; then REPLY=${1//[\"\'\\]/}; return 0; fi
+    REPLY=$(printf '%s.' "$1" | LC_ALL=C tr -d '"\047\134') || deny "tr could not read the command"
+    REPLY=${REPLY%.}
+}
+_c_keep_char() {
+    local LC_ALL=C
+    if [ "${#1}" -le 1000 ]; then REPLY=${1//[^$2]/}; return 0; fi
+    REPLY=$(printf '%s' "$1" | LC_ALL=C tr -cd "$2") || deny "tr could not read the command"
+}
 
 deny() {
     echo "block-destructive-commands: destructive command refused ($1); bypass: DESTRUCTIVE_OK=1 in the launching shell (per run)" >&2

@@ -7,6 +7,16 @@ const at = (f) => path.join(RST, f);
 const read = (f, fallback) => { try { return fs.readFileSync(at(f), 'utf8'); } catch (_e) { return fallback; } };
 fs.appendFileSync(at('himmelctl.calls'), argv.join(' ') + '\n');
 
+if (read('himmelctl.uninstalled', null) !== null) {
+  process.stderr.write('himmelctl: no himmelctl install profile found — run himmelctl install first\n');
+  process.exit(2);
+}
+
+if (argv[0] === 'scope' && read('himmelctl.vanishes', null) !== null) {
+  fs.writeFileSync(at('himmelctl.uninstalled'), '');
+  process.exit(0);
+}
+
 if (argv[0] === 'status') {
   const failure = read('himmelctl.fail', null);
   if (failure !== null) {
@@ -40,6 +50,7 @@ if (argv[0] === 'status') {
 if (argv[0] === 'bridge' && argv[1] === 'enable') {
   const rc = Number((read('bridge-enable.rc', '0')).trim()) || 0;
   process.stdout.write(JSON.stringify({ ok: rc === 0, actions: [], detail: rc === 0 ? 'stub: enabled' : 'stub: refused' }) + '\n');
+  if (read('himmelctl.vanishes-late', null) !== null) fs.writeFileSync(at('himmelctl.uninstalled'), '');
   process.exit(rc);
 }
 
