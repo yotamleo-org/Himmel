@@ -119,7 +119,7 @@ func TestNoAnswerForRareBlanks(t *testing.T) {
 		{"oddblank", "Read", "listed/c.txt", false},
 		{"newline", "Read", "work/alias", true},
 		{"newline", `Read\n`, "marked/.salus", true},
-		{"newline", "Glob", `marked\n*`, true},
+		{"newline", "Glob", `gone\n*`, true},
 		{"newline", "Read", "work/open/a.txt", false},
 	} {
 		for _, lang := range []string{"", "C.UTF-8"} {
