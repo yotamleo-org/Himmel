@@ -304,7 +304,7 @@ plan_codex() {
   [[ -d "$TARGET/.codex" ]] || command -v codex >/dev/null 2>&1 || return 0
   if [[ "${NODE_AVAILABLE:-1}" -eq 0 ]]; then
     CODEX_STATE=no-node
-  elif [[ -L "$f" ]] || { [[ -e "$f" ]] && ! jq -es 'length <= 1 and all(.[]; type == "object"
+  elif [[ -L "$TARGET/.codex" || -L "$f" ]] || { [[ -e "$f" ]] && ! jq -es 'length <= 1 and all(.[]; type == "object"
       and ((.hooks // {}) | type == "object") and ((.hooks.PreToolUse // []) | type == "array"))' "$f" >/dev/null 2>&1; }; then
     CODEX_STATE=unreadable
   else
@@ -359,6 +359,8 @@ say_agent_checks() {
   [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
   [[ $DRY_RUN -eq 0 ]] || note=" after a real install"
   echo "──── Which agents are checked in this project$note ────"
+  echo "Checked before an agent acts: reading a secrets file, and editing files while the project is on its main branch."
+  echo "Claude Code alone is also checked for open review comments before it merges."
   if [[ "${CLAUDE_AVAILABLE:-1}" -eq 0 ]]; then
     echo "Claude Code: checks are in place, but Claude Code was not found on this computer."
   else
@@ -368,7 +370,7 @@ say_agent_checks() {
     ready) echo "Codex: checks are in place. Open codex in this folder once, type /hooks and approve them; until then Codex runs without them." ;;
     missing) echo "$none, because Codex was not found. Once you have Codex, run this install again." ;;
     no-node) echo "$none, because they need Node.js. Install Node.js and run this install again." ;;
-    unreadable) echo "$none, because $CODEX_HOOKS is a link or not a valid hook file. It was left as it is; fix it and run this install again." ;;
+    unreadable) echo "$none, because $CODEX_HOOKS or its folder is a link, or it is not a valid hook file. It was left as it is; fix it and run this install again." ;;
     *) echo "$none, because a step failed (see above). Run this install again." ;;
   esac
   case "$ANTIGRAVITY_STATE" in

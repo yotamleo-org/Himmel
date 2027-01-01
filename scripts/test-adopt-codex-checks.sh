@@ -95,6 +95,8 @@ case_checks() {
   if install_it --commit-install; then
     says "checks: the closing text says what Codex still needs" "$IN_PLACE"
     says "checks: the closing text says what Claude Code has" '^Claude Code: checks are on\.$'
+    says "checks: the closing text names what is checked" '^Checked before an agent acts: reading a secrets file, and editing files while the project is on its main branch\.$'
+    says "checks: the closing text names the check only Claude Code has" '^Claude Code alone is also checked for open review comments before it merges\.$'
     says "checks: the closing text names the agents without checks" '^Grok Build, Copilot: the installer sets up no Himmel checks for them\.$'
 
     ask Bash 'cat .env' "$P"
@@ -189,8 +191,29 @@ case_broken() {
   cp "$P/.codex/hooks.json" "$X/hooks.before"
   if install_it; then
     if cmp -s "$X/hooks.before" "$P/.codex/hooks.json"; then ok "broken: a file that is not JSON is left alone"; else bad "broken: the file changed"; fi
-    says "broken: the closing text says so" '^Codex: this install set up no checks, because .codex/hooks.json is a link or not a valid hook file\.'
+    says "broken: the closing text says so" '^Codex: this install set up no checks, because .codex/hooks.json or its folder is a link, or it is not a valid hook file\.'
     if [ "$(inside "$P/.codex")" = "hooks.json " ]; then ok "broken: nothing else is placed"; else bad "broken: placed: $(inside "$P/.codex")"; fi
+  fi
+  echo DONE
+}
+
+case_linked() {
+  new_case
+  stub codex
+  mkdir "$P/own-codex"
+  ln -s own-codex "$P/.codex"
+  if install_it; then
+    says "linked: the closing text says so" '^Codex: this install set up no checks, because .codex/hooks.json or its folder is a link'
+    if [ -z "$(inside "$P/own-codex")" ]; then ok "linked: nothing is placed through a linked folder"; else bad "linked: placed: $(inside "$P/own-codex")"; fi
+  fi
+  rm "$P/.codex"
+  if install_it; then
+    mkdir -p "$X/elsewhere"
+    printf 'mine\n' > "$X/elsewhere/hook-runs.jsonl"
+    rm -rf "$P/.claude/logs"
+    ln -s "$X/elsewhere" "$P/.claude/logs"
+    uninstall_it "linked: the uninstall completes"
+    if [ "$(cat "$X/elsewhere/hook-runs.jsonl")" = mine ]; then ok "linked: a log folder that leads elsewhere is left alone"; else bad "linked: a file outside the project was removed"; fi
   fi
   echo DONE
 }
@@ -226,7 +249,7 @@ case_dry() {
   echo DONE
 }
 
-cases="checks user broken none nonode dry"
+cases="checks user broken linked none nonode dry"
 for c in $cases; do "case_$c" > "$TMP/$c.out" 2>&1 & done
 wait
 failed=0
