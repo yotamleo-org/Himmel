@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import cgroup from "../../himmelctl/lib/cgroup.js";
 import { homeGrants, keptFleet, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
 import { closeT3Stores, t3Owners } from "../agui/fleet";
 import { baseWorld, CHIEF, writeHost } from "./fixtures/fleet-owned/world";
@@ -32,7 +33,7 @@ function box(opts: BoxOpts = {}) {
   const root = join(dir, "cg");
   const agents = join(root, "app.slice", "app-t3code.slice", "app-t3code-agents.slice");
   const homes = opts.homes ?? { aa: Object.keys(SCOPES) };
-  const where: Record<string, string> = {};
+  const where: Record<string, string> = { "app-t3code.slice": join(root, "app.slice", "app-t3code.slice") };
   for (const [h, units] of Object.entries(homes)) {
     const slice = join(agents, `app-t3code-agents-${h}.slice`);
     mkdirSync(slice, { recursive: true });
@@ -60,7 +61,7 @@ function box(opts: BoxOpts = {}) {
   const o: Options = {
     env: { HOME: dir },
     cgroupRoot: root,
-    host: { cpus: 32, mem: 46 * G },
+    host: { mem: 46 * G },
     fleet: async () => FLEET,
     systemctl: (args) => {
       calls.push(args);
@@ -69,9 +70,10 @@ function box(opts: BoxOpts = {}) {
         const [k, v] = p.split("=");
         if (k === "MemoryMax") writeFileSync(join(where[unit], "memory.max"), `${v === "infinity" ? "max" : v}\n`);
         if (k === "MemoryHigh" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "memory.high"), `${v}\n`);
-        if (k === "CPUWeight" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "cpu.weight"), `${v}\n`);
+        if (k === "CPUWeight" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "cpu.weight"), `${v === "idle" ? 0 : v}\n`);
+        if (v === "idle") writeFileSync(join(where[unit], "cpu.idle"), "1\n");
         if (k === "IOWeight") writeFileSync(join(where[unit], "io.weight"), `default ${v}\n`);
-        if (k === "CPUQuota") writeFileSync(join(where[unit], "cpu.max"), `${Number(v.slice(0, -1)) * 1000} 100000\n`);
+        if (k === "CPUQuota") writeFileSync(join(where[unit], "cpu.max"), `${v ? Number(v.slice(0, -1)) * 1000 : "max"} 100000\n`);
         if (k === "MemoryLow") writeFileSync(join(where[unit], "memory.low"), `${v}\n`);
       }
       return true;
@@ -106,6 +108,16 @@ describe("cgroup warden", () => {
     expect(classes["t3code-claude-c1.scope"]).toBe("chief");
     expect(classes["t3code-claude-o1.scope"]).toBe("worker");
     expect(b.read("state/cgroup-warden/classes.json")).toContain('\n  "t3code-claude-b1.scope": "worker"');
+  });
+
+  test("14719: owners.json names the threads of every scope, several for a shared one and none for a scope nobody claims", async () => {
+    const b = box();
+    const nodes = FLEET.t3Tree.nodes.map((n: { threadId: string }) => ({ ...n, title: `title of ${n.threadId}` }));
+    await tick({ ...b.o, fleet: async () => ({ ...FLEET, t3Tree: { ...FLEET.t3Tree, nodes } }) });
+    const owners = JSON.parse(b.read("state/cgroup-warden/owners.json"));
+    expect(owners["t3code-claude-b1.scope"]).toEqual([{ id: "fx-builder", title: "title of fx-builder" }]);
+    expect(owners["t3code-codex-sh.scope"].length).toBeGreaterThan(0);
+    expect(owners["t3code-claude-none.scope"]).toEqual([]);
   });
 
   test("enforce caps builder and judge children and protects chief, sub-chief and registry chiefs", async () => {
@@ -145,8 +157,8 @@ describe("cgroup warden", () => {
   });
 
   const mib = (f: number) => `${Math.floor((46 * G * f) / M) * M}`;
-  const AGENT_SLICE = { CPUWeight: "15", CPUQuota: "2400%", IOWeight: "20", MemoryHigh: mib(0.55), MemoryMax: mib(0.7) };
-  const BATCH_SLICE = { CPUWeight: "10", CPUQuota: "1600%", IOWeight: "15", MemoryHigh: mib(0.26), MemoryMax: mib(0.35) };
+  const AGENT_SLICE = { CPUWeight: "15", CPUQuota: "", IOWeight: "20", MemoryHigh: mib(0.55), MemoryMax: mib(0.7) };
+  const BATCH_SLICE = { CPUWeight: "10", CPUQuota: "", IOWeight: "15", MemoryHigh: mib(0.26), MemoryMax: mib(0.35) };
 
   test("agent home slices and himmel-batch.slice get host-scaled parent caps, applied once, and no scope gets them", async () => {
     const b = box({ batch: true, homes: { aa: ["t3code-claude-c1.scope", "t3code-claude-b1.scope"], bb: ["t3code-claude-j1.scope"] } });
@@ -156,7 +168,7 @@ describe("cgroup warden", () => {
     for (const u of ["t3code-claude-c1.scope", "t3code-claude-b1.scope", "t3code-claude-j1.scope"]) expect(propsOf(b, u)).not.toHaveProperty("CPUQuota");
     const slices = b.rows("state/cgroup-warden/touched.jsonl").filter((r) => r.class === "slice");
     expect(slices.map((r) => r.unit).sort()).toEqual(["app-t3code-agents-aa.slice", "app-t3code-agents-bb.slice", "himmel-batch.slice"]);
-    expect(slices[0].props).toContain("CPUQuota=2400%");
+    expect(slices[0].props).toContain("CPUQuota=");
     expect(Object.keys(propsOf(b, "t3code-claude-c1.scope"))).toEqual(["MemoryLow"]);
     const n = b.calls.length;
     await tick(b.o);
@@ -166,13 +178,50 @@ describe("cgroup warden", () => {
   test("a slice whose live values drift is capped again, an observe-mode warden caps no slice", async () => {
     const b = box({ batch: true });
     await tick(b.o);
-    writeFileSync(join(b.at("himmel-batch.slice"), "cpu.max"), "max 100000\n");
+    writeFileSync(join(b.at("himmel-batch.slice"), "cpu.max"), "1600000 100000\n");
     b.calls.length = 0;
     await tick(b.o);
     expect(b.calls.map((c) => c[3])).toEqual(["himmel-batch.slice"]);
     const o = box({ batch: true, observe: true });
     await tick(o.o);
-    expect(o.calls.flat().some((a) => a.startsWith("CPUQuota="))).toBe(false);
+    expect(o.calls.flat().some((a) => a.startsWith("CPUQuota=") || a === "CPUWeight=idle")).toBe(false);
+  });
+
+  test("all agents give way to every other program, set once and again when it was changed", async () => {
+    const b = box();
+    await tick(b.o);
+    const idle = () => b.calls.filter((c) => c[3] === "app-t3code.slice").map((c) => c.slice(4));
+    expect(idle()).toEqual([["CPUWeight=idle"]]);
+    await tick(b.o);
+    expect(idle().length).toBe(1);
+    writeFileSync(join(b.at("app-t3code.slice"), "cpu.idle"), "0\n");
+    writeFileSync(join(b.at("app-t3code.slice"), "cpu.weight"), "10\n");
+    await tick(b.o);
+    expect(idle().length).toBe(2);
+    expect(b.rows("state/cgroup-warden/touched.jsonl").filter((r) => r.class === "idle").map((r) => r.unit)).toEqual(["app-t3code.slice", "app-t3code.slice"]);
+  });
+
+  test("where systemd knows no idle class the agents get the smallest weight, and their memory limits all the same", async () => {
+    const b = box();
+    const set = b.o.systemctl!;
+    b.o.systemctl = (args) => !args.includes("CPUWeight=idle") && set(args);
+    await tick(b.o);
+    expect(b.calls.filter((c) => c[3] === "app-t3code.slice").map((c) => c.slice(4))).toEqual([["CPUWeight=1"]]);
+    expect(propsOf(b, "app-t3code-agents-aa.slice")).toMatchObject(AGENT_SLICE);
+    const n = b.calls.length;
+    await tick(b.o);
+    expect(b.calls.length).toBe(n);
+  });
+
+  test("where the kernel knows no idle class the agents get the smallest weight, once", async () => {
+    const b = box();
+    const set = b.o.systemctl!;
+    b.o.systemctl = (args) => { const done = set(args); rmSync(join(b.at("app-t3code.slice"), "cpu.idle"), { force: true }); return done; };
+    await tick(b.o);
+    const weights = () => b.calls.filter((c) => c[3] === "app-t3code.slice").map((c) => c.slice(4));
+    expect(weights()).toEqual([["CPUWeight=idle"], ["CPUWeight=1"]]);
+    await tick(b.o);
+    expect(weights().length).toBe(2);
   });
 
   test("a host without the io controller does not get its slice re-capped every pass", async () => {
@@ -197,14 +246,10 @@ describe("cgroup warden", () => {
     expect(b.calls.map((c) => c[3])).toEqual(["himmel-batch.slice"]);
   });
 
-  test("parent caps scale to the host and keep at least two cores and real RAM headroom", () => {
-    expect(sliceCaps("agents", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 2400, CPUWeight: 15, IOWeight: 20 });
-    expect(sliceCaps("batch", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 1600, CPUWeight: 10, IOWeight: 15 });
-    expect(sliceCaps("agents", { cpus: 4, mem: 8 * G }).CPUQuota).toBe(200);
-    expect(sliceCaps("agents", { cpus: 2, mem: 4 * G }).CPUQuota).toBe(100);
-    expect(sliceCaps("agents", { cpus: 1, mem: 2 * G }).CPUQuota).toBe(100);
-    const big = sliceCaps("agents", { cpus: 64, mem: 128 * G });
-    expect(big.CPUQuota).toBe(4800);
+  test("parent caps scale to the host's memory and keep real RAM headroom", () => {
+    expect(sliceCaps("agents", { mem: 46 * G })).toMatchObject({ CPUWeight: 15, IOWeight: 20 });
+    expect(sliceCaps("batch", { mem: 46 * G })).toMatchObject({ CPUWeight: 10, IOWeight: 15 });
+    const big = sliceCaps("agents", { mem: 128 * G });
     expect(big.MemoryMax).toBeLessThan(128 * G * 0.71);
     expect(big.MemoryHigh).toBeLessThan(big.MemoryMax);
   });
@@ -328,21 +373,21 @@ describe("cgroup warden", () => {
     expect(b.adj[1301]).toBe("300");
   });
 
-  test("per-home grants: two homes with one, two and four chiefs clamp at 9G", () => {
-    expect(homeGrants({ a: 1, b: 1 })).toEqual({ a: { share: 3 * G, low: 3 * G }, b: { share: 3 * G, low: 3 * G } });
-    expect(homeGrants({ a: 1, b: 2 })).toEqual({ a: { share: 3 * G, low: 3 * G }, b: { share: 6 * G, low: 3 * G } });
+  test("per-home grants: two homes with one, two and four chiefs clamp at 3G", () => {
+    expect(homeGrants({ a: 1, b: 1 })).toEqual({ a: { share: 1.5 * G, low: 1.5 * G }, b: { share: 1.5 * G, low: 1.5 * G } });
+    expect(homeGrants({ a: 1, b: 2 })).toEqual({ a: { share: G, low: G }, b: { share: 2 * G, low: G } });
     const four = homeGrants({ a: 1, b: 4 });
-    expect(four.a.share + four.b.share).toBeLessThanOrEqual(9 * G);
-    expect(four.b.share).toBe(Math.floor((9 * G * 4) / 5 / M) * M);
+    expect(four.a.share + four.b.share).toBeLessThanOrEqual(3 * G);
+    expect(four.b.share).toBe(Math.floor((3 * G * 4) / 5 / M) * M);
     expect(four.a.low).toBeLessThan(3 * G);
-    expect(homeGrants({ a: 4 })).toEqual({ a: { share: 9 * G, low: (9 * G) / 4 } });
+    expect(homeGrants({ a: 4 })).toEqual({ a: { share: 3 * G, low: (3 * G) / 4 } });
   });
 
   test("each home slice holds its chiefs' claim, and a home without chiefs holds none", async () => {
     const b = box({ homes: { aa: ["t3code-claude-c1.scope", "t3code-claude-s1.scope"], bb: ["t3code-claude-b1.scope"] } });
     writeFileSync(join(b.at("app-t3code-agents-bb.slice"), "memory.low"), `${G}\n`);
     await tick(b.o);
-    expect(propsOf(b, "app-t3code-agents-aa.slice").MemoryLow).toBe(`${6 * G}`);
+    expect(propsOf(b, "app-t3code-agents-aa.slice").MemoryLow).toBe(`${3 * G}`);
     expect(propsOf(b, "app-t3code-agents-bb.slice").MemoryLow).toBe("0");
   });
 
@@ -465,8 +510,8 @@ describe("cgroup warden", () => {
     expect(propsOf(b, "t3code-codex-sh.scope")).toEqual({});
   });
 
-  const CHROME = ["app-com.google.Chrome-1234.scope", "app-com.google.Chrome-5678.scope"];
-  const NOT_CHROME = ["app-google\\x2dchrome@abc.service", "app-com.google.Chrome-9.service", "app-org.kde.konsole-1.scope"];
+  const APPS = ["app-com.google.Chrome.slice", "app-google\\x2dchrome@abc.service", "app-org.kde.konsole-1.scope"];
+  const NOT_APPS = ["app-t3code.slice", "himmel-ui.service", "insta-macwarm1.service"];
 
   function desktop(b: ReturnType<typeof box>, units: string[], flag: boolean) {
     const app = join(b.o.cgroupRoot!, "app.slice");
@@ -484,60 +529,68 @@ describe("cgroup warden", () => {
     b.o.systemctl = (args) => {
       const [unit, ...props] = args.slice(args.indexOf("--runtime") + 1);
       if (!dirs[unit]) return true;
-      desk.push(args);
+      if (props.some((p) => p.startsWith("MemoryLow="))) desk.push(args);
       for (const p of props) if (p.startsWith("MemoryLow=")) writeFileSync(join(dirs[unit], "memory.low"), `${p.split("=")[1]}\n`);
       return true;
     };
     return { desk, add, low: (u: string) => readFileSync(join(dirs[u], "memory.low"), "utf8").trim() };
   }
 
-  test("with the desktop flag a Chrome scope gets MemoryLow=4G on the next pass, and a scope started later too", async () => {
+  test("with the desktop flag every desktop program gets MemoryLow=4G, one started later too, and the agents and side services do not", async () => {
     const b = box();
-    const d = desktop(b, [...CHROME.slice(0, 1), ...NOT_CHROME], true);
+    const d = desktop(b, [...APPS.slice(0, 1), ...NOT_APPS], true);
     await tick(b.o);
-    expect(d.low(CHROME[0])).toBe(`${4 * G}`);
-    expect(d.desk).toEqual([["--user", "set-property", "--runtime", CHROME[0], `MemoryLow=${4 * G}`]]);
-    d.add([CHROME[1]]);
+    expect(d.low(APPS[0])).toBe(`${4 * G}`);
+    expect(d.desk).toEqual([["--user", "set-property", "--runtime", APPS[0], `MemoryLow=${4 * G}`]]);
+    d.add([APPS[1]]);
     await tick(b.o);
-    expect(d.low(CHROME[1])).toBe(`${4 * G}`);
+    expect(d.low(APPS[1])).toBe(`${4 * G}`);
     expect(d.desk.length).toBe(2);
-    for (const u of NOT_CHROME) expect(d.low(u)).toBe("0");
+    for (const u of NOT_APPS) expect(d.low(u)).toBe("0");
   });
 
-  test("a protected Chrome scope is left alone on later passes, and the touched row lets reset --class desktop undo it", async () => {
+  test("a protected program is left alone on later passes, and the touched row lets reset --class desktop undo it", async () => {
     const b = box();
-    const d = desktop(b, CHROME, true);
+    const d = desktop(b, APPS, true);
     await tick(b.o);
     await tick(b.o);
-    expect(d.desk.length).toBe(2);
+    expect(d.desk.length).toBe(3);
     const touched = readFileSync(join(b.dir, ".himmel", "state", "cgroup-warden", "touched.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.class === "desktop");
-    expect(touched.map((r) => r.unit).sort()).toEqual(CHROME);
+    expect(touched.map((r) => r.unit).sort()).toEqual(APPS);
     expect(touched[0]).toMatchObject({ dir: join(b.o.cgroupRoot!, "app.slice", touched[0].unit), props: [`MemoryLow=${4 * G}`], oom_adj: false });
   });
 
-  test("without the desktop flag the warden sets nothing on Chrome", async () => {
+  test("without the desktop flag the warden sets nothing on a desktop program", async () => {
     const b = box();
-    const d = desktop(b, CHROME, false);
+    const d = desktop(b, APPS, false);
     await tick(b.o);
     expect(d.desk).toEqual([]);
-    expect(d.low(CHROME[0])).toBe("0");
+    expect(d.low(APPS[0])).toBe("0");
     expect(existsSync(join(b.dir, ".himmel", "state", "cgroup-warden", "touched.jsonl"))).toBe(true);
     expect(readFileSync(join(b.dir, ".himmel", "state", "cgroup-warden", "touched.jsonl"), "utf8")).not.toContain('"desktop"');
   });
 
-  test("Chrome is protected while the fleet API is down, and observe mode does not stop it", async () => {
+  test("a desktop program is protected while the fleet API is down, and observe mode does not stop it", async () => {
     const b = box({ observe: true });
-    const d = desktop(b, CHROME.slice(0, 1), true);
+    const d = desktop(b, APPS.slice(0, 1), true);
     await tick({ ...b.o, fleet: async () => null });
-    expect(d.low(CHROME[0])).toBe(`${4 * G}`);
+    expect(d.low(APPS[0])).toBe(`${4 * G}`);
   });
 
-  test("a Chrome scope whose memory.low cannot be read is still protected", async () => {
+  test("a desktop program whose memory.low cannot be read is still protected", async () => {
     const b = box();
-    const d = desktop(b, CHROME.slice(0, 1), true);
-    rmSync(join(b.o.cgroupRoot!, "app.slice", CHROME[0], "memory.low"));
+    const d = desktop(b, APPS.slice(0, 1), true);
+    rmSync(join(b.o.cgroupRoot!, "app.slice", APPS[0], "memory.low"));
     await tick(b.o);
     expect(d.desk.length).toBe(1);
+  });
+
+  test("the agents are promised the chiefs' share of memory and no more, so the rest of app.slice is left to the desktop", () => {
+    const { class_values: c, profiles } = cgroup.loadValues();
+    const op2 = profiles.station.values["OP-2"];
+    expect(c.chief.MemoryLow_total).toBe(3 * G);
+    for (const u of ["app-t3code.slice", "app-t3code-agents.slice"]) expect(op2[u].MemoryLow).toBe("3G");
+    expect(op2["app.slice"].MemoryLow).toBe("13G");
   });
 
   test("13824: an armed warden pass asks the page service for nothing", async () => {

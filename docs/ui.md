@@ -116,7 +116,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **Link forms.** `himmelctl config` prints the Configure link, `http://127.0.0.1:47391/#t=<token>&page=config`,
   when the always-on service is installed (47391 is the service's default port; `--port N` changes it),
   and otherwise says how to start the UI; it never opens a browser. An ad-hoc `himmelctl ui` picks a free
-  port, so its link changes each launch. Every link carries `#t=<token>`; without it the page is refused.
+  port, so its link changes each launch. It opens Status, or Configure while no project is set up yet. Every link carries `#t=<token>`; without it the page is refused.
 - **Run it yourself, from a terminal outside Claude.** It refuses to start
   inside a Claude session, except the read-only start below; an agent cannot open the writable UI
   for you. The server runs in the foreground and exits on Ctrl-C or after 30 minutes idle.
@@ -211,8 +211,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **Fleet and run view (AG-UI).** `/agui/` lists every live Claude session
   with its ticket, PR and state; clicking one opens its run page: assistant
   text, tool-call cards, subagents, failures. The first `himmelctl ui` builds the page
-  (it needs bun and takes about a minute); if that build fails, `himmelctl ui`
-  prints the config page instead, and you can build the page by hand with
+  (it needs bun and takes about a minute); if that build fails, the
+  other pages still work, and you can build this one by hand with
   `cd scripts/config-ui/agui-web && bun install && bun run build`.
 - **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set and open
   `/agui/#t=<token>&console=<chief doc name>`. The page then shows the
@@ -246,8 +246,12 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   serves that file instead (`scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` writes it, by default to
   `~/.himmel/state/review-page/review-page.md`); without the file the section says "No review page yet".
 
-The Status page (`#/status`, first in the bar) shows one version at a time and writes nothing. The local Jira copy
-(`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
+The Status page (`#/status`, first in the bar) shows one version at a time and writes nothing. It shows the project the
+page was started in. The tickets come from where that project keeps them: the local Jira copy
+(`~/.himmel/state/jira-mirror/<KEY>`), the issues on GitHub (read with `gh`; a milestone is a version, `Blocked by #2` in
+the text is what an issue waits for, and a pull request belongs to the issue it closes) or the local list. Without a
+setting a Jira copy comes first when the project's commits name its tickets, then a local list that has tickets, then GitHub. No setting of Himmel's own project is
+needed: version, status and resolution names may be your own. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
 it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
@@ -324,8 +328,11 @@ holds what is the chief's to act on, such as failing checks or an open pull requ
 has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
 be read the page says so and keeps the last good cards.
 
-With no Jira copy the page falls back to the state database, and
-with neither it says so and shows no ticket.
+Without tickets and without a state database, **Now** is the start view. It shows your projects, your last changes with
+who read each one, what was stopped and why, and what you can set up next. Your changes are the commits with your own
+Git address, the readers come from the review record of the project, and what was stopped from its log of hook runs. A
+project without such a log says "Not recorded", not zero. Something you have not set up is offered there and is never
+marked as a fault. With tickets the page opens on Breakdown, and the start view stays one click away under Now.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

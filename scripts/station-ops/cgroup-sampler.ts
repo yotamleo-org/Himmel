@@ -1,22 +1,27 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync, writeSync } from "node:fs";
-import { homedir, hostname } from "node:os";
-import { dirname, join } from "node:path";
+import { appendFileSync, chmodSync, closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { cpus, homedir, hostname } from "node:os";
+import { basename, dirname, join } from "node:path";
 
 import cgroup from "../himmelctl/lib/cgroup.js";
 import { CHROME_UNIT, defaultProbes, parsePsi, readGroupDetail, readSampleHistory, userServiceRoot, type GroupDetail, type Probes } from "../config-ui/station-pressure";
 import { readPrivateFile } from "../config-ui/token-file";
+import { redact } from "../handover/chief-kit/redact.mjs";
 
 type Env = Record<string, string | undefined>;
 export type Class = "chief" | "worker" | "unknown";
-export type Group = Partial<GroupDetail> & { class?: Class };
+export type Group = Partial<GroupDetail> & { class?: Class; cpu_usec?: number | null };
 export type Row = { ts: string; boot_id: string | null; psi: { memory?: { full?: number | null }; io?: unknown; cpu?: unknown }; groups: Record<string, Group>; [k: string]: unknown };
-export type Event = { ts: string; cause: string; unit: string; class?: string };
+export type Event = { ts: string; cause: string; unit: string; class?: string; command?: string };
 export type Abort = { unit: string; class: string; reason: string };
 export type Cron = { state: string; restarts: number | null; oom_policy: string | null };
 export type Peak = (dir: string, cgroupId: number | null) => number | null;
-export type Options = { lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
+export type Proc = { pid: number; ppid: number; name: string; kind: string | null; ticks: number; active: boolean; ageS?: number };
+export type Procs = Record<string, Proc[]>;
+type Owners = Record<string, { id: string; title: string }[]>;
+export type Alert = { cause: "overload" | "scans" | "machine"; command?: string; unit: string; text: string };
+export type Options = { cpus?: number; procs?: Procs; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
 
 const SOURCE = "sampler";
 const UI_UNIT = "himmel-ui.service";
@@ -33,20 +38,43 @@ const PRUNE_SLACK_MS = 23 * 3_600_000;
 const CHUNK_BYTES = 64 * 1024;
 const LOCK_WAIT_S = 30;
 const TS_KEY = Buffer.from('"ts":"');
-const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"'];
+const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"'];
+const COPIES: Record<string, number> = { scan: 4, lint: 3 };
+const DESKTOP_WAIT_SHARE = 0.1;
+const MACHINE_AGE_S = 600;
+const CLOCK_TICKS = 100;
+const SEND_TRIES = 3;
+const SEND_AGAIN_MS = 20_000;
 
 const home = (env: Env) => env.HOME || homedir();
 const samplesFile = (env: Env) => env.HIMMEL_CGROUP_SAMPLES || join(home(env), ".himmel", "cgroup-samples.jsonl");
 const eventsFile = (env: Env) => env.HIMMEL_CGROUP_EVENTS_LEDGER || join(home(env), ".himmel", "cgroup-events.jsonl");
+const newsFile = (env: Env) => join(home(env), ".himmel", "state", "chief-news.tsv");
 const unitFile = (env: Env) => join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", "himmel-cgroup-sampler.service");
+
+const wardenFile = (env: Env, name: string) => join(env.HIMMEL_CGROUP_STATE_DIR || join(home(env), ".himmel", "state"), "cgroup-warden", name);
 
 function readClasses(env: Env): Record<string, Class> {
   try {
-    return JSON.parse(readFileSync(join(home(env), ".himmel", "state", "cgroup-warden", "classes.json"), "utf8"));
+    return JSON.parse(readFileSync(wardenFile(env, "classes.json"), "utf8"));
   } catch {
     return {};
   }
 }
+
+function readOwners(env: Env): Owners {
+  try {
+    const all = Object.entries(JSON.parse(readFileSync(wardenFile(env, "owners.json"), "utf8")));
+    return Object.fromEntries(all.filter((e): e is [string, Owners[string]] => Array.isArray(e[1]) && e[1].every((t) => typeof t?.id === "string" && typeof t.title === "string")));
+  } catch {
+    return {};
+  }
+}
+
+const ownerOf = (owners: Owners, unit: string): string => {
+  const own = owners[unit] ?? [];
+  return own.length ? own.slice(0, 3).map((t) => `"${/^[A-Z]?[a-z0-9-]{1,23}(?![\w.#-])/.exec(redact(t.title))?.[0] ?? "no short name"}" (${t.id})`).join(" or ") : `an agent without a known thread (${unit})`;
+};
 
 function layout(p: Probes) {
   const root = userServiceRoot(p);
@@ -70,12 +98,43 @@ function layout(p: Probes) {
   return { fixed: fixed.concat(chrome), scopes, batch };
 }
 
-function holdsRunner(p: Probes, dir: string): boolean {
-  return (p.readText(`${dir}/cgroup.procs`) ?? "").split("\n").filter(Boolean).some((pid) => {
+const SHELL = /^((ba|z|da)?sh|node|bun|python[\d.]*)$/;
+const FLAG_ALONE = /^-[BIux]+$/;
+const GIT_VALUE = /^(-C|-c|--(git-dir|work-tree|namespace|super-prefix|config-env|attr-source))$/;
+const program = (word: string): string => basename(word.split(/\s/)[0]);
+
+export function nameOf(argv: string[]): { name: string; kind: string | null } {
+  let words = argv;
+  while (SHELL.test(program(words[0]))) {
+    const next = words.findIndex((w, i) => i > 0 && !FLAG_ALONE.test(w));
+    if (next < 0 || !/^[\w./+][\w./+-]*$/.test(words[next])) break;
+    words = words.slice(next);
+  }
+  const prog = program(words[0]);
+  if (/^(VBoxHeadless|VirtualBoxVM)$/.test(prog)) {
+    const comment = words.indexOf("--comment");
+    const machine = comment < 0 ? "" : (words[comment + 1] ?? "");
+    return { name: `VirtualBox machine ${/^[\w.-]{1,40}$/.test(machine) ? machine : "without a plain name"}`, kind: "machine" };
+  }
+  const isTheProgram = words === argv;
+  if (prog === "shellcheck") return { name: prog, kind: isTheProgram ? "lint" : null };
+  if (prog === "pre-commit" && words.some((w) => w === "--all-files" || /^-v*av*$/.test(w))) return { name: prog, kind: "sweep" };
+  if (prog === "git") {
+    const verb = words.slice(1).find((w, i, all) => !w.startsWith("-") && !GIT_VALUE.test(all[i - 1] ?? ""));
+    return /^[a-z-]+$/.test(verb ?? "") ? { name: `git ${verb}`, kind: verb === "status" ? "scan" : null } : { name: prog, kind: null };
+  }
+  return { name: prog, kind: ["du", "find", "fd", "bfs"].includes(prog) ? "scan" : null };
+}
+
+export function readProcs(p: Probes): Procs {
+  const uptime = Number.parseFloat(p.readText("/proc/uptime") ?? "");
+  return Object.fromEntries(layout(p).scopes.map(({ unit, dir }) => [unit, (p.readText(`${dir}/cgroup.procs`) ?? "").split("\n").filter(Boolean).flatMap((pid) => {
     const argv = (p.readText(`/proc/${pid}/cmdline`) ?? "").split("\0").filter(Boolean);
-    const script = /(^|\/)(ba)?sh$/.test(argv[0] ?? "") ? argv.slice(1).find((a) => !a.startsWith("-")) : argv[0];
-    return /(^|\/)run-shell-tests\.sh$/.test(script ?? "");
-  });
+    if (!argv.length) return [];
+    const stat = p.readText(`/proc/${pid}/stat`) ?? "";
+    const f = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+    return [{ pid: Number(pid), ppid: Number(f[1]) || 0, ...nameOf(argv), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0), active: f[0] === "R" || f[0] === "D", ageS: uptime - Number(f[19]) / CLOCK_TICKS }];
+  })]));
 }
 
 const peakFds = new Map<string, { id: number | null; fd: number }>();
@@ -138,7 +197,24 @@ export function advanceDeadline(nextDue: number | null, wakeNow: number): { lagM
   return { lagMs: nextDue === null ? null : Math.max(0, wakeNow - nextDue), nextDue: base + INTERVAL_MS };
 }
 
-export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row): Row & { batch_capped: boolean; counts: Record<string, number> } {
+const cpuUsec = (p: Probes, dir: string): number | null => {
+  const m = /^usage_usec (\d+)/m.exec(p.readText(`${dir}/cpu.stat`) ?? "");
+  return m ? Number(m[1]) : null;
+};
+
+export const DESKTOP_APP = /^app-(?!t3code).+\.(slice|scope|service)$/;
+
+function desktopWaits(p: Probes): Record<string, number> {
+  const root = userServiceRoot(p);
+  const programs = (p.listDir(`${root}/app.slice`) ?? []).filter((u) => DESKTOP_APP.test(u));
+  const dirs = [`${root}/session.slice`, ...programs.map((u) => `${root}/app.slice/${u}`)];
+  return Object.fromEntries(dirs.flatMap((dir) => {
+    const total = parsePsi(p.readText(`${dir}/cpu.pressure`))?.some?.total;
+    return total === undefined ? [] : [[basename(dir), total]];
+  }));
+}
+
+export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row, procs: Procs = readProcs(p)): Row & { batch_capped: boolean; counts: Record<string, number> } {
   const { fixed, scopes, batch } = layout(p);
   const groups: Record<string, Group> = {};
   for (const { unit, dir } of fixed) {
@@ -155,7 +231,8 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     if (g.capped) counts.capped++;
     if ((g.low ?? 0) > 0) counts.protected++;
     if (cls === "unknown") counts.unknown++;
-    if (holdsRunner(p, dir)) counts.runner_scopes++;
+    groups[unit].cpu_usec = cpuUsec(p, dir);
+    if (procs[unit]?.some((x) => x.name === "run-shell-tests.sh")) counts.runner_scopes++;
   }
   counts.batch_suite_units = (p.listDir(batch) ?? []).filter((n) => n.startsWith("himmel-batch-suite-")).length;
   const live = new Set(scopes.map((s) => s.unit));
@@ -175,6 +252,7 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     return typeof a === "number" && b !== null && b >= a ? b - a : null;
   };
   const psi_total_delta_us = Object.fromEntries(PSI_KINDS.map((k) => [k, { some: delta(k, "some"), full: delta(k, "full") }]));
+  const load1 = Number.parseFloat(p.readText("/proc/loadavg") ?? "");
   return {
     v: 1,
     ts: new Date(p.now()).toISOString(),
@@ -187,10 +265,40 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     psi_total_delta_us,
     btrfs: readBtrfs(p),
     batch_capped: groups["himmel-batch.slice"]?.capped === true,
+    load1: Number.isNaN(load1) ? null : load1,
+    desktop_cpu_wait_us: desktopWaits(p),
+    heavy: Object.fromEntries(running(procs).map((c) => [c.name, c.total])),
     groups,
     counts,
     cron: readCron(p),
   };
+}
+
+const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh))$/;
+function lintOf(x: Proc, at: Map<number, Proc>): number | null {
+  let root: number | null = null;
+  for (let up = at.get(x.ppid), n = 0; up && n < at.size; up = at.get(up.ppid), n++) if (up.kind === "sweep" || LINTER.test(up.name)) root = up.pid;
+  return root;
+}
+
+type Running = { name: string; kind: string; total: number; by: { unit: string; n: number }[] };
+function running(procs: Procs): Running[] {
+  const out = new Map<string, Running>();
+  for (const [unit, list] of Object.entries(procs)) {
+    const at = new Map(list.map((x) => [x.pid, x]));
+    for (const name of new Set(list.filter((x) => x.kind && x.kind in COPIES).map((x) => x.name))) {
+      const own = list.filter((x) => x.name === name);
+      const kind = own[0].kind!;
+      const n = kind === "lint" ? new Set(own.map((x) => lintOf(x, at)).filter((root) => root !== null)).size : own.filter((x) => !own.some((y) => y.pid === x.ppid)).length;
+      if (!n) continue;
+      const c = out.get(name) ?? { name, kind, total: 0, by: [] };
+      c.total += n;
+      c.by.push({ unit, n });
+      out.set(name, c);
+    }
+  }
+  for (const c of out.values()) c.by.sort((a, b) => b.n - a.n);
+  return [...out.values()].sort((a, b) => b.total - a.total);
 }
 
 const watched = (unit: string, cls: string | undefined) => cls === "chief" || CHROME_UNIT.test(unit) || /^plasma-kwin_/.test(unit) || unit === "himmel-ui.service";
@@ -252,6 +360,70 @@ function fleetSilent(history: Row[], cur: Row): boolean {
   while (first > 0 && unanswered(rows[first - 1]) && rows[first - 1].groups[UI_UNIT]?.capped === true && rows[first - 1].boot_id === cur.boot_id && Date.parse(rows[first].ts) - Date.parse(rows[first - 1].ts) <= RUN_GAP_MS) first--;
   const span = (to: Row) => Date.parse(to.ts) - Date.parse(rows[first].ts);
   return span(cur) >= FLEET_SILENT_MS && span(rows[rows.length - 2]) < FLEET_SILENT_MS;
+}
+
+function busiest(before: Proc[], now: Proc[]): string {
+  const old = new Map(before.map((x) => [x.pid, x.ticks]));
+  const by = new Map<string, { ticks: number; active: number; copies: number }>();
+  for (const x of now) {
+    const g = by.get(x.name) ?? { ticks: 0, active: 0, copies: 0 };
+    by.set(x.name, { ticks: g.ticks + Math.max(0, x.ticks - (old.get(x.pid) ?? 0)), active: g.active + Number(x.active), copies: g.copies + 1 });
+  }
+  const asks = (g: { ticks: number; active: number }) => Math.max(g.ticks / (STOP_WINDOW_MS / 10), g.active);
+  const top = [...by].sort((a, b) => asks(b[1]) - asks(a[1]) || b[1].ticks - a[1].ticks || b[1].copies - a[1].copies)[0];
+  return top ? `right now mostly ${top[0]}${top[1].copies > 1 ? ` (${top[1].copies} running)` : ""}` : "by a command that has ended";
+}
+
+function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] {
+  const load = cur.load1;
+  const span = prev && prev.boot_id === cur.boot_id ? (Date.parse(cur.ts) - Date.parse(prev.ts)) / 1000 : 0;
+  if (!prev || span <= 0 || span * 1000 > RUN_GAP_MS || typeof load !== "number") return [];
+  const was = (prev.desktop_cpu_wait_us ?? {}) as Record<string, number>;
+  const waits = Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).filter(([u]) => u in was).map(([u, t]) => Math.max(0, t - was[u]) / 1e6);
+  if (waits.length ? Math.max(...waits) < DESKTOP_WAIT_SHARE * span : load <= threads) return [];
+  const used = Object.entries(cur.groups).flatMap(([unit, g]) => {
+    const old = prev.groups[unit];
+    const from = old?.cgroup_id === g.cgroup_id ? old?.cpu_usec : 0;
+    if (!g.class || typeof g.cpu_usec !== "number" || typeof from !== "number") return [];
+    const seen = [before, now].map((p) => (p[unit] ?? []).filter((x) => x.active).length);
+    const active = Math.max(...seen);
+    const mine = (g.cpu_usec - from) / 1e6 / span;
+    return mine > threads ? [] : [{ unit, threads: mine, active, wants: Math.max(mine, Math.min(...seen)) }];
+  }).sort((a, b) => b.wants - a.wants);
+  const sum = (pick: (u: (typeof used)[number]) => number) => used.reduce((n, u) => n + pick(u), 0);
+  const wanted = sum((u) => u.wants);
+  if (wanted < threads / 4 && (load <= threads || load - wanted > threads)) return [];
+  const waited = waits.length ? `The desktop waited ${Math.max(...waits).toFixed(1)} of the last ${Math.round(span)} seconds.` : "How long the desktop waited is not known.";
+  const top = used.slice(0, 3).filter((u, i) => i === 0 || u.wants >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)} and ${u.active}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
+  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
+}
+
+function copies(before: Procs, now: Procs, owners: Owners): Alert[] {
+  const earlier = new Map(running(before).map((c) => [c.name, c.total]));
+  return running(now).filter((c) => Math.min(c.total, earlier.get(c.name) ?? 0) >= COPIES[c.kind]).map((c) => ({
+    cause: "scans", command: c.name, unit: c.by[0].unit,
+    text: `${c.total} copies of ${c.name} run at once: ${c.by.slice(0, 3).map((x) => `${ownerOf(owners, x.unit)} runs ${x.n}`).join("; ")}.`,
+  }));
+}
+
+function longMachines(prev: Row | undefined, cur: Row, now: Procs, owners: Owners): Alert[] {
+  const since = prev ? (Date.parse(cur.ts) - Date.parse(prev.ts)) / 1000 : Infinity;
+  return Object.entries(now).flatMap(([unit, list]) => list.filter((x) => x.kind === "machine" && x.ageS! >= MACHINE_AGE_S && x.ageS! - since < MACHINE_AGE_S).map((x): Alert => ({
+    cause: "machine", command: x.name, unit, text: `The ${x.name} has been running on this computer for more than ${MACHINE_AGE_S / 60} minutes, started by ${ownerOf(owners, unit)}.`,
+  })));
+}
+
+export const loadAlerts = (prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] =>
+  [...overload(prev, cur, before, now, owners, threads), ...copies(before, now, owners), ...longMachines(prev, cur, now, owners)];
+
+function sendChief(text: string, tries = SEND_TRIES) {
+  const child = spawn("systemd-run", ["--user", "--collect", "--quiet", "--wait", "--slice=himmel.slice", "--", "bash", join(import.meta.dir, "..", "audits", "chief-alert.sh"), text], { stdio: ["ignore", "ignore", "inherit"] });
+  const failed = (why: string) => {
+    console.error(`cgroup-sampler: line to the chief not sent: ${why}`);
+    if (tries > 1) setTimeout(sendChief, SEND_AGAIN_MS, text, tries - 1);
+  };
+  child.on("error", (e) => failed(e.message));
+  child.on("exit", (code) => { if (code !== 0) failed(`systemd-run exit ${code}`); });
 }
 
 export const telegramArgv = (text: string): string[] => ["reply", "operator", text];
@@ -396,17 +568,44 @@ function readJournal(unit: string, since: string): string | null {
   return r.status === 0 ? r.stdout : null;
 }
 
+function keptAsNews(env: Env, ts: string, text: string): boolean {
+  if (!existsSync(newsFile(env))) return false;
+  try {
+    appendFileSync(newsFile(env), `${new Date(ts).toTimeString().slice(0, 5)}\tcomputer\t${text}\n`);
+    return true;
+  } catch (e) {
+    console.error(`cgroup-sampler: news not written: ${(e as Error).message}`);
+    return false;
+  }
+}
+
 export function tick(o: Options): Row {
   const p = o.probes ?? defaultProbes();
   const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, 2 * (FLEET_SILENT_MS / INTERVAL_MS) + 2, CRON_HISTORY_ROWS));
-  const row = collectSample(p, readClasses(o.env), o.stopped ?? [], o.peak ?? windowPeak, history[history.length - 1]);
+  const prev = history[history.length - 1];
+  const procs = readProcs(p);
+  const owners = readOwners(o.env);
+  const row = collectSample(p, readClasses(o.env), o.stopped ?? [], o.peak ?? windowPeak, prev, procs);
   row.lag_ms = o.lagMs ?? null;
   row.fleet_ok = o.fleet ?? null;
   const events = signalEvents(eventsFile(o.env));
+  const lines: string[] = [];
   for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
-    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", reason: a.reason });
+    const top = a.unit === "station" ? Object.entries(row.groups).filter(([, g]) => g.class).sort((x, y) => (y[1].current ?? 0) - (x[1].current ?? 0))[0] : undefined;
+    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", threads: top && owners[top[0]]?.map((t) => t.id), reason: a.reason });
     (o.notify ?? sendTelegram)(telegramArgv(`cgroup ABORT: ${a.reason}. Run himmelctl cgroup status and the rollback block it prints.`));
+    if (top) {
+      lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
+    }
   }
+  const fresh = loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length).filter((a) =>
+    !events.some((e) => e.cause === a.cause && e.command === a.command && Date.parse(row.ts) - Date.parse(e.ts) < DEDUP_MS));
+  for (const a of fresh) {
+    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: row.groups[a.unit]?.class ?? "unknown", cause: a.cause, command: a.command, threads: owners[a.unit]?.map((t) => t.id) ?? [], reason: a.text });
+  }
+  const wakes = lines.length > 0 || fresh.some((a) => a.cause === "overload");
+  lines.push(...fresh.map((a) => a.text));
+  if (lines.length && (wakes || !keptAsNews(o.env, row.ts, lines.join(" ")))) (o.tellChief ?? sendChief)(lines.join(" "));
   append(samplesFile(o.env), row);
   return row;
 }
@@ -440,9 +639,9 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
     nextDue = woke.nextDue;
     try {
       if (n % PRUNE_EVERY === 0) prune(o.env, Date.now());
-      const before = layout(defaultProbes()).scopes.map((s) => s.unit);
+      const procs = readProcs(defaultProbes());
       await Bun.sleep(o.once || n === 0 ? 0 : STOP_WINDOW_MS);
-      tick({ env: o.env, stopped: before, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
+      tick({ env: o.env, stopped: Object.keys(procs), procs, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
     } catch (e) {
       console.error(`cgroup-sampler: sample failed: ${e instanceof Error ? e.message : e}`);
     }

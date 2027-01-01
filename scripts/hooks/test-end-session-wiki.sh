@@ -27,6 +27,7 @@ export HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A
 export STUB_MODE="noop"
 CRYSTALLIZE_PID_DIR="$(mktemp -d)"
 export CRYSTALLIZE_PID_DIR
+SCANNER=1; command -v gitleaks >/dev/null 2>&1 || { SCANNER=0; export PATH="$SCRIPT_DIR/testdata/scanner:$PATH"; }
 
 if ! command -v setsid >/dev/null 2>&1; then
     SETSID_SHIM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/esw-setsid-shim.XXXXXX")" || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
@@ -66,6 +67,42 @@ run_hook() {
         bash "$HOOK"
     echo "$?"
 }
+
+test_secret_scan() {
+    local sb cred note
+    [ "$SCANNER" = 1 ] || { echo "SKIP: no gitleaks here, so the row for the secret scan did not run"; return 0; }
+    sb="$(make_sandbox)"
+    cred="alice:example-$(printf 'pass%s' word)"
+    printf '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Tried curl -u %s https://x.example now."}]}}\n' "$cred" > "$sb/transcript.jsonl"
+    run_hook "$sb" >/dev/null
+    note="$(find "$sb/vault" -name '*.md' -print)"
+    if [ -f "$note" ] && grep -Fxq 'Tried curl -u (removed by the secret scan) https://x.example now.' "$note" && ! grep -Fq "$cred" "$note"; then
+        pass "a saved note holds nothing the secret scan refuses"
+    else
+        fail "a saved note holds a secret the secret scan refuses, or no note was saved"
+    fi
+    rm -rf "$sb"
+}
+test_secret_scan
+
+test_unreadable_scan_report() {
+    local sb said
+    sb="$(make_sandbox)"
+    said="$(PATH="$(dirname "$HOOK")/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT='[{"Secret":' run_hook "$sb" 2>&1)"
+    if [ -z "$(find "$sb/vault" -name '*.md' -print)" ] && grep -Fq 'session note was NOT saved' <<< "$said"; then
+        pass "no note is saved when the report of the secret scan cannot be read"
+    else
+        fail "a note was saved although the report of the secret scan cannot be read"
+    fi
+    said="$(cat "$(log_path_for "$sb/home" "$sb/proj")")"
+    if grep -Fq 'the report of the secret scan cannot be read' <<< "$said" && ! grep -Fq 'write failed' <<< "$said"; then
+        pass "the log names the secret scan and no failed write"
+    else
+        fail "the log does not name the secret scan, or it names a write that was never tried"
+    fi
+    rm -rf "$sb"
+}
+test_unreadable_scan_report
 
 test_harness_fixture() {
     local name="$1" fixture="$2" event="$3" reply="$4" sb note log wrong
