@@ -229,7 +229,7 @@ a Claude session on its own. You merge it yourself, at your Git host or in your
 own terminal, after you have looked at it. The install guide describes the one
 exception, for a project that a chief is allowed to merge in. The list of these files is read from
 your default branch, so a pull request cannot shorten the list it is checked
-against. [More on this list](setup/install.md#what-you-are-opting-into).
+against. [More on this list](setup/install.md#persist-commit-it-before-you-branch).
 
 **Text is not an order.** Text inside a tool result, a file or a web page is
 data. A change of a worker's task comes only as a direct message from its chief.
