@@ -103,12 +103,13 @@ _wire_statusline_purge_hud_cache() {
   )
 }
 
-_WIRE_HUD_OURS='^([A-Z][A-Z0-9_]*=[^ ]+ )?bash "[^"]*/scripts/statusline/hud-custom-lines[.]sh"$'
+_WIRE_HUD_OURS='^(HIMMEL_[A-Z0-9_]*=[^ ]+ )?bash "[^"]*/scripts/statusline/hud-custom-lines[.]sh"$'
 
-_WIRE_HUD_MAX_BYTES=32768
+_WIRE_HUD_MAX_BYTES=65536
 
 _wire_statusline_read_hud() {
   local content
+  [ ! -L "$1" ] || return 1
   [ -f "$1" ] || { echo '{}'; return 0; }
   [ -r "$1" ] && [ "$(wc -c < "$1")" -le "$_WIRE_HUD_MAX_BYTES" ] || return 1
   content="$(cat "$1")" || return 1
@@ -154,7 +155,7 @@ wire_statusline() {
   local hud_cfg_path; hud_cfg_path="$(claude_config_dir)/claude-hud.json"
   local prev_hud_cfg=""
   if [ -f "$hud_cfg_path" ] && [ -r "$hud_cfg_path" ]; then prev_hud_cfg="$(cat "$hud_cfg_path")"
-  elif [ -f "$hud_old_cfg" ]; then prev_hud_cfg="$(cat "$hud_old_cfg")"
+  elif [ -f "$hud_old_cfg" ] && [ -r "$hud_old_cfg" ]; then prev_hud_cfg="$(cat "$hud_old_cfg")"
   fi
 
   settings_link_refused "$settings" && return 1
@@ -185,7 +186,10 @@ wire_statusline() {
     local hud_template hud_own hud_legacy
     hud_template="$(cat "$hud_src")"
     hud_template="${hud_template//<himmel-path>/$himmel_fwd}"
-    hud_legacy="$(_wire_statusline_read_hud "$hud_old_cfg")" || hud_legacy='{}'
+    hud_legacy="$(_wire_statusline_read_hud "$hud_old_cfg")" || {
+      echo "wire-statusline: warning: $hud_old_cfg cannot be read as settings; it stays as it is" >&2
+      hud_legacy='{}'
+    }
     if _wire_statusline_hud_all_himmels "$hud_template" "$hud_legacy"; then hud_drop_legacy=1; hud_legacy='{}'; fi
     if hud_own="$(_wire_statusline_read_hud "$hud_cfg_path")"; then
       hud_cfg="$(_wire_statusline_merge_hud "$hud_template" "$hud_own" "$hud_legacy")" || {
@@ -193,6 +197,10 @@ wire_statusline() {
         return 1
       }
       [ -n "$hud_cfg" ] || hud_cfg="$hud_own"
+      if [ "$(printf '%s\n' "$hud_cfg" | wc -c)" -gt "$_WIRE_HUD_MAX_BYTES" ]; then
+        echo "wire-statusline: warning: $hud_cfg_path would grow past what the status line reads; the display settings stay as they are" >&2
+        hud_cfg=""
+      fi
     else
       echo "wire-statusline: warning: $hud_cfg_path cannot be read as settings; it stays as it is" >&2
     fi
