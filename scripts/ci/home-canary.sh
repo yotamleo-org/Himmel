@@ -112,7 +112,7 @@ show_log() {
     lines='$'
     if read -r -t 1 _ <&7; then ended=1; else lines=$(wc -l < "$LOG" | tr -d ' '); fi
     [ "$lines" != "$shown" ] || continue
-    sed -n -e "s/$TOKEN/<honeytoken>/g" -e "$((shown + 1)),${lines}p" "$LOG"
+    sed -n -e "s/$TOKEN/<honeytoken>/g" -e "$((shown + 1)),${lines}p" -e "${lines}q" "$LOG"
     shown=$lines
   done
 }
