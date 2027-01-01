@@ -60,8 +60,8 @@ wired_by_project() {
     rest=" ${dir}run-hook-with-bash[.]js\"( --chain( --each| --entry-timeout-s=[0-9]+)*( $any)*)? $file( $any)*"
     launch="($shim|node)$rest"
     chain="($launch|if \\[ -f ${dir}run-node[.]sh\" \\]; then $shim$rest; else $launch; fi)"
-    entry="\\[ -f ${dir}phase-entry[.]sh\" \\] \\|\\| \\{ echo \"[^\"]*\" >&2; exit 2; \\}; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'BODY' ${dir}phase-entry[.]sh\""
-    entry="$entry PreToolUse [a-z-]+ [0-9]+ '$chain'; c=[$][?]; case [$]c in 90\\) exit 0 ;; 2\\) ;; (127\\) echo \"[^\"]*\" >&2 ;; )?\\*\\) echo \"[^\"]*\" >&2 ;; esac; exit 2"
+    entry="\\[ -f ${dir}phase-entry[.]sh\" \\] \\|\\| \\{ echo \"[^\"\$\`\\\\]*\" >&2; exit 2; \\}; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'BODY' ${dir}phase-entry[.]sh\""
+    entry="$entry PreToolUse [a-z-]+ [0-9]+ '$chain'; c=[$][?]; case [$]c in 90\\) exit 0 ;; 2\\) ;; (127\\) echo \"[^\"\$\`\\\\]*\" >&2 ;; )?\\*\\) echo \"([^\"\$\`\\\\]|[$]c)*\" >&2 ;; esac; exit 2"
     started="\\A((command -p )?bash $file|$chain|$entry)\\s*\\z"
     while IFS= read -r path; do
         if [ "$path" = node ]; then command -v node >/dev/null || return 1; continue; fi
