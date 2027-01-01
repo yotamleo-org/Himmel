@@ -990,13 +990,26 @@ rs_guarded_folder() {
 }
 
 rs_visit() {
-    local out logical real a
-    [[ $1 == *..* ]] || { [ -d "$1" ] && [ -x "$1" ]; } || return 0
-    out=$(
-        unset CDPATH
-        if cd -L -- "$1"; then printf '%s\001%s\001' "$PWD" "$(pwd -P)"; fi
-        if [[ $1 == *..* ]] && cd -P -- "$1"; then printf '%s\001%s\001' "$PWD" "$PWD"; fi
-    ) 2>&- || return 0
+    local out logical='' real a rest=$1/
+    while [ -n "$rest" ]; do
+        a=${rest%%/*} rest=${rest#*/}
+        case "$a" in
+            '' | .) continue ;;
+            ..) logical=${logical%/*}; continue ;;
+        esac
+        logical=$logical/$a
+        if [ -L "$logical" ]; then logical=''; break; fi
+        [ -d "$logical" ] && [ -x "$logical" ] || return 0
+    done
+    if [ -n "$logical" ]; then
+        out=$logical$'\001'$logical$'\001'
+    else
+        out=$(
+            unset CDPATH
+            if cd -L -- "$1"; then printf '%s\001%s\001' "$PWD" "$(pwd -P)"; fi
+            if [[ $1 == *..* ]] && cd -P -- "$1"; then printf '%s\001%s\001' "$PWD" "$PWD"; fi
+        ) 2>&- || return 0
+    fi
     while [[ $out == *$'\001'*$'\001'* ]]; do
         logical=${out%%$'\001'*} out=${out#*$'\001'}
         real=${out%%$'\001'*} out=${out#*$'\001'}
