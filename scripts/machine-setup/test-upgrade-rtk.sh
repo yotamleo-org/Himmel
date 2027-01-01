@@ -203,7 +203,12 @@ assert_contains "the message names the lock path" "$LOCK" "$out"
 if [ "$before" = "$(cat "$RTK_FIXTURE")" ]; then pass "the second run left the live binary untouched"; else fail "the second run overwrote the live binary"; fi
 if [ -e "$INSTALL_DIR/rtk.pre-upgrade.bak" ]; then fail "the second run wrote a backup"; else pass "the second run left no backup file"; fi
 if [ -e "$FIX_DIR/invoked-ok" ]; then fail "the second run ran the install step"; else pass "the second run never invoked the install step"; fi
+env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_LATEST_TAG=v0.43.0 RTK_DOWNLOAD_CMD=false bash "$UPGRADE" > /dev/null 2>&1; rc=$?
+assert_rc "the installed version is read only by the run that holds the lock -> rc 3, not already current" 3 "$rc"
 : > "$RUNS/go"; wait "$slow"
+upgrade_with 'sleep 20 > /dev/null 2>&1 & exit 1' > /dev/null 2>&1
+upgrade_with false > /dev/null 2>&1; rc=$?
+assert_rc "a program the install step left running does not keep the lock -> rc 4" 4 "$rc"
 
 together=0 none=0
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -211,7 +216,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   echo "left behind by a run that is gone" > "$LOCK"; touch -t 202001010000 "$LOCK"
   cat > "$RUNS/race.sh" <<EOF
 echo x >> "$RUNS/entered"
-i=0; while [ \$i -lt 100 ] && [ ! -e "$RUNS/done" ] && [ "\$(grep -c x "$RUNS/entered")" -lt 2 ]; do sleep 0.05; i=\$((i + 1)); done
+i=0; while [ \$i -lt 1200 ] && [ ! -e "$RUNS/done" ] && [ "\$(grep -c x "$RUNS/entered")" -lt 2 ]; do sleep 0.05; i=\$((i + 1)); done
 exit 1
 EOF
   for _ in a b; do { upgrade_with "sh '$RUNS/race.sh'" > /dev/null 2>&1; : > "$RUNS/done"; } & done

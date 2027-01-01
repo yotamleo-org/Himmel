@@ -148,6 +148,23 @@ if [ -z "$RTK_BIN_PATH" ]; then
   exit 2
 fi
 
+if [ "$DRY_RUN" -eq 0 ]; then
+  RTK_LOCK="${HIMMEL_STATE_DIR:-$HOME/.himmel/state}/rtk-upgrade.lock"
+  # shellcheck source=../lib/flock.sh
+  . "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/flock.sh" || exit 2
+  type himmel_flock >/dev/null 2>&1 || { echo "upgrade-rtk: neither flock nor perl found, so two upgrades could not be kept apart -- install perl or util-linux." >&2; exit 2; }
+  if ! mkdir -p "${RTK_LOCK%/*}" || ! : >> "$RTK_LOCK"; then
+    echo "upgrade-rtk: cannot write the lock file $RTK_LOCK" >&2
+    exit 2
+  fi
+  exec 9>> "$RTK_LOCK"
+  if ! himmel_flock -n 9; then
+    echo "upgrade-rtk: another upgrade is running and holds the lock $RTK_LOCK" >&2
+    echo "    refusing to queue -- the nightly cadence never stacks concurrent upgrades. Re-run once it finishes." >&2
+    exit 3
+  fi
+fi
+
 CURRENT_RAW="$("$RTK_BIN_PATH" --version 2>&1)" || {
   echo "upgrade-rtk: '$RTK_BIN_PATH --version' failed to run -- can't establish a baseline, refusing to upgrade." >&2
   exit 2
@@ -211,21 +228,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-RTK_LOCK="${HIMMEL_STATE_DIR:-$HOME/.himmel/state}/rtk-upgrade.lock"
-# shellcheck source=../lib/flock.sh
-. "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/flock.sh" || exit 2
-type himmel_flock >/dev/null 2>&1 || { echo "upgrade-rtk: neither flock nor perl found, so two upgrades could not be kept apart -- install perl or util-linux." >&2; exit 2; }
-if ! mkdir -p "${RTK_LOCK%/*}" || ! : >> "$RTK_LOCK"; then
-  echo "upgrade-rtk: cannot write the lock file $RTK_LOCK" >&2
-  exit 2
-fi
-exec 9>> "$RTK_LOCK"
-if ! himmel_flock -n 9; then
-  echo "upgrade-rtk: another upgrade is running and holds the lock $RTK_LOCK" >&2
-  echo "    refusing to queue -- the nightly cadence never stacks concurrent upgrades. Re-run once it finishes." >&2
-  exit 3
-fi
-
 INSTALL_DIR="${RTK_INSTALL_DIR:-$(tmpdir)}"
 mkdir -p "$INSTALL_DIR"
 BACKUP="$INSTALL_DIR/rtk.pre-upgrade.bak"
@@ -259,7 +261,7 @@ announce_rollback() {
 if [ -n "${RTK_DOWNLOAD_CMD:-}" ]; then
   if ! env RTK_TARGET_VERSION="$TARGET_VERSION" RTK_TARGET_TAG="$TARGET_TAG" \
         RTK_BIN_PATH="$RTK_BIN_PATH" RTK_INSTALL_DIR="$INSTALL_DIR" \
-        sh -c "$RTK_DOWNLOAD_CMD"; then
+        sh -c "$RTK_DOWNLOAD_CMD" 9>&-; then
     echo "upgrade-rtk: install step (RTK_DOWNLOAD_CMD) failed -- restoring the pre-upgrade backup." >&2
     announce_rollback
     exit 4
@@ -282,7 +284,7 @@ elif [ "$BIN_OWNER" = "dpkg" ]; then
     echo "upgrade-rtk: rtk_amd64.deb does not match checksums.txt ($TARGET_TAG) -- expected ${EXPECTED_SUM:-<no entry>}, got ${ACTUAL_SUM:-<none>}. Refusing to install; $RTK_BIN_PATH was never touched." >&2
     exit 4
   fi
-  if ! sudo -n apt install -y "$DEB"; then
+  if ! sudo -n apt install -y "$DEB" 9>&-; then
     echo "upgrade-rtk: 'sudo apt install' of the new rtk failed (or sudo needs a password -- NOPASSWD is not configured for this user) -- restoring the pre-upgrade backup." >&2
     announce_rollback
     exit 4
