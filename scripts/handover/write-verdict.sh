@@ -834,7 +834,7 @@ lockd="$dir/.write-verdict.lock"
 tmpf=""
 tries=0
 # prim-ok: a bounded ~5 s try with an owner record and a recovery line at exit 5; with_lock waits without a deadline
-until mkdir "$lockd" 2>/dev/null; do
+until { mkdir "$lockd" && { ( set -C; : > "$lockd/owner" ) || { rmdir "$lockd"; false; }; }; } 2>/dev/null; do
     tries=$((tries + 1))
     if [ "$tries" -ge 50 ]; then
         owner=$(head -n 1 "$lockd/owner" 2>/dev/null)
