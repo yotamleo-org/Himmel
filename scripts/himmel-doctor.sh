@@ -5465,7 +5465,7 @@ check_c154_t3_entries() {
         emit INFO "$id" "T3 Code entry $entry belongs to no himmel profile; keep it if you made it on purpose" \
             "bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
     done <<< "$left"
-    codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.value.driver? == "codex" and .value.enabled != false)
+    codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.key != "codex" and .value.driver? == "codex" and .value.enabled != false)
         | [.key, ([.value.config.shadowHomePath?, .value.config.homePath?] | map(strings | select(length > 0)) | first // "-")] | @tsv' "$settings" 2>/dev/null)"
     while IFS=$'\t' read -r entry home; do
         [ -n "$entry" ] || continue

@@ -2705,7 +2705,7 @@ cat > "$c154_t/instances" <<'STUB'
 [ -z "${C154_RC:-}" ] || { echo "registry unreadable"; exit "$C154_RC"; }
 printf "%s" "${C154_LEFT:-}"
 STUB
-c154_run() { HIMMEL_DOCTOR_T3_INSTANCES="$c154_t/instances" HOME="$c154_t/home" CODEX_HOME="$c154_t/shared" T3CODE_HOME="$c154_t/t3" bash "$DOC" --no-color --only C154 --root "$REPO_ROOT" 2>&1; }
+c154_run() { HIMMEL_DOCTOR_T3_INSTANCES="${C154_PROG:-$c154_t/instances}" HOME="$c154_t/home" CODEX_HOME="$c154_t/shared" T3CODE_HOME="$c154_t/t3" bash "$DOC" --no-color --only C154 --root "$REPO_ROOT" 2>&1; }
 c154_state() { printf '{"auth":{"status":"%s"}}\n' "$2" > "$c154_t/t3/caches/$1.json"; }
 out="$(c154_run)"
 if ! grepq "$out" 'C154'; then pass "C154 no T3 Code settings -> quiet"; else fail "C154 no settings -> $(printf '%s' "$out" | grep -A1 C154)"; fi
@@ -2739,7 +2739,12 @@ if [ "$(printf '%s\n' "$out" | grep -c 'WARN C154')" = 2 ]; then pass "C154 rene
 if ! grepq "$out" -F "$c154_secret"; then pass "C154 never shows a sign-in file's content"; else fail "C154 shows a sign-in file's content"; fi
 c154_state codex unauthenticated
 out="$(c154_run)"
-if grepq "$out" -F 'T3 Code entry codex is not signed in' && grepq "$out" -F "CODEX_HOME=$c154_t/shared codex login"; then pass "C154 the built-in entry signed out -> WARN with the shared home"; else fail "C154 built-in signed out -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if ! grepq "$out" -F 'entry codex is'; then pass "C154 the built-in entry is not named, also signed out"; else fail "C154 built-in signed out -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+jq -n --arg t "$c154_t" '{providerInstances:{codex:{driver:"codex"},
+    codex_design:{driver:"codex",config:{shadowHomePath:($t + "/in")}},
+    codex_old:{driver:"codex",config:{shadowHomePath:($t + "/in")}}}}' > "$c154_t/t3/userdata/settings.json"
+out="$(C154_PROG="$REPO_ROOT/scripts/t3/provider-instances.sh" c154_run)"
+if [ "$(printf '%s\n' "$out" | grep -cE '(WARN|INFO) C154')" = 1 ] && grepq "$out" -F 'INFO C154-t3-entries: T3 Code entry codex_old belongs to no himmel profile'; then pass "C154 with the real list: only the planted entry is named"; else fail "C154 real list -> $(printf '%s' "$out" | grep -A1 C154)"; fi
 rm -rf "$c154_t"
 
 echo "== C117: an old Telegram chat key still set -> WARN; none -> OK =="

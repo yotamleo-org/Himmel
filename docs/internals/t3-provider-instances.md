@@ -65,7 +65,7 @@ an entry of another provider are never listed. Such an entry is not wrong by its
 `--apply --remove <id>` takes one of them out and changes nothing else. It refuses an owned or built-in id
 (rc 2), and keeps the entry while a thread on it is open (rc 5).
 
-`himmel-doctor.sh --only C154` names each of these entries with its remove command, and each Codex entry that is
+`himmel-doctor.sh --only C154` names each of these entries with its remove command, and each Codex entry but the built-in one that is
 not signed in with its `codex login` command. It reads the sign-in state T3 Code recorded and whether the
 sign-in file exists, never what is in the file.
 

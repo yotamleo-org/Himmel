@@ -319,7 +319,7 @@ if [ "$UNOWNED" = 1 ] || [ -n "$REMOVE" ]; then
     NOT_OURS="$(jq -c --argjson owned "$OWNED" '[(.providerInstances // {}) | to_entries[]
         | (.value | objects | .driver) as $d | select(["claudeAgent", "antigravity", "codex"] | index($d))
         | [(.key | rtrimstr("_relay")), (.value.config | objects | .launchArgs | strings
-            | scan("--settings ([^ ]+)")[0] | split("/")[-1] | $d + "_" + rtrimstr(".json"))] as $names
+            | scan("--settings[ =][\"\u0027]?([^ \"\u0027]+)")[0] | split("/")[-1] | $d + "_" + rtrimstr(".json"))] as $names
         | select($names | any(. == $d or startswith("claudeAgent_x-") or (. as $n | $owned | index($n) != null)) | not) | .key]' "$FILE")" || die 2 "jq failed"
     if [ "$UNOWNED" = 1 ]; then
         printf '%s' "$NOT_OURS" | jq -r '.[]'
