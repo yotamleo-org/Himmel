@@ -12,11 +12,13 @@ sheet=core/internal/guards/ported.sha256
 checks=scripts/himmel/phase/shell-chain.checks
 
 live_sums() {
+    local list
+    list=$(git show "$2:$checks") && [ -n "$list" ] || return
     git show "$1:$sheet" | awk '
         NR == FNR { live[$1] = 1; next }
         $1 == "check" { on = ($2 in live) }
         on || $1 == "shfmt" { print }
-    ' <(git show "$2:$checks") -
+    ' <(echo "$list") -
 }
 
 case "${1:-}" in
