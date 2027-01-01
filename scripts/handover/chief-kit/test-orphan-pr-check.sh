@@ -568,5 +568,15 @@ fwd_rc=0
 fwd_out="$(bash "$WORK/fwd/chief-kit/orphan-pr-check.sh" --held --doc "/path with space/doc.md" 2>&1)" || fwd_rc=$?
 check "old chief-kit/orphan-pr-check.sh delegates to ../orphan-pr-check.sh with args and exit intact" "42:forwarded:--held|--doc|/path with space/doc.md" "$fwd_rc:$fwd_out"
 
+cat > "$WORK/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -n "${lang_told:-}" ] || { printf "lang-seen:%s\n" "$(printenv LANG || echo unset)" >&2; lang_told=1; } ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    lang_out=$(env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$WORK/lang-probe.sh" bash "$OPC" --help 2>&1 </dev/null); lang_rc=$?
+    lang_seen="$lang_seen$(sed -n 's/^lang-seen://p' <<< "$lang_out" | sed -n 1p) $lang_rc $(grep -c '^usage: ' <<< "$lang_out")|"
+done
+check "14303 the script starts with a language" "C 2 1|en_US.UTF-8 2 1|unset 2 1|" "$lang_seen"
+
 [ "$fails" -eq 0 ] || { echo "FAILED: $fails"; exit 1; }
 echo "ALL PASS"

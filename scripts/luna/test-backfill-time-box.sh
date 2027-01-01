@@ -30,10 +30,10 @@ assert_eq() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi
 }
 assert_has() {
-    if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else fail "$1" "missing [$2] in: $3"; fi
+    if grep -qF -- "$2" <<< "$3"; then pass "$1"; else fail "$1" "missing [$2] in: $3"; fi
 }
 assert_lacks() {
-    if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1" "unexpected [$2] in: $3"; else pass "$1"; fi
+    if grep -qF -- "$2" <<< "$3"; then fail "$1" "unexpected [$2] in: $3"; else pass "$1"; fi
 }
 
 STEP_CLOCK="$TMP_ROOT/step-clock.sh"
@@ -75,6 +75,12 @@ run_backfill() {
 
 note_count() { find "$VAULT/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' '; }
 resume_files() { find "$SB" -maxdepth 1 -name 'state.json.resume-*' | wc -l | tr -d ' '; }
+
+echo ""
+echo "Case 0: the comparisons see a match at the start of a text that is longer than a pipe holds"
+long="$(printf 'early\n%02000000d' 0)"
+case "$(assert_has probe early "$long")" in *PASS:*) pass "a text that is there is found" ;; *) fail "a text that is there is found" ;; esac
+case "$(assert_lacks probe early "$long")" in *FAIL:*) pass "a text that should be absent is found" ;; *) fail "a text that should be absent is found" ;; esac
 
 echo ""
 echo "Case 1: run inside the time box completes"

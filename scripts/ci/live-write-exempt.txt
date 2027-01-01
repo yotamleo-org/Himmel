@@ -29,5 +29,4 @@
 */scripts/hooks/test-stop-chief-idle-guard.sh writes cadence-ledger.jsonl under HOME
 */scripts/luna-vitals/connectors/test-pull-cadence-arm.sh writes flow-runs.jsonl under HOME
 */templates/luna-second-brain/scripts/test-vault-git.sh writes .local/bin under HOME
-hook-lib-suites/hook-lib-suites writes stop-queue under HOME
 lanes-and-trust-suites/lanes writes cache/codex-bank.json.refresh.attempt under HOME

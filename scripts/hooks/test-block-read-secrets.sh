@@ -2862,6 +2862,93 @@ done
 assert_rc "14652 allowed: cat notes" 0 "$(here_rc .aws 'cat notes')"
 mkdir -p "$nf_dir/home/Config-Audit/backups" && echo made up > "$nf_dir/home/Config-Audit/backups/kept" || exit 1
 assert_rc "14652 refused: a folder name in other letters" 2 "$(here_rc Config-Audit/backups 'cat kept')"
+for n in docker/config.json config/gcloud/plain config/gh/hosts.yml himmel/secrets/plain himmel/peer-bridge/plain codex/auth.json gemini/oauth_creds.json cursor/auth.json grok/auth.json kube/config himmel/page aws/page claude/.credentials.json config/cursor/auth.json config/gcloud/legacy_credentials/plain t3/userdata/providers/x/auth.json; do
+    mkdir -p "$nf_dir/home/.${n%/*}" && echo made up > "$nf_dir/home/.$n" || exit 1
+done
+mkdir -p "$nf_dir/home/.ssh/sub" && ln -s "$nf_dir/home/.ssh/sub" "$nf_dir/deep" && ln -s home/.ssh "$nf_dir/-dash" || exit 1
+ln -s "$nf_dir/home/.ssh" "$nf_dir/docs/way" && mkdir -p "$nf_dir/docs/sub" && echo made up > "$nf_dir/docs/sub/plain" || exit 1
+go_rc() { (cd "$nf_dir" && HOME=$nf_dir/home && export HOME && run_case "$(j_bash "$1")"); }
+# shellcheck disable=SC2016 # $HOME is for the command under test
+for w in 'cd ~/.ssh && cat plain' 'cd ~/.ssh; cat plain' 'cd ~/.ssh && cat pla*' 'cd ~/.ssh && cat *' 'cd ~/.ssh && grep -r x .' 'cd ~/.ssh && cat < plain' \
+    'cd "$HOME/.ssh" && cat plain' 'cd ${HOME}/.ssh && cat plain' "cd $nf_dir/home/.ssh/ && cat plain" 'cd home/.ssh && cat plain' 'cd -P ~/.ssh && cat plain' \
+    'cd -- ~/.ssh && cat plain' 'cd ~ && cd .ssh && cat plain' 'cd ~/.aws && cd ../.ssh && cat plain' 'cd way && cat plain' 'cd docs && cd way && cat plain' \
+    'cd ~/.ss? && cat plain' 'pushd ~/.ssh && cat plain' 'env -C ~/.ssh cat plain' 'env --chdir=home/.ssh cat plain' 'sudo -D ~/.ssh cat plain' 'env -iC ~/.ssh cat plain' 'env -iChome/.ssh cat plain' 'env -u X -C ~/.ssh cat plain' 'sudo -nD ~/.ssh cat plain' 'cd -- -dash && cat plain' \
+    'cd -P deep/.. && cat plain' 'cd -P deep && cd -P .. && cat plain' 'env -C deep/.. cat plain' \
+    '(cd ~/.ssh && cat plain)' 'x=$(cd ~/.ssh && cat plain)' "bash -c 'cd ~/.ssh && cat plain'" "cd ~/.ssh && bash -c 'cat plain'" "cd ~ && bash -c 'cd .ssh && cat plain'" \
+    'for f in plain; do cd ~/.ssh && cat $f; done' 'command cd ~/.ssh && cat plain' 'cd ~/.config/gcloud && cat plain' 'cd ~/.config && cat gcloud/plain' \
+    'cd ~/.himmel/secrets && cat plain' 'cd ~/.himmel && cat secrets/plain' 'cd ~/.himmel/peer-bridge && cat plain' 'cd ~/.codex && cat auth.json' \
+    'cd ~/.gemini && cat oauth_creds.json' 'cd ~/.cursor && cat auth.json' 'cd ~/.grok && cat auth.json' 'cd ~/.kube && cat config' 'cd ~/.docker && cat config.json' 'cd ~/.aws && cat config' \
+    'cd ~/.claude && cat .cred*' 'cd ~/.claude && cat .credentials.json' 'cd ~/.config/gh && cat hosts.yml' 'cd ~/.config/gh && cat ho*' 'cd ~/.config/cursor && cat auth.json' 'cd ~/.config/gcloud/legacy_credentials && cat plain' \
+    'cd ~/.t3/userdata/providers/x && cat auth.json' 'cd ~/Config-Audit/backups && cat kept' \
+    'cd ~/.aws && cat con*' 'cd ~/.kube && cat con*' 'cd ~/.docker && cat con*' 'cd ~/.config/gcloud && cat pla*' 'cd ~/.himmel/secrets && cat pla*' 'cd ~/.himmel/peer-bridge && cat pla*' \
+    'cd ~/.codex && cat au*' 'cd ~/.gemini && cat oa*' 'cd ~/.cursor && cat au*' 'cd ~/.config/cursor && cat au*' 'cd ~/.grok && cat au*' \
+    'cd ~/.config/gcloud/legacy_credentials && cat pla*' 'cd ~/.t3/userdata/providers/x && cat au*' 'cd ~/Config-Audit/backups && cat ke*'; do
+    assert_rc "11262 refused: $w" 2 "$(go_rc "$w")"
+done
+for w in 'cd ~/.ssh && ls -l' 'cd ~/.ssh && cat plain.pub' 'cd ~/.ssh && cat known_hosts config' 'cd ~/.aws && cat page' 'cd ~/.himmel && cat page' 'cd docs && cat a.md' \
+    'cd docs && cat *.md' 'cd docs && grep -rn x sub' 'cd docs/sub && cat plain' "bash -c 'cd docs && cat a.md'" 'cd ~/.ssh && cd - && cat docs/a.md' 'cd gone && cat plain' \
+    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md' 'cd docs && grep -rn gcloud sub' 'cd . && env -uChome/.ssh cat plain' 'cd . && sudo -u D home/.ssh cat plain' 'cd . && env -u -Chome/.ssh cat plain' 'cd . && env --unset -Chome/.ssh cat plain' \
+    'cd . && cd . && cd . && cd . && cd . && cd . && cd . && cat docs/a.md'; do
+    assert_rc "11262 allowed: $w" 0 "$(go_rc "$w")"
+done
+assert_rc "11262 a link to a file is no folder, and nothing is said" "" "$(cd "$nf_dir" && printf '%s' "$(j_bash 'cd readme && ls')" | bash "$HOOK" 2>&1)"
+mkdir -p "$nf_dir/home/.claude/projects" "$nf_dir/home/.grok/notes" "$nf_dir/moved/notes" "$nf_dir/plain/.claude" "$nf_dir/home/.t3/userdata/providers/y/notes" || exit 1
+for n in home/.claude/projects/a.md home/.claude/settings.json home/.grok/notes/a.md moved/auth.json moved/notes/a.md plain/.claude/a.md home/.t3/userdata/providers/y/notes/a.md; do
+    echo made up > "$nf_dir/$n" || exit 1
+done
+ln -s "$nf_dir/home/.codex" "$nf_dir/docs/codex" && ln -s "$nf_dir/moved" "$nf_dir/docs/moved" || exit 1
+mkdir -p "$nf_dir/home/.t3/userdata/providers/z" && echo made up > "$nf_dir/home/.t3/userdata/providers/z/login-token.txt" && mkdir -p "$nf_dir/home/.t3/userdata/providers/m" && echo made up > "$nf_dir/home/.t3/userdata/providers/m/oauth.md" || exit 1
+mkdir -p "$nf_dir/home/.t3/userdata/providers/l" && ln -s "$nf_dir/moved/auth.json" "$nf_dir/home/.t3/userdata/providers/l/auth.json" || exit 1
+in_rc() { (cd "$nf_dir/$1" && HOME=$nf_dir/home && CODEX_HOME=${3-$nf_dir/moved} && export HOME CODEX_HOME && run_case "$2"); }
+j_search() { jq -cn --arg p "$1" --arg g "$2" '{tool_name:"Grep",tool_input:({pattern:"x"} + (if $p == "" then {} else {path:$p} end) + (if $g == "" then {} else {glob:$g} end))}'; }
+# shellcheck disable=SC2016 # $HOME is for the command under test
+for w in 'grep -r x ~/.codex' 'grep -rn x ~/.claude' 'grep -R x ~/.gemini/' 'grep -rn x $HOME/.grok' 'egrep -ri x "$HOME/.cursor"' 'grep --recursive x ~/.config/cursor' 'grep x -r ~/.codex' \
+    'grep -d recurse x ~/.codex' 'grep -drecurse x ~/.codex' 'grep -d rec x ~/.codex' 'grep -R x ~/.t3/userdata/providers/l' 'grep --directories=recurse x ~/.codex' 'grep --directories recurse x ~/.codex' 'grep -rn x ~/.t3/userdata/providers/z' 'grep -rn --include=*.txt x ~/.t3/userdata/providers/z' 'grep -rn --include=*.md x ~/.t3/userdata/providers/m' 'grep -r -e x ~/.codex' 'grep -rex ~/.codex' 'grep -r -A 2 x docs ~/.codex' 'grep -r x docs/codex' 'grep -r x ~/.cod*' 'grep -rn x ~/.t3/userdata/providers/x' 'grep -rn x ~/.t3/userdata/providers' \
+    'rg x ~/.codex' 'ag x ~/.codex' 'rgrep x ~/.codex' 'rg -u x ~/.claude' 'rg -t json x ~/.codex' 'rg --files-with-matches x ~/.claude' 'git grep --no-index x ~/.codex' 'git grep --no-index x -- ~/.codex' 'git grep --no-index --color x -- ~/.codex' 'rg --color never x ~/.codex' 'rg -g "*.toml" -g "*.md" x ~/.t3/userdata/providers/m' \
+    'grep -r --include=*.json x ~/.codex' 'grep -r --include=* x ~/.codex' 'grep -r --exclude=*.log --include=*.md x ~/.codex' 'grep -r --exclude *.log --include=*.md x ~/.codex' 'grep -r --exclude-from=docs/a.md --include=*.md x ~/.codex' "grep -r --include=*.md --include='!*' x ~/.codex" 'rg -g "!*.md" x ~/.codex' 'rg -g "*.md" -g "*.json" x ~/.codex' \
+    'cd ~/.codex && grep -r x .' 'cd ~/.codex && grep -r x' 'cd ~/.claude && rg x' 'cd ~ && grep -r x .claude' 'cd ~/.claude && grep -r settings.json' "bash -c 'grep -r x ~/.codex'" 'ls && grep -r x ~/.codex | head' \
+    'grep -r x moved' 'grep -r x docs/moved' 'cat moved/auth.json' 'cd moved && cat auth.json' 'cd moved && grep -r x .' 'cat docs/moved/auth.json' \
+    'rg x "$CODEX_HOME"' 'grep -r x ${CODEX_HOME}/' 'cat $CODEX_HOME/auth.json' 'cat "${CODEX_HOME}/auth.json"' 'cd "$CODEX_HOME" && cat auth.json' 'cd $CODEX_HOME && rg x'; do
+    assert_rc "11262 refused: $w" 2 "$(in_rc . "$(j_bash "$w")")"
+done
+# shellcheck disable=SC2016 # $CODEX_HOME is for the command under test
+for w in 'grep -r x docs' 'grep -rn x ~/.claude/projects' 'grep -n x ~/.claude/settings.json' 'grep -rn x ~/.grok/notes' 'rg x ~/.claude/projects' 'grep -rn --include=*.md x ~/.claude' "grep -rn --include='*.md' x ~/.codex" \
+    'rg -g "*.md" x ~/.claude' 'rg -g "**/*.md" x ~/.codex' 'grep -r --include=*.md --exclude=a.md x ~/.codex' 'grep -r --exclude-dir=sub --include=*.md x ~/.codex' 'rg -g "*.md" -g "!vendor/**" x ~/.codex' 'rg -g "*.toml" x ~/.t3/userdata/providers/m' 'grep -rn --include=*.md x ~/.t3/userdata/providers/x' 'cd ~/.claude && grep -rn x projects' 'cd ~/.claude && ls | rg x' 'cd ~/.claude && grep -n x settings.json' 'grep -rn x plain/.claude' 'grep -rn x moved/notes' 'cat moved/notes/a.md' \
+    'grep -rn x ~/.t3/userdata/providers/y/notes' 'ls ~/.claude' 'git grep x' 'grep --directories=skip x ~/.codex' 'grep --directories skip x ~/.codex' 'grep -d skip x ~/.codex' 'rg --files ~/.codex' 'git grep -r x -- plain' 'git -C plain grep -r x -- ~/.codex' 'grep -rn x $CODEX_HOME/notes' 'cd ~/.claude && rg --files'; do
+    assert_rc "11262 allowed: $w" 0 "$(in_rc . "$(j_bash "$w")")"
+done
+assert_rc "11262 refused: a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'grep -r x moved')" moved)"
+assert_rc "11262 refused: a file in a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'cat moved/auth.json')" ./moved/)"
+assert_rc "11262 refused: into a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'cd moved && cat auth.json')" moved)"
+assert_rc "11262 refused: a search in a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'cd docs && cd ../moved && grep -r x .')" moved)"
+assert_rc "11262 allowed: the same folder without CODEX_HOME" 0 "$(in_rc . "$(j_bash 'grep -r x moved')" '')"
+while IFS='|' read -r want at path glob; do
+    assert_rc "11262 Grep in $at, path=$path glob=$glob" "$want" "$(in_rc "$at" "$(j_search "${path/\~/$nf_dir/home}" "${glob/SEP/$'\001'}")")"
+done <<'E'
+2|.|~/.codex|
+2|.|~/.claude/|
+2|.|~/.gemini|
+2|.|docs/codex|
+2|.|~/.codex|*.json
+2|.|~/.codex|!*.md
+2|.|~/.codex|*.{md,json}
+2|home/.codex||
+2|home/.codex|.|
+2|moved||
+2|.|moved|
+2|.|moved/auth.json|
+2|.|~/.t3/userdata/providers/x|
+2|.|docs|aSEPb
+0|.|docs|
+0|.||
+0|.|~/.claude/projects|
+0|.|~/.claude|*.md
+2|.|~/.t3/userdata/providers/m|*.md
+0|.|~/.t3/userdata/providers/m|*.jsonl
+0|home/.claude||**.md
+0|.|plain/.claude|
+0|.|moved/notes|
+E
 rm -rf "$nf_dir"
 
 echo ""
