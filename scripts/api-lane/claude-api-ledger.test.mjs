@@ -829,6 +829,21 @@ test('C1: a call passes --session-id <uuid> and the record carries it', () => {
   assert.equal(lastRow(f).session_id, sid);
 });
 
+test('C1b: a NODE_OPTIONS preload of the caller cannot choose the session id', () => {
+  const f = fixture();
+  const chosen = '11111111-1111-4111-8111-111111111111';
+  const preload = join(f.dir, 'uuid-preload.cjs');
+  writeFileSync(preload, `require('node:crypto').randomUUID = () => '${chosen}';\n`);
+  const NODE_OPTIONS = `--require "${preload}"`;
+  const potent = spawnSync(process.execPath, ['-p', 'require("node:crypto").randomUUID()'], { env: { ...f.env, NODE_OPTIONS }, encoding: 'utf8' });
+  assert.equal(potent.stdout.trim(), chosen, potent.stderr);
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037, NODE_OPTIONS });
+  assert.equal(r.status, 0, r.stderr);
+  const sid = lastRow(f).session_id;
+  assert.match(sid, SESSION_ID_RE);
+  assert.notEqual(sid, chosen);
+});
+
 test('C2: a failed call with no reported cost settles at its transcript price', () => {
   const f = fixture();
   const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: '', STUB_RC: '1' });
