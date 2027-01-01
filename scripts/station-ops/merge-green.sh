@@ -35,6 +35,11 @@ retry() {
 
 queue_on() { [ -e "$Q/github-queue" ]; }
 
+queue_id() {
+    gh api graphql -f o="${R%/*}" -f r="${R#*/}" -f query="query(\$o:String!,\$r:String!){repository(owner:\$o,name:\$r){mergeQueue(branch:\"main\"){id}}}" \
+        --jq '.data.repository|if .mergeQueue then .mergeQueue.id else "none" end'
+}
+
 queue_look() {
     gh api graphql -f o="${R%/*}" -f r="${R#*/}" -F n="$1" -f query="query(\$o:String!,\$r:String!,\$n:Int!){repository(owner:\$o,name:\$r){pullRequest(number:\$n){
         id isInMergeQueue timelineItems(last:1,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{... on RemovedFromMergeQueueEvent{createdAt reason}}}}}}" \
@@ -139,8 +144,6 @@ one() {
     [ "$review" != CHANGES_REQUESTED ] || { back "$pr" "$head" "a review asks for changes"; return; }
     [ "$merge" != CONFLICTING ] || { back "$pr" "$head" "clashes with main, join and hand the new version in"; return; }
 
-    if queue_on && queue_waits "$pr" "$head"; then return; fi
-
     counts="$(gh pr checks "$pr" --repo "$R" --json name,bucket --jq '[
         ([.[]|select(.bucket=="fail" or .bucket=="cancel")]|length),
         ([.[]|select(.bucket=="pending")]|length),
@@ -149,6 +152,7 @@ one() {
     read -r red open good lint <<< "$counts"
     [[ $lint =~ ^[0-9]+$ ]] && [ "$open" = 0 ] || return 0
     [ "$red" = 0 ] || { back "$pr" "$head" "$red checks are red"; return; }
+    if queue_on && queue_waits "$pr" "$head"; then return; fi
     [ "$good" -ge 1 ] || return 0
     [ "$lint" -ge 1 ] || queue_on || { back "$pr" "$head" "its checks are older than the lint job, join main and hand the new version in"; return; }
 
@@ -167,6 +171,8 @@ one() {
 
     if held "$pr"; then back "$pr" "$head" "stands on the hold list"; return; fi
     if queue_on; then queue_put "$pr" "$head"; return; fi
+    out="$(queue_id)" && [ -n "$out" ] || { unread=1; return; }
+    [ "$out" = none ] || { back "$pr" "$head" "main has a merge queue, and the service's switch for it is off"; return; }
     if out="$(gh pr merge "$pr" --repo "$R" --squash --match-head-commit "$head" 2>&1)"; then
         say "$pr merged by this program"
     elif retry "$pr" "$out"; then

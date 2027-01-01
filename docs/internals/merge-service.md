@@ -25,6 +25,9 @@ merge queue. Then the service puts a finished change into that queue instead of 
 - **Put out by a clash:** handed back with the request to join main. Nothing else asks for a join.
 - **A hold, a new version or another reason to hand it back:** it leaves the queue first. When that fails, the next
   round tries again.
+- **A check of the change turns red while it waits in the queue:** it leaves the queue and comes back.
+
+Without the file, a change to a main that has a merge queue comes back with that reason, and nothing is put in.
 
 ## Hand a change in
 

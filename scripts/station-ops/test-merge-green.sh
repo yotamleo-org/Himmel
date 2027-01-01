@@ -33,6 +33,7 @@ case "$all" in
         echo '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"enqueuedAt":"2027-01-02T10:00:00Z"}}}}' | jq -r "$jq" ;;
     *dequeuePullRequest*) [ ! -f "$GH_DIR/stuck" ] || exit 1; echo out >> "$GH_DIR/line" ;;
     *isInMergeQueue*) give look ;;
+    *"mergeQueue(branch:"*) give queue ;;
     *"runs?event=merge_group"*) give runs ;;
     *runs/55/jobs*) give jobs ;;
     "pr checks "*) give "checks.$n" ;;
@@ -74,6 +75,7 @@ fresh() {
     rm -rf "$Q" "$INBOX" "$T/gh/merged" "$T/gh/no.7" "$T/gh/during" "$T/gh/line" "$T/gh/line-no" "$T/gh/stuck" "$T/gh/runs" "$HOME/.himmel/state/cp/off.pr-7"
     mkdir -p "$Q"; : > "$Q/holds"; : > "$T/gh/merged"
     printf '%s\n%s\n' "$H" "$LINES" > "$Q/7"
+    echo '{"data":{"repository":{"mergeQueue":null}}}' > "$T/gh/queue"
     view; echo "$GREEN" > "$T/gh/checks.7"; echo '[{"filename":"app.txt"}]' > "$T/gh/files.7"
 }
 stays() { there "$1: stays handed in" "$Q/7"; gone "$1: nothing said" "$INBOX"; }
@@ -170,6 +172,9 @@ fresh; : > "$Q/github-queue"; look false; echo 'GraphQL: no rights' > "$T/gh/lin
 fresh; : > "$Q/github-queue"; look false; echo 'Pull request is not mergeable' > "$T/gh/line-no"; round; stays "not mergeable yet, with the queue"
 fresh; : > "$Q/github-queue"; look false; echo 'API rate limit exceeded' > "$T/gh/line-no"; round; stays "GitHub's rate limit, with the queue"
 fresh; : > "$Q/github-queue"; rm "$T/gh/look"; waits "the queue does not answer" 75
+inline; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"x","bucket":"fail"}]' > "$T/gh/checks.7"; comes_back "a check turns red in the queue" "1 checks are red"; is "a check turns red in the queue: taken out" "$(line)" "out"
+fresh; echo '{"data":{"repository":{"mergeQueue":{"id":"MQ_1"}}}}' > "$T/gh/queue"; comes_back "main has a queue and the switch is off" "switch for it is off"
+fresh; rm "$T/gh/queue"; waits "nobody says whether main has a queue" 75
 fresh; look false; merges "without the switch"; is "without the switch: the queue is not asked" "$(line)" ""
 fresh; view MERGED; round; has "the builder's wait: on main" "$(bash "$S" wait 7)" "7 is on main"
 fresh; (MERGE_GREEN_LOOK=1 bash "$S" wait 7 > "$T/waited") & view CLOSED; round; wait; has "the builder's wait ends when it comes back" "$(cat "$T/waited")" "7 came back: is closed"
