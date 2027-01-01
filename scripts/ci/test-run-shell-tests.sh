@@ -446,12 +446,12 @@ command -p sleep 5
 SHEOF
 chmod +x "$sb11/scripts/handover/test-pr-merge.sh" "$sb11/bin/sleep"
 
-want11=2150; [ "$(uname -s)" != "Darwin" ] || want11=4300
+want11=2120; [ "$(uname -s)" != "Darwin" ] || want11=4270
 SLEEP_LOG="$sb11/default-timeout.log" PATH="$sb11/bin:$PATH" \
   env -u SUITE_TIMEOUT -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
 rc11a=$?
 if [ "$rc11a" -eq 0 ] && [ "$(cat "$sb11/default-timeout.log" 2>/dev/null)" = "$want11" ]; then
-  pass "known slow suite receives its ${want11}s path-specific budget"
+  pass "known slow suite is first looked at after ${want11}s, one look before its own budget"
 else
   fail "known slow suite budget: rc=$rc11a recorded=$(cat "$sb11/default-timeout.log" 2>/dev/null) (want rc=0, $want11)"
 fi
@@ -459,10 +459,10 @@ fi
 SLEEP_LOG="$sb11/explicit-timeout.log" PATH="$sb11/bin:$PATH" SUITE_TIMEOUT=7 \
   env -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
 rc11b=$?
-if [ "$rc11b" -eq 0 ] && [ "$(cat "$sb11/explicit-timeout.log" 2>/dev/null)" = "7" ]; then
+if [ "$rc11b" -eq 0 ] && [ "$(cat "$sb11/explicit-timeout.log" 2>/dev/null)" = "4" ]; then
   pass "explicit SUITE_TIMEOUT overrides the path-specific budget"
 else
-  fail "explicit timeout override: rc=$rc11b recorded=$(cat "$sb11/explicit-timeout.log" 2>/dev/null) (want rc=0, 7)"
+  fail "explicit timeout override: rc=$rc11b recorded=$(cat "$sb11/explicit-timeout.log" 2>/dev/null) (want rc=0, 4: three seconds before the cap of 7)"
 fi
 for bad in '' '0' 'abc'; do
   log11="$sb11/bad-${bad:-empty}.log"
