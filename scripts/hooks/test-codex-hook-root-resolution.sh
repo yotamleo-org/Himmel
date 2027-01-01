@@ -27,7 +27,7 @@ ISO_HOME="$TMP_ROOT/home"; mkdir -p "$ISO_HOME/.config"
 OUT_F="$TMP_ROOT/run.out"; ERR_F="$TMP_ROOT/run.err"
 
 FB='himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set)'
-LOOKUP='r=$(pwd -P); [ -e "$r/.git" ] && [ -f "$r/.codex/run-hook.sh" ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.codex/run-hook.sh" ]; } || { '
+LOOKUP='r=$(git rev-parse --show-toplevel 2>/dev/null) && { [ -f "$r/.codex/hook-chains.conf" ] || { m=$(git rev-parse --git-common-dir 2>/dev/null) && m=$(cd "$m/.." 2>/dev/null && pwd -P) && [ -f "$m/.codex/hook-chains.conf" ] && r=$m; }; [ -f "$r/.codex/run-hook.sh" ]; } || { '
 EXEC='exec bash "$r/.codex/run-hook.sh" "$@"'
 BLOCK_JSON='{"decision":"block","reason":"'"$FB"'; fail closed"}'
 FAIL_TEXT="$FB; hook did not run"

@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'r=$(pwd -P); [ -e \"$r/.git\" ] && [ -f \"$r/.codex/run-hook.sh\" ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ]; } || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox chain:before",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && { [ -f \"$r/.codex/hook-chains.conf\" ] || { m=$(git rev-parse --git-common-dir 2>/dev/null) && m=$(cd \"$m/..\" 2>/dev/null && pwd -P) && [ -f \"$m/.codex/hook-chains.conf\" ] && r=$m; }; [ -f \"$r/.codex/run-hook.sh\" ]; } || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox chain:before",
             "timeout": 200
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'r=$(pwd -P); [ -e \"$r/.git\" ] && [ -f \"$r/.codex/run-hook.sh\" ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ]; } || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox chain:after",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && { [ -f \"$r/.codex/hook-chains.conf\" ] || { m=$(git rev-parse --git-common-dir 2>/dev/null) && m=$(cd \"$m/..\" 2>/dev/null && pwd -P) && [ -f \"$m/.codex/hook-chains.conf\" ] && r=$m; }; [ -f \"$r/.codex/run-hook.sh\" ]; } || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); fail closed\\\"}\"; exit 0; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox chain:after",
             "timeout": 90
           }
         ]
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'r=$(pwd -P); [ -e \"$r/.git\" ] && [ -f \"$r/.codex/run-hook.sh\" ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ]; } || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle chain:session-start",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && { [ -f \"$r/.codex/hook-chains.conf\" ] || { m=$(git rev-parse --git-common-dir 2>/dev/null) && m=$(cd \"$m/..\" 2>/dev/null && pwd -P) && [ -f \"$m/.codex/hook-chains.conf\" ] && r=$m; }; [ -f \"$r/.codex/run-hook.sh\" ]; } || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle chain:session-start",
             "timeout": 60
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'r=$(pwd -P); [ -e \"$r/.git\" ] && [ -f \"$r/.codex/run-hook.sh\" ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ]; } || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle chain:stop",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && { [ -f \"$r/.codex/hook-chains.conf\" ] || { m=$(git rev-parse --git-common-dir 2>/dev/null) && m=$(cd \"$m/..\" 2>/dev/null && pwd -P) && [ -f \"$m/.codex/hook-chains.conf\" ] && r=$m; }; [ -f \"$r/.codex/run-hook.sh\" ]; } || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle chain:stop",
             "timeout": 60
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'r=$(pwd -P); [ -e \"$r/.git\" ] && [ -f \"$r/.codex/run-hook.sh\" ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ]; } || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle chain:session-end",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && { [ -f \"$r/.codex/hook-chains.conf\" ] || { m=$(git rev-parse --git-common-dir 2>/dev/null) && m=$(cd \"$m/..\" 2>/dev/null && pwd -P) && [ -f \"$m/.codex/hook-chains.conf\" ] && r=$m; }; [ -f \"$r/.codex/run-hook.sh\" ]; } || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle chain:session-end",
             "timeout": 3
           }
         ]

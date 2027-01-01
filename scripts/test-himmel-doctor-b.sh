@@ -2760,6 +2760,12 @@ if grepq "$out" 'WARN C148-codex-hook-trust' && grepq "$out" -F 'these files wer
 else
     fail "C148 edited list -> $out"
 fi
+here="$(git -C "$t/live" rev-parse HEAD)"
+git -C "$t/live" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qam newer
+git -C "$t/live" update-ref refs/remotes/origin/main HEAD
+git -C "$t/live" reset -q --hard "$here"
+out="$(c148_live)" || true
+if grepq "$out" -F 'main has newer Codex checks than this checkout: .codex/hook-chains.conf'; then pass "C148 a checkout behind main's list says so"; else fail "C148 behind main -> $out"; fi
 rm -rf "$t"
 
 echo "== C151: the doctor says when Codex cannot sign in to the qmd server =="

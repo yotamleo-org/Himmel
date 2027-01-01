@@ -6378,6 +6378,8 @@ check_c148_codex_hook_trust() {
     if a="$(git -C "$REPO_ROOT" merge-base HEAD origin/main 2>&1)" && b="$(git -C "$REPO_ROOT" diff --name-only "$a" -- .codex 2>&1)"; then
         [ -z "$b" ] || emit WARN "$id" "the Codex checks of this checkout are not the ones of main, these files were changed here: ${b//$'\n'/ }" \
             "look at it: git -C $(printf '%q' "$REPO_ROOT") diff $a -- .codex; if nobody meant it, take the files of main back"
+        b="$(git -C "$REPO_ROOT" diff --name-only "$a" origin/main -- .codex 2>&1)" && [ -z "$b" ] \
+            || emit INFO "$id" "main has newer Codex checks than this checkout: ${b//$'\n'/ }" "bash scripts/himmel-update.sh"
     else
         emit INFO "$id" "not checked: git could not compare the Codex checks of this checkout with main" "git -C $(printf '%q' "$REPO_ROOT") fetch origin main, then: bash scripts/himmel-doctor.sh --only C148"
     fi

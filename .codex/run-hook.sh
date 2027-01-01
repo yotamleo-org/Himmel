@@ -48,7 +48,6 @@ if [ -f "$list" ] && [ -r "$list" ]; then
   done < "$list"
 fi
 [ -z "$why" ] || exec bash "$adapter" "chain: $why"
-if [ "${#chains[@]}" -eq 1 ] && [ "$moment" != before ]; then exec bash "$adapter" "${chains[0]}"; fi
 
 input="$(cat)"
 stop_with() { bash "$adapter" "chain: $1" <<< "$input"; exit; }
@@ -65,12 +64,25 @@ applies() {
     *) case "|$1|" in *"|$tool|"*) return 0 ;; *) return 1 ;; esac ;;
   esac
 }
+within() {
+  if command -v timeout >/dev/null 2>&1; then timeout -k 2 "$@"
+  elif command -v perl >/dev/null 2>&1; then
+    perl -e '
+      my $seconds = shift;
+      my $pid = fork;
+      exit 125 unless defined $pid;
+      if (!$pid) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV; exit 127 }
+      $SIG{ALRM} = sub { kill "TERM", -$pid; sleep 2; kill "KILL", -$pid; exit 124 };
+      alarm $seconds;
+      waitpid $pid, 0;
+      exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+  else shift; "$@"; fi
+}
 ask_chains() {
-  local i="$1" limit=""
+  local i="$1"
   shift
   [ "$#" -eq 0 ] || exec 3< <(ask_chains "$@")
-  ! command -v timeout >/dev/null 2>&1 || limit="timeout -k 2 ${limits[i]}"
-  printf '%s' "$input" | $limit bash "$adapter" "${chains[i]}" 3<&-
+  printf '%s' "$input" | within "${limits[i]}" bash "$adapter" "${chains[i]}" 3<&-
   printf '\036%s\036' "$?"
   [ "$#" -eq 0 ] || cat <&3
 }
@@ -99,6 +111,7 @@ if [ "$moment" = before ]; then
   [ -z "$unfinished" ] || stop_with "no verdict from $unfinished; the call was not run. Try it once more, then tell the chief"
   exit 0
 fi
+[ "${#fitting[@]}" -gt 1 ] || { printf '%s' "$said"; said=""; }
 case "$said" in
   *$'\n'?*)
     jq -cs '(map(.hookSpecificOutput.additionalContext // empty) | join("\n")) as $all

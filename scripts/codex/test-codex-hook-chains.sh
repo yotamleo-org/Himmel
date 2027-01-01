@@ -32,7 +32,7 @@ mkdir -p "$TMP_ROOT/home"
 
 echo "== the exact text of every entry =="
 FB='himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set)'
-LOOKUP='r=$(pwd -P); [ -e "$r/.git" ] && [ -f "$r/.codex/run-hook.sh" ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.codex/run-hook.sh" ]; } || { '
+LOOKUP='r=$(git rev-parse --show-toplevel 2>/dev/null) && { [ -f "$r/.codex/hook-chains.conf" ] || { m=$(git rev-parse --git-common-dir 2>/dev/null) && m=$(cd "$m/.." 2>/dev/null && pwd -P) && [ -f "$m/.codex/hook-chains.conf" ] && r=$m; }; [ -f "$r/.codex/run-hook.sh" ]; } || { '
 EXEC='exec bash "$r/.codex/run-hook.sh" "$@"'
 BLOCK="sh -c '$LOOKUP"'printf "%s\n" "{\"decision\":\"block\",\"reason\":\"'"$FB"'; fail closed\"}"; exit 0; }; '"$EXEC' run-hook.sh --sandbox"
 FAILURE="sh -c '$LOOKUP"'echo "'"$FB"'; hook did not run" >&2; exit 1; }; '"$EXEC' run-hook.sh --sandbox --lifecycle"
@@ -195,18 +195,35 @@ ask PreToolUse
 if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then ok "the lines that fit run side by side"; else bad "the lines wait for each other (rc=$RC out=$OUT)"; fi
 
 echo "== each line keeps its own time limit =="
-if command -v timeout >/dev/null 2>&1; then
+limits_hold() {
   stub one.sh 'exec sleep 30'
   stub two.sh 'echo "two says no" >&2; exit 2'
   stub three.sh
-  printf 'before 1 Bash: one.sh\nbefore 20 .*: three.sh\nafter 1 .*: one.sh\nafter 20 .*: two.sh\n' > "$CONF"
+  printf 'before 1 Bash: one.sh\nbefore 20 .*: three.sh\nafter 1 .*: one.sh\nafter 20 .*: two.sh\nstop 1 -: one.sh\n' > "$CONF"
   ask PreToolUse
-  if [ "$RC" -eq 0 ] && denied "no verdict from one.sh (limit 1 s"; then ok "a check that is cut off refuses the call"; else bad "a check that is cut off (rc=$RC out=$OUT err=$ERR)"; fi
+  if [ "$RC" -eq 0 ] && denied "no verdict from one.sh (limit 1 s"; then ok "$1: a check that is cut off refuses the call"; else bad "$1: a check that is cut off (rc=$RC out=$OUT err=$ERR)"; fi
   ask PostToolUse
   case "$ERR" in *"did not finish: one.sh (limit 1 s"*) said=1 ;; *) said=0 ;; esac
-  if [ "$RC" -eq 1 ] && [ "$said" -eq 1 ] && [[ $OUT == *"two says no"* ]]; then ok "after a call it is named, and the others are heard"; else bad "a cut-off after a call (rc=$RC out=$OUT err=$ERR)"; fi
-else
-  echo "  NOTE no timeout program here: only the limit of the entry holds, these two cases are skipped"
+  if [ "$RC" -eq 1 ] && [ "$said" -eq 1 ] && [[ $OUT == *"two says no"* ]]; then ok "$1: after a call it is named, and the others are heard"; else bad "$1: a cut-off after a call (rc=$RC out=$OUT err=$ERR)"; fi
+  ask Stop ""
+  case "$ERR" in *"did not finish: one.sh (limit 1 s"*) said=1 ;; *) said=0 ;; esac
+  if [ "$RC" -eq 1 ] && [ "$said" -eq 1 ]; then ok "$1: the only line of a moment keeps its limit too"; else bad "$1: the only line of a moment (rc=$RC out=$OUT err=$ERR)"; fi
+  stub one.sh 'echo "one says no" >&2; exit 2'
+  stub two.sh 'exec sleep 30'
+  printf 'before 20 Bash: one.sh\nbefore 1 .*: two.sh\n' > "$CONF"
+  ask PreToolUse
+  if denied "one says no"; then ok "$1: a refusal is heard beside a check that hangs"; else bad "$1: a refusal beside a check that hangs (rc=$RC out=$OUT err=$ERR)"; fi
+}
+! command -v timeout >/dev/null 2>&1 || limits_hold "with the timeout program"
+if command -v perl >/dev/null 2>&1; then
+  mkdir "$TMP_ROOT/plain"
+  for tool in bash sh cat git jq node perl sleep touch env dirname sed grep tr head date od mkdir tee; do
+    ! command -v "$tool" >/dev/null 2>&1 || ln -s "$(command -v "$tool")" "$TMP_ROOT/plain/$tool"
+  done
+  full="$PATH"
+  export PATH="$TMP_ROOT/plain"
+  limits_hold "without the timeout program"
+  export PATH="$full"
 fi
 
 echo "== no check is skipped without a word =="
@@ -268,7 +285,25 @@ mkdir "$TMP_ROOT/bin"
 printf '#!/bin/sh\nexit 128\n' > "$TMP_ROOT/bin/git"
 chmod +x "$TMP_ROOT/bin/git"
 run_in "$FX" "$(payload PreToolUse)" env PATH="$TMP_ROOT/bin:$PATH" sh -c "$(entry PreToolUse)"
-if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$RAN" = one.sh ]; then ok "the top folder of a checkout needs no answer from git"; else bad "the top folder asks git (rc=$RC out=$OUT ran=$RAN)"; fi
+if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && jq -e '.decision == "block"' >/dev/null 2>&1 <<< "$OUT"; then ok "a checkout that git refuses is refused"; else bad "a checkout that git refuses (rc=$RC out=$OUT ran=$RAN)"; fi
+
+echo "== a worktree from before the list keeps working, with the checks of the main folder =="
+LINKED="$TMP_ROOT/linked"
+rm "$LINKED/.codex/hook-chains.conf"
+printf '#!/bin/sh\necho "the old starter does not know $*" >&2\nexit 2\n' > "$LINKED/.codex/run-hook.sh"
+rm -rf "$LINKED/scripts/hooks"
+stub one.sh
+mkdir -p "$LINKED/sub"
+for place in "$LINKED" "$LINKED/sub"; do
+  ask PreToolUse Bash "$place"
+  if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$RAN" = one.sh ]; then ok "an ordinary call passes in ${place#"$TMP_ROOT/"}"; else bad "an ordinary call in ${place#"$TMP_ROOT/"} (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
+done
+stub one.sh 'echo "one says no" >&2; exit 2'
+ask PreToolUse Bash "$LINKED"
+if denied "one says no"; then ok "a forbidden call is refused there"; else bad "a forbidden call there (rc=$RC out=$OUT err=$ERR)"; fi
+rm "$CONF"
+ask PreToolUse Bash "$LINKED"
+if [ -z "$RAN" ] && [ "$RC$OUT" != 0 ]; then ok "without any list nothing passes"; else bad "without any list (rc=$RC out=$OUT ran=$RAN)"; fi
 ask PreToolUse Bash "$TMP_ROOT/outside"
 if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && jq -e '.decision == "block"' >/dev/null 2>&1 <<< "$OUT"; then ok "outside a checkout the call is refused"; else bad "outside a checkout (rc=$RC out=$OUT)"; fi
 

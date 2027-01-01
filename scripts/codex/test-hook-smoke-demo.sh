@@ -458,6 +458,12 @@ set +e
 OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
 set -e
 assert_rc 0 "an entry that names a chain of the list is a known hook" "codex-chain: $OUT"
+echo 'before sixty Bash: fixture-guard.sh' >> "$FIXDIAG/.codex/hook-chains.conf"
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the list has a line that cannot be read"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 1 "a list with a line that cannot be read is not a pass" "codex-chain with a broken line: $OUT"
 
 FIXCFG="$TMP/fixture-codexconfig"
 cp -r "$FIX" "$FIXCFG"
