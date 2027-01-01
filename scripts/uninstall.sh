@@ -194,13 +194,20 @@ if [ "$ONLY_PROJECT" -eq 1 ] && [ "$PURGE_STATE" -eq 1 ]; then
   exit 2
 fi
 [ "$ONLY_PROJECT" -eq 0 ] || KEEP_BACKUPS=1
-if [ "$ONLY_PROJECT" -eq 1 ] && _top="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -n "$_top" ]; then
-  if ! [ "$(git rev-parse --git-dir)" -ef "$(git rev-parse --git-common-dir)" ]; then
-    _top="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
-  fi
-  if ! [ "$_top" -ef "$PWD" ]; then
-    echo "ERROR: $PWD is not the main folder of this project — nothing was changed. Run it there: cd \"$_top\"" >&2
-    exit 2
+if [ "$ONLY_PROJECT" -eq 1 ]; then
+  if _top="$(LC_ALL=C git rev-parse --show-toplevel 2>&1)"; then
+    if ! [ "$(git rev-parse --git-dir)" -ef "$(git rev-parse --git-common-dir)" ]; then
+      _top="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+    fi
+    if ! [ "$_top" -ef "$PWD" ]; then
+      echo "ERROR: $PWD is not the main folder of this project — nothing was changed. Run it there: cd \"$_top\"" >&2
+      exit 2
+    fi
+  else
+    case "$_top" in
+      *"not a git repository"*) ;;
+      *) echo "ERROR: git cannot read $PWD — nothing was changed: $_top" >&2; exit 2 ;;
+    esac
   fi
 fi
 if [ -z "${HOME:-}" ]; then
