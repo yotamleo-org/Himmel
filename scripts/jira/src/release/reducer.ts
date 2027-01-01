@@ -264,11 +264,11 @@ function tally(c: VersionCtx, out: { rec: KeyRecord; isIn: boolean; everOut: boo
 }
 
 function trendOf(decl: Declaration, events: EventRow[]): ReleaseState['trend'] {
-  const trend: ReleaseState['trend'] = {};
+  const trend: ReleaseState['trend'] = Object.create(null);
   for (const e of events) {
     if (!changesMembership(e) || !decl.versions.some((v) => v === e.from || v === e.to) || e.readback === 'mismatch') continue;
     const day = e.ts.slice(0, 10);
-    trend[day] ??= {};
+    trend[day] ??= Object.create(null);
     trend[day][e.kind] = (trend[day][e.kind] ?? 0) + 1;
   }
   return trend;

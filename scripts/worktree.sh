@@ -90,6 +90,9 @@ Flags:
                         once the work is confirmed gone for good.
   --max <n>             (prune) Remove at most <n> worktrees this run; the rest
                         wait for the next run (removed trees leave the list).
+  --merged-idle-hours <n>
+                        (prune) Keep a merged tree until it had no git activity
+                        for <n> hours. Without it a merged tree goes at once.
   --lock-wait <secs>    (prune) Wait up to <secs> for another prune to finish
                         instead of skipping at once. Not with --only.
   --no-accounting      (prune) Only clean: the removals and the marker and
@@ -202,6 +205,7 @@ ACCOUNTING_ONLY=0
 INCLUDE_LANDED=0
 MAX_REMOVALS=""
 LOCK_WAIT=""
+MERGED_IDLE_HOURS=""
 VERBOSE=0
 HEALTH=0
 ORPHANS=0
@@ -243,6 +247,11 @@ while [ $# -gt 0 ]; do
             MAX_REMOVALS="$((10#$2))"
             [ "$MAX_REMOVALS" -ge 1 ] || { echo "ERR worktree: --max: needs a number of at least 1" >&2; exit 2; }
             shift 2 ;;
+        --merged-idle-hours)
+            case "${2:-}" in
+                ''|*[!0-9]*|??????*) echo "ERR worktree: --merged-idle-hours: needs whole hours (at most 5 digits)" >&2; exit 2 ;;
+            esac
+            MERGED_IDLE_HOURS="$((10#$2))"; shift 2 ;;
         --lock-wait)
             case "${2:-}" in
                 ''|*[!0-9]*|??????????*) echo "ERR worktree: --lock-wait: needs whole seconds (at most 9 digits)" >&2; exit 2 ;;
@@ -316,6 +325,10 @@ if { [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; } && { [ "$APPLY" -eq 1 ] || [
 fi
 if [ -n "$LOCK_WAIT" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; }; then
     echo "ERR worktree: --lock-wait belongs to a fleet prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ -n "$MERGED_IDLE_HOURS" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ] || [ "$ACCOUNTING_ONLY" -eq 1 ]; }; then
+    echo "ERR worktree: --merged-idle-hours belongs to a fleet prune (worktree.sh prune ...)" >&2
     exit 2
 fi
 if [ -n "$ONLY_TARGET" ] && [ -n "$MAX_REMOVALS" ]; then
@@ -1639,9 +1652,56 @@ t3_keeps_unmerged() {
     fi
 }
 
+WORKTREE_LATE=""
+WORKTREE_LATE_MARK=""
+late_mark() {
+    if [ -z "$WORKTREE_LATE_MARK" ]; then
+        WORKTREE_LATE_MARK=$(mktemp -t worktree-late.XXXXXX) || { WORKTREE_LATE_MARK=""; return 0; }
+        trap 'rm -f "$WORKTREE_LATE_MARK"' EXIT
+    fi
+    : > "$WORKTREE_LATE_MARK"
+}
+remove_unless_late() {
+    local wt="$1" real aside found
+    shift
+    WORKTREE_LATE=""
+    if [ ! -f "$WORKTREE_LATE_MARK" ]; then
+        WORKTREE_LATE="no mark could be written, so a late file would not be seen"
+        return 1
+    fi
+    real=$(cd "$wt" 2>/dev/null && pwd -P) || return 1
+    aside="$real.removing-$$"
+    git -C "$PRIMARY_WORKTREE" worktree move "$wt" "$aside" >/dev/null 2>&1 || return 1
+    worktree_owners_forget
+    if ! found=$(cd "$aside" && find . ! -type d ! -path ./.git -cnewer "$WORKTREE_LATE_MARK" 2>/dev/null); then
+        WORKTREE_LATE="it could not be looked through once more"
+    elif [ -n "$found" ]; then
+        WORKTREE_LATE="written during the prune: ${found%%$'\n'*}"
+    elif worktree_owner_keeps "$real"; then
+        WORKTREE_LATE="$WORKTREE_KEEP_REASON"
+    elif git -C "$PRIMARY_WORKTREE" -c status.showUntrackedFiles=all worktree remove "$@" "$aside" >/dev/null 2>&1; then
+        return 0
+    elif ! worktree_intact "$PRIMARY_WORKTREE" "$aside"; then
+        if [ -e "$wt" ] || [ -L "$wt" ] || ! mv "$aside" "$wt"; then
+            echo "WARN clean-garden: what is left of $wt stands at $aside" >&2
+        fi
+        return 1
+    fi
+    if [ -e "$wt" ] || [ -L "$wt" ] || ! git -C "$PRIMARY_WORKTREE" worktree move "$aside" "$wt" >/dev/null 2>&1; then
+        WORKTREE_LATE="${WORKTREE_LATE:-git refused the removal}; the worktree now stands at $aside"
+    fi
+    return 1
+}
+keep_late() {
+    echo "WARN clean-garden: $2 was not removed ($WORKTREE_LATE) — kept ($1)" >&2
+    note_stuck "$1" "not removed: $WORKTREE_LATE"
+    SKIPPED=$((SKIPPED+1))
+}
+
 reclaim_detached() {
     local wt="$1" head="$2" locked="$3" check_idle=1 verdict ig strays="" pin="" have
     local label="detached ${head:0:12}" remove_args=()
+    late_mark
     [ -z "$ONLY_TARGET" ] || t3_tree "$wt" || check_idle=0
     if [ -z "$head" ]; then
         log "  keep detached (no HEAD recorded): $wt"
@@ -1754,9 +1814,11 @@ reclaim_detached() {
         note_stuck "$wt" "detached, and its reclaim checkpoint could not be written"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
-    if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
+    if remove_unless_late "$wt" ${remove_args[@]+"${remove_args[@]}"}; then
         echo "OK clean-garden: reclaimed $label ($wt)${pin:+; tip kept on ${pin#refs/heads/}}"
         PRUNED=$((PRUNED+1))
+    elif [ -n "$WORKTREE_LATE" ]; then
+        keep_late "$wt" "$label"
     elif worktree_intact "$PRIMARY_WORKTREE" "$wt"; then
         note_stuck "$wt" "detached, but git refused the worktree removal"
         echo "ERR clean-garden: failed to remove detached worktree $wt — git refused the removal; the worktree is still registered with its .git link present. Run with --verbose to investigate." >&2
@@ -1894,9 +1956,11 @@ reclaim_parked() {
         note_stuck "$wt" "parked, and the worktree changed during the prune"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
-    if git -C "$PRIMARY_WORKTREE" worktree remove "$wt" >/dev/null 2>&1; then
+    if remove_unless_late "$wt"; then
         echo "OK clean-garden: reclaimed parked $br ($wt); branch $br kept ($unpushed unpushed commit(s))"
         PRUNED=$((PRUNED+1))
+    elif [ -n "$WORKTREE_LATE" ]; then
+        keep_late "$wt" "parked $br"
     elif worktree_intact "$PRIMARY_WORKTREE" "$wt"; then
         note_stuck "$wt" "parked, but git refused the worktree removal"
         echo "ERR clean-garden: failed to remove parked worktree $wt — git refused the removal; the worktree is still registered with its .git link present. Run with --verbose to investigate." >&2
@@ -1993,7 +2057,7 @@ reclaim_superseded() {
         note_stuck "$wt" "superseded, and the worktree changed during the prune"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
-    if git -C "$PRIMARY_WORKTREE" -c status.showUntrackedFiles=all worktree remove "$wt" >/dev/null 2>&1; then
+    if remove_unless_late "$wt"; then
         if git -C "$PRIMARY_WORKTREE" branch -d "$br" >/dev/null 2>&1; then
             echo "OK clean-garden: pruned superseded $br ($wt)"
             PRUNED=$((PRUNED+1))
@@ -2002,6 +2066,8 @@ reclaim_superseded() {
             note_stuck "$br" "worktree removed but the branch delete failed"
             PARTIAL=$((PARTIAL+1))
         fi
+    elif [ -n "$WORKTREE_LATE" ]; then
+        keep_late "$wt" "superseded $br"
     elif worktree_intact "$PRIMARY_WORKTREE" "$wt"; then
         note_stuck "$wt" "superseded, but git refused the worktree removal"
         echo "ERR clean-garden: failed to remove superseded worktree $wt — git refused the removal; the worktree is still registered with its .git link present. Run with --verbose to investigate." >&2
@@ -2158,6 +2224,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             fi
         fi
 
+        late_mark
         br_tip=$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null || true)
         tier_b=0
         mergeable=1
@@ -2190,6 +2257,8 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
 
         [ "$mergeable" -eq 0 ] || ! tier_a_proven || REVIEW_PACKET_IGNORED=1
 
+        idle_secs=0
+        [ -z "$MERGED_IDLE_HOURS" ] || idle_secs=$(wt_idle_secs "$wt")
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
@@ -2229,6 +2298,12 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
         if [ "$tier_b" -eq 1 ] && { [ "$(wt_idle_secs "$wt")" -lt "$ORPHAN_SECS" ] || resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then
             keep_class "$wt" live
             echo "KEEP clean-garden: $br ($wt): landed, but it had git activity within WORKTREE_ORPHAN_HOURS or a RESUME brief or live worker doc names it" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+
+        if [ -n "$MERGED_IDLE_HOURS" ] && [ "$tier_b" -eq 0 ] && [ "$idle_secs" -lt $((MERGED_IDLE_HOURS * 3600)) ]; then
+            keep_class "$wt" live
+            echo "KEEP clean-garden: $br ($wt): merged, but it had git activity within $MERGED_IDLE_HOURS hours" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
@@ -2357,7 +2432,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             note_stuck "$wt" "merged, but its review-packet.md could not be copied away"
             SKIPPED=$((SKIPPED+1)); continue
         fi
-        if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
+        if remove_unless_late "$wt" ${remove_args[@]+"${remove_args[@]}"}; then
             if delete_branch_at "$br" "$br_tip"; then
                 echo "OK clean-garden: pruned $br ($wt)"
                 PRUNED=$((PRUNED+1))
@@ -2371,6 +2446,10 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
                 rm -f "$cr_marker"
                 log "  deleted cr-pending marker for $br"
             fi
+        elif [ -n "$WORKTREE_LATE" ]; then
+            [ "$unlock_pending" -eq 0 ] || restore_lock \
+                || echo "WARN clean-garden: $br could not be re-locked ($wt); lock it again by hand" >&2
+            keep_late "$wt" "$br"
         else
             if worktree_intact "$PRIMARY_WORKTREE" "$wt"; then
                 [ "$unlock_pending" -eq 0 ] || restore_lock \
