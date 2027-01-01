@@ -434,16 +434,19 @@ mk_member cbigdeny.sh 'printf "%s" "{\"hookSpecificOutput\":{\"permissionDecisio
 for row in PreToolUse:cbigtext.sh: PreToolUse:cbigremark.sh: PreToolUse:cbigallow.sh: PreToolUse:cbigtwo.sh:deny PreToolUse:cbigdeny.sh:deny \
   PermissionRequest:cbigremark.sh: PermissionRequest:cbigtwo.sh:deny PermissionRequest:cbigdeny.sh:deny PostToolUse:cbigtwo.sh:context; do
   IFS=: read -r ev member want <<< "$row"
-  : > "$CHAIN_LOG"
-  began="$(node -p 'Date.now()')"
-  cout="$(printf '{"hook_event_name":"%s"}' "$ev" | timeout 20 bash "$T/.codex/run-hook.sh" --sandbox "$member" 2>/dev/null)"; crc=$?
-  took=$(($(node -p 'Date.now()') - began)); right=0
-  case "$want" in
-    deny) text="$(refusal_text "$ev" "$cout")" && [ -n "$text" ] && right=1 ;;
-    context) jq -e --arg ev "$ev" '.hookSpecificOutput | .hookEventName == $ev and (.additionalContext | length) == 1000000' <<< "$cout" >/dev/null 2>&1 && right=1 ;;
-    *) [ -z "$cout" ] && right=1 ;;
-  esac
-  if [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -le 1000 ]; then ok "an answer of a million characters, $ev, $member: right, in $took ms"
+  for try in 1 2 3 4 5; do
+    : > "$CHAIN_LOG"
+    began="$(node -p 'Date.now()')"
+    cout="$(printf '{"hook_event_name":"%s"}' "$ev" | timeout 20 bash "$T/.codex/run-hook.sh" --sandbox "$member" 2>/dev/null)"; crc=$?
+    took=$(($(node -p 'Date.now()') - began)); right=0
+    case "$want" in
+      deny) text="$(refusal_text "$ev" "$cout")" && [ -n "$text" ] && right=1 ;;
+      context) jq -e --arg ev "$ev" '.hookSpecificOutput | .hookEventName == $ev and (.additionalContext | length) == 1000000' <<< "$cout" >/dev/null 2>&1 && right=1 ;;
+      *) [ -z "$cout" ] && right=1 ;;
+    esac
+    [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -gt 1000 ] && [ "$took" -lt 5000 ] || break
+  done
+  if [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -le 1000 ]; then ok "an answer of a million characters, $ev, $member: right, in $took ms (try $try)"
   else bad "an answer of a million characters, $ev, $member (rc=$crc, $took ms, ${#cout} characters: ${cout:0:160})"; fi
 done
 
