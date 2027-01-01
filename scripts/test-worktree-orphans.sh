@@ -523,13 +523,24 @@ t3_table "$HOME/.t3/userdata" || exit 1
 t3_table "$TMP_ROOT/t3alt/userdata" || exit 1
 WT_T3=$(mkw "$RA" t3m feat/t3m 1 "$HOME/.t3/worktrees/proj/t3m") || exit 1
 out=$(RUN_REPO="$RA" run_wt prune)
-[ "$(uname -s)" = Darwin ] || expect "11433b R2: a T3 tree merged at its tip is pruned" "$out" is_gone "$WT_T3"
+expect "11433b R2: a T3 tree merged at its tip is pruned" "$out" is_gone "$WT_T3"
 WT_T3O=$(mkw "$RA" t3o feat/t3o 1 "$HOME/.t3/worktrees/proj/t3o") || exit 1
 out=$(RUN_REPO="$RA" run_wt prune --only "$WT_T3O")
-[ "$(uname -s)" = Darwin ] || expect "11433b R2: --only on a merged T3 tree prunes it" "$out" is_gone "$WT_T3O"
+expect "11433b R2: --only on a merged T3 tree prunes it" "$out" is_gone "$WT_T3O"
 WT_T3B=$(mkw "$RA" t3n feat/t3n 1 "$TMP_ROOT/t3alt/worktrees/proj/t3n") || exit 1
 out=$(T3CODE_HOME="$TMP_ROOT/t3alt" RUN_REPO="$RA" run_wt prune)
-[ "$(uname -s)" = Darwin ] || expect "11433b2 R2b: a merged tree under T3CODE_HOME/worktrees is pruned" "$out" is_gone "$WT_T3B"
+expect "11433b2 R2b: a merged tree under T3CODE_HOME/worktrees is pruned" "$out" is_gone "$WT_T3B"
+if [ "$(uname -s)" = Darwin ]; then
+    WT_T3U=$(mkw "$RA" t3u feat/t3u 1 "$HOME/.t3/worktrees/proj/t3u") || exit 1
+    out=$(WORKTREE_INUSE_LSOF="$TMP_ROOT/no-lsof" RUN_REPO="$RA" run_wt prune)
+    expect "14712: a T3 tree stays when lsof gives no answer" "$out" test -d "$WT_T3U"
+    (cd "$WT_T3U" && exec sleep 300) & T3U_PID=$!
+    out=$(RUN_REPO="$RA" run_wt prune)
+    expect "14712: a T3 tree a program works in stays" "$out" test -d "$WT_T3U"
+    kill "$T3U_PID"; wait "$T3U_PID" 2>/dev/null
+    out=$(RUN_REPO="$RA" run_wt prune)
+    expect "14712: the same T3 tree goes once the program ended" "$out" is_gone "$WT_T3U"
+fi
 RL=$(mk_fix_repo repoL) || exit 1
 LH="$TMP_ROOT/linkhome"
 mkdir -p "$LH/.t3" "$TMP_ROOT/t3disk/proj" "$TMP_ROOT/t3linkcode" "$TMP_ROOT/t3codedisk/proj"

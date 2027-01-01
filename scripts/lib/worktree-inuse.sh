@@ -3,10 +3,11 @@
 # inside this worktree, and did a failed `git worktree remove` leave it whole?
 #
 
-# shellcheck disable=SC2034  # WORKTREE_INUSE_RESULT and WORKTREE_INUSE_DETAIL are output contract globals, read by sourcing scripts
+# shellcheck disable=SC2034  # WORKTREE_INUSE_RESULT, WORKTREE_INUSE_DETAIL and WORKTREE_INUSE_UNSURE are output contract globals, read by sourcing scripts
 
 WORKTREE_INUSE_RESULT=""
 WORKTREE_INUSE_DETAIL=""
+WORKTREE_INUSE_UNSURE=""
 WORKTREE_INUSE_DARWIN_WARNED=""
 _WORKTREE_INUSE_PATH=""
 _WORKTREE_INUSE_PROBE=""
@@ -48,7 +49,7 @@ _worktree_inuse_lsof_scan() {
     max_ticks=$((limit * 10))
     command -v "$lsof_bin" >/dev/null 2>&1 || return 1
     out=$(mktemp -t worktree-inuse-lsof.XXXXXX) || return 1
-    "$lsof_bin" -w -Fp +D "$path" >"$out" 2>/dev/null &
+    "$lsof_bin" -w -Fp -p "$$" +D "$path" >"$out" 2>/dev/null &
     lsof_pid=$!
     disown "$lsof_pid" 2>/dev/null
     while kill -0 "$lsof_pid" 2>/dev/null && [ "$ticks" -lt "$max_ticks" ]; do
@@ -63,7 +64,8 @@ _worktree_inuse_lsof_scan() {
     wait "$lsof_pid" 2>/dev/null
     _WORKTREE_INUSE_LSOF_PIDS=$(sed -n 's/^p\([0-9][0-9]*\)$/\1/p' "$out" | sort -u | tr '\n' ' ')
     rm -f "$out"
-    return 0
+    # lsof also lists this shell (-p), so an empty answer means it did not work.
+    [ -n "$_WORKTREE_INUSE_LSOF_PIDS" ]
 }
 
 _worktree_inuse_ancestry() {
@@ -84,6 +86,7 @@ worktree_in_use() {
     local probe="${path}.worktree-inuse-probe"
     WORKTREE_INUSE_RESULT=""
     WORKTREE_INUSE_DETAIL=""
+    WORKTREE_INUSE_UNSURE=""
 
     if [ -e "$probe" ]; then
         WORKTREE_INUSE_RESULT="probe-stranded"
@@ -151,9 +154,11 @@ worktree_in_use() {
                 WORKTREE_INUSE_DETAIL="Process $inuse_lsof_pid holds a file or working directory inside '$path' -- confirmed via lsof, not inferred from a blocked rename. Holder command: ($(ps -o command= -p "$inuse_lsof_pid" 2>/dev/null | cut -c1-80))."
                 return 0
             done
-        elif [ -z "$WORKTREE_INUSE_DARWIN_WARNED" ]; then
+        else
+            WORKTREE_INUSE_UNSURE=1
+            [ -n "$WORKTREE_INUSE_DARWIN_WARNED" ] ||
+                echo "worktree-inuse: this platform (Darwin) has no /proc and lsof gave no usable answer -- in-use detection here falls back to the rename probe alone, which does NOT detect a holder (POSIX rename ignores open handles/cwd, same as Linux)." >&2
             WORKTREE_INUSE_DARWIN_WARNED=1
-            echo "worktree-inuse: this platform (Darwin) has no /proc and lsof gave no usable answer -- in-use detection here falls back to the rename probe alone, which does NOT detect a holder (POSIX rename ignores open handles/cwd, same as Linux)." >&2
         fi
     fi
     if [ "${WORKTREE_INUSE_READONLY:-0}" = "1" ]; then

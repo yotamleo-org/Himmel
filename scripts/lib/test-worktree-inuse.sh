@@ -488,6 +488,18 @@ case "$(uname -s)" in
         else
             fail "T14: a clean lsof answer was not treated as free"
         fi
+        if [ "$WORKTREE_INUSE_UNSURE" = 1 ]; then
+            pass "T14: an lsof that lists not even this shell is marked as no answer"
+        else
+            fail "T14: an empty lsof answer passed as a proof that nobody is inside"
+        fi
+        WORKTREE_INUSE_LSOF_TIMEOUT=60 worktree_in_use "$t14_dir" 2>/dev/null
+        t14_rc=$?
+        if [ "$t14_rc" -eq 1 ] && [ -z "$WORKTREE_INUSE_UNSURE" ]; then
+            pass "T14: the real lsof says for certain that a free folder is free"
+        else
+            fail "T14: the real lsof was not sure about a free folder (rc $t14_rc, unsure '$WORKTREE_INUSE_UNSURE')"
+        fi
         ;;
     *)
         echo "  SKIP: T14 — the lsof pre-check is Darwin-only"

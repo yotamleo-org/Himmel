@@ -2049,12 +2049,6 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1))
             continue
         fi
-        if t3_tree "$wt" && [ "$(uname -s)" = "Darwin" ]; then
-            keep_class "$wt" t3
-            echo "KEEP clean-garden: ${br:-detached} ($wt): T3 worktree, and macOS cannot prove no live process is inside"
-            SKIPPED=$((SKIPPED+1))
-            continue
-        fi
         if t3_tree "$wt" && [ -z "$br" ]; then
             keep_class "$wt" t3
             echo "KEEP clean-garden: ${br:-detached} ($wt): T3 thread worktree without a merged-PR proof is never reclaimed"
@@ -2168,6 +2162,12 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1))
             continue
         fi
+        if [ -n "$WORKTREE_INUSE_UNSURE" ] && t3_tree "$wt"; then
+            keep_class "$wt" t3
+            echo "KEEP clean-garden: $br ($wt): T3 worktree, and lsof could not say whether a program works in it"
+            SKIPPED=$((SKIPPED+1))
+            continue
+        fi
 
         if [ "$DRY_RUN" -eq 1 ]; then
             if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ] && ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
@@ -2225,7 +2225,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
 
         FRESH_LOCK_DOCS_LOADED=0
         FRESH_LOCK_DOCS_FAILED=0
-        if worktree_fresh_locked "$wt" || worktree_in_use "$wt"; then
+        if worktree_fresh_locked "$wt" || worktree_in_use "$wt" || { [ -n "$WORKTREE_INUSE_UNSURE" ] && t3_tree "$wt"; }; then
             keep_class "$wt" live
             echo "WARN clean-garden: $br gained a hold during prune — kept ($wt)" >&2
             note_stuck "$wt" "a hold appeared during the prune"
