@@ -1656,12 +1656,29 @@ else
     echo "FAIL 9580 a glob that no reader gets is opened (look=${m10k_look:-unread} bound 20)"; FAILED=$((FAILED + 1))
 fi
 ln -s "$m10k_home/secrets" "$m10k_dir/many/run-link" || exit 1
-for m10k_cmd in "grep -r x $m10k_dir/many/*/" "cat $m10k_dir/many/*/note.txt" "cat $m10k_dir/many/*/*" \
+for m10k_cmd in "grep -r x $m10k_dir/many/*/" "cat $m10k_dir/many/*/note.*" "cat $m10k_dir/many/*/*" \
     "for f in a b; do grep \"\$f\" $m10k_dir/many/*/; done" "bash -c 'grep -r x $m10k_dir/many/*/'"; do
     assert_rc "9580 a link to the secrets folder among 2000 folders still denies ($m10k_cmd)" 2 "$(run_case "$(j_bash "$m10k_cmd")")"
 done
+m10k_memo=$(
+    set +f
+    IFS=' '
+    # shellcheck disable=SC2206 # the glob is the point
+    g=("$m10k_dir"/many/*/)
+    printf '\002%s|%s|%s\003%s\003' "$PWD" "$m10k_dir/many/*/" "$(printf '%s' "${g[*]}" | cksum)" "$m10k_dir/many/run-1/"
+)
 assert_rc "9580 a remembered glob from outside is not believed" 2 \
-    "$(run_case "$(j_bash "grep -r x $m10k_dir/many/*/")" "RS_GLOB_MEMO=$(printf '\002%s|%s\003%s' "$PWD" "$m10k_dir/many/*/" "$m10k_dir/many/run-1/")")"
+    "$(run_case "$(j_bash "grep -r x $m10k_dir/many/*/")" "RS_GLOB_MEMO=$m10k_memo")"
+assert_rc "9580 control: the same entry is used in a nested reading, so the row above can fail" 0 \
+    "$(export GUARD_UNWRAP_DEPTH=1 GUARD_EXPANSION_DEPTH=1 RS_UNROLL_DEPTH=1; run_case "$(j_bash "grep -r x $m10k_dir/many/*/")" "RS_GLOB_MEMO=$m10k_memo")"
+mkdir -p "$m10k_dir/inner/.himmel/secrets/deep" || exit 1
+ln -s "$m10k_dir/inner/.himmel/secrets" "$m10k_dir/inner/way" || exit 1
+: > "$m10k_dir/inner/.himmel/secrets/deep/note.txt"
+assert_rc "9580 a proven parent from outside is not believed" 2 \
+    "$(run_case "$(j_bash "cat $m10k_dir/inner/way/deep/note.txt")" "_CP_REAL=$m10k_dir/inner/way")"
+mkdir -p "$m10k_dir/inner/.codex/auth.json"$'\n' || exit 1
+assert_rc "9580 a folder named like a saved login and a line break denies" 2 \
+    "$(run_case "$(j_bash "grep -r x $m10k_dir/inner/.codex/*/")")"
 rm "$m10k_dir/many/run-link" || exit 1
 mkdir "$m10k_dir/many/.aws" "$m10k_dir/many/run-x.pem" || exit 1
 assert_rc "9580 a folder with a secret name among 2000 folders still denies" 2 "$(run_case "$(j_bash "grep -r x $m10k_dir/many/*")")"

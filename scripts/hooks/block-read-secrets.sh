@@ -264,7 +264,7 @@ _fp_plain_file() {
     esac
     case "$t" in */) t="${t%/}"; [ -d "$t" ] || return 1 ;; esac
     case "$t" in
-        *[\'\"\\]*|*/|*/.|*/..|'') return 1 ;;
+        *[\'\"\\]*|*$'\n'*|*/|*/.|*/..|'') return 1 ;;
     esac
     { [ -f "$t" ] || [ -d "$t" ]; } && [ ! -L "$t" ] || return 1
     b="${t##*/}"; d="${t%/*}"; [ -n "$d" ] || d=/
@@ -391,7 +391,7 @@ g4_secret_path() {
     floor_key_dir_path "$p" && return 0
     local raw="${1//[\'\"]/}" c d
     case "$raw" in \~/*) raw="$HOME/${raw#\~/}" ;; esac
-    if [[ $raw == */*[!/]/ ]]; then raw="${raw%/}"; fi
+    if [[ $raw == */*[!/]/ && $raw != *$'\n'* ]]; then raw="${raw%/}"; fi
     if [ -e "$raw" ] || [ -L "$raw" ]; then
         if { [ -f "$raw" ] || { [ -d "$raw" ] && case "${raw##*/}" in ''|.|..) false ;; esac; }; } && [ ! -L "$raw" ]; then
             case "$raw" in */*) d="${raw%/*}"; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
@@ -908,6 +908,7 @@ rs_glob_thin() {
     done
 }
 
+unset _CP_REAL _CP_OUT _FP_DIR _FP_OK _FP_CANON _G4_CANON_DIR _G4_CANON_REAL
 if [ "${GUARD_UNWRAP_DEPTH:-0}${GUARD_EXPANSION_DEPTH:-0}${RS_UNROLL_DEPTH:-0}" = 000 ]; then RS_GLOB_MEMO=''; fi
 export RS_GLOB_MEMO=${RS_GLOB_MEMO-}
 rs_glob_thin_once() {
@@ -934,7 +935,6 @@ rs_glob_thin_once() {
 }
 
 rs_expand() {
-    case "$1" in *'['*) ;; *) local LC_COLLATE=C ;; esac
     set +f
     # shellcheck disable=SC2206 # the glob is the point
     g=($1)
