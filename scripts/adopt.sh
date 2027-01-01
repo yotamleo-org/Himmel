@@ -251,7 +251,8 @@ PORTABLE_FILES=(
   scripts/handover/cr-tune.sh
   scripts/handover/standards-cadence.sh
   scripts/cr/known-findings.sh
-  scripts/cr/known-findings.json
+  scripts/handover/known-findings.sh
+  scripts/handover/known-findings.json
   scripts/cr/standards-cadence.sh
   .claude/commands/cr-scores.md
   .claude/commands/cr-tune.md

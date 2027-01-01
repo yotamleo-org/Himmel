@@ -799,7 +799,7 @@ repeat_keys() {
     _rk_floor=""
     _rk_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _rk_line=""
     case "$_rk_line" in "mode=declared "*) _rk_floor="${_rk_line##*family=}-floor" ;; esac
-    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
+    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/../handover/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
 const fs = require("fs"), e = process.env;
 let lines = [], pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
 try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
