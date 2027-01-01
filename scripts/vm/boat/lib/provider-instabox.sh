@@ -58,7 +58,6 @@ instabox_start() {
     instabox_room "$org" "$4" || return 1
     INSTA_CLI_SECS=420 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
         --auto-suspend 0 --no-vault --secrets none --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || {
-        # The same code can follow an accepted start, and rm says "not found" too early: only a list without the name makes it a plain no.
         if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1; then
             INSTA_CLI_SECS=60 instabox_cli rm "$machine" --yes </dev/null >/dev/null
             if INSTA_CLI_SECS=60 instabox_cli ls --json </dev/null |

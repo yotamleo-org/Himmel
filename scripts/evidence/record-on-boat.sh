@@ -102,7 +102,7 @@ if [ "$place" = boat ]; then
     id="$(bash "$ROOT/scripts/vm/boat/boat-pool.sh" acquire --billed --no-watch --pool "$pool" --max-sandboxes 1 --max-starts-per-day 1 --idle-ttl-secs "$LIFE")" || refuse "no-sandbox-available"
     delete=(bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool")
 else
-    used_up() { local why; why="$(jq -er -f "$HERE/instabox-starts.jq" <<<"$1" 2>/dev/null)" && say "InstaBox: $why"; }
+    used_up() { local why; why="$(jq -er -f "$HERE/instabox-starts.jq" <<<"$1" 2>>"$out/create.log")" && say "InstaBox: $why"; }
     usage="$(instabox usage --json </dev/null)" || usage=""
     jq -se 'def money: type == "number" and . >= 0;
         def rated: if has("extraStartsUSD") then .extraStartsUSD elif .starts.extraMonthUSD == 0 then 0 else null end;
@@ -122,7 +122,7 @@ else
                                 and .extraDayUSD + .nextStartUSD <= .extraDayCapUSD))))' <<<"$usage" >/dev/null || { used_up "$usage"; refuse "no-sandbox-available"; }
     id="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log" | jq -er .id)" || {
         say "no sandbox id came back. If one was made, it is named $pool; to delete it: instabox rm $pool --yes"
-        ! grep -q '^instabox: error rate_limited' "$out/create.log" || used_up "$(instabox usage --json </dev/null 2>/dev/null)"
+        ! grep -q '^instabox: error rate_limited' "$out/create.log" || used_up "$(instabox usage --json </dev/null 2>>"$out/create.log")"
         refuse "no-sandbox-available"
     }
     delete=(instabox rm "$id" --yes)
