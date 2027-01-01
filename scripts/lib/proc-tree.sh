@@ -7,7 +7,7 @@ proc_tree_process_identity() {
     local pid="$1" value=""
     [ -n "$pid" ] || return 1
 
-    value=$(unset COLUMNS; TZ=UTC LC_ALL=C ps -ww -p "$pid" -o lstart= -o command= 2>/dev/null) || value=""
+    value=$(unset COLUMNS; export TZ=UTC LC_ALL=C && ps -ww -p "$pid" -o lstart= -o command= 2>/dev/null) || return 1
     [ -n "$value" ] || return 1
     printf 'posix:%s\n' "$value"
 }

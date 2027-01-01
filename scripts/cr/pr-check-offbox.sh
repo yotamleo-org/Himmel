@@ -668,7 +668,7 @@ ask() {
         secs=${BOAT_RUN_SECS:-4200}
         boat_open || return 1
         pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default)
-        [ "$order" != boat ] || pool+=(--boat-only)
+        ! grep -q $'^replay\t' "$jobs_file" || pool+=(--boat-only)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi

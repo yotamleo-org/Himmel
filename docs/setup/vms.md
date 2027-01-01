@@ -258,7 +258,7 @@ that the runner flags as guard code stay off InstaBox. An unpublished change to
 a file of `scripts/ci/ci-trust-paths.txt` on main, or to a hook, gate, fence,
 harness setting or scan rule, runs on Boat only. The pool passes the caller's
 `GUARD_CHANGE` word to your policy. A `run` with `--boat-only` never goes to
-InstaBox; the last check's order `boat` uses it and waits for no machine. The snapshot must run
+InstaBox; the upload check uses it only for the model replay job. The snapshot must run
 Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
 release. A failed transfer, uncertain start or failed
 command never switches services.
