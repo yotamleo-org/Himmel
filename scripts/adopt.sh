@@ -20,8 +20,7 @@
 #
 # Scope (applies to the `core` profile):
 #   project  Copy the portable scripts into <target>, wire the PreToolUse hooks
-#            into <target>/.claude/settings.json and, when Codex is there, into
-#            <target>/.codex/hooks.json, place git gates, then install
+#            into <target>/.claude/settings.json, place git gates, then install
 #            plugins --scope project.
 #   user     Wire ~/.claude/settings.json hooks to reference THIS himmel clone,
 #            place git gates, then install plugins --scope user (native Git

@@ -60,7 +60,7 @@ WIRE_CODEX_SPECS_JQ='
              | select((.value.claude | IN($t[])) and (.key | IN($t[]) | not)) | .key ]
     | join("|");
   def codexcmd($script):
-    "sh -c \u0027for r in \"$(git rev-parse --show-toplevel 2>/dev/null)\" \"$(git rev-parse --git-common-dir 2>/dev/null)/..\" \"$PWD\"; do [ -f \"$r/.codex/run-hook.sh\" ] && break; done; "
+    "sh -c \u0027for r in \"$(git rev-parse --show-toplevel)\" \"$(git rev-parse --git-common-dir)/..\" \"$PWD\"; do [ -f \"$r/.codex/run-hook.sh\" ] && break; done 2>/dev/null; "
     + "bash \"$r/.codex/run-hook.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
     + " run-hook.sh --sandbox " + $script;
   [ $set[] | select(.name != $gate) as $e
