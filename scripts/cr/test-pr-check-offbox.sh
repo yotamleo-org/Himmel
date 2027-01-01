@@ -220,6 +220,25 @@ case "$*" in
     "sudo -n true") [ -e "$machine/has-sudo" ]; exit ;;
     "test -w /var/run/docker.sock") [ -e "$machine/has-docker" ]; exit ;;
 esac
+wait_for() { for _ in $(seq "$2"); do [ ! -e "$1" ] || return 0; sleep 0.1; done; return 1; }
+case "$*" in
+    *" bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh")
+        echo start >>"$machine/deps"
+        setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"
+        code=$?
+        echo "end $code" >>"$machine/deps"
+        exit "$code" ;;
+    *" install -d -m 700 "*/himmel_tmp)
+        [ ! -e "$machine/hold" ] || wait_for "$machine/signal" 1200 || echo "never released" >>"$machine/hold" ;;
+    *"run-shell-tests.sh --only-list"*)
+        [ ! -e "$machine/npm-stays" ] || wait_for "$machine/npm-runs" 200 || echo "npm never ran" >>"$machine/look"
+        lock=free ended=no left=no
+        for folder in "$machine"/users/*/himmel-offbox/run/himmel/marketplace/plugins/obsidian-triage/tools/.ensure-deps.lock; do [ ! -d "$folder" ] || lock=held; done
+        [ "$(tail -n 1 "$machine/deps" 2>/dev/null)" != "end 0" ] || ended=well
+        [ ! -f "$machine/left-pid" ] || [ -z "$(tr -d "\0" 2>/dev/null <"/proc/$(cat "$machine/left-pid")/cmdline")" ] || left=alive
+        echo "lock $lock, ended $ended, left $left" >>"$machine/look"
+        : >"$machine/npm-go" ;;
+esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
     program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && PYTHONDONTWRITEBYTECODE=1 "$front/pre-commit") >"$HOME/.machine/said" 2>&1; :'
@@ -2298,37 +2317,164 @@ READY
     check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
     check "js-setup: nothing is left" clean_machine "$MB"
 }
-plugin_suite_job() {
-    local plugin=marketplace/plugins/obsidian-triage
-    mkdir -p "$WT/$plugin/tools" "$WT/$plugin/tests"
-    cp "$REPO/$plugin/tools/ensure-deps.sh" "$REPO/$plugin/tools/.gitignore" "$WT/$plugin/tools/" || exit 1
-    write "$plugin/tests/test-packages.sh" 'test -f marketplace/plugins/obsidian-triage/tools/node_modules/js-yaml/package.json'
-    jobs_are ok
-    printf 'shell\t%s\n' "$plugin/tests/test-packages.sh" >>"$CASE/jobs"
-    left_out_on
-}
-case_plugin_packages() {
+PLUGIN=marketplace/plugins/obsidian-triage
+plugin_ready() {
     real_places
-    program "$MB/tools/npm" '[ "$1" = install ] && echo "$PWD" >>"${0%/*}/installs" && mkdir -p node_modules/js-yaml && echo "{}" >node_modules/js-yaml/package.json'
-    plugin_suite_job
-    ask boat
-    check "plugin-packages: the run counts" ran_at boat
-    T=marketplace/plugins/obsidian-triage/tests check "plugin-packages: the plugin's suite finds its packages" says packages pass 0
-    check "plugin-packages: the other suite passes" says ok pass 0
-    check "plugin-packages: the machine is clean" clean_machine "$MB"
-    rm -f "$MB/tools/installs"
+    left_out_on
+    mkdir -p "$WT/$PLUGIN/tools" "$WT/$PLUGIN/tests"
+    cp "$REPO/$PLUGIN/tools/ensure-deps.sh" "$REPO/$PLUGIN/tools/.gitignore" "$WT/$PLUGIN/tools/" || exit 1
+    write "$PLUGIN/tests/test-packages.sh" "test -f $PLUGIN/tools/node_modules/js-yaml/package.json"
+}
+plugin_jobs() {
     jobs_are ok
+    printf 'shell\t%s\n' "${@/#/$PLUGIN/tests/}" >>"$CASE/jobs"
+}
+plugin_npm() {
+    program "$1/tools/npm" 'machine="${0%/*}/.."
+[ "$1" = install ] || exit 1
+wait_for() { for _ in $(seq 1500); do [ ! -e "$1" ] || return 0; sleep 0.1; done; exit 1; }
+: >"$machine/npm-runs"
+'"$2"'
+mkdir -p node_modules/js-yaml && echo "{}" >node_modules/js-yaml/package.json'
+}
+plugin_ask() {
+    rm -f "$MB"/{deps,look,hold,signal,decisions,left-pid,npm-runs,npm-go,npm-stays,npm-mark}
+    [ "$#" = 0 ] || touch "${@/#/$MB/}"
     ask boat
-    check "plugin-packages: a run without a suite of the plugin counts" ran_at boat
-    check "plugin-packages: and installs nothing" test ! -e "$MB/tools/installs"
+}
+plugin_keeper() {
+    rm -rf "$CASE/anchor"
+    ANCHOR="$WORK/anchor"
+    own_anchor
+    KEEPER="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh"
+}
+plugin_says() { T=$PLUGIN/tests says "$@"; }
+deps_are() { [ "$(paste -sd ' ' - 2>/dev/null <"$MB/deps")" = "$1" ]; }
+file_is() { [ "$(cat "$MB/$1")" = "$2" ]; }
+case_plugin_packages() {
+    local tiers=scripts/ci/suite-tiers.tsv seen="lock free, ended well, left no"
+    plugin_ready
+    plugin_npm "$MB" 'sleep 300 <&- >&- 2>&- &
+echo "$!" >"$machine/left-pid"
+until [ "$(cat "/proc/$!/comm")" = sleep ]; do sleep 0.1; done'
+    write "$PLUGIN/tests/test-daily-packages.sh" "test -f $PLUGIN/tools/node_modules/js-yaml/package.json"
+    write "$tiers" "$(cat "$WT/$tiers")"$'\n'"$PLUGIN/tests/test-daily-packages.sh"$'\tdaily\tmade up'
+    plugin_jobs test-packages.sh
+    plugin_ask
+    check "plugin-packages: a normal test: the run counts" ran_at boat
+    check "plugin-packages: a normal test finds its packages" plugin_says packages pass 0
+    check "plugin-packages: the test beside it passes" says ok pass 0
+    check "plugin-packages: the install ended well, and what it left is ended, before the first test starts" file_is look "$seen"
+    check "plugin-packages: the machine is clean" clean_machine "$MB"
+    printf 'shell\t%s\n' "$PLUGIN/tests/test-daily-packages.sh" >"$CASE/jobs"
+    plugin_ask
+    check "plugin-packages: only a daily test: the run counts" ran_at boat
+    check "plugin-packages: a daily test finds its packages" plugin_says daily-packages pass 0
+    check "plugin-packages: a daily test: the install ended well before it starts" file_is look "$seen"
+    plugin_jobs test-packages.sh test-daily-packages.sh
+    plugin_ask
+    check "plugin-packages: both lists: the normal test passes" plugin_says packages pass 0
+    check "plugin-packages: both lists: the daily test passes" plugin_says daily-packages pass 0
+    check "plugin-packages: both lists: one install" deps_are "start end 0"
+    mkdir -p "$WT/$PLUGIN-extra/tests"
+    write "$PLUGIN/tests/beside.test.mjs" 'import { test } from "node:test"; test("one", () => {});'
+    write "$PLUGIN-extra/tests/test-sibling.sh" 'exit 0'
+    printf '%s\t%s\n' js "$PLUGIN/tests/beside.test.mjs" shell "$PLUGIN-extra/tests/test-sibling.sh" >"$CASE/jobs"
+    plugin_ask
+    check "plugin-packages: no shell test of the plugin: its JavaScript test passes" plugin_says beside.test.mjs pass 0
+    T=$PLUGIN-extra/tests check "plugin-packages: no shell test of the plugin: the test of another plugin passes" says sibling pass 0
+    check "plugin-packages: no shell test of the plugin: no install" test ! -e "$MB/deps"
+    plugin_keeper
+    swap "$KEEPER" "as_test bash $PLUGIN/tools/ensure-deps.sh </dev/null >/dev/null 2>&1" "{ as_test bash $PLUGIN/tools/ensure-deps.sh </dev/null >/dev/null 2>&1 & }"
+    swap "$KEEPER" $'    end_all\nfi\nbatch shell' $'fi\nbatch shell'
+    publish "$CASE_NAME"
+    plugin_npm "$MB" 'wait_for "$machine/npm-go"'
+    plugin_jobs test-packages.sh
+    plugin_ask npm-stays
+    check "plugin-packages: control: an install that still runs is seen" file_is look "lock held, ended no, left no"
+}
+plugin_no_verdict() {
+    check "$1: no verdict without the packages" nothing 75 "no result from a test machine (boat: cannot install the packages of $PLUGIN/tools)"
+    check "$1: the machine is clean" clean_machine "$MB"
 }
 case_plugin_packages_fail() {
-    real_places
+    plugin_ready
     program "$MB/tools/npm" 'exit 1'
-    plugin_suite_job
-    ask boat
-    check "plugin-packages-fail: no verdict without the packages" nothing 75 "no result from a test machine (boat: cannot install the packages of marketplace/plugins/obsidian-triage/tools)"
-    check "plugin-packages-fail: the machine is clean" clean_machine "$MB"
+    plugin_jobs test-packages.sh
+    plugin_ask
+    plugin_no_verdict plugin-packages-fail
+    check "plugin-packages-fail: the install ran and failed" deps_are "start end 1"
+}
+plugin_limit_keeper() {
+    plugin_keeper
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    [ "$#" = 0 ] || {
+        swap "$KEEPER" '    sleep "$((limit > SECONDS ? limit - SECONDS : 0))" && : >"$own/over"' "$1"
+        swap "$KEEPER" 'in_time() { ' 'in_time() { echo "$([ "$SECONDS" -lt "$limit" ] && echo live || echo up) $([ -e "$own/over" ] && echo over || echo none)" >>"$HOME/.machine/decisions"; '
+    }
+    publish "$CASE_NAME"
+}
+case_plugin_packages_limit() {
+    local change='echo changed >>../../../../note.txt' name=plugin-packages-limit
+    plugin_ready
+    plugin_jobs test-packages.sh
+    plugin_limit_keeper
+    plugin_npm "$MB" "$change; exec sleep 120"
+    plugin_ask
+    plugin_no_verdict "$name: killed"
+    check "$name: killed: the install had started" test -e "$MB/npm-runs"
+    check "$name: killed: it did not end well" test "$(grep -c '^start$' "$MB/deps") $(grep -c '^end 0$' "$MB/deps")" = "1 0"
+    plugin_limit_keeper '    sleep "$((limit > SECONDS ? limit - SECONDS : 0))"
+    while [ "$SECONDS" -lt "$limit" ]; do sleep 0.1; done
+    : >"$HOME/.machine/signal"
+    sleep 30
+    : >"$own/over"'
+    plugin_npm "$MB" "$change"'; wait_for "$machine/signal"'
+    plugin_ask
+    plugin_no_verdict "$name: clock only, after the install"
+    check "$name: clock only, after the install: it ended well" deps_are "start end 0"
+    check "$name: clock only, after the install: the signs" file_is decisions $'live none\nup none'
+    plugin_ask hold
+    plugin_no_verdict "$name: clock only, before the block"
+    check "$name: clock only, before the block: the signs" file_is decisions "up none"
+    check "$name: clock only, before the block: no install" test ! -e "$MB/deps"
+    check "$name: clock only, before the block: the hold was released" test -e "$MB/signal" -a ! -s "$MB/hold"
+    plugin_limit_keeper '    while [ -e "$HOME/.machine/npm-mark" ] && [ ! -e "$HOME/.machine/npm-runs" ]; do sleep 0.1; done
+    : >"$own/over"
+    : >"$HOME/.machine/signal"
+    exit 0'
+    swap "$CLIENT" 'limit 45' 'limit 300'
+    publish "$CASE_NAME"
+    plugin_ask npm-mark
+    plugin_no_verdict "$name: mark only, after the install"
+    check "$name: mark only, after the install: it ended well" deps_are "start end 0"
+    check "$name: mark only, after the install: the signs" file_is decisions $'live none\nlive over'
+    plugin_ask hold
+    plugin_no_verdict "$name: mark only, before the block"
+    check "$name: mark only, before the block: the signs" file_is decisions "live over"
+    check "$name: mark only, before the block: no install" test ! -e "$MB/deps"
+    check "$name: mark only, before the block: the hold was released" test -e "$MB/signal" -a ! -s "$MB/hold"
+}
+case_plugin_packages_output() {
+    local ssh="$CASE/home/.local/bin/ssh" line="google-pool: leased other 203.0.113.9" name=plugin-packages-output
+    plugin_ready
+    mv "$ssh" "$ssh-machine" && program "$ssh" 'raw=$(mktemp -d "'"$CASE"'/raw.XXXXXX") || exit 255
+"$0-machine" "$@" >"$raw/out" 2>"$raw/err"
+code=$?
+cat "$raw/out"
+cat "$raw/err" >&2
+exit "$code"' || exit 1
+    plugin_npm "$M1" 'readlink "/proc/$$/fd/1" "/proc/$$/fd/2" >"$machine/outputs"
+echo "'"$line"'"
+echo "'"$line"'" >&2'
+    plugin_jobs test-packages.sh
+    ask google
+    check "$name: the run counts" ran_at google
+    check "$name: the test finds its packages" plugin_says packages pass 0
+    check "$name: the record names the real machine" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
+    check "$name: control: the raw outputs of the keeper are here" grep -rq '^OFFBOX1 ' "$CASE"/raw.*
+    check "$name: the line is in no raw output" test -z "$(grep -rF "$line" "$CASE"/raw.*)"
+    check "$name: both outputs of npm are thrown away" test "$(paste -sd ' ' - <"$M1/outputs")" = "/dev/null /dev/null"
 }
 js_build_jobs() {
     local file=scripts/bitbucket/src/env.test.ts
@@ -2616,7 +2762,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit plugin-packages plugin-packages-fail boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

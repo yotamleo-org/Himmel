@@ -501,8 +501,11 @@ if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
     plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"
 fi
 if grep -q '^marketplace/plugins/obsidian-triage/' "$own/list" "$own/daily"; then
-    as_test bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh </dev/null >&2 ||
-        [ -e "$own/over" ] || die "cannot install the packages of marketplace/plugins/obsidian-triage/tools"
+    in_time() { [ "$SECONDS" -lt "$limit" ] && [ ! -e "$own/over" ]; }
+    if ! in_time || ! as_test bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh </dev/null >/dev/null 2>&1 || ! in_time; then
+        die "cannot install the packages of marketplace/plugins/obsidian-triage/tools"
+    fi
+    end_all
 fi
 batch shell batch list all ""
 batch daily daily daily daily daily-
