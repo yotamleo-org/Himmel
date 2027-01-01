@@ -8,31 +8,18 @@ _go_sum() {
     printf '%s' "${got%% *}"
 }
 
-_go_pinned() {
-    local system=''
-    case "$(uname -sm)" in
-        'Linux x86_64') system=linux_amd64 ;;
-        'Linux aarch64') system=linux_arm64 ;;
-        'Darwin arm64') system=darwin_arm64 ;;
-        'Darwin x86_64') system=darwin_amd64 ;;
-    esac
-    awk -v own="export PHASE_PIN_PROGRAM_$system=" '
-        index($0, "export PHASE_PIN_PROGRAM=") == 1 { program = substr($0, 26) }
-        index($0, "export PHASE_PIN_PROGRAM_") == 1 { if (!systems++) program = ""; if (index($0, own) == 1) program = substr($0, length(own) + 1) }
-        END { print program }
-    ' "$1"
-}
-
 go_check_answers() {
     local id=C157-go-answers program="${HOME:-}/.himmel/phase/himmel" list="$REPO_ROOT/scripts/himmel/phase/shell-chain.checks"
-    local pin sheet check rows why="" himmel="$REPO_ROOT/scripts/himmel" blob rel same all=0 good=0 behind=""
+    local pin pinned sheet check rows why="" himmel="$REPO_ROOT/scripts/himmel" blob rel same all=0 good=0 behind=""
     local fix="build it from main and place it in your own terminal (sessions may not): bash scripts/himmel/phase-program.sh on <built-file> <sha256>"
     [ -f "$program" ] || { emit OK "$id" "the Go program is not switched on here; the checks before a shell command run as scripts"; return; }
     [ -s "$list" ] || { emit INFO "$id" "not checked: $list is missing or empty" "git checkout HEAD -- scripts/himmel/phase"; return; }
     pin="$REPO_ROOT/scripts/hooks/lib/phase-pin.sh"
     if [ ! -f "$pin" ] || [ ! -r "$pin" ]; then
         why="$pin is missing" fix="git checkout HEAD -- scripts/hooks/lib/phase-pin.sh"
-    elif [ "$(_go_sum "$program")" != "$(_go_pinned "$pin")" ]; then
+    elif ! pinned="$(bash -p "$himmel/phase-program.sh" pinned)"; then
+        why="the pin file has another form or no line for this computer" fix="git checkout HEAD -- scripts/hooks/lib/phase-pin.sh scripts/himmel"
+    elif [ "$(_go_sum "$program")" != "$pinned" ]; then
         why="the program here is not the one this checkout names"
     elif [ ! -x "$program" ]; then
         why="the program here may not be started" fix="in your own terminal: chmod 755 ~/.himmel/phase/himmel"

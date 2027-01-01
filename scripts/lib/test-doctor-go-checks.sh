@@ -36,8 +36,13 @@ pin() {
 }
 
 mkdir -p "$REPO_ROOT/scripts/hooks/lib" "$REPO_ROOT/scripts/himmel/phase" "$HOME/.himmel/phase"
-printf 'one.sh\ntwo.sh\n' > "$REPO_ROOT/scripts/himmel/phase/shell-chain.checks"
-echo '{}' > "$H/phase/shell-chain.json"
+chain() {
+    printf '%s\n' "$@" > "$H/phase/shell-chain.checks"
+    jq -n '{format: 1, groups: [{id: "claude:PreToolUse:0", event: "PreToolUse", matcher: "Bash", harnesses: ["claude"],
+        members: ($ARGS.positional | to_entries | map({script: ("scripts/hooks/" + .value), guard: (.value | rtrimstr(".sh")), order: .key, timeout_ms: 9500}))}]}' --args "$@" > "$H/phase/shell-chain.json"
+}
+chain one.sh two.sh
+cp "$HERE/../himmel/phase-program.sh" "$H/"
 echo 'the starter' > "$H/phase-entry.sh"
 for f in one two; do echo "echo $f" > "$REPO_ROOT/scripts/hooks/$f.sh"; done
 echo 'shared=1' > "$REPO_ROOT/scripts/hooks/lib/shared.sh"
@@ -81,11 +86,23 @@ zeros=$(printf '%064d' 0) own=$(sum "$program") lines=()
 for s in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do lines+=("$s=$own"); done
 pin "$zeros" "${lines[@]}"
 want "the line of this system names the program" "OK C157-go-answers: Go answers: 2 of 2 checks"
+other=darwin_arm64
+[ "$(uname -s)" != Darwin ] || other=linux_arm64
+form="$none the pin file has another form or no line for this computer"
+pin "$own" "$other=$own"
+want "only another system has a line" "$form"
 pin "$own" "solaris_sparc=$own"
-want "only another system has a line" "$none the program here is not the one this checkout names"
+want "a line for an unknown system" "$form"
+pin "$own"
+echo >> "$PIN"
+want "an empty line after the entries" "$form"
+pin "$own"
+printf '%s' "$(cat "$PIN")" > "$W/cut"
+cat "$W/cut" > "$PIN"
+want "no end of line at the end" "$form"
 pin "$own"
 
-echo three.sh >> "$REPO_ROOT/scripts/himmel/phase/shell-chain.checks"
+chain one.sh two.sh three.sh
 pin "$own"
 want "a check the program does not know" "WARN C157-go-answers: Go answers: 2 of 3 checks before a shell command; these run as slower scripts because their files changed after the program was built: three |"
 
