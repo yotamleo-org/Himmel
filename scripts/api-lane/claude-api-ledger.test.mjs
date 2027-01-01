@@ -667,6 +667,13 @@ test('used-up credit: a message that was cut off while it was sent comes with th
   assert.equal(existsSync(sending), false);
 });
 
+test('used-up credit: an account whose record is only locked for a moment still counts as having credit', () => {
+  const f = fixture();
+  const env = { ...keyFiles(f), HIMMEL_API_ACCOUNT: 'A', HIMMEL_API_LOCK_WAIT_MS: '100' };
+  mkdirSync(`${f.paths.state}.lock`);
+  assert.equal(spawnSync(process.execPath, [STATE, 'credit-left'], { env, encoding: 'utf8' }).stdout, 'left: B\n');
+});
+
 test('a refused key sends its own message for each account, and the last used-up account still sends one', () => {
   const f = fixture();
   const env = fourAccounts(f);

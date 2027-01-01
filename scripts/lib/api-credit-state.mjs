@@ -776,7 +776,7 @@ export function creditLeft(env = process.env) {
     else if (current || r.verdict === 'SKIPPED-BANK' || (Number.isInteger(r.exhausted_at) && r.exhausted_at >= renewed)) {
       used.push(account);
       for (const at of [month?.next, reset]) if (at > now) renewals.push({ at, account });
-    } else (r.verdict === 'PROCEED' ? left : unread).push(account);
+    } else (r.verdict === 'PROCEED' || r.reason === 'ledger-locked-or-unwritable' ? left : unread).push(account);
   }
   if (left.length > 0) return `left: ${left.join(', ')}`;
   if (used.length === 0) return 'left: none, every key is refused';

@@ -181,7 +181,10 @@ send_alert() {
   if [ "$class" = credit-out ]; then
     stamp="$ALERT_DIR/credit-out"
     find "$stamp.sending" -mmin +5 -exec rm -f {} + 2>/dev/null # gnu-ok: BSD find has -mmin and -exec too
-    { [ ! -e "$stamp" ] && (set -C; : >"$stamp.sending") 2>/dev/null; } || { echo "claude-api: alert: the message that all accounts are used up was already sent" >&2; return 0; }
+    if ! (set -C; : >"$stamp.sending") 2>/dev/null || { [ -e "$stamp" ] && rm -f "$stamp.sending"; }; then
+      echo "claude-api: alert: the message that all accounts are used up was already sent" >&2
+      return 0
+    fi
   fi
   account="?"
   { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = auto ]; } && account="$HIMMEL_API_ACCOUNT"
