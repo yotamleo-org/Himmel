@@ -466,6 +466,15 @@ ASK_MIRROR_TEST_FAIL_CODE=1 t3run "$LIVE" $'Needs you: T7 list down.\n\n```\n! b
 export ASK_MIRROR_ADD="$ADD_UP"
 t3run "$LIVE" $'Needs you: T7 list down.\n\n```\n! bash /home/u/t7c.sh\n```'
 check "T7 a question that went out without the list is not sent again" "$(ncalls) $(grep -c 'T7 list down' "$ADDS")" "1 0"
+ANSWERED="$TMP/answered-stub.sh"; printf '#!/usr/bin/env bash\necho "old answer: yes" >&2\nexit 3\n' > "$ANSWERED"; chmod +x "$ANSWERED"
+TELL="$TMP/tell-stub.sh"; TOLD="$TMP/told.log"; : > "$TOLD"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> "%s"\n' "$TOLD" > "$TELL"; chmod +x "$TELL"
+export ASK_MIRROR_TELL="$TELL"
+export ASK_MIRROR_ADD="$ANSWERED"
+t3run "$LIVE" $'Needs you: T7 answered before.\n\n```\n! bash /home/u/t7d.sh\n```'
+check "T7 a question that was answered before is not sent" "$(ncalls)" "0"
+check "T7 the chief is told, with the old answer" "$(cat "$TOLD")" $'Your question was not sent to the operator: Needs you: T7 answered before.\nold answer: yes'
+export ASK_MIRROR_ADD="$ADD_UP"
 printf '["%s"]' "$LIVE" > "${POINTER%/*}/retired-chiefs.json"
 t3run "$LIVE" 'Needs you: T7 retired.'
 check "T7 a chief that handed over posts nothing" "$(ncalls) $(grep -c 'T7 retired' "$ADDS")" "0 0"

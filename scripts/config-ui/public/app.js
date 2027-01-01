@@ -3,6 +3,7 @@ import { renderInventory, renderTriage, renderHeader, renderProbe, reviewGateDra
 import { renderHealth, verdict, parseView, projectVerdict, chiefLiveFor } from "/health.js";
 import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health.js";
 import { renderCost, sizeBars } from "/cost.js";
+import { renderChecks } from "/checks.js";
 import { renderSoaks } from "/soaks.js";
 import { renderJudges } from "/judges.js";
 import { statusPage } from "/status-page.js";
@@ -93,6 +94,8 @@ let pagebarOpen = false;
 let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
+let checksModel = null, checksErr = false, checksGen = 0;
+const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
@@ -107,6 +110,7 @@ const PAGES = [
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
+  { id: "checks", label: "Checks", needsFeed: false, render: () => renderChecks(checksModel, { err: checksErr, open: checksOpen }), onVisit: () => loadChecks(), afterPaint: () => checksMount() },
   { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges(), afterPaint: () => judgesMount() },
 ];
 let unmountPage = null;
@@ -633,6 +637,21 @@ function statusView() {
   return statusPageOf;
 }
 function statusMount() { return statusView().mount(); }
+async function loadChecks() {
+  const gen = ++checksGen;
+  try {
+    const r = await fetch("/api/checks", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`the server answered ${r.status}`);
+    const m = await r.json();
+    if (gen !== checksGen) return;
+    checksModel = m; checksErr = false;
+  } catch (_) { if (gen !== checksGen) return; checksErr = true; }
+  if (currentPage.id === "checks") paint();
+}
+/** What is open stays open when the page is drawn again. */
+function checksMount() {
+  for (const d of document.querySelectorAll("details[data-check]")) d.addEventListener("toggle", () => { checksOpen[d.open ? "add" : "delete"](d.dataset.check); });
+}
 async function loadSoaks() {
   const gen = ++soaksGen;
   try {
