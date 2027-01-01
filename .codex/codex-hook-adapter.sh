@@ -281,7 +281,6 @@ advisory=""
 failed=""
 run_members=""
 deny_behavior_pattern='"decision"[[:space:]]*:[[:space:]]*\{.*"behavior"[[:space:]]*:[[:space:]]*"deny"'
-# The output holds stdout and stderr. A decision jq can read counts; the pattern is for one it can't.
 permission_denied() {
   local said
   said="$(printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' |
