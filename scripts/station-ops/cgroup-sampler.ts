@@ -568,6 +568,17 @@ function readJournal(unit: string, since: string): string | null {
   return r.status === 0 ? r.stdout : null;
 }
 
+function keptAsNews(env: Env, ts: string, text: string): boolean {
+  if (!existsSync(newsFile(env))) return false;
+  try {
+    appendFileSync(newsFile(env), `${new Date(ts).toTimeString().slice(0, 5)}\tcomputer\t${text}\n`);
+    return true;
+  } catch (e) {
+    console.error(`cgroup-sampler: news not written: ${(e as Error).message}`);
+    return false;
+  }
+}
+
 export function tick(o: Options): Row {
   const p = o.probes ?? defaultProbes();
   const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, 2 * (FLEET_SILENT_MS / INTERVAL_MS) + 2, CRON_HISTORY_ROWS));
@@ -594,9 +605,7 @@ export function tick(o: Options): Row {
   }
   const wakes = lines.length > 0 || fresh.some((a) => a.cause === "overload");
   lines.push(...fresh.map((a) => a.text));
-  if (lines.length && !wakes && existsSync(newsFile(o.env))) {
-    appendFileSync(newsFile(o.env), `${new Date(row.ts).toTimeString().slice(0, 5)}\tcomputer\t${lines.join(" ")}\n`);
-  } else if (lines.length) (o.tellChief ?? sendChief)(lines.join(" "));
+  if (lines.length && (wakes || !keptAsNews(o.env, row.ts, lines.join(" ")))) (o.tellChief ?? sendChief)(lines.join(" "));
   append(samplesFile(o.env), row);
   return row;
 }

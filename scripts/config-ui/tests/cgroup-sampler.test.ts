@@ -306,6 +306,12 @@ linux("14523: copies go to the chief's news file when there is one, an overload 
   b.pass();
   expect(b.told).toEqual([]);
   expect(readFileSync(news, "utf8")).toMatch(/^\d\d:\d\d\tcomputer\t3 copies of shellcheck run at once: "chief" \(thread-c\) runs 3\.\n$/);
+  const shut = busy(5);
+  mkdirSync(join(shut.h.dir, ".himmel", "state", "chief-news.tsv"));
+  linting(shut.f, 3);
+  shut.pass(1, { procs: {} });
+  shut.pass();
+  expect(shut.told.length).toBe(1);
   const full = busy(123.4);
   writeFileSync(join(full.h.dir, ".himmel", "state", "chief-news.tsv"), "");
   full.pass();
