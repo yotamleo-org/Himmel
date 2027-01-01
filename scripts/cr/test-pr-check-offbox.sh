@@ -260,7 +260,8 @@ esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
     program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && PYTHONDONTWRITEBYTECODE=1 "$front/pre-commit") >"$HOME/.machine/said" 2>&1; :'
-    program "$login/useradd" 'name=${!#} machine="$HOME/.machine"
+    program "$login/useradd" '[ ! -e "$HOME/.machine/early-mark" ] || : >"$HOME/.offbox-unclean"
+name=${!#} machine="$HOME/.machine"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" && echo user >>"$machine/order" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
@@ -316,8 +317,8 @@ case " $* " in *" -uid "*" -quit "*)
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
     if [ "$1" = / ] && [ -s "$HOME/.machine/vanishing" ]; then
         if [ -e "$HOME/.offbox-unclean" ]; then echo marked; else echo open; fi >>"$HOME/.machine/whole-looks"
+        [ ! -e "$HOME/.machine/mount-edit" ] || { sed -f "$HOME/.machine/mount-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; }
         if [ "$(wc -l <"$HOME/.machine/whole-looks" | tr -d " ")" -le "$(cat "$HOME/.machine/vanishing")" ]; then
-            [ ! -e "$HOME/.machine/mount-edit" ] || { sed -f "$HOME/.machine/mount-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; }
             [ ! -e "$HOME/.machine/left-half" ] || echo /srv/left
             echo "find: failed to read file names from file system at or below '"'"'/var/lib/ascii-lazy/retired/usr'"'"': No such file or directory" >&2
             exit 1
@@ -2230,18 +2231,19 @@ case_unclean_machine() {
 }
 looked_again() {
     echo "$1" >"$M1/vanishing"
-    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/whole-looks" "$CASE/ends" && : >"$M1/sessions"
+    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/whole-looks" "$CASE/ends" && : >"$M1/sessions" && mounts_of >"$M1/table"
+    [ "$#" = 1 ] || ln -s "$2" "${M1%/*}/.offbox-unclean"
     ask google
 }
-looks_are() { test "$(wc -l <"$M1/whole-looks" | tr -d ' ')" = "$1"; }
+looks_are() { test "$(tr '\n' ' ' <"$M1/whole-looks")" = "$1"; }
 ends_marked() {
     check "vanishing-folder: $1: the run counts" ran_at google
     check "vanishing-folder: $1: the machine is marked" test -e "${M1%/*}/.offbox-unclean"
     check "vanishing-folder: $1: the program there ends with 91" grep -qx 91 "$CASE/ends"
-    check "vanishing-folder: $1: looks over the whole machine: $2" looks_are "$2"
+    check "vanishing-folder: $1: the looks over the whole machine" looks_are "$2"
 }
 case_vanishing_folder() {
-    local times
+    local times looks=""
     real_places
     jobs_are ok
     mv "$CASE/home/.local/bin/ssh" "$CASE/home/.local/bin/ssh.real"
@@ -2250,27 +2252,38 @@ rc=$?
 echo "$rc" >>'"'$CASE'"'/ends
 exit "$rc"'
     for times in 0 1 4; do
+        case "$times" in 0) looks="marked " ;; 1) looks="marked marked " ;; 4) looks="marked marked marked marked marked " ;; esac
         looked_again "$times"
         check "vanishing-folder: $times looks fail: the run counts" ran_at google
         check "vanishing-folder: $times looks fail: the machine is clean" clean_machine "$M1"
         check "vanishing-folder: $times looks fail: no 91" test -s "$CASE/ends" -a -z "$(grep -x 91 "$CASE/ends")"
-        check "vanishing-folder: $times looks fail: one more look is whole" looks_are "$((times + 1))"
-        check "vanishing-folder: $times looks fail: the mark stands until then" test -z "$(sed 1d "$M1/whole-looks" | grep -vx marked)"
+        check "vanishing-folder: $times looks fail: one more look is whole, and the mark stands during each" looks_are "$looks"
     done
     looked_again 99
-    ends_marked "every look fails" 5
+    ends_marked "every look fails" "$looks"
     : >"$M1/left-elsewhere"
     looked_again 1
-    ends_marked "the second look finds a file" 2
+    ends_marked "the second look finds a file" "marked marked "
     rm "$M1/left-elsewhere" && : >"$M1/left-half"
     looked_again 1
-    ends_marked "the look that fails finds a file" 1
+    ends_marked "the look that fails finds a file" "marked "
     rm "$M1/left-half" && : >"$M1/late-mount" && echo '/ \/srv\/late /d' >"$M1/mount-edit"
     looked_again 1
-    ends_marked "a mounted place is gone after the first look" 1
-    mounts_of >"$M1/table" && echo 's/^none \/srv\/late /other \/srv\/late /' >"$M1/mount-edit"
+    ends_marked "a mounted place goes away during a look that fails" "marked "
+    looked_again 0
+    ends_marked "a mounted place goes away during a whole look" "marked "
+    echo 's/^none \/srv\/late /other \/srv\/late /' >"$M1/mount-edit"
     looked_again 1
-    ends_marked "another disk is at the place after the first look" 1
+    ends_marked "another disk is at the place after the first look" "marked "
+    rm "$M1/late-mount" "$M1/mount-edit"
+    looked_again 1 "$CASE/nowhere/mark"
+    check "vanishing-folder: the mark cannot be written: no second look" looks_are "open "
+    check "vanishing-folder: the mark cannot be written: the program there ends with 91" grep -qx 91 "$CASE/ends"
+    : >"$M1/early-mark"
+    looked_again 1
+    check "vanishing-folder: a mark made during the run: the run counts" ran_at google
+    check "vanishing-folder: a mark made during the run stays after a clean look" test -e "${M1%/*}/.offbox-unclean"
+    rm "$M1/early-mark"
 }
 case_mounted_places() {
     local label row left
