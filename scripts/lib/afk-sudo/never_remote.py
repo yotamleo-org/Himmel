@@ -98,7 +98,7 @@ OWE = "scripts/handover/chief-kit/owe.sh"
 JIRA = "scripts/jira/dist/index.js"
 WRITERS = ((APPEND_RESULTS, "bash"), (OWE, "bash"), (JIRA, "node"))
 OWE_TEXT = ("--text", "--reason", "--ruling")
-JIRA_TEXT = ("--desc", "--description")
+JIRA_TEXT = {"create": ("--desc",), "edit": ("--description",)}
 PLAIN_LINE = re.compile(r"""(?:[A-Za-z0-9_./:@%+,= \t-]|\\'|'[^'\0]*'|"(?:[^"$`\\\0]|\\["$`\\]|\$[A-Za-z_]\w*(?!\w|\[|:[A-Za-z&]))*")*""")
 
 
@@ -299,7 +299,7 @@ def _written(writer, args):
     elif writer == JIRA and args[:1] == ["comment"]:
         found = [2] if len(args) > 2 and not args[1].startswith("-") else []
     else:
-        flags = OWE_TEXT if writer == OWE else JIRA_TEXT if args[:1] in (["create"], ["edit"]) else ()
+        flags = OWE_TEXT if writer == OWE else JIRA_TEXT.get(args[0], ()) if writer == JIRA and args else ()
         found = [i for i in range(1, len(args)) if args[i - 1] in flags]
     return {i for i in found if not args[i].startswith("-")}
 

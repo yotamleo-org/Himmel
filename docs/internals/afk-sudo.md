@@ -288,7 +288,7 @@ operator's phone ask instead.
 
 A known writer only writes its text argument down, so the four other rules do not read that text. The writers are
 `append-results.sh` (its bullet, unless it is a `READY-TO-SIGN` one), `owe.sh` (`--text`, `--reason`, `--ruling`) and the
-Jira CLI `scripts/jira/dist/index.js` (the text of `comment`, and `--desc` and `--description` of `create` and `edit`).
+Jira CLI `scripts/jira/dist/index.js` (the text of `comment`, `--desc` of `create` and `--description` of `edit`).
 A request gets this reading only when it is one plain call, `bash <script> …` or `node <script> …` as an argument list or as
 one shell line (`JIRA_PROJECT_KEY=<KEY>` may lead it), and the script resolves to that file inside the checkout the
 root-owned config names in `helper_update.checkout`. A shell line with an operator, a backtick, a `$(` or a `${`
