@@ -127,7 +127,7 @@ The check for open review comments before a merge is set up for Claude Code only
 
 For Codex the installer adds its files to the `.codex` folder of your project
 and nothing outside it. If you already have a `.codex/hooks.json`, your entries
-stay. If that file is not valid JSON, the installer leaves it alone and tells
+stay. If that file is not valid JSON, or `.codex` is a link, the installer leaves it alone and tells
 you. If you install Codex or Node.js later, run the same install again.
 
 ## Persist: commit it before you branch

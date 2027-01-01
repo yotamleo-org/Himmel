@@ -3590,7 +3590,7 @@ else
     fi
     if [ "$LEDGER_OK" -eq 1 ]; then
       _proj="$(canon_path_native "$PWD" 2>/dev/null)" || _proj="$PWD"
-      if [ ! -L "$_proj/.claude" ] && [ -n "$(prov_read_units --path "$_proj/.codex/codex-hook-adapter.sh" --row adopter-scripts)" ]; then
+      if [ ! -L "$_proj/.claude" ] && [ ! -L "$_proj/.claude/logs" ] && [ -n "$(prov_read_units --path "$_proj/.codex/codex-hook-adapter.sh" --row adopter-scripts)" ]; then
         remove_own_file "$_proj/.claude/logs/hook-runs.jsonl"
         remove_if_empty "$_proj/.claude/logs"
       fi
