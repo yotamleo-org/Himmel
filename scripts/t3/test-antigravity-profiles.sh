@@ -970,6 +970,11 @@ expect_eq "worker holds its listed skill and the admitted plugin's" "$(jq -c '[.
 jq '.profiles.worker.skillAllow += ["a1"]' "$T/worker-registry-admit.json" > "$T/worker-registry-twice.json"
 out="$(worker_env env T3_AP_REGISTRY="$T/worker-registry-twice.json" bash "$GEN" --check --profile worker 2>/dev/null)"
 expect_ok "a skill listed twice does not qualify" grep -q '^NOT OK antigravity_worker;.*worker operational skills are missing, duplicated' <<<"$out"
+mkskill "$T/plug/b/skills/gemini-frontend-design"
+jq --slurpfile pins "$T/registry.json" '.profiles.worker += {excludeSkills:["gemini-frontend-design"],pinnedSkills:$pins[0].profiles.design.pinnedSkills}' "$T/worker-registry-admit.json" > "$T/worker-registry-same-name.json"
+out="$(worker_env env T3_AP_REGISTRY="$T/worker-registry-same-name.json" bash "$GEN" --check --profile worker 2>/dev/null)"
+expect_ok "a skill from elsewhere under an admitted plugin's name does not qualify" grep -q '^NOT OK antigravity_worker;.*worker operational skills are missing, duplicated' <<<"$out"
+rm -r "$T/plug/b/skills/gemini-frontend-design"
 if jq '.profiles.worker.skillAllow += ["missing-mandatory"]' "$T/worker-registry.json" > "$T/worker-registry-new.json" &&
     mv "$T/worker-registry-new.json" "$T/worker-registry.json"; then
     out="$(worker_env bash "$GEN" --check --profile worker 2>/dev/null)"; rc=$?

@@ -477,8 +477,8 @@ for p in $SELECTED; do
     if { [ "$p" = worker ] || [ "$p" = chief ]; } && ! jq -e --arg p "$p" --slurpfile reg "$REGISTRY" --rawfile admitted "$WORK/$p.pairs.allowed" '
         [.entries[].include_only[]] as $actual
         | ($reg[0].profiles[$p] | .skillAllow + [.localSkills[]?.include[]]) as $wanted
-        | ($admitted | split("\n") | map(split("\t")[1])) as $via
-        | $wanted - $actual == [] and $actual - $wanted - $via == []
+        | [.entries[] | .path as $path | .include_only[] | select(. as $name | $wanted | index($name) | not) | "\($path)\t\(.)"] as $extra
+        | $wanted - $actual == [] and $extra - ($admitted | split("\n")) == []
           and ($wanted | length <= 22 and length == (unique | length))
           and ($actual | length > 0 and length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
         [ "$MODE" != apply ] || die 2 "worker operational skills are missing, duplicated or exceed the ceiling"

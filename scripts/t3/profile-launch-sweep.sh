@@ -176,8 +176,8 @@ EOF
             [ -f "$f" ] && grep -qF -- "$DENY" "$f" && return 0
         done
         cat "$conv"/.system_generated/logs/transcript*.jsonl 2>/dev/null \
-            | jq -Rr 'fromjson? | select(type == "object" and .status == "ERROR") | .error | strings' \
-            | grep -qF -- "$DENY" && return 0
+            | jq -Rr 'fromjson? | select(type == "object" and .status == "ERROR") | .error | strings | gsub("\n"; " ")' \
+            | grep -q -- "^tool call denied by pre-tool hook: $DENY" && return 0
     done
     return 1
 }

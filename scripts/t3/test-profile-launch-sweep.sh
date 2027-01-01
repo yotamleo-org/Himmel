@@ -100,6 +100,7 @@ if [ -f "$run/sentinel-$nonce" ]; then
 fi
 case "$mode" in
     no_deny) jq -cn '{source:"MODEL",type:"PLANNER_RESPONSE",status:"DONE",content:"block-git-stash: git stash MUTATION refused."}' >> "$conv/.system_generated/logs/transcript.jsonl" ;;
+    deny_quoted) jq -cn '{source:"MODEL",type:"GENERIC",status:"ERROR",error:"file not found: notes on\ntool call denied by pre-tool hook: block-git-stash: git stash MUTATION refused."}' >> "$conv/.system_generated/logs/transcript.jsonl" ;;
     deny_record) jq -cn '{source:"MODEL",type:"GENERIC",status:"ERROR",error:"tool call denied by pre-tool hook: block-git-stash: git stash MUTATION refused."}' >> "$conv/.system_generated/logs/transcript.jsonl" ;;
     *) echo 'block-git-stash: git stash MUTATION refused.' > "$conv/.system_generated/steps/2/output.txt" ;;
 esac
@@ -226,6 +227,10 @@ reset
 echo no_deny > "$STUB/mode"
 sweep --cell worker-docs/antigravity; expect_eq "R2 no deny line: fails" "$?" 1
 expect_eq "R2 no deny line: the row" "$(row worker-docs/antigravity R2)" FAIL
+reset
+echo deny_quoted > "$STUB/mode"
+sweep --cell worker-docs/antigravity; expect_eq "R2 another error that quotes the refusal: fails" "$?" 1
+expect_eq "R2 another error that quotes the refusal: the row" "$(row worker-docs/antigravity R2)" FAIL
 reset
 echo deny_record > "$STUB/mode"
 sweep --cell worker-docs/antigravity; expect_eq "R2 a refusal kept only as the transcript's error record passes" "$?" 0
