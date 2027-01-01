@@ -927,7 +927,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
     const url = new URL(req.url);
-    const stamp = await stampOf([doc, `${doc.replace(/\.md$/, "")}.board.json`, sectionsPathOf(doc)]);
+    const board = `${doc.replace(/\.md$/, "")}.board.json`;
+    const linked = lstatSync(board, { throwIfNoEntry: false })?.isSymbolicLink() ? ":link" : "";
+    const stamp = await stampOf([doc, board, sectionsPathOf(doc)]) + linked;
     const key = `${doc}\0${url.search}`;
     let hit = boardServed.get(key);
     if (!hit || hit.stamp !== stamp || hit.redaction !== redaction()) {

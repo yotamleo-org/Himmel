@@ -1,7 +1,7 @@
 // GET /api/agui/board (the himmel.board/1 JSON from board.mjs --json) and GET /api/agui/brief (a worker doc, read-only).
 // The route serves the board file board.mjs writes beside the chief doc; these rows write that file themselves (the real board.mjs needs gh and Jira).
 import { test, expect, afterEach } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applySection } from "../../handover/chief-kit/board-section.mjs";
@@ -232,6 +232,15 @@ test("board: with no board file the route answers no-board and never runs a buil
   expect(r.status).toBe(503);
   expect(b.error).toBe("no board file for this chief");
   expect(existsSync(marker)).toBe(false);
+});
+
+test("board: a board file that becomes a link is not answered from memory", async () => {
+  const s = boot();
+  const file = join(s.bucket, `${CHIEF}.board.json`), moved = join(s.bucket, "moved.json"), path = `/api/agui/board?console=${CHIEF}`;
+  expect((await get(s.port, path)).status).toBe(200);
+  renameSync(file, moved);
+  symlinkSync(moved, file);
+  expect((await get(s.port, path)).status).toBe(503);
 });
 
 test("board: the queue is served in file order, unsorted, with secrets masked and the file left untouched", async () => {
