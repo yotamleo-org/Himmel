@@ -111,7 +111,7 @@ if grep -qE 'Summary: [0-9]+ FAIL' "$X/doctor-full.out"; then row ok "doctor: th
 else row bad "doctor: the full run did not finish: $(tail -2 "$X/doctor-full.out" | tr '\n' ';')"; fi
 step doctor "$X/doctor-full.out"
 
-(cd "$HOME/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --dry-run </dev/null) > "$X/dry.out" 2>&1
+(cd "$HOME/proj" && bash "$R/scripts/uninstall.sh" --dry-run </dev/null) > "$X/dry.out" 2>&1
 if [ "$(files)" = "$before" ] && [ "$(grep -c '^DRY: would remove .*\.hermes' "$X/dry.out")" = 5 ]; then row ok "uninstall --dry-run: names our five parts and changes nothing"
 else row bad "uninstall --dry-run: $(grep -i hermes "$X/dry.out" | cut -c1-160 | tr '\n' ';')"; fi
 

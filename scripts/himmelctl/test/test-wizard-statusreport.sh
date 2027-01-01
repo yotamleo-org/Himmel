@@ -1157,7 +1157,7 @@ cat > "$manifestQ" <<'JSON'
   "schemaVersion": 2,
   "harness": "claude",
   "items": [
-    { "id": "graphify", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
+    { "id": "codex-cli", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
     { "id": "rtk", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
     { "id": "unrelated-dep", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } }
   ]
@@ -1176,19 +1176,19 @@ const answers = Object.assign({ role: 'adopter', scope: 'project', handover: { m
 console.log(JSON.stringify(statusReport({ manifest, scope: 'project', targetPath: process.cwd(), answers })));
 ")
 }
-outQ1=$(caseQ_run '{"vault":{"mode":"none","path":""},"lanes":["codex"]}')
-for id in graphify rtk; do
+outQ1=$(caseQ_run '{"vault":{"mode":"none","path":""},"lanes":[]}')
+for id in codex-cli rtk; do
   echo "$outQ1" | jq -e --arg id "$id" '.items[] | select(.id==$id) | .severity == "n/a" and (.detail | test("not selected"))' >/dev/null \
-    || fail "case q1: $id not chosen (lanes [codex], no vault) must read n/a 'not selected', never red (got: $outQ1)"
+    || fail "case q1: $id not chosen (no lanes, no vault) must read n/a 'not selected', never red (got: $outQ1)"
 done
 echo "$outQ1" | jq -e '.items[] | select(.id=="unrelated-dep") | .severity == "red"' >/dev/null \
   || fail "case q1: an unrelated absent dep must stay red (got: $outQ1)"
-echo "ok: case q1 — graphify/rtk read n/a (not selected) when the install did not choose them"
+echo "ok: case q1 — codex-cli/rtk read n/a (not selected) when the install did not choose them"
 
 outQ2=$(caseQ_run '{"vault":{"mode":"default-template","path":"/x"},"lanes":["codex"]}')
-echo "$outQ2" | jq -e '.items[] | select(.id=="graphify") | .severity == "red"' >/dev/null \
-  || fail "case q2: vault chosen + graphify absent must stay red (got: $outQ2)"
-echo "ok: case q2 — a chosen vault keeps its absent dependency red"
+echo "$outQ2" | jq -e '.items[] | select(.id=="codex-cli") | .severity == "red"' >/dev/null \
+  || fail "case q2: codex lane chosen + codex-cli absent must stay red (got: $outQ2)"
+echo "ok: case q2 — a chosen lane keeps its absent dependency red"
 
 
 sr="$repo_root/scripts/himmelctl/lib/status-report.js"
