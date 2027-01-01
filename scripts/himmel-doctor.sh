@@ -4219,7 +4219,7 @@ check_c58_mcp_sdk_v1() {
     esac
 }
 
-check_c48_scratch_disk() {
+tell_scratch_disk_usage() {
     local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" mount_bin="${HIMMEL_DOCTOR_TMP_MOUNT:-mount}" mounts dir out pct
     command -v "$mount_bin" >/dev/null 2>&1 || return 0
     mounts="$("$mount_bin")" || return 0
@@ -4239,7 +4239,7 @@ check_c48_scratch_disk() {
 }
 
 check_c48_tmp_usage() {
-    check_c48_scratch_disk
+    tell_scratch_disk_usage
     local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct type over=80 limit="(warn at 80%)"
     command -v "$df_bin" >/dev/null 2>&1 || return 0
     pct="$("$df_bin" -P /tmp 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"
