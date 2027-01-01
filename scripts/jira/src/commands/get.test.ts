@@ -757,7 +757,8 @@ describe('get slices', () => {
 
 describe('get names who wrote the description', () => {
   let logSpy: ReturnType<typeof vi.spyOn>;
-  const issue = (changelog?: unknown, creator: unknown = { displayName: 'Ann' }) => ({
+  const ANN = { displayName: 'Ann' };
+  const issue = (changelog?: unknown, creator: unknown = ANN) => ({
     key: 'ACME-1',
     fields: {
       summary: 'S',

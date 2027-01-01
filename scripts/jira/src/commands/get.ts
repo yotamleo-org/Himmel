@@ -158,7 +158,7 @@ function renderIssue(issue: IssueWithLabels, key: string, mode: CommentMode): st
     );
   }
   const [header, ...body] = formatIssueWithDescription(issue).split('\n');
-  const lines = [header, ...(body.length > 0 ? [writersLine(issue), ...body] : [])];
+  const lines = [[header, ...(body.length > 0 ? [writersLine(issue), ...body] : [])].join('\n')];
   const ll = labelsLine(issue);
   if (ll) lines.push(ll);
   if (issue.fields.priority) lines.push(`Priority: ${issue.fields.priority.name}`);
