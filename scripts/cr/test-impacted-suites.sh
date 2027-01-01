@@ -4049,7 +4049,9 @@ rm() {
     fi
     command rm "$@"
 }
-fl_head_lock_acquire || exit 0
+rc=0
+fl_head_lock_acquire || rc=$?
+if [ "$rc" = 75 ]; then exit 0; elif [ "$rc" != 0 ]; then echo "acquire ended with $rc"; exit "$rc"; fi
 if [ "$what" = lock ]; then
     hold
     [ "$(cat "$fl_lock_dir/head-deadbeef.lock/pid")" = "$$" ] || echo 'lost the lock' >> "$fl_lock_dir/in"
