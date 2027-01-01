@@ -82,5 +82,17 @@ check scripts/eval/cr-ledger/cr_ledger_eval.py false true
 check scripts/eval/judge-accuracy/judge_accuracy.py false true
 check scripts/eval/conflicts/conflicts.py.bak false false
 
+for place in cr handover; do
+  loaded=$(node -e 'const m = require(process.argv[1]); console.log(Object.keys(m).join(), m.inScope("scripts/hooks/a.sh"), m.inScope("docs/a.md"))' "$DIR/../$place/blast-scope.cjs" </dev/null)
+  started=$(printf 'docs/a.md\0scripts/hooks/a.sh\0' | node "$DIR/../$place/blast-scope.cjs"):$(printf 'docs/a.md\0' | node "$DIR/../$place/blast-scope.cjs")
+  if [ "$loaded|$started" = "inScope true false|touched:untouched" ]; then
+    printf 'PASS B2 scripts/%s/blast-scope.cjs answers loaded and started\n' "$place"
+    passed=$((passed + 1))
+  else
+    printf 'FAIL B2 scripts/%s/blast-scope.cjs: %s\n' "$place" "$loaded|$started"
+    failed=$((failed + 1))
+  fi
+done
+
 printf 'B1: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

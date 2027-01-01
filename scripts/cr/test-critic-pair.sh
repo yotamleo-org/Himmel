@@ -723,6 +723,14 @@ row("QP18 the closed reason table", () => {
   assert.equal(P.reasonClass("generic-rc-9"), "invalid");
 });
 
+row("the old place gives the same exports and the same command", () => {
+  const old = path.join(HERE, "critic-pair.cjs");
+  assert.deepEqual(Object.keys(require(old)), Object.keys(P));
+  const run = (f) => { const r = cp.spawnSync(process.execPath, [f, "no-such-command"], { encoding: "utf8" }); return [r.status, r.stdout, r.stderr]; };
+  assert.notEqual(run(CLI)[0], 0);
+  assert.deepEqual(run(old), run(CLI));
+});
+
 row("codex-dispatch-refused is in the INVALID set", () => {
   const src = fs.readFileSync(path.join(HERE, "..", "handover", "critic-pair.cjs"), "utf8");
   const set = src.match(/const INVALID = new Set\(\[[^\]]*\]\)/);
