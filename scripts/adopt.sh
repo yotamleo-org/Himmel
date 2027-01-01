@@ -434,18 +434,17 @@ replace_seeded_critics() {
 }
 
 seed_claude_only_critics() {
-  local dest="$TARGET/scripts/cr/critics.local.json" rows="" codex=0
+  local dest="$TARGET/scripts/cr/critics.local.json" codex=0
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
   ! command -v codex >/dev/null 2>&1 || codex=1
   if [[ -f "$dest" && ! -L "$dest" ]] && { seeded_critics || [[ -n "$(recorded_sha "$dest")" ]]; }; then
-    rows=$(jq -r '.panel | length' "$dest" 2>/dev/null) || rows=""
-    if [[ $codex -eq 1 && -n "$rows" && "$rows" != 0 ]]; then
+    if [[ $codex -eq 1 ]] && jq -e '.panel | length > 0' "$dest" >/dev/null 2>&1; then
       replace_seeded_critics "$dest" codex_again_critics \
         "it was written when this project had no codex CLI, but not in this form by an install on this computer and in this folder. Delete it if Codex should review here." \
         "codex is here now, so it is a required reviewer again"
       return
     fi
-    if [[ $codex -eq 0 && "$rows" = 0 ]]; then
+    if [[ $codex -eq 0 ]] && jq -e '.panel == []' "$dest" >/dev/null 2>&1; then
       replace_seeded_critics "$dest" claude_only_critics \
         "it asks for a Codex review, and there is no codex CLI here. Delete it and run the install again if this project should review with Claude alone." \
         "no codex CLI found any more, so this project reviews with Claude alone"
