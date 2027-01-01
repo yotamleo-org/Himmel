@@ -180,8 +180,6 @@ marketplace/plugins/luna-mcp/.claude-plugin/plugin.json scripts/ci/test-pr-plan.
 scripts/jira/reconcile-config.json scripts/ci/test-pr-plan.sh
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
 scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
-scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
-docs/handover/worker-preface.md scripts/docs/test-dev-graph.sh
 scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.sh
 scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 .claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
