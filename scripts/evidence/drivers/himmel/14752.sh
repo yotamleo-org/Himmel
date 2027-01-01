@@ -107,7 +107,7 @@ HOME="$w/home" USER_SLUG=u HIMMEL_GUARD_REFUSALS_LOG="$d/refusals.jsonl" CHIEF_D
     CHIEF_DUTY_SWEEP_RESUME_NOTES="$d/notes.txt" CHIEF_DUTY_SWEEP_GH="$w/bin/none" CHIEF_DUTY_SWEEP_DELTA="$w/bin/none" \
     CHIEF_DUTY_SWEEP_T3_LIST="$w/bin/t3-list" T3_SEND_BIN="$w/bin/none" TICK_STATE_DIR="$d/state" CANCEL_RUNS_PACE_STATE="$d/pace" \
     bash scripts/handover/chief-kit/chief-duty-sweep.sh --doc "$d/bucket/chief.md" --workers-from "$d/fleet.json" --bucket "$d/bucket" > "$w/out" 2>&1 || rc=$?
-owed=$(grep '^DUTY go-owed 7@' "$w/out" || true)
+owed=$(awk '/^DUTY go-owed 7@/' "$w/out")
 case "$owed" in
     *"/ready-check.sh --contract no 7 $h, then the judge"*) ;;
     *) fail "the duty list does not send the chief to the ready check with the answer of the worker's page (exit $rc)" ;;
