@@ -67,7 +67,7 @@ case "$rc:$out" in
 esac
 
 mkdir -p "$T/tree/scripts"
-cp -R "$ROOT/scripts/hooks" "$ROOT/scripts/lib" "$ROOT/scripts/guardrails" "$T/tree/scripts/"
+cp -R "$ROOT/scripts/hooks" "$ROOT/scripts/lib" "$ROOT/scripts/guardrails" "$ROOT/scripts/harnesses" "$T/tree/scripts/"
 rm "$T/tree/scripts/lib/bash-ast.sh"
 out=$(jq -cn --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"grep -n '"'.env'"' f{1,2}"},cwd:$d}' \
     | env -i HOME="$T/home" PATH="$bin" BASH_AST_SHFMT_INSTALL=planted "$BASH" "$T/tree/scripts/hooks/block-read-secrets.sh" 2>&1 >/dev/null); rc=$?
