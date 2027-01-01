@@ -162,6 +162,7 @@ scripts/handover/platform-dropped.re scripts/himmel/test-runtime-release-pack.sh
 VERSION scripts/himmel/test-runtime-release-pack.sh
 marketplace/plugins/himmel-ops/hooks/peer-marker.mjs scripts/himmel/test-runtime-release-pack.sh
 marketplace/plugins/himmel-bus/lib/zz-new.ts scripts/himmel/test-runtime-release-pack.sh
+marketplace/plugins/himmel-bus/lib scripts/himmel/test-runtime-release-pack.sh
 scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
 scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
