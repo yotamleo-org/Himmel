@@ -1169,15 +1169,19 @@ function runChainMember(member, ctx, st) {
   const result = spawnMember(ctx.bash, member, ctx.input, bound, ctx.childEnv);
   const elapsed = Date.now() - memberStart;
   recordHookFault(ctx.hookInput, member, result);
+  const stdout = result.stdout || '';
+  const stderr = result.stderr || '';
+  const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed, ...fields };
+  if (isDeny(parseAnswer(stdout))) {
+    st.runs.push(run);
+    return collectMemberOutput(result, basename, stdout, stderr, st, run);
+  }
   if (result.error && !isRecoverableEpipe(result)) {
     const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun, fields }, ctx, st);
     return handled === NEXT_MEMBER ? undefined : handled;
   }
   st.memberTimings.push({ basename, elapsedMs: elapsed, startedAt: memberStart });
   st.paceSamples.push(elapsed);
-  const stdout = result.stdout || '';
-  const stderr = result.stderr || '';
-  const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed, ...fields };
   st.runs.push(run);
   if (mustRun) {
     const crashed = denyCrashedMustRun(result, basename, stderr);

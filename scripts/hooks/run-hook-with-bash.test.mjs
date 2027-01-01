@@ -280,6 +280,7 @@ const MEMBERS = {
   'deny-legacy.sh': `printf '{"decision":"block","reason":"legacy block"}'`,
   'deny-json-bom.sh': `printf '\\xef\\xbb\\xbf{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"behind a mark"}}'`,
   'deny-json-rc1.sh': `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"with code 1"}}'; exit 1`,
+  'deny-json-late.sh': `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"said in time"}}'; sleep 30`,
   'echo-nothing.sh': 'exit 0',
   'flood.sh': `head -c 17000000 /dev/zero | tr '\\0' 'x'`,
   'adv1.sh': `printf 'ADV-ONE\\n'`,
@@ -1152,10 +1153,30 @@ for (const [name, reason, what] of [
   });
 }
 
+test('a JSON refusal counts when its check then runs out of time', () => {
+  withChain((dir) => {
+    const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_DIR: join(dir, 'claude'), RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '2000' };
+    const args = [LAUNCHER, '--chain', join(dir, 'deny-json-late.sh'), join(dir, 'allow.sh')];
+    const result = spawnSync(process.execPath, args, { encoding: 'utf8', input: PAYLOAD, env });
+    assert.equal(result.status, 2);
+    assert.equal(ran(dir, 'allow.sh'), false, 'the refusal must end the chain');
+    assert.equal(result.stderr, 'said in time\n');
+  });
+});
+
+test('a must-run check that refuses in JSON and ends with exit code 1 keeps its reason', () => {
+  withChain((dir) => {
+    writeFileSync(join(dir, 'block-read-secrets.sh'), `#!/usr/bin/env bash\n${MEMBERS['deny-json-rc1.sh']}\n`);
+    const result = runChain(dir, ['block-read-secrets.sh', 'allow.sh']);
+    assert.equal(result.status, 2);
+    assert.equal(result.stderr, 'with code 1\n');
+  });
+});
+
 function launchWithClosedOutput(dir, launcher, args) {
   return new Promise((resolve, reject) => {
     const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_DIR: join(dir, 'claude') };
-    const child = spawn('sh', [launcher, ...args], { env });
+    const child = spawn('sh', ['-c', 'sleep 0.3; exec sh "$0" "$@"', launcher, ...args], { env });
     child.on('error', reject);
     child.stdin.on('error', () => {});
     child.stdout.destroy();
