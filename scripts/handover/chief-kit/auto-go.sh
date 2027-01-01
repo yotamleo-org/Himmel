@@ -685,7 +685,7 @@ NO_SESSION=""
 if [ "$GD_HITS" -ne 1 ]; then
     NO_SESSION=" no-session: $GD_HITS live session(s) match the worker (candidates ${GD_CANDS#,})"; GD_SESSION=""
 fi
-add_check 9 pass "judge-pending re-read after the GO write: none open; GO written$NO_SESSION"
+add_check 9 pass "judge-pending re-read after the GO write: none open$NO_SESSION"
 write_audit go || echo "auto-go: warning - the GO is written but the audit row could not be written to $AUDIT" >&2
 printf 'GO-WRITTEN %s %s qid=%s%s\n' "$PR" "$SHA" "${A_QID:-none}" "$NO_SESSION"
 gd_sendmessage_line "${GD_SESSION:-$(basename "$WORKER_DOC" .md)}" "$MSG"
