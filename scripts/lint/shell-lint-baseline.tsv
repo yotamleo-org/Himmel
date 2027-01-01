@@ -373,7 +373,7 @@ scripts/hooks/auto-arm-on-cap.sh	errexit	1
 scripts/hooks/auto-arm-on-subagent-cap.sh	errexit	1
 scripts/hooks/block-antigravity-read-fence.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/block-antigravity-read-fence.sh:23. Otherwise python3 is asked when it is there, at scripts/hooks/block-antigravity-read-fence.sh:27; without an answer the function fails and its caller decides.
 scripts/hooks/block-backend-tier.sh	errexit	1
-scripts/hooks/block-bank-lift-writes.sh	gnu-flag	2	Both lines are text: a refusal that names sed -i, and a comparison of a command word with the names of standard input. Neither runs sed nor opens procfs.
+scripts/hooks/block-bank-lift-writes.sh	gnu-flag	2	What the lint sees on both lines is only a name: sed -i in the text of a refusal, and a procfs name of standard input that a command word is compared with. Neither line runs sed or needs procfs.
 scripts/hooks/block-bare-qmd-query.sh	bash32	1
 scripts/hooks/block-bare-qmd-query.sh	errexit	1
 scripts/hooks/block-bare-qmd-query.sh	gnu-flag	1	The line looks for the names of standard input in a command it judges. It opens nothing in procfs.
@@ -390,7 +390,7 @@ scripts/hooks/block-git-stash.sh	errexit	1
 scripts/hooks/block-himmel-config-writes.sh	bash32	1	pre-existing lint finding on main baselined after main merge regeneration
 scripts/hooks/block-pr-check-args.sh	errexit	1
 scripts/hooks/block-read-secrets.sh	errexit	1	the hook is run, never sourced; its set line is old and was hidden by a here-string in a comment
-scripts/hooks/block-read-secrets.sh	gnu-flag	2	Both lines look for the name of a process environment file in a command and refuse it. They open nothing in procfs.
+scripts/hooks/block-read-secrets.sh	gnu-flag	2	Both lines match the name of a process environment file in text and return the answer; the callers decide what happens. They open nothing in procfs.
 scripts/hooks/block-rogue-claude-schedule.sh	errexit	1
 scripts/hooks/block-terminal-write-fence.sh	errexit	1
 scripts/hooks/block-worker-write-fence.sh	errexit	1
