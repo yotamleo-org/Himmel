@@ -275,6 +275,10 @@ _ghr_summary() {
     printf '%s' "${out:0:120}"
 }
 
+_ghr_tmp() {
+    if [ -n "$1" ]; then mktemp "$1/gh-read.XXXXXX"; else mktemp -t gh-read.XXXXXX; fi
+}
+
 gh_read() {
     if ! _ghr_is_read "$@"; then
         gh "$@"
@@ -299,10 +303,9 @@ gh_read() {
         # shellcheck source=scripts/lib/himmel-tmp.sh
         work="$(. "$_GHR_HERE/himmel-tmp.sh" && root="$(himmel_tmp_root)" && umask 077 && mkdir -p "$root" && probe="$(mktemp "$root/gh-read.XXXXXX")" && { second="$(mktemp "$root/gh-read.XXXXXX")"; rc=$?; rm -f "$probe" ${second:+"$second"}; [ "$rc" -eq 0 ]; } && printf '%s\n' "$root")" || work=""
     fi
-    [ -n "$work" ] || work="${TMPDIR:-/tmp}"
     if [ -z "$_GHR_TOK" ]; then
         _ghr_warn "$_GHR_WHY"
-        errf=$(mktemp "$work/gh-read.XXXXXX") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+        errf=$(_ghr_tmp "$work") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
         _ghr_used main "$@"
         _ghr_run "$@" 2>"$errf"
         rc=$?
@@ -311,8 +314,8 @@ gh_read() {
         rm -f "$errf"
         return "$rc"
     fi
-    errf=$(mktemp "$work/gh-read.XXXXXX") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
-    outf=$(mktemp "$work/gh-read.XXXXXX") || { rm -f "$errf"; _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+    errf=$(_ghr_tmp "$work") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+    outf=$(_ghr_tmp "$work") || { rm -f "$errf"; _ghr_used main "$@"; _ghr_run "$@"; return $?; }
     local parked name stok rlseen="" last="" why="" skipped="" pass order later="" own="" class spent="" blind=""
     [ -z "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] || _ghr_load
     parked=$(_ghr_plan "$@")
