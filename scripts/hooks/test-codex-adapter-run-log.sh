@@ -171,7 +171,7 @@ if command -v node >/dev/null 2>&1; then
     const r = rollupChain({ run: { state: "ok", rows } });
     console.log(r.audit.accepted + " " + r.audit.unverified + " " + r.members["deny.sh"].denials);
   ' 2>&1)"
-  is "$got" "6 0 3" "chain-incidents accepts every Codex row unchanged and counts the denials"
+  is "$got" "7 0 4" "chain-incidents accepts every Codex row unchanged and counts the denials"
 else
   echo "  skip chain-incidents read (no node)"
 fi
