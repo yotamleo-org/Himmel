@@ -340,7 +340,9 @@ else is open on the same ticket. An item that is marked for you but is not ready
 ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
 title, its step or its date changes or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
 holds what is the chief's to act on, such as failing checks or an open pull request that no ticket, thread or bot
-has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
+has, and the items that are not ready yet, each group with the reason. None of it is counted. Where a rented service
+for test machines is set up, it also says what is left of its plan, how long that lasts at the average pace since the
+plan renewed, and when it renews. When the ledger cannot
 be read the page says so and keeps the last good cards.
 
 Without tickets and without a state database, **Now** is the start view. It shows your projects, your last changes with
