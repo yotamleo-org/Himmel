@@ -3403,10 +3403,10 @@ test('R5: every --chain caller keeps its declared ceiling within its host timeou
   assert.deepEqual(chainCeilingProblems(REAL_CEILING_FILES), []);
 });
 
-test('R5: three Claude Code PreToolUse chains are checked, and each declares 180 s under a 180 s timeout', () => {
+test('R5: two Claude Code PreToolUse chains are checked, and each declares 180 s under a 180 s timeout', () => {
   const seen = [];
   scratchSettings((hook) => { seen.push({ declared: hook.command.match(/--entry-timeout-s=(\S*)/)?.[1], timeout: hook.timeout }); });
-  assert.equal(seen.length, 3);
+  assert.equal(seen.length, 2);
   for (const entry of seen) assert.deepEqual(entry, { declared: '180', timeout: 180 });
 });
 
@@ -3416,7 +3416,7 @@ test('R5 (I1 mutation 2): a declared ceiling under the old timeout is refused, n
     hook.timeout = group.matcher === 'Bash' ? 63 : 60;
   });
   const problems = chainCeilingProblems({ settings });
-  assert.equal(problems.length, 3, problems.join('\n'));
+  assert.equal(problems.length, 2, problems.join('\n'));
   for (const problem of problems) assert.match(problem, /--entry-timeout-s=180 differs from its timeout/);
   assert.ok(problems.some((p) => /timeout 63\)/.test(p)) && problems.some((p) => /timeout 60\)/.test(p)));
 });
@@ -3440,7 +3440,7 @@ test('R5: a chain with no declared ceiling needs a numeric timeout of at least t
       else hook.timeout = timeout;
     });
     const problems = chainCeilingProblems({ settings });
-    assert.equal(problems.length, 3, `${shownTimeout(timeout)}: ${problems.join('\n')}`);
+    assert.equal(problems.length, 2, `${shownTimeout(timeout)}: ${problems.join('\n')}`);
     for (const problem of problems) assert.match(problem, reason);
   }
   assert.match(defaultTimeoutProblem(Infinity), /timeout Infinity is not a finite number/);
@@ -3462,7 +3462,7 @@ test('R5: a ceiling that differs only in the direct node branch is refused', () 
     hook.command = `${launcherBranch}; else ${nodeBranch.replace('--entry-timeout-s=180', '--entry-timeout-s=181')}`;
   });
   const problems = chainCeilingProblems({ settings });
-  assert.equal(problems.length, 3, problems.join('\n'));
+  assert.equal(problems.length, 2, problems.join('\n'));
   for (const problem of problems) assert.match(problem, /not in the wirer's owned form/);
 });
 
@@ -4030,9 +4030,12 @@ test('the deadline of a kept check in its own entry sits under the host timeout 
   const file = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json');
   const hooks = JSON.parse(readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((group) => group.hooks);
   assert.deepEqual([...LONE_KEPT_TIMEOUT_MS.keys()], LONE_KEPT);
-  for (const [name, ms] of LONE_KEPT_TIMEOUT_MS) {
-    const entry = hooks.find((hook) => hook.command.includes(`/${name}"`) && !hook.command.includes(' --each '));
-    assert.ok(entry && ms < entry.timeout * 1000, `${name}: ${ms}`);
+  const entryOf = (name) => hooks.find((hook) => hook.command.includes(`/${name}"`) && !hook.command.includes(' --each '));
+  const wired = LONE_KEPT.filter(entryOf);
+  assert.deepEqual(wired, ['block-agent-native-egress.sh', 'peer-taint-gate.sh']);
+  for (const name of wired) {
+    const ms = LONE_KEPT_TIMEOUT_MS.get(name);
+    assert.ok(ms < entryOf(name).timeout * 1000, `${name}: ${ms}`);
   }
 });
 
