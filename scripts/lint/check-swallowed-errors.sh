@@ -36,7 +36,7 @@ Reported when the lines after it take the empty answer for "nothing there":
 Harmless, and never reported:
   read -d '' with "|| true"     it always ends with a failure, at the end of its input;
                                 not with "< file", which may be missing
-  x=$(...) || rc=$?             when one of the next lines reads that code
+  x=$(...) || rc=$?             when one of the next lines reads that code; also || bad=1
   x=$(...) || die "..."         also deny, refuse, usage and fail
   x=$(...) || x=unknown         also '?', UNREAD and FAILED
   x=$(...), an empty x refused  the first line that reads x is [ -n "$x" ] || return 1,
@@ -87,7 +87,9 @@ export P_RETURN="(^|[;{)][ \\t]*)$OK_VALUE([ \\t]*\\}.*)?\$"
 export P_CATCH='(^|[^.A-Za-z0-9_$])catch[ \t]*(\([^)]*\))?[ \t]*\{[ \t]*'
 export P_CATCH_VALUE="${P_CATCH}${OK_VALUE}[ \\t]*\\}"
 export P_CATCH_EMPTY="${P_CATCH}\\}"
-export P_CATCH_SET="(^|[;{)][ \\t]*)[A-Za-z_\$][A-Za-z0-9_.\$]*[ \\t]*=[ \\t]*(undefined|null|0|''|\"\"|\\[\\]|\\{\\}|new (Map|Set)\\(\\))[ \\t]*;?([ \\t]*\\}.*)?\$"
+SET_VALUE="[A-Za-z_\$][A-Za-z0-9_.\$]*[ \\t]*=[ \\t]*(undefined|null|0|''|\"\"|\\[\\]|\\{\\}|new (Map|Set)\\(\\))[ \\t]*;?"
+export P_CATCH_SETS="${P_CATCH}${SET_VALUE}[ \\t]*\\}"
+export P_CATCH_SET="(^|[;{)][ \\t]*)${SET_VALUE}([ \\t]*\\}.*)?\$"
 export P_PROMISE="\\.catch\\([ \\t]*(\\([^)]*\\)|[A-Za-z_\$][A-Za-z0-9_\$]*)[ \\t]*=>[ \\t]*(0|''|\"\"|\\[\\]|\\(\\{\\}\\)|true|process\\.exit\\(0\\))[ \\t]*\\)"
 
 export P_MARK='(#|//|/\*).*swallow-ok[:][ \t]*([^ \t<"]|$)'
@@ -98,7 +100,7 @@ scan() {
         pd = ENVIRON["P_DEVNULL"]; pt = ENVIRON["P_TRUE"]; pz = ENVIRON["P_ZERO"]; prev_ok = 0
         ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pa = ENVIRON["P_ASSIGN"]; pw = ENVIRON["P_WORD"]; px = ENVIRON["P_COMMAND"]; pe = ENVIRON["P_REDIRECT"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
         pl = ENVIRON["P_LEAVE"]; po = ENVIRON["P_OR_LEAVE"]; pn = ENVIRON["P_AND_LEAVE"]; pd_named = ENVIRON["P_NAMED"]; pk_rc = ENVIRON["P_KEPT"]; pu = ENVIRON["P_UNKNOWN"]; pf = ENVIRON["P_TO_END"]
-        pce = ENVIRON["P_CATCH_EMPTY"]; pcs = ENVIRON["P_CATCH_SET"]; plit = ENVIRON["P_LITERAL"]; pflag = ENVIRON["P_FLAG"]; pcut = ENVIRON["P_CUT"]; pfeed = ENVIRON["P_FEED"]; ptwo = ENVIRON["P_TWO"]
+        pce = ENVIRON["P_CATCH_EMPTY"]; pcs = ENVIRON["P_CATCH_SET"]; pcl = ENVIRON["P_CATCH_SETS"]; plit = ENVIRON["P_LITERAL"]; pflag = ENVIRON["P_FLAG"]; pcut = ENVIRON["P_CUT"]; pfeed = ENVIRON["P_FEED"]; ptwo = ENVIRON["P_TWO"]
         js = (F ~ /\.(mjs|js|ts|tsx)$/); pk = ENVIRON["P_MARK"]
     }
     function idle(line, text) { if (line) printf "%s\tidle-mark\t%d\t%s\n", F, line, text }
@@ -144,7 +146,7 @@ scan() {
         v = substr(v, RSTART, RLENGTH - 1)
         if (match(p, pflag)) {
             w = substr(p, RSTART, RLENGTH); sub(/=.*$/, "", w); sub(/^.*[|{ \t]/, "", w)
-            if (w != v) return 1
+            if (w != v) { rest = line; sub("^.*[|{ \t]" w "=", "", rest); return looked_at(w, rest) }
         }
         if (gsub("(^|[^A-Za-z0-9_$])" v "=", "&", line) > 2) return 0
         rest = line; sub("^.*[^A-Za-z0-9_$]" v "=", "", rest); if (rest == line) sub("^" v "=", "", rest)
@@ -213,7 +215,7 @@ scan() {
                 gsub(/(=>|function[^{]*\))[ \t]*\{[^{}]*\}/, "f", t)
                 if (inner && depth - 1 <= inner && sub(/^\}/, "", t)) { depth--; inner = 0 }
                 code = t
-                if (s ~ pv || s ~ pp || s ~ pce) found = 1
+                if (s ~ pv || s ~ pp || s ~ pce || s ~ pcl) found = 1
                 else if (depth > 0 && !inner && (code ~ pr || code ~ pcs)) { if (silent) { used = 1; if (BEFORE) printf "%s\tcatch-value\t%d\t%s\n", F, at, plain } else found = 1 }
                 if (found && !quiet) printf "%s\tcatch-value\t%d\t%s\n", F, at, plain
                 if (depth > 0 && !inner && code ~ /(=>|function[^{]*\))[ \t]*\{$/) inner = depth
@@ -258,6 +260,7 @@ import sys
 LEAVES_FINE = r'(?:return(?:\s+0)?|exit(?:\s+0)?|continue|break|true|:)\s*(?:;|\}|$|#)'
 LOUD = r'unknown|cannot|unavailable|unreadable|WARN|warn|error|ERROR|\bdie\b|\bfail|refuse|held|HOLD|return [1-9]|exit [1-9]'
 SAYS_FINE = r'(?:\{\s*)?(?:echo(?! *"?un)[^;]*;\s*)?' + LEAVES_FINE
+REFUSES = r'(?:(?:return|exit)\s+[1-9]|(?:die|deny|fail|refuse)(?!\w))'
 CLEANS_UP = r'unlink|release|[cC]lose|kill|rmSync|\brm\(|dispose|abort|cancel|stop\(|chmod|utimes|destroy|removeEventListener|unref|write\(|JSON\.parse\((?:line|l|row|s|raw)\)|statSync|mkdir'
 READS = r'readFile|readdir|fetch|query|\.all\(|\.get\(|exec|spawn|parse|await|read[A-Z(]'
 
@@ -278,11 +281,18 @@ def read_cannot_matter(lines, at):
             or re.search(r'\$\(\s*(?:git (?:-C \S+ )?config\b|command -v |dirname |basename |cat 2>)', line))
 
 
+def code_is_read(lines, at):
+    kept = re.search(r'\)"?\s*(?:&& \w+=0 )?\|\|\s*(\w+)=\$\?(.*)', lines[at])
+    after = [kept[2]] + [l for l in lines[at + 1:at + 13] if not re.match(r'\s*#', l)] if kept else []
+    return any(re.search(r'\$\{?' + kept[1] + r'(?!\w)', l) for l in after)
+
+
 def looked_at_here(lines, at):
     line = lines[at]
     return (re.search(r'^\s*(?:if\s+)?\[\s+-[nz]\s+"?\$\{?(\w+)\}?"?\s+\].*\b\1="?\$\(', line)
             or re.search(r'!=\s+"?\$[^|]*\]\s*\|\|\s*(?:break|return 0|continue)', line)
-            or re.search(r'\)"?\s*(?:&& \w+=0 )?\|\|\s*(?:\w+=\$\?|held|die|fail|refuse|unknown\b|\{[^}]*(?:' + LOUD + '))', line)
+            or re.search(r'\)"?\s*(?:&& \w+=0 )?\|\|\s*(?:(?:held|die|deny|fail|refuse|usage|unknown)(?!\w)|\{[^}]*(?:' + LOUD + '))', line)
+            or code_is_read(lines, at)
             or re.search(r'\)"?\s*\|\|\s*\{\s*$', line) and re.search(LOUD, near(lines, at, 1))
             or re.match(r'\s*(?:case|if) .*"?\$\?', near(lines, at, 1))
             or re.search(r'\)"?\s*&&\s*$', line))
@@ -342,6 +352,8 @@ def first_use(lines, at, name, value, rest):
             continue
         if re.search(r'(?:-z\s+' + value + r'\s*\]\]?\s*&&|-n\s+' + value + r'\s*\]\]?\s*\|\|)\s*' + SAYS_FINE, line):
             return True
+        if re.search(r'(?:-n\s+' + value + r'\s*\]\]?\s*&&|-z\s+' + value + r'\s*\]\]?\s*\|\|)\s*(?:\{.*)?' + REFUSES, line):
+            return True
         if re.search(value + r'\s+-(?:gt|ge|eq|ne)\s+[01]\b', line):
             return not re.search(r'\|\|.*(?:' + LOUD + ')', line)
         if re.match(r'\s*case\s+' + value + r'\s+in', line):
@@ -370,7 +382,8 @@ def shell(lines, at, kind):
         return True
     if re.search(r'&&\s*\w+="?\$\(.*\)"?\s*;\s*then', line):
         return False
-    found = re.search(r'(?:^|[\s;&|({!])([A-Za-z_]\w*)\+?="?[^\s]*?\$\(', line)
+    found = (re.search(r'(?:^|[\s;&|({!])([A-Za-z_]\w*)\+?="?[^\s]*?\$\(', line)
+             or re.search(r'(?:^|[\s;&|({!])read\s(?:[^|;&<]*?\s)?([A-Za-z_]\w*)\s*(?:[0-9]*[<>][^|;&]*)?\|\|', line))
     if not found:
         return False
     name, rest = found[1], line[found.end():]

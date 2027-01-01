@@ -72,33 +72,39 @@ form() {
     put scripts/hooks/g.sh '#!/usr/bin/env bash' "$@"; run --all
     if [ "$RC" -eq "$want" ] && { [ "$want" -eq 0 ] || has "scripts/hooks/g.sh:2: "; }; then pass "$label"; else fail "$label -> rc=$RC: $OUT"; fi
 }
+near() {
+    form 1 "$@"; run
+    if [ "$RC" -eq 1 ] && has "scripts/hooks/g.sh:2: "; then pass "$1, as GitHub runs it"; else fail "$1, as GitHub runs it -> rc=$RC: $OUT"; fi
+}
 form 0 "read -d '' of a heredoc ends with a failure by itself" "IFS= read -r -d '' x <<'EOF' || true" 'text' 'EOF'
 form 0 "read -d '' of the input ends with a failure by itself" "IFS= read -r -d '' x 2>/dev/null || :"
 form 0 "a note at read -d '' of the input may stay" "IFS= read -r -d '' x || true  # swallow-ok: it ends with a failure by itself"
-form 1 "read -d '' of a file that may be missing is refused" "IFS= read -r -d '' x < f || true"
-form 1 "a read of one line is refused" 'IFS= read -r x || true'
-form 1 "a command beside read -d '' is refused" "y=\"\$(cat f)\" || true; read -r -d '' x || true"
+near "read -d '' of a file that may be missing is refused" "IFS= read -r -d '' x < f || true" '[ -n "$x" ] || return 0'
+near "a read of one line is refused" 'IFS= read -r x || true' '[ -n "$x" ] || return 0'
+near "a command beside read -d '' is refused" "y=\"\$(cat f)\" || true; read -r -d '' x || true" '[ -n "$y" ] || return 0'
 form 0 "a code that is kept and read" "$GET || rc=\$?" '[ "$rc" = 0 ] || return 1'
 form 0 "a code that is kept and read on the line" "$GET || cat_rc=\$?; [ \"\$cat_rc\" = 0 ] || return 1"
-form 1 "a code that nobody reads is refused" "$GET || rc=\$?" 'echo "$x"'
-form 1 "a code that only a comment names is refused" "$GET || rc=\$?" '# $rc is not read' 'echo "$x"'
+near "a code that nobody reads is refused" "$GET || rc=\$?" '[ -n "$x" ] || return 0'
+near "a code that only a comment names is refused" "$GET || rc=\$?" '# $rc is not read' '[ -n "$x" ] || return 0'
 form 0 "a named refusal" "$GET || die \"cannot read f\""
 form 0 "a named refusal in braces" "$GET || { refuse \"cannot read f\"; }"
-form 1 "a note instead of a refusal is refused" "$GET || note \"cannot read f\""
-form 1 "a command whose name only begins like a refusal is refused" "$GET || die_later"
+near "a note instead of a refusal is refused" "$GET || note \"cannot read f\"" '[ -n "$x" ] || return 0'
+near "a flag that nobody reads is refused" "$GET || bad=1" '[ -n "$x" ] || return 0'
+form 0 "a flag that is read" "$GET || bad=1" '[ "$bad" = 0 ] || return 1'
+near "a command whose name only begins like a refusal is refused" "$GET || die_later" '[ -n "$x" ] || return 0'
 form 0 "a value that says unknown" "$GET || x='?'"
-form 1 "a value that looks like an answer is refused" "$GET || x=none"
+near "a value that looks like an answer is refused" "$GET || x=none" '[ -n "$x" ] || return 0'
 form 0 "an empty value that is refused" "$GET || x=''" '[ -n "$x" ] || return 1'
 form 0 "an empty value that is refused after a comment" "$GET" '# the file is ours' '[ -z "$x" ] && { echo "no f" >&2; exit 1; }'
 form 0 "an empty value that an if refuses" "$GET || x=''" 'if [ -z "$x" ]; then' '    return 1' 'fi'
-form 1 "a failed read that looks clean is refused" 'x="$(git status --porcelain 2>/dev/null)" || x=""' '[ -n "$x" ] && return 1'
-form 1 "a failed read that looks clean to an if is refused" 'x="$(git status --porcelain 2>/dev/null)" || x=""' 'if [ -n "$x" ]; then' '    return 1' 'fi'
-form 1 "an empty value that passes is refused" "$GET || x=''" '[ -z "$x" ] || return 1'
-form 1 "an empty value that leaves with success is refused" "$GET || x=''" '[ -n "$x" ] || return 0'
-form 1 "an empty value that is used before the test is refused" "$GET || x=''" 'echo "$x"' '[ -n "$x" ] || return 1'
+near "a failed read that looks clean is refused" 'x="$(git status --porcelain 2>/dev/null)" || x=""' '[ -n "$x" ] && return 1'
+near "a failed read that looks clean to an if is refused" 'x="$(git status --porcelain 2>/dev/null)" || x=""' 'if [ -n "$x" ]; then' '    return 1' 'fi'
+near "an empty value that passes is refused" "$GET || x=''" '[ -z "$x" ] || return 1'
+near "an empty value that leaves with success is refused" "$GET || x=''" '[ -n "$x" ] || return 0'
+near "an empty value that is used before the test is refused" "$GET || x=''" 'drop <<<"$x"' '[ -n "$x" ] || return 1'
 form 1 "a value that is set again before the test is refused" "$GET || x=''" 'x=1' '[ -n "$x" ] || return 1'
 form 1 "a test that another test can skip is refused" "$GET || x=''" '[ -z "$y" ] || [ -n "$x" ] || return 1'
-form 1 "a test of another value is refused" "$GET || x=''" '[ -n "$xy" ] || return 1' 'echo "$x"'
+near "a test of another value is refused" "$GET || x=''" '[ -n "$xy" ] || return 1' '[ -n "$x" ] || return 0'
 
 newroot ignored
 put scripts/hooks/c.sh '#!/usr/bin/env bash' "# $L_ZERO"
@@ -179,6 +185,8 @@ ts_fine 1 "TypeScript: a file that could not be read hides nothing" 2 'let raw =
 ts_fine 1 "TypeScript: a list that could not be read is empty" 4 'try {' '  return JSON.parse(readFileSync(list, "utf8"));' '} catch {' '  return [];' '}'
 ts_fine 0 "TypeScript: a clean-up that fails" 1 'try { unlinkSync(tmp); } catch { }' 'done();'
 ts_fine 0 "TypeScript: a failed read that is told" 1 'let raw;' 'try { raw = readFileSync(f, "utf8"); }' 'catch { raw = undefined; }' 'if (raw === undefined) return { state: "unread" };'
+ts_fine 1 "TypeScript: a failed read that nobody tells" 3 'let raw;' 'try { raw = readFileSync(f, "utf8"); }' 'catch { raw = undefined; }' 'serve(raw);'
+ts_fine 1 "TypeScript: a catch on one line that sets an empty text" 2 'let raw;' 'try { raw = readFileSync(f, "utf8"); } catch { raw = ""; }' 'serve(raw);'
 
 newrepo notes || exit 1
 put scripts/x/a.sh '#!/usr/bin/env bash' "$READ # swallow-ok: no f, no x" '[ -n "$x" ] || return 0' '# swallow-ok: no g, no y' 'y="$(jq -r .y g 2>/dev/null)" || y=""' '[ -n "$y" ] || return 0'
@@ -186,7 +194,7 @@ put scripts/x/a.mjs 'try { a = read(); } catch { // swallow-ok: no list yet' '  
 { commit base && g tag base; } || exit 1
 put scripts/x/a.sh '#!/usr/bin/env bash' "$READ" '[ -n "$x" ] || return 0' 'y="$(jq -r .y g 2>/dev/null)" || y=""' '[ -n "$y" ] || return 0'
 put scripts/x/a.mjs 'try { a = read(); } catch {' '  return [];' '}'
-run --all
+run
 if [ "$RC" -eq 0 ]; then pass "a note may go from an old line"; else fail "old notes -> rc=$RC: $OUT"; fi
 put scripts/x/a.sh '#!/usr/bin/env bash' 'x="$(jq -r .z f 2>/dev/null)" || x=""' '[ -n "$x" ] || return 0'
 run

@@ -103,7 +103,6 @@ scripts/lib/test-workflow-guards.sh	run	5
 scripts/lib/test-worktree-ceiling.sh	run	3
 scripts/lib/test-worktree-creators-seed.sh	run	1
 scripts/lint/test-check-state-db-writes.sh	long	173	over 5 seconds
-scripts/lint/test-check-swallowed-errors.sh	run	3
 scripts/lint/test-check-test-honesty.sh	long	46	over 5 seconds
 scripts/lint/test-shell-lint.sh	long	58	over 5 seconds
 scripts/luna/test-clip-relevance-cadence.sh	long	7	over 5 seconds
