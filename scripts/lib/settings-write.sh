@@ -76,9 +76,9 @@ _settings_lock() {
   until (set -C; printf '%s\n' "$$" > "$lock") 2>/dev/null; do
     tries=$((tries + 1))
     if [ "$tries" -ge 50 ]; then
-      holder=""
-      if [ -r "$lock" ]; then read -r holder < "$lock" || true; fi
-      echo "settings-write: $lock is held${holder:+ by process $holder} or cannot be created; $1 is unchanged. If no such process runs, remove that file and run this step again." >&2
+      holder=unknown
+      if [ -r "$lock" ]; then read -r holder < "$lock" || holder="${holder:-unknown}"; fi
+      echo "settings-write: $lock is held by process $holder or cannot be created; $1 is unchanged. If no such process runs, remove that file and run this step again." >&2
       return 1
     fi
     sleep 0.1
