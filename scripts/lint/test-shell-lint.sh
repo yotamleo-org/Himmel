@@ -1760,9 +1760,6 @@ if [ -n "$PIN_BIN" ] || [ "$HAVE_SHELLCHECK" -eq 1 ]; then
 fi
 
 for _pc in scripts/codex/bump-codex-sessionend-timeout.sh \
-    scripts/eval/lane-quality/pilot-4869/lq-allow-hook.sh \
-    scripts/eval/lane-quality/pilot-4869/pilot.sh \
-    scripts/eval/lane-quality/pilot-4869/sandbox.sh \
     scripts/eval/lane-quality/run.sh \
     scripts/telegram/auto-action.sh; do
     if grepq "$(cat "$REPO_ROOT/scripts/lint/shell-lint-baseline.tsv")" -F "$_pc	prim-canon	"; then

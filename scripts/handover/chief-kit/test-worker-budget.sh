@@ -2,16 +2,7 @@
 # shellcheck disable=SC2059
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-chief-budget.sh
 # scripts/handover/chief-kit/test-worker-budget.sh - suite for worker-budget.sh,
-# a worker's live cost-eq budget (the worker-burn.sh formula):
-#   1. under the soft threshold          -> rc 0, verdict=OK
-#   2. at the soft threshold             -> rc 4, verdict=SOFT
-#   3. at the hard ceiling               -> rc 3, verdict=HARD
-#   4. duplicate message ids count once; cache-create and output are weighted
-#   5. env overrides; a bad value falls back to the default
-#   6. unreadable / missing / empty      -> rc 2, never verdict=OK
-#   7. session resolution                -> CLAUDE_CODE_SESSION_ID and --title
-#
-# Hermetic: temp dir only. Platform guard: POSIX bash 3.2+.
+# a worker's live cost-eq budget (the worker-burn.sh formula)
 set -uo pipefail
 KP=HIMMEL
 

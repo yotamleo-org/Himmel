@@ -2,32 +2,52 @@
 # shellcheck disable=SC2034  # the OPT_* flags are read by the part functions as they are built
 # shellcheck disable=SC2016  # the jq programs are single-quoted on purpose: $name there is jq's, not the shell's
 # remote-setup.sh: set up the remote pieces of a himmel station from one entry.
-#
-#   bash scripts/remote-setup/remote-setup.sh bot [--replace]
-#   bash scripts/remote-setup/remote-setup.sh away [--off]
-#   bash scripts/remote-setup/remote-setup.sh sudo [--replace]
-#   bash scripts/remote-setup/remote-setup.sh monitor
-#   bash scripts/remote-setup/remote-setup.sh status [--json]
-#
-# Run each writing part in a separate plain Terminal (not inside Claude, not with !), from your
-# himmel folder. Every run ends with one `DONE: ...` (exit 0) or one `FIX: ...` (exit 3) line;
-# a usage error exits 2. `status` only reads. See docs/setup/remote-setup.md.
-#
-# bash 3.2-safe.
 
 RS_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=lib.sh
 . "$RS_SELF_DIR/lib.sh"
 
+rs_help() {
+    cat <<'EOF'
+remote-setup.sh — set up and inspect the remote pieces of a Himmel station.
+
+Run each writing subcommand (bot, sudo, monitor) from your Himmel folder in a
+separate plain Terminal (not inside Claude, not with !). status only reads.
+See docs/setup/remote-setup.md.
+
+Usage:
+  remote-setup.sh bot [--replace]
+  remote-setup.sh sudo [--replace]
+  remote-setup.sh monitor
+  remote-setup.sh status [--json]
+  remote-setup.sh -h | --help
+
+Subcommands and options:
+  bot [--replace]   Set up the main Telegram bot and enable the bridge; pass
+                    --replace to switch to a different main bot intentionally.
+  sudo [--replace]  Reserved for part 3 (sudo bot; currently reports FIX).
+  monitor           Configure the monitoring group chat id and monitor bot token.
+  status [--json]   Read-only status check across shipped remote parts (JSON
+                    output on stdout with --json; status lines on stderr).
+  -h, --help        Show this help and exit 0.
+
+Output and exit codes:
+  0  Completed (ends with a "DONE: ..." line), or --help.
+  2  Usage error (unknown subcommand or disallowed option).
+  3  Actionable failure (ends with a "FIX: ..." line).
+EOF
+    RS_FINISHED=1
+    exit 0
+}
+
 rs_usage() {
     {
         case "${1:-}" in
             bot) echo "usage: remote-setup.sh bot [--replace]" ;;
-            away) echo "usage: remote-setup.sh away [--off]" ;;
             sudo) echo "usage: remote-setup.sh sudo [--replace]" ;;
             monitor) echo "usage: remote-setup.sh monitor" ;;
             status) echo "usage: remote-setup.sh status [--json]" ;;
-            *) echo "usage: remote-setup.sh {bot|away|sudo|monitor|status} [--replace] [--json] [--off]" ;;
+            *) echo "usage: remote-setup.sh {bot|sudo|monitor|status} [--replace] [--json]" ;;
         esac
     } >&2
     RS_FINISHED=1
@@ -36,7 +56,7 @@ rs_usage() {
 
 rs_flag_allowed() {
     case "$1:$2" in
-        bot:--replace | sudo:--replace | away:--off | status:--json) return 0 ;;
+        bot:--replace | sudo:--replace | status:--json) return 0 ;;
     esac
     return 1
 }
@@ -47,10 +67,14 @@ OPT_JSON=0
 
 SUB=${1:-}
 case "$SUB" in
-    bot | away | sudo | monitor | status) shift ;;
+    -h | --help) rs_help ;;
+    bot | sudo | monitor | status) shift ;;
     *) rs_usage ;;
 esac
 for a in "$@"; do
+    case "$a" in
+        -h | --help) rs_help ;;
+    esac
     rs_flag_allowed "$SUB" "$a" || rs_usage "$SUB"
     case "$a" in
         --replace) OPT_REPLACE=1 ;;
@@ -63,7 +87,6 @@ rs_later() {
     rs_fix "$1 is not part of this himmel version yet: it arrives in a later update, so run /himmel-ops:himmel-update now and then, and see docs/setup/remote-setup.md"
 }
 
-cmd_away() { rs_later "part 2 (away launches)"; }
 cmd_sudo() { rs_later "part 3 (sudo bot)"; }
 
 rs_create_allowlist() (
@@ -265,58 +288,8 @@ cmd_monitor() {
 rs_part_table() {
     cat <<'EOF'
 1|Main bot|bridge-health bridge-persistence distinct-tokens|bash scripts/remote-setup/remote-setup.sh bot|docs/setup/remote-setup.md#part-1
-2|Away launches|local|node scripts/himmelctl/bin.js bypass on|docs/internals/bypass-launch-route.md
 3|Sudo bot|local|sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"|docs/internals/afk-sudo.md
 EOF
-}
-
-rs_iso() {
-    date -u -d "@$1" '+%Y-%m-%d %H:%M UTC' 2> /dev/null || date -u -r "$1" '+%Y-%m-%d %H:%M UTC'
-}
-
-rs_away_read() {
-    local conf="$HOME/.himmel/state/bypass-service/config" bucket f exp pid renew now left args form
-    L_STATE=off L_DETAIL="not set up as a service (optional; a launcher started by hand is not seen here)" L_CMD=""
-    bucket=$(sed -n 's/^bucket=//p' "$conf" 2> /dev/null | head -n 1)
-    [ -n "$bucket" ] || return 0
-    if [ -e "$bucket/bypass-queue/stop" ]; then L_DETAIL="turned off (optional)"; return 0; fi
-    L_CMD="node scripts/himmelctl/bin.js bypass status"
-    f="$bucket/bypass-queue/.expiry"
-    if [ ! -f "$f" ] || [ -L "$f" ]; then
-        L_STATE=partial L_DETAIL="turned on, but the away launcher has left no expiry record yet: is it running?"
-        return 0
-    fi
-    exp=$(sed -n 's/^expires=//p' "$f" | head -n 1)
-    pid=$(sed -n 's/^pid=//p' "$f" | head -n 1)
-    renew=$(sed -n 's/^renew=//p' "$f" | head -n 1)
-    case "$renew" in auto) form="auto" ;; tap) form="on your tap" ;; *) form="never" ;; esac
-    now=$(date +%s)
-    case "$exp" in
-        '' | *[!0-9]*) ;;
-        *)
-            if [ "$exp" -le "$now" ]; then
-                L_STATE=partial L_DETAIL="the away lease ended $(rs_iso "$exp")"
-                return 0
-            fi ;;
-    esac
-    args=""
-    case "$pid" in
-        '' | *[!0-9]*) ;;
-        *) kill -0 "$pid" 2> /dev/null && args=$(ps -p "$pid" -o args= 2> /dev/null) ;;
-    esac
-    case "$args" in
-        *bypass-launchd.sh*) ;;
-        *) L_STATE=partial L_DETAIL="the away launcher is not running: start it again from your own terminal"; return 0 ;;
-    esac
-    if [ -f "$bucket/bypass-queue/.hold" ]; then L_STATE=partial L_DETAIL="the away launcher is on hold after an update and launches nothing until it is restarted"; return 0; fi
-    case "$exp" in
-        forever) L_STATE=ok L_DETAIL="running as a service, no end date"; L_CMD=""; return 0 ;;
-        '' | *[!0-9]*) L_STATE=partial L_DETAIL="the expiry record cannot be read"; return 0 ;;
-    esac
-    left=$(( (exp - now) / 3600 ))
-    L_STATE=ok L_CMD=""
-    L_DETAIL="armed until $(rs_iso "$exp"), renews: $form"
-    [ "$left" -ge 24 ] || L_DETAIL="armed until $(rs_iso "$exp") (ends in $left h), renews: $form"
 }
 
 rs_sudo_read() {
@@ -386,7 +359,7 @@ EOF
         L_CMD=""
         # shellcheck disable=SC2086
         if [ "$items" = local ]; then
-            case "$num" in 2) rs_away_read ;; 3) rs_sudo_read ;; esac
+            rs_sudo_read
             state=$L_STATE
             detail=$L_DETAIL
             case "$state" in off | partial) cmdline=${L_CMD:-$command} ;; esac
@@ -479,7 +452,6 @@ case "$SUB" in
         rs_begin status "show each remote part and its next step"
         ;;
     bot) rs_begin bot "set up your main bot, the one your chief talks to you through" ;;
-    away) rs_begin away "arm away launches" ;;
     sudo) rs_begin sudo "set up the sudo bot" ;;
     monitor) rs_begin monitor "set up the monitoring group's bot" ;;
 esac
@@ -489,7 +461,6 @@ rs_need_checkout
 
 case "$SUB" in
     bot) cmd_bot ;;
-    away) cmd_away ;;
     sudo) cmd_sudo ;;
     monitor) cmd_monitor ;;
     status) cmd_status ;;

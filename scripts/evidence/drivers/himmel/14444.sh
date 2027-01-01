@@ -74,7 +74,7 @@ const s = startServer({ port: 0, readOnly: true, fleetScript: script, fleetTtlMs
   env: { ...process.env, JIRA_PROJECT_KEY: "PROJ" } });
 try {
   const pages = tools ? [] : ["status", "status?part=needs", "status?part=closed",
-    "status?part=ticket&t=PROJ-1", "shift", "phase-stats", "roadmap"];
+    "status?part=ticket&t=PROJ-1", "roadmap"];
   let expected = tools ? 180_000_000 : 936_292_144;
   for (const path of ["agui/fleet", ...pages, "agui/fleet"]) {
     const before = foldStats.bytes;

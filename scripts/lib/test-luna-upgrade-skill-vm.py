@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic tests for test-luna-upgrade-skill-vm.py helpers.
-
-Run: python scripts/lib/test-luna-upgrade-skill-vm.py
-
-All tests use a fake `run` callable (canned (rc, out) pairs) — no live VM
-required.  Mirrors test-vmsdk.py style.
-"""
 
 import importlib.util
 import json
@@ -252,10 +245,7 @@ class TestAuthBlocker(unittest.TestCase):
 
 
 class TestCrashClassification(unittest.TestCase):
-    """Test that the driver classifies a claude crash as environment (rc 3)."""
-
     def _make_driver_run(self, rc, out):
-        """Return a fake run() that returns fixed (rc, out) for all calls."""
         def fake_run(cmd, **kw):
             if "timeout" in cmd:
                 return (rc, out)
@@ -265,11 +255,6 @@ class TestCrashClassification(unittest.TestCase):
         return fake_run
 
     def _run_driver_main_with_fake_vm(self, drive_rc, drive_out):
-        """Invoke mod.main() with a fake VM wired to return (drive_rc, drive_out)
-        from drive_claude, and capture sys.exit code.
-
-        Uses unittest.mock to replace the VM class inside mod.main()'s lazy import.
-        """
         import sys as _sys
         from unittest import mock as _mock
 
@@ -346,8 +331,6 @@ class TestCrashClassification(unittest.TestCase):
 
 
 class TestScaffoldIdempotency(unittest.TestCase):
-    """scaffold_vault must clear a stale vault (rm -rf) before cp -r."""
-
     def test_rm_rf_issued_before_cp_r_and_returns_three_shas(self):
         calls = []
 

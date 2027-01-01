@@ -12,7 +12,7 @@
 # A rename or bulk-mechanical change that touches these paths is REVIEW, never auto-decided.
 
 # Dispatch and launch.
-^scripts/handover/chief-kit/(gen-briefs|next-dispatchable|headed-arm-worker|brief-lint)\.
+^scripts/handover/chief-kit/(gen-briefs|next-dispatchable|brief-lint)\.
 # Merge and GO.
 ^scripts/handover/merge-on-green\.sh$
 ^scripts/handover/chief-kit/(go|go-deliver|auto-go|ready-check|verdict-go|worker-token)\.

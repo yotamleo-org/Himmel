@@ -383,7 +383,7 @@ test('LC8 hint convergence under both interleavings and concurrent enables', asy
   assert.equal(cli(w, ['disable']).status, 0);
   const e = cliAsync(w, ['enable'], { HIMMEL_STATE_TEST_PAUSE: 'hint-after-read' });
   await waitFor(() => meta(w.open(), 'generation') === '2' && meta(w.db, 'enabled') === '1');
-  await sleep(400);
+  await waitFor(() => fs.existsSync(path.join(w.root, 'test-release', 'hint-after-read.paused')));
   assert.equal(cli(w, ['disable']).status, 0);
   assert.equal(activeOf(w), null);
   release(w, 'hint-after-read');
@@ -395,7 +395,7 @@ test('LC8 hint convergence under both interleavings and concurrent enables', asy
   w = world();
   const d = cliAsync(w, ['disable'], { HIMMEL_STATE_TEST_PAUSE: 'hint-after-read' });
   await waitFor(() => meta(w.open(), 'enabled') === '0');
-  await sleep(400);
+  await waitFor(() => fs.existsSync(path.join(w.root, 'test-release', 'hint-after-read.paused')));
   assert.equal(cli(w, ['enable']).status, 0);
   const seq = meta(w.db, 'lifecycle_seq');
   assert.equal(activeOf(w), `2 ${seq}\n`);

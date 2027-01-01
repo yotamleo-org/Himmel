@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/series-publish.sh - publish one finished item of a stacked series as its own branch.
-#
-# An item is authored and committed in its own locked worktree on series/<sid>/<key>, cut from the item before it. Once
-# the item before it has merged (its PR, read through gh; or it was abandoned), this verb turns the item into a branch on main: in the item's worktree it cuts
-# series-pub/<sid>/<key> from origin's default branch (read from the remote), cherry-picks only cut_from..wip, pushes with an upstream, records
-# publish_branch and published_head, sets the item published and unlocks the worktree. The worktree stays on the publish
-# branch so the pre-push HEAD-match rule holds. It opens no PR: the worker runs /pr-check and worker-pr-open next.
-# It never edits the ledger JSON: the one write is `series-ledger.py set` (invariant I3). Design: the stacked-series design, 5.2 Publish and rows F6/F10.
-#
-# USAGE
-#   series-publish.sh --ledger P --doc DOC KEY
-#
-# Output: PUBLISHED-BRANCH <KEY> <branch>   (rc 0)
-#         PUBLISH-CONFLICT <files>          (rc 2: cherry-pick aborted, item branch checked out at wip, nothing pushed, ledger untouched)
-#         PUBLISH-WAIT <KEY>                (rc 2: the previous item <KEY> may still merge - its PR is open, none is visible yet, or gh
-#                                            could not be read - so nothing is pushed; retry once it has merged. A previous item whose PR
-#                                            closed unmerged, merged elsewhere or was never published is a plain refusal, no wait line)
-# Exit: 0 ok, 1 failure (ledger unreadable, git or ledger write failed, a cherry-pick that failed with no conflicted file), 2 refused
-# (not the writer, item not committed, dirty, drift, worktree outside <repo>/.claude/worktrees, cut not an ancestor of wip, previous
-# item not merged or gh unreadable, branch exists, conflict). A refusal moves nothing. GH_CMD overrides `gh` (tests).
+# series-publish.sh - publish one finished item of a stacked series as its own branch on main.
+# Exit: 0 ok, 1 the ledger, git or the write failed, 2 refused (nothing moved).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,7 +14,14 @@ GH="${GH_CMD:-$GH_READ_BIN}"
 
 refuse() { echo "series-publish: $*" >&2; exit 2; }
 fail()   { echo "series-publish: $*" >&2; exit 1; }
-usage()  { sed -n '/^# USAGE/,/^# Output/p' "$0" | sed '$d;s/^# \{0,1\}//' >&2; exit 2; }
+usage() {
+    cat >&2 <<'TEXT'
+USAGE
+  series-publish.sh --ledger P --doc DOC KEY
+
+TEXT
+    exit 2
+}
 
 LEDGER=""; DOC=""; KEY=""
 while [ $# -gt 0 ]; do

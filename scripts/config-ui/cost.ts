@@ -24,7 +24,7 @@ export type CostPhase = { id: string; name: string; usd: number | null; share: n
 export type CostModel = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; calls: number;
   daily?: { usd: number | null; providers: { name: string; usd: number }[]; gaps: string[] };
-  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; telemetry?: CostTelemetry; tooHigh?: string;
+  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; telemetry?: CostTelemetry; tooHigh?: string; roleNote?: string;
 };
 export type CostTelemetry = { mode: "telemetry"; state: "ok" | "stale" | "incomplete" | "missing" | "unavailable"; reason?: string; coverage: Record<string, { state: string; at?: string; age_ms?: number | null; reason?: string }> };
 
@@ -32,8 +32,11 @@ export const BASIS = "Claude transcript usage at list prices; not invoices. Nati
 export const COVERAGE_NOTE = "Collection freshness and completeness unknown";
 const T3_COPIES_EARLIER_CALLS_SINCE = "2026-12-15";
 export const TOO_HIGH = "The dollars and calls of this day can be too high: when T3 Code continues a thread, it copies the earlier calls into a new session file, and each copy is counted again";
-const copiesCountedUntil = (env: Env) => {
-  try { return readFileSync(join(dirname(storeFile(env)), "copies-counted-until"), "utf8").trim(); } catch { return "9999-12-31"; }
+const copiesMayRemain = (env: Env, day: string) => {
+  try {
+    const [last, covered] = readFileSync(join(dirname(storeFile(env)), "copies-counted-until"), "utf8").trim().split("\n");
+    return day <= last && (!covered || !DAY_RE.test(covered) || day > covered);
+  } catch { return true; }
 };
 const EMPTY = { usd: null, mark: "nocount" as Mark, calls: 0, models: [], phases: [], basis: BASIS, coverageNote: COVERAGE_NOTE };
 
@@ -81,7 +84,7 @@ const GROUPS: GroupDef[] = [
     { id: "build-agent", name: "Child sessions", note: "subagents a worker spawns, with their own calls", of: (r) => r.phase === "agent" && r.class === "subagent" },
     { id: "build-agent-followup", name: "Parent follow-ups after delegation", note: "the parent's own calls after it hands work to a subagent", of: (r) => r.phase === "agent" && r.class !== "subagent" },
     { id: "build-compaction", name: "After compaction", note: "follow-up calls after a compaction, up to the next tool", of: phaseIs("compaction") },
-    { id: "build-retrieval", name: "retrieval", note: "notes search and the code graph", of: phaseIs("retrieval") },
+    { id: "build-retrieval", name: "retrieval", note: "notes and docs search", of: phaseIs("retrieval") },
     { id: "build-boot", name: "boot", note: "calls before the first tool", of: phaseIs("boot") }] },
   { id: "chief", name: "Chief turns", phases: ["chief-turns"], says: "chief sessions and the helpers they spawn", parts: [
     { id: "chief-sessions", name: "chief sessions", note: "a chief's own turns", of: (r) => r.class === "chief" },
@@ -130,6 +133,9 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
   if (!picked) return { state: "nodata", day: null, days: [], ...EMPTY };
   const rows = all.filter((r) => r.day === picked && r.calls > 0);
 
+  const sessions = new Set(rows.map((r) => r.session));
+  const unknown = new Set(rows.filter((r) => !r.class || r.class === "unknown" || r.class === "other").map((r) => r.session));
+  const roleNote = unknown.size * 2 > sessions.size ? `Most session roles are unknown (${unknown.size} of ${sessions.size}). Shares by role are incomplete.` : undefined;
   const known = new Set(GROUPS.flatMap((g) => g.phases));
   const inGroup = (g: GroupDef, r: PhaseCostRow) => (g.id === "other" ? !known.has(r.phase) : g.phases.includes(r.phase));
   const total = sum(rows);
@@ -153,7 +159,7 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
   const byModel = new Map<string, PhaseCostRow[]>();
   for (const r of rows) { const k = modelLabel(r.model); byModel.set(k, [...(byModel.get(k) ?? []), r]); }
   const models = [...byModel].map(([model, rs]) => ({ model, usd: sum(rs) })).sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
-  return { state: "ok", day: picked, days, usd: total, mark: rows.some((r) => r.mark === "unpriced") ? "unpriced" : "counted", calls: rows.reduce((a, r) => a + r.calls, 0), models, phases, basis: BASIS, coverageNote: COVERAGE_NOTE };
+  return { state: "ok", day: picked, days, roleNote, usd: total, mark: rows.some((r) => r.mark === "unpriced") ? "unpriced" : "counted", calls: rows.reduce((a, r) => a + r.calls, 0), models, phases, basis: BASIS, coverageNote: COVERAGE_NOTE };
 }
 
 export const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
@@ -768,7 +774,7 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
   let t3: T3Section = buildT3Section(turns, base.day ?? day, phaseSessions);
   const t3Db = t3File(env);
   if (!turns && t3Db && mayExist(t3Db)) t3 = { ...t3, state: "error", reason: "the T3 Code database is there but cannot be read" };
-  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && base.day! <= copiesCountedUntil(env) && (turns === null ? (!!t3Db && mayExist(t3Db)) : t3.providers.some((p) => p.id === "claudeAgent"));
+  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && copiesMayRemain(env, base.day!) && (turns === null ? (!!t3Db && mayExist(t3Db)) : t3.providers.some((p) => p.id === "claudeAgent"));
   return {
     ...base, days: [...new Set([...base.days, ...t3.days])].sort().reverse(), daily: dailyCost(base, t3, rows.phase), t3, route, fable,
     ...(copied ? { tooHigh: TOO_HIGH } : {}),

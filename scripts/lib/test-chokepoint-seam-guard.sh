@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/lib/chokepoint-seam-guard.sh.
-# Usage: bash scripts/lib/test-chokepoint-seam-guard.sh
-# Hermetic: the verdict, overlay and registry rows run on fixture files, the
-# ancestry rows on a fake /proc tree. The gate itself only enforces on the
-# anchor copy under a live claude ancestor, which a suite never is - that
-# end-to-end path is covered by the static wiring rows plus the fail-closed
-# source rows (each chokepoint copied WITHOUT the lib must exit 96).
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 
@@ -122,19 +116,10 @@ assert_eq "R3 merge-on-green enforces its full list" \
 assert_eq "R3b claude-headless enforces its mock seam and the four dispatch seams" \
     "NATIVE_AUTH_PIN_KEEP_LOOPBACK_MOCK HIMMEL_DISPATCH_MAX_CONCURRENT HIMMEL_DISPATCH_ROW_TTL_SECS HIMMEL_HEADLESS_SEAM_DIR HIMMEL_HEADLESS_NO_FLOCK" \
     "$(_csg_registry_seams "$REGISTRY" scripts/lib/claude-headless.sh)"
-assert_eq "R_unguarded_worker headed-arm-worker.sh enforces the opt-out seam" "yes" \
-    "$(case " $(_csg_registry_seams "$REGISTRY" scripts/handover/chief-kit/headed-arm-worker.sh) " in (*" UNGUARDED_LAUNCH_OK "*) echo yes ;; (*) echo no ;; esac)"
-for key in scripts/handover/chief-kit/headed-arm-worker.sh scripts/cr/claude-floor-review.sh; do
-    for name in PROMPT_TARGET_OK PROMPT_TARGETS_FILE PROMPT_TARGETS_ALIASES; do
-        assert_eq "R_prompt_target $key: $name set by a session and differing from its launch environment is refused" "1|$name" \
-            "$(export "$name=1"; v "$E" "$A" "$A" "$(for s in $(_csg_registry_seams "$REGISTRY" "$key"); do if [ "$s" = "$name" ]; then printf '%s' "$s"; fi; done)")"
-    done
-done
-for key in scripts/handover/chief-kit/headed-arm-worker.sh scripts/cr/claude-floor-review.sh; do
-    for name in SUPPORTED_MODEL_OK SUPPORTED_MODELS_FILE; do
-        assert_eq "R_supported_model $key: $name set by a session and differing from its launch environment is refused" "1|$name" \
-            "$(export "$name=1"; v "$E" "$A" "$A" "$(for s in $(_csg_registry_seams "$REGISTRY" "$key"); do if [ "$s" = "$name" ]; then printf '%s' "$s"; fi; done)")"
-    done
+key=scripts/cr/claude-floor-review.sh
+for name in PROMPT_TARGET_OK PROMPT_TARGETS_FILE PROMPT_TARGETS_ALIASES SUPPORTED_MODEL_OK SUPPORTED_MODELS_FILE; do
+    assert_eq "R_model_seams $key: $name set by a session and differing from its launch environment is refused" "1|$name" \
+        "$(export "$name=1"; v "$E" "$A" "$A" "$(for s in $(_csg_registry_seams "$REGISTRY" "$key"); do if [ "$s" = "$name" ]; then printf '%s' "$s"; fi; done)")"
 done
 USAGE_PREFLIGHT_SEAMS="CADENCE_USAGE_MAX_PCT CADENCE_USAGE_BURST_CAP CADENCE_USAGE_STATUS_CMD CADENCE_USAGE_CACHE FLEET_ADMIT_TEST_HOOK FLEET_ADMIT_STALE_SECS CLAUDE_USAGE_CACHE CADENCE_USAGE_PRODUCER CADENCE_USAGE_NOW"
 up_have=" $(_csg_registry_seams "$REGISTRY" scripts/lib/usage-preflight.sh) "

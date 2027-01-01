@@ -11,11 +11,15 @@ import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+MOVED_STAGING = REPO / 'scripts/handover/proof_staging.py'
+OLD_STAGING = HERE / 'proof_staging.py'
 sys.path.insert(0, str(HERE))
 
 
 def load(name, filename):
-    spec = importlib.util.spec_from_file_location(name, HERE / filename)
+    path = Path(filename) if Path(filename).is_absolute() else HERE / filename
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -23,7 +27,7 @@ def load(name, filename):
 
 class NeedsForRow(unittest.TestCase):
     def test_needs_for_row_negatives(self):
-        staging = load('proof_staging', 'proof_staging.py')
+        staging = load('proof_staging', MOVED_STAGING)
         names = lambda text, line='': [n for n, _, _ in staging.needs_for_row(text, line)]
         self.assertEqual(names('run it on a fresh test VM'), ['vm'])
         self.assertEqual(names('Run the proof on this station, not on a fresh test VM'), [])
@@ -36,10 +40,76 @@ class NeedsForRow(unittest.TestCase):
         self.assertEqual(names('a plain station proof'), [])
 
     def test_needs_for_row_reads_only_its_row_and_the_staging_line(self):
-        staging = load('proof_staging', 'proof_staging.py')
+        staging = load('proof_staging', MOVED_STAGING)
         self.assertEqual([n for n, _, _ in staging.needs_for_row('run it on the station', 'gh-token, vm')], ['gh-token', 'vm'])
         self.assertEqual([n for n, _, _ in staging.needs_for_row('run it on the station', 'none')], [])
         self.assertEqual([n for n, _, _ in staging.needs_for_row('use a GO file', 'sudoedit the config')], ['operator-step', 'go-file'])
+
+    def test_moved_proof_staging_paths_resolve_and_run_at_new_depth(self):
+        staging = load('proof_staging_depth', MOVED_STAGING)
+        self.assertTrue(Path(staging.DEFAULT_CLI).is_file(), staging.DEFAULT_CLI)
+        self.assertTrue(Path(staging.READER).is_file(), staging.READER)
+        mirror = '## Description\n\n### DoD\n- run on the station\n\n### Proof\n- run it on a fresh test VM\n'
+        got = staging.needs(mirror)
+        self.assertEqual([(n, w) for n, w, _ in got], [('vm', 'vm')])
+
+    def test_old_proof_staging_path_forwards_import_spec_cli_and_refuses_escape(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        t = Path(tmp.name)
+        handover = t / 'scripts' / 'handover'
+        kit = handover / 'chief-kit'
+        kit.mkdir(parents=True)
+        moved = handover / 'proof_staging.py'
+        old = kit / 'proof_staging.py'
+        old.write_bytes(OLD_STAGING.read_bytes())
+        moved.write_text(
+            'import json, sys\n'
+            'MARKER = "from-moved-staging"\n'
+            'def leaf(): return "base"\n'
+            'def needs_for_row(text, line=""):\n'
+            '    return [(leaf(), "operator", text)]\n'
+            'if __name__ == "__main__":\n'
+            '    print(json.dumps(sys.argv[1:]))\n'
+            '    sys.exit(37)\n',
+            encoding='utf-8',
+        )
+        r_imp = subprocess.run(
+            ['python3', '-c', 'import proof_staging; print(proof_staging.MARKER)'],
+            capture_output=True, text=True, timeout=15,
+            env={**os.environ, 'PYTHONPATH': str(kit)},
+        )
+        self.assertEqual(r_imp.returncode, 0, r_imp.stderr)
+        self.assertEqual(r_imp.stdout.strip(), 'from-moved-staging')
+        mod = load('proof_staging_fwd', old)
+        self.assertEqual(mod.MARKER, 'from-moved-staging')
+        self.assertEqual(os.path.realpath(mod.__file__), os.path.realpath(moved))
+        mod.leaf = lambda: 'patched'
+        self.assertEqual(mod.needs_for_row('x'), [('patched', 'operator', 'x')])
+        r_cli = subprocess.run(['python3', str(old), '--probe', 'arg'], capture_output=True, text=True, timeout=15)
+        self.assertEqual(r_cli.returncode, 37, r_cli.stderr)
+        self.assertEqual(json.loads(r_cli.stdout), ['--probe', 'arg'])
+        link_kit = t / 'link-kit'
+        link_kit.symlink_to(kit)
+        mod_link = load('proof_staging_link', link_kit / 'proof_staging.py')
+        self.assertEqual(mod_link.MARKER, 'from-moved-staging')
+        real_old = load('proof_staging_real_old', OLD_STAGING)
+        self.assertEqual(os.path.realpath(real_old.__file__), os.path.realpath(MOVED_STAGING))
+        self.assertEqual([n for n, _, _ in real_old.needs_for_row('run it on a fresh test VM')], ['vm'])
+        moved.unlink()
+        with self.assertRaises(FileNotFoundError):
+            load('proof_staging_missing', old)
+        r_miss = subprocess.run(['python3', str(old)], capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(r_miss.returncode, 0)
+        self.assertIn('not a file beside chief-kit', r_miss.stderr)
+        outside = t / 'escape.py'
+        outside.write_text('raise AssertionError("escaped")\n', encoding='utf-8')
+        moved.symlink_to(outside)
+        with self.assertRaises(FileNotFoundError):
+            load('proof_staging_escape', old)
+        r_esc = subprocess.run(['python3', str(old)], capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(r_esc.returncode, 0)
+        self.assertIn('not a file beside chief-kit', r_esc.stderr)
 
 
 class Fixture(unittest.TestCase):
@@ -941,13 +1011,13 @@ class OneRule(unittest.TestCase):
             handover / 'wrap-subtree-check.sh': ['def dated:', 'has("actor") | not'],
             kit / 'owed-events.py': ["'actor' not in row", "row.get('actor') == 'proof'"],
             kit / 'owe.sh': ['pkind', '"$pkind" = proof'],
-            kit / 'proof-validate.py': ["old.get('actor') == 'proof'", "r.get('actor') == 'proof'"],
+            handover / 'proof-validate.py': ["old.get('actor') == 'proof'", "r.get('actor') == 'proof'"],
         }
         for path, patterns in forbidden.items():
             text = path.read_text()
             for pattern in patterns:
                 self.assertNotIn(pattern, text, '%s carries its own proof-row predicate: %s' % (path.name, pattern))
-        for path in (kit / 'owed-events.py', kit / 'proof-validate.py'):
+        for path in (kit / 'owed-events.py', handover / 'proof-validate.py'):
             self.assertIn('is_proof_row', path.read_text(), path.name)
         self.assertIn('proof_wake.py" is-proof-row', (kit / 'owe.sh').read_text())
         self.assertIn('proof_wake.py" check', (handover / 'wrap-subtree-check.sh').read_text())
