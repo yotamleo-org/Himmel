@@ -628,7 +628,8 @@ outlives the sum of them.
 
 Both tiers size a **single** hook. A plain `--chain` entry is bounded as
 a unit, so it takes `60` once it has several members regardless of their tier
-(`180`, declared, on the four Claude Code PreToolUse chains) —
+(`180`, declared, on the two Claude Code PreToolUse chains, whose entries
+have `192`, see below) —
 the bound has to cover them serially, or the tail of the chain is skipped
 fail-open. See the dispatcher section below.
 
@@ -700,10 +701,12 @@ unchanged; only the launcher's own process count falls.
   chain, never taken as the max of its members: the members' 15 s fast-guard
   bound would become a 15 s budget for all ten of them, and a single slow member
   could burn it before the later security guards ever ran — a PreToolUse timeout
-  fails OPEN, so those guards would be silently skipped. The four Claude Code
-  PreToolUse chains declare `--entry-timeout-s=180` and carry `"timeout": 180`
-  (R5 in `run-hook-with-bash.test.mjs` keeps the two equal): a must-run guard
-  gets more time when the host is slow. A declared ceiling moves only the entry
+  fails OPEN, so those guards would be silently skipped. The two
+  Claude Code PreToolUse chains (`Bash` and `Read|Grep`) declare
+  `--entry-timeout-s=180`. Both are started by `phase-entry.sh`, which may use
+  10 s of its own first, so their entries carry `"timeout": 192`: 180, those 10
+  and 2 to spare (R5 in `run-hook-with-bash.test.mjs` checks it). The ceiling is high so
+  that a must-run guard gets more time when the host is slow. A declared ceiling moves only the entry
   deadline, which is the ceiling minus the safety margin below: each member's own
   window stays capped by `memberTimeoutMs()`, so a must-run member that does not
   decide inside its own window is still denied, and so is one that has not
@@ -3729,8 +3732,8 @@ A security fence: fails CLOSED on a missing `jq`, a payload that does not
 parse, and the unreadable files above. Override: `T3_THREAD_TOOLS_OK=1` (launching shell, session-sticky, tier
 `floor`); the allow is printed to stderr. It lifts every rule, the `t3-pr-route`
 merge refusal included, so wherever it reaches it also lets a T3 merge through
-that the shell route's GO and trust-path gates would refuse. The Antigravity
-adapter scrubs every `*_OK` variable, so there nothing lifts a refusal. Wired in `EXPECTED_SCRIPT_ORDER`
+that the shell route's GO and trust-path gates would refuse. On Antigravity it
+works the same way, set before T3 Code starts. Wired in `EXPECTED_SCRIPT_ORDER`
 (`wire-hook-bash.mjs`) and the `.claude/settings.json` PreToolUse stanza for
 matcher `mcp__t3-code__.*`. On Codex it runs in the `.codex/hooks.json` `mcp__.*`
 chain, which sends `mcp__t3_code__` and `mcp__t3_code_direct__`.
@@ -4838,8 +4841,8 @@ that cannot execute.
 absent or unrunnable), the guard falls through to the pre-existing usage budget-aware
 cost guard instead of allowing unconditionally. `IMPL_GUARD_HARD` (default 80)
 and `IMPL_GUARD_WEEKLY_HARD` (default 100) refuse at their respective usage budget ceilings.
-A weekly budget override validated by `scripts/lib/usage-lift.sh` raises weekly HARD to 100;
-a standing override also raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
+A weekly budget override validated by `scripts/lib/usage-lift.sh` leaves weekly HARD at 100;
+a standing override raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
 100). Explicit `IMPL_GUARD_*` overrides win; invalid overrides retain their
 original defaults. Invalid/unreadable lifts warn and retain defaults; absent
 lifts retain the existing policy and refusal message. WARN is unchanged.
@@ -4956,9 +4959,7 @@ the tool still trims and expands it before it writes or reads.
 
 Every deny names its class, the remedy and the bypass. Bypass (single run, operator
 only, set in the launching shell): `UNEXPANDED_FILE_PATH_OK=1`, tier `floor`. It also
-reopens the raw-path gap of every file guard behind this one. The Antigravity adapter
-strips every `*_OK` switch today, so the switch does not reach the guard in that lane
-until that strip is removed.
+reopens the raw-path gap of every file guard behind this one.
 
 ### `guard-judge-write-scope.sh` — judge-ro write fence
 
@@ -5384,8 +5385,8 @@ leaves no row and no incompleteness mark. A claim that
 cannot be made, or an append that fails, never suppresses the other lane's row.
 A cached plugin from the versions that wrote a row without a claim (0.4.143 to
 0.4.147) next to the new shim can write two rows for one deny until it updates.
-`WEBFETCH_WALLED_LOG=/dev/null` turns the row off; callers that only probe the
-guard (`scripts/cloud/parity-probe.sh`) set it. No reader of this log exists in
+`WEBFETCH_WALLED_LOG=/dev/null` turns the row off, for callers that only probe
+the guard. No reader of this log exists in
 the tree. The URL is not logged, since it can carry a token.
 
 
@@ -5793,7 +5794,8 @@ Default: ON, but **silent unless something is wrong**. Runs
 `scripts/luna/qmd-staleness.sh --quiet` and prints a `<system-reminder>` only
 when the local qmd index is STALE (older than `QMD_STALENESS_MAX_AGE_HOURS`,
 default 36h), INCOMPLETE (chunks pending embedding), MISSING a required
-collection (opt-in, see below), or UNREADABLE (`qmd status`'s report could not
+collection (opt-in, see below), SHRUNK (a collection has less than half of the
+documents it last had), or UNREADABLE (`qmd status`'s report could not
 be parsed — fail-loud, because an unparseable report is not evidence of
 health). A fresh index prints nothing at all: every line a SessionStart hook
 emits is paid for in every session, and a daily "index is fine" banner is the
@@ -7228,7 +7230,9 @@ Codex weekly budget:
 
 `scripts/lib/gemini-quota-probe.sh` reads a pool with `agy usage --json` (no turn,
 no quota spent; `GEMINI_QUOTA_GROUP` picks the pool, `GEMINI_QUOTA_TIMEOUT`
-defaults to 5 seconds, `GEMINI_QUOTA_HOME` runs agy under another home). It
+defaults to 5 seconds, `GEMINI_QUOTA_HOME` runs agy under another home). The weekly
+bucket counts as empty at 100 percent used, the five-hour bucket at 98
+(`GEMINI_QUOTA_FLOOR`, default 0.02 left). It
 accepts the groups under `.command.data.groups`, `.data.groups` or `.groups`, and
 a missing `status` counts as success. It fails closed: a bucket without a numeric
 `remaining_fraction` (agy 1.5.28 omits it) or an unreadable payload exits 2 with

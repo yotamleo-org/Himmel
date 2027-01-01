@@ -22,7 +22,8 @@ hands a queue of tickets to guarded workers, and a change merges after
 review and the chief's signed approval
 ([jarvis-subsystems.md](jarvis-subsystems.md)). Runs on Claude
 Code today; under Codex the guardrails fire through the hook adapter and
-AGENTS.md; other harnesses are audited, not ported.
+AGENTS.md; Antigravity has its own hook adapter; it, Grok Build and Copilot CLI are
+experimental, with no promise of support.
 
 ---
 
@@ -43,12 +44,12 @@ refuses. Nobody has to remember the rule.
 
 **A bounded example.** In a project where himmel is installed, on `main`, you
 ask Claude to create `hello.txt`. The edit is refused with
-`block-edit-on-main: refusing to edit …`, and the file is not written. Step 7
+`block-edit-on-main: refusing to edit …`, and the file is not written. Phase 3
 of [`getting-started.md`](getting-started.md) shows exactly this. The hook
 covers Claude Code's file-edit tools (Edit, Write, MultiEdit, NotebookEdit) in
 a session started where the hooks are installed. It does not inspect a file a
 shell command writes; for that, the git commit gate, where it is installed,
-refuses the commit on `main` instead (step 8 of the same page says when it
+refuses the commit on `main` instead (phase 3 of the same page says when it
 runs).
 
 The escalation rule is written down as part of the design: *structural
@@ -163,8 +164,7 @@ render time.
 ## What that buys you
 
 - **Unattended runs that stop cleanly.** A scoped ticket runs end to end
-  (branch, build, self-review, PR). When the run nears a usage cap, the watchdog
-  stops it once and asks for a handover, so you resume it instead of losing it.
+  (branch, build, self-review, PR).
 - **Review before merge.** In a himmel checkout, a push writes a review-owed
   marker; the PR gate refuses while it exists; a clean multi-agent review
   clears it. On GitHub, the merge gate refuses a merge Claude starts until CI

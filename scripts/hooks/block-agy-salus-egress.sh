@@ -41,7 +41,7 @@ if [ "$TOOL" = "Bash" ]; then
     FLAT="${CMD//$'\t'/ }"
     while [[ $FLAT == *"  "* ]]; do FLAT="${FLAT//  / }"; done
     case "$FLAT" in
-        *"git push"*|*"git remote add"*|*"git remote set-url"*|*"curl "*|*"curl.exe"*|*"wget "*|*"Invoke-WebRequest"*|*"Invoke-RestMethod"*|*"scp "*|*"rclone "*) CLASS="network/push command" ;;
+        *"git push"*|*"git remote add"*|*"git remote set-url"*|*"curl "*|*"wget "*|*"scp "*|*"rclone "*) CLASS="network/push command" ;;
         *) [[ $FLAT == *"gh pr create"* ]] || exit 0 ;;
     esac
     CLASS="network/push command"

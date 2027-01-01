@@ -88,7 +88,7 @@ class WhisperModel:
         self.device = device
     def detect_language(self, audio):
         raise RuntimeError("cudnn failed on first inference")
-    def transcribe(self, wav, language=None):
+    def transcribe(self, wav, language=None, vad_filter=False):
         assert self.device == "cpu", "must have retried on cpu"
         return [Seg()], None
 STUB
@@ -108,7 +108,7 @@ class WhisperModel:
         self.name = name; self.device = device
     def detect_language(self, audio):
         return "en", 0.99, {}
-    def transcribe(self, wav, language=None):
+    def transcribe(self, wav, language=None, vad_filter=False):
         if self.device == "cuda":
             raise RuntimeError("cuda decode failed")
         return [Seg(self.device + ":" + self.name)], None
@@ -137,11 +137,20 @@ class WhisperModel:
         self.name = name; self.device = device
     def detect_language(self, audio):
         return "he", 0.9, {}
-    def transcribe(self, wav, language=None):
+    def transcribe(self, wav, language=None, vad_filter=False):
         return [Seg(self.device + ":" + self.name + ":" + str(language))], None
 STUB
 assert "he at 0.9 loads the ivrit model" "cuda:ivrit-ai/whisper-large-v3-turbo-ct2:he" "$(py "$tmp/routecuda" 'print(transcribe.run_model("x.wav", None)[0].text)' HIMMEL_WHISPER_CUDA_LOCK=1 | tail -n 1)"
 assert "a pinned model stays unrouted" "cuda:small:None" "$(py "$tmp/routecuda" 'print(transcribe.run_model("x.wav", None)[0].text)' HIMMEL_WHISPER_CUDA_LOCK=1 HIMMEL_WHISPER_MODEL=small | tail -n 1)"
+
+echo "== only parts with speech are transcribed, on the GPU and on the CPU"
+mkdir -p "$tmp/vadcuda/nvidia" "$tmp/vadcpu"; : > "$tmp/vadcuda/nvidia/__init__.py"
+cp "$tmp/cuda/ctranslate2.py" "$tmp/vadcuda/ctranslate2.py"; cp "$tmp/nocuda/ctranslate2.py" "$tmp/vadcpu/ctranslate2.py"
+sed 's/return \[Seg(.*/return [Seg("vad=" + str(vad_filter))], None/' "$tmp/routecuda/faster_whisper.py" > "$tmp/vadcuda/faster_whisper.py"
+cp "$tmp/vadcuda/faster_whisper.py" "$tmp/vadcpu/faster_whisper.py"
+for d in vadcuda vadcpu; do
+  assert "$d: the speech detector is on" "vad=True" "$(py "$tmp/$d" 'print(transcribe.run_model("x.wav", None)[0].text)' HIMMEL_WHISPER_CUDA_LOCK=1 | tail -n 1)"
+done
 
 echo "== the media fetchers pass no model unless --whisper-model was given"
 caller() {

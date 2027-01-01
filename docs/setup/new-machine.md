@@ -13,7 +13,7 @@ Complete checklist for getting a new machine to full working state.
 | **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows | Windows is not supported. |
 
-**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
+**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; Arch: a recipe to build the package yourself, in [`packaging/aur/`](../../packaging/aur/), **not on the AUR yet**; brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 
 See [`docs/internals/harness-compat.md`](../internals/harness-compat.md) for the
 same tiering applied to hook/skill/agent compatibility.
@@ -24,7 +24,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
-| Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
+| Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, Arch recipe | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
 | macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | checked by hand on a Mac |
 
 ---
@@ -39,7 +39,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 |---|---|---|
 | `bash` | 3.2 | macOS ships bash 3.2, and himmel's scripts run on it; the one bash-4 exception is listed [below](#scripts-requiring-bash-4) |
 | `git` | 2.31+ | Worktrees and `git rev-parse --path-format=absolute` |
-| `node` | 18+ to build · **20.17+ to push** | Jira plugin build + plugin-install workflow. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
+| `node` | 18+ to build · **20.17+ to push** · **22.18+ for the status line** | Jira plugin build + plugin-install workflow, status line. On an older node the status line shows only a line that asks for 22.18. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
 | `python3` | 3.10+ | `realpath -m` fallback (macOS) + JSON helpers. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
@@ -1027,7 +1027,7 @@ himmel for every project it also installs the plugins and wires the statusline,
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 
 To **update** an existing checkout later, run `cd ~/himmel && bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
-`git pull` is what delivers himmel updates; marketplace `autoUpdate` does not.
+Updating the himmel checkout is what delivers himmel updates; marketplace `autoUpdate` does not, while the marketplace is a folder of that checkout (the normal setup).
 See [`updating.md`](updating.md).
 
 ### `himmelctl status` — read-only install-state check

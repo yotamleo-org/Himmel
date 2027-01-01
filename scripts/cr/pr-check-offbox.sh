@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|lint TAB name> [--main <sha>, which a lint job needs] --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|lint TAB name> [--main <sha>, which a lint job needs] --jobs <n> --js-jobs <n> --out <new dir> [--at-github <file, lines: a suite that GitHub runs instead>] [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
 # Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -67,13 +67,14 @@ case "$verb" in
     run | judge) ;;
     *) die "usage: pr-check-offbox.sh enabled | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap NAME=VALUE]..." ;;
 esac
-mode="" base="" head="" main="" list="" jobs="" out="" caps="" order="" jobs_file="" js_jobs="" sent="" answer="" hostkey=()
+mode="" base="" head="" main="" list="" jobs="" out="" caps="" order="" jobs_file="" at_github="" js_jobs="" sent="" answer="" hostkey=()
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || die "$1 needs a value, or is unknown"
     case "$1" in
         --mode) case "$2" in batch | all) ;; *) die "unknown mode $2" ;; esac; mode=$2 ;;
         --order) case "$2" in google | boat-google | boat) ;; *) die "unknown order $2" ;; esac; order=$2 ;;
         --jobs-file) jobs_file=$2 ;;
+        --at-github) [ -f "$2" ] || die "--at-github takes a file"; at_github=$2 ;;
         --js-jobs) [[ "$2" =~ ^[1-9][0-9]?$ ]] || die "--js-jobs takes a number from 1 to 99"; js_jobs=$2 ;;
         --boat-secs) [[ "$2" =~ ^[1-9][0-9]{2,3}$ ]] && [ "$2" -gt 200 ] && [ "$2" -le 4200 ] || die "--boat-secs takes a number from 201 to 4200"; BOAT_RUN_SECS=$2 BOAT_LEFT_OUT_SECS=$2 ;;
         --google-hostkey) hostkey=(--google-hostkey "$2") ;;
@@ -513,7 +514,7 @@ printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -
 
 pin() { sed -n "s/^ *$2=\"\{0,1\}\([A-Za-z0-9.]*\)\"\{0,1\}\$/\1/p" "$1" | awk 'NR == 1'; }
 pin_rows() {
-    local pins="$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" go_v uv_v claude_v node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
+    local pins="$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" go_v uv_v claude_v node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums ruff_v ruff_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
     node_v=$(pin "$pins" NODE_VERSION)
     node_sum=$(pin "$pins" NODE_TARBALL_SHA256)
     go_v=$(pin "$pins" GO_VERSION)
@@ -525,17 +526,20 @@ pin_rows() {
     shfmt_sum=$(pin "$HIMMEL_REPO/.github/workflows/ci.yml" shfmt_sha)
     check_v=$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt")
     check_sums=$(sed -n 's/^ *--hash=sha256:\([0-9a-f]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt" | paste -sd, -)
+    ruff_v=$(sed -n 's/^ruff==\([0-9.]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-ruff.txt")
+    ruff_sums=$(sed -n 's/^ *--hash=sha256:\([0-9a-f]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-ruff.txt" | paste -sd, -)
     printf '%s\t%s\t%s\t%s\n' \
         node "$node_v" "https://nodejs.org/dist/v$node_v/node-v$node_v-linux-x64.tar.xz" "$node_sum" \
         bun "$bun_v" "https://github.com/oven-sh/bun/releases/download/bun-v$bun_v/bun-linux-x64.zip" "$bun_sum" \
         shfmt "$shfmt_v" "https://github.com/mvdan/sh/releases/download/v$shfmt_v/shfmt_v${shfmt_v}_linux_amd64" "$shfmt_sum" \
         shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums" \
+        ruff "$ruff_v" "https://files.pythonhosted.org/packages/py3/r/ruff/ruff-$ruff_v-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl" "$ruff_sums" \
         go "$go_v" "https://go.dev/dl/go$go_v.linux-amd64.tar.gz" "$(pin "$pins" GO_LINUX_X64_SHA256)" \
         uv "$uv_v" "https://github.com/astral-sh/uv/releases/download/$uv_v/uv-x86_64-unknown-linux-gnu.tar.gz" "$(pin "$pins" UV_SHA256)" \
         'claude' "$claude_v" "https://downloads.claude.ai/claude-code-releases/$claude_v/linux-x64/claude" "$(pin "$pins" CLAUDE_LINUX_X64_SHA256)"
 }
 pin_rows >"$tmp/payload/pins" &&
-    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 7 ] || refuse "cannot read the tool pins"
+    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 8 ] || refuse "cannot read the tool pins"
 
 python_rows() {
     local requirements="$HIMMEL_REPO/.github/ci-image/requirements-ci.txt" name file version sums wheel tag
@@ -608,7 +612,7 @@ replay_files() {
     tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
 }
 write_payload() {
-    local kind name pins=19
+    local kind name pins=20
     more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
@@ -622,6 +626,9 @@ write_payload() {
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" &&
         cp "$HIMMEL_REPO/scripts/lib/prim.sh" "$tmp/payload/prim.sh" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-checkout.sh" "$tmp/payload/checkout.sh" || refuse "cannot write the payload"
+    if [ -n "$at_github" ]; then
+        ! grep -qvE '^[A-Za-z0-9._/@+-]+[.]sh$' "$at_github" && cp "$at_github" "$tmp/payload/at-github" || refuse "the list of the suites left to GitHub holds something other than paths of suites"
+    fi
     if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then
         [ -f "$SUITE_PARALLEL_DENY" ] && cp "$SUITE_PARALLEL_DENY" "$tmp/deny" || refuse "cannot read the list of SUITE_PARALLEL_DENY"
         awk '$1 == "" || $1 ~ /^#/ { next } $1 !~ /^[A-Za-z0-9._*\/-]*\/[A-Za-z0-9._*-]+[.]sh$/ { exit 1 } { print $1 }' "$tmp/deny" >"$tmp/payload/deny" ||
@@ -630,7 +637,7 @@ write_payload() {
     if grep -q $'^replay\t' "$tmp/payload/jobs"; then
         if replay_files; then
             replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
-            pins=21
+            pins=22
         else
             awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
             [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"

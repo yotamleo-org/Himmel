@@ -40,7 +40,9 @@ build_tree() {
     printf '%s\n' '#!/usr/bin/env bash' '[ -n "${HIMMEL_VM_MODE_CONFIG:-}" ] || exit 3' \
         '[[ "$(jq -r .vm.remote.ssh "$HIMMEL_VM_MODE_CONFIG")" == offbox-*@localhost ]] && [ -r "$(jq -r .vm.remote.identity "$HIMMEL_VM_MODE_CONFIG")" ]' \
         >"$WORK/tree/scripts/test-tarball-install-vm.sh"
-    suite ok '[ -z "${SUITE_ROTATE:-}" ]'
+    suite ok '[ -z "${SUITE_ROTATE:-}" ] && [ "${KEEP_FLOOR_GROUP2:-}" = names ] && [ "$(head -n 1 "$KEEP_FLOOR_MANIFEST")" = "mode impacted" ] &&
+grep -qx "suite scripts/t/test-ok.sh" "$KEEP_FLOOR_MANIFEST" && ! grep -q unlisted "$KEEP_FLOOR_MANIFEST"'
+    suite beside 'grep -qx "suite scripts/t/test-left.sh" "$KEEP_FLOOR_MANIFEST"'
     suite ok2 'exit 0'
     suite ok3 'exit 0'
     suite unlisted 'exit 0'
@@ -50,7 +52,7 @@ build_tree() {
     suite slow 'sleep 20'
     suite unending 'sleep 300'
     suite dark 'exit 0'
-    suite tool '[ "$(shfmt)" = stand-in-shfmt ]'
+    suite tool '[ "$(shfmt)" = stand-in-shfmt ] && [ "$(ruff)" = stand-in-ruff ]'
     suite only '[ "$(ls only-*)" = "$(cat expected.txt)" ]'
     suite tree 'set -e
 [ "$(cat kept.log)" = kept ]
@@ -139,13 +141,14 @@ stand_in() {
 }
 build_tools() {
     local d="$WORK/make" name
-    mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
+    mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" "$d/wheel/ruff-1.data/scripts" || return 1
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
         stand_in go "$d/go/bin/go" && stand_in gofmt "$d/go/bin/gofmt" && echo GOTOOLCHAIN=auto >"$d/go/go.env" && tar -czf "$WORK/tools/go" -C "$d" go &&
         stand_in uv "$d/uv-x86_64-unknown-linux-gnu/uv" && tar -czf "$WORK/tools/uv" -C "$d" uv-x86_64-unknown-linux-gnu &&
         stand_in claude "$WORK/tools/claude" && program "$WORK/tools/claude-broken" 'echo "0.0.0 (Claude Code)"; exit 1' &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
+        stand_in ruff "$d/wheel/ruff-1.data/scripts/ruff" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/ruff" ruff-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
         mkdir -p "$d/jre/bin" && stand_in java "$d/jre/bin/java" && tar -czf "$WORK/tools/java" -C "$d" jre && printf 'made-up jar\n' >"$WORK/tools/tlc" &&
         printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq" &&
@@ -176,6 +179,7 @@ build_anchor() {
     repin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun
     repin .github/workflows/ci.yml 'shfmt_sha=' shfmt
     repin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck
+    repin .github/ci-image/requirements-ruff.txt 'hash=sha256:' ruff
     for s in "$WORK/tree/$T"/test-*.sh; do
         s="$T/${s##*/}"
         case "$s" in
@@ -349,7 +353,7 @@ url="${!#}"
 while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;; https://github.com/jqlang/jq/*) f=jq ;;
-    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;;
+    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://files.pythonhosted.org/*/ruff-*) f=ruff ;;
     https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
     https://files.pythonhosted.org/*/distlib-*) f=distlib ;; https://files.pythonhosted.org/*/virtualenv-*) f=virtualenv ;; https://files.pythonhosted.org/*/nodeenv-*) f=nodeenv ;;
     https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;; https://files.pythonhosted.org/*/packaging-*) f=packaging ;;
@@ -505,7 +509,7 @@ while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 echo "$url" >>"${0%/*}/../curl.log"
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;;
-    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
+    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://files.pythonhosted.org/*/ruff-*) f=ruff ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
     https://downloads.claude.ai/*) f=claude ;; *) exit 22 ;;
 esac
 cp '"'$WORK/tools'"'/"$f" "$to"'
@@ -784,7 +788,7 @@ case_cached_tool_changed() {
     offbox
     check "cached-tool-changed: the second run uses the pinned bytes" rows "tool=pass	0"
     check "cached-tool-changed: the same sandbox" audit_is .start reused
-    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 8"
+    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 9"
 }
 case_root_guest_refused() {
     LIST=(ok)
@@ -2250,10 +2254,12 @@ case_guest_limit() {
     swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
     real_places
     publish "$CASE_NAME"
-    jobs_are ok good.test.mjs nap.test.mjs commands
-    ask google
+    jobs_are ok beside good.test.mjs nap.test.mjs commands
+    echo "$T/test-left.sh" >"$CASE/left"
+    ask google --at-github "$CASE/left"
     check "guest-limit: the run counts" ran_at google
     check "guest-limit: a finished suite" says ok pass 0
+    check "guest-limit: a suite sees what GitHub runs instead" says beside pass 0
     check "guest-limit: a finished file" says good.test.mjs pass 0
     check "guest-limit: the file that was cut" says nap.test.mjs cut - "not finished before the limit"
     check "guest-limit: the job that did not start" says commands cut - "not finished before the limit"
