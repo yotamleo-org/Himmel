@@ -479,7 +479,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const step = stepOf(i, { prs: prsOf.get(key) ?? [], sessions: own, openBlockers: i.blockedBy.filter(isOpenKey), held: holdsOf.has(key) });
     if (step === "done/dropped") return null;
     if (step === "done/merged") return "merged";
-    // A status left behind in Jira says nothing once the change is merged and nobody builds.
     if (f.git?.get(key)?.length && !prsOf.has(key) && !(step.startsWith("agent/") && own.some((s) => s.kind === "build"))) return hasRest(key) ? "part on main" : cannotRead || stillReading ? "unknown" : "merged";
     if (/^(review|checks|go)\//.test(step)) return "in review";
     if (step.startsWith("agent/")) return "being built";
