@@ -396,7 +396,7 @@ They are independent. A `starter` install profile with the `lean` plugin
 profile, recorded in a saved install-profile file, is the ordinary adopter
 setup, and is exactly what `--scope project` gives you.
 
-The plugin profile toggles from a terminal:
+The plugin profile toggles from a terminal and needs the Claude Code command line:
 `node ~/himmel/scripts/himmelctl/bin.js profile lean` turns every
 on-demand plugin off, `profile full` turns them all on, and
 `profile enable <plugin>` or `profile disable <plugin>` toggles one. Which
@@ -525,8 +525,8 @@ common adopter confusion; it is worth reading twice.
 **4. Which guards you may disable, and which you should not.** Each guard has a switch of
 its own, listed in [configuration.md](../configuration.md#32-session-gates-claude-code-hooks).
 To take one out for good, remove its entry from both `settings.json` and
-`settings.local.json` in the project's `.claude/`: the installer writes most guards into both, and
-the next install puts them back. A git check listed in your own
+`settings.local.json` in the project's `.claude/`: the installer writes most guards into both. If the project
+also has Codex checks, take it out of `.codex/hooks.json` too. The next install puts it back. A git check listed in your own
 `.pre-commit-config.yaml` goes when you remove its id there.
 - **Reasonable to disable:** the ticket-ID requirement.
 - **Keep:** `block-read-secrets.sh` (stops `.env`, `*.pem`, `id_rsa` and

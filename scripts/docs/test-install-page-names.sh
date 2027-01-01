@@ -21,8 +21,9 @@ missing_commands() {
   local name
   grep -oE '`/[a-z][a-z:-]*' "$1" | tr -d '`/' | sort -u | while IFS= read -r name; do
     case "$name" in
+      hooks) ;;
       *:*) [ -f "$PLUGINS/${name%%:*}/commands/${name#*:}.md" ] || echo "/$name" ;;
-      *) grep -qxF ".claude/commands/$name.md" <<<"$copied" || [ -f "$PLUGINS/himmel-ops/commands/$name.md" ] || [ -f "$PLUGINS/handover/commands/$name.md" ] || echo "/$name" ;;
+      *) grep -qxF ".claude/commands/$name.md" <<<"$copied" || [ -f "$PLUGINS/himmel-ops/commands/$name.md" ] || [ -f "$PLUGINS/handover/commands/$name.md" ] || [ -f "$PLUGINS/handover/skills/$name/SKILL.md" ] || echo "/$name" ;;
     esac
   done
 }
