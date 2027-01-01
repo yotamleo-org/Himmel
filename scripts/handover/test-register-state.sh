@@ -63,6 +63,26 @@ run --repo-path "$tmp/beta" --state-host "$state2" --user tester --registry "$tm
 [ "$rc" -eq 0 ] && [ ! -e "$tmp/reg2.json.lock" ] || fail "lock must be released after a run (rc=$rc: $out)"
 echo "ok: registry lock held -> refused, released after use"
 
+race_reg="$tmp/race/registry.json"
+mkdir -p "$race_reg.lock"
+printf '%s\n' first > "$race_reg.lock/owner"
+out=$(
+    export RACE_REGISTRY_LOCK="$race_reg.lock"
+    # The registration subprocess invokes these exported test shims.
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_REGISTRY_LOCK" ]; then return 0; fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    bash "$script" --repo-path "$tmp/beta" --state-host "$state2" --user tester --registry "$race_reg"
+) && rc=0 || rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$race_reg" ] && [ "$(cat "$race_reg.lock/owner")" = first ] \
+    || fail "a false mkdir success must leave the registry and the original claim untouched (rc=$rc: $out)"
+echo "ok: a registration that loses the owner claim leaves the registry alone"
+
 root="$(cd "$here/../.." && pwd)"
 cp_dir="$tmp/projcopy"; mkdir -p "$cp_dir/scripts/handover" "$cp_dir/scripts/lib" "$tmp/state3"
 cp "$script" "$cp_dir/scripts/handover/"; cp "$root/scripts/lib/git-clean.sh" "$root/scripts/lib/user-slug.sh" "$cp_dir/scripts/lib/"
