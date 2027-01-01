@@ -1004,6 +1004,12 @@ GONE_DIR="$TMP_ROOT/gone-bin"
 mkdir -p "$GONE_DIR"
 cat > "$GONE_DIR/git" <<'SHIM'
 #!/usr/bin/env bash
+case "$LATE_KIND: $* " in
+    half:*" worktree remove "*)
+        for last; do :; done
+        rm -f "$last/.git"
+        exit 1 ;;
+esac
 case " $* " in
     *" worktree move "*|*" worktree remove "*)
         if [ ! -e "$LATE_DONE" ]; then
@@ -1029,7 +1035,7 @@ esac
 exec "$REAL_GIT" "$@"
 SHIM
 chmod +x "$GONE_DIR/git"
-for kind in none ignored new thread again; do
+for kind in none ignored new thread again half; do
     for shape in merged strays detached parked superseded; do
         tag="$kind-$shape"
         RG=$(mk_fix_repo "repoG$tag") || exit 1
@@ -1055,10 +1061,14 @@ for kind in none ignored new thread again; do
                 expect "13594: $tag: the late file stays beside the new folder" "$out" is_file "$aside/.env"
                 expect "13594: $tag: the new folder stays" "$out" is_file "$WT_G/second.txt"
                 expect "13594: $tag: the place is named" "$out" grepq "$out" -F "now stands at $aside" ;;
+            half)
+                expect "13594: $tag: what is left stands at its old place" "$out" is_dir "$WT_G"
+                expect "13594: $tag: it is reported GUTTED" "$out" grepq "$out" -F "GUTTED"
+                expect "13594: $tag: it is counted failed" "$out" grepq "$out" -F "0 skipped, 1 failed" ;;
         esac
         if [ "$kind" != again ]; then expect "13594: $tag: no half-moved folder is left" "$out" test -z "$aside"; fi
         case "$kind" in
-            none|again) ;;
+            none|again|half) ;;
             *) expect "13594: $tag: git still works in the kept tree" "$out" git -C "$WT_G" status --porcelain ;;
         esac
     done

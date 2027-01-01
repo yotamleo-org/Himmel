@@ -1637,6 +1637,11 @@ remove_unless_late() {
         WORKTREE_LATE="$WORKTREE_KEEP_REASON"
     elif git -C "$PRIMARY_WORKTREE" -c status.showUntrackedFiles=all worktree remove "$@" "$aside" >/dev/null 2>&1; then
         return 0
+    elif ! worktree_intact "$PRIMARY_WORKTREE" "$aside"; then
+        if [ -e "$wt" ] || [ -L "$wt" ] || ! mv "$aside" "$wt"; then
+            echo "WARN clean-garden: what is left of $wt stands at $aside" >&2
+        fi
+        return 1
     fi
     if [ -e "$wt" ] || [ -L "$wt" ] || ! git -C "$PRIMARY_WORKTREE" worktree move "$aside" "$wt" >/dev/null 2>&1; then
         WORKTREE_LATE="${WORKTREE_LATE:-git refused the removal}; the worktree now stands at $aside"
