@@ -1023,6 +1023,12 @@ if [ "$CHECK_MODE" = "1" ]; then
             echo "row $slug: skipped (paid)"
             continue
         fi
+        if ! _ck_model="$(bash "$SCRIPT_DIR/critic-model.sh" "$model")"; then
+            echo "row $slug: dead (the model list names no model for $model)"
+            check_failed="1"
+            continue
+        fi
+        model="$_ck_model"
         case "$row_provider" in
             openai-codex)
                 _ck_ws="$(tmpdir)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }

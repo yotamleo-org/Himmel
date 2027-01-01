@@ -74,6 +74,13 @@ is "the pair record names main's Opus" "$(pair)" claude-opus-8-8
 is "once it is on main the floor review starts and records the newer Opus" "$(floor)" "claude-opus-9-9 claude-opus-9-9"
 printf '%s\n' '{"panel":[{"slug":"claude","model":"opus","provider":"claude-subscription","route_provider":"claude-subscription","tier":"paid","mode":"hard"}]}' > "$tmp/own.json"
 is "a user's own Claude row with the short name starts and records the same Opus" "$(ROWS="$tmp/own.json" floor)" "claude-opus-9-9 claude-opus-9-9"
+check_own() {
+  : > "$tmp/seen"
+  MODEL_SEEN="$tmp/seen" CRITICS_BASE_JSON="$tmp/own.json" CRITICS_LOCAL_JSON="$tmp/none.json" CRITIC_FIRST_PASS="$tmp/critic" \
+    bash "$T/scripts/cr/critic-panel.sh" --check --all-tiers < /dev/null 2> /dev/null | grep '^row claude: '
+  cat "$tmp/seen"
+}
+is "the panel's check asks for the same Opus" "$(check_own | tr '\n' ' ')" "row claude: ok claude-opus-9-9 "
 is "once it is on main the pair record names the newer Opus" "$(pair)" claude-opus-9-9
 
 git_t rm -q --cached "$LIST" && git_t commit -q -m gone || exit 1
