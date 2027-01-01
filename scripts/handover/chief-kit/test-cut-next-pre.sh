@@ -19,13 +19,16 @@ R="$tmp/repo" CALLS="$tmp/calls"
 export CALLS GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q --bare -b main "$tmp/origin.git"
 git init -q -b main "$R" && git -C "$R" remote add origin "$tmp/origin.git"
-for f in scripts/handover/chief-kit/cut-next-pre.sh scripts/release/gen-release-notes.sh scripts/release/audience.json \
+for f in scripts/handover/cut-next-pre.sh scripts/handover/chief-kit/cut-next-pre.sh scripts/release/gen-release-notes.sh scripts/release/audience.json \
     scripts/lib/release_note.py scripts/lib/pr_user_summary.py scripts/lib/commit-class.sh scripts/lib/git-clean.sh; do
     mkdir -p "$R/$(dirname "$f")" && cp "$ROOT/$f" "$R/$f"
 done
-cat > "$R/scripts/handover/chief-kit/cut-tag.sh" <<'STUB'
+cat > "$R/scripts/handover/cut-tag.sh" <<'STUB'
 echo "cut-tag $*" >> "$CALLS"
 [ -z "${CUT_REFUSES:-}" ] || { echo "cut-tag: refusing - a check is red"; exit 4; }
+STUB
+cat > "$R/scripts/handover/chief-kit/cut-tag.sh" <<'STUB'
+echo "tag program at the old path $*" >> "$CALLS"
 STUB
 mkdir "$tmp/bin"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/sleep"
@@ -53,7 +56,7 @@ commit() {
 }
 run() {
     : > "$CALLS"; : > "$tmp/report"; rc=0
-    out=$(PATH="$tmp/bin:$PATH" GH_BIN="$tmp/bin/gh" bash "$R/scripts/handover/chief-kit/cut-next-pre.sh" "$tmp/bin/mac" "$tmp/report" "$@" 2>&1) || rc=$?
+    out=$(PATH="$tmp/bin:$PATH" GH_BIN="$tmp/bin/gh" bash "${CNP:-$R/scripts/handover/cut-next-pre.sh}" "$tmp/bin/mac" "$tmp/report" "$@" 2>&1) || rc=$?
     calls=$(cat "$CALLS") report=$(cat "$tmp/report")
 }
 no_tag() { lacks "$1: no tag" "$(grep '^cut-tag' <<< "$calls" | grep -v -- --dry-run)" "cut-tag"; }
@@ -62,7 +65,7 @@ printf '1.1.3\n' > "$R/VERSION"
 tagged=$(commit README.md "chore: start")
 git -C "$R" tag v1.1.2 && git -C "$R" tag v1.1.3-pre.1
 
-rc=0; bash "$R/scripts/handover/chief-kit/cut-next-pre.sh" >/dev/null 2>&1 || rc=$?
+rc=0; bash "$R/scripts/handover/cut-next-pre.sh" >/dev/null 2>&1 || rc=$?
 check "no words: usage" "$rc" 2
 
 GREEN=- run
@@ -92,6 +95,11 @@ contains "dry run: the inner change is counted" "$out" "1 merged change that you
 lacks "dry run: no Mac" "$calls" "mac "
 no_tag "dry run"
 check "dry run: no line in the report" "$report" ""
+CNP="$R/scripts/handover/chief-kit/cut-next-pre.sh" run --dry-run
+check "old path forwards: rc 0" "$rc" 0
+contains "old path forwards: the same tag" "$out" "v1.1.3-pre.2: would be cut at $green"
+contains "old path forwards: the moved tag program is asked" "$calls" "cut-tag v1.1.3-pre.2 $green --dry-run"
+lacks "old path forwards: the tag program at the old path is not asked" "$calls" "tag program at the old path"
 
 run
 check "cut: rc 0" "$rc" 0

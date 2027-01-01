@@ -35,15 +35,14 @@ luna runs one loop: capture, ingest, link, recall.
    notes that no other note links to and links that point nowhere. It
    changes no note.
 4. **Recall.** qmd searches the vault by words and by meaning, and
-   re-indexes it every day. Claude calls it as a tool, and graphify
-   follows the links from what qmd finds to the notes next to it.
+   re-indexes it every day. Claude calls it as a tool.
 
 ## See how your notes connect
 
 <img src="star-map.svg" alt="A star map of a 50-note sample vault: five named clusters (Release, CI, Accounts, User profile, Search) joined in a chain by linking notes" width="100%">
 
-The star map of a 50-note sample vault, drawn from the graph graphify
-built of it. Each dot is a note and each line a link between two notes.
+The star map of a 50-note sample vault. Each dot is a note and each line
+a link between two notes.
 Notes that link to each other a lot form one coloured cluster, and the
 five clusters with a map note carry its name: Release, CI, Accounts,
 User profile and Search. Two smaller clusters have no map note yet. The
@@ -73,10 +72,10 @@ it needs your notes.
 ## Where luna works
 
 Pick the `luna` profile when you [install himmel](../setup/install.md).
-It adds the vault folders, the session-note hook, the qmd index and
-graphify to your project. The scheduled jobs run only from a himmel
-clone today: the clip pipeline with its vault-lint run, the re-index and
-the map. Bringing them to your project is planned.
+It adds the vault folders, the session-note hook and the qmd index to
+your project. The scheduled jobs run only from a himmel clone today: the
+clip pipeline with its vault-lint run, and the re-index. Bringing them to
+your project is planned.
 
 The vault archive has two halves: `40-Archive/personal/` holds station,
 hardware and life records, and `40-Archive/himmel/` holds himmel project

@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/lib/chokepoint-seam-guard.sh.
-# Usage: bash scripts/lib/test-chokepoint-seam-guard.sh
-# Hermetic: the verdict, overlay and registry rows run on fixture files, the
-# ancestry rows on a fake /proc tree. The gate itself only enforces on the
-# anchor copy under a live claude ancestor, which a suite never is - that
-# end-to-end path is covered by the static wiring rows plus the fail-closed
-# source rows (each chokepoint copied WITHOUT the lib must exit 96).
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 

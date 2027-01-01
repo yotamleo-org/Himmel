@@ -3,7 +3,6 @@
   "base": ["bs@fx"],
   "floor": ["fl@fx"],
   "mcpCatalog": {
-    "himmel-bus": { "command": "npm", "args": ["run", "start"] },
     "playwright": { "command": "npx", "args": ["-y", "pw"] }
   },
   "profiles": {
@@ -18,7 +17,7 @@
       "purpose": "Role-shaped fixture role",
       "enable": ["pb@fx"],
       "denyTools": ["Artifact"],
-      "mcpServers": ["himmel-bus", "qmd"]
+      "mcpServers": ["qmd"]
     },
     "gamma": {
       "purpose": "Read-only fixture role",

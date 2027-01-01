@@ -1,26 +1,49 @@
 #!/usr/bin/env bash
 # compound-extract.sh — the deterministic extract step of the weekly compounding pass.
-# No LLM, no network, read-only.
-#
-# Prints one JSON object per ticket key (JSON lines, sorted by key) for the bucket-root
-# *.md docs that are FINISHED and were modified within --since-days. Finished is the
-# librarian's test: no queue lock, and the newest marker bullet is WRAPPED or HALTED
-# (scripts/lib/worker-tail-status.sh) or the ticket is Done in the Jira mirror. Chief
-# docs and everything under specs/ are never read. A record holds only:
-#   key       the ticket key (the doc name's leading KEY-N)
-#   docs      the doc names of that key, oldest first
-#   bullets   the FINDING / BLOCKED / HALTED / WRAPPED / RESOLVED / READY bullets, each
-#             capped at 600 chars (never the doc body)
-#   pr, sha   the newest PR number and 40-hex head/merge sha seen in those bullets, or ""
-#   comments  the last two comments of the key's Jira mirror file, each capped at 1000
-#             chars, or []
-#
-# Usage: compound-extract.sh [--root DIR] [--bucket DIR] [--mirror DIR] [--since-days N]
-# Defaults: root = handover_root; bucket = <root>/<user_slug>/himmel; mirror =
-# $HIMMEL_JIRA_MIRROR, else ~/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL};
-# --since-days 7 (0 = no window).
-# Exit: 0 ok, 2 usage.
+# Exit: 0 ok, 1 temp file creation failed, 2 usage or missing directory.
 set -uo pipefail
+
+usage() {
+  cat <<'EOF'
+compound-extract.sh — extract finished handover records as JSON lines (one per ticket key, sorted by key).
+
+Read-only; no model calls and no network. Selects bucket-root *.md regular files
+(skipping symlinks, chief docs, subdirectories such as specs/, and locked docs
+or docs with a locked sibling) that start with a ticket key (KEY-N), were
+modified within --since-days, and have a WRAPPED/HALTED tail status or a Done
+statusCategory in the Jira mirror.
+
+Usage:
+  compound-extract.sh [--root DIR] [--bucket DIR] [--mirror DIR] [--since-days N]
+  compound-extract.sh -h | --help
+
+Options:
+  --root DIR      Handover root directory (default: resolved via handover_root).
+  --bucket DIR    Handover bucket directory (default: <root>/<user_slug>/himmel).
+  --mirror DIR    Jira mirror directory (default: $HIMMEL_JIRA_MIRROR, else
+                  ~/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}).
+  --since-days N  Window in days; 0 disables the age filter (default: 7).
+  -h, --help      Show this help and exit 0.
+
+Output fields per JSON line:
+  key, docs, bullets (FINDING/BLOCKED/HALTED/WRAPPED/RESOLVED/READY, each capped
+  at 600 chars), pr, sha, comments (last two Jira mirror comments, each capped
+  at 1000 chars).
+
+Environment:
+  HIMMEL_JIRA_MIRROR  Override default Jira mirror directory.
+  JIRA_PROJECT_KEY    Project key used in the default mirror path (default: HIMMEL).
+  HANDOVER_DIR        Handover root used when --root is omitted.
+  USER_SLUG           User slug used when --bucket is omitted.
+
+Exit codes:
+  0  Succeeded (or --help).
+  1  Temporary file creation failed.
+  2  Bad or missing argument, or root, bucket, or user slug could not be resolved.
+EOF
+}
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/handover-path.sh
@@ -35,6 +58,7 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "compound-extract: $1 needs a value" >&2; exit 2; } ;;
   esac
   case "$1" in
+    -h|--help) usage; exit 0 ;;
     --root) ROOT="$2"; shift 2 ;;
     --bucket) BUCKET="$2"; shift 2 ;;
     --mirror) MIRROR="$2"; shift 2 ;;

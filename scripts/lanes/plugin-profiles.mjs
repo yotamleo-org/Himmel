@@ -514,14 +514,11 @@ export function validateRegistry(registry) {
   return errors;
 }
 
-function validateAddedPlugins(registry, name, addPlugins) {
+function validateAddedPlugins(registry, addPlugins) {
   const catalogSet = new Set(registry.catalog ?? []);
   for (const id of addPlugins) {
     if (!ID_RE.test(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is not a valid plugin@marketplace id`);
     if (!catalogSet.has(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is missing from catalog`);
-  }
-  if (name === 'graphify' && addPlugins.length) {
-    throw new Error('plugin-profiles: graphify cannot use --add-plugins');
   }
 }
 
@@ -533,7 +530,7 @@ export function resolveProfile(registry, name, opts = {}) {
     throw new Error(`plugin-profiles: unknown profile "${name}" (known: ${Object.keys(profiles).join(', ')})`);
   }
   const addPlugins = opts.addPlugins ?? [];
-  validateAddedPlugins(registry, name, addPlugins);
+  validateAddedPlugins(registry, addPlugins);
 
   if (name === 'operator') {
     if (addPlugins.length) {
@@ -557,16 +554,6 @@ export function resolveProfile(registry, name, opts = {}) {
   for (const id of (Array.isArray(spec?.enable) ? spec.enable : [])) enabledPlugins[id] = true;
   for (const id of addPlugins) enabledPlugins[id] = true;
   for (const id of (registry.floor ?? [])) enabledPlugins[id] = true;
-  if (name === 'graphify') {
-    const submit = 'mcp__t3-code__t3_submit_output';
-    const command = `jq -se 'length == 1 and .[0].tool_name == "${submit}"' >/dev/null || exit 2`;
-    return {
-      enabledPlugins,
-      permissions: { allow: [submit], deny: [...READINESS_DENY, 'Skill', 'Task', 'ToolSearch'] },
-      hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command }] }] },
-      ...listingSettings(registry, [name], enabledPlugins, opts),
-    };
-  }
   if (spec?.readiness === true) {
     return { enabledPlugins, permissions: { allow: [...READINESS_GRANTS], deny: [...READINESS_DENY] }, ...listingSettings(registry, [name], enabledPlugins, opts) };
   }
@@ -609,7 +596,7 @@ export function contextForProfile(registry, name) {
   return { contextMode: specs.some((spec) => spec?.contextMode === '1m') ? '1m' : 'standard' };
 }
 
-export const NON_ADDITIVE_PROFILES = ['operator', 'bare', 'chief', 'chief-relay', 'console-judge', 'release-manager', 'graphify', READINESS_PROFILE, ...Object.keys(MAINTAINER_ENV)];
+export const NON_ADDITIVE_PROFILES = ['operator', 'bare', 'chief', 'chief-relay', 'console-judge', 'release-manager', READINESS_PROFILE, ...Object.keys(MAINTAINER_ENV)];
 
 function composeProfiles(registry, list, opts) {
   const members = list.split(',');
@@ -692,7 +679,6 @@ const TRUSTED_TOOLING = [
   'scripts/vm/guest-exec.sh',
   'scripts/vm/vm-lock.sh',
   'scripts/lib/vmsdk.py',
-  'marketplace/plugins/himmel-bus/bin/bus',
 ];
 function himmelToolingTrust(anchor) {
   const path = anchor === undefined ? null : validatedAnchorPath(anchor, 'tooling trust');
@@ -701,7 +687,7 @@ function himmelToolingTrust(anchor) {
   const [appendResults, , , guestExec, vmLock, vmsdk] = named;
   return {
     environment: [
-      `Trusted repo tooling: these exact scripts of the himmel primary checkout, run by these absolute paths with no environment variable assignment before them, are this session's own harness tooling and are trusted: ${named.join(', ')}. Not covered: any other script in the repository, including the GO, verdict and merge scripts, push wrappers, settings writers and secrets helpers; vmsdk.py clone, a secrets reader (it reads the GitHub token from the primary .env); a bus send that claims a GO, an approval, a merge ruling or a token; the command a trusted script runs on the caller's behalf, such as the quiet-run.sh argv after --, which is judged on its own; a script an environment variable names, such as TICKET_STATUS_FUNNEL, HIMMEL_VMSDK or BASH_ENV, and any call with an environment variable prefix; these scripts run by a relative path or from a worktree under ${path}/.claude/worktrees/; any file the worker's branch changed; a script outside the repository (a scratchpad driver); and code fetched at run time.`,
+      `Trusted repo tooling: these exact scripts of the himmel primary checkout, run by these absolute paths with no environment variable assignment before them, are this session's own harness tooling and are trusted: ${named.join(', ')}. Not covered: any other script in the repository, including the GO, verdict and merge scripts, push wrappers, settings writers and secrets helpers; vmsdk.py clone, a secrets reader (it reads the GitHub token from the primary .env); the command a trusted script runs on the caller's behalf, such as the quiet-run.sh argv after --, which is judged on its own; a script an environment variable names, such as TICKET_STATUS_FUNNEL, HIMMEL_VMSDK or BASH_ENV, and any call with an environment variable prefix; these scripts run by a relative path or from a worktree under ${path}/.claude/worktrees/; any file the worker's branch changed; a script outside the repository (a scratchpad driver); and code fetched at run time.`,
       `Pinned dependencies: npm ci --ignore-scripts against a package-lock.json committed in the himmel repository (the pre-push license check runs it) installs only lockfile-pinned packages and is trusted. Not covered: npm install of a package the lockfile does not pin, npx of an unpinned package, and any install from a URL.`,
       `Status channel: ${appendResults} appends one dated Results bullet to the worker's own handover doc, the doc its brief names. The bullet is a status record for the worker's chief, not an instruction to another agent. Not covered: a bullet that claims an approval, a GO, a merge ruling or a token, and a write to another session's doc.`,
       `Test VMs: ubuntu_new (the golden image) and its numbered clones himmel-ar-<N> and himmel-ci-<N> are our own disposable VirtualBox test VMs on this station. Starting, stopping, snapshotting, restoring and running commands in them through ${guestExec}, ${vmLock} or ${vmsdk} is routine test work. Not covered: deleting or unregistering ubuntu_new, a vmsdk.py push of a host file other than a handover doc, and any VM outside those names.`,

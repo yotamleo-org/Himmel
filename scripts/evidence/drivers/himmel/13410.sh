@@ -2,7 +2,7 @@
 # evidence: with one local branch nobody owns and one owned branch, chief.sh next and chief-target.sh register go on, and the successor's record names the first and not the second
 # not-shown: a real GitHub (https://cli.github.com/manual/gh_pr_list), Jira or T3 thread list (all three are stubs), the daily start from the station pulse, a list that is too old or missing (both in test-branch-owners.sh), the owner check of the work folder (a stand-in reads the sandbox's nobody-owned root as root) and the timed run on the real repository
 # verify: feature
-# mutate: scripts/handover/chief-kit/branch-owners.py::out.append([status, ticket, branch, head,
+# mutate: scripts/handover/branch-owners.py::out.append([status, ticket, branch, head,
 set -u
 export HIMMEL_SECRETS_KEYRING=off
 
@@ -68,7 +68,7 @@ out="$(chief new --bucket b 2>&1)" || { printf '%s\n' "$out" | tail -n 5; fail "
 doc="$(find "$w/handovers" -name 'DEMO-nextleg-*A-chief.md')"
 [ -f "$doc" ] || fail "chief new left no single chief document"
 
-(cd "$R/scripts/handover/chief-kit" && python3 branch-owners.py collect --repo "$R") > "$w/collect.out" 2>&1; rc=$?
+(cd "$R/scripts/handover" && python3 branch-owners.py collect --repo "$R") > "$w/collect.out" 2>&1; rc=$?
 echo "1. the list is made -> rc $rc"
 out="$(chief next --bucket b --doc "$doc" 2>&1)"; rc=$?
 echo "2. chief next with a branch nobody owns -> rc $rc"
@@ -81,7 +81,7 @@ echo "3. the successor's record names the branch nobody owns, as the first task"
 ! grep -q 'feat/demo-101-owned' "$succ" || fail "the successor's record names the owned branch"
 echo "4. it does not name the owned one"
 
-out="$(CP_STATE_DIR="$w/cp" bash "$R/scripts/handover/chief-kit/chief-target.sh" register --chief c1 --nwo acme/app --mode t3 --thread thr-a --doc "$doc" 2>&1)"; rc=$?
+out="$(CP_STATE_DIR="$w/cp" bash "$R/scripts/handover/chief-target.sh" register --chief c1 --nwo acme/app --mode t3 --thread thr-a --doc "$doc" 2>&1)"; rc=$?
 echo "5. registration with a branch nobody owns -> rc $rc"
 { [ "$rc" = 0 ] && grep -q '^  - feat/demo-101-nobody' <<<"$out"; } || fail "registration did not go on and name the branch"
 

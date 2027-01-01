@@ -1909,7 +1909,7 @@ function lintPins(table, agents, registry) {
 const HELPER_WORK = [
   ['Worker-brief or `workers.json` drafting, wave prep', 'brief-drafter'],
   ['Ticket audit (still open, fixed or partial)', 'ticket-auditor'],
-  ['Read-only audit or research with qmd, graphify, Jira read, web and the notes vault', 'auditor'],
+  ['Read-only audit or research with qmd, Jira read, web and the notes vault', 'auditor'],
   ['Per-page docs review', 'page-reviewer'],
   ['A specified edit list ending in a machine check', 'edit-runner'],
   ['Other bulk or mechanical Haiku work (a Haiku child never spawns)', 'haiku-worker'],
