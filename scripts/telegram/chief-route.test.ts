@@ -2692,9 +2692,9 @@ function approveEnv(liveHead = H1) {
   expect(Bun.spawnSync(["git", "-C", anchor, "-c", "user.email=t@t.test", "-c", "user.name=tester", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "anchor"]).exitCode).toBe(0);
   expect(Bun.spawnSync(["git", "-C", anchor, "worktree", "add", "-q", "--detach", repo]).exitCode).toBe(0);
   const ledger = join(anchor, ".git", "cr-critic-scores.jsonl");
-  mkdirSync(join(anchor, "scripts", "lib"), { recursive: true }); mkdirSync(join(anchor, "scripts", "cr", "perspectives"), { recursive: true });
+  mkdirSync(join(anchor, "scripts", "lib"), { recursive: true }); mkdirSync(join(anchor, "scripts", "handover", "perspectives"), { recursive: true });
   for (const f of ["outside-contributors.sh", "timeout-bin.sh"]) copyFileSync(join(LIB_DIR, f), join(anchor, "scripts", "lib", f));
-  const persp = join(anchor, "scripts", "cr", "perspectives", "outside-security.md"); writeFileSync(persp, "# fixture outside-security perspective\n");
+  const persp = join(anchor, "scripts", "handover", "perspectives", "outside-security.md"); writeFileSync(persp, "# fixture outside-security perspective\n");
   const psha = createHash("sha256").update(readFileSync(persp)).digest("hex");
   for (const head of [H1, H2]) {
     const report = join(repo, `audit-${head.slice(0, 7)}.md`); writeFileSync(report, `audit pass ${head}\n`);

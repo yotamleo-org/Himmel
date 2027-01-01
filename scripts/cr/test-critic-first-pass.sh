@@ -585,7 +585,7 @@ stale_rc=0; grepq "$pp_gpt$pp_art" -F 'auto-filed as deferred issues' || stale_r
 check "AC6: both prompts name the review ledger and neither says Suggestions are auto-filed as deferred issues" "$(grepq "$pp_gpt" -F 'recorded fix or drop decision in the review ledger' && grepq "$pp_art" -F 'recorded fix or drop decision in the review ledger' && [ "$stale_rc" = 1 ] && echo yes || echo no)" "yes"
 check "P5: gate names removed or weakened guard" "$(grepq "$pp_gpt" -F 'removed or weakened guard' && echo yes || echo no)" "yes"
 check "P5: gate accepts a [context] line citation" "$(grepq "$pp_gpt" -F 'or a [context] line' && echo yes || echo no)" "yes"
-pp_sec="$(printf '%s' "$DIFF" | bash "$CFP" --model x/y --slug s --perspective-file "$HERE/perspectives/outside-security.md" --print-prompt 2>/dev/null)"
+pp_sec="$(printf '%s' "$DIFF" | bash "$CFP" --model x/y --slug s --perspective-file "$HERE/../handover/perspectives/outside-security.md" --print-prompt 2>/dev/null)"
 check "P6: outside-security perspective prompt carries none of the gate markers" "$(markers_in "$pp_sec")" "0"
 check "P6: outside-security perspective prompt keeps the perspective block" "$(grepq "$pp_sec" -F 'Reviewer perspective' && echo yes || echo no)" "yes"
 check "P6: outside-security perspective prompt keeps the file's first heading" "$(grepq "$pp_sec" -F '# Outside security' && echo yes || echo no)" "yes"

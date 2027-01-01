@@ -132,6 +132,7 @@
 # The critic behaviour set and the reviewer eval that measures it: every path
 # scripts/eval/review-panel/cbs.txt expands to, the eval's fixtures, key and rows, and the eval libraries score.py imports.
 ^scripts/cr/(critic-|panel-first-pass\.sh$|perspectives/)
+^scripts/handover/perspectives/
 ^scripts/lib/critics-config\.sh$
 ^scripts/hermes/invoke\.sh$
 ^scripts/eval/review-panel/(cbs\.txt|fixtures/|key/|results\.jsonl|[^/]+\.(sh|py)$)
@@ -141,6 +142,7 @@
 # The stage-2 security audit of an unlisted outside author's PR and the perspective its critic reads.
 ^scripts/cr/outside-security-audit\.sh$
 ^scripts/cr/perspectives/outside-security\.md$
+^scripts/handover/perspectives/outside-security\.md$
 # The CodeRabbit thread recorder merge-on-green.sh runs after a merge.
 ^scripts/cr/cr-thread-recorder\.sh$
 # The Telegram routing files that carry an approval: the chief route, live chief file, gate, router and poller.

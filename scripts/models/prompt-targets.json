@@ -80,6 +80,7 @@
     "scripts/telegram/run-prompt.md",
     "scripts/cr/floor-reviewer.md",
     "scripts/cr/perspectives/*.md",
+    "scripts/handover/perspectives/*.md",
     "scripts/lanes/haiku-paragraphs.md",
     "scripts/eval/lane-quality/*rubric*.md",
     "scripts/eval/retrieval-eval/pilot/*-prompt.md",
@@ -125,6 +126,8 @@
     "scripts/eval/retrieval-eval/pilot/task-prompt.md",
     "scripts/handover/chief-kit/drift-brief.py",
     "scripts/handover/chief-kit/gen-briefs.py",
+    "scripts/handover/perspectives/evidence-claim.md",
+    "scripts/handover/perspectives/outside-security.md",
     "scripts/telegram/run-prompt.md"
   ]
 }

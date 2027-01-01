@@ -330,7 +330,7 @@ script reads the PR's full diff from its merge base as text (fetched through
 `pr-check-outside.sh --fetch-only`) and runs none of its files. It runs five hard checks: H1 a bidi or
 invisible character on an added line, H2 a git, install or tool-run file, H3 a changed package
 lifecycle script, H4 a lockfile source off the default registry, and H5 a symlink or gitlink. Then it
-makes one codex critic call under `scripts/cr/perspectives/outside-security.md`. The counts come from
+makes one codex critic call under `scripts/handover/perspectives/outside-security.md`. The counts come from
 the score row that call wrote. Trust-path hits and binary files are flagged in the report and never
 set the verdict. The verdict is `fail` on any hard hit or a Critical, `flagged` on an Important, a
 dropped citation or critic exit 4, else `pass`. The row carries the hash of a report under
