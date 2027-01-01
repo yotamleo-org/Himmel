@@ -20,11 +20,11 @@ search_off="${QMD_DAEMON_OFF_FLAG:-$state/qmd-daemon.off}" # t13b-ok: reads the 
 _slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_'; }
 _hash() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null || cksum; } | cut -d' ' -f1 | cut -c1-16; }
 
-# prim-ok: with_lock without flock refuses after a killed owner; this lock is the kernel's, so it ends with the run that holds it
 send_lock() {
     mkdir -p "$dedupe_dir.locks" 2>/dev/null
     { exec 8>> "$dedupe_dir.locks/$(_slug "$1")"; } 2>/dev/null || return 1
     if command -v flock >/dev/null 2>&1; then
+        # prim-ok: with_lock without flock refuses after a killed owner; this lock is the kernel's, so it ends with the run that holds it
         flock -x 8
     else
         perl -MFcntl=LOCK_EX -e 'open(my $lock, ">&=8") or exit 2; flock($lock, LOCK_EX) or exit 2;'
@@ -92,7 +92,6 @@ escalate() {
     trap : HUP INT TERM
     text="${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log"
     case "$cause" in unknown*) tell_chief "$(_slug "$worker") failed and gave no cause. Its words are in cadence-alerts.log." "alert" && told=1 ;; esac
-    # A child of its own: when this run is killed, it still waits for the sender, writes the mark and only then lets go of the lock.
     (
         trap : HUP INT TERM
         [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || exit 1

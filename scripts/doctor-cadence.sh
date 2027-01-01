@@ -206,7 +206,6 @@ old_credit_sender_runs() {
 
 alert_credit_lapse() {
     local day i=0
-    # A morning report job of this checkout from before the update does not know the send lock: let it finish and mark what it sent. A stuck one is not waited for, a second alert is better than none.
     while [ "$i" -lt 60 ] && old_credit_sender_runs "$1"; do sleep 2; i=$((i + 1)); done
     for day in $(node "$1/scripts/lib/api-credit-state.mjs" expiry --due </dev/null); do
         CADENCE_ALERT_FILE=/dev/null bash "$1/scripts/luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page"
