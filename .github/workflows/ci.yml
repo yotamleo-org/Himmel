@@ -2,7 +2,7 @@ name: CI
 
 on:
   # The full run on main. A pull request starts pr.yml instead. Every job here is ubuntu only.
-  # main-full.yml starts it at every tenth merged commit and once a night if main moved. The step
+  # main-full.yml starts it after every merge and once a night if main moved. The step
   # "Merge range since the previous main run" lists the merges it covers, and main-sweep-red.yml names
   # them in the main-red issue.
   # By hand: gh workflow run ci.yml --ref main

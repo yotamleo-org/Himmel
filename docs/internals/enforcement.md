@@ -4636,12 +4636,12 @@ the panel's own non-Claude rows are the only source.
 
 ### Main CI cadence — after a merge, one run at a time
 
-`main-full.yml` starts `ci.yml` at every tenth merged commit, and once a night if main moved. One run goes at a
+`main-full.yml` starts `ci.yml` after every merge, and once a night if main moved. One run goes at a
 time and only the newest waits behind it; a running one is not cancelled.
 `gh workflow run ci.yml --ref main` starts it by hand. A pull request does not start it. The night
 keeps the full guard-corpus replay (`proofs-nightly.yml`).
 
-- **A break can span ten merges and more.** The run's "Merge range since the previous main run" step summary
+- **A break can span the merges that landed during one run.** The run's "Merge range since the previous main run" step summary
   lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
 - **A merge with no run at its sha is unknown, neither red nor green**; most
   merges have none. The red signal is the newest completed

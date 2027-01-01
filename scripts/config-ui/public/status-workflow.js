@@ -24,7 +24,7 @@ const STAGES = [
   { id: "review", label: "Pull request", gate: "No conflicts", gateWhy: "The branch is pushed, opened as a pull request and merges cleanly with main.", step: "wf/upload,wf/conflict" },
   { id: "checks", label: "PR checks", gate: "Checks green", gateWhy: "Safety scans, lint and affected tests in pr.yml all pass.", step: "wf/checks,wf/red-check" },
   { id: "go", label: "Ready to merge", gate: "Auto-merged", gateWhy: "Green pull requests enter the merge queue; outside or robot changes wait for your approval.", step: "wf/passed,wf/queue,wf/operator" },
-  { id: "done", label: "On main", gate: "Full run green", gateWhy: "The full suite runs on main after every tenth merge and nightly.", step: "done/merged" },
+  { id: "done", label: "On main", gate: "Full run green", gateWhy: "The full suite runs on main after every merge and nightly.", step: "done/merged" },
 ];
 const STATES = [
   { id: "backlog", t: "Backlog", c: "todo", col: 0, row: 0, who: ["Chief"], where: ["local"], steps: ["todo/backlog"], why: "Not pulled into active work yet.", back: [] },
@@ -36,7 +36,7 @@ const STATES = [
   { id: "passed", t: "Checks passed", c: "go", col: 0, row: 6, who: ["GitHub"], where: ["github"], steps: ["wf/passed"], why: "All pull request checks passed and the pull request is not yet in the merge queue.", back: [] },
   { id: "queue", t: "Merge queue", c: "go", col: 0, row: 7, who: ["GitHub"], where: ["github"], steps: ["wf/queue"], why: "Pull requests queued in merge-when-green or with auto-merge armed wait here to squash-merge into main.", back: [] },
   { id: "merged", t: "Merged on main", c: "done", col: 0, row: 8, who: ["GitHub"], where: ["github"], steps: ["done/merged"], why: "Squash-merged into main and the ticket is done.", back: [] },
-  { id: "full-ci", t: "Full test run on main", c: "done", col: 0, row: 9, who: ["GitHub Actions"], where: ["ci"], steps: [], why: "main-full.yml runs the full ci.yml test suite on main after every tenth merge and once a night if main moved. A new version is tagged only where a full run passed.", back: [] },
+  { id: "full-ci", t: "Full test run on main", c: "done", col: 0, row: 9, who: ["GitHub Actions"], where: ["ci"], steps: [], why: "main-full.yml runs the full ci.yml test suite on main after every merge and once a night if main moved. A new version is tagged only where a full run passed.", back: [] },
   { id: "hold", t: "On hold", c: "todo", col: 1, row: 1, who: ["Chief"], where: ["local"], steps: HOLD_LIST, why: "Waiting on another ticket, a file held by another worker, a blocked start or a hold on the ticket or pull request.", back: [["ready", "the blocker merges or the hold lifts"]] },
   { id: "finding", t: "Review finding", c: "built", col: 1, row: 3, who: ["Worker", "Reader"], where: ["worktree"], steps: [], why: "The reader or judge found a problem. The worker fixes it, checks again and sends the fix back to the one who found it.", back: [["review", "fixed and re-checked"]] },
   { id: "conflict", t: "Conflict with main", c: "review", col: 1, row: 4, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"], why: "Main changed the same lines. The worker merges main in, resolves the conflict and checks run again.", back: [["checks", "conflicts resolved and pushed"]] },
@@ -50,7 +50,7 @@ const ROLES = [
   ["Worker", "Owns one ticket in its own worktree until it is on main.", ["Writes the change with a test that fails before and passes after", "Runs the proof on a test machine and shows it works end to end", "Fixes findings, pushes, opens the pull request and arms auto-merge"]],
   ["Reader", "Read-only sub-agent from another model family.", ["Reads the diff for faults and edits nothing", "Checks the worker’s fix when something was found"]],
   ["Judge", "Read-only sub-agent alongside the reader.", ["Checks whether the change does what the ticket asks and the proof shows it"]],
-  ["GitHub Actions", "Automatic checks on pull requests and on main.", ["Runs three safety scans, lint and affected tests in pr.yml", "Runs the full test suite on main after every tenth merge and nightly"]],
+  ["GitHub Actions", "Automatic checks on pull requests and on main.", ["Runs three safety scans, lint and affected tests in pr.yml", "Runs the full test suite on main after every merge and nightly"]],
   ["You", "Decide what only you can decide.", ["Approve pull requests from outside authors or robot accounts", "Answer what is under Needs you"]],
 ];
 

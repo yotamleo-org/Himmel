@@ -50,7 +50,7 @@ or its `test/` or `tests/` folder. This local rule also applies to files at the 
 With `PICK_SCANS_UP_TO=<seconds>`, as `pr.yml` calls it, it adds the `long` scans of `final-check-scans.txt`
 that take no longer than that; the `run` rows run in the `lint` job. The check before an upload leaves them out.
 
-`ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
+`ci.yml` is the full run on main. `main-full.yml` starts it after every merge, and once a night
 if main moved, one run at a time; its summary lists the merges it covers.
 By hand: `gh workflow run ci.yml --ref main`.
 The full guard-corpus replay (about 143 minutes) runs at night in `proofs-nightly.yml`; the run on main
