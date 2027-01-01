@@ -84,7 +84,7 @@ function buildEntry(item, ctx, diagnosticState) {
       const dir = install.target === 'jira-cli' ? path.join(scriptsDir, 'jira') : path.join(scriptsDir, 'bitbucket');
       return {
         cmd: 'bash',
-        args: ['-c', 'cd "$1" && (if command -v bun >/dev/null 2>&1; then bun install && bun run build; else npm install && npm run build; fi)', 'himmel-build', dir],
+        args: ['-c', 'cd "$1" && (if command -v bun >/dev/null 2>&1; then bun install && bun run build; else npm ci && npm run build; fi)', 'himmel-build', dir],
       };
     }
     case 'observability': {

@@ -5,8 +5,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DISPATCH="$SCRIPT_DIR/dispatch-codex-exec.sh"
 LOCK_LIB="$SCRIPT_DIR/../lib/shared-branch-lock.sh"
-CRITIC_MODEL="$(node -e 'process.stdout.write(require(process.argv[1]).panel.find(x => x.slug === "codex").model)' "$SCRIPT_DIR/../cr/critics.json")"
-CRITIC_EFFORT="$(node -e 'process.stdout.write(require(process.argv[1]).panel.find(x => x.slug === "codex").effort)' "$SCRIPT_DIR/../cr/critics.json")"
+CRITIC_MODEL="$(node -e 'process.stdout.write(require(process.argv[1]).panel.find(x => x.slug === "codex").model)' "$SCRIPT_DIR/../handover/critics.json")"
+CRITIC_EFFORT="$(node -e 'process.stdout.write(require(process.argv[1]).panel.find(x => x.slug === "codex").effort)' "$SCRIPT_DIR/../handover/critics.json")"
 unset CODEX_CRITICS_FILE
 
 fails=0

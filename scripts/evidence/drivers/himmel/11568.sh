@@ -20,8 +20,8 @@ echo "the tree"
 node "$check" || fail "the guide and the list disagree on the tree"
 
 work="$(mktemp -d "${TMPDIR:?}/ev-11568.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-mkdir -p "$work/scripts/lanes" "$work/scripts/cr" "$work/docs/internals" || fail "no scratch tree"
-for f in scripts/lanes/lanes.json scripts/cr/critics.json scripts/claude-openrouter; do
+mkdir -p "$work/scripts/lanes" "$work/scripts/handover" "$work/docs/internals" || fail "no scratch tree"
+for f in scripts/lanes/lanes.json scripts/handover/critics.json scripts/claude-openrouter; do
     cp "$f" "$work/$f" || fail "cannot copy $f"
 done
 

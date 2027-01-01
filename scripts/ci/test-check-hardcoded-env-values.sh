@@ -127,6 +127,69 @@ run_case "a user whose name starts with runner (dash)" 1 scripts/ci/gcp-runner-s
 run_case "a path variable ending in home" 0 scripts/probe.sh 'echo z > "$ROOT/home/outside.txt"'
 run_case "pages url in first-party site config" 1 site/astro.config.mjs "const u = 'https://someone.github.io/Repo/';"
 
+echo "== a carried folder: the makers' own line passes, a line of ours does not =="
+theirs='const sample = "/ho''me/user/my-project";'
+ours='const mine = "/ho''me/alice/work";'
+maker_commit() {
+    local dir="$tmp/makers/$1"
+    shift
+    mkdir -p "$dir/src" && printf '%s\n' "$@" > "$dir/src/a.ts" && git -C "$dir" add -A \
+        && git -C "$dir" -c user.name=m -c user.email=m@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m m \
+        && git -C "$dir" rev-parse HEAD
+}
+mkdir -p "$tmp/makers/maker/tool" "$tmp/makers/other/tool"
+for maker in maker/tool other/tool; do
+    git init -q -b main "$tmp/makers/$maker"
+    git -C "$tmp/makers/$maker" config uploadpack.allowFilter true
+    git -C "$tmp/makers/$maker" config uploadpack.allowAnySHA1InWant true
+done
+pin=$(maker_commit maker/tool first) || { echo "FAIL: first maker commit failed"; exit 1; }
+newpin=$(maker_commit maker/tool first "$theirs") || { echo "FAIL: second maker commit failed"; exit 1; }
+otherpin=$(maker_commit other/tool first "$ours") || { echo "FAIL: other maker commit failed"; exit 1; }
+git -C "$tmp/makers/maker/tool" checkout -q -b fork
+forkpin=$(maker_commit maker/tool first "$ours") || { echo "FAIL: fork commit setup failed"; exit 1; }
+git -C "$tmp/makers/maker/tool" checkout -q main
+printf '[url "file://%s/makers/"]\n\tinsteadOf = https://github.com/\n' "$tmp" > "$tmp/makers.gitconfig"
+record() { printf 'upstream_repo:   https://github.com/%s\npinned_commit:   %s  # v2\n' "$1" "$2"; }
+git -C "$repo" checkout -q -B carried-base "$base"
+mkdir -p "$repo/carried/src"
+record maker/tool "$pin" > "$repo/carried/VENDORED.md"
+printf 'first\n' > "$repo/carried/src/a.ts"
+git -C "$repo" add -A
+git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "carried base" || { echo "FAIL: carried base commit failed"; exit 1; }
+cbase=$(git -C "$repo" rev-parse HEAD) || { echo "FAIL: carried base lookup failed"; exit 1; }
+carried_case() {
+    local name="$1" want="$2" maker="$3" at="$4" path="$5" rc out
+    shift 5
+    git -C "$repo" checkout -q -B case "$cbase" || { fail "$name: setup checkout failed"; return; }
+    record "$maker" "$at" > "$repo/carried/VENDORED.md"
+    { printf 'first\n'; printf '%s\n' "$@"; } > "$repo/$path" || { fail "$name: setup write failed"; return; }
+    printf '%s  %s\n' "$(git -C "$repo" hash-object "$path")" "${path#carried/}" > "$repo/carried/VENDORED.manifest"
+    git -C "$repo" add -A || { fail "$name: setup add failed"; return; }
+    out=$(cd "$repo" && GIT_CONFIG_GLOBAL="$tmp/makers.gitconfig" bash "$LINT" --staged 2>&1); rc=$?
+    if [ "$rc" -eq "$want" ]; then pass "$name, staged (rc=$rc)"; else fail "$name, staged: want rc=$want got rc=$rc: $out"; fi
+    git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "case $name" || { fail "$name: setup commit failed"; return; }
+    out=$(cd "$repo" && GIT_CONFIG_GLOBAL="$tmp/makers.gitconfig" bash "$LINT" "$cbase" 2>&1); rc=$?
+    if [ "$rc" -eq "$want" ]; then pass "$name (rc=$rc)"; else fail "$name: want rc=$want got rc=$rc: $out"; fi
+    LAST_OUT="$out"
+}
+carried_case "the makers' file, unchanged, at a moved pin" 0 maker/tool "$newpin" carried/src/a.ts "$theirs"
+out=$(cd "$repo" && GIT_CONFIG_GLOBAL="$tmp/makers.gitconfig" bash "$LINT" --tree 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "the makers' file passes the whole-tree scan (rc=$rc)"; else fail "the makers' file passes the whole-tree scan: want rc=0 got rc=$rc: $out"; fi
+carried_case "a line of ours next to theirs, manifest re-recorded" 1 maker/tool "$newpin" carried/src/a.ts "$theirs" "$ours"
+case "$LAST_OUT" in *my-project*) fail "only our line is named: $LAST_OUT" ;; *carried/src/a.ts:3:*) pass "only our line is named" ;; *) fail "only our line is named: $LAST_OUT" ;; esac
+carried_case "their line changed by us" 1 maker/tool "$newpin" carried/src/a.ts "$theirs // ours"
+carried_case "a file the makers do not have, listed in the manifest" 1 maker/tool "$newpin" carried/src/b.ts "$theirs"
+carried_case "a pin whose file lacks the line" 1 maker/tool "$pin" carried/src/a.ts "$theirs"
+carried_case "the change names another maker" 1 other/tool "$otherpin" carried/src/a.ts "$ours"
+carried_case "a pin on a fork's commit with a line of ours" 1 maker/tool "$forkpin" carried/src/a.ts "$ours"
+carried_case "a pin that is no full commit" 1 maker/tool main carried/src/a.ts "$theirs"
+carried_case "a commit nobody has" 1 maker/tool 3333333333333333333333333333333333333333 carried/src/a.ts "$theirs"
+mv "$tmp/makers/maker/tool" "$tmp/makers/maker/gone"
+carried_case "no answer from the makers' repo" 1 maker/tool "$newpin" carried/src/a.ts "$theirs"
+mv "$tmp/makers/maker/gone" "$tmp/makers/maker/tool"
+carried_case "their line outside the carried folder" 1 maker/tool "$newpin" scripts/a.ts "$theirs"
+
 echo "== base handling =="
 git -C "$repo" checkout -q -B case "$base"
 printf '%s\n' "$SLUG_LINE" > "$repo/scripts/tip.sh"

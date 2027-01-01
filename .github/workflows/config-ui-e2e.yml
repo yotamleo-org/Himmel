@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/config-ui/**'
       - '.github/workflows/config-ui-e2e.yml'
+      - '.github/scripts/apt-install.sh'
       - '.bun-version'
   workflow_dispatch:
   schedule:
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: scripts/config-ui/tests/e2e
@@ -47,8 +48,22 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('scripts/config-ui/tests/e2e/bun.lock') }}
+      - name: Download Chromium
+        timeout-minutes: 2
+        run: ./node_modules/.bin/playwright install chromium
       - name: Provision Chromium and system dependencies
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        timeout-minutes: 5
+        env:
+          APT_T_PLAIN: 60
+          APT_T_ALT: 60
+        run: |
+          missing="$(./node_modules/.bin/playwright install-deps --dry-run chromium)" && exit 0
+          if ! grep -q '^Missing' <<< "$missing"; then
+            sudo timeout -k 10 60 apt-get update || echo "the package index was not refreshed"
+            missing="$(./node_modules/.bin/playwright install-deps --dry-run chromium)" && exit 0
+          fi
+          mapfile -t pkgs < <(sed -n 's/^  \([^ ]*\)$/\1/p' <<< "$missing")
+          bash "$GITHUB_WORKSPACE/.github/scripts/apt-install.sh" "${pkgs[@]}"
       - name: Pinned gitleaks for the browser tests that write rows
         timeout-minutes: 3
         run: |
