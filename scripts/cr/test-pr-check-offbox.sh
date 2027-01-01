@@ -199,7 +199,12 @@ while :; do
 done
 if [ -z "$user" ]; then
     [ "$1" != unshare ] || exec "$@"
-    case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure" ;; esac
+    case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure"
+        rm -f "$machine/probe-log"
+        for word in "$@"; do
+            case "$word" in HOME=*/measure) word=${word#HOME=}; [ ! -f "${word%/*}/probe.log" ] || cp "${word%/*}/probe.log" "$machine/probe-log" ;; esac
+        done ;;
+    esac
     case "$*" in *"$machine/kept-"*) ;; *) exec "$@" ;; esac
     [ "$1" != rm ] || [ ! -e "$machine/programs-stay" ] || exit 1
     for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u+w "$folder"; done
@@ -220,12 +225,44 @@ case "$*" in
     "sudo -n true") [ -e "$machine/has-sudo" ]; exit ;;
     "test -w /var/run/docker.sock") [ -e "$machine/has-docker" ]; exit ;;
 esac
+wait_for() { for _ in $(seq "$2"); do [ ! -e "$1" ] || return 0; sleep 0.1; done; return 1; }
+case "$*" in
+    *" bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh")
+        echo start >>"$machine/deps"
+        echo "install started" >>"$machine/order"
+        setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"
+        code=$?
+        echo "end $code" >>"$machine/deps"
+        echo "install ended $code" >>"$machine/order"
+        exit "$code" ;;
+    *" ssh-keygen -q -t ed25519 "*/guest-key)
+        if [ -e "$machine/hold-key" ] && [ ! -e "$machine/signal" ]; then
+            echo "key held" >>"$machine/order"
+            wait_for "$machine/signal" 1200 || echo "never released" >>"$machine/hold-key"
+        fi ;;
+    *" --uncut scripts/test-tarball-install-vm.sh") echo "install suite" >>"$machine/order" ;;
+    *" install -d -m 700 "*/himmel_tmp)
+        [ ! -e "$machine/hold" ] || wait_for "$machine/signal" 1200 || echo "never released" >>"$machine/hold" ;;
+    *"run-shell-tests.sh --only-list"*)
+        [ ! -e "$machine/npm-stays" ] || wait_for "$machine/npm-runs" 200 || echo "npm never ran" >>"$machine/look"
+        lock=free ended=no left=none
+        for folder in "$machine"/users/*/himmel-offbox/run/himmel/marketplace/plugins/obsidian-triage/tools/.ensure-deps.lock; do [ ! -d "$folder" ] || lock=held; done
+        [ "$(tail -n 1 "$machine/deps" 2>/dev/null)" != "end 0" ] || ended=well
+        if [ -e "$machine/left-pid" ]; then
+            read -r pid <"$machine/left-pid"
+            if ! [[ "$pid" =~ ^[0-9]+$ ]] || ! '"$(command -v ps)"' -o stat= -p "$$" >/dev/null; then left=unknown
+            else case "$('"$(command -v ps)"' -o stat= -p "$pid")" in "" | Z*) left=gone ;; *) left=alive ;; esac; fi
+        fi
+        echo "lock $lock, ended $ended, left $left" >>"$machine/look"
+        : >"$machine/npm-go"
+        echo "shell tests" >>"$machine/order" ;;
+esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
     program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && PYTHONDONTWRITEBYTECODE=1 "$front/pre-commit") >"$HOME/.machine/said" 2>&1; :'
     program "$login/useradd" 'name=${!#} machine="$HOME/.machine"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
-mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
+mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" && echo user >>"$machine/order" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
     printf "[url \"file://'"$WORK"'/public.git\"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol \"file\"]\n\tallow = always\n" >"$machine/users/$name/.gitconfig" &&
     if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
@@ -2298,6 +2335,223 @@ READY
     check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
     check "js-setup: nothing is left" clean_machine "$MB"
 }
+PLUGIN=marketplace/plugins/obsidian-triage
+plugin_ready() {
+    real_places
+    left_out_on
+    mkdir -p "$WT/$PLUGIN/tools" "$WT/$PLUGIN/tests"
+    cp "$REPO/$PLUGIN/tools/ensure-deps.sh" "$REPO/$PLUGIN/tools/.gitignore" "$WT/$PLUGIN/tools/" || exit 1
+    write "$PLUGIN/tests/test-packages.sh" "test -f $PLUGIN/tools/node_modules/js-yaml/package.json"
+}
+plugin_jobs() {
+    jobs_are ok
+    printf 'shell\t%s\n' "${@/#/$PLUGIN/tests/}" >>"$CASE/jobs"
+}
+plugin_npm() {
+    program "$1/tools/npm" 'machine="${0%/*}/.."
+[ "$1" = install ] || exit 1
+wait_for() { for _ in $(seq 1500); do [ ! -e "$1" ] || return 0; sleep 0.1; done; exit 1; }
+: >"$machine/npm-runs"
+'"$2"'
+mkdir -p node_modules/js-yaml && echo "{}" >node_modules/js-yaml/package.json'
+}
+plugin_ask() {
+    rm -f "$MB"/{deps,look,hold,signal,decisions,left-pid,npm-runs,npm-go,npm-stays,npm-mark,npm-sleeps,npm-woke,order,hold-key}
+    [ "$#" = 0 ] || touch "${@/#/$MB/}"
+    ask boat
+}
+plugin_keeper() {
+    rm -rf "$CASE/anchor"
+    ANCHOR="$WORK/anchor"
+    own_anchor
+    KEEPER="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh"
+}
+plugin_says() { T=$PLUGIN/tests says "$@"; }
+plugin_red() { [ "$rc $(awk -F '\t' -v name="$PLUGIN/tests/test-$1.sh" '$1 == name { print $2 }' "$OUT/verdicts")" = "0 red" ]; }
+deps_are() { [ "$(paste -sd ' ' - 2>/dev/null <"$MB/deps")" = "$1" ]; }
+file_is() { [ "$(cat "$MB/$1")" = "$2" ]; }
+case_plugin_packages() {
+    local tiers=scripts/ci/suite-tiers.tsv seen="lock free, ended well, left gone"
+    plugin_ready
+    plugin_npm "$MB" 'sleep 300 <&- >&- 2>&- &
+echo "$!" >"$machine/left-pid"
+until '"$(command -v ps)"' -o comm= -p "$!" | grep -q "sleep$"; do sleep 0.1; done'
+    write "$PLUGIN/tests/test-daily-packages.sh" "test -f $PLUGIN/tools/node_modules/js-yaml/package.json"
+    write "$tiers" "$(cat "$WT/$tiers")"$'\n'"$PLUGIN/tests/test-daily-packages.sh"$'\tdaily\tmade up'
+    plugin_jobs test-packages.sh
+    plugin_ask
+    check "plugin-packages: a normal test: the run counts" ran_at boat
+    check "plugin-packages: a normal test finds its packages" plugin_says packages pass 0
+    check "plugin-packages: the test beside it passes" says ok pass 0
+    check "plugin-packages: the install ended well, and what it left is ended, before the first test starts" file_is look "$seen"
+    check "plugin-packages: the machine is clean" clean_machine "$MB"
+    printf 'shell\t%s\n' "$PLUGIN/tests/test-daily-packages.sh" >"$CASE/jobs"
+    plugin_ask
+    check "plugin-packages: only a daily test: the run counts" ran_at boat
+    check "plugin-packages: a daily test finds its packages" plugin_says daily-packages pass 0
+    check "plugin-packages: a daily test: the install ended well before it starts" file_is look "$seen"
+    plugin_jobs test-packages.sh test-daily-packages.sh
+    plugin_ask
+    check "plugin-packages: both lists: the normal test passes" plugin_says packages pass 0
+    check "plugin-packages: both lists: the daily test passes" plugin_says daily-packages pass 0
+    check "plugin-packages: both lists: one install" deps_are "start end 0"
+    mkdir -p "$WT/$PLUGIN-extra/tests"
+    write "$PLUGIN/tests/beside.test.mjs" 'import { test } from "node:test"; test("one", () => {});'
+    write "$PLUGIN-extra/tests/test-sibling.sh" 'exit 0'
+    printf '%s\t%s\n' js "$PLUGIN/tests/beside.test.mjs" shell "$PLUGIN-extra/tests/test-sibling.sh" >"$CASE/jobs"
+    plugin_ask
+    check "plugin-packages: no shell test of the plugin: its JavaScript test passes" plugin_says beside.test.mjs pass 0
+    T=$PLUGIN-extra/tests check "plugin-packages: no shell test of the plugin: the test of another plugin passes" says sibling pass 0
+    check "plugin-packages: no shell test of the plugin: no install" test ! -e "$MB/deps"
+    plugin_keeper
+    swap "$KEEPER" "as_test bash $PLUGIN/tools/ensure-deps.sh </dev/null >/dev/null 2>&1" "{ as_test bash $PLUGIN/tools/ensure-deps.sh </dev/null >/dev/null 2>&1 & }"
+    swap "$KEEPER" $'    end_all\nfi\nif [ "$place" = boat ]' $'fi\nif [ "$place" = boat ]'
+    publish "$CASE_NAME"
+    plugin_npm "$MB" 'wait_for "$machine/npm-go"'
+    plugin_jobs test-packages.sh
+    plugin_ask npm-stays
+    check "plugin-packages: control: an install that still runs is seen" file_is look "lock held, ended no, left none"
+}
+plugin_no_verdict() {
+    check "$1: no verdict without the packages" nothing 75 "no result from a test machine (boat: cannot install the packages of $PLUGIN/tools)"
+    check "$1: the machine is clean" clean_machine "$MB"
+}
+case_plugin_packages_fail() {
+    plugin_ready
+    program "$MB/tools/npm" 'exit 1'
+    plugin_jobs test-packages.sh
+    plugin_ask
+    plugin_no_verdict plugin-packages-fail
+    check "plugin-packages-fail: the install ran and failed" deps_are "start end 1"
+}
+plugin_limit_keeper() {
+    plugin_keeper
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    [ "$#" = 0 ] || {
+        swap "$KEEPER" '    sleep "$((limit > SECONDS ? limit - SECONDS : 0))" && : >"$own/over"' "$1"
+        swap "$KEEPER" 'in_time() { ' 'in_time() { echo "$([ "$SECONDS" -lt "$limit" ] && echo live || echo up) $([ -e "$own/over" ] && echo over || echo none)" >>"$HOME/.machine/decisions"; '
+    }
+    publish "$CASE_NAME"
+}
+case_plugin_packages_limit() {
+    local change='echo changed >>../../../../note.txt' name=plugin-packages-limit
+    plugin_ready
+    plugin_jobs test-packages.sh
+    plugin_limit_keeper
+    plugin_npm "$MB" "$change"' && : >"$machine/npm-sleeps"
+sleep 120 && : >"$machine/npm-woke"'
+    plugin_ask
+    plugin_no_verdict "$name: killed"
+    check "$name: killed: npm had changed the file and was ended in its sleep" test -e "$MB/npm-sleeps" -a ! -e "$MB/npm-woke"
+    check "$name: killed: it did not end well" test "$(grep -c '^start$' "$MB/deps") $(grep -c '^end 0$' "$MB/deps")" = "1 0"
+    plugin_limit_keeper '    sleep "$((limit > SECONDS ? limit - SECONDS : 0))"
+    while [ "$SECONDS" -lt "$limit" ]; do sleep 0.1; done
+    : >"$HOME/.machine/signal"
+    sleep 30
+    : >"$own/over"'
+    plugin_npm "$MB" "$change"'; wait_for "$machine/signal"'
+    plugin_ask
+    plugin_no_verdict "$name: clock only, after the install"
+    check "$name: clock only, after the install: it ended well" deps_are "start end 0"
+    check "$name: clock only, after the install: the signs" file_is decisions $'live none\nup none'
+    plugin_ask hold
+    plugin_no_verdict "$name: clock only, before the block"
+    check "$name: clock only, before the block: the signs" file_is decisions "up none"
+    check "$name: clock only, before the block: no install" test ! -e "$MB/deps"
+    check "$name: clock only, before the block: the hold was released" test -e "$MB/signal" -a ! -s "$MB/hold"
+    plugin_limit_keeper '    while [ -e "$HOME/.machine/npm-mark" ] && [ ! -e "$HOME/.machine/npm-runs" ]; do sleep 0.1; done
+    : >"$own/over"
+    : >"$HOME/.machine/signal"
+    exit 0'
+    swap "$CLIENT" 'limit 45' 'limit 300'
+    publish "$CASE_NAME"
+    plugin_ask npm-mark
+    plugin_no_verdict "$name: mark only, after the install"
+    check "$name: mark only, after the install: it ended well" deps_are "start end 0"
+    check "$name: mark only, after the install: the signs" file_is decisions $'live none\nlive over'
+    plugin_ask hold
+    plugin_no_verdict "$name: mark only, before the block"
+    check "$name: mark only, before the block: the signs" file_is decisions "live over"
+    check "$name: mark only, before the block: no install" test ! -e "$MB/deps"
+    check "$name: mark only, before the block: the hold was released" test -e "$MB/signal" -a ! -s "$MB/hold"
+}
+plugin_raw_ask() { rm -rf "$CASE"/raw.* && ask google; }
+raw_without() { grep -rq '^OFFBOX1 ' "$CASE"/raw.* && ! grep -rq -- "$1" "$CASE"/raw.*; }
+case_plugin_packages_output() {
+    local ssh="$CASE/home/.local/bin/ssh" line="google-pool: leased other 203.0.113.9" name=plugin-packages-output
+    plugin_ready
+    mv "$ssh" "$ssh-machine" && program "$ssh" 'raw=$(mktemp -d "'"$CASE"'/raw.XXXXXX") || exit 255
+"$0-machine" "$@" >"$raw/out" 2>"$raw/err"
+code=$?
+cat "$raw/out"
+cat "$raw/err" >&2
+exit "$code"' || exit 1
+    plugin_npm "$M1" 'readlink "/proc/$$/fd/1" "/proc/$$/fd/2" >"$machine/outputs"
+echo "'"$line"'"
+echo "'"$line"'" >&2'
+    plugin_jobs test-packages.sh
+    plugin_raw_ask
+    check "$name: the run counts" ran_at google
+    check "$name: the test finds its packages" plugin_says packages pass 0
+    check "$name: the record names the real machine" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
+    check "$name: the line is in no raw output" raw_without "$line"
+    check "$name: both outputs of npm are thrown away" test "$(paste -sd ' ' - <"$M1/outputs")" = "/dev/null /dev/null"
+    plugin_npm "$M1" 'echo "echo '"'$line'"' >&2; : >$machine/probe-ran; printf %200000s x >&2" >>../../../../scripts/lib/suite-bwrap.sh'
+    plugin_raw_ask
+    check "$name: a changed probe: control: a tracked file changed, so the test is red" plugin_red packages
+    check "$name: a changed probe: control: it ran" test -e "$M1/probe-ran"
+    check "$name: a changed probe: the record names the real machine" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
+    check "$name: a changed probe: the line is in no raw output" raw_without "$line"
+    check "$name: a changed probe: the line is in the log of the probe" grep -qxF "$line" "$M1/probe-log"
+    check "$name: a changed probe: its log stops at the limit" test "$(wc -c <"$M1/probe-log" | tr -d ' ')" = 65536
+    local file=scripts/bitbucket/src/env.test.ts
+    mkdir -p "$WT/${file%/*}"
+    write "$file" 'import { test } from "node:test"; test("env", () => {});'
+    printf 'js\t%s\n' "$file" >>"$CASE/jobs"
+    program "$M1/tools/npm" 'machine="${0%/*}/.."
+if [ "$1" = install ]; then mkdir -p node_modules/js-yaml && echo "{}" >node_modules/js-yaml/package.json; exit; fi
+echo "$*" >>"$machine/builds"
+echo "'"$line"'"
+echo "'"$line"'" >&2'
+    plugin_raw_ask
+    check "$name: a package build: the run counts" ran_at google
+    check "$name: a package build: control: both steps ran" test "$(wc -l <"$M1/builds" | tr -d ' ')" = 2
+    check "$name: a package build: the record names the real machine" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
+    check "$name: a package build: the line is in no raw output" raw_without "$line"
+    plugin_npm "$M1" 'cd ../../../.. && echo "* text=auto eol=crlf" >.gitattributes && echo one >"a
+'"$line"'" && cd - >/dev/null || exit 1'
+    plugin_jobs test-packages.sh
+    plugin_raw_ask
+    check "$name: a file name with a line break: control: the checkout changed, so the test is red" plugin_red packages
+    check "$name: a file name with a line break: control: the file is named" grep -qF "$line" "$OUT/verdicts"
+    check "$name: a file name with a line break: the record names the real machine" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
+    check "$name: a file name with a line break: no line of a raw output starts with it" raw_without "^$line"
+}
+case_plugin_packages_guest() {
+    local name=plugin-packages-guest
+    plugin_ready
+    cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin" || exit 1
+    plugin_npm "$MB" ""
+    plugin_jobs test-packages.sh
+    printf 'js\t%s\n' scripts/test-tarball-install-vm.sh >>"$CASE/jobs"
+    plugin_ask
+    check "$name: the run counts" ran_at boat
+    check "$name: the test finds its packages" plugin_says packages pass 0
+    T=scripts check "$name: the install suite passes in its guest" says tarball-install-vm pass 0
+    check "$name: the guest is made after the install and before the first shell test" file_is order $'user\ninstall started\ninstall ended 0\nuser\nshell tests\ninstall suite'
+    check "$name: the machine is clean" clean_machine "$MB"
+    plugin_limit_keeper
+    swap "$KEEPER" 'limit - SECONDS : 0))" && : >"$own/over"' 'limit - SECONDS : 0))" && : >"$own/over" && : >"$HOME/.machine/signal"'
+    publish "$CASE_NAME"
+    plugin_ask hold-key
+    check "$name: the time is up while the key is made: the run counts" ran_at boat
+    check "$name: the time is up while the key is made: the hold was released" test -e "$MB/signal" -a ! -s "$MB/hold-key"
+    check "$name: the time is up while the key is made: the install had ended, the guest was begun and its key was held" test "$(head -n 5 "$MB/order")" = $'user\ninstall started\ninstall ended 0\nuser\nkey held'
+    check "$name: the time is up while the key is made: no test starts" test "$(wc -l <"$MB/order" | tr -d ' ')" = 5
+    check "$name: the time is up while the key is made: the shell test was cut" plugin_says packages cut - "not finished before the limit"
+    T=scripts check "$name: the time is up while the key is made: the install suite was cut" says tarball-install-vm cut - "not finished before the limit"
+    check "$name: the time is up while the key is made: the machine is clean" clean_machine "$MB"
+}
 js_build_jobs() {
     local file=scripts/bitbucket/src/env.test.ts
     mkdir -p "$WT/${file%/*}"
@@ -2584,7 +2838,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

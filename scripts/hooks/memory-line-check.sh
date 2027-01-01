@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # memory-line-check.sh — the ONE definition of the MEMORY.md routing-line length
-# rule. Shared by guard-memory-capture.sh (Write/Edit payloads)
-# and memory-bash-line-check.sh (Bash writes, checked on the file afterwards).
+# rule. Run by scripts/memory/audit-memory-capture.sh.
 #
 # Usage: <text on stdin> | bash memory-line-check.sh
 # Reads MEMORY_LINE_MAX (default 200). Prints the number of every `- ` pointer

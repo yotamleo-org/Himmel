@@ -18,7 +18,7 @@ evd="$(mktemp -d "$scratch/ev-12798.XXXXXX")" || fail "no evidence directory" # 
 trap 'rm -rf "$w" "$evd"' EXIT
 own="$w/own"
 mkdir -p "$w/bin" "$w/h/.config/himmel" "$w/handover" "$w/cache" "$own/scripts" || fail "fixture folders"
-export HOME="$w/h" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_ROUTE_LEDGER="$w/route.jsonl"
+export HOME="$w/h" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/h/no-lane-policy.json" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_ROUTE_LEDGER="$w/route.jsonl"
 export HIMMEL_REPO="$own" CR_LEDGER="$own/.git/cr-critic-scores.jsonl" USER_SLUG=tuser T3_SEND_BIN="$w/bin/t3" PATH="$w/bin:$PATH"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$tree/scripts/handover" "$tree/scripts/hooks" "$own/scripts/" || fail "fixture copy"

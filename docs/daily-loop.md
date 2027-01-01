@@ -58,7 +58,7 @@ script or git call, so you can run any of them yourself too.
 7. **Prune** with `bash scripts/clean.sh`, which removes worktrees whose PR merged.
 
 Slash commands in an adopted repo: `/cr-scores`, `/cr-tune`,
-`/cr-learnings-refresh`, `/morning-report`, `/afk-shift`, `/stop` and
+`/cr-learnings-refresh`, `/afk-shift`, `/stop` and
 `/handover-resume` (copied in by the install), and the commands of the
 `himmel-ops` plugin (`/chief`, `/himmel-doctor` and the rest). `/handover` and
 `/handover-setup` need the `handover` plugin ([how to add it](setup/install.md)).

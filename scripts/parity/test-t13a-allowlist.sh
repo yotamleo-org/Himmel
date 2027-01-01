@@ -94,6 +94,12 @@ const tables = {
   startRecorder: [entry(start('record-hook-integrity', 'one', 'two'))],
   startFront: [entry(`evil.sh; ${start('one')}`)],
   misnamed: [entry(wrap('PreToolUse', 'other', 180, chain('one', 'two')))],
+  diskBase: [entry(chain('one', 'two')), entry(chain('one', 'two'), 'Read|Grep')],
+  disk: [entry(chain('one', 'two', 'block-whole-disk-search')), entry(chain('one', 'two'), 'Read|Grep')],
+  diskWrapped: [entry(wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two', 'block-whole-disk-search'))), entry(chain('one', 'two'), 'Read|Grep')],
+  diskProbe: [entry(chain('one', 'two', 'block-whole-disk-search', 'block-t13a-probe')), entry(chain('one', 'two'), 'Read|Grep')],
+  diskOther: [entry(chain('one', 'two')), entry(chain('one', 'two', 'block-whole-disk-search'), 'Read|Grep')],
+  diskLone: [entry(chain('one', 'block-whole-disk-search'))],
 };
 process.stdout.write(JSON.stringify({ hooks: { PreToolUse: tables[kind] } }));
 TABLE
@@ -136,9 +142,32 @@ run_case antigravity-new-entry FAIL "$antigravity" "$(jq -c '.[].SessionStart +=
 run_case antigravity-changed-entry FAIL "$antigravity" "$(jq -c '.[].SessionStart[0].command |= "other.sh; " + .' "$REPO/$antigravity")" "$(cat "$REPO/$antigravity")"
 run_case antigravity-other-event PASS "$antigravity" "$(jq -c '.[].Stop[0].timeout = 20' "$REPO/$antigravity")" "$(cat "$REPO/$antigravity")"
 
+echo "== T13(a): the disk search guard may join the Bash chain, and nothing else may =="
+disk_base="$(table diskBase)"
+run_case disk-bash-chain PASS "$project" "$(table disk)" "$disk_base"
+run_case disk-wrapped PASS "$project" "$(table diskWrapped)" "$disk_base"
+run_case disk-and-probe FAIL "$project" "$(table diskProbe)" "$disk_base"
+run_case disk-other-matcher FAIL "$project" "$(table diskOther)" "$disk_base"
+run_case disk-lone-chain FAIL "$project" "$(table diskLone)" "$(table fewer)"
+run_case disk-session-start FAIL "$project" "$(session disk)" "$(session diskBase)"
+codex_pre() { jq -c '{hooks: {PreToolUse: .hooks.PreToolUse}} | walk(if type == "object" and has("command") then .command |= sub("\\+block-whole-disk-search\\.sh"; "") else . end) | '"$1" "$REPO/$codex"; }
+codex_base="$(codex_pre .)"
+codex_disk() { codex_pre "(.hooks.PreToolUse[] | select(.matcher == \"$1\") | .hooks[] | select(.command | $2) | .command) += \"$3\""; }
+for c in 'disk Bash test("\\.sh\\+") +block-whole-disk-search.sh' \
+    'disk-and-probe Bash test("\\.sh\\+") +block-whole-disk-search.sh+block-t13a-probe.sh' \
+    'disk-lone-hook Bash test("\\.sh\\+")|not +block-whole-disk-search.sh' \
+    'disk-read-grep Read|Grep test("\\.sh$") +block-whole-disk-search.sh'; do
+    read -r c_name c_matcher c_pick c_add <<< "$c"
+    c_body="$(codex_disk "$c_matcher" "$c_pick" "$c_add")"
+    [ -n "$c_body" ] && [ "$c_body" != "$codex_base" ] || fail "codex-$c_name: the Codex table was not changed"
+    c_expect=FAIL
+    [ "$c_name" = disk ] && c_expect=PASS
+    run_case "codex-$c_name" "$c_expect" "$codex" "$c_body" "$codex_base"
+done
+
 if [ "$failures" -ne 0 ]; then
     echo "FAIL: $failures case(s) failed"
     exit 1
 fi
-echo "PASS: T13(a) control (26 cases)"
+echo "PASS: T13(a) control (36 cases)"
 exit 0

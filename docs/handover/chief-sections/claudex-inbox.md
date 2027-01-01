@@ -4,7 +4,7 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 
 ## File-inbox workers: the inbox replaces SendMessage
 
-An openrouter or deepseek worker (`headed-arm-worker.sh --lane`) runs under
+An openrouter or deepseek worker runs under
 `~/.claude-openrouter` or `~/.claude-deepseek`, which keeps it out of the session registry `ListAgents`
 reads on both ends, so `SendMessage` reaches it in neither direction, even
 though its socket is alive. The file inbox (`inbox-send.sh`) replaces it either

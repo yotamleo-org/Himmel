@@ -51,7 +51,7 @@ build_repo_template() {
         cp "$SCRIPT_DIR/$f" "$REPO_TEMPLATE/scripts/cr/$f" \
             || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     done
-    for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
+    for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh shared-branch-lock.sh prim.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
         cp "$LIB_DIR/$f" "$REPO_TEMPLATE/scripts/lib/$f" \
             || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     done

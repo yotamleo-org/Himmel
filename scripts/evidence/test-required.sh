@@ -458,7 +458,11 @@ new_runs="$(new_real_runs)"
 DW="$W/docs"
 mkdir -p "$DW"
 printf 'browser\n' > "$DW/active"
-printf 'scripts/config-ui/public/report.js\n' > "$DW/changed"
+printf 'scripts/config-ui/public/setup.js\n' > "$DW/changed"
+if ! git -C "$ROOT" show origin/main:scripts/verify/e2e-proofs.tsv > "$DW/main-registry" 2>/dev/null; then
+    cp "$ROOT/scripts/verify/e2e-proofs.tsv" "$DW/main-registry"
+    skip "worker-docs: main's own journey list (no origin/main ref), the head's stands in for it"
+fi
 for doc in marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL.md docs/handover/worker-sections/live-proof.md; do
     for want in 'E2E: browser <id>[, <id>…]' 'E2E: vm <id>[, <id>…]' 'A POC is valid only at ticket time' \
         'Every registered browser journey whose coverage matches a changed path is required' 'add a new row in the same PR' "On a \`feat\` title, register at least one new journey" \
@@ -472,8 +476,12 @@ for doc in marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL.md docs/h
         n=$((n + 1))
         printf '%s' "$block" > "$DW/proof"
         runq bash "$REQ" e2e --proof "$DW/proof" --changed "$DW/changed" --title 'fix(config-ui): a change' \
-            --main-registry "$ROOT/scripts/verify/e2e-proofs.tsv" --head-registry "$ROOT/scripts/verify/e2e-proofs.tsv" --active "$DW/active"
+            --main-registry "$DW/main-registry" --head-registry "$ROOT/scripts/verify/e2e-proofs.tsv" --active "$DW/active"
         [ "$RC" -eq 0 ] && [ "$(last_line)" = "$OK" ] && pass "worker-docs: $doc example $n passes the verb" || bad "worker-docs: $doc example $n (rc=$RC out=$OUT)"
+        for id in $(bash "$REQ" e2e --declared "$DW/proof"); do
+            row="$(grep "^$id	" "$DW/main-registry")"
+            [ -n "$row" ] && [ "$row" = "$(grep "^$id	" "$ROOT/scripts/verify/e2e-proofs.tsv")" ] && pass "worker-docs: $doc names $id as main has it" || bad "worker-docs: $doc names $id, which main has not, or not under this test name"
+        done
     done < "$DW/blocks"
     [ "$n" -gt 0 ] && pass "worker-docs: $doc has an E2E example" || bad "worker-docs: $doc has no E2E example"
 done

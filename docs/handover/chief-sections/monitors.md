@@ -108,17 +108,6 @@ adopted) has no edge to the live chief. It is
 absent when every held worker has a record naming this chief or the bus has no peers dir, and
 `chief-wait.sh` does not wake on it, so read it at the next tick.
 
-`wakerstate=<label>:rc3|rc4|capped[,...]` is conditional the same way: a held worker whose
-`bus-idle-waker` ended on rc 3 (konsole refuses sendText: the window predates
-`EnableSecuritySensitiveDBusAPI`, relaunch it) or rc 4 (the session is not the
-named claude). Its mail wakes nothing. `capped` is different: the waker is still
-running but typed its wake 5 times (`--max-wakes`) for the same unread mail and nobody
-read it, so it types no more until a new message arrives. The worker is finished, stuck
-or cannot read: check its newest Results bullet, then send
-it what it needs (a new bus message opens a new set of up to 5 wakes), relaunch it from its RESUME doc,
-or close it. A `capped` worker whose doc has had no write for `CHIEF_WAIT_WORKER_SILENT_MIN` minutes wakes the chief as `WAKE worker-silent` (`waiter.md`); rc 3 and rc 4 wake nothing, read them at the next tick. Absent when no waker
-left a state file.
-
 A refused or failed T3 thread launch returns its error to the caller and needs no monitor.
 
 Five, and no more — each filters to actionable changes. Tick and Telegram run
@@ -148,7 +137,7 @@ side, `tick.sh --burn` suffixes a worker's `burn=` token with `!SOFT` or `!HARD`
 (`burn=N77:32.3k/100.0k!SOFT`); a plain tick is unchanged. Treat `!HARD` like any wrap
 request: ask the worker to hand off.
 
-**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. Run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand for one `STALL <pr> <class> <worker> <detail>` line per stuck PR (classes and `--notify` in its header). The tick carries `stall=<pr>:<class>,...` (`tick.sh` header) and the waiter wakes once per new `conflict` or `no-ci` token; `ci-slow` and `idle` never wake: run the command for the detail.
+**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. Run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand for one `STALL <pr> <class> <worker> <detail>` line per stuck PR (classes: `conflict`, `failing`, `no-ci`, `ci-slow`, `idle`, `unknown`; `failing` is a failed newest run of a check with none still running, `unknown` a PR whose checks GitHub did not hand out in full, read again at the next run). `--notify` messages the owning worker about `conflict` and `no-ci`; add `--chief <session>` to also tell that chief about PRs with no known worker (`conflict`, `failing`, `no-ci`), once per head. The tick carries `stall=<pr>:<class>,...` (`tick.sh` header) and the waiter wakes once per new `conflict` or `no-ci` token; `failing`, `ci-slow`, `idle` and `unknown` never wake: run the command for the detail.
 
 **Stuck tickets.** The tick's `orphans-wip=` field counts In Progress / In Review
 tickets nobody holds. To see every stuck In Progress / In Review / IN CI ticket with

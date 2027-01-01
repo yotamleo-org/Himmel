@@ -663,7 +663,8 @@ rc=0; out=$(STUB_GH_REPO_VIEW_FAIL=1 go31 77 "$SHA") || rc=$?
 check    "9479: an empty repo view with no refusal stays exit 1" "$rc" "1"
 check    "9479 I4: a usage-like empty repo view leaves no marker" "$(find "$Q31/blocked" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 fresh31
-rc=0; out=$(STUB_GH_RL=1 Q31_DIR=/proc/nonexistent/quota go31 77 "$SHA") || rc=$?
+: > "$Q31" || exit 1
+rc=0; out=$(STUB_GH_RL=1 Q31_DIR="$Q31/quota" go31 77 "$SHA") || rc=$?
 check    "9479 I4: an unwritable quota dir leaves the exit unchanged (11)" "$rc" "11"
 
 fresh31

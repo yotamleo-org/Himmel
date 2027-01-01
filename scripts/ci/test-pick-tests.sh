@@ -8,7 +8,7 @@ pick="$here/pick-tests.sh"
 fx=$(mktemp -d -t pick-tests.XXXXXX) || exit 1
 trap 'rm -rf "$fx"' EXIT
 failures=0
-unset PICK_TREE PICK_TABLE
+unset PICK_TREE PICK_TABLE PICK_BASE
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 mk() { mkdir -p "$fx/$(dirname "$1")"; : > "$fx/$1"; }
@@ -103,10 +103,23 @@ tree=$(git -C "$fx" write-tree)
 is "the checkout supplies the text by default" "scripts/b/test-prefix.sh " data/set.json
 if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" data/set.json) &&
     [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\npackage:scripts/pkg\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason, and a reader inside a package picks the package"; else fail "named tree gave '$got'"; fi
+{ cat "$fx/table.tsv"; printf '^data/last\.txt$\tscripts/b/test-ref.sh'; } > "$fx/open-end.tsv"
+if [ "$(cd "$fx" && PICK_TABLE="$fx/open-end.tsv" bash "$pick" data/last.txt 2> /dev/null | cut -f1)" = scripts/b/test-ref.sh ]; then
+    pass "a last table row without a line end still counts"
+else
+    fail "a last table row without a line end is lost"
+fi
+if (cd "$fx" && PICK_TABLE="$fx" bash "$pick" data/set.json) > /dev/null 2>&1; then fail "a table that cannot be read went green"; else pass "a table that cannot be read stops the pick"; fi
 cat > "$fx/no-grep" <<'STUB'
 git() { case " $* " in *" grep "*) return 2 ;; *) command git "$@" ;; esac; }
 STUB
 if BASH_ENV="$fx/no-grep" run docs/page.md > /dev/null; then fail "a failed search went green"; else pass "a failed search stops the pick"; fi
+
+mkdir -p "$fx/copy/scripts/ci" "$fx/copy/.github/workflows"
+cp "$pick" "$here/pick-tests.tsv" "$here/tree-invariant-suites.txt" "$fx/copy/scripts/ci/"
+if (cd "$fx" && bash copy/scripts/ci/pick-tests.sh docs/page.md) > /dev/null 2>&1; then fail "a missing list of slow tree suites went green"; else pass "a missing list of slow tree suites stops the pick"; fi
+grep -v '^ *scripts/' "$repo/.github/workflows/main-tree-checks.yml" > "$fx/copy/.github/workflows/main-tree-checks.yml"
+if (cd "$fx" && bash copy/scripts/ci/pick-tests.sh docs/page.md) > /dev/null 2>&1; then fail "an empty list of slow tree suites went green"; else pass "an empty list of slow tree suites stops the pick"; fi
 
 missing=""
 tree=$'\n'$(git -C "$repo" ls-files)$'\n'
@@ -138,20 +151,32 @@ while read -r path wants; do
         if grep -qxF "$want" <<< "$got"; then pass "$path starts $want"; else fail "$path does not start $want"; fi
     done
 done << 'ROWS'
+.gitleaks.toml scripts/ci/test-check-packed-files.sh
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json scripts/hermes/test-parity-measure.sh
-.claude/settings.json scripts/lint/test-list-enforced-rules.sh
 .claude/settings.json go:core
+scripts/hooks/run-hook-with-bash.js go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
 scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
-scripts/state/CLAUDE.md scripts/agents-md/test-pointers.sh
-scripts/state/_CLAUDE.md scripts/agents-md/test-pointers.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
 scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
 scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
+scripts/jira/src/commands/transition.ts scripts/ci/test-pr-plan.sh
+scripts/jira/src/commands/release.test.ts scripts/ci/test-pr-plan.sh
+scripts/bitbucket/src/client.ts scripts/ci/test-pr-plan.sh
+scripts/himmel-run/src/gc.ts scripts/ci/test-pr-plan.sh
+plugins/himmel-gh/lib/forge/bitbucket-cli.mjs scripts/ci/test-pr-plan.sh
+plugins/himmel-jira/lib/check-env.mjs scripts/ci/test-pr-plan.sh
+marketplace/plugins/himmel-bus/lib/a2a.mjs scripts/ci/test-pr-plan.sh
+marketplace/plugins/luna-mcp/scripts/land-merge.sh scripts/ci/test-pr-plan.sh
+marketplace/plugins/himmel-bus/bin/bus scripts/ci/test-pr-plan.sh
+scripts/himmel-run/bin/himmel-run scripts/ci/test-pr-plan.sh
+scripts/jira/src/jira-destination.d.mts scripts/ci/test-pr-plan.sh
+marketplace/plugins/luna-mcp/.claude-plugin/plugin.json scripts/ci/test-pr-plan.sh
+scripts/jira/reconcile-config.json scripts/ci/test-pr-plan.sh
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
 scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
 scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
@@ -163,6 +188,8 @@ scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
+scripts/lint/shell-lint-baseline.tsv scripts/luna/test-post-merge-refresh.sh
+scripts/hooks/test-block-destructive-commands-c.sh scripts/ci/test-corpus-sandbox.sh
 scripts/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/lib/zz-new-lib.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/block-read-secrets.sh scripts/hooks/bench-hook-stack.test.mjs
@@ -182,6 +209,11 @@ marketplace/plugins/obsidian-triage/tools/requirements-scrapling.txt marketplace
 marketplace/plugins/obsidian-triage/tools/requirements-whisper-cuda.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 scripts/eval/qmd-quality/golden/himmel.jsonl scripts/eval/qmd-quality/test-qmd-quality.sh
 scripts/state/alerts.mjs scripts/cleanup/test-retire-map-jobs.sh
+docs/internals/lane-calibration.md scripts/models/test-wording-sites.sh scripts/models/test-check-wording-sites.sh
+docs/launchers.md scripts/models/test-wording-sites.sh
+scripts/models/wording-sites.json scripts/models/test-wording-sites.sh
+LICENSE scripts/handover/test-workflow-chain-e2e.sh scripts/testing/test-flow-commit-push.sh
+.github/workflows/test-record.yml scripts/ci/test-ci-container-jobs.sh
 ROWS
 while read -r path avoids; do
     got=$(cd "$repo" && bash "$pick" "$path" 2> /dev/null | cut -f1)
@@ -193,6 +225,8 @@ scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scri
 scripts/hooks/lib/test-path-forms.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/lib-test-block-destructive.sh scripts/hooks/bench-hook-stack.test.mjs
+LICENSE scripts/models/test-wording-sites.sh
+docs/handover/zz-new-page.md scripts/handover/chief-kit/test-gen-briefs.sh
 scripts/hooks/wire-plugin-hook-bash.mjs scripts/hooks/bench-hook-stack.test.mjs
 scripts/hooks/zz-new-hook.sh scripts/hooks/bench-hook-stack.test.mjs
 marketplace/plugins/himmel-ops/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs
@@ -204,7 +238,40 @@ marketplace/plugins/obsidian-triage/tools/ensure-deps.sh scripts/hooks/test-hook
 docs/setup/settings-template.json scripts/hooks/bench-hook-stack.test.mjs
 scripts/lib/wire-pretooluse-hooks.sh scripts/hooks/bench-hook-stack.test.mjs
 scripts/luna/pipeline-cadence.sh scripts/hooks/bench-hook-stack.test.mjs
+scripts/jira/README.md scripts/ci/test-pr-plan.sh
 ROWS
+new_hook=scripts/hooks/picker-new-hook.sh
+mkdir "$fx/objects" && cp "$(git -C "$repo" rev-parse --path-format=absolute --git-path index)" "$fx/index" || exit 2
+in_copy() {
+    (cd "$repo" && export GIT_INDEX_FILE="$fx/index" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" GIT_OBJECT_DIRECTORY="$fx/objects" && "$@")
+}
+objects=$(git -C "$repo" rev-parse --path-format=absolute --git-path objects)
+before=$(in_copy git write-tree) && blob=$(echo 'echo new' | in_copy git hash-object -w --stdin) &&
+    in_copy git update-index --add --cacheinfo "100755,$blob,$new_hook" && after=$(in_copy git write-tree) || exit 2
+in_copy git update-index --cacheinfo "120000,$blob,$new_hook" && linked=$(in_copy git write-tree) || exit 2
+in_copy git update-index --force-remove "$new_hook" && in_copy git update-index --add --cacheinfo "100755,$blob,scripts/lib/picker-moved-hook.sh" &&
+    renamed=$(in_copy git write-tree) || exit 2
+starts_hook_suites() {
+    local what=$1 base=$2 to=$3 want; shift 3
+    got=$(in_copy env PICK_BASE="$base" PICK_TREE="$to" bash "$pick" "$@" 2> /dev/null | cut -f1)
+    for want in scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh; do
+        if grep -qxF "$want" <<< "$got"; then pass "$what starts $want"; else fail "$what does not start $want"; fi
+    done
+}
+starts_hook_suites "a new hook" "$before" "$after" "$new_hook"
+starts_hook_suites "a deleted hook" "$after" "$before" "$new_hook"
+starts_hook_suites "a hook turned into a link" "$after" "$linked" "$new_hook"
+starts_hook_suites "a hook renamed out of the folder" "$after" "$renamed" "$new_hook" scripts/lib/picker-moved-hook.sh
+got=$(in_copy env PICK_BASE="$after" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
+if [ -n "$got" ] && ! grep -qxF scripts/hooks/bench-hook-stack.test.mjs <<< "$got"; then pass "a changed hook is not taken for a new one"; else fail "a changed hook is taken for a new one: $got"; fi
+if in_copy env PICK_BASE=no-such-base PICK_TREE="$after" bash "$pick" "$new_hook" > /dev/null 2>&1; then fail "an unknown base went green"; else pass "an unknown base stops the pick"; fi
+# shellcheck disable=SC2016
+if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
+    pass "the pull request and the upload check name the base"
+else
+    fail "a caller of the picker does not name the base"
+fi
+
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
 wrong=""
@@ -250,6 +317,8 @@ cat > "$fx/scripts/ci/run-bun-tests.sh" << 'STUB'
 echo "folder $1 $2" >> "$CALLS"
 STUB
 starts "a folder of Bun tests starts with the program of the full run" 'folder scripts/ui scripts/ui|' bun:scripts/ui
+mkdir -p "$fx/scripts/pack"
+GITHUB_WORKSPACE="$fx" starts "a package that npm tests is asked for the end of its test files" 'npm ci --ignore-scripts|ends <--> npm test|' package:scripts/pack
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
 mkdir -p "$fx/scripts/jira"
 starts "the Jira program is built before a test that starts it" 'npm ci --ignore-scripts|npm run build|node --test scripts/k/readiness-tools.test.mjs|' scripts/k/readiness-tools.test.mjs
@@ -304,6 +373,41 @@ if [ "$uv_rc" = 99 ] && [ "$(cat "$fx/calls")" = curl ]; then
 else
     fail "the shell part with test-requirements-resolve.sh did not fetch uv: rc=$uv_rc calls=$(cat "$fx/calls") $(tail -n 1 "$fx/log")"
 fi
+scan_step=$(awk '/^      - name: Put pinned gitleaks on PATH \(packed-files suite\)$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on' "$repo/.github/workflows/pr.yml")
+if grep -qF "if: \${{ !job.container.id && !startsWith(matrix.part, 'others ') && contains(needs.pick.outputs.picked, 'test-check-packed-files.sh') }}" <<< "$scan_step"; then
+    pass "a change from a fork gets gitleaks when test-check-packed-files.sh is picked"
+else
+    fail "a change from a fork starts test-check-packed-files.sh without gitleaks"
+fi
+sed '1,/^        run: |$/d; s/^          //' <<< "$scan_step" > "$fx/scan-step"
+mkdir -p "$fx/scan-src" && printf '#!/usr/bin/env bash\necho scanner\n' > "$fx/scan-src/gitleaks" && chmod +x "$fx/scan-src/gitleaks" && tar -czf "$fx/scan.tgz" -C "$fx/scan-src" gitleaks || exit 2
+cat > "$fx/bin/curl" << 'STUB'
+#!/usr/bin/env bash
+while [ "$#" -gt 1 ]; do [ "$1" = -o ] && cp "$SCAN_TGZ" "$2"; shift; done
+STUB
+cat > "$fx/bin/sha256sum" << 'STUB'
+#!/usr/bin/env bash
+read -r sum file
+echo "$* $file" >> "$CALLS"
+[ "$sum" = "$GOOD_SUM" ]
+STUB
+chmod +x "$fx/bin/sha256sum"
+run_scan_step() {
+    rm -rf "$fx/gitleaks-bin"; : > "$fx/github-path"; : > "$fx/calls"
+    ( cd "$fx" && GOOD_SUM=$1 CALLS="$fx/calls" SCAN_TGZ="$fx/scan.tgz" GITHUB_PATH="$fx/github-path" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/scan-step" ) > "$fx/log" 2>&1
+}
+if run_scan_step another-sum || [ -e "$fx/gitleaks-bin/gitleaks" ] || [ "$(cat "$fx/calls")" != "-c - $fx/gitleaks.tgz" ]; then
+    fail "that step unpacks a download with a wrong checksum"
+else
+    pass "that step stops at a wrong checksum"
+fi
+if run_scan_step "$(sed -n 's/^sha=\([0-9a-f]\{64\}\)$/\1/p' "$fx/scan-step")" && [ "$(cat "$fx/calls")" = "-c - $fx/gitleaks.tgz" ] &&
+    [ -s "$fx/github-path" ] && [ "$(PATH="$(cat "$fx/github-path"):$PATH" gitleaks)" = scanner ]; then
+    pass "that step puts gitleaks on PATH"
+else
+    fail "that step does not put gitleaks on PATH: $(tail -n 1 "$fx/log")"
+fi
+rm -f "$fx/bin/sha256sum"
 : > "$fx/scripts/ci/pick-parts.sh"
 if run_part; then fail "an empty part passed"; else pass "an empty part is red"; fi
 printf 'echo n.test.mjs\nexit 1\n' > "$fx/scripts/ci/pick-parts.sh"
@@ -325,6 +429,7 @@ cat > "$fx/stubs/bash" << 'STUB'
 #!/bin/sh
 case "${0##*/} $*" in
     *"$BREAK"*) echo broken; exit 1 ;;
+    "node --test"*) echo "nobody asks for the end of this test file"; exit 1 ;;
     *test-tick-state-db.sh*) [ "${TK_ROWS:-}" = TK5 ] ;;
     *version-write-lists*) echo '[]' ;;
 esac

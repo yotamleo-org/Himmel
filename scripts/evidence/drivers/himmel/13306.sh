@@ -14,7 +14,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13306.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 own="$w/own"
 mkdir -p "$w/bin" "$w/h/.config/himmel" "$w/handover" "$w/cache/launch-logs" "$w/disk" "$own/scripts" || fail "fixture folders"
-export HOME="$w/h" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_ROUTE_LEDGER="$w/route.jsonl" HIMMEL_TMP_ROOT="$w/disk"
+export HOME="$w/h" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/h/no-lane-policy.json" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_ROUTE_LEDGER="$w/route.jsonl" HIMMEL_TMP_ROOT="$w/disk"
 export HIMMEL_REPO="$own" CR_LEDGER="$own/.git/cr-critic-scores.jsonl" USER_SLUG=tuser T3_SEND_BIN="$w/bin/t3" PATH="$w/bin:$PATH"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 chmod 600 "$HOME/.config/himmel/go-hmac.key"

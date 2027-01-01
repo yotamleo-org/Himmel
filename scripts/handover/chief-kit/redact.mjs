@@ -1,7 +1,7 @@
 // redact.mjs — The one redactor for text that leaves the console:
-// board.mjs (published page) and himmel-bus lib/agui.mjs (AG-UI fleet feed) both
-// import it, so there is a single copy to keep current. board.mjs is a CLI and
-// cannot be imported, which is why this lives in its own module.
+// board.mjs (published page) and other programs import it, so there is a single
+// copy to keep current. board.mjs is a CLI and cannot be imported, which is why
+// this lives in its own module.
 //
 // Nonces (`V-N255-93f72f64`, `AA-N1-abcdef12`, a worker stem
 // `V-TICKET-N1-alpha-cafe0123`), the canonical RETASK token
@@ -36,7 +36,7 @@ const SIGNED = /(\[(?:key|redacted)\]\s+\\*(["']))(?=[^"'\s\\]{16})[^0-9"'\s\\]*
 const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*(?:[0-9+]|[a-z][A-Z]|=\\*["']))(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
 
 export const redact = (s) => s
-    .replace(/(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|\bgh[po]_|gh[po]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|\bgithub_pat_|github_pat_(?=[A-Za-z0-9]{20})|xox[a-z]-)[A-Za-z0-9_-]{16,}/g, '[key]')
+    .replace(/ghs_[A-Za-z0-9_.-]{100,}|(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|\bgh[pour]_|gh[pousr]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|\bgithub_pat_|github_pat_(?=[A-Za-z0-9]{20})|xox[a-z]-)[A-Za-z0-9_-]{16,}/g, '[key]')
     .replace(/\b[A-Z]{1,2}-[A-Za-z0-9][A-Za-z0-9._-]*-[0-9a-f]{6,}\b/g, '[nonce]')
     .replace(/\bR-[0-9a-f]{16,}/g, '[nonce]')
     .replace(/\b[A-Za-z0-9_]+-[A-Za-z0-9_]+-pid\d+\b/g, '[lock]')

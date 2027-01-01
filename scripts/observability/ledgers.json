@@ -10,29 +10,6 @@
   ],
   "ledgers": [
     {
-      "id": "t3-queue",
-      "class": "queue",
-      "bound": "drain",
-      "default_path": "~/.himmel/verify/t3-queue.jsonl",
-      "override_env": "HIMMEL_VERIFY_HOME",
-      "writer": "scripts/verify/t3-batch.sh",
-      "readers": [
-        "scripts/verify/t3-batch.sh"
-      ],
-      "format": "jsonl",
-      "rotation": "none",
-      "retention": "a row is removed once its head is flushed",
-      "schema_version": 1,
-      "envelope": [
-        "v",
-        "ts",
-        "host",
-        "source",
-        "kind"
-      ],
-      "grandfathered": false
-    },
-    {
       "id": "firecrawl-parked",
       "class": "queue",
       "bound": "unbounded",
@@ -534,8 +511,6 @@
         "scripts/handover/worker-timeline.sh",
         "scripts/himmel-doctor.sh",
         "scripts/hooks/check-cr-before-push.sh",
-        "scripts/lanes/bench/scorecard/fleet-scorecard.sh",
-        "scripts/lanes/bench/scorecard/ledger-metrics.sh",
         "scripts/lib/cr-first-release.sh",
         "scripts/lib/model-family.cjs",
         "scripts/lib/outside-contributors.sh",
@@ -648,8 +623,7 @@
       "override_env": "HIMMEL_FLOW_RUNS_LEDGER",
       "writer": "scripts/telegram/flow-run-ledger.ts",
       "readers": [
-        "scripts/observability/flow-exporter.ts",
-        "scripts/observability/ledger-prune.sh"
+        "scripts/observability/flow-exporter.ts"
       ],
       "format": "jsonl",
       "rotation": "none",
@@ -657,7 +631,6 @@
         "threshold_bytes": 10485760,
         "backups": 1
       },
-      "manual_pruning": "unpaired start rows pruned on demand by ledger-prune.sh",
       "retention": "current file and one backup",
       "schema_version": 1,
       "envelope": [

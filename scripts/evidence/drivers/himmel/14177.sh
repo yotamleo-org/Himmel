@@ -9,10 +9,13 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 work=$(mktemp -d "${TMPDIR:?}/weekly-limit.XXXXXX") || exit 2 # prim-ok: isolated evidence sandbox
 trap 'rm -rf "$work"' EXIT
 cp -R scripts "$work/scripts" || exit 2
-printf '%s\n' "exports.policyConfigPath = () => '$work/config.json';" > "$work/scripts/lib/policy-home.cjs" || exit 2
-printf '%s\n' '{"policy":{}}' > "$work/config.json" || exit 2
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
+cfg=$(node "$work/scripts/lib/policy-home.cjs" path) || exit 2
+case "$cfg" in "$work"/*) ;; *) fail "settings outside the scratch home" ;; esac
+mkdir -p "${cfg%/*}" || exit 2
+printf '%s\n' '{"policy":{}}' > "$cfg" || exit 2
 unset LANE_FUNDED_MAX_PCT CLAUDEX_USAGE_REFUSE_PCT CODEX_USAGE_CACHE_TTL_SECONDS
-export HOME="$work" CODEX_USAGE_CACHE="$work/codex.json" CLAUDE_USAGE_CACHE="$work/claude.json"
+export CODEX_USAGE_CACHE="$work/codex.json" CLAUDE_USAGE_CACHE="$work/claude.json"
 export HIMMEL_ROUTE_LEDGER="$work/ledger.jsonl" HIMMEL_PROVIDER_HEALTH="$work/health.json"
 
 limits=$(node -e "import('$work/scripts/lanes/funded-max-pct.mjs').then((m) => console.log(['codex', 'claude', 'antigravity-gemini', 'antigravity-third-party'].map((b) => b + ' ' + m.fundedMaxPctForBank(b, {})).join(', ')))" 2>&1) || fail "the limit module does not load"

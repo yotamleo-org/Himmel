@@ -41,7 +41,6 @@ check scripts/lanes/lanes.json false true
 check scripts/lanes/routing-table.json false true
 check scripts/lanes/route.mjs false true
 check scripts/cr/set-impl-family.sh true true
-check scripts/handover/set-impl-family.sh true true
 check scripts/t3/impl-family-sweep.sh true true
 check scripts/t3/impl-family-sweep.sh.bak false false
 check scripts/guardrails/egress-matrix.json.bak false false
@@ -68,6 +67,18 @@ check scripts/handover/cr-tune.sh false false
 check scripts/handover/coderabbit-count.mjs false false
 check scripts/handover/standards-cadence.sh false false
 check scripts/handover/perspectives/not-moved.md false false
+check scripts/handover/done-check.sh false true
+check scripts/handover/chief-kit/station-sync.sh false true
+check scripts/handover/station-sync.sh false true
+check scripts/handover/chief-kit/owed-events.py false true
+check scripts/handover/chief-kit/append-results.sh false true
+check scripts/eval/conflicts/conflicts.py false true
+check scripts/eval/bug-origin/bug-origin-report.py false true
+check scripts/setup/dedupe-plugin-installs.sh false true
+check scripts/eval/escapes.py false true
+check scripts/eval/cr-ledger/cr_ledger_eval.py false true
+check scripts/eval/judge-accuracy/judge_accuracy.py false true
+check scripts/eval/conflicts/conflicts.py.bak false false
 
 printf 'B1: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

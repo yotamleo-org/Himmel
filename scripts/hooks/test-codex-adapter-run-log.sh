@@ -210,6 +210,13 @@ check "a made-up call id is a test row" '.origin == "test"'
 STDIN="${PRE/00000000-0000-4000-8000-000000000001/20261231_010203_ab12cd}" run allow.sh >/dev/null
 check "a Hermes session id stays a production row" '.origin == "production"'
 
+cat > "$T/scripts/hooks/memo.sh" <<'EOF'
+cat >/dev/null
+[ -z "${RS_GLOB_MEMO+x}" ] || exit 2
+EOF
+RS_GLOB_MEMO=planted GUARD_UNWRAP_DEPTH=1 run memo.sh >/dev/null
+check "a check never starts with a remembered glob list from outside the call" '.members[0].outcome == "allow"'
+
 mkdir -p "$T/.git/worktrees/linked" "$T/linked/.codex" "$T/linked/scripts/hooks" || exit 1
 printf 'gitdir: %s\n' "$T/.git/worktrees/linked" > "$T/linked/.git"
 : > "$T/scripts/hooks/run-hook-with-bash.js"

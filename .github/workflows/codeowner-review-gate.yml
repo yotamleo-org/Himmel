@@ -1,29 +1,5 @@
 name: codeowner-review-gate
 
-# Produces the status check `codeowner-review-gate`: code-owner
-# review is mandatory for OUTSIDE pull requests only; the owner's own PRs (every
-# console worker PR) pass on author permission and keep merging through
-# merge-on-green.sh. A ruleset cannot scope a review rule by author (a direct
-# attempt blocked owner PR #1039 and was reverted), hence a check. Decision
-# logic + tests: scripts/ci/codeowner-review-gate.mjs,
-# scripts/ci/test-codeowner-review-gate.sh.
-#
-# The ruleset must require the check named exactly `codeowner-review-gate` (the
-# job `name:` below, which is the check-run context). Adding it is a console
-# step AFTER this workflow has merged; this file never touches rulesets.
-#
-# Security posture (asserted mechanically by the suite above):
-#   * `pull_request` + `pull_request_review` only. Neither the target-privileged
-#     PR trigger nor the chained workflow_run trigger is used, and nothing from
-#     the PR is checked out or executed: there is no checkout step at all.
-#   * The gate script and CODEOWNERS are read from the BASE commit through the
-#     API, so an outside PR can neither edit its own gate nor its own owners.
-#   * Read-only token. On a fork PR the token is read-only regardless, which is
-#     sufficient: the job only reads.
-#   * No third-party action, so nothing to pin; the suite fails on any `uses:`
-#     that is not a full commit sha.
-#   * Every event-derived value reaches the shell through `env:`, never through
-#     a `${{ }}` expression inside `run:`.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
@@ -34,21 +10,6 @@ permissions:
   contents: read
   pull-requests: read
 
-# No cancel-in-progress. A cancelled run still leaves its
-# CANCELLED context in the PR's statusCheckRollup, which blocks the ruleset's
-# merge evaluation even when the latest run is green. The job is cheap, so
-# grouped runs never cancel a RUNNING one. No `queue: max` either
-# (a burst of body edits and bot reviews would queue dozens of runs during an
-# Actions stall). With cancel-in-progress: false GitHub keeps one running and
-# one pending run per group; a newer pending run replaces an older PENDING one
-# before it creates any job. The one job-level `if:` skips the owner's own PRs:
-# rule (a) passes the admin owner before any review is read, so the SKIPPED
-# (success) context is the result the job would produce, and body edits and
-# bot reviews start no runner. Any wider skip reports success under the
-# required context and would mask a red run. The group is keyed
-# on the event too. Only a pull_request run satisfies the required check, and a
-# review event sharing its group replaced the pending pull_request run (PR 3194),
-# leaving the check Expected.
 concurrency:
   group: codeowner-review-gate-${{ github.event_name }}-${{ github.event.pull_request.number }}
   cancel-in-progress: false
@@ -60,9 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # The check is required, so there is no bootstrap exemption.
-      # Any failure to fetch the script (a 404 included) fails this step, and the
-      # evaluate step below then never runs, so the job fails closed on every base.
       - name: Fetch the gate script from the base commit
         env:
           GH_TOKEN: ${{ github.token }}

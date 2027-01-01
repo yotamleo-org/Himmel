@@ -9,7 +9,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-wv.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no 
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/handover" "$w/cache/launch-logs" "$w/disktmp" "$w/t3threads" "$w/bin" "$w/jd" "$w/fx" || { echo "EVIDENCE-CLAIM fails: no scratch tree"; exit 1; }
 
-export HOME="$w/home" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_TMP_ROOT="$w/disktmp" HIMMEL_ROUTE_LEDGER="$w/route-ledger.jsonl" USER_SLUG=tuser
+export HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/home/no-lane-policy.json" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_TMP_ROOT="$w/disktmp" HIMMEL_ROUTE_LEDGER="$w/route-ledger.jsonl" USER_SLUG=tuser
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
 export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"
 at=@

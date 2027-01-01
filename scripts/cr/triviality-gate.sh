@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # triviality-gate - deterministic CR triviality classifier.
-# Reads ONE unified diff on stdin, prints exactly one verdict line to stdout
-# ('trivial' or 'nontrivial'), one short reason line to stderr, and exits 0 on
-# any verdict (exit 2 only on usage error). WIRED into critic-panel.sh (a
-# trivial verdict strips the paid tier); the CLI form remains standalone.
-#
 set -euo pipefail
 
 path_is_safety() {

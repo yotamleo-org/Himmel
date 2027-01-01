@@ -1,8 +1,22 @@
 #!/usr/bin/env bash
 # Usage: set-impl-family.sh <family> [<branch>] | --model <id> --source <s> --actor <a> --worktree <path> | --author none --source <s> --actor chief --worktree <path> | --void <source> --model <id> --actor chief --worktree <path>
-# Exit: 0 success, 2 invalid flags, 10 invalid legacy family or unmappable model (stamped unknown), 11 detached or default branch, 12 bad path or repository, failed lookup or unwritable record, 13 failed verification, 14 no readable signing key.
 # git-env-ok: the positional form uses the caller's repository; --worktree clears repo selectors before resolving its own.
+# Exit: 0 ok, 2 flags, 10 family or model, 11 branch, 12 path, lookup or write, 13 verification, 14 no signing key.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+set-impl-family.sh: record the model family that wrote a branch.
+Usage: set-impl-family.sh <family> [<branch>]                       (legacy record; default: current branch)
+       set-impl-family.sh --model <id> --source <s> --actor <a> --worktree <path>
+       set-impl-family.sh --author none --source <s> --actor chief --worktree <path>
+       set-impl-family.sh --void <source> --model <id> --actor chief --worktree <path>
+Exit: 0 ok, 2 invalid flags, 10 invalid family or unmappable model (stamped unknown),
+11 detached or default branch, 12 bad path or repository, failed policy or family lookup,
+or unwritable record, 13 failed verification, 14 no readable signing key.
+EOF
+  exit 2 ;;
+esac
 
 if [[ "${1:-}" == --* ]]; then
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 12
