@@ -13,6 +13,7 @@ import (
 
 	"himmel/core/internal/chain"
 	"himmel/core/internal/guards"
+	threadresolve "himmel/core/internal/guards/allow-thread-resolve"
 	autoapprove "himmel/core/internal/guards/auto-approve-safe-bash"
 	banklift "himmel/core/internal/guards/block-bank-lift-writes"
 	barequery "himmel/core/internal/guards/block-bare-qmd-query"
@@ -50,6 +51,7 @@ type port struct {
 
 // ports is the one table; its files come from the list that guards.Ported reads.
 var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, error){
+	"allow-thread-resolve.sh": plain(threadresolve.Check),
 	"auto-approve-safe-bash.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		a, err := autoapprove.Check(in)
 		return guards.Decision{Stdout: a.Stdout}, err
