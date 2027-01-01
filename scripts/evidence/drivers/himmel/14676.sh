@@ -6,23 +6,28 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-old="github.com/yotamleo/himmel"
-new="github.com/yotamleo-org/Himmel"
+host=github.com
+new="https://$host/yotamleo-org/Himmel"
 n=0
-form=ISSUE_TEMPLATE
 for f in marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json \
     plugins/himmel-gh/.claude-plugin/plugin.json \
-    plugins/himmel-jira/.claude-plugin/plugin.json \
-    ".github/$form/config.yml"; do
+    plugins/himmel-jira/.claude-plugin/plugin.json; do
     n=$((n + 1))
-    [ -r "$f" ] || fail "file $n is missing"
-    text="$(cat "$f")"
-    if printf '%s\n' "$text" | grep -i -F -q "$old"; then
-        echo "file $n: old address"
-        fail "file $n still names the old address"
+    home="$(jq -r '.homepage // ""' "$f")" || fail "plugin $n cannot be read"
+    if [ "$home" != "$new" ]; then
+        echo "plugin $n: homepage is not the current address"
+        fail "plugin $n homepage"
     fi
-    printf '%s\n' "$text" | grep -F -q "$new" || fail "file $n does not name the current address"
-    echo "file $n: current address"
+    echo "plugin $n: homepage is the current address"
 done
+
+urls="$(cd .github/ISSUE_TEMPLATE && awk '$1 == "url:" { print $2 }' config.yml)" || fail "the issue form cannot be read"
+want="$new/blob/main/README.md"
+if [ "$urls" != "$want" ]; then
+    echo "issue form: README link is not the current address"
+    fail "issue form link"
+fi
+[ -f README.md ] || fail "the linked README is not in the repository"
+echo "issue form: README link is the current address"
 echo "EVIDENCE-CLAIM holds"
 exit 0
