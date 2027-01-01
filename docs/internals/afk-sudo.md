@@ -437,7 +437,7 @@ approval, and the worker's retry passes the classifier for that one call.
      `afk-grant-approved`), `denied, nothing ran` or `approved but refused by the
      helper (<result>), nothing ran` (kind `afk-grant-denied`), `expired, nothing ran`
      (kind `afk-grant-expired`). The waiter asks at least once, also when it starts late, and
-     gives up at the first unfinished answer from the expiry plus 130 s on, posting nothing.
+     asks no more from the expiry plus 130 s on, posting nothing.
    - any other result (busy, rate-limited, `notice-failed`, `no-notice-bot`, a floor
      refusal): one line through the bridge outbox as kind `afk-grant-refused`, also
      appended to the chief's bridge inbox: "AFK grant refused, no ask was sent and
