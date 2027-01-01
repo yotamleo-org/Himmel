@@ -32,7 +32,7 @@ import { resolve, relative, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  classifyPath, extractComponent, componentKey, componentSlug,
+  extractComponent, componentKey, componentSlug,
   componentIdentity, normalizeComponentPath,
   selectComponentPaths, parseFrontmatterFields,
 } from "./lib/component-extract.mjs";
@@ -43,7 +43,6 @@ const CANONICAL_TRUST_TIERS = [
   "known-author", "anthropic-official",
 ];
 
-const TODAY = process.env.COMPONENT_SCAN_TODAY || new Date().toISOString().slice(0, 10);
 const NOW_ISO = process.env.COMPONENT_SCAN_NOW || new Date().toISOString();
 const DEFAULT_MAX = parseInt(process.env.COMPONENT_SCAN_MAX || "60", 10);
 

@@ -1,7 +1,7 @@
 // fleet-cloud.ts — cloud sessions as fleet nodes, for fleet.ts's readFleet.
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 
 export const CLOUD_RECENT_MS = 72 * 60 * 60 * 1000;
 export const GH_TTL_MS = 60_000;

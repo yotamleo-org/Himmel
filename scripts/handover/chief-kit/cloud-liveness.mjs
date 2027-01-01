@@ -26,7 +26,6 @@ export function parseSessions(text) {
 }
 
 const LIMIT = 100;
-const keyRe = (key) => new RegExp(`(?<![\\w-])${literal(key)}(?!\\d)`);
 const slugOf = (key) => key.toLowerCase();
 const literal = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const DONE = /^\s*CLOUD-(DONE|BLOCKED)\b/;
