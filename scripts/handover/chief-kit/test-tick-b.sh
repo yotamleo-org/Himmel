@@ -560,6 +560,7 @@ STUB
     contains 'a slow qmd still reads plan-index=REFRESHING' "$o4051" ' plan-index=REFRESHING'
     [ ! -e "$p4051_calls.done" ] && pass 'the tick does not wait on the refresh' || fail 'the tick came back only after qmd had ended'
     for ((i = 0; i < 600; i++)); do [ ! -e "$p4051_calls.held" ] || break; sleep 0.1; done
+    [ -e "$p4051_calls.held" ] && pass 'the detached refresh reaches qmd' || fail 'the detached refresh did not reach qmd within a minute'
     contains 'while the refresh holds the lock the tick reads REFRESHING' "$(t4051)" ' plan-index=REFRESHING'
     : > "$p4051/go"
     wait4051
