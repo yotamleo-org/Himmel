@@ -1443,6 +1443,13 @@ case_raw_kept() {
     rm "$lost" && mkdir "$CASE/elsewhere" && ln -s "$CASE/elsewhere" "$lost" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: nothing is kept behind a link" test -z "$(ls -A "$CASE/elsewhere")"
+    short_waits
+    rm "$STUB/boat.prints" && echo "0 125 no machine of Google is left" >"$STUB/google.does" && : >"$STUB/google.calls"
+    printf '%s\n' "0 125 $started\\nboat-pool: admission refused: active-cap" answer >"$STUB/boat.does"
+    again google
+    check "raw-kept: a machine was lost, then the second try has a result: it counts" ran_at boat
+    check "raw-kept: a machine was lost, then the second try has a result: two tries" asked 1 2
+    check "raw-kept: a machine was lost, then the second try has a result: the first output is there" grep -qx "boat-pool: admission refused: active-cap" "$lost/$(kept_raw)/stderr"
 }
 case_raw_kept_patched() {
     local lost="$CASE/home/.himmel/state/offbox-lost" started='started bx_9 (slot s9)' none='no line of it says why' n taken at
