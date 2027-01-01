@@ -81,6 +81,10 @@ the install turns on for Claude Code, refuses Docker runs that would reach the
 whole computer and commands that destroy infrastructure or databases in one
 step.
 
+**If your project already uses pre-commit,** its configuration stays yours, and
+the checks at commit and push are there once you
+[add them](setup/install.md#install).
+
 **What it does not cover.** A merge you make yourself, on the web page of your
 Git host or in your own terminal, passes none of the checks at point 5. If you
 want them there too, turn on branch rules at your Git host.
