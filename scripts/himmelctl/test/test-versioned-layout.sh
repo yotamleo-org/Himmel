@@ -142,7 +142,7 @@ grepq "$clone_out" -Fx "derived: $bash_bin $repo_root/scripts/himmel-update.sh" 
 echo "ok: caseB dry-run names the tarball plan (no network) on the layout; a clone still derives himmel-update.sh"
 
 make_release 0.4.0 "$td/rel"
-out=$(FAKE_PLUGINS='[{"id":"claude-obsidian@himmel","scope":"user"}]' run_ctl "$td" update); rc=$?
+out=$(FAKE_PLUGINS='[{"id":"claude-obsidian@himmel","scope":"user"},{"id":"caveman@caveman","scope":"user"}]' run_ctl "$td" update); rc=$?
 [ "$rc" -eq 0 ] || fail "caseC: update exited $rc: $out"
 grepq "$out" -F 'claude plugin uninstall --scope user --keep-data claude-obsidian@himmel' \
   || fail "caseC: the update did not name the retired plugin: $out"
