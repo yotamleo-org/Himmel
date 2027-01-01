@@ -326,7 +326,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
             <h4>Read these four first</h4>
             <ol>
               <li><b>Helper scripts are copied into <code>scripts/</code>.</b> A file with the same name is replaced only after himmel has backed it up, and uninstall restores it. If the backup cannot be made, the file is left alone and the install says <code>not replaced … (cannot back up the existing file; left untouched)</code>. The preview lists every file it would replace.</li>
-              <li><b>Your <code>statusLine</code> is replaced</b> in <code>.claude/settings.local.json</code>, and <code>~/.claude/claude-hud.json</code> is written. Both old values are backed up and uninstall restores them.</li>
+              <li><b>Your <code>statusLine</code> is replaced</b> in <code>.claude/settings.local.json</code>, and <code>~/.claude/claude-hud.json</code> gets the settings it lacks; values you set there stay. Both old values are backed up and uninstall restores them.</li>
               <li><b>Commits and pushes to main are refused at once.</b> If your project has no <code>.pre-commit-config.yaml</code>, the install places himmel's own git gates. They refuse a commit on main, a direct push to main, and a commit message without a conventional type and a ticket reference such as <code>#1</code>. With no tracker, <code>#1</code> is enough; to drop the requirement, put <code>TICKET_ID_REQUIRED=0</code> in <code>~/.himmel/himmel.conf</code>; that file applies to every project on this machine.</li>
               <li><b>The install itself starts uncommitted.</b> Main now refuses commits, so the installer offers to make the one allowed commit there (<code>chore: add himmel</code>), or prints the command that does. Until the install is committed, a new worktree has none of himmel's files, so Claude runs there without its hooks.</li>
             </ol>
@@ -342,7 +342,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
             <li>A <code>himmelctl</code> launcher in <code>~/.local/bin</code>, a cache in <code>~/.claude/himmel</code>.</li>
             <li>A trust entry for the project in <code>~/.claude.json</code>.</li>
           </ul>
-          <h4>Only with qmd search (<code>--with-qmd</code>)</h4>
+          <h4>Only with local search (<code>--with-search</code>)</h4>
           <ul><li>The qmd search tool, about 2.1 GB of search models, and an index of your himmel clone.</li></ul>
           <h4>Left alone</h4>
           <p>Your notes vault, scheduled jobs, the Telegram bridge and the second-model reviewers.</p>

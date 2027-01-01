@@ -37,6 +37,10 @@ for h in record wired broken armed hud; do
   rc=0; run_detect "$work/$h" || rc=$?
   [ "$rc" -eq 0 ] || fail "detect $h: want 0 (existing), got $rc"
 done
+rc=0; HOME="$work/wired" HIMMELCTL_CACHE_DIR="$work/new/.claude/himmel" CLAUDE_CONFIG_DIR="$work/new/.claude" bash "$detect" || rc=$?
+[ "$rc" -eq 0 ] || fail "a user-wide install seen from an agent with a settings folder of its own: want 0, got $rc"
+rc=0; HOME="$work/broken" HIMMELCTL_CACHE_DIR="$work/project/.claude/himmel" CLAUDE_CONFIG_DIR="$work/project/.claude" bash "$detect" || rc=$?
+[ "$rc" -eq 1 ] || fail "a project install beside a broken settings file that is not in use: want 1, got $rc"
 echo "ok: detection"
 
 mkdir -p "$work/adopter"
@@ -202,8 +206,11 @@ jq '.qmd = false' "$profile" > "$work/disabled.json" || fail "cannot set search 
 cp "$work/disabled.json" "$profile" || fail "cannot record search choice"
 out=$(install_in "$work/seen" --scope project) || fail "repeat install: $out"
 [[ "$out" == *'"qmd": false'* && "$out" != *--with-qmd* && "$out" != *--with-bun* ]] || fail "lost opt-out: $out"
-out=$(install_in "$work/seen" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json") || fail "explicit profile: $out"
+out=$(install_in "$work/seen" --scope project --with-search) || fail "explicit search: $out"
 [[ "$out" == *--with-qmd*--with-bun* ]] || fail "explicit search selection ignored: $out"
+jq '.qmd = true' "$work/disabled.json" > "$profile" || fail "cannot record the chosen search"
+out=$(install_in "$work/seen" --scope project) || fail "repeat install with search: $out"
+[[ "$out" == *--with-qmd*--with-bun* ]] || fail "a re-run dropped the search an earlier install chose: $out"
 rc=0
 out=$(ctl_in "$work/seen" "$work/adopter" status --without-search) || rc=$?
 [[ "$rc" = 2 && "$out" == *"--without-search is not valid"* ]] || fail "status accepted install flag: $out"
