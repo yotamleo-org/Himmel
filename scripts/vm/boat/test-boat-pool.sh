@@ -3934,10 +3934,21 @@ SH
     check "InstaBox alone: actual service" said "provider=instabox"
     pool acquire --billed --pool alone
     check "InstaBox alone: no warm-up" rc_is 2
-    : >"$F/received"
+    rm -f "$F/received"
     run --pool alone -- true
     check "InstaBox alone: an unpublished worktree head runs" said "commit=$unpublished exit=0"
-    check "InstaBox alone: its committed tree was sent" grep -qx './a.txt' "$F/received"
+    arrived() {
+        local base commit tree
+        { read -r base && read -r commit && read -r tree; } <"$F/received.ids" || return 1
+        rm -rf "$CASE/guest" && git init -q "$CASE/guest" && git -C "$CASE/guest" fetch -q --depth=1 "file://$WT" "$base" &&
+            git -C "$CASE/guest" index-pack --stdin --fix-thin <"$F/received.pack" >/dev/null &&
+            [ "$(git -C "$CASE/guest" rev-parse "$commit^{tree}")" = "$tree" ] && [ "$tree" = "$(git -C "$WT" rev-parse "HEAD^{tree}")" ]
+    }
+    not_sent() { ! git -C "$CASE/guest" cat-file -e "$1" 2>/dev/null; }
+    check "InstaBox alone: its committed tree was sent" arrived
+    check "InstaBox alone: the public commit under it comes from GitHub" test "$(head -n 1 "$F/received.ids")" = "$(git -C "$WT" merge-base "$head" HEAD)"
+    check "InstaBox alone: only the change was sent, not the whole tree" test ! -e "$F/received"
+    check "InstaBox alone: no commit of its own was sent" not_sent "$unpublished"
     check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
     : >"$CASE/policy/seen"
@@ -4063,10 +4074,10 @@ SH
     rm "$F/exit"
     echo a.txt:planted:1 >"$WT/.gitleaksignore"
     git -C "$WT" add .gitleaksignore && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm ignore || exit 1
-    : >"$F/received"
     run --pool alone -- true
     check "branch ignore file, no finding: sent" rc_is 0
-    check "branch ignore file, no finding: the tree goes whole" grep -qx './.gitleaksignore' "$F/received"
+    check "branch ignore file, no finding: the tree arrives whole" arrived
+    check "branch ignore file, no finding: with the ignore file" git -C "$CASE/guest" cat-file -e "$(sed -n 3p "$F/received.ids"):.gitleaksignore"
     rm -r "$CASE/pool/scans"
     echo dir >"$CASE/home/finding"
     run --pool alone -- true

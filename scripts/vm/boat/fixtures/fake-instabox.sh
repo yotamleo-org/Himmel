@@ -46,6 +46,7 @@ case "$1" in
         case " $* " in
             *" --background "*) echo '{"jobId":"one"}' ;;
             *" -- sh -s "*) [[ "$(cat)" != *16777216* ]] || [ ! -f "$f/big" ] || echo cut:stdout ;;
+            *" index-pack "*) cat >"$f/received.pack"; grep -oE '[0-9a-f]{40}' <<<"$*" >"$f/received.ids" ;;
             *" --stdin "*) tar -tf - >"$f/received" ;;
         esac ;;
     jobs)

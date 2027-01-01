@@ -84,12 +84,21 @@ instabox_stop() {
     INSTA_CLI_SECS=60 instabox_cli rm "$INSTA_ID" --yes </dev/null >/dev/null || log "cannot delete $INSTA_ID; server expiry still applies"
 }
 
+instabox_pack() (
+    objects=$(git -C "$WT" rev-parse --path-format=absolute --git-path objects) && mkdir "$SCRATCH/sent" && cd "$WT" || exit 1
+    export GIT_OBJECT_DIRECTORY="$SCRATCH/sent" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" GIT_AUTHOR_NAME=pool GIT_AUTHOR_EMAIL=pool@localhost GIT_COMMITTER_NAME=pool GIT_COMMITTER_EMAIL=pool@localhost
+    commit=$(git commit-tree "$1" -p "$2" -m sync </dev/null) &&
+        printf '%s\n^%s\n' "$commit" "$2" | git pack-objects --revs --thin --stdout -q >"$SCRATCH/sent.pack" && echo "$commit"
+)
+
 instabox_copy() {
-    local dest="$1" url="$2" head="$3"
-    if [ -n "$SEND_TREE" ]; then
-        tar -C "$SCRATCH/send" -cf - . | instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
-            "mkdir '$dest' && tar -C '$dest' -xf - && cd '$dest' && git init -q && git add -A -f &&
-                git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync" >/dev/null
+    local dest="$1" url="$2" head="$3" under="$4" tree commit
+    if [ -n "$under" ]; then
+        tree=$(git -C "$WT" rev-parse "$head^{tree}") && commit=$(instabox_pack "$tree" "$under") || return 1
+        instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
+            "mkdir '$dest' && cd '$dest' && git init -q && GIT_TERMINAL_PROMPT=0 git fetch -q --depth=1 '$url' $under </dev/null &&
+                git index-pack --stdin --fix-thin >/dev/null && git checkout -q --detach $commit &&
+                git rev-parse 'HEAD^{tree}' | grep -qx $tree" <"$SCRATCH/sent.pack" >/dev/null
     elif [ -n "$WT" ]; then
         instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" "$url" "$head" >/dev/null <<'CHECKOUT'
 mkdir "$1" && cd "$1" && git init -q &&
