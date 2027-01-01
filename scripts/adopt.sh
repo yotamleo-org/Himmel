@@ -767,20 +767,14 @@ only_plugins_added() {
   [[ $WITH_GUARD_PLUGIN -eq 1 ]] && also=himmel-guard@himmel
   # shellcheck disable=SC2016
   jq -e -n --argjson starter "$starter" --arg also "$also" --slurpfile old <(printf '%s' "$1") --slurpfile new <(settings_now) --slurpfile himmel "$HIMMEL_ROOT/docs/setup/settings-template.json" '
-    def rest: reduce ("enabledPlugins", "extraKnownMarketplaces") as $k (.;
-      if (.[$k] | type) == "object" then
-        .[$k] |= with_entries(select(.key as $name | $himmel[0][$k] | has($name) | not))
-        | if .[$k] == {} then del(.[$k]) else . end
-      else . end);
-    def changed($k): $himmel[0][$k] | keys[] | select($old[0][$k][.] != $new[0][$k][.]);
+    def rest: if (.enabledPlugins | type) == "object" then
+        .enabledPlugins |= with_entries(select(.key as $name | $himmel[0].enabledPlugins | has($name) | not))
+        | if .enabledPlugins == {} then del(.enabledPlugins) else . end
+      else . end;
     ($old[0] | rest) == ($new[0] | rest)
-    and all(changed("enabledPlugins"); . as $name
+    and all($himmel[0].enabledPlugins | keys[] | select($old[0].enabledPlugins[.] != $new[0].enabledPlugins[.]); . as $name
       | $new[0].enabledPlugins[$name] == ($name == $also or ($himmel[0].enabledPlugins[$name] == true
-          and (($starter | not) or ($himmel[0].starterPlugins | index($name) != null)))))
-    and all(changed("extraKnownMarketplaces");
-      $himmel[0].extraKnownMarketplaces[.] as $ours | $new[0].extraKnownMarketplaces[.] as $now
-      | $now != null and ($now.autoUpdate // $ours.autoUpdate) == $ours.autoUpdate
-        and ($ours.source.source != "github" or $now.source == $ours.source))' >/dev/null 2>&1
+          and (($starter | not) or ($himmel[0].starterPlugins | index($name) != null)))))' >/dev/null 2>&1
 }
 wrote() {
   [[ "$STEP_FILE" == "$1" ]] || return 0
@@ -896,11 +890,15 @@ commit_install() {
   commit_in_own_index "$own" "$branch" "${paths[@]}" \
     || echo "  WARNING: could not commit the install - commit it by hand" >&2
   rm -f "$own" "$own.lock"
+  if [[ ${#OTHERS_EDITS[@]} -gt 0 ]]; then
+    echo "  left out of the install commit, because they changed while the installer ran: ${OTHERS_EDITS[*]}"
+    echo "  Look at them and commit them yourself."
+  fi
 }
 
 commit_in_own_index() {
   local -x GIT_INDEX_FILE="$1"
-  local branch="$2" f i staged late
+  local branch="$2" msg="chore: add himmel" f i staged base
   shift 2
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
     if git -C "$TARGET" rev-parse -q --verify "$f" >/dev/null; then echo "  a merge, cherry-pick or revert is going on in $TARGET; finish it first" >&2; return 1; fi
@@ -921,18 +919,41 @@ commit_in_own_index() {
   for f in "$@"; do
     if edited_by_others "$f"; then git -C "$TARGET" reset -q -- "$f" || return 1; else ours+=("$f"); fi
   done
-  if [[ ${#OTHERS_EDITS[@]} -gt 0 ]]; then
-    echo "  left out of the install commit, because they changed while the installer ran: ${OTHERS_EDITS[*]}"
-    echo "  Look at them and commit them yourself."
-  fi
   if git -C "$TARGET" diff --cached --quiet; then return 0; fi
-  git -C "$TARGET" commit -q --no-verify -m "chore: add himmel" || return 1
+  base="$(git -C "$TARGET" rev-parse -q --verify HEAD)" || base=""
+  git -C "$TARGET" commit -q --no-verify -m "$msg" || return 1
+  take_out_late_edits || return 1
   unset GIT_INDEX_FILE
+  [[ ${#ours[@]} -gt 0 ]] || return 0
   git -C "$TARGET" reset -q -- "${ours[@]}" || return 1
   rm -f "$(install_marker)"
-  echo "  committed the install on $branch (chore: add himmel)"
-  late="$(git -C "$TARGET" diff --name-only -- "${ours[@]}" | tr '\n' ' ')"
-  [[ -z "$late" ]] || echo "  changed while the install was being committed, so that change is not in the commit: $late"
+  echo "  committed the install on $branch ($msg)"
+}
+
+take_out_late_edits() {
+  local made new tree base_tree f
+  local -a late sign=() kept
+  made="$(git -C "$TARGET" rev-parse HEAD)" || return 1
+  if [[ -n "$base" ]]; then base_tree="$(git -C "$TARGET" rev-parse "$base^{tree}")"; else base_tree="$(git -C "$TARGET" mktree </dev/null)"; fi || return 1
+  [[ "$(git -C "$TARGET" config --type=bool commit.gpgsign)" != true ]] || sign=(-S)
+  while [[ ${#ours[@]} -gt 0 ]]; do
+    late=(); kept=()
+    while IFS= read -r f; do late+=("$f"); done < <(git -C "$TARGET" diff --name-only -- "${ours[@]}")
+    [[ ${#late[@]} -gt 0 ]] || return 0
+    if [[ -n "$base" ]]; then git -C "$TARGET" reset -q "$base" -- "${late[@]}"; else git -C "$TARGET" update-index --force-remove -- "${late[@]}"; fi || return 1
+    tree="$(git -C "$TARGET" write-tree)" || return 1
+    if [[ "$tree" == "$base_tree" ]]; then
+      new="$base"
+    else
+      new="$(git -C "$TARGET" commit-tree ${base:+-p "$base"} ${sign[@]+"${sign[@]}"} -m "$msg" "$tree")" || return 1
+    fi
+    if [[ -n "$new" ]]; then git -C "$TARGET" update-ref -m "commit (amend): $msg" HEAD "$new" "$made"; else git -C "$TARGET" update-ref -d HEAD "$made"; fi || return 1
+    for f in "${late[@]}"; do note_others_edit "$f"; done
+    for f in "${ours[@]}"; do edited_by_others "$f" || kept+=("$f"); done
+    ours=(${kept[@]+"${kept[@]}"})
+    made="$new"
+    [[ "$new" != "$base" ]] || { ours=(); return 0; }
+  done
 }
 
 install_plugins() {

@@ -296,21 +296,33 @@ new_trial() {
   git -C "$1" config commit.gpgsign false
   git -C "$1" commit -q --allow-empty -m "chore: initial commit"
 }
-tl="$work/trial-late"; new_trial "$tl" git
-cat > "$work/late-git/git" <<STUB
+for mode in first unborn only; do
+  tl="$work/trial-late-$mode"; new_trial "$tl" "git-$mode"
+  if [ "$mode" = unborn ]; then git -C "$tl" update-ref -d HEAD; fi
+  if [ "$mode" = only ]; then
+    HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tl" --commit-install >/dev/null 2>&1 || fail "fixture: the first install failed"
+    git -C "$tl" rm -q .worktreeinclude; git -C "$tl" commit -q --no-verify -m "chore: drop it"
+  fi
+  before=$(git -C "$tl" rev-parse -q --verify HEAD || true)
+  cat > "$work/late-git-$mode/git" <<STUB
 #!/usr/bin/env bash
 case " \$* " in *" commit "*"chore: add himmel"*) echo late-notes.txt >> "$tl/.worktreeinclude" ;; esac
 exec "$real_git" "\$@"
 STUB
-chmod +x "$work/late-git/git"
-out_tl=$(PATH="$work/late-git:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tl" --commit-install 2>&1) || fail "the install failed (late): $out_tl"
-grep -qx late-notes.txt "$tl/.worktreeinclude" || fail "fixture: the edit right before the commit did not happen: $out_tl"
-committed=$(git -C "$tl" show HEAD:.worktreeinclude)
-grepq "$committed" -xF .claude/settings.local.json || fail "the install commit lacks the installer's own .worktreeinclude line"
-if grepq "$committed" late-notes; then fail "the install commit swept in an edit made right before git commit"; fi
-[ "$(git -C "$tl" status --porcelain -- .worktreeinclude)" = " M .worktreeinclude" ] || fail "the late edit is not left as the user's own change"
-[ -z "$(git -C "$tl" diff --cached --name-only)" ] || fail "the install left something staged"
-grepq "$out_tl" "changed while the install was being committed.* .worktreeinclude" || fail "the output does not name the late edit: $out_tl"
+  chmod +x "$work/late-git-$mode/git"
+  out_tl=$(PATH="$work/late-git-$mode:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tl" --commit-install 2>&1) || fail "the install failed (late, $mode): $out_tl"
+  grep -qx late-notes.txt "$tl/.worktreeinclude" || fail "fixture: the edit right before the commit did not happen ($mode): $out_tl"
+  if git -C "$tl" cat-file -e HEAD:.worktreeinclude 2>/dev/null; then fail "a file edited while git commit runs is in the install commit ($mode)"; fi
+  git -C "$tl" cat-file -e HEAD:scripts/guardrails/lib.sh || fail "the install commit lacks an untouched installed file ($mode): $out_tl"
+  case "$mode" in
+    first) [ "$(git -C "$tl" rev-parse HEAD^)" = "$before" ] || fail "the install is not one commit on top of the user's" ;;
+    unborn) [ "$(git -C "$tl" rev-list --count HEAD)" -eq 1 ] || fail "the install is not the one first commit" ;;
+    only) [ "$(git -C "$tl" rev-parse HEAD)" = "$before" ] || fail "an install with nothing left to commit leaves a commit" ;;
+  esac
+  [ "$(git -C "$tl" status --porcelain -- .worktreeinclude)" = "?? .worktreeinclude" ] || fail "the late edit is not left as the user's own file ($mode)"
+  [ -z "$(git -C "$tl" diff --cached --name-only)" ] || fail "the install left something staged ($mode)"
+  grepq "$out_tl" "left out of the install commit.* .worktreeinclude" || fail "the output does not name the late edit ($mode): $out_tl"
+done
 echo "ok: an edit made while git commit runs stays out of the install commit and is named"
 
 tb="$work/trial-before"; new_trial "$tb" before
@@ -397,6 +409,16 @@ fi
 exec bash "$work/bin/claude" "\$@"
 STUB
 chmod +x "$work/late-key/claude"
+tu="$work/trial-url"; new_trial "$tu" url
+cat > "$work/late-url/claude" <<STUB
+#!/usr/bin/env bash
+if [ "\${1:-}" = plugin ] && [ ! -e "$work/edited-url" ]; then
+  : > "$work/edited-url"
+  "$real_jq" '.extraKnownMarketplaces["openai-codex"] = {source: {source: "url", url: "https://example.invalid/mine.git"}, autoUpdate: true}' "$tu/.claude/settings.json" > "$work/url.json" && cp "$work/url.json" "$tu/.claude/settings.json"
+fi
+exec bash "$work/bin/claude" "\$@"
+STUB
+chmod +x "$work/late-url/claude"
 to="$work/trial-own-key"; new_trial "$to" own
 cat > "$work/late-own/jq" <<STUB
 #!/usr/bin/env bash
@@ -423,7 +445,7 @@ esac
 exec "$real_jq" "\$@"
 STUB
 chmod +x "$work/late-strip/jq"
-for late in hooks:"$ts" key:"$tk" own:"$to" strip:"$tp2"; do
+for late in hooks:"$ts" key:"$tk" url:"$tu" own:"$to" strip:"$tp2"; do
   dir=${late#*:}; late=${late%%:*}
   out_ts=$(PATH="$work/late-$late:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$dir" --commit-install 2>&1) || fail "the install failed ($late): $out_ts"
   [ -e "$work/edited-$late" ] || fail "fixture: the edit to the settings did not happen ($late): $out_ts"
@@ -431,7 +453,7 @@ for late in hooks:"$ts" key:"$tk" own:"$to" strip:"$tp2"; do
   grepq "$out_ts" "left out of the install commit.* .claude/settings.json" || fail "the output does not name the settings ($late): $out_ts"
 done
 jq -e '.enabledPlugins["mine@elsewhere"]' "$tk/.claude/settings.json" >/dev/null || fail "the user's own plugin is gone from the settings"
-echo "ok: an edit to the settings while the hooks are recorded or cleaned up, or to a plugin key of the user's or of Himmel's, stays out of the install commit"
+echo "ok: an edit to the settings while the hooks are recorded or cleaned up, or to a plugin key of the user's or of Himmel's or a marketplace address, stays out of the install commit"
 
 tn="$work/trial-record"; new_trial "$tn" jq
 cat > "$work/late-jq/jq" <<STUB
