@@ -116,4 +116,10 @@ check "the old place writes the same proposals" "$old_run" "$(place "$SCRIPT" ne
 contains "the old place writes proposals" "$old_run" "- [jq-bool] target: lint or check"
 check "the old place refuses an unknown option" "$(HANDOVER_DIR="$tmp/handovers" bash "$HERE/standards-cadence.sh" --bogus 2>&1; echo "rc=$?")" "$(HANDOVER_DIR="$tmp/handovers" bash "$SCRIPT" --bogus 2>&1; echo "rc=2")"
 
+for at in "$HERE/standards-cadence.sh" "$SCRIPT"; do
+  own="$tmp/own-list-$(basename "$(dirname "$at")")"; mkdir -p "$own"
+  (cd "$tmp" && env -u KNOWN_FINDINGS_FILE HANDOVER_DIR="$own" CR_LEDGER="$tmp/ledger.jsonl" STANDARDS_CADENCE_TODAY="$TODAY" bash "$at" --since 7d) > "$own.out" 2>&1; rc=$?
+  check "${at#"$REPO"/} finds the repository's own list of findings" "$rc|$(grep -c '^# CR standards proposals ' "$own/cr-tune/proposals-$TODAY.md")" "0|1"
+done
+
 [ "$fails" -eq 0 ] && { echo "all ok"; exit 0; } || { echo "$fails failure(s)"; exit 1; }
