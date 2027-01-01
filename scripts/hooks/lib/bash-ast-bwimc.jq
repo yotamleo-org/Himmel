@@ -428,14 +428,19 @@ def go($st):
       | def after($i): call($rest[$i:]; $R; $st);
         def keep($r): {r: $r, st: $st};
         def ovals: if startswith("--") then 0 else (gsub("[^oO]"; "") | length) end;
-        def cbody($j; $v):
-          if $j >= ($rest | length) then null
-          else ($t[$j]) as $x
-          | if $rest[$j].k != "lit" then $rest[$j]
-            elif $x == "-" or $x == "--" then $rest[$j + 1]
-            elif ($x | test("^[-+][A-Za-z0-9_-]+$")) then cbody($j + 1; $v + ($x | ovals))
-            elif $v > 0 and ($x | test("^[A-Za-z][A-Za-z0-9_]*$")) then cbody($j + 1; $v - 1)
-            else $rest[$j] end end;
+        def noexec($n): if test("^-[A-NP-Za-np-z]*n") or . == "noexec" then true
+                        elif test("^[+][A-NP-Za-np-z]*n") then false else $n end;
+        # a shell that only checks the syntax keeps the plain next word
+        def cbody($i; $v0; $n0):
+          def go($j; $v; $n):
+            if $j >= ($rest | length) then null
+            else ($t[$j]) as $x
+            | if $rest[$j].k != "lit" then {b: $rest[$j], n: $n}
+              elif $x == "-" or $x == "--" then {b: $rest[$j + 1], n: $n}
+              elif ($x | test("^[-+][A-Za-z0-9_-]+$")) then go($j + 1; $v + ($x | ovals); $x | noexec($n))
+              elif $v > 0 and ($x | test("^[A-Za-z][A-Za-z0-9_]*$")) then go($j + 1; $v - 1; $x | noexec($n))
+              else {b: $rest[$j], n: $n} end end;
+          go($i; $v0; $n0) | if .n then $rest[$i] else .b end;
         # $more run under the new root $ro: every absolute path it names is
         # checked as itself and mapped into the root (`root` records set the
         # guard's _bwimc_chroot), and its cwd is the root's `/`
@@ -567,16 +572,16 @@ def go($st):
           | if ($b | length) > 0 then keep([$b[] | op_body(.; $st)[]] + $run.r)
             else $run end
         elif any(shells[]; . == $n) then
-          def sh($i; $v):
+          def sh($i; $v; $n):
             if $i >= ($rest | length) then {k: "stdin"}
             else ($t[$i]) as $x
-            | if ($x | test("^-[a-zA-Z]*c[a-zA-Z]*$")) then {k: "c", b: cbody($i + 1; ($x | ovals))}
-              elif $x == "-o" or $x == "+o" or $x == "-O" or $x == "+O" then sh($i + 2; $v)
+            | if ($x | test("^-[a-zA-Z]*c[a-zA-Z]*$")) then {k: "c", b: cbody($i + 1; ($x | ovals); ($x | noexec($n)))}
+              elif $x == "-o" or $x == "+o" or $x == "-O" or $x == "+O" then sh($i + 2; $v; (($t[$i + 1] // "") | noexec($n)))
               elif $x == "--" then {k: "file"}
-              elif ($x | test("^[-+]")) and $rest[$i].k == "lit" then sh($i + 1; $v + ($x | ovals))
-              elif $v > 0 then sh($i + 1; $v - 1)
+              elif ($x | test("^[-+]")) and $rest[$i].k == "lit" then sh($i + 1; $v + ($x | ovals); ($x | noexec($n)))
+              elif $v > 0 then sh($i + 1; $v - 1; ($x | noexec($n)))
               else {k: "file"} end end;
-          sh(0; 0) as $m
+          sh(0; 0; false) as $m
           | if $m.k == "c" then keep(if $m.b == null then [] else op_body($m.b; $st) end)
             elif $m.k == "stdin" then
               ([$R[] | select((.fd // "0") == "0" and (.op | IN("<<", "<<-", "<<<")))] | last) as $h
