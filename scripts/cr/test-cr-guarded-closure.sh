@@ -135,7 +135,6 @@ scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/qa/qa-model-replay.mjs x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/qa/qa-model-replay.mjs x1
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/test-tarball-install-vm.sh x1
-scripts/lib/core-spec-gate.sh -> scripts/handover/chief-kit/ready-check.sh x1
 scripts/lib/tests-github.sh -> scripts/jira/live/jira-live.test.ts x3
 scripts/cr/escape-classes.sh -> scripts/handover/escape-classes.sh x1
 scripts/cr/advisory-rows.sh -> scripts/handover/advisory-rows.sh x1"
@@ -152,7 +151,6 @@ scripts/cr/review-round.sh::\\\$primary_root/scripts/jira/dist/index\\.js
 scripts/lib/tracker-jira.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/api-lane/claude-api.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/lib/jira-cli-path.sh::cli=\"\\\$root/scripts/jira/dist/index\\.js
-scripts/lib/core-spec-gate.sh::cli=\\\$root/scripts/jira/dist/index\\.js
 scripts/lib/preflight-adopter.sh::scripts/jira/dist/index\\.js not built"
 
 closure() {

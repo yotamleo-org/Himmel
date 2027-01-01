@@ -102,8 +102,8 @@ rc=0; out="$(PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
 check "deadline: default run still passes" "$rc" "0"
 check "deadline: the default is 450 s" "$(grep -c -E '^-k 5 450 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
 : > "$tmp/timeout.log"
-rc=0; out="$(READY_CHECK_DEADLINE=7 PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
-check "deadline: the override reaches the wrapper" "$(grep -c -E '^-k 5 7 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
+rc=0; out="$(READY_CHECK_DEADLINE=97 PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
+check "deadline: the override reaches the wrapper" "$(grep -c -E '^-k 5 97 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
 check "deadline: the override run passes" "$rc" "0"
 : > "$tmp/timeout.log"
 rc=0; out="$(READY_CHECK_DEADLINE=0 PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
