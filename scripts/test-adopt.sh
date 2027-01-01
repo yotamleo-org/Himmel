@@ -317,7 +317,7 @@ tb="$work/trial-before"; new_trial "$tb" before
 cat > "$work/late-before/git" <<STUB
 #!/usr/bin/env bash
 case "\${GIT_INDEX_FILE:-}:\$*" in
-  *adopt-index.*cat-file*) [ -e "$work/edited-before" ] || { : > "$work/edited-before"; echo before-notes.txt >> "$tb/.worktreeinclude"; } ;;
+  *adopt-index.*"hash-object --path"*) [ -e "$work/edited-before" ] || { : > "$work/edited-before"; echo before-notes.txt >> "$tb/.worktreeinclude"; } ;;
 esac
 exec "$real_git" "\$@"
 STUB
@@ -339,6 +339,24 @@ out_tm=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target
 [ "$(git -C "$tm" rev-parse -q --verify MERGE_HEAD)" = "$merge_head" ] || fail "the install ended the user's merge: $out_tm"
 grepq "$out_tm" "finish it first" || fail "the output does not say that a merge is going on: $out_tm"
 echo "ok: an install in the middle of a merge commits nothing and leaves the merge as it was"
+
+tx="$work/trial-deleted"; new_trial "$tx" deleted
+printf 'notes.txt\n' > "$tx/.worktreeinclude"; git -C "$tx" add .worktreeinclude; git -C "$tx" commit -q -m "chore: notes"
+git -C "$tx" config core.autocrlf true
+cat > "$work/late-deleted/git" <<STUB
+#!/usr/bin/env bash
+case "\${GIT_INDEX_FILE:-}:\$*" in
+  *adopt-index.*read-tree*) : > "$work/edited-deleted"; rm -f "$tx/.worktreeinclude" ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$work/late-deleted/git"
+out_tx=$(PATH="$work/late-deleted:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tx" --commit-install 2>&1) || fail "the install failed (deleted): $out_tx"
+[ -e "$work/edited-deleted" ] || fail "fixture: the deletion during the commit did not happen: $out_tx"
+git -C "$tx" cat-file -e HEAD:.worktreeinclude 2>/dev/null || fail "the install commit deleted a file the user removed while the installer ran: $out_tx"
+git -C "$tx" cat-file -e HEAD:scripts/guardrails/lib.sh 2>/dev/null || fail "with core.autocrlf an untouched installed file is left out of the install commit: $out_tx"
+[ "$(grep -F 'left out of the install commit' <<< "$out_tx" | sed 's/.*ran: //')" = .worktreeinclude ] || fail "the output does not name just the deleted file: $out_tx"
+echo "ok: a file deleted while the installer runs is named and stays in git, and core.autocrlf leaves nothing else out"
 
 tr="$work/trial-reverted"; new_trial "$tr" reverted
 cat > "$work/late-reverted/git" <<STUB
@@ -392,7 +410,20 @@ esac
 exec "$real_jq" "\$@"
 STUB
 chmod +x "$work/late-own/jq"
-for late in hooks:"$ts" key:"$tk" own:"$to"; do
+tp2="$work/trial-strip"; new_trial "$tp2" strip
+cat > "$work/late-strip/jq" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *"end-session-wiki[.]sh"*)
+    if [ ! -e "$work/edited-strip" ] && [ -s "$tp2/.claude/settings.json" ]; then
+      : > "$work/edited-strip"
+      "$real_jq" '.env.MINE = "1"' "$tp2/.claude/settings.json" > "$work/strip.json" && cp "$work/strip.json" "$tp2/.claude/settings.json"
+    fi ;;
+esac
+exec "$real_jq" "\$@"
+STUB
+chmod +x "$work/late-strip/jq"
+for late in hooks:"$ts" key:"$tk" own:"$to" strip:"$tp2"; do
   dir=${late#*:}; late=${late%%:*}
   out_ts=$(PATH="$work/late-$late:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$dir" --commit-install 2>&1) || fail "the install failed ($late): $out_ts"
   [ -e "$work/edited-$late" ] || fail "fixture: the edit to the settings did not happen ($late): $out_ts"
@@ -400,7 +431,7 @@ for late in hooks:"$ts" key:"$tk" own:"$to"; do
   grepq "$out_ts" "left out of the install commit.* .claude/settings.json" || fail "the output does not name the settings ($late): $out_ts"
 done
 jq -e '.enabledPlugins["mine@elsewhere"]' "$tk/.claude/settings.json" >/dev/null || fail "the user's own plugin is gone from the settings"
-echo "ok: an edit to the settings while the hooks are recorded, or to a plugin key of the user's or of Himmel's, stays out of the install commit"
+echo "ok: an edit to the settings while the hooks are recorded or cleaned up, or to a plugin key of the user's or of Himmel's, stays out of the install commit"
 
 tn="$work/trial-record"; new_trial "$tn" jq
 cat > "$work/late-jq/jq" <<STUB

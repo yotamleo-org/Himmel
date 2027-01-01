@@ -575,12 +575,13 @@ render_seed_script() {
     "$HIMMEL_ROOT/$1"
 }
 
-copy_matches() {
+copy_source() {
   case "$1" in
-    scripts/lib/seed-worktree-local.sh) render_seed_script "$1" | cmp -s - "$2" ;;
-    *) cmp -s "$HIMMEL_ROOT/$1" "$2" ;;
+    scripts/lib/seed-worktree-local.sh) render_seed_script "$1" ;;
+    *) cat "$HIMMEL_ROOT/$1" ;;
   esac
 }
+copy_matches() { copy_source "$1" | cmp -s - "$2"; }
 
 copy_seed_script() {
   local f="$1" built rc=0
@@ -787,6 +788,13 @@ wrote() {
   STEP_HASHED=1
 }
 settings_written() { wrote .claude/settings.json; }
+rewrites_settings() {
+  local rc=0
+  find_others_edits .claude/settings.json
+  "$@" || rc=$?
+  settings_written
+  return "$rc"
+}
 end_write() {
   [[ -n "$STEP_FILE" ]] || return 0
   if [[ -n "$STEP_KEEPS" ]] && ! only_plugins_added "$STEP_KEEPS"; then note_others_edit "$STEP_FILE"; fi
@@ -887,7 +895,7 @@ commit_install() {
   local own; own="$(git -C "$TARGET" rev-parse --absolute-git-dir)/adopt-index.$$" || return 1
   commit_in_own_index "$own" "$branch" "${paths[@]}" \
     || echo "  WARNING: could not commit the install - commit it by hand" >&2
-  rm -f "$own" "$own.lock" "$own.copy"
+  rm -f "$own" "$own.lock"
 }
 
 commit_in_own_index() {
@@ -901,11 +909,12 @@ commit_in_own_index() {
   git -C "$TARGET" add -- "$@" || return 1
   for i in "${!WRITTEN_FILES[@]}"; do
     f="${WRITTEN_FILES[i]}"
-    staged="$(git -C "$TARGET" rev-parse -q --verify ":$f")" || continue
+    staged="$(git -C "$TARGET" rev-parse -q --verify ":$f")" || staged=absent
     [[ "$staged" == "${WRITTEN_HASHES[i]}" ]] || [[ " $* " != *" $f "* ]] || note_others_edit "$f"
   done
   for f in "${PORTABLE_FILES[@]}"; do
-    if ! git -C "$TARGET" cat-file --filters ":$f" > "$GIT_INDEX_FILE.copy" || ! copy_matches "$f" "$GIT_INDEX_FILE.copy"; then note_others_edit "$f"; fi
+    staged="$(git -C "$TARGET" rev-parse -q --verify ":$f")" || staged=absent
+    [[ "$staged" == "$(copy_source "$f" | git -C "$TARGET" hash-object --path "$f" --stdin)" ]] || note_others_edit "$f"
   done
   while IFS= read -r f; do note_others_edit "$f"; done < <(git -C "$TARGET" diff --name-only -- "$@")
   local -a ours=()
@@ -1653,7 +1662,7 @@ move_sessionend_to_local() {
   [[ -s "$shared" ]] || return 0
   jq -e '[(.hooks.SessionEnd // [])[]?.hooks[]?.command // empty | select(test("scripts/hooks/end-session-wiki[.]sh"))] | length > 0' "$shared" >/dev/null 2>&1 || return 0
   bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionend "$local_f" "$HIMMEL_ROOT" 0 || return 1
-  bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionend "$shared" 0
+  rewrites_settings bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionend "$shared" 0
 }
 
 strip_shared_station_items() {
@@ -1668,10 +1677,11 @@ strip_shared_station_items() {
     echo "  WARNING: $shared is not a JSON object -- leaving it as it is" >&2
     return 0
   fi
-  bash "$HIMMEL_ROOT/scripts/lib/unwire-statusline.sh" "$shared" || return 1
-  bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionstart "$shared" 0 || return 1
+  rewrites_settings bash "$HIMMEL_ROOT/scripts/lib/unwire-statusline.sh" "$shared" || return 1
+  rewrites_settings bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionstart "$shared" 0 || return 1
   local moved=0
   move_sessionend_to_local || moved=1
+  find_others_edits .claude/settings.json
   tmp="$(mktemp "$shared.stripstation.XXXXXX")" || return 1
   cp -p "$shared" "$tmp" || { rm -f "$tmp"; return 1; }
   # shellcheck disable=SC2016  # $loc is a jq variable
