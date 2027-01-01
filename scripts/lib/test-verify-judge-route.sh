@@ -29,7 +29,6 @@ has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; es
 
 export HOME="$TMP/home"
 unset HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
-# The lane policy is read from the account home, not from HOME.
 export FAKE_ACCOUNT_HOME="$TMP/account" NODE_OPTIONS="--require=$REPO/scripts/evidence/fixtures/fake-account-home.cjs"
 check "0. the account home is the scratch one" "$(node -p 'require("os").userInfo().homedir')" "$TMP/account"
 export HANDOVER_DIR="$TMP/handover"

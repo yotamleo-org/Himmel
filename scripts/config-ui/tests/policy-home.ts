@@ -1,7 +1,5 @@
 import { join } from "node:path";
 
-// The VM, report and agent setup readers use process.env even when startServer
-// receives a separate environment. Scope those reads to the caller's fixture.
 export function usePolicyHome(home: string) {
   const keys = ["HOME", "HIMMEL_POLICY_FOLLOWS_HOME", "HIMMEL_LUNA_CONFIG_PATH"];
   const saved = keys.map(key => [key, process.env[key]] as const);
