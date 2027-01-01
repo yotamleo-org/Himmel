@@ -580,6 +580,10 @@ one one_refuse
 check "a live single check: a refusal adds no word" "$rc [$out$(cat "$tmp/err")]" "2 []"
 one one_end
 check "a live single check that ended with 7: refused, nothing on stdout, the text on stderr" "$rc [$out] $(grep -c '^said$' "$tmp/err") $(times_run)" "2 [] 1 0"
+for code in 0 2 7; do
+    one why 30 "exit $code"
+    check "a live single check whose program gives no answer (44), then today's command ends with $code: today's 0 or 2 decides, the rest is refused" "$rc $([ -e "$ARGS" ] && echo asked)" "$([ "$code" = 0 ] && echo 0 || echo 2) asked"
+done
 
 not_live() {
     local code
