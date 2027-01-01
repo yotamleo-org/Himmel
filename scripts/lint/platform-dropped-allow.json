@@ -224,13 +224,6 @@
       "  local plat_token_re='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'"
     ]
   },
-  "scripts/hooks/check-no-headless-gemini.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "PATTERN='(^|[^A-Za-z0-9_-])(gemini|agy)(\\.exe|\\.cmd)?[[:space:]]+(-p|--prompt|--bg)($|[^A-Za-z0-9_-])'",
-      "SPAWN_PATTERN=$(headless_spawn_pattern '(gemini|agy)(\\.exe|\\.cmd)?')"
-    ]
-  },
   "scripts/hooks/check-platforms-tested.sh": {
     "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
     "lines": [
@@ -247,13 +240,6 @@
       "selftest \"$EXE_PATTERN\" '      \"command\": \"if [ -f \\\"$X\\\" ]; then tool.exe run; fi\"' 'EXE_PATTERN (escaped-quote crossing)'",
       "if grep -Eq \"$EXE_PATTERN\" <<< '      \"Bash(curl.exe:*)\",'; then",
       "    echo \"  - no .exe/.EXE in a hook command\""
-    ]
-  },
-  "scripts/hooks/end-session-wiki.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "# Windows shell (msys/cygwin/Windows_NT).",
-      "    msys*|cygwin*|*Windows_NT*) exit 0 ;;"
     ]
   },
   "scripts/hooks/guard-pr-check-literal.sh": {
@@ -293,13 +279,6 @@
     "reason": "Linux claude --bg sessions run as a process named claude.exe (probe f), not a Windows reference",
     "lines": [
       "        if [ \"$comm\" = claude ] || [ \"$comm\" = claude.exe ] || is_version \"$comm\"; then"
-    ]
-  },
-  "scripts/insights/session-analyzer.sh": {
-    "reason": "names the PowerShell tool for guard coverage or transcript parsing",
-    "lines": [
-      "    /^TOOL:PowerShell/  { bash++; next }",
-      "    printf '| Bash/PowerShell   | %d |\\n' \"$TOOL_BASH\""
     ]
   },
   "scripts/lib/attest-trailers.sh": {

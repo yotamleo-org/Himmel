@@ -228,7 +228,7 @@ banner_hit() { printf '%s\n' "$1" | grep -i -qE "$BANNER_RE"; }
 for s in \
     'codex-hook-adapter.sh hook (failed)' \
     'block-edit-on-main.sh hook timed out after 5s' \
-    'run-hook.cmd hook exited with code 1' \
+    'run-hook.sh hook exited with code 1' \
     'PreToolUse:Bash hook error: [node run-hook-with-bash.js]: refused' \
     'PreToolUse:Bash [node x.js] failed with non-blocking status code 3' \
     'Hook Failed: block-read-secrets.sh' \
