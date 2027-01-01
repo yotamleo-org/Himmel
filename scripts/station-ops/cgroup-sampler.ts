@@ -66,7 +66,7 @@ function readOwners(env: Env): Owners {
 
 const ownerOf = (owners: Owners, unit: string): string => {
   const own = owners[unit] ?? [];
-  return own.length ? own.slice(0, 3).map((t) => `"${/^[\w.#-]{1,40}(?![\w.#-])/.exec(t.title)?.[0] ?? "no short name"}" (${t.id})`).join(" or ") : `an agent without a known thread (${unit})`;
+  return own.length ? own.slice(0, 3).map((t) => `"${/^[\w.#-]{1,24}(?![\w.#-])/.exec(t.title)?.[0] ?? "no short name"}" (${t.id})`).join(" or ") : `an agent without a known thread (${unit})`;
 };
 
 function layout(p: Probes) {
