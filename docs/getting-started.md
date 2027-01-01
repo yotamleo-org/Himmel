@@ -44,7 +44,7 @@ On Debian or Ubuntu (needs sudo; Ubuntu's nodejs package ships without npm):
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
 curl -fsSL https://claude.ai/install.sh | bash
 ```
 

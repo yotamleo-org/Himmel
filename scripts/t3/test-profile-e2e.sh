@@ -73,6 +73,15 @@ out="$(run_e2e --quiet)"; rc=$?
 expect_eq "--quiet passes" "$rc" 0
 expect_eq "--quiet prints only the summary" "$out" "profile-e2e: 7 passed, 0 failed"
 
+for lanes in "" codex antigravity; do
+    out="$(run_e2e --lanes "$lanes")"; rc=$?
+    expect_eq "--lanes '$lanes' passes" "$rc" 0
+    want=claude_registry; [ -z "$lanes" ] || want="claude_registry $lanes"
+    expect_eq "--lanes '$lanes' runs only the Claude check and those profiles" "$(printf '%s\n' "$out" | sed -nE 's/^PASS (claude_registry|codex|antigravity).*/\1/p' | uniq | paste -sd ' ' -)" "$want"
+done
+out="$(run_e2e --lanes)"; rc=$?
+expect_eq "--lanes without a list is rc 2" "$rc" 2
+
 out="$(run_e2e --bogus)"; rc=$?
 expect_eq "unknown flag is rc 2" "$rc" 2
 

@@ -3302,7 +3302,7 @@ dl_run() {
         HIMMEL_DOCTOR_PROGRAM_PATH="$t/few" "$@" bash "$DOC" --no-color --root "$dl" --only "$only" 2>&1
 }
 dl_all=C20,C32,C38,C42,C46,C65,C78,C139,C147,C152,C155
-dl_rows="FAIL:C20-node WARN:C32-main-ref-guard WARN:C38-uv WARN:C42-sweep-health WARN:C46-plugin-enabled-missing FAIL:C65-git-hooks WARN:C65-branch-protection WARN:C78-shfmt WARN:C139-memory-structure WARN:C147-statechart-renderer WARN:C152-tmp-reap WARN:C155-programs"
+dl_rows="FAIL:C20-node WARN:C32-main-ref-guard WARN:C38-uv WARN:C42-sweep-health WARN:C46-plugin-enabled-missing FAIL:C65-git-hooks WARN:C65-branch-protection WARN:C139-memory-structure WARN:C147-statechart-renderer WARN:C152-tmp-reap WARN:C155-programs"
 dl_expect() {
     local name="$1" out="$2" mode="$3" row bad=""
     for row in $dl_rows; do
@@ -3320,6 +3320,7 @@ dl_fresh
 out="$(dl_run "$dl_all")"
 dl_expect "download only: every row about work on Himmel is INFO" "$out" info
 if grepq "$out" '^WARN C155-himmel-secrets'; then pass "download only: a missing part of the install itself still warns"; else fail "download only: C155-himmel-secrets -> $out"; fi
+if grepq "$out" '^WARN C78-shfmt'; then pass "download only: a missing shfmt still warns, the guards in every project need it"; else fail "download only: C78 -> $out"; fi
 git -C "$dl" checkout -q v1.0.0
 dl_expect "download only on a release tag, as the update leaves it: INFO" "$(dl_run "$dl_all")" info
 

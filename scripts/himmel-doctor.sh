@@ -579,7 +579,7 @@ download_note() {
         C139-memory-structure) what="Claude Code's notes about work on Himmel itself are missing or need tidying" ;;
         C147-statechart-renderer) what="the program that draws Himmel's own diagrams is missing or has another version" ;;
         C152-tmp-reap) what="the hourly clean-up of temporary files from work on Himmel is not switched on" ;;
-        C38-uv|C78-shfmt|C155-programs)
+        C38-uv|C155-programs)
             what="optional program(s) ${2%% —*}"; end="Himmel is installed without it; some extras need it." ;;
         *) return 1 ;;
     esac
@@ -5514,28 +5514,25 @@ check_c154_t3_entries() {
 }
 
 check_c140_profile_e2e() {
-    local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0 lanes lane skipped=0
+    local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0 lanes what="every shipped Claude, Antigravity and Codex profile"
     [ -f "$prog" ] || return 0
     [ -d "$HOME/.claude/plugins" ] || { emit INFO C140-profile-e2e "no Claude plugin cache on this station: the profiles' declared skills were not checked"; return 0; }
-    out="$(bash "$prog" --quiet 2>&1)"; rc=$?
+    lanes="$(install_answer 'select((.lanes | type) == "array" and (.lanes != [] or .lanesMeaningful == true)) | "chosen:" + (.lanes | join(","))')"
+    set -- --quiet
+    if [ -n "$lanes" ]; then
+        set -- --quiet --lanes "${lanes#chosen:}"
+        what="every profile of Claude and of the tools chosen at the install"
+    fi
+    out="$(bash "$prog" "$@" 2>&1)"; rc=$?
     if [ "$rc" -eq 0 ]; then
-        emit OK C140-profile-e2e "every shipped Claude, Antigravity and Codex profile resolves its declared skills: ${out##*$'\n'}"
+        emit OK C140-profile-e2e "$what resolves its declared skills: ${out##*$'\n'}"
         return 0
     fi
-    lanes="$(install_answer 'select((.lanes | type) == "array" and (.lanes != [] or .lanesMeaningful == true)) | " " + (.lanes | join(" ")) + " "')"
     while IFS= read -r line; do
-        case "$line" in "FAIL antigravity_"*) lane=antigravity ;; "FAIL codex_"*) lane=codex ;; *) lane="" ;; esac
-        if [ -n "$lane" ] && [ -n "$lanes" ]; then
-            case "$lanes" in *" $lane "*) ;; *) skipped=1; continue ;; esac
-        fi
         case "$line" in
             "FAIL "*) n=$((n+1)); emit WARN C140-profile-e2e "${line#FAIL }" "run: bash $prog" ;;
         esac
     done <<< "$out"
-    if [ "$n" -eq 0 ] && [ "$skipped" = 1 ]; then
-        emit INFO C140-profile-e2e "the Claude profiles resolve their declared skills; profiles for tools you did not choose at the install are not checked"
-        return 0
-    fi
     [ "$n" -gt 0 ] || emit WARN C140-profile-e2e "profile-e2e.sh exited rc=$rc: ${out%%$'\n'*}" "run: bash $prog"
 }
 

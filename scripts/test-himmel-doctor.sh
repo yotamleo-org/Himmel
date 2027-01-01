@@ -3653,25 +3653,20 @@ out="$(c140_run "$t/bad.sh")"
 if grepq "$out" -F 'WARN C140-profile-e2e: antigravity_creative: rc=2 skillAllow names with no skill on disk: cook'; then pass "C140 a missing declared skill -> WARN naming it"; else fail "C140 missing skill -> $out"; fi
 out="$(c140_run "$t/crash.sh")"
 if grepq "$out" -F 'WARN C140-profile-e2e: profile-e2e.sh exited rc=2: boom'; then pass "C140 a crashed check -> WARN with its rc"; else fail "C140 crash -> $out"; fi
-cat > "$t/lanes.sh" <<'EOF'
-#!/usr/bin/env bash
-echo "FAIL antigravity_creative: rc=2 no cook"
-echo "FAIL codex_design: rc=2 no brush"
-[ -z "${C140_CLAUDE:-}" ] || echo "FAIL claude_registry: rc=1 bad"
-exit 1
-EOF
+printf '#!/usr/bin/env bash\necho "FAIL ran: $*"\nexit 1\n' > "$t/args.sh"
 mkdir -p "$t/home2/.claude/himmel"
-c140_lanes() { printf '%s\n' "$1" > "$t/home2/.claude/himmel/install-profile.json"; c140_run "$t/lanes.sh"; }
-out="$(c140_lanes '{"lanes":[],"lanesMeaningful":true}')"
-if grepq "$out" 'INFO C140-profile-e2e' && ! grepq "$out" 'WARN C140'; then pass "C140 no lane chosen -> no WARN for Codex or Antigravity"; else fail "C140 no lane -> $out"; fi
-out="$(C140_CLAUDE=1 c140_lanes '{"lanes":[],"lanesMeaningful":true}')"
-if grepq "$out" 'WARN C140-profile-e2e: claude_registry' && ! grepq "$out" 'codex_\|antigravity_'; then pass "C140 no lane chosen -> a broken Claude profile still warns"; else fail "C140 claude -> $out"; fi
-out="$(c140_lanes '{"lanes":["codex"],"lanesMeaningful":true}')"
-if grepq "$out" 'WARN C140-profile-e2e: codex_design' && ! grepq "$out" 'antigravity_'; then pass "C140 only codex chosen -> WARN for codex only"; else fail "C140 codex -> $out"; fi
-for answers in '{"lanes":[]}' '{}' broken; do
-    out="$(c140_lanes "$answers")"
-    if grepq "$out" 'WARN C140-profile-e2e: codex_design' && grepq "$out" 'WARN C140-profile-e2e: antigravity_creative'; then pass "C140 answers '$answers' name no choice -> every profile is checked"; else fail "C140 answers '$answers' -> $out"; fi
-done
+c140_args() {
+    printf '%s\n' "$1" > "$t/home2/.claude/himmel/install-profile.json"
+    out="$(c140_run "$t/args.sh")"
+    if grepq "$out" "WARN C140-profile-e2e: ran: $2\$"; then pass "C140 answers '$1' -> the check runs with $2"; else fail "C140 answers '$1' -> $out"; fi
+}
+c140_args '{"lanes":[],"lanesMeaningful":true}' '--quiet --lanes '
+c140_args '{"lanes":["codex"],"lanesMeaningful":true}' '--quiet --lanes codex'
+c140_args '{"lanes":["codex","antigravity"]}' '--quiet --lanes codex,antigravity'
+for answers in '{"lanes":[]}' '{}' broken; do c140_args "$answers" --quiet; done
+printf '{"lanes":["codex"]}\n' > "$t/home2/.claude/himmel/install-profile.json"
+out="$(c140_run "$t/ok.sh")"
+if grepq "$out" 'OK   C140-profile-e2e: every profile of Claude and of the tools chosen'; then pass "C140 a choice -> OK says what was checked"; else fail "C140 choice, clean -> $out"; fi
 rm -rf "$t"
 
 echo "== C48: a RAM-disk /tmp warns above 50%, every other or unreadable type at 80% =="

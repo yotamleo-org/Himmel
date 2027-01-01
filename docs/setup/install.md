@@ -51,10 +51,10 @@ c) Once: do I want the local search? It downloads about 3 GB and keeps a small s
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew:
-    brew install node git jq python bash uv gitleaks
+    brew install node git jq python bash uv gitleaks shfmt
 On Debian or Ubuntu:
     sudo apt-get update
-    sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+    sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
 If git has no user.name or user.email yet, ask me for both and set them.
 
 4. Download Himmel, once, outside my projects:
@@ -114,13 +114,13 @@ installer does not check for it, and the guards and commit checks work without i
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
 ```
 
 **On a Mac**, get the tools from Homebrew. Add `gh` and `bun` if you want them:
 
 ```bash
-brew install node git jq python bash uv gitleaks
+brew install node git jq python bash uv gitleaks shfmt
 ```
 
 A new Mac leaves three things for you to do:
