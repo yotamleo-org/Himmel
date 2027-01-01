@@ -419,13 +419,6 @@ seed_merge_trust_paths() {
 }
 
 CLAUDE_ONLY_CRITICS_MARKER='"_generated": "adopt.sh found no codex CLI'
-recorded_sha() {
-  local path
-  [[ -f "$(prov_ledger_path)" ]] || return 1
-  path="$(_prov_abs_path "$1")" || return 1
-  jq -R -r --arg path "$path" 'fromjson? | objects | select(.path == $path) | .post.sha // empty' "$(prov_ledger_path)" | tail -n 1
-}
-
 claude_only_critics() {
   local row; row=$(claude_critic_row) || return 1
   cat <<JSON
