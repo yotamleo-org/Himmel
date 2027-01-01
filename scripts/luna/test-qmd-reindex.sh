@@ -275,8 +275,8 @@ assert_contains "step 1 labelled" "[1/3] qmd update" "$out"
 assert_contains "step 2 labelled" "[2/3] qmd embed" "$out"
 assert_contains "step 3 labelled" "[3/3] verifying embed completeness" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,cleanup," ]; then
-    pass "call sequence is update -> embed -> embed(verify) -> cleanup"
+if [ "$got_calls" = "update,embed,embed,status,cleanup," ]; then
+    pass "call sequence is update -> embed -> embed(verify) -> status -> cleanup"
 else
     fail "wrong call sequence" "got: $got_calls"
 fi
@@ -288,8 +288,8 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --no-cleanup 2>&1) || rc=$?
 assert_rc "--no-cleanup rc 0" 0 "$rc"
 assert_contains "--no-cleanup still reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed," ]; then
-    pass "--no-cleanup call sequence is update -> embed -> embed(verify), no cleanup"
+if [ "$got_calls" = "update,embed,embed,status," ]; then
+    pass "--no-cleanup call sequence is update -> embed -> embed(verify) -> status, no cleanup"
 else
     fail "--no-cleanup call sequence" "got: $got_calls"
 fi
@@ -424,7 +424,7 @@ rc=0; out=$(QMD_REINDEX_BUSY_WAIT_SECS=5 QMD_REINDEX_BUSY_RETRY_SECS=0 bash "$SC
 assert_rc "transient update lock rc 0" 0 "$rc"
 assert_contains "transient update lock says it is waiting" "index busy" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,update,update,embed,embed,cleanup," ]; then pass "transient update lock retries update only"; else fail "transient update lock retries update only" "$got_calls"; fi
+if [ "$got_calls" = "update,update,update,embed,embed,status,cleanup," ]; then pass "transient update lock retries update only"; else fail "transient update lock retries update only" "$got_calls"; fi
 
 echo "TEST: 'qmd update' SQLITE_BUSY held past the wait exits the classified busy code 75, loudly"
 reset_state
@@ -671,7 +671,7 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "tail-once rc 0" 0 "$rc"
 assert_contains "tail-once reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,embed,cleanup," ]; then
+if [ "$got_calls" = "update,embed,embed,embed,status,cleanup," ]; then
     pass "tail-once call sequence retries the verify embed exactly once"
 else
     fail "tail-once call sequence" "got: $got_calls"
@@ -685,7 +685,7 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "multi-session backlog rc 0" 0 "$rc"
 assert_contains "multi-session backlog reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,embed,embed,cleanup," ]; then
+if [ "$got_calls" = "update,embed,embed,embed,embed,status,cleanup," ]; then
     pass "a progressing backlog resumes at once: 3 working sessions then the all-clear"
 else
     fail "multi-session backlog call sequence" "got: $got_calls"
@@ -900,7 +900,7 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "transient busy rc 0" 0 "$rc"
 assert_contains "transient busy reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,embed,cleanup," ]; then pass "transient busy still verifies"; else fail "transient busy still verifies" "$got_calls"; fi
+if [ "$got_calls" = "update,embed,embed,embed,status,cleanup," ]; then pass "transient busy still verifies"; else fail "transient busy still verifies" "$got_calls"; fi
 
 echo "TEST: upstream hash count is not presented as pending chunk work"
 reset_state
@@ -1314,6 +1314,7 @@ rm -rf "$HOME/.cache/qmd"
 
 echo "TEST: a collection that loses most of its documents is reported until it is accepted or back"
 SHRUNK="$HOME/.cache/qmd/index.shrunk"
+mkdir -p "$HOME/.cache/qmd"
 sized() {
     local files="$1"; shift
     reset_state
