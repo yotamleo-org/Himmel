@@ -583,6 +583,7 @@ is_reader_cmd() {
         sed|awk|gawk|mawk|nawk)                return 0 ;;
         jq|yq)                                 return 0 ;;
         xxd|od|hexdump|strings|base64|file)    return 0 ;;
+        cut|uniq|nl|date)                      return 0 ;;
         type) return 0 ;;
     esac
     return 1
