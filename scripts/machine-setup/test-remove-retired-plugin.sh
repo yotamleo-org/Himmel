@@ -230,7 +230,7 @@ for _spec in claude-obsidian@himmel obsidian-second-brain@himmel; do
     d="$TMP/$_spec-nontty"; make_claude "$d" "$_spec"
     out="$(ASSUME_TTY=0 run_case "$d" y)"
     if grepq "$out" -F "claude plugin uninstall --scope user --keep-data $_spec" && ! grepq "$out" 'marketplace remove' \
-        && ! grepq "$(cat "$d/calls.log")" 'uninstall'; then
+        && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then
         pass "$_spec, no terminal -> names the command, removes nothing"
     else
         fail "$_spec, no terminal -> $out; calls: $(cat "$d/calls.log")"
@@ -241,7 +241,7 @@ echo "== --advisory-only with a terminal: both named, no question, nothing remov
 d="$TMP/obsidian-advisory"; make_claude "$d" $'claude-obsidian@himmel\nobsidian-second-brain@himmel'
 out="$(run_case "$d" $'y\ny' --advisory-only)"
 if grepq "$out" -F 'keep-data claude-obsidian@himmel' && grepq "$out" -F 'keep-data obsidian-second-brain@himmel' \
-    && ! grepq "$out" 'Remove now?' && ! grepq "$(cat "$d/calls.log")" 'uninstall'; then
+    && ! grepq "$out" 'Remove now?' && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then
     pass "--advisory-only -> both named, nothing removed"
 else
     fail "--advisory-only -> $out; calls: $(cat "$d/calls.log")"
@@ -257,7 +257,7 @@ echo "== installed for one project only -> the project's choice, silent =="
 for _scope in project local; do
     d="$TMP/scope-$_scope"; make_claude "$d" claude-obsidian@himmel 0 "$_scope"
     out="$(run_case "$d" y)"
-    if [ -z "$out" ] && ! grepq "$(cat "$d/calls.log")" 'uninstall'; then pass "$_scope install -> silent"; else fail "$_scope install -> $out"; fi
+    if [ -z "$out" ] && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then pass "$_scope install -> silent"; else fail "$_scope install -> $out"; fi
 done
 
 echo "== a user's own Obsidian plugins, and himmel's live one, are never named =="
