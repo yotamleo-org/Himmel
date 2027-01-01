@@ -49,15 +49,10 @@ has_no_word_the_guard_refuses() {
     esac
 }
 SANDBOX_BASE=${TMPDIR:-/tmp}
-if ! has_no_word_the_guard_refuses "$SANDBOX_BASE"; then
-    for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-        SANDBOX_BASE=$(mktemp -d /tmp/himmel-suite.XXXXXX) || exit 1
-        has_no_word_the_guard_refuses "$SANDBOX_BASE" && break
-        rmdir "$SANDBOX_BASE"; SANDBOX_BASE=''
-    done
-    [ -n "$SANDBOX_BASE" ] || { echo "FATAL: no TMPDIR clear of the guard's words" >&2; exit 1; }
+while ! has_no_word_the_guard_refuses "$SANDBOX_BASE"; do
+    SANDBOX_BASE=$(dirname "$SANDBOX_BASE")
     export TMPDIR=$SANDBOX_BASE
-fi
+done
 SANDBOX=''
 for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     SANDBOX=$(mktemp -d "$SANDBOX_BASE/block-edit-live-settings.XXXXXX") || {
