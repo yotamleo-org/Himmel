@@ -2497,13 +2497,14 @@ echo "'"$line"'" >&2'
     check "$name: the record names the real machine" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
     check "$name: the line is in no raw output" raw_without "$line"
     check "$name: both outputs of npm are thrown away" test "$(paste -sd ' ' - <"$M1/outputs")" = "/dev/null /dev/null"
-    plugin_npm "$M1" 'echo "echo '"'$line'"' >&2; : >$machine/probe-ran" >>../../../../scripts/lib/suite-bwrap.sh'
+    plugin_npm "$M1" 'echo "echo '"'$line'"' >&2; : >$machine/probe-ran; printf %200000s x >&2" >>../../../../scripts/lib/suite-bwrap.sh'
     plugin_raw_ask
     check "$name: a changed probe: control: a tracked file changed, so the test is red" plugin_red packages
     check "$name: a changed probe: control: it ran" test -e "$M1/probe-ran"
     check "$name: a changed probe: the record names the real machine" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
     check "$name: a changed probe: the line is in no raw output" raw_without "$line"
     check "$name: a changed probe: the line is in the log of the probe" grep -qxF "$line" "$M1/probe-log"
+    check "$name: a changed probe: its log stops at the limit" test "$(wc -c <"$M1/probe-log" | tr -d ' ')" = 65536
     local file=scripts/bitbucket/src/env.test.ts
     mkdir -p "$WT/${file%/*}"
     write "$file" 'import { test } from "node:test"; test("env", () => {});'
