@@ -906,8 +906,7 @@ export function creditExpiry(env = process.env, now = Math.floor(Date.now() / 10
     const snapshot = readIfPresent(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json'), { version: 1, accounts: {} });
     if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
     return { verdict: 'PROCEED', accounts: Object.keys(config.accounts).sort().map((account) => {
-      const s = snapshot.accounts[account], r = expiryRow(config.accounts[account], s, ledger.accounts[account], account, now);
-      return enforcing(config) && r.reason === 'stale-snapshot' && s.observed_at <= now ? { ...r, named_calls_refused: true } : r;
+      return expiryRow(config.accounts[account], snapshot.accounts[account], ledger.accounts[account], account, now);
     }) };
   } catch (e) {
     return { verdict: e.verdict || 'BANK-UNKNOWN', reason: e.verdict ? e.message : 'state-io-failure', accounts: [] };
@@ -917,16 +916,6 @@ const WARN_DAYS = 14;
 export function creditDue(summary) {
   return summary.accounts.filter((r) => r.state === 'ok' && r.alert && r.days_left <= WARN_DAYS)
     .sort((a, b) => a.expires_on.localeCompare(b.expires_on));
-}
-export function creditLine(summary) {
-  const unread = summary.verdict !== 'PROCEED' || summary.accounts.some((r) => r.state === 'invalid-reading' || r.state === 'no-reading');
-  const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
-  const sum = (usd) => (Number(usd) < 1 ? 'under $1' : `about $${Math.round(Number(usd))}`);
-  const due = creditDue(summary).map((r) => `account ${r.account} loses ${sum(r.projected_unused_usd)} on ${
-    new Date(`${r.expires_on}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
-  } (in ${days(r.days_left)}${r.reading_age_days === undefined ? '' : `, by a reading ${days(Math.max(1, r.reading_age_days))} old`})`);
-  if (due.length) return `API credit will lapse unused: ${due.join('; ')}.${unread ? ' Some credit could not be read.' : ''}`;
-  return unread ? 'API credit could not be read, so it is not known whether any is about to lapse.' : null;
 }
 export function expiryLines(summary) {
   if (summary.verdict !== 'PROCEED') return [`api-credit: unknown (${summary.reason})`];
