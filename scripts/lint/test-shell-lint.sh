@@ -985,9 +985,17 @@ mkdir "$x" || exit 1
 out="$(
     mkdir "$x" || exit 1
 )"
+bash -c '
+mkdir "$x" 2>/dev/null \
+    || exit 1
+'
+out="$(
+    mkdir "$x" 2>/dev/null \
+        || exit 1
+)"
 CLAIM_EMBEDDED
 OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
-for _claim_line in 4 7 10; do
+for _claim_line in 4 7 10 13 17; do
     assert_contains "15m a claim in a shell snippet is flagged on line $_claim_line" "[mkdir-claim] line $_claim_line:" "$OUT15M"
 done
 # shellcheck disable=SC2016
