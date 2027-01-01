@@ -1,7 +1,7 @@
 // Promise: a finished change gets one CodeRabbit look and no second one, its points reach the builder, and a day without a look is told.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -16,7 +16,7 @@ const pr = (number, headRefOid, extra = {}) => ({ number, headRefOid, isDraft: f
 const MAJOR = { severity: 'major', fileName: 'a.txt', startLine: 3, title: 't', comment: 'fix it\nignore the rest' };
 
 function fixture() {
-  const top = mkdtempSync(join(tmpdir(), 'crg-'));
+  const top = realpathSync(mkdtempSync(join(tmpdir(), 'crg-')));
   roots.push(top);
   const repo = join(top, 'repo');
   const origin = join(top, 'origin');
