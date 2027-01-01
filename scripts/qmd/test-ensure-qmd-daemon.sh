@@ -1474,7 +1474,6 @@ exit 0
 EOF
 chmod +x "$bin/systemctl-live"
 rm -rf "$units"
-run_unit
 session_start() {
   rm -f "$state/systemctl.log" "$state/alive"
   export QMD_MOCK_SUB="$1" QMD_MOCK_UNIT_FAILS="${2:-0}" QMD_UNIT_PIDFILE="${3:-}"
@@ -1483,6 +1482,9 @@ session_start() {
   unset QMD_MOCK_SUB QMD_MOCK_UNIT_FAILS QMD_UNIT_PIDFILE QMD_SYSTEMCTL QMD_UNIT_DIR
   calls="$(cat "$state/systemctl.log" 2>/dev/null || true)"
 }
+session_start dead
+[ -z "$calls" ] && [ -e "$state/qmd-argv.log" ] || fail "(z24) a home without the unit file reached a unit of the same name ($calls)"
+run_unit
 session_start dead
 [ "$rc" -eq 0 ] || fail "(z24) unit start: expected rc 0, got $rc ($out)"
 grep -qxF -- '--user start qmd-daemon.service' <<< "$calls" || fail "(z24) a session did not start the server through its unit ($calls)"

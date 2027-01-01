@@ -648,7 +648,7 @@ if [ -n "$body" ]; then
 fi
 
 supervised_by=""
-[ -n "$unit_pidfile" ] || supervised_by="$(boot_show PIDFile "$boot_unit")"
+[ -n "$unit_pidfile" ] || [ ! -f "$QMD_UNIT_DIR/$boot_unit" ] || supervised_by="$(boot_show PIDFile "$boot_unit")"
 if [ "${supervised_by##*/}" = "${boot_unit%.service}.pid" ]; then
   verb=start
   [ "$(boot_show SubState "$boot_unit")" != exited ] || verb=restart
