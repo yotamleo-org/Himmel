@@ -14,8 +14,8 @@
 - This vault holds medical PHI. The trusted INTERACTIVE processors are Anthropic/Claude
   **in-session**, Codex, and Google Antigravity (`agy`, the Gemini harness, a trusted
   Google route, operator decision 1259). No other processor may see the content.
-- API-key Gemini (`GEMINI_API_KEY` / `GOOGLE_API_KEY`, the `gemini-subagent` tool,
-  hermes) and every untrusted cloud stay DENIED.
+- API-key Gemini (`GEMINI_API_KEY` / `GOOGLE_API_KEY`, the `gemini-subagent`
+  tool) and every untrusted cloud stay DENIED.
 - The egress hook HARD-BLOCKS, for Claude sessions: WebSearch/WebFetch, cloud MCP tools, research-class
   skills, `git push` / `git remote add`, curl/wget. Local qmd
   is allowed (it does not egress PHI). Which floor loads for

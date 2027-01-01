@@ -14,8 +14,7 @@
     "path": "<HANDOVER_DIR>"
   },
   "lanes": [
-    "codex",
-    "hermes"
+    "codex"
   ],
   "lanesMeaningful": true,
   "pluginSet": "lean",

@@ -134,7 +134,7 @@ async function viaRoutes(r: string, msg: Record<string, unknown>, clip: ClipRun)
       return true;
     },
   };
-  await routeInbound(m, routes, (x) => handleInbound(r, x, async (s) => { ran.push(s); }, undefined, async () => "spawn-high", (from) => from === OP, undefined, undefined, undefined, gate(r)));
+  await routeInbound(m, routes, (x) => handleInbound(r, x, async (s) => { ran.push(s); }, undefined, (from) => from === OP, undefined, undefined, undefined, gate(r)));
   await flushOutboxes(r, async (_c, text) => { replies.push(text); return 900; });
   return { ran, replies };
 }

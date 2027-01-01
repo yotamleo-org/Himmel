@@ -17,10 +17,6 @@
 # rule keys on the verb, and a false deny on a help page is the safe direction
 # (codex-3 r5).
 #
-# NOT a hermes/parity_guard floor rule: `parity_guard.py` ports the
-# catastrophic/shared-machine terminal shapes, and this is fleet policy about
-# ONE checkout's shared ref namespace, not a machine-destroying command.
-#
 # Hook input arrives on stdin as JSON. Exit codes:
 #   0 - allow
 #   2 - block; stderr is shown to the model/user

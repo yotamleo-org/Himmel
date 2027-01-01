@@ -229,7 +229,7 @@ cbrief() {
     shift 2
     rm -rf "$WORK/cbucket"
     # shellcheck disable=SC2016  # the single-quoted script runs in the claude-named shell
-    (cd "$CREPO" && env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID \
+    (cd "$CREPO" && env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID \
         CLAUDECODE=1 HIMMEL_CEILINGS_LEDGER="$led" "$@" "$WORK/claude" -c 'python3 "$0" "$@"; rc=$?; exit $rc' "$SUT" "$WORK/cspec.json" \
         --chief "$CHIEF" --bucket "$WORK/cbucket" --date 2026-10-13 --letter "$letter" --handover-root "$WORK/handovers" --scratch-root "$WORK/cverdicts") >/dev/null 2>&1
     cat "$WORK"/cbucket/*-judge-j2599c-2026-10-13-RESUME.md 2>/dev/null
