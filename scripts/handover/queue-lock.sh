@@ -1019,6 +1019,27 @@ _ql_gen_unreadable() {
     [ -e "$1/gen" ] && ! cat "$1/gen" >/dev/null 2>&1
 }
 
+_ql_with_queue_mutation() (
+    # Lock the queue directory, whose inode survives a holder replacement.
+    # A heartbeat and the final takeover check plus delete share this lock.
+    # shellcheck source=../lib/flock.sh
+    # shellcheck disable=SC1091
+    . "$_QL_SCRIPT_DIR/../lib/flock.sh" || return 1
+    [ -n "$HIMMEL_FLOCK_BIN" ] || return 1
+    himmel_flock -w 2 -E 2 9 || return "$?"
+    "$@"
+) 9<"${2%/*}"
+
+_ql_takeover_remove_if_unchanged() {
+    local lockdir="$1" raw="$2" gen="$3" claim_token="$4"
+    if [ "$(cat "$lockdir/owner.json" 2>/dev/null)" != "$raw" ] \
+        || [ "$(_ql_read_gen "$lockdir")" != "$gen" ] \
+        || [ "$(cat "$lockdir.claim/owner" 2>/dev/null)" != "$claim_token" ]; then
+        return 2
+    fi
+    rm -rf "$lockdir" 2>/dev/null
+}
+
 _ql_test_pause() {
     [ "${QUEUE_LOCK_TEST_PAUSE_AT:-}" = "$1" ] || return 0
     local f="${QUEUE_LOCK_TEST_PAUSE_FILE:-}" i=0
@@ -1321,7 +1342,17 @@ queue_lock_acquire() {
             echo "queue-lock: takeover aborted -- the owner showed a sign of life after it was read as dead; nothing was deleted" >&2
             return 2
         fi
-        rm -rf "$lockdir" 2>/dev/null
+        local remove_rc=0
+        _ql_with_queue_mutation _ql_takeover_remove_if_unchanged "$lockdir" "$o_raw" "$o_gen" "$claim_token" || remove_rc=$?
+        if [ "$remove_rc" -ne 0 ]; then
+            _ql_takeover_claim_release "$claim" "$claim_token" || true
+            if [ "$remove_rc" -eq 2 ]; then
+                echo "queue-lock: takeover refused -- ownership changed or a heartbeat is in progress; nothing was deleted" >&2
+                return 2
+            fi
+            echo "queue-lock: takeover FAILED -- could not lock the queue or remove its old lock directory" >&2
+            return 1
+        fi
         pub_rc=0
         _ql_publish "$lockdir" "$session" "$host" "$ho" "$now" "$lock_root" || pub_rc=$?
         if [ "$pub_rc" -eq 1 ]; then
@@ -1430,8 +1461,12 @@ queue_lock_heartbeat() {
         echo "queue-lock: heartbeat refused -- the lock has no generation or owner arbiter to verify; nothing was written" >&2
         return 2
     fi
-    _ql_write_owner "$lockdir" "$o_session" "$o_host" "$ho" "$o_started" "$(_ql_now_iso)" "$hb_gen" "$hb_arbiter"
+    _ql_with_queue_mutation _ql_write_owner "$lockdir" "$o_session" "$o_host" "$ho" "$o_started" "$(_ql_now_iso)" "$hb_gen" "$hb_arbiter"
     hb_rc=$?
+    if [ "$hb_rc" -eq 2 ]; then
+        echo "queue-lock: heartbeat refused -- another queue update is in progress; nothing was written" >&2
+        return 2
+    fi
     if [ "$hb_rc" -eq 3 ]; then
         echo "queue-lock: heartbeat refused -- the lock was taken over after this heartbeat verified it (ownership changed; now held by session=$(_ql_json_field "$lockdir/owner.json" session)); nothing was written" >&2
         return 2
