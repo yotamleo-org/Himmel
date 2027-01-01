@@ -567,6 +567,7 @@ jobs:
         continue-on-error: true
         run: bash .github/scripts/apt-install.sh bubblewrap
       - name: Allow unprivileged user namespaces (bwrap sandbox)
+        id: box
         continue-on-error: true
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -583,6 +584,7 @@ jobs:
           echo "JAVA=$JAVA_HOME_21_X64/bin/java" >> "$GITHUB_ENV"
       - name: Run the models and follow them on the real code
         id: run
+        if: ${{ steps.box.outcome == 'success' }}
         run: node scripts/qa/qa-pr-models.mjs run --base HEAD^1 --head HEAD
 
   models:

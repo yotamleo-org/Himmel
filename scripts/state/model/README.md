@@ -52,6 +52,7 @@ So a model that can no longer fail, or that no longer fits the code, ends red.
 | `the model of the code as it is keeps every rule` is red | The change breaks a rule in some order. Follow the printed path in the code before you change anything |
 | `the real code stops that path` is red | The code does something other than the model says. If the code is wrong, it is a real fault: report it with the path. If the code is right, the model is old: update it |
 | `OLD - ...` `no longer holds ...` | The line the fault stands on has changed, and the real code still stops the path. Read the model against the code again. The check ends with 3: not checked |
+| `NO ANSWER - ...` | TLC or the drawing ended without a result: a crash, the time limit, a model that does not parse. Its output is printed below the line. The check ends with 3: not checked |
 | `WorkList.mmd is the drawing of this model` is red | Copy the printed chart into `WorkList.mmd`, then draw `WorkList.svg` again, dark, as `marketplace/plugins/pstack/skills/statechart/references/render.md` says |
 
 ## When you change the database

@@ -3,10 +3,10 @@
 // Seen failing: without qa-pr-models.mjs and its jobs every case is red; with CONFIRMED read as clear the planted fault ends green. Deterministic: a scratch repository, a stand-in for Java, no network and no fixed wait.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { repoWith, scratch, station } from './qa-fixtures.mjs';
+import { put, repoWith, scratch, station } from './qa-fixtures.mjs';
 import { HERE, REPO } from './qa-lib.mjs';
 
 const REGISTRY = 'scripts/qa/model-registry.json';
@@ -15,7 +15,7 @@ const BAD = { 'thing.sh': 'echo bad\n' };
 const SAME = { 'thing.sh': 'echo good # same\n' };
 
 /** A repository whose registry holds one model kept beside the code, matched to the last version of thing.sh. */
-function change(t, edit, { model = {}, checks, java, registryOnly = false } = {}) {
+function change(t, edit, { model = {}, checks, java, registryOnly = false, entries } = {}) {
   const dir = scratch(t);
   const s = station(dir);
   const reg = JSON.parse(readFileSync(s.registry, 'utf8'));
@@ -31,7 +31,7 @@ function change(t, edit, { model = {}, checks, java, registryOnly = false } = {}
   const registry = { [REGISTRY]: JSON.stringify(reg) };
   const earlier = { [REGISTRY]: JSON.stringify({ ...reg, models: [{ ...m, synced: { ...m.synced, note: 'earlier' } }] }) };
   const repo = join(dir, 'repo');
-  const [base, head] = repoWith(repo, [{ ...CODE, ...files, ...(registryOnly ? earlier : registry) }, registryOnly ? registry : edit]);
+  const [base, head] = repoWith(repo, [{ ...CODE, ...files, ...(registryOnly ? earlier : registry) }, registryOnly ? registry : { ...edit, ...(entries ? { [REGISTRY]: JSON.stringify({ ...reg, ...entries }) } : {}) }]);
   const env = { ...s.env, ...(java ? { JAVA: java } : {}) };
   delete env.GITHUB_OUTPUT;
   delete env.GITHUB_STEP_SUMMARY;
@@ -101,11 +101,45 @@ test('a check that follows the path: 0 is clear, 1 is broken, 2, 3 or a signal i
   assert.equal(both.last, 'said=broken', both.out);
 });
 
+test('a change that takes a model or a check out of the registry does not get away from it', (t) => {
+  const check = { id: 'path', sources: ['deep/'], cmd: ['bash', '-c', 'exit 0'] };
+  const edit = { ...SAME, 'deep/a.mjs': 'x' };
+  const gone = change(t, edit, { checks: [check], entries: { models: [], path_checks: [] } })('pick');
+  assert.equal(gone.last, 'models=false', gone.out);
+  for (const id of ['thing', 'path']) assert.match(gone.out, new RegExp(`^::warning .*${id}: NOT CHECKED: this change takes its entry out`, 'm'));
+  const narrowed = change(t, edit, { checks: [check], entries: { path_checks: [{ ...check, sources: ['else/'] }] } })('run');
+  assert.match(narrowed.out, /^path: holds/m);
+});
+
+function javaThat(t, lines) {
+  const java = put(scratch(t), 'java', `#!/bin/sh\n[ "$1" = -version ] && exit 0\n${lines}\n`);
+  chmodSync(java, 0o755);
+  return java;
+}
+
+test('each start of the model checker gets a temporary folder of its own', (t) => {
+  const java = javaThat(t, `own=
+for a in "$@"; do case "$a" in -Djava.io.tmpdir=*) own="\${a#*=}" ;; esac; done
+[ -n "$own" ] && mkdir "$own/unpacked" || exit 150
+case "$(head -1 run.cfg)" in holds) echo "No error has been found." ;; *) echo "Invariant OneOwner is violated."; exit 12 ;; esac`);
+  const r = change(t, SAME, { java })('run');
+  assert.equal(r.last, 'said=clear', r.out);
+});
+
+test('the state database check ends with 3, not with a break, when the model checker gives no result', (t) => {
+  const java = javaThat(t, 'echo stopped; exit 150');
+  const env = { ...process.env, JAVA: java, TLA2TOOLS: java, HIMMEL_TMP_ROOT: scratch(t) };
+  const r = spawnSync(process.execPath, [join(REPO, 'scripts/state/model/check.mjs')], { encoding: 'utf8', env });
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stdout, /^NO ANSWER - WorkList: /m);
+});
+
 test('the pull request run asks for the models, and only clear makes the job "formal models" green', () => {
   const text = readFileSync(join(REPO, '.github/workflows/pr.yml'), 'utf8');
   const job = (name) => text.match(new RegExp(`^  ${name}:\\n(?:(?:    .*)?\\n)+`, 'm'))[0];
   assert.match(job('pick'), /id: models\n +run: node scripts\/qa\/qa-pr-models\.mjs pick --base HEAD\^1 --head HEAD\n/);
   assert.match(job('model-run'), /\n    if: \$\{\{ needs\.pick\.outputs\.models == 'true' \}\}\n/);
+  assert.match(job('model-run'), /id: box\n[^]*id: run\n +if: \$\{\{ steps\.box\.outcome == 'success' \}\}\n/);
   assert.match(job('model-run'), /said: \$\{\{ steps\.run\.outputs\.said \}\}/);
   assert.match(job('models'), /\n    if: \$\{\{ needs\.model-run\.outputs\.said == 'clear' \|\| needs\.model-run\.outputs\.said == 'broken' \}\}\n/);
   const gate = job('models').match(/\n {10}(\[ .*)\n/)[1];
