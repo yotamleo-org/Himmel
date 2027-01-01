@@ -782,6 +782,8 @@ chmod +x "$FAKE_STAYS"
 race_start() {
   SEAM="$W/$1"; mkdir -p "$SEAM"
   late_mkdir "$SEAM/bin" "$2" "$3" "$SEAM/$4.*.arrived" || { check "45 $1: stand-in mkdir" made missing; return 1; }
+  printf '#!/usr/bin/env bash\nsleep 1\nexec "%s" "$@"\n' "$(type -P node)" > "$SEAM/bin/node"
+  chmod +x "$SEAM/bin/node"
   PATH="$SEAM/bin:$PATH" HIMMEL_HEADLESS_NO_FLOCK=1 HIMMEL_HEADLESS_SEAM_DIR="$SEAM" run_sut "$RACE_BIN" "$SEAM/a.txt" >"$SEAM/a.log" 2>&1 & RACE_A=$!
   PATH="$SEAM/bin:$PATH" HIMMEL_HEADLESS_NO_FLOCK=1 HIMMEL_HEADLESS_SEAM_DIR="$SEAM" run_sut "$RACE_BIN" "$SEAM/b.txt" >"$SEAM/b.log" 2>&1 & RACE_B=$!
 }
