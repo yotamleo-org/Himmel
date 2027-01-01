@@ -1105,7 +1105,7 @@ SPOILED=0
 SCRATCH=""
 WATCHABLE=0
 settle() {
-    if [ "$SPOILED" = 1 ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
+    if [ "$SPOILED" = 1 ] || [ -e "$SCRATCH/dead.$1" ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
 }
 on_exit() {
     local rc=$? id
@@ -1696,8 +1696,8 @@ fanout_worker() {
                 # shellcheck disable=SC2086
                 remote "$id" $runner "$suite" >"$SCRATCH/out.$i" 2>&1
                 rc=$?
-                [ "$rc" != 125 ] || : >"$SCRATCH/dead.$id"
-            else
+            fi
+            if [ "$rc" = 125 ]; then
                 ready=0
                 : >"$SCRATCH/dead.$id"
             fi
@@ -1762,9 +1762,7 @@ cmd_fanout() {
         k=$((k + 1))
     done
     wait
-    for id in $ids; do
-        if [ -e "$SCRATCH/dead.$id" ]; then drop "$id" || log "cannot delete $id; reap retries it"; else release "$id" "$WT"; fi
-    done
+    for id in $ids; do settle "$id" "$WT"; done
     while IFS= read -r suite; do
         rc="" id=""
         [ ! -f "$SCRATCH/rc.$i" ] || IFS=$'\t' read -r rc id <"$SCRATCH/rc.$i"

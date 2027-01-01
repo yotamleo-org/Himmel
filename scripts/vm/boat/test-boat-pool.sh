@@ -652,9 +652,20 @@ run -- true
 check "a run ending 125: the next run gets a new machine" calls_are new 2
 new_case setup-125-fanout
 printf 'exit 125\n' >"$WT/scripts/t/test-125.sh"
-echo scripts/t/test-125.sh >"$CASE/suites"
-pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+printf 'scripts/t/%s\n' test-125.sh test-ok.sh >"$CASE/suites"
+pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --max-sandboxes 1
 check "a suite ending 125: its machine is deleted" gone bx_fake1
+check "a suite ending 125: no later suite runs on that machine" printed "[ERROR] scripts/t/test-ok.sh"
+new_case setup-125-stopped
+printf 'exit 125\n' >"$WT/scripts/t/test-125.sh"
+printf 'for _ in $(seq 600); do [ ! -e "%s/go" ] || break; sleep 0.05; done\n' "$CASE" >"$WT/scripts/t/test-wait.sh"
+printf 'scripts/t/%s\n' test-125.sh test-wait.sh >"$CASE/suites"
+(pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --max-sandboxes 2) &
+for _ in $(seq 600); do ! ls "$CASE"/pool/shared/scratch.*/dead.bx_fake1 >/dev/null 2>&1 || break; sleep 0.05; done
+kill -TERM "$(state '.sandboxes[0].busy.pid')"
+: >"$CASE/go"
+wait "$!"
+check "a fanout stopped after a suite ended 125: that machine is deleted" gone bx_fake1
 
 echo "== the day limit of vm.places, with no number of the caller =="
 new_case place-budget
