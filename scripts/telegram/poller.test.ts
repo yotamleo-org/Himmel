@@ -3670,6 +3670,7 @@ for (const [mode, mk] of MONITOR_MODES) {
     try {
       expect(await waitFor(() => (inner ? attempts >= 1 : monState(r) !== null))).toBe(true);
       expect(await waitFor(() => op.sent.length >= controls.length)).toBe(true);
+      expect(await waitFor(() => statSync(outboxOf(r)).size === 0)).toBe(true);
       await Bun.sleep(80);
       expect(op.sent).toEqual(controls);
     } finally { stop(); }
