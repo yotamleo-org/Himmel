@@ -2,7 +2,7 @@
   "format": 1,
   "groups": [
     {
-      "id": "claude:PreToolUse:2",
+      "id": "claude:PreToolUse:1",
       "event": "PreToolUse",
       "matcher": "Read|Grep",
       "harnesses": [

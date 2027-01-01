@@ -74,7 +74,7 @@
 {"name":"ast-27","lay":"r1","in":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"touch ast23-{1..65}\",\"cwd\":\"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"2 2ac04ebbbfcc"}}
 {"name":"ast-28","lay":"r1","in":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"tar -xf {ROOT}/wt/ast25.tar\",\"cwd\":\"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
 {"name":"ast-29","lay":"r1","in":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"tar -tf {ROOT}/wt/ast25.tar\",\"cwd\":\"{ROOT}/primary\"}}","env":{"BWIMC_ENGINE":"ast"},"modes":"d","want":{"d":"0"}}
-{"name":"ast-30","lay":"r1","in":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x > {ROOT}/wt/ast15.txt\",\"cwd\":\"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast","PATH":"/usr/bin:/bin"},"modes":"d","want":{"d":"2 bbd68900a1a5"}}
+{"name":"ast-30","lay":"r1","in":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x > {ROOT}/wt/ast15.txt\",\"cwd\":\"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"ast","PATH":"/usr/bin:/bin"},"modes":"d","want":{"d":"2 17b908c76021"}}
 {"name":"ast-31","lay":"r1","in":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x > {ROOT}/wt/ast16.txt\",\"cwd\":\"{ROOT}/wt\"}}","env":{"BWIMC_ENGINE":"bogus"},"modes":"d","want":{"d":"2 a3201e89d5c3"}}
 {"name":"cd-1","lay":"r7","in":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"install {ROOT}/wt/src.txt {ROOT}/primary/dest.txt\",\"cwd\":\"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 44c64d61c478","s":"2 44c64d61c478"}}
 {"name":"cd-2","lay":"r7","in":"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"install {ROOT}/wt/src.txt {ROOT}/wt/dest.txt\",\"cwd\":\"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}

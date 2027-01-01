@@ -14,6 +14,7 @@ const { performance } = require('node:perf_hooks');
 const { spawn, spawnSync } = require('node:child_process');
 const {
   RUNNER_LIBS,
+  changedVerdict,
   denyIntegrityMismatch,
   gitBlobSha1,
   hookIntegrityDir,
@@ -37,6 +38,9 @@ const DRIFT_FALLBACK = 'its content differs from the session pin';
 function skipNotice(hookInput, member, integrity) {
   const event = hookInput && typeof hookInput.hook_event_name === 'string' ? hookInput.hook_event_name : '';
   if (!NON_GATING_EVENTS.has(event)) return null;
+  if (integrity.changed) {
+    return `himmel hook-integrity: the answer of ${path.basename(member)} on ${event} does not count, because ${integrity.relPath} changed while it ran; the session is allowed to continue.`;
+  }
   return `himmel hook-integrity: ${path.basename(member)} was NOT run on ${event} `
     + `(${integrity.reason || DRIFT_FALLBACK}); the session is allowed to continue. Start a new session to restore the guard.`;
 }
@@ -938,6 +942,11 @@ function runLifecycleChain(members, bash, input, sessionId, hookInput, childEnv 
     const bound = Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberTimeoutMs(), lifecycleDeadline - Date.now()));
     const memberStart = Date.now();
     const result = spawnMember(bash, member, input, bound, childEnv);
+    const changed = refuses(result) ? null : changedVerdict(integrity.files);
+    if (changed) {
+      denyIntegrityMismatch(member, changed.relPath, changed.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
+      continue;
+    }
     if (result.error && !isRecoverableEpipe(result)) {
       skipLifecycleMember(result, member, bound, memberStart, sessionId, hookInput, rowIdentity(hookInput, invocation, occurrence));
       continue;
@@ -956,19 +965,34 @@ function repairLine(member, hookInput) {
   return `himmel hook-integrity: REPAIR ${repairCommand(hookInput)} — ${path.basename(member)} drifted from its pin and was not run for this call`;
 }
 
+function refuseMember(member, integrity, ctx, st) {
+  denyIntegrityMismatch(member, integrity.relPath, integrity.reason, ctx.sessionId, ctx.hookInput, REPAIR_REFUSE_ENV);
+  const notice = skipNotice(ctx.hookInput, member, integrity);
+  if (notice === null) return 2;
+  const output = { systemMessage: notice };
+  st.emitters.push({ source: 'hook-integrity', output, raw: `${JSON.stringify(output)}\n` });
+  return NEXT_MEMBER;
+}
+
+function refuses(result) {
+  return result.status === 2 || isDeny(parseAnswer(result.stdout || ''));
+}
+
+function changedWhileRun(member, result, ctx, st) {
+  if (refuses(result)) return undefined;
+  const changed = changedVerdict(ctx.memberFiles);
+  return changed ? refuseMember(member, changed, ctx, st) : undefined;
+}
+
 function gateMemberIntegrity(member, ctx, st) {
   const integrity = verifyProjectHookIntegrity(member, ctx.sessionId, ctx.integrityCache);
+  ctx.memberFiles = integrity.files;
   if (!integrity.ok) {
     if (repairSkip(member, integrity, ctx.hookInput, ctx.sessionId, REPAIR_REFUSE_ENV)) {
       process.stderr.write(`${repairLine(member, ctx.hookInput)}\n`);
       return REPAIR_SKIP;
     }
-    denyIntegrityMismatch(member, integrity.relPath, integrity.reason, ctx.sessionId, ctx.hookInput, REPAIR_REFUSE_ENV);
-    const notice = skipNotice(ctx.hookInput, member, integrity);
-    if (notice === null) return 2;
-    const output = { systemMessage: notice };
-    st.emitters.push({ source: 'hook-integrity', output, raw: `${JSON.stringify(output)}\n` });
-    return NEXT_MEMBER;
+    return refuseMember(member, integrity, ctx, st);
   }
   if (integrity.unvouched && st.unvouchedMember === null) st.unvouchedMember = member;
   return undefined;
@@ -1177,6 +1201,17 @@ function runChainMember(member, ctx, st) {
   const stdout = result.stdout || '';
   const stderr = result.stderr || '';
   const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed, ...fields };
+  const changed = changedWhileRun(member, result, ctx, st);
+  if (changed !== undefined) {
+    const skipped = changed === NEXT_MEMBER;
+    st.runs.push({
+      ...run,
+      outcome: skipped ? 'skip' : 'deny',
+      reason: 'INTEGRITY',
+      ...(skipped ? {} : { denyLine: denyLine('a file of the check changed while it ran') }),
+    });
+    return skipped ? undefined : changed;
+  }
   if (isDeny(parseAnswer(stdout))) {
     st.runs.push(run);
     return collectMemberOutput(result, basename, stdout, stderr, st, run);
@@ -1730,6 +1765,8 @@ async function runEachMember(spec, ctx, st) {
   if (left < bound) return refuseEach(script, { why: `${left} ms left in this entry, its window is ${bound} ms` });
   const result = await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv);
   recordHookFault(ctx.hookInput, script, result);
+  const changed = changedWhileRun(script, result, ctx, st);
+  if (changed !== undefined) return changed === NEXT_MEMBER ? undefined : changed;
   return judgeEach(result, script, { mustRun, bound, bash: ctx.bash }, st);
 }
 
@@ -2041,21 +2078,28 @@ function main() {
   const readinessGuard = failClosedActive && path.basename(hookScript) === READINESS_GUARD;
   const keptMs = LONE_KEPT_TIMEOUT_MS.get(path.basename(hookScript));
   const bounded = readinessGuard || keptMs !== undefined;
-  const capture = integrity.unvouched === true || bounded;
   const loneDeadlineMs = bounded ? Math.min(loneGuardTimeoutMs(), keptMs || DEFAULT_LONE_GUARD_TIMEOUT_MS) : 0;
   const result = spawnSync(bash, hookArgs, {
     input: translated.text,
-    stdio: ['pipe', capture ? 'pipe' : 'inherit', keptMs ? 'pipe' : 'inherit'],
+    stdio: ['pipe', 'pipe', keptMs ? 'pipe' : 'inherit'],
     env: hookChildEnv(),
-    ...(capture ? { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 } : {}),
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
     ...(bounded ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
   });
   const timedOut = bounded && result.error && result.error.code === 'ETIMEDOUT';
   if (timedOut) killProcessGroup(result.pid);
   const readinessTimeout = readinessGuard && timedOut;
   recordHookFault(hookInput, hookScript, result);
+  const changed = refuses(result) ? null : changedVerdict(integrity.files);
+  if (changed) {
+    denyIntegrityMismatch(hookScript, changed.relPath, changed.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
+    process.exitCode = verdict(skipOnNonGatingEvent(hookInput, hookScript, changed) ? 0 : 2);
+    return;
+  }
   if (readinessTimeout) {
-    process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`)));
+    process.exitCode = verdict(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`));
+    return;
   }
   if (keptMs) {
     const stderr = result.stderr || '';
@@ -2068,29 +2112,31 @@ function main() {
     process.stderr.write(stderr);
   }
   if (result.error && !isRecoverableEpipe(result)) {
-    if (capture && typeof result.stdout === 'string') process.stdout.write(result.stdout);
+    if (typeof result.stdout === 'string') process.stdout.write(result.stdout);
     process.stderr.write(`run-hook-with-bash: failed to start ${bash}: ${result.error.message}\n`);
-    process.exit(verdict(2));
+    process.exitCode = verdict(2);
+    return;
   }
   if (readinessGuard) {
     const fault = readinessProtocolFault(result, typeof result.stdout === 'string' ? result.stdout : '');
-    if (fault !== null) process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), fault)));
-  }
-  if (capture) {
-    const out = typeof result.stdout === 'string' ? result.stdout : '';
-    const parsed = out.trim() ? parseJsonObject(out) : {};
-    const deliverable = integrity.unvouched === true && parsed && result.status === 0;
-    const notice = deliverable ? takeUnvouchedNotice(sessionId, hookScript) : null;
-    if (notice) process.stderr.write(`${notice}\n`);
-    if (deliverable && notice) {
-      parsed.systemMessage = typeof parsed.systemMessage === 'string' && parsed.systemMessage
-        ? `${parsed.systemMessage}\n${notice}` : notice;
-      process.stdout.write(`${JSON.stringify(parsed)}\n`);
-    } else {
-      process.stdout.write(out);
+    if (fault !== null) {
+      process.exitCode = verdict(denyReadinessProtocolFault(path.basename(hookScript), fault));
+      return;
     }
   }
-  process.exit(verdict(typeof result.status === 'number' ? result.status : 2));
+  const out = typeof result.stdout === 'string' ? result.stdout : '';
+  const answer = out.trim() ? parseJsonObject(out) : {};
+  const deliverable = integrity.unvouched === true && answer && result.status === 0;
+  const notice = deliverable ? takeUnvouchedNotice(sessionId, hookScript) : null;
+  if (notice) process.stderr.write(`${notice}\n`);
+  if (deliverable && notice) {
+    answer.systemMessage = typeof answer.systemMessage === 'string' && answer.systemMessage
+      ? `${answer.systemMessage}\n${notice}` : notice;
+    process.stdout.write(`${JSON.stringify(answer)}\n`);
+  } else {
+    process.stdout.write(out);
+  }
+  process.exitCode = verdict(typeof result.status === 'number' ? result.status : 2);
 }
 
 module.exports = {

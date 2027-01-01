@@ -11,7 +11,7 @@ OUT_HOME="$tmp/out-home"
 OUT_CHECKCI_LOG="$tmp/checkci.log"
 export OUT_CHECKCI_LOG
 GOOMAL_ID=U_kgDOBieNbw
-mkdir -p "$OUT_ANCHOR/scripts/handover/chief-kit" "$OUT_ANCHOR/scripts/cr/perspectives" "$OUT_HOME/.himmel"
+mkdir -p "$OUT_ANCHOR/scripts/handover/chief-kit" "$OUT_ANCHOR/scripts/cr" "$OUT_ANCHOR/scripts/handover/perspectives" "$OUT_HOME/.himmel"
 cp "$SCRIPT" "$OUT_SCRIPT"
 cp -R "$HERE/../../lib" "$HERE/../../ci" "$HERE/../../testing" "$OUT_ANCHOR/scripts/"
 [ ! -f "$HERE/../../cr/blast-scope.cjs" ] || cp "$HERE/../../cr/blast-scope.cjs" "$OUT_ANCHOR/scripts/cr/blast-scope.cjs"
@@ -26,7 +26,7 @@ mkdir -p "$OUT_ANCHOR/scripts/verify"
 cp "$HERE/../../verify/paths.tsv" "$OUT_ANCHOR/scripts/verify/paths.tsv"
 cp "$HERE"/../../../marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$OUT_ANCHOR/marketplace/plugins/himmel-ops/scripts/"
 cp "$TP_ANCHOR/scripts/cr/impacted-suites.sh" "$OUT_ANCHOR/scripts/cr/impacted-suites.sh"
-printf 'fixture outside-security perspective\n' > "$OUT_ANCHOR/scripts/cr/perspectives/outside-security.md"
+printf 'fixture outside-security perspective\n' > "$OUT_ANCHOR/scripts/handover/perspectives/outside-security.md"
 cat > "$OUT_ANCHOR/scripts/check-ci.sh" <<'STUB'
 #!/usr/bin/env bash
 # stub check-ci: logs the CodeRabbit env it saw; CR_APP=0 / CR_PROFILE=none skip the findings read, as the real one does
@@ -67,7 +67,7 @@ rc=0; out="$(run_out)" || rc=$?
 check "T1.1 outside PR with only a delta round at the head: exit 1" "$rc" "1"
 contains "T1.1 outside PR with only a delta round at the head: 16b fails" "$out" "[FAIL] 16b."
 
-OUT_PERSP_SHA=$(sha256sum "$OUT_ANCHOR/scripts/cr/perspectives/outside-security.md" | awk '{print $1}')
+OUT_PERSP_SHA=$(sha256sum "$OUT_ANCHOR/scripts/handover/perspectives/outside-security.md" | awk '{print $1}')
 H2=1111111111111111111111111111111111111111
 OUT_REPORT="$tmp/audit-report.md"
 row_blast() {

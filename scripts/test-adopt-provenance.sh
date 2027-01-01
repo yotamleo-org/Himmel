@@ -14,7 +14,7 @@ cat > "$p2892/.claude/settings.json" <<'JSON'
   "hooks": {
     "PreToolUse": [
       {"matcher":"WebFetch|WebSearch","hooks":[{"type":"command","command":"bash \"/opt/foreign/hooks/foreign-guard.sh\"","timeout":90}]},
-      {"matcher":"Edit|Write|MultiEdit|NotebookEdit|PowerShell","hooks":[
+      {"matcher":"Edit|Write|MultiEdit|NotebookEdit|Glob","hooks":[
         {"type":"command","command":"bash \"/old/clone/scripts/hooks/block-edit-on-main.sh\"","timeout":60},
         {"type":"command","command":"bash \"/opt/foreign/hooks/co-located.sh\"","timeout":45}
       ]}
@@ -36,7 +36,7 @@ after_b=$(jq -Sc '.hooks.PreToolUse[1].hooks[1]' "$s2892")
 [ "$before_b" = "$after_b" ] \
   || fail "(b): the co-located foreign hook entry was not preserved byte-for-byte in place — before=$before_b after=$after_b"
 
-[ "$(jq -r '.hooks.PreToolUse[1].matcher' "$s2892")" = "Edit|Write|MultiEdit|NotebookEdit|PowerShell" ] \
+[ "$(jq -r '.hooks.PreToolUse[1].matcher' "$s2892")" = "Edit|Write|MultiEdit|NotebookEdit|Glob" ] \
   || fail "(c): the adopter's matcher was collapsed to the canonical one (got: $(jq -r '.hooks.PreToolUse[1].matcher' "$s2892"))"
 [ "$(jq -r '.hooks.PreToolUse[1].hooks[0].timeout' "$s2892")" = "60" ] \
   || fail "(c): the adopter's timeout was reset (got: $(jq -r '.hooks.PreToolUse[1].hooks[0].timeout' "$s2892"))"
@@ -78,9 +78,9 @@ p4bk="$(jq -r '.pre.backup' <<< "$row")"
 row="$(prov_row "$p4led/provenance.jsonl" /scripts/hooks/block-edit-on-main.sh)"
 [ "$(jq -r '[.op,.pre.state,.class]|join(",")' <<< "$row")" = "create,absent,code" ] \
   || fail "S4: a copy into a clean target must be a create row: $row"
-p4rows=124; command -v codex >/dev/null 2>&1 && p4rows=123
+p4rows=125; command -v codex >/dev/null 2>&1 && p4rows=124
 [ "$(jq -sr '[.[]|select(.kind=="file" and .manifest_row=="adopter-scripts")]|length' "$p4led/provenance.jsonl")" = "$p4rows" ] \
-  || fail "S4: expected $p4rows file rows (122 portable entries, the trust policy seed, and the Claude-only overlay seed when no codex CLI is on PATH)"
+  || fail "S4: expected $p4rows file rows (123 portable entries, the trust policy seed, and the Claude-only overlay seed when no codex CLI is on PATH)"
 echo "ok: S4 copy_portable records create + replace rows; the user's bytes and mode are backed up"
 
 p4bk_count="$(find "$p4led/provenance-backups" -type f | wc -l | tr -d ' ')"

@@ -52,12 +52,8 @@ if which == "enrich":
         print("pass")
     else:
         print("deny" if ("guard config" in why or "protected" in why) else "error " + why)
-elif which == "marked":
-    print("deny" if sut.salus_marked(root) else "pass")
-elif which == "parity-file":
-    print("deny" if sut.phi_egress_reason(root + "/note.md") else "pass")
 else:
-    print("deny" if sut.terminal_phi_egress_reason(sut.norm("cat " + root + "/note.md")) else "pass")
+    print("deny" if sut.salus_marked(root) else "pass")
 PY
 
 verdict() {
@@ -100,8 +96,6 @@ r_marked() {
   case "$rc" in 0) echo deny ;; 10) echo pass ;; *) echo "error rc=$rc" ;; esac
 }
 r_enrich() { in_home "$1" LUNA_VAULT="$R" python3 -I "$W/py.py" enrich "$HERE/luna/enrich-chat-notes.py" "$R" 2>&1; }
-r_parity_file() { in_home "$1" python3 -I "$W/py.py" parity-file "$HERE/hermes/assets/parity_guard.py" "$R" 2>&1; }
-r_parity_term() { in_home "$1" python3 -I "$W/py.py" parity-term "$HERE/hermes/assets/parity_guard.py" "$R" 2>&1; }
 
 build() {
   local d="$2/.config/claude-glm"
@@ -118,7 +112,7 @@ build() {
   esac
 }
 
-readers="openrouter lane qmd marked enrich parity_file parity_term"
+readers="openrouter lane qmd marked enrich"
 if command -v bun >/dev/null 2>&1; then
   readers="$readers telegram"
 else
@@ -141,7 +135,7 @@ for reader in ${PHI_READERS:-$readers}; do
 done
 
 build empty "$W/h.eio"
-for reader in marked:handover/chief-kit/salus_marked.py enrich:luna/enrich-chat-notes.py parity-file:hermes/assets/parity_guard.py; do
+for reader in marked:handover/chief-kit/salus_marked.py enrich:luna/enrich-chat-notes.py; do
   for fault in "":pass 1:deny; do
     want="${fault#*:}"; n=$((n + 1))
     got="$(in_home "$W/h.eio" LUNA_VAULT="$R" PHI_LOOKUP_FAILS="${fault%%:*}" python3 -I "$W/py.py" "${reader%%:*}" "$HERE/${reader#*:}" "$R" 2>&1)"

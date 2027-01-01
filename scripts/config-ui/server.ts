@@ -35,7 +35,6 @@ import { Database } from "bun:sqlite";
 import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
 import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
-import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
 import { toolHealthRunner } from "./tool-health-runner";
@@ -968,10 +967,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const model = await status.read(version), { generatedAt, ...rest } = model;
       const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
       const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
-      const summary = creditExpiry(env, Math.floor(now() / 1000)), credit = creditLine(summary);
-      const creditAccounts = summary.accounts.map(({ account, state, remaining_usd, grant_usd, expires_on, days_left, alert, reading_age_days, named_calls_refused }) =>
-        ({ account, state, remaining_usd, grant_usd, expires_on, days_left, alert, reading_age_days, named_calls_refused }));
-      const steady = maskLiterals(JSON.stringify({ ...rest, sources, ...(credit ? { credit } : {}), ...(creditAccounts.length ? { creditAccounts } : {}) })), base = jiraBase();
+      const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
       const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
       let last = changed.get(shown);
       if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
@@ -1186,7 +1182,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const day = new URL(req.url).searchParams.get("day") || undefined;
         if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return new Response("bad day", { status: 400 });
-        return json(redactOut({ ...(await readCostAsync(env, day)), credit: creditExpiry(env) }));
+        return json(redactOut(await readCostAsync(env, day)));
       }
       if (path === "/api/reviewers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

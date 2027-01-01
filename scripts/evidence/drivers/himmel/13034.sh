@@ -15,6 +15,7 @@ trap 'rm -rf "$F"' EXIT
 export HOME="$F/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME" "$F/root/scripts" "$F/repo" || fail "no fixture"
 cp -R "$src/scripts/cr" "$src/scripts/lib" "$src/scripts/guardrails" "$F/root/scripts/" || fail "no toolroot"
+mkdir -p "$F/root/scripts/handover" || fail "no shared folder"; find "$src/scripts/handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$F/root/scripts/handover/" \;
 cat > "$F/root/scripts/cr/critic-panel.sh" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null

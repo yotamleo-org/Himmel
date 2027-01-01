@@ -23,6 +23,7 @@ Usage:
   bash scripts/lint/shell-lint.sh [FILE...]   # lint the named shell files
   bash scripts/lint/shell-lint.sh --staged    # lint staged shell files (git)
   bash scripts/lint/shell-lint.sh --changed BASE..HEAD   # lint shell files changed in a git range
+  bash scripts/lint/shell-lint.sh --changed BASE..HEAD --with-sources   # ShellCheck them as main's sweep does
   bash scripts/lint/shell-lint.sh --baseline FILE [...]  # accept findings up to FILE's per-file counts
   bash scripts/lint/shell-lint.sh --baseline FILE --write-baseline [...]  # (re)write FILE from the findings
   bash scripts/lint/shell-lint.sh --help
@@ -44,6 +45,8 @@ Checks:
   [errexit]     `set -e` / `-eu` / `-euo` / `-o errexit` — errexit leaks into a
                 sourcing shell; himmel convention is `set -uo pipefail`.
   [shellcheck]  batched locally, or run by the dedicated ShellCheck hook when SHELL_LINT_SKIP_SHELLCHECK=1.
+                With --with-sources it also reads the files a changed file
+                sources, and checks the files that source a changed one.
   [regex-class] \s / \d / \w in a grep -E / egrep / sed -E / sed -e pattern —
                 POSIX ERE has no such classes (they match a literal letter).
   [mktemp]      `mktemp` / `mktemp -d` with no template arg (BSD/macOS needs one).
@@ -55,6 +58,16 @@ Checks:
                 realpath -m, /proc/ paths, hard-coded /usr/bin/bash) without a
                 same-line BSD fallback; exempt via `# gnu-ok: <reason>`.
   [echo-e]      `echo -e` / `echo -n` — non-portable; use printf.
+  [lang-fork]   `$(LC_ALL=C tool ... 2>&1)`: a language set for one command in a
+                command substitution, where the command has a redirection of its
+                own or is not the last one. Homebrew's bash on a Mac can crash
+                there when no language is set, and the exit code is lost. Use
+                `$(env LC_ALL=C tool ...)` or `$(export LC_ALL=C; tool ...)`,
+                or make this the first command of the script:
+                `[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C`.
+                It reads one line at a time: a function or builtin called in
+                `$( )`, a `( )` group and `local LC_ALL=` are not seen, and
+                the inner lines of a quoted text over several lines are.
   [prim-tmpdir] `mktemp -d` in a non-test script: use `tmpdir` from scripts/lib/prim.sh.
   [prim-lock]   a `mkdir` lock directory or a raw `flock`: use `with_lock`.
   [prim-atomic] `mv` of a tmp variable into place or `sed -i`: use `atomic_write`.
@@ -111,6 +124,8 @@ GNU_SHEBANG_BASH_PAT='^#![[:space:]]*(/usr/bin/env[[:space:]]+(-S[[:space:]]+)?)
 
 ECHO_FLAG='(^|[^[:alnum:]_-])echo[[:space:]]+-[A-Za-z]*[en][A-Za-z]*'
 
+LANG_FORK='^\$\([[:space:]]*([^()|]*[;&{][[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:];|&()]*[[:space:]]+)*(LC_[A-Z]+|LANG)=[^[:space:];|&()]*[[:space:]]+[^()|;&[:space:]][^()|]*(\|\||&&|;|[<>][^()|]*(\)|$))'
+
 PRIM_TMPDIR='(^|[^[:alnum:]_-])mktemp[[:space:]]+(-[A-Za-z]*d|-[A-Za-z]+[[:space:]]+-d)'
 PRIM_LOCK='(^|[^[:alnum:]_-])mkdir[[:space:]]+["'"'"']?[^-"'"'"'|;&[:space:]][^|;&[:space:]]*[Ll][Oo][Cc][Kk]|(^|[^[:alnum:]_./-])flock[[:space:]]'
 PRIM_ATOMIC='(^|[^[:alnum:]_-])(mv[[:space:]]+(-[A-Za-z]+[[:space:]]+)*["'"'"']?\$[{]?[A-Za-z_]*([Tt][Mm][Pp]|[Tt][Ee][Mm][Pp])|sed[[:space:]]+-i)'
@@ -119,6 +134,7 @@ PRIM_PROBE='(^|[^[:alnum:]_./-])(command[[:space:]]+-v|type|which)[[:space:]]+(f
 
 STAGED=0
 CHANGED=""
+WITH_SOURCES=""
 BASELINE=""
 WRITE_BASELINE=0
 BASE_TEXT=""
@@ -131,6 +147,7 @@ while [ $# -gt 0 ]; do
         --staged) STAGED=1; shift ;;
         --changed) [ $# -ge 2 ] || { printf 'shell-lint: --changed needs a git range\n' >&2; exit 2; }
                    CHANGED="$2"; shift 2 ;;
+        --with-sources) WITH_SOURCES=1; shift ;;
         --baseline) [ $# -ge 2 ] || { printf 'shell-lint: --baseline needs a file\n' >&2; exit 2; }
                     BASELINE="$2"; shift 2 ;;
         --write-baseline) WRITE_BASELINE=1; shift ;;
@@ -143,6 +160,9 @@ done
 
 if [ "$WRITE_BASELINE" -eq 1 ] && [ -z "$BASELINE" ]; then
     printf 'shell-lint: --write-baseline needs --baseline FILE\n' >&2; exit 2
+fi
+if [ -n "$WITH_SOURCES" ] && [ -z "$CHANGED" ]; then
+    printf 'shell-lint: --with-sources needs --changed\n' >&2; exit 2
 fi
 if [ -n "$BASELINE" ] || [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
     command -v git >/dev/null 2>&1 || { printf 'shell-lint: --staged/--changed/--baseline need git on PATH\n' >&2; exit 2; }
@@ -275,18 +295,18 @@ elif [ "$HAVE_SHELLCHECK" -ne 1 ]; then
         exit 2
     fi
     printf 'shell-lint: shellcheck not installed — running errexit checks only\n' >&2
-elif [ "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1 ] && [ "$CHANGED" = 'HEAD^1..HEAD' ] && [ "$STAGED" -eq 0 ]; then
+elif [ -z "$WITH_SOURCES" ] && [ "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1 ] && [ "$CHANGED" = 'HEAD^1..HEAD' ] && [ "$STAGED" -eq 0 ]; then
     HAVE_SHELLCHECK=2
 fi
-if [ -z "$FILES$STAGED_FILES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
+if [ -z "$FILES$STAGED_FILES$WITH_SOURCES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
     printf 'shell-lint: clean (0 file(s) checked)\n'
     exit "$GROWTH_FAIL"
 fi
 
-export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT GNU_SHEBANG_BASH_PAT ECHO_FLAG
+export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT GNU_SHEBANG_BASH_PAT ECHO_FLAG LANG_FORK
 export PRIM_TMPDIR PRIM_ATOMIC PRIM_CANON PRIM_PROBE
 export PRIM_LOCK
 export COPIED_PROGRAM
-python3 -I "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" \
+python3 -I "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" "${WITH_SOURCES:+$CHANGED}" \
     <<< "$FILES" 3<<< "$BASE_TEXT" 4<<< "$STAGED_FILES" || exit "$?"
 exit "$GROWTH_FAIL"

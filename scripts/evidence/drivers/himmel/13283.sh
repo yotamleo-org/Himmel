@@ -25,6 +25,7 @@ set_always() {
 }
 for d in "$a" "$r"; do
     cp -R "$src/scripts/cr" "$src/scripts/lib" "$src/scripts/ci" "$d/scripts/" || broken "copy scripts"
+    mkdir -p "$d/scripts/handover" || broken "copy the shared folder"; find "$src/scripts/handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$d/scripts/handover/" \;
     find "$d/scripts" -name 'test-*' -exec rm -rf {} + || broken "drop copied suites"
     : > "$d/scripts/ci/tree-invariant-suites.txt"
 done

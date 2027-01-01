@@ -47,7 +47,7 @@ func (g *guard) astRun(body string, st astState, depth int) {
 		g.deny(kind, "(shell body)", "(shell bodies nested deeper than 4)", "")
 	}
 	if g.lookPath("shfmt") == "" {
-		g.deny(kind, "(shfmt not on PATH)", "", "")
+		g.deny(kind, "(shfmt not on PATH. Install shfmt: brew install shfmt (macOS), sudo apt-get install -y shfmt (Ubuntu), sudo pacman -S shfmt (Arch). A station install goes to a test VM first.)", "", "")
 	}
 	e := &astEngine{
 		home:        toUTF8(g.home),

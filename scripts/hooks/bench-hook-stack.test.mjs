@@ -60,7 +60,7 @@ test('enumerateHooks ignores non-command entries and a missing hooks tree', () =
 });
 
 test('toolNameFor picks the first literal alternative, defaulting to Bash', () => {
-  assert.equal(toolNameFor('Bash|PowerShell'), 'Bash');
+  assert.equal(toolNameFor('Bash|Read'), 'Bash');
   assert.equal(toolNameFor('*'), 'Bash');
   assert.equal(toolNameFor(''), 'Bash');
   assert.equal(toolNameFor('mcp__plugin_atlassian_atlassian__.*'), 'mcp__plugin_atlassian_atlassian__');
@@ -68,13 +68,13 @@ test('toolNameFor picks the first literal alternative, defaulting to Bash', () =
 });
 
 test('toolNamesFor returns EVERY alternative, so a slower branch gets benched too', () => {
-  assert.deepEqual(toolNamesFor('Bash|PowerShell|Read|Grep'), ['Bash', 'PowerShell', 'Read', 'Grep']);
+  assert.deepEqual(toolNamesFor('Bash|Read|Grep'), ['Bash', 'Read', 'Grep']);
   assert.deepEqual(toolNamesFor('Edit|Write|MultiEdit|NotebookEdit'), ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
   assert.deepEqual(toolNamesFor('*'), ['Bash']);
   assert.deepEqual(toolNamesFor(''), ['Bash']);
   assert.deepEqual(toolNamesFor('^([^B].*|Bash.+)$'), ['Read']);
   assert.deepEqual(toolNamesFor('.*Bash.+|.+Bash.*|Grep|mcp__.*qmd.*'), ['Grep', 'mcp__qmd']);
-  assert.deepEqual(toolNamesFor('Bash|PowerShell|mcp__.*'), ['Bash', 'PowerShell', 'mcp__']);
+  assert.deepEqual(toolNamesFor('Bash|Read|mcp__.*'), ['Bash', 'Read', 'mcp__']);
 });
 
 test('payloadFor carries the event name and a BENIGN command so acting branches stay dormant', () => {

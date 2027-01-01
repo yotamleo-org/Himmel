@@ -68,7 +68,7 @@
       "id": "lanes",
       "title": "Lanes & models",
       "rows": [
-        "lane:*", "hermes-checkout", "hermes-lanes", "codex-*",
+        "lane:*", "codex-*",
         "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C59-codex-quota-cache",
         "doctor:C61-codex-cli", "doctor:C63-claude-cli", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C91-api-alert-undelivered", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C154-t3-entries","doctor:C140-profile-e2e", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
       ]
@@ -102,7 +102,7 @@
       "rows": [
         "scheduler-backend", "cadence-armed", "cadence-runs-*", "doctor-cadence", "rollup-cadence",
         "doctor:C8-cadence", "doctor:C9-scheduler", "probe-disagree:C9-scheduler",
-        "doctor:C24-cadence-registry", "doctor:C146-cronie-compat", "doctor:C152-tmp-reap"
+        "doctor:C24-cadence-registry", "session-history-period", "doctor:C146-cronie-compat", "doctor:C152-tmp-reap"
       ]
     },
     {
