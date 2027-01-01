@@ -264,7 +264,7 @@ function drawChart(data, ui, go, fits, choose) {
   for (const st of STAGES) drawStage(stages, st, rowY(Math.min(...STATES.filter((x) => x.c === st.id).map((x) => x.row))), data, ui, go);
 
   const edges = svgEl("g", { class: "pele-edges" });
-  const mainLabels = { 5: "green", 6: "queued", 7: "auto-merge", 8: "10th / night" };
+  const mainLabels = { 5: "green", 6: "queued", 7: "auto-merge", 8: "merge / night" };
   for (let r = 0; r < 9; r++) {
     const y1 = rowY(r) + NH;
     const y2 = rowY(r + 1);
