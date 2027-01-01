@@ -522,6 +522,87 @@ EOF
 OUT14="$(bash "$LINT" "$EFLAG" 2>&1)"
 if grepq "$OUT14" -F '[echo-e]'; then pass "echo-e flags echo -e"; else fail "echo-e should flag echo -e" "$OUT14"; fi
 
+printf '\nCase 14b: lang-fork detection\n'
+LF_BAD="$TMP_ROOT/lf_bad.sh"
+cat > "$LF_BAD" <<'EOF'
+#!/usr/bin/env bash
+[ -n "${HOME:-}" ] || export LANG=C
+a="$(LC_ALL=C ls -d -- "$1" 2>&1)" || exit 1
+b=$(LC_ALL=C awk '{ print substr($0, 1) }' <<< "$a")
+c=$(unset COLUMNS; TZ=UTC LC_ALL=C ps -p 1 2>/dev/null) || c=''
+d=$(LANG=C git rev-parse HEAD || true)
+e=$(LC_COLLATE=C sort -u "$1" && echo done)
+f=$( LC_ALL=C ls "$1" 2>&1 )
+g="$(LC_ALL=C grep "$(cat "$1")" "$2" 2>&1)"
+h=$(LC_ALL=C grep -E "(a|b)" "$1" 2>&1)
+printf '%s\n' "|| export LANG=C"; i=$(LC_ALL=C ls 2>&1)
+printf '%s\n' "$a$b$c$d$e$f$g$h$i"
+cat <<'SHOWN'
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+SHOWN
+j=$(LC_ALL=C ls "a\"b" 2>&1)
+cat > "$1" <<'WRITTEN'
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+WRITTEN
+k=$(LC_ALL=C grep "a)b" "$1" 2>&1)
+l=$(LC_ALL=C ls "$1" 2> >(cat))
+printf '%s\n' 'start a script with
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+and go on'
+m="$(LC_ALL=C grep -F "x # y" "$1" 2>&1)"
+n=$(LC_ALL=C grep $(cat "$1")#x "$2" 2>&1)
+start() {
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+}
+o=$(LC_ALL=C grep a\;#b "$1" 2>&1)
+p=$(LC_ALL=C ls "$1" 2>&1 && printf '%s\n' x | cat)
+q=$(LC_ALL=C ls "$1"; printf '%s\n' x | cat)
+r=$(LC_ALL=C ls ${1:-a)b} 2>&1)
+s=${1:-$(LC_ALL=C ls 2>&1)}
+t=$(LC_ALL=C sort "$1" >| "$2")
+EOF
+OUT14B="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_BAD" 2>&1)"; EC14B=$?
+if [ "$EC14B" -eq 1 ] && [ "$(grep -oE '\[lang-fork\] line [0-9]+' <<< "$OUT14B" | tr -dc '0-9\n' | tr '\n' ' ')" = '3 4 5 6 7 8 9 10 11 16 20 21 25 26 30 31 32 33 34 35 ' ]; then
+    pass "lang-fork flags each form that can crash"
+else
+    fail "lang-fork should flag lines 3 to 11, 16, 20, 21, 25, 26 and 30 to 35 (rc=$EC14B)" "$OUT14B"
+fi
+LF_OK="$TMP_ROOT/lf_ok.sh"
+cat > "$LF_OK" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+a="$(env LC_ALL=C ls -d -- "$1" 2>&1)" || exit 1
+b=$(export LC_ALL=C; awk '{ print }' <<< "$a")
+c=$(LC_ALL=C awk -F'>' '{ print $1 }' "$1") || exit 1
+LC_ALL=C sort -u "$1" > "$2"
+d=$(sort "$1" | LC_ALL=C uniq)
+e=$(LC_ALL=C comm -12 <(sort "$1") <(sort "$2"))
+f=$(LC_ALL=C tr -d x < "$1" | wc -c)
+# g=$(LC_ALL=C ls 2>&1)
+g=$(LC_ALL=C grep "a>b" "$1")
+h="$(LC_ALL=C grep "$(sed -n 1p "$1" 2>/dev/null)" "$2")"
+j=$(LC_ALL=C sort "$1" 2>&1 | head -1)
+k=$(LC_ALL=C printf '%s\n' ${1:-x;y} | cat)
+printf '%s\n' "$a$b$c$d$e$f$g$h" # not g=$(LC_ALL=C ls 2>&1)
+printf '%s\n' "\$(LC_ALL=C ls 2>&1)"
+i=$(LC_ALL=C grep "a\">b" "$1");# not i=$(LC_ALL=C ls 2>&1)
+cat <<'SHOWN'
+g=$(LC_ALL=C ls 2>&1)
+SHOWN
+EOF
+OUT14C="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_OK" 2>&1)"
+LF_START="$TMP_ROOT/lf_start.sh"
+{
+    sed -n 1p "$LF_BAD"
+    cat <<'EOF'
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C # a Mac without a language
+EOF
+    sed 1d "$LF_BAD"
+} > "$LF_START"
+OUT14D="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_START" "$LF_BAD" 2>&1)"
+if [ "$(grep -c '\[lang-fork\]' <<< "$OUT14D")" -eq 20 ]; then pass "lang-fork skips only the script that starts with a language"; else fail "lang-fork should flag one of the two files" "$OUT14D"; fi
+if grepq "$OUT14C" -F '[lang-fork]'; then fail "lang-fork should leave the safe forms alone" "$OUT14C"; else pass "lang-fork leaves the safe forms alone"; fi
+
 printf '\nCase 15: gnu-flag detection + BSD-fallback + gnu-ok exemption\n'
 GF_BAD="$TMP_ROOT/gf_bad.sh"
 cat > "$GF_BAD" <<'EOF'
@@ -1853,6 +1934,111 @@ EOF
 git add -A -- ':(glob)ctl*') >/dev/null 2>&1
 OUT21S="$(cd "$GATE" && bash scripts/lint/shell-lint.sh --staged --baseline scripts/lint/shell-lint-baseline.tsv 2>&1)"
 assert_contains "21s --staged lints a name holding a control byte" "ctl" "$OUT21S"
+
+if [ "$HAVE_SHELLCHECK" = 1 ]; then
+    SRC="$TMP_ROOT/sources"
+    mkdir -p "$SRC/lib"
+    sources_commit() { (cd "$SRC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm "$1") || exit 2; }
+    sources_lint() { SRC_OUT="$(cd "$SRC" && bash "$LINT" --changed HEAD^1..HEAD "$@" 2>&1)"; SRC_RC=$?; }
+    git init -q "$SRC" || exit 2
+    printf 'disable=SC1091\n' > "$SRC/.shellcheckrc"
+    cat > "$SRC/quiet.subshell" <<'EOF'
+#!/usr/bin/env bash
+quiet() { (export LC_ALL=C; sort "$1"); }
+EOF
+    cat > "$SRC/quiet.plain" <<'EOF'
+#!/usr/bin/env bash
+quiet() { sort "$1"; }
+EOF
+    cat > "$SRC/lib/middle.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck source=lib/quiet.sh
+. lib/quiet.sh
+EOF
+    cat > "$SRC/dashed.sh" <<'EOF'
+#!/usr/bin/env bash
+. -- lib/quiet.sh
+quiet "$0"
+echo "$LC_ALL"
+EOF
+    cat > "$SRC/combined.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck disable=SC2034 source=lib/quiet.sh
+. "$1"
+quiet "$0"
+echo "$LC_ALL"
+EOF
+    cat > "$SRC/reader.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck source=lib/middle.sh
+. lib/middle.sh
+quiet "$0"
+EOF
+    cp "$SRC/quiet.subshell" "$SRC/lib/quiet.sh"
+    sources_commit seed
+    cat >> "$SRC/reader.sh" <<'EOF'
+echo "$LC_ALL"
+EOF
+    sources_commit reader
+    sources_lint
+    if [ "$SRC_RC" -eq 0 ]; then pass "21t the changed file alone shows no finding"; else fail "21t expected exit 0, got $SRC_RC" "$SRC_OUT"; fi
+    sources_lint --with-sources
+    if [ "$SRC_RC" -eq 1 ]; then pass "21u --with-sources reads what a changed file sources"; else fail "21u expected exit 1, got $SRC_RC" "$SRC_OUT"; fi
+    assert_contains "21u names the finding in the changed file" "line 5: SC2031" "$SRC_OUT"
+
+    cp "$SRC/quiet.plain" "$SRC/lib/quiet.sh"
+    sources_commit "library without the subshell"
+    sources_lint --with-sources
+    if [ "$SRC_RC" -eq 0 ]; then pass "21v a clean library change stays green"; else fail "21v expected exit 0, got $SRC_RC" "$SRC_OUT"; fi
+    assert_contains "21v counts the files that source it" "also read 4 file(s)" "$SRC_OUT"
+    cp "$SRC/quiet.subshell" "$SRC/lib/quiet.sh"
+    sources_commit "library with the subshell"
+    sources_lint --with-sources
+    if [ "$SRC_RC" -eq 1 ]; then pass "21w a library change that breaks a file which sources it is red"; else fail "21w expected exit 1, got $SRC_RC" "$SRC_OUT"; fi
+    assert_contains "21w names the file that sources it" "/reader.sh:" "$SRC_OUT"
+    printf 'reader.sh\tshellcheck\t9\n' > "$TMP_ROOT/reader.tsv"
+    sources_lint --with-sources --baseline "$TMP_ROOT/reader.tsv"
+    assert_contains "21w a baseline row does not hide a finding in an unchanged file" "/reader.sh:" "$SRC_OUT"
+    SHELL_LINT_REUSE_SHELLCHECK=1 sources_lint --with-sources
+    assert_contains "21w the reuse setting does not switch the sources off" "/reader.sh:" "$SRC_OUT"
+    assert_contains "21w reads a source line with --" "/dashed.sh:" "$SRC_OUT"
+    assert_contains "21w reads a directive with two settings" "/combined.sh:" "$SRC_OUT"
+    mkdir "$TMP_ROOT/broken-grep"
+    cat > "$TMP_ROOT/broken-grep/git" <<'EOF'
+#!/usr/bin/env python3
+import os
+import sys
+
+if "grep" in sys.argv:
+    os.abort()
+os.execv(os.environ["REAL_GIT"], ["git", *sys.argv[1:]])
+EOF
+    chmod +x "$TMP_ROOT/broken-grep/git"
+    REAL_GIT="$(command -v git)" PATH="$TMP_ROOT/broken-grep:$PATH" sources_lint --with-sources
+    if [ "$SRC_RC" -eq 2 ]; then pass "21y a search that dies stops the lint"; else fail "21y expected exit 2, got $SRC_RC" "$SRC_OUT"; fi
+    (cd "$SRC" && git mv lib/quiet.sh lib/quiet) || exit 2
+    sources_commit "library moved away"
+    sources_lint --with-sources
+    assert_contains "21z the old path of a moved library still counts its readers" "also read 4 file(s)" "$SRC_OUT"
+    cat > "$SRC/plain.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck source=lib/quiet
+. lib/quiet
+quiet "$0"
+echo "$LC_ALL"
+EOF
+    sed 1d "$SRC/lib/middle.sh" | sed 's/quiet[.]sh/quiet/' > "$SRC/lib/bridge.inc"
+    sed 's/quiet$/bridge.inc/' "$SRC/plain.sh" > "$SRC/bridged.sh"
+    sed 1d "$SRC/quiet.plain" > "$SRC/lib/quiet"
+    sources_commit "library without a shebang"
+    sed 1d "$SRC/quiet.subshell" > "$SRC/lib/quiet"
+    sources_commit "library without a shebang, with the subshell"
+    sources_lint --with-sources
+    assert_contains "21z a library without .sh and shebang counts too" "/plain.sh:" "$SRC_OUT"
+    assert_contains "21z a library between the two with another ending and no shebang counts too" "/bridged.sh:" "$SRC_OUT"
+fi
+OUT21X="$(bash "$LINT" --with-sources "$CLEAN" 2>&1)"; EC21X=$?
+if [ "$EC21X" -eq 2 ]; then pass "21x --with-sources without a range exits 2"; else fail "21x expected exit 2, got $EC21X" "$OUT21X"; fi
 
 printf '\nCase 22: pinned shellcheck + fail-closed without shellcheck\n'
 

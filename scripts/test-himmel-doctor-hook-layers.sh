@@ -58,7 +58,7 @@ has "C81 wrapped user entry -> OK" "$out" "OK   C81-hook-layers"
 echo "== C81: enabled plugin wiring a script the project wires -> WARN; guarded plugin -> OK =="
 PLUG="$WORK/claude/plugins/cache/himmel/himmel-guard/0.1.5/hooks"
 mkdir -p "$PLUG"
-printf '{"hooks":{"PreToolUse":[{"matcher":"Bash|PowerShell","hooks":[{"type":"command","command":"bash \\"${CLAUDE_PLUGIN_ROOT}/hooks/block-destructive-commands.sh\\"","timeout":15}]}]}}\n' > "$PLUG/hooks.json"
+printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash \\"${CLAUDE_PLUGIN_ROOT}/hooks/block-destructive-commands.sh\\"","timeout":15}]}]}}\n' > "$PLUG/hooks.json"
 user_settings '{}' ',"enabledPlugins":{"himmel-guard@himmel":true}'
 out="$(doctor)"
 has "C81 plugin doubles the project -> WARN" "$out" "WARN C81-hook-layers"

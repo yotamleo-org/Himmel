@@ -44,10 +44,10 @@ step 1A exists to fix.
 ## 1A. Catch this machine up first
 
 ```bash
-bash scripts/himmel-update.sh --skip hermes,env_migration,codex
+bash scripts/himmel-update.sh --skip env_migration,codex
 ```
 
-`--skip` leaves three steps to a person: the Hermes pull, the `.env` key
+`--skip` leaves two steps to a person: the `.env` key
 migration and the Codex refresh, whose hooks a person has to approve.
 
 **Why here, and why before reading drift.** There are two separate kinds of
@@ -143,8 +143,6 @@ registry entry that declares a `fork` block (qmd). Those are our forks,
 brought current in step 2C of this same run.
 
 **Ignore** the rest, and say which you ignored and why:
-- `mode: checkout` entries (hermes-agent) — a checkout to pull, not a version
-  bump; step 1A's hermes step is what moves it.
 - `commit_head` / vendored forks — a re-sync + delta audit, not a version bump.
 
 ## 2A. Upgrade the installed vendor CLIs

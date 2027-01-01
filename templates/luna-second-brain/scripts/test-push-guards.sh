@@ -16,7 +16,6 @@ assert_ne() { if [ "$2" != "$3" ]; then pass "$1"; else fail "$1" "both are '$2'
 assert_has() { if grep -q -F -- "$2" <<< "$3"; then pass "$1"; else fail "$1" "missing: $2 (in: $3)"; fi; }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/push-guards.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
 export HOME="$TMP_ROOT/home"; mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" GIT_CONFIG_NOSYSTEM=1

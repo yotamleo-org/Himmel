@@ -190,17 +190,32 @@ function takeRecordLock(recordPath, deadline) {
       if (!e || e.code !== 'EEXIST') return null;
     }
     if (created) {
+      let owner = null;
       try {
-        fs.writeFileSync(
-          path.join(lockDir, 'owner'),
-          `pid=${process.pid}\npid_namespace=${lockNamespace()}\nstart_time=${processStartToken(process.pid)}\n`,
-        );
-        return lockDir;
-      } catch (_e) {
+        owner = fs.openSync(path.join(lockDir, 'owner'), 'wx');
+      } catch (e) {
         try {
-          fs.rmSync(lockDir, { recursive: true, force: true });
+          fs.rmdirSync(lockDir);
         } catch (_e2) { }
-        return null;
+        if (!e || (e.code !== 'EEXIST' && e.code !== 'ENOENT')) return null;
+      }
+      if (owner !== null) {
+        try {
+          try {
+            fs.writeFileSync(
+              owner,
+              `pid=${process.pid}\npid_namespace=${lockNamespace()}\nstart_time=${processStartToken(process.pid)}\n`,
+            );
+          } finally {
+            fs.closeSync(owner);
+          }
+          return lockDir;
+        } catch (_e) {
+          try {
+            fs.rmSync(lockDir, { recursive: true, force: true });
+          } catch (_e2) { }
+          return null;
+        }
       }
     }
     if (Date.now() >= deadline) return null;
@@ -802,6 +817,7 @@ function walkIdentities(candidate, resolvedProject, spelledProject) {
 
 const PIN_DIRS = ['scripts/hooks', 'scripts/guardrails', 'scripts/lib', 'scripts/handover', 'scripts/lanes/lib', 'marketplace/plugins/himmel-ops/hooks'];
 const SOURCED_DENY = 'sourced-lib: ';
+const CHANGED_DENY = 'changed: ';
 const MAX_CLOSURE_FILES = 256;
 const VAR_NAME = '[A-Za-z_][A-Za-z0-9_]*';
 const LAST_REF = new RegExp(`^[\\s\\S]*(?:\\$\\{[^}]*\\}|\\$${VAR_NAME}|\\))`);
@@ -932,6 +948,14 @@ function resolveSourceArg(arg, fileDir, root, assigns, asked) {
 const BREAKS_SOURCE = /(?:^|[^A-Za-z0-9_.\/-])(?:\.|source)(?:\s+(?:"[^"\\]*|'[^'\\]*|[^\s\\"']*(?:"[^"\\]*)?))?\\$/;
 const CONTINUES = /(?<!\\)(?:\\\\)*\\$/;
 
+const RULE_START = /(?:^|[;&|{(!]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:\.|source)\s+$/;
+const NO_STATEMENTS = ['else', 'end', 'elif', 'then', 'as', 'and', 'or'];
+
+function isStatement(word) {
+  const lead = word.match(/^[A-Za-z0-9_./~+-]*/)[0];
+  return /[A-Za-z0-9_]/.test(lead) && !NO_STATEMENTS.includes(lead);
+}
+
 function continuedSources(raw) {
   const out = [];
   for (let i = 0; i < raw.length; i++) {
@@ -1010,14 +1034,18 @@ function sourcedClosure(file, root, bytes = fs.readFileSync(file)) {
   const unresolved = [];
   for (const line of [...lines, ...continuedSources(text.split('\n'))]) {
     for (const m of line.matchAll(SOURCE_CMD)) {
-      const arg = firstShellWord(line.slice(m.index + m[0].length));
+      const wordStart = m.index + m[0].length;
+      const arg = firstShellWord(line.slice(wordStart));
       const word = unquoteWord(arg);
-      if (!word.includes('$') && !/\.sh$/.test(word)) {
-        if ([fileDir, root].some((b) => askedIsFile(path.resolve(b, word), asked))) unresolved.push(line.trim());
+      const variable = word.includes('$');
+      const begins = RULE_START.test(line.slice(0, wordStart));
+      if (!variable && !/\.sh$/.test(word)) {
+        const beside = [fileDir, root].some((b) => askedIsFile(path.resolve(b, word), asked));
+        if (beside || (begins && isStatement(word))) unresolved.push(line.trim());
         continue;
       }
       const { hits, bad } = resolveSourceArg(arg, fileDir, root, assigns, asked);
-      if (bad || !hits.length) unresolved.push(line.trim());
+      if (bad || !hits.length || (begins && !variable && !path.isAbsolute(word))) unresolved.push(line.trim());
       for (const h of hits) libs.add(h);
     }
     for (const m of line.matchAll(SOURCE_ANY)) {
@@ -1027,6 +1055,31 @@ function sourcedClosure(file, root, bytes = fs.readFileSync(file)) {
     }
   }
   return { libs: [...libs], unresolved, helpers: [...helpers], ownDir, asked };
+}
+
+function fileMark(file) {
+  try {
+    const marks = [fs.lstatSync, fs.statSync].map((ask) => {
+      const st = ask(file, { bigint: true });
+      return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':');
+    });
+    return { file, mark: marks.join(' ') };
+  } catch (_e) {
+    return { file, mark: null };
+  }
+}
+
+function changedFile(files) {
+  const was = (files || []).find(({ file, mark }) => mark === null || fileMark(file).mark !== mark);
+  return was ? was.file : null;
+}
+
+function changedVerdict(files) {
+  const file = changedFile(files);
+  if (file === null) return null;
+  const root = normalize(resolveReal(process.env.CLAUDE_PROJECT_DIR || ''));
+  const real = normalize(resolveReal(file));
+  return { ok: false, changed: true, relPath: real.startsWith(`${root}/`) ? real.slice(root.length + 1) : real, reason: CHANGED_DENY };
 }
 
 const RUNNER_LIBS = ['lib/harness-tool-translate.js', 'lib/harness-tool-map.json'];
@@ -1084,7 +1137,8 @@ const GUARD_DATA_DIRS = ['scripts/harnesses', 'scripts/himmelctl/lib', 'scripts/
 const guardDataVerdicts = new Map();
 
 function verifyGuardData(sessionId, cache) {
-  if (guardDataVerdicts.has(sessionId)) return guardDataVerdicts.get(sessionId);
+  const kept = guardDataVerdicts.get(sessionId);
+  if (kept && kept.ok && changedFile(kept.files) === null) return kept;
   const projectDir = process.env.CLAUDE_PROJECT_DIR;
   const pins = recordPins(loadCachedRecord(sessionId, cache).record) || {};
   const rels = new Set(Object.keys(pins).filter((rel) => GUARD_DATA.test(rel)));
@@ -1098,10 +1152,13 @@ function verifyGuardData(sessionId, cache) {
     for (const name of names) if (GUARD_DATA.test(`${dir}/${name}`)) rels.add(`${dir}/${name}`);
   }
   let verdict = { ok: true };
+  const files = [];
   for (const rel of [...rels].sort()) {
     verdict = verifyOneFile(path.join(projectDir, rel), sessionId, true, cache);
     if (!verdict.ok) break;
+    files.push(...verdict.files || []);
   }
+  if (verdict.ok) verdict = { ok: true, files };
   guardDataVerdicts.set(sessionId, verdict);
   return verdict;
 }
@@ -1122,6 +1179,7 @@ function verifyIntegrityUnbypassed(scriptPath, sessionId, cache) {
   const seen = new Set([normalize(resolveReal(scriptPath))]);
   const queue = [{ file: scriptPath, bytes: member.bytes }];
   const started = [];
+  const files = [...member.files];
   while (queue.length) {
     const { file, bytes } = queue.shift();
     let closure;
@@ -1147,6 +1205,7 @@ function verifyIntegrityUnbypassed(scriptPath, sessionId, cache) {
       }
       const verdict = verifyOneFile(lib, sessionId, true, activeCache);
       if (!verdict.ok) return verdict;
+      files.push(...verdict.files || []);
       queue.push({ file: lib, bytes: verdict.bytes });
     }
     started.push(...closure.helpers);
@@ -1161,11 +1220,13 @@ function verifyIntegrityUnbypassed(scriptPath, sessionId, cache) {
     }
     const verdict = verifyOneFile(file, sessionId, true, activeCache);
     if (!verdict.ok) return verdict;
+    files.push(...verdict.files || []);
     if (/\.(?:[cm]?js|py)$/.test(file)) continue;
     const { libs, helpers } = cachedClosure(file, root, verdict.bytes, activeCache);
     started.push(...libs, ...helpers);
   }
-  return verifyGuardData(sessionId, activeCache);
+  const data = verifyGuardData(sessionId, activeCache);
+  return data.ok ? { ok: true, files: [...files, ...data.files || []] } : data;
 }
 
 function pathLocality(scriptPath, projectDir) {
@@ -1220,12 +1281,14 @@ function verifyOneFile(scriptPath, sessionId, strict, cache) {
   let actual;
   let bytes;
   let pinned = false;
+  const files = [];
   for (const key of keys) {
     const expected = pins[key];
     if (typeof expected !== 'string' || !expected) continue;
     pinned = true;
     if (actual === undefined) {
       try {
+        files.push(fileMark(scriptPath));
         bytes = fs.readFileSync(scriptPath);
         actual = gitBlobSha1(bytes);
       } catch (_e) {
@@ -1250,7 +1313,7 @@ function verifyOneFile(scriptPath, sessionId, strict, cache) {
       return { ok: false, relPath, reason: `${SOURCED_DENY}no session pin vouches for this sourced lib` };
     }
   }
-  return { ok: true, walk: true, bytes };
+  return { ok: true, walk: true, bytes, files };
 }
 
 function onAnchorLine(runIn, tip, relPath, actual) {
@@ -1264,6 +1327,7 @@ function onAnchorLine(runIn, tip, relPath, actual) {
 function adoptUnpinnedLib(context) {
   const { projectDir, relPath, record, sessionId, scriptPath } = context;
   const deny = (why) => ({ ok: false, relPath, reason: `${SOURCED_DENY}no session pin vouches for this sourced lib (${why})` });
+  const files = [fileMark(scriptPath)];
   let bytes;
   try {
     bytes = fs.readFileSync(scriptPath);
@@ -1271,7 +1335,7 @@ function adoptUnpinnedLib(context) {
     return deny('it could not be read');
   }
   const actual = gitBlobSha1(bytes);
-  const adopted = { ok: true, walk: true, bytes };
+  const adopted = { ok: true, walk: true, bytes, files };
   if (!isV2Record(record)) {
     const ref = bootstrapDefaultRef(projectDir);
     if (!ref) return deny('no default branch to compare it with');
@@ -1460,6 +1524,13 @@ function denyIntegrityMismatch(scriptPath, relPath, rawReason, sessionId, hookIn
     );
     return;
   }
+  if (reason === CHANGED_DENY) {
+    process.stderr.write(
+      `run-hook-with-bash: DENY ${path.basename(scriptPath)} — ${relPath} changed while the check ran, so its answer does not count. `
+      + 'An update that arrives at this moment does this too. Try the same call again.\n',
+    );
+    return;
+  }
   if (typeof reason === 'string' && reason.indexOf(UNWALKABLE_DENY) === 0) {
     process.stderr.write(
       `run-hook-with-bash: DENY ${path.basename(scriptPath)} — the hook path (${relPath}) could not be walked `
@@ -1484,6 +1555,7 @@ const DENY_PREFIX_CLASS = {
   [MISSING_RECORD_DENY]: 'deny',
   [ESCAPES_PROJECT_DENY]: 'deny',
   [UNWALKABLE_DENY]: 'deny',
+  [CHANGED_DENY]: 'deny',
   [SOURCED_DENY]: 'drift',
 };
 
@@ -1524,6 +1596,7 @@ module.exports = {
   RUNNER_LIBS,
   SAFE_SESSION_ID,
   acquireRecordLock,
+  changedVerdict,
   denyIntegrityMismatch,
   gitBlobSha1,
   hookIntegrityDir,

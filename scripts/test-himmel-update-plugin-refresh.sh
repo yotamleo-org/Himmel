@@ -76,7 +76,6 @@ make_mock_clone() {
     cp "$src_scripts/himmelctl/lib/state.js" "$src_scripts/himmelctl/lib/helpers.js" "$clone/scripts/himmelctl/lib/"
     cp "$src_scripts/guardrails/lib.sh"        "$clone/scripts/guardrails/lib.sh"
     cp "$src_scripts/lib/cadence-format.sh"    "$clone/scripts/lib/cadence-format.sh"
-    cp "$src_scripts/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
     cp "$src_scripts/lib/load-dotenv.sh"       "$clone/scripts/lib/load-dotenv.sh"
     cp "$src_scripts/lib/resolve-bun.sh"        "$clone/scripts/lib/resolve-bun.sh"
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
@@ -174,7 +173,7 @@ if [ -n "${PRUNE_GUARD_CHILD:-}" ]; then
         {scope:"user",installPath:$c,version:"1.0.0"},
         {scope:"project",projectPath:$dead,installPath:$c,version:"1.0.0"}]}}' > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
     make_claude_logging_stub "$TMP/claude-guard-stub" "$TMP/claude-guard.log"
-    USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-guard-stub" HERMES_HOME="$TMP/no-hermes" \
+    USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-guard-stub" \
         CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh >/dev/null 2>&1 || true
     echo "child-fake-home-entries=$(jq -r '[.plugins["p1@himmel"][]] | length' "$DRIFT_HOME/.claude/plugins/installed_plugins.json")"
@@ -186,7 +185,7 @@ log_drift="$TMP/claude-invocations-drift.log"
 claude_stub_drift="$TMP/claude-logging-stub-drift"
 make_claude_reinstall_stub "$claude_stub_drift" "$log_drift"
 rc=0
-out_drift=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+out_drift=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 log_drift_content="$(cat "$log_drift")"
@@ -204,7 +203,7 @@ assert_not_contains "a plugin with no marketplace source is never reinstalled" "
 echo "Test: check mode names the drifted cache and invokes nothing"
 make_drift_scenario check
 : > "$log_drift"
-out_drift_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+out_drift_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "check mode lists the drifted plugin" "would reinstall p1@himmel" "$out_drift_check"
@@ -225,7 +224,7 @@ exit 0
 EOF
 chmod +x "$claude_stub_drift_fail"
 rc=0
-out_drift_fail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_fail" HERMES_HOME="$TMP/no-hermes" \
+out_drift_fail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_fail" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then assert_pass "a failed reinstall fails the run (rc=$rc)"; else assert_fail "a failed reinstall left rc=0 — out: $out_drift_fail"; fi
@@ -236,7 +235,7 @@ echo "Test: --only plugin-refresh runs just the cache repair and returns its out
 make_drift_scenario only
 : > "$log_drift"
 rc=0
-out_only=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+out_only=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 log_only="$(cat "$log_drift")"
@@ -249,7 +248,7 @@ assert_not_contains "--only plugin-refresh runs no plugin update" "plugin update
 make_drift_scenario onlyfail
 : > "$log_drift_fail"
 rc=0
-out_only_fail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_fail" HERMES_HOME="$TMP/no-hermes" \
+out_only_fail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_fail" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then assert_pass "--only plugin-refresh exits nonzero when the reinstall fails (rc=$rc)"; else assert_fail "--only plugin-refresh rc=0 after a failed reinstall — out: $out_only_fail"; fi
@@ -269,7 +268,7 @@ exit 0
 EOF
 chmod +x "$claude_stub_drift_un"
 rc=0
-out_drift_un=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_un" HERMES_HOME="$TMP/no-hermes" \
+out_drift_un=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_un" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then assert_pass "a failed uninstall fails --only plugin-refresh (rc=$rc)"; else assert_fail "a failed uninstall left rc=0 — out: $out_drift_un"; fi
@@ -288,7 +287,7 @@ log_drift_skills="$TMP/claude-invocations-drift-skills.log"
 claude_stub_drift_skills="$TMP/claude-reinstall-stub-skills"
 make_claude_reinstall_stub "$claude_stub_drift_skills" "$log_drift_skills"
 rc=0
-out_drift_skills=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_skills" HERMES_HOME="$TMP/no-hermes" \
+out_drift_skills=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_skills" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 if [ "$rc" -eq 0 ]; then assert_pass "skills-only drift refresh succeeds (rc=$rc)"; else assert_fail "skills-only drift refresh rc=$rc — out: $out_drift_skills"; fi
@@ -301,7 +300,7 @@ log_drift_stale="$TMP/claude-invocations-drift-stale.log"
 claude_stub_drift_stale="$TMP/claude-logging-stub-stale"
 make_claude_logging_stub "$claude_stub_drift_stale" "$log_drift_stale"
 rc=0
-out_drift_stale=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_stale" HERMES_HOME="$TMP/no-hermes" \
+out_drift_stale=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_stale" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then assert_pass "a reinstall that leaves drift fails --only plugin-refresh (rc=$rc)"; else assert_fail "stale cache after reinstall left rc=0 — out: $out_drift_stale"; fi
@@ -312,7 +311,7 @@ make_drift_scenario disabled
 printf '%s\n' '{ "enabledPlugins": { "p1@himmel": false, "same@himmel": true } }' > "$DRIFT_HOME/.claude/settings.json"
 : > "$log_drift"
 rc=0
-out_disabled=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+out_disabled=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 log_disabled="$(cat "$log_drift")"
@@ -326,7 +325,7 @@ log_lag_file="$TMP/claude-invocations-lag.log"
 claude_stub_lag="$TMP/claude-bump-stub-lag"
 make_claude_bump_stub "$claude_stub_lag" "$log_lag_file" 1.0.1
 rc=0
-out_lag=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_lag" HERMES_HOME="$TMP/no-hermes" \
+out_lag=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_lag" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 log_lag="$(cat "$log_lag_file")"
@@ -337,7 +336,7 @@ make_drift_scenario lagnoop
 printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
 : > "$log_drift"
 rc=0
-out_lagnoop=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+out_lagnoop=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then assert_pass "(12519) an update that leaves the version behind fails the run (rc=$rc)"; else assert_fail "(12519) a no-op update left rc=0 — out: $out_lagnoop"; fi
@@ -348,7 +347,7 @@ printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/
 claude_stub_newer="$TMP/claude-bump-stub-newer"
 make_claude_bump_stub "$claude_stub_newer" "$TMP/claude-invocations-newer.log" 1.0.2
 rc=0
-out_newer=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_newer" HERMES_HOME="$TMP/no-hermes" \
+out_newer=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_newer" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 if [ "$rc" -eq 0 ]; then assert_pass "(12519) an update that lands a version newer than the checkout succeeds (rc=$rc)"; else assert_fail "(12519) a newer-than-checkout update failed the run (rc=$rc) — out: $out_newer"; fi
@@ -377,14 +376,14 @@ log_proj="$TMP/claude-invocations-proj.log"
 claude_stub_proj="$TMP/claude-pwd-stub"
 make_claude_bump_stub "$claude_stub_proj" "$log_proj" 1.0.1
 rc_check=0
-out_proj_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" HERMES_HOME="$TMP/no-hermes" \
+out_proj_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || rc_check=$?
 if [ "$rc_check" -eq 0 ]; then assert_pass "(12519) check mode succeeds (rc=$rc_check)"; else assert_fail "(12519) check mode rc=$rc_check — out: $out_proj_check"; fi
 if [ -z "$(cat "$log_proj")" ]; then assert_pass "(12519) check mode invoked no claude command"; else assert_fail "(12519) check mode invoked claude: $(cat "$log_proj")"; fi
 if cmp -s "$TMP/proj-registry-before.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"; then assert_pass "(12519) check mode leaves the registry untouched"; else assert_fail "(12519) check mode edited the registry"; fi
 rc=0
-out_proj=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" HERMES_HOME="$TMP/no-hermes" \
+out_proj=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 log_proj_content="$(cat "$log_proj")"
@@ -428,7 +427,7 @@ out_wt_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$clau
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 rc=0
-out_wt=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" HERMES_HOME="$TMP/no-hermes" \
+out_wt=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 log_wt_content="$(cat "$log_wt")"
@@ -443,7 +442,7 @@ assert_not_contains "(12969) nothing is left to skip after the prune" "skipped 4
 if [ "$(jq '[.plugins["p1@himmel"][]] | length' "$DRIFT_HOME/.claude/plugins/installed_plugins.json")" = 3 ]; then assert_pass "(12969) the registry keeps the user, primary and submodule entries"; else assert_fail "(12969) registry after the prune: $(cat "$DRIFT_HOME/.claude/plugins/installed_plugins.json")"; fi
 assert_contains "(11767) check mode still names the prune command" "dedupe-plugin-installs.sh --prune-worktrees --apply" "$out_wt_check"
 n_bak_wt="$(find "$DRIFT_HOME/.claude/plugins" -name '*.bak-*' | wc -l | tr -d ' ')"
-out_wt2=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" HERMES_HOME="$TMP/no-hermes" \
+out_wt2=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || true
 assert_not_contains "(12969 n) a second run has nothing to prune" "prune @himmel plugin entries" "$out_wt2"
@@ -465,7 +464,7 @@ for setting in empty absent; do
     fi
     : > "$log_proj"
     rc=0
-    out_unset=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" HERMES_HOME="$TMP/no-hermes" \
+    out_unset=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" \
         CLAUDE_USER_SETTINGS="$settings" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "${args[@]+"${args[@]}"}" 2>&1) || rc=$?
     if [ "$rc" = 0 ] && jq -e --arg live "$wt_live" --arg dead "$wt_dead" '
         .plugins["p1@himmel"] |
@@ -499,7 +498,7 @@ exit 0
 EOF
 chmod +x "$claude_stub_projfail"
 rc=0
-out_projfail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_projfail" HERMES_HOME="$TMP/no-hermes" \
+out_projfail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_projfail" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then assert_pass "(12519) a failed update fails --only plugin-refresh (rc=$rc)"; else assert_fail "(12519) a failed update left rc=0 — out: $out_projfail"; fi
@@ -512,7 +511,7 @@ jq -n --arg c "$p1_cache" --arg dead "$wt_dead" '{version:2,plugins:{"p1@himmel"
     {scope:"user",installPath:$c,version:"1.0.0"},
     {scope:"project",projectPath:$dead,installPath:$c,version:"1.0.0"}],"junk@himmel":"not-a-list"}}' > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
 rc=0
-out_prunefail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+out_prunefail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then assert_pass "(12519) a failed prune fails --only plugin-refresh (rc=$rc)"; else assert_fail "(12519) a failed prune left rc=0 — out: $out_prunefail"; fi
@@ -527,7 +526,7 @@ jq -n --arg c "$DRIFT_HOME/.claude/plugins/cache/himmel/same/1.0.0" --arg dead "
     "other@elsewhere":[]}}' > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
 chmod 600 "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
 rc=0
-out_prunekeep=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+out_prunekeep=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 reg_keep="$DRIFT_HOME/.claude/plugins/installed_plugins.json"
@@ -551,7 +550,7 @@ drift_put() {
 drift_run() {
     : > "$log_drift"
     rc_d=0
-    out_d=$(env "$@" USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+    out_d=$(env "$@" USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
           CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc_d=$?
     log_d="$(cat "$log_drift")"
@@ -681,7 +680,7 @@ log_inst="$TMP/claude-invocations-inst.log"
 : > "$log_inst"
 claude_stub_inst="$TMP/claude-logging-stub-inst"
 make_claude_logging_stub "$claude_stub_inst" "$log_inst"
-out_inst=$(USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
+out_inst=$(USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" \
       CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 log_inst_content="$(cat "$log_inst")"
@@ -691,7 +690,7 @@ else
     assert_fail "check mode: never invoked claude to install — log: $log_inst_content"
 fi
 assert_contains "check mode lists the missing enabled @himmel plugin" "would install:.*sample-plugin@himmel\|      sample-plugin@himmel" "$out_inst"
-out_inst=$(USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
+out_inst=$(USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" \
       CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
 log_inst_content="$(cat "$log_inst")"
@@ -707,7 +706,7 @@ exec "$(command -v mktemp)" "\$@"
 EOF
 chmod +x "$TMP/no-snapshot-bin/mktemp"
 : > "$log_inst"
-out_inst=$(PATH="$TMP/no-snapshot-bin:$PATH" USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
+out_inst=$(PATH="$TMP/no-snapshot-bin:$PATH" USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" \
       CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
 assert_contains "a failed settings snapshot is said" "could not snapshot" "$out_inst"
@@ -716,7 +715,7 @@ assert_not_contains "a failed settings snapshot installs nothing" "plugin instal
 echo "Test: an empty installed_plugins.json is unreadable state, not 'nothing installed'"
 : > "$fake_home_inst/.claude/plugins/installed_plugins.json"
 : > "$log_inst"
-out_inst=$(USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
+out_inst=$(USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" \
       CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
 log_inst_content="$(cat "$log_inst")"
@@ -755,14 +754,14 @@ log_prof="$TMP/claude-invocations-profile.log"
 : > "$log_prof"
 claude_stub_prof="$TMP/claude-logging-stub-profile"
 make_claude_logging_stub "$claude_stub_prof" "$log_prof"
-out_prof=$(USERPROFILE='' HOME="$fake_home_prof" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_prof" HERMES_HOME="$TMP/no-hermes" \
+out_prof=$(USERPROFILE='' HOME="$fake_home_prof" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_prof" \
       CLAUDE_USER_SETTINGS="$fake_home_prof/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "check mode lists the profile-enabled plugin" "      find-docs@himmel" "$out_prof"
 assert_not_contains "check mode installs nothing" "plugin install" "$(cat "$log_prof")"
 : > "$log_prof"
 rc_prof=0
-out_prof=$(USERPROFILE='' HOME="$fake_home_prof" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_prof" HERMES_HOME="$TMP/no-hermes" \
+out_prof=$(USERPROFILE='' HOME="$fake_home_prof" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_prof" \
       CLAUDE_USER_SETTINGS="$fake_home_prof/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_prof=$?
 if [ "$rc_prof" -eq 0 ]; then
@@ -782,7 +781,7 @@ printf '%s\n' '{not json' > "$CHECKOUT_DIR/scripts/lanes/plugin-profiles.json"
 printf '%s\n' '{"enabledPlugins":{"in-no-profile@himmel":true}}' > "$fake_home_prof/.claude/settings.json"
 : > "$log_prof"
 rc_prof=0
-out_prof=$(USERPROFILE='' HOME="$fake_home_prof" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_prof" HERMES_HOME="$TMP/no-hermes" \
+out_prof=$(USERPROFILE='' HOME="$fake_home_prof" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_prof" \
       CLAUDE_USER_SETTINGS="$fake_home_prof/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_prof=$?
 if [ "$rc_prof" -eq 0 ]; then
@@ -821,7 +820,7 @@ enable_home() {
     printf '%s\n' '{"version":2,"plugins":{}}' > "$EN_HOME/.claude/plugins/installed_plugins.json"
 }
 enable_run() {
-    USERPROFILE='' HOME="$EN_HOME" HIMMELCTL_CACHE_DIR="$TMP/unrecorded-cache" HIMMEL_UPDATE_CLAUDE_BIN="$1" HERMES_HOME="$TMP/no-hermes" \
+    USERPROFILE='' HOME="$EN_HOME" HIMMELCTL_CACHE_DIR="$TMP/unrecorded-cache" HIMMEL_UPDATE_CLAUDE_BIN="$1" \
         CLAUDE_USER_SETTINGS="$EN_HOME/.claude/settings.json" \
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1 || true
 }

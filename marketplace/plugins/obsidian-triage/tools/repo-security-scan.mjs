@@ -26,7 +26,7 @@ const REPO_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
  */
 export function defaultScanFn(tmpFile) {
   const args = [process.env.FOLLOW_SCREENER || SCREENER, "--scan-only", tmpFile];
-  const opts = { encoding: "utf-8", timeout: 20000, windowsHide: true };
+  const opts = { encoding: "utf-8", timeout: 20000 };
   let res = spawnSync("python", args, opts);
   if (res.error && res.error.code === "ENOENT") res = spawnSync("python3", args, opts);
   if (res.error) throw new Error(`repo-security-scan: spawn failed: ${res.error.message}`);
@@ -221,7 +221,7 @@ export function makeGhFn({ fixture = process.env.REPO_SCAN_GH_FIXTURE } = {}) {
     };
   }
   return (args) => {
-    const res = spawnSync("gh", args, { encoding: "utf-8", windowsHide: true, timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
+    const res = spawnSync("gh", args, { encoding: "utf-8", timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
     if (res.error) throw res.error;
     if (res.status !== 0) throw new Error(`gh exited ${res.status}: ${String(res.stderr || "").slice(0, 200)}`);
     return JSON.parse(res.stdout);

@@ -23,7 +23,7 @@ WIRE_HOOK_CMD_JQ='
 WIRE_HOOK_SET_JSON='[
   {"name":"auto-approve-safe-bash","matcher":"Bash","script":"scripts/hooks/auto-approve-safe-bash.sh","aliases":[]},
   {"name":"block-edit-on-main","matcher":"Edit|Write|MultiEdit|NotebookEdit","script":"scripts/hooks/block-edit-on-main.sh","aliases":[]},
-  {"name":"block-read-secrets","matcher":"Bash|PowerShell|Read|Grep","script":"scripts/hooks/block-read-secrets.sh","aliases":[]},
+  {"name":"block-read-secrets","matcher":"Bash|Read|Grep","script":"scripts/hooks/block-read-secrets.sh","aliases":[]},
   {"name":"block-unresolved-cr-merge","matcher":"Bash","script":"scripts/hooks/block-unresolved-cr-merge.sh","aliases":[]}
 ]'
 WIRE_MERGE_GATE_NAME=block-unresolved-cr-merge

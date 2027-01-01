@@ -59,7 +59,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `realpath -m` (coreutils) | Default on most distros. |
 | `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
 | `shfmt` | `sudo apt-get install -y shfmt` (macOS `brew install shfmt`, Arch `sudo pacman -S shfmt`). Needed: `setup.sh` stops without it, and the Bash guards that parse commands with it deny what they cannot read without it, among them a command that names a stash, ref-plumbing or graphify verb. CI pins 3.15.0. |
-| `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one, and commands are read without a time limit. |
+| `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one. Himmel's own stand-in takes over where it can, and other checks and jobs run without a time limit or are skipped. |
 | `ffmpeg`, `rg`, `fd` | `sudo apt-get install -y ffmpeg ripgrep fd-find` (Arch `sudo pacman -S ffmpeg ripgrep fd`). `setup.sh` goes on without them and prints this command; the doctor warns (`C155`). Notes from videos need `ffmpeg`. On Ubuntu `fd` is called `fdfind`; either name is enough. |
 | `gh` | `sudo apt-get install -y gh` on Ubuntu >= 24.04 / Debian >= 13 — `gh` is a real apt package there. `himmelctl deps ensure` / `setup.sh`'s `[0/9]` preflight asks whichever package manager is present (apt-get/dnf/brew) whether it has a candidate for `gh`, and installs it automatically when the answer is yes — not just on apt. When the selected manager has no candidate, the manual routes are the fallback: GitHub's official apt repo (https://cli.github.com/packages) or the release tarball (https://github.com/cli/cli/releases). |
 | `uv` (or `pipx` for pre-commit only) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (recommended). PEP 668 blocks system pip. `pipx` can install pre-commit too. |
@@ -79,7 +79,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend). |
 | `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
 | `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit too. |
-| `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Needed: `setup.sh` stops without it. Without `gtimeout`, commands are read without a time limit, and jobs that need one run unbounded or are skipped. Homebrew installs it as `gtimeout`; no PATH change is needed. |
+| `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Needed: `setup.sh` stops without it. Without `gtimeout`, Himmel's own stand-in takes over where it can, and other checks and jobs run unbounded or are skipped. Homebrew installs it as `gtimeout`; no PATH change is needed. |
 | `bun` | Run `brew install bun`. The install needs it for qmd search (`--with-qmd`); without bun that search is skipped and the install says so. |
 | PyYAML | `brief-lint` refuses every brief with `bypass=no-pyyaml` when the first `python3` on `PATH` cannot `import yaml`; macOS's own python and Homebrew's ship without it, and Homebrew's refuses a plain `pip install` (externally managed). Run `python3 -m pip install --user --break-system-packages pyyaml`, or install it into a venv whose `bin` leads your `PATH`. |
 | Stale claude marker guard | Add `[ -f "<himmel>/scripts/lib/clear-stale-claude-marker.sh" ] && . "<himmel>/scripts/lib/clear-stale-claude-marker.sh"` to `~/.zshrc` (and to `~/.bashrc` if you use bash; bash does not read `~/.zshrc`), replacing `<himmel>` with your himmel checkout path (keep the quotes; the path may contain spaces). `open -a` hands the caller's whole environment to an app it starts, so an app first opened from a claude Bash tool (iTerm, Raycast, Obsidian) keeps `CLAUDE_CODE_CHILD_SESSION=1` for life and every claude started from it saves no transcript ("Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"). The guard drops the marker when the claude that set it is not an ancestor of the shell. To clean an app that already carries it, quit it and reopen it from the Dock. |
@@ -135,17 +135,12 @@ Over SSH, `himmel-doctor` also shows a keyring warning. The Keychain is locked, 
 
 #### Fleet CLIs — auxiliary post-install items
 
-Installing the CLI fleet on a new station (`claude`, `codex`, `hermes`,
+Installing the CLI fleet on a new station (`claude`, `codex`,
 `copilot`, `grok`) leaves a set of one-time auxiliary steps that the plain
 installers do NOT cover:
 
 | Item | Step | Notes |
 |---|---|---|
-| hermes home | `export HERMES_HOME=$HOME/.hermes` for `scripts/hermes/invoke.sh` calls | Newer hermes installs use `~/.hermes`; the chokepoint's resolver does not probe it yet (a known limitation). |
-| hermes profile | `bash scripts/hermes/install-himmel-profile.sh` (with `HERMES_HOME` set), then `hermes profile use himmel_agent` | Installs the senior-reviewer profile + parity_guard hook. |
-| hermes hooks | Approve the parity_guard hook once in a live hermes session | Hook approval is interactive; one-shots inherit it afterward. |
-| hermes channels | Keep chat channels (telegram etc.) `enabled: false` on stations | ONE poller per bot token, fleet-wide — the host's always-on bridge owns the channel. A station gateway that polls the same token 409-conflicts it. |
-| provider auth | Merge/verify the providers your lanes need in `~/.hermes/auth.json` (e.g. the `openai-codex` provider for gpt-6.1-sol one-shots) | A fresh login may create fewer providers than your primary machine has. |
 | codex | `codex login` (ChatGPT OAuth), then `codex login status` | |
 | copilot | First run is interactive: login + approve the repo as a trusted folder | Config files alone (`config.json`/`settings.json`) are not sufficient. |
 | grok | `grok login` (browser OAuth) per machine | A non-authed station hangs at "Waiting for authorization…" on one-shots. |
@@ -239,8 +234,7 @@ on PATH within the same pass. Install those four from step 0 and step 2 above
 and `himmelctl status` goes green on them.
 
 **Expect reds you did not cause.** A lean adopter's first `himmelctl status`
-lists rows for opt-in capabilities that were never selected, such as
-`hermes-checkout`. Reds for
+lists rows for opt-in capabilities that were never selected. Reds for
 `rtk` and `telegram-bridge` simply mean those
 optional pieces are not set up; none of them blocks the core loop. A clean
 starter install's optional Jira (`jira-env-keys`) and Bitbucket
@@ -541,9 +535,7 @@ and prints the same fix. It only reads the unit and never runs `sudo`.
 
 **Jira CLI.** No env-assignment prefix on the invocation other than a bare
 literal `JIRA_PROJECT_KEY=<KEY>` and the innocuous
-`LANG`/`LANGUAGE`/`LC_*`/`TZ` locale prefixes:
-`block-jira-compound-write.sh` refuses any other prefix *shape*, not Jira writes
-themselves. The sanctioned invocation is the plain `node
+`LANG`/`LANGUAGE`/`LC_*`/`TZ` locale prefixes. The sanctioned invocation is the plain `node
 <repo-root>/scripts/jira/dist/index.js <op>`, which picks the key up from the
 primary checkout's `.env` (see
 [Required `.env` values](#required-env-values-per-variable-walkthrough)
@@ -729,7 +721,7 @@ pin, checked (advisory, never a hard fail) by `/himmel-doctor`.
 | macOS | `launchctl setenv OLLAMA_NO_CLOUD 1` (current login session) — also add `export OLLAMA_NO_CLOUD=1` to your shell profile so it survives reboots |
 | Linux | Add `export OLLAMA_NO_CLOUD=1` to your shell profile, or if `ollama` runs as a systemd user service, a drop-in: `systemctl --user edit ollama.service` → `Environment=OLLAMA_NO_CLOUD=1` |
 
-For the full inventory (optional Bitbucket, Confluence, VM, and hermes keys,
+For the full inventory (optional Bitbucket, Confluence and VM keys,
 the automated review / `pr-check` critic profile (`CR_PROFILE`), handover/AFK (unattended) mode tuning,
 Telegram bridge flags, and the SESSION-ONLY guardrail-bypass list), read the
 annotated [`.env.example`](../../.env.example); it is the single source of
@@ -905,13 +897,12 @@ adopter should know about the answers:
 - **Vault.** `default-template` scaffolds a luna vault from the template and refuses a
   destination that already exists unless it carries the luna stamp; `existing` wires a
   stamped luna vault.
-- **Lanes.** Codex and hermes are offered only as cross-model automated review lanes for
-  `/pr-check`, never as implementation lanes. `ollama-local` and `copilot-cli` are not
+- **Lanes.** Codex is offered only as a cross-model automated review lane for
+  `/pr-check`, never as an implementation lane. `ollama-local` and `copilot-cli` are not
   offered; they stay `dormant` rows in `scripts/lanes/lanes.json`, reachable only through
-  that registry's `optInEnv`. Selecting neither codex nor hermes means `/pr-check` cannot
+  that registry's `optInEnv`. Not selecting codex means `/pr-check` cannot
   satisfy `CR_REQUIRE_CROSS_MODEL`; the wizard says so at the question. The `--lanes` flag
-  accepts only `none`; choose codex or hermes at the prompt or with `--with-codex` /
-  `--with-hermes`.
+  accepts only `none`; choose codex at the prompt or with `--with-codex`.
 - **Always-on** prints the unattended-run setup note with doc links instead of a one-line
   pointer; himmelctl neither runs nor publishes an OS hardening checklist (below).
 - **PHI declaration** (vault is not `none`) records only your yes/no answer at
@@ -931,7 +922,7 @@ only on a computer that already has it) runs non-interactively too, from a shipp
 `--contribute` layers the
 contributor-dev `setup.sh` primitive on top of the install (never a
 question); `--lanes <csv|none>`,
-`--with-codex` and `--with-hermes` answer the lane question up front (all three
+`--with-codex` answers the lane question up front (both
 are refused alongside `--from-profile`; a saved profile already carries its
 lane selection and stays the sole authority on a replay). To offboard later:
 `node ~/himmel/scripts/himmelctl/bin.js uninstall` (run from your own project), a thin wrapper over
@@ -964,13 +955,10 @@ mean the installer asserting something it cannot stand behind:
   (`scripts/lanes/probe.mjs` + `resolve.mjs`, base `lanes.json` overlaid with
   `lanes.local.json`), so the two never disagree. A lane already present is reported
   and skipped (a re-run is idempotent); an absent lane is listed under `still manual`
-  with its install command, which points at `scripts/codex/install-himmel-codex.sh` or
-  the POSIX branch of `docs/hermes-runbook.md`. A lane you turned off locally reports
+  with its install command, which points at `scripts/codex/install-himmel-codex.sh`. A lane you turned off locally reports
   `DISABLED` with the `config set` command that re-enables it, and an overlay that
   forces on a lane whose binary is absent reports `MISCONFIGURED`. The probes establish that a
-  binary exists, not that a lane is configured: hermes has no richer readiness probe,
-  so a present hermes stays under `still manual` as a verify item, and only codex can
-  report `ready`. An applied adopter install writes `profileAllowlist` and
+  binary exists, not that a lane is configured. An applied adopter install writes `profileAllowlist` and
   `profileAllowlistScope` to `lanes.local.json`; it does **not** call
   `himmelctl config set lanes.<id> on`, because that would write `probe.kind=always`
   and make an absent lane report as available.
@@ -1021,7 +1009,7 @@ Passing `--contribute` layers `scripts/setup.sh` on top of it afterward
 of `adopt.sh`, and never asked as a question. On a computer that already has
 himmel for every project it also installs the plugins and wires the statusline,
 `env.HIMMEL_REPO` and the **UNIVERSAL hooks** into `~/.claude/settings.json`
-(user scope; see §4b); on a new computer it leaves your user settings alone.
+(user scope; see §4b); on a new computer it sets only the session history period in your user settings.
 
 > **Build artifacts are gitignored: build them after cloning.**
 > `scripts/jira/dist/index.js` and `scripts/bitbucket/dist/index.js` are TypeScript
@@ -1090,8 +1078,8 @@ healthy. When `bridge.enabled` is not `true` in `~/.himmel/config.json`,
 `bridge-persistence` and `bridge-health` report a clean absence (`n/a`), not a
 failure: opting out is not a fault.
 
-**Three items scoped by your recorded selections, not a config flag.**
-`telegram-bridge`, `hermes-lanes` and `codex-cli` carry no `~/.himmel/config.json` flag of
+**Two items scoped by your recorded selections, not a config flag.**
+`telegram-bridge` and `codex-cli` carry no `~/.himmel/config.json` flag of
 their own, so their only record of whether you opted in is the cached wizard answers in
 `install-profile.json` (see below). A missing credential or install for a feature you never
 selected reports `n/a`, not red; a selected-but-absent one still reports red. A machine
@@ -1196,9 +1184,9 @@ the invoking user, so `brew install` never prompts. `HIMMELCTL_SUDO_PASSWORD` ha
 on brew; a brew failure from a custom prefix or bad permissions needs manual remediation.
 
 The three generic guardrails (`auto-approve-safe-bash`, `block-edit-on-main`,
-`block-read-secrets`) are wired per project. himmel carries them in its own
-project settings; adopting another project at project scope wires them there
-(`himmelctl projects` lists the given projects). A bare
+`block-read-secrets`) are wired per project: adopting a project at project scope
+wires them there (`himmelctl projects` lists the given projects). himmel's own
+project settings carry the first and the last, not `block-edit-on-main`. A bare
 `bash scripts/setup-hooks.sh` installs the git hooks.
 
 After setup, fill in your `.env` values; see the per-variable walkthrough in
@@ -1310,8 +1298,7 @@ himmel clone:
   user-scope wiring, a session launched outside the repo has no auto-approve (so
   the allow-listed Jira CLI gets denied) and no auto-ship-step injector (so `HIMMEL_INITIATIVE`
   never fires).
-- **HIMMEL-DEV-ONLY (project scope):** `check-cr-marker-on-pr-create`,
-  `block-backend-tier`, `auto-arm-on-cap`, `check-update-available`, …; they only
+- **HIMMEL-DEV-ONLY (project scope):** `check-update-available` and others; they only
   make sense while working inside the himmel repo, so they stay in the repo's
   committed `.claude/settings.json` and are **not** user-wired.
 
@@ -1321,7 +1308,7 @@ A fresh contributor who clones himmel still gets the safety hooks from the commi
 project `.claude/settings.json` even before running setup.
 
 **Duplication is harmless but not free.** Inside the himmel repo the UNIVERSAL
-hooks are wired at both scopes and fire twice; the verdict is the same (two
+hooks except `block-edit-on-main` are wired at both scopes and fire twice; the verdict is the same (two
 auto-approve passes = the same allow; two block passes = the same block), so
 setup stays silent about it in-repo, but each call pays two bash startups and
 `himmel-doctor` check C81 WARNs. To keep one layer, follow
@@ -1551,7 +1538,7 @@ keychain). Never use `agent-native-dispatch` on salus/PHI work.
 `scripts/machine-setup/plugin-profile.sh` is the **only**
 sanctioned writer for an on-demand flip. It writes solely through
 `claude plugin enable|disable <spec> --scope user`, never a hand-edited
-settings.json (hook-blocked: `block-edit-live-settings`). The `/profile` slash
+settings.json. The `/profile` slash
 command wraps it.
 
 ```bash
@@ -1954,16 +1941,14 @@ Why: a repo moved or renamed on disk keeps a hard-coded absolute `core.hooksPath
 `.git/config`, and git then silently skips every pre-commit and pre-push hook. This gate
 catches that.
 
-The same script (`scripts/hooks/check-hookspath.sh`) is wired in
-three other places:
+The same script (`scripts/hooks/check-hookspath.sh`) is used in
+two other places:
 
-1. `.pre-commit-config.yaml` pre-commit stage: every commit fails if
-   misconfigured.
-2. `himmel-doctor` check C65 runs it and reports a misconfigured
+1. `himmel-doctor` check C65 runs it and reports a misconfigured
    `core.hooksPath`. Nothing wires it as a SessionStart hook: neither the
    shared `docs/setup/settings-template.json` nor the installer adds one, so
    add it by hand (below) if you want a warning at session start.
-3. The smoke test at `scripts/hooks/test-check-hookspath.sh` covers the unset, set-inside-repo
+2. The smoke test at `scripts/hooks/test-check-hookspath.sh` covers the unset, set-inside-repo
    (absolute and relative), set-but-missing, set-outside-repo, bypass-via-env,
    outside-any-git-repo and linked-worktree cases.
 

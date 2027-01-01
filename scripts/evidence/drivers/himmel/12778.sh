@@ -39,6 +39,7 @@ g merge -q --no-ff --no-edit main >/dev/null 2>&1 || fail "merge-forward"
 tip="$(g rev-parse --verify HEAD)" || fail "tip"
 
 cp -R "$src/scripts/cr" "$src/scripts/lib" "$src/scripts/lint" "$r/scripts/" || fail "copy of the scripts under test"
+mkdir -p "$r/scripts/handover" || fail "copy of the shared folder"; find "$src/scripts/handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$r/scripts/handover/" \;
 g init -q --bare .git/test-origin.git || fail "fixture remote"
 g remote add origin .git/test-origin.git || fail "fixture remote"
 g push -q -u origin feat/x 2>/dev/null || fail "tip push"

@@ -8,7 +8,7 @@ set -u -o pipefail
 HOOK="$(cd "$(dirname "$0")" && pwd)/auto-arm-on-cap.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-unset ANTHROPIC_BASE_URL HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID
+unset ANTHROPIC_BASE_URL CODEX_ADAPTER CODEX_THREAD_ID
 unset AUTO_ARM_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_CACHE AUTO_ARM_STATE_DIR
 unset AUTO_ARM_CHECK_INTERVAL AUTO_ARM_MAX_CACHE_AGE
 unset AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS AUTO_ARM_BIN
@@ -115,7 +115,6 @@ assert_file "disabled hook touches no throttle marker" absent "$S/auto-arm-last-
 echo "Test 1b: non-Claude lanes pass through before cache/throttle/arm work"
 for spec in \
     "z.ai env:ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic" \
-    "hermes env:HERMES_ENGINE=codex" \
     "codex adapter:CODEX_ADAPTER=1"
 do
     desc=$(printf '%s' "$spec" | cut -d: -f1)

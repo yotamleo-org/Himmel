@@ -1666,7 +1666,7 @@ set_show MainPID qmd-daemon.service 0
 upgrade QMD_MOCK_MAIN="$dflt_pid"
 [ "$rc" -eq 0 ] || fail "(z26) a rerun after a failed handover: expected rc 0, got $rc ($out)"
 case "$calls" in *'restart qmd-daemon.service'*) ;; *) fail "(z26) a rerun after a failed handover did not move the server ($calls)" ;; esac
-set_proc "$gm_pid" 1048576 "/y/bun.exe /x/dist/cli/qmd.js --index gmail mcp --http --port 8183"
+set_proc "$gm_pid" 1048576 "/y/bun /x/dist/cli/qmd.js --index gmail mcp --http --port 8183"
 upgrade QMD_MOCK_MAIN="$gm_pid"
 case "$calls" in *'restart qmd-daemon-gmail.service'*) ;; *) fail "(z26) a named server with no pid file in this cache directory was not moved ($calls)" ;; esac
 for host in 127.0.0.2 '[::1]'; do

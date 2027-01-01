@@ -50,9 +50,15 @@ test('codex-exec lane keys off the codex CLI on PATH', () => {
   assert.ok(resolveLanes(REG, ctx({ paths: ['codex'] })).some((l) => l.id === 'codex-exec'));
   assert.ok(!resolveLanes(REG, ctx()).some((l) => l.id === 'codex-exec'));
 });
-test('hermes-critics lane keys off the resolved install', () => {
-  assert.ok(resolveLanes(REG, ctx({ installed: { hermes: true } })).some((l) => l.id === 'hermes-critics'));
-  assert.ok(!resolveLanes(REG, ctx()).some((l) => l.id === 'hermes-critics'));
+test('an old overlay naming the removed Hermes lanes is dropped without a word', () => {
+  const old = {
+    lanes: [{ id: 'hermes-oneshot', probe: { kind: 'always' } }, { id: 'hermes-critics', profileDefaultModel: 'x' }],
+    defaultImplLane: 'hermes-oneshot',
+  };
+  const merged = mergeLocalOverlay(REG, old);
+  assert.deepEqual(merged.lanes.map((l) => l.id), REG.lanes.map((l) => l.id));
+  assert.equal(merged.defaultImplLane, REG.defaultImplLane);
+  assert.deepEqual(unknownOverlayKeys(REG, old), []);
 });
 test('free-bank CLI lanes (copilot/agy/ollama) resolve via PATH', () => {
   const onPath = resolveLanes(REG, ctx({ paths: ['copilot', 'agy', 'ollama'] })).map((l) => l.id);
@@ -228,53 +234,16 @@ test('buildCtx reads every config key of the shared key list from himmel.conf, n
   assert.equal(env.SNYK_ORG_ID, 'org-1');
   assert.equal(env.FIRECRAWL_BASE_URL, undefined, 'an env-only key in himmel.conf is not read');
 });
-test('buildCtx installed.hermes accepts only a real interpreter, matching resolve-hermes-py.sh', () => {
+test('buildCtx never runs a Hermes launcher or reports a Hermes install', () => {
   const repo = makeTmpDir('lanes-repo-');
-  const home = makeTmpDir('lanes-hermes-');
-  const dir = join(home, 'a-directory');
-  mkdirSync(dir);
-  assert.equal(buildCtx(repo, { HOME: home, HERMES_PY: dir, HERMES_HOME: home }).installed.hermes, false,
-    'a directory is not an interpreter');
-
-  const plain = join(home, 'not-executable');
-  writeFileSync(plain, 'x');
-  chmodSync(plain, 0o644);
-  assert.equal(buildCtx(repo, { HOME: home, HERMES_PY: plain, HERMES_HOME: home }).installed.hermes, false,
-    'a non-executable file is not an interpreter');
-
-  const real = join(home, 'python');
-  writeFileSync(real, '#!/bin/sh');
-  chmodSync(real, 0o755);
-  assert.equal(buildCtx(repo, { HOME: home, HERMES_PY: real, HERMES_HOME: home }).installed.hermes, true,
-    'an executable regular file is an interpreter');
-
-  assert.equal(buildCtx(repo, { HOME: home, HERMES_HOME: home }).installed.hermes, false,
-    'no HERMES_PY and no venv under HERMES_HOME means the lane is unavailable');
-
-  const bin = makeTmpDir('lanes-shim-');
-  for (const nm of ['hermes', 'hermes-agent']) {
-    writeFileSync(join(bin, nm), 'shim');
-    chmodSync(join(bin, nm), 0o755);
-  }
-  const shimEnv = { HOME: home, PATH: bin, HERMES_HOME: makeTmpDir('lanes-empty-') };
-  const shimCtx = buildCtx(repo, shimEnv);
-  assert.equal(shimCtx.pathHas('hermes'), true, 'fixture must really put a shim on PATH');
-  assert.equal(shimCtx.installed.hermes, false, 'a PATH shim is not an interpreter');
-});
-test('buildCtx installed.hermes accepts a PM-managed install (.hermes/bin/hermes launcher, no venv)', () => {
-  const repo = makeTmpDir('lanes-repo-');
-  const home = makeTmpDir('lanes-hermes-pm-');
+  const home = makeTmpDir('lanes-old-hermes-');
   const bin = join(home, 'hermes-agent', '.hermes', 'bin');
   mkdirSync(bin, { recursive: true });
-  assert.equal(buildCtx(repo, { HOME: home, HERMES_HOME: home }).installed.hermes, false, 'no launcher yet');
-  const launcher = join(bin, 'hermes');
-  writeFileSync(launcher, `#!/bin/sh\necho '${JSON.stringify([process.execPath, 'run'])}'\n`);
-  chmodSync(launcher, 0o755);
-  assert.equal(buildCtx(repo, { HOME: home, HERMES_HOME: home }).installed.hermes, true,
-    'resolve-hermes-py.sh resolves through the launcher, so the lane is available');
-  writeFileSync(launcher, `#!/bin/sh\necho '${JSON.stringify([join(home, 'gone', 'python3'), 'run'])}'\n`);
-  assert.equal(buildCtx(repo, { HOME: home, HERMES_HOME: home }).installed.hermes, false,
-    'a launcher whose runtime interpreter is gone, with no venv, is not installed (resolver would exit 1)');
+  const ran = join(home, 'ran');
+  writeFileSync(join(bin, 'hermes'), `#!/bin/sh\ntouch '${ran}'\n`);
+  chmodSync(join(bin, 'hermes'), 0o755);
+  assert.deepEqual(buildCtx(repo, { HOME: home, HERMES_HOME: home, HERMES_PY: process.execPath }).installed, {});
+  assert.throws(() => readFileSync(ran), { code: 'ENOENT' });
 });
 test('every "installed" probe names a tool buildCtx actually populates (lockstep guard)', () => {
   const ctxDir = makeTmpDir('lanes-ctx-');
@@ -470,7 +439,7 @@ test('/lanes text flags a dormant lane with its reason and opt-in env', () => {
 
 test('every real registry dormant impl lane shows DORMANT in /lanes text', () => {
   const dormantLanes = REG.lanes.filter((l) => l.class === 'impl' && l.dormant);
-  assert.deepEqual(dormantLanes.map((l) => l.id).sort(), ['codex-exec', 'hermes-oneshot', 'openrouter-claude']);
+  assert.deepEqual(dormantLanes.map((l) => l.id).sort(), ['codex-exec', 'openrouter-claude']);
   const forcedEnv = { LANES_REGISTRY: join(TEST_DIR, '..', 'lanes.json') };
   const resolvedPathDirs = new Set();
   const skippedPathProbes = [];
@@ -489,10 +458,6 @@ test('every real registry dormant impl lane shows DORMANT in /lanes text', () =>
     switch (l.probe.kind) {
       case 'env':
         if (l.probe.name) forcedEnv[l.probe.name] = 'test-forced';
-        break;
-      case 'installed':
-        if (l.probe.tool === 'hermes') forcedEnv.HERMES_PY = process.execPath;
-        else throw new Error(`unhandled installed-probe tool '${l.probe.tool}' - extend this fixture`);
         break;
       case 'path': {
         if (l.probe.cli && !resolvedPathDirs.has(l.probe.cli)) {
@@ -581,7 +546,7 @@ test('every structured context in the registry is valid and carries no legacy de
       `${l.id} context.overflow must be explicit`);
   }
   assert.deepEqual(REG.lanes.find((l) => l.id === 'haiku').context, { windowTokens: 1000000, overflow: 'hard-limit' });
-  for (const id of ['codex', 'codex-exec', 'hermes-oneshot']) {
+  for (const id of ['codex', 'codex-exec']) {
     assert.deepEqual(REG.lanes.find((l) => l.id === id).context, { windowTokens: 900000, overflow: 'compact-continue' });
   }
 });

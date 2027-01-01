@@ -1130,18 +1130,6 @@ function probeBashDep(ctx) {
   return { actual: 'present', detail: bash };
 }
 
-function probeCmdHasHermes(item, ctx) {
-  const resolverPath = path.resolve(ctx.repoRoot, item.probe.resolver);
-  const env = Object.assign({}, ctx.env || process.env, { HIMMEL_PROBE_RESOLVER: resolverPath });
-  const r = spawnBashProbe(['-c', '. "$HIMMEL_PROBE_RESOLVER" || exit 3; resolve_hermes_py >/dev/null'], { env });
-  if (r.timedOut) return { actual: 'degraded', detail: `cmd:has_hermes probe timed out after ${probeTimeoutSecs(r)}s` };
-  if (r.error) return { actual: 'degraded', detail: `spawn error: ${r.error.message}` };
-  if (r.status === 0) return { actual: 'present', detail: 'hermes runtime python resolved (resolve_hermes_py rc=0)' };
-  if (r.status === 1) return { actual: 'absent', detail: 'resolve_hermes_py rc=1 — hermes not installed' };
-  if (r.status === 3) return { actual: 'degraded', detail: `cannot source resolver ${resolverPath} — cmd:has_hermes probe wiring broken` };
-  return { actual: 'degraded', detail: `resolve_hermes_py: unexpected rc=${r.status} (not the documented 0/1 — probe wiring likely broken, e.g. the resolver sourced but never defined resolve_hermes_py)` };
-}
-
 function probeCmdIsHimmelDev(item, ctx) {
   const resolverPath = path.resolve(ctx.repoRoot, item.probe.resolver);
   const env = Object.assign({}, ctx.env || process.env, { HIMMEL_PROBE_RESOLVER: resolverPath });
@@ -1193,122 +1181,6 @@ function probeCmdCodexProvisioned(item, ctx) {
     };
   }
   return { actual: 'present', detail: `${command} resolved; himmel plugin cache: ${himmelCacheDir} (${himmelEntries.length} plugin(s))` };
-}
-
-function gitConfigOriginUrl(gitDir) {
-  let raw;
-  try {
-    raw = fs.readFileSync(path.join(gitDir, 'config'), 'utf8');
-  } catch (_e) {
-    return null;
-  }
-  let inOrigin = false;
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (/^\[remote "origin"\]$/i.test(trimmed)) { inOrigin = true; continue; }
-    if (/^\[/.test(trimmed)) { inOrigin = false; continue; }
-    if (inOrigin) {
-      const m = trimmed.match(/^url\s*=\s*(.+)$/i);
-      if (m) return m[1].trim();
-    }
-  }
-  return null;
-}
-
-// https (https://github.com/owner/repo[.git]) forms and requires an EXACT
-function parseGitHubOwnerRepo(url) {
-  if (typeof url !== 'string') return null;
-  const trimmed = url.trim();
-  let m = trimmed.match(/^ssh:\/\/(?:[^@/\s]+@)?github\.com(?::\d+)?\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
-  if (m) return `${m[1]}/${m[2]}`;
-  m = trimmed.match(/^https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
-  if (m) return `${m[1]}/${m[2]}`;
-  m = trimmed.match(/^(?:[^@/\s]+@)?github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
-  if (m) return `${m[1]}/${m[2]}`;
-  return null;
-}
-
-function isDirSync(p) {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch (_e) {
-    return false;
-  }
-}
-
-function readWorktreeCommonOriginUrl(gitDir) {
-  let raw;
-  try {
-    raw = fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8');
-  } catch (_e) {
-    return null;
-  }
-  const commonDirRaw = raw.trim();
-  if (!commonDirRaw) return null;
-  const commonDir = path.isAbsolute(commonDirRaw) ? commonDirRaw : path.resolve(gitDir, commonDirRaw);
-  if (!isDirSync(commonDir)) return null;
-  return gitConfigOriginUrl(commonDir);
-}
-
-function hasDotGitEntry(dir) {
-  try {
-    fs.statSync(path.join(dir, '.git'));
-    return true;
-  } catch (_e) {
-    return false;
-  }
-}
-
-function resolveGitConfigDir(dotGitPath) {
-  let st;
-  try {
-    st = fs.statSync(dotGitPath);
-  } catch (_e) {
-    return null;
-  }
-  if (st.isDirectory()) return { dir: dotGitPath };
-  if (st.isFile()) {
-    let content;
-    try {
-      content = fs.readFileSync(dotGitPath, 'utf8');
-    } catch (_e) {
-      return { error: `cannot read gitlink file ${dotGitPath}` };
-    }
-    const m = content.match(/^gitdir:\s*(.+?)\s*$/m);
-    if (!m) return { error: `${dotGitPath} does not contain a gitdir: pointer` };
-    let target = m[1].trim();
-    if (!path.isAbsolute(target)) target = path.resolve(path.dirname(dotGitPath), target);
-    if (!isDirSync(target)) return { error: `gitdir: pointer target does not exist: ${target}` };
-    return { dir: target };
-  }
-  return { error: `${dotGitPath} is neither a directory nor a file` };
-}
-
-function probeCmdHermesCheckout(item, ctx) {
-  const env = ctx.env || process.env;
-  const home = env.HOME || os.homedir();
-  const root = env.HERMES_HOME || (env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'hermes') : path.join(home, '.hermes'));
-  let src = path.join(root, 'hermes-agent');
-  if (!hasDotGitEntry(src) && hasDotGitEntry(root)) {
-    src = root;
-  }
-  const dotGitPath = path.join(src, '.git');
-  const resolved = resolveGitConfigDir(dotGitPath);
-  if (!resolved) {
-    return { actual: 'absent', detail: `hermes not installed as a git checkout (${src}) — see docs/hermes-runbook.md` };
-  }
-  if (resolved.error) {
-    return { actual: 'degraded', detail: `${dotGitPath} exists but ${resolved.error} — cannot verify the checkout's origin` };
-  }
-  const originUrl = gitConfigOriginUrl(resolved.dir) || readWorktreeCommonOriginUrl(resolved.dir);
-  const parsed = parseGitHubOwnerRepo(originUrl);
-  if (!parsed || parsed.toLowerCase() !== 'nousresearch/hermes-agent') {
-    return {
-      actual: 'degraded',
-      detail: `${src} exists but is not a NousResearch/hermes-agent checkout (origin: ${originUrl || 'unreadable'}) — update_hermes() will silently skip it`,
-    };
-  }
-  return { actual: 'present', detail: `${src} (origin: ${originUrl})` };
 }
 
 function probeCmdCadenceArmed(item, ctx) {
@@ -2493,12 +2365,10 @@ const PROBES = {
   'mcp-registered': probeMcpRegistered,
   'handover-dir': probeHandoverDir,
   dep: probeDep,
-  'cmd:has_hermes': probeCmdHasHermes,
   'cmd:is_himmel_dev': probeCmdIsHimmelDev,
   'telegram-access': probeTelegramAccess,
   'cmd:codex_provisioned': probeCmdCodexProvisioned,
   'cmd:cadence_armed': probeCmdCadenceArmed,
-  'cmd:hermes_checkout': probeCmdHermesCheckout,
   'cmd:telegram_getme': probeTelegramGetMe,
   'cmd:whisper_ready': probeWhisperReady,
   'cmd:statechart_ready': probeStatechartReady,

@@ -45,7 +45,7 @@ async function deliver(r: string, m: ReturnType<typeof msg>, routes = ROUTES()) 
       return true;
     },
   };
-  await routeInbound(m, chatRoutes, (x) => handleInbound(r, x, async (s) => { ran.push(s); }, { authorize: gate.authorize, enabledOps: new Set(["arm-resume"]), fire: () => {} }, async () => "spawn-high", (from) => from === OP, undefined, undefined, undefined, gate));
+  await routeInbound(m, chatRoutes, (x) => handleInbound(r, x, async (s) => { ran.push(s); }, { authorize: gate.authorize, enabledOps: new Set(["arm-resume"]), fire: () => {} }, (from) => from === OP, undefined, undefined, undefined, gate));
   await chiefDeliveriesIdle();
   await flushOutboxes(r, async (_chat, text) => { replies.push(text); return 777; });
   return { replies, ran };

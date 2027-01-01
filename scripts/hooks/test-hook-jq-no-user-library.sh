@@ -118,7 +118,6 @@ scripts/hooks/block-worker-write-fence.sh	pending	-	-
 scripts/hooks/block-write-into-main-checkout.sh	session-start	-	-
 scripts/hooks/cadence-approve-engines.sh	reach:post-bash-create	-	-
 scripts/hooks/cadence-deny-background.sh	reach:pre-bash-stash	-	-
-scripts/hooks/cadence-deny-powershell.sh	pending	-	-
 scripts/hooks/check-cr-before-push.sh	static:needs-live-state	-	-
 scripts/hooks/check-cr-marker-on-pr-create.sh	reach:post-bash-create	-	-
 scripts/hooks/check-hook-file-parse.sh	reach:pre-write	-	-
@@ -1559,7 +1558,6 @@ l_rows() {
     fi
     if want L3; then
         out=$(lint bare "$T/children.tsv" .codex/codex-hook-adapter.sh scripts/himmel/phase-entry.sh "${STARTED[@]}") || out="the scan ended with an error; $out"
-        out=$(printf '%s\n' "$out" | grep -v '^scripts/hooks/cadence-deny-powershell.sh: ')
         if [ -z "$out" ]; then ok "L3 no hook, entry or helper starts jq with the user's library"; else bad L3 "$(echo "$out" | tr '\n' ';')"; fi
     fi
     if want L5; then

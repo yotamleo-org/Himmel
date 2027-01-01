@@ -297,9 +297,9 @@ deal, and every guard has an off switch (see
 | Axis | Choice | What lands | What it requires | What it costs |
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
-| **Install profile** | `starter` → `core` | 48 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. A starter install also sets up qmd search with small local models: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181; `--without-search` leaves it out. Opt-in on top: the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`; qmd search needs `bun`, which a starter install brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. A starter install also sets up qmd search with small local models: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181; `--without-search` leaves it out. Opt-in on top: the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`; qmd search needs `bun`, which a starter install brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
-| | `operator` / `custom` | `all` (58 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
+| | `operator` / `custom` | `all` (57 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
 | | `stable` | The highest `vX.Y.Z` tag | Nothing | You update only when a release is cut |
 | | `pre` | The highest tag including `-pre.N` | Nothing | Prereleases, so earlier fixes and earlier breakage |
@@ -320,7 +320,7 @@ written tracks the tip.
 
 - **`USER_SLUG`:** your kebab-case handle. Skip it and himmel derives one from
   `git config user.name`. That is the whole required configuration.
-- **Everything else is opt-in.** The companion vault, Telegram, hermes and Jira
+- **Everything else is opt-in.** The companion vault, Telegram and Jira
   are all absent until you configure them; the harness runs fully without any of
   them. A starter install through `himmelctl install` sets up qmd search unless
   you pass `--without-search`; a re-run on an earlier install keeps what that
@@ -381,11 +381,23 @@ and neither ever fires.
 **3. `.single-writer`: the one you will want on day one.** `block-edit-on-main`
 refuses edits in the project's own checkout on any branch (a linked worktree and
 an untracked, gitignored file are free), which is correct for a review-gated team repo and wrong for a personal
-repo you edit in place. Drop a `.single-writer` file at that repo's root
-(`touch .single-writer`) and edits there are allowed. It is local and
-gitignored, so clones of the same repo stay protected; this is a per-checkout
-opt-out, not a repo policy. It lifts the edit-tool hook only and does not
-change the git hooks: a commit on `main` or `master` is still refused, so
+repo you edit in place. A `.single-writer` file at that repo's root allows edits
+there. Git must ignore the file: once it is committed, the guard is off in every
+clone. Run this at the repo's root. The first line makes this clone and its linked
+worktrees ignore the file if nothing does yet; the second creates it only if Git
+really ignores it:
+
+```bash
+git check-ignore -q .single-writer || printf '\n.single-writer\n' >> "$(git rev-parse --git-path info/exclude)"
+git check-ignore -q .single-writer && touch .single-writer
+```
+
+If `git ls-files .single-writer` prints the name, Git already tracks the file: run
+`git rm --cached .single-writer` first, and commit the removal if the file was
+committed.
+
+This is a per-checkout opt-out, not a repo policy. It lifts the edit-tool hook
+only and does not change the git hooks: a commit on `main` or `master` is still refused, so
 commit on a branch and fast-forward as in
 [Persist](#persist-commit-it-before-you-branch).
 
@@ -430,7 +442,6 @@ worktree workflow.
 | Jira (`scripts/jira/`) | Local Jira CLI plus the backend-routing guard | Absent without `JIRA_*` credentials; the guard never fires |
 | luna / Obsidian (`scripts/luna/`) | Vault management and the clip pipeline | Not in the `core` install profile at all |
 | Telegram (`scripts/telegram/`) | Remote dispatch and chat bridge | Absent without a bot token |
-| hermes (`scripts/hermes/`) | CR-critic review lane and the alpha main tier | Absent without API keys |
 | AFK (unattended) mode (`scripts/afk/`) | Unattended multi-ticket dispatch | Depends on handover plus Jira |
 
 ## Hook owner
@@ -487,7 +498,7 @@ Make the scripts executable, then wire the three hooks into your repo's
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh" }] },
       { "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" }] },
-      { "matcher": "Bash|PowerShell|Read|Grep",
+      { "matcher": "Bash|Read|Grep",
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh" }] }
     ]
   }

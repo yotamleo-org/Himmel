@@ -531,7 +531,7 @@ scripts/handover/chief-kit/test-vm-runner.sh	9
 scripts/handover/chief-kit/test-wrap-merged.sh	101
 scripts/handover/chief-kit/test-write-verdict.sh	120
 scripts/handover/chief/test-chief-b.sh	300
-scripts/handover/chief/test-chief-c.sh	480
+scripts/handover/chief/test-chief-c.sh	545
 scripts/handover/chief/test-chief.sh	241
 scripts/handover/test-append-cr-bugs.sh	1
 scripts/handover/test-append-cr-findings.sh	0
@@ -579,15 +579,6 @@ scripts/handover/test-template-operator-gated-clause.sh	0
 scripts/handover/test-thread-resolve-docs.sh	0
 scripts/handover/test-worker-lifecycle.sh	11
 scripts/handover/test-wrap-subtree-check.sh	3
-scripts/hermes/test-agents-reach.sh	0
-scripts/hermes/test-dispatch-trusted.sh	0
-scripts/hermes/test-egress-gate.sh	6
-scripts/hermes/test-hook-inventory.sh	0
-scripts/hermes/test-install-himmel-profile.sh	2
-scripts/hermes/test-parity-guard.sh	56
-scripts/hermes/test-parity-measure.sh	20
-scripts/hermes/test-soul-markers.sh	0
-scripts/hermes/test-tier-coupling.sh	0
 scripts/himmelctl/test/test-adopter-profile-lane-allowlist-cache-fallback.sh	0
 scripts/himmelctl/test/test-afk-approve.sh	3
 scripts/himmelctl/test/test-bridge-persistence.sh	0
@@ -640,7 +631,7 @@ scripts/himmelctl/test/test-wizard-qmd-daemon.sh	5
 scripts/himmelctl/test/test-wizard-questions.sh	15
 scripts/himmelctl/test/test-wizard-reconcile.sh	1
 scripts/himmelctl/test/test-wizard-recorded-profile.sh	2
-scripts/himmelctl/test/test-wizard-save-profile.sh	249
+scripts/himmelctl/test/test-wizard-save-profile.sh	307
 scripts/himmelctl/test/test-wizard-scope-switch.sh	2
 scripts/himmelctl/test/test-wizard-state.sh	0
 scripts/himmelctl/test/test-wizard-status-cmd.sh	4
@@ -675,7 +666,6 @@ scripts/hooks/test-block-vault-sweep.sh	14
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	7
 scripts/hooks/test-cadence-approve-engines.sh	18
 scripts/hooks/test-cadence-deny-background.sh	0
-scripts/hooks/test-cadence-deny-powershell.sh	0
 scripts/hooks/test-check-agents-md-fresh.sh	1
 scripts/hooks/test-check-artifact-leakage.sh	0
 scripts/hooks/test-check-commit-msg-precommit.sh	6
@@ -754,6 +744,7 @@ scripts/hooks/test-shell-tokenize.sh	0
 scripts/hooks/test-stop-chief-idle-guard.sh	15
 scripts/hooks/test-telegram-notification.sh	7
 scripts/hooks/test-telegram-session-end.sh	13
+scripts/hooks/test-user-config-hook-runs.sh	2
 scripts/hooks/test-wired-hooks-integrity-resolution.sh	6
 scripts/insights/test-self-review.sh	0
 scripts/insights/test-session-analyzer.sh	1
@@ -861,7 +852,6 @@ scripts/lib/test-red-control-lint.sh	10
 scripts/lib/test-red-control.sh	0
 scripts/lib/test-register-auto-arm-hook.sh	0
 scripts/lib/test-rename-aliases.sh	4
-scripts/lib/test-resolve-hermes-py.sh	5
 scripts/lib/test-resolve-node.sh	0
 scripts/lib/test-resolve-user-home.sh	0
 scripts/lib/test-result.sh	3
@@ -1071,7 +1061,7 @@ scripts/test-uninstall-home-guard.sh	0
 scripts/test-uninstall-plugins.sh	14
 scripts/test-uninstall-provenance-legacy.sh	266
 scripts/test-uninstall-provenance-qmd.sh	335
-scripts/test-uninstall-provenance-tty-block.sh	213
+scripts/test-uninstall-provenance-tty-block.sh	246
 scripts/test-uninstall-provenance.sh	349
 scripts/test-uninstall-real-home-callers.sh	120
 scripts/test-uninstall-real-home-runtime.sh	104
@@ -1081,13 +1071,13 @@ scripts/test-uninstall-ux.sh	147
 scripts/test-uninstall.sh	504
 scripts/test-unlanded-work.sh	6
 scripts/test-user-slug-resolve.sh	1
+scripts/test-user-hermes-untouched.sh	60
 scripts/test-vm-e2e-mode-guard.sh	1
 scripts/test-worktree-verbs.sh	38
 scripts/testing/test-check-added-unwired.sh	2
 scripts/testing/test-documented-commands.sh	117
 scripts/testing/test-flow-commit-push.sh	15
 scripts/testing/test-unwired-hooks.sh	1
-scripts/upstream/test-run-target-tests.sh	1
 scripts/upstreams/test-apply-drift-bump.sh	2
 scripts/upstreams/test-apply-tool-upgrade.sh	1
 scripts/upstreams/test-ci-tool-pins.sh	0

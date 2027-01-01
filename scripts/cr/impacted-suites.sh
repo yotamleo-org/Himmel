@@ -2523,21 +2523,36 @@ fl_head_lock_stale() {
     [ -n "$(find "$1" -maxdepth 0 -mmin +1)" ]
 }
 
+fl_claim_dir() {
+    local rc=0
+    mkdir "$1" 2>/dev/null || return 1
+    ( set -C; { printf '%s\n' "$$" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
+    case "$rc" in
+        0) ;;
+        2) rm -rf -- "$1" ;;
+        *) rmdir "$1" 2>/dev/null; rc=1 ;;
+    esac
+    return "$rc"
+}
+
 fl_head_lock_acquire() {
-    local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT))
+    local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT)) rc
     mkdir -p "$fl_lock_dir" || return 2
     while :; do
-        if mkdir "$dir" 2>/dev/null; then
-            fl_head_lock="$dir"
-            printf '%s\n' "$$" > "$dir/pid" || { fl_head_lock_release; return 2; }
-            return 0
-        fi
+        rc=0
+        fl_claim_dir "$dir" || rc=$?
+        case "$rc" in
+            0) fl_head_lock="$dir"; return 0 ;;
+            2) return 2 ;;
+        esac
         if fl_head_lock_stale "$dir"; then
-            if mkdir "$dir.reclaim" 2>/dev/null; then
+            if fl_claim_dir "$dir.reclaim"; then
                 if fl_head_lock_stale "$dir"; then rm -rf -- "$dir"; fi
+                rm -f -- "$dir.reclaim/pid"
                 rmdir "$dir.reclaim"
                 [ -e "$dir" ] || continue
             elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ]; then
+                find "$dir.reclaim/pid" -mmin +1 -delete
                 rmdir "$dir.reclaim"
             fi
         fi
