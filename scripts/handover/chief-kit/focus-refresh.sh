@@ -336,7 +336,7 @@ case "$rc" in
             sdrift=?*) DRIFT_PUBLISH=1 ;;
             *) DRIFT_WARN=no-sdrift sdrift=unknown ;;
         esac ;;
-    124 | 137) DRIFT_WARN=timeout ;;
+    124 | 137) DRIFT_WARN="timeout" ;;
     *) DRIFT_WARN="rc$rc" ;;
 esac
 if [ -n "$DRIFT_WARN" ]; then
