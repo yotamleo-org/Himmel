@@ -165,7 +165,7 @@ excerpt=$(awk '
   }
   header && NR == header+100 && /^    1 FAILURES$/ { print; summary=NR }
   summary && NR == summary+1 && /^-+$/ { print; closed=NR }
-  closed && NR == closed+1 && /^\[START\] .*\/test-pass\.sh$/ { print "[START] test-pass.sh"; next }
+  closed && NR == closed+1 && /^START .*\/test-pass\.sh$/ { print "START test-pass.sh"; next }
   closed && NR == closed+2 && /^\[PASS\] .*\/test-pass\.sh / { print "[PASS] test-pass.sh"; exit }
 ' <<<"$out2")
 if [[ "$excerpt" == *"[PASS] test-pass.sh" ]] && ! grepq "$out2" -F "start of long log" &&
@@ -3458,5 +3458,22 @@ for si_jobs in 1 2; do
   fi
   rm -rf "$pj"
 done
+
+echo "== Case 57: the off-box client reads a verdict from this runner's log =="
+if pj_new 57; then
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$pj/tree/scripts/t/test-one.sh"
+  echo scripts/t/test-one.sh > "$pj/list"
+  mkdir "$pj/out.d"
+  pj_run SUITE_MANIFEST="$pj/out.d/manifest" FAIL_LOG_DIR="$pj/out.d/fail-logs" bash "$pj_runner" --only-list "$pj/list" scripts/t > "$pj/out.d/canary.log" 2>&1
+  pj_rc=$?
+  sed -n '/^ends_whole() /p;/^judge() {$/,/^}$/p' "$RST_FIXTURE_DIR/../cr/pr-check-offbox.sh" > "$pj/reader.sh"
+  pj_said=$(out="$pj/out.d" tmp="$pj" exit_code="$pj_rc" bash -uc '. "$0" && judge' "$pj/reader.sh" 2>&1 | cut -f 1-3)
+  if grep -qx 'START .*scripts/t/test-one\.sh' "$pj/out.d/canary.log" && [ "$pj_said" = $'scripts/t/test-one.sh\tpass\t0' ]; then
+    pass "57: the client's reader passes over the start line and gives the verdict"
+  else
+    fail "57: the client's reader said '$pj_said' (rc=$pj_rc): $(tail -n 12 "$pj/out.d/canary.log")"
+  fi
+  rm -rf "$pj"
+fi
 
 rst_tally

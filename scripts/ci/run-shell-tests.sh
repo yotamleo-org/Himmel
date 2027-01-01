@@ -325,7 +325,7 @@ _suite_timeout_for() {
       printf '3600' ;;
     scripts/ci/test-suite-concurrency.sh|*/scripts/ci/test-suite-concurrency.sh)
       printf '1500' ;;
-    scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker.sh)
+    scripts/cr/test-clear-cr-marker.sh|scripts/cr/test-clear-cr-marker-[bc].sh|*/scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker-[bc].sh)
       printf '1750' ;;
     scripts/lanes/test-keep-floor.sh|*/scripts/lanes/test-keep-floor.sh)
       printf '1800' ;;
@@ -3764,7 +3764,7 @@ while IFS= read -r suite <&3; do
   fi
 
   started_nl="${started_nl}${suite}${_shard_nl}"
-  printf '[START] %s\n' "$suite"
+  printf 'START %s\n' "$suite"
   if [ "$suite_jobs" -le 1 ] || [ "$suite_alone" -eq 1 ]; then
     lane_suite[0]="$suite" lane_start[0]=$SECONDS
     _suite_attempts
