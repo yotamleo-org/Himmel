@@ -308,6 +308,8 @@ for mode in first unborn only busy moved overtaken; do
 #!/bin/sh
 echo >> "$1"
 echo "Kept: yes" >> "$1"
+echo hooked > hooked.txt
+git add hooked.txt
 HOOK
     printf '#!/bin/sh\necho ran >> "%s"\n' "$work/post-commit.log" > "$tl/.git/hooks/post-commit"
     chmod +x "$tl/.git/hooks/prepare-commit-msg" "$tl/.git/hooks/post-commit"
@@ -356,6 +358,8 @@ STUB
     first)
       [ "$(git -C "$tl" rev-parse HEAD^)" = "$before" ] || fail "the install is not one commit on top of the user's"
       grepq "$(git -C "$tl" log -1 --format=%B)" -x "Kept: yes" || fail "the install commit lacks the line the project's hook added"
+      [ -e "$tl/hooked.txt" ] || fail "fixture: the project's hook staged nothing"
+      if git -C "$tl" cat-file -e HEAD:hooked.txt 2>/dev/null; then fail "the install commit holds a file the project's hook staged"; fi
       [ "$(cat "$work/post-commit.log")" = ran ] || fail "the project's post-commit hook did not run once" ;;
     busy)
       [ "$(git -C "$tl" rev-parse HEAD^)" = "$before" ] || fail "the install is not one commit on top of the user's (busy)"
@@ -489,6 +493,17 @@ for f in scripts/worktree.sh .worktreeinclude; do
   if git -C "$tv" cat-file -e "HEAD:$f" 2>/dev/null; then fail "a file whose mode the user changed is in the install commit ($f)"; fi
 done
 [ "$(grep -F 'left out of the install commit' <<< "$out_tv" | sed 's/.*ran: //' | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' ')" = ".worktreeinclude scripts/worktree.sh " ] || fail "the output does not name just the two files with a changed mode: $out_tv"
+tv2="$work/trial-mode-early"; new_trial "$tv2" mode-early
+cat > "$work/late-mode-early/jq" <<STUB
+#!/usr/bin/env bash
+if [ ! -e "$work/edited-mode-early" ] && [ -x "$tv2/scripts/worktree.sh" ]; then : > "$work/edited-mode-early"; chmod -x "$tv2/scripts/worktree.sh"; fi
+exec "$real_jq" "\$@"
+STUB
+chmod +x "$work/late-mode-early/jq"
+out_tv2=$(PATH="$work/late-mode-early:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tv2" --commit-install 2>&1) || fail "the install failed (early mode): $out_tv2"
+[ -e "$work/edited-mode-early" ] || fail "fixture: the mode was not changed right after the copy: $out_tv2"
+if git -C "$tv2" cat-file -e HEAD:scripts/worktree.sh 2>/dev/null; then fail "a file whose mode the user changed right after the copy is in the install commit"; fi
+grepq "$out_tv2" "left out of the install commit.* scripts/worktree.sh" || fail "the output does not name the file whose mode changed right after the copy: $out_tv2"
 echo "ok: a file whose executable bit the user changes stays out of the install commit and is named"
 
 tw2="$work/trial-staged-mode"; new_trial "$tw2" staged-mode

@@ -558,14 +558,15 @@ copy_portable() {
     return 0
   fi
   echo "──── Copying portable core into $TARGET ────"
-  local f
+  local f had
   for f in "${PORTABLE_FILES[@]}"; do
+    had="$HIMMEL_ROOT/$f"; [[ ! -e "$TARGET/$f" ]] || had="$TARGET/$f"
+    if [[ "$f" == *.sh || "$f" == scripts/lib/flock-fallback/flock || -x "$had" ]]; then EXEC_COPIES+=("$f"); fi
     case "$f" in
       scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
-    [[ "$(file_mode "$f")" != 100755 ]] || EXEC_COPIES+=("$f")
     echo "  $f"
   done
 }
@@ -921,7 +922,7 @@ commit_install() {
   commit_in_own_index "$own" "$branch" "${paths[@]}" \
     || { echo "  WARNING: could not commit the install - commit it by hand" >&2; mark_install_pending; }
   release_index_lock
-  rm -f "$own" "$own.lock" "$own.real" "$own.real.lock" "$own.msg"
+  rm -f "$own" "$own.lock" "$own.real" "$own.real.lock" "$own.msg" "$own.hook" "$own.hook.lock"
   say_left_out
 }
 
@@ -969,7 +970,8 @@ commit_in_own_index() {
     [[ "$staged" == "${WRITTEN_HASHES[i]}" ]] || [[ " $* " != *" $f "* ]] || note_others_edit "$f"
   done
   for f in "${PORTABLE_FILES[@]}"; do
-    mode=100644; [[ " ${EXEC_COPIES[*]-} " != *" $f "* ]] || mode=100755
+    mode=100644
+    if [[ " ${EXEC_COPIES[*]-} " == *" $f "* ]] && modes_count; then mode=100755; fi
     [[ "$(staged_hash "$f")" == "$(copy_source "$f" | git -C "$TARGET" hash-object --path "$f" --stdin) $mode" ]] || note_others_edit "$f"
   done
   while IFS= read -r f; do note_others_edit "$f"; done < <(git -C "$TARGET" diff --name-only -- "$@")
@@ -995,7 +997,9 @@ run_hook() (
   cd "$TARGET" || exit 1
   hook="$(git rev-parse --git-path "hooks/$1")" || exit 1
   shift
-  [[ ! -x "$hook" ]] || "$hook" "$@" </dev/null
+  [[ -x "$hook" ]] || exit 0
+  cp "$GIT_INDEX_FILE" "$GIT_INDEX_FILE.hook" || exit 1
+  GIT_INDEX_FILE="$GIT_INDEX_FILE.hook" "$hook" "$@" </dev/null
 )
 
 commit_ours() {
