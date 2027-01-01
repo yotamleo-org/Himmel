@@ -41,7 +41,9 @@ build_tree() {
     printf '%s\n' '#!/usr/bin/env bash' '[ -n "${HIMMEL_VM_MODE_CONFIG:-}" ] || exit 3' \
         '[[ "$(jq -r .vm.remote.ssh "$HIMMEL_VM_MODE_CONFIG")" == offbox-*@localhost ]] && [ -r "$(jq -r .vm.remote.identity "$HIMMEL_VM_MODE_CONFIG")" ]' \
         >"$WORK/tree/scripts/test-tarball-install-vm.sh"
-    suite ok '[ -z "${SUITE_ROTATE:-}" ]'
+    suite ok '[ -z "${SUITE_ROTATE:-}" ] && [ "${KEEP_FLOOR_GROUP2:-}" = names ] && [ "$(head -n 1 "$KEEP_FLOOR_MANIFEST")" = "mode impacted" ] &&
+grep -qx "suite scripts/t/test-ok.sh" "$KEEP_FLOOR_MANIFEST" && ! grep -q unlisted "$KEEP_FLOOR_MANIFEST"'
+    suite beside 'grep -qx "suite scripts/t/test-left.sh" "$KEEP_FLOOR_MANIFEST"'
     suite ok2 'exit 0'
     suite ok3 'exit 0'
     suite unlisted 'exit 0'
@@ -2484,10 +2486,12 @@ case_guest_limit() {
     swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
     real_places
     publish "$CASE_NAME"
-    jobs_are ok good.test.mjs nap.test.mjs commands
-    ask google
+    jobs_are ok beside good.test.mjs nap.test.mjs commands
+    echo "$T/test-left.sh" >"$CASE/left"
+    ask google --at-github "$CASE/left"
     check "guest-limit: the run counts" ran_at google
     check "guest-limit: a finished suite" says ok pass 0
+    check "guest-limit: a suite sees what GitHub runs instead" says beside pass 0
     check "guest-limit: a finished file" says good.test.mjs pass 0
     check "guest-limit: the file that was cut" says nap.test.mjs cut - "not finished before the limit"
     check "guest-limit: the job that did not start" says commands cut - "not finished before the limit"

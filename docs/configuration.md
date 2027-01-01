@@ -393,7 +393,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 |---|---|---|---|
 | `block-edit-on-main` *(only where the installer added it, to your project or your user)* | Edit/Write on a repo that is on `main`, or in the primary checkout | auth-gated | `EDIT_ON_MAIN_OK=1`; per-repo: a gitignored `.single-writer` file at the repo root |
 | `block-read-secrets` | Read/Grep/Bash touching `.env`, keys, credentials | auth-gated | `READ_SECRETS_OK=1` |
-| `block-destructive-commands` | recursive `rm`, `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
+| `block-destructive-commands` | recursive `rm` (except [build and cache folders](../marketplace/plugins/himmel-guard/README.md) that git does not track), `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
 | `block-unresolved-cr-merge` *(only where the installer added it, to your project)* | `gh pr merge` — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
 | `block-graphify-egress` *(plugin)* + `scripts/guardrails/graphify-fence.sh` | any `graphify` run — corpus × provider egress policy | HARD (fail-closed EXIT trap) | none for hard-deny cells; narrow per-cell opt-ins only (`GRAPHIFY_SALUS_LOCAL_OK`) |
@@ -927,9 +927,7 @@ paragraph IS the rationale and stays here, in the public doc; the longer-form
 argument behind it, and the budget/termination parts deliberately NOT
 implemented yet, are in the review-posture design note in the state repo.
 
-**Initiative & autonomy** — grammar first, since
-[getting-started.md](getting-started.md) intentionally covers only the
-default subset:
+**Initiative & autonomy** — grammar first:
 
 - Full auto-ship step vocabulary (`scripts/lib/initiative-workers.sh`):
   `plan,execute,prcheck,pr,ticket,merge,public,handover` — 8 tokens, `plan`
