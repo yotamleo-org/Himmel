@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Large scans take turns on a computer: one at a time, at the lowest priority.
 # Run: turns.sh scan -- <command...>. Its exit code is the command's own; 2: usage, or no place can be made, and the command did not run.
-# The place is a kernel lock of this process, so it is free again when the command ends or this process is killed. What the command
-# leaves running in the background does not keep it. A scan inside a scan uses the place of the outer one.
+# The place is a kernel lock: free when the command ends or this process is killed. A scan inside a scan uses the place of the outer one.
 set -uo pipefail
 
 # shellcheck source=flock.sh
