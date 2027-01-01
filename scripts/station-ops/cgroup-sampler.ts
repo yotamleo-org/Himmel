@@ -40,7 +40,7 @@ const LOCK_WAIT_S = 30;
 const TS_KEY = Buffer.from('"ts":"');
 const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"'];
 const COPIES: Record<string, number> = { scan: 4, lint: 3 };
-const DESKTOP_WAIT_SHARE = 0.1;
+const DESKTOP_WAIT_SHARE = 0.05;
 const MACHINE_AGE_S = 600;
 const CLOCK_TICKS = 100;
 const SEND_TRIES = 3;
@@ -204,14 +204,34 @@ const cpuUsec = (p: Probes, dir: string): number | null => {
 
 export const DESKTOP_APP = /^app-(?!t3code).+\.(slice|scope|service)$/;
 
-function desktopWaits(p: Probes): Record<string, number> {
+function desktopDirs(p: Probes): string[] {
   const root = userServiceRoot(p);
   const programs = (p.listDir(`${root}/app.slice`) ?? []).filter((u) => DESKTOP_APP.test(u));
-  const dirs = [`${root}/session.slice`, ...programs.map((u) => `${root}/app.slice/${u}`)];
+  return [`${root}/session.slice`, ...programs.map((u) => `${root}/app.slice/${u}`)];
+}
+
+function perUnit(dirs: string[], read: (dir: string) => number | null | undefined): Record<string, number> {
   return Object.fromEntries(dirs.flatMap((dir) => {
-    const total = parsePsi(p.readText(`${dir}/cpu.pressure`))?.some?.total;
-    return total === undefined ? [] : [[basename(dir), total]];
+    const n = read(dir);
+    return typeof n === "number" ? [[basename(dir), n]] : [];
   }));
+}
+
+const pidsBelow = (p: Probes, dir: string): string[] => [
+  ...(p.readText(`${dir}/cgroup.procs`) ?? "").split("\n").filter(Boolean),
+  ...(p.listDir(dir) ?? []).filter((n) => /\.(slice|scope|service)$/.test(n)).flatMap((n) => pidsBelow(p, `${dir}/${n}`)),
+];
+
+function desktopTop(p: Probes, dirs: string[], used: Record<string, number>, prev: Row | undefined, now: number): { name: string; threads: number } | null {
+  const was = (prev?.desktop_cpu_us ?? {}) as Record<string, number>;
+  const grew = (dir: string) => (used[basename(dir)] ?? 0) - (was[basename(dir)] ?? Infinity);
+  const dir = [...dirs].sort((a, b) => grew(b) - grew(a))[0];
+  if (!prev || !(grew(dir) > 0)) return null;
+  const seen = pidsBelow(p, dir).map((pid) => p.readText(`/proc/${pid}/stat`) ?? "").map((stat) => {
+    const f = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+    return { name: stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0) };
+  }).sort((a, b) => b.ticks - a.ticks);
+  return { name: /^[\w.-]+$/.test(seen[0]?.name ?? "") ? seen[0].name : "a desktop program", threads: grew(dir) / 1000 / (now - Date.parse(prev.ts)) };
 }
 
 export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row, procs: Procs = readProcs(p)): Row & { batch_capped: boolean; counts: Record<string, number> } {
@@ -253,6 +273,8 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   };
   const psi_total_delta_us = Object.fromEntries(PSI_KINDS.map((k) => [k, { some: delta(k, "some"), full: delta(k, "full") }]));
   const load1 = Number.parseFloat(p.readText("/proc/loadavg") ?? "");
+  const desktop = desktopDirs(p);
+  const desktop_cpu_us = perUnit(desktop, (dir) => cpuUsec(p, dir));
   return {
     v: 1,
     ts: new Date(p.now()).toISOString(),
@@ -266,7 +288,9 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     btrfs: readBtrfs(p),
     batch_capped: groups["himmel-batch.slice"]?.capped === true,
     load1: Number.isNaN(load1) ? null : load1,
-    desktop_cpu_wait_us: desktopWaits(p),
+    desktop_cpu_wait_us: perUnit(desktop, (dir) => parsePsi(p.readText(`${dir}/cpu.pressure`))?.some?.total),
+    desktop_cpu_us,
+    desktop_top: desktopTop(p, desktop, desktop_cpu_us, prev?.boot_id === boot_id ? prev : undefined, p.now()),
     heavy: Object.fromEntries(running(procs).map((c) => [c.name, c.total])),
     groups,
     counts,
@@ -394,8 +418,10 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
   const wanted = sum((u) => u.wants);
   if (wanted < threads / 4 && (load <= threads || load - wanted > threads)) return [];
   const waited = waits.length ? `The desktop waited ${Math.max(...waits).toFixed(1)} of the last ${Math.round(span)} seconds.` : "How long the desktop waited is not known.";
+  const most = cur.desktop_top as { name: string; threads: number } | null | undefined;
+  const biggest = most && most.threads > used[0].threads ? ` The biggest program of all is ${most.name} with ${most.threads.toFixed(1)} threads, not an agent.` : "";
   const top = used.slice(0, 3).filter((u, i) => i === 0 || u.wants >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)} and ${u.active}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
-  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
+  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited}${biggest} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
 }
 
 function copies(before: Procs, now: Procs, owners: Owners): Alert[] {
