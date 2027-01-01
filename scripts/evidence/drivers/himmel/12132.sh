@@ -39,7 +39,7 @@ gemini_model="$(reg gemini-api model)" || { echo "setup: no single gemini-api mo
 origin_url="https://github.com/$nwo.git"
 r="$w/repo"
 mkdir -p "$r/scripts/hooks" "$r/scripts/ci" "$r/scripts/handover"
-cp "$root"/scripts/handover/{blast-scope.cjs,critic-pair.cjs,single-family.sh} "$r/scripts/handover/" || { echo "setup: cannot copy the pair scripts"; exit 2; }
+cp "$root"/scripts/handover/{blast-scope.cjs,critic-pair.cjs,critics.json} "$r/scripts/handover/" || { echo "setup: cannot copy the pair scripts and the reviewer list"; exit 2; }
 for d in cr lib guardrails lint; do
     cp -R "$root/scripts/$d" "$r/scripts/" || { echo "setup: cannot copy scripts/$d"; exit 2; }
 done
