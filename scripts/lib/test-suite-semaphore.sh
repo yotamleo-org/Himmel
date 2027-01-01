@@ -2525,6 +2525,16 @@ mkdir -p "$d/slot-1"
 cat >"$d/body.sh" <<'RACER'
 . "$1" || exit 9
 D=$2 MODE=$3
+find() {
+    local out
+    out=$(command find "$@")
+    if [ "$MODE" = replaced ] && [ "${2:-}" = -maxdepth ]; then
+        rm -rf "$1"
+        mkdir "$1"
+        : >"$1/claim"
+    fi
+    [ -z "$out" ] || printf '%s\n' "$out"
+}
 _suite_sem_stale() { echo in >>"$D/in"; [ "$MODE" = stay ] || exit 0; return 1; }
 _suite_sem_reclaim "$2/slot-1"
 RACER
@@ -2538,6 +2548,10 @@ left_guard stay
 left_guard stay
 got=$(wc -l <"$d/in" | tr -d ' ')
 if [ ! -e "$d/slot-1.reclaim" ] && [ "$got" = 2 ]; then pass "left guard: an old one is cleared"; else fail "left guard: an old one is cleared (got in: $got)"; fi
+left_guard killed
+find "$d/slot-1.reclaim" -exec touch -t 202001010000 {} +
+left_guard replaced
+if [ -e "$d/slot-1.reclaim/claim" ]; then pass "left guard: a new one in its place stays"; else fail "left guard: a new one in its place stays"; fi
 
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"
