@@ -25,12 +25,14 @@ esac
 
 printf 'ALIBABA_OPENAI_BASE_URL=https://old.example.invalid\nSKILL_INDEX_DIR=/kept/by/you\n' > "$HIMMEL_CONFIG_DIR/himmel.conf"
 cp "$HIMMEL_CONFIG_DIR/himmel.conf" "$D/before.conf" || fail "no copy of the old settings file"
-unset SKILL_INDEX_DIR ALIBABA_OPENAI_BASE_URL
+unset SKILL_INDEX_DIR
 . scripts/lib/load-dotenv.sh || fail "the settings reader does not load"
 load_dotenv SKILL_INDEX_DIR 2> "$D/err" || fail "the old settings file is not read"
 echo "old settings file: SKILL_INDEX_DIR=${SKILL_INDEX_DIR:-}"
 [ "${SKILL_INDEX_DIR:-}" = /kept/by/you ] || fail "another setting of the old file is lost"
-[ -z "${ALIBABA_OPENAI_BASE_URL:-}" ] || fail "the old Alibaba setting is still taken over"
+class="$(_himmel_key_class ALIBABA_OPENAI_BASE_URL)"
+echo "settings reader: the old Alibaba name is ${class:-not known}"
+[ "$class" != config ] || fail "the settings reader still counts the old Alibaba name as a setting"
 cmp "$D/before.conf" "$HIMMEL_CONFIG_DIR/himmel.conf" || fail "the old settings file was changed"
 [ ! -s "$D/err" ] || { cat "$D/err"; fail "the old settings file now gives a message"; }
 
