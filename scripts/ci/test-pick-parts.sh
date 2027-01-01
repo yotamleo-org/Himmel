@@ -103,6 +103,7 @@ cat > "$fx/wanted" << 'TEXT'
 --only-list "$RUNNER_TEMP/shell" --shard "$PART"
 --all-run-here "$RUNNER_TEMP/shell"
 fromJSON(needs.pick.outputs.parts)
+          KEEP_FLOOR_GROUP2: names
 TEXT
 absent=""
 while IFS= read -r text; do case "$part" in *"$text"*) ;; *) absent="$absent [$text]" ;; esac; done < "$fx/wanted"

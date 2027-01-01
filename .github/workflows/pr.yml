@@ -435,6 +435,7 @@ jobs:
           HIMMEL_REQUIRE_UV: "1"
           HIMMEL_REPO: ${{ github.workspace }}
           GUARD_CORPUS_TIER: fast
+          KEEP_FLOOR_GROUP2: names
           PART: ${{ matrix.part }}
         run: |
           picked="$RUNNER_TEMP/part" red=""
