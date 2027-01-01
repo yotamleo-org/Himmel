@@ -12,7 +12,7 @@ d="$(mktemp -d "${TMPDIR:?}/14152.XXXXXX")" || fail "no scratch" # prim-ok: the 
 trap 'rm -rf "$d"' EXIT
 sha="$(printf 'a%.0s' {1..40})"
 rec() {
-    HIMMELCTL_CACHE_DIR="$d/cache" bash scripts/handover/launch-record.sh "$1" bare claude-t3 judge "t3:$1" claude-opus-5-5 "$2" high \
+    HIMMELCTL_CACHE_DIR="$d/cache" bash scripts/handover/launch-record.sh "$1" bare claude-t3 judge "t3:$1" claude-opus-5-6 "$2" high \
         --provider claudeAgent --head "$sha" --branch feat/demo 2>&1
 }
 

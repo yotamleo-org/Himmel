@@ -101,7 +101,7 @@ stubA="$work/shA"; mkdir -p "$stubA"
 cA=$(build_path "$stubA" uname node -- )
 fixtureA="$work/shA-fixture"; build_bin_js_fixture "$fixtureA"
 set +e
-out=$(PATH="$cA" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureA")" \
+out=$(PATH="$cA" HIMMELCTL_REPO_ROOT="$fixtureA" \
       "$bash_bin" "$bootstrap_sh" --default-scope user 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseA(sh): node-present should exit 0 (got rc=$rc): $out"
@@ -120,7 +120,7 @@ build_sudo_stub "$stubB" 0
 cB=$(build_path "$stubB" uname dirname bash ln cp -- node)
 fixtureB="$work/shB-fixture"; build_bin_js_fixture "$fixtureB"
 set +e
-out=$(PATH="$cB" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureB")" \
+out=$(PATH="$cB" HIMMELCTL_REPO_ROOT="$fixtureB" \
       "$bash_bin" "$bootstrap_sh" --dry-run 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseB(sh): --dry-run should exit 0 (got rc=$rc): $out"
@@ -140,7 +140,7 @@ build_aptget_stub "$stubC"
 cC=$(build_path "$stubC" uname dirname bash ln cp -- node)
 fixtureC="$work/shC-fixture"; build_bin_js_fixture "$fixtureC"
 set +e
-out=$(PATH="$cC" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureC")" \
+out=$(PATH="$cC" HIMMELCTL_REPO_ROOT="$fixtureC" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseC(sh): node-still-absent-after-install should exit nonzero (got rc=$rc): $out"
@@ -159,7 +159,7 @@ build_aptget_stub "$stubD"
 cD=$(build_path "$stubD" uname dirname bash ln cp -- node)
 fixtureD="$work/shD-fixture"; build_bin_js_fixture "$fixtureD"
 set +e
-out=$(PATH="$cD" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureD")" \
+out=$(PATH="$cD" HIMMELCTL_REPO_ROOT="$fixtureD" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseD(sh): should exit 0 once node becomes resolvable (got rc=$rc): $out"
@@ -176,7 +176,7 @@ build_sudo_stub "$stubF" 0
 cF=$(build_path "$stubF" uname dirname bash ln cp -- node)
 fixtureF="$work/shF-fixture"; build_bin_js_fixture "$fixtureF"
 set +e
-out=$(PATH="$cF" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureF")" \
+out=$(PATH="$cF" HIMMELCTL_REPO_ROOT="$fixtureF" \
       "$bash_bin" "$bootstrap_sh" --dry-run 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseF(sh): --dry-run should exit 0 (got rc=$rc): $out"
@@ -206,7 +206,7 @@ build_brew_stub "$stubG" 0 1
 cG=$(build_path "$stubG" uname dirname bash ln cp -- node)
 fixtureG="$work/shG-fixture"; build_bin_js_fixture "$fixtureG"
 set +e
-out=$(PATH="$cG" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureG")" \
+out=$(PATH="$cG" HIMMELCTL_REPO_ROOT="$fixtureG" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseG(sh): a genuinely failed install should exit non-zero (got rc=$rc): $out"
@@ -232,7 +232,7 @@ STUB
 chmod +x "$stubH/uname"
 fixtureH="$work/shH-fixture"; build_bin_js_fixture "$fixtureH"
 set +e
-out=$(PATH="$cH" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureH")" \
+out=$(PATH="$cH" HIMMELCTL_REPO_ROOT="$fixtureH" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseH(sh): a non-Darwin host without apt-get should fail closed (got rc=$rc): $out"

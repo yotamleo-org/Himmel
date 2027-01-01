@@ -18,7 +18,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ensure-nonet.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 
 stubs="$work/stubs"; mkdir -p "$stubs"
-for tool in bun npm git qmd apt-get sudo brew winget curl; do
+for tool in bun npm git qmd apt-get sudo brew curl; do
   cat > "$stubs/$tool" <<SH
 #!/usr/bin/env bash
 echo "$tool \$*" >> "\$STUB_LOG"
@@ -90,8 +90,8 @@ fresh_target() {
 run_ensure() {
   local t="$1" repo="$2"; shift 2
   ( cd "$t" && PATH="$stubs:$real_path" STUB_LOG="$STUB_LOG" ENSURE_LOG="$work/log" \
-      HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cache")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache")-luna-config.json" HOME="$home" USERPROFILE="$(winpath "$home")" \
+      HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cache" \
+      HIMMEL_LUNA_CONFIG_PATH="$cache-luna-config.json" HOME="$home" \
       "$node_bin" "$wizard" ensure "$@" </dev/null 2>&1 )
 }
 

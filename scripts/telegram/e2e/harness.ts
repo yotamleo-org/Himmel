@@ -51,7 +51,7 @@ const since = (t: Trace | undefined, key: "picked" | "marked" | "first" | "threa
 
 async function redirectHostNs(target: string): Promise<boolean> {
   Bun.plugin({ name: "scratch-host-ns", setup(build) {
-    build.onLoad({ filter: /[\\/]release[\\/]fence-ancestry\.ts$/ }, ({ path }) => ({ loader: "ts", contents: readFileSync(path, "utf8").replace("join(passwdHome(), '.claude', 'handover', 'bridge', 'host-ns')", JSON.stringify(target)) }));
+    build.onLoad({ filter: /\/release\/fence-ancestry\.ts$/ }, ({ path }) => ({ loader: "ts", contents: readFileSync(path, "utf8").replace("join(passwdHome(), '.claude', 'handover', 'bridge', 'host-ns')", JSON.stringify(target)) }));
   } });
   const { hostNsFile } = await import("../../jira/src/release/fence-ancestry");
   return hostNsFile() === target;

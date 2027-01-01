@@ -5384,8 +5384,8 @@ leaves no row and no incompleteness mark. A claim that
 cannot be made, or an append that fails, never suppresses the other lane's row.
 A cached plugin from the versions that wrote a row without a claim (0.4.143 to
 0.4.147) next to the new shim can write two rows for one deny until it updates.
-`WEBFETCH_WALLED_LOG=/dev/null` turns the row off; callers that only probe the
-guard (`scripts/cloud/parity-probe.sh`) set it. No reader of this log exists in
+`WEBFETCH_WALLED_LOG=/dev/null` turns the row off, for callers that only probe
+the guard. No reader of this log exists in
 the tree. The URL is not logged, since it can carry a token.
 
 
@@ -5793,7 +5793,8 @@ Default: ON, but **silent unless something is wrong**. Runs
 `scripts/luna/qmd-staleness.sh --quiet` and prints a `<system-reminder>` only
 when the local qmd index is STALE (older than `QMD_STALENESS_MAX_AGE_HOURS`,
 default 36h), INCOMPLETE (chunks pending embedding), MISSING a required
-collection (opt-in, see below), or UNREADABLE (`qmd status`'s report could not
+collection (opt-in, see below), SHRUNK (a collection has less than half of the
+documents it last had), or UNREADABLE (`qmd status`'s report could not
 be parsed — fail-loud, because an unparseable report is not evidence of
 health). A fresh index prints nothing at all: every line a SessionStart hook
 emits is paid for in every session, and a daily "index is fine" banner is the

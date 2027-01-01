@@ -21,7 +21,7 @@ work=$(mktemp -d -t himmelctl-path-shim.XXXXXX)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-bash_bin=$(winpath "$(command -v bash)")
+bash_bin="$(command -v bash)"
 
 build_update_fixture() {
   local _d="$1"
@@ -41,30 +41,30 @@ STUB
 run_update() {
   local _fixture="$1" _bin="$2" _path="$3"
   PATH="$_path" HIMMELCTL_BASH="$bash_bin" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$_fixture.himmelctl-cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_fixture.himmelctl-cache/luna-config.json")" \
-    HIMMELCTL_REPO_ROOT="$(winpath "$_fixture")" \
-    HIMMELCTL_BIN_DIR="$(winpath "$_bin")" \
+    HIMMELCTL_CACHE_DIR="$_fixture.himmelctl-cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$_fixture.himmelctl-cache/luna-config.json" \
+    HIMMELCTL_REPO_ROOT="$_fixture" \
+    HIMMELCTL_BIN_DIR="$_bin" \
     "$node_bin" "$wizard" update </dev/null 2>&1
 }
 
 fixtureA="$work/caseA-checkout"
 binA="$work/shared-bin"
 build_update_fixture "$fixtureA"
-out=$(run_update "$fixtureA" "$binA" "$(winpath "$binA"):$PATH")
+out=$(run_update "$fixtureA" "$binA" "$binA:$PATH")
 [ -f "$fixtureA/update-calls.log" ] || fail "caseA: update engine was not invoked"
 [ -x "$binA/himmelctl" ] || fail "caseA: executable POSIX launcher missing"
 [ -f "$binA/himmelctl.js" ] || fail "caseA: target loader missing"
 grepq "$out" 'launcher ->' || fail "caseA: launcher write was not reported: $out"
-SHIM_CALL_LOG="$(winpath "$work/shim-calls.log")" SHIM_LABEL=A \
-  PATH="$(winpath "$binA"):$PATH" "$binA/himmelctl" alpha "two words"
+SHIM_CALL_LOG="$work/shim-calls.log" SHIM_LABEL=A \
+  PATH="$binA:$PATH" "$binA/himmelctl" alpha "two words"
 [ "$(cat "$work/shim-calls.log")" = 'A:alpha|two words' ] \
   || fail "caseA: generated launcher did not dispatch to this checkout's bin.js"
 echo "ok: caseA update creates a working checkout-targeted POSIX launcher"
 
 [ -x "$binA/himmel" ] || fail "caseA2: executable himmel alias launcher missing"
-SHIM_CALL_LOG="$(winpath "$work/shim-calls.log")" SHIM_LABEL=A2 \
-  PATH="$(winpath "$binA"):$PATH" "$binA/himmel" update
+SHIM_CALL_LOG="$work/shim-calls.log" SHIM_LABEL=A2 \
+  PATH="$binA:$PATH" "$binA/himmel" update
 [ "$(tail -n 1 "$work/shim-calls.log")" = 'A2:update' ] \
   || fail "caseA2: himmel alias did not dispatch to this checkout's bin.js"
 echo "ok: caseA2 himmel alias launcher dispatches like himmelctl"
@@ -78,7 +78,7 @@ echo "ok: caseA3 the himmel-secrets command runs this checkout's script"
 
 cp "$binA/himmelctl" "$work/himmelctl.before"
 cp "$binA/himmelctl.js" "$work/himmelctl-js.before"
-run_update "$fixtureA" "$binA" "$(winpath "$binA"):$PATH" >/dev/null
+run_update "$fixtureA" "$binA" "$binA:$PATH" >/dev/null
 cmp -s "$work/himmelctl.before" "$binA/himmelctl" \
   || fail "caseB: idempotent re-run changed the POSIX wrapper"
 cmp -s "$work/himmelctl-js.before" "$binA/himmelctl.js" \
@@ -86,10 +86,10 @@ cmp -s "$work/himmelctl-js.before" "$binA/himmelctl.js" \
 
 fixtureB="$work/caseB-moved-checkout"
 build_update_fixture "$fixtureB"
-run_update "$fixtureB" "$binA" "$(winpath "$binA"):$PATH" >/dev/null
+run_update "$fixtureB" "$binA" "$binA:$PATH" >/dev/null
 : > "$work/shim-calls.log"
-SHIM_CALL_LOG="$(winpath "$work/shim-calls.log")" SHIM_LABEL=B \
-  PATH="$(winpath "$binA"):$PATH" "$binA/himmelctl" moved
+SHIM_CALL_LOG="$work/shim-calls.log" SHIM_LABEL=B \
+  PATH="$binA:$PATH" "$binA/himmelctl" moved
 [ "$(cat "$work/shim-calls.log")" = 'B:moved' ] \
   || fail "caseB: moved checkout did not re-point the existing launcher"
 grepq "$(cat "$binA/himmelctl.js")" 'caseB-moved-checkout' \
@@ -104,7 +104,7 @@ build_update_fixture "$fixtureC"
 printf 'profile-sentinel\n' > "$homeC/.profile"
 printf 'bashrc-sentinel\n' > "$homeC/.bashrc"
 before_path="$PATH"
-out=$(HOME="$(winpath "$homeC")" USERPROFILE="$(winpath "$homeC")" run_update "$fixtureC" "$binC" "$PATH")
+out=$(HOME="$homeC" run_update "$fixtureC" "$binC" "$PATH")
 [ "$PATH" = "$before_path" ] || fail "caseC: parent PATH changed"
 [ "$(cat "$homeC/.profile")" = 'profile-sentinel' ] || fail "caseC: .profile was mutated"
 [ "$(cat "$homeC/.bashrc")" = 'bashrc-sentinel' ] || fail "caseC: .bashrc was mutated"
@@ -118,10 +118,10 @@ binD="$work/caseD-bin"
 build_update_fixture "$fixtureD"
 set +e
 out=$(PATH="$PATH" HIMMELCTL_BASH="$bash_bin" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$fixtureD.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$fixtureD.himmelctl-cache/luna-config.json")" \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureD")" \
-  HIMMELCTL_BIN_DIR="$(winpath "$binD")" \
+  HIMMELCTL_CACHE_DIR="$fixtureD.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$fixtureD.himmelctl-cache/luna-config.json" \
+  HIMMELCTL_REPO_ROOT="$fixtureD" \
+  HIMMELCTL_BIN_DIR="$binD" \
   "$node_bin" "$wizard" update --dry-run </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseD: dry-run exited $rc: $out"
@@ -162,23 +162,23 @@ cat > "$work/contributor-profile.json" <<'JSON'
 }
 JSON
 for tool in bash git jq python3 npm; do link_hermetic_tool "$tool" "$stubF"; done
-install_path="$(winpath "$binF"):$(winpath "$stubF"):$PATH"
+install_path="$binF:$stubF:$PATH"
 set +e
-out=$(PATH="$install_path" HOME="$(winpath "$homeF")" USERPROFILE="$(winpath "$homeF")" \
-  XDG_STATE_HOME="$(winpath "$work/caseF-state")" \
+out=$(PATH="$install_path" HOME="$homeF" \
+  XDG_STATE_HOME="$work/caseF-state" \
   HIMMELCTL_BASH="$bash_bin" HIMMELCTL_INTERACTIVE=0 \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/caseF-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseF-cache")-luna-config.json" \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureF")" \
-  HIMMELCTL_BIN_DIR="$(winpath "$binF")" \
-  INSTALL_CALL_LOG="$(winpath "$work/install-calls.log")" \
-  "$node_bin" "$wizard" install --from-profile "$(winpath "$work/contributor-profile.json")" \
+  HIMMELCTL_CACHE_DIR="$work/caseF-cache" HIMMEL_LUNA_CONFIG_PATH="$work/caseF-cache-luna-config.json" \
+  HIMMELCTL_REPO_ROOT="$fixtureF" \
+  HIMMELCTL_BIN_DIR="$binF" \
+  INSTALL_CALL_LOG="$work/install-calls.log" \
+  "$node_bin" "$wizard" install --from-profile "$work/contributor-profile.json" \
   </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseF: install exited $rc: $out"
 [ "$(cat "$work/install-calls.log")" = 'setup' ] || fail "caseF: install executor did not run"
 [ -x "$binF/himmelctl" ] || fail "caseF: install did not apply the launcher"
-SHIM_CALL_LOG="$(winpath "$work/install-shim-calls.log")" \
-  PATH="$(winpath "$binF"):$PATH" "$binF/himmelctl" status
+SHIM_CALL_LOG="$work/install-shim-calls.log" \
+  PATH="$binF:$PATH" "$binF/himmelctl" status
 [ "$(cat "$work/install-shim-calls.log")" = 'install:status' ] \
   || fail "caseF: install-applied launcher does not target this checkout"
 echo "ok: caseF successful install self-applies the same launcher"
@@ -194,7 +194,7 @@ set +e
 fixG1="$work/caseG1-checkout"; binG1="$work/caseG1-bin"; mkdir -p "$binG1"
 build_update_fixture "$fixG1"
 printf 'third-party\n' > "$binG1/himmelctl.js"
-out=$(run_update "$fixG1" "$binG1" "$(winpath "$binG1"):$PATH"); rc=$?
+out=$(run_update "$fixG1" "$binG1" "$binG1:$PATH"); rc=$?
 [ "$rc" -eq 0 ] || fail "caseG1: a refused launcher must not fail a successful update (rc=$rc): $out"
 [ "$(cat "$binG1/himmelctl.js")" = 'third-party' ] \
   || fail "caseG1: unmarked collision must be left untouched"
@@ -207,27 +207,27 @@ fixG2="$work/caseG2-checkout"; binG2="$work/caseG2-bin"; mkdir -p "$binG2"
 build_update_fixture "$fixG2"
 printf 'valid-target\n' > "$work/caseG2-target"
 if ln -s "$work/caseG2-target" "$binG2/himmelctl.js" 2>/dev/null && [ -L "$binG2/himmelctl.js" ]; then
-  out=$(run_update "$fixG2" "$binG2" "$(winpath "$binG2"):$PATH"); rc=$?
+  out=$(run_update "$fixG2" "$binG2" "$binG2:$PATH"); rc=$?
   [ "$rc" -eq 0 ] || fail "caseG2: a refused launcher must not fail a successful update (rc=$rc): $out"
   [ -L "$binG2/himmelctl.js" ] || fail "caseG2: valid symlink must be left intact (not followed/clobbered)"
   grepq "$out" 'refusing to overwrite symlink' || fail "caseG2: symlink refusal message absent: $out"
   grepq "$out" 'WARN: update succeeded' || fail "caseG2: launcher-failure WARN absent: $out"
   echo "ok: caseG2 valid symlink destination refused (intact); update rc stays 0 + WARN"
 else
-  echo "ok: caseG2 symlink refusal SKIPPED (host 'ln -s' produced no real symlink — e.g. MSYS without winsymlinks:nativestrict)"
+  echo "ok: caseG2 symlink refusal SKIPPED (host 'ln -s' produced no real symlink)"
 fi
 
 fixG2b="$work/caseG2b-checkout"; binG2b="$work/caseG2b-bin"; mkdir -p "$binG2b"
 build_update_fixture "$fixG2b"
 if ln -s "$work/caseG2b-does-not-exist" "$binG2b/himmelctl.js" 2>/dev/null && [ -L "$binG2b/himmelctl.js" ]; then
-  out=$(run_update "$fixG2b" "$binG2b" "$(winpath "$binG2b"):$PATH"); rc=$?
+  out=$(run_update "$fixG2b" "$binG2b" "$binG2b:$PATH"); rc=$?
   [ "$rc" -eq 0 ] || fail "caseG2b: a refused launcher must not fail a successful update (rc=$rc): $out"
   [ -L "$binG2b/himmelctl.js" ] || fail "caseG2b: broken symlink must be left intact (not clobbered)"
   grepq "$out" 'refusing to overwrite symlink' || fail "caseG2b: broken-symlink refusal message absent: $out"
   grepq "$out" 'WARN: update succeeded' || fail "caseG2b: launcher-failure WARN absent: $out"
   echo "ok: caseG2b broken (dangling) symlink destination refused (intact); update rc stays 0 + WARN"
 else
-  echo "ok: caseG2b broken-symlink refusal SKIPPED (host 'ln -s' produced no real symlink — e.g. MSYS without winsymlinks:nativestrict)"
+  echo "ok: caseG2b broken-symlink refusal SKIPPED (host 'ln -s' produced no real symlink)"
 fi
 
 fixG3="$work/caseG3-checkout"; binG3="$work/caseG3-bin"; mkdir -p "$binG3"
@@ -237,7 +237,7 @@ cat > "$binG3/himmelctl.js" <<'STUB'
 // generated by himmelctl
 require('/old/target/himmelctl.js');
 STUB
-out=$(run_update "$fixG3" "$binG3" "$(winpath "$binG3"):$PATH"); rc=$?
+out=$(run_update "$fixG3" "$binG3" "$binG3:$PATH"); rc=$?
 [ "$rc" -eq 0 ] || fail "caseG3: marked file should be replaced (rc=$rc): $out"
 grepq "$(cat "$binG3/himmelctl.js")" 'caseG3-checkout' \
   || fail "caseG3: marked loader was not re-pointed to this checkout"
@@ -251,7 +251,7 @@ fixG3b="$work/caseG3b-checkout"; binG3b="$work/caseG3b-bin"; mkdir -p "$binG3b"
 build_update_fixture "$fixG3b"
 legacy_suffix="(HIMMEL-$((1000 + 446)))"
 printf "'use strict';\n// generated by himmelctl %s\nrequire('/old/target/himmelctl.js');\n" "$legacy_suffix" > "$binG3b/himmelctl.js"
-out=$(run_update "$fixG3b" "$binG3b" "$(winpath "$binG3b"):$PATH"); rc=$?
+out=$(run_update "$fixG3b" "$binG3b" "$binG3b:$PATH"); rc=$?
 [ "$rc" -eq 0 ] || fail "caseG3b: legacy-marked file should be replaced (rc=$rc): $out"
 grepq "$(cat "$binG3b/himmelctl.js")" 'caseG3b-checkout' \
   || fail "caseG3b: legacy-marked loader was not re-pointed to this checkout"
@@ -261,7 +261,7 @@ fixG3c="$work/caseG3c-checkout"; binG3c="$work/caseG3c-bin"; mkdir -p "$binG3c"
 build_update_fixture "$fixG3c"
 printf "'use strict';\nconsole.log('this wrapper is generated by himmelctl, or so I am told');\n" > "$binG3c/himmelctl.js"
 g3c_before=$(cat "$binG3c/himmelctl.js")
-out=$(run_update "$fixG3c" "$binG3c" "$(winpath "$binG3c"):$PATH"); rc=$?
+out=$(run_update "$fixG3c" "$binG3c" "$binG3c:$PATH"); rc=$?
 [ "$rc" -eq 0 ] || fail "caseG3c: a refused launcher must not fail a successful update (rc=$rc): $out"
 [ "$(cat "$binG3c/himmelctl.js")" = "$g3c_before" ] \
   || fail "caseG3c: a file that only mentions the marker phrase must be left untouched"
@@ -270,34 +270,27 @@ echo "ok: caseG3c a hand-written file that merely mentions the marker phrase is 
 
 fixG4="$work/caseG4-checkout"; binG4="$work/caseG4-bin"
 build_update_fixture "$fixG4"
-run_update "$fixG4" "$binG4" "$(winpath "$binG4"):$PATH" >/dev/null
+run_update "$fixG4" "$binG4" "$binG4:$PATH" >/dev/null
 tmpcount=$(find "$binG4" -name '.*.tmp' 2>/dev/null | wc -l | tr -d ' ')
 [ "$tmpcount" -eq 0 ] || fail "caseG4a: successful write left an orphaned tmp file"
 echo "ok: caseG4a successful write leaves no orphaned tmp"
 
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*)
-    echo "ok: caseG4b partial-on-failure SKIPPED (chmod is a no-op on MSYS/NTFS — can't inject a write failure)"
-    ;;
-  *)
-    fixG4b="$work/caseG4b-checkout"; binG4b="$work/caseG4b-bin"; mkdir -p "$binG4b"
-    build_update_fixture "$fixG4b"
-    cat > "$binG4b/himmelctl.js" <<'STUB'
+fixG4b="$work/caseG4b-checkout"; binG4b="$work/caseG4b-bin"; mkdir -p "$binG4b"
+build_update_fixture "$fixG4b"
+cat > "$binG4b/himmelctl.js" <<'STUB'
 'use strict';
 // generated by himmelctl
 require('/old/target');
 STUB
-    marked_before=$(cat "$binG4b/himmelctl.js")
-    chmod a-w "$binG4b"
-    out=$(run_update "$fixG4b" "$binG4b" "$(winpath "$binG4b"):$PATH"); rc=$?
-    chmod u+w "$binG4b"
-    [ "$rc" -eq 0 ] || fail "caseG4b: a failed launcher write must not fail a successful update (rc=$rc): $out"
-    [ "$(cat "$binG4b/himmelctl.js")" = "$marked_before" ] \
-      || fail "caseG4b: a failed write must leave the existing marked dest untouched (no partial)"
-    grepq "$out" 'WARN: update succeeded' || fail "caseG4b: launcher-failure WARN absent: $out"
-    echo "ok: caseG4b failed write leaves the marked dest untouched (no partial); update rc stays 0 + WARN"
-    ;;
-esac
+marked_before=$(cat "$binG4b/himmelctl.js")
+chmod a-w "$binG4b"
+out=$(run_update "$fixG4b" "$binG4b" "$binG4b:$PATH"); rc=$?
+chmod u+w "$binG4b"
+[ "$rc" -eq 0 ] || fail "caseG4b: a failed launcher write must not fail a successful update (rc=$rc): $out"
+[ "$(cat "$binG4b/himmelctl.js")" = "$marked_before" ] \
+  || fail "caseG4b: a failed write must leave the existing marked dest untouched (no partial)"
+grepq "$out" 'WARN: update succeeded' || fail "caseG4b: launcher-failure WARN absent: $out"
+echo "ok: caseG4b failed write leaves the marked dest untouched (no partial); update rc stays 0 + WARN"
 
 primaryH="$work/caseH-primary"
 mkdir -p "$primaryH"
@@ -306,7 +299,7 @@ build_update_fixture "$primaryH"
 wtH="$work/caseH-worktree"
 if git -C "$primaryH" worktree add -q "$wtH" 2>/dev/null; then
   binH1="$work/caseH1-bin"
-  run_update "$wtH" "$binH1" "$(winpath "$binH1"):$PATH" >/dev/null
+  run_update "$wtH" "$binH1" "$binH1:$PATH" >/dev/null
   loader=$(cat "$binH1/himmelctl.js")
   grepq "$loader" 'caseH-primary' || fail "caseH1: worktree-installed loader must target the PRIMARY checkout"
   case "$loader" in *caseH-worktree*) fail "caseH1: loader must not target the disposable worktree ($loader)" ;; esac
@@ -320,7 +313,7 @@ mkdir -p "$primaryH2"
 build_update_fixture "$primaryH2"
 ( cd "$primaryH2" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -q -m init )
 binH2="$work/caseH2-bin"
-run_update "$primaryH2" "$binH2" "$(winpath "$binH2"):$PATH" >/dev/null
+run_update "$primaryH2" "$binH2" "$binH2:$PATH" >/dev/null
 grepq "$(cat "$binH2/himmelctl.js")" 'caseH2-repo' \
   || fail "caseH2: non-worktree install must target repoRoot (primary == self)"
 echo "ok: caseH2 non-worktree primary install targets repoRoot unchanged"
@@ -350,14 +343,14 @@ cat > "$work/adopter-profile.json" <<'JSON'
 }
 JSON
 for tool in bash git jq python3 npm; do link_hermetic_tool "$tool" "$stubI"; done
-install_path="$(winpath "$binI"):$(winpath "$stubI"):$PATH"
+install_path="$binI:$stubI:$PATH"
 set +e
-out=$(PATH="$install_path" HOME="$(winpath "$homeI")" USERPROFILE="$(winpath "$homeI")" \
+out=$(PATH="$install_path" HOME="$homeI" \
   HIMMELCTL_BASH="$bash_bin" HIMMELCTL_INTERACTIVE=0 \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/caseI-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseI-cache")-luna-config.json" \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureI")" \
-  HIMMELCTL_BIN_DIR="$(winpath "$binI")" \
-  "$node_bin" "$wizard" install --from-profile "$(winpath "$work/adopter-profile.json")" \
+  HIMMELCTL_CACHE_DIR="$work/caseI-cache" HIMMEL_LUNA_CONFIG_PATH="$work/caseI-cache-luna-config.json" \
+  HIMMELCTL_REPO_ROOT="$fixtureI" \
+  HIMMELCTL_BIN_DIR="$binI" \
+  "$node_bin" "$wizard" install --from-profile "$work/adopter-profile.json" \
   </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 1 ] || fail "caseI: install must propagate adopt.sh's non-zero rc unchanged (got rc=$rc): $out"
@@ -365,8 +358,8 @@ set -e
 [ -f "$binI/himmelctl.js" ] || fail "caseI: launcher loader must be written even though adopt.sh failed"
 [ ! -e "$work/caseI-cache/install-profile.json" ] || fail "caseI: a failed install must not be recorded as installed"
 grepq "$out" 'himmelctl install' || fail "caseI: failure message must tell the adopter to run himmelctl install again: $out"
-SHIM_CALL_LOG="$(winpath "$work/caseI-shim-calls.log")" \
-  PATH="$(winpath "$binI"):$PATH" "$binI/himmelctl" status
+SHIM_CALL_LOG="$work/caseI-shim-calls.log" \
+  PATH="$binI:$PATH" "$binI/himmelctl" status
 [ "$(cat "$work/caseI-shim-calls.log")" = 'install:status' ] \
   || fail "caseI: shim written after a failed adopt.sh must still target this checkout"
 echo "ok: caseI failed adopt.sh still applies the PATH shim and records no install"
@@ -382,7 +375,7 @@ if (require.main === module) {
   main();
 }
 STUB
-run_update "$fixtureJ" "$binJ" "$(winpath "$binJ"):$PATH" >/dev/null
+run_update "$fixtureJ" "$binJ" "$binJ:$PATH" >/dev/null
 outJ=$("$binJ/himmelctl" --help 2>&1); rcJ=$?
 [ -n "$outJ" ] || fail "caseJ: generated launcher produced no output — the require.main===module guard swallowed main() (rc=$rcJ)"
 [ "$rcJ" -eq 0 ] || fail "caseJ: generated launcher should exit 0 (got rc=$rcJ): $outJ"
@@ -392,14 +385,14 @@ echo "ok: caseJ generated launcher re-execs bin.js so the require.main===module 
 if command -v jq >/dev/null 2>&1; then
   fixtureK="$work/caseK-checkout"; binK="$work/caseK-bin"; provK="$work/caseK-prov"; mkdir -p "$binK"
   build_update_fixture "$fixtureK"
-  HIMMEL_PROVENANCE_DIR="$(winpath "$provK")" run_update "$fixtureK" "$binK" "$(winpath "$binK"):$PATH" >/dev/null
+  HIMMEL_PROVENANCE_DIR="$provK" run_update "$fixtureK" "$binK" "$binK:$PATH" >/dev/null
   ledK="$provK/provenance.jsonl"
   [ -f "$ledK" ] || fail "caseK: no ledger written at $ledK"
   [ "$(jq -rs '.[0].op' "$ledK")" = "install-begin" ] || fail "caseK: first row is not install-begin"
   [ "$(jq -rs '.[-1] | .op + " " + .status' "$ledK")" = "install-end ok" ] || fail "caseK: session did not end ok"
   [ "$(jq -rs '[.[] | select(.kind=="shim" and .op=="create" and .class=="code")] | length' "$ledK")" = "4" ] \
     || fail "caseK: expected four shim create rows (himmelctl.js + himmelctl + himmel alias + himmel-secrets)"
-  HIMMEL_PROVENANCE_DIR="$(winpath "$provK")" run_update "$fixtureK" "$binK" "$(winpath "$binK"):$PATH" >/dev/null
+  HIMMEL_PROVENANCE_DIR="$provK" run_update "$fixtureK" "$binK" "$binK:$PATH" >/dev/null
   [ "$(jq -rs '[.[] | select(.kind=="shim" and .op=="replace" and .class=="code")] | length' "$ledK")" = "4" ] \
     || fail "caseK: the re-run should record four shim replace rows"
   [ "$(jq -rs '[.[] | select(.op=="install-begin")] | length' "$ledK")" = "2" ] || fail "caseK: each run should be its own session"
