@@ -68,6 +68,9 @@ out="$(HIMMEL_HOOK_INTEGRITY_DIR="$T/pins" run allow.sh+deny.sh)"
 is "$(rows)" "$((before + 1))" "a call refused by the pin check leaves one row"
 check "the row names the changed check as deny/INTEGRITY" "$SHAPE and .exit == 2 and [.members[] | \"\(.member):\(.outcome):\(.reason)\"] == [\"deny.sh:deny:INTEGRITY\"]"
 case "$out" in *'"permissionDecision":"deny"'*changed:*) ok "the pin refusal still reaches Codex";; *) bad "pin refusal output changed: $out";; esac
+printf 'process.exitCode = 3;\n' > "$T/.codex/verify-hooks.js"
+HIMMEL_HOOK_INTEGRITY_DIR="$T/pins" run allow.sh+deny.sh >/dev/null
+check "a pin check that did not run is an error of each check, not a changed one" '.exit == 2 and [.members[] | "\(.member):\(.outcome):\(.reason)"] == ["allow.sh:error:EXIT=3","deny.sh:error:EXIT=3"]'
 rm -rf "$T/pins" "$T/.codex/verify-hooks.js"
 
 run allow.sh+allow.sh >/dev/null
@@ -171,7 +174,7 @@ if command -v node >/dev/null 2>&1; then
     const r = rollupChain({ run: { state: "ok", rows } });
     console.log(r.audit.accepted + " " + r.audit.unverified + " " + r.members["deny.sh"].denials);
   ' 2>&1)"
-  is "$got" "7 0 4" "chain-incidents accepts every Codex row unchanged and counts the denials"
+  is "$got" "8 0 4" "chain-incidents accepts every Codex row unchanged and counts the denials"
 else
   echo "  skip chain-incidents read (no node)"
 fi
