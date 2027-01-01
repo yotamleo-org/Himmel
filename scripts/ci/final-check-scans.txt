@@ -55,6 +55,7 @@ scripts/handover/chief-kit/test-holds.sh	long	119	over 5 seconds
 scripts/handover/chief-kit/test-inbox-audit.sh	run	0
 scripts/handover/chief-kit/test-inbox-send.sh	run	2
 scripts/handover/chief-kit/test-judge-desk.sh	long	95	over 5 seconds
+scripts/handover/chief-kit/test-judge-queue.sh	run	3
 scripts/handover/chief-kit/test-judge-request-prep.sh	long	34	over 5 seconds
 scripts/handover/chief-kit/test-model-check-report.sh	long	19	over 5 seconds
 scripts/handover/chief-kit/test-next-dispatchable.sh	long	910	over 5 seconds
