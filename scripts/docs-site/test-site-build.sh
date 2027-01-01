@@ -414,10 +414,10 @@ proof_has() {
   p=$(proof_item "$1" "$2") || return 1
   case "$p" in *"$3"*) ;; *) return 1 ;; esac
 }
-printf '<li><strong>One road for every change.</strong> x</li>\n<li><strong>Next.</strong> y<br><em><a href="/Himmel/adoption-trail.html">How a change ships</a></em></li>' >"$ctl/proof-untagged"
-check "control: proof_has fails a proof whose tag sits in another item" fails proof_has "$ctl/proof-untagged" 'One road for every change' '<em><a href="/Himmel/adoption-trail.html">How a change ships</a></em>'
-check "control: proof_has passes the tag in its own item" proof_has "$ctl/proof-untagged" 'Next' '<em><a href="/Himmel/adoption-trail.html">How a change ships</a></em>'
-check "IA: Home proof 1 with its How a change ships tag" proof_has "$home" 'One road for every change' '<em><a href="/Himmel/adoption-trail.html">How a change ships</a></em>'
+printf '<li><strong>One road for every change.</strong> x</li>\n<li><strong>Next.</strong> y<br><em><a href="/Himmel/guide/how-a-change-ships.html">How a change ships</a></em></li>' >"$ctl/proof-untagged"
+check "control: proof_has fails a proof whose tag sits in another item" fails proof_has "$ctl/proof-untagged" 'One road for every change' '<em><a href="/Himmel/guide/how-a-change-ships.html">How a change ships</a></em>'
+check "control: proof_has passes the tag in its own item" proof_has "$ctl/proof-untagged" 'Next' '<em><a href="/Himmel/guide/how-a-change-ships.html">How a change ships</a></em>'
+check "IA: Home proof 1 with its How a change ships tag" proof_has "$home" 'One road for every change' '<em><a href="/Himmel/guide/how-a-change-ships.html">How a change ships</a></em>'
 check "IA: Home proof 2 with its reach tag" proof_has "$home" 'Guardrails that hold' '<em>Level 1 · in your project</em>'
 check "IA: Home proof 3 with its reach tag" proof_has "$home" 'Cost you can see' '<em>Level 5</em>'
 review_proof_clean() {
@@ -431,7 +431,7 @@ check "control: review_proof_clean fails a page with no review proof" fails revi
 check "IA: the review proof never claims it runs in your project" review_proof_clean "$home"
 check "IA: Home leaves out the measured line" absent '2,000 pull requests' "$home"
 check "IA: Home primary CTA is Quickstart" grep -qE 'class="sl-link-button[^"]* primary" href="getting-started/"[^>]*>Quickstart' "$home"
-check "IA: Home secondary CTA is How a change ships" grep -qE 'class="sl-link-button[^"]* minimal" href="adoption-trail\.html"[^>]*>How a change ships' "$home"
+check "IA: Home secondary CTA is How a change ships" grep -qE 'class="sl-link-button[^"]* minimal" href="guide/how-a-change-ships\.html"[^>]*>How a change ships' "$home"
 check "IA: Home has exactly one h1" is "$(grep -o '<h1' "$home" | wc -l | tr -d ' ')" 1
 check "IA: the docs map is still built" test -f "$dist/docs-map/index.html"
 
