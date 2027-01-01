@@ -169,9 +169,11 @@ def main(args):
     if len(args) != 3 or not re.fullmatch(r"[1-9][0-9]*", args[0]) or args[1] not in (*SAYS, "join"):
         sys.exit(__doc__)
     pr, what, which = args
-    now = json.loads(call("gh", "pr", "view", pr, "--json", "state,headRefOid"))
+    now = json.loads(call("gh", "pr", "view", pr, "--json", "state,headRefOid,baseRefName"))
     if now["state"] != "OPEN":
         refuse(f"#{pr} is {now['state'].lower()}")
+    if now["baseRefName"] != "main":
+        refuse(f"#{pr} does not go to main")
     version = now["headRefOid"]
     if what == "join":
         if not re.fullmatch(r"[0-9a-f]{40}", which):

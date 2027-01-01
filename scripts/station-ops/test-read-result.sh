@@ -53,7 +53,7 @@ with sqlite3.connect(db) as c:
 PY
 }
 A=aaaa111111111111111111111111111111111111 B=bbbb222222222222222222222222222222222222
-at() { printf '{"state":"%s","headRefOid":"%s"}\n' "${2:-OPEN}" "$1" > "$T/view"; }
+at() { printf '{"state":"%s","headRefOid":"%s","baseRefName":"%s"}\n' "${2:-OPEN}" "$1" "${3:-main}" > "$T/view"; }
 fresh() { : > "$T/marks"; at "$A"; echo '[{"filename":"app.txt"}]' > "$T/files"; }
 rr() { out="$(python3 -I "$W/scripts/station-ops/read-result.py" 5 "$@" 2>&1)"; rc=$?; marked="$(cut -f2 "$T/marks" | tr '\n' ' ')"; }
 refused() { is "$1: refused" "$rc" 1; has "$1: the reason" "$out" "$2"; is "$1: nothing is marked" "$marked" ""; }
@@ -83,6 +83,7 @@ is "with the guard reader it is read and judged" "$marked" "reader judge guard r
 
 fresh; at "$B"; rr reader r1; refused "a word about another version" "GitHub's version is $B"
 fresh; at "$A" MERGED; rr reader r1; refused "a change that is merged" "#5 is merged"
+fresh; at "$A" OPEN release; rr reader r1; refused "a change that goes to another branch" "#5 does not go to main"
 fresh; rr judge r1; refused "a reader is no judge" "does not end with the line '<full version> judge: none'"
 fresh; rr reader nobody; refused "an unknown thread" "no thread nobody"
 say r2 claude-fable-5-2 assistant "$A reader: none"; say r2 claude-fable-5-2 assistant "$A reader: 1 finding"

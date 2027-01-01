@@ -16,7 +16,7 @@ python3 scripts/station-ops/read-result.py <pr> join <old version>   # after a p
 | `read-and-judged` | Reader and judge are there, and for a path of main's `scripts/ci/ci-trust-paths.txt` the guard reader too; also for a change of 300 files or more, because GitHub names no more |
 
 It marks nothing when the answer names findings or another version, when the model that read also wrote a part of the
-change (the `Co-Authored-By` lines), or when the pull request is not open.
+change (the `Co-Authored-By` lines), or when the pull request is not open or does not go to main.
 
 - **Text of a status:** the model, the lines of the change at the first reading and now, and the round. These numbers
   only show that a change grows; they refuse nothing.
