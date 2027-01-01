@@ -378,7 +378,7 @@ if [ "$needs_lib" = 1 ]; then
                   elif $t == "delegate_task" and ((($in.target | objects | .environmentId) // null) != null) then "a remote target.environmentId is not allowed"
                   elif ($prompt | type) != "string" then "the prompt must be a string"
                   elif ($prompt | split("\n") | any(test("^> \\*\\*Maintainer:\\*\\* hook-edit — .+")) | not) then "the prompt lacks the \"> **Maintainer:** hook-edit — <reason>\" line"
-                  elif ($prompt | split("\n") | any(. == $marker) | not) then "the prompt lacks the exact RETASK (maintainer) marker line"
+                  elif ($prompt | split("\n") | any(. == $marker) | not) then "the prompt lacks this exact line: \($marker)"
                   else empty end' <<<"$input" 2>/dev/null) \
                 || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
             if [ -n "$shape" ]; then
