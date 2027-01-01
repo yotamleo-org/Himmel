@@ -11,12 +11,6 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
     GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 unset HIMMEL_ANTIGRAVITY_FOREIGN
-for _v in $(compgen -e); do
-    case "$_v" in
-        *_OK) unset "$_v" ;;
-    esac
-done
-unset _v
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "antigravity-hook-adapter.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 HS_LOADED=1
