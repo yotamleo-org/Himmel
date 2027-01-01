@@ -367,7 +367,7 @@ else
 fi
 
 echo "== inbox door"
-SEND="$root/scripts/handover/chief-kit/inbox-send.sh"
+SEND="$root/scripts/handover/inbox-send.sh"
 INBOX="$HANDOVER_DIR/inbox/ACME-1-chief.md"
 rc=0; bash "$SEND" ACME-1-chief "from a test" >"$TMP/i.out" 2>&1 || rc=$?
 eq "I1 a test's send to a real inbox exits 77" "$rc" 77
@@ -900,6 +900,11 @@ reset
 rc="$(env SCORECARD_CRONTAB="env crontab" SCORECARD_RUNNER_DIR="$TMP/hermetic-runner-ssm" SCORECARD_STATE_DIR="$TMP/cad-state-ssm" bash "$root/scripts/eval/stability-scorecard.sh" arm >"$TMP/cad.out" 2>&1; echo $?)"
 eq "SSM a multi-word crontab command with a temp runner dir is refused" "$rc" 77
 eq "SSM and installs nothing" "$(calls_exact 'crontab -')" 0
+for cmd in " crontab" "$BIN/cron*"; do
+  reset
+  env SCORECARD_CRONTAB="$cmd" HANDOVER_DIR="$TMP" USER_SLUG=tester SCORECARD_RUNNER_DIR="$TMP/hermetic-runner-ssm" bash "$root/scripts/eval/stability-scorecard.sh" arm >"$TMP/cad.out" 2>&1
+  eq "SSM the crontab command '${cmd##*/}' installs nothing" "$(calls_exact 'crontab -')" 0
+done
 reset
 rc="$(env SCORECARD_CRONTAB="env crontab" SCORECARD_RUNNER_DIR="$TMP/hermetic-runner-ssm" SCORECARD_STATE_DIR="$TMP/cad-state-ssm" CRON_LIST="$TMP/cron-list-SS" bash "$root/scripts/eval/stability-scorecard.sh" disarm >"$TMP/cad.out" 2>&1; echo $?)"
 eq "SSM a multi-word crontab command with a temp runner dir is refused on disarm" "$rc" 77

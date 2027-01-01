@@ -19,15 +19,16 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/notify-prompt.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 CALLS="$T/calls"
-mkdir -p "$T/inst/scripts/hooks" "$T/inst/scripts/handover/chief-kit"
+mkdir -p "$T/inst/scripts/hooks" "$T/inst/scripts/handover"
 cp "$SRC_HOOK" "$T/inst/scripts/hooks/notify-chief-on-prompt.sh" || exit 1
 HOOK="$T/inst/scripts/hooks/notify-chief-on-prompt.sh"
-SEND="$T/inst/scripts/handover/chief-kit/inbox-send.sh"
+SEND="$T/inst/scripts/handover/inbox-send.sh"
 cat > "$SEND" <<'EOS'
 #!/usr/bin/env bash
 printf '%s\t%s\n' "$1" "$2" >> "$CALLS_FILE"
 EOS
 export CALLS_FILE="$CALLS"
+if [ -x "$HERE/../handover/inbox-send.sh" ]; then ok "the program the hook starts is in this tree"; else bad "the program the hook starts is in this tree"; fi
 
 fire() {
     local nt="$1" sid="$2"; shift 2

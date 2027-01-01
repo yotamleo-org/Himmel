@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# test-look-timeout.sh — a working command goes on past its limit, a hung one is reported and stopped.
+# Promise: a command that still works is not cut off at its limit, and one that hangs or was stopped is never called passed.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=prim.sh
+. "$HERE/prim.sh" || exit 1
+t=$(tmpdir) || exit 1
+trap 'rm -rf "$t"' EXIT
+fails=0
+check() {
+    if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: got [$2] want [$3]"; fails=$((fails + 1)); fi
+}
+says() {
+    if grep -Eq "$2" "$t/$3.look"; then echo "ok - $1"; else echo "FAIL - $1: $(cat "$t/$3.look")"; fails=$((fails + 1)); fi
+}
+look() {
+    local id=$1 limit=$2 most=$3
+    shift 3
+    exec > "$t/$id.log" 2>&1
+    bash "$HERE/look-timeout.sh" --name "$id" --log "$t/$id.log" --report "$t/$id.look" --limit "$limit" --most "$most" --grace 1 -- "$@"
+    printf '%s\n' "$?" > "$t/$id.code"
+}
+cat > "$t/slow.sh" <<'SHEOF'
+while [ "$SECONDS" -lt 8 ]; do echo row; sleep 0.3; done
+exit 7
+SHEOF
+printf 'echo row\nsleep 60\n' > "$t/hung.sh"
+printf 'while :; do :; done\n' > "$t/spin.sh"
+printf 'while :; do echo row; sleep 0.3; done\n' > "$t/endless.sh"
+cat > "$t/deaf.sh" <<'SHEOF'
+trap '' TERM
+echo $$ > "$1"
+while :; do sleep 1; done
+SHEOF
+cat > "$t/asks.sh" <<'SHEOF'
+trap 'cp "$1" "$2"; : > "$1"; exit 0' TERM
+while :; do sleep 0.2; done
+SHEOF
+cat > "$t/killed.sh" <<'SHEOF'
+kill -KILL $$
+SHEOF
+cat > "$t/outside.sh" <<'SHEOF'
+trap '' TERM
+echo $$ > "$1"
+while :; do sleep 1; done
+SHEOF
+
+alive() { if kill -0 "$(cat "$1")" 2>/dev/null; then echo yes; else echo no; fi; }
+look slow 3 60 bash "$t/slow.sh" &
+look hung 08 60 bash "$t/hung.sh" &
+look spin 3 60 bash "$t/spin.sh" &
+look endless 3 6 bash "$t/endless.sh" &
+look deaf 3 60 bash "$t/deaf.sh" "$t/deaf.pid" &
+look asks 3 60 bash "$t/asks.sh" "$t/asks.look" "$t/seen" &
+look killed 20 60 bash "$t/killed.sh" &
+printf 'typed\n' | look input 20 60 cat &
+bash "$HERE/look-timeout.sh" --name term --log "$t/none" --report "$t/term.look" --limit 40 --most 60 --grace 1 -- \
+    bash "$t/outside.sh" "$t/term.pid" &
+term=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ ! -s "$t/term.pid" ] || break; sleep 0.5; done
+check "the command of the next rows runs" "$(alive "$t/term.pid")" yes
+kill -TERM "$term"
+wait "$term"
+check "a stop from outside is passed on" "$?" 143
+wait
+check "and the command is gone" "$(alive "$t/term.pid")" no
+check "a command that writes past its limit ends by itself, with its own code" "$(cat "$t/slow.code")" 7
+says "and a line says so" '^\[LOOK\] slow after .*still working, not stopped$' slow
+check "a silent command is stopped" "$(cat "$t/hung.code")" 124
+says "and reported first" '^\[LOOK\] hung after .*no sign of progress, stopping it\. Its processes:$' hung
+says "with its processes" '^ +[0-9]+ S.*sleep$' hung
+check "a command that computes without a line is stopped" "$(cat "$t/spin.code")" 124
+check "a command that writes without end is stopped" "$(cat "$t/endless.code")" 124
+says "at the most it may take" '^\[LOOK\] endless after [67]s .*the run has no time left, stopping it' endless
+check "a command that ignores TERM is stopped" "$(cat "$t/deaf.code")" 124
+check "and is gone" "$(alive "$t/deaf.pid")" no
+check "what was seen is written before the stop reaches the command" "$(grep -c 'no sign of progress, stopping it' "$t/seen")" 1
+check "a command that ends with 0 on the stop still counts as stopped" "$(cat "$t/asks.code")" 124
+check "a killed command gives its own code" "$(cat "$t/killed.code")" 137
+check "the input reaches the command" "$(cat "$t/input.log")" typed
+bash "$HERE/look-timeout.sh" --name x --log "$t/a" --report "$t/a" --limit 1 --most 1 --grace 0 -- true 2>/dev/null
+check "one file for log and report is refused" "$?" 2
+[ "$fails" -eq 0 ] || { echo "FAIL: $fails"; exit 1; }
+echo "all passed"

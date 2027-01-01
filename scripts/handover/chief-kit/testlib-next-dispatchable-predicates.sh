@@ -648,7 +648,7 @@ p_run --why-ticket HIMMEL-11001; p_unknown 'P8(g) malformed mirror'
 has 'P8(g) absent key reason' "$P_OUT" 'not in the mirror or the body file'
 for missing in platform-dropped.re pr_remainder.py proof_staging.py; do
     p_reset; p_mk HIMMEL-11001; p_tree "$missing"
-    case "$missing" in pr_remainder.py) rm "$PT/scripts/lib/$missing" ;; *) rm "$PT/scripts/handover/chief-kit/$missing" ;; esac
+    case "$missing" in pr_remainder.py) rm "$PT/scripts/lib/$missing" ;; platform-dropped.re) rm "$PT/scripts/handover/$missing" ;; *) rm "$PT/scripts/handover/chief-kit/$missing" ;; esac
     p_run --why-ticket HIMMEL-11001; p_unknown "P8(h/i/m) missing $missing"
 done
 p_reset; p_mk HIMMEL-11001

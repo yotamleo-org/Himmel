@@ -50,7 +50,7 @@ cmd_chief() {
         alert "no chief is live to tell: $text" "no held *-chief or *-console queue lock" "read the digest and the router log"
         return 1
     fi
-    if ! bash "${FAILURE_ROUTE_INBOX_SEND:-$ROOT/scripts/handover/chief-kit/inbox-send.sh}" "$chief" "$text"; then
+    if ! bash "${FAILURE_ROUTE_INBOX_SEND:-$ROOT/scripts/handover/inbox-send.sh}" "$chief" "$text"; then
         alert "the chief line to $chief was not sent: $text" "inbox-send failed" "read the digest"
         return 1
     fi

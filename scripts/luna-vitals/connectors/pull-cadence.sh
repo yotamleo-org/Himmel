@@ -12,8 +12,8 @@ case "${1:-}" in
     CRONTAB_BIN="${PULLCADENCE_CRONTAB:-crontab}"
 
     _CADENCE_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    # shellcheck source=../../lib/prim.sh
-    . "$_CADENCE_SCRIPT_DIR/../../lib/prim.sh"
+    # shellcheck source=../../lib/crontab-locked-rmw.sh
+    . "$_CADENCE_SCRIPT_DIR/../../lib/crontab-locked-rmw.sh"
 
     resolve_user_home() {
         if [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
@@ -181,7 +181,7 @@ EOF
         rc=$?
         set -e
         if [ "$rc" -ne 0 ]; then
-            if [ "$rc" -eq 1 ] && { [ ! -s "$err_file" ] || grep -qi 'no crontab' "$err_file"; }; then
+            if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err_file")"; then
                 CRON_TAB=""
             else
                 echo "ERR pull-cadence: crontab -l failed (rc=$rc) — refusing to treat as an empty crontab:" >&2
