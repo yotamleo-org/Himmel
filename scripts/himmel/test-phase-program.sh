@@ -19,7 +19,7 @@ sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{
 
 co="$tmp/checkout"; PIN="$co/scripts/hooks/lib/phase-pin.sh"
 mkdir -p "$co/scripts/himmel/phase" "$co/scripts/hooks/lib" "$co/scripts/lib"
-cp "$HERE/../lib/resolve-node.sh" "$co/scripts/lib/"
+cp "$HERE/../lib/resolve-node.sh" "$HERE/../lib/release-check.sh" "$co/scripts/lib/"
 cp "$HERE/phase-program.sh" "$HERE/phase-entry.sh" "$co/scripts/himmel/"
 CMD="$co/scripts/himmel/phase-program.sh"
 BIN="$HOME/.himmel/phase/himmel"

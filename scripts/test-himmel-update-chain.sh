@@ -928,6 +928,8 @@ echo "Test 14: fast_checks — the update places the program the pin file names,
 make_mock_clone
 mkdir -p "$CHECKOUT_DIR/scripts/himmel" "$CHECKOUT_DIR/scripts/hooks/lib" "$TMP/net14"
 cp "$(dirname "$SCRIPT")/himmel/phase-program.sh" "$CHECKOUT_DIR/scripts/himmel/"
+mkdir -p "$CHECKOUT_DIR/scripts/lib"
+cp "$(dirname "$SCRIPT")/lib/release-check.sh" "$CHECKOUT_DIR/scripts/lib/"
 printf 'the program\n' > "$TMP/net14/program"
 if command -v sha256sum >/dev/null 2>&1; then sum_14=$(sha256sum < "$TMP/net14/program"); else sum_14=$(shasum -a 256 < "$TMP/net14/program"); fi
 sum_14=${sum_14%% *}

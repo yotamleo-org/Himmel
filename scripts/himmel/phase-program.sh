@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/himmel/phase-program.sh - fetch, place or remove the himmel program that phase-entry.sh asks, count its calls.
 # standalone-cli: operator — run by hand, the on and off switch of the program on this machine.
-# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due | fetch | off | state | count. Platform guard: POSIX bash 3.2+, no sourced files; sha256sum or shasum.
+# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due | fetch | off | state | count. Platform guard: POSIX bash 3.2+, fetch sources scripts/lib/release-check.sh; sha256sum or shasum.
 set -uo pipefail
 
 usage() { echo "usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due | fetch | off | state | count" >&2; exit 2; }
@@ -106,11 +106,13 @@ case "${1:-}" in
             *) die "the pin file of this checkout has another form; nothing changed" ;;
         esac
         [ "$1" = fetch ] || { echo "$want"; exit 0; }
+        # shellcheck source=../lib/release-check.sh
+        . "$here/../lib/release-check.sh" || die "cannot read where the releases are; nothing changed"
         mkdir -p "$dir" || die "cannot create $dir"
         got=$(mktemp "$dir/.got.XXXXXX") || die "cannot write in $dir" # prim-ok: the program command runs with no shared lib loaded
         trap 'rm -f "$got"' EXIT
         curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --max-filesize 100000000 \
-            -o "$got" "https://github.com/yotamleo-org/Himmel/releases/download/phase-program/himmel-$want" || die "the download failed; nothing changed"
+            -o "$got" "$HIMMEL_RELEASES_PAGE/download/phase-program/himmel-$want" || die "the download failed; nothing changed"
         bash -p "$0" on "$got" "$want" || exit 1 ;;
     off)
         [ $# -eq 1 ] || usage

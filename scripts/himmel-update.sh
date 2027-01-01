@@ -1958,10 +1958,8 @@ update_luna_mcp() {
 }
 
 update_fast_checks() {
-    local said rc=0 program="$ROOT/scripts/himmel/phase-program.sh" gitdir common verb=fetch
-    gitdir=$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null) || return 0
-    common=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-    [ "$gitdir" = "$common" ] || return 0
+    local said rc=0 program="$ROOT/scripts/himmel/phase-program.sh" verb=fetch
+    [ -d "$ROOT/.git" ] || return 0
     [ "$1" != check ] || verb=due
     said=$(bash -p "$program" "$verb" 2>&1) || rc=$?
     [ "$rc" != 3 ] || return 0
