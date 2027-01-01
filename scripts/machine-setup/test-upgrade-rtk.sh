@@ -177,72 +177,48 @@ case "$SRC" in
   *) fail "the .deb download curl call is missing --max-time" ;;
 esac
 
-echo "[test-upgrade-rtk] concurrency lock: a held lock refuses fast (rc=3), touches nothing (CR round 4)"
+echo "[test-upgrade-rtk] one upgrade at a time: a second run refuses fast (rc=3) and touches nothing"
+RUNS="$TMP_ROOT/runs"; mkdir -p "$RUNS" "$HIMMEL_STATE_DIR"
+LOCK="$HIMMEL_STATE_DIR/rtk-upgrade.lock"
+upgrade_with() {
+  env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_LATEST_TAG=v0.44.0 RTK_DOWNLOAD_CMD="$1" bash "$UPGRADE"
+}
+cat > "$RUNS/slow.sh" <<EOF
+: > "$RUNS/in"
+i=0; while [ \$i -lt 200 ] && [ ! -e "$RUNS/go" ]; do sleep 0.1; i=\$((i + 1)); done
+exit 1
+EOF
 reset_fixture
-LOCK_DIR="$HIMMEL_STATE_DIR/rtk-upgrade.lock"
-mkdir -p "$LOCK_DIR"
-printf 'pid=%s\nhost=held-by-this-test\nstarted=%s\n' "$$" "$(date +%s)" > "$LOCK_DIR/owner"
+upgrade_with "sh '$RUNS/slow.sh'" > /dev/null 2>&1 &
+slow=$!
+i=0; while [ "$i" -lt 100 ] && [ ! -e "$RUNS/in" ]; do sleep 0.1; i=$((i + 1)); done
+if [ -e "$RUNS/in" ]; then pass "the first run is inside its install step"; else fail "fixture: the first run never reached its install step"; fi
+touch -t 202001010000 "$LOCK"
 before="$(cat "$RTK_FIXTURE")"
 out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_INSTALL_DIR="$INSTALL_DIR" \
       RTK_LATEST_TAG=v0.44.0 RTK_DOWNLOAD_CMD="bash '$FIX_DIR/install-ok.sh'" \
       bash "$UPGRADE" 2>&1); rc=$?
-assert_rc "lock held -> rc 3" 3 "$rc"
-assert_contains "lock-held message names the lock path" "$LOCK_DIR" "$out"
-after="$(cat "$RTK_FIXTURE")"
-if [ "$before" = "$after" ]; then pass "held lock left the live binary untouched"; else fail "held lock did NOT prevent the live binary from being overwritten"; fi
-if [ -e "$INSTALL_DIR/rtk.pre-upgrade.bak" ]; then fail "held lock did NOT prevent a backup from being written"; else pass "held lock left no backup file"; fi
-if [ -e "$FIX_DIR/invoked-ok" ]; then fail "held lock did NOT prevent the install step from running"; else pass "held lock never invoked the install step"; fi
-rm -rf "$LOCK_DIR"
+assert_rc "a running upgrade keeps its lock, however old the lock file is -> rc 3" 3 "$rc"
+assert_contains "the message names the lock path" "$LOCK" "$out"
+if [ "$before" = "$(cat "$RTK_FIXTURE")" ]; then pass "the second run left the live binary untouched"; else fail "the second run overwrote the live binary"; fi
+if [ -e "$INSTALL_DIR/rtk.pre-upgrade.bak" ]; then fail "the second run wrote a backup"; else pass "the second run left no backup file"; fi
+if [ -e "$FIX_DIR/invoked-ok" ]; then fail "the second run ran the install step"; else pass "the second run never invoked the install step"; fi
+: > "$RUNS/go"; wait "$slow"
 
-echo "[test-upgrade-rtk] a stale lock is taken over by one run only, a live owner keeps its lock"
-LT="$(mktemp -d "${TMPDIR:-/tmp}/rtk-lock.XXXXXX")" || exit 1
-sed -n '/^RTK_LOCK_DIR=""/,/^INSTALL_DIR=/p' "$UPGRADE" | sed '$d' > "$LT/lock.sh"
-mkdir "$LT/bin"
-# On the old code both runs reach rm; b then waits until a holds the lock, so b removes a live lock every time.
-# shellcheck disable=SC2016
-printf '#!/bin/sh\n: > "$LT/at.$WHO"\ncase $WHO in a) want=at.b ;; *) want=got.a ;; esac\ni=0; while [ $i -lt 10 ] && [ ! -e "$LT/$want" ]; do sleep 0.05; i=$((i + 1)); done\nexec %s "$@"\n' "$(command -v rm)" > "$LT/bin/rm"; chmod +x "$LT/bin/rm"
-lock_try() {
-  # shellcheck disable=SC2016,SC2097,SC2098
-  LT="$LT" WHO="$1" PATH="$LT/bin:$PATH" bash -c '. "$1/lock.sh"; if rtk_lock_acquire "$1/l" 2>/dev/null; then : > "$1/got.$2"; fi; : > "$1/done.$2"
-    i=0; while [ "$i" -lt 100 ] && ! { [ -e "$1/done.a" ] && [ -e "$1/done.b" ]; }; do sleep 0.05; i=$((i + 1)); done' _ "$LT" "$1"
-}
-bash -c 'exit 0' & dead=$!; wait "$dead"
-host="$(bash -c '. "$1"; _rtk_lock_host' _ "$LT/lock.sh")"
-both=0 none=0
+together=0 none=0
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  rm -rf "$LT/l" "$LT"/got.* "$LT"/done.* "$LT"/at.*
-  mkdir "$LT/l"; printf 'pid=%s\nhost=%s\nstarted=1\n' "$dead" "$host" > "$LT/l/owner"
-  lock_try a & sleep 0.02; lock_try b & wait
-  if [ -e "$LT/got.a" ] && [ -e "$LT/got.b" ]; then both=$((both + 1)); elif [ ! -e "$LT/got.a" ] && [ ! -e "$LT/got.b" ]; then none=$((none + 1)); fi
+  rm -rf "${RUNS:?}"/*; reset_fixture
+  echo "left behind by a run that is gone" > "$LOCK"; touch -t 202001010000 "$LOCK"
+  cat > "$RUNS/race.sh" <<EOF
+echo x >> "$RUNS/entered"
+i=0; while [ \$i -lt 100 ] && [ ! -e "$RUNS/done" ] && [ "\$(grep -c x "$RUNS/entered")" -lt 2 ]; do sleep 0.05; i=\$((i + 1)); done
+exit 1
+EOF
+  for _ in a b; do { upgrade_with "sh '$RUNS/race.sh'" > /dev/null 2>&1; : > "$RUNS/done"; } & done
+  wait
+  case "$(grep -c x "$RUNS/entered" 2>/dev/null)" in 1) ;; 2) together=$((together + 1)) ;; *) none=$((none + 1)) ;; esac
 done
-if [ "$both.$none" = 0.0 ]; then pass "20 of 20 times exactly one run took the stale lock"; else fail "of 20 tries both runs held the lock $both times, neither $none times"; fi
-if [ -e "$LT/l" ] || [ -e "$LT/l.reclaim" ]; then fail "a lock folder was left behind"; else pass "no lock folder is left behind"; fi
-rm -rf "$LT"/got.* "$LT"/done.*; : > "$LT/done.b"
-mkdir "$LT/l"; printf 'pid=%s\nhost=%s\nstarted=1\n' "$$" "$host" > "$LT/l/owner"
-lock_try a
-if [ ! -e "$LT/got.a" ] && grep -q "^pid=$$\$" "$LT/l/owner"; then pass "a live owner keeps its lock, however old"; else fail "a live owner lost its lock to age"; fi
-printf 'pid=1\nhost=another-host\nstarted=1\n' > "$LT/l/owner"
-lock_try a
-if [ -e "$LT/got.a" ]; then pass "a lock from another host is taken over once it is too old"; else fail "an old lock from another host was not taken over"; fi
-rm -rf "$LT/l" "$LT"/got.*; mkdir "$LT/l" "$LT/l.reclaim"; touch -t 202001010000 "$LT/l.reclaim"
-printf 'pid=%s\nhost=%s\nstarted=1\n' "$dead" "$host" > "$LT/l/owner"
-lock_try a
-if [ -e "$LT/got.a" ] && [ ! -e "$LT/l.reclaim" ]; then pass "a clear-up that was killed halfway does not block later runs"; else fail "a left-over reclaim folder blocks the stale lock"; fi
-rm -rf "$LT"
-
-echo "[test-upgrade-rtk] two whole runs with default folders: the second one refuses"
-reset_fixture
-SLOW="$(mktemp -d "${TMPDIR:-/tmp}/rtk-slow.XXXXXX")" || exit 1
-env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_LATEST_TAG=v0.44.0 \
-  RTK_DOWNLOAD_CMD=": > '$SLOW/in'; i=0; while [ \$i -lt 200 ] && [ ! -e '$SLOW/go' ]; do sleep 0.1; i=\$((i + 1)); done; exit 1" \
-  bash "$UPGRADE" > /dev/null 2>&1 &
-slow=$!
-i=0; while [ "$i" -lt 100 ] && [ ! -e "$SLOW/in" ]; do sleep 0.1; i=$((i + 1)); done
-if [ -e "$SLOW/in" ]; then pass "the first run is inside its install step"; else fail "fixture: the first run never reached its install step"; fi
-out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_LATEST_TAG=v0.44.0 RTK_DOWNLOAD_CMD=false bash "$UPGRADE" 2>&1); rc=$?
-assert_rc "a second run with default folders -> rc 3" 3 "$rc"
-: > "$SLOW/go"; wait "$slow"
-rm -rf "$SLOW"
+if [ "$together.$none" = 0.0 ]; then pass "20 of 20 times one of two runs started together went ahead, past a left-over lock file"; else fail "of 20 tries both runs went ahead $together times, neither $none times"; fi
 
 echo "[test-upgrade-rtk] is_newer ignores a suffix (CR: was sort -V, which BSD sort lacks)"
 reset_fixture
@@ -280,11 +256,8 @@ else
 fi
 post_version=$("$RTK_FIXTURE" --version 2>&1)
 assert_contains "restored fixture reports the original version again" "0.43.0" "$post_version"
-if [ -e "$HIMMEL_STATE_DIR/rtk-upgrade.lock" ]; then
-  fail "lock left behind after a failed (rolled-back) run"
-else
-  pass "lock released after a failed (rolled-back) run"
-fi
+upgrade_with false > /dev/null 2>&1; rc=$?
+assert_rc "the lock is free again after a failed (rolled-back) run" 4 "$rc"
 
 echo "[test-upgrade-rtk] install step itself failing -> rc 4, fixture untouched (never replaced)"
 reset_fixture

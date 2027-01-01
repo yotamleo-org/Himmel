@@ -77,8 +77,6 @@ Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
   RTK_UPGRADE_ARCH       force x86_64|aarch64 instead of deriving from
                         `uname -m`, for the tarball asset name (only
                         consulted on the "other" RTK_BIN_OWNER branch).
-  RTK_UPGRADE_LOCK_TTL   seconds after which a lock taken on another host is
-                        presumed abandoned and reclaimed (default: 1800).
 
 Exit codes:
   0  upgraded, or already current (both are a clean no-op on re-run)
@@ -213,85 +211,22 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-RTK_LOCK_DIR=""
-RTK_LOCK_OWNED=0
-
-_rtk_lock_host() {
-  printf '%s' "$(uname -n 2>/dev/null || echo unknown)"
-}
-
-_rtk_lock_field() {
-  local k v
-  while IFS='=' read -r k v; do
-    [ "$k" = "$2" ] && { printf '%s' "$v"; return 0; }
-  done < "$1" 2>/dev/null
-  return 0
-}
-
-# shellcheck disable=SC2329,SC2317  # invoked via the EXIT trap
-rtk_lock_release() {
-  [ "$RTK_LOCK_OWNED" -eq 1 ] || return 0
-  rm -f "$RTK_LOCK_DIR/owner" 2>/dev/null
-  rmdir "$RTK_LOCK_DIR" 2>/dev/null
-  RTK_LOCK_OWNED=0
-}
-
-rtk_lock_acquire() {
-  local dir="$1" ttl="${RTK_UPGRADE_LOCK_TTL:-1800}"
-  RTK_LOCK_DIR="$dir"
-  if mkdir "$dir" 2>/dev/null; then
-    if ( set -C; printf 'pid=%s\nhost=%s\nstarted=%s\n' "$$" "$(_rtk_lock_host)" "$(date +%s)" > "$dir/owner" ) 2>/dev/null; then
-      RTK_LOCK_OWNED=1
-      trap rtk_lock_release EXIT
-      return 0
-    fi
-    [ -e "$dir/owner" ] || rmdir "$dir" 2>/dev/null
-    return 1
-  fi
-
-  local o_pid o_host o_started now age=-1 this_host stale=0
-  o_pid=$(_rtk_lock_field "$dir/owner" pid)
-  o_host=$(_rtk_lock_field "$dir/owner" host)
-  o_started=$(_rtk_lock_field "$dir/owner" started)
-  this_host=$(_rtk_lock_host)
-  now=$(date +%s)
-  case "$o_started" in
-    ''|*[!0-9]*) ;;
-    *) age=$(( now - 10#$o_started )) ;;
-  esac
-  if [ -n "$o_pid" ] && [ "$o_host" = "$this_host" ]; then
-    kill -0 "$o_pid" 2>/dev/null || stale=1
-  elif [ "$age" -ge "$ttl" ]; then
-    stale=1
-  fi
-
-  if [ "$stale" -eq 1 ] && [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then
-    rmdir "$dir.reclaim" 2>/dev/null
-  fi
-  if [ "$stale" -eq 1 ] && mkdir "$dir.reclaim" 2>/dev/null; then
-    if [ "$(_rtk_lock_field "$dir/owner" pid) $(_rtk_lock_field "$dir/owner" host) $(_rtk_lock_field "$dir/owner" started)" = "$o_pid $o_host $o_started" ]; then
-      rm -f "$dir/owner" 2>/dev/null
-      rmdir "$dir" 2>/dev/null
-    fi
-    rmdir "$dir.reclaim" 2>/dev/null
-    if mkdir "$dir" 2>/dev/null \
-       && ( set -C; printf 'pid=%s\nhost=%s\nstarted=%s\n' "$$" "$this_host" "$(date +%s)" > "$dir/owner" ) 2>/dev/null; then
-      echo "upgrade-rtk: cleared an abandoned lock (pid=${o_pid:-?} host=${o_host:-?} age=${age}s) at $dir" >&2
-      RTK_LOCK_OWNED=1
-      trap rtk_lock_release EXIT
-      return 0
-    fi
-  fi
-
-  echo "upgrade-rtk: another upgrade already holds the lock (pid=${o_pid:-unknown} host=${o_host:-unknown} age=${age}s) -- $dir" >&2
+RTK_LOCK="${HIMMEL_STATE_DIR:-$HOME/.himmel/state}/rtk-upgrade.lock"
+# shellcheck source=../lib/flock.sh
+. "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/flock.sh" || exit 2
+type himmel_flock >/dev/null 2>&1 || { echo "upgrade-rtk: neither flock nor perl found, so two upgrades could not be kept apart -- install perl or util-linux." >&2; exit 2; }
+if ! mkdir -p "${RTK_LOCK%/*}" || ! : >> "$RTK_LOCK"; then
+  echo "upgrade-rtk: cannot write the lock file $RTK_LOCK" >&2
+  exit 2
+fi
+exec 9>> "$RTK_LOCK"
+if ! himmel_flock -n 9; then
+  echo "upgrade-rtk: another upgrade is running and holds the lock $RTK_LOCK" >&2
   echo "    refusing to queue -- the nightly cadence never stacks concurrent upgrades. Re-run once it finishes." >&2
-  return 1
-}
+  exit 3
+fi
 
 INSTALL_DIR="${RTK_INSTALL_DIR:-$(tmpdir)}"
-RTK_LOCK_ROOT="${HIMMEL_STATE_DIR:-$HOME/.himmel/state}"
-mkdir -p "$RTK_LOCK_ROOT" || exit 2
-rtk_lock_acquire "$RTK_LOCK_ROOT/rtk-upgrade.lock" || exit 3
 mkdir -p "$INSTALL_DIR"
 BACKUP="$INSTALL_DIR/rtk.pre-upgrade.bak"
 if ! cp -p "$RTK_BIN_PATH" "$BACKUP" 2>/dev/null && ! cp "$RTK_BIN_PATH" "$BACKUP"; then
