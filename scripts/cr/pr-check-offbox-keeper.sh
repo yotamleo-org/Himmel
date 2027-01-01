@@ -391,16 +391,13 @@ python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the
     lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip uv \
     wget xxd xz zip zsh zstd </dev/null) || die "cannot look for the tools"
 [ -z "$missing" ] || unfit "the machine has no$missing"
-if [ "$place" = boat ] && awk -F '\t' -v suite="$guest_suite" '$2 == suite {found = 1} END {exit !found}' "$own/js"; then
-    if make_guest; then vm_config="$door/vm.json"; else echo "offbox-guest: no guest for $guest_suite" >&2; fi
-fi
 
 measured_git() {
     sudo -n env -i PATH="$system" HOME="$own/measure" GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_DIR="$own/measure/git" GIT_WORK_TREE="$co" GIT_INDEX_FILE="$own/measure/$1" \
         bash -c 'cd "$GIT_WORK_TREE" && "$@"' _ "${@:2}" </dev/null
 }
 tree_on_disk() {
-    measured_git "$1" bash -c 'git update-index -z --index-info <"$HOME/entries" && git add -A && git write-tree --missing-ok'
+    measured_git "$1" bash -c 'git update-index -z --index-info <"$HOME/entries" && git add -A && git write-tree --missing-ok' 2>/dev/null
 }
 git init -q --bare "$own/measure/git" && plain git -C "$co" ls-tree -r -z --full-tree "$commit" </dev/null >"$own/measure/entries" &&
     before=$(tree_on_disk before) || die "cannot measure the checkout before the suites"
@@ -477,7 +474,7 @@ job() {
 batch() {
     local kind=$1 name=$2 list=$3 mode=$4 prefix=$5
     [ -s "$own/$list" ] || return 0
-    [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null)" = bwrap ] || suite_jobs=1
+    [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null 2>/dev/null)" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
     job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$test_home/himmel_tmp" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" \
         SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" \
@@ -507,13 +504,16 @@ if grep -q '^marketplace/plugins/obsidian-triage/' "$own/list" "$own/daily"; the
     fi
     end_all
 fi
+if [ "$place" = boat ] && awk -F '\t' -v suite="$guest_suite" '$2 == suite {found = 1} END {exit !found}' "$own/js"; then
+    if make_guest; then vm_config="$door/vm.json"; else echo "offbox-guest: no guest for $guest_suite" >&2; fi
+fi
 batch shell batch list all ""
 batch daily daily daily daily daily-
 
 build_for() {
     grep -Fq $'\t'"$1"$'\t' "$own/js" || return 0
     [ ! -e "$own/over" ] || return 0
-    as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >&2 ||
+    as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >/dev/null 2>&1 ||
         [ -e "$own/over" ] || die "cannot build $2 for $1"
 }
 build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
