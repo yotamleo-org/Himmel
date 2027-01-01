@@ -214,7 +214,7 @@ mr arm >/dev/null
 out="$(mr arm --unit merge-runner)"; rc=$?
 check "mr1 arm --unit merge-runner rc" "$rc" 0
 svc="$(cat "$MU/himmel-merge-runner.service")"
-contains "mr1 the service runs the scan from this checkout" "$svc" "ExecStart=/usr/bin/env bash $ROOT_REAL/scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state %h/.himmel/state/cp/merge-runner.log"
+contains "mr1 the service runs the scan from this checkout" "$svc" "ExecStart=/usr/bin/env bash $ROOT_REAL/scripts/handover/silent-go-merge.sh --go-scan --state %h/.himmel/state/cp/merge-runner.log"
 contains "mr1 the service keeps the children of a finished pass" "$svc" "KillMode=process"
 contains "mr1 the service runs in the checkout" "$svc" "WorkingDirectory=$ROOT_REAL"
 lacks "mr1 no placeholder left" "$svc" "@HIMMEL_ROOT@"
