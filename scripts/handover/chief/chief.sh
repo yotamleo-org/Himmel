@@ -2787,7 +2787,8 @@ $jline" awk '{ print } !d && /^## (Start|ACTION ZERO)/ { print ""; print ENVIRON
 }
 
 doc_sizes() {
-    LC_ALL=C awk '
+    # shellcheck disable=SC2016  # awk expands its own field references
+    env LC_ALL=C awk '
         { b = length($0) + 1; whole += b }
         $0 == "## Current direction" { dir = 1; dirb += b; next }
         dir && /^## / { dir = 0 }
