@@ -315,9 +315,10 @@ case " $* " in *" -uid "*" -quit "*)
     for at in "$@"; do [ ! -e "$HOME/.machine/left-on" ] || [ "$at" != "$(cat "$HOME/.machine/left-on")" ] || echo "$at/left"; done
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
     if [ "$1" = / ] && [ -s "$HOME/.machine/vanishing" ]; then
-        echo look >>"$HOME/.machine/whole-looks"
+        if [ -e "$HOME/.offbox-unclean" ]; then echo marked; else echo open; fi >>"$HOME/.machine/whole-looks"
         if [ "$(wc -l <"$HOME/.machine/whole-looks" | tr -d " ")" -le "$(cat "$HOME/.machine/vanishing")" ]; then
-            [ ! -e "$HOME/.machine/drops-mount" ] || { grep -v " /srv/late " "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; }
+            [ ! -e "$HOME/.machine/mount-edit" ] || { sed -f "$HOME/.machine/mount-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; }
+            [ ! -e "$HOME/.machine/left-half" ] || echo /srv/left
             echo "find: failed to read file names from file system at or below '"'"'/var/lib/ascii-lazy/retired/usr'"'"': No such file or directory" >&2
             exit 1
         fi
@@ -2254,21 +2255,22 @@ exit "$rc"'
         check "vanishing-folder: $times looks fail: the machine is clean" clean_machine "$M1"
         check "vanishing-folder: $times looks fail: no 91" test -s "$CASE/ends" -a -z "$(grep -x 91 "$CASE/ends")"
         check "vanishing-folder: $times looks fail: one more look is whole" looks_are "$((times + 1))"
+        check "vanishing-folder: $times looks fail: the mark stands until then" test -z "$(sed 1d "$M1/whole-looks" | grep -vx marked)"
     done
     looked_again 99
     ends_marked "every look fails" 5
     : >"$M1/left-elsewhere"
     looked_again 1
     ends_marked "the second look finds a file" 2
-    rm "$M1/left-elsewhere" && : >"$M1/late-mount" && : >"$M1/drops-mount"
+    rm "$M1/left-elsewhere" && : >"$M1/left-half"
+    looked_again 1
+    ends_marked "the look that fails finds a file" 1
+    rm "$M1/left-half" && : >"$M1/late-mount" && echo '/ \/srv\/late /d' >"$M1/mount-edit"
     looked_again 1
     ends_marked "a mounted place is gone after the first look" 1
-    rm "$M1/late-mount" "$M1/drops-mount"
-    own_anchor
-    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" 'limit + 60' 'limit - 99999'
-    publish "$CASE_NAME"
+    mounts_of >"$M1/table" && echo 's/^none \/srv\/late /other \/srv\/late /' >"$M1/mount-edit"
     looked_again 1
-    ends_marked "no time is left" 1
+    ends_marked "another disk is at the place after the first look" 1
 }
 case_mounted_places() {
     local label row left

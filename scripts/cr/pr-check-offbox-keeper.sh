@@ -79,22 +79,22 @@ user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" 
 linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
-places=()
+places=() held=()
 mounted() {
-    places=()
-    while read -r _ at type options _; do
+    places=() held=()
+    while read -r what at type options _; do
         case "$type" in proc | sysfs | cgroup | cgroup2 | securityfs | debugfs | tracefs | configfs | pstore | efivarfs | bpf | fusectl | devpts | binfmt_misc | autofs | selinuxfs | nsfs | rpc_pipefs) continue ;; esac
         case ",$options," in *,ro,*) continue ;; esac
         printf -v at '%b' "$at"
         case "$at" in /run/user/*) continue ;; esac
-        places+=("$at")
+        places+=("$at") held+=("$what $type $at")
     done </proc/self/mounts
     [ "${#places[@]}" != 0 ]
 }
 mounted || unfit "cannot read the mounts of this machine"
 for at in "${places[@]}"; do sudo -n find "$at" -maxdepth 1 >/dev/null 2>&1 || unfit "cannot look at the mounted place $at"; done
-first=("${places[@]}")
-still() { local at all; all=$(printf '%s\n' "${places[@]}"); for at in "${first[@]}"; do grep -qxF -- "$at" <<<"$all" || return 1; done; }
+first=("${held[@]}")
+still() { local at all; all=$(printf '%s\n' "${held[@]}"); for at in "${first[@]}"; do grep -qxF -- "$at" <<<"$all" || return 1; done; }
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
 no_user() { getent passwd "$user" >/dev/null; [ "$?" = 2 ]; }
 no_file() {
@@ -106,6 +106,7 @@ no_file() {
 }
 gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && no_file "${shared[@]}"; }
 clean_up() {
+    local marked=""
     [ -n "$test_home" ] || return 0
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
@@ -116,10 +117,10 @@ clean_up() {
         if gone; then
             for _ in 1 2 3 4 5; do
                 mounted && still || return 1
-                first=("${places[@]}")
+                first=("${held[@]}")
                 no_file "${places[@]}"
-                case "$?" in 0) return 0 ;; 1) return 1 ;; esac
-                [ "$SECONDS" -lt "$((limit + 60))" ] || return 1
+                case "$?" in 0) [ -z "$marked" ] || rm -f "$HOME/.offbox-unclean"; return 0 ;; 1) return 1 ;; esac
+                [ -e "$HOME/.offbox-unclean" ] || { marked=1 && : >"$HOME/.offbox-unclean"; }
                 sleep 1
             done
             return 1
