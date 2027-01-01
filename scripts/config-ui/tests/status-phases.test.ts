@@ -101,6 +101,38 @@ test("a piece of work stands beside its pull request only when the pull request 
   expect(rowsOf(el, "nobody")).toEqual(["Piece d1"]);
 });
 
+test("a piece that waits or has nobody gives its word to the row of its pull request and has no row of its own", () => {
+  const work = {
+    waiting: [piece("w1", { state: "waiting", waits: "the palette", prs: [8] }), piece("w2", { state: "waiting", waits: "a name", prs: [6] })],
+    dropped: [piece("d1", { state: "open", who: "", why: "nobody", prs: [10] }), piece("d2", { state: "open", who: "", why: "nobody", prs: [5] })],
+  };
+  const el = draw(makeModel({ openPullRequests: PRS, handIn: true }, work));
+  expect([rowsOf(el, "waits"), rowsOf(el, "nobody")]).toEqual([[], []]);
+  expect(rowsOf(el, "green")[1]).toBe("Change 8Waits for the palettegreen for 2 hours · PR #8");
+  expect(rowsOf(el, "checks")[1]).toBe("Change 6Waits for a namerunning for 30 minutes · PR #6");
+  expect(rowsOf(el, "queue")).toEqual(["Change 10Nobody has itwaiting for 60 minutes · PR #10"]);
+  expect(rowsOf(el, "build")).toEqual(["Change 5Nobody has itdraft · open for 30 hours · PR #5"]);
+});
+
+test("a hold on the ticket stops its pull request whatever the checks say, and a red one names the hold", () => {
+  const hold = { reason: "Needs a decision", who: "the chief" };
+  const el = draw(makeModel({ handIn: true, openPullRequests: [
+    pr(1, { ci: "green", step: "go/green", since: ago(2), hold }),
+    pr(2, { since: ago(1), hold: { ...hold, since: ago(4) } }),
+    pr(3, { ci: "green", step: "go/green", handedIn: true, hold: { ...hold, who: "you" } }),
+    pr(4, { ci: "red", step: "checks/failing", since: ago(3), hold }),
+    pr(5, { draft: true, step: "review/open", hold }),
+  ] }));
+  expect(el.marked("phase").map((b) => b.dataset.phase)).toEqual(["red", "hold", "approval"]);
+  expect(rowsOf(el, "hold")).toEqual(["Change 1Needs a decisionopen for 30 hours · PR #1", "Change 5Needs a decisiondraft · open for 30 hours · PR #5", "Change 2Needs a decisionheld for 4 hours · PR #2"]);
+  expect(rowsOf(el, "approval")).toEqual(["Change 3Needs a decisionopen for 30 hours · PR #3"]);
+  expect(rowsOf(el, "red")).toEqual(["Change 4On hold: Needs a decisionred for 3 hours · PR #4"]);
+});
+
+test("a pull request whose checks cannot be read does not say that they run", () => {
+  expect(rowsOf(draw(makeModel({ openPullRequests: [pr(1, { ci: "unknown", step: "checks/unknown", since: ago(1) })] })), "checks")).toEqual(["Change 1checks not known · open for 30 hours · PR #1"]);
+});
+
 test("a long group opens with one press and keeps the phase view", () => {
   const many = Array.from({ length: 7 }, (_, i) => pr(20 + i, { ci: "red", step: "checks/failing", since: ago(i + 1) })), went: object[] = [];
   const el = draw(makeModel({ openPullRequests: many }), {}, went), more = el.marked("phase", "red")[0].tags("button")[0];

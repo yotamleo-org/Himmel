@@ -263,8 +263,9 @@ need you first; what ended within a day is folded ([how alerts are told](cadence
 Then comes the open work **By phase**. On the left is what is stuck, by what holds it: a red check, a clash with main, a
 hold, your approval, an answer or another change, or nobody has it. On the right is what is under way, by the phase it is
 in: it is built and proven, its checks run, it is green, it waits to be merged. Every open pull request stands in exactly one group,
-the longest wait first, with the time since it got there, or since it was opened where that is not known. A piece of work
-stands there when no pull request says it already. A group without rows is left out, and what could not be read is said.
+the longest wait first, with the time since it got there, or since it was opened where that is not known. A hold wins over
+green checks; a red check or a clash stays in its own group and names the hold. A piece of work with an open pull request
+has no row of its own: what it waits for stands on the row of that pull request. A group without rows is left out, and what could not be read is said.
 Where changes are handed in to be merged, the green ones that nobody handed in are a group of their own. The page knows
 them from the folder `merge-green` in the state folder: one file per pull request, named by its number, with the version
 in its first line.
