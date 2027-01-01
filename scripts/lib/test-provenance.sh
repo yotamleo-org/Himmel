@@ -243,8 +243,8 @@ prov_record register mcp / --unit m --post-json '"x"'
 check "path '/' is recorded as /" "$(last | jq -r .path)" "/"
 
 rm -rf "$HIMMEL_PROVENANCE_DIR" "$tmp/drv"; mkdir -p "$tmp/drv/C:"
-( cd "$tmp/drv" && prov_record register mcp 'C:/' --unit m --post-json '"x"' ); check "drive root 'C:/' → rc 0" "$?" "0"
-check "drive root 'C:/' is recorded as the root itself" "$(last | jq -r .path)" "$(cd "$tmp/drv/C:" && pwd -P)/"
+( cd "$tmp/drv" && prov_record register mcp 'C:/' --unit m --post-json '"x"' ); check "folder named 'C:' → rc 0" "$?" "0"
+check "a folder named 'C:' is recorded as an ordinary folder" "$(last | jq -r .path)" "$(cd "$tmp/drv/C:" && pwd -P)"
 
 rm -rf "$HIMMEL_PROVENANCE_DIR"; mkdir -p "$HIMMEL_PROVENANCE_DIR"; : > "$ledger"; chmod 644 "$ledger"
 prov_record register mcp - --unit m --post-json '"x"'
