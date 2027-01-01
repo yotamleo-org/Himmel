@@ -485,10 +485,11 @@ printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB/budget-off.sh"
 printf '#!/usr/bin/env bash\nprintf "# pool=0/7,LOW\\nPOOL-EMPTY\\n"\n' > "$STUB/dispatch.sh"
 cat > "$STUB/orphan.sh" <<'EOF'
 #!/usr/bin/env bash
-echo x >> "$STUB/orphan.calls"
-[ ! -f "$STUB/orphan.unavailable" ] || exit 3
-[ -s "$STUB/orphans.out" ] || exit 0
-cat "$STUB/orphans.out"; exit 1
+rc=0
+if [ -f "$STUB/orphan.unavailable" ]; then rc=3
+elif [ -s "$STUB/orphans.out" ]; then cat "$STUB/orphans.out"; rc=1; fi
+echo x >> "$STUB/orphan.ended"
+exit "$rc"
 EOF
 printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=UNDERFILLED:7 gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\n' > "$STUB/tick.line"
 export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh" CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_ORPHAN="$STUB/orphan.sh"
@@ -498,14 +499,16 @@ export HIMMEL_DENIAL_ACK_DIR="$WORK/acks"
 mkdir -p "$WORK/bridge/consoles"; INBOX="$WORK/bridge/consoles/c.md"; : > "$INBOX"
 write_doc "none"
 arm() { timeout "$2" bash "$WAIT" "$INBOX" --workers N1.md --doc "$DOC" > "$1" 2>/dev/null; wrc=$?; }  # gnu-ok: Linux-only kit
-reads() { wc -l < "$STUB/orphan.calls" | tr -d ' '; }
+reads() { wc -l < "$STUB/orphan.ended" | tr -d ' '; }
 arm_two_reads() {
-    local goal pid
+    local goal pid stopped=no
     goal=$(($(reads) + 2))
-    timeout 180 bash "$WAIT" "$INBOX" --workers N1.md --doc "$DOC" > "$1" 2>/dev/null & pid=$!  # gnu-ok: Linux-only kit
+    timeout -k 10 180 bash "$WAIT" "$INBOX" --workers N1.md --doc "$DOC" > "$1" 2>/dev/null & pid=$!  # gnu-ok: Linux-only kit
     while [ "$(reads)" -lt "$goal" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
-    went_on=no; [ "$(reads)" -lt "$goal" ] || went_on=yes
-    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    went_on=no
+    kill "$pid" 2>/dev/null && stopped=yes
+    if wait "$pid" 2>/dev/null; then stopped=no; fi
+    [ "$stopped" = no ] || [ "$(reads)" -lt "$goal" ] || went_on=yes
 }
 
 printf 'UNMAPPED 4325 fix/%s-8288-orphan\n' "$KPL" > "$STUB/orphans.out"
