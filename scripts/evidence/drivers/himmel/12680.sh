@@ -12,7 +12,7 @@ trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/bin"
 printf '#!/bin/sh\n' > "$w/bin/codex"
 chmod +x "$w/bin/codex"
-export HOME="$w" HIMMEL_POLICY_FOLLOWS_HOME=1
+export HOME="$w" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/no-lane-policy.json"
 export PATH="$w/bin:$PATH"
 
 echo "1. the lane list with the codex CLI on PATH"

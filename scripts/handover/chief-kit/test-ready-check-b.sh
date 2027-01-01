@@ -10,7 +10,7 @@ REVHEAD=cafebabecafebabecafebabecafebabecafebabe
 DISP_HOME="$tmp/disp-home"; mkdir -p "$DISP_HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$DISP_HOME/.config/himmel/go-hmac.key"
 RUN_HOME="$DISP_HOME"
-export HOME="$DISP_HOME" HIMMEL_POLICY_FOLLOWS_HOME=1
+export HOME="$DISP_HOME" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$DISP_HOME/no-lane-policy.json"
 
 L_CACHE="$tmp/l22-cache"; L_LOGS="$L_CACHE/launch-logs"
 L_ROOT="$tmp/l22-root"; mkdir -p "$L_ROOT"

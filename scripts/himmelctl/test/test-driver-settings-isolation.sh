@@ -70,7 +70,7 @@ else
     no "control: the router failed for another reason"
     tail -5 "$w/route"
 fi
-for id in 11980 12733 12815 12830 13048 14177; do
+for id in 11980 12680 12733 12815 12830 13048 14177; do
     if run bash "scripts/evidence/drivers/himmel/$id.sh" >"$w/driver.log" 2>&1 && grep -q '^EVIDENCE-CLAIM holds' "$w/driver.log"; then
         ok "driver $id does not read the account's lane policy"
     else

@@ -28,6 +28,7 @@ export HIMMELCTL_BASH=bash
 work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
+export HOME="$work" HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 
 HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
 export HIMMELCTL_BIN_DIR

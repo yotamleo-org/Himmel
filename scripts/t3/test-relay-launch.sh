@@ -6,7 +6,7 @@ REAL="$(cd "$HERE/../.." && pwd -P)"
 RL="$HERE/relay-launch.sh"
 T="$(mktemp -d "${TMPDIR:-/tmp}/relay-launch-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
-export HOME="$T" HIMMEL_POLICY_FOLLOWS_HOME=1
+export HOME="$T" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$T/no-lane-policy.json"
 export HIMMEL_ROUTE_LEDGER="$T/route-ledger.jsonl"
 export CODEX_USAGE_CACHE="$T/codex-bank.json"
 PASS=0; FAIL=0

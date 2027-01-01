@@ -26,6 +26,7 @@ node_bin=$(command -v node)
 work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
+export HOME="$work" HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 
 build_fixture() {
   local _d="$1"
