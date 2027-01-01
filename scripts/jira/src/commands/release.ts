@@ -1,9 +1,7 @@
 import { ISSUE_KEY } from '../release/operator-acts.js';
 import { placeBacklog } from '../backlog.js';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +10,6 @@ import { authHeader, baseUrl, formatNetworkError, hostOf, projectKey, request } 
 import { refuseTestJiraPost } from '../live-test-guard.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { markdownToAdf } from '../adf.js';
-import { pinnedSha } from '../release/pinned.js';
 import { boundWriter, newestFixVersionEntry, type Getter } from '../release/version-writes.js';
 import { repairRun, RequestRefused } from '../release/repair-run.js';
 import { doorJudge, earlierThan } from '../release/door.js';
@@ -27,14 +24,12 @@ import { chiefCall, type ChiefCall } from '../release/chief-thread.js';
 import { attemptLaunch, repairStateOf } from '../release/repair-state.js';
 import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
-import { specSignerPolicy } from '../../../lib/policy.mjs';
-import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
+import { coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, FORK_LOGS, type ForkLog, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repairFork, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, chainFault, clearProposedLabels, declare, decisionWords, fold, FORK_LOGS, type ForkLog, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repairFork, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
 import { allowance, allowanceStatus, anchorOnly, AnchorError } from '../release/allowance.js';
-import { signCheck, signerCheck, specSigner, type SignerAlert } from '../release/spec-sign.js';
 import { admissionBudget, commentLeaks, leakDiff, leakLine } from '../release/leaks.js';
 import { releaseDir, releaseKeyPath, releaseRoot } from '../release/paths.js';
 import { terminalOf } from '../release/reducer.js';
@@ -45,7 +40,7 @@ import { loadOrThrow, vName } from '../release/engine-core.js';
 import type { VersionLines } from '../release/lines.js';
 import { mergedPrOf } from '../release/close-placement.js';
 import { isSerious, type TicketFacts } from '../release/operator-work.js';
-import type { IssueSnap, Op, OperatorKind, Verb } from '../release/types.js';
+import type { IssueSnap, Op, Verb } from '../release/types.js';
 
 export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Promise<void>; issue(key: string, opts?: { signal?: AbortSignal }): Promise<IssueSnap | null> } = {
   placeBacklog,
@@ -299,76 +294,6 @@ export function sendApprovalAlert(a: ApprovalAlert): number {
   }
 }
 
-export const SIGNER_ALERT_TIMEOUT_MS = 30_000;
-
-export function sendSignerAlert(a: SignerAlert, timeoutMs = SIGNER_ALERT_TIMEOUT_MS): number {
-  const seam = ['MERGE_BLOCK_ALERT_CMD', 'TELEGRAM_ACCESS_PATH', 'BRIDGE_ROOT'].find((v) => process.env[v]);
-  if (seam && process.env.HIMMEL_TEST_FIXTURE !== '1') {
-    console.error(`release: ${seam} is set outside a test fixture (HIMMEL_TEST_FIXTURE is not 1); the operator alert is not sent`);
-    return 1;
-  }
-  const dir = mkdtempSync(join(tmpdir(), 'spec-signer-'));
-  try {
-    const words = join(dir, 'words.txt');
-    writeFileSync(words, a.words);
-    const note = a.kind === 'record' ? a.notes.join('; ') : a.chiefSigned.join(', ');
-    const r = spawnSync('bash', [join(repoRoot, 'scripts', 'handover', 'spec-signer-alert.sh'), a.kind, a.scope, a.signer, a.decision, words, ...(note ? [note] : [])],
-      { stdio: ['ignore', 'inherit', 'inherit'], timeout: timeoutMs });
-    return r.status ?? 1;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-const readbackScript = () => join(repoRoot, 'scripts', 'handover', 'reply-readback.sh');
-
-export function runReadbackGate(script = readbackScript()): void {
-  const hookRunner = createRequire(import.meta.url)(join(repoRoot, 'scripts', 'hooks', 'run-hook-with-bash.js')) as { resolveBash: () => string | null };
-  const bash = hookRunner.resolveBash();
-  if (!bash) throw new Error('release operator spec: the read-back gate cannot run (no usable bash); no record written');
-  const r = spawnSync(bash, [script, 'gate'], { encoding: 'utf8', timeout: 30_000, shell: false });
-  if (r.status === 0) return;
-  const why = r.error ? r.error.message : r.signal ? `killed by ${r.signal}` : `exit ${r.status}`;
-  throw new Error(`release operator spec: the operator read-back gate refused (${why}); no record written\n${(r.stderr ?? '').trim()}`.trimEnd());
-}
-
-export const SPEC_CC_TIMEOUT_MS = 60_000;
-
-export interface SpecCopyArgs { oid: string; keys: string; spec: string; sha: string; page: string }
-
-const specCopyScript = () => join(repoRoot, 'scripts', 'handover', 'spec-cc.sh');
-
-export function sealedPage(row: { spec_path?: string | null; verdicts?: Array<{ path: string; sha256: string }> }): string | null {
-  if (!row.spec_path) return null;
-  const page = row.spec_path.replace(/\.md$/, '.html');
-  for (const v of row.verdicts ?? []) {
-    const verdict = pinnedSha(v.path);
-    if (!('bytes' in verdict) || verdict.sha256 !== v.sha256) continue;
-    const text = verdict.bytes.toString('utf8');
-    const last = text.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
-    if (!/^SPEC (CLEAN|FINDINGS \d+)$/.test(last)) continue;
-    for (const m of text.matchAll(/^CONTENT-SHA256 ([0-9a-f]{64}) (\S.*)$/gm)) {
-      if (resolve(dirname(v.path), m[2]) !== page) continue;
-      const got = pinnedSha(page);
-      if ('bytes' in got && got.sha256 === m[1]) return page;
-    }
-  }
-  return null;
-}
-
-export function runSpecCopy(a: SpecCopyArgs, timeoutMs = SPEC_CC_TIMEOUT_MS): number {
-  const seam = ['MERGE_BLOCK_ALERT_CMD', 'TELEGRAM_ACCESS_PATH', 'BRIDGE_ROOT'].find((v) => process.env[v]);
-  if (seam && process.env.HIMMEL_TEST_FIXTURE !== '1') {
-    console.error(`release: ${seam} is set outside a test fixture (HIMMEL_TEST_FIXTURE is not 1); the spec copy is not sent`);
-    return 1;
-  }
-  const args = [specCopyScript(), a.oid, a.keys, a.spec, a.sha, a.page];
-  const opts = { stdio: ['ignore', 'inherit', 'inherit'] as ['ignore', 'inherit', 'inherit'], timeout: timeoutMs + 5_000, killSignal: 'SIGKILL' as const };
-  const bounded = spawnSync('timeout', ['-k', '2', String(timeoutMs / 1000), 'bash', ...args], opts);
-  if ((bounded.error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT') return bounded.status ?? 1;
-  return spawnSync('bash', args, { ...opts, timeout: timeoutMs }).status ?? 1;
-}
-
 export async function backlogAlerts(ctx: Ctx, release: string, lines: string[]): Promise<string[]> {
   const alerts: string[] = [];
   for (const l of lines) {
@@ -400,7 +325,7 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
   return out;
 }
 
-const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check', 'allowance-status']);
+const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'core-check', 'bucket-check', 'allowance-status']);
 
 export const REPAIR_READ_DEADLINE_MS = 5000;
 
@@ -586,35 +511,6 @@ export function registerRelease(program: Command): void {
       if (o.comment) await commentLeaks(liveJira, leaks, version, frozen.date);
     });
 
-  rel.command('spec-check <keys...>')
-    .description('Per key: SPEC ok, SPEC-STALE or NO-SPEC from the signed spec records of every declared release; exit 1 unless all are SPEC ok')
-    .option('--mirror <dir>', 'Jira mirror directory, for a sub-task\'s parent (default: the JIRA_PROJECT_KEY mirror)')
-    .option('--kinds <list>', 'Comma-separated record kinds that count: spec, spec-review', 'spec')
-    .option('--plan <file>', 'A plan file each SPEC ok key\'s live record must bind by realpath and sha256; a key that does not prints PLAN-UNBOUND on stderr, and the exit is 1')
-    .action((keys: string[], o: { mirror?: string; kinds: string; plan?: string }) => {
-      const kinds = list(o.kinds);
-      const bad = kinds.filter((k) => k !== 'spec' && k !== 'spec-review');
-      if (!kinds.length || bad.length) throw new Error(`release spec-check: --kinds takes spec and spec-review, not '${o.kinds}'`);
-      const mirror = o.mirror ?? (process.env.JIRA_PROJECT_KEY ? defaultRoot(process.env.JIRA_PROJECT_KEY) : null);
-      const r = specCheck(process.env, keys, mirror, { kinds: kinds as OperatorKind[], plan: o.plan });
-      for (const l of r.lines) console.log(l);
-      for (const n of r.notes) console.error(n);
-      for (const warning of r.warnings) console.error(`WARN ${warning}`);
-      if (!r.ok) process.exitCode = 1;
-    });
-
-  rel.command('signer-check <keys...>')
-    .description('Per key: SIGNER <K> chief|operator <governing id|policy:always-operator|default>, SIGNER <K> operator <id> via <V>, or UNKNOWN <K> <why>; who must sign its spec now. The answer follows policy.specSignerPolicy in ~/.himmel/config.json. Read-only; exit 0')
-    .option('--spec <file>', 'A spec file: a ticket its header names at operator voids the chief for every key')
-    .option('--mirror <dir>', 'Jira mirror directory, for a sub-task\'s parent (default: the JIRA_PROJECT_KEY mirror)')
-    .action((keys: string[], o: { spec?: string; mirror?: string }) => {
-      const mirror = o.mirror ?? (process.env.JIRA_PROJECT_KEY ? defaultRoot(process.env.JIRA_PROJECT_KEY) : null);
-      const specText = o.spec === undefined ? undefined : readFileSync(o.spec, 'utf8');
-      const policy = specSignerPolicy();
-      console.error(`signer policy: ${policy.value} (${policy.layer})${policy.value === 'invalid' ? ': ' + policy.reason : ''}`);
-      for (const l of signerCheck(process.env, keys, mirror, { specText, policy })) console.log(l);
-    });
-
   rel.command('allowance-status')
     .description('A version\'s live-proof spend allowance, read fail-closed from every declared release\'s signed operator chain, with the release root, its bucket and seam_moved. Read-only')
     .requiredOption('--version <v>', 'The version whose allowance to read')
@@ -625,31 +521,6 @@ export function registerRelease(program: Command): void {
       } catch (e) {
         console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
         process.exitCode = 2;
-      }
-    });
-
-  rel.command('sign-check')
-    .description('The signing verbs\' byte checks on a spec and its critic returns: SIGN-CHECK OK (exit 0) or SIGN-CHECK REFUSED: <the signing message> (exit 1); a usage error exits 2. Read-only')
-    .option('--keys <list>', 'Comma-separated keys the spec covers')
-    .option('--spec <path>', 'The spec file')
-    .option('--plan <path>', 'The spec\'s plan file; --route spec-review needs it')
-    .option('--verdict <path>', 'A critic verdict file; give each one the signing verb would be given', (v: string, all: string[]) => [...all, v], [] as string[])
-    .option('--route <route>', 'The signing verb to check for: spec or spec-review', 'spec')
-    .option('--source-root <path>', 'With --route spec: the citation root, as release operator spec takes it')
-    .exitOverride((e) => process.exit(e.exitCode ? 2 : 0))
-    .action((o: { keys?: string; spec?: string; plan?: string; verdict: string[]; route: string; sourceRoot?: string }) => {
-      const route = o.route === 'spec' || o.route === 'spec-review' ? o.route : undefined;
-      if (!o.keys || !o.spec || !o.verdict.length || !route || (route === 'spec-review' && o.sourceRoot !== undefined)) {
-        console.error('release sign-check: usage: --keys <K[,K]> --spec <spec> [--plan <plan>] --verdict <return> [--verdict <return>] [--route spec|spec-review] [--source-root <dir>, route spec only]');
-        process.exitCode = 2;
-        return;
-      }
-      try {
-        const r = signCheck({ keys: list(o.keys), spec: o.spec, plan: o.plan, verdicts: o.verdict, route, sourceRoot: o.sourceRoot });
-        console.log(`SIGN-CHECK OK spec-sha=${r.specSha} plan-sha=${r.planSha ?? 'none'}`);
-      } catch (e) {
-        console.log(`SIGN-CHECK REFUSED: ${(e as Error).message}`);
-        process.exitCode = 1;
       }
     });
 
@@ -673,31 +544,22 @@ export function registerRelease(program: Command): void {
     });
 
   rel.command('core-check')
-    .description('Per key: CORE, REVIEW, BYPASS, UNKNOWN or NOT-CORE from scripts/ci/core-paths.txt, the mirror and the '
-      + 'core-bypass and core-snapshot records of every declared release (a rename or bulk change touching core is REVIEW)')
+    .description('Per key: CORE, REVIEW, UNKNOWN or NOT-CORE from scripts/ci/core-paths.txt and the mirror '
+      + '(a rename or bulk change touching core is REVIEW)')
     .requiredOption('--paths <paths>', 'Comma-separated repository-relative files or directories the change touches; for a rename pass both the old and the new path')
     .requiredOption('--key <keys...>', 'Ticket key(s) of the worker')
     .option('--change-class <class>', 'rename or bulk: a mechanical change, ruled case by case')
     .option('--core-paths <file>', 'Core list (default: scripts/ci/core-paths.txt of this checkout)')
     .option('--widen-reason <why>', 'Let a core list matching more than 2 % of tracked files proceed, with this reason on the record')
-    .option('--docs-only', 'The worker touches docs only: a key core by its label alone is a design worker and BYPASS')
     .option('--mirror <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror); a key with no mirror file is UNKNOWN')
-    .action((o: { paths: string; key: string[]; changeClass?: string; corePaths?: string; widenReason?: string; docsOnly?: boolean; mirror?: string }) => {
+    .action((o: { paths: string; key: string[]; changeClass?: string; corePaths?: string; widenReason?: string; mirror?: string }) => {
       if (o.changeClass !== undefined && o.changeClass !== 'rename' && o.changeClass !== 'bulk') {
         throw new Error('release core-check: --change-class is rename or bulk');
       }
       const inputs = loadCoreInputs(o);
       if (inputs.guardLine) console.log(inputs.guardLine);
-      for (const l of coreGroupLines(inputs, o.paths, o.key, { changeClass: o.changeClass, docsOnly: o.docsOnly })) console.log(l);
+      for (const l of coreGroupLines(inputs, o.paths, o.key, o.changeClass)) console.log(l);
     });
-
-  rel.command('core-check-batch <file>')
-    .description('core-check for many groups in one process: <file> is a JSON list of {"paths": "<the --paths string>", "keys": [...]}; '
-      + 'prints an optional CORE-PATHS-WIDE line, then per group "== <n>" and that group\'s core-check lines; any fault prints nothing and exits 1')
-    .option('--core-paths <file>', 'Core list (default: scripts/ci/core-paths.txt of this checkout)')
-    .option('--widen-reason <why>', 'Let a core list matching more than 2 % of tracked files proceed, with this reason on the record')
-    .option('--mirror <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror); a key with no mirror file is UNKNOWN')
-    .action((file: string, o: { corePaths?: string; widenReason?: string; mirror?: string }) => coreCheckBatch(file, o));
 
   rel.command('repair <release>')
     .description('Classify every Fix Version mismatch into one lane and print the plan as JSON; a dry run writes nothing, --apply files, folds and writes the held file (the chief)')
@@ -1063,92 +925,6 @@ export function registerRelease(program: Command): void {
         ? `${r.id} recorded; \`jira release pull ${release}\` files the INTAKE requests it covers`
         : `${r.id} recorded; \`jira release rm-run ${release}\` admits a delivered ticket in a later version under it`);
     });
-  operator.command('spec <release>')
-    .description('Sign a minerva spec for its keys: the chief by default, the operator where he marked it')
-    .requiredOption('--keys <list>', 'Comma-separated keys the spec covers')
-    .requiredOption('--spec <path>', 'The spec file (by convention under the state repo specs/designs/ bucket; any path signs)')
-    .option('--plan <path>', 'The spec\'s plan file (the trace lint reads the invariants\' tests from it); default: the spec')
-    .option('--source-root <path>', 'Citation root: primary or a registered live linked worktree of this repository (default: primary)')
-    .requiredOption('--verdict <path>', 'A critic verdict file; give the spec critic\'s and the plan critic\'s', (v: string, all: string[]) => [...all, v], [] as string[])
-    .option('--decision <n>', 'Operator decision number')
-    .option('--signer <who>', 'chief (default) or operator: the operator signs the keys his --words name', 'chief')
-    .option('--words <text>', 'With --signer operator: the operator\'s exact words, checked against the --decision verbatim file')
-    .option('--verbatim-file <path>', 'With --signer chief: the operator\'s words, verbatim')
-    .option('--supersedes <O-id>', 'The spec record this re-sign replaces')
-    .option('--read-return <path=sha256>', 'Chief only: a later critic return on another paper of the ticket, read and named by this signature; repeatable', (v: string, all: string[]) => [...all, v], [] as string[])
-    .action((release: string, o: { readReturn: string[]; keys: string; spec: string; plan?: string; sourceRoot?: string; verdict: string[]; decision?: string; signer: string; words?: string; verbatimFile?: string; supersedes?: string }) => {
-      if (o.signer !== 'chief' && o.signer !== 'operator') throw new Error(`release operator spec: --signer is chief or operator, not '${o.signer}'`);
-      if (o.decision === undefined) throw new Error('release operator spec: a signature needs --decision');
-      if (o.signer === 'operator' && (o.verbatimFile !== undefined || o.words === undefined)) {
-        throw new Error('release operator spec: --signer operator takes --words, the operator\'s exact words, not --verbatim-file');
-      }
-      if (o.signer === 'chief' && (o.verbatimFile === undefined || o.words !== undefined)) {
-        throw new Error('release operator spec: a chief signature needs --decision and --verbatim-file, not --words');
-      }
-      runReadbackGate();
-      const named = o.readReturn.map(entry => {
-        const unread = `${entry}: its last line could not be read`;
-        try {
-          const bytes = readFileSync(entry.slice(0, -65));
-          return createHash('sha256').update(bytes).digest('hex') === entry.slice(-64) ? `${entry}: ${bytes.toString('utf8').trim().split('\n').at(-1)}` : unread;
-        } catch { return unread; }
-      });
-      const r = signSpec(ctxFor(release), {
-        keys: list(o.keys), spec: o.spec, plan: o.plan, sourceRoot: o.sourceRoot, verdicts: o.verdict, decision: o.decision, supersedes: o.supersedes, readReturns: o.readReturn,
-        policy: specSignerPolicy(),
-        ...(o.signer === 'operator'
-          ? { signer: 'operator' as const, words: o.words, alert: (a: SignerAlert) => sendSignerAlert(a) }
-          : { signer: 'chief' as const, verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),
-      });
-      console.log(`${r.id} spec ${r.spec_path} signed for ${(r.keys ?? []).join(', ')}${r.signer === 'operator' ? ` (the operator signs ${(r.operator_keys ?? []).join(', ') || 'none'})` : ''}`);
-      for (const line of named) console.log(`RETURN-READ ${r.id} ${line}`);
-      if (r.signer === 'chief') {
-        const copy = { oid: r.id, keys: (r.keys ?? []).join(', '), spec: r.spec_path ?? '', sha: r.spec_sha256 ?? '', page: sealedPage(r) ?? '-' };
-        const rc = runSpecCopy(copy);
-        if (rc !== 0) {
-          const quote = (x: string) => "'" + x.split("'").join("'\\''") + "'";
-          const resend = ['bash', specCopyScript(), copy.oid, copy.keys, copy.spec, copy.sha, '-'].map(quote).join(' ');
-          console.error(`WARN spec copy not sent (exit ${rc}); the signature stands; resend the text line (a page is never resent, its seal is checked only at signing): ${resend}`);
-        }
-      }
-    });
-  operator.command('spec-signer <release>')
-    .description('Record who signs specs: with --keys a mark (operator) or a lift (chief) per key, without it the station default')
-    .requiredOption('--signer <who>', 'chief or operator')
-    .option('--keys <list>', 'Comma-separated keys the operator\'s words name; omit for the station default')
-    .requiredOption('--decision <n>', 'Operator decision number')
-    .requiredOption('--words <text>', 'The operator\'s exact words, checked against the --decision verbatim file')
-    .option('--mirror-root <dir>', 'Jira mirror directory, for a sub-task\'s parent and a mark\'s bypass note (default: the JIRA_PROJECT_KEY mirror)')
-    .action((release: string, o: { signer: string; keys?: string; decision: string; words: string; mirrorRoot?: string }) => {
-      if (o.signer !== 'chief' && o.signer !== 'operator') throw new Error(`release operator spec-signer: --signer is chief or operator, not '${o.signer}'`);
-      const r = specSigner(ctxFor(release, o.mirrorRoot), {
-        signer: o.signer, keys: o.keys === undefined ? undefined : list(o.keys), decision: o.decision, words: o.words, alert: (a) => sendSignerAlert(a),
-      });
-      console.log(`${r.row.id} spec-signer ${r.row.keys?.length ? r.row.keys.join(', ') : 'the station default'} signed by ${r.row.signer}`);
-      for (const n of r.notes) console.log(n);
-      if (r.warn) console.error(r.warn);
-    });
-  operator.command('spec-review <release>')
-    .description('Record a spec, its plan and one passing or folded critic round for its keys; no operator signature')
-    .requiredOption('--keys <list>', 'Comma-separated keys; each critic\'s Key: line names exactly these')
-    .requiredOption('--spec <path>', 'The spec file; its header names each key')
-    .requiredOption('--plan <path>', 'The plan file, never the spec')
-    .requiredOption('--verdict <path>', 'The spec critic\'s verdict file, and optionally the plan critic\'s', (v: string, all: string[]) => [...all, v], [] as string[])
-    .option('--supersedes <O-id>', 'The spec-review record this one replaces')
-    .action((release: string, o: { keys: string; spec: string; plan: string; verdict: string[]; supersedes?: string }) => {
-      const r = specReview(ctxFor(release), { keys: list(o.keys), spec: o.spec, plan: o.plan, verdicts: o.verdict, supersedes: o.supersedes });
-      console.log(`${r.id} spec-review ${r.spec_path} for ${(r.keys ?? []).join(', ')}`);
-    });
-  operator.command('core-bypass <release>')
-    .description('Let core keys build without a signed spec; core-check reads it from every declared release')
-    .requiredOption('--keys <list>', 'Comma-separated keys the bypass covers')
-    .requiredOption('--decision <n>', 'Operator decision number')
-    .requiredOption('--verbatim-file <path>', 'The operator\'s words, verbatim')
-    .option('--waive-spec', 'The operator waives the signed-spec requirement for these keys')
-    .action((release: string, o: { keys: string; decision: string; verbatimFile: string; waiveSpec?: boolean }) => {
-      const r = coreBypass(ctxFor(release), { keys: list(o.keys), decision: o.decision, verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim(), waiveSpec: o.waiveSpec });
-      console.log(`${r.id} core-bypass for ${(r.keys ?? []).join(', ')}`);
-    });
   operator.command('out-of-version <release>')
     .description('Approve one key as out of version for 14 days on the operator\'s numbered verbatim file; the operator\'s phone gets the words before the record is signed')
     .requiredOption('--key <key>', 'The one key the operator approved')
@@ -1159,14 +935,6 @@ export function registerRelease(program: Command): void {
     .action((release: string, o: { key: string; decision: string; verbatimFile: string; reason: string; mirrorRoot?: string }) => {
       const r = outOfVersion(ctxFor(release, o.mirrorRoot), { key: o.key, decision: o.decision, verbatimFile: o.verbatimFile, reason: o.reason, alert: sendApprovalAlert });
       console.log(`${r.id} out-of-version for ${o.key} (decision ${r.decision}), valid until ${new Date(Date.parse(r.ts) + OUT_OF_VERSION_MS).toISOString()}`);
-    });
-  operator.command('core-snapshot <release>')
-    .description('Record, once, the tickets in flight when the core gate turns on; core-check reads them as grandfathered')
-    .requiredOption('--keys-file <path>', 'One key per line; blank lines and # comments are skipped')
-    .action((release: string, o: { keysFile: string }) => {
-      const keys = readFileSync(o.keysFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
-      const r = coreSnapshot(ctxFor(release), { keys });
-      console.log(`${r.id} core-snapshot of ${(r.keys ?? []).length} keys`);
     });
   operator.command('allowance <release>')
     .description('Set a version\'s live-proof spend allowance: the operator at a terminal no Claude session started (refused in any agent session and on macOS)')

@@ -46,14 +46,6 @@
 #   7  bucket-gitleaks.sh finds a secret in the bullet - nothing written
 #   8  a PROOF / LIVE-PROOF bullet is not `<KEY> <row-id> PASS|FAIL <date> <artifact>` - nothing written
 #   9  its PROOF line could not be put on the ticket - nothing written
-#  10  a worker bullet holding READY-TO-SIGN lacks a field or names one twice, has a
-#      relative path or a non-empty route= that is not spec or spec-review, sign-check refuses its
-#      files, or its two shas are not the ones sign-check printed - nothing written.
-#      The bullet carries spec= plan= spec-return= plan-return= (absolute paths with
-#      no spaces) keys=<K[,K]> spec-sha= plan-sha=, and route=spec-review when that
-#      signs it
-#  11  sign-check gave neither answer (no Jira CLI, or a build without the verb) -
-#      nothing written
 #  12  a WRAPPED bullet into a worker doc whose merged PR still owes a proof: a proof row it owns that has
 #      not run, holds no live wake of a kind in WAKE_KINDS and needs no outside actor, a proof owed line of its
 #      body with no row, or an `owed →` phrase that names no owned row id - the BLOCKING lines and the ways
@@ -100,79 +92,6 @@ case "$is_worker:$lead" in
                 exit 6 ;;
         esac ;;
 esac
-
-sign_field() {
-    local re="(^|[[:space:]])$1=([^[:space:]]+)"
-    if [[ $TEXT =~ $re ]]; then printf '%s' "${BASH_REMATCH[2]}"; fi
-}
-sign_gate() {
-    local name value spec="" plan="" r1="" r2="" keys="" spec_sha="" plan_sha="" route out rc
-    local ok_re='^SIGN-CHECK OK spec-sha=([0-9a-f]{64}) plan-sha=([0-9a-f]{64}|none)$'
-    for name in spec plan spec-return plan-return keys spec-sha plan-sha route; do
-        if [[ " $TEXT" =~ [[:space:]]$name=.*[[:space:]]$name= ]]; then
-            echo "append-results: READY-TO-SIGN names '$name=' twice, and only one can be checked - nothing written" >&2
-            exit 10
-        fi
-    done
-    for name in spec plan spec-return plan-return keys spec-sha plan-sha; do
-        value="$(sign_field "$name")"
-        if [ -z "$value" ]; then
-            echo "append-results: a READY-TO-SIGN bullet carries spec= plan= spec-return= plan-return= (absolute paths) keys= spec-sha= plan-sha=; '$name=' is missing - nothing written (to only mention it, write 'ready to sign')" >&2
-            exit 10
-        fi
-        case "$name" in
-            spec) spec="$value" ;;
-            plan) plan="$value" ;;
-            spec-return) r1="$value" ;;
-            plan-return) r2="$value" ;;
-            keys) keys="$value" ;;
-            spec-sha) spec_sha="$value" ;;
-            plan-sha) plan_sha="$value" ;;
-        esac
-    done
-    for value in "$spec" "$plan" "$r1" "$r2"; do
-        case "$value" in
-            /*) ;;
-            *) echo "append-results: READY-TO-SIGN takes absolute paths, not '$value' - nothing written" >&2; exit 10 ;;
-        esac
-    done
-    route="$(sign_field route)"
-    case "$route" in
-        ''|spec|spec-review) ;;
-        *) echo "append-results: READY-TO-SIGN route= is spec or spec-review, not '$route' - nothing written" >&2; exit 10 ;;
-    esac
-    set -- release sign-check --keys "$keys" --spec "$spec" --plan "$plan" --verdict "$r1" --verdict "$r2"
-    [ -z "$route" ] || set -- "$@" --route "$route"
-    out=""; rc=127
-    # shellcheck source=scripts/lib/jira-cli-path.sh
-    if . "$(dirname "${BASH_SOURCE[0]}")/../../lib/jira-cli-path.sh"; then
-        out="$(jira_cli_run "${keys%%,*}" "$@")"; rc=$?
-    fi
-    if [ "$rc" -eq 0 ] && [[ $out =~ $ok_re ]]; then
-        if [ "${BASH_REMATCH[1]}" != "$spec_sha" ] || [ "${BASH_REMATCH[2]}" != "$plan_sha" ]; then
-            echo "$out" >&2
-            echo "append-results: the bullet's spec-sha/plan-sha are not the ones sign-check printed - nothing written" >&2
-            exit 10
-        fi
-        return 0
-    fi
-    if [ "$rc" -eq 1 ]; then
-        case $'\n'"$out" in
-            *$'\n'"SIGN-CHECK REFUSED: "*)
-                echo "$out" >&2
-                echo "append-results: sign-check refuses these files - nothing written; fix them, or write BLOCKED with the refusal (without the READY-TO-SIGN word)" >&2
-                exit 10 ;;
-        esac
-    fi
-    [ -z "$out" ] || echo "$out" >&2
-    echo "append-results: sign-check unavailable: rebuild the primary checkout's scripts/jira (npm run build) - nothing written" >&2
-    exit 11
-}
-if [ "$is_worker" -eq 1 ]; then
-    case "$TEXT" in
-        *READY-TO-SIGN*) sign_gate ;;
-    esac
-fi
 
 wrap_gate() {
     local kit label repo merged nwo bullet_file bullet_dir spool pr sha ts rc

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
+# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a worker may write that its design is done without a signature check, and a ticket that carries the old label for a needed plan is no longer core; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/config-ui/board.ts::else tryRead(ROUND_LEDGER, () => findingItems(
-# mutate-with: else tryRead(ROUND_LEDGER, () => [...open].map(([key, title]) => ({ actor: "chief", source: "handoff", key, title, ctx: "", act: "sign the spec" })), "none");
+# mutate: scripts/jira/src/release/core.ts::return snap.labels?.includes('core') ?
+# mutate-with: return snap.labels?.some((l) => l === 'core' || l === 'spec-required') ? `CORE ${k} label core` : `NOT-CORE ${k}`;
 # tools: bun
-# not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the signing commands, which stay until the next pull request
+# not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the guards' own signer session, which goes with the last pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
@@ -160,6 +160,23 @@ HOME="$w/home" HIMMEL_CONFIG_DIR="$w/home/none" HIMMEL_JIRA_MIRROR="$w/list/$B" 
 grep -q 'approve the held spend' "$w/out" || fail "the page does not show an open question"
 if grep -q "$B-31" "$w/out"; then fail "the page says that a design waits for a signature"; fi
 echo "page, a design nobody signed: nothing waits"
+
+cat > "$w/label.ts" <<'TS'
+const { coreMatch } = await import(`${process.argv[2]}/scripts/jira/src/release/core.ts`);
+const snap = (key, label) => [key, { key, type: "Task", priority: "Medium", status: "To Do", labels: [label] }];
+console.log(coreMatch([], ["A-1", "A-2"], { patterns: [], issues: new Map([snap("A-1", "spec-required"), snap("A-2", "core")]) }).join(", "));
+TS
+bun "$w/label.ts" "$repo" > "$w/out" 2>&1 || fail "the core question cannot be asked"
+grep -qx 'NOT-CORE A-1, CORE A-2 label core' "$w/out" || fail "a ticket is core because it once needed a signed plan"
+echo "old label for a needed plan: no longer core"
+printf '# worker\n\nYour RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$w/$B-7-N7-design-2027-01-01.md"
+mkdir -p "$w/vault/.git"
+cp templates/luna-second-brain/.gitleaks.toml "$w/vault/.gitleaks.toml"
+rc=0
+HOME="$w/home" TICK_VAULT_DIR="$w/vault" APPEND_RESULTS_BUS="$w/noop" OWE_JIRA_CLI="$w/noop" WORKER_SESSION_JIRA_STATUS=0 \
+    bash "$kit/append-results.sh" "$w/$B-7-N7-design-2027-01-01.md" "LIVE — READY-TO-SIGN keys=$B-7" > "$w/out" 2>&1 || rc=$?
+[ "$rc" = 0 ] || fail "a worker may not write that its design is done (exit $rc)"
+echo "design done, no signature check: written"
 
 export HOME="$w/home" JIRA_PROJECT_KEY="ACME" TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM="1"
 anchor="$w/anchor"

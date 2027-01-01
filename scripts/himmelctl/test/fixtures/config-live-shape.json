@@ -26,7 +26,6 @@
   "policy": {
     "HIMMEL_FLEET_CAP": "4",
     "peer_taint_scope": ["himmel"],
-    "specSignerPolicy": "chief-default",
     "guards": { "guard-worker-wakeup": "warn" },
     "limits": { "fleetCap": 4, "subagentCaps": { "spawnDepth": 1 } },
     "workflowGuards": { "subagent_park": true }

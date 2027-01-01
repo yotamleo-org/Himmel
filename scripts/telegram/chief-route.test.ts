@@ -6726,27 +6726,26 @@ const t2Build = async () => {
 const t2Group = () => { t2Cache ??= sharedFixture(t2Build); return t2Cache; };
 const t2Pin = (p: any, role: string) => p.pins.findIndex((x: any) => x.role === role);
 
-test("S4 dispatcher: a stored v1 proof from the real verifier is valid and equals the shipped validator's answer; a v1 body stays strict", async () => {
+test("S4: a v1 proof from the real verifier is valid; a v1 body stays strict", async () => {
   const shared = await t2Pinned();
   const v1 = await runCapped((await cappedFixture()).args);
   expect(v1.schema).toBe(1);
-  expect(shared.validateCappedProofShape(v1)).toEqual(v1);
-  expect(shared.validateCappedProofShape(v1)).toEqual(shared.validateCappedFoldProofShape(v1));
+  expect(shared.validateCappedFoldProofShape(v1)).toEqual(v1);
   for (const mutate of [(x: any) => { x.extra = true; }, (x: any) => { delete x.epoch; }, (x: any) => { x.reader_version = 2; }, (x: any) => { x.mode = "capped-carry-ledger"; },
     (x: any) => { x.pins[0].role = "other"; }, (x: any) => { x.returns.reverse(); },
     (x: any) => { x.pins.push({ role: "history", path: join(dirname(x.spec.path), "old-return.md"), sha256: "a".repeat(64) }); }]) {
     const bad = structuredClone(v1); mutate(bad);
-    expect(() => shared.validateCappedProofShape(bad)).toThrow(T2_INVALID);
+    expect(() => shared.validateCappedFoldProofShape(bad)).toThrow(T2_INVALID);
   }
 }, S1B);
 
-test("S2 dispatcher: unknown, absent and mixed schemas refuse with the one shipped message", async () => {
+test("S2: unknown, absent and mixed schemas refuse with the one shipped message", async () => {
   const shared = await t2Pinned(); const { good } = await t2Group();
   expect(shared.LEDGER_READ_VERSION).toBe(2); expect(shared.PINNED_READ_VERSION).toBe(1);
-  expect(shared.validateCappedProofShape(good)).toEqual(good);
+  expect(shared.validateCappedLedgerProofShape(good)).toEqual(good);
   expect(() => shared.validateCappedFoldProofShape(good), "the unchanged v1 validator refuses a schema 2 proof").toThrow(T2_INVALID);
   const v1 = await runCapped((await cappedFixture()).args);
-  const refuse = (value: unknown) => expect(() => shared.validateCappedProofShape(value)).toThrow(T2_INVALID);
+  const refuse = (value: unknown) => { for (const validate of [shared.validateCappedFoldProofShape, shared.validateCappedLedgerProofShape]) expect(() => validate(value)).toThrow(T2_INVALID); };
   for (const schema of [0, 3, "1", "2", null, undefined, true, 2.5]) refuse(t2Clone(good, p => { p.schema = schema; }));
   for (const value of [null, undefined, [], "x", 5, true, {}, { schema: 2 }, { schema: 1 }]) refuse(value);
   refuse(t2Clone(good, p => { delete p.schema; }));
@@ -8891,7 +8890,7 @@ const f3Check = async (proof: any, f: any, o: { keys?: string[]; epoch: number; 
     ...(keys.length > 1 ? [{ role: "member-absence", directory: shared.ledgerDirOf(f.specsRoot), keys: keys.filter(k => k !== anchor) }] : [])];
   const order = (p: any) => `${p.role} ${p.path ?? p.directory}`;
   expect([...proof.pins].sort((a: any, b: any) => order(a).localeCompare(order(b))), "the complete emitted pin set").toEqual(emitted.sort((a, b) => order(a).localeCompare(order(b))));
-  expect(shared.validateCappedProofShape(proof)).toEqual(proof);
+  expect((proof.schema === 1 ? shared.validateCappedFoldProofShape : shared.validateCappedLedgerProofShape)(proof)).toEqual(proof);
 };
 const f3Cli = async (f: any, o: Parameters<typeof f3Check>[2], keys = f3Keys(f)) => {
   const before = f3Tree(f); const run = p1Cli("--keys", ...f3Argv(f, keys.join(",")).slice(1));
@@ -9113,7 +9112,7 @@ test("T3 direct --key on the T1 fixture and on a stored v1 proof stays strict an
   expect(p1Cli("--key", key, ...f3Argv(f).slice(2))).toEqual({ code: 1, signal: null, out: "", err: `capped-fold: capped-fold: header must declare only ${key}\n` });
   const v1 = await cappedFixture(); const run = p1Fold(v1.args); expect(run.code).toBe(0); expect(run.err).toBe("");
   const stored = JSON.parse(run.out); expect(stored.schema).toBe(1); expect(stored.mode).toBe("capped-carry");
-  expect(shared.validateCappedProofShape(stored), "the dispatcher reads the stored v1 proof").toEqual(stored); expect(shared.validateCappedFoldProofShape(stored)).toEqual(stored);
+  expect(shared.validateCappedFoldProofShape(stored)).toEqual(stored);
   expect(p1Fold(v1.args), "a second run gives the same bytes").toEqual(run);
   const v2 = p1Cli("--keys", cappedKey, "--spec", v1.spec, "--plan", v1.plan, "--spec-return", v1.args.specReturn, "--plan-return", v1.args.planReturn);
   expect(v2.code, "the v1 fixture is also accepted by --keys, as schema 2").toBe(0); expect(JSON.parse(v2.out).schema).toBe(2);
@@ -9676,7 +9675,7 @@ const shapeFile = (name: string, text: string) => { const d = join(root(), "spec
 const shapeSpec = (tickets: string | null, rounds: string[] = [], head = "") =>
   `${tickets === null ? "" : `---\ntickets: ${tickets}\n---\n`}${head}# A spec\n\n## Critic rounds\n\n${rounds.join("\n")}\n\n## Next\n`;
 
-test("T-G1, T-G2, T-G1b, T-G4, T-G5: sign-shape refuses the shapes the signer cannot read", () => {
+test("T-G1, T-G2, T-G1b, T-G4, T-G5: sign-shape refuses the shapes the round ledger cannot read", () => {
   const g1 = signShape(shapeFile("ACME-1-a.md", shapeSpec("ACME-1", ["- R1: F1, F2 fixed"])));
   expect(g1.code, "T-G1").toBe(3); expect(g1.out).toMatch(/^SIGN-SHAPE REFUSED: .*R1: F1, F2 fixed/m);
   const g2 = signShape(shapeFile("ACME-1-b.md", shapeSpec(`ACME-1 (Relates: ACME-2)`)));
@@ -9700,35 +9699,13 @@ test("S4: sign-shape reads a ticket: line like a tickets: line", () => {
   expect(signShape(shapeFile("ACME-1-k.md", `---\nticket: ACME-1\n---\n${shapeSpec(null)}`)), "a ticket:-only spec").toEqual({ code: 0, signal: null, out: "SIGN-SHAPE OK\n", err: "" });
 });
 
-test("T-G3: sign-shape and the signer agree on every row of the shared table", async () => {
+test("T-G3: sign-shape answers every row of the shared table: an id list and a near miss are refused, the rest passes", async () => {
   const { RESIDUAL_ROWS } = await import("../jira/src/release/test-residual-fixtures.ts");
-  const { checkResiduals } = await import("../jira/src/release/spec-sign.ts");
-  const { parseResidualLines } = await import("../jira/src/release/pinned.ts");
-  const returnsFor = (section: string[]) => {
-    const q = parseResidualLines(section).qualified;
-    return (["spec", "plan"] as const).map(kind => {
-      const round = Math.max(1, ...q.filter(x => x.kind === kind).map(x => x.round));
-      const ids = [...new Set(q.filter(x => x.kind === kind && x.round === round).map(x => x.id))];
-      const v = kind.toUpperCase();
-      return { path: `/s/specs/designs/S.md.critic-${kind}-r${round}.md`, text: `${ids.map(id => `- **${id}** (minor) one`).join("\n")}\n\n${ids.length ? `${v} FINDINGS ${ids.length}` : `${v} CLEAN`}\n` };
-    });
-  };
-  const verdicts = (drop?: string) => RESIDUAL_ROWS.map((row, i) => {
-    const section = [...row.context, row.line];
-    const shape = signShape(shapeFile(`ACME-1-t${i}.md`, shapeSpec("ACME-1", section))).code === 0;
-    const returns = returnsFor(row.context);
-    const residuals = returns.reduce((n, r) => n + (r.text.match(/^- \*\*/gm)?.length ?? 0), 0);
-    const signerSection = row.line === drop ? row.context : section;
-    let signer = true; try { checkResiduals(shapeSpec("ACME-1", signerSection), residuals, returns); } catch { signer = false; }
-    return `${row.line} :: ${shape ? "pass" : "refuse"} / ${signer ? "pass" : "refuse"}`;
-  });
-  const agree = RESIDUAL_ROWS.map(row => `${row.line} :: ${["idList", "nearMiss"].includes(row.cls) ? "refuse / refuse" : "pass / pass"}`);
-  expect(verdicts()).toEqual(agree);
-  const dropped = RESIDUAL_ROWS.find(r => r.cls === "idList")!.line;
-  expect(verdicts(dropped).filter((v, i) => v !== agree[i]), "control: dropping one refuse row from the signer side breaks only that row").toEqual([`${dropped} :: refuse / pass`]);
+  const got = RESIDUAL_ROWS.map((row, i) => `${row.line} :: ${signShape(shapeFile(`ACME-1-t${i}.md`, shapeSpec("ACME-1", [...row.context, row.line]))).code === 0 ? "pass" : "refuse"}`);
+  expect(got).toEqual(RESIDUAL_ROWS.map(row => `${row.line} :: ${["idList", "nearMiss"].includes(row.cls) ? "refuse" : "pass"}`));
 });
 
-test("T-T5: v1, v2, the signer's binding and sign-shape agree on one tickets table", async () => {
+test("T-T5: v1, v2, the tickets reader and sign-shape agree on one tickets table", async () => {
   const { declaredTickets } = await import("../jira/src/release/pinned.ts");
   const rows: [string, boolean][] = [[`tickets: ${cappedKey}`, true], [`tickets: ${cappedKey} (a title)`, true], [`tickets: [${cappedKey}]`, true], [`tickets: ${cappedKey} ()`, true],
     [`tickets: ${cappedKey} (Relates: ACME-2)`, false], [`ticket: ${cappedKey}`, true]];
@@ -9736,10 +9713,10 @@ test("T-T5: v1, v2, the signer's binding and sign-shape agree on one tickets tab
     const specText = `---\n${line}\n---\n` + fixtureSpecText.replace(/^---\ntickets: .*\n---\n/, "").replace("## Alternatives considered", "Reference: ACME-8626 remains a body reference.\n\n## Alternatives considered");
     const f = await cappedFixture({ specText, ...(line.startsWith("ticket:") ? { firstSpecText: specText.replace(line, `tickets: ${cappedKey}`) } : {}) });
     const declares = (r: P1Run) => !/(?:tickets|header) must declare only/.test(r.err);
-    const signer = JSON.stringify(declaredTickets(specText)) === JSON.stringify([cappedKey]);
+    const reader = JSON.stringify(declaredTickets(specText)) === JSON.stringify([cappedKey]);
     const v1 = p1Fold(f.args); const v2 = p1Cli("--keys", cappedKey, ...p1Flags(f.args).slice(2));
     if (line.startsWith("ticket:")) for (const run of [v1, v2]) expect(run, `${line}: the fold itself passes`).toMatchObject({ code: 0, err: "" });
-    return [declares(v1), declares(v2), signer, signShape(f.spec).code === 0];
+    return [declares(v1), declares(v2), reader, signShape(f.spec).code === 0];
   }));
   expect(got).toEqual(rows.map(([, ok]) => [ok, ok, ok, ok]));
 });
@@ -11216,63 +11193,27 @@ test("C7 a member's ledger file or snapshot folder among 4,200 unrelated ledger 
   }
 });
 
-import { mintKey, appendChain, loadKey } from "../jira/src/release/ledger.ts";
-
-const SIGNED_ID = "O-v1-1";
-const statusEnv = (dir: string) => ({ ...process.env, HIMMEL_RELEASE_STATE_DIR: join(dir, "release"), HIMMEL_RELEASE_KEY_DIR: join(dir, "keys") });
-const statusCli = async (dir: string, ...args: string[]) => {
-  const p = Bun.spawn(["bun", ROUTE_TS, "round-status", ...args], { stdout: "pipe", stderr: "pipe", env: statusEnv(dir) });
+const statusCli = async (...args: string[]) => {
+  const p = Bun.spawn(["bun", ROUTE_TS, "round-status", ...args], { stdout: "pipe", stderr: "pipe" });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   return { code: await p.exited, out, err };
 };
-const signedRecord = (dir: string, t: { a: string; plan: string }, decision = "1457", id = SIGNED_ID, ts = "2026-11-29T10:00:00.000Z") => {
-  const rel = join(dir, "release", "v1"); mkdirSync(rel, { recursive: true }); writeFileSync(join(rel, "release.json"), "{}\n");
-  const keyFile = join(dir, "keys", "v1.key"); const key = existsSync(keyFile) ? loadKey(keyFile) : mintKey(keyFile);
-  appendChain(join(rel, "operator.jsonl"), key, { id, ts, kind: "spec", decision, keys: [CAP_KEY], spec_path: t.a, spec_sha256: sha(readFileSync(t.a, "utf8")), plan_path: t.plan, plan_sha256: sha(readFileSync(t.plan, "utf8")), verdicts: [] });
-};
 const OPEN = ["- **M1** (major) still open"];
 
-test("S1: an unsigned key at round 5 with a blocking finding still prints next=closure, with no signed or edited field", async () => {
-  const t = await roundTree(OPEN, []); const dir = dirname(t.specs);
-  const j = JSON.parse((await statusCli(dir, CAP_KEY, "--specs", t.specs, "--json")).out);
-  expect(j.next).toBe("closure"); expect(j).not.toHaveProperty("signed"); expect(j).not.toHaveProperty("edited");
-  expect((await statusCli(dir, CAP_KEY, "--specs", t.specs)).out).toContain("next=closure");
+test("S1: a key at round 5 with a blocking finding prints next=closure, with no edited field", async () => {
+  const t = await roundTree(OPEN, []);
+  const j = JSON.parse((await statusCli(CAP_KEY, "--specs", t.specs, "--json")).out);
+  expect(j.next).toBe("closure"); expect(j).not.toHaveProperty("edited");
+  expect((await statusCli(CAP_KEY, "--specs", t.specs)).out).toContain("next=closure");
 });
 
-test("S2: a key whose spec and plan bytes on disk are the signed bytes prints next=signed with the decision, in one key and --all", async () => {
-  const t = await roundTree(OPEN, []); const dir = dirname(t.specs); signedRecord(dir, t);
-  const one = await statusCli(dir, CAP_KEY, "--specs", t.specs);
-  expect(one.out).toContain("next=signed"); expect(one.out).toContain(`signed by ${SIGNED_ID}, decision 1457`); expect(one.out).not.toContain("next=closure");
-  const j = JSON.parse((await statusCli(dir, CAP_KEY, "--specs", t.specs, "--json")).out);
-  expect(j).toMatchObject({ next: "signed", signed: { id: SIGNED_ID, decision: "1457", release: "v1", spec_path: t.a } });
-  const all = JSON.parse((await statusCli(dir, "--all", "--specs", t.specs, "--json")).out);
-  expect(all.keys[CAP_KEY].next).toBe("signed");
-});
-
-test("S4: a signature whose spec sits under another specs root does not make this tree's key next=signed", async () => {
-  const t = await roundTree(OPEN, []); const other = await roundTree(OPEN, []); const dir = dirname(t.specs); signedRecord(dir, other);
-  expect((await statusCli(dir, CAP_KEY, "--specs", t.specs)).out).toContain("next=closure");
-});
-
-test("S4b: a newer signature of the same key under another specs root does not mask this tree's own signature", async () => {
-  const t = await roundTree(OPEN, []); const other = await roundTree(OPEN, []); const dir = dirname(t.specs);
-  signedRecord(dir, t); signedRecord(dir, other, "1500", "O-v1-2", "2026-11-30T10:00:00.000Z");
-  expect((await statusCli(dir, CAP_KEY, "--specs", t.specs)).out).toContain(`signed by ${SIGNED_ID}, decision 1457`);
-});
-
-test("S5: release records that cannot be read say so on stderr and leave the ledger state", async () => {
-  const t = await roundTree(OPEN, []); const dir = dirname(t.specs); writeFileSync(join(dir, "release"), "not a folder\n");
-  const r = await statusCli(dir, CAP_KEY, "--specs", t.specs);
-  expect(r.out).toContain("next=closure"); expect(r.err).toContain("round-status: the release signature records cannot be read");
-});
-
-for (const [file, signed] of [["spec", false], ["spec", true], ["plan", false]] as const) {
-  test(`S3 ${file}${signed ? " signed first" : ""}: a key whose ${file} changed after its seal prints next=edited naming the file, not next=closure`, async () => {
-    const t = await roundTree(OPEN, []); const dir = dirname(t.specs); if (signed) signedRecord(dir, t);
+for (const file of ["spec", "plan"] as const) {
+  test(`S3 ${file}: a key whose ${file} changed after its seal prints next=edited naming the file, not next=closure`, async () => {
+    const t = await roundTree(OPEN, []);
     const path = file === "spec" ? t.a : t.plan; writeFileSync(path, `${readFileSync(path, "utf8")}\nan edit after the seal\n`);
-    const out = (await statusCli(dir, CAP_KEY, "--specs", t.specs)).out;
+    const out = (await statusCli(CAP_KEY, "--specs", t.specs)).out;
     expect(out).toContain("next=edited"); expect(out).toContain(`${basename(path)} changed after its seal`); expect(out).not.toContain("next=closure");
-    expect(JSON.parse((await statusCli(dir, CAP_KEY, "--specs", t.specs, "--json")).out).edited).toEqual([path]);
+    expect(JSON.parse((await statusCli(CAP_KEY, "--specs", t.specs, "--json")).out).edited).toEqual([path]);
   });
 }
 

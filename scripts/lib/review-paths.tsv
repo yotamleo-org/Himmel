@@ -133,8 +133,6 @@ scripts/jira/src/release/paths.ts
 scripts/jira/src/release/process-mark.ts
 scripts/jira/src/release/sign-lint.ts
 scripts/jira/src/release/engine-core.ts
-scripts/jira/src/release/signer.ts
-scripts/jira/src/release/spec-sign.ts
 scripts/jira/src/release/admits.ts
 scripts/jira/src/release/core.ts
 scripts/jira/src/release/filing-rules.ts
@@ -160,8 +158,6 @@ scripts/jira/src/release/paths.js
 scripts/jira/src/release/process-mark.js
 scripts/jira/src/release/sign-lint.js
 scripts/jira/src/release/engine-core.js
-scripts/jira/src/release/signer.js
-scripts/jira/src/release/spec-sign.js
 scripts/jira/src/release/admits.js
 scripts/jira/src/release/core.js
 scripts/jira/src/release/filing-rules.js

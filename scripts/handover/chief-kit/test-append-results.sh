@@ -362,111 +362,14 @@ rc=0; bash "$SCRIPT" "$d15" "MERGED PROOF in a free text" >/dev/null 2>&1 || rc=
 check "15: a bullet that does not lead with PROOF is not mirrored" "$(cat "$tmp/calls.log" 2>/dev/null)" ""
 unset OWE_JIRA_CLI STUB_DIR
 
-JIRA16="$tmp/jira16"
-cat > "$JIRA16" <<'STUB'
-#!/bin/sh
-echo "$*" >> "$STUB_DIR/calls.log"
-echo "JIRA_PROJECT_KEY=${JIRA_PROJECT_KEY:-}" >> "$STUB_DIR/calls.log"
-a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-case "$STUB_SIGN" in
-    ok) echo "SIGN-CHECK OK spec-sha=$a plan-sha=$b" ;;
-    refuse) echo "SIGN-CHECK REFUSED: x"; exit 1 ;;
-    stale) echo "error: unknown command 'sign-check'" >&2; exit 1 ;;
-esac
-STUB
-chmod +x "$JIRA16"
-export OWE_JIRA_CLI="$JIRA16" STUB_DIR="$tmp"
-sha_a="$(printf 'a%.0s' {1..64})"; sha_b="$(printf 'b%.0s' {1..64})"; sha_c="$(printf 'c%.0s' {1..64})"
 d16="$tmp/$KP-9-N16-fixture-2026-11-27.md"
 printf '# worker\n\nYour RETASK token is X-16.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d16"
-cp "$d16" "$tmp/d16.before"
-files16="spec=/s/spec.md plan=/s/plan.md spec-return=/s/r1.md plan-return=/s/r2.md keys=$K1"
-ready16="LIVE — READY-TO-SIGN $files16 spec-sha=$sha_a plan-sha=$sha_b"
-run16() { rm -f "$tmp/calls.log"; rc=0; err="$(STUB_SIGN="$1" WORKER_SESSION_JIRA_STATUS=0 bash "$SCRIPT" "$2" "$3" 2>&1 >/dev/null)" || rc=$?; }
-calls16() { cat "$tmp/calls.log" 2>/dev/null; }
-refused16() {
-    check "16: $1: exit $2" "$rc" "$2"
-    cmp -s "$d16" "$tmp/d16.before" && echo "ok - 16: $1: doc unchanged" || { echo "FAIL - 16: $1: doc unchanged"; fails=$((fails+1)); cp "$tmp/d16.before" "$d16"; }
-}
-run16 refuse "$d16" "$ready16"
-refused16 "refused bytes" 10
-contains "16: the refusal prints sign-check's own line" "$err" "SIGN-CHECK REFUSED: x"
-run16 ok "$d16" "LIVE — READY-TO-SIGN $files16 spec-sha=$sha_c plan-sha=$sha_b"
-refused16 "another spec-sha" 10
-run16 ok "$d16" "LIVE — READY-TO-SIGN $files16 spec-sha=$sha_a plan-sha=$sha_c"
-refused16 "another plan-sha" 10
-run16 ok "$d16" "LIVE — READY-TO-SIGN spec=/s/spec.md plan=/s/plan.md spec-return=/s/r1.md keys=$K1 spec-sha=$sha_a plan-sha=$sha_b"
-refused16 "no plan-return" 10
-contains "16: the missing field is named" "$err" "plan-return"
-check "16: a missing field calls nothing" "$(calls16)" ""
-run16 ok "$d16" "LIVE — READY-TO-SIGN spec=s/spec.md plan=/s/plan.md spec-return=/s/r1.md plan-return=/s/r2.md keys=$K1 spec-sha=$sha_a plan-sha=$sha_b"
-refused16 "a relative spec path" 10
-check "16: a relative spec path calls nothing" "$(calls16)" ""
-run16 ok "$d16" "$ready16 route=foo"
-refused16 "another route" 10
-check "16: another route calls nothing" "$(calls16)" ""
-for again in spec=/s/other.md plan-return=/s/other.md "keys=$K2" "spec-sha=$sha_c" route=spec; do
-    run16 ok "$d16" "$ready16 route=spec-review $again"
-    refused16 "a second ${again%%=*}= field" 10
-    check "16: a second ${again%%=*}= field calls nothing" "$(calls16)" ""
-done
-run16 stale "$d16" "$ready16"
-refused16 "a build with no sign-check" 11
-contains "16: it says sign-check is unavailable" "$err" "sign-check unavailable"
-
-run16 ok "$d16" "$ready16"
-check "16: accepted bytes with matching shas append rc 0" "$rc" 0
-check "16: the checked bullet is in the doc" "$(tail -n 1 "$d16" | sed 's/^- [0-9:]* //')" "$ready16"
-contains "16: the CLI saw the bullet's files" "$(calls16)" "release sign-check --keys $K1 --spec /s/spec.md --plan /s/plan.md --verdict /s/r1.md --verdict /s/r2.md"
-contains "16: the CLI ran under the first key's project" "$(calls16)" "JIRA_PROJECT_KEY=ACME"
-run16 ok "$d16" "RESOLVED — $ready16 route=spec-review"
-check "16: a spec-review bullet appends rc 0" "$rc" 0
-contains "16: the route reaches the CLI" "$(calls16)" "--route spec-review"
-run16 refuse "$d16" "LIVE ready to sign soon"
-check "16: a bullet without the token appends rc 0" "$rc" 0
-check "16: a bullet without the token calls nothing" "$(calls16)" ""
-d16chief="$tmp/$KP-9-N16-fixture-2026-11-27-chief.md"
-cp "$d16" "$d16chief"
-run16 refuse "$d16chief" "$ready16"
-check "16: a chief doc takes the token unchecked, rc 0" "$rc" 0
-check "16: a chief doc calls nothing" "$(calls16)" ""
-
-left_out=""
-jira_src="$(cd "$HERE/../../jira" && pwd)"
-sha16() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
-if command -v bun >/dev/null 2>&1 && [ -n "$(command -v sha256sum shasum)" ] && [ -d "$jira_src/node_modules/commander" ]; then
-    printf '#!/bin/sh\nexec bun "%s/src/index.ts" "$@"\n' "$jira_src" > "$tmp/jira-real"
-    chmod +x "$tmp/jira-real"
-    export OWE_JIRA_CLI="$tmp/jira-real"
-    fx="$tmp/fx16/specs/designs"; mkdir -p "$fx"
-    spec16="$fx/$K1-fixture.md"; plan16="$fx/$K1-fixture-plan.md"
-    printf '{"median_seq":1,"sigma":0.5,"dod":{"passed":true}}\n' > "$fx/est.json"
-    printf -- '---\nplan: %s\n---\n# fixture\n\nKey: %s\n\nEstimate record: est.json\n\n## Alternatives considered\n\n- none other.\n\n## Invariants\n\nnone\n\n## Definition of done\n\n1. it works.\n' "$plan16" "$K1" > "$spec16"
-    printf '# plan\n' > "$plan16"
-    printf 'SPEC CLEAN\n' > "$spec16.critic-spec-r1.md"
-    printf 'PLAN CLEAN\n' > "$spec16.critic-plan-r1.md"
-    seed_rc=0; seed_out="$(bun "$HERE/../../telegram/chief-route.ts" round-seed --all "$tmp/fx16/specs" 2>&1)" || seed_rc=$?
-    [ "$seed_rc" -eq 0 ] || printf '%s\n' "$seed_out"
-    check "16: the made-up spec's rounds are in its specs folder's ledger" "$seed_rc" 0
-    spec_sha="$(sha16 "$spec16")"; plan_sha="$(sha16 "$plan16")"
-    real16="LIVE — READY-TO-SIGN spec=$spec16 plan=$plan16 spec-return=$spec16.critic-spec-r1.md plan-return=$spec16.critic-plan-r1.md keys=$K1 spec-sha=$spec_sha plan-sha=$plan_sha"
-    cp "$d16" "$tmp/d16.before"
-    run16 unused "$d16" "$real16"
-    check "16: the real verb's OK line is read: rc 0" "$rc" 0
-    check "16: the bullet quoting the real shas is written" "$(tail -n 1 "$d16" | sed 's/^- [0-9:]* //')" "$real16"
-    [ "$rc" -eq 0 ] || printf '%s\n' "$err"
-    grep -v '^Estimate record:' "$spec16" > "$fx/spec.tmp" && mv "$fx/spec.tmp" "$spec16"
-    cp "$d16" "$tmp/d16.before"
-    run16 unused "$d16" "$real16"
-    refused16 "the real verb on a spec with no estimate record" 10
-    contains "16: the real refusal is printed" "$err" "SIGN-CHECK REFUSED: "
-    contains "16: the real refusal names the spec gate" "$err" "minerva-spec-gate"
-else
-    left_out=" (7 real-verb rows of check 16 did not run)"
-    echo "SKIP: 16: 7 real-verb rows (no bun, sha tool or scripts/jira/node_modules)"
-fi
-unset OWE_JIRA_CLI STUB_DIR
+word16="LIVE — READY-TO-SIGN spec=/s/spec.md"
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$tmp/asked16" > "$tmp/jira16"; chmod +x "$tmp/jira16"
+rc=0; OWE_JIRA_CLI="$tmp/jira16" WORKER_SESSION_JIRA_STATUS=0 bash "$SCRIPT" "$d16" "$word16" >/dev/null 2>&1 || rc=$?
+check "16: a worker bullet with the word READY-TO-SIGN is plain text, rc 0" "$rc" 0
+check "16: and it is in the doc" "$(tail -n 1 "$d16" | sed 's/^- [0-9:]* //')" "$word16"
+check "16: and Jira is not asked about a signature" "$(cat "$tmp/asked16" 2>/dev/null)" ""
 
 G="$tmp/gate"; mkdir -p "$G/handovers"
 GSHA="$(printf 'a%.0s' $(seq 1 40))"; GHEAD="$(printf 'b%.0s' $(seq 1 40))"
@@ -685,5 +588,5 @@ SCRIPT="$real_script"
 check "14377-label-exit-13: a worker label that cannot be read is exit 13" "$rc|$(gate_wrote)" "13|0"
 contains "14377-label-exit-13: and says why" "$gout" "cannot derive the worker label"
 
-if [ "$fails" -eq 0 ]; then echo "ALL PASS$left_out"; exit 0; fi
-echo "$fails FAILED$left_out"; exit 1
+if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
+echo "$fails FAILED"; exit 1

@@ -182,12 +182,8 @@ w="write the critic's return verbatim"
 case "$STAGE2" in *"$w"*) fail "f: Stage 2 no longer has the writer copy the return: $w" ;; *) pass "f: Stage 2 no longer has the writer copy the return" ;; esac
 w='the plan critic writes its return itself'
 case "$STAGE4" in *"$w"*) pass "f: Stage 4 holds: $w" ;; *) fail "f: Stage 4 holds: $w" ;; esac
-TERMINAL="$(awk '/^## Terminal/{f=1;next} /^## /{f=0} f' "$SKILL" | flat)"
-for w in 'sign-check' 'READY-TO-SIGN'; do
-  case "$TERMINAL" in *"$w"*) pass "f: Terminal holds: $w" ;; *) fail "f: Terminal holds: $w" ;; esac
-done
 BRIEF="$(flat < "$REPO_ROOT/docs/handover/worker-brief-template.md")"
-for w in 'sign-shape' '--lint' 'sign-check' 'READY-TO-SIGN spec='; do
+for w in 'sign-shape' '--lint'; do
   case "$BRIEF" in *"$w"*) pass "f: the brief template holds: $w" ;; *) fail "f: the brief template holds: $w" ;; esac
 done
 
@@ -287,7 +283,7 @@ CANNED="$T/canned.txt"; mkdir -p "$PRIM/scripts/jira/dist"
 printf 'process.stdout.write(require("fs").readFileSync(%s, "utf8"));\n' "$(printf '%s' "$CANNED" | jq -Rs .)" > "$PRIM/scripts/jira/dist/index.js"
 if [ -z "$BLOCK" ] || [ -z "$CORELINE" ]; then fail "l: the checkout block and the core-check command are in SKILL.md"; else
   lrun() { ( cd "$WT" && GIT_CEILING_DIRECTORIES="$T" HOME="$EMPTYHOME" env -u HIMMEL_REPO bash -c "$(fill "$CORELINE" "$(blockrun "$WT" "$EMPTYHOME" "$PRIM")" "$SPEC" "" "" "")" 2>&1 ); }
-  for ans in CORE UNKNOWN REVIEW BYPASS NOT-CORE; do
+  for ans in CORE UNKNOWN REVIEW NOT-CORE; do
     printf 'a line before the answer\n%s KEY-1 some/path\n' "$ans" > "$CANNED"
     got="$(lrun)"; [ "${got##*$'\n'}" = "$ans KEY-1 some/path" ] && pass "l: $ans is the last output line" || fail "l: $ans is the last output line" "$got"
   done

@@ -2,8 +2,6 @@ import type { Command } from 'commander';
 import { writeFileSync } from 'node:fs';
 import { agileRequest, projectKey, request } from '../client.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
-import { specCheck } from '../release/engine.js';
-import { defaultRoot } from './mirror.js';
 import { resolveBoard } from './sprint.js';
 import { checkDate } from './versions.js';
 
@@ -182,21 +180,11 @@ export function buildRoadmapFields(ids: RoadmapIds, o: RoadmapSetOptions): Recor
 
 type Fields = Record<string, unknown>;
 
-export type EvidenceState = 'declared' | 'linked' | 'verified' | 'stale' | 'unknown';
+export type EvidenceState = 'declared' | 'linked' | 'unknown';
 export type ReadinessSource = 'jira' | 'stage2';
-export interface SpecVerdict { lines: string[]; ok: boolean; warnings: string[] }
-export type SpecVerifier = (key: string) => SpecVerdict;
 
-/** spec: undefined = no release context (never verified), null = the records could not be read. */
-export function readinessEvidence(
-  score: number | null,
-  refs: { auditEvidence?: unknown; auditDate?: unknown },
-  spec?: SpecVerdict | null,
-): EvidenceState {
-  if (score === null || spec === null) return 'unknown';
-  const line = spec?.lines[0] ?? '';
-  if (line.startsWith('SPEC-STALE')) return 'stale';
-  if (line.startsWith('SPEC ok ') && spec!.ok && spec!.warnings.length === 0) return 'verified';
+export function readinessEvidence(score: number | null, refs: { auditEvidence?: unknown; auditDate?: unknown }): EvidenceState {
+  if (score === null) return 'unknown';
   return refs.auditEvidence || refs.auditDate ? 'linked' : 'declared';
 }
 
@@ -240,25 +228,17 @@ function show(v: unknown): string {
   return String(v);
 }
 
-export async function roadmapGet(key: string, req: Req = request, verify?: SpecVerifier): Promise<string> {
+export async function roadmapGet(key: string, req: Req = request): Promise<string> {
   const ids = await resolveRoadmapFields(req);
   const cur = await readRoadmap(req, key, ids);
   const score = numOrNull(cur[ids.readiness]);
-  let spec: SpecVerdict | null | undefined;
-  if (verify) {
-    try {
-      spec = verify(key);
-    } catch {
-      spec = null;
-    }
-  }
-  const evidence = readinessEvidence(score, { auditEvidence: cur[ids.auditEvidence], auditDate: cur[ids.auditDate] }, spec);
+  const evidence = readinessEvidence(score, { auditEvidence: cur[ids.auditEvidence], auditDate: cur[ids.auditDate] });
   return (Object.keys(ROADMAP_FIELD_NAMES) as RoadmapKey[])
     .flatMap((k) => {
       if (k === 'effort') return [`Effort: ${effortLabel(numOrNull(cur[ids.effort]))}`];
       const line = `${ROADMAP_FIELD_NAMES[k]}: ${show(cur[ids[k]])}`;
       if (k !== 'readiness') return [line];
-      return [line, `Readiness evidence: ${readinessLabel(score, 'jira', evidence)}`, ...(spec?.warnings ?? []).map((w) => `Readiness warning: ${w}`)];
+      return [line, `Readiness evidence: ${readinessLabel(score, 'jira', evidence)}`];
     })
     .join('\n');
 }
@@ -423,8 +403,7 @@ export function registerRoadmap(program: Command): void {
     .command('get <key>')
     .description('Print the roadmap fields of an issue')
     .action(async (key: string) => {
-      const mirror = process.env.JIRA_PROJECT_KEY ? defaultRoot(process.env.JIRA_PROJECT_KEY) : null;
-      console.log(await roadmapGet(key, request, (k) => specCheck(process.env, [k], mirror)));
+      console.log(await roadmapGet(key));
     });
 
   roadmap

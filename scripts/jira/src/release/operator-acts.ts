@@ -6,7 +6,7 @@ import { appendChain, contentSha, loadKey, mintKey, readChain, readSigned, withL
 import { baselineId, effectOn, terminalOf } from './reducer.js';
 import { checkWords, decisionsDirFor, resolveDecision } from './verbatim.js';
 import { byTime, type Baseline, type Declaration, type EventRow, type GoProof, type IssueSnap, type OperatorRow, type OutOfVersionRow, type RequestRow } from './types.js';
-import { appendOperator, type Ctx, f, latestRequests, type Loaded, locked, lockedAcross, operatorFence, readMirror, readOperatorRecords, type ReleaseRecord, ts } from './engine-core.js';
+import { appendOperator, type Ctx, f, latestRequests, type Loaded, locked, operatorFence, readMirror, readOperatorRecords, type ReleaseRecord, ts } from './engine-core.js';
 import { mirrorState, type MirrorState } from '../mirror-cursor.js';
 
 export function declare(ctx: Ctx, o: { project: string; versions: string[]; decision: string; verbatim: string; mode: Declaration['mode'] }): Declaration {
@@ -336,31 +336,6 @@ export function operatorWords(text: string): string {
   if (words.length >= 2 && words.startsWith('"') && words.endsWith('"')) words = words.slice(1, -1);
   if (!words) throw new Error('operatorWords: the Verbatim: block is empty; put the operator\'s words on that line or in the lines below it');
   return words;
-}
-
-function coreKeys(verb: string, keys: string[]): string[] {
-  if (!keys.length) throw new Error(`release operator ${verb}: no keys given`);
-  const bad = keys.find((k) => !ISSUE_KEY.test(k));
-  if (bad !== undefined) throw new Error(`release operator ${verb}: '${bad}' is not a ticket key`);
-  return [...new Set(keys)].sort();
-}
-
-export function coreBypass(ctx: Ctx, o: { keys: string[]; decision: string; verbatim: string; waiveSpec?: boolean }): OperatorRow {
-  operatorFence(ctx);
-  const keys = coreKeys('core-bypass', o.keys);
-  return locked(ctx, (l) => appendOperator(ctx, l.k, {
-    kind: 'core-bypass', decision: o.decision, keys, verbatim: o.verbatim, ...(o.waiveSpec ? { waiveSpec: true as const } : {}),
-  }));
-}
-
-export function coreSnapshot(ctx: Ctx, o: { keys: string[] }): OperatorRow {
-  operatorFence(ctx);
-  const keys = coreKeys('core-snapshot', o.keys);
-  return lockedAcross(ctx, (l) => {
-    const prior = readOperatorRecords('core-snapshot', ctx.env)[0];
-    if (prior) throw new Error(`release operator core-snapshot: ${prior.id} is already recorded; the snapshot is written once, at flag-on`);
-    return appendOperator(ctx, l.k, { kind: 'core-snapshot', decision: null, keys });
-  });
 }
 
 export const PLACEHOLDER = /^(tbd|todo|test|testing|placeholder|wip|n\/?a|x+|w+|-+|\.+)$/i;

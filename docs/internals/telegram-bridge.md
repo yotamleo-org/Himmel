@@ -260,7 +260,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:grafana-DatasourceNoData` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: DatasourceNoData. |
 | `chief-status` | escalate | `docs/handover/running-a-chief.md` | A chief's status summary or merge report that needs no answer. |
 | `spec-cc` | escalate | `scripts/telegram/poller.ts` | The daily list of the core specs the chief signed. `spec-cc.sh` adds one row per signature to `consoles/spec-day.tsv` under the bridge root and sends nothing; the poller sends one message with every row signed before the last 18:00 local time, once. A page goes on request: the poller sends a file to a group only for a sha256-checked `send-file --sign --kind spec-cc` line, and only to the `spec-copy` chat; a plain `--sign` page stays in the DM, and `send-file` refuses a group chat id outright. |
-| `spec-signer` | escalate | `scripts/handover/spec-signer-alert.sh` | Who now signs the specs of a scope, or that the operator's signature was recorded. |
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
 | `critic-floor-only` | silent | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |
@@ -284,7 +283,7 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 | Group | Chat | Kinds |
 |---|---|---|
 | `dm` | the chat the line was addressed to | `chief-reply`, `config-audit` (the group ids live in files the settings watcher watches) |
-| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired`, `cadence:api-credit` |
+| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired`, `cadence:api-credit` |
 | `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `cadence:for-you`, `cadence:security-audit`, `cadence:snyk-scan`, `critic-no-review`, `doctor-fail` |
 | `go-grants` | the `go-grants` chat, else the DM | none today |
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |

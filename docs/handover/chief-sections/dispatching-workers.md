@@ -78,10 +78,9 @@ the dispatcher pass your tick keeps and the other launch checks. It is
 read-only and runs no dispatcher pass; with no usable pass it prints one banner
 line and no per-ticket reason.
 
-**Core tickets, and the record of a signed spec.** No tool asks for a signed
-plan any more: the operator dropped it on 1 January 2027. A core ticket is
-listed, briefed, built and merged like any other. The commands below still
-write and read the old records until they are removed.
+**Core tickets.** No tool asks for a signed plan any more: the operator dropped
+it on 1 January 2027, and the commands that signed one are gone. A core ticket is
+listed, briefed, built and merged like any other.
 
 - **What core means.** The operator's definition: the ship loop, the chain a
   ticket travels from filing to merge. That is the chief, how versions are
@@ -98,170 +97,18 @@ write and read the old records until they are removed.
 - **Renames and bulk changes.** A rename or bulk-mechanical change that
   touches a core path is neither core nor not-core by default. It reads
   `REVIEW`, and you or a judge rule it case by case, per slice.
-- **Where a signed spec lives.** The spec lives in the state repo bucket,
-  `specs/designs/<KEY>-<slug>-<date>.md`. You, the chief, sign it after the
-  critic rounds, unless the operator marked it as his (see "Who signs a spec"
-  below): `jira release operator spec <release> --keys <K,…> --spec <file>
-  --verdict <file> --verdict <file> --decision <n> --verbatim-file <f>`. The
-  operator signs his own with `--signer operator --words "<his exact words>"`
-  in place of `--verbatim-file`. The two `--verdict` files are the last-round critic
-  returns minerva saved beside the spec, `<spec>.critic-spec-r<n>.md` and
-  `<spec>.critic-plan-r<n>.md`. Pass the spec's plan as `--plan <file>` (in
-  `specs/designs/` or `specs/plans/`): the trace lint reads each invariant's
-  test from it, and the signed row records its path. A spec with I<n> invariant
-  lines is refused without `--plan` (or with the spec as the plan). Editing the spec afterwards voids the
-  signature until you re-sign with `--supersedes O-<id>`.
-- **Frozen nonblocking findings.** Existing `CLEAN` and inline-disposition paths
-  stay available. If the residual-disposition check fails, both `release operator
-  spec` and `release operator spec-review` automatically try verified capped
-  carry. Supply one key, canonical `--spec <file>`, an explicit distinct canonical
-  `--plan <file>` and both actual latest paired SPEC/PLAN `--verdict` returns at
-  their canonical paths. `spec` keeps its usual approval/decision and verbatim
-  evidence; `spec-review` remains a review record, not a signature.
-  Each findings-bearing kind must have reached its refused cap; only minor/medium
-  residuals with required genuine artifact seals and no blocking/critical tags qualify. Open historical
-  operator-critical findings still need their operator ruling. Under-cap findings
-  use remaining normal rounds; missing, incompatible or refused verification stays
-  refused. Hold partial semantic review coverage for its owner: provenance checks
-  do not prove the review was adequate. Keep frozen bytes unchanged, including when
-  there are zero inline dispositions; do not reset rounds or fabricate `CLEAN`.
-  The existing permission fences, lints and approvals still apply.
-  `bun scripts/telegram/chief-route.ts capped-fold --key <KEY> --spec <spec> --plan
-  <plan> --spec-return <latest SPEC return> --plan-return <latest PLAN return>` is
-  a read-only diagnostic whose JSON grants no authority or coverage repair. The
-  recording checkout needs current Bun (`.bun-version`), compatible Jira source
-  and built dist, and verifier dependencies. Retain it while signatures depend on
-  it: file, ledger, manifest, decision content or decision filename selection drift can
-  stale the record; a changed file time alone does not. The build brief carries residuals with full provenance; Ticket
-  coverage treats `spec:F1` and `plan:F1` separately. A signature of two or more keys, or of a one-key spec the
-  shipped verifier refuses, is the separate v2 route: see [Ledger-bound capped carry (proof v2)](capped-carry.md).
-- **The two checks.** `jira release spec-check <KEY…>` prints `SPEC ok`,
-  `SPEC-STALE` (the file changed since signing), `NO-SPEC`,
-  `SPEC-NEEDS-OPERATOR <K> <spec> <row> <record>` or
-  `SPEC-SIGNER-UNKNOWN <K> <row> <why>` per key. `jira
-  release core-check --paths <p,…> --key <K…> [--change-class rename|bulk]
-  [--docs-only] [--mirror <dir>]` prints one line per key: `CORE`, `REVIEW`,
-  `BYPASS <K> <kind> <reason>`, `UNKNOWN` (no mirror file for the key) or
-  `NOT-CORE`. A core path makes every key core; the `core` label makes only
+- **`core-check`.** `jira release core-check --paths <p,…> --key <K…>
+  [--change-class rename|bulk] [--mirror <dir>]` prints one line per key: `CORE`,
+  `REVIEW`, `UNKNOWN` (no mirror file for the key) or `NOT-CORE`. It only answers;
+  nothing waits for it. A core path makes every key core; the `core` label makes only
   its own key core. `--paths` takes repository-relative files or directories
   and refuses a glob, an absolute path or one outside the repository;
   `--mirror` defaults to the `JIRA_PROJECT_KEY` mirror. core-check stops
   when the list matches more than 2 % of tracked files. If core really has to grow, re-run it with
-  `--widen-reason <why>`, and the reason is printed with the verdict.
-- **Bypasses.** core-check prints `BYPASS` for a design worker (core by label
-  only, with `--docs-only`), an emergency (a Bug at Highest or Blocker, or a
-  `red-main` or `regression` label), a Bug, a key in an operator
-  `core-bypass` record (`jira release operator core-bypass <R> --keys <K,…>
-  --decision <n> --verbatim-file <f>`), and a key in the in-flight snapshot
-  (`jira release operator core-snapshot <R> --keys-file <f>`, written once,
-  when the gate became permanent). Both records are read from every declared
-  release. There is no free-text bypass. An operator `core-bypass` does not
-  count for a key whose signer was the operator at the time of the bypass record (see
-  "Who signs a spec" below), and none counts while the signer records cannot be
-  read. The newest bypass that is left counts. The emergency, Bug and snapshot
-  bypasses hold whoever signs.
-- **Who signs a spec.** `spec-signer` records in every declared release say
-  whether the chief's signature counts. A record with keys marks those keys as
-  the operator's (`signer: operator`) or lifts the mark (`signer: chief`). A
-  record without keys sets the station default from its time on. For a key, its
-  own newest record decides. A sub-task with no record of its own takes its
-  parent's mark from the Jira mirror. Otherwise the station default in force when
-  the row was signed decides, and with none the chief signs. A mark also counts
-  for rows signed before it. With no `spec-signer` record, every answer is as
-  before.
-  - **`SPEC-NEEDS-OPERATOR`.** A fresh `spec` row the operator did not sign
-    reads this line when the key's signer is the operator. A row found through
-    a sub-task's parent is judged by the parent's signature. The last field is
-    the governing record.
-  - **The covered-tickets rule.** A row covers its own keys and the tickets
-    its spec's header names: the front matter's `tickets:` line, and the
-    `- Ticket(s):` and `Key(s):` lines before the first `## ` heading. When a
-    covered ticket is marked, the chief's row reads `SPEC-NEEDS-OPERATOR` for
-    every key it signs. It still counts if that ticket's own newest fresh row
-    is the operator's signature over the same spec bytes.
-  - **`SPEC-SIGNER-UNKNOWN`.** A chief row reads this when the records cannot
-    be read. That happens when a declared release's key does not load, when its
-    `operator.jsonl` does not verify, or when a parent step is needed for a key
-    missing from the mirror. A `spec-review` row is never checked for a
-    signer.
-  - **Recording who signs.** Only the operator's words set a record:
-    `jira release operator spec-signer <release> --signer chief|operator
-    [--keys <K,…>] --decision <n> --words "<his exact words>" [--mirror-root
-    <dir>]`. The words must sit in the decision's verbatim file outside a chief
-    gloss and name every key (the full key or its bare number; a PR number, a
-    decision number, a version or a path does not count). With `--keys` and
-    `--signer operator` it marks the keys; with `--signer chief` it lifts the
-    mark. Without `--keys` it sets the station default; a station default of
-    `chief` needs words holding both "chief" and "sign". A lift needs a decision
-    newer than every record of the key and its parent, and a station `chief`
-    record one newer than the newest station record. A mark is never refused
-    for its decision. Running the same record again prints the existing row.
-    A worker cannot write a record: the operator fence refuses it.
-  - **What a mark tells the operator.** Before the row is written the
-    operator gets a Telegram line with his words. For a mark it names every
-    live, fresh spec row the mark voids, with the keys you signed in each
-    (`K mark voids O-<id> for <keys>`, or `K mark voids no signature`), and an
-    emergency bypass the key holds (`K bypassed (<kind>): the mark does not
-    bind while it is`); the same lines print on stdout. A lift or a station
-    `chief` record whose alert fails is not written; a mark, or a station
-    `operator` record, is written with a `WARN`.
-  - **The refusals when you sign.** `operator spec` refuses your signature
-    while a ticket the row covers (its `--keys` and its spec's header tickets)
-    is at `operator` and the operator does not sign it in that row. A marked
-    key, a header ticket that is marked and the station default each get their
-    own message, with the operator's signing command and the lift or station
-    command. So a mark binds the whole spec: your signature for slice keys
-    alone, on a spec whose header names a marked ticket, is refused. The
-    keep-every-key and held-key rules (`scripts/jira/src/release/spec-sign.ts:396-407`)
-    run first, then the signer state; an unreadable state refuses every
-    signature, yours and his.
-  - **The operator's signature.** `operator spec ... --signer operator
-    --decision <n> --words "<his words>"` signs as the operator the keys his
-    words name (the row's `operator_keys`); any other key in the row is yours.
-    For a key at `operator` the decision must be newer than every record of the
-    key, its parent and the station default in force. He gets a Telegram line
-    naming his keys and the ones you signed; if it fails, no row is written.
-  - **The alert seams.** The alert runs `scripts/handover/spec-signer-alert.sh`
-    for 30 seconds at most. It is refused, and nothing is written where it
-    must succeed, while `MERGE_BLOCK_ALERT_CMD`, `TELEGRAM_ACCESS_PATH` or
-    `BRIDGE_ROOT` is set and `HIMMEL_TEST_FIXTURE` is not `1`.
-  - **The copy to the operator.** After your signature row is written and the
-    lock is released, `operator spec` runs `scripts/handover/chief-kit/spec-cc.sh`
-    for 60 seconds at most, which lists the spec by its first heading and keys.
-    Nothing is sent then. The operator gets one message a day, at 18:00 local
-    time, with every spec signed since the last one, in the spec-copy group or
-    in their direct chat when no spec-copy group is set. A page goes only when
-    they ask for it. Their own signature is not listed. A failed or hung listing
-    never blocks or undoes the signature: the command prints `WARN spec copy not
-    sent` with the resend command and exits 0. Run that line to list it.
-  - **`signer-check`.** `jira release signer-check <K…> [--spec <file>]
-    [--mirror <dir>]` prints, per key, `SIGNER <K> chief|operator <record
-    id|default>`, `SIGNER <K> operator <record id> via <V>` (the key's chief
-    row covers a marked V, or with `--spec` the spec's header names V at
-    `operator`), or `UNKNOWN <K> <why>`. It is read-only and exits 0.
-  - **The tracker.** `tracker.py` asks `signer-check --spec <spec>` once for
-    each unsigned critic-ready spec that carries no operator-critical marker.
-    A key at `operator`, a `via` line included, is listed under Waiting on
-    you, not Chief owes; an `UNKNOWN` key stays where it was, its reason in
-    the row. For the open keys with a `spec` row it asks `spec-check` once: a
-    `SPEC-NEEDS-OPERATOR` line is listed under Waiting on you, naming your
-    signature that does not count; a `SPEC-SIGNER-UNKNOWN` line is listed
-    under Chief owes with its why. A call that exits other than 0 (or 1 for
-    `spec-check`, which exits 1 whenever a key is not `SPEC ok`) or prints no
-    line for a key is named `release signer-check unread` or `release spec-check
-    unread` in the Waiting on you header, and its rows stay where they were.
-  - **What a mark does not stop.** A worker already launched on your
-    signature, and that worker's merge. `spec-check` is read at dispatch only
-    (`gen-briefs.py`, `next-dispatchable.sh`), never at launch or merge, so
-    halt such a worker yourself when the operator asks.
-  - **Standing rule 18, whole.** The chief signs specs after the critic
-    rounds; send the operator only a spend grant, a ToS or account change,
-    public policy, a reversal of his own ruling, a change to a `CLAUDE.md`
-    rule, relaxing a guard, or a spec he marked as his to sign. The mark is one
-    of seven; the other six still go to him.
-  - The core paths are the dispatch and launch gates
-    (`scripts/ci/core-paths.txt:15`) and the release engine
-    (`scripts/ci/core-paths.txt:21`) among the others listed above.
+  `--widen-reason <why>`, and the reason is printed with the answer.
+- **Standing rule 18, whole.** Send the operator only a spend grant, a ToS or account
+  change, public policy, a reversal of his own ruling, a change to a `CLAUDE.md`
+  rule, or relaxing a guard.
 - **The minerva design worker.** Its `Writes:` line names only
   the `.md` files of the state repo's `specs/` folder (and, beside an absolute
   spec, that spec's own minerva files, below), each as an absolute path under

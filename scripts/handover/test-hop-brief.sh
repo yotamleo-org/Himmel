@@ -469,7 +469,6 @@ const a = process.argv.slice(2);
 const keys = (from) => a.slice(a.indexOf(from) + 1).filter((k) => /^[A-Z][A-Z0-9]*-[0-9]+$/.test(k));
 if (a[0] === 'release' && a[1] === 'core-check') for (const k of keys('--key')) console.log('NOT-CORE ' + k);
 else if (a[0] === 'release' && a[1] === 'bucket-check') for (const k of keys('--mirror')) console.log('IN ' + k + ' current=v1.1.3 via=mirror');
-else if (a[0] === 'release' && a[1] === 'spec-check') process.exit(0);
 else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
 JSEOF
 export BRIEF_LINT_JIRA_CLI="$T/stub/index.js" BRIEF_LINT_MIRROR="$T/mirror"

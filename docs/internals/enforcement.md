@@ -1661,51 +1661,6 @@ line is one `t3_environment_preferences_update` call that needs the operator's
 approval. Then repeat the fetch and `t3-compare` until it exits 0. `MANUAL`
 items and MCP servers are changed in T3 settings.
 
-### Core gate bypasses — the signature is waived, never the spec
-
-`jira release core-check` decides, per key, whether a change is core. A core
-key needs a spec the operator signed, unless the key has a bypass. A bypass
-waives the operator's signature. It never waives the spec, the plan or one
-critic round (decisions 804 to 806).
-
-- **Exempt kinds.** Two bypass kinds still print `BYPASS <K> <kind> <reason>`
-  without asking for a spec:
-  - `design`: a key that is core by its label only, on a docs-only worker. This is
-    the worker that writes the spec.
-  - `emergency`: a `red-main` or `regression` label. A red main cannot wait for
-    a critic round. A priority alone exempts nothing; an operator waive-spec
-    record waives the spec.
-- **Gated kinds.** `operator` (a `core-bypass` record), `bug` (any other Bug)
-  and `grandfathered` (a `core-snapshot` record) are gated (decision 857). They
-  are listed in `SPEC_GATED_KINDS` in `scripts/jira/src/release/core.ts`.
-  core-check prints `BYPASS` for one of them only when `specCheck` over the
-  `spec` and `spec-review` records answers that the key has a reviewed spec.
-  Otherwise it prints:
-
-  ```text
-  BYPASS-NEEDS-SPEC <K> <kind> <missing> (bypass: <reason>)
-  ```
-
-  `<missing>` names what is absent, for example `no spec-review record for <K>`
-  or `<path> is missing (<O-id>)`. When core-check has the mirror but no spec
-  reader, it prints `no spec reader` and never `BYPASS`, so the gate fails
-  closed.
-- **What refuses it.** `gen-briefs.py` writes no brief, and
-  `next-dispatchable.sh` lists the key as a `DESIGN` row. The start of a
-  worker, the pull request and `ready-check.sh` no longer ask. Check 23 of
-  `ready-check.sh` wants a ticket key in the title and nothing more.
-- **Recording a reviewed spec.** The chief runs
-  `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
-  A CLEAN round is recorded in the critic file and the row only, never in the
-  spec's `## Critic rounds`, because any edit to the spec changes the bytes the
-  CLEAN verdict is bound to. When the spec critic is CLEAN and the plan critic
-  has findings, fold the plan first, then run the spec critic on the final
-  spec bytes.
-
-Spec: `scripts/jira/src/release/core.test.ts`; the callers' rows are in
-`test-gen-briefs.sh`, `test-brief-lint.sh` and `test-next-dispatchable.sh`, which feed them
-`scripts/jira/src/release/fixtures/bypass-needs-spec.line`.
-
 ### `block-jira-compound-write.sh` — jira write-shape bounce
 
 Fires on Bash. Jira CLI writes are sanctioned, but approval is
@@ -5288,7 +5243,7 @@ the bullet, so the same text sent as a message costs the chief a second turn.
 The text read is `tool_input.message` for `SendMessage` and `tool_input.b` for the
 bus tool; a text that is absent or not a string passes. It is refused when its
 first word, after leading whitespace, is exactly one of the six markers (case
-sensitive; `READY-TO-SIGN`, `ready`, and a pasted bullet `- 21:30 READY …` pass).
+sensitive; `ready` and a pasted bullet `- 21:30 READY …` pass).
 The deny names `scripts/handover/chief-kit/append-results.sh` and names no bypass.
 `FINDING`, `BLOCKED`, `MAIN-RED`, `ORPHAN`, `CONSULT` and `JUDGE-REQUEST` still go
 by message.

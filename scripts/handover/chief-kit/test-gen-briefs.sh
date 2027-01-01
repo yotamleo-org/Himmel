@@ -1995,10 +1995,10 @@ if mode == 'r6':
     cap = int(re.search(r'CRITIC_ROUND_CAP = (\d+)', open(rest[0]).read()).group(1))
     print('cap=%d rounds=%d' % (cap, m.ROUNDS)); sys.exit(0 if m.ROUNDS >= cap + 1 else 1)
 if mode == 'r8':
-    series = re.compile(re.search(r'const SERIES = /(.*)/;', open(rest[0]).read()).group(1))
+    series = re.compile(re.search(r'const CRITIC_FILE = /(.*)/;', open(rest[0]).read()).group(1))
     name = rest[1]
     ret = [os.path.basename(p) for p in lines if '.critic-' in os.path.basename(p)]
-    bad = [n for n in ret if not (n.startswith(name) and series.match(n[len(name):]))]
+    bad = [n for n in ret if not (series.match(n) and series.match(n).group(1) == name)]
     print('returns=%d bad=%s' % (len(ret), ' '.join(bad))); sys.exit(1 if bad or not ret else 0)
 if mode == 'r10':
     ts, spec = rest
@@ -2080,16 +2080,16 @@ o="$(msck r5 "$HERE" "$MS1" < "$WORK/ms1.added")"; rc=$?
 { [ "$rc" = 0 ] && ms_has "$o" "parsed=15 "; } && pass "R5 holds.parse_text reads each of the 15 added paths as a file hold" || fail "R5 rc=$rc: $o"
 o="$(msck r5ctl "$HERE" "$MS_DIR/$MS_K-x.md.critic-spec-r*.md")"; rc=$?
 [ "$rc" = 0 ] && pass "R5 control: a glob parses to a cut path, not the glob" || fail "R5 control rc=$rc: $o"
-TSROUTE="$HERE/../../telegram/chief-route.ts"; TSSIGN="$HERE/../../jira/src/release/spec-sign.ts"
+TSROUTE="$HERE/../../telegram/chief-route.ts"; TSNAMES="$HERE/../../jira/src/release/pinned.ts"
 o="$(msck r6 "$HERE" "$TSROUTE")"; rc=$?
 [ "$rc" = 0 ] && pass "R6 ROUNDS is at least the critic round cap + 1 ($o)" || fail "R6 rc=$rc: $o"
 sed 's/CRITIC_ROUND_CAP = [0-9]*;/CRITIC_ROUND_CAP = 6;/' "$TSROUTE" > "$WORK/chief-route-cap6.ts"
 o="$(msck r6 "$HERE" "$WORK/chief-route-cap6.ts")"; rc=$?
 { [ "$rc" = 1 ] && ms_has "$o" "cap=6 rounds=6"; } && pass "R6 control: a cap of 6 leaves ROUNDS short" || fail "R6 control rc=$rc: $o"
-o="$(msck r8 "$HERE" "$TSSIGN" "$MS_K-x.md" < "$WORK/ms1.added")"; rc=$?
-{ [ "$rc" = 0 ] && ms_has "$o" "returns=12 "; } && pass "R8 all 12 critic return names match spec-sign's SERIES" || fail "R8 rc=$rc: $o"
-o="$(printf '%s\n' "$MS_DIR/$MS_K-x.md.critic-spec-1.md" | msck r8 "$HERE" "$TSSIGN" "$MS_K-x.md")"; rc=$?
-{ [ "$rc" = 1 ] && ms_has "$o" "bad=$MS_K-x.md.critic-spec-1.md"; } && pass "R8 control: .critic-spec-1.md does not match SERIES" || fail "R8 control rc=$rc: $o"
+o="$(msck r8 "$HERE" "$TSNAMES" "$MS_K-x.md" < "$WORK/ms1.added")"; rc=$?
+{ [ "$rc" = 0 ] && ms_has "$o" "returns=12 "; } && pass "R8 all 12 critic return names match CRITIC_FILE" || fail "R8 rc=$rc: $o"
+o="$(printf '%s\n' "$MS_DIR/$MS_K-x.md.critic-spec-1.md" | msck r8 "$HERE" "$TSNAMES" "$MS_K-x.md")"; rc=$?
+{ [ "$rc" = 1 ] && ms_has "$o" "bad=$MS_K-x.md.critic-spec-1.md"; } && pass "R8 control: .critic-spec-1.md does not match CRITIC_FILE" || fail "R8 control rc=$rc: $o"
 o="$(msck r10 "$HERE" "$TSROUTE" "$MS_SPEC" < "$WORK/ms1.added")"; rc=$?
 [ "$rc" = 0 ] && pass "R10 the page and the plan map back to the spec by chief-route's rules" || fail "R10 rc=$rc: $o"
 sed 's/\["design", "designs", "spec"\]/[]/' "$TSROUTE" > "$WORK/chief-route-nolist.ts"

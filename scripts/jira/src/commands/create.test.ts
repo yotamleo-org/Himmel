@@ -2461,29 +2461,22 @@ describe('create — core label from the Agent detail', () => {
     expect(out).toContain('core-review: scripts/jira/src/release/engine.ts');
   });
 
-  it('--size M..L adds spec-required', async () => {
-    await file('Edits docs/a.md.', '--size', 'M..L');
-    expect(labels()).toContain('spec-required');
-    expect(out).toContain('spec-required: --size M..L');
-    expect(out.some((l) => l.includes('MINERVA-SUGGEST'))).toBe(false);
-  });
-
-  it('--size S..M prints MINERVA-SUGGEST and adds no label', async () => {
+  it.each(['S..M', 'M..L'])('--size %s prints MINERVA-SUGGEST after the new key and adds no label', async (size) => {
     const logs: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((s: unknown) => { logs.push(String(s)); });
-    await file('Edits docs/a.md.', '--size', 'S..M');
-    expect(labels()).not.toContain('spec-required');
+    await file('Edits docs/a.md.', '--size', size);
+    expect(labels()).toEqual([]);
     const at = logs.findIndex((l) => l.startsWith('Created '));
     expect(logs[at + 1]).toMatch(/^MINERVA-SUGGEST /);
   });
 
   it('--size XS..S and no --size change nothing', async () => {
     await file('Edits docs/a.md.', '--size', 'XS..S');
-    expect(labels()).not.toContain('spec-required');
+    expect(labels()).toEqual([]);
     mockRequest.mockClear();
     await file('Edits docs/a.md.');
-    expect(labels()).not.toContain('spec-required');
-    expect(out.some((l) => l.includes('MINERVA-SUGGEST') || l.startsWith('spec-required'))).toBe(false);
+    expect(labels()).toEqual([]);
+    expect(out.some((l) => l.includes('MINERVA-SUGGEST'))).toBe(false);
   });
 
   it('--size L..M and --size XXL are refused', async () => {

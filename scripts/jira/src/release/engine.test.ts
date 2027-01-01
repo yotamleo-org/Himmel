@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  apply, claim, coreBypass, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, recordRequestDecision, releaseForProject, request, requestOnRecord, requestWithWords, rule, state, takeover,
+  apply, claim, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, recordRequestDecision, releaseForProject, request, requestOnRecord, requestWithWords, rule, state, takeover,
   pull, rmRun, withdraw,
   type Ctx, type JiraPort, type Judge,
 } from './engine.js';
@@ -1258,7 +1258,7 @@ describe('release engine', () => {
         let newest!: OperatorRow;
         const { prior, req } = await drifted(() => {
           newest = decide(T(11), 'add', null, 'v2');
-          coreBypass(at(T(12)), { keys: ['K-2'], decision: '451', verbatim: 'core bypass' });
+          appendChain<OperatorRow>(join(ctx().dir, 'operator.jsonl'), loadKey(ctx().keyPath), { id: 'O-R1-9999', kind: 'core-bypass', ts: T(12), decision: '451', keys: ['K-2'], verbatim: 'core bypass' });
         });
         expect(admit(req, { ...restore, supersedes: [prior] }).authority).toEqual({ kind: 'operator', ref: newest.id });
       });
