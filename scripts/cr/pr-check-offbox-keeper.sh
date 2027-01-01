@@ -390,7 +390,7 @@ sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/b
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
 python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the names of tools, no lock is taken' _ \
     at awk base64 bash bison bun bwrap claude column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks go gofmt gzip hexdump install ip jq killall less \
-    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync ruff sedsetsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip uv \
+    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync ruff sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip uv \
     wget xxd xz zip zsh zstd </dev/null) || die "cannot look for the tools"
 [ -z "$missing" ] || unfit "the machine has no$missing"
 
