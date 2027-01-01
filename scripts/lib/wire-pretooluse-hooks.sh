@@ -17,6 +17,11 @@ WIRE_HOOK_CMD_JQ='
     | "if [ -f \"" + $p + "\" ]; then bash \"" + $p
       + "\"; else echo \"himmel: hook script missing (" + $p
       + ") -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi";
+  def projectcmd($rel):
+    "\"$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh\"" as $starter
+    | hookcmd("$CLAUDE_PROJECT_DIR"; $rel)
+    | sub("then bash (?<check>\"[^\"]+\");";
+        "then if [ -f " + $starter + " ]; then bash " + $starter + " " + .check + "; else bash " + .check + "; fi;");
 '
 
 WIRE_HOOK_SET_JSON='[
@@ -33,12 +38,16 @@ WIRE_CHAIN_SPECS_JQ='
   def gatecmd($s):
     "if [ -r \"$CLAUDE_PROJECT_DIR/" + $s + "\" ]; then bash \"$CLAUDE_PROJECT_DIR/" + $s
     + "\"; else echo \"himmel: merge gate missing -- re-run adopt.sh\" >&2; exit 2; fi";
-  [ $set[] as $e
-    | (if $e.name == $gate then gatecmd($e.script) else hookcmd($pfx; $e.name + ".sh") end) as $cmd
+  ($pfx == "$CLAUDE_PROJECT_DIR") as $project
+  | [ $set[] as $e
+    | (if $e.name == $gate then gatecmd($e.script)
+       elif $project then projectcmd($e.name + ".sh")
+       else hookcmd($pfx; $e.name + ".sh") end) as $cmd
     | { name: $e.name, pat: ownpat($e), cmd: $cmd,
         stanza: { matcher: $e.matcher,
                   hooks: [ { type: "command", command: $cmd }
-                           + (if $e.name == $gate then { timeout: 120 } else {} end) ] } } ]
+                           + (if $e.name == $gate then { timeout: 120 } else {} end) ] } }
+      + (if $project and $e.name == "block-edit-on-main" then { more: "StrReplace|Delete|EditNotebook" } else {} end) ]
 '
 
 # shellcheck disable=SC2016  # a jq program: $set/$gate/$anchor/$node/$bash/$e/$cmd are jq bindings
@@ -91,6 +100,9 @@ wire_codex_specs() {
 
 # shellcheck disable=SC2016  # a jq program: $spec/$st/$h/$r/$acc/$m/$specs are jq bindings, not shell expansions
 WIRE_PRETOOLUSE_MERGE_JQ='
+  def current($spec):
+    if $spec.more and .matcher == $spec.stanza.matcher and all(.hooks[]; (.command // "") | test($spec.pat))
+    then .matcher += "|" + $spec.more else . end;
   def wire($spec):
     (reduce .[] as $st ({seen: [], out: []};
        ($st.matcher) as $m
@@ -103,9 +115,9 @@ WIRE_PRETOOLUSE_MERGE_JQ='
             else {seen: .seen, hooks: (.hooks + [$h])}
             end)) as $r
        | {seen: $r.seen,
-          out: (.out + (if ($r.hooks | length) > 0 then [$st | .hooks = $r.hooks] else [] end))}
+          out: (.out + (if ($r.hooks | length) > 0 then [$st | .hooks = $r.hooks | current($spec)] else [] end))}
      )) as $acc
-    | if ($acc.seen | length) > 0 then $acc.out else ($acc.out + [$spec.stanza]) end;
+    | if ($acc.seen | length) > 0 then $acc.out else ($acc.out + [$spec.stanza | current($spec)]) end;
   .hooks = (.hooks // {})
   | .hooks.PreToolUse = (reduce $specs[] as $spec ((.hooks.PreToolUse // []); wire($spec)))
 '
@@ -253,6 +265,7 @@ _wire_pretooluse_specs() {
     # shellcheck disable=SC2016  # a jq program: $pre/$specs/$spec/$st/$old are jq bindings
     rows=$(jq -c --argjson pre "$base" --argjson specs "$specs" '
       def carries($spec): (.hooks // []) | any(.[]; ((.command // "") | test($spec.pat)));
+      def older($spec): all(.hooks[]; (.command // "") | test($spec.pat) and contains("\"$CLAUDE_PROJECT_DIR/scripts/hooks/"));
       ($pre.hooks.PreToolUse // []) as $pre_arr
       | ($pre.hooks.PreToolUse == null) as $cc
       | (.hooks.PreToolUse // []) as $post_arr
@@ -260,7 +273,8 @@ _wire_pretooluse_specs() {
           | $post_arr[] | select(carries($spec)) as $st
           | ($pre_arr | map(select(carries($spec) and (.matcher == $st.matcher))) | .[0]) as $old
           | { pre: $old, post: $st, cc: $cc,
-              op: (if $old == null then "insert" elif $old == $st then "noop" else "replace" end) } ]
+              op: (if $old == null then "insert" elif $old == $st then "noop"
+                   elif ($old | older($spec)) then "insert" else "replace" end) } ]
       | unique_by(.post) | .[]
     ' "$settings") \
       && _wire_hooks_record_container "$settings" "$base" \

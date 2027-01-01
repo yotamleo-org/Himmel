@@ -43,7 +43,7 @@ after_b=$(jq -Sc '.hooks.PreToolUse[1].hooks[1]' "$s2892")
 c2892=$(jq -r '.hooks.PreToolUse[1].hooks[0].command' "$s2892")
 # shellcheck disable=SC2016  # literal $CLAUDE_PROJECT_DIR (the project-scope prefix), not an expansion
 case "$c2892" in
-  'if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" ]; then bash "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh"; else echo "himmel: hook script missing ($CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi') : ;;
+  'if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" ]; then if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" ]; then bash "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh"; else bash "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh"; fi; else echo "himmel: hook script missing ($CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi') : ;;
   *) fail "(c): the himmel-owned command was not repointed at this install's prefix (got: $c2892)" ;;
 esac
 
@@ -78,9 +78,9 @@ p4bk="$(jq -r '.pre.backup' <<< "$row")"
 row="$(prov_row "$p4led/provenance.jsonl" /scripts/hooks/block-edit-on-main.sh)"
 [ "$(jq -r '[.op,.pre.state,.class]|join(",")' <<< "$row")" = "create,absent,code" ] \
   || fail "S4: a copy into a clean target must be a create row: $row"
-p4rows=125; command -v codex >/dev/null 2>&1 && p4rows=124
+p4rows=129; command -v codex >/dev/null 2>&1 && p4rows=128
 [ "$(jq -sr '[.[]|select(.kind=="file" and .manifest_row=="adopter-scripts")]|length' "$p4led/provenance.jsonl")" = "$p4rows" ] \
-  || fail "S4: expected $p4rows file rows (123 portable entries, the trust policy seed, and the Claude-only overlay seed when no codex CLI is on PATH)"
+  || fail "S4: expected $p4rows file rows (127 portable entries, the trust policy seed, and the Claude-only overlay seed when no codex CLI is on PATH)"
 echo "ok: S4 copy_portable records create + replace rows; the user's bytes and mode are backed up"
 
 p4bk_count="$(find "$p4led/provenance-backups" -type f | wc -l | tr -d ' ')"

@@ -163,6 +163,7 @@ scripts/hooks/lib-test-block-destructive.sh	pending	-	-
 scripts/hooks/lib-test-write-fence.sh	pending	-	-
 scripts/hooks/lib/bash-ast-replay-bwimc.sh	pending	-	-
 scripts/hooks/lib/guard-unwrap.sh	pending	-	-
+scripts/hooks/lib/project-check.sh	pending	-	-
 scripts/hooks/lib/t3-tool-call.sh	pending	-	-
 scripts/hooks/log-classifier-denial.sh	spy-only:permission-denied:allow-path-only	-	-
 scripts/hooks/mcp-policy.sh	spy-only:pre-bash:allow-path-only	-	-

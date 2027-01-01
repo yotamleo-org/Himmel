@@ -173,6 +173,10 @@ PORTABLE_FILES=(
   scripts/lib/guard-empty-expansion.sh
   scripts/lib/bash-ast.sh
   scripts/hooks/lib/hook-jq.sh
+  scripts/hooks/lib/project-check.sh
+  scripts/hooks/lib/project-check.js
+  scripts/hooks/lib/harness-tool-translate.js
+  scripts/hooks/lib/harness-tool-map.json
   scripts/harnesses/registry.jq
   scripts/harnesses/harness.schema.json
   scripts/harnesses/claude.json
@@ -326,6 +330,12 @@ place_codex_hooks() {
     || echo "  warning: provenance record failed for $hooks" >&2
 }
 
+claude_checks_placed() {
+  [[ $DRY_RUN -eq 0 ]] || return 0
+  jq -e '[.hooks.PreToolUse[]?.hooks[]?.command // empty | select(contains("/scripts/hooks/lib/project-check.sh"))] | length >= 3' \
+    "$TARGET/.claude/settings.json" >/dev/null 2>&1
+}
+
 say_agent_checks() {
   local note="" none="Codex: this install set up no checks"
   [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
@@ -343,7 +353,14 @@ say_agent_checks() {
     unreadable) echo "$none, because $CODEX_HOOKS is a link or not a valid hook file. It was left as it is; fix it and run this install again." ;;
     *) echo "$none, because a step failed (see above). Run this install again." ;;
   esac
-  echo "Antigravity, Grok Build, Copilot: the installer sets up no Himmel checks for them."
+  if ! claude_checks_placed; then
+    echo "Grok Build: this install set up no checks, because a step failed (see above). Run this install again."
+  elif [[ "${NODE_AVAILABLE:-1}" -eq 0 ]]; then
+    echo "Grok Build: the checks need Node.js. Until you install it, they refuse its calls in T3 Code threads with full access."
+  else
+    echo "Grok Build: checks are on in T3 Code threads with full access. With less access T3 Code does not start them."
+  fi
+  echo "Antigravity, Copilot: the installer sets up no Himmel checks for them."
 }
 
 seed_merge_trust_paths() {

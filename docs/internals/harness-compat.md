@@ -982,6 +982,10 @@ port/guard/accept:
   fail-closed posture needs explicit `failClosed:true`. Reuse the guardrail
   scripts; new wiring file. Grok Build injects `CURSOR_PROJECT_DIR` (+ a
   `CLAUDE_PROJECT_DIR` alias) so the project-dir resolution is easier than Codex's.
+- **A user's own project.** In T3 Code threads with full access Grok Build starts
+  the entries of the project's `.claude/settings.json`. `adopt.sh` writes them so that
+  `scripts/hooks/lib/project-check.sh` runs each check: a Claude Code call goes to
+  the check as it came, a Grok Build call in Claude Code's form (needs Node.js).
 - **Marketplace — ACCEPT** (exists, contrary to the earlier "no marketplace" note).
 
 ### Copilot CLI (SOFT-DEFER — no free usage)
