@@ -1550,8 +1550,9 @@ SH
     mkdir "$CASE/gitbin"
     cat >"$CASE/gitbin/git" <<SH
 #!/usr/bin/env bash
-case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins" ;; esac
-exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}"
+case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins"
+    exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}" ;; esac
+exec "$(command -v git)" "\$@"
 SH
     chmod +x "$CASE/gitbin/git"
     wrap_boat <<SH
@@ -1567,6 +1568,10 @@ SH
     check "a fresh sandbox: the fetch sees no login the machine holds" test "$(cat "$CASE/logins" 2>/dev/null)" = fetch
     check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
     seeded="$(tree_of bx_fake1)"
+    run -- git remote get-url origin
+    check "the copy names the public repository as its origin" printed https://github.com/acme/widgets.git
+    run -- git push origin HEAD:refs/heads/made-up
+    check "a push from the copy goes nowhere" said "'no-push' does not appear to be a git repository"
     jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     rm "$CASE/public"
     : >"$F/pushed.log"
@@ -1581,6 +1586,8 @@ SH
     run -- cat a.txt
     check "an address with more than owner and name: the run passes" printed changed
     check "an address with more than owner and name: it is not sent to the machine" bash -c '! grep -qF made-up "$0"' "$F/calls.log"
+    run -- sh -c 'test -z "$(git remote)"'
+    check "an address with more than owner and name: the copy has no origin" rc_is 0
 
     two_trees "unlike-$1"
     run -- true
@@ -3257,6 +3264,16 @@ POLICY
     check "who used it: InstaBox" used_by instabox 0
     check "second service: server expiry and neither kind of secret" grep -qE '^create .*--delete-after [0-9]+[ms] .*--no-vault --secrets none' "$F/second"
     check "second service: deleted" grep -q '^rm ' "$F/second"
+    copy_origin() {
+        check "second service, $1: the copy names the public repository as its origin" \
+            test "$(git -C "$2" config remote.origin.url)" = https://github.com/example/project
+        git -C "$2" push origin HEAD:refs/heads/made-up >"$CASE/push.out" 2>&1
+        check "second service, $1: a push from the copy goes nowhere" grep -q "'no-push' does not appear to be a git repository" "$CASE/push.out"
+    }
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$WT.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+        sh "$F/copy" "$CASE/copy" https://github.com/example/project "$head" >/dev/null 2>&1
+    check "second service, public commit: the copy holds it" test "$(git -C "$CASE/copy" rev-parse HEAD)" = "$head"
+    copy_origin "public commit" "$CASE/copy"
     check "second service: Boat has no start" calls_are new 0
     cp "$F/limits.json" "$CASE/limits.kept"
     cp "$CASE/evidence/gates/oc1.json" "$CASE/oc1.kept"
@@ -3953,6 +3970,9 @@ SH
     run --pool alone -- true
     check "InstaBox alone: an unpublished worktree head runs" said "commit=$unpublished exit=0"
     check "InstaBox alone: its committed tree was sent" grep -qx './a.txt' "$F/received"
+    sed "s|/data/home/pool-[a-z0-9-]*|$CASE/sent|g" "$F/copy" >"$CASE/copy.sh"
+    tar -C "$WT" --exclude=./.git -cf - . | sh "$CASE/copy.sh" >/dev/null 2>&1
+    copy_origin "sent commit" "$CASE/sent"
     check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
     : >"$CASE/policy/seen"
