@@ -148,6 +148,12 @@
       "    case \"$(uname -s)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR librarian-cadence: cron only; Windows is parked\" >&2; return 2 ;; esac"
     ]
   },
+  "scripts/handover/platform-dropped.re": {
+    "reason": "the shared platform-dropped detector pattern itself",
+    "lines": [
+      "(?<!\\bcontext )(?<!\\btime )(?<!\\btoken )(?<!\\brate )(?<!\\bsliding )(?<!\\busage )(?-i:\\b(?:Windows|WINDOWS)\\b)|\\bwsl2?\\b|\\bpowershell\\b|\\bpwsh\\b|\\.ps1\\b|\\bgit[ -]bash\\b|\\bmsys2?\\b|\\bmingw(?:32|64)?\\b|\\bwin32\\b|\\bcmd\\.exe\\b|\\.exe\\b|\\bcygwin(?:_nt)?\\b|\\bMSYS_NO_PATHCONV\\b|\\bMSYS2_ARG_CONV_EXCL\\b"
+    ]
+  },
   "scripts/hermes/assets/parity_guard.py": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
