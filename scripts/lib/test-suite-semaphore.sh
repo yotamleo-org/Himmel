@@ -2461,6 +2461,61 @@ rs_expiry_row() {
 }
 rq_pass_row "run-shell-tests.sh whose wait budget is spent exits 75 and leaves no queue ticket" rs_expiry_row
 
+# shellcheck source=testlib-late-mkdir.sh
+. "$REPO_ROOT/scripts/lib/testlib-late-mkdir.sh"
+# race_row NAME FOLDER BODY: BODY in two processes that claim FOLDER at the same moment.
+# Whoever gets in calls hold: it stays until the other one is in too or has ended.
+race_row() {
+    local mode d got pids
+    for mode in once late; do
+        d="$SCRATCH/race-$1-$mode" pids=''
+        mkdir -p "$d/sem/slot-1"
+        cat >"$d/body.sh" <<RACER
+D='$d'
+. "\$1" || exit 9
+trap ': >"\$D/done"' EXIT
+hold() {
+    echo in >>"\$D/in"
+    for _ in \$(seq 300); do
+        [ ! -e "\$D/done" ] && [ "\$(wc -l <"\$D/in")" -lt 2 ] || break
+        sleep 0.1
+    done
+}
+$3
+RACER
+        if ! late_mkdir "$d/bin" "$2" "$mode"; then fail "race: $1, $mode: fixture"; continue; fi
+        for _ in 1 2; do
+            env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$d/sem" PATH="$d/bin:$PATH" \
+                bash "$d/body.sh" "$REPO_ROOT/scripts/lib/suite-semaphore.sh" >>"$d/log" 2>&1 &
+            pids="$pids $!"
+        done
+        # shellcheck disable=SC2086  # a list of process ids
+        wait $pids
+        got=$(wc -l 2>/dev/null <"$d/in" | tr -d ' ')
+        if [ "$got" = 1 ] && [ "$(find "$d/bin" -name 'looked.*' | wc -l)" -ge 2 ]; then
+            pass "race: $1, $mode: one of two gets in"
+        else
+            fail "race: $1, $mode: ${got:-none} of two got in, want 1: $(tail -n 3 "$d/log")"
+        fi
+        if [ -e "$d/sem/$2" ]; then fail "race: $1, $mode: $2 is left behind"; else pass "race: $1, $mode: $2 is gone"; fi
+    done
+}
+race_row slot slot-2 '_suite_sem_try "$D/sem/slot-2" race || exit 0
+hold
+grep -qx "pid=$$" "$D/sem/slot-2/owner" || echo "lost its slot" >>"$D/in"
+_suite_sem_drop "$D/sem/slot-2" "$$"'
+race_row "reclaim guard" slot-1.reclaim '_suite_sem_stale() { hold; return 1; }
+_suite_sem_reclaim "$D/sem/slot-1"'
+race_row "release guard" slot-1.reclaim '_suite_sem_read_owner() { hold; return 1; }
+_suite_sem_drop "$D/sem/slot-1" "$$"'
+race_row "decision lock" .decide.lock '_SQ_QUEUE="$D/sem" _SQ_ID=$(proc_tree_process_identity "$$")
+_suite_sem_decide_lock || exit 0
+hold
+_suite_sem_decide_unlock'
+race_row "long-held log guard" long-held.lock 'SO_PID=1 SO_LABEL=race SO_STARTED=1 SO_DETAIL=""
+grep() { hold; command grep "$@"; }
+_suite_sem_log_long_held "$D" 1 2 3 "$D/sem"'
+
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"
     exit 0
