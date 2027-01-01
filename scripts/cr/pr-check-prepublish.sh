@@ -223,7 +223,7 @@ end_machine() {
 }
 run_tests() {
     local rc=0 waited=0 name verdict code why=""
-    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { broke tests "the tests of this change cannot be chosen"; return; }
+    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { tests_at=github; broke tests "the tests of this change cannot be chosen"; return; }
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
     if [ -s "$tmp/jobs" ]; then tests_at=github; else pass "tests (none for a rented machine)"; fi
@@ -281,7 +281,7 @@ record_answers() {
     if [ "$tested" = 0 ] || [ -s "$tmp/open" ]; then proof=none; fi
     if [ "$tests_red" = 1 ]; then proof=no; fi
     set -- "small:$small:$SECONDS"
-    if [ -s "$tmp/jobs" ] && [ "$tests_at" != none ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
+    if [ "$tests_at" != none ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
     timeout 20 node --no-warnings "$anchor/state/gates.mjs" "$branch" "$tip" "$(git remote get-url origin)" "$@" > /dev/null 2>&1 || true
 }
 

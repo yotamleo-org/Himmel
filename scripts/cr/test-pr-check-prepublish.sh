@@ -129,6 +129,8 @@ make nocopynorun
 make othercopy
 make text "" "no model here"
 make nomachine
+make nochoice
+git rm -q scripts/ci/suite-durations.tsv && git commit -qm "test(x): $id no list" -m "$model" || exit 2
 make norun
 make stopped
 make partly
@@ -139,7 +141,7 @@ mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine norun stopped partly"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine nochoice norun stopped partly"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -182,7 +184,7 @@ ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && to
 left() { [ "$(cat "$t/$1.gates")" = "fix/count $(git -C "$t/$1" rev-parse HEAD) $t/origin.git $2" ]; }
 left clean 'small:yes proof:yes' && left secret 'small:no' && left text 'small:no' && left lint 'small:no proof:yes' && left red 'small:yes proof:no' && left lintslow 'small:none proof:yes' && left nomachine 'small:none proof:none' && left notests 'small:yes'
 say $? "the small checks and the proof each leave their answer, and a failed write does not stop the check"
-ended norun 1 && left norun 'small:none proof:none' && ended stopped 143 && left stopped 'small:none proof:none' && ended partly 0 && told partly 'no result there for scripts/x/test-two.sh' && left partly 'small:yes proof:none'
+ended nochoice 1 && left nochoice 'small:none proof:none' && ended norun 1 && left norun 'small:none proof:none' && ended stopped 143 && left stopped 'small:none proof:none' && ended partly 0 && told partly 'no result there for scripts/x/test-two.sh' && left partly 'small:yes proof:none'
 say $? "a check that could not run, was stopped or got only a part of its answers counts neither as yes nor as no"
 
 push() { cd "$t/$1" && printf 'refs/heads/fix/count %s refs/heads/fix/count %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 |
