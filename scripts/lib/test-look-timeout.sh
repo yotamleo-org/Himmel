@@ -27,6 +27,7 @@ exit 7
 SHEOF
 printf 'echo row\nsleep 60\n' > "$t/hung.sh"
 printf 'while :; do :; done\n' > "$t/spin.sh"
+printf 'sleep 3; echo row; sleep 60\n' > "$t/idle.sh"
 printf 'while :; do echo row; sleep 0.3; done\n' > "$t/endless.sh"
 cat > "$t/deaf.sh" <<'SHEOF'
 trap '' TERM
@@ -50,18 +51,29 @@ echo $$ > "$2"
 bash "$1" "$3" &
 wait
 SHEOF
-mkdir "$t/bin" || exit 1
+cat > "$t/starved.sh" <<'SHEOF'
+sleep 3; echo row
+while [ "$SECONDS" -lt 12 ]; do :; done
+exit 7
+SHEOF
+mkdir "$t/bin" "$t/busy" || exit 1
+cat > "$t/busy/ps" <<'SHEOF'
+#!/usr/bin/env bash
+case "$*" in *time=*) "$REAL_PS" "$@" | awk '{ $5 = "00:00:00"; print }' ;; *) exec "$REAL_PS" "$@" ;; esac
+SHEOF
 cat > "$t/bin/ps" <<'SHEOF'
 #!/usr/bin/env bash
 if [ -s "$LEAD" ] && ! kill -0 "$(cat "$LEAD")" 2>/dev/null && mkdir "$LEAD.once" 2>/dev/null; then exit 143; fi
 exec "$REAL_PS" "$@"
 SHEOF
-chmod +x "$t/bin/ps" || exit 1
+chmod +x "$t/bin/ps" "$t/busy/ps" || exit 1
 
 alive() { case "$(ps -o stat= -p "$(cat "$1")")" in ''|Z*) echo no ;; *) echo yes ;; esac; }
 look slow 3 60 bash "$t/slow.sh" &
 look hung 08 60 bash "$t/hung.sh" &
 look spin 3 60 bash "$t/spin.sh" &
+REAL_PS=$(command -v ps) PATH="$t/busy:$PATH" look starved 10 60 bash "$t/starved.sh" &
+REAL_PS=$(command -v ps) PATH="$t/busy:$PATH" look idle 10 60 bash "$t/idle.sh" &
 look endless 3 6 bash "$t/endless.sh" &
 look deaf 3 60 bash "$t/deaf.sh" "$t/deaf.pid" &
 REAL_PS=$(command -v ps) LEAD=$t/lead.pid PATH="$t/bin:$PATH" look orphan 3 60 bash "$t/parent.sh" "$t/deaf.sh" "$t/lead.pid" "$t/orphan.pid" &
@@ -84,6 +96,10 @@ check "a silent command is stopped" "$(cat "$t/hung.code")" 124
 says "and reported first" '^\[LOOK\] hung after .*no sign of progress, stopping it\. Its processes:$' hung
 says "with its processes" '^ +[0-9]+ S.*sleep$' hung
 check "a command that computes without a line is stopped" "$(cat "$t/spin.code")" 124
+check "a command that wants to compute after a line, but gets less than a second of processor time, goes on" "$(cat "$t/starved.code")" 7
+says "and a line says so" '^\[LOOK\] starved after .*processor 0s \(0 new\).*still working, not stopped$' starved
+check "one that only sleeps after a line is stopped" "$(cat "$t/idle.code")" 124
+says "at its limit" '^\[LOOK\] idle after 1[0-4]s .*no sign of progress, stopping it' idle
 check "a command that writes without end is stopped" "$(cat "$t/endless.code")" 124
 says "at the most it may take" '^\[LOOK\] endless after [67]s .*the run has no time left, stopping it' endless
 check "a command that ignores TERM is stopped" "$(cat "$t/deaf.code")" 124
