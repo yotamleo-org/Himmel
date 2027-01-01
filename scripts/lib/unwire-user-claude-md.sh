@@ -68,7 +68,7 @@ unwire_user_claude_md() (
     return 0
   fi
   backup="$target.himmel-uninstall-backup"
-  work=$(mktemp -d "${TMPDIR:-/tmp}/unwire-ucm.XXXXXX") || return 1
+  work=$(mktemp -d -t unwire-ucm.XXXXXX) || return 1 # prim-ok: the uninstall bundle ships without prim.sh
   trap 'rm -rf "$work"' EXIT
   as_read="$work/as-read"; tmp="$work/stripped"
   if ! { cat < "$target" > "$as_read" && scan=$(_ucm_scan "$as_read"); } 2>/dev/null; then
