@@ -136,6 +136,7 @@ for _ in 1 2 3 4 5 6 7 8; do run note estimate ACME-9502 N952 --files 41 --band 
 wait
 check "eight concurrent notes of one case append one row" $((n0 + 9)) "$(count SIZE-ESCALATE)"
 : > "$tmp/plain-file"
+check "the parent of the root it cannot create is a plain file" y "$([ -f "$tmp/plain-file" ] && echo y)"
 t0=$SECONDS
 bash "$SUT" note estimate ACME-9503 N953 --files 41 --band hard --root "$tmp/plain-file/root" >/dev/null 2>&1; rc=$?
 check "a note into a root it cannot create exits 2" 2 "$rc"
