@@ -65,7 +65,7 @@ out="$(t3_restore)" || fail "the hook failed in the T3 thread"
 echo "T3 thread, nothing on record: ${out:-(silent)}"
 case "$out" in *"no state file on record"*) ;; *) fail "a chief thread without a record is not told so" ;; esac
 
-put="$(HOME="$home" bash "$repo/scripts/handover/chief-kit/thread-doc.sh" set --thread "$thread" --doc "$state" 2>&1)"; rc=$?
+put="$(HOME="$home" bash "$repo/scripts/handover/thread-doc.sh" set --thread "$thread" --doc "$state" 2>&1)"; rc=$?
 [ "$rc" = 0 ] || fail "the thread cannot put its state file on record, thread-doc.sh exit $rc: ${put//"$w"/<scratch>}"
 out="$(t3_restore)" || fail "the hook failed in the T3 thread"
 out_shown="${out//"$w"/<scratch>}"

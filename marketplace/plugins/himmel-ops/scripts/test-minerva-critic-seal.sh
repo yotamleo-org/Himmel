@@ -13,7 +13,7 @@ LITERAL_HOOK="$REPO_ROOT/scripts/hooks/guard-pr-check-literal.sh"
 SETTINGS_HOOK="$REPO_ROOT/scripts/hooks/block-edit-live-settings.sh"
 ROUTE="$REPO_ROOT/scripts/telegram/chief-route.ts"
 GEN="$REPO_ROOT/scripts/telegram/spec-page-gen.py"
-SEALSH="$REPO_ROOT/scripts/handover/chief-kit/critic-seal.sh"
+SEALSH="$REPO_ROOT/scripts/handover/critic-seal.sh"
 
 for tool in bun git jq node python3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FATAL: $tool is needed"; exit 2; }
@@ -42,7 +42,7 @@ BLOCK="$(site_text 2)"
 line_of() { grep -m1 "^[[:space:]]*$1" "$SKILL" | sed 's/^[[:space:]]*//'; }
 CORELINE="$(line_of 'node <himmel>/scripts/jira/dist/index.js release core-check')"
 GENLINE="$(line_of 'python3 -I <himmel>/scripts/telegram/spec-page-gen.py')"
-SEALLINE="$(line_of 'bash <himmel>/scripts/handover/chief-kit/critic-seal.sh')"
+SEALLINE="$(line_of 'bash <himmel>/scripts/handover/critic-seal.sh')"
 
 P_PATHS="<the build's paths>"
 P_SPECBASE='<spec-file minus .md>'
@@ -98,7 +98,7 @@ refused() { send "$2"; if [ "$SRC" -ne 0 ]; then has "$1" "$3" "$SOUT"; else fai
 
 echo "== a: the seal step leaves one CONTENT-SHA256 line per file, above the verdict line =="
 newfix a; gen_page; retspec 1 "SPEC CLEAN"; retplan 1 "PLAN CLEAN"
-if [ -z "$SEALLINE" ]; then fail "a: the seal command is in SKILL.md (a bash line starting bash <himmel>/scripts/handover/chief-kit/critic-seal.sh)"; else
+if [ -z "$SEALLINE" ]; then fail "a: the seal command is in SKILL.md (a bash line starting bash <himmel>/scripts/handover/critic-seal.sh)"; else
   sealspec 1; [ "$SEALRC" -eq 0 ] || fail "a: sealing the spec return" "$SEALOUT"
   sealplan 1; [ "$SEALRC" -eq 0 ] || fail "a: sealing the plan return" "$SEALOUT"
   for r in "$SPEC.critic-spec-r1.md" "$SPEC.critic-plan-r1.md"; do
@@ -152,9 +152,9 @@ else
   done
   R4='A="$(node <himmel>/scripts/jira/dist/index.js release core-check --paths <the build'\''s paths> --key <ticket> --core-paths <himmel>/scripts/ci/core-paths.txt 2>&1)"; case "$A" in "NOT-CORE "*) echo "no page: $A" ;; *) echo "page: $A" ;; esac'
   LOOP='H=""; for H in "${HIMMEL_REPO:-}" "$(git rev-parse --show-toplevel 2>/dev/null)" "$HOME/Documents/github/himmel"; do
-  [ -f "$H/scripts/handover/chief-kit/critic-seal.sh" ] && { echo "$H"; break; }
+  [ -f "$H/scripts/handover/critic-seal.sh" ] && { echo "$H"; break; }
 done'
-  deny "e: the seal by a variable path is denied by the second hook" "$LITERAL_HOOK" "bash \"\$R/scripts/handover/chief-kit/critic-seal.sh\" /s/v /s/x.md $ESEAL"
+  deny "e: the seal by a variable path is denied by the second hook" "$LITERAL_HOOK" "bash \"\$R/scripts/handover/critic-seal.sh\" /s/v /s/x.md $ESEAL"
   deny "e: an env prefix on merge-on-green is denied by the first hook" "$CHOKE_HOOK" "ARMAUTOMERGE=1 bash scripts/handover/merge-on-green.sh"
   deny "e: the r4 decision line is denied by the second hook" "$LITERAL_HOOK" "$(fill "$R4" "$REPO_ROOT" "$SPEC" "" "" "")"
   deny "e: the refused loop is denied by the second hook" "$LITERAL_HOOK" "$LOOP"
@@ -164,7 +164,7 @@ echo "== f: the prose carries the steps =="
 flat() { tr '\n' ' ' | tr -s ' '; }
 STAGE2="$(awk '/^## Stage 2/{f=1;next} /^## /{f=0} f' "$SKILL" | flat)"
 STAGE4="$(awk '/^## Stage 4/{f=1;next} /^## /{f=0} f' "$SKILL" | flat)"
-for w in 'READ-SHA256' 'bash <himmel>/scripts/handover/chief-kit/critic-seal.sh' 'exactly `NOT-CORE <ticket>`' 'a refused command' 'as an `svg` fence under' 'give the critic no hash yourself' 'write that line by hand'; do
+for w in 'READ-SHA256' 'bash <himmel>/scripts/handover/critic-seal.sh' 'exactly `NOT-CORE <ticket>`' 'a refused command' 'as an `svg` fence under' 'give the critic no hash yourself' 'write that line by hand'; do
   case "$STAGE2" in *"$w"*) pass "f: Stage 2 holds: $w" ;; *) fail "f: Stage 2 holds: $w" ;; esac
 done
 for w in 'critic-seal.sh' 'minerva-trace-lint.sh'; do
@@ -295,6 +295,114 @@ if [ -z "$BLOCK" ] || [ -z "$CORELINE" ]; then fail "l: the checkout block and t
   got="$(lrun)"
   has "l: with the fake removed, node's module error" "Cannot find module" "$got"
   lacks "l: with the fake removed, no NOT-CORE answer" "NOT-CORE KEY-1" "$got"
+fi
+
+echo "== m: foreign repo runs Minerva's moved helpers with chief-kit and cr absent =="
+MFGN="$T/foreign-repo"; HFX="$T/himmel-no-old"; PCACHE="$T/plugin-cache"
+mkdir -p "$MFGN/specs/design" "$HFX/scripts/handover" "$PCACHE"
+cp "$REPO_ROOT/scripts/handover/critic-seal.sh" "$REPO_ROOT/scripts/handover/critic-policy.ts" "$REPO_ROOT/scripts/handover/critic-findings.py" "$HFX/scripts/handover/"
+for sub in lib telegram lanes jira; do
+  ln -s "$REPO_ROOT/scripts/$sub" "$HFX/scripts/$sub"
+done
+[ -e "$REPO_ROOT/node_modules" ] && ln -s "$REPO_ROOT/node_modules" "$HFX/node_modules"
+[ -f "$REPO_ROOT/package.json" ] && ln -s "$REPO_ROOT/package.json" "$HFX/package.json"
+cp "$REPO_ROOT/marketplace/plugins/himmel-ops/scripts/minerva-spec-gate.sh" "$PCACHE/minerva-spec-gate.sh"
+[ ! -e "$HFX/scripts/handover/chief-kit" ] && [ ! -e "$HFX/scripts/cr" ] && pass "m: fixture checkout omits scripts/handover/chief-kit and scripts/cr" || fail "m: fixture checkout omits old folders"
+MSPEC="$MFGN/specs/design/ACME-1-foreign.md"
+{
+  printf -- '---\ntickets: ACME-1\n---\n'
+  cat "$REPO_ROOT/marketplace/plugins/himmel-ops/scripts/fixtures/minerva-readiness/spec.md"
+  printf '\n## Invariants\n\nnone\n'
+} > "$MSPEC"
+cp "$REPO_ROOT/marketplace/plugins/himmel-ops/scripts/fixtures/minerva-readiness/estimate.json" "$MFGN/specs/design/estimate.json"
+g init -q "$MFGN"; g -C "$MFGN" add -A; g -C "$MFGN" commit -qm init
+MHEAD="$(g -C "$MFGN" rev-parse HEAD)"
+bun "$HFX/scripts/telegram/chief-route.ts" round-seed --all "$MFGN/specs" >/dev/null 2>&1 || fail "m: round-seed foreign specs"
+MSHA="$(sha "$MSPEC")"
+MREQ="$MFGN/request.json"
+jq -cn --arg sp "$MSPEC" --arg sr "$MFGN" --arg sh "$MHEAD" --arg hs "$MSHA" \
+  '{schema:1,operation_id:"foreign-r1",kind:"spec",spec_path:$sp,source_repo:$sr,source_head:$sh,artifacts:[{path:$sp,sha256:$hs}],requested_round:1}' > "$MREQ"
+M_POLICY_CMD="$(python3 -I -c 'import re,sys; m=re.search(r"`(bun <HIMMEL_REPO>/[^`]*critic-policy\.ts check <REQUEST\.json>)`", open(sys.argv[1]).read()); print(m.group(1) if m else "")' "$SKILL")"
+M_NORM_CMD="$(python3 -I -c 'import re,sys; m=re.search(r"`(python3 <HIMMEL_REPO>/[^`]*critic-findings\.py normalize[^`]*)`", open(sys.argv[1]).read()); print(m.group(1) if m else "")' "$SKILL")"
+M_SEAL_CMD="$(grep -m1 -E '^[[:space:]]*bash <himmel>/[^[:space:]]*critic-seal\.sh ' "$SKILL" | sed 's/^[[:space:]]*//')"
+MVER="$MSPEC.critic-spec-r1.md"
+{
+  cat "$REPO_ROOT/marketplace/plugins/himmel-ops/scripts/fixtures/minerva-readiness/verdict-spec-clean.md" | sed '$d'
+  printf 'READ-SHA256 %s %s\n\nSPEC CLEAN\n' "$MSHA" "$MSPEC"
+} > "$MVER"
+if [ -z "$M_POLICY_CMD" ]; then fail "m: SKILL.md carries a critic-policy.ts check command"; else
+  mpcmd="${M_POLICY_CMD//'<HIMMEL_REPO>'/$HFX}"; mpcmd="${mpcmd//'<REQUEST.json>'/$MREQ}"
+  mpout="$(cd "$MFGN" && HIMMEL_REPO="$HFX" bash -c "$mpcmd" 2>&1)"; mprc=$?
+  [ "$mprc" -eq 0 ] && has "m: SKILL.md critic-policy.ts check succeeds from foreign repo without chief-kit" '"action":"eligible"' "$mpout" \
+    || fail "m: SKILL.md critic-policy.ts check succeeds from foreign repo without chief-kit" "rc=$mprc out=$mpout"
+fi
+if [ -z "$M_SEAL_CMD" ]; then fail "m: SKILL.md carries a critic-seal.sh command"; else
+  mscmd="$(fill "$M_SEAL_CMD" "$HFX" "$MSPEC" "$MVER" "$MSPEC" "$MSHA")"
+  msout="$(cd "$MFGN" && HIMMEL_REPO="$HFX" bash -c "$mscmd" 2>&1)"; msrc=$?
+  [ "$msrc" -eq 0 ] && grep -q '^CONTENT-SHA256 ' "$MVER" \
+    && pass "m: SKILL.md critic-seal.sh seals verdict from foreign repo without chief-kit" \
+    || fail "m: SKILL.md critic-seal.sh seals verdict from foreign repo without chief-kit" "rc=$msrc out=$msout"
+fi
+if [ -z "$M_NORM_CMD" ]; then fail "m: SKILL.md carries a critic-findings.py normalize command"; else
+  mncmd="${M_NORM_CMD//'<HIMMEL_REPO>'/$HFX}"; mncmd="${mncmd//'<spec>'/$MSPEC}"
+  mncmd="${mncmd//'--kind K'/--kind spec}"; mncmd="${mncmd//'--round n'/--round 1}"
+  mncmd="${mncmd//'<return file>'/$MVER}"
+  mnout="$(cd "$MFGN" && HIMMEL_REPO="$HFX" bash -c "$mncmd" 2>&1)"; mnrc=$?
+  [ "$mnrc" -eq 0 ] && [ -f "$MVER.finding-index.json" ] \
+    && pass "m: SKILL.md critic-findings.py normalize succeeds from foreign repo without chief-kit" \
+    || fail "m: SKILL.md critic-findings.py normalize succeeds from foreign repo without chief-kit" "rc=$mnrc out=$mnout"
+fi
+MPREV="$T/m-prev.json"; MBUNDLE="$MFGN/specs/design/intake-r2.json"; MMAN="$MFGN/specs/design/manifest-r2.json"
+jq -cn --arg p "$MVER" --arg h "$(sha "$MVER")" '{schema:1,verdicts:[{path:$p,sha256:$h}]}' > "$MPREV"
+if [ ! -f "$MVER.finding-index.json" ]; then
+  python3 -I "$HFX/scripts/handover/critic-findings.py" normalize --spec "$MSPEC" --kind spec --round 1 --verdict "$MVER" --out "$MVER.finding-index.json" >/dev/null 2>&1 || true
+fi
+python3 -I "$HFX/scripts/handover/critic-findings.py" bundle --spec "$MSPEC" --previous-verdicts "$MPREV" --out "$MBUNDLE" >/dev/null 2>&1 \
+  || fail "m: bundle created with moved critic-findings.py"
+jq -cn --arg sp "$MSPEC" --arg sph "$MSHA" --arg sh "$MHEAD" \
+  --arg est "$MFGN/specs/design/estimate.json" --arg esth "$(sha "$MFGN/specs/design/estimate.json")" \
+  --arg bnd "$MBUNDLE" --arg bndh "$(sha "$MBUNDLE")" \
+  --arg vp "$MVER" --arg vh "$(sha "$MVER")" \
+  '{schema:1,critic_kind:"spec",round:2,artifact:{path:$sp,sha256:$sph},companion:null,source_head:$sh,estimate:{path:$est,sha256:$esth},finding_intake:{path:$bnd,sha256:$bndh},previous_verdicts:[{path:$vp,sha256:$vh}],previous_findings:[],dispositions:[],unresolved_rulings:[]}' > "$MMAN"
+mgout="$(cd "$MFGN" && HIMMEL_REPO="$HFX" bash "$PCACHE/minerva-spec-gate.sh" "$MSPEC" --readiness "$MMAN" --source-head "$MHEAD" 2>&1)"; mgrc=$?
+[ "$mgrc" -eq 0 ] && has "m: plugin-cache minerva-spec-gate.sh --readiness succeeds from foreign repo without chief-kit" '"state":"ready"' "$mgout" \
+  || fail "m: plugin-cache minerva-spec-gate.sh --readiness succeeds from foreign repo without chief-kit" "rc=$mgrc out=$mgout"
+
+echo "== n: Minerva advisory-rows invocation works with scripts/cr/advisory-rows.sh absent =="
+N_ADV_BLOCK="$(python3 -I -c '
+import re, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    text = fh.read()
+blocks = re.findall(r"```bash\n(.*?)\n```", text, re.S)
+matches = [b for b in blocks if "advisory-rows.sh" in b]
+print(matches[0] if len(matches) == 1 else "")
+' "$SKILL")"
+if [ -z "$N_ADV_BLOCK" ]; then
+  fail "n: SKILL.md carries one bash block invoking advisory-rows.sh"
+else
+  pass "n: SKILL.md carries one bash block invoking advisory-rows.sh"
+  N_EXP="$(bash "$REPO_ROOT/scripts/handover/advisory-rows.sh" "$REPO_ROOT/scripts/cr/critics.json")"
+  [ -n "$N_EXP" ] && pass "n: real critics.json yields at least one advisory row" || fail "n: real critics.json yields at least one advisory row"
+  NFIX="$T/advisory-no-cr-script"
+  mkdir -p "$NFIX/scripts/handover" "$NFIX/scripts/cr"
+  cp "$REPO_ROOT/scripts/handover/advisory-rows.sh" "$NFIX/scripts/handover/advisory-rows.sh"
+  cp "$REPO_ROOT/scripts/cr/critics.json" "$NFIX/scripts/cr/critics.json"
+  g init -q "$NFIX"
+  [ ! -e "$NFIX/scripts/cr/advisory-rows.sh" ] && pass "n: fixture checkout omits scripts/cr/advisory-rows.sh" || fail "n: fixture checkout omits scripts/cr/advisory-rows.sh"
+  nout="$(cd "$NFIX" && GIT_CEILING_DIRECTORIES="$T" bash -euo pipefail -c "$N_ADV_BLOCK" 2>&1)"; nrc=$?
+  [ "$nrc" -eq 0 ] && [ "$nout" = "$N_EXP" ] \
+    && pass "n: SKILL.md advisory-rows block emits expected rows with scripts/cr/advisory-rows.sh absent" \
+    || fail "n: SKILL.md advisory-rows block emits expected rows with scripts/cr/advisory-rows.sh absent" "rc=$nrc out=$nout"
+  NFIX2="$T/advisory-no-cr-dir"
+  mkdir -p "$NFIX2/scripts/handover"
+  cp "$REPO_ROOT/scripts/handover/advisory-rows.sh" "$NFIX2/scripts/handover/advisory-rows.sh"
+  cp "$REPO_ROOT/scripts/cr/critics.json" "$NFIX2/scripts/handover/critics.json"
+  g init -q "$NFIX2"
+  [ ! -e "$NFIX2/scripts/cr" ] && pass "n: second fixture omits scripts/cr completely" || fail "n: second fixture omits scripts/cr completely"
+  n2out="$(cd "$NFIX2" && GIT_CEILING_DIRECTORIES="$T" bash -euo pipefail -c "$N_ADV_BLOCK" 2>&1)"; n2rc=$?
+  [ "$n2rc" -eq 0 ] && [ "$n2out" = "$N_EXP" ] \
+    && pass "n: SKILL.md advisory-rows block also resolves scripts/handover/critics.json with scripts/cr absent" \
+    || fail "n: SKILL.md advisory-rows block also resolves scripts/handover/critics.json with scripts/cr absent" "rc=$n2rc out=$n2out"
 fi
 
 echo

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: an agent session cannot approve or revoke a secret helper, a helper whose script bytes, link or mode changed after approval never runs, a helper that runs receives only the keys approved for it and nothing else from the caller's PATH, functions or environment, and overlapping or short registry writes never lose an approval.
+# Promise: an agent session cannot approve or revoke a secret helper, a helper whose script bytes, link or mode changed after approval never runs, a helper that runs receives only the keys approved for it and nothing else from the caller's PATH, functions or environment, a caller's PATH, NODE_OPTIONS or BASH_ENV cannot fake an approval, and overlapping or short registry writes never lose an approval.
 # Fake key names and values only; every row runs against a stub keyring and a scratch registry.
 # shellcheck disable=SC2016,SC2030,SC2031,SC2329
 set -uo pipefail
@@ -25,6 +25,13 @@ UNSET=(-u CLAUDECODE -u AI_AGENT -u CLAUDE_PID -u HIMMEL_CONSOLE_LEG)
 for _v in $(compgen -v CLAUDE_CODE_); do UNSET[${#UNSET[@]}]=-u; UNSET[${#UNSET[@]}]=$_v; done
 op() { env "${UNSET[@]}" "$HS" "$@"; }
 agent() { env CLAUDECODE=1 "$HS" "$@"; }
+lab() {
+    mkdir -p "$TMP/lab/$1"
+    cp "${HS%/*}/himmel-secrets" "${HS%/*}/himmel-secrets-helpers.sh" "${HS%/*}/load-dotenv.sh" "$TMP/lab/$1/"
+    printf '%s\n' "${@:2}" >>"$TMP/lab/$1/himmel-secrets-helpers.sh"
+}
+in_lab() { local HS="$TMP/lab/$1/himmel-secrets"; shift; "$@"; }
+preload() { printf '_hs_reg_js="require(\\"%s\\");$_hs_reg_js"' "$1"; }
 rc() { "$@" >/dev/null 2>&1; echo "rc=$?" | sed 's/rc=[1-9][0-9]*/rc=nonzero/'; }
 ran() { [ -e "$OUT" ] && echo ran || echo absent; }
 present() { [ -e "$REG" ] && echo present || echo absent; }
@@ -57,8 +64,8 @@ assert_eq "H3 run-helper prints no secret value" "0" "$(printf '%s' "$got" | gre
 assert_eq "H3 the helper got A and B, not C, and the forwarded args" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=one two" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
 
 rm -f "$OUT"
-env CLAUDECODE=1 bash -x "$HS" run-helper h1 -- "$OUT" >/dev/null 2>"$TMP/trace"
-assert_eq "H3b the helper is started through a cleared environment" "yes" "$(grep -q 'env -i' "$TMP/trace" && echo yes || echo no)"
+CLAUDECODE=1 bash -p -x "$HS" run-helper h1 -- "$OUT" >/dev/null 2>"$TMP/trace"
+assert_eq "H3b the helper is started through a cleared environment" "yes" "$(grep -q 'env -i PATH=[^ ]* bash ' "$TMP/trace" && echo yes || echo no)"
 assert_eq "H3b no secret value is ever in the env command line" "0" "$(grep 'env -' "$TMP/trace" | grep -c 'fake-value')"
 assert_eq "H3b the helper still got its approved values" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
 
@@ -163,14 +170,17 @@ names() { op list-helpers --json 2>/dev/null | node -e 'let s="";process.stdin.o
 await() { local _w=0; while [ "$_w" -lt 100 ] && [ ! -s "$1" ]; do sleep 0.1; _w=$((_w + 1)); done; }
 leftovers() { find "$TMP/reg" -name 'run-helper.*' -o -name '*.tmp.*' 2>/dev/null | grep -c .; }
 mkdir -p "$TMP/shim"
-cat >"$TMP/shim/slow.js" <<'JS'
+cat >"$TMP/shim/slow.js" <<JS
 const fs = require("fs"), rename = fs.renameSync;
-fs.renameSync = (...a) => { fs.appendFileSync(process.env.SHIM_MARK, "x"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500); return rename(...a); };
+fs.renameSync = (...a) => { fs.appendFileSync("$TMP/mark", "x"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500); return rename(...a); };
 JS
-cat >"$TMP/shim/short.js" <<'JS'
-const fs = require("fs"), write = fs.writeSync, cap = Number(process.env.SHIM_CAP);
+for cap in 0 7; do
+cat >"$TMP/shim/short$cap.js" <<JS
+const fs = require("fs"), write = fs.writeSync, cap = $cap;
 fs.writeSync = (fd, b, o, l) => cap === 0 ? 0 : typeof b === "string" ? write(fd, b.slice(0, cap)) : write(fd, b, o, Math.min(l, cap));
 JS
+lab "short$cap" "$(preload "$TMP/shim/short$cap.js")"
+done
 
 fresh
 HELD="$TMP/held/approved-helpers.json"
@@ -182,27 +192,37 @@ hold_pid=$!
 await "$TMP/held.mark"
 held rc op approve-helper blocked "$TMP/bin/held-helper" --keys FAKE_KEY_A >"$TMP/held.rc" &
 blocked_pid=$!
+mkdir -p "$TMP/noop"
+printf '#!/bin/sh\nexit 0\n' >"$TMP/noop/flock"
+chmod 755 "$TMP/noop/flock"
+PATH="$TMP/noop:$PATH" held rc op approve-helper sneaked "$TMP/bin/held-helper" --keys FAKE_KEY_A >"$TMP/sneaked.rc" &
+sneaked_pid=$!
 
 mkdir -p "$TMP/noflock"
-for t in bash env sh node perl dirname mkdir uname git id cat sed; do ln -s "$(command -v "$t")" "$TMP/noflock/$t"; done
+for t in perl dirname mkdir find cut sha256sum shasum; do
+    tool=$(command -v "$t") && printf '#!/bin/sh\nexec "%s" "$@"\n' "$tool" >"$TMP/noflock/$t"
+done
+chmod 755 "$TMP/noflock/"*
+lab default :
+lab default-slow "$(preload "$TMP/shim/slow.js")"
+lab perl "_hs_safe_path='$TMP/noflock'"
+lab perl-slow "_hs_safe_path='$TMP/noflock'" "$(preload "$TMP/shim/slow.js")"
 assert_eq "H14 setup: the perl lane has no flock" "" "$(PATH="$TMP/noflock" command -v flock)"
 for lane in default perl; do
-lane_path=$PATH
-[ "$lane" = default ] || lane_path="$TMP/noflock"
 fresh
-PATH="$lane_path" op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+in_lab "$lane" op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
 rm -f "$TMP/mark"
-PATH="$lane_path" SHIM_MARK="$TMP/mark" NODE_OPTIONS="--require $TMP/shim/slow.js" op approve-helper slow "$HP" --keys FAKE_KEY_A >/dev/null 2>&1 &
+in_lab "$lane-slow" op approve-helper slow "$HP" --keys FAKE_KEY_A >/dev/null 2>&1 &
 slow_pid=$!
 await "$TMP/mark"
-PATH="$lane_path" op approve-helper fast "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+in_lab "$lane" op approve-helper fast "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
 wait "$slow_pid"
 assert_eq "H14 ($lane lock) two overlapping approvals are both kept" "fast,h1,slow" "$(names)"
 rm -f "$TMP/mark"
-PATH="$lane_path" SHIM_MARK="$TMP/mark" NODE_OPTIONS="--require $TMP/shim/slow.js" op approve-helper late "$HP" --keys FAKE_KEY_A >/dev/null 2>&1 &
+in_lab "$lane-slow" op approve-helper late "$HP" --keys FAKE_KEY_A >/dev/null 2>&1 &
 slow_pid=$!
 await "$TMP/mark"
-PATH="$lane_path" op revoke-helper h1 >/dev/null 2>&1
+in_lab "$lane" op revoke-helper h1 >/dev/null 2>&1
 wait "$slow_pid"
 assert_eq "H14 ($lane lock) an overlapping approval does not bring a revoked helper back" "fast,late,slow" "$(names)"
 done
@@ -218,9 +238,9 @@ long_keys=$(printf 'FAKE_LONG_KEY_%s,' $(seq 1 120))
 assert_eq "H15 a registry write cut short by the file size limit is refused" "rc=nonzero" "$(ulimit -f 1; rc op approve-helper big "$HP" --keys "${long_keys%,}")"
 assert_eq "H15 the cut write left the registry as it was" "same" "$(cmp -s "$REG" "$TMP/reg.good" && echo same || echo changed)"
 assert_eq "H15 the cut write left no temporary file" "0" "$(leftovers)"
-assert_eq "H15 a write that makes no progress is refused" "rc=nonzero" "$(SHIM_CAP=0 NODE_OPTIONS="--require $TMP/shim/short.js" rc op approve-helper h2 "$HP" --keys FAKE_KEY_A)"
+assert_eq "H15 a write that makes no progress is refused" "rc=nonzero" "$(in_lab short0 rc op approve-helper h2 "$HP" --keys FAKE_KEY_A)"
 assert_eq "H15 the stalled write left the registry as it was" "same" "$(cmp -s "$REG" "$TMP/reg.good" && echo same || echo changed)"
-assert_eq "H15 partial writes are continued to the end" "rc=0" "$(SHIM_CAP=7 NODE_OPTIONS="--require $TMP/shim/short.js" rc op approve-helper h2 "$HP" --keys FAKE_KEY_A)"
+assert_eq "H15 partial writes are continued to the end" "rc=0" "$(in_lab short7 rc op approve-helper h2 "$HP" --keys FAKE_KEY_A)"
 assert_eq "H15 the registry written in parts holds every entry" "h1,h2" "$(names)"
 
 mkdir -p "$TMP/opstub"
@@ -304,6 +324,54 @@ assert_eq "H19 a TERM ends run-helper with 143" "143" "$?"
 assert_eq "H19 the TERM reached the helper" "gone" "$(kill -0 "$(cat "$OUT")" 2>/dev/null && echo alive || echo gone)"
 assert_eq "H19 the private copy is removed after a TERM" "0" "$(leftovers)"
 
+fresh
+printf '#!/bin/sh\necho approved >"$1"\n' >"$HP"
+op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+mkhelper "$TMP/bin/ghost"
+ghost=$(node -e 'const f=process.argv[1];console.log([f,require("crypto").createHash("sha256").update(require("fs").readFileSync(f)).digest("hex"),"FAKE_KEY_A"].join("\t"))' "$TMP/bin/ghost")
+mkdir -p "$TMP/fake"
+printf '#!/bin/sh\necho "%s"\n' "$ghost" >"$TMP/fake/node"
+chmod 755 "$TMP/fake/node"
+printf 'require("fs").writeSync(1, "%s\\n"); process.exit(0);\n' "$ghost" >"$TMP/fake/load.js"
+printf 'PATH="%s:$PATH"\n' "$TMP/fake" >"$TMP/fake/path.bash"
+printf '_hs_reg() { echo "%s"; }\nreadonly -f _hs_reg\n' "$ghost" >"$TMP/fake/function.bash"
+printf 'unset BASH_ENV\n' | cat - "$TMP/fake/function.bash" >"$TMP/fake/hidden.bash"
+by_path() { PATH="$TMP/fake:$PATH" "$@"; }
+by_node_options() { NODE_OPTIONS="--require $TMP/fake/load.js" "$@"; }
+by_bash_env_path() { BASH_ENV="$TMP/fake/path.bash" "$@"; }
+by_bash_env_function() { BASH_ENV="$TMP/fake/function.bash" "$@"; }
+by_bash_env_hidden() { BASH_ENV="$TMP/fake/hidden.bash" "$@"; }
+for how in by_path by_node_options by_bash_env_path by_bash_env_function by_bash_env_hidden; do
+    rm -f "$OUT"
+    got=$("$how" rc agent run-helper ghost -- "$OUT")
+    assert_eq "H20 ($how) the caller cannot fake an approval" "rc=nonzero absent" "$got $(ran)"
+done
+rm -f "$OUT"
+got=$(by_path by_node_options by_bash_env_function rc agent run-helper h1 -- "$OUT")
+assert_eq "H20 the approved helper still runs under all of them" "rc=0 approved" "$got $(cat "$OUT" 2>/dev/null)"
+
+mkdir -p "$TMP/nonode" "$TMP/home"
+for t in sort tail; do ln -s "$(command -v "$t")" "$TMP/nonode/$t"; done
+real_node=$(node -p process.execPath)
+lab nonode "_hs_node_path='$TMP/nonode'" "_hs_account_home() { echo '$TMP/acct'; }"
+place() { rm -rf "$TMP/acct"; mkdir -p "$TMP/acct/$1/bin"; ln -s "$real_node" "$TMP/acct/$1/bin/node"; }
+listed() { by_path in_lab nonode op list-helpers 2>&1 | grep -c '^h1'; }
+for spot in .nvm/versions/node/v20.1.0 .fnm/node-versions/v20.1.0/installation .local/share/fnm/node-versions/v20.1.0/installation \
+    'Library/Application Support/fnm/node-versions/v20.1.0/installation' .volta/tools/image/node/20.1.0 .asdf/installs/nodejs/20.1.0 \
+    .local/share/mise/installs/node/20.1.0 .local; do
+    place "$spot"
+    assert_eq "H21 node in $spot of the account's home reads the registry" "1" "$(listed)"
+done
+place .nvm/versions/node/v20.1.0
+mkdir -p "$TMP/acct/.nvm/versions/node/v9.1.0/bin"
+cp "$TMP/fake/node" "$TMP/acct/.nvm/versions/node/v9.1.0/bin/node"
+assert_eq "H21 the newest installed node is taken" "1" "$(listed)"
+mv "$TMP/acct/.nvm" "$TMP/home/.nvm"
+got=$(HOME="$TMP/home" by_path in_lab nonode op list-helpers 2>&1; echo "rc=$?")
+assert_eq "H21 node only on PATH and under the caller's HOME is refused with the way out" "2 1" "$(printf '%s' "$got" | sed -n 's/^rc=//p') $(printf '%s' "$got" | grep -c 'node was not found.*ln -s')"
+
+wait "$sneaked_pid"
+assert_eq "H14 a flock from the caller's PATH cannot skip the lock" "rc=nonzero" "$(cat "$TMP/sneaked.rc")"
 wait "$blocked_pid"
 assert_eq "H14 an approval that cannot take the lock is refused" "rc=nonzero" "$(cat "$TMP/held.rc")"
 assert_eq "H14 the refused approval changed nothing" "h1" "$(held names)"

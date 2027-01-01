@@ -2,10 +2,6 @@
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines, as in test-next-dispatchable.sh
 # test-priority-prune.sh — Exercises priority-prune.sh on a fixture chief doc
 # and a fixture Jira mirror: no real mirror, Jira or chief doc is touched.
-# PRIORITY_PRUNE overrides the script under test (the RED control: a missing
-# script fails every row). bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-priority-prune.sh
 set -u
 KP=HIMMEL
 HERE="$(cd "$(dirname "$0")" && pwd)"

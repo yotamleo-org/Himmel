@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2154,SC2034
 # scripts/handover/chief/test-chief-b.sh — RED/GREEN suite for chief.sh
-#
-# Every case runs against a TEMP handover root AND a throwaway fixture
-# "repo" (a fresh `git init` holding REAL copies of scripts/handover,
-# scripts/lib and docs/handover, the rest of scripts/ and docs/ symlinked
-# back to this checkout's real ones): chief.sh resolves its own "repo"
-# from its OWN location (`git -C $HERE rev-parse --git-common-dir`),
-# never the cwd, and git resolves a symlinked dir
-# physically -- so a symlinked scripts/ would resolve to this checkout's
-# PRIMARY, whose path lives under this operator's real home directory, embed
-# it into every doc chief.sh writes and trip the private-string-leak check
-# (case 8). The suite runs chief.sh from the fixture's copy, so the
-# resolved repo path is a clean temp path.
-#
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -567,8 +554,8 @@ check "90 the block carries the bank result" "$(printf '%s\n' "$block90" | grep 
 check "90 the block reads the successor's lock as free" "$(printf '%s\n' "$block90" | sed -n '/^== LOCK (this document)/,$p' | grep -cx 'free')" "1"
 check "90 the block omits the DOC digest" "$(printf '%s\n' "$block90" | grep -c '^== DOC')" "0"
 check "90 next leaves the successor's lock free" "$(HANDOVER_DIR="$root" bash "$QL" status "$doc90B" 2>&1 | head -1)" "free"
-check "90 the block sits inside ACTION ZERO, before the Live state" \
-    "$(awk '/^## ACTION ZERO/ {a = NR} /^### Pre-computed by chief.sh next/ {b = NR} $0 == "## Live state" {c = NR} END {print (a && a < b && b < c) ? "yes" : "no"}' "$doc90B")" "yes"
+check "90 the block sits inside Start/ACTION ZERO, before the Live state" \
+    "$(awk '/^## (Start|ACTION ZERO)/ {a = NR} /^### Pre-computed by chief.sh next/ {b = NR} $0 == "## Live state" {c = NR} END {print (a && a < b && b < c) ? "yes" : "no"}' "$doc90B")" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$doc90A" "$token90a" >/dev/null 2>&1
 out90c="$(chief new --bucket az90fail)"
 token90c="$(token_of "$out90c")"
@@ -902,7 +889,7 @@ check "11657 8b an oversize direction with no ledger is shortened" "$(body9846 f
 check "11657 8b compress_direction leaves a long fold line of the earlier index uncut" "$(body9846 fold8b | grep -cxF "$long8b")" "1"
 check "11657 8b compress_direction reads the number after a serial comma" "$(body9846 fold8b | grep -c '^OPERATOR 11-11 ZC, decisions 7001, 7002, 7003: a serial-comma list of three\.$')" "1"
 
-rib="$fixture_repo/scripts/handover/chief-kit/rulings-inbox.sh"
+rib="$fixture_repo/scripts/handover/rulings-inbox.sh"
 wait77="Handed in as the operator's words, not checked yet"
 q77='> '
 para77() { awk -v h="$wait77" 'index($0, h ": ") == 1 { f = 1 } f && /^$/ { exit } f' "$1" 2>/dev/null; }
@@ -974,8 +961,8 @@ $f77n
 > A second invented rule./## Current direction"
 words77="$(awk 'index($0, "> **Words handed in.**") == 1 { f = 1 } f && /^$/ { exit } f { sub(/^> ?/, ""); printf "%s ", $0 }' "$fixture_repo/docs/handover/chief-sections/live-state.md")"
 has77() { grep -qF -- "$1" <<<"$words77" && printf yes || printf no; }
-check "12377 A4 a new chief's document names the section for each worker's report, and that section has list and add for Operator rule:, on its own folder" \
-    "$(grep -F "At each worker's report" "$n77" | grep -F '"Words handed in"' | grep -cF 'chief-sections/live-state.md')/$(has77 "\`bash <kit>/rulings-inbox.sh list --bucket <bucket>\`")/$(has77 "\`rulings-inbox.sh add --words-file <file> --line <one line> --session <id> --bucket <bucket>\` for each \`Operator rule:\`")/$(has77 "your own folder as \`<bucket>\`")" "1/yes/yes/yes"
+check "12377 A4 the live-state section has list and add for Operator rule:, on its own folder" \
+    "$(has77 "\`bash <repo>/scripts/handover/rulings-inbox.sh list --bucket <bucket>\`")/$(has77 "\`rulings-inbox.sh add --words-file <file> --line <one line> --session <id> --bucket <bucket>\` for each \`Operator rule:\`")/$(has77 "your own folder as \`<bucket>\`")" "yes/yes/yes"
 HANDOVER_DIR="$root" bash "$QL" release "$n77" "$(token_of "$out77n")" >/dev/null 2>&1
 
 new77() { local said; said="$(chief new --bucket "$1" 2>/dev/null)"; HANDOVER_DIR="$root" bash "$QL" release "$root/tester/$1/DEMO-nextleg-${today}A-chief.md" "$(token_of "$said")" >/dev/null 2>&1; }
@@ -1071,7 +1058,7 @@ git -C "$tmp/a5/Demo" add -A && git -C "$tmp/a5/Demo" -c user.name=fixture -c us
 printf 'HANDOVER_DIR=%s\nUSER_SLUG=tester\n' "$tmp/a5/state" > "$tmp/a5/Demo/.env"
 printf '# B — CHIEF — successor to none (fill signal 70 %%)\n\n## Live state\ndecisions: (46) other ruling\n\n## Current direction\n\n%s\n\n## Results\n' "$dir91" > "$tmp/a5/state/tester/demo/DEMO-nextleg-${today}B-chief.md"
 bare77() { ( cd "$1" && shift && env -u HANDOVER_DIR -u USER_SLUG -u HIMMEL_BUCKET_DIR -u CHIEF_BUCKET JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/defaultwork" "$@" ); }
-rc77=0; bare77 "$tmp/a5/linked" bash scripts/handover/chief-kit/rulings-inbox.sh add --words-file "$tmp/words77b" --line 'an invented rule' >/dev/null 2>&1 || rc77=$?
+rc77=0; bare77 "$tmp/a5/linked" bash scripts/handover/rulings-inbox.sh add --words-file "$tmp/words77b" --line 'an invented rule' >/dev/null 2>&1 || rc77=$?
 check "12377 A5 add without --bucket from a linked worktree of a checkout named Demo exits 0" "$rc77" "0"
 rc77=0; out77="$(bare77 "$tmp/a5/Demo" bash scripts/handover/chief/chief.sh next 2>&1)" || rc77=$?
 check "12377 A5 chief.sh next in the primary checkout shows the rule" "$rc77/$(grep -c '^> A second invented rule\.$' "$tmp/a5/state/tester/demo/DEMO-nextleg-${today}C-chief.md" 2>/dev/null)" "0/1"

@@ -36,7 +36,9 @@ The config UI never sends a secret value to the page.
 - A read reports each secret as `status` plus `{ stored: true }` or `{ stored: false }`
   (`stored` is true when a usable value is held). The value itself is never in a
   response, an audit line or an error. Every other settings read is passed through the
-  redactor, which also masks any value the server holds.
+  redactor, which also masks any value the server holds, a value on several lines both
+  whole and line by line. The macOS Keychain prints a value holding a line break or another
+  non-printable character as hex; the redactor then masks the hex and, when it is UTF-8 text, the decoded value.
 - A partial save keeps what is stored. A write carries a real new value or nothing:
   a missing value, an empty value, an object such as `{ stored: true }` and a redacted
   placeholder (the redaction marker, a run of mask characters, `[stored]`) are all

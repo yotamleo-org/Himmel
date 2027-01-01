@@ -23,9 +23,9 @@ FLOOR="$(jq -r '.floor | sort | join(",")' "$REAL/scripts/lanes/plugin-profiles.
 GOT="$(printf '%s' "$PROF" | jq -r '[.enabledPlugins | to_entries[] | select(.value == true) | .key] | sort | join(",")' 2>/dev/null)"
 expect_eq "t3-relay enables the floor plugins and nothing else" "$GOT" "$FLOOR"
 MCP="$(cd "$REAL" && node scripts/lanes/plugin-profiles.mjs t3-relay --mcp-servers 2>/dev/null)"
-expect_eq "t3-relay allow-lists the himmel-bus MCP server only" "$MCP" '["himmel-bus"]'
-expect_eq "t3-relay allows only the bus send and read tools, no Bash gate rule" \
-    "$(printf '%s' "$PROF" | jq -r '[.permissions.allow // [] | .[] | select(test("^mcp__(plugin_himmel-bus_)?himmel-bus__(send|read)$") | not)] | length')" 0
+expect_eq "t3-relay allow-lists the qmd MCP server only" "$MCP" '["qmd"]'
+expect_eq "t3-relay allows no tool by rule" \
+    "$(printf '%s' "$PROF" | jq -r '.permissions.allow // [] | length')" 0
 
 expect_eq "t3-relay denies the spawn tools Agent and Task" \
     "$(printf '%s' "$PROF" | jq -r '[.permissions.deny // [] | .[] | select(. == "Agent" or . == "Task")] | sort | join(",")')" "Agent,Task"

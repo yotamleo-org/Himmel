@@ -330,7 +330,7 @@ function breakLookups(bin: string) {
   }
 }
 
-test("a lookup that fails, or a value on two lines, counts as unread; a name nobody holds does not", async () => {
+test("a lookup that fails counts as unread; a name nobody holds does not, and a value on two lines is served whole", async () => {
   dir = mkdtempSync(join(tmpdir(), "cfgui-rs-"));
   const k = stubKeyring(dir);
   breakLookups(join(dir, "kbin"));
@@ -350,7 +350,8 @@ test("a lookup that fails, or a value on two lines, counts as unread; a name nob
   writeFileSync(`${broken}.broken`, "");
   expect(await failures(empty)).toEqual([]);
   expect(await failures(broken)).toEqual([3]);
-  expect(await failures(empty, { CREDENTIALS_DIRECTORY: creds })).toEqual([3]);
+  expect(await failures(empty, { CREDENTIALS_DIRECTORY: creds })).toEqual([]);
+  expect(await lib.resolveSecretsAsync(root, ["FIRECRAWL_API_KEY"], { ...k.env, KSTUB_STORE: empty, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", CREDENTIALS_DIRECTORY: creds })).toEqual({ FIRECRAWL_API_KEY: "first\nsecond" });
   expect(await failures(empty, { FIRECRAWL_API_KEY: "first\nsecond" })).toEqual([]);
   chmodSync(join(creds, "FIRECRAWL_API_KEY"), 0o000);
   if (process.getuid?.() !== 0) expect(await failures(empty, { CREDENTIALS_DIRECTORY: creds })).toEqual([3]);

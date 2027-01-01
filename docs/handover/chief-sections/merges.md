@@ -229,8 +229,8 @@ sees one commit at a time); the gates check that every plugin the cut touches
 is raised above `main`, not that every plugin changed since the last tag is in
 the cut, so the cut's author lists them.
 
-To cut a pre-release tag yourself, run `bash scripts/handover/chief-kit/cut-tag.sh <version> <sha>` (`--dry-run` first to see the plan): it creates the tag through the GitHub API, never `git tag`, so it needs no operator `!` step. Its header lists what it refuses and the `--version-override <reason>` case.
-For the next pre-release in one go, run `bash scripts/handover/chief-kit/cut-next-pre.sh <mac-run program> <report file>` (`--dry-run` shows the tag and its notes): it takes the newest green full run of main, tries the install on throwaway Macs, cuts the tag and writes one line to the report file.
+To cut a pre-release tag yourself, run `bash scripts/handover/cut-tag.sh <version> <sha>` (`--dry-run` first to see the plan): it creates the tag through the GitHub API, never `git tag`, so it needs no operator `!` step. Its header lists what it refuses and the `--version-override <reason>` case.
+For the next pre-release in one go, run `bash scripts/handover/cut-next-pre.sh <mac-run program> <report file>` (`--dry-run` shows the tag and its notes): it takes the newest green full run of main, tries the install on throwaway Macs, cuts the tag and writes one line to the report file.
 
 To drain the hosted CI queue on an operator order, run `bash scripts/handover/chief-kit/cancel-runs.sh --keep-pr <n>` (repeat the flag, or add `--keep-sha <sha>`): a dry run that prints the count; add `--live` to cancel. A keep is required (`--all` keeps nothing); protected runs, the per-call cap, the pacing (a 100-run drain takes about half an hour) and the exit codes are in its header. Run one drain at a time: two at once do not see each other's cancels live. It refuses (exit 3) in a worker
 or relay. Never hand-roll a `gh run cancel` loop: the classifier denies it as

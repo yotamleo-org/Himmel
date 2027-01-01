@@ -46,7 +46,6 @@ for id in 12668 6395; do
 done
 
 printf '{"version":1,"overlays":{"lanes":{"gemini":"on"}},"sentinel":"station"}\n' >"$cfg" || exit 1
-# The CLI reports unknown keys from the settings it loaded, even for a filtered list.
 if HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LUNA_CONFIG_PATH="$cfg" run node scripts/himmelctl/bin.js config list lanes >"$w/list" &&
     grep -q 'unknown key: sentinel' "$w/list"; then
     ok "control: listing lanes exposes the account marker"

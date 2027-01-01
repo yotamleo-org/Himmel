@@ -28,6 +28,7 @@
 # Bash 3.2-compatible.
 
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "phi-read-mark.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 input=$(cat && printf x) || { echo "phi-read-mark: unreadable hook input" >&2; exit 2; }
 input=${input%x}
 str() { jq -r "$1 | if type == \"string\" then . else \"\" end" <<<"$input" 2>/dev/null; }

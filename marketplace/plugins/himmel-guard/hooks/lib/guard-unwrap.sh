@@ -223,6 +223,156 @@ _gu_shell_bodies() {
     done
 }
 
+_gu_starter() {
+    GU_OP='' GU_RAW=0 GU_SV='' GU_CO='' GU_LV=''
+    case "$1" in
+        find|gfind|bfs) GU_OP=list GU_CO=' -exec -execdir -ok -okdir ' ;;
+        fd|fdfind) GU_OP=list GU_SV=dEetScjoC GU_CO=' -x -X --exec --exec-batch ' ;;
+        flock) GU_OP=1 GU_SV=wE GU_CO=' c --command ' GU_LV=' --timeout --wait --conflict-exit-code ' ;;
+        taskset) GU_OP=1 ;;
+        systemd-run) GU_OP=0 GU_SV=pEuMH GU_LV=' --property --setenv --unit --uid --gid --nice --working-directory --slice --description --machine --host --service-type --on-active --on-calendar ' ;;
+        watch) GU_OP=0 GU_RAW=1 GU_SV=nqs GU_LV=' --interval --equexit --shotsdir ' ;;
+        parallel) GU_OP=0 GU_RAW=1 GU_SV=jINnPSLsCaE GU_LV=' --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin --sshloginfile --tagstring --halt --load --memfree --nice --block --env ' ;;
+        ssh) GU_OP=1 GU_SV=BbcDEeFIiJLlmOpPQRSWw GU_CO=' o ' ;;
+        script) GU_OP=1 GU_SV=EIOBTmo GU_CO=' c --command ' GU_LV=' --echo --log-in --log-out --log-io --log-timing --logging-format --output-limit ' ;;
+        su) GU_SV=gGswu GU_CO=' c --command --session-command ' ;;
+        rsync) GU_SV=fBMT GU_CO=' e --rsh --rsync-path ' ;;
+        tar|gtar) GU_SV=fCTXbgHKLNVF GU_CO=' I --use-compress-program --to-command --checkpoint-action ' ;;
+        git) GU_OP=sub GU_SV=C GU_CO=' c ' GU_LV=' --git-dir --work-tree --namespace --config-env ' ;;
+        'git bisect'|'git submodule') GU_OP=sub ;;
+        'git bisect run') GU_OP=0 ;;
+        'git submodule foreach') GU_OP=0 GU_RAW=1 ;;
+        'git rebase') GU_SV=sX GU_CO=' x --exec ' ;;
+        'git clone'|'git fetch'|'git pull'|'git push'|'git ls-remote'|'git archive') GU_CO=' --upload-pack --receive-pack --exec ' ;;
+        *) return 1 ;;
+    esac
+}
+
+_gu_start() {
+    local nl=$'\n'
+    [ -n "$2" ] || return 0
+    if [ "$1" = 1 ]; then GU_RT="$GU_RT${GU_RT:+$nl}$2"; else GU_ST="$GU_ST${GU_ST:+$nl}$2"; fi
+}
+
+_gu_started_by() {
+    local v=$3
+    [[ $GU_CO == *" $2 "* ]] || return 0
+    case "$1:$2:$v" in
+        git:c:alias.*=*)
+            v=${v#*=}
+            case "$v" in '!'*) v=${v#?} ;; ?*) v="git $v" ;; esac ;;
+        git:c:core.sshCommand=*|git:c:core.sshcommand=*|git:c:core.pager=*|git:c:core.editor=*|git:c:core.fsmonitor=*|git:c:sequence.editor=*|git:c:diff.external=*|git:c:pager.*=*) v=${v#*=} ;;
+        ssh:o:ProxyCommand[=\ ]*|ssh:o:proxycommand[=\ ]*|ssh:o:LocalCommand[=\ ]*|ssh:o:localcommand[=\ ]*) v=${v#*[=\ ]} ;;
+        tar:--checkpoint-action:exec=*|gtar:--checkpoint-action:exec=*) v=${v#exec=} ;;
+        git:c:*|ssh:o:*|tar:--checkpoint-action:*|gtar:--checkpoint-action:*) return 0 ;;
+    esac
+    _gu_start 1 "$v"
+}
+
+_gu_started_word() {
+    local w=${ST_W[$1]}
+    if [ "$w" = '{}' ]; then
+        GU_RW="'{}'"
+    elif [ "$GU_RAW" = 1 ]; then
+        GU_RW=$w
+    elif [ "${GU_QUOTE_ARGS:-0}" = 1 ] && [ "${ST_Q[$1]}" = 1 ]; then
+        GU_RW="'${w//$_GU_SQ/$_GU_SQ$_GU_BS$_GU_SQ$_GU_SQ}'"
+    else
+        _gu_render_word "$1"
+    fi
+}
+
+_gu_started() {
+    local s=$1 n p name w l c pend='' ended=0 open=0 prev='' text=''
+    local -a idx
+    read -r -a idx <<<"${GU_SW[s]}"
+    n=${#idx[@]}
+    p=${GU_CORE[s]}
+    [ "$p" -lt "$n" ] || return 0
+    name=${ST_W[idx[p]]##*/}
+    _gu_starter "$name" || return 0
+    p=$((p + 1))
+    while [ "$p" -lt "$n" ]; do
+        w=${ST_W[idx[p]]}
+        p=$((p + 1))
+        if [ "$GU_OP" = list ]; then
+            c='' l=''
+            if [ "$open" != 1 ] || [ -z "$text" ]; then
+                c=$w
+                if [ -n "$GU_SV" ]; then
+                    case "$w" in
+                        --*=*) c=${w%%=*} l=${w#*=} ;;
+                        -[!-]*)
+                            l=${w#-}
+                            while [ -n "$l" ]; do
+                                c=-${l:0:1}
+                                l=${l:1}
+                                [[ $GU_CO != *" $c "* ]] || break
+                                [[ $GU_SV != *"${c#-}"* ]] || l=''
+                            done ;;
+                    esac
+                fi
+            fi
+            if [[ $GU_CO == *" $c "* ]]; then
+                _gu_start 0 "$text"
+                text='' open=1
+                if [ -n "$l" ]; then
+                    text="'${l//$_GU_SQ/$_GU_SQ$_GU_BS$_GU_SQ$_GU_SQ}'" open=2
+                fi
+            elif [ "$open" != 0 ]; then
+                if [ "$w" = ';' ] || [ "$prev $w" = '{} +' ]; then
+                    _gu_start 0 "$text"
+                    text='' open=0
+                else
+                    _gu_started_word "${idx[p - 1]}"
+                    text="$text${text:+ }$GU_RW"
+                fi
+            fi
+            prev=$w
+            continue
+        fi
+        if [ -n "$pend" ]; then
+            _gu_started_by "$name" "$pend" "$w"; pend=''; continue
+        fi
+        if [ "$ended" = 0 ]; then
+            case "$w" in
+                --) ended=1; continue ;;
+                --*=*) _gu_started_by "$name" "${w%%=*}" "${w#*=}"; continue ;;
+                --*)
+                    [[ $GU_CO$GU_LV != *" $w "* ]] || pend=$w
+                    continue ;;
+                -?*)
+                    l=${w#-}
+                    while [ -n "$l" ]; do
+                        c=${l:0:1}
+                        l=${l:1}
+                        [[ $GU_CO == *" $c "* || $GU_SV == *"$c"* ]] || continue
+                        if [ -n "$l" ]; then _gu_started_by "$name" "$c" "$l"; else pend=$c; fi
+                        break
+                    done
+                    continue ;;
+            esac
+        fi
+        case "$GU_OP" in
+            '') continue ;;
+            sub)
+                name="$name $w"
+                _gu_starter "$name" || return 0
+                ended=0
+                continue ;;
+            0) [ "$name" != ssh ] || return 0 ;;
+            *) GU_OP=$((GU_OP - 1)); continue ;;
+        esac
+        p=$((p - 1))
+        while [ "$p" -lt "$n" ]; do
+            _gu_started_word "${idx[p]}"
+            text="$text${text:+ }$GU_RW"
+            p=$((p + 1))
+        done
+    done
+    _gu_start "$GU_RAW" "$text"
+}
+
 _gu_fallback() {
     local re_nest='(^|[^A-Za-z0-9_.-])(ba|z|da|k|mk|a|ya|po)?sh(\.exe)?["'"'"']?[[:space:]]+([-+][A-Za-z]*[[:space:]]+)*["'"'"']?[-+][A-Za-z]*c'
     local re_eval='(^|[;&|(`[:space:]])eval[[:space:]]'
@@ -306,7 +456,7 @@ guard_unwrap() {
     local trigger=0 nl=$'\n' err rc cwd_env xrender='' xseg vs='' xkept=${GUARD_UNWRAP_XKEPT:-0} ci=0 noskip
     local -a children=()
     GU_V=() GU_VS=() GU_SW=() GU_SR=() GU_CORE=() GU_LOOKUP=() GU_XA=()
-    GU_SHIFT=0 GU_STRIP=0 GU_TOKENIZED=0 GU_FLATTENED=0 GU_FUNC=0
+    GU_SHIFT=0 GU_STRIP=0 GU_TOKENIZED=0 GU_FLATTENED=0 GU_FUNC=0 GU_ST='' GU_RT=''
     GU_CWD_UNKNOWN=0
     [ "${GUARD_UNWRAP_CWD:-}" != unknown ] || GU_CWD_UNKNOWN=1
     case "$depth" in ''|*[!0-9]*) depth=$GU_MAX_DEPTH ;; esac
@@ -363,6 +513,7 @@ guard_unwrap() {
         : "${GU_SW[s]:=}"
         _gu_core "$s"
         _gu_shell_bodies "$s"
+        _gu_started "$s"
         s=$((s + 1))
     done
     [ "$GU_SHIFT" = 0 ] || GU_CWD_UNKNOWN=1
@@ -443,7 +594,7 @@ guard_unwrap() {
     else
         child=''
         for e in "${GU_V[@]+"${GU_V[@]}"}"; do child="$child${child:+$nl}$e"; done
-        children=("$child")
+        children=("$child" "$GU_ST" "$GU_RT")
     fi
 
     [ "$xkept" != 1 ] || children=()
@@ -463,7 +614,7 @@ guard_unwrap() {
             echo "guard-unwrap: cannot build the unwrapped call - failing closed" >&2
             return 2
         fi
-        if err=$(GUARD_UNWRAP_DEPTH=$((depth + 1)) GUARD_UNWRAP_CWD=$cwd_env GUARD_UNWRAP_XKEPT=$((ci > 1 ? 1 : 0)) GUARD_UNWRAP_NOSKIP=$noskip "${BASH:-bash}" "$hook" <<<"$child" 2>&1 >/dev/null); then
+        if err=$(GUARD_UNWRAP_DEPTH=$((depth + 1)) GUARD_UNWRAP_CWD=$cwd_env GUARD_UNWRAP_XKEPT=$((ci > 1 ? trigger : 0)) GUARD_UNWRAP_NOSKIP=$noskip "${BASH:-bash}" "$hook" <<<"$child" 2>&1 >/dev/null); then
             continue
         else
             rc=$?

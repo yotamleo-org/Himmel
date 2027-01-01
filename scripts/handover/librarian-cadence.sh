@@ -1,24 +1,57 @@
 #!/usr/bin/env bash
 # librarian-cadence.sh — the cron schedule around scripts/handover/librarian.sh.
-# A generated cron runner, a flow-run ledger row
-# per fire, cadence-alert.sh on a failed run and a clear on a completed one.
-#
-#   librarian-cadence.sh arm [--every-days N] [--apply] [--force] [--dry-run]
-#   librarian-cadence.sh status
-#   librarian-cadence.sh disarm [--dry-run]
-#
-# Cadence is every 15 minutes unless --every-days N says otherwise. The runner is a
-# DRY RUN (it logs the move list) unless armed with --apply: arming never makes
-# the librarian move anything by itself. Arming at all is an operator act; the
-# first live --apply needs the luna auto-committer and the Obsidian sync paused.
-#
-# Exit: 0 ok; 1 bad argument or usage; 2 cron unavailable (no crontab binary,
-# or Windows); 3 already armed (arm without --force); 4 crontab read, write or
-# runner-file failure.
-#
-# Seams (tests): LIBRARIAN_CRONTAB, LIBRARIAN_RUNNER_DIR, HIMMEL_OBSERVABILITY_CONFIG,
-# plus cadence-alert.sh's own.
+# Exit: 0 ok, 1 bad argument or usage, 2 cron unavailable or library load failed, 3 already armed without --force, 4 crontab or runner failure.
 set -uo pipefail
+
+for _a in "$@"; do
+    case "$_a" in
+        -h|--help)
+            cat <<'EOF'
+librarian-cadence.sh — manage the cron schedule around scripts/handover/librarian.sh.
+
+Arming is an operator act; before the first live --apply run, pause the Luna
+auto-committer and Obsidian sync. Without --apply, the generated runner only
+logs the move list (dry-run) and moves nothing. Each runner fire appends a
+flow-run ledger row and raises or clears cadence-alert.sh.
+
+Usage:
+  librarian-cadence.sh arm [--every-days N] [--apply] [--force] [--dry-run]
+  librarian-cadence.sh status
+  librarian-cadence.sh disarm [--dry-run]
+  librarian-cadence.sh -h | --help
+
+Subcommands and options:
+  arm               Generate the runner script, install the HIMMEL-Librarian
+                    crontab entry (default: every 15 minutes at :08/:23/:38/:53),
+                    and register the cadence with observability.
+    --every-days N  Run every N days at 04:23 (whole number 1 to 28).
+    --apply         Pass --apply to librarian.sh in the generated runner.
+    --force         Replace an existing HIMMEL-Librarian crontab entry.
+    --dry-run       Print what would be written and installed without changing anything.
+  status            Show whether HIMMEL-Librarian is armed and its last log time
+                    (ignores extra non-help arguments).
+  disarm            Remove the crontab entry, runner script, and cadence registration
+                    (ignores extra non-help arguments other than --dry-run).
+    --dry-run       Print what would be removed without changing anything.
+  -h, --help        Show this help and exit 0 (recognized in any argument position).
+
+Environment:
+  HANDOVER_DIR                 Recorded in the generated runner when set at arm time.
+  USER_SLUG                    Recorded in the generated runner when set at arm time.
+  LIBRARIAN_CRONTAB            Crontab binary override (default: crontab).
+  LIBRARIAN_RUNNER_DIR         Runner/log directory (default: $HOME/.claude/librarian-cadence).
+  HIMMEL_OBSERVABILITY_CONFIG  Observability registry config override.
+
+Exit codes:
+  0  Succeeded (including disarm when nothing is armed, or --help).
+  1  Unknown subcommand or invalid arm argument.
+  2  Cron unavailable (missing crontab or unsupported OS) or cadence-cron.sh failed to load.
+  3  Already armed (arm without --force).
+  4  Crontab read/write or runner creation/chmod failure.
+EOF
+            exit 0 ;;
+    esac
+done
 
 TASK_NAME="HIMMEL-Librarian"
 FLOW="librarian"
@@ -28,6 +61,8 @@ HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$HIMMEL_ROOT/scripts/lib/observability-registry.sh"
 # shellcheck source=../lib/cadence-format.sh
 . "$HIMMEL_ROOT/scripts/lib/cadence-format.sh"
+# shellcheck source=../cadence-cron.sh
+. "$HIMMEL_ROOT/scripts/cadence-cron.sh" || exit 2
 CRONTAB_BIN="${LIBRARIAN_CRONTAB:-crontab}"
 RUNNER_DIR="${LIBRARIAN_RUNNER_DIR:-${HOME:-}/.claude/librarian-cadence}"
 
@@ -113,8 +148,11 @@ cmd_arm() {
 }
 
 cmd_status() {
+    local entries entry
     cron_read || return 4
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     [ -f "$RUNNER_DIR/librarian.log" ] && echo "  last run   $(date -r "$RUNNER_DIR/librarian.log" '+%Y-%m-%d %H:%M' 2>/dev/null)"  # swallow-ok: a display-only timestamp, the line just omits it
     return 0

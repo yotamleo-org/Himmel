@@ -278,7 +278,8 @@ err_rr=$(cat "$TMP_ROOT/rr.err")
 assert_eq "row-ready hint: create exits 0" "0" "$rc_rr"
 assert_eq "row-ready hint: stdout is byte-for-byte unchanged" \
     "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_rr"
-contains "row-ready hint: stderr names row.sh ready 9" "$err_rr" "row.sh ready 9"
+contains "row-ready hint: stderr names scripts/handover/row.sh ready 9" "$err_rr" "bash scripts/handover/row.sh ready 9"
+not_contains "row-ready hint: stderr drops chief-kit/row.sh" "$err_rr" "chief-kit/row.sh"
 contains "row-ready hint: stderr names exit 9 fallback" "$err_rr" "at exit 9 send READY as a message"
 
 echo "TEST: update path (existing open PR)"

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# Tests for handover/merge-on-green.sh — the armed-chain auto-merge
-# chokepoint. The wrapper has NO env seams for `gh`/`check-ci` (gate integrity):
-# so each case runs a COPY of the script in a temp tree
-# ($tmp/scripts/handover/merge-on-green.sh) with a stub check-ci at the fixed
-# sibling path ($tmp/scripts/check-ci.sh) and a stub `gh` FIRST on PATH. Asserts
-# the fail-closed gate sequence + that a real merge only ever fires with
-# --squash + --match-head-commit <certified-sha>.
+# Tests for handover/merge-on-green.sh — the armed-chain auto-merge chokepoint.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 KP=ACME
@@ -804,7 +798,6 @@ run_mog() {
         fi
     fi
 
-    # origin (https://github.com/owner/repo.git, the stub's own nwo) is rewritten
     if [ "${MOG_ANCHOR_GIT:-0}" = "1" ]; then
         local g="git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"
         { $g init -q "$tmp" && $g -C "$tmp" add -A && $g -C "$tmp" commit -qm fixture \
@@ -3288,7 +3281,6 @@ mkdir -p "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9"
 printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n' "$GO_SHA" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/a.md"
 # shellcheck disable=SC2016  # literal backticks in the verdict line
 printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n' "$GO_OLD" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/b.md"
-# A verdict counts only with write-verdict.sh's mac under the GO key.
 mkdir -p "$HOME/.config/himmel"
 [ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 for tp_v in a b; do

@@ -215,7 +215,7 @@ FXR="$tmp/fxrepo"; CFG="$tmp/cfgroot"
 rm -rf "$FXR" "$CFG"
 mkdir -p "$FXR/scripts/handover" "$FXR/handovers" "$CFG/.locks/go"
 git -C "$FXR" init -q -b main
-cp -R "$HERE/../../lib" "$FXR/scripts/lib"; cp -R "$HERE" "$FXR/scripts/handover/chief-kit"
+cp -R "$HERE/../../lib" "$FXR/scripts/lib"; cp -R "$HERE" "$FXR/scripts/handover/chief-kit"; cp "$HERE/../series-ledger.py" "$FXR/scripts/handover/series-ledger.py"
 printf 'HANDOVER_DIR=%s\n' "$CFG" > "$FXR/.env"
 printf 'go\n' > "$CFG/.locks/go/4242.$PUBHEAD"
 out="$( cd "$REPO" && env -u HANDOVER_DIR -u HIMMEL_CONFIG_DIR bash "$FXR/scripts/handover/chief-kit/series-next.sh" status --ledger "$L5" 2>&1 )"

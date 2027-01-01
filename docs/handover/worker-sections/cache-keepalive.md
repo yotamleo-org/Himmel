@@ -31,10 +31,10 @@ an escape: the refusal is the rule, not a suggestion.
 
 Keep warm while the wait will likely end within a few hours (CI, a PR about to
 merge, a `GO` the chief has already queued). Wrap when you cannot name when
-the wait ends. Over 24 h on 2026-10-19, 16 of 17 cold wakes came from a worker that
+the wait ends. Over one 24-hour count, 16 of 17 cold wakes came from a worker that
 started nothing; the waits were CI (7), another PR (5), the operator (4) and `GO`
-(1). The CI and `GO` waits are option 1; the other-PR and operator waits are
-option 2.
+(1).
+The CI and `GO` waits are option 1; the other-PR and operator waits are option 2.
 
 A wait on your own chief (`GO`, a ruling) is not open-ended, because the chief's
 waiter reminds the chief every 30 minutes while it stands: hold and restart. An

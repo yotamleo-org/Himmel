@@ -1,29 +1,6 @@
 #!/usr/bin/env bash
 # handover/flush — session-end consolidation sweep across handover/* branches.
-#
-# Walks the resolved handover repo
-# and reconciles state for every local `handover/*` branch:
-#
-#   - Unpushed (HEAD ahead of origin/<branch>, or origin/<branch>
-#     missing): `git push -u origin <branch>`.
-#   - No open PR: invoke `scripts/handover/pr-open.sh` to open one.
-#   - Merged into the default branch (origin/main or origin/master): report
-#     (default) or delete the local branch via `git branch -D` when
-#     --cleanup is passed.
-#
-# Wired into `/context-hop` so cap-resume hand-off cannot leave un-pushed
-# state; explicit `/handover-flush` covers the manual case.
-#
-# Failure modes:
-#   - gh CLI auth missing → warn + dump the exact commands the operator
-#     must run to land each branch.
-#   - push failure → printed per-branch, sweep continues to the next branch.
-#   - pr-open failure → already best-effort inside pr-open.sh (exit 0).
-#
-# Exit codes:
-#   0  sweep ran (with or without per-branch errors); summary printed
-#   1  usage / input error
-#   2  required tool missing or env unusable
+# Exit: 0 sweep ran (with or without per-branch errors), 1 usage or input error, 2 required tool missing or env unusable.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

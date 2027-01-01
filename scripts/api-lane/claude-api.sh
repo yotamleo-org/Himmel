@@ -580,6 +580,7 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   if [ "$CHAIN_SUB" = 1 ]; then HIMMEL_API_FALLBACK=on; else HIMMEL_API_FALLBACK=off; fi
   [ -n "$CHAIN_ACCTS" ] || CHAIN_SUB_ONLY=1
   HIMMEL_API_ACCOUNT=auto
+  export HIMMEL_API_ACCOUNT
 fi
 
 if [ "$CHAIN_SUB_ONLY" = 1 ]; then

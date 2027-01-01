@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""cache-health-line.py - the one-line prompt-cache summary for /morning-report.
-
-Zero-token and local: reads the files scripts/eval/cache-health.py writes under
-~/.himmel/state/cache-health/ and prints exactly one line.
-
-  metrics.json   freshness gate (generated_at); missing, unreadable or older than
-                 26h prints "cache: unmonitored (metrics missing|invalid|stale)",
-                 never a vacuous pass.
-  history.jsonl  one {"ts","overall","roles":{role: hit_pct}} row per hourly run,
-                 each hit_pct = cache_read / (cache_read + cache_creation + input)
-                 over that run's trailing 24h window.
-
-7d read ratio   mean of the hit_pct values of the runs in the last 7 days (rows
-                carry no token counts, so it is an unweighted mean of the 24h
-                windows, not a token-weighted ratio). Per kind = per session role.
-Baseline        median of the per-day means (UTC days) over the 14 days before
-                today, needing at least 7 sampled days; otherwise "no baseline yet".
-                It is our own trailing history - the 76.5% / 40% figures quoted
-                online are NOT a baseline.
-Trend flag      a series is flagged when each of the last 3 calendar days (today
-                included) has a value below its own baseline.
-
-Usage: cache-health-line.py [--state-dir D] [--now EPOCH]
-"""
 import argparse, json, math, os, statistics, sys, time
 from collections import defaultdict
 
@@ -62,7 +38,6 @@ def num(v):
 
 
 def series_values(r):
-    """-> {series: hit_pct} for one history row; null values dropped."""
     out = {}
     if num(r.get("overall")) is not None:
         out["overall"] = r["overall"]
@@ -75,7 +50,6 @@ def series_values(r):
 
 
 def build(rows, now):
-    """-> (7d mean per series, per-day means per series)."""
     recent = defaultdict(list)
     days = defaultdict(lambda: defaultdict(list))
     for r in rows:

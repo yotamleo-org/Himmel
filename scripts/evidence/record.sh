@@ -641,7 +641,8 @@ elif [ "$no_sandbox" -eq 0 ]; then
         --die-with-parent --new-session --clearenv
         --setenv PATH "$guest_path" --setenv LANG C.UTF-8 --setenv TERM xterm-256color
         --setenv COLUMNS "$cols" --setenv LINES "$rows" --setenv HOME /home/evidence --setenv USER evidence --setenv LOGNAME evidence # leak-allow: home-path | env-literal-ok: fixed guest home
-        --setenv TMPDIR /tmp --setenv HIMMEL_POLICY_FOLLOWS_HOME 1
+        --setenv TMPDIR /tmp
+        --setenv HIMMEL_POLICY_FOLLOWS_HOME 1
         --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
     )
     inner="stty cols $cols rows $rows; exec bash /run/evidence/driver.sh"

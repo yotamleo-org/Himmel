@@ -1,35 +1,6 @@
 #!/usr/bin/env bash
 # over-install-guest.sh -- GUEST side of the VM e2e over-install stage.
-#
-# Runs ON the VM (scripts/vm/over-install-e2e.sh stages the two trees and calls this).
-# It proves a candidate himmel install converges over an existing release install:
-#   1. base: extract the BASE tree (the previous release tag), `himmelctl install
-#      --scope project` from a throwaway project with that tree's own installer,
-#      then configure one project, one secret (JIRA_API_TOKEN) and one commit rule
-#      (TICKET_ID_PATTERN) through the base tree's own config writer
-#   2. over-install: overlay the CANDIDATE tree on the base tree (files the candidate
-#      dropped are removed, as an update does) and run `himmelctl install` again
-#   3. assert: status has no red row; the secret is still set and its file is 0600;
-#      the commit rule and project scope are kept; every settings hook command
-#      appears once and matches the hook set a fresh candidate install writes; a
-#      second install with nothing changed is a no-op
-#
-# A bug the stage finds in the base release or in the candidate is REPORTED, never
-# fixed here: a migration step belongs to the migration work, not to this test.
-#
-# Inputs (env): OVERINSTALL_BASE_TGZ and OVERINSTALL_CAND_TGZ (git-archive tarballs).
-#   OVERINSTALL_RED=dup-hook   RED control: duplicate one settings hook entry after the
-#                              over-install, so the stage must FAIL on "hooks appear once".
-#
-# Usage: bash scripts/vm/over-install-guest.sh [work-dir]
 # Exit: 0 every assertion passed; 1 an assertion failed; 2 bad/missing inputs.
-# The final line is `RESULT: N failure(s)`.
-#
-# Sourced (BASH_SOURCE != $0) it defines only the pure helpers, for the hermetic test.
-
-# --- pure helpers (unit-tested) ----------------------------------------------
-
-# settings_hook_commands <settings.json> -- every hook command, one per line.
 settings_hook_commands() {
   jq -r '[.hooks // {} | .[]? | .[]? | .hooks[]? | .command // empty] | .[]' "$1"
 }
@@ -64,6 +35,45 @@ sorted_keys_sha256() {
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 set -uo pipefail
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+over-install-guest.sh — guest-side VM e2e over-install verification stage.
+
+WARNING: Meant only for a throwaway Linux VM guest (nothing checks that).
+Deletes <work-dir>, ~/.himmel, ~/.claude/himmel, ~/.local/bin/himmelctl, and
+~/.local/bin/himmelctl.js before extracting and installing.
+
+Usage:
+  bash scripts/vm/over-install-guest.sh [work-dir]
+
+Arguments:
+  work-dir  Working directory to reset and use (default: $HOME/over-install).
+  -h, --help  Show this help and exit 0.
+
+Environment:
+  OVERINSTALL_BASE_TGZ      Required: path to base release git-archive tarball.
+  OVERINSTALL_CAND_TGZ      Required: path to candidate tree git-archive tarball.
+  OVERINSTALL_RED=dup-hook  Optional RED control: duplicates one hook entry after
+                            over-install so the uniqueness assertion must fail.
+  OVERINSTALL_DUMP_SETTINGS=1  Optional: dump generated project settings.json.
+
+Behaviour:
+  Installs the base tree with `--scope project`, configures a test secret and
+  TICKET_ID_PATTERN, overlays the candidate tree (removing dropped files),
+  re-installs, and asserts clean status, kept secret/mode 0600/rule/scope,
+  non-duplicated hooks matching a fresh install, and idempotent re-install.
+  Sourced (`BASH_SOURCE != $0`), defines only the pure helper functions.
+  Final output line on exit 0/1 (and missing tarballs): `RESULT: N failure(s)`.
+
+Exit codes:
+  0  every assertion passed
+  1  an assertion failed
+  2  bad or missing inputs (tarballs, OVERINSTALL_RED, jq, or tar extract)
+EOF
+    exit 0 ;;
+esac
 
 fails=0
 pass() { echo "PASS $1"; }

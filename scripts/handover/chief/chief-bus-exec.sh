@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
 # chief-bus-exec.sh <session> [--predecessor <old session>] -- <command...>
-#
-# The bus step of the chief launch line an operator PASTES (chief.sh new or
-# next without --arm). That path has no launcher, so nothing registered or bound
-# the chief and its `bus send` failed with "identity unbound". This script is
-# the launcher's half for it: register <session> as a chief, bind THIS pid,
-# then exec the command. exec keeps the pid and its start time, so the claude
-# the command runs is the bound process, exactly what headed-arm.sh binds on
-# the --arm path.
-#
-# Whatever HIMMEL_BUS_* the pasting shell carries (a chief's own name is live
-# in its shell) never reaches the command; HIMMEL_BUS_NAME is set only once the
-# bind succeeded. Fail-open like do_arm: a failed register or bind warns and the
-# chief still starts, unbound. Each bus call is bounded by BUS_EXEC_SECS
-# (default 15): the bus takes its chain lock with no wait limit, and a stuck
-# lock must never hold the launch.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
