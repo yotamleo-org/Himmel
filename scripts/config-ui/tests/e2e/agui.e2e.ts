@@ -418,6 +418,12 @@ test("orphans section, and a lane filter that narrows the page and is kept", asy
   await expect(page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^t3/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "clear filters" }).click();
   await expect(page.locator(".fleet .fleet-row:not(.finished)")).toHaveCount(2);
+
+  await expect(page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^cloud/ })).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem("fleet-filters", JSON.stringify({ lanes: ["cloud"], states: [], text: "", finished: false })));
+  await page.reload();
+  await expect(page.locator(".fleet .fleet-row:not(.finished)")).toHaveCount(2);
+  await expect(page.locator(".top .meta")).not.toContainText("(filters on)");
 });
 
 test("12. two-chief group headers, deep-linked page, and a row drill-in", async ({ page }) => {

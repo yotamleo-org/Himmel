@@ -16,7 +16,9 @@ load_dotenv --root "$anchor" HANDOVER_DIR
 root=$(cd "$anchor" && handover_root 2>/dev/null) || root=""
 
 scan=""
-[ -n "$root" ] && scan=$(find "$root" -maxdepth 4 -type f \( -name '*.md' -o -name '*.fleet.json' \)) # gnu-ok: BSD find also supports -maxdepth
+if [ -n "$root" ] && ! scan=$(find "$root" -maxdepth 4 -type f \( -name '*.md' -o -name '*.fleet.json' \) 2>/dev/null); then # gnu-ok: BSD find also supports -maxdepth
+    echo "fleet.sh: a part of the handover folder could not be read" >&2
+fi
 pick() { printf '%s\n' "$scan" | awk -v mode="$1" -v want="$2" 'function ends(s, t) { return length(s) >= length(t) && substr(s, length(s) - length(t) + 1) == t } { n = split($0, p, "/"); b = p[n] } mode == "eq" && b == want { print; exit } mode == "suffix" && ends(b, want) { print } mode == "chief" && (ends(b, "-console.md") || ends(b, "-chief.md")) { print }'; }
 
 out=$(claude_sessions)

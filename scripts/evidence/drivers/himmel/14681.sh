@@ -119,9 +119,9 @@ const { startServer } = await load("scripts/config-ui/server.ts");
 const { fleetFixture, FLEET } = await load("scripts/config-ui/tests/agui-fleet-fixture.ts");
 const fx = fleetFixture(process.argv[2]);
 const bucket = join(fx.env.HANDOVER_DIR, "yotam", "himmel");
-const brief = join(bucket, "old-brief.md"), calls = join(fx.dir, "gh-calls"), gh = join(fx.dir, "gh");
-writeFileSync(brief, `cloud-pilot: ACME-905 (console ${FLEET.console.name})\n`);
-writeFileSync(join(bucket, "cloud-route.jsonl"), JSON.stringify({ ticket: "ACME-905", class: "CLOUD-OK", reason: "x", brief, time: new Date().toISOString() }) + "\n");
+const ticket = "ACME-901", brief = join(bucket, `cloud-brief-${ticket}.md`), calls = join(fx.dir, "gh-calls"), gh = join(fx.dir, "gh");
+writeFileSync(brief, `cloud-pilot: ${ticket} (console ${FLEET.console.name})\n`);
+writeFileSync(join(bucket, "cloud-route.jsonl"), JSON.stringify({ ticket, class: "CLOUD-OK", reason: "x", brief, time: new Date().toISOString() }) + "\n");
 writeFileSync(gh, `#!/bin/sh\necho called >> '${calls}'\necho '{"data":{"t0":{"nodes":[]}}}'\n`);
 chmodSync(gh, 0o755);
 const token = "e".repeat(64);
@@ -130,7 +130,7 @@ const s = startServer({
   env: { PATH: process.env.PATH, HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", ...fx.env, CONFIG_UI_GH: gh },
 });
 const body = await (await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": token } })).json();
-for (const r of body.sessions) console.log(`${r.role} ${r.name}`);
+for (const r of body.sessions) console.log(`${r.role} ${r.name} under ${r.parent ?? "nobody"}`);
 console.log(`github asked: ${existsSync(calls) ? "yes" : "no"}`);
 s.stop();
 process.exit(0);
@@ -140,6 +140,7 @@ sed 's/^/fleet page: /' "$D/page"
 ! grep -q '^cloud ' "$D/page" || fail "the fleet page still shows a cloud session"
 [ "$(tail -1 "$D/page")" = "github asked: no" ] || fail "the fleet page still asks GitHub about cloud sessions"
 [ "$(grep -c '^worker ACME-90' "$D/page")" = 2 ] || fail "the fleet page no longer lists the local workers"
+grep -qE '^worker ACME-901-.* under HIMMEL-nextleg-.*-chief$' "$D/page" || fail "a worker on an old cloud ticket no longer hangs under its chief"
 grep -qx 'const LANES = \["native", "t3"\];' scripts/config-ui/agui-web/src/FleetMenu.tsx || fail "the fleet page still offers a cloud filter"
 echo "fleet page: local sessions only"
 echo "EVIDENCE-CLAIM holds"
