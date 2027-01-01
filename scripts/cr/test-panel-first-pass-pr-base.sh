@@ -134,6 +134,7 @@ eq "$(git -C "$P" rev-parse origin/main)" "$TIP" "fixture: origin/main is one co
 eq "$(git -C "$P" merge-base origin/main refs/himmel/outside/7)" "$MB" "fixture: the PR's merge base is the older commit"
 
 HOMEDIR="$tmp/home"; mkdir -p "$HOMEDIR/.himmel"
+export HOME="$HOMEDIR" HIMMEL_POLICY_FOLLOWS_HOME=1
 printf '[{"login":"Goomal","id":"U_goomal"}]\n' > "$HOMEDIR/.himmel/outside-contributors.json"
 GCD="$P/.git"
 ROUNDS="$GCD/cr-review-rounds"

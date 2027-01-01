@@ -20,7 +20,7 @@ are tracked in their own open ticket.
 ## How it was measured
 
 `scripts/hermes/parity-measure.py` feeds one normalised corpus of tool calls
-(43 rows, 16 guard families plus benign controls, each a Claude Code tool name plus its input) through
+(43 rows, 15 guard families, benign controls and one row that no guard covers, each a Claude Code tool name plus its input) through
 
 1. every PreToolUse chain member `.claude/settings.json` wires for the tool's
    matcher, each run as `bash <hook>` with the payload on stdin (first deny
