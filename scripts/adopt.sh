@@ -738,6 +738,7 @@ OTHERS_EDITS=()
 STEP_FILE=""
 STEP_KEEPS=""
 STEP_HASHED=0
+STEP_EXPECTS=""
 modes_count() { [[ "$(git -C "$TARGET" config --type=bool core.fileMode)" != false ]]; }
 file_mode() { if [[ -x "$TARGET/$1" ]] && modes_count; then echo 100755; else echo 100644; fi; }
 file_hash() {
@@ -849,16 +850,21 @@ wires_settings() {
   if [[ $DRY_RUN -eq 1 ]]; then "$@"; return; fi
   new="$(on_settings_copy "$@" 2>/dev/null)" || new=""
   find_others_edits .claude/settings.json
+  STEP_HASHED=1; STEP_EXPECTS="$new"
   "$@"
-  STEP_HASHED=1
+  STEP_EXPECTS=""
   [[ -z "$new" ]] || will_hold .claude/settings.json <<< "$new"
+}
+holds_expected() {
+  local hash
+  [[ -n "$STEP_EXPECTS" ]] && hash="$(git -C "$TARGET" hash-object --path "$STEP_FILE" --stdin <<< "$STEP_EXPECTS")" && [[ "$(file_hash "$STEP_FILE")" == "$hash "* ]]
 }
 end_write() {
   [[ -n "$STEP_FILE" ]] || return 0
-  [[ $STEP_HASHED -eq 1 ]] || remember_written "$STEP_FILE"
+  if [[ $STEP_HASHED -ne 1 ]] || holds_expected; then remember_written "$STEP_FILE"; fi
   if [[ -n "$STEP_KEEPS" ]] && ! only_plugins_added "$STEP_KEEPS"; then note_others_edit "$STEP_FILE"; fi
   find_others_edits "$STEP_FILE"
-  STEP_FILE=""; STEP_KEEPS=""; STEP_HASHED=0
+  STEP_FILE=""; STEP_KEEPS=""; STEP_HASHED=0; STEP_EXPECTS=""
 }
 writes() {
   local rc
@@ -1042,7 +1048,8 @@ commit_in_own_index() {
 }
 
 say_overtaken() {
-  echo "  changed while the install was being committed, and another commit followed at once, so the install commit holds the installer's version of: $*"
+  local why="$1"; shift
+  echo "  changed while the install was being committed, and $why, so the install commit holds the installer's version of: $*"
   echo "  Your own version is still in the folder; commit it yourself."
 }
 
@@ -1056,7 +1063,7 @@ run_hook() (
 )
 
 commit_ours() {
-  local new tree base_tree f message="$GIT_INDEX_FILE.msg"
+  local new tree base_tree f why moved now message="$GIT_INDEX_FILE.msg"
   local -a late sign=() kept
   base_tree="$(git -C "$TARGET" rev-parse -q --verify "${base:-none}^{tree}")" || base_tree="$(git -C "$TARGET" hash-object -t tree /dev/null)" || return 1
   [[ "$(git -C "$TARGET" config --type=bool commit.gpgsign)" != true ]] || sign=(-S)
@@ -1077,8 +1084,11 @@ commit_ours() {
       new="$(git -C "$TARGET" stripspace < "$message" | git -C "$TARGET" commit-tree ${base:+-p "$base"} ${sign[@]+"${sign[@]}"} -F - "$tree")" || return 1
     fi
     if [[ "$new" != "$made" ]] && ! git -C "$TARGET" update-ref -m "commit: $msg" HEAD "$new" "$made"; then
-      if [[ "$made" != "$base" ]]; then say_overtaken "${late[@]}"; break; fi
-      echo "  the branch moved while the install was being committed, so nothing is committed" >&2
+      why="another commit followed at once"; moved="the branch moved while the install was being committed"
+      now="$(git -C "$TARGET" rev-parse -q --verify HEAD)" || now=""
+      if [[ "$now" == "$made" ]]; then why="Git refused to update that commit"; moved="Git refused to add the install commit to the branch (its reason stands above)"; fi
+      if [[ "$made" != "$base" ]]; then say_overtaken "$why" "${late[@]}"; break; fi
+      echo "  $moved, so nothing is committed" >&2
       return 1
     fi
     made="$new"

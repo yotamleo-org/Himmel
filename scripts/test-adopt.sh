@@ -506,6 +506,43 @@ before=$(git -C "$te" rev-parse HEAD)
 out_te=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$te" --commit-install 2>&1) || fail "the install failed (empty message): $out_te"
 [ "$(git -C "$te" rev-parse HEAD)" = "$before" ] || fail "the install made a commit with an empty message"
 grepq "$out_te" "left the commit message empty" || fail "the output does not say why the install is not committed (empty message): $out_te"
+for when in first second; do
+  tq="$work/trial-refused-$when"; new_trial "$tq" "refused-$when"; mkdir -p "$tq/.git/hooks"
+  [ "$when" = second ] || : > "$work/refuse-first"
+  cat > "$tq/.git/hooks/reference-transaction" <<HOOK
+#!/bin/sh
+case "\$1" in
+  prepared) [ ! -e "$work/refuse-$when" ] || exit 1 ;;
+  committed) [ -e "$work/refuse-$when" ] || { : > "$work/refuse-$when"; echo my-late-notes.txt >> "$tq/.worktreeinclude"; } ;;
+esac
+HOOK
+  chmod +x "$tq/.git/hooks/reference-transaction"
+  out_tq=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tq" --commit-install 2>&1) || fail "the install failed (refused $when): $out_tq"
+  grepq "$out_tq" "Git refused to" || fail "the output does not say that Git refused the commit ($when): $out_tq"
+  if grepq "$out_tq" "branch moved\|another commit followed"; then fail "the output blames another commit for a refusal ($when): $out_tq"; fi
+done
+[ "$(git -C "$work/trial-refused-first" log --oneline | wc -l)" -eq 1 ] || fail "a refused install commit is on the branch"
+grepq "$(git -C "$work/trial-refused-second" log --oneline)" "add himmel" || fail "fixture: the first update was refused too"
+grep -qx my-late-notes.txt "$work/trial-refused-second/.worktreeinclude" || fail "the user's edit is gone after a refused update"
+echo "ok: when Git itself refuses the install commit, the installer says so and blames nobody else"
+tf="$work/trial-wire-fails"; new_trial "$tf" wire-fails; mkdir -p "$tf/.claude"
+echo '{"env":{"OLD":"1"}}' > "$tf/.claude/settings.json"; git -C "$tf" add .claude; git -C "$tf" commit -q -m "chore: settings"
+cat > "$work/late-wire-fails/cat" <<STUB
+#!/usr/bin/env bash
+if [ "\$*" = "$tf/.claude/settings.json" ] && [ ! -e "$work/edited-wire-fails" ]; then
+  : > "$work/edited-wire-fails"
+  echo '{"env":{"OLD":"1","MINE":"1"}}' > "$tf/.claude/settings.json"
+  echo broken; exit 0
+fi
+exec "$(command -v cat)" "\$@"
+STUB
+chmod +x "$work/late-wire-fails/cat"
+if out_tf=$(PATH="$work/late-wire-fails:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tf" --commit-install 2>&1); then fail "fixture: the failing hook wiring did not stop the install: $out_tf"; fi
+[ -e "$work/edited-wire-fails" ] || fail "fixture: the edit before the failing hook wiring did not happen: $out_tf"
+out_tf=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tf" --commit-install 2>&1) || fail "the repeat failed (wire-fails): $out_tf"
+if grepq "$(git -C "$tf" show HEAD:.claude/settings.json)" MINE; then fail "the repeat committed an edit made before the hook wiring failed: $out_tf"; fi
+grepq "$out_tf" "sweep them in): .*.claude/settings.json" || fail "the repeat does not name the settings (wire-fails): $out_tf"
+echo "ok: settings saved right before the hook wiring fails are named by the repeat and stay out of the install commit"
 te2="$work/trial-no-marker"; new_trial "$te2" no-marker
 mkdir -p "$te2/.git/hooks"; printf '#!/bin/sh\nmkdir -p "%s"\nexit 1\n' "$te2/.git/himmel-install-pending" > "$te2/.git/hooks/prepare-commit-msg"; chmod +x "$te2/.git/hooks/prepare-commit-msg"
 HOME="$base_home" bash "$adopt" --profile core --scope project --target "$te2" --commit-install >/dev/null 2>&1 || true
