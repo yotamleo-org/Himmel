@@ -250,9 +250,8 @@ case "$*" in
         [ "$(tail -n 1 "$machine/deps" 2>/dev/null)" != "end 0" ] || ended=well
         if [ -e "$machine/left-pid" ]; then
             read -r pid <"$machine/left-pid"
-            if ! [[ "$pid" =~ ^[0-9]+$ ]] || [ -z "$(tr -d "\0" </proc/self/cmdline)" ]; then left=unknown
-            elif [ -d "/proc/$pid" ] && ! grep -q "^State:[[:space:]]*Z" "/proc/$pid/status"; then left=alive
-            else left=gone; fi
+            if ! [[ "$pid" =~ ^[0-9]+$ ]] || ! '"$(command -v ps)"' -o stat= -p "$$" >/dev/null; then left=unknown
+            else case "$('"$(command -v ps)"' -o stat= -p "$pid")" in "" | Z*) left=gone ;; *) left=alive ;; esac; fi
         fi
         echo "lock $lock, ended $ended, left $left" >>"$machine/look"
         : >"$machine/npm-go"
@@ -2376,7 +2375,7 @@ case_plugin_packages() {
     plugin_ready
     plugin_npm "$MB" 'sleep 300 <&- >&- 2>&- &
 echo "$!" >"$machine/left-pid"
-until [ "$(cat "/proc/$!/comm")" = sleep ]; do sleep 0.1; done'
+until '"$(command -v ps)"' -o comm= -p "$!" | grep -q "sleep$"; do sleep 0.1; done'
     write "$PLUGIN/tests/test-daily-packages.sh" "test -f $PLUGIN/tools/node_modules/js-yaml/package.json"
     write "$tiers" "$(cat "$WT/$tiers")"$'\n'"$PLUGIN/tests/test-daily-packages.sh"$'\tdaily\tmade up'
     plugin_jobs test-packages.sh
