@@ -74,7 +74,8 @@ Options:
   --reason <why>             Reason text for --compose.
   --remove <id>              Take out this one entry, which no himmel profile
                              owns. A built-in id is refused, and so is an entry
-                             with a profile's name or settings file. It is kept while open threads use it. Cannot combine
+                             with a profile's name or settings file. An entry
+                             with open threads is kept as it is. Cannot combine
                              with --only, --compose or --maintainer-hooks.
   --unowned                  Print the ids of the Claude, Antigravity and Codex
                              entries no himmel profile owns, one per line, and
@@ -947,8 +948,8 @@ if [ -n "$ONLY" ]; then
         printf '%s' "$NEW" | jq -e --arg id "$oid" '(.providerInstances // {}) | has($id)' >/dev/null 2>&1 \
             || echo "provider-instances: --only $oid: no such instance to add or edit" >&2
     done
-    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" --argjson drop "$DROP" '
-      reduce $only[] as $id (.; if (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id]
+    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" --argjson drop "$DROP" --arg remove "$REMOVE" '
+      reduce $only[] as $id (.; if $id != $remove and (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id]
         elif ($drop | index($id)) then del(.providerInstances[$id]) else . end)' "$FILE")" \
         || die 2 "--only merge failed"
     case " $ONLY " in
