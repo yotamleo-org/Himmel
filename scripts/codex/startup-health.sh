@@ -236,6 +236,12 @@ config_state() {
 
 want_market="$(plugin_set_field marketplace)"
 want_plugins="$(plugin_set_field default)"
+project_only=0
+if [ -n "$want_market" ] && [ ! -d "$CODEX_HOME/plugins/cache/$want_market" ] && [ -f "$SCRIPT_DIR/../lib/user-scope-install.sh" ]; then
+  scope_rc=0
+  bash "$SCRIPT_DIR/../lib/user-scope-install.sh" || scope_rc=$?
+  [ "$scope_rc" -ne 1 ] || project_only=1
+fi
 if [ -z "$want_market" ] || [ -z "$want_plugins" ]; then
   emit plugin-presence-unchecked \
     "codex CLI ($CODEX_HOME): cannot read the expected himmel plugin set from $PLUGIN_SET_FILE (missing, unreadable, or empty) — plugin registration NOT verified, so himmel's guardrails may not be loaded. $scope_note"
@@ -246,6 +252,9 @@ else
   market_missing=""; plugins_missing=""
   cfg_has() { grep -qxF "$1" <<< "$cfg_state"; }
   cfg_has "market $want_market" || market_missing=1
+  if [ "$project_only" = 1 ] && [ -n "$market_missing" ] && ! grep -q "^enabled .*@$want_market\$" <<< "$cfg_state"; then
+    want_plugins=""; market_missing=""
+  fi
   for p in $want_plugins; do
     cfg_has "enabled $p@$want_market" || plugins_missing="$plugins_missing $p@$want_market"
   done

@@ -8,6 +8,7 @@
 # WARN line; a marker under an OLD (non-current) thread_id does NOT fire (session
 # scoping); oversized _where-are-we -> 1; missing CODEX_HOME -> 2; bad arg -> 2.
 set -uo pipefail
+export HIMMEL_USER_SCOPE_INSTALL=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -367,6 +368,17 @@ want_line 'must not be empty' "$out" "empty --thread-id= names the rejection"
 rc=0; out="$(CODEX_HOME="$H" bash "$DETECT" --thread-id "" 2>&1)" || rc=$?
 check_rc 2 "$rc" "empty --thread-id '' on a valid home -> exit 2 (never the newest session)"
 want_line 'must not be empty' "$out" "empty --thread-id '' names the rejection"
+
+H="$(make_home projonly "$NEW_TID" "$SMALL_WAW")"
+mkdir -p "$TMP/projhome"
+printf '[marketplaces.other]\nsource = "x"\n' > "$H/config.toml"
+health() { rc=0; out="$(unset HIMMEL_USER_SCOPE_INSTALL HIMMELCTL_CACHE_DIR CLAUDE_CONFIG_DIR; HOME="$TMP/projhome" CODEX_HOME="$H" bash "$DETECT" 2>&1)" || rc=$?; }
+health
+check_rc 0 "$rc" "project install, Codex never set up for every project -> exit 0"
+mkdir -p "$H/plugins/cache/$MARKET"
+health
+check_rc 1 "$rc" "project install, but the plugins were set up once and are lost -> exit 1"
+want_line '^WARN plugin-unregistered:' "$out" "the lost set-up is named"
 
 echo ""
 if [ "$fails" -eq 0 ]; then echo "PASS"; else echo "FAIL ($fails)"; exit 1; fi
