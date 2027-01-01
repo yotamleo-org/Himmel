@@ -33,13 +33,13 @@ anchor=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd) || exit 2
 # shellcheck source=scripts/lib/git-clean.sh
 . "$anchor/scripts/lib/git-clean.sh" || exit 2
 git_env_scrub
-root=$(git rev-parse --show-toplevel) && cd "$root" || exit 2
+root=$(git rev-parse --show-toplevel) && cd "$root" && read -r packed _ joined _ <<< "$(git log -1 --format='%H %P')" && [ -n "$packed" ] || exit 2
 skip=()
 for end in md json jsonl ts tsx js mjs cjs py go yml yaml toml tsv csv txt svg png jpg gif webp ico css html sql lock log sum mod webm mp4 pdf ttf woff2 tla patch diff gz map out; do skip+=(":(exclude)*.$end"); done
 if ! { mkdir -p "$folder/send/away/scripts/cr" "$folder/send/away/scripts/lib" "$HOME/.himmel/state" && printf '%s\n' "$root" > "$folder/root" &&
     cp "$anchor/scripts/cr/shellcheck-away-there.sh" "$anchor/scripts/cr/pinned-shellcheck.sh" "$folder/send/away/scripts/cr/" && cp "$anchor/scripts/lib/prim.sh" "$folder/send/away/scripts/lib/" &&
-    git show HEAD:.github/ci-image/requirements-shellcheck.txt > "$folder/send/away/requirements-shellcheck.txt" &&
-    git archive --format=tar.gz -o "$folder/send/tree.tgz" HEAD -- . "${skip[@]}" && tar -cf "$folder/send.tar" -C "$folder/send" away tree.tgz; }; then
+    git show "$packed:.github/ci-image/requirements-shellcheck.txt" > "$folder/send/away/requirements-shellcheck.txt" &&
+    git archive --format=tar.gz -o "$folder/send/tree.tgz" "$packed" -- . "${skip[@]}" && tar -cf "$folder/send.tar" -C "$folder/send" away tree.tgz; }; then
     echo "the shell files cannot be packed" >&2
     exit 1
 fi
@@ -60,7 +60,13 @@ named_machine() {
     [[ "$host" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || { echo "the machine name in $registry is not a plain ssh name" >&2; return 1; }
     copy_to ssh "$host" 2
 }
-if [ -n "$worktree" ] && rented=$(bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" lint-machine --billed --worktree "$worktree") && copy_to instabox "$rented" 8; then :
+same_commit() {
+    local now
+    now=$(git -C "$worktree" rev-parse HEAD) && case "$now" in "$packed" | "$joined") return ;; esac
+    echo "the worktree moved on, its files do not go to a rented machine" >&2
+    return 1
+}
+if [ -n "$worktree" ] && rented=$(bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" lint-machine --billed --worktree "$worktree") && same_commit && copy_to instabox "$rented" 8; then :
 else named_machine || exit "$?"; fi
 cat > "$folder/shellcheck" <<SHIM
 #!/usr/bin/env bash
@@ -70,7 +76,7 @@ $(declare -f there)
 for try in 1 2; do
     said=\$(for one; do printf '%s\\0' "\${one#"\$root"/}"; done | there "bash '\$copy/$far' run '\$copy' \$places")
     rc=\$?
-    if [ "\$rc" -le 1 ] && jq -ce --arg root "\$root/" --argjson rc "\$rc" 'if (length > 0) == (\$rc == 1) then map(.file = \$root + .file) else error("the result and the exit do not agree") end' <<< "\$said"; then
+    if [ "\$rc" -le 1 ] && jq -ce --arg root "\$root/" --argjson rc "\$rc" 'if type == "array" and (length > 0) == (\$rc == 1) then map(.file = \$root + .file) else error("the result and the exit do not agree") end' <<< "\$said"; then
         exit "\$rc"
     fi
     sleep "\$try"

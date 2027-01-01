@@ -33,6 +33,7 @@ printf '%s\n' "\$PWD" "\$@" > "$t/called"
 if grep -q broken lib/a.sh; then echo '[{"file":"lib/a.sh","line":1,"code":1,"message":"from there"}]'; exit 1; fi
 if grep -q dies lib/a.sh; then exit 137; fi
 if grep -q mute lib/a.sh; then exit 0; fi
+if grep -q object lib/a.sh; then echo '{}'; exit 0; fi
 if grep -q false lib/a.sh; then echo '[{"file":"lib/a.sh"}]'; exit 0; fi
 echo '[]'
 FAKE
@@ -89,6 +90,9 @@ bash "$away" close "$t/c"
 echo false > lib/a.sh && commit
 bash "$away" open "$t/f" > /dev/null; "$t/f/shellcheck" -- "$t/work/lib/a.sh" > /dev/null 2>&1; [ "$?" = 2 ]; say "a good end with findings is no pass"
 bash "$away" close "$t/f"
+echo object > lib/a.sh && commit
+bash "$away" open "$t/o" > /dev/null; "$t/o/shellcheck" -- "$t/work/lib/a.sh" > /dev/null 2>&1; [ "$?" = 2 ]; say "a good end without a list is no pass"
+bash "$away" close "$t/o"
 echo mute > lib/a.sh && commit
 bash "$away" open "$t/e" > /dev/null; "$t/e/shellcheck" -- "$t/work/lib/a.sh" > /dev/null 2>&1; [ "$?" = 2 ]; say "an end without a result is no pass"
 bash "$away" close "$t/e"
@@ -99,7 +103,10 @@ bash "$away" open "$t/g" "$t/work" 2> "$t/why" > "$t/host"; [ "$(cat "$t/host"):
 bash "$away" close "$t/g"
 echo gone > "$RENTED"; [ "$(bash "$away" open "$t/h" "$t/work" 2> /dev/null)" = mac ]; say "a rented machine without an answer: the other one takes it"
 bash "$away" close "$t/h"
-echo box > "$RENTED"; [ "$(bash "$away" open "$t/i" "$t/work")" = box ] && [ "$(boxed):$(copies):$(cat "$t/i/places")" = 1:0:8 ]; say "a change that may go there runs on the shared rented machine, eight at once"
+echo box > "$RENTED"; git clone -q "$t/work" "$t/moved" && git -C "$t/moved" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m later
+[ "$(bash "$away" open "$t/m" "$t/moved" 2> /dev/null)" = mac ]; say "a worktree that moved on after the files were packed sends nothing to the rented machine"
+bash "$away" close "$t/m"
+[ "$(bash "$away" open "$t/i" "$t/work")" = box ] && [ "$(boxed):$(copies):$(cat "$t/i/places")" = 1:0:8 ]; say "a change that may go there runs on the shared rented machine, eight at once"
 out=$("$t/i/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ] && [ "$(cat "$t/renewed")" = 'delete-after box 12m --yes' ]; say "its findings come back, and each use moves the end of the machine"
 bash "$away" close "$t/i"; [ "$(boxed)" = 0 ]; say "its copy is removed"
 
