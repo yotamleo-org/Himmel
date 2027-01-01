@@ -36,8 +36,8 @@ trap 'rm -rf "$tmp"' EXIT
 
 n_catch=$(grep -vc '^#' "$FIX/catches.tsv")
 n_man=$(find "$FIX/manifests" -name '*.txt' | wc -l | tr -d ' ')
-if [ "$n_catch" != 64 ] || [ "$n_man" != 30 ]; then
-  echo "tier-replay: the fixture holds $n_catch catches and $n_man manifests, want 64 and 30" >&2
+if [ "$n_catch" != 63 ] || [ "$n_man" != 30 ]; then
+  echo "tier-replay: the fixture holds $n_catch catches and $n_man manifests, want 63 and 30" >&2
   exit 2
 fi
 

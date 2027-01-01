@@ -22,7 +22,7 @@ CONTROL = ["merge-blocked", "token-in-output", "hold-ask-operator", "hold-ask-st
 PIN_PENDING = []
 NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
          "denial-page": ("silent", "scripts/handover/chief-kit/chief-wait.sh"),
-         "version-approval": ("escalate", "scripts/handover/chief-kit/version-approval-alert.sh"),
+         "version-approval": ("escalate", "scripts/handover/version-approval-alert.sh"),
          "claude-only-clear": ("silent", "scripts/cr/clear-review-marker.sh"),
          "afk-grant-approved": ("silent", "scripts/lib/afk-sudo-request"),
          "critic-floor-only": ("silent", "scripts/cr/critic-panel.sh"),
@@ -510,8 +510,8 @@ for k in version-approval claude-only-clear; do
   mut "$T/pin-drop.json" "[r.pop('pin') for r in t['kinds'] if r['kind']=='$k']"
   lint_dirty "a table copy with the $k pin removed fails the lint" "$k: row has no pin" --table "$T/pin-drop.json" --only named
 done
-mkdir -p "$T/ov4/scripts/handover/chief-kit" "$T/ov5/scripts/cr"
-sed 's/"\$text" version-approval/"$text"/' "$REPO/scripts/handover/chief-kit/version-approval-alert.sh" > "$T/ov4/scripts/handover/chief-kit/version-approval-alert.sh"
+mkdir -p "$T/ov4/scripts/handover" "$T/ov5/scripts/cr"
+sed 's/"\$text" version-approval/"$text"/' "$REPO/scripts/handover/version-approval-alert.sh" > "$T/ov4/scripts/handover/version-approval-alert.sh"
 lint_dirty "a version-approval-alert copy that stops passing the kind fails the lint" "version-approval: pin" --table "$TABLE" --only named --overlay "$T/ov4"
 sed 's/ claude-only-clear ||/ ||/' "$REPO/scripts/cr/clear-review-marker.sh" > "$T/ov5/scripts/cr/clear-review-marker.sh"
 lint_dirty "a clear-review-marker copy that stops passing the kind fails the lint" "claude-only-clear: pin" --table "$TABLE" --only named --overlay "$T/ov5"

@@ -983,7 +983,7 @@ test("cost route: the Haiku miss rate counts a leaf ask that was stepped up, fro
   const ledgerPath = join(dir, "route-ledger.jsonl");
   const route = (...args: string[]) => {
     const r = spawnSync(process.execPath, [join(import.meta.dir, "..", "..", "lanes", "route.mjs"), ...args], {
-      encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_ROUTE_LEDGER: ledgerPath },
+      encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_ROUTE_LEDGER: ledgerPath },
     });
     expect(r.stderr).not.toContain("ledger not written");
     expect([0, 1]).toContain(r.status!);
@@ -1019,7 +1019,7 @@ test("cost route: a step asked by hand and the launch that follows it use up one
   const ledgerPath = join(dir, "route-ledger.jsonl");
   const route = (...args: string[]) => {
     const r = spawnSync(process.execPath, [join(import.meta.dir, "..", "..", "lanes", "route.mjs"), ...args], {
-      encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_ROUTE_LEDGER: ledgerPath },
+      encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_ROUTE_LEDGER: ledgerPath },
     });
     expect(r.stderr).not.toContain("ledger not written");
     expect([0, 1]).toContain(r.status!);
