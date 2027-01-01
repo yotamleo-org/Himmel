@@ -1,0 +1,111 @@
+name: Program for the safety checks
+
+on:
+  schedule:
+    - cron: '11 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase-program
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: chore/phase-program
+      RELEASE: phase-program
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Does main need a new program, or has the open pull request the newest one
+        id: due
+        run: |
+          built=$(cat scripts/himmel/phase-program.commit)
+          open=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+          rc=0; bash scripts/ci/propose-phase-program.sh due "$built" || rc=$?
+          if [ "$rc" = 0 ] && [ -n "$open" ]; then
+            git fetch -q origin "$BRANCH"
+            proposed=$(git show FETCH_HEAD:scripts/himmel/phase-program.commit)
+            git show FETCH_HEAD:scripts/hooks/lib/phase-pin.sh > "$RUNNER_TEMP/pin"
+            cp scripts/hooks/lib/phase-pin.sh "$RUNNER_TEMP/pin.main"
+            cp "$RUNNER_TEMP/pin" scripts/hooks/lib/phase-pin.sh
+            bash scripts/ci/propose-phase-program.sh due "$proposed" || rc=$?
+            cp "$RUNNER_TEMP/pin.main" scripts/hooks/lib/phase-pin.sh
+          fi
+          case "$rc" in 0) echo due=true >> "$GITHUB_OUTPUT" ;; 1) ;; *) exit "$rc" ;; esac
+
+      - name: Build it from this commit of main
+        if: steps.due.outputs.due == 'true'
+        run: |
+          bash scripts/himmel/build-phase-program.sh HEAD "$RUNNER_TEMP/program" | tee "$RUNNER_TEMP/digests"
+          bash scripts/ci/propose-phase-program.sh write "$RUNNER_TEMP/digests" HEAD
+          git diff
+
+      - name: Put the files where the update finds them, each under its digest
+        if: steps.due.outputs.due == 'true'
+        run: |
+          gh release view "$RELEASE" > /dev/null 2>&1 || gh release create "$RELEASE" --target "$GITHUB_SHA" --latest=false --prerelease \
+            --title "Program for the safety checks" \
+            --notes "Files the normal update takes by itself. Each name ends in the file's SHA-256; the one in use is named in scripts/hooks/lib/phase-pin.sh."
+          have=$(gh release view "$RELEASE" --json assets --jq '.assets[].name')
+          while IFS='=' read -r system digest; do
+            ! grep -qxF "himmel-$digest" <<< "$have" || continue
+            cp "$RUNNER_TEMP/program/himmel-${system/_/-}" "$RUNNER_TEMP/himmel-$digest"
+            gh release upload "$RELEASE" "$RUNNER_TEMP/himmel-$digest"
+          done < "$RUNNER_TEMP/digests"
+
+      - name: Propose the digests
+        if: steps.due.outputs.due == 'true'
+        env:
+          OPEN: ${{ steps.due.outputs.open }}
+        run: |
+          title='chore(hooks): [HIMMEL-13011] the checksums of the newest program for the safety checks'
+          cat > "$RUNNER_TEMP/body.md" <<EOF
+          ## User summary
+
+          The safety checks before a command answer fast again after the next update. What they refuse stays the same.
+
+          ## Release note
+
+          none, internal: the fast program is brought up to date
+
+          ## Details
+
+          A robot made this pull request. It names the program built from $GITHUB_SHA on main:
+
+          $(sed 's/^/- /' "$RUNNER_TEMP/digests")
+
+          Two checks here build the same commit again, on Linux and on macOS, and turn red if a checksum differs.
+
+          ## Proof
+
+          The checks "program built on ubuntu-24.04" and "program built on macos-latest" of this pull request.
+          EOF
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -q -C "$BRANCH"
+          git commit -q -m "$title" -- scripts/hooks/lib/phase-pin.sh scripts/himmel/phase-program.commit
+          git push -q --force origin "$BRANCH"
+          if [ -n "$OPEN" ]; then
+            gh pr edit "$OPEN" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md" || {
+              echo "::error title=No pull request::The digests are ready on the branch $BRANCH. If the line above says that GitHub Actions is not permitted to create pull requests, switch on 'Allow GitHub Actions to create and approve pull requests' (Settings, Actions, General) and start this workflow again."
+              exit 1
+            }
+          fi

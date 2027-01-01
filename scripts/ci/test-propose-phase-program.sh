@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# scripts/ci/test-propose-phase-program.sh - a new program is proposed only when main needs one, and the pin file keeps its form.
+# Promise: the robot would propose a program for changes no switched-on check reads, or miss one that they do.
+# Platform guard: Linux/macOS bash 3.2+, git. The project is a made-up repository.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh"
+tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
+fails=0
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails + 1)); fi; }
+
+P="$tmp/p"
+PIN="$P/scripts/hooks/lib/phase-pin.sh"
+SHEET="$P/core/internal/guards/ported.sha256"
+mkdir -p "$P/scripts/ci" "$P/scripts/himmel/phase" "$P/scripts/hooks/lib" "$P/core/cmd/himmel" "$P/core/internal/dispatch/testdata" "$P/core/internal/guards/live"
+cp "$HERE/propose-phase-program.sh" "$P/scripts/ci/"
+git -C "$P" init -q -b main
+git -C "$P" config user.name t
+git -C "$P" config user.email t@invalid
+commit() { git -C "$P" add -A && git -C "$P" commit -q --allow-empty -m "$1"; git -C "$P" rev-parse HEAD; }
+ask() { bash "$P/scripts/ci/propose-phase-program.sh" "$@" > "$tmp/said" 2>&1; rc=$?; }
+a=$(printf 'a%.0s' {1..64}) b=$(printf 'b%.0s' {1..64}) c=$(printf 'c%.0s' {1..64}) z=$(printf '0%.0s' {1..64})
+sheet() { printf '# list\ncheck live.sh\n%s %s scripts/hooks/live.sh\ncheck other.sh\n%s %s scripts/hooks/other.sh\nshfmt %s\n' "$1" x "$2" y "$3" > "$SHEET"; }
+
+echo live.sh > "$P/scripts/himmel/phase/shell-chain.checks"
+sheet 1 1 3.15.0
+echo 'package main' > "$P/core/cmd/himmel/main.go"
+echo 'package live' > "$P/core/internal/guards/live/live.go"
+printf 'module m\n' > "$P/core/go.mod"
+rest="export PHASE_PIN_WRAPPER=$z
+export PHASE_PIN_ENTRY='shell-chain $z $z'"
+printf '%s\n' '# shellcheck shell=bash' "export PHASE_PIN_PROGRAM=$z" "$rest" > "$PIN"
+first=$(commit first)
+ask due "$first"
+check "no line per system yet: due" "$rc" "0"
+
+printf 'linux_arm64=%s\nlinux_amd64=%s\ndarwin_arm64=%s\n' "$c" "$b" "$a" > "$tmp/digests"
+ask write "$tmp/digests" HEAD
+check "the digests are written" "$rc" "0"
+check "the pin file has its form: general line, systems in order, the rest as before" "$(cat "$PIN")" "# shellcheck shell=bash
+export PHASE_PIN_PROGRAM=$b
+export PHASE_PIN_PROGRAM_darwin_arm64=$a
+export PHASE_PIN_PROGRAM_linux_amd64=$b
+export PHASE_PIN_PROGRAM_linux_arm64=$c
+$rest"
+check "the commit is named" "$(cat "$P/scripts/himmel/phase-program.commit")" "$first"
+before=$(cat "$PIN")
+ask write "$tmp/digests" HEAD
+check "written twice: the same pin file" "$(cat "$PIN")" "$before"
+echo 'linux_amd64=short' > "$tmp/bad"
+ask write "$tmp/bad" HEAD
+check "a digest of another form: refused" "$rc" "2"
+echo "darwin_arm64=$a" > "$tmp/bad"
+ask write "$tmp/bad" HEAD
+check "no digest for the general line: refused" "$rc" "2"
+check "a refused list leaves the pin file alone" "$(cat "$PIN")" "$before"
+
+built=$(commit built)
+ask due "$built"
+check "nothing has changed: not due" "$rc" "1"
+sheet 1 2 3.15.0
+echo test > "$P/core/internal/dispatch/x_test.go"
+echo data > "$P/core/internal/dispatch/testdata/x"
+echo page > "$P/page.md"
+commit unrelated > /dev/null
+ask due "$built"
+check "a check that is not switched on, tests and pages have changed: not due" "$rc" "1"
+sheet 2 2 3.15.0
+commit live > /dev/null
+ask due "$built"
+check "a file of a switched-on check has changed: due" "$rc" "0"
+built=$(git -C "$P" rev-parse HEAD)
+sheet 2 2 3.16.0
+commit shfmt > /dev/null
+ask due "$built"
+check "the shell parser has changed: due" "$rc" "0"
+built=$(git -C "$P" rev-parse HEAD)
+echo '// faster' >> "$P/core/internal/guards/live/live.go"
+commit code > /dev/null
+ask due "$built"
+check "the code of a check has changed: due" "$rc" "0"
+ask due 0123456789012345678901234567890123456789
+check "a commit that is not here: an error, not an answer" "$rc" "2"
+
+[ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
+echo "all passed"
