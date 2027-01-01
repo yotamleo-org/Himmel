@@ -26,14 +26,6 @@
       "remedy": "BUSY_LOOP_BYPASS=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "BUS_STORE_GUARD_OK",
-      "hooks": [
-        "scripts/hooks/guard-bus-store.sh"
-      ],
-      "bypasses": "Lets a session's Bash/Write/Edit reach the himmel-bus store, call bus register|bind|rebind, or set HIMMEL_BUS_* (a speed bump, not a fence).",
-      "remedy": "BUS_STORE_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "BWIMC_ENGINE",
       "hooks": [
         "scripts/hooks/block-write-into-main-checkout.sh"
@@ -385,10 +377,9 @@
     {
       "name": "MILESTONE_MESSAGE_OK",
       "hooks": [
-        "scripts/hooks/guard-worker-milestone-message.sh",
-        "marketplace/plugins/himmel-bus/bin/bus"
+        "scripts/hooks/guard-worker-milestone-message.sh"
       ],
-      "bypasses": "Skips the worker milestone-message refusal (scripts/hooks/guard-worker-milestone-message.sh and the bus send check in marketplace/plugins/himmel-bus/bin/bus).",
+      "bypasses": "Skips the worker milestone-message refusal (scripts/hooks/guard-worker-milestone-message.sh).",
       "remedy": "MILESTONE_MESSAGE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
