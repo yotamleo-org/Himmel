@@ -12,11 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: scripts/guardrails/test-checks-list.sh, name: test-checks-list}
-          - {side: after, suite: scripts/evidence/test-e2e-attest.sh, name: test-e2e-attest}
-          - {side: after, suite: scripts/docs/test-checks-pages.sh, name: test-checks-pages}
           - {side: after, suite: scripts/config-ui/tests/status-flow-list.test.ts, name: status-flow-list.test}
-          - {side: after, suite: scripts/config-ui/tests/status-workflow.test.ts, name: status-workflow.test}
+          - {side: after, suite: scripts/evidence/test-e2e-attest.sh, name: test-e2e-attest}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}

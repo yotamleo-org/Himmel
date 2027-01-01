@@ -6,6 +6,7 @@ mkdir -p "$w/home"
 if [ "$SIDE" = before ]; then
   git checkout -q "$BEFORE" || exit 1
 fi
+rm -f .github/workflows/throwaway-ab.yml
 start=$SECONDS
 case "$SUITE" in
   *.ts) bun test "./$SUITE" > "$w/out" 2>&1; rc=$?; tail -n 8 "$w/out"; exit "$rc" ;;
