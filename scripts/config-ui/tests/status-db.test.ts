@@ -320,3 +320,20 @@ test("visibleRows includes open pull rows and open-PR closed pull rows, excludes
   expect(log.filter((s) => s.includes("pr.go_step"))).toHaveLength(1);
   expect(log.filter((s) => s.includes("pr.seen"))).toHaveLength(1);
 });
+
+test("the open reviewer results leave out a merged pull request of the same repository, and thousands of closed pull requests cost next to nothing", () => {
+  const s = seed(), MANY = 12_000, w = openWriter(s.dbPath);
+  transact(w, (tx: any) => {
+    const pull = (repo: string, number: number, state: string) => tx.cache("INSERT INTO prs(repo,number,branch,author,is_draft,is_fork,created_at,gh_state,event_id) VALUES (?,?,?,?,0,0,?,?,(SELECT max(id) FROM events))", [repo, number, `b-${number}`, "human", "2026-12-01T00:00:00Z", state]);
+    const result = (path: string, repo: string | null, number: number) => tx.cache("INSERT INTO verdicts(path,qid,name,stamp,repo,pr,verdict) VALUES (?,?,?,?,?,?,?)", [path, "q", "judge", "1", repo, number, "NO-GO"]);
+    pull("o/n", 501, "merged"); pull("o/n", 502, "merged"); pull("o/other", 502, "open"); pull("o/n", 503, "gone");
+    result("merged", "o/n", 501); result("merged, short name", "n", 501); result("merged, no name", null, 501); result("merged elsewhere", "o/third", 501);
+    result("open elsewhere", "o/n", 502); result("gone", "o/n", 503); result("unknown", "o/n", 504);
+    for (let i = 0; i < MANY; i++) { pull("o/n", 10_000 + i, "gone"); result(`many-${i}`, "o/n", 50_000 + i); }
+  }, { fence: { generation: 1, run: "seed-run" } });
+  w.close();
+  const from = performance.now(), found = readDbFacts(s.env).verdicts!, took = performance.now() - from;
+  expect(found.length).toBe(MANY + 4);
+  expect(found.filter((v) => v.pr! < 1000).map((v) => `${v.repo}#${v.pr}`).sort()).toEqual(["o/n#502", "o/n#503", "o/n#504", "o/third#501"]);
+  expect(took).toBeLessThan(1_000);
+});
