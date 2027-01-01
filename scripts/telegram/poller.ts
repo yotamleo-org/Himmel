@@ -976,7 +976,7 @@ export async function flushOutboxes(root: string, toChat: SendFn, sendDoc?: Send
         }
         pos += bytes;
         if (!blocked) {
-          if (!process.env.PROBE_NOCURSOR) await atomicWrite(curFile, String(pos));
+          await atomicWrite(curFile, String(pos));
           if (ln.trim()) await unlink(file + '.sent-' + rowStart).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; });
         }
       }
@@ -1818,7 +1818,7 @@ export function startMonitoringCheck(d: { check: () => ReturnType<typeof checkMo
 }
 
 export function startFlushTimers(d: { root: string; send: SendFn; sendDoc?: SendDocFn; flushMs: number; monitorMs: number; monitor: () => MonitorCfg | null; now?: () => number; react?: ReactDeps }): () => void {
-  const outboxTick = guarded(async () => process.env.PROBE_NOSEND ? undefined : flushOutboxes(d.root, d.send, d.sendDoc, undefined, d.react));
+  const outboxTick = guarded(() => flushOutboxes(d.root, d.send, d.sendDoc, undefined, d.react));
   const flushTimer = setInterval(outboxTick, d.flushMs); // t13b-ok: the outbox flush timer in the existing poller process, no new service
   const monitorTimer = setInterval(guarded(async () => { const m = d.monitor(); if (m) await flushMonitor(d.root, m.send, (d.now ?? Date.now)(), m); }), d.monitorMs); // t13b-ok: the monitoring flush's own timer in the existing poller process, no new service
   const waitingTimer = setInterval(guarded(async () => sendWaiting(d.root)), d.flushMs); // t13b-ok: retries the lines T3 did not take, in the existing poller process, no new service
