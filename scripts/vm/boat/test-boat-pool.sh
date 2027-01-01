@@ -592,8 +592,8 @@ no word on the invoice|del(.keepGoing.enabled)|extra-starts-not-wallet
 the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
 a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
 no balance|del(.wallet)|missing-counter
-an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|wallet-empty
-a price above the balance|.nextStartDollars = 6|wallet-empty
+an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|starts-used-up: the included starts are used, and the wallet does not cover a paid start
+a price above the balance|.nextStartDollars = 6|starts-used-up: the included starts are used, and the wallet does not cover a paid start
 no price|del(.nextStartDollars)|next-start-paid
 no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
 the day of a free start is full|.starts.day.used = 200|remote-window-day
@@ -2527,8 +2527,8 @@ SH
     done <<'ROWS'
 the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
 the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
-an empty wallet|.wallet.balanceDollars = 0|wallet-empty
-a price above the balance|.nextStartDollars = 6|wallet-empty
+an empty wallet|.wallet.balanceDollars = 0|starts-used-up: the included starts are used, and the wallet does not cover a paid start
+a price above the balance|.nextStartDollars = 6|starts-used-up: the included starts are used, and the wallet does not cover a paid start
 a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
 no balance|del(.wallet.balanceDollars)|missing-counter
 no price|del(.nextStartDollars)|next-start-paid
@@ -3259,10 +3259,10 @@ POLICY
     run --max-starts-per-day place -- true
     check "included starts used: the second service runs it" said "provider=instabox"
     check "included starts used: the refusal is named" said "admission refused: included-starts-used"
-    fake '.nextStartDollars = 6'
+    fake '.nextStartDollars = 6 | .startWindowFull = {window: "day", limit: 924, freesAt: "2027-01-02T04:04:32.830Z"}'
     run -- true
     check "the wallet is empty: the second service runs it" said "provider=instabox"
-    check "the wallet is empty: the refusal is named" said "admission refused: wallet-empty"
+    check "the wallet is empty: the refusal is named" said "admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04 UTC, and the wallet does not cover a paid start"
     check "the second service: its start is announced before it is there" test "$(grep -oE '^boat-pool: (starting|started) instabox' "$CASE/err" | paste -sd ' ' -)" = "boat-pool: starting instabox boat-pool: started instabox"
     cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
     cp "$CASE/limits.kept" "$F/limits.json"
