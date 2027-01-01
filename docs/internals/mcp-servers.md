@@ -2,7 +2,7 @@
 
 First-party MCP servers run on the split TypeScript SDK (`@modelcontextprotocol/server`,
 plus `@modelcontextprotocol/client` in `himmel-bus`) rather than the v1 monolith.
-Where this page cites SDK 2.4.0, pins outside `scripts/jira` have moved to 2.6.0;
+Where this page cites SDK 2.4.0, the first-party pins have moved to 2.6.0;
 what this page reports as read or measured reflects 2.4.0. Protocol revision and
 SDK major are independent; v1 can already negotiate 2025-11-25. The revision
 each server negotiates today and the revision new work targets are in
@@ -18,7 +18,7 @@ production implementations have source-derived counts instead.
 | Server / client | Owner and repository evidence | SDK version | Transport | Tool count | Notes / disposition |
 |---|---|---|---|---|---|
 | `luna-correlate` server | `marketplace/plugins/luna-correlate/{package.json,bun.lock,server.ts,.mcp.json}` | Split server **2.6.0** | stdio, Bun | **5** | Low-level `Server` handlers retain JSON schemas, custom validation and text/error output. Regression initializes, lists tools, calls offline `series.load`, rejects bad arguments/unknown tools and checks EOF. |
-| `jira` server | `scripts/jira/{package.json,package-lock.json,src/mcp.ts}`; CLI `mcp` verb | Split server **2.4.0** (spec 2025-11-25) | stdio, Node | **14** | Low-level `Server`: Jira writes, attachments, transition and roadmap dispatch and typed errors. |
+| `jira` server | `scripts/jira/{package.json,package-lock.json,src/mcp.ts}`; CLI `mcp` verb | Split server **2.6.0** (spec 2025-11-25) | stdio, Node | **14** | Low-level `Server`: Jira writes, attachments, transition and roadmap dispatch and typed errors. |
 | `telegram` server | `marketplace/plugins/telegram-himmel/{package.json,bun.lock,server.ts,.mcp.json}` | Split server **2.6.0** | stdio, Bun; Telegram network I/O is not MCP transport | **4** | Low-level `Server`: tools, schemas, notifications, poller gate and EOF shutdown. `tests/stdio.test.ts` drives a non-owner session with a dummy token and a dead proxy, no live bot. |
 | `fake-mcp` test server | `scripts/testing/fixtures/fake-mcp-server.mjs` | **None**, handwritten JSON-RPC | newline-delimited stdio, Node | **1** (`fake_echo`) | Credential-free fixture echoes requested protocol; default 2025-06-18 is not a supported-version negotiation implementation. |
 | stdio regression test client | `marketplace/plugins/luna-correlate/tests/stdio.test.ts` | **None**, handwritten JSON-RPC test client | stdio subprocess | Calls the 5-tool list | No SDK object crossing. Uses literal 2025-11-25 initialize and offline fixtures. |
