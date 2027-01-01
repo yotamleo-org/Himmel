@@ -17,7 +17,7 @@ unset HIMMEL_LUNA_CONFIG_PATH XDG_DATA_HOME
 
 fresh_home() {
     H="$WS/$1"; mkdir -p "$H/.himmel"
-    export HOME="$H" USERPROFILE="$H" HIMMEL_CONFIG_DIR="$H/.himmel" HIMMEL_CONFIG_AUDIT_DIR="$H/.himmel/state/config-audit"
+    export HOME="$H" HIMMEL_CONFIG_DIR="$H/.himmel" HIMMEL_CONFIG_AUDIT_DIR="$H/.himmel/state/config-audit"
     export HIMMEL_API_CREDIT_CONFIG="$WS/no-roster.json"
     export HIMMELCTL_CACHE_DIR="$H/cache"; mkdir -p "$HIMMELCTL_CACHE_DIR"; : > "$HIMMELCTL_CACHE_DIR/.env"
 }

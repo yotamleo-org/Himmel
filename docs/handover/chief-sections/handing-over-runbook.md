@@ -74,7 +74,9 @@ relay quote the current token and the fresh one, and a native worker owed a fres
 that `SENDMESSAGE` rather than a bus record (a bus record is token-free). A claudex worker's
 bus record is sent right after its inbox relay. `FRESH-UNUSED <label>` means no relayed
 worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last. The count
-includes successful bus relays, `SENT-INBOX` deliveries and `SENDMESSAGE` lines: send the
+includes successful bus relays, `SENT-INBOX` deliveries and `SENDMESSAGE` lines. A `SENT-INBOX` worker changes
+no chief by it and needs no relay: its document stays its channel, whoever reads it, so it counts as done. It acts
+on no token either, so for it a fresh token marked as sent changes nothing. Send the
 `SENDMESSAGE` relays first, then that line to the successor,
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
@@ -86,7 +88,7 @@ the successor's own wake covers the threads.
 The quote-backs are the successor's to tally; you do not wait for them.
 
 **Before any hand relay, run `worker-token.sh gen <doc>`.** With a rotation pending to the
-successor, relay by SendMessage or inbox quoting `current` and the pending token
+successor, relay by SendMessage (never by inbox: a file-inbox worker acts on no token) quoting `current` and the pending token
 (`worker-token.sh rotate <doc> --to <successor>` prints it again), never by bus record.
 Take the current token from `worker-token.sh current <doc>`, never from the span (the
 span only when `current` exits 1: no usable record).

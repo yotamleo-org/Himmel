@@ -23,7 +23,7 @@ resolve_himmel_root() {
     common_dir="$(git -C "$SCRIPT_DIR" rev-parse --git-common-dir 2>/dev/null)" || return 1
     [ -n "$common_dir" ] || return 1
     case "$common_dir" in
-        /*|[A-Za-z]:[/\\]*) : ;;
+        /*) : ;;
         *) common_dir="$SCRIPT_DIR/$common_dir" ;;
     esac
     (cd "$(dirname "$common_dir")" 2>/dev/null && pwd)

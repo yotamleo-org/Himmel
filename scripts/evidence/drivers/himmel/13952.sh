@@ -10,7 +10,7 @@ cd "$repo" || exit 2
 w="$(mktemp -d "${TMPDIR:?}/ev-13952.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/job" "$w/none" "$w/root/scripts/upstreams" || exit 2
-export HOME="$w/home" USERPROFILE=""
+export HOME="$w/home"
 for v in PIPELINE_BAT_DIR GRAPHMAP_BAT_DIR QMD_CADENCE_BAT_DIR UPSTREAMWATCH_BAT_DIR GRAPH_CHOICES_BAT_DIR STEERING_CULL_RUNNER_DIR; do
     export "$v=$w/none"
 done

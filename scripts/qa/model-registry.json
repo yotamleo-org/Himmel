@@ -302,14 +302,6 @@
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           },
           {
-            "path": "scripts/hooks/claudex-inbox-hook.sh",
-            "blob": "1015f80d2c91a47a48bc203a0aaa38be17c09525"
-          },
-          {
-            "path": "scripts/lib/claudex-inbox.sh",
-            "blob": "e959f8433a648aa649288eba0b41e8685997de2a"
-          },
-          {
             "path": "marketplace/plugins/himmel-bus/lib/identity.mjs",
             "blob": "b529c6a823aef7b132b1956fa8eba9c877486cd2"
           },
@@ -397,14 +389,6 @@
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           },
           {
-            "path": "scripts/hooks/claudex-inbox-hook.sh",
-            "blob": "1015f80d2c91a47a48bc203a0aaa38be17c09525"
-          },
-          {
-            "path": "scripts/lib/claudex-inbox.sh",
-            "blob": "e959f8433a648aa649288eba0b41e8685997de2a"
-          },
-          {
             "path": "marketplace/plugins/himmel-bus/lib/identity.mjs",
             "blob": "b529c6a823aef7b132b1956fa8eba9c877486cd2"
           },
@@ -490,14 +474,6 @@
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           },
           {
-            "path": "scripts/hooks/claudex-inbox-hook.sh",
-            "blob": "1015f80d2c91a47a48bc203a0aaa38be17c09525"
-          },
-          {
-            "path": "scripts/lib/claudex-inbox.sh",
-            "blob": "e959f8433a648aa649288eba0b41e8685997de2a"
-          },
-          {
             "path": "marketplace/plugins/himmel-bus/lib/identity.mjs",
             "blob": "b529c6a823aef7b132b1956fa8eba9c877486cd2"
           },
@@ -577,14 +553,6 @@
           {
             "path": "scripts/handover/chief-kit/append-results.sh",
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
-          },
-          {
-            "path": "scripts/hooks/claudex-inbox-hook.sh",
-            "blob": "1015f80d2c91a47a48bc203a0aaa38be17c09525"
-          },
-          {
-            "path": "scripts/lib/claudex-inbox.sh",
-            "blob": "e959f8433a648aa649288eba0b41e8685997de2a"
           },
           {
             "path": "marketplace/plugins/himmel-bus/lib/identity.mjs",
