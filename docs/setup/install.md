@@ -451,8 +451,8 @@ written tracks the tip.
   `--with-qmd` for the `luna` and `operator` presets and `--with-jira` for
   `operator` or a Jira tracker. Add Jira later: put
   `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_PROJECT_KEY` in `~/.himmel/himmel.conf`
-  and the token in the keyring (`himmel-secrets put --stdin JIRA_API_TOKEN` reads
-  it from standard input), then run this from your project root:
+  and the token in the keyring (`~/himmel/scripts/lib/himmel-secrets put --stdin JIRA_API_TOKEN`
+  reads it from standard input), then run this from your project root:
   `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-jira`.
 - **Handover state:** the install copies the `/handover-resume` command and
   `scripts/handover/set-handover-dir.sh`. Run
@@ -524,9 +524,10 @@ common adopter confusion; it is worth reading twice.
 
 **4. Which guards you may disable, and which you should not.** Each guard has a switch of
 its own, listed in [configuration.md](../configuration.md#32-session-gates-claude-code-hooks).
-To take one out for good, remove its entry from both `settings.json` and
-`settings.local.json` in the project's `.claude/`: the installer writes most guards into both. If the project
-also has Codex checks, take it out of `.codex/hooks.json` too. The next install puts it back. A git check listed in your own
+To take out one that the installer wrote, remove its entry from both `settings.json` and
+`settings.local.json` in the project's `.claude/`: most guards stand in both. If the project
+also has Codex checks, remove it from `.codex/hooks.json` too. The next install puts it back. A guard
+that comes with a plugin goes only when you turn the plugin off. A git check listed in your own
 `.pre-commit-config.yaml` goes when you remove its id there.
 - **Reasonable to disable:** the ticket-ID requirement.
 - **Keep:** `block-read-secrets.sh` (stops `.env`, `*.pem`, `id_rsa` and
