@@ -77,6 +77,14 @@ check "T13 identity: COLUMNS mismatch (recorded 20, judged 200) still matches li
 
 kill "$livepid" 2>/dev/null
 
+# shellcheck disable=SC2317,SC2329  # called by proc_tree_group_members
+ps() { return 143; }
+rc=0; proc_tree_group_alive 4242 || rc=$?
+check "T14 group_alive: a group that ps could not list is not called gone" "$rc" "0"
+unset -f ps
+rc=0; proc_tree_group_alive 2147483647 || rc=$?
+check "T14 group_alive: a group without a process is gone" "$rc" "1"
+
 if [ "$fails" -eq 0 ]; then
     echo "ALL PASS"
 else

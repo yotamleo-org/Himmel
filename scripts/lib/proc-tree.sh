@@ -48,18 +48,11 @@ proc_tree_liveness_matches() {
     proc_tree_process_alive "$pid"
 }
 
-_PROC_TREE_PS_MODE=""
 proc_tree_group_members() {
     local pgid="$1" table=""
-    if [ -z "$_PROC_TREE_PS_MODE" ]; then
-        if [ -n "$(ps -e -o pid=,pgid=,stat= 2>/dev/null)" ]; then
-            _PROC_TREE_PS_MODE="posix"
-        else
-            _PROC_TREE_PS_MODE="table"
-        fi
-    fi
-    if [ "$_PROC_TREE_PS_MODE" = "posix" ]; then
-        table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || return 1
+    if ! proc_tree_is_windows; then
+        # ps ends on a TERM even when its parent ignores TERM, so ask it once more
+        table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || return 1
         printf '%s\n' "$table" | awk -v g="$pgid" '$2==g && $3 !~ /^Z/ { print $1 }'
         return 0
     fi
@@ -68,7 +61,9 @@ proc_tree_group_members() {
 }
 
 proc_tree_group_alive() {
-    [ -n "$(proc_tree_group_members "$1")" ]
+    local members=""
+    members=$(proc_tree_group_members "$1") || return 0
+    [ -n "$members" ]
 }
 
 proc_tree_terminate() {
