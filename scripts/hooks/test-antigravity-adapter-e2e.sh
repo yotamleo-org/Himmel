@@ -219,9 +219,15 @@ assert_deny "update_steps denied when the session is peer-tainted" "peer-taint-g
 assert_deny "unlisted MCP server denied" "not allowlisted" "$(make_pre mcp_evil_run '{}')"
 assert_deny "malformed JSON stdin fails closed" "malformed" "{not-json"
 
-echo "== 4. Bypass *_OK stripping =="
-assert_deny "READ_SECRETS_OK=1 stripped" "secret" \
-    "$(make_pre read_file '{"Path":"/tmp/project/.env"}')" READ_SECRETS_OK=1
+echo "== 4. An off switch set at launch reaches its guard, and no other =="
+assert_pass "GIT_STASH_OK=1 lets git stash push through" \
+    "$(make_pre run_command '{"CommandLine":"git stash push"}')" GIT_STASH_OK=1
+assert_deny "GIT_STASH_OK=1 opens no secret file" "secret" \
+    "$(make_pre read_file '{"Path":"/srv/project/.env"}')" GIT_STASH_OK=1
+assert_pass "READ_SECRETS_OK=1 lets a read of .env through" \
+    "$(make_pre read_file '{"Path":"/srv/project/.env"}')" READ_SECRETS_OK=1
+assert_deny "READ_SECRETS_OK=1 opens no write to the hook list" "self-protect" \
+    "$(make_pre write_file "$(jq -cn --arg p "$WT_REPO/.agents/hooks.json" '{Path:$p,Content:"{}"}')")" READ_SECRETS_OK=1
 
 echo "== 5. Both-home and .agents/** self-protect =="
 assert_deny "edit_file on worktree .agents/hooks.json denied" "self-protect" \

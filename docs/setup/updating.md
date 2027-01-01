@@ -146,11 +146,13 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
    that file and the folder with a copy of it as it was
    (`~/.himmel/state/graphify-entries-backups/`); delete the copies once you
    are happy.
-5. **Project scope only:** from the project root, re-run the install without
-   `--dry-run`. Each copy it replaces is backed up under the install's
+5. **Your projects.** Each project has its own copies of himmel's hooks and scripts. At its
+   end the update names each project whose copies are older, with the line to run.
+   `bash ~/himmel/scripts/himmel-update.sh --projects` renews all of them that have
+   nothing uncommitted. Each copy it replaces is backed up under the install's
    provenance directory (`provenance-backups/`). Commit the result through a
    branch and PR, as you committed the install
-   ([install.md](install.md#persist-commit-it-before-you-branch)):
+   ([install.md](install.md#persist-commit-it-before-you-branch)). By hand, from the project root:
 
    ```bash
    bash ~/himmel/scripts/adopt.sh --profile core --scope project
@@ -556,6 +558,7 @@ the script directly for that:
 | `-v`, `-vv`, `-vvv`, `--verbose` | Print every step, as the script always did. |
 | `--no-color` | Never colour the output. |
 | `--no-sudo` | Never run `sudo`; print the exact command instead. |
+| `--projects` | Full update only: also renew himmel's copies in each recorded project that has nothing uncommitted. |
 
 Without `-vvv`, a full update and `--check` hide steps that had nothing to do
 (up to date, skipped, unchanged) and print only genuine changes, warnings and
