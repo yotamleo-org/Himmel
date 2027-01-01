@@ -1458,7 +1458,7 @@ sync_harness_links() {
         return 0
     fi
     if _t3_left_alone "${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" \
-        && ! grep -Eq '^(UNCHANGED|WOULD-REMOVE) |WOULD-REMOVE own link|: dangling skills link ' <<< "$(bash "$script" --dry-run 2>&1)"; then
+        && ! grep -Eq '^UNCHANGED [^:]+: .* -> |^WOULD-REMOVE |WOULD-REMOVE own link|: dangling skills link ' <<< "$(bash "$script" --dry-run 2>&1)"; then
         echo "==> Harness skill links: skipped (Himmel is installed in projects only, so the other agents' skill folders stay as they are. To link your own skills into them: bash scripts/himmel-update.sh --only harness_links)"
         STATUS_harness_links="skipped"; DETAIL_harness_links="project install; link them with --only harness_links"
         return 0
