@@ -49,11 +49,13 @@ block-docker-privesc|PowerShell|docker@run@--privileged@made-up
 block-infra-destroy|PowerShell|terraform@destroy
 CASES
 wait
+second='    (denied with its special blanks read as ordinary spaces, as PowerShell reads them)'
 for ((i = 1; i <= n; i++)); do
   got="$(cat "$T/rc.$i")"
   case "$got:${names[i]}" in
-    2:*ordinary\ spaces* | 2:*'blank 09'* | 0:*) ;;
-    *) grep -qF 'special blanks read as ordinary spaces' "$T/err.$i" || got="$got for another reason" ;;
+    2:*ordinary\ spaces*) cp "$T/err.$i" "$T/plain" ;;
+    2:*'blank 09'* | 0:*) ;;
+    *) { cat "$T/plain"; echo "$second"; } | cmp -s - "$T/err.$i" || got="$got for another reason" ;;
   esac
   if [ "$got" = "${wants[i]}" ]; then ok "${names[i]}"
   else bad "${names[i]} (want ${wants[i]}, got $got: $(head -c 200 "$T/err.$i"))"; fi
