@@ -53,8 +53,9 @@ done
 cat >"$TMP/slow-sender.sh" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$1" >>"$TMP/slow.msgs"
+echo "\$PPID" >"$TMP/slow.sink"
 i=0
-while [ ! -e "$TMP/slow.go" ] && [ "\$i" -lt 100 ]; do sleep 0.1; i=\$((i + 1)); done
+while [ ! -e "$TMP/slow.go" ] && [ "\$i" -lt 200 ]; do sleep 0.1; i=\$((i + 1)); done
 [ ! -e "$TMP/slow.fail" ]
 EOF
 chmod +x "$TMP/slow-sender.sh"
@@ -62,17 +63,31 @@ slow_alert() {
     CADENCE_ALERT_FILE=/dev/null CADENCE_ALERT_DEDUPE_DIR="$TMP/slow-sent" CADENCE_ALERT_SEND_CMD="$TMP/slow-sender.sh" \
         CADENCE_ALERT_SEND_FAILED_MARK="$TMP/send-failed" bash "$SINK" fail api-credit "lapses on a day" log cause todo >/dev/null 2>&1
 }
-: >"$TMP/slow.msgs"
-slow_alert & slow_pid=$!
-i=0
-while [ ! -s "$TMP/slow.msgs" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+slow_msgs() { grep -c . "$TMP/slow.msgs"; }
+slow_wait() { local i=0; while [ "$(slow_msgs)" -lt "$1" ] || [ ! -s "$TMP/slow.sink" ]; do [ "$i" -lt 100 ] || return 1; sleep 0.1; i=$((i + 1)); done; }
+slow_start() { rm -rf "$TMP/slow-sent" "$TMP/slow.go" "$TMP/slow.fail" "$TMP/slow.sink"; : >"$TMP/slow.msgs"; slow_alert & slow_pid=$!; slow_wait 1; }
+
+slow_start
+slow_alert & slow_second=$!
+sleep 1
+assert_has "A2 no run is marked as sent before its delivery" "marked=0" "marked=$(find "$TMP/slow-sent" -name 'api-credit.*' | wc -l | tr -d ' ')"
+: >"$TMP/slow.go"; wait "$slow_pid" "$slow_second"
+assert_has "A2 two runs at the same moment send one alert" "|1|" "|$(slow_msgs)|"
+
+slow_start; : >"$TMP/slow.fail"; : >"$TMP/slow.go"; wait "$slow_pid"
+rm -f "$TMP/slow.fail"; slow_alert; slow_alert
+assert_has "A2 a failed send is tried again, a good one is not" "|2|" "|$(slow_msgs)|"
+
+slow_start; kill -9 "$(cat "$TMP/slow.sink")"; wait "$slow_pid" 2>/dev/null
+slow_alert & slow_second=$!
+slow_wait 2; : >"$TMP/slow.go"; wait "$slow_second"
+assert_has "A2 a run killed before its delivery does not lose the alert, and the next run does not wait for it" "|2|" "|$(slow_msgs)|"
 slow_alert
-: >"$TMP/slow.go"
-wait "$slow_pid"
-assert_has "A2 two runs at the same moment send one alert" "|1|" "|$(grep -c . "$TMP/slow.msgs")|"
-rm -rf "$TMP/slow-sent"; : >"$TMP/slow.msgs"; : >"$TMP/slow.fail"
-slow_alert; rm -f "$TMP/slow.fail"; slow_alert; slow_alert
-assert_has "A2 a failed send gives the marker back, a good one keeps it" "|2|" "|$(grep -c . "$TMP/slow.msgs")|"
+assert_has "A2 the run after that sends nothing" "|2|" "|$(slow_msgs)|"
+
+slow_start; kill -TERM "$(cat "$TMP/slow.sink")"; sleep 0.5; : >"$TMP/slow.go"; wait "$slow_pid" 2>/dev/null
+slow_alert
+assert_has "A2 a run told to stop during its delivery still records it" "|1|" "|$(slow_msgs)|"
 
 cat >"$TMP/bad-sender.sh" <<EOF
 #!/usr/bin/env bash

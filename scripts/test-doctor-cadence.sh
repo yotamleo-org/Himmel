@@ -117,6 +117,47 @@ check "a failed send is tried again: one alert for each expiry date, no amount a
 doctor_out "" ""
 credit_cad "$W/credit-send.sh"; check "a run with credit about to lapse exits 0" 0 "$?"
 check "a later run sends no credit alert again" "$(credit_alert 5; credit_alert 9)" "$(grep api-credit "$CREDIT_SENT")"
+
+cat > "$W/old-sink.sh" <<'SH'
+#!/usr/bin/env bash
+dir="$HOME/.himmel/state/cadence-alert-sent"; mkdir -p "$dir"
+mark="$dir/$2.$(printf '%s' "$3" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"
+[ ! -e "$mark" ] || exit 0
+HIMMEL_ALERT_KIND="cadence:$2" "$CADENCE_ALERT_SEND_CMD" "$2: $3. Cause: $5. Do: $6. Log: $4" && : > "$mark"
+SH
+cat > "$W/old-job.sh" <<'SH'
+#!/usr/bin/env bash
+here="$(cd "$(dirname "$0")" && pwd)"
+for day in $(node "$here/../lib/api-credit-state.mjs" expiry --due); do
+    CADENCE_ALERT_FILE=/dev/null bash "$here/../luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page"
+done
+SH
+cat > "$W/old-send.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >> "$CREDIT_SENT"
+i=0
+while [ ! -e "$CREDIT_SENT.go" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+SH
+chmod +x "$W/old-send.sh"
+mkdir -p "$P/scripts/handover"
+for left in job sink; do
+    rm -rf "$HOME/.himmel" "$CREDIT_SENT.go"; : > "$CREDIT_SENT"
+    cp "$W/old-job.sh" "$P/scripts/handover/morning-report-cadence.sh"
+    mv "$P/scripts/luna/cadence-alert.sh" "$W/new-sink.sh"; cp "$W/old-sink.sh" "$P/scripts/luna/cadence-alert.sh"
+    HIMMEL_API_CREDIT_CONFIG="$W/credit-config.json" HIMMEL_API_CREDIT_SNAPSHOT="$W/credit-snapshot.json" CADENCE_ALERT_SEND_CMD="$W/old-send.sh" \
+        bash "$P/scripts/handover/morning-report-cadence.sh" run >/dev/null 2>&1 & old_pid=$!
+    i=0; while [ ! -s "$CREDIT_SENT" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+    rm -f "$P/scripts/handover/morning-report-cadence.sh" "$P/scripts/luna/cadence-alert.sh"; mv "$W/new-sink.sh" "$P/scripts/luna/cadence-alert.sh"
+    [ "$left" = job ] || { kill -9 "$old_pid"; wait "$old_pid" 2>/dev/null; }
+    credit_cad "$W/credit-send.sh"
+    check "an update during the old job's send ($left still running): the health check leaves the alert to it" 1 "$(grep -c api-credit "$CREDIT_SENT")"
+    : > "$CREDIT_SENT.go"; wait "$old_pid" 2>/dev/null
+    i=0; while [ "$(find "$HOME/.himmel/state/cadence-alert-sent" -name 'api-credit.*' | wc -l)" -eq 0 ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    credit_cad "$W/credit-send.sh"
+    check "the next run ($left) brings it to one alert for each expiry date" "$(credit_alert 5; credit_alert 9)" "$(sort "$CREDIT_SENT")"
+done
+rmdir "$P/scripts/handover"
 rm -rf "$HOME/.himmel"; : > "$SENT"; : > "$STUB_WHERE"
 
 doctor_out "C16-hooks" ""

@@ -199,6 +199,12 @@ worktree_maintenance() {
 
 alert_credit_lapse() {
     local day
+    # A morning report job from before the update can still be sending; it does not know the send lock, so leave today to it.
+    case "$(ps -axww -o args= 2>/dev/null)" in
+        *"/morning-report-cadence.sh run"* | *"/handover/../luna/cadence-alert.sh fail api-credit "*)
+            echo "doctor-cadence: the retired morning report job is still running, the credit check waits for the next run" >&2
+            return 0 ;;
+    esac
     for day in $(node "$1/scripts/lib/api-credit-state.mjs" expiry --due </dev/null); do
         CADENCE_ALERT_FILE=/dev/null bash "$1/scripts/luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page"
     done

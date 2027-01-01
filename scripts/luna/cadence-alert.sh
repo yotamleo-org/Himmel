@@ -20,6 +20,17 @@ search_off="${QMD_DAEMON_OFF_FLAG:-$state/qmd-daemon.off}" # t13b-ok: reads the 
 _slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_'; }
 _hash() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null || cksum; } | cut -d' ' -f1 | cut -c1-16; }
 
+# prim-ok: with_lock without flock refuses after a killed owner; this lock is the kernel's, so it ends with the run that holds it
+send_lock() {
+    mkdir -p "$dedupe_dir.locks" 2>/dev/null
+    { exec 8>> "$dedupe_dir.locks/$(_slug "$1")"; } 2>/dev/null || return 1
+    if command -v flock >/dev/null 2>&1; then
+        flock -x 8
+    else
+        perl -MFcntl=LOCK_EX -e 'open(my $lock, ">&=8") or exit 2; flock($lock, LOCK_EX) or exit 2;'
+    fi
+}
+
 rows() {
     [ -z "${CADENCE_ALERT_FILE:-}" ] && [ -n "${HOME:-}" ] && [ -f "$_here/../state/himmel-state.mjs" ] && command -v node >/dev/null 2>&1 || return 3
     CADENCE_ALERT_HISTORY="$alert_file" CADENCE_ALERT_HISTORY_SENT="$dedupe_dir" node "$_here/../state/himmel-state.mjs" alert "$@" </dev/null
@@ -27,7 +38,7 @@ rows() {
 
 deliver() {
     local worker="$1" reason="$2" rc=0
-    HIMMEL_ALERT_KIND="$3" "$send_cmd" "$4" </dev/null || rc=$?
+    HIMMEL_ALERT_KIND="$3" "$send_cmd" "$4" </dev/null 8>&- || rc=$?
     if [ "$rc" = 0 ]; then
         rm -f "$send_failed_mark" 2>/dev/null
     elif [ "$rc" = 77 ]; then
@@ -76,15 +87,16 @@ escalate() {
         return 0
     fi
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
-    if ! (set -C; : > "$sentinel") 2>/dev/null; then
-        [ ! -e "$sentinel" ] || return 0
-        echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2
-    fi
-    trap 'rm -f "$sentinel"; exit 1' HUP INT TERM
+    send_lock "$worker" || echo "cadence-alert: no send lock for $worker, sending without it" >&2
+    [ ! -e "$sentinel" ] || { exec 8>&-; return 0; }
+    trap : HUP INT TERM
     text="${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log"
     case "$cause" in unknown*) tell_chief "$(_slug "$worker") failed and gave no cause. Its words are in cadence-alerts.log." "alert" && told=1 ;; esac
-    [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || rm -f "$sentinel"
+    if [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text"; then
+        { : > "$sentinel"; } 2>/dev/null || echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2
+    fi
     trap - HUP INT TERM
+    exec 8>&-
 }
 
 case "${1:-}" in
