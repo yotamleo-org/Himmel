@@ -537,7 +537,7 @@ scripts/lanes/lib/claude-sessions.sh scripts/telegram/chief-census.sh
 scripts/hooks/check-commit-msg.sh scripts/hooks/block-fork-sync-pr.sh scripts/hooks/lib/hook-jq.sh scripts/hooks/hook-integrity.js scripts/hooks/hook-integrity-lock.sh scripts/hooks/lib/harness-tool-translate.js scripts/hooks/record-hook-integrity.sh scripts/hooks/run-hook-with-bash.js scripts/lanes/cloud-route.mjs scripts/lanes/git-clean.mjs scripts/lanes/route.mjs scripts/models/model-data.mjs scripts/models/supported-models.json
 scripts/clean-garden.sh scripts/worktree.sh scripts/clean.sh scripts/_new-worktree.sh scripts/unlanded-work.sh scripts/setup/dedupe-plugin-installs.sh
 scripts/observability/session-run-hook.ts scripts/observability/session-run-ledger.ts
-scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh
+scripts/harnesses/antigravity-checks.sh scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh
 scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json scripts/guardrails/phi-list-paths.cjs
 scripts/state/alerts.mjs scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/open-readonly.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs scripts/state/tree-rows.mjs scripts/state/way-steps.mjs
 scripts/statusline/usage-cache-producer.sh scripts/skill-index/build-skill-index.sh scripts/skill-index/ensure-skill-index.sh
@@ -584,7 +584,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/hooks/check-commit-msg.sh' ':(top)scripts/hooks/block-fork-sync-pr.sh' ':(top)scripts/hooks/lib/hook-jq.sh' ':(top)scripts/hooks/hook-integrity.js' ':(top)scripts/hooks/hook-integrity-lock.sh' ':(top)scripts/hooks/lib/harness-tool-translate.js' ':(top)scripts/hooks/record-hook-integrity.sh' ':(top)scripts/hooks/run-hook-with-bash.js' ':(top)scripts/lanes/cloud-route.mjs' ':(top)scripts/lanes/git-clean.mjs' ':(top)scripts/lanes/route.mjs' ':(top)scripts/models/model-data.mjs' ':(top)scripts/models/supported-models.json'
     ':(top)scripts/clean-garden.sh' ':(top)scripts/worktree.sh' ':(top)scripts/clean.sh' ':(top)scripts/_new-worktree.sh' ':(top)scripts/unlanded-work.sh' ':(top)scripts/setup/dedupe-plugin-installs.sh'
     ':(top)scripts/observability/session-run-hook.ts' ':(top)scripts/observability/session-run-ledger.ts'
-    ':(top)scripts/codex/dispatch-codex-exec.sh' ':(top)scripts/codex/codex-arg-filter.sh' ':(top)scripts/codex/companion-liveness.sh' ':(top)scripts/codex/reap-mcp-fleet.sh'
+    ':(top)scripts/harnesses/antigravity-checks.sh' ':(top)scripts/codex/dispatch-codex-exec.sh' ':(top)scripts/codex/codex-arg-filter.sh' ':(top)scripts/codex/companion-liveness.sh' ':(top)scripts/codex/reap-mcp-fleet.sh'
     ':(top)scripts/guardrails/egress-matrix-eval.mjs' ':(top)scripts/guardrails/egress-matrix.json' ':(top)scripts/guardrails/phi-list-paths.cjs'
     ':(top)scripts/state/alerts.mjs' ':(top)scripts/state/db.mjs' ':(top)scripts/state/himmel-state.mjs' ':(top)scripts/state/ingest.mjs' ':(top)scripts/state/ledger.mjs' ':(top)scripts/state/open-readonly.mjs' ':(top)scripts/state/reducers.mjs' ':(top)scripts/state/shadow.mjs' ':(top)scripts/state/tree-rows.mjs' ':(top)scripts/state/way-steps.mjs'
     ':(top)scripts/statusline/usage-cache-producer.sh'
