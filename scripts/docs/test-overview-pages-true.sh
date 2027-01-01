@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the pages that explain the daily work name no check that nothing starts, and describe no step of the older review and approval flow as today's.
-# selector: names docs/architecture.md docs/system-design.md docs/glossary.md scripts/testing/unwired-hooks-allowlist.txt
-# selector: names docs/daily-loop.md docs/why-himmel.md docs/jarvis-subsystems.md docs/team.md
-# selector: names docs/guide/second-model-review.md docs/guide/loops-and-graphs.html docs/handover/afk-mode.md
+# selector: names docs/architecture.md docs/system-design.md docs/glossary.md scripts/testing/unwired-hooks-allowlist.txt docs/daily-loop.md docs/why-himmel.md docs/jarvis-subsystems.md docs/team.md docs/guide/second-model-review.md docs/guide/loops-and-graphs.html docs/handover/afk-mode.md
 # Usage: bash scripts/docs/test-overview-pages-true.sh [<docs folder>]
 set -uo pipefail
 
