@@ -2647,6 +2647,7 @@ fi
     ask google
     check "js-claim: the run counts" ran_at google
     check "js-claim: with a mkdir that looks first and creates later, each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
+    check "js-claim: no lane asks that mkdir for a group" test -z "$(find "$CASE/late" -name '*.first')"
     swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" 'lane() {' 'lane() { [ "$i" != 0 ] || claim_file() { return 2; };'
     publish "$CASE_NAME"
     ask google
