@@ -318,7 +318,7 @@ run allow PreToolUse
 pinned_out "no end of line at the end"
 install_fake
 write_pin "$(entry_line shell-chain)"
-printf '\0\n' >> "$PIN"
+printf '%s\0\n' "$(cat "$PIN")" > "$PIN.zero" && mv "$PIN.zero" "$PIN"
 record_session
 run allow PreToolUse
 pinned_out "a zero byte in the pin file"
