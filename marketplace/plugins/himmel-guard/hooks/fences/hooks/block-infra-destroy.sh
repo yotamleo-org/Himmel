@@ -142,7 +142,8 @@ scan_words() {
         bin=$SCAN_BIN
         SCAN_BIN=
     else
-        bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]') || exit 2; bin=${bin%.exe}; bin=${bin%.cmd}
+        bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}
+        [ -n "$bin" ] || [ -z "${1##*[/\\]}" ] || exit 2
     fi
     case "$bin" in *'$'*|*'`'*) bin='*' ;; esac
     case " $runners " in
@@ -164,7 +165,8 @@ scan_words() {
                 esac
             done
             [ $# -gt 0 ] || return 0
-            bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]') || exit 2; bin=${bin%.exe}; bin=${bin%.cmd}
+            bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}
+            [ -n "$bin" ] || [ -z "${1##*[/\\]}" ] || exit 2
             case "$bin" in *'$'*|*'`'*) bin='*' ;; esac
             ;;
     esac

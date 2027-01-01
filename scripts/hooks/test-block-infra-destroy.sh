@@ -117,7 +117,7 @@ if [ -f "$HOOK" ]; then
 fi
 
 if [ -f "$HOOK" ]; then
-    shim=$(mktemp -d "${TMPDIR:-/tmp}/infra-tr.XXXXXX") || exit 1
+    shim=$(mktemp -d "${TMPDIR:-$HOME}/infra-tr.XXXXXX") || exit 1
     cat >"$shim/tr" <<'EOF'
 #!/bin/sh
 if [ "$1" = '[:upper:]' ]; then
