@@ -21,7 +21,7 @@ git init -qb feat/example "$HIMMEL_REPO"
 cd "$HIMMEL_REPO" || exit 2
 git -c user.name=test -c user.email=test commit --allow-empty -qm example
 head=$(git rev-parse HEAD)
-bash "$root/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$PWD" >/dev/null
+bash "$root/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$PWD" >/dev/null
 route() {
     node "$root/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --exclude-family anthropic "$@"
 }

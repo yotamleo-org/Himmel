@@ -143,7 +143,7 @@ _arm_realpath() {
     # prim-ok: on the hook hot path, where sourcing prim.sh adds a process to every hook; canon_path also needs an existing path and this one tolerates a missing one (realpath -m)
     _p=$(realpath -m "$1" 2>/dev/null) || _p=""
     if [ -z "$_p" ] && command -v py_armor_capture >/dev/null 2>&1; then
-        if py_armor_capture -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False))' "$1" 2>/dev/null; then
+        if py_armor_capture -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False))' "$1" 2>/dev/null; then
             _p="$PY_ARMOR_OUT"
         fi
     fi

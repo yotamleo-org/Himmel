@@ -1394,7 +1394,7 @@ elif ! cp "$(dirname "$IS")/anchor-handoff.sh" "$SHIM4/oldcr/anchor-handoff.sh";
 elif ! git -C "$(dirname "$IS")" show "$OLD_IS_SHA:scripts/cr/impacted-suites.sh" > "$SHIM4/oldcr/impacted-suites.sh"; then
     fail "old-selector control setup: $OLD_IS_SHA is present but its selector could not be read"
 else
-    old_out="$( cd "$FX" && LC_ALL=C bash "$SHIM4/oldcr/impacted-suites.sh" "$range" 2>/dev/null )"
+    { old_out="$( cd "$FX" && env LC_ALL=C bash "$SHIM4/oldcr/impacted-suites.sh" "$range" )"; } 2>/dev/null
     cmp_out="$(grep -vxF scripts/parity/test-ws5-invariants.sh <<< "$out")"
     if [ "$old_out" = "$cmp_out" ] && [ -n "$old_out" ]; then pass "same list as the pre-change selector (old-selector control)"; else fail "old selector differs: old=[$old_out] new=[$out]"; fi
 fi
@@ -1938,7 +1938,7 @@ else
     out="$( cd "$CL" && "$_TIMEOUT_BIN" "$l_bound" bash "$IS" "$lrange" 2>/dev/null )"; rc=$?
     l_wall=$((SECONDS - l_start))
     l_want="$(for s in $(seq 1 900); do printf 'scripts/test-big-%s.sh\n' "$s"; done | LC_ALL=C sort)"
-    l_got="$(LC_ALL=C sort <<< "$out")"
+    l_got="$(env LC_ALL=C sort <<< "$out")"
     if [ "$rc" -eq 0 ] && [ "$l_got" = "$l_want" ]; then pass "L1 a 900-suite range is read in ${l_wall}s inside the ${l_bound} s bound, with exactly the 900 suite names"; else fail "L1 large range: rc=$rc suites=$(grep -c . <<< "$out") wall=${l_wall}s (rc 124 = over the ${l_bound} s bound; first line: $(head -n 1 <<< "$out"))"; fi
 fi
 
@@ -2347,8 +2347,8 @@ done
 if [ -z "$lx_u" ]; then
     fail "IS6 control: neither C.UTF-8 nor en_US.UTF-8 is reported as LC_CTYPE by locale on this host"
 else
-    lx_i1=$( cd "$LX" && LC_ALL=C bash "$IS" --lister-id 2>/dev/null )
-    lx_i2=$( cd "$LX" && LC_ALL="$lx_u" bash "$IS" --lister-id 2>/dev/null )
+    { lx_i1=$( cd "$LX" && env LC_ALL=C bash "$IS" --lister-id ); } 2>/dev/null
+    { lx_i2=$( cd "$LX" && env LC_ALL="$lx_u" bash "$IS" --lister-id ); } 2>/dev/null
     if [ -n "$lx_i1" ] && [ -n "$lx_i2" ] && [ "$lx_i1" != "$lx_i2" ]; then pass "IS6 --lister-id differs between LC_ALL=C and $lx_u"; else fail "IS6 lister id under C / $lx_u: $lx_i1 / $lx_i2"; fi
 fi
 mkdir -p "$LS/shim-locale-2nd" "$LS/shim-locale-fail"
@@ -4408,7 +4408,7 @@ mkdir -p "$NB/scripts"
 nb_skip=""
 nb_setup_bad=""
 printf '# probe\n' > "$NB/scripts/nb-probe.sh" && [ -f "$NB/scripts/nb-probe.sh" ] || nb_setup_bad=1
-[ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" = UTF-8 ] || nb_skip="no C.UTF-8 locale"
+{ [ "$(LC_ALL=C.UTF-8; export LC_ALL; locale charmap)" = UTF-8 ]; } 2>/dev/null || nb_skip="no C.UTF-8 locale"
 if [ -z "$nb_skip" ] && [ -z "$nb_setup_bad" ]; then
     { printf '# selector: tree-scan\n' > "$NB/$nb_bin" && [ -f "$NB/$nb_bin" ]; } 2>/dev/null || nb_skip="the filesystem cannot hold a non-UTF-8 name"
 fi
@@ -4424,7 +4424,7 @@ else
     git -C "$NB" add -A
     git -C "$NB" commit -q -m "feat: add a file"
     nb_range="$(git -C "$NB" rev-parse HEAD~1)..$(git -C "$NB" rev-parse HEAD)"
-    nb_out="$( cd "$NB" && LC_ALL=C.UTF-8 bash "$IS" "$nb_range" 2>/dev/null )"; nb_rc=$?
+    { nb_out="$( cd "$NB" && { LC_ALL=C.UTF-8; export LC_ALL; bash "$IS" "$nb_range"; } )"; } 2>/dev/null; nb_rc=$?
     if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
 fi
 
@@ -4785,12 +4785,12 @@ bt_git commit -q -m odd || { fail "batch: could not commit the odd fixture"; exi
 bt_change || { fail "batch: could not commit the change after the odd fixture"; exit 1; }
 bt_utf8=""
 for bt_l in C.UTF-8 en_US.UTF-8; do
-    if bt_charmap="$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" && [ "$bt_charmap" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
+    if { bt_charmap="$(LC_ALL="$bt_l"; export LC_ALL; locale charmap)"; } 2>/dev/null && [ "$bt_charmap" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
     printf '  note  batch: locale %s gives no UTF-8 charmap here\n' "$bt_l"
 done
 if [ -z "$bt_utf8" ]; then
     fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
-elif ! bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"; then
+elif ! bt_odd_out="$(LC_ALL="$bt_utf8"; export LC_ALL; bt_is)"; then
     fail "batch: lister failed for the odd fixture: $(cat "$BT/.git/shim/err")"
 else
     pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"

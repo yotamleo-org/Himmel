@@ -1689,7 +1689,7 @@ lg -C "$CHK" checkout -q -b da-chain "$J"
 K=(); prev=$J; for i in 1 2 3 4 5 6 7 8 9; do prev=$(dcommit notes.txt "k$i"); K[i]=$prev; done
 lg -C "$CHK" checkout -q feat/da
 export HIMMEL_REPO="$CHK" CR_LEDGER="$CHK/.git/cr-critic-scores.jsonl"
-bash "$REAL/scripts/cr/set-impl-family.sh" --model gemini-4-neon --source "t3:author-da" --actor launcher --worktree "$CHK" >/dev/null || { echo "FATAL: set-impl-family" >&2; exit 1; }
+bash "$REAL/scripts/handover/set-impl-family.sh" --model gemini-4-neon --source "t3:author-da" --actor launcher --worktree "$CHK" >/dev/null || { echo "FATAL: set-impl-family" >&2; exit 1; }
 
 PRN=201 BR=feat/da
 ask_row() {
@@ -1709,7 +1709,7 @@ t3v() {
     jd="$(bash "$REAL/scripts/judge-dir.sh" --t3 "$tid")" || return 1
     ev="$jd/ev-$tcount.md"
     if [ "$ans" = NO-GO ]; then printf 'class: other\nclass-reason: test veto\n\nchecked diff at %s\n' "$head" > "$ev"; else printf 'checked diff at %s\n' "$head" > "$ev"; fi
-    (cd "$CHK" && bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$ans" "$head" --pr "$PRN" --branch "$BR" --evidence-file "$ev" \
+    (cd "$CHK" && bash "$REAL/scripts/handover/write-verdict.sh" "$qid" "$ans" "$head" --pr "$PRN" --branch "$BR" --evidence-file "$ev" \
         --model "$model" --effort "$eff" --provider "$prov" --thread-id "$tid" --route-id "$route" --judge "$name" "$@" >/dev/null) || return 1
 }
 vpath() { find "$D/handover" -path "*/verdicts/$1/$2.md" | head -n 1; }
@@ -1863,7 +1863,7 @@ newrid; ask_row "$RID" deep first trust "$J"; RJN=$RID
 printf '{"type":"assistant","message":{"model":"claude-opus-5-6"}}\n' > "$HOME/.claude/projects/nat/$NSID.jsonl"
 bash "$REAL/scripts/handover/launch-record.sh" dal-nat bare native judge "$NSID" opus "$RJN" high --head "$J" --branch "$BR" --pr "$PRN" >/dev/null || dfail "fixture: native launch"
 njd="$(bash "$REAL/scripts/judge-dir.sh" "$PRN" n)"; printf 'native checked %s\n' "$J" > "$njd/ev.md"
-(cd "$CHK" && CLAUDE_CODE_SESSION_ID="$NSID" bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" daqn GO "$J" --pr "$PRN" --branch "$BR" --evidence-file "$njd/ev.md" \
+(cd "$CHK" && CLAUDE_CODE_SESSION_ID="$NSID" bash "$REAL/scripts/handover/write-verdict.sh" daqn GO "$J" --pr "$PRN" --branch "$BR" --evidence-file "$njd/ev.md" \
     --model claude-opus-5-6 --effort high --route-id "$RJN" --judge anchor >/dev/null) || dfail "fixture: native anchor"
 mkH dah-nat "$HF" daqn; VNAT=$HV
 out=$(gsnap go_delta_anchor_ok "$VNAT" "$REAL" "$HF" "$CHK" cross-family); rc=$?

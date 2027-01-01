@@ -76,7 +76,7 @@ prs="$("$GH_READ_BIN" pr list ${repo:+--repo "$repo"} --state open --limit "${ST
 alive="$(pgrep -af 'claude .*-n HIMMEL-' 2>/dev/null)"  # swallow-ok: rc is checked on the next line
 [ "$?" -le 1 ] || { printf 'STUCK-UNKNOWN pgrep failed\n'; exit 3; }
 
-SS_PR_LIMIT="${STUCK_SCAN_PR_LIMIT:-1000}" SS_MIRROR="$mirror" SS_VERSION="$version" SS_MIN="$min" SS_PRS="$prs" SS_ALIVE="$alive" SS_NOW="${STUCK_SCAN_NOW:-}" python3 - <<'PY'
+SS_PR_LIMIT="${STUCK_SCAN_PR_LIMIT:-1000}" SS_MIRROR="$mirror" SS_VERSION="$version" SS_MIN="$min" SS_PRS="$prs" SS_ALIVE="$alive" SS_NOW="${STUCK_SCAN_NOW:-}" python3 -I - <<'PY'
 import datetime, glob, json, os, re, sys
 
 IN_WORK = {'In Progress', 'In Review', 'IN CI'}

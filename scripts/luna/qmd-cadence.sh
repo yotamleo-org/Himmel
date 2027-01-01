@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # qmd-cadence.sh — arm/status/disarm the recurring qmd reindex cadence
 # Exit: 0 ok, 1 usage, 2 environment unusable, 3 already armed, 4 crontab not written.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 TASK_PREFIX="HIMMEL-Qmd-"
@@ -26,6 +27,8 @@ RUNNER_SCRIPT="$REINDEX_SCRIPT"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/cadence-format.sh"
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/crontab-locked-rmw.sh" || exit 4
+# shellcheck source=../cadence-cron.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../cadence-cron.sh" || exit 4
 
 # shellcheck source=../lib/macos-fda-warning.sh
 # shellcheck disable=SC1091
@@ -311,7 +314,7 @@ cron_read() {
     rc=$?
     set -e
     if [ "$rc" -ne 0 ]; then
-        if [ "$rc" -eq 1 ] && { [ ! -s "$err_file" ] || grep -qi 'no crontab' "$err_file"; }; then
+        if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err_file")"; then
             CRON_TAB=""
         else
             echo "ERR qmd-cadence: crontab -l failed (rc=$rc) — refusing to treat as empty crontab:" >&2
@@ -402,7 +405,7 @@ cmd_status() {
     cron_read
     echo "qmd-cadence status:"
     local entries sched n_entries dup=""
-    entries=$(printf '%s\n' "$CRON_TAB" | awk -v marker="# $TASK_REINDEX" '!/^[[:space:]]*#/ && index($0, marker)')
+    entries=$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_REINDEX")
     if [ -n "$entries" ]; then
         sched=$(printf '%s\n' "$entries" | awk 'NR == 1 {print $1, $2, $3, $4, $5}')
         n_entries=$(printf '%s\n' "$entries" | grep -c .)

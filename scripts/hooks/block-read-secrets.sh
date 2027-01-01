@@ -430,7 +430,9 @@ g4_secret_path() {
         _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
         cloud_cred_path "$_TOLOWER_OUT" && return 0
         d="$raw"
-        case "$d" in /*) ;; *) d="$PWD/${d#./}" ;; esac
+        if [[ $d != /* && ! $_TOLOWER_OUT =~ /(\.ssh|\.aws|\.kube|\.docker|gh|config-audit|\.himmel|\.config/himmel)/|/config-audit$|^/proc/ ]]; then
+            d="$PWD/${d#./}"
+        fi
         if [ "$c" != "$d" ]; then
             is_secret_basename "$c" && return 0
             g4_secret_path "$c" resolved && return 0
@@ -1080,6 +1082,7 @@ rs_ast_prove() {
                 compgen -G "$pat" || [ "$?" -le 1 ] || exit 3
                 exit 0
             ) || { RS_AST_WHY="the glob $pat could not be expanded in $d"; return 1; }
+            if m=$(LC_ALL=C sort -u <<<"$ms"); then ms=$m; fi
             while IFS= read -r m; do
                 [ -n "$m" ] || continue
                 case "$m" in /*) ;; *) m=$d/$m ;; esac
@@ -1383,6 +1386,7 @@ g4_glob_secret() {
     set +f
     # shellcheck disable=SC2086 # the glob is the point
     for m in $v; do
+        case "$m" in /* | '~'*) ;; *) if [ -z "${CR_FLOOR_KEY_DIR:-}" ] && _fp_plain_file "$PWD/$m"; then continue; fi ;; esac
         if is_secret_path "$m"; then set -f; return 0; fi
     done
     set -f
@@ -2568,6 +2572,19 @@ case "$tool" in
     Bash|PowerShell)
         cmd="$_rd_cmd"
         [ -z "$cmd" ] && exit 0
+        has_special_blank() {
+            local LC_ALL=C
+            case "$1" in
+                *[$'\v\f']* | *$'\xc2'[$'\x85\xa0']* | *$'\xe1\x9a\x80'* | *$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']* | *$'\xe2\x81\x9f'* | *$'\xe3\x80\x80'*) return 0 ;;
+            esac
+            return 1
+        }
+        if has_special_blank "$cmd"; then
+            case "${BASH_SOURCE[0]}" in */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;; *) _gu_lib=lib/guard-unwrap.sh ;; esac
+            # shellcheck source=lib/guard-unwrap.sh
+            if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then echo "block-read-secrets: cannot load $_gu_lib - failing closed" >&2; exit 2; fi
+            guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
+        fi
         if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
             case "${BASH_SOURCE[0]}" in
                 */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;;

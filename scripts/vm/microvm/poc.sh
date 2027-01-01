@@ -721,7 +721,7 @@ if [ -e ~/.himmel-run/in.bundle ]; then git -C ~/.himmel-run/origin fetch -q ~/.
 git -C ~/.himmel-run/origin worktree add -q -B $branch '$wt' $base
 cd '$wt'
 [ "\$(git rev-parse HEAD)" = $base ]
-now=\$(python3 -c '
+now=\$(python3 -I -c '
 import yaml
 for r in yaml.safe_load(open(".pre-commit-config.yaml"))["repos"]:
     if r["repo"] not in ("local", "meta"):

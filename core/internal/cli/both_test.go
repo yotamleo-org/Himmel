@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -25,6 +26,7 @@ type bothRow struct {
 	denies bool
 	index  string
 	alone  bool
+	dir    string
 }
 
 const (
@@ -103,7 +105,7 @@ func (tr *trial) today(row bothRow, seen string) (answer, error) {
 		args = append(args, tr.script(name))
 	}
 	cmd := exec.Command("node", args...)
-	cmd.Dir = tr.dir
+	cmd.Dir = cmp.Or(row.dir, tr.dir)
 	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + tr.home, "TMPDIR=" + tr.t.TempDir(), "CLAUDE_PROJECT_DIR=" + tr.dir, "SEEN=" + seen}, row.env...)
 	cmd.Stdin = strings.NewReader(row.input)
 	var out, errOut bytes.Buffer

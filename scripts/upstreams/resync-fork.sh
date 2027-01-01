@@ -149,7 +149,7 @@ if [ ! -f "$REGISTRY" ]; then
   exit 2
 fi
 
-entry_out=$(python3 - "$REGISTRY" "$NAME" "$REPO_ROOT" <<'PY' 2>&1 | tr -d '\r'
+entry_out=$(python3 -I - "$REGISTRY" "$NAME" "$REPO_ROOT" <<'PY' 2>&1 | tr -d '\r'
 import json, os, re, sys
 
 reg_path, name, repo_root = sys.argv[1], sys.argv[2], sys.argv[3]

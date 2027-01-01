@@ -346,7 +346,8 @@ plan and needs no matrix of its own.
 
 ## A suite never writes the station's live state (the decoy home)
 
-In a CI shard `scripts/ci/home-canary.sh` exports `HIMMEL_CANARY_HOME`, and
+In a CI shard, and in the `tests` jobs of a pull request,
+`scripts/ci/home-canary.sh` exports `HIMMEL_CANARY_HOME`, and
 `run-shell-tests.sh` then runs each suite with `HOME` at a **decoy station home**
 (one per lane) built by `scripts/ci/live-witness.sh`:
 

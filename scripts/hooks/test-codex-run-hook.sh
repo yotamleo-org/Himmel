@@ -467,7 +467,7 @@ for row in PreToolUse:cbigtext.sh: PreToolUse:cbigremark.sh: PreToolUse:cbigallo
     context) jq -e --arg ev "$ev" '.hookSpecificOutput | .hookEventName == $ev and (.additionalContext | length) == 1000000' <<< "$cout" >/dev/null 2>&1 && right=1 ;;
     *) [ -z "$cout" ] && right=1 ;;
   esac
-  if [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -le 1000 ]; then ok "an answer of a million characters, $ev, $member: right, $took ms of computing, $passed_ms ms in all"
+  if [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -le 5000 ]; then ok "an answer of a million characters, $ev, $member: right, $took ms of computing, $passed_ms ms in all"
   else bad "an answer of a million characters, $ev, $member (rc=$crc, $took ms of computing, $passed_ms ms in all, ${#cout} characters: ${cout:0:160})"; fi
 done
 

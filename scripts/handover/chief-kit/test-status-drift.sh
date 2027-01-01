@@ -1678,6 +1678,8 @@ reset "In Progress"; owned "$K"; jl "$K" "In Progress"; pr 7 "[$K] feat" aaa111;
 rm -rf "$tmp/snap"
 bash "$SWEEP" --snapshot-out "$tmp/snap" >/dev/null 2>&1
 check "3b: the sweep keeps its snapshot where it is asked to" "$([ -f "$tmp/snap/prs.json" ] && [ -f "$tmp/snap/threads.tsv" ] && echo kept || echo none)" kept
+bash "$SWEEP" --snapshot-out "$tmp/gone-stage/snap" >/dev/null 2>&1
+check "3b: a sweep does not bring back a stage folder that is gone" "$([ -e "$tmp/gone-stage" ] && echo back || echo gone)" gone
 printf '%s\n' "In Progress" > "$FX/status.$K"
 drift
 live=$(grep -v '^sdrift=' "$tmp/dout")

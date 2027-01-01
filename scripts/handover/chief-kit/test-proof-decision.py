@@ -1924,7 +1924,7 @@ class ChiefDecision(unittest.TestCase):
         stub.mkdir()
         log = self.b / 'fsync.log'
         flag = self.b / 'failed-once'
-        (stub / 'python3').write_text('#!/bin/bash\nif [ "$1" = -c ] && [[ "$2" == *os.fsync* ]]; then echo sync >> ' + str(log) + '\n'
+        (stub / 'python3').write_text('#!/bin/bash\nif [ "$2" = -c ] && [[ "$3" == *os.fsync* ]]; then echo sync >> ' + str(log) + '\n'
                                       '  if [ ! -e ' + str(flag) + ' ]; then touch ' + str(flag) + '; exit 1; fi\nfi\nexec ' + shutil.which('python3') + ' "$@"\n')
         (stub / 'python3').chmod(0o755)
         env = {'PATH': str(stub) + ':' + os.environ['PATH']}
