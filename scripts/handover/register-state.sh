@@ -130,10 +130,9 @@ STATE_ROOT="$STATE_HOST/$USER_ARG"
 mkdir -p "$(dirname "$REG")"
 LOCK="$REG.lock"
 tries=0
-while :; do
-    # prim-ok: a 10 s bounded wait ending in an explicit busy error naming the lock; with_lock waits without limit
-    if mkdir "$LOCK" 2>/dev/null; then
-        claim_file "$LOCK/owner" && break
+# prim-ok: a 10 s bounded wait ending in an explicit busy error naming the lock; with_lock waits without limit
+until mkdir "$LOCK" 2>/dev/null && claim_file "$LOCK/owner"; do
+    if [ "$?" -eq 2 ]; then
         rmdir "$LOCK" 2>/dev/null || true
     fi
     tries=$((tries + 1))

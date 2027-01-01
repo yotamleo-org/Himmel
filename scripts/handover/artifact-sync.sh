@@ -56,10 +56,9 @@ _af_file_hash() {
 
 _af_lock() {
     local _lockdir="${1}.lock" _tries=0
-    while :; do
-        # prim-ok: with_lock waits without a deadline; record must give up after ~10s so a stalled holder cannot hang publishing
-        if mkdir "$_lockdir" 2>/dev/null; then
-            claim_file "$_lockdir/owner" && break
+    # prim-ok: with_lock waits without a deadline; record must give up after ~10s so a stalled holder cannot hang publishing
+    until mkdir "$_lockdir" 2>/dev/null && claim_file "$_lockdir/owner"; do
+        if [ "$?" -eq 2 ]; then
             rmdir "$_lockdir" 2>/dev/null || true
         fi
         _tries=$((_tries + 1))
