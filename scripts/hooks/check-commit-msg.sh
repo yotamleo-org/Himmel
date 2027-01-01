@@ -149,10 +149,10 @@ fi
 FIRST_LINE=$(printf '%s\n' "${COMMIT_MSG}" | head -1)
 
 if printf '%s\n' "${FIRST_LINE}" | grep -Eq '^Revert ".+"$'; then
-  REVERT_LINE=$(printf '%s\n' "${COMMIT_MSG}" | grep -E '^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})\.$' | head -1)
+  REVERT_LINE=$(printf '%s\n' "${COMMIT_MSG}" | grep -E '^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})(\.|, reversing)$' | head -1)
   if [ -n "${REVERT_LINE}" ]; then
     REVERTED_HASH="${REVERT_LINE#This reverts commit }"
-    REVERTED_HASH="${REVERTED_HASH%.}"
+    REVERTED_HASH="${REVERTED_HASH%%[.,]*}"
     if git cat-file -e "${REVERTED_HASH}^{commit}" >/dev/null 2>&1; then
       exit 0
     fi
@@ -167,29 +167,6 @@ STRIPPED=$(printf '%s\n' "${COMMIT_MSG}" | sed '/^#/d' | sed '/^[[:space:]]*$/d'
 if [ -z "${STRIPPED}" ]; then
   exit 0
 fi
-
-SCRIPTED_COMMITTERS=("scripts/graphify/graph-publish.sh=graphify-out/")
-
-scripted_committer_ok() {
-  local gen entry staged p
-  gen=$(printf '%s\n' "${COMMIT_MSG}" | sed -n 's/^Generated-by:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' | head -1)
-  [ -n "$gen" ] || return 1
-  for entry in "${SCRIPTED_COMMITTERS[@]}"; do
-    [ "$gen" = "${entry%%=*}" ] || continue
-    staged=$(git diff --cached --name-only --no-renames) || return 1
-    [ -n "$staged" ] || return 1
-    while IFS= read -r p; do
-      case "$p" in
-        "${entry#*=}"*) ;;
-        *) return 1 ;;
-      esac
-    done <<EOF
-$staged
-EOF
-    return 0
-  done
-  return 1
-}
 
 agent_session() {
   local v
@@ -206,7 +183,7 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
   if agent_session; then
     MODEL_TRAILER_RE='^[[:space:]]*Co-Authored-By:.*(claude|opus|sonnet|haiku|fable|gpt|codex|gemini|glm)'
     MODEL_TRAILER_HIT=$(printf '%s\n' "${COMMIT_MSG}" | sed 's/<[^>]*>//g' | grep -Ei "${MODEL_TRAILER_RE}")
-    if [ -z "${MODEL_TRAILER_HIT}" ] && ! scripted_committer_ok; then
+    if [ -z "${MODEL_TRAILER_HIT}" ]; then
       if [ "$ATTEST_REFUSE" -eq 1 ]; then
         echo "COMMIT REJECTED: this commit comes from an agent session and its message has no 'Co-Authored-By:' trailer naming a model." >&2
         echo "  Fix: Co-Authored-By: <model name> <noreply@anthropic.com>" >&2

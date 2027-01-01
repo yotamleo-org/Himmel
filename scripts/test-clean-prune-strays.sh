@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic test for the merged-worktree untracked-stray prune logic in
-# clean-garden.sh. Temp git repo + real worktrees + a stub gh
-# whose merged-PR query returns >0 so the dirty check is reached. Follows the
-# pattern of scripts/test-cr-marker-sweep.sh.
+# clean-garden.sh.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

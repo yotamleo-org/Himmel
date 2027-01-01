@@ -64,22 +64,6 @@ A fenced paragraph. [enforced: no-such-hook]
 run "$T/fence.md"
 if [ "$RC" -eq 0 ]; then pass "fenced bullets ignored -> 0"; else fail "fence exit $RC: $OUT"; fi
 
-put graphify.md '## rules
-
-- Tagged. [prose]
-
-## graphify
-
-- upstream owned, untagged
-
-Upstream paragraph. [enforced: no-such-hook]
-
-## after
-
-- Tagged again. [prose]'
-run "$T/graphify.md"
-if [ "$RC" -eq 0 ]; then pass "graphify section ignored -> 0"; else fail "graphify exit $RC: $OUT"; fi
-
 put unknown.md '- Rule. [enforced: no-such-hook]'
 run "$T/unknown.md"
 if [ "$RC" -eq 1 ] && has "no-such-hook"; then pass "unknown hook name -> 1"; else fail "unknown exit $RC: $OUT"; fi

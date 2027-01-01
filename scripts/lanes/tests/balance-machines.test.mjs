@@ -84,7 +84,10 @@ test('CLI exit codes', () => {
   assert.deepEqual(JSON.parse(bal.stdout), { balanced: true });
   writeFileSync(cfg, '[{"id":1}]');
   assert.equal(run('validate', '--config', cfg).status, 2);
-  assert.equal(run('validate', '--config', join(dir, 'nope.json')).status, 2);
+  assert.match(run('validate', '--config', cfg).stderr, /invalid machine list.*balance-machines.mjs init-example/i);
+  const missing = run('validate', '--config', join(dir, 'nope.json'));
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /missing machine list.*balance-machines.mjs init-example/i);
 });
 
 test('malformed occupancy and quota are refused with exit 2 naming the key', () => {

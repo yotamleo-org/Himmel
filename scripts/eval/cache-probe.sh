@@ -1,55 +1,63 @@
 #!/usr/bin/env bash
-# scripts/eval/cache-probe.sh - measure prompt-cache behaviour from session
-# transcripts. READ-ONLY: it only reads the JSONL files you give
-# it, prints a deterministic report, and exits with a verdict code. It is the
-# check behind docs/internals/prompt-cache.md - a cache claim is not TRUE until
-# one of these modes (or a fixture scenario in test-cache-probe.sh) shows it.
-#
-# Usage:
-#   cache-probe.sh invalidation --event <epoch|YYYY-MM-DDTHH:MM:SSZ|@file> \
-#                  [--turns N] [--min-turns N] <session.jsonl>...
-#       Did the event invalidate the prompt cache of the sessions live across
-#       it? Per session: cache_read vs cache_creation for the N turns before
-#       and after; only the FIRST transition after the event is judged (a
-#       prefix change shows on the next turn, so a later rewrite is unrelated).
-#       A transition is a full-prefix REWRITE when cache_read
-#       collapses (< half the previous turn's) while cache_creation carries the
-#       load; a rewrite is then explained away as `compacted` (a
-#       compact_boundary row between the turns, or the context shrank > 25%)
-#       or `ttl` (the gap to the previous turn reached the session's cache TTL),
-#       and only an unexplained one is `invalidated`.
-#         exit 0 not-invalidated (>= 1 kept session, no invalidated one)
-#         exit 1 invalidated     (any session invalidated)
-#         exit 2 inconclusive    (no session both sides of the event, or every
-#                                 live one was explained by compaction/ttl)
-#   cache-probe.sh idle-gap <session.jsonl>...
-#       Does an idle gap past the TTL re-pay the prefix, and a shorter one not?
-#       The TTL is per session: 3600s when the last cache write used the 1h
-#       tier (usage.cache_creation.ephemeral_1h_input_tokens), else 300s.
-#         exit 0 ttl-consistent | 1 ttl-inconsistent | 2 inconclusive
-#       Each counted warm_rewrote also prints a `rewrite-cause` line: entrypoint,
-#       restart=yes when a SessionStart:resume sits between the two turns, what
-#       the new request changed against the previous one (tools-removed/added/
-#       changed, system-changed, message-changed:<first index>,
-#       history-truncated:<new length>, from the transcript's api-request rows;
-#       no-request-rows when either turn has no request row of its own), and
-#       the thinking_drop as <reason>:<blocks>@<first message index>.
-#   cache-probe.sh first-turn <session.jsonl>...
-#       Does a session's first request read a warm shared prefix
-#       (cache_read_input_tokens > 0), or start cold?
-#         exit 0 warm-start (>= half the sessions) | 1 cold-start | 2 no sessions
-#   exit 64 = usage error (bad mode/flag/event, unreadable file).
-#
-# Every mode ends with `verdict: <word> <counts>` and a `read-ratio:` line
-# (cache_read / (input + cache_read + cache_creation) over the turns used).
-# Rows are deduplicated by message.id (a message streams as several rows that
-# repeat one usage object) and sorted by timestamp. Needs bash 3.2+ and jq.
-#
+# scripts/eval/cache-probe.sh - measure prompt-cache behaviour from session transcripts, read-only.
 
 set -u
 
 usage() {
-  sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//' >&2
+  cat >&2 <<'USAGE'
+scripts/eval/cache-probe.sh - measure prompt-cache behaviour from session
+transcripts. READ-ONLY: it only reads the JSONL files you give
+it, prints a deterministic report, and exits with a verdict code. It is the
+check behind docs/internals/prompt-cache.md - a cache claim is not TRUE until
+one of these modes (or a fixture scenario in test-cache-probe.sh) shows it.
+
+Usage:
+  cache-probe.sh invalidation --event <epoch|YYYY-MM-DDTHH:MM:SSZ|@file> \
+                 [--turns N] [--min-turns N] <session.jsonl>...
+      Did the event invalidate the prompt cache of the sessions live across
+      it? Per session: cache_read vs cache_creation for the N turns before
+      and after; only the FIRST transition after the event is judged (a
+      prefix change shows on the next turn, so a later rewrite is unrelated).
+      A transition is a full-prefix REWRITE when cache_read
+      collapses (< half the previous turn's) while cache_creation carries the
+      load; a rewrite is then explained away as `compacted` (a
+      compact_boundary row between the turns, or the context shrank > 25%)
+      or `ttl` (the gap to the previous turn reached the session's cache TTL),
+      and only an unexplained one is `invalidated`.
+        exit 0 not-invalidated (>= 1 kept session, no invalidated one)
+        exit 1 invalidated     (any session invalidated)
+        exit 2 inconclusive    (no session both sides of the event, or every
+                                live one was explained by compaction/ttl)
+  cache-probe.sh idle-gap <session.jsonl>...
+      Does an idle gap past the TTL re-pay the prefix, and a shorter one not?
+      The TTL is per session: 3600s when the last cache write used the 1h
+      tier (usage.cache_creation.ephemeral_1h_input_tokens), else 300s.
+        exit 0 ttl-consistent | 1 ttl-inconsistent | 2 inconclusive
+      Each counted warm_rewrote also prints a `rewrite-cause` line: entrypoint,
+      restart=yes when a SessionStart:resume sits between the two turns, what
+      the new request changed against the previous one (tools-removed/added/
+      changed, system-changed, message-changed:<first index>,
+      history-truncated:<new length>, from the transcript's api-request rows;
+      no-request-rows when either turn has no request row of its own), and
+      the thinking_drop as <reason>:<blocks>@<first message index>.
+  cache-probe.sh first-turn <session.jsonl>...
+      Does a session's first request read a warm shared prefix
+      (cache_read_input_tokens > 0), or start cold?
+        exit 0 warm-start (>= half the sessions) | 1 cold-start | 2 no sessions
+  cache-probe.sh summary [--since <epoch|YYYY-MM-DDTHH:MM:SSZ|@file>]
+                 [--until <epoch|YYYY-MM-DDTHH:MM:SSZ|@file>] <session.jsonl>...
+      Per-session and fleet JSON summary over a window: cache read ratio,
+      cold rewrites split into ttl, compacted and invalidated, and the tokens
+      those rewrites wrote.
+        exit 0 ok
+  exit 64 = usage error (bad mode/flag/event, unreadable file).
+
+Every mode ends with `verdict: <word> <counts>` and a `read-ratio:` line
+(cache_read / (input + cache_read + cache_creation) over the turns used).
+Rows are deduplicated by message.id (a message streams as several rows that
+repeat one usage object) and sorted by timestamp. Needs bash 3.2+ and jq.
+
+USAGE
   exit 64
 }
 die() { echo "cache-probe: $*" >&2; exit 64; }
@@ -58,12 +66,14 @@ command -v jq >/dev/null 2>&1 || die "jq is required"
 
 [ $# -ge 1 ] || usage
 MODE="$1"; shift
-case "$MODE" in invalidation|idle-gap|first-turn) ;; -h|--help) usage ;; *) die "unknown mode '$MODE' (invalidation|idle-gap|first-turn)" ;; esac
+case "$MODE" in invalidation|idle-gap|first-turn|summary) ;; -h|--help) usage ;; *) die "unknown mode '$MODE' (invalidation|idle-gap|first-turn|summary)" ;; esac
 
-EVENT_RAW=""; TURNS=3; MIN_TURNS=2; FILES=""
+EVENT_RAW=""; SINCE_RAW=""; UNTIL_RAW=""; HAS_SINCE=0; HAS_UNTIL=0; TURNS=3; MIN_TURNS=2; FILES=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --event) [ $# -ge 2 ] || die "--event needs a value"; EVENT_RAW="$2"; shift 2 ;;
+    --since) [ $# -ge 2 ] || die "--since needs a value"; [ -n "$2" ] || die "unparseable --since ''"; SINCE_RAW="$2"; HAS_SINCE=1; shift 2 ;;
+    --until) [ $# -ge 2 ] || die "--until needs a value"; [ -n "$2" ] || die "unparseable --until ''"; UNTIL_RAW="$2"; HAS_UNTIL=1; shift 2 ;;
     --turns) [ $# -ge 2 ] || die "--turns needs a value"; TURNS="$2"; shift 2 ;;
     --min-turns) [ $# -ge 2 ] || die "--min-turns needs a value"; MIN_TURNS="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -76,16 +86,31 @@ done
 case "$TURNS$MIN_TURNS" in *[!0-9]*) die "--turns/--min-turns must be integers" ;; esac
 if [ "${TURNS:-0}" -lt 1 ] || [ "${MIN_TURNS:-0}" -lt 1 ]; then die "--turns/--min-turns must be >= 1"; fi
 
-EVENT=0
+parse_ts() {
+  local raw="$1" flag="$2" val
+  [ -n "$raw" ] || die "unparseable $flag '$raw'"
+  case "$raw" in
+    @*) local f="${raw#@}"; [ -e "$f" ] || die "$flag file '$f' not found"
+        val=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || die "cannot stat '$f'" ;;
+    *[!0-9]*) val=$(jq -nr --arg e "$raw" '$e | fromdateiso8601' 2>/dev/null) || die "unparseable $flag '$raw' (use epoch seconds or YYYY-MM-DDTHH:MM:SSZ)" ;;
+    *) val="$raw" ;;
+  esac
+  [ -n "$val" ] || die "unparseable $flag '$raw'"
+  printf '%s\n' "$val"
+}
+
+EVENT=0; SINCE="null"; UNTIL="null"
 if [ "$MODE" = invalidation ]; then
   [ -n "$EVENT_RAW" ] || die "invalidation needs --event <epoch|ISO-Z|@file>"
-  case "$EVENT_RAW" in
-    @*) f="${EVENT_RAW#@}"; [ -e "$f" ] || die "event file '$f' not found"
-        EVENT=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || die "cannot stat '$f'" ;;
-    *[!0-9]*) EVENT=$(jq -nr --arg e "$EVENT_RAW" '$e | fromdateiso8601' 2>/dev/null) || die "unparseable --event '$EVENT_RAW' (use epoch seconds or YYYY-MM-DDTHH:MM:SSZ)" ;;
-    *) EVENT="$EVENT_RAW" ;;
-  esac
-  [ -n "$EVENT" ] || die "unparseable --event '$EVENT_RAW'"
+  EVENT=$(parse_ts "$EVENT_RAW" "--event") || exit 64
+fi
+if [ "$HAS_SINCE" -eq 1 ] || [ "$HAS_UNTIL" -eq 1 ]; then
+  [ "$MODE" = summary ] || die "--since/--until are only valid in summary mode"
+  [ "$HAS_SINCE" -eq 1 ] && { SINCE=$(parse_ts "$SINCE_RAW" "--since") || exit 64; }
+  [ "$HAS_UNTIL" -eq 1 ] && { UNTIL=$(parse_ts "$UNTIL_RAW" "--until") || exit 64; }
+  if [ "$SINCE" != null ] && [ "$UNTIL" != null ] && [ "$SINCE" -gt "$UNTIL" ]; then
+    die "--since must be <= --until"
+  fi
 fi
 
 read -r -d '' JQ_PROG <<'JQ'
@@ -177,6 +202,48 @@ def changes($a; $b; $shapes; $byid):
             "cause=" + (changes(request($i); request($j); $shapes; $byid) | join(";")),
             "drop=\($drop)" ]
         | @tsv )
+  elif $mode == "summary" then
+    ($T | map(select(($since == null or .t >= $since) and ($until == null or .t <= $until)))) as $W
+    | if ($W | length) == 0 then empty
+      else
+        (reduce $T[] as $x ({ ttl: 300, last_ttl: 300, prev: null, rw: [] };
+          (if .prev != null and ($since == null or $x.t >= $since) and ($until == null or $x.t <= $until)
+           then cls(.prev; $x; comp(.prev; $x); .ttl) else "kept" end) as $k
+          | (if $x.cc > 0 then (if $x.h1 > 0 then 3600 else 300 end) else .ttl end) as $nttl
+          | {
+              ttl: $nttl,
+              last_ttl: (if ($until == null or $x.t <= $until) then $nttl else .last_ttl end),
+              prev: $x,
+              rw: (.rw + (if $k != "kept" then [{ k: $k, cc: $x.cc }] else [] end))
+            }
+        )) as $st
+        | ($W | map(.cr) | add // 0) as $wcr
+        | ($W | map(.in + .cr + .cc) | add // 0) as $wall
+        | $st.rw as $rw
+        | ($rw | map(select(.k == "ttl"))) as $rt
+        | ($rw | map(select(.k == "compacted"))) as $rc
+        | ($rw | map(select(.k == "invalidated"))) as $ri
+        | {
+            session: $sid,
+            turns: ($W | length),
+            ttl_s: $st.last_ttl,
+            cache_read: $wcr,
+            total_tokens: $wall,
+            read_ratio: (if $wall > 0 then ($wcr / $wall) else null end),
+            rewrites: {
+              ttl: ($rt | length),
+              compacted: ($rc | length),
+              invalidated: ($ri | length),
+              total: ($rw | length)
+            },
+            rewrite_tokens: {
+              ttl: ($rt | map(.cc) | add // 0),
+              compacted: ($rc | map(.cc) | add // 0),
+              invalidated: ($ri | map(.cc) | add // 0),
+              total: ($rw | map(.cc) | add // 0)
+            }
+          }
+      end
   else
     ($T | map(select(.t < $event)) | .[-$n:]) as $B
     | ($T | map(select(.t >= $event)) | .[:$n]) as $A
@@ -197,15 +264,27 @@ def changes($a; $b; $shapes; $byid):
   end
 JQ
 
-ROWS=""
+ROWS=""; SKIPPED=0
 OLDIFS=$IFS; IFS='
 '
 for f in $(printf '%s\n' "$FILES" | sed '/^$/d' | LC_ALL=C sort); do
   sid=$(basename "$f" .jsonl)
-  row=$(jq -rs --arg mode "$MODE" --arg sid "$sid" --argjson event "$EVENT" \
-        --argjson n "$TURNS" --argjson min "$MIN_TURNS" "$JQ_PROG" "$f") || { IFS=$OLDIFS; die "cannot parse '$f' as JSONL"; }
-  [ -n "$row" ] && ROWS="$ROWS$row
+  if [ "$MODE" = summary ]; then
+    if row=$(jq -crs --arg mode "$MODE" --arg sid "$sid" --argjson event "$EVENT" \
+          --argjson since "$SINCE" --argjson until "$UNTIL" \
+          --argjson n "$TURNS" --argjson min "$MIN_TURNS" "$JQ_PROG" "$f"); then
+      [ -n "$row" ] && ROWS="$ROWS$row
 "
+    else
+      SKIPPED=$((SKIPPED + 1))
+    fi
+  else
+    row=$(jq -rs --arg mode "$MODE" --arg sid "$sid" --argjson event "$EVENT" \
+          --argjson since "$SINCE" --argjson until "$UNTIL" \
+          --argjson n "$TURNS" --argjson min "$MIN_TURNS" "$JQ_PROG" "$f") || { IFS=$OLDIFS; die "cannot parse '$f' as JSONL"; }
+    [ -n "$row" ] && ROWS="$ROWS$row
+"
+  fi
 done
 IFS=$OLDIFS
 
@@ -251,6 +330,38 @@ case "$MODE" in
         printf "read-ratio: %.1f%% over %.0f tokens\n", (all > 0 ? 100 * cr / all : 0), all
         printf "verdict: %s warm=%d cold=%d\n", word, w + 0, n - w
         exit (word == "warm-start") ? 0 : (word == "cold-start" ? 1 : 2)
+      }'
+    exit $? ;;
+  summary)
+    printf '%s' "$ROWS" | jq -s --argjson since "$SINCE" --argjson until "$UNTIL" --argjson skipped "$SKIPPED" '
+      {
+        schema: 1,
+        window: { since: $since, until: $until },
+        skipped_files: $skipped,
+        fleet: (
+          (map(.cache_read) | add // 0) as $cr
+          | (map(.total_tokens) | add // 0) as $all
+          | {
+              sessions: length,
+              turns: (map(.turns) | add // 0),
+              cache_read: $cr,
+              total_tokens: $all,
+              read_ratio: (if $all > 0 then ($cr / $all) else null end),
+              rewrites: {
+                ttl: (map(.rewrites.ttl) | add // 0),
+                compacted: (map(.rewrites.compacted) | add // 0),
+                invalidated: (map(.rewrites.invalidated) | add // 0),
+                total: (map(.rewrites.total) | add // 0)
+              },
+              rewrite_tokens: {
+                ttl: (map(.rewrite_tokens.ttl) | add // 0),
+                compacted: (map(.rewrite_tokens.compacted) | add // 0),
+                invalidated: (map(.rewrite_tokens.invalidated) | add // 0),
+                total: (map(.rewrite_tokens.total) | add // 0)
+              }
+            }
+        ),
+        sessions: .
       }'
     exit $? ;;
 esac

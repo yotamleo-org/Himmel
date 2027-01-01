@@ -192,7 +192,7 @@ func (r *run) reportDenyLine(ctx reportCtx) string {
 		appendLine = "no append report: no usable handover doc was found for this session"
 	}
 	return "himmel: this session can still report while it is refused: ToolSearch select:SendMessage; ListAgents; SendMessage to " +
-		ctx.chief + "; " + appendLine + ". Every other call stays refused: ask your chief to relaunch you through the bypass queue (docs/internals/bypass-launch-route.md)."
+		ctx.chief + "; " + appendLine + ". Every other call stays refused: ask your chief to start you again."
 }
 
 // integrityException returns a notice when a failed member may be skipped,

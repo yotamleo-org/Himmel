@@ -21,8 +21,7 @@ and BASELINE (the 7 days before it), cut by turn timestamp.
 
 `role-drop` and `session-low` apply to `--alert-roles` (default `console,worker`);
 subagent, bridge and other hit rates swing with cold starts, so they are metrics
-only (a real dry run on 2026-10-14 showed subagents 4.2 pts under baseline with
-nothing wrong).
+only (a real dry run showed subagents 4.2 pts under baseline with nothing wrong).
 
 One message per run carries every NEW crossing (max 5 lines shown). A key that
 stays crossed sends nothing. State is committed only for delivered messages, so

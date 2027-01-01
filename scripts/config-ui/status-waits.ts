@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { keyOf } from "./phase-stats";
+
+const keyOf = (branch: string) => { const m = /(?:^|\/)([a-z][a-z0-9]*)-(\d+)(?=-|$)/i.exec(branch); return m ? `${m[1].toUpperCase()}-${m[2]}` : null; };
 
 type Env = Record<string, string | undefined>;
 type Row = { key: string; branch?: string };

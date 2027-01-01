@@ -1,37 +1,6 @@
 // scripts/lanes/cloud-route.mjs
 // classify tickets for the cloud credit lane, write the brief,
 // print the operator launch line.
-//
-// A sibling of fanout-plan.mjs, not an extension of it: /fanout routes an
-// abstract work item to a model tier through a pure function, while this gates a
-// real Jira ticket (live Jira + gh reads) and writes files into the chief
-// bucket. It NEVER launches a session — `claude --cloud` needs a TTY in the
-// operator's terminal and spends credit, so the tool only prints the line.
-//
-// Classes, first match wins:
-//   BLOCKED      ticket not To Do/Backlog/Open, or the file tree or merged-PR list is unknown. A held file
-//                never blocks: the chief's --held list and the files of a CLOUD-OK ticket routed earlier
-//                in the run are information, and the reason of whatever class is picked ends in `overlaps <file> (<why>)`,
-//                a directory it names included (`contains held <file>`)
-//   HOOK-BYPASS  touches scripts/hooks/ (hooks do not run in the cloud, and the
-//                integrity guard locks hook edits out of a normal worker)
-//   LOCAL-NATIVE a trust path (needs a trust-reviewed GO), a run-time need the
-//                cloud lacks by design (luna, a vault, handover state, the state repo
-//                or its specs: private data never leaves the station), more than 3 asks, or no file
-//                named to scope a brief on. graphify and BM25 qmd over the repo
-//                are not such a need: the cloud setup installs both.
-//                qmd query, vector search and embeds are: it has no qmd models.
-//                So is a semantic graphify run (/graphify, --backend): it would
-//                send content to a model backend. Station-bound work is too:
-//                ~/.himmel or ~/.cache state, a test VM
-//                (himmel-ops:vm, vmsdk, VBoxManage), a LIVE ledger, arming a
-//                cadence (at/systemd); VM-only, "on a VM" and VM snapshot wording,
-//                and a named file the tree at the base cannot place
-//   VERIFY-LOCAL a merged PR cites the ticket key, or touches a
-//                file it names, after the ticket was created: it may already be
-//                fixed on main, so a local worker verifies it first (a cloud session
-//                cannot tell, and spends credit on a no-op)
-//   CLOUD-OK     everything else
 import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -120,7 +89,7 @@ export function unresolved(files, tree) {
 export function askLines(description) {
   const lines = description.split('\n');
   const pick = (ls, re) => ls.filter((l) => re.test(l)).map((l) => l.trim());
-  const at = lines.findIndex((l) => /^\s*asks?\s*:/i.test(l));
+  const at = lines.findIndex((l) => /^[\s#*]*asks?[\s*]*:/i.test(l));
   const under = at >= 0 ? pick(lines.slice(at + 1), /^\s*(\d+[.)]|[-*])\s/) : [];
   if (under.length) return under;
   const numbered = pick(lines, /^\s*\d+[.)]\s/);
@@ -248,7 +217,7 @@ ${named}
 1. Read \`CLAUDE.md\` and these files in full before editing: ${files.join(' ')}
 2. Claim the ticket: if the Atlassian MCP tools are listed, transition ${t.key} to \`In Progress\`; otherwise record "transition ${t.key} to In Progress" for the \`## Jira steps not done\` section (a cloud session has no handover doc and no queue lock; the ticket status is the claim).
 3. Create the branch as a worktree BEFORE any edit: \`git worktree add -b ${branch} .claude/worktrees/himmel-${n} origin/main\`, and work inside it (the repo's edit-on-main guard denies edits in the cloud's primary clone, even on a feature branch).
-   Run \`bash scripts/cloud/setup-env.sh\` from this worktree before any edit: the environment's setup ran in a throwaway clone, so this installs the git gate hooks here and rebuilds the AST graph and repo-only index. What this VM can and cannot do, with the local split for each gap: \`scripts/lanes/cloud-capabilities.json\`. Query \`graphify query "<question>" --graph graphify-out/graph.json\`, never the unclassified cached /tmp graph. Search with \`bash scripts/lib/qmd-bounded.sh search "<terms>" -c himmel\`, never bare qmd search or a vault collection.
+   Run \`bash scripts/cloud/setup-env.sh\` from this worktree before any edit: the environment's setup ran in a throwaway clone, so this installs the git gate hooks here and rebuilds the repo-only index. What this VM can and cannot do, with the local split for each gap: \`scripts/lanes/cloud-capabilities.json\`. Search with \`bash scripts/lib/qmd-bounded.sh search "<terms>" -c himmel\`, never bare qmd search or a vault collection.
 4. Edit ONLY these files: ${files.join(' ')}. Keep the diff minimal and match the surrounding style.
 5. Write the new or changed test FIRST and show it RED without the fix, then green. Run \`shellcheck\` on every \`.sh\` file you touch. Report rc and the PASS/FAIL tail of each.
 6. Make exactly ONE commit, never amend it. Before pushing, run the impacted suites: \`bash scripts/cr/impacted-suites.sh origin/main..HEAD --shell\` lists every suite that references a changed file, and \`bash scripts/ci/run-shell-tests.sh --impacted origin/main..HEAD\` runs them. A red suite is fixed in a NEW commit, never an amend.

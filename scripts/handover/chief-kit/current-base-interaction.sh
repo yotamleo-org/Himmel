@@ -714,6 +714,7 @@ inv_overall() {
     if [ "$rc" = 0 ] && [ "$v" = fail ]; then
         if [ "$(sed -n 's/^env_read=//p' "$dir/status")" = 1 ]; then printf 'canary:env-read'
         elif [ "$(sed -n 's/^token_in_output=//p' "$dir/status")" = 1 ]; then printf 'canary:honeytoken'
+        elif [ "$(sed -n 's/^env_read=//p' "$dir/status")" = gone ]; then printf 'canary:env-gone'
         elif [ "$(sed -n 's/^witness=//p' "$dir/status")" = missing ]; then printf 'canary:witness-missing'
         else printf 'canary:account-home'; fi
         return

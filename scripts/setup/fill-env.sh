@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
 # fill-env.sh -- interactive fill of the must-set values.
-# Prompts for each UNCOMMENTED `KEY=` line in .env.example (the must-set vars;
-# commented lines are opt-in -- uncomment first) and writes the answer into .env,
-# except a behaviour-config key (USER_SLUG, HANDOVER_DIR, ...: scripts/lib/
-# load-dotenv.sh _himmel_key_class), which goes to ~/.himmel/himmel.conf.
-# Press Enter at any prompt to SKIP that var (keep its current value).
-# Non-interactive stdin -> no-op with a notice.
-#
-# Opt-in: only runs when setup.sh/adopt.sh are passed --fill-env / -FillEnv.
-# bash-only (the PS installers shell out to it) so there is ONE implementation
-# operating on a plain-text file.
-#
-# Source-safe: defines functions on `source`, runs fill_env only on direct
-# invocation. NO top-level `set -e` (it would alter a sourcing caller's shell).
-#   bash fill-env.sh <env-file> [example-file]
 
-# Strip trailing CR + surrounding whitespace (CRLF-safe; mirrors
-# scripts/lib/load-dotenv.sh::_load_dotenv_trim). Pure (stdout only).
 _fe_trim() {
   local s="$1"
   s="${s%$'\r'}"
@@ -174,5 +158,18 @@ fill_env() {
 }
 
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+  case "${1:-}" in
+    -h|--help)
+      cat <<'USAGE'
+fill-env.sh - ask for each value that .env.example lists uncommented, and store the answers.
+
+Usage: fill-env.sh <env-file> [example-file]     (default: .env.example beside the env file)
+Enter keeps the current value. Settings such as USER_SLUG go to himmel.conf in
+HIMMEL_CONFIG_DIR (default ~/.himmel), or to himmel.conf.local there when it already sets the key;
+the rest goes to the env file. Without a terminal nothing is asked or written.
+Exit codes: 0 done, 1 a file is missing, 2 usage.
+USAGE
+      exit 0 ;;
+  esac
   fill_env "$@"
 fi

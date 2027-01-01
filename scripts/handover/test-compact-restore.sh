@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# scripts/handover/test-compact-restore.sh - hermetic suite for the restore after a compaction:
-# succession_walk, split_bus_records, start_parse and is_boundary of scripts/lib/transcript_deliveries.py,
-# and scripts/handover/compact-restore.py.
-# Tokens are minted at run time by worker-token.sh under this suite's temporary HOME and HANDOVER_DIR
-# (the RB2 pattern of chief-kit/test-relay-batch.sh); they live only in the temporary directory, are
-# compared there and are never printed. The stored rows in test-compact-restore-fixtures/ carry none.
+# scripts/handover/test-compact-restore.sh - hermetic suite for the restore after a compaction
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

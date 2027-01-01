@@ -1,7 +1,4 @@
-// scripts/where-are-we/tests/provision.cli.test.mjs — tests for provision.mjs
-// main()/parseArgs. Uses a real temp-file ledger + the real readRecords/
-// appendRecords (hermetic — local fs only, no network). The CLI entry is not
-// exercised here (same convention as index.mjs / collect.mjs / dock.mjs).
+// Tests for provision.mjs main() and parseArgs().
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, rmSync } from 'node:fs';

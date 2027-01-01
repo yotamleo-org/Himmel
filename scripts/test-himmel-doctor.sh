@@ -1004,7 +1004,25 @@ cat > "$t/claude/plugins/installed_plugins.json" <<EOF
   { "scope": "project", "projectPath": "$t/proj", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z", "gitCommitSha": "585394f96703279b0f227a70d37f10ca829bb728" } ] } }
 EOF
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
-if grepq "$out" 'WARN C13-plugin-hooks' && ! grepq "$out" 'INFO C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$out" 'claude plugin uninstall himmel-ops@himmel --scope project'; then pass "C13 -> WARN (stale project pin skipped, cleanup command given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+c13_rem="$(printf '%s\n' "$out" | grep -A1 'WARN C13-plugin-hooks' | tail -n 1)"
+c13_q_inst="$(printf '%q' "$t/claude/plugins/installed_plugins.json")"
+c13_q_cdir="$(printf '%q' "$t/claude")"
+if grepq "$out" 'WARN C13-plugin-hooks' && ! grepq "$out" 'INFO C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$c13_rem" 'dedupe-plugin-installs\.sh.*--prune-gone --marketplace himmel' && grepq "$c13_rem" -F "HIMMEL_INSTALLED_PLUGINS_JSON=$c13_q_inst" && ! grepq "$c13_rem" -- '--scope project' && ! grepq "$c13_rem" 'cd '; then pass "C13 -> WARN (stale project pin skipped, safe registry-only prune remedy given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+cat > "$t/claude/plugins/installed_plugins.json" <<EOF
+{ "version": 2, "plugins": { "himmel-ops@himmel": [
+  { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" },
+  { "scope": "project", "projectPath": "$REPO_ROOT", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z" },
+  { "scope": "local", "projectPath": "$t/wt-stale", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z" } ] } }
+EOF
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
+c13_rem="$(printf '%s\n' "$out" | grep -A1 'WARN C13-plugin-hooks' | tail -n 1)"
+c13_dedupe_n="$(printf '%s\n' "$c13_rem" | grep -o 'dedupe-plugin-installs\.sh' | wc -l | tr -d ' ')"
+if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$c13_rem" -F "CLAUDE_CONFIG_DIR=$c13_q_cdir claude plugin uninstall himmel-ops@himmel --scope user" && grepq "$c13_rem" 'dedupe-plugin-installs\.sh.*--prune-gone --marketplace himmel' && grepq "$c13_rem" -F "HIMMEL_INSTALLED_PLUGINS_JSON=$c13_q_inst" && [ "$c13_dedupe_n" -eq 1 ] && ! grepq "$c13_rem" -- '--scope project' && ! grepq "$c13_rem" -- '--scope local' && ! grepq "$c13_rem" 'cd '; then pass "C13 -> WARN (stale repo-root project/local pins use one registry-only prune remedy, keep user-scope remedy, never cd or --scope project/local)"; else fail "C13 stale repo-root pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+cat > "$t/claude/plugins/installed_plugins.json" <<EOF
+{ "version": 2, "plugins": { "himmel-ops@himmel": [
+  { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.112", "version": "0.4.112", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" },
+  { "scope": "project", "projectPath": "$t/proj", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z", "gitCommitSha": "585394f96703279b0f227a70d37f10ca829bb728" } ] } }
+EOF
 cat > "$sv/hooks/hooks.json" <<'EOF'
 { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash -c 'h=\"$CLAUDE_PROJECT_DIR/scripts/hooks/served-gone-hook.sh\"; [ -f \"$h\" ] && exec bash \"$h\"'" } ] } ] } }
 EOF
@@ -1734,7 +1752,7 @@ echo "== C24: runner shapes the cadence generators write =="
 c24_runner_case 'a $( ) capture whose assignment opens the command' ok '' \
     '_bank=$(CADENCE_USAGE_WORKER=x @T@/scripts/lib/usage-preflight.sh) || _bank='
 # shellcheck disable=SC2016
-c24_runner_case 'a brace group around a script' ok '' \
+c24_runner_case 'a brace group around a script (control: existing script)' ok '' \
     '{ [ "$_o" = complete ] && @T@/scripts/lib/usage-preflight.sh --stamp .; } || true'
 # shellcheck disable=SC2016
 c24_runner_case 'a missing script after an opening parenthesis' fail '@T@/missing/q.sh' \
@@ -1742,6 +1760,143 @@ c24_runner_case 'a missing script after an opening parenthesis' fail '@T@/missin
 # shellcheck disable=SC2016
 c24_runner_case 'a missing script after unset' fail '@T@/missing/a.sh' \
     '_rc=0; unset X; /usr/bin/bash @T@/missing/a.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after --qmd-js' fail '@T@/missing/qmd.js' \
+    '/usr/bin/bash @T@/scripts/lib/usage-preflight.sh --qmd-bin /usr/bin/qmd --qmd-js @T@/missing/qmd.js'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script in --qmd-js= form' fail '@T@/missing/qmd-eq.js' \
+    '/usr/bin/bash @T@/scripts/lib/usage-preflight.sh --qmd-bin /usr/bin/qmd --qmd-js=@T@/missing/qmd-eq.js'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script inside x=$(...)' fail '@T@/missing/sub.sh' \
+    'x=$(@T@/missing/sub.sh)'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script inside quoted x="$(...)"' fail '@T@/missing/sub-quoted.sh' \
+    'x="$(@T@/missing/sub-quoted.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script with arguments inside quoted x="$(... --flag)"' fail '@T@/missing/sub-args.sh' \
+    'x="$(@T@/missing/sub-args.sh --flag)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script via bash inside quoted x="$(bash ... --flag)"' fail '@T@/missing/sub-bash.sh' \
+    'x="$(bash @T@/missing/sub-bash.sh --flag)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after -- inside quoted x="$(bash -- ...)"' fail '@T@/missing/sub-dash.sh' \
+    'x="$(bash -- @T@/missing/sub-dash.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script printed by echo inside quoted x="$(echo ... --flag)" is ignored' ok '' \
+    'x="$(echo @T@/missing/sub-echo.sh --flag)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script glued after ; following echo inside quoted x="$(echo hello;...)" fails' fail '@T@/missing/sub-semi.sh' \
+    'x="$(echo hello;@T@/missing/sub-semi.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script printed by echo after a space inside quoted x="$( echo ... --flag)" is ignored' ok '' \
+    'x="$( echo @T@/missing/sub-echo-sp.sh --flag)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after a quoted echo arg and ; inside x="$(echo '\''hello'\'';...)" fails' fail '@T@/missing/sub-qsemi.sh' \
+    "x=\"\$(echo 'hello';@T@/missing/sub-qsemi.sh)\""
+# shellcheck disable=SC2016
+c24_runner_case 'an escaped semicolon inside echo does not split a command in x="$(echo hello\;...)"' ok '' \
+    'x="$(echo hello\;@T@/missing/sub-escsemi.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after echo --flag ;... inside x="$(...)" fails' fail '@T@/missing/sub-flagsemi.sh' \
+    'x="$(echo --flag ;@T@/missing/sub-flagsemi.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after a multi-word quoted echo arg and ; inside x="$(echo '\''hello world'\'';...)" fails' fail '@T@/missing/sub-qspace.sh' \
+    "x=\"\$(echo 'hello world';@T@/missing/sub-qspace.sh)\""
+# shellcheck disable=SC2016
+c24_runner_case 'a literal } inside an echo argument does not split a command in x="$(echo hello}...)"' ok '' \
+    'x="$(echo hello}@T@/missing/sub-brace.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a literal double quote inside a single-quoted echo arg does not hide a following ; command' fail '@T@/missing/sub-mixq.sh' \
+    "x=\"\$(echo 'say\" hello';@T@/missing/sub-mixq.sh)\""
+# shellcheck disable=SC2016
+c24_runner_case 'an unclosed quote opened after ; in the same token still quotes following words' ok '' \
+    "true;printf>'prefix @T@/missing/decoy.sh suffix'"
+# shellcheck disable=SC2016
+c24_runner_case 'an unclosed quote opened in an assignment after ; still quotes following words' ok '' \
+    "true;FOO='prefix @T@/missing/decoy-assign.sh suffix'"
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script glued to a redirect' fail '@T@/missing/redir.sh' \
+    '@T@/missing/redir.sh>@T@/out.log'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script glued to a pipe' fail '@T@/missing/pipe.sh' \
+    '@T@/missing/pipe.sh|cat'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script mentioned in echo text is ignored' ok '' \
+    'echo "would run @T@/missing/echoed.sh now"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script mentioned in env echo text is ignored' ok '' \
+    'env echo "would run @T@/missing/echoed-env.sh now"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script in an inline comment is ignored' ok '' \
+    'true # replaced @T@/missing/commented.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'a quoted hash does not hide a following missing script' fail '@T@/missing/after-hash.sh' \
+    'printf "%s\n" "issue #123"; @T@/missing/after-hash.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script behind a same-line [ -x ... ] && gate is ignored' ok '' \
+    '[ -x @T@/missing/gated.sh ] && @T@/missing/gated.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script behind a multi-line if [ -x ... ] gate is ignored' ok '' \
+    'if [ -x @T@/missing/gated2.sh ]; then' \
+    '  @T@/missing/gated2.sh' \
+    'fi'
+# shellcheck disable=SC2016
+c24_runner_case 'control: a missing script after [ -x ... ] || still fails' fail '@T@/missing/or-gated.sh' \
+    '[ -x @T@/missing/or-gated.sh ] || @T@/missing/or-gated.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'control: a missing script after [ ! -x ... ] && still fails' fail '@T@/missing/neg-gated.sh' \
+    '[ ! -x @T@/missing/neg-gated.sh ] && @T@/missing/neg-gated.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'control: a missing script in the else branch of if [ -x ... ] still fails' fail '@T@/missing/else-gated.sh' \
+    'if [ -x @T@/missing/else-gated.sh ]; then' \
+    '  true' \
+    'else' \
+    '  @T@/missing/else-gated.sh' \
+    'fi'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after glued ]&& still fails' fail '@T@/missing/glued.sh' \
+    '[ -x @T@/scripts/lib/usage-preflight.sh ]&& @T@/missing/glued.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'an unconditional second call after a semicolon is not suppressed by an earlier [ -x ... ] && gate' fail '@T@/missing/semi.sh' \
+    '[ -x @T@/missing/semi.sh ] && @T@/missing/semi.sh; @T@/missing/semi.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'an OR fallback after a gated command is not suppressed by the earlier [ -x ... ] && gate' fail '@T@/missing/or-after.sh' \
+    '[ -x @T@/missing/or-after.sh ] && @T@/missing/or-after.sh || @T@/missing/or-after.sh'
+
+echo "== C24: gated path is skipped while ungated sibling fails =="
+t="$(mktemp -d "$(dirname "$HIMMEL_DOCTOR_NOOP_HANDOVER")/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 gated sibling: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/runner"; write_settings "$t/claude" "$WRAPPER"
+printf '#!/usr/bin/env bash\n[ -x %s/missing/gated.sh ] && %s/missing/other.sh\n' "$t" "$t" > "$t/runner/r.sh"
+chmod +x "$t/runner/r.sh"
+fake_cron_lines "$t/probe" "15 06 * * * \"$t/runner/r.sh\" # HIMMEL-FailureReview"
+out="$(c24_run "$t")"
+if grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F "$t/missing/other.sh" && ! grepq "$out" -F "$t/missing/gated.sh"; then
+    pass "C24 gated sibling -> FAIL names only the ungated path"
+else
+    fail "C24 gated sibling -> $(printf '%s' "$out" | grep C24)"
+fi
+rm -rf "$t"
+
+echo "== C24: /bin/sh /runner.sh and bash --norc /runner.sh walk into the runner script =="
+t="$(mktemp -d "$(dirname "$HIMMEL_DOCTOR_NOOP_HANDOVER")/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 /bin/sh runner: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/runner"; write_settings "$t/claude" "$WRAPPER"
+printf '#!/bin/sh\n%s/missing/inside-sh.sh\n' "$t" > "$t/runner/r.sh"
+chmod +x "$t/runner/r.sh"
+fake_cron_lines "$t/probe" "15 06 * * * /bin/sh \"$t/runner/r.sh\" # HIMMEL-FailureReview"
+out="$(c24_run "$t")"
+if grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F "$t/missing/inside-sh.sh"; then
+    pass "C24 /bin/sh runner -> FAIL naming the dead script inside the runner"
+else
+    fail "C24 /bin/sh runner -> $(printf '%s' "$out" | grep C24)"
+fi
+fake_cron_lines "$t/probe" "15 06 * * * bash --norc \"$t/runner/r.sh\" # HIMMEL-FailureReview"
+out="$(c24_run "$t")"
+if grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F "$t/missing/inside-sh.sh"; then
+    pass "C24 bash --norc runner -> FAIL naming the dead script inside the runner"
+else
+    fail "C24 bash --norc runner -> $(printf '%s' "$out" | grep C24)"
+fi
+rm -rf "$t"
 
 echo "== C24: the runners the real pipeline-cadence.sh arm writes walk clean =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 real arm: mktemp -d failed"; exit 1; }
@@ -1784,7 +1939,7 @@ mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/runner"; write_settings "$t/claude
 : > "$t/runner/r.sh"; chmod +x "$t/runner/r.sh"
 fake_cron_lines "$t/probe" "15 06 * * * \"$t/runner/r.sh\" --output $t/out/generated.js # HIMMEL-FailureReview"
 out="$(c24_run "$t")"
-if PATH="$t/probe:$PATH" crontab -l 2>/dev/null | grep -qF '# HIMMEL-FailureReview' && grepq "$out" 'C24-cadence-registry' && ! grepq "$out" 'FAIL C24-cadence-registry'; then
+if grep -qF '# HIMMEL-FailureReview' < <(PATH="$t/probe:$PATH" crontab -l 2>/dev/null) && grepq "$out" 'C24-cadence-registry' && ! grepq "$out" 'FAIL C24-cadence-registry'; then
     pass "C24 -> no FAIL (the operand of an option flag is data, not a script)"
 else
     fail "C24 option operand -> $(printf '%s' "$out" | grep C24)"
@@ -1982,8 +2137,8 @@ if grepq "$out" -F 'automatic after station-sync' && grepq "$out" -F 'last resta
 else
     fail "C77 fix line (no stamp) -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
-if grepq "$out" -F 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh' && grepq "$out" -F 'this check never restarts it' && ! grepq "$out" -F 'systemctl --user restart'; then
-    pass "C77 fix line points at restart-telegram-bridge.sh, not a raw systemctl restart"
+if grepq "$out" -F 'bash scripts/handover/restart-telegram-bridge.sh' && ! grepq "$out" -F 'chief-kit/restart-telegram-bridge.sh' && grepq "$out" -F 'this check never restarts it' && ! grepq "$out" -F 'systemctl --user restart'; then
+    pass "C77 fix line points at scripts/handover/restart-telegram-bridge.sh, not a raw systemctl restart"
 else
     fail "C77 fix line (restart helper) -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
@@ -2022,7 +2177,7 @@ c77_run() { HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" 
 echo 555 > "$t/mono"
 printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
 out="$(c77_run)"
-if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: newer lib change'; then
+if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: newer lib change' && grepq "$out" -F 'bash scripts/handover/restart-telegram-bridge.sh' && ! grepq "$out" -F 'chief-kit/restart-telegram-bridge.sh'; then
     pass "C77 -> WARN (commit older than the start, but the remembered commit lacks it)"
 else
     fail "C77 remembered commit lacks it -> $(printf '%s' "$out" | grep -A1 C77)"
@@ -2061,100 +2216,6 @@ if ! grepq "$out" 'WARN C77-bridge-stale' && ! grepq "$out" 'FAIL C77-bridge-sta
     pass "C77 -> no finding when no bridge unit is installed (most adopters have none)"
 else
     fail "C77 no unit -> $(printf '%s' "$out" | grep -A1 C77)"
-fi
-rm -rf "$t"
-
-echo "== C103: the doctor shows the bypass launcher's state, one row per state, running only 'status' =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c103.XXXXXX")" || { fail "C103: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/home"; write_settings "$t/claude" "$WRAPPER"
-cat > "$t/status" <<STUB
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >> "$t/argv"
-[ -f "$t/nap" ] && sleep 3
-cat "$t/block"
-exit "\$(cat "$t/rc")"
-STUB
-chmod +x "$t/status"
-cat > "$t/systemctl" <<STUB
-#!/usr/bin/env bash
-[ -f "$t/hang" ] && sleep 3
-cat "$t/sctl"
-exit 1
-STUB
-cat > "$t/launchctl" <<STUB
-#!/usr/bin/env bash
-[ -f "$t/hang" ] && sleep 3
-exit "\$(cat "$t/lrc")"
-STUB
-chmod +x "$t/systemctl" "$t/launchctl"
-printf 'disabled\n' > "$t/sctl"; printf '0' > "$t/lrc"
-: > "$t/argv"; : > "$t/all"
-c103_block() {
-    printf '%s' "$1" > "$t/rc"; shift
-    local line kv
-    for line in 'bucket: /b' 'enabled: yes' 'active: yes' 'pid: 4242' 'since: Fri 2026-11-27 10:00:00 UTC' 'linger: yes' 'unit: current' 'code: current' 'stop file: no' 'heartbeat: 7s ago'; do
-        for kv in "$@"; do [ "${line%%:*}" = "${kv%%=*}" ] && line="${kv%%=*}: ${kv#*=}"; done
-        printf '%s\n' "$line"
-    done > "$t/block"
-}
-c103_run() {
-    out="$(env BYPASSD_SERVICE_OS=Linux HIMMEL_DOCTOR_BYPASS_STATUS="$t/status" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" HIMMEL_DOCTOR_LAUNCHCTL="$t/launchctl" CLAUDE_DIR="$t/claude" HOME="$t/home" "$@" bash "$DOC" --no-color --only C103 2>&1)"
-    c103="$(printf '%s' "$out" | grep -A1 'C103-bypass-launcher')"
-    printf '%s\n' "$c103" >> "$t/all"
-}
-c103_expect() {
-    if grepq "$c103" "^$(printf '%-4s' "$2") C103-bypass-launcher" && grepq "$c103" -F -- "$3"; then pass "C103 $1 -> $2"; else fail "C103 $1: wanted $2 naming '$3', got: ${c103:-no C103 line}"; fi
-}
-
-c103_block 0; c103_run HIMMEL_DOCTOR_TIMEOUT_BINS=none-such
-c103_expect "(0) no timeout binary" INFO 'launcher state not read: no timeout or gtimeout to bound the call'
-if [ ! -s "$t/argv" ]; then pass "C103 (0) status is not run unbounded"; else fail "C103 (0) status ran: $(cat "$t/argv")"; fi
-: > "$t/nap"; c103_run HIMMEL_DOCTOR_BYPASS_TIMEOUT=1; rm -f "$t/nap"
-c103_expect "(1) status hangs" INFO 'launcher state unreadable: timeout'
-printf '2' > "$t/rc"; printf 'bypass-service: boom\n' > "$t/block"; c103_run
-c103_expect "(1) rc 2 and no enabled: line" INFO 'launcher state unreadable: rc 2: bypass-service: boom'
-printf '0' > "$t/rc"; : > "$t/block"; c103_run
-c103_expect "(1) empty output" INFO 'launcher state unreadable: rc 0'
-c103_block 3; c103_run
-c103_expect "(1) an unknown rc is not parsed" INFO 'launcher state unreadable: rc 3'
-c103_block 1 bucket=none enabled=no active=no; c103_run
-c103_expect "(2) not installed" INFO 'not installed as a service (optional)'
-if ! grepq "$c103" -F 'himmelctl bypass'; then pass "C103 (2) names no command"; else fail "C103 (2) recommends a command: $c103"; fi
-c103_block 1 enabled=no active=no 'stop file=yes'; c103_run
-c103_expect "(3) turned off" INFO 'off; from your own shell: himmelctl bypass on'
-printf 'Failed to connect to user scope bus via local transport: No such file or directory\n' > "$t/sctl"; c103_run
-c103_expect "(3b) enabled: no with the user bus unreachable" WARN 'launcher state unreadable: systemd user bus unreachable'
-printf 'disabled\n' > "$t/sctl"; c103_run BYPASSD_SERVICE_OS=Darwin
-c103_expect "(3c) macOS turned off in a GUI session" INFO 'off; from your own shell: himmelctl bypass on'
-printf '1' > "$t/lrc"; c103_run BYPASSD_SERVICE_OS=Darwin; printf '0' > "$t/lrc"
-c103_expect "(3d) macOS enabled: no with no GUI session" WARN 'launcher state unreadable: no answer from the launchd GUI session'
-: > "$t/hang"; c103_run HIMMEL_DOCTOR_BYPASS_TIMEOUT=1
-c103_expect "(3e) a hanging user bus probe is bounded" WARN 'launcher state unreadable'
-c103_run BYPASSD_SERVICE_OS=Darwin HIMMEL_DOCTOR_BYPASS_TIMEOUT=1; rm -f "$t/hang"
-c103_expect "(3f) a hanging launchctl probe is bounded" WARN 'launcher state unreadable'
-c103_block 0 'stop file=yes'; c103_run
-c103_expect "(3) enabled with a stop file, ahead of every later row" WARN 'himmelctl bypass on'
-c103_block 1 active=no; c103_run
-c103_expect "(4) enabled but not running, rc 1" WARN 'enabled but not running (failed or stopped); from your own shell: himmelctl bypass restart'
-c103_block 1 'unit=STALE (run: himmelctl bypass on)' code=STALE; c103_run
-c103_expect "(5) stale unit file, ahead of stale code" WARN 'STALE (run: himmelctl bypass on)'
-c103_block 1 code=STALE; c103_run
-c103_expect "(6) older code" WARN '/scripts/himmel-update.sh --only bypass_daemon; on a Linux chief station'
-c103_block 0 linger=no; c103_run
-c103_expect "(7) lingering off" WARN 'loginctl enable-linger'
-c103_block 0 linger=no; c103_run BYPASSD_SERVICE_OS=Darwin
-c103_expect "(7b) macOS has no lingering" OK 'pid 4242'
-c103_block 0; c103_run
-c103_expect "(8) healthy" OK 'pid 4242, since Fri 2026-11-27 10:00:00 UTC, heartbeat 7s ago'
-if ! grepq "$c103" '^WARN'; then pass "C103 (8) no WARN on a healthy launcher"; else fail "C103 (8) WARNs: $c103"; fi
-if [ -s "$t/argv" ] && ! grep -qv '^status$' "$t/argv"; then pass "C103 (9) the only argv ever passed is 'status'"; else fail "C103 (9) argv: $(sort "$t/argv" | uniq -c)"; fi
-c103_verbs="$(grep -o 'himmelctl bypass [a-z]*' "$t/all" | sort -u)"
-c103_missing=""
-while IFS= read -r v; do [ -z "$v" ] || grep -qF -- "$v" "$REPO_ROOT/scripts/station-ops/bypass-service.sh" || c103_missing="$c103_missing [$v]"; done <<< "$c103_verbs"
-if grepq "$c103_verbs" -x 'himmelctl bypass on' && grepq "$c103_verbs" -x 'himmelctl bypass restart' && [ -z "$c103_missing" ]; then
-    pass "C103 (10) every himmelctl bypass verb the doctor names is one bypass-service.sh names"
-else
-    fail "C103 (10) verbs '$c103_verbs', unknown to bypass-service.sh: $c103_missing"
 fi
 rm -rf "$t"
 
@@ -3179,7 +3240,7 @@ out="$(c128_run)"
 if grepq "$out" -F 'OK   C128-agent-faults' && grepq "$out" -F 'no agent faults'; then pass "C128 no fault file -> OK"; else fail "C128 no file -> $(printf '%s' "$out" | head -4)"; fi
 { c128_row $((c128_now - 100)) env; c128_row $((c128_now - 200)) env; c128_row $((c128_now - 300)) credential; c128_row $((c128_now - 90000)) guard-fp; } > "$t/faults.jsonl"
 out="$(c128_run)"
-if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F '3 agent fault(s) in the last 24 hours (env=2, credential=1)' && ! grepq "$out" -F 'guard-fp'; then pass "C128 recent rows -> INFO naming the non-zero kinds, a row older than 24h left out"; else fail "C128 recent -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F '3 agent fault(s) in the last 24 hours (env=2, credential=1)' && grepq "$out" -F 'bash scripts/handover/report-fault.sh --count' && ! grepq "$out" -F 'chief-kit/report-fault.sh' && ! grepq "$out" -F 'guard-fp'; then pass "C128 recent rows -> INFO naming the non-zero kinds, a row older than 24h left out"; else fail "C128 recent -> $(printf '%s' "$out" | head -4)"; fi
 { c128_row "$c128_now" hook-crash; c128_row "$c128_now" hook-timeout; c128_row "$c128_now" env; c128_row $((c128_now - 90000)) hook-timeout; } > "$t/faults.jsonl"
 out="$(c128_run)"
 if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'hook-crash=1, hook-timeout=1'; then pass "C128 two recent hook failures are counted without warning"; else fail "C128 below threshold -> $out"; fi
@@ -3194,7 +3255,7 @@ if [ -r "$t/faults.jsonl" ]; then
     echo "  SKIP  C128 an unreadable fault file: mode 000 still reads here (e.g. as root)"
 else
     out="$(c128_run)"
-    if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'could not be read'; then pass "C128 an unreadable fault file -> INFO, never an all-clear"; else fail "C128 unreadable -> $(printf '%s' "$out" | head -4)"; fi
+    if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'could not be read' && grepq "$out" -F 'bash scripts/handover/report-fault.sh --count' && ! grepq "$out" -F 'chief-kit/report-fault.sh'; then pass "C128 an unreadable fault file -> INFO, never an all-clear"; else fail "C128 unreadable -> $(printf '%s' "$out" | head -4)"; fi
 fi
 chmod 600 "$t/faults.jsonl"
 rm -rf "$t"
@@ -3224,7 +3285,7 @@ fi
 out="$(c129_run "$t/absent.tsv")"
 if grepq "$out" -F 'INFO C129-state-health' && ! grepq "$out" -F 'FAIL C129'; then pass "C129 a registry that does not exist -> INFO"; else fail "C129 absent registry -> $(printf '%s' "$out" | head -4)"; fi
 out="$(c129_run "$t/both.tsv")"
-if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'old stale 120m over the limit of 60m' && ! grepq "$out" -F 'WARN C129'; then pass "C129 a store two hours old past a one hour limit -> FAIL (critical), never WARN"; else fail "C129 stale -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'old stale 120m over the limit of 60m' && grepq "$out" -F 'bash scripts/handover/station-sync.sh' && ! grepq "$out" -F 'chief-kit/station-sync.sh' && ! grepq "$out" -F 'WARN C129'; then pass "C129 a store two hours old past a one hour limit -> FAIL (critical), never WARN"; else fail "C129 stale -> $(printf '%s' "$out" | head -4)"; fi
 HIMMEL_STATE_HEALTH_REGISTRY="$t/both.tsv" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color >/dev/null 2>&1; c129_rc=$?
 if [ "$c129_rc" -eq 1 ]; then pass "C129 a stale store makes the doctor exit 1"; else fail "C129 stale exit -> $c129_rc"; fi
 printf '{"id":"fresh","last_rc":124,"last_ts":1,"last_ok_ts":1,"consecutive_skips":0,"note":""}\n' > "$t/health/fresh.json"
@@ -3405,7 +3466,7 @@ if grepq "$out" 'WARN C130-himmelctl: the .*himmelctl' && grepq "$out" 'older th
 rm -f "$t/ctl/himmelctl.js"
 echo ok > "$t/home/ss.state"; touch -d '10 days ago' "$t/home/ss.state"
 out="$(c130_run)"
-if grepq "$out" 'WARN C130-station-sync: station-sync.state'; then pass "C130 a station-sync.state untouched for days -> WARN"; else fail "C130 station-sync -> $(printf '%s' "$out" | grep C130)"; fi
+if grepq "$out" 'WARN C130-station-sync: station-sync.state' && grepq "$out" -F 'bash scripts/handover/station-sync.sh, then check its timer' && ! grepq "$out" -F 'chief-kit/station-sync.sh'; then pass "C130 a station-sync.state untouched for days -> WARN"; else fail "C130 station-sync -> $(printf '%s' "$out" | grep C130)"; fi
 touch "$t/home/ss.state"
 out="$(c130_run)"
 if grepq "$out" 'OK   C130-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C130'; then pass "C130 a fresh station-sync.state -> OK"; else fail "C130 fresh sync -> $(printf '%s' "$out" | grep C130)"; fi
@@ -3568,6 +3629,46 @@ c48_row "unreadable type at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% fu
 c48_row "unreadable type at 85% warns" 85 "" "WARN C48-tmp-usage"
 c48_row "BSD stat at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)" bsd-stat
 c48_row "BSD stat at 85% warns" 85 "" "WARN C48-tmp-usage" bsd-stat
+rm -rf "$t"
+
+echo "== Stage 3: moved scripts/handover helpers run with chief-kit/ and scripts/cr/ absent =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "Stage 3: tmpdir failed"; exit 1; }
+mkdir -p "$t/root/scripts/handover" "$t/home" "$t/claude" "$t/bucket" "$t/mirror" "$t/conf"
+cp "$DOC" "$t/root/scripts/himmel-doctor.sh"
+ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
+for _hf in restart-telegram-bridge.sh fleet-manifest.sh report-fault.sh station-sync.sh drift-summary.mjs sign-launch.sh; do
+    cp "$REPO_ROOT/scripts/handover/$_hf" "$t/root/scripts/handover/$_hf"
+done
+if [ -e "$t/root/scripts/handover/chief-kit" ] || [ -e "$t/root/scripts/cr" ]; then
+    fail "Stage 3 fixture unexpectedly contains chief-kit or scripts/cr"
+else
+    _s3_now=1800000000
+    printf '{"ts":%s,"v":1,"kind":"env","surface":"s","summary":"x"}\n' "$((_s3_now - 60))" > "$t/faults.jsonl"
+    out="$(HIMMEL_AGENT_FAULTS_FILE="$t/faults.jsonl" HIMMEL_FAULT_NOW="$_s3_now" HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C128 --no-color 2>&1)"
+    if grepq "$out" -F 'INFO C128-agent-faults: 1 agent fault(s) in the last 24 hours (env=1)' && grepq "$out" -F 'bash scripts/handover/report-fault.sh --count' && ! grepq "$out" -F 'chief-kit/'; then
+        pass "Stage 3 C128 runs scripts/handover/report-fault.sh with chief-kit/ and scripts/cr/ absent"
+    else
+        fail "Stage 3 C128 -> $(printf '%s' "$out" | head -6)"
+    fi
+
+    printf 'VERSION-DRIFT FIXT-6691 says x | writer=release-manager | fix=jira release request v1.1.3\nsdrift=1:abc\n' > "$t/focus-drift.txt"
+    out="$(HIMMEL_DOCTOR_FOCUS_DRIFT="$t/focus-drift.txt" HIMMEL_CONFIG_DIR="$t/conf" DRIFT_SUMMARY_KNOWN="$t/known.tsv" HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C80 --no-color 2>&1)"
+    if grepq "$out" -F 'WARN C80-status-drift: 1 real row, single-user' && ! grepq "$out" -F 'could not read'; then
+        pass "Stage 3 C80 runs scripts/handover/drift-summary.mjs with chief-kit/ and scripts/cr/ absent"
+    else
+        fail "Stage 3 C80 -> $(printf '%s' "$out" | head -6)"
+    fi
+
+    printf '#!/usr/bin/env bash\necho "NO-SPEC FIXT-1001"\nexit 1\n' > "$t/spec-probe"
+    chmod +x "$t/spec-probe"
+    printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-1001\n' > "$t/bucket/FIXT-1001-N1-design-2026-11-28.md"
+    out="$(HIMMEL_BUCKET_DIR="$t/bucket" HIMMEL_JIRA_MIRROR="$t/mirror" HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$t/spec-probe" HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C119 --no-color 2>&1)"
+    if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'bash scripts/handover/sign-launch.sh list' && ! grepq "$out" -F 'chief-kit/'; then
+        pass "Stage 3 C119 runs scripts/handover/sign-launch.sh with chief-kit/ and scripts/cr/ absent"
+    else
+        fail "Stage 3 C119 -> $(printf '%s' "$out" | head -6)"
+    fi
+fi
 rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

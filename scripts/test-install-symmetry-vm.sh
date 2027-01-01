@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 # test-install-symmetry-vm.sh -- host-driven VM validation for the install/
-# uninstall symmetry initiative. Copies THIS worktree to an
-# Ubuntu VM over ssh and runs the hermetic bash suites + the real out-of-repo
-# auto-approve check (SC2) on real Linux.
-#
-# EXITS 0 iff SC1/SC2/SC3/SC5/SC6/SC7 all pass on the VM. Tools that setup should
-# provide but the VM lacks are emitted to stderr as `GAP:` lines; a GAP fails the
-# run only when the missing tool is in setup's hard-required set (that is the R6
-# bug the initiative guards against), else it warns.
-#
-# Usage:
-#   bash scripts/test-install-symmetry-vm.sh [user@host] [port] [identity]
-#   defaults: vm.mode's VM (scripts/lib/vm-mode.sh) -- localhost 2222
-#   $HOME/.ssh/id_ed25519 unless ~/.himmel/config.json sets vm.mode remote;
-#   vm.mode none exits 3 (SKIP) before any ssh
-#
-# Exit codes: 0 = all assertions passed; 1 = an assertion failed; 3 = the VM was
-# unreachable (key auth), or vm.mode=none (SKIP) -- not a code failure, re-run when
-# the VM is provisioned.
+# uninstall symmetry initiative.
+# Exit: 0 all passed, 1 an assertion failed, 3 VM unreachable or vm.mode none.
 set -uo pipefail
 
 # shellcheck source=lib/vm-mode.sh

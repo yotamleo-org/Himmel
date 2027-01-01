@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
-# test-chief-kit-e2e.sh - The chief kit's pieces are unit-tested
-# one at a time (test-tick.sh, test-close-wrapped-worker.sh, test-board.sh,
-# test-wrap-subtree-check.sh) with the others stubbed; this suite runs the REAL
-# tick.sh, queue-lock.sh, append-results.sh, close-wrapped-worker.sh,
-# wrap-subtree-check.sh and board.mjs together against one fixture fleet in a
-# scratch handover root, and asserts what a chief relies on across them:
-#   1. a FINDING tail stays visible (tick tails=, board) until a RESOLVED bullet
-#   2. a succession (relay, token kept) keeps the worker FRESH, and tick reads
-#      nonces= UNCONFIRMED until the worker's SUCCESSION bullet, then RELAYED
-#   3. a wrapped worker (WRAPPED + lock released) is CLOSABLE and
-#      close-wrapped-worker.sh signals exactly that session
-#   4. a worker with a live non-harness child is refused (rc 6), not killed
-#   5. a misordered WRAPPED (above a later marker bullet) is refused (rc 4);
-#      appending a fresh WRAPPED with append-results.sh makes it closable
-# The workers are real processes: a copy of bash named `claude`, parked on a fifo
-# read, argv `claude -c <script> <fifo> -n <session>`, so the real
-# `pgrep -x claude` + /proc/<pid>/cmdline census sees them. No network and no
-# real claude: gh, atq and bun are PATH stubs; the usage cache is a fixture.
-# CENSUS CAVEAT: the stubs are visible to a live chief's process census on the
-# same box for the ~15 s of a run (a worker-shaped name must derive an N<k> label,
-# so no prefix hides them); the EXIT trap reaps every one and its children.
-#
-# PLATFORM GUARD: The chief kit is Linux-only (tick.sh
-# reads pgrep, atq, /proc); this suite exits 0 elsewhere.
+# test-chief-kit-e2e.sh - runs the chief kit's real pieces together; their own suites stub the others.
+# PLATFORM GUARD: the chief kit is Linux-only.
 KP=HIMMEL
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"

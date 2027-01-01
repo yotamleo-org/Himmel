@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-quick.sh -- the ci-quick fold in .github/workflows/ci.yml.
-# The short check jobs run as step groups of ONE job, ci-quick; each old job name
-# stays a required-context sentinel: it fails when its group did not pass. A
-# sentinel that carries a required name runs (a skipped job would report its raw
-# name expression, never the required context) and fails in a step; the others
-# are skipped (= success) when their group passed. Pure text + a model of the
-# expressions, no network, no PyYAML.
-#
-#   Q1  every folded name is a sentinel: needs ci-quick, fails unless its group
-#       output is 'pass' (in a step for a required-named sentinel, in the job
-#       `if` for the others) and takes no runner when the run was cancelled, a
-#       job timeout, no checkout (the claude-startup sentinel alone has exactly
-#       one, at ci-quick's pin, with persist-credentials: false), no success()
-#   Q2  every ci-quick step but the shared ones belongs to a group (id
-#       <group> or <group>__<x>) and runs under !cancelled()
-#   Q3  each group output is the canonical expression: checkout and the closing
-#       `finished` step succeeded, setup-node succeeded or was skipped (the CI
-#       image has node), every group step succeeded or was skipped
-#   Q5  the doc-invariants group (its orphan checkout is destructive) runs last
-#   Q7  two recorded jobs of one merge sha (S1 passed on ubuntu-24.04, failed on
-#       ubuntu-26.04 once ubuntu-latest moved): every runs-on in ci.yml names the
-#       green job's image, none floats
-#
-# Usage: bash scripts/ci/test-ci-quick.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -57,14 +33,14 @@ q1_check() {
     co_ok=0
     if [ "$n" -eq 0 ]; then co_ok=1
     elif [ "$g" = claude-startup ] && [ "$n" -eq 1 ] && [ -n "$co_sha" ] \
-         && printf '%s\n' "$b" | grep -qE "^        uses: actions/checkout@$co_sha( #.*)?$" \
+         && grep -qE "^        uses: actions/checkout@$co_sha( #.*)?$" <<< "$b" \
          && printf '%s\n' "$b" | awk '/^      - / { s = 0 } /actions\/checkout/ { s = 1 } s && /^          persist-credentials: false$/ { ok = 1 } END { exit !ok }'; then co_ok=1; fi
-    if printf '%s\n' "$b" | grep -qxF "    needs: ci-quick" \
-       && printf '%s\n' "$b" | grep -qxF "$want_if" \
-       && printf '%s\n' "$b" | grep -xF -A1 -- "$(printf '%s\n' "$want_step" | head -n 1)" | grep -qxF -- "$(printf '%s\n' "$want_step" | tail -n 1)" \
-       && printf '%s\n' "$b" | grep -qE '^    timeout-minutes: [0-9]+' \
+    if grep -qxF "    needs: ci-quick" <<< "$b" \
+       && grep -qxF "$want_if" <<< "$b" \
+       && grep -qxF -- "$(printf '%s\n' "$want_step" | tail -n 1)" < <(printf '%s\n' "$b" | grep -xF -A1 -- "$(printf '%s\n' "$want_step" | head -n 1)") \
+       && grep -qE '^    timeout-minutes: [0-9]+' <<< "$b" \
        && [ "$co_ok" -eq 1 ] \
-       && ! printf '%s\n' "$b" | grep -qE 'success\(\)'; then
+       && ! grep -qE 'success\(\)' <<< "$b"; then
       echo "ok - Q1 $g is a fail-unless-pass sentinel on ci-quick"
     else
       echo "FAIL - Q1 $g is not the sentinel shape"
@@ -113,7 +89,7 @@ last_if="$(printf '%s\n' "$steps" | tail -n 1 | cut -f2)"
 if [ "$last_id" = finished ] && [ "$last_if" = "\${{ !cancelled() }}" ]; then ok "Q2 ci-quick ends with the finished step"
 else bad "Q2 the last ci-quick step is '$last_id' if '$last_if' (expected finished, \${{ !cancelled() }})"; fi
 for s in $SHARED; do
-  if printf '%s\n' "$steps" | cut -f1 | grep -qx "$s"; then ok "Q2 shared step $s present"; else bad "Q2 no shared step $s"; fi
+  if grep -qx "$s" < <(printf '%s\n' "$steps" | cut -f1); then ok "Q2 shared step $s present"; else bad "Q2 no shared step $s"; fi
 done
 
 canon() {
@@ -133,11 +109,11 @@ canon() {
 for g in $GROUPS_FOLDED; do
   n="$(printf '%s\n' "$steps" | cut -f1 | awk -v g="$g" '$0 == g || index($0, g "__") == 1' | wc -l)"
   if [ "$n" -eq 0 ]; then bad "Q3 group $g has no step"; continue; fi
-  if printf '%s\n' "$quick" | grep -qxF "      $g: $(canon "$g")"; then ok "Q3 output $g is canonical over $n step(s)"
+  if grep -qxF "      $g: $(canon "$g")" <<< "$quick"; then ok "Q3 output $g is canonical over $n step(s)"
   else bad "Q3 output $g is not '$(canon "$g")'"; fi
 done
 
-first_doc="$(printf '%s\n' "$steps" | cut -f1 | grep -n -m1 -E '^doc-invariants(__|$)' | cut -d: -f1)"
+first_doc="$(grep -n -m1 -E '^doc-invariants(__|$)' < <(printf '%s\n' "$steps" | cut -f1) | cut -d: -f1)"
 last_other="$(printf '%s\n' "$steps" | cut -f1 | grep -n -vE '^(doc-invariants(__.*)?|finished)$' | tail -n 1 | cut -d: -f1)"
 if [ -n "$first_doc" ] && [ -n "$last_other" ] && [ "$first_doc" -gt "$last_other" ]; then ok "Q5 the doc-invariants group runs last"
 else bad "Q5 a step runs after the doc-invariants group starts (first doc step ${first_doc:-?}, last other ${last_other:-?})"; fi
@@ -160,7 +136,7 @@ else
   bad "Q7 missing runner-image fixtures under $FIX"
 fi
 
-FR_F="$ROOT/scripts/cr/ci-fail-record.sh"
+FR_F="$ROOT/scripts/handover/ci-fail-record.sh"
 RST_F="$ROOT/scripts/ci/run-shell-tests.sh"
 # shellcheck disable=SC2016  # $GITHUB_WORKSPACE is ci.yml text
 RECORDER_FORM='^        run: bash "\$GITHUB_WORKSPACE/scripts/ci/live-witness\.sh" run --label ci-quick/[A-Za-z0-9_-]+ -- bash scripts/ci/claude-startup-row\.sh (scripts/testing/test-[A-Za-z0-9._-]+\.sh)$'
@@ -249,11 +225,11 @@ q8_check() {
 
   ids="$(printf '%s\n' "$qb" | awk '/^    steps:/ { s = 1; next } s && /^      - id: / { print $3; next } s && /^        id: / { print $2 }')"
   last=0; ord_bad=""
-  for r in claude-startup claude-startup__mock-turn claude-startup__consult claude-startup__hook-smoke claude-startup__live-turn claude-startup__raw claude-startup__raw-clean; do
+  for r in claude-startup claude-startup__mock-turn claude-startup__hook-smoke claude-startup__live-turn claude-startup__raw claude-startup__raw-clean; do
     i="$(idx_of "$r" "$ids")"
     if [ -z "$i" ] || [ "$i" -le "$last" ]; then ord_bad="$ord_bad $r"; else last="$i"; fi
   done
-  [ -z "$ord_bad" ] || echo "FAIL - Q8d: ci-quick does not run the five recorder steps, then claude-startup__raw, then claude-startup__raw-clean; out of place:$ord_bad"
+  [ -z "$ord_bad" ] || echo "FAIL - Q8d: ci-quick does not run the four recorder steps, then claude-startup__raw, then claude-startup__raw-clean; out of place:$ord_bad"
   sids="$(printf '%s\n' "$sb" | awk '/^    steps:/ { s = 1; next } s && /^      - / { if (n) print id; n = 1; id = "-"; if ($0 ~ /^      - id: /) id = $3 } s && /^        id: / { id = $2 } END { if (n) print id }' | paste -sd' ' -)"
   want="claude-startup__checkout claude-startup__raw-reset claude-startup__download claude-startup__verify claude-startup__manifest -"
   [ "$sids" = "$want" ] || echo "FAIL - Q8d: the claude-startup sentinel steps are '$sids', want exactly '$want'"
@@ -265,9 +241,9 @@ q8_check() {
     prev="$r"
   done
   [[ "$vrun" =~ $VERIFY_FORM ]] || echo "FAIL - Q8d: the verify step run is '${vrun:-<none>}', not exactly the --verify call"
-  if printf '%s\n' "$ds" | grep -qE '^ +(run-id|github-token):'; then echo "FAIL - Q8d: the download step takes a run-id or github-token"; fi
-  if printf '%s\n' "$sb" | grep -q 'continue-on-error'; then echo "FAIL - Q8d: the claude-startup sentinel has a continue-on-error"; fi
-  if printf '%s\n' "$sb" | grep -vE '^[[:space:]]*#' | grep -q 'scripts/testing'; then echo "FAIL - Q8d: the claude-startup sentinel names scripts/testing outside a comment"; fi
+  if grep -qE '^ +(run-id|github-token):' <<< "$ds"; then echo "FAIL - Q8d: the download step takes a run-id or github-token"; fi
+  if grep -q 'continue-on-error' <<< "$sb"; then echo "FAIL - Q8d: the claude-startup sentinel has a continue-on-error"; fi
+  if grep -q 'scripts/testing' < <(printf '%s\n' "$sb" | grep -vE '^[[:space:]]*#'); then echo "FAIL - Q8d: the claude-startup sentinel names scripts/testing outside a comment"; fi
   [ "$(printf '%s\n' "$rs" | wkv if-no-files-found)" = error ] || echo "FAIL - Q8d: the raw upload does not set if-no-files-found: error"
   [ "$(printf '%s\n' "$ms" | wkv if-no-files-found)" = error ] || echo "FAIL - Q8d: the published upload does not set if-no-files-found: error"
   rm -rf "$d"
@@ -333,11 +309,11 @@ mut_mv_step() {
 q8m() {
   local id="$1" tag="$2" f="$3" out; shift 3
   out="$(q8_check "$f" "$@")"
-  if printf '%s\n' "$out" | grep -q "^FAIL - $tag"; then ok "Q8m $id -> $tag"; else bad "Q8m $id: no $tag line; got: ${out:-<none>}"; fi
+  if grep -q "^FAIL - $tag" <<< "$out"; then ok "Q8m $id -> $tag"; else bad "Q8m $id: no $tag line; got: ${out:-<none>}"; fi
 }
 q1m() {
   local out; out="$(q1_check "$2")"
-  if printf '%s\n' "$out" | grep -q '^FAIL - Q1'; then ok "Q1m $1 -> Q1 FAIL"; else bad "Q1m $1: no Q1 FAIL line"; fi
+  if grep -q '^FAIL - Q1' <<< "$out"; then ok "Q1m $1 -> Q1 FAIL"; else bad "Q1m $1: no Q1 FAIL line"; fi
 }
 
 RPFX='run: bash scripts/ci/claude-startup-row.sh'
@@ -354,7 +330,7 @@ newm; mut "$m" ci-quick "$REC_SMOKE" "run: bash scripts/testing/test-mock-hook-s
 newm; mut "$m" ci-quick "$REC_SMOKE" "$RPFX scripts/testing/test-mock-hook-smoke.sh" && q8m "a1 (a recorder step outside the witness)" Q8a "$m"
 newm; mut_ins "$m" ci-quick "      - id: doc-invariants__dev" $'      - run: |\n          bash scripts/testing/test-x.sh' && q8m a2 Q8a "$m"
 newm; mut "$m" ci-quick "$REC_TURN" "$REC_TURN"$'\n'"        $REC_TURN" && q8m "a3 (a duplicated line)" Q8a "$m"
-newm; mut_del_step "$m" ci-quick claude-startup__consult && q8m "a3 (a deleted step)" Q8a "$m"
+newm; mut_del_step "$m" ci-quick claude-startup__hook-smoke && q8m "a3 (a deleted step)" Q8a "$m"
 awk '{ print } /^scripts\/testing\/test-mock-hook-live-turn\.sh/ { print "scripts/testing/test-sixth.sh  # extra" }' "$RST_F" > "$MT/rst-six.sh"
 q8m a4 Q8a "$CI_YML" "$FR_F" "$MT/rst-six.sh"
 sed -E 's|^( +)run: .* -- bash scripts/ci/claude-startup-row.sh scripts/testing/.*$|\1run: true|' "$CI_YML" > "$m"

@@ -153,6 +153,20 @@ STATE_FEED_STATE_CLI="$STUB/state-cli.js" bash "$CAD" run --repo "$TMP" >"$TMP/r
 rm "$HOME/.himmel/himmel.conf"
 check "run hands the Jira project to the step that sets the tickets" 'grep -q "^state-cli import github-merges .* ACME$" "$TMP/run5.out"'
 check "run records merged PRs once; a failed record only warns" '[ "$rc" = 0 ] && [ "$(grep -c "^state-cli import github-merges $TMP " "$TMP/run5.out")" = 1 ] && grep -q "WARN state-feed: merged pull requests were not recorded" "$TMP/run5.out"'
+check "run updates pull rows once; a failed update only warns" '[ "$rc" = 0 ] && [ "$(grep -c "^state-cli import github-pulls $TMP " "$TMP/run5.out")" = 1 ] && grep -q "WARN state-feed: pull request rows were not updated" "$TMP/run5.out"'
+KL="$TMP/kitless"
+mkdir -p "$KL/scripts/state" "$KL/scripts/handover" "$KL/scripts/luna"
+cp "$CAD" "$KL/scripts/state/state-feed-cadence.sh"
+ln -s "$HERE/../lib" "$KL/scripts/lib"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$KL/scripts/luna/cadence-alert.sh"
+printf '#!/usr/bin/env bash\necho "kl-line-pass" >>"%s/kl.calls"\n' "$TMP" >"$KL/scripts/handover/line-pass.sh"
+printf '#!/usr/bin/env bash\necho "kl-red-main $*" >>"%s/kl.calls"\n' "$TMP" >"$KL/scripts/handover/red-main.sh"
+printf 'if (process.argv[2] === "version-count") console.log("no");\n' >"$KL/scripts/state/himmel-state.mjs"
+chmod +x "$KL/scripts/luna/cadence-alert.sh" "$KL/scripts/handover/line-pass.sh" "$KL/scripts/handover/red-main.sh"
+: >"$TMP/kl.calls"
+check "kitless copy has no chief-kit folder" '[ ! -e "$KL/scripts/handover/chief-kit" ]'
+STATE_FEED_LINE_PASS='' STATE_FEED_RED_MAIN='' bash "$KL/scripts/state/state-feed-cadence.sh" run --repo "$TMP" >"$TMP/kl.out" 2>&1; rc=$?
+check "with chief-kit absent state-feed runs line-pass.sh and red-main.sh from scripts/handover without warning" '[ "$rc" = 0 ] && grep -qx "kl-line-pass" "$TMP/kl.calls" && grep -qx "kl-red-main look" "$TMP/kl.calls" && ! grep -q "No such file" "$TMP/kl.out" && ! grep -q "WARN state-feed: line-pass failed" "$TMP/kl.out" && ! grep -q "WARN state-feed: the look for a red main failed" "$TMP/kl.out"'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
 
@@ -310,6 +324,22 @@ STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null
 check "run-checks runs the station checks on the repo" '[ "$rc" = 0 ] && grep -q "^run --repo $TMP$" "$TMP/checks.calls"'
 STUB_CHECKS_RC=1 STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "failing station checks exit 1 and raise an alert" '[ "$rc" = 1 ] && grep -q "the station checks failed" "$CADENCE_ALERT_FILE"'
+room() { : >"$CADENCE_ALERT_FILE"; env "$@" PATH="$TMP/room:$PATH" STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null 2>&1; }
+mkdir -p "$TMP/room"
+printf '#!/usr/bin/env bash\n[ -z "${STUB_FAILED:-}" ] || echo "$STUB_FAILED loaded failed failed Copy"\n' >"$TMP/room/systemctl"; chmod +x "$TMP/room/systemctl"
+printf 'MemTotal: 1000 kB\nMemAvailable: 500 kB\n' >"$TMP/mem.ok"; printf 'MemTotal: 1000 kB\nMemAvailable: 30 kB\n' >"$TMP/mem.low"
+room STATE_FEED_DISK_LIMIT=101 STATE_FEED_MEMINFO="$TMP/mem.ok"
+check "with room on the disks and in memory and no failed backup nothing is raised" '! grep -qE "disk-full|memory-full|backup-failed" "$CADENCE_ALERT_FILE"'
+room STATE_FEED_DISK_LIMIT=0 STATE_FEED_MEMINFO="$TMP/mem.low" STUB_FAILED=drive-backup.service
+check "a full disk, full memory and a failed backup job are each an alert" 'grep -q "disk-full / is .* % full" "$CADENCE_ALERT_FILE" && grep -q "memory-full only 3 % of the memory is free" "$CADENCE_ALERT_FILE" && grep -q "backup-failed a backup job failed: drive-backup.service" "$CADENCE_ALERT_FILE"'
+
+room -u TMPDIR STATE_FEED_DISK_LIMIT=0 STATE_FEED_MEMINFO="$TMP/mem.ok"
+check "the system's scratch folder is looked at without TMPDIR too" 'grep -qF "$(env -u TMPDIR node -p "require(\"os\").tmpdir()") is " "$CADENCE_ALERT_FILE"'
+
+printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/room/systemctl"
+: >"$CADENCE_ALERT_FILE"
+PATH="$TMP/room:$PATH" STATE_FEED_MEMINFO="$TMP/none" STATE_FEED_DISK_LIMIT=101 STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >"$TMP/unread.out" 2>&1
+check "what cannot be read is neither an alert nor good" 'grep -q "memory-full could not be read" "$TMP/unread.out" && grep -q "backup-failed could not be read" "$TMP/unread.out" && ! grep -qE "memory-full|backup-failed" "$CADENCE_ALERT_FILE"'
 
 hourly() { PATH="$TMP/shim:$PATH" STUB_TIMEOUT=5 STUB_PLAN_CHECK_RC=0 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/hr.out" 2>&1; rc=$?; }
 next_day() { [ ! -e "$TMP/state/report-last" ] || touch -d '25 hours ago' "$TMP/state/report-last"; }

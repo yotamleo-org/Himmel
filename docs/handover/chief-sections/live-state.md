@@ -140,7 +140,8 @@ merged-PR list, or a failed history write, keeps the line). A line whose every
 > **Prune closed keys** (tick prints `pool-closed=<closed>/<total>` when the Jira mirror
 > reads any key on your `priority:` line closed): `bash scripts/handover/chief-kit/priority-prune.sh --doc <your doc>`
 > prints the line without them, the rest in order; with an operator OK run it with
-> `--apply` and log `PRIORITY-PRUNE: <the dropped keys it names>` in Results.
+> `--apply` and log `PRIORITY-PRUNE: <the dropped keys it names>` in Results. The script and
+> `next-dispatchable.sh` read this line by the same rules: change them together.
 > **Bound `decisions:`** (tick prints `ACTION decisions-over-budget=<bytes>/<limit>`
 > past `DECISIONS_BUDGET_BYTES`, default 4000, and `ACTION handoff-over-budget` when
 > your HANDOFF is past `HANDOFF_BUDGET_BYTES`, default 6000): copy each superseded
@@ -203,7 +204,7 @@ merged-PR list, or a failed history write, keeps the line). A line whose every
 > not the ruling: read its verbatim file before you act on it.
 >
 > **Words handed in.** Whenever a worker's report arrives, run
-> `bash <kit>/rulings-inbox.sh list --bucket <bucket>`, and
+> `bash <repo>/scripts/handover/rulings-inbox.sh list --bucket <bucket>`, and
 > `rulings-inbox.sh add --words-file <file> --line <one line> --session <id> --bucket <bucket>` for each
 > `Operator rule:` in it, with the id from the report and your own folder as `<bucket>`. No id in the report:
 > `--session unknown`. What waits also stands in full before the `Rulings record report:` of each hand-over. The

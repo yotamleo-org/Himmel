@@ -1,5 +1,3 @@
-"""Build the hook payload, or validate it in a private directory before publication."""
-
 import hashlib
 import json
 import os
@@ -63,7 +61,6 @@ def check_layout(stage, files):
 
 
 def pack(stage):
-    # All of scripts/: the checks call helpers across its folders.
     roots = ["scripts", "VERSION", "marketplace/plugins/himmel-ops/hooks", "marketplace/plugins/himmel-bus/lib"]
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", *roots]).decode().split("\0")
     for name in paths[:-1]:

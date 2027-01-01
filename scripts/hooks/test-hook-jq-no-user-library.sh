@@ -234,8 +234,6 @@ scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
-scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.sh:282
-scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.sh:284
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:494
 scripts/lib/pr-poll-own-comment.sh	run	scripts/hooks/trigger-cr-on-pr-create.sh:192
 scripts/lib/outside-issue-search.sh	run	scripts/hooks/guard-outside-issue-create.sh:329
@@ -247,7 +245,6 @@ scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
 scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:84
-scripts/handover/chief-kit/chief-target.sh	text	scripts/hooks/block-subagent-release-operator.sh:37
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true

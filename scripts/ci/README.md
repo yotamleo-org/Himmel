@@ -35,9 +35,17 @@ applicable and is not counted; a run that left no record counts as no verdict.
 A pull request starts `pr.yml`: `secret-scan`, `leak-classes`, `security-scan`,
 `lint` (the lints of the changed lines, `scripts/ci/lint-changed.sh`), and
 `tests`, which runs what `scripts/ci/pick-tests.sh` names for the changed files, split over several runners
-when the list is long (`pick-parts.sh`). The scans read the changed files only (`scan-scope.sh`): the whole tree
+when the list is long (`pick-parts.sh`). Outside the shell and Go jobs, the picker assigns the longest
+tests first to the least loaded runner, using `other-durations.tsv` (10 seconds for unlisted entries).
+It uses the fewest runners up to `CI_MAX_SHARDS` that fit the longer of two minutes and the longest test.
+The scans read the changed files only (`scan-scope.sh`): the whole tree
 when a scan's own rules change, and in every full run on main. The package checks run when a lock file or
 a `package.json` changes; a new weakness in an unchanged package shows in the full run on main.
+
+The picker starts changed tests, nearby tests named for a changed file, package and Go tests,
+and the checks listed in `pick-tests.tsv`. It also starts tests that mention a changed or deleted
+file by its path from the repository root. A file name alone counts only in the same folder
+or its `test/` or `tests/` folder. This local rule also applies to files at the root.
 
 `ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
 if main moved, one run at a time; its summary lists the merges it covers.

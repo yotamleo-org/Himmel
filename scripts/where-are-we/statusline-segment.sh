@@ -1,29 +1,6 @@
 #!/usr/bin/env bash
 # scripts/where-are-we/statusline-segment.sh — the where-are-we status-line
-# segment. Reads OFFLINE on the render path and emits ONE
-# line: the active-handover marker + ticket (+ its 514-ledger status) + the epic
-# rollup. Composed onto the base bar by scripts/where-are-we/statusline.sh.
-#
-#   ⎇ <KEY>[ 📋][ <ledger-status>][ · <EPIC> <done>/<total>]
-#
-# Sources (all offline; at most ONE node spawn — the ledger slice):
-#   - ticket KEY  : bash regex on the branch (no node).
-#   - 📋 marker   : presence of <handover_root>/breadcrumbs/<KEY>.json (the
-#                   resume breadcrumb; layout-agnostic, no node).
-#   - ledger stat : provision.mjs slice (the one node spawn; "—"/empty → omit).
-#   - epic rollup : a CACHED read of the rollup file (no network); a stale/cold
-#                   cache fires a DETACHED, lock-gated refresh (statusline-rollup.sh).
-#
-# FAIL-OPEN everywhere: any error omits only its own part; never errors/hangs.
-# Gated by HIMMEL_WHERE_ARE_WE (default ON — opt-out on an explicit
-# 0|false|off|no) — defense-in-depth (the wrapper also gates) so the segment is
-# testable in isolation.
-#
-# Test seams: --branch / --cwd ; HANDOVER_DIR (breadcrumb root, existing) ;
-#   --ledger (provision.mjs ledger path) ; HIMMEL_WHERE_ARE_WE_ROLLUP_DIR
-#   (rollup AND ledger-slice cache dir, default /tmp/claude) ; HIMMEL_WHERE_ARE_WE_ROLLUP_CMD
-#   (refresh command, default the sibling statusline-rollup.sh) ;
-#   HIMMEL_WHERE_ARE_WE_REFRESH_SYNC (run the refresh foreground, deterministic).
+# segment.
 set -uo pipefail
 
 branch_override="" cwd_override="" ledger_override=""

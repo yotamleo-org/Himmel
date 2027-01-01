@@ -472,7 +472,7 @@ out="$(apart_of "$FX/ci-dropped.yml")"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'scripts/qa/'; then pass "a glob dropped from the test command but left in its ls is reported"; else fail "dropped test glob not reported: rc=$rc out=$out"; fi
 rm -f "$FX/ci-dropped.yml"
 nested=""
-for f in scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/graphify/sub/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
+for f in scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
     bash "$IS" --runner "$f" >/dev/null 2>&1; rc=$?
     [ "$rc" -eq 2 ] || nested="$nested $f:rc=$rc"
 done
@@ -2839,6 +2839,7 @@ case "$scenario" in
     slots75) exit 75 ;;
     slots75-token) cat "$HOME/.env"; exit 75 ;;
     slots75-read) touch -a "$HOME/.env"; exit 75 ;;
+    slots75-gone) rm -f "$HOME/.env"; exit 75 ;;
     slots75-acct) mkdir -p "$LIVE_WITNESS_ACCOUNT_HOME/.himmel"; exit 75 ;;
     token) cat "$HOME/.env" ;;
     read) touch -a "$HOME/.env" ;;
@@ -3039,7 +3040,7 @@ flr_case slots5; flr_run
 flr_header status invalid 'FL3r runner rc 5 without a witness line is a refused busy record'
 flr_header reason slots-busy 'FL3r runner rc 5 reason is slots-busy'
 flr_header P1_runner_rc 5 'FL3r runner rc 5'
-for scenario in slots75-token:token_in_output slots75-read:env_read; do
+for scenario in slots75-token:token_in_output slots75-read:env_read slots75-gone:env_gone; do
     flr_case "${scenario%%:*}"; flr_run
     flr_header status invalid "FL3r ${scenario%%:*} keeps the canary failure"
     fl_expect "FL3r ${scenario%%:*} labels the canary" "^FAST-LOCAL RECORD invalid canary:${scenario##*:}\$"

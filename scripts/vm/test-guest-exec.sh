@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # test-guest-exec.sh - hermetic coverage for scripts/vm/guest-exec.sh.
-# A stub `uv` first on PATH stands in for vmsdk.py, so no VM, network or ssh is
-# touched; what is pinned is the argument contract and the refusals before vmsdk.
-#
 # Platform guard (linux-only): a bash test harness.
-#
-# Usage: bash scripts/vm/test-guest-exec.sh
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

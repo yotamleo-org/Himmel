@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # Exit: 0 ok, 2 invalid arguments, missing Python, unreadable inputs/cache or failed --thread query,
 # 3 no SQLite or database, 4 chief document outside the T3 project bucket, 5 --thread names no visible thread.
-# --counts prints {"total","byProvider","byRole","byProviderRole"} over the live (unsettled) threads of the
-# project as one JSON line; with no T3 database it prints zero counts and exits 0.
-# --failed --doc prints one row per failed run of an unsettled fleet thread:
-# <TICKET> <threadId> r<ordinal> <class> <code> <resetAt>, tab-separated, `-` for empty; enum values only, no message text.
-# Error text on stderr goes through redact_high (scripts/lib/redact.sh); titles are never printed.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
 project="$(bash "$HERE/thread-list.sh" --project)" || exit 2
@@ -404,14 +399,16 @@ def budget_role_of(role, driver):
 
 
 def main():
-    parser = Parser(prog="thread-context-table.sh")
+    parser = Parser(prog="thread-context-table.sh", epilog=(
+        "Exit codes: 0 ok, 2 usage or unreadable input, 3 no SQLite or T3 database, 4 the chief document is outside this "
+        "project, 5 --thread names no visible thread."))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", action="store_true")
     mode.add_argument("--json", action="store_true")
-    mode.add_argument("--counts", action="store_true")
+    mode.add_argument("--counts", action="store_true", help="one JSON line: live threads in total, by provider and by role; zeros without a T3 database")
     parser.add_argument("--doc", type=Path)
     parser.add_argument("--manifest", type=Path)
-    parser.add_argument("--failed", action="store_true")
+    parser.add_argument("--failed", action="store_true", help="with --doc: one row per failed run of an unsettled fleet thread: ticket, threadId, r<ordinal>, class, code, reset time")
     parser.add_argument("--stats", action="store_true")
     parser.add_argument("--thread")
     parser.add_argument("--gen-start", type=int, metavar="EPOCH")

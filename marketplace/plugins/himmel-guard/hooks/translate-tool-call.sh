@@ -82,6 +82,7 @@ if [ "${1:-}" = --himmel-skip ]; then
         case "$scope" in
             himmel | adopted)
                 case "$name" in
+                    block-destructive-commands.sh) ;;
                     block-docker-privesc.sh | block-infra-destroy.sh)
                         if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/$name" ]; then verdict=0; exit 0; fi ;;
                     *) verdict=0; exit 0 ;;

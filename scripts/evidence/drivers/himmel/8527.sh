@@ -107,8 +107,8 @@ w="$(cd "$w" && pwd -P)" || exit 2
 mkdir "$w/home" || exit 2
 run() { HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" T3_THREAD_ID=asker-thread "$@"; }
 run node scripts/state/himmel-state.mjs enable >/dev/null || exit 2
-run bash scripts/handover/chief-kit/row.sh ask implementation "Which port?" "Keep the current one" "proof" >/dev/null || fail "the question was not asked"
-case "$(run bash scripts/handover/chief-kit/row.sh mine)" in *'Which port?'*) ;; *) fail "the asker cannot read the question" ;; esac
+run bash scripts/handover/row.sh ask implementation "Which port?" "Keep the current one" "proof" >/dev/null || fail "the question was not asked"
+case "$(run bash scripts/handover/row.sh mine)" in *'Which port?'*) ;; *) fail "the asker cannot read the question" ;; esac
 cat > "$w/rows.jsonl" <<'RUN'
 {"id":"run-1","ev":"start","at":1700000000,"ticket":"DEMO-7","owner":"builder","suites":"test-a.sh","dirty":"no"}
 {"id":"run-1","ev":"end","at":1700000010,"place":"boat","state":"red","rc":"1","results":"test-a.sh\tFAIL"}

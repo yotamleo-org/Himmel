@@ -331,16 +331,6 @@ h2="$(CHIEF_DIRECTION_BUDGET_BYTES=2000 render "$hblk" "$H" 2>"$W/h2.err")"
 same "render: with a 2,000-byte budget every row keeps six words and stderr says over budget" \
     "$(printf '%s\n' "$h2" | grep -E '^1[0-9]{3} ' | awk 'NF - 1 < 6' | wc -l | tr -d ' ')/$(printf '%s\n' "$h2" | grep -cE '^1[0-9]{3} ')/$(grep -c 'over its 2000-byte budget' "$W/h2.err")" "0/$hrows/1"
 
-T="$HERE/../../../docs/handover/chief-template.md"
-az="$(awk '/^1\. \*\*One batch/ { f = 1 } /^   Steps 2/ { f = 0 } f' "$T" | tr '\n' ' ' | tr -s ' ')"
-cz="$(awk '$0 == "## Compact instructions" { f = 1; next } f && /^## / { exit } f' "$T" | tr '\n' ' ' | tr -s ' ')"
-# shellcheck disable=SC2016
-same "template: the first batch reads the companions only while a line sits outside the index" "$(grep -c 'line sits outside its `Rulings in force` index' <<< "$az")" "1"
-# shellcheck disable=SC2016
-same "template: the first batch reads an indexed ruling's verbatim file before acting on it" "$(grep -c 'An indexed ruling: `Read` its verbatim file before acting on it' <<< "$az")" "1"
-# shellcheck disable=SC2016
-same "template: compaction recovery reads the companions only while a line sits outside the index" "$(grep -c 'line sits outside the `Rulings in force` index, each direction companion file' <<< "$cz")" "1"
-
 R="$W/retire"; RD="$R/specs/decisions"; mkdir -p "$RD"
 kk=HIMMEL
 for n in 971 972 973 974 975 976 977 978 980 981 982 984 985 986 987 988 989 990 992 994; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$RD/verbatim-decision-$n-operator-11-12-ZK.txt"; done

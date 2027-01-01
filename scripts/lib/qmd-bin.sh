@@ -40,8 +40,7 @@
 # PIN: the install ref is a FULL COMMIT SHA -- not a branch.
 # A branch is a MUTABLE tracking ref; a force-push there would silently
 # change what every future `qmd-bin.sh install` runs, with no reviewed repo
-# change -- a supply-chain trust boundary on new-machine bootstrap (mirrors
-# the graphify precedent, scripts/lib/graphify-bin.sh). The commit
+# change -- a supply-chain trust boundary on new-machine bootstrap. The commit
 # SHA is the only content-addressed, unmovable ref; a pin bump is a reviewed
 # change to this file (moving it past tobi/qmd's current
 # main). Repo/ref/clone-dir are overridable via QMD_FORK_REPO / QMD_FORK_REF
@@ -67,7 +66,7 @@ fi
 . "$_QMDBIN_LIB_DIR/qmd-daemon-env.sh"  # t13b-ok: sources the key loader, starts nothing
 
 _qmd_fork_repo() { printf '%s\n' "${QMD_FORK_REPO:-https://github.com/yotamleo-org/qmd.git}"; } # env-literal-ok: the carried qmd fork identity
-_qmd_fork_ref() { printf '%s\n' "${QMD_FORK_REF:-cbf4fe3642694974847222ab7468fad3bfb7e40a}"; }
+_qmd_fork_ref() { printf '%s\n' "${QMD_FORK_REF:-f305d3f725e2610f28de6f98c1f47b2a7a4bd6b1}"; }
 _qmd_fork_dir() { printf '%s\n' "${QMD_FORK_DIR:-$HOME/.himmel/qmd-fork}"; }
 _qmd_is_known_origin() {
   case "${1%/}" in

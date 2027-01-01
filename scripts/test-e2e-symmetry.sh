@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-e2e-symmetry.sh -- END-TO-END install -> uninstall roundtrip for the
-# settings.json wiring. Unlike the hermetic unit suites (which test
-# one helper in isolation), this drives the REAL setup `[9/10]` wire sequence and
-# the REAL `uninstall.sh [6/8]` against a sandbox HOME (a scratch dir the suite
-# makes and exports as $HOME -- never the operator's), then asserts the round trip
-# leaves its settings.json byte-clean of himmel wiring while preserving the
-# operator's own keys.
-#
-# jq-only (no git / node / bun) -- runs on a bare test VM and in CI, not just on a
-# full himmel install. This is the foundation the VM harness uses for uninstall
-# (and, later, upgrade) e2e coverage.
-#
-# Usage: bash scripts/test-e2e-symmetry.sh
+# settings.json wiring.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"

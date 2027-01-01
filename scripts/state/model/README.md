@@ -75,3 +75,4 @@ and only the chart stays.
 | # | Pull request | What changed | Clear? | Why |
 |---|---|---|---|---|
 | 1 | #8963 | A query of what each branch waits for; the feed keeps the branch rows current | clear | Reads only, and writes branch rows through the pass the models do not describe, as their heads show |
+| 2 | #9355 | The state feed writes pull rows and `writeRow` refuses `pull` | clear | Refused importer-written row type and GraphQL pull sync sit outside both models, as their heads say |

@@ -258,10 +258,6 @@ iso_pat='HEADED_ARM_CPUSLICE'
 iso_sh() {
   local f="$1" n_exp n_first
   n_exp="$(grep -nE "^[[:space:]]*export ${iso_pat}=off([[:space:]]|\$)" "$f" | head -n 1 | cut -d: -f1)"
-  if [ -z "$n_exp" ] && grep -qE '^[[:space:]]*\.[[:space:]]+.*testlib-headed-arm-worker\.sh' "$f"; then
-    n_exp="$(grep -nE '^[[:space:]]*\.[[:space:]]+.*testlib-headed-arm-worker\.sh' "$f" | head -n 1 | cut -d: -f1)"
-    iso_sh scripts/handover/chief-kit/tests/testlib-headed-arm-worker.sh || return 1
-  fi
   [ -n "$n_exp" ] || return 1
   n_first="$(grep -nE '^[[:space:]]*(check|contains|not_contains|ends_with|assert[A-Za-z_]*|pass|fail|expect[A-Za-z_]*)[[:space:]]+["'"'"'$]' "$f" | head -n 1 | cut -d: -f1)"
   [ -z "$n_first" ] || [ "$n_exp" -lt "$n_first" ]
@@ -281,7 +277,7 @@ for f in $iso_list; do
 done
 chk iso "every listed suite ($iso_n files) sets HEADED_ARM_CPUSLICE=off" "" "$iso_bad"
 mkdir -p "$T/iso-mut"
-sed -e "s/^export ${iso_pat}=off/${iso_pat}=off/" scripts/handover/test-headed-arm.sh > "$T/iso-mut/test-headed-arm.sh"
-chk iso "mutation: an unexported assignment is not accepted" no "$(iso_sh "$T/iso-mut/test-headed-arm.sh" && echo yes || echo no)"
+printf 'export %s=off\ncheck x\n' "$iso_pat" | sed -e "s/^export ${iso_pat}=off/${iso_pat}=off/" > "$T/iso-mut/test-probe.sh"
+chk iso "mutation: an unexported assignment is not accepted" no "$(iso_sh "$T/iso-mut/test-probe.sh" && echo yes || echo no)"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$fails FAILED"; exit 1; fi

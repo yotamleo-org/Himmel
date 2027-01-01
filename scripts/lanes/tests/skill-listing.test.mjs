@@ -1,7 +1,6 @@
 // scripts/lanes/tests/skill-listing.test.mjs
 // Per-profile skillOverrides (non-plugin skills name-only) and a
-// computed skillListingBudgetFraction. Pure functions + the resolver hook; no
-// live claude spawn (the measured half lives in profile-context-probe.mjs).
+// computed skillListingBudgetFraction.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';

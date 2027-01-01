@@ -1,7 +1,4 @@
-// scripts/where-are-we/tests/append.concurrency.test.mjs
-//
-// Cross-process concurrency test: N OS processes append to one ledger concurrently.
-// Proves the mkdir-based advisory lock prevents torn/interleaved lines and data loss.
+// Many processes append to one ledger at once: no line is torn or lost.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -2,17 +2,8 @@
 # shellcheck disable=SC2015
 # billed-opt-in: --billed|HIMMEL_BILLED_OK
 # selector: tree-scan
-#
 # Usage: bash scripts/vm/test-worktree-seed-vm.sh [--billed <vm>]
-#   --billed  required with a VM (or HIMMEL_BILLED_OK=1): the guest probe is a real claude -p call
-#   <vm>  a himmel-ar-N / himmel-ci-N clone (never the golden image)
-#   no argument: the dry shape check against stub vmsdk and guest-exec, no VM and no model call
-#
-# Env (test seams): HIMMEL_WT_SEED_VMSDK, HIMMEL_WT_SEED_GUEST_EXEC, HIMMEL_WT_SEED_PREFLIGHT,
-#   HIMMEL_VM_LOCK_DIR, HIMMEL_WT_SEED_SNAPSHOT (default suite-ready-v4).
-#
-# Exit: 0 passed; 1 a check failed; 2 bad inputs; 3 lock or VM lifecycle failed; 4 the guest
-# cannot run a live session (claude missing or not signed in).
+# Exit: 0 passed, 1 a check failed, 2 bad inputs, 3 lock or VM lifecycle failed, 4 no live session on the guest.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

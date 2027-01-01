@@ -501,6 +501,18 @@ test("hook-chain budget events fold the primary checkout's log with every worktr
   expect(lines).toContain('hook_chain_budget_events_recent{action="skip"} 2');
 });
 
+test("hook-chain budget events leave out rows a test run wrote", () => {
+  const log = join(tmp, "origin-hook-chain-skips.jsonl");
+  writeLines(log, [
+    JSON.stringify({ ts: "2026-07-13T11:55:00.000Z", action: "skip", origin: "test", member: "a.sh", reason: "ETIMEDOUT" }),
+    JSON.stringify({ ts: "2026-07-13T11:56:00.000Z", action: "skip", origin: "production", member: "b.sh", reason: "ETIMEDOUT" }),
+  ]);
+
+  const { lines } = hookChainMetrics([log], NOW);
+
+  expect(lines).toContain('hook_chain_budget_events_recent{action="skip"} 1');
+});
+
 test("hook-chain budget events explicit path option reads exactly that file, never a sibling log (finding 1)", async () => {
   const ledger = join(tmp, "flow-runs.jsonl");
   writeLines(ledger, []);

@@ -1,8 +1,5 @@
 // scripts/lanes/role-requires.mjs
 // The plugins each shipped profile MUST have loaded for its role.
-// One table, two consumers: plugin-profiles.test.mjs (the resolver enables
-// them) and profile-context-probe.mjs (the live init event actually exposes
-// their skills/commands/agents). A profile with no row here is untested.
 export const ROLE_REQUIRES = {
   user: ['lean-skills@himmel'],
   design: ['plannotator-effective-html@himmel', 'frontend-design@claude-plugins-official',
@@ -39,7 +36,6 @@ export const ROLE_REQUIRES = {
   chief: ['himmel-ops@himmel'],
   bare: [], 'chief-relay': ['himmel-ops@himmel'], 't3-relay': ['himmel-ops@himmel'], 'console-judge': ['himmel-ops@himmel'],
   'release-manager': ['himmel-ops@himmel'],
-  graphify: ['himmel-ops@himmel'],
   readiness: ['himmel-ops@himmel'],
   signer: ['himmel-ops@himmel'],
 };

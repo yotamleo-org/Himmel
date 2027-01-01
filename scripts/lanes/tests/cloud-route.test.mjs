@@ -43,7 +43,7 @@ test('exactly 3 asks is still cloud-eligible', () => {
 });
 
 test('LOCAL-NATIVE: run-time need (luna / vault / handover state / qmd query, vector, embed)', () => {
-  for (const need of ['It reads the luna vault.', 'It reads the vault notes.', 'It reads handover state.', 'It writes under $HANDOVER_DIR.', 'It runs qmd query -c luna.', 'It calls qmd query -c himmel at run time.', 'It needs qmd vector search.', 'It runs qmd embed.', 'It runs qmd  query twice.', 'It runs /graphify on the docs.', 'It needs a semantic graphify extraction.', 'It runs graphify extract --backend gemini.', 'It runs graphify extract ./docs --backend gemini.', 'It runs qmd search "x" -c salus.', 'It runs qmd search -c himmel -c luna x.', 'It runs qmd get --collection station-ops x.', 'It runs qmd search -c himmel-old x.']) {
+  for (const need of ['It reads the luna vault.', 'It reads the vault notes.', 'It reads handover state.', 'It writes under $HANDOVER_DIR.', 'It runs qmd query -c luna.', 'It calls qmd query -c himmel at run time.', 'It needs qmd vector search.', 'It runs qmd embed.', 'It runs qmd  query twice.', 'It runs qmd search "x" -c salus.', 'It runs qmd search -c himmel -c luna x.', 'It runs qmd get --collection station-ops x.', 'It runs qmd search -c himmel-old x.']) {
     const v = classifyTicket(tk({ description: `Edit scripts/a.sh. ${need}` }), ctx());
     assert.equal(v.class, 'LOCAL-NATIVE', need);
     assert.match(v.reason, /run-time/);
@@ -81,8 +81,8 @@ test('CLOUD-OK: the tickets launched with ACME-4660 and a passing VM-suite menti
   for (const t of ['Edit scripts/vm/test-vm-e2e.sh.', 'Fix the cadence field in scripts/a.sh output.', 'It is a live-reload hook in scripts/a.sh.']) assert.equal(classifyTicket(tk({ description: t }), ctx()).class, 'CLOUD-OK', t);
 });
 
-test('CLOUD-OK: graphify and repo-only qmd search no longer route local (the cloud setup installs both)', () => {
-  for (const need of ['It runs graphify update.', 'It calls graphify query at run time.', 'It uses qmd search over the repo docs.', 'It reads the skills/graphify/SKILL.md text.', 'It runs qmd search "cloud" -c himmel.', "It runs qmd search -c 'himmel' x."]) {
+test('CLOUD-OK: repo-only qmd search does not route local (the cloud setup installs it)', () => {
+  for (const need of ['It uses qmd search over the repo docs.', 'It runs qmd search "cloud" -c himmel.', "It runs qmd search -c 'himmel' x."]) {
     const v = classifyTicket(tk({ description: `Edit scripts/a.sh. ${need}` }), ctx());
     assert.equal(v.class, 'CLOUD-OK', need);
   }
@@ -165,6 +165,13 @@ test('CLOUD-OK: URLs, slashed words and chief-supplied files are not unrecognise
   assert.equal(classifyTicket(tk({ description: 'Edit src/lib/widget.ts.', files: ['docs/x.md'] }), ctx()).class, 'CLOUD-OK');
 });
 
+test('an Asks: header printed as a markdown heading or in bold still opens the list', () => {
+  for (const head of ['## Asks:', '**Asks:**', '**Asks**:']) {
+    const d = `1. a numbered note\n\n${head}\n\n- one in scripts/a.sh\n- two\n- three\n- four`;
+    assert.match(classifyTicket(tk({ description: d }), ctx()).reason, /4 asks/, head);
+  }
+});
+
 test('header-less bulleted asks count toward the 3-ask limit', () => {
   const d = 'Edit scripts/a.sh.\n- one\n- two\n- three\n- four';
   const v = classifyTicket(tk({ description: d }), ctx());
@@ -193,15 +200,13 @@ test('explicit files override text extraction', () => {
   assert.deepEqual(v.files, ['docs/x.md']);
 });
 
-test('brief uses bounded repo-only search and the session checkout graph', () => {
+test('brief uses bounded repo-only search', () => {
   const brief = buildBrief(tk({ files: ['docs/x.md'], raw: 'ticket' }), { date: '2026-10-07', completes: 'yes' });
   assert.match(brief, /bash scripts\/lib\/qmd-bounded\.sh search "<terms>" -c himmel/);
   assert.match(brief, /bash scripts\/cloud\/setup-env\.sh/);
   assert.match(brief, /Run `bash scripts\/cloud\/setup-env\.sh` from this worktree before any edit/, 'per-session setup is unconditional: the setup-time clone is throwaway');
   assert.doesNotMatch(brief, /If you need repo retrieval/);
   assert.match(brief, /scripts\/lanes\/cloud-capabilities\.json/);
-  assert.match(brief, /--graph graphify-out\/graph\.json/);
-  assert.doesNotMatch(brief, /--graph \/tmp\/himmel-setup/);
 });
 
 test('parseJiraGet drops the comment section, so comments add no asks or files', () => {

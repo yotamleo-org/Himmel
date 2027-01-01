@@ -1,12 +1,5 @@
 // Coverage for scripts/lib/kill-tree.mjs: the shared process-TREE stop
 // for the JS/TS side.
-//
-// THE POINT OF THIS SUITE: the defect it pins shipped because the only test
-// that existed asserted the DIRECT child died. It did, on every platform --
-// while its descendants kept running and holding the output pipes. So the
-// cases below spawn a real grandchild that outlives its parent and assert the
-// GRANDCHILD is gone.
-//
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

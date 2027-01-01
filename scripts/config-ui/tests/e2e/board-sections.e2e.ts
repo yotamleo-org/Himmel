@@ -1,9 +1,4 @@
 // The AG-UI chief-board design's invariant I4: a section the chief writes reaches an OPEN AG-UI board with no page load.
-// The real `himmelctl ui --agui` over the fleet fixture, whose chief doc sits in a bucket of its own; the test runs the real
-// chief-kit board-section.mjs against that doc and watches the open page: the Chief notes card appears within 7 s of `set`,
-// goes within 7 s of `rm`, and the main frame navigated once (the first load). Needs agui-web/dist
-// (`cd scripts/config-ui/agui-web && bun install && bun run build`); a missing bundle FAILS here, never skips.
-// E2E_SHOTS=<dir> saves board-sections-after-set.png and board-sections-after-rm.png.
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
