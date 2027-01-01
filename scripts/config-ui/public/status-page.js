@@ -78,7 +78,7 @@ function recall(host, was, moved) {
  */
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "", nf: "", np: "", nq: "" };
-  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, shownModel = null, start = null, startAt = 0;
+  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, moves = {}, movesFor = "", shownModel = null, start = null, startAt = 0;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, more: new Set() };
 
@@ -92,7 +92,7 @@ export function statusPage(page) {
     if (now) ui = { ...ui, ...now };
     land();
   };
-  const compose = () => { shownModel = answer && { ...answer, closed: closed?.tickets ?? null, chain, more }; };
+  const compose = () => { shownModel = answer && { ...answer, closed: closed?.tickets ?? null, chain, more, moves }; };
 
   function crumbsOf(m) {
     const home = [m.version ? versionName(m.version) : "All tickets", () => go({ ...CLEAR, t: "", sub: "", view: "breakdown" })];
@@ -399,6 +399,7 @@ export function statusPage(page) {
     };
     if (ui.view === "breakdown" || has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
     if (has(ui.t) && answer && !asked.more.has(ui.t)) readTicket(ui.t);
+    readMoves(has(ui.t) && answer && !answer.tracker && !ui.t.includes("#") ? ui.t : "");
     readStart();
   }
   /** The start view asks for its own part, at most once a minute. */
@@ -426,6 +427,22 @@ export function statusPage(page) {
     const old = more[key];
     if (got === old || (got === "failed" && typeof old === "object") || JSON.stringify(got) === JSON.stringify(old)) return;
     more = { ...more, [key]: got };
+    compose();
+    if (ui.t === key) draw();
+  }
+
+  /** The stage moves of a ticket, asked from Jira each time its page is opened. */
+  async function readMoves(key) {
+    if (key === movesFor) return;
+    movesFor = key;
+    if (!key) return;
+    let got = "failed";
+    try {
+      const r = await ask(queryOf("", { part: "history", t: key }));
+      if (r.ok) got = (await r.json()).events;
+    } catch (_) { got = "failed"; }
+    if (got === "failed" && moves[key]) return;
+    moves = { ...moves, [key]: got };
     compose();
     if (ui.t === key) draw();
   }

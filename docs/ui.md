@@ -257,9 +257,10 @@ the text is what an issue waits for, and a pull request belongs to the issue it 
 setting a Jira copy comes first when the project's commits name its tickets, then a local list that has tickets, then GitHub. No setting of Himmel's own project is
 needed: version, status and resolution names may be your own. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
-merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
+merged pull requests. The page of a Jira ticket lists under **Stages in Jira** who moved it from which stage to which and when; it is
+asked from Jira each time the page of the ticket is opened. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
 it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
-that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
+that is missing or old. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
 Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
@@ -319,8 +320,10 @@ of the chosen version follow under **Dropped work on no line**. A search or a ti
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (how one change ships, step by step, with each
-open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files; a time is shown only where the state database measures one, which
-today is from upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files). Above its chart stand the **quality gates** between the code
+and main: what each one checks, who does it, how long it takes, how often it fails and what waits there now. A number is shown only where
+one is measured: the time from upload to merged comes from the state database, the time and the failures of the GitHub checks from the
+newest pushes to pull requests that are at least an hour old, read every half hour. Everything else says "no number yet". Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
