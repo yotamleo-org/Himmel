@@ -505,7 +505,7 @@ reg_home r2 thr-r2
 if [ "$rc" = 0 ] && [ ! -e "$RECORDS/thr-r2" ] && ! grep -q thread-doc "$T/err"; then ok "13305 control: a register without a document records nothing and says nothing"
 else bad "13305 control: a register without a document records nothing and says nothing (rc=$rc) $(why)"; fi
 reg_home r3 thr-r3 --doc "$T/none.md"
-if [ "$rc" = 0 ] && [ "$(field '.chiefs.r3.state')" = active ] && [ ! -e "$RECORDS/thr-r3" ] && grep -q "is not told its document; run: bash .*/thread-doc.sh set --thread thr-r3 --doc " "$T/err"; then
+if [ "$rc" = 0 ] && [ "$(field '.chiefs.r3.state')" = active ] && [ ! -e "$RECORDS/thr-r3" ] && grep -q "is told its old document or none; run: bash .*/thread-doc.sh set --thread thr-r3 --doc " "$T/err"; then
     ok "13305 a document that cannot be read: registered, with a warning that names the command"
 else bad "13305 a document that cannot be read: registered, with a warning that names the command (rc=$rc) $(why)"; fi
 

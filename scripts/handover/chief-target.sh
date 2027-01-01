@@ -73,7 +73,7 @@ fixed_places() {
 put_on_record() {
     local thread="$1" doc="$2"
     [ -n "$doc" ] && [ "$CP_DIR" -ef "$HOME/.himmel/state/cp" ] || return 0
-    bash "$HERE/thread-doc.sh" set --thread "$thread" --doc "$doc" >/dev/null || printf 'chief-target: warning: after a compaction thread %s is not told its document; run: bash %q set --thread %q --doc %q\n' "$thread" "$HERE/thread-doc.sh" "$thread" "$doc" >&2
+    bash "$HERE/thread-doc.sh" set --thread "$thread" --doc "$doc" >/dev/null || printf 'chief-target: warning: after a compaction thread %s is told its old document or none; run: bash %q set --thread %q --doc %q\n' "$thread" "$HERE/thread-doc.sh" "$thread" "$doc" >&2
 }
 
 follow() {
