@@ -118,8 +118,7 @@ spawn depth **2** (main → child → grandchild; the measured nested-vs-flat
 overhead is 1.63-1.84×, against a harness default of 3) and concurrency **20**
 (the harness default, written out; no measurement supports a lower one). A
 session started any other way runs at the harness defaults unless its own
-environment sets the two variables. A `claude --cloud` session reads only its
-cloud environment's variables, so its caps are set there.
+environment sets the two variables.
 **Prefer a flat fan-out from the parent over a Haiku child that spawns.** Haiku
 5.5 is Anthropic's subagent tier under an Opus/Sonnet lead; orchestration is
 DEFER in the Haiku 5.5 eval, and the built-in Explore a child would call runs on

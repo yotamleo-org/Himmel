@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOL="$SCRIPT_DIR/../tools/triage-mark-processed.py"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/triage-mark.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+export LUNA_STATE_DIR="$TMP/state"
 
 pass=0
 fail=0
@@ -135,6 +136,18 @@ python3 "$TOOL" "$V" "$V/Clippings/reel.md" --drain >/dev/null 2>&1; rc=$?
 assert "drain exits 0" "0" "$rc"
 assert "drained clip in _evidence/" "yes" "$([ -f "$V/Clippings/_evidence/reel.md" ] && echo yes || echo no)"
 assert "drained clip debt cleared" "no" "$(grep -q '^evidence_pending:' "$V/Clippings/_evidence/reel.md" && echo yes || echo no)"
+
+echo "Test 8b: the last step takes the note off the waiting list, other stages stay"
+V="$TMP/v8b"; mkdir -p "$V/Clippings"
+for n in ready media; do
+    { printf -- '---\ntitle: %s\ntype: article\nsource: https://example.com/%s\nenriched_at: 2026-12-26\npending_stages: [evidence]\n' "$n" "$n"
+      [ "$n" = ready ] || printf 'x_media_pending: true\n'
+      printf -- '---\nbody\n'; } > "$V/Clippings/$n.md"
+    python3 "$TOOL" "$V" "$V/Clippings/$n.md" --expect-sha "$(sha_of "$V/Clippings/$n.md")" >/dev/null 2>&1; rc=$?
+    assert "$n exits 0" "0" "$rc"
+done
+assert "a finished note waits for nothing" "yes" "$(has_line "$V/Clippings/_evidence/ready.md" "pending_stages: []")"
+assert "a note that waits for media still does" "yes" "$(has_line "$V/Clippings/_evidence/media.md" "pending_stages: [media]")"
 
 echo "Test 9: a collision is reported forward-only, never clobbered"
 V="$TMP/v9"; mkdir -p "$V/Clippings/_evidence"
@@ -309,7 +322,7 @@ V="$TMP/v22"; mkdir -p "$V/_evidence"
 printf 'realdata\n' > "$V/s.md"
 ln -s "$V/s.md" "$V/_evidence/s.md"
 ln_rc=$?
-case "${OSTYPE:-}" in msys*|cygwin*) ;; *) assert "ln -s runs" "0" "$ln_rc" ;; esac
+assert "ln -s runs" "0" "$ln_rc"
 if [ -L "$V/_evidence/s.md" ]; then
     assert "symlink to the clip is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
     assert "the real file is kept" "realdata" "$(cat "$V/s.md")"

@@ -60,7 +60,6 @@ build_hook_sandbox() {
     cp "$real_hooks/auto-approve-safe-bash.sh" "$sb/scripts/hooks/"
     cp "$real_hooks/cadence-deny-background.sh" "$sb/scripts/hooks/"
     cp "$real_hooks/cadence-approve-engines.sh" "$sb/scripts/hooks/"
-    cp "$real_hooks/cadence-deny-powershell.sh" "$sb/scripts/hooks/"
     printf '%s' "$sb/scripts/luna/pipeline-cadence.sh"
 }
 
@@ -90,15 +89,6 @@ printf '#!/bin/sh\necho "no crontab for fakeuser" >&2\nexit 1\n' > "$TMP_ROOT/bi
 chmod +x "$TMP_ROOT/bin/crontab"
 export PATH="$TMP_ROOT/bin:$PATH"
 
-FAKE_WSCRIPT="$TMP_ROOT/wscript-fake.exe"
-printf '#!/bin/sh\nexit 0\n' > "$FAKE_WSCRIPT"
-chmod +x "$FAKE_WSCRIPT"
-FAKE_WSH_POWERSHELL="$TMP_ROOT/powershell-wsh-fake.sh"
-printf '#!/bin/sh\necho ABSENT\n' > "$FAKE_WSH_POWERSHELL"
-chmod +x "$FAKE_WSH_POWERSHELL"
-export CADENCE_WSCRIPT_BIN="$FAKE_WSCRIPT"
-export CADENCE_WSH_POWERSHELL="$FAKE_WSH_POWERSHELL"
-
 export WORKSPACE_TRUST_CONFIG="$TMP_ROOT/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP_ROOT/flow-runs.jsonl"
 export HIMMEL_JOBS_DIR="$TMP_ROOT/jobs"
@@ -125,30 +115,29 @@ mkdir -p "$VAULT"
 
 HEADLESS_RE='(^|[^A-Za-z0-9_-])claude[[:space:]]+(-p|--print|--bg)($|[^A-Za-z0-9_-])'
 
-echo "TEST: default_vault resolves the cross-platform default vault"
+echo "TEST: default_vault resolves the default vault"
 DV_SRC="$(sed -n '/^resolve_user_home()/,/^}/p' "$HOME_LIB"; sed -n '/^default_vault()/,/^}/p' "$HOME_LIB")"
 run_dv() { env "$@" bash -c "$DV_SRC"$'\n'"default_vault"; }
 
-dv_a=$(run_dv LUNA_VAULT_PATH="/some/explicit/vault" USERPROFILE='C:\Users\x')
+dv_a=$(run_dv LUNA_VAULT_PATH="/some/explicit/vault")
 assert_contains "default_vault honors LUNA_VAULT_PATH" "/some/explicit/vault" "$dv_a"
 assert_not_contains "LUNA_VAULT_PATH used verbatim (no Documents/luna append)" "Documents/luna" "$dv_a"
 
-dv_b=$(run_dv -u LUNA_VAULT_PATH -u USERPROFILE HOME="/posix/home")
+dv_b=$(run_dv -u LUNA_VAULT_PATH HOME="/posix/home")
 assert_contains "default_vault POSIX shape is \$HOME/Documents/luna" "/posix/home/Documents/luna" "$dv_b"
 
-dv_d=$(run_dv -u LUNA_VAULT_PATH -u USERPROFILE -u HOME)
-assert_contains "default_vault falls back to /tmp when HOME+USERPROFILE unset" "/tmp/Documents/luna" "$dv_d"
-
-echo "TEST: resolve_user_home resolves the cross-platform user home"
+echo "TEST: resolve_user_home resolves the user home"
 RUH_SRC="$(sed -n '/^resolve_user_home()/,/^}/p' "$HOME_LIB")"
 run_ruh() { env "$@" bash -c "$RUH_SRC"$'\n'"resolve_user_home"; }
 
-ruh_posix=$(run_ruh -u USERPROFILE HOME="/posix/home")
+ruh_posix=$(run_ruh HOME="/posix/home")
 assert_contains "resolve_user_home POSIX shape is \$HOME" "/posix/home" "$ruh_posix"
 assert_not_contains "resolve_user_home returns home only (no Documents append)" "Documents" "$ruh_posix"
 
-ruh_floor=$(run_ruh -u USERPROFILE -u HOME)
-assert_contains "resolve_user_home floor is /tmp when HOME+USERPROFILE unset" "/tmp" "$ruh_floor"
+ruh_floor=$(run_ruh -u HOME)
+if [ -z "${ruh_floor%/*}" ] && [ "${ruh_floor##*/}" = tmp ]; then pass "resolve_user_home falls back to the temporary folder when HOME is unset"; else fail "resolve_user_home falls back to the temporary folder when HOME is unset" "$ruh_floor"; fi
+dv_d=$(run_dv -u LUNA_VAULT_PATH -u HOME)
+if [ "$dv_d" = "$ruh_floor/Documents/luna" ]; then pass "default_vault follows resolve_user_home when HOME is unset"; else fail "default_vault follows resolve_user_home when HOME is unset" "$dv_d"; fi
 
 CSTATE="$TMP_ROOT/cron-state"
 mkdir -p "$CSTATE"
@@ -603,7 +592,7 @@ out=$(STUB_EFFORT='two words' run_cron arm --vault "$VAULT" --dry-run --force 2>
 assert_contains "effort stays one argument in the generated runner" '--effort two\ words --permission-mode' "$out"
 
 echo "TEST: the real rows give the models the workers used before the rows, and no effort"
-alias_id() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).alias[process.argv[2]])' "$SCRIPT_DIR/../lanes/routing-table.json" "$1"; }
+alias_id() { node "$SCRIPT_DIR/../lib/supported-models.cjs" resolve --model "$1"; }
 out=$(PIPELINE_ROUTE_MJS="$SCRIPT_DIR/../lanes/route.mjs" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP_ROOT/no-lane-policy.json" run_cron arm --vault "$VAULT" --dry-run --force 2>&1)
 assert_rc "harvest and synthesize run on Sonnet" 2 "$(grep -cF -- "--model $(alias_id sonnet) --permission-mode" <<< "$out" || true)"
 assert_rc "health runs on Haiku" 1 "$(grep -cF -- "--model $(alias_id haiku) --permission-mode" <<< "$out" || true)"
@@ -652,10 +641,10 @@ else
 fi
 frag_body=$(cat "$frag" 2>/dev/null || echo MISSING)
 if command -v jq >/dev/null 2>&1; then
-    if printf '%s' "$frag_body" | jq -e '.hooks.PreToolUse[0].matcher == "Bash"' >/dev/null 2>&1; then
-        pass "fragment is valid JSON wiring a PreToolUse Bash hook"
+    if printf '%s' "$frag_body" | jq -e '[.hooks.PreToolUse[].matcher] == ["Bash"]' >/dev/null 2>&1; then
+        pass "fragment is valid JSON wiring PreToolUse hooks for Bash and nothing else"
     else
-        fail "fragment JSON does not wire a PreToolUse Bash hook" "$frag_body"
+        fail "fragment JSON does not wire PreToolUse hooks for Bash only" "$frag_body"
     fi
     hookcmd=$(printf '%s' "$frag_body" | jq -r '.hooks.PreToolUse[0].hooks[-1].command' 2>/dev/null || echo "")
     hookorder=$(printf '%s' "$frag_body" | jq -r '[.hooks.PreToolUse[0].hooks[].command | gsub("\"";"") | sub("^.*/"; "")] | join(",")' 2>/dev/null || echo "")
@@ -664,12 +653,6 @@ if command -v jq >/dev/null 2>&1; then
     else
         fail "fragment PreToolUse hook order is wrong" "$hookorder"
     fi
-    pwshorder=$(printf '%s' "$frag_body" | jq -r '[.hooks.PreToolUse[] | select(.matcher == "PowerShell") | .hooks[].command | gsub("\"";"") | sub("^.*/"; "")] | join(",")' 2>/dev/null || echo "")
-    if [ "$pwshorder" = "cadence-deny-powershell.sh" ]; then
-        pass "fragment wires a PowerShell matcher denying the PowerShell tool"
-    else
-        fail "fragment PowerShell matcher block is wrong" "$pwshorder"
-    fi
 else
     hookcmd="$frag_body"
 fi
@@ -677,10 +660,6 @@ assert_contains "fragment command references auto-approve-safe-bash" "auto-appro
 case "$frag_body" in
     *'"command": "bash '*) fail "fragment emits a bare 'bash ' interpreter token" "$frag_body" ;;
     *)                     pass "fragment emits no bare 'bash ' interpreter token" ;;
-esac
-case "$frag_body" in
-    *[Ss]ystem32*) fail "fragment resolved the interpreter to the System32 WSL stub" "$frag_body" ;;
-    *)             pass "fragment interpreter is not the System32 WSL stub" ;;
 esac
 hookpath=$(printf '%s' "$hookcmd" | sed -n 's/^"[^"]*" "\(.*\)"$/\1/p')
 case "$hookpath" in
@@ -1716,13 +1695,6 @@ echo "TEST: unknown platform (OSTYPE=beos) exits 2"
 rc=0; out=$(env OSTYPE=beos bash "$SCRIPT" status 2>&1) || rc=$?
 assert_rc "unknown platform rc 2" 2 "$rc"
 assert_contains "unknown platform message" "unsupported platform" "$out"
-
-for ostype in msys cygwin; do
-    echo "TEST: Windows platform (OSTYPE=$ostype) exits 2"
-    rc=0; out=$(env OSTYPE="$ostype" bash "$SCRIPT" status 2>&1) || rc=$?
-    assert_rc "$ostype rc 2" 2 "$rc"
-    assert_contains "$ostype unsupported platform message" "unsupported platform" "$out"
-done
 
 CSTATE_FDA="$TMP_ROOT/cron-state-darwin"
 mkdir -p "$CSTATE_FDA"

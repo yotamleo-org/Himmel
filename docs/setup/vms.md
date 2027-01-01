@@ -196,7 +196,7 @@ these fields.
 | `policyDir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
 | `atOnce` | Your maximum machine count |
 | `startsPerDay` | Your maximum daily start count |
-| `maxCredit` | The most credit, in dollars, that may ever be used; needed unless automatic top-up reads as off |
+| `maxCredit` | The most credit, in dollars, that may ever be used; without it only the plan's allowance is used |
 | `never` | Optional; `["unpublished"]` keeps unpublished commits off InstaBox |
 
 The pool names one test-machine image for both services, `TEST_IMAGE` in
@@ -223,20 +223,29 @@ taken against it.
 
 With `maxCredit` set, nothing starts once the credit used comes within the same
 reserve of it, so a refill cannot raise what the pool may spend; without it the
-pool refuses unless the service reads automatic top-up as off. The upload check
+pool uses only what the plan includes and stops there. A monthly spend cap at InstaBox
+is only the most a month's use may go past the plan; it is no leave to spend bought
+credit. A recording (`scripts/evidence/record-on-boat.sh`) follows the same rule and
+refuses a start with a price. The upload check
 leaves Boat out (`--no-boat`) when Boat's plan has 60 hours or fewer left or they
 cannot be read; with InstaBox in the list the run then goes there.
 
 Sign in to the InstaBox CLI separately. The pool rents only while the plan's
-allowance or prepaid money is left, with a small reserve kept back; a figure it cannot read refuses. Paid
+allowance or, with `maxCredit`, prepaid money is left and the spend cap is not near, with a small reserve kept back; a figure it cannot read refuses. Paid
 starts the service has not yet rated count as spent. It asks for no paid start:
 whether extra starts are on or off, the next start must be free and each start
 window must have an included start left, so the included hour and day numbers
 are a limit, and `startsPerDay` can only lower the day. It also wants what is left of the
-allowance plus the credits above the reserve, and no overage; with extra starts on,
-prepaid credit above the reserve is enough by itself. It does not read the spending cap. It counts the whole
+allowance, and with `maxCredit` the credits too, above the reserve, and no overage; with extra starts on,
+and `maxCredit` set, prepaid credit above the reserve is enough by itself. What InstaBox says may still be used before the
+spend cap stops machines must be above the reserve too. It counts the whole
 workspace. Two computers that start at the same moment can both pass that count,
-and with extra starts on the service may then charge for the second start.
+and with extra starts on the service may then charge for the second start; that
+holds for a recording too.
+When the included starts of a minute, an hour or a day are used up, the pool says which and when
+new ones come, and the run goes on to Boat where that is listed. It does the same when InstaBox itself refuses the start
+for its rate limit and its list of machines shows none of that name. If the usage then
+shows no full window or cannot be read, the reason and the time come from that refusal.
 It never changes these settings. Of each output stream of a run it brings back at
 most the last 16 MiB.
 

@@ -385,11 +385,11 @@ Every site that unsets the A and B keys before a subscription `claude -p` also u
 secret, only role names and account letters:
 
 ```json
-{ "version": 1, "roles": { "judge": ["B"], "graphify": ["A", "C"] } }
+{ "version": 1, "roles": { "judge": ["B"], "critic": ["A", "C"] } }
 ```
 
 - **Known roles** are the `ROLES` export of `scripts/lib/api-roles.mjs`, the one owner of reading, validating and
-  writing the file: `graphify`, `judge` and `critic`. `probe` and `other` are never roles. Critics route on auto
+  writing the file: `judge` and `critic`. `probe` and `other` are never roles. Critics route on auto
   through the role map (operator decision 1066): a PR critic on auto uses the accounts its `critic` entry names.
 - **No entry means the default order (decision 1185).** Under auto, a kind with no role entry, a missing file, or a
   kind outside `ROLES` is served from every configured account in the default order, the order the judge uses; the
@@ -398,41 +398,30 @@ secret, only role names and account letters:
   fallback), and a critic call never takes the subscription fallback.
 - **Four states.** `absent` (no file): the default. `valid`: the map. `partial` (the file parses but an entry has an
   error): the live entries apply, each ignored role falls back to the default. `invalid` (not JSON, `version` is not 1
-  or `roles` is not an object): the whole file is ignored and every auto call refuses (`walk <kind>` exit 3, `invalid-role-map:<reason>`); fix or
-  remove the file. A broken map never touches `config.json`; the `graphify` walk's refusal is described below.
-- **Dropped letters.** An unknown role (`unknown-role:<name>`) is ignored. An unknown letter in a list
+  or `roles` is not an object): the whole file is ignored and every auto call that reads it refuses (`walk <kind>` exit 3, `invalid-role-map:<reason>`); fix or
+  remove the file. A broken map never touches `config.json`.
+- **Dropped letters.** An unknown role (`unknown-role:<name>`) is ignored. A `graphify` entry from an older file is
+  skipped without an error, because Himmel dropped that role; the next save leaves it out. An unknown letter in a list
   (`unknown-account:<role>:<letter>`) is dropped and the entry stays live with the rest: `judge: ["B", "E"]` routes
   to B. An empty or non-array list (`empty-role:<role>`) is ignored. A duplicate letter is deduped silently. A known
   letter with no roster row is valid in the map and skipped at pick time; `api-roles.mjs check` warns
   `no-configured-account:<role>` when none of a role's letters is configured.
-- **A pick stays inside the role.** The launcher asks `api-roles.mjs accounts <kind>` (the kind `graphify` asks `walk
-  graphify`, below) and passes the answer to `api-credit-state.mjs pick --usd N --only <letters>`. A role mapped to B
-  is served by B or refused (`no account has room`), never by A. A named account never reads the map.
-- **The `graphify` walk has one owner.** `node scripts/lib/api-roles.mjs walk graphify` prints the letters a call of
-  that kind walks on auto, comma-joined: the map's live `graphify` letters, else every configured account, else every
-  account letter (A, B, C and D) when the roster cannot be read (the pick then refuses on the same roster). The launcher's auto branch
-  for `HIMMEL_API_KIND=graphify` reads this answer and never the map's state itself. The
-  station's walk is whatever `roles.json` says; no code pins a letter.
-- **A map that would widen that walk refuses it.** Two kinds of damage would put back every configured account:
-  an `invalid` map, and a `graphify` entry with no letter from A, B, C and D (`empty-role:graphify`). For these `walk
-  graphify` prints `refuse <cause>` and exits 3, and the launcher prints `claude-api: refused: graph role map
-  broken (<cause>); fix or remove roles.json` and exits 2 before any spawn. That refusal is not a policy refusal: it
-  writes no `policy-refusals.jsonl` row (C91 stays quiet), sends no alert and never runs the subscription fallback,
-  whatever `HIMMEL_API_FALLBACK` says. Other
-  damage walks as before (an entry that keeps one live letter walks it; an entry naming only unconfigured letters is
-  refused by the pick).
+- **A pick stays inside the role.** The launcher asks `api-roles.mjs walk <kind>`, which prints the letters a call of
+  that kind walks on auto, comma-joined: the map's live letters of the role, else every configured account, else every
+  account letter (A, B, C and D) when the roster cannot be read (the pick then refuses on the same roster). It passes
+  the answer to `api-credit-state.mjs pick --usd N --only <letters>`. A role mapped to B is served by B or refused (`no
+  account has room`), never by A. A named account never reads the map; no code pins a letter.
+- **A broken map refuses every auto call that reads it.** A call with an account chain (`HIMMEL_API_CHAIN`) does not read the map. For an `invalid` map `walk <kind>` prints `refuse <cause>` and exits 3, and
+  the launcher prints `claude-api: refused: <kind> role map broken (<cause>); fix or remove roles.json` and exits 2
+  before any spawn. That refusal is not a policy refusal: it writes no `policy-refusals.jsonl` row (C91 stays quiet),
+  sends no alert and never runs the subscription fallback, whatever `HIMMEL_API_FALLBACK` says.
 - **A rejected key is flagged on every path.** A rejected key is the launcher's `invalid api key` answer; the launcher's credit-too-low answer also exits 6 but is an empty account, not
   a rejected key. On every path (auto, a named account) a rejected key runs
   `api-credit-state.mjs key-rejected`, which sets `key_rejected_at` on the account's ledger row, and `accounts` then
-  tags the account `key rejected` (ahead of `marked exhausted`; the API roles card shows the tag). A
-  launcher call of `HIMMEL_API_KIND=graphify` also raises the cadence alert `graph-key-<L>` (`account <L> API key
-  rejected`, fix line `rotate ~/.himmel/state/api-credit/key-<L>.env, or remove <L> from the route or the graphify
-  role`); another kind sets the tag alone. A launcher call with the fallback on can still replay on the subscription after a rejected key. No reader opens a key file.
-- **The tag clears on the next accepted call.** An accepted launcher call of any kind on L runs
-  `key-ok`, which removes the mark and prints `cleared` (or prints `none` and writes nothing when there was no mark);
-  on `cleared` the caller runs `cadence-alert.sh clear graph-key-<L>`, so the alert's dedupe sentinel never outlives
-  the tag and the next real rejection alerts again. A save on the API roles card that takes L out of the `graphify` role
-  clears the alert too, but keeps the tag: the key is still wrong until a call on it is accepted.
+  tags the account `key rejected` (ahead of `marked exhausted`; the API roles card shows the tag). A launcher call with
+  the fallback on can still replay on the subscription after a rejected key. No reader opens a key file.
+- **The tag clears on the next accepted call.** An accepted launcher call of any kind on L runs `key-ok`, which removes
+  the mark. A save on the API roles card keeps the tag: the key is still wrong until a call on it is accepted.
 - **An exhausted marker clears on its own.** `api-credit-state.mjs exhausted` writes `exhausted_at` for the account.
   Auto skips a marked account for `EXHAUSTED_TTL` (3600 seconds), or sooner when the operator snapshot holds a reading
   newer than the marker (refresh the snapshot after funding the account and the next pick uses it). An account marked

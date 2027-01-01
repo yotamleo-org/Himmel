@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared DESTINATION-based write fence for Bash/PowerShell-mediated writes into
+# Shared DESTINATION-based write fence for Bash-mediated writes into
 # a PRIMARY checkout.
 #
 # WHY: block-edit-on-main.sh is wired ONLY on the Edit|Write|MultiEdit|
@@ -7,7 +7,7 @@
 # python heredoc, `cp`/`mv`/`rm`/`touch`, `git commit`) bypasses it entirely —
 # a dispatched subagent wrote four files into the PRIMARY checkout while it
 # was on main this way, and the fence never saw them (18 minutes invisible).
-# This script closes that gap by resolving the TARGET PATH a Bash/PowerShell
+# This script closes that gap by resolving the TARGET PATH a Bash
 # command would write to and refusing it when that path lands inside a
 # protected checkout (main/master, or the PRIMARY checkout on a feature
 # branch) — regardless of which tool carried the write.
@@ -38,8 +38,7 @@
 #      close.
 #
 # CODEX-LANE PARITY (RETASK, no behaviour change in this PR): the git-commit
-# and PowerShell-writer (Set-Content/Out-File/Add-Content) arms have NO
-# extractable destination — they are a CWD predicate, not a target. The
+# arm has NO extractable destination — it is a CWD predicate, not a target. The
 # codex/sourced lane's contract for that predicate is the
 # `is_on_main` (byte-identical port of block-terminal-write-fence.sh's old
 # inline class-(b) block: deny only when the cwd's repo is on main/master,
@@ -284,7 +283,7 @@ if [ "$_bwimc_sourced" = 0 ]; then
         exit 2
     fi
     case "$tool" in
-        Bash|PowerShell) ;;
+        Bash) ;;
         *) exit 0 ;;
     esac
     cmd=$(printf '%s' "$input" | jq -r '(.tool_input.command // empty) | strings' 2>/dev/null || true)
@@ -1490,7 +1489,7 @@ _bwimc_deny() {
         fi
         echo ""
         echo "    Feature work belongs in a worktree per CLAUDE.md, not a write into the"
-        echo "    PRIMARY checkout from a Bash/PowerShell-mediated command —"
+        echo "    PRIMARY checkout from a Bash-mediated command —"
         echo "    the destination-based twin of block-edit-on-main.sh, covering the"
         echo "    redirect/tee/sed -i/cp/mv/rm/touch/ln/git-commit surface that guard,"
         echo "    wired only on Edit|Write|MultiEdit|NotebookEdit, cannot see."
@@ -2590,7 +2589,7 @@ _bwimc_ast_run() {
     local body="$1" st="$2" depth="$3" envj tree recs rec k f1 f2 f3 f4 cm nm rest b ht=false ct=false
     local dirs='{}' round=0 need p d c
     [ "$depth" -le 4 ] || _bwimc_deny "ast-unresolved" "(shell body)" "(shell bodies nested deeper than 4)" ""
-    command -v shfmt >/dev/null 2>&1 || _bwimc_deny "ast-unresolved" "(shfmt not on PATH)" "" ""
+    command -v shfmt >/dev/null 2>&1 || _bwimc_deny "ast-unresolved" "(shfmt not on PATH. Install shfmt: brew install shfmt (macOS), sudo apt-get install -y shfmt (Ubuntu), sudo pacman -S shfmt (Arch). A station install goes to a test VM first.)" "" ""
     { [ "$_bwimc_home_taint" = 1 ] || [ -z "${HOME:-}" ]; } && ht=true
     [ "$_bwimc_cdpath_taint" = 1 ] && ct=true
     # swallow-ok: a parse failure denies on the next line
@@ -6202,10 +6201,6 @@ while IFS= read -r _bwimc_clause; do
         else
             _bwimc_cwd_check_direct "$_BWIMC_GIT_TARGET_DIR"
         fi
-
-    elif [ "$_bwimc_sourced" = 1 ] && _bwimc_gm '^[[:space:]]*(set-content|out-file|add-content)([[:space:]]|$)'; then
-        _bwimc_cwd_check_sourced "$_bwimc_ecwd"
-        _bwimc_cwd_check_sourced "$_bwimc_cwd"
     fi
     _bwimc_wq="${_bwimc_wrap_lc//[\$\'\"\\]/}"
     if [ "$_bwimc_interp_seen" = 0 ] && { [[ "$_bwimc_wq" =~ $_BWIMC_WRAP_RE ]] || [[ "$_bwimc_wrap_lc" == *"\$'"* ]]; }; then

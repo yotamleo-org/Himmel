@@ -98,7 +98,7 @@ if [ -z "$JIRA_CMD" ]; then
     jira_js="$repo_root/scripts/jira/dist/index.js"
     if [ ! -f "$jira_js" ] && [ -n "${HIMMEL_REPO:-}" ]; then jira_js="$HIMMEL_REPO/scripts/jira/dist/index.js"; fi
     if [ ! -f "$jira_js" ] || ! command -v node >/dev/null 2>&1; then
-        echo "ERR build-plan: jira CLI not found at $jira_js and JIRA_CMD not set — build it: (cd ${jira_js%/dist/index.js} && npm install && npm run build)" >&2
+        echo "ERR build-plan: jira CLI not found at $jira_js and JIRA_CMD not set — build it: (cd ${jira_js%/dist/index.js} && npm ci && npm run build)" >&2
         exit 2
     fi
 fi

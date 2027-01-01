@@ -130,7 +130,7 @@ jq -e '[.panel[] | select(.slug == "codex")][0] | .mode == "best-effort" and .re
   || fail "C3: the seeded overlay does not relax the codex row"
 jq -e '[.panel[] | select(.slug == "claude")][0] | .mode == "hard"' "$overlay" >/dev/null \
   || fail "C3: the seeded overlay has no hard claude row"
-[ "$(jq -c '[.panel[] | select(.slug == "claude")][0] | [.model, .effort]' "$overlay")" = "$(jq -c '.claude_floor | [.model, .effort]' "$repo_root/scripts/cr/critics.json")" ] \
+[ "$(jq -c '[.panel[] | select(.slug == "claude")][0] | [.model, .effort]' "$overlay")" = "$(jq -c '.claude_floor | [.model, .effort]' "$repo_root/scripts/handover/critics.json")" ] \
   || fail "C3: with no node on PATH the claude row is not the registry's claude_floor model and effort"
 echo "ok: C3 the seeded overlay relaxes codex and makes claude the hard reviewer"
 
@@ -155,6 +155,21 @@ HOME="$work/claude-only-home" PATH="$hermetic_path" bash "$adopt" --profile core
 cmp -s "$overlay" "$work/overlay-before.json" || fail "N3: re-adopt changed the seeded overlay"
 echo "ok: N3 re-adopting leaves the seeded overlay as it was"
 
+old_list="$work/claude-only/scripts/cr/critics.json"
+new_list="$work/claude-only/scripts/handover/critics.json"
+printf '{"panel":[{"slug":"old-list","provider":"test","mode":"hard"}]}\n' > "$old_list"
+cp "$old_list" "$work/old-list-before.json"
+rm -f "$new_list"
+HOME="$work/claude-only-home" PATH="$hermetic_path" bash "$adopt" --profile core --scope project --target "$work/claude-only" >/dev/null || fail "N5: the update over an old reviewer list failed"
+cmp -s "$repo_root/scripts/handover/critics.json" "$new_list" || fail "N5: the update did not bring the reviewer list to its new place"
+cmp -s "$old_list" "$work/old-list-before.json" || fail "N5: the update changed the old reviewer list"
+named=$(unset CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+  PATH="$saved_path" HOME="$work/claude-only-home" bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$work/claude-only" | jq -r .files.base)
+[ -f "$named" ] && [ "$named" -ef "$new_list" ] || fail "N5: after the update the resolver names $named"
+rc=0; out=$(gate_run claude-only "$claude_ok" 2>&1) || rc=$?
+[ "$rc" -eq 0 ] || fail "N5: after the update a Claude-only adopter with a Claude review is held (rc=$rc): $out"
+echo "ok: N5 an update over an old reviewer list uses the new one and leaves the old file alone"
+
 mkdir -p "$work/owned-commit/scripts/cr" "$work/owned-commit-home"
 echo '{"panel":[]}' > "$work/owned-commit/scripts/cr/critics.local.json"
 adopt_committed() {
@@ -174,6 +189,7 @@ grepq "$committed" 'critics.local.json' && fail "N4: the install commit swept in
 echo "ok: N4 the install commit leaves an adopter-owned overlay alone"
 
 adopt_committed seeded-commit || fail "C4: adopting with --commit-install failed"
-git -C "$work/seeded-commit" show --name-only --format= HEAD | grep -q '^scripts/cr/critics.local.json$' \
+committed=$(git -C "$work/seeded-commit" show --name-only --format= HEAD)
+grepq "$committed" '^scripts/cr/critics.local.json$' \
   || fail "C4: the install commit left the seeded overlay out"
 echo "ok: C4 the install commit carries the seeded overlay"

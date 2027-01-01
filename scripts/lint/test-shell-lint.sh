@@ -522,6 +522,87 @@ EOF
 OUT14="$(bash "$LINT" "$EFLAG" 2>&1)"
 if grepq "$OUT14" -F '[echo-e]'; then pass "echo-e flags echo -e"; else fail "echo-e should flag echo -e" "$OUT14"; fi
 
+printf '\nCase 14b: lang-fork detection\n'
+LF_BAD="$TMP_ROOT/lf_bad.sh"
+cat > "$LF_BAD" <<'EOF'
+#!/usr/bin/env bash
+[ -n "${HOME:-}" ] || export LANG=C
+a="$(LC_ALL=C ls -d -- "$1" 2>&1)" || exit 1
+b=$(LC_ALL=C awk '{ print substr($0, 1) }' <<< "$a")
+c=$(unset COLUMNS; TZ=UTC LC_ALL=C ps -p 1 2>/dev/null) || c=''
+d=$(LANG=C git rev-parse HEAD || true)
+e=$(LC_COLLATE=C sort -u "$1" && echo done)
+f=$( LC_ALL=C ls "$1" 2>&1 )
+g="$(LC_ALL=C grep "$(cat "$1")" "$2" 2>&1)"
+h=$(LC_ALL=C grep -E "(a|b)" "$1" 2>&1)
+printf '%s\n' "|| export LANG=C"; i=$(LC_ALL=C ls 2>&1)
+printf '%s\n' "$a$b$c$d$e$f$g$h$i"
+cat <<'SHOWN'
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+SHOWN
+j=$(LC_ALL=C ls "a\"b" 2>&1)
+cat > "$1" <<'WRITTEN'
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+WRITTEN
+k=$(LC_ALL=C grep "a)b" "$1" 2>&1)
+l=$(LC_ALL=C ls "$1" 2> >(cat))
+printf '%s\n' 'start a script with
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+and go on'
+m="$(LC_ALL=C grep -F "x # y" "$1" 2>&1)"
+n=$(LC_ALL=C grep $(cat "$1")#x "$2" 2>&1)
+start() {
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+}
+o=$(LC_ALL=C grep a\;#b "$1" 2>&1)
+p=$(LC_ALL=C ls "$1" 2>&1 && printf '%s\n' x | cat)
+q=$(LC_ALL=C ls "$1"; printf '%s\n' x | cat)
+r=$(LC_ALL=C ls ${1:-a)b} 2>&1)
+s=${1:-$(LC_ALL=C ls 2>&1)}
+t=$(LC_ALL=C sort "$1" >| "$2")
+EOF
+OUT14B="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_BAD" 2>&1)"; EC14B=$?
+if [ "$EC14B" -eq 1 ] && [ "$(grep -oE '\[lang-fork\] line [0-9]+' <<< "$OUT14B" | tr -dc '0-9\n' | tr '\n' ' ')" = '3 4 5 6 7 8 9 10 11 16 20 21 25 26 30 31 32 33 34 35 ' ]; then
+    pass "lang-fork flags each form that can crash"
+else
+    fail "lang-fork should flag lines 3 to 11, 16, 20, 21, 25, 26 and 30 to 35 (rc=$EC14B)" "$OUT14B"
+fi
+LF_OK="$TMP_ROOT/lf_ok.sh"
+cat > "$LF_OK" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+a="$(env LC_ALL=C ls -d -- "$1" 2>&1)" || exit 1
+b=$(export LC_ALL=C; awk '{ print }' <<< "$a")
+c=$(LC_ALL=C awk -F'>' '{ print $1 }' "$1") || exit 1
+LC_ALL=C sort -u "$1" > "$2"
+d=$(sort "$1" | LC_ALL=C uniq)
+e=$(LC_ALL=C comm -12 <(sort "$1") <(sort "$2"))
+f=$(LC_ALL=C tr -d x < "$1" | wc -c)
+# g=$(LC_ALL=C ls 2>&1)
+g=$(LC_ALL=C grep "a>b" "$1")
+h="$(LC_ALL=C grep "$(sed -n 1p "$1" 2>/dev/null)" "$2")"
+j=$(LC_ALL=C sort "$1" 2>&1 | head -1)
+k=$(LC_ALL=C printf '%s\n' ${1:-x;y} | cat)
+printf '%s\n' "$a$b$c$d$e$f$g$h" # not g=$(LC_ALL=C ls 2>&1)
+printf '%s\n' "\$(LC_ALL=C ls 2>&1)"
+i=$(LC_ALL=C grep "a\">b" "$1");# not i=$(LC_ALL=C ls 2>&1)
+cat <<'SHOWN'
+g=$(LC_ALL=C ls 2>&1)
+SHOWN
+EOF
+OUT14C="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_OK" 2>&1)"
+LF_START="$TMP_ROOT/lf_start.sh"
+{
+    sed -n 1p "$LF_BAD"
+    cat <<'EOF'
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C # a Mac without a language
+EOF
+    sed 1d "$LF_BAD"
+} > "$LF_START"
+OUT14D="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_START" "$LF_BAD" 2>&1)"
+if [ "$(grep -c '\[lang-fork\]' <<< "$OUT14D")" -eq 20 ]; then pass "lang-fork skips only the script that starts with a language"; else fail "lang-fork should flag one of the two files" "$OUT14D"; fi
+if grepq "$OUT14C" -F '[lang-fork]'; then fail "lang-fork should leave the safe forms alone" "$OUT14C"; else pass "lang-fork leaves the safe forms alone"; fi
+
 printf '\nCase 15: gnu-flag detection + BSD-fallback + gnu-ok exemption\n'
 GF_BAD="$TMP_ROOT/gf_bad.sh"
 cat > "$GF_BAD" <<'EOF'
@@ -1241,18 +1322,18 @@ OUT19G="$(bash "$LINT" "$CONT19G" 2>&1)"
 assert_contains     "19g [quote-break] fires across a line continuation" "[quote-break]" "$OUT19G"
 assert_not_contains "19g [parse] stays silent (the file parses)"        "[parse]"       "$OUT19G"
 
-PS19H="$TMP_ROOT/example.ps1"
+TXT19H="$TMP_ROOT/example.txt"
 # shellcheck disable=SC2016
 {
     printf 'param($x)\n'
     printf 'if ($x -eq 1) {\n'
     printf '    Write-Host "hi"\n'
     printf '}\n'
-} > "$PS19H"
+} > "$TXT19H"
 
-OUT19H="$(bash "$CHECKER19" "$PS19H" 2>&1)"; EC19H=$?
-if [ "$EC19H" -eq 0 ]; then pass "19h .ps1 direct call exits 0"; else fail "19h expected exit 0, got $EC19H" "$OUT19H"; fi
-if [ -z "$OUT19H" ]; then pass "19h .ps1 direct call prints nothing"; else fail "19h expected no output" "$OUT19H"; fi
+OUT19H="$(bash "$CHECKER19" "$TXT19H" 2>&1)"; EC19H=$?
+if [ "$EC19H" -eq 0 ]; then pass "19h .txt direct call exits 0"; else fail "19h expected exit 0, got $EC19H" "$OUT19H"; fi
+if [ -z "$OUT19H" ]; then pass "19h .txt direct call prints nothing"; else fail "19h expected no output" "$OUT19H"; fi
 
 FALSEPOS19I="$TMP_ROOT/concat-sed.sh"
 # shellcheck disable=SC2016
@@ -1746,7 +1827,7 @@ if [ "$HAVE_SHELLCHECK" = 1 ]; then
     printf '#!/bin/sh\ntest -f nested/reader.sh && test -f .shellcheckrc && test ! -e nested/include\n' > "$TMP_ROOT/sc-thin-bin/shellcheck"
     chmod +x "$TMP_ROOT/sc-thin-bin/shellcheck"
     printf 'external-sources=false\n# external-sources=true\n' > "$GATE/.shellcheckrc"
-    if (cd "$GATE" && git add .shellcheckrc && HOME="$TMP_ROOT/sc-empty-home" PATH="$TMP_ROOT/sc-thin-bin:$PATH" env -u SHELLCHECK_OPTS -u XDG_CONFIG_HOME -u APPDATA bash "$LINT" --staged) > "$TMP_ROOT/thin.out" 2>&1; then
+    if (cd "$GATE" && git add .shellcheckrc && HOME="$TMP_ROOT/sc-empty-home" PATH="$TMP_ROOT/sc-thin-bin:$PATH" env -u SHELLCHECK_OPTS -u XDG_CONFIG_HOME bash "$LINT" --staged) > "$TMP_ROOT/thin.out" 2>&1; then
         pass "disabled and commented source settings keep the snapshot scoped"
     else
         fail "disabled source settings expanded the snapshot" "$(cat "$TMP_ROOT/thin.out")"
@@ -1926,10 +2007,12 @@ EOF
     cat > "$TMP_ROOT/broken-grep/git" <<'EOF'
 #!/usr/bin/env python3
 import os
+import signal
 import sys
 
 if "grep" in sys.argv:
-    os.abort()
+    # SIGKILL, not abort(): macOS shows a crash window for an abort.
+    os.kill(os.getpid(), signal.SIGKILL)
 os.execv(os.environ["REAL_GIT"], ["git", *sys.argv[1:]])
 EOF
     chmod +x "$TMP_ROOT/broken-grep/git"
@@ -2389,7 +2472,7 @@ $1 ~ /(^|\/)test-[^\/]+$/ { print }
 AWK
 cat > "$TMP_ROOT/good.sh" <<'SH'
 awk -F: '{ print }' file
-case "$p" in /*|[A-Za-z]:[/\\]*) ;; esac
+case "$p" in /*|*[/\\]*) ;; esac
 SH
 N26="$(awk_bracket_slash "$TMP_ROOT/bad.awk" "$TMP_ROOT/bad.sh" | wc -l)"
 if [ "$N26" -eq 8 ]; then pass "26 the bracket-slash scan flags all eight bad literals"; else fail "26 expected 8 hits, got $N26"; fi

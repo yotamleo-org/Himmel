@@ -84,7 +84,7 @@ Bash(rtk git stash drop*)
 Bash(rtk git stash clear*)
 ```
 
-`permissions.allow` has 168 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 142 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
@@ -431,13 +431,13 @@ at openai/codex-plugin-cc#474. The `yotamleo/codex-plugin-cc` fork and tag
 **Codex reasoning-effort knob:** `scripts/codex/dispatch-codex-exec.sh`
 accepts an optional `--reasoning-effort <none|low|medium|high|xhigh|max>` passthrough
 (translated internally to `-c model_reasoning_effort=<value>`). Its default model
-now follows the codex critic in `scripts/cr/critics.json`; explicit
+now follows the codex critic in `scripts/handover/critics.json`; explicit
 model overrides remain unchanged.
 **Astra effort compatibility follow-up:** the shared filter still
 accepts `none`; this follow-up leaves that enum and explicit-override behavior intact.
 The recorded Astra migration guidance recommends `low` instead of `none`/`minimal`;
 use `low` or `medium` with Astra pending model-aware effort validation. The live
-Astra surfaces (`~/.codex/config.toml`, `scripts/cr/critics.json`) are already at
+Astra surfaces (`~/.codex/config.toml`, `scripts/handover/critics.json`) are already at
 `medium`/unset.
 
 ### himmel (local directory marketplace)
@@ -540,7 +540,6 @@ _Generated from `marketplace/plugins/himmel-ops/commands/*.md` by `scripts/docs/
 | Command | Arguments | What it does |
 |---------|-----------|--------------|
 | `/chief` | `new\|start\|recover\|next [--doc <path>] [--bucket <slug>] [--name <slug>] [--dry-run] [--model <m>] [--project <dir>]` | Any repo; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session. |
-| `/cloud-route` | `HIMMEL-<n> [HIMMEL-<n> ...]` | Pick tickets for the cloud lane. |
 | `/fanout` | `[work items, one per line or a numbered list]` | Fan out work to lanes by type. |
 | `/himmel-doctor` |  | Diagnose the health of a himmel install. Use when hooks, lanes or plugins misbehave. |
 | `/himmel-report` |  | Report a wrong himmel refusal or review point. |
@@ -627,14 +626,11 @@ stale pipeline-cadence runners, C9 scheduler backend (reads
 `scripts/lib/scheduler-backend.sh`; never sudos), C129 periodic state-store freshness
 (`scripts/lib/state-health-registry.tsv`: FAIL when a store is past its limit or its writer's last run failed),
 
-**Cadence runner format twins are platform-specific:**
+**Cadence runner format:**
 `cadence_runner_stamp` (`scripts/lib/cadence-format.sh`, shared by C8 above and
-`himmel-update`'s post-pull STALE nudge) reads only the runner extension the
-CURRENT platform actually executes — `.sh` on Linux/macOS; the `.bat` twin is a
-leftover of the dropped Windows support and is never read. A cadence copied between stations leaves a dormant,
-never-regenerated twin on whichever platform doesn't arm it; that twin is
-invisible to the staleness probe on purpose, so it can never pin a false-stale
-floor on the platform that actually runs the cadence.
+`himmel-update`'s post-pull STALE nudge) reads only the `.sh`
+runners. An old runner of another kind is never read, so it can never pin a
+false-stale floor.
 
 Prints a severity-grouped report (FAIL/WARN/INFO); `--file-issue
 [--repo owner/name]` files ONE deduped consolidated public GitHub issue (resolves
@@ -715,17 +711,14 @@ idempotent `scripts/lib/register-auto-arm-hook.sh`. Tests:
 ## Shared home/vault resolution (`scripts/lib/resolve-user-home.sh`)
 
 Sourced-only, bash-3.2-safe lib exporting `resolve_user_home` (the user home:
-`$HOME`, then `/tmp` as the last resort; a `USERPROFILE` branch left from the
-dropped Windows support, never fires on Linux or macOS) and `default_vault` (honors `LUNA_VAULT_PATH` first — the path
+`$HOME`, then `/tmp` as the last resort) and `default_vault` (honors `LUNA_VAULT_PATH` first — the path
 `adopt.sh` persists and `himmel-doctor` probes — else `<home>/Documents/luna`
 via the resolver above; an explicit `--vault` always overrides at the caller).
 Extracted **verbatim** from `scripts/luna/pipeline-cadence.sh` (Stage 1 PR-A, spec A16), which now sources it instead of carrying its own
 copy. Stage 1 converted **only** `pipeline-cadence.sh`; the remaining
 byte-identical copies scattered across other cadence scripts (e.g.
-`cadence-format.sh`'s `cadence_user_home()`) are tracked as a known follow-up,
-which also found 3 call sites resolving `$HOME` **before** `USERPROFILE` —
-the inverse, and wrong, order — so that follow-up is an audit-then-convert
-pass, never a blind find-and-replace.
+`cadence-format.sh`'s `cadence_user_home()`) are tracked as a known follow-up:
+an audit-then-convert pass, never a blind find-and-replace.
 
 ---
 
@@ -928,7 +921,7 @@ wrong (not on PATH) or bypasses the wrapper's guards (hook-blocked).
 | Lane (`lanes.json` id) | Dispatch — never call the bare binary/underlying CLI directly where a sanctioned script is named |
 |---|---|
 | GitHub Copilot CLI (`copilot-cli`) | `bash scripts/copilot/dispatch-copilot.sh --worktree <wt> <args>` — enforces allow-list passthrough, worktree containment, granular grants |
-| codex CLI sandbox (`codex-exec`) | `bash scripts/codex/dispatch-codex-exec.sh --worktree <wt> [--stdin-brief] <args>` — ACL preflight fail-closed, model from the codex critic in `scripts/cr/critics.json` (explicit override wins), bounded one-byte stdout presence tracking; stdin defaults to `/dev/null`, only explicit `--stdin-brief` passes a caller-supplied brief through (after optional `--shared-branch <branch>`, before codex args) |
+| codex CLI sandbox (`codex-exec`) | `bash scripts/codex/dispatch-codex-exec.sh --worktree <wt> [--stdin-brief] <args>` — ACL preflight fail-closed, model from the codex critic in `scripts/handover/critics.json` (explicit override wins), bounded one-byte stdout presence tracking; stdin defaults to `/dev/null`, only explicit `--stdin-brief` passes a caller-supplied brief through (after optional `--shared-branch <branch>`, before codex args) |
 | Antigravity T3 thread (`antigravity-t3`) | T3 Code thread with the Antigravity provider; guarded `.agents/hooks.json` surface; select model and `thought_level` explicitly; no headless dispatch block |
 | Codex T3 thread (`codex-t3`) | T3 Code thread with the Codex provider and GPT-6.2 Sol or Astra; GPT-6.1 and GPT-6 models remain selectable; guarded `.codex/hooks.json` surface; no headless dispatch block |
 | ollama, local (`ollama-local`) | `ollama run <model>` — bare model name only; zero-egress guarantee is structural (cloud requires the explicit `-cloud` suffix) |
@@ -1191,6 +1184,10 @@ signalled it. The runner and the scheduler are two scripts.
   concurrency proof — nothing exercised reads racing the writes. It is the
   basis for not fencing today; if a fence is ever needed it belongs in the
   runner, not the scheduler. Hermetic test `test-qmd-reindex.sh` (stubs qmd).
+  It also remembers how many documents each collection had. One that had 20 or
+  more and now has less than half is named in the log, in every search of it, at
+  session start and by `/himmel-doctor`. Bring the files back and refresh, or, if
+  the drop is intended, run `bash scripts/luna/qmd-reindex.sh --accept-sizes`.
 - `scripts/luna/qmd-cadence.sh` — the scheduler that arms it. Deterministic-script
   shape (NOT a pipeline-cadence job): no claude session, no
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.
@@ -1576,7 +1573,7 @@ Shell scripts that implement `/pr-check` sub-steps. Called by the `/pr-check` co
 
 - `scripts/cr/file-deferred-issues.sh` — reads `/pr-review-toolkit:review-pr` output, dedupes low-severity findings by content hash, and files them on the repo's tracker, tagged `cr-deferred`: one Jira ticket per run when Jira is configured, forge issues otherwise, nothing remote with no tracker (prints `tracker=jira|forge|none`). Called by `/pr-check` step 7. Idempotent; `--dry-run` mode for inspection.
 - `scripts/cr/critic-first-pass.sh` — generic model-parametrized automated reviewer (supersedes retired `gemini-first-pass.sh`): diff on stdin → findings with stable `[<slug>-N]` IDs; an `openai-codex` row runs `scripts/codex/dispatch-codex-exec.sh` review mode (confined), claude rows run the claude CLI or API, gemini rows the gemini API; an unknown provider is skipped (exit 5) and a missing one fails closed (exit 2). `--model`/`--slug` flags select the model. Tests: `scripts/cr/test-critic-first-pass.sh` (deterministic).
-- `scripts/cr/critic-panel.sh` + `scripts/cr/critics.json` — NIM critic panel (roster defined in `critics.json`). **`critics.json`'s `panel` holds two rows — `codex`/`gpt-6.2-sol` (tier `paid`, mode `hard`, required) and `coderabbit` (the GitHub app, `best-effort`, never dispatched by the panel) — and NO free critics; a separate `claude_floor` entry (`claude`/`claude-opus-5-6`, effort `medium`) runs only when codex is exhausted.** The free lane was **removed deliberately** — it made more trouble than it was worth: gptoss + kimi dropped 2026-07-03 (their 12%/13% ledger agreed-rate was noise), and the surviving qwen3coder anchor kept erroring rc=1. Paid-by-default is the intended posture, not drift. So `/pr-check` **auto-runs the PAID codex anchor by default** (~2min, bounded by the 240 s per-member timeout): an unset `CR_PROFILE` **AND** unset `CRITIC_PANEL_TIERS` resolve to tier filter `free` (`CRITIC_PANEL_TIERS` is the low-level override, honored ONLY when `CR_PROFILE` is unset), which matches zero rows, so the panel falls back to the paid anchor — **spending the OpenAI subscription usage budget on any default run that actually runs the panel** — skipped, and therefore free, on an empty diff or `CR_PROFILE=none` (an accepted cost). Note this fallback also bypasses the triviality gate, which only fires when `paid` is already IN the tier filter. `CR_PROFILE=none` = instant claude-only (skip panel). `CR_PROFILE=thorough` = adds the `thorough` tier (currently EMPTY — kept for future heavier critics). `CR_PROFILE=paid` / `free,paid` = the paid codex critic. Any other value is the tier filter verbatim. **`CR_PROFILE` is authoritative:** `/pr-check` loads it from `.env` and the panel derives its tiers from it directly — it wins over the low-level `CRITIC_PANEL_TIERS` override (honored only when `CR_PROFILE` is unset). This closed a drift where a run hand-scoped the panel to free-only and silently dropped the paid critic. Retired the gemini-only CR lane. Per-member hang protection via `CRITIC_TIMEOUT_SECS` — default **240 s**, which is ALSO the fallback when the supplied value is non-numeric or ≤0 (the panel warns and uses 240 rather than failing). It was raised from 150 s after codex + qwen3coder were seen clipping at 150 s. It needs the `timeout` binary, but does not *require* it: when `timeout` is absent the panel prints "per-member hang protection disabled" and runs each member **unbounded**.
+- `scripts/cr/critic-panel.sh` + `scripts/handover/critics.json` — NIM critic panel (roster defined in `critics.json`). **`critics.json`'s `panel` holds two rows — `codex`/`gpt-6.2-sol` (tier `paid`, mode `hard`, required) and `coderabbit` (the GitHub app, `best-effort`, never dispatched by the panel) — and NO free critics; a separate `claude_floor` entry (`claude`/`claude-opus-5-6`, effort `medium`) runs only when codex is exhausted.** The free lane was **removed deliberately** — it made more trouble than it was worth: gptoss + kimi dropped 2026-07-03 (their 12%/13% ledger agreed-rate was noise), and the surviving qwen3coder anchor kept erroring rc=1. Paid-by-default is the intended posture, not drift. So `/pr-check` **auto-runs the PAID codex anchor by default** (~2min, bounded by the 240 s per-member timeout): an unset `CR_PROFILE` **AND** unset `CRITIC_PANEL_TIERS` resolve to tier filter `free` (`CRITIC_PANEL_TIERS` is the low-level override, honored ONLY when `CR_PROFILE` is unset), which matches zero rows, so the panel falls back to the paid anchor — **spending the OpenAI subscription usage budget on any default run that actually runs the panel** — skipped, and therefore free, on an empty diff or `CR_PROFILE=none` (an accepted cost). Note this fallback also bypasses the triviality gate, which only fires when `paid` is already IN the tier filter. `CR_PROFILE=none` = instant claude-only (skip panel). `CR_PROFILE=thorough` = adds the `thorough` tier (currently EMPTY — kept for future heavier critics). `CR_PROFILE=paid` / `free,paid` = the paid codex critic. Any other value is the tier filter verbatim. **`CR_PROFILE` is authoritative:** `/pr-check` loads it from `.env` and the panel derives its tiers from it directly — it wins over the low-level `CRITIC_PANEL_TIERS` override (honored only when `CR_PROFILE` is unset). This closed a drift where a run hand-scoped the panel to free-only and silently dropped the paid critic. Retired the gemini-only CR lane. Per-member hang protection via `CRITIC_TIMEOUT_SECS` — default **240 s**, which is ALSO the fallback when the supplied value is non-numeric or ≤0 (the panel warns and uses 240 rather than failing). It was raised from 150 s after codex + qwen3coder were seen clipping at 150 s. It needs the `timeout` binary, but does not *require* it: when `timeout` is absent the panel prints "per-member hang protection disabled" and runs each member **unbounded**.
 - `scripts/cr/ledger-append.sh` — appends `finding` / `avail` / `usage` records to the CR ledger (`cr-critic-scores.jsonl`); called by `/pr-check` adjudication step. The `usage` kind records a chars/4 **estimated** token count for a critic (the launch paths' real usage is not read here); written best-effort by `critic-first-pass.sh` when `CR_USAGE_LOG=1`. The `score` kind is one row per COMPLETED critic run (rc 0 or the all-dropped rc 4; a failed run writes none): `critical`/`important`/`suggestions` counts (+ `dropped`), `model`, `head`, and `raw_path` — so a clean 0/0/0 verdict is distinguishable from a non-run. `critic-first-pass.sh` writes it, and keeps the raw critic response at `raw_path` under `cr-panel-raw/` beside the ledger (`<head12>.<slug>.<diff|artifact>.<UTC ts>.<pid>.raw`, mode 0600); files older than `CR_RAW_RETAIN_DAYS` (default 30) are pruned on each write — no separate sweeper process. Fail-open: a raw/ledger write failure warns and never changes the critic's stdout or exit code. Every ledger reader filters on `kind`, so a `score` row changes no gate verdict.
 - `scripts/cr/cr-scores.sh` — generates a per-critic correctness scorecard from the ledger; surfaced via `/cr-scores`. Adds an estimated-token Usage section (per-model + cumulative) when the ledger holds `usage` records.
 - `scripts/cr/export-cr-training-data.py` + `scripts/cr/prefilter-rerank.py` — offline CR dataset exporter and post-critic shadow-mode confidence annotator (`Alibaba-NLP/gte-reranker-modernbert-base` INT8 ONNX under `~/.himmel/models/cr-prefilter/`; `crit`, `imp`, and escape-class findings are structurally protected, and missing weights degrade to a clean no-op). Tests: `scripts/cr/test-export-cr-training-data.py`, `scripts/cr/test-prefilter-rerank.sh`. Reference: [internals/colab-gpu-lane.md](internals/colab-gpu-lane.md).

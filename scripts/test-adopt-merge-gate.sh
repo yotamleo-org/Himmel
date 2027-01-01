@@ -75,7 +75,7 @@ test_adopt_merge_gate() (
       scripts/lib/timeout-bin.sh scripts/lib/handover-path.sh scripts/lib/load-dotenv.sh \
       scripts/lib/user-slug.sh scripts/lib/forge.sh scripts/lib/forge-github.sh \
       scripts/lib/forge-bitbucket.sh scripts/lib/forge-localgit.sh scripts/lib/forge-none.sh \
-      scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/cr/critics.json \
+      scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/handover/critics.json \
       scripts/cr/ledger-amend-auth.js scripts/lib/station-id.cjs scripts/lib/model-family.cjs; do
     [ -f "$target/$f" ] || fail "core/project did not copy $f"
     cmp -s "$repo_root/$f" "$target/$f" || fail "adopted trust dependency differs: $f"
@@ -262,19 +262,41 @@ STUB
     *) fail "R1: an adopted repo with its list deleted was not refused (rc=$rc): $out" ;;
   esac
   echo "ok: an adopted repo's deleted or trimmed list refuses; an undeclared path stays none"
+  local old_list="$target/scripts/cr/critics.json" new_list="$target/scripts/handover/critics.json"
+  named_list() (
+    unset CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON
+    PATH="$saved_path" HOME="$home" bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$1" | jq -r .files.base
+  )
+  printf '{"panel":[{"slug":"old-list","provider":"test","mode":"hard"}]}\n' > "$old_list" && cp "$old_list" "$work/old-list-before" || exit 1
+  rm -f "$new_list"
+  HOME="$home" git -C "$target" rm -q --cached --ignore-unmatch scripts/handover/critics.json || exit 1
+  HOME="$home" git -C "$target" add scripts/cr/critics.json || exit 1
+  HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: an older reviewer list' || exit 1
+  case "$(named_list "$target")" in */scripts/cr/critics.json@main) ;; *) fail "an older project does not read its committed reviewer list: $(named_list "$target")" ;; esac
   printf '# adopter-owned list\n^private-policy/\n' > "$trust"
   HOME="$home" bash "$adopt" --profile core --scope project --target "$target" >/dev/null || exit 1
   [ "$(cat "$trust")" = $'# adopter-owned list\n^private-policy/' ] \
     || fail "re-adopt overwrote the adopter trust list"
+  cmp -s "$repo_root/scripts/handover/critics.json" "$new_list" || fail "the update did not bring the reviewer list to its new place"
+  cmp -s "$old_list" "$work/old-list-before" || fail "the update changed the old reviewer list"
+  local updated="$work/merge-gate-updated"
+  HOME="$home" git clone -q "$target" "$updated" && mkdir -p "$updated/scripts/lib" "$updated/scripts/handover" \
+    && cp "$target/scripts/lib/critics-config.sh" "$target/scripts/lib/resolve-node.sh" "$updated/scripts/lib/" \
+    && cp "$new_list" "$updated/scripts/handover/" && HOME="$home" git -C "$updated" add scripts/handover/critics.json \
+    && HOME="$home" git -C "$updated" -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -q -m 'chore: commit the update' || exit 1
+  case "$(named_list "$updated")" in */scripts/handover/critics.json@main) ;; *) fail "the committed update does not decide the reviewer list: $(named_list "$updated")" ;; esac
+  echo "ok: an update over an old reviewer list brings the new one, which decides once committed; the old file is left alone"
   echo "ok: adopted merge gate and transitive helpers are byte-identical; wiring preserves settings and is idempotent; trust list is seeded but never overwritten"
   local fresh="$work/merge-gate-fresh-project" ledger="$work/merge-gate-fresh-ledger"
   mkdir -p "$fresh"
   HOME="$home" HIMMEL_PROVENANCE_DIR="$ledger" bash "$adopt" --profile core --scope project --target "$fresh" >/dev/null || exit 1
   jq -se '[.[] | select(.kind == "json-elem" and .unit == "/hooks/PreToolUse" and .op == "insert")] | length == 4 and all(.[]; .container_created == true)' "$ledger/provenance.jsonl" >/dev/null \
     || fail "every inserted hook must record ownership of the newly created PreToolUse container"
-  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 125' "$ledger/provenance.jsonl" >/dev/null \
-    || fail "expected 123 portable file rows plus the trust policy and Claude-only overlay seeds"
-  echo "ok: all four hooks record fresh-container ownership for uninstall; all 125 file rows recorded"
+  local rows
+  rows=$(awk '/^PORTABLE_FILES=\(/ { f = 1; next } f && /^\)/ { exit } f { n++ } END { print n + 2 }' "$adopt")
+  jq -se --argjson rows "$rows" '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == $rows' "$ledger/provenance.jsonl" >/dev/null \
+    || fail "expected $rows file rows: the list in adopt.sh plus the trust policy and Claude-only overlay seeds"
+  echo "ok: all four hooks record fresh-container ownership for uninstall; all $rows file rows recorded"
 )
 
 mkdir -p "$work/merge-gate-foreign-worktree"

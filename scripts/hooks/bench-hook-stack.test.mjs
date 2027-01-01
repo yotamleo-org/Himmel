@@ -30,6 +30,7 @@ import {
   parseRuns,
   SKIP,
 } from './bench-hook-stack.mjs';
+import { declaredSeconds } from '../himmel/go-phase.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CONFIGS = [
@@ -59,7 +60,7 @@ test('enumerateHooks ignores non-command entries and a missing hooks tree', () =
 });
 
 test('toolNameFor picks the first literal alternative, defaulting to Bash', () => {
-  assert.equal(toolNameFor('Bash|PowerShell'), 'Bash');
+  assert.equal(toolNameFor('Bash|Read'), 'Bash');
   assert.equal(toolNameFor('*'), 'Bash');
   assert.equal(toolNameFor(''), 'Bash');
   assert.equal(toolNameFor('mcp__plugin_atlassian_atlassian__.*'), 'mcp__plugin_atlassian_atlassian__');
@@ -67,13 +68,13 @@ test('toolNameFor picks the first literal alternative, defaulting to Bash', () =
 });
 
 test('toolNamesFor returns EVERY alternative, so a slower branch gets benched too', () => {
-  assert.deepEqual(toolNamesFor('Bash|PowerShell|Read|Grep'), ['Bash', 'PowerShell', 'Read', 'Grep']);
+  assert.deepEqual(toolNamesFor('Bash|Read|Grep'), ['Bash', 'Read', 'Grep']);
   assert.deepEqual(toolNamesFor('Edit|Write|MultiEdit|NotebookEdit'), ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
   assert.deepEqual(toolNamesFor('*'), ['Bash']);
   assert.deepEqual(toolNamesFor(''), ['Bash']);
   assert.deepEqual(toolNamesFor('^([^B].*|Bash.+)$'), ['Read']);
   assert.deepEqual(toolNamesFor('.*Bash.+|.+Bash.*|Grep|mcp__.*qmd.*'), ['Grep', 'mcp__qmd']);
-  assert.deepEqual(toolNamesFor('Bash|PowerShell|mcp__.*'), ['Bash', 'PowerShell', 'mcp__']);
+  assert.deepEqual(toolNamesFor('Bash|Read|mcp__.*'), ['Bash', 'Read', 'mcp__']);
 });
 
 test('payloadFor carries the event name and a BENIGN command so acting branches stay dormant', () => {
@@ -270,7 +271,7 @@ for (const config of CONFIGS) {
     assert.ok(hooks.length > 0, 'expected at least one command hook');
     const untimed = hooks.filter((h) => h.timeout === null).map((h) => labelFor(h.command));
     assert.deepEqual(untimed, [], `left on Claude Code's 600s default: ${untimed.join(', ')}`);
-    const ALLOWED = [3, 10, 15, 20, 30, 60, 180, 400];
+    const ALLOWED = [3, 10, 15, 20, declaredSeconds('PreToolUse', 'mcp-policy', 15), 30, 60, 180, declaredSeconds('PreToolUse', 'shell-chain', 180), 400];
     const outOfBand = hooks.filter((h) => !ALLOWED.includes(h.timeout));
     assert.deepEqual(outOfBand.map((h) => `${labelFor(h.command)}=${h.timeout}s`), []);
     assert.ok(Math.min(...ALLOWED) >= SLO_P95_MS * MIN_TIMEOUT_HEADROOM / 1000);

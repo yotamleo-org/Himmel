@@ -36,7 +36,7 @@ unset QMD_CADENCE_BAT_DIR GRAPHMAP_BAT_DIR GRAPH_CHOICES_BAT_DIR CADENCE_ALERT_D
 new_home() {
     C="$W/$1"; H="$C/home"; M="$H/.claude/graphmap-cadence"; G="$H/.claude/graph-choices-cadence"; Q="$H/.claude/qmd-cadence"
     mkdir -p "$M" "$G" "$Q" "$H/.himmel"
-    export HOME="$H" USERPROFILE="$H" TAB="$C/tab" HIMMEL_CRONTAB_LOCK="$C/lock" HIMMEL_OBSERVABILITY_CONFIG="$C/observability.json"
+    export HOME="$H" TAB="$C/tab" HIMMEL_CRONTAB_LOCK="$C/lock" HIMMEL_OBSERVABILITY_CONFIG="$C/observability.json"
 }
 runner() { printf '#!/bin/sh\nexit 0\n' > "$1"; chmod +x "$1"; }
 tick_runner() { printf '#!/bin/sh\n# himmel-post-merge-mode: %s\nexit 0\n' "$1" > "$M/post-merge-refresh.sh"; chmod +x "$M/post-merge-refresh.sh"; }
@@ -196,17 +196,17 @@ printf '*/9 * * * * %s # HIMMEL-PostMergeRefresh\n' "$M/post-merge-refresh.sh" >
 retire
 eq "sched: is kept" "*/9 * * * * $Q/post-merge-refresh.sh # HIMMEL-PostMergeRefresh" "$(cat "$TAB")"
 
-OLD_ALARMS="graph-channel-publish graph-choices-notes graph-config-unreadable graph-data-repo graph-publish-repo graph-semantic-repo graph-semantic-repo-backoff graph-semantic-repo-held graph-semantic-repo-over-cap graph-subscription-notes graphmap-ast-himmel post-merge-after post-merge-graph post-merge-pages post-merge-peer post-merge-publish post-merge-stale-graph post-merge-stale-peer post-merge-stale-published post-merge-stale-search"
+OLD_ALARMS="graph-channel-publish graph-choices-notes graph-config-unreadable graph-data-repo graph-key-A graph-publish-repo graph-semantic-repo graph-semantic-repo-backoff graph-semantic-repo-held graph-semantic-repo-over-cap graph-subscription-notes graphmap-ast-himmel post-merge-after post-merge-graph post-merge-pages post-merge-peer post-merge-publish post-merge-stale-graph post-merge-stale-peer post-merge-stale-published post-merge-stale-search"
 TICK_ALARMS="post-merge-fetch post-merge-keyword post-merge-stale-jira post-merge-tick"
 words() { tr ' ' '\n' <<<"$1" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
 for mode in both graph; do
     echo "== open alarms, the refresh in mode $mode"
     old_install "alarms-$mode" "$mode"
     # shellcheck disable=SC2086  # lists of names
-    raise_alarms $OLD_ALARMS $TICK_ALARMS qmd-reindex graph-key-A
+    raise_alarms $OLD_ALARMS $TICK_ALARMS qmd-reindex
     : > "$H/.himmel/state/cadence-alert-sent/post-merge-graph.fedcba9876543210"
-    want_cleared="$OLD_ALARMS"; want_open="$TICK_ALARMS qmd-reindex graph-key-A"
-    if [ "$mode" = graph ]; then want_cleared="$OLD_ALARMS $TICK_ALARMS"; want_open="qmd-reindex graph-key-A"; fi
+    want_cleared="$OLD_ALARMS"; want_open="$TICK_ALARMS qmd-reindex"
+    if [ "$mode" = graph ]; then want_cleared="$OLD_ALARMS $TICK_ALARMS"; want_open="qmd-reindex"; fi
     before="$(alarms)"
     retire --check
     line="$(grep 'the alarms: ' <<<"$OUT")"

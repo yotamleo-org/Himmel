@@ -48,7 +48,7 @@ Usage:
         harvests bypassed the screen); on hits add ONLY the harvest_flag +
         harvest_flag_detail keys.
 
-Cross-platform paths via pathlib. Windows / Git Bash / macOS / Linux all work.
+Cross-platform paths via pathlib. macOS and Linux both work.
 
 Batch tooling. Triage stage stays LLM-driven via /triage-clips.
 """
@@ -794,7 +794,7 @@ def youtube_scrapling(video_id: str, vault):
     py = yt_scrapling_python()
     if py is None:
         return None, "scrapling venv missing"
-    cmd = [py, str(YT_HELPER), "--video-id", video_id]
+    cmd = [py, str(YT_HELPER), f"--video-id={video_id}"]
     if vault is not None:
         cmd += ["--vault", str(vault)]
     try:
@@ -1758,6 +1758,7 @@ def bump_defer(path: Path) -> int | None:
     the daily G-5 state rotation) and set harvest_needs_attention at the
     threshold. Frontmatter-only, G-3 body identity; None when the write was
     reverted."""
+    import datetime
     text = path.read_text(encoding="utf-8")
     fm, fm_raw, body, ok = parse_frontmatter(text)
     if not ok:

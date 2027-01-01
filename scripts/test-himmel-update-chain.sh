@@ -93,6 +93,7 @@ make_mock_clone() {
     # shellcheck disable=SC2016  # the stub's own variables
     printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\nexit "${RETIRE_STUB_RC:-0}"\n' > "$clone/scripts/cleanup/retire-map-jobs.sh"
     cp "$src_scripts/lib/settings-lock.mjs" "$clone/scripts/lib/settings-lock.mjs"
+    cp "$src_scripts/lib/settings-write.sh" "$src_scripts/lib/claude-config-dir.sh" "$clone/scripts/lib/"
     cp "$src_scripts/cleanup/retire-map-program.mjs" "$clone/scripts/cleanup/retire-map-program.mjs"
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"
@@ -120,7 +121,7 @@ git -C "$pusher0" commit --quiet -m upstream-0
 git -C "$pusher0" push --quiet origin "HEAD:$defbranch0"
 run_0() {
     rc=0
-    out=$(USERPROFILE='' HOME="$fake_home_0" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-test0" \
+    out=$(HOME="$fake_home_0" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-test0" \
           CLAUDE_USER_SETTINGS="$fake_home_0/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_0/.claude" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc=$?
 }
@@ -147,7 +148,7 @@ printf 'dirty\n' >> "$CHECKOUT_DIR/file.txt"
 claude_ok_1="$TMP/claude-ok-test1"; make_claude_stub "$claude_ok_1" 0
 fake_home_1="$TMP/fake-home-test1"; mkdir -p "$fake_home_1"
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home_1" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_1" \
+out=$(HOME="$fake_home_1" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_1" \
       HIMMEL_UPDATE_AUTOSTASH='' \
       CLAUDE_USER_SETTINGS="$fake_home_1/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
@@ -170,7 +171,7 @@ himmel_wrote() (
 )
 himmel_wrote "$fake_home_2/.claude/settings.json"
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" \
+out=$(HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" \
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "clean run: rc 0" "0" "$rc"
@@ -189,7 +190,7 @@ assert_contains "clean run: marketplace updated via stub" "marketplace  *updated
 assert_contains "clean run: jira_cli skipped (no scripts/jira in mock clone)" "jira_cli  *skipped" "$out"
 assert_eq "clean run: the code map's jobs are cleaned up once" "1" "$(grep -c '^retire-map-jobs ran \[\]$' <<< "$out")"
 rc=0
-out_r=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" \
+out_r=$(HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" \
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" RETIRE_STUB_RC=1 \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "a clean-up that fails does not fail the update" "0" "$rc"
@@ -205,7 +206,7 @@ fake_home_2b="$TMP/fake-home-test2b"; mkdir -p "$fake_home_2b/.codex/plugins/cac
 printf '{}\n' > "$fake_home_2b/.claude/plugins/installed_plugins.json"
 run_2b() {
     rc=0
-    out=$(USERPROFILE='' HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$1" CODEX_BIN="$2" \
+    out=$(HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$1" CODEX_BIN="$2" \
           CODEX_HOME="$fake_home_2b/.codex" \
           CLAUDE_USER_SETTINGS="$fake_home_2b/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2b/.claude" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
@@ -247,7 +248,7 @@ printf '#!/bin/sh\nmkdir -p node_modules dist && : > dist/index.js\n' > "$TMP/np
 chmod +x "$TMP/npm-2c/npm"
 run_2c() {
     rc=0
-    out=$(PATH="$TMP/npm-2c:$PATH" USERPROFILE='' HOME="$fake_home_2c" HIMMEL_UPDATE_CLAUDE_BIN="$claude_2c" \
+    out=$(PATH="$TMP/npm-2c:$PATH" HOME="$fake_home_2c" HIMMEL_UPDATE_CLAUDE_BIN="$claude_2c" \
           CLAUDE_USER_SETTINGS="$fake_home_2c/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2c/.claude" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 }
@@ -255,8 +256,11 @@ run_2c
 assert_eq "first run: rc 0" "0" "$rc"
 assert_contains "first run: marketplace updated" "marketplace  *updated" "$out"
 assert_contains "first run: jira_cli updated" "jira_cli  *updated" "$out"
+assert_eq "first run: the session history period is set" "180" "$(jq .cleanupPeriodDays "$fake_home_2c/.claude/settings.json" 2>&1)"
+settings_2c=$(cksum < "$fake_home_2c/.claude/settings.json")
 run_2c
 assert_eq "second run: rc 0" "0" "$rc"
+assert_eq "second run: the user settings stay as they are" "$settings_2c" "$(cksum < "$fake_home_2c/.claude/settings.json")"
 assert_contains "second run: marketplace current" "marketplace  *current" "$out"
 assert_contains "second run: jira_cli current" "jira_cli  *current" "$out"
 printf 'two\n' > "$CHECKOUT_DIR/marketplace/plugin.txt"
@@ -274,7 +278,7 @@ mkdir -p "$stale_cadence_dir"
 printf '#!/usr/bin/env bash\n# himmel-cadence-runner-format: 1\n' > "$stale_cadence_dir/pipeline-harvest.sh"
 fake_home_3="$TMP/fake-home-test3"; mkdir -p "$fake_home_3"
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail" \
+out=$(HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail" \
       CLAUDE_USER_SETTINGS="$fake_home_3/.claude/settings.json" \
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
@@ -298,7 +302,7 @@ before_head=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
 before_status=$(git -C "$CHECKOUT_DIR" status --porcelain --ignore-submodules)
 before_home=$(find "$fake_home" \( -type f -exec cksum {} \; -o -type d -print \) 2>/dev/null | sort)
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home" \
+out=$(HOME="$fake_home" \
       HIMMEL_UPDATE_LOG_DIR="$TMP/check-update-logs" \
       HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
       CLAUDE_USER_SETTINGS="$fake_home/.claude/settings.json" \
@@ -313,8 +317,9 @@ assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
 
+assert_contains "check: the session history period is shown" "DRY: would set cleanupPeriodDays to 180 in $fake_home/.claude/settings.json" "$out"
 assert_contains "check: preview lists what a real run goes through" "==> what a real run goes through" "$out"
-for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" \
+for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" "session history period in Claude settings" \
     "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner" \
     "gap audit offer" "Codex hook approval check" "restart notice for running sessions" \
     "handover fleet manifest renames"; do
@@ -342,20 +347,15 @@ farm="$TMP/no-required-tools"; mkdir -p "$farm"
 old_ifs=$IFS; IFS=:
 for d in $PATH; do ln -s "$d"/* "$farm/" 2>/dev/null || true; done
 IFS=$old_ifs
-rm -f "$farm/shfmt" "$farm/shfmt.exe" "$farm/timeout" "$farm/timeout.exe" "$farm/gtimeout"
+rm -f "$farm/shfmt" "$farm/timeout" "$farm/gtimeout"
 fake_home_4b="$TMP/fake-home-4b"; mkdir -p "$fake_home_4b"
-case "$(uname -s)" in
-    MINGW*|MSYS*) echo "  SKIP: symlinked tools do not start here" ;;
-    *)
-        out=$(USERPROFILE='' HOME="$fake_home_4b" PATH="$farm" \
-              HIMMEL_UPDATE_LOG_DIR="$TMP/check-4b-logs" \
-              HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
-              CLAUDE_USER_SETTINGS="$fake_home_4b/.claude/settings.json" \
-              bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
-        assert_contains "check: names a missing shfmt and its command" "WARNING: shfmt not on PATH — install it: .*shfmt" "$out"
-        assert_contains "check: names a missing timeout and its command" "WARNING: timeout not on PATH — install it: .*coreutils" "$out"
-        ;;
-esac
+out=$(HOME="$fake_home_4b" PATH="$farm" \
+      HIMMEL_UPDATE_LOG_DIR="$TMP/check-4b-logs" \
+      HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
+      CLAUDE_USER_SETTINGS="$fake_home_4b/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
+assert_contains "check: names a missing shfmt and its command" "WARNING: shfmt not on PATH — install it: .*shfmt" "$out"
+assert_contains "check: names a missing timeout and its command" "WARNING: timeout not on PATH — install it: .*coreutils" "$out"
 
 echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"
 make_mock_clone
@@ -366,7 +366,7 @@ mode_of() {
     stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
 }
 update_6() {
-    USERPROFILE='' HOME="$fake_home_6" XDG_STATE_HOME="$xdg_state_6" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_6" \
+    HOME="$fake_home_6" XDG_STATE_HOME="$xdg_state_6" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_6" \
       CLAUDE_USER_SETTINGS="$fake_home_6/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1
 }
@@ -401,7 +401,7 @@ push_change_7() {
     git -C "$pusher7" push --quiet origin "HEAD:$defbranch7"
 }
 update_7() {
-    CLAUDECODE="$1" USERPROFILE='' HOME="$fake_home_7" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_7" \
+    CLAUDECODE="$1" HOME="$fake_home_7" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_7" \
       CLAUDE_USER_SETTINGS="$fake_home_7/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1
 }
@@ -458,7 +458,7 @@ mkdir -p "$hooks_8"
 printf '%s\n' '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"node session-lifecycle-hook.mjs SessionEnd","timeout":5}]}]}}' > "$hooks_8/hooks.json"
 claude_ok_8="$TMP/claude-ok-test8"; make_claude_stub "$claude_ok_8" 0
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home_8" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_8" \
+out=$(HOME="$fake_home_8" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_8" \
       CLAUDE_USER_SETTINGS="$fake_home_8/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_8/.claude" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "bump wiring: rc 0" "0" "$rc"
@@ -488,7 +488,7 @@ STUB
 chmod +x "$bin_9/bun" "$bin_9/systemctl"
 run_9() {
     : > "$TMP/cui9/calls"; rc_9=0
-    out_9=$(USERPROFILE='' HOME="$fake_home_9" PATH="$bin_9:$PATH" CUI9_CALLS="$TMP/cui9/calls" \
+    out_9=$(HOME="$fake_home_9" PATH="$bin_9:$PATH" CUI9_CALLS="$TMP/cui9/calls" \
             HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_9" \
             CLAUDE_USER_SETTINGS="$fake_home_9/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_9/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_9=$?
@@ -530,7 +530,7 @@ printf '#!/bin/sh\necho "$*" >> "$SCTL10_CALLS"\ncase "$*" in *bypass-launchd*) 
 printf '#!/bin/sh\n[ "$1" != bootout ] || exit "$SCTL10_RC"\n' > "$bin_10/launchctl"; chmod +x "$bin_10/launchctl"
 run_10() {
     : > "$TMP/sctl10.calls"; rc_10=0
-    out_10=$(USERPROFILE='' HOME="$fake_home_10" PATH="$bin_10:$PATH" SCTL10_CALLS="$TMP/sctl10.calls" SCTL10_RC="$1" \
+    out_10=$(HOME="$fake_home_10" PATH="$bin_10:$PATH" SCTL10_CALLS="$TMP/sctl10.calls" SCTL10_RC="$1" \
             HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$units_10" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_10" \
             CLAUDE_USER_SETTINGS="$fake_home_10/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_10/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_10=$?
@@ -592,7 +592,7 @@ STUB
 chmod +x "$bin_11/npm" "$bin_11/systemctl"
 run_11() {
     : > "$TMP/lm11/calls"; rc_11=0
-    out_11=$(USERPROFILE='' HOME="$fake_home_11" PATH="$bin_11:$PATH" LM11_CALLS="$TMP/lm11/calls" \
+    out_11=$(HOME="$fake_home_11" PATH="$bin_11:$PATH" LM11_CALLS="$TMP/lm11/calls" \
             LM11_UNIT="$1" LM11_NPM_RC="$2" \
             HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_11" \
             CLAUDE_USER_SETTINGS="$fake_home_11/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_11/.claude" \
@@ -651,7 +651,7 @@ assert_contains "luna_mcp failed build: the row says failed" "luna_mcp  *failed 
 
 push_change_11 marketplace/plugins/luna-mcp/src/server.ts
 : > "$TMP/lm11/calls"; rc_11=0
-out_11=$(USERPROFILE='' HOME="$fake_home_11" PATH="$bin_11:$PATH" LM11_CALLS="$TMP/lm11/calls" LM11_UNIT=yes LM11_NPM_RC=0 \
+out_11=$(HOME="$fake_home_11" PATH="$bin_11:$PATH" LM11_CALLS="$TMP/lm11/calls" LM11_UNIT=yes LM11_NPM_RC=0 \
         HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_11" \
         CLAUDE_USER_SETTINGS="$fake_home_11/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_11/.claude" \
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --skip luna_mcp,codex 2>&1) || rc_11=$?
@@ -697,7 +697,7 @@ STUB
 chmod +x "$bin_12/npm"
 run_12() {
     : > "$TMP/sc12/calls"; rc_12=0
-    out_12=$(USERPROFILE='' HOME="$fake_home_12" PATH="$bin_12:$PATH" SC12_CALLS="$TMP/sc12/calls" \
+    out_12=$(HOME="$fake_home_12" PATH="$bin_12:$PATH" SC12_CALLS="$TMP/sc12/calls" \
             HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_12" \
             CLAUDE_USER_SETTINGS="$fake_home_12/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_12/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_12=$?
@@ -740,7 +740,7 @@ run_13() {
     printf '{"version":2,"plugins":{"p@local":[{"scope":"user","installPath":"%s"}]}}\n' "$mp_13/p" > "$cfg_13/plugins/installed_plugins.json"
     printf '%s\n' "$1" > "$TMP/during13"
     rc_13=0
-    out=$(USERPROFILE='' HOME="$home_13" HIMMEL_UPDATE_CLAUDE_BIN="$claude_13" \
+    out=$(HOME="$home_13" HIMMEL_UPDATE_CLAUDE_BIN="$claude_13" \
           HIMMEL_UPDATE_VERBOSE=0 CLAUDE_USER_SETTINGS="$cfg_13/settings.json" CLAUDE_CONFIG_DIR="$cfg_13" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_13=$?
 }
@@ -823,7 +823,7 @@ units_13() {
 }
 run_13() {
     : > "$TMP/cw13/calls"; rc_13=0
-    out_13=$(USERPROFILE='' HOME="$fake_home_13" XDG_CONFIG_HOME="$fake_home_13/.config" REAL_GIT="$real_git_13" PATH="$bin_13:$PATH" CW13="$TMP/cw13" HIMMEL_CGROUP_CONFIRM_SECS=0 \
+    out_13=$(HOME="$fake_home_13" XDG_CONFIG_HOME="$fake_home_13/.config" REAL_GIT="$real_git_13" PATH="$bin_13:$PATH" CW13="$TMP/cw13" HIMMEL_CGROUP_CONFIRM_SECS=0 \
             HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_13" \
             CLAUDE_USER_SETTINGS="$fake_home_13/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_13/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_13=$?

@@ -26,9 +26,8 @@ NAMED = {"chief-ask": ("escalate", "scripts/handover/ask-mirror.sh"),
          "claude-only-clear": ("silent", "scripts/cr/clear-review-marker.sh"),
          "afk-grant-approved": ("silent", "scripts/lib/afk-sudo-request"),
          "critic-floor-only": ("silent", "scripts/cr/critic-panel.sh"),
-         "failure-review": ("silent", "scripts/eval/worker-digest/failure_review.py"),
-         "cadence:graph-key-*": ("escalate", "scripts/api-lane/claude-api.sh")}
-NAMED_PINNED = ["cadence:graph-key-*", "version-approval", "claude-only-clear"]
+         "failure-review": ("silent", "scripts/eval/worker-digest/failure_review.py")}
+NAMED_PINNED = ["version-approval", "claude-only-clear"]
 METHOD3 = ["vault-stall", "vm-maintain-cadence", "librarian"]
 REPAIR_VERBS = ["doctor-fix", "rerun:rollup"]
 ESCALATE_TO = ["chief", "operator"]
@@ -483,15 +482,13 @@ lint_dirty "a control row outside the pending list with no pin fails the lint" "
 mut "$T/op-nopin.json" '[r.pop("pin") for r in t["kinds"] if r["kind"]=="hold-ask-operator"]'
 lint_dirty "a table copy with the hold-ask-operator pin removed fails the lint" "hold-ask-operator: control row has no pin" --table "$T/op-nopin.json" --only pins
 
-lint_clean "the version-approval and graph-key escalations are named with their class and sender" --table "$TABLE" --only named
-for k in denial-page version-approval 'cadence:graph-key-*'; do
+lint_clean "the version-approval escalation is named with its class and sender" --table "$TABLE" --only named
+for k in denial-page version-approval; do
   mut "$T/named-drop.json" "t['kinds']=[r for r in t['kinds'] if r['kind']!='$k']"
   lint_dirty "a table copy with the $k row dropped fails the lint" "$k has no row" --table "$T/named-drop.json" --only named
 done
-for k in version-approval 'cadence:graph-key-*'; do
-  mut "$T/named-down.json" "[r.update({'class':'monitor'}) for r in t['kinds'] if r['kind']=='$k']"
-  lint_dirty "the operator-owned $k set to monitor fails the lint" "$k must be escalate" --table "$T/named-down.json" --only named
-done
+mut "$T/named-down.json" "[r.update({'class':'monitor'}) for r in t['kinds'] if r['kind']=='version-approval']"
+lint_dirty "the operator-owned version-approval set to monitor fails the lint" "version-approval must be escalate" --table "$T/named-down.json" --only named
 for c in monitor escalate; do
   mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='denial-page']"
   lint_dirty "the quiet kind denial-page set to $c fails the lint (nobody acts on it, so it stays silent)" "denial-page must be silent" --table "$T/named-up.json" --only named
@@ -504,8 +501,6 @@ for k in afk-grant-approved critic-floor-only claude-only-clear failure-review; 
 done
 mut "$T/named-sender.json" "[r.update({'sender':'scripts/handover/chief-kit/chief-wait.sh'}) for r in t['kinds'] if r['kind']=='version-approval']"
 lint_dirty "version-approval with another sender fails the lint" "version-approval: sender must be" --table "$T/named-sender.json" --only named
-mut "$T/key-nopin.json" "[r.pop('pin') for r in t['kinds'] if r['kind']=='cadence:graph-key-*']"
-lint_dirty "a table copy with the graph-key pin removed fails the lint" "cadence:graph-key-*: row has no pin" --table "$T/key-nopin.json" --only named
 for k in version-approval claude-only-clear; do
   mut "$T/pin-drop.json" "[r.pop('pin') for r in t['kinds'] if r['kind']=='$k']"
   lint_dirty "a table copy with the $k pin removed fails the lint" "$k: row has no pin" --table "$T/pin-drop.json" --only named
@@ -515,9 +510,6 @@ sed 's/"\$text" version-approval/"$text"/' "$REPO/scripts/handover/version-appro
 lint_dirty "a version-approval-alert copy that stops passing the kind fails the lint" "version-approval: pin" --table "$TABLE" --only named --overlay "$T/ov4"
 sed 's/ claude-only-clear ||/ ||/' "$REPO/scripts/cr/clear-review-marker.sh" > "$T/ov5/scripts/cr/clear-review-marker.sh"
 lint_dirty "a clear-review-marker copy that stops passing the kind fails the lint" "claude-only-clear: pin" --table "$TABLE" --only named --overlay "$T/ov5"
-mkdir -p "$T/ov3/scripts/api-lane"
-sed 's/fail "graph-key-/fail "graph-renamed-/' "$REPO/scripts/api-lane/claude-api.sh" > "$T/ov3/scripts/api-lane/claude-api.sh"
-lint_dirty "a sender copy with the graph-key call renamed fails the lint" "cadence:graph-key-*: pin" --table "$TABLE" --only named --overlay "$T/ov3"
 
 lint_clean "no cadence row is silent" --table "$TABLE" --only cadence-silent
 mut "$T/vault-silent.json" '[r.update({"class":"silent"}) for r in t["kinds"] if r["kind"]=="cadence:vault-stall"]'

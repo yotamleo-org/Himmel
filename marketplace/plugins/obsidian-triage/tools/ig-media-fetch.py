@@ -24,7 +24,7 @@ carry no media_enriched_at: marker:
     revert-on-failure.
 
 Media/audio/transcripts never leave the
-machine. Run under `uv run --python 3.12` (Windows python3 is a flaky Store stub).
+machine. Run under `uv run --python 3.12`.
 
 Exit codes: 0 run completed (may include failed/partial clips), 1 bad usage,
 2 preflight (missing ffmpeg or the Scrapling backend), 3 scoped-G-3 verify
@@ -461,8 +461,7 @@ def preflight(scrapling: bool):
     if missing or not scrapling:
         print(
             "ig-media-fetch: " +
-            ("missing required binaries: ffmpeg\n  install: winget install "
-             "Gyan.FFmpeg   (or: apt/brew install ffmpeg)" if missing else
+            ("missing required binaries: ffmpeg\n  install: ffmpeg, with your package manager (apt, dnf, pacman or brew)" if missing else
              "no cookieless Scrapling backend") +
             ("" if scrapling else SCRAPLING_HINT),
             file=sys.stderr,
@@ -493,7 +492,7 @@ def download_media_scrapling(ig: dict, py: str):
     if not slot.ok:
         return None, f"throttled:{slot.reason}", None
     try:
-        proc = subprocess.run([py, helper, "--url", url, "--shortcode", ig["shortcode"]],
+        proc = subprocess.run([py, helper, "--url", url, f"--shortcode={ig['shortcode']}"],
                               capture_output=True, text=True, timeout=_t(DOWNLOAD_TIMEOUT))
     except subprocess.TimeoutExpired:
         ig_throttle.record(ok=False)
@@ -591,8 +590,7 @@ def write_markers(path: Path, text: str, fm_raw: str, body: str, has_crlf: bool,
 
 def extract_wav(video: Path, wav: Path) -> bool:
     """Transcode video -> mono 16kHz WAV. The WAV lives in a caller-owned temp
-    dir; the video NEVER enters the vault. Resolve ffmpeg via shutil.which so a
-    PATHEXT-shimmed binary (Windows .bat) is honored (mirrors download_media)."""
+    dir; the video NEVER enters the vault."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False
@@ -615,8 +613,7 @@ def whisper_transcribe(wav: Path, model: str):
     transcript), "no_speech" (rc=0 but empty/whitespace-only stdout - the
     audio decoded fine but whisper heard no speech; a PERMANENT
     outcome, distinct from a retryable failure), or "error" (uv missing,
-    timeout, or the helper itself failed - always retryable). Resolve uv via
-    shutil.which (same PATHEXT reason as extract_wav)."""
+    timeout, or the helper itself failed - always retryable)."""
     helper = Path(__file__).with_name("transcribe.py")
     uv = shutil.which("uv")
     if not uv:
@@ -677,19 +674,19 @@ def _probe_audio(video: Path):
     return True, (float(m.group(1)) if m else None)
 
 
-def soundless_video_frame(video: Path):
+def soundless_video_frame(video: Path, no_speech: bool = False):
     """Screenshot fallback for a soundless video (widened to
     an audio stream that's present but near-digital-silent):
     extract the first frame NEXT TO the video in the download cache (never
     the vault; render_slides copies it in) and return the frame Path.
     Returns None when the video carries audible audio - mean_volume above
     SILENCE_DB_THRESHOLD, a genuine transcription failure where the caller
-    keeps failed/no_speech semantics - or the extraction fails."""
-    has_stream, mean_db = _probe_audio(video)
-    is_soundless = (not has_stream) or (
-        mean_db is not None and mean_db <= SILENCE_DB_THRESHOLD)
-    if not is_soundless:
-        return None
+    keeps failed semantics - or the extraction fails. no_speech: the sound was
+    heard out and nobody speaks, so its loudness does not matter."""
+    if not no_speech:
+        has_stream, mean_db = _probe_audio(video)
+        if has_stream and (mean_db is None or mean_db > SILENCE_DB_THRESHOLD):
+            return None
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return None
@@ -740,8 +737,7 @@ def transcribe_videos(videos, model):
 def recompress_slide(src: Path, dst: Path) -> bool:
     """Recompress one carousel image to a <=LONG_EDGE_MAX-px long-edge JPEG at
     ~q80. The min() scale filter naturally skips enlarging an already-smaller
-    image. Resolve ffmpeg via shutil.which so a PATHEXT-shimmed binary (Windows
-    .bat) is honored (mirrors extract_wav / download_media)."""
+    image."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False
@@ -1059,7 +1055,7 @@ def enrich_batch(args, selected, matched_total, remaining):
                 still_no_speech = []
                 still_failed = []
                 for idx, reason in unresolved:
-                    frame = soundless_video_frame(vmap[idx])
+                    frame = soundless_video_frame(vmap[idx], reason == "no_speech")
                     if frame is not None:
                         screenshots[idx] = frame
                     elif reason == "no_speech":

@@ -43,13 +43,7 @@ HERMES_FINALIZE=false
 PROGRESS_EVERY="${BACKFILL_PROGRESS_EVERY:-50}"
 PROGRESS_SECS="${BACKFILL_PROGRESS_SECS:-10}"
 
-if [ -n "${HOME:-}" ]; then
-    _HOME="$HOME"
-elif [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
-    _HOME="$(cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE")"
-else
-    _HOME="${USERPROFILE:-/tmp}"
-fi
+_HOME=~
 
 PROJECTS_DIR="$_HOME/.claude/projects"
 CODEX_SESSIONS_DIR="${CODEX_HOME:-$_HOME/.codex}/sessions"
@@ -331,11 +325,7 @@ _cleanup() {
 trap _cleanup EXIT
 
 _path_to_slug() {
-    local p="$1"
-    if command -v cygpath >/dev/null 2>&1; then
-        p="$(cygpath -w "$p" 2>/dev/null || printf '%s' "$p")"
-    fi
-    printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}'
+    printf '%s' "$1" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}'
 }
 
 _jsonl_in_dir() {
@@ -582,17 +572,6 @@ _slugify() {
         gsub(/-+$/, "", v)
         print v
     }'
-}
-
-_norm_path() {
-    case "$1" in
-        [A-Za-z]:\\*|\\\\*)
-            printf '%s' "$1" | awk '{gsub(/\\/, "/"); print}'
-            ;;
-        *)
-            printf '%s' "$1"
-            ;;
-    esac
 }
 
 _get_min_duration() {
@@ -1229,7 +1208,7 @@ _early_resolve_cwd() {
     local cwd cwd_raw="$1" repo_config="" git_top="" cfg_arg vault_root
     EARLY_VAULT_ROOT=""
     EARLY_VAULT_HASH=""
-    cwd="$(_norm_path "$cwd_raw")"
+    cwd="$cwd_raw"
     _path_is_valid_abs "$cwd" || return 1
     _folder_is_allowed "$cwd" || return 1
     if _cwd_is_opted_out "$cwd"; then
@@ -1388,7 +1367,7 @@ EOF
                 scope_ok=0
                 break
             fi
-            p_norm="$(_norm_path "$p_raw")"
+            p_norm="$p_raw"
             if ! _folder_is_allowed "$p_norm"; then
                 scope_ok=0
                 break
@@ -1401,7 +1380,7 @@ EOF
             _bump_counter "$harness" scope 1
             return 0
         fi
-        cwd="$(_norm_path "$cwd_raw")"
+        cwd="$cwd_raw"
     else
         if [ "$harness" != "claude" ]; then
             rm -f "$snap" 2>/dev/null || true
@@ -1470,7 +1449,7 @@ _write_session() {
             _bump_counter "$harness" orphaned 1
             return 0
         fi
-        repo_name="$(printf '%s' "$cwd_raw" | awk -F'[/\\\\]' '{print $NF}')"
+        repo_name="$(printf '%s' "$cwd_raw" | awk -F/ '{print $NF}')"
         [ -z "$repo_name" ] && repo_name="orphaned"
         repo_config=""
         worktree_abs=""
@@ -1483,7 +1462,7 @@ _write_session() {
     local opted_out=0 opt_p_raw opt_p_norm
     while IFS= read -r opt_p_raw; do
         [ -n "$opt_p_raw" ] || continue
-        opt_p_norm="$(_norm_path "$opt_p_raw")"
+        opt_p_norm="$opt_p_raw"
         if _cwd_is_opted_out "$opt_p_norm"; then
             opted_out=1
             break
@@ -1614,8 +1593,14 @@ EOF
         LAST_ASSISTANT="$last_assistant" \
         TRANSCRIPT_READABLE="$transcript_readable" \
         KEPT_COMMANDS="${KEPT_COMMANDS:-}" \
+        NOTE_VAULT="$vault_root" \
         render_session_note
-    )"
+    )" || {
+        printf 'backfill: ERROR: the report of the secret scan cannot be read, no note for %s\n' "$session_id" >&2
+        _bump_counter "$harness" new -1
+        TRY_AGAIN=true
+        return 0
+    }
 
     mkdir -p "${vault_root}/${rel_dir}" 2>/dev/null || true
     local written=false
@@ -1759,8 +1744,9 @@ _mechanical_reheal() {
         KEPT_COMMANDS="${KEPT_COMMANDS:-}" \
         CRYSTALLIZED="false" \
         CRYSTALLIZED_AT="" \
+        NOTE_VAULT="$(dirname "$note")" \
         render_session_note
-    )"
+    )" || return 1
     [ -n "$markdown" ] || return 1
     local tmp="${note}.reheal.$$"
     # prim-ok: the temp is named by PID and takes the umask mode; atomic_write would reset it to 0600
@@ -2069,10 +2055,13 @@ while IFS= read -r -d '' entry; do
         RUN_PARTIAL=true
         break
     fi
+    TRY_AGAIN=false
     _process_one "$_entry_harness" "$_entry_path"
-    _done_entries=$((_done_entries + 1))
     _processed_this_run=$((_processed_this_run + 1))
-    [ "$TIME_BOX_ACTIVE" != "true" ] || printf '%s\n' "$entry" >> "$RESUME_DONE_TMP"
+    if [ "$TRY_AGAIN" = false ]; then
+        _done_entries=$((_done_entries + 1))
+        [ "$TIME_BOX_ACTIVE" != "true" ] || printf '%s\n' "$entry" >> "$RESUME_DONE_TMP"
+    fi
     if [ "$PROGRESS_SECS" -ge 0 ] 2>/dev/null && [ $((SECONDS - _last_progress)) -ge "$PROGRESS_SECS" ]; then
         _last_progress=$SECONDS
         printf 'backfill: progress %d/%d files, new=%d\n' "$_done_entries" "$_total_entries" "$CNT_NEW" >&2

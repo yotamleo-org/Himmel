@@ -371,6 +371,7 @@ const READINESS_GUARD = 'guard-readiness-tools.sh';
 const MUST_RUN_CHAIN_MEMBERS = new Set([
   'block-read-secrets.sh',
   'block-destructive-commands.sh',
+  'block-whole-disk-search.sh',
   'block-git-stash.sh',
   'block-rogue-claude-schedule.sh',
   'block-chokepoint-env-prefix.sh',
@@ -537,11 +538,15 @@ const SECRET_NAME_SHAPES = 'TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|COOKIE|A
 const NAMED_SECRET_ASSIGNMENT = new RegExp(
   `([A-Za-z0-9_]*(?:${SECRET_NAME_SHAPES})[A-Za-z0-9_]*\\s*[=:]\\s*)\\S+`, 'gi',
 );
+const LOGIN_VALUE = String.raw`(?:"(?:\\[^]|[^"\\\n])*\\?"?|'[^'\n]*'?|\\[^]?|[^\s"'\\])+`;
+const LOGIN_FLAG = new RegExp(String.raw`(^|[\s"'])(-u|--user)(\s+|=)${LOGIN_VALUE}`, 'gim');
+const LOGIN_GLUED = new RegExp(String.raw`(^|[\s"'])(-u)(?=["']?[^\s"'+:]*:)${LOGIN_VALUE}`, 'gm');
 function redactSecrets(text) {
   return String(text)
     .replace(/\b(Bearer|Basic|Token)\s+\S+/gi, '$1 <redacted>')
     // and URL userinfo (`https://user:pass@host`) carry a credential outside
-    .replace(/(^|[\s"'])(-u|--user)(\s+)\S+/gi, '$1$2$3<redacted>')
+    .replace(LOGIN_FLAG, '$1$2$3<redacted>')
+    .replace(LOGIN_GLUED, '$1$2<redacted>')
     .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+(@)/gi, '$1<redacted>$2')
     .replace(NAMED_SECRET_ASSIGNMENT, '$1<redacted>')
     .replace(/(https?:\/\/[^\s/]*\/bot)[^\s/]+/gi, '$1<redacted>')
@@ -2161,5 +2166,6 @@ module.exports = {
   loadIntegrityRecord,
   verifyProjectHookIntegrity,
   denyIntegrityMismatch,
+  redactSecrets,
 };
 if (require.main === module) main();

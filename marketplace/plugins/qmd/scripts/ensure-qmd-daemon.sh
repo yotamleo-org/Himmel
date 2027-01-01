@@ -154,7 +154,7 @@ unit_loaded() {
 server_port() {
   local index=index port="$shared_port" http=0 command="" program
   program="${1##*/}"
-  case "${program%.exe}" in
+  case "$program" in
     qmd) shift ;;
     bun|node) case "${2##*/}" in qmd|qmd.js) shift 2 ;; *) return 1 ;; esac ;;
     *) return 1 ;;
@@ -449,10 +449,6 @@ resolve_qmd() {
     QMD_BIN="$bun_root/bin/qmd"
     return 0
   fi
-  if [ -f "$bun_root/bin/qmd.exe" ]; then
-    QMD_BIN="$bun_root/bin/qmd.exe"
-    return 0
-  fi
   if command -v qmd >/dev/null 2>&1; then
     QMD_BIN="qmd"
     return 0
@@ -517,6 +513,17 @@ index_serves() {
   [ "$(args_port "$last_args")" = "$url_port_n" ]
 }
 
+claim_dir() {
+  local rc=0
+  # prim-ok: the plugin installs without scripts/lib; the one mkdir of every lock here, whose winner is settled below it
+  mkdir "$1" 2>/dev/null || return 1
+  ( set -C; { printf '%s\n' "$3" || exit 3; } > "$1/$2" ) 2>/dev/null || rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  [ "$rc" -ne 3 ] || rm -f "$1/$2"
+  rmdir "$1" 2>/dev/null
+  return 1
+}
+
 check_ceiling() {
   local pid row rss_kb etime now last ceiling_kb
   [ "$QMD_RSS_CEILING_MB" -gt 0 ] || return 0
@@ -535,8 +542,7 @@ check_ceiling() {
     echo "ensure-qmd-daemon: qmd daemon (PID $pid) RSS $((rss_kb / 1024)) MB > ceiling ${QMD_RSS_CEILING_MB} MB, but it was recycled under ${QMD_RECYCLE_COOLDOWN_MIN} min ago - cooldown, not recycling again" >&2  # t13b-ok: log text only, starts nothing
     return 0
   fi
-  # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; this is a non-blocking mkdir try-lock with its own stale clear, and with_lock would wait instead of yielding
-  if ! mkdir "$recycle_lock" 2>/dev/null; then
+  if ! claim_dir "$recycle_lock" at "$now"; then
     last="$(cat "$recycle_lock/at" 2>/dev/null)"
     case "$last" in
       ''|*[!0-9]*) [ -n "$(find "$recycle_lock" -maxdepth 0 -mmin +2 2>/dev/null)" ] || return 0 ;; # gnu-ok: BSD find has -maxdepth and -mmin too
@@ -552,7 +558,6 @@ check_ceiling() {
     rm -rf "$recycle_lock"
     return 0
   fi
-  echo "$now" > "$recycle_lock/at"
   echo "$now" > "$recycle_stamp"
   echo "ensure-qmd-daemon: qmd daemon (PID $pid, up $etime) RSS $((rss_kb / 1024)) MB > ceiling ${QMD_RSS_CEILING_MB} MB - recycling it in the background (log: $recycle_log)" >&2  # t13b-ok: log text; the recycler restarts the existing qmd server through the normal start path, bounded
   if command -v setsid >/dev/null 2>&1; then
@@ -664,8 +669,7 @@ stale_recycle() {
 
   mkdir -p "$qmd_state_dir" 2>/dev/null
   w=0
-  # prim-ok: the plugin installs without scripts/lib, so with_lock is absent; a bounded mkdir retry that clears a stale lock itself
-  while ! mkdir "$recycle_lock" 2>/dev/null; do
+  while ! claim_dir "$recycle_lock" at ""; do
     if recycle_lock_stale; then
       rm -rf "$recycle_lock"
       echo "$who: cleared a stale recycle lock - not restarting now; run --recycle-if-stale again" >&2
@@ -681,7 +685,7 @@ stale_recycle() {
   echo "$$" > "$recycle_lock/owner"
   # shellcheck disable=SC2064 # expand now: the lock path and our pid are fixed for this run
   trap "[ \"\$(cat '$recycle_lock/owner' 2>/dev/null)\" = '$$' ] && rm -rf '$recycle_lock'" EXIT
-  date +%s > "$recycle_lock/at"
+  date +%s >| "$recycle_lock/at"
 
   read_pidfile || { echo "$who: the pidfile vanished while waiting for the lock - cannot verify" >&2; return 1; }
   if [ "$pf_m" -lt "$stamp_m" ] && pid_is_ours "$pid" "$pf_m"; then
@@ -816,19 +820,19 @@ swap_lock_stale() {
 }
 swap_lock_reclaim() {
   if [ -n "$(find "$swap_lock.reclaim" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+    find "$swap_lock.reclaim/pid" -mmin +1 -delete 2>/dev/null
     rmdir "$swap_lock.reclaim" 2>/dev/null
   fi
-  # prim-ok: the plugin installs without scripts/lib; a one-shot mkdir try-lock serializing the stale clear, a loser just returns
-  mkdir "$swap_lock.reclaim" 2>/dev/null || return 0
+  claim_dir "$swap_lock.reclaim" pid "$$" || return 0
   if swap_lock_stale "$swap_lock"; then
     rm -rf "$swap_lock"
   fi
+  rm -f "$swap_lock.reclaim/pid"
   rmdir "$swap_lock.reclaim" 2>/dev/null
   return 0
 }
 mkdir -p "$qmd_state_dir" 2>/dev/null
-# prim-ok: the plugin installs without scripts/lib; the swap lock is held across processes with a role file; a contended start of the same index or an off start exits at once, any other start retries it
-if ! mkdir "$swap_lock" 2>/dev/null; then
+if ! claim_dir "$swap_lock" pid "$$"; then
   swap_pid="$(cat "$swap_lock/pid" 2>/dev/null)"
   if swap_lock_stale "$swap_lock"; then
     swap_lock_reclaim
@@ -849,14 +853,17 @@ if ! mkdir "$swap_lock" 2>/dev/null; then
       swap) break ;;
     esac
     if swap_lock_stale "$swap_lock"; then swap_lock_reclaim; fi
-    # prim-ok: the plugin installs without scripts/lib; a bounded retry of the same swap lock above
-    if mkdir "$swap_lock" 2>/dev/null; then swap_role=mine; break; fi
+    if claim_dir "$swap_lock" pid "$$"; then swap_role=mine; break; fi
     swap_i=$((swap_i + 1))
     if [ "$swap_i" -ge "$swap_max" ]; then break; fi
     sleep "$swap_step"
   done
   if [ "$swap_role" = ensure ]; then
     echo "ensure-qmd-daemon: ERROR - another index's start has held $swap_lock for ${swap_wait}s; NOT starting the '$QMD_INDEX_NAME' index." >&2 # t13b-ok: message text only, starts nothing
+    exit 1
+  fi
+  if [ "$swap_role" != mine ] && [ ! -d "$swap_lock" ]; then
+    echo "ensure-qmd-daemon: ERROR - could not take $swap_lock, and nobody holds it now; NOT starting the qmd daemon. Check that the disk has room, then try again." >&2 # t13b-ok: message text only, starts nothing
     exit 1
   fi
   if [ "$swap_role" != mine ]; then
@@ -868,7 +875,6 @@ if ! mkdir "$swap_lock" 2>/dev/null; then
 fi
 echo "$QMD_INDEX_NAME" > "$swap_lock/index"
 echo ensure > "$swap_lock/role"
-echo "$$" > "$swap_lock/pid"
 # shellcheck disable=SC2064 # expand now: the lock path is fixed for this run
 trap "[ \"\$(cat '$swap_lock/pid' 2>/dev/null)\" = \"$$\" ] && rm -rf '$swap_lock'" EXIT
 

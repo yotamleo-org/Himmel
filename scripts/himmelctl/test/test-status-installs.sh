@@ -22,7 +22,6 @@ work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
 
 export HOME="$work/home"
 mkdir -p "$HOME/.claude" || fail "cannot create $HOME"
-export USERPROFILE="$HOME"
 export CLAUDE_CONFIG_DIR="$HOME/.claude"
 export HIMMELCTL_CACHE_DIR="$work/cache"
 export HIMMEL_LUNA_CONFIG_PATH="$work/cache/luna-config.json"
@@ -89,7 +88,7 @@ jq -e --arg p "$s1" '[.items[] | select(.project == $p and .id == "wiring-status
   || fail "b: user status line missing or judged: $out"
 out_projects=$(cd "$s1" && node "$wizard" projects) || fail "b: projects failed"
 grep -qF 'wiring-statusline  n/a' <<< "$out_projects" || fail "b: projects flagged inherited command: $out_projects"
-cmp "$work/user-before.json" "$HOME/.claude/settings.json" || fail "b: user settings changed"
+[ "$(jq -c '. + {cleanupPeriodDays: 180}' "$work/user-before.json")" = "$(jq -c . "$HOME/.claude/settings.json")" ] || fail "b: more than the history period changed in the user settings"
 [ "$(rows "$out" '[.items[] | select(.id == "pre-commit-hooks") | .severity] | join(",")')" = green ] || fail "b: hooks not green: $out"
 ok "b: from the clone the recorded project is judged, not the clone, and the own status line is left alone"
 

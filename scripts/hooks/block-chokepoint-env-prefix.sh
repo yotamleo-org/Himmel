@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# block-chokepoint-env-prefix.sh -- PreToolUse hook (matcher "Bash|PowerShell"):
+# block-chokepoint-env-prefix.sh -- PreToolUse hook (matcher "Bash"):
 # DENY env-prefixed invocations of the REGISTERED sanctioned chokepoints.
 #
 # The sanctioned chokepoints (scripts/chokepoints.json -- one registry, one
@@ -184,7 +184,7 @@
 # posture -- the determined-bypass class this belt does not target;
 # the classifier still sees these commands): deliberately
 # case-varied paths/vars, a path assembled from shell variables ($X.sh),
-# PowerShell-native $env: syntax, sudo / xargs / find -exec wrappers (the
+# sudo / xargs / find -exec wrappers (the
 # transparent nice / timeout / stdbuf / ionice / chrt wrappers are NOT a
 # residual: scan_segment steps over them, and an option
 # wrapper_skip cannot model denies when the segment names a chokepoint),
@@ -254,7 +254,7 @@ kind="${cmd%%$'\n'*}"
 kind="${kind%$'\r'}"
 cmd="${cmd#*$'\n'}"
 case "$tool" in
-    Bash|PowerShell|"") ;;
+    Bash|"") ;;
     *) exit 0 ;;
 esac
 if [ "$kind" = "x" ]; then
@@ -1519,7 +1519,15 @@ obf_ast_relief() {
     done
     # shellcheck source=../lib/timeout-bin.sh
     { [ -r "$lib" ] && [ -r "$SCRIPT_DIR/../lib/timeout-bin.sh" ] && . "$SCRIPT_DIR/../lib/timeout-bin.sh"; } 2>/dev/null || return 1 # swallow-ok: no model or no resolver keeps the deny
-    [ -n "$_TIMEOUT_BIN" ] || return 1
+    if [ -z "$_TIMEOUT_BIN" ]; then
+        echo "block-chokepoint-env-prefix: no working timeout or gtimeout on PATH, so this command is judged by its text alone. Install coreutils: brew install coreutils (macOS), sudo apt-get install -y coreutils (Ubuntu), sudo pacman -S coreutils (Arch). A station install goes to a test VM first." >&2
+        return 1
+    fi
+    if ! command -v shfmt >/dev/null 2>&1; then
+        # shellcheck source=../lib/bash-ast.sh
+        echo "block-chokepoint-env-prefix: shfmt not on PATH, so this command is judged by its text alone. $(. "$lib" >/dev/null 2>&1 && printf '%s' "$BASH_AST_SHFMT_INSTALL")" >&2
+        return 1
+    fi
     # shellcheck disable=SC2016 # $1/$2 expand in the child shell
     pos=$("$_TIMEOUT_BIN" --foreground 5 bash -c '. "$1" && bash_ast_positions "$2"' _ "$lib" "$t" 2>/dev/null) || return 1 # swallow-ok: a model error or timeout keeps the deny
     [ "$(printf '%s' "$pos" | jq -r --arg vr "$vr" --arg hard "$hd" --arg pyi "${PYTHONINSPECT:-}" --arg rgc "${RIPGREP_CONFIG_PATH:-}" "$OBF_AST_JQ" 2>/dev/null)" = allow ] # swallow-ok: a jq error is not allow, so the deny stands

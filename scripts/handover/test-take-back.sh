@@ -274,7 +274,7 @@ tb_nogo_anchor() {
     scope="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
     vf="$M/$scope/verdicts/K/judge-K.md"
     mkdir -p "$(dirname "$vf")" || return 1
-    printf '# VERDICT K - judge\n\nwritten-at: 2026-11-02T00:00:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n' "$MERGED_HEAD" > "$vf"
+    printf '# VERDICT K - judge\n\nwritten-at: 2026-11-02T00:00:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-6\neffort: high\n' "$MERGED_HEAD" > "$vf"
     printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" K judge-K' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$scope" < "$vf")" >> "$vf"
 }
 TB_SETUP=tb_nogo_anchor tb_merge 17 "a take-back with a judge NO-GO at its head does not merge"

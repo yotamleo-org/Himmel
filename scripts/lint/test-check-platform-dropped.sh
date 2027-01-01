@@ -66,10 +66,10 @@ for text in \
     expect 1 "dropped shape refused: $text"
 done
 
-mkdiff marketplace/plugins/himmel-ops/hooks/hooks.json '        "matcher": "PowerShell",'
+mkdiff scripts/insights/session-analyzer.sh '    /^TOOL:PowerShell/  { bash++; next }'
 run
 expect 0 'audited detector passes'
-mkdiff marketplace/plugins/himmel-ops/hooks/hooks.json 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
+mkdiff scripts/insights/session-analyzer.sh 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
 run
 expect 1 'default in an allowlisted file is still refused'
 

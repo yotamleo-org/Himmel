@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 import { withSettingsLock } from '../lib/settings-lock.mjs';
 import configAudit from '../lib/config-audit.cjs';
+import { BEFORE_CALL, declaredSeconds } from '../himmel/phase-share.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OWNED_EVENTS = Object.freeze(new Set(['PreToolUse', 'PostToolUse', 'SessionStart', 'PostToolUseFailure', 'PermissionRequest']));
@@ -27,8 +28,6 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'block-read-secrets.sh',
   'block-destructive-commands.sh',
   'block-whole-disk-search.sh',
-  'block-destructive-commands.sh',
-  'block-read-secrets.sh',
   'block-read-secrets.sh',
   'mcp-policy.sh',
   'detect-token-in-output.sh',
@@ -88,6 +87,9 @@ function hookEntries(settings) {
         if (c.phase &&(c.phase.event !== event || c.phase.declared !== hook.timeout)) {
           fail(`${entryPath} wraps a phase entry under another event or time limit`);
         }
+        if (c.phase && c.phase.matcher !== group.matcher) {
+          fail(`${entryPath} wraps ${c.phase.name} for ${group.matcher ?? 'every tool'}, its list says ${c.phase.matcher ?? 'every tool'}`);
+        }
         if (c.kind === 'owned') {
           entries.push({ path: entryPath, hook, classified: c });
         }
@@ -131,9 +133,12 @@ const LEGACY_WIRED_RE = new RegExp(
 const PHASE_DIR = join(HERE, '..', 'himmel', 'phase');
 const FIRST_PHASE_RE = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w.-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
 const PHASE_WRAPPER = "command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\"";
-const PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; 127) echo "himmel: this call is refused. If the line above says that no bash was found, install it outside the project, in your own terminal; otherwise the lines above name the command that was not found" >&2 ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal (this drops your own changes to it): git checkout HEAD -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const EARLIER_PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const PHASE_RE = new RegExp(`^${PHASE_WRAPPER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\w+) ([\\w.-]+) ([1-9][0-9]*) '([\\s\\S]*)'$`);
 const PHASE_FORMS = [
-  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: PHASE_END, re: new RegExp(`^${PHASE_WRAPPER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\w+) ([\\w.-]+) ([1-9][0-9]*) '([\\s\\S]*)'$`) },
+  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: PHASE_END, re: PHASE_RE },
+  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: EARLIER_PHASE_END, re: PHASE_RE },
   { head: '', end: ' || exit 2', re: FIRST_PHASE_RE },
 ];
 
@@ -146,12 +151,14 @@ function phaseLines(file) {
   }
 }
 
-const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
+const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout HEAD -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
+const EARLIER_MISSING = MISSING_WRAPPER.replace('checkout HEAD', 'checkout');
 
 export function readPhaseEntry(command) {
   if (typeof command !== 'string') return null;
-  const refused = command.startsWith(MISSING_WRAPPER);
-  const rest = refused ? command.slice(MISSING_WRAPPER.length) : command;
+  const opening = [MISSING_WRAPPER, EARLIER_MISSING].find((b) => command.startsWith(b));
+  const refused = opening !== undefined;
+  const rest = command.slice(opening?.length ?? 0);
   let m = null;
   let refusing = false;
   for (const form of PHASE_FORMS) {
@@ -164,9 +171,10 @@ export function readPhaseEntry(command) {
   }
   if (!m) return null;
   const [, event, key, limit, body] = m;
-  const before = event === 'PreToolUse' || event === 'PermissionRequest';
+  const before = BEFORE_CALL.has(event);
   if (refusing !== before) return null;
-  const single = before && !phaseLines('chain').includes(`${event} ${key}`);
+  const chained = phaseLines('chain').includes(`${event} ${key}`);
+  const single = before && !chained;
   if (single && !key.startsWith(`${event}.`)) return null;
   const name = single ? key.slice(event.length + 1) : key;
   const parts = body.split("'\\''");
@@ -174,9 +182,11 @@ export function readPhaseEntry(command) {
   const today = parts.join("'");
   const wired = today.match(WIRED_RE);
   const checks = phaseLines(`${key}.checks`).join();
-  if (!wired || !checks || launcherSuffixScripts(wired[1].slice(1))?.scripts.join() !== checks) return null;
-  const share = name === 'record-subagent-state' ? 1 : Math.max(1, Math.min(5, Math.floor(Number(limit) / 3)));
-  return { event, name, limit: Number(limit), declared: single ? Number(limit) + share + 2 : Number(limit), today };
+  const members = wired && launcherSuffixScripts(wired[1].slice(1));
+  if (!members || !checks || members.scripts.join() !== checks) return null;
+  if (chained ? members.declaredS === null : wired[1].startsWith(' --chain ')) return null;
+  const { matcher } = JSON.parse(readFileSync(join(PHASE_DIR, `${key}.json`), 'utf8')).groups[0];
+  return { event, name, limit: Number(limit), declared: declaredSeconds(event, name, Number(limit)), matcher, today };
 }
 
 export function classifyCommand(command) {
@@ -388,8 +398,9 @@ function assertDeclaredCeilings(entries) {
   for (const { path: where, hook, classified } of entries) {
     const declared = classified.declaredS;
     if (!declared) continue;
-    if (declared < 61 || declared > 600 || hook.timeout !== declared) {
-      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${hook.timeout}, from 61 to 600`);
+    const limit = classified.phase ? classified.phase.limit : hook.timeout;
+    if (declared < 61 || declared > 600 || limit !== declared) {
+      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${limit}, from 61 to 600`);
     }
   }
 }

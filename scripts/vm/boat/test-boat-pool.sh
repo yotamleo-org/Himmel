@@ -3234,13 +3234,13 @@ insta_may() {
 }
 POLICY
     jq -n --arg policy "$CASE/policy" '{kind:"instabox",atOnce:3,startsPerDay:7,org:"demo",snapshot:"clean",
-        repository:"https://github.com/example/project",policyDir:$policy}' >"$CASE/entry"
+        repository:"https://github.com/example/project",policyDir:$policy,maxCredit:50}' >"$CASE/entry"
     places() {
         jq -n --slurpfile e "$CASE/entry" '{vm:{places:[$ARGS.positional[]
             | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
     }
     places boat instabox
-    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, allowanceUSD:4, creditsUSD:6, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{allowanceUSD:4, creditsUSD:6, creditsUsedUSD:0, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     run -- bash scripts/t/test-ok.sh
@@ -3333,7 +3333,7 @@ POLICY
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no prepaid money: $why" rc_is 125
-        check "no prepaid money: reason" said "no prepaid money left"
+        check "no prepaid money: reason" said "no money left on the plan"
     done
     jq '.cost.costUSD = 7.5' "$F/free" >"$F/usage"
     cp "$F/second" "$CASE/second.kept"
@@ -3361,20 +3361,43 @@ POLICY
         run -- true
         check "used credit is counted once: $why" said "provider=instabox"
     done
-    for why in '.cost.autoTopUp = true' 'del(.cost.autoTopUp)' '.cost.autoTopUp = "false"'; do
+    jq '.cost.remainingUSD = null' "$F/free" >"$F/usage"
+    run -- true
+    check "no figure for the spend cap: runs" said "provider=instabox"
+    jq '.cost.remainingUSD = 2.5' "$F/free" >"$F/usage"
+    run -- true
+    check "the spend cap leaves enough: runs" said "provider=instabox"
+    for why in '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"' '.cost.remainingUSD = false' '.cost.remainingUSD = 2.1 | .cost.extraStartsUSD = 0 | .cost.starts.extraMonthUSD = 0.15'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
-        check "no maxCredit, top-up not off: $why" rc_is 125
-        check "no maxCredit, top-up not off: names the setting" said "set maxCredit"
+        check "the spend cap is near or unreadable: $why" rc_is 125
+        check "the spend cap is near or unreadable: reason" said "under the spend cap"
     done
-    cp "$CASE/entry" "$CASE/entry.plain"
+    jq 'del(.maxCredit)' "$CASE/entry" >"$CASE/entry.plain"
+    cp "$CASE/entry.plain" "$CASE/entry"
+    places boat instabox
+    for why in . '.cost.creditsUSD = 0' "$pay"; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no maxCredit, the plan has room: runs: $why" said "provider=instabox"
+    done
+    for why in '.cost.costUSD = 2' '.cost.costUSD = 7.5' "$pay | .cost.costUSD = 6 | .cost.overageUSD = 2" '.cost.costUSD = 4 | .cost.remainingUSD = 9' \
+        '.cost.costUSD = 4 | .cost.creditsUSD = 0' '.cost.costUSD = 4 | .cost.remainingUSD = 1'; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no maxCredit, the plan is used up, bought credit is there: $why" rc_is 125
+        check "no maxCredit, the plan is used up: names the setting" said "bought credit is used only when maxCredit is set"
+    done
+    jq 'del(.cost.costUSD)' "$F/free" >"$F/usage"
+    run -- true
+    check "no maxCredit, the cost cannot be read: refused" rc_is 125
     jq '.maxCredit = 10' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
-    jq '.cost.autoTopUp = true | .cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
+    jq '.cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
     run -- true
     check "credit used under maxCredit: runs" said "provider=instabox"
     for why in '.cost.creditsUsedUSD = 8' 'del(.cost.creditsUsedUSD)' '.cost.creditsUsedUSD = "0"'; do
-        jq ".cost.autoTopUp = false | .cost.creditsUsedUSD = 0 | $why" "$F/free" >"$F/usage"
+        jq ".cost.creditsUsedUSD = 0 | $why" "$F/free" >"$F/usage"
         run -- true
         check "maxCredit reached or unreadable: $why" rc_is 125
         check "maxCredit reached or unreadable: reason" said "reaches maxCredit"
@@ -3388,7 +3411,7 @@ POLICY
     check "the next start would pass maxCredit: reason" said "reaches maxCredit"
     jq '.maxCredit = 50' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
-    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, autoTopUp: true,
+    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, remainingUSD: 100.1,
         starts: (.cost.starts + {extraStarts: "pay", nextStartUSD: 0, extraStartUSD: 0.05, extraDayCapUSD: 15, extraMonthUSD: 0})}' "$F/free" >"$F/plan"
     cp "$F/plan" "$F/usage"
     run -- true
@@ -3398,7 +3421,7 @@ POLICY
         jq "$why" "$F/plan" >"$F/usage"
         run -- true
         check "on the plan: $why" rc_is 125
-        check "on the plan: reason" said "no prepaid money left"
+        check "on the plan: reason" said "no money left on the plan"
     done
     jq '.cost.starts.windows[1].used = 8' "$F/plan" >"$F/usage"
     run -- true
@@ -3600,6 +3623,51 @@ POLICY
     rc=$?
     check "InstaBox first and full: the run succeeds" rc_is 0
     check "InstaBox first and full: Boat takes it" said "provider=boat machine=bx_fake"
+    used_up='.cost.starts |= (.nextStartUSD = null | .windows[0] |= (.used = 8 | .max = 8 | .freesAt = "2027-01-02T00:00:00Z"))'
+    today="instabox refused: the included starts for today are used up; new ones from 2027-01-02 00:00:00 UTC"
+    : >"$F/second"
+    for why in "$used_up" "${used_up/windows\[0\]/windows[1]}"; do
+        jq "$why" "$F/free" >"$F/usage"
+        (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+        rc=$?
+        check "starts used up: Boat takes it: $why" said "provider=boat machine=bx_fake"
+        check "starts used up: reason" said "$([[ "$why" == *'[1]'* ]] && echo "${today/today/this hour}" || echo "$today")"
+        check "starts used up: no word of maxCredit or top-up" not_said "maxCredit"
+    done
+    check "starts used up: no InstaBox start" test "$(grep -c '^create ' "$F/second")" = 0
+    jq "$used_up" "$F/free" >"$F/after"
+    echo "too many requests" >"$F/message"
+    cp "$F/free" "$F/usage"
+    : >"$F/second"
+    echo gone >"$F/limited"
+    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+    rc=$?
+    check "the last start went to another: Boat takes it" said "provider=boat machine=bx_fake"
+    check "the last start went to another: reason" said "$today"
+    check "the last start went to another: nothing is deleted" test "$(grep -c '^rm ' "$F/second")" = 0
+    for why in left nameless unreadable; do
+        cp "$F/free" "$F/usage"
+        : >"$F/second"
+        echo "$why" >"$F/limited"
+        (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+        rc=$?
+        check "a refused start, the list is $why: no retry" said "no retry"
+        check "a refused start, the list is $why: Boat does not run it" not_said "provider=boat"
+        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+    done
+    echo gone >"$F/limited"
+    for why in "shows a free start again" "cannot be read" "cannot be read, and the refusal names the day"; do
+        cp "$F/free" "$F/usage"
+        cp "$F/free" "$F/after"
+        [[ "$why" != "cannot be read"* ]] || : >"$F/after"
+        reason="instabox refused: its rate limit was reached; it says to try again from 2027-01-02 00:00:00 UTC"
+        [[ "$why" != *day ]] || { reason="$today"; echo "starts per day limit reached: all 8 starts" >"$F/message"; }
+        (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+        rc=$?
+        check "a refused start, the usage $why: Boat takes it" said "provider=boat machine=bx_fake"
+        check "a refused start, the usage $why: reason" said "$reason"
+    done
+    rm "$F/limited" "$F/after" "$F/message"
     cp "$F/free" "$F/usage"
     : >"$F/second"
     : >"$F/calls.log"

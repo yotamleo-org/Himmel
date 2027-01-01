@@ -25,7 +25,7 @@ policy_on
 
 T="$W/tree"
 mkdir -p "$T/scripts/cr" "$T/scripts/lib" "$T/scripts/guardrails" "$T/scripts/handover"
-cp "$HERE/../handover/single-family.sh" "$T/scripts/handover/"
+cp "$HERE/../handover/single-family.sh" "$HERE/../handover/known-findings.json" "$T/scripts/handover/"
 for f in "$HERE"/*.sh "$HERE"/*.js "$HERE"/*.cjs "$HERE"/*.json; do
     case "$f" in */test-*) continue ;; esac
     [ -f "$f" ] && cp "$f" "$T/scripts/cr/"
@@ -239,7 +239,7 @@ IMP60='## Critical Issues (0 found)
 
 ## Suggestions (0 found)'
 
-cp "$HERE/critics.json" "$W/reg-shipped.json"
+cp "$HERE/../handover/critics.json" "$W/reg-shipped.json"
 shipped() {
     local name="$1" shape="$2" author="$3"; shift 3
     new_repo "$shape"; stamp "$author"

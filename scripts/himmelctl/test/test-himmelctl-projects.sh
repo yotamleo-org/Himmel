@@ -26,7 +26,6 @@ work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
 
 export HOME="$work/home"
 mkdir -p "$HOME/.claude" || fail "cannot create $HOME"
-export USERPROFILE="$HOME"
 export CLAUDE_CONFIG_DIR="$HOME/.claude"
 export HIMMELCTL_CACHE_DIR="$work/cache"
 export HIMMEL_LUNA_CONFIG_PATH="$work/cache/luna-config.json"
@@ -39,7 +38,6 @@ git config --global user.name t || fail "git config failed"
 git config --global user.email t@example.invalid || fail "git config failed"
 git config --global init.defaultBranch main || fail "git config failed"
 printf '{"theme":"dark"}\n' > "$HOME/.claude/settings.json"
-user_settings_sha=$(sha "$HOME/.claude/settings.json")
 
 core_bin="$work/core-bin"; node_dir="$work/node-bin"
 build_hermetic_bin "$core_bin" git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
@@ -85,8 +83,9 @@ items=$(given_items "$out" "$s1")
 for id in wiring-pretooluse wiring-statusline pre-commit-hooks; do
   has_item "$id" "$items" || fail "a: $s1 lacks item $id: $items"
 done
-[ "$(sha "$HOME/.claude/settings.json")" = "$user_settings_sha" ] || fail "a: the adopt changed the user settings file"
-ok "a: adopt.sh --scope project lists $s1 with $items; user settings file unchanged"
+[ "$(jq -c . "$HOME/.claude/settings.json")" = '{"theme":"dark","cleanupPeriodDays":180}' ] || fail "a: the adopt changed more than the history period in the user settings file"
+user_settings_sha=$(sha "$HOME/.claude/settings.json")
+ok "a: adopt.sh --scope project lists $s1 with $items; the user settings file gains only the history period"
 
 fixture="$work/clone"
 mkdir -p "$fixture/scripts/lanes" "$fixture/scripts/machine-setup" "$fixture/scripts/install" || fail "cannot create $fixture"

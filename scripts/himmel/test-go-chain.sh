@@ -28,7 +28,15 @@ gen() {
 if gen "$TMP/chain" --with-chain; then
   if cmp -s "$TMP/chain/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs --with-chain"; fi
   if cmp -s "$TMP/chain/idx/shell-chain.json" "$INDEX" && cmp -s "$TMP/chain/idx/shell-chain.checks" "$CHECKS"; then ok "the stored index and list are what the generator makes"; else bad "the stored index or list is stale"; fi
+  if cmp -s "$TMP/chain/idx/read-checks.json" "$HERE/phase/read-checks.json" && cmp -s "$TMP/chain/idx/read-checks.checks" "$HERE/phase/read-checks.checks"; then ok "read-checks: the stored index and list are what the generator makes"; else bad "read-checks: the stored index or list is stale"; fi
   if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/chain/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped chain as today's"; else bad "the wirer does not read the wrapped chain as today's"; fi
+  jq '(.. | .command? | strings) |= (sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "") | sub(" \\(this drops your own changes to it\\): git checkout HEAD -- "; ": git checkout -- ") | sub("git checkout HEAD -- "; "git checkout -- "))' "$TMP/chain/table.json" > "$TMP/was.json"
+  if ! cmp -s "$TMP/was.json" "$TMP/chain/table.json" && node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/was.json" 2>&1 | grep 'already wired' > /dev/null && gen "$TMP/upgraded" --with-chain --settings "$TMP/was.json" && cmp -s "$TMP/upgraded/table.json" "$TMP/chain/table.json"; then ok "a table with the ending text of before is read, and brought up to date"; else bad "a table with the ending text of before is not read"; fi
+  jq '(.hooks.PreToolUse[] | select(.matcher | IN("Bash", "Read|Grep")) | .hooks[0].timeout) = 180' "$TMP/was.json" > "$TMP/was180.json"
+  if gen "$TMP/upgraded180" --with-chain --settings "$TMP/was180.json" && cmp -s "$TMP/upgraded180/table.json" "$TMP/chain/table.json"; then ok "a table whose two chains have 180 seconds outside is brought up to date"; else bad "a table whose two chains have 180 seconds outside is not brought up to date"; fi
+  one_line() { node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))))' "$1"; }
+  one_line "$TMP/chain/table.json" > "$TMP/one.json"
+  if gen "$TMP/oneline" --with-chain --settings "$TMP/one.json" && cmp -s "$TMP/oneline/table.json" "$TMP/one.json"; then ok "a wrapped table on one line gives the same table"; else bad "a wrapped table on one line does not give the same table"; fi
   if gen "$TMP/again" --with-chain --settings "$TMP/chain/table.json" && cmp -s "$TMP/again/table.json" "$TMP/chain/table.json"; then ok "a table already wrapped gives the same table"; else bad "a table already wrapped gives the same table"; fi
 else
   bad "the generator failed on the project table"
@@ -45,6 +53,30 @@ const { readFileSync } = await import("node:fs");
 const today = JSON.parse(unwrap(JSON.stringify(readFileSync(live, "utf8").replace(/\n$/, ""))));
 process.exit(wrap("PreToolUse", "shell-chain", 180, today) === readFileSync(next, "utf8").replace(/\n$/, "") ? 0 : 1);
 ' "$TMP/live" "$TMP/new" "$HERE/go-phase.mjs"; then ok "the new command carries today's chain word for word, with its time limit"; else bad "the new command does not carry today's chain"; fi
+
+for matcher in Bash 'Read|Grep'; do
+  timeout=".hooks.PreToolUse[] | select(.matcher == \"$matcher\") | .hooks[0].timeout"
+  got="$(jq -r "$timeout" "$LIVE") $(jq -r "$timeout" "$STORED")"
+  if [ "$got" = '192 192' ]; then ok "$matcher: the chain's entry has 192 seconds in both tables"; else bad "$matcher: the chain's entry has $got seconds in the two tables, not 192"; fi
+  for seconds in 180 191 193; do
+    jq "($timeout) = $seconds" "$STORED" > "$TMP/other.json"
+    if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/other.json" >/dev/null 2>&1; then bad "$matcher: the wirer accepts $seconds seconds around the chain"; else ok "$matcher: the wirer refuses $seconds seconds around the chain"; fi
+  done
+done
+bare=$(node --input-type=module -e '
+const { unwrap } = await import(process.argv[2]);
+const { readFileSync } = await import("node:fs");
+const stored = readFileSync(process.argv[1], "utf8");
+for (const text of [stored, JSON.stringify(JSON.parse(stored))]) {
+  const entries = JSON.parse(unwrap(text)).hooks.PreToolUse;
+  console.log(...["Bash", "Read|Grep"].flatMap((matcher) => {
+    const { timeout, command } = entries.find((e) => e.matcher === matcher).hooks[0];
+    return [timeout, command.includes("phase-entry.sh"), command.includes("--entry-timeout-s=180 ")];
+  }));
+}
+' "$STORED" "$HERE/go-phase.mjs")
+one='180 false true 180 false true'
+if [ "$bare" = "$one"$'\n'"$one" ]; then ok "without the wrapper both chains have their 180 seconds again, also in a table on one line"; else bad "without the wrapper: $bare"; fi
 
 sed 's/; else .*//' "$TMP/new" | grep -o 'scripts/hooks/[A-Za-z0-9._-]*\.sh' | grep -v '/run-hook' > "$TMP/want"
 jq -r '.groups[0].members[].script' "$INDEX" > "$TMP/got"
@@ -65,7 +97,7 @@ jq -r "$entry | .command" "$STORED" > "$TMP/cmd"
 run() { CLAUDE_PROJECT_DIR="$TMP/proj" sh -c "$(cat "$TMP/cmd")" </dev/null 2>"$TMP/err"; }
 run
 rc=$?
-if [ "$rc" = 2 ] && [ "$(grep -c . "$TMP/err")" = 1 ] && grep -qF 'scripts/himmel/phase-entry.sh is missing' "$TMP/err" && grep -qF 'git checkout -- scripts/himmel/phase-entry.sh' "$TMP/err"; then
+if [ "$rc" = 2 ] && [ "$(grep -c . "$TMP/err")" = 1 ] && grep -qF 'scripts/himmel/phase-entry.sh is missing' "$TMP/err" && grep -qF 'git checkout HEAD -- scripts/himmel/phase-entry.sh' "$TMP/err"; then
   ok "wrapper file missing: refused, with the file and the restoring command in one line"
 else
   bad "wrapper file missing: rc=$rc, $(cat "$TMP/err")"
@@ -81,6 +113,14 @@ for body in 'exit 0' ''; do
     bad "a wrapper without the checks-ran ending ('$body'): rc=$rc, $(cat "$TMP/err")"
   fi
 done
+printf 'exit 127\n' > "$wrapper"
+run
+rc=$?
+if [ "$rc" = 2 ] && grep -qF 'install it outside the project' "$TMP/err" && ! grep -qF 'git checkout' "$TMP/err"; then
+  ok "no usable bash: refused, and the line says to install Bash and names no file"
+else
+  bad "no usable bash: rc=$rc, $(cat "$TMP/err")"
+fi
 printf 'exit 90\n' > "$wrapper"
 run
 rc=$?
@@ -149,7 +189,7 @@ check_pin() {
   done
 } > "$TMP/pin.expected"
 if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && [ "$(sed -n "s/^export PHASE_PIN_ENTRY='\([^ ]*\) .*/\1/p" "$TMP/pin.sh")" = shell-chain ]; then ok "by default the pin file holds the chain's line alone"; else bad "by default the pin file holds more than the chain's line"; fi
-if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 4 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 5 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
 eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
 reads() {
   local got

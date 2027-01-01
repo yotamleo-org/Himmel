@@ -24,7 +24,7 @@ trap cleanup EXIT
 . "$repo_root/scripts/lib/canon-path.sh"
 work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
 
-STATUS_REPORT_LIB="$(winpath "$status_report_lib")"
+STATUS_REPORT_LIB="$status_report_lib"
 export STATUS_REPORT_LIB
 
 make_clone_fixture() {
@@ -41,10 +41,10 @@ PLUGINS
 
 run_install() {
   local _cwd="$1" _home="$2" _fixture="$3"; shift 3
-  ( cd "$_cwd" && HOME="$_home" USERPROFILE="$(winpath "$_home")" \
-      HIMMELCTL_CACHE_DIR="$(winpath "$_home/himmelctl-cache")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_home/himmelctl-cache/luna-config.json")" \
-      HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$(winpath "$_fixture")" \
+  ( cd "$_cwd" && HOME="$_home" \
+      HIMMELCTL_CACHE_DIR="$_home/himmelctl-cache" \
+      HIMMEL_LUNA_CONFIG_PATH="$_home/himmelctl-cache/luna-config.json" \
+      HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$_fixture" \
       "$node_bin" "$wizard" install --dry-run "$@" </dev/null 2>&1 )
 }
 
@@ -57,7 +57,7 @@ set -e
   || fail "case a: --scope project inside the himmel clone should exit non-zero (got rc=$rcA): $outA"
 grepq "$outA" 'not valid inside the himmel checkout' \
   || fail "case a: the refusal must say project scope is not valid inside the himmel checkout: $outA"
-cloneA_w=$(winpath "$cloneA")
+cloneA_w="$cloneA"
 grepq "$outA" -F "$cloneA_w" \
   || fail "case a: the refusal must NAME the checkout it refused ($cloneA_w): $outA"
 grepq "$outA" -F -- "bash $cloneA_w/scripts/setup.sh" \
@@ -90,9 +90,9 @@ homeN="$work/n-home"; mkdir -p "$homeN" "$cloneN/.claude" "$work/n-bin"
 printf '#!/bin/sh\necho "2.1.357 (Claude Code)"\n' > "$work/n-bin/claude"; chmod +x "$work/n-bin/claude"
 printf '{"source":true}\n' > "$cloneN/.claude/settings.json"
 set +e
-outN=$( cd "$cloneN" && PATH="$work/n-bin:$PATH" HOME="$homeN" USERPROFILE="$(winpath "$homeN")" HIMMELCTL_CACHE_DIR="$(winpath "$homeN/himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$homeN/himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 HIMMEL_USER_SCOPE_INSTALL=0 \
-  HIMMELCTL_REPO_ROOT="$(winpath "$cloneN")" "$node_bin" "$wizard" install --scope project </dev/null 2>&1 ); rcN=$?
+outN=$( cd "$cloneN" && PATH="$work/n-bin:$PATH" HOME="$homeN" HIMMELCTL_CACHE_DIR="$homeN/himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$homeN/himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 HIMMEL_USER_SCOPE_INSTALL=0 \
+  HIMMELCTL_REPO_ROOT="$cloneN" "$node_bin" "$wizard" install --scope project </dev/null 2>&1 ); rcN=$?
 set -e
 [ "$rcN" -ne 0 ] || fail "new computer: a real --scope project install inside the clone must be refused: $outN"
 grepq "$outN" 'not valid inside the himmel checkout' || fail "new computer: wrong refusal: $outN"
@@ -108,7 +108,7 @@ outA2=$(run_install "$cloneA2" "$homeA2" "$cloneA2" --scope project); rcA2=$?
 set -e
 [ "$rcA2" -ne 0 ] \
   || fail "case a2: --scope project inside a himmel clone whose path contains a space should still be refused (got rc=$rcA2): $outA2"
-cloneA2_w=$(winpath "$cloneA2")
+cloneA2_w="$cloneA2"
 grepq "$outA2" -F -- "bash '$cloneA2_w/scripts/setup.sh'" \
   || fail "case a2: a setup path containing a space must be SHELL-QUOTED in the remedy, or the printed command runs the wrong thing: $outA2"
 grepq "$outA2" -F "node '$cloneA2_w/scripts/himmelctl/bin.js'" \
@@ -171,7 +171,7 @@ cat > "$manifestD" <<'JSON'
   ]
 }
 JSON
-MANIFEST_D_PATH="$(winpath "$manifestD")"
+MANIFEST_D_PATH="$manifestD"
 export MANIFEST_D_PATH
 
 fixtureRepoD="$work/d-repo"; mkdir -p "$fixtureRepoD"
@@ -180,10 +180,10 @@ homeD="$work/d-home"; mkdir -p "$homeD"
 cacheD="$work/d-cache"; mkdir -p "$cacheD"
 
 run_report() {
-  DEV_OVERLAY="$1" HOME="$homeD" USERPROFILE="$(winpath "$homeD")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheD")-luna-config.json" \
-    HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoD")" "$node_bin" -e "
+  DEV_OVERLAY="$1" HOME="$homeD" \
+    HIMMELCTL_CACHE_DIR="$cacheD" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheD-luna-config.json" \
+    HIMMELCTL_REPO_ROOT="$fixtureRepoD" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_D_PATH, 'utf8'));
 const answers = {

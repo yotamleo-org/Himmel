@@ -21,7 +21,7 @@ cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   *transcribe.py*)
-    if [ -n "${X_TEST_NO_AUDIO:-}" ]; then exit 0; fi
+    if [ -n "${X_TEST_NO_AUDIO:-}${X_TEST_NO_SPEECH:-}" ]; then exit 0; fi
     if [ -n "${X_TEST_WHISPER_FAIL:-}" ]; then
       [ -n "${X_TEST_HOLD_SNAP:-}" ] && [ -n "${X_TEST_HOLD_PATH:-}" ] && cp "$X_TEST_HOLD_PATH" "$X_TEST_HOLD_SNAP" 2>/dev/null || true
       exit 1
@@ -36,39 +36,6 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/bin/uv"
-cat > "$tmp/bin/uv.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-echo %*| findstr /C:"transcribe.py" >nul
-if not errorlevel 1 (
-  if defined X_TEST_NO_AUDIO ( exit /b 0 )
-  if defined X_TEST_WHISPER_FAIL (
-    if defined X_TEST_HOLD_SNAP if defined X_TEST_HOLD_PATH copy /y "%X_TEST_HOLD_PATH%" "%X_TEST_HOLD_SNAP%" >nul 2>&1
-    exit /b 1
-  )
-  echo THIS IS THE FIXED TRANSCRIPT
-  exit /b 0
-)
-set "found="
-:shift_loop
-if "%~1"=="" goto no_python
-if /I "%~1"=="python" ( set "found=1" & shift & goto build_args )
-shift
-goto shift_loop
-:build_args
-set "args="
-:build_loop
-if "%~1"=="" goto exec_py
-set "args=!args! %1"
-shift
-goto build_loop
-:exec_py
-python!args!
-exit /b !errorlevel!
-:no_python
-echo uv-stub: no python token in args 1>&2
-exit /b 9
-STUB
 
 export PATH="$tmp/bin:$PATH"
 
@@ -90,22 +57,6 @@ for last in "$@"; do :; done
 exit 0
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 (
-  if defined X_TEST_AUDIO_PROBE_LOG echo %*>>"%X_TEST_AUDIO_PROBE_LOG%"
-  REM exit /b 1 inside a parenthesized block returns 0 to the parent on some
-  REM cmd.exe builds; `exit 1` (full cmd exit) propagates the non-zero code the
-  REM tool's _has_audio_stream needs to take the soundless screenshot path.
-  if defined X_TEST_NO_AUDIO ( echo Stream map 0:a:0 matches no streams. 1>&2 & exit 1 )
-  exit /b 0
-)
-:findlast
-if not "%~2"=="" ( shift & goto findlast )
-type nul > "%~1"
-exit /b 0
-STUB
 
 cat > "$tmp/bin/yt-dlp" <<'STUB'
 #!/usr/bin/env bash
@@ -196,19 +147,6 @@ emit_gallery_dl() {
     echo 'exit 0'
   } > "$tmp/bin/gallery-dl"
   chmod +x "$tmp/bin/gallery-dl"
-  {
-    echo '@echo off'
-    echo 'setlocal enabledelayedexpansion'
-    echo 'set dest='
-    echo 'for %%i in (%*) do ('
-    echo '    if "!prev_flag!"=="-D" set dest=%%i'
-    echo '    set prev_flag=%%i'
-    echo ')'
-    echo 'if "!dest!"=="" ( echo gallery-dl-stub: no -D specified 1>&2 & exit /b 1 )'
-    echo 'if not exist "!dest!" mkdir "!dest!"'
-    for f in "$@"; do echo "(echo data) > \"!dest!\\$f\""; done
-    echo 'exit /b 0'
-  } > "$tmp/bin/gallery-dl.bat"
 }
 
 fail_gallery_dl() {
@@ -219,11 +157,6 @@ echo "$msg" >&2
 exit 1
 STUB
   chmod +x "$tmp/bin/gallery-dl"
-  cat > "$tmp/bin/gallery-dl.bat" <<STUB
-@echo off
-echo $msg 1>&2
-exit /b 1
-STUB
 }
 
 make_x_vault() {
@@ -390,6 +323,22 @@ assert "soundless clip carries pending-digest marker" ok "$a"
 found="$(find "$VG" \( -name '*.mp4' -o -name '*.wav' \) 2>/dev/null)"
 [ -z "$found" ] && a=ok || a=no
 assert "no video/wav under the vault (soundless path)" ok "$a"
+
+echo "Test 6b: a video with sound in which nobody speaks gets a picture, no transcript and no second try"
+emit_gallery_dl video.mp4
+VQ="$tmp/vault-nospeech"; make_x_vault "$VQ" 667 "$VIDEO_MEDIA"
+X_TEST_NO_SPEECH=1 run_tool "$VQ" >"$tmp/nospeech.out" 2>"$tmp/nospeech.err"
+assert "no-speech run exit 0" 0 "$?"
+grep -qF "1 slides (1 video-frame) + 0 transcript" "$tmp/nospeech.out" && a=ok || a=no
+assert "the video is shown as a picture" ok "$a"
+n="$(grep -cF '![[Clippings/_media/clip-667/slide-01.jpg' "$VQ/Clippings/clip.md")"
+assert "the note shows the picture" 1 "$n"
+[ -f "$VQ/Clippings/_media/clip-667/slide-01.jpg" ] && a=ok || a=no
+assert "the picture lies in the vault" ok "$a"
+grep -q '^### Transcript$' "$VQ/Clippings/clip.md" && a=no || a=ok
+assert "no transcript is written" ok "$a"
+grep -q '^x_media_pending: true' "$VQ/Clippings/clip.md" && a=no || a=ok
+assert "the note does not wait for another try" ok "$a"
 
 echo "Test 6b: sound hold - one video with sound is written, the next waits"
 emit_gallery_dl video.mp4

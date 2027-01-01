@@ -208,7 +208,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:failure-review` | monitor | `scripts/eval/worker-digest/failure-review-cadence.sh` | The failure-review scheduled worker reported a failure. |
 | `cadence:failure-review-digest` | monitor | `scripts/eval/worker-digest/failure-review-cadence.sh` | The failure-review-digest scheduled worker reported a failure. |
 | `cadence:failure-review-route` | monitor | `scripts/eval/worker-digest/failure-route-notify.sh` | The failure-review-route scheduled worker reported a failure. |
-| `cadence:claudex-inbox` | monitor | `scripts/lib/claudex-inbox.sh` | The claudex-inbox scheduled worker reported a failure. |
 | `cadence:steering-cull` | monitor | `scripts/cleanup/steering-cull-cadence.sh` | The steering-cull scheduled worker reported a failure. |
 | `cadence:clip-relevance` | monitor | `scripts/luna/clip-relevance-cadence.sh` | The weekly clip-relevance pass proposed himmel changes (up to five, one message), or its scheduled worker reported a failure. |
 | `cadence:cache-health` | monitor | `scripts/eval/cache-health-cadence.sh` | The cache-health scheduled worker reported a failure. |
@@ -240,7 +239,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:security-audit` | escalate | `scripts/security/security-audit-cadence.sh` | security-audit: 2 new high or critical findings. Cause: new-high-critical findings in the dependency audit. Blocks: nothing yet. Do: read the audit log and decide which finding to fix |
 | `cadence:snyk-scan` | escalate | `scripts/security/snyk-scan-cadence.sh` | snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix |
 | `cadence:api-credit` | escalate | `scripts/doctor-cadence.sh` | api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page |
-| `cadence:graph-key-*` | escalate | `scripts/api-lane/claude-api.sh` | graph-key-A: account A API key rejected. Cause: the provider answered invalid api key. Blocks: API calls of the graphify role for that account. Do: rotate that account's key file, or remove the account from the route |
 | `cadence:vm-maintain-login-*` | escalate | `scripts/vm/vm-maintain.sh` | Any `cadence:vm-maintain-login-*` kind: a test VM is signed out of an account, which only the operator can sign back in. |
 | `cadence:grafana-Flow_run_truncated` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run truncated. |
 | `cadence:grafana-Flow_run_error` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run error. |
@@ -287,7 +285,7 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 |---|---|---|
 | `dm` | the chat the line was addressed to | `chief-reply`, `config-audit` (the group ids live in files the settings watcher watches) |
 | `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired`, `cadence:api-credit` |
-| `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `cadence:for-you`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
+| `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `cadence:for-you`, `cadence:security-audit`, `cadence:snyk-scan`, `critic-no-review`, `doctor-fail` |
 | `go-grants` | the `go-grants` chat, else the DM | none today |
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |
 | `spec-copy` | the `spec-copy` chat, else the DM | `spec-cc` |

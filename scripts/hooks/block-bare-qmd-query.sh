@@ -337,7 +337,7 @@ SEP='([[:space:]]|\\[[:space:]]*;+)+[[:space:]]*'
 OPTV='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
 TMUXSUB='(new(-session|-window)?|neww|split(-window|w)|respawn(-pane|-window|p|w)|run(-shell)?)'
 TMUXREST="[[:space:]]${TMUXSUB}([[:space:]].*)?\$"
-WRAP='(sudo|doas|nice|ionice|chrt|taskset|stdbuf|setsid|nohup|command|builtin|busybox|exec|eval|coproc|time|xargs|watch|unbuffer|parallel|systemd-run|systemd-inhibit|su|runuser|script|setpriv|unshare|nsenter|firejail|xvfb-run|strace|ltrace|chpst|cgexec|pkexec|screen|elvish|nu|xonsh|pwsh(\.exe)?|powershell(\.exe)?|fish|(r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh(\.exe)?)'"$OPTV"
+WRAP='(sudo|doas|nice|ionice|chrt|taskset|stdbuf|setsid|nohup|command|builtin|busybox|exec|eval|coproc|time|xargs|watch|unbuffer|parallel|systemd-run|systemd-inhibit|su|runuser|script|setpriv|unshare|nsenter|firejail|xvfb-run|strace|ltrace|chpst|cgexec|pkexec|screen|elvish|nu|xonsh|fish|(r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh)'"$OPTV"
 WRAP="($WRAP|timeout${OPTV}[[:space:]]+[0-9.]+[smhd]?|(flock|chroot|sg)${OPTV}[[:space:]]+[^-[:space:]][^[:space:]]*|bwrap([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?)?)*|tmux${OPTV}[[:space:]]+${TMUXSUB}${OPTV}|env([[:space:]]+(-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?|$ASSIGN))*|if|then|else|elif|do|while|until|!)"
 CMDREST='[[:space:]]*(('"$ASSIGN"'|=?'"$EXEPFX$WRAP"')[[:space:]]+)*=?'"$EXEPFX"
 CMDPOS='(^|[|;&()`{])'"$CMDREST"
@@ -375,7 +375,7 @@ CASEWORD='(^|[^[:alnum:]_])case[[:space:]]'
 POSPROG='(^|[|;&()`{])'"$CMDREST"'\$\{?[@*0-9]'
 POSVERB="${CMDPOS}${QMDPROG}${QMDOPTS}${SEP}"'\$\{?[@*0-9]'
 NESTSEP=' '$'\t'';&|()`<>'
-NESTWORD='(^|[^[:alnum:]_.-])((r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh|fish|elvish|nu|xonsh|pwsh|powershell|sg|su|runuser|script|flock|source|at|batch|eval|watch|parallel|tmux|screen|env|alias|xargs|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby|irb|node|nodejs|bun|deno|php|lua|luajit|tclsh|expect|rscript|osascript|ssh|docker|podman|nerdctl|kubectl|oc|lxc|incus|distrobox|toolbox)(\.exe)?([^[:alnum:]_.-]|$)|<<<|<\('
+NESTWORD='(^|[^[:alnum:]_.-])((r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh|fish|elvish|nu|xonsh|sg|su|runuser|script|flock|source|at|batch|eval|watch|parallel|tmux|screen|env|alias|xargs|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby|irb|node|nodejs|bun|deno|php|lua|luajit|tclsh|expect|rscript|osascript|ssh|docker|podman|nerdctl|kubectl|oc|lxc|incus|distrobox|toolbox)([^[:alnum:]_.-]|$)|<<<|<\('
 FILTPROG='^&?[[:space:]]*(xargs([[:space:]]+-([0rtx]+|[nlps][[:space:]]*[0-9]+))*[[:space:]]+)?(/usr/bin/|/bin/)?(grep|egrep|fgrep|rg|sed|awk|gawk|mawk|nawk|head|tail|wc|sort|uniq|cut|tr|cat|column|jq)([[:space:]]|$)'
 FILTDECO='\|&?[[:space:]]*[^[:space:]|;&()<>]*["'\''\\]'
 FILTREDEF='(^|[^[:alnum:]_])(alias|function|hash|enable|path=)|(^|[;&|({][[:space:]]*|(builtin|command|eval|exec)[[:space:]]+)(source|\.)([[:space:]]|$)|\([[:space:]]*\)'
@@ -422,7 +422,7 @@ pipe_filter() {
 ENVSPLIT='^(-[[:alpha:]]*S|--split-string(=|$))'
 nest_mode() {
     case "${1%.exe}" in
-        sh|bash|rbash|zsh|dash|ksh|mksh|lksh|oksh|pdksh|ash|yash|posh|csh|tcsh|fish|elvish|nu|xonsh|pwsh|powershell|sg|su|runuser|script|flock) mode='sh' ;;
+        sh|bash|rbash|zsh|dash|ksh|mksh|lksh|oksh|pdksh|ash|yash|posh|csh|tcsh|fish|elvish|nu|xonsh|sg|su|runuser|script|flock) mode='sh' ;;
         source|.|at|batch) mode='src' ;;
         eval) mode='eval' ;;
         watch|parallel) mode='run' ;;
@@ -659,7 +659,7 @@ qmd_nested() {
         return 0
     fi
     local lb=-1 pipe='' pfrom=-1 fs='' fb='' fr pc=0 pp=1 ro=0 te=0 tw ws ri=0 sw='' so sr
-    local sk='' se=0 sf=0 nk='' nr=0 pk=-1 e0 nw enc fo ia ct sj tk hx hs tx sd x oa sx atw xk nbw
+    local sk='' se=0 sf=0 nk='' nr=0 pk=-1 e0 nw fo ia ct sj tk hx hs tx sd x oa sx atw xk nbw
     while [ "$i" -lt "$n" ]; do
         c=${w:i:1}
         case "$NESTSEP" in
@@ -778,7 +778,7 @@ qmd_nested() {
         esac
         nest_mode "$t" || continue
         pp=0
-        piped=$pipe nw=${t%.exe} e0=$i enc=0 fo=0 ia=0 ct='' sj='' tk=0 hx=0 hs=0 tx=0
+        piped=$pipe nw=$t e0=$i fo=0 ia=0 ct='' sj='' tk=0 hx=0 hs=0 tx=0
         so=0 sr=0 ss=0
         oa=0 sx=0 atw=0
         case "$nw" in at|batch) atw=1 ;; esac
@@ -890,16 +890,6 @@ qmd_nested() {
             elif [ "$mode" = env ] && [[ $v =~ $ENVSPLIT ]]; then
                 mode=run
                 scr=" ${v#"${BASH_REMATCH[0]}"}"
-            elif [ "$enc" = 1 ]; then
-                enc=2 so=1
-                if ! command -v base64 >/dev/null 2>&1 ||
-                    ! x=$(printf '%s' "$v" | base64 -d 2>/dev/null | LC_ALL=C tr -d '\000') ||
-                    [ -z "$x" ] || names_verb "$x"; then
-                    deny=1
-                    return 0
-                fi
-                qmd_check "$x" $((depth + 1))
-                if [ "$deny" = 1 ]; then return 0; fi
             elif [ "$mode" = int ]; then
                 if [ "$ia" = 1 ]; then
                     ia=0 so=1
@@ -931,12 +921,7 @@ qmd_nested() {
                     if _ran_written "$t" "$nbw"; then deny=1; return 0; fi
                 fi
             elif [ "$hasc" = 0 ]; then
-                x=${t#-} x=${x#-}
-                [ "$x" != "$t" ] || x=${t#/}
-                if [ "$mode" = sh ] && { [ "$nw" = pwsh ] || [ "$nw" = powershell ]; } && [ "$x" != "$t" ] &&
-                    [[ $x =~ ^[a-z]+$ ]] && { [ "$x" = ec ] || [[ encodedcommand == "$x"* ]]; }; then
-                    enc=1
-                elif [ "$mode" = sh ] && [[ $t =~ ^-[[:alpha:]]*[cC][[:alpha:]]*$ || $t =~ ^--(session-)?command$ ]]; then
+                if [ "$mode" = sh ] && [[ $t =~ ^-[[:alpha:]]*[cC][[:alpha:]]*$ || $t =~ ^--(session-)?command$ ]]; then
                     hasc=1
                 elif [ "$mode" = sh ] && [[ $t =~ ^--(session-)?command= ]]; then
                     hasc=1 so=1
@@ -1055,8 +1040,8 @@ readers_only() {
     return 0
 }
 
-DYNCAND=' tmux screen pwsh powershell '
-DYNBODY='(^|[^[:alnum:]_.-])(tmux|screen|pwsh|powershell)(\.exe)?([^[:alnum:]_.-]|$)'
+DYNCAND=' tmux screen '
+DYNBODY='(^|[^[:alnum:]_.-])(tmux|screen)([^[:alnum:]_.-]|$)'
 DYNRUN='^[^;|&(){}<>$`]+'
 VARASSIGN='(^|[;&|[:space:](){])([A-Za-z_][A-Za-z0-9_]*)=("[^"$`\\]*"|'\''[^'\'']*'\''|[^[:space:];&|$`()"'\''\\<>]*)'
 DYNWRAP=' sudo doas nice ionice chrt taskset stdbuf setsid nohup command builtin exec time timeout env xargs if then else elif do while until ! eval watch unbuffer '
@@ -1069,7 +1054,7 @@ _dyn_cand() {
 _dyn_glob() {
     local b=${1##*/} p
     case "$b" in *[\*\?\[]*) ;; *) return 1 ;; esac
-    for p in tmux screen pwsh powershell tmux.exe screen.exe pwsh.exe powershell.exe; do
+    for p in tmux screen; do
         # shellcheck disable=SC2053 # $b is the glob under test
         [[ $p == $b ]] && return 0
     done
@@ -1323,7 +1308,7 @@ qmd_check() {
     crude=$(printf '%s' "$crude" | LC_ALL=C tr -d '"'\''\\')
 
     case "$cmd_lc$crude" in
-        *qmd*|*\$\'*|*\$\"*|*tmux*|*screen*|*pwsh*|*powershell*) ;;
+        *qmd*|*\$\'*|*\$\"*|*tmux*|*screen*) ;;
         *) [ -n "$wr" ] || { dyn_early "$cmd"; return 0; } ;;
     esac
     if [[ $cmd =~ $FILTDECO ]] || [[ $cmd_lc =~ $FILTREDEF ]] ||
@@ -1370,8 +1355,7 @@ qmd_check() {
     elif [ "$(printf '%s' "$cmd" | LC_ALL=C wc -c)" -gt 16384 ] &&
         { { [[ $crude == *qmd* ]] &&
             { [[ $crude == *query* || $crude == *search* ]] || [[ $cmd == *"\$'"* || $cmd == *'$"'* ]]; }; } ||
-            [[ $cmd_lc$crude == *tmux* || $cmd_lc$crude == *screen* ||
-                $cmd_lc$crude == *pwsh* || $cmd_lc$crude == *powershell* ]] ||
+            [[ $cmd_lc$crude == *tmux* || $cmd_lc$crude == *screen* ]] ||
             [[ $cmd == *"\$'"* ]]; }; then
         deny=1
     elif [[ $cmd_lc =~ $BARE$BOUND ]] || [[ $crude =~ $BARE$BOUND ]]; then
@@ -1504,7 +1488,7 @@ case "$cmd_nq" in
             2)
                 case "$cmd_nq" in
                     *query* | *search*)
-                        echo "block-bare-qmd-query: shfmt not on PATH, so this command that names qmd and a search verb cannot be read; refusing. Install shfmt (a station install goes to a test VM first) or bypass with QMD_UNBOUNDED_OK=1." >&2
+                        echo "block-bare-qmd-query: shfmt not on PATH, so this command that names qmd and a search verb cannot be read; refusing. $BASH_AST_SHFMT_INSTALL Or bypass with QMD_UNBOUNDED_OK=1." >&2
                         exit 2
                         ;;
                 esac

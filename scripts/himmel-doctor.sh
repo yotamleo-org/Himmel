@@ -47,6 +47,7 @@ check_c144_cgroup_thrash_and_semaphore() { cgroup_check_thrash_and_semaphore; }
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/doctor-history-checks.sh"
 check_c149_history_copy_schedule() { history_check_copy_schedule; }
+check_c156_history_retention() { history_check_retention; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -145,7 +146,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 C156 "
 
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
@@ -489,7 +490,7 @@ check_c8() {
         fi
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|bash scripts/luna/pipeline-cadence.sh arm --force
-qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qmd-cadence.sh arm --force
+qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qmd-cadence.sh arm --force [--time <HH:MM>] [--hourly or --every-hours <N>]
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|bash scripts/upstreams/upstream-watch-cadence.sh arm --force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir <dir>
 drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|bash scripts/upstreams/drift-fix-cadence.sh arm --force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
@@ -1512,7 +1513,7 @@ check_c25() {
         emit OK C25-orphans "orphaned scratchpad watcher scan skipped by test seam"
         return
     fi
-    local c25_pattern='\.claude([A-Za-z0-9_-]*)[/\\](projects[/\\]|handover[/\\]bridge[/\\])'
+    local c25_pattern='\.claude([A-Za-z0-9_-]*)/(projects/|handover/bridge/)'
     local scan="" rc=0
     if [ -n "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ]; then
         scan="$("$DOCTOR_ORPHAN_SCAN_SHIM" 2>/dev/null)" || rc=$?
@@ -2420,7 +2421,7 @@ check_c32() {
         local hooks_dir_raw
         hooks_dir_raw=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null) || hooks_dir_raw=""
         case "$hooks_dir_raw" in
-            /*|[A-Za-z]:[/\\]*) hooks_dir="$hooks_dir_raw" ;;
+            /*) hooks_dir="$hooks_dir_raw" ;;
             *) hooks_dir="" ;;
         esac
     fi
@@ -2501,21 +2502,7 @@ check_c33_alert_delivery() {
     _c33_station_delivery
 }
 
-_c34_subagent_guard_registered() {
-    command -v jq >/dev/null 2>&1 || return 1
-    jq -e --arg pat 'guard-subagent-model\.sh' '
-        (.hooks.PreToolUse // [])
-        | any(
-            (.matcher // "") as $m
-            | ($m | split("|") | any(. == "Agent"))
-            and ((.hooks // []) | any(.command // "" | test($pat)))
-          )
-    ' "$1" >/dev/null 2>&1
-}
-
 check_c34() {
-    local hooks_json="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
-    local subagent_guard="$REPO_ROOT/scripts/hooks/guard-subagent-model.sh"
     local impl_guard="$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
     local ctx_fill="$REPO_ROOT/scripts/context-fill.sh"
     local lift_lib="$REPO_ROOT/scripts/lib/usage-lift.sh"
@@ -2534,24 +2521,6 @@ check_c34() {
             esac
             emit WARN C34-cost-guards "lift set but INVALID: ${USAGE_LIFT_REASON:-unknown}" "$remedy"
         fi
-    fi
-
-    if [ -r "$subagent_guard" ] && [ -f "$hooks_json" ] && _c34_subagent_guard_registered "$hooks_json"; then
-        emit OK C34-cost-guards "guard-subagent-model.sh exists and is registered under PreToolUse/Agent in hooks.json"
-    else
-        local missing=""
-        [ -r "$subagent_guard" ] || missing="${missing}scripts/hooks/guard-subagent-model.sh missing or unreadable; "
-        if [ ! -f "$hooks_json" ]; then
-            missing="${missing}hooks.json not found at $hooks_json; "
-        elif ! command -v jq >/dev/null 2>&1; then
-            missing="${missing}jq not on PATH — cannot verify its PreToolUse/Agent registration in hooks.json; "
-        elif ! jq -e . "$hooks_json" >/dev/null 2>&1; then
-            missing="${missing}hooks.json does not parse as JSON; "
-        elif ! _c34_subagent_guard_registered "$hooks_json"; then
-            missing="${missing}not registered under a PreToolUse entry whose matcher includes Agent in marketplace/plugins/himmel-ops/hooks/hooks.json; "
-        fi
-        emit WARN C34-cost-guards "guard-subagent-model.sh is not fully wired (${missing%; })" \
-            "see scripts/hooks/guard-subagent-model.sh and its Agent-matcher entry in marketplace/plugins/himmel-ops/hooks/hooks.json"
     fi
 
     if [ -r "$impl_guard" ] && grep -q 'seven_day' "$impl_guard" 2>/dev/null; then
@@ -2648,11 +2617,11 @@ check_c39_gtimeout_darwin() {
         fi
     done
     if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
-        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — commands are read without a time limit" \
+        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — Himmel's own stand-in takes over where it can, other checks and jobs run without a time limit or are skipped" \
             "sudo apt-get install -y coreutils (Arch: sudo pacman -S coreutils; see docs/setup/new-machine.md)"
         return
     fi
-    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — checks and jobs that need a time limit run unbounded or are skipped" \
+    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — Himmel's own stand-in takes over where it can, other checks and jobs run unbounded or are skipped" \
         "brew install coreutils (installs gtimeout; no PATH change needed — see docs/setup/new-machine.md)"
 }
 
@@ -3023,14 +2992,24 @@ check_c83_qmd_embed_backlog() {
     _qmd_switched_off C83-qmd-embed-backlog "backlog" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     local f="${HIMMEL_DOCTOR_QMD_REINDEX_STATE:-$(dirname "$idx")/reindex-state}"
-    local rc remaining err ts
+    local rc remaining err ts sizes name was now accept shrunk=0
+    for sizes in "$(dirname "$idx")"/*.shrunk; do
+        [ -s "$sizes" ] || continue
+        accept="bash scripts/luna/qmd-reindex.sh --accept-sizes"
+        if [ "$sizes" != "${idx%.sqlite}.shrunk" ]; then name="${sizes##*/}"; accept="$accept --index ${name%.shrunk}"; fi
+        while IFS=$'\t' read -r name was now; do
+            shrunk=1
+            emit WARN C83-qmd-embed-backlog "the search collection \"$name\" had $was documents and $now at the last count, so a search there can miss what was written" \
+                "$accept   # only if the drop is intended; otherwise bring the files back and run bash scripts/luna/qmd-reindex.sh"
+        done < "$sizes"
+    done
     [ -f "$f" ] || return 0
     rc="$(sed -n 's/^rc=//p' "$f" | head -1)"
     remaining="$(sed -n 's/^remaining=//p' "$f" | head -1)"
     err="$(sed -n 's/^last_error=//p' "$f" | head -1)"
     ts="$(sed -n 's/^ts=//p' "$f" | head -1)"
     if [ "$rc" = 0 ]; then
-        emit OK C83-qmd-embed-backlog "the last qmd reindex${ts:+ ($ts)} embedded every content hash"
+        [ "$shrunk" -eq 1 ] || emit OK C83-qmd-embed-backlog "the last qmd reindex${ts:+ ($ts)} embedded every content hash"
         return 0
     fi
     case "$remaining" in
@@ -5067,7 +5046,7 @@ check_c80_status_drift() {
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
-        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; for a new one use the check button on the Board page"
+        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; to get a new one, $refresh"
         return 0
     fi
     parts=""
@@ -5075,9 +5054,9 @@ check_c80_status_drift() {
     [ "$trans" -eq 0 ] || parts="$parts${parts:+, }$trans transient"
     rows_word=rows; [ "$real" -ne 1 ] || rows_word=row
     if [ "$real" -gt 0 ] && [ "$(jq -r '.mode' <<< "$s")" = team ]; then
-        emit INFO C80-status-drift "team mode: $real real $rows_word → Tidy up"
+        emit INFO C80-status-drift "team mode: $real real $rows_word"
     elif [ "$real" -gt 0 ]; then
-        emit WARN C80-status-drift "$real real $rows_word, single-user, file $hm (sdrift=$sd${parts:+; }$parts) → #/board?tab=tidy"
+        emit WARN C80-status-drift "$real real $rows_word, single-user, file $hm (sdrift=$sd${parts:+; }$parts)" "$refresh"
     elif [ -n "$parts" ]; then
         emit INFO C80-status-drift "0 real rows, file $hm ($parts)"
     else
@@ -6045,7 +6024,7 @@ check_c121_reviewer_effort() {
         reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # read-sink-ok: operator-set override of the registry path; the file is only parsed by jq and never executed
     else
         reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""
-        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""
+        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/handover/critics.json" 2>/dev/null)" || reg=""  # swallow-ok: an empty list is reported as "not checked" below
     fi
     rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (if has("effort") then (.effort | if type == "string" then . else "?" end) else "-" end)] | @tsv' 2>/dev/null)" || rows=""
     if [ -z "$rows" ]; then
@@ -6091,7 +6070,7 @@ $rows
 EOF
     if [ -n "$bad" ]; then
         emit WARN C121-reviewer-effort "$bad" \
-            "name the model and the effort in the row (scripts/cr/critics.json or the critics.local.json overlay); where the last run differs from the row, re-run the panel and read the new score row, and if it still differs a launch path is not passing the row's effort"
+            "name the model and the effort in the row (scripts/handover/critics.json or the critics.local.json overlay); where the last run differs from the row, re-run the panel and read the new score row, and if it still differs a launch path is not passing the row's effort"
         return 0
     fi
     emit OK C121-reviewer-effort "every dispatched reviewer row names an effort: $good"
@@ -6563,6 +6542,7 @@ run_check C152 check_c152_tmp_reap_cadence
 run_check C153 statechart_check_models
 run_check C154 check_c154_t3_entries
 run_check C155 check_c155_programs
+run_check C156 check_c156_history_retention
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

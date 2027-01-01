@@ -22,7 +22,7 @@ WIRE_HOOK_CMD_JQ='
 WIRE_HOOK_SET_JSON='[
   {"name":"auto-approve-safe-bash","matcher":"Bash","script":"scripts/hooks/auto-approve-safe-bash.sh","aliases":[]},
   {"name":"block-edit-on-main","matcher":"Edit|Write|MultiEdit|NotebookEdit","script":"scripts/hooks/block-edit-on-main.sh","aliases":[]},
-  {"name":"block-read-secrets","matcher":"Bash|PowerShell|Read|Grep","script":"scripts/hooks/block-read-secrets.sh","aliases":[]},
+  {"name":"block-read-secrets","matcher":"Bash|Read|Grep","script":"scripts/hooks/block-read-secrets.sh","aliases":[]},
   {"name":"block-unresolved-cr-merge","matcher":"Bash","script":"scripts/hooks/block-unresolved-cr-merge.sh","aliases":[]}
 ]'
 WIRE_MERGE_GATE_NAME=block-unresolved-cr-merge
@@ -52,6 +52,26 @@ WIRE_TRIO_SPECS_JQ='
         stanza: { matcher: $e.matcher, hooks: [ { type: "command", command: $cmd } ] } } ]
 '
 
+# shellcheck disable=SC2016  # a jq program: $set/$gate/$codex/$m/$t/$e/$cmd are jq bindings, the rest is text for sh
+WIRE_CODEX_SPECS_JQ='
+  def codexmatcher($m):
+    ($m | split("|")) as $t
+    | $t + [ $codex[0].tool_map.tools | to_entries[]
+             | select((.value.claude | IN($t[])) and (.key | IN($t[]) | not)) | .key ]
+    | join("|");
+  def codexcmd($script):
+    "sh -c \u0027for r in \"$(git rev-parse --show-toplevel)\" \"$(git rev-parse --git-common-dir)/..\" \"$PWD\"; do [ -f \"$r/.codex/run-hook.sh\" ] && break; done 2>/dev/null; "
+    + "bash \"$r/.codex/run-hook.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
+    + " run-hook.sh --sandbox " + $script;
+  def literal: gsub("(?<c>[^A-Za-z0-9 ])"; "\\" + .c);
+  [ $set[] | select(.name != $gate) as $e
+    | codexcmd($e.script | sub("^.*/"; "")) as $cmd
+    | { name: $e.name,
+        pat: ("\\A" + (codexcmd("") | literal) + "(" + ([$e.name, $e.aliases[]] | join("|")) + ")[.]sh\\z"),
+        cmd: $cmd,
+        stanza: { matcher: codexmatcher($e.matcher), hooks: [ { type: "command", command: $cmd, timeout: 60 } ] } } ]
+'
+
 wire_chain_specs() {
   # shellcheck disable=SC1003
   local pfx="${1//'\'//}"
@@ -63,6 +83,11 @@ wire_trio_specs() {
   local anchor="${1%/}"
   jq -n --arg anchor "$anchor" --arg node "$2" --arg bash "$3" \
     --argjson set "$WIRE_HOOK_SET_JSON" --arg gate "$WIRE_MERGE_GATE_NAME" "$WIRE_TRIO_SPECS_JQ"
+}
+
+wire_codex_specs() {
+  jq -n --argjson set "$WIRE_HOOK_SET_JSON" --arg gate "$WIRE_MERGE_GATE_NAME" \
+    --slurpfile codex "$(dirname "${BASH_SOURCE[0]}")/../harnesses/codex.json" "$WIRE_CODEX_SPECS_JQ"
 }
 
 # shellcheck disable=SC2016  # a jq program: $spec/$st/$h/$r/$acc/$m/$specs are jq bindings, not shell expansions
@@ -199,6 +224,13 @@ wire_anchor_trio() {
   specs=$(wire_trio_specs "$anchor" "$node" "$bashp") || return 1
   _wire_pretooluse_specs "$settings" "$specs" "$dry_run" \
     "DRY: merge the anchor guard trio into $settings (anchor: $anchor)"
+}
+
+wire_codex_hooks() {
+  local settings="$1" dry_run="${2:-0}" specs
+  specs=$(wire_codex_specs) || return 1
+  repair_pretooluse_matchers "$settings" "$specs" "$dry_run" >/dev/null || return 1
+  _wire_pretooluse_specs "$settings" "$specs" "$dry_run" "DRY: merge the Codex checks into $settings"
 }
 
 _wire_pretooluse_specs() {

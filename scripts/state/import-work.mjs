@@ -146,6 +146,7 @@ export function auditRows(text, audit) {
 }
 
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
+const COUNTED = { 'list:ledger': 'ledger:', 'list:needs': 'need:' };
 
 export function wanted(dir, orderSource) {
   const rows = [], read = [], failed = [], partial = [], skipped = [];
@@ -167,7 +168,7 @@ export function wanted(dir, orderSource) {
         while (seen.has(r.src)) r.src += '+';
         seen.add(r.src);
       }
-      rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at, ...(name === 'ledger' ? { lost: String(got.lost) } : {}) } });
+      rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at, ...(COUNTED[`list:${name}`] ? { lost: String(got.lost ?? 0) } : {}) } });
       if (got.bad) partial.push(`${name}: ${got.bad} lines cannot be read`);
       else read.push(prefix);
     } catch (e) { failed.push(`${name}: ${e.message}`); }
@@ -275,13 +276,13 @@ export function main(dir, repo, cache) {
         return 1;
       }
     } else want = wanted(dir, order?.state ?? (fs.existsSync(path.join(R.root, 'chief-order.json')) ? 'pending' : null));
-    const isCount = (r) => r.src === 'list:ledger';
+    const isCount = (r) => Object.hasOwn(COUNTED, r.src);
     const unread = want.failed.map((f) => `list:${f.split(': ')[0]}`), since = new Date().toISOString();
     const stale = have.filter((r) => r.actor === ACTOR && (unread.includes(r.body.src) || (want.damaged && r.body.src?.startsWith('list:audit:'))) && !r.body.failed)
       .map((cur) => ({ cur, kind: 'row.set', state: cur.state, data: { ...cur.body, failed: since } }));
     const list = [...changes(have, want).filter((c) => !isCount(c.data)), ...stale], refused = apply(R, db, list, L.leakCheck, order?.event_id);
-    const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
-    const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held) } })), read: [] });
+    const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state)).map((c) => c.data.src)), held = (prefix) => refused.filter((s) => s.startsWith(prefix) && (prefix === 'need:' || absent.has(s))).length;
+    const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held(COUNTED[r.src])) } })), read: [] });
     refused.push(...apply(R, db, counts));
     list.push(...counts);
     console.log(`import-work: ${want.rows.length} read, ${list.length - refused.length} written`);

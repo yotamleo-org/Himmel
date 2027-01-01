@@ -19,7 +19,7 @@ assert() {
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/yt-scrapling.XXXXXX")" || exit 1; [ -n "${KEEP_TMP:-}" ] || trap 'rm -rf "$tmp"' EXIT; echo "tmp=$tmp"
 export LUNA_STATE_DIR="$tmp/luna-state"
-HOME="$tmp/home"; mkdir -p "$HOME"; export HOME USERPROFILE="$HOME"
+HOME="$tmp/home"; mkdir -p "$HOME"; export HOME
 unset YT_SCRAPLING_PYTHON HARVEST_SCRAPE_DENY
 
 jq_py() {
@@ -225,6 +225,32 @@ grep -q 'via scrapling-youtube (metadata) + yt-dlp (transcript) -->' "$C" && a=o
 grep -qF '[0:00] Same model.' "$C" && a=ok || a=no; assert "transcript line written" ok "$a"
 grep -q '^### Description$' "$C" && a=ok || a=no; assert "description section written" ok "$a"
 grep -qF -- '- Duration: 11:45' "$C" && a=ok || a=no; assert "duration written" ok "$a"
+
+echo "Test 5b: an id that begins with - reaches the helper from every caller"
+DASH="-${VID#?}"
+sed "s/$VID/$DASH/g" "$FIX/watch.html" >"$tmp/dash.html"
+cp "$FIX/$VID.en.json3" "$tmp/$DASH.en.json3"
+cat > "$tmp/dash-python" <<STUB
+#!/usr/bin/env bash
+shift
+exec python3 "$HELPER" "\$@" --from-html "$tmp/dash.html" --subs-file "$tmp/$DASH.en.json3"
+STUB
+chmod +x "$tmp/dash-python"
+VID="$DASH" make_vault "$tmp/v5b"
+YT_SCRAPLING_PYTHON="$tmp/dash-python" crawl "$tmp/v5b" >"$tmp/v5b.out" 2>"$tmp/v5b.err"
+grep -q '^crawl_status: ok$' "$tmp/v5b/Clippings/clip.md" && a=ok || a=no; assert "crawler fills in the clip" ok "$a"
+YT_SCRAPLING_PYTHON="$tmp/dash-python" python3 "$TOOLS_DIR/yt-watch.py" --url "https://www.youtube.com/watch?v=$DASH" >"$tmp/dash-watch.json"
+assert "yt-watch gets the video" ok "$(jq_py "$tmp/dash-watch.json" 'd["status"]')"
+cat > "$tmp/dash-harvest.py" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("harvest_batch", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+out, reason = mod.youtube_scrapling(sys.argv[2], None)
+print(out["status"] if out else reason)
+PY
+assert "harvest gets the video" ok \
+  "$(YT_SCRAPLING_PYTHON="$tmp/dash-python" python3 "$tmp/dash-harvest.py" "$TOOLS_DIR/harvest-clip-body-batch.py" "$DASH")"
 
 echo "Test 6: crawler, miss without a fallback"
 echo '{"status": "login_wall", "detail": "LOGIN_REQUIRED"}' >"$tmp/wall.json"
