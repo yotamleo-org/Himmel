@@ -38,7 +38,8 @@ full compat matrix.
   `CLAUDE_PROJECT_DIR` for project hooks (plugin hooks get
   `CLAUDE_PLUGIN_ROOT`), so the wrapper derives the repo root from its **own**
   location (`.codex/..`) and exports `CLAUDE_PROJECT_DIR` for the guardrail
-  scripts. It owns the `--lifecycle` contract and delegates to
+  scripts. It owns the `--lifecycle` contract, takes `--permission-request` from
+  an entry for permission requests (no entry has it today), and delegates to
   `codex-hook-adapter.sh` (below), because Codex blocks a tool call on a JSON
   decision on stdout (`permissionDecision:"deny"`, or the older
   `{"decision":"block"}` the entries' own fallback uses), and codex-cli 0.141.0
@@ -50,8 +51,10 @@ full compat matrix.
   named guardrail with the hook JSON on **stdin** (inherited untouched) and, when
   it exits 2 (block), re-emits the block as Codex's JSON
   `permissionDecision:"deny"` with the guardrail's stderr as the reason, exiting
-  0. Before a tool call or a permission request, any exit code other than 0 and 2
-  is a refusal as well, and its reason names the guardrail;
+  0. A refused permission request gets the form of Codex's own schema for it,
+  `decision: {behavior: "deny", message}`. Before a tool call or a permission
+  request, any exit code other than 0 and 2 is a refusal as well, and its reason
+  names the guardrail;
   `auto-arm-on-cap.sh` and `guard-worker-context-handoff.sh` are excepted. An
   exit 0 lets the call run, unless the output holds a JSON deny or, before a
   tool call or a permission request, `{"decision":"block"}`. A refusal that

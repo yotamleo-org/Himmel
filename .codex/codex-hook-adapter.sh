@@ -3,10 +3,19 @@
 set -u
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 
+started_for=PreToolUse
+[ "${HIMMEL_CODEX_HOOK_EVENT:-}" != PermissionRequest ] || started_for=PermissionRequest
+
 emit_deny() {
-  local r="$1" ev="${2:-PreToolUse}"
+  local r="$1" ev="${2:-$started_for}"
   case "$ev" in PreToolUse|PermissionRequest) ;; *) ev="PreToolUse" ;; esac
   [ "${#r}" -le 8000 ] || r="${r:0:8000} [shortened]"
+  if [ "$ev" = PermissionRequest ]; then
+    printf '%s' "$r" | jq -Rsc \
+      '{hookSpecificOutput:{hookEventName:"PermissionRequest",decision:{behavior:"deny",message:.}}}' 2>/dev/null ||
+      printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"blocked fail-closed (jq could not format the reason)"}}}\n'
+    exit 0
+  fi
   printf '%s' "$r" | jq -Rsc --arg ev "$ev" \
     '{hookSpecificOutput:{hookEventName:$ev,permissionDecision:"deny",permissionDecisionReason:.}}' 2>/dev/null ||
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"blocked fail-closed (jq could not format the reason)"}}\n'
@@ -226,6 +235,8 @@ nl='
 '
 session=""
 read_payload
+[ "$started_for" != PermissionRequest ] || ev=PermissionRequest
+case "$ev" in ''|*"$nl"*) [ "${HIMMEL_CODEX_HOOK_LIFECYCLE:-}" = "1" ] || ev=PreToolUse ;; esac
 check_pins
 if [ "$ev" = SessionStart ] && [ "${scripts[0]:+${scripts[0]##*/}}" = record-hook-integrity.sh ]; then
   [ -z "$pin_refusal" ] || printf '%s\n' "$pin_refusal" >&2
@@ -266,6 +277,7 @@ esac
 advisory=""
 failed=""
 run_members=""
+deny_behavior_pattern='"behavior"[[:space:]]*:[[:space:]]*"deny"'
 deny_pattern='"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'
 restore_nocasematch=0
 shopt -q nocasematch && restore_nocasematch=1
@@ -280,6 +292,9 @@ for script in "${scripts[@]}"; do
   [ "$code" = "2" ] && is_deny=1
   shopt -u nocasematch
   if [[ ${out//$'\n'/X} =~ $deny_pattern ]]; then
+    is_deny=1
+  fi
+  if [ "$ev" = PermissionRequest ] && [[ ${out//$'\n'/X} =~ $deny_behavior_pattern ]]; then
     is_deny=1
   fi
   [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch
@@ -310,7 +325,10 @@ for script in "${scripts[@]}"; do
     member_outcome=deny; member_reason=RULE
   elif [ "$code" != "0" ]; then
     member_outcome=error; member_reason="EXIT=$code"
-    failed="${failed:+$failed, }${script##*/} (exit ${code:-none})"
+    case "${script##*/}" in
+      auto-arm-on-cap.sh|guard-worker-context-handoff.sh) ;;
+      *) failed="${failed:+$failed, }${script##*/} (exit ${code:-none})" ;;
+    esac
   fi
   log_member
 
@@ -330,9 +348,8 @@ for script in "${scripts[@]}"; do
 done
 
 if [ -n "$failed" ]; then
-  case "$ev:$name" in
-    *:auto-arm-on-cap.sh|*:guard-worker-context-handoff.sh) ;;
-    PreToolUse:*|PermissionRequest:*)
+  case "$ev" in
+    PreToolUse|PermissionRequest)
       run_log 2
       emit_deny "no verdict from $failed; the call was not run. Try it once more, then tell the chief${advisory:+$nl$advisory}" "$ev" ;;
   esac

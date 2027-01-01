@@ -245,7 +245,12 @@ or a permission request, any exit code other than 0 and 2 becomes the same deny
 JSON, after the rest of the chain has run. The reason names the guardrail ("no
 verdict from X (exit 1); the call was not run. …"). A guardrail in the chain
 that refuses gives its own reason instead. `auto-arm-on-cap.sh` and
-`guard-worker-context-handoff.sh` only watch or steer and are excepted.
+`guard-worker-context-handoff.sh` only watch or steer and are excepted, alone and
+in a chain.
+**A permission request is refused in a form of its own:** `decision:
+{behavior: "deny", message}` under `hookSpecificOutput`, as Codex's schema has it
+(copies: `scripts/hooks/fixtures/codex-hook-schemas/`). `run-hook.sh` takes
+`--permission-request` for it. No hook list has an entry for permission requests.
 **An exit 0 is swallowed, not passed through:**
 Codex 0.149 rejects a Claude `permissionDecision:"allow"`/`updatedInput`
 envelope ("unsupported permissionDecision:allow"), so the adapter never

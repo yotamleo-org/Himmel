@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Promise: Reject missing or unreadable lists, permission-request events and
-# options, and chains containing a check that must run alone.
+# Promise: Reject missing or unreadable lists, permission-request events and options.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
@@ -28,7 +27,6 @@ except ImportError:
 
 root = Path(sys.argv[1])
 plugin_set = 'scripts/codex/himmel-plugin-set.conf'
-adapter = '.codex/codex-hook-adapter.sh'
 problems = []
 
 def read(rel):
@@ -75,15 +73,6 @@ for rel in ('.codex/config.toml', 'scripts/codex/codex-requirements.toml'):
     except (OSError, ValueError) as error:
         unreadable(rel, error)
 
-alone = set()
-try:
-    arms = re.findall(r'^[ \t]*((?:\*:[\w.-]+\.sh\s*\|\s*)*\*:[\w.-]+\.sh)\s*\)\s*;;', read(adapter), re.M)
-    if not arms:
-        raise ValueError('standalone checks not found')
-    alone = {part.strip()[2:] for arm in arms for part in arm.split('|')}
-except (OSError, ValueError) as error:
-    unreadable(adapter, error)
-
 def inspect(command, rel):
     if not isinstance(command, str) or not command.strip():
         raise ValueError('missing command')
@@ -92,9 +81,6 @@ def inspect(command, rel):
     for word in re.split(r'[\s;&|()<>]+', text):
         if word == '--permission-request':
             problems.append(f'UNKNOWN-OPTION {rel}: --permission-request is not supported')
-        chain = word.split('+')
-        if len(chain) > 1 and alone.intersection(part.split('/')[-1] for part in chain):
-            problems.append(f'NOT-ALONE {rel}: a standalone check is in a chain')
 
 count = 0
 for rel in lists.values():
@@ -138,7 +124,7 @@ const take = (rel) => {
   fs.mkdirSync(path.dirname(path.join(copy, rel)), { recursive: true });
   fs.copyFileSync(path.join(root, rel), path.join(copy, rel));
 };
-['.codex/hooks.json', '.codex/codex-hook-adapter.sh', '.codex/config.toml', 'scripts/codex/himmel-plugin-set.conf', 'scripts/codex/codex-requirements.toml'].forEach(take);
+['.codex/hooks.json', '.codex/config.toml', 'scripts/codex/himmel-plugin-set.conf', 'scripts/codex/codex-requirements.toml'].forEach(take);
 for (const p of fs.readdirSync(path.join(root, 'marketplace/plugins')))
   ['hooks/hooks.json', '.claude-plugin/plugin.json'].forEach((f) => take(`marketplace/plugins/${p}/${f}`));
 const at = (rel) => path.join(copy, rel);
@@ -189,17 +175,6 @@ only_problem_in_copy none "an optional plugin can supply a list" "const f = at(l
 only_problem_in_copy UNREADABLE "a supplied optional list is read" "fs.mkdirSync(at('marketplace/plugins/handover/hooks'), {recursive:true}); fs.writeFileSync(at(list('handover')), '{')"
 only_problem_in_copy UNREADABLE "a broken optional link is unreadable" "const f = at(list('handover')); fs.mkdirSync(at('marketplace/plugins/handover/hooks'), {recursive:true}); fs.rmSync(f, {force:true}); fs.symlinkSync('missing.json', f)"
 only_problem_in_copy none "unselected plugins are ignored" "const f = at('scripts/codex/himmel-plugin-set.conf'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\\blean-skills\\b/g, '')); fs.rmSync(at(list('lean-skills')), {force:true})"
-
-only_problem_in_copy none "spaces between case patterns are accepted" "const f = at('.codex/codex-hook-adapter.sh'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('.sh|*:', '.sh | *:'))"
-only_problem_in_copy NOT-ALONE "a second case arm is read" "const f = at('.codex/codex-hook-adapter.sh'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('.sh|*:', '.sh) ;;\\n    *:')); add('project', 'PreToolUse', 'run-hook.sh guard-worker-context-handoff.sh+other.sh')"
-for name in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
-  only_problem_in_copy NOT-ALONE "$name in a login shell is read" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh $name+block-read-secrets.sh'\")"
-  only_problem_in_copy NOT-ALONE "$name in a shell command is read" "add('project', 'PreToolUse', \"sh -c 'run-hook.sh --sandbox $name+block-read-secrets.sh'\")"
-  only_problem_in_copy NOT-ALONE "$name in a quoted argument is read" "add('project', 'PreToolUse', 'run-hook.sh --sandbox \"$name\"+block-read-secrets.sh')"
-  only_problem_in_copy none "$name alone in an entry passes" "add('project', 'PreToolUse', 'run-hook.sh --sandbox $name')"
-  only_problem_in_copy NOT-ALONE "$name before another check is refused" "add('project', 'PreToolUse', 'run-hook.sh --sandbox $name+block-read-secrets.sh')"
-  only_problem_in_copy NOT-ALONE "$name after another check is refused" "add('himmel-ops', 'PreToolUse', 'run-hook.sh --sandbox block-read-secrets.sh+$name')"
-done
 
 only_problem_in_copy UNKNOWN-OPTION "--permission-request is refused" "add('project', 'PreToolUse', 'run-hook.sh --permission-request a.sh')"
 only_problem_in_copy UNKNOWN-OPTION "a continued command receives the same check" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle ' + String.fromCharCode(92, 10) + ' --permission-request a.sh')"
