@@ -1126,24 +1126,13 @@
       "telegram-notification.sh",
       "telegram-session-end.sh"
     ],
-    "jobs": {
+    "workflows": {
       "why": "These build and test Himmel itself.",
-      "ids": [
-        "config-ui-e2e.yml:e2e",
-        "controlplane.yml:controlplane-test",
-        "core.yml:plan",
-        "core.yml:race",
-        "core.yml:test",
-        "core.yml:build",
-        "core.yml:release",
-        "pr.yml:lint",
-        "pr.yml:pick",
-        "pr.yml:go",
-        "pr.yml:part",
-        "pr.yml:arch-package",
-        "pr.yml:tests",
-        "test-record.yml:record",
-        "test-record.yml:missing"
+      "names": [
+        "config-ui-e2e.yml",
+        "controlplane.yml",
+        "core.yml",
+        "test-record.yml"
       ]
     }
   }
