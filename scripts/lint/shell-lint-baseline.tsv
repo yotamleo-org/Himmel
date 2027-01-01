@@ -862,7 +862,6 @@ scripts/vm/lib/vm-clone.sh	gnu-flag	2	pre-existing GNU-only shell usage baseline
 scripts/vm/microvm/image/guest-agent.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/provenance-roundtrip.sh	gnu-flag	1
 scripts/vm/test-after-report.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/vm/test-lifecycle-update-e2e.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/vm-lease.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/where-are-we/test-statusline-rollup.sh	mktemp	1
 scripts/where-are-we/test-statusline-segment.sh	mktemp	1
