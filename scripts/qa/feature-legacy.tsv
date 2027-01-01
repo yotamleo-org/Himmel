@@ -42,7 +42,6 @@ scripts/evidence/drivers/himmel/12513.sh	guards
 scripts/evidence/drivers/himmel/12519.sh	install
 scripts/evidence/drivers/himmel/12522.sh	install
 scripts/evidence/drivers/himmel/12523.sh	shell-lib
-scripts/evidence/drivers/himmel/12561.sh	guards
 scripts/evidence/drivers/himmel/12565.sh	guards
 scripts/evidence/drivers/himmel/12585.sh	state
 scripts/evidence/drivers/himmel/12593.sh	review
@@ -112,7 +111,6 @@ scripts/evidence/drivers/himmel/12789.sh	review
 scripts/evidence/drivers/himmel/12791.sh	lanes
 scripts/evidence/drivers/himmel/12793.sh	t3
 scripts/evidence/drivers/himmel/12799.sh	ci
-scripts/evidence/drivers/himmel/12800.sh	evals
 scripts/evidence/drivers/himmel/12818.sh	shell-lib
 scripts/evidence/drivers/himmel/12822.sh	docs
 scripts/evidence/drivers/himmel/12823.sh	shell-lib

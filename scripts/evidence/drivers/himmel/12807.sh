@@ -14,6 +14,10 @@ setup_error() { echo 'Judge policy fixture setup failed' >&2; exit 2; }
 account_home="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')" || setup_error
 policy_rel="$(sed -n "s/.*join(station, '\([^']*\)', '\([^']*\)', '\([^']*\)').*/\1\/\2\/\3/p" scripts/lib/judge-calibration.mjs)"
 [ -n "$account_home" ] && [ -n "$policy_rel" ] || setup_error
+if [ -e "$account_home" ]; then
+    if [ -n "${EV_HOME_HIDDEN:-}" ] || ! command -v bwrap >/dev/null; then setup_error; fi
+    EV_HOME_HIDDEN=1 exec bwrap --die-with-parent --dev-bind / / --tmpfs "${account_home%/*}" bash "$0"
+fi
 mkdir -- "$account_home" 2>/dev/null || setup_error
 trap 'rm -rf -- "$account_home"' EXIT
 mkdir -p "$account_home/${policy_rel%/*}" || setup_error
