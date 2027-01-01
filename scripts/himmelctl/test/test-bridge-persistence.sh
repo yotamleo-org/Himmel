@@ -200,17 +200,15 @@ process.env.BRIDGE_PERSISTENCE_STUB_STATE = STUB_STATE;
     fail('install (stub present): unit file written with @HIMMEL_REPO@ substituted for repoRoot', `content=${JSON.stringify(content)}`);
   }
 
-  // the unit inherits a BARE environment when systemd-logind
-  // starts it under linger (PATH=/usr/local/bin:/usr/bin in the poller's
-  // live environment on 2026-09-05), so the poller could not find
-  // `claude` (~/.local/bin) and its bounded run died. The fix puts the tool
+  // When systemd-logind starts the unit under linger, its PATH can omit
+  // ~/.local/bin, so the poller cannot find `claude`. The bridge puts the tool
   // dirs on PATH inside restart-bridge.sh rather than as an Environment=PATH=
   // line here, so that EVERY launcher gets it (the unit, a hand-run
   // `restart-bridge.sh start`, the Windows scheduled-task twin) instead of
   // only this one. That makes the unit's ExecStart routing through
   // restart-bridge.sh load-bearing: if it is ever changed to invoke bun or
-  // supervisor.ts directly, the PATH fix is silently bypassed and the bridge
-  // regresses to the 2026-09-05 failure with the unit still reporting active.
+  // supervisor.ts directly, the poller can fail to find its tools while the
+  // unit still reports active.
   // Pin the coupling here, where the rendered unit is already in hand.
   //
   // Note the sibling assertion below: no unescaped `%h` may survive in a
