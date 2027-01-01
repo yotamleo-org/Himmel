@@ -3552,6 +3552,17 @@ else
       [[ ${_own##*/} =~ ^\.new\.[a-zA-Z0-9]{6}(\.placed|\.live)?$ ]] || continue
       remove_own_file "$_own"
     done
+    for _own in "$_phase"/.call.*; do
+      [[ ${_own##*/} =~ ^\.call\.([0-9]+)\.[0-9]+(\.late)?$ ]] || continue
+      ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || continue
+      if [ -L "$_own" ] || [ ! -d "$_own" ]; then remove_own_file "$_own"; continue; fi
+      ! keep_for_index "$_own" || continue
+      if guarded run rm -rf -- "$_own"; then
+        [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_own"
+      else
+        fail_step "[8/8] leftovers: $_own could not be removed"
+      fi
+    done
     remove_if_empty "$_phase/.lock"
     remove_if_empty "$_phase"
   fi
@@ -3564,7 +3575,7 @@ else
   _phase_log="$(m_path "$_ix_phase_log")"
   _phase_log="${_phase_log%/*}"
   if [ ! -L "$_phase_log" ] && [ -d "$_phase_log" ]; then
-    for _own in answered fallback today; do remove_own_file "$_phase_log/$_own.log"; done
+    for _own in answered.log fallback.log today.log composed-profiles.jsonl; do remove_own_file "$_phase_log/$_own"; done
     remove_if_empty "$_phase_log"
   fi
 
