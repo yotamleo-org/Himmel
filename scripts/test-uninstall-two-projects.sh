@@ -147,27 +147,25 @@ STUB
   echo DONE
 }
 
-files_of() { ( cd "$1" && find . -type f ! -path './.git/objects/*' ! -path './.git/logs/*' ! -path './.git/index' "${@:2}" -exec cksum {} + | sort -k3 ); }
+files_of() { ( cd "$1" && find . -type f ! -path './.git/objects/*' ! -path './.git/logs/*' ! -path './.git/index' "${@:2}" -exec sha256sum {} + | sort -k2 ); }
 
 case_e() {
   new_case
-  files_of "$A" > "$X/a.before"
   if install_into "$A" && install_into "$B"; then
     shared="$A/.claude/settings.local.json"
-    [ -f "$shared" ] || printf '{}\n' > "$shared"
-    jq '.extraKnownMarketplaces = {"himmel-test": {"source": {"source": "directory", "path": "/x"}}, "mine": {"source": {"source": "github", "repo": "me/mine"}}}' "$shared" > "$X/s" && mv "$X/s" "$shared"
-    ( . "$R/scripts/lib/provenance.sh" && prov_begin --writer install-plugins.sh --target "$A" -- && prov_record register marketplace "$shared" --unit himmel-test \
-        --scope project --class code --row marketplaces --writer install-plugins.sh --field 'cli_scope="local"' --field preexisted=false && prov_end ok ) >/dev/null 2>&1 || bad "e: no row for the plugin source"
+    if jq -e '.extraKnownMarketplaces.himmel' "$shared" >/dev/null 2>&1; then ok "e: the install wrote its plugin sources"; else bad "e: no plugin source in $(cat "$shared" 2>&1)"; fi
+    jq '.extraKnownMarketplaces.mine = {"source": {"source": "github", "repo": "me/mine"}}' "$shared" > "$X/s" && mv "$X/s" "$shared"
     files_of "$B" > "$X/b.installed"
     files_of "$X/home" ! -path "./proj/*" ! -path "./proj-b/*" ! -path './.himmel/provenance*' ! -path '*/locks/*' > "$X/home.installed"
     un_rc=0
     ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --dry-run </dev/null ) > "$X/dry.out" 2>&1 || un_rc=$?
+    if [ -s "$X/b.installed" ] && [ -s "$X/home.installed" ]; then ok "e: the file lists are there"; else bad "e: an empty file list compares nothing"; fi
     if [ "$un_rc" -eq 0 ]; then ok "e: the preview completes"; else bad "e: preview rc $un_rc: $(tail -n 5 "$X/dry.out")"; fi
     if [ -f "$A/scripts/check-ci.sh" ]; then ok "e: the preview removes nothing"; else bad "e: the preview removed a file"; fi
     un_rc=0
     ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
     if [ "$un_rc" -eq 0 ] && grep -q '^Done: himmel is out of this project' "$X/un.out"; then ok "e: one project is taken out"
-    else bad "e: rc $un_rc: $(tail -n 8 "$X/un.out")"; fi
+    else bad "e: rc $un_rc: $(grep -E '^  - |NOT touched|ERROR|WARN' "$X/un.out" | head -n 8)"; fi
     gone "e: its copied files are gone" "$A/scripts/check-ci.sh"
     unwired "e: its settings are unwired" "$A/.claude/settings.json"
     if jq -e '.extraKnownMarketplaces == {"mine": {"source": {"source": "github", "repo": "me/mine"}}}' "$shared" >/dev/null 2>&1; then ok "e: only himmel's plugin source left its settings"
