@@ -42,8 +42,8 @@ of its own (`install-begin`, the one artifact row, `install-end ok`).
 | artifact ops | one artifact | `t iid op kind path unit scope class <extra fields> pre post [snap [snap_skip]] writer manifest_row` |
 
 Absent keys are omitted from an artifact row. `path` is absolute, with the
-parent chain resolved (a symlink basename is kept as the link); `-` means
-"no path" (registrations).
+parent chain resolved (a symlink basename is kept as the link) and forward
+slashes on Windows; `-` means "no path" (registrations).
 
 Vocabularies (a value outside them is a usage error):
 
@@ -289,7 +289,11 @@ Exit code is unchanged: 0 when every unit is resolved or kept-and-reported, the
   filesystem; a network one (NFS) does not promise it. Both dialects'
   torn-last-line check can still see a concurrent large append part-written and
   add an empty line after it; a reader skips lines that do not parse.
-- A backslash in a path is a legal filename character and is recorded as given.
+- A backslash in a path is a separator only on Windows; on POSIX it is a legal
+  filename character and is recorded as given.
+- The Windows-specific handling in the bash and node dialects (drive roots `C:/`,
+  backslash separators, CRLF from `jq.exe`) is tested here only through Linux
+  fixtures, not on Windows.
 - In the node dialect only "jq is not installed" (`ENOENT`) selects the fallback
   canonicaliser above. Any other failure to run jq (not executable, killed, output
   past the explicit 256 MiB `maxBuffer`) is `provenance: jq failed to run ...`

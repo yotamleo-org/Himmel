@@ -17,6 +17,7 @@ three places it feeds. The JSON is the source of truth; this page is the map.
 | `rung` | required: the top rung of the correction ladder the class has reached — `design` (structure removes the defect) · `gate` (hook / pre-commit / CI blocks it) · `advisory` (detector or lint reports, nothing blocks) · `prompt` (critic-prompt text only) · `human` (judgment, no automation). A missing or unknown value exits 2 in `--list`, `--ladder` and `--refresh` (`--diff`/`--prompt` stay fail-soft on the critic path) |
 | `globs` | which changed files the class applies to |
 | `match` | optional: case-insensitive JS regex over the ledger finding text; with `globs` it decides which ledger findings the ladder attributes to the class (no `match` = skipped by the ladder proposals) |
+| `platform` | optional: `"windows"` = never proposed for promotion |
 | `detector` | deterministic matcher for `--diff` (added-line ERE, twin-missing, no-test-change, removed-flag-in-docs, md-fence-no-lang, hook-header-no-fail-direction, hook-no-bypass, base-history-gate = the history-comment gate with the base ref's gate and allow list, as CI runs it); `null` = prompt-only class |
 | `canonical` | the fix, or the rebuttal to paste, in one paragraph |
 | `coverage` | what already enforces it structurally (shell-lint rule, `.coderabbit.yaml` instruction, hook) and the gap, with ticket ids |
@@ -80,7 +81,7 @@ Attribution and proposal rules (print-only; no rung is ever changed):
 - A `rebuttal` class is never proposed above `prompt`. At 80 percent or more disproved
   of its adjudicated findings, with none real in the last 30 days, it gets
   `PROPOSE [id] retire`.
-- Tests: `scripts/cr/test-known-findings.sh` (detectors on a
+- A class with `platform: "windows"` is never proposed. Tests: `scripts/cr/test-known-findings.sh` (detectors on a
 fixture repo, prompt/list/json shapes, refresh on a copy, usage contract) and the
 prompt-injection block in `scripts/cr/test-critic-first-pass.sh`.
 
@@ -206,7 +207,7 @@ It is lean-invoke, not a hook, and changes nothing but that file. Tests:
   half of them legitimate). What still re-raises: stale docs prose (21),
   GNU-vs-BSD portability (20), test-coverage gaps (16), fail-open/closed on
   hooks (10), markdownlint MD040/MD051 (~8), bare `mktemp -d` in new tests (6),
-  twin-script drift (5). Those became the `fix` / `checklist` detectors; the
+  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
   high-usage learnings became `rebuttal` prompt classes.
 - Our ledger (12,522 rows, 3,667 unique findings): 62 % agreed / 21 % disproved /
   14 % deferred of the adjudicated; 38 % of unique findings carry no verdict,

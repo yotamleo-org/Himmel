@@ -158,12 +158,12 @@ convention: `scripts/guardrails/lesson-write-fence.sh` denies the loop
 enforcement-path writes on the agent file-tool surface
 (Edit/Write/MultiEdit/NotebookEdit) — that classifier is unchanged and
 exhaustive (it always has the exact `file_path` in hand) — and on the
-Bash `command` surface, which as of **round 4** uses an
+Bash/PowerShell `command` surface, which as of **round 4** uses an
 inverted model instead of enumerating write-shaped verbs.
 
 **Round 4: deny-list → allow-list inversion.** Rounds 1–3b each closed one
 more per-verb write-shape gap on a deny-list of known writers — glued
-redirects, attached `-t` flags — and each
+redirects, attached `-t` flags, PowerShell built-in aliases — and each
 round's adversarial automated review found a *new* gap the same way (`ln -sf`,
 `truncate`, `mkdir`, ...): enumerating "every way to write a file" is an
 open set, so a deny-list on that set converges slowly if at all. Round 4

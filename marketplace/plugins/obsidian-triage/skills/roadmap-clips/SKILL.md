@@ -54,7 +54,8 @@ which repo `code` maps to is the operator's call.
 Dedup against the operator's **tracked** Jira project(s) — never a hardcoded
 project. The tracked keys are the keys of `projects` in the jira metadata
 cache that `/jira-init` writes (not a secret — project keys + issue types):
-`~/.cache/himmel-cli/jira/metadata.json`.
+`~/.cache/himmel-cli/jira/metadata.json` (POSIX) /
+`%LOCALAPPDATA%/himmel-cli/jira/metadata.json` (Windows).
 
 If the cache is missing or has no projects, **skip this step**: emit no Jira
 candidate list and mark every candidate `(new)` — i.e. vault-only proposals

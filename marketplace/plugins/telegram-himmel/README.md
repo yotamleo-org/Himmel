@@ -35,8 +35,9 @@ enabled, or upstream's ungated poller re-introduces the steal.
 
 A second behavioural delta, added at the 0.0.7 re-sync: upstream
 gates the stale-poller `SIGTERM` on `execFileSync('ps', …, '-o', 'args=')` inside
-one broad try/catch. Where `ps` cannot run or does not support `-o args=`, it
-*throws*, the catch swallows it, the kill is skipped — and `bot.pid` is overwritten regardless, leaving two live getUpdates
+one broad try/catch. Git Bash's MSYS `ps` does not support `-o args=` and cannot
+see native PIDs, so on Windows it *throws*, the catch swallows it, the kill is
+skipped — and `bot.pid` is overwritten regardless, leaving two live getUpdates
 consumers. The fork defaults the kill to ON and gives the `ps` probe its own
 try/catch, so only a `ps` that actually ran may suppress it. Where `ps` works,
 upstream's PID-recycling protection is unchanged.
@@ -85,7 +86,7 @@ Pinned to upstream **v0.0.7**. On an upstream bump:
    owner-only stale-kill + `bot.pid` write, the poller IIFE) **and** the
    `looksLikeServer` ps-fallback. Re-check the count against the marker after
    every bump; the fourth was added at 0.0.7 and a re-sync that reapplies only
-   the "three" silently reintroduces the two-poller bug.
+   the "three" silently reintroduces the Windows two-poller bug.
 3. Bump the pinned version here + re-run BOTH `tests/test-telegram-poller-gate.sh`
    (behavioural, includes the live reap case) and `bash scripts/plugin-test.sh
    telegram-himmel` (code-shape guards for all four edits).

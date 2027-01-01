@@ -265,7 +265,7 @@ what `uninstall` does with it.
 
 ### Support matrix
 
-himmel runs on Linux and macOS. Windows is not supported.
+himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 
 | Dimension | Status |
 |---|---|

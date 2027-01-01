@@ -56,7 +56,7 @@ ig-media-enrich: DRY-RUN CONTRACT VIOLATION - write executed during --dry-run; r
 ```
 Exit non-zero.
 
-### Resolve vault path
+### Resolve vault path (cross-platform: Linux / macOS / Windows-Git-Bash)
 
 Same logic as `/harvest-clips`:
 1. If `$1` is a directory, use it.
@@ -103,6 +103,7 @@ so it parks as caption-only evidence instead of stranding in the inbox forever.
 PYTHONUTF8=1 uv run --python 3.12 python <plugin>/tools/ig-media-fetch.py "<vault>" [--limit N] [--budget S] [--include-evidence] [--whisper-model M]
 ```
 
+(`uv run --python 3.12` because Windows bare `python3` is a flaky Store stub.)
 For each clip the tool emits a per-clip outcome line and a final
 `ig-media-fetch: N selected, M enriched` summary. Videos (reels AND
 mixed-carousel video items) go through whisper only and NEVER enter the vault -

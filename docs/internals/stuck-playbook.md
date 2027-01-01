@@ -35,7 +35,7 @@ at rc=0** — the session continues (`subtype:success`, `is_error:false`) with t
 action silently not performed. Live probes denied
 that way, across three shapes: `-p --permission-mode manual`, `-p
 --permission-mode auto`, and a bare `claude "<prompt>"` with no `-p` on a
-never-delivering stdin pipe (the arm-resume shape). The silent no-op —
+never-delivering stdin pipe (the arm-resume/schtasks shape). The silent no-op —
 not a hang — is the failure mode to design for: verify the ARTIFACT, never the
 return code (the artifact-check rule).
 

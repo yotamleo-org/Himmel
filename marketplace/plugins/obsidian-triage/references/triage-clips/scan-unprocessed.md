@@ -13,7 +13,7 @@ read from the leading `---` block. Define it once:
 # frontmatter, only body. `exit` with no value falls through to END.
 #
 # The delimiters are matched as /^---[[:space:]]*$/, NOT the whole-record
-# variable equalling "---". A clip can have CRLF line ends, where
+# variable equalling "---". A vault synced from Windows has CRLF clips, where
 # awk leaves the \r on the line, so an equality test sees "---\r", decides the
 # clip has no frontmatter, and reports every CRLF clip unprocessed on EVERY
 # run — re-triaging it nightly forever. The pattern this replaced was

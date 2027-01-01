@@ -143,10 +143,10 @@ Read `scripts/upstream/upstream-file-ref/step4-build.md` (under the primary chec
 ## 5. Leak gate (mechanical, pre-publish)
 
 Inside the same agent that will push. `grep -E` does not match a literal
-`C:\Users` even when double-escaped (fixture-verified) —
+`C:\Users` even when double-escaped (fixture-verified, MSYS/Windows grep) —
 that check runs as a separate fixed-string (`-F`) pass, case-insensitive and
 covering the backslash, forward-slash, escaped-backslash (`C:\\Users`,
-as it appears inside JSON/source strings), and mount-style (`/c/Users`)
+as it appears inside JSON/source strings), and MSYS/Git-Bash (`/c/Users`)
 spellings.
 
 The banned-token lists are this adopter's — another adopter substitutes their
@@ -207,7 +207,7 @@ throwaway clone), then re-run both leak-gate passes before pushing.
 Canary — run once, before trusting the gate above (a gate whose failure mode
 is silence needs a self-check): confirm it actually flags fixture lines in
 both case, both slash directions, the escaped-backslash form, and the
-mount-style form before relying on it for a real filing — applies to
+MSYS/Git-Bash form before relying on it for a real filing — applies to
 whichever gate shape the item uses (composed-text pass only for
 ISSUE/ADVISORY; both passes for PR).
 

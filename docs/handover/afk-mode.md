@@ -241,7 +241,7 @@ escalate to the operator over a reroute notice.
 **A zero is not evidence without a positive control.** Any
 count feeding a ruling (an unresolved-thread sweep, a grep count, a diff
 stat) first proves its instrument on a known-match pattern; read a tool's
-header contract before invoking it. A wrong repo slug, a mangled
+header contract before invoking it. A wrong repo slug, an MSYS-mangled
 path, or a bare tool run against the wrong input can all render as a clean
 "0" indistinguishable from a genuine pass.
 
