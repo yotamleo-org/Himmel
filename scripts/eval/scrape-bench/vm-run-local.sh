@@ -12,8 +12,11 @@ case "$name" in
   *) echo "unknown provider: $name" >&2; exit 2 ;;
 esac
 mem() { awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo; }
+if ! base=$(mem 2>/dev/null) || [ -z "$base" ]; then
+  echo "scrape-bench: guest memory availability is unreadable" >&2
+  exit 2
+fi
 samples=$(mktemp "${TMPDIR:-/tmp}/scrape-bench-ram.XXXXXX") || exit 1
-base=$(mem)
 ( while :; do mem >> "$samples"; sleep 0.5; done ) &
 sampler=$!
 trap 'kill "$sampler" 2>/dev/null; rm -f "$samples"' EXIT INT TERM

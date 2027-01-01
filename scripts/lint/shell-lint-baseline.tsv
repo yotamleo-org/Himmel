@@ -154,7 +154,7 @@ scripts/cr/test-impacted-suites.sh	mktemp	1
 scripts/cr/test-lane-classify.sh	errexit	1
 scripts/cr/test-ledger-append.sh	gnu-flag	2
 scripts/cr/test-ledger-append.sh	mktemp	1
-scripts/cr/test-pr-check-offbox.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/cr/test-pr-check-offbox.sh	gnu-flag	1	The install-guest assertion requires usable Linux procfs to check that its SSH process exited at scripts/cr/test-pr-check-offbox.sh:2401. The guest-cases dispatcher skips on other hosts at :2629; naming the case directly still requires procfs.
 scripts/cr/test-triviality-gate.sh	errexit	4	the scan stopped at a here-string quoted in a deleted comment; the fourth set -e is an old finding now counted
 scripts/cr/testdata/known-findings/change1.sh	bash32	1
 scripts/cr/testdata/known-findings/change1.sh	mktemp	1
@@ -169,21 +169,21 @@ scripts/eval/lane-quality/tasks/dispatch-chores/reference/lq-work/chores/b.sh	er
 scripts/eval/lane-quality/tasks/dispatch-chores/reference/lq-work/chores/c.sh	errexit	1
 scripts/eval/lane-quality/test-trajectory.sh	gnu-flag	1
 scripts/eval/qmd-quality/backfill-ledger.sh	mktemp	1
-scripts/eval/relay-cost/test-real-bus-delivery.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/eval/relay-cost/test-real-bus-delivery.sh	gnu-flag	1	The test registers peers with real Linux process start ticks. It skips on other platforms at scripts/eval/relay-cost/test-real-bus-delivery.sh:4.
+scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	The fixture reads Linux PID 1 to verify the isolated namespace. The real namespace test requires working bwrap at scripts/eval/retrieval-eval/pilot/test-run-pilot.sh:202.
+scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	The scrape benchmark reads Linux MemAvailable to estimate provider memory. It stops before launching the provider when the initial sample is unavailable at scripts/eval/scrape-bench/vm-run-local.sh:15.
 scripts/eval/test-burst-cost.sh	gnu-flag	1	The live fork-count case requires readable Linux system counters at scripts/eval/test-burst-cost.sh:69. The synthetic-counter cases still run without procfs.
 scripts/eval/test-harness-run.sh	gnu-flag	2	The runner test reads Linux process states to confirm descendant exit. The suite skips Darwin at scripts/eval/test-harness-run.sh:6 because the runner requires Linux.
 scripts/eval/test-worktree-latency-curve.sh	errexit	1
 scripts/eval/worker-digest/test-worker-ledger.sh	gnu-flag	1	The status publication test reads Linux lock data to observe a waiting writer. If the lock table is absent or unreadable, the fixture waits until the deadline at scripts/eval/worker-digest/test-worker-ledger.sh:818.
 scripts/eval/worktree-latency-curve.sh	errexit	1
-scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	The systemd teardown proof supplies Linux uptime to the observer, which stops without kernel uptime at scripts/state/observe.sh:365 and rejects a missing sample at :368. Teardown only signals processes whose readable environment contains its marker at scripts/evidence/drivers/himmel/12684.sh:66.
 scripts/evidence/drivers/himmel/12704.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	The sampler proof supplies synthetic Linux memory pressure when the fixture matches the procfs probe at scripts/evidence/drivers/himmel/12721.sh:94.
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	The bwrap proof compares Linux PID namespaces inside and outside the sandbox. The probe requires readable and distinct namespace IDs at scripts/evidence/drivers/himmel/12829.sh:20 and :21, and the driver rejects a failed probe at :30.
 scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	Linux process ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13325.sh:16.
-scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	The timeout proof uses Linux process stat to clean up its synthetic session. The cleanup skips unreadable entries at scripts/evidence/drivers/himmel/13376.sh:19 and checks the session ID before signaling at :22.
 scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	Linux remote chief ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13479.sh:16.
 scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	Linux hook ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13692.sh:16.
 scripts/evidence/drivers/himmel/13856.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -231,28 +231,25 @@ scripts/handover/auto-commit.sh	mktemp	1
 scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	The worker cleanup enumerates Linux processes only if procfs is available at scripts/handover/chief-kit/stop-worker-processes.sh:87. The alternate branch lists processes with ps at :102.
-scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	The worker round-trip test observes Linux process liveness and exit state. It skips other hosts at scripts/handover/chief-kit/test-chief-kit-e2e.sh:8.
 scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	2	The Linux sweep fixture inspects a child file descriptor and caller arguments through procfs. The suite skips other hosts at scripts/handover/chief-kit/test-chief-wait-duty.sh:8.
-scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	The timeout diagnostic reads Linux signal masks after the waiter survives TERM at scripts/handover/chief-kit/test-chief-wait-pool.sh:138. The ps process table at :142 still runs when the procfs read fails.
+scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	The relay fixture checks standard input and inherited lock descriptors via Linux procfs. The suite skips other hosts at scripts/handover/chief-kit/test-chief-wait-t3-relay.sh:4.
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	1	The fixture takes the boot ID from the Linux kernel's own file, so that it shares no source with the code it checks. The check at scripts/handover/chief-kit/test-close-wrapped-worker.sh:374 reads the file only where it exists; other hosts ask fleet_runtime.boot_id().
-scripts/handover/chief-kit/test-go-gates.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-go.sh	mktemp	1
 scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
-scripts/handover/chief-kit/test-relay-batch.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-size-override.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	1	The caller attribution proof needs Linux process status and skips that check when procfs is unreadable at scripts/handover/chief-kit/test-tick-fields-late-holds.sh:365.
-scripts/handover/chief-kit/test-tick-fields.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-state-db.sh	gnu-flag	11	These fixtures read the Linux boot ID and monotonic uptime to check state observation and drop ordering. The suite skips other platforms at scripts/handover/chief-kit/test-tick-state-db.sh:7.
 scripts/handover/chief-kit/test-wrap-merged.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/tick.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/tick.sh	gnu-flag	2	Linux uptime and boot time support state observation and run freshness. Unavailable uptime is cleared at scripts/handover/chief-kit/tick.sh:26 and rejected for observation at scripts/state/observe.sh:368. The run freshness check uses boot time only when numeric at scripts/handover/chief-kit/tick.sh:3749.
 scripts/handover/chief-kit/tick.sh	mktemp	1
 scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	9	renamed from leg-digest-step.sh with its 10 findings; the old path is a forwarder, so git sees no rename
 scripts/handover/chief/chief-bus-exec.sh	kill-after	1
 scripts/handover/chief/chief.sh	errexit	1
-scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh	gnu-flag	2	The historical red control inspects live suite processes through Linux procfs. The check returns early when procfs is absent at scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh:852.
+scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh	gnu-flag	2	The historical red control inspects live suite processes through Linux procfs. The check returns early when procfs is absent at scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh:861.
 scripts/handover/fleet-slice-exec.sh	gnu-flag	1	The Linux fleet launcher verifies cgroup membership. The probe requires readable cgroup data at scripts/handover/fleet-slice-exec.sh:21.
 scripts/handover/flush.sh	errexit	1
 scripts/handover/generate-morning-briefing.sh	errexit	1
@@ -308,7 +305,7 @@ scripts/himmel-doctor.sh	gnu-flag	1
 scripts/himmel-doctor.sh	mktemp	3
 scripts/himmel-update-cadence.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/himmel-update.sh	errexit	1
-scripts/himmel-update.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/himmel-update.sh	gnu-flag	1	The Linux x64 package uses the baseline Bun build when the AVX2 capability probe fails at scripts/himmel-update.sh:4109.
 scripts/himmelctl/bootstrap.sh	errexit	1
 scripts/himmelctl/test/test-operator-gate.sh	gnu-flag	2	The live process ancestry cases require readable procfs at scripts/himmelctl/test/test-operator-gate.sh:174. The detached ancestry case also requires setsid at :202.
 scripts/himmelctl/test/test-standalone-bundle-closure.sh	errexit	1
@@ -620,7 +617,7 @@ scripts/lint/test-check-history-comments.sh	bash32	1
 scripts/luna-upgrade-all.sh	mktemp	11
 scripts/luna-vitals/connectors/pull-cadence.sh	errexit	1
 scripts/luna/pipeline-cadence.sh	errexit	1
-scripts/luna/pipeline-cadence.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/luna/pipeline-cadence.sh	gnu-flag	2	The cadence prefers the running Bash or Bash on PATH before using the Linux path at scripts/luna/pipeline-cadence.sh:318. The control-character check has a non-PCRE fallback at :456.
 scripts/luna/post-merge-refresh.sh	gnu-flag	3	Linux procfs supplies load and index writer-lock data. Load falls back to sysctl at scripts/luna/post-merge-refresh.sh:157, and the writer probe requires readable lock data at :199.
 scripts/luna/qmd-cadence.sh	errexit	1
 scripts/luna/qmd-cadence.sh	gnu-flag	1
@@ -707,7 +704,7 @@ scripts/t3/prepare-t3-resume.sh	gnu-flag	1	The Antigravity export uses a Linux i
 scripts/t3/relay-bind.sh	gnu-flag	1	The relay closes inherited file descriptors before running the command. It lists them from procfs and falls back to /dev/fd when procfs is absent at scripts/t3/relay-bind.sh:103.
 scripts/t3/test-harness-links.sh	gnu-flag	1	The fixture simulates absent procfs to exercise the Python fallback. The simulation is selected by the fixture check at scripts/t3/test-harness-links.sh:800.
 scripts/t3/test-prepare-t3-resume.sh	gnu-flag	1	The fixture forwards the in-memory file descriptor to a child on Linux. The capability check at scripts/t3/test-prepare-t3-resume.sh:112 selects the Linux cases or checks the unsupported-host refusal.
-scripts/t3/test-relay-bind.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/t3/test-relay-bind.sh	gnu-flag	3	The relay fixture inspects Linux procfs to verify standard input and inherited descriptors. It skips on other platforms at scripts/t3/test-relay-bind.sh:9.
 scripts/telegram/break-glass.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/telegram/dispatch-lane.sh	kill-after	1
 scripts/telegram/restart-bridge.sh	errexit	1
@@ -732,7 +729,7 @@ scripts/test-check-marketplace-source-hermetic.sh	errexit	1
 scripts/test-check-plugin-drift.sh	mktemp	8
 scripts/test-claude-deepseek.sh	errexit	1
 scripts/test-claude-openrouter.sh	mktemp	1
-scripts/test-clean-fresh-lock.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-clean-fresh-lock.sh	gnu-flag	1	The live worktree holder fixture tests Linux process-aware pruning. It skips without procfs at scripts/test-clean-fresh-lock.sh:290.
 scripts/test-clean-only.sh	gnu-flag	3	These cases require Linux procfs to assert that a live process in the checkout prevents pruning. The cases run only with procfs at scripts/test-clean-only.sh:183, :536 and :660.
 scripts/test-clean-prune-strays.sh	errexit	1
 scripts/test-clean-prune-strays.sh	mktemp	1
@@ -758,9 +755,9 @@ scripts/test-himmel-update-versions.sh	errexit	1
 scripts/test-himmel-update.sh	errexit	1
 scripts/test-himmel-update.sh	mktemp	1
 scripts/test-install-symmetry-vm.sh	mktemp	1
-scripts/test-judge-dir.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-judge-dir.sh	gnu-flag	1	The test fixture simulates absent procfs to exercise the judge directory fallback. The mock selects procfs paths at scripts/test-judge-dir.sh:206 and runs in the no-procfs case at :216.
 scripts/test-lane-mirror-seed.sh	errexit	1
-scripts/test-lane-mirror-seed.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-lane-mirror-seed.sh	gnu-flag	1	The fixture records Linux process start ticks when the procfs file exists at scripts/test-lane-mirror-seed.sh:16. Otherwise it queries ps at :17.
 scripts/test-luna-upgrade-all.sh	mktemp	1
 scripts/test-luna-upgrade-vm.sh	mktemp	1
 scripts/test-merge-public-on-green.sh	mktemp	5
@@ -772,12 +769,12 @@ scripts/test-preflight-adopter.sh	mktemp	1
 scripts/test-retitle.sh	mktemp	2
 scripts/test-sessions-reindex.sh	mktemp	1
 scripts/test-template-nostash-hooks.sh	bash32	2
-scripts/test-tmp-reap-budget.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-tmp-reap-budget.sh	gnu-flag	1	The temporary-file reaper suite needs Linux process data to test live holders. It skips if procfs process data is unreadable at scripts/test-tmp-reap-budget.sh:8.
 scripts/test-tmp-reap.sh	gnu-flag	12	These Linux fixture checks use process identity, arguments, environment, working directories and open files. The suite skips those rows without readable procfs at scripts/test-tmp-reap.sh:204.
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-unlanded-work.sh	mktemp	25
 scripts/test-user-slug-resolve.sh	mktemp	1
-scripts/testing/test-claude-mock-turn.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/testing/test-claude-mock-turn.sh	gnu-flag	1	The fixture checks that the loopback allowance is declined when another network interface exists. When the Linux interface probe at scripts/testing/test-claude-mock-turn.sh:85 returns no interfaces, including when procfs is missing, the test skips that case at :89.
 scripts/tmp-reap.sh	gnu-flag	6	These checks use procfs for session and judge-holder identity and liveness. Apply requires readable procfs on Linux at scripts/tmp-reap.sh:61, Darwin checks session liveness with kill -0 at :167, and judge holders are unknown without procfs at :475.
 scripts/uninstall.sh	gnu-flag	2	The supervisor check reads Linux process arguments when readable at scripts/uninstall.sh:1933, otherwise it queries ps at :1936. It verifies the process arguments before signaling the PID.
 scripts/uninstall.sh	mktemp	1
@@ -795,11 +792,11 @@ scripts/usage/usage-compute.sh	errexit	1
 scripts/usage/usage-read.sh	errexit	1
 scripts/usage/usage-read.sh	mktemp	1
 scripts/verify/test-t2.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/vm/boat/boat-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/vm/boat/boat-pool.sh	gnu-flag	1	The cleanup uses Linux directory descriptors when O_PATH is available at scripts/vm/boat/boat-pool.sh:790. Without O_PATH it uses the directory-relative chmod branch at :792.
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1
 scripts/vm/ci-runner/guest-provision.sh	errexit	1
-scripts/vm/lib/lifecycle-guest.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/vm/lib/lifecycle-guest.sh	gnu-flag	1	The lifecycle guest uses Linux uptime for timeout attribution. It stops with a clear error if the uptime read fails at scripts/vm/lib/lifecycle-guest.sh:109.
 scripts/vm/lib/seed-provenance.sh	errexit	1
 scripts/vm/lib/vm-clone.sh	gnu-flag	2	The VM boot RAM check reads Linux memory data when readable at scripts/vm/lib/vm-clone.sh:249. If unavailable, boot proceeds without that RAM measurement at :257.
 scripts/vm/microvm/image/guest-agent.sh	gnu-flag	5	The Linux guest agent sets up descriptor links and reads kernel boot parameters. This guest only starts after its Linux init mounts procfs at scripts/vm/microvm/image/guest-init.sh:6 and moves it into the new root at :20.

@@ -385,10 +385,10 @@ In a CI shard `scripts/ci/home-canary.sh` exports `HIMMEL_CANARY_HOME`, and
 `live-witness.sh run --label <name> -- <command>` runs any command (a bun or node
 step) the same way and exits 86 on a hard hit.
 
-## A failed suite is retried once; a pass on retry is a FLAKE
+## A failed suite is retried once; a pass on retry is a FLAKE, and red
 
 `run-shell-tests.sh` re-runs a failed suite once, alone. Passing on the retry
-is a **FLAKE**: neither PASS nor FAIL, counted and listed in the summary, and
+is a **FLAKE**: the run is red. It is counted and listed apart from FAIL, and
 appended to a jsonl ledger (suite, case lines, sha, run id, timestamp,
 repo id). On GitHub Actions a flake is also a `::warning` and a step-summary
 section; the ledger is uploaded with the failure logs.
@@ -396,6 +396,7 @@ section; the ledger is uploaded with the failure logs.
 - A second flake of one suite inside `SUITE_FLAKE_WINDOW_DAYS` (default 7)
   prints a "file a ticket" line. The repeat check matches the suite **and** the
   repo id, so another repo's row never counts.
+- `run-bun-tests.sh` does the same for a bun suite: red, `[FLAKE]`, one ledger row.
 - A suite that fails both attempts is a real FAIL and keeps both logs.
 - A suite whose header carries `# no-retry` is never retried, and a suite the
   watchdog killed at its cap is never retried either.

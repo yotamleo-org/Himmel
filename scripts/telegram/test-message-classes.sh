@@ -20,7 +20,7 @@ import json, os, re, subprocess, sys, tempfile
 CONTROL = ["merge-blocked", "token-in-output", "hold-ask-operator", "hold-ask-stuck", "denial-stuck", "config-audit",
            "monitor-chat-down", "chief-reply", "recover-failed", "cadence:security-audit", "cadence:snyk-scan"]
 PIN_PENDING = []
-NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
+NAMED = {"chief-ask": ("escalate", "scripts/handover/ask-mirror.sh"),
          "denial-page": ("silent", "scripts/handover/chief-kit/chief-wait.sh"),
          "version-approval": ("escalate", "scripts/handover/version-approval-alert.sh"),
          "claude-only-clear": ("silent", "scripts/cr/clear-review-marker.sh"),
