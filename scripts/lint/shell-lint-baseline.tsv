@@ -148,7 +148,6 @@ scripts/cr/test-critic-first-pass.sh	mktemp	1
 scripts/cr/test-critic-panel.sh	mktemp	1
 scripts/cr/test-failure-classify.sh	mktemp	1
 scripts/cr/test-file-deferred-issues.sh	mktemp	1
-scripts/cr/test-impacted-suites.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/cr/test-impacted-suites.sh	mktemp	1
 scripts/cr/test-lane-classify.sh	errexit	1
 scripts/cr/test-ledger-append.sh	gnu-flag	2

@@ -2,6 +2,8 @@
 # shellcheck disable=SC2016  # Single quotes in node -e intentional (shell vars set via env)
 # cr-tune.sh: mines the critic ledger for the signals /cr-tune turns into proposals.
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX \
+    GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 WINDOW=0
 MIN_CITE=3
