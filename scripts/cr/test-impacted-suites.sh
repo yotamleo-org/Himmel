@@ -4030,7 +4030,7 @@ cat > "$FLH/head-lock-late.sh" <<'EOS'
 #!/usr/bin/env bash
 set -uo pipefail
 . /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_acquire\(\) \{/p' "$1" | sed '$d')"
-fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=4; contested="${4:-}"
+fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=4; what="$3" contested="${4:-}"
 trap ': > "$fl_lock_dir/done"' EXIT
 mkdir() {
     command mkdir "$@" || return
@@ -4043,14 +4043,14 @@ hold() {
         sleep .1
     done
 }
-if [ "$3" = reclaim ]; then
-    rm() {
-        case "$*" in "-rf -- $fl_lock_dir/head-deadbeef.lock") hold ;; esac
-        command rm "$@"
-    }
-fi
+rm() {
+    if [ "$*" = "-rf -- $fl_lock_dir/head-deadbeef.lock" ] && grep -qx 2147483646 "$3/pid"; then
+        case "$what" in reclaim) hold ;; killed) exit 0 ;; esac
+    fi
+    command rm "$@"
+}
 fl_head_lock_acquire || exit 0
-if [ "$3" = lock ]; then
+if [ "$what" = lock ]; then
     hold
     [ "$(cat "$fl_lock_dir/head-deadbeef.lock/pid")" = "$$" ] || echo 'lost the lock' >> "$fl_lock_dir/in"
 fi
@@ -4093,7 +4093,7 @@ done
 fls_rd="$FLH/late-left"
 mkdir -p "$fls_rd/head-deadbeef.lock"
 printf '%s\n' 2147483646 > "$fls_rd/head-deadbeef.lock/pid"
-bash -c '. /dev/stdin <<< "$(sed "s/^fl_head_lock_acquire || exit 0$/rm() { exit 7; }\n&/" "$1")"' "$FLH/head-lock-late.sh" "$IS" "$fls_rd" none > "$fls_rd.out" 2>&1
+bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" killed > "$fls_rd.out" 2>&1
 fls_left=no; [ ! -d "$fls_rd/head-deadbeef.lock.reclaim" ] || fls_left=yes
 find "$fls_rd/head-deadbeef.lock.reclaim" -exec touch -t 202001010000 {} +
 bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" none >> "$fls_rd.out" 2>&1
