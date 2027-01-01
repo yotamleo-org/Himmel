@@ -152,7 +152,8 @@ mkdir -p "$TMP/rel"
 if [ "$(grep -c $'\tcdcaller.sh\t1\t' "$TMP/rel/relative.log" 2>/dev/null)" = 1 ]; then ok "run logs a relative --log even when the child changes directory"
 else bad "relative log" "$(cat "$TMP/rel/relative.log" 2>&1)"; fi
 
-FAKE_REMAINING=4000 PATH="$BIN:$PATH" bash "$SCRIPT" run --log /proc/nope/x.log -- bash "$TMP/fakecaller.sh" >/dev/null 2>&1
+: >"$TMP/log-parent"
+FAKE_REMAINING=4000 PATH="$BIN:$PATH" bash "$SCRIPT" run --log "$TMP/log-parent/x.log" -- bash "$TMP/fakecaller.sh" >/dev/null 2>&1
 rc_nolog=$?
 if [ "$rc_nolog" = 2 ]; then ok "run refuses to start when the log cannot be written"
 else bad "unwritable log" "rc=$rc_nolog"; fi

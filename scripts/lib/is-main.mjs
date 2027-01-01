@@ -1,13 +1,4 @@
-// scripts/lib/is-main.mjs. The one "am I the entry script?" check
-// for .mjs CLIs: `if (isMain(import.meta.url)) main();`
-//
-// WHY realpath BOTH sides: Node resolves import.meta.url through symlinks to the
-// REALPATH, while process.argv[1] stays the path the caller typed. Comparing the
-// two raw (resolve(argv[1]) === fileURLToPath(import.meta.url), or
-// pathToFileURL(argv[1]).href === import.meta.url) is false whenever the script
-// is invoked through a symlinked directory or file (macOS /tmp -> /private/tmp,
-// any symlinked dir on Linux), so main() silently never runs: empty stdout,
-// rc 0, and e.g. `himmelctl trust on` looks applied but is not.
+// scripts/lib/is-main.mjs.
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/interaction-gate.sh - the one gate every himmel default-branch merge path calls
 # before it merges, so a PR that is green alone cannot land on a main it breaks.
-#
-#   interaction_target <nwo> <pr> <base-ref>
-#       rc 0 only for a numeric PR on the repo the anchor's origin names whose base is that repo's
-#       default branch. Never a br-* local change, an adapter repo or a non-default base.
-#   interaction_gate <nwo> <pr> <head> <base-ref> [<go-base> <go-interaction> | --go-no-base]
-#       rc 0 pass (or a shadow-phase would-refuse), rc 30 refuse. Sets INTERACTION_AUDIT (one audit
-#       line, empty on a no-op) and INTERACTION_REASON (the refusal cause, empty on a pass).
-#
-# INTERACTION_GATE is a committed constant, not an environment knob: shadow audits and never
-# refuses, enforce refuses. The flip is a one-line commit after the shadow window.
-#
-# Sourced, never run; return-only, no set -e toggling. Platform guard: POSIX bash 3.2+.
-
 # shellcheck disable=SC2034  # the sourcing merge paths read these
 INTERACTION_GATE=shadow
 INTERACTION_AUDIT=""

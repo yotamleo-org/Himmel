@@ -1,45 +1,5 @@
 #!/usr/bin/env bash
 # load-dotenv.sh — shell-side .env key loader.
-#
-# Reads the primary checkout's .env and exports requested keys into the
-# environment ONLY if they are currently ABSENT, where absent means UNSET **or
-# EMPTY** (a live non-empty value wins). This makes <repo-root>/.env a real
-# config source for the handover shell tooling (HANDOVER_DIR, USER_SLUG) — not
-# just for the Jira CLI.
-#
-# The empty half is load-bearing, not incidental. Every caller
-# guards with `[ -z "${KEY-}" ]` — empty is not a usable value — so a loader
-# that counted set-empty as "already provided" loaded nothing and still
-# returned 0. The Jira CLI's loadEnv() (scripts/jira/src/client.ts) uses JS
-# `??=`, under which an exported empty string DOES win; that half of the mirror
-# no longer holds and is tracked separately.
-#
-# Usage — source this file, then:
-#   load_dotenv [KEY ...]
-#   load_dotenv --root <dir> [KEY ...]
-#   load_dotenv --no-env [--root <dir>] [KEY ...]
-# With no keys, does nothing: every consumer must name its allowlist.
-#
-# `--no-env`: the config layers alone. Each named key is unset first, so
-# neither the process env nor .env answers for it, and a key no layer sets
-# stays unset.
-#
-# The .env path is resolved like the Jira CLI: the parent of
-# `git rev-parse --git-common-dir`, so from inside a git worktree it still
-# finds the PRIMARY checkout's .env (the gitignored .env is not copied into
-# worktrees). Falls back to two levels up from this script if git is absent.
-#
-# `--root <dir>`: load <dir>/.env and BYPASS the CWD-based
-# `_load_dotenv_root` resolution entirely (no `git rev-parse` against the
-# process CWD). The caller has already resolved the correct root — used by the
-# SessionStart inject-initiative hook so a session launched inside an UNRELATED
-# git repo never reads THAT repo's .env.
-#
-# Safety: never `source`s the file (no arbitrary code execution). Extracts
-# only the requested `KEY=` lines; skips comments, blanks, and lines without
-# '='; strips surrounding whitespace and a trailing CR (CRLF-safe).
-
-# Strip leading/trailing whitespace + trailing CR. Pure (stdout only).
 _load_dotenv_trim() {
     local s="$1"
     s="${s%$'\r'}"

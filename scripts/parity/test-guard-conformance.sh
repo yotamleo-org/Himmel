@@ -187,7 +187,7 @@ while [ "$idx" -lt "${#LANES[@]}" ]; do
             echo "PASS lane '${lane}': tested-green (all cells tested, no GAP/pending)"
         fi
     else
-        echo "ok lane '${lane}': not tested-green (has GAP/pending cell) -- allowed"
+        echo "ok lane '${lane}': not tested-green (has a GAP, pending or n/a cell) -- allowed"
     fi
     idx=$((idx + 1))
 done

@@ -1,42 +1,22 @@
 #!/usr/bin/env bash
 # check-hooks-on-pr-range.sh — re-run a pre-push gate over a PR's range in CI,
 # so a commit made with --no-verify cannot skip it.
-#
-# Two modes:
-#
-#   --attest <platforms|security>   the attestation trailers
-#   -- <hook> [args...]             a branch-relative pre-push hook (doc-guard)
-#
-# --attest: the trailers `Platforms tested:` / `Security reviewed:` must be carried
-# by some non-merge commit of the PR's range, read by scripts/lib/attest-trailers.sh
-# (`range <base> <tip> --only <kind>`), the one reader the pre-push hooks and
-# this script call too. A merge commit never attests; a PR-body line, a
-# `[skip …]` marker and the env bypasses count here as they do in ready-check:
-# not at all (they clear the author's push only). A bot PR author (dependabot) is
-# exempt, as in commit-lint. The helper's exit code is this script's: 0 attested,
-# 1 a needed trailer is missing, 2 cannot evaluate (an `ATTEST ERROR` line says why).
-#
-# Hook mode: the hooks (check-doc-guard.sh --pre-push) are branch-relative: they
-# diff origin/<default>...HEAD and read `git log origin/<default>..HEAD`. A CI
-# checkout is a detached merge ref, where they all no-op. This mode builds a
-# throw-away clone that looks like a feature branch (origin/main = the PR's base
-# tip, HEAD = the PR) and runs the UNMODIFIED hook there, so CI and the
-# author-time gate share one implementation. `gh` is shimmed to fail (no PR body).
-#
-# Usage:
-#   check-hooks-on-pr-range.sh --attest <platforms|security> [--base <sha>]
-#   check-hooks-on-pr-range.sh [--base <sha>] -- <hook> [args...]
-#   <hook> is a repo-relative path under scripts/hooks/.
-#
-# Range: a PR merge ref (HEAD^2 exists, not already in the base) -> HEAD^1..HEAD^2,
-# as check-commit-range.sh --merge-ref; a local merge-forward (HEAD^2 in the base, or in
-# origin's default branch, whose merge base is then the base) and a plain HEAD -> <base>..HEAD.
-# GITHUB_REF=refs/pull/<N>/merge is always a merge ref. No base -> exit 0, but under
-# GITHUB_EVENT_NAME=pull_request an unresolved or empty range, or a shallow checkout,
-# is exit 2: a dropped fetch-depth: 0 must fail the gate, never pass it vacuously.
-#
 # Exit: the helper's / hook's own exit code; 2 = cannot resolve the range.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-hooks-on-pr-range.sh: re-run a pre-push gate over a PR's range in CI.
+Usage: check-hooks-on-pr-range.sh --attest <platforms|security> [--base <sha>]
+       check-hooks-on-pr-range.sh [--base <sha>] -- <hook> [args...]    (<hook>: scripts/hooks/check-*.sh)
+--attest: some non-merge commit of the range must carry that trailer; Dependabot as the PR author is exempt.
+Hook mode runs the unchanged hook in a throw-away clone that looks like a feature branch, with gh failing.
+With no base it passes, except on a pull_request event, where an unresolved or empty range or a
+shallow checkout is exit 2.
+Exit: the helper's or hook's own code (--attest: 0 attested, 1 trailer missing), 2 cannot evaluate.
+EOF
+  exit 2 ;;
+esac
 
 no_range() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then

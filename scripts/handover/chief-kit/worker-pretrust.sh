@@ -1,31 +1,19 @@
 #!/usr/bin/env bash
 # worker-pretrust.sh <lane> <dir>
-#
-# Pre-accept Claude Code's folder-trust state for a worker's working directory so a
-# headed worker does not park at the "Is this a project you trust?" prompt (the
-# operator is not there to click it). Claude Code gates project hooks on the
-# same flag (hooksSkippedByTrust / hookModulesAwaitTrust read the trust state,
-# there is no separate hooks-approval key in the CLI), so the one
-# projects[<dir>].hasTrustDialogAccepted write covers both prompts.
-#
-# Only three kinds of directory qualify; anything else is REFUSED (exit 3) and
-# nothing is written:
-#   (a) a linked git worktree strictly under <primary checkout>/.claude/worktrees/
-#   (b) a path strictly under $HOME/.himmel/eval/
-#   (c) the primary checkout of an adopter repo: its origin nwo is in
-#       scripts/guardrails/himmel-adapters.json and its realpath is in the handover
-#       registry (a sibling dir named like the adopter is in neither)
-# Never $HOME, /, himmel's own primary checkout, or /tmp.
-#
-# The config file is the one the lane's claude reads: native -> ~/.claude.json,
-# claudex/openrouter/deepseek -> ~/.claude-<lane dir>/.claude.json. It is shared
-# by every live session, so the read-modify-write runs under a mkdir lock and
-# commits by temp file + rename; other keys are preserved verbatim.
-#
-# Exit: 0 trusted (or already), 2 usage / missing dir / no node, 3 refused path,
-# 4 config unreadable/unparseable (never clobbered) or write failed, 5 lock timeout.
-# Callers treat non-zero as NON-FATAL: a pretrust problem must not block a launch.
+# Exit: 0 trusted, 2 usage, dir or node, 3 refused path, 4 config unreadable or write failed, 5 lock timeout.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+worker-pretrust.sh: accept Claude Code's folder trust for a worker's directory (this also trusts its hooks).
+Usage: worker-pretrust.sh <native|claudex|openrouter|deepseek> <dir>
+Allowed only: a linked worktree under <primary>/.claude/worktrees/, a path under
+~/.himmel/eval/, or the primary checkout of a registered adopter repo.
+Exit: 0 trusted, 2 usage, missing dir or no node, 3 refused path,
+4 config unreadable or write failed, 5 lock timeout.
+EOF
+  exit 2 ;;
+esac
 
 # shellcheck source=../../lib/git-clean.sh
 . "$(dirname "$0")/../../lib/git-clean.sh"

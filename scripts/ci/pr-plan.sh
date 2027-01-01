@@ -1,25 +1,19 @@
 #!/usr/bin/env bash
 # scripts/ci/pr-plan.sh — which pull_request jobs the diff can
-# affect. Prints `key=value` lines (GITHUB_OUTPUT-compatible):
-#   mode=full|impacted
-#   reason=<why>
-#   run_<group>=true|false     one per group in scripts/ci/pr-job-gates.txt
-#
-# Usage: pr-plan.sh <base-sha|''> [<head>]      (head defaults HEAD)
-#
-# BASE-SOURCED like impacted-selection.sh: the workflow runs this copy, which
-# reads the input list from the BASE commit and delegates the full-vs-impacted
-# decision to impacted-selection.sh (itself base-sourced, trust paths force
-# `full`). A PR therefore cannot narrow its own gates except by editing the
-# list, which lives under scripts/ci/ — a trust path.
-#
-# FAIL-CLOSED: no base, an unresolvable base or head, a selector verdict of
-# `full`, a missing/empty input list at the base, or a changed path no group
-# names prints every gate `true`. Exit 0 whenever a plan was printed; the
-# workflow also treats a non-zero exit or empty output as all-true.
-#
+# affect.
 # Platform guard: bash 3.2+, git + grep; Linux CI is the only caller.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+pr-plan.sh: which pull_request jobs the diff can affect.
+Usage: pr-plan.sh <base-sha|''> [<head>]    (head defaults HEAD)
+Prints mode=, reason= and one run_<group>=true|false per group of scripts/ci/pr-job-gates.txt, read
+from the base commit. Anything it cannot verify, or a path no group names, turns every gate true.
+Exit: 0 when a plan was printed; treat any other exit or empty output as all true.
+EOF
+  exit 0 ;;
+esac
 
 base_arg="${1-}"
 head_arg="${2:-HEAD}"

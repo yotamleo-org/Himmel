@@ -1,17 +1,5 @@
 #!/usr/bin/env node
 // scripts/lanes/model-price.mjs - cost one call from lib/model-prices.tsv.
-// A model with no row is UNPRICED (usd null); there is no fallback to another model's rate.
-//   model-price.mjs call --model M --input N [--output N] [--cache-read N] [--cache-write-5m N] [--cache-write-1h N]
-//       prints the dollars; exit 2 and `unpriced model=M` when M has no row.
-//   model-price.mjs transcripts <dir> [--since ISO] [--price-as MODEL]
-//       read-only: sums the assistant usage of every *.jsonl under <dir> per model (a message repeated by
-//       streaming counts once); unpriced calls print on their own line. --price-as costs every call at one
-//       model's row (the "what it was costed at before" figure).
-//   model-price.mjs calls --manifest PROJECTION.json
-//       read-only JSONL on stdout: one usage-call row per final call, then ONE terminal usage-coverage footer. Exit 0
-//       complete, 3 partial (a torn last line), 2 invalid. No --price-as. See docs/internals/usage-records.md.
-//   model-price.mjs validate-calls --manifest EXPORT_SET.json
-//       prints one usage-call-validation JSON object; exit 0 complete, 3 inconclusive, 2 invalid.
 import { readFileSync, readdirSync, lstatSync, statSync, realpathSync, openSync, fstatSync, closeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, dirname, resolve, sep, isAbsolute } from 'node:path';

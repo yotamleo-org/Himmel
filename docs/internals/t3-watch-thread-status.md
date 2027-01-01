@@ -187,6 +187,10 @@ question gives no row:
 | `past-limit` | A background run never ends | The run still stands in the list of a live session 2 hours and 10 minutes after the first look that saw it |
 | `approval` | A child thread waits for an approval that nobody gives | Its request has been `pending` for five minutes or longer |
 
+- The state feed runs it with `--wake` every five minutes where T3 is installed. It looks at the T3 project that holds the checkout. The Status page lists the threads it
+  found, and the active chief thread is told once about a finding that no other message reaches. Nothing goes to the phone.
+  While `~/.himmel/state/cp/off.wake-threads` exists it still looks and writes the report, and sends nothing. Made during
+  a look, it stops every message that has not begun.
 - `bash scripts/t3/lost-runs.sh` only lists. `--wake` sends at most one message per recipient to up to 10 recipients per
   run. It combines approval requests for the same parent and records each request separately. `--help` names every verdict.
 - For an `approval` the message goes to the parent, not to the child. It names the child's thread, its task while that
@@ -215,10 +219,10 @@ question gives no row:
 - Such a thread with a chief has a `person` row while the run is still listed as waiting, or after it was lost: it left
   the list and its session is closed, or T3 noted the loss. A run that left the list of a live session, or that no longer
   says it waits, gives no row. With `--wake` the chief gets one message 90 seconds after the first sight at the earliest:
-  the open thread that delegated it, or the thread given with `--chief-thread` (or `HIMMEL_CHIEF_THREAD_ID`) for a row in
-  a manifest of `--bucket` or for a thread without such a parent, as a fork. The waiting thread gets nothing. A newer turn
-  or settling the thread ends the case. A chief that waits for a person itself is told at a later run. Nothing runs the
-  script by itself: how soon a chief hears depends on how often it is run.
+  the open thread that delegated it, or the thread given with `--chief-thread` (or `HIMMEL_CHIEF_THREAD_ID`) for a
+  thread without such a parent: a fork, or one whose parent is closed. The waiting thread gets nothing. A newer turn
+  or settling the thread ends the case. A chief that waits for a person itself is told at a later run. The state feed
+  runs the script every five minutes. A wait first seen on one run is told on the next, so up to about ten minutes pass.
 - Once the record of sent messages has more than 4000 lines, it is cut to its newest 2000 and the older claims of sends
   whose end is not known. A wait that is still open after that many newer messages can be told a second time.
 - Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look

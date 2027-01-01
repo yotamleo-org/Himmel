@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
-# Usage: check-test-ratchet.sh --range [--merge-ref] <base>
-#   Scans merge-base(<base>, HEAD)..HEAD (with --merge-ref, HEAD^1..HEAD for a CI
-#   merge-ref checkout).
-# Exit codes: 0 clean; 1 one FAIL line per violation; 2 usage or git error.
+# Checks the test changes of a range against the test ratchet.
+# Exit: 0 clean, 1 violations, 2 usage or git error.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-test-ratchet.sh: check the test changes of a range against the test ratchet.
+Usage: check-test-ratchet.sh --range <base> | --range --merge-ref
+Scans merge-base(<base>, HEAD)..HEAD; with --merge-ref, HEAD^1..HEAD.
+Exit: 0 clean, 1 violations (FAIL lines), 2 usage or git error.
+EOF
+  exit 2 ;;
+esac
 
 TABLE=scripts/ci/suite-durations.tsv
 

@@ -109,6 +109,17 @@ func long() []string {
 	return out
 }
 
+var edits = []string{
+	`sed -f -i .env`, `awk -F -i inplace '{print}' .env`, `sed p "--" -i .env`, `awk "-i" inplace '{print}' .env`,
+	`sed -e 'p -i x' .env`, `jq '.env'$Y`, `jq '.env'$y`, `jq 'link'$y`, `jq 'link'$(ls)`, `jq 'link'$1`, `jq "link$(ls)" x`,
+	"jq 'link'`ls`", `jq 'keylink'$(ls)`, `jq 'hidden'$(echo)`, `jq -r 'link'$(ls) docs/a.txt`, `jq '.a[$y]' README.md`,
+	`sed p .env # -i`, `sed --debug -i s/a/b/ .env`, `awk -i inplace -v inplace::enable=0 1 .env`, `sed -i s/a/b/ .env`,
+	`sed -i 's/--dry-run//g' .env`, `sed -i 'w /dev/stdout' link`, `sed -i s/a/b/ link`, `sed 's/a/b/' -i link`,
+	`awk -i inplace 'END{print}' link`, `awk -i inplace '{print > "/dev/stderr"}' .env`, `sed -i '$a KEY=1' .env`,
+	`awk -i inplace -E prog.awk .env`, `awk -i inplace -sf prog.awk .env`, `awk -i inplace -i lib 1 link`, `awk -i inplace -F : 1 link`,
+	`sed -i 's/a/b/' README.md`, `awk -i inplace 1 README.md`, `sed -i '$a KEY=1' README.md`,
+}
+
 type world struct {
 	root, repo, home, work string
 }
@@ -229,6 +240,9 @@ func payloads(t *testing.T, w world) map[string][]string {
 	}
 	for _, c := range wholes {
 		add("made up", bash(c))
+	}
+	for _, c := range edits {
+		add("edits", bash(c))
 	}
 	for i, s := range shaped {
 		for j, a := range args {

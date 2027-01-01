@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # forge-none.sh — the `none` forge backend (spec
-# section 3). A repo with no forge has no PRs, no checks and no merges to drive,
-# so every verb refuses with rc 4, the "unsupported here" exit every backend
-# uses. Each verb is spelled out so a reader (and the contract suite) sees the
-# whole surface. Sourced by forge.sh; not run directly.
+# section 3).
 
 _none_refuse() {
     echo "forge(none): $1 is not available — this repo has no forge (FORGE=none)" >&2
