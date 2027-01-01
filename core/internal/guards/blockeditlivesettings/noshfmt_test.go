@@ -13,7 +13,7 @@ import (
 // Promise: without shfmt the refusal names the command that installs it on macOS, Ubuntu and Arch.
 func TestMissingShfmtNamesTheCommand(t *testing.T) {
 	dir, tools := t.TempDir(), t.TempDir()
-	for _, name := range []string{"dirname", "jq", "git", "cat"} {
+	for _, name := range []string{"dirname", "jq", "git", "cat", "realpath", "python3"} {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			t.Skip(err)

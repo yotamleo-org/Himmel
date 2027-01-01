@@ -66,6 +66,17 @@ case "$rc:$out" in
     *) fail=$((fail + 1)); echo "FAIL a Write to the live settings: exit $rc, not 2: $out" ;;
 esac
 
+mkdir -p "$T/tree/scripts"
+cp -R "$ROOT/scripts/hooks" "$ROOT/scripts/lib" "$ROOT/scripts/guardrails" "$T/tree/scripts/"
+rm "$T/tree/scripts/lib/bash-ast.sh"
+out=$(jq -cn --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"grep -n '"'.env'"' f{1,2}"},cwd:$d}' \
+    | env -i HOME="$T/home" PATH="$bin" BASH_AST_SHFMT_INSTALL=planted "$BASH" "$T/tree/scripts/hooks/block-read-secrets.sh" 2>&1 >/dev/null); rc=$?
+case "$rc:$out" in
+    2:*planted*) fail=$((fail + 1)); echo "FAIL the secrets check prints an install command from outside: $out" ;;
+    2:*"shfmt not on PATH"*) pass=$((pass + 1)); echo "ok   the secrets check takes no install command from outside" ;;
+    *) fail=$((fail + 1)); echo "FAIL the secrets check without its command reader: exit $rc: $out" ;;
+esac
+
 mkdir "$T/nolimit"
 for t in "$bin"/*; do
     case "${t##*/}" in timeout | gtimeout | sleep) ;; *) ln -s "$t" "$T/nolimit/${t##*/}" ;; esac

@@ -578,7 +578,7 @@ is_quoted_pattern_tok() {
 rs_ast_brace_option() {
     local pos lib
     if [ -z "${RS_BRACE_OPT:-}" ]; then
-        RS_BRACE_OPT=0
+        RS_BRACE_OPT=0 BASH_AST_SHFMT_INSTALL=''
         case "${BASH_SOURCE[0]}" in
             */*) lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh ;;
             *) lib=../lib/bash-ast.sh ;;
@@ -589,7 +589,7 @@ rs_ast_brace_option() {
                 test("^(--(reg|file($|=)|expression|source)|-([ef]|[^-].*[ef]))")) | not' >/dev/null 2>&1 || RS_BRACE_OPT=1
         else
             RS_BRACE_OPT=1
-            command -v shfmt >/dev/null 2>&1 || RS_BRACE_NOTE="shfmt not on PATH, so the braces in this command could not be read. ${BASH_AST_SHFMT_INSTALL:-}"
+            command -v shfmt >/dev/null 2>&1 || RS_BRACE_NOTE="shfmt not on PATH, so the braces in this command could not be read. $BASH_AST_SHFMT_INSTALL"
         fi
     fi
     [ "$RS_BRACE_OPT" = 1 ]
