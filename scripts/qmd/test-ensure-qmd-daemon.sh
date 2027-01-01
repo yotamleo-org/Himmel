@@ -1359,6 +1359,8 @@ wait_run() {
   set -e
   [ -z "$releaser" ] || wait "$releaser"
   kill "$wait_srv" ${holder:+"$holder"} 2>/dev/null || true
+  wait "$wait_srv" 2>/dev/null || true
+  drop_proc "$wait_srv"
   rm -rf "$lock"
   unset XDG_CACHE_HOME
 }
