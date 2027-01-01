@@ -437,7 +437,7 @@ equal_raised() {
   shas="$(git rev-list --first-parent "$mb..$tip" -- "$manifest")" || return 1
   while IFS= read -r sha; do
     [ -n "$sha" ] || continue
-    v="$(manifest_version "$sha:$manifest")"
+    v="$(manifest_version "$sha:$manifest")" || return 3
     [ "$v" = "$old" ] || [ "$v" = "$new" ] || return 1
   done <<<"$shas"
   cuts="$(git rev-list --first-parent "$mb..$tip" -- VERSION)" || return 1
@@ -531,7 +531,7 @@ try:
     ps=json.load(sys.stdin)["plugins"]
     print("1" if any(p.get("name")==n or str(p.get("source","")).rstrip("/").endswith("/"+n) for p in ps) else "0")
 except Exception:
-    print("1")' "$name" 2>/dev/null)"
+    print("1")' "$name" 2>/dev/null)" || { manifest_unread "marketplace.json"; return 1; }
     if [ -z "$remaining" ] && [ "$listed" = "0" ]; then
       echo "check-plugin-drift --bump-required: $name removed — no version needed"
       continue
@@ -581,6 +581,7 @@ except Exception:
         if [ -n "$base_ref" ]; then
           equal_raised "$old_ref" "$base_ref" "$manifest" "$old_ver" "$new_ver" "$tip_ver"; equal_rc=$?
         fi
+        [ "$equal_rc" -ne 3 ] || { manifest_unread "$manifest"; return 1; }
         if [ "$equal_rc" -eq 0 ]; then
           echo "check-plugin-drift --bump-required: $name $new_ver equals the base tip, raised from $old_ver at the merge-base: accepted"
           continue
