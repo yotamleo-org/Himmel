@@ -21,7 +21,7 @@ export HIMMEL_FLOW_RUNS_LEDGER="$W/flow-runs.jsonl"
 export HIMMEL_ROUTE_LEDGER="$W/route-ledger.jsonl" ROUTE_ASK_LOG="$W/route-asks"
 
 P="$W/primary"
-mkdir -p "$P/scripts/cleanup" "$P/scripts/luna" "$P/scripts/lib"
+mkdir -p "$P/scripts/cleanup" "$P/scripts/luna" "$P/scripts/lib" "$P/scripts/t3"
 git init -q "$P"
 cp "$DIR/steering-cull-cadence.sh" "$P/scripts/cleanup/" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/cadence-cron.sh" "$P/scripts/cadence-cron.sh"
@@ -30,7 +30,15 @@ cp "$REAL_ROOT/scripts/luna/cadence-preflight.sh" "$P/scripts/luna/"
 cp "$REAL_ROOT/scripts/lib/llm-backend.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/lib/cadence-format.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$REAL_ROOT/scripts/lib/prim.sh" "$P/scripts/lib/"
-printf '# project rules\n' > "$P/CLAUDE.md"
+cp "$REAL_ROOT/scripts/t3/chief-thread.sh" "$P/scripts/t3/"
+cat > "$P/scripts/t3/t3-send.sh" <<'SH'
+#!/usr/bin/env bash
+[ ! -e "$STUB_DIR/send.fail" ] || exit 6
+while [ "$#" -gt 2 ]; do case "$1" in --idempotency-key) shift 2 ;; *) shift ;; esac; done
+printf '%s\t%s\n' "$1" "$(cat)" >> "$STUB_DIR/sent.log"
+SH
+printf '@AGENTS.md\n' > "$P/CLAUDE.md"
+printf '# project rules\n' > "$P/AGENTS.md"
 git -C "$P" add -A
 git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 CAD="$P/scripts/cleanup/steering-cull-cadence.sh"
@@ -71,9 +79,9 @@ export CADENCE_ALERT_SEND_CMD="$W/send.sh"
 printf '#!/bin/sh\nexit 0\n' > "$W/send.sh"; chmod +x "$W/send.sh"
 
 PROP="$W/proposals"
-INBOX_ROOT="$W/bridge"; mkdir -p "$INBOX_ROOT/consoles"
-INBOX="$INBOX_ROOT/consoles/test-chief.md"; : > "$INBOX"
-export BRIDGE_ROOT="$INBOX_ROOT"
+INBOX="$W/sent.log"; : > "$INBOX"
+export CP_STATE_DIR="$W/cp"; mkdir -p "$CP_STATE_DIR"
+printf '{"chiefs":{"test-chief":{"mode":"t3","state":"active","threadId":"thread-test"},"new-chief":{"mode":"t3","state":"active","primary":true,"threadId":"thread-new"},"old-chief":{"mode":"t3","state":"retired","threadId":"thread-old"}}}\n' > "$CP_STATE_DIR/chief-target.json"
 
 TODAY="2026-10-14"
 export STEERING_CULL_DATE="$TODAY"
@@ -87,9 +95,10 @@ DOC="$PROP/steering-cull-$TODAY.md"
 has "doc carries the model output" "stale pointer" "$DOC"
 has "doc counts 2 low repo cuts" "low: 2" "$DOC"
 has "doc counts 4 escalated (medium, live, traversal, unknown path)" "escalated: 4" "$DOC"
-has "chief inbox line names the doc" "$DOC" "$INBOX"
-has "chief inbox line carries the counts" "2 low, 4 escalated" "$INBOX"
+has "the message to the named chief names the doc" "thread-test	steering-cull: proposal $DOC" "$INBOX"
+has "and carries the counts" "2 low, 4 escalated" "$INBOX"
 
+has "claude is asked about AGENTS.md too" "- $P/AGENTS.md" "$W/argv"
 has "claude gets -p" "arg=-p" "$W/argv"
 has "claude gets json output" "arg=json" "$W/argv"
 has "claude gets plan permission mode" "arg=plan" "$W/argv"
@@ -194,9 +203,14 @@ has "missing result alerts" "empty-result" "$W/alerts.log"
 node -e 'console.log(JSON.stringify({type:"result",is_error:false,result:"- [MEDIUM] CLAUDE.md:1 — x\n"}))' > "$W/claude.json"
 : > "$W/alerts.log"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief no-such-chief >"$W/run5.out" 2>&1
-check "missing inbox exits 1" 1 $?
-[ -f "$DOC" ] && pass "missing inbox still writes the doc" || fail "doc lost when the inbox is missing"
-has "missing inbox alerts" "no-inbox" "$W/alerts.log"
+check "a chief that is not registered exits 1" 1 $?
+[ -f "$DOC" ] && pass "and still writes the doc" || fail "doc lost when the chief is not registered"
+has "and alerts" "no-chief" "$W/alerts.log"
+: > "$W/alerts.log"; : > "$W/send.fail"
+bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run5b.out" 2>&1
+check "a message that cannot be sent exits 1" 1 $?
+has "and alerts with the doc" "not-sent" "$W/alerts.log"
+rm -f "$W/send.fail"
 
 cat > "$W/crontab.sh" <<'SH'
 #!/usr/bin/env bash
@@ -233,42 +247,22 @@ check "disarm exits 0" 0 $?
 hasnt "disarm removes the entry" "HIMMEL-SteeringCull" "$W/crontab.txt"
 
 node -e 'console.log(JSON.stringify({type:"result",is_error:false,result:"- [LOW] CLAUDE.md:1 - x\n"}))' > "$W/claude.json"
-cat > "$W/sweep.sh" <<'SH'
-#!/usr/bin/env bash
-cat "$STUB_DIR/sweep.txt" 2>/dev/null
-exit 20
-SH
-chmod +x "$W/sweep.sh"
-export STEERING_CULL_SWEEP_CMD="$W/sweep.sh"
-INB_A="$INBOX_ROOT/consoles/old-chief.md"; INB_B="$INBOX_ROOT/consoles/new-chief.md"
-: > "$INB_A"; : > "$INB_B"
-cat > "$W/sweep.txt" <<'EOF'
-slug=u__himmel__ACME-5000-worker-2026-10-14 session=s host=h age=5s status=OK
-slug=u__himmel__old-chief session=s host=h age=9000s status=IDLE-HELD?
-slug=u__himmel__new-chief session=s host=h age=40s status=OK
-slug=u__himmel__dead-chief session=s host=h age=1s status=STALE-DEAD
-slug=u__himmel__nostatus-chief session=s host=h age=2s
-slug=u__himmel__odd-chief session=s host=h age=3s status=WEIRD
-EOF
-: > "$W/alerts.log"
+: > "$W/alerts.log"; : > "$INBOX"
+mkdir -p "$W/alert-sent"; : > "$W/alert-sent/steering-cull.no-chief"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run7.out" 2>&1
 check "run without --chief exits 0" 0 $?
-has "newest held chief (B) gets the line" "[steering-cull]" "$INB_B"
-hasnt "older chief (A) gets nothing" "[steering-cull]" "$INB_A"
-hasnt "a dead chief is never chosen" "no-inbox" "$W/alerts.log"
+has "the running chief gets the message in its thread" "thread-new	steering-cull: proposal $DOC" "$INBOX"
+hasnt "nobody else gets it" "thread-test" "$INBOX"
+hasnt "no alert is raised" "no-chief" "$W/alerts.log"
+if [ -e "$W/alert-sent/steering-cull.no-chief" ]; then fail "the alert of an earlier run is still open"; else pass "the alert of an earlier run is cleared"; fi
 
-: > "$INB_B"
-bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief old-chief >"$W/run7b.out" 2>&1
-has "explicit --chief wins over the live chief" "[steering-cull]" "$INB_A"
-hasnt "override leaves the live chief alone" "[steering-cull]" "$INB_B"
-
-: > "$INB_A"
-printf 'slug=u__himmel__ACME-5000-worker-2026-10-14 session=s host=h age=5s status=OK\n' > "$W/sweep.txt"
-: > "$W/alerts.log"
+printf '{"chiefs":{"old-chief":{"mode":"t3","state":"retired","primary":true,"threadId":"thread-old"}}}\n' > "$CP_STATE_DIR/chief-target.json"
+: > "$W/alerts.log"; : > "$INBOX"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run7c.out" 2>&1
-check "no live chief exits 1 (alert path)" 1 $?
-has "no live chief delivers via the shared cadence alert" "no-chief" "$W/alerts.log"
-has "no live console: the alert names the proposal doc" "$DOC" "$W/alerts.log"
+check "no running chief exits 1 (alert path)" 1 $?
+check "a retired chief gets nothing" "" "$(cat "$INBOX")"
+has "no running chief raises the shared cadence alert" "no-chief" "$W/alerts.log"
+has "the alert names the proposal doc" "$DOC" "$W/alerts.log"
 
 cat > "$W/lane.sh" <<'SH'
 #!/usr/bin/env bash
@@ -279,8 +273,8 @@ chmod +x "$W/lane.sh"
 export STEERING_CULL_API_LANE="$W/lane.sh"
 node -e 'console.log(JSON.stringify({type:"result",is_error:false,result:"- [LOW] CLAUDE.md:1 - x\n"}))' > "$W/claude.json"
 rm -f "$W/argv" "$W/lane-argv"
-: > "$INB_B"; : > "$W/alerts.log"
-printf 'slug=u__himmel__new-chief session=s host=h age=40s status=OK\n' > "$W/sweep.txt"
+: > "$INBOX"; : > "$W/alerts.log"
+printf '{"chiefs":{"new-chief":{"mode":"t3","state":"active","primary":true,"threadId":"thread-new"}}}\n' > "$CP_STATE_DIR/chief-target.json"
 
 rm -f "$W/cred"
 env -u STEERING_CULL_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT ANTHROPIC_API_KEY=dummy-not-a-key ANTHROPIC_AUTH_TOKEN=dummy-not-a-token ANTHROPIC_ORG_A_KEY=dummy-not-a-key ANTHROPIC_ORG_B_KEY=dummy-not-a-key ANTHROPIC_ORG_C_KEY=dummy-not-a-key ANTHROPIC_ORG_D_KEY=dummy-not-a-key LQ_API_KEY=dummy-not-a-key bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run8d.out" 2>&1
@@ -321,7 +315,7 @@ has "lane runs on the chosen account" "acct=B" "$W/lane-argv"
 hasnt "lane argv never carries bypassPermissions" "bypassPermissions" "$W/lane-argv"
 hasnt "lane argv never carries --tools (the lane adds its own)" "arg=--tools" "$W/lane-argv"
 [ ! -e "$W/argv" ] && pass "api backend never runs the subscription claude" || fail "subscription claude ran on the api backend"
-has "api run still delivers to the chief" "[steering-cull]" "$INB_B"
+has "api run still delivers to the chief" "thread-new	steering-cull: proposal" "$INBOX"
 rm -f "$W/lane-argv"
 HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=D STEERING_CULL_BACKEND=api bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run8dd.out" 2>&1
 check "api backend on account D exits 0" 0 $?

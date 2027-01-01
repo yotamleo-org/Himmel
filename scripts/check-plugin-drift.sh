@@ -301,7 +301,7 @@ def model_values(registry):
     for critic in registry.get('panel', []) + registry.get('standby', []) + [registry.get('claude_floor', {})]:
         if 'model' in critic:
             yield critic['model']
-    yield from registry.get('alias', {}).values()
+    yield from registry.get('family_defaults', {}).values()
 
 def model_id(text):
     name = re.sub(r'\[1m\]$', '', text.strip().rsplit('/', 1)[-1])
