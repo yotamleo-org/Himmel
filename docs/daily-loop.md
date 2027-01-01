@@ -20,8 +20,8 @@ This page has two routes. Take the one that matches where you work.
 | your own repo, with himmel installed by `himmelctl install` or `adopt.sh` | [the adopter route](#adopter-route-your-own-repo), seven short steps | The worktree scripts, the `commit-msg` and `pre-push` git hooks, the edit-on-main guard and the merge gate. No review-owed marker, no attestation trailers, and few of the slash commands (which ones: [commands-catalog.md](commands-catalog.md#which-commands-reach-an-adopted-repo)). |
 | a checkout of himmel itself | [the contributor walkthrough](#contributor-walkthrough-the-full-loop-in-a-himmel-checkout) | The four pre-commit hooks, cross-model review before opening a PR, and PR CI. |
 
-The agent loop (chief, workers, judges) is drawn out
-in [the development graph](guide/dev-graph.html).
+The steps of a change, and what decides each, are drawn out in
+[How a change ships](guide/how-a-change-ships.html).
 
 ---
 
@@ -406,7 +406,7 @@ command: it recovers an interrupted session. `/handover repos` browses the
 registry.
 
 What an adopted project of your own gets of `/handover` is in
-[getting-started.md](getting-started.md#your-first-loop).
+[install.md](setup/install.md#minimal-config).
 
 Full handover internals:
 [docs/internals/handover-system.md](internals/handover-system.md).

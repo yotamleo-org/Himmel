@@ -8,11 +8,12 @@ Get started
   Install on your project
   What changes on your machine
   Install profiles
+  Update
   Updating, or undoing the install
   Moving from an older install
 Use it
   The daily loop
-  The development graph
+  How a change ships
   Slash commands
   The himmelctl command
   Settings & configuration
