@@ -278,14 +278,15 @@ starts_hook_suites "a hook renamed out of the folder" "$after" "$renamed" "$new_
 got=$(in_copy env PICK_BASE="$after" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
 if [ -n "$got" ] && ! grep -qxF scripts/hooks/bench-hook-stack.test.mjs <<< "$got"; then pass "a changed hook is not taken for a new one"; else fail "a changed hook is taken for a new one: $got"; fi
 if in_copy env PICK_BASE=no-such-base PICK_TREE="$after" bash "$pick" "$new_hook" > /dev/null 2>&1; then fail "an unknown base went green"; else pass "an unknown base stops the pick"; fi
-reviewers=scripts/handover/critics.json around=scripts/handover/test-pr-merge.sh
+reviewers=scripts/handover/critics.json by_move=", which reads the moved scripts/handover/critics.json"
 blob=$(in_copy git rev-parse "$before:$reviewers") && in_copy git read-tree "$before" && in_copy git update-index --force-remove "$reviewers" &&
     in_copy git update-index --add --cacheinfo "100644,$blob,scripts/cr/critics.json" && moved_list=$(in_copy git write-tree) || exit 2
-got=$(in_copy env PICK_WIDE=0 PICK_BASE="$before" PICK_TREE="$moved_list" bash "$pick" "$reviewers" scripts/cr/critics.json 2> /dev/null | cut -f1)
-if grep -qxF "$around" <<< "$got"; then pass "a moved file starts the test that builds a project around a program that loads its reader"; else fail "a moved $reviewers does not start $around"; fi
-if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi
-got=$(in_copy env PICK_WIDE=0 PICK_BASE="$moved_list" PICK_TREE="$moved_list" bash "$pick" scripts/cr/critics.json 2> /dev/null | cut -f1)
-if [ -n "$got" ] && ! grep -qxF "$around" <<< "$got"; then pass "a changed file that stays in its place does not"; else fail "a file that stays in its place starts $around too"; fi
+got=$(in_copy env PICK_WIDE=0 PICK_BASE="$before" PICK_TREE="$moved_list" bash "$pick" "$reviewers" scripts/cr/critics.json 2> /dev/null)
+if grep -qF "$by_move" <<< "$got"; then pass "a moved file starts the tests around the programs that read it"; else fail "a moved $reviewers starts no test of a program that reads it"; fi
+if cut -f1 <<< "$got" | grep -qxF scripts/handover/test-pr-merge.sh; then pass "and the one that turned main red"; else fail "a moved $reviewers does not start scripts/handover/test-pr-merge.sh"; fi
+if [ -z "$(cut -f1 <<< "$got" | sort | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(cut -f1 <<< "$got" | sort | uniq -d)"; fi
+got=$(in_copy env PICK_WIDE=0 PICK_BASE="$moved_list" PICK_TREE="$moved_list" bash "$pick" scripts/cr/critics.json 2> /dev/null)
+if [ -n "$got" ] && ! grep -qF ", which reads the moved " <<< "$got"; then pass "a changed file that stays in its place does not"; else fail "a file that stays in its place counts as moved: $got"; fi
 while read -r path wants; do
     got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" "$path" 2> "$fx/err" | cut -f1)
     for want in $wants; do
