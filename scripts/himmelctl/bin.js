@@ -285,9 +285,10 @@ commands:
                           plain --read-only start (no --port, --agui or
                           --service): it serves this checkout on a free port.
                           Runs in the foreground,
-                          Ctrl-C or 30 min idle exits. Prints ONE URL: the fleet
-                          page of every live session when the AG-UI page is
-                          built, else the config page; both share one rail.
+                          Ctrl-C or 30 min idle exits. Prints ONE URL: Status,
+                          or Configure while no project is set up yet.
+                          --agui alone prints the fleet page of every live
+                          session.
                           --agui [<session-id>|latest] prints the AG-UI run page
                           URL for that session instead (latest: the newest
                           ~/.claude/projects transcript); with no id, the fleet

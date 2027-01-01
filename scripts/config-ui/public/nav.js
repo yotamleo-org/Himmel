@@ -107,7 +107,7 @@ export function barTools({ open, asks, panel = null, here = "console", token }) 
   const n = (count) => (count == null ? "" : ` <b>${count === "?" ? "?" : Number(count)}</b>`);
   const button = (id, inner) => `<button type="button" class="w21-btn" id="${id}" aria-expanded="${panel === id}" aria-controls="w21-pop">${inner}</button>`;
   return button("w21-bell", `<svg class="w21-ic" aria-hidden="true"><use href="#bell"/></svg><span class="w21-sr">Notifications</span>${n(open || null)}`)
-    + `<a class="w21-btn w21-ask" id="w21-needs" href="${pageHref({ here, token, id: "status", view: "needs" })}">Needs you${n(asks)}</a>`
+    + `<a class="w21-btn${asks ? " w21-ask" : ""}" id="w21-needs" href="${pageHref({ here, token, id: "status", view: "needs" })}">Needs you${n(asks)}</a>`
     + button("w21-view", "View settings");
 }
 

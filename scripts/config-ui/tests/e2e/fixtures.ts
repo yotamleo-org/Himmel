@@ -61,7 +61,9 @@ export type Alert = { labels: Record<string, string>; annotations: Record<string
 export type TrackerKind = "jira" | "local" | "github" | "none";
 export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean;
   /** With seedState alone there is no Jira copy, so Status runs on the database. jiraCopy adds the copy and the other local sources. */
-  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean; himmelRepo?: string };
+  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean; himmelRepo?: string;
+  /** No chief works here: nothing names a handover folder. */
+  noChief?: boolean };
 const STATUS_FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
 function statusEnv(dir: string, o: BootOpts): Record<string, string | undefined> {
   if (!o.seedState) return {};
@@ -108,7 +110,8 @@ export const GH_ISSUES = [
   { number: 22, title: "Closed gh issue", state: "CLOSED", stateReason: "COMPLETED", labels: [], milestone: { number: 1, title: "m1" }, updatedAt: "2026-10-02T00:00:00Z" },
 ];
 export type Harness = {
-  url: string; home: string; argv: () => string[]; argvFile: string; stateFiles: () => string[]; stop: () => Promise<void>;
+  /** What himmelctl ui printed; url is the same address without its page. */
+  launch: string; url: string; home: string; argv: () => string[]; argvFile: string; stateFiles: () => string[]; stop: () => Promise<void>;
   ledgerLines: () => number; writeLedger: (rows: object[]) => void; setBullet: (bullet: string) => void; legDoc: string;
   writeFeed: (v: Variant) => void;
 };
@@ -193,7 +196,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
     ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: projectKey, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
     ...statusEnv(dir, o), ...(o.himmelRepo ? { HIMMEL_REPO: o.himmelRepo } : {}),
-    HANDOVER_DIR: hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
+    HANDOVER_DIR: o.noChief ? undefined : hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
   };
   if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off";
   delete env.CADENCE_USAGE_LEDGER;
@@ -206,7 +209,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     child.stderr!.on("data", (d) => (err += d));
     child.stdout!.on("data", (d) => {
       buf += d;
-      const m = /(http:\/\/127\.0\.0\.1:\d+)\/(?:agui\/)?(#t=[0-9a-f]{64})/.exec(buf);
+      const m = /(http:\/\/127\.0\.0\.1:\d+)\/(?:agui\/)?(#t=[0-9a-f]{64}\S*)\s/.exec(buf);
       if (m) ok(`${m[1]}/${m[2]}`);
     });
     child.on("error", fail);
@@ -218,7 +221,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     throw e;
   }).finally(() => clearTimeout(timer));
   return {
-    url, home,
+    launch: url, url: url.replace(/&.*$/, ""), home,
     argv: () => readFileSync(argv, "utf8").split("\n").filter(Boolean),
     argvFile: argv,
     stateFiles: () => (existsSync(state) ? readdirSync(state) : []),
