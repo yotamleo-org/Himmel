@@ -147,6 +147,23 @@ picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]]
     }
 ' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")) || exit 2
+if [ -n "${PICK_WIDE:-}" ]; then
+    linked=$(python3 -I "$here/linked-tests.py" "${PICK_BASE:-}" "${PICK_TREE:-}" <<< "$changed") || { echo "pick-tests: cannot follow the links of the tests" >&2; exit 2; }
+    linked=$(PICKED=$picked awk -F'\t' '
+        BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
+        $1 == "" || $1 in there { next }
+        $3 != "" { print "runs only in the full run, " $3 " s: " $1 " (" $2 ")" > "/dev/stderr"; next }
+        { print $1 "\t" $2 }
+    ' <<< "$linked") || exit 2
+    picked=$picked${picked:+${linked:+$'\n'}}$linked
+    scans=$(git show "${PICK_TREE:-}:scripts/ci/final-check-scans.txt" | PICKED=$picked awk -F'\t' -v most="$PICK_WIDE" '
+        BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
+        $2 == "long" && $3 !~ /^([0-9]+|-)$/ { print "pick-tests: no seconds for the scan " $1 > "/dev/stderr"; bad = 1 }
+        $2 == "long" && $3 ~ /^[0-9]+$/ { rows++; if ($3 + 0 <= most + 0 && !($1 in there)) print $1 "\tscan of the whole tree, " $3 " s" }
+        END { if (!rows || bad) exit 1 }
+    ') || { echo "pick-tests: cannot read the scans of final-check-scans.txt" >&2; exit 2; }
+    picked=$picked${picked:+${scans:+$'\n'}}$scans
+fi
 [ -n "$picked" ] || exit 0
 printf '%s\n' "$picked"
 floor=scripts/lanes/test-keep-floor.sh

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash/PowerShell.
+# PreToolUse hook for Bash.
 #
 # Deterministic destructive-command floor shared by Claude and Codex lanes.
 # Refuses catastrophic, shared-machine and
@@ -46,7 +46,7 @@ tool="${result%%$'\n'*}"
 tool="${tool%$'\r'}"
 cmd="${result#*$'\n'}"
 case "$tool" in
-    Bash|PowerShell|"") ;;
+    Bash|"") ;;
     *) exit 0 ;;
 esac
 
@@ -61,11 +61,95 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     echo "block-destructive-commands: cannot load $_gu_lib - failing closed" >&2
     exit 2
 fi
-guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
-if [ "$tool" != PowerShell ]; then
-    guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
-    guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
+if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | "${BASH:-bash}" "${BASH_SOURCE[0]}" >/dev/null; then
+    echo "    (denied with its special blanks read as ordinary spaces)" >&2
+    exit 2
 fi
+guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+_rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=false -C "$@" 2>/dev/null; }
+_rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
+_rb_outputs=' dist build target coverage htmlcov '
+_rb_mounted() {
+    local rc=1
+    shopt -s nocasematch
+    case "$_rb_mounts" in *" $1"*) rc=0 ;; esac
+    shopt -u nocasematch
+    return "$rc"
+}
+_rb_target() {
+    local p=$1 rel rest part at kind='' up found typed parts
+    case "$p" in */\*) p=${p%/\*} ;; */) p=${p%/} ;; esac
+    p=${p#./}
+    case "/${p#/}/" in *//*|*/./*|*/../*|*\**) return 1 ;; esac
+    typed=$p
+    case "$p" in /*) ;; *) p=$_rb_cwd/$p ;; esac
+    rel=${p#"$_rb_root"/}
+    [ "$rel" != "$p" ] || return 1
+    case "$typed" in /*) typed=$rel ;; esac
+    IFS=/ read -ra parts <<<"$typed"
+    for part in "${parts[@]}"; do
+        case "$_rb_caches" in *" $part "*) kind=${kind:-cache} ;; esac
+        case "$_rb_outputs" in *" $part "*) kind=output ;; esac
+    done
+    [ -n "$kind" ] || return 1
+    _rb_mounts=$(mount) || return 1
+    at=$_rb_root up=$_rb_root rest=$rel/
+    while [ -n "$rest" ]; do
+        part=${rest%%/*} rest=${rest#*/}
+        case "$part" in .[gG][iI][tT]) return 1 ;; esac
+        [ ! -d "$at" ] || up=$at
+        at=$at/$part
+        [ ! -L "$at" ] && ! _rb_mounted "$at " || return 1
+    done
+    [ "$(_rb_git "$up" rev-parse --show-toplevel)" = "$_rb_root" ] || return 1
+    found=$(_rb_git "$_rb_root" ls-files -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
+    if [ "$kind" = output ]; then
+        found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
+    fi
+    [ -e "$at" ] || return 0
+    ! _rb_mounted "$at/" || return 1
+    found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
+}
+_rm_build_only() {
+    local w n=0 end_opts=0 home words
+    local plain='[-_./0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ]'
+    local re="^rm(( +$plain+(/\*)?)+) *(&& *([^&].*))?\$"
+    [ "$tool" = Bash ] && [[ $1 =~ $re ]] || return 1
+    REPLY=${BASH_REMATCH[5]}
+    read -ra words <<<"${BASH_REMATCH[1]}"
+    case "${HOME:-}" in /*) ;; *) return 1 ;; esac
+    if [ -z "$_rb_root" ]; then
+        _rb_cwd=$(jq -rs 'if length == 1 and (.[0].cwd | type) == "string" and ((.[0].tool_input | keys) - ["command", "description", "timeout", "run_in_background"]) == [] then .[0].cwd + "." else "" end' <<<"$input" 2>/dev/null) || return 1
+        case "$_rb_cwd" in *$'\n'*) return 1 ;; /*) ;; *) return 1 ;; esac
+        _rb_cwd=$(cd -P -- "${_rb_cwd%.}" 2>/dev/null && pwd -P && echo .) || return 1
+        _rb_cwd=${_rb_cwd%$'\n.'}
+        case "$_rb_cwd" in *$'\n'*) return 1 ;; esac
+        home=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) || return 1
+        _rb_root=$(_rb_git "$_rb_cwd" rev-parse --show-toplevel) || return 1
+        case "$_rb_root" in /?*) ;; *) return 1 ;; esac
+        case "$_rb_cwd/" in "$_rb_root"/*) ;; *) return 1 ;; esac
+        case "$home/" in "$_rb_root"/*) return 1 ;; esac
+    fi
+    for w in "${words[@]}"; do
+        if [ "$end_opts" = 0 ]; then
+            case "$w" in
+                --) end_opts=1; continue ;;
+                --recursive|--force|--verbose) continue ;;
+                -*) [[ $w =~ ^-[rRfv]+$ ]] || return 1; continue ;;
+            esac
+        fi
+        n=$((n + 1))
+        [ "$n" -le 16 ] && _rb_target "$w" || return 1
+    done
+    [ "$n" -ge 1 ]
+}
+_rb_root='' _rb_cwd='' _rb_cut=''
+while _rm_build_only "$cmd"; do
+    cmd=$REPLY _rb_cut=1
+    [ -n "$cmd" ] || exit 0
+done
+
+guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 
 # shellcheck disable=SC2030,SC2031
 cmd_lc=$(export LC_ALL=C; printf '%s' "$cmd" | tr '[:upper:]\n\r' '[:lower:];;')
@@ -381,15 +465,7 @@ fi
 if contains "${CMDPOS}"'schtasks(\.exe)?[[:space:]]+(/create|/change|/delete|/end|/run|/config)([^[:alnum:]_.-]|$)'; then
     deny "scheduled-task mutation"
 fi
-SCHEDVERBS='(register|unregister|set|start|stop|disable|enable)-scheduledtask([^[:alnum:]_.-]|$)'
-if contains "${CMDPOS}${SCHEDVERBS}" \
-    || contains '(^|[{])[[:space:]]*["'\'']?'"${SCHEDVERBS}"; then
-    deny "scheduled-task mutation"
-fi
-if contains '(^|[|;&(={`])[[:space:]]*new-object[^|;&]*-c[[:alnum:]]*[[:space:]]*[:=]?[[:space:]]*[("'\'']*schedule\.service([^[:alnum:]_.-]|$)'; then
-    deny "scheduled-task mutation (com)"
-fi
-if contains "${CMDPOS}"'(taskkill|stop-process|pskill)(\.exe)?([^[:alnum:]_.-]|$)'; then
+if contains "${CMDPOS}"'(taskkill|pskill)([^[:alnum:]_.-]|$)'; then
     deny "process termination"
 fi
 if contains '(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9'; then
@@ -937,7 +1013,6 @@ case "$_rm_long_hit:$cmd_lc" in
         _gp_scan "$_gp_lc" 0
         ;;
 esac
-if [ "$tool" = PowerShell ] && [ "$_rm_long_hit" = 1 ]; then _rm_blind=1; fi
 if [ "$_rm_long_hit" = 1 ] && { [ "$_rm_flag" = 1 ] || [ "$_rm_blind" = 1 ]; }; then
     deny "recursive rm"
 fi
@@ -989,8 +1064,7 @@ fi
 if contains '(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\.exe)?[[:space:]][^;&|]*(<\(|\$\(|`)[[:space:]]*(curl|wget)(\.exe)?([^[:alnum:]_.-]|$)'; then
     deny "remote exec substitution"
 fi
-if contains '(^|[^[:alnum:]_.-])(iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)(\.exe)?[^|;&]*\|[[:space:]]*(iex|invoke-expression)([^[:alnum:]_.-]|$)' \
-   || contains '(^|[^[:alnum:]_.-])(iex|invoke-expression)[^;&|]*(iwr|irm|invoke-webrequest|invoke-restmethod)([^[:alnum:]_.-]|$)'; then
+if contains '(^|[^[:alnum:]_.-])(curl|wget)[^|;&]*\|[[:space:]]*iex([^[:alnum:]_.-]|$)'; then
     deny "remote exec iex"
 fi
 _remote_dl_run() {

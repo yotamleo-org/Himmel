@@ -144,7 +144,7 @@ function mirror(issues: Array<{ key: string; fixVersions: string[]; status?: str
 }
 
 async function setup() {
-  declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
   freeze(ctx(), { version: 'v1', keys: ['K-1'], decision: '104', verbatim: 'frozen at 1' });
   leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
 }
@@ -462,7 +462,7 @@ describe('release engine', () => {
       mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v1'] }]);
       const c2 = (env: Record<string, string> = {}): Ctx => ({ ...ctx(env), release: 'R2', dir: join(root, 'release', 'R2'), keyPath: join(root, 'keys', 'R2.key'), now: () => new Date('2026-10-21T10:00:02.000Z') });
       const rm2 = { ...rmEnv, HIMMEL_RM_RELEASE: 'R2' };
-      declare(c2(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R2 = v1 + v2', mode: 'observe' });
+      declare(c2(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R2 = v1 + v2' });
       leaseAcquire(c2(rm2), { expectEpoch: 0, doc: DOC, session: 'rm-2' });
       const q2 = request(c2(), { verb: 'INTAKE', key: 'K-2', from_v: 'v1', to_v: null, why: 'w', evidence: {}, from: 'console' });
       claim(c2(rm2));
@@ -1079,7 +1079,7 @@ describe('release engine', () => {
   });
 
   it('refuses a ruling with no lease owner', () => {
-    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'v', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'v' });
     expect(() => claim(ctx(rmEnv))).toThrow(/no lease owner/);
   });
 
@@ -1324,11 +1324,11 @@ describe('release engine', () => {
   });
 
   it('keeps operator acts and requests out of the RM and of chief-spawned workers', () => {
-    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
+    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v' }))
       .toThrow(/chief-spawned worker/);
-    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: 't3' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
+    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: 't3' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v' }))
       .toThrow(/chief-spawned worker/);
-    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v' });
     expect(() => request(ctx(rmEnv), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'rm' }))
       .toThrow(/the chief writes requests/);
   });
@@ -1344,7 +1344,7 @@ describe('release engine', () => {
   });
 
   it('refuses a lease acquire from a session bound to another release, and writes no lease', () => {
-    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v' });
     const leaseFile = join(ctx().dir, 'lease.json');
     const before = existsSync(leaseFile) ? readFileSync(leaseFile, 'utf8') : null;
     expect(() => leaseAcquire(ctx({ ...rmEnv, HIMMEL_RM_RELEASE: 'R2' }), { expectEpoch: 0, doc: DOC, session: 'rm-2' })).toThrow(/bound to R2, not R1/);
@@ -1443,11 +1443,6 @@ describe('release engine', () => {
     const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'red main', evidence: {}, from: 'console' });
     claim(ctx(rmEnv));
     expect(admit(q.req, { authority: { kind: 'operator', ref: 'O-R1-emergency' } }).id).toBe('R-R1-0001');
-  });
-
-  it('declares observe only: live waits for the activation barrier', () => {
-    expect(() => declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'live' }))
-      .toThrow(/activation barrier/);
   });
 
   it('a long async lock holder keeps its lock fresh and never unlinks a successor', async () => {
@@ -1554,7 +1549,7 @@ describe('admission rows enter the reducer through reduceLoaded', () => {
   });
 
   it('bad admissions line: rule() and rmRun still run', async () => {
-    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
     mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
     writeFileSync(ledger(), 'not json at all\n');
     request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
@@ -1576,7 +1571,7 @@ describe('T8 U7: request, ruling, apply and readback converge once from every fa
   }));
   const noJudge: Judge = async () => { throw new Error('the judge is never asked with nothing claimed'); };
   const declared = (member: boolean) => {
-    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
     mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
     if (member) jira.fv.set('K-2', ['v1']);
     return request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
@@ -1741,7 +1736,7 @@ describe('T8 U7: seed from the 2026-11-16 correction audit', () => {
   });
 
   it('the divergence is visible with a fresh mirror and an empty queue, and one normal path per key makes Jira equal the signed placement', async () => {
-    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
     mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
     writeFileSync(join(root, 'specs', 'decisions', `verbatim-decision-${seed.decision}-synthetic.txt`), `Synthetic words for this scratch fixture, not the operator's:\n\n"${WORDS}"\n`);
     for (const k of originals) jira.fv.set(k, ['v1']);
@@ -1823,7 +1818,7 @@ describe('nothing leaves a version (S2)', () => {
     vi.stubEnv('HOME', join(root, 'home'));
     mkdirSync(join(root, 'home', '.himmel', 'state', 'jira-mirror'), { recursive: true });
     writeFileSync(join(root, 'home', '.himmel', 'state', 'jira-mirror', 'K.versions.tsv'), 'v0\ttrue\t\tfalse\nv1\tfalse\t\tfalse\nv2\tfalse\t\tfalse\nv3\tfalse\t\tfalse\n');
-    declare(ctx(), { project: 'K', versions: ['v1', 'v2', 'v3'], decision: '106', verbatim: 'R = v1 + v2 + v3', mode: 'observe' });
+    declare(ctx(), { project: 'K', versions: ['v1', 'v2', 'v3'], decision: '106', verbatim: 'R = v1 + v2 + v3' });
     leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
   });
 
@@ -2036,7 +2031,7 @@ describe('nothing leaves a version (S2)', () => {
 
     it('two declarations naming the project are both returned', () => {
       declare({ ...ctx(), release: 'R2', dir: join(root, 'release', 'R2'), keyPath: join(root, 'keys', 'R2.key') },
-        { project: 'K', versions: ['v4'], decision: '107', verbatim: 'R2 = v4', mode: 'observe' });
+        { project: 'K', versions: ['v4'], decision: '107', verbatim: 'R2 = v4' });
       expect((releaseForProject(env(), 'K') as Array<{ release: string }>).map((d) => d.release)).toEqual(['R1', 'R2']);
     });
 
@@ -2051,7 +2046,7 @@ describe('the gate relax (S3, I7)', () => {
     vi.stubEnv('HOME', join(root, 'home'));
     mkdirSync(join(root, 'home', '.himmel', 'state', 'jira-mirror'), { recursive: true });
     writeFileSync(join(root, 'home', '.himmel', 'state', 'jira-mirror', 'K.versions.tsv'), 'v1\tfalse\t\tfalse\nv2\tfalse\t\tfalse\n');
-    declare(ctx(), { project: 'K', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'K', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
   });
 
   it('an operator-directed INTAKE filed with no words is ruled ADMIT into the current version by the door, door:operator-ask', async () => {

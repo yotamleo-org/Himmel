@@ -19,7 +19,7 @@ sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{
 
 co="$tmp/checkout"; PIN="$co/scripts/hooks/lib/phase-pin.sh"
 mkdir -p "$co/scripts/himmel/phase" "$co/scripts/hooks/lib" "$co/scripts/lib"
-cp "$HERE/../lib/resolve-node.sh" "$co/scripts/lib/"
+cp "$HERE/../lib/resolve-node.sh" "$HERE/../lib/release-check.sh" "$co/scripts/lib/"
 cp "$HERE/phase-program.sh" "$HERE/phase-entry.sh" "$co/scripts/himmel/"
 CMD="$co/scripts/himmel/phase-program.sh"
 BIN="$HOME/.himmel/phase/himmel"
@@ -42,14 +42,56 @@ check "no pin file: on is refused, and says why" "$(bash -p "$CMD" on "$built" "
 rc=1"
 check "no pin file: nothing placed" "$(place_state)" "absent"
 printf '%s\n' "export PHASE_PIN_WRAPPER=$zeros" > "$PIN"
-check "a pin file without a program line: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: the pin file of this checkout has no program line for this computer; nothing changed
+check "a pin file without a program line: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: the pin file of this checkout has another form; nothing changed
 rc=1"
+case "$(uname -sm)" in
+    'Linux x86_64') mine=linux_amd64 other=darwin_arm64 ;;
+    'Linux aarch64') mine=linux_arm64 other=linux_amd64 ;;
+    'Darwin arm64') mine=darwin_arm64 other=linux_amd64 ;;
+    *) mine=darwin_amd64 other=linux_amd64 ;;
+esac
+say_on() { OSTYPE=$1 HOSTTYPE=$2 bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?"; }
+line_of() { printf 'export PHASE_PIN_PROGRAM_%s=%s' "$1" "$2"; }
+pin_of() { printf '%s\n' '# shellcheck shell=bash' "export PHASE_PIN_PROGRAM=$1" "${@:2}" > "$PIN"; }
+bare="export PHASE_PIN_WRAPPER=$zeros"
+entry_of() { printf "export PHASE_PIN_ENTRY='%s'" "$1"; }
+chain_entry="$(entry_of "shell-chain $zeros $zeros")"
+wrapper="$bare"$'\n'"$chain_entry"
+another_form="phase program: the pin file of this checkout has another form; nothing changed
+rc=1"
+pin_of "$zeros" "$(line_of "$mine" "$digest")" "$wrapper"
+check "the pin names a digest for this system: on places it" "$(say_on "$OSTYPE" "$HOSTTYPE")" "phase program: on, $digest
+rc=0"
+cmd off
+for faked in 'darwin26 arm64' 'linux-gnu x86_64'; do
+    pin_of "$digest" "$(line_of "$other" "$digest")" "$wrapper"
+    check "only another system has a line, the environment says $faked: on is refused" "$(say_on "${faked% *}" "${faked#* }")" "phase program: the pin file of this checkout has no program line for this computer; nothing changed
+rc=1"
+done
+pin_of "$zeros" "$(line_of "$mine" "$digest")" "$(line_of "$mine" "$digest")" "$wrapper"
+check "this system twice: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+pin_of "$zeros" "$wrapper" "$(line_of "$mine" "$digest")"
+check "a system after the wrapper: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+printf '%s\n' '# shellcheck shell=bash' "$(line_of "$mine" "$digest")" "$wrapper" > "$PIN"
+check "no general program line: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+pin_of "$digest" "$wrapper"
+printf '%s' "$(cat "$PIN")" > "$PIN.cut" && mv "$PIN.cut" "$PIN"
+check "no end of line at the end: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+for fault in "" "$(entry_of "shell-chain $zeros")" "$(entry_of "shell-chain $zeros $zeros $zeros")" "$(entry_of "shell-chain $zeros ${zeros%0}g")" \
+    "$(entry_of "shell/chain $zeros $zeros")" "${chain_entry%?}" "$chain_entry"$'\n'"$chain_entry" "$chain_entry"$'\n'"$(entry_of "a-check $zeros $zeros")"; do
+    printf '%s\n' '# shellcheck shell=bash' "export PHASE_PIN_PROGRAM=$digest" "$bare" ${fault:+"$fault"} > "$PIN"
+    check "an entry line the starter does not take (${fault:-none}): on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+done
+pin_of "$digest" "$wrapper"
+printf '%s\0\n' "$(cat "$PIN")" > "$PIN.zero" && mv "$PIN.zero" "$PIN"
+check "a zero byte at the end of a line: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+check "a pin file of another form: nothing placed" "$(place_state)" "absent"
 write_pin "$zeros"
 
 cmd on "$built" 0000000000000000000000000000000000000000000000000000000000000000
 check "wrong digest: refused" "$rc" "1"
 check "wrong digest: nothing placed" "$(place_state)" "absent"
-check "wrong digest: no leftover file" "$(find "$HOME/.himmel/phase" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+check "wrong digest: no leftover file" "$(find "$HOME/.himmel/phase" -type f ! -name off 2>/dev/null | wc -l | tr -d ' ')" "0"
 write_pin "$digest"
 
 mkdir -p "$tmp/failing"; printf '#!/bin/sh\nexit 1\n' > "$tmp/failing/sha256sum"; chmod 755 "$tmp/failing/sha256sum"
@@ -100,13 +142,16 @@ check "a later wrong file: the placed one stays" "$(sha_of "$BIN")" "$digest"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/second"
 mkdir -p "$tmp/slow-mv"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) [ -e "%s/ran" ] || { : > "%s/ran"; bash -p "%s" on "%s/second" %s > /dev/null 2>&1; echo $? > "%s/second-rc"; } ;; esac\n' \
-    "$(command -v mv)" "$tmp" "$tmp" "$CMD" "$tmp" "$(sha_of "$tmp/second")" "$tmp" > "$tmp/slow-mv/mv"
+printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) [ -e "%s/ran" ] || { : > "%s/ran"; cat "%s/second-pin" > "%s"; bash -p "%s" on "%s/second" %s > /dev/null 2>&1; echo $? > "%s/second-rc"; } ;; esac\n' \
+    "$(command -v mv)" "$tmp" "$tmp" "$tmp" "$PIN" "$CMD" "$tmp" "$(sha_of "$tmp/second")" "$tmp" > "$tmp/slow-mv/mv"
 chmod 755 "$tmp/slow-mv/mv"
-printf 'export PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
+write_pin "$(sha_of "$tmp/second")"
+mv "$PIN" "$tmp/second-pin"
+write_pin "$digest"
 PATH="$tmp/slow-mv:$PATH" bash -p "$CMD" on "$built" "$digest" > /dev/null 2>&1
 check "two on side by side: the record is the standing program's" "$(sed -n 's/^sha256=//p' "$RECORD")" "$(sha_of "$BIN")"
 check "two on side by side: the second is refused" "$(cat "$tmp/second-rc")" "1"
+write_pin "$digest"
 
 check "state: the placed file agrees with its record" "$(bash -p "$CMD" state | head -n 1)" "program: $digest"
 printf '\n' >> "$BIN"
@@ -142,6 +187,148 @@ check "a pin file lets the wrapper start the program before a call" \
     "$(printf '{"session_id":"s-1"}' | CLAUDE_PROJECT_DIR="$co" bash -p "$co/scripts/himmel/phase-entry.sh" PreToolUse shell-chain 180 'echo today' 2>&1)" ""
 cmd off
 
+cmd off
+rm "$HOME/.himmel/phase/off"
+git -C "$co" init -q -b main
+git -C "$co" config user.name t
+git -C "$co" config user.email t@invalid
+save_pin() { git -C "$co" add -A && git -C "$co" commit -q --allow-empty -m pin; }
+on_main() { git -C "$co" update-ref refs/remotes/origin/main HEAD; }
+mkdir -p "$tmp/net"
+cat > "$tmp/net/curl" <<'NET'
+#!/bin/sh
+for last in "$@"; do :; done
+while [ $# -gt 1 ]; do [ "$1" != -o ] || out=$2; shift; done
+echo "$last" >> "$ASKED"
+[ -z "$MEANWHILE" ] || sh -c "$MEANWHILE" > /dev/null 2>&1
+[ -n "$SERVED" ] || { echo "curl: (22) 404" >&2; exit 22; }
+cat "$SERVED" > "$out"
+NET
+chmod 755 "$tmp/net/curl"
+export ASKED="$tmp/asked" MEANWHILE=''
+fetch() { : > "$ASKED"; said=$(SERVED=$2 PATH="$tmp/net:$PATH" bash -p "$CMD" "$1" 2>&1); rc=$?; }
+left() { find "$HOME/.himmel" -mindepth 1 -name '.*' ! -name '.tick' | wc -l | tr -d ' '; }
+
+pin_of "$digest" "$wrapper"
+save_pin; on_main
+fetch fetch "$built"
+check "no line per system: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "3 absent 0"
+pin_of "$digest" "$(line_of "$other" "$digest")" "$wrapper"
+save_pin; on_main
+fetch fetch "$built"
+check "no line for this system: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "3 absent 0"
+pin_of "$zeros" "$(line_of "$mine" "$digest")" "$wrapper"
+save_pin
+fetch fetch "$built"
+check "a pin file that is not on main: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+on_main
+fetch due "$built"
+check "due: names the digest and places nothing" "$rc $said $(place_state)" "0 $digest absent"
+fetch fetch "$tmp/second"
+check "another file is served: nothing is placed" "$rc $(place_state) $(left)" "1 absent 0"
+fetch fetch ""
+check "nothing is served: nothing is placed" "$rc $(place_state) $(left)" "1 absent 0"
+fetch fetch "$built"
+check "the named file is served: it is placed" "$rc $(sha_of "$BIN") $(left)" "0 $digest 0"
+check "it is asked for by its digest" "$(cat "$ASKED")" "https://github.com/yotamleo-org/Himmel/releases/download/phase-program/himmel-$digest"
+fetch fetch "$built"
+check "it is placed already: nothing is fetched" "$rc $(wc -l < "$ASKED" | tr -d ' ')" "3 0"
+fetch due "$built"
+check "it is placed already: nothing is due" "$rc" "3"
+printf '\n' >> "$BIN"
+fetch fetch "$built"
+check "the placed file was changed: the named one comes back" "$rc $(sha_of "$BIN")" "0 $digest"
+cmd off
+fetch fetch "$built"
+check "switched off by hand: an update does not place it again" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "3 absent 0"
+cmd on "$built" "$digest"
+rm "$BIN"
+fetch due "$built"
+check "switched on by hand again: an update goes on placing it" "$rc $said" "0 $digest"
+echo '# own change' >> "$PIN"
+fetch fetch "$built"
+check "a pin file with a change of one's own: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+git -C "$co" checkout -q -- "$PIN"
+MEANWHILE="bash -p '$CMD' off"
+fetch fetch "$built"
+check "switched off during the download: it stays off" "$rc $(place_state) $([ -f "$HOME/.himmel/phase/off" ] && echo marked)" "1 absent marked"
+MEANWHILE=''
+mkdir -p "$tmp/off-mv"
+cat > "$tmp/off-mv/mv" <<OFFMV
+#!/bin/sh
+"$(command -v mv)" "\$@" || exit
+case "\$3" in */.himmel/phase/placed) : > "$HOME/.himmel/phase/off" ;; esac
+OFFMV
+chmod 755 "$tmp/off-mv/mv"
+rm "$HOME/.himmel/phase/off"
+PATH="$tmp/off-mv:$PATH" fetch fetch "$built"
+check "switched off while it is being placed: it is off" "$rc $(place_state) $(left)" "1 absent 0"
+cat > "$tmp/off-mv/mv" <<OFFMV
+#!/bin/sh
+case "\$3" in */.himmel/phase/placed) : > "$HOME/.himmel/phase/off"; exit 1 ;; esac
+exec "$(command -v mv)" "\$@"
+OFFMV
+rm "$HOME/.himmel/phase/off"
+PATH="$tmp/off-mv:$PATH" fetch fetch "$built"
+check "switched off and the record cannot be written: it is off" "$rc $(place_state) $(left)" "1 absent 0"
+rm "$HOME/.himmel/phase/off"
+echo keep > "$tmp/target"
+ln -s "$tmp/target" "$HOME/.himmel/phase/off"
+fetch fetch "$built"
+check "the off mark is a link: it counts as off" "$rc $(place_state)" "3 absent"
+cmd off
+check "off does not write through a link" "$rc $(cat "$tmp/target") $([ -L "$HOME/.himmel/phase/off" ] && echo link || echo file)" "0 keep file"
+rm "$HOME/.himmel/phase/off"
+mv "$HOME/.himmel/phase" "$tmp/elsewhere"
+ln -s "$tmp/elsewhere" "$HOME/.himmel/phase"
+fetch fetch "$built"
+check "the program's folder is a link: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+rm "$HOME/.himmel/phase"
+mv "$tmp/elsewhere" "$HOME/.himmel/phase"
+MEANWHILE="mv '$HOME/.himmel/phase' '$tmp/elsewhere' && ln -s '$tmp/elsewhere' '$HOME/.himmel/phase'"
+fetch fetch "$built"
+check "the program's folder becomes a link during the download: nothing is placed" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 1"
+MEANWHILE=''
+rm "$HOME/.himmel/phase"
+mv "$tmp/elsewhere" "$HOME/.himmel/phase"
+echo ": > '$ASKED.ran'" >> "$co/scripts/lib/release-check.sh"
+fetch fetch "$built"
+check "a changed helper beside it: it is read, not run" "$rc $(sha_of "$BIN") $([ -e "$ASKED.ran" ] && echo ran || echo not)" "0 $digest not"
+git -C "$co" checkout -q -- "$co/scripts/lib/release-check.sh"
+chmod 644 "$BIN"
+fetch fetch "$built"
+check "the placed file cannot be run: it is placed again" "$rc $([ -x "$BIN" ] && echo runs || echo not)" "0 runs"
+touch -t 202401010000 "$BIN"
+fetch fetch "$built"
+check "the record does not fit the placed file: it is placed again" "$rc $(wc -l < "$ASKED" | tr -d ' ')" "0 1"
+rm "$BIN"
+git -C "$co" update-index --assume-unchanged "$PIN"
+pin_of "$zeros" "$(line_of "$mine" "$(sha_of "$tmp/second")")" "$wrapper"
+fetch fetch "$tmp/second"
+check "a change git was told not to see: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+git -C "$co" update-index --no-assume-unchanged "$PIN"
+git -C "$co" checkout -q -- "$PIN"
+git -C "$co" checkout -q -b side
+pin_of "$zeros" "$(line_of "$mine" "$(sha_of "$tmp/second")")" "$wrapper"
+save_pin
+git -C "$co" checkout -q main
+git -C "$co" commit -q --allow-empty -m other
+git -C "$co" merge -q -s ours -m join side
+on_main
+git -C "$co" checkout -q side
+fetch fetch "$tmp/second"
+check "main joined this branch but kept its own pin: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+git -C "$co" checkout -q main
+said=$(bash -p "$CMD" due side 2>&1); rc=$?
+check "due for a commit: its pin file counts, not the one here" "$rc" "1"
+git -C "$co" checkout -q side
+said=$(bash -p "$CMD" due main 2>&1); rc=$?
+check "due for a commit: names the digest of that commit" "$rc $said" "0 $digest"
+git -C "$co" checkout -q main
+pin_of "$zeros" "$(line_of "$mine" "$(sha_of "$tmp/second")")" "$wrapper"
+fetch fetch "$tmp/second"
+check "a well-formed pin file that is not committed: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+
 cmd
 check "no verb: usage" "$rc" "2"
 cmd on "$built"
@@ -158,7 +345,7 @@ check "no new file can be made: the caller's folder is left alone" "$(find "$tmp
 check "no new file can be made: the lock is gone" "$([ -d "$HOME/.himmel/phase/.lock" ] && echo held || echo free)" "free"
 
 cmd on "$built" "$digest"
-printf 'export PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
+write_pin "$(sha_of "$tmp/second")"
 printf 'PreToolUse one x y z\n' > "$tmp/list"
 cat > "$tmp/no-cp/cp" <<NOCP
 #!/bin/sh

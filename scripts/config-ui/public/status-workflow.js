@@ -1,16 +1,11 @@
 // The Workflow view: today's state chart with main line, side ways, live counts and clickable details.
 import { collectOpenPrs, isHoldTicket, isQueuedPr, link, make, many, prBucket, prLink, span } from "./status.js";
 import { CLEAR } from "./status-breakdown.js";
-import { btn, fmt, pick, press, seg, swatch, tint, tip } from "./status-live.js";
+import { btn, pick, tint } from "./status-live.js";
 
 const openBreakdown = (go, step) => go({ ...CLEAR, view: "breakdown", step });
 
 const NS = "http://www.w3.org/2000/svg";
-const LOOKS = [["all", "Whole chain"], ["main", "Main line"], ["lanes", "By short step"], ["built", "How built"]];
-const KINDS = {
-  rep: ["Reported", "Live tickets, pull requests or runs are counted here.", "None."],
-  code: ["In the code, not reported", "Part of today’s flow, not reported by the model yet.", "None."],
-};
 const PLACES = {
   local: "Local machine",
   worktree: "Worktree",
@@ -32,22 +27,22 @@ const STAGES = [
   { id: "done", label: "On main", gate: "Full run green", gateWhy: "The full suite runs on main after every tenth merge and nightly.", step: "done/merged" },
 ];
 const STATES = [
-  { id: "backlog", t: "Backlog", c: "todo", col: 0, row: 0, reported: true, who: ["Chief"], where: ["local"], steps: ["todo/backlog"], why: "Not pulled into active work yet.", back: [] },
-  { id: "ready", t: "Ready to start", c: "todo", col: 0, row: 1, reported: true, who: ["Chief"], where: ["local"], steps: READY_LIST, why: "Ready for one worker to take in its own copy of the code.", back: [] },
-  { id: "build", t: "Build and prove", c: "agent", col: 0, row: 2, reported: true, who: ["Worker"], where: ["worktree", "host"], steps: ["agent/building"], why: "One worker owns the ticket in its own worktree, writes a test that fails before and passes after, runs the proof on a test machine and shows it works end to end.", back: [] },
-  { id: "review", t: "Reader and judge", c: "built", col: 0, row: 3, reported: true, who: ["Reader", "Judge"], where: ["worktree"], steps: [], why: "Two read-only sub-agents run side by side: a reader from another model family checks the diff, and a judge checks the change and its proof against the ticket.", back: [] },
-  { id: "upload", t: "Pull request opened", c: "review", col: 0, row: 4, reported: true, who: ["Worker"], where: ["github"], steps: ["wf/upload"], why: "The worker pushes the branch, opens the pull request and runs gh pr merge --squash --auto.", back: [] },
-  { id: "checks", t: "PR checks", c: "checks", col: 0, row: 5, reported: true, who: ["GitHub Actions"], where: ["ci"], steps: ["wf/checks"], why: "pr.yml runs three safety scans (secret-scan, leak-classes, security-scan), lint on the changed lines and the affected tests for the changed files.", back: [] },
-  { id: "passed", t: "Checks passed", c: "go", col: 0, row: 6, reported: true, who: ["GitHub"], where: ["github"], steps: ["wf/passed"], why: "All pull request checks passed and the pull request is not yet in the merge queue.", back: [] },
-  { id: "queue", t: "Merge queue", c: "go", col: 0, row: 7, reported: true, who: ["GitHub"], where: ["github"], steps: ["wf/queue"], why: "Pull requests queued in merge-when-green or with auto-merge armed wait here to squash-merge into main.", back: [] },
-  { id: "merged", t: "Merged on main", c: "done", col: 0, row: 8, reported: true, who: ["GitHub"], where: ["github"], steps: ["done/merged"], why: "Squash-merged into main and the ticket is done.", back: [] },
-  { id: "full-ci", t: "Full test run on main", c: "done", col: 0, row: 9, reported: true, who: ["GitHub Actions"], where: ["ci"], steps: [], why: "main-full.yml runs the full ci.yml test suite on main after every tenth merge and once a night if main moved. A new version is tagged only where a full run passed.", back: [] },
-  { id: "hold", t: "On hold", c: "todo", col: 1, row: 1, reported: true, who: ["Chief"], where: ["local"], steps: HOLD_LIST, why: "Waiting on another ticket, a file held by another worker, a blocked start or a hold on the ticket or pull request.", back: [["ready", "the blocker merges or the hold lifts"]] },
-  { id: "finding", t: "Review finding", c: "built", col: 1, row: 3, reported: true, who: ["Worker", "Reader"], where: ["worktree"], steps: [], why: "The reader or judge found a problem. The worker fixes it, checks again and sends the fix back to the one who found it.", back: [["review", "fixed and re-checked"]] },
-  { id: "conflict", t: "Conflict with main", c: "review", col: 1, row: 4, reported: true, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"], why: "Main changed the same lines. The worker merges main in, resolves the conflict and checks run again.", back: [["checks", "conflicts resolved and pushed"]] },
-  { id: "red-check", t: "Red check", c: "checks", col: 1, row: 5, reported: true, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/red-check"], why: "A safety scan, lint or test check failed. The worker fixes the cause, pushes a new commit and PR checks run again.", back: [["checks", "fix pushed"]] },
-  { id: "operator", t: "Waiting for the operator", c: "go", col: 1, row: 6, reported: true, who: ["You"], where: ["github"], steps: ["wf/operator"], why: "Only a change from outside or from a robot account waits for your approval before merging.", back: [["passed", "approved"]] },
-  { id: "red-main", t: "Red main", c: "done", col: 1, row: 9, reported: true, bad: true, who: ["Worker"], where: ["worktree"], steps: [], why: "The full test run on main failed. One worker is put on the repair while other green pull requests keep merging; the repair PR re-runs the full suite on main.", back: [["full-ci", "repair pull request merged"]] },
+  { id: "backlog", t: "Backlog", c: "todo", col: 0, row: 0, who: ["Chief"], where: ["local"], steps: ["todo/backlog"], why: "Not pulled into active work yet.", back: [] },
+  { id: "ready", t: "Ready to start", c: "todo", col: 0, row: 1, who: ["Chief"], where: ["local"], steps: READY_LIST, why: "Ready for one worker to take in its own copy of the code.", back: [] },
+  { id: "build", t: "Build and prove", c: "agent", col: 0, row: 2, who: ["Worker"], where: ["worktree", "host"], steps: ["agent/building"], why: "One worker owns the ticket in its own worktree, writes a test that fails before and passes after, runs the proof on a test machine and shows it works end to end.", back: [] },
+  { id: "review", t: "Reader and judge", c: "built", col: 0, row: 3, who: ["Reader", "Judge"], where: ["worktree"], steps: [], why: "Two read-only sub-agents run side by side: a reader from another model family checks the diff, and a judge checks the change and its proof against the ticket.", back: [] },
+  { id: "upload", t: "Pull request opened", c: "review", col: 0, row: 4, who: ["Worker"], where: ["github"], steps: ["wf/upload"], why: "The worker pushes the branch, opens the pull request and runs gh pr merge --squash --auto.", back: [] },
+  { id: "checks", t: "PR checks", c: "checks", col: 0, row: 5, who: ["GitHub Actions"], where: ["ci"], steps: ["wf/checks"], why: "pr.yml runs three safety scans (secret-scan, leak-classes, security-scan), lint on the changed lines and the affected tests for the changed files.", back: [] },
+  { id: "passed", t: "Checks passed", c: "go", col: 0, row: 6, who: ["GitHub"], where: ["github"], steps: ["wf/passed"], why: "All pull request checks passed and the pull request is not yet in the merge queue.", back: [] },
+  { id: "queue", t: "Merge queue", c: "go", col: 0, row: 7, who: ["GitHub"], where: ["github"], steps: ["wf/queue"], why: "Pull requests queued in merge-when-green or with auto-merge armed wait here to squash-merge into main.", back: [] },
+  { id: "merged", t: "Merged on main", c: "done", col: 0, row: 8, who: ["GitHub"], where: ["github"], steps: ["done/merged"], why: "Squash-merged into main and the ticket is done.", back: [] },
+  { id: "full-ci", t: "Full test run on main", c: "done", col: 0, row: 9, who: ["GitHub Actions"], where: ["ci"], steps: [], why: "main-full.yml runs the full ci.yml test suite on main after every tenth merge and once a night if main moved. A new version is tagged only where a full run passed.", back: [] },
+  { id: "hold", t: "On hold", c: "todo", col: 1, row: 1, who: ["Chief"], where: ["local"], steps: HOLD_LIST, why: "Waiting on another ticket, a file held by another worker, a blocked start or a hold on the ticket or pull request.", back: [["ready", "the blocker merges or the hold lifts"]] },
+  { id: "finding", t: "Review finding", c: "built", col: 1, row: 3, who: ["Worker", "Reader"], where: ["worktree"], steps: [], why: "The reader or judge found a problem. The worker fixes it, checks again and sends the fix back to the one who found it.", back: [["review", "fixed and re-checked"]] },
+  { id: "conflict", t: "Conflict with main", c: "review", col: 1, row: 4, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"], why: "Main changed the same lines. The worker merges main in, resolves the conflict and checks run again.", back: [["checks", "conflicts resolved and pushed"]] },
+  { id: "red-check", t: "Red check", c: "checks", col: 1, row: 5, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/red-check"], why: "A safety scan, lint or test check failed. The worker fixes the cause, pushes a new commit and PR checks run again.", back: [["checks", "fix pushed"]] },
+  { id: "operator", t: "Waiting for the operator", c: "go", col: 1, row: 6, who: ["You"], where: ["github"], steps: ["wf/operator"], why: "Only a change from outside or from a robot account waits for your approval before merging.", back: [["passed", "approved"]] },
+  { id: "red-main", t: "Red main", c: "done", col: 1, row: 9, bad: true, who: ["Worker"], where: ["worktree"], steps: [], why: "The full test run on main failed. One worker is put on the repair while other green pull requests keep merging; the repair PR re-runs the full suite on main.", back: [["full-ci", "repair pull request merged"]] },
 ];
 const STATE_BY_ID = Object.fromEntries(STATES.map((s) => [s.id, s]));
 const STAGE_BY_ID = Object.fromEntries(STAGES.map((s) => [s.id, s]));
@@ -59,7 +54,7 @@ const ROLES = [
   ["You", "Decide what only you can decide.", ["Approve pull requests from outside authors or robot accounts", "Answer what is under Needs you"]],
 ];
 
-const localUi = { wv: "all", wn: "", ws: "", wk: "", ww: "", wp: "", wa: "" };
+const localUi = { wn: "", ws: "", ww: "", wp: "", wa: "" };
 let lastPop = "";
 
 const srcBad = (model, id) => !!model.sources?.[id] && model.sources[id].state !== "ok";
@@ -150,22 +145,19 @@ function readData(model) {
 
   const countLabel = (s) => {
     const d = items[s.id];
-    if (!s.reported || d.count === null) return "–";
+    if (d.count === null) return "–";
     return many(d.count, d.unit);
   };
   const stageTotal = (stageId) => {
-    const mine = STATES.filter((s) => s.c === stageId && s.reported);
-    if (!mine.length) return null;
     let total = 0;
-    for (const s of mine) {
+    for (const s of STATES.filter((x) => x.c === stageId)) {
       const c = items[s.id].count;
       if (c === null) return null;
       total += c;
     }
     return total;
   };
-  const kindOf = (s) => (s.reported ? "rep" : "code");
-  return { items, prs, countLabel, stageTotal, kindOf };
+  return { items, prs, countLabel, stageTotal };
 }
 
 function svgEl(tag, attrs = {}, text) {
@@ -196,14 +188,13 @@ function subLine(s) {
 }
 
 function drawNode(nodesG, s, x, y, w, h, data, ui, fits, choose) {
-  const kind = data.kindOf(s);
   const countText = data.countLabel(s);
   const g = svgEl("g", {
-    class: `pele-node w21-k-${kind}${ui.wn === s.id ? " w21-on" : ""}${fits(s) ? "" : " w21-dim"}`,
+    class: `pele-node${ui.wn === s.id ? " w21-on" : ""}${fits(s) ? "" : " w21-dim"}`,
     transform: `translate(${x},${y})`,
     tabindex: "0",
     role: "button",
-    "aria-label": `${s.t}, ${kind === "rep" ? countText : KINDS[kind][0]}`,
+    "aria-label": `${s.t}, ${countText}`,
   });
   g.dataset.id = s.id;
   if (s.bad) g.dataset.bad = "1";
@@ -226,14 +217,30 @@ function drawNode(nodesG, s, x, y, w, h, data, ui, fits, choose) {
   nodesG.append(g);
 }
 
-function drawChart(look, data, ui, fits, choose) {
-  const isMain = look === "main";
+/** The name of a stage and what stands in it, left of the arrow into its first state. */
+function drawStage(layer, st, y, data, ui, go) {
+  const total = data.stageTotal(st.id), count = total === null ? "–" : many(total, "item");
+  const g = tint(svgEl("g", { class: "w21-st", tabindex: "0", role: "button", "aria-label": `Open ${st.label}, ${count}` }), st.id);
+  const text = svgEl("text", { class: "pele-label" });
+  g.dataset.stage = st.id;
+  text.append(svgEl("tspan", { x: 6, y: y - 25 }, st.label), svgEl("tspan", { class: "w21-mk", x: 6, y: y - 11 }, count));
+  g.append(svgEl("title", {}, `${st.gate}: ${st.gateWhy}`), svgEl("rect", { x: 0, y: y - 38, width: 92, height: 34, fill: "transparent" }), text);
+  g.addEventListener("click", () => openStage(st, data, ui, go));
+  g.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    ev.preventDefault();
+    openStage(st, data, ui, go);
+  });
+  layer.append(g);
+}
+
+function drawChart(data, ui, go, fits, choose) {
   const NW = 180;
   const NH = 74;
-  const ROW = isMain ? 102 : 110;
-  const PAD = isMain ? 16 : 36;
-  const W = isMain ? 260 : 424;
-  const leftX = isMain ? 40 : 6;
+  const ROW = 118;
+  const PAD = 72;
+  const W = 424;
+  const leftX = 6;
   const rightX = 238;
   const cx = leftX + NW / 2;
   const H = PAD + 9 * ROW + NH + 18;
@@ -241,22 +248,20 @@ function drawChart(look, data, ui, fits, choose) {
 
   const host = make("div", "w21-pc");
   const svg = svgEl("svg", {
-    class: `pele pele-flowchart ${isMain ? "pele-root-main" : "pele-root"}`,
+    class: "pele pele-flowchart pele-root",
     viewBox: `0 0 ${W} ${H}`,
     role: "graphics-document document",
     "aria-roledescription": "flowchart",
   });
   svg.style.setProperty("width", "100%");
-  svg.style.setProperty("max-width", `${isMain ? 320 : 520}px`);
+  svg.style.setProperty("max-width", "520px");
 
-  if (!isMain) {
-    const heads = svgEl("g", { class: "w21-ch-heads" });
-    heads.append(
-      svgEl("text", { x: cx, y: 18, "text-anchor": "middle" }, "Main line"),
-      svgEl("text", { x: rightX + NW / 2, y: 18, "text-anchor": "middle" }, "Side ways"),
-    );
-    svg.append(heads);
-  }
+  const heads = svgEl("g", { class: "w21-ch-heads" }), stages = svgEl("g");
+  heads.append(
+    svgEl("text", { x: cx, y: 18, "text-anchor": "middle" }, "Main line"),
+    svgEl("text", { x: rightX + NW / 2, y: 18, "text-anchor": "middle" }, "Side ways"),
+  );
+  for (const st of STAGES) drawStage(stages, st, rowY(Math.min(...STATES.filter((x) => x.c === st.id).map((x) => x.row))), data, ui, go);
 
   const edges = svgEl("g", { class: "pele-edges" });
   const mainLabels = { 5: "green", 6: "queued", 7: "auto-merge", 8: "10th / night" };
@@ -267,44 +272,41 @@ function drawChart(look, data, ui, fits, choose) {
     drawArrow(edges, `M${cx},${y1}L${cx},${y2 - 5}`, arrowDown(cx, y2), "pele-edge", lbl);
   }
 
-  if (!isMain) {
-    const x1 = leftX + NW;
-    const x2 = rightX;
-    const midX = (x1 + x2) / 2;
-    const sidePairs = [
-      [1, "blocked", "cleared", false],
-      [3, "finding", "fixed", false],
-      [5, "fails", "re-pushed", true],
-      [6, "outside", "approved", false],
-      [9, "main red", "repair", true],
-    ];
-    for (const [r, fwd, back, bad] of sidePairs) {
-      const y = rowY(r);
-      const yFwd = y + 24;
-      const yBack = y + 52;
-      drawArrow(edges, `M${x1},${yFwd}L${x2 - 5},${yFwd}`, arrowRight(x2, yFwd), bad ? "pele-edge w21-edge-bad" : "pele-edge", { x: midX, y: yFwd - 5, text: fwd });
-      drawArrow(edges, `M${x2},${yBack}L${x1 + 5},${yBack}`, arrowLeft(x1, yBack), "pele-edge w21-edge-back", { x: midX, y: yBack + 13, text: back });
-    }
-    const yBuild = rowY(2) + 14;
-    const yHoldBot = rowY(1) + NH;
-    const holdCx = rightX + NW / 2;
-    drawArrow(edges, `M${x1},${yBuild}C${midX + 14},${yBuild} ${holdCx},${yBuild} ${holdCx},${yHoldBot + 5}`, `M${holdCx},${yHoldBot}L${holdCx - 3.5},${yHoldBot + 7}L${holdCx + 3.5},${yHoldBot + 7}Z`, "pele-edge w21-edge-back");
-
-    const yUp = rowY(4) + 37;
-    drawArrow(edges, `M${x1},${yUp}L${x2 - 5},${yUp}`, arrowRight(x2, yUp), "pele-edge w21-edge-bad", { x: midX, y: yUp - 6, text: "conflict" });
-    const yConfBot = rowY(4) + NH;
-    const yChkTop = rowY(5) + 10;
-    const yMid45 = yConfBot + 19;
-    drawArrow(edges, `M${holdCx},${yConfBot}C${holdCx},${yMid45} ${midX + 8},${yMid45} ${x1 + 5},${yChkTop}`, arrowLeft(x1, yChkTop), "pele-edge w21-edge-back", { x: midX + 30, y: yMid45 - 4, text: "resolved" });
+  const x1 = leftX + NW;
+  const x2 = rightX;
+  const midX = (x1 + x2) / 2;
+  const sidePairs = [
+    [1, "blocked", "cleared", false],
+    [3, "finding", "fixed", false],
+    [5, "fails", "re-pushed", true],
+    [6, "outside", "approved", false],
+    [9, "main red", "repair", true],
+  ];
+  for (const [r, fwd, back, bad] of sidePairs) {
+    const y = rowY(r);
+    const yFwd = y + 24;
+    const yBack = y + 52;
+    drawArrow(edges, `M${x1},${yFwd}L${x2 - 5},${yFwd}`, arrowRight(x2, yFwd), bad ? "pele-edge w21-edge-bad" : "pele-edge", { x: midX, y: yFwd - 5, text: fwd });
+    drawArrow(edges, `M${x2},${yBack}L${x1 + 5},${yBack}`, arrowLeft(x1, yBack), "pele-edge w21-edge-back", { x: midX, y: yBack + 13, text: back });
   }
+  const yBuild = rowY(2) + 14;
+  const yHoldBot = rowY(1) + NH;
+  const holdCx = rightX + NW / 2;
+  drawArrow(edges, `M${x1},${yBuild}C${midX + 14},${yBuild} ${holdCx},${yBuild} ${holdCx},${yHoldBot + 5}`, `M${holdCx},${yHoldBot}L${holdCx - 3.5},${yHoldBot + 7}L${holdCx + 3.5},${yHoldBot + 7}Z`, "pele-edge w21-edge-back");
+
+  const yUp = rowY(4) + 37;
+  drawArrow(edges, `M${x1},${yUp}L${x2 - 5},${yUp}`, arrowRight(x2, yUp), "pele-edge w21-edge-bad", { x: midX, y: yUp - 6, text: "conflict" });
+  const yConfBot = rowY(4) + NH;
+  const yChkTop = rowY(5) + 10;
+  const yMid45 = yConfBot + 19;
+  drawArrow(edges, `M${holdCx},${yConfBot}C${holdCx},${yMid45} ${midX + 8},${yMid45} ${x1 + 5},${yChkTop}`, arrowLeft(x1, yChkTop), "pele-edge w21-edge-back", { x: midX + 30, y: yMid45 - 4, text: "resolved" });
 
   const nodesG = svgEl("g", { class: "pele-nodes" });
-  const visible = isMain ? STATES.filter((s) => s.col === 0) : STATES;
-  for (const s of visible) {
+  for (const s of STATES) {
     const x = s.col === 0 ? leftX : rightX;
     drawNode(nodesG, s, x, rowY(s.row), NW, NH, data, ui, fits, choose);
   }
-  svg.append(edges, nodesG);
+  svg.append(heads, edges, stages, nodesG);
   host.append(svg);
   return host;
 }
@@ -402,9 +404,7 @@ function unreadReason(s, model) {
 function renderDetail(s, data, model, ui, go) {
   const box = make("div", "w21-sd");
   const d = data.items[s.id];
-  const by = [s.who.join(", "), s.where.map((p) => PLACES[p]).join(", ")].filter(Boolean).join(" · ");
-  box.append(make("p", "", s.why));
-  if (by) box.append(make("div", "w21-kcm", by));
+  box.append(make("p", "", s.why), make("div", "w21-kcm", `Who does it: ${s.who.join(", ")}`), make("div", "w21-kcm", `Where it runs: ${s.where.map((p) => PLACES[p]).join(", ")}`));
   if (d.count === null) {
     box.append(make("div", "w21-lbl", unreadReason(s, model)));
   } else {
@@ -455,19 +455,6 @@ function renderStageDetail(st, data, model, ui, go) {
   return box;
 }
 
-function renderCard(s, data, ui, fits, choose) {
-  const kind = data.kindOf(s);
-  const b = tint(press(btn(`w21-kc w21-k-${kind}${fits(s) ? "" : " w21-dim"}`, "", () => choose(s.id)), ui.wn === s.id), s.c);
-  b.dataset.k = s.id;
-  if (s.bad) b.dataset.bad = "1";
-  if (s.steps[0]) b.dataset.step = s.steps[0];
-  b.append(make("span", "w21-kcn", data.countLabel(s)), make("span", "w21-kct", s.t));
-  const by = subLine(s);
-  if (by) b.append(make("span", "w21-kcm", by));
-  for (const [to] of s.back) b.append(make("span", "w21-kcb", `↩ ${STATE_BY_ID[to]?.t ?? to}`));
-  return b;
-}
-
 function openStage(st, data, ui, go) {
   const doneHasCi = st.id === "done" && ((data.items["full-ci"].count ?? 0) > 0 || (data.items["red-main"].count ?? 0) > 0);
   if (st.openStage || doneHasCi) go({ ws: ui.ws === st.id ? "" : st.id, wn: "", wa: "" });
@@ -475,81 +462,18 @@ function openStage(st, data, ui, go) {
   else go({ view: "live", zoom: st.id, step: "" });
 }
 
-function renderShortStrip(data, ui, go) {
-  const strip = make("div", "w21-wfs");
-  for (let i = 0; i < STAGES.length; i++) {
-    const st = STAGES[i];
-    const total = data.stageTotal(st.id);
-    const b = tint(tip(btn("w21-st", "", () => openStage(st, data, ui, go)), `Open “${st.label}”.`), st.id);
-    const l = make("span", "w21-l");
-    l.append(swatch(st.id), st.label);
-    b.dataset.stage = st.id;
-    b.append(l, make("b", "", total === null ? "–" : fmt(total)));
-    strip.append(b);
-    if (i < STAGES.length - 1) strip.append(tip(make("span", "w21-gate", st.gate), st.gateWhy));
-  }
-  return strip;
-}
-
-function renderBar(data, ui, go, look) {
-  const bar = make("div", "w21-wfbar");
-  const legend = make("div", "w21-wfsum");
-  bar.append(
-    make("div", "w21-wfh", `Every state · ${STATES.length} states of one change`),
-    seg("Look", LOOKS, look, (v) => go({ wv: v, wn: "", ws: "", wa: "" })),
-  );
-  legend.append(make("span", "w21-lbl", "Show only"));
-  for (const [kind, [label, why]] of Object.entries(KINDS)) {
-    const n = STATES.filter((s) => data.kindOf(s) === kind).length;
-    const b = tip(press(btn("w21-chip", "", () => go({ wk: ui.wk === kind ? "" : kind })), ui.wk === kind), why);
-    b.append(make("i", `w21-kd w21-k-${kind}`), `${label} · ${n}`);
-    legend.append(b);
-  }
-  const whos = [...new Set(STATES.flatMap((s) => s.who))];
+function renderBar(ui, go) {
+  const bar = make("div", "w21-wfsum"), whos = [...new Set(STATES.flatMap((s) => s.who))];
   const field = (label, options, value, fn) => {
     const f = make("label", "w21-field");
     f.append(make("span", "w21-lbl", label), pick(label, options, value ?? "", fn));
     return f;
   };
-  legend.append(
+  bar.append(
     field("Who does it", [["", "Anyone"], ...whos.map((w) => [w, w])], ui.ww, (v) => go({ ww: v })),
     field("Where it runs", [["", "Anywhere"], ...Object.entries(PLACES)], ui.wp, (v) => go({ wp: v })),
   );
-  return [bar, legend];
-}
-
-function renderLanes(data, ui, go, fits, choose) {
-  const out = [];
-  for (const st of STAGES) {
-    const mine = STATES.filter((s) => s.c === st.id);
-    if (!mine.length) continue;
-    const row = tint(make("div", "w21-lnr"), st.id);
-    const total = data.stageTotal(st.id);
-    const h = tip(btn("w21-lnh", "", () => openStage(st, data, ui, go)), `Open “${st.label}”.`);
-    h.dataset.stage = st.id;
-    h.append(make("b", "", st.label), make("span", "", total === null ? "–" : many(total, "item")), make("span", "w21-lnk", "Open"));
-    const cards = make("div", "w21-lnc");
-    for (const s of mine) cards.append(renderCard(s, data, ui, fits, choose));
-    row.append(h, cards);
-    out.push(row);
-  }
-  return out;
-}
-
-function renderBuilt(data, ui, fits, choose) {
-  const host = make("div", "w21-bd");
-  for (const kind of ["rep", "code"]) {
-    const [label, why, none] = KINDS[kind];
-    const col = make("div", "w21-bdc");
-    const h = tip(make("div", "w21-bdh"), why);
-    const mine = STATES.filter((s) => data.kindOf(s) === kind);
-    h.append(make("i", `w21-kd w21-k-${kind}`), make("b", "", label), make("span", "", fmt(mine.length)));
-    col.append(h);
-    if (!mine.length) col.append(make("div", "w21-none", none));
-    for (const s of mine) col.append(renderCard(s, data, ui, fits, choose));
-    host.append(col);
-  }
-  return [make("p", "w21-bdp", "States with live counts on the left; states not reported yet on the right."), host];
+  return [make("div", "w21-wfh", `Every state · ${STATES.length} states of one change`), bar];
 }
 
 function renderRoles() {
@@ -605,35 +529,22 @@ function placePopover(pop, at, stage, id) {
 
 function fill(root, model, ui, go) {
   const data = readData(model);
-  const look = LOOKS.some(([id]) => id === ui.wv) ? ui.wv : "all";
-  const fits = (s) => (!ui.wk || data.kindOf(s) === ui.wk) && (!ui.ww || s.who.includes(ui.ww)) && (!ui.wp || s.where.includes(ui.wp));
+  const fits = (s) => (!ui.ww || s.who.includes(ui.ww)) && (!ui.wp || s.where.includes(ui.wp));
   const choose = (id) => go({ wn: ui.wn === id ? "" : id, ws: "", wa: "" });
 
-  const strip = renderShortStrip(data, ui, go);
   const kids = [
-    make("div", "w21-wfh", "The short version"),
-    strip,
-    ...renderBar(data, ui, go, look),
-    make("div", "w21-wfnote", `${statusNote(model, data.prs)} Click any state to open its tickets, pull requests or runs.`),
+    ...renderBar(ui, go),
+    make("div", "w21-wfnote", `${statusNote(model, data.prs)} Click a step or a state to open its tickets, pull requests or runs.`),
   ];
   if (model.shipped) kids.push(make("div", "w21-took", took(model.shipped)));
 
   const stage = make("div", "w21-kw");
-  stage.dataset.look = look;
-  if (look === "lanes") {
-    stage.append(...renderLanes(data, ui, go, fits, choose));
-  } else if (look === "built") {
-    stage.append(...renderBuilt(data, ui, fits, choose));
-  } else {
-    const chart = drawChart(look, data, ui, fits, choose);
-    stage.append(chart);
-    if (look === "main") stage.append(make("div", "w21-wfnote", "The 10 steps a change passes when nothing goes wrong. Switch to Whole chain to see all 6 side ways."));
-  }
+  stage.append(drawChart(data, ui, go, fits, choose));
 
   const picked = STATE_BY_ID[ui.wn];
   const pickedStage = !picked ? STAGE_BY_ID[ui.ws] : null;
   if (picked) {
-    const at = stage.querySelector(`[data-id="${picked.id}"], [data-k="${picked.id}"]`);
+    const at = stage.querySelector(`[data-id="${picked.id}"]`);
     if (at) {
       const pop = make("div", "w21-spop");
       const x = btn("w21-x", "×", () => go({ wn: "", ws: "", wa: "" }));
@@ -647,7 +558,7 @@ function fill(root, model, ui, go) {
       placePopover(pop, at, stage, picked.id);
     }
   } else if (pickedStage) {
-    const at = stage.querySelector(`[data-stage="${pickedStage.id}"]`) ?? strip.querySelector(`[data-stage="${pickedStage.id}"]`);
+    const at = stage.querySelector(`[data-stage="${pickedStage.id}"]`);
     const pop = make("div", "w21-spop");
     const x = btn("w21-x", "×", () => go({ wn: "", ws: "", wa: "" }));
     pop.dataset.detail = `stage:${pickedStage.id}`;
