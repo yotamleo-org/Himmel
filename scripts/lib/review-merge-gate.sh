@@ -635,7 +635,7 @@ _crg_pair() {
 _crg_own_review_slugs() {
     local common
     [ -z "${_CRG_FAM:-}" ] || return 0
-    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || return 0
     [ ! -d "$(dirname "$common")/scripts/handover/chief-kit" ] || return 0
     printf '%s' "$1" | jq -r '[.panel[] | select(.mode == "hard" and (.slug == "codex" or .slug == "claude")) | .slug + (if .shipped then "" else " " + .slug + "!" end)] | join(" ")' 2>/dev/null
 }
@@ -699,7 +699,11 @@ _crg_eval() {
     fi
     if [ -n "$own_slugs" ]; then
         _crg_own_review "$states"
-        own_file=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl
+        if own_file=$(git rev-parse --path-format=absolute --git-common-dir); then
+            own_file="$own_file/cr-critic-scores.jsonl"
+        else
+            own_slugs=""
+        fi
     fi
     [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
     if [ -n "${_CRG_PAIR_BRANCH:-}" ]; then
