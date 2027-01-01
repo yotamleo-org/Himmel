@@ -117,7 +117,7 @@ test("a failed read gives a failed state, never an empty answer that looks read"
 test("a good read gives all four fields, with the token in a header only", async () => {
   const good = needs({ asks: [ask("o1")] }), asked = answer(async () => Response.json(good));
   expect(await loadNeeds("token")).toEqual(good);
-  expect(asked).toEqual([{ url: "/api/status?part=needs", init: { headers: { "X-Himmel-Token": "token" }, cache: "no-store" } }]);
+  expect(asked).toEqual([{ url: "/api/status?part=needs", init: { headers: { "X-Himmel-Token": "token" }, cache: "no-store", signal: expect.any(AbortSignal) } }]);
 });
 
 test("pending questions deliver asks already received and keep them if a retry fails", async () => {
