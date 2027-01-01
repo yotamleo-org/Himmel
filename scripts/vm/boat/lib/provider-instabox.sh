@@ -80,11 +80,13 @@ instabox_copy() {
     local dest="$1" url="$2" head="$3"
     if [ -n "$SEND_TREE" ]; then
         tar -C "$SCRATCH/send" -cf - . | instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
-            "mkdir '$dest' && tar -C '$dest' -xf - && cd '$dest' && git init -q && git add -A -f &&
+            "mkdir '$dest' && tar -C '$dest' -xf - && cd '$dest' && git init -q &&
+                git remote add origin '$url' && git remote set-url --push origin no-push && git add -A -f &&
                 git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync" >/dev/null
     elif [ -n "$WT" ]; then
         instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" "$url" "$head" >/dev/null <<'CHECKOUT'
 mkdir "$1" && cd "$1" && git init -q &&
+    git remote add origin "$2" && git remote set-url --push origin no-push &&
     GIT_TERMINAL_PROMPT=0 git fetch -q --depth=1 "$2" "$3" && git checkout -q --detach "$3" &&
     [ "$(git rev-parse HEAD)" = "$3" ]
 CHECKOUT
