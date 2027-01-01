@@ -36,7 +36,10 @@ check "the second scan starts when the first ends" "$(until_file "$W/s2.up")" ye
 hold scan s3
 sleep 0.3
 kill -9 "$second"
-check "a killed holder frees its place" "$(until_file "$W/s3.up")" yes
+sleep 1.5
+check "a scan whose helper was killed keeps its place while it runs" "$([ -e "$W/s3.up" ] && echo ran || echo waits)" waits
+: > "$W/s2.stop"
+check "and frees it when it ends" "$(until_file "$W/s3.up")" yes
 : > "$W/s3.stop"
 
 wait "$LAST"

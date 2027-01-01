@@ -34,7 +34,7 @@ BIN="$W/bin"; mkdir -p "$BIN"
 cat > "$BIN/snyk" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$PWD" "$*" >> "$STUB_DIR/calls.log"
-[ "$1" = whoami ] || ps -o nice= -p $$ | tr -d ' ' >> "$STUB_DIR/nice.log"
+[ "$1" = whoami ] || echo "$(ps -o nice= -p $$ | tr -d ' ') ${HIMMEL_TURN_HELD%%:*}" >> "$STUB_DIR/nice.log"
 case "$1" in
     whoami)
         [ "${STUB_AUTH:-1}" = 1 ] || { echo "Authentication failed" >&2; exit 2; }
@@ -103,7 +103,7 @@ has "excluded dirs keep fixtures out of the quota" "--exclude=" "$W/calls.log"
 export STUB_OS="$FIX/snyk-os-clean.json" STUB_OS_RC=0 STUB_CODE=off
 run clean
 check "clean fixture exits 0" 0 "$RC"
-check "every scan runs at the lowest priority" 19 "$(sort -u "$W/nice.log")"
+check "every scan, Open Source and Code, runs in the scan place at the lowest priority" "19 scan" "$(sort -u "$W/nice.log")"
 
 # shellcheck disable=SC2016 # expanded by the child
 bash "$DIR/../lib/turns.sh" scan -- bash -c ': > "$1.up"; while [ ! -e "$1.stop" ]; do sleep 0.1; done' _ "$W/hold" &

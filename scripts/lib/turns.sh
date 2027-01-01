@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Large scans take turns on a computer: one at a time, at the lowest priority.
 # Run: turns.sh scan -- <command...>. Its exit code is the command's own; 2: usage, or no place can be made, and the command did not run.
-# The place is a kernel lock: free when the command ends or this process is killed. A scan inside a scan uses the place of the outer one.
+# The place is a kernel lock: free when the command ends; if only this process is killed, the command keeps it until it ends. A scan inside a scan uses the place of the outer one.
 set -uo pipefail
 
 # shellcheck source=flock.sh
@@ -39,7 +39,7 @@ turn_take "$1" || exit 2
 shift 2
 renice -n 19 -p "$$" >/dev/null
 ! command -v ionice >/dev/null || ionice -c 3 -p "$$"
-"$@" <&0 7>&- &
+"$@" <&0 &
 child=$!
 trap 'kill "$child" 2>/dev/null' TERM INT HUP
 rc=0
@@ -48,4 +48,5 @@ while kill -0 "$child" 2>/dev/null; do
     rc=0
     wait "$child" || rc=$?
 done
+himmel_flock -u 7
 exit "$rc"

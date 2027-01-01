@@ -50,7 +50,7 @@ sem="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite-semaphore.sh"
 if [ "$dry" = 0 ]; then
   # shellcheck source=../lib/suite-semaphore.sh
   { [ -f "$sem" ] && . "$sem"; } || echo "shellcheck-pr-range: $sem is missing" >&2
-  if ! declare -F suite_sem_heavy_acquire >/dev/null || ! suite_sem_heavy_acquire heavy-lint "bash scripts/ci/shellcheck-pr-range.sh ${sweepfile:+--sweep }${sweepfile:-$base}"; then
+  if ! declare -F suite_sem_heavy_acquire >/dev/null || ! suite_sem_heavy_acquire heavy-lint "bash scripts/ci/shellcheck-pr-range.sh ${sweepfile:+--sweep }$(printf %q "${sweepfile:-$base}")"; then
     echo "shellcheck-pr-range: NOT RUN, no heavy-lint slot (the line above says why)" >&2
     exit 75
   fi
