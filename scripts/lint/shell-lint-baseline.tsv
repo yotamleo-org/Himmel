@@ -171,7 +171,6 @@ scripts/eval/lane-quality/test-trajectory.sh	gnu-flag	1
 scripts/eval/qmd-quality/backfill-ledger.sh	mktemp	1
 scripts/eval/relay-cost/test-real-bus-delivery.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	The fixture reads Linux PID 1 to verify the isolated namespace. The real namespace test requires working bwrap at scripts/eval/retrieval-eval/pilot/test-run-pilot.sh:202.
-scripts/eval/retrieval-eval/pilot/test-run-pilot.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/test-burst-cost.sh	gnu-flag	1	The live fork-count case requires readable Linux system counters at scripts/eval/test-burst-cost.sh:69. The synthetic-counter cases still run without procfs.
 scripts/eval/test-harness-run.sh	gnu-flag	2	The runner test reads Linux process states to confirm descendant exit. The suite skips Darwin at scripts/eval/test-harness-run.sh:6 because the runner requires Linux.
@@ -180,7 +179,7 @@ scripts/eval/worker-digest/test-worker-ledger.sh	gnu-flag	1	The status publicati
 scripts/eval/worktree-latency-curve.sh	errexit	1
 scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12704.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	The sampler proof supplies synthetic Linux memory pressure when the fixture matches the procfs probe at scripts/evidence/drivers/himmel/12721.sh:94.
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	The bwrap proof compares Linux PID namespaces inside and outside the sandbox. The probe requires readable and distinct namespace IDs at scripts/evidence/drivers/himmel/12829.sh:20 and :21, and the driver rejects a failed probe at :30.
 scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	Linux process ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13325.sh:16.
@@ -188,8 +187,8 @@ scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	pre-existing GNU-only shell 
 scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	Linux remote chief ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13479.sh:16.
 scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	Linux hook ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13692.sh:16.
 scripts/evidence/drivers/himmel/13856.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/13946.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/14074.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/13946.sh	gnu-flag	3	The cleanup proof simulates failure of Linux holder enumeration. The stubs select procfs paths for the failure cases at scripts/evidence/drivers/himmel/13946.sh:158, :210 and :241.
+scripts/evidence/drivers/himmel/14074.sh	gnu-flag	1	The fixture checks the judge directory fallback when procfs is absent. Its mock selects procfs paths at scripts/evidence/drivers/himmel/14074.sh:33 and is used at :43.
 scripts/evidence/drivers/himmel/14444.sh	gnu-flag	1	The Linux Fleet memory proof reads the kernel peak RSS at scripts/evidence/drivers/himmel/14444.sh:98. It requires a positive peak at :99 and stops if the Bun probe fails at :117.
 scripts/evidence/drivers/himmel/6889.sh	bash32	2	pre-existing lint finding on main baselined after main merge regeneration
 scripts/evidence/test-record-on-boat.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -311,8 +310,7 @@ scripts/himmel-update-cadence.sh	gnu-flag	1	pre-existing GNU-only shell usage ba
 scripts/himmel-update.sh	errexit	1
 scripts/himmel-update.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/himmelctl/bootstrap.sh	errexit	1
-scripts/himmelctl/test/test-bridge-persistence.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/himmelctl/test/test-operator-gate.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/himmelctl/test/test-operator-gate.sh	gnu-flag	2	The live process ancestry cases require readable procfs at scripts/himmelctl/test/test-operator-gate.sh:174. The detached ancestry case also requires setsid at :202.
 scripts/himmelctl/test/test-standalone-bundle-closure.sh	errexit	1
 scripts/himmelctl/test/test-update-autostash.sh	errexit	1
 scripts/himmelctl/test/test-update-autostash.sh	mktemp	1
@@ -571,7 +569,7 @@ scripts/lib/test-load-dotenv.sh	mktemp	1
 scripts/lib/test-mcp-gate.sh	mktemp	1
 scripts/lib/test-observability-registry.sh	errexit	1
 scripts/lib/test-observability-registry.sh	mktemp	1
-scripts/lib/test-policy.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-policy.sh	gnu-flag	1	The test simulates absent procfs descriptors to select the policy fallback. Its capability stub is at scripts/lib/test-policy.sh:77.
 scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
 scripts/lib/test-qmd-bin.sh	mktemp	1
@@ -585,7 +583,7 @@ scripts/lib/test-runtime-preflight.sh	mktemp	1
 scripts/lib/test-scheduler-backend.sh	mktemp	13
 scripts/lib/test-setup-wire.sh	mktemp	1
 scripts/lib/test-shared-branch-lock.sh	mktemp	1
-scripts/lib/test-suite-bwrap.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-suite-bwrap.sh	gnu-flag	1	The real sandbox test compares Linux network namespace IDs. It runs only if the bwrap namespace capability probe at scripts/lib/test-suite-bwrap.sh:342 succeeds.
 scripts/lib/test-telemetry.sh	mktemp	1
 scripts/lib/test-ticket-status.sh	gnu-flag	5	The live-session fixtures read Linux process names to check ticket ownership. Procfs availability selects the corresponding cases at scripts/lib/test-ticket-status.sh:203 and :1126.
 scripts/lib/test-tracker-contract.sh	gnu-flag	1	The test uses Linux procfs to force a read error when permission bits cannot make the fixture unreadable at scripts/lib/test-tracker-contract.sh:447. It skips if no suitable regular file remains at :451.

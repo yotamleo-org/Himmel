@@ -7,8 +7,7 @@ description: Use when memory nears the first 200 lines or 25 KB, whichever comes
 
 Lean-invoke skill. Run it when `MEMORY.md` approaches its load limit (step 0)
 or when `audit-memory-capture.sh --structure` reports an over-cap
-topic file. The session-load size-limit warning and the SessionStart
-index-state notice are the natural cues. Do **not**
+topic file. The session-load size-limit warning is the natural cue. Do **not**
 wire this as an
 always-on hook: classification, dedupe and placement need judgement.
 
@@ -276,12 +275,6 @@ Then, in the index — matching the shipped post-migration format (`- [Title](to
   `[title](file.md)` links, so a bare path is (correctly) ignored.
 - **Directive-shaped** entry → a resident bare `- <directive> …` line ≤200 chars
   (no topic-file link; it must fire unprompted — see the shape triage in step 3).
-- **Compound is not exempt from `guard-memory-capture.sh`** and
-  must **not** be launched with its bypass (`MEMORY_CAPTURE_OK=1`) set. The snapshot
-  script's restore writes through the shell and needs no bypass; only a hand
-  restore through the Write tool does, in a separate session. If a legitimate multi-host fold exceeds the 400B growth cap
-  in one write, use the narrow waiver (growth cap relaxed only when *every* line
-  passes the 200-char rule), never a blanket bypass.
 
 ### 6. Trim topic files; delete only when fully graduated (after the gate)
 

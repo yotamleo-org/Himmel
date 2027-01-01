@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# audit-memory-capture.sh — decoupled audit of the auto-memory capture discipline. Reads the hook's log (MEMORY_CAPTURE_LOG, default $MEMDIR/.capture-log.jsonl). Usage: no flag = plain audit (orphaned denies, index growth tripwire, index budget, over-length index lines, unreachable topic files, qmd collection freshness) | --structure (topic-file size cap, unreachable topic files, dead links, over-length index lines, index load limits) | --lost-lines <dir> [--explained <file>] (print every line in snapshot <dir> now gone, minus those `<exact lost line> :: <reason>` entries explain; exit 0 when none is left).
+# audit-memory-capture.sh — audit of the auto-memory store. Usage: no flag = plain audit (index budget, over-length index lines, unreachable topic files, qmd collection freshness) | --structure (topic-file size cap, unreachable topic files, dead links, over-length index lines, index load limits) | --lost-lines <dir> [--explained <file>] (print every line in snapshot <dir> now gone, minus those `<exact lost line> :: <reason>` entries explain; exit 0 when none is left).
 # Limits: MEMORY_TOPIC_MAX (8192 bytes per topic file), MEMORY_LOAD_LINES (200), MEMORY_BUDGET_BYTES, MEMORY_LINE_CEIL (60 pointer lines); stale = modified under metadata: older than 30 days (WARN, never changes the exit code); the [[x]] dead-link half needs the vault (--structure exits 2 without it, the plain audit WARNs); sizes are bytes (LC_ALL=C).
 # Exit: 0 clean, 1 findings, 2 cannot run (missing memory dir, --structure without a resolvable vault). bash 3.2-safe; no `date -d`.
 set -uo pipefail
@@ -37,21 +37,19 @@ if [ "$MODE" = structure ] && [ -L "$MEMDIR/MEMORY.md" ]; then
     printf 'memory-capture audit: MEMORY.md is a symlink and --structure does not follow symlinks: %s\n' "$MEMDIR" >&2
     exit 2
 fi
-LOG="${MEMORY_CAPTURE_LOG:-$MEMDIR/.capture-log.jsonl}"
 LINE_MAX="${MEMORY_LINE_MAX:-200}"
 LINE_CEIL="${MEMORY_LINE_CEIL:-60}"
 TOPIC_MAX="${MEMORY_TOPIC_MAX:-8192}"
 LOAD_LINES="${MEMORY_LOAD_LINES:-200}"
 BUDGET="${MEMORY_BUDGET_BYTES:-24400}"
-WINDOW_DAYS="${MEMORY_AUDIT_WINDOW_DAYS:-7}"
 QMD_SKIP="${MEMORY_AUDIT_SKIP_QMD:-0}"
 findings=0
 cannot=0
 
 is_uint() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
-for _v in "$LINE_MAX" "$LINE_CEIL" "$TOPIC_MAX" "$LOAD_LINES" "$BUDGET" "$WINDOW_DAYS"; do
+for _v in "$LINE_MAX" "$LINE_CEIL" "$TOPIC_MAX" "$LOAD_LINES" "$BUDGET"; do
     is_uint "$_v" || {
-        printf '%s\n' 'memory-capture audit: LINE_MAX / LINE_CEIL / TOPIC_MAX / LOAD_LINES / BUDGET / WINDOW_DAYS must be non-negative integers' >&2
+        printf '%s\n' 'memory-capture audit: LINE_MAX / LINE_CEIL / TOPIC_MAX / LOAD_LINES / BUDGET must be non-negative integers' >&2
         exit 1
     }
 done
@@ -148,17 +146,11 @@ if [ "$MODE" = lost ]; then
     exit 1
 fi
 
-if [ "$MODE" = plain ]; then
-    command -v jq >/dev/null 2>&1 || {
-        printf '%s\n' 'memory-capture audit: jq not found — the orphaned-deny and tripwire detectors cannot run; refusing to report clean (fail-closed)' >&2
-        exit 1
-    }
-else
+if [ "$MODE" = structure ]; then
     printf 'store: %s\n' "$MEMDIR"
 fi
 
 now_s="$(date -u +%s)"
-cutoff=$((now_s - WINDOW_DAYS * 24 * 3600))
 
 SUB=""
 if [ -z "${LUNA_VAULT_PATH:-}" ] && . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then
@@ -175,27 +167,6 @@ substrate_ok=0
 
 TMP="$(tmpdir)" || exit 2
 trap 'rm -rf "$TMP"' EXIT
-
-if [ "$MODE" = plain ] && [ -f "$LOG" ]; then
-    n_inwin=0
-    while IFS= read -r rec; do
-        [ -n "$rec" ] || continue
-        ex="$(printf '%s' "$rec" | jq -r --argjson c "$cutoff" '
-            select(.event=="deny")
-            | (.ts | try fromdateiso8601) as $t
-            | select($t >= $c)
-            | .excerpt // empty' 2>/dev/null)"
-        [ -n "$ex" ] || continue
-        n_inwin=$((n_inwin+1))
-        [ "$substrate_ok" -eq 1 ] || continue
-        if ! grep -rqF -- "$ex" "$SUB" 2>/dev/null; then
-            note "ORPHANED DENY (in-window): $ex"
-        fi
-    done < "$LOG"
-    if [ "$substrate_ok" -eq 0 ] && [ "$n_inwin" -gt 0 ]; then
-        note "WARN: $n_inwin in-window deny(ies) but substrate unresolvable (LUNA_VAULT_PATH unset and no <home>/Documents/luna) — cannot verify re-landing"
-    fi
-fi
 
 cat > "$TMP/scan.awk" <<'AWK'
 function strip_inline(t,   res, p, k, run, mk, i, rest, q, matched) {
@@ -371,17 +342,6 @@ if [ "$MODE" = structure ]; then
         n_cap=$((n_cap+1))
         note "TOPIC CAP: $(basename "$f") $(wc -c < "$f" | tr -d ' ')B > ${TOPIC_MAX}B"
     done < "$TMP/caps"
-fi
-
-if [ "$MODE" = plain ] && [ -f "$LOG" ]; then
-    delta="$(jq -r --argjson c "$cutoff" '
-        select(.event=="write")
-        | (.ts | try fromdateiso8601) as $t
-        | select($t >= $c)
-        | .lines_delta // 0' "$LOG" 2>/dev/null | awk '{s+=$1} END{print s+0}')"
-    if [ "${delta:-0}" -gt 1 ]; then
-        note "TRIPWIRE: index grew ${delta} pointer lines in ${WINDOW_DAYS}d — themes may be degenerating into per-fact lines"
-    fi
 fi
 
 n_topic="$(grep -c '\.md$' "$TMP/listing")"; [ -f "$MEMDIR/MEMORY.md" ] && n_topic=$((n_topic-1))
