@@ -51,7 +51,7 @@ echo "=== 4. status output lists all 7 keys ==="
 status_out="$(env HIMMEL_CONFIG_DIR="$EMPTY_CFG" bash "$LIB" status)"
 status_want="$(printf '%s\toff\n' antigravity_orchestration chief_dispatch implementor_lane_steering subagent_park worker_wakeup rogue_codex_exec worktree_ceiling)"
 if [ "$status_out" = "$status_want" ]; then
-    ok "status prints all 8 default-off keys"
+    ok "status prints all 7 default-off keys"
 else
     bad "unexpected status output: $status_out"
 fi

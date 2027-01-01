@@ -29,7 +29,6 @@ type check struct {
 	lower  string
 	joined string
 	bare   string
-	lead   int
 	libs   libraries
 
 	cwdUnknown bool
@@ -79,6 +78,9 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	if libs.switchWords == nil || libs.switchRepos == nil {
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
+	if tool == "Bash" && strings.Contains(payload, `"cwd"`) && buildFolders(cmd) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	wrapped := strings.Contains(cmd, "rtk")

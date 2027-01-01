@@ -10,6 +10,7 @@ mkdir -p "$own/scripts/handover/chief-kit" "$own/scripts/lib"
 cp "$SCRIPT" "$own/scripts/handover/chief-kit/ready-check.sh"
 cp "$REPO_ROOT/scripts/lib/load-dotenv.sh" "$own/scripts/lib/load-dotenv.sh"
 cp "$REPO_ROOT/scripts/lib/gh-pr-snapshot.sh" "$own/scripts/lib/gh-pr-snapshot.sh"
+cp -R "$REPO_ROOT/scripts/lib/flock.sh" "$REPO_ROOT/scripts/lib/flock-fallback" "$own/scripts/lib/"
 cp "$REPO_ROOT/scripts/lib/open-review-threads.sh" "$own/scripts/lib/open-review-threads.sh"
 cp "$REPO_ROOT/scripts/lib/pr_user_summary.py" "$own/scripts/lib/"
 cp "$REPO_ROOT/scripts/lib/go-gate.sh" "$own/scripts/lib/go-gate.sh"
@@ -40,7 +41,7 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
 OWN_C25="[FAIL] 25. proof: unread (no required.sh at $own/scripts/handover/chief-kit/../../evidence/required.sh)"
 OWN_C25E="[FAIL] 25e. unread keys"
-OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)
+OWN_C23="[FAIL] 23. ticket key: unread (no ticket-status.sh at $own/scripts/lib)
 $OWN_C25
 $OWN_C25E"
 check "own-checkout .env: only checks 23 and 25 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "$OWN_C23"

@@ -290,6 +290,47 @@ PORTABLE_FILES=(
   .claude/commands/handover-resume.md
 )
 
+recorded_sha() {
+  local path
+  [[ -f "$(prov_ledger_path)" ]] || return 1
+  path="$(_prov_abs_path "$1")" || return 1
+  jq -R -r --arg path "$path" 'fromjson? | objects | select(.path == $path) | .post.sha // empty' "$(prov_ledger_path)" | tail -n 1
+}
+
+PROJECT_SKILLS=(lead worker reader judge)
+project_skill_source() { echo "$HIMMEL_ROOT/templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md"; }
+skill_as_himmel_wrote_it() {
+  local f="$TARGET/$1" sha
+  cmp -s "$f" "$(project_skill_source "$1")" && return 0
+  sha="$(recorded_sha "$f")" && [[ -n "$sha" && "$sha" == "$(prov_sha_file "$f")" ]] && return 0
+  [[ " $(git -C "$HIMMEL_ROOT" log --format= --raw --no-abbrev -- "templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md" | awk '{printf "%s ", $4}')" == *" $(git hash-object --no-filters "$f") "* ]]
+}
+plan_project_skills() {
+  local name place f note=" Make it a folder and run the install again." places=()
+  for place in .claude/skills .agents/skills; do
+    if [[ ! -L "$TARGET/$place" && ! -L "$TARGET/${place%/*}" ]]; then
+      places+=("$place")
+      note=" If it leads to $place, the agents find them there. Otherwise make it a folder and run the install again."
+    fi
+  done
+  for place in .claude/skills .agents/skills; do
+    if [[ " ${places[*]:-} " == *" $place "* ]]; then continue; fi
+    echo "  no skills placed through the link $place.$note"
+  done
+  [[ ${#places[@]} -gt 0 ]] || return 0
+  for name in "${PROJECT_SKILLS[@]}"; do
+    for place in "${places[@]}"; do
+      f="$place/$name/SKILL.md"
+      if [[ -L "$TARGET/$place/$name" || -L "$TARGET/$f" ]] \
+        || { [[ -e "$TARGET/$f" ]] && ! skill_as_himmel_wrote_it "$f"; }; then
+        echo "  kept $f: it is your own or you changed it, so Himmel's skill of that name is not placed there. To get Himmel's, delete the file and run the install again."
+      else
+        PORTABLE_FILES+=("$f")
+      fi
+    done
+  done
+}
+
 CODEX_FILES=(
   .codex/run-hook.sh
   .codex/codex-hook-adapter.sh
@@ -331,8 +372,8 @@ say_agent_checks() {
   [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
   [[ $DRY_RUN -eq 0 ]] || note=" after a real install"
   echo "──── Which agents are checked in this project$note ────"
-  echo "Checked before an agent acts: reading a secrets file, and editing files while the project is on its main branch."
-  echo "Only with Claude Code: open review comments stop a merge, and harmless commands run without a question to you."
+  echo "Checked before an agent acts: reading a secrets file, editing files while the project is on its main branch, and merging a pull request with open review comments."
+  echo "Only with Claude Code: harmless commands run without a question to you."
   if [[ "${CLAUDE_AVAILABLE:-1}" -eq 0 ]]; then
     echo "Claude Code: checks are in place, but Claude Code was not found on this computer."
   else
@@ -378,11 +419,73 @@ seed_merge_trust_paths() {
 }
 
 CLAUDE_ONLY_CRITICS_MARKER='"_generated": "adopt.sh found no codex CLI'
+claude_only_critics() {
+  local row; row=$(claude_critic_row) || return 1
+  cat <<JSON
+{
+  "_generated": "adopt.sh found no codex CLI, so this project reviews with Claude alone. Delete this file once codex is installed to make codex a hard, required reviewer again.",
+  "panel": [
+    { "slug": "codex", "mode": "best-effort", "required": false },
+    $row
+  ]
+}
+JSON
+}
+
+codex_again_critics() {
+  printf '{\n  %s at first. Codex is here now, so this file changes nothing and you may delete it.",\n  "panel": []\n}\n' "$CLAUDE_ONLY_CRITICS_MARKER"
+}
+
+replace_seeded_critics() {
+  local dest="$1" content="$2" kept="$3" done_line="$4" sha before built
+  if ! sha="$(recorded_sha "$dest")" || [[ -z "$sha" || "$sha" != "$(prov_sha_file "$dest")" ]]; then
+    echo "  kept scripts/cr/critics.local.json: $kept"
+    return 0
+  fi
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: write $dest anew ($done_line)"
+    return 0
+  fi
+  before="$(mktemp -t adopt-critics.XXXXXX)" && cp -p "$dest" "$before" || return 1
+  built="$(mktemp "$dest.XXXXXX")" || { rm -f "$before"; return 1; }
+  cp -p "$dest" "$built" || { rm -f "$before" "$built"; return 1; }
+  if ! "$content" > "$built"; then
+    rm -f "$before" "$built"
+    echo "  warning: kept scripts/cr/critics.local.json, because route.mjs gave no model for kind judge" >&2
+    return 0
+  fi
+  if [[ "$sha" != "$(prov_sha_file "$dest")" ]] || ! mv "$built" "$dest"; then
+    rm -f "$before" "$built"
+    echo "  kept scripts/cr/critics.local.json: it was changed during this install. Run the install again."
+    return 0
+  fi
+  wrote scripts/cr/critics.local.json
+  echo "  scripts/cr/critics.local.json: $done_line"
+  prov_record replace file "$dest" --scope project --class code --row adopter-scripts \
+    --writer adopt.sh --pre-file "$before" --post-file "$dest" \
+    || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
+  rm -f "$before"
+}
+
 seed_claude_only_critics() {
-  local dest="$TARGET/scripts/cr/critics.local.json"
+  local dest="$TARGET/scripts/cr/critics.local.json" codex=0
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
-  [[ -e "$dest" || -L "$dest" ]] && return 0
-  command -v codex >/dev/null 2>&1 && return 0
+  ! command -v codex >/dev/null 2>&1 || codex=1
+  if [[ -f "$dest" && ! -L "$dest" ]] && { seeded_critics || [[ -n "$(recorded_sha "$dest")" ]]; }; then
+    if [[ $codex -eq 1 ]] && jq -e '.panel | length > 0' "$dest" >/dev/null 2>&1; then
+      replace_seeded_critics "$dest" codex_again_critics \
+        "it was written when this project had no codex CLI, but not in this form by an install on this computer and in this folder. Delete it if Codex should review here." \
+        "codex is here now, so it is a required reviewer again"
+      return
+    fi
+    if [[ $codex -eq 0 ]] && jq -e '.panel == []' "$dest" >/dev/null 2>&1; then
+      replace_seeded_critics "$dest" claude_only_critics \
+        "it asks for a Codex review, and there is no codex CLI here. Delete it and run the install again if this project should review with Claude alone." \
+        "no codex CLI found any more, so this project reviews with Claude alone"
+      return
+    fi
+  fi
+  [[ -e "$dest" || -L "$dest" || $codex -eq 1 ]] && return 0
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: seed the Claude-only reviewer overlay in $dest (no codex CLI on PATH, only if absent)"
     return 0
@@ -392,18 +495,9 @@ seed_claude_only_critics() {
     COPY_REFUSED+=("scripts/cr/critics.local.json")
     return 0
   fi
-  local row; row=$(claude_critic_row) || { echo "  warning: route.mjs gave no model for kind judge, so no Claude-only reviewer overlay was seeded in $dest" >&2; return 0; }
+  local list; list=$(claude_only_critics) || { echo "  warning: route.mjs gave no model for kind judge, so no Claude-only reviewer overlay was seeded in $dest" >&2; return 0; }
   local made; made=$(made_dirs_json "$dest" 2>/dev/null) || made='[]'
-  (set -C; mkdir -p "$(dirname "$dest")" && cat > "$dest" <<JSON
-{
-  "_generated": "adopt.sh found no codex CLI, so this project reviews with Claude alone. Delete this file once codex is installed to make codex a hard, required reviewer again.",
-  "panel": [
-    { "slug": "codex", "mode": "best-effort", "required": false },
-    $row
-  ]
-}
-JSON
-  ) || {
+  (set -C; mkdir -p "$(dirname "$dest")" && printf '%s\n' "$list" > "$dest") || {
     echo "  error: cannot seed $dest" >&2
     return 1
   }
@@ -565,6 +659,7 @@ copy_recorded() {
   if [[ $DRY_RUN -eq 1 ]]; then
     run cp "$src" "$dest"
     if [ -n "$exec" ]; then run chmod +x "$dest"; fi
+    [ "$op" = replace ] || echo "  would add $f"
   else
     copy_publish "$src" "$dest" "$exec" || copied=1
   fi
@@ -618,12 +713,14 @@ copy_portable() {
     return 0
   fi
   echo "──── Copying portable core into $TARGET ────"
+  plan_project_skills
   local f had
   for f in "${PORTABLE_FILES[@]}"; do
     had="$HIMMEL_ROOT/$f"; [[ ! -e "$TARGET/$f" ]] || had="$TARGET/$f"
     if [[ "$f" == *.sh || "$f" == scripts/lib/flock-fallback/flock || -x "$had" ]]; then EXEC_COPIES+=("$f"); fi
     case "$f" in
       scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
+      .*/skills/*) COPY_SRC="$(project_skill_source "$f")" copy_recorded "$f" ;;
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
@@ -641,6 +738,7 @@ render_seed_script() {
 copy_source() {
   case "$1" in
     scripts/lib/seed-worktree-local.sh) render_seed_script "$1" ;;
+    .*/skills/*) cat "$(project_skill_source "$1")" ;;
     *) cat "$HIMMEL_ROOT/$1" ;;
   esac
 }
@@ -1025,6 +1123,16 @@ commit_install() {
       codex=("$CODEX_HOOKS")
     fi
   fi
+  local ignored=""
+  for f in "${!PORTABLE_FILES[@]}"; do
+    case "${PORTABLE_FILES[f]}" in
+      .claude/skills/*|.agents/skills/*)
+        git -C "$TARGET" check-ignore -q -- "${PORTABLE_FILES[f]}" || continue
+        ignored="$ignored ${PORTABLE_FILES[f]}"
+        unset "PORTABLE_FILES[f]" ;;
+    esac
+  done
+  [[ -z "$ignored" ]] || echo "  Git ignores these skills in this project, so they stay out of the install commit and out of new worktrees:$ignored"
   if [[ $DRY_RUN -eq 0 ]]; then
     find_others_edits
     for f in "${PORTABLE_FILES[@]}"; do [[ -e "$TARGET/$f" ]] || note_others_edit "$f"; done
@@ -1867,7 +1975,7 @@ print_machine_footprint() {
     echo "  bun runtime + global installs:         ${BUN_INSTALL:-$HOME/.bun}"
   fi
   echo "  claude-hud status-line config:         $claude_cfg/claude-hud.json -- config written; himmel-owned legacy plugins/claude-hud/config.json removed after migration"
-  echo "  claude-hud regenerable cache:          $claude_cfg/plugins/claude-hud/ -- transcript-cache/, context-cache/, config-cache/ and cache-economics purged when wiring changes; daily-cost.json preserved"
+  echo "  claude-hud regenerable cache:          $claude_cfg/plugins/claude-hud/ -- purged when wiring changes, except config.json, config.undo.json and the daily-cost.json history (also under data/)"
   echo "  workspace-trust entry (himmelctl only): ${WORKSPACE_TRUST_CONFIG:-$HOME/.claude.json} -- the himmelctl wizard writes it; this bare adopt.sh does not"
   echo "  plugin content cache + install ledger: $claude_cfg/plugins/cache/<marketplace>/…, $claude_cfg/plugins/installed_plugins.json"
   echo "  marketplace clones + global registry:  $claude_cfg/plugins/marketplaces/<name>/, $claude_cfg/plugins/known_marketplaces.json -- a --scope project marketplace add still writes both machine-wide"

@@ -288,7 +288,9 @@ scripts/cr/test-anchor-handoff.sh	1
 scripts/cr/test-artifact-critic.sh	0
 scripts/cr/test-claude-floor-review.sh	16
 scripts/cr/test-clean-main-merge.sh	10
-scripts/cr/test-clear-cr-marker.sh	534
+scripts/cr/test-clear-cr-marker-b.sh	210
+scripts/cr/test-clear-cr-marker-c.sh	221
+scripts/cr/test-clear-cr-marker.sh	195
 scripts/cr/test-cr-guarded-closure.sh	10
 scripts/cr/test-cr-pending-audit.sh	2
 scripts/cr/test-cr-round-metrics.sh	23
@@ -468,7 +470,6 @@ scripts/handover/chief-kit/test-inbox-follow.sh	1
 scripts/handover/chief-kit/test-inbox-send.sh	1
 scripts/handover/chief-kit/test-json-writers-final-newline.sh	1
 scripts/handover/chief-kit/test-judge-ladder.sh	11
-scripts/handover/chief-kit/test-launch-cloud.sh	2
 scripts/handover/chief-kit/test-worker-budget.sh	2
 scripts/handover/chief-kit/test-worker-doc-lock.sh	13
 scripts/handover/chief-kit/test-worker-event.sh	47
@@ -498,7 +499,6 @@ scripts/handover/chief-kit/test-ready-go.sh	133
 scripts/handover/chief-kit/test-relay-batch.sh	112
 scripts/handover/chief-kit/test-run-suite.sh	1
 scripts/handover/chief-kit/test-series-ledger.sh	6
-scripts/handover/chief-kit/test-shepherd.sh	2
 scripts/handover/chief-kit/test-station-sync.sh	4
 scripts/handover/chief-kit/test-status-drift-b.sh	81
 scripts/handover/chief-kit/test-status-drift-c.sh	53
@@ -1142,7 +1142,6 @@ scripts/cr/test-critic-first-pass-claude.sh	107
 scripts/cr/test-escape-classes.sh	0
 scripts/cr/test-mark-deferred-escape.sh	0
 scripts/cr/test-standards-cadence.sh	0
-scripts/docs/test-dev-graph.sh	10
 scripts/eval/test-handover-cost.sh	2
 scripts/guardrails/test-himmel-adapters.sh	0
 scripts/guardrails/test-settings-dispatch-allow.sh	0

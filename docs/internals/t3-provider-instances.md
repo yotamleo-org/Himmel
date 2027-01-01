@@ -397,7 +397,8 @@ bash scripts/himmel-update.sh --only t3_providers
 ```
 
 That step runs `--apply` on `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, is
-idempotent, and also runs at the end of every full `himmel-update.sh`.
+idempotent, and also runs at the end of every full `himmel-update.sh`. After a project install the full update leaves
+T3 Code alone, its plain "Claude" entry too, until Himmel's profile entries are there; `--only t3_providers` adds them.
 
 ## Inputs it takes only from the primary checkout
 

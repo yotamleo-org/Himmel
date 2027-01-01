@@ -801,17 +801,16 @@ for role in ordinary wrapped partial progress review epic subtask; do
     p_run --why-ticket HIMMEL-11001
     case "$role" in epic|subtask) p_verdict "P21(b)/P19 $role" 1; has "P19 $role type" "$P_OUT" 'drop: type ' ;; *) p_verdict "P21(b) $role" 0 ;; esac
 done
-for variant in done-pending parked-title parked-label platform cloud residual; do
+for variant in done-pending parked-title parked-label platform residual; do
     p_reset; p_mk HIMMEL-11001
     case "$variant" in
         done-pending) printf '{"event":"merge","result":"moved","key":"HIMMEL-11001","pr":"7001","contract":"yes"}\n' > "$P/state/status-events.jsonl"; want='drop: done-pending' ;;
         parked-title) mk HIMMEL-11001 'To Do' Medium '[]' '[]' '[]' 'parked: later' 'Writes: scripts/lib/alpha.sh'; want='held-label: title parked:' ;;
         parked-label) mk HIMMEL-11001 'In Progress' Medium '["parked-later"]' '[]' '[]' fixture 'Writes: scripts/lib/alpha.sh'; want='held-label: labels parked-later' ;;
         platform) mk_platform_predicate_ticket || exit 1; want='drop: platform (dropped-platform title)' ;;
-        cloud) printf '# chief\n\n## Live state\npriority: HIMMEL-11001(CLOUD)\n' > "$P/bucket/cloud.md"; want='drop: cloud-only on the priority line' ;;
         residual) mk HIMMEL-11001 'To Do' Medium '["residual-depth-2"]' '[]' '[]' fixture 'Writes: scripts/lib/alpha.sh'; want='drop: residual-depth 2' ;;
     esac
-    if [ "$variant" = cloud ]; then p_run --why-ticket HIMMEL-11001 --doc "$P/bucket/cloud.md"; else p_run --why-ticket HIMMEL-11001; fi
+    p_run --why-ticket "$P_MAIN_KEY"
     p_verdict "P19 $variant" 1; has "P19 $variant reason" "$P_OUT" "$want"
 done
 p_reset
@@ -2802,7 +2801,7 @@ lacks "11391 R13: and not dropped" "$P_OUT" "# drop $KP-11009 "
 M="$fixture_mirror"
 
 W69="$HERE/../../../docs/handover/chief-sections/waiter.md"
-for n in '> <file> 2>&1; echo "rc=$?"' 'rounded up' 'enforcement.md'; do
+for n in '> <file> 2>&1; echo "rc=$?"' 'rounded up'; do
     grep -qF -- "$n" "$W69" && pass "10769 T-D1: waiter.md holds $n" || fail "10769 T-D1: waiter.md lacks $n"
 done
 

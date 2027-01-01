@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the install page names only commands and checks that an install for one project brings along.
+# Promise: the install page and First steps name only commands and checks that an install for one project brings along.
 # selector: tree-scan
 # shellcheck disable=SC2016
 # Usage: bash scripts/docs/test-install-page-names.sh
@@ -8,7 +8,6 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || exit 1
-PAGE="$ROOT/docs/setup/install.md"
 PLUGINS="$ROOT/marketplace/plugins"
 
 fail=0
@@ -48,8 +47,10 @@ missing_checks() {
 none() {
   if [ -z "$2" ]; then ok "$1"; else bad "$1" "not there: $(tr '\n' ' ' <<<"$2")"; fi
 }
-none "every command on the page comes with an install" "$(missing_commands "$PAGE")"
-none "every check on the page comes with an install" "$(missing_checks "$PAGE")"
+for page in setup/install.md getting-started.md; do
+  none "every command on $page comes with an install" "$(missing_commands "$ROOT/docs/$page")"
+  none "every check on $page comes with an install" "$(missing_checks "$ROOT/docs/$page")"
+done
 
 fx="$(tmpdir)" || exit 1
 trap 'rm -rf "$fx"' EXIT
