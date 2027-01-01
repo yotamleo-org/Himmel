@@ -241,6 +241,52 @@ HOME="$base_home" bash "$adopt" --profile core --scope project --target "$td" --
 [ -z "$(git -C "$td" ls-files -- .gitignore)" ] || fail "install commit swept in a .gitignore edit made while the install ran"
 echo "ok: a .gitignore edit made while a stopped install ran stays out of the install commit"
 
+for mode in commit later stopped; do
+  tw="$work/trial-while-$mode"; mkdir -p "$tw"
+  git -C "$tw" init -q -b main
+  git -C "$tw" config user.email t@t; git -C "$tw" config user.name t
+  git -C "$tw" config commit.gpgsign false
+  printf 'notes.txt\n' > "$tw/.worktreeinclude"
+  git -C "$tw" add .worktreeinclude
+  git -C "$tw" commit -q -m "chore: initial commit"
+  cat > "$work/editbin/claude" <<STUB
+#!/usr/bin/env bash
+if [ "\${1:-}" = plugin ] && [ ! -e "$work/edited-$mode" ]; then
+  : > "$work/edited-$mode"
+  echo '# my line' >> "$tw/scripts/worktree.sh"
+  echo my-notes.txt >> "$tw/.worktreeinclude"
+  jq '.env.MINE = "1"' "$tw/.claude/settings.json" > "$work/edited.json" && cp "$work/edited.json" "$tw/.claude/settings.json"
+fi
+[ "$mode:\${1:-} \${2:-}" != "stopped:plugin list" ] || exit 1
+exec bash "$work/bin/claude" "\$@"
+STUB
+  flag=(); [ "$mode" != commit ] || flag=(--commit-install)
+  rc_tw=0
+  out_tw=$(PATH="$work/editbin:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tw" ${flag[@]+"${flag[@]}"} 2>&1) || rc_tw=$?
+  [ -e "$work/edited-$mode" ] || fail "fixture: the edit during the install did not happen ($mode): $out_tw"
+  if [ "$mode" = stopped ]; then
+    [ "$rc_tw" -ne 0 ] || fail "fixture: a failing plugin step did not stop the install (while)"
+  else
+    [ "$rc_tw" -eq 0 ] || fail "the install failed after an edit during its run ($mode): $out_tw"
+  fi
+  if [ "$mode" = commit ]; then
+    [ "$(git -C "$tw" log --oneline | wc -l)" -eq 2 ] || fail "an edit during the run stopped the whole install commit: $out_tw"
+    committed=$(git -C "$tw" show --name-only --format= HEAD)
+    grepq "$committed" -x scripts/guardrails/lib.sh || fail "the install commit lacks an untouched installed file"
+    for f in scripts/worktree.sh .worktreeinclude .claude/settings.json; do
+      if grepq "$committed" -xF "$f"; then fail "the install commit swept in $f, edited while the installer ran"; fi
+      grepq "$out_tw" "left out of the install commit.* $f" || fail "the output does not name $f: $out_tw"
+    done
+  else
+    out_tw=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tw" --commit-install 2>&1) || fail "the repeat failed ($mode): $out_tw"
+    [ "$(git -C "$tw" log --oneline | wc -l)" -eq 1 ] || fail "the repeat committed an edit made while the first run was going ($mode)"
+    grepq "$out_tw" "sweep them in):.* .claude/settings.json" || fail "the repeat does not name .claude/settings.json ($mode): $out_tw"
+  fi
+  [ "$(jq -r .env.MINE "$tw/.claude/settings.json")" = 1 ] || fail "the user's settings edit is gone ($mode)"
+  grep -qx my-notes.txt "$tw/.worktreeinclude" || fail "the user's .worktreeinclude edit is gone ($mode)"
+done
+echo "ok: a file edited while the installer ran stays out of its commit and is named"
+
 fakeClone="$work/fake-himmel-clone"; mkdir -p "$fakeClone"
 ( cd "$repo_root" && git ls-files -z | tar --null -T - -cf - ) | tar -xf - -C "$fakeClone"
 [ -f "$fakeClone/scripts/adopt.sh" ] || fail "fixture: scripts/adopt.sh did not land in the fake clone"

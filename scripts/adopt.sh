@@ -722,9 +722,59 @@ ensure_git_exclude() {
 }
 
 PRE_EDITED=0
+SHARED_FILES=(.gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude)
+WRITTEN_FILES=(.claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt scripts/cr/critics.local.json)
+WRITTEN_HASHES=()
+OTHERS_EDITS=()
+STEP_FILE=""
+STEP_KEEPS=""
+file_hash() {
+  if [[ -f "$TARGET/$1" ]]; then git -C "$TARGET" hash-object -- "$1" || echo unreadable; else echo absent; fi
+}
+edited_by_others() {
+  [[ ${#OTHERS_EDITS[@]} -gt 0 ]] && [[ " ${OTHERS_EDITS[*]} " == *" $1 "* ]]
+}
+note_others_edit() { edited_by_others "$1" || OTHERS_EDITS+=("$1"); }
+remember_written() {
+  local i
+  for i in "${!WRITTEN_FILES[@]}"; do
+    if [[ $# -eq 0 || "${WRITTEN_FILES[i]}" == "$1" ]]; then WRITTEN_HASHES[i]="$(file_hash "${WRITTEN_FILES[i]}")"; fi
+  done
+}
+find_others_edits() {
+  local i
+  [[ ${#WRITTEN_HASHES[@]} -gt 0 ]] || return 0
+  for i in "${!WRITTEN_FILES[@]}"; do
+    if [[ $# -eq 0 || "${WRITTEN_FILES[i]}" == "$1" ]] \
+      && [[ "$(file_hash "${WRITTEN_FILES[i]}")" != "${WRITTEN_HASHES[i]}" ]]; then
+      note_others_edit "${WRITTEN_FILES[i]}"
+    fi
+  done
+}
+settings_besides_plugins() {
+  local f="$TARGET/.claude/settings.json"
+  [[ -s "$f" ]] || { echo '{}'; return 0; }
+  jq -S 'del(.enabledPlugins, .extraKnownMarketplaces)' "$f" 2>/dev/null || cat "$f"
+}
+end_write() {
+  [[ -n "$STEP_FILE" ]] || return 0
+  if [[ -n "$STEP_KEEPS" && "$(settings_besides_plugins)" != "$STEP_KEEPS" ]]; then note_others_edit "$STEP_FILE"; fi
+  remember_written "$STEP_FILE"
+  STEP_FILE=""; STEP_KEEPS=""
+}
+writes() {
+  local rc
+  find_others_edits "$1"
+  STEP_FILE="$1"; shift
+  if [[ "$1" == install_plugins ]]; then STEP_KEEPS="$(settings_besides_plugins)"; fi
+  "$@"; rc=$?
+  end_write
+  return "$rc"
+}
 shared_file_hashes() {
   local f
-  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; do
+  for f in "${SHARED_FILES[@]}"; do
+    edited_by_others "$f" && continue
     [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
   done
   return 0
@@ -735,6 +785,8 @@ install_marker() {
 USER_EDITED=""
 mark_install_pending() {
   [[ $DRY_RUN -eq 0 && $PRE_EDITED -eq 0 && -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  end_write
+  find_others_edits
   shared_file_hashes > "$(install_marker)"
 }
 snapshot_user_edits() {
@@ -787,13 +839,25 @@ commit_install() {
     if [[ $COMMIT_INSTALL -ne 1 ]]; then
       echo "  The install is uncommitted on $branch, which the git gates now refuse commits on."
       echo "  Commit it once with: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
-      [[ $DRY_RUN -eq 1 ]] || shared_file_hashes > "$(install_marker)"
+      [[ $DRY_RUN -eq 1 ]] || { find_others_edits; shared_file_hashes > "$(install_marker)"; }
       return 0
     fi
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: git -C $TARGET add + commit --no-verify the installed files"
     return 0
+  fi
+  find_others_edits
+  for f in "${PORTABLE_FILES[@]}"; do
+    copy_matches "$f" "$TARGET/$f" || note_others_edit "$f"
+  done
+  if [[ ${#OTHERS_EDITS[@]} -gt 0 ]]; then
+    local -a ours=()
+    for f in "${paths[@]}"; do edited_by_others "$f" || ours+=("$f"); done
+    paths=("${ours[@]}")
+    echo "  left out of the install commit, because they changed while the installer ran: ${OTHERS_EDITS[*]}"
+    echo "  Look at them and commit them yourself."
+    [[ -n "$(git -C "$TARGET" status --porcelain -- "${paths[@]}")" ]] || return 0
   fi
   if git -C "$TARGET" add -- "${paths[@]}" \
      && git -C "$TARGET" commit -q --no-verify -m "chore: add himmel" -- "${paths[@]}"; then
@@ -1683,11 +1747,12 @@ do_core() {
   require_tools
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
+    remember_written
     trap '[[ $? -eq 0 ]] || mark_install_pending' EXIT
     ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
     copy_portable
-    seed_merge_trust_paths
-    seed_claude_only_critics
+    writes scripts/ci/ci-trust-paths.txt seed_merge_trust_paths
+    writes scripts/cr/critics.local.json seed_claude_only_critics
     local merge_container_created=true
     if [[ -s "$TARGET/.claude/settings.json" ]]; then
       merge_container_created=$(jq '.hooks.PreToolUse == null' "$TARGET/.claude/settings.json")
@@ -1697,9 +1762,9 @@ do_core() {
       GIVEN_ITEMS+=(wiring-pretooluse)
     else
       # shellcheck disable=SC2016
-      wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
+      writes .claude/settings.json wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
       GIVEN_ITEMS+=(wiring-pretooluse)
-      wire_merge_gate "$merge_container_created"
+      writes .claude/settings.json wire_merge_gate "$merge_container_created"
     fi
     local local_absent=0
     [[ -e "$TARGET/.claude/settings.local.json" || -L "$TARGET/.claude/settings.local.json" ]] || local_absent=1
@@ -1724,7 +1789,7 @@ do_core() {
   fi
   install_precommit_hooks || exit $?
   [[ $SKIP_HOOKS -eq 0 && -e "$TARGET/.git" ]] && GIVEN_ITEMS+=(pre-commit-hooks)
-  install_plugins
+  if [[ "$SCOPE" == "project" ]]; then writes .claude/settings.json install_plugins; else install_plugins; fi
   if [[ $WITH_GUARD_PLUGIN -eq 1 ]]; then wire_guard_plugin; fi
   if [[ $WITH_JIRA -eq 1 ]]; then build_jira_cli; fi
   if [[ $WITH_QMD -eq 1 ]]; then wire_qmd_core; fi
@@ -1735,8 +1800,8 @@ do_core() {
   write_standalone_bundle_core
   if [[ $FILL_ENV -eq 1 ]]; then fill_env_core; fi
   if [[ "$SCOPE" == "project" ]]; then
-    ensure_worktreeinclude
-    strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
+    writes .worktreeinclude ensure_worktreeinclude
+    writes .claude/settings.json strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
     strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2
     commit_install
     given_items_from_files
