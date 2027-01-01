@@ -85,8 +85,8 @@ instabox_stop() {
 }
 
 instabox_pack() (
-    objects=$(git -C "$WT" rev-parse --path-format=absolute --git-path objects) && sent=$(mktemp -d "$SCRATCH/sent.XXXXXX") && cd "$WT" || exit 1
-    export GIT_OBJECT_DIRECTORY="$sent" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" GIT_AUTHOR_NAME=pool GIT_AUTHOR_EMAIL=pool@localhost GIT_COMMITTER_NAME=pool GIT_COMMITTER_EMAIL=pool@localhost
+    objects=$(git -C "$WT" rev-parse --path-format=absolute --git-path objects) && mkdir -p "$SCRATCH/sent" && cd "$WT" || exit 1
+    export GIT_OBJECT_DIRECTORY="$SCRATCH/sent" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" GIT_AUTHOR_NAME=pool GIT_AUTHOR_EMAIL=pool@localhost GIT_COMMITTER_NAME=pool GIT_COMMITTER_EMAIL=pool@localhost
     commit=$(git commit-tree "$head^{tree}" -p "$SEND_TREE" -m sync </dev/null) &&
         printf '%s\n^%s\n' "$commit" "$SEND_TREE" | git pack-objects --revs --thin --stdout -q >"$SCRATCH/sent.pack" && printf '%s\n' "$commit" >"$SCRATCH/sent.commit"
 )
