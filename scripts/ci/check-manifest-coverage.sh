@@ -71,7 +71,7 @@ has_file() { grep -qxF -- "$1" <<< "$files"; }
 check_buffer() {
   local eco="$1" dir="$2" pre="${2:+$2/}" f v
   case "$eco" in
-    npm)
+    npm|bun)
       if has_file "${pre}bun.lock" || has_file "${pre}bun.lockb"; then
         f="$ROOT/${pre}bunfig.toml"
         v=$(awk '/^\[/ { sec = $0 } sec == "[install]" && /^[ \t]*minimumReleaseAge[ \t]*=/ { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t#].*$/, ""); print; exit }' "$f" 2>/dev/null) # swallow-ok: a missing bunfig.toml reads empty and is reported as missing
@@ -92,12 +92,36 @@ check_buffer() {
   esac
 }
 
+while IFS= read -r dir; do
+  [ -n "$dir" ] || continue
+  if has_file "${dir#/}/bun.lock" && ! has_file "${dir#/}/package-lock.json"; then
+    err ".github/dependabot.yml: $dir has a bun.lock and stands under npm; that stops the npm job for every folder (move it to the bun entry)"
+  fi
+done <<< "$(awk -F'\t' '$1 == "npm" { print $2 }' <<< "$watched")"
+
+HOLDS="$ROOT/scripts/upstreams/pin-holds.json"
+ignored=$(awk '/^[[:space:]]*-[[:space:]]*dependency-name:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$DEP")
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  case "$line" in
+    *'# hold: '?*)
+      key="${line#*# hold: }"
+      jq -e --arg k "$key" 'any(.holds[]; .key == $k)' "$HOLDS" > /dev/null ||
+        err ".github/dependabot.yml: ${line%% *} is left out for the hold '$key', which is not in scripts/upstreams/pin-holds.json (take the line out, or name the row)" ;;
+    *'# kept out: '?*) ;;
+    *) err ".github/dependabot.yml: ${line%% *} is left out without '# hold: <key>' or '# kept out: <reason>'" ;;
+  esac
+done <<< "$ignored"
+
 manifests=0 exempt=0
 buffered=""
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   case "${path##*/}" in
-    package.json) eco=npm ;;
+    package.json)
+      eco=npm dir="${path%package.json}"
+      if has_file "${dir}bun.lock" && ! has_file "${dir}package-lock.json"; then eco=bun; fi ;;
+    go.mod) eco=gomod ;;
     requirements*.txt) eco=pip ;;
     Dockerfile) eco=docker ;;
     *) continue ;;

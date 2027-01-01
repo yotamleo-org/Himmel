@@ -31,7 +31,7 @@ live() {
   mkdir -p "$d" || return 1
   while IFS= read -r f; do
     mkdir -p "$d/$(dirname "$f")" && cp "$REPO_ROOT/$f" "$d/$f" || return 1
-  done < <(cd "$REPO_ROOT" && git ls-files | grep -E '(^|/)(package\.json|requirements[^/]*\.txt|Dockerfile|bun\.lockb?|package-lock\.json|bunfig\.toml|\.npmrc|uv\.toml|dependabot\.yml)$')
+  done < <(cd "$REPO_ROOT" && git ls-files | grep -E '(^|/)(package\.json|requirements[^/]*\.txt|Dockerfile|bun\.lockb?|package-lock\.json|bunfig\.toml|\.npmrc|uv\.toml|dependabot\.yml|go\.mod|pin-holds\.json)$')
   [ -f "$d/.github/dependabot.yml" ] || return 1
 }
 
@@ -41,8 +41,8 @@ pf=$LIVE
 cp "$FIX/dependabot.pre-7173.yml" "$pf/.github/dependabot.yml"
 expect "pre-fix config is refused" 1 "$pf"
 says "himmel-bus is named" "marketplace/plugins/himmel-bus/package.json: no npm entry"
-says "agui-web is named" "scripts/config-ui/agui-web/package.json: no npm entry"
-says "e2e is named" "scripts/config-ui/tests/e2e/package.json: no npm entry"
+says "agui-web is named" "scripts/config-ui/agui-web/package.json: no bun entry"
+says "e2e is named" "scripts/config-ui/tests/e2e/package.json: no bun entry"
 says "site is named" "site/package.json: no npm entry"
 says "obsidian-triage pip requirements are named" "requirements-whisper.txt: no pip entry"
 if grep -q 'claude-hud' "$tmp/out"; then fail "vendored claude-hud must stay exempt"; else pass "vendored claude-hud stays exempt"; fi
@@ -107,6 +107,39 @@ m=$LIVE
 mkdir -p "$m/tools/newpkg" && printf '{}\n' > "$m/tools/newpkg/package.json"
 expect "a new unlisted manifest is refused" 1 "$m"
 says "the new manifest is named" "tools/newpkg/package.json: no npm entry for /tools/newpkg"
+
+live bunasnpm || { echo "live copy failed"; exit 1; }
+m=$LIVE
+subst 's|^      - "/site"$|&\
+      - "/scripts/luna-vitals"|' "$m/.github/dependabot.yml"
+expect "a folder with a bun.lock under npm is refused" 1 "$m"
+says "the bun folder is named" "/scripts/luna-vitals has a bun.lock and stands under npm"
+
+live nobunentry || { echo "live copy failed"; exit 1; }
+m=$LIVE
+subst '/"\/scripts\/luna-vitals"/d' "$m/.github/dependabot.yml"
+expect "a dropped bun directory is refused" 1 "$m"
+says "the dropped bun directory is named" "scripts/luna-vitals/package.json: no bun entry for /scripts/luna-vitals"
+
+live nogo || { echo "live copy failed"; exit 1; }
+m=$LIVE
+subst '/^      - "\/core"$/d' "$m/.github/dependabot.yml"
+expect "a dropped Go module is refused" 1 "$m"
+says "the dropped Go module is named" "core/go.mod: no gomod entry for /core"
+
+echo "== left out =="
+live holdgone || { echo "live copy failed"; exit 1; }
+m=$LIVE
+subst '/"key": "tokenizers"/d' "$m/scripts/upstreams/pin-holds.json"
+subst 's/"key": "pyee", \(.*\)},$/"key": "pyee", \1}/' "$m/scripts/upstreams/pin-holds.json"
+expect "an exclusion whose hold has ended is refused" 1 "$m"
+says "the ended hold is named" "is left out for the hold 'tokenizers'"
+
+live noreason || { echo "live copy failed"; exit 1; }
+m=$LIVE
+subst 's/ # hold: tokenizers$//' "$m/.github/dependabot.yml"
+expect "an exclusion without a hold or a reason is refused" 1 "$m"
+says "the exclusion is named" '"tokenizers" is left out without'
 
 echo "== labels =="
 live nolabels || { echo "live copy failed"; exit 1; }
