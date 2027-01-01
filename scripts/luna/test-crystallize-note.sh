@@ -243,7 +243,7 @@ cp "$CRYS" "$SB/tree/scripts/luna/crystallize-note.sh"
 cp "$SCRIPT_DIR/../lib/llm-backend.sh" "$SB/tree/scripts/lib/llm-backend.sh"
 printf 'native_auth_pin_env() { return 0; }\n' > "$SB/tree/scripts/lib/native-auth-pin.sh"
 RC=0
-env -u CRYSTALLIZE_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT ANTHROPIC_API_KEY=k1 TMPDIR="$SB/tmp" \
+env -u CRYSTALLIZE_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT CRYSTALLIZE_MODEL=opus ANTHROPIC_API_KEY=k1 TMPDIR="$SB/tmp" \
     CRYSTALLIZE_CLAUDE_BIN="$CLI_STUB" STUB_MODE=success CRYSTALLIZE_PREFLIGHT_CMD="$PF_PROCEED" \
     CRYSTALLIZE_MARKER="$SB/marker.txt" CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$SB/tree/scripts/luna/crystallize-note.sh" "$SB/vault/note.md" "$SB/t.jsonl" 2>"$SB/stderr.txt" || RC=$?
