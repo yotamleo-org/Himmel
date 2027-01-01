@@ -33,7 +33,7 @@ chmod +x "$w/bin/gh" || exit 2
 export PATH="$w/bin:$PATH"
 [ "$(command -v gh)" = "$w/bin/gh" ] || { echo "setup: gh stub unavailable"; exit 2; }
 
-reg() { jq -er --arg s "$1" --arg f "$2" '[(.standby + .panel)[] | select(.slug == $s) | .[$f] | select(type == "string" and . != "")] | if length == 1 then .[0] else error("not exactly one") end' "$root/scripts/cr/critics.json" 2>/dev/null; }
+reg() { jq -er --arg s "$1" --arg f "$2" '[(.standby + .panel)[] | select(.slug == $s) | .[$f] | select(type == "string" and . != "")] | if length == 1 then .[0] else error("not exactly one") end' "$root/scripts/handover/critics.json" 2>/dev/null; }
 nwo="$(reg gemini-api origin_nwo)" || { echo "setup: no single gemini-api repository in the registry"; exit 2; }
 codex_model="$(reg codex model)" || { echo "setup: no single codex model in the registry"; exit 2; }
 gemini_model="$(reg gemini-api model)" || { echo "setup: no single gemini-api model in the registry"; exit 2; }

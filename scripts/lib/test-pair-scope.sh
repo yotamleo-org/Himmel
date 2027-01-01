@@ -24,10 +24,10 @@ anchor_copy() {
     case "$f" in */test-*) continue ;; esac
     [ -f "$f" ] && cp "$f" "$dst/scripts/lib/"
   done
-  for f in critics.json ledger-amend-auth.js finding-fingerprint.js; do
+  for f in ledger-amend-auth.js finding-fingerprint.js; do
     [ -f "$SCRIPTS/cr/$f" ] && cp "$SCRIPTS/cr/$f" "$dst/scripts/cr/"
   done
-  cp "$SCRIPTS"/handover/known-findings.json "$SCRIPTS"/handover/blast-scope.cjs "$SCRIPTS"/handover/critic-pair.cjs "$dst/scripts/handover/"
+  cp "$SCRIPTS"/handover/known-findings.json "$SCRIPTS"/handover/critics.json "$SCRIPTS"/handover/blast-scope.cjs "$SCRIPTS"/handover/critic-pair.cjs "$dst/scripts/handover/"
   cp "$SCRIPTS"/ci/ci-trust-paths.txt "$SCRIPTS"/ci/ci-trust-paths-core.txt "$dst/scripts/ci/"
 }
 new_fixture() {
@@ -42,8 +42,8 @@ new_fixture() {
   git -C "$d/repo" fetch -q origin
 }
 set_registry() {
-  printf '%s\n' "$2" > "$1/scripts/cr/critics.json"
-  git -C "$1" add scripts/cr/critics.json
+  printf '%s\n' "$2" > "$1/scripts/handover/critics.json"
+  git -C "$1" add scripts/handover/critics.json
   git -C "$1" commit -q -m "main: registry"
   git -C "$1" push -q origin main
   git -C "$1" fetch -q origin
@@ -156,11 +156,11 @@ HS=$(branch "$R1" feat/s7 scripts/hooks/y.sh) || die "branch"
 BS=$(base_of "$R1" "$HS")
 WT7="$W/wt-feat-s7"
 printf 'module.exports = { inScope: () => false };\n' > "$WT7/scripts/handover/blast-scope.cjs"
-printf '{ %s }\n' "$REG_BASE" > "$WT7/scripts/cr/critics.json"
+printf '{ %s }\n' "$REG_BASE" > "$WT7/scripts/handover/critics.json"
 git -C "$WT7" add -A
 git -C "$WT7" commit -q -m "branch shrinks its own scope and drops pair_scope"
 HS=$(git -C "$WT7" rev-parse HEAD)
-check "QS7 the anchor's scope and registry decide, not the branch's" "$(scope "$PS1" "$R1" feat/s7 "$HS")" "pair blast base=$BS scripts/cr/critics.json"
+check "QS7 the anchor's scope and registry decide, not the branch's" "$(scope "$PS1" "$R1" feat/s7 "$HS")" "pair blast base=$BS scripts/handover/critics.json"
 
 mkdir -p "$HOME/.claude/himmel"
 printf '{ "pair_scope": "trust", "roles": ["pair"], "panel": [{"slug":"codex","mode":"hard"}] }\n' > "$HOME/.claude/himmel/critics.local.json"
@@ -173,7 +173,7 @@ set_registry "$R1" "{ $REG_BASE }"
 check "QS10 CRITICS_BASE_JSON with pair_scope blast gives the blast line" "$(CRITICS_BASE_JSON="$W/seam-blast.json" scope "$PS1" "$R1" feat/s1 "$H1")" "pair blast base=$B1 scripts/hooks/x.sh"
 check "QS10 CRITICS_JSON without pair_scope reads single off before any git read" "$(CRITICS_JSON="$W/seam-none.json" scope "$PS1" "$R1" feat/s1 "$(printf 'e%.0s' $(seq 1 40))")" "single off"
 set_registry "$R1" "{ \"pair_scope\": \"blast\", $REG_BASE }"
-check "QS10 the branch's own critics.json has no pair_scope" "$(grep -c pair_scope "$W/wt-feat-s1/scripts/cr/critics.json")" "0"
+check "QS10 the branch's own critics.json has no pair_scope" "$(grep -c pair_scope "$W/wt-feat-s1/scripts/handover/critics.json")" "0"
 check "QS10 neither seam: the main copy decides, not the branch's edited critics.json" "$(scope "$W/wt-feat-s1/scripts/lib/pair-scope.sh" "$R1" feat/s1 "$H1")" "pair blast base=$B1 scripts/hooks/x.sh"
 
 bash "$PS1" --root "$R1" --branch feat/s1 --head nothex --default main >/dev/null 2>&1

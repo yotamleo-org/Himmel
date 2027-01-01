@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: with the shipped critics.json, a guard-change head is held by the reviewer gate and refused by the marker clear with one reviewer family, and both pass with two non-author families; a google-authored (Antigravity) branch is refused a gemini critic, a Codex-authored branch clears via a gemini critic with no claude row, and a 4th full review round past the cap is refused with exit 8 and the three design-rethink questions.
-# mutate: scripts/cr/critics.json::"pair_scope": "blast"
+# mutate: scripts/handover/critics.json::"pair_scope": "blast"
 set -u
 # not-shown: the critic panel that writes the ledger rows (the driver records the rows through ledger-append.sh), a live pull request (gh is a stand-in, the sandbox has no network), the policy loader (a stand-in in the fixture sets the review-family cutover date), CodeRabbit, the degraded and refused scopes, and the two full gate suites, the second-delta and new-work-after-cap refusals that print the same block (driver contract: https://github.com/yotamleo-org/Himmel)
 
@@ -32,7 +32,7 @@ EOF
 chmod +x "$w/bin/gh"
 export PATH="$w/bin:$PATH"
 
-reg() { jq -er --arg s "$1" --arg f "$2" '[(.standby + .panel)[] | select(.slug == $s) | .[$f] | select(type == "string" and . != "")] | if length == 1 then .[0] else error("not exactly one") end' "$root/scripts/cr/critics.json" 2>/dev/null; }
+reg() { jq -er --arg s "$1" --arg f "$2" '[(.standby + .panel)[] | select(.slug == $s) | .[$f] | select(type == "string" and . != "")] | if length == 1 then .[0] else error("not exactly one") end' "$root/scripts/handover/critics.json" 2>/dev/null; }
 nwo="$(reg gemini-api origin_nwo)" || { echo "setup: no single gemini-api repository in the registry"; exit 2; }
 codex_model="$(reg codex model)" || { echo "setup: no single codex model in the registry"; exit 2; }
 gemini_model="$(reg gemini-api model)" || { echo "setup: no single gemini-api model in the registry"; exit 2; }

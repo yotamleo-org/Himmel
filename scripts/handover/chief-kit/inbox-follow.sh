@@ -4,11 +4,6 @@
 #   inbox-follow.sh [--wake] [--once|--peek] <inbox-file>
 #
 # --wake emits a fixed JSON wake envelope per complete line, never inbox text
-# On claudex, use only the worker's own inbox from handover_root()
-# plus its launch session name. This .md.cursor is independent of the hook's
-# .cursor/<session> delivery cursor: a wake is not authoritative delivery or
-# model acknowledgement. Monitor suppression may lose a wake; inspect pending
-# hook delivery on every expiry before re-arming.
 #
 # The chief armed `tail -n0 -F <inbox>` under a 30-min Monitor and re-armed it
 # on expiry, so a line the bridge appended between the expiry and the re-arm was
@@ -83,20 +78,21 @@ drain() {
     fi
     [ "$size" -gt "$cur" ] || return 0
     set -o pipefail
-    tail -c +$((cur + 1)) "$inbox" | while IFS= read -r line; do
+    at=$cur
+    tail -c +$((at + 1)) "$inbox" | while IFS= read -r line; do
         if [ "$wake" = 1 ]; then
             printf '%s\n' '{"event":"inbox-wake"}' || exit 1
             case "$line" in
-                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$cur" "$line" > /dev/null || exit 1 ;;
+                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$at" "$line" > /dev/null || exit 1 ;;
             esac
         else
             printf '%s\n' "$line" || exit 1
             case "$line" in
-                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$cur" "$line" || exit 1 ;;
+                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$at" "$line" || exit 1 ;;
             esac
         fi
-        cur=$((cur + ${#line} + 1))
-        save_cursor "$cur" || exit 1
+        at=$((at + ${#line} + 1))
+        save_cursor "$at" || exit 1
     done || { echo "inbox-follow: cannot drain $inbox" >&2; return 1; }
 }
 

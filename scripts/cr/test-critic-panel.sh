@@ -102,7 +102,7 @@ ANCHOR_PROVIDER="$(sed -n 's/^ANCHOR_PROVIDER="\(.*\)"$/\1/p' "$PANEL")"
 check "R: ANCHOR_SLUG extracted from critic-panel.sh" "$([ -n "$ANCHOR_SLUG" ] && echo yes)" "yes"
 check "R: ANCHOR_MODEL extracted from critic-panel.sh" "$([ -n "$ANCHOR_MODEL" ] && echo yes)" "yes"
 check "R: ANCHOR_PROVIDER extracted from critic-panel.sh" "$([ -n "$ANCHOR_PROVIDER" ] && echo yes)" "yes"
-reg_valid="$(python3 - "$HERE/critics.json" <<'PYEOF'
+reg_valid="$(python3 - "$HERE/../handover/critics.json" <<'PYEOF'
 import sys, json
 d = json.load(open(sys.argv[1]))
 ok = any(e.get("slug") and e.get("model") and e.get("tier") in ("free", "paid")
@@ -111,7 +111,7 @@ print("yes" if ok else "no")
 PYEOF
 )"
 check "R: registry has >=1 valid critic" "$reg_valid" "yes"
-reg_anchor="$(python3 - "$HERE/critics.json" "$ANCHOR_SLUG" <<'PYEOF'
+reg_anchor="$(python3 - "$HERE/../handover/critics.json" "$ANCHOR_SLUG" <<'PYEOF'
 import sys, json
 d = json.load(open(sys.argv[1]))
 for e in d.get("panel", []):
@@ -1933,11 +1933,11 @@ check "PV2: provider metadata alone does NOT thread --provider <name>" "$(grep -
 printf '%s' "$DIFF" | CRITICS_JSON="$tmp/does-not-exist.json" CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$PANEL" >/dev/null 2>&1
 check "PV3: anchor-only fallback threads --provider ANCHOR_PROVIDER" "$(grep -c -- "--provider $ANCHOR_PROVIDER" "$CAPTURE_FILE")" "1"
 
-mkdir -p "$tmp/panelcopy" "$tmp/lib"
+mkdir -p "$tmp/panelcopy" "$tmp/lib" "$tmp/handover"
 cp "$HERE/../lib/prim.sh" "$tmp/lib/prim.sh"
 cp "$HERE/../lib/critics-config.sh" "$tmp/lib/critics-config.sh"
 cp "$PANEL" "$tmp/panelcopy/critic-panel.sh"
-printf '%s' '{"panel":[{"slug":"repodefault","model":"fake/repo","provider":"test","tier":"free","effort":"medium"}]}' > "$tmp/panelcopy/critics.json"
+printf '%s' '{"panel":[{"slug":"repodefault","model":"fake/repo","provider":"test","tier":"free","effort":"medium"}]}' > "$tmp/handover/critics.json"
 printf '%s' '{"panel":[{"slug":"localoverlay","model":"fake/local","provider":"test","tier":"free","effort":"medium"}]}' > "$tmp/panelcopy/critics.local.json"
 mkdir -p "$HOME/.claude/himmel"
 printf '%s' '{"panel":[{"slug":"stationdecoy","model":"fake/station","provider":"test","tier":"free","effort":"medium"}]}' > "$HOME/.claude/himmel/critics.local.json" || { echo "FAIL - O0: could not write station overlay"; exit 1; }
@@ -2602,10 +2602,10 @@ check "P14: --worktree: a foreign worktree under a himmel cwd refuses std-o" "$(
 
 fm_gem_json="$(node -e '
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).standby || [];
-  process.stdout.write(s.map((r) => JSON.stringify(r)).join(","));' "$HERE/critics.json")"
+  process.stdout.write(s.map((r) => JSON.stringify(r)).join(","));' "$HERE/../handover/critics.json")"
 fm_gem_model="$(node -e '
   const r = (JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).standby || []).find((x) => x.slug === "gemini-api");
-  process.stdout.write(r ? r.model : "");' "$HERE/critics.json")"
+  process.stdout.write(r ? r.model : "");' "$HERE/../handover/critics.json")"
 fm_reg gem "$FM_CODEX,$FM_CR" "$fm_gem_json"
 cat > "$fm/cfp-v.sh" <<'EOS'
 #!/usr/bin/env bash
@@ -2694,7 +2694,7 @@ check "V4: the call is exactly -p, the row's model, its 1.00 cap, the himmel-cod
 check "V4: the launcher accepted those arguments" "$(fm_count "$fm/err-v4" 'unexpected launcher arguments')" "0"
 
 fm_shipped() {
-    node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(String(eval(process.argv[2])));' "$HERE/critics.json" "$1"
+    node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(String(eval(process.argv[2])));' "$HERE/../handover/critics.json" "$1"
 }
 check "V5: exactly one row with the standby role, gemini-api with its cap and repo" "$(fm_shipped '
   const s = r.standby.filter((x) => !x.roles || x.roles.includes("standby"));
@@ -2712,7 +2712,7 @@ check "QC5: critic-pair reads the shipped registry: pair roles and every paid ro
   const P = require(process.argv[1]), reg = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   const pair = reg.standby.filter((x) => P.roles(x, reg).includes("pair"));
   const bad = pair.filter((x) => x.provider === "gemini-api" && !(x.standby_reserve_usd > 0));
-  process.stdout.write([reg.pair_scope, pair.map((x) => x.slug).join(","), bad.length].join("|"));' "$HERE/../handover/critic-pair.cjs" "$HERE/critics.json" 2>&1)" "blast|gemini-api,claude-pair|0"
+  process.stdout.write([reg.pair_scope, pair.map((x) => x.slug).join(","), bad.length].join("|"));' "$HERE/../handover/critic-pair.cjs" "$HERE/../handover/critics.json" 2>&1)" "blast|gemini-api,claude-pair|0"
 
 for fm_url in https://github.com/acme/widgets.git git@github.com:someone/Himmel.git none "$fm/a-local-path"; do
     if [ "$fm_url" = none ]; then fm_repo; else fm_repo "$fm_url"; fi

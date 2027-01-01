@@ -312,7 +312,7 @@ if [ -z "$QMD_BIN" ]; then
 fi
 
 case "$QMD_BIN" in
-    /*|[A-Za-z]:[/\\]*) : ;;
+    /*) : ;;
     *)
         echo "ERR qmd-reindex: qmd resolved to a non-absolute path ('$QMD_BIN') — a shell function/alias or relative PATH entry cannot be used from a scheduled runner." >&2
         exit 2
@@ -324,7 +324,7 @@ if [ ! -f "$QMD_BIN" ] || [ ! -x "$QMD_BIN" ]; then
 fi
 if [ -n "$QMD_JS" ]; then
     case "$QMD_JS" in
-        /*|[A-Za-z]:[/\\]*) : ;;
+        /*) : ;;
         *)
             echo "ERR qmd-reindex: --qmd-js is not an absolute path ('$QMD_JS') — it cannot be resolved from a scheduled runner that has cd'd elsewhere." >&2
             exit 2

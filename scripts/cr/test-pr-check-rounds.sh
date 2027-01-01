@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # Focused acceptance tests for the branch-scoped /pr-check round cap.
 # Bash 3.2-safe; no network or paid critic calls.
-# Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
+# Platform guard: requires POSIX Bash 3.2+.
 set -uo pipefail
 rounds_part=a
 if [ "${1:-}" = --part ]; then

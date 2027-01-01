@@ -7,8 +7,7 @@ const { spawnSync } = require('child_process');
 
 function which(tool, env) {
   const e = env || process.env;
-  const rawPath = ('PATH' in e) ? e.PATH : (('Path' in e) ? e.Path : '');
-  const dirs = String(rawPath || '').split(path.delimiter);
+  const dirs = String(e.PATH || '').split(path.delimiter);
   for (const dir of dirs) {
     if (!dir) continue;
     try {

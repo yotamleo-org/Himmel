@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
 # Hermetic test for scripts/cr/impacted-suites.sh.
-# Platform guard: POSIX bash 3.2+; runs under Git Bash on Windows too.
+# Platform guard: POSIX bash 3.2+.
 # Exit: 0 — all cases passed; 1 — at least one failed; 2 — unknown --part.
 set -uo pipefail
 impacted_part=a

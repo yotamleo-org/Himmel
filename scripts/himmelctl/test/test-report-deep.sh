@@ -68,10 +68,10 @@ chmod +x "$scriptRoot"/scripts/*.sh "$scriptRoot"/scripts/*/*.sh
 
 run_report() {
   local repo="${REPO:-$fixtureRepo}"
-  ( cd "$target" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-      HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$repo")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-      HIMMEL_REPORT_DOCTOR="$(winpath "$stubDoctor")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$scriptRoot")" \
+  ( cd "$target" && HOME="$homeDir" \
+      HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$repo" \
+      HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+      HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
       "$node_bin" "$wizard" report "$@" )
 }
 
@@ -146,8 +146,8 @@ done
 for bad in "status --deep" "status --guard" "status --no-network"; do
   rc=0
   # shellcheck disable=SC2086
-  HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
+  HOME="$homeDir" HIMMELCTL_CACHE_DIR="$cacheDir" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
     "$node_bin" "$wizard" $bad >"$work/bad.out" 2>&1 || rc=$?
   { [ "$rc" -eq 2 ] && grep -q -- "${bad#status } is not valid with 'status'" "$work/bad.out"; } \
     || fail "$bad: expected a usage error, got rc=$rc"

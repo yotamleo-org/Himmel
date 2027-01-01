@@ -14,8 +14,8 @@ cross-check rather than Claude grading its own work.
 
 ## What reviews your change
 
-The reviewers are the rows of `scripts/cr/critics.json`. As shipped:
-<!-- source: scripts/cr/critics.json -->
+The reviewers are the rows of `scripts/handover/critics.json`. As shipped:
+<!-- source: scripts/handover/critics.json -->
 
 - **codex**: an OpenAI GPT model through the Codex CLI (the row's `model`
   field pins which one). Mode `hard`, `required`. On an ordinary change this is
