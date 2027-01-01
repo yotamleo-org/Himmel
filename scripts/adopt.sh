@@ -948,14 +948,14 @@ update_real_index() {
   staged=" ${staged//$'\n'/ } "
   for f in "${ours[@]}"; do [[ "$staged" == *" $f "* ]] || sync+=("$f"); done
   [[ ${#sync[@]} -gt 0 ]] || return 0
-  git -C "$TARGET" reset -q -- "${sync[@]}" || return 1
+  git -C "$TARGET" reset -q "$made" -- "${sync[@]}" || return 1
   # prim-ok: the real index, replaced by rename while its own index.lock is held, as git does it
   mv -f "$new" "$real"
 }
 
 commit_in_own_index() {
   local -x GIT_INDEX_FILE="$1"
-  local branch="$2" msg="chore: add himmel" f i staged mode base
+  local branch="$2" msg="chore: add himmel" f i staged mode base made
   shift 2
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
     if git -C "$TARGET" rev-parse -q --verify "$f" >/dev/null; then echo "  a merge, cherry-pick or revert is going on in $TARGET; finish it first" >&2; return 1; fi
@@ -978,6 +978,7 @@ commit_in_own_index() {
     if edited_by_others "$f"; then git -C "$TARGET" reset -q -- "$f" || return 1; else ours+=("$f"); fi
   done
   if git -C "$TARGET" diff --cached --quiet; then return 0; fi
+  made="$base"
   commit_ours || return 1
   [[ ${#ours[@]} -gt 0 ]] || return 0
   update_real_index "${GIT_INDEX_FILE%/*}" "$GIT_INDEX_FILE.real" || return 1
@@ -998,7 +999,7 @@ run_hook() (
 )
 
 commit_ours() {
-  local made="$base" new tree base_tree f message="$GIT_INDEX_FILE.msg"
+  local new tree base_tree f message="$GIT_INDEX_FILE.msg"
   local -a late sign=() kept
   base_tree="$(git -C "$TARGET" rev-parse -q --verify "${base:-none}^{tree}")" || base_tree="$(git -C "$TARGET" hash-object -t tree /dev/null)" || return 1
   [[ "$(git -C "$TARGET" config --type=bool commit.gpgsign)" != true ]] || sign=(-S)
