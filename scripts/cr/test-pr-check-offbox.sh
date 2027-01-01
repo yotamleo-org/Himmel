@@ -2449,6 +2449,18 @@ unset SUITE_CHECKOUT_GUARD' 'checkout_guard=""; : "${SUITE_CHECKOUT_GUARD:-}"'
     check "old-runner-cut: the suite passed there" grep -q "^\[PASS\] .*test-writes.sh" "$OUT/logs/batch.log"
     check "old-runner-cut: a runner that does not look itself gives its writer no pass" says writes red 125 "the checkout there was not the head's tree: stray.txt"
 }
+case_shell_look_limit() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-checkout.sh" 'check) check ;;' 'check) [ "$0" = checkout-guard ] || [ -e "$dir/.git/slept" ] || { touch "$dir/.git/slept"; sleep 120; }; check ;;'
+    real_places
+    publish "$CASE_NAME"
+    jobs_are ok good.test.mjs
+    ask google
+    check "shell-look-limit: the run counts" ran_at google
+    check "shell-look-limit: a look ended by the limit does not void the finished suite" says ok pass 0
+    check "shell-look-limit: the file that did not start" says good.test.mjs cut - "not finished before the limit"
+}
 case_shell_stop() {
     real_places
     mkdir -p "$WT/scripts/ci"
@@ -2730,7 +2742,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails clip-packages js-writes js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-stop js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails clip-packages js-writes js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
