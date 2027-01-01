@@ -21,7 +21,7 @@ cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   *transcribe.py*)
-    if [ -n "${X_TEST_NO_AUDIO:-}" ]; then exit 0; fi
+    if [ -n "${X_TEST_NO_AUDIO:-}${X_TEST_NO_SPEECH:-}" ]; then exit 0; fi
     if [ -n "${X_TEST_WHISPER_FAIL:-}" ]; then
       [ -n "${X_TEST_HOLD_SNAP:-}" ] && [ -n "${X_TEST_HOLD_PATH:-}" ] && cp "$X_TEST_HOLD_PATH" "$X_TEST_HOLD_SNAP" 2>/dev/null || true
       exit 1
@@ -323,6 +323,18 @@ assert "soundless clip carries pending-digest marker" ok "$a"
 found="$(find "$VG" \( -name '*.mp4' -o -name '*.wav' \) 2>/dev/null)"
 [ -z "$found" ] && a=ok || a=no
 assert "no video/wav under the vault (soundless path)" ok "$a"
+
+echo "Test 6b: a video with sound in which nobody speaks gets a picture, no transcript and no second try"
+emit_gallery_dl video.mp4
+VQ="$tmp/vault-nospeech"; make_x_vault "$VQ" 667 "$VIDEO_MEDIA"
+X_TEST_NO_SPEECH=1 run_tool "$VQ" >"$tmp/nospeech.out" 2>"$tmp/nospeech.err"
+assert "no-speech run exit 0" 0 "$?"
+grep -qF "1 slides (1 video-frame) + 0 transcript" "$tmp/nospeech.out" && a=ok || a=no
+assert "the video is shown as a picture" ok "$a"
+grep -q '^### Transcript$' "$VQ/Clippings/clip.md" && a=no || a=ok
+assert "no transcript is written" ok "$a"
+grep -q '^x_media_pending: true' "$VQ/Clippings/clip.md" && a=no || a=ok
+assert "the note does not wait for another try" ok "$a"
 
 echo "Test 6b: sound hold - one video with sound is written, the next waits"
 emit_gallery_dl video.mp4
