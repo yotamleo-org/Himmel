@@ -5,7 +5,8 @@ const AGAIN_MS = 600_000, RETRY_MS = 60_000, READ_LIMIT_MS = 150_000;
 const dayWords = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 const daysWords = (n) => `${n} ${n === 1 ? "day" : "days"}`;
 const whole = (n) => Math.floor(n).toLocaleString("en-US");
-const leftWords = (m) => (m.unit === "dollars" ? `$${whole(m.left)} of $${whole(m.total)} left` : `${whole(m.left)} of ${whole(m.total)} hours left`);
+const dollars = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const leftWords = (m) => (m.unit === "dollars" ? `${dollars(m.left)} of ${dollars(m.total)} left` : `${whole(m.left)} of ${whole(m.total)} hours left`);
 
 function lastsWords(m) {
   const renews = dayWords(m.renews);

@@ -85,13 +85,13 @@ const shown = (machines: object[], needs = {}, listed = true) => {
 };
 
 test("each service has one line with what is left, how long it lasts and when it renews", () => {
-  const insta = { ...boatRow({ name: "InstaBox", unit: "dollars", left: 71.6, total: 100, since: "2027-01-01", renews: "2027-02-01", lasts: "2027-02-01", early: 0 }) };
+  const insta = { ...boatRow({ name: "InstaBox", unit: "dollars", left: 71.53019, total: 100, since: "2027-01-01", renews: "2027-02-01", lasts: "2027-02-01", early: 0 }) };
   expect(shown([boatRow(), insta])).toEqual({
     closed: "Fleet health Boat runs out 11 days before it renews.",
     heading: ["Rented machines"],
     lines: [
       ["warn", "Boat: 120 of 400 hours left", "Lasts until 14 January at the pace since 25 December, 11 days before it renews on 25 January."],
-      ["", "InstaBox: $71 of $100 left", "Lasts past the renewal on 1 February at the pace since 1 January."],
+      ["", "InstaBox: $71.53 of $100.00 left", "Lasts past the renewal on 1 February at the pace since 1 January."],
     ],
   });
   expect(shown([insta]).closed).toBe("Fleet health nothing to look at.");

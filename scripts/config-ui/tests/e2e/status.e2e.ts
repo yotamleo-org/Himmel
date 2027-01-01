@@ -662,7 +662,7 @@ test("Fleet health says how long both plans for rented machines last, and a brok
     const machine = (name: string) => page.locator(`details[data-health] li[data-machine="${name}"]`);
     await expect(page.locator("details[data-health] h3")).toHaveText("Rented machines");
     await expect(machine("Boat")).toHaveText(line);
-    await expect(machine("InstaBox")).toHaveText(/^InstaBox: \$90 of \$100 leftLasts past the renewal on \d+ \w+ at the pace since \d+ \w+\.$/);
+    await expect(machine("InstaBox")).toHaveText(/^InstaBox: \$90\.00 of \$100\.00 leftLasts past the renewal on \d+ \w+ at the pace since \d+ \w+\.$/);
     if (left) await expect(page.locator("details[data-health] > summary")).toContainText(/Boat runs out \d+ days before it renews\.$/);
     else await expect(page.locator("details[data-health] > summary")).not.toContainText("Boat");
   }
