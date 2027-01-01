@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 work=$(mktemp -d "${TMPDIR:?}/weekly-limit.XXXXXX") || exit 2 # prim-ok: isolated evidence sandbox
 trap 'rm -rf "$work"' EXIT
 cp -R scripts "$work/scripts" || exit 2
-export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 cfg=$(node "$work/scripts/lib/policy-home.cjs" path) || exit 2
 case "$cfg" in "$work"/*) ;; *) fail "settings outside the scratch home" ;; esac
 mkdir -p "${cfg%/*}" || exit 2

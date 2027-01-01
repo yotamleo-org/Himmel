@@ -5,7 +5,7 @@
 set -u
 work=$(mktemp -d "${TMPDIR:?}/settings.XXXXXX") || exit 2 # prim-ok: standalone evidence sandbox
 trap 'rm -rf "$work"' EXIT
-export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 # not-shown: a live dispatch reading the agent file's effort (https://code.claude.com/docs/en/sub-agents), the arm scripts (test-arm-resume-tier.sh covers the resume effort), and the next day's usage records.
 ROOT="${EVIDENCE_REPO:-.}"
 cd "$ROOT" || { echo "setup: no checkout"; exit 2; }

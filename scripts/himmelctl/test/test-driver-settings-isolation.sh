@@ -60,4 +60,23 @@ else
     tail -20 "$w/driver.log"
 fi
 
+mkdir -p "${cfg%/*}/state" || exit 1
+printf 'not json\n' >"${cfg%/*}/state/lane-policy.json" || exit 1
+if run node scripts/lanes/route.mjs ask --kind judge --no-lanes >"$w/route" 2>&1; then
+    no "control: the router ignored the account's lane policy"
+elif grep -q 'cannot read lane-policy' "$w/route"; then
+    ok "control: the router reads the account's lane policy"
+else
+    no "control: the router failed for another reason"
+    tail -5 "$w/route"
+fi
+for id in 11980 12733 12830 13048 14177; do
+    if run bash "scripts/evidence/drivers/himmel/$id.sh" >"$w/driver.log" 2>&1 && grep -q '^EVIDENCE-CLAIM holds' "$w/driver.log"; then
+        ok "driver $id does not read the account's lane policy"
+    else
+        no "driver $id read the account's lane policy"
+        tail -5 "$w/driver.log"
+    fi
+done
+
 [ "$fails" -eq 0 ]

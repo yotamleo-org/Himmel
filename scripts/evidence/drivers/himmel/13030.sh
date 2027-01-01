@@ -7,7 +7,7 @@ set -u
 
 work="$(mktemp -d "${TMPDIR:?}/ev-13030.XXXXXX")" || exit 2 # prim-ok: isolated driver scratch in the evidence sandbox
 trap 'rm -rf "$work"' EXIT
-export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 probe="$work/probe.mjs"
 
 cat >"$probe" <<'JS' || exit 2

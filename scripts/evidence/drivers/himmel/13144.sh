@@ -6,7 +6,7 @@
 set -u
 work=$(mktemp -d "${TMPDIR:?}/settings.XXXXXX") || exit 2 # prim-ok: standalone evidence sandbox
 trap 'rm -rf "$work"' EXIT
-export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

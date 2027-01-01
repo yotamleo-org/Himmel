@@ -11,7 +11,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 T=$(tmpdir) || fail "mktemp failed"
 trap 'rm -rf "$T"' EXIT
 
-export HOME="$T/home" HIMMEL_POLICY_FOLLOWS_HOME=1
+export HOME="$T/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$T/home/no-lane-policy.json"
 ledger="$T/escalation-ledger.jsonl"
 escalate() {
     printf '{"threadId":"t-1","caller":"%s","harness":"claude","trigger":"mode-step-up","from":"approval","to":"auto"}\n' "$1" >"$T/req.json"
