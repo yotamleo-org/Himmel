@@ -4,7 +4,7 @@
 Usage: related-notes.py <vault> <clip>
 
 Searches the local notes index (qmd collection "luna") with the words of the
-clip's title and tags, never its body. Writes nothing. Prints one of:
+clip's title and tags, never its body. Changes nothing in the vault. Prints one of:
   [[<note path without .md>]]        one line per note, best first
   NONE                               the search ran and found no fitting note
   SEARCH-UNAVAILABLE: <reason>       no search ran; use the tag and title index
@@ -76,9 +76,11 @@ def main(argv):
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    vault, clip = Path(argv[0]), Path(argv[1])
-    if not clip.is_absolute():
-        clip = vault / clip
+    vault = Path(argv[0]).resolve()
+    clip = (vault / argv[1]).resolve()
+    if vault not in clip.parents:
+        print(f"related-notes: the clip is not inside the vault: {clip}", file=sys.stderr)
+        return 2
     if not clip.is_file():
         print(f"related-notes: no such clip: {clip}", file=sys.stderr)
         return 2

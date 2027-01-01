@@ -90,6 +90,12 @@ assert "the same copy searches through HIMMEL_REPO" "[[60-Maps/Third]]" \
     "$(HIMMEL_REPO="$TMP/himmel" python3 "$TMP/cache/a/b/c/tools/related-notes.py" "$VAULT" "$CLIP")"
 python3 "$TOOLS/related-notes.py" "$VAULT" "Clippings/none.md" > /dev/null 2>&1
 assert "a missing clip is a wrong call" 2 "$?"
+cp "$VAULT/$CLIP" "$TMP/outside.md"
+ln -s "$TMP/outside.md" "$VAULT/Clippings/link.md"
+for clip in "Clippings/link.md" "../outside.md" "$TMP/outside.md"; do
+    python3 "$TOOLS/related-notes.py" "$VAULT" "$clip" > /dev/null 2>&1
+    assert "a clip outside the vault is refused: ${clip##*/}" 2 "$?"
+done
 
 PHASE4="$(awk '/^\*\*Phase 4 /{p=1} /^\*\*Phase 5 /{p=0} p' "$PLUGIN/references/triage-clips/phases-1-5-annotate.md")"
 case "$PHASE4" in *'python3 "<plugin>/tools/related-notes.py" "<vault>" "<clip>"'*) r=yes ;; *) r=no ;; esac
