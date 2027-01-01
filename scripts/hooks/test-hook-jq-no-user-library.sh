@@ -240,7 +240,6 @@ scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
 scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:84
-scripts/handover/chief-kit/chief-target.sh	text	scripts/hooks/block-subagent-release-operator.sh:37
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true

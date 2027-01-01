@@ -243,6 +243,13 @@ test("the trend heading names the since window, not the days switch", async () =
   expect(html).not.toContain("7-day trend");
 });
 
+test("daily charts draw no AFK shift band even if a caller passes a shift object", async () => {
+  const { renderToolHealth } = await import("../public/tool-health.js");
+  const html = renderToolHealth({ data: read(seed()), shift: { shift: { opened: "2026-10-07T00:00:00Z", closed: "2026-10-07T12:00:00Z" } } }, "t");
+  expect(html).not.toContain("shiftband");
+  expect(html).not.toContain("AFK shift");
+});
+
 test("v2 text-only subagent failures do not poison complete tool denominators", () => {
   const env = seed();
   const textFailure = { session: "48160000-0000-4000-8000-000000000000", agent: { ...agent, id: "child" }, class: "blocked/report", failure: "blocked", count: 1, recovered: null };
@@ -410,7 +417,7 @@ test("the page renders the role x lane x profile cross-tab and names the unknown
   expect(html).toContain("Role, lane and profile");
   expect(html).toContain('data-cross-tab="worker native worker-impl"');
   expect(html).toContain('data-cross-tab="judge openrouter console-judge"');
-  expect(html).toContain('data-cross-tab="other unknown unknown"');
+  expect(html).toContain('data-cross-tab="unknown unknown unknown"');
   expect(html).toContain("Lane unknown: 14.3% of calls (1 of 3 sessions)");
   expect(html).toContain("release-manager (1 sessions, 10 calls)");
 });
@@ -435,12 +442,12 @@ const readRtk = (env: object, rtk: any, query = new URLSearchParams()) => (sourc
 
 test("roles map from the launch profile, sum to the fleet, and an unmapped profile is other", async () => {
   const { teamOf } = await import("../../eval/worker-digest/tool-health.mjs");
-  expect([teamOf("worker-impl"), teamOf("design-ui"), teamOf("console-judge"), teamOf("unknown"), teamOf("made-up")]).toEqual(["worker", "worker", "judge", "other", "other"]);
+  expect([teamOf("worker-impl"), teamOf("design-ui"), teamOf("console-judge"), teamOf("unknown"), teamOf("made-up")]).toEqual(["worker", "worker", "judge", "unknown", "other"]);
   const data = read(seedSplit());
   expect(data.teams).toEqual([
     { team: "worker", sessions: 1, calls: 20, failures: 3 },
     { team: "judge", sessions: 1, calls: 40, failures: 4 },
-    { team: "other", sessions: 1, calls: 10, failures: 1 },
+    { team: "unknown", sessions: 1, calls: 10, failures: 1 },
   ]);
   expect(data.teams.reduce((n: number, t: any) => n + t.calls, 0)).toBe(data.totalCalls);
   const one = read(seedSplit(), new URLSearchParams({ team: "judge" }));
@@ -449,13 +456,31 @@ test("roles map from the launch profile, sum to the fleet, and an unmapped profi
   expect(read(seedSplit(), new URLSearchParams({ team: "nonsense" })).selected.team).toBe("");
 });
 
+test("telemetry uses the recorded role even under a bare profile", async () => {
+  const env = seedSplit();
+  const rows = readFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, "utf8").trim().split("\n").map((l: string) => JSON.parse(l));
+  rows[0].meta.launch_role = "judge";
+  for (const tool of rows[0].meta.tool_health) tool.profile = "bare";
+  writeFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, rows.map((r: any) => JSON.stringify(r)).join("\n") + "\n");
+  expect(await page(read(env))).toContain('data-cross-tab="judge native bare"');
+});
+
+test("telemetry warns when most sessions have no recorded role", async () => {
+  const env = seedSplit();
+  expect(await page(read(env))).not.toContain("Most session roles are unknown");
+  const rows = readFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, "utf8").trim().split("\n").map((l: string) => JSON.parse(l));
+  for (const tool of rows[0].meta.tool_health) delete tool.profile;
+  writeFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, rows.map((r: any) => JSON.stringify(r)).join("\n") + "\n");
+  expect(await page(read(env))).toContain("Most session roles are unknown (2 of 3)");
+});
+
 test("the role x lane x profile cross-tab sums to the fleet and the unknown share is named, not inferred", async () => {
   const { teamOf } = await import("../../eval/worker-digest/tool-health.mjs");
   expect([teamOf("chief"), teamOf("chief-relay"), teamOf("worker-impl"), teamOf("worker-docs"), teamOf("worker-eval")]).toEqual(["chief", "chief-relay", "worker", "worker", "worker"]);
   const data = read(seedSplit());
   expect(data.cross_tab).toEqual([
     { team: "judge", lane: "openrouter", profile: "console-judge", sessions: 1, calls: 40, failures: 4, denials: 3 },
-    { team: "other", lane: "native", profile: "unknown", sessions: 1, calls: 10, failures: 1, denials: 1 },
+    { team: "unknown", lane: "native", profile: "unknown", sessions: 1, calls: 10, failures: 1, denials: 1 },
     { team: "worker", lane: "native", profile: "worker-impl", sessions: 1, calls: 20, failures: 3, denials: 1 },
   ]);
   expect(data.cross_tab.reduce((n: number, c: any) => n + c.calls, 0)).toBe(data.totalCalls);
@@ -675,7 +700,7 @@ test("filters-use-api-enums-and-calendar-window", async () => {
   expect(html).toContain("22–28 Oct 2026");
   expect(html).toContain('<option value="7" selected>7 UTC days</option>');
   const opts = (name: string) => [...((new RegExp(`data-tool-filter="${name}"[^>]*>([\\s\\S]*?)</select>`).exec(html) || [])[1] || "").matchAll(/value="([^"]*)"[^>]*>([^<]*)</g)].map((m) => `${m[1]}=${m[2]}`);
-  expect(opts("team")).toEqual(["=All", "worker=workers", "other=other"]);
+  expect(opts("team")).toEqual(["=All", "worker=workers", "judge=judge"]);
   expect(opts("profile")).toEqual(["=All", "judge=judge", "worker-impl=worker-impl"]);
   expect(opts("lane")[0]).toBe("=All");
 });

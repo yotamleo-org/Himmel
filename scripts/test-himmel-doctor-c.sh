@@ -919,10 +919,6 @@ echo "== C65: ruleset answer is not a number -> WARN unverified, never FAIL =="
 out="$(c65_run C65_PROT_ERR='gh: Branch not protected (HTTP 404)' C65_RULES=garbage)"
 if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'FAIL C65-branch'; then pass "C65 garbage ruleset -> WARN"; else fail "C65 garbage ruleset -> $(printf '%s' "$out" | grep C65-branch)"; fi
 
-echo "== C65: jq missing -> WARN naming the gates that then exit 0 =="
-out="$(c65_run C65_PROT=1 HIMMEL_DOCTOR_JQ="$c65_t/no-jq")"
-if grepq "$out" -F 'WARN C65-gate-deps' && grepq "$out" -F 'template-version'; then pass "C65 no jq -> WARN"; else fail "C65 no jq -> $(printf '%s' "$out" | grep C65-gate)"; fi
-
 echo "== C65: adopt on a host with no uv/pipx/pip -> native gates -> WARN naming the remedy, not FAIL =="
 c65_repo
 : > "$c65_t/r/.pre-commit-config.yaml"
@@ -2343,7 +2339,7 @@ if grepq "$out" -F '/h/L1.md' && grepq "$out" 'WARN C100-fleet' && grepq "$out" 
 printf '%s' '{"managed":true,"unknown":[],"legacy_unknown":[],"launched":[{"attempt_id":"a4","name":"W4","doc":"/h/nul\u0000doc.md"}]}' > "$c100_t/answer.json"
 out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a4' && ! grepq "$out" 'OK   C100'; then pass "C100 NUL byte in a launched doc path -> WARN"; else fail "C100 NUL doc -> $(printf '%s' "$out" | head -4)"; fi
-if grepq "$out" -F 'fleet-manifest.sh attempt end' && grepq "$out" -F 'refuses while the worker lives' && grepq "$out" -F "$c100_t/root/u/r/chief.fleet.json --attempt-id a4 --reason"; then pass "C100 launched attempt with a damaged doc path -> hint prints the release command"; else fail "C100 release hint -> $(printf '%s' "$out" | head -6)"; fi
+if grepq "$out" -F 'handover/fleet-manifest.sh attempt end' && ! grepq "$out" -F 'chief-kit/fleet-manifest.sh' && grepq "$out" -F 'refuses while the worker lives' && grepq "$out" -F "$c100_t/root/u/r/chief.fleet.json --attempt-id a4 --reason"; then pass "C100 launched attempt with a damaged doc path -> hint prints the release command"; else fail "C100 release hint -> $(printf '%s' "$out" | head -6)"; fi
 c100_doc="$c100_t/real-doc.md"; printf '# real\n' > "$c100_doc"
 printf '{"managed":true,"unknown":[],"legacy_unknown":[],"launched":[{"attempt_id":"a5","name":"W5","doc":"%s"}]}' "$c100_doc" > "$c100_t/answer.json"
 out="$(c100_run)"
@@ -2799,7 +2795,7 @@ echo "== C119: a READY-TO-SIGN worker bullet whose key spec-check reads NO-SPEC 
 c119_ready FIXT-1001-N1-design-2026-11-28 FIXT-1001,FIXT-1002
 printf '# CH — CHIEF\n\n## Results\n\n- 09:00 LIVE — FIXT-1003 is READY-TO-SIGN keys=FIXT-1003\n' > "$c119_b/HIMMEL-nextleg-chief.md"
 out="$(C119_UNSIGNED='FIXT-1001 FIXT-1003 FIXT-1005' c119_run C119)"
-if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'FIXT-1001-N1-design-2026-11-28' && ! grepq "$out" -E 'FIXT-(1002|1003|1005)'; then pass "C119 WARN names the unsigned key and its document, not the signed key, a chief doc's prose or a bullet under another heading"; else fail "C119 unsigned READY -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'FIXT-1001-N1-design-2026-11-28' && grepq "$out" -F 'bash scripts/handover/sign-launch.sh list' && ! grepq "$out" -F 'chief-kit/sign-launch.sh' && ! grepq "$out" -E 'FIXT-(1002|1003|1005)'; then pass "C119 WARN names the unsigned key and its document, not the signed key, a chief doc's prose or a bullet under another heading"; else fail "C119 unsigned READY -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C119: spec-check prints detail after NO-SPEC -> still WARN =="
 out="$(C119_DETAIL=1 C119_UNSIGNED='FIXT-1001' c119_run C119)"
 if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && ! grepq "$out" -F 'OK   C119'; then pass "C119 NO-SPEC line with trailing detail is still reported"; else fail "C119 NO-SPEC detail -> $(printf '%s' "$out" | head -4)"; fi

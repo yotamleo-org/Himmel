@@ -400,7 +400,7 @@ has "the missing pin is named" "qmd" "$OUT"
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$W/no-such-host/.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/"
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 run forksbuiltin --forks --no-upstream --repo "$(cd "$DIR/../.." && pwd)"
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
-check "the built-in fork table builds from this checkout's pins" "qmd graphify claude-hud" \
+check "the built-in fork table builds from this checkout's pins" "qmd claude-hud" \
     "$(jq -r '[.[].name] | join(" ")' "$OUTDIR/2026-10-23.forks.json" 2>/dev/null)"
 
 CAD="$DIR/snyk-scan-cadence.sh"

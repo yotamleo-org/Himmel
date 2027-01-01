@@ -5,11 +5,10 @@ import { mayExist } from "../state/open-readonly.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { hasStore } from "./cost";
-import { statusEventsFile } from "./phase-stats";
 import { t3File } from "./t3-tool-health";
 
 type Env = Record<string, string | undefined>;
-export type Layers = { shift: boolean; report: boolean; fleet: boolean; toolhealth: boolean; workflow: boolean; cost: boolean };
+export type Layers = { fleet: boolean; toolhealth: boolean; cost: boolean };
 
 export const chiefPresent = (env: Env): boolean => !!env.HANDOVER_DIR;
 
@@ -18,13 +17,12 @@ function storeThere(env: Env): boolean {
   try { return hasStore(env); } catch { return false; }
 }
 
-export function layersOf(env: Env, roundsDir: string): Layers {
+export function layersOf(env: Env): Layers {
   const chief = chiefPresent(env);
   const evals = env.HIMMEL_EVAL_RUNS_LEDGER || join(env.HOME || homedir(), ".himmel", "eval-runs.jsonl");
   return {
-    shift: chief, report: chief, fleet: chief,
+    fleet: chief,
     toolhealth: there(evals) || there(`${evals}.manifest.json`) || there(t3File(env)),
-    workflow: there(statusEventsFile(env)) || there(roundsDir),
     cost: storeThere(env) || there(t3File(env)),
   };
 }

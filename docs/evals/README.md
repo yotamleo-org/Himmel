@@ -1,6 +1,6 @@
 # Evals: what the review panel catches, how often it is right, and what caching saves
 
-> Generated page, do not edit. Every figure comes from `docs/evals/evals-data.json`, written by `scripts/cr/evals-page-gen.py`.
+> Generated page, do not edit. Every figure comes from `docs/evals/evals-data.json`, written by `scripts/handover/evals-page-gen.py`.
 
 ## Bottom line
 
@@ -116,5 +116,5 @@ Each number's display name beside its unchanged ledger key: [What each number me
 A new planted-bug row comes from the [planted-bug eval](../../scripts/eval/review-panel/); a new proof-first row from `python3 scripts/eval/worker-digest/pdd_share.py --limit 120 --record`; a new judge-calibration row from `scripts/eval/lane-quality/run.sh calibration` with a second grader; test-first sessions are written as agent sessions end. Then run steps 2 and 3 with --until and --as-of moved past the new row.
 
 1. `bash scripts/eval/cache-probe.sh first-turn $(find ~/.claude/projects/<project-dir> -maxdepth 1 -name '*.jsonl' -newermt <first-day> ! -newermt <day-after-last-day>) > cache-probe.txt` (the transcripts modified from the sample's first day to its last)
-2. `python3 scripts/cr/evals-page-gen.py data --cache-probe cache-probe.txt --cache-scope 'the sessions of this project modified from 2026-12-03 to 2026-12-05' --until 2026-12-06T05:00:00Z --as-of 2026-12-06`
-3. `python3 scripts/cr/evals-page-gen.py render`
+2. `python3 scripts/handover/evals-page-gen.py data --cache-probe cache-probe.txt --cache-scope 'the sessions of this project modified from 2026-12-03 to 2026-12-05' --until 2026-12-06T05:00:00Z --as-of 2026-12-06`
+3. `python3 scripts/handover/evals-page-gen.py render`

@@ -33,18 +33,13 @@ git config --global init.defaultBranch main || fail "git config failed"
 
 cat > "$work/bin/claude" <<'EOF'
 #!/usr/bin/env bash
-if [ "$*" = "mcp remove -s user graphify" ]; then
-  f="$HOME/.claude.json"
-  jq 'del(.mcpServers.graphify)' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-  exit
-fi
 echo "fake claude: unexpected: $*" >&2
 exit 1
 EOF
 chmod 755 "$work/bin/claude"
 export PATH="$work/bin:$PATH"
 
-six='wiring-pretooluse wiring-statusline claude-plugins-pluginSet himmel-ops-plugin graphify-mcp station-env-keys'
+six='wiring-pretooluse wiring-statusline claude-plugins-pluginSet himmel-ops-plugin station-env-keys'
 
 anchor="$work/himmel"
 mkdir -p "$anchor" || fail "cannot create the anchor"

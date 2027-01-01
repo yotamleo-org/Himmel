@@ -139,7 +139,7 @@
       "neededBy": "The telegram MCP behind /telegram-clip and the Telegram connector workers. Disabling the plugin is what disables that MCP."
     },
     "himmel-bus@himmel": {
-      "neededBy": "The himmel-bus skill and MCP server (send/read) for the worker-bus and chief lane profiles. Opt-in is per profile via mcpServers; installed but disabled by default."
+      "neededBy": "No profile. The himmel-bus skill and MCP server (send/read) are installed but disabled by default, and no session starts the server."
     },
     "humanizer@himmel": {
       "neededBy": "/humanizer, the opt-in rewrite pass for AI-sounding prose. Installed but disabled by default; enable with /profile enable humanizer@himmel."

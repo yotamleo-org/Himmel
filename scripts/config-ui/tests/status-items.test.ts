@@ -73,6 +73,40 @@ test("a folded card takes what waits only for it, and one that another drawn car
   expect(Object.fromEntries(under)).toEqual({ W3: "A", W5: "A", X: "A" });
 });
 
+test("a work row adding a running PR to an existing ticket advances its step into CI", () => {
+  const m = {
+    version: { name: "v0.9.1", released: false },
+    tickets: [ticket("PROJ-1", { step: "todo/ready" })],
+    outside: {},
+    prBase: "https://github.com/o/n",
+    openPullRequests: [{ repo: "o/n", number: 42, draft: false, step: "checks/running", ci: "running", ticket: null, scope: "unlinked", pullStep: "Checks running" }],
+    work: {
+      dropped: [], unstarted: [],
+      running: [row("L1", { key: "PROJ-1", version: "v0.9.1", prs: [42] })],
+      waiting: [], prState: {}, offRows: [],
+    },
+  };
+  const full = withItems(m) as any;
+  expect(full.tickets.find((t: any) => t.key === "PROJ-1")).toMatchObject({ step: "checks/running" });
+});
+
+test("a current-version row keeps its dependency on an open PR owned by an other-version row", () => {
+  const m = {
+    version: { name: "v0.9.1", released: false },
+    tickets: [ticket("PROJ-1")],
+    outside: {},
+    prBase: "https://github.com/o/n",
+    work: {
+      dropped: [], unstarted: [], running: [row("L2", { version: "v0.9.2", prs: [55] })],
+      waiting: [row("L1", { key: "PROJ-1", version: "v0.9.1", after: [{ pr: 55 }] })],
+      prState: {}, offRows: [],
+    },
+  };
+  const full = withItems(m) as any;
+  expect(full.tickets.find((t: any) => t.key === "PROJ-1").blockedBy).toContain("#55");
+  expect(full.outside["#55"]).toMatchObject({ title: "Pull request #55", unlisted: true, done: false });
+});
+
 test("no two cards share a place, each stands in the column of its wave, and the one that holds back the most is on top beside its first waiter", () => {
   const links = { S: [], T: ["S"], A: [], ...Object.fromEntries(names(9).map((k) => [k, ["A"]])), D: ["W0", "T"], L: ["M"], M: ["L", "D"] };
   const { pos, shown, folds, height } = draw(links), at = [...pos.values()].map((p: any) => `${p.x},${p.y}`), y = (k: string) => (pos.get(k) as any).y;

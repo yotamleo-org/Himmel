@@ -91,6 +91,7 @@ const tables = {
   startFewer: [entry(start('one'))],
   startOther: [entry(start('one', 'three'))],
   startMore: [entry(start('one', 'two', 'three'))],
+  startRecorder: [entry(start('record-hook-integrity', 'one', 'two'))],
   startFront: [entry(`evil.sh; ${start('one')}`)],
   misnamed: [entry(wrap('PreToolUse', 'other', 180, chain('one', 'two')))],
 };
@@ -117,9 +118,27 @@ done
 run_case guards-to-start-chain FAIL "$project" "$start" "$base"
 run_case table-unreadable FAIL "$project" '{' "$base"
 
+echo "== T13(a): the pin recorder may join a session-start entry the base has =="
+codex=.codex/hooks.json
+codex_table() { jq -c "{hooks: {SessionStart: .hooks.SessionStart}} | .hooks.SessionStart[0].hooks |= ($1)" "$REPO/$codex"; }
+session() { table "$1" | jq -c '{hooks: {SessionStart: .hooks.PreToolUse}}'; }
+recorded="$(codex_table .)"
+unrecorded="$(codex_table 'map(.command |= sub("record-hook-integrity\\.sh\\+"; ""))')"
+[ "$unrecorded" != "$recorded" ] || fail "the Codex table without the recorder was not written"
+run_case recorder-codex PASS "$codex" "$recorded" "$unrecorded"
+run_case recorder-claude PASS "$project" "$(session startRecorder)" "$(session startBase)"
+run_case recorder-and-member FAIL "$codex" "$(codex_table 'map(.command += "+other.sh")')" "$unrecorded"
+run_case recorder-and-entry FAIL "$codex" "$(codex_table '. + [.[0] | .command = "other.sh"]')" "$unrecorded"
+run_case recorder-other-event FAIL "$project" "$(table startRecorder)" "$start"
+run_case recorder-unlisted-table FAIL marketplace/plugins/other/hooks/hooks.json "$recorded" "$unrecorded"
+antigravity=.agents/hooks.json
+run_case antigravity-new-entry FAIL "$antigravity" "$(jq -c '.[].SessionStart += [{type: "command", command: "other.sh"}]' "$REPO/$antigravity")" "$(cat "$REPO/$antigravity")"
+run_case antigravity-changed-entry FAIL "$antigravity" "$(jq -c '.[].SessionStart[0].command |= "other.sh; " + .' "$REPO/$antigravity")" "$(cat "$REPO/$antigravity")"
+run_case antigravity-other-event PASS "$antigravity" "$(jq -c '.[].Stop[0].timeout = 20' "$REPO/$antigravity")" "$(cat "$REPO/$antigravity")"
+
 if [ "$failures" -ne 0 ]; then
     echo "FAIL: $failures case(s) failed"
     exit 1
 fi
-echo "PASS: T13(a) control (17 cases)"
+echo "PASS: T13(a) control (26 cases)"
 exit 0

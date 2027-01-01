@@ -17,6 +17,7 @@ CALLERS = (
     LIB.parent / "judge-accuracy/judge_accuracy.py",
     LIB.parent / "review-panel/score.py",
     LIB.parent / "worker-digest/pdd_share.py",
+    LIB.parent.parent / "handover/evals-page-gen.py",
     LIB.parent.parent / "cr/evals-page-gen.py",
 )
 
@@ -63,11 +64,16 @@ pct.__globals__["wilson"] = lambda *a, **kw: seen.append((a, kw)) or {"lo": 0.1,
 assert pct(3, 7) == {"lo": 10.0, "hi": 20.0}, pct(3, 7)
 assert seen == [((3, 7), {"digits": None})], seen
 '''
-        result = subprocess.run(
-            [sys.executable, "-I", "-c", code, str(LIB.parent.parent / "cr/evals-page-gen.py")],
-            capture_output=True, text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for target in (
+            LIB.parent.parent / "handover/evals-page-gen.py",
+            LIB.parent.parent / "cr/evals-page-gen.py",
+        ):
+            with self.subTest(target=str(target)):
+                result = subprocess.run(
+                    [sys.executable, "-I", "-c", code, str(target)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_callers_share_helper_from_own_and_unrelated_directories(self):
         code = '''import runpy, sys

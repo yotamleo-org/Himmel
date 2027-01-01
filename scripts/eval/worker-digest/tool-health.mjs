@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { estimateProfileListing } from './profile-listing.mjs';
-import { chainLogPaths, chainWindow, memberOfGuardClass, readDenyRows, rollupChain } from './chain-incidents.mjs';
+import { chainWindow, eachSingleFileLineSync, memberOfGuardClass, readChainDenyRows, readDenyRows, rollupChain } from './chain-incidents.mjs';
 import { t3Evals } from './t3-tool-health.mjs';
 
 export const LANES = ['native', 'claudex', 'openrouter', 'cloud', 't3', 'unknown'];
@@ -23,6 +23,10 @@ function linesOf(buf, take) {
   return at;
 }
 export function eachLine(file, take) {
+  if (file.endsWith('.gz')) {
+    eachSingleFileLineSync(file, (line) => { if (line.length) take(line); });
+    return;
+  }
   const fd = openSync(file, 'r');
   try {
     const chunk = Buffer.allocUnsafe(LINE_CHUNK);
@@ -175,11 +179,11 @@ function eligibleCalls(eligible, name, rows, complete) {
 const eligibleFingerprint = (eligible) => eligible && typeof eligible === 'object'
   ? createHash('sha256').update(JSON.stringify(Object.keys(eligible).sort().map((k) => [k, [...eligible[k]].sort()]))).digest('hex').slice(0, 12) : null;
 
-const ROLE_OF = { chief: 'chief', 'chief-relay': 'chief-relay', 'worker-impl': 'worker', 'worker-bus': 'worker', 'worker-vm': 'worker',
+const ROLE_OF = { unknown: 'unknown', judge: 'judge', worker: 'worker', chief: 'chief', 'chief-relay': 'chief-relay', 'worker-impl': 'worker', 'worker-bus': 'worker', 'worker-vm': 'worker',
   'worker-e2e': 'worker', design: 'worker', 'lane-impl': 'worker', code: 'worker', 'code-ui': 'worker', 'lane-content': 'worker',
   'console-judge': 'judge', 'release-manager': 'release-manager', 'lane-review': 'critic', user: 'interactive',
   'worker-docs': 'worker', 'worker-eval': 'worker' };
-export const TEAMS = ['chief', 'chief-relay', 'worker', 'judge', 'release-manager', 'critic', 'interactive', 'other'];
+export const TEAMS = ['chief', 'chief-relay', 'worker', 'judge', 'release-manager', 'critic', 'interactive', 'other', 'unknown'];
 export const teamOf = (profile) => Object.hasOwn(ROLE_OF, profile) ? ROLE_OF[profile] : /^design-[a-z0-9-]+$/.test(profile) ? 'worker' : 'other';
 function addTiming(raw, row) {
   const t = row.timing;
@@ -229,7 +233,7 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       if (!/^\d{4}-\d{2}-\d{2}$/.test(cohort) || cohort < firstDay || cohort > lastDay) return null;
       const key = `${session}\0${agent}\0${cohort}`;
       if (!slots.has(key)) {
-        const slot = { session, agent, day: cohort, ts, lane, role, profile, defv: num(r.config?.digest_v) ? String(r.config.digest_v) : 'unknown', team: teamOf(profile), gap: typeof r.meta?.launch_gap === 'string' ? r.meta.launch_gap : null, model: model || 'unknown', known: Array.isArray(r.meta?.tool_health), incomplete: r.status !== 'ok' || (!!since && cohort === firstDay && Date.parse(since) !== Date.parse(firstDay)), tools: new Map(), failures: [] };
+        const slot = { session, agent, day: cohort, ts, lane, role, profile, defv: num(r.config?.digest_v) ? String(r.config.digest_v) : 'unknown', team: TEAMS.includes(r.meta?.launch_role) ? r.meta.launch_role : teamOf(profile), gap: typeof r.meta?.launch_gap === 'string' ? r.meta.launch_gap : null, model: model || 'unknown', known: Array.isArray(r.meta?.tool_health), incomplete: r.status !== 'ok' || (!!since && cohort === firstDay && Date.parse(since) !== Date.parse(firstDay)), tools: new Map(), failures: [] };
         slots.set(key, slot);
         const agentKey = `${session}\0${agent}`, cohorts = byAgent.get(agentKey) || [];
         cohorts.push(slot); byAgent.set(agentKey, cohorts);
@@ -445,6 +449,7 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
   }).sort((a, b) => b.calls - a.calls || a.kind.localeCompare(b.kind));
   const attribution = { calls: totalCalls, lane_unknown_calls: callsOf(noLane), lane_unknown_share: rate(callsOf(noLane), totalCalls),
     profile_unknown_calls: callsOf(noProfile), profile_unknown_share: rate(callsOf(noProfile), totalCalls),
+    role_unknown_sessions: new Set(filtered.filter((s) => s.team === 'unknown').map((s) => s.session)).size,
     lane_unknown_sessions: new Set(noLane.map((s) => s.session)).size, sessions: new Set(filtered.map((s) => s.session)).size, remainder };
   const refused = new Map(result.hooks.filter((h) => h.class.startsWith('denied/')).map((h) => [memberOfGuardClass(h.class), h.refusals]));
   const chainOut = rollupChain(chain, { firstDay, lastDay, refused });
@@ -645,7 +650,9 @@ export function guardFpFromChain(chain, { claudeDir, firstDay, lastDay, maxBytes
 
 export function guardFpFromLogs(env, repoRoot, { firstDay = null, lastDay = null, logs = null } = {}) {
   const home = env.HOME || homedir();
-  const { rows, unreadable, readable } = readDenyRows(logs?.length ? logs : chainLogPaths(env, repoRoot).run, { firstDay, lastDay });
+  const { rows, unreadable, readable } = logs?.length
+    ? readDenyRows(logs, { firstDay, lastDay })
+    : readChainDenyRows(env, repoRoot, { firstDay, lastDay });
   if (readable === 0) return { state: 'absent', logs_unreadable: unreadable };
   return { logs_unreadable: unreadable, ...guardFpFromRows(rows, { claudeDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'), firstDay, lastDay }) };
 }

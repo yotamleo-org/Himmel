@@ -83,7 +83,6 @@
         "args": { "type": "array", "items": { "type": "string" } },
         "memberOptions": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
         "scopeSkip": { "type": "string" },
-        "dedupeOn": { "type": "string", "minLength": 1 },
         "command": { "type": "string", "minLength": 1 }
       }
     }
