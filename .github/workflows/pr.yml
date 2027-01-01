@@ -398,12 +398,28 @@ jobs:
       - name: Start atd (CI image)
         if: ${{ job.container.id }}
         run: sudo atd
+      - name: Put pinned uv on PATH (requirements-resolve suite)
+        if: ${{ !job.container.id && !startsWith(matrix.part, 'others ') && contains(needs.pick.outputs.picked, 'test-requirements-resolve.sh') }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          grep '\.sh$' "$RUNNER_TEMP/picked" > "$RUNNER_TEMP/shell" || exit 0
+          shard_list=$(bash scripts/ci/run-shell-tests.sh --list --only-list "$RUNNER_TEMP/shell" --shard "$PART" .)
+          if ! grep -qxF '[RUN ] marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh' <<< "$shard_list"; then exit 0; fi
+          ver=0.14.0
+          sha=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/astral-sh/uv/releases/download/${ver}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$RUNNER_TEMP/uv.tgz"
+          echo "${sha}  $RUNNER_TEMP/uv.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/uv-bin"
+          tar -xzf "$RUNNER_TEMP/uv.tgz" -C "$RUNNER_TEMP/uv-bin" --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
+          echo "$RUNNER_TEMP/uv-bin" >> "$GITHUB_PATH"
       - name: Allow unprivileged user namespaces (bwrap sandbox)
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Run them
         env:
+          HIMMEL_REQUIRE_UV: "1"
           HIMMEL_REPO: ${{ github.workspace }}
           GUARD_CORPUS_TIER: fast
           PART: ${{ matrix.part }}

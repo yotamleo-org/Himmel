@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const spawnSeen = vi.hoisted(() => [] as string[][]);
 vi.mock('node:child_process', async (orig) => {
   const m = await orig<typeof import('node:child_process')>();
   return {
@@ -15,6 +16,10 @@ vi.mock('node:child_process', async (orig) => {
       if ((a[1] as string[] | undefined)?.[1] === 'ledger-verify') return '' as never;
       return m.execFileSync(...a);
     }) as typeof m.execFileSync,
+    spawnSync: ((...a: Parameters<typeof m.spawnSync>) => {
+      if (Array.isArray(a[1])) spawnSeen.push([...(a[1] as string[])]);
+      return m.spawnSync(...a);
+    }) as typeof m.spawnSync,
   };
 });
 const fenceTree = vi.hoisted(() => ({ at: null as { procRoot: string; hostNsPath: string } | null }));
@@ -41,7 +46,6 @@ vi.mock('../client.js', async (orig) => {
   };
 });
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
-// The proof itself is tested in release/chief-thread.test.ts; here a test may stand in for its answer.
 const chiefMock = vi.hoisted(() => ({ answer: undefined as { chief: boolean; thread: string; why: string } | undefined }));
 vi.mock('../release/chief-thread.js', async (orig) => {
   const real = await orig<typeof import('../release/chief-thread.js')>();
@@ -2133,7 +2137,8 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       await chiefSign('V-1,K-1', p);
       expect(lastSpecRow()).toMatchObject({ signer: 'chief' });
       const warn = errs.find((l) => l.startsWith('WARN spec copy not sent')) ?? '';
-      expect(warn).toContain('spec-cc.sh');
+      expect(warn).toContain('scripts/handover/spec-cc.sh');
+      expect(warn).not.toContain('chief-kit/spec-cc.sh');
       expect(warn).toContain(lastSpecRow().id);
       expect(warn.endsWith(" '-'")).toBe(true);
     });
@@ -2212,7 +2217,7 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
   });
 
   describe('the operator read-back gate before a chief signature', () => {
-    const rb = fileURLToPath(new URL('../../../handover/chief-kit/reply-readback.sh', import.meta.url));
+    const rb = fileURLToPath(new URL('../../../handover/reply-readback.sh', import.meta.url));
     const MIXED = '- 19:21Z [telegram from=1 chat=2 reply_to=77 quote="Needs you: extend the rule?" answers=4] Yes we should verify as part of completion of the work';
     const inboxWithMark = () => {
       const inbox = join(root, 'chief-inbox.md');
@@ -2257,9 +2262,13 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       expect(rowsOf('spec')).toEqual([]);
     });
 
-    it('negative control: no chief inbox resolved passes silently', async () => {
+    it('negative control: no chief inbox resolved passes silently and invokes scripts/handover/reply-readback.sh directly', async () => {
+      spawnSeen.length = 0;
       await chiefSign('K-1', specFile('K-1-gate.md', null));
       expect(rowsOf('spec')).toHaveLength(1);
+      const gateCall = spawnSeen.find((args) => args[1] === 'gate');
+      expect(gateCall?.[0]).toBe(rb);
+      expect(gateCall?.[0]).not.toContain('chief-kit');
     });
   });
 });

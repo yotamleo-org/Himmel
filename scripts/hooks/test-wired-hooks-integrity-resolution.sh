@@ -70,7 +70,6 @@ uncovered() {
 WIRED_ALLOW='node "$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs"
 bun "$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts"
 node "$CLAUDE_PROJECT_DIR/scripts/hooks/stop-queue.mjs" enqueue
-command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0
 node -e "(async()=>{const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)await import(require('"'"'node:url'"'"').pathToFileURL(require('"'"'node:path'"'"').join(root,'"'"'hooks'"'"','"'"'always-on.mjs'"'"')).href)})().catch(()=>{})"'
 
 wired_scripts() {

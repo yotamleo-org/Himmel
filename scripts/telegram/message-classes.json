@@ -431,16 +431,6 @@
       }
     },
     {
-      "kind": "cadence:graph-channel-publish",
-      "class": "monitor",
-      "sender": "scripts/graphify/publish-graph-channel.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
       "kind": "cadence:librarian",
       "class": "monitor",
       "sender": "scripts/handover/librarian-cadence.sh",
@@ -503,16 +493,6 @@
       "kind": "cadence:himmel-update",
       "class": "monitor",
       "sender": "scripts/himmel-update-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graph-config-unreadable",
-      "class": "monitor",
-      "sender": "scripts/graphify/refresh-graph-map.sh",
       "on-alert": {
         "do": "escalate",
         "to": "chief",
@@ -607,6 +587,14 @@
       ]
     },
     {
+      "kind": "cadence:for-you",
+      "class": "escalate",
+      "group": "errors",
+      "sender": "scripts/luna/cadence-alert.sh",
+      "pin": "kind=cadence:for-you",
+      "sample": "backup-failed: a backup job failed. Cause: there is no new copy since then. Blocks: nothing yet. Do: read its status with systemctl --user status, then start it again"
+    },
+    {
       "kind": "cadence:security-audit",
       "class": "escalate",
       "group": "errors",
@@ -626,9 +614,9 @@
       "kind": "cadence:graph-key-*",
       "class": "escalate",
       "group": "errors",
-      "sender": "scripts/graphify/semantic-update.sh",
-      "pin": "fail \"graph-key-$1\"",
-      "sample": "graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route"
+      "sender": "scripts/api-lane/claude-api.sh",
+      "pin": "fail \"graph-key-$HIMMEL_API_ACCOUNT\"",
+      "sample": "graph-key-A: account A API key rejected. Cause: the provider answered invalid api key. Blocks: API calls of the graphify role for that account. Do: rotate that account's key file, or remove the account from the route"
     },
     {
       "kind": "cadence:api-credit",
@@ -653,16 +641,6 @@
       "sender": "scripts/telegram/codex-reset-alert.ts",
       "pin": "_mba_send \"$chat\" \"$2\" \"$3\"",
       "sample": "Codex weekly bank reached 100% (resets 2026-12-12T09:00:00.000Z) — ready for manual reset. Blocks: nothing. Do: trigger the Codex weekly reset"
-    },
-    {
-      "kind": "cadence:graph-semantic-*",
-      "class": "monitor",
-      "sender": "scripts/graphify/graph-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
     },
     {
       "kind": "cadence:vm-maintain-login-*",

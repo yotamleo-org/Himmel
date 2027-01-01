@@ -95,7 +95,7 @@ test("each source reads present, absent or malformed on its own, with counts and
   expect(inv.hooks.some((h: any) => h.name === "run-hook-with-bash.js")).toBe(false);
   expect(inv.clis.find((c: any) => c.name === "rtk")).toEqual({ name: "rtk", path: "~/bin/rtk", version: "9.9.9", state: "ok" });
   expect(inv.clis.find((c: any) => c.name === "qmd")).toEqual({ name: "qmd", path: null, version: null, state: "absent" });
-  expect(inv.clis.map((c: any) => c.name)).toEqual(["rtk", "qmd", "graphify", "gh", "bun", "node", "codex", "skillspector"]);
+  expect(inv.clis.map((c: any) => c.name)).toEqual(["rtk", "qmd", "gh", "bun", "node", "codex", "skillspector"]);
   expect(JSON.stringify(inv)).not.toMatch(/SECRET/);
 });
 

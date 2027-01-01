@@ -3,7 +3,7 @@
 # history and fails when it would drop a suite that must run (the F3 rule).
 #
 # Fixtures (scripts/ci/fixtures/tier-replay/):
-#   catches.tsv  the 64 live CATCH events of the shard test-value audit; a row whose
+#   catches.tsv  the 63 live CATCH events of the shard test-value audit; a row whose
 #                suite is - was caught by a non-shard job, so no tier can drop it.
 #   manifests/   the selection header (every line up to `shard`) of 30 real PR
 #                runs, copied from their shell-unit-manifest-ubuntu-latest-shard1
@@ -43,8 +43,8 @@ trap 'rm -rf "$tmp"' EXIT
 
 n_catch=$(grep -vc '^#' "$FIX/catches.tsv")
 n_man=$(find "$FIX/manifests" -name '*.txt' | wc -l | tr -d ' ')
-if [ "$n_catch" != 64 ] || [ "$n_man" != 30 ]; then
-  echo "tier-replay: the fixture holds $n_catch catches and $n_man manifests, want 64 and 30" >&2
+if [ "$n_catch" != 63 ] || [ "$n_man" != 30 ]; then
+  echo "tier-replay: the fixture holds $n_catch catches and $n_man manifests, want 63 and 30" >&2
   exit 2
 fi
 

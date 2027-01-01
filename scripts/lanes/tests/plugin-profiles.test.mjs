@@ -16,27 +16,6 @@ import { BASH_BIN } from './lib/resolve-bash.mjs';
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json'), 'utf8'));
 const FLOOR = REG.floor;
 
-test('graphify permits only the T3 result tool, including when a new tool is installed', () => {
-  const settings = resolveProfile(REG, 'graphify');
-  const submit = 'mcp__t3-code__t3_submit_output';
-  assert.deepEqual(settings.permissions.allow, [submit]);
-  assert.deepEqual(mcpServersForProfile(REG, 'graphify'), []);
-  assert.throws(() => resolveProfile(REG, 'graphify,code'), /cannot be composed/);
-  assert.throws(() => resolveProfile(REG, 'graphify', { addPlugins: ['graphify@himmel'] }), /add-plugins/);
-  const [rule] = settings.hooks.PreToolUse;
-  assert.equal(rule.matcher, '*');
-  const [hook] = rule.hooks;
-  assert.equal(hook.type, 'command');
-  const run = input => spawnSync('sh', ['-c', hook.command], { input }).status;
-  assert.equal(run(JSON.stringify({ tool_name: submit })), 0);
-  for (const tool of ['Read', 'Write', 'Bash', 'Agent', 'Skill', 'WebFetch', 'ToolSearch',
-    'mcp__t3-code__t3_thread_launch', 'mcp__t3-code__preview_open', 'mcp__other__t3_submit_output', 'FutureTool']) {
-    assert.equal(run(JSON.stringify({ tool_name: tool })), 2, tool);
-  }
-  assert.equal(run('{}'), 2);
-  assert.equal(run('invalid'), 2);
-});
-
 const MINI = {
   floor: ['handover@himmel', 'qmd@himmel'],
   catalog: ['handover@himmel', 'qmd@himmel', 'obsidian@x', 'skill-creator@y', 'coderabbit@y'],
@@ -94,10 +73,8 @@ for (const tail of SUITE_TAILS) {
   });
 }
 
-const BUS_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp'];
-const BUS_TOOL_ALLOW = ['mcp__himmel-bus__send', 'mcp__plugin_himmel-bus_himmel-bus__send', 'mcp__himmel-bus__read', 'mcp__plugin_himmel-bus_himmel-bus__read'];
-const busAllow = (name) => (BUS_PROFILES.includes(name) ? BUS_TOOL_ALLOW : []);
-const expectedAllow = (name) => [...REG.gateAllow, ...busAllow(name)];
+const TRIM_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp'];
+const expectedAllow = () => [...REG.gateAllow];
 
 const sessionDeny = (name) => (name === 'lane-review' ? ['Write', 'Edit', 'NotebookEdit', 'Artifact'] : ['Artifact']);
 
@@ -106,7 +83,7 @@ for (const name of WORKER_SESSION_PROFILES) {
     const settings = resolveProfile(REG, name);
     assert.ok(Array.isArray(settings.permissions?.allow), 'missing permissions.allow');
     assert.ok(settings.permissions.allow.length > 0);
-    assert.deepEqual(settings.permissions, { allow: expectedAllow(name), deny: BUS_PROFILES.includes(name) ? REG.profiles[name].denyTools : sessionDeny(name) });
+    assert.deepEqual(settings.permissions, { allow: expectedAllow(name), deny: TRIM_PROFILES.includes(name) ? REG.profiles[name].denyTools : sessionDeny(name) });
     assert.notEqual(settings.permissions.allow, REG.gateAllow, 'callers must not mutate the registry');
   });
 }
@@ -147,7 +124,7 @@ test('absent/false gateAllow does not inject permissions into a worker', () => {
     registry.profiles['lane-impl'].gateAllow = value;
     assert.deepEqual(resolveProfile(registry, 'lane-impl').permissions, { deny: ['Artifact'] }, 'no gate rule: only the default Artifact deny');
     registry.profiles['worker-impl'].gateAllow = value;
-    assert.deepEqual(resolveProfile(registry, 'worker-impl').permissions, { allow: BUS_TOOL_ALLOW, deny: REG.profiles['worker-impl'].denyTools }, 'only the bus tools, no gate rule');
+    assert.deepEqual(resolveProfile(registry, 'worker-impl').permissions, { deny: REG.profiles['worker-impl'].denyTools }, 'no gate rule');
   }
 });
 
@@ -1082,7 +1059,7 @@ test('CLI: --mcp-servers prints the profile\'s allowlist, or null when the field
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const okRun = spawnSync(process.execPath, [cli, 'worker-impl', '--mcp-servers'], { encoding: 'utf8' });
   assert.equal(okRun.status, 0, okRun.stderr);
-  assert.deepEqual(JSON.parse(okRun.stdout), ['qmd', 'himmel-bus']);
+  assert.deepEqual(JSON.parse(okRun.stdout), ['qmd']);
   const bareRun = spawnSync(process.execPath, [cli, 'bare', '--mcp-servers'], { encoding: 'utf8' });
   assert.equal(bareRun.status, 0, bareRun.stderr);
   assert.equal(JSON.parse(bareRun.stdout), null);
@@ -1127,14 +1104,18 @@ test('CLI: --mcp-config resolves the repo placeholder from a non-git copy with H
   cpSync(join(here, '..'), join(copy, 'scripts', 'lanes'), { recursive: true });
   cpSync(join(here, '..', '..', 'lib'), join(copy, 'scripts', 'lib'), { recursive: true });
   cpSync(join(here, '..', '..', '..', 'marketplace', 'plugins', 'qmd'), join(copy, 'marketplace', 'plugins', 'qmd'), { recursive: true });
+  const registry = structuredClone(REG);
+  registry.mcpCatalog.probe = { command: 'npm', args: ['--prefix', '${HIMMEL_REPO}/probe'] };
+  registry.profiles.chief.mcpServers = ['probe'];
+  writeFileSync(join(copy, 'scripts', 'lanes', 'plugin-profiles.json'), JSON.stringify(registry));
   const home = makeTmpDir('pp-cli-nongit-home-');
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   delete env.HIMMEL_REPO;
   const run = spawnSync(process.execPath, [join(copy, 'scripts', 'lanes', 'plugin-profiles.mjs'), 'chief', '--mcp-config'], { encoding: 'utf8', cwd: copy, env });
   assert.equal(run.status, 0, run.stderr);
-  const bus = JSON.parse(run.stdout).mcpServers['himmel-bus'];
-  assert.ok(bus.args.some((a) => a.startsWith(realpathSync(copy)) || a.startsWith(copy)), JSON.stringify(bus));
-  assert.ok(!JSON.stringify(bus).includes('${'), JSON.stringify(bus));
+  const probe = JSON.parse(run.stdout).mcpServers.probe;
+  assert.ok(probe.args.some((a) => a.startsWith(realpathSync(copy)) || a.startsWith(copy)), JSON.stringify(probe));
+  assert.ok(!JSON.stringify(probe).includes('${'), JSON.stringify(probe));
 });
 
 test('validateRegistry: a profile naming an id in both drop and enable is an error', () => {
@@ -1361,20 +1342,15 @@ function runbookCodeLines(text) {
 }
 
 const REF_DIR = join(REPO_ROOT, 'scripts', 'cr', 'pr-check-ref');
-const readRunbook = (relPath) => {
-  const text = readFileSync(join(REPO_ROOT, relPath), 'utf8');
-  if (relPath !== '.claude/commands/pr-check.md') return text;
-  const refs = readdirSync(REF_DIR).filter((f) => f.endsWith('.md')).sort();
-  return text + refs.map((f) => readFileSync(join(REF_DIR, f), 'utf8')).join('');
-};
+const panelReferences = readdirSync(REF_DIR).filter((f) => f.endsWith('.md')).sort()
+  .map((f) => readFileSync(join(REF_DIR, f), 'utf8')).join('\n');
 
-const criticCalls = (relPath) => runbookCodeLines(readRunbook(relPath))
-  .map((l) => l.trim())
-  .filter((l) => !l.startsWith('#') && CRITIC_LINE_RE.test(l));
 const HIMMEL_LANE = (line) => line.replace(/^bash "<himmel_dir>\/(scripts\/[^"\s]+)"/, 'bash $1');
 
-test('/pr-check (Claude twin): every external-critic call matches a worker-impl allow rule on the himmel lane', () => {
-  const calls = criticCalls('.claude/commands/pr-check.md');
+test('retained panel references: every external-critic call matches a worker-impl allow rule on the himmel lane', () => {
+  const calls = runbookCodeLines(panelReferences)
+    .map((l) => l.trim())
+    .filter((l) => !l.startsWith('#') && CRITIC_LINE_RE.test(l));
   const seen = new Set(calls.map((l) => EXTERNAL_CRITICS.find((n) => l.includes(`/${n}.sh`))));
   assert.deepEqual([...seen].sort(), [...EXTERNAL_CRITICS].sort(), 'anti-vacuity: every external critic must have a call line');
   for (const line of calls) {
@@ -1384,21 +1360,18 @@ test('/pr-check (Claude twin): every external-critic call matches a worker-impl 
   }
 });
 
-test('/pr-check (Codex twin): its external-critic calls name only scripts that have a worker-impl rule', () => {
-  const calls = criticCalls('.agents/skills/pr-check/SKILL.md');
-  assert.ok(calls.length > 0, 'anti-vacuity: expected at least the panel-first-pass call');
-  for (const line of calls) {
-    const name = EXTERNAL_CRITICS.find((n) => line.includes(`/${n}.sh`));
-    assert.ok(REG.gateAllow.some((r) => r.includes(`scripts/cr/${name}.sh`)), `no worker-impl rule names ${name}`);
-  }
+test('retained panel references document the himmel-lane spelling and the operator ruling', () => {
+  assert.match(panelReferences, /`himmel_dir=` equals `repo=`/, 'missing the himmel-lane substitution condition');
+  assert.match(panelReferences, /bash scripts\/cr\/<script>\.sh/, 'missing the relative spelling');
+  assert.match(panelReferences, /authoris(?:es|ed)\s+sending\s+review\s+diffs\s+to\s+Codex/, 'missing the operator ruling note');
 });
 
 for (const file of ['.claude/commands/pr-check.md', '.agents/skills/pr-check/SKILL.md']) {
-  test(`${file} documents the himmel-lane relative spelling and the operator ruling`, () => {
-    const text = readRunbook(file);
-    assert.match(text, /`himmel_dir=` equals `repo=`/, 'missing the himmel-lane substitution condition');
-    assert.match(text, /bash scripts\/cr\/<script>\.sh/, 'missing the relative spelling');
-    assert.match(text, /authoris(?:es|ed)\s+sending\s+review\s+diffs\s+to\s+Codex/, 'missing the operator ruling note');
+  test(`${file} sends the diff to a reader without invoking panel scripts`, () => {
+    const text = readFileSync(join(REPO_ROOT, file), 'utf8');
+    assert.match(text, /one read-only reader from another model family.*HEAD SHA and diff/);
+    assert.doesNotMatch(text, CRITIC_LINE_RE);
+    assert.doesNotMatch(text, /pr-check-ref/);
   });
 }
 
@@ -1428,7 +1401,7 @@ const SHIP_STEP_ANCHOR_RULES = [
 for (const name of WORKER_SESSION_PROFILES) {
   test(`${name} with an anchor adds exactly every ship-step anchor twin, nothing more`, () => {
     const { permissions } = resolveProfile(REG, name, { anchor: ANCHOR, installed: [] });
-    assert.deepEqual(permissions.allow, [...REG.gateAllow, ...SHIP_STEP_ANCHOR_RULES, ...busAllow(name)]);
+    assert.deepEqual(permissions.allow, [...REG.gateAllow, ...SHIP_STEP_ANCHOR_RULES]);
   });
 
   for (const rule of SHIP_STEP_ANCHOR_RULES) {
@@ -1640,7 +1613,7 @@ test('code kit CLIs (ast-grep, shfmt, bats) have drift rows, a catalog entry and
 });
 
 test('worker-e2e carries the Playwright MCP in its composed --mcp-config', () => {
-  assert.deepEqual(mcpServersForProfile(REG, 'worker-e2e'), ['qmd', 'playwright', 'himmel-bus']);
+  assert.deepEqual(mcpServersForProfile(REG, 'worker-e2e'), ['qmd', 'playwright']);
   const dir = makeTmpDir('pp-e2e-');
   const marketplaceDir = join(dir, 'marketplace', 'plugins');
   mkdirSync(join(marketplaceDir, 'qmd'), { recursive: true });
@@ -1663,30 +1636,10 @@ test('worker-e2e matches worker-impl plugins and leaves the Playwright plugin OF
   assert.deepEqual(validateRegistry(REG), []);
 });
 
-test('worker-bus is worker-impl plus a himmel-bus stdio def that starts through the plugin start script, no placeholder left', () => {
-  assert.deepEqual(mcpServersForProfile(REG, 'worker-bus'), ['qmd', 'himmel-bus']);
+test('worker-bus is worker-impl under its older name', () => {
+  assert.deepEqual(mcpServersForProfile(REG, 'worker-bus'), mcpServersForProfile(REG, 'worker-impl'));
   assert.deepEqual(resolveProfile(REG, 'worker-bus', { installed: [] }).enabledPlugins, resolveProfile(REG, 'worker-impl', { installed: [] }).enabledPlugins, 'plugins are worker-impl\'s (adds none)');
   assert.equal(REG.profiles['worker-bus'].gateAllow, true);
-  const dir = makeTmpDir('pp-bus-');
-  const cfg = collectMcpServerDefs(['himmel-bus'], { homeConfigPath: join(dir, 'home.json'), repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'marketplace', 'plugins'), mcpCatalog: REG.mcpCatalog, repoRoot: '/srv/himmel' });
-  const def = cfg.mcpServers['himmel-bus'];
-  assert.equal(def.command, 'npm');
-  assert.deepEqual(def.args, ['--prefix', '/srv/himmel/marketplace/plugins/himmel-bus', 'run', '--silent', 'start']);
-  assert.ok(!JSON.stringify(def).includes('${'), 'no placeholder left');
-  assert.deepEqual(validateRegistry(REG), []);
-});
-
-test('every headed worker profile opts in to himmel-bus and allows its tools', () => {
-  for (const name of BUS_PROFILES) {
-    assert.ok(mcpServersForProfile(REG, name)?.includes('himmel-bus'), `${name} must list himmel-bus`);
-    const allow = resolveProfile(REG, name, { installed: [] }).permissions.allow;
-    for (const tool of BUS_TOOL_ALLOW) assert.ok(allow.includes(tool), `${name}: missing ${tool}`);
-  }
-  assert.deepEqual(validateRegistry(REG), []);
-});
-
-test('chief profile opts in to himmel-bus so chief.sh registers the console on launch', () => {
-  assert.ok(mcpServersForProfile(REG, 'chief')?.includes('himmel-bus'), 'chief must list himmel-bus');
   assert.deepEqual(validateRegistry(REG), []);
 });
 
@@ -1747,18 +1700,6 @@ test('an opted-in profile allows both tool-name forms of each tool; an opted-out
 test('mcpAllow shape is validated (unknown server, bad tool name)', () => {
   assert.ok(validateRegistry({ ...BUS_REG, mcpAllow: { nope: ['send'] } }).some((e) => /mcpAllow.*nope/.test(e)));
   assert.ok(validateRegistry({ ...BUS_REG, mcpAllow: { 'fx-bus': ['a b'] } }).some((e) => /mcpAllow/.test(e)));
-});
-
-test('the real registry resolves himmel-bus to an absolute path and allows its tools on every headed worker and console', () => {
-  assert.deepEqual(validateRegistry(REG), []);
-  const dir = makeTmpDir('pp-bus-real-');
-  const cfg = collectMcpServerDefs(['himmel-bus'], { homeConfigPath: join(dir, 'home.json'), repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'm'), mcpCatalog: REG.mcpCatalog, repoRoot: '/srv/himmel' });
-  assert.deepEqual(cfg.mcpServers['himmel-bus'].args, ['--prefix', '/srv/himmel/marketplace/plugins/himmel-bus', 'run', '--silent', 'start']);
-  for (const p of [...BUS_PROFILES, 'chief']) {
-    const allow = resolveProfile(REG, p, { installed: [] }).permissions?.allow ?? [];
-    for (const n of ['mcp__himmel-bus__send', 'mcp__himmel-bus__read', 'mcp__plugin_himmel-bus_himmel-bus__send', 'mcp__plugin_himmel-bus_himmel-bus__read']) assert.ok(allow.includes(n), `${p} allows ${n}`);
-  }
-  assert.ok(!(resolveProfile(REG, 'lane-impl', { installed: [] }).permissions?.allow ?? []).some((r) => r.includes('himmel-bus')), 'lane-impl opted out');
 });
 
 test('worker-bus enables no plugin beyond worker-impl (profile-manifest stays untouched)', () => {
@@ -1921,7 +1862,7 @@ test('_comment_vmLaunchAllow documents the one launch mode and no lane flag', ()
   assert.match(REG._comment_vmLaunchAllow, /--permission-mode acceptEdits/);
   assert.doesNotMatch(REG._comment_vmLaunchAllow, /--lane/);
 });
-test('the Test VMs trust entry names ubuntu_new and the bus is the last trusted script', () => {
+test('the Test VMs trust entry names ubuntu_new and vmsdk is the last trusted script', () => {
   const env = resolveProfile(REG, 'worker-impl', { anchor: ANCHOR, installed: [] }).autoMode.environment;
   const vms = env.filter((e) => e.startsWith('Test VMs:'));
   assert.equal(vms.length, 1);
@@ -1929,7 +1870,7 @@ test('the Test VMs trust entry names ubuntu_new and the bus is the last trusted 
   assert.ok(vms[0].includes(`through ${ANCHOR}/scripts/vm/guest-exec.sh, ${ANCHOR}/scripts/vm/vm-lock.sh or ${ANCHOR}/scripts/lib/vmsdk.py`), 'guestExec, vmLock and vmsdk still resolve to their scripts');
   const tooling = env.filter((e) => e.startsWith('Trusted repo tooling:'));
   assert.equal(tooling.length, 1);
-  assert.ok(tooling[0].includes(`marketplace/plugins/himmel-bus/bin/bus. Not covered:`), 'the bus is the last named script');
+  assert.ok(tooling[0].includes(`scripts/lib/vmsdk.py. Not covered:`), 'vmsdk is the last named script');
   assert.match(tooling[0], /Not covered:.*vmsdk\.py clone, a secrets reader/);
   const allow = resolveProfile(REG, 'worker-impl', { anchor: ANCHOR, installed: [] }).autoMode.allow.filter((e) => e.startsWith('Running one of the exact scripts'));
   assert.equal(allow.length, 1);
@@ -1955,16 +1896,6 @@ test('worker family keeps the floor, and drops lean-skills on native only on wor
   for (const id of REG.floor) assert.equal(chief[id], true, `chief keeps the floor: ${id}`);
 });
 
-test('graphify@himmel is known and no profile enables it', () => {
-  const id = 'graphify@himmel';
-  assert.ok(REG.catalog.includes(id));
-  for (const [name, def] of Object.entries(REG.profiles)) {
-    if (def === null) continue;
-    const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
-    assert.equal(p[id], false, `${name}: ${id} must be off`);
-  }
-});
-
 test('a profile on the 35000 budget requires a plugin, so skillOverrides engage', () => {
   for (const [name, def] of Object.entries(REG.profiles)) {
     if (def === null || def.contextBudget > 35000) continue;
@@ -1972,24 +1903,6 @@ test('a profile on the 35000 budget requires a plugin, so skillOverrides engage'
   }
   for (const name of ['console-judge', 'chief-relay']) {
     assert.deepEqual(ROLE_REQUIRES[name], ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills it calls`);
-  }
-});
-
-test('worker profiles composed with design, code and code-ui keep himmel-bus and its tool allow', () => {
-  for (const list of ['worker-impl,design', 'worker-impl,code', 'worker-impl,code-ui']) {
-    assert.ok(mcpServersForProfile(REG, list)?.includes('himmel-bus'), `${list} must list himmel-bus`);
-    const allow = resolveProfile(REG, list, { installed: [] }).permissions.allow;
-    for (const tool of BUS_TOOL_ALLOW) assert.ok(allow.includes(tool), `${list}: missing ${tool}`);
-  }
-});
-
-test('the claudex and openrouter lane prefaces let a registered worker use the bus tools beside the doc channel', () => {
-  const docs = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'handover');
-  for (const lane of ['claudex', 'openrouter']) {
-    const text = readFileSync(join(docs, `worker-preface-${lane}.md`), 'utf8').replace(/\s+/g, ' ');
-    assert.match(text, /himmel-bus/, `${lane}: names himmel-bus`);
-    assert.match(text, /HIMMEL_BUS_NAME/, `${lane}: gates the bus on the registered name`);
-    assert.match(text, /handover document stays/i, `${lane}: the doc stays the fallback and the record`);
   }
 });
 
@@ -2004,7 +1917,7 @@ test('himmel-guard is opt-in: off in the starter install and the user profile', 
 const TRIM_DENY = ['NotebookEdit', 'DesignSync', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'ReportFindings', 'RemoteTrigger', 'Artifact', 'AskUserQuestion', 'SendFeedback'];
 const TRIM_NEVER = ['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent', 'REPL'];
 
-for (const name of BUS_PROFILES) {
+for (const name of TRIM_PROFILES) {
   test(`${name} denies exactly the unused tools by bare name and disables Workflows`, () => {
     const settings = resolveProfile(REG, name, { installed: [] });
     assert.deepEqual(settings.permissions.deny, TRIM_DENY);
@@ -2016,7 +1929,7 @@ for (const name of BUS_PROFILES) {
 test('no shipped profile denies a tool a worker needs, and non-worker profiles carry no trim', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
     for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t) || (name === 't3-relay' && t === 'Agent'), `${name} denies ${t}`);
-    if (!BUS_PROFILES.includes(name) && name !== 'chief' && name !== 'signer' && name !== 't3-relay') {
+    if (!TRIM_PROFILES.includes(name) && name !== 'chief' && name !== 'signer' && name !== 't3-relay') {
       assert.equal(spec?.denyTools, undefined, `${name} must not carry denyTools (the Artifact default is the resolver's)`);
       assert.equal(spec?.disableWorkflows, undefined, `${name} must not carry disableWorkflows`);
     }
@@ -2200,7 +2113,7 @@ test('the chief profile renders chiefAllow', () => {
   assert.deepEqual(REG.chiefAllow, Object.keys(CHIEF_RULES), 'the chief holds exactly its go and merge rules');
   for (const [rule, capability] of Object.entries(CHIEF_RULES)) assert.equal(REG.ruleCapabilities[rule], capability, rule);
   for (const name of ['chief']) {
-    assert.deepEqual(resolveProfile(REG, name, { installed: [] }).permissions.allow, [...REG.chiefAllow, ...BUS_TOOL_ALLOW], name);
+    assert.deepEqual(resolveProfile(REG, name, { installed: [] }).permissions.allow, REG.chiefAllow, name);
   }
   for (const name of [...WORKER_SESSION_PROFILES, 'console-judge', 'release-manager', 'bare']) {
     const allow = resolveProfile(REG, name, { installed: [] }).permissions?.allow ?? [];

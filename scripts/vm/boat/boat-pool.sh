@@ -85,15 +85,42 @@ holders_alive() {
         rest="${rest#*"${BASH_REMATCH[0]}"}"
     done
 }
-before_expiry() {
-    local rest="$1" due
-    REPLY="$2"
-    now
+leases_live() {
+    local rest="$1" at="$2"
     while [[ "$rest" =~ \"until\":[[:space:]]*([0-9]+) ]]; do
-        due=$((BASH_REMATCH[1] + 1 - NOW))
-        [ "$due" -ge "$REPLY" ] || REPLY="$due"
+        [ "${BASH_REMATCH[1]}" -ge "$at" ] || return 1
         rest="${rest#*"${BASH_REMATCH[0]}"}"
     done
+}
+same_pool() { [ "$POOL_TEXT" = "$1" ]; }
+offers() {
+    local rest="$1" one
+    OFFERS=" " N_ALL=0 N_KEPT=0
+    while [[ "$rest" == *'"slot":"'* ]]; do
+        rest="${rest#*\"slot\":\"}"
+        one="${rest%%\"slot\":\"*}"
+        N_ALL=$((N_ALL + 1))
+        [[ "$one" == *'"state":"starting"'* ]] || N_KEPT=$((N_KEPT + 1))
+        [[ "$one" == *'"state":"warm"'* && "$one" == *'"busy":null'* && "$one" =~ \"last_used\":([0-9.]+) ]] &&
+            OFFERS="$OFFERS${one%%\"*}=${BASH_REMATCH[1]} "
+    done
+    [ "$N_ALL" -le "$ALL_MOST" ] || ALL_MOST="$N_ALL"
+    [ "$N_KEPT" -le "$KEPT_MOST" ] || KEPT_MOST="$N_KEPT"
+}
+nothing_new() {
+    local had after one
+    leases_live "$POOL_TEXT" $((${WAIT_NOW:-0} + ${SLEPT:-0})) || return 1
+    [[ "$POOL_TEXT" != "$1" || "$SEEN_AFTER" != "$1" || (-n "$SAW_NONE" && "$1" == *'"busy":null'*) ]] || return 0
+    offers "$SEEN_AFTER"
+    after="$OFFERS"
+    offers "$1"
+    had="$OFFERS"
+    [ -z "$SAW_NONE" ] || had=" "
+    offers "$POOL_TEXT"
+    for one in $OFFERS; do
+        [[ ("$had" == *" $one "* || "${PASSED:- }" == *" $one "*) && "$after" == *" $one "* ]] || return 1
+    done
+    [ "$N_KEPT" -ge "$KEPT_MOST" ] || [ "$N_ALL" -ge "$ALL_MOST" ]
 }
 wait_change() {
     local began="$SECONDS"
@@ -104,7 +131,7 @@ wait_change() {
         [ "$SLEPT" -ge $((SECONDS - began)) ] || SLEPT=$((SECONDS - began))
         [ "$SLEPT" -lt "$3" ] || return 0
         pool_text
-        [ "$POOL_TEXT" = "$1" ] && holders_alive "$1" || return 0
+        "${4:-same_pool}" "$1" && holders_alive "$POOL_TEXT" || return 0
     done
 }
 
@@ -498,20 +525,22 @@ still_allowed() {
     return 0
 }
 lease() {
-    local out old_id old_slot reason rc
-    CAPACITY=""
+    local out old_id old_slot reason rc passed
+    CAPACITY="" SAW_NONE=""
+    [ "${2:-[]}" != "[]" ] || PASSED=" "
     now
     out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)
             | select(.id | IN($ready[]) | not)]
             | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
         | if $pick != null then {state: (.sandboxes |= map(if .slot == $pick.slot then .busy = {pid: $pid, since: $now, until: $until} else . end)),
-                out: {action: "reuse", id: $pick.id, slot: $pick.slot, worktree: $pick.worktree}}
+                out: {action: "reuse", id: $pick.id, slot: $pick.slot, last_used: $pick.last_used, worktree: $pick.worktree}}
           elif $verb == "acquire" then {state: ., out: {action: "acquire"}}
-          elif (.sandboxes | length) < $max then {state: ., out: {action: "start"}}
+          elif (.sandboxes | length) < $max then {state: ., out: {action: "start", none: all(.sandboxes[]; .state != "warm" or .busy != null),
+                passed: ([.sandboxes[] | select(.state == "warm" and .busy == null and (.config != $config or (.id | IN($ready[])))) | "\(.slot)=\(.last_used)"] | join(" "))}}
           else ([.sandboxes[] | select(.state == "warm" and .busy == null and .config != $config)] | sort_by(.last_used) | first) as $old
             | if $old == null then {state: ., out: {action: "full"}}
               else {state: (.sandboxes |= map(if .slot == $old.slot then .state = "reaping" | .busy = {pid: $pid, since: $now, until: ($now + 300)} else . end)),
-                out: {action: "evict", id: $old.id, slot: $old.slot}} end end' \
+                out: {action: "evict", id: $old.id, slot: $old.slot, last_used: $old.last_used}} end end' \
         --arg verb "$verb" --argjson ready "${2:-[]}" --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
     case "$(jq -r .action <<<"$out")" in
         reuse)
@@ -526,6 +555,7 @@ lease() {
                 tx '.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy = null else . end) | {state: ., out: null}' \
                     --arg id "$LEASE_ID" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
                 if [ "$rc" = 4 ] && [ -n "$CAPACITY" ]; then
+                    PASSED="$PASSED$(jq -r '"\(.slot)=\(.last_used)"' <<<"$out") "
                     lease "$1" "$(jq -c --arg id "$LEASE_ID" '. + [$id]' <<<"${2:-[]}")"
                     return
                 fi
@@ -533,6 +563,9 @@ lease() {
             } ;;
         acquire) start_one free || return; LEASE_ID="$NEW_ID"; return 0 ;;
         start)
+            [[ "$out" != *'"none":true'* || "${2:-[]}" != "[]" ]] || SAW_NONE=1
+            passed="$(jq -r '.passed // empty' <<<"$out")"
+            [ -z "$passed" ] || PASSED="$PASSED$passed "
             start_one hold || {
                 rc=$?
                 [ "$rc" = 4 ] && [ -n "$CAPACITY" ] && matching_busy || return "$rc"
@@ -548,6 +581,7 @@ lease() {
                     --arg slot "$old_slot" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
                 [ "$rc" != 5 ] || { log "$reason"; return 5; }
                 refused_start "$reason" "; idle $old_id is kept"
+                PASSED="$PASSED$(jq -r '"\(.slot)=\(.last_used)"' <<<"$out") "
                 [ -n "$CAPACITY" ] && matching_busy || return 4
                 return 3
             fi
@@ -556,7 +590,10 @@ lease() {
             log "deleted idle $old_id of another configuration to make room"
             lease "$@"
             return ;;
-        full) CAPACITY="every sandbox is busy and the pool is full"; return 3 ;;
+        full)
+            [ "${2:-[]}" != "[]" ] || SAW_NONE=1
+            CAPACITY="every sandbox is busy and the pool is full"
+            return 3 ;;
         *) return 3 ;;
     esac
     if [ "$verb" = acquire ]; then
@@ -1560,8 +1597,11 @@ cmd_run() {
             *)
                 [ "$WAITED" -lt "$WAIT" ] || { log "${CAPACITY:-every sandbox is busy and the pool is full}"; exit 125; }
                 left=$((WAIT - WAITED))
-                before_expiry "$seen" $((left < 60 ? left : 60))
-                wait_change "$seen" 5 "$REPLY"
+                pool_text
+                SEEN_AFTER="$POOL_TEXT" KEPT_MOST=0 ALL_MOST=0
+                now
+                WAIT_NOW="$NOW"
+                wait_change "$seen" 5 $((left < 60 ? left : 60)) nothing_new
                 WAITED=$((WAITED + SLEPT))
                 still_allowed
                 tidy
@@ -1633,7 +1673,7 @@ fanout_worker() {
     done <"$SCRATCH/suites"
 }
 cmd_fanout() {
-    local suite n=0 want got=0 k=0 i=0 rc id worst=0 ids="" prev
+    local suite n=0 want got=0 k=0 i=0 rc id worst=0 ids="" prev seen=""
     [ -f "$SUITES" ] || die 2 "$USAGE"
     read_places
     boat_listed
@@ -1658,11 +1698,17 @@ cmd_fanout() {
     [ "$want" -le "$WIDTH" ] || want="$WIDTH"
     [ "$want" -le "$MAX" ] || want="$MAX"
     while [ "$got" -lt "$want" ]; do
+        pool_text
+        seen="$POOL_TEXT"
         lease "$WT"
         rc=$?
         if [ "$rc" = 3 ] && [ "$got" = 0 ] && [ "$WAITED" -lt "$WAIT" ]; then
-            pause 5
-            WAITED=$((WAITED + 5))
+            pool_text
+            SEEN_AFTER="$POOL_TEXT" KEPT_MOST=0 ALL_MOST=0
+            now
+            WAIT_NOW="$NOW"
+            wait_change "$seen" 5 $((WAIT - WAITED < 60 ? WAIT - WAITED : 60)) nothing_new
+            WAITED=$((WAITED + SLEPT))
             still_allowed
             tidy
             continue
@@ -1785,7 +1831,7 @@ cmd_drain() {
 
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
-POOL_NAME=default MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
+POOL_NAME=shared MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
 BOAT_ONLY=0
 WT="" PAYLOAD="" COMMITS="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }

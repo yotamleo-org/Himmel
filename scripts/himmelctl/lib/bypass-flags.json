@@ -214,14 +214,6 @@
       "remedy": "GIT_STASH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "GRAPHIFY_UNPROBED_OK",
-      "hooks": [
-        "scripts/lib/graphify-bin.sh"
-      ],
-      "bypasses": "Lets a graphify reinstall run when no process probe exists to prove nothing is using it (scripts/lib/graphify-bin.sh).",
-      "remedy": "GRAPHIFY_UNPROBED_OK=1 claude   # set in the launching shell; graphify-bin.sh reads it from its environment"
-    },
-    {
       "name": "GRAPH_COMMIT_OK",
       "hooks": [
         "scripts/hooks/check-graph-artifact-branch.sh"

@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
 # check-taught-search-forms.sh — every search command himmel TEACHES must be a form
-# that runs. A bare `qmd query|search|vsearch` is refused by block-bare-qmd-query.sh, and a bare
-# `graphify query|explain|path` failed 35 of 58 times from a worktree (the wrapper
-# `bash scripts/graphify/worker-graph.sh` resolves the graph there). A session that copies a taught
-# form that gets refused falls back to searching by hand.
+# that runs. A bare `qmd query|search|vsearch` is refused by block-bare-qmd-query.sh, and a session
+# that copies a taught form that gets refused falls back to searching by hand.
 #
 #   check-taught-search-forms.sh            scan the taught files (list below), from the repo root
 #   check-taught-search-forms.sh FILE...    scan these files whole (the test plants a bare form this way)
 #
-# A line is a hit when `qmd` is followed by query|search|vsearch, or `graphify` by query|explain|path,
+# A line is a hit when `qmd` is followed by query|search|vsearch
 # as a command (not as part of a path, an MCP tool name or a `qmd_bounded` call inside a sourced script).
 # A deliberate mention of the refused form carries the marker `taught-form-ok` on the same line.
-# In the repo's own CLAUDE.md the `## graphify` section is installer-owned (docs/token-economy.md) and is
-# not scanned; himmel's own rules above it name the wrapper and win where they differ.
 # Exit: 0 clean, 1 a bare taught form, 2 cannot evaluate (a listed file is missing or unreadable, awk failed
-# on it, or a file or its line filter yields no line to scan).
+# on it, or a file yields no line to scan).
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,28 +22,22 @@ docs/handover/chief-template.md
 docs/handover/running-a-chief.md
 docs/handover/worker-brief-template.md
 docs/handover/judge-brief-template.md
-marketplace/plugins/qmd/skills/qmd/SKILL.md
-scripts/hooks/block-graphify-egress.sh|worker-graph.sh'
+marketplace/plugins/qmd/skills/qmd/SKILL.md'
 
-BARE='(^|[^A-Za-z0-9_./-])(qmd[[:space:]]+(query|search|vsearch)|graphify[[:space:]]+(query|explain|path))([^A-Za-z0-9_-]|$)'
+BARE='(^|[^A-Za-z0-9_./-])qmd[[:space:]]+(query|search|vsearch)([^A-Za-z0-9_-]|$)'
 
 EXEMPT='mcp__[A-Za-z0-9_]*|qmd_bounded[[:space:]]+[0-9]+[[:space:]]+qmd[[:space:]]+(query|search|vsearch)'
 
 hits=0
 
 scan() {
-    local file=$1 filter=$2 body
+    local file=$1 body
     [ -f "$file" ] || { echo "check-taught-search-forms: no such file: $file" >&2; exit 2; }
     body=$(cat "$file") || { echo "check-taught-search-forms: cannot read: $file" >&2; exit 2; }
-    if [ "$file" -ef "$root/CLAUDE.md" ]; then
-        body=$(printf '%s\n' "$body" | awk '/^## graphify[[:space:]]*$/ { skip = 1; next } /^## / { skip = 0 } !skip') ||
-            { echo "check-taught-search-forms: awk failed on: $file" >&2; exit 2; }
-    fi
     body=$(printf '%s\n' "$body" | awk '{ if (sub(/\\$/, "")) { buf = buf $0; next } print buf $0; buf = "" } END { if (buf != "") print buf }') ||
         { echo "check-taught-search-forms: awk failed on: $file" >&2; exit 2; }
     local line seen=0
     while IFS= read -r line; do
-        [ -z "$filter" ] || [[ $line == *"$filter"* ]] || continue
         [ -n "$line" ] || continue
         seen=$((seen + 1))
         [[ $line == *taught-form-ok* ]] && continue
@@ -57,23 +47,21 @@ scan() {
             hits=$((hits + 1))
         fi
     done <<<"$body"
-    [ "$seen" -gt 0 ] || { echo "check-taught-search-forms: scanned no line of $file${filter:+ (filter: $filter)}" >&2; exit 2; }
+    [ "$seen" -gt 0 ] || { echo "check-taught-search-forms: scanned no line of $file" >&2; exit 2; }
 }
 
 if [ "$#" -gt 0 ]; then
-    for f in "$@"; do scan "$f" ""; done
+    for f in "$@"; do scan "$f"; done
 else
     cd "$root" || exit 2
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
-        filter=""
-        case "$spec" in *'|'*) filter=${spec#*|} ;; esac
-        scan "${spec%%|*}" "$filter"
+        scan "$spec"
     done <<<"$TAUGHT"
 fi
 
 if [ "$hits" -gt 0 ]; then
-    echo "check-taught-search-forms: $hits bare form(s). Teach 'bash scripts/lib/qmd-bounded.sh query -c NAME \"<question>\"' and 'bash scripts/graphify/worker-graph.sh query|explain|path \"<x>\"', or mark a deliberate mention with taught-form-ok." >&2
+    echo "check-taught-search-forms: $hits bare form(s). Teach 'bash scripts/lib/qmd-bounded.sh query -c NAME \"<question>\"', or mark a deliberate mention with taught-form-ok." >&2
     exit 1
 fi
 exit 0

@@ -45,7 +45,6 @@ scripts/docs/test-vendored-skill-links.sh	run	1
 scripts/eval/retrieval-eval/test-staleness-fixture.sh	long	31	over 5 seconds
 scripts/eval/worker-digest/test-failure-review.sh	long	22	over 5 seconds
 scripts/evidence/test-verify.sh	long	108	over 5 seconds
-scripts/graphify/test-quality-sample.sh	run	0
 scripts/handover/chief-kit/test-append-results.sh	long	48	over 5 seconds
 scripts/handover/chief-kit/test-chief-doc-one-read.sh	long	63	over 5 seconds
 scripts/handover/chief-kit/test-fleet-fill.sh	long	31	over 5 seconds

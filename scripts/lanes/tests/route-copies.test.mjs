@@ -65,10 +65,8 @@ test('judge model and effort: judge-ladder.sh prints the router answer for every
   }
 });
 
-test('alias to full id: the judge brief and the graph batch client hold the ids of the table', () => {
+test('alias to full id: the judge brief holds the ids of the table', () => {
   assert.deepEqual(judgeBrief.aliases, Object.fromEntries(Object.entries(TABLE.alias).flatMap(([alias, id]) => [[id, alias], [alias, alias]])));
-  const { fable: _unpriced, ...priced } = TABLE.alias;
-  assert.deepEqual(JSON.parse(node([join(REPO, 'scripts', 'graphify', 'semantic-batch.mjs'), 'models'])), priced);
 });
 
 test('effort names: the judge brief takes the efforts of the table that are CLI levels', () => {

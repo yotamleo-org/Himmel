@@ -84,7 +84,7 @@ const GROUPS: GroupDef[] = [
     { id: "build-agent", name: "Child sessions", note: "subagents a worker spawns, with their own calls", of: (r) => r.phase === "agent" && r.class === "subagent" },
     { id: "build-agent-followup", name: "Parent follow-ups after delegation", note: "the parent's own calls after it hands work to a subagent", of: (r) => r.phase === "agent" && r.class !== "subagent" },
     { id: "build-compaction", name: "After compaction", note: "follow-up calls after a compaction, up to the next tool", of: phaseIs("compaction") },
-    { id: "build-retrieval", name: "retrieval", note: "notes search and the code graph", of: phaseIs("retrieval") },
+    { id: "build-retrieval", name: "retrieval", note: "notes and docs search", of: phaseIs("retrieval") },
     { id: "build-boot", name: "boot", note: "calls before the first tool", of: phaseIs("boot") }] },
   { id: "chief", name: "Chief turns", phases: ["chief-turns"], says: "chief sessions and the helpers they spawn", parts: [
     { id: "chief-sessions", name: "chief sessions", note: "a chief's own turns", of: (r) => r.class === "chief" },

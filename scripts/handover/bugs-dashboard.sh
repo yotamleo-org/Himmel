@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/bugs-dashboard.sh — cross-item aggregate bug dashboard
 # Read-only: walks every item's bugs.md under the
-# handover root and renders a markdown table + totals. Reuses bug.sh as the
-# single bugs.md parser (list --porcelain). Rows sorted by item path (groups
-# epics/ before standalones/); per-item bugs stay in id order.
+# handover root and renders a markdown table + totals.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
