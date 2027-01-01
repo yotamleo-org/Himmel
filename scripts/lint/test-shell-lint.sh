@@ -999,7 +999,7 @@ for _claim_line in 4 7 10 13 17; do
     assert_contains "15m a claim in a shell snippet is flagged on line $_claim_line" "[mkdir-claim] line $_claim_line:" "$OUT15M"
 done
 # shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nset -uo pipefail\nt=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX") || exit 1\nif mkdir "$t/x" 2>/dev/null; then echo won; fi\n' > "$CLAIM_ONE"
+printf '#!/usr/bin/env bash\nset -uo pipefail\nt=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1\nif mkdir "$t/x" 2>/dev/null; then echo won; fi\n' > "$CLAIM_ONE"
 OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
 if grepq "$OUT15M" -F '[mkdir-claim] line 4:'; then pass "15m a silenced claim inside a fresh folder is flagged"; else fail "15m a silenced claim inside a fresh folder must be flagged" "$OUT15M"; fi
 CLAIM_OK="$TMP_ROOT/claim_ok.sh"
@@ -1013,7 +1013,7 @@ mkdir "$x" || true
 mkdir "$x" 2>/dev/null || true; echo made
 (mkdir "$x" 2>/dev/null || :)
 [ -d "$x" ] || mkdir "$x" || exit 1
-t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX") || exit 1
+t=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1
 mkdir "$t/x" "$t/y" || exit 1
 if mkdir "$x" 2>/dev/null && claim_file "$x/owner"; then echo won; fi
 while :; do
