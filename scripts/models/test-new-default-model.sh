@@ -186,7 +186,6 @@ print(enrich.current_model(enrich.PROVIDERS["claude"]["model"]))
 PY
 is "the chat notes" "$(python3 "$tmp/notes.py" "$T/scripts/luna/enrich-chat-notes.py")" "$NEW_HAIKU"
 
-# The credit check makes a paid call, so its two helpers are stand-ins in the copied tree.
 cp "$tmp/claude" "$T/scripts/api-lane/claude-api.sh"
 printf 'process.exit(0);\n' > "$T/scripts/api-lane/grant-snapshot.mjs"
 printf 'ANTHROPIC_API_KEY=not-a-key\n' > "$tmp/key"

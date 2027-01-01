@@ -799,6 +799,13 @@ function resolveRouted(registry, lane, { selection, cls, chainName, effort, rule
   return { resolved, error: checkResolvedLane(selection, lane, resolved, ruleId, refuse, snapshot) };
 }
 
+function needsDefaultRow(table, registry, ask, pick) {
+  const tier = claudeLanes(registry).find((l) => (l.id === pick.laneId || NATIVE_ENTRIES.includes(pick.laneId)) && l.models?.some((m) => m.id === pick.model));
+  const latest = table.alias?.[tier?.id];
+  if (!latest || pick.model === ask.caller_model || tier.models.some((m) => m.id === latest)) return pick;
+  return { no_model: `${latest} is the default ${tier.id} but has no row on that lane in lanes.json` };
+}
+
 function decideOne(table, snapshot, ask, registry) {
   const tv = table.version;
   const refuse = (refusal, next, rule = null, extra = {}) => ({ refusal, next, rule: rule ?? refusal, table_version: tv, ...extra });
@@ -854,14 +861,9 @@ function decideOne(table, snapshot, ask, registry) {
   }
   const fell = openaiApiFallback(table, registry, ask, snapshot, lane, { cls, effort, chainName });
   if (fell?.why) return refuse('bank-spent', `${lane.bank_refuse} (openai-codex subscription bank); OpenAI API bank also unavailable: ${fell.why}`, base.id);
-  if (fell) lane = fell.lane;
+  lane = needsDefaultRow(table, registry, ask, fell ? fell.lane : lane);
   if (lane.bank_refuse || lane.no_model || lane.refuse) {
     return lane.bank_refuse ? refuse('bank-spent', lane.bank_refuse, base.id) : refuse(lane.no_model ? 'no-model-for-class' : 'no-lane', lane.no_model ?? lane.refuse, base.id);
-  }
-  const tier = claudeLanes(registry).find((l) => (l.id === lane.laneId || NATIVE_ENTRIES.includes(lane.laneId)) && l.models?.some((m) => m.id === lane.model));
-  const latest = table.alias?.[tier?.id];
-  if (latest && lane.model !== ask.caller_model && !tier.models.some((m) => m.id === latest)) {
-    return refuse('no-model-for-class', `${latest} is the default ${tier.id} but has no row on that lane in lanes.json`, base.id);
   }
   const { resolved, error } = fell ?? resolveRouted(registry, lane, { selection, cls, chainName, effort, ruleId: base.id, refuse, snapshot });
   if (error) return error;

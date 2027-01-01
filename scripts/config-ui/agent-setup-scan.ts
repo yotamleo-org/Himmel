@@ -63,7 +63,7 @@ function roleCatalog(repo: string) {
     })).filter((p) => p.name);
     const routes = [...table.rows, ...(table.site_rows ?? [])].flatMap((row: any) => row.refusal ? [] : row.kinds.map((kind: string) => {
       const isolatedRule = { ...row, when: undefined };
-      const result = decide({ alias, ...table, rows: [isolatedRule] }, { lanes: null, trust: "no" }, { kind }, registry);
+      const result = decide({ ...table, alias, rows: [isolatedRule] }, { lanes: null, trust: "no" }, { kind }, registry);
       const instances = table.claude_instances?.[kind];
       return {
         rule: id(row.id), kind: id(kind), agent: id(result.agent_type), model: id(result.model, MODEL),
