@@ -50,6 +50,7 @@ if (argv[0] === 'status') {
 if (argv[0] === 'bridge' && argv[1] === 'enable') {
   const rc = Number((read('bridge-enable.rc', '0')).trim()) || 0;
   process.stdout.write(JSON.stringify({ ok: rc === 0, actions: [], detail: rc === 0 ? 'stub: enabled' : 'stub: refused' }) + '\n');
+  if (read('himmelctl.vanishes-late', null) !== null) fs.writeFileSync(at('himmelctl.uninstalled'), '');
   process.exit(rc);
 }
 

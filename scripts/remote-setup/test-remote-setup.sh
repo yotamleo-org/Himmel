@@ -750,6 +750,17 @@ case_not_installed_names_the_install() {
     run_sut "$T/in" bot
     check "an install that goes away during the run is named too" has "$LAST" "scripts/himmelctl/bin.js install --scope user"
     rm -f "$T/himmelctl.vanishes" "$T/himmelctl.uninstalled"
+    set_item distinct-tokens degraded "the main bot and the bridge bot are the same bot"
+    feed "$tok"
+    run_sut "$T/in" bot
+    check "the token that run left unchecked is checked by the next one" has "$LAST" "the stored token collides with another bot"
+    check "and nothing was paired with it" eq "$(onboard_calls)" 0
+    set_item distinct-tokens green ""
+    : > "$T/himmelctl.vanishes-late"
+    feed "$tok"
+    run_sut "$T/in" bot
+    check "an install that goes away after the bridge is on is named too" has "$LAST" "scripts/himmelctl/bin.js install --scope user"
+    rm -f "$T/himmelctl.vanishes-late" "$T/himmelctl.uninstalled" "$T/onboard.calls" "$T/items.json"
     rm -rf "$HOME_FIX/.claude"
     feed "$tok"
     run_sut "$T/in" bot
