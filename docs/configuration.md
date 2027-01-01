@@ -1086,8 +1086,6 @@ the statusline segment):
 | `CLAUDE_END_SESSION_WIKI` | unset | `himmel.conf` / `.env` (bridged) | `0` disables the SessionEnd vault capture hook; `opt-in` captures listed projects only; an unknown value captures nothing |
 | `PERPLEXITY_API_KEY` | blank = feature off | `~/.config/obsidian-second-brain/.env` | backs `/research`, `/research-deep`; the readiness check looks for it in that file |
 | `XAI_API_KEY` | blank = feature off | `~/.config/obsidian-second-brain/.env` | backs `/x-read`, `/x-pulse`, `/youtube`; the readiness check looks for it in that file |
-| `DASHSCOPE_API_KEY` | blank = feature off | `.env` | the Alibaba Model Studio key |
-| `ALIBABA_OPENAI_BASE_URL` / `ALIBABA_ANTHROPIC_BASE_URL` / `ALIBABA_DASHSCOPE_BASE_URL` | blank | live env (export or `settings.json` `env`) | the three Alibaba Model Studio endpoint flavors (OpenAI-compatible, Anthropic-compatible, DashScope-native) used with `DASHSCOPE_API_KEY`; set the one your consumer needs |
 | `GRAFANA_TELEGRAM_BOT_TOKEN` / `GRAFANA_TELEGRAM_CHAT_ID` | unset | repo-root `.env` | the dedicated send-only alert bot and destination chat for the optional Grafana alerting stack. Separate from the Telegram bridge's token; a group chat id is negative |
 | `SKILL_INDEX_DIR`, `SKILL_TELEMETRY_DISABLE`/`_DIR` | `~/.claude/skill-index` / on | env / shell | skill index + telemetry |
 | `ubuntu_vm_user`/`ubuntu_vm_pass` | — | `.env` | test-VM credentials (deliberately lower-case names) |
