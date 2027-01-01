@@ -98,6 +98,27 @@ expect_rc "2b none found (query) passes" 0 "$tmp/nf_q.md"
 expect_rc "2c multi-line filled passes" 0 "$tmp/multi.md"
 expect_rc "2d none then a continuation line passes (field is non-empty)" 0 "$tmp/first_none_then_more.md"
 
+if command -v gitleaks >/dev/null 2>&1; then
+    retask="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
+    [[ $retask =~ ^R-[0-9a-f]{32}$ ]] || { echo "SETUP ERROR: the made-up RETASK value has the wrong shape"; exit 1; }
+    for word in token nonce; do
+        mk "scan_$word" '# brief' '> **Prior art:** '"$KP"'-2581 (graphify non-adoption)' "$DIR_LINE" '' '> **Contract:** y' "> Your RETASK $word is" "> \`$retask\`"
+    done
+    at="$(grep -nF 'Your RETASK token is' "$tmp/scan_token.md" | cut -d: -f1)"
+    rc=0; err="$(bash "$LINT" "$tmp/scan_token.md" 2>&1 >/dev/null)" || rc=$?
+    case "$rc:$err" in
+        *"$retask"*) bad "2f the refusal repeats the value" ;;
+        "1:brief-lint: $tmp/scan_token.md: "*" line $at: "*'write "nonce", not "token"'*) ok "2f the old wording is refused with file, line and the wording to use" ;;
+        *) bad "2f the old wording is refused with file, line and the wording to use (rc=$rc): $err" ;;
+    esac
+    expect_rc "2g the same brief with the new wording passes" 0 "$tmp/scan_nonce.md"
+else
+    echo "SKIP 2f 2g: gitleaks not installed"
+fi
+mkdir -p "$tmp/badgl"; printf '#!/bin/sh\nexit 3\n' > "$tmp/badgl/gitleaks"; chmod +x "$tmp/badgl/gitleaks"
+rc=0; err="$(PATH="$tmp/badgl:$PATH" bash "$LINT" "$tmp/filled.md" 2>&1 >/dev/null)" || rc=$?
+case "$rc:$err" in 0:*"NOT scanned for secrets"*) ok "2h a scanner that cannot run is said, not taken for clean" ;; *) bad "2h a scanner that cannot run is said (rc=$rc): $err" ;; esac
+
 rc=0; bash "$LINT" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] && ok "3a no arg exits 2" || bad "3a no arg exits 2 (rc=$rc)"
 rc=0; bash "$LINT" "$tmp/does-not-exist.md" >/dev/null 2>&1 || rc=$?

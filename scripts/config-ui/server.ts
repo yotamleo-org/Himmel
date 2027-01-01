@@ -847,6 +847,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   })();
   const status = createStatusReader({ env, senv: statusEnv, repo: statusRepo, project: trackerRoot, now, redact: (s) => String(redactOut(s)) });
   const changed = new Map<string, { content: string; at: string }>();
+  const statusServed = new Map<string, Served>();
   const jiraBase = (): string | null => {
     try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
   };
@@ -868,15 +869,20 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
       if (part !== null) return json({ error: "no such part" }, 400);
-      const model = await status.read(version), { generatedAt, ...rest } = model;
-      const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
-      const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
-      const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
-      const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
-      let last = changed.get(shown);
-      if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
-      const etag = weakEtag(url, steady + base + last.at);
-      const res = cached(req, etag, () => JSON.stringify({ ...JSON.parse(steady), generatedAt, changedAt: last.at, sources: model.sources, jiraBase: base }));
+      const model = await status.read(version), base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
+      let hit = statusServed.get(url.search);
+      if (!hit || hit.from !== model || hit.redaction !== held) {
+        const { generatedAt, ...rest } = model;
+        const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
+        const steady = maskLiterals(JSON.stringify({ ...rest, sources }));
+        const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
+        let last = changed.get(shown);
+        if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
+        const body = JSON.stringify({ ...JSON.parse(steady), generatedAt, changedAt: last.at, sources: model.sources, jiraBase: base });
+        hit = remember(statusServed, url.search, { from: model, redaction: held, body, etag: weakEtag(url, steady + base + last.at) });
+      }
+      const { etag, body } = hit, times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
+      const res = cached(req, etag, () => body);
       res.headers.set("x-himmel-sources-at", JSON.stringify(times));
       return res;
     } catch (e) {
