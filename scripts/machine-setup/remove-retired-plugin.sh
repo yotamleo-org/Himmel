@@ -2,6 +2,8 @@
 # remove-retired-plugin.sh — remove himmel-bus@himmel, and offer to remove the other plugins himmel once installed and no longer ships.
 # Usage: bash remove-retired-plugin.sh [--advisory-only | --obsidian-only]
 set -uo pipefail
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/settings-write.sh" || exit 1
 
 ADVISORY_ONLY=0
 [ "${1:-}" = "--advisory-only" ] && ADVISORY_ONLY=1
@@ -125,8 +127,7 @@ offer() {
 }
 
 drop_settings_key() {
-    local rest
-    rest="$(jq --arg s "$1" 'del(.enabledPlugins[$s])' "$SETTINGS")" && [ -n "$rest" ] && printf '%s\n' "$rest" > "$SETTINGS"
+    jq --arg s "$1" 'del(.enabledPlugins[$s])' "$SETTINGS" | atomic_settings_write "$SETTINGS"
 }
 
 remove_own() {
@@ -135,7 +136,7 @@ remove_own() {
 
     if list="$("$CLAUDE_BIN" plugin list --json 2>/dev/null)"; then
         ! jq -e --arg s "$spec" 'any(.[]; .id == $s and .scope == "user")' <<< "$list" >/dev/null 2>&1 || installed=1
-    elif has_key; then
+    elif jq -e --arg s "$spec" 'any(.plugins[$s][]?; .scope == "user")' "${SETTINGS%/*}/plugins/installed_plugins.json" >/dev/null 2>&1; then
         installed=1
     fi
     [ "$installed" = 1 ] || has_key || return 0

@@ -344,6 +344,31 @@ else
     fail "failed uninstall -> rc=$rc, out: $out"
 fi
 
+echo "== himmel-bus@himmel: the settings file is replaced whole, never cut and written again =="
+d="$TMP/bus-whole"; mkdir -p "$d"
+printf '%s\n' "$BUS_ROWS" > "$d/settings.json"; ln "$d/settings.json" "$d/old"; chmod 640 "$d/settings.json"
+bus_case "$d" user 0 "$BUS_ROWS" >/dev/null
+if [ "$(cat "$d/old")" = "$BUS_ROWS" ] && ! grep -q '"himmel-bus@himmel"' "$d/settings.json" && [ -n "$(find "$d/settings.json" -perm 640)" ]; then
+    pass "whole file -> the old text was never cut, the new file keeps its mode"
+else
+    fail "whole file -> old: $(cat "$d/old"); new: $(ls -l "$d/settings.json")"
+fi
+
+echo "== himmel-bus@himmel: a claude that cannot list its plugins =="
+for _record in none user; do
+    d="$TMP/bus-nolist-$_record"; make_claude "$d" absent
+    sed 's/^  "plugin list").*/  "plugin list") exit 1 ;;/' "$d/claude" > "$d/claude.new" && cat "$d/claude.new" > "$d/claude"
+    mkdir -p "$d/plugins"
+    [ "$_record" = none ] || printf '{"version":2,"plugins":{"%s":[{"scope":"%s"}]}}\n' "$BUS" "$_record" > "$d/plugins/installed_plugins.json"
+    want=''; [ "$_record" = none ] || want="plugin uninstall --scope user $BUS"
+    out="$(bus_case "$d" user 0 "$BUS_ROWS")"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$(bus_removals "$d" | grep -F "$BUS")" = "$want" ] && ! grepq "$out" "warn:.*$BUS" && ! grep -q '"himmel-bus@himmel"' "$d/settings.json"; then
+        pass "no list, install record $_record -> the row goes, uninstall only where the record names it"
+    else
+        fail "no list, install record $_record -> rc=$rc, out: $out; calls: $(cat "$d/calls.log")"
+    fi
+done
+
 echo "== himmel-bus@himmel: settings that are no JSON are left alone =="
 d="$TMP/bus-badjson"
 out="$(bus_case "$d" user 0 '{"enabledPlugins":')"; rc=$?

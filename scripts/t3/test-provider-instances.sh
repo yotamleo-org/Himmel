@@ -1487,6 +1487,14 @@ expect_eq "lists: the apply that makes it anew exits 0" "$?" 0
 expect_eq "lists: a _relay copy first made without the role lists the servers of its profile" "$(later_servers claudeAgent_worker-impl_relay)" '["qmd"]'
 
 expect_eq "lists: a _relay copy starts with the same words as its base" "$(launch_args "$NB_L" claudeAgent_worker-impl_relay)" "$(launch_args "$NB_L" claudeAgent_worker-impl)"
+f="$(launch_args "$NB_L" claudeAgent_worker-impl | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p')"; cp "$f" "$NB/kept.bak"
+printf ' ' >> "$f"
+jq 'del(.providerInstances["claudeAgent_worker-impl_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
+out="$(env T3_PI_PROFILES=t3-relay bash "$RGEN" --apply --settings-file "$NB_L" 2>&1)"
+expect_eq "lists: an apply over a changed stored list exits 0" "$?" 0
+expect_eq "lists: no _relay copy is made from a changed stored list" "$(jq '.providerInstances|has("claudeAgent_worker-impl_relay")' "$NB_L")" false
+expect_ok "lists: that copy is named" grep -q 'claudeAgent_worker-impl_relay is left as it is' <<<"$out"
+cp "$NB/kept.bak" "$f"
 rm -f "$CFG"
 
 mkdir -p "$NB/t3home/userdata"
