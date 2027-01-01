@@ -783,13 +783,13 @@ scripts/test-retitle.sh	mktemp	2
 scripts/test-sessions-reindex.sh	mktemp	1
 scripts/test-template-nostash-hooks.sh	bash32	2
 scripts/test-tmp-reap-budget.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/test-tmp-reap.sh	gnu-flag	12	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-tmp-reap.sh	gnu-flag	12	These Linux fixture checks use process identity, arguments, working directories and open files. The suite skips those rows without readable procfs at scripts/test-tmp-reap.sh:204.
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-uninstall-standalone.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-unlanded-work.sh	mktemp	25
 scripts/test-user-slug-resolve.sh	mktemp	1
 scripts/testing/test-claude-mock-turn.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/tmp-reap.sh	gnu-flag	6	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/tmp-reap.sh	gnu-flag	6	The Linux cleanup census uses procfs for live process data. Apply refuses unreadable procfs at scripts/tmp-reap.sh:61 and Darwin uses ps and lsof at scripts/tmp-reap.sh:280.
 scripts/uninstall.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/uninstall.sh	mktemp	1
 scripts/unlanded-work.sh	mktemp	4
