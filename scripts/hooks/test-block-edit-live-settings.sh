@@ -899,7 +899,7 @@ now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
 cpu_rc_of() {
     local TIMEFORMAT='%U %S'
     { time rc=$(bash_rc_of "$@"); } 2>"$SANDBOX/cpu"
-    ms=$(tr , . < "$SANDBOX/cpu" | awk 'END { printf "%d", ($1 + $2) * 1000 }')
+    ms=$(tr , . < "$SANDBOX/cpu" | awk 'END { printf "%d", $0 ~ /^[0-9]+\.[0-9]+ [0-9]+\.[0-9]+$/ ? ($1 + $2) * 1000 : 0 }')
 }
 assert_cpu() {
     if [ "$2" -gt 0 ] && [ "$2" -lt "$3" ]; then
