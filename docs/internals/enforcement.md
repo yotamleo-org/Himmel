@@ -1508,6 +1508,17 @@ stay unstamped and local.
 station's `signing.pub`. A v2 stamp verifies only against the local key.
 `floor-provenance.sh --stamp-line` prints which station and key verified.
 
+**Floor trust boundary.** The headless reviewer has the tools Read, Grep, Glob
+and Write and no Bash, and its working directory is the snapshot. What keeps it
+out of the key directory is the working-directory permission model of Claude
+Code, not isolation by the operating system, and no test runs a live headless
+review. The signer signs only after it read its own completed dispatch row, and
+the signature covers the dispatch id and the session id of that row. The
+verifier needs the public key only. The snapshot holds the raw bytes of every
+tracked file, with no filter and no line-end conversion, and a symlink becomes
+a plain file that holds its target. `claude-floor.mjs init-key` creates the key
+directory once and never overwrites a key.
+
 **Station bundles.** `claude-floor.mjs bundle-export <head> <branch> <ledger>
 <out>` writes the in-scope ledger rows and the floor artifact, signed by this
 station. `bundle-verify <file>` checks one; `bundle-import <file>` checks it and

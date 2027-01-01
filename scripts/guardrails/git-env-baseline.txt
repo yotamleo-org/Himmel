@@ -1,4 +1,4 @@
-JS:scripts/cr/claude-floor.mjs:817b330749b6
+JS:scripts/handover/claude-floor.mjs:817b330749b6
 JS:scripts/hooks/guardrail-block.mjs:bdfbb5ff224a
 JS:scripts/hooks/hook-integrity.js:b6d35d58d46e
 JS:scripts/lanes/plugin-profiles.mjs:66efb5d248c9
@@ -122,5 +122,5 @@ SHELL:scripts/hooks/lib-test-write-fence.sh
 FILE:scripts/handover/chief-kit/gen-briefs.py
 # JS: wrapper helpers whose spawn env is not the full set (claude-floor.mjs git(), verify-return.mjs exec,
 # hook-integrity.js spawnSync adds only GIT_NO_REPLACE_OBJECTS; the hook file is hook-integrity guarded).
-JS:scripts/cr/claude-floor.mjs:8770942d7fbd
+JS:scripts/handover/claude-floor.mjs:8770942d7fbd
 JS:scripts/hooks/hook-integrity.js:aa680b8503ce

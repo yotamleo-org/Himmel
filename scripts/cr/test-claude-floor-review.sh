@@ -26,7 +26,7 @@ printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization
 export CADENCE_USAGE_CACHE="$W/bank.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/bank-ledger.jsonl"
 printf '%s\n' '#!/usr/bin/env bash' 'true' > "$W/no-fleet.sh"; chmod +x "$W/no-fleet.sh"
 export FLEET_PS_CMD="$W/no-fleet.sh" HIMMEL_REGISTRY_DIR="$W/registry"
-FLOOR_MJS="$REPO/scripts/cr/claude-floor.mjs"
+FLOOR_MJS="$REPO/scripts/handover/claude-floor.mjs"
 node "$FLOOR_MJS" init-key > "$W/init.out" 2>&1 || { echo "FAIL - floor key init failed: $(cat "$W/init.out")" >&2; exit 1; }
 
 FAKE="$W/fake-claude.sh"
@@ -617,6 +617,15 @@ jq -c '.diff_hash = "0000000000000000000000000000000000000000"' "$ART" > "$W/art
 RC=0; ( cd "$R" && bash "$PROV" --git-dir "$R/.git" --head "$HEAD_SHA" ) > "$W/out48" 2>&1 || RC=$?
 check "48 a record whose diff differs is refused" 1 "$RC"
 has "48 the refusal is the diff hash mismatch" "does not match the diff" "$W/out48"
+
+OLD_MJS="$REPO/scripts/cr/claude-floor.mjs"
+names() { node --input-type=module -e 'const m = await import(process.argv[1]); console.log(Object.keys(m).sort().join());' "$1" 2>&1; }
+check "49 the old place has the new one's exports and runs nothing when loaded" "$(names "$FLOOR_MJS")" "$(names "$OLD_MJS")"
+has "49 the exports are there" "checkBundle" <(names "$OLD_MJS")
+RC=0; node "$OLD_MJS" key-check > "$W/out49" 2>&1 || RC=$?
+check "49 the old place starts the new program" 0 "$RC"
+RC=0; node "$OLD_MJS" no-such-command > "$W/out49" 2>&1 || RC=$?
+check "49 the old place hands on the exit code of a usage error" 1 "$RC"
 
 echo "claude-floor-review: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -37,12 +37,12 @@ head="$(git rev-parse HEAD)"
 base="$(git rev-parse main)"
 
 mkdir -p .git/cr-floor || fail "record dir"
-node "$tree/scripts/cr/claude-floor.mjs" init-key > "$w/init.out" 2>&1 || fail "floor key init"
+node "$tree/scripts/handover/claude-floor.mjs" init-key > "$w/init.out" 2>&1 || fail "floor key init"
 hash="$(git -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$head" | git hash-object --stdin)"
 printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$w/row.json"
 record() {
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' "$head" "$base" "$1" > "$w/art.json"
-    node "$tree/scripts/cr/claude-floor.mjs" sign "$w/art.json" "$w/row.json" > ".git/cr-floor/$head.json" || fail "signing the reader record"
+    node "$tree/scripts/handover/claude-floor.mjs" sign "$w/art.json" "$w/row.json" > ".git/cr-floor/$head.json" || fail "signing the reader record"
 }
 check() {
     out="$(bash "$tree/scripts/cr/floor-provenance.sh" --git-dir "$r/.git" --head "$head" 2>&1)"; rc=$?

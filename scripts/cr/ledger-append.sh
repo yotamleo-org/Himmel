@@ -101,7 +101,7 @@ if [ "$kind" = station-import ]; then
     common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
     ledger="$common/cr-critic-scores.jsonl"
   fi
-  exec node "$_la_dir/claude-floor.mjs" station-import "$bundle_file" "$ledger"
+  exec node "$_la_dir/../handover/claude-floor.mjs" station-import "$bundle_file" "$ledger"
 fi
 
 STATION=""

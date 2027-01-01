@@ -1917,7 +1917,7 @@ else
 fi
 chmod 700 "$tmp/sc-noaccess"
 
-FL="$HERE/claude-floor.mjs"
+FL="$HERE/../handover/claude-floor.mjs"
 mkdir -p "$HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 H40=$(printf 'a%.0s' $(seq 40)); G40=$(printf 'c%.0s' $(seq 40))

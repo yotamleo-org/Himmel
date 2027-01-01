@@ -15,7 +15,7 @@ from the station on the same date.
 
 | Where | Primitive | Quantum-safe |
 |-------|-----------|--------------|
-| `/pr-check` floor stamp (`scripts/cr/claude-floor.mjs`) | Ed25519 (`generateKeyPairSync("ed25519")`, `crypto.sign` / `crypto.verify`) | No |
+| `/pr-check` floor stamp (`scripts/handover/claude-floor.mjs`) | Ed25519 (`generateKeyPairSync("ed25519")`, `crypto.sign` / `crypto.verify`) | No |
 
 The floor stamp is a local, short-lived tamper check on a review artifact. It
 is not stored or sent off the station.

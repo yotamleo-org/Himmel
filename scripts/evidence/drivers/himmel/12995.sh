@@ -34,7 +34,7 @@ tip=$(git rev-parse HEAD) || setup_error
 base=$(git rev-parse main) || setup_error
 mkdir -p scripts/cr scripts/handover scripts/lib scripts/lint bin .git/cr-pending .git/cr-class-sweeps || setup_error
 for f in cr/clear-review-marker.sh cr/anchor-handoff.sh cr/review-round.sh cr/ledger-append.sh cr/ledger-amend-auth.js \
-    handover/blast-scope.cjs cr/claude-floor.mjs lib/chokepoint-seam-guard.sh lib/shared-branch-lock.sh \
+    handover/blast-scope.cjs handover/claude-floor.mjs lib/chokepoint-seam-guard.sh lib/shared-branch-lock.sh \
     lib/prim.sh lib/review-default-base.sh lib/timeout-bin.sh lib/merge-block-alert.sh lint/check-history-comments.sh \
     lint/ticket-refs.awk lint/ticket-ref-allow.tsv; do
     cp "$tree/scripts/$f" "scripts/$f" || setup_error

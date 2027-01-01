@@ -46,8 +46,8 @@ git merge-base --is-ancestor "$a_base" "$ref" 2>/dev/null ||
 got=$(git -c core.abbrev=10 diff --no-color --no-ext-diff "$a_base...$head" 2>/dev/null | git hash-object --stdin 2>/dev/null)  # swallow-ok: an empty hash fails the comparison below, which refuses
 { [ -n "$got" ] && [ "$got" = "$a_hash" ]; } ||
     why "floor artifact diff hash $a_hash does not match the diff $a_base...${head:0:8} ($got)"
-[ -f "$here/claude-floor.mjs" ] || why "the stamp verifier $here/claude-floor.mjs is missing"
-if ! got=$(node "$here/claude-floor.mjs" verify "$snap" 2>&1); then
+[ -f "$here/../handover/claude-floor.mjs" ] || why "the stamp verifier $here/../handover/claude-floor.mjs is missing"
+if ! got=$(node "$here/../handover/claude-floor.mjs" verify "$snap" 2>&1); then
     why "${got#claude-floor: }"
 fi
 verified_line=$got

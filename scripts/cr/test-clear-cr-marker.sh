@@ -24,7 +24,7 @@ TIMEOUT_BIN_LIB="$SCRIPT_DIR/../lib/timeout-bin.sh"
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
 . "$TIMEOUT_BIN_LIB"
-FLOOR_MJS="$SCRIPT_DIR/claude-floor.mjs"
+FLOOR_MJS="$SCRIPT_DIR/../handover/claude-floor.mjs"
 CODEX_SKILL="$ROOT/.agents/skills/pr-check/SKILL.md"
 # shellcheck source=scripts/lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
@@ -101,7 +101,7 @@ build_repo_template() {
         || { echo "FAIL: cp git-clean.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/floor-provenance.sh" "$REPO_TEMPLATE/scripts/cr/floor-provenance.sh" \
         || { echo "FAIL: cp floor-provenance.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
-    cp "$FLOOR_MJS" "$REPO_TEMPLATE/scripts/cr/claude-floor.mjs" \
+    cp "$FLOOR_MJS" "$REPO_TEMPLATE/scripts/handover/claude-floor.mjs" \
         || { echo "FAIL: cp claude-floor.mjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     mkdir -p "$REPO_TEMPLATE/scripts/lint" \
         || { echo "FAIL: mkdir of template scripts/lint failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
@@ -4938,7 +4938,7 @@ rm -rf "$tmp"
 
 make_repo || exit 1
 st_home() { mkdir -p "$tmp/home/.himmel" && printf '{"station":{"id":"%s"}}\n' "$1" > "$tmp/home/.himmel/config.json"; }
-floor_tool() { (cd "$tmp" && HOME="$tmp/home" CR_FLOOR_KEY_DIR="$tmp/keys-$1" node "$tmp/scripts/cr/claude-floor.mjs" "${@:2}"); }
+floor_tool() { (cd "$tmp" && HOME="$tmp/home" CR_FLOOR_KEY_DIR="$tmp/keys-$1" node "$tmp/scripts/handover/claude-floor.mjs" "${@:2}"); }
 st_home mac-mini; floor_tool mac init-key >/dev/null || fail "torn-import: foreign key"
 st_home overlord; mkdir -p "$tmp/keys-ov/trusted" && cp "$tmp/keys-mac/signing.pub" "$tmp/keys-ov/trusted/mac-mini.pub"
 for _m in codex glm qwen; do

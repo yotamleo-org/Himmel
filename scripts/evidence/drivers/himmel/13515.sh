@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a review bundle from another station leaves that station's author entry out, so after the import the branch is still ready for the review gate here.
 # verify: fix
-# mutate: scripts/cr/claude-floor.mjs::"lineage",
+# mutate: scripts/handover/claude-floor.mjs::"lineage",
 # not-shown: a second physical station, a whole critic round and the review gate itself; the driver asks model-family.cjs, which the gate reads, and the bundle signature is ed25519 (https://www.rfc-editor.org/rfc/rfc8032).
 set -u
 
@@ -15,7 +15,7 @@ trap 'rm -rf "$tmp"' EXIT
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 branch="fix/demo-1-thing"
 head="$(printf 'a%.0s' $(seq 40))"
-floor="$PWD/scripts/cr/claude-floor.mjs"
+floor="$PWD/scripts/handover/claude-floor.mjs"
 ledger="$PWD/scripts/cr/ledger-append.sh"
 family="$PWD/scripts/lib/model-family.cjs"
 policy_dir() { HOME=$1 bash -c ". \"\$0\" && _himmel_policy_dir" "$PWD/scripts/lib/load-dotenv.sh"; }
