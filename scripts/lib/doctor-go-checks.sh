@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # doctor-go-checks.sh — sourced by himmel-doctor.sh: C157, how many checks before a shell command the placed Go program can answer for this checkout.
 
-check_c157_go_answers() {
+go_check_answers() {
     local id=C157-go-answers program="${HOME:-}/.himmel/phase/himmel" list="$REPO_ROOT/scripts/himmel/phase/shell-chain.checks"
     local pin sum sheet check rows blob rel same all=0 good=0 behind=""
     local fix="build it from main and place it in your own terminal (sessions may not): bash scripts/himmel/phase-program.sh on <built-file> <sha256>"

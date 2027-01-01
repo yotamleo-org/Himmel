@@ -17,7 +17,7 @@ emit() { printf '%s %s: %s | %s\n' "$1" "$2" "$3" "${4:-}"; }
 
 want() {
     local label="$1" text="$2" out
-    out="$(check_c157_go_answers)"
+    out="$(go_check_answers)"
     case "$out" in
         "$text"*) printf 'ok   %s\n' "$label" ;;
         *) printf 'FAIL %s: %s\n' "$label" "$out"; failures=$((failures + 1)) ;;

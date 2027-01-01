@@ -49,6 +49,7 @@ check_c144_cgroup_thrash_and_semaphore() { cgroup_check_thrash_and_semaphore; }
 # shellcheck source=lib/doctor-go-checks.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/doctor-go-checks.sh"
+check_c157_go_answers() { go_check_answers; }
 check_c149_history_copy_schedule() { history_check_copy_schedule; }
 check_c156_history_retention() { history_check_retention; }
 # shellcheck source=lib/load-dotenv.sh
