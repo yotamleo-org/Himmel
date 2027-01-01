@@ -48,11 +48,8 @@ has_no_word_the_guard_refuses() {
         *tee* | *dbm* | *bz2* | *eval* | *exec* | *fork* | *gzip* | *lzma* | *mmap* | *vars*) return 1 ;;
     esac
 }
+has_no_word_the_guard_refuses "${TMPDIR:-}" || unset TMPDIR
 SANDBOX_BASE=${TMPDIR:-/tmp}
-while ! has_no_word_the_guard_refuses "$SANDBOX_BASE"; do
-    SANDBOX_BASE=$(dirname "$SANDBOX_BASE")
-    export TMPDIR=$SANDBOX_BASE
-done
 SANDBOX=''
 for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     SANDBOX=$(mktemp -d "$SANDBOX_BASE/block-edit-live-settings.XXXXXX") || {
