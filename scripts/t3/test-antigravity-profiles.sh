@@ -147,6 +147,15 @@ fresh
 expect_ok "2 control: a fetch into an empty cache" bash "$GEN" --apply --profile design
 expect_eq "2 control: and it leaves the pin and no temporary folder" "$(git -C "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" rev-parse HEAD):$(find "$HIMMEL_AGY_SKILL_CACHE" -maxdepth 3 -name '.fetch.*' | wc -l | tr -d ' ')" "$PIN:0"
 
+NO_NODE="$T/no-node-bin"; mkdir -p "$NO_NODE" "$T/found-node"
+ln -s "$(command -v node)" "$T/found-node/node"
+IFS=: read -r -a path_dirs <<< "$PATH"
+for tool in ${path_dirs[@]+"${path_dirs[@]}"}; do ln -s "$tool"/* "$NO_NODE/" 2>/dev/null; done
+rm -f "$NO_NODE/node"
+fresh
+out="$(RESOLVE_NODE_PROBE_DIRS="$T/found-node" PATH="$NO_NODE" bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+expect_eq "2 node away from PATH: a fetch into an empty cache ends well" "$(PATH="$NO_NODE" command -v node):$rc:$(git -C "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" rev-parse HEAD)" ":0:$PIN"
+
 fresh
 out="$(bash "$GEN" --dry-run --profile design 2>&1)"; rc=$?
 expect_eq "4 dry-run exits 0" "$rc" 0

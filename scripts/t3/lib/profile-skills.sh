@@ -265,7 +265,7 @@ fetch_pin() {
         rm -rf "$tmp"
         die 2 "cannot fetch $repo@$commit"
     fi
-    if ! node -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$tmp" "$dir" 2>"$WORK/rename.err"; then
+    if ! sh "$HERE/../lib/run-node.sh" -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$tmp" "$dir" 2>"$WORK/rename.err"; then
         rm -rf "$tmp"
         [ -d "$dir" ] || { cat "$WORK/rename.err" >&2; die 2 "cannot move the fetched checkout into $dir"; }
     fi
