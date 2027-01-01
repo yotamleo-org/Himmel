@@ -3062,7 +3062,7 @@ tee ~/note.md $HOME/other.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee '/scratch/$F' <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee "$HOME/note.md" <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
 tee "$HOME/notes (draft) [1].md" "${HOME}/über_mir.md" <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
-tee "$HOME"/Za_100%.md $HOME/"my note".md <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
+tee "$HOME"/Za_100%.md $HOME/"my note".md $HOME/'my $F *.md' <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
 tee ~/note.md "$PWD/a.md" <<'EOT'\nsee $HOME and $PWD in @P@/.claude/settings.json\nEOT
 cat > "/scratch/my note.md" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 cat "$F" - > /scratch/a.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
@@ -3073,6 +3073,8 @@ rows_both 14320 2 "any other command is judged as a whole and denies" <<'ROWS'
 tee "$F" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee -a /scratch/a.md "$F" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee "$HOME/$F" <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
+tee $HOME/'a('*'b('.md <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
+tee $HOME/$'a' <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
 tee $HOME/a[12].md <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
 tee "$HOME/`cat /scratch/where`" <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
 tee $HOME/{a,b}.md <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
@@ -4119,8 +4121,9 @@ if [ "$HD_ALLOW" = 0 ]; then
         esac
     done
     case "$(msg_of "$PRIMARY" "cat \"\$(printf /scratch/b.md)\" - > /scratch/a.md <<'EOT'"$'\nsee .claude/settings.json\nEOT')" in
-        *"a target is not written"*) assert_rc "14343 a computed input is not called a target" 0 1 ;;
-        *) assert_rc "14343 a computed input is not called a target" 0 0 ;;
+        *"a target is not written"*) assert_rc "14343 a computed input is refused and not called a target" 0 1 ;;
+        *"is not a bare"*"rc=2") assert_rc "14343 a computed input is refused and not called a target" 0 0 ;;
+        *) assert_rc "14343 a computed input is refused and not called a target" 0 1 ;;
     esac
     case "$(msg_of "$PRIMARY" "sh <<'EOT'"$'\nsee .claude/settings.json\nEOT')" in
         *"is not a bare"*"rc=2") assert_rc "14342 another reader of the text keeps its refusal" 0 0 ;;

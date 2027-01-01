@@ -4039,7 +4039,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                         def plain: .opaque == null and (.via | length) == 0 and (.assigns | length) == 0;
                         def written_out: .t == "lit" and (.g | not) and (.v | test("^/+(dev|proc)/") | not);
                         def tee_target: written_out
-                            or (.t == "amb" and (.raw | test("^(~|[$](HOME|PWD|[{](HOME|PWD)…[}])|\"[$](HOME|PWD|[{](HOME|PWD)…[}])(/([^\"$Z-a]|[_Za^]|\\[|\\])*)?\")((/|\"([^\"$Z-a]|[_Za^]|\\[|\\])*\")(([^ -*;<>?Z-a{|}]|[#%_Za])|\"([^\"$Z-a]|[_Za^]|\\[|\\])*\")*)?$")));
+                            or (.t == "amb" and (.raw | test("^(~|[$](HOME|PWD|[{](HOME|PWD)…[}])|\"[$](HOME|PWD|[{](HOME|PWD)…[}])(/([^\"$Z-a]|[_Za^]|\\[|\\])*)?\")((/|\"([^\"$Z-a]|[_Za^]|\\[|\\])*\"|'"'"'[^'"'"']*'"'"')(([^ -*;<>?Z-a{|}]|[#%_Za])|\"([^\"$Z-a]|[_Za^]|\\[|\\])*\"|'"'"'[^'"'"']*'"'"')*)?$")));
                         def gitsub:
                             if .prog == "git" and .argv[0].raw == "git" and all(.argv[]; .t == "lit" and (.g | not))
                             then .argv[1].raw else null end;
