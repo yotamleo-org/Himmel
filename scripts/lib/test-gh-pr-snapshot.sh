@@ -12,6 +12,9 @@ printf '%s\n' "$SHA" > "$HEAD_FILE"
 cat > "$W/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
+case "${HANG_ON:+$*}" in
+    "${HANG_ON:-}"?*) printf '%s\n' "$$" > "$HANG_FILE.new"; mv "$HANG_FILE.new" "$HANG_FILE"; exec sleep 60 ;;
+esac
 case "$*" in
     *'pullRequest(number:$n)'*) cat "$PAGE_FILE" ;;
     'api graphql'*) cat "$REPLY_FILE"; [ -z "${CHANGE_HEAD:-}" ] || printf '%s\n' "$CHANGE_HEAD" > "$HEAD_FILE" ;;
@@ -109,9 +112,25 @@ check 'unreadable head returns no cached data' "$out" ''
 printf '%s\n' "$NEW" > "$HEAD_FILE"
 locks=("$GH_PR_SNAPSHOT_CACHE_DIR"/*.json)
 key=${locks[0]##*/}; key=${key%%-*}
-lock="$GH_PR_SNAPSHOT_CACHE_DIR/$key.lock"
-mkdir "$lock"
-printf '4242\n' > "$lock/pid"
+lock="$GH_PR_SNAPSHOT_CACHE_DIR/$key.flock"
+# shellcheck source=scripts/lib/flock.sh
+# shellcheck disable=SC1091
+. "$HERE/flock.sh"
+take() {
+    rm -f "$W/held"
+    (
+        exec 9>>"$lock"
+        himmel_flock 9 || exit 1
+        : > "$lock"
+        [ -z "$1" ] || printf '%s\n' "$1" > "$lock"
+        : > "$W/held"
+        exec sleep "$2"
+    ) &
+    taker=$!
+    until [ -e "$W/held" ] || ! kill -0 "$taker" 2>/dev/null; do sleep .05; done
+}
+drop() { kill "$taker" 2>/dev/null; wait "$taker" 2>/dev/null; }
+take 4242 60
 : > "$GH_LOG"
 t0=$SECONDS
 rc=0; out=$(GH_PR_SNAPSHOT_LOCK_WAIT=2 run 77 2> "$W/err") || rc=$?
@@ -122,15 +141,13 @@ check 'contention returns no data' "$out" ''
 check 'contention does not bypass lock to fetch' "$(grep -c '^api graphql' "$GH_LOG" 2>/dev/null || true)" 0
 check 'contention stderr names the holder pid' "$(grep -c 'still held by pid 4242' "$W/err")" 1
 check "contention waits the bound (2 to 4 s, took $elapsed)" "$in_range" yes
-check 'contention leaves the holder pid file intact' "$(cat "$lock/pid" 2>/dev/null)" 4242
-rm -f "$lock/pid"; rmdir "$lock"
+check 'contention leaves the number of the holder intact' "$(cat "$lock" 2>/dev/null)" 4242
+drop
 freed_run() {
     fixture "$NEW"; : > "$GH_LOG"
-    mkdir "$lock"; printf '4242\n' > "$lock/pid"
-    ( sleep 1; rm -f "$lock/pid"; rmdir "$lock" ) &
-    remover=$!
+    take 4242 1
     rc=0; out=$(GH_PR_SNAPSHOT_LOCK_WAIT="$1" bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77) || rc=$?
-    wait "$remover"
+    wait "$taker"
 }
 freed_run 09
 check 'wait 09: lock freed during the wait succeeds' "$rc" 0
@@ -141,20 +158,33 @@ check 'wait abc: read as the default, so the freed lock is taken' "$rc" 0
 freed_run 9223372036854775808
 check 'wait 4+ digits: read as the default, so the freed lock is taken' "$rc" 0
 fixture "$NEW"; : > "$GH_LOG"
-mkdir "$lock"; printf '4242\n' > "$lock/pid"
+take 4242 60
 t0=$SECONDS
 rc=0; out=$(GH_PR_SNAPSHOT_LOCK_WAIT=0 bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77 2> "$W/err") || rc=$?
 elapsed=$((SECONDS - t0))
 check 'wait 0: try once fails closed' "$rc" 1
 check "wait 0: no wait (took $elapsed s)" "$([ "$elapsed" -le 1 ] && echo yes || echo no)" yes
-check 'wait 0: holder pid file intact' "$(cat "$lock/pid" 2>/dev/null)" 4242
-rm -f "$lock/pid"; rmdir "$lock"
-mkdir "$lock"
+check 'wait 0: the number of the holder is intact' "$(cat "$lock" 2>/dev/null)" 4242
+drop
+take '' 60
 rc=0; out=$(GH_PR_SNAPSHOT_LOCK_WAIT=0 bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77 2> "$W/err") || rc=$?
-check 'no pid file: fails closed' "$rc" 1
-check 'no pid file: stderr says pid ?' "$(grep -c 'still held by pid ?' "$W/err")" 1
-check 'no pid file: no shell redirect error leaks' "$(grep -c 'No such file' "$W/err")" 0
-rmdir "$lock"
+check 'no number yet: fails closed' "$rc" 1
+check 'no number yet: stderr says pid ?' "$(grep -c 'still held by pid ?' "$W/err")" 1
+check 'no number yet: no shell redirect error leaks' "$(grep -c 'No such file' "$W/err")" 0
+drop
+for call in 'api repos/' 'api graphql'; do
+    : > "$GH_LOG"; rm -f "$W/hang"
+    HANG_ON="$call" HANG_FILE="$W/hang" bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77 > /dev/null 2>&1 &
+    killed=$!
+    for (( i=0; i<200; i++ )); do [ ! -e "$W/hang" ] || break; sleep .05; done
+    check "killed run ($call): it was stopped while it held the lock" "$([ -s "$W/hang" ] && echo yes)" yes
+    kill -KILL "$killed"; wait "$killed" 2>/dev/null
+    rc=0; out=$(GH_PR_SNAPSHOT_LOCK_WAIT=2 bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77 2> "$W/err") || rc=$?
+    check "killed run ($call): its gh still runs" "$(kill -0 "$(cat "$W/hang")" 2>/dev/null && echo yes)" yes
+    check "killed run ($call): the next one gets the lock ($(cat "$W/err"))" "$rc" 0
+    check "killed run ($call): the next one returns the snapshot" "$(printf '%s' "$out" | jq -r '.[0].number' 2>/dev/null)" 77
+    kill "$(cat "$W/hang")" 2>/dev/null
+done
 for f in "$GH_PR_SNAPSHOT_CACHE_DIR"/*.json; do
     jq '.repository = "github.com/foreign/repo"' "$f" > "$W/foreign"
     mv "$W/foreign" "$f"

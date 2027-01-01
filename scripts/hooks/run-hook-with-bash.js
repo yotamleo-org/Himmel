@@ -401,6 +401,40 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   READINESS_GUARD,
 ]);
 
+const REMOVED_CHECKS = new Set([
+  'block-leg-askuserquestion.sh',
+  'bus-deliver-hook.sh',
+  'bus-deliver-sessionstart.sh',
+  'claudex-inbox-hook.sh',
+  'claudex-inbox-sessionstart.sh',
+  'console-compact-reinject.sh',
+  'console-precompact-snapshot.sh',
+  'guard-leg-context-handoff.sh',
+  'guard-leg-wakeup.sh',
+  'guard-memory-capture.sh',
+  'memory-bash-line-check.sh',
+  'memory-index-state-notice.sh',
+  'speak-reply.sh',
+  'stop-console-idle-guard.sh',
+]);
+
+function removedCheck(script) {
+  if (!REMOVED_CHECKS.has(path.basename(script)) || path.basename(path.dirname(script)) !== 'hooks') return false;
+  try {
+    fs.statSync(script);
+    return false;
+  } catch (error) {
+    return error.code === 'ENOENT';
+  }
+}
+
+function onlyRemovedChecks() {
+  const input = readAllStdin();
+  const hookInput = parseJsonObject(input);
+  const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
+  return translatedInput(input, sessionId, undefined, undefined, hookInput).refuse ? 2 : 0;
+}
+
 function envMs(name, fallback) {
   const raw = Number(process.env[name]);
   return Number.isFinite(raw) && raw > 0 ? raw : fallback;
@@ -452,57 +486,12 @@ function entrySafetyMarginMs() {
   return envMs('RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS', DEFAULT_ENTRY_SAFETY_MARGIN_MS);
 }
 
-const SLOW_PACE_MS = 500;
-const SLOW_LOAD_RATIO = 2.0;
-const SLOW_HOST_STRETCH = 4;
-
-function envRatio(name, fallback) {
-  const text = process.env[name];
-  if (typeof text !== 'string' || text.trim() === '') return fallback;
-  const raw = Number(text);
-  return Number.isFinite(raw) && raw >= 0 ? raw : fallback;
-}
-
-function slowPaceMs() {
-  return envMs('RUN_HOOK_CHAIN_SLOW_PACE_MS', SLOW_PACE_MS);
-}
-
-function slowLoadRatio() {
-  return envRatio('RUN_HOOK_CHAIN_SLOW_LOAD_RATIO', SLOW_LOAD_RATIO);
-}
+const DECLARED_STRETCH = 4;
 
 function declaredMarginMs(declaredS) {
   const pinned = Number(process.env.RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS);
   if (Number.isFinite(pinned) && pinned > 0) return pinned;
   return Math.max(DEFAULT_ENTRY_SAFETY_MARGIN_MS, Math.ceil((declaredS * 1000) / 12));
-}
-
-function readLoadRatio(osApi = os) {
-  try {
-    const load = osApi.loadavg()[0];
-    if (typeof load !== 'number' || !Number.isFinite(load)) return null;
-    let cpus = 1;
-    if (typeof osApi.availableParallelism === 'function') cpus = osApi.availableParallelism();
-    else if (typeof osApi.cpus === 'function') cpus = osApi.cpus().length;
-    return load / (cpus >= 1 ? cpus : 1);
-  } catch (_e) {
-    return null;
-  }
-}
-
-function hostSlow(ctx, st) {
-  try {
-    const samples = st.paceSamples;
-    if (samples.length >= 2) {
-      const sorted = [...samples].sort((a, b) => a - b);
-      st.pace = sorted[Math.floor((sorted.length - 1) / 2)];
-      return st.pace >= slowPaceMs();
-    }
-    st.pace = null;
-    return typeof ctx.loadRatio === 'number' && ctx.loadRatio >= slowLoadRatio();
-  } catch (_e) {
-    return false;
-  }
 }
 
 function chainLogDir() {
@@ -692,9 +681,6 @@ function logChainRun(ctx, st, code) {
       elapsed: Date.now() - ctx.startedAt,
       host: {
         declaredS: ctx.declaredS,
-        loadRatio: typeof ctx.loadRatio === 'number' ? Math.round(ctx.loadRatio * 100) / 100 : null,
-        pace: st.pace,
-        stretched: st.stretched,
         preClockMs: ctx.preClockMs,
       },
       fast: ctx.fast,
@@ -1002,29 +988,18 @@ function gateMemberIntegrity(member, ctx, st) {
   return undefined;
 }
 
-function memberTimeBounds(mustRun, input, ctx, st) {
+function memberTimeBounds(mustRun, input, ctx) {
   const memberWindow = memberTimeoutMs(Buffer.byteLength(input));
   const budgetBound = Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberWindow, ctx.chainDeadline - Date.now()));
   const sharedBound = Math.max(1, Math.min(budgetBound, ctx.entryDeadline - Date.now()));
   const starved = mustRun && sharedBound < memberWindow;
   const mustRunWindow = Math.min(Math.max(memberWindow, MIN_MEMBER_TIMEOUT_MS), ctx.entryDeadline - Date.now());
-  if (mustRun && ctx.declaredS !== null && hostSlow(ctx, st)) {
-    const now = Date.now();
+  if (mustRun && ctx.declaredS !== null) {
     const floored = Math.max(memberWindow, MIN_MEMBER_TIMEOUT_MS);
     ctx.entryDeadline = ctx.declaredDeadline;
-    st.stretched += 1;
-    return {
-      bound: Math.min(floored * SLOW_HOST_STRETCH, ctx.declaredDeadline - now),
-      starved,
-      stretched: true,
-      baseBudget: Math.min(floored, ctx.fastDeadline - now),
-    };
+    return { bound: Math.min(floored * DECLARED_STRETCH, ctx.declaredDeadline - Date.now()), starved };
   }
-  return { bound: mustRun ? mustRunWindow : sharedBound, starved, stretched: false };
-}
-
-function windowFields(win) {
-  return { budget: win.bound, ...(win.stretched ? { stretched: true, baseBudget: win.baseBudget } : {}) };
+  return { bound: mustRun ? mustRunWindow : sharedBound, starved };
 }
 
 function denyIfEntryExhausted(basename, bound, ctx, st, fields) {
@@ -1194,9 +1169,8 @@ function runChainMember(member, ctx, st) {
     return skipped ? undefined : gated;
   }
   const mustRun = MUST_RUN_CHAIN_MEMBERS.has(basename);
-  const win = memberTimeBounds(mustRun, ctx.input, ctx, st);
-  const { bound, starved } = win;
-  const fields = mustRun ? windowFields(win) : {};
+  const { bound, starved } = memberTimeBounds(mustRun, ctx.input, ctx);
+  const fields = mustRun ? { budget: bound } : {};
   if (mustRun && bound < MIN_MEMBER_TIMEOUT_MS) return denyIfEntryExhausted(basename, bound, ctx, st, fields);
   const memberStart = Date.now();
   const result = spawnMember(ctx.bash, member, ctx.input, bound, ctx.childEnv);
@@ -1225,7 +1199,6 @@ function runChainMember(member, ctx, st) {
     return handled === NEXT_MEMBER ? undefined : handled;
   }
   st.memberTimings.push({ basename, elapsedMs: elapsed, startedAt: memberStart });
-  st.paceSamples.push(elapsed);
   st.runs.push(run);
   if (mustRun) {
     const crashed = denyCrashedMustRun(result, basename, stderr);
@@ -1547,10 +1520,8 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
     invocation: newInvocationId(),
     chainDeadline: chainStartedAt + chainBudgetMs(),
     entryDeadline: declared ? Math.min(fastDeadline, declaredDeadline) : fastDeadline,
-    fastDeadline,
     declaredS: entryTimeoutS,
     declaredDeadline,
-    loadRatio: declared ? readLoadRatio() : null,
     preClockMs: Math.max(0, Math.round(chainStartedAt - performance.timeOrigin)),
   };
   const st = {
@@ -1559,9 +1530,6 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
     held: [],
     carriedStatus: 0,
     memberTimings: [],
-    paceSamples: [],
-    pace: null,
-    stretched: 0,
     runs: [],
     occurrences: new Map(),
     occurrence: 0,
@@ -2025,7 +1993,13 @@ function main() {
     return;
   }
   if (chain) {
-    process.exitCode = verdict(runChain(hookArgs, lifecycle, entryTimeoutS));
+    const members = hookArgs.filter((member) => !removedCheck(member));
+    process.exitCode = verdict(members.length ? runChain(members, lifecycle, entryTimeoutS) : onlyRemovedChecks());
+    return;
+  }
+
+  if (removedCheck(hookArgs[0])) {
+    process.exitCode = verdict(onlyRemovedChecks());
     return;
   }
 
@@ -2146,13 +2120,12 @@ function main() {
 module.exports = {
   DEFAULT_CHAIN_BUDGET_MS,
   DEFAULT_ENTRY_TIMEOUT_MS,
-  readLoadRatio,
-  hostSlow,
   DEFAULT_LONE_GUARD_TIMEOUT_MS,
   loneGuardTimeoutMs,
   LONE_KEPT_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  REMOVED_CHECKS,
   parseHookArgs,
   claudeLane,
   memberTimeoutMs,

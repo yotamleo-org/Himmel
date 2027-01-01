@@ -1637,13 +1637,13 @@ ln -sf "$(command -v node)" "$NOFL/node"
 NOFLPATH="$tmp/bin:$tmp/ready-bin:$NOFL"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/decoy"; chmod +x "$tmp/decoy"
 check    "no flock backend: setup hides flock and perl" "$(PATH="$NOFLPATH"; type -P flock perl)" "" # prim-ok: asserts the backends are hidden, takes no lock
-NOLOCK="ESCALATE auto-go 9 cannot take exact-head GO lock"
+NOREAD="ESCALATE auto-go 3 ready-go.sh exit 4: READY-GO: not evaluated"
 cp "$tmp/decoy" "$NOFL/himmel_flock"
 gofresh; PATH="$NOFLPATH" run --dry-run 77 "$SHA"
-check    "no flock backend, dry run: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
+contains "no flock backend, dry run: the facts are not read, no GO" "$OUT" "$NOREAD"
 gofresh; PATH="$NOFLPATH" run 77 "$SHA"
-esc      "no flock backend, decoy himmel_flock on PATH" 9
-contains "no flock backend, decoy himmel_flock on PATH: the lock refusal" "$OUT" "$NOLOCK"
+esc      "no flock backend, decoy himmel_flock on PATH" 3
+contains "no flock backend, decoy himmel_flock on PATH: the refusal" "$OUT" "$NOREAD"
 rm -f "$NOFL/himmel_flock"
 gofresh
 fi
@@ -1651,8 +1651,8 @@ fi
 himmel_flock() { return 0; }; export -f himmel_flock
 if _part d; then
 PATH="$NOFLPATH" run 77 "$SHA"; unset -f himmel_flock
-esc      "no flock backend, inherited himmel_flock function" 9
-contains "no flock backend, inherited himmel_flock function: the lock refusal" "$OUT" "$NOLOCK"
+esc      "no flock backend, inherited himmel_flock function" 3
+contains "no flock backend, inherited himmel_flock function: the refusal" "$OUT" "$NOREAD"
 fi
 
 if [ "$fails" -eq 0 ]; then echo "test-auto-go.sh: all rows passed"; exit 0; fi

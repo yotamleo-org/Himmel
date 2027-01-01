@@ -81,6 +81,9 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if libs.switchWords == nil || libs.switchRepos == nil {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
+	if tool == "Bash" && strings.Contains(payload, `"cwd"`) && buildFolders(cmd) {
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
 	wrapped := strings.Contains(cmd, "rtk")
 	if !wrapped {
 		d = inspect(input, libs, loc, tool, cmd, unwrap.SettingsFrom(input.Env), &wrapped)
