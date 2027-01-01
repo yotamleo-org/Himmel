@@ -99,6 +99,8 @@ check_pins() {
   [ "${#scripts[@]}" -gt 0 ] || return 0
   out="$(node "$proj/.codex/verify-hooks.js" "${scripts[@]}" 2>&1 <<< "$input")"
   rc=$?
+  pin_rc=$rc
+  pin_checked=("${scripts[@]}")
   scripts=()
   while IFS= read -r line; do
     case "$line" in
@@ -192,7 +194,7 @@ log_run() {
         invocation: $inv,
         exit: $code,
         elapsed: ($end - $start),
-        host: {declaredS: null, loadRatio: null, pace: null, stretched: false, preClockMs: null},
+        host: {declaredS: null, preClockMs: null},
         members: ([$members | split("\n")[] | select(length > 0) | split("\t")]
           | reduce .[] as $m ({n: {}, out: []};
               ((.n[$m[0]] // 0) + 1) as $occ
@@ -213,6 +215,20 @@ log_run() {
 run_log() {
   [ -n "$run_start_ms" ] || return 0
   log_run "$1" >/dev/null 2>&1 || :
+}
+
+log_pin_refusal() {
+  local vouched
+  vouched="$nl$(printf '%s\n' ${scripts[@]+"${scripts[@]}"})$nl"
+  run_members=""
+  start_log
+  member_outcome=deny
+  member_reason=INTEGRITY
+  [ "$pin_rc" = 2 ] || { member_outcome=error; member_reason="EXIT=$pin_rc"; }
+  for script in "${pin_checked[@]}"; do
+    case "$vouched" in *"$nl$script$nl"*) ;; *) log_member ;; esac
+  done
+  run_log 2
 }
 
 name="${1:-}"
@@ -251,7 +267,9 @@ if [ "$ev" = SessionStart ] && [ "${scripts[0]:+${scripts[0]##*/}}" = record-hoo
 fi
 if [ -n "$pin_refusal" ]; then
   case "$ev" in
-    PreToolUse|PermissionRequest) emit_deny "$pin_refusal" "$ev" ;;
+    PreToolUse|PermissionRequest)
+      log_pin_refusal
+      emit_deny "$pin_refusal" "$ev" ;;
     SessionStart|UserPromptSubmit|Stop|SessionEnd) printf '%s\n' "$pin_refusal" >&2 ;;
     *) emit_context "$pin_refusal" "$ev" ;;
   esac

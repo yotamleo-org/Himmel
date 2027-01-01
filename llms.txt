@@ -43,7 +43,7 @@ Graph-extraction data egress is fenced by `scripts/guardrails/egress-matrix.json
 - [README.md](README.md) — human overview; the published [docs site](https://yotamleo-org.github.io/Himmel/) and [adoption trail](https://yotamleo-org.github.io/Himmel/adoption-trail.html) are its front door. <!-- env-literal-ok: published docs site -->
 - [glossary](docs/glossary.md) · [stuck playbook](marketplace/plugins/himmel-ops/skills/stuck-playbook/SKILL.md) · [contributing](docs/contributing.md).
 - [docs/why-himmel.md](docs/why-himmel.md) — the five failure modes the harness exists for.
-- [docs/getting-started.md](docs/getting-started.md) — install to first PR-gated loop, ten steps.
+- [docs/getting-started.md](docs/getting-started.md) — first steps: install to first reviewed change.
 - [docs/daily-loop.md](docs/daily-loop.md) — one full loop, worktree to handover, each gate explained where it fires.
 - [docs/architecture.md](docs/architecture.md) · [docs/system-design.md](docs/system-design.md) — the diagrams and the design narrative.
 - [docs/handover/afk-mode.md](docs/handover/afk-mode.md) — unattended end-to-end execution of a scoped ticket.

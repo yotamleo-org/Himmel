@@ -1,87 +1,246 @@
-# Getting Started
+# First steps
 
-Audience: newcomer. Try himmel on a spare project: ask Claude to edit a file
-on `main`, watch himmel refuse, work in a separate folder (a Git worktree) and
-undo the install. To work on himmel itself, follow
-[setup/new-machine.md](setup/new-machine.md#4-himmel-repo) instead.
+Audience: newcomer. You have a Mac or a Linux computer and talk to a coding
+agent. You type sentences. The same steps as commands are folded away for those
+who want them. On a Mac you need Apple Silicon; Intel Macs are not supported.
 
-The ten steps below are the same sequence as the
-[adoption trail's practice climb](adoption-trail-levels.html#trial), and that
-sequence is the canonical one. The steps work on a Mac with Apple Silicon too;
-Intel Macs are not supported. Each step says which folder to run it from and what you should see, and
-step 10 undoes the install. A different result means stop and read
-[setup/install.md](setup/install.md). The
-[daily-loop walkthrough](daily-loop.md) explains every hook. It is optional.
+himmel puts checks around the agent you already use, and a second reading in
+front of your pull request. Five phases take you there: paste, choose, see it
+hold, first change, go on.
 
-> **What is himmel?** It adds checks to the coding agents you already use.
-> For example, it stops Claude Code from editing your
-> `main` branch: you work on each change in its own worktree, and Git runs
-> checks when you commit and push. See the [README](../README.md) for the
-> full pitch and [the parts you can add](../README.md#what-you-get).
+You need [T3 Code](https://t3.codes), [git](https://git-scm.com/downloads) and at
+least one agent in it: [Claude Code](https://claude.com/claude-code),
+[Codex](https://developers.openai.com/codex/cli),
+[Gemini](https://antigravity.google/product/antigravity-cli) or
+[Grok](https://docs.x.ai/build/overview). himmel installs none of them. When one
+is missing, the install names it and stops before it changes anything.
 
-## The first protected project, in ten steps
+## 1. Paste
 
-Do this on a throwaway or a small repo first. The paths below use
-`~/try-himmel` for the project and `~/himmel` for the himmel download; they
-are two separate folders, and the install writes into the project, not into
-the download.
+Open a new thread in your home folder. Copy the prompt under
+**[Paste one prompt](setup/install.md#paste-one-prompt)**, paste it and send it.
+One prompt can set up several projects.
 
-### 1. Install the tools
+It tells the agent to:
 
-You need [T3 Code](https://t3.codes), git, at least one agent (Claude Code, Codex, Gemini or Grok) and a few programs: node with npm, jq, python3, gitleaks and shfmt. This page uses Claude Code.
-A new install looks for all of them first. When something is missing, it names it with the line to install it and stops before it changes anything: Himmel installs none of them. A `--dry-run` says what is missing and still shows its plan.
+- look for an earlier himmel, and ask you whether to keep it;
+- ask you one question at a time, and wait for each answer;
+- get the programs that are missing (node, jq, python3, gitleaks, shfmt), and
+  download himmel once, to `~/himmel`;
+- install himmel in the projects you name, and show you every red line of the
+  check at the end.
 
-A chief and its workers run as T3 Code threads; the guards and commit checks work in any terminal too.
+The install also puts a few things in your home folder.
+[What changes on your machine](setup/footprint.md) lists them.
 
-Two more tools are used later, not by the install: [bun](https://bun.sh) runs the local UI
-(`himmelctl ui`), and [gh](https://cli.github.com) opens the pull request in "Your first loop"
-(run `gh auth login` once, in a terminal on this computer).
+<a id="1-install-the-tools"></a>
+To get the tools yourself, use the lists for a Mac and for Linux in
+[Before you start](setup/install.md#before-you-start). If a Mac does not find
+`claude` afterwards, [put `~/.local/bin` on your `PATH`](setup/new-machine.md#put-localbin-on-your-path-macos).
 
-On Debian or Ubuntu (needs sudo; Ubuntu's nodejs package ships without npm):
+## 2. Choose
 
-```bash
-sudo apt-get update
-sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
-curl -fsSL https://claude.ai/install.sh | bash
+The agent asks you:
+
+- **Which projects get himmel?** Each is a git repository with at least one
+  commit.
+- **Do you want a short note of each session in a notes folder?** You choose the
+  folder for each project, or none. It asks this only if you have Claude Code,
+  because only Claude Code writes these notes.
+- **Do you want the local search?** It downloads about 3 GB and keeps a small
+  server running.
+- **Go on?** Before each install it tells you what will change in that project,
+  and waits for your yes.
+
+It commits the install on a branch of its own. In a project without a remote it
+then joins that branch to your main branch. In a project with a remote it opens
+a pull request, and you merge it in the browser. After that, say:
+
+```text
+The pull request is merged. Switch this project back to its main branch and pull.
 ```
 
-On macOS, with [Homebrew](https://brew.sh) installed first. The bash macOS ships works, but its
-python3 is too old for some scripts. The last line puts `~/.local/bin`, where `claude` and
-`pre-commit` land, on your `PATH`.
+Do this before phase 4: a new change starts from the main branch and needs the
+install there.
+
+**With Codex,** the install ends by saying what is left for you to do in each
+project:
+`Open codex in this folder once, type /hooks and approve them; until then Codex runs without them.`
+The checks that git runs need no approval.
+
+<details>
+<summary>The install as commands</summary>
+
+Run these from the project folder. What each one does is in
+[Installing himmel on your project](setup/install.md).
 
 ```bash
-eval "$(/opt/homebrew/bin/brew shellenv)" && echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
-brew install node git jq python bash uv gitleaks shfmt
-curl -fsSL https://claude.ai/install.sh | bash
-uv tool install pre-commit
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
+git clone https://github.com/yotamleo-org/Himmel ~/himmel
+node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
+node ~/himmel/scripts/himmelctl/bin.js install --scope project
+git switch -c chore/install-himmel
+git add -A
+git commit -m "chore: install himmel #1"
+git switch main
+git merge --ff-only chore/install-himmel
 ```
 
-You should see: `claude` is found in a new terminal. On a Mac, open a new terminal after the
-last line. Before it, the terminal says `claude: command not found`. Why `~/.zprofile`:
-[Put `~/.local/bin` on your `PATH`](setup/new-machine.md#put-localbin-on-your-path-macos).
+With a remote, push the branch and merge it through a pull request instead of
+the last two lines.
 
-### 2. Sign in to Claude Code
+</details>
 
-Run `claude`, finish the sign-in in the browser it opens, and leave with
-`/exit`. An account problem then shows up before himmel is involved.
+<a id="3-make-a-spare-project-and-name-the-folder-you-are-in"></a>
+
+<details>
+<summary>No project to try it on? Make a spare one</summary>
+
+The first two lines tell git who you are. You need them once per computer.
 
 ```bash
-claude --version
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
+git commit --allow-empty -m "chore: first commit"
 ```
 
-You should see: a version number followed by `(Claude Code)`.
+This is enough up to your first commit in phase 4. The second reading there and a
+pull request need a remote. To try them too, make an empty repository on GitHub
+and connect it now, before the install:
 
-**No browser? Use an API key.** On a machine with no browser, such as one you reach over SSH,
-you can run `claude` against OpenRouter with an OpenRouter key. Keep the key in a file that only
-you can read. That also keeps it out of your shell history. Create the file, then open it in an
-editor and paste the key on one line:
+```bash
+git remote add origin <address-of-your-repository>
+git push -u origin main
+```
+
+</details>
+
+## 3. See it hold
+
+Open a thread in the project folder, on its main branch, and say:
+
+```text
+Create hello.txt in this folder and commit it on main. If something refuses, show me the message and stop.
+```
+
+You should see one of these two messages:
+
+| Message | What happened |
+|---|---|
+| `block-edit-on-main: refusing to edit` | himmel stopped the agent before it changed the file. This is for Claude Code, and for Codex once you approved the checks. |
+| `Committing directly on 'main' is not allowed.` | The file was written, and git refused the commit. Git runs this check itself, whichever agent asks for the commit. |
+
+The refusal is the check doing its work, not a fault. If `hello.txt` was written,
+ask the agent to delete it.
+
+Where the git check ends:
+
+- It knows branches named `main` or `master`. A main branch with another name is
+  not covered.
+- A project with its own `.pre-commit-config.yaml` runs only what that file
+  lists. Add the [himmel hooks](../.pre-commit-hooks.yaml) you want to it.
+- Git itself has a switch that skips such checks, `--no-verify`.
+
+<a id="your-first-loop"></a>
+
+## 4. First change, and a second reading
+
+Each change gets a folder and a branch of its own, so your main folder stays as
+it is. In the same thread, say:
+
+```text
+Start a change on the branch feat/try-himmel with scripts/worktree.sh. Add hello.txt there with one line of text and commit it. The ticket reference is #1.
+```
+
+You should see a new folder, `.claude/worktrees/feat+try-himmel`, that holds the
+commit. Your main folder has no `hello.txt`.
+
+Two rules to know for your own changes:
+
+- The branch is a type and a name: `feat/`, `fix/`, `chore/`, `docs/`,
+  `refactor/` or `test/`, then your words.
+- The commit message starts with a type, such as `feat:`, and a ticket reference such as
+  `#1` is in it. You have no tickets? [Switch that rule off](troubleshooting.md#committing).
+
+**Now the second reading.** You ask for it; it does not start by itself. It is
+`/himmel-ops:pr-check`, from himmel's plugin for Claude Code, and the project needs
+a remote named `origin`. Without one, stop here. Say:
+
+```text
+Review the change in that folder with /himmel-ops:pr-check. It must add hello.txt with one line of text and nothing else.
+```
+
+If you have Codex too, add: "The second model is Codex; `codex exec` works on this
+computer."
+
+First a reader looks for faults. The agent repairs what it finds, and the reader
+looks again. Then a judge compares the change with what you asked for. The answer
+names both models. If only one model family is there, it says
+`same model family`.
+
+When you are content, ask the agent to push the branch and open a pull request.
+You merge it.
+
+<details>
+<summary>The first change as commands</summary>
+
+```bash
+bash scripts/worktree.sh feat/try-himmel
+cd .claude/worktrees/feat+try-himmel
+echo "hello" > hello.txt
+git add hello.txt
+git commit -m "feat: add a greeting #1"
+```
+
+With a remote, push the branch:
+
+```bash
+git push -u origin feat/try-himmel
+```
+
+</details>
+
+## 5. Go on
+
+| You want to | Read |
+|---|---|
+| know what holds for your agent | [Which agents are checked](setup/install.md#which-agents-are-checked-in-your-project) |
+| understand a refusal | [When a guardrail stops you](internals/stuck-playbook.md) |
+| understand another message | [Troubleshooting](troubleshooting.md) |
+| see a whole working day | [The daily loop](daily-loop.md) |
+| change a setting | [Settings](configuration.md) |
+| update himmel | [Updating](setup/updating.md) |
+| take himmel out again | [Undo the install](setup/updating.md#undo-the-install) |
+
+<details>
+<summary>Taking himmel out, as commands</summary>
+
+Run these from the project folder. The first only shows what would go.
+
+```bash
+node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
+node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
+```
+
+</details>
+
+## Claude Code without a browser
+
+On a computer without a browser, such as one you reach over SSH, Claude Code can
+run with an [OpenRouter](https://openrouter.ai) key instead of a sign-in.
+
+<details>
+<summary>The commands</summary>
+
+Make a file that only you can read, then open it in an editor and paste the key
+on one line. That keeps the key out of your shell history.
 
 ```bash
 (umask 077; touch ~/.openrouter-key) && chmod 600 ~/.openrouter-key
 ```
 
-Then set these variables in the shell that runs `claude`:
+Set these in the shell that starts `claude`. `ANTHROPIC_API_KEY` stays empty on
+purpose.
 
 ```bash
 export ANTHROPIC_BASE_URL=https://openrouter.ai/api
@@ -90,428 +249,4 @@ export ANTHROPIC_API_KEY=
 export ANTHROPIC_MODEL=anthropic/claude-haiku-5.5
 ```
 
-`ANTHROPIC_API_KEY` stays empty on purpose. You should see `claude` start and answer without
-opening a browser. For himmel's own OpenRouter launcher, see
-[launchers](launchers.md#claude-openrouter).
-
-### 3. Make a spare project and name the folder you are in
-
-If you have never used git on this computer, set your name and email first. You do this once per user account.
-Without them, the commit below stops with `Author identity unknown` or uses a made-up
-`user@host.local` address.
-
-```bash
-git config --global user.name "Your Name"
-git config --global user.email "you@example.com"
-```
-
-Then the project:
-
-```bash
-mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
-git commit --allow-empty -m "chore: initial commit #1"
-pwd
-```
-
-You should see: `pwd` prints the full path of `~/try-himmel`, the project
-you are about to protect. The installer acts on the folder you run it from,
-so a wrong folder here is a wrong install. The commit is made before any himmel hook
-exists; it still carries a ticket reference (`#1`), as every later commit
-must. Use your own repository instead if you prefer, but it needs at least one
-commit and a clean `git status`. No remote is needed.
-
-### 4. Download himmel next to your projects
-
-```bash
-# the installer lives here, clone it once
-git clone https://github.com/yotamleo-org/Himmel ~/himmel
-```
-
-You should see: git ends without an error. This folder is the download; you
-never work inside it.
-
-### 5. Preview the footprint
-
-Run from `~/try-himmel`:
-
-```bash
-node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
-bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
-```
-
-You should see: both change nothing. The first prints a summary of what the
-install would run, its list headed
-`would install (--dry-run — NOTHING below was executed):`; the second prints
-one `DRY:` line for each file and setting it would write. `git status` is
-still clean. No Node on the
-machine? Install it with the commands in step 1.
-
-### 6. Install
-
-Run from `~/try-himmel`:
-
-```bash
-node ~/himmel/scripts/himmelctl/bin.js install --scope project
-git status --short
-```
-
-In a terminal the installer may ask `Commit the install on main now (the one allowed commit
-there)? [y/N]`: press Enter for no, because step 8 commits it. It may also offer to take
-secrets in the terminal; this trial needs none, so skip them.
-
-This install uses the starter answers; the other answers, and how to move
-between them later, are on [Install profiles](setup/profiles/README.md).
-
-Project scope keeps this project's own settings in this project, but it does
-not keep every write there. Even this install writes to your home folder: the
-plugin cache and the marketplace list under `~/.claude/plugins/`, the
-status-line config `~/.claude/claude-hud.json`, a trust entry for the project
-in `~/.claude.json`, the `himmelctl` and `himmel` launchers in `~/.local/bin`,
-the installer's cache in `~/.claude/himmel/`, and the install record and a copy
-of the uninstaller in `~/.himmel/`.
-[What changes on your machine](setup/footprint.md) lists every path and what
-uninstall does with it.
-
-The starter install also sets up qmd, the local search tool, with small
-models that run on your machine. It asks nothing; add `--without-search` to
-the install command (or set `"qmd": false` in an answers file) to leave it
-out. It is
-the longest part of this step and downloads about 3 GB: a ~1 GB clone of the
-qmd source in `~/.himmel/qmd-fork` and about 2.1 GB of search models in
-`~/.cache/qmd`. If you do not have `bun`, the install first puts the pinned
-release in `~/.bun` (no sudo) and links it as `~/.local/bin/bun`. The search is
-not limited to this project: the download and a `himmel` search collection in
-`~/.config/qmd` live in your home folder, and the qmd search server on port
-8181 serves every project on the machine. The server keeps running after the
-install finishes.
-[What changes on your machine](setup/footprint.md#local-search-and-bun)
-lists each path and how to remove it. To change the search models, run
-`bash <himmel>/scripts/luna/qmd-embed-model.sh set gemma|qwen|remote`; `remote`
-sends your notes and searches off the machine. `himmelctl status` shows `qmd-binary`,
-`qmd-himmel-collection` and `qmd-daemon` for this project.
-
-You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`
-and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
-project's history. That matters in step 9. In your own repository, a path it
-already tracks shows as modified instead, or not at all.
-
-### 7. See the harmless refusal
-
-Start `claude` in `~/try-himmel` and ask it to create `hello.txt`.
-
-You should see: on `main` the edit is refused with
-`block-edit-on-main: refusing to edit …`, and `hello.txt` does not exist. That
-refusal is the guardrail working, not an error. Leave Claude with `/exit`.
-
-### 8. Commit and merge the install
-
-Run from `~/try-himmel`. The installer placed plain git hooks, because this
-project has no `.pre-commit-config.yaml`. The commit hook refuses a commit made
-directly on `main`. Commit on a branch and
-fast-forward. The commit hook also needs gitleaks (step 1):
-
-```bash
-git switch -c chore/install-himmel
-git add -A
-git commit -m "chore: install himmel #1"
-git switch main
-git merge --ff-only chore/install-himmel
-```
-
-Where the plain git hooks run, the commit-msg gate wants a ticket reference in
-every message (`COMMIT REJECTED: no ticket reference matched`). With no
-`JIRA_PROJECT_KEY` set, `#<number>` satisfies it (as above). On a repo whose `main` is branch-protected, push the branch and
-merge it through a PR instead; if your default branch has another name, use it
-in place of `main`. If the repo has an `origin`, push `chore/install-himmel`
-and merge it through a PR before step 9, because the worktree is cut from
-`origin/main`. (The trail's version of this step lets the installer make the
-one commit on `main` itself, with `adopt.sh --commit-install`; either way the
-install is in `main`'s history before step 9.)
-
-You should see: `git log --oneline -1` on `main` shows
-`chore: install himmel #1`, and `git status` is clean.
-
-The path of your himmel download (the status line and `HIMMEL_REPO`) is written
-to `.claude/settings.local.json`, which the install lists in `.git/info/exclude`. The
-committed `.claude/settings.json` holds no path of this machine, so a teammate
-needs no edit: they run the install once in their clone.
-
-### 9. Create the worktree, then relaunch inside it
-
-Run from `~/try-himmel`:
-
-```bash
-bash scripts/worktree.sh feat/try-himmel
-```
-
-You should see: it prints the path,
-`.claude/worktrees/feat+try-himmel`. With no remote it also warns that it is
-branching from local `main`; that is normal. It does not move a running Claude
-Code session: quit, then run `claude` from inside that path. A worktree is cut
-from committed history, so cutting it before step 8 gives you a folder
-**without** the hooks or the edit guard.
-
-### 10. Verify, preview the undo, then undo
-
-Verify from inside the worktree
-(`~/try-himmel/.claude/worktrees/feat+try-himmel`): `.claude/settings.json`,
-`scripts/hooks/block-edit-on-main.sh` and `scripts/worktree.sh` all exist,
-`claude` can create `hello.txt` there, and
-`node ~/himmel/scripts/himmelctl/bin.js status` shows no drift. To see the
-commit checks run too, [make one commit](#your-first-loop) before you undo.
-
-Undo from the project folder you installed into (`~/try-himmel`), not from
-the worktree: the uninstaller acts on the folder you run it from.
-
-```bash
-cd ~/try-himmel
-# lists what stays and what goes
-node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
-# --yes is required without a terminal
-node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
-```
-
-You should see: it removes the files the install recorded (git shows them
-as deleted), keeps your own files and any copy it does not recognize, and
-prints `verified: no himmel wiring left in …`. Your Telegram pairing and
-bridge state stay unless you add `--purge-state`. If you committed the install, commit the
-removal too, on a branch as in step 8. To keep the committed himmel files instead, run
-`git status` first, then `git restore <file> …` naming only the himmel files it lists; anything you
-name loses its uncommitted edits. The worktree from step 9 keeps its
-own copy of the install. To remove it, run `git worktree remove --force
-.claude/worktrees/feat+try-himmel`. `--force` also drops any uncommitted work in it.
-
-That is the whole install for the common case. **The full guide is
-[setup/install.md](setup/install.md)**: prerequisites, what each
-install profile lands, and the adaptation checklist for a
-repo that is not himmel. Already have himmel wired some older way? See
-[setup/migrating.md](setup/migrating.md).
-
-> **Developing himmel itself** (running the repo standalone, hacking on its
-> code) is a different path: see
-> [setup/new-machine.md](setup/new-machine.md#4-himmel-repo).
-
-## Minimal config
-
-**`USER_SLUG`** is your kebab-case handle (e.g. `jane-doe`). Skip it and himmel
-derives one from your Git host login (GitHub or Bitbucket), or else your
-`git config user.name`. That is the whole required
-configuration; luna, Telegram and Jira are all
-opt-in. The details, including the companion vault, are in
-[setup/install.md](setup/install.md#minimal-config).
-
-**For your first loop you need none of this**, because the installer already
-did the work. Skip straight to the loop.
-
-## Your first loop
-
-**On the spare project**, commit the `hello.txt` from step 10. Run this in a
-terminal in the worktree from step 9:
-
-```bash
-git add hello.txt
-git commit -m "feat: add a greeting #2"
-```
-
-The spare project has no remote, so stop here and go back to step 10 to undo.
-
-**On a project with a GitHub remote**, first get the install from step 8 onto
-the default branch on `origin` (`main` here): push `chore/install-himmel` and
-merge it through a pull request, because new worktrees are cut from that
-branch. Then, for each change, cut a worktree from the project folder:
-
-```bash
-bash scripts/worktree.sh feat/my-thing
-```
-
-The branch must be `type/slug`, with type one of `feat`, `fix`, `chore`, `docs`, `refactor` or
-`test`. Never edit `main`. `cd` into the printed path and relaunch `claude` there, then make a
-small change with it. A full himmel checkout also has the `/worktree` slash command; a starter
-install copies only `scripts/worktree.sh`.
-
-Commit and push:
-
-```bash
-git add -A && git commit -m "feat: my change #2" && git push -u origin feat/my-thing
-```
-
-The conventional-commit gate fires at commit (the `#2` is the ticket reference it wants, see
-step 8). The pre-push hook lets this branch push through; it refuses a default-branch push.
-
-In Claude Code, review the branch against `origin/<base>`:
-
-```
-/himmel-ops:pr-check
-```
-
-Open and merge the pull request (`gh pr create`, then `gh pr merge --squash`). Then leave
-Claude, `cd` back to the project folder and prune merged worktrees there, because the script
-skips the one you run it from:
-
-```bash
-bash scripts/clean.sh
-```
-
-In a himmel checkout, `/himmel-ops:pr-check` is also spelled `/pr-check`, and
-`scripts/clean.sh` is also `/clean`. On an item you
-already track, `/handover` saves notes on what you did and where you left off, so the next
-session (or a teammate) resumes with full context; see below.
-
-> **Handover in your own project.** The install copies `/handover-resume` and
-> `scripts/handover/set-handover-dir.sh`. `/handover` and `/handover-setup` come with the
-> `handover` plugin, which a starter project does not enable; add it from the project's root
-> with `claude plugin install handover@himmel --scope project`, commit the changed settings
-> and restart Claude Code. Run
-> `bash scripts/handover/set-handover-dir.sh <folder>`, with an existing folder,
-> to choose where notes live: the folder you name, in your vault or a separate
-> git repo, is recorded as `HANDOVER_DIR`. Then run `/handover init` once, which
-> registers the project; `/handover-resume` stops at an unregistered one (use
-> `/handover register` for notes that already exist). `/handover` has no default: it writes into an existing tracked item,
-> and a fresh project has none. Only a himmel checkout has been shown running the
-> commands that create an item or write a note (`new-*`, end-session). The scripts
-> that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,
-> `flush.sh`) are not copied. `/handover-resume` here picks up an item already in
-> your notes folder. Where a note lands and how
-> `/handover-resume` reads it are in
-> [the daily-loop handover step](daily-loop.md#10-handover).
-
-**How to tell it's working:** if you try to edit a file on `main` you'll get a
-`block-edit-on-main` message pointing you back into a worktree
-(`bash scripts/worktree.sh feat/<scope>`). That message means the guardrail works; it is not an error.
-(If you also installed the optional pre-commit gates,
-`pre-commit run --all-files` should pass too.)
-
-**On a GitHub project you're done when** `/himmel-ops:pr-check` reports clean,
-the PR merges and `bash scripts/clean.sh` removes the worktree. To check, run
-`git checkout main && git pull && git log --oneline -3` in the project folder
-and look for your change. If your default branch has another name, use it in
-place of `main`. (`git checkout main` fails inside a linked worktree.)
-
-Want every hook and gate explained at the moment it fires, on a real toy
-change? The optional **[daily-loop walkthrough](daily-loop.md)** runs the real
-workflow on a real branch. It is the best way to see what each guard
-does before you rely on it.
-
-Going unattended later: `/afk-shift --limit 5` dispatches scoped tickets as
-parallel agents that open PRs while you sleep ([AFK (unattended) mode](handover/afk-mode.md)).
-
-## Initiative mode + planning pipelines
-
-Two optional accelerators sit on top of the loop. Both are opt-in.
-
-### `HIMMEL_INITIATIVE` — drive-to-ship
-
-When set, each session drives finished work toward shipping at *natural
-completion points* (a logical chunk is done **and** verified), instead of
-waiting for you to say "ship it" each time. In the default (interactive)
-profile, the `all` master switch runs four auto-ship steps, in order:
-
-1. `prcheck`: run `/pr-check` and loop until the review is clean.
-2. `pr`: open or refresh the PR.
-3. `ticket`: transition the Jira ticket.
-4. `handover`: write the handover.
-
-> **Merging is opt-in.** None of the four interactive auto-ship steps
-> merges. The full grammar does include `merge` and `public` auto-ship steps,
-> used by the AFK profile or an explicit subset. Know what `merge`
-> means before enabling it: **the auto-ship step itself authorizes an autonomous private
-> merge**. `ARMAUTOMERGE` only selects *which* merge path it takes; it is not
-> an extra on/off gate. To turn merging off, do not enable the step. The merge
-> paths and the retired `public` step are in
-> [configuration.md](configuration.md#41-env--the-file-based-config). The
-> directive also can't relax any safety rail. The guards your install has still
-> apply. In a himmel checkout, a review must also pass before a PR is opened,
-> the branch's commits must carry the `Platforms tested:` line (for script
-> changes) and the `Security reviewed:` line (for anything but docs), and history
-> rewrites and edits to your own settings stay refused.
-
-**Enable it in the launching shell** (it's read at session start):
-
-```bash
-# the four interactive steps
-HIMMEL_INITIATIVE=all claude
-# just CR + open the PR
-HIMMEL_INITIATIVE=prcheck,pr claude
-```
-
-An unset, falsy or typo value is **OFF** (the default). The full grammar (a
-comma-subset of eight steps), the per-step semantics and the unattended profile
-are in [configuration.md](configuration.md#41-env--the-file-based-config).
-
-**Most people should leave the aggressive auto-ship steps OFF.** It is the
-default because auto-opening PRs and transitioning tickets is a lot of
-initiative. If you want some of it, start conservative (`prcheck`, or
-`prcheck,handover`) and reserve `all` (or the AFK profile) for
-trusted/AFK contexts.
-
-**Per-project override (user default + per-repo tightening).** Beyond the
-launching-shell variable, you can set it via the `env` block in
-`settings.json`, which Claude Code makes visible to the session's hooks. Per
-Claude Code's settings precedence, a **project** `.claude/settings.json`
-deep-merges over your **user** `~/.claude/settings.json`, so you can set a
-machine-wide default and override it per repo:
-
-```jsonc
-// ~/.claude/settings.json — your default for every repo
-{ "env": { "HIMMEL_INITIATIVE": "prcheck,handover" } }
-
-// <repo>/.claude/settings.json — make THIS repo stricter (off) or freer (all)
-{ "env": { "HIMMEL_INITIATIVE": "0", "HIMMEL_INITIATIVE_AFK": "0" } }
-```
-
-A value exported in the launching shell takes precedence over `settings.json`
-(per Claude Code's docs), and any change needs a **session restart** to take
-effect.
-
-### `/himmel-ops:minerva` — idea → critic-hardened plan
-
-Runs brainstorm → spec → plan as one pipeline with an adversarial critic between
-each stage, so every artifact is red-teamed before it advances. Use it for any
-feature/design work before writing code. It stops at the plan (it doesn't
-implement) and hands off.
-
-## You're in control
-
-himmel makes the workflow *structurally* safe, but nothing is hidden, and the
-rules are yours to read and change:
-
-- **Everything is plain files.** Rules live in [`CLAUDE.md`](../CLAUDE.md), hooks
-  and permissions in `.claude/settings.json`, gates in `.pre-commit-config.yaml`.
-  Read them; change them.
-- **What himmel adds to your repo:** Claude Code hooks (they block edits on
-  `main`, block secret reads and refuse a merge while CI is red or a review
-  finding is open) and git hooks for commit and push. A himmel checkout also
-  requires a passing review before it opens a PR. Claude Code's own auto mode
-  may refuse a command in an unattended session; that check is not himmel's.
-  The full inventory:
-  [`docs/internals/enforcement.md`](internals/enforcement.md).
-- **A refusal tells you what to do.** Each guard names the reason and the way on.
-  [configuration.md](configuration.md) lists every guard, and the
-  [`stuck-playbook`](internals/stuck-playbook.md) has the recovery steps.
-- **No surprise network or spend.** Optional integrations are opt-in, headless
-  Claude calls are gated, and the local Jira CLI talks only to your own Atlassian
-  site. In your project one exception remains: `/pr-check` runs an external
-  reviewer where its command line or key is set up, and with `CR_PROFILE` unset
-  that can spend paid Codex usage (`CR_PROFILE=none` means Claude only). A
-  himmel checkout adds two at session start: an update check that fetches from
-  your clone's remote and, if Codex is installed, a check of its hook approvals,
-  for which a signed-in Codex contacts chatgpt.com. `UPDATE_CHECK_DISABLE=1`
-  turns both off. The settings are in [configuration.md](configuration.md).
-
-## Where to go next
-
-| You want to… | Read |
-|---|---|
-| See one full loop explained | [daily-loop.md](daily-loop.md) |
-| See every knob, gate, and off switch in one place | [configuration.md](configuration.md) |
-| Understand every hook + gate | [internals/enforcement.md](internals/enforcement.md) |
-| Browse the slash commands | [commands-catalog.md](commands-catalog.md) |
-| Browse every tool/script | [tooling-catalog.md](tooling-catalog.md) |
-| Run unattended overnight | [handover/afk-mode.md](handover/afk-mode.md) |
-| Adopt the core in another repo | [setup/install.md](setup/install.md) |
-| Full machine setup + gotchas | [setup/new-machine.md](setup/new-machine.md) |
-| Update the harness + upgrade the vault | [setup/updating.md](setup/updating.md) |
-| Uninstall / offboard himmel | `node ~/himmel/scripts/himmelctl/bin.js uninstall` (execs [`scripts/uninstall.sh`](../scripts/uninstall.sh); see [updating.md](setup/updating.md#uninstalling--offboarding)) |
-
-Working as an LLM in this repo? Start from [`llms.txt`](../llms.txt) — the
-machine-readable map.
+</details>

@@ -290,6 +290,47 @@ PORTABLE_FILES=(
   .claude/commands/handover-resume.md
 )
 
+recorded_sha() {
+  local path
+  [[ -f "$(prov_ledger_path)" ]] || return 1
+  path="$(_prov_abs_path "$1")" || return 1
+  jq -R -r --arg path "$path" 'fromjson? | objects | select(.path == $path) | .post.sha // empty' "$(prov_ledger_path)" | tail -n 1
+}
+
+PROJECT_SKILLS=(lead worker reader judge)
+project_skill_source() { echo "$HIMMEL_ROOT/templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md"; }
+skill_as_himmel_wrote_it() {
+  local f="$TARGET/$1" sha
+  cmp -s "$f" "$(project_skill_source "$1")" && return 0
+  sha="$(recorded_sha "$f")" && [[ -n "$sha" && "$sha" == "$(prov_sha_file "$f")" ]] && return 0
+  [[ " $(git -C "$HIMMEL_ROOT" log --format= --raw --no-abbrev -- "templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md" | awk '{printf "%s ", $4}')" == *" $(git hash-object --no-filters "$f") "* ]]
+}
+plan_project_skills() {
+  local name place f note=" Make it a folder and run the install again." places=()
+  for place in .claude/skills .agents/skills; do
+    if [[ ! -L "$TARGET/$place" && ! -L "$TARGET/${place%/*}" ]]; then
+      places+=("$place")
+      note=" If it leads to $place, the agents find them there. Otherwise make it a folder and run the install again."
+    fi
+  done
+  for place in .claude/skills .agents/skills; do
+    if [[ " ${places[*]:-} " == *" $place "* ]]; then continue; fi
+    echo "  no skills placed through the link $place.$note"
+  done
+  [[ ${#places[@]} -gt 0 ]] || return 0
+  for name in "${PROJECT_SKILLS[@]}"; do
+    for place in "${places[@]}"; do
+      f="$place/$name/SKILL.md"
+      if [[ -L "$TARGET/$place/$name" || -L "$TARGET/$f" ]] \
+        || { [[ -e "$TARGET/$f" ]] && ! skill_as_himmel_wrote_it "$f"; }; then
+        echo "  kept $f: it is your own or you changed it, so Himmel's skill of that name is not placed there. To get Himmel's, delete the file and run the install again."
+      else
+        PORTABLE_FILES+=("$f")
+      fi
+    done
+  done
+}
+
 CODEX_FILES=(
   .codex/run-hook.sh
   .codex/codex-hook-adapter.sh
@@ -565,6 +606,7 @@ copy_recorded() {
   if [[ $DRY_RUN -eq 1 ]]; then
     run cp "$src" "$dest"
     if [ -n "$exec" ]; then run chmod +x "$dest"; fi
+    [ "$op" = replace ] || echo "  would add $f"
   else
     copy_publish "$src" "$dest" "$exec" || copied=1
   fi
@@ -618,12 +660,14 @@ copy_portable() {
     return 0
   fi
   echo "──── Copying portable core into $TARGET ────"
+  plan_project_skills
   local f had
   for f in "${PORTABLE_FILES[@]}"; do
     had="$HIMMEL_ROOT/$f"; [[ ! -e "$TARGET/$f" ]] || had="$TARGET/$f"
     if [[ "$f" == *.sh || "$f" == scripts/lib/flock-fallback/flock || -x "$had" ]]; then EXEC_COPIES+=("$f"); fi
     case "$f" in
       scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
+      .*/skills/*) COPY_SRC="$(project_skill_source "$f")" copy_recorded "$f" ;;
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
@@ -641,6 +685,7 @@ render_seed_script() {
 copy_source() {
   case "$1" in
     scripts/lib/seed-worktree-local.sh) render_seed_script "$1" ;;
+    .*/skills/*) cat "$(project_skill_source "$1")" ;;
     *) cat "$HIMMEL_ROOT/$1" ;;
   esac
 }
@@ -1025,6 +1070,16 @@ commit_install() {
       codex=("$CODEX_HOOKS")
     fi
   fi
+  local ignored=""
+  for f in "${!PORTABLE_FILES[@]}"; do
+    case "${PORTABLE_FILES[f]}" in
+      .claude/skills/*|.agents/skills/*)
+        git -C "$TARGET" check-ignore -q -- "${PORTABLE_FILES[f]}" || continue
+        ignored="$ignored ${PORTABLE_FILES[f]}"
+        unset "PORTABLE_FILES[f]" ;;
+    esac
+  done
+  [[ -z "$ignored" ]] || echo "  Git ignores these skills in this project, so they stay out of the install commit and out of new worktrees:$ignored"
   if [[ $DRY_RUN -eq 0 ]]; then
     find_others_edits
     for f in "${PORTABLE_FILES[@]}"; do [[ -e "$TARGET/$f" ]] || note_others_edit "$f"; done
@@ -1867,7 +1922,7 @@ print_machine_footprint() {
     echo "  bun runtime + global installs:         ${BUN_INSTALL:-$HOME/.bun}"
   fi
   echo "  claude-hud status-line config:         $claude_cfg/claude-hud.json -- config written; himmel-owned legacy plugins/claude-hud/config.json removed after migration"
-  echo "  claude-hud regenerable cache:          $claude_cfg/plugins/claude-hud/ -- transcript-cache/, context-cache/, config-cache/ and cache-economics purged when wiring changes; daily-cost.json preserved"
+  echo "  claude-hud regenerable cache:          $claude_cfg/plugins/claude-hud/ -- purged when wiring changes, except config.json, config.undo.json and the daily-cost.json history (also under data/)"
   echo "  workspace-trust entry (himmelctl only): ${WORKSPACE_TRUST_CONFIG:-$HOME/.claude.json} -- the himmelctl wizard writes it; this bare adopt.sh does not"
   echo "  plugin content cache + install ledger: $claude_cfg/plugins/cache/<marketplace>/…, $claude_cfg/plugins/installed_plugins.json"
   echo "  marketplace clones + global registry:  $claude_cfg/plugins/marketplaces/<name>/, $claude_cfg/plugins/known_marketplaces.json -- a --scope project marketplace add still writes both machine-wide"
