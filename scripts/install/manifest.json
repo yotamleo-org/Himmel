@@ -169,6 +169,17 @@
       "provenance": { "kinds": ["json-key"] }
     },
     {
+      "id": "session-history-period",
+      "kind": "wiring",
+      "scopes": ["user"],
+      "profiles": ["core", "luna", "all"],
+      "deps": [],
+      "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "cleanupPeriodDays" },
+      "install": { "type": "adopt" },
+      "removable": "full-offboard-only",
+      "offboard": "keep"
+    },
+    {
       "id": "handover-wiring",
       "kind": "wiring",
       "scopes": ["project", "user"],
@@ -200,26 +211,6 @@
       "install": { "type": "adopt" },
       "removable": "full-offboard-only",
       "provenance": { "kinds": ["file"] }
-    },
-    {
-      "id": "hermes-checkout",
-      "kind": "dep",
-      "scopes": ["user"],
-      "profiles": ["core", "all"],
-      "deps": [],
-      "probe": { "type": "cmd:hermes_checkout" },
-      "removable": "full-offboard-only",
-      "offboard": "advise"
-    },
-    {
-      "id": "hermes-lanes",
-      "kind": "lane",
-      "scopes": ["user"],
-      "profiles": ["core", "all"],
-      "deps": ["hermes-checkout"],
-      "probe": { "type": "cmd:has_hermes", "resolver": "scripts/lib/resolve-hermes-py.sh" },
-      "removable": "full-offboard-only",
-      "provenance": { "kinds": ["tool"] }
     },
     {
       "id": "telegram-bridge",

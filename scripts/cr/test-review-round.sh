@@ -443,14 +443,14 @@ assert_has "$out" "promoted n13@" "7835 R13 promoted"
 git -C "$repo" checkout -q main 2>/dev/null
 
 cp "$HERE/../lib/outside-contributors.sh" "$HERE/../lib/timeout-bin.sh" "$fx/scripts/lib/"
-mkdir -p "$tmp/prbin" "$fx/scripts/cr/perspectives"
+mkdir -p "$tmp/prbin" "$fx/scripts/handover/perspectives"
 cat > "$tmp/prbin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '{"author":{"login":"%s","id":"%s"},"headRefName":"feat/outside-thing","headRefOid":"%s"}\n' "$STUB_LOGIN" "$STUB_ID" "$STUB_OID"
 STUB
 chmod +x "$tmp/prbin/gh"
-printf '# fixture outside-security perspective\n' > "$fx/scripts/cr/perspectives/outside-security.md"
-psha="$(sha256sum < "$fx/scripts/cr/perspectives/outside-security.md" | cut -d' ' -f1)"
+printf '# fixture outside-security perspective\n' > "$fx/scripts/handover/perspectives/outside-security.md"
+psha="$(sha256sum < "$fx/scripts/handover/perspectives/outside-security.md" | cut -d' ' -f1)"
 mkdir -p "$HOME/.himmel"
 appr="$HOME/.himmel/outside-pr-approvals.jsonl"
 printf '[{"login":"Goomal","id":"U_goomal"}]\n' > "$HOME/.himmel/outside-contributors.json"
@@ -1994,7 +1994,7 @@ gb_cases="124|-|timeout
 2|-|usage-error
 5|-|critic-skipped
 1|critic-first-pass.sh: claude critic BROKE (bank preflight)|critic-broke
-1|Error: Gateway inaccessible: hermes|hermes-gateway-down
+1|Error: Gateway inaccessible: hermes|generic-rc-1
 1|Usage limit reached for the past 5 hours|quota-5h
 1|You have hit your usage limit, purchase more credits|quota-long
 1|HTTP 429 Too Many Requests|rate-limit

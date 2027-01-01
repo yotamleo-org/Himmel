@@ -29,7 +29,6 @@ unset HIMMEL_UPDATE_CHANNEL
 export USERPROFILE=''
 export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
-export HERMES_HOME="$TMP/suite-no-hermes"
 mkdir -p "$HOME/.claude/plugins"
 printf '{"himmel":{"source":{"source":"directory","path":"/stub/marketplace"}}}\n' \
     > "$HOME/.claude/plugins/known_marketplaces.json"

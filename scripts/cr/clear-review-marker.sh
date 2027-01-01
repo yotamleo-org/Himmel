@@ -1501,7 +1501,7 @@ elif [ "$declared_single" != 1 ] && [ -n "$writer_standin" ] && [ "$cleared_via_
     clear_basis=" via=claude-floor same_model=1 context_free=1 exhausted=$writer_standin"
 fi
 if [ "${writer_applies:-0}" != 1 ] && [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
-    echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
+    echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (codex work routes to a Claude critic), then re-run." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$impl_family responders=$responders"
     floor_gap
 fi

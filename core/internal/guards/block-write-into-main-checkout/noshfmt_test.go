@@ -1,0 +1,33 @@
+package maincheckout
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Promise: without shfmt the refusal names the command that installs it on macOS, Ubuntu and Arch.
+func TestMissingShfmtNamesTheCommand(t *testing.T) {
+	dir, tools := t.TempDir(), t.TempDir()
+	for _, name := range []string{"dirname", "jq", "git", "cat"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Skip(err)
+		}
+		if err := os.Symlink(path, filepath.Join(tools, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := []byte(`{"tool_name":"Bash","tool_input":{"command":"echo x > out.txt"}}`)
+	r, err := Check(Input{JSON: in, Env: []string{"PATH=" + tools, "HOME=" + dir, "BWIMC_ENGINE=ast"}, Dir: dir, Scripts: hooksDir(t)})
+	if err != nil || !r.Refuse {
+		t.Fatalf("%+v, %v; want a refusal", r, err)
+	}
+	for _, want := range []string{"shfmt", "brew install shfmt", "sudo apt-get install -y shfmt", "sudo pacman -S shfmt"} {
+		if !strings.Contains(r.Message, want) {
+			t.Errorf("no %q in %q", want, r.Message)
+		}
+	}
+}

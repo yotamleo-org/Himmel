@@ -115,7 +115,7 @@ else
   fail_case "T4c a symlinked scan root passed as clean (secret hidden behind the link)"
 fi
 
-STUB_PROFILE='{"lanes": [], "profileAllowlist": [], "profileAllowlistScope": ["codex-exec","hermes-oneshot"]}'
+STUB_PROFILE='{"lanes": [], "profileAllowlist": [], "profileAllowlistScope": ["codex-exec"]}'
 lane_fixture() {
   local d="$WORK/lanes-$1"; mkdir -p "$d/scripts/lanes"
   printf '%s\n' "$2" > "$d/scripts/lanes/lanes.local.json"
@@ -123,7 +123,7 @@ lane_fixture() {
 }
 D=$(lane_fixture stub "$STUB_PROFILE")
 if [ -n "$(find "$D" -name '*.local.json' ! -type d -print)" ]; then
-  pass "TL0 control: the 117-byte inert profile is flagged by the NAME-only scan (the pre-fix behaviour)"
+  pass "TL0 control: the inert profile is flagged by the NAME-only scan (the pre-fix behaviour)"
 else fail_case "TL0 fixture is not a *.local.json"; fi
 if vm_guest_scan "$D" full >/dev/null 2>&1; then
   pass "TL1 GREEN: the inert lanes profile himmelctl writes no longer trips the full scan"
@@ -134,13 +134,13 @@ if command -v node >/dev/null 2>&1; then
   ( cd "$REPO_ROOT" && node --input-type=module -e '
       const w = await import("./scripts/lanes/set-lane-override.mjs");
       const f = process.argv[1];
-      w.writeProfileAllowlist(f, ["codex-exec"], ["codex-exec", "hermes-oneshot"]);
+      w.writeProfileAllowlist(f, ["codex-exec"], ["codex-exec"]);
       ' "$PD/scripts/lanes/lanes.local.json" ) >/dev/null 2>&1
   if [ -s "$PD/scripts/lanes/lanes.local.json" ] && vm_guest_scan "$PD" full >/dev/null 2>&1; then
     pass "TL2 the wizard's own writer output ($(wc -c < "$PD/scripts/lanes/lanes.local.json") bytes) passes the full scan"
   else fail_case "TL2 writer output missing or flagged: $(cat "$PD/scripts/lanes/lanes.local.json" 2>&1)"; fi
   want=$(cd "$REPO_ROOT" && node -e 'console.log(require("./scripts/himmelctl/lib/adopter-profile.js").V1_LANES.map((l)=>l.registryId).sort().join(" "))' 2>&1)
-  have=$(_vm_guest_inert_lanes_test | grep -o '(codex-exec|[a-z|-]*)' | head -1 | tr -d '()' | tr '|' '\n' | sort | tr '\n' ' ')
+  have=$(_vm_guest_inert_lanes_test | grep -o '(codex-exec[a-z|-]*)' | head -1 | tr -d '()' | tr '|' '\n' | sort | tr '\n' ' ')
   if [ "$want " = "$have" ]; then pass "TL3 scan vocabulary == PROFILE_LANE_REGISTRY_IDS ($want)"
   else fail_case "TL3 scan vocabulary [$have] drifted from the wizard's registry ids [$want] — update both spellings"; fi
 else
@@ -184,7 +184,7 @@ must_pass() {
   else fail_case "TL$1 flagged: $(vm_guest_scan "$2" full 2>&1)"; fi
 }
 must_pass "p1 compact (no whitespace) inert profile" \
-  "$(lane_fixture compact '{"lanes":[],"profileAllowlist":["codex-exec"],"profileAllowlistScope":["codex-exec","hermes-oneshot"]}')"
+  "$(lane_fixture compact '{"lanes":[],"profileAllowlist":["codex-exec"],"profileAllowlistScope":["codex-exec"]}')"
 must_pass "p2 indent-2 multi-line inert profile" \
   "$(lane_fixture multiline "$(printf '{\n  "lanes": [\n    {\n      "id": "codex-exec",\n      "probe": {\n        "kind": "always"\n      }\n    }\n  ],\n  "profileAllowlist": [\n    "codex-exec"\n  ]\n}')")"
 must_pass "p3 CRLF line endings" \
@@ -598,7 +598,7 @@ out=$(vm_guest_scan_cmd /srv/x bogus 2>&1); rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'full|env|loop' <<< "$out"; then pass "T8d an unknown profile names loop among the three"
 else fail_case "T8d rc=$rc: $out"; fi
 
-base_full="3585120558 2630"; base_env="918878200 1977"; base_full_sp="3851069134 2631"; base_env_sp="752350753 1978"
+base_full="1897153697 2540"; base_env="918878200 1977"; base_full_sp="2390142371 2541"; base_env_sp="752350753 1978"
 base_tar="791652474 55"; base_rsync="1078754068 78"; base_globs="1932557013 24"
 got_full=$(vm_guest_scan_cmd /srv/x full | cksum); got_env=$(vm_guest_scan_cmd /srv/x env | cksum)
 # shellcheck disable=SC2088  # the guest root is a literal ~/ path

@@ -544,6 +544,8 @@ BASH_AST_POS_EOF
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "bash-ast.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
+BASH_AST_SHFMT_INSTALL="Install shfmt: brew install shfmt (macOS), sudo apt-get install -y shfmt (Ubuntu), sudo pacman -S shfmt (Arch). A station install goes to a test VM first."
+
 _bash_ast_timed_out() {
     local log="${XDG_STATE_HOME:-${HOME:-}/.local/state}/himmel/bash-ast-timeouts.log"
     echo "bash-ast: the command model timed out after ${2}s, so the guard fails closed." >&2
@@ -553,7 +555,7 @@ _bash_ast_timed_out() {
 bash_ast_positions() {
     local cmd=$1 s0=${2:-'[[]]'} tags=${3:-'[]'} depth=${4:-0} scope=${5:-0} p0=${6:-null} tree pos line inner acc rc k=0 tb secs over has bodies b cw tg pp
     if ! command -v shfmt >/dev/null 2>&1; then
-        echo "bash-ast: shfmt not on PATH, so the command model cannot run and the guard fails closed. Install shfmt (a station install goes to a test VM first)." >&2
+        echo "bash-ast: shfmt not on PATH, so the command model cannot run and the guard fails closed. $BASH_AST_SHFMT_INSTALL" >&2
         return 2
     fi
     if ! command -v jq >/dev/null 2>&1; then
