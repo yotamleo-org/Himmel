@@ -301,17 +301,39 @@ clear_retired_harness_entries() {
     return 0
 }
 
+_project_install_only() {
+    local rc=0
+    [ -f "$ROOT/scripts/lib/user-scope-install.sh" ] || return 1
+    bash "$ROOT/scripts/lib/user-scope-install.sh" || rc=$?
+    [ "$rc" -eq 1 ]
+}
+
+_t3_left_alone() {
+    local file="$1" roles="" registry
+    [ -z "${only_item:-}" ] && _project_install_only || return 1
+    for registry in "$ROOT/scripts/codex/codex-profiles.json" "$ROOT/scripts/t3/antigravity-profiles.json"; do
+        [ ! -f "$registry" ] || roles="$roles $(jq -r '.profiles | keys | join(" ")' "$registry") "
+    done
+    ! jq -e --arg dir "$HOME/.himmel/launch-profiles/" --arg roles "$roles" '[(.providerInstances // {}) | to_entries[]
+        | select(.key != "claudeAgent")
+        | select((.value.config.launchArgs? | strings | contains($dir))
+            // (.key | test("^(codex|antigravity)_") and (sub("^[a-z]+_"; "") as $role | $roles | contains(" " + $role + " "))))]
+        | length > 0' "$file" >/dev/null 2>&1
+}
+
 update_codex() {
     local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
     local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
-    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v
+    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v ours=0
     if [ -r "$set_file" ]; then
         market=$(tr -d '\r' < "$set_file" | sed -n 's/^marketplace: *//p')
         defaults=" $(tr -d '\r' < "$set_file" | sed -n 's/^default: *//p') "
     fi
     if [ -n "$market" ]; then
+        ! grep -Eq "^[[:space:]]*\[(marketplaces\.[\"']?${market}[\"']?|plugins\.[\"'][^\"']+@${market}[\"'])\]" "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || ours=1
+        for dir in "$cache/$market"/*/*/; do [ ! -d "$dir" ] || ours=1; done
         for dir in "$cache/$market"/*/; do
             name="${dir%/}"; name="${name##*/}"
             case "$defaults" in *" $name "*) continue ;; esac
@@ -339,6 +361,10 @@ update_codex() {
     fi
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
+        return 0
+    fi
+    if [ -n "$market" ] && [ "$ours" -eq 0 ] && _project_install_only; then
+        echo "    skip: Himmel is installed in projects only, so Codex's own settings stay as they are. To switch Himmel's plugins and search on in Codex for every project: bash scripts/codex/install-himmel-codex.sh"
         return 0
     fi
     local installer="$ROOT/scripts/codex/install-himmel-codex.sh"
@@ -1426,6 +1452,11 @@ sync_t3_providers() {
         STATUS_t3_providers="skipped"; DETAIL_t3_providers="jq missing"
         return 0
     fi
+    if _t3_left_alone "$file"; then
+        echo "==> T3 provider instances: skipped (Himmel is installed in projects only, so T3 Code's menu stays as it is. To add Himmel's entries: bash scripts/himmel-update.sh --only t3_providers)"
+        STATUS_t3_providers="skipped"; DETAIL_t3_providers="project install; add them with --only t3_providers"
+        return 0
+    fi
     echo ""
     echo "==> T3 provider instances"
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
@@ -1464,6 +1495,12 @@ sync_harness_links() {
     if ! command -v jq >/dev/null 2>&1; then
         echo "==> Harness skill links: skipped (jq is not on PATH)"
         STATUS_harness_links="skipped"; DETAIL_harness_links="jq missing"
+        return 0
+    fi
+    if _t3_left_alone "${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" \
+        && ! grep -Eq '^UNCHANGED [^:]+: .* -> |^WOULD-REMOVE |WOULD-REMOVE own link|: dangling skills link ' <<< "$(bash "$script" --dry-run 2>&1)"; then
+        echo "==> Harness skill links: skipped (Himmel is installed in projects only, so the other agents' skill folders stay as they are. To link your own skills into them: bash scripts/himmel-update.sh --only harness_links)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="project install; link them with --only harness_links"
         return 0
     fi
     echo ""
@@ -1610,6 +1647,8 @@ STATUS_statechart="";                 DETAIL_statechart=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_codex_setup="";                DETAIL_codex_setup=""
 STATUS_cgroup_watch="";               DETAIL_cgroup_watch=""
+STATUS_fast_checks="";                DETAIL_fast_checks=""
+UPD_INCOMING=""
 STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
@@ -2016,6 +2055,22 @@ update_luna_mcp() {
     fi
     STATUS_luna_mcp="failed"; DETAIL_luna_mcp="rebuilt but systemctl --user try-restart $unit failed — restart it by hand"
     return 1
+}
+
+update_fast_checks() {
+    local said rc=0 program="$ROOT/scripts/himmel/phase-program.sh" verb=fetch incoming=''
+    [ -d "$ROOT/.git" ] || return 0
+    [ "$1" != check ] || { verb=due; incoming=$UPD_INCOMING; }
+    said=$(bash -p "$program" "$verb" ${incoming:+"$incoming"} 2>&1) || rc=$?
+    [ "$rc" != 3 ] || return 0
+    echo ""; echo "==> fast program for the safety checks"
+    case "$verb$rc" in
+        due0)   STATUS_fast_checks="skipped"; DETAIL_fast_checks="check mode — would place the program the new version names" ;;
+        fetch0) STATUS_fast_checks="updated"; DETAIL_fast_checks="placed the program this version names" ;;
+        *)      STATUS_fast_checks="failed"; DETAIL_fast_checks="${said##*$'\n'} — the checks go on, as scripts" ;;
+    esac
+    echo "    $DETAIL_fast_checks"
+    [ "$STATUS_fast_checks" != failed ]
 }
 
 update_cgroup_watch() {
@@ -2508,6 +2563,9 @@ EOF
     if [ -n "$STATUS_cgroup_watch" ]; then
         printf '    %-14s %-14s %s\n' "cgroup_watch" "$STATUS_cgroup_watch" "$DETAIL_cgroup_watch"
     fi
+    if [ -n "$STATUS_fast_checks" ]; then
+        printf '    %-14s %-14s %s\n' "fast_checks" "$STATUS_fast_checks" "$DETAIL_fast_checks"
+    fi
     if [ -n "$STATUS_telegram" ]; then
         printf '    %-14s %-14s %s\n' "telegram" "$STATUS_telegram" "$DETAIL_telegram"
     fi
@@ -2675,6 +2733,7 @@ check_pull() {
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" current "$ahead_note"
     elif [ "$behind" != "?" ]; then
         echo "status:   $behind commit(s) behind — run /himmel-ops:himmel-update (or bash scripts/himmel-update.sh) to pull."
+        [ "$ahead" != 0 ] || UPD_INCOMING=$upstream
         STATUS_pull="skipped"; DETAIL_pull="$behind commit(s) behind — run without --check to pull"
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" behind "$behind commit(s) behind $upstream"
     else
@@ -4292,6 +4351,7 @@ _channel_follow() {
     if git merge-base --is-ancestor "$head_commit" "$tag_commit" 2>/dev/null; then
         if [ "$mode" = "check" ]; then
             echo "behind $channel $tag (at $describe)"
+            UPD_INCOMING=$tag_commit
             STATUS_pull="skipped"; DETAIL_pull="behind $channel $tag (at $describe) — run without --check to switch"
             _ver_row himmel "$(_ver_describe)" "$tag" behind "$channel channel"
             return 0
@@ -4520,7 +4580,7 @@ Modes:
                       alone; a running review panel or Config UI action defers
                       the whole run. What the auto-update cadence runs.
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork cgroup_watch'
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork cgroup_watch fast_checks'
     cat <<'USAGE'
                       luna_template marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
@@ -4914,7 +4974,7 @@ case "${1:-}" in
         exit 2 ;;
 esac
 
-UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch telegram afk_helper qmd_fork luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
+UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch fast_checks telegram afk_helper qmd_fork luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
 UPD_SKIP_MORE="codex luna_mcp graphify"
 
 if [ -n "$upd_skip_given" ]; then
@@ -5036,6 +5096,7 @@ if [ "${1:-}" = "--only" ]; then
         config_ui)     update_config_ui force   || only_rc=1 ;;
         statechart)    update_statechart_renderer apply || only_rc=1 ;;
         cgroup_watch)  update_cgroup_watch apply || only_rc=1 ;;
+        fast_checks)   update_fast_checks apply || only_rc=1 ;;
         telegram)      update_telegram_bridge force || only_rc=1 ;;
         afk_helper)    update_afk_helper apply ;;
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
@@ -5138,6 +5199,7 @@ UPD_TAIL=(
     "soft|luna_mcp|update_luna_mcp|luna-mcp rebuild and restart|luna MCP"
     "soft|-|remove_bypass_service|removal of the old start service"
     "chain|cgroup_watch|update_cgroup_watch apply|memory watcher|cgroup watch"
+    "soft|fast_checks|update_fast_checks apply|fast program for the safety checks|fast checks"
     "soft|telegram|update_telegram_bridge apply|telegram bridge restart|telegram bridge"
     "hard|marketplaces|sync_marketplaces|installed marketplaces catch-up|marketplaces"
     "hard|-|plugin_prune apply|prune of stale himmel plugin entries"
@@ -5204,7 +5266,7 @@ upd_print_parts() {
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     report_required_tools
-    UPD_STEPS=24
+    UPD_STEPS=25
     check_pull_rc=0
     upd_step "checkout"
     step pull check_pull || check_pull_rc=$?
@@ -5232,6 +5294,8 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step statechart update_statechart_renderer check || true
     upd_step "cgroup watch"
     step cgroup_watch update_cgroup_watch check || true
+    upd_step "fast checks"
+    step fast_checks update_fast_checks check || true
     upd_step "telegram bridge"
     step telegram update_telegram_bridge check || true
     upd_step "qmd"
@@ -5347,7 +5411,7 @@ report_running_sessions() {
 
 chain_rc=0
 SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
-UPD_STEPS=25
+UPD_STEPS=26
 
 upd_step "checkout"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
