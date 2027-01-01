@@ -6,6 +6,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=../lib/prim.sh
+. "$ROOT/scripts/lib/prim.sh" || exit 1
 PAGE="$ROOT/docs/setup/install.md"
 PLUGINS="$ROOT/marketplace/plugins"
 
@@ -49,7 +51,7 @@ none() {
 none "every command on the page comes with an install" "$(missing_commands "$PAGE")"
 none "every check on the page comes with an install" "$(missing_checks "$PAGE")"
 
-fx="$(mktemp -d)" || exit 1
+fx="$(tmpdir)" || exit 1
 trap 'rm -rf "$fx"' EXIT
 printf '`/handover:handover-setup` `/made-up` `/himmel-ops:made-up` `/handover-resume` `/himmel-ops:himmel-doctor` `block-made-up` `block-read-secrets.sh` `block-destructive-commands.sh`\n' > "$fx/page.md"
 got="$(missing_commands "$fx/page.md" | sort | tr '\n' ' ')$(missing_checks "$fx/page.md")"
