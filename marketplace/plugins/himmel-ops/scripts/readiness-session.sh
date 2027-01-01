@@ -85,8 +85,8 @@ _rs_hook_read() {
     local raw
     RS_HOOK_SID="" RS_HOOK_TR=""
     raw="$(head -c 65536)" || return 1
-    RS_HOOK_SID="$(printf '%s' "$raw" | jq -r 'select(type == "object") | .session_id // empty' 2>/dev/null)"  # swallow-ok: an unparsable payload reads as no session id and the hook is a no-op
-    RS_HOOK_TR="$(printf '%s' "$raw" | jq -r 'select(type == "object") | .transcript_path // empty | select(type == "string" and (contains("\n") | not))' 2>/dev/null)"  # swallow-ok: an unparsable or non-string path reads empty and refuses at adoption
+    RS_HOOK_SID="$(printf '%s' "$raw" | HOME=/dev/null jq -r 'select(type == "object") | .session_id // empty' 2>/dev/null)"  # swallow-ok: an unparsable payload reads as no session id and the hook is a no-op
+    RS_HOOK_TR="$(printf '%s' "$raw" | HOME=/dev/null jq -r 'select(type == "object") | .transcript_path // empty | select(type == "string" and (contains("\n") | not))' 2>/dev/null)"  # swallow-ok: an unparsable or non-string path reads empty and refuses at adoption
 }
 _rs_transcript_shape_ok() {
     case "$1" in /*) ;; *) return 1 ;; esac
@@ -112,14 +112,14 @@ _rs_load() {
     case "$dir" in /*) ;; *) RS_WHY=attempt-path; return 1 ;; esac
     _rs_private_dir "$dir" || { RS_WHY=attempt-dir; return 1; }
     _rs_private_file "$dir/startup.json" || { RS_WHY=startup-file; return 1; }
-    jq -e 'type == "object" and .schema == "readiness-startup-v1" and .lane == "native"' "$dir/startup.json" >/dev/null 2>&1 || { RS_WHY=startup-schema; return 1; }
-    RS_SCOPE="$(jq -r '.session_scope // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
-    RS_DOC="$(jq -r '.doc // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
-    RS_VERSION="$(jq -r '.version // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
-    RS_ATTEMPT_ID="$(jq -r '.attempt_id // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
-    RS_QL="$(jq -r '.queue_lock // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
-    RS_XDG="$(jq -r '.runtime_dir // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
-    RS_HDIR="$(jq -r '.handover_dir // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
+    HOME=/dev/null jq -e 'type == "object" and .schema == "readiness-startup-v1" and .lane == "native"' "$dir/startup.json" >/dev/null 2>&1 || { RS_WHY=startup-schema; return 1; }
+    RS_SCOPE="$(HOME=/dev/null jq -r '.session_scope // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
+    RS_DOC="$(HOME=/dev/null jq -r '.doc // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
+    RS_VERSION="$(HOME=/dev/null jq -r '.version // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
+    RS_ATTEMPT_ID="$(HOME=/dev/null jq -r '.attempt_id // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
+    RS_QL="$(HOME=/dev/null jq -r '.queue_lock // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
+    RS_XDG="$(HOME=/dev/null jq -r '.runtime_dir // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
+    RS_HDIR="$(HOME=/dev/null jq -r '.handover_dir // empty' "$dir/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty and every required field is refused when empty
     [[ "$RS_SCOPE" =~ $UUID_RE ]] || { RS_WHY=startup-scope; return 1; }
     [ "${dir##*/}" = "$RS_SCOPE" ] || { RS_WHY=scope-dir-mismatch; return 1; }
     [ -z "$want" ] || [ "$want" = "$RS_SCOPE" ] || { RS_WHY=scope-mismatch; return 1; }
@@ -175,7 +175,7 @@ _rs_registration_ok() {
 _rs_confirmation_ok() {
     local dir="$1"
     _rs_private_file "$dir/confirmation.json" || return 1
-    jq -e --arg sid "$RS_SCOPE" --arg doc "$RS_DOC" --arg ver "$RS_VERSION" --arg att "$RS_ATTEMPT_ID" \
+    HOME=/dev/null jq -e --arg sid "$RS_SCOPE" --arg doc "$RS_DOC" --arg ver "$RS_VERSION" --arg att "$RS_ATTEMPT_ID" \
         'type == "object" and (keys | length) == 7 and .schema == "readiness-attempt-v1" and .attempt_id == $att and .doc == $doc
          and .version == $ver and .session_scope == $sid and .startup_session_id == $sid and .adopted == true' \
         "$dir/confirmation.json" >/dev/null 2>&1
@@ -242,7 +242,7 @@ cmd_startup() {
     fi
     _rs_registration_ok shape || { _rs_refuse "adopted-registration-unverified"; exit 0; }
     pub="$(mktemp "$dir/.confirmation.XXXXXX")" || { _rs_refuse "confirmation-not-published"; exit 0; }
-    if ! jq -cn --arg att "$RS_ATTEMPT_ID" --arg doc "$RS_DOC" --arg ver "$RS_VERSION" --arg sid "$sid" \
+    if ! HOME=/dev/null jq -cn --arg att "$RS_ATTEMPT_ID" --arg doc "$RS_DOC" --arg ver "$RS_VERSION" --arg sid "$sid" \
         '{schema:"readiness-attempt-v1",attempt_id:$att,doc:$doc,version:$ver,session_scope:$sid,startup_session_id:$sid,adopted:true}' > "$pub" 2>/dev/null \
         || ! mv -f -- "$pub" "$dir/confirmation.json" 2>/dev/null; then
         rm -f -- "$pub"
@@ -287,7 +287,7 @@ _rs_cleanup_inplace() {
     cmd_cleanup <<< "{\"session_id\":\"$1\"}"
 }
 _rs_project_bound() {
-    RS_QL="$(jq -r '.queue_lock // empty' "$1/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty, which is not bound
+    RS_QL="$(HOME=/dev/null jq -r '.queue_lock // empty' "$1/startup.json" 2>/dev/null)"  # swallow-ok: an unreadable field reads empty, which is not bound
     _rs_ql_bound
 }
 _rs_cleanup_bound() {

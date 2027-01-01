@@ -178,6 +178,7 @@
 #
 # Platform guard: POSIX bash 3.2+ (no mapfile / associative arrays); git + grep.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "impacted-suites.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 export GIT_NO_REPLACE_OBJECTS=1

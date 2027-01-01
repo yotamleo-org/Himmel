@@ -74,6 +74,7 @@ _wa_flag="$_wa_dir/.stale-flag"
 mkdir -p "$_wa_dir" 2>/dev/null || exit 0
 
 _wa_sess="${CLAUDE_PROJECT_DIR:-}"
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "inject-where-are-we.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if [ -z "$_wa_sess" ] && [ -n "$_wa_payload" ]; then
     if command -v jq >/dev/null 2>&1; then
         _wa_sess="$(printf '%s' "$_wa_payload" | jq -r '.cwd // empty' 2>/dev/null || true)"

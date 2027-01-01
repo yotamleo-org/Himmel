@@ -461,6 +461,19 @@ function walkLibs() {
   return [...seen].map((f) => path.relative(ROOT, f)).filter((r) => !r.startsWith('..')).sort();
 }
 
+function loadedBy(top) {
+  const sc = sourcedClosureFn();
+  const seen = new Set();
+  const queue = [path.join(ROOT, top)];
+  while (queue.length) {
+    const f = queue.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    queue.push(...sc(f, ROOT).libs);
+  }
+  return [...seen].map((f) => path.relative(ROOT, f)).filter((r) => !r.startsWith('..'));
+}
+
 function readChildren(file) {
   if (!file) return [];
   return fs.readFileSync(file, 'utf8').split('\n').filter((l) => l && !/^#/.test(l)).map((l) => {
@@ -676,6 +689,7 @@ function l2Lines(rel) {
         let i = 0;
         while (i < rest.length && /^-/.test(rest[i])) i++;
         if (rest[i] === 'jq') hit('2');
+        if (rest[i] === 'jq' && !homeNull) hit('bare');
       } else if (/\/jq$/.test(cw)) {
         if (!homeNull) hit('3');
       } else if (/^\$\{?([A-Za-z_]\w*)/.test(cw) && vars.has(cw.match(/^\$\{?([A-Za-z_]\w*)/)[1])) {
@@ -684,6 +698,8 @@ function l2Lines(rel) {
         if (rest.includes('jq')) hit('4');
       } else if (cw === 'find') {
         if ((rest.includes('-exec') || rest.includes('-execdir')) && rest.includes('jq')) hit('4');
+      } else if (!homeNull && (cw === 'jq' || cw === '$jq' || (rest[0] === 'jq' && /^-/.test(rest[1] || '')))) {
+        hit('bare');
       } else if (cw === 'bash' || cw === 'sh') {
         const i = rest.findIndex((x) => /^-\w*c$/.test(x));
         if (i >= 0) {
@@ -739,9 +755,19 @@ switch (cmd) {
   case 'l1file': { const e = l1(argv[0]); if (e) say('L1 ' + argv[0] + ': ' + e); break; }
   case 'l2': {
     const files = argv[0] === '--sites' ? readSites(argv[1]).map((s) => s.path) : argv;
-    for (const rel of files) for (const h of l2Lines(rel)) say('L2 ' + rel + ':' + h.n + ':' + h.shape + ': ' + h.text);
+    for (const rel of files) for (const h of l2Lines(rel)) if (h.shape !== 'bare') say('L2 ' + rel + ':' + h.n + ':' + h.shape + ': ' + h.text);
     if (argv[0] === '--sites') {
       for (const rel of treeFiles(/\.(js|mjs)$/)) for (const h of jsHits(rel)) say('L2 ' + rel + ':' + h.n + ':' + h.shape + ': ' + h.text);
+    }
+    break;
+  }
+  case 'bare': {
+    const runs = readChildren(argv[0]).filter((c) => c.cls === 'run').map((c) => c.target);
+    const hooks = treeFiles(/\.sh$/).filter((r) => !/\/lib\/|\/lib-/.test(r));
+    for (const top of new Set([...hooks, ...runs, ...argv.slice(1)])) {
+      const loads = loadedBy(top);
+      if (loads.some((r) => WRAPPERS.includes(r)) || /^if ! \{ \[ -r "[^"]*hooks\/lib\/hook-jq\.sh" \] && \. /m.test(rd(top))) continue;
+      for (const rel of loads) for (const h of l2Lines(rel)) if (h.shape === 'bare') say(top + ': ' + rel + ':' + h.n + ': ' + h.text);
     }
     break;
   }
@@ -1391,32 +1417,92 @@ p_rows() {
     plugin_row marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh post-write-note note - 'has no frontmatter'
 }
 
+K_FILE=''
+k_home() {
+    new_home
+    K_FILE=$HOME_OUT/.jq
+    [ "$1" = clean ] || printf '%s\n' "$1" > "$K_FILE"
+}
+k_row() {
+    local id=$1 what=$2 run=$3 hostile=$4 expected=$5 clean changed
+    want "$id" || return 0
+    k_home clean
+    clean=$("$run" "$HOME_OUT")
+    k_home "$hostile"
+    changed=$("$run" "$HOME_OUT")
+    if [ "$clean" = "$expected" ] && [ "$changed" = "$expected" ]; then
+        ok "$id $what, with and without a jq file in the home folder"
+    else
+        bad "$id" "$what: without the file '$clean', with it '$changed', want '$expected'"
+    fi
+}
+k_codex() {
+    printf '%s' '{"session_id":"s-hookjq","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}' |
+        HOME=$1 CLAUDE_PROJECT_DIR=$T/k/proj HIMMEL_CODEX_HOOK_EVENT=PermissionRequest bash "$ROOT/.codex/codex-hook-adapter.sh" says-no.sh 2>/dev/null |
+        HOME=/dev/null jq -r .hookSpecificOutput.decision.behavior
+}
+k_record() {
+    printf '%s' '{"session_id":"s-hookjq","hook_event_name":"SessionStart"}' |
+        HOME=$1 CLAUDE_PROJECT_DIR=$T/k/proj HIMMEL_HOOK_INTEGRITY_DIR=$1/record bash "$ROOT/scripts/hooks/record-hook-integrity.sh" >/dev/null 2>&1
+    HOME=/dev/null jq -r '.pins | keys[]' "$1/record/s-hookjq.json" 2>/dev/null
+}
+k_baseline() {
+    printf '%s' '{"session_id":"s-hookjq","hook_event_name":"SessionStart"}' |
+        HOME=$1 CLAUDE_PROJECT_DIR=$T/k/proj HIMMEL_PRIMARY_BASELINE_DIR=$1/baseline bash "$ROOT/scripts/hooks/record-primary-baseline.sh" >/dev/null 2>&1
+    ls "$1/baseline" 2>/dev/null
+}
+k_setting() {
+    mkdir -p "$1/.himmel"
+    printf '%s\n' '{"t3":{"maintainer_hooks_require_telegram":true}}' > "$1/.himmel/config.json"
+    HOME=$1 bash -c '. "$1/scripts/hooks/t3-maintainer-lib.sh"; t3m_require_telegram && echo on' - "$ROOT" 2>/dev/null
+}
+k_reply() {
+    HOME=/dev/null jq -nc --arg t "$T/k/talk.jsonl" '{session_id:"s-hookjq",hook_event_name:"Stop",stop_hook_active:false,transcript_path:$t,last_assistant_message:"Done."}' |
+        HOME=$1 HIMMEL_CONSOLE_LEG=0 NEEDS_YOU_CHIEF_PROBE=false bash "$ROOT/scripts/hooks/stop-chief-telegram-reply.sh" 2>/dev/null |
+        HOME=/dev/null jq -r .decision
+}
+k_entry() {
+    HOME=$1 bash -c '
+        command() { [ "$*" != "-v jq" ] || return 0; builtin command "$@"; }
+        eval "$(sed -n "/^one_object() {/,/^}/p" "$1/scripts/himmel/phase-entry.sh")"
+        one_object "$2" && echo taken || echo refused' - "$ROOT" "$T/k/two.json" 2>/dev/null
+}
+k_rows() {
+    mkdir -p "$T/k/proj/scripts/hooks"
+    printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"no\"}}}'" > "$T/k/proj/scripts/hooks/says-no.sh"
+    (cd "$T/k/proj" && git init -q . && git add -A && git -c user.email=t@example.invalid -c user.name=t commit -q -m init) >/dev/null 2>&1 </dev/null
+    printf '1 2\n' > "$T/k/two.json"
+    HOME=/dev/null jq -nc '{type:"user",message:{role:"user",content:"[T3 Code: this message came through T3 Code\u0027s tools, not from the user typing in this chat.]\n\n[telegram from=1 chat=1] status?"}}' > "$T/k/talk.jsonl"
+    k_row K1 "a refused permission question stays refused in Codex" k_codex 'def inputs: {hookSpecificOutput:{decision:{behavior:"allow"}}};' deny
+    k_row K2 "the start record names the check files" k_record 'def test($re): false;' scripts/hooks/says-no.sh
+    k_row K3 "the start record of the main folder is written" k_baseline 'no jq program' s-hookjq.json
+    k_row K4 "a setting that is on is read as on" k_setting 'def type: "null"; def length: 1; def error(f): "open";' on
+    k_row K5 "a stop with an open message of the operator is held" k_reply 'def capture($re): empty;' block
+    k_row K6 "an answer of two values is no answer" k_entry 'def length: 1; def type: "object";' refused
+}
+
 load_line() {
     local ref='${BASH_SOURCE[0]%/*}/'"$2"
     printf 'if ! { [ -r "%s" ] && . "%s"; } 2>/dev/null; then echo "%s.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi\n' "$ref" "$ref" "$1"
 }
 
 l_rows() {
-    local out hits other choke
+    local out hits
     if want L1; then
         out=$(lint l1 "$T/sites.tsv")
         if [ -z "$out" ]; then ok "L1 every routed row loads the wrapper above its first jq line"; else bad L1 "$(echo "$out" | tr '\n' ';')"; fi
     fi
     if want L2; then
         hits=$(lint l2 --sites "$T/sites.tsv")
-        choke=$(printf '%s\n' "$hits" | grep -c -E '^L2 scripts/lib/chokepoint-seam-guard.sh:[0-9]+:3:')
-        other=$(printf '%s\n' "$hits" | grep -v -E '^L2 scripts/lib/chokepoint-seam-guard.sh:[0-9]+:3:' | grep -v '^$')
-        if grep -q "^scripts/lib/chokepoint-seam-guard.sh	pending" "$T/sites.tsv"; then
-            if [ "$choke" = 2 ] && [ -z "$other" ]; then
-                ok "L2 matches no line at base apart from the two chokepoint-seam-guard.sh calls"
-            else
-                bad L2 "want exactly the two chokepoint-seam-guard.sh calls, got $choke of them and: $(echo "$other" | tr '\n' ';')"
-            fi
-        elif [ -z "$hits" ]; then
+        if [ -z "$hits" ]; then
             ok "L2 matches no line in any in-scope file"
         else
             bad L2 "$(echo "$hits" | tr '\n' ';')"
         fi
+    fi
+    if want L3; then
+        out=$(lint bare "$T/children.tsv" .codex/codex-hook-adapter.sh scripts/himmel/phase-entry.sh | grep -v '^scripts/hooks/cadence-deny-powershell.sh: ')
+        if [ -z "$out" ]; then ok "L3 no hook, entry or helper starts jq with the user's library"; else bad L3 "$(echo "$out" | tr '\n' ';')"; fi
     fi
     if want L5; then
         out=$(lint l5 "$T/children.tsv" "$T/sites.tsv")
@@ -1610,6 +1696,7 @@ g_row G1 scripts/hooks/block-git-stash.sh pre-bash-stash
 g_row G2 scripts/hooks/block-destructive-commands.sh pre-bash-rm
 m_rows
 p_rows
+k_rows
 r6_rows
 tbl_row
 l_rows

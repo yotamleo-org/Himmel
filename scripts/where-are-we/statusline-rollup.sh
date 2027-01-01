@@ -71,7 +71,7 @@ write_cache() {
 get_rc=0
 getjson="$(run_jira get "$key" --json)" || get_rc=$?
 if [ "$get_rc" -ne 0 ]; then exit 0; fi
-epic="$(printf '%s' "$getjson" | jq -r '.fields.parent.key // empty' 2>/dev/null || true)"
+epic="$(printf '%s' "$getjson" | HOME=/dev/null jq -r '.fields.parent.key // empty' 2>/dev/null || true)"
 
 if [ -z "$epic" ]; then
     write_cache "" 0 0
