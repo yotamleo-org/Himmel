@@ -237,7 +237,7 @@ _rm_scratch_only() {
     done
     [ "$nops" -ge 1 ]
 }
-if [ -z "$_rb_cut" ] && _rm_scratch_only "$cmd"; then
+if [ -z "$_rb_cut" ] && [ "${GUARD_UNWRAP_DEPTH:-0}" = 0 ] && _rm_scratch_only "$cmd"; then
     exit 0
 fi
 

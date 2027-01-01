@@ -143,7 +143,7 @@ func inspect(input guards.Input, libs libraries, loc shell.Locale, tool, cmd str
 		return guards.Refuse(res.Message)
 	}
 	c.cwdUnknown = res.CwdUnknown
-	if c.scratchOnly() {
+	if set.Depth == 0 && c.scratchOnly() {
 		return guards.Decision{}
 	}
 	c.run()
