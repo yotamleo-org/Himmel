@@ -447,7 +447,6 @@ scripts/handover/chief-kit/test-chain-push-check.sh	6
 scripts/handover/chief-kit/test-chain-state.sh	6
 scripts/handover/chief-kit/test-ci-guardrail.sh	15
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	100
-scripts/handover/chief-kit/test-compacted-check.sh	1
 scripts/handover/chief-kit/test-chief-budget.sh	3
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	45
 scripts/handover/chief-kit/test-chief-wait-b.sh	392
@@ -539,7 +538,6 @@ scripts/handover/chief/test-chief-c.sh	480
 scripts/handover/chief/test-chief.sh	241
 scripts/handover/test-append-cr-bugs.sh	1
 scripts/handover/test-append-cr-findings.sh	0
-scripts/handover/test-artifact-sync.sh	1
 scripts/handover/test-auto-commit.sh	3
 scripts/handover/test-breadcrumb.sh	3
 scripts/handover/test-bug.sh	1
@@ -555,7 +553,6 @@ scripts/handover/test-handover-root-dotenv.sh	18
 scripts/handover/test-jira-dist-primary-4456.sh	4
 scripts/handover/test-worker-handoff-threshold-docs.sh	0
 scripts/handover/test-worker-resume-brief.sh	5
-scripts/handover/test-worker-timeline.sh	8
 scripts/handover/test-launch-record.sh	0
 scripts/handover/test-lessons-sweep.sh	1
 scripts/handover/test-librarian-cadence.sh	1

@@ -6388,8 +6388,7 @@ plain fence toggle and single-line `key: value` lines, so a wrapped value is
 truncated to its first line (G11 then reports LOSS, it does not hide it);
 `lock` and `go-file` are recorded for forensics but not compared, because the
 shipped bullet carries neither; and nothing writes `last-tick.txt` yet, so the
-`--- tick` tail is normally absent. Spec:
-`scripts/handover/chief-kit/test-compacted-check.sh`.
+`--- tick` tail is normally absent.
 
 ## Claude SessionEnd Hooks
 
