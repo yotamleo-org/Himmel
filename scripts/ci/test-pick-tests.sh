@@ -155,6 +155,8 @@ done << 'ROWS'
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json go:core
 scripts/hooks/run-hook-with-bash.js go:core
+scripts/lint/staticcheck/go.mod go:controlplane
+scripts/lint/gohygiene/main.go go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
 scripts/handover/platform-dropped.re scripts/himmel/test-runtime-release-pack.sh
