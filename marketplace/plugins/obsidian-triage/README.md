@@ -136,7 +136,7 @@ ONCE per machine before the first `/ig-media-enrich` run.
 
    ```
    sudo apt install ffmpeg      # Debian, Ubuntu
-   sudo dnf install ffmpeg      # Fedora
+   sudo dnf install ffmpeg-free # Fedora
    sudo pacman -S ffmpeg        # Arch
    brew install ffmpeg          # macOS
    ```
