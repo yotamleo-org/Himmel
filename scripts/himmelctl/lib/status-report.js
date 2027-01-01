@@ -31,7 +31,6 @@ function expandHome(p) {
   const home = process.env.HOME || os.homedir();
   if (p === '~') return home;
   if (p.slice(0, 2) === '~/') return path.join(home, p.slice(2));
-  if (p.slice(0, 2) === '~\\') return path.join(home, p.slice(2).replace(/\\/g, '/'));
   return p;
 }
 
@@ -204,7 +203,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       }
       if (item.id === 'bitbucket-cli-build' && !targetUsesBitbucket(targetPath)) {
         severity = 'n/a';
-        detail = `${probe.detail} — opt-in (Bitbucket CLI: needed only when the repo origin is a Bitbucket Cloud remote; build with: cd scripts/bitbucket && npm install && npm run build)`;
+        detail = `${probe.detail} — opt-in (Bitbucket CLI: needed only when the repo origin is a Bitbucket Cloud remote; build with: cd scripts/bitbucket && npm ci && npm run build)`;
       }
       if (item.id === 'handover-wiring' && probe.cleanAbsence
           && answers && typeof answers === 'object' && answers.handover && answers.handover.mode === 'inline') {

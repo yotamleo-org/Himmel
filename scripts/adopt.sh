@@ -226,7 +226,7 @@ PORTABLE_FILES=(
   scripts/lib/user-slug.sh
   scripts/lib/forge-localgit.sh
   scripts/lib/forge-none.sh
-  scripts/cr/critics.json
+  scripts/handover/critics.json
   scripts/lib/ticket-status.sh
   scripts/lib/merge-rows-effective.py
   scripts/lib/status-marker.sh
@@ -289,6 +289,64 @@ PORTABLE_FILES=(
   scripts/lib/env-append.sh
   .claude/commands/handover-resume.md
 )
+
+CODEX_FILES=(
+  .codex/run-hook.sh
+  .codex/codex-hook-adapter.sh
+  .codex/verify-hooks.js
+)
+CODEX_HOOKS=.codex/hooks.json
+CODEX_STATE=missing
+
+plan_codex() {
+  local f="$TARGET/$CODEX_HOOKS"
+  [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  [[ -d "$TARGET/.codex" ]] || command -v codex >/dev/null 2>&1 || return 0
+  if [[ "${NODE_AVAILABLE:-1}" -eq 0 ]]; then
+    CODEX_STATE=no-node
+  elif [[ -L "$TARGET/.codex" || -L "$f" ]] || { [[ -e "$f" ]] && ! jq -es 'length <= 1 and all(.[]; type == "object"
+      and ((.hooks // {}) | type == "object") and ((.hooks.PreToolUse // []) | type == "array"))' "$f" >/dev/null 2>&1; }; then
+    CODEX_STATE=unreadable
+  else
+    CODEX_STATE=ready
+    PORTABLE_FILES+=("${CODEX_FILES[@]}")
+    SHARED_FILES+=("$CODEX_HOOKS")
+    WRITTEN_FILES+=("$CODEX_HOOKS")
+  fi
+}
+
+place_codex_hooks() {
+  local hooks="$TARGET/$CODEX_HOOKS" f absent=0
+  for f in ${COPY_REFUSED[@]+"${COPY_REFUSED[@]}"}; do [[ "$f" != .codex/* ]] || return 1; done
+  [[ -e "$hooks" ]] || absent=1
+  wire_codex_hooks "$hooks" "$DRY_RUN" || return 1
+  [[ $absent -eq 1 && $DRY_RUN -eq 0 ]] || return 0
+  prov_record create file "$hooks" --scope project --class code --row project-settings \
+    --writer adopt.sh --pre-absent --post-file "$hooks" \
+    || echo "  warning: provenance record failed for $hooks" >&2
+}
+
+say_agent_checks() {
+  local note="" none="Codex: this install set up no checks"
+  [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  [[ $DRY_RUN -eq 0 ]] || note=" after a real install"
+  echo "──── Which agents are checked in this project$note ────"
+  echo "Checked before an agent acts: reading a secrets file, and editing files while the project is on its main branch."
+  echo "Only with Claude Code: open review comments stop a merge, and harmless commands run without a question to you."
+  if [[ "${CLAUDE_AVAILABLE:-1}" -eq 0 ]]; then
+    echo "Claude Code: checks are in place, but Claude Code was not found on this computer."
+  else
+    echo "Claude Code: checks are on."
+  fi
+  case "$CODEX_STATE" in
+    ready) echo "Codex: checks are in place. Open codex in this folder once, type /hooks and approve them; until then Codex runs without them." ;;
+    missing) echo "$none, because Codex was not found. Once you have Codex, run this install again." ;;
+    no-node) echo "$none, because they need Node.js. Install Node.js and run this install again." ;;
+    unreadable) echo "$none, because $CODEX_HOOKS or its folder is a link, or it is not a valid hook file. It was left as it is; fix it and run this install again." ;;
+    *) echo "$none, because a step failed (see above). Run this install again." ;;
+  esac
+  echo "Antigravity, Grok Build, Copilot: the installer sets up no Himmel checks for them."
+}
 
 seed_merge_trust_paths() {
   local dest="$TARGET/scripts/ci/ci-trust-paths.txt"
@@ -958,12 +1016,20 @@ commit_install() {
     echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
     return 0
   fi
-  local -a paths=()
+  local -a paths=() codex=()
+  if [[ "$CODEX_STATE" == ready ]]; then
+    if git -C "$TARGET" check-ignore -q -- "$CODEX_HOOKS"; then
+      for f in "${!PORTABLE_FILES[@]}"; do [[ "${PORTABLE_FILES[f]}" != .codex/* ]] || unset "PORTABLE_FILES[f]"; done
+      echo "  Git ignores $CODEX_HOOKS in this project, so the Codex checks stay out of the install commit."
+    else
+      codex=("$CODEX_HOOKS")
+    fi
+  fi
   if [[ $DRY_RUN -eq 0 ]]; then
     find_others_edits
     for f in "${PORTABLE_FILES[@]}"; do [[ -e "$TARGET/$f" ]] || note_others_edit "$f"; done
   fi
-  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt; do
+  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt ${codex[@]+"${codex[@]}"}; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
   done
   if seeded_critics; then paths+=(scripts/cr/critics.local.json); fi
@@ -1394,25 +1460,25 @@ build_jira_cli() {
     echo "  jira CLI dist already built — skipping"
     return 0
   fi
-  local pm=""
+  local pm="" get=install
   if command -v npm >/dev/null 2>&1; then
-    pm=npm
+    pm=npm get=ci
   elif command -v bun >/dev/null 2>&1; then
     pm=bun
   fi
   if [[ -z "$pm" ]]; then
     echo "  jira CLI: skipping build (no npm or bun — install one to build dist/)." >&2
-    echo "  Manual: (cd scripts/jira && npm install && npm run build)" >&2
+    echo "  Manual: (cd scripts/jira && npm ci && npm run build)" >&2
     return 0
   fi
   echo "──── Building jira CLI (scripts/jira/dist) ────"
   if [[ $DRY_RUN -eq 1 ]]; then
-    echo "DRY: (cd scripts/jira && $pm install && $pm run build)"
+    echo "DRY: (cd scripts/jira && $pm $get && $pm run build)"
     return 0
   fi
   local ok=1
   if [[ "$pm" == "npm" ]]; then
-    ( cd "$jira_dir" && npm install --silent && npm run build --silent ) || ok=0
+    ( cd "$jira_dir" && npm ci --silent && npm run build --silent ) || ok=0
   else
     ( cd "$jira_dir" && bun install && bun run build ) || ok=0
   fi
@@ -1420,7 +1486,7 @@ build_jira_cli() {
     echo "  jira CLI built. Invoke: node $HIMMEL_ROOT/scripts/jira/dist/index.js --help"
   else
     echo "  WARNING: jira CLI build failed — continuing (the preflight flagged this too)." >&2
-    echo "  Manual: (cd scripts/jira && $pm install && $pm run build)" >&2
+    echo "  Manual: (cd scripts/jira && $pm $get && $pm run build)" >&2
   fi
 }
 
@@ -1975,7 +2041,7 @@ claude_critic_row() {
   if command -v node >/dev/null 2>&1; then
     route=$(node "${ADOPT_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind judge --no-lanes 2>/dev/null) || return 1
   else
-    route=$(jq -c '.claude_floor // empty' "$HIMMEL_ROOT/scripts/cr/critics.json" 2>/dev/null) || return 1
+    route=$(jq -c '.claude_floor // empty' "$HIMMEL_ROOT/scripts/handover/critics.json" 2>/dev/null) || return 1
   fi
   model=$(printf '%s' "$route" | jq -r '.model // empty' 2>/dev/null) || return 1
   effort=$(printf '%s' "$route" | jq -r '.effort // empty' 2>/dev/null) || return 1
@@ -1995,10 +2061,13 @@ do_core() {
   require_tools
   keep_history
   if [[ "$SCOPE" == "project" ]]; then
+    plan_codex
     snapshot_user_edits
     remember_written
     trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
-    ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
+    local -a private=(.claude/settings.local.json .claude/worktrees/ .env .single-writer)
+    [[ "$CODEX_STATE" != ready ]] || private+=(.claude/logs/)
+    ensure_git_exclude "${private[@]}" || exit 1
     copy_portable
     writes scripts/ci/ci-trust-paths.txt seed_merge_trust_paths
     writes scripts/cr/critics.local.json seed_claude_only_critics
@@ -2015,6 +2084,7 @@ do_core() {
       GIVEN_ITEMS+=(wiring-pretooluse)
       writes .claude/settings.json wire_merge_gate "$merge_container_created"
     fi
+    if [[ "$CODEX_STATE" == ready ]]; then writes "$CODEX_HOOKS" place_codex_hooks || CODEX_STATE=failed; fi
     local local_absent=0
     [[ -e "$TARGET/.claude/settings.local.json" || -L "$TARGET/.claude/settings.local.json" ]] || local_absent=1
     wire_local_trio
@@ -2119,4 +2189,5 @@ copy_refused_exit
 if [[ $QMD_READY -eq 1 ]]; then
   echo "Local search uses small local models. To change them: bash $HIMMEL_ROOT/scripts/luna/qmd-embed-model.sh set gemma|qwen|remote"
 fi
+if [[ "$SCOPE" == project && "$PROFILE" != luna ]]; then say_agent_checks; fi
 echo "──── Done ────"

@@ -54,7 +54,6 @@ function run({ checkout = null, main = null, conf = null, faults = {} }) {
       ...baseEnv,
       HOME: home,
       HIMMEL_POLICY_FOLLOWS_HOME: '1',
-      USERPROFILE: home,
       HIMMELCTL_CACHE_DIR: join(home, 'cache'),
       FAULTS: JSON.stringify(Object.fromEntries(Object.entries(faults).map(([name, code]) => [files[name], code]))),
     },

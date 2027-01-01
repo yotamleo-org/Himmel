@@ -28,7 +28,7 @@ cleanup() {
 trap cleanup EXIT
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 
-INSTALL_ENGINE_LIB="$(winpath "$install_engine_lib")"
+INSTALL_ENGINE_LIB="$install_engine_lib"
 export INSTALL_ENGINE_LIB
 
 outA=$("$node_bin" -e "
@@ -62,6 +62,19 @@ echo "$outA" | jq -e '[.[].id] == ["wire-a","wire-b","plugins-a","qmd-a","dep-a"
   || fail "case a: expected the 6 entries in deps[] order (got: $(echo "$outA" | jq -c '[.[].id]'))"
 echo "ok: case a — planInstall orders 6 per-item-type entries in deps[] order"
 
+mkdir -p "$work/lockbin" "$work/lockdir"
+cat >"$work/lockbin/npm" <<'STUB'
+#!/bin/sh
+[ "$1" != install ] || echo rewritten > package-lock.json
+STUB
+chmod +x "$work/lockbin/npm"
+echo original >"$work/lockdir/package-lock.json"
+build_cmd=$(echo "$outA" | jq -r '.[] | select(.id == "build-a") | .args[1]')
+lock_bash=$(command -v bash)
+PATH="$work/lockbin" "$lock_bash" -c "$build_cmd" himmel-build "$work/lockdir" || fail "case a: the build command failed: $build_cmd"
+[ "$(cat "$work/lockdir/package-lock.json")" = original ] || fail "case a: the build rewrote the lock file, so the next update refuses: $build_cmd"
+echo "ok: case a — a build with npm leaves the lock file alone"
+
 outB=$("$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
@@ -80,7 +93,7 @@ mkdir -p "$fixtureRepo/scripts/lib"
 markerOk="$work/marker-ok"
 cat > "$fixtureRepo/scripts/lib/wire-statusline.sh" <<SH
 #!/usr/bin/env bash
-echo done > "$(winpath "$markerOk")"
+echo done > "$markerOk"
 exit 0
 SH
 cat > "$fixtureRepo/scripts/lib/wire-pretooluse-hooks.sh" <<'SH'
@@ -89,9 +102,9 @@ exit 1
 SH
 fixtureTarget="$work/target"; mkdir -p "$fixtureTarget"
 
-FIXTURE_REPO="$(winpath "$fixtureRepo")"
-FIXTURE_TARGET="$(winpath "$fixtureTarget")"
-PLAN_CDE_PATH="$(winpath "$work/plan-cde.json")"
+FIXTURE_REPO="$fixtureRepo"
+FIXTURE_TARGET="$fixtureTarget"
+PLAN_CDE_PATH="$work/plan-cde.json"
 export FIXTURE_REPO FIXTURE_TARGET PLAN_CDE_PATH
 "$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
@@ -314,7 +327,7 @@ echo "ok: case o — no HIMMELCTL_SUDO_PASSWORD + 2 linux dep items: the diagnos
 stderrLogP="$work/stderr-p.txt"
 stdoutLogP="$work/stdout-p.txt"
 planOutP="$work/plan-out-p.json"
-HIMMELCTL_SUDO_PASSWORD='p-secret-pw' PLAN_OUT_P="$(winpath "$planOutP")" "$node_bin" -e "
+HIMMELCTL_SUDO_PASSWORD='p-secret-pw' PLAN_OUT_P="$planOutP" "$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
   { id: 'dep-x', deps: [], install: { type: 'dep' }, probe: { type: 'dep', cmd: 'toolone' } },
@@ -460,7 +473,7 @@ echo "$outY" | jq -e '.result.failed | length == 1 and .[0].id == "no-bash"' >/d
 echo "$outY" | jq -e '.result.failed[0].reason | test("no usable bash found")' >/dev/null \
   || fail "case y: the failure reason should name the missing bash, not a generic spawn error (got: $outY)"
 echo "$outY" | jq -e '.spawned == 0' >/dev/null \
-  || fail "case y: the entry must be REFUSED before any spawn — spawning the bare 'bash' is exactly the WSL-stub launch this resolution exists to prevent (got: $outY)"
+  || fail "case y: the entry must be REFUSED before any spawn — spawning the bare 'bash' is exactly the unchecked launch this resolution exists to prevent (got: $outY)"
 echo "ok: case y — a cmd:'bash' entry with no resolvable bash is refused before any spawn, naming the missing bash"
 
 repoZ="$work/repoZ"; mkdir -p "$repoZ/scripts/machine-setup"
@@ -472,8 +485,8 @@ jq '.enabledPlugins["obsidian-second-brain@himmel"] = true' "$f" > "$f.tmp" && m
 STUB
 homeZ="$work/homeZ"; mkdir -p "$homeZ/.claude"
 printf '{"enabledPlugins":{"obsidian-second-brain@himmel":false,"himmel-ops@himmel":true}}\n' > "$homeZ/.claude/settings.json"
-REPO_Z="$(winpath "$repoZ")"
-HOME_Z="$(winpath "$homeZ")"
+REPO_Z="$repoZ"
+HOME_Z="$homeZ"
 export REPO_Z HOME_Z
 unset CLAUDE_CONFIG_DIR
 outZ=$("$node_bin" -e "
@@ -498,7 +511,7 @@ echo "ok: case z — a user-scope plugins install logs each enabledPlugins chang
 cfgZ2="$work/cfgZ2"; mkdir -p "$cfgZ2"
 printf '{"enabledPlugins":{"obsidian-second-brain@himmel":false}}\n' > "$cfgZ2/settings.json"
 printf '{"enabledPlugins":{"obsidian-second-brain@himmel":false}}\n' > "$homeZ/.claude/settings.json"
-CFG_Z2="$(winpath "$cfgZ2")"
+CFG_Z2="$cfgZ2"
 export CFG_Z2
 outZ2=$("$node_bin" -e "
 const { planInstall, runInstall } = require(process.env.INSTALL_ENGINE_LIB);

@@ -6,6 +6,9 @@ piece works (the compat matrix, port/guard/accept decisions, prompt-anatomy
 differences), see [`docs/internals/harness-compat.md`](../internals/harness-compat.md).
 This guide is the operational checklist; that doc is the reference.
 
+This page is about the himmel checkout itself. For Codex in a project of your
+own, see [Which agents are checked in your project](install.md#which-agents-are-checked-in-your-project).
+
 > **Status:** Codex is the primary non-Claude harness. The hook adapter,
 > AGENTS.md rule file, plugins, the `.agents/skills` pointer stubs, and the two
 > plugin-delivered security guards are all live-verified under **codex-cli

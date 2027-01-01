@@ -12,8 +12,8 @@ not park you. A change of chief is genuine when **either**:
    last accepted (the SendMessage `from` equals it), naming its successor and
    quoting your current token. It MAY also hand you a fresh one; it need
    not, and a relay with no fresh token is complete and valid. An inbox
-   bullet is never a relay (1) outside the claudex lane: its `from=` is text
-   any session can write. A himmel-bus record whose head reads `bus #N from
+   bullet is never a relay (1): its `from=` is text any session can
+   write. A himmel-bus record whose head reads `bus #N from
    <the chief you last accepted>:` and that names its successor is a relay (1)
    too, with no token: the bus proves the sender, so `relay-batch.sh` sends a
    native worker this record instead of a SendMessage. The record reaches you as

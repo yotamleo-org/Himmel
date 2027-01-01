@@ -65,7 +65,7 @@ if has_for_now "$PAGE"; then bad "NOW: no 'for now' reach tag" "$(page_text "$PA
 portable=$(portable_files)
 text=$(page_text "$PAGE" | tr -s ' \n' '  ')
 missing=""
-for f in scripts/hooks/block-unresolved-cr-merge.sh scripts/lib/review-merge-gate.sh scripts/cr/critics.json; do
+for f in scripts/hooks/block-unresolved-cr-merge.sh scripts/lib/review-merge-gate.sh scripts/handover/critics.json; do
   grep -qxF "$f" <<< "$portable" || missing="$missing $f"
 done
 if ! grep -qF '**In your own project.**' <<< "$text"; then
