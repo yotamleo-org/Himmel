@@ -119,10 +119,10 @@ mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
-pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox (refused:|start unclear) / { second = $0; next } { last = $0 } /^start refused: / { exit } END { print (last == "" ? second : last) }' | plain; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox (refused:|start unclear|copy failed)/ { second = $0; next } { last = $0 } /^start refused: / { exit } END { print (last == "" ? second : last) }' | plain; }
 instabox_said() {
     local said
-    said=$(sed -n -e 's/^boat-pool: instabox refused: //p' -e 's/^boat-pool: instabox \(start unclear \)/\1/p' "$tmp/stderr" | tail -n 1 | plain)
+    said=$(sed -n -e 's/^boat-pool: instabox refused: //p' -e 's/^boat-pool: instabox \(start unclear\)/\1/p' -e 's/^boat-pool: instabox \(copy failed\)/\1/p' "$tmp/stderr" | tail -n 1 | plain)
     case "$said" in
         "unpublished change to guard or trust files" | "vm.places keeps unpublished commits off InstaBox") said="$said; use the Mac, or ask again after the push" ;;
         "barred ticket" | "unknown ticket or internal change" | "shared guard policy or barred list denied the change"*) said="$said; use the Mac" ;;
@@ -670,7 +670,7 @@ take_answer() {
 }
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
-    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit off="" closed=""
+    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit off="" closed="" insta
     local -a pool
     place=$1 why="" second=""
     if [ "$place" = boat ]; then
@@ -693,7 +693,8 @@ ask() {
         wait "$pool_pid"
         rc=$?
         pool_pid=""
-        said=$(pool_said "$place") second=$(instabox_said)
+        said=$(pool_said "$place")
+        [ "$place" != boat ] || { insta=$(instabox_said) second=${insta:-$second}; }
         [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
         if [ "$SECONDS" -ge "$until" ]; then
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
@@ -718,7 +719,7 @@ ask() {
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
         boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
     esac
-    case "$said" in "instabox refused: "* | "instabox start unclear "*) why=$closed; return 1 ;; esac
+    case "$said" in "instabox refused: "* | "instabox start unclear"* | "instabox copy failed"*) why=$closed; return 1 ;; esac
     why="${said:-the run ended with exit $rc}"
     return 1
 }
