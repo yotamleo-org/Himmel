@@ -1308,7 +1308,7 @@ test('the deleted checks are really gone, and Node, Go and the Codex adapter hol
   const go = readFileSync(join(HERE, '../../core/internal/dispatch/dispatch.go'), 'utf8').split('var removedChecks = map[string]bool{')[1].split('\n}')[0];
   assert.deepEqual([...go.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [...REMOVED_CHECKS]);
   const codex = readFileSync(join(HERE, '../../.codex/codex-hook-adapter.sh'), 'utf8').split('removed_check() {')[1].split('\n}')[0];
-  assert.deepEqual(codex.match(/[a-z-]+\.sh/g), [...REMOVED_CHECKS]);
+  assert.deepEqual(codex.match(/[a-z0-9-]+\.sh/g), [...REMOVED_CHECKS]);
 });
 
 test('--chain refuses --optional/--fail-closed-when and an empty member list', () => {
@@ -6058,10 +6058,10 @@ test('S6: a Codex payload (no CLAUDE_PROJECT_DIR) whose cwd is outside himmel ne
   try {
     const name = 'redirect-webfetch-walled-hosts.sh';
     const pluginRoot = gatePlugin(fx, [name]);
-    const run = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.foreign, project: null, pluginRoot });
+    const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: null, pluginRoot });
     assert.equal(run.status, 0, run.stderr);
     assert.equal(gateRan(fx, name), false, 'the plugin-local script did not run');
-    const inside = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.sibling, project: null, pluginRoot });
+    const inside = gateEntryRun(fx, name, { cwd: fx.sibling, project: null, pluginRoot });
     assert.equal(inside.status, 0, inside.stderr);
     assert.equal(gateRan(fx, name), true, 'inside himmel the same call runs the script');
   } finally {
