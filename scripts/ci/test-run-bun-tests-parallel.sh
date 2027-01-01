@@ -126,6 +126,29 @@ printf 'PASS: a flake beside a bucket that fails twice keeps its first failure\n
 { grep -q '^\[FLAKE\] fx — these passed on the single retry' "$tmp/output" && [ "$(wc -l < "$tmp/ledger.jsonl")" -eq 1 ] && grep -q 'f3 flaky' "$tmp/ledger.jsonl" && ! grep -q 'f2 two' "$tmp/ledger.jsonl"; } ||
   { printf 'FAIL: a flake beside a lasting failure must be named and written to the ledger alone\n'; cat "$tmp/output" "$tmp/ledger.jsonl"; exit 1; }
 printf 'PASS: a flake beside a lasting failure is named and written to the ledger\n'
+
+mkdir -p "$tmp/mix" || exit 1
+cat > "$tmp/mix/a.test.ts" <<'TS'
+import { test, expect } from "bun:test";
+test("same name", () => expect(1).toBe(2));
+TS
+cat > "$tmp/mix/b.spec.ts" <<'TS'
+import { test, expect } from "bun:test";
+import { appendFileSync, readFileSync } from "node:fs";
+const path = process.env.BUN_PAR_RUNS + "/b";
+appendFileSync(path, "x\n");
+const second = readFileSync(path, "utf8").split("\n").length > 2;
+test("same name", () => expect(second).toBe(true));
+(second ? test.skip : test)("left out", () => expect(1).toBe(2));
+TS
+rm -rf "$tmp/runs" "$tmp/ledger.jsonl"; mkdir -p "$tmp/runs" || exit 1
+rc=0
+(cd "$tmp" && BUN_TEST_JOBS=1 GITHUB_STEP_SUMMARY="$tmp/summary" bash "$RUNNER" mix mix --dots > "$tmp/output" 2>&1) || rc=$?
+{ [ "$rc" -eq 1 ] && [ "$(wc -l < "$tmp/ledger.jsonl")" -eq 1 ] && grep -q 'b\.spec\.ts:.*same name' "$tmp/ledger.jsonl" && ! grep -q 'a\.test\.ts\|left out' "$tmp/ledger.jsonl"; } ||
+  { printf 'FAIL: only a test that ran and passed on the retry is a flake, under its own file (rc=%s)\n' "$rc"; cat "$tmp/output" "$tmp/ledger.jsonl"; exit 1; }
+{ grep -q '^### FLAKE: some tests passed on the single retry, others failed twice$' "$tmp/summary" && ! grep -q 'suite passed' "$tmp/summary"; } ||
+  { printf 'FAIL: the summary must not say that a suite with a lasting failure passed\n'; cat "$tmp/summary"; exit 1; }
+printf 'PASS: a skipped test is no flake, a spec file keeps its own name, and the summary names the lasting failure\n'
 mkdir -p "$tmp/turns" || exit 1
 cat > "$tmp/turns/both.test.ts" <<'TS'
 import { test, expect } from "bun:test";

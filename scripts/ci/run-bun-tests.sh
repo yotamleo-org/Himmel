@@ -141,7 +141,7 @@ run_bucket() {
   export BUN_TEST_PART=1/1
   [ ! -s "$logs/part.$i" ] || BUN_TEST_PART=$(<"$logs/part.$i")
   rm -f "$logs/$i.xml"
-  while IFS= read -r l; do args+=("$l"); done < "$logs/args.$i"
+  while IFS= read -r l; do [ "$a$l" = 2--dots ] || args+=("$l"); done < "$logs/args.$i"
   if [ "$nb" -eq 1 ]; then
     bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
     rc=${PIPESTATUS[0]}
@@ -268,7 +268,7 @@ if [ "${#failed[@]}" -eq 0 ]; then
   exit 0
 fi
 record_flake() {
-  local cases="$1" ledger repo sha escaped retry_elapsed_ms=$(( (SECONDS - start) * 1000 ))
+  local cases="$1" title="$2" ledger repo sha escaped retry_elapsed_ms=$(( (SECONDS - start) * 1000 ))
   ledger="${SUITE_FLAKE_LEDGER:-${HOME:+$HOME/.himmel/suite-flake-ledger.jsonl}}"
   repo="${SUITE_FLAKE_REPO_ID:-}"
   if [ -z "$repo" ] && [ -r "$ROOT/scripts/lib/flake-repo-id.sh" ]; then
@@ -296,7 +296,7 @@ record_flake() {
   fi
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ ! -L "$GITHUB_STEP_SUMMARY" ]; then
     # shellcheck disable=SC2016 # Markdown backticks are literal.
-    printf '\n### FLAKE: suite passed on single retry\n\n- `%s` (first rc=%s, retry_ms=%s)\n' "$suite" "$first_rc" "$retry_elapsed_ms" >> "$GITHUB_STEP_SUMMARY" || true
+    printf '\n### FLAKE: %s\n\n- `%s` (first rc=%s, retry_ms=%s)\n' "$title" "$suite" "$first_rc" "$retry_elapsed_ms" >> "$GITHUB_STEP_SUMMARY" || true
   fi
 }
 recovered_cases() {
@@ -305,11 +305,11 @@ recovered_cases() {
     [ ! -e "$logs/$i.2.stopped" ] || continue
     grep -Eq 'Ran [0-9]+ tests? across' "$logs/$i.2.log" || continue
     awk '
-      { key = $0; sub(/ \[[0-9.]+m?s\]$/, "", key) }
-      /\.test\.[cm]?[jt]sx?:/ { file = $0; next }
-      !/^\(fail\)/ { next }
-      FILENAME == ARGV[1] { again[file key]; next }
-      !((file key) in again) { print substr(file, 1, 300); print substr($0, 1, 300) }
+      /[._](test|spec)\.[cm]?[jt]sx?:$/ { file = $0; next }
+      !/^\((pass|fail)\) / { next }
+      { key = file substr($0, 7); sub(/ \[[0-9.]+m?s\]$/, "", key) }
+      FILENAME == ARGV[1] { if (/^\(pass/) passed[key]; else again[key]; next }
+      /^\(fail/ && (key in passed) && !(key in again) { print substr(file, 1, 300); print substr($0, 1, 300) }
     ' "$logs/$i.2.log" "$logs/$i.1.log"
   done | head -n 6
 }
@@ -342,7 +342,7 @@ for i in "${failed[@]}"; do
   recovered=$(recovered_cases)
   if [ -n "$recovered" ]; then
     printf '[FLAKE] %s — these passed on the single retry, others failed twice:\n%s\n' "$suite" "$recovered"
-    record_flake "$recovered"
+    record_flake "$recovered" "some tests passed on the single retry, others failed twice"
   fi
   printf '[FAIL] %s — failed both attempts (first rc=%s, retry rc=%s)\n' "$suite" "$(bucket_rc "$i" 1)" "$rc"
   finish "$rc"
@@ -354,5 +354,5 @@ if ! merge_junit; then
 fi
 printf '[FLAKE] %s — passed on single retry (first rc=%s, retry_ms=%s)\n' "$suite" "$first_rc" "$retry_elapsed_ms"
 cases=$(awk '/^\[TIMEOUT\]/ {hung=hung substr($0,1,300) "\n"; next} /\.test\.[cm]?[jt]sx?:/ {file=$0} /\(fail\)|^[[:space:]]*(not ok|FAIL|\[FAIL\])/ {if (++n <= 3) rows=rows substr(file,1,300) "\n" substr($0,1,300) "\n"} END {printf "%s%s", hung, rows}' "$logs/1.log")
-record_flake "$cases"
+record_flake "$cases" "suite passed on single retry"
 exit 1
