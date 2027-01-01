@@ -14,7 +14,7 @@ main=""
 [ ! -e "$root/.git" ] || main="$(git_clean -C "$root" for-each-ref --format='%(refname)' refs/heads/main 2>&1)" || exit 2
 case "$main" in
   refs/heads/main) text="$(git_clean -C "$root" show "refs/heads/main:$list")" || exit 2 ;;
-  '') text="$(cat "$root/$list")" || exit 2 ;;
+  ''|refs/heads/main/*) text="$(cat "$root/$list")" || exit 2 ;;
   *) echo "critic-model.sh: cannot read main: $main" >&2; exit 2 ;;
 esac
 printf '%s' "$text" | node -e '
