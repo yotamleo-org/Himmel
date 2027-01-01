@@ -11,43 +11,18 @@ jobs:
       fail-fast: false
       matrix:
         suite:
-          - scripts/test-adopt-commit-edits.sh
-          - scripts/test-adopt-commit-settings.sh
-          - scripts/test-adopt-commit-staged.sh
+          - scripts/handover/chief/test-chief-c.sh
+          - scripts/handover/chief/test-chief-b.sh
+          - scripts/handover/chief-kit/test-tick-rmqueue.sh
+          - scripts/handover/chief-kit/test-tick-state-db.sh
+          - scripts/handover/chief-kit/test-tick-b.sh
+          - scripts/handover/chief-kit/test-next-dispatchable.sh
+          - scripts/handover/chief-kit/test-chief-wait-r0.sh
+          - scripts/handover/chief-kit/test-chief-wait-stream.sh
+          - scripts/test-adopt-features.sh
+          - scripts/test-adopt-sequences.sh
           - scripts/test-adopt.sh
-          - scripts/test-adopt-claude-only-gate.sh
-          - scripts/himmelctl/test/test-adopt-guard-optin.sh
-          - scripts/test-adopt-provenance.sh
-          - scripts/test-uninstall-leftovers.sh
-          - scripts/test-uninstall-provenance.sh
-          - scripts/test-uninstall-provenance-qmd.sh
-          - scripts/test-uninstall-two-projects.sh
-          - scripts/test-uninstall.sh
-          - scripts/hooks/test-block-edit-live-settings.sh
-          - scripts/hooks/test-block-read-secrets.sh
-          - scripts/lib/test-go-gate.sh
-          - scripts/cr/test-impacted-suites.sh
-          - scripts/cr/test-impacted-suites-b.sh
-          - scripts/cr/test-pr-check-offbox.sh
-          - scripts/cr/test-pr-check-offbox-c.sh
-          - scripts/cr/test-pr-check-rounds-h.sh
-          - scripts/cr/test-pr-check-rounds.sh
-          - scripts/cr/test-clear-cr-marker.sh
-          - scripts/hooks/test-antigravity-adapter-e2e.sh
-          - scripts/handover/chief-kit/test-tick.sh
-          - scripts/handover/chief-kit/test-tick-fields-late-pool.sh
-          - scripts/handover/chief-kit/test-current-base-interaction.sh
-          - scripts/station-ops/test-policy-parity.sh
-          - scripts/test-check-ci.sh
-          - scripts/lanes/test-keep-floor.sh
-          - scripts/cr/test-critic-panel-pair.sh
-          - scripts/lanes/tests/test-stop-worker.sh
-          - scripts/handover/chief-kit/test-gen-briefs.sh
-          - scripts/handover/chief-kit/test-go.sh
-          - scripts/handover/chief-kit/test-ready-check-c.sh
-          - scripts/handover/test-merge-on-green.sh
-          - scripts/handover/test-merge-on-green-b.sh
-          - scripts/test-adopt-commit-repeat.sh
+          - scripts/himmelctl/test/test-wizard-save-profile.sh
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
