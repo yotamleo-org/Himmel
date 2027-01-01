@@ -2,7 +2,6 @@
 # scripts/guardrails/test-checks-list.sh - checks.json explains every wired check, and names no check that nothing starts
 #
 # Promise: a check that is started but not explained to the user, or explained but not started, is noticed
-# Platform guard: POSIX bash 3.2+, node.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
