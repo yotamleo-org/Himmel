@@ -19,7 +19,7 @@ if ! tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null); the
     exit 2
 fi
 case "$tool" in
-    Bash|PowerShell) ;;
+    Bash) ;;
     *) exit 0 ;;
 esac
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || exit 2
@@ -38,11 +38,12 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     echo "block-infra-destroy: cannot load $_gu_lib - failing closed" >&2
     exit 2
 fi
-guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
-if [ "$tool" != PowerShell ]; then
-    guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
-    guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
+if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | "${BASH:-bash}" "${BASH_SOURCE[0]}" >/dev/null; then
+    echo "    (denied with its special blanks read as ordinary spaces)" >&2
+    exit 2
 fi
+guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 
 if [ ! -r "$TABLE" ]; then
     echo "block-infra-destroy: cannot read verbs table $TABLE - failing closed" >&2
@@ -176,7 +177,7 @@ scan_words() {
     eval_segment "$bin" "$@"
 }
 
-if [ "$tool" != PowerShell ] && [ "${GU_TOKENIZED:-0}" = 1 ]; then
+if [ "${GU_TOKENIZED:-0}" = 1 ]; then
     s=0
     while [ "$s" -lt "$ST_NSEG" ]; do
         if [ "${GU_LOOKUP[s]:-0}" = 0 ]; then

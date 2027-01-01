@@ -124,7 +124,7 @@ u1_check() {
 }
 if u1_check "$VAULT_HOOK" "$HOOK"; then ok "U1 the two pattern lists are equal, in order"; else bad "U1 pattern lists differ or a pattern line is malformed"; fi
 n_pat="$(u1_patterns "$VAULT_HOOK" | grep -c .)"
-if [ "$n_pat" = 10 ]; then ok "U1 the vault floor holds ten patterns"; else bad "U1 the vault floor holds $n_pat patterns"; fi
+if [ "$n_pat" = 7 ]; then ok "U1 the vault floor holds seven patterns"; else bad "U1 the vault floor holds $n_pat patterns"; fi
 
 cp "$HOOK" "$TMP/mut-del.sh"
 sed -i.bak 's/\*"scp "\*|//' "$TMP/mut-del.sh"

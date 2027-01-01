@@ -106,7 +106,7 @@ kind "rm" is a release-manager session, not a worker: the brief is the fenced bl
 docs/handover/rm-brief-template.md filled in; it runs on the release-manager profile.
 Required: kind, label, keys, slug, release (letters, digits, `.`, `_`, `-`), versions (current
 first), epoch (the lease epoch the RM must find, an integer from 0), state_dir (the absolute
-release/<R>/ directory), mode (observe|live). Optional: model (default claude-opus-5-6). It has no
+release/<R>/ directory). Optional: model (default claude-opus-5-6). It has no
 branch, worktree or scope; the lane is native. The doc is `<KEY>-<label>-rm-<release>-<date>.md`.
 
 kind "proof" is a worker whose leg runs a ticket's Proof and DoD steps read-only and writes evidence, never a PR: the
@@ -215,7 +215,7 @@ repo =os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '
 
 
 REQUIRED = ['label', 'keys', 'slug', 'branch', 'title', 'desc', 'why', 'prior', 'scope', 'scope_short', 'commit']
-RM_REQUIRED = ['label', 'keys', 'slug', 'release', 'versions', 'state_dir', 'mode']
+RM_REQUIRED = ['label', 'keys', 'slug', 'release', 'versions', 'state_dir']
 BUS_NAME_MAX = 128
 RELAUNCH_NAME_GROWTH = len('b-RESUME')
 
@@ -445,8 +445,6 @@ def validate_rm(worker, i):
     sd = worker['state_dir'].rstrip('/')
     if '\n' in sd or os.path.basename(sd) != worker['release'] or os.path.basename(os.path.dirname(sd)) != 'release':
         die('rm worker %s: state_dir %r must end in release/%s' % (label, worker['state_dir'], worker['release']))
-    if worker['mode'] not in ('observe', 'live'):
-        die('rm worker %s: mode %r must be observe or live' % (label, worker['mode']))
     if worker.get('lane', 'native') != 'native':
         die('rm worker %s: lane %r is refused; the release manager is native-lane only' % (label, worker['lane']))
     if worker.get('ab_arm') is not None:
@@ -1505,7 +1503,6 @@ def render_rm_brief(l, ctx):
         ('<versions, current first>', l['versions']),
         ('<chief session name>', ctx['chief']),
         ('<HANDOVER_DIR>', ctx['hroot']),
-        ('<observe|live>', l['mode']),
         ('<versions>', l['versions']),
         ('<doc stem>', l['stem']),
         ('<doc>', os.path.join(ctx['bucket'], l['stem'] + '.md')),

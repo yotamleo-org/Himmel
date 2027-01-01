@@ -69,7 +69,7 @@ if (blocks.length) import('pele/lazy').then(({ mountAsync }) => {
 export default defineConfig({
   site: SITE_ORIGIN,
   base: BASE,
-  redirects: { '/adoption-trail': `${BASE}/adoption-trail.html`, '/guide/dev-graph': `${BASE}/guide/dev-graph.html` },
+  redirects: { '/adoption-trail': `${BASE}/adoption-trail.html`, '/guide/dev-graph': `${BASE}/guide/dev-graph.html`, '/guide/how-a-change-ships': `${BASE}/guide/how-a-change-ships.html` },
   markdown: { remarkPlugins: [[remarkDocs, { base: BASE, allow: ALLOW, html: HTML_PASSTHROUGH }]] },
   integrations: [
     starlight({
@@ -93,7 +93,7 @@ export default defineConfig({
           label: 'Use it',
           items: [
             { label: 'The daily loop', slug: 'daily-loop' },
-            { label: 'The development graph', link: '/guide/dev-graph.html' },
+            { label: 'How a change ships', link: '/guide/how-a-change-ships.html' },
             { label: 'Slash commands', slug: 'commands-catalog' },
             { label: 'The himmelctl command', slug: 'himmelctl' },
             { label: 'Settings & configuration', slug: 'configuration' },
@@ -184,7 +184,6 @@ export default defineConfig({
                     { label: 'Running under Codex', slug: 'setup/codex' },
                   ],
                 },
-                { label: 'Cloud sessions', slug: 'setup/cloud-environment' },
                 {
                   label: 'Optional subsystems',
                   items: [

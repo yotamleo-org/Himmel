@@ -49,6 +49,23 @@ is_dirty_tracked() {
     [ -n "$out" ]
 }
 
+JIRA_LOCK=scripts/jira/package-lock.json
+restore_own_lock_change() {
+    [ "$(git -C "$ROOT" status --porcelain --untracked-files=no)" = " M $JIRA_LOCK" ] || return 0
+    [ -z "$(git -C "$ROOT" diff --summary -- "$JIRA_LOCK")" ] || return 0
+    git -C "$ROOT" show "HEAD:$JIRA_LOCK" | jq --indent 2 --slurpfile mine "$ROOT/$JIRA_LOCK" '
+        .packages |= with_entries((($mine[0].packages[.key] // {}) | [has("libc"), has("peer")]) as $has
+        | if $has[0] then . else del(.value.libc) end | if $has[1] then . else del(.value.peer) end)' |
+        cmp -s - "$ROOT/$JIRA_LOCK" || return 0
+    git -C "$ROOT" restore -- "$JIRA_LOCK" || return 0
+    echo "update: put $JIRA_LOCK back. An earlier install or update of Himmel had changed it, and it held nothing of yours."
+}
+
+lock_change_hint() {
+    git -C "$ROOT" diff --quiet HEAD -- "$JIRA_LOCK" 2>/dev/null ||
+        printf ' If you did not change %s yourself, put it back with: git -C %q restore --staged --worktree -- %s' "$JIRA_LOCK" "$ROOT" "$JIRA_LOCK"
+}
+
 report_plugin_gap() {
     local market_json="${HIMMEL_MARKETPLACE_JSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
     local installed_json="${HIMMEL_INSTALLED_PLUGINS_JSON:-$HOME/.claude/plugins/installed_plugins.json}"
@@ -1871,6 +1888,11 @@ update_config_ui() {
     echo "==> config UI rebuild (scripts/config-ui/agui-web/dist)"
     bun=$(resolve_bun 2>/dev/null) || bun=""
     if [ -z "$bun" ]; then
+        if [ ! -d "$web/dist" ] && [ ! -e "${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/$unit" ]; then
+            rm -f "$pending"
+            STATUS_config_ui="skipped"; DETAIL_config_ui="not set up here — to use it, install bun (https://bun.sh) and run: himmelctl ui"
+            return 0
+        fi
         mkdir -p "${pending%/*}" 2>/dev/null && : > "$pending" 2>/dev/null || true
         STATUS_config_ui="failed"; DETAIL_config_ui="bun not on PATH — the config UI was not rebuilt; $unit (if running) still serves the old build; install bun, the next update retries"
         return 1
@@ -1969,7 +1991,7 @@ update_cgroup_watch() {
     fi
     [ "$gitdir" = "$common" ] || return 0
     for name in warden sampler; do
-        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
+        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../handover/chief-kit/redact.mjs ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
         [ "$name" != warden ] || files="cgroup-warden.ts ../config-ui/agui/fleet.ts $files"
         grep -Fxq "ExecStart=/usr/bin/env bun $dir/cgroup-$name.ts" "$units/$unit" 2>/dev/null || continue
         state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
@@ -4236,7 +4258,7 @@ _channel_follow() {
         fi
         if is_dirty_tracked "$ROOT"; then
             STATUS_pull="failed"
-            DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run"
+            DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run.$(lock_change_hint)"
             return 1
         fi
         before="$describe"
@@ -4901,7 +4923,7 @@ if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" !=
     if [ -L "$(dirname "$ROOT")/current" ] && [ "$(dirname "$ROOT")/current" -ef "$ROOT" ]; then
         NONGIT_ROUTE="run \`himmelctl update\` — this is a versioned release-tarball install ($(dirname "$ROOT")/current), which it updates by download, sha256 verify, extract into a new version directory and an atomic swap of current"
     else
-        NONGIT_ROUTE="update through the package manager that installed it (Arch: pacman -Syu himmel), or download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $ROOT first) — extracting over the existing tree keeps files the new release deleted"
+        NONGIT_ROUTE="use the way it was installed: for an Arch package, set the new version and checksum in packaging/aur/PKGBUILD and run makepkg -si there (himmel is not on the AUR yet); for a release tarball, download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $ROOT first) — extracting over the existing tree keeps files the new release deleted"
     fi
     if [ "${1:-}" != "--check" ] && [ "${1:-}" != "--dry-run" ]; then
         echo "update: $ROOT is not a git checkout (no .git), so there is no upstream to pull — nothing was changed." >&2
@@ -4953,11 +4975,12 @@ if [ "${1:-}" = "--only" ]; then
     only_rc=0
     case "$only_item" in
         pull)
+            restore_own_lock_change
             if is_dirty_tracked "$ROOT"; then
                 if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
                     echo "update --only pull: dirty tree — HIMMEL_UPDATE_AUTOSTASH=1, autostashing local changes around the pull." >&2
                 else
-                    echo "update --only pull: checkout has uncommitted changes — refusing to pull into a dirty tree." >&2
+                    echo "update --only pull: checkout has uncommitted changes — refusing to pull into a dirty tree.$(lock_change_hint)" >&2
                     echo "        (or set HIMMEL_UPDATE_AUTOSTASH=1 to autostash them around the pull)." >&2
                     exit 1
                 fi
@@ -5211,6 +5234,7 @@ fi
 
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
 
+skipped pull || restore_own_lock_change
 if ! skipped pull && is_dirty_tracked "$ROOT"; then
     if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
         echo "" >&2
@@ -5218,7 +5242,7 @@ if ! skipped pull && is_dirty_tracked "$ROOT"; then
     else
         echo "" >&2
         echo "update: checkout has uncommitted changes — refusing to pull into a dirty tree." >&2
-        echo "        commit or stash your changes, then re-run." >&2
+        echo "        commit or stash your changes, then re-run.$(lock_change_hint)" >&2
         echo "        (or set HIMMEL_UPDATE_AUTOSTASH=1 to autostash them around the pull)." >&2
         exit 1
     fi

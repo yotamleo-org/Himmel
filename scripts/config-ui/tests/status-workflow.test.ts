@@ -99,7 +99,7 @@ const draw = (over: object = {}, ui: Record<string, any> = {}, go = (_p: any) =>
 const svgNodes = (root: El) => root.byClass("pele-node");
 const nodeById = (root: El, id: string) => svgNodes(root).find((e) => e.dataset.id === id);
 
-test("Whole chain draws today's 10 main-line states and 6 side ways, and nothing of the old way", () => {
+test("the one chart draws today's 10 main-line states and 6 side ways, and nothing of the old way", () => {
   const root = draw();
   const ids = svgNodes(root).map((e) => e.dataset.id);
   expect(ids).toEqual([
@@ -110,25 +110,18 @@ test("Whole chain draws today's 10 main-line states and 6 side ways, and nothing
   expect(root.textContent).not.toMatch(/\bsignature|signed|go signed|waiting for go|checklist|review limit|limit reached|desk|verdict|paper|critic/i);
   expect(nodeById(root, "passed")!.textContent).toContain("Checks passed");
   expect(nodeById(root, "queue")!.textContent).toContain("Merge queue");
-  expect(root.textContent).toContain("Whole chain");
-  expect(root.textContent).toContain("Main line");
-  expect(root.textContent).toContain("By short step");
-  expect(root.textContent).toContain("How built");
 });
 
-test("Main line, By short step and How built each draw their own look", () => {
-  const main = draw({}, { wv: "main" });
-  expect(svgNodes(main).map((e) => e.dataset.id)).toEqual([
-    "backlog", "ready", "build", "review", "upload", "checks", "passed", "queue", "merged", "full-ci",
-  ]);
-
-  const lanes = draw({}, { wv: "lanes" });
-  expect(lanes.byClass("w21-lnr").length).toBeGreaterThanOrEqual(6);
-  expect(lanes.byClass("w21-kc")).toHaveLength(16);
-
-  const built = draw({}, { wv: "built" });
-  expect(built.byClass("w21-bdc")).toHaveLength(2);
-  expect(built.byClass("w21-kc")).toHaveLength(16);
+test("there is no second row of tabs: the seven short steps stand on the chart, and a state says who does it and where it runs", () => {
+  const root = draw({}, { wn: "build", wv: "built" });
+  expect(svgNodes(root)).toHaveLength(16);
+  expect(root.all().filter((e) => e.tag === "button").map((e) => e.textContent.trim()).filter((t) => /^(Whole chain|Main line|By short step|How built)$/.test(t))).toEqual([]);
+  const chart = root.all().find((e) => e.tag === "svg")!;
+  expect(chart.byClass("w21-st").map((e) => e.dataset.stage)).toEqual(["todo", "agent", "built", "review", "checks", "go", "done"]);
+  expect(root.byClass("w21-st")).toHaveLength(7);
+  const detail = root.byClass("w21-spop")[0].textContent;
+  expect(detail).toContain("Who does it: Worker");
+  expect(detail).toContain("Where it runs: Worktree, Test host");
 });
 
 test("all 16 states show real numeric live counts including Review finding, Full test run, Red main, Merge queue and Ready without design tickets", () => {
@@ -168,9 +161,6 @@ test("all 16 states show real numeric live counts including Review finding, Full
   expect(nodeById(root, "merged")!.textContent).toContain("1 ticket");
   expect(nodeById(root, "full-ci")!.textContent).toContain("1 run");
   expect(nodeById(root, "red-main")!.textContent).toContain("1 run");
-  for (const id of ["finding", "full-ci", "red-main"]) {
-    expect(nodeById(root, id)!.classList.contains("w21-k-rep")).toBe(true);
-  }
   for (const id of ["red-check", "conflict", "red-main"]) {
     expect(nodeById(root, id)!.dataset.bad).toBe("1");
   }
@@ -267,7 +257,7 @@ test("every short-step count equals the exact number of rows opened when clicked
   });
 
   const stageCounts = (root: El) => Object.fromEntries(
-    root.byClass("w21-st").map((e) => [e.dataset.stage, Number(e.querySelector("b")!.textContent.replaceAll(",", ""))]),
+    root.byClass("w21-st").map((e) => [e.dataset.stage, parseInt(e.querySelector(".w21-mk")!.textContent.replaceAll(",", ""), 10)]),
   );
   const root = workflow(model as any, {} as any, () => {}) as unknown as El;
   const counts = stageCounts(root);
@@ -414,29 +404,23 @@ test("on a phone layout opening a state scrolls and focuses the details panel", 
   expect(pop.focused).toBe(true);
 });
 
-test("single-argument workflow(model) updates looks and opens details in place", () => {
+test("single-argument workflow(model) opens details in place", () => {
   const root = workflow(makeModel({ openPullRequests: [pr(42, { ci: "red", step: "checks/failing" })] }) as any) as unknown as El;
   expect(svgNodes(root)).toHaveLength(16);
   nodeById(root, "red-check")!.click();
   expect(root.byClass("w21-spop")).toHaveLength(1);
   expect(root.byClass("w21-spop")[0].textContent).toContain("PR #42");
-  const mainBtn = root.all().find((e) => e.tag === "button" && e.textContent.trim() === "Main line")!;
-  mainBtn.click();
-  expect(svgNodes(root)).toHaveLength(10);
-  const wholeBtn = root.all().find((e) => e.tag === "button" && e.textContent.trim() === "Whole chain")!;
-  wholeBtn.click();
-  expect(svgNodes(root)).toHaveLength(16);
 });
 
-test("filters dim states that do not match kind, who or where", () => {
-  const byKind = draw({}, { wk: "code" });
-  expect(nodeById(byKind, "backlog")!.classList.contains("w21-dim")).toBe(true);
-  expect(nodeById(byKind, "finding")!.classList.contains("w21-dim")).toBe(true);
-
+test("filters dim states that do not match who or where", () => {
   const byWho = draw({}, { ww: "GitHub Actions" });
   expect(nodeById(byWho, "checks")!.classList.contains("w21-dim")).toBe(false);
   expect(nodeById(byWho, "full-ci")!.classList.contains("w21-dim")).toBe(false);
   expect(nodeById(byWho, "build")!.classList.contains("w21-dim")).toBe(true);
+
+  const byWhere = draw({}, { wp: "host" });
+  expect(nodeById(byWhere, "build")!.classList.contains("w21-dim")).toBe(false);
+  expect(nodeById(byWhere, "checks")!.classList.contains("w21-dim")).toBe(true);
 });
 
 test("measured ship time appears only when model.shipped is set", () => {
