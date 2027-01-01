@@ -3778,7 +3778,7 @@ _bwimc_shc_body_idx() {
 }
 
 _bwimc_shell_owns_cflag() {
-    local end="$1" idx=0 w name prev="" lock=0 in_find=0 in_sh=0 vals=""
+    local end="$1" idx=0 w name by="" prev="" lock=0 in_find=0 in_sh=0 vals=""
     local -a words=("${@:2}")
     while [ "$idx" -lt "$end" ]; do
         if _bwimc_redirect_op_of "${words[$idx]}"; then idx=$(_bwimc_skip_redirect_at "$idx"); continue; fi
@@ -3802,15 +3802,18 @@ _bwimc_shell_owns_cflag() {
             1:-[wE]:* | 1:--timeout:* | 1:--conflict-exit-code:* | 1:*:-*) prev=$w; continue ;;
             1:*) lock=0; prev=""; continue ;;
         esac
+        case "$by:$w" in
+            env:--s* | env:-[!-]*S* | env:-S* | command:-[vV]* | command:-p[vV]*) return 1 ;;
+        esac
         _tolower_ascii "${w##*/}"; name="${_TOLOWER_OUT%.exe}"
         case "$name" in
             bash | sh | zsh | dash | ksh)
-                case "$prev" in -u | -g | --user | --group) prev=""; continue ;; esac
+                case "$prev" in -u | -g | -I | -a | -C | -D | -U | --user | --group) prev=""; continue ;; esac
                 in_sh=1; continue ;;
             grep | egrep | fgrep | rg) return 1 ;;
             flock) lock=1; prev=""; continue ;;
             find) in_find=1; continue ;;
-            sudo | doas | env | timeout | nice | nohup | time | command | exec | builtin | stdbuf | setsid | ionice | chrt | xargs | runuser | unshare | nsenter) prev=""; continue ;;
+            sudo | doas | env | timeout | nice | nohup | time | command | exec | builtin | stdbuf | setsid | ionice | chrt | xargs | runuser | unshare | nsenter) by=$name; prev=""; continue ;;
         esac
         case "$w" in
             --) prev="" ;;
