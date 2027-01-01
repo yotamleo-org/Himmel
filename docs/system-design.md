@@ -226,8 +226,8 @@ notes.
 **The guards guard themselves.** In your project, a pull request that changes
 one of the files that decide whether other changes are safe does not merge from
 a Claude session on its own. You merge it yourself, at your Git host or in your
-own terminal, after you have looked at it. The one exception is a chief's signed
-approval for exactly that commit. The list of these files is read from
+own terminal, after you have looked at it. The install guide describes the one
+exception, for a project that a chief is allowed to merge in. The list of these files is read from
 your default branch, so a pull request cannot shorten the list it is checked
 against. [More on this list](setup/install.md#what-you-are-opting-into).
 

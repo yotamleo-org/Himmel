@@ -122,7 +122,7 @@ FACTS = [
      []),
     ("an unreadable reviewer holds only in an armed clone", "scripts/lib/review-merge-gate.sh",
      ["- failing open\" >&2; }", "this clone is armed, so a reviewer that cannot be read holds"],
-     ["Only a recorded review it cannot read lets the merge through with a warning, and in a clone armed with the CodeRabbit app that holds the merge as well"],
+     ["Only a recorded review or a list of reviewers it cannot read lets the merge through with a warning, and in a clone armed with the CodeRabbit app that holds the merge as well"],
      ["but a required reviewer it cannot read holds the merge", "does a required reviewer it cannot read hold the merge"]),
     ("a failed read of the pull request, CI or threads refuses", "scripts/hooks/block-unresolved-cr-merge.sh",
      ["a failed read must not read as an allow", "checkless PR|critics config unreadable|a reviewer read failed"],
