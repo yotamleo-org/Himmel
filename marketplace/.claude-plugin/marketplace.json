@@ -144,7 +144,7 @@
     {
       "name": "humanizer",
       "source": "./plugins/humanizer",
-      "description": "[himmel vendor] One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. Off in every profile; one-step disable. See marketplace/plugins/humanizer/README.md.",
+      "description": "[himmel vendor] One opt-in skill from blader/humanizer, pinned at 4440bf266fc1958ed52729e830c0c9139f6dbfc3 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. Off in every profile; one-step disable. See marketplace/plugins/humanizer/README.md.",
       "author": {
         "name": "Siqi Chen (upstream) / yotamleo (vendor)"
       },
