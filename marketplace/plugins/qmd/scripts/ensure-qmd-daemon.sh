@@ -178,7 +178,7 @@ server_port() {
 }
 
 server_pid() {
-  { set +x; } 2>/dev/null  # other processes' arguments stay out of a trace; every caller runs this in a subshell
+  { set +x; } 2>/dev/null
   local dir word
   local -a argv
   for dir in "${QMD_PROC:-/proc}"/[0-9]*; do
@@ -210,7 +210,6 @@ wait_serving() {
   done
 }
 
-# The values stay in the pipe: no shell variable and no trace holds another setting of the unit.
 unit_url() {
   boot_show Environment "$1" | LC_ALL=C awk '
     { s = s (NR > 1 ? "\n" : "") $0 }
