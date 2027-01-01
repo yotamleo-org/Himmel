@@ -15,6 +15,8 @@ import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
 import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
+import { branchesOf } from "./status-branches";
+import type { BranchRow } from "./status-db";
 import { holdMatch, parkedMap, pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
 
 export type Issue = {
@@ -39,6 +41,7 @@ export type Facts = {
   outsideReading?: boolean;
   specsRead?: boolean;
   waits?: Waits;
+  branches?: BranchRow[] | "unread" | null;
   /** The open pull requests of slug, as GitHub gave them. */
   github: Map<number, GhPr> | null;
   /** The overlay of the fill-order record, as its own export gave it. */
@@ -606,6 +609,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,
+    branches: branchesOf(f.branches ?? null, f.t3 ?? [], (key) => issues.get(key)?.title ?? null, f.plain ?? String, f.redact ?? String, f.slug),
     promises: f.promises?.list ?? [], tickets, outside,
     ...(offTrackBlockers.length ? { offTrackBlockers } : {}),
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),

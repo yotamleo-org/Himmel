@@ -36,7 +36,7 @@ for (const [id, usd] of [['one', '60.000000'], ['two', '40.000000']]) {
   run('settle', { id, usd, completion: 'verified' });
 }
 if (run('status').available_est_usd !== '0.000000') fail('100 USD spent leaves room');
-if (run('reserve', { id: 'three', usd: '0.01' }).over_estimate !== true) fail('spend past 100 USD is not refused');
+if (run('reserve', { id: 'three', usd: '0.01' }).verdict === 'PROCEED') fail('spend past 100 USD is not refused');
 run('settle', { id: 'three', usd: '0', completion: 'verified' });
 clock = at('2026-12-26T23:59:59Z');
 if (run('status').available_est_usd !== '0.000000') fail('the month renewed before the 27th');

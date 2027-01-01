@@ -20,7 +20,7 @@ check() {
     echo "   $1: got [$2], want [$3]"
     [ "$2" = "$3" ] || bad="$bad $1"
 }
-refresh() { HIMMEL_API_LOCK_WAIT_MS="$1" node scripts/api-lane/grant-snapshot.mjs A 1.50 2>/dev/null; }
+refresh() { HIMMEL_API_LOCK_WAIT_MS="$1" node scripts/api-lane/grant-snapshot.mjs A 1.50 --read-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null; }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log([r.verdict,r.reason].filter(Boolean).join(" "))'; }
 left() { node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).accounts.A.remaining_usd)' "$w/snapshot.json"; }
 there() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
