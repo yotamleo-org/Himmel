@@ -787,6 +787,11 @@ race_start() {
   PATH="$SEAM/bin:$PATH" HIMMEL_HEADLESS_NO_FLOCK=1 HIMMEL_HEADLESS_SEAM_DIR="$SEAM" run_sut "$RACE_BIN" "$SEAM/a.txt" >"$SEAM/a.log" 2>&1 & RACE_A=$!
   PATH="$SEAM/bin:$PATH" HIMMEL_HEADLESS_NO_FLOCK=1 HIMMEL_HEADLESS_SEAM_DIR="$SEAM" run_sut "$RACE_BIN" "$SEAM/b.txt" >"$SEAM/b.log" 2>&1 & RACE_B=$!
 }
+race_second() {
+  [ "$1" = late ] || return 0
+  seam_wait "$SEAM/bin/second" 1 200
+  check "45 $2, late mkdir: both callers' mkdir said yes" yes "$([ -e "$SEAM/bin/second" ] && echo yes || echo no)"
+}
 race_pids() { find "$SEAM" -name "$1.*.arrived" | sed -e 's/\.arrived$//' -e 's/.*\.//'; }
 race_go() { local pid; for pid in $(race_pids "$2"); do : > "$SEAM/$1.$pid.go"; done; }
 race_end() {
@@ -804,6 +809,7 @@ for MODE45 in once late; do
   RACE_BIN="$FAKE_STAYS"; export HIMMEL_DISPATCH_MAX_CONCURRENT=1
   if race_start "admission-$MODE45" .admission.lock "$MODE45" admitted; then
     seam_wait "$SEAM/admitted.*.arrived" 1 200
+    race_second "$MODE45" admission
     seam_wait "$SEAM/admitted.*.arrived" 2 30
     IN45="$(race_pids admitted)"
     check "45 admission, $MODE45 mkdir: one of two gets in" 1 "$(printf '%s\n' "$IN45" | grep -c .)"
@@ -827,6 +833,7 @@ for MODE45 in once late; do
     race_go admitted stale-verdict
     race_go stale-verdict stale-verdict
     seam_wait "$SEAM/reclaim-prerm.*.arrived" 1 200
+    race_second "$MODE45" reclaim
     seam_wait "$SEAM/reclaim-prerm.*.arrived" 2 30
     IN45="$(race_pids reclaim-prerm)"
     check "45 reclaim, $MODE45 mkdir: one of two clears the old lock" 1 "$(printf '%s\n' "$IN45" | grep -c .)"
