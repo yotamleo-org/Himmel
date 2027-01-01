@@ -1327,7 +1327,7 @@ test("Now deduplicates realistic order, synthetic faster mirror, cap, multi-piec
 });
 
 test("14220: Now says why a line is let go or not known, and keeps a merged line until its ticket is closed", () => {
-  const copies = ["Landed, source broken", "Source broken, a chief has it"].map((text, i) => piece(`c${i}`, { text }));
+  const copies = ["Landed, source broken", "Rest not found", "Source broken, a chief has it"].map((text, i) => piece(`c${i}`, { text }));
   const m = { ...withWork({ running: copies, waiting: [], dropped: [], faster: [] }), tickets: [], top: null, order: { title: "The order of work", rows: [
     { title: "On main", place: "front", state: "merged", wait: "its ticket to be closed", keys: ["PROJ-1"] },
     { title: "Closed", place: "front", state: "merged", keys: ["PROJ-2"] },
@@ -1337,6 +1337,8 @@ test("14220: Now says why a line is let go or not known, and keeps a merged line
     { title: "Rest blocked, chief wrote", place: "front", state: "part on main", wait: "PROJ-11 to be on main", note: "PART ON MAIN: one half", keys: ["PROJ-12"] },
     { title: "Landed, source broken", place: "front", state: "not known", why: "GitHub could not be read", unread: true, landed: true, keys: ["PROJ-13"] },
     { title: "Landed, chief wrote merged", place: "front", state: "not known", why: "GitHub could not be read", unread: true, landed: true, note: "MERGED: today", keys: ["PROJ-15"] },
+    { title: "Rest not found", place: "front", state: "part on main, rest not found", why: "1 of its 2 tickets was not found in the Jira copy", keys: ["PROJ-16", "PROJ-98"] },
+    { title: "Rest not found, chief wrote merged", place: "front", state: "part on main, rest not found", why: "1 of its 2 tickets was not found in the Jira copy", wait: "a print", note: "MERGED: today", keys: ["PROJ-17", "PROJ-99"] },
     { title: "Source broken, a chief has it", place: "front", state: "not known", why: "GitHub could not be read", unread: true, keys: ["PROJ-14"] },
     { title: "Bare let go", place: "front", state: "not known", note: "LET GO", keys: [] },
     { title: "Source broken", place: "front", state: "not known", why: "the live sessions could not be read", unread: true, keys: ["PROJ-3"] },
@@ -1353,6 +1355,8 @@ test("14220: Now says why a line is let go or not known, and keeps a merged line
     ["Rest blocked, chief wrote", "part on main, waits for PROJ-11 to be on main", "one half", ""],
     ["Landed, source broken", "not known", "Not known: GitHub could not be read", ""],
     ["Landed, chief wrote merged", "not known", "today · Not known: GitHub could not be read", ""],
+    ["Rest not found", "part on main, rest not found", "Not found: 1 of its 2 tickets was not found in the Jira copy", ""],
+    ["Rest not found, chief wrote merged", "part on main, rest not found, waits for a print", "today · Not found: 1 of its 2 tickets was not found in the Jira copy", ""],
     ["Source broken, a chief has it", "runs", "", ""],
     ["Bare let go", "let go", "Let go: no reason is written down", ""],
     ["Source broken", "not known", "Not known: the live sessions could not be read", ""],

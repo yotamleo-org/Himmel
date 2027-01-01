@@ -452,9 +452,13 @@ test("14220: a merged open ticket is not called on main while a source that coul
   expect(build(f).model.order!.rows.map((r) => r.landed)).toEqual([true, true, undefined]);
 });
 
-test("14220: part on main says when another ticket of the line is not in the Jira copy", () => {
-  const f = world([{ k: 1 }], { git: onMain("PROJ-1"), db: db({ rows: [orderLine("a", 1, "PROJ-1,PROJ-99")] }) });
-  expect(build(f).model.order!.rows.map((r) => [r.state, r.why, r.onMain])).toEqual([["part on main", "1 of its 2 tickets was not found in the Jira copy, so more of it may be open", "1 of 2 on main"]]);
+test("14220: a line with one ticket on main and one that is not in the Jira copy has a state of its own", () => {
+  const f = world([{ k: 1 }, { k: 2 }], { git: onMain("PROJ-1"), db: db({ rows: [orderLine("a", 1, "PROJ-1,PROJ-99"), orderLine("open rest", 2, "PROJ-1,PROJ-2,PROJ-99"), orderLine("none merged", 3, "PROJ-2,PROJ-99")] }) });
+  expect(build(f).model.order!.rows.map((r) => [r.state, r.why, r.onMain])).toEqual([
+    ["part on main, rest not found", "1 of its 2 tickets was not found in the Jira copy", "1 of 2 on main"],
+    ["part on main", "1 of its 3 tickets was not found in the Jira copy, so more of it may be open", "1 of 3 on main"],
+    ["not known", "1 of its 2 tickets was not found in the Jira copy", undefined],
+  ]);
 });
 
 test("14220: a Jira status left behind does not keep a merged ticket in the building, and its own line is no open rest", () => {
