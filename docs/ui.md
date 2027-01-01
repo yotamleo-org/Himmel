@@ -194,7 +194,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
   (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
+  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/checks` (Checks: what each check
+  of Himmel gives you, whether it is on in the project the page was started in, an example, what to do when it stops you, what it
+  does not do, how to switch it off, and how often it stopped something where that is recorded. The words come from `scripts/guardrails/checks.json`; the page only reads:
+  `GET /api/checks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
   answer in plain words, and for a judge paper its open points and whole text one tap away, read from the judge rows in himmel-state. Loading
   the page first reads judge sessions changed since the last load from the T3 Code store (sub-agent
   sessions whose title starts with `judge`): yes or no, model, time, the ticket when the title or the
@@ -251,15 +254,27 @@ the text is what an issue waits for, and a pull request belongs to the issue it 
 setting a Jira copy comes first when the project's commits name its tickets, then a local list that has tickets, then GitHub. No setting of Himmel's own project is
 needed: version, status and resolution names may be your own. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
-merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
+merged pull requests. The page of a Jira ticket lists under **Stages in Jira** who moved it from which stage to which and when; it is
+asked from Jira each time the page of the ticket is opened. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
 it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
-that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
+that is missing or old. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
 Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
 
-Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
-going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
-row per cause with how often and since when, those that need you first; what ended within a day is folded
-([how alerts are told](cadences.md#when-a-cadence-fails)). Below that are the lists: work that nobody has, work that has an
+Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
+needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
+need you first; what ended within a day is folded ([how alerts are told](cadences.md#when-a-cadence-fails)).
+
+Then comes the open work **By phase**. On the left is what is stuck, by what holds it: a red check, a clash with main, a
+hold, your approval, an answer or another change, or nobody has it. On the right is what is under way, by the phase it is
+in: it is built and proven, its checks run, it is green, it waits to be merged. Every open pull request stands in exactly one group,
+the longest wait first, with the time since it got there, or since it was opened where that is not known. A hold wins over
+green checks; a red check or a clash stays in its own group and names the hold. A piece of work with an open pull request
+has no row of its own: what it waits for stands on the row of that pull request. A group without rows is left out, and what could not be read is said.
+Where changes are handed in to be merged, the green ones that nobody handed in are a group of their own. The page knows
+them from the folder `merge-green` in the state folder: one file per pull request, named by its number, with the version
+in its first line.
+
+**In order** shows the same work in the order it is to be done, with its filters, its search and the pull requests on hold. Its lists are: work that nobody has, work that has an
 owner and is not started, what makes the work itself faster, what runs, what waits, and what was merged today. Running
 work whose owner has been silent for over three hours is marked and counted as stuck, and its list is sorted by place
 first. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
@@ -292,6 +307,9 @@ goal, when the order last changed and why, what is in front, what was in front i
 what is parked, and what needs you. The goal is one sentence, written with
 `node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
 
+In the ticket lists of Breakdown the column **Waiting on** has a word for each open ticket, and "Reason not known" for a held one with no recorded reason.
+Names of steps and roles come from `scripts/lib/ui-names.json`; no page or report types one itself.
+
 In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, part on main with the rest not found, let go or not
 known), what it waits for, and how many of its tickets are on main. A row that is not known or let go says why: the source that
 could not be read, or the reason it was let go. A merged ticket that is still open in Jira counts as on main unless something of it
@@ -302,8 +320,10 @@ of the chosen version follow under **Dropped work on no line**. A search or a ti
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (how one change ships, step by step, with each
-open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files; a time is shown only where the state database measures one, which
-today is from upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files). Above its chart stand the **quality gates** between the code
+and main: what each one checks, who does it, how long it takes, how often it fails and what waits there now. A number is shown only where
+one is measured: the time from upload to merged comes from the state database, the time and the failures of the GitHub checks from the
+newest pushes to pull requests that are at least an hour old, read every half hour. Everything else says "no number yet". Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
@@ -323,7 +343,9 @@ else is open on the same ticket. An item that is marked for you but is not ready
 ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
 title, its step or its date changes or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
 holds what is the chief's to act on, such as failing checks or an open pull request that no ticket, thread or bot
-has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
+has, and the items that are not ready yet, each group with the reason. None of it is counted. Where a rented service
+for test machines is set up, it also says what is left of its plan, how long that lasts at the average pace since the
+plan renewed, and when it renews. When the ledger cannot
 be read the page says so and keeps the last good cards.
 
 Without tickets and without a state database, **Now** is the start view. It shows your projects, your last changes with

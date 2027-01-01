@@ -4,7 +4,7 @@ disable-model-invocation: true
 argument-hint: (none — interactive)
 ---
 
-Point the `end-session-wiki` SessionEnd hook (`scripts/hooks/end-session-wiki.{sh,ps1}`) at the right Obsidian vault. The hook resolves its target vault by precedence (**first match wins**):
+Point the `end-session-wiki` SessionEnd hook (`scripts/hooks/end-session-wiki.sh`) at the right Obsidian vault. The hook resolves its target vault by precedence (**first match wins**):
 
 1. per-repo `.claude/end-session-wiki.json` **`vault_path`** (absolute), only for a vault the user has declared: an entry in `~/.claude/luna-vaults.json`, `LUNA_VAULT_PATH`, or a folder with `.obsidian/` below `~/Documents`
 2. per-repo `.claude/end-session-wiki.json` **`vault`** NAME → operator registry `~/.claude/luna-vaults.json` → else convention `~/Documents/<name>` (must contain an `.obsidian/` marker)

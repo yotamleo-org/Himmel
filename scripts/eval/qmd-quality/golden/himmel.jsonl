@@ -89,7 +89,6 @@
 {"id":"h096","query":"what does the verification method require before claiming something works","lex":"verification method artifact not rc","collections":["himmel"],"expect":["himmel/docs/operator-conventions.md"]}
 {"id":"h097","query":"which frames does the harness compatibility matrix cover","lex":"frame matrix hook-chain smoke demo","collections":["himmel"],"expect":["himmel/docs/internals/harness-compat.md"]}
 {"id":"h098","query":"why does Codex ignore CLAUDE.md and what must AGENTS.md carry","lex":"CLAUDE.md invisible AGENTS.md Codex","collections":["himmel"],"expect":["himmel/docs/internals/harness-compat.md","himmel/docs/setup/codex.md"]}
-{"id":"h099","query":"traps of the Windows hook runner that uses pwsh -Command","lex":"pwsh Command Windows hook runner","collections":["himmel"],"expect":["himmel/docs/internals/harness-compat.md"]}
 {"id":"h100","query":"how do I run a brand-new test suite before its first commit","lex":"brand-new suite first commit","collections":["himmel"],"expect":["himmel/docs/internals/testing.md"]}
 {"id":"h101","query":"what does a suite that fails once and passes on retry count as","lex":"retried once FLAKE","collections":["himmel"],"expect":["himmel/docs/internals/testing.md"]}
 {"id":"h102","query":"how are suites assigned to CI shards","lex":"shard assignment duration ledger","collections":["himmel"],"expect":["himmel/docs/internals/testing.md"]}
