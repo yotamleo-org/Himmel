@@ -30,7 +30,7 @@ cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 export HOME="$work" HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 build_path() {
@@ -93,8 +93,8 @@ run_install() {
   local _p
   _p=$(build_path "$_stub" bash jq python3 npm -- "${LANE_TOOLS[@]}")
   make_git_stub "$_stub" "https://github.com/someone/other-repo.git"
-  PATH="$_p" HOME="$_home" USERPROFILE="$(winpath "$_home")" HIMMELCTL_CACHE_DIR="$(winpath "$_home.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_home.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_REPO_ROOT="$(winpath "$_fixture")" \
+  PATH="$_p" HOME="$_home" HIMMELCTL_CACHE_DIR="$_home.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_home.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+    HIMMELCTL_REPO_ROOT="$_fixture" \
     "$node_bin" "$wizard" install --dry-run "$@" </dev/null 2>&1
 }
 
@@ -111,7 +111,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 CODEX_INSTALL_HINT='npm install -g @openai/codex'
 CODEX_SETUP_STEP='install-himmel-codex.sh'
-CODEX_ANY_HINT_RE='winget install OpenAI[.]Codex|npm install -g @openai/codex'
+CODEX_ANY_HINT_RE='npm install -g @openai/codex'
 
 sA="$work/a"; mkdir -p "$sA"; hA="$work/a-home"; mkdir -p "$hA"
 fA="$work/a-fix"; make_fixture "$fA"
@@ -126,7 +126,7 @@ grepq "$ep" 'still manual' \
   || fail "caseA: summary should carry a 'still manual' section: $ep"
 grepq "$ep" 'lane codex' \
   || fail "caseA: codex should appear in the manual section: $ep"
-grepq "$ep" -iE 'winget install OpenAI.Codex|npm install -g @openai/codex' \
+grepq "$ep" -iE 'npm install -g @openai/codex' \
   || fail "caseA: the manual entry must carry an install command: $ep"
 grepq "$ep" '+ lane codex' \
   && fail "caseA: an ABSENT lane must not appear under 'installed': $ep"
@@ -195,9 +195,9 @@ expect_rc2() {
   set +e
   local _o
   _o=$(cd "$fD_rc2" && HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_CACHE_DIR="$(winpath "$work/caseD-expect-rc2.himmelctl-cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseD-expect-rc2.himmelctl-cache/luna-config.json")" \
-    HIMMELCTL_REPO_ROOT="$(winpath "$fD_rc2")" \
+    HIMMELCTL_CACHE_DIR="$work/caseD-expect-rc2.himmelctl-cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$work/caseD-expect-rc2.himmelctl-cache/luna-config.json" \
+    HIMMELCTL_REPO_ROOT="$fD_rc2" \
     "$node_bin" "$wizard" install --dry-run "$@" </dev/null 2>&1)
   local _rc=$?
   set -e
@@ -211,10 +211,10 @@ expect_rc2 profile-conflict-lanes --from-profile "$work/nope.json" --lanes none
 
 for preset in luna operator; do
   jq --arg preset "$preset" '.profile = $preset' "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$work/$preset.json"
-  capture "$sA" "$hA" "$fA" --from-profile "$(winpath "$work/$preset.json")" --without-search
+  capture "$sA" "$hA" "$fA" --from-profile "$work/$preset.json" --without-search
   [[ "$rc" = 2 && "$out" == *'--without-search conflicts'* ]] || fail "$preset option conflict: $out"
   jq '.qmd = false' "$work/$preset.json" > "$work/$preset-disabled.json"
-  capture "$sA" "$hA" "$fA" --from-profile "$(winpath "$work/$preset-disabled.json")"
+  capture "$sA" "$hA" "$fA" --from-profile "$work/$preset-disabled.json"
   [[ "$rc" = 2 && "$out" == *'invalid profile '*qmd* ]] || fail "$preset profile conflict: $out"
 done
 bad_home="$work/invalid-cache-home"
@@ -229,9 +229,9 @@ for _dormant_pair in 'ollama:OLLAMA_LOCAL_LANE_OK' 'copilot:COPILOT_CLI_LANE_OK'
   expect_rc2 "dormant-$_dl" --lanes "$_dl"
   set +e
   dormant_out=$(cd "$fD_rc2" && HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_CACHE_DIR="$(winpath "$work/caseD-dormant-$_dl.himmelctl-cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseD-dormant-$_dl.himmelctl-cache/luna-config.json")" \
-    HIMMELCTL_REPO_ROOT="$(winpath "$fD_rc2")" \
+    HIMMELCTL_CACHE_DIR="$work/caseD-dormant-$_dl.himmelctl-cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$work/caseD-dormant-$_dl.himmelctl-cache/luna-config.json" \
+    HIMMELCTL_REPO_ROOT="$fD_rc2" \
     "$node_bin" "$wizard" install --dry-run --lanes "$_dl" </dev/null 2>&1)
   set -e
   grepq "$dormant_out" "dormant in v1" \
@@ -246,9 +246,9 @@ capture "$sDnone" "$hDnone" "$fDnone" --lanes none
 
 set +e
 conflict_out=$(cd "$fD_rc2" && HIMMELCTL_INTERACTIVE=0 \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/caseD-conflict.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseD-conflict.himmelctl-cache/luna-config.json")" \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fD_rc2")" \
+  HIMMELCTL_CACHE_DIR="$work/caseD-conflict.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/caseD-conflict.himmelctl-cache/luna-config.json" \
+  HIMMELCTL_REPO_ROOT="$fD_rc2" \
   "$node_bin" "$wizard" install --dry-run \
   --from-profile "$work/definitely-not-here.json" --lanes none </dev/null 2>&1)
 conflict_rc=$?
@@ -299,9 +299,9 @@ JSON
 pD2=$(build_path "$sD2" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sD2" "https://github.com/someone/other-repo.git"
 set +e
-out=$(PATH="$pD2" HOME="$hD2" USERPROFILE="$(winpath "$hD2")" HIMMELCTL_CACHE_DIR="$(winpath "$hD2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hD2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fD2")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profD2")" \
+out=$(PATH="$pD2" HOME="$hD2" HIMMELCTL_CACHE_DIR="$hD2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hD2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fD2" \
+      "$node_bin" "$wizard" install --from-profile "$profD2" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 2 ] || fail "caseD2: legacy lanes:[] profile must exit 2 (got rc=$rc): $out"
@@ -317,11 +317,11 @@ pD3=$(build_path "$sD3" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sD3" "https://github.com/someone/other-repo.git"
 
 run_d3() {
-  PATH="$pD3" HOME="$hD3" USERPROFILE="$(winpath "$hD3")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$hD3.himmelctl-cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hD3.himmelctl-cache/luna-config.json")" \
-    HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$(winpath "$fD3")" \
-    "$node_bin" "$wizard" install --from-profile "$(winpath "$1")" --dry-run </dev/null 2>&1
+  PATH="$pD3" HOME="$hD3" \
+    HIMMELCTL_CACHE_DIR="$hD3.himmelctl-cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$hD3.himmelctl-cache/luna-config.json" \
+    HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$fD3" \
+    "$node_bin" "$wizard" install --from-profile "$1" --dry-run </dev/null 2>&1
 }
 
 profD3="$work/d3-dormant-profile.json"
@@ -449,9 +449,9 @@ JSON
 pE=$(build_path "$sE" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sE" "https://github.com/someone/other-repo.git"
 set +e
-out=$(PATH="$pE" HOME="$hE" USERPROFILE="$(winpath "$hE")" HIMMELCTL_CACHE_DIR="$(winpath "$hE.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hE.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fE")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profE")" \
+out=$(PATH="$pE" HOME="$hE" HIMMELCTL_CACHE_DIR="$hE.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hE.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fE" \
+      "$node_bin" "$wizard" install --from-profile "$profE" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseE: profile install should succeed (got rc=$rc): $out"
@@ -497,7 +497,7 @@ for f in "$wizard" "$repo_root/scripts/himmelctl/lib/adopter-profile.js"; do
 done
 grep -q 'print the unattended-run hardening checklist' "$wizard" \
   && fail "caseF: bin.js ALWAYS_ON_HELP must not promise a nonexistent hardening checklist"
-not_asked=$("$node_bin" -e 'console.log(require(process.argv[1]).hardeningNotAskedLines().join("\n"))' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")")
+not_asked=$("$node_bin" -e 'console.log(require(process.argv[1]).hardeningNotAskedLines().join("\n"))' "$repo_root/scripts/himmelctl/lib/adopter-profile.js")
 grepq "$not_asked" 'to print the checklist' \
   && fail "caseF: hardeningNotAskedLines must not promise a nonexistent checklist: $not_asked"
 grepq "$not_asked" 'docs/setup/new-machine.md#4c-scheduler-backend,' \
@@ -533,8 +533,8 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$fG/scripts/setup.sh"
 chmod +x "$fG/scripts/setup.sh"
 pG=$(build_path "$sG" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 set +e
-out=$(PATH="$pG" HOME="$hG" USERPROFILE="$(winpath "$hG")" HIMMELCTL_CACHE_DIR="$(winpath "$hG.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hG.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fG")" \
+out=$(PATH="$pG" HOME="$hG" HIMMELCTL_CACHE_DIR="$hG.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hG.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fG" \
       "$node_bin" "$wizard" install --dry-run --contribute 2>&1 <<INPUT
 starter
 project
@@ -603,7 +603,7 @@ if (dry.planned.length === 0)   { console.error("dry-run left `planned` empty");
 if (app.planned.length !== 0)   { console.error("applied run populated `planned`"); process.exit(1); }
 if (app.installed.length === 0) { console.error("applied run left `installed` empty"); process.exit(1); }
 if (dry.planned.length !== app.installed.length) { console.error("bucket contents diverge"); process.exit(1); }
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" \
   || fail "caseJ: buildSummary model is not dry-run honest"
 
 sJ2="$work/j2"; mkdir -p "$sJ2"; hJ2="$work/j2-home"; mkdir -p "$hJ2"
@@ -625,9 +625,9 @@ JSON
 pJ=$(build_path "$sJ2" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sJ2" "https://github.com/someone/other-repo.git"
 set +e
-out=$(PATH="$pJ" HOME="$hJ2" USERPROFILE="$(winpath "$hJ2")" HIMMELCTL_CACHE_DIR="$(winpath "$hJ2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hJ2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fJ2")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profJ")" \
+out=$(PATH="$pJ" HOME="$hJ2" HIMMELCTL_CACHE_DIR="$hJ2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hJ2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fJ2" \
+      "$node_bin" "$wizard" install --from-profile "$profJ" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseJ: applied run should succeed (got rc=$rc): $out"
@@ -674,9 +674,9 @@ JSON
 pL=$(build_path "$sL" bash jq python3 npm -- "${LANE_TOOLS[@]}" claude)
 make_git_stub "$sL" "https://github.com/someone/other-repo.git"
 set +e
-out=$(PATH="$pL" HOME="$hL" USERPROFILE="$(winpath "$hL")" HIMMELCTL_CACHE_DIR="$(winpath "$hL.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hL.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fL")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profL")" \
+out=$(PATH="$pL" HOME="$hL" HIMMELCTL_CACHE_DIR="$hL.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hL.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fL" \
+      "$node_bin" "$wizard" install --from-profile "$profL" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] \
@@ -693,9 +693,9 @@ sL2="$work/l2"; mkdir -p "$sL2"; hL2="$work/l2-home"; mkdir -p "$hL2"
 pL2=$(build_path "$sL2" bash jq python3 npm -- "${LANE_TOOLS[@]}" claude)
 make_git_stub "$sL2" "https://github.com/someone/other-repo.git"
 set +e
-out=$(PATH="$pL2" HOME="$hL2" USERPROFILE="$(winpath "$hL2")" HIMMELCTL_CACHE_DIR="$(winpath "$hL2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hL2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fL")" \
-      "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$profL")" \
+out=$(PATH="$pL2" HOME="$hL2" HIMMELCTL_CACHE_DIR="$hL2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hL2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fL" \
+      "$node_bin" "$wizard" install --dry-run --from-profile "$profL" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseL2: dry-run should succeed (got rc=$rc): $out"
@@ -722,7 +722,7 @@ grepq "$ep" -E '\-\- +codex +DISABLED' \
   || fail "caseM: an overlay-disabled lane should read DISABLED: $ep"
 grepq "$ep" 'config set lanes.codex-exec on' \
   || fail "caseM: the fix for a disabled lane is a config flip, and must be named: $ep"
-grepq "$ep" -F "$(nodehint "$(winpath "$wizard")") config set lanes.codex-exec on" \
+grepq "$ep" -F "$(nodehint "$wizard") config set lanes.codex-exec on" \
   || fail "caseM: the re-enable command must name the ABSOLUTE bin.js: $ep"
 grepq "$ep" -F 'node scripts/himmelctl/bin.js' \
   && fail "caseM: no clone-relative himmelctl command may be printed: $ep"
@@ -788,7 +788,7 @@ grepq "$ep" -E 'XX +codex +MISCONFIGURED' \
   || fail "caseP1: forced-on-but-absent should read MISCONFIGURED: $ep"
 grepq "$ep" -F "$CODEX_INSTALL_HINT" \
   || fail "caseP1: the install command must survive a bogus override: $ep"
-grepq "$ep" -F "$(nodehint "$(winpath "$wizard")") config set lanes.codex-exec off" \
+grepq "$ep" -F "$(nodehint "$wizard") config set lanes.codex-exec off" \
   || fail "caseP1: the clear-override command must name the ABSOLUTE bin.js: $ep"
 grepq "$ep" -F 'node scripts/himmelctl/bin.js' \
   && fail "caseP1: no clone-relative himmelctl command may be printed: $ep"
@@ -832,7 +832,7 @@ for (const plat of ["linux", "darwin"]) {
     if (!want.test(text)) { console.error(plat + " is missing POSIX guidance " + want + "\n" + text); process.exit(1); }
   }
 }
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" "$(winpath "$fQ")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" "$fQ" \
   || fail "caseQ: lane guidance is not platform-correct"
 echo "ok: caseQ POSIX platforms get POSIX guidance and no Windows-only text"
 
@@ -853,11 +853,11 @@ STUB
 chmod +x "$fR/scripts/adopt.sh"
 
 occR="$work/r-occupied"; mkdir -p "$occR"; printf 'unrelated\n' > "$occR/README.md"
-profR="$work/r-profile.json"; rVault_profile "$(winpath "$occR")" > "$profR"
+profR="$work/r-profile.json"; rVault_profile "$occR" > "$profR"
 set +e
-out=$(PATH="$pR" HOME="$hR" USERPROFILE="$(winpath "$hR")" HIMMELCTL_CACHE_DIR="$(winpath "$hR.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hR.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fR")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profR")" \
+out=$(PATH="$pR" HOME="$hR" HIMMELCTL_CACHE_DIR="$hR.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hR.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fR" \
+      "$node_bin" "$wizard" install --from-profile "$profR" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseR1: an occupied UNSTAMPED vault destination must exit nonzero: $out"
@@ -872,9 +872,9 @@ grepq "$out" 'scaffolded' \
 
 printf '{ "template": "luna-second-brain" }\n' > "$occR/.vault-template.json"
 set +e
-out=$(PATH="$pR" HOME="$hR" USERPROFILE="$(winpath "$hR")" HIMMELCTL_CACHE_DIR="$(winpath "$hR.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hR.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fR")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profR")" \
+out=$(PATH="$pR" HOME="$hR" HIMMELCTL_CACHE_DIR="$hR.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hR.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fR" \
+      "$node_bin" "$wizard" install --from-profile "$profR" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseR2: a STAMPED existing vault should succeed (got rc=$rc): $out"
@@ -887,15 +887,15 @@ rm -f "$adopt_ran"
 for _mode in flag interactive; do
   set +e
   if [ "$_mode" = flag ]; then
-    out=$(PATH="$pR" HOME="$hR" USERPROFILE="$(winpath "$hR")" HIMMELCTL_CACHE_DIR="$(winpath "$hR.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hR.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-          HIMMELCTL_REPO_ROOT="$(winpath "$fR")" \
-          "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$profR")" \
+    out=$(PATH="$pR" HOME="$hR" HIMMELCTL_CACHE_DIR="$hR.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hR.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+          HIMMELCTL_REPO_ROOT="$fR" \
+          "$node_bin" "$wizard" install --dry-run --from-profile "$profR" \
           </dev/null 2>&1)
   else
-    out=$(printf 'starter\nproject\ndefault-template\n%s\ninline\nlean\nnone\nno\n' "$(winpath "$occR")" \
-      | PATH="$pR" HOME="$hR" USERPROFILE="$(winpath "$hR")" HIMMELCTL_INTERACTIVE=1 \
-        HIMMELCTL_CACHE_DIR="$(winpath "$work/r3-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/r3-cache")-luna-config.json" \
-        HIMMELCTL_REPO_ROOT="$(winpath "$fR")" \
+    out=$(printf 'starter\nproject\ndefault-template\n%s\ninline\nlean\nnone\nno\n' "$occR" \
+      | PATH="$pR" HOME="$hR" HIMMELCTL_INTERACTIVE=1 \
+        HIMMELCTL_CACHE_DIR="$work/r3-cache" HIMMEL_LUNA_CONFIG_PATH="$work/r3-cache-luna-config.json" \
+        HIMMELCTL_REPO_ROOT="$fR" \
         "$node_bin" "$wizard" install --dry-run 2>&1)
   fi
   rc=$?
@@ -915,9 +915,9 @@ echo "ok: caseR occupied vault destination -> unstamped refused, stamped reused 
 
 cwdHS="$work/hs-cwd"; mkdir -p "$cwdHS"
 set +e
-out=$(cd "$cwdHS" && PATH="$pR" HOME="$hR" USERPROFILE="$(winpath "$hR")" HIMMELCTL_CACHE_DIR="$(winpath "$hR.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hR.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fR")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profR")" \
+out=$(cd "$cwdHS" && PATH="$pR" HOME="$hR" HIMMELCTL_CACHE_DIR="$hR.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hR.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fR" \
+      "$node_bin" "$wizard" install --from-profile "$profR" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseHS: the install with a stub adopt.sh should succeed (got rc=$rc): $out"
@@ -946,7 +946,7 @@ const n = planned.split("\n").filter((l) => /would/.test(l)).length;
 if (n !== 3) { console.error("expected all 3 planned rows conditional, got " + n + "\n" + planned); process.exit(1); }
 const done = a.buildSummary(ans, [], { derived:"X", dryRun:false, pluginFailures:[], pluginTotal:2 }).installed.join("\n");
 if (/would/.test(done)) { console.error("applied bucket leaked conditional tense\n" + done); process.exit(1); }
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" \
   || fail "caseS: summary tense is not consistent with the bucket"
 echo "ok: caseS planned bucket is conditional throughout; applied bucket is not"
 
@@ -986,7 +986,7 @@ HOME="$work" "$node_bin" -e '
     }
   }
 })().catch((e) => { console.error(e && e.message ? e.message : e); process.exit(1); });
-' "$(winpath "$repo_root/scripts/lanes/resolve.mjs")" \
+' "$repo_root/scripts/lanes/resolve.mjs" \
   || fail "caseT: resolveLanes no longer excludes degenerate-probe lanes — the premise moved"
 echo "ok: caseT degenerate overlay probes fail closed, consistent with resolveLanes"
 
@@ -1031,7 +1031,7 @@ grepq "$ep" -F "$CODEX_INSTALL_HINT" \
   || fail "caseV: the install command must be listed: $ep"
 grepq "$ep" 'config set lanes.codex-exec on' \
   || fail "caseV: the overlay re-enable must ALSO be listed: $ep"
-grepq "$ep" -F "$(nodehint "$(winpath "$wizard")") config set lanes.codex-exec on" \
+grepq "$ep" -F "$(nodehint "$wizard") config set lanes.codex-exec on" \
   || fail "caseV: the overlay re-enable must name the ABSOLUTE bin.js: $ep"
 grepq "$ep" -F 'node scripts/himmelctl/bin.js' \
   && fail "caseV: no clone-relative himmelctl command may be printed: $ep"
@@ -1064,8 +1064,8 @@ if (fromSource.join(",") !== declared.join(",")) {
     fromSource.join(",") + "\n  declared : " + declared.join(","));
   process.exit(1);
 }
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
-  "$(winpath "$repo_root/scripts/lanes/probe.mjs")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" \
+  "$repo_root/scripts/lanes/probe.mjs" \
   || fail "caseW: EVALUABLE_PROBE_KINDS no longer matches probe.mjs"
 echo "ok: caseW EVALUABLE_PROBE_KINDS matches evalProbe's decidable kinds"
 
@@ -1084,13 +1084,13 @@ chmod +x "$fX/scripts/handover/set-handover-dir.sh"
 raceX="$work/x-vault-appears"
 profX="$work/x-profile.json"
 printf '{\n  "role": "adopter",\n  "tier": "standard",\n  "scope": "project",\n  "vault": { "mode": "default-template", "path": "%s" },\n  "handover": { "mode": "external", "path": "%s" },\n  "pluginSet": "lean",\n  "lanes": [],\n  "lanesMeaningful": true,\n  "alwaysOn": false\n}\n' \
-  "$(winpath "$raceX")" "$(winpath "$raceX")" > "$profX"
+  "$raceX" "$raceX" > "$profX"
 pX=$(build_path "$sX" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sX" "https://github.com/someone/other-repo.git"
 set +e
-out=$(PATH="$pX" HOME="$hX" USERPROFILE="$(winpath "$hX")" HIMMELCTL_CACHE_DIR="$(winpath "$hX.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hX.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fX")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profX")" \
+out=$(PATH="$pX" HOME="$hX" HIMMELCTL_CACHE_DIR="$hX.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hX.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fX" \
+      "$node_bin" "$wizard" install --from-profile "$profX" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] \
@@ -1113,9 +1113,9 @@ plant_cli "$sY" codex
 pY=$(build_path "$sY" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sY" "https://github.com/someone/other-repo.git"
 set +e
-out=$(PATH="$pY" HOME="$hY" USERPROFILE="$(winpath "$hY")" HIMMELCTL_CACHE_DIR="$(winpath "$hY.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hY.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      LANES_REGISTRY="$(winpath "$altY")" \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fY")" \
+out=$(PATH="$pY" HOME="$hY" HIMMELCTL_CACHE_DIR="$hY.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hY.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      LANES_REGISTRY="$altY" \
+      HIMMELCTL_REPO_ROOT="$fY" \
       "$node_bin" "$wizard" install --dry-run --with-codex </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseY: dry-run under LANES_REGISTRY should succeed (got rc=$rc): $out"
@@ -1125,8 +1125,8 @@ grepq "$ep" -E '~ +codex +binary present' \
 grepq "$ep" 'DISABLED' \
   && fail "caseY: the skipped overlay must not still disable the lane: $ep"
 set +e
-out=$(PATH="$pY" HOME="$hY" USERPROFILE="$(winpath "$hY")" HIMMELCTL_CACHE_DIR="$(winpath "$hY.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hY.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fY")" \
+out=$(PATH="$pY" HOME="$hY" HIMMELCTL_CACHE_DIR="$hY.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hY.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fY" \
       "$node_bin" "$wizard" install --dry-run --with-codex </dev/null 2>&1)
 set -e
 grepq "$(epilogue "$out")" 'DISABLED' \
@@ -1149,9 +1149,9 @@ for _combo in none codex hermes both; do
   pZ=$(build_path "$sZ" bash jq python3 npm -- "${LANE_TOOLS[@]}")
   make_git_stub "$sZ" "https://github.com/someone/other-repo.git"
   set +e
-  out=$(PATH="$pZ" HOME="$hZ" USERPROFILE="$(winpath "$hZ")" HIMMELCTL_CACHE_DIR="$(winpath "$hZ.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hZ.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-        HIMMELCTL_REPO_ROOT="$(winpath "$fZ")" \
-        "$node_bin" "$wizard" install --from-profile "$(winpath "$profZ")" \
+  out=$(PATH="$pZ" HOME="$hZ" HIMMELCTL_CACHE_DIR="$hZ.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hZ.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+        HIMMELCTL_REPO_ROOT="$fZ" \
+        "$node_bin" "$wizard" install --from-profile "$profZ" \
         </dev/null 2>&1); rc=$?
   set -e
   [ "$rc" -eq 0 ] || fail "caseZ/$_combo: applied install should succeed (got rc=$rc): $out"
@@ -1204,7 +1204,7 @@ for _combo in none codex hermes both; do
       throw new Error("allowlisted lane reported suppressed: " + JSON.stringify(suppressed));
     }
   })().catch((e) => { console.error(e && e.message ? e.message : e); process.exit(1); });
-  ' "$(winpath "$fZ")" "$_expected" "$(winpath "$repo_root/scripts/lanes/resolve.mjs")" "$profile_scope" \
+  ' "$fZ" "$_expected" "$repo_root/scripts/lanes/resolve.mjs" "$profile_scope" \
     || fail "caseZ/$_combo: persisted profile did not produce the expected resolver inventory"
 done
 echo "ok: caseZ applied profiles constrain only the wizard-owned subset; all other registry lanes stay on base probes"
@@ -1234,10 +1234,10 @@ JSON
 pAA=$(build_path "$sAA" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sAA" "https://github.com/someone/other-repo.git"
 set +e
-out=$(PATH="$pAA" HOME="$hAA" USERPROFILE="$(winpath "$hAA")" HIMMELCTL_CACHE_DIR="$(winpath "$hAA.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hAA.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      LANES_REGISTRY="$(winpath "$fAA/scripts/lanes/lanes.json")" \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fAA")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profAA")" \
+out=$(PATH="$pAA" HOME="$hAA" HIMMELCTL_CACHE_DIR="$hAA.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hAA.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      LANES_REGISTRY="$fAA/scripts/lanes/lanes.json" \
+      HIMMELCTL_REPO_ROOT="$fAA" \
+      "$node_bin" "$wizard" install --from-profile "$profAA" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] \
@@ -1264,7 +1264,7 @@ chmod +x "$fAB/scripts/handover/set-handover-dir.sh"
 handoverAB="$work/ab-handover"
 profAB="$work/ab-profile.json"
 printf '{\n  "role": "adopter",\n  "tier": "standard",\n  "scope": "user",\n  "vault": { "mode": "none" },\n  "handover": { "mode": "external", "path": "%s" },\n  "pluginSet": "lean",\n  "lanes": [],\n  "lanesMeaningful": true,\n  "alwaysOn": false\n}\n' \
-  "$(winpath "$handoverAB")" > "$profAB"
+  "$handoverAB" > "$profAB"
 denyAB="$work/deny-lane-overlay-write.js"
 cat > "$denyAB" <<'JS'
 const fs = require('fs');
@@ -1284,11 +1284,11 @@ cacheAB="$hAB.himmelctl-cache"
 pAB=$(build_path "$sAB" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sAB" "https://github.com/someone/other-repo.git"
 set +e
-out=$(PATH="$pAB" HOME="$hAB" USERPROFILE="$(winpath "$hAB")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheAB")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheAB/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fAB")" \
-      DENY_LANE_OVERLAY_DIR="$(winpath "$fAB/scripts/lanes")" \
-      NODE_OPTIONS="--require=$(winpath "$denyAB")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$profAB")" \
+out=$(PATH="$pAB" HOME="$hAB" HIMMELCTL_CACHE_DIR="$cacheAB" HIMMEL_LUNA_CONFIG_PATH="$cacheAB/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fAB" \
+      DENY_LANE_OVERLAY_DIR="$fAB/scripts/lanes" \
+      NODE_OPTIONS="--require=$denyAB" \
+      "$node_bin" "$wizard" install --from-profile "$profAB" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseAB: an unwritable in-tree lane overlay dir must fall back to the cache dir, not fail: $out"
@@ -1331,10 +1331,10 @@ ab2_run() {
   local p; p=$(build_path "$s" bash jq python3 npm -- "${LANE_TOOLS[@]}")
   make_git_stub "$s" "https://github.com/someone/other-repo.git"
   set +e
-  ab2_out=$(PATH="$p" HOME="$h" USERPROFILE="$(winpath "$h")" HIMMELCTL_CACHE_DIR="$(winpath "$h.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-        HIMMELCTL_REPO_ROOT="$(winpath "$f")" FAIL_LANE_OVERLAY_RENAME="$frn" \
-        NODE_OPTIONS="--require=$(winpath "$failRenameAB2")" \
-        "$node_bin" "$wizard" install --from-profile "$(winpath "$prof")" </dev/null 2>&1); ab2_rc=$?
+  ab2_out=$(PATH="$p" HOME="$h" HIMMELCTL_CACHE_DIR="$h.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+        HIMMELCTL_REPO_ROOT="$f" FAIL_LANE_OVERLAY_RENAME="$frn" \
+        NODE_OPTIONS="--require=$failRenameAB2" \
+        "$node_bin" "$wizard" install --from-profile "$prof" </dev/null 2>&1); ab2_rc=$?
   set -e
 }
 ab2_run a yes 0 1
@@ -1410,7 +1410,7 @@ ab3_run() {
       ab3_wire_marker="$work/ab3-$n-wire-ran"; rm -f "$ab3_wire_marker"
       mkdir -p "$vault" "$f/scripts/lib" "$f/scripts/himmelctl"
       printf '{"template":"luna-second-brain"}\n' > "$vault/.vault-template.json"
-      printf 'require("fs").writeFileSync("%s", "ran");\nprocess.exit(%s);\n' "$(winpath "$ab3_wire_marker")" "$([ "$st" = wire ] && echo 5 || echo 0)" > "$f/scripts/himmelctl/bin.js"
+      printf 'require("fs").writeFileSync("%s", "ran");\nprocess.exit(%s);\n' "$ab3_wire_marker" "$([ "$st" = wire ] && echo 5 || echo 0)" > "$f/scripts/himmelctl/bin.js"
       printf '#!/usr/bin/env bash\nexit 0\n' > "$f/scripts/lib/station-env.sh"
       printf '#!/usr/bin/env bash\nexit 0\n' > "$f/scripts/lib/wire-pretooluse-hooks.sh"
       printf '#!/usr/bin/env bash\nexit %s\n' "$([ "$st" = apply ] && echo 5 || echo 0)" > "$f/scripts/luna-upgrade-all.sh"
@@ -1426,10 +1426,10 @@ ab3_run() {
   local pid=""
   set +e
   set -m
-  PATH="$p" HOME="$h" USERPROFILE="$(winpath "$h")" HIMMELCTL_CACHE_DIR="$(winpath "$h.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_REPO_ROOT="$(winpath "$f")" AB3_COUNTS_FILE="$ab3_counts" AB3_THROW_STEP="$throw" AB3_SIGNAL_AFTER_STAGE="$stagesig" \
-    NODE_OPTIONS="--require=$(winpath "$ab3Preload")" \
-    timeout 20 "$node_bin" "$wizard" install --from-profile "$(winpath "$prof")" </dev/null >"$out" 2>&1 &
+  PATH="$p" HOME="$h" HIMMELCTL_CACHE_DIR="$h.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+    HIMMELCTL_REPO_ROOT="$f" AB3_COUNTS_FILE="$ab3_counts" AB3_THROW_STEP="$throw" AB3_SIGNAL_AFTER_STAGE="$stagesig" \
+    NODE_OPTIONS="--require=$ab3Preload" \
+    timeout 20 "$node_bin" "$wizard" install --from-profile "$prof" </dev/null >"$out" 2>&1 &
   pid=$!
   set +m
   case "$mode" in
@@ -1545,7 +1545,7 @@ const lib = require(libPath);
   process.exit(0);
 })().catch((e) => fail(String(e && e.stack || e)));
 JS
-timeout 20 "$node_bin" "$ab4_js" "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" "$(winpath "$repo_root/scripts/lanes/set-lane-override.mjs")" "$(winpath "$ab4_dir")" \
+timeout 20 "$node_bin" "$ab4_js" "$repo_root/scripts/himmelctl/lib/adopter-profile.js" "$repo_root/scripts/lanes/set-lane-override.mjs" "$ab4_dir" \
   || fail "caseAB4: restoreProfileLaneAllowlist must remove its temp on failure and serialize on the writer's lock"
 echo "ok: caseAB4 restore removes its temp on a failed rename and waits on the writer's lock"
 
@@ -1584,7 +1584,7 @@ const lib = require(libPath);
   process.exit(0);
 })().catch((e) => fail(String(e && e.stack || e)));
 JS
-timeout 20 "$node_bin" "$ab5_js" "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" "$(winpath "$repo_root/scripts/lanes/set-lane-override.mjs")" "$(winpath "$ab5_dir")" \
+timeout 20 "$node_bin" "$ab5_js" "$repo_root/scripts/himmelctl/lib/adopter-profile.js" "$repo_root/scripts/lanes/set-lane-override.mjs" "$ab5_dir" \
   || fail "caseAB5: restoreProfileLaneAllowlist must not follow a planted temp-name symlink and must keep the file mode"
 echo "ok: caseAB5 restore does not write through a planted temp symlink and keeps the file mode"
 
@@ -1625,7 +1625,7 @@ const codexOn = a.resolveActiveFeatures(Object.assign({}, bare, { lanes: ["codex
 if (!codexOn.has("lane:codex")) fail("lanes containing codex must turn on lane:codex");
 const oldOn = a.resolveActiveFeatures(Object.assign({}, bare, { lanes: ["hermes"] }));
 if (oldOn.size !== 1) fail("a saved Hermes lane must turn on no feature");
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" \
   || fail "caseAC: resolveActiveFeatures() selection->feature mapping is wrong"
 echo "ok: caseAC resolveActiveFeatures() fails open on a missing answers object and maps vault/cadence/bridge+whisper/lanes correctly otherwise"
 
@@ -1664,7 +1664,7 @@ if (/git gate hooks/.test(manualText(nonRepo))) fail("a non-git target must prod
 
 const dry = a.buildSummary(ans, [], { derived:"x", dryRun:true, gitHooks: null });
 if (/git gate hooks/.test(manualText(dry))) fail("--dry-run must not claim a hooks probe it never ran");
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" \
   || fail "caseAD1: buildSummary does not report the git gate hooks honestly"
 
 adBin="$work/ad-bin"; mkdir -p "$adBin"
@@ -1684,7 +1684,7 @@ probe_hooks() {
   ( cd "$1" && "$node_bin" -e '
 const s = require(process.argv[1]).gitGateHooksState();
 console.log([s.applicable, s.placed === undefined ? "-" : s.placed, (s.missing || []).join(",") || "-"].join(" "));
-' "$(winpath "$repo_root/scripts/himmelctl/bin.js")" )
+' "$repo_root/scripts/himmelctl/bin.js" )
 }
 
 adNonRepo=$(probe_hooks "$adBin") || fail "caseAD2: probe failed on a non-repo dir"
@@ -1776,7 +1776,7 @@ if (/USER_SLUG/.test(manualText(nonApplicable))) fail("a non-applicable slug sta
 
 const dry = a.buildSummary(ans, [], { derived:"x", dryRun:true, userSlug: null });
 if (/USER_SLUG/.test(manualText(dry))) fail("--dry-run must not claim a slug probe it never ran");
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" \
   || fail "caseAS1: buildSummary does not report the USER_SLUG step honestly"
 
 probe_slug() {
@@ -1785,7 +1785,7 @@ probe_slug() {
 const s = require(process.argv[1]).userSlugState();
 console.log([s.applicable, s.verified === undefined ? "-" : s.verified,
              s.resolved === undefined ? "-" : s.resolved].join(" "));
-' "$(winpath "$repo_root/scripts/himmelctl/bin.js")"
+' "$repo_root/scripts/himmelctl/bin.js"
 }
 as_stub() {
   mkdir -p "$1/scripts/setup"
@@ -1861,7 +1861,7 @@ if (dry.installed.length !== 0) fail("--dry-run must never claim anything was in
 
 const noProbe = a.buildSummary(ans, [], { derived:"x", dryRun:false, workspaceTrust: undefined });
 if (/workspace trust/i.test(noProbe.installed.join("\n") + manualText(noProbe))) fail("no workspaceTrust result at all must produce no row (never claim a step that did not run)");
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" \
   || fail "caseAT1: buildSummary does not report workspace trust honestly"
 
 atTarget="$work/at-target"; mkdir -p "$atTarget"
@@ -1870,11 +1870,10 @@ atCfgOk="$work/at-cfg-ok.json"
 probe_trust() {
   ( cd "$2" && TRUST_WRITE_JITTER_MS=0 WORKSPACE_TRUST_CONFIG="$1" "$node_bin" -e '
 console.log(JSON.stringify(require(process.argv[1]).applyWorkspaceTrust()));
-' "$(winpath "$repo_root/scripts/himmelctl/bin.js")" )
+' "$repo_root/scripts/himmelctl/bin.js" )
 }
 
 atKey=$(cd "$atTarget" && pwd -P)
-if command -v cygpath >/dev/null 2>&1; then atKey=$(cygpath -m "$atKey"); fi
 atOut=$(probe_trust "$atCfgOk" "$atTarget") || fail "caseAT2: probe failed against a fresh config"
 grepq "$atOut" '"applied":true' \
   || fail "caseAT2: a fresh config must probe applied:true, got [$atOut]"
@@ -1917,7 +1916,7 @@ if (row(a.buildSummary(Object.assign({}, ans, { profile:"luna" }), [], { derived
 const ft = a.buildSummary(ans, [], { derived:"x", dryRun:false,
   workspaceTrust: { applied:false, dir:"/d", reason:"r" } }).manual.map((m) => m.what).join("\n");
 if (/your permissions\.allow/.test(ft)) fail(`the trust row must not claim the install wrote permissions.allow entries, got: ${ft}`);
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" \
   || fail "caseAU: the summary does not state that an empty permissions.allow is intended"
 echo "ok: caseAU an adopter install states that permissions.allow is intentionally empty (applied + --dry-run), never on profile=luna"
 
@@ -1943,13 +1942,13 @@ if (![].concat(reused.skipped, rowsOf(reused)).some((l) => /luna vault/.test(l) 
 const none = a.buildSummary(mk({ mode:"none", path:"" }), [], { derived:"x", dryRun:false });
 if ([].concat(rowsOf(none), none.skipped).some((l) => /session end hook/i.test(l)))
   fail("vault=none installs no vault, so it must not claim a session end hook");
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" \
   || fail "caseAV: the install summary does not name the session end hook for a vault install"
 echo "ok: caseAV summary_names_session_end (applied + --dry-run, never on vault=none)"
 
 hookdir="$(mktemp -d "$work/aw-hook.XXXXXX")" || fail "caseAW: no temp dir"
 printf '{"hooks":[]}\n' > "$hookdir/array.json"
-hookjs="$(winpath "$hookdir")"
+hookjs="$hookdir"
 mkdir -p "$hookdir/clone \$x/scripts/hooks"; : > "$hookdir/clone \$x/scripts/hooks/end-session-wiki.sh"
 hookcfg() { local extra='{}'; if [ -n "${2:-}" ]; then extra="$2"; fi; jq -n --arg c "$1" --argjson extra "$extra" '{hooks: {SessionEnd: [{hooks: [{type: "command", command: $c}]}]}} + $extra'; }
 hookcmd="if [ -f \"$hookjs/clone \\\$x/scripts/hooks/end-session-wiki.sh\" ]; then bash \"$hookjs/clone \\\$x/scripts/hooks/end-session-wiki.sh\"; fi"
@@ -1992,7 +1991,7 @@ if (state("indented.json").wired !== true) fail("a command with leading space mu
 for (const name of ["bak.json", "mention.json", "unset.json", "asdir.json"])
   if (state(name).wired !== false) fail(name + " must read as not wired, got " + JSON.stringify(state(name)));
 const root = process.getuid && process.getuid() === 0;
-if (!root && process.platform !== "win32" && state("shut.json").wired !== false) fail("a script that cannot be reached must read as not wired");
+if (!root && state("shut.json").wired !== false) fail("a script that cannot be reached must read as not wired");
 if (state("fromenv.json").wired !== true) fail("a variable set in the settings env must expand, got " + JSON.stringify(state("fromenv.json")));
 if (state("wired.json").wired !== true) fail("a wired file must read as wired, got " + JSON.stringify(state("wired.json")));
 if (state("array.json", "wired.json").wired !== true) fail("wired in either listed file is wired");
@@ -2030,7 +2029,7 @@ const reused = a.buildSummary(mk({ mode:"default-template", path:"/v" }), [], { 
 if (/session end hook wired/i.test(vaultRows(reused))) fail("a reused vault with an unwired hook must not claim it is wired, got: " + vaultRows(reused));
 const dry = a.buildSummary(mk({ mode:"existing", path:"/v" }), [], { derived:"x", dryRun:true, sessionEndHook: null });
 if (!/would wire the session end hook/.test(vaultRows(dry))) fail("a dry run still says it would wire the hook, got: " + vaultRows(dry));
-' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" "$(winpath "$hookdir")" \
+' "$repo_root/scripts/himmelctl/lib/adopter-profile.js" "$hookdir" \
   || fail "caseAW: the summary reports the session end hook from the wire's real result"
 chmod 700 "$hookdir/shut"
 rm -rf "$hookdir"

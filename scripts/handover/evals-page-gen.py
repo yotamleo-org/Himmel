@@ -507,7 +507,7 @@ def render(d):
         "the pool mixes in models the panel no longer runs. Likely range is the 95 percent interval; every term is "
         "defined under How to read these numbers.", "", source_note(p), "",
         "## Current setup", "",
-        "The reviewers `scripts/cr/critics.json` runs on every PR today. To change the set (a cheaper tier, a "
+        "The reviewers `scripts/handover/critics.json` runs on every PR today. To change the set (a cheaper tier, a "
         "required non-Claude reviewer, a reviewer added or dropped on one machine), see %s." % OPTIONS, "",
         "| Reviewer | What it must do | Precision (%s) | Wilson range | Range by PR | Sample |" % src,
         "|---|---|---|---|---|---|",
@@ -689,7 +689,7 @@ def main(argv=None):
     d.add_argument("--ledger")
     d.add_argument("--eval-runs", help="the eval-runs ledger (default $HIMMEL_EVAL_RUNS_LEDGER, else ~/.himmel/eval-runs.jsonl)")
     d.add_argument("--until")
-    d.add_argument("--critics", help="the reviewer panel (default scripts/cr/critics.json)")
+    d.add_argument("--critics", help="the reviewer panel (default scripts/handover/critics.json)")
     d.add_argument("--cache-probe", required=True)
     d.add_argument("--cache-scope", default="", help="what the probed transcripts are, printed under the cache figure")
     d.add_argument("--as-of")

@@ -106,7 +106,7 @@ the OpenRouter name. A script that must keep a fixed id stands in
 fails on any other. Look through that list: it holds the per-model effort rules in
 `scripts/api-lane/openai-api.mjs`, for example.
 
-`scripts/cr/critics.json` pins the review critics. Leave it unless the ticket names it:
+`scripts/handover/critics.json` pins the review critics. Leave it unless the ticket names it:
 published review metrics were measured on those pins.
 
 When a launcher's default body changes, update the test row that prints it (for example

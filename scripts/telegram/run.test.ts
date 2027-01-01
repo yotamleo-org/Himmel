@@ -261,7 +261,7 @@ test("sessionEnv strips HIMMEL_HOOK_INTEGRITY_BYPASS_OK", () => {
   }
 });
 
-test("REPO_ROOT resolves to the himmel checkout root (Windows-safe)", () => {
+test("REPO_ROOT resolves to the himmel checkout root", () => {
   expect(existsSync(join(REPO_ROOT, "scripts", "telegram", "run.ts"))).toBe(true);
 });
 

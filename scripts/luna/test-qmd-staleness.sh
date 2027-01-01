@@ -76,7 +76,7 @@ iso_from_epoch() {
 
 HOST_FRESH='QMD Status
 
-Index: C:/Users/example/.cache/qmd/index.sqlite
+Index: /srv/example/.cache/qmd/index.sqlite
 Size:  458.3 MB
 MCP:   running (PID 37828) at http://localhost:8181
 
@@ -93,7 +93,7 @@ Collections
 
 STATION_PENDING='QMD Status
 
-Index: C:/Users/example/.cache/qmd/index.sqlite
+Index: /srv/example/.cache/qmd/index.sqlite
 Size:  482.7 MB
 MCP:   running (PID 31236) at http://localhost:8181
 

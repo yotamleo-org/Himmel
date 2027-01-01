@@ -78,9 +78,14 @@ p4bk="$(jq -r '.pre.backup' <<< "$row")"
 row="$(prov_row "$p4led/provenance.jsonl" /scripts/hooks/block-edit-on-main.sh)"
 [ "$(jq -r '[.op,.pre.state,.class]|join(",")' <<< "$row")" = "create,absent,code" ] \
   || fail "S4: a copy into a clean target must be a create row: $row"
-p4rows=126; command -v codex >/dev/null 2>&1 && p4rows=125
+listed() { awk -v list="$1" '$0 == list "=(" { f = 1; next } f && /^\)/ { exit } f { n++ } END { print n + 0 }' "$adopt"; }
+p4rows=$(($(listed PORTABLE_FILES) + 2))
+if command -v codex >/dev/null 2>&1; then
+  p4rows=$((p4rows - 1))
+  if command -v node >/dev/null 2>&1; then p4rows=$((p4rows + $(listed CODEX_FILES))); fi
+fi
 [ "$(jq -sr '[.[]|select(.kind=="file" and .manifest_row=="adopter-scripts")]|length' "$p4led/provenance.jsonl")" = "$p4rows" ] \
-  || fail "S4: expected $p4rows file rows (124 portable entries, the trust policy seed, and the Claude-only overlay seed when no codex CLI is on PATH)"
+  || fail "S4: expected $p4rows file rows (the list in adopt.sh, the trust policy seed, and the Codex files with codex and node on PATH or the Claude-only overlay seed without codex)"
 echo "ok: S4 copy_portable records create + replace rows; the user's bytes and mode are backed up"
 
 p4bk_count="$(find "$p4led/provenance-backups" -type f | wc -l | tr -d ' ')"

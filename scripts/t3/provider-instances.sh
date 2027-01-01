@@ -736,6 +736,14 @@ NEW="$(jq --argjson gen "$GEN" --arg deny "$DENY_ARGS" --arg re "$OWNED_RE" '
   | .providerInstances.claudeAgent = ((.providerInstances.claudeAgent // {"driver":"claudeAgent","displayName":"Claude","enabled":true})
         | if ((.config.launchArgs // "") == "" or ((.config.launchArgs // "") | test($re)))
           then .config = ((.config // {}) + {launchArgs: $deny}) else . end)' "$FILE")" || die 2 "merge failed"
+NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" --arg dir "$HOME/.himmel/launch-profiles" '
+  def profile: .config.launchArgs? | strings
+    | capture("^--settings (?<d>[^ ]*)/[0-9a-f]{12}/(?<p>[^ /]+)[.]json( --mcp-config (?<n>[^ ]*)/mcp-[0-9a-f]{12}/(?<m>[^ /]+)[.]mcp[.]json --strict-mcp-config)?$")
+    | select(.d == $dir and (.m == null or (.m == .p and .n == $dir))) | .p;
+  reduce ((.providerInstances // {}) | to_entries[]
+      | select(.key != "claudeAgent" and (.key | endswith("_relay") | not) and (.value | type) == "object" and .value.driver == "claudeAgent")
+      | .key as $id | (.value | profile) as $p | select($gen | has($p)) | {$id, $p}) as $e (.;
+    .providerInstances[$e.id].config.launchArgs = $gen[$e.p])')" || die 2 "stale profile merge failed"
 NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" '
   def basenames: (.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1]];
   ([$gen | keys_unsorted[] | . + ".json"]) as $files

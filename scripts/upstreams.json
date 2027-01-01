@@ -39,7 +39,7 @@
     "_comment": "Read by scripts/check-plugin-drift.sh --model-wording. A model id in one of the registries that known_ids does not hold, or a page whose sha256 changed, lists the wording sites of that family. Add the id, or set the new sha256, only after those sites are re-checked.",
     "registries": [
       "scripts/lanes/lanes.json",
-      "scripts/cr/critics.json",
+      "scripts/handover/critics.json",
       "scripts/models/supported-models.json",
       "scripts/lanes/lib/model-prices.tsv"
     ],

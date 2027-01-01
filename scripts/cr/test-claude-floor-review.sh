@@ -349,22 +349,18 @@ fi
 
 # shellcheck disable=SC2016 # a JS program, not a shell string
 FLOOR_MJS="$FLOOR_MJS" node --input-type=module -e '
-import path from "node:path";
 const { snapshotPath } = await import(process.env.FLOOR_MJS);
 const refused = ["..\\..\\x", "a\\b", "C:x", "a/C:/x", "../x", "a/../../x", "./x", "a//b", "", "a/."];
-for (const p of [path.win32, path.posix]) for (const n of refused)
-    console.log(`${p === path.win32 ? "win32" : "posix"} ${JSON.stringify(n)} ${snapshotPath(p === path.win32 ? "C:\\snap" : "/snap", n, p) === null ? "refused" : "ALLOWED"}`);
-console.log(`win32 ok ${snapshotPath("C:\\snap", "a/b.txt", path.win32)}`);
-console.log(`posix ok ${snapshotPath("/snap", "a/b.txt", path.posix)}`);
+for (const n of refused)
+    console.log(`${JSON.stringify(n)} ${snapshotPath("/snap", n) === null ? "refused" : "ALLOWED"}`);
+console.log(`ok ${snapshotPath("/snap", "a/b.txt")}`);
 // a component that merely STARTS with two dots is an ordinary name.
-for (const [p, d] of [[path.win32, "C:\\snap"], [path.posix, "/snap"]])
-    for (const n of ["..config", "a/..config", "...", "a/..b/c"])
-        console.log(`${p === path.win32 ? "win32" : "posix"} dots ${JSON.stringify(n)} ${snapshotPath(d, n, p) === null ? "REFUSED" : "inside"}`);
+for (const n of ["..config", "a/..config", "...", "a/..b/c"])
+    console.log(`dots ${JSON.stringify(n)} ${snapshotPath("/snap", n) === null ? "REFUSED" : "inside"}`);
 ' > "$W/out25" 2>&1
-check "25 every escaping name refused under win32 and posix" 20 "$(grep -c ' refused$' "$W/out25")"
-check "25 a plain win32 path stays inside" 'win32 ok C:\snap\a\b.txt' "$(grep '^win32 ok' "$W/out25")"
-check "25 a plain posix path stays inside" 'posix ok /snap/a/b.txt' "$(grep '^posix ok' "$W/out25")"
-check "25 in-tree names starting with two dots stay inside (win32 + posix)" 8 "$(grep -c ' inside$' "$W/out25")"
+check "25 every escaping name refused" 10 "$(grep -c ' refused$' "$W/out25")"
+check "25 a plain path stays inside" 'ok /snap/a/b.txt' "$(grep '^ok' "$W/out25")"
+check "25 in-tree names starting with two dots stay inside" 4 "$(grep -c ' inside$' "$W/out25")"
 
 mk_repo 26
 ( cd "$R" && mkdir -p a && : > empty && echo cfg > ..config && echo b > a/..b && git add -A && git commit -qm dots ) >/dev/null 2>&1

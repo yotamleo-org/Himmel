@@ -54,10 +54,10 @@ printf 'model list v1\n' > "$tmp/pages/models.md"
 sha() { python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 
 fresh() {
-  rm -rf "$tmp/root"
-  mkdir -p "$tmp/root/scripts/lanes/lib" "$tmp/root/scripts/cr" "$tmp/root/scripts/models" || exit 1
+  rm -rf "${tmp:?}/root"
+  mkdir -p "$tmp/root/scripts/lanes/lib" "$tmp/root/scripts/handover" "$tmp/root/scripts/models" || exit 1
   local f
-  for f in scripts/lanes/lanes.json scripts/cr/critics.json scripts/models/supported-models.json scripts/lanes/lib/model-prices.tsv scripts/models/wording-sites.json; do
+  for f in scripts/lanes/lanes.json scripts/handover/critics.json scripts/models/supported-models.json scripts/lanes/lib/model-prices.tsv scripts/models/wording-sites.json; do
     cp "$ROOT/$f" "$tmp/root/$f" || exit 1
   done
 }
@@ -112,7 +112,7 @@ new_in() {
 edit() { jq "$1" "$target" > "$tmp/edit.json" && cp "$tmp/edit.json" "$target"; }
 new_in "a new id in lanes.json" scripts/lanes/lanes.json claude-opus-9-9 opus \
   'edit ".lanes[0].models += [{id: \"claude-opus-9-9\"}]"'
-new_in "a new id in critics.json" scripts/cr/critics.json gpt-9.9-sol gpt \
+new_in "a new id in critics.json" scripts/handover/critics.json gpt-9.9-sol gpt \
   'edit ".panel += [{slug: \"x\", model: \"gpt-9.9-sol\"}]"'
 new_in "a new id in supported-models.json" scripts/models/supported-models.json claude-fable-9 fable \
   'edit ".family_defaults.fable = \"claude-fable-9\""'
@@ -129,7 +129,7 @@ new_in "a gpt id whose version ends in a letter" scripts/lanes/lib/model-prices.
   'printf "gpt-9o-mini\t1\t2\t3\t4\t5\n" >> "$target"'
 
 fresh
-target="$tmp/root/scripts/cr/critics.json"; edit '.panel += [{slug: "gemini-reviewer", provider: "gemini-cli", model: "gemini-4-neon"}]' || bad "critic slug: fixture not written"
+target="$tmp/root/scripts/handover/critics.json"; edit '.panel += [{slug: "gemini-reviewer", provider: "gemini-cli", model: "gemini-4-neon"}]' || bad "critic slug: fixture not written"
 out=$(drift); rc=$?
 rc_is "a critic slug and provider are not model ids" "$rc" 0
 
