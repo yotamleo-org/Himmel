@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        932c5de9578b182f025b781665eb745c1b4cd6f0  # v0.23.1
 pinned_upstream_tree: 48c776d7916a37281b894c4bbfc9838332daf601  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   bbd0a6c9ef52f1cc1195b13e750fb74f406cfbe9558d70b62992c6ecce8d330e  # sha256 over VENDORED.manifest
+vendored_tree_hash:   af45af9c9e95f05cfd714e59091abedd8d59030d6571b0ed9b6ae10069a80bf8  # sha256 over VENDORED.manifest
 vendored_at:          2027-01-01
 ```
 
@@ -100,7 +100,8 @@ describe older layouts.
   `src/config.ts` does, so `"display": null` also stops `customLineCommand`. Test:
   `tests/custom-line-cmd.test.js`.
 - **Old-Node line:** `hud.mjs` says "Update Node to see the status line." instead of naming
-  `/hud`, which himmel does not install (`verify/launcher.check.mjs` expects it).
+  `/hud`, which himmel does not install (`verify/launcher.check.mjs` expects it, and copies
+  himmel's three own `.mjs` files too).
 - **Plugin versions:** `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` keep
   himmel's own `version`.
 

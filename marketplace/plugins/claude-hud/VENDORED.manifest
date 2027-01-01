@@ -155,7 +155,7 @@ f2665c1037362330b7543c7d609685cb4b4d9933  verify/case.mjs
 d2adabe6dc2c78af29313321d5154741b0b1dd9e  verify/corpus.check.mjs
 16e01848310d4dd93c0340f401833be3c8cba32d  verify/e2e.check.mjs
 e1a5b3bd644d6059cbf84a98dbdcc32147dd48c5  verify/escape.check.mjs
-21b25ddaf01186fdfa3c58e656dd5f12068d8bf7  verify/launcher.check.mjs
+f152d0a06ffd39faa94ff4f6dfbb4a4c9c93733e  verify/launcher.check.mjs
 0c1326b84724fad8a30543211afaaa4ddcfbf69f  verify/lib/ans2html.mjs
 d31ba554ab94013d782d6c022aa766dcb878dbbb  verify/lib/claude-code.mjs
 9f8712e97ca5e32bd9b7a910ca5e77d67fb53eb9  verify/lib/escape-probe.mjs

@@ -13,7 +13,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const INSTALLED = ['hud.mjs', 'collector.mjs', 'fence.mjs', 'install.mjs', 'package.json', 'dist', 'src'];
+const INSTALLED = ['hud.mjs', 'collector.mjs', 'fence.mjs', 'install.mjs', 'package.json', 'dist', 'src',
+  'context-cache.mjs', 'custom-line-cmd.mjs', 'git-cache.mjs']; // himmel delta: the files himmel adds
 const STDIN = JSON.stringify({ model: { display_name: 'Opus' }, context_window: { used_percentage: 45, context_window_size: 200000 } });
 const [major, minor] = process.versions.node.split('.').map(Number);
 const supported = major > 22 || (major === 22 && minor >= 18);
