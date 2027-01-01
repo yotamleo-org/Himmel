@@ -522,6 +522,10 @@ STUB_FAIL_IDS='himmel'
 run_case_ledger "$LEDGER10" --marketplaces-only
 assert_rc "L11 failed recorded-scope removal exits 1" 1 "$rc"
 assert_has "L11 and shows why" 'no write access to the marketplace folder' "$out"
+reset_case
+STUB_FAIL_IDS='himmel'
+err=$(bash "$CLI" --template "$TEMPLATE" --ledger-owned "$LEDGER10" --marketplaces-only 2>&1 >/dev/null)
+assert_has "L11 on the error output" 'no write access to the marketplace folder' "$err"
 
 LEDGER12="$TMP/ledger12.tsv"
 printf 'marketplace\thimmel\tuser\nmarketplace\tobsidian-skills\tuser\n' > "$LEDGER12"
@@ -531,6 +535,8 @@ run_case_ledger "$LEDGER12" --marketplaces-only
 unset STUB_UNDECLARED_IDS
 assert_rc "L12 a marketplace the settings no longer declare does not fail the step" 0 "$rc"
 assert_has "L12 it is skipped with a note" 'note: marketplace himmel — no longer declared in user settings' "$out"
+assert_has "L12 what Claude still lists is named with the command that removes it" 'To remove it: claude plugin marketplace remove himmel' "$out"
+assert_not_has "L12 and is not put down to another scope" 'a registration at a scope the ledger did not record' "$out"
 assert_not_has "L12 the declared one goes without a note" 'note: marketplace obsidian-skills — no longer declared' "$out"
 assert_not_has "L12 and is removed" 'obsidian-skills' "$(cat "$STUB_MARKETPLACES_JSON")"
 

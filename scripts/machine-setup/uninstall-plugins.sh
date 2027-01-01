@@ -602,15 +602,17 @@ $LEDGER_MKT_SCOPES
 EOF_LEDGER_MKT_SCOPES
     fi
     echo "  marketplace remove: $M"
+    UNDECLARED=0
     while IFS= read -r MKT_SCOPE; do
       [[ -n "$MKT_SCOPE" ]] || continue
       _mrc=0
       _mout="$(run claude plugin marketplace remove "$M" --scope "$MKT_SCOPE" 2>&1)" || _mrc=$?
       if [[ -n "$LEDGER_OWNED" && $_mrc -ne 0 ]] && grep -qF "is not declared in $MKT_SCOPE settings" <<< "$_mout"; then
         echo "  note: marketplace $M — no longer declared in $MKT_SCOPE settings, nothing to remove there; skipped"
+        UNDECLARED=1
         continue
       fi
-      [[ -z "$_mout" ]] || printf '%s\n' "$_mout"
+      if [[ -n "$_mout" && $_mrc -ne 0 ]]; then printf '%s\n' "$_mout" >&2; elif [[ -n "$_mout" ]]; then printf '%s\n' "$_mout"; fi
       if [[ -n "$LEDGER_OWNED" && $_mrc -ne 0 ]]; then
         echo "    WARN: marketplace $M — removal at recorded scope $MKT_SCOPE failed (rc=$_mrc)" >&2
         FAILURES=$((FAILURES + 1))
@@ -635,7 +637,9 @@ EOF_MKT_SCOPES
         echo "    WARN: cannot verify marketplace $M removal — marketplace enumeration unavailable" >&2
         FAILURES=$((FAILURES + 1))
       elif printf '%s\n' "$AFTER_MKT_JSON" | jq -e --arg m "$M" 'any(.[]; .name == $m)' >/dev/null; then
-        if [[ -n "$LEDGER_OWNED" ]]; then
+        if [[ $UNDECLARED -eq 1 ]]; then
+          echo "    note: marketplace $M is still in Claude's list although the settings do not declare it; left in place. To remove it: claude plugin marketplace remove $M"
+        elif [[ -n "$LEDGER_OWNED" ]]; then
           echo "    note: marketplace $M is still registered — a registration at a scope the ledger did not record is not himmel's; left in place"
         else
           echo "    WARN: marketplace $M is still registered after removal attempts" >&2
