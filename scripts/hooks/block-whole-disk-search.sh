@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # block-whole-disk-search.sh: PreToolUse Bash guard; refuses an unbounded recursive search or size walk of /, the home folder
 # or a huge tree in it (find, fd, rg, grep -r, du, ls -R, tree and kin); a depth of 2 or less, a narrower root, git grep and qmd pass.
-# Only the registered chief's T3 session passes (t3m_caller_is_chief, chief_nearest_ok). Exit 0 allows, exit 2 denies; bash 3.2-safe.
+# Only the registered chief's T3 session passes (lib/is-registered-chief.sh). Exit 0 allows, exit 2 denies; bash 3.2-safe.
 set -uo pipefail
 
 command -v jq >/dev/null 2>&1 || exit 0
@@ -416,10 +416,7 @@ if [ "${GUARD_UNWRAP_DEPTH:-0}" != 0 ]; then printf '%s%s)\n' "$MARK" "$hit" >&2
 is_chief() {
     [ -n "$sid" ] && [ "$subagent" = false ] || return 1
     cd "$start_dir" 2>/dev/null || return 1
-    { [ -r "${BASH_SOURCE[0]%/*}/../lib/go-gate.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/go-gate.sh"; } 2>/dev/null || return 1
-    { [ -r "${BASH_SOURCE[0]%/*}/t3-maintainer-lib.sh" ] && . "${BASH_SOURCE[0]%/*}/t3-maintainer-lib.sh"; } 2>/dev/null || return 1
-    declare -F chief_nearest_ok >/dev/null 2>&1 && declare -F t3m_caller_is_chief >/dev/null 2>&1 || return 1
-    t3m_caller_is_chief "$(chief_nearest_ok)" "$sid" "$HERE/../.."
+    "${BASH:-bash}" "${BASH_SOURCE[0]%/*}/lib/is-registered-chief.sh" "$sid" 2>/dev/null
 }
 is_chief && exit 0
 
