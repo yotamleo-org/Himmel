@@ -259,7 +259,6 @@ T13A
             node "$REPO/scripts/codex/hook-chains.mjs" "$3" "$3.list" > "$3.full" || return 1
             mv "$3.full" "$3"
         fi
-        # How an entry finds run-hook.sh is no check; test-codex-hook-chains.sh pins that text.
         jq 'walk(if type == "object" and (.command | type) == "string" then .command |= sub("^sh -c \u0027[^\u0027]*\u0027 (?=run-hook[.]sh --)"; "") else . end)' "$3" > "$3.full" || return 1
         mv "$3.full" "$3"
     }
