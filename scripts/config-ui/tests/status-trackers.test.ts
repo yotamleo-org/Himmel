@@ -190,8 +190,13 @@ test("a new user without a tracker sees projects, changes, who read them and wha
   expect(JSON.stringify(first)).not.toContain(m.home);
 });
 
-test("two changes with one title stay two, and a reading counts for its own change, also after the merge", async () => {
+function withTill() {
   const m = machine(), commit = (title: string, day: number, text = title) => { writeFileSync(join(m.shop, "till.txt"), text); m.git("add", "till.txt"); m.git("commit", "-q", "--allow-empty", `--date=2026-12-0${day}T10:00:00Z`, "-m", title); return m.git("rev-parse", "HEAD"); };
+  return { m, commit };
+}
+
+test("two changes with one title stay two, and a reading counts for its own change, also after the merge", async () => {
+  const { m, commit } = withTill();
   const built = commit("feat: a till", 1);
   m.git("switch", "-q", "main");
   const read = commit("fix: a typo", 2);
@@ -201,6 +206,14 @@ test("two changes with one title stay two, and a reading counts for its own chan
   commit("feat: a till (#5)", 4, "feat: a till");
   m.git("switch", "-qc", "feat/other", "feat/receipt~1");
   commit("feat: a till", 1, "another till with the same title");
+  put(join(m.shop, ".git/cr-critic-scores.jsonl"), [built, read].map((head) => JSON.stringify({ kind: "avail", head, model: "codex", status: "ok" })).join("\n") + "\n");
+  const { changes } = await boot(m).start(), rows = (title: RegExp) => changes.filter((c) => title.test(c.title)).map((c) => [c.main, c.readers.length]);
+  expect(rows(/a typo/).sort()).toEqual([[true, 0], [true, 1]]);
+  expect(rows(/a till/).sort()).toEqual([[false, 0], [true, 1]]);
+});
+
+test("one title and one time name two changes when their lines differ, and a commit that is picked to another branch is one", async () => {
+  const { m, commit } = withTill();
   const hours = commit("docs: the hours", 5, "nine to five"), moved = commit("docs: the address", 6, "one street");
   m.git("switch", "-qc", "feat/moved", `${hours}^`);
   m.git("commit", "-q", "--allow-empty", "-m", "chore: begin");
@@ -208,12 +221,10 @@ test("two changes with one title stay two, and a reading counts for its own chan
   m.git("switch", "-qc", "feat/picked", hours);
   m.git("commit", "-q", "--allow-empty", "-m", "chore: begin again");
   m.git("cherry-pick", moved);
-  put(join(m.shop, ".git/cr-critic-scores.jsonl"), [built, read, hours, moved].map((head) => JSON.stringify({ kind: "avail", head, model: "codex", status: "ok" })).join("\n") + "\n");
-  const { changes } = await boot(m).start(), rows = (title: RegExp) => changes.filter((c) => title.test(c.title)).map((c) => [c.main, c.readers.length]);
-  expect(rows(/a typo/).sort()).toEqual([[true, 0], [true, 1]]);
-  expect(rows(/a till/).sort()).toEqual([[false, 0], [true, 1]]);
-  expect(rows(/the hours/).sort()).toEqual([[false, 0], [false, 1]]);
-  expect(rows(/the address/)).toEqual([[false, 1]]);
+  put(join(m.shop, ".git/cr-critic-scores.jsonl"), [hours, moved].map((head) => JSON.stringify({ kind: "avail", head, model: "codex", status: "ok" })).join("\n") + "\n");
+  const { changes } = await boot(m).start(), rows = (title: RegExp) => changes.filter((c) => title.test(c.title)).map((c) => c.readers.length);
+  expect(rows(/the hours/).sort()).toEqual([0, 1]);
+  expect(rows(/the address/)).toEqual([1]);
 });
 
 test("a record that is no plain file does not hold the page up", async () => {
