@@ -822,7 +822,7 @@ scripts/test-cr-marker-sweep.sh	mktemp	1
 scripts/test-doctor-cadence.sh	mktemp	1
 scripts/test-e2e-symmetry.sh	mktemp	1
 scripts/test-handover-link.sh	mktemp	1
-scripts/test-himmel-doctor.sh	gnu-flag	10	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-himmel-doctor.sh	gnu-flag	1	Existing Linux process fixture checks procfs availability
 scripts/test-himmel-doctor.sh	mktemp	77
 scripts/test-himmel-update-axis-b.sh	mktemp	1
 scripts/test-himmel-update-chain.sh	errexit	1
@@ -855,7 +855,7 @@ scripts/test-retitle.sh	mktemp	2
 scripts/test-sessions-reindex.sh	mktemp	1
 scripts/test-template-nostash-hooks.sh	bash32	2
 scripts/test-tmp-reap-budget.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/test-tmp-reap.sh	gnu-flag	19	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-tmp-reap.sh	gnu-flag	12	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-uninstall-standalone.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-unlanded-work.sh	mktemp	25
