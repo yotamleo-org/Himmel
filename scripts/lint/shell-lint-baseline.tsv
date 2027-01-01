@@ -721,8 +721,8 @@ scripts/setup/test-setup-preflight.sh	mktemp	1
 scripts/skill-index/build-skill-index.sh	bash32	1
 scripts/skill-index/build-skill-index.sh	mktemp	1
 scripts/state/observe.sh	gnu-flag	6	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/state/state-feed-cadence.sh	gnu-flag	2	Existing Linux state probes now also read memory information from procfs
-scripts/state/test-state-observe-foreground.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime and memory probes report unavailable data when procfs cannot be read. See scripts/state/state-feed-cadence.sh:139 and scripts/state/state-feed-cadence.sh:325.
+scripts/state/test-state-observe-foreground.sh	gnu-flag	8	The detached ingest proof compares Linux process groups, cgroups and uptime. It skips non-Linux hosts at scripts/state/test-state-observe-foreground.sh:5.
 scripts/t3/harness-links.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/t3/prepare-t3-resume.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/t3/relay-bind.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
