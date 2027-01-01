@@ -171,7 +171,7 @@ unwire_user_claude_md() (
     fi
   fi
   if _ucm_can_swap; then
-    if ! { staged=$(mktemp "$target.himmel-new.XXXXXX") && cp -a -- "$target" "$staged" && cat "$tmp" > "$staged"; }; then
+    if ! { staged=$(mktemp "$target.himmel-new.XXXXXX") && cp -a -- "$target" "$staged" && [ -f "$staged" ] && [ ! -L "$staged" ] && cat "$tmp" > "$staged"; }; then
       [ -z "$staged" ] || rm -f -- "$staged"
       echo "unwire-user-claude-md: could not write the new version beside $target -- left untouched" >&2
       return 1

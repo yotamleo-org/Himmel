@@ -158,6 +158,12 @@ for how in before-the-move at-the-move link-to-a-folder; do
   check "late-dir $how: nothing is put into it" "$(find "$f/" | wc -l | tr -d " ")" 1
   same "late-dir $how: the version before it is the backup" "$f.himmel-uninstall-backup" "$td/late-dir.before"
 done
+f="$td/late-link.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; printf 'another file of the user\n' > "$td/late-link.other"
+printf '%s\n' '#!/bin/sh' "case \"\$*\" in *himmel-new*) rm -f \"$f\"; ln -s \"$td/late-link.other\" \"$f\" ;; esac" "exec \"$(command -v cp)\" \"\$@\"" > "$td/latebin/cp"; chmod +x "$td/latebin/cp"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-link: a link put in the file's place meanwhile: rc 1" "$?" 1
+check "late-link: the file it points to is untouched" "$(cat "$td/late-link.other")" "another file of the user"
+check "late-link: the link stays, with nothing beside it" "$([ -L "$f" ] && find "$td" -name 'late-link.md*' | wc -l | tr -d " ")" 1
+rm -f "$td/latebin/cp"
 f="$td/late-bk-dir.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-bk-dir.before"
 printf '%s\n' '#!/bin/sh' "case \"\$*\" in *himmel-uninstall-backup) mkdir \"$f.himmel-uninstall-backup\" ;; esac" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"
 PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-bk-dir: a folder in the backup's place: rc 1" "$?" 1
