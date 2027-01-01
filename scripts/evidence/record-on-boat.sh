@@ -120,9 +120,9 @@ else
                         ) and ((has("extraDayCapUSD") | not)
                             or (.extraDayUSD | type == "number") and (.extraDayCapUSD | type == "number")
                                 and .extraDayUSD + .nextStartUSD <= .extraDayCapUSD))))' <<<"$usage" >/dev/null || { used_up "$usage"; refuse "no-sandbox-available"; }
-    id="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log" | jq -er .id)" || {
+    id="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log" | tee "$out/create.json" | jq -er .id)" || {
         say "no sandbox id came back. If one was made, it is named $pool; to delete it: instabox rm $pool --yes"
-        ! grep -q '^instabox: error rate_limited' "$out/create.log" || used_up "$(instabox usage --json </dev/null 2>>"$out/create.log")" || say "InstaBox: its rate limit was reached"
+        ! grep -q '^instabox: error rate_limited' "$out/create.log" || used_up "$(instabox usage --json </dev/null 2>>"$out/create.log")" || used_up "$(cat "$out/create.json")"
         refuse "no-sandbox-available"
     }
     delete=(instabox rm "$id" --yes)
