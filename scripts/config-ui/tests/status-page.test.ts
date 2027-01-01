@@ -179,7 +179,7 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
   put("history", { replaceState() {}, pushState() {} });
   put("localStorage", { getItem: () => null, setItem() {} });
   put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
-  put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
+  put("fetch", (url: string) => (url === "/api/machines" ? Promise.resolve(Response.json({ listed: true, machines: [] })) : url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
   page.document = { createElement: (tag: string) => new El(tag), createElementNS: (_: string, tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
   try {
     await body(host, (next) => { reply = next; });
@@ -975,6 +975,19 @@ test("a link to a blocker stays in its row", () => {
   const { el } = draw(DESIGN, like(4, () => ({ blockedBy: ["PROJ-503"] })));
   expect(textsIn(rowOf(el, 500), "w21-won")).toEqual(["PROJ-503"]);
   expect(leadOf(el)).not.toContain("waiting");
+});
+
+test("14220: no open ticket leaves Waiting on empty", () => {
+  const waits = (step: string, extra: object = {}) => textsIn(rowOf(draw({ by: "prio", prio: "Low", promise: "1" }, like(2, () => ({ step, blockedBy: [], note: undefined, owed: 0, ...extra }))).el, 500), "w21-won");
+  const open = model.stages.filter((s) => s.id !== "done").flatMap((s) => s.steps).filter((s) => s.live).map((s) => s.id);
+  expect(open.length).toBeGreaterThan(20);
+  for (const step of open) expect([step, Boolean(waits(step)[0]) && waits(step)[0] !== "–"]).toEqual([step, true]);
+  expect(waits("todo/ready")).toEqual(["A free agent"]);
+  expect(waits("todo/backlog")).toEqual(["A place in the work"]);
+  expect(waits("todo/held")).toEqual(["Reason not known"]);
+  expect(waits("todo/held", { note: "Waiting for the chief’s decision" })).toEqual(["Waiting for the chief’s decision"]);
+  expect(waits("todo/part", { owed: 1 })).toEqual(["A proof"]);
+  expect(waits("done/merged")).toEqual(["–"]);
 });
 
 test("the sentence about the bars goes while a status is open", () => {

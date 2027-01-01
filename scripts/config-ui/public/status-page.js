@@ -8,6 +8,7 @@ import { READY, partitionWork, weigh, withItems } from "./status-items.js";
 import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { dropsFor, listsDropped } from "./status-dropped.js";
 import { alertBlock } from "./status-alerts.js";
+import { machineFigures } from "./status-machines.js";
 import { STALE_LINK } from "./nav.js";
 import { startView } from "./status-start.js";
 import { waves } from "./status-waves.js";
@@ -300,6 +301,7 @@ export function statusPage(page) {
     const expanded = [...(ui.showPrs && m.openPullRequests ? [prList(m)] : []), ...(other ? [other] : [])];
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, ...health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now())] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
+  const machines = machineFigures(() => page.token, () => draw());
   const needsOf = (own = false) => {
     let owed = failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" };
     if (own && !failed && answer?.work?.lists?.needs && owed.reading?.includes("questions")) {
@@ -314,8 +316,9 @@ export function statusPage(page) {
   }
   function health() {
     const needs = needsOf();
-    if (needs.owed.state === "absent" && !needs.notes.length && !needs.notReady.length) return [];
-    const box = fleetHealth(needs);
+    const rented = machines.lines();
+    if (needs.owed.state === "absent" && !needs.notes.length && !needs.notReady.length && !rented) return [];
+    const box = fleetHealth(needs, rented);
     box.open = ui.health === "1";
     box.ontoggle = () => {
       const open = box.open ? "1" : "";
@@ -526,6 +529,7 @@ export function statusPage(page) {
   }
   function load() {
     adopt();
+    machines.read();
     const v = ui.v, token = page.token;
     if (running?.v === v && running.token === token) return running.promise;
     if (answer && v && versionOf(answer) !== v) {
