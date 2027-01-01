@@ -135,6 +135,7 @@ export default defineConfig({
         {
           label: 'Reference',
           items: [
+            { label: 'What holds for your agent', slug: 'what-holds-for-your-agent' },
             { label: 'Every guardrail and gate', slug: 'internals/enforcement' },
             { label: 'When a guardrail stops you', slug: 'internals/stuck-playbook' },
             { label: 'What data leaves your machine', slug: 'internals/egress-matrix' },

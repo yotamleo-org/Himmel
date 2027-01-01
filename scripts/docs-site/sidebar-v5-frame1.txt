@@ -31,6 +31,7 @@ Run many sessions
   Handover notes
   Usage and cost
 Reference
+  What holds for your agent
   Every guardrail and gate
   When a guardrail stops you
   What data leaves your machine
