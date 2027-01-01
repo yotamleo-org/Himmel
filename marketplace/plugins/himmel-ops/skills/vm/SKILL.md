@@ -11,7 +11,7 @@ Do not use this as an always-on rule.
 ## Safety rails — read first
 
 - **Concurrency rail:** the old "only one VM online at a
-  time" rule existed for shared loopback ports (2222/2223)
+  time" rule is gone — it existed for shared loopback ports (2222/2223)
   and host RAM, carried no stated rationale, and blocked exactly the parallel
   linked-clone design the e2e runs need on purpose. It is now: **one VM per
   loopback port; clones get distinct loopback ports above the registered
@@ -181,7 +181,6 @@ bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]
 ```
 
 Defaults: `user@localhost 2222 $HOME/.ssh/id_ed25519`.
-
 Exit codes: `0` = all assertions passed; `1` = an assertion failed;
 `3` = VM unreachable (key auth) — not a code defect, re-run when the VM is up.
 

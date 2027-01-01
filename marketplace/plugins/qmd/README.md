@@ -262,7 +262,7 @@ Nothing may update the index between the copy and the swap; the copy would lose 
 
 The standalone `qmd` CLI installs from a local clone of the carried fork
 `yotamleo/qmd` until tobi/qmd#1029 is fixed upstream (pinned to an immutable commit SHA rather than a mutable branch
-— cloned + built with bun, then junctioned/symlinked onto the bun-global
+— cloned + built with bun, then symlinked onto the bun-global
 `@tobilu/qmd` path — `scripts/lib/qmd-bin.sh`), not
 `bun add -g @tobilu/qmd` (that command EPERM-wedges on this project's
 machines and bun blocks its postinstall script). The fork carries two

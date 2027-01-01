@@ -1011,7 +1011,7 @@ Passing `--contribute` layers `scripts/setup.sh` on top of it afterward
 of `adopt.sh`, and never asked as a question. On a computer that already has
 himmel for every project it also installs the plugins and wires the statusline,
 `env.HIMMEL_REPO` and the **UNIVERSAL hooks** into `~/.claude/settings.json`
-(user scope; see §4b); on a new computer it leaves your user settings alone.
+(user scope; see §4b); on a new computer it sets only the session history period in your user settings.
 
 > **Build artifacts are gitignored: build them after cloning.**
 > `scripts/jira/dist/index.js` and `scripts/bitbucket/dist/index.js` are TypeScript

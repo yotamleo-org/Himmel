@@ -56,7 +56,7 @@ ig-media-enrich: DRY-RUN CONTRACT VIOLATION - write executed during --dry-run; r
 ```
 Exit non-zero.
 
-### Resolve vault path
+### Resolve vault path (Linux and macOS)
 
 Same logic as `/harvest-clips`:
 1. If `$1` is a directory, use it.

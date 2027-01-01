@@ -35,8 +35,8 @@ enabled, or upstream's ungated poller re-introduces the steal.
 
 A second behavioural delta, added at the 0.0.7 re-sync: upstream
 gates the stale-poller `SIGTERM` on `execFileSync('ps', …, '-o', 'args=')` inside
-one broad try/catch. Where `ps` cannot run or does not support `-o args=`, it
-*throws*, the catch swallows it, the kill is skipped — and `bot.pid` is overwritten regardless, leaving two live getUpdates
+one broad try/catch. Where that `ps` call *throws*, the catch swallows it, the kill is
+skipped — and `bot.pid` is overwritten regardless, leaving two live getUpdates
 consumers. The fork defaults the kill to ON and gives the `ps` probe its own
 try/catch, so only a `ps` that actually ran may suppress it. Where `ps` works,
 upstream's PID-recycling protection is unchanged.

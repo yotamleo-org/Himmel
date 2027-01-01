@@ -1,13 +1,34 @@
 # Keep a copy of your session history
 
-Claude Code deletes old session transcripts on its own. This page shows how to
-keep a small compressed copy of them first, so you can go back to Claude Code's
-own default and still have your history.
+Claude Code deletes old session transcripts on its own, after 30 days unless
+its setting `cleanupPeriodDays` says otherwise. Himmel's install and update set
+it to **180 days** when it is missing, and never change a number that is already
+there. This page shows how to choose another number, and how to keep a small
+compressed copy of your transcripts for longer.
 
-Himmel sets no retention value and edits no Claude Code setting. You decide
-what to keep and you make any settings change yourself. The copy script only
-reads your transcripts and writes to a folder you name. It never deletes,
-moves or changes a transcript, and it makes no network call.
+The copy script only reads your transcripts and writes to a folder you name. It
+never deletes, moves or changes a transcript, and it makes no network call.
+
+## The 180 days, and how to choose another number
+
+- **Who sets it.** `himmelctl install`, `scripts/adopt.sh`, `scripts/setup.sh` and
+  the Himmel update add `"cleanupPeriodDays": 180` to your user settings
+  (`~/.claude/settings.json`), whether you install per project or per user. They
+  touch nothing else there for this. A dry run, and an update with `--check`, say
+  what would be written. A file that is not valid JSON, or is a link, is left
+  alone and named; an empty one counts as missing. If `CLAUDE_CONFIG_DIR` is set,
+  they use the settings in that folder.
+- **Another number.** Write it into that file yourself, for example
+  `"cleanupPeriodDays": 3650`. Himmel leaves every number you set alone, lower or
+  higher. If you delete the line, the next update writes 180 again.
+- **The check.** `/himmel-doctor` (C156) warns when the number in force is missing
+  or below 180, for your main Claude folder and for the extra ones the launchers
+  make (`~/.claude-deepseek`, `~/.claude-openrouter`). The
+  extra ones take the number of your main folder over each time they are seeded.
+  It also warns when the project you run it in carries a lower number. If your
+  organization manages the setting, its number counts instead of yours.
+- **Uninstall** leaves the number in place and says so: without it, Claude Code
+  would delete everything older than 30 days at the next session start.
 
 ## What Claude Code keeps by default
 
@@ -43,8 +64,8 @@ takes each store as a source you name: see "Codex and Antigravity" below.
 The script copies the conversation transcripts (`.jsonl` files, including
 subagent transcripts) older than an age you choose. It does not copy the
 other things the sweep also deletes: large tool outputs
-(`tool-results/`), file snapshots, plans, or debug logs. If you return to the
-default without a copy, every transcript older than the period is lost at the
+(`tool-results/`), file snapshots, plans, or debug logs. If you lower
+the number without a copy, every transcript older than the period is lost at the
 next sweep (Claude Desktop and Cowork sessions are the exception described
 above).
 
@@ -54,13 +75,12 @@ the archive folder like the originals: the script asks for owner-only
 permissions (`umask 077`), though a parent folder with default access rules can
 still widen them. Keep it somewhere you would keep the transcripts.
 
-## Two ways to keep history
+## Two ways to keep history for longer
 
 - **Raise the number yourself.** Set `cleanupPeriodDays` in your Claude Code
-  settings file. The settings reference suggests a large value such as `3650`
-  for long retention. The store then keeps growing, and Himmel recommends no
-  number.
-- **Keep a compressed copy, then use the default.** Use the steps below. A
+  settings file above 180. The settings reference suggests a large value such as
+  `3650` for long retention. The store then keeps growing.
+- **Keep a compressed copy.** Use the steps below. A
   sample of old transcripts compressed to about 11% of their size with
   `zstd -3`; your own store will differ, and the dry run shows your numbers.
 
@@ -76,8 +96,8 @@ You need `zstd`. The commands below run from the Himmel checkout.
 bash scripts/history/transcript-archive.sh --dest ~/session-archive --older-than 20 --dry-run
 ```
 
-The age is a few days lower than Claude Code's default of 30, on purpose:
-Claude Code does not say how it judges age, so a margin keeps a session it
+The age is lower than Claude Code's own default of 30, on purpose, so the copy
+is safe with any number from 30 up. Claude Code does not say how it judges age, so a margin keeps a session it
 counts as old but whose file was touched later inside the copy. Use a margin
 that fits the number of days you keep.
 
@@ -113,9 +133,9 @@ find ~/session-archive -name '*.zst' -exec zstd -t -q {} +
 No output means every file passed. Then run step 1 again: it should select 0
 transcripts.
 
-**4. Schedule the copy, before you go back to the default.** The copy in step 2
+**4. Schedule the copy.** The copy in step 2
 is a snapshot. Every day that passes ages more transcripts past the point where
-the default retention deletes them, so the copy has to run again, and keep
+Claude Code deletes them, so the copy has to run again, and keep
 running. Opt in to a daily run:
 
 ```bash
@@ -135,7 +155,7 @@ you run `arm` (`CLAUDE_CONFIG_DIR`, or `~/.claude`). With several accounts, run
 `arm` for the one whose sessions you want to keep: there is one schedule.
 
 How often it must run, and why: Claude Code deletes a transcript once it is
-older than the retention (30 days by default), and the copy takes only
+older than the retention (180 days once Himmel has set it, 30 without), and the copy takes only
 transcripts older than `--older-than`. A transcript is copied once its age
 passes `--older-than` and lost if it passes the retention first, so
 
@@ -143,9 +163,10 @@ passes `--older-than` and lost if it passes the retention first, so
 longest safe gap = retention days - --older-than days
 ```
 
-With the default of 30 and `--older-than 20`, the copy must run at least every
-**10 days** (30 - 20), or a transcript can be deleted with no copy. The daily
-schedule leaves nine days of slack, and a run that is cut short by its time
+With 180 and `--older-than 20`, the copy must run at least every
+**160 days** (180 - 20), or a transcript can be deleted with no copy. With a
+retention of 30 it is every **10 days** (30 - 20). The daily
+schedule leaves enough slack for both, and a run that is cut short by its time
 budget (`PARTIAL`, exit 3) does not count as a successful copy, so the next
 day's run goes on from where it stopped. A larger `--older-than` shortens the
 safe gap.
@@ -167,11 +188,12 @@ yourself. Then run `status`. After `disarm` it no longer warns: it shows one
 information line with the day you switched the copy off and the day of the last
 copy. Claude Code goes on deleting old sessions then, and nothing copies them.
 
-**5. Go back to Claude Code's default, yourself.** If you raised
-`cleanupPeriodDays`, remove that line from the Claude Code settings file where
-you added it, or set it to `30`. Do this only after steps 3 and 4: the copy
-checked, the schedule armed. The sweep runs the next time a session starts.
-Himmel never makes this edit.
+**5. Lower the number, only if you want to.** With the copy you can keep less in
+Claude Code's own store: set `cleanupPeriodDays` to a smaller number yourself. Do
+not remove the line, or the next update writes 180 again. Do this only after
+steps 3 and 4: the copy checked, the schedule armed. The sweep runs the next time
+a session starts. Himmel never lowers the number, and `/himmel-doctor` goes on
+warning below 180.
 
 **6. Read one archived session.**
 
@@ -247,8 +269,9 @@ this page does not change that. Do not paste an agent a rephrased command to get
 ## Antigravity history
 
 Antigravity data kept by T3 grows without bound. Keep the copy first, then clean:
-`bash scripts/t3/agy-history-clean.sh run` is an opt-in dry run by default; a real run needs
-`--apply --copy-confirmed`, and the second flag says the verified copy exists. Details:
+`bash scripts/t3/agy-history-clean.sh run` is an opt-in dry run by default and lists what is older than
+180 days; a real run needs `--apply --copy-confirmed`, and the second flag says the verified copy exists.
+A real run with `--older-than` below 180 is refused; a dry run may use less. Details:
 [T3 Antigravity profiles](../internals/t3-antigravity-profiles.md#history-cleanup-opt-in).
 
 ## Ask your agent
@@ -257,7 +280,7 @@ Paste this into a fresh Claude Code session in the Himmel checkout:
 
 ```text
 I want to keep a compressed copy of my old Claude Code session transcripts
-before I decide about Claude Code's retention. Follow docs/setup/session-history.md.
+besides the 180 days that Himmel sets. Follow docs/setup/session-history.md.
 Rules: run scripts/history/transcript-archive.sh with --dry-run first and show me
 the table. Ask me before each step that writes anything, and tell me the
 destination folder before you create it. Scheduling the daily copy writes a

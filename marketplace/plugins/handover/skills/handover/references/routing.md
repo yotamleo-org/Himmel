@@ -45,7 +45,7 @@ Apply to both the resolved cwd-root and each registry `path` **before comparing*
 | Step | Rule |
 |---|---|
 | `$HOME` | Expand `~` and `$HOME` to absolute |
-| Trailing slash | Strip (`/foo/` → `/foo`) |
+| Trailing slash | Strip (`/srv/foo/` → `/srv/foo`) |
 | Case-fold path body | Do not. Filesystem may be case-sensitive. |
 
 Compare normalised strings byte-for-byte.

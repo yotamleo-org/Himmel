@@ -237,6 +237,10 @@ allowance plus the credits above the reserve, and no overage; with extra starts 
 prepaid credit above the reserve is enough by itself. It does not read the spending cap. It counts the whole
 workspace. Two computers that start at the same moment can both pass that count,
 and with extra starts on the service may then charge for the second start.
+When the included starts of a minute, an hour or a day are used up, the pool says which and when
+new ones come, and the run goes on to Boat where that is listed. It does the same when InstaBox itself refuses the start
+for its rate limit and its list of machines shows none of that name. If the usage then
+shows no full window or cannot be read, the reason and the time come from that refusal.
 It never changes these settings. Of each output stream of a run it brings back at
 most the last 16 MiB.
 

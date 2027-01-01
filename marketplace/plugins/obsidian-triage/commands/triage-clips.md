@@ -44,9 +44,9 @@ The final summary MUST count: `triage-clips: N processed, M skipped. (See ✓ / 
 
 Wherever you see the literal token `YYYY-MM-DD` in instructions below — including inside YAML examples and HTML comments embedded in clip annotations — substitute the actual output of `date +%Y-%m-%d`. **Do NOT write the literal string `YYYY-MM-DD` into any file.** Capture today's date ONCE at the start of the run (e.g., `TODAY=$(date +%Y-%m-%d)`) and reuse.
 
-### Resolve vault path
+### Resolve vault path (Linux and macOS)
 
-1. If `$1` is a directory, use it. Accept an absolute path (`/home/user/luna`, `/Users/user/Documents/luna`) or `~/Documents/luna`.
+1. If `$1` is a directory, use it. Accept any form: Linux/macOS absolute (`/home/user/luna`, `/Users/user/Documents/luna`), or `~/Documents/luna` (expands per shell on every platform).
 2. Else if `$OBSIDIAN_VAULT_PATH` is set and exists, use that.
 3. Else try `~/Documents/luna` (Luna default — the canonical Luna vault path per himmel `docs/setup/new-machine.md` §5). `~` is the home folder of the current user.
 4. If none found, exit 1 with: `triage-clips: vault path not found; pass as $1 or set OBSIDIAN_VAULT_PATH`.

@@ -358,6 +358,28 @@ seed_config_dir
  }
  test('helper: a source changed during copy refuses completion',()=>{const f=mirrorSetup();mirrorRun(f);const r=mirrorRun(f,4,true);assert(r.stderr.includes('source that changed during seeding'));assert(!fs.existsSync(path.join(f.dir,'.seeded')),'failed copy published completion');});
  for(const lane of ['openrouter','deepseek']) {
+  test(lane+': the session history period follows the main home',()=>{
+   const f=setup(lane),main=path.join(f.home,'.claude','settings.json'),days=()=>JSON.parse(fs.readFileSync(path.join(f.dir,'settings.json'),'utf8')).cleanupPeriodDays;
+   fs.writeFileSync(main,'{"cleanupPeriodDays":180}');run(f);assert.strictEqual(days(),180);
+   fs.writeFileSync(main,'{"cleanupPeriodDays":3650}');run(f);assert.strictEqual(days(),3650);
+  });
+  test(lane+': with CLAUDE_CONFIG_DIR the session history period comes from that folder',()=>{
+   const f=setup(lane),moved=path.join(f.home,'other-claude','settings.json'),seeded=()=>JSON.parse(fs.readFileSync(path.join(f.dir,'settings.json'),'utf8'));
+   f.env.CLAUDE_CONFIG_DIR='~/other-claude';
+   fs.mkdirSync(path.dirname(moved));
+   fs.writeFileSync(path.join(f.home,'.claude','settings.json'),'{"cleanupPeriodDays":30,"theme":"dark"}');
+   fs.writeFileSync(moved,'{"cleanupPeriodDays":180}');run(f);assert.strictEqual(seeded().cleanupPeriodDays,180);assert.strictEqual(seeded().theme,'dark');
+   fs.writeFileSync(moved,'{"cleanupPeriodDays":3650}');run(f);assert.strictEqual(seeded().cleanupPeriodDays,3650);
+   const settings=path.join(f.dir,'settings.json'),kept=settings+'.kept',before=fs.readFileSync(settings,'utf8');fs.linkSync(settings,kept);
+   cp.execFileSync('bash',['-c','CONFIG_DIR="$2"; . "$1" && lane_set_history 200','sh',path.join(scripts,'lane-mirror-seed.sh'),f.dir]);
+   assert.strictEqual(seeded().cleanupPeriodDays,200);assert.strictEqual(fs.readFileSync(kept,'utf8'),before,'the settings file was rewritten in place');fs.rmSync(kept);
+   fs.writeFileSync(moved,'{}');run(f);assert.strictEqual(seeded().cleanupPeriodDays,undefined);assert.strictEqual(seeded().theme,'dark');
+   fs.rmSync(path.join(f.home,'.claude','settings.json'));
+   for(const text of ['{"cleanupPeriodDays":180}','{}']) {
+    fs.writeFileSync(moved,text);run(f);const stamp=path.join(f.dir,'.seed-fingerprint'),first=fs.statSync(stamp).mtimeMs;
+    assert.strictEqual(seeded().theme,undefined);run(f);assert.strictEqual(fs.statSync(stamp).mtimeMs,first,'an unchanged home was seeded again');
+   }
+  });
   test(lane+': two delayed stale contenders preserve a fresh acquisition',()=>raceRun(setup(lane)));
   test(lane+': two contenders delayed after final stat cannot rename the fresh lock',()=>raceRun(setup(lane),'rename'));
   test(lane+': empty legacy retirement stays non-empty across delayed renames',()=>raceRun(setup(lane),'rename',true));

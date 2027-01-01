@@ -4,11 +4,11 @@ import { bitbucketCli } from '../lib/forge/bitbucket-cli.mjs';
 describe('bitbucketCli override parsing', () => {
   it('parses a JSON-array BITBUCKET_CLI as exact argv (preserves spaced paths)', () => {
     const env = {
-      BITBUCKET_CLI: JSON.stringify(['C:\\Program Files\\nodejs\\node.exe', 'C:\\a b\\stub.mjs']),
+      BITBUCKET_CLI: JSON.stringify(['/opt/node js/bin/node', '/srv/a b/stub.mjs']),
     };
     expect(bitbucketCli(env)).toEqual([
-      'C:\\Program Files\\nodejs\\node.exe',
-      'C:\\a b\\stub.mjs',
+      '/opt/node js/bin/node',
+      '/srv/a b/stub.mjs',
     ]);
   });
 

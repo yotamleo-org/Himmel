@@ -215,8 +215,8 @@ Output as table:
 
 ```
 NAME      PATH                                                              USER     ALIASES                       JIRA
-himmel    c:/users/<user>/documents/github/himmel                             <USER_SLUG>    himmel,internal                HIMMEL
-luna      c:/users/<user>/documents/github/luna                               <USER_SLUG>    luna,vault,second-brain        —
+himmel    /srv/<user>/github/himmel                                          <USER_SLUG>    himmel,internal                HIMMEL
+luna      /srv/<user>/github/luna                                            <USER_SLUG>    luna,vault,second-brain        —
 ```
 
 If empty: `No repos registered. Run /handover init or /handover register.`
@@ -259,7 +259,7 @@ Porting the existing `himmel/handovers/<USER_SLUG>/` state into the registry:
 /handover register
 # Prompts:
 #   name = himmel
-#   path = c:/users/<user>/documents/github/himmel
+#   path = /srv/<user>/github/himmel
 #   user = <USER_SLUG>
 #   aliases = himmel, internal
 #   keywords = (empty)
