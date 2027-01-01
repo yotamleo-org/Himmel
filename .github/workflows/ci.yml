@@ -905,8 +905,7 @@ jobs:
           pids+=("$!")
           for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
           exit "$rc"
-      # The skill/command size cap (skill-lint) and the oxlint
-      # complexity ratchet + bug-class hardening gates (and the test-honesty
+      # The skill/command size cap (skill-lint), oxlint (and the test-honesty
       # ratchet over the tests) ran only on a committer's
       # machine, so a commit with hooks skipped landed unchecked. A PR runs them
       # on its CHANGED files in pr.yml; this is the full tree. OXLINT_FAIL_CLOSED=1
@@ -921,7 +920,8 @@ jobs:
           OXLINT_FAIL_CLOSED: '1'
         run: |
           rc=0
-          for lint in lint/skill-lint hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do bash "scripts/$lint.sh" || rc=1; done
+          for lint in skill-lint check-test-honesty; do bash "scripts/lint/$lint.sh" || rc=1; done
+          node scripts/lint/check-oxlint.mjs --all || rc=1
           exit "$rc"
       # Advisory, never gating. Names the docs pages the change touches
       # and the remark rows the judge's docs-reviewer run applies to them, and checks

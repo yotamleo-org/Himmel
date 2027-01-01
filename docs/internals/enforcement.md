@@ -77,12 +77,16 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
 - **Guardrail + fail-open-shape lints (pre-commit):** guardrail-matrices
   (egress invariants), fail-open-lint
   (fails-open-on-unknown shape lint).
-- **Oxlint ratchets (pre-commit):** oxlint-complexity-ratchet (no NEW
-  function above the audited max),
-  oxlint-hardening-zero-violations (bug-class hardening — zero violations;
-  pinned oxlint 1.94.0, with root/cwd diagnostics; findings and tool/JSON
-  failures block, while only a missing `bunx` fails open),
-  test-honesty-ratchet (`scripts/lint/check-test-honesty.sh` — refuses a
+- **Oxlint:** `scripts/lint/check-oxlint.mjs` with the rules in
+  `scripts/lint/oxlintrc.json`: a complexity of at most 30, unused and undefined
+  names and bug-class rules, in every JavaScript and TypeScript file except build output,
+  fixtures and folders with a `VENDORED.md`. The `oxlint` lint of
+  `scripts/ci/lint-changed.sh` runs the base copy of both, so a change cannot
+  weaken them for itself, and refuses only findings the base version of a
+  touched file did not have; an older function above 30 may not grow. The full run on main (`--all`) refuses the rules
+  of severity `error` anywhere. The pinned version is the one in
+  `scripts/lint/landmines/package.json`; a run that cannot be read is red.
+- **Test honesty:** test-honesty-ratchet (`scripts/lint/check-test-honesty.sh` — refuses a
   NEW inline fixed sleep, raised test timeout or unsignaled poll in a JS/TS
   test file, a disable directive aimed at those rules, and a config change
   that switches them off; in the per-file allow maps in
