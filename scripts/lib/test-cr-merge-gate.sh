@@ -724,6 +724,8 @@ git -C "$anc" add -A >/dev/null 2>&1
 git -C "$anc" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit --quiet -m base >/dev/null 2>&1
 git -C "$anc" worktree add --quiet -b pr "$TMP/anchor-wt" >/dev/null 2>&1
 cfg "$TMP/anchor-wt/scripts/cr/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"}]}'
+mkdir -p "$TMP/anchor-wt/scripts/handover"
+cfg "$TMP/anchor-wt/scripts/handover/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"}]}'
 # shellcheck disable=SC2016  # $1 expands in the child shell
 anc_out=$(env -u CRITICS_BASE_JSON -u CRITICS_JSON CRITICS_LOCAL_JSON="$TMP/no-overlay.json" \
   bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$TMP/anchor-wt" 2>&1) || true
@@ -746,6 +748,12 @@ mkdir -p "$anc/scripts/handover"
 cfg "$anc/scripts/handover/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"}]}'
 anc_save both
 anc_is base-critics-json-new-place-wins "$(anc_base "$TMP/anchor-wt")" "$anc_real/scripts/handover/critics.json@main best-effort"
+rm -f "$anc/.git/objects/$(git -C "$anc" rev-parse refs/heads/main:scripts/handover/critics.json | sed 's|^..|&/|')"
+anc_rc=0
+# shellcheck disable=SC2016  # $1 expands in the child shell
+anc_out=$(env -u CRITICS_BASE_JSON -u CRITICS_JSON CRITICS_LOCAL_JSON="$TMP/no-overlay.json" \
+  bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$TMP/anchor-wt" 2>&1) || anc_rc=$?
+anc_is base-critics-json-unreadable-on-main-is-an-error "$anc_rc $anc_out" "2 scripts/handover/critics.json on main cannot be read"
 mv "$anc/scripts/cr/critics.json" "$anc/scripts/handover/critics.json"
 anc_save moved
 anc_is base-critics-json-read-at-new-place "$(anc_base "$TMP/anchor-wt")" "$anc_real/scripts/handover/critics.json@main hard"
