@@ -156,6 +156,7 @@ awk -F'\t' '
         next
     }
     /^TOOL:Bash/        { bash++; next }
+    /^TOOL:PowerShell/  { bash++; next }
     /^TOOL:Edit/        { edit++; next }
     /^TOOL:Write/       { write++; next }
     /^TOOL:Read/        { read++; next }
@@ -295,7 +296,7 @@ GENERATED_AT="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
     printf '## Tool Usage Aggregate\n\n'
     printf '| Tool              | Occurrences |\n'
     printf '|-------------------|-------------|\n'
-    printf '| Bash              | %d |\n' "$TOOL_BASH"
+    printf '| Bash/PowerShell   | %d |\n' "$TOOL_BASH"
     printf '| Edit              | %d |\n' "$TOOL_EDIT"
     printf '| Write             | %d |\n' "$TOOL_WRITE"
     printf '| Read              | %d |\n' "$TOOL_READ"

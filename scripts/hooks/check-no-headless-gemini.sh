@@ -21,7 +21,7 @@
 #   1 — headless call(s) found without opt-in marker
 set -uo pipefail
 
-PATTERN='(^|[^A-Za-z0-9_-])(gemini|agy)[[:space:]]+(-p|--prompt|--bg)($|[^A-Za-z0-9_-])'
+PATTERN='(^|[^A-Za-z0-9_-])(gemini|agy)(\.exe|\.cmd)?[[:space:]]+(-p|--prompt|--bg)($|[^A-Za-z0-9_-])'
 
 _join_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/headless-spawn-join.sh"
 # shellcheck source=lib/headless-spawn-join.sh
@@ -29,7 +29,7 @@ if ! { [ -r "$_join_lib" ] && . "$_join_lib"; } 2>/dev/null; then
     echo "check-no-headless-gemini: cannot load $_join_lib — refusing" >&2
     exit 1
 fi
-SPAWN_PATTERN=$(headless_spawn_pattern '(gemini|agy)')
+SPAWN_PATTERN=$(headless_spawn_pattern '(gemini|agy)(\.exe|\.cmd)?')
 SPAWN_WINDOW=8
 
 if ! printf 'gemini -p "test"\n' | grep -E "$PATTERN" >/dev/null 2>&1; then
