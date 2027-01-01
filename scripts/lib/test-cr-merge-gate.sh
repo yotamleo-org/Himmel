@@ -224,6 +224,7 @@ mkdir -p "$TMP/repo"
 git -C "$TMP/repo" init --quiet >/dev/null 2>&1
 git -C "$TMP/repo" remote add origin https://github.com/o/r.git
 git -C "$TMP/repo" config --local himmel.coderabbit true
+mkdir -p "$TMP/repo/scripts/handover/chief-kit"
 cd "$TMP/repo" || { echo "FATAL: cannot cd to the test repo"; exit 1; }
 
 cat > "$TMP/critics.json" <<'JSON'
