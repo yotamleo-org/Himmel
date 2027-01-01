@@ -599,8 +599,8 @@ eq "WT27c: numeric fence and mint versions repeat" "$(wt mint "$D" Y-N1)" "$(phy
 eq "WT27c: numeric repeat writes nothing" "$(cksum "$REC")" "$before"
 
 bucket
-said="$(env LC_ALL=xx_NONE bash "$SUT" mint "$D" Y-N1 2>"$WORK/err")"
-case "$said" in Y-N1-????????) said=minted ;; esac
+said="$(env LC_ALL=xx_NONE bash "$SUT" mint "$D" Y-N1 2>"$WORK/err")"; rc=$?
+case "$rc $said" in "0 Y-N1-"????????) said=minted ;; esac
 eq "with a missing language a mint still gives a token" "$said" minted
 eq "a mint never switches the language of bash itself" "$(grep -c 'worker-token.sh: .*setlocale' "$WORK/err")" 0
 
