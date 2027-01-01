@@ -34,7 +34,8 @@
 # (`{"slug":"coderabbit","mode":"hard"}` keeps provider github-app), a local
 # row with "drop":true removes the slug (a config error when the base row is
 # "required": true), a local-only slug is appended. A local
-# top-level "review" replaces the base's. CR_PROFILE=none resolves to
+# top-level "review" replaces the base's. `git config --local
+# himmel.coderabbitRequired true` in the project makes the coderabbit row hard. CR_PROFILE=none resolves to
 # review "no_code_review": the explicit opt-out.
 #
 # Defaults: mode = best-effort for a provider "github-app" row, else hard;
@@ -113,7 +114,9 @@ critics_config_resolve() {
         local_path=$(_ccfg_local_path "$crdir")
         [ -f "$local_path" ] || local_path=""
     fi
-    CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
+    local cr_required
+    cr_required="$(git config --local --bool --get himmel.coderabbitRequired 2>/dev/null)" || cr_required=""
+    CCFG_CR_REQUIRED="$cr_required" CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
     CCFG_LOCAL="$local_path" CCFG_PROFILE="${CR_PROFILE:-}" "$node" -e '
 const fs = require("fs"), e = process.env;
 const fail = (file, why) => { process.stderr.write(file + ": " + why + "\n"); process.exit(2); };
@@ -186,6 +189,7 @@ return out.filter(Boolean).map((r) => {
 });
 }
 const panel = mergeRows("panel");
+if (e.CCFG_CR_REQUIRED === "true") for (const r of panel) if (r.slug === "coderabbit") r.mode = r.configured_mode = "hard";
 const standby = mergeRows("standby");
 let review = null, reviewFile = e.CCFG_BASE;
 if (local && Object.prototype.hasOwnProperty.call(local, "review")) { review = local.review; reviewFile = e.CCFG_LOCAL; }

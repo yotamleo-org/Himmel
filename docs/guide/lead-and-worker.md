@@ -33,21 +33,35 @@ because the agents look in different places. Nothing goes into your home folder
 and nothing into the menu of T3 Code. A skill of your own with one of these
 names stays, and the install says so. Uninstalling Himmel takes them out again.
 
-## A second reviewer for every change
+## Who reviews a change
 
-You can switch on, once per project, that a second model reads every change
-before an agent merges it. It stays on until you switch it off.
+Before an agent merges a change, a second agent reads its difference once and
+looks for faults. If something has to be repaired, it looks at the repair too.
+This is on from the start. You choose per project:
+
+| Setting | Value | What happens |
+|---|---|---|
+| `himmel.secondReviewer` | not set, or `himmel` | Himmel chooses: another model family if you have one, otherwise the same, and the agent says so |
+| | `other-family` | only another family; if none can read, the agent tells you at once what is missing |
+| | a model name | this model first, then Himmel's choice |
+| | `off` | no second agent |
+| `himmel.reviewers` | not set | for a large or risky change a judge also checks that it does what was asked |
+| | `1` or `2` | never a judge, or always one |
+| `himmel.coderabbit` | `true` | CodeRabbit's open findings must be answered; if it does not come, the merge goes on |
+| `himmel.coderabbitRequired` | `true` | with the line above: the merge waits for CodeRabbit |
+
+Set one with `git config --local`, for example:
 
 ```bash
-git config --local himmel.secondReviewer himmel   # on
-git config --local --unset himmel.secondReviewer  # off
+git config --local himmel.secondReviewer other-family
 ```
 
-`himmel` stands for the models Himmel chooses, and an update of Himmel can
-change that choice. Put a model name there to have your own model read first.
-A model of another family than the writer's comes first. If you have none, or
-its allowance is used up, a model of the same family reads the change, and the
-agent says so.
+Large or risky means: it changes or deletes stored data, touches sign-in,
+rights, money or secrets, changes how the project is tested or released, or
+reaches into more than one part of the project.
+
+An update of Himmel can change which models it chooses. Your own choice stays,
+also one you made with an older setting.
 
 ## Good to know
 
