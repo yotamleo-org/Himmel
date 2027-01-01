@@ -62,23 +62,19 @@ does not replace this.
 ## Daily drift duty
 
 Every tick counts the actionable rows of the open nightly drift issue and prints `drift=<n>` on the TICK line (`tick.sh` header). The first tick of each UTC day that sees a positive count prints one `WAKE drift-actionable <n>`, once per station per UTC day and shared by every chief of the bucket, so a chief handover does not wake it again. While a drift worker of the day is in the fleet manifest or a drift PR of the day is open, the wake is held and `<inbox>.wait.drift.held` says `held-by <label|PR>` (`chief-wait.sh` header).
-On that wake, if an undispatched drift brief of the day already exists in the bucket, reuse it; do not write a second; unless a drift or combined worker is already out, whatever its date: then dispatch nothing; its WRAPPED leaves the rest for the next wake. Otherwise, from the primary checkout, write the worker brief for exactly those rows with
-`python3 -I scripts/handover/chief-kit/drift-brief.py brief --body-file <issue body> --holds scripts/upstreams/pin-holds.json --out <bucket> --worktree <new worktree> --chief <you> --worker <label> --date <today>`
-(the issue body is `gh issue list --label fork-drift --state open --limit 1 --json body --jq '.[0].body'` run in the primary checkout), run
-`bash scripts/handover/chief-kit/brief-lint.sh` on it, and dispatch it as one small worker.
-No row, no wake, no brief.
+On that wake, dispatch one small worker for exactly those rows, unless a drift or combined worker is already out, whatever its date: then dispatch nothing; its WRAPPED leaves the rest for the next wake. The rows stand in the open issue
+(`gh issue list --label fork-drift --state open --limit 1 --json body --jq '.[0].body'`): its Needs-update table, and the held rows whose 72 h buffer has cleared. The worker follows `.claude/commands/drift-fix.md`, lands all rows in one PR and names its branch `...-drift-<today>`, because that name holds the wake. A station tool is proven on a test VM before its pin lands. A fork that conflicts is rebased in the same PR, never deferred; only a fork the operator holds stays behind.
+No row, no wake, no worker.
 
 **Dependabot PRs (decision 1243).** `WAKE dependabot <prs> oldest=<age>` names every open
-Dependabot PR. In that turn, dispatch ONE combined bump worker written with
-`drift-brief.py brief --dependabot-prs <prs> --prs-file <file>`, where the file is
-`gh pr list --state open --limit 200 --json number,title,headRefName,body,files`, run in the primary checkout.
+Dependabot PR. In that turn, dispatch ONE combined bump worker for those PRs.
 The worker lands every named PR and the drift issue's actionable rows in one bump PR. A CI image
-digest repin PR follows when a bump touches `.github/ci-image/`. Station-tool rows are listed apart
-and go to a VM first. The worker supersedes and closes every PR it was given. A PR the brief
-reports as touching a core path stays open and goes the core-path route: an emergency Bug if it
+digest repin PR follows when a bump touches `.github/ci-image/`. Station-tool rows
+go to a VM first. The worker closes every PR it was given: a landed one with
+`bash scripts/pr-close.sh close <n> --replaced-by <merged pr>`, a deferred one with `--reason` and its ticket. A PR that
+touches a path in `scripts/ci/core-paths.txt` is not given to it, stays open and goes the core-path route: an emergency Bug if it
 closes an advisory, else a ticket that owes a spec. A drift or combined worker is out,
 whatever its date, until its WRAPPED, repin PR included. While one is out, dispatch no second worker. On its
-WRAPPED, dispatch one combined worker only for the Dependabot PRs the tick line shows that its brief
-did not name: not those in its Dependabot PRs block, and not those in its core-path line. Until the
-nightly drift scan has run again, write that worker with an empty issue body (`--body-file /dev/null`),
-so it takes the new PRs and none of the rows the out worker already landed.
+WRAPPED, dispatch one combined worker only for the Dependabot PRs the tick line shows that it was
+not given, core-path PRs aside. Until the nightly drift scan has run again, give that worker no drift
+rows, because the first one already landed them.

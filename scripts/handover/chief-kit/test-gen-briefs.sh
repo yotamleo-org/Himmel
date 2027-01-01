@@ -2113,12 +2113,11 @@ has "P1 the Contract records station=" "$PC" 'station=<'
 has "R12 the proof Contract's step 1 is the worker-start.sh command" "$PC" '/scripts/handover/worker-start.sh'
 has "R12 the proof Contract keeps a step 1b" "$PC" '> 1b. '
 lacks "R12 no proof brief tells the worker to write the release token itself" "$PBT" 'release token in your LIVE bullet'
-for f11997 in "$HERE/fixtures/drift-brief-plain.golden" "$HERE/../../../docs/handover/worker-brief-template.md"; do
-    t11997="$(cat "$f11997")"
-    has "R12 ${f11997##*/} names worker-start.sh" "$t11997" 'worker-start.sh'
-    lacks "R12 ${f11997##*/} orders no hand-typed lock" "$t11997" 'queue-lock.sh acquire'
-    lacks "R12 ${f11997##*/} never tells the worker to write the release token itself" "$t11997" 'release token into your LIVE bullet'
-done
+f11997="$HERE/../../../docs/handover/worker-brief-template.md"
+t11997="$(cat "$f11997")"
+has "R12 ${f11997##*/} names worker-start.sh" "$t11997" 'worker-start.sh'
+lacks "R12 ${f11997##*/} orders no hand-typed lock" "$t11997" 'queue-lock.sh acquire'
+lacks "R12 ${f11997##*/} never tells the worker to write the release token itself" "$t11997" 'release token into your LIVE bullet'
 # shellcheck disable=SC2016  # the backticks are literal text in the brief
 has "P1 the Contract allows VERDICT CLOSE only when every row is MET" "$PC" '`VERDICT CLOSE` only when every row is MET'
 has "P1 the Contract makes a guard denial OWED" "$PC" 'a guard denial, tool error, usage error or skipped row is OWED'
