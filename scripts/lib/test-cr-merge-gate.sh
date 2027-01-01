@@ -745,13 +745,14 @@ anc_save() {
 mkdir -p "$anc/scripts/handover"
 cfg "$anc/scripts/handover/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"}]}'
 anc_save both
-anc_is base-critics-json-old-place-wins "$(anc_base "$TMP/anchor-wt")" "$anc_real/scripts/cr/critics.json@main hard"
+anc_is base-critics-json-new-place-wins "$(anc_base "$TMP/anchor-wt")" "$anc_real/scripts/handover/critics.json@main best-effort"
 mv "$anc/scripts/cr/critics.json" "$anc/scripts/handover/critics.json"
 anc_save moved
 anc_is base-critics-json-read-at-new-place "$(anc_base "$TMP/anchor-wt")" "$anc_real/scripts/handover/critics.json@main hard"
 mkdir -p "$TMP/anchor-plain/scripts/cr"
+cfg "$TMP/anchor-plain/scripts/cr/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"}]}'
 cp -R "$anc/scripts/lib" "$anc/scripts/handover" "$TMP/anchor-plain/scripts/"
-anc_is base-critics-json-new-place-outside-git "$(anc_base "$TMP/anchor-plain" | sed 's|.*/scripts/lib/../cr/||')" "../handover/critics.json hard"
+anc_is base-critics-json-new-place-wins-outside-git "$(anc_base "$TMP/anchor-plain" | sed 's|.*/scripts/lib/../cr/||')" "../handover/critics.json hard"
 carry_rows=("$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')"
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)"
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")")
