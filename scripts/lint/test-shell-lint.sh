@@ -677,12 +677,28 @@ DOC
 )"
 touch \
   -d yesterday "after-heredoc"
+xargs -0I{} touch -d yesterday {}
+xargs -0I {} realpath -m {}
+out="$(python3 - <<'PY'
+print('literal text')
+PY
+)"
+touch \
+  -d yesterday "after-python-heredoc"
+bash -c "$(cat <<'DOC'
+touch -d yesterday in-command-string
+DOC
+)"
 EOF
 OUT15_SIX_BAD="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_BAD" 2>&1)"
 for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47 53 54 55 56 57 58 59 62 65 66 68 70 71 72 73 74 75 80 83 84 85 86 87 88 90 91 92 93 94 95 96 98 104 109 112 113 114 115 116 118; do
     assert_contains "15b flags GNU-only habit on line $gf_line" "[gnu-flag] line $gf_line:" "$OUT15_SIX_BAD"
 done
 assert_contains "15b joins a continuation after a quoted substitution heredoc" "[gnu-flag] line 124:" "$OUT15_SIX_BAD"
+assert_contains "15b flags joined xargs options and replacement" "[gnu-flag] line 126:" "$OUT15_SIX_BAD"
+assert_contains "15b flags joined xargs options with a separate replacement" "[gnu-flag] line 127:" "$OUT15_SIX_BAD"
+assert_contains "15b joins a continuation after a nondisplay substitution heredoc" "[gnu-flag] line 132:" "$OUT15_SIX_BAD"
+assert_contains "15b flags commands in an executed heredoc" "[gnu-flag] line 135:" "$OUT15_SIX_BAD"
 GF_SIX_CLEAN="$TMP_ROOT/gf_six_clean.sh"
 cat > "$GF_SIX_CLEAN" <<'EOF'
 #!/usr/bin/env bash

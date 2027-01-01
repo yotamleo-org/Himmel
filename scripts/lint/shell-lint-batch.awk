@@ -763,10 +763,18 @@ function has_trailing_bs(s,   n, i, bs) {
     return (bs % 2) == 1
 }
 
-function collect_substitution_heredocs(s, start, endp,   inner) {
+function collect_substitution_heredocs(s, start, endp,   inner, saved_tail, index_in_queue) {
     if (substr(s, start + 2, 1) == "(") return
     inner = substr(s, start + 2, endp - start - 1 - (substr(s, endp, 1) == ")"))
-    if (index(inner, "<<")) collect_heredocs(inner)
+    if (!index(inner, "<<")) return
+    saved_tail = hd_tail
+    collect_heredocs(inner)
+    for (index_in_queue = saved_tail + 1; index_in_queue <= hd_tail; index_in_queue++) {
+        if (!hd_skip_q[index_in_queue]) {
+            hd_tail = saved_tail
+            return
+        }
+    }
 }
 
 function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, rtgt, ru, endp, nxt, ws, ad, cur_cmd, has_file_redir, cmd_hd_start, idx, tok, u, base, cmd_pos, is_display_cat, is_fd_dup, is_doc_tgt) {
@@ -959,7 +967,7 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, rtgt, ru, endp, 
                     if (nxt == "\\") { tok = tok substr(s, j, 2); j += 2; continue }
                     if (nxt == "$" && substr(s, j + 1, 1) == "(") {
                         endp = scan_cmdsub(s, j, n)
-                        collect_substitution_heredocs(s, j, endp)
+                        if (cmd_pos && tok ~ /^[A-Za-z_][A-Za-z0-9_]*="$/) collect_substitution_heredocs(s, j, endp)
                         tok = tok substr(s, j, endp - j + 1)
                         j = endp + 1
                         continue
@@ -972,7 +980,7 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, rtgt, ru, endp, 
             }
             if (c == "$" && substr(s, j + 1, 1) == "(") {
                 endp = scan_cmdsub(s, j, n)
-                collect_substitution_heredocs(s, j, endp)
+                if (cmd_pos && tok ~ /^[A-Za-z_][A-Za-z0-9_]*=$/) collect_substitution_heredocs(s, j, endp)
                 tok = tok substr(s, j, endp - j + 1)
                 j = endp + 1
                 continue
@@ -1560,7 +1568,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
         j = i
         while (j <= n) {
             c = substr(s, j, 1)
-            if (st["wrap"] == 2 && tok == "-I" && substr(s, j, 2) == "{}") {
+            if (st["wrap"] == 2 && tok ~ /^-[0rxtpo]*I$/ && substr(s, j, 2) == "{}") {
                 tok = tok "{}"
                 j += 2
                 continue
@@ -1737,7 +1745,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                 }
             }
             if ((st["wrap"] == 1 || st["wrap"] == 3) && (u == "-u" || u == "-C" || u == "-a" || u == "-g" || u == "--unset" || u == "--chdir")) { st["skip"] = 1; continue }
-            if (st["wrap"] == 2 && (u == "-n" || u == "-P" || u == "-I" || u == "-d" || u == "-L" || u == "-E" || u == "-s")) { st["skip"] = 1; continue }
+            if (st["wrap"] == 2 && (u ~ /^-[0rxtpo]*I$/ || u == "-n" || u == "-P" || u == "-d" || u == "-L" || u == "-E" || u == "-s")) { st["skip"] = 1; continue }
             if (u ~ /^-/) continue
             if ((st["wrap"] == 1 || st["wrap"] == 3) && u ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
                 rhs = substr(u, index(u, "=") + 1)
