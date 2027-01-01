@@ -288,11 +288,11 @@ scripts/docs/test-second-model-review-page.sh	pr	static-gate
 scripts/docs/test-site-guides.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/docs/test-team-page.sh	pr	static-gate
 scripts/docs/test-troubleshooting-page.sh	pr	static-gate
-scripts/eval/bug-origin/test-bug-origin-report.sh	local	behaviour suite, new
+scripts/eval/bug-origin/test-bug-origin-report.sh	pr	trust-path
 scripts/eval/cr-ledger/test-cr-ledger.sh	pr	static-gate
 scripts/eval/friction/test-friction.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/guard-corpus/test-guard-corpus.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/eval/judge-accuracy/test-judge-accuracy.sh	local	behaviour suite, new
+scripts/eval/judge-accuracy/test-judge-accuracy.sh	pr	trust-path
 scripts/eval/judge-accuracy/test-judge-accuracy-cadence.sh	local	behaviour suite, new
 scripts/eval/lane-quality/test-lane-quality.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	local	behaviour suite, new, no audit-window history
@@ -323,7 +323,7 @@ scripts/eval/test-ci-metrics.sh	local	behaviour suite, 0 catches in the 400-PR a
 scripts/eval/test-chief-load-inventory.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/test-context-replay.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/test-deferred-outcome.sh	local	behaviour suite, new
-scripts/eval/test-escapes.sh	local	behaviour suite, new
+scripts/eval/test-escapes.sh	pr	trust-path
 scripts/eval/test-eval-feedback.sh	local	behaviour suite, new
 scripts/eval/test-eval-runs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/test-handover-cost.sh	local	behaviour suite, backfilled
@@ -355,7 +355,7 @@ scripts/guardrails/test-settings-dispatch-allow.sh	pr	guard
 scripts/guardrails/test-settings-qmd-allow.sh	pr	guard
 scripts/handover/chief-kit/test-ack-denial.sh	pr	trust-path
 scripts/handover/chief-kit/test-action-zero.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/chief-kit/test-append-results.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-append-results.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-d.sh	pr	trust-path
@@ -436,7 +436,7 @@ scripts/handover/chief-kit/test-run-suite.sh	pr	trust-path
 scripts/handover/chief-kit/test-series-ledger.sh	local	behaviour suite, new (series ledger L0)
 scripts/handover/chief-kit/test-silent-go-merge.sh	pr	trust-path
 scripts/handover/chief-kit/test-shepherd.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/chief-kit/test-station-sync.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-station-sync.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift-d.sh	pr	trust-path
@@ -1121,7 +1121,7 @@ marketplace/plugins/obsidian-triage/tests/test-transcribe-device.sh	local	behavi
 scripts/eval/steering-cull/test-steering-cull.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-chain-render.sh	local	behaviour suite, hermetic renderer, no gate role
 scripts/test-new-worktree-no-atlassian.sh	local	behaviour suite, new
-scripts/setup/test-dedupe-plugin-installs.sh	local	behaviour suite, new
+scripts/setup/test-dedupe-plugin-installs.sh	pr	trust-path
 scripts/himmelctl/test/test-wizard-qmd-himmel-collection.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-drift-summary.sh	local	new, behaviour suite for drift-summary.mjs and known-bugs-sync.sh, no gate role
 scripts/test-doctor-status-drift.sh	local	new, behaviour suite for the doctor C80 status-drift check, no gate role
