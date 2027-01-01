@@ -20,6 +20,8 @@ RUNNER_DIR="${SCORECARD_RUNNER_DIR:-${HOME:-}/.claude/stability-scorecard-cadenc
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 1
 # shellcheck source=../cadence-cron.sh
 . "$SCRIPT_DIR/../cadence-cron.sh" || exit 1
+# shellcheck source=../lib/prim.sh
+. "$SCRIPT_DIR/../lib/prim.sh" || exit 1
 
 pool_wait() {
   local now t r best="" secs=60
@@ -158,23 +160,35 @@ cmd_run() {
     mkdir -p "$(dirname "$tsv")" || return 1
     locked=0
     # prim-ok: the wait is bounded at 30 s and each early return releases it; with_lock waits unbounded and cannot return from this function
-    for _ in $(seq 1 30); do mkdir "$tsv.lock" 2>/dev/null && { locked=1; break; }; sleep 1; done
+    for _ in $(seq 1 30); do
+        if mkdir "$tsv.lock" 2>/dev/null && claim_file "$tsv.lock/owner"; then
+            locked=1
+            break
+        elif [ "$?" -eq 2 ]; then
+            rmdir "$tsv.lock" 2>/dev/null || true
+        fi
+        sleep 1
+    done
     [ "$locked" -eq 1 ] || { echo "ERR scorecard: cannot take $tsv.lock" >&2; return 1; }
     if [ -f "$tsv" ] && cut -f1 "$tsv" | grep -qx "$date_arg"; then
-        rmdir "$tsv.lock"; echo "scorecard: $date_arg already recorded"; return 0
+        scorecard_unlock "$tsv.lock"; echo "scorecard: $date_arg already recorded"; return 0
     fi
     if [ -f "$tsv" ] && [ "$(head -n 1 "$tsv")" = "$LEGACY_HEADER" ]; then
         if ! { awk -F'\t' -v h="$HEADER" 'NR == 1 { print h; next } { for (i = 1; i <= 11; i++) printf "%s\t", $i; printf "n/a\tn/a\t%s\n", $12 }' "$tsv" >"$tsv.mig" \
             && mv -f "$tsv.mig" "$tsv"; }; then
-            rm -f "$tsv.mig"; rmdir "$tsv.lock"; echo "ERR scorecard: cannot migrate $tsv to the shipped columns" >&2; return 1
+            rm -f "$tsv.mig"; scorecard_unlock "$tsv.lock"; echo "ERR scorecard: cannot migrate $tsv to the shipped columns" >&2; return 1
         fi
     fi
     if ! { [ -f "$tsv" ] || printf '%s\n' "$HEADER" >"$tsv"; } || ! printf '%s\n' "$row" >>"$tsv"; then
-        rmdir "$tsv.lock"; return 1
+        scorecard_unlock "$tsv.lock"; return 1
     fi
-    rmdir "$tsv.lock"
+    scorecard_unlock "$tsv.lock"
     echo "scorecard: wrote $date_arg to $tsv"
     [ "$bad" -eq 0 ] || { echo "ERR scorecard: a source failed, its cell reads unknown" >&2; return 1; }
+}
+
+scorecard_unlock() {
+    rm -f "$1/owner" && rmdir "$1"
 }
 
 cron_read() {
