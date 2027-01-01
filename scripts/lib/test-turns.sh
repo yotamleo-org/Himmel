@@ -20,7 +20,7 @@ until_true() {
 }
 until_file() { until_true test -e "$1"; }
 # shellcheck disable=SC2016 # expanded by the child
-hold() { bash "$LIB/turns.sh" "$1" -- bash -c ': > "$1"; while [ ! -e "$2" ]; do sleep 0.05; done' _ "$W/$2.up" "$W/$2.stop" 2> "$W/$2.err" & PIDS="$PIDS $!"; LAST=$!; }
+hold() { bash "$LIB/turns.sh" "$1" -- bash -c ': > "$1"; while [ -e "$1" ] && [ ! -e "$2" ]; do sleep 0.05; done' _ "$W/$2.up" "$W/$2.stop" 2> "$W/$2.err" & PIDS="$PIDS $!"; LAST=$!; }
 
 hold scan s1
 check "the first scan starts" "$(until_file "$W/s1.up")" yes
