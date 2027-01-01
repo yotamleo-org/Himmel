@@ -173,14 +173,15 @@ send_alert() {
   stamp="$ALERT_DIR/$KIND_SAFE.$class"
   undelivered="$ALERT_DIR/undelivered.jsonl"
   mkdir -p "$ALERT_DIR" 2>/dev/null || return 0
-  [ "$class" != rejected ] || stamp="$stamp-$HIMMEL_API_ACCOUNT"
+  [ "$class" != rejected ] || stamp="$ALERT_DIR/$class-$HIMMEL_API_ACCOUNT"
   if [ -n "$(find "$stamp" -maxdepth 0 -mmin -60 2>/dev/null)" ]; then # gnu-ok: BSD find has -maxdepth/-mmin too
     echo "claude-api: alert: one already sent for $KIND_SAFE $class within the hour" >&2
     return 0
   fi
   if [ "$class" = credit-out ]; then
     stamp="$ALERT_DIR/credit-out"
-    (set -C; : >"$stamp") 2>/dev/null || { echo "claude-api: alert: the message that all accounts are used up was already sent" >&2; return 0; }
+    find "$stamp.sending" -mmin +5 -exec rm -f {} + 2>/dev/null # gnu-ok: BSD find has -mmin and -exec too
+    { [ ! -e "$stamp" ] && (set -C; : >"$stamp.sending") 2>/dev/null; } || { echo "claude-api: alert: the message that all accounts are used up was already sent" >&2; return 0; }
   fi
   account="?"
   { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = auto ]; } && account="$HIMMEL_API_ACCOUNT"
@@ -221,8 +222,8 @@ send_alert() {
     76) why="the sender library did not load" ;;
     *) why="the sender exited $sent" ;;
   esac
+  rm -f "$stamp.sending"
   [ -n "$why" ] || return 0
-  [ "$class" != credit-out ] || rm -f "$stamp"
   echo "claude-api: alert NOT delivered ($why): kind $KIND_SAFE, $class (exit $call_rc); recorded in $undelivered" >&2
   printf '{"ts":%s,"kind":"%s","class":"%s","rc":%s,"reason":"%s","why":"%s"}\n' "$(date +%s)" "$KIND_SAFE" "$class" "$call_rc" \
     "$(redact "$reason" | sed 's/\\/\\\\/g; s/"/\\"/g')" "$why" >>"$undelivered" 2>/dev/null ||
@@ -239,9 +240,7 @@ alert_rejected() {
       left="${left#none: }"
       case "$3" in running*) left="$left This call goes on with the subscription." ;; esac
       send_alert credit-out "$1" "$left" "$3" ;;
-    *)
-      rm -f "$ALERT_DIR/credit-out"
-      echo "claude-api: alert: no message about used-up credit, accounts with credit $left" >&2 ;;
+    *) echo "claude-api: alert: no message about used-up credit, accounts with credit $left" >&2 ;;
   esac
 }
 
@@ -1100,7 +1099,7 @@ if [ -n "$REJECTED" ]; then
 fi
 if [ "$REJECTED" = key_invalid ]; then
   state key-rejected >/dev/null 2>&1 || echo "claude-api: account $HIMMEL_API_ACCOUNT API key rejected, but the key-rejected mark was not saved" >&2
-elif [ "$RC" -eq 0 ]; then
+elif [ "$RC" -eq 0 ] || [ "$REJECTED" = exhausted ]; then
   state key-ok >/dev/null 2>&1 || true
 fi
 [ "$RC" -ne 0 ] || { state clear-exhausted >/dev/null 2>&1; rm -f "$ALERT_DIR/credit-out"; }

@@ -5,7 +5,7 @@ import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stationGrant } from './station-fallback.test.mjs';
 import {
@@ -643,8 +643,28 @@ test('used-up credit: the names and number come from the config, and a message t
   const one = keyFiles(g);
   delete g.config.accounts.B;
   g.save();
+  dry(one, 'A', 'bulk', { STUB_DEAD_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key' }) });
   dry(one, 'A', 'bulk');
-  assert.match(said(g)[0], /^Your only API account \(A\) is used up\./);
+  assert.match(said(g)[1], /^Your only API account \(A\) is used up\./, 'a replaced key whose credit is used up');
+});
+
+test('used-up credit: a message that was cut off while it was sent comes with the next call, and an unreadable record does not hold it back', () => {
+  const f = fixture();
+  const env = keyFiles(f);
+  f.config.enforce_budget = true;
+  f.snapshot.accounts.B.discrepancy = true;
+  f.save();
+  const sending = join(f.env.HIMMEL_API_ALERT_DIR, 'credit-out.sending');
+  mkdirSync(f.env.HIMMEL_API_ALERT_DIR, { recursive: true });
+  writeFileSync(sending, '');
+  assert.equal(dry(env, 'A', 'bulk').status, 6);
+  assert.deepEqual(said(f), [], 'two calls sent at the same time');
+  const old = (Date.now() - 600_000) / 1000;
+  utimesSync(sending, old, old);
+  dry(env, 'A', 'bulk');
+  assert.equal(said(f).length, 1);
+  assert.match(said(f)[0], /^All API accounts are used up \(A\)\. The credit record of B cannot be read/);
+  assert.equal(existsSync(sending), false);
 });
 
 test('a refused key sends its own message for each account, and the last used-up account still sends one', () => {
@@ -653,7 +673,7 @@ test('a refused key sends its own message for each account, and the last used-up
   delete f.config.accounts.D;
   f.save();
   const wrong = { STUB_DEAD_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key' }) };
-  for (const account of ['A', 'B', 'A']) assert.equal(dry(env, account, 'bulk', wrong).status, 6);
+  for (const [account, kind] of [['A', 'bulk'], ['B', 'bulk'], ['A', 'critic']]) assert.equal(dry(env, account, kind, wrong).status, 6);
   assert.equal(said(f).length, 2);
   assert.match(said(f)[0], /account A, rejected .*API key rejected/);
   assert.match(said(f)[1], /account B, rejected .*API key rejected/);

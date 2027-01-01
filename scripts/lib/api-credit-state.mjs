@@ -764,7 +764,7 @@ export function creditLeft(env = process.env) {
   const config = read(configPathFor(env));
   configs(config);
   const now = Math.floor(Date.now() / 1000), stateDir = dirname(config.ledger_path);
-  const left = [], used = [], keyRefused = [], renewals = [];
+  const left = [], used = [], keyRefused = [], unread = [], renewals = [];
   for (const [account, c] of Object.entries(config.accounts)) {
     const current = account === env.HIMMEL_API_ACCOUNT;
     if (!current && keyTail(stateDir, account) === 'none') continue;
@@ -776,14 +776,15 @@ export function creditLeft(env = process.env) {
     else if (current || r.verdict === 'SKIPPED-BANK' || (Number.isInteger(r.exhausted_at) && r.exhausted_at >= renewed)) {
       used.push(account);
       for (const at of [month?.next, reset]) if (at > now) renewals.push({ at, account });
-    } else left.push(account);
+    } else (r.verdict === 'PROCEED' ? left : unread).push(account);
   }
   if (left.length > 0) return `left: ${left.join(', ')}`;
   if (used.length === 0) return 'left: none, every key is refused';
   const next = renewals.sort((x, y) => x.at - y.at)[0];
-  const only = used.length + keyRefused.length === 1;
+  const only = used.length + keyRefused.length + unread.length === 1;
   return `none: ${only ? `Your only API account (${used[0]}) is used up.` : `All API accounts are used up (${used.join(', ')}).`}`
     + (keyRefused.length > 0 ? ` The key of ${keyRefused.join(', ')} is refused.` : '')
+    + (unread.length > 0 ? ` The credit record of ${unread.join(', ')} cannot be read, so it takes no calls.` : '')
     + ' Work that runs on the API stops: reviews, judges, evals and bulk jobs.'
     + (next ? ` The next credit comes on ${dayText(next.at)} (${next.account}).` : ' Your settings do not say when the next credit comes.');
 }

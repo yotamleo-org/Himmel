@@ -164,17 +164,17 @@ For every other failure the launcher:
      `call-failed`.
    - **Used-up credit is one message, when the last account is used up.** While another configured account still has
      credit, a used-up account is only a line in the log. The names and the number of accounts come from your config.
-     An account without a key file does not count. With one account its end is the message.
+     An account without a key file does not count; one whose credit record cannot be read is named in the message. With one account its end is the message.
 
      ```text
      All API accounts are used up (A, B). Work that runs on the API stops: reviews, judges, evals and bulk jobs. The next credit comes on 1 February 2027 (A).
      ```
 
      The date is the earliest `reset_day` or `reset_at` in the config. Without one the message says that your settings
-     do not name it. The message comes once for all kinds of calls, and again only after an account had credit in
+     do not name it. The message comes once for all kinds of calls, and again only after a call succeeded in
      between; the file `credit-out` in the alert directory remembers it. `api-credit-state.mjs credit-left` gives the
      answer behind it.
-   - **A refused key is a message of its own**, one for each account.
+   - **A refused key is a message of its own**, at most one per account and hour for all kinds of calls.
    - A switched-off fallback is not in the message. It stands in the log, as `claude-api: fallback: off (…)`.
    - **Who is told.** A `call-failed` alert (a per-call budget cap such as
      `error_max_budget_usd`, a call timeout, any other non-zero exit) is the chief's
@@ -201,7 +201,7 @@ For every other failure the launcher:
    - The reason is one line of at most 200 characters. The key, any key the caller
      holds and anything shaped like `sk-ant-…` become `[key]`. The call's result
      text is never included.
-   - At most one alert per run kind and class per hour (`rejected`: also per account). The stamp is written only
+   - At most one alert per run kind and class per hour; `rejected` and `credit-out` follow the two rules above. The stamp is written only
      after the sender exits 0, so a failed send does not mute the next failure.
      The stamp files live in `~/.himmel/state/api-lane-alerts/`.
    - The sender runs with every `ANTHROPIC_*`, `LQ_API_*` and
