@@ -57,7 +57,9 @@ full compat matrix.
   names the guardrail; `auto-arm-on-cap.sh` and
   `guard-worker-context-handoff.sh` are excepted. An exit 0 lets the call run,
   unless the output holds a JSON deny or, before a tool call or a permission
-  request, `{"decision":"block"}`. A refusal that prints nothing gets a fixed
+  request, `{"decision":"block"}`. There an answer on stdout that begins like a
+  JSON object and is not exactly one whole object counts as no verdict. A refusal
+  that prints nothing gets a fixed
   reason with the guardrail's name; for the two excepted ones an exit 2 counts
   only with a reason. This keeps the guardrails single-sourced: they run
   verbatim under

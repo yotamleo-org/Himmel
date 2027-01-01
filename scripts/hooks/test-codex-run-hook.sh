@@ -360,6 +360,102 @@ if printf '%s' "$cout" | jq -e '.hookSpecificOutput | .permissionDecision == "de
   ok "a refusal of 200,000 characters arrives, shortened"
 else bad "a refusal of 200,000 characters arrives, shortened (rc=$crc, ${#cout} characters: ${cout:0:200})"; fi
 
+mk_member ctwolines.sh 'printf "%s\n" "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":" "\"deny\",\"permissionDecisionReason\":\"two lines\"}}"'
+mk_member cescaped.sh 'printf "%s\n" "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"\\u0070ermissionDecision\":\"d\\u0065ny\",\"permissionDecisionReason\":\"escaped words\"}}"'
+mk_member cmarked.sh 'printf "\357\273\277%s\n" "{\"decision\":\"block\",\"reason\":\"behind a mark\"}"'
+mk_member cbehind.sh 'printf "a warning without an end" >&2' 'printf "%s\n" "{\"decision\":\"block\",\"reason\":\"behind a warning\"}"'
+for row in 'ctwolines.sh|two lines' 'cescaped.sh|escaped words' 'cmarked.sh|behind a mark' 'cbehind.sh|behind a warning'; do
+  CHAIN_STDIN="$PRE_EV" run_chain "${row%%|*}+c2.sh"
+  if text="$(refusal_text PreToolUse "$cout")" && grepq "$text" -F -e "${row#*|}" && [ "$clog" = "${row%%|*} " ]; then
+    ok "a refusal is read as the shared runner reads it: ${row#*|}"
+  else bad "a refusal is read as the shared runner reads it: ${row#*|} (rc=$crc, log='$clog', out=$cout)"; fi
+done
+
+mk_member ccut.sh 'printf "%s" "{\"hookSpecificOutput\":{\"permissionDecision\":\"de"'
+mk_member ccutspaced.sh 'printf "\n  %s" "{\"decision\":"' 'echo "a warning" >&2'
+mk_member cextra.sh 'printf "%s\n" "{\"systemMessage\":\"one\"}" "and more"'
+mk_member cquotes.sh 'printf "%s\n" "{\"systemMessage\":\"the word permissionDecision and the word deny\"}"'
+mk_member ctext.sh 'echo "a text with { in it"'
+mk_member clist.sh 'echo "[1, 2"'
+for ev in PreToolUse PermissionRequest; do
+  for member in ccut.sh ccutspaced.sh cextra.sh; do
+    CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member+c2.sh"
+    if text="$(refusal_text "$ev" "$cout")" && grepq "$text" -F -e "no verdict from $member (its answer is not complete); the call was not run." && [ "$clog" = "$member c2.sh " ]; then
+      ok "$ev, $member: an answer that breaks off is no answer, and the check is named"
+    else bad "$ev, $member: an answer that breaks off is no answer (rc=$crc, log='$clog', out=$cout)"; fi
+  done
+  for member in callow.sh cquotes.sh ctext.sh clist.sh; do
+    CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member+c2.sh"
+    if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member c2.sh " ]; then ok "$ev, $member: a complete answer and a plain text let the call run"
+    else bad "$ev, $member: a complete answer and a plain text let the call run (rc=$crc, log='$clog', out=$cout)"; fi
+  done
+done
+CHAIN_STDIN='{"hook_event_name":"PostToolUse"}' run_chain ccut.sh
+if [ "$crc" -eq 0 ] && [ -z "$cout" ]; then ok "after a tool call an answer that breaks off changes nothing"
+else bad "after a tool call an answer that breaks off changes nothing (rc=$crc, out=$cout)"; fi
+
+command -v timeout >/dev/null 2>&1 || timeout() { shift; "$@"; }
+big='head -c 1000000 /dev/zero | tr "\000" x'
+mk_member cbigtext.sh "$big"
+mk_member cbigremark.sh "$big >&2"
+mk_member cbigallow.sh 'printf "%s" "{\"systemMessage\":\""' "$big" 'printf "\"}\n"'
+mk_member cbigtwo.sh "$big >&2" 'exit 2'
+mk_member cbigdeny.sh 'printf "%s" "{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\""' "$big" 'printf "\"}}\n"'
+for row in PreToolUse:cbigtext.sh: PreToolUse:cbigremark.sh: PreToolUse:cbigallow.sh: PreToolUse:cbigtwo.sh:deny PreToolUse:cbigdeny.sh:deny \
+  PermissionRequest:cbigremark.sh: PermissionRequest:cbigtwo.sh:deny PermissionRequest:cbigdeny.sh:deny PostToolUse:cbigtwo.sh:context; do
+  IFS=: read -r ev member want <<< "$row"
+  : > "$CHAIN_LOG"
+  began=$SECONDS
+  cout="$(printf '{"hook_event_name":"%s"}' "$ev" | timeout 20 bash "$T/.codex/run-hook.sh" --sandbox "$member" 2>/dev/null)"; crc=$?
+  took=$((SECONDS - began)); right=0
+  case "$want" in
+    deny) text="$(refusal_text "$ev" "$cout")" && [ -n "$text" ] && right=1 ;;
+    context) [ "${#cout}" -gt 1000000 ] && right=1 ;;
+    *) [ -z "$cout" ] && right=1 ;;
+  esac
+  if [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -le 2 ]; then ok "an answer of a million characters, $ev, $member: right and fast"
+  else bad "an answer of a million characters, $ev, $member (rc=$crc, $took s, ${#cout} characters: ${cout:0:160})"; fi
+done
+
+RUNNER="$HOOKS/run-hook-with-bash.js"
+mkdir -p "$T/home"
+while IFS='|' read -r what in_codex in_claude body; do
+  mk_member block-read-secrets.sh "$body"
+  CHAIN_STDIN="$PRE_EV" run_chain block-read-secrets.sh
+  codex=runs
+  [ -z "$cout" ] || { codex=unclear; refusal_text PreToolUse "$cout" >/dev/null && codex=refused; }
+  printf '%s' "$PRE_EV" | HOME="$T/home" CLAUDE_PROJECT_DIR="$TC" node "$RUNNER" --chain "$TC/scripts/hooks/block-read-secrets.sh" >/dev/null 2>&1
+  crc=$?
+  case "$crc" in 0) claude=runs ;; 2) claude=refused ;; *) claude="exit $crc" ;; esac
+  if [ "$codex|$claude" = "$in_codex|$in_claude" ]; then ok "both runners, $what: $codex in Codex, $claude in Claude Code"
+  else bad "both runners, $what: $codex in Codex, $claude in Claude Code, want $in_codex and $in_claude"; fi
+done <<'EOF'
+silent|runs|runs|exit 0
+a text|runs|runs|echo fine
+a hint as JSON|runs|runs|echo '{"systemMessage":"hint"}'
+an allow|runs|runs|echo '{"hookSpecificOutput":{"permissionDecision":"allow"}}'
+exit 2 with a text|refused|refused|echo no >&2; exit 2
+exit 2, silent|refused|refused|exit 2
+exit 2 after a hint|refused|refused|echo '{"systemMessage":"hint"}'; exit 2
+the older refusal|refused|refused|echo '{"decision":"block","reason":"no"}'
+the older refusal, exit 1|refused|refused|echo '{"decision":"block","reason":"no"}'; exit 1
+the older refusal, killed|refused|refused|echo '{"decision":"block","reason":"no"}'; kill -KILL $$
+the newer refusal|refused|refused|echo '{"hookSpecificOutput":{"permissionDecision":"deny"}}'
+exit 1|refused|refused|exit 1
+exit 127|refused|refused|no_such_program_here
+killed|refused|refused|kill -KILL $$
+an answer that breaks off|refused|runs|printf '{"decision":'
+EOF
+
+must="$(node -p '[...require(process.argv[1]).MUST_RUN_CHAIN_MEMBERS].join("+")' "$RUNNER")"
+IFS=+ read -ra must_names <<< "$must"
+for member in "${must_names[@]}"; do mk_member "$member" 'exit 1'; done
+CHAIN_STDIN="$PRE_EV" run_chain "$must"
+missing=''
+for member in "${must_names[@]}"; do grepq "$cout" -F -e "$member (exit 1)" || missing="$missing $member"; done
+if [ "${#must_names[@]}" -gt 10 ] && [ -z "$missing" ]; then ok "every check on the shared runner's must-run list refuses in Codex too when it fails"
+else bad "every check on the shared runner's must-run list refuses in Codex too when it fails (${#must_names[@]} checks, missing:$missing)"; fi
+
 mkdir -p "$T/badjq"
 printf '#!/bin/sh\nexit 5\n' > "$T/badjq/jq"; chmod +x "$T/badjq/jq"
 CHAIN_STDIN="$PRE_EV" PATH="$T/badjq:$PATH" run_chain cdeny.sh

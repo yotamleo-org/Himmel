@@ -259,7 +259,11 @@ output is captured and re-emitted only on the adapter's OWN stderr, and
 execution proceeds. The adapter always exits 0: the guardrail's own exit code is
 never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
 as deny JSON like an exit 2. So does `{"decision":"block"}` before a tool call
-or a permission request. A guardrail that refuses and prints nothing gets a
+or a permission request. There an answer on stdout that begins like a JSON object
+and is not exactly one whole object is no verdict and refuses the call, which
+Claude Code's launcher lets run; any other text is a message.
+`scripts/hooks/test-codex-run-hook.sh` compares both for every way a guardrail can
+end. A guardrail that refuses and prints nothing gets a
 fixed reason with its name ("X refused this call and gave no reason. …"); for
 the two excepted ones an exit 2 counts only with a reason.
 

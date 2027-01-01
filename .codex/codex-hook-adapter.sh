@@ -26,8 +26,8 @@ emit_deny() {
 emit_context() {
   local r="$1" ev="$2"
   case "$ev" in PostToolUse|SessionStart|UserPromptSubmit) ;; *) ev="PostToolUse" ;; esac
-  jq -cn --arg ev "$ev" --arg r "$r" \
-    '{hookSpecificOutput:{hookEventName:$ev,additionalContext:$r}}'
+  printf '%s' "$r" | jq -Rsc --arg ev "$ev" \
+    '{hookSpecificOutput:{hookEventName:$ev,additionalContext:.}}'
   exit 0
 }
 
@@ -260,7 +260,7 @@ case "$ev" in
     cbody=""
     for script in ${scripts[@]+"${scripts[@]}"}; do
       one="$( printf '%s' "$input" | bash "$script" 2>&1 )"
-      one="${one%$'\r'}"
+      case "$one" in *$'\r') one="${one%?}" ;; esac
       [ -n "$one" ] && cbody="${cbody:+$cbody$nl}$one"
     done
     [ -n "$cbody" ] && emit_context "$cbody" "$ev"
@@ -270,7 +270,7 @@ case "$ev" in
     cbody=""
     for script in ${scripts[@]+"${scripts[@]}"}; do
       one="$( printf '%s' "$input" | bash "$script" 2>&1 )"
-      one="${one%$'\r'}"
+      case "$one" in *$'\r') one="${one%?}" ;; esac
       [ -n "$one" ] && cbody="${cbody:+$cbody$nl}$one"
     done
     [ -n "$cbody" ] && printf '%s\n' "$cbody" >&2
@@ -293,56 +293,77 @@ permission_denied() {
   [[ $1 =~ $deny_behavior_pattern ]]
 }
 deny_pattern='"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'
+block_denied() {
+  case "$1" in *'"decision"'*) ;; *) return 1 ;; esac
+  printf '%s\n' "$1" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
+  [ "$?" != 1 ] && { printf '%s\n' "$1" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
+    printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }
+}
+only_watches() {
+  case "${script##*/}" in auto-arm-on-cap.sh|guard-worker-context-handoff.sh) return 0 ;; esac
+  return 1
+}
+judge_answer() {
+  local start="${1:0:200}" found
+  verdict=pass
+  if block_denied "$1" || { [ "$ev" = PermissionRequest ] && permission_denied "$1"; }; then
+    verdict=deny
+    return
+  fi
+  start="${start#$'\xef\xbb\xbf'}"
+  start="${start#"${start%%[![:space:]]*}"}"
+  case "$start" in '{'*) ;; '') case "$1" in *'{'*) ;; *) return ;; esac ;; *) return ;; esac
+  found="$(printf '%s' "$1" | jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0]
+      | if .decision == "block" or ((.hookSpecificOutput | type) == "object" and .hookSpecificOutput.permissionDecision == "deny")
+        then "deny" else "pass" end
+    else "unread" end' 2>/dev/null)"
+  case "$found" in pass|deny) verdict=$found ;; *) verdict=unread ;; esac
+}
+ask_check() {
+  local said end
+  exec 3>&1
+  said="$( { printf '%s' "$input" | bash "$script" 2>&3 3>&-; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+  end="$said"
+  [ "${#said}" -le 8 ] || end="${said: -8}"
+  end="${end##*EXIT:}"
+  said="${said%EXIT:"$end"}"
+  verdict=pass
+  case "$ev" in PreToolUse|PermissionRequest) judge_answer "$said" ;; esac
+  printf '%sEXIT:%s:%s' "$said" "$end" "$verdict"
+}
 restore_nocasematch=0
 shopt -q nocasematch && restore_nocasematch=1
 start_log
 for script in "${scripts[@]}"; do
-  said=""; remarked=""
-  if [ "$ev" = PermissionRequest ]; then
-    captured="$( exec 3>&1
-      errors="$( { printf '%s' "$input" | bash "$script" 2>&1 >&3 3>&-; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
-      printf '\036%s' "${errors//$'\036'/}" )"
-    said="${captured%$'\036'*}"
-    remarked="${captured##*$'\036'}"
-    captured="$said$remarked"
-    remarked="${remarked%EXIT:*}"
-  else
-    captured="$( { printf '%s' "$input" | bash "$script" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
-  fi
-  code="${captured##*EXIT:}"
-  out="${captured%EXIT:*}"
-  out="${out%$'\n'}"; out="${out%$'\r'}"
+  captured="$(ask_check)"
+  end="$captured"
+  [ "${#captured}" -le 15 ] || end="${captured: -15}"
+  case "$end" in
+    *EXIT:*:*)
+      end="${end##*EXIT:}"
+      out="${captured%EXIT:"$end"}"
+      code="${end%:*}"; verdict="${end##*:}" ;;
+    *) out="$captured"; code=none; verdict=pass ;;
+  esac
+  case "$out" in *$'\n') out="${out%?}" ;; esac
+  case "$out" in *$'\r') out="${out%?}" ;; esac
 
   is_deny=0
   [ "$code" = "2" ] && is_deny=1
+  [ "$verdict" = deny ] && is_deny=1
   shopt -u nocasematch
-  if [[ ${out//$'\n'/X} =~ $deny_pattern ]]; then
-    is_deny=1
-  fi
-  if [ "$ev" = PermissionRequest ] && permission_denied "$said"; then
-    is_deny=1
-  fi
+  case "$out" in
+    *'"permissionDecision"'*) [[ $out =~ $deny_pattern ]] && is_deny=1 ;;
+  esac
   [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch
   case "$ev" in
     PreToolUse|PermissionRequest)
-      for answer in "$out" "$remarked"; do
-        case "$answer" in
-          *'"decision"'*)
-            printf '%s\n' "$answer" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
-            if [ "$?" != 1 ] && { printf '%s\n' "$answer" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
-               printf '%s\n' "$answer" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }; then
-              is_deny=1
-            fi ;;
-        esac
-      done
+      [ "$is_deny" = 1 ] || ! block_denied "$out" || is_deny=1
       if [ "$is_deny" = 1 ]; then
         case "$out" in
           *[![:space:]]*) ;;
-          *)
-            case "${script##*/}" in
-              auto-arm-on-cap.sh|guard-worker-context-handoff.sh) is_deny=0 ;;
-              *) out="${script##*/} refused this call and gave no reason. Tell the chief." ;;
-            esac ;;
+          *) if only_watches; then is_deny=0
+             else out="${script##*/} refused this call and gave no reason. Tell the chief."; fi ;;
         esac
       fi ;;
   esac
@@ -350,12 +371,14 @@ for script in "${scripts[@]}"; do
   member_outcome=allow; member_reason=""
   if [ "$is_deny" = "1" ]; then
     member_outcome=deny; member_reason=RULE
-  elif [ "$code" != "0" ]; then
+  elif [ "$code" != "0" ] || [ "$verdict" = unread ]; then
+    why="exit ${code:-none}"
     member_outcome=error; member_reason="EXIT=$code"
-    case "${script##*/}" in
-      auto-arm-on-cap.sh|guard-worker-context-handoff.sh) ;;
-      *) failed="${failed:+$failed, }${script##*/} (exit ${code:-none})" ;;
-    esac
+    if [ "$code" = 0 ]; then
+      why="its answer is not complete"
+      member_reason=PROTOCOL
+    fi
+    only_watches || failed="${failed:+$failed, }${script##*/} ($why)"
   fi
   log_member
 
