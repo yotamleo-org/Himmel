@@ -8,7 +8,6 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const MODULE = path.join(__dirname, '..', 'lib', 't3-compact.js');
-const BIN = path.join(__dirname, '..', 'bin.js');
 const lib = require(MODULE);
 const { resolveBash } = require('../../hooks/run-hook-with-bash.js');
 

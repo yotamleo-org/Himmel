@@ -16,7 +16,7 @@ import {
   isApprovalInterrupt, lastRecord, readAll, readDrops, readLedger, refFor,
   requesterLane, shadowVerdict, summarize, wiredVerbs,
   EXPECTED_HOOKS, EXPECTED_VERBS, RECORDED_TOOLS,
-  DEFAULT_LIMITS, createTally, dayOf, listSources, overLimit, printReport, prune, scanFile, sessionFile,
+  DEFAULT_LIMITS, createTally, listSources, overLimit, printReport, prune, scanFile, sessionFile,
 } from '../shadow-ledger.mjs';
 
 const SANDBOX_HOME = makeTmpDir('shadow-ledger-home-');

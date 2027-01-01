@@ -85,10 +85,6 @@ function preToolUse(data) {
   return data.hooks?.PreToolUse ?? [];
 }
 
-function hooks(data) {
-  return preToolUse(data).flatMap((group) => group.hooks ?? []);
-}
-
 function installStatusData(data, { nodePath, bashPath, himmelRepo }) {
   const lib = join(HERE, '..', 'lib', 'wire-pretooluse-hooks.sh');
   const specs = JSON.parse(execFileSync(REAL_BASH, [lib, '--print-trio', himmelRepo, '--node', nodePath, '--bash', bashPath], { encoding: 'utf8' }));
@@ -1083,7 +1079,7 @@ function buildIdx(entries, { total = entries.length, fanout = {}, truncateAt } =
   for (let i = 0; i < 256; i++) fan.writeUInt32BE(fanout[i] !== undefined ? fanout[i] : total, i * 4);
   parts.push(fan);
   for (const e of entries) parts.push(Buffer.from(e.oid, 'hex'));
-  for (const e of entries) parts.push(Buffer.alloc(4));
+  parts.push(Buffer.alloc(4 * entries.length));
   for (const e of entries) { const o = Buffer.alloc(4); o.writeUInt32BE(e.off, 0); parts.push(o); }
   let buf = Buffer.concat(parts);
   if (truncateAt !== undefined) buf = buf.subarray(0, truncateAt);

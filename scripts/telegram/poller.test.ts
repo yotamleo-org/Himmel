@@ -1728,7 +1728,6 @@ test("mixed batch — photo and text in same batch both land in inbox; offset ad
 
 test("consumer contract — image_path in inbox entry points to a file that exists at write time", async () => {
   const r = root();
-  const written: Array<{ image_path?: string; resolvedBefore: boolean }> = [];
   let downloadResolved = false;
 
   const fetchImage: FetchImageFn = async (_file_id, _uid) => {

@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]+$/;

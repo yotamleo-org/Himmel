@@ -2815,7 +2815,7 @@ test("approve: every refusal replies with its reason, stores nothing and leaves 
 });
 
 test("approve: a gh call that outlives its bound is killed, replies cannot-read and stores nothing", async () => {
-  const e = approveEnv(); const r = root(); const replies: string[] = [];
+  const e = approveEnv(); const replies: string[] = [];
   try {
     e.set("STUB_MODE", "sleep");
     const { routeApprove } = await import("./chief-route");
@@ -7764,7 +7764,6 @@ test("W2 critic-round-check: the round and seal rows, the snapshots and the lock
 
 test("W2 seal faults: each refusal keeps its words, its order and what it leaves on disk", async () => {
   const W_MISSING = (specs: string) => `no round manifest under ${specs}; run round-seed --all once`;
-  const fresh = (seeded: boolean) => { const t = specsTree(); if (seeded) mkdirSync(wDir(t.specs), { recursive: true }); return t; };
   const sealed = async (t: { specs: string; dir: string }, name: string, text: string, verdictName = name) => {
     const spec = join(t.dir, name); writeFileSync(spec, text);
     const v = join(t.dir, `${verdictName}.critic-spec-r1.md`); writeFileSync(v, ret("SPEC CLEAN", `read ${sha(text)}`));

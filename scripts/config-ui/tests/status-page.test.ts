@@ -7,7 +7,7 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
-import { droppedRows, dropsFor, listsDropped } from "../public/status-dropped.js";
+import { droppedRows } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
 import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";

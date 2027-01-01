@@ -34,7 +34,6 @@ const min = (n) => ORIGIN + 10 * 3600000 + n * 60000;
 const isoOf = (ms) => new Date(ms).toISOString();
 const cs = (ms) => Math.round((ms - ORIGIN) / 10);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const rows = (db, sql, p = []) => db.prepare(sql).all(...p).map((r) => ({ ...r }));
 const one = (db, sql, p = []) => rows(db, sql, p)[0];
@@ -456,7 +455,7 @@ test('IG5 workers: removal, reappearance, state mapping, bounds, transient names
   go(w);
   assert.equal(count(w.db, "SELECT count(*) c FROM events WHERE kind='ticket.record'"), 4);
   const mapping = [['{"leg":"a"}', 'none'], ['{"state":null}', 'none'], ['{"state":false}', 'none']];
-  for (const [i, [body, want]] of mapping.entries()) {
+  for (const [i, [body]] of mapping.entries()) {
     putRecord(w, `ACME-${10 + i}`, body);
   }
   const odd = [['{"state":"wrapped "}', 'wrapped '], ['{"state":7}', '7'], ['{"state":true}', 'true'], ['{"state":{}}', '{}']];
