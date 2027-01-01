@@ -239,6 +239,20 @@ case_none() {
   echo DONE
 }
 
+case_others() {
+  local a
+  for a in agy gemini grok; do
+    new_case
+    rm "$X/bin/claude" && stub "$a" || exit 1
+    if install_it; then
+      says "others: only $a: the closing text names it" '^Antigravity, Grok Build, Copilot: the installer sets up no Himmel checks for them\.$'
+      says "others: only $a: Claude Code is not called ready" '^Claude Code: checks are in place, but Claude Code was not found on this computer\.$'
+      says "others: only $a: Codex has none" '^Codex: this install set up no checks, because Codex was not found\.'
+    fi
+  done
+  echo DONE
+}
+
 case_nonode() {
   new_case no-node
   stub codex
@@ -261,7 +275,7 @@ case_dry() {
   echo DONE
 }
 
-cases="checks user broken linked none nonode dry"
+cases="checks user broken linked none others nonode dry"
 for c in $cases; do "case_$c" > "$TMP/$c.out" 2>&1 & done
 wait
 failed=0
