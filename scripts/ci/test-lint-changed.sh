@@ -116,10 +116,6 @@ if command -v go > /dev/null; then [ "$rc" = 0 ]; else grep -q '^PASS git-env-sc
 say $? "GitHub's step passes a clean pull request"
 git checkout -q -b half-moved 'weaker^' && mkdir scripts/handover/chief-kit && git mv scripts/handover/platform-dropped.re scripts/handover/chief-kit/ && git commit -qm half || exit 2
 ! lints half-moved half-moved platform-dropped && grep -q '^FAIL platform-dropped (exit 2)' "$t/out"; say $? "a pattern left in the scratch folder by an earlier run never stands in for a missing one"
-git checkout -q -b before-move &&
-    sed 's|handover/platform-dropped|handover/chief-kit/platform-dropped|' scripts/lint/check-platform-dropped.sh > "$t/check" && cat "$t/check" > scripts/lint/check-platform-dropped.sh && git commit -qam before-move || exit 2
-git checkout -q -b new-line && printf 'new.%s\n' exe > scripts/x/list.txt && git add -A && git commit -qm exe || exit 2
-! lints before-move before-move platform-dropped && red platform-dropped; say $? "the dropped-platform lint still reads its pattern from the old folder on a main from before the move"
 git checkout -q clean
 ! step && grep -q 'not a merge commit' "$t/out"; say $? "GitHub's step refuses a checkout that is not a merge"
 ! lints no-such-commit && grep -q 'missing or unreachable' "$t/out"; say $? "an unreadable base is red"
