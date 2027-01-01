@@ -99,7 +99,11 @@ race() {
     late_mkdir "$d/bin" "$contested" "$mode" || fail "$label, $mode mkdir: stand-in mkdir"
     local pids=()
     for i in 1 2; do
-      call "${@//CACHE/$cache}" > "$d/out.$i" 2>&1 &
+      if [ "$i" = 2 ] && [ -n "$rival" ]; then
+        call "$rival" > "$d/out.$i" 2>&1 &
+      else
+        call "${@//CACHE/$cache}" > "$d/out.$i" 2>&1 &
+      fi
       pids+=($!)
     done
     wait "${pids[@]}"
@@ -123,6 +127,11 @@ race() {
       fail "$label, $mode mkdir: left $(ls -A "$cache"); $(cat "$d"/out.?)"
     fi
   done
+}
+
+beside_start() {
+  local rival="$plugin/ensure-qmd-daemon.sh"
+  race "$@"
 }
 
 new_home() {
@@ -165,6 +174,7 @@ EOF_STUB
   fi
 }
 
+rival=''
 races=()
 side() { "$@" > "$work/races.${#races[@]}" 2>&1 & races+=($!); }
 side race 'start' embed-swap.lock holder 0 "$plugin/ensure-qmd-daemon.sh"
@@ -175,6 +185,8 @@ side race 'swap' embed-swap.lock holder 0 "$repo_root/scripts/luna/qmd-embed-mod
 side race 'swap, old lock' embed-swap.lock clear 0 "$repo_root/scripts/luna/qmd-embed-model.sh" swap --copy CACHE/copy.sqlite
 side race 'restart over the memory limit' recycle.lock holder 1 "$plugin/ensure-qmd-daemon.sh"
 side race 'restart after a build' recycle.lock holder 0 "$plugin/ensure-qmd-daemon.sh" --recycle-if-stale CACHE/stamp
+side beside_start 'swap beside a start' embed-swap.lock holder 0 "$repo_root/scripts/luna/qmd-embed-model.sh" swap --copy CACHE/copy.sqlite
+side beside_start 'off beside a start' embed-swap.lock holder 0 "$plugin/qmd-daemon-switch.sh" off
 side slow_start
 side unwritable start "$plugin/ensure-qmd-daemon.sh"
 side unwritable swap "$repo_root/scripts/luna/qmd-embed-model.sh" swap --copy CACHE/copy.sqlite
@@ -184,4 +196,4 @@ cat "$work"/races.*
 passed=$(cat "$work"/races.* | grep -c '^  PASS  ')
 failures=$(cat "$work"/races.* | grep -c '^  FAIL  ')
 echo "$passed passed, $failures failed"
-[ "$failures" -eq 0 ] && [ "$passed" -eq 51 ]
+[ "$failures" -eq 0 ] && [ "$passed" -eq 63 ]
