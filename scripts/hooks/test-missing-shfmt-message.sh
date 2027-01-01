@@ -72,7 +72,7 @@ done
 # shellcheck source=../lib/bash-ast.sh
 . "$ROOT/scripts/lib/bash-ast.sh"
 for copy in scripts/hooks/block-write-into-main-checkout.sh marketplace/plugins/himmel-guard/hooks/fences/lib/bash-ast.sh \
-    core/internal/guards/block-write-into-main-checkout/ast.go core/internal/guards/blockeditlivesettings/messages.go; do
+    core/internal/guards/block-write-into-main-checkout/ast.go; do
     if [ -n "${BASH_AST_SHFMT_INSTALL:-}" ] && grep -qF -- "$BASH_AST_SHFMT_INSTALL" "$ROOT/$copy"; then
         pass=$((pass + 1)); echo "ok   $copy carries the sentence of scripts/lib/bash-ast.sh"
     else

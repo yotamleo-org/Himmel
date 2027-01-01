@@ -25,7 +25,6 @@ import (
 	tokenoutput "himmel/core/internal/guards/detect-token-in-output"
 	phimark "himmel/core/internal/guards/phi-read-mark"
 	"himmel/core/internal/integrity"
-	"himmel/core/internal/shell"
 )
 
 const (

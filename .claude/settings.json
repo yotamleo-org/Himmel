@@ -197,6 +197,8 @@
       "Bash(rm -R *)",
       "Bash(rm -rf *)",
       "Bash(rm -Rf *)",
+      "Edit(~/.claude/settings.json)",
+      "Edit(~/Documents/github/himmel/.claude/settings.json)",
       "Edit(.claude/worktrees/**/.env)",
       "Edit(.claude/worktrees/**/.env.local)",
       "Edit(.claude/worktrees/**/.env.*.local)",

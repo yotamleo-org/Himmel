@@ -46,6 +46,7 @@ var removedChecks = map[string]bool{
 	"block-bank-lift-writes.sh":       true,
 	"block-bare-qmd-query.sh":         true,
 	"block-chokepoint-env-prefix.sh":  true,
+	"block-edit-live-settings.sh":     true,
 	"block-leg-askuserquestion.sh":    true,
 	"block-rogue-claude-schedule.sh":  true,
 	"block-tail-pipe-on-gates.sh":     true,

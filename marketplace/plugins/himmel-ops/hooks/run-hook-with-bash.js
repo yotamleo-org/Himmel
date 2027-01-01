@@ -400,6 +400,7 @@ const REMOVED_CHECKS = new Set([
   'block-bank-lift-writes.sh',
   'block-bare-qmd-query.sh',
   'block-chokepoint-env-prefix.sh',
+  'block-edit-live-settings.sh',
   'block-leg-askuserquestion.sh',
   'block-rogue-claude-schedule.sh',
   'block-tail-pipe-on-gates.sh',

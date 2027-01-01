@@ -2093,6 +2093,28 @@ same. For `cp` specifically it is deliberately NOT applied: real `cp -T`
 against a directory-shaped destination refuses (rc=1) and writes nothing, so
 treating it as a mode-flip would be a pure false positive.
 
+### The live Claude settings — two deny lines
+
+No program guards the live settings. Two lines under `permissions.deny` in
+`.claude/settings.json` name the two files that count at once, and nothing wider:
+
+- `Edit(~/.claude/settings.json)`, the settings of the user;
+- `Edit(~/Documents/github/himmel/.claude/settings.json)`, the settings of the
+  main checkout. The line has effect only when the checkout is in that folder, the
+  one that `permissions.additionalDirectories` names too.
+
+Claude Code refuses its edit tools on them, and a redirect, `tee` or `sed` that
+names the file. The copy in a worktree matches neither line, so a change of the
+settings is made there and comes in through a pull request.
+`scripts/guardrails/test-live-settings-lines.sh` holds both sides.
+
+What the lines do not stop: a command whose program opens the file itself, for
+example `python3`, `node` or `cp`, and the `settings.local.json` beside each file.
+Nothing on this computer stops those; a change of the repository's file is seen
+only when it reaches a pull request. The lines bind Claude Code alone. Codex,
+Antigravity and Grok Build keep such rules in settings of their own, and Himmel
+sets none there for these two files.
+
 ### `block-read-secrets.sh` — pre-read guard
 
 Fires on Bash/PowerShell/Read/Grep. Refuses any tool call that would
@@ -2767,21 +2789,10 @@ and narrowing parts), messages to old threads, chief titles,
   Section "Pull-request tools" of the [T3 tool call rules](t3-tool-call-rules.md#pull-request-tools)
   has the route and its limits.
 
-The two files these rules protect have their own fence in
-`block-edit-live-settings.sh` (same `EDIT_LIVE_SETTINGS_OK` bypass; reads stay
-allowed). T3's settings file, `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`,
-holds the instances and their variables: a file-tool or Bash write to it is
-refused from any cwd, and so is a write verb whose destination is T3's home or
-`userdata` directory itself. The one agent-run writer of that file is
-`bash scripts/himmel-update.sh --only t3_providers` (also the last advisory step
-of a full update): the hook sees only that line, which names no T3 path, so it
-needs no allow; the generator it starts (`scripts/t3/provider-instances.sh`) run
-directly on the file stays refused. Claude Code's session registry,
-`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/`, holds the T3 thread title
-`session-name.sh` trusts as a chief name: a file-tool or Bash write into it, or
-onto the directory itself, is refused too. Only the registry under the Claude
-home counts; a repo's own `.claude/sessions` is not touched. T3 worktrees
-under `~/.t3/worktrees/` stay ordinary worktrees.
+No program guards T3's settings file,
+`${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, against a write by a file tool or a
+command. Change it with `bash scripts/himmel-update.sh --only t3_providers`, which is also the
+last advisory step of a full update.
 
 Each other deny is one line of kind `refusal` (time, host, rule, instance, thread title, never
 a settings value) in `~/.himmel/state/guard-refusals.jsonl`, or the file

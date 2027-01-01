@@ -367,9 +367,8 @@ Higgsfield egress fence yet, and the `higgsfield` CLI is on PATH for both.
 - `--list` is the one place the profile list is computed; `provider-instances.sh` calls it and
   never reads the registry. It prints nothing else, and exits 2 on a malformed registry or a
   profile named `relay` or ending `_relay` (its relay copy id would collide).
-- Only the operator runs `--apply` on the live home; no guard enforces this (`block-edit-live-settings`
-  matches path text, and `--apply` names none). `himmel-update` runs it for the operator when the
-  `agy_design_profile` flag is on (see "himmel-update").
+- Only the operator runs `--apply` on the live home; no guard enforces this.
+  `himmel-update` runs it for the operator when the `agy_design_profile` flag is on (see "himmel-update").
 - Provision before the instance exists: T3 starts an instance the moment it is in T3's settings,
   and a home that `--check` has not passed has no himmel hooks.
 - The bare `antigravity` instance is not touched; only `antigravity_<profile>` homes are.
