@@ -50,5 +50,5 @@
 ^scripts/vault/	bun:scripts/vault/tests
 ^scripts/observability/	bun:scripts/observability
 ^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py
-^(scripts/(jira|bitbucket|himmel-run)|plugins/himmel-(gh|jira)|marketplace/plugins/(himmel-bus|luna-mcp))/(.*\.(sh|mjs|js|m?ts|py)|bin/[^/.]+)$	scripts/ci/test-pr-plan.sh	wide
+^(scripts/(jira|bitbucket|himmel-run)|plugins/himmel-(gh|jira)|marketplace/plugins/(himmel-bus|luna-mcp))/.*([^d]|[^m]d|[^.]md)$	scripts/ci/test-pr-plan.sh	wide
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
