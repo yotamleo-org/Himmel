@@ -55,7 +55,7 @@ users_project() {
     git add CLAUDE.md && git commit -q -m "chore: initial commit" || exit 125
     mkdir -p "$HOME/.claude"
     printf '{"theme":"dark","env":{"MY_OWN_SETTING":"keep-me"}}\n' >"$HOME/.claude/settings.json"
-    cp "$HOME/.claude/settings.json" "$T/settings.before"
+    jq '. + {cleanupPeriodDays: 180}' "$HOME/.claude/settings.json" >"$T/settings.before"
 }
 
 model_ready() {

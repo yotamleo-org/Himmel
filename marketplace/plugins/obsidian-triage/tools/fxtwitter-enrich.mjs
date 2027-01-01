@@ -435,7 +435,7 @@ function fetchThreadViaScrapling(canon) {
   }
   if (!existsSync(SCRAPLING_PY)) return { ok: false, error: "scrapling_not_installed" };
   const r = spawnSync(SCRAPLING_PY, ["-I", "-c", SCRAPLING_THREAD_PY, canon], {
-    encoding: "utf-8", timeout: SCRAPLING_TIMEOUT_MS, windowsHide: true,
+    encoding: "utf-8", timeout: SCRAPLING_TIMEOUT_MS,
   });
   if (r.error || r.status !== 0) return { ok: false, error: `scrapling_exit_${r.status ?? "spawn"}` };
   try {
@@ -1286,7 +1286,7 @@ const SCREENER = join(TOOLS_DIR, "harvest-clip-body-batch.py");
 function rescreenInjection(clipPath) {
   const screener = process.env.FXT_SCREENER || SCREENER;
   const args = [screener, "--scan-only", clipPath];
-  const opts = { encoding: "utf-8", timeout: 20000, windowsHide: true };
+  const opts = { encoding: "utf-8", timeout: 20000 };
   let res = spawnSync("python", args, opts);
   if (res.error && res.error.code === "ENOENT") {
     res = spawnSync("python3", args, opts);

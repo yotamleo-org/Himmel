@@ -84,8 +84,8 @@ unsupported; the resolver reads a single `HANDOVER_DIR` root.
 
 For the **vault** or **external** choice, get the absolute path (the user types
 it via the "Other" option or a follow-up). Expect a path ending in `/handovers`
-inside a git repo — e.g. `/c/Users/<you>/Documents/<your-vault>/handovers`
-(vault) or `/c/Users/<you>/Documents/github/<your-state-repo>/handovers`
+inside a git repo — e.g. `/home/<you>/Documents/<your-vault>/handovers`
+(vault) or `/home/<you>/Documents/github/<your-state-repo>/handovers`
 (state repo).
 
 ### 4. Persist the choice

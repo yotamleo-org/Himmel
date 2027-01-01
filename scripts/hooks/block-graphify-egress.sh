@@ -113,7 +113,7 @@ case "$ast_rc" in
         fi
         ;;
     2)
-        echo "block-graphify-egress: shfmt not on PATH, so this command that mentions graphify cannot be read; refusing. Install shfmt (a station install goes to a test VM first) or comment the hook." >&2
+        echo "block-graphify-egress: shfmt not on PATH, so this command that mentions graphify cannot be read; refusing. $BASH_AST_SHFMT_INSTALL Or comment the hook." >&2
         exit 2
         ;;
     5)

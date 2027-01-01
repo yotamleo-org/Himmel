@@ -277,6 +277,24 @@ assert_empty "every multi-member Codex chain carries at least a 60s timeout" "$(
 assert_empty "every Codex lifecycle hook is marked --lifecycle" "$(lc_field NOFLAG)"
 assert_empty "no permission-gate Codex hook is marked --lifecycle" "$(lc_field BADFLAG)"
 
+page="$(node -e '
+const fs = require("fs");
+const wired = new Set();
+for (const b of JSON.parse(fs.readFileSync(".codex/hooks.json", "utf8")).hooks.PreToolUse)
+  for (const h of b.hooks)
+    for (const s of h.command.match(/([\w.+-]+\.sh)\s*$/)[1].split("+")) wired.add(s.slice(0, -3));
+const text = fs.readFileSync("docs/setup/codex.md", "utf8");
+const list = (text.match(/^Checks before a tool call:([\s\S]*?)\n\n/m) || ["", ""])[1];
+const named = new Set(list.split(/[\s,]+/).map((w) => w.replace(/\x60/g, "").replace(/\.$/, "").replace(/\.sh$/, "")).filter((w) => w && w !== "and"));
+for (const s of wired) if (!named.has(s)) console.log("UNNAMED " + s);
+for (const s of named) if (!wired.has(s)) console.log("UNWIRED " + s);
+for (const s of new Set(text.match(/\bblock-[\w-]*\w|(?<=\u26d4\s*\x60?)\w[\w-]*/g))) if (!wired.has(s)) console.log("NEVER-SEEN " + s);
+' || echo "UNNAMED the comparison did not run")"
+page_field() { printf '%s\n' "$page" | sed -n "s/^$1 //p" | tr '\n' '|'; }
+assert_empty "docs/setup/codex.md names every check before a tool call" "$(page_field UNNAMED)"
+assert_empty "docs/setup/codex.md names no check Codex does not start" "$(page_field UNWIRED)"
+assert_empty "docs/setup/codex.md names no block- check and expects no refusal that Codex does not start" "$(page_field NEVER-SEEN)"
+
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required"; exit 1; }
 unset GIT_STASH_OK
 chain_deny() {

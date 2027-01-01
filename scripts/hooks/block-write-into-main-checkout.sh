@@ -2589,7 +2589,7 @@ _bwimc_ast_run() {
     local body="$1" st="$2" depth="$3" envj tree recs rec k f1 f2 f3 f4 cm nm rest b ht=false ct=false
     local dirs='{}' round=0 need p d c
     [ "$depth" -le 4 ] || _bwimc_deny "ast-unresolved" "(shell body)" "(shell bodies nested deeper than 4)" ""
-    command -v shfmt >/dev/null 2>&1 || _bwimc_deny "ast-unresolved" "(shfmt not on PATH)" "" ""
+    command -v shfmt >/dev/null 2>&1 || _bwimc_deny "ast-unresolved" "(shfmt not on PATH. Install shfmt: brew install shfmt (macOS), sudo apt-get install -y shfmt (Ubuntu), sudo pacman -S shfmt (Arch). A station install goes to a test VM first.)" "" ""
     { [ "$_bwimc_home_taint" = 1 ] || [ -z "${HOME:-}" ]; } && ht=true
     [ "$_bwimc_cdpath_taint" = 1 ] && ct=true
     # swallow-ok: a parse failure denies on the next line
