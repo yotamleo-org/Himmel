@@ -286,26 +286,6 @@ JSON
     > "$_d/scripts/install/uninstall-manifest.tsv"
 }
 
-build_fixture_qmd_backslash() {
-  local _d="$1"
-  build_fixture "$_d"
-  cat > "$_d/scripts/install/manifest.json" <<'JSON'
-{
-  "schemaVersion": 2,
-  "harness": "claude",
-  "items": [
-    { "id": "fixture-unwire", "kind": "wiring", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "untracked.marker" }, "removable": "full-offboard-only" },
-    { "id": "fixture-advise", "kind": "dep", "scopes": ["user"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "dep", "cmd": "node" }, "removable": "full-offboard-only", "offboard": "advise" },
-    { "id": "qmd-binary", "kind": "dep", "scopes": ["user"], "profiles": ["luna", "all"], "deps": [], "probe": { "type": "cmd:has_qmd" }, "removable": "full-offboard-only", "offboard": "advise" },
-    { "id": "qmd-index", "kind": "vault", "scopes": ["user"], "profiles": ["luna", "all"], "deps": ["qmd-binary"], "probe": { "type": "qmd-index", "collections": ["himmel"] }, "removable": "full-offboard-only", "offboard": "keep" },
-    { "id": "fixture-keep", "kind": "vault", "scopes": ["user"], "profiles": ["luna", "all"], "deps": [], "probe": { "type": "file-exists", "path": "{vaultPath}/.marker" }, "removable": "full-offboard-only", "offboard": "keep" }
-  ]
-}
-JSON
-  printf 'qmd-fork\tstate\tqmd\tfile\t-\t{HOME}\\.himmel\\qmd-fork\t8\tthe qmd fork checkout, its bun-global symlink and its index collection\tsymlink,file,collection\n' \
-    > "$_d/scripts/install/uninstall-manifest.tsv"
-}
-
 stubI="$work/caseI"; mkdir -p "$stubI"
 cI=$(build_path "$stubI" bash git jq python3 npm -- )
 hI="$work/hI"; mkdir -p "$hI/.himmel/qmd-fork"
@@ -318,7 +298,7 @@ outI1=$(PATH="$cI" HOME="$hI" HIMMELCTL_CACHE_DIR="$hI.himmelctl-cache" HIMMEL_L
        </dev/null 2>&1); rcI1=$?
 set -e
 [ "$rcI1" -eq 0 ] || fail "caseI1: dry-run should exit 0 (got rc=$rcI1): $outI1"
-grepq "$outI1" -E -- "qmd-binary \\(${hI}[/\\\\]\\.himmel[/\\\\]qmd-fork, 10 B\\)" \
+grepq "$outI1" -E -- "qmd-binary \\(${hI}/\\.himmel/qmd-fork, 10 B\\)" \
   || fail "caseI1: expected qmd-binary's resolved path + size (got: $outI1)"
 grepq "$outI1" -F -- 'qmd-fork, 10 B) [stays, unless --purge-state asks and you say yes]' \
   || fail "caseI1: the plan must say the search tool stays unless --purge-state asks (got: $outI1)"
@@ -345,7 +325,7 @@ outI2=$(PATH="$cI" HOME="$hI2" HIMMELCTL_CACHE_DIR="$hI2.himmelctl-cache" HIMMEL
        </dev/null 2>&1); rcI2=$?
 set -e
 [ "$rcI2" -eq 0 ] || fail "caseI2: dry-run should exit 0 (got rc=$rcI2): $outI2"
-grepq "$outI2" -E -- "qmd-binary \\(${hI2}[/\\\\]\\.himmel[/\\\\]qmd-fork, absent\\)" \
+grepq "$outI2" -E -- "qmd-binary \\(${hI2}/\\.himmel/qmd-fork, absent\\)" \
   || fail "caseI2: expected qmd-binary to print 'absent' for a missing path (got: $outI2)"
 echo "ok: caseI2 dry-run advisory plan prints 'absent' when the qmd-fork path does not exist"
 
@@ -383,22 +363,8 @@ outI4=$(PATH="$cI" HOME="$hI4" HIMMELCTL_CACHE_DIR="$hI4.himmelctl-cache" HIMMEL
        </dev/null 2>&1); rcI4=$?
 set -e
 [ "$rcI4" -eq 0 ] || fail "caseI4: dry-run should exit 0 (got rc=$rcI4): $outI4"
-grepq "$outI4" -E -- "qmd-binary \\(${hI4}[/\\\\]\\.himmel[/\\\\]qmd-fork, size unknown\\)" \
+grepq "$outI4" -E -- "qmd-binary \\(${hI4}/\\.himmel/qmd-fork, size unknown\\)" \
   || fail "caseI4: expected qmd-binary to print 'size unknown' once the walk exceeds its entry bound (got: $outI4)"
 echo "ok: caseI4 dry-run advisory plan prints 'size unknown' (not a byte count) once the qmd-fork tree exceeds the walk's entry bound"
-
-hI5="$work/hI5"; mkdir -p "$hI5/.himmel/qmd-fork"
-printf '0123456789' > "$hI5/.himmel/qmd-fork/payload"
-fixtureI5="$work/caseI5-fixture"; build_fixture_qmd_backslash "$fixtureI5"
-set +e
-outI5=$(PATH="$cI" HOME="$hI5" HIMMELCTL_CACHE_DIR="$hI5.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hI5.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
-       HIMMELCTL_REPO_ROOT="$fixtureI5" \
-       "$node_bin" "$wizard" uninstall --dry-run \
-       </dev/null 2>&1); rcI5=$?
-set -e
-[ "$rcI5" -eq 0 ] || fail "caseI5: dry-run should exit 0 (got rc=$rcI5): $outI5"
-grepq "$outI5" -E -- "qmd-binary \\(${hI5}[/\\\\]\\.himmel[/\\\\]qmd-fork, 10 B\\)" \
-  || fail "caseI5: expected qmd-binary's backslash-separated {HOME} row to resolve to the real nested path + size (got: $outI5)"
-echo "ok: caseI5 dry-run advisory plan resolves a {HOME}\\.himmel\\qmd-fork manifest row (backslash separator) to the real nested path + size, matching the forward-slash row in caseI1"
 
 echo "PASS"

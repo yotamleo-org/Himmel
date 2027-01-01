@@ -18,7 +18,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ensure-nonet.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 
 stubs="$work/stubs"; mkdir -p "$stubs"
-for tool in bun npm git qmd apt-get sudo brew winget curl; do
+for tool in bun npm git qmd apt-get sudo brew curl; do
   cat > "$stubs/$tool" <<SH
 #!/usr/bin/env bash
 echo "$tool \$*" >> "\$STUB_LOG"

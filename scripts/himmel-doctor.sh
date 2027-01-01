@@ -1512,7 +1512,7 @@ check_c25() {
         emit OK C25-orphans "orphaned scratchpad watcher scan skipped by test seam"
         return
     fi
-    local c25_pattern='\.claude([A-Za-z0-9_-]*)[/\\](projects[/\\]|handover[/\\]bridge[/\\])'
+    local c25_pattern='\.claude([A-Za-z0-9_-]*)/(projects/|handover/bridge/)'
     local scan="" rc=0
     if [ -n "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ]; then
         scan="$("$DOCTOR_ORPHAN_SCAN_SHIM" 2>/dev/null)" || rc=$?

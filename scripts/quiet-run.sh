@@ -172,7 +172,7 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" = "bash" ]; then
                 ;;
         esac
         if [ "$TRACKED_MATCH" != "$SUITE_PATH" ] \
-            && ! untracked_suite_in_worktree "$EXEC_PATH" "$REPO_TOPLEVEL_POSIX"; then
+            && ! untracked_suite_in_worktree "$EXEC_PATH" "$REPO_TOPLEVEL"; then
             usage "label 'suite' requires a tracked test-*.sh (or an untracked regular one inside the worktree)"
         fi
     else

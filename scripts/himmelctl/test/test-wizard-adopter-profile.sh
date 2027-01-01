@@ -111,7 +111,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 CODEX_INSTALL_HINT='npm install -g @openai/codex'
 CODEX_SETUP_STEP='install-himmel-codex.sh'
-CODEX_ANY_HINT_RE='winget install OpenAI[.]Codex|npm install -g @openai/codex'
+CODEX_ANY_HINT_RE='npm install -g @openai/codex'
 
 sA="$work/a"; mkdir -p "$sA"; hA="$work/a-home"; mkdir -p "$hA"
 fA="$work/a-fix"; make_fixture "$fA"
@@ -126,7 +126,7 @@ grepq "$ep" 'still manual' \
   || fail "caseA: summary should carry a 'still manual' section: $ep"
 grepq "$ep" 'lane codex' \
   || fail "caseA: codex should appear in the manual section: $ep"
-grepq "$ep" -iE 'winget install OpenAI.Codex|npm install -g @openai/codex' \
+grepq "$ep" -iE 'npm install -g @openai/codex' \
   || fail "caseA: the manual entry must carry an install command: $ep"
 grepq "$ep" '+ lane codex' \
   && fail "caseA: an ABSENT lane must not appear under 'installed': $ep"

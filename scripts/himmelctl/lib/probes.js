@@ -195,9 +195,9 @@ function parseDotEnv(raw) {
 const STATUSLINE_COMMAND_RE = /^(\S+)\s+"([^"]+)"$/;
 const STATUSLINE_GUARDED_RE = /^\[ -f "([^"]+)" \] && exec (\S+) "([^"]+)" \|\| true$/;
 
-const HIMMEL_STATUSLINE_RE = /[\\/](marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)$/;
+const HIMMEL_STATUSLINE_RE = /\/(marketplace\/plugins\/claude-hud\/dist\/index\.js|scripts\/(statusline\/bin\/statusline|where-are-we\/statusline)\.sh)$/;
 
-const ANY_HIMMEL_STATUSLINE_RE = /(?:^|[\s"'\\/])(?:marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](?:statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)(?:$|[\s"'|;&])/;
+const ANY_HIMMEL_STATUSLINE_RE = /(?:^|[\s"'\\/])(?:marketplace\/plugins\/claude-hud\/dist\/index\.js|scripts\/(?:statusline\/bin\/statusline|where-are-we\/statusline)\.sh)(?:$|[\s"'|;&])/;
 
 function isOtherHimmelStatusLine(script, ctx) {
   if (!HIMMEL_STATUSLINE_RE.test(script)) return false;
@@ -237,7 +237,7 @@ function getClaudeConfigDirForHud(ctx) {
 
 function isHudRendererScript(scriptPath) {
   return typeof scriptPath === 'string'
-    && /(^|[\\/])marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js$/.test(scriptPath);
+    && /(^|\/)marketplace\/plugins\/claude-hud\/dist\/index\.js$/.test(scriptPath);
 }
 
 function isHudPlainObject(v) {
@@ -750,7 +750,7 @@ function collectHookCommands(hooksArray) {
 }
 
 function runsHimmelHook(command, name) {
-  return command.replaceAll('\\', '/').includes(`scripts/hooks/${name}.sh`);
+  return command.includes(`scripts/hooks/${name}.sh`);
 }
 
 function projectLayerOwnsTrio(item, ctx) {
@@ -2017,7 +2017,7 @@ function extractPollerToken(line) {
 function pollerLineIsThisCheckout(line, thisCheckoutAnchor) {
   const token = extractPollerToken(line);
   if (!token) return false;
-  const sepIdx = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
+  const sepIdx = token.lastIndexOf('/');
   if (sepIdx === -1) return true;
   if (!thisCheckoutAnchor) return false;
   return normalizeForPollerAnchorMatch(token) === thisCheckoutAnchor;
@@ -2136,7 +2136,7 @@ function posixCwd(pid, procRoot, env) {
 function posixCandidateIsThisCheckout(cmdline, pid, thisCheckoutAnchor, checkoutRoot, procRoot, env) {
   const token = extractPollerToken(cmdline);
   if (!token) return { counted: false };
-  const sepIdx = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
+  const sepIdx = token.lastIndexOf('/');
   if (sepIdx !== -1) {
     return { counted: Boolean(thisCheckoutAnchor) && normalizeForPollerAnchorMatch(token) === thisCheckoutAnchor };
   }

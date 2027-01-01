@@ -2409,7 +2409,7 @@ function phiRootsPath() {
 function mergePhiRoot(root) {
   const file = phiRootsPath();
   const normPath = (s) => {
-    const stripped = s.replace(/[\\/]+$/, '');
+    const stripped = s.replace(/\/+$/, '');
     return stripped === '' ? s : stripped;
   };
   let lines = [];

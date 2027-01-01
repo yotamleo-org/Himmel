@@ -54,12 +54,6 @@ snapshot_dir() {
 
 stubBin="$work/stub-bin"; mkdir -p "$stubBin"
 link_hermetic_tool bash "$stubBin"
-cat > "$stubBin/winget" <<'SH'
-#!/usr/bin/env bash
-[ -n "${ENSURE_LOG:-}" ] && echo "dep-a" >> "$ENSURE_LOG"
-exit 0
-SH
-chmod +x "$stubBin/winget"
 cat > "$stubBin/brew" <<'SH'
 #!/usr/bin/env bash
 [ -n "${ENSURE_LOG:-}" ] && echo "dep-a" >> "$ENSURE_LOG"
