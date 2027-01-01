@@ -88,7 +88,7 @@ ask() {
   done < "$X/entries"
 }
 told() { echo "$asked entries, codes $(tr '\n' ' ' < "$X/codes"), answers $(head -c 300 "$X/answers"), $(head -c 300 "$X/ask.err" | tr '\n' ' ')"; }
-denied() { # label, text of the refusal
+denied() {
   if [ "$asked" -gt 0 ] && grep -qx 2 "$X/codes" && ! grep -qvxE '0|2' "$X/codes" && grep -qF -- "$2" "$X/ask.err"; then ok "$1"; else bad "$1: $(told)"; fi
 }
 passes() {
