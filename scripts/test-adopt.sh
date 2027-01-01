@@ -89,12 +89,11 @@ gate_noticket() {
 }
 set +e
 gate_noticket; rc_default=$?
-git -C "$proj" config himmel.tracker local
+printf 'TRACKER=local\n' > "$proj/.env"
 gate_noticket; rc_no_env=$?
-printf 'TICKET_ID_REQUIRED=0\n' > "$proj/.env"
+printf 'TICKET_ID_REQUIRED=0\n' >> "$proj/.env"
 gate_noticket; rc_env=$?
 rm -f "$proj/.env"
-git -C "$proj" config --unset himmel.tracker
 set -e
 [ "$rc_default" -eq 0 ] || fail "with no ticket system chosen a ticket-less message was refused"
 [ "$rc_no_env" -ne 0 ] || fail "control: a ticket-less message passed with the local list chosen"
