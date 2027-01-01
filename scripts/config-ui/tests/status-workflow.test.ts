@@ -631,3 +631,49 @@ test("a ticket whose only pull request is a parked draft stays in On hold and in
   expect(holdBd.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket).sort()).toEqual(["PROJ-11", "PROJ-5"]);
   expect(holdBd.byClass("w21-pr-row")).toHaveLength(0);
 });
+
+const gateRow = (root: El, id: string) => root.all().find((e) => e.dataset.gate === id)!;
+const gateCells = (root: El, id: string) => gateRow(root, id).byClass("w21-gv").map((e) => e.textContent.replace(/\s+/g, " ").trim());
+
+test("the seven quality gates stand above the chart, and a number nobody measures is not made up", () => {
+  const root = draw();
+  expect(root.all().filter((e) => e.dataset.gate).map((e) => e.querySelector("button")!.textContent)).toEqual([
+    "Lint and secret scan", "Proof", "GitHub checks", "Code review", "Judge", "Security review", "Merge",
+  ]);
+  for (const id of ["small", "proof", "checks", "review", "judge", "security", "merge"]) {
+    expect([id, ...gateCells(root, id).slice(1, 3)]).toEqual([id, "How long no number yet", "Failed no number yet"]);
+  }
+  expect(gateCells(root, "small")[3]).toBe("Waiting now no number yet");
+  expect(gateCells(root, "judge")[3]).toBe("Waiting now counted with the code review");
+});
+
+test("the GitHub checks show their measured time and how many pushes failed", () => {
+  const root = draw({ prChecks: { pushes: 40, failed: 10, minutes: 7, within: 12 } });
+  expect(gateCells(root, "checks").slice(1, 3)).toEqual(["How long 7 min nine of ten within 12", "Failed 25 of 100 10 of the last 40 pushes"]);
+  expect(gateRow(root, "checks").byClass("w21-gbar")[0].querySelector("i")!.styles.width).toBe("25%");
+  expect(gateCells(root, "merge")[2]).toBe("Failed no number yet");
+});
+
+test("what waits at a gate is what stands in the chart, and an unread source is a dash with its reason", () => {
+  const openPullRequests = [
+    pr(1), pr(2), pr(3, { ci: "red", step: "checks/failing" }), pr(4, { ci: "green", step: "go/green" }), pr(5, { ci: "green", step: "go/queue" }),
+  ];
+  const root = draw({ openPullRequests });
+  expect(gateCells(root, "checks")[3]).toBe("Waiting now 2 running, 1 more is red");
+  expect(gateCells(root, "review")[3]).toStartWith("Waiting now 1 green and not handed in.");
+  expect(gateCells(root, "merge")[3]).toBe("Waiting now 1 handed in");
+  const unread = draw({ openPullRequests: null, sources: { ...fixture.model.sources, github: { state: "reading", at: null, stale: false } } });
+  for (const id of ["checks", "review", "merge"]) expect(gateCells(unread, id)[3]).toBe("Waiting now – The open pull requests are still being read.");
+});
+
+test("a gate opens its box in the chart, and the box is brought into view", () => {
+  const went: any[] = [];
+  gateRow(draw({}, {}, (p) => went.push(p)), "checks").querySelector("button")!.click();
+  expect(went).toEqual([{ wn: "checks", ws: "", wa: "" }]);
+  rafQueue = [];
+  g.getComputedStyle = () => ({ position: "absolute" });
+  const root = draw({}, { wn: "checks" }), pop = root.byClass("w21-spop")[0];
+  for (const el of root.all()) (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, bottom: 0, width: 400 });
+  for (const fn of rafQueue) fn();
+  expect(pop.scrolled).toBe(true);
+});
