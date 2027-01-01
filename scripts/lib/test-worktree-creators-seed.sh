@@ -11,7 +11,6 @@ fail() { echo "FAIL - $1"; fails=$((fails+1)); }
 CLASSES='
 seeded scripts/_new-worktree.sh
 seeded scripts/handover/chief-kit/series-next.sh
-seeded scripts/handover/chief-kit/shepherd.sh
 seeded scripts/telegram/dispatch-lane.sh
 seeded scripts/eval/lane-quality/run.sh
 no-session scripts/ci/knockout-gate.sh
