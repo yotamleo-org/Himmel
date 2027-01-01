@@ -539,7 +539,6 @@ download_only() {
     [ "$DOWNLOAD_ONLY" = yes ]
 }
 
-# True only when every sign says: installed from here into other projects, and nobody works in this checkout.
 _download_only() {
     local root main out h
     [ "$(install_answer '.devOverlay == false and .scope == "project"')" = true ] || return 1

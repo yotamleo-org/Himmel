@@ -452,7 +452,7 @@ fi
 rm -rf "$t"
 
 echo "== C34: this checkout gives no warning about a guard that no hook list starts =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c34.XXXXXX")" || { fail "C34 own checkout: mktemp -d failed"; exit 1; }
+t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c34.XXXXXX")" || { fail "C34 own checkout: mktemp -d failed"; exit 1; }
 out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C34 --no-color 2>&1)"
 if grepq "$out" 'OK   C34-cost-guards' && ! grepq "$out" 'WARN C34'; then pass "C34 own checkout -> no WARN"; else fail "C34 own checkout -> $out"; fi
 rm -rf "$t"
