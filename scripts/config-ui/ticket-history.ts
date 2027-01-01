@@ -38,6 +38,6 @@ export async function readHistory(key: string, d: { env: Env; cwd: string; bin: 
   } catch { return unavailable; }
   if (!Array.isArray(entries) || !entries.every(isEntry)) return unavailable;
   const events = entries.flatMap((e) => e.items.filter((i) => text(i.field).toLowerCase() === "status")
-    .map((i) => ({ at: e.created, who: text(e.author?.displayName) || "?", from: text(i.fromString), to: text(i.toString) })));
+    .map((i) => ({ at: e.created.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"), who: text(e.author?.displayName) || "?", from: text(i.fromString), to: text(i.toString) })));
   return { status: 200, body: { key, events } };
 }
