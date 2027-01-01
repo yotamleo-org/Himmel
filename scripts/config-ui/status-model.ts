@@ -13,7 +13,7 @@ import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
+import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { branchesOf } from "./status-branches";
 import type { BranchRow } from "./status-db";
@@ -51,6 +51,7 @@ export type Facts = {
   /** The newest merged pull requests, newest first, each with its local day. */
   recent?: MergedPr[];
   mainCi?: MainCi | null;
+  prChecks?: PrChecks | null;
   redact?: (s: string) => string;
   /** redact, and no file path. */
   plain?: (s: string) => string;
@@ -662,6 +663,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     openPullRequests, ...(f.handedIn ? { handIn: true as const } : {}),
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
     mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
+    prChecks: f.prChecks ?? null,
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,
