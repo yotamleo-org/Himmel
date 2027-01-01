@@ -1,7 +1,7 @@
 // Joins the eight sources of the Status page: seven on this machine, and GitHub. Each source keeps its last good read, so one that fails never blanks another.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
@@ -316,6 +316,18 @@ export function readMainCi(
   return { running, red, ...(last ? { last } : {}) };
 }
 
+const handInDir = (env: Env) => join(env.TICK_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "merge-green");
+
+/** What is handed in to be merged, and the only place that knows how: a file per pull request, named by its number, whose first line is the version. null = nothing is handed in on this machine. */
+export function readHandedIn(env: Env): Map<number, string> | null {
+  const dir = handInDir(env);
+  try {
+    return new Map(readdirSync(dir).filter((name) => /^\d+$/.test(name)).map((name) => {
+      try { return [Number(name), readFileSync(join(dir, name), "utf8").split("\n")[0].trim()] as const; } catch { return [Number(name), ""] as const; }
+    }));
+  } catch { return null; }
+}
+
 const STUCK: Record<string, string> = {
   "lost-run": "lost a background run", "cut-off": "was cut off", "past-limit": "has a background run over its limit",
   approval: "waits for an approval", person: "waits for a person",
@@ -501,7 +513,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     const mainUnavailable = mr.state === "reading" || mr.state === "error";
     const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
-    return { f: { branches: reuse("branches", () => readBranches(o.env)), jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { branches: reuse("branches", () => readBranches(o.env)), jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -517,7 +529,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
     const ciFiles = mainCiFiles(env);
     return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, handInDir(env), join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
     const key = JSON.stringify([asked ?? null, stamps()]);
