@@ -17,9 +17,8 @@ fixture_mirror="$WORK/jira-mirror/$KP"
 REAL_HOME=$2
 fails=$3
 M=$4
-CGM=$5
-WORKER=$6
-sf1=$7
+WORKER=$5
+sf1=$6
 TAB=$'\t'
 # shellcheck source=scripts/handover/chief-kit/testlib-next-dispatchable-fixtures.sh
 . "$HERE/testlib-next-dispatchable-fixtures.sh" || exit 1
@@ -301,13 +300,6 @@ q7_never stale-dispo-mid
 q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --why-ticket HIMMEL-9811
 lacks "10222 stale-why-ticket: --why-ticket has no stale pass" "$Q6_OUT" "stale-gh"
 
-Q7D="$WORK/q7d/HIMMEL"; mkdir -p "$Q7D"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$WORK/q7d/HIMMEL.versions.tsv"
-M_SAVE="$M"; M="$Q7D"; mk HIMMEL-9820 "To Do" High '[]' '["v1.0.1"]' '[]' "core stale" "Edit scripts/q7/core.sh only."; M="$M_SAVE"
-printf 'CORE HIMMEL-9820 label core\n' > "$CG/core/HIMMEL-9820"; printf 'NO-SPEC HIMMEL-9820\n' > "$CG/spec/HIMMEL-9820"; rm -f "$CG/mode"
-q6run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_MIRROR="$Q7D" NEXT_DISPATCH_JIRA_CLI="$WORK/cg-stub/index.js" -- --priority-pool-only
-has "10222 stale-design: a DESIGN row" "$Q6_OUT" "DESIGN	HIMMEL-9820	NO-SPEC	"
-check "10222 stale-design: and it ends stale-gh" 1 "$(q7rows)"
-
 Q7S="$WORK/q7s/HIMMEL"; mkdir -p "$Q7S"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$WORK/q7s/HIMMEL.versions.tsv"
 M_SAVE="$M"; M="$Q7S"
 for n in 9831 9832; do
@@ -322,21 +314,28 @@ has "10222 stale-series: a stale pass ran" "$(q7line 2)" "# stale-gh rows=0 "
 lacks "10222 stale-series: and offers no series" "$Q6_OUT" "SERIES "
 
 mkdir -p "$Q7/hold" "$Q7/crash"
-cat > "$Q7/hold/index.js" <<'JSEOF'
-require('child_process').spawnSync('bash', ['-c', 'exec -a "q7-stale-' + process.env.Q7_TAG + '" sleep 60'], { stdio: 'ignore' });
-JSEOF
-printf '%s\n' "process.kill(process.ppid, 'SIGKILL');" > "$Q7/crash/index.js"
-q7run gql-out Q_RESET=1 NEXT_DISPATCH_STALE_BUDGET=2 Q7_TAG="cut$$" NEXT_DISPATCH_JIRA_CLI="$Q7/hold/index.js" -- --priority-pool-only
+cat > "$Q7/hold/git" <<EOF
+#!/usr/bin/env bash
+[ "\${ND_STALE:-}" != 1 ] || exec -a "q7-stale-\$Q7_TAG" sleep 60
+exec "$(command -v git)" "\$@"
+EOF
+cat > "$Q7/crash/git" <<EOF
+#!/usr/bin/env bash
+[ "\${ND_STALE:-}" != 1 ] || kill -KILL "\$PPID"
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$Q7/hold/git" "$Q7/crash/git"
+q7run gql-out Q_RESET=1 NEXT_DISPATCH_STALE_BUDGET=2 Q7_TAG="cut$$" PATH="$Q7/hold:$Q6/realbin:$PATH" -- --priority-pool-only
 q7_one stale-fail-cut "$q7_quota_line"
 [ "$Q6_SECS" -le 10 ] && pass "10222 stale-fail-cut: ends inside 10s (${Q6_SECS}s)" || fail "10222 stale-fail-cut: ends inside 10s (${Q6_SECS}s)"
 pkill -f "q7-stale-cut$$" 2> /dev/null
-q7run gql-out Q_RESET=1 NEXT_DISPATCH_JIRA_CLI="$Q7/crash/index.js" -- --priority-pool-only
+q7run gql-out Q_RESET=1 PATH="$Q7/crash:$Q6/realbin:$PATH" -- --priority-pool-only
 q7_one stale-fail-crash "$q7_quota_line"
 Q7T="term$$"
 Q6Q="$(TMPDIR="$Q6" tmpdir)" || fail "10222: could not create the quota directory"
-env -u himmel_github_token_vm2 PATH="$Q6/realbin:$PATH" HIMMEL_QUOTA_DIR="$Q6Q" GH_READ_ENV_ROOT="$Q6/envroot" GHQ_PROBE_TIMEOUT=2 \
+env -u himmel_github_token_vm2 PATH="$Q7/hold:$Q6/realbin:$PATH" HIMMEL_QUOTA_DIR="$Q6Q" GH_READ_ENV_ROOT="$Q6/envroot" GHQ_PROBE_TIMEOUT=2 \
     Q_MODE=gql-out Q_RESET=1 Q7_TAG="$Q7T" Q_LOG="$Q6/log" NEXT_DISPATCH_MIRROR="$Q7M" NEXT_DISPATCH_GH_CMD="$WORK/gh-q" \
-    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" NEXT_DISPATCH_JIRA_CLI="$Q7/hold/index.js" NEXT_DISPATCH_DEADLINE=120 \
+    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" NEXT_DISPATCH_DEADLINE=120 \
     bash "$SUT" --classify --top 4 --workers-from "$Q6/fleet.json" > /dev/null 2>&1 &
 q7pid=$!
 for _ in $(seq 50); do pgrep -f "q7-stale-$Q7T" > /dev/null && break; sleep 0.2; done
@@ -559,12 +558,10 @@ EOF
 chmod +x "$P/bin/gh"
 export P_GH_LOG="$P/gh.log" P_BODIES="$P/bodies"
 mkdir -p "$P_BODIES"; : > "$P_GH_LOG"
-P_CLI="$WORK/notcore-stub/index.js"
 p_reset() {
     rm -f "$M"/*.md "$P/state/workers"/*.json "$P/bucket/owed.jsonl" "$P/bucket/owed.jsonl.lock" "$P/cache.json"
     : > "$P/state/status-events.jsonl"
     : > "$P_GH_LOG"
-    P_CLI="$WORK/notcore-stub/index.js"
     P_SUT="$SUT"; P_JIRA=""; P_LIMIT=400; P_PATH="$PATH"; P_LIVE=0; P_GH="$P/bin/gh"; P_READER=""
 }
 p_mk() { mk "$1" "${2:-To Do}" Medium '[]' '["v1.0.1"]' '[]' 'predicate fixture' "${3:-Writes: scripts/lib/alpha.sh}"; }
@@ -578,7 +575,7 @@ p_part() {
 p_run() {
     local offline=--no-classify
     [ "$P_LIVE" = 0 ] || offline=""
-    P_OUT="$(PATH="$P_PATH" NEXT_DISPATCH_DEADLINE="$P_LIMIT" NEXT_DISPATCH_JIRA_CLI="$P_CLI" NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_BODY_CACHE="${P_CACHE:-$P/cache.json}" NEXT_DISPATCH_READER="$P_READER" NEXT_DISPATCH_GH_CMD="$P_GH" NEXT_DISPATCH_JIRA_CMD="$P_JIRA" \
+    P_OUT="$(PATH="$P_PATH" NEXT_DISPATCH_DEADLINE="$P_LIMIT" NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_BODY_CACHE="${P_CACHE:-$P/cache.json}" NEXT_DISPATCH_READER="$P_READER" NEXT_DISPATCH_GH_CMD="$P_GH" NEXT_DISPATCH_JIRA_CMD="$P_JIRA" \
         bash "$P_SUT" ${offline:+"$offline"} --workers-dir "$P/state/workers" "$@" 2> "$P/stderr")"; P_RC=$?
 }
 p_list() { p_run --why --dispositions --top 100 --doc "$P/bucket/chief.md"; }
@@ -729,57 +726,20 @@ p_run --why-ticket HIMMEL-11001; p_verdict P2b 1
 has 'P2b own dangling row refused' "$P_OUT" 'drop: merge of PR #7102 unconfirmed'
 lacks 'P2b other-key warning never pairs with settled own PR' "$P_OUT" 'PR #7101'
 [ ! -s "$P_GH_LOG" ] && [ ! -s "$P_PATH_GH_LOG" ] && pass 'P2b both gh logs empty' || fail 'P2b reached GitHub'
-mkdir -p "$P/core"
-cat > "$P/core/index.js" <<'EOF'
-const fs = require('fs'), a = process.argv.slice(2);
-fs.appendFileSync(process.env.P_CORE_LOG, a.join(' ') + (a[1] === 'core-check-batch' ? ' ' + fs.readFileSync(a[2], 'utf8') : '') + '\n');
-if (a[1] === 'core-check-batch') {
-  if (process.env.P_CORE_VERB === 'FAIL') { console.error('fixture refused'); process.exit(5); }
-  JSON.parse(fs.readFileSync(a[2], 'utf8')).forEach((g, i) => { console.log('== ' + (i + 1)); for (const k of g.keys) console.log((process.env.P_CORE_VERB || 'CORE') + ' ' + k + ' fixture'); });
-} else if (a[1] === 'core-check') {
-  if (process.env.P_CORE_VERB === 'FAIL') { console.error('fixture refused'); process.exit(5); }
-  for (const k of a.slice(a.indexOf('--key') + 1)) console.log((process.env.P_CORE_VERB || 'CORE') + ' ' + k + ' fixture');
-} else for (const k of a.filter(x => /^HIMMEL-\d+$/.test(x))) console.log((process.env.P_SPEC_VERB || 'NO-SPEC') + ' ' + k + ' fixture');
-EOF
-export P_CORE_LOG="$P/core.log" P_CORE_VERB=CORE P_SPEC_VERB=NO-SPEC
 for status in 'To Do' 'In Progress'; do
-    p_reset; MK_BARE=1 p_mk HIMMEL-11001 "$status"; p_mk HIMMEL-11002
-    P_CLI="$P/core/index.js"; : > "$P_CORE_LOG"
+    p_reset; MK_BARE=1 p_mk HIMMEL-11001 "$status"
     p_run --why-ticket HIMMEL-11001
-    if [ "$status" = 'To Do' ]; then
-        p_verdict 'P6(a)' 1; has 'P6(a) core spec gate' "$P_OUT" 'core-no-spec: NO-SPEC'; has 'P6(a) proof gate' "$P_OUT" 'no-proof:'
-    else p_verdict 'P6(b)' 0; lacks 'P6(b) no To Do gates' "$P_OUT" 'core-no-spec:'; lacks 'P6(b) no proof gate' "$P_OUT" 'no-proof:'; fi
-    [ "$(grep -c '^release core-check-batch ' "$P_CORE_LOG")" = 1 ] && [ "$(grep -c '^release core-check ' "$P_CORE_LOG")" = 0 ] && pass "P6 $status one core read" || fail "P6 $status core count"
-    lacks "P6 $status no other key" "$(cat "$P_CORE_LOG")" HIMMEL-11002
-    has "P6 $status key-only core argv" "$(cat "$P_CORE_LOG")" '"keys": ["HIMMEL-11001"]'
+    if [ "$status" = 'To Do' ]; then p_verdict 'P6(a)' 1; has 'P6(a) proof gate' "$P_OUT" 'no-proof:'
+    else p_verdict 'P6(b)' 0; lacks 'P6(b) no proof gate' "$P_OUT" 'no-proof:'; fi
 done
-for verb in UNKNOWN FAIL BYPASS-NEEDS-SPEC; do
-    p_reset; p_mk HIMMEL-11001; P_CLI="$P/core/index.js"; P_CORE_VERB="$verb"
-    p_run --why-ticket HIMMEL-11001; p_verdict "Q3 core $verb" 1
-    has "Q3 $verb fail closed" "$P_OUT" 'core-no-spec:'
-done
-P_CORE_VERB=CORE; P_SPEC_VERB=SPEC-STALE
-p_run --why-ticket HIMMEL-11001; p_verdict 'Q3 stale spec' 1; has 'Q3 SPEC-STALE' "$P_OUT" 'core-no-spec: SPEC-STALE'
-P_SPEC_VERB=NO-SPEC
 p_reset; p_mk HIMMEL-11001
 printf '\377' >> "$M/HIMMEL-11001.md"
 p_run --why-ticket HIMMEL-11001; p_verdict 'P8(l) mirror replacement UTF8' 0
 cp "$M/HIMMEL-11001.md" "$P/utf8-body"
 p_run --why-ticket HIMMEL-11001 --body-file "$P/utf8-body"; p_verdict 'P8(l) body replacement UTF8' 0
-mkdir -p "$P/body-core"
-cat > "$P/body-core/index.js" <<'EOF'
-const fs = require('fs'), path = require('path'), a = process.argv.slice(2), m = a[a.indexOf('--mirror')+1];
-fs.writeFileSync(process.env.P_TEMP_LOG, m);
-if (!fs.readFileSync(path.join(m, 'HIMMEL-11001.md'), 'utf8').includes('Writes: scripts/lib/alpha.sh')) process.exit(4);
-console.log('NOT-CORE HIMMEL-11001');
-EOF
-export P_TEMP_LOG="$P/temp.log"
 p_reset; p_mk HIMMEL-11001; cp "$M/HIMMEL-11001.md" "$P/body"; rm "$M/HIMMEL-11001.md"
-P_CLI="$P/body-core/index.js"
 p_run --why-ticket HIMMEL-11001 --body-file "$P/body"; p_verdict 'P15(a) unmirrored body' 0
-[ ! -d "$(cat "$P_TEMP_LOG")" ] && pass 'P15(a) temporary mirror removed' || fail 'P15(a) temporary mirror leaked'
 printf 'Writes: scripts/lib/alpha.sh\n\nProof\n- check\n' > "$P/body"
-P_CLI="$WORK/notcore-stub/index.js"
 p_run --why-ticket HIMMEL-11001 --body-file "$P/body"; p_verdict 'P15(b) description-only body' 1
 has 'P15(b) actual body proof checker' "$P_OUT" 'no-proof: missing DoD'
 for status in 'IN CI' Done; do
@@ -833,7 +793,7 @@ mkdir -p "$P/status-unreadable/workers" "$P/merged-git"
 mkdir -p "$P/status-unreadable/status-events.jsonl"
 git -C "$P/merged-git" init -q -b main
 git -C "$P/merged-git" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m 'fixture [HIMMEL-11001]'
-P_OUT="$(NEXT_DISPATCH_GIT_DIR="$P/merged-git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_JIRA_CLI="$P_CLI" NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$P/fail-gh" bash "$SUT" --no-classify --why-ticket "$P_MAIN_KEY" --workers-dir "$P/status-unreadable/workers" 2> "$P/stderr")"; P_RC=$?
+P_OUT="$(NEXT_DISPATCH_GIT_DIR="$P/merged-git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$P/fail-gh" bash "$SUT" --no-classify --why-ticket "$P_MAIN_KEY" --workers-dir "$P/status-unreadable/workers" 2> "$P/stderr")"; P_RC=$?
 p_verdict 'P19 status-unreadable merged local key' 1
 has 'P19 status-unreadable exact refusal' "$P_OUT" 'drop: status-events.jsonl unreadable and the key has a merge on main'
 p_reset
@@ -1424,7 +1384,7 @@ mkdir -p "$OW/x6a/HIMMEL" "$OW/x6b/HIMMEL"
 OW_M="$OW/x6a/HIMMEL"; ow_mk HIMMEL-420 "In Progress" Low '["must-v1.0.1"]' '[]' '[]' "only a worker-less pool ticket" "Edit scripts/lib/t1.sh only."
 printf 'v1.0.1\tfalse\t\n' > "$OW/x6a/HIMMEL.versions.tsv"
 OW_M="$OW/x6b/HIMMEL"; ow_mk HIMMEL-160 "To Do" Highest '[]' '["v1.0.1"]' '[]' "only tier5" "Edit scripts/lib/w1.sh only."
-S1_LINE='^# owner unknown: the fleet \(no worker source named\); withheld: RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, DESIGN, NEXT-TIER; reconcile: pass --workers-from <manifest> or --owners <keys>$'
+S1_LINE='^# owner unknown: the fleet \(no worker source named\); withheld: RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, NEXT-TIER; reconcile: pass --workers-from <manifest> or --owners <keys>$'
 OW_M="$OW/x6a/HIMMEL"
 ow_x6n_out="$(ow_run --priority-pool-only)"; ow_x6n_err="$(ow_err --priority-pool-only)"
 has "10557 S1: the n12 shape says on stderr that it has no worker source" "$ow_x6n_err" "no worker source"
@@ -1438,9 +1398,6 @@ check "10557 S1: the e8 shape prints one owner-unknown line for the fleet" "1" "
 has "10557 S1: the e8 shape prints POOL-EMPTY" "$ow_x6e_out" "POOL-EMPTY"
 lacks "10557 S1: the e8 shape lists no next-tier candidate" "$ow_x6e_out" "NEXT-TIER${TAB}"
 lacks "10557 S1: the e8 shape lists no To Do row" "$ow_x6e_out" "HIMMEL-160${TAB}"
-lacks "10557 S1: the e8 shape lists no DESIGN row" "$ow_x6e_out" "DESIGN${TAB}"
-has "10557 S1.ctl: a core ticket with no signed spec lists DESIGN when a worker source is named" "$(runcg "$CGM" --priority-pool-only --owners "$KP-999")" "DESIGN${TAB}HIMMEL-901${TAB}NO-SPEC"
-lacks "10557 S1: with no worker source the same core ticket lists no DESIGN row" "$(runcg "$CGM" --priority-pool-only)" "DESIGN${TAB}"
 ow_x6t_out="$(ow_run --priority-pool-only --top 8)"; ow_x6t_err="$(ow_err --priority-pool-only --top 8)"
 has "10557 S1: the e10 shape says on stderr that it has no worker source" "$ow_x6t_err" "no worker source"
 check "10557 S1: the e10 shape prints one owner-unknown line for the fleet" "1" "$(ow_n "$ow_x6t_out" "$S1_LINE")"
@@ -1545,7 +1502,7 @@ ow_forged() { printf '%s\n' "$1" | grep -cE "^LOCAL${TAB}${KP}-9([^0-9]|\$)" || 
 ow_norm() { sed 's/live worker [A-Za-z0-9._-]*/live worker L/; s/chief on [^ ]*/chief on S/; s/mirror_age_min=[0-9]*/mirror_age_min=N/'; }
 
 ow_mirror m1
-M1_LINE_TAIL='withheld: RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, DESIGN, NEXT-TIER; reconcile: repair the manifest file by hand (fleet-manifest.sh refuses an invalid one) or pass a readable --workers-from manifest'
+M1_LINE_TAIL='withheld: RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, NEXT-TIER; reconcile: repair the manifest file by hand (fleet-manifest.sh refuses an invalid one) or pass a readable --workers-from manifest'
 m1_case() {
     printf '%s\n' "$2" > "$OW/m1/m1$1.fleet.json"
     ow_go2 --resume-only --workers-from "$OW/m1/m1$1.fleet.json"
@@ -1590,7 +1547,7 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":7}]}\n' "$P1D/HIMMEL-63-N1-p1
 ow_go --workers-from "$P1D/p1num.fleet.json"
 check "10557 P1.num: a numeric label on a scoped worker: ND exits 0" "0" "$OW_RC"
 has "10557 P1.num: the overlap line shows the number" "$OW_OUT" "# overlap HIMMEL-90 scripts/lib/x.sh with live worker 7"
-OW_LINE_TAIL="withheld: RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, DESIGN, NEXT-TIER; reconcile: restore the doc, record the worker's end, or fleet-manifest.sh remove"
+OW_LINE_TAIL="withheld: RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, NEXT-TIER; reconcile: restore the doc, record the worker's end, or fleet-manifest.sh remove"
 
 ow_mirror u1
 ow_u1m="$OW_M"
@@ -1804,24 +1761,20 @@ done
 
 
 ow_kindrows() { printf '%s\n' "$1" | grep -cE "^$2${TAB}.*${KP}-(90|91)([^0-9]|\$)" || true; }
-ow_u3() { CG="$OW/u3cg" NEXT_DISPATCH_JIRA_CLI="$WORK/cg-stub/index.js" ow_run "$@"; }
 
 ow_mirror u3
-ow_mk HIMMEL-91 "To Do" High '["core"]' '["v1.0.1"]' '[]' "core ticket without a signed spec" "Edit scripts/lib/c91.sh only."
-mkdir -p "$OW/u3cg/core" "$OW/u3cg/spec"
-printf 'CORE HIMMEL-91 label core\n' > "$OW/u3cg/core/HIMMEL-91"
-printf 'NO-SPEC HIMMEL-91\n' > "$OW/u3cg/spec/HIMMEL-91"
+ow_mk HIMMEL-91 "To Do" High '[]' '["v1.0.1"]' '[]' "a second ticket" "Edit scripts/lib/c91.sh only."
 ow_u3m="$OW_M"
-ow_u3out="$(ow_u3 --top 20 --dispositions --workers-from "$OW/fleet-u1.json")"
-for ow_kind in 'LOCAL' 'LOCAL\?' 'CLOUD' 'DESIGN' 'SERIES'; do
+ow_u3out="$(ow_run --top 20 --dispositions --workers-from "$OW/fleet-u1.json")"
+for ow_kind in 'LOCAL' 'LOCAL\?' 'CLOUD' 'SERIES'; do
     check "9335 U3: no $ow_kind row names HIMMEL-90 or HIMMEL-91 while the fleet is unknown" "0" "$(ow_kindrows "$ow_u3out" "$ow_kind")"
 done
 has "9335 U3: the header counts 0 collision-free" "$ow_u3out" "0 collision-free"
 has "9335 U3: the dropped line counts the owner group" "$ow_u3out" "owner 2"
 has "9335 U3: the disposition of HIMMEL-90 says owner unknown" "$ow_u3out" "# disposition HIMMEL-90 owner unknown"
-ow_u3c="$(ow_u3 --top 20 --dispositions --workers-from "$OW/fleet-u4c.json")"
+ow_u3c="$(ow_run --top 20 --dispositions --workers-from "$OW/fleet-u4c.json")"
 has "9335 U3.ctl: a clean fleet lists HIMMEL-90" "$ow_u3c" "LOCAL${TAB}HIMMEL-90${TAB}"
-has "9335 U3.ctl: a clean fleet lists HIMMEL-91 as a DESIGN row" "$ow_u3c" "DESIGN${TAB}HIMMEL-91${TAB}NO-SPEC"
+has "9335 U3.ctl: a clean fleet lists HIMMEL-91" "$ow_u3c" "LOCAL${TAB}HIMMEL-91${TAB}"
 
 OW_M="$ow_u1m"
 ow_u1d="$(ow_run --why --workers-from "$OW/fleet-u1.json")"
@@ -1850,13 +1803,13 @@ ow_h3b="$(ow_run --why --workers-from "$OW/fleet-u1.json")"
 has "9335 U3.h3b: a key held by the doc's file name keeps its owned reason" "$ow_h3b" "# drop HIMMEL-62 owned by live worker N11"
 OW_M="$ow_u3m"
 : > "$GH_FAIL"
-ow_h3c="$(ow_u3 --why --workers-from "$OW/fleet-u1.json")"
+ow_h3c="$(ow_run --why --workers-from "$OW/fleet-u1.json")"
 rm -f "$GH_FAIL"
 OW_M="$ow_u1m"
 has "9335 U3.h3c: with gh failing HIMMEL-90 keeps the open-PRs-unknown reason" "$ow_h3c" "# drop HIMMEL-90 open PRs unknown"
 lacks "9335 U3.h3c: with gh failing HIMMEL-90 is not dropped as owner unknown" "$ow_h3c" "# drop HIMMEL-90 owner unknown"
-has "9335 U3.h3c2: with gh failing the DESIGN ticket HIMMEL-91 keeps the open-PRs-unknown reason" "$ow_h3c" "# drop HIMMEL-91 open PRs unknown"
-lacks "9335 U3.h3c2: with gh failing the DESIGN ticket HIMMEL-91 is not dropped as owner unknown" "$ow_h3c" "# drop HIMMEL-91 owner unknown"
+has "9335 U3.h3c2: with gh failing HIMMEL-91 keeps the open-PRs-unknown reason" "$ow_h3c" "# drop HIMMEL-91 open PRs unknown"
+lacks "9335 U3.h3c2: with gh failing HIMMEL-91 is not dropped as owner unknown" "$ow_h3c" "# drop HIMMEL-91 owner unknown"
 mkdir -p "$OW/h3d/bucket"; printf '# chief\n\n## Live state\n\n- priority: \n' > "$OW/h3d/bucket/chief.md"
 ow_mk HIMMEL-93 "To Do" High '[]' '["v1.0.1"]' '[]' "To Do with an owed next step" "Edit scripts/lib/s93.sh only."
 ow_h3d_pv="$(bash "$HERE/owe.sh" add --chief fixture --kind proof --key "$KP-93" --text validate --metadata '{"actor":"chief","action":"validate-proof"}' --bucket "$OW/h3d/bucket")"
@@ -1896,7 +1849,7 @@ has "9335 U6.ctl: a fleet whose doc ends WRAPPED prints the NEXT-TIER row" "$ow_
 [ "$(ow_n "$ow_u6c" "^NEXT-TIER${TAB}")" -ge 1 ] && pass "9335 U6.ctl: the NEXT-TIER row form is a line that starts with NEXT-TIER and a tab" || fail "9335 U6.ctl: no line starts with NEXT-TIER and a tab in the control run"
 
 
-OW_FLEET_TAIL="withheld: RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, DESIGN, NEXT-TIER; reconcile: restore or pass a readable --workers-from manifest"
+OW_FLEET_TAIL="withheld: RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, NEXT-TIER; reconcile: restore or pass a readable --workers-from manifest"
 
 ow_mirror x1
 ow_x1="$(ow_run --why --workers-from "$OW/no-such-fleet.json")"
@@ -2973,13 +2926,6 @@ has "11430 C9: a Files: marker after a follow-up cue keeps its value" "$(sc43 43
 has "11430 C10: an edit word in the clause after the cue keeps the cited file" "$(sc43 4319)" "# scope $KP-4319 description: scripts/lib/c10-own.sh,scripts/lib/c10.sh reads=-"
 has "11430 C11: a label alone on its line cites nothing on the next line" "$(sc43 4320)" "# scope $KP-4320 description: scripts/lib/c11.sh reads=-"
 has "11430 J1.ctl: a Suites: path after a Writes: path stays a write" "$(sc43 4321)" "# scope $KP-4321 Writes: line: scripts/lib/jc.sh,scripts/lib/test-jc.sh reads=-"
-g43() { : > "$CG/calls.log"; NEXT_DISPATCH_JIRA_CLI="$WORK/cg-stub/index.js" HIMMEL_CORE_CHECK_BATCH=off s43 --why-ticket "$KP-$1" >/dev/null; grep -F 'release core-check --paths' "$CG/calls.log"; }
-g1="$(g43 4301)"
-has "11430 G1: the core gate still gets the cited path" "$g1" "scripts/lib/c1-cited.sh"
-has "11430 G1: and the file the ticket edits" "$g1" "scripts/lib/c1-own.sh"
-has "11430 G2: a ticket that only cites still sends its cited path to the core gate" "$(g43 4307)" "scripts/lib/c7.sh"
-has "11430 G3: a path a blanked clause turned into a read still reaches the core gate" "$(g43 4322)" "scripts/lib/g3-core.sh"
-
 HO="$WORK/ho"; mkdir -p "$HO/workers" "$HO/mirror/HIMMEL"
 HOM="$HO/mirror/HIMMEL"
 holder_of() {
@@ -3328,7 +3274,7 @@ FP="$WORK/s-fp/HIMMEL"
 mk HIMMEL-9101 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked resume" "Edit scripts/lib/fp-1.sh only."
 mk HIMMEL-9102 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked in ci" "Edit scripts/lib/fp-2.sh only."
 mk HIMMEL-9103 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked merged in ci" "Edit scripts/lib/fp-3.sh only."
-mk HIMMEL-9104 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked design" "Edit scripts/lib/fp-4.sh only."
+mk HIMMEL-9104 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked high" "Edit scripts/lib/fp-4.sh only."
 mk HIMMEL-9105 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked no scope" "Do something nice."
 mk HIMMEL-9106 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked stackable" "$APP"
 mk HIMMEL-9107 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked series sub-task" "Edit docs/handover/fp-7.md."
@@ -3341,7 +3287,6 @@ mk HIMMEL-9112 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked, owned by 
 mk HIMMEL-9113 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked to do, owned by a PR" "Edit scripts/lib/fp-13.sh only."
 mk HIMMEL-9120 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp outside to do" "Edit scripts/lib/fp-20.sh only."
 mk HIMMEL-9199 "To Do" Low '[]' '["v1.0.1"]' '[]' "fp the ticket the hold waits on" "Edit scripts/lib/fp-99.sh only."
-printf 'CORE HIMMEL-9104 label core\n' > "$CG/core/HIMMEL-9104"; printf 'NO-SPEC HIMMEL-9104\n' > "$CG/spec/HIMMEL-9104"
 cat > "$FOD/revs-fp.json" <<'JSON'
 [{"plan":{"buckets":[{"id":"base","title":"Base","waves":[["HIMMEL-9199"]]},{"id":"held","title":"Held","hold":["bucket:base"],"waves":[["HIMMEL-9101","HIMMEL-9102","HIMMEL-9103","HIMMEL-9104","HIMMEL-9105","HIMMEL-9106","HIMMEL-9107","HIMMEL-9110","HIMMEL-9111","HIMMEL-9112","HIMMEL-9113"]]}]},"overlay":null}]
 JSON
@@ -3357,7 +3302,6 @@ has "12097 fill-order-parked: an unowned In Progress key is # pool-gated" "$fp" 
 has "12097 fill-order-parked: an unowned IN CI key is # pool-gated" "$fp" "# pool-gated HIMMEL-9102 $WHY1"
 has "12097 fill-order-parked: an unowned merged IN CI key is # pool-gated" "$fp" "# pool-gated HIMMEL-9103 $WHY1"
 lacks "12097 fill-order-parked: the merged IN CI key is not MERGED-NOT-CLOSED" "$fp" "MERGED-NOT-CLOSED${TAB}HIMMEL-9103"
-lacks "12097 fill-order-parked: a parked design key prints no DESIGN row" "$fp" "DESIGN${TAB}HIMMEL-9104"
 lacks "12097 fill-order-parked: a parked no-scope key asks no NEEDS-CHIEF-NOTE question" "$fp" "NEEDS-CHIEF-NOTE HIMMEL-9105"
 for n in 9104 9105 9110; do
     has "12097 fill-order-parked: dropped To Do HIMMEL-$n carries the parked reason" "$fp" "# disposition HIMMEL-$n $WHY1"

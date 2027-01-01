@@ -12,7 +12,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-10033.XXXXXX")" || { echo "setup: no scratch dire
 trap 'rm -rf "$w"' EXIT
 
 stub="$w/stub"
-mkdir -p "$stub" "$w/ho" "$w/stub-jira" "$w/acks"
+mkdir -p "$stub" "$w/ho" "$w/acks"
 printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=UNDERFILLED:7 gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\n' > "$stub/tick.line"
 printf 'PROCEED\n' > "$stub/bank"
 printf '#!/usr/bin/env bash\ncat "%s/tick.line"\n' "$stub" > "$stub/tick.sh"
@@ -27,11 +27,6 @@ case " $* " in
         case " $* " in *" --dispositions "*) printf '# disposition DEMO-9001 listed LOCAL\n' ;; esac ;;
 esac
 EOF
-cat > "$w/stub-jira/index.js" <<'EOF'
-const a = process.argv.slice(2);
-if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
-else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
-EOF
 chmod +x "$stub"/*.sh
 
 doc="$w/chief.md"
@@ -39,8 +34,8 @@ printf '# chief\n\n## Live state\npool-disposition: DEMO-9001 question operator 
 
 arm() {
     local inbox="$1" out="$2" secs="$3"
-    env STUB="$stub" HANDOVER_DIR="$w/ho" USER_SLUG=tester HIMMEL_CORE_CHECK_BATCH=off HIMMEL_VMLEASE_PROBE="$w/no-vmlease" \
-        HIMMEL_DENIAL_ACK_DIR="$w/acks" HIMMEL_RELEASE_STATE_DIR="$w/no-release" NEXT_DISPATCH_JIRA_CLI="$w/stub-jira/index.js" \
+    env STUB="$stub" HANDOVER_DIR="$w/ho" USER_SLUG=tester HIMMEL_VMLEASE_PROBE="$w/no-vmlease" \
+        HIMMEL_DENIAL_ACK_DIR="$w/acks" HIMMEL_RELEASE_STATE_DIR="$w/no-release" \
         CHIEF_WAIT_TICK="$stub/tick.sh" CHIEF_WAIT_USAGE="$stub/bank.sh" CHIEF_WAIT_DISPATCH="$stub/dispatch.sh" \
         CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1 CHIEF_WAIT_REPOOL_TIMEOUT=5 \
         CHIEF_WAIT_PAGE_CMD="$stub/off.sh" CHIEF_WAIT_BUDGET="$stub/budget-off.sh" CHIEF_WAIT_ORPHAN="$stub/off.sh" \

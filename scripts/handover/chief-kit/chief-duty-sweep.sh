@@ -536,7 +536,7 @@ fi
 dispo=$(cat "$dispo_path" 2>/dev/null) || dispo=""  # swallow-ok: an unreadable copy reads as unread below
 if [ -n "$dispo" ]; then
     dispo_age=$(( $(date +%s) - $(stat -c %Y "$dispo_path" 2>/dev/null || stat -f %m "$dispo_path" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread below
-    if [ "$dispo_age" -gt 1800 ] || printf '%s\n' "$dispo" | grep -qE 'open PRs unknown|core-check failed'; then dispo=""; fi
+    if [ "$dispo_age" -gt 1800 ] || printf '%s\n' "$dispo" | grep -q 'open PRs unknown'; then dispo=""; fi
 fi
 [ -n "$dispo" ] || unread "pool"
 if [ -n "$dispo" ]; then
@@ -560,7 +560,7 @@ if [ -n "$dispo" ]; then
                 t3_live="$t3_live$(ticket_key "$(basename "$t3_doc")") "
             done <<< "$t3_rows"
         fi
-        dispatch_lines=$(printf '%s\n' "$dispo" | sed -nE 's/^# disposition ([A-Z]+-[0-9]+) (listed (LOCAL|CLOUD|DESIGN|SERIES).*)$/\1 \2/p' | while read -r key rest; do
+        dispatch_lines=$(printf '%s\n' "$dispo" | sed -nE 's/^# disposition ([A-Z]+-[0-9]+) (listed (LOCAL|CLOUD|SERIES).*)$/\1 \2/p' | while read -r key rest; do
             case "$t3_live" in (*" $key "*) continue ;; esac
             mf="$mirror/$key.md"
             [ -f "$mf" ] || continue

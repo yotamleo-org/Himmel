@@ -348,10 +348,6 @@ lacks "P-route: no ask passes --estimate" "$(ff_calls)" "--estimate"
 printf 'ACME-301\n' > "$FF_STUBS/refuse-keys"
 ff_plan
 has "P-route: a refused ask is SKIP route-refused" "$FF_OUT" "SKIP ACME-301 route-refused"
-ff_reset_state
-ff_pool_raw "$(FF_T DESIGN ACME-310 NO-SPEC High v1.0.1 'needs a spec' files=-)" "# why ACME-310 listed DESIGN tier 1"
-ff_plan
-has "P-route: a DESIGN row is a design pick on its own route answer" "$FF_OUT" "ACME-310 design model=claude-opus-5-5 effort=high"
 
 ff_reset_state; ff_pool_write 301
 printf '{"model":"claude-sonnet-5-5","effort":"medium","lane":"sonnet","provider":"anthropic"}\n' > "$FF_STUBS/ask-build.json"
@@ -691,15 +687,14 @@ printf 'v1.0.1\tfalse\t\n' > "$RW/HIMMEL.versions.tsv"
 git -C "$RW/git" init -q -b main
 git -C "$RW/git" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init
 printf '#!/usr/bin/env bash\ncase "$1 $2" in "pr list") exit 0 ;; "pr view") exit 1 ;; esac\nexit 64\n' > "$RW/gh"; chmod +x "$RW/gh"
-printf "const a=process.argv.slice(2);if(a[0]==='release'&&a[1]==='core-check')for(const k of a.slice(a.indexOf('--key')+1))console.log('NOT-CORE '+k);else process.exit(2);\n" > "$RW/jira.js"
 ff_doc_plain "pool-disposition: $KP-33 park"
 printf '{"schema":1,"workers":[]}\n' > "$FF_MAN"
 rm -f "$FF_B/fleet-control.json"
 FF_REC="$(env -i HOME="$FF_HOME" PATH="$PATH" HANDOVER_DIR="$FF_HO" USER_SLUG=tester bash "$HERE/priority.sh" path)"
 mkdir -p "$(dirname "$FF_REC")"
 mkrecord "{\"id\":\"open-track\",\"title\":\"Open\",\"waves\":[[\"$KP-31\",\"$KP-32\",\"$KP-33\",\"$KP-34\"]]}" null
-ff_env "FILL_POOL_CMD=" "JIRA_PROJECT_KEY=HIMMEL" "NEXT_DISPATCH_GH_CMD=$RW/gh" "NEXT_DISPATCH_GIT_DIR=$RW/git" "NEXT_DISPATCH_MAIN_REF=main" "NEXT_DISPATCH_JIRA_CLI=$RW/jira.js" \
-    "NEXT_DISPATCH_BODY_CACHE=off" "HIMMEL_CORE_CHECK_BATCH=off" "NEXT_DISPATCH_NOW=1796000000" "TICKET_STATUS_STATE_DIR=$RW/ts-none" "HIMMEL_ADMISSIONS_LEDGER=$RW/ledger-none.jsonl"
+ff_env "FILL_POOL_CMD=" "JIRA_PROJECT_KEY=HIMMEL" "NEXT_DISPATCH_GH_CMD=$RW/gh" "NEXT_DISPATCH_GIT_DIR=$RW/git" "NEXT_DISPATCH_MAIN_REF=main" \
+    "NEXT_DISPATCH_BODY_CACHE=off" "NEXT_DISPATCH_NOW=1796000000" "TICKET_STATUS_STATE_DIR=$RW/ts-none" "HIMMEL_ADMISSIONS_LEDGER=$RW/ledger-none.jsonl"
 ff_plan
 check "P-realwhy: the real listing's line order is the PICK order" "$KP-31 $KP-34" "$(ff_pick_keys)"
 has "P-realwhy: the second sharer is SKIP collides with the first" "$FF_OUT" "SKIP $KP-32 collides $KP-31"

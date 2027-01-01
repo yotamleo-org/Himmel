@@ -22,7 +22,7 @@ kp_materialize "$FX" "$W/fixtures" "$KP"
 FX="$W/fixtures"
 unset GIT_DIR GIT_WORK_TREE HANDOVER_DIR USER_SLUG TICK_STATE_DIR TICK_POOL_TTL NEXT_DISPATCH_MIRROR HIMMEL_JIRA_MIRROR \
     HIMMEL_TEST_FIXTURE NOT_READY_PRIMARY NOT_READY_STATE_DIR NOT_READY_NOW NOT_READY_DEADLINE NOT_READY_TICK_CMD \
-    NOT_READY_JIRA_CLI NOT_READY_ROUNDS_CMD
+    NOT_READY_JIRA_CLI
 
 NOW=1795000000
 P=HIMMEL
@@ -62,18 +62,16 @@ CN=0
 newcase() {
     CN=$((CN + 1))
     C="$W/c$CN"
-    mkdir -p "$C/home" "$C/tmp" "$C/state" "$C/mirror" "$C/specs" "$C/bin" "$C/seam" \
+    mkdir -p "$C/home" "$C/tmp" "$C/state" "$C/mirror" "$C/bin" "$C/seam" \
         "$C/primary/scripts/handover/chief-kit"
     DOC="$C/doc.md"; printf '%s\n' '# chief doc' '## Live state' > "$DOC"
     local s
-    for s in NOT_READY_TICK_CMD NOT_READY_JIRA_CLI NOT_READY_ROUNDS_CMD; do
+    for s in NOT_READY_TICK_CMD NOT_READY_JIRA_CLI; do
         cp "$W/standin" "$C/seam/$s"; echo 0 > "$C/$s.rc"
     done
     printf '%s\n' '# readiness v1.1.3 blocked=0 chief-sign=0 rows-stale=0' '# pool-counts 1/0/1/0' > "$C/NOT_READY_TICK_CMD.out"
     cp "$FX/bucket-check-recorded.txt" "$C/NOT_READY_JIRA_CLI.out"
-    cp "$FX/rounds-recorded.json" "$C/NOT_READY_ROUNDS_CMD.out"
     printf '%s\n' "--pool-dispositions --doc $DOC" > "$C/NOT_READY_TICK_CMD.argv"
-    printf '%s\n' "round-status --all --specs $C/specs --json" > "$C/NOT_READY_ROUNDS_CMD.argv"
     for s in "$C/primary/scripts/handover/chief-kit/next-dispatchable.sh" "$C/bin/gh" "$C/bin/curl"; do
         printf '#!/usr/bin/env bash\necho "$0 $*" >> "%s/forbidden.log"\n' "$C" > "$s"; chmod +x "$s"
     done
@@ -95,7 +93,6 @@ snap() {
     install_snap "$C/snap.rows"
 }
 d() { printf '# disposition %s %s' "$1" "$2"; }
-design_row() { printf 'DESIGN\t%s\t%s\tHigh\tv1.1.3\ttitle\tfiles=-' "$1" "$2"; }
 keys() {
     printf '%s\n' "$@" > "$C/keys"
     printf '%s\n' "release bucket-check --mirror $C/mirror $*" > "$C/NOT_READY_JIRA_CLI.argv"
@@ -110,9 +107,8 @@ fail() { ERR="$ERR
 run_script() {
     OUT="$(env HOME="$C/home" TMPDIR="$C/tmp" PATH="$C/bin:$PATH" FIXTURE="$C" HIMMEL_TEST_FIXTURE=1 \
         NOT_READY_STATE_DIR="$C/state" NOT_READY_PRIMARY="$C/primary" NOT_READY_NOW="$NOW" \
-        NOT_READY_TICK_CMD="$C/seam/NOT_READY_TICK_CMD" NOT_READY_JIRA_CLI="$C/seam/NOT_READY_JIRA_CLI" \
-        NOT_READY_ROUNDS_CMD="$C/seam/NOT_READY_ROUNDS_CMD" "$@" \
-        timeout 60 bash "$SUT" --doc "$DOC" --keys "$C/keys" --version v1.1.3 --mirror "$C/mirror" --specs "$C/specs" 2>"$C/err")"
+        NOT_READY_TICK_CMD="$C/seam/NOT_READY_TICK_CMD" NOT_READY_JIRA_CLI="$C/seam/NOT_READY_JIRA_CLI" "$@" \
+        timeout 60 bash "$SUT" --doc "$DOC" --keys "$C/keys" --version v1.1.3 --mirror "$C/mirror" 2>"$C/err")"
     RC=$?
 }
 
@@ -192,30 +188,6 @@ r_bucket() {
     expect $KP-8020 cannot-judge 'bucket-check:'; expect $KP-9432 cannot-judge 'bucket-check:'; blind_is bucket-check
 }
 
-r_unsigned() {
-    newcase
-    snap "$(d "$P-8020" 'listed DESIGN')" "$(d "$P-10216" 'listed DESIGN')" "$(d "$P-9432" 'spec-needs-operator O-1')" \
-        "$(d "$P-9816" 'listed DESIGN')" "$(design_row "$P-8020" NO-SPEC)" "$(design_row "$P-10216" SPEC-STALE)"
-    keys $KP-8020 $KP-10216 $KP-9432 $KP-9816
-    bucket_in $KP-8020 $KP-10216 $KP-9432 $KP-9816; run_case
-    expect $KP-8020 unsigned-design 'NO-SPEC; no rounds yet'
-    expect $KP-10216 unsigned-design 'SPEC-STALE; spec r2 plan r1 next full'
-    expect $KP-9432 unsigned-design "needs the operator's signature (O-1)"
-    expect $KP-9816 cannot-judge 'listed DESIGN'
-}
-
-r_round_cap() {
-    newcase; snap "$(d "$P-10012" 'listed DESIGN')" "$(design_row "$P-10012" NO-SPEC)"; keys $KP-10012
-    bucket_in $KP-10012; run_case
-    expect $KP-10012 round-cap 'spec round 7'
-    newcase; snap "$(d "$P-8020" 'listed DESIGN')" "$(design_row "$P-8020" NO-SPEC)"; keys $KP-8020
-    cp "$FX/rounds-error-handmade.json" "$C/NOT_READY_ROUNDS_CMD.out"; run_case
-    expect $KP-8020 cannot-judge 'ledger row 2 does not verify'
-    newcase; snap "$(d "$P-8020" 'listed DESIGN')" "$(design_row "$P-8020" NO-SPEC)"; keys $KP-8020
-    echo 1 > "$C/NOT_READY_ROUNDS_CMD.rc"; run_case
-    expect $KP-8020 unsigned-design 'NO-SPEC; rounds unread'; completeness partial; blind_is rounds
-}
-
 r_held() {
     newcase; snap "$(d "$P-8020" 'listed LOCAL')" "$(d "$P-9432" 'listed RESUME')" "$(d "$P-9816" 'listed CLOUD')"
     keys $KP-8020 $KP-9432 $KP-9816
@@ -269,8 +241,8 @@ r_chain() {
     newcase; snap "$(d "$P-9432" 'listed LOCAL')"; keys $KP-9432
     OUT="$(env HOME="$C/home" PATH="$C/bin:$PATH" FIXTURE="$C" HIMMEL_TEST_FIXTURE=1 NOT_READY_STATE_DIR="$C/state" \
         NOT_READY_PRIMARY="$C/primary" NOT_READY_NOW="$NOW" NOT_READY_TICK_CMD="$C/seam/NOT_READY_TICK_CMD" \
-        NOT_READY_JIRA_CLI="$C/seam/NOT_READY_JIRA_CLI" NOT_READY_ROUNDS_CMD="$C/seam/NOT_READY_ROUNDS_CMD" \
-        bash "$SUT" --doc "$DOC" --keys "$C/keys" --version v1.1.3 --mirror "$C/mirror" --specs "$C/specs" --chains "$C/typo.json" 2>"$C/err")"
+        NOT_READY_JIRA_CLI="$C/seam/NOT_READY_JIRA_CLI" \
+        bash "$SUT" --doc "$DOC" --keys "$C/keys" --version v1.1.3 --mirror "$C/mirror" --chains "$C/typo.json" 2>"$C/err")"
     expect $KP-9432 cannot-judge 'chains:'; completeness partial; blind_is chains
 }
 
@@ -308,7 +280,6 @@ r_dispatch() {
 r_unknown() {
     local -a texts=(
         'owner unknown: a named worker source could not be fully read (see the # owner unknown line)'
-        'core-unknown (not in the mirror: neither core nor a bypass can be proven)'
         'classification none (cloud-route gave no verdict)'
         'below --top 1000'
         'unknown (no drop reason recorded)'
@@ -316,8 +287,6 @@ r_unknown() {
         'blocker-unknown '"$KP"'-2'
         'open PRs unknown (gh failed): ownership cannot be checked'
         'status-events.jsonl unreadable and the key has a merge on main'
-        'core-check failed (a gate that cannot run lists no To Do row)'
-        'spec-signer-unknown O-1'
         'listed FRESHLANE'
         'listed LOCAL?'
         'listed SERIES '"$KP"'-1?'
@@ -370,7 +339,7 @@ r_blind() {
     done
     blind_summary ', something new'
     expect $KP-8020 cannot-judge 'summary: # next-dispatchable:'; blind_is summary
-    for m in 'overlap unknown|# overlap unknown for live worker N1' 'WARN|# WARN CORE-CHECK-FAILED timeout' \
+    for m in 'overlap unknown|# overlap unknown for live worker N1' 'WARN|# WARN: status-events.jsonl is unreadable: withheld X-1 (a merge on main)' \
         'warn|# warn: /x/status-events.jsonl is unreadable (denied): merged contract rows are unknown'; do
         newcase; snap "${m#*|}" "$(d "$P-8020" 'listed LOCAL')" "$(d "$P-9432" 'blocker '"$KP"'-1 (To Do, live)')"
         keys $KP-8020 $KP-9432; run_case
@@ -408,9 +377,6 @@ r_banner() {
 }
 
 r_order() {
-    newcase; snap "$(d "$P-9432" 'listed DESIGN')" "$(design_row "$P-9432" NO-SPEC)"; keys $KP-9432
-    cp "$FX/chains-handmade.json" "$C/focus-chains.json"; run_case
-    expect $KP-9432 unsigned-design
     newcase; snap '# overlap '"$KP"'-8020 scripts/a.sh with live worker N7' "$(d "$P-8020" 'listed LOCAL')"; keys $KP-8020
     tick_says '# pool-parked '"$KP"'-8020'; run_case
     expect $KP-8020 held
@@ -468,14 +434,12 @@ r_path() {
     done
     if ! grep -qF 'tick_mirror_default="$(jira_mirror_dir)"' "$tick" || ! grep -qF 'jira_mirror_dir' "$SUT"; then fail "mirror default"; fi
     grep -qF 'stat -c %Y "$pd_base.rows"' "$tick" || fail "the tick no longer ages the .rows file"  # gnu-ok: a literal pinned in tick.sh
-    newcase; snap "$(d "$P-8020" 'listed DESIGN')" "$(design_row "$P-8020" NO-SPEC)"; keys $KP-8020
-    printf '%s\n' "round-status --all --specs $C/handovers/u1/himmel/specs --json" > "$C/NOT_READY_ROUNDS_CMD.argv"
-    mkdir -p "$C/handovers/u1/himmel/specs"
-    OUT="$(env HOME="$C/home" TMPDIR="$C/tmp" PATH="$C/bin:$PATH" FIXTURE="$C" HIMMEL_TEST_FIXTURE=1 HANDOVER_DIR="$C/handovers" USER_SLUG=u1 \
+    newcase; snap "$(d "$P-8020" 'listed LOCAL')"; keys $KP-8020
+    OUT="$(env HOME="$C/home" TMPDIR="$C/tmp" PATH="$C/bin:$PATH" FIXTURE="$C" HIMMEL_TEST_FIXTURE=1 \
         NEXT_DISPATCH_MIRROR="$C/mirror" TICK_STATE_DIR="$C/state" NOT_READY_PRIMARY="$C/primary" NOT_READY_NOW="$NOW" \
         NOT_READY_TICK_CMD="$C/seam/NOT_READY_TICK_CMD" NOT_READY_JIRA_CLI="$C/seam/NOT_READY_JIRA_CLI" \
-        NOT_READY_ROUNDS_CMD="$C/seam/NOT_READY_ROUNDS_CMD" timeout 60 bash "$SUT" --doc "$DOC" --keys "$C/keys" --version v1.1.3 2>"$C/err")"
-    expect $KP-8020 unsigned-design 'NO-SPEC; no rounds yet'; completeness complete
+        timeout 60 bash "$SUT" --doc "$DOC" --keys "$C/keys" --version v1.1.3 2>"$C/err")"
+    expect $KP-8020 ready; completeness complete
 }
 
 r_markers() {
@@ -489,15 +453,15 @@ try:
 except (OSError, AttributeError, ValueError, SyntaxError) as e:
     sys.exit('no MARKERS table in the script: %s' % e)
 FILES = {'dispatcher': 'scripts/handover/chief-kit/next-dispatchable.sh', 'tick': 'scripts/handover/chief-kit/tick.sh',
-         'bucket': 'scripts/jira/src/release/operator-acts.ts', 'rounds': 'scripts/telegram/chief-route.ts'}
-WANT = '''owner-unknown blocker-unknown open-prs-unknown status-unreadable core-check-failed core-unknown
-spec-signer-unknown classification-none below-top unknown-reason owned-by in-flight listed merged-not-closed done-pending
+         'bucket': 'scripts/jira/src/release/operator-acts.ts'}
+WANT = '''owner-unknown blocker-unknown open-prs-unknown status-unreadable
+classification-none below-top unknown-reason owned-by in-flight listed merged-not-closed done-pending
 needs-chief-note blocker partial-merge resume-brief proof-missing label type platform residual-depth cloud-only
-classification-blocked live-status owed-step stackable unowned spec-needs-operator design-row lane-local lane-cloud lane-resume
-lane-series lane-design hold-live-worker hold-open-pr hold-held-list hold-series hold-listed overlap overlap-unknown
+classification-blocked live-status owed-step stackable unowned lane-local lane-cloud lane-resume
+lane-series hold-live-worker hold-open-pr hold-held-list hold-series hold-listed overlap overlap-unknown
 warn-names warn warn-upper summary summary-resume summary-live summary-prs summary-merged dropped-from owner-unknown-line
 quota-pause gh-stall pool-timeout pool-parked readiness-held pool-unchecked readiness-blind counts-blind counts bucket-failed
-bucket-none bucket-approved bucket-done bucket-in bucket-outside rounds-keys rounds-next rounds-error'''.split()
+bucket-none bucket-approved bucket-done bucket-in bucket-outside'''.split()
 bad = ['no entry for %s' % k for k in WANT if k not in table]
 cache = {}
 for name, (src, match, pins) in sorted(table.items()):
@@ -515,7 +479,7 @@ PY
 }
 
 r_once() {
-    newcase; snap "$(d "$P-8020" 'listed DESIGN')" "$(d "$P-9432" 'listed LOCAL')" "$(design_row "$P-8020" NO-SPEC)"
+    newcase; snap "$(d "$P-8020" 'listed LOCAL')" "$(d "$P-9432" 'listed LOCAL')"
     keys $KP-8020 $KP-9432
     cp "$FX/chains-handmade.json" "$C/focus-chains.json"
     manifest() { (cd "$C" && find . -type f ! -name calls.log ! -name err -exec sha256sum {} + -exec sh -c 'stat -c "%n %s %y" "$@" 2>/dev/null || stat -f "%N %z %m" "$@"' _ {} + | sort); }
@@ -526,30 +490,26 @@ r_once() {
     [ "$before" = "$after" ] || fail "the run changed a file: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
     local want
     want="NOT_READY_TICK_CMD --pool-dispositions --doc $DOC
-NOT_READY_JIRA_CLI release bucket-check --mirror $C/mirror $KP-8020 $KP-9432
-NOT_READY_ROUNDS_CMD round-status --all --specs $C/specs --json"
+NOT_READY_JIRA_CLI release bucket-check --mirror $C/mirror $KP-8020 $KP-9432"
     [ "$(cat "$C/calls.log" 2>/dev/null)" = "$want" ] || fail "calls: $(cat "$C/calls.log" 2>/dev/null)"
     [ ! -e "$C/forbidden.log" ] || fail "forbidden call: $(cat "$C/forbidden.log")"
     [ -r "$SUT" ] || { fail "no script to read"; return; }
     if grep -q 'next-dispatchable\.sh' <<<"$(grep -vE '^[[:space:]]*#( |$)' "$SUT")"; then fail "a non-comment line names next-dispatchable.sh"; fi
-    newcase; snap "$(d "$P-9432" 'listed LOCAL')"; keys $KP-9432; run_case
-    ! grep -q '^NOT_READY_ROUNDS_CMD' "$C/calls.log" || fail "round-status ran with no DESIGN row"
 }
 
 r_deadline() {
     local mode t0 ms
     for mode in plain trap; do
-        newcase; snap "$(d "$P-8020" 'listed DESIGN')" "$(d "$P-9432" 'listed LOCAL')" "$(design_row "$P-8020" NO-SPEC)"
+        newcase; snap "$(d "$P-8020" 'listed LOCAL')" "$(d "$P-9432" 'listed LOCAL')"
         keys $KP-8020 $KP-9432
         echo "$mode" > "$C/NOT_READY_JIRA_CLI.slow"
         t0="$(date +%s%N)"; run_case NOT_READY_DEADLINE=7; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
         [ "$ms" -le 8000 ] || fail "$mode: took ${ms} ms"
         grep -q '^NOT_READY_JIRA_CLI ' "$C/calls.log" || fail "$mode: the slow stand-in never ran"
         [ -f "$C/marker-child.up" ] || fail "$mode: the slow child never started"
-        completeness partial; blind_is 'bucket-check,rounds'
+        completeness partial; blind_is bucket-check
         expect $KP-9432 cannot-judge 'bucket-check:'
         [ "$(grep -c '^not-ready: ' <<<"$OUT")" -eq 1 ] || fail "$mode: want one trailer"
-        ! grep -q '^NOT_READY_ROUNDS_CMD' "$C/calls.log" || fail "$mode: a child ran with no budget"
         if pgrep -f "$C/marker-child" >/dev/null 2>&1 || pgrep -f "$C/seam/NOT_READY_JIRA_CLI" >/dev/null 2>&1; then
             fail "$mode: a stand-in process outlived the run"
         fi
@@ -590,9 +550,9 @@ r_usage() {
     real_checkout
     OUT="$(env HOME="$C/home" TMPDIR="$C/tmp" PATH="$C/bin:$PATH" FIXTURE="$C" HIMMEL_TEST_FIXTURE= TICK_STATE_DIR="$C/state" \
         NOT_READY_STATE_DIR="$C/elsewhere" NOT_READY_PRIMARY="$C/primary" NOT_READY_TICK_CMD="$C/seam/NOT_READY_TICK_CMD" \
-        NOT_READY_JIRA_CLI="$C/seam/NOT_READY_JIRA_CLI" NOT_READY_ROUNDS_CMD="$C/seam/NOT_READY_ROUNDS_CMD" \
+        NOT_READY_JIRA_CLI="$C/seam/NOT_READY_JIRA_CLI" \
         timeout 60 bash "$C/real/scripts/handover/chief-kit/not-ready.sh" --doc "$DOC" --keys "$C/keys" --version v1.1.3 \
-        --mirror "$C/mirror" --specs "$C/specs" 2>"$C/err")"
+        --mirror "$C/mirror" 2>"$C/err")"
     expect $KP-8020 ready; completeness complete
     [ ! -e "$C/calls.log" ] || fail "a seam ran on the real path: $(cat "$C/calls.log")"
     [ "$(cat "$C/realpath.log" 2>/dev/null | tr '\n' ' ')" = 'tick jira ' ] || fail "the real children did not both run: $(cat "$C/realpath.log" 2>&1)"
@@ -611,8 +571,6 @@ real_checkout() {
 row R-version r_version
 row R-status r_status
 row R-bucket r_bucket
-row R-unsigned r_unsigned
-row R-round-cap r_round_cap
 row R-held r_held
 row R-file-held r_file_held
 row R-chain r_chain

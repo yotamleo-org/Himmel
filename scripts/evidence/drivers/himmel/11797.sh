@@ -2,7 +2,7 @@
 # evidence: a plain dispatch list starts no cloud-or-local sorting, marks a scripts/hooks/ ticket hook, drops a ticket that is no longer To Do and prints one it cannot read as LOCAL?.
 # verify: fix
 # mutate: scripts/handover/chief-kit/next-dispatchable.sh::drop(i, 'live status ' + st)::+1
-# not-shown: the real Jira and the station run; both CLIs are answered by a node shim (https://nodejs.org/api/cli.html)
+# not-shown: the real Jira and the station run; the Jira CLI is answered by a node shim (https://nodejs.org/api/cli.html)
 set -u
 export HIMMEL_SECRETS_KEYRING=off
 ROOT="${EVIDENCE_REPO:-.}"
@@ -60,10 +60,6 @@ cat > "$W/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-cat > "$W/core.js" <<'EOF'
-const a = process.argv.slice(2);
-for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
-EOF
 chmod +x "$W/bin/node" "$W/bin/git" "$W/bin/gh"
 
 out="$(env -u WORKERS_FROM -u NEXT_DISPATCH_CLASSIFY_CMD -u NEXT_DISPATCH_JIRA_CMD \
@@ -71,7 +67,7 @@ out="$(env -u WORKERS_FROM -u NEXT_DISPATCH_CLASSIFY_CMD -u NEXT_DISPATCH_JIRA_C
     TICKET_STATUS_STATE_DIR="$W/ts" HIMMEL_ADMISSIONS_LEDGER="$W/ledger.jsonl" HIMMEL_QUOTA_DIR="$W/quota" \
     NEXT_DISPATCH_GIT_DIR="$W/git" NEXT_DISPATCH_MAIN_REF="main" \
     NEXT_DISPATCH_BODY_CACHE="off" NEXT_DISPATCH_PR_SNAPSHOT="off" \
-    NEXT_DISPATCH_MIRROR="$W/m/ACME" NEXT_DISPATCH_GH_CMD="$W/bin/gh" NEXT_DISPATCH_JIRA_CLI="$W/core.js" \
+    NEXT_DISPATCH_MIRROR="$W/m/ACME" NEXT_DISPATCH_GH_CMD="$W/bin/gh" \
     bash "$SUT" --top 3 --why 2>"$W/err")" || { cat "$W/err"; echo "EVIDENCE-CLAIM fails: the list did not run"; exit 1; }
 
 bad=0

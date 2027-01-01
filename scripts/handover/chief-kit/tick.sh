@@ -1020,7 +1020,7 @@ for line in text.splitlines():
     f = line.split("\t")
     if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+(?:,[A-Z][A-Z0-9_]*-\d+)*", f[2]):
         dispatchable.update(f[2].split(","))
-    elif f[0] in ("LOCAL", "LOCAL?", "CLOUD", "RESUME", "DESIGN") and len(f) > 1 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", f[1]):
+    elif f[0] in ("LOCAL", "LOCAL?", "CLOUD", "RESUME") and len(f) > 1 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", f[1]):
         dispatchable.add(f[1])
 for key in sorted(dispatchable):
     print("# pool-dispatchable " + key)

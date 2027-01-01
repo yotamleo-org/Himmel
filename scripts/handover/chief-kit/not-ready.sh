@@ -1,25 +1,24 @@
 #!/usr/bin/env bash
 # not-ready.sh — the one reason the launcher would refuse each open ticket.
 #
-#   not-ready.sh --doc <chief doc> --keys <file> --version <v> [--mirror DIR] [--specs DIR] [--chains FILE]
+#   not-ready.sh --doc <chief doc> --keys <file> --version <v> [--mirror DIR] [--chains FILE]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$HERE/../../lib"
 
-usage() { echo "usage: not-ready.sh --doc <chief doc> --keys <file> --version <v> [--mirror DIR] [--specs DIR] [--chains FILE]" >&2; }
+usage() { echo "usage: not-ready.sh --doc <chief doc> --keys <file> --version <v> [--mirror DIR] [--chains FILE]" >&2; }
 
-doc=""; keys=""; version=""; mirror=""; specs=""; chains=""
+doc=""; keys=""; version=""; mirror=""; chains=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --doc | --keys | --version | --mirror | --specs | --chains)
+        --doc | --keys | --version | --mirror | --chains)
             if [ $# -lt 2 ] || [ -z "$2" ]; then usage; exit 2; fi
             case "$1" in
                 --doc) doc="$2" ;;
                 --keys) keys="$2" ;;
                 --version) version="$2" ;;
                 --mirror) mirror="$2" ;;
-                --specs) specs="$2" ;;
                 --chains) chains="$2" ;;
             esac
             shift 2 ;;
@@ -35,7 +34,7 @@ if LC_ALL=C grep -qvE '^[A-Z][A-Z0-9_]*-[0-9]+$' "$keys"; then
     echo "not-ready: --keys holds a line that is not a ticket key" >&2; exit 2
 fi
 
-for lib in load-dotenv.sh jira-project.sh handover-path.sh user-slug.sh git-clean.sh timeout-bin.sh; do
+for lib in load-dotenv.sh jira-project.sh git-clean.sh timeout-bin.sh; do
     [ -r "$LIB/$lib" ] || { echo "not-ready: cannot read $LIB/$lib" >&2; exit 3; }
 done
 # shellcheck source=../../lib/load-dotenv.sh
@@ -44,17 +43,6 @@ done
 . "$LIB/jira-project.sh"
 [ -n "$mirror" ] || mirror="${NEXT_DISPATCH_MIRROR:-$(jira_mirror_dir)}"
 if [ ! -d "$mirror" ] || [ ! -r "$mirror" ]; then unreadable mirror "$mirror"; fi
-
-if [ -z "$specs" ]; then
-    # shellcheck source=../../lib/handover-path.sh
-    . "$LIB/handover-path.sh"
-    # shellcheck source=../../lib/user-slug.sh
-    . "$LIB/user-slug.sh"
-    load_dotenv HANDOVER_DIR 2>/dev/null || true
-    root="$(handover_root 2>/dev/null)" || root=""  # swallow-ok: no root leaves specs empty and the round read is blind
-    slug="$(cd "$HERE/../../.." && user_slug 2>/dev/null)" || slug=""  # swallow-ok: no slug leaves specs empty and the round read is blind
-    if [ -n "$root" ] && [ -n "$slug" ]; then specs="$root/$slug/himmel/specs"; fi
-fi
 
 fixture="${HIMMEL_TEST_FIXTURE:-}"
 primary=""
@@ -76,7 +64,7 @@ ttl="${TICK_POOL_TTL:-1800}"; case "$ttl" in '' | *[!0-9]*) ttl=1800 ;; esac
 # shellcheck source=../../lib/timeout-bin.sh
 . "$LIB/timeout-bin.sh"
 
-export NR_DOC="$doc" NR_KEYS="$keys" NR_VERSION="$version" NR_MIRROR="$mirror" NR_SPECS="$specs" NR_CHAINS="$chains" \
+export NR_DOC="$doc" NR_KEYS="$keys" NR_VERSION="$version" NR_MIRROR="$mirror" NR_CHAINS="$chains" \
     NR_PRIMARY="$primary" NR_SNAP="$snap_base" NR_TTL="$ttl" NR_TIMEOUT="$_TIMEOUT_BIN"
 
 exec python3 -I - <<'PYBODY'
@@ -104,9 +92,6 @@ MARKERS = {
     'blocker-unknown': ('dispatcher', 'blocker-unknown ', ("'blocker-unknown ' + ', '.join(unknown)",)),
     'open-prs-unknown': ('dispatcher', 'open PRs unknown', ("'open PRs unknown (gh failed): ownership cannot be checked'",)),
     'status-unreadable': ('dispatcher', 'status-events.jsonl unreadable', ("'status-events.jsonl unreadable and the key has a merge on main'",)),
-    'core-check-failed': ('dispatcher', 'core-check failed', ("'core-check failed (",)),
-    'core-unknown': ('dispatcher', 'core-unknown', ("'core-unknown (",)),
-    'spec-signer-unknown': ('dispatcher', 'spec-signer-unknown', ("'spec-signer-unknown ' + u",)),
     'classification-none': ('dispatcher', 'classification none', ("'classification ' + (", "else 'none (cloud-route gave no verdict)'")),
     'below-top': ('dispatcher', 'below --top', ("r = 'below --top %d' % top",)),
     'unknown-reason': ('dispatcher', 'unknown (', ("d = 'unknown (no drop reason recorded)'",)),
@@ -129,14 +114,11 @@ MARKERS = {
     'owed-step': ('dispatcher', 'owned next step: ', ("'owned next step: ' + i['owed_wait']['actor']",)),
     'stackable': ('dispatcher', 'stackable on ', ("'stackable on %s (%d/%d)'",)),
     'unowned': ('dispatcher', 'unowned ', ("d = 'unowned %s (",)),
-    'spec-needs-operator': ('dispatcher', 'spec-needs-operator ', ("'spec-needs-operator ' + t[-1]",)),
     'listed': ('dispatcher', 'listed ', ("d = 'listed ' + lane_of[k]",)),
     'lane-local': ('dispatcher', 'LOCAL', ("return ('CLOUD' if c == 'CLOUD-OK' else 'LOCAL'), c", "return 'LOCAL?', ''")),
     'lane-cloud': ('dispatcher', 'CLOUD', ("return ('CLOUD' if c == 'CLOUD-OK' else 'LOCAL'), c",)),
     'lane-resume': ('dispatcher', 'RESUME', ("lane_of[i['key']] = 'RESUME'",)),
     'lane-series': ('dispatcher', 'SERIES ', ("lane_of[k] = 'SERIES ' + h",)),
-    'lane-design': ('dispatcher', 'DESIGN', ("lane_of[i['key']] = 'DESIGN'",)),
-    'design-row': ('dispatcher', 'DESIGN', ("say('\\t'.join(['DESIGN', i['key'], design[i['key']]",)),
     'overlap': ('dispatcher', '# overlap ', ("say('# overlap %s %s with %s%s' %",)),
     'hold-live-worker': ('dispatcher', 'live worker ', ("'live worker %s'",)),
     'hold-open-pr': ('dispatcher', 'open PR ', ("'open PR %s' % num",)),
@@ -146,7 +128,7 @@ MARKERS = {
     'overlap-unknown': ('dispatcher', '# overlap unknown', ("'# overlap unknown for %s' % what",)),
     'warn-names': ('dispatcher', '# warn: ', ("'# warn: %s names %s (",)),
     'warn': ('dispatcher', '# warn: ', ("'# warn: %s is unreadable",)),
-    'warn-upper': ('dispatcher', '# WARN', ("'# WARN CORE-CHECK-FAILED %s'",)),
+    'warn-upper': ('dispatcher', '# WARN', ("'# WARN: status-events.jsonl is unreadable: withheld %s (",)),
     'summary': ('dispatcher', '# next-dispatchable: ', ("'# next-dispatchable: %d To Do candidate(s), %d collision-free%s'",)),
     'summary-resume': ('dispatcher', 'RESUME (in work, no worker, no open PR)', ("', %d RESUME (in work, no worker, no open PR)'",)),
     'summary-live': ('dispatcher', 'live workers unknown', (", live workers unknown (",)),
@@ -165,9 +147,6 @@ MARKERS = {
     'bucket-done': ('bucket', 'DONE', ('`DONE ${key}`',)),
     'bucket-in': ('bucket', 'IN current=', ('`IN ${key} current=${current} via=',)),
     'bucket-outside': ('bucket', 'OUTSIDE current= open=', ("`OUTSIDE ${key} ${versions.join(',') || 'none'} current=${current} open=${open}`",)),
-    'rounds-keys': ('rounds', 'keys', ('console.log(JSON.stringify({ cap: CRITIC_ROUND_CAP, classes: OPERATOR_CRITICAL_CLASSES, keys: out }));',)),
-    'rounds-next': ('rounds', 'next none full closure why spec plan', ('next: "full" | "closure" | "none"; why: string;', 'key: string; epoch: number; spec: number; plan: number;')),
-    'rounds-error': ('rounds', 'error', ('({ key, error: e.message })',)),
     'quota-pause': ('dispatcher', '# quota-pause', ("printf '# quota-pause %s\\n'",)),
     'gh-stall': ('dispatcher', '# gh-stall', ("printf '# gh-stall %s\\n'",)),
     'pool-timeout': ('tick', '# pool-timeout', ('printf "# pool-timeout POOL-TIMEOUT ',)),
@@ -277,7 +256,7 @@ class Pass:
 
     def __init__(self, lines):
         self.lines = lines
-        self.dispositions, self.notes, self.design, self.unknown_workers = {}, {}, {}, set()
+        self.dispositions, self.notes, self.unknown_workers = {}, {}, set()
         for line in lines:
             m = re.match(r'# disposition (%s) (.+)' % KEY, line)
             if m:
@@ -287,10 +266,7 @@ class Pass:
             if m:
                 self.notes.setdefault(m.group(1), line)
                 continue
-            fields = line.split('\t')
-            if fields[0] == M('design-row') and len(fields) > 2:
-                self.design[fields[1]] = fields[2]
-            elif line.startswith(M('owner-unknown-line')):
+            if line.startswith(M('owner-unknown-line')):
                 who = re.match(re.escape(M('owner-unknown-line')) + r'live worker (\S+) ', line)
                 self.unknown_workers.add(who.group(1) if who else line.split(' (', 1)[0])
 
@@ -311,13 +287,10 @@ def by_disposition(p, key):
         if text.startswith(M(name)):
             refusal = ('dispatch:' + word, text)
             break
-    if refusal is None and text.startswith(M('spec-needs-operator')):
-        refusal = ('unsigned-design', "needs the operator's signature (%s)" % text.split()[-1])
     if refusal is None and text.startswith(M('listed')):
         lane = text[len(M('listed')):]
         listed = lane in (M('lane-local'), M('lane-cloud'), M('lane-resume')) \
-            or re.match(re.escape(M('lane-series')) + KEY + '$', lane) is not None \
-            or (lane == M('lane-design') and key in p.design)
+            or re.match(re.escape(M('lane-series')) + KEY + '$', lane) is not None
     if refusal is None and not listed:
         return 'cannot-judge', text
     if key in p.notes:
@@ -398,22 +371,6 @@ def bucket_check(keys, blind):
     return got
 
 
-def round_state(specs, blind):
-    out = None
-    if specs:
-        out = run(command('NOT_READY_ROUNDS_CMD', ['bun', os.path.join(PRIMARY, 'scripts/telegram/chief-route.ts')])
-                  + ['round-status', '--all', '--specs', specs, '--json'], 20)
-    if out is not None:
-        try:
-            state = json.loads(out)[M('rounds-keys')]
-            if isinstance(state, dict) and all(isinstance(v, dict) for v in state.values()):
-                return state
-        except (ValueError, KeyError, TypeError):
-            pass
-    blind.add('rounds', 'the round-status call failed')
-    return None
-
-
 def read_chains(named, blind):
     path = named or os.path.join(os.path.dirname(os.path.abspath(DOC)), 'focus-chains.json')
     waits, unknown = {}, {}
@@ -460,22 +417,6 @@ def holders(p_lines, key):
     return blocking, odd
 
 
-def design_class(p, f, key):
-    reason = p.design[key]
-    if f['rounds'] is None:
-        return 'unsigned-design', '%s; rounds unread' % reason
-    state = f['rounds'].get(key)
-    if state is None:
-        return 'unsigned-design', '%s; no rounds yet' % reason
-    if state.get('error'):
-        return 'cannot-judge', str(state['error'])
-    if state.get('next') == 'none':
-        return 'round-cap', str(state.get('why'))
-    if state.get('next') in ('full', 'closure'):
-        return 'unsigned-design', '%s; spec r%s plan r%s next %s' % (reason, state.get('spec'), state.get('plan'), state['next'])
-    return 'cannot-judge', 'round state next=%s' % state.get('next')
-
-
 def snapshot_marks(lines, blind):
     summary = next((line for line in lines if line.startswith(M('summary'))), None)
     if summary is None:
@@ -511,8 +452,6 @@ def classify(p, f, blind, key):
         return 'cannot-judge', f['unchecked'][key]
     if key in f['held']:
         return 'held', f['held'][key]
-    if key in p.design:
-        return design_class(p, f, key)
     if key in f['waits']:
         return 'chain', f['waits'][key]
     blocking, odd = holders(p.lines, key)
@@ -531,8 +470,7 @@ def classify(p, f, blind, key):
     if odd:
         return 'cannot-judge', odd
     for name, why, only in blind.marks:
-        # 'rounds' blinds class 7 alone, and a key with a DESIGN row never gets this far
-        if only in (None, key) and name != 'rounds':
+        if only in (None, key):
             return 'cannot-judge', '%s: %s' % (name, why)
     return 'ready', '-'
 
@@ -545,7 +483,6 @@ def report(keys, now):
     f = {}
     f['held'], f['unchecked'] = tick_reading(data, blind)
     f['bucket'] = bucket_check(keys, blind)
-    f['rounds'] = round_state(os.environ['NR_SPECS'], blind) if any(k in p.design for k in keys) else {}
     f['waits'], f['chain_unknown'] = read_chains(os.environ['NR_CHAINS'], blind)
     rows = [(key,) + classify(p, f, blind, key) for key in keys]
     out = [header(pass_age, len(p.unknown_workers), ','.join(blind.names()) or '-')]

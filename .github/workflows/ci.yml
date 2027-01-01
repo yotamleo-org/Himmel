@@ -1050,8 +1050,6 @@ jobs:
       # step's pretest tsc leaves here) against loopback fixtures; the shell-unit shards lack that build.
       - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/proof-transition -- python3 scripts/handover/chief-kit/test-proof-transition.py
-      - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/core-check-batch -- bash scripts/handover/chief-kit/core-check-batch-cases/suite.sh
 
   # Nothing built or ran the jira dist CLI end to end; the unit suite
   # mocks `request`, so a broken tsc build or a dist that crashes at startup merged

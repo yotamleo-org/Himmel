@@ -235,22 +235,21 @@ def classify_row(pool, f, whys, held, held_unread, ranks, seen):
         for k in (f[2].split(',') if len(f) > 2 else []):
             pool.skips.append((k, 'series'))
         return
-    if kind not in FRESH_ROWS + ('RESUME', 'MERGED-NOT-CLOSED', 'DESIGN') or not KEY_RE.match(key):
+    if kind not in FRESH_ROWS + ('RESUME', 'MERGED-NOT-CLOSED') or not KEY_RE.match(key):
         return
     if key in seen:
         return
     seen.add(key)
-    meta = 6 if kind == 'DESIGN' else 5
-    status = field_value(f, 'status', meta) or '-'
+    status = field_value(f, 'status', 5) or '-'
     if kind == 'MERGED-NOT-CLOSED':
         pool.lines.append('CLOSE %s status=%s' % (key, status))
         return
     if kind in FRESH_ROWS and proof_tail(f, 6) or kind == 'RESUME' and proof_tail(f, 8):
         pool.lines.append('PROOF %s start a proof worker in T3' % key)
         return
-    partial = [x[len('partial='):] for x in f[meta:] if x.startswith('partial=')]
+    partial = [x[len('partial='):] for x in f[5:] if x.startswith('partial=')]
     if kind == 'RESUME':
-        brief = field_value(f, 'brief', meta)
+        brief = field_value(f, 'brief', 5)
         if brief is not None:
             pool.lines.append('RESUME-DOC %s %s status=%s' % (key, brief, status))
             return
@@ -262,13 +261,12 @@ def classify_row(pool, f, whys, held, held_unread, ranks, seen):
     if key not in whys:
         pool.skips.append((key, 'tier-unread'))
         return
-    files = [x for x in (field_value(f, 'files', meta) or '').split(',') if x and x not in ('-', '?')]
+    files = [x for x in (field_value(f, 'files', 5) or '').split(',') if x and x not in ('-', '?')]
     track, wave, pos = ranks.get(key, (None, None, None)) if ranks else (None, None, None)
     pool.candidates.append({
-        'key': key, 'row': kind, 'route': 'design' if kind == 'DESIGN' else 'build',
-        'shape': 'design' if kind == 'DESIGN' else 'new-branch' if kind == 'RESUME' else 'fresh',
-        'track': track, 'wave': wave, 'pos': pos, 'files': files, 'tier': whys[key], 'partial': partial if kind == 'RESUME' else [],
-        'design': f[2] if kind == 'DESIGN' and len(f) > 2 else None})
+        'key': key, 'row': kind, 'route': 'build',
+        'shape': 'new-branch' if kind == 'RESUME' else 'fresh',
+        'track': track, 'wave': wave, 'pos': pos, 'files': files, 'tier': whys[key], 'partial': partial if kind == 'RESUME' else []})
 
 
 def main(argv):

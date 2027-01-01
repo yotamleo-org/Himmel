@@ -418,10 +418,6 @@ printf '# open PRs unknown (the PR list failed)\n# disposition '"$KP"'-9201 list
 sweep
 has "dispatch-owed: open PRs unknown reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: open PRs unknown lists no ticket" "dispatch-owed" "$OUT"
-printf '# core-check failed: the classifier could not run\n# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
-sweep
-has "dispatch-owed: core-check failed reads as pool unread" "DUTY? pool unread" "$OUT"
-hasnt "dispatch-owed: core-check failed lists no ticket" "dispatch-owed" "$OUT"
 printf '# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 touch_at "$(( $(date +%s) - 1860 ))" "$WORK/w/dispositions.txt"
 sweep

@@ -22,11 +22,6 @@ P=ACME
 mirror="$w/jira-mirror/$P"
 mkdir -p "$HOME" "$HANDOVER_DIR" "$w/b" "$mirror" "$w/git" || fail "no fixture"
 
-cat > "$w/jira.js" <<'JS'
-const a = process.argv.slice(2);
-if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
-else process.exit(2);
-JS
 cat > "$w/gh" <<'SH'
 #!/usr/bin/env bash
 case "$1 $2" in "pr list") exit 0 ;; "pr view") exit 1 ;; esac
@@ -66,7 +61,6 @@ bash "$kit/owe.sh" add --bucket "$w/b" --chief fx --kind step --key "$P-73" --te
 
 nd GIT_DIR "$w/git"
 nd MAIN_REF main
-nd JIRA_CLI "$w/jira.js"
 nd MIRROR "$mirror"
 nd GH_CMD "$w/gh"
 nd CLASSIFY_CMD "$w/classify"

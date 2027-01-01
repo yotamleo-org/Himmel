@@ -79,7 +79,7 @@
 #                               the wake line carries
 #                               dispatchable=<n> keys=<KEY>,..., the count and keys of
 #                               the rows tick.sh --pool-dispositions calls dispatchable and unparked
-#                               (LOCAL, CLOUD, RESUME, DESIGN rows and a series' tickets; also on a
+#                               (LOCAL, CLOUD, RESUME rows and a series' tickets; also on a
 #                               pool-unresolved wake; a pool that lists a row keeps
 #                               this wake even when every key carries a
 #                               pool-disposition: line), ` backlog=unread` when the

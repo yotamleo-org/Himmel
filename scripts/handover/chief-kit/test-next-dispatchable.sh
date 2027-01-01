@@ -25,13 +25,6 @@ git -C "$GN" init -q -b main && git -C "$GN" -c user.name=t -c user.email=t@exam
     || { echo "FAIL: could not build the fixture main"; exit 1; }
 export NEXT_DISPATCH_GIT_DIR="$GN" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_BODY_CACHE=off
 M="$WORK/jira-mirror/HIMMEL"; mkdir -p "$M"
-mkdir -p "$WORK/notcore-stub"
-cat > "$WORK/notcore-stub/index.js" <<'NCEOF'
-const a = process.argv.slice(2);
-if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
-else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
-NCEOF
-export NEXT_DISPATCH_JIRA_CLI="$WORK/notcore-stub/index.js"
 
 mk HIMMEL-1 "To Do" Medium '[]' '["v1.0.2"]' '[]' "free later version" "Edit scripts/lib/alpha.sh only."
 mk HIMMEL-2 "To Do" Medium '[]' '["v1.0.1"]' '[]' "free earlier version" "Edit scripts/lib/beta.sh only."
@@ -1373,7 +1366,7 @@ ns_run() {
         NEXT_DISPATCH_PR_SNAPSHOT=off bash "$SUT" "$@" 2>/dev/null
 }
 ns_reads() { LC_ALL=C sort "$NS_JIRA_LOG" | paste -sd, -; }
-ns_row() { printf '%s\n' "$1" | grep -E "^(LOCAL|LOCAL\?|CLOUD|SERIES|DESIGN)	([^	]*	)?$2" | head -n 1; }
+ns_row() { printf '%s\n' "$1" | grep -E "^(LOCAL|LOCAL\?|CLOUD|SERIES)	([^	]*	)?$2" | head -n 1; }
 ns_mirror() { M="$NS/$1/ACME"; mkdir -p "$M"; printf 'v1.0.1\tfalse\t\n' > "$NS/$1/ACME.versions.tsv"; }
 
 NS_M_SAVE="$M"; NS_PRS_SAVE="$(cat "$PRS_TSV")"; : > "$PRS_TSV" # read-sink-ok: the fixture file this suite writes in its own scratch folder
@@ -1459,18 +1452,6 @@ mk ACME-2112 "To Do" Medium '[]' '["v1.0.1"]' '[]' "joiner" "Edit scripts/hooks/
 : > "$NS_STATUS"
 nsh="$(ns_run "$M" 1 --top 1)"
 has "11797: a series whose head writes a hook has hook" "$nsh" "SERIES	LOCAL	ACME-2111,ACME-2112	Medium	v1.0.1	files=scripts/hooks/ns-head.sh	hook"
-
-ns_mirror design
-cat > "$NS/core.js" <<'EOF'
-const a = process.argv.slice(2);
-if (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('CORE ' + k + ' label core');
-else { for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('NO-SPEC ' + k); process.exit(1); }
-EOF
-for n in 2201 2202; do mk "ACME-$n" "To Do" Medium '[]' '["v1.0.1"]' '[]' "core $n" "Edit scripts/lib/ns$n.sh only."; done
-printf 'ACME-2201 Done\n' > "$NS_STATUS"
-nsd="$(NEXT_DISPATCH_JIRA_CLI="$NS/core.js" ns_run "$M" 0 --top 1)"
-has "11797: a live Done core ticket gives its slot to the next DESIGN row" "$nsd" "DESIGN	ACME-2202	"
-lacks "11797: and prints no DESIGN row itself" "$nsd" "DESIGN	ACME-2201	"
 
 M="$NS_M_SAVE"; printf '%s\n' "$NS_PRS_SAVE" > "$PRS_TSV"
 bash "$HERE/testlib-next-dispatchable-series.sh" "$WORK" "$REAL_HOME" "$fails" "$M" "$M5" "$WORKER"

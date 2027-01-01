@@ -111,16 +111,14 @@ printf '%s\n' \
     '# dropped from v1: 2 of 5 To Do (blocker 1, owned 1)' \
     'RESUME	'"$KP"'-31	Medium	v1	resume one	files=a.sh	status=In Progress	last=-' \
     'RESUME	'"$KP"'-32	Medium	v1	resume two	files=b.sh	status=In Progress	last=-' \
-    'DESIGN	'"$KP"'-33	NO-SPEC	Medium	v1	design	files=-' \
     'MERGED-NOT-CLOSED	'"$KP"'-34	Medium	v1	needs a close	files=-	status=In Review	last=-' \
     'RESUME-HELD	'"$KP"'-35	Medium	v1	held	files=-' \
     '# disposition '"$KP"'-31 listed RESUME' \
     '# disposition '"$KP"'-32 listed RESUME' \
-    '# disposition '"$KP"'-33 listed DESIGN' \
     '# disposition '"$KP"'-34 listed MERGED-NOT-CLOSED' \
     '# disposition '"$KP"'-36 blocker '"$KP"'-900 (In Progress, live)' > "$W/dispatchable.rows"
 dp_out="$(DOC='' bash "$SUT" --pool-dispositions < "$W/dispatchable.rows" 2>/dev/null)"
-same 'RESUME and DESIGN rows are dispatchable' "$(printf '%s\n' "$dp_out" | sed -n 's/^# pool-dispatchable //p' | paste -sd, -)" ''"$KP"'-31,'"$KP"'-32,'"$KP"'-33'
+same 'RESUME rows are dispatchable' "$(printf '%s\n' "$dp_out" | sed -n 's/^# pool-dispatchable //p' | paste -sd, -)" ''"$KP"'-31,'"$KP"'-32'
 contains 'a row that needs a close is left out with its reason' "$dp_out" '# pool-left-out '"$KP"'-34 listed MERGED-NOT-CLOSED'
 contains 'a blocked ticket is left out with its reason' "$dp_out" '# pool-left-out '"$KP"'-36 blocker '"$KP"'-900 (In Progress, live)'
 not_contains 'a held RESUME row is not dispatchable' "$dp_out" '# pool-dispatchable '"$KP"'-35'

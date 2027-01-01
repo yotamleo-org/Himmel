@@ -399,8 +399,8 @@ def mirror_info(mirror_dir, key):
     return {'type': m.group(1).strip() if m else '', 'title': t.group(1).strip() if t else key}
 
 
-def branch_name(info, key, route):
-    prefix = 'fix' if info['type'].lower() == 'bug' else 'docs' if route == 'design' else 'feat'
+def branch_name(info, key):
+    prefix = 'fix' if info['type'].lower() == 'bug' else 'feat'
     slug = re.sub(r'[^a-z0-9]+', '-', ('%s %s' % (key, info['title'])).lower()).strip('-')[:48].strip('-')
     return '%s/%s' % (prefix, slug)
 
@@ -489,7 +489,7 @@ class Planner:
                 return self.skip(key, 'collides %s' % st['holders'][f])
             if f in self.pick_files:
                 return self.skip(key, 'collides %s' % self.pick_files[f])
-        branch = branch_name(info, key, c['route'])
+        branch = branch_name(info, key)
         rc, out, err = run_cmd(seam('FLEET_FILL_CHECKNAME_CMD', ['bash', os.path.join(self.args.kit, '..', '..', '_new-worktree.sh')]) + ['--check-name', branch], 15)
         if rc != 0:
             reason = re.sub(r'^ERR [\w-]+: ', '', ((err or out).strip().split('\n') or [''])[0])
