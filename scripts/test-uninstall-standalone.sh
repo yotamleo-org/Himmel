@@ -111,7 +111,7 @@ mkdir -p "$BRIDGE_ROOT"
 bash -c 'exec -a "bun supervisor.ts" sleep 300' &
 FAKE_SUP_PID=$!
 for _i in 1 2 3 4 5; do
-    [ -r "/proc/$FAKE_SUP_PID/cmdline" ] && break
+    [[ $(ps -ww -p "$FAKE_SUP_PID" -o args= 2>/dev/null) == *'bun supervisor.ts'* ]] && break
     sleep 0.2
 done
 printf '%s\n' "$FAKE_SUP_PID" > "$BRIDGE_ROOT/supervisor.pid"
@@ -130,7 +130,7 @@ assert_has "(b) reports stopping the supervisor directly" "no bundled scripts/te
 bash -c 'sleep 300' &
 UNRELATED_PID=$!
 for _i in 1 2 3 4 5; do
-    [ -r "/proc/$UNRELATED_PID/cmdline" ] && break
+    ps -p "$UNRELATED_PID" -o pid= >/dev/null 2>&1 && break
     sleep 0.2
 done
 BRIDGE_ROOT2="$BRIDGE_ROOT"
