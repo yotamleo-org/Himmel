@@ -24,6 +24,7 @@ import (
 	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
+	mergecompound "himmel/core/internal/guards/guard-merge-compound"
 	prliteral "himmel/core/internal/guards/guard-pr-check-literal"
 	phimark "himmel/core/internal/guards/phi-read-mark"
 	quietrun "himmel/core/internal/guards/require-quiet-run"
@@ -61,6 +62,7 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"phi-read-mark.sh":               plain(phimark.Check),
 	"block-read-secrets.sh":          plain(readsecrets.Check),
 	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
+	"guard-merge-compound.sh":        plain(mergecompound.Check),
 	"guard-pr-check-literal.sh":      plain(prliteral.Check),
 	"require-quiet-run.sh":           plain(quietrun.Check),
 	"block-edit-live-settings.sh": func(in guards.Input, _ string) (guards.Decision, error) {
