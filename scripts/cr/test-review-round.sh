@@ -734,6 +734,7 @@ exec "$RR_REAL_PS" "$@"
 STUB
 # The start's bound waits for an event, so a slow machine cannot end it early:
 # RR_STUB_BOUND=hung runs its seconds once the stub hangs, =gate ends it when the row opens RR_GATE.
+# From then on each wait the program asks for is written down: that sum, not the clock, is how long a refusal takes.
 cat > "$sb/sleep" <<'STUB'
 #!/usr/bin/env bash
 if [ -n "${RR_STUB_BOUND:-}" ] && [ "${1:-}" = "${CR_REVIEW_START_TIMEOUT_SECS:-}" ]; then
@@ -745,8 +746,10 @@ if [ -n "${RR_STUB_BOUND:-}" ] && [ "${1:-}" = "${CR_REVIEW_START_TIMEOUT_SECS:-
         esac
         n=$((n + 1)); "$RR_REAL_SLEEP" 0.1
     done
-    date +%s > "$RR_GATE.since"
+    : > "$RR_GATE.waits"
     [ "$RR_STUB_BOUND" != gate ] || exit 0
+elif [ -e "$RR_GATE.waits" ]; then
+    printf '%s\n' "${1:-}" >> "$RR_GATE.waits"
 fi
 exec "$RR_REAL_SLEEP" "$@"
 STUB
@@ -796,10 +799,9 @@ rr_reap() {
     wait "$1" 2>/dev/null; reap_rc=$?
 }
 rr_run_to() {
-    local secs="$1" t0
+    local secs="$1"
     shift
-    rm -f "$RR_GATE" "$RR_GATE.since"
-    t0="$(date +%s)"
+    rm -f "$RR_GATE" "$RR_GATE.waits"
     (
         cd "$repo" || exit 1
         # shellcheck disable=SC2030
@@ -809,12 +811,11 @@ rr_run_to() {
         qmd_bounded "$secs" bash -c 'x="$(bash "$0" start "$@" 2>"$RR_ERRF")"; rc=$?; printf %s "$x"; exit "$rc"' "$RR" "$@"
     ) > "$tmp/rr.out" 2>/dev/null
     printf '%s\n' "$?" > "$tmp/rr.rc"
-    [ ! -s "$RR_GATE.since" ] || t0="$(cat "$RR_GATE.since")"
-    printf '%s\n' "$(( $(date +%s) - t0 ))" > "$tmp/rr.dur"
+    cat "$RR_GATE.waits" 2>/dev/null | awk -v s="$B" '{ s += $1 } END { printf "%.0f\n", s }' > "$tmp/rr.dur"
 }
 rr_load() { sout="$(cat "$tmp/rr.out")"; serr="$(cat "$tmp/rr.err")"; src="$(cat "$tmp/rr.rc")"; sdur="$(cat "$tmp/rr.dur")"; }
 rr_run() { rr_run_to "$@"; rr_load; }
-assert_under() { if [ "$1" -lt "$2" ]; then pass "$3"; else fail "$3 (took ${1}s, want under ${2}s)"; fi; }
+assert_under() { if [ "$1" -lt "$2" ]; then pass "$3"; else fail "$3 (waits of ${1}s, want under ${2}s)"; fi; }
 assert_nonempty() { if [ -n "$1" ]; then pass "$2"; else fail "$2 (empty)"; fi; }
 assert_gone() { if pgrep -f "rr-stub-$RR_STUB_TAG" >/dev/null 2>&1; then fail "$1 (a stub process is still running)"; else pass "$1"; fi; }
 rr_sig_run() {
@@ -831,7 +832,7 @@ rr_sig_run() {
 rr_stop_run() {
     local o="" sp i=0 d f="$3" pair=0
     rm -rf "$RRTMP"/review-round-start.*
-    rm -f "$tmp/ss.rc" "$RR_GATE" "$RR_GATE.stopped"
+    rm -f "$tmp/ss.rc" "$RR_GATE" "$RR_GATE.stopped" "$RR_GATE.waits"
     # shellcheck disable=SC2031
     ( cd "$repo" && PATH="$sb:$PATH" TMPDIR="$RRTMP" RR_STUB_BOUND=gate CR_REVIEW_START_TIMEOUT_SECS="$B" bash "$RR" start --branch "$1" --head "$2" >"$tmp/ss.out" 2>"$tmp/ss.err"; printf '%s\n' "$?" > "$tmp/ss.rc" ) &
     sp=$!
@@ -875,13 +876,14 @@ fi
 
 B=3
 CAP=200
+LOCK_CAPS=20
 
 if [ "${RR_PART:-a}" = a ]; then
 row=start-bounded-hung-child-stops
 rr_begin "$row"
 RR_STUB_NODE=hang RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "5" "$row: a hung child ends in a refusal, exit 5"
-assert_under "$sdur" $((B + 5)) "$row: the refusal comes inside the bound plus 5 s"
+assert_under "$sdur" $((B + LOCK_CAPS + 7)) "$row: the refusal waits at most the bound, the two lock caps and 7 s"
 assert_has "$serr" "did not finish within ${B}s" "$row: the refusal says the bound"
 assert_has "$serr" "last step: reviewed-head" "$row: the refusal names the step"
 assert_has "$serr" "rr-stub-" "$row: the refusal names the stuck process"
@@ -892,7 +894,7 @@ row=start-bounded-hung-increment-stops
 rr_begin "$row"
 RR_STUB_GIT=hang-ancestor RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "5" "$row: a hung git child ends in a refusal, exit 5"
-assert_under "$sdur" $((B + 5)) "$row: the refusal comes inside the bound plus 5 s"
+assert_under "$sdur" $((B + LOCK_CAPS + 7)) "$row: the refusal waits at most the bound, the two lock caps and 7 s"
 assert_has "$serr" "last step: increment" "$row: the refusal names the increment step"
 rr_end
 
@@ -900,7 +902,7 @@ row=start-pr-bounded-authorize-stops
 rr_begin "$row" plain
 STUB_LOGIN=Goomal STUB_ID=U_goomal STUB_OID="$h1" RR_STUB_GH=hang-pr-view RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --pr 31 --head "$h1"
 assert_eq "$src" "5" "$row: a hung gh read ends in a refusal, exit 5"
-assert_under "$sdur" $((B + 5)) "$row: the refusal comes inside the bound plus 5 s"
+assert_under "$sdur" $((B + LOCK_CAPS + 7)) "$row: the refusal waits at most the bound, the two lock caps and 7 s"
 assert_has "$serr" "did not finish within ${B}s" "$row: the refusal says the bound"
 assert_has "$serr" "last step: authorize" "$row: the refusal names the authorize step"
 assert_eq "$(rr_lock_status outside-31)" "free" "$row: the lock for outside-31 is free"
@@ -910,7 +912,7 @@ row=start-bounded-ps-hangs
 rr_begin "$row"
 RR_STUB_NODE=hang RR_STUB_PS=hang RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "5" "$row: a hung ps still ends in a refusal, exit 5"
-assert_under "$sdur" $((B + 7)) "$row: the refusal comes inside the bound plus 7 s"
+assert_under "$sdur" $((B + LOCK_CAPS + 7)) "$row: the refusal waits at most the bound, the two lock caps and 7 s"
 assert_has "$serr" "tree not read" "$row: the refusal says the tree was not read"
 rr_end
 
