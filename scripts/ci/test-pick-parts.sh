@@ -136,7 +136,7 @@ for program in failure cancelled skipped; do
 done
 # shellcheck disable=SC2016
 case "$(job tests)" in *'PROGRAM: ${{ needs.program.result }}'*'DIGESTS: ${{ needs.pick.outputs.program }}'*) pass "the job tests reads the program job" ;; *) fail "the job tests does not read the program job" ;; esac
-case "$(job program)" in *'os: [ubuntu-24.04, macos-latest]'*'bash scripts/ci/check-phase-program.sh build HEAD^1'*) pass "the program is built on two kinds of machine" ;; *) fail "the program is not built on two kinds of machine" ;; esac
+case "$(job program)" in *'os: [ubuntu-24.04, macos-latest]'*'bash scripts/ci/check-phase-program.sh build origin/main'*) pass "the program is built on two kinds of machine" ;; *) fail "the program is not built on two kinds of machine" ;; esac
 case "$(job arch-package)" in *'bash packaging/aur/test-pkgbuild.sh --runtime docker'*) pass "pr.yml has a job that runs the Arch package test" ;; *) fail "pr.yml has no job that runs the Arch package test" ;; esac
 if [ "$(job arch-package | sed -n 's/^    if: //p')" = "\${{ needs.pick.outputs.arch == 'true' }}" ]; then pass "the Arch package job runs only when the pick asks for it"; else fail "the Arch package job does not wait for the pick to ask for it"; fi
 mkdir -p "$fx/step/scripts/ci"
@@ -149,7 +149,7 @@ arch() {
     (
         cd "$fx/step" && rm -rf .git && git init -q . && commit --allow-empty -m base &&
             mkdir -p "$(dirname "$1")" && echo "$1" > "$1" && git add "$1" && commit -m change &&
-            : > "$fx/output" && RUNNER_TEMP=$fx GITHUB_OUTPUT=$fx/output bash -eo pipefail "$fx/pick-step" > /dev/null 2>&1
+            : > "$fx/output" && GITHUB_BASE_REF=${2:-main} RUNNER_TEMP=$fx GITHUB_OUTPUT=$fx/output bash -eo pipefail "$fx/pick-step" > /dev/null 2>&1
     ) || { echo error; return; }
     cat "$fx/output"
 }
@@ -159,6 +159,7 @@ done
 for path in docs/packaging/aur/note.md scripts/release/build-tarball.sh.md; do
     got=$(arch "$path"); is "a change to $path does not" ''
 done
+got=$(arch docs/a.md staging); is "a pull request to another branch than main starts the program job" 'program=true'
 echo 'exit 0' > "$fx/step/scripts/ci/check-phase-program.sh"
 got=$(arch docs/a.md); is "a change to the program's digests starts the program job" 'program=true'
 echo 'exit 2' > "$fx/step/scripts/ci/check-phase-program.sh"
