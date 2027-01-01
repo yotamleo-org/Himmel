@@ -3,7 +3,7 @@
 # spawned.
 #
 
-_proc_tree_in_c() ( export LC_ALL=C || [ "$1" = kill ] || exit 1; "$@" )
+_proc_tree_in_c() ( export LC_ALL=C 2>/dev/null || [ "$1" = kill ] || exit 1; "$@" )
 
 proc_tree_process_identity() {
     local pid="$1" value=""
