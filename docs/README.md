@@ -17,7 +17,6 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 ## Guides
 
 - [guide/how-a-change-ships.html](guide/how-a-change-ships.html) — how a change moves from plan to merge, and the checks at each step.
-- [guide/dev-graph.html](guide/dev-graph.html): the older development graph, from the time when every merge needed a signed approval.
 - [guide/installer-journey.html](guide/installer-journey.html) — every installer question, what you see, and what each answer changes.
 - [guide/loops-and-graphs.html](guide/loops-and-graphs.html) — how himmel's loops run, what its graphs show, and what each setting changes.
 - [guide/lead-and-worker.md](guide/lead-and-worker.md) — one agent leads, others work: how to start, with any agent in T3 Code.
@@ -29,6 +28,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [setup/remote-setup.md](setup/remote-setup.md) — set up the remote pieces from one page, one part at a time: the main bot, and the optional sudo bot.
 - [setup/install.md](setup/install.md) — install himmel into an existing repo with `himmelctl`: scopes, install profiles, and the adaptation checklist.
 - [setup/migrating.md](setup/migrating.md) — converge an older himmel install (old `adopt.sh`, hand-wired, or a pre-`himmelctl` station) onto the current installer.
+- [setup/update.md](setup/update.md) — bring himmel up to date: the clone first, then the copies in each project.
 - [setup/updating.md](setup/updating.md) — update the harness (`/himmel-ops:himmel-update`) and upgrade luna vaults (`/luna-upgrade`); also points to the symmetric `scripts/uninstall.sh` teardown.
 - [setup/global-claude-md.md](setup/global-claude-md.md) — Claude Code global config (`~/.claude/`).
 - [setup/vms.md](setup/vms.md) — the machines himmel runs on (stations), the test VMs, and the registry that lists the VMs.

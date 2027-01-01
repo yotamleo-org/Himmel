@@ -592,8 +592,8 @@ no word on the invoice|del(.keepGoing.enabled)|extra-starts-not-wallet
 the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
 a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
 no balance|del(.wallet)|missing-counter
-an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|wallet-empty
-a price above the balance|.nextStartDollars = 6|wallet-empty
+an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|starts-used-up: the included starts are used, and the wallet does not cover a paid start
+a price above the balance|.nextStartDollars = 6|starts-used-up: the included starts are used, and the wallet does not cover a paid start
 no price|del(.nextStartDollars)|next-start-paid
 no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
 the day of a free start is full|.starts.day.used = 200|remote-window-day
@@ -2534,8 +2534,8 @@ SH
     done <<'ROWS'
 the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
 the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
-an empty wallet|.wallet.balanceDollars = 0|wallet-empty
-a price above the balance|.nextStartDollars = 6|wallet-empty
+an empty wallet|.wallet.balanceDollars = 0|starts-used-up: the included starts are used, and the wallet does not cover a paid start
+a price above the balance|.nextStartDollars = 6|starts-used-up: the included starts are used, and the wallet does not cover a paid start
 a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
 no balance|del(.wallet.balanceDollars)|missing-counter
 no price|del(.nextStartDollars)|next-start-paid
@@ -3276,10 +3276,10 @@ POLICY
     run --max-starts-per-day place -- true
     check "included starts used: the second service runs it" said "provider=instabox"
     check "included starts used: the refusal is named" said "admission refused: included-starts-used"
-    fake '.nextStartDollars = 6'
+    fake '.nextStartDollars = 6 | .startWindowFull = {window: "day", limit: 924, freesAt: "2027-01-02T04:04:32.830Z"}'
     run -- true
     check "the wallet is empty: the second service runs it" said "provider=instabox"
-    check "the wallet is empty: the refusal is named" said "admission refused: wallet-empty"
+    check "the wallet is empty: the refusal is named" said "admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04:32 UTC, and the wallet does not cover a paid start"
     check "the second service: its start is announced before it is there" test "$(grep -oE '^boat-pool: (starting|started) instabox' "$CASE/err" | paste -sd ' ' -)" = "boat-pool: starting instabox boat-pool: started instabox"
     cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
     cp "$CASE/limits.kept" "$F/limits.json"
@@ -3460,21 +3460,45 @@ POLICY
     run -- true
     check "unclear second start: no run" rc_is 125
     check "unclear second start: no retry" said "no retry"
-    check "unclear second start: deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
+    check "unclear second start: deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes --json$' "$F/second"
     rm "$F/unclear"
     cp "$F/second" "$CASE/second.kept"
     : >"$F/second"
     touch "$F/starting"
     run -- true
     check "a machine that is not running: no run" rc_is 125
-    check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes' "$F/second"
+    check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes --json' "$F/second"
     rm "$F/starting"
     : >"$F/second"
     touch "$F/failed"
     run -- true
     check "a create that fails: no run" rc_is 125
-    check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+    check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     rm "$F/failed"
+    : >"$F/second"
+    cp "$CASE/clock" "$CASE/clock.kept"
+    touch "$F/refused"
+    echo 2 >"$F/busy"
+    run -- true
+    check "a wait that is refused for long: no run" rc_is 125
+    check "a wait that is refused for long: given up after some time" test "$(grep -c '^wait ' "$F/second")" = 31
+    check "a delete while the start still runs: asked again until it works" test "$(grep -c '^rm i_demo ' "$F/second")" = 3
+    check "a delete that works in the end: no complaint" not_said "cannot delete"
+    : >"$F/second"
+    echo 1000 >"$F/busy"
+    run -- true
+    check "a delete that never works: said" said "cannot delete i_demo; server expiry still applies"
+    rm "$F/refused" "$F/busy"
+    : >"$F/second"
+    echo 2 >"$F/crowd"
+    (LOG=held- run -- true; exit "$rc") &
+    run -- true
+    check "two starts at once: the first runs" rc_is 0
+    wait $!
+    check "two starts at once: the second runs" test "$?" = 0
+    check "two starts at once: neither waits until the other machine runs" test ! -e "$F/alone"
+    rm -f "$F/crowd" "$F/alone"
+    mv "$CASE/clock.kept" "$CASE/clock"
     cp "$CASE/second.kept" "$F/second"
     touch "$F/no-copy"
     run -- true
@@ -3670,7 +3694,7 @@ POLICY
         rc=$?
         check "a refused start, the list is $why: no retry" said "no retry"
         check "a refused start, the list is $why: Boat does not run it" not_said "provider=boat"
-        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     done
     echo gone >"$F/limited"
     for why in "shows a free start again" "cannot be read" "cannot be read, and the refusal names the day"; do
@@ -4040,7 +4064,7 @@ SH
     touch "$F/signal"
     run --pool alone -- true
     check "stopped during the start: the signal's code" rc_is 143
-    check "stopped during the start: the machine is deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
+    check "stopped during the start: the machine is deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes --json$' "$F/second"
     rm "$F/signal"
     echo 124 >"$F/exit"
 
