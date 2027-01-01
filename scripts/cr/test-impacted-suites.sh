@@ -4437,7 +4437,7 @@ if [ -z "$rs_root" ]; then
 else
     rs_probe "TMPDIR unset" 0 -u TMPDIR
     rs_ram="$(findmnt -n -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
-    [ -n "$rs_ram" ] || rs_ram="$(mount 2>/dev/null | awk '$4 == "type" && $5 == "tmpfs" { print $3; exit }')"
+    [ -n "$rs_ram" ] || rs_ram="$(mount 2>/dev/null | sed -n 's/^.* on \(\/.*\) type tmpfs (.*$/\1/p' | head -n 1)"
     if [ -n "$rs_ram" ]; then
         rs_probe "RAM TMPDIR, nonzero" 7 TMPDIR="$rs_ram"
     elif [ "$(uname -s)" = Linux ]; then
