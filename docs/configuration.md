@@ -124,7 +124,7 @@ Every off switch, by layer: [§5](#5-off-switches).
 
 ### Preferred GPT model
 
-Himmel uses `gpt-6.2-sol` as its GPT model unless you pick another. GPT-6.3 Astra uses up the weekly allowance of Codex much faster; an agent takes it when you name it, or for work that asks for the top class.
+Himmel uses `gpt-6.2-sol` as its GPT model unless you pick another. Himmel takes another one when you name it, or for work that asks for the top class.
 
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
