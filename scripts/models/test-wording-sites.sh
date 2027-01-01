@@ -109,7 +109,7 @@ if [ "$#" -eq 0 ]; then
     if out=$(bash "$0" "$tmp/inv.json" 2>&1); then bad "$1: the suite passed"; return; fi
     case "$out" in *"$3"*) ok ;; *) bad "$1: [$3] not in the output" ;; esac
   }
-  rejects "a data source key missing from its file fails" '(.data_sources[] | select(.id == "routing-alias") | .key) = "no_such_key"' "data source routing-alias: key 'no_such_key'"
+  rejects "a data source key missing from its file fails" '(.data_sources[] | select(.id == "routing-rows") | .key) = "no_such_key"' "data source routing-rows: key 'no_such_key'"
   rejects "a site with no guide key fails" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | del(.guide)]' "site floor-opus5-literal: has no guide key"
   rejects "a guide of a family the row does not list fails" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | .guide = "fable 5.2"]' "site floor-opus5-literal: guide names a family"
   rejects "a malformed guide version fails" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | .guide = "opus 5.x"]' "site floor-opus5-literal: guide is not null"

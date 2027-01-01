@@ -8,13 +8,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { reasonProblem } from '../route.mjs';
+import { loadTable, reasonProblem } from '../route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..', '..');
 const ROUTE = join(HERE, '..', 'route.mjs');
 const KIT = join(REPO, 'scripts', 'handover', 'chief-kit');
-const TABLE = JSON.parse(readFileSync(join(HERE, '..', 'routing-table.json'), 'utf8'));
+const TABLE = loadTable();
 const LANES = JSON.parse(readFileSync(join(HERE, '..', 'lanes.json'), 'utf8')).lanes;
 const CLI_EFFORTS = TABLE.efforts.filter((e) => e !== 'persistent');
 
