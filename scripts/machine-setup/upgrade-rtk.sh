@@ -217,7 +217,7 @@ RTK_LOCK_DIR=""
 RTK_LOCK_OWNED=0
 
 _rtk_lock_host() {
-  printf '%s' "${HOSTNAME:-${COMPUTERNAME:-$(hostname 2>/dev/null || echo unknown)}}"
+  printf '%s' "$(uname -n 2>/dev/null || echo unknown)"
 }
 
 _rtk_lock_field() {
@@ -265,6 +265,9 @@ rtk_lock_acquire() {
     stale=1
   fi
 
+  if [ "$stale" -eq 1 ] && [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then
+    rmdir "$dir.reclaim" 2>/dev/null
+  fi
   if [ "$stale" -eq 1 ] && mkdir "$dir.reclaim" 2>/dev/null; then
     if [ "$(_rtk_lock_field "$dir/owner" pid) $(_rtk_lock_field "$dir/owner" host) $(_rtk_lock_field "$dir/owner" started)" = "$o_pid $o_host $o_started" ]; then
       rm -f "$dir/owner" 2>/dev/null
@@ -286,7 +289,9 @@ rtk_lock_acquire() {
 }
 
 INSTALL_DIR="${RTK_INSTALL_DIR:-$(tmpdir)}"
-rtk_lock_acquire "${INSTALL_DIR}.lock" || exit 3
+RTK_LOCK_ROOT="${HIMMEL_STATE_DIR:-$HOME/.himmel/state}"
+mkdir -p "$RTK_LOCK_ROOT" || exit 2
+rtk_lock_acquire "$RTK_LOCK_ROOT/rtk-upgrade.lock" || exit 3
 mkdir -p "$INSTALL_DIR"
 BACKUP="$INSTALL_DIR/rtk.pre-upgrade.bak"
 if ! cp -p "$RTK_BIN_PATH" "$BACKUP" 2>/dev/null && ! cp "$RTK_BIN_PATH" "$BACKUP"; then
