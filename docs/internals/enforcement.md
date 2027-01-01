@@ -1456,8 +1456,9 @@ How the merge gates read CodeRabbit (`scripts/lib/coderabbit-signal.sh`,
   block every pull request at once.
 - For the current head, the findings in a review body come from the latest review that has a
   body, never from a sum: with a sum, a finding once posted would block that head for ever. An
-  empty later review is passed over, because it would read as zero findings. Findings at earlier heads
-  count while the current head has no review with a body: `check-ci.sh` then wants each of them settled.
+  empty later review is passed over, because it would read as zero findings. While the current head
+  has no review with a body, the outside-diff findings of the latest such review at each earlier
+  head count: `check-ci.sh` then wants each of them settled. Nitpicks there do not.
 - A body that names a section or carries finding markers but yields no count is an error, not
   zero findings: the text has no fixed format and can change.
 
