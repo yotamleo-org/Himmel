@@ -418,15 +418,10 @@ A stored record is therefore data only (§3b).
   undelivered tail records leaves a valid chain and is not detected. A same-uid
   process that recomputes the chain is undetected; only a dedicated uid
   (phase 2) closes it.
-- **The store guard is a soft block, not a fence.**
-  `scripts/hooks/guard-bus-store.sh` is wired as a PreToolUse hook on the Bash
-  chain and on the file-edit tools. It denies a Bash command
-  that names the bus root, calls `bus register|bind|rebind`, or assigns a
-  `HIMMEL_BUS_*` variable, and a file edit whose path names or resolves to the
-  bus root. It matches text, so an interpreter one-liner or a renamed copy of
-  the CLI gets past it, and the Read and Grep tools are not wired to it: it
-  slows a same-uid attacker and does not stop one. Do not reason from it as if
-  it did.
+- **A session's own shell can reach the message store.** No hook stops it.
+  The hash chain shows a direct write afterwards, within the limits named under
+  T6. A bus message is therefore never an authority by itself: the rules of
+  §1–§3b still decide, and a GO is still the GO file.
 
 ## 5. Honest fallback — the discipline the guard does not cover
 
