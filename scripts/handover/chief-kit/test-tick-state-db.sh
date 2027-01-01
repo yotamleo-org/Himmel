@@ -838,7 +838,7 @@ text = text.replace("\n" + new, "\n" + old, 1)
 sys.stdout.write(text)
 ' <(tk8_unpart "$1") "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool" "$SCR/tk8-livestate"
 }
-TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
+TK8_ARMREF_PIN=3df6979a15e0ba77adf6df5edfc46bec5b77c5b505fd4e55e35637b25d2aebd8
 tk8_armref_sum() {
     sed -n '/^armed-refused=<job>@<fired>/,/^$/p' "$1" > "$2-help"
     sed -n '/^armref_tail=""$/,/^stall_tail=""$/{/^stall_tail=""$/!p;}' "$1" > "$2-scan"
