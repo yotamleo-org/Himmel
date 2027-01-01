@@ -29,6 +29,8 @@ trap 'cleanup' EXIT
 
 REPO_ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SCRIPT="$REPO_ROOT/scripts/telegram/restart-bridge.sh"
+# shellcheck source=../lib/portable-time.sh
+. "$REPO_ROOT/scripts/lib/portable-time.sh" || exit 1
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found" >&2; exit 1; }
 
 export HOME="$WORK/home"
@@ -44,7 +46,7 @@ FIXTURE_REPO="$WORK/repo"
 FIXTURE_BRIDGE_DIR="$FIXTURE_REPO/scripts/telegram"
 mkdir -p "$FIXTURE_BRIDGE_DIR" "$FIXTURE_REPO/scripts/lib"
 cp "$REPO_ROOT/scripts/lib/flock.sh" "$FIXTURE_REPO/scripts/lib/flock.sh" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
-cp -r "$REPO_ROOT/scripts/lib/flock-fallback" "$FIXTURE_REPO/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp -RP "$REPO_ROOT/scripts/lib/flock-fallback" "$FIXTURE_REPO/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 cp "$REPO_ROOT/scripts/lib/resolve-bun.sh" "$FIXTURE_REPO/scripts/lib/resolve-bun.sh" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 : > "$FIXTURE_BRIDGE_DIR/supervisor.ts"
 
@@ -109,14 +111,6 @@ plant_pidfile() {
   else
     printf '{"supervisor":%s,"poller":null}' "$1" > "$BRIDGE_ROOT/supervisor.pid"
   fi
-}
-
-age_pidfile() {
-  local back="$1" ts stamp
-  ts=$(( $(date +%s) - back ))
-  touch -d "@$ts" "$BRIDGE_ROOT/supervisor.pid" 2>/dev/null && return 0
-  stamp=$(date -r "$ts" +%Y%m%d%H%M.%S 2>/dev/null) || return 1
-  touch -t "$stamp" "$BRIDGE_ROOT/supervisor.pid" 2>/dev/null
 }
 
 PASS_COUNT=0
@@ -504,7 +498,7 @@ if [ "$HOST_PS_O" -ne 1 ]; then
   hskip "recycled pid: a ledger entry whose process started AFTER the pidfile survives" "$HOST_PS_O_WHY"
   hskip "RED control (recycled pid): the staleness assertion is non-vacuous" "$HOST_PS_O_WHY"
   stop_bridge >"$WORK/log-stop-recycled.log" 2>&1
-elif age_pidfile 300; then
+elif portable_touch_ago 5 "$BRIDGE_ROOT/supervisor.pid" 2>/dev/null; then
   stop_bridge >"$WORK/log-stop-recycled.log" 2>&1
   if grep -q "stop: killed 2 bridge process(es)" "$WORK/log-stop-recycled.log"; then
     pass "recycled pid: our own bridge is still swept in the same call"
@@ -601,7 +595,7 @@ SELF_REPO="$WORK/selfrepo"
 mkdir -p "$SELF_REPO/scripts/telegram"
 mkdir -p "$SELF_REPO/scripts/lib"
 cp "$REPO_ROOT/scripts/lib/flock.sh" "$SELF_REPO/scripts/lib/flock.sh" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
-cp -r "$REPO_ROOT/scripts/lib/flock-fallback" "$SELF_REPO/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp -RP "$REPO_ROOT/scripts/lib/flock-fallback" "$SELF_REPO/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 cp "$SCRIPT" "$SELF_REPO/scripts/telegram/restart-bridge.sh" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 : > "$SELF_REPO/scripts/telegram/supervisor.ts"
 for self_verb in stop start run; do

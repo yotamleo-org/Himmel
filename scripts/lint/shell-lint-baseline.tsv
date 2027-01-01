@@ -766,7 +766,7 @@ scripts/telegram/restart-bridge.sh	gnu-flag	3	pre-existing GNU-only shell usage 
 scripts/telegram/smoke-bridge-sandbox.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/telegram/test-auto-action.sh	mktemp	1
 scripts/telegram/test-phi-egress-guard-parity.sh	mktemp	2
-scripts/telegram/test-restart-bridge.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/telegram/test-restart-bridge.sh	gnu-flag	3	Linux procfs inspects the supervisor lock descriptor only when available at scripts/telegram/test-restart-bridge.sh:703; other hosts use lsof when installed.
 scripts/test-adopt-adopted-cmds.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-features.sh	errexit	12
 scripts/test-adopt-hooks-chain.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
