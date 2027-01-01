@@ -218,7 +218,7 @@ run_tests() {
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
     if [ -s "$tmp/jobs" ]; then tests_at=github; else pass "tests (none for a rented machine)"; fi
     printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { fail lint "cannot ask for it"; return; }
-    bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --main "$main" --jobs-file "$tmp/jobs" --jobs 8 --js-jobs 4 \
+    bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --main "$newest" --jobs-file "$tmp/jobs" --jobs 8 --js-jobs 4 \
         --boat-secs 500 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
     machine_pid=$!
     while kill -0 "$machine_pid" 2> /dev/null; do
@@ -268,7 +268,7 @@ cp -- "$title" "$tmp/title" && cp -- "$body" "$tmp/body" || die "cannot read the
 title_sum=$(sha256_hex "$tmp/title") && body_sum=$(sha256_hex "$tmp/body") && [ -n "$title_sum" ] && [ -n "$body_sum" ] || die "cannot hash the title and the text"
 cd "$(git rev-parse --show-toplevel)" || exit 2
 timeout 30 git fetch -q origin "+refs/heads/$db:refs/remotes/origin/$db" || die "cannot fetch $db"
-main=$(git rev-parse --verify "$base^{commit}") && mb=$(git merge-base "$main" "$tip") || die "no merge base"
+newest=$(git rev-parse --verify "$base^{commit}") && mb=$(git merge-base "$newest" "$tip") || die "no merge base"
 git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads" || die "cannot read the change"
 rm -f "$cert" || die "cannot take back the old record"
 texts
