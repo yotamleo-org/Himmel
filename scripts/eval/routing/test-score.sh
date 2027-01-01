@@ -117,7 +117,8 @@ eq "opt-in: a refused run makes no call" "$(wc -l <"$TMP/calls.log" | tr -d ' ')
 mkdir -p "$TMP/race/.lock"
 printf '%s\n' first > "$TMP/race/.lock/owner"
 (
-    export RACE_EVAL_LOCK="$TMP/race/.lock"
+    RACE_EVAL_LOCK="$(cd "$TMP/race" && pwd)/.lock"
+    export RACE_EVAL_LOCK
     # shellcheck disable=SC2329
     mkdir() {
         if [ "$#" -eq 1 ] && [ "$1" = "$RACE_EVAL_LOCK" ]; then return 0; fi
