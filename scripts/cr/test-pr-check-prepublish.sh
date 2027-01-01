@@ -46,6 +46,7 @@ while IFS=$'\t' read -r kind name; do
             lint) printf 'PASS one\nFAIL two (exit 1):\n    foo.sh:2: a finding\nPASS three\nFAIL four (exit 2):\n    another\n' ;;
             lintbroke) printf 'PASS one\nFAIL two (exit 2):\n    cannot evaluate\n' ;;
             lintslow) code=124 ;;
+            lintother) code=125; printf 'FAIL two (exit 1):\n    foo.sh:2: a finding\n' ;;
             lintkilled) code=137; printf 'FAIL two (exit 1):\n    foo.sh:2: a finding\n' ;;
             lintlate) code=124; printf 'FAIL two (exit 1):\n    foo.sh:2: a finding\n' ;;
             lintclash) code=2; echo 'the change cannot be merged with main at 0123' ;;
@@ -105,7 +106,7 @@ make private "cat /home/$(printf 'somebody')/notes.md"
 make lint 'cd nowhere'
 make lintlate
 make lintkilled
-for w in lintbroke lintclash lintcut lintslow; do make "$w"; done
+for w in lintbroke lintclash lintcut lintslow lintother; do make "$w"; done
 for w in notests busynotests; do
     git clone -q "$t/origin.git" "$t/$w" && cd "$t/$w" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
 done
@@ -123,7 +124,7 @@ mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -139,7 +140,7 @@ ended lint 1 && told lint 'FAIL lint: GitHub will refuse' && told lint 'foo.sh:2
 for w in lintlate lintkilled; do
     ended "$w" 1 && told "$w" 'FAIL lint: GitHub will refuse' && told "$w" 'foo.sh:2: a finding' && ! told "$w" ALLOWED; say $? "a finding counts also when a later lint hangs ($w)" "$w"
 done
-for w in lintbroke lintclash lintcut lintslow; do
+for w in lintbroke lintclash lintcut lintslow lintother; do
     ended "$w" 0 && told "$w" 'NOTE lint: NOT RUN' && told "$w" 'UPLOAD ALLOWED, LINT NOT RUN:' && told "$w" '1 green on a rented machine' && ! told "$w" GREEN; say $? "a lint without an answer is named in the last line ($w)" "$w"
 done
 told lintclash 'the change cannot be merged with main at 0123'; say $? "the reason is shown" lintclash

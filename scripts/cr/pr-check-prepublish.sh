@@ -179,8 +179,9 @@ judge_lint() {
     local log=$tmp/out/logs/changed-lines.log
     case "$1:$2" in
         pass:*) linted=1; pass lint ;;
-        *)
-            if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$log" 2> /dev/null; then
+        red:125) lint_open "${3:-no result there}" ;;
+        red:*)
+            if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$log"; then
                 linted=1
                 fail lint "GitHub will refuse these lines:"
                 awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$log" | head -n 200 | sed 's/^/    /'
@@ -190,8 +191,9 @@ judge_lint() {
                 red:1) lint_open "it broke off there ($(grep -m 1 '^FAIL ' "$log" | cut -c1-200))" ;;
                 red:2) lint_open "$(grep . "$log" | tail -n 1 | cut -c1-200)" ;;
                 red:124 | red:137) lint_open "it did not end within a minute there" ;;
-                *) lint_open "${3:-no result there}" ;;
+                *) lint_open "it ended with $2 there" ;;
             esac ;;
+        *) lint_open "${3:-no result there}" ;;
     esac
 }
 show_red() {
