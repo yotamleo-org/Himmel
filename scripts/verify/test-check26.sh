@@ -520,13 +520,13 @@ mkdir -p "$KIT/scripts/handover/chief-kit" "$KIT/scripts/cr"
 cp -R "$ROOT/scripts/lib/." "$KIT/scripts/lib/"
 cp "$ROOT/scripts/chokepoints.json" "$KIT/scripts/chokepoints.json"
 cp "$ROOT/scripts/cr/anchor-handoff.sh" "$KIT/scripts/cr/"
-cp "$ROOT/scripts/handover/chief-kit/write-verdict.sh" "$ROOT/scripts/handover/chief-kit/residual-lines.sh" "$KIT/scripts/handover/chief-kit/"
+cp "$ROOT/scripts/handover/write-verdict.sh" "$ROOT/scripts/handover/residual-lines.sh" "$KIT/scripts/handover/"
 git init -q "$KIT"
 ui_verdict() {
     local head="$1" qid="$2" answer="$3" fields="$4"
     printf '%s\n\nevidence: screenshots read\n' "$fields" > "$EVD/ui-evidence.md"
     ( cd "$REPO" && env -u HIMMEL_CONSOLE_LEG HIMMEL_REPO="$REPO" HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=low \
-        CLAUDE_CODE_SESSION_ID=sess-ui bash "$KIT/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$answer" "$head" \
+        CLAUDE_CODE_SESSION_ID=sess-ui bash "$KIT/scripts/handover/write-verdict.sh" "$qid" "$answer" "$head" \
         --branch feat/ui --base main --evidence-file "$EVD/ui-evidence.md" ) > "$SUITE/ui-verdict.out" 2>&1 \
         || { bad "ui_verdict: the real write-verdict.sh refused ($(cat "$SUITE/ui-verdict.out"))"; return 1; }
 }

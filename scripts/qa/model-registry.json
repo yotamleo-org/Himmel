@@ -815,6 +815,10 @@
             "blob": "133982c28b8a139383ab103082c016e00e0f9ae6"
           },
           {
+            "path": "scripts/handover/write-verdict.sh",
+            "blob": null
+          },
+          {
             "path": "scripts/handover/merge-on-green.sh",
             "blob": "3ced8c527acdb6a36555eece27f32c908f2b4763"
           },
