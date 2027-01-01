@@ -3259,6 +3259,11 @@ POLICY
     run --max-starts-per-day place -- true
     check "included starts used: the second service runs it" said "provider=instabox"
     check "included starts used: the refusal is named" said "admission refused: included-starts-used"
+    fake '.nextStartDollars = 6'
+    run -- true
+    check "the wallet is empty: the second service runs it" said "provider=instabox"
+    check "the wallet is empty: the refusal is named" said "admission refused: wallet-empty"
+    check "the second service: its start is announced before it is there" test "$(grep -oE '^boat-pool: (starting|started) instabox' "$CASE/err" | paste -sd ' ' -)" = "boat-pool: starting instabox boat-pool: started instabox"
     cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
     cp "$CASE/limits.kept" "$F/limits.json"
     fake '.nextStartDollars = 0 | .starts.day.used = .starts.day.limit'

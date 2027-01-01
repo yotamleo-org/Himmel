@@ -34,6 +34,7 @@ while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; e
 case "$work" in
     nomachine) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
+    starting) echo 'boat-pool: starting fake' >&2; /bin/sleep 3 ;;
     silent)
         trap '' TERM
         echo 'boat-pool: started fake (slot s1)' >&2
@@ -101,6 +102,7 @@ make othercopy
 make text "" "no model here"
 make nomachine
 make silent
+make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
@@ -108,7 +110,7 @@ runs="long clean secret private lint red hang dirty nocopy nocopynorun othercopy
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
-if [ "$#" = 0 ]; then PATH="$t/quick:$PATH" run silent & fi
+if [ "$#" = 0 ]; then PATH="$t/quick:$PATH" run silent & PATH="$t/quick:$PATH" run starting & fi
 wait
 
 [ -e "$t/clean/.git/cr-pending/fix/count" ]; say $? "a green check leaves an old mark that a review is owed"
@@ -129,6 +131,7 @@ say $? "everything missing in the text is named at once, before a machine is ask
 ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
+[ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }
 
 push() { cd "$t/$1" && printf 'refs/heads/fix/count %s refs/heads/fix/count %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 |
     bash "$root/scripts/hooks/check-cr-before-push.sh" origin "$t/origin.git" > "$t/$1.out" 2>&1; }

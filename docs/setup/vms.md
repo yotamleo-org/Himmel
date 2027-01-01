@@ -168,7 +168,7 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | --- | --- |
 | Neither, or an empty list | Rents nothing |
 | `boat` | Boat alone |
-| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, or the next start would cost extra |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, the next start would cost extra, or the wallet is empty |
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 

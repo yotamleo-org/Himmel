@@ -450,7 +450,7 @@ grant_done() { [ "$PLAN" != paid100 ] || boat_grant_done "$1" || return 0; }
 
 refused_start() {
     case "$1" in
-        next-start-paid | included-starts-used | included-hours | active-cap | pool-full | local-day-budget | remote-window-* | local-window-*)
+        next-start-paid | wallet-empty | included-starts-used | included-hours | active-cap | pool-full | local-day-budget | remote-window-* | local-window-*)
             CAPACITY="admission refused: $1${2-}" ;;
     esac
     log "admission refused: $1${2-}"
@@ -1575,6 +1575,7 @@ offer_instabox() {
     dest="/data/home/$machine"
     (umask 077 && mkdir -p "$POOL_ROOT") || return 1
     INSTA_PENDING=$machine
+    log "starting instabox-$machine"
     with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
     rc=$?
     case "$rc" in
