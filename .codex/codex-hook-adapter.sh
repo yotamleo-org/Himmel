@@ -282,10 +282,10 @@ failed=""
 run_members=""
 deny_behavior_pattern='"decision"[[:space:]]*:[[:space:]]*\{.*"behavior"[[:space:]]*:[[:space:]]*"deny"'
 permission_denied() {
-  local said
-  said="$(printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' |
+  local behavior
+  behavior="$(printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' |
     jq -rn 'inputs | .hookSpecificOutput?.decision?.behavior? // empty' 2>/dev/null)"
-  case "$nl$said$nl" in
+  case "$nl$behavior$nl" in
     *"${nl}deny$nl"*) return 0 ;;
     *"${nl}allow$nl"*) return 1 ;;
   esac
@@ -296,7 +296,16 @@ restore_nocasematch=0
 shopt -q nocasematch && restore_nocasematch=1
 start_log
 for script in "${scripts[@]}"; do
-  captured="$( { printf '%s' "$input" | bash "$script" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+  said=""
+  if [ "$ev" = PermissionRequest ]; then
+    captured="$( exec 3>&1
+      errors="$( { printf '%s' "$input" | bash "$script" 2>&1 >&3 3>&-; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+      printf '\036%s' "${errors//$'\036'/}" )"
+    said="${captured%$'\036'*}"
+    captured="$said${captured##*$'\036'}"
+  else
+    captured="$( { printf '%s' "$input" | bash "$script" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+  fi
   code="${captured##*EXIT:}"
   out="${captured%EXIT:*}"
   out="${out%$'\n'}"; out="${out%$'\r'}"
@@ -307,7 +316,7 @@ for script in "${scripts[@]}"; do
   if [[ ${out//$'\n'/X} =~ $deny_pattern ]]; then
     is_deny=1
   fi
-  if [ "$ev" = PermissionRequest ] && permission_denied "$out"; then
+  if [ "$ev" = PermissionRequest ] && permission_denied "$said"; then
     is_deny=1
   fi
   [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch

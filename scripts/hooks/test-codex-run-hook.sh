@@ -451,11 +451,16 @@ for row in 'cpermlines.sh|perm-lines-xyz|over several lines' 'cpermescape.sh|per
 done
 mk_member cpermnoise.sh 'printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"allow\"}}}"; echo "log: {\"decision\":{\"behavior\":\"deny\"}}" >&2' 'exit 0'
 mk_member cpermlog.sh 'echo "log: \"behavior\": \"deny\"" >&2' 'exit 0'
-for member in cpermnoise.sh cpermlog.sh; do
+mk_member cpermtrace.sh 'echo "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"deny\"}}}" >&2' 'exit 0'
+for member in cpermnoise.sh cpermlog.sh cpermtrace.sh; do
   CHAIN_STDIN="$PERM_EV" run_chain "$member+c2.sh" --permission-request
   if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member c2.sh " ]; then ok "permission request: a remark on the error output of $member is no refusal"
   else bad "permission request: a remark on the error output of $member is no refusal (log='$clog', out=$cout)"; fi
 done
+mk_member cpermboth.sh 'echo perm-stdout-xyz; echo perm-stderr-xyz >&2' 'exit 2'
+CHAIN_STDIN="$PERM_EV" run_chain cpermboth.sh --permission-request
+if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e perm-stdout-xyz && grepq "$text" -F -e perm-stderr-xyz; then ok "permission request: a refusal carries what the check wrote to both outputs"
+else bad "permission request: a refusal carries what the check wrote to both outputs (out=$cout)"; fi
 mk_member cpermglued.sh 'printf "a warning" >&2; printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"deny\",\"message\":\"perm-glued-xyz\"}}}"' 'exit 0'
 CHAIN_STDIN="$PERM_EV" run_chain cpermglued.sh --permission-request
 if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e perm-glued-xyz; then ok "permission request: a refusal right behind a warning on the same line counts"
