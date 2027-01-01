@@ -134,14 +134,16 @@ else
     fail "a retask token written by the model stayed in the note"
 fi
 write_note "$NOTE"; cp "$NOTE" "$SB/note.before"
-env HOME="$SB" PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
-    CRYSTALLIZE_MARKER="$SB/marker" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>"$SB/err"
-rc=$?
-if [ "$rc" -eq 0 ] && [ ! -e "$SB/marker" ] && cmp -s "$NOTE" "$SB/note.before" && grep -q 'the secret scan failed' "$SB/err"; then
-    pass "no model call when the secret scan fails"
-else
-    fail "the model ran although the secret scan failed"
-fi
+for report in "" '[{"Secret":'; do
+    env HOME="$SB" PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT="$report" CRYSTALLIZE_CLAUDE_BIN="$STUB" \
+        STUB_MODE=success CRYSTALLIZE_MARKER="$SB/marker" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>"$SB/err"
+    rc=$?
+    if [ "$rc" -eq 0 ] && [ ! -e "$SB/marker" ] && cmp -s "$NOTE" "$SB/note.before" && grep -q 'note untouched' "$SB/err"; then
+        pass "no model call when the secret scan fails (report: ${report:-none})"
+    else
+        fail "the model ran although the secret scan failed (report: ${report:-none})"
+    fi
+done
 if [ "$SCANNER" = 1 ]; then
     cred="alice:example-$(printf 'pass%s' word)"
     write_note "$NOTE"; printf '{"text":"Tried curl -u %s https://x.example now."}\n' "$cred" > "$TR"

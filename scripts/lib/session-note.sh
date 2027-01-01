@@ -30,6 +30,7 @@ without_secrets() {
         text="${next%x}"
     done
     printf '(removed by the secret scan)'
+    return 3
 }
 
 render_session_note() {
