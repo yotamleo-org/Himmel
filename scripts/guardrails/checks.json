@@ -1190,6 +1190,7 @@
         "core.yml:plan",
         "core.yml:race",
         "core.yml:test",
+        "core.yml:packages",
         "core.yml:build",
         "core.yml:release",
         "pr.yml:lint",

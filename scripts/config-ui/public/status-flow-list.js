@@ -73,7 +73,7 @@ export const WORKFLOWS = {
   "lockfile-release-age.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "lockfile-release-age" },
   "config-ui-e2e.yml": { at: "checks", starts: "pull_request workflow_dispatch schedule", jobs: "part e2e<part" },
   "socket-scan.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "scan" },
-  "core.yml": { at: "checks", starts: "pull_request push:core/v* workflow_dispatch schedule", jobs: "plan race<plan test<plan build release<race,test,build" },
+  "core.yml": { at: "checks", starts: "pull_request push:core/v* workflow_dispatch schedule", jobs: "plan race<plan test<plan packages<plan,race build release<race,test,packages,build" },
   "controlplane.yml": { at: "checks", starts: "pull_request workflow_dispatch schedule", jobs: "controlplane-test" },
   "main-full.yml": { at: "full", starts: "push:main schedule", jobs: "count" },
   "ci.yml": { at: "full", starts: "workflow_dispatch" },
