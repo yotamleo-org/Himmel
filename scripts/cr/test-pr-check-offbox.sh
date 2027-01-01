@@ -2333,8 +2333,8 @@ case_clip_packages() {
     real_places
     mkdir -p "$WT/$tools" "$WT/${tools%/*}/tests"
     printf 'node_modules/\n' >"$WT/$tools/.gitignore"
-    write "$tools/ensure-deps.sh" 'cd "$(dirname "$0")" && mkdir node_modules && echo here >node_modules/package && echo left >lock.log'
-    write "${tools%/*}/tests/test-clip.sh" "[ \"\$(cat $tools/node_modules/package)\" = here ] && [ ! -e $tools/lock.log ]"
+    write "$tools/ensure-deps.sh" 'cd "$(dirname "$0")" && mkdir node_modules && echo here >node_modules/package && echo left >stray.txt'
+    write "${tools%/*}/tests/test-clip.sh" "[ \"\$(cat $tools/node_modules/package)\" = here ] && [ ! -e $tools/stray.txt ]"
     jobs_are ok
     printf 'shell\t%s\n' "${tools%/*}/tests/test-clip.sh" >>"$CASE/jobs"
     left_out_on
