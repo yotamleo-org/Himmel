@@ -208,7 +208,7 @@ import os, sys
 sys.path.insert(0, sys.argv[2])
 from mirror_heal import brief_keys, mirror_root
 
-print(' '.join(k for k in brief_keys(sys.argv[1], sys.argv[3]) if not os.path.isfile(os.path.join(mirror_root(k), k + '.md'))))
+print(' '.join(k for k in brief_keys(sys.argv[1], sys.argv[3]) if not (os.path.isfile(p := os.path.join(mirror_root(k), k + '.md')) and os.access(p, os.R_OK))))
 PY
 )" || missing="the ticket of this brief"
     if [ -n "$missing" ]; then

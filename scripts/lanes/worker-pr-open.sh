@@ -401,10 +401,18 @@ fetch_base() {
     return 1
 }
 title_names_ticket() {
+    local ref rules=""
+    for ref in "$BASE" HEAD main; do
+        git rev-parse -q --verify "refs/remotes/origin/$ref^{commit}" >/dev/null || continue
+        rules+=$(git ls-tree --full-tree --name-only "refs/remotes/origin/$ref" -- scripts/ci/core-paths.txt) || {
+            echo "ERR worker-pr-open: cannot read origin/$ref, so whether the title needs a ticket key is not known" >&2
+            return 1
+        }
+    done
+    [ -n "$rules" ] || return 0
     # shellcheck source=../lib/ticket-status.sh
     # shellcheck disable=SC1091
-    ! git cat-file -e "refs/remotes/origin/$BASE:scripts/ci/core-paths.txt" 2>/dev/null ||
-        (. "$HERE/../lib/ticket-status.sh" && ticket_keys_from_title "$title" >/dev/null) && return 0
+    (. "$HERE/../lib/ticket-status.sh" && ticket_keys_from_title "$title" >/dev/null) && return 0
     echo "ERR worker-pr-open: no ticket key in the title; put it there as [KEY]" >&2
     return 1
 }
