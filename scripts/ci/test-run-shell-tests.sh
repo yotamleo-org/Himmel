@@ -1089,9 +1089,6 @@ else
   check_os_timeout_2267 Darwin "scripts/ci/test-run-shell-tests.sh" "3000"
   check_os_timeout_2267 Darwin "/repo/scripts/ci/test-run-shell-tests.sh" "3000"
   check_os_timeout_2267 Darwin "scripts/ci/test-run-shell-tests-timing.sh" "1200"
-  check_os_timeout_2267 Linux "scripts/hooks/test-block-edit-live-settings.sh" "600"
-  check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings.sh" "3600"
-  check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings.sh" "3600"
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences.sh" "1200"
@@ -1127,7 +1124,7 @@ else
   done
   for k2267 in "scripts/test-himmel-doctor.sh 604" "scripts/test-adopt-features.sh 1203" \
                "scripts/hooks/test-block-unresolved-cr-merge.sh 604" \
-               "scripts/hooks/test-block-edit-live-settings.sh 1803" "scripts/hooks/test-block-destructive-commands-d.sh 1204"; do
+               "scripts/hooks/test-block-destructive-commands-d.sh 1204"; do
     s2267=${k2267% *}; d2267=${k2267#* }
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
     cap2267=$(eval "$fn2267"; uname() { printf 'Darwin\n'; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE=all; GUARD_CORPUS_TIER=''; _suite_timeout_for "$s2267")

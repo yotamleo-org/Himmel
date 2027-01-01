@@ -647,7 +647,6 @@ scripts/hooks/test-block-destructive-commands-b.sh	76
 scripts/hooks/test-block-destructive-commands-c.sh	52
 scripts/hooks/test-block-destructive-commands-d.sh	114
 scripts/hooks/test-block-docker-privesc.sh	23
-scripts/hooks/test-block-edit-live-settings.sh	257
 scripts/hooks/test-block-edit-on-main.sh	6
 scripts/hooks/test-block-fork-sync-pr.sh	3
 scripts/hooks/test-block-git-stash.sh	16

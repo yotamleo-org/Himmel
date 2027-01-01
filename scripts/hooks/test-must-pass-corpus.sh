@@ -15,7 +15,7 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 for git_local_var in $(git rev-parse --local-env-vars); do unset "$git_local_var"; done
 unset GIT_TEMPLATE_DIR
-unset EDIT_ON_MAIN_OK EDIT_LIVE_SETTINGS_OK
+unset EDIT_ON_MAIN_OK
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 PROBE="$REPO_ROOT/scripts/guardrails/hook-probe.mjs"

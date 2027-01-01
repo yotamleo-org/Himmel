@@ -134,8 +134,6 @@ scripts/hooks/block-backend-tier.sh	cmdsub-devnull	5
 scripts/hooks/block-backend-tier.sh	true-after-read	4
 scripts/hooks/block-destructive-commands.sh	true-after-read	1
 scripts/hooks/block-docker-privesc.sh	cmdsub-devnull	2
-scripts/hooks/block-edit-live-settings.sh	cmdsub-devnull	9
-scripts/hooks/block-edit-live-settings.sh	true-after-read	15
 scripts/hooks/block-edit-on-main.sh	cmdsub-devnull	5
 scripts/hooks/block-edit-on-main.sh	true-after-read	5
 scripts/hooks/block-git-stash.sh	true-after-read	1

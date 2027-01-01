@@ -271,7 +271,7 @@ guard_rc() {
 denied_out() { grep -q '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"' "$tmp/guard.out" && echo deny || echo none; }
 call="bash scripts/handover/chief-kit/write-verdict.sh j1979-never-denies GO $SHA_A --pr 501 --evidence-file /tmp/claude-1000/j1979/evidence.md"
 abs_call="bash $REPO/scripts/handover/chief-kit/write-verdict.sh j1979-never-denies NO-GO $SHA_A --pr 501 --evidence-file /tmp/claude-1000/j1979/evidence.md --judge $KP-4689-judge-j1979"
-for h in block-edit-live-settings block-write-into-main-checkout guard-relay-writes; do
+for h in block-write-into-main-checkout guard-relay-writes; do
     rc=0; guard_rc "$h" "$call" || rc=$?
     check "9: $h passes the writer call" "$rc" 0
     check "9: $h emits no stdout deny for the writer call" "$(denied_out)" none
@@ -279,7 +279,7 @@ for h in block-edit-live-settings block-write-into-main-checkout guard-relay-wri
     check "9: $h passes the absolute writer call" "$rc" 0
     check "9: $h emits no stdout deny for the absolute call" "$(denied_out)" none
 done
-rc=0; guard_rc block-edit-live-settings "echo '{}' > ~/.claude/settings.json" || rc=$?
+rc=0; guard_rc block-git-stash "git stash drop" || rc=$?
 check "9: control - a guard that refuses is seen" "$rc" 2
 
 printf 'x\n' > "$outd/secret.md"

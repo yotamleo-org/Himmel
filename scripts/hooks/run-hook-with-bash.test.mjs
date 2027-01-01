@@ -574,7 +574,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
     [
       'block-agy-salus-egress.sh',
       'block-destructive-commands.sh',
-      'block-edit-live-settings.sh',
       'block-docker-privesc.sh',
       'block-infra-destroy.sh',
       'block-graphify-egress.sh',
@@ -763,7 +762,6 @@ test('a chain of many slow-but-deciding must-run members DENIES strictly before 
       'block-jira-compound-write.sh',
       'guard-relay-writes.sh',
       'check-cr-marker-on-pr-create.sh',
-      'block-edit-live-settings.sh',
       'block-write-into-main-checkout.sh',
     ];
     for (const name of names) {

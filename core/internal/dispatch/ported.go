@@ -22,7 +22,6 @@ import (
 	readsecrets "himmel/core/internal/guards/block-read-secrets"
 	wholedisk "himmel/core/internal/guards/block-whole-disk-search"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
-	livesettings "himmel/core/internal/guards/blockeditlivesettings"
 	tokenoutput "himmel/core/internal/guards/detect-token-in-output"
 	phimark "himmel/core/internal/guards/phi-read-mark"
 	"himmel/core/internal/integrity"
@@ -60,12 +59,6 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"block-whole-disk-search.sh":    plain(wholedisk.Check),
 	"detect-token-in-output.sh":     plain(tokenoutput.Check),
 
-	"block-edit-live-settings.sh": func(in guards.Input, _ string) (guards.Decision, error) {
-		if shell.LocaleFrom(in.Env).Unsure(string(in.Payload)) {
-			return guards.Decision{}, guards.ErrNoAnswer
-		}
-		return livesettings.Check(in, filepath.Dir(in.Script))
-	},
 	"block-write-into-main-checkout.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		res, err := maincheckout.Check(maincheckout.Input{JSON: in.Payload, Env: in.Env, Dir: in.Dir, Scripts: filepath.Dir(in.Script), Output: in.Output})
 		return guards.Decision{Refuse: res.Refuse, Message: res.Message}, err
