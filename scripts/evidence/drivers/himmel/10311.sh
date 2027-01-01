@@ -5,7 +5,7 @@
 set -u
 
 kit="scripts/handover/chief-kit"
-sgm="$kit/silent-go-merge.sh"
+sgm="scripts/handover/silent-go-merge.sh"
 tst="$kit/test-silent-go-merge.sh"
 lib="scripts/lib/portable-time.sh"
 runner="scripts/ci/run-shell-tests.sh"

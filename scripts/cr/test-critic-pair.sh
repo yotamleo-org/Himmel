@@ -519,6 +519,41 @@ row("QP19 parseVerdicts keeps a separator dash inside a wrapped quote", () => {
   assert.equal(v.a2.quote, "if x — y then z");
   assert.equal(v.a2.reason, "the guard on x covers the case the claim names");
 });
+const registryTree = (name, main, disk) => {
+  const dir = path.join(W, name);
+  const g = (args) => sh("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t.test", "-c", "commit.gpgsign=false", ...args]);
+  const put = (slugs) => {
+    for (const [where, slug] of Object.entries(slugs)) fs.writeFileSync(path.join(dir, "scripts", where, "critics.json"), JSON.stringify({ panel: [{ slug }] }));
+  };
+  for (const d of ["lib", "cr", "handover"]) fs.mkdirSync(path.join(dir, "scripts", d), { recursive: true });
+  fs.copyFileSync(path.join(LIB, "critics-config.sh"), path.join(dir, "scripts", "lib", "critics-config.sh"));
+  put(main);
+  assert.equal(g(["init", "-q", "-b", "main"]).rc, 0);
+  assert.equal(g(["add", "-A"]).rc, 0);
+  assert.equal(g(["commit", "-q", "-m", "c"]).rc, 0);
+  for (const where of Object.keys(main)) fs.rmSync(path.join(dir, "scripts", where, "critics.json"));
+  put(disk);
+  return dir;
+};
+const namedFile = (dir) => JSON.parse(sh("bash", ["-c", '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve "$1/scripts/cr"', "_", dir], { CRITICS_LOCAL_JSON: "/dev/null/no-overlay" }).out).files.base;
+const branchList = { cr: "branch-old", handover: "branch-new" };
+for (const [name, main, slug, place] of [
+  ["only the old place", { cr: "old" }, "old", "cr"],
+  ["only the new place", { handover: "new" }, "new", "handover"],
+  ["both places", { cr: "old", handover: "new" }, "new", "handover"],
+]) {
+  row(`QP20 main holds ${name}: the resolver and the base registry read the same list`, () => {
+    const dir = registryTree("main-" + name.replace(/ /g, "-"), main, branchList);
+    assert.equal(P.baseRegistry(dir).panel[0].slug, slug);
+    assert.ok(namedFile(dir).endsWith(`/scripts/${place}/critics.json@main`), namedFile(dir));
+  });
+}
+row("QP20 with no list on main the new place wins on disk too", () => {
+  const dir = registryTree("disk-both", {}, branchList);
+  assert.equal(P.baseRegistry(dir).panel[0].slug, "branch-new");
+  assert.ok(namedFile(dir).endsWith("/handover/critics.json"), namedFile(dir));
+});
+
 row("QP19 a malformed overlay does not make the base registry unreadable", () => {
   withRegistry(REG(), null, () => {
     fs.writeFileSync(overlayPath, "{not json");
