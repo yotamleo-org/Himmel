@@ -11,8 +11,8 @@ while IFS= read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
 skip=""
 if ! command -v strace >/dev/null 2>&1; then
     skip="no strace"
-elif ! grep -q '^TracerPid:[[:space:]]*0$' /proc/self/status 2>/dev/null; then
-    skip="already traced, or not Linux"
+elif ! strace -o /dev/null true 2>/dev/null; then
+    skip="strace cannot trace here, as under another tracer"
 fi
 if [ -n "$skip" ]; then
     if [ "${HIMMEL_REQUIRE_STRACE:-0}" = 1 ]; then
