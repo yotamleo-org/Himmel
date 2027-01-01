@@ -140,6 +140,11 @@
 ^scripts/cr/perspectives/outside-security\.md$
 # The CodeRabbit thread recorder merge-on-green.sh runs after a merge.
 ^scripts/cr/cr-thread-recorder\.sh$
+# What the merge starts after it, and the files those load.
+^scripts/handover/(done-check|station-sync|chief-kit/(station-sync|append-results))\.sh$
+^scripts/handover/chief-kit/owed-events\.py$
+^scripts/setup/dedupe-plugin-installs\.sh$
+^scripts/eval/(escapes|conflicts/conflicts|bug-origin/bug-origin-report|cr-ledger/cr_ledger_eval|judge-accuracy/judge_accuracy)\.py$
 # The Telegram routing files that carry an approval: the chief route, live chief file, gate, router and poller.
 ^scripts/telegram/(chief-route|live-chief|gate|router|poller)\.ts$
 ^scripts/telegram/(bus|afk-sudo-route|config-restore-route)\.ts$
