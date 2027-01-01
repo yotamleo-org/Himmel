@@ -121,13 +121,13 @@ describe('coreMatch', () => {
 
   it('keeps tests and fixtures out of core even under a whole-directory core line', () => {
     for (const p of [
-      'marketplace/plugins/core-sample/tests/test-store.mjs',
+      'marketplace/plugins/himmel-ops/skills/minerva/tests/test-store.mjs',
       'scripts/jira/src/release/engine.test.ts',
       'scripts/jira/src/release/engine.spec.ts',
-      'marketplace/plugins/core-sample/fixtures/a.json',
+      'marketplace/plugins/himmel-ops/skills/minerva/fixtures/a.json',
     ]) expect(coreMatch([p], ['K-1'], { patterns })).toEqual(['NOT-CORE K-1']);
-    expect(coreMatch(['marketplace/plugins/core-sample/src/store.mjs'], ['K-1'], { patterns }))
-      .toEqual(['CORE K-1 marketplace/plugins/core-sample/src/store.mjs']);
+    expect(coreMatch(['marketplace/plugins/himmel-ops/skills/minerva/src/store.mjs'], ['K-1'], { patterns }))
+      .toEqual(['CORE K-1 marketplace/plugins/himmel-ops/skills/minerva/src/store.mjs']);
   });
 
   it('decides every key of the worker the same way', () => {
