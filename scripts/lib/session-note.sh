@@ -17,7 +17,8 @@ without_cut_keys() {
         | "(?=[ \\t>\"\u0027`]*(?:\\n|n\\\\|$))" as $linestart
         | "(?=[A-Za-z]*(?:[0-9+/=]|[A-Z][A-Za-z])|[A-Z](?!\($c)))" as $keylike
         | "(?=[A-Za-z/]*[0-9+=]|[A-Za-z]*[A-Z][a-z]|[A-Z]{20})\($c){20,}?(?=[nrt]\\\\|[^A-Za-z0-9+/=]|$)" as $long
-        | "^(?:\($gap)\($c){1,19}(?=\($gap)\($long)))?(?>(?:\($gap)\($long)|\($newline)(?:\($c){20,}?|\($keylike)\($c){1,19}?)\($linestart))+)" as $before
+        | "(?>(?:\($gap)\($long)|\($newline)(?:\($c){20,}?|\($keylike)\($c){1,19}?)\($linestart)))" as $lines
+        | "^(?:\($newline)\($c){1,19}?\($linestart)\($lines)*|(?:\($gap)\($c){1,19}(?=\($gap)\($long)))?\($lines)+)" as $before
         | def taken($pattern): [match($pattern).length][0] // 0;
           def part($opened; $closes):
             join("")

@@ -179,9 +179,9 @@ after"
 hides "a long word after the first line stays" "$open
 Electroencephalography continues here." "$gone
 Electroencephalography continues here."
-hides "only the last line" "before
+hides "only the last line" "the line before
 $close
-after" "before
+after" "the line before
 $gone
 after"
 hides "in one line with written line breaks" "echo \"$open\\n$(line 1)\\n$(line 2)\\nSh0rt=\" > f
@@ -224,11 +224,18 @@ after" "cat <<EOF
 $gone
 EOF
 after"
-hides "a word on its own line before the last line stays" "one
+hides "a short line right above the last line is hidden" "one
 Before
 $close
+two words
+Abcd
+$close
+abcd
+$close
 after" "one
-Before
+$gone
+two words
+$gone
 $gone
 after"
 hides "a word before a quoted last line stays" "see step2 \`$close\` there" "see step2 \`$gone\` there"
