@@ -1463,7 +1463,9 @@ SH
     git -C "$WT" add -- link "sub dir" ./-dash ümlaut.txt && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm more
     git -C "$WT" remote add origin https://github.com/acme/widgets.git
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
-    printf '[http]\n\textraHeader = Authorization: made-up\n[credential]\n\thelper = made-up\n' >"$CASE/home/.gitconfig"
+    mkdir "$CASE/template"
+    printf '[http]\n\textraHeader = Authorization: made-up\n[credential]\n\thelper = made-up\n' | tee "$CASE/template/config" >"$CASE/home/.gitconfig"
+    printf '[init]\n\ttemplateDir = %s\n' "$CASE/template" >>"$CASE/home/.gitconfig"
     ln -s "$WT" "$CASE/public"
     mkdir "$CASE/gitbin"
     cat >"$CASE/gitbin/git" <<SH
