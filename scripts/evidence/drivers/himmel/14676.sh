@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the three plugin homepages and the issue form's README link name the repository's current address, not the old one
+# evidence: the three plugin homepages, the issue form's README link and the baseline capture's stubbed origin name the repository's current address, not the old one
 # verify: data
 # not-shown: the pages on GitHub themselves; only the committed links are read
 set -u
@@ -29,5 +29,11 @@ if [ "$urls" != "$want" ]; then
 fi
 [ -f README.md ] || fail "the linked README is not in the repository"
 echo "issue form: README link is the current address"
+
+stub="$(awk '/remote get-url origin/ { getline; print; exit }' scripts/hooks/capture-baseline.sh)" || fail "the baseline capture cannot be read"
+case "$stub" in
+    *"echo \"${new%/*}/himmel.git\""*) echo "baseline capture: the stubbed origin is the current address" ;;
+    *) echo "baseline capture: the stubbed origin is not the current address"; fail "baseline capture origin" ;;
+esac
 echo "EVIDENCE-CLAIM holds"
 exit 0
