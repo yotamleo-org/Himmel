@@ -15,6 +15,11 @@ FIX="$DIR/fixtures/infra-destroy"
 
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 
+# shellcheck source=../lib/timeout-bin.sh
+. "$DIR/../lib/timeout-bin.sh"
+[ -n "$_TIMEOUT_BIN" ] || { echo "FAIL no timeout command, so a check without an answer would hang this suite"; exit 1; }
+bound=("$_TIMEOUT_BIN" -k 5 60)
+
 PASS=0
 FAILED=0
 
@@ -111,18 +116,41 @@ if [ -f "$HOOK" ]; then
     assert_rc "jq missing fails closed" 2 "$rc"
 fi
 
+if [ -f "$HOOK" ]; then
+    shim=$(mktemp -d "${TMPDIR:-/tmp}/infra-tr.XXXXXX") || exit 1
+    cat >"$shim/tr" <<'EOF'
+#!/bin/sh
+if [ "$1" = '[:upper:]' ]; then
+    echo x >>"$TR_CALLS"
+    if [ "$(grep -c x "$TR_CALLS")" = "$TR_FAIL_AT" ]; then exit 1; fi
+fi
+exec "$TR_REAL" "$@"
+EOF
+    chmod +x "$shim/tr" || exit 1
+    for n in 0 1 2 3; do
+        : >"$shim/calls"
+        want=2
+        [ "$n" != 0 ] || want=0
+        assert_rc "a failing lowercase step refuses (step $n of 3)" "$want" \
+            "$(run_hook "npx ls -la" "PATH=$shim:$PATH" "TR_CALLS=$shim/calls" "TR_FAIL_AT=$n" "TR_REAL=$(command -v tr)")"
+    done
+    rm -rf "$shim"
+fi
+
 long=$(awk 'BEGIN { for (i = 0; i < 1500; i++) printf "word%d ", i }')
 huge=$(awk 'BEGIN { for (i = 0; i < 6000; i++) printf "terraform plan x%d ", i }')
 opts=$(awk 'BEGIN { for (i = 0; i < 256; i++) printf "--request-timeout=1s " }')
 t0=$SECONDS
-assert_rc "long input allowed" 0 "$(run_hook "echo $long")"
+assert_rc "long input allowed" 0 "$(run_hook "echo $long" "${bound[@]}")"
 quoted=$(awk 'BEGIN { for (i = 0; i < 1500; i++) printf "\"a%d b\" ", i }')
-assert_rc "long quoted input allowed" 0 "$(run_hook "cat $quoted")"
-assert_rc "long input denies a verb at the tail" 2 "$(run_hook "echo $long; terraform destroy")"
-assert_rc "command word with too many words after it denies" 2 "$(run_hook "echo $huge")"
-assert_rc "verb past the span window denies (flat scan)" 2 "$(HOOK_TOOL=PowerShell run_hook "kubectl $opts delete pod web-1")"
+assert_rc "long quoted input allowed" 0 "$(run_hook "cat $quoted" "${bound[@]}")"
+assert_rc "long input denies a verb at the tail" 2 "$(run_hook "echo $long; terraform destroy" "${bound[@]}")"
+assert_rc "command word with too many words after it denies" 2 "$(run_hook "echo $huge" "${bound[@]}")"
+assert_rc "verb past the span window denies (flat scan)" 2 "$(HOOK_TOOL=PowerShell run_hook "kubectl $opts delete pod web-1" "${bound[@]}")"
 edge=$(awk 'BEGIN { for (i = 0; i < 254; i++) printf "x%d ", i; printf "x254" }')
-assert_rc "exactly 256 words after a command word allowed (flat scan)" 0 "$(HOOK_TOOL=PowerShell run_hook "kubectl get $edge")"
+assert_rc "exactly 256 words after a command word allowed (flat scan)" 0 "$(HOOK_TOOL=PowerShell run_hook "kubectl get $edge" "${bound[@]}")"
+heredoc=$(awk 'BEGIN { print "cat > out.md <<\047EOF\047"; for (i = 0; i < 2000; i++) print "Der Plan sagt \"erst lesen\", dann (kurz) pruefen; es ist \047gut\047 so."; print "EOF" }')
+assert_rc "heredoc of ${#heredoc} characters allowed" 0 "$(run_hook "$heredoc" "${bound[@]}")"
 elapsed=$((SECONDS - t0))
 if [ "$elapsed" -le 12 ]; then
     assert_rc "long input within budget (${elapsed}s)" 0 0

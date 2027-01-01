@@ -3862,7 +3862,7 @@ function readinessLoneRun(body, env = {}, { name = READINESS_GUARD, args = READI
   }
 }
 
-const LONE_KEPT = ['block-agent-native-egress.sh', 'peer-taint-gate.sh'];
+const LONE_KEPT = ['block-agent-native-egress.sh', 'peer-taint-gate.sh', 'block-infra-destroy.sh'];
 const PEER_ALLOW = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}';
 const loneKept = (name, body, env = {}) => readinessLoneRun(body, env, { name, args: [] });
 
@@ -3879,6 +3879,22 @@ test('a kept check in its own entry, ended early, with another code or without a
       assert.match(run.stderr, new RegExp(`DENY ${name.replace('.', '\\.')} \\(`), how);
       assert.match(run.stderr, /Try the same command again/, how);
     }
+  }
+});
+
+test('a kept check in its own entry that gives no answer leaves no process behind', { skip: process.platform === 'win32' }, () => {
+  const dir = makeTmpDir('hook-bash-lone-kept-');
+  try {
+    for (const name of LONE_KEPT) {
+      const pidFile = join(dir, name);
+      const run = loneKept(name, `cat >/dev/null; sleep 300 & echo "$!" > '${pidFile}'; wait`, { RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '700' });
+      assert.equal(run.status, 2, `${name}: ${run.stderr}`);
+      const pid = readFileSync(pidFile, 'utf8').trim();
+      const left = spawnSync('ps', ['-p', pid, '-o', 'stat='], { encoding: 'utf8' }).stdout.trim();
+      assert.ok(left === '' || left.startsWith('Z'), `${name} left process ${pid} (${left})`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

@@ -76,7 +76,7 @@ while IFS=$'\002' read -r _vid _vbins _vall _vany _vtext _valways _vnote; do
 done <<<"$rules"
 
 SCAN_BIN=
-lc_cmd=$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')
+lc_cmd=$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]') || exit 2
 
 deny() {
     {
@@ -142,7 +142,7 @@ scan_words() {
         bin=$SCAN_BIN
         SCAN_BIN=
     else
-        bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}
+        bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]') || exit 2; bin=${bin%.exe}; bin=${bin%.cmd}
     fi
     case "$bin" in *'$'*|*'`'*) bin='*' ;; esac
     case " $runners " in
@@ -164,7 +164,7 @@ scan_words() {
                 esac
             done
             [ $# -gt 0 ] || return 0
-            bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}
+            bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]') || exit 2; bin=${bin%.exe}; bin=${bin%.cmd}
             case "$bin" in *'$'*|*'`'*) bin='*' ;; esac
             ;;
     esac
