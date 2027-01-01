@@ -4080,7 +4080,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                         then [.[] | ([.argv[].raw]
                             + [.redirs[] | select(.hdoc != true) | ((.fd // "") | tostring) + .op + " " + (.w.raw // "")])
                             | join(" ")] | join(" ; ")
-                        elif saved_note(true; true) then "open target"
+                        elif saved_note(true; true) or (map(select(any(.in[]; . == "subst") | not)) | saved_note(true; true)) then "open target"
                         else empty end' 2>/dev/null) || hd_text="" # swallow-ok: an empty text keeps the whole command
                     if [ "$hd_text" = "open target" ]; then
                         OPEN_TARGET=1

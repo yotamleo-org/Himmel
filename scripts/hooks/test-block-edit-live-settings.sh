@@ -4105,7 +4105,8 @@ case "$(msg_of "$WT2" "cp -r src2/. $PRIMARY")" in
     *) assert_rc "11804i a recursive-copy refusal names the destination it read" 0 1 ;;
 esac
 if [ "$HD_ALLOW" = 0 ]; then
-    for w in 'tee "$F"' 'tee /scratch/a*' 'tee /dev/fd/3' 'cat > "$F"'; do
+    for w in 'tee "$F"' 'tee /scratch/a*' 'tee /dev/fd/3' 'cat > "$F"' \
+        'tee "$(printf /scratch/a.md)"' 'cat > "$(printf /scratch/a.md)"'; do
         case "$(msg_of "$PRIMARY" "$w <<'EOT'"$'\nsee .claude/settings.json\nEOT')" in
             *"is not a bare"*) assert_rc "14341 the refusal says the target must be written out: $w" 0 1 ;;
             *"a target is not written"*"rc=2") assert_rc "14341 the refusal says the target must be written out: $w" 0 0 ;;

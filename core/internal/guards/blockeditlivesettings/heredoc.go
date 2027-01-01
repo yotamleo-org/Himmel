@@ -7,8 +7,10 @@ import (
 	"himmel/core/internal/shell"
 )
 
+/** catCommands collects the commands of a list. outer: without those inside a substitution. */
 type catCommands struct {
 	calls []*shell.Statement
+	outer bool
 }
 
 func (g *guard) withoutBodies() {
@@ -28,15 +30,17 @@ func (g *guard) withoutBodies() {
 		return
 	}
 	var c catCommands
-	if !c.all(list) {
-		return
-	}
+	known := c.all(list)
 	note, written := g.savedNote(c.calls)
-	if note && !written {
+	if known && note && !written {
 		g.openTarget = true
 		return
 	}
-	if !note && (g.match(bareHeredocRE, g.cmd) || !g.commitMessage(c.calls)) {
+	if !known || !note && (g.match(bareHeredocRE, g.cmd) || !g.commitMessage(c.calls)) {
+		o := catCommands{outer: true}
+		if o.all(list) {
+			g.openTarget, _ = g.savedNote(o.calls)
+		}
 		return
 	}
 	if text := chomp(joinedCalls(c.calls)); text != "" {
@@ -54,6 +58,9 @@ func (c *catCommands) all(list []shell.Statement) bool {
 }
 
 func (c *catCommands) inWords(list []shell.Word) bool {
+	if c.outer {
+		return true
+	}
 	for _, w := range list {
 		for _, sub := range w.Subs {
 			if !c.all(sub) {
