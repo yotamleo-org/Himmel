@@ -988,7 +988,7 @@ c78_setup() {
 }
 
 echo "== C154: each missing program is named with the command that installs it =="
-c154_t="$(mktemp -d)" || { fail "C154 setup: mktemp -d failed"; exit 1; }
+c154_t="$(mktemp -d -t himmel-doctor-c154.XXXXXX)" || { fail "C154 setup: mktemp -d failed"; exit 1; }
 mkdir -p "$c154_t/darwin" "$c154_t/apt"
 printf '#!/bin/sh\necho Darwin\n' > "$c154_t/darwin/uname"
 printf '#!/bin/sh\nexit 0\n' > "$c154_t/apt/apt-get"
