@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, and nothing asks Jira for a signature; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/handover/chief-kit/gen-briefs.py::    wp = write_paths(l['writes_folded']).split()
-# mutate-with:     die('a core script needs a signed plan')
+# mutate: scripts/handover/chief-kit/gen-briefs.py::ctline=completes_line(l), seriesline=series_lines(l)
+# mutate-with: ctline=die('a core script needs a signed plan'),
 # not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the signing commands, which stay until the next pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
