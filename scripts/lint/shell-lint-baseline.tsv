@@ -562,7 +562,6 @@ scripts/lib/test-cr-merge-gate.sh	mktemp	1
 scripts/lib/test-detach.sh	mktemp	1
 scripts/lib/test-detect-hook-dup.sh	mktemp	1
 scripts/lib/test-doc-guard-map.sh	mktemp	1
-scripts/lib/test-doctor-luna-checks.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-ensure-workspace-trust.sh	mktemp	1
 scripts/lib/test-env-append.sh	mktemp	1
 scripts/lib/test-fix-qmd-stub.sh	mktemp	1
@@ -595,7 +594,6 @@ scripts/lib/test-scheduler-backend.sh	mktemp	13
 scripts/lib/test-setup-wire.sh	mktemp	1
 scripts/lib/test-shared-branch-lock.sh	mktemp	1
 scripts/lib/test-suite-bwrap.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lib/test-suite-semaphore.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-telemetry.sh	mktemp	1
 scripts/lib/test-ticket-status.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-tracker-contract.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
