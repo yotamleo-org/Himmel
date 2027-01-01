@@ -141,7 +141,7 @@ only when they fit your workflow. Every track turns off cleanly:
   [reviewer modes](docs/configuration.md#reviewer-modes).
 - **Autonomous shifts & spend protection (opt-in):** Usage-window preflight
   (`usage-preflight.sh`) before heavy runs, plain-markdown handovers across
-  session boundaries, `/afk-shift` queues, and one `/morning-report`.
+  session boundaries, and `/afk-shift` queues that end in one morning report.
 - **Parallel fleet (opt-in):** One chief coordinating parallel workers across
   tickets, signed `GO` approvals pinned to the exact reviewed commit, and the
   live AG-UI Fleet view (`himmelctl ui`).

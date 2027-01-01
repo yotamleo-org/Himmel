@@ -29,6 +29,7 @@
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
 ^scripts/cr/[^/]*\.sh$	scripts/cr/test-pr-check-run.sh	wide
+^scripts/handover/(cr-scores|cr-tune|standards-cadence|install-cr-gate|set-impl-family|single-family|known-findings)\.sh$	scripts/cr/test-pr-check-run.sh	wide
 ^(\.claude/commands/pr-check|docs/handover/(worker-preface[^/]*|chief-template)|docs/internals/enforcement|scripts/cr/pr-check-ref/[^/]*)\.md$	scripts/testing/test-documented-commands.sh
 ^scripts/ci/suite-reasons\.tsv$	scripts/cr/test-pr-check-offbox.sh
 ^scripts/state/[^/]*\.mjs$	scripts/cr/test-cr-guarded-closure.sh	wide
@@ -37,6 +38,7 @@
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
 ^marketplace/plugins/[^/]+/hooks/	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh	wide
+^\.github/workflows/[^/]+\.yml$	scripts/ci/test-ci-container-jobs.sh
 ^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run*.sh
 ^\.github/workflows/pr\.yml$	scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
 ^scripts/config-ui/(status-(github|types)\.ts|tests/test-status-page-flow\.sh)$	scripts/evidence/test-driver-key-store.sh
