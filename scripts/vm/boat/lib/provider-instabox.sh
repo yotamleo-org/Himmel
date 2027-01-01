@@ -92,15 +92,17 @@ instabox_pack() (
 )
 
 instabox_copy() {
-    local dest="$1" url="$2" head="$3" under="$4" tree commit
+    local dest="$1" url="$2" head="$3" under="$4" tree commit said
     if [ -n "$under" ]; then
         tree=$(git -C "$WT" rev-parse "$head^{tree}") && read -r commit <"$SCRATCH/sent.commit" || return 1
-        instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
+        said=$(instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
             "mkdir '$dest' && cd '$dest' && git init -q &&
                 git remote add origin '$url' && git remote set-url --push origin no-push &&
-                GIT_TERMINAL_PROMPT=0 git fetch -q --depth=1 '$url' $under </dev/null &&
+                { GIT_TERMINAL_PROMPT=0 timeout 240 git fetch -q --depth=1 '$url' $under </dev/null || { cat >/dev/null; echo no-github; exit 1; }; } &&
                 git index-pack --stdin --fix-thin >/dev/null && git checkout -q --detach $commit &&
-                git rev-parse 'HEAD^{tree}' | grep -qx $tree" <"$SCRATCH/sent.pack" >/dev/null
+                git rev-parse 'HEAD^{tree}' | grep -qx $tree" <"$SCRATCH/sent.pack") && return
+        [ "$said" != no-github ] || log "the machine could not get the public commit $under from GitHub, so the job did not start; this is no test result"
+        return 1
     elif [ -n "$WT" ]; then
         instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" "$url" "$head" >/dev/null <<'CHECKOUT'
 mkdir "$1" && cd "$1" && git init -q &&

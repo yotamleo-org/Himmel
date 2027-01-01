@@ -3995,7 +3995,19 @@ SH
             sh "$CASE/other.sh" <"$F/received.pack" >/dev/null 2>&1 && [ "$(git -C "$CASE/sent" rev-parse HEAD)" = "$head" ]
     }
     check "InstaBox alone: another tree than the scanned one ends the copy" other_tree
+    no_github() {
+        rm -rf "$CASE/sent"
+        [ "$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$CASE/nowhere.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+            sh "$CASE/copy.sh" <"$F/received.pack" 2>/dev/null)" = no-github ]
+    }
+    check "InstaBox alone: a machine that gets nothing from GitHub says so" no_github
     check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
+    touch "$F/no-github"
+    run --pool alone -- true
+    check "InstaBox alone, GitHub does not answer: no result" rc_is 125
+    check "InstaBox alone, GitHub does not answer: the cause is named" said "could not get the public commit $head from GitHub"
+    check "InstaBox alone, GitHub does not answer: the job never started" test "$(grep -c -- --background "$F/second")" = 2
+    rm "$F/no-github"
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
     : >"$CASE/policy/seen"
     run --pool alone -- true
