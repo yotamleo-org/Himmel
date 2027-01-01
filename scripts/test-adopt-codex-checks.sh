@@ -96,7 +96,7 @@ case_checks() {
     says "checks: the closing text says what Codex still needs" "$IN_PLACE"
     says "checks: the closing text says what Claude Code has" '^Claude Code: checks are on\.$'
     says "checks: the closing text names what is checked" '^Checked before an agent acts: reading a secrets file, and editing files while the project is on its main branch\.$'
-    says "checks: the closing text names the check only Claude Code has" '^Claude Code alone is also checked for open review comments before it merges\.$'
+    says "checks: the closing text names what only Claude Code has" '^Only with Claude Code: open review comments stop a merge, and harmless commands run without a question to you\.$'
     says "checks: the closing text names the agents without checks" '^Grok Build, Copilot: the installer sets up no Himmel checks for them\.$'
 
     ask Bash 'cat .env' "$P"
@@ -135,6 +135,11 @@ case_checks() {
       refused "checks: without $f the call is refused"
       mv "$X/away" "$P/$f"
     done
+
+    cp "$P/.codex/hooks.json" "$X/hooks.bundle"
+    if bash "$X/home/.himmel/uninstall/scripts/lib/unwire-pretooluse-hooks.sh" --codex "$X/hooks.bundle" > "$X/bundle.out" 2>&1 \
+      && ! grep -q run-hook "$X/hooks.bundle"; then ok "checks: the copy of the uninstaller outside the clone takes the checks out"
+    else bad "checks: the uninstaller copy: $(tail -n 3 "$X/bundle.out")"; fi
 
     uninstall_it "checks: the uninstall completes"
     if [ ! -e "$P/.codex" ]; then ok "checks: no .codex folder is left"; else bad "checks: left in .codex: $(inside "$P/.codex")"; fi
@@ -211,9 +216,16 @@ case_linked() {
     mkdir -p "$X/elsewhere"
     printf 'mine\n' > "$X/elsewhere/hook-runs.jsonl"
     rm -rf "$P/.claude/logs"
+    mkdir "$P/.claude/logs"
+    ln -s "$X/elsewhere/hook-runs.jsonl" "$P/.claude/logs/hook-runs.jsonl"
+    ask Bash 'cat .env' "$P"
+    denied "linked: with a linked log file a secrets read is still denied"
+    rm -rf "$P/.claude/logs"
     ln -s "$X/elsewhere" "$P/.claude/logs"
+    ask Bash 'cat .env' "$P"
+    denied "linked: with a linked log folder a secrets read is still denied"
     uninstall_it "linked: the uninstall completes"
-    if [ "$(cat "$X/elsewhere/hook-runs.jsonl")" = mine ]; then ok "linked: a log folder that leads elsewhere is left alone"; else bad "linked: a file outside the project was removed"; fi
+    if [ "$(cat "$X/elsewhere/hook-runs.jsonl")" = mine ]; then ok "linked: a log that leads elsewhere is neither written nor emptied"; else bad "linked: a file outside the project changed"; fi
   fi
   echo DONE
 }
