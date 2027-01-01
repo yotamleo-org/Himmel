@@ -967,7 +967,7 @@ _text_names_t3_data_dir() {
     [ -n "${T3CODE_HOME:-}" ] || return 1
     t3home=${T3CODE_HOME//\\//}
     t3home=$(printf '%s' "${t3home%/}" | tr '[:upper:]' '[:lower:]')
-    case "$1" in *"$t3home/userdata"*) return 0 ;; esac
+    case "$1/" in *"$t3home/userdata"[!a-z0-9_.-]*) return 0 ;; esac
     t3home=$(canon "$T3CODE_HOME" | tr '[:upper:]' '[:lower:]') || t3home=""
     t3home=${t3home%/}
     [ -n "$t3home" ] || return 1

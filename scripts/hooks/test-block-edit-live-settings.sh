@@ -4341,7 +4341,7 @@ assert_rc "N1-56 control: an absolute write into the live harness folder of a se
 LKH="$SANDBOX/linked-home"
 LKA="$SANDBOX/linked-t3-data"
 LKC="$SANDBOX/linked-config"
-mkdir -p "$T3H/.gemini/config-notes" "$SANDBOX/lk-t3-data/userdata/providers/antigravity/h1" "$SANDBOX/lk-config/sessions" "$T3H/himmel_tmp/t3h/userdata"
+mkdir -p "$T3H/.gemini/config-notes" "$SANDBOX/lk-t3-data/userdata/providers/antigravity/h1" "$SANDBOX/lk-t3-data/userdata-backup" "$SANDBOX/lk-config/sessions" "$T3H/himmel_tmp/t3h/userdata"
 ln -s "$T3H" "$LKH"
 ln -s "$SANDBOX/lk-t3-data" "$LKA"
 ln -s "$SANDBOX/lk-config" "$LKC"
@@ -4357,8 +4357,8 @@ lk_rows 2 "13470-1 linked home, Antigravity config by the link denies" "$LKH/.ge
 lk_rows 2 "13470-2 linked home, Antigravity config by the real path denies" "$T3H/.gemini/config/hooks.json" HOME="$LKH"
 lk_rows 2 "13470-3 linked home, Claude user settings by the link denies" "$LKH/.claude/settings.json" HOME="$LKH"
 lk_rows 2 "13470-4 linked home, Claude user settings by the real path denies" "$T3H/.claude/settings.json" HOME="$LKH"
-lk_rows 2 "13470-5 linked home, T3 settings by the link denies" "$LKH/.t3/userdata/settings.json" HOME="$LKH"
-lk_rows 2 "13470-6 linked home, T3 settings by the real path denies" "$T3H/.t3/userdata/settings.json" HOME="$LKH"
+lk_rows 2 "13470-5 control: linked home, T3 settings by the link denies" "$LKH/.t3/userdata/settings.json" HOME="$LKH"
+lk_rows 2 "13470-6 control: linked home, T3 settings by the real path denies" "$T3H/.t3/userdata/settings.json" HOME="$LKH"
 lk_rows 2 "13470-7 linked home, session registry by the link denies" "$LKH/.claude/sessions/a.json" HOME="$LKH"
 lk_rows 2 "13470-8 linked home, session registry by the real path denies" "$T3H/.claude/sessions/a.json" HOME="$LKH"
 lk_rows 2 "13470-9 linked T3CODE_HOME, Antigravity provider folder by the link denies" "$LKA/userdata/providers/antigravity/h1/hooks.json" HOME="$T3H" T3CODE_HOME="$LKA"
@@ -4372,6 +4372,9 @@ lk_rows 2 "13470-14 linked checkout, harness folder by the real path denies" "$N
 HOOK=$HOOK_KEEP
 lk_rows 0 "13470-15 control: linked home, a neighbour folder with a similar name allows" "$LKH/.gemini/config-notes/a.json" HOME="$LKH"
 lk_rows 0 "13470-16 control: a normal home, a neighbour folder with a similar name allows" "$T3H/.gemini/config-notes/a.json" HOME="$T3H"
+lk_rows 0 "13470-19 control: linked T3CODE_HOME, settings in a neighbour of the data folder allow" "$LKA/userdata-backup/settings.json" HOME="$T3H" T3CODE_HOME="$LKA"
+assert_rc "13470-20 linked T3CODE_HOME, a pattern for the T3 settings by the link denies" 2 \
+    "$(bash_rc_of "$WT2" "cp x $LKA/userdata/setting?.json" HOME="$T3H" T3CODE_HOME="$LKA")"
 assert_rc "13470-17 a bare settings name after cd into a T3 data folder in the scratch folder denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$T3H/himmel_tmp/t3h/userdata" "open('settings.json','w').write('x')")" HOME="$T3H" T3CODE_HOME="$T3H/himmel_tmp/t3h")"
 assert_rc "13470-18 control: the same bare name in an unprotected scratch folder allows" 0 \
