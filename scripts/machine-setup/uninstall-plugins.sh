@@ -638,7 +638,7 @@ EOF_MKT_SCOPES
         FAILURES=$((FAILURES + 1))
       elif printf '%s\n' "$AFTER_MKT_JSON" | jq -e --arg m "$M" 'any(.[]; .name == $m)' >/dev/null; then
         if [[ $UNDECLARED -eq 1 ]]; then
-          echo "    note: marketplace $M is still in Claude's list although the settings do not declare it; left in place. To remove it: claude plugin marketplace remove $M"
+          echo "    note: marketplace $M is still in Claude's list although the settings do not declare it; left in place, because it may be yours. If nothing of yours uses it, this removes it from every scope: claude plugin marketplace remove $M"
         elif [[ -n "$LEDGER_OWNED" ]]; then
           echo "    note: marketplace $M is still registered — a registration at a scope the ledger did not record is not himmel's; left in place"
         else

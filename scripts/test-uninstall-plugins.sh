@@ -535,7 +535,7 @@ run_case_ledger "$LEDGER12" --marketplaces-only
 unset STUB_UNDECLARED_IDS
 assert_rc "L12 a marketplace the settings no longer declare does not fail the step" 0 "$rc"
 assert_has "L12 it is skipped with a note" 'note: marketplace himmel — no longer declared in user settings' "$out"
-assert_has "L12 what Claude still lists is named with the command that removes it" 'To remove it: claude plugin marketplace remove himmel' "$out"
+assert_has "L12 what Claude still lists is named as maybe the user's, with what the command does" 'it may be yours. If nothing of yours uses it, this removes it from every scope: claude plugin marketplace remove himmel' "$out"
 assert_not_has "L12 and is not put down to another scope" 'a registration at a scope the ledger did not record' "$out"
 assert_not_has "L12 the declared one goes without a note" 'note: marketplace obsidian-skills — no longer declared' "$out"
 assert_not_has "L12 and is removed" 'obsidian-skills' "$(cat "$STUB_MARKETPLACES_JSON")"
