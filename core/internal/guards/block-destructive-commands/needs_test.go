@@ -138,6 +138,11 @@ func holds(re *syntax.Regexp, words []string) bool {
 func TestEveryMatchHoldsANeededWord(t *testing.T) {
 	claims := shell.Claims()
 	for _, claim := range claims {
+		for _, word := range claim.Needed() {
+			if strings.ContainsFunc(word, func(r rune) bool { return r > 127 }) {
+				t.Errorf("%q is not plain ASCII, and the expression reads runes where the word is sought in bytes", word)
+			}
+		}
 		for _, wide := range []bool{false, true} {
 			src, err := claim.Translated(wide)
 			if err != nil {

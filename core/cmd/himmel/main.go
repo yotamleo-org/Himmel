@@ -37,8 +37,10 @@ func run(args []string, streams cli.HookIO) int {
 	var err error
 	switch args[0] {
 	case "hook":
-		debug.SetGCPercent(-1)
-		debug.SetMemoryLimit(256 << 20)
+		if os.Getenv("GOGC") == "" && os.Getenv("GOMEMLIMIT") == "" {
+			debug.SetGCPercent(-1)
+			debug.SetMemoryLimit(256 << 20)
+		}
 		streams.Ending = cli.EndOnSignal()
 		return cli.RunHook(args[1:], streams)
 	case "debug":
