@@ -498,8 +498,11 @@ EOF
 
 seed_adopter() { vexec "$(seed_script)"; }
 
+KEPT='{cleanupPeriodDays: 180}'
+kept_after() { jq -er 'if any(.items[]; .id == "session-history-period") then "{cleanupPeriodDays: 180}" else "{}" end' "$1/scripts/install/manifest.json"; }
+
 # shellcheck disable=SC2016
-seed_settings_kept() { vexec 'q="del(.enabledPlugins | select(. == {})) | del(.extraKnownMarketplaces | select(. == {}))"; a=$(jq -S "$q" "$HOME/.claude/settings.json") && b=$(jq -S "$q" "$HOME/.t3-harness/seed-settings.json") && [ -n "$a" ] && diff <(echo "$a") <(echo "$b")'; }
+seed_settings_kept() { vexec 'q="del(.enabledPlugins | select(. == {})) | del(.extraKnownMarketplaces | select(. == {}))"; a=$(jq -S "$q" "$HOME/.claude/settings.json") && b=$(jq -S "'"$KEPT"' + . | $q" "$HOME/.t3-harness/seed-settings.json") && [ -n "$a" ] && diff <(echo "$a") <(echo "$b")'; }
 
 # shellcheck disable=SC2016
 seed_file_kept() { vexec 'grep -q "^adopter file:" "$HOME/t3-adopter-keep.txt"'; }
@@ -603,6 +606,7 @@ run_path() {
     chain="fresh: install@head -> uninstall"
     [ "$path" = upgrade ] && chain="upgrade: install@base -> upgrade@head -> uninstall"
     seed_adopter || { say "cannot seed the adopter files"; setup=1; }
+    [ "$setup" -eq 1 ] || KEPT="$(kept_after "$t_head")" || { say "cannot read the install list of the head"; setup=1; }
     [ "$setup" -eq 1 ] || [ "$BE" = macos-tart ] || inventory vanilla "$inv" || { say "vanilla inventory failed"; setup=1; }
     if [ "$setup" -eq 0 ]; then
         if [ "$path" = upgrade ]; then

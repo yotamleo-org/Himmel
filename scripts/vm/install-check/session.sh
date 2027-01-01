@@ -33,7 +33,7 @@ bash "$H/scripts/adopt.sh" --scope project --target "$P" --commit-install </dev/
 check $? "--commit-install"
 listing installed
 echo "user settings after the install:"; jq -cS . "$HOME/.claude/settings.json"
-unchanged "$T/settings.before" "$HOME/.claude/settings.json"; check $? "(e) the install left the user's settings.json as it was (compared as JSON)"
+unchanged "$T/settings.before" "$HOME/.claude/settings.json"; check $? "(e) the install added only the history period to the user's settings.json (compared as JSON)"
 cp "$HOME/.claude/settings.json" "$T/settings.installed"
 
 step "(b) what is installed: profile and model route"

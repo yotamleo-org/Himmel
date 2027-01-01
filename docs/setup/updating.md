@@ -875,8 +875,9 @@ still need doing:
   specific to that release (a one-time migration, a config field that moved,
   a dependency bump) is carried in that release's notes, not repeated here.
 
-To keep a compressed copy of old session transcripts before Claude Code's own
-cleanup deletes them, see [Keep a copy of your session history](session-history.md).
+An update sets Claude Code's session history period to 180 days when your user
+settings name none. To choose another number, or to keep a compressed copy of old
+session transcripts before Claude Code's own cleanup deletes them, see [Keep a copy of your session history](session-history.md).
 
 ### Machine-local catch-up
 

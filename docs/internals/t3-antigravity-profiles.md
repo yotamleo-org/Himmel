@@ -534,8 +534,8 @@ station. `bash scripts/t3/agy-history-clean.sh run` is the opt-in job that does.
   then clean. The job cannot check that a copy exists, so a real run needs `--apply --copy-confirmed`: the
   second flag is your statement that the copy is done. `--apply` alone exits 2 and deletes nothing.
 - **Dry run by default.** `run` prints, per home, each conversation and work folder it would remove (id, KiB,
-  age) and a total, and changes nothing. The default age is 30 days, the same as Claude Code
-  (`--older-than <days>`); the newest 5 conversations per home stay whatever their age (`--keep-recent <n>`).
+  age) and a total, and changes nothing. The default age is 180 days, the period Himmel sets for
+  Claude Code (`--older-than <days>`); `--apply` with less exits 2 and deletes nothing. The newest 5 conversations per home stay whatever their age (`--keep-recent <n>`).
 - **What goes.** For each conversation older than the age: `<home>/antigravity-acp/conversations/<id>.db` with its
   `-wal` and `-shm` files, and everything in `brain/<id>/` except its top-level `*.md` files (the artifact files
   the Antigravity docs say a clean keeps). Age and newest-N ranking use the latest modification time across
