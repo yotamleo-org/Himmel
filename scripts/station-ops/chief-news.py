@@ -5,7 +5,6 @@ It looks at the chief's inbox, the alarm log and the open pull requests. What it
 restart repeats nothing; news that could not be sent waits there. Page: docs/internals/chief-news.md
 Usage: chief-news.py run | ended   (himmel-chief-news.service starts both)
 """
-# standalone-cli: operator — himmel-chief-news.timer starts it; `periodic-state.sh arm --unit chief-news` installs that
 import calendar
 import json
 import os
@@ -88,6 +87,7 @@ def checks(pr):
 
 
 def pulls(state):
+    """Ended checks are news when two rounds agree, so that a check that starts late is not missed."""
     fields = "number,headRefOid,isDraft,mergeable,createdAt,statusCheckRollup"
     now = {str(p["number"]): p for p in gh("pr", "list", "--state", "open", "--limit", "300", "--json", fields)}
     seen = state.setdefault("pulls", {})
@@ -106,7 +106,6 @@ def pulls(state):
         if old.get("head") != head:
             old = seen[n] = {"head": head}
         result = checks(pr)
-        # Two rounds have to agree, so that a check that starts late is not missed.
         if result and result == old.get("look") and result != old.get("told"):
             old["told"] = result
             news.append((True, f"#{n} {head} checks {result}"))

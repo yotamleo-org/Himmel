@@ -36,7 +36,6 @@ export GH_DIR="$T/gh" PATH="$T/bin:$PATH" STATION_CHECK_SEND="$T/bin/send"
 
 chief() { printf '{"chiefs":{"a":{"state":"%s","mode":"t3","primary":true,"nwo":"o/r","threadId":"chief-1"}}}\n' "$1" > "$S/cp/chief-target.json"; }
 A=1111111111111111111111111111111111111111 B=2222222222222222222222222222222222222222
-# pr <number> <version> <draft> <mergeable> <created> <tests result> [<lint result>]
 pr() {
     jq -cn --argjson n "$1" --arg h "$2" --argjson d "$3" --arg m "$4" --arg c "$5" --arg t "$6" --arg l "${7:-SUCCESS}" '
         def run($n; $r; $at): {__typename: "CheckRun", name: $n, startedAt: $at} + (if $r == "" then {status: "IN_PROGRESS", conclusion: ""} else {status: "COMPLETED", conclusion: $r} end);
