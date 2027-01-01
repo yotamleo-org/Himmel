@@ -921,7 +921,7 @@ commit_install() {
   commit_in_own_index "$own" "$branch" "${paths[@]}" \
     || { echo "  WARNING: could not commit the install - commit it by hand" >&2; mark_install_pending; }
   release_index_lock
-  rm -f "$own" "$own.lock" "$own.real" "$own.real.lock"
+  rm -f "$own" "$own.lock" "$own.real" "$own.real.lock" "$own.msg"
   say_left_out
 }
 
@@ -978,8 +978,7 @@ commit_in_own_index() {
     if edited_by_others "$f"; then git -C "$TARGET" reset -q -- "$f" || return 1; else ours+=("$f"); fi
   done
   if git -C "$TARGET" diff --cached --quiet; then return 0; fi
-  git -C "$TARGET" commit -q --no-verify -m "$msg" || return 1
-  take_out_late_edits || return 1
+  commit_ours || return 1
   [[ ${#ours[@]} -gt 0 ]] || return 0
   update_real_index "${GIT_INDEX_FILE%/*}" "$GIT_INDEX_FILE.real" || return 1
   rm -f "$(install_marker)"
@@ -991,40 +990,46 @@ say_overtaken() {
   echo "  Your own version is still in the folder; commit it yourself."
 }
 
-take_out_late_edits() {
-  local made new tree parent f
+run_hook() (
+  cd "$TARGET" || exit 1
+  hook="$(git rev-parse --git-path "hooks/$1")" || exit 1
+  shift
+  [[ ! -x "$hook" ]] || "$hook" "$@" </dev/null
+)
+
+commit_ours() {
+  local made="$base" new tree base_tree f message="$GIT_INDEX_FILE.msg"
   local -a late sign=() kept
-  made="$(git -C "$TARGET" rev-parse HEAD)" || return 1
-  if [[ "$(git -C "$TARGET" log -1 --format=%T "$made")" == "$(git -C "$TARGET" write-tree)" ]]; then
-    parent="$(git -C "$TARGET" log -1 --format=%P "$made")"
-    if [[ "$parent" != "$base" && -n "$parent" ]]; then
-      git -C "$TARGET" update-ref -m "the branch moved: take the install commit back" HEAD "$parent" "$made"
-      echo "  the branch moved while the install was being committed, so the install commit is taken back" >&2
-      return 1
-    fi
-  else
-    made=""
-  fi
+  base_tree="$(git -C "$TARGET" rev-parse -q --verify "${base:-none}^{tree}")" || base_tree="$(git -C "$TARGET" hash-object -t tree /dev/null)" || return 1
   [[ "$(git -C "$TARGET" config --type=bool commit.gpgsign)" != true ]] || sign=(-S)
-  while [[ ${#ours[@]} -gt 0 ]]; do
+  printf '%s\n' "$msg" > "$message" || return 1
+  run_hook prepare-commit-msg "$message" message || return 1
+  while :; do
     late=(); kept=()
     while IFS= read -r f; do late+=("$f"); done < <(git -C "$TARGET" diff --name-only -- "${ours[@]}")
-    [[ ${#late[@]} -gt 0 ]] || return 0
-    if [[ -z "$made" ]]; then say_overtaken "${late[@]}"; return 0; fi
-    if [[ -n "$base" ]]; then git -C "$TARGET" reset -q "$base" -- "${late[@]}"; else git -C "$TARGET" update-index --force-remove -- "${late[@]}"; fi || return 1
+    if [[ ${#late[@]} -eq 0 && "$made" != "$base" ]]; then break; fi
+    if [[ ${#late[@]} -gt 0 ]]; then
+      if [[ -n "$base" ]]; then git -C "$TARGET" reset -q "$base" -- "${late[@]}"; else git -C "$TARGET" update-index --force-remove -- "${late[@]}"; fi || return 1
+    fi
     tree="$(git -C "$TARGET" write-tree)" || return 1
-    if [[ -n "$base" && "$tree" == "$(git -C "$TARGET" rev-parse "$base^{tree}")" ]]; then
+    if [[ "$tree" == "$base_tree" && ( -n "$base" || -z "$made" ) ]]; then
       new="$base"
     else
-      new="$(git -C "$TARGET" log -1 --format=%B "$made" | git -C "$TARGET" commit-tree ${base:+-p "$base"} ${sign[@]+"${sign[@]}"} -F - "$tree")" || return 1
+      new="$(git -C "$TARGET" stripspace < "$message" | git -C "$TARGET" commit-tree ${base:+-p "$base"} ${sign[@]+"${sign[@]}"} -F - "$tree")" || return 1
     fi
-    if ! git -C "$TARGET" update-ref -m "commit (amend): $msg" HEAD "$new" "$made"; then say_overtaken "${late[@]}"; return 0; fi
-    for f in "${late[@]}"; do note_others_edit "$f"; done
+    if [[ "$new" != "$made" ]] && ! git -C "$TARGET" update-ref -m "commit: $msg" HEAD "$new" "$made"; then
+      if [[ "$made" != "$base" ]]; then say_overtaken "${late[@]}"; break; fi
+      echo "  the branch moved while the install was being committed, so nothing is committed" >&2
+      return 1
+    fi
+    made="$new"
+    for f in ${late[@]+"${late[@]}"}; do note_others_edit "$f"; done
     for f in "${ours[@]}"; do edited_by_others "$f" || kept+=("$f"); done
     ours=(${kept[@]+"${kept[@]}"})
-    made="$new"
-    [[ "$new" != "$base" ]] || { ours=(); return 0; }
+    if [[ "$made" == "$base" ]]; then ours=(); return 0; fi
+    [[ ${#ours[@]} -gt 0 ]] || return 0
   done
+  run_hook post-commit || true
 }
 
 install_plugins() {

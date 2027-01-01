@@ -309,7 +309,8 @@ for mode in first unborn only busy moved overtaken; do
 echo >> "$1"
 echo "Kept: yes" >> "$1"
 HOOK
-    chmod +x "$tl/.git/hooks/prepare-commit-msg"
+    printf '#!/bin/sh\necho ran >> "%s"\n' "$work/post-commit.log" > "$tl/.git/hooks/post-commit"
+    chmod +x "$tl/.git/hooks/prepare-commit-msg" "$tl/.git/hooks/post-commit"
   fi
   before=$(git -C "$tl" rev-parse -q --verify HEAD || true)
   if [ "$mode" = moved ]; then
@@ -317,7 +318,7 @@ HOOK
   fi
   cat > "$work/late-git-$mode/git" <<STUB
 #!/usr/bin/env bash
-case " \$* " in *" commit "*"chore: add himmel"*)
+case " \$* " in *" update-ref "*"chore: add himmel"*)
   echo late-notes.txt >> "$tl/.worktreeinclude"
   if [ "$mode" = busy ]; then
     ( unset GIT_INDEX_FILE
@@ -340,7 +341,7 @@ STUB
   [ ! -e "$tl/.git/index.lock" ] || fail "the installer left its lock on the index ($mode)"
   if [ "$mode" = moved ]; then
     [ "$(git -C "$tl" rev-parse HEAD)" = "$before" ] || fail "the install commit stays on a branch that moved meanwhile: $(git -C "$tl" log --oneline)"
-    git -C "$tl" diff --cached --name-only | grep -qx extra.txt || fail "what the user's reset left staged is gone"
+    grepq "$(git -C "$tl" diff --cached --name-only)" -x extra.txt || fail "what the user's reset left staged is gone"
     grepq "$out_tl" "the branch moved while the install was being committed" || fail "the output does not say that the branch moved: $out_tl"
     continue
   fi
@@ -354,7 +355,8 @@ STUB
   case "$mode" in
     first)
       [ "$(git -C "$tl" rev-parse HEAD^)" = "$before" ] || fail "the install is not one commit on top of the user's"
-      grepq "$(git -C "$tl" log -1 --format=%B)" -x "Kept: yes" || fail "the remade commit lost the line the project's hook added" ;;
+      grepq "$(git -C "$tl" log -1 --format=%B)" -x "Kept: yes" || fail "the install commit lacks the line the project's hook added"
+      [ "$(cat "$work/post-commit.log")" = ran ] || fail "the project's post-commit hook did not run once" ;;
     busy)
       [ "$(git -C "$tl" rev-parse HEAD^)" = "$before" ] || fail "the install is not one commit on top of the user's (busy)"
       grep -q index.lock "$work/busy.log" || fail "fixture: the other Git program did not meet the lock: $(cat "$work/busy.log")"
