@@ -10,6 +10,8 @@ KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 # shellcheck source=../../lib/canon-path.sh
 . "$HERE/../../lib/canon-path.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
@@ -157,7 +159,7 @@ w5923a="${KP}-5923-N650-relaunch-2026-10-16-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$w5923a.md"
 mkcmdline 142 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-5923-N650-relaunch-2026-10-16-r1 work
 mk_pgrep_x "$W/bin-5923a" 142
-touch -d '20 minutes ago' "$W/handover/$w5923a.md"
+portable_touch_ago 20 "$W/handover/$w5923a.md"
 o5923a="$(PATH="$W/bin-5923a:$PATH" bash "$SUT" --workers "$W/handover/$w5923a.md")"
 contains 'a WRAPPED worker running as <name>-r1 reads CLOSABLE' "$o5923a" 'workers=N650:CLOSABLE'
 contains 'an old CLOSABLE worker is counted in closable=1' "$o5923a" ' closable=1'
@@ -174,7 +176,7 @@ printf '%s\n' '# successor' '' '## Results' '' '- 13:05 LIVE — resumed' > "$s8
 printf '%s\n' '# worker' '' '## Results' '' '- 12:00 LIVE — working' "- 13:00 BLOCKED — context 80 %, RESUME written: $s8949" > "$W/handover/$w8949a.md"
 mkcmdline 143 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-8949-N660-handoff-2026-11-04 work
 mk_pgrep_x "$W/bin-8949" 143
-touch -d '20 minutes ago' "$W/handover/$w8949a.md"
+portable_touch_ago 20 "$W/handover/$w8949a.md"
 o8949a="$(PATH="$W/bin-8949:$PATH" bash "$SUT" --workers "$W/handover/$w8949a.md")"
 contains 'a BLOCKED hand-off naming its successor with its lock free reads CLOSABLE' "$o8949a" 'workers=N660:CLOSABLE'
 contains 'a BLOCKED hand-off naming its successor with its lock free is counted in closable=1' "$o8949a" ' closable=1'
@@ -184,11 +186,11 @@ printf '%s\n' '# successor' '' '## Results' '' '- 13:05 LIVE — resumed' > "$s8
 printf '%s\n' '# worker' '' '## Results' '' '- 12:00 LIVE — working' "- 13:00 BLOCKED — context 80 %, RESUME written: $s8949b" > "$W/handover/$w8949b.md"
 mkcmdline 144 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-8949-N661-odd-name-2026-11-04 work
 mk_pgrep_x "$W/bin-8949b" 144
-touch -d '20 minutes ago' "$W/handover/$w8949b.md"
+portable_touch_ago 20 "$W/handover/$w8949b.md"
 o8949b="$(PATH="$W/bin-8949b:$PATH" bash "$SUT" --workers "$W/handover/$w8949b.md")"
 case "$o8949b" in *'N661:CLOSABLE'*|*' closable='*) fail 'a BLOCKED hand-off with its lock held must not be closable' ;; *) pass 'a BLOCKED hand-off with its lock held is not closable (closable=0)' ;; esac
 printf '%s\n' '- 13:30 LIVE — working again' '- 14:00 BLOCKED — waiting on CI' >> "$W/handover/$w8949a.md"
-touch -d '20 minutes ago' "$W/handover/$w8949a.md"
+portable_touch_ago 20 "$W/handover/$w8949a.md"
 o8949c="$(PATH="$W/bin-8949:$PATH" bash "$SUT" --workers "$W/handover/$w8949a.md")"
 case "$o8949c" in *'N660:CLOSABLE'*|*' closable='*) fail 'a later ordinary BLOCKED after the hand-off must not be closable' ;; *) pass 'a later ordinary BLOCKED after the hand-off is not closable (closable=0)' ;; esac
 
@@ -672,17 +674,17 @@ printf '%s\n' '# worker' '- 10:00 LIVE — working' "- 10:40 READY 4568 $head456
 tail4568() { bash "$SUT" --workers "$d4568" 2>/dev/null | sed -E 's/.* tails=([^ ]*) .*/\1/'; }
 contains 'a fresh READY with no GO reads plain READY' "$(tail4568)" 'N568:READY'
 case "$(tail4568)" in *'!stale'*) fails=$((fails+1)); printf 'FAIL - a fresh READY must not be stale\n' ;; *) printf 'ok - a fresh READY is not stale\n' ;; esac
-touch -d '31 minutes ago' "$d4568"
+portable_touch_ago 31 "$d4568"
 contains 'a READY older than 30 minutes with no GO file reads READY!stale' "$(tail4568)" 'N568:READY!stale'
 mkdir -p "$W/handover/.locks/go"
 printf 'pr=4568\nhead=%s\n' "$head4568" > "$W/handover/.locks/go/4568.$head4568"
 [ "$(tail4568)" = N568:READY ] && printf 'ok - a READY with its GO file present is plain READY however old\n' || { fails=$((fails+1)); printf 'FAIL - GO-present READY went stale\n'; }
 rm -f "$W/handover/.locks/go/4568.$head4568"
 printf '%s\n' '# worker' "- 10:40 READY 4568 $head4568 GREEN" '- 10:41 LIVE — fixing a review finding' > "$d4568"
-touch -d '31 minutes ago' "$d4568"
+portable_touch_ago 31 "$d4568"
 [ "$(tail4568)" = N568:LIVE ] && printf 'ok - an old LIVE tail is never marked stale\n' || { fails=$((fails+1)); printf 'FAIL - old LIVE went stale\n'; }
 printf '%s\n' '# worker' '## Results' "- 10:40 READY 4568 $head4568 GREEN" '## Notes' '- READY is what to write once it is green' > "$d4568"
-touch -d '31 minutes ago' "$d4568"
+portable_touch_ago 31 "$d4568"
 contains 'a READY bullet in a later section does not hide a stale READY' "$(tail4568)" 'N568:READY!stale'
 printf '%s\n' '# worker' '## Results' "- 10:41 LIVE — holding at READY 4568 $head4568" '## Resume' '- a later step' > "$d4568"
 contains 'a later section does not hide a LIVE that holds at READY' "$(tail4568)" 'N568:READY'
