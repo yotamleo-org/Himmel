@@ -20,7 +20,7 @@ changed_paths() {
     paths=()
     while IFS= read -r -d '' p; do paths+=("$p"); done < "$tmp/changed"
 }
-scrub_rows() { git show "$1:scripts/guardrails/git-env-baseline.txt" | grep -v '^#' | LC_ALL=C sort; }
+scrub_rows() { git show "$1:scripts/guardrails/git-env-baseline.txt" | awk '!/^#/' | LC_ALL=C sort; }
 run_lint() {
     local gate=$tmp/rules/$1 p trigger added changed_only=0
     local -a paths=() source=()
@@ -65,7 +65,11 @@ run_lint() {
             from_rules scripts/ci/check-test-ratchet.sh && bash "$gate/scripts/ci/check-test-ratchet.sh" --range "$base" ;;
         git-env-scrub)
             from_rules scripts/guardrails/check-git-env-scrub.sh || return
-            added=$(LC_ALL=C comm -13 <(scrub_rows "$base") <(scrub_rows HEAD)) || return 2
+            if ! scrub_rows "$base" > "$tmp/scrub-base" || ! scrub_rows HEAD > "$tmp/scrub-head" ||
+                ! added=$(LC_ALL=C comm -13 "$tmp/scrub-base" "$tmp/scrub-head"); then
+                echo "cannot read the git-env baseline of the base or of the change"
+                return 2
+            fi
             if [ -n "$added" ]; then
                 printf 'the baseline only shrinks; scrub the git call instead of adding a row:\n%s\n' "$added"
                 return 1

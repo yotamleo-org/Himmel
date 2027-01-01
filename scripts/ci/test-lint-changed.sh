@@ -90,6 +90,13 @@ done
 row=SHELL:scripts/handover/new.sh
 git checkout -q -b quieted main && printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/new.sh && echo "$row" >> scripts/guardrails/git-env-baseline.txt && git add -A && git commit -qm quieted || exit 2
 ! scrub_lint main && red git-env-scrub && grep -q "^ *$row\$" "$t/out"; say $? "an unscrubbed call stays red when the same change adds its baseline row"
+unread() { grep -q '^FAIL git-env-scrub (exit 2):' "$t/out" && grep -q 'cannot read the git-env baseline' "$t/out"; }
+mkdir -p "$t/nosort" && printf '#!/bin/sh\nexit 1\n' > "$t/nosort/sort" && chmod +x "$t/nosort/sort" || exit 2
+! PATH="$t/nosort:$PATH" scrub_lint main && unread; say $? "a baseline that cannot be sorted stops the lint, so the added row does not slip through"
+git checkout -q -b gone main && git rm -q scripts/guardrails/git-env-baseline.txt && git commit -qm gone || exit 2
+! scrub_lint main && unread; say $? "a change without the baseline file stops the lint"
+git checkout -q -b back gone && git show main:scripts/guardrails/git-env-baseline.txt > scripts/guardrails/git-env-baseline.txt && git add -A && git commit -qm back || exit 2
+! scrub_lint gone && unread; say $? "a base without the baseline file stops the lint"
 git checkout -q -b kept quieted && echo 'echo more' >> scripts/handover/new.sh && git commit -qam kept || exit 2
 scrub_lint quieted; say $? "a row that main already has stays valid"
 git checkout -q -b repaired quieted && git show clean:scripts/handover/scrubbed.sh > scripts/handover/new.sh && cp "$t/baseline" scripts/guardrails/git-env-baseline.txt && git commit -qam repaired || exit 2
