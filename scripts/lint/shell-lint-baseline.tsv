@@ -177,13 +177,13 @@ scripts/eval/test-harness-run.sh	gnu-flag	2	The runner test reads Linux process 
 scripts/eval/test-worktree-latency-curve.sh	errexit	1
 scripts/eval/worker-digest/test-worker-ledger.sh	gnu-flag	1	The status publication test reads Linux lock data to observe a waiting writer. If the lock table is absent or unreadable, the fixture waits until the deadline at scripts/eval/worker-digest/test-worker-ledger.sh:818.
 scripts/eval/worktree-latency-curve.sh	errexit	1
-scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	The systemd teardown proof supplies Linux uptime to the observer, which stops without kernel uptime at scripts/state/observe.sh:365 and rejects a missing sample at :368. Teardown only signals processes whose readable environment contains its marker at scripts/evidence/drivers/himmel/12684.sh:66.
 scripts/evidence/drivers/himmel/12704.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	The sampler proof supplies synthetic Linux memory pressure when the fixture matches the procfs probe at scripts/evidence/drivers/himmel/12721.sh:94.
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	The bwrap proof compares Linux PID namespaces inside and outside the sandbox. The probe requires readable and distinct namespace IDs at scripts/evidence/drivers/himmel/12829.sh:20 and :21, and the driver rejects a failed probe at :30.
 scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	Linux process ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13325.sh:16.
-scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	The timeout proof uses Linux process stat to clean up its synthetic session. The cleanup skips unreadable entries at scripts/evidence/drivers/himmel/13376.sh:19 and checks the session ID before signaling at :22.
 scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	Linux remote chief ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13479.sh:16.
 scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	Linux hook ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13692.sh:16.
 scripts/evidence/drivers/himmel/13856.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
