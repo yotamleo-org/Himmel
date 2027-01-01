@@ -1359,7 +1359,7 @@ scan_rest() (
 )
 
 boat_scan() {
-    local repo="${WT:-.}" head="" from ref="" base tree commit SEND_TREE=""
+    local repo="${WT:-.}" head="" from ref="" base tree commit
     SCAN_HEAD=""
     for from in "$repo" "$REPO_ROOT"; do ref=$(cd "$from" && cr_default_base_ref) && break; done
     scan_rules "$from" "$ref" && scan_words "$@" || return 1
@@ -1398,8 +1398,6 @@ instabox_scan_once() (
     key=$(instabox_scan_key "$@") && [[ "$key" =~ ^[0-9a-f]{40}$ ]] || return 1
     mark="$scans/$head-$key"
     rm -rf "$SCRATCH/tree" "$SCRATCH/scan.git" && mkdir "$SCRATCH/tree" && as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" read-tree "$head" || return 1
-    [ -z "$SEND_TREE" ] || as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
-        -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
     [ ! -f "$mark" ] || return 0
     for file in "$scans"/*-"$key"; do
         [ ! -f "$file" ] || [ "$base" -nt "$file" ] || base="$file"
@@ -1555,7 +1553,7 @@ instabox_eligible() {
         if [ -n "$WT" ]; then
             changes=$(git -C "$repo" merge-base "$main" "$head") && ! instabox_fenced_change "$changes" ||
                 { log "instabox refused: the unpublished change cannot be cleared"; return 1; }
-            SEND_TREE=1
+            SEND_TREE=$changes
         fi
         texts="$texts $aliases"
     fi
@@ -1572,6 +1570,7 @@ instabox_eligible() {
     [ -n "$WT" ] || { payload_is_head && ! instabox_fenced_change "$base"; } || { log "instabox refused: payload verification failed"; return 1; }
     { scan_rules "$repo" "$main" && scan_words "$@" && instabox_scan_tree && { [ -n "$WT" ] || instabox_payload; }; } >/dev/null 2>&1 ||
         { scan_refused; exit 125; }
+    [ -z "$SEND_TREE" ] || instabox_pack || { log "instabox refused: cannot pack the change"; return 1; }
 }
 
 offer_instabox() {
@@ -1613,7 +1612,7 @@ offer_instabox() {
 }
 
 cmd_scan() {
-    local repo=. SEND_TREE=""
+    local repo=.
     [ -n "$PAYLOAD" ] || die 2 "$USAGE"
     setup
     stage_payload
@@ -1689,7 +1688,7 @@ cmd_run() {
     done
     if [ -n "$INSTA_ID" ]; then
         rc=125
-        if instabox_copy "$dest" "$url" "$head"; then instabox_run "$dest" "$@"; rc=$?; else log "instabox copy failed"; fi
+        if instabox_copy "$dest" "$url" "$head" "$SEND_TREE"; then instabox_run "$dest" "$@"; rc=$?; else log "instabox copy failed"; fi
         log "provider=instabox machine=$machine commit=$head exit=$rc"
         exit "$rc"
     fi
