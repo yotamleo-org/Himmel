@@ -260,6 +260,10 @@ wire_antigravity_hooks() {
     echo "  the Antigravity checks are already in $settings"
     return 0
   fi
+  if [[ -n "$old" && "$old" != *antigravity-checks.sh* ]]; then
+    echo "wire-pretooluse-hooks: $settings has an entry of your own named $WIRE_ANTIGRAVITY_KEY -- give it another name, then install again" >&2
+    return 1
+  fi
   if [[ "$dry_run" -eq 1 ]]; then
     echo "DRY: merge the Antigravity checks into $settings"
     return 0

@@ -60,8 +60,10 @@ esac
 cd "$(printf '%s' "$call" | jq -r .cwd)" 2>/dev/null ||
   refuse "himmel: the folder of this call cannot be opened, so the call was refused."
 
+ran=0
 for entry in "$@"; do
   case "|${entry%%=*}|" in *"|$tool|"*) ;; *) continue ;; esac
+  ran=1
   name="${entry#*=}"
   check="$root/scripts/hooks/$name"
   [ -r "$check" ] || refuse "himmel: the check $name is missing, so the call was refused. $repair"
@@ -76,4 +78,5 @@ for entry in "$@"; do
     *) refuse "himmel: the check $name could not run (exit $code), so the call was refused. $repair $said" ;;
   esac
 done
+[ "$ran" -eq 1 ] || [ "$tool" = Agent ] || refuse "himmel: no check of this project covers a $tool call, so it was refused. $repair"
 exit 0

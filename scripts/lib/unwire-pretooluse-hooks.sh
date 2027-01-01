@@ -160,7 +160,7 @@ unwire_antigravity_hooks() {
   settings_link_refused "$settings" && return 1
   [ -s "$settings" ] || return 0
   # shellcheck disable=SC2016  # a jq program: $k is a jq binding
-  if ! out=$(jq --arg k "$_UNWIRE_ANTIGRAVITY_KEY" 'if has($k) then del(.[$k]) else empty end' "$settings"); then
+  if ! out=$(jq --arg k "$_UNWIRE_ANTIGRAVITY_KEY" 'if (.[$k] | tostring | contains("antigravity-checks.sh")) then del(.[$k]) else empty end' "$settings"); then
     echo "unwire-pretooluse-hooks: $settings could not be read as a hook list -- left unchanged" >&2
     return 1
   fi

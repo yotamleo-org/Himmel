@@ -162,6 +162,12 @@ case_checks() {
       names_the_install "checks: without $f the call is refused and the install is named"
       mv "$X/away" "$P/$f"
     done
+    f=scripts/harnesses/antigravity.json
+    cp "$P/$f" "$X/away"
+    jq '.tool_map.tools.read_file.claude = "NewRead"' "$X/away" > "$P/$f"
+    ask "$P" "$P" read_file "$(path_args "$P/notes.txt")"
+    names_the_install "checks: a tool that none of the checks covers is refused"
+    mv "$X/away" "$P/$f"
     mkdir "$X/nojq"
     for f in "$X/bin"/*; do [ "${f##*/}" = jq ] || ln -s "$f" "$X/nojq/${f##*/}"; done
     [ -e "$X/nojq/sh" ] || ln -s /bin/sh "$X/nojq/sh"
@@ -228,6 +234,33 @@ case_broken() {
   echo DONE
 }
 
+case_named() {
+  new_case
+  mkdir "$P/.agents"
+  printf '{"%s":{"Stop":[{"type":"command","command":"echo bye >&2"}]}}\n' "$KEY" > "$P/.agents/hooks.json"
+  cp "$P/.agents/hooks.json" "$X/hooks.before"
+  install_it
+  if cmp -s "$X/hooks.before" "$P/.agents/hooks.json"; then ok "named: an entry of the user with our name is left alone"; else bad "named: the entry changed"; fi
+  says "named: the closing text says that no checks are set up" '^Antigravity: this install set up no checks, because a step failed'
+  uninstall_it "named: the uninstall completes"
+  if cmp -s "$X/hooks.before" "$P/.agents/hooks.json"; then ok "named: the uninstall leaves it too"; else bad "named: the uninstall changed it"; fi
+  echo DONE
+}
+
+case_empty() {
+  new_case
+  mkdir "$P/.agents"
+  : > "$P/.agents/hooks.json"
+  if install_it; then
+    if [ -f "$P/.agents/hooks.json" ] && [ ! -s "$P/.agents/hooks.json" ]; then ok "empty: an empty file is left alone"; else bad "empty: the file changed"; fi
+    says "empty: the closing text says so" "$LEFT_ALONE"
+  fi
+  rm "$P/.agents/hooks.json"
+  mkfifo "$P/.agents/hooks.json"
+  if install_it; then says "empty: a pipe in its place does not stop the install" "$LEFT_ALONE"; fi
+  echo DONE
+}
+
 case_link() {
   new_case
   mkdir "$X/home/shared" && ln -s "$X/home/shared" "$P/.agents"
@@ -249,7 +282,7 @@ case_dry() {
   echo DONE
 }
 
-cases="checks user broken link dry"
+cases="checks user broken named empty link dry"
 for c in $cases; do "case_$c" > "$TMP/$c.out" 2>&1 & done
 wait
 failed=0
