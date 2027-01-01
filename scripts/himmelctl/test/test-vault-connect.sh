@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Promise: a project is connected to a notes vault the user already has, and every file that was in it stays as it was.
+set -uo pipefail
+
+repo_root=$(git rev-parse --show-toplevel) || exit 1
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
+. "$repo_root/scripts/lib/hermetic-path.sh"
+. "$repo_root/scripts/lib/canon-path.sh"
+. "$repo_root/scripts/lib/sha256-bin.sh"
+wizard="$repo_root/scripts/himmelctl/bin.js"
+vaults_js="$repo_root/scripts/himmelctl/lib/vaults.js"
+
+fail() { echo "FAIL: $1" >&2; exit 1; }
+ok() { echo "ok: $1"; }
+command -v node >/dev/null 2>&1 || fail "node required"
+command -v jq >/dev/null 2>&1 || fail "jq required"
+[ -n "$_SHA256_CMD" ] || fail "sha256sum or shasum required"
+node_bin=$(command -v node)
+
+work_raw=$(mktemp -d -t himmelctl-vault.XXXXXX) || fail "mktemp failed"
+trap 'rm -rf "$work_raw"' EXIT
+work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
+
+export HOME="$work/home"
+mkdir -p "$HOME/.claude" || fail "cannot create $HOME"
+export CLAUDE_CONFIG_DIR="$HOME/.claude"
+export HIMMELCTL_CACHE_DIR="$work/cache" HIMMEL_LUNA_CONFIG_PATH="$work/cache/luna-config.json"
+export HIMMEL_PROVENANCE_DIR="$work/prov"
+export HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0
+export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
+unset HIMMEL_REPO HANDOVER_DIR HIMMELCTL_REPO_ROOT LUNA_VAULT_PATH HIMMEL_CONFIG_DIR XDG_CONFIG_HOME CLAUDE_END_SESSION_WIKI
+{ git config --global user.name t && git config --global user.email t@example.invalid && git config --global init.defaultBranch main; } || fail "git config failed"
+
+core_bin="$work/core-bin"
+mkdir -p "$core_bin" || fail "cannot create $core_bin"
+ln -s "$node_bin" "$core_bin/node" || fail "cannot link node"
+cat > "$core_bin/claude" <<'STUB' || fail "cannot write the claude stub"
+#!/usr/bin/env bash
+[ "${1:-}" != --version ] || echo "2.1.357 (Claude Code)"
+STUB
+printf '#!/usr/bin/env bash\nexit 0\n' > "$core_bin/npm"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/qmd.log"\n' "$work" > "$core_bin/qmd"
+chmod +x "$core_bin/claude" "$core_bin/npm" "$core_bin/qmd" || fail "chmod failed"
+clean_path=$(scrub_path "$PATH" node npm bun qmd uv pipx pre-commit graphify claude)
+export PATH="$core_bin:$clean_path"
+
+clone="$work/clone"
+mkdir -p "$clone/scripts/lanes" "$clone/scripts/machine-setup" "$clone/scripts/install" || fail "cannot create $clone"
+cp "$repo_root/scripts/lanes/lanes.json" "$clone/scripts/lanes/" || fail "cp lanes.json failed"
+cp "$repo_root/scripts/install/manifest.json" "$clone/scripts/install/" || fail "cp manifest.json failed"
+printf '{ "plugins": [] }\n' > "$clone/scripts/machine-setup/full-plugin-enable.json"
+printf '#!/usr/bin/env bash\nexec bash "%s/scripts/adopt.sh" "$@"\n' "$repo_root" > "$clone/scripts/adopt.sh"
+
+new_repo() { { mkdir -p "$1" && git -C "$1" init -q && git -C "$1" commit -q --allow-empty -m init; } || fail "cannot create $1"; }
+new_vault() {
+  mkdir -p "$1/.obsidian" "$1/Diary" || fail "cannot create $1"
+  printf '{}\n' > "$1/.obsidian/app.json"
+  printf 'the dentist is on Tuesday\n' > "$1/Diary/one.md"
+  printf 'bread, milk\n' > "$1/List.md"
+}
+sums() { ( cd "$1" && find . -type f ! -path './Himmel/*' -exec "$_SHA256_CMD" {} + | LC_ALL=C sort ); }
+profile() {
+  jq --arg p "$2" --argjson more "${3:-{\}}" '.vault = ({mode: "existing", path: $p} + $more)' \
+    "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$1" || fail "cannot write the profile"
+}
+install() { ( cd "$1" && shift && HIMMELCTL_REPO_ROOT="$clone" node "$wizard" install "$@" </dev/null ) > "$work/out" 2>&1; }
+in_project() { ( cd "$1" && shift && node "$wizard" "$@" </dev/null ) > "$work/out" 2>&1; }
+connected() { jq -r '.env.LUNA_VAULT_PATH // "none"' "$1/.claude/settings.local.json"; }
+said() { grep -qF -- "$1" "$work/out" || { cat "$work/out" >&2; fail "$2"; }; }
+
+vault="$work/My notes"
+new_vault "$vault"
+new_vault "$work/second"
+mkdir -p "$HOME/.config/obsidian" "$HOME/Library/Application Support/obsidian" || fail "mkdir failed"
+jq -n --arg a "$work/second" --arg b "$vault" --arg c "$work/gone" \
+  '{vaults: {x: {path: $a, ts: 1}, y: {path: $b, ts: 2}, z: {path: $c, ts: 3}}}' > "$HOME/.config/obsidian/obsidian.json" || fail "cannot write Obsidian's list"
+cp "$HOME/.config/obsidian/obsidian.json" "$HOME/Library/Application Support/obsidian/" || fail "cp failed"
+want=$(jq -nc --arg a "$work/second" --arg b "$vault" '[{name: "My notes", path: $b}, {name: "second", path: $a}]')
+for os in linux darwin; do
+  got=$(node -p 'JSON.stringify(require(process.argv[1]).knownVaults({ platform: process.argv[2] }))' "$vaults_js" "$os")
+  [ "$got" = "$want" ] || fail "a: on $os the vaults are $got"
+done
+ok "a: Obsidian's own list is read on Linux and on a Mac, last used first, without a vault that is gone"
+
+p1="$work/p1"; new_repo "$p1"
+before=$(sums "$vault")
+profile "$work/profile.json" "$vault"
+install "$p1" --dry-run --from-profile "$work/profile.json" || { cat "$work/out" >&2; fail "b: the preview failed"; }
+said "session notes of this project go into $vault/Himmel. Nothing else in $vault is changed." "b: the preview does not name the folder"
+[ ! -e "$vault/Himmel" ] || fail "b: the preview wrote into the vault"
+install "$p1" --from-profile "$work/profile.json" || { cat "$work/out" >&2; fail "b: the install failed"; }
+[ "$(connected "$p1")" = "$vault/Himmel" ] || fail "b: the project is connected to $(connected "$p1")"
+[ "$(sums "$vault")" = "$before" ] || fail "b: the install changed a file of the vault"
+[ ! -e "$work/qmd.log" ] || fail "b: the search was touched without the choice: $(cat "$work/qmd.log")"
+grep -qF "$vault" "$HOME/.himmel/himmel.conf" "$HIMMEL_LUNA_CONFIG_PATH" 2>/dev/null && fail "b: the vault was written for the whole computer"
+ok "b: an install connects an ordinary vault for this project only and leaves its files alone"
+
+printf '{"crystallize": false}\n' > "$p1/.claude/end-session-wiki.json"
+for minute in 00 05; do
+  printf '{"timestamp":"2027-01-01T10:%s:00Z","message":{"role":"assistant","content":[{"type":"text","text":"the made-up session is over"}]}}\n' "$minute"
+done > "$work/transcript.jsonl"
+hook=$(jq -r '[.hooks.SessionEnd[].hooks[].command][0]' "$p1/.claude/settings.local.json")
+jq -n --arg t "$work/transcript.jsonl" --arg c "$p1" '{transcript_path: $t, cwd: $c, session_id: "s1", reason: "other", hook_event_name: "SessionEnd"}' |
+  CLAUDE_PROJECT_DIR="$p1" LUNA_VAULT_PATH="$(connected "$p1")" bash -c "$hook" > "$work/out" 2>&1
+note=$(find "$vault/Himmel/sessions" -name '*.md')
+{ [ -f "$note" ] && grep -q 'the made-up session is over' "$note"; } || { cat "$work/out" >&2; fail "c: no session note in $vault/Himmel"; }
+[ "$(sums "$vault")" = "$before" ] || fail "c: the session note changed a file of the vault"
+ok "c: a session note lands in Himmel's own folder"
+
+mkdir -p "$HOME/.himmel"
+printf 'LUNA_VAULT_PATH=%s\n' "$work/second" > "$HOME/.himmel/himmel.conf"
+bash "$repo_root/scripts/lib/station-env.sh" write "$p1/.claude/settings.local.json" > "$work/out" 2>&1 || fail "d: station-env.sh failed"
+[ "$(connected "$p1")" = "$vault/Himmel" ] || fail "d: an update moved the project to $(connected "$p1")"
+rm "$HOME/.himmel/himmel.conf"
+ok "d: an update keeps the vault chosen for the project"
+
+theirs="$work/theirs"; new_vault "$theirs"; mkdir "$theirs/Himmel"; printf 'my sky photos\n' > "$theirs/Himmel/sky.md"
+all=$(cd "$theirs" && find . -type f -exec "$_SHA256_CMD" {} + | LC_ALL=C sort)
+p2="$work/p2"; new_repo "$p2"
+profile "$work/profile2.json" "$theirs"
+install "$p2" --from-profile "$work/profile2.json" && fail "e: the install took a folder of the user's"
+said "$theirs/Himmel is there already and is not Himmel's. Nothing was written." "e: the refusal does not say why"
+[ -z "$(git -C "$p2" status --porcelain --ignored)" ] || fail "e: the refused install changed the project"
+profile "$work/profile2.json" "$theirs" '{"folder": "Agent notes"}'
+install "$p2" --from-profile "$work/profile2.json" || { cat "$work/out" >&2; fail "e: the install with another name failed"; }
+[ "$(connected "$p2")" = "$theirs/Agent notes" ] || fail "e: connected to $(connected "$p2")"
+[ "$(cd "$theirs" && find . -type f ! -path './Agent notes/*' -exec "$_SHA256_CMD" {} + | LC_ALL=C sort)" = "$all" ] || fail "e: a file of the vault changed"
+ok "e: a folder Himmel of the user's own is never used; another name works"
+
+in_project "$p2" vault connect "$vault" --with-search || { cat "$work/out" >&2; fail "f: vault connect failed"; }
+[ "$(connected "$p2")" = "$vault/Himmel" ] || fail "f: connected to $(connected "$p2")"
+grep -q "^collection add $vault --name my-notes-" "$work/qmd.log" || fail "f: the vault was not given to the search: $(cat "$work/qmd.log")"
+new_repo "$work/p3"
+in_project "$work/p3" vault connect "$vault" && fail "f: a project without himmel was connected"
+[ ! -e "$work/p3/.claude" ] || fail "f: the refused connect wrote into the project"
+ok "f: a second project shares the vault, with the search when it is chosen"
+
+in_project "$p2" vault disconnect || { cat "$work/out" >&2; fail "g: vault disconnect failed"; }
+[ "$(connected "$p2")" = none ] || fail "g: still connected to $(connected "$p2")"
+jq -e '[.hooks.SessionEnd[]?] == []' "$p2/.claude/settings.local.json" >/dev/null || fail "g: the session hook is still there"
+[ "$(connected "$p1")" = "$vault/Himmel" ] || fail "g: the other project lost its vault"
+{ [ -f "$note" ] && [ "$(sums "$vault")" = "$before" ]; } || fail "g: the vault changed"
+ok "g: disconnect changes this project only and leaves the vault as it is"

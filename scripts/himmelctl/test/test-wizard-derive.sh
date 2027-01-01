@@ -200,23 +200,25 @@ out=$(PATH="$cD" HOME="$hD" HIMMELCTL_CACHE_DIR="$hD.himmelctl-cache" HIMMEL_LUN
       "$node_bin" "$wizard" install --from-profile "$cacheD" \
       </dev/null 2>&1); rc=$?
 set -e
-[ "$rc" -ne 0 ] || fail "caseD: vault=existing unstamped (non-dry-run) should exit non-zero (got rc=$rc): $out"
-grepq "$out" -i 'deferred' \
-  || fail "caseD: expected the O1-deferral refusal message (got: $out)"
-grepq "$out" '^derived:' \
-  && fail "caseD: vault=existing unstamped must derive nothing (got: $out)"
-[ -f "$fixtureD/wire-luna-vault-calls.log" ] \
-  && fail "caseD: unstamped must NOT invoke wire-luna-vault.sh (got: $(cat "$fixtureD/wire-luna-vault-calls.log"))"
-[ -f "$fixtureD/luna-upgrade-all-calls.log" ] \
-  && fail "caseD: unstamped must NOT invoke luna-upgrade-all.sh (got: $(cat "$fixtureD/luna-upgrade-all-calls.log"))"
+[ "$rc" -ne 0 ] || fail "caseD: a vault folder that does not exist should exit non-zero (got rc=$rc): $out"
+grepq "$out" -F "there is no folder $work/caseD-vault" \
+  || fail "caseD: expected the missing folder to be named (got: $out)"
+[ -f "$fixtureD/adopt-calls.log" ] \
+  && fail "caseD: a missing vault must not start the install (got: $(cat "$fixtureD/adopt-calls.log"))"
+mkdir -p "$work/caseD-vault"
 set +e
 out2=$(PATH="$cD" HOME="$hD" HIMMELCTL_CACHE_DIR="$hD.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hD.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
        HIMMELCTL_REPO_ROOT="$fixtureD" \
        "$node_bin" "$wizard" install --dry-run --from-profile "$cacheD" \
        </dev/null 2>&1); rc2=$?
 set -e
-[ "$rc2" -eq 0 ] || fail "caseD: vault=existing unstamped --dry-run should exit 0 (got rc=$rc2): $out2"
-echo "ok: caseD adopter + vault=existing UNSTAMPED -> deferral refusal, zero shell-outs, non-zero (non-dry-run)/0 (dry-run)"
+[ "$rc2" -eq 0 ] || fail "caseD: the preview of an ordinary vault should exit 0 (got rc=$rc2): $out2"
+grepq "$out2" -E 'derived:.*adopt\.sh --profile core --scope project$' \
+  || fail "caseD: an ordinary vault must get the core install (got: $out2)"
+grepq "$out2" -F 'luna-upgrade-all.sh' \
+  && fail "caseD: an ordinary vault must never be upgraded from the template (got: $out2)"
+[ -z "$(ls -A "$work/caseD-vault")" ] || fail "caseD: the preview wrote into the vault"
+echo "ok: caseD vault=existing without the template stamp -> a missing folder is refused, an ordinary vault gets the core install and no template upgrade"
 
 stubL="$work/caseL"; mkdir -p "$stubL"
 cL=$(build_path "$stubL" bash git jq python3 npm -- )

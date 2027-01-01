@@ -22,6 +22,8 @@ const depsEngineLib = require('./lib/deps-engine.js');
 const adopterProfileLib = require('./lib/adopter-profile.js');
 const contributorProfileLib = require('./lib/contributor-profile.js');
 const lunaConfigLib = require('./lib/luna-config.js');
+const vaultsLib = require('./lib/vaults.js');
+const { isStampedLunaVault } = vaultsLib;
 const bridgePersistenceLib = require('./lib/bridge-persistence.js');
 const uiServiceLib = require('./lib/ui-service.js');
 const cadenceEmitLib = require('./lib/cadence-emit.js');
@@ -168,6 +170,14 @@ commands:
                           time; --guard adds launch-guard's verdict
   projects remove <path>  operator-only: unwire a given project's station items,
                           strip its local files, drop it from the list
+  vault list [--json]     the notes vaults Obsidian knows on this computer
+  vault connect <vault> [--name <folder>] [--with-search] [--dry-run]
+                          session notes of this project go into one folder of
+                          himmel's own in that vault (default: Himmel); nothing
+                          else in the vault is changed. --with-search also lets
+                          agents search the whole vault
+  vault disconnect        takes the connection out of this project; the vault
+                          stays as it is, with the notes written so far
   ensure                  converge this target toward its desired manifest state:
                           installs/wires whatever status reports red/degraded.
                           By default this is CONVERGE-ONLY —
@@ -380,6 +390,7 @@ const ALLOWED_OPTIONS = {
   scope: ['yes', 'dryRun'],
   bridge: ['dryRun'],
   gaps: ['fromProfile', 'preset', 'json'],
+  vault: ['json', 'name', 'withSearch', 'dryRun'],
 };
 const DEPS_VERB_ALLOWED_OPTIONS = {
   status: ['json'],
@@ -397,6 +408,7 @@ const OPTION_FLAGS = {
   guard: '--guard',
   writeTracked: '--write-tracked',
   preset: '--preset',
+  name: '--name',
   purgeState: '--purge-state',
   port: '--port',
   allowAgentSession: '--allow-agent-session',
@@ -416,6 +428,7 @@ const OPTION_DEFAULTS = {
   prune: false,
   writeTracked: false,
   preset: null,
+  name: null,
   purgeState: false,
   port: null,
   allowAgentSession: false,
@@ -448,6 +461,9 @@ function parseArgs(argv) {
     projectsVerb: null,
     guard: false,
     projectsPath: null,
+    vaultVerb: null,
+    vaultPath: null,
+    name: null,
     trustVerb: null,
     bridgeVerb: null,
     targetScope: null,
@@ -534,6 +550,9 @@ function parseArgs(argv) {
         break;
       case 'projects':
         if (!setSubcommand('projects')) return args;
+        break;
+      case 'vault':
+        if (!setSubcommand('vault')) return args;
         break;
       case '--port': {
         const raw = argv[++i];
@@ -793,6 +812,14 @@ function parseArgs(argv) {
       case '--write-tracked':
         args.writeTracked = true;
         break;
+      case '--name':
+        args.name = argv[++i];
+        if (args.name === undefined) {
+          console.error('himmelctl: --name requires a folder name');
+          process.exitCode = 2;
+          return args;
+        }
+        break;
       case '--preset':
         args.preset = argv[++i];
         if (args.preset === undefined) {
@@ -805,6 +832,10 @@ function parseArgs(argv) {
         if (args.subcommand === 'projects' && !a.startsWith('-')) {
           if (args.projectsVerb === null && a === 'remove') { args.projectsVerb = 'remove'; break; }
           if (args.projectsVerb === 'remove' && args.projectsPath === null) { args.projectsPath = a; break; }
+        }
+        if (args.subcommand === 'vault' && !a.startsWith('-')) {
+          if (args.vaultVerb === null) { args.vaultVerb = a; break; }
+          if (args.vaultVerb === 'connect' && args.vaultPath === null) { args.vaultPath = a; break; }
         }
         console.error(`himmelctl: unknown argument: ${a}`);
         console.error("Run 'himmelctl --help' for usage.");
@@ -921,7 +952,7 @@ const SCOPE_HELP = {
 const VAULT_HELP = {
   none: 'skip companion vault setup and the Telegram bridge',
   'default-template': 'scaffold a fresh vault from templates/luna-second-brain',
-  existing: 'point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)',
+  existing: 'connect the Obsidian vault you already have; himmel adds one folder named Himmel and leaves your notes as they are (a vault made from the himmel template is upgraded in place)',
 };
 
 const HANDOVER_REGISTER_HELP = {
@@ -1319,7 +1350,10 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
   const hasVault = vaultMode !== 'none';
   let vaultPath = '';
   if (hasVault) {
-    vaultPath = await askPath(vaultMode === 'existing' ? ask : other, '? vault path (default: ~/Documents/luna)\n> ', '~/Documents/luna');
+    const known = vaultMode === 'existing' ? vaultsLib.knownVaults().map((v) => v.path) : [];
+    if (known.length > 0) console.log(`Obsidian knows these vaults:\n${known.map((v) => `  ${v}`).join('\n')}`);
+    const first = known[0] || '~/Documents/luna';
+    vaultPath = await askPath(vaultMode === 'existing' ? ask : other, `? vault path (default: ${first})\n> `, first);
   }
 
   const handoverMode = await askNumberedEnum(other, 'handover', ['inline', 'external'], preset.handoverMode, HANDOVER_HELP);
@@ -1491,6 +1525,9 @@ function loadProfile(p, persist = false) {
   checkEnum('vault.mode', obj.vault.mode, ['none', 'default-template', 'existing']);
   if (obj.vault.mode !== 'none' && (typeof obj.vault.path !== 'string' || obj.vault.path === '')) {
     profileError(p, `field 'vault.path' is required when vault.mode=${obj.vault.mode}`);
+  }
+  if (obj.vault.folder !== undefined && typeof obj.vault.folder !== 'string') {
+    profileError(p, "field 'vault.folder' must be a string when present");
   }
   if (!obj.handover || typeof obj.handover !== 'object' || Array.isArray(obj.handover)) {
     profileError(p, "field 'handover' must be an object");
@@ -1793,22 +1830,6 @@ async function offerSaveProfile(answers) {
       } catch (_e) {
       }
     }
-  }
-}
-
-function isStampedLunaVault(vaultPath) {
-  const stampFile = path.join(vaultPath, '.vault-template.json');
-  let raw;
-  try {
-    raw = fs.readFileSync(stampFile, 'utf8');
-  } catch (_e) {
-    return false;
-  }
-  try {
-    const obj = JSON.parse(raw);
-    return Boolean(obj) && obj.template === 'luna-second-brain';
-  } catch (_e) {
-    return false;
   }
 }
 
@@ -2953,6 +2974,7 @@ async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaul
     dryRun: Boolean(dryRun),
     pluginFailures: pluginResult ? pluginResult.failed : null,
     vaultScaffolded: vaultScaffolded !== false,
+    connectedVault: !dryRun && answers.scope !== 'user' && vaultsLib.connectedFolder(projectTargetDir()),
     pluginTotal: pluginResult ? pluginResult.total : 0,
     vaultPath: answers.vault && answers.vault.path ? expandHome(answers.vault.path) : '',
     handoverPath: answers.handover && answers.handover.path ? expandHome(answers.handover.path) : '',
@@ -3041,18 +3063,47 @@ function applyPluginStep(answers) {
   return { rc: 0, failed: [], total: 0 };
 }
 
+function vaultPreview({ path: vault, folder, search }) {
+  return `notes vault: session notes of this project go into ${folder}. Nothing else in ${vault} is changed.`
+    + (search ? ' The local search reads the whole vault.' : '');
+}
+
+function connectOwnVault({ path: vault, name, search }, project) {
+  const r = vaultsLib.connect(project, vault, name);
+  if (r.error) {
+    console.error(`himmelctl: ${r.error}.`);
+    return 1;
+  }
+  console.log(`himmelctl: connected ${r.folder}. To undo it, in this project: himmelctl vault disconnect`);
+  if (search && !vaultsLib.addToSearch(vault)) {
+    const again = ['himmelctl', 'vault', 'connect', shellQuote(vault), ...(name ? ['--name', shellQuote(name)] : []), '--with-search'];
+    console.error(`himmelctl: the local search does not hold ${vault} yet. Try again in this project: ${again.join(' ')}`);
+    return 1;
+  }
+  return 0;
+}
+
 async function runPlan(answers, args) {
   const vaultExisting = Boolean(answers.vault && answers.vault.mode === 'existing');
   let existingVaultPlan = null;
+  let ownVault = null;
 
   if (vaultExisting) {
     process.stdout.write(serialize(answers) + '\n');
     const vaultPath = expandHome(answers.vault.path);
-    if (!isStampedLunaVault(vaultPath)) {
-      console.log('himmelctl: non-luna→luna conversion is deferred.');
-      return args.dryRun ? 0 : 1;
+    if (isStampedLunaVault(vaultPath)) {
+      existingVaultPlan = deriveExistingVaultPlan(answers);
+    } else {
+      const own = vaultsLib.ownFolder(vaultPath, answers.vault.folder);
+      const refused = answers.scope === 'user' ? 'a vault of your own is connected to one project: install with --scope project' : own.error;
+      if (refused) {
+        console.error(`himmelctl: ${refused}.`);
+        return 1;
+      }
+      ownVault = { path: vaultPath, name: answers.vault.folder, folder: own.folder, search: answers.qmd === true };
+      answers.vault = { mode: 'none', path: '' };
+      console.log(vaultPreview(ownVault));
     }
-    existingVaultPlan = deriveExistingVaultPlan(answers);
   }
 
   let vaultScaffolded = true;
@@ -3172,6 +3223,11 @@ async function runPlan(answers, args) {
       const applyRc = runSpawn(existingVaultPlan.apply);
       if (applyRc !== 0) return applyRc;
       if (await interrupted()) return 130;
+    }
+    if (ownVault) {
+      provStep = 'vault';
+      const vaultRc = connectOwnVault(ownVault, projectTargetDir());
+      if (vaultRc !== 0) return vaultRc;
     }
     if (overlayCmd) {
       provStep = 'overlay';
@@ -4003,6 +4059,48 @@ function cmdProjects(args) {
     if (r.guard) console.log(`  guard: ${r.guard}`);
   }
   return 0;
+}
+
+function cmdVault(args) {
+  const project = projectTargetDir();
+  if (args.vaultVerb === 'list') {
+    const vaults = vaultsLib.knownVaults();
+    if (args.json) console.log(JSON.stringify(vaults, null, 2));
+    else if (vaults.length > 0) for (const v of vaults) console.log(`${v.name}  ${v.path}`);
+    else console.log('Obsidian knows no vault on this computer. Name the folder yourself: himmelctl vault connect <folder>');
+    return 0;
+  }
+  if (args.vaultVerb === 'disconnect') {
+    if (args.dryRun) {
+      console.log(`would disconnect: ${vaultsLib.connectedFolder(project) || 'nothing, no vault is connected'}`);
+      return 0;
+    }
+    provOpen(args);
+    const r = vaultsLib.disconnect(project);
+    if (r.error) console.error(`himmelctl: ${r.error}.`);
+    else console.log(r.folder ? `himmelctl: disconnected. ${r.folder} stays as it is.` : 'himmelctl: no vault is connected to this project.');
+    return r.error ? 1 : 0;
+  }
+  if (args.vaultVerb !== 'connect' || !args.vaultPath) {
+    console.error('himmelctl: usage: himmelctl vault list | connect <vault> [--name <folder>] [--with-search] | disconnect');
+    return 2;
+  }
+  if (stateLib.listTargets({ forDir: project }).length === 0) {
+    console.error(`himmelctl: himmel is not installed in ${project}. Go to the folder of your project first.`);
+    return 2;
+  }
+  const vault = path.resolve(expandHome(args.vaultPath));
+  const name = args.name || undefined;
+  const own = vaultsLib.ownFolder(vault, name);
+  if (own.error) {
+    console.error(`himmelctl: ${own.error}${own.state === 'taken' ? ' with --name <folder>' : ''}.`);
+    return 1;
+  }
+  const choice = { path: vault, name, folder: own.folder, search: args.withSearch };
+  console.log(vaultPreview(choice));
+  if (args.dryRun) return 0;
+  provOpen(args);
+  return connectOwnVault(choice, project);
 }
 
 function cmdUi(args) {
@@ -6063,6 +6161,9 @@ async function main() {
   }
   if (args.subcommand === 'projects') {
     return cmdProjects(args);
+  }
+  if (args.subcommand === 'vault') {
+    return await provSession(() => cmdVault(args));
   }
   if (args.subcommand === 'scope') {
     return await cmdScope(args);

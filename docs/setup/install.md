@@ -33,7 +33,7 @@ Rules for the whole job:
 - Ask me one question at a time and wait for my answer.
 - Install only for the projects I name, never with --scope user. Do not edit my agent's settings in my home folder yourself.
 - The installer also puts a few things in my home folder: its own state and a command in ~/.local/bin, and Bun with the local search only if I ask for the search. With Claude Code there, it adds its plugin to it. It may then also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
-- Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
+- Change nothing inside a notes vault yourself: Himmel adds one folder of its own there, and only after I picked that vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
 - Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder and no t3 command), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
@@ -47,8 +47,8 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
-b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
-c) Only if I named a notes vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. It only reads the vault. If I name no vault, leave the search out and tell me that --with-search adds it later.
+b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault I already have? Show me the vaults Obsidian knows, with name and folder: they stand in ~/Library/Application Support/obsidian/obsidian.json on a Mac and in ~/.config/obsidian/obsidian.json on Linux. I can also name another folder, or none. Two projects can have two vaults. Before I answer, tell me: Himmel adds one folder named Himmel to the vault, the session notes go in there, and my own notes stay as they are. If the vault already has a folder of that name that is mine, ask me for another name.
+c) Only if I picked a vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. It only reads the vault. If I say yes, add --with-search to the install command in step 5, and to the command there that connects the vault. If I pick no vault, leave the search out and tell me that --with-search adds it later.
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: node, jq, python3, gitleaks, shfmt. On a Mac, with Homebrew (if it is missing, show me how to install it from https://brew.sh first):
@@ -68,7 +68,7 @@ Preview, and tell me in two sentences what it will change:
 After my yes, install. The first time can take a quarter of an hour: run it in the background and wait for its end.
     node ~/himmel/scripts/himmelctl/bin.js install --scope project
 Only if this project has a vault:
-    bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
+    node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"
 Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
     git switch -c chore/install-himmel
     git add -A
@@ -300,16 +300,30 @@ for the listed paths).
 
 ## A notes vault for this project (optional)
 
-With a vault, each Claude session in the project leaves a short note in it when it ends. Run this
-from the project, with the full path of the vault:
+With a vault, each Claude Code session in the project leaves a short note in it when it ends. Use the
+Obsidian vault you already have. Run this from the project; the first line shows the vaults Obsidian knows:
 
 ```bash
-bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
+node ~/himmel/scripts/himmelctl/bin.js vault list
+node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"
 ```
 
-It writes two entries into `settings.local.json` in the project's `.claude/` folder, which stays out
-of your commits. A worktree made with `scripts/worktree.sh` gets both. Every project can have a vault
-of its own; a project without these entries writes no notes. The other ways to choose a vault are in
+Himmel adds one folder to the vault, `Himmel`, and the session notes go in there. It moves, renames, changes
+and deletes nothing else. If you already have a folder of that name, nothing is written until you choose
+another one with `--name <folder>`. With `--with-search`, your agents can also search the whole vault; that needs the
+local search from `install --with-search`.
+
+To undo it, in the project:
+
+```bash
+node ~/himmel/scripts/himmelctl/bin.js vault disconnect
+```
+
+The vault stays as it is, with the notes written so far. An uninstall leaves it alone too.
+
+The connection stands in `settings.local.json` in the project's `.claude/` folder, which stays out
+of your commits. A worktree made with `scripts/worktree.sh` gets it too. Every project can have a vault
+of its own; a project without one writes no notes. The other ways to choose a vault are in
 [End-session notes](../luna/end-session-wiki.md#choosing-the-target-vault).
 
 ## Verify
