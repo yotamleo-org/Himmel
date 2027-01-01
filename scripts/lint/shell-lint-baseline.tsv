@@ -568,7 +568,7 @@ scripts/lib/test-forge.sh	mktemp	1
 scripts/lib/test-go-gate.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-handover-path.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-handover-path.sh	mktemp	1
-scripts/lib/test-interaction-call.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-interaction-call.sh	gnu-flag	2	The FIFO holder check enumerates Linux process file descriptors. It returns zero without scanning when procfs is absent at scripts/lib/test-interaction-call.sh:521.
 scripts/lib/test-load-config.sh	mktemp	1
 scripts/lib/test-load-dotenv.sh	bash32	1
 scripts/lib/test-load-dotenv.sh	mktemp	1
