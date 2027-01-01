@@ -51,9 +51,15 @@ wired_by_project() {
     text=$(<"$settings")
     case "$text" in *"$1"*|*'\u'*) ;; *) return 1 ;; esac
     tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
-    jq -e --arg n "$1" --arg t "$tool" '[.hooks.PreToolUse[]?
+    local dir='"([^"`(]*/)?' name=${1//./[.]} any file launch chain started
+    any="${dir}[^\"/]*[.]sh\""
+    file="($dir$name\"|([A-Za-z0-9_./-]*/)?$name)"
+    launch="(command -p sh ${dir}run-node[.]sh\"|node) ${dir}run-hook-with-bash[.]js\"( --chain( --each| --entry-timeout-s=[0-9]+)*( $any)*)? $file( $any)*"
+    chain="($launch|if \\[ -f ${dir}run-node[.]sh\" \\]; then $launch; else $launch; fi)"
+    started="\\A\\s*(((command -p )?(ba)?sh )?$file|$chain)\\s*\\z|${dir}phase-entry[.]sh\" PreToolUse [a-z-]+ [0-9]+ '$chain'"
+    jq -e --arg started "$started" --arg t "$tool" '[.hooks.PreToolUse[]?
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
-        | .hooks[]? | select(has("if") | not) | .command | strings | select(contains($n))] != []' \
+        | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings | select(test($started))] != []' \
         "$settings" >/dev/null 2>&1
 }
 

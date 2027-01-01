@@ -249,6 +249,33 @@ jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash 
 ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
 want 1 "$(runs "$adopted" PowerShell "$ps" "$d" "$guard_spec")" "project hook for Bash only: $d still judges PowerShell"
 want 0 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "project hook for Bash: $d stands down on Bash"
+hook_for() { jq -n --arg c "$1" '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}}' > "$adopted/.claude/settings.json"; }
+for f in block-destructive-commands block-docker-privesc block-infra-destroy; do
+    p=$(payload_for "$f") at="\"\$CLAUDE_PROJECT_DIR/scripts/hooks"
+    launch="node $at/run-hook-with-bash.js\""
+    chain="$launch --chain --entry-timeout-s=180 $at/block-read-secrets.sh\" $at/$f.sh\" $at/other.sh\""
+    for c in "echo $f.sh" "ls $at/$f.sh\"" "true # bash $f.sh" "grep -c x $at/$f.sh\" || true" "bash -n $at/$f.sh\"" \
+        "bash $at/other.sh\" $at/$f.sh\"" "bash $at/$f.sh\" || true" "bash $at/$f.sh\"; exit 0" "echo bash $f.sh" \
+        "bash $at/not-$f.sh\"" "bash not-$f.sh" "bash $at/$f.sh.off\"" "bash \"\$(echo x)\" $f.sh" \
+        "$launch $at/other.sh\" $at/$f.sh\"" "echo $chain" "$chain || true" "$chain; exit 0" \
+        "$launch --chain --lifecycle $at/$f.sh\""; do
+        hook_for "$c"
+        want 1 "$(runs "$adopted" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that only names $f: $c"
+    done
+    for c in "bash $at/$f.sh\"" "$at/$f.sh\"" "sh scripts/hooks/$f.sh" "command -p sh $at/$f.sh\"" "$launch $at/$f.sh\"" "$chain" \
+        "if [ -f $at/../lib/run-node.sh\" ]; then command -p sh $at/../lib/run-node.sh\" ${chain#node }; else $chain; fi"; do
+        hook_for "$c"
+        want 0 "$(runs "$adopted" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that starts $f: $c"
+    done
+done
+jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",async:true,command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
+want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "11625 a project hook that runs beside the call cannot refuse it: guard still runs"
+cp "$REPO/.claude/settings.json" "$adopted/.claude/settings.json"
+for t in Bash PowerShell; do
+    want 0 "$(runs "$adopted" "$t" "$(payload_for "$d" | jq -c --arg t "$t" '.tool_name = $t')" "$d" "$guard_spec")" "11625 himmel's own project hooks start $d for $t"
+done
+hook_for "bash block-destructive-commands.sh"
+ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
 cp -R "$GUARD" "$tmp/any-tool"
 jq '.hooks.PreToolUse[0].matcher = "*"' "$GUARD/hooks/hooks.json" > "$tmp/any-tool/hooks/hooks.json"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$tmp/any-tool/hooks/$d.sh"
