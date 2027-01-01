@@ -41,7 +41,7 @@ fi
 while IFS=$'\t' read -r title url range; do
   [ -n "$title" ] || continue
   ! grep -Fxq -- "$title" < <(cut -f2 <<< "$open") || continue
-  run gh issue create --title "$title" --label "$LABEL" --body "$url, $range. To repair: raise the package in that folder, or write down why the fault does not reach us. The nightly fork-drift run closes this issue when the fault is gone." || rc=1
+  run gh issue create --title "$title" --label "$LABEL" --body "$url, $range. To repair: raise the package in that folder, or write here why the fault does not reach us and leave the issue open. The nightly fork-drift run closes this issue when the fault is gone." || rc=1
 done <<< "$faults"
 while IFS=$'\t' read -r number title; do
   [ -n "$number" ] || continue
