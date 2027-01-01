@@ -125,7 +125,6 @@ SHELL:scripts/cr/pr-check-context.sh
 # Shell test stub: a heredoc fake-git fixture that falls through to /usr/bin/git; not a gate call.
 SHELL:scripts/hooks/capture-baseline.sh
 # Shell test libs: sourced by the write-fence suites; bare sourced-lib marker has no reason yet.
-SHELL:scripts/hooks/lib-test-write-fence-matrix.sh
 SHELL:scripts/hooks/lib-test-write-fence.sh
 # Python / PowerShell, file level (extensions newly scanned). PowerShell is windows-parked.
 FILE:scripts/handover/chief-kit/gen-briefs.py

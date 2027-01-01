@@ -1,9 +1,5 @@
 #!/usr/bin/env node
 // wire-trust-hooks.mjs — install/remove the shadow ledger's hook entries in `.claude/settings.json`.
-// A reviewed script with a narrow, asserted mutation is the sanctioned writer of that deny-listed file (as scripts/hooks/wire-hook-bash.mjs); keep the assertions unconditional.
-// `--off` must restore the file byte-for-byte; the suite asserts it.
-// Known interaction: wire-hook-bash.mjs freezes the hook inventory and refuses once this has run; left open deliberately, as a change to a security gate.
-// Usage: node wire-trust-hooks.mjs [--off | --check] [<settings-path>]   (install and remove are idempotent; --check writes nothing)
 
 import { spawnSync } from 'node:child_process';
 import {
@@ -326,6 +322,18 @@ export function writeAtomic(settingsPath, expectedBytes, output) {
 }
 
 async function main() {
+  if (process.argv[2] === '-h' || process.argv[2] === '--help') {
+    console.log([
+    'wire-trust-hooks.mjs: install or remove the shadow ledger\'s hook entries in .claude/settings.json.',
+    'Usage: node wire-trust-hooks.mjs [--off | --check] [<settings-path>]',
+    '--off removes them, and a hooks list that is empty then. --check leaves the settings as they are. The',
+    'other two refuse a file formatted differently from how this script writes JSON.',
+    'The default target is $CLAUDE_PROJECT_DIR, else this checkout; an ambiguous one is refused.',
+    'Exit: 0 done, 1 refused or failed, 2 this help.',
+  ].join('\n'));
+    process.exitCode = 2;
+    return;
+  }
   let releaseLock;
   try {
     const args = parseArgs(process.argv.slice(2));

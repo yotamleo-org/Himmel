@@ -1,21 +1,21 @@
 #!/bin/bash
 # reboot-recover v1: arm or disarm the recovery that runs at the operator's next login after a reboot.
-# Run by the afk-sudo helper as root after a Telegram approval, from the root-owned copy in
-# /usr/local/libexec/himmel/ops/.
-#
-#   reboot-recover.sh [--check] --id ID --operator-user U --action arm|disarm [--doc DOC --repo REPO]
-#
-# arm: writes the root-owned marker /var/lib/himmel/reboot-recover.json ({user, doc, repo, armed_at}; the operator can
-# read it but not write it) and the user unit /etc/systemd/user/himmel-recover.service, enabled for every user session
-# through default.target.wants. The unit has ConditionPathExists on the marker and ConditionUser on the operator, so
-# without the marker, or for any other user, it does not start. It runs <repo>/scripts/station-ops/recover.sh as the user, which acts once per arming. disarm: removes the
-# marker (the unit stays; with no marker it does nothing).
-# Idempotent: arming the same user, doc and repo again keeps the marker and reports result=unchanged.
-# Last stdout line: op=reboot-recover id=ID result=changed|unchanged|would-change|bad-param|failed [name=P] detail=...
-# Exit 0 ok, 3 bad-param, 1 failed.
-# Test seam: HIMMEL_OPS_ROOT (a path prefix) and HIMMEL_OPS_BIN (a PATH prefix) are honoured only when euid != 0.
 set -u
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+reboot-recover.sh: arm or disarm the recovery that runs at the operator's next login after a reboot.
+Run by the afk-sudo helper as root from the root-owned installed copy: --check before the operator
+approves, the change after.
+Usage: reboot-recover.sh [--check] --id ID --operator-user U --action arm --doc DOC --repo REPO
+       reboot-recover.sh [--check] --id ID --operator-user U --action disarm
+arm writes a root-owned marker and a user unit that runs <repo>/scripts/station-ops/recover.sh once per
+arming; disarm removes the marker. --check writes nothing.
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=reboot-recover ... result=...
+EOF
+  exit 2 ;;
+esac
 ROOT=""
 if [ "$(id -u)" != 0 ]; then
     ROOT=${HIMMEL_OPS_ROOT:-}

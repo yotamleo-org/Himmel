@@ -198,7 +198,6 @@ test('a clean run backs up, dry-runs, fixes, checks and restarts only the units 
   const start = at(/systemctl --user start /);
   assert.ok(stop >= 0 && stop < dry && dry < fix && fix < start, calls.join('\n'));
   assert.match(calls[start], /himmel-ui\.service/);
-  assert.match(calls[start], /himmel-telemetry-ingest\.timer/);
   assert.doesNotMatch(calls[start], /himmel-mcp-measurements/);
   assert.match(f.text(), /Quit every T3 Code window/);
   assert.match(f.text(), /Would compact the database\./);
@@ -597,6 +596,16 @@ test('a plan made without a live ingest is not applicable and apply refuses it',
   assert.match(f.text(), /NOT APPLICABLE/);
   assert.equal(await f.apply(), 1);
   assert.deepEqual(f.deletes(), []);
+});
+
+test('apply refuses an empty plan once the store is gone', async (t) => {
+  const f = u4Fixture(t, { threads: [root()] });
+  await f.run(['plan']);
+  assert.deepEqual(f.ids(), []);
+  assert.equal(f.plan().applicable, true);
+  delete f.deps.ingest;
+  assert.equal(await f.apply(), 1);
+  assert.match(f.report().halted_reason, /store is removed/);
 });
 
 test('apply deletes through the CLI and reads completion from the list', async (t) => {

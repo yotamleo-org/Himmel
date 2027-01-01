@@ -315,6 +315,12 @@ contains 'and stores no fingerprint that would read ok' "$(cat "$W/fail-board.js
 cat > "$W/bin/tick-stub-stall" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "${TICK_DEADLINE_SEC:-unset}" > "$TICK_ARGV_LOG"
+if [ "${STALL_IN_WORKERS:-0}" = 1 ] && [ "${TICK_PROGRESS:-0}" = 1 ]; then printf '%s\n' '# tick-part 40 workers'; fi
+if [ "${STALL_AFTER_POOL:-0}" = 1 ] && [ "${TICK_PROGRESS:-0}" = 1 ]; then
+    printf '%s\n' '# tick-part 40 workers' '# tick-part 45 prs workers=N1:FRESH tails=N1:LIVE' '# tick-part 50 pool prs=none' '# tick-part 90 checks pool=8/3/2/6'
+    printf '# queue-head\tunavailable\tpaused\n'
+    printf '%s\n' '# tick-part 95 usage'
+fi
 exec sleep 30
 STUB
 chmod +x "$W/bin/tick-stub-stall"
@@ -329,9 +335,50 @@ same 'a stalled tick exits 3, not 0 and not a hang' "$stall_rc" 3
 if [ "$stall_secs" -lt 15 ]; then pass 'a stalled tick fails inside the bound'; else fail "a stalled tick took ${stall_secs}s"; fi
 contains 'the failure line names the blocking read' "$(cat "$W/stall.err")" 'board: tick.sh did not finish within'
 contains 'the failure line names the cause' "$(cat "$W/stall.err")" 'stalled'
+contains 'a tick that stalls before its first part says so' "$(cat "$W/stall.err")" 'stalled=setup'
 same 'a stalled tick prints no CHANGED/UNCHANGED line' "$(cat "$W/stall.out")" ''
 if [ ! -e "$W/stall-board.json" ]; then pass 'a stalled tick leaves the previous board alone (it reads STALE)'; else fail 'a stalled tick wrote a board'; fi
 same 'the tick is told its own deadline, inside the board bound' "$(cat "$W/argv-stall.log")" '30'
+
+PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=1500 STALL_IN_WORKERS=1 TICK_ARGV_LOG="$W/argv-workers.log" \
+    BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+    node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/workers-board.json" >/dev/null 2>"$W/workers.err"
+same 'a tick cut off in the list of workers writes no board' "$?:$([ -e "$W/workers-board.json" ] && echo written)" 3:
+contains 'and the log names that part' "$(cat "$W/workers.err")" 'stalled=workers'
+
+PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=1500 STALL_AFTER_POOL=1 TICK_ARGV_LOG="$W/argv-partial.log" \
+    BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+    node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/partial.json" >"$W/partial.out" 2>"$W/partial.err"
+same 'a slow usage read still publishes completed parts' "$?" 0
+partial="$(cat "$W/partial.json")"
+contains 'the board keeps the pool counts' "$partial" '"pool": "8/3/2/6"'
+contains 'the board keeps the queue response' "$partial" '"reason": "paused"'
+contains 'the board names the interrupted part' "$partial" '"tick_stopped_at": "usage"'
+contains 'a partial board has no fresh fingerprint' "$partial" '"board_fp": null'
+contains 'the log times the completed pool read' "$(cat "$W/partial.err")" 'pool=40ms'
+contains 'the log names the stalled part' "$(cat "$W/partial.err")" 'stalled=usage'
+contains 'the log times the set-up before the first part' "$(cat "$W/partial.err")" 'setup=40ms'
+
+printf '#!/usr/bin/env bash\nexec sleep 40\n' > "$W/bin/read-slow"
+chmod +x "$W/bin/read-slow"
+printf 'claude_sessions() { sleep 40; }\n' > "$W/bin/sessions-slow.sh"
+slow_t0=$SECONDS
+PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=1500 STALL_AFTER_POOL=1 TICK_ARGV_LOG="$W/argv-slowgh.log" \
+    BOARD_SESSIONS="$W/bin/sessions-slow.sh" BOARD_GH="$W/bin/read-slow" BOARD_KNOWN_FINDINGS="$W/bin/read-slow" \
+    node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/slowgh.json" >/dev/null 2>&1
+same 'a cut-off tick and later reads that hang still give a board' "$?:$([ -s "$W/slowgh.json" ] && echo written)" 0:written
+slow_secs=$((SECONDS - slow_t0))
+if [ "$slow_secs" -lt 20 ]; then pass 'and leave the state job time to write it'; else fail "the board took ${slow_secs}s after a cut-off tick"; fi
+
+printf 'source "%s"\nworker_description() { exec sleep 40; }\n' "$HERE/../../lib/worker-identity.sh" > "$W/bin/legid-slow.sh"
+slow_t0=$SECONDS
+PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=1500 STALL_AFTER_POOL=1 TICK_ARGV_LOG="$W/argv-slowids.log" \
+    BOARD_SESSIONS="$W/bin/sessions-empty.sh" BOARD_LEGID="$W/bin/legid-slow.sh" \
+    GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+    node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/slowids.json" >/dev/null 2>&1
+same 'worker descriptions that hang before a cut-off tick still give a board' "$?:$([ -s "$W/slowids.json" ] && echo written)" 0:written
+slow_secs=$((SECONDS - slow_t0))
+if [ "$slow_secs" -ge 8 ] && [ "$slow_secs" -lt 30 ]; then pass 'and the lookups end at their own limit'; else fail "the board took ${slow_secs}s with descriptions that hang"; fi
 
 cat > "$W/bin/tick-stub-slow-full" <<'STUB'
 #!/usr/bin/env bash
@@ -614,6 +661,28 @@ mkdir -p "$M/failure-loop"
 printf '%s\n' '# memory inbox' '- one' '- two' > "$M/failure-loop/memory-inbox.md"
 QL_STUB_STARTED=2026-10-07T03:00:00Z mrun >/dev/null; rc=$?
 same 'failures panel: render succeeds, rc 0' "$rc" "0"
+mkdir -p "$W/node-stub"
+cat > "$W/node-stub/node" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$NODE_STUB_LOG"
+exit 1
+STUB
+chmod +x "$W/node-stub/node"
+echo '{}' > "$W/eval-runs.jsonl.journal.json"
+real_node="$(command -v node)"
+for tick in tick-stub tick-stub-stall; do
+    rm -f "$W/rates.json"
+    PATH="$W/node-stub:$W/bin:$PATH" NODE_STUB_LOG="$W/node-$tick.log" QL_STUB_STARTED=2026-10-07T03:00:00Z \
+        BOARD_TICK="$W/bin/$tick" BOARD_TICK_TIMEOUT_MS=6000 STALL_AFTER_POOL=1 TICK_ARGV_LOG="$W/argv-rates.log" \
+        BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+        "$real_node" "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/rates.json" >/dev/null 2>&1
+    same "failures panel: $tick gives a board, rc 0" "$?" 0
+    same "failures panel: $tick lists the failure classes, without a rate" \
+        "$("$real_node" -e 'const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).trends.failures.classes; console.log(c.length + ":" + c.every((x) => x.rate === null))' "$W/rates.json")" '2:true'
+done
+rm -f "$W/eval-runs.jsonl.journal.json"
+contains 'failures panel: the rates come from the archived ledger' "$(cat "$W/node-tick-stub.log" 2>/dev/null)" 'compact-ledgers.mjs'
+lacks 'failures panel: a cut-off tick leaves the archived ledger unread' "$(cat "$W/node-tick-stub-stall.log" 2>/dev/null)" 'compact-ledgers.mjs'
 : > "$FL"
 mrun >/dev/null; rc=$?
 same 'failures panel: no lock start, rc 0' "$rc" "0"
