@@ -47,12 +47,16 @@ ok "past the plan: starts that are not in the cost yet come off the credit" says
 ok "past the plan: how much" says "used past the plan: \$6.05"
 ok "a named workspace is asked" grep -qx "usage --org org_named --json" "$T/asked"
 
+usage '.cost.costUSD = 104.05 | .cost.creditsUSD = 1 | .cost.extraStartsUSD = 0 | .cost.starts.extraMonthUSD = 2.5'
+money
+ok "more used than there is credit: none is left" says "bought credit left: \$0.00"
+
 echo '{"vm":{"places":[{"kind":"instabox","org":"org_entry","repository":"https://github.com/example/project","policyDir":"/policy","atOnce":2,"startsPerDay":20}]}}' >"$T/home/.himmel/config.json"
 chmod 600 "$T/home/.himmel/config.json"
 money
 ok "the entry names the workspace" grep -qx "usage --org org_entry --json" "$T/asked"
 
-for broken in '.cost.costUSD = null' 'del(.cost.allowanceUSD)' '.cost.periodEnd = null' '{error: {code: "internal"}}'; do
+for broken in '.cost.costUSD = null' 'del(.cost.allowanceUSD)' '.cost.periodEnd = null' 'del(.org.id)' '{error: {code: "internal"}}'; do
     usage "$broken"
     money
     ok "not read: $broken" test "$rc" = 1

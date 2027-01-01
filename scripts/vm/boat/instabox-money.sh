@@ -22,10 +22,10 @@ said=$(instabox usage ${org:+--org "$org"} --json </dev/null | jq -L "$HERE/../.
     def usd: (. * 100 | round) as $n | "$\($n / 100 | floor).\($n % 100 + 100 | tostring | .[1:])";
     def day: strings | capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2})T").d;
     select(length == 1) | .[0] | figures as $f | .cost as $c
-    | ($c.periodStart | day) as $from | ($c.periodEnd | day) as $to
-    | "workspace:          \(.org.id | strings)",
+    | (.org.id | strings) as $id | ($c.periodStart | day) as $from | ($c.periodEnd | day) as $to
+    | "workspace:          \($id)",
       "left of the plan:   \($f.allowance | usd) of \($c.allowanceUSD | usd), from \($from), renews on \($to)",
-      "bought credit left: \($f.credit | usd)",
+      "bought credit left: \([$f.credit, 0] | max | usd)",
       "used past the plan: \([$f.past_plan, 0] | max | usd)",
       "Whether InstaBox tops up by itself stands on its billing page only."') || {
     echo "instabox-money: what is left at InstaBox cannot be read" >&2
