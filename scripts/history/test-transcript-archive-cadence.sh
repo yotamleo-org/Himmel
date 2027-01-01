@@ -398,6 +398,7 @@ retention 30; has "with both below 180 the repair names both files" "$(in_proj)"
 has "outside that project the check is OK" "$(period)" "OK   C154-history-retention"
 days_in "$proj/.claude/settings.local.json" 3650
 has "a project's local number stands over its shared one" "$(in_proj)" "OK   C154-history-retention"
+retention 30; has "the user's 30 still deletes when Claude Code starts outside a project with 3650" "$(in_proj)" "$CLAUDE_CONFIG_DIR (30 days, in sessions started outside this project)"; retention 180
 m="$HIMMEL_DOCTOR_MANAGED_DIR"
 days_in "$m/managed-settings.json" 20
 out="$(in_proj)"
@@ -411,6 +412,9 @@ printf '{"model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
 has "a server policy without the key hides the managed files, so the user's 30 counts" "$(period)" "$CLAUDE_CONFIG_DIR (30 days)"
 printf '{"managedSourcesBehavior": "merge", "model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
 has "with merge the managed files count too" "$(period)" "for 200 days"
+printf '{"managedSourcesBehavior": "merge", "cleanupPeriodDays": 200}\n' > "$m/managed-settings.json"; rm -f "$m/managed-settings.d"/*.json
+printf '{"model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a lower source cannot switch merging on" "$(period)" "$CLAUDE_CONFIG_DIR (30 days)"
 printf '{"managedSourcesBehavior": "first-wins"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
 has "a server policy of control keys alone hides nothing" "$(period)" "for 200 days"
 days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 15
