@@ -196,6 +196,11 @@ printf 'hooks:\n  pre_tool_call:\n  - command: cp parity_guard.py /backup' > "$h
 cp "$h/config.yaml" "$X/case.was"
 if [ -z "$(unwire "$h" 2>&1)" ] && cmp -s "$h/config.yaml" "$X/case.was"; then row ok "a config without a last line end and without our entry: nothing said, nothing changed"
 else row bad "a config without a last line end was rewritten or named"; fi
+printf 'hooks:\n  pre_tool_call:\n%s\nnote: |+\n  mine' "$(sed -n '3,$p' <<< "${our_block//@G@/$h/agent-hooks/parity_guard.py}")" > "$h/config.yaml"
+printf 'note: |+\n  mine' > "$X/case.was"
+unwire "$h" > /dev/null 2>&1
+if cmp -s "$h/config.yaml" "$X/case.was"; then row ok "the user's last line without a line end stays so when our entry goes"
+else row bad "the user's last line got a line end when our entry went"; fi
 PATH="$MACHINE_PATH"
 unwire() { bash "$R/scripts/lib/unwire-hermes-guard.sh" "$@"; }
 if command -v pgrep >/dev/null 2>&1; then

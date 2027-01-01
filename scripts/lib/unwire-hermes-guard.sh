@@ -78,7 +78,7 @@ hermes_runs() {
 }
 
 without_our_hooks() {
-  GUARD="$2" AGENT="$3" awk '
+  GUARD="$2" AGENT="$3" LAST_LINE_ENDS="$(tail -c 1 "$1" | wc -l)" awk '
     function indent(s) { match(s, /^ */); return RLENGTH }
     function blank(s) { return s ~ /^[ \t]*(#.*)?\r?$/ }
     function plain(v,   q) {
@@ -156,7 +156,7 @@ without_our_hooks() {
       for (e in gone) if (gone[e] == entries[e]) { drop[e] = 1; lost++; h = block[e] }
       if (lost && lost == kids) drop[h] = 1
       if (odd) exit 9
-      for (i = 1; i <= NR; i++) if (!(i in drop)) { print line[i]; kept++ }
+      for (i = 1; i <= NR; i++) if (!(i in drop)) { printf "%s%s", line[i], (i < NR || ENVIRON["LAST_LINE_ENDS"] + 0 ? "\n" : ""); kept++ }
       if (kept == NR) exit 9
     }' "$1"
 }
