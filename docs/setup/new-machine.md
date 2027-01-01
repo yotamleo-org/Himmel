@@ -58,9 +58,10 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 |---|---|
 | `realpath -m` (coreutils) | Default on most distros. |
 | `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
-| `shfmt` | `sudo apt-get install -y shfmt` (or `brew install shfmt`, `pacman -S shfmt`). `block-git-stash` and `block-graphify-egress` parse a command with `shfmt`; with it missing they deny any command that names a stash, ref-plumbing or graphify verb, with a message naming shfmt. CI pins 3.15.0. |
+| `shfmt` | `sudo apt-get install -y shfmt` (macOS `brew install shfmt`, Arch `sudo pacman -S shfmt`). Needed: `setup.sh` stops without it, and the Bash guards that parse commands with it deny what they cannot read without it, among them a command that names a stash, ref-plumbing or graphify verb. CI pins 3.15.0. |
+| `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one, and commands are read without a time limit. |
 | `gh` | `sudo apt-get install -y gh` on Ubuntu >= 24.04 / Debian >= 13 — `gh` is a real apt package there. `himmelctl deps ensure` / `setup.sh`'s `[0/9]` preflight asks whichever package manager is present (apt-get/dnf/brew) whether it has a candidate for `gh`, and installs it automatically when the answer is yes — not just on apt. When the selected manager has no candidate, the manual routes are the fallback: GitHub's official apt repo (https://cli.github.com/packages) or the release tarball (https://github.com/cli/cli/releases). |
-| `uv` (or `pipx` for pre-commit only) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (recommended). PEP 668 blocks system pip. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify (status row `graphify skipped uv missing`) and it never installs. |
+| `uv` (or `pipx` for pre-commit only) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (recommended). PEP 668 blocks system pip. `pipx` can install pre-commit too. |
 | `npm` | **Not bundled.** Debian/Ubuntu's `nodejs` package ships without npm, so a box with a working `node` can still fail the install preflight (`ERROR: missing required tools: npm`). `sudo apt-get install -y npm`, or install Node + npm together from [NodeSource](https://github.com/nodesource/distributions). **And apt's npm is too old to push with** — 9.2.0's bundled registry key expired 2025-01-29, so the pre-push `npm audit signatures` gate refuses every push with `EEXPIREDSIGNATUREKEY`. Follow up with `sudo npm install -g npm@11` (npm 12 requires node ^22.22.2; apt ships 22.22.1). |
 | `sudo` | The toolchain steps that use `apt-get` need root. `himmelctl deps ensure` does **not** elevate — run the apt lines yourself (see the clean-install walkthrough below). |
 | `snyk` CLI (optional) | Install from the [Snyk CLI docs](https://docs.snyk.io/developer-tools/snyk-cli/install-or-update-the-snyk-cli), then `snyk auth` once by hand; the token stays in snyk's own config and himmel never reads it. `bash scripts/security/snyk-scan.sh --check` prints `OK` or a `WARN` and always exits 0. Used by the weekly `scripts/security/snyk-scan-cadence.sh` (see [cadences](../cadences.md)); without it the scan reports `WARN snyk` and the rest of himmel is unaffected. Snyk Code additionally needs enabling in the Snyk org settings. |
@@ -76,8 +77,8 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | git identity | A new Mac has none. See [Set a git identity](#set-a-git-identity-macos). |
 | `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend). |
 | `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
-| `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify. |
-| `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Without `gtimeout`, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
+| `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit too. |
+| `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Needed: `setup.sh` stops without it. Without `gtimeout`, commands are read without a time limit, and jobs that need one run unbounded or are skipped. Homebrew installs it as `gtimeout`; no PATH change is needed. |
 | `bun` | Run `brew install bun`. The install needs it for qmd search (`--with-qmd`); without bun that search is skipped and the install says so. |
 | PyYAML | `brief-lint` refuses every brief with `bypass=no-pyyaml` when the first `python3` on `PATH` cannot `import yaml`; macOS's own python and Homebrew's ship without it, and Homebrew's refuses a plain `pip install` (externally managed). Run `python3 -m pip install --user --break-system-packages pyyaml`, or install it into a venv whose `bin` leads your `PATH`. |
 | Stale claude marker guard | Add `[ -f "<himmel>/scripts/lib/clear-stale-claude-marker.sh" ] && . "<himmel>/scripts/lib/clear-stale-claude-marker.sh"` to `~/.zshrc` (and to `~/.bashrc` if you use bash; bash does not read `~/.zshrc`), replacing `<himmel>` with your himmel checkout path (keep the quotes; the path may contain spaces). `open -a` hands the caller's whole environment to an app it starts, so an app first opened from a claude Bash tool (iTerm, Raycast, Obsidian) keeps `CLAUDE_CODE_CHILD_SESSION=1` for life and every claude started from it saves no transcript ("Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"). The guard drops the marker when the claude that set it is not an ancestor of the shell. To clean an app that already carries it, quit it and reopen it from the Dock. |
@@ -239,7 +240,7 @@ and `himmelctl status` goes green on them.
 **Expect reds you did not cause.** A lean adopter's first `himmelctl status`
 lists rows for opt-in capabilities that were never selected, such as
 `hermes-checkout`. Reds for
-`graphify`, `rtk`, and `telegram-bridge` simply mean those
+`rtk` and `telegram-bridge` simply mean those
 optional pieces are not set up; none of them blocks the core loop. A clean
 starter install's optional Jira (`jira-env-keys`) and Bitbucket
 (`bitbucket-cli-build`, unless the repo's `origin` is on Bitbucket Cloud or
@@ -493,9 +494,8 @@ alone does not survive the next reconcile if its key is still `true` in
 
 **`/plugins` → "enabled in project settings but isn't installed."** A
 migrated `~/.claude/settings.json` can carry `false` keys for plugins never
-installed on *this* machine: `reconcile-enabled-plugins.sh`'s whitelist
-logic carries any unknown live key forward as `false` rather than deleting
-it, so a dead entry survives every reconcile untouched. That's an
+installed on *this* machine: `reconcile-enabled-plugins.sh` never deletes an
+entry, so a dead one survives every reconcile. That's an
 `enabledPlugins` cleanup, not an install problem:
 `f=~/.claude/settings.json; t=$(mktemp "$f.XXXXXX") && jq 'del(.enabledPlugins["<name>"])' "$f" > "$t" && mv "$t" "$f"`
 (a `mktemp` beside the target, never a predictable cwd-relative name).
@@ -505,12 +505,11 @@ sanctioned toggle. `himmelctl config set hooks.plugin.<name>` only knows the
 fixed table in `scripts/machine-setup/full-plugin-enable.json` (the
 lean-profile re-enable list above); it rejects any other plugin name, so
 reach for `claude plugin` directly for anything outside that list. That
-toggle alone doesn't survive the next reconcile, though (see
-[Lean profile](#lean-profile--disabled-by-default-enable-on-need)
-above): `claude plugin enable <name>` also needs `"<name>": true` under
-`enabledPlugins` in `~/.claude/settings.local.json`, or the next reconcile
-drops it back to the floor; `claude plugin disable <name>` mirrors this with
-`false` there, or the next reconcile brings it back.
+toggle alone doesn't survive the next reconcile for a plugin himmel installed
+(see [Lean profile](#lean-profile--disabled-by-default-enable-on-need) above):
+to keep your choice, also set `"<name>": true` or `false` under
+`enabledPlugins` in `~/.claude/settings.local.json`. A plugin you installed
+yourself is left as you set it unless that file lists it.
 
 **Node cron jobs crash under cronie on Arch/CachyOS.** The packaged
 `cronie.service` can run with `MemoryDenyWriteExecute=yes`, `PrivateTmp=yes`
@@ -1201,26 +1200,10 @@ the invoking user, so `brew install` never prompts. `HIMMELCTL_SUDO_PASSWORD` ha
 on brew; a brew failure from a custom prefix or bad permissions needs manual remediation.
 
 The three generic guardrails (`auto-approve-safe-bash`, `block-edit-on-main`,
-`block-read-secrets`) can live at the **user** scope (protects every repo you
-work in) or the **project** scope only (a new install is project scope). himmel ships them project-level, so if
-you also wire them at the user scope they would fire twice inside himmel: a
-doubled bash spawn per tool call. `setup-hooks.sh --guardrail-mode` manages the
-himmel-owned user-level block so exactly one layer is active. Your user settings
-are wired only on a computer that already has himmel for every project; on a new
-computer do not run the `global` mode:
-
-```bash
-cd ~/himmel
-# global, the default: protect all your repos. Inside himmel the user-level copies
-# run through guardrail-skip-in-himmel.js, one cheap node spawn, no double bash.
-# add --yes to skip the prompt
-bash scripts/setup-hooks.sh --guardrail-mode global
-# project: drop the user-level block, so himmel only is protected by a single native spawn.
-bash scripts/setup-hooks.sh --guardrail-mode project
-```
-
-A bare `bash scripts/setup-hooks.sh`, run from `~/himmel`, installs the git hooks and only *prints* the
-current mode. `/himmel-ops:himmel-update` reports if a global block's baked node path drifts.
+`block-read-secrets`) are wired per project. himmel carries them in its own
+project settings; adopting another project at project scope wires them there
+(`himmelctl projects` lists the given projects). A bare
+`bash scripts/setup-hooks.sh` installs the git hooks.
 
 After setup, fill in your `.env` values; see the per-variable walkthrough in
 [§1 Required `.env` values](#required-env-values-per-variable-walkthrough), or
@@ -1616,13 +1599,14 @@ it (`neededBy`). Three have a toggle effect worth knowing:
 
 
 An on-demand enable is a LIVE toggle only: an opt-in reconcile
-(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`) writes the
-template's `enabledPlugins` map verbatim and turns it back off; see the
-floor-reapply note below, which now applies to this tier too. To keep one on
+(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`) turns it
+back off while the plugin counts as himmel's; see the floor-reapply note below,
+which applies to this tier too. To keep one on
 permanently on **this** machine, record `"<spec>": true` in
 `~/.claude/settings.local.json` as himmel reconciliation input. The next
-opt-in reconcile copies that value into `settings.json`; Claude Code does not
-read the user sibling as a runtime settings layer.
+opt-in reconcile copies that value into `settings.json` when the install record
+can be used; Claude Code does not read the user sibling as a runtime settings
+layer.
 
 #### On-demand CONNECTORS — not installed or managed by himmel
 
@@ -1689,24 +1673,29 @@ that need one:
 > pre-lean default. Use the per-plugin commands above to opt any of
 > those NOT INSTALLED plugins back in.
 
-> **Note:** the floor is re-applied on every `/himmel-ops:himmel-update` by
-> `scripts/machine-setup/reconcile-enabled-plugins.sh`, a **whitelist**
-> reconciler, not the additive-only installer above: anything `true` in your
-> live `enabledPlugins` that isn't `true` in the template is forced back to
-> `false`, so a manual "turn it back on" toggle does not survive the next
-> update. Preview without writing: `bash
-> scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run --scope user`;
-> an already-converged machine prints `no drift — already at the lean floor.`
-> `~/.claude/settings.local.json` is the one file reconcile never rewrites;
-> it is read as an override that wins in **both** directions: a `true` there
-> keeps a personal plugin (e.g. `codex@openai-codex`) enabled through every
-> reconcile, a `false` there drops a floor plugin (e.g. `playwright`) you
-> don't want. Toggling a plugin off with `claude plugin disable` while its key
-> is still `true` in `settings.local.json` does not stick: the next
-> reconcile reads the override, not the live `claude plugin` state, and turns
-> it back on. Change the override, not just the live toggle. This is the same
-> mechanism the on-demand tier's escape hatch above relies on;
-> it is not floor-specific.
+> **Note:** with `HIMMEL_RECONCILE_PLUGINS=1` the floor is re-applied on every
+> `/himmel-ops:himmel-update` by
+> `scripts/machine-setup/reconcile-enabled-plugins.sh`; without it the update
+> only previews. Apart from what you list in `settings.local.json`, it switches
+> **only plugins himmel installed**, as
+> [updating.md](updating.md#lean-plugin-set--keeping-session-start-context-low)
+> describes. The install record decides this together with the install time in
+> Claude Code's `installed_plugins.json`: only a record line written for that
+> very `settings.json` counts, and a plugin installed later than it, also by a
+> second installer run, or more than an hour before it, or without a readable
+> time, is left alone. A plugin you installed with one of the commands above, after
+> himmel's install, has no record line and stays as you set it unless
+> `settings.local.json` lists it. A plugin that still counts as himmel's and
+> that you turned back on by hand is turned off again. Preview
+> without writing: `bash
+> scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run --scope user`.
+> `~/.claude/settings.local.json` is never written by the reconcile; its entries
+> win in **both** directions whenever the install record can be used: a `true`
+> there keeps a plugin (e.g. `codex@openai-codex`) enabled, a `false` there
+> turns a plugin off. Toggling a plugin off with `claude plugin disable` while
+> its key is still `true` in `settings.local.json` does not stick: the next
+> reconcile reads the override and turns it back on. Change the override, not
+> just the live toggle.
 
 #### `security-guidance` — recommended OFF
 
@@ -1880,60 +1869,11 @@ For per-repo opt-out, env-var disable, dry-run mode, and full operational refere
 
 ## 8. MCP Servers
 
-`himmelctl status` now reports the `graphify-mcp` item by checking its
-registration in `~/.claude.json` (for a focused check:
-`node scripts/himmelctl/bin.js status --items graphify-mcp`).
-
 ### tokensave — dropped
 
 Do not install tokensave: it lost to plain Grep+Read, and a fresh install never
 registers it. The evaluation is in the
 [tooling catalog](../tooling-catalog.md#tokensave-dropped).
-
-### graphify — optional knowledge-graph CLI + MCP server
-
-graphify powers the structure/architecture half of the retrieval routing
-(qmd finds content, **graphify explains structure**; see `CLAUDE.md`). Opt-in;
-install via setup:
-
-```bash
-bash scripts/setup.sh --with-graphify
-```
-
-(Installs the himmel fork via `uv tool install` at a pinned commit SHA;
-an existing foreign graphify install is adopted as-is, never reinstalled;
-see `scripts/lib/graphify-bin.sh`.)
-
-The install exposes two binaries: `graphify` (the CLI) and `graphify-mcp`
-(the MCP server). The CLI (`graphify query|explain|path`, `worker-graph.sh`) is the
-supported path and what agents use. **The MCP server is on demand, not
-default**: `setup.sh --with-graphify` (and `adopt.sh
---with-graphify` at `user`/`local` scope) write the absolute `graphify-mcp` path
-into the on-demand registry `~/.config/himmel/mcp-on-demand.json` (override
-`HIMMEL_MCP_ONDEMAND_FILE`) and never into `~/.claude.json`, so a normal
-session does not load its 10 tool schemas. To use `mcp__graphify__*`, generate
-the profile and launch with it (`node scripts/mcp/build-mcp-profiles.mjs`, then
-`claude --strict-mcp-config --mcp-config .claude/mcp-profiles/local.graph.json`).
-`adopt.sh --scope project` still registers the **bare** name in the committed
-`.mcp.json` (a project adopter's explicit choice, portable across machines).
-
-To (re-)register on demand by hand:
-`bash scripts/lib/graphify-bin.sh register-mcp-on-demand`. A machine that
-registered graphify at user scope before this change keeps loading it by default
-until you run `claude mcp remove graphify -s user` and then the command above.
-
-Claude Code is the only agent graphify needs (no codex/other-CLI prerequisite).
-
-**What a graph pass spends on this machine.** Nothing schedules
-one; it runs when you start it.
-Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine's Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.
-With the graph choice none, graphify builds only the code structure from a local parse, with no model calls and no cost.
-`node scripts/himmelctl/lib/graph-choices.js check` prints this station's
-state.
-
-Graph refresh stays lean-invoke (`graphify <corpus-copy> --update`), never
-a hook; extraction backends are governed by the egress matrix; see the
-graphify section in `CLAUDE.md`.
 
 ### Optional integrations
 
@@ -1991,9 +1931,6 @@ the rest of setup it **never writes `access.json` itself**. Full walkthrough:
 - [ ] Worktree round-trip: `/worktree test/smoke` creates a worktree; `/clean` removes it after merging
 
 ### OPTIONAL — per integration
-
-**graphify:**
-- [ ] `graphify --version` works; a fresh session does NOT list the `graphify` MCP server (on demand), and `~/.config/himmel/mcp-on-demand.json` holds its entry, which a `graph`-profile session connects
 
 **Jira / HIMMEL project:**
 - [ ] `node scripts/jira/dist/index.js list` returns HIMMEL issues

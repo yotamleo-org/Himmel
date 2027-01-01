@@ -37,8 +37,8 @@ t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c30.XXXXXX")" || { fai
 mkdir -p "$t/claude" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 fake_systemctl "$t/probe" enabled 0 3
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C30 --no-color 2>&1)"
-if grepq "$out" 'WARN C30-bridge-liveness' && grepq "$out" -F 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh'; then
-    pass "C30 WARN hint names bash scripts/handover/chief-kit/restart-telegram-bridge.sh"
+if grepq "$out" 'WARN C30-bridge-liveness' && grepq "$out" -F 'bash scripts/handover/restart-telegram-bridge.sh' && ! grepq "$out" -F 'chief-kit/restart-telegram-bridge.sh'; then
+    pass "C30 WARN hint names bash scripts/handover/restart-telegram-bridge.sh"
 else
     fail "C30 wrapper hint -> $(printf '%s' "$out" | grep -A3 C30)"
 fi
@@ -550,6 +550,25 @@ c15_fixture_base() {
     mkdir -p "$1/docs/setup"
 }
 
+C15_FIELDS=(--field 'cli_scope="user"' --field preexisted=false)
+c15_record() {
+    local root="$1"; shift
+    mkdir -p "$root/home/claude/plugins"
+    printf '%s\n' "$@" | jq -Rn '{version: 2, plugins: ([inputs | {key: ., value: [{scope: "user", installedAt: "2000-01-01T00:00:00.000Z"}]}] | from_entries)}' \
+        > "$root/home/claude/plugins/installed_plugins.json"
+    (
+        export HOME="$root/home" HIMMEL_PROVENANCE_DIR="$root/home/.himmel" HIMMEL_PROVENANCE_NOW=2000-01-01T00:00:00Z
+        # shellcheck source=scripts/lib/provenance.sh
+        . "$REPO_ROOT/scripts/lib/provenance.sh"
+        prov_begin --writer install-plugins.sh --target "$root" --
+        for spec in "$@"; do
+            prov_record register plugin "$root/home/claude/settings.json" --unit "$spec" --scope user --class code --row plugins \
+                "${C15_FIELDS[@]}" --writer install-plugins.sh
+        done
+        prov_end ok
+    ) >/dev/null
+}
+
 echo "== C15: a genuine beyond-floor plugin still WARNs, even alongside an enabled on-demand spec =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c15.XXXXXX")" || { fail "C15 mixed-drift: mktemp -d failed"; exit 1; }
 c15_fixture_base "$t"
@@ -558,8 +577,9 @@ cat > "$t/docs/setup/settings-template.json" <<'EOF'
 EOF
 mkdir -p "$t/home/claude"
 cat > "$t/home/claude/settings.json" <<'EOF'
-{ "enabledPlugins": { "always@mp": true, "od1@mp": true, "rogue@mp": true } }
+{ "enabledPlugins": { "always@mp": true, "od1@mp": true, "rogue@mp": true, "mine@other": true } }
 EOF
+c15_record "$t" always@mp od1@mp rogue@mp
 out="$(run_doctor_fake_repo "$t" "$t/home")"
 c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
 c15_od="$(printf '%s' "$out" | grep -F 'C15-plugins-ondemand')"
@@ -568,6 +588,68 @@ if grepq "$c15_main" 'WARN C15-plugins:' && grepq "$c15_main" -F 'rogue@mp' && !
 else
     fail "C15 mixed-drift -> main=[$c15_main] ondemand=[$c15_od]"
 fi
+c15_own="$(printf '%s' "$out" | grep -F 'C15-plugins-own')"
+if ! grepq "$c15_main" -F 'mine@other' && grepq "$c15_own" -F 'mine@other' && grepq "$c15_own" -F 'not recorded as installed by himmel'; then
+    pass "C15 -> a plugin the user installed is named as left alone, not counted as drift"
+else
+    fail "C15 user plugin -> main=[$c15_main] own=[$c15_own]"
+fi
+printf '%s\n' '{ "enabledPlugins": { "always@mp": true, "mine@other": true } }' > "$t/home/claude/settings.json"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+if grepq "$(printf '%s' "$out" | grep -F 'C15-plugins:')" -F "OK   C15-plugins: no plugin of himmel's is on beyond the lean floor"; then
+    pass "C15 -> with a plugin left alone, the OK row speaks of himmel's plugins only"
+else
+    fail "C15 limited OK -> $(printf '%s' "$out" | grep -F 'C15-plugins')"
+fi
+printf '%s\n' '{ "enabledPlugins": { "always@mp": false } }' > "$t/home/claude/settings.json"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
+if grepq "$c15_main" -F "OK   C15-plugins: no plugin of himmel's is on beyond the lean floor" && ! grepq "$c15_main" -F 'no drift'; then
+    pass "C15 -> with a wanted plugin of himmel's off, the OK row does not claim 'no drift'"
+else
+    fail "C15 wanted plugin off -> $c15_main"
+fi
+printf '%s\n' '{ "enabledPlugins": { "always@mp": true, "od1@mp": true, "rogue@mp": true, "mine@other": true } }' > "$t/home/claude/settings.json"
+rm -f "$t/home/claude/plugins/installed_plugins.json"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
+if grepq "$c15_main" 'INFO C15-plugins:' && grepq "$c15_main" -F "rogue@mp (Claude Code's installed_plugins.json is missing" && ! grepq "$out" -E 'OK[[:space:]]+C15-plugins:'; then
+    pass "C15 -> without installed_plugins.json a recorded plugin is not checked, and the reason is printed"
+else
+    fail "C15 no installed_plugins.json -> $(printf '%s' "$out" | grep -F 'C15-plugins')"
+fi
+rm -rf "$t/home/.himmel"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+if ! grepq "$out" 'WARN C15-plugins' && grepq "$(printf '%s' "$out" | grep -F 'C15-plugins-own')" -F 'no ledger at'; then
+    pass "C15 -> without an install record nothing is counted as drift and the reason is printed"
+else
+    fail "C15 no record -> $(printf '%s' "$out" | grep -F 'C15-plugins')"
+fi
+
+for c15_case in preexisting moved; do
+    rm -rf "$t/home/.himmel"
+    printf '%s\n' '{ "enabledPlugins": { "rogue@mp": true } }' > "$t/home/claude/settings.json"
+    case "$c15_case" in
+        preexisting)
+            why="it was there before himmel"
+            C15_FIELDS=(--field 'cli_scope="user"' --field preexisted=true) ;;
+        *)
+            why="the install record no longer matches it"
+            C15_FIELDS=(--field 'cli_scope="user"' --field preexisted=false --field identity_v=1 --field 'marketplace="mp"'
+                --post-text "$(printf '%064d' 0)") ;;
+    esac
+    c15_record "$t" rogue@mp
+    printf '%s\n' '{"version":2,"plugins":{"rogue@mp":[{"scope":"user"}]}}' > "$t/rogue-installed.json"
+    mkdir -p "$t/home/claude/plugins" && cp "$t/rogue-installed.json" "$t/home/claude/plugins/installed_plugins.json"
+    out="$(run_doctor_fake_repo "$t" "$t/home")"
+    c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
+    if grepq "$c15_main" 'INFO C15-plugins:' && grepq "$c15_main" -F "rogue@mp ($why" && ! grepq "$out" -E 'OK[[:space:]]+C15-plugins:' \
+        && grepq "$(printf '%s' "$out" | grep -F 'C15-plugins-own')" -F "rogue@mp ($why"; then
+        pass "C15 -> $c15_case: left alone with its reason, and no OK row"
+    else
+        fail "C15 $c15_case -> $(printf '%s' "$out" | grep -F 'C15-plugins')"
+    fi
+done
 rm -rf "$t"
 
 echo "== C15: a malformed (non-object) onDemandPlugins degrades to INFO skip, never a false OK =="
@@ -874,16 +956,24 @@ else
 fi
 rm -rf "$c3839_t"
 
-echo "== C39: Linux without timeout/gtimeout -> no macOS WARN =="
+echo "== C39: Linux without timeout/gtimeout -> WARN naming coreutils =="
 c3839_setup
 if [ "$(PATH="$FAKEBIN:$PATH" uname -s)" != Linux ]; then
     fail "C39 linux: precondition — the uname stub did not report Linux"
 else
     out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_absent_t" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39,C78 --no-color 2>&1)"
-    if grepq "$out" 'OK   C39-gtimeout-darwin' && ! grepq "$out" 'WARN C39-gtimeout-darwin'; then
-        pass "C39 linux no timeout -> OK (macOS-only check skipped), no WARN"
+    if grepq "$out" 'WARN C39-gtimeout-darwin' && grepq "$out" -F 'without a time limit' \
+       && grepq "$out" -F 'apt-get install -y coreutils' && ! grepq "$out" -F 'brew install'; then
+        pass "C39 linux no timeout -> WARN with the apt-get remedy"
     else
         fail "C39 linux no timeout -> $(printf '%s' "$out" | grep -A1 C39)"
+    fi
+    printf '#!/bin/sh\nexit 0\n' > "$c3839_t/tbin/gtimeout"
+    out="$(PATH="$c3839_t/tbin:$FAKEBIN:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_t/no-timeout gtimeout" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39 --no-color 2>&1)"
+    if grepq "$out" 'OK   C39-gtimeout-darwin' && ! grepq "$out" 'WARN C39-gtimeout-darwin'; then
+        pass "C39 linux with gtimeout only -> OK"
+    else
+        fail "C39 linux with gtimeout only -> $(printf '%s' "$out" | grep -A1 C39)"
     fi
 fi
 rm -rf "$c3839_t"
@@ -904,6 +994,7 @@ if PATH="$FAKEBIN:$PATH" bash -c 'command -v "$1"' _ "$c78_absent" >/dev/null 2>
 else
     out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_SHFMT="$c78_absent" CLAUDE_DIR="$c78_t/claude" HOME="$c78_t/home" bash "$DOC" --only C78 --no-color 2>&1)"
     if grepq "$out" 'WARN C78-shfmt' && grepq "$out" -F 'stash, ref-plumbing or graphify verb' \
+       && grepq "$out" -F 'a qmd search, docker or podman' && grepq "$out" -F 'sudo pacman -S shfmt' \
        && grepq "$out" -F 'apt-get install -y shfmt' && ! grepq "$out" -F 'brew install shfmt'; then
         pass "C78 linux no shfmt -> WARN naming the denied verbs, apt-get remedy"
     else
@@ -1177,6 +1268,19 @@ else
 fi
 rm -rf "$c79_t"
 
+c40_link_tools() {
+    local dst="$1" sp="$2" cmd src dir
+    shift 2
+    for cmd in "$@"; do
+        src="$(PATH="$sp" command -v "$cmd" 2>/dev/null)" || continue
+        case "$src" in
+            /*) ;;
+            */*) dir="$(CDPATH="" cd -- "${src%/*}" >/dev/null 2>&1 && pwd -P)" || continue; src="$dir/${src##*/}" ;;
+            *) continue ;;
+        esac
+        ln -sf "$src" "$dst/$cmd" 2>/dev/null || { cp "$src" "$dst/$cmd" && chmod +x "$dst/$cmd"; }
+    done
+}
 c40_setup() {
     c40_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c40.XXXXXX")" || { fail "C40 setup: mktemp -d failed"; exit 1; }
     cat > "$c40_t/curl" <<'STUB'
@@ -1245,11 +1349,12 @@ STUB
 printf '%s %s\n' "${HIMMEL_ALERT_KIND:-}" "$1" >> "$C40_SENT"
 SEND
     chmod +x "$c40_t/send"; : > "$c40_t/sent"
-    mkdir -p "$c40_t/qmdbin"; printf '#!/usr/bin/env bash\nexit 0\n' > "$c40_t/qmdbin/qmd"; chmod +x "$c40_t/qmdbin/qmd"
-    c40_nq_path=""
-    local d
-    IFS=: read -ra c40_path_dirs <<< "$PATH"
-    for d in "${c40_path_dirs[@]}"; do [ -x "$d/qmd" ] || c40_nq_path="${c40_nq_path:+$c40_nq_path:}$d"; done
+    mkdir -p "$c40_t/qmdbin" "$c40_t/noqmd"; printf '#!/usr/bin/env bash\nexit 0\n' > "$c40_t/qmdbin/qmd"; chmod +x "$c40_t/qmdbin/qmd"
+    local d src_path="${1:-$PATH}"
+    c40_link_tools "$c40_t/noqmd" "$src_path" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node claude codex
+    c40_nq_path="$c40_t/noqmd"
+    IFS=: read -ra c40_path_dirs <<< "$src_path"
+    for d in "${c40_path_dirs[@]}"; do [ -x "${d:-.}/qmd" ] || c40_nq_path="$c40_nq_path:$d"; done
 }
 c40_status() {
     jq -n --argjson d "$1" --arg a "$2" --arg t "$3" '{items:[{id:"qmd-daemon",desired:$d,actual:$a,detail:$t}]}' > "$c40_t/status.json"
@@ -1303,13 +1408,75 @@ c40_precond() {
 echo "== C40: operator opt-out flag -> INFO 'qmd off by operator', no probe =="
 c40_setup
 mkdir -p "$c40_t/home/.himmel/state"; : > "$c40_t/home/.himmel/state/qmd-daemon.off"
+mkdir -p "$c40_t/home/.himmel/state/cadence-alert-sent"; : > "$c40_t/home/.himmel/state/cadence-alert-sent/qmd-outage.told"
 out="$(c40_run down)"
-if grepq "$out" 'INFO C40-qmd-vec.*qmd off by operator' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/log" ]; then
-    pass "C40 opt-out flag -> INFO qmd off by operator, curl never called"
+if grepq "$out" 'INFO C40-qmd-vec.*qmd off by operator' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/log" ] && [ ! -e "$c40_t/home/.himmel/state/cadence-alert-sent/qmd-outage.told" ]; then
+    pass "C40 opt-out flag -> INFO qmd off by operator, curl never called, an open outage alert is over"
 else
     fail "C40 opt-out flag -> $(printf '%s' "$out" | grep C40) log=$(tr '\n' ' ' < "$c40_t/log")"
 fi
 rm -rf "$c40_t"
+
+echo "== C49 C56 C69 C83: while the notes search is switched off, its index and its key are not judged (RED) =="
+qoff_t="$(mktemp -d -t himmel-doctor-qoff.XXXXXX)" || { fail "notes search off: mktemp -d failed"; exit 1; }
+mkdir -p "$qoff_t/home/.himmel/state" "$qoff_t/home/.config/qmd"
+printf 'models:\n  embed: openai:https://openrouter.ai/api/v1\n' > "$qoff_t/home/.config/qmd/index.yml"
+printf 'rc=5\nremaining=370\nts=2026-01-01T00:00:00Z\n' > "$qoff_t/reindex-state"
+qoff_run() { env -u XDG_CONFIG_HOME -u QMD_CONFIG_DIR -u QMD_OPENAI_API_KEY HOME="$qoff_t/home" HIMMEL_DOCTOR_QMD_REINDEX_STATE="$qoff_t/reindex-state" HIMMEL_DOCTOR_QMD_CURL=false bash "$DOC" --only "$1" --no-color 2>&1; }
+qoff_on="$(qoff_run C69; qoff_run C83)"
+: > "$qoff_t/home/.himmel/state/qmd-daemon.off"
+qoff_out="$(for c in C49 C56 C69 C83; do qoff_run "$c"; done)"
+if grepq "$qoff_on" 'FAIL C69-qmd-cli-key' && [ "$(grep -c '^INFO C[0-9]*-qmd-.*switched off on purpose' <<< "$qoff_out")" = 4 ] && ! grepq "$qoff_out" '^(FAIL|WARN)'; then
+    pass "a switched-off notes search is not judged"
+else
+    fail "a switched-off notes search is not judged (on: $qoff_on / off: $qoff_out)"
+fi
+rm -rf "$qoff_t"
+
+echo "== C40: qmd sharing its PATH folder with bash and tr keeps bash and tr when qmd is scrubbed =="
+c40_coloc="$FAKEROOT/c40-coloc"; mkdir -p "$c40_coloc" || { fail "C40 coloc: mkdir failed"; exit 1; }
+for c40_stub in qmd claude codex; do printf '#!/bin/sh\nexit 0\n' > "$c40_coloc/$c40_stub"; chmod +x "$c40_coloc/$c40_stub"; done
+c40_link_tools "$c40_coloc" "$PATH" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node ln
+c40_setup "$c40_coloc"
+if PATH="$c40_nq_path" command -v qmd >/dev/null 2>&1; then fail "C40 colocated qmd: qmd leaked onto c40_nq_path"; fi
+c40_probe_fixture down no
+out="$(env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE \
+    PATH="$FAKEBIN:$c40_nq_path" C40_MODE=down C40_LOG="$c40_t/log" HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" DOCTOR_STATUS_JSON="$c40_t/status.json" \
+    C40_SENT="$c40_t/sent" CADENCE_ALERT_SEND_CMD="$c40_t/send" HIMMEL_DOCTOR_QMD_BIN="$c40_t/no-such-qmd" \
+    CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --only c40 --no-color 2>&1)"
+rm -rf "$c40_t" "$c40_coloc"
+if grepq "$out" 'INFO C40-qmd-vec' && grepq "$out" -F 'qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec'; then
+    pass "C40 colocated qmd/bash/tr -> scrubbed PATH keeps bash and tr, omits qmd"
+else
+    fail "C40 colocated qmd/bash/tr -> $(printf '%s' "$out" | head -4)"
+fi
+
+echo "== C40: a relative PATH folder with qmd, bash and tr links absolute targets into noqmd =="
+c40_relsrc="$FAKEROOT/c40-relsrc"; c40_coloc="$FAKEROOT/c40-relcoloc"
+mkdir -p "$c40_relsrc" "$c40_coloc" || { fail "C40 relcoloc: mkdir failed"; exit 1; }
+c40_link_tools "$c40_relsrc" "$PATH" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node ln
+for c40_stub in qmd claude codex; do printf '#!/bin/sh\nexit 0\n' > "$c40_coloc/$c40_stub"; chmod +x "$c40_coloc/$c40_stub"; done
+c40_pwd="$PWD"
+CDPATH="" cd -- "$FAKEROOT" >/dev/null 2>&1 || { fail "C40 relcoloc: cd FAKEROOT failed"; exit 1; }
+export CDPATH=".:$FAKEROOT"
+c40_link_tools "$c40_coloc" "c40-relsrc" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node ln
+c40_setup "c40-relcoloc"
+unset CDPATH
+CDPATH="" cd -- "$c40_pwd" >/dev/null 2>&1 || { fail "C40 relcoloc: cd back failed"; exit 1; }
+if PATH="$c40_nq_path" command -v qmd >/dev/null 2>&1; then fail "C40 relative colocated qmd: qmd leaked onto c40_nq_path"; fi
+c40_probe_fixture down no
+out="$(env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE \
+    PATH="$FAKEBIN:$c40_nq_path" C40_MODE=down C40_LOG="$c40_t/log" HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" DOCTOR_STATUS_JSON="$c40_t/status.json" \
+    C40_SENT="$c40_t/sent" CADENCE_ALERT_SEND_CMD="$c40_t/send" HIMMEL_DOCTOR_QMD_BIN="$c40_t/no-such-qmd" \
+    CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --only c40 --no-color 2>&1)"
+c40_ok_links=0
+[ -x "$c40_coloc/bash" ] && [ -x "$c40_t/noqmd/bash" ] && [ -x "$c40_t/noqmd/tr" ] && c40_ok_links=1
+rm -rf "$c40_t" "$c40_coloc" "$c40_relsrc"
+if [ "$c40_ok_links" -eq 1 ] && grepq "$out" 'INFO C40-qmd-vec' && grepq "$out" -F 'qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec'; then
+    pass "C40 relative PATH entry -> noqmd targets stay executable from any directory"
+else
+    fail "C40 relative PATH entry -> links=$c40_ok_links $(printf '%s' "$out" | head -4)"
+fi
 
 echo "== C40: served vec probe -> OK, probe bounded and really vec (RED) =="
 c40_setup
@@ -1360,7 +1527,7 @@ else
 fi
 : > "$c40_t/hdr"
 out="$(HIMMEL_DOCTOR_QMD_URL='http://{a@localhost:8181/,evil.example:8181/}' C40_HDR_LOG="$c40_t/hdr" c40_run ok)"
-if [ "$(grep -c 'auth=yes' "$c40_t/hdr")" -ge 1 ] && ! grep 'auth=yes' "$c40_t/hdr" | grep -qv 'glob=yes'; then
+if [ "$(grep -c 'auth=yes' "$c40_t/hdr")" -ge 1 ] && ! grep -qv 'glob=yes' < <(grep 'auth=yes' "$c40_t/hdr"); then
     pass "C40 brace url that passes the loopback host check -> every bearer call has -g, curl cannot expand the braces"
 else
     fail "C40 brace url -> calls: $(tr '\n' ';' < "$c40_t/hdr")"
@@ -1541,27 +1708,33 @@ if ! c40_precond stale; then fail "C40 backlog: precondition — stub did not an
 else
     out="$(C40_PENDING=462 c40_run stale)"
     if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '462 docs not embedded, invisible to vec search' && grepq "$out" -F 'qmd-reindex.sh'; then
-        pass "C40 backlog 462 -> WARN naming count and the fix"
+        pass "C40 backlog 462 (above floor 400) -> WARN naming count and the fix"
     else
         fail "C40 backlog 462 -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
-    out="$(C40_PENDING=50 c40_run stale)"
-    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '50 docs not embedded'; then
-        pass "C40 backlog at the floor (50) -> WARN"
+    out="$(C40_PENDING=400 c40_run stale)"
+    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '400 docs not embedded'; then
+        pass "C40 backlog at the floor (400) -> WARN"
     else
         fail "C40 backlog at floor -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
-    out="$(C40_PENDING=49 c40_run stale)"
+    out="$(C40_PENDING=399 c40_run stale)"
     if grepq "$out" 'INFO C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec'; then
-        pass "C40 backlog just under the floor (49) -> INFO only"
+        pass "C40 backlog just under the floor (399) -> INFO only"
     else
-        fail "C40 backlog 49 -> $(printf '%s' "$out" | grep -A1 C40)"
+        fail "C40 backlog 399 -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
     out="$(C40_PENDING=462 HIMMEL_DOCTOR_QMD_PENDING_WARN=1000 c40_run stale)"
     if grepq "$out" 'INFO C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec'; then
-        pass "C40 HIMMEL_DOCTOR_QMD_PENDING_WARN raises the floor"
+        pass "C40 control: HIMMEL_DOCTOR_QMD_PENDING_WARN raises the floor"
     else
-        fail "C40 floor override -> $(printf '%s' "$out" | grep -A1 C40)"
+        fail "C40 floor override raise -> $(printf '%s' "$out" | grep -A1 C40)"
+    fi
+    out="$(C40_PENDING=300 HIMMEL_DOCTOR_QMD_PENDING_WARN=200 c40_run stale)"
+    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '300 docs not embedded'; then
+        pass "C40 control: HIMMEL_DOCTOR_QMD_PENDING_WARN lowers the floor below 400"
+    else
+        fail "C40 floor override lower -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
 fi
 rm -rf "$c40_t"
@@ -1715,7 +1888,7 @@ c40_run reset >/dev/null
 c40_run spawnerr >/dev/null
 c40_run down >/dev/null
 c40_n6="$(grep -c . "$c40_t/sent")"
-if [ "$c40_n1" = 1 ] && printf '%s' "$c40_msg" | grep -Fq 'cadence:qmd-outage qmd-outage: ' && printf '%s' "$c40_msg" | grep -Fq 'not answering' \
+if [ "$c40_n1" = 1 ] && grepq "$c40_msg" -F 'cadence:qmd-outage qmd-outage: ' && grepq "$c40_msg" -F 'not answering' \
     && grep -Fq 'qmd-outage' "$c40_t/home/.himmel/state/cadence-alerts.log" && [ "$c40_n2" = 2 ] && [ "$c40_n3" = 3 ] && [ "$c40_n4" = 4 ] && [ "$c40_n5" = 4 ] && [ "$c40_n6" = 4 ]; then
     pass "C40 refused, qmd set up -> exactly one alert across two runs, a second after the daemon answered in between"
 else

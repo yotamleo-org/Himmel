@@ -3,11 +3,6 @@
 # Order: $HANDOVER_DIR (must be an existing dir, else rc=2, never a silent fallback), then <repo-root>/handovers (rc=2 if missing; use _ensure).
 # Mode A = inline default, Mode B = external via HANDOVER_DIR; rc=0 prints an absolute path.
 
-# handover_root — PURE resolver.
-# Mode B: validates $HANDOVER_DIR exists, prints it.
-# Mode A: prints <repo>/handovers ONLY if the dir already exists. Returns
-# rc=2 + diagnostic if missing — caller must use handover_root_ensure to
-# create. Pure reads (status/doctor) never mutate the filesystem.
 handover_root() {
     if [ -n "${HANDOVER_DIR:-}" ]; then
         if [ -d "$HANDOVER_DIR" ]; then

@@ -486,11 +486,11 @@
       "lane": "console",
       "phase": "dispatch",
       "label": "Brief + worktree",
-      "summary": "gen-briefs.py writes the worker doc, launcher and worktree. An opus or fable worker needs a Tier line.",
+      "summary": "gen-briefs.py writes the worker doc and worktree. An opus or fable worker needs a Tier line.",
       "sources": [
         {
           "file": "scripts/handover/chief-kit/gen-briefs.py",
-          "anchor": "Write worker briefs + launchers"
+          "anchor": "Write worker briefs (and create the"
         }
       ],
       "pos": {
@@ -506,7 +506,7 @@
         "name": "Write the brief and worktree",
         "who": "chief",
         "place": "on the line",
-        "plain": "Writes the worker's instructions, its launch line and its own copy of the code (a worktree).",
+        "plain": "Writes the worker's instructions and its own copy of the code (a worktree).",
         "detail": "Writes the worker's brief and gives it its own worktree.",
         "changes": [
           {
@@ -521,12 +521,12 @@
       "id": "c.arm",
       "lane": "console",
       "phase": "dispatch",
-      "label": "Arm worker",
-      "summary": "headed-arm-worker.sh launches the worker in its own window",
+      "label": "Start worker",
+      "summary": "The chief starts the worker in its own T3 thread",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-          "anchor": "Exit 14 joins 2 usage, 10 fleet"
+          "file": "scripts/handover/chief-kit/gen-briefs.py",
+          "anchor": "the chief starts each worker in its own T3 thread"
         }
       ],
       "pos": {
@@ -542,7 +542,7 @@
         "name": "Start a worker",
         "who": "chief",
         "place": "on the line",
-        "plain": "Opens the worker in its own window, if there is usage left and a free slot.",
+        "plain": "Opens the worker in its own T3 thread.",
         "detail": "Starts the worker. The start is refused at the fleet cap, when usage is out, or while a refusal page waits for you. These refusals are not logged.",
         "stage": "assign"
       }
@@ -766,16 +766,16 @@
       "id": "l.prcheck",
       "lane": "leg",
       "phase": "review",
-      "label": "/pr-check round",
-      "summary": "The panel prints round N of 3. Adjudicate, write verdicts, ledger, threads gate, impacted suites.",
+      "label": "/pr-check",
+      "summary": "A reader reviews the diff. A judge checks the ticket and the proof. Both review the same commit.",
       "sources": [
         {
           "file": ".claude/commands/pr-check.md",
-          "anchor": "3.0 critic panel first pass via"
+          "anchor": "Start one read-only reader from another model family"
         },
         {
-          "file": "scripts/cr/panel-first-pass.sh",
-          "anchor": "pr-check: round %s of 3 on %s"
+          "file": ".claude/commands/pr-check.md",
+          "anchor": "start one read-only judge from another model family"
         }
       ],
       "pos": {
@@ -788,21 +788,11 @@
         }
       },
       "step": {
-        "name": "Automated review round",
+        "name": "Reader and judge",
         "who": "worker",
         "place": "on the line",
-        "plain": "A second model reads the change. The worker answers each finding, fixes what it agrees with, and runs the affected tests. Three rounds at most.",
-        "detail": "A review round by a model from another family, before the PR opens.",
-        "changes": [
-          {
-            "text": "The critics may be given context beyond the diff, and must cite it.",
-            "state": "done"
-          },
-          {
-            "text": "Nothing hands them the callers of the changed code or the ticket's intent yet.",
-            "state": "not started"
-          }
-        ],
+        "plain": "The worker fixes findings and reruns the affected checks until the reader and judge both report no findings on the same commit.",
+        "detail": "Each reviewer comes from another model family when available. The worker reports when only one family is available.",
         "stage": "review"
       }
     },
@@ -1566,11 +1556,11 @@
       "from": "c.arm",
       "to": "l.ticket",
       "kind": "decision",
-      "condition": "bank PROCEED, fleet below cap, Tier line valid, no un-acked denial page",
+      "condition": "the brief is written",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-          "anchor": "if [ \"$preflight_token\" = SKIPPED-BANK ]; then"
+          "file": "scripts/handover/chief-kit/gen-briefs.py",
+          "anchor": "the chief starts each worker in its own T3 thread"
         }
       ],
       "path": {
@@ -1578,91 +1568,7 @@
       },
       "move": {
         "lead": "when",
-        "say": "usage left, a free slot and a valid brief: the worker starts"
-      }
-    },
-    {
-      "id": "e.arm.cap",
-      "from": "c.arm",
-      "to": "c.wait",
-      "kind": "refusal",
-      "exit": 10,
-      "condition": "fleet-size cap reached",
-      "sources": [
-        {
-          "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-          "anchor": "refusing to launch $NAME - fleet-size cap reached"
-        }
-      ],
-      "path": {
-        "wide": "M853,254 H828 V191 H803"
-      },
-      "move": {
-        "lead": "stops if",
-        "say": "the fleet is full: wait for a free slot"
-      }
-    },
-    {
-      "id": "e.arm.bank",
-      "from": "c.arm",
-      "to": "o.ruling",
-      "kind": "refusal",
-      "exit": 11,
-      "condition": "bank exhausted",
-      "sources": [
-        {
-          "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-          "anchor": "lane bank exhausted (park and retry later"
-        }
-      ],
-      "path": {
-        "wide": "M1003,247 H1023 V56 H1003"
-      },
-      "move": {
-        "lead": "stops if",
-        "say": "the usage budget is spent: your decision"
-      }
-    },
-    {
-      "id": "e.arm.denial",
-      "from": "c.arm",
-      "to": "o.ruling",
-      "kind": "refusal",
-      "exit": 14,
-      "condition": "an un-acked SHIP-STEP/PAUSE-RISK denial page; fixed by ack-denial.sh",
-      "sources": [
-        {
-          "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-          "anchor": "launch a worker even though it has an un-acked"
-        }
-      ],
-      "path": {
-        "wide": "M1003,254 H1033 V62 H1003"
-      },
-      "move": {
-        "lead": "stops if",
-        "say": "a refusal page is still waiting for you"
-      }
-    },
-    {
-      "id": "e.arm.tier",
-      "from": "c.arm",
-      "to": "c.brief",
-      "kind": "refusal",
-      "exit": 2,
-      "condition": "an opus or fable worker without a Tier line",
-      "sources": [
-        {
-          "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-          "anchor": "has no '> **Tier:** $TIER_GATE — <category>: <reason>' line"
-        }
-      ],
-      "path": {
-        "wide": "M916,234 V218"
-      },
-      "move": {
-        "lead": "stops if",
-        "say": "a top-tier worker without a stated reason: back to the brief"
+        "say": "the brief is written: the worker starts"
       }
     },
     {
@@ -1750,11 +1656,11 @@
       "from": "l.prcheck",
       "to": "l.pr",
       "kind": "decision",
-      "condition": "N == 0 blocking, threads_rc 0, impacted_rc 0; marker cleared via clear-review-marker.sh",
+      "condition": "Both reviewers report no findings on the same commit",
       "sources": [
         {
           "file": ".claude/commands/pr-check.md",
-          "anchor": "5. **Clear.** Only if step 4.9 did not already clear the marker"
+          "anchor": "both answer `none` on the same HEAD"
         }
       ],
       "path": {
@@ -1762,7 +1668,7 @@
       },
       "move": {
         "lead": "when",
-        "say": "no blocking finding left: the pull request may open"
+        "say": "both reviews are clean on this commit"
       }
     },
     {
@@ -1770,11 +1676,11 @@
       "from": "l.prcheck",
       "to": "l.commit",
       "kind": "loop",
-      "condition": "an agreed Critical or Important finding; fix, push, new round",
+      "condition": "A reader or judge reports a finding",
       "sources": [
         {
           "file": ".claude/commands/pr-check.md",
-          "anchor": "4. **Cross-check.** Recompute the Critical/Important counts"
+          "anchor": "After any edit, commit and return to the reader"
         }
       ],
       "path": {
@@ -1782,7 +1688,7 @@
       },
       "move": {
         "lead": "goes back if",
-        "say": "a serious finding is agreed: fix, push, new round (phase 4, Build)"
+        "say": "either reviewer finds a problem. Fix it, rerun checks and start with the reader again"
       }
     },
     {
@@ -1791,7 +1697,7 @@
       "to": "g.cap",
       "kind": "refusal",
       "exit": 8,
-      "condition": "round 3 already used; a full round now exits 8",
+      "condition": "Legacy panel only. A fourth full round exits 8.",
       "sources": [
         {
           "file": "scripts/cr/panel-first-pass.sh",
@@ -1803,7 +1709,7 @@
       },
       "move": {
         "lead": "stops if",
-        "say": "three full rounds are used up: the limit applies"
+        "say": "the legacy panel has used its three full rounds"
       }
     },
     {
@@ -2249,7 +2155,7 @@
       "sources": [
         {
           "file": "scripts/handover/wrap-subtree-check.sh",
-          "anchor": "WITHHELD: <n> process(es) still alive under claude pid <pid>"
+          "anchor": "WITHHELD: %s process(es) still alive under claude pid %s"
         }
       ],
       "path": {
@@ -3055,13 +2961,13 @@
         },
         {
           "at": "c.brief",
-          "caption": "Brief, launcher and worktree",
+          "caption": "Brief and worktree",
           "say": "The brief and its own worktree"
         },
         {
           "at": "c.arm",
-          "caption": "Bank PROCEED, fleet below cap, Tier line valid",
-          "say": "Usage left, a free slot and a valid brief"
+          "caption": "Brief written, the chief starts a thread",
+          "say": "The chief opens the worker's thread"
         },
         {
           "at": "l.ticket",

@@ -55,8 +55,7 @@ are in the header comment of its script.
 
 - **Dependency upgrade.** `HIMMEL_VM_E2E_UPGRADE=1` makes the validator run
   `scripts/vm/upgrade-path-e2e.sh` after a green symmetry pass (also runnable
-  alone). The upgrade targets are stage inputs (`UPGRADE_AST_GREP_VERSION`,
-  `UPGRADE_GRAPHIFY_VERSION`), not repo pins. Restore `suite-ready-v4` and power
+  alone). The upgrade target is a stage input (`UPGRADE_AST_GREP_VERSION`), not a repo pin. Restore `suite-ready-v4` and power
   off after.
 - **Over-install.** `HIMMEL_VM_E2E_OVERINSTALL=1` makes the validator run
   `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable
@@ -173,6 +172,16 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
+Before anything is sent, gitleaks looks at it, whichever service is used: the
+commit, changed and new files, the files of an upload check, files inside a `.tar`
+and the words of the command. The rules are those of the default branch as you last
+fetched it (InstaBox: as it is on GitHub now), or those of
+the Himmel checkout when the folder has no default branch. A finding ends the start with exit
+code 125, and so does a scan that cannot run. A commit that was scanned clean is not
+scanned again. The scan does not use a `.gitleaksignore`; an inline `gitleaks:allow`
+marker still counts. `scan --payload <dir> -- <words>` asks the same question without a
+start; exit code 0 means nothing was found.
+
 `acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
 only lower the pool's own limits; without them Boat's limits are the only ones. A
 `run` or `fanout` that gets no new start takes a warm machine, and waits up to an
@@ -233,14 +242,16 @@ the suite runner. Use only a helper you trust to run locally. It and its
 directory and list must be yours, no link and not writable by others.
 Without that helper or either list, nothing goes to InstaBox.
 
-An unpublished head can go if the shared policy clears the change and the
-entire commit tree passes gitleaks. The scan does not use the branch's
-`.gitleaksignore`; an inline `gitleaks:allow` marker still counts. From a
+An unpublished head can go if the shared policy clears the change. From a
 clean worktree its committed tree is sent; an upload check's pack must also
 match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
 branch name or message) and changes
-that the runner flags as guard code stay off InstaBox. The snapshot must run
+that the runner flags as guard code stay off InstaBox. An unpublished change to
+a file of `scripts/ci/ci-trust-paths.txt` on main, or to a hook, gate, fence,
+harness setting or scan rule, runs on Boat only. The pool passes the caller's
+`GUARD_CHANGE` word to your policy. A `run` with `--boat-only` never goes to
+InstaBox; the last check's order `boat` uses it and waits for no machine. The snapshot must run
 Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
 release. A failed transfer, uncertain start or failed
 command never switches services.
@@ -249,6 +260,10 @@ The machine is deleted after the command and has a server expiry in case
 the caller disappears. The upload check still records `place=boat` with
 an `instabox-` prefix on the machine. The pool reports the actual provider,
 machine, commit and exit code. The upload check still judges its own result.
+
+The sandbox recipe (`scripts/vm/boat/golden-recipe.sh`) installs `nodejs` from NodeSource, which brings npm along.
+Ubuntu's own `npm` package conflicts with it, so do not add it to the package list
+([NodeSource](https://github.com/nodesource/distributions)).
 
 ### Your own limits on Boat
 

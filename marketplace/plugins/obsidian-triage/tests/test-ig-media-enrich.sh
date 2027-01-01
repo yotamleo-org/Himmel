@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# Tests for ig-media-fetch.py. Hermetic: NO live network, NO
-# ffmpeg/whisper. The only fetch backend is cookieless
-# Scrapling + curl: an adapter stands in for the Scrapling helper and a stub curl
-# serves the files, and the per-test "gallery-dl" stubs are kept only as the
-# fixture producers behind that adapter (the real gallery-dl is never called). The tool runs under `uv run --python 3.12 python`
-# (Windows bare python3 is a flaky Store stub); the harness prepends a "$tmp/bin"
-# dir carrying ONE uv stub for the whole suite (Tasks 1-8) - the stub branches on
-# *transcribe.py* (fixed whisper transcript, from Task 3) and otherwise strips the
-# uv args through the explicit `python` token and exec's the real python.
-# Task 1 exercises --dry-run selection + byte-identity only.
+# Tests for ig-media-fetch.py.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

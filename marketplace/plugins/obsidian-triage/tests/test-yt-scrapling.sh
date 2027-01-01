@@ -2,9 +2,6 @@
 # Tests for the cookieless YouTube path: tools/yt-scrapling-meta.py
 # (metadata from a recorded watch page, transcript from a recorded yt-dlp json3)
 # and its wiring into playwright-crawl-youtube.mjs as the only path.
-# Hermetic: NO network. The helper reads fixtures/yt-scrapling/; yt-dlp is a
-# stub on a sealed PATH; the crawler runs from a tmp copy with a stub
-# YT_SCRAPLING_PYTHON and a stub js-yaml, and HOME has no storage_state.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

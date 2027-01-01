@@ -2,11 +2,6 @@
 # shellcheck shell=bash extended-analysis=false
 # Tests for scripts/lib/afk-sudo/afk_sudo.py, the root helper that runs one
 # allowlisted privileged command after a Telegram TOTP approval.
-# Usage: bash scripts/lib/test-afk-sudo.sh
-# Hermetic: every case builds its own sandbox root through the helper's
-# AFK_SUDO_ROOT and AFK_SUDO_NOW seams (honoured only when euid != 0) and a fake
-# systemctl that records its argv; nothing privileged runs on the host. The
-# private-procfs fixture uses disposable unprivileged user/mount/PID namespaces.
 set -uo pipefail
 KP=HIMMEL
 

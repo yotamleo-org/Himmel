@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # Invariant tests for /archive-clips (Stage 4).
-#
-# Structural: the runbook declares the right tools/gates and the
-# inbox-internal exclusions (_synthesis/_done/_deferred) are present in
-# ALL FOUR pipeline runbooks.
 
 set -u -o pipefail
 

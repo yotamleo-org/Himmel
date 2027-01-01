@@ -1,23 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
 # scripts/ci/test-suite-no-row.sh — a suite with no row in suite-tiers.tsv or
-# suite-durations.tsv cannot avoid CI. Runs what a PR's shards and
-# the shell-unit aggregator run, under SUITE_TIER_MODE=pr, in a throwaway repo
-# whose refs/remotes/origin/main is BASE:
-#
-#   NR1  a PR adding only a new suite and its subject: the
-#        selection stays impacted, the suite shows `ran 0` in a shard manifest,
-#        the aggregator's verify passes
-#   NR2  a later PR that does not touch it: the suite still runs and is required
-#   NR3  RED controls: a no-row suite no shard ran, or one that failed, is refused
-#
-# This suite itself ships with no row in either list, so the PR that added it
-# shows a real no-row suite in a CI shard manifest.
-#
+# suite-durations.tsv cannot avoid CI.
 # Platform guard: bash-only; the shards run on Linux CI.
-#
-# Usage: bash scripts/ci/test-suite-no-row.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

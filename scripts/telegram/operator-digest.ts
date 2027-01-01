@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { readLedger } from "../config-ui/board";
 import { acquireLock } from "../config-ui/lock";
 import { bucketOf, isOpen, parseIssue } from "../config-ui/roadmap";
-import { readActiveChief } from "../config-ui/shift";
+import { readActiveChief } from "../config-ui/agui/fleet";
 import { liveRows, operatorItems } from "../config-ui/status-asks";
 import { readDbFacts } from "../config-ui/status-db";
 import { noPaths } from "../config-ui/status-reader";
@@ -12,9 +12,11 @@ import { needsOf } from "../config-ui/status-work";
 import { jiraMirrorDir } from "../config-ui/tracker-sources";
 import { redact } from "../himmelctl/lib/redact.js";
 import { resolveRoot } from "../state/db.mjs";
+import { needRows } from "../state/import-work.mjs";
 import { atomicWrite, defaultRoot } from "./bus";
-import { owedSendReceipt, routeReply } from "./chief-route";
+import { owedSendReceipt, routeReply, sentLedgerPath } from "./chief-route";
 import { loadAccess, operatorChatId } from "./gate";
+import { notePath } from "./needs-you";
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 type Batch = { sources: string[]; text: string; chat: number; thread: string };
@@ -38,6 +40,22 @@ function message(steps: string[]): string {
   return lines.join("\n");
 }
 
+function linesOf(file: string): any[] {
+  let lines: string[] = [];
+  try { lines = readFileSync(file, "utf8").split("\n"); } catch {}
+  return lines.flatMap((line) => { try { return [JSON.parse(line) ?? {}]; } catch { return []; } });
+}
+
+export function sentAlone(root: string): (no: string, title: string) => boolean {
+  const noted = linesOf(notePath(root)).map((r) => ({ no: r.no, at: r.at, title: needRows(`## Now\n${r.no}. ${r.text}`)[0]?.data.text }));
+  const arrived = linesOf(sentLedgerPath(root)).filter((r) => r.kind === "chief-ask")
+    .map((r) => ({ no: /Needs you ?(\w*):/.exec(String(r.text))?.[1], at: Date.parse(r.at) }));
+  return (no, title) => {
+    const note = title ? noted.findLast((r) => r.no === no && r.title === title) : undefined;
+    return !!note && arrived.some((r) => r.no === no && r.at >= note.at);
+  };
+}
+
 function closedTicket(key: string): boolean {
   try {
     const path = join(jiraMirrorDir(process.env), key + ".md");
@@ -51,7 +69,8 @@ function importedNeeds() {
   if (!existsSync(dbPath)) return null;
   const { rows } = readDbFacts(process.env);
   if (!rows.some((r) => r.type === "list" && r.body.text === "needs" && r.body.written)) return null;
-  const asks = needsOf(rows, redact, noPaths).filter((a) => a.now).map((a) => ({ id: a.id, todo: a.text, was: [] as string[] }));
+  const titles = new Map(rows.map((r) => [r.id, String(r.body.text ?? "")]));
+  const asks = needsOf(rows, redact, noPaths).filter((a) => a.now).map((a) => ({ id: a.id, todo: a.text, no: a.no ?? "", title: titles.get(a.id) ?? "", was: [] as string[] }));
   return { dbPath, asks };
 }
 
@@ -61,7 +80,7 @@ function ledgerSteps(bucket: string) {
   const { rows } = liveRows(ledger.rows, closedTicket);
   const was = new Map(rows.map((r) => [r.id, r.was]));
   const { ready } = operatorItems(rows, null, () => undefined);
-  return ready.map((a) => ({ id: a.id, todo: a.todo, was: was.get(a.id)! }));
+  return ready.map((a) => ({ id: a.id, todo: a.todo, no: "", title: "", was: was.get(a.id)! }));
 }
 
 export async function operatorDigest(bucket: string) {
@@ -77,6 +96,12 @@ export async function operatorDigest(bucket: string) {
     const state: State = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { delivered: [] };
     const asks = list?.asks ?? ledgerSteps(bucket);
     if (!state.pending) {
+      const alone = sentAlone(root);
+      const told = asks.filter((a) => alone(a.no, a.title) && !state.delivered.includes(a.id)).map((a) => a.id);
+      if (told.length) {
+        state.delivered.push(...told);
+        await atomicWrite(file, JSON.stringify(state));
+      }
       const delivered = new Set(state.delivered);
       const fresh = asks.filter((a) => !delivered.has(a.id) && !a.was.some((id) => delivered.has(id)))
         .map((a) => ({ id: a.id, todo: digestLine(a.todo) })).filter((a) => a.todo);

@@ -1,9 +1,5 @@
 // scripts/lanes/tests/profile-context-probe.test.mjs
-// CI-safe companion to profile-context-probe.mjs. Exercises only
-// the PURE functions it exports (parse/extract/evaluate/format) against a
-// checked-in fixture derived from a real `claude --output-format stream-json`
-// run (session ids/paths sanitized). NO live spawns here — the probe itself
-// is excluded from the CI node --test glob because it bills real usage.
+// CI-safe companion to profile-context-probe.mjs.
 import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

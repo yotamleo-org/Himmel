@@ -58,7 +58,14 @@ test_adopt_merge_gate() (
   mkdir -p "$target/.claude" "$home" "$work/merge-gate-bin"
   printf '{"permissions":{"allow":["Read"]},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo adopter-hook","timeout":17}]}]}}\n' \
     > "$target/.claude/settings.json"
+  settings="$target/.claude/settings.json"
+  chmod 600 "$settings"
+  printf 'outside\n' > "$work/merge-gate-outside"
+  ln -s "$work/merge-gate-outside" "$settings.mergegate.tmp" || fail "fixture: no link at the old temp name"
   HOME="$home" bash "$adopt" --profile core --scope project --target "$target" >/dev/null || exit 1
+  [ "$(stat -c %a "$settings" 2>/dev/null || stat -f %Lp "$settings")" = 600 ] || fail "the merge-gate write changed the settings file mode"
+  [ "$(cat "$work/merge-gate-outside")" = outside ] && [ ! -L "$settings" ] || fail "the merge-gate write followed a link at its old temp name"
+  rm -f "$settings.mergegate.tmp"
   for f in scripts/hooks/block-unresolved-cr-merge.sh \
       scripts/lib/review-merge-gate.sh scripts/lib/ci-green-gate.sh scripts/lib/go-gate.sh \
       scripts/lib/coderabbit-signal.sh scripts/lib/coderabbit-body-findings.sh \

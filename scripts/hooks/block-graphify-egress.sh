@@ -11,6 +11,7 @@
 #
 # The egress policy + all fail-closed logic live in the fence; this hook only
 # does the stdin parse + the word-boundary graphify gate.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-graphify-egress.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
@@ -140,10 +141,4 @@ bash "$FENCE" "$cmd" 2>"$err_file"
 rc=$?
 cat "$err_file" >&2
 rm -f "$err_file"
-if [ "$rc" -eq 2 ]; then
-    echo "block-graphify-egress: for read-only queries use: (no cd, no relative target)" >&2
-    echo "  bash scripts/graphify/worker-graph.sh query \"<question>\"" >&2
-    echo "  bash scripts/graphify/worker-graph.sh explain \"<symbol>\"" >&2
-    echo "  bash scripts/graphify/worker-graph.sh path \"<A>\" \"<B>\"" >&2
-fi
 exit "$rc"

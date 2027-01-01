@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Unit tests for the tri-state contract of proc_tree_process_alive and
-# proc_tree_process_identity_matches in scripts/lib/proc-tree.sh.
-#
 # shellcheck disable=SC2218  # T11 below re-defines proc_tree_process_identity_matches
 set -uo pipefail
 

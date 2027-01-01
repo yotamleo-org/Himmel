@@ -1,28 +1,22 @@
 #!/usr/bin/env bash
-# onboard-telegram.sh — Telegram-bridge onboarding for a fresh machine
-# Called from
-# scripts/setup.sh as the onboarding step; also safe to run standalone:
-#   bash scripts/setup/onboard-telegram.sh
-#
-# SCAFFOLD-ONLY, by design:
-#   - Creates ~/.claude/channels/telegram/ and a TELEGRAM_BOT_TOKEN .env
-#     template if missing. Never overwrites an existing .env.
-#   - NEVER writes access.json. Pairing is operator-managed: the allowlist is
-#     a prompt-injection surface, and the live bridge must be restarted BY THE
-#     OPERATOR after any access.json change. This script only reports presence
-#     and prints the pairing instructions.
-#   - NEVER starts or stops the bridge process. Telegram allows exactly one
-#     getUpdates consumer per token — a blind start from setup could
-#     409-conflict a live poller (see docs/internals/telegram-bridge.md).
-#
-# Env overrides (tests):
-#   TELEGRAM_CHANNEL_DIR — default $HOME/.claude/channels/telegram
-#
-# Exit codes:
-#   0 — ok (a missing token / missing pairing is EXPECTED on a fresh machine:
-#       reported as a next-step, not failed on)
-#   1 — hard failure (cannot create the channel dir / write the .env template)
+# onboard-telegram.sh — scaffold the Telegram bridge's channel dir and token file on a fresh machine.
+# Exit: 0 ok, 1 the directory or file could not be written.
 set -uo pipefail
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'USAGE'
+onboard-telegram.sh - create the Telegram bridge's channel directory and an empty token file.
+
+Usage: onboard-telegram.sh
+An existing .env stays as it is. It never writes access.json and never starts the
+bridge: pairing and the start are yours, and it prints how. A token allows one
+running bridge only (docs/internals/telegram-bridge.md).
+Environment: TELEGRAM_CHANNEL_DIR (default ~/.claude/channels/telegram).
+Exit codes: 0 done (also with no token or pairing yet), 1 the directory or file could not be written.
+USAGE
+    exit 0 ;;
+esac
 
 CHANNEL_DIR="${TELEGRAM_CHANNEL_DIR:-$HOME/.claude/channels/telegram}"
 

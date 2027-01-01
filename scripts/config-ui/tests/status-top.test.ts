@@ -22,6 +22,11 @@ test("the lines come by place and rank, with their sentence, and without tickets
   expect(JSON.stringify(t)).not.toMatch(/PROJ-1|lead-7/);
 });
 
+test("front lines are active when runs starts with the whole word now in any case", () => {
+  const rows = ["now", "Now", "Now, building", "NOW working", "nowhere", "not now"].map((runs, i) => line(runs, "front", i + 1, { runs }));
+  expect(top(rows).front.filter((r) => r.now).map((r) => r.title)).toEqual(["Line now", "Line Now", "Line Now, building", "Line NOW working"]);
+});
+
 test("a line is named as moved back for two days after it was in front, and only while it is behind", () => {
   const log = [moved(49, "old", ["front", 1], ["behind", 1]), moved(47, "new", ["front", 1], ["behind", 1]), moved(5, "again", ["front", 2], ["behind", 2]), moved(4, "again", ["behind", 2], ["front", 1]),
     moved(3, "detour", ["front", 2], ["parked", 1]), moved(2, "detour", ["parked", 1], ["behind", 3]), moved(1, "low", ["behind", 1], ["behind", 4])];

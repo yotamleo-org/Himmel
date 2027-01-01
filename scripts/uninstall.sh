@@ -1,115 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # uninstall.sh — offboard the himmel operator surface.
-# Symmetric teardown of what setup.sh + install-plugins.sh onboard:
-#
-#   [1/8] stop the telegram bun bridge      (bun supervisor.ts --kill)
-#   [2/8] remove telegram pairing + bridge state
-#         (channel dir incl. access.json + bot-token .env; bridge root)
-#   [3/8] remove HIMMEL-Resume-* scheduled jobs
-#   [4/8] uninstall installed Claude plugins at their own scope
-#         (machine-setup/uninstall-plugins.sh --plugins-only; the install
-#         profile supplies only the fallback scope)
-#   [5/8] uninstall git hooks (pre-commit/pre-push/commit-msg)
-#   [6/8] unwire user + current-project settings.json (statusLine, env.HIMMEL_REPO,
-#         env.LUNA_VAULT_PATH, env.HANDOVER_DIR, the UNIVERSAL hooks — what
-#         setup.sh/adopt wired; himmel's own project settings are kept)
-#   [7/8] remove Claude marketplaces (only when no installed plugins remain)
-#   [8/8] remove the himmelctl cache + state dir ~/.claude/himmel
-#          (install-profile.json, state.json)
-#
-# Two removal choices, never conflated:
-#   default          himmel's OWN code — plugins, git hooks, settings.json
-#                    wiring, scheduled jobs, marketplaces, the himmelctl cache.
-#                    Operator STATE (telegram pairing + bridge state) is KEPT.
-#   --purge-state    additionally removes that operator state.
-# Every surface either choice touches is listed in the path manifest
-# scripts/install/uninstall-manifest.tsv, which THIS script reads (targets,
-# code-vs-state class, printed footprint) — see HIMMEL_UNINSTALL_MANIFEST.
-#
-# Removes ONLY (the fixed target set, no discovery/globbing):
-#   $HOME/.claude/channels/telegram (or $TELEGRAM_CHANNEL_DIR)   [state]
-#   $HOME/.claude/handover/bridge   (or $BRIDGE_ROOT)            [state]
-#   $HOME/.claude/himmel            (or $HIMMELCTL_CACHE_DIR)
-# An override pointing INSIDE a protected location (e.g. $HOME/.ssh,
-# $HOME/Documents) is refused unless it names exactly one of these three.
-#
-# Destructive. Fail-closed: without --yes an interactive run prompts; a
-# non-interactive run aborts (rc=2). --dry-run prints every action without
-# executing anything. A WET run (no --dry-run) additionally refuses to run
-# at all against what looks like a live operator $HOME unless
-# HIMMEL_UNINSTALL_REAL_HOME=1 is set (rc=3) — see Env below (
-# after the 2026-09-03 incident where a mutation-test run swept the
-# operator's real ~/.claude, ~/.ssh, ~/.gitconfig, ~/.codex, ~/.local).
-#
-# Usage:
-#   bash scripts/uninstall.sh [--dry-run] [--yes [--ask-search-tool]]
-#        [--purge-state] [--keep-backups] [--skip-plugins] [--skip-tasks]
-#        [--skip-hooks] [--skip-settings]
-#
-# Provenance ledger: when scripts/lib/provenance.sh recorded
-# what install/adopt actually wrote (docs/internals/install-provenance.md),
-# [4/8], [6/8] and [7/8] use it to tell a pre-existing plugin/marketplace/
-# statusLine/env.HANDOVER_DIR/hud-config/adopter-script from one himmel itself
-# put there — the former is kept or restored from its recorded backup, never
-# blindly removed. With no readable ledger for this $HOME those six rows are
-# kept with a hand command instead (the conservative pre-S6 behaviour).
-#
-# Flags:
-#   --dry-run              Print actions instead of running them.
-#   --yes                  Skip the confirmation prompt. --ask-search-tool: still ask about the qmd search tool.
-#   --purge-state          ALSO remove operator state: the telegram channel dir
-#                          (bot token + access.json) and the bridge state.
-#                          Without it that state is kept (the conservative
-#                          default); the bridge process is stopped either way.
-#                          Also removes the provenance ledger + its backups,
-#                          last.
-#   --keep-backups         Keep provenance-backups/ after a clean, ledger-
-#                          driven run instead of pruning it (backups are kept
-#                          on a halt regardless). Under --purge-state, retains
-#                          the ledger AND provenance-backups/ together into a
-#                          never-auto-deleted retained-<UTC stamp>/ directory
-#                          beside them, instead of deleting either.
-#   --keep-telegram-state  Accepted for compatibility; state is already kept by
-#                          default. Contradicts --purge-state (rc=2).
-#   --skip-plugins         Keep Claude plugins + marketplaces installed.
-#   --skip-tasks           Keep HIMMEL-Resume-* scheduled jobs (at / cron).
-#   --skip-hooks           Keep the repo's pre-commit git hooks.
-#   --skip-settings        Keep user- and current-project settings.json wiring
-#                          (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
-#   --source-only          Test seam: define the functions, then
-#                          stop before any action — `. uninstall.sh --source-only`.
-#
-# Env overrides (tests):
-#   HIMMEL_UNINSTALL_MANIFEST — default scripts/install/uninstall-manifest.tsv
-#                          (next to this script); the fixture-manifest seam.
-#   TELEGRAM_CHANNEL_DIR — default $HOME/.claude/channels/telegram
-#   BRIDGE_ROOT          — default $HOME/.claude/handover/bridge
-#                          (same var the bridge's bus.ts honors)
-#   HIMMEL_USER_SETTINGS — default $HOME/.claude/settings.json (the [6/8] target)
-#   HIMMELCTL_CACHE_DIR  — default $HOME/.claude/himmel (the [8/8] target;
-#                          same var himmelctl itself honors)
-#   HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
-#                          default is this script's repo), and also for
-#                          HOOKS_REPO_ROOT below (the [5/8] git-hooks target)
-#                          when set — same fixture-repo seam. When unset,
-#                          HOOKS_REPO_ROOT instead defaults to $PWD
-#                          — a REAL project-scope run never
-#                          sets this var, so [5/8] targets $PWD — the
-#                          repo adopt.sh actually installed hooks into, not
-#                          necessarily the checkout providing this script.
-#   HIMMEL_UNINSTALL_REAL_HOME — must be "1" for a WET (non-dry-run) run to
-#                          proceed when $HOME carries a live-operator marker
-#                          set by the operator's own shell, or
-#                          by the wizard's confirmed teardown spawn
-#                          (scripts/himmelctl/bin.js), or by the VM harness.
-#
-# Exit codes: 0 = done (absent items are notes); 2 = aborted
-# (no confirmation), bad flag, or INCOMPLETE — a step that had to run could
-# not, e.g. its tool was unresolvable, or a removal was refused/
-# failed, which halts later steps (another project's file still to restore does not); 3 = a wet run was refused
-# because $HOME looks like a live operator profile.
-# "Uninstall complete." is printed only on 0.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
 
@@ -146,7 +37,140 @@ while [ $# -gt 0 ]; do
     --skip-settings)       SKIP_SETTINGS=1 ;;
     --source-only)         SOURCE_ONLY=1 ;;
     -h|--help)
-      sed -n '2,/^set -u/p' "$0" | sed '/^# shellcheck /d' | sed 's/^# \{0,1\}//' | sed '$d'
+      cat <<'EOF'
+uninstall.sh — offboard the himmel operator surface.
+Symmetric teardown of what setup.sh + install-plugins.sh onboard:
+
+  [1/8] stop the telegram bun bridge      (bun supervisor.ts --kill)
+  [2/8] remove telegram pairing + bridge state
+        (channel dir incl. access.json + bot-token .env; bridge root)
+  [3/8] remove HIMMEL-Resume-* scheduled jobs
+  [4/8] uninstall installed Claude plugins at their own scope
+        (machine-setup/uninstall-plugins.sh --plugins-only; the install
+        profile supplies only the fallback scope)
+  [5/8] uninstall git hooks (pre-commit/pre-push/commit-msg)
+  [6/8] unwire user + current-project settings.json (statusLine, env.HIMMEL_REPO,
+        env.LUNA_VAULT_PATH, env.HANDOVER_DIR, the UNIVERSAL hooks — what
+        setup.sh/adopt wired; himmel's own project settings are kept)
+  [7/8] remove Claude marketplaces (only when no installed plugins remain)
+  [8/8] remove the himmelctl cache + state dir ~/.claude/himmel
+         (install-profile.json, state.json), the observability registry
+         (~/.himmel/observability.json), himmel shims/caches/leftovers,
+         and with --purge-state Himmel's configuration files
+         (~/.himmel/himmel.conf, himmel.conf.local, config.json), a
+         himmel-matching qmd boot unit, the qmd fork (if confirmed),
+         provenance ledger/backups, and standalone uninstaller
+
+Two removal choices, never conflated:
+  default          himmel's OWN code — plugins, git hooks, settings.json
+                   wiring, scheduled jobs, marketplaces, the himmelctl cache,
+                   the observability registry, shims, and caches/leftovers.
+                   Operator STATE (telegram pairing, bridge state, Himmel's
+                   configuration files, himmel-matching qmd boot unit, qmd
+                   fork, provenance ledger) is KEPT.
+  --purge-state    additionally removes that operator state.
+Every surface either choice touches is listed in the path manifest
+scripts/install/uninstall-manifest.tsv, which THIS script reads (targets,
+code-vs-state class, printed footprint) — see HIMMEL_UNINSTALL_MANIFEST.
+
+Removes ONLY the fixed target set listed in scripts/install/uninstall-manifest.tsv
+(no arbitrary discovery/globbing), including:
+  $HOME/.claude/channels/telegram  (or $TELEGRAM_CHANNEL_DIR)        [state]
+  $HOME/.claude/handover/bridge    (or $BRIDGE_ROOT)                 [state]
+  $HOME/.claude/himmel             (or $HIMMELCTL_CACHE_DIR)         [code]
+  $HOME/.himmel/observability.json (or $HIMMEL_OBSERVABILITY_CONFIG) [code]
+  $HOME/.himmel/{himmel.conf,himmel.conf.local,config.json}          [state]
+  plus the other manifest-listed cadence dirs, shims, caches, leftovers,
+  himmel-matching qmd boot unit, qmd fork (if confirmed), provenance
+  ledger/backups, and standalone uninstaller.
+An override pointing INSIDE a protected location (e.g. $HOME/.ssh,
+$HOME/Documents) is refused unless it names one of the manifest's allowed
+target paths under $HOME.
+
+Destructive. Fail-closed: without --yes an interactive run prompts; a
+non-interactive run aborts (rc=2). --dry-run prints every action without
+executing anything. A WET run (no --dry-run) additionally refuses to run
+at all against what looks like a live operator $HOME unless
+HIMMEL_UNINSTALL_REAL_HOME=1 is set (rc=3) — see Env below (
+after the 2026-09-03 incident where a mutation-test run swept the
+operator's real ~/.claude, ~/.ssh, ~/.gitconfig, ~/.codex, ~/.local).
+
+Usage:
+  bash scripts/uninstall.sh [--dry-run] [--yes [--ask-search-tool]]
+       [--purge-state] [--keep-backups] [--skip-plugins] [--skip-tasks]
+       [--skip-hooks] [--skip-settings]
+
+Provenance ledger: when scripts/lib/provenance.sh recorded
+what install/adopt actually wrote (docs/internals/install-provenance.md),
+[4/8], [6/8] and [7/8] use it to tell a pre-existing plugin/marketplace/
+statusLine/env.HANDOVER_DIR/hud-config/adopter-script from one himmel itself
+put there — the former is kept or restored from its recorded backup, never
+blindly removed. With no readable ledger for this $HOME those six rows are
+kept with a hand command instead (the conservative pre-S6 behaviour).
+
+Flags:
+  --dry-run              Print actions instead of running them.
+  --yes                  Skip the confirmation prompt. --ask-search-tool: still ask about the qmd search tool.
+  --purge-state          ALSO remove operator state: the telegram channel dir
+                         (bot token + access.json), the bridge state, Himmel's
+                         configuration files ($HOME/.himmel/himmel.conf,
+                         himmel.conf.local, config.json), a qmd boot unit that
+                         matches himmel's template (only the ExecStart path to
+                         ensure-qmd-daemon.sh may vary; any other unit is kept),
+                         the qmd fork (if confirmed), the standalone
+                         uninstaller, and the provenance ledger + its backups,
+                         last. Without it that state is kept (the conservative
+                         default); the bridge process is stopped either way.
+  --keep-backups         Keep provenance-backups/ after a clean, ledger-
+                         driven run instead of pruning it (backups are kept
+                         on a halt regardless). Under --purge-state, retains
+                         the ledger AND provenance-backups/ together into a
+                         retained-<UTC stamp>/ directory beside them, instead
+                         of deleting either. That directory is never cleaned up
+                         by itself.
+  --keep-telegram-state  Accepted for compatibility; state is already kept by
+                         default. Contradicts --purge-state (rc=2).
+  --skip-plugins         Keep Claude plugins + marketplaces installed.
+  --skip-tasks           Keep HIMMEL-Resume-* scheduled jobs (at / cron).
+  --skip-hooks           Keep the repo's pre-commit git hooks.
+  --skip-settings        Keep user- and current-project settings.json wiring
+                         (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
+  --source-only          Test seam: define the functions, then
+                         stop before any action — `. uninstall.sh --source-only`.
+
+Env overrides (tests):
+  HIMMEL_UNINSTALL_MANIFEST — default scripts/install/uninstall-manifest.tsv
+                         (next to this script); the fixture-manifest seam.
+  TELEGRAM_CHANNEL_DIR — default $HOME/.claude/channels/telegram
+  BRIDGE_ROOT          — default $HOME/.claude/handover/bridge
+                         (same var the bridge's bus.ts honors)
+  HIMMEL_USER_SETTINGS — default $HOME/.claude/settings.json (the [6/8] target)
+  HIMMELCTL_CACHE_DIR  — default $HOME/.claude/himmel (the [8/8] target;
+                         same var himmelctl itself honors)
+  HIMMEL_OBSERVABILITY_CONFIG — default $HOME/.himmel/observability.json
+                         (the [8/8] observability registry target)
+  HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
+                         default is this script's repo), and also for
+                         HOOKS_REPO_ROOT below (the [5/8] git-hooks target)
+                         when set — same fixture-repo seam. When unset,
+                         HOOKS_REPO_ROOT instead defaults to $PWD
+                         — a REAL project-scope run never
+                         sets this var, so [5/8] targets $PWD — the
+                         repo adopt.sh actually installed hooks into, not
+                         necessarily the checkout providing this script.
+  HIMMEL_UNINSTALL_REAL_HOME — must be "1" for a WET (non-dry-run) run to
+                         proceed when $HOME carries a live-operator marker
+                         set by the operator's own shell, or
+                         by the wizard's confirmed teardown spawn
+                         (scripts/himmelctl/bin.js), or by the VM harness.
+
+Exit codes: 0 = done (absent items are notes); 2 = aborted
+(no confirmation), bad flag, or INCOMPLETE — a step that had to run could
+not, e.g. its tool was unresolvable, or a removal was refused/
+failed, which halts later steps (another project's file still to restore does not); 3 = a wet run was refused
+because $HOME looks like a live operator profile.
+"Uninstall complete." is printed only on 0.
+EOF
       exit 0
       ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;
@@ -292,6 +316,7 @@ _ix_jobs=$(m_index scheduled-jobs) || exit 2
 _ix_plug=$(m_index plugins) || exit 2
 _ix_ghooks=$(m_index git-hooks) || exit 2
 _ix_hbak=$(m_index git-hook-backups) || exit 2
+_ix_gexcl=$(m_index git-exclude) || exit 2
 _ix_mkt=$(m_index marketplaces) || exit 2
 _ix_ucm=$(m_index user-claude-md) || exit 2
 _ix_uam=$(m_index user-agents-md) || exit 2
@@ -800,6 +825,45 @@ resolve_native_hooks_dir() {
   printf '%s\n' "$hooks_dir"
 }
 
+_edited_unit=""
+edited_since_install() {
+  local post current sums
+  [ "$LEDGER_OK" -eq 1 ] && [ ! -L "$1" ] || return 1
+  _edited_unit="$(prov_read_units --path "$1" --kind "$2" | tail -n 1)"
+  [ -n "$_edited_unit" ] || return 1
+  post="$(printf '%s' "$_edited_unit" | jq -r '.eff_post.sha // empty')"
+  [ -n "$post" ] || return 1
+  if [ "$2" = tree ]; then
+    printf '%s' "$_edited_unit" | jq -e '.fields.payload_checksums' >/dev/null || return 1
+    sums="$(cd "$1" && find . -type f -print0 | while IFS= read -r -d '' file; do
+        digest=$(prov_sha_file "$file") || exit 1
+        printf '%s  %s\n' "$digest" "$file"
+      done | LC_ALL=C sort)" || return 0
+    current="$(prov_sha_text "$sums")" || return 0
+  else
+    current="$(prov_sha_file "$1")" || return 0
+  fi
+  [ "$current" != "$post" ]
+}
+
+keep_edited() {
+  local path="$1" u="$2" aside="$1.himmel-edited"
+  local n=0
+  while [ -e "$aside" ] || [ -L "$aside" ]; do
+    n=$((n + 1))
+    aside="$1.himmel-edited.$n"
+  done
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  DRY: would keep your edit of $path as $aside"
+  elif guarded mv -- "$path" "$aside"; then
+    echo "  kept: your edit of $path, as $aside"
+  else
+    echo "  ERROR: could not move your edited $path aside" >&2
+    return 1
+  fi
+  prov_read_outcome kept "$(printf '%s' "$u" | jq -c --arg p "$aside" '.path = $p')" user-modified
+}
+
 remove_native_gate_hooks() {
   local hooks_dir f found=0 rc=0 grep_rc payload_dir hooks_path_configured
   hooks_dir="$(resolve_native_hooks_dir)"
@@ -809,7 +873,7 @@ remove_native_gate_hooks() {
       rc=1
     else
       for f in "$hooks_dir"/*; do
-        case "$f" in *.sample) continue ;; esac
+        case "$f" in *.sample|*.himmel-edited*) continue ;; esac
         [ -f "$f" ] || continue
         if [ ! -r "$f" ]; then
           echo "  ERROR: could not read hook file to check for native gate marker: $f" >&2
@@ -828,7 +892,9 @@ remove_native_gate_hooks() {
             ;;
         esac
         found=1
-        if [ "$DRY_RUN" -eq 1 ]; then
+        if edited_since_install "$f" file; then
+          keep_edited "$f" "$_edited_unit" || rc=1
+        elif [ "$DRY_RUN" -eq 1 ]; then
           echo "  DRY: would remove native gate: $f"
         elif guarded rm -f -- "$f"; then
           echo "  removed native gate: $f"
@@ -855,7 +921,9 @@ remove_native_gate_hooks() {
           echo "  ERROR: himmel-payload is a symlink, refusing to remove: $payload_dir" >&2
           rc=1
         elif [ -d "$payload_dir" ] && ! keep_for_index "$payload_dir"; then
-          if [ "$DRY_RUN" -eq 1 ]; then
+          if edited_since_install "$payload_dir" tree; then
+            keep_edited "$payload_dir" "$_edited_unit" || rc=1
+          elif [ "$DRY_RUN" -eq 1 ]; then
             echo "  DRY: would remove native payload: $payload_dir"
           elif guarded rm -rf -- "$payload_dir"; then
             echo "  removed native payload: $payload_dir"
@@ -872,7 +940,7 @@ remove_native_gate_hooks() {
   fi
   if [ "$DRY_RUN" -eq 0 ] && [ -d "$hooks_dir" ] && [ -r "$hooks_dir" ] && [ -x "$hooks_dir" ]; then
     for f in "$hooks_dir"/*; do
-      case "$f" in *.sample) continue ;; esac
+      case "$f" in *.sample|*.himmel-edited*) continue ;; esac
       [ -f "$f" ] || continue
       if [ ! -r "$f" ]; then
         echo "  ERROR: could not read hook file during verification: $f" >&2
@@ -895,6 +963,63 @@ remove_native_gate_hooks() {
     done
   fi
   return "$rc"
+}
+
+GEXCL_REMOVED=""
+warn_opened_by_git_exclude() {
+  local p w pre open=""
+  [ -n "$GEXCL_REMOVED" ] || return 0
+  while IFS= read -r w; do
+    pre="$w/"
+    [ ! "$w" -ef "$HOOKS_REPO_ROOT" ] || pre=""
+    while IFS= read -r p; do open="$open $pre$p"; done < <(git -C "$w" ls-files --others --exclude-standard -- ':(glob)**/.env' .claude/settings.local.json 2>/dev/null)
+  done < <(git -C "$HOOKS_REPO_ROOT" worktree list --porcelain | sed -n 's/^worktree //p')
+  [ -z "$open" ] || echo "  WARNING: git no longer ignores:$open -- do not commit these" >&2
+}
+
+remove_git_exclude() {
+  local common f tmp grep_rc=0
+  if ! command -v git >/dev/null 2>&1; then
+    f="$HOOKS_REPO_ROOT/.git/info/exclude"
+    grep -qxF '# BEGIN HIMMEL:exclude' "$f" 2>/dev/null || grep_rc=$?
+    if [ ! -e "$HOOKS_REPO_ROOT/.git" ] || [ "$grep_rc" -eq 1 ]; then return 0; fi
+    if [ "$grep_rc" -ne 0 ]; then
+      echo "  WARNING: git not found and $f could not be read -- check it for himmel's lines" >&2
+      return 0
+    fi
+    echo "  ERROR: git not found -- himmel's lines may still be in the repository's info/exclude" >&2
+    return 1
+  fi
+  common="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)" || return 0
+  case "$common" in /*|[A-Za-z]:[/\\]*) ;; *) common="$HOOKS_REPO_ROOT/$common" ;; esac
+  f="$common/info/exclude"
+  [ -e "$f" ] || return 0
+  grep -qxF -e '# BEGIN HIMMEL:exclude' -e '# END HIMMEL:exclude' "$f" || grep_rc=$?
+  [ "$grep_rc" -ne 1 ] || return 0
+  if [ "$grep_rc" -ne 0 ]; then
+    echo "  ERROR: could not read $f -- himmel's lines may still be in it" >&2
+    return 1
+  fi
+  if [ -L "$f" ] || ! awk '$0 == "# BEGIN HIMMEL:exclude" { if (open) bad = 1; open = 1 } $0 == "# END HIMMEL:exclude" { if (!open) bad = 1; open = 0 } END { exit (open || bad) }' "$f"; then
+    echo "  ERROR: $f is a link or its HIMMEL:exclude lines do not pair up -- remove himmel's lines by hand" >&2
+    return 1
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  DRY: would remove himmel's lines from $f"
+    return 0
+  fi
+  rh_helper_ok "git exclude" "$f" || return 1
+  tmp="$(mktemp "$f.himmel-uninstall.XXXXXX")" || return 1
+  if cp -p -- "$f" "$tmp" \
+    && awk '$0 == "# BEGIN HIMMEL:exclude" { skip = 1 } !skip { print } $0 == "# END HIMMEL:exclude" { skip = 0 }' "$f" > "$tmp" \
+    && guarded mv -f -- "$tmp" "$f"; then
+    echo "  removed himmel's lines from $f"
+    GEXCL_REMOVED=1
+    return 0
+  fi
+  guarded run rm -f -- "$tmp"
+  echo "  ERROR: could not remove himmel's lines from $f" >&2
+  return 1
 }
 
 restore_hook_backups() {
@@ -2368,6 +2493,9 @@ else
       fail_step "[5/8] git hooks: could not restore your displaced hook(s) (<hook>.himmel-backup left in place)"
     fi
   fi
+  if [ "$HALTED" -eq 0 ] && class_removes "$_ix_gexcl" && ! remove_git_exclude; then
+    fail_step "[5/8] git hooks: himmel's lines are still in .git/info/exclude"
+  fi
 fi
 echo ""
 
@@ -2519,12 +2647,23 @@ EOF
   if [ -z "$HIMMEL_HOOK_PAT" ] || [ -z "$HIMMEL_SL_PAT" ]; then
     echo "  ERROR: cannot verify $settings — hook/statusLine patterns unavailable" >&2
     fail_step "[6/8] read-back: cannot verify $settings (hook/statusLine patterns unavailable)"
-  elif ! _left="$(himmel_wiring_lines "$settings" "$_mask_hooks" "$_mask_sl" "$_mask_repo" "$_mask_vault" "$_mask_hd")"; then
+  elif ! _left="$(himmel_wiring_lines "$settings" 0 "$_mask_sl" "$_mask_repo" "$_mask_vault" "$_mask_hd")"; then
     echo "  ERROR: could not read $settings back" >&2
     fail_step "[6/8] read-back: could not read $settings back"
   elif [ -n "$_left" ]; then
-    printf '%s\n' "$_left" | while IFS= read -r _line; do echo "  STILL WIRED: $_line  [$settings]" >&2; done
-    fail_step "[6/8] read-back: himmel hook/statusLine/env still wired in $settings"
+    local unexpected=0 event
+    while IFS= read -r _line; do
+      event="${_line#hook }"
+      if [[ "$_mask_hooks" = 1 && "$_line" = "hook "* && "$_prot" = *$'\n'"/hooks/${event%%:*}"$'\n'* ]]; then
+        echo "  kept (changed since install or already present): $_line  [$settings]"
+      else
+        echo "  STILL WIRED: $_line  [$settings]" >&2
+        unexpected=1
+      fi
+    done <<< "$_left"
+    if [ "$unexpected" -eq 1 ]; then
+      fail_step "[6/8] read-back: himmel hook/statusLine/env still wired in $settings"
+    fi
   else
     echo "  verified: no himmel wiring left in $settings"
   fi
@@ -3086,7 +3225,12 @@ shim_is_ours() {
       return 1 ;;
   esac
 }
-_qmd_cmd_note=""
+qmd_wrapper_leads_to_checkout() {
+  local bin
+  bin="$(sed -n 's/^FORK_BIN=//p' "$1" 2>/dev/null | head -n 1)"
+  bin="${bin//\\/}"
+  case "$bin" in */bin/qmd) [ -d "${bin%/bin/qmd}" ] ;; *) return 1 ;; esac
+}
 remove_command_shim() {
   local _row="$1" _name="$2" _kind="$3" _f="$HOME/.local/bin/$2"
   if [ "$HALTED" -eq 1 ]; then
@@ -3099,13 +3243,14 @@ remove_command_shim() {
     echo "  kept: $_f — a symlink, not a launcher himmel wrote"
   elif target_has_symlinked_component_below_home "$_f"; then
     echo "  kept: $_f — a path component under HOME is a symlink; himmel will not remove through it"
+  elif [ "$_kind" = himmelctl ] && shim_is_ours "$_f" "$_kind" && edited_since_install "$_f" shim; then
+    keep_edited "$_f" "$_edited_unit" || fail_step "[8/8] command shim $_name: your edited $_f could not be moved aside"
   elif ! shim_is_ours "$_f" "$_kind"; then
     echo "  kept: $_f — not himmel's (no himmel marker line)"
+  elif [ "$_kind" = qmd ] && qmd_wrapper_leads_to_checkout "$_f"; then
+    echo "  kept: $_f — the command of the search tool, which is still there"
   elif guarded run rm -f -- "$_f"; then
-    if [ "$DRY_RUN" -eq 0 ]; then
-      echo "  removed: $_f"
-      [ "$_kind" != qmd ] || _qmd_cmd_note=" This run removed its command, $_f."
-    fi
+    [ "$DRY_RUN" -eq 0 ] && echo "  removed: $_f"
   else
     echo "  ERROR: failed to remove $_f — residue remains; remove it manually." >&2
     fail_step "[8/8] command shim $_name: $_f could not be removed"
@@ -3114,7 +3259,6 @@ remove_command_shim() {
 for _shim in himmelctl himmelctl.js himmel; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
-remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_boot_unit_is_ours() {
   local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
@@ -3448,7 +3592,7 @@ qmd_unwire_fork_checkout() {
   action="${verdict%% *}"; reason="${verdict#* }"
   path=$(printf '%s' "$u" | jq -r '.path // empty')
   if [ "$action" != "remove" ] || [ -z "$path" ]; then
-    echo "  kept: ${path:-the qmd fork checkout} ($reason)$_qmd_cmd_note"
+    echo "  kept: ${path:-the qmd fork checkout} ($reason)"
     prov_read_outcome kept "$u" "$reason"
     return 0
   fi
@@ -3468,18 +3612,18 @@ qmd_unwire_fork_checkout() {
     return 0
   fi
   if ! _porcelain=$(git -C "$resolved" status --porcelain --untracked-files=normal 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git status)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: could not read git status)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   _porcelain="$(printf '%s\n' "$_porcelain" | grep -v -x '?? \.himmel-build-ok')"
   if [ -n "$_porcelain" ]; then
-    echo "  kept: $resolved (user-modified: uncommitted changes)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: uncommitted changes)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _ignored=$(git -C "$resolved" ls-files --others --ignored --exclude-standard --directory 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git status)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: could not read git status)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
@@ -3490,7 +3634,7 @@ qmd_unwire_fork_checkout() {
       case " $_QMD_FORK_BUILD_ALLOWLIST " in
         *" $_itop "*) continue ;;
       esac
-      echo "  kept: $resolved (user-modified: ignored files outside the build output)$_qmd_cmd_note"
+      echo "  kept: $resolved (user-modified: ignored files outside the build output)"
       prov_read_outcome kept "$u" "user-modified"
       return 0
     done <<EOF
@@ -3498,33 +3642,33 @@ $_ignored
 EOF
   fi
   if ! _refs=$(git -C "$resolved" for-each-ref --format='%(refname)' refs/stash 2>&1) || [ -n "$_refs" ]; then
-    echo "  kept: $resolved (user-modified: a git stash)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: a git stash)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _unpushed=$(git -C "$resolved" log HEAD --branches --reflog --not --remotes -1 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git log)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: could not read git log)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if [ -n "$_unpushed" ]; then
-    echo "  kept: $resolved (user-modified: unpushed local commits)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: unpushed local commits)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _refs=$(git -C "$resolved" log --tags --not --remotes -1 --format=%H 2>&1) || [ -n "$_refs" ]; then
     _refs=$(git -C "$resolved" for-each-ref --count=1 --contains "$_refs" --format='%(refname:short)' refs/tags 2>/dev/null)
-    echo "  kept: $resolved (user-modified: tag ${_refs:-(unknown)} has a commit that is on no remote branch)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: tag ${_refs:-(unknown)} has a commit that is on no remote branch)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   qmd_fork_holds_index "$resolved" || _index_rc=$?
   if [ "$_index_rc" -eq 0 ]; then
-    echo "  kept: $resolved (a search index lies inside it)$_qmd_cmd_note"
+    echo "  kept: $resolved (a search index lies inside it)"
     prov_read_outcome kept "$u" "index-inside"
     return 0
   elif [ "$_index_rc" -ne 1 ]; then
-    echo "  kept: $resolved (could not be searched for an index)$_qmd_cmd_note"
+    echo "  kept: $resolved (could not be searched for an index)"
     prov_read_outcome kept "$u" "index-unknown"
     return 0
   fi
@@ -3536,12 +3680,12 @@ EOF
   if [ "${3:-}" != confirmed ]; then
     _ident=$(ls -di -- "$resolved" 2>/dev/null)
     qmd_fork_removal_confirmed "$resolved" || {
-      echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it.$_qmd_cmd_note"
+      echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it."
       prov_read_outcome kept "$u" "not-confirmed"
       return 0
     }
     if [ "$(ls -di -- "$resolved" 2>/dev/null)" != "$_ident" ]; then
-      echo "  kept: $resolved (replaced)$_qmd_cmd_note"
+      echo "  kept: $resolved (replaced)"
       prov_read_outcome kept "$u" "replaced"
       return 0
     fi
@@ -3564,7 +3708,7 @@ qmd_fork_kept_hint() {
   [ -d "$fork_dir" ] || return 0
   local keep=""
   [ "$KEEP_BACKUPS" -ne 1 ] || keep=" --keep-backups"
-  echo "  kept: $fork_dir.$_qmd_cmd_note A run with --purge-state may ask whether to remove the search tool (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state$keep"
+  echo "  kept: $fork_dir. A run with --purge-state may ask whether to remove the search tool (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state$keep"
 }
 
 qmd_fork_server_pids() {
@@ -3709,11 +3853,10 @@ qmd_unwire_global_symlink() {
 qmd_print_stub_kept_line() {
   local u="$1" path=""
   [ -n "$u" ] && path=$(printf '%s' "$u" | jq -r '.path // empty')
-  if [ -n "$path" ]; then
+  [ -n "$path" ] || return 0
+  [ "$LEDGER_OK" -eq 1 ] && prov_read_outcome kept "$u" class-keep
+  if [ -f "$path" ]; then
     echo "  kept: $path — the qmd plugin stub himmel patched, left in place (reverting it restores a broken vendor stub); it is in ~/.claude/plugins/cache, which himmel does not remove"
-    [ "$LEDGER_OK" -eq 1 ] && prov_read_outcome kept "$u" class-keep
-  else
-    echo "  kept: the qmd plugin stub himmel patched (in ~/.claude/plugins/cache, which himmel does not remove) — reverting it restores a broken vendor stub"
   fi
 }
 
@@ -3770,6 +3913,7 @@ elif qmd_marked_checkout; then
 elif [ "$PURGE_STATE" -eq 1 ]; then
   echo "  kept (no ledger): $(_qmd_fork_dir), $(_qmd_global_dir) and its index collection — provenance cannot tell a himmel-created qmd from a pre-existing one without a ledger"
 fi
+remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_print_stub_kept_line "$_qmd_stub_unit"
 echo ""
 
@@ -3937,6 +4081,8 @@ EOF
     fi
   fi
 fi
+
+warn_opened_by_git_exclude
 
 if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
   {

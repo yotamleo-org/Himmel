@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/afk/build-plan.sh.
-#
-# Strategy: replace JIRA_CMD with a fake that emits canned TSV; assert
-# the plan structure + content.
-#
-# Covers:
-#   1. Default filter produces well-formed plan with N tickets.
-#   2. --limit clamps the listed count.
-#   3. Epics are marked SKIP, non-epics get worktree + subagent rows.
-#   4. No tickets matched -> exit 3 + helpful message.
-#   5. --out PATH writes plan to file AND stdout (idempotent).
-#   6. Invalid --limit rejected (exit 1).
-#   7. Slug derivation: special chars + length cap.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

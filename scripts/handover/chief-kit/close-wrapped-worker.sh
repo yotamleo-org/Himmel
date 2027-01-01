@@ -135,7 +135,7 @@
 #      (wrap-subtree-check.sh reported WITHHELD, or could not prove CLOSABLE)
 #   7  refused - the matched session still has a live in-process subagent (an
 #      Agent-tool child, e.g. a chief's judge call), or live-subagents.sh
-#      could not prove it has none; an unprobed transcript version is exit 11
+#      could not prove it has none
 #   8  refused - the doc names a session-scratchpad clone (/tmp/claude-<uid>/
 #      <project>/<session>/scratchpad/<clone>) holding commits on no remote
 #      (that clone dies with the session), or the check could not run: the doc
@@ -147,8 +147,7 @@
 #   9  refused - proof handoff could not be persisted; no TERM or retirement
 #  10  refused (--finished) - the doc names no PR, the PR is not MERGED or cannot be read, no named
 #      worktree exists, or a named worktree is dirty or not at the PR's head
-#  11  refused - the transcript version needs a live probe; chief-wait wakes
-#      once with the named cause instead of silently retrying exit 7. Or (the proof backstop, a
+#  11  refused - (the proof backstop, a
 #      worker doc with a READY bullet whose PR merged; --check only reads) an owed proof of the worker's merged PR is not settled: the repo of the doc cannot
 #      be resolved, gh cannot be read, or an owed row or PR-body line can be neither woken nor
 #      rebuilt; its message opens `owed proof state not settled` and names the id or line
@@ -518,7 +517,7 @@ resume_evidence() {
             if (live && mk != "") tailmk = mk
             if (live && mk == "WRAPPED") wrapped = 1
         }
-        END { exit !(wrapped && tailmk == "WRAPPED") }' "$1"
+        END { exit !(wrapped && tailmk == "WRAPPED") }' <(worker_doc_lines "$1")
 }
 
 successor_own_evidence() {
@@ -527,16 +526,16 @@ successor_own_evidence() {
         /^## / { inres = seen && ($0 ~ /^## (Chief|Console) Rulings( |$)/); next }
         !inres || !/^- / { next }
         /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)/ && /release-token[: \t]+`?[A-Za-z0-9_.-]+-pid[0-9]+`?/ { live = 1 }
-        END { exit !live }' "$1" && [ "$(doc_tail_status "$1")" = WRAPPED ]
+        END { exit !live }' <(worker_doc_lines "$1") && [ "$(doc_tail_status "$1")" = WRAPPED ]
 }
 
 results_tail_status() {
-    local tmp out
-    if ! grep -qE '^## Results( |$)' "$1" 2>/dev/null; then printf 'nosection'; return 0; fi
-    tmp=$(mktemp "${TMPDIR:-/tmp}/cww-results.XXXXXX") || return 1
-    if ! awk '/^## Results( |$)/ { seen = 1; keep = 1; next } /^## / { keep = seen && ($0 ~ /^## (Chief|Console) Rulings( |$)/); next } keep' "$1" > "$tmp"; then rm -f "$tmp"; return 1; fi
-    out=$(worker_tail_status "$tmp"); rm -f "$tmp"
-    printf '%s' "$out"
+    local doc
+    doc=$(worker_doc_lines "$1" 2>/dev/null) || return 1
+    case $'\n'$doc$'\n' in
+        *$'\n## Results'[[:space:]]*) worker_tail_status "$1" ;;
+        *) printf 'nosection' ;;
+    esac
 }
 
 doc_tail_status() {
@@ -553,7 +552,7 @@ tail_marker_minutes() {
         match($0, /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_]|$)/) {
             last = ($2 ~ /^[0-9]?[0-9]:[0-9][0-9]$/) ? $2 : ""
         }
-        END { if (last != "") { split(last, p, ":"); print p[1] * 60 + p[2] } }' "$1"
+        END { if (last != "") { split(last, p, ":"); print p[1] * 60 + p[2] } }' <(worker_doc_lines "$1")
 }
 
 resumed_wrapped_newer() {
@@ -616,7 +615,7 @@ if [ -n "$SIB_DOC" ] && [ "$PREDECESSOR" -eq 0 ]; then
     fi
 fi
 if [ "$last_marker" != "WRAPPED" ] && [ "$PREDECESSOR" -eq 0 ]; then
-    if [ "$(worker_tail_status "$tail_doc")" = WRAPPED ]; then
+    if [ "$(worker_tail_status "$tail_doc" whole)" = WRAPPED ]; then
         echo "close-wrapped-worker: refusing - the ## Results tail of $tail_doc (with its Chief/Console Rulings sections) is '${last_marker:-<none>}', not WRAPPED: a WRAPPED in any other later section is not the worker's tail" >&2
         exit 4
     fi
@@ -1018,12 +1017,8 @@ subagents_out=$(bash "$LIVE_SUBAGENTS" --session "$digest_sid" --projects "$PROJ
 subagents_rc=$?
 if [ "$subagents_rc" -ne 0 ]; then
     echo "$subagents_out"
-    unprobed_version=$(printf '%s\n' "$subagents_out" | sed -n 's/^live-subagents-unprobed-version=//p')
     if [ "$subagents_rc" -eq 1 ]; then
         echo "close-wrapped-worker: refusing to signal pid $matched - session $digest_sid has live subagents (above); retry once they finish" >&2
-    elif [ "$subagents_rc" -eq 2 ] && [ -n "$unprobed_version" ]; then
-        echo "close-wrapped-worker: refusing to signal pid $matched - unprobed-version=$unprobed_version; a live transcript probe is required before retrying" >&2
-        exit 11
     else
         echo "close-wrapped-worker: refusing to signal pid $matched - cannot prove session '$digest_sid' has no live subagents (above); retry shortly" >&2
     fi

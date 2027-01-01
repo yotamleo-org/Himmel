@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-hook-set-list.sh -- the hook-set list in wire-pretooluse-hooks.sh is the one
-# source every consumer reads: guardrail-block.mjs GUARDRAILS and its install()
-# commands, the chain composer, the unwire patterns, and the PreToolUse wiring
-# history of wire-pretooluse-hooks.sh and adopt.sh.
+# source every consumer reads.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -28,15 +26,6 @@ check "chain_specs_equal_list" \
 
 check "trio_specs_equal_list" \
   "$(bash "$wire" --print-trio /h | jq -c '[.[] | {basename: (.name + ".sh"), matcher: .stanza.matcher}]')" "$trio"
-
-want=$(bash "$wire" --print-trio /opt/himmel --node /usr/bin/node --bash /bin/bash | jq -c '[.[].cmd] | sort')
-got=$(node --input-type=module -e "
-import('$root/scripts/hooks/guardrail-block.mjs').then((m) => {
-  const d = m.install({}, { nodePath: '/usr/bin/node', bashPath: '/bin/bash', himmelRepo: '/opt/himmel' }) || {};
-  const cmds = (d.hooks?.PreToolUse ?? []).flatMap((g) => (g.hooks ?? []).map((h) => h.command));
-  console.log(JSON.stringify(cmds.sort()));
-});")
-check "install_commands_equal_print_trio" "$(jq -c . <<<"$got")" "$want"
 
 pats=$(bash -c '. "$1"; printf "%s\n%s\n" "$_UNWIRE_PRE_PAT" "$_UNWIRE_CHAIN_PAT"' _ "$here/unwire-pretooluse-hooks.sh")
 pre=$(sed -n 1p <<<"$pats"); chain=$(sed -n 2p <<<"$pats")

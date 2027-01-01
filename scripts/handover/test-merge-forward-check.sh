@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # scripts/handover/test-merge-forward-check.sh — Fixture-driven
-# coverage of merge-forward-check.sh: ALLOW only a red inherited from the
-# merge-base, failing the same cases, and fixed on latest main; a red the PR
-# introduced never passes.
+# coverage of merge-forward-check.sh
 set -uo pipefail
 KP=HIMMEL
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

@@ -21,8 +21,8 @@
 //
 // Exit codes:
 //   0 — every entry is old enough (or allowlisted)
-//   1 — at least one young entry (printed as `YOUNG: ...`)
-//   2 — no young entry found, but a publish time could not be read (`UNKNOWN: ...`),
+//   1 — a young entry (`YOUNG: ...`), or one from another address (`ADDRESS: ...`)
+//   2 — neither of these found, but a publish time could not be read (`UNKNOWN: ...`),
 //       or the run itself failed (bad arguments, an unreadable or malformed lockfile)
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
@@ -47,6 +47,7 @@ if (!Number.isFinite(opts.days) || opts.days <= 0) { console.error('ERROR: --day
 const now = opts.now ? Date.parse(opts.now) : Date.now();
 if (Number.isNaN(now)) { console.error('ERROR: --now is not a date'); process.exit(2); }
 
+const REGISTRY = 'https://registry.npmjs.org/';
 const EXEMPT = ['scripts/lanes/bench/fixtures/'];
 
 function trackedLockfiles(root) {
@@ -56,6 +57,12 @@ function trackedLockfiles(root) {
     .map((p) => join(root, p));
 }
 
+function ownAddress(id) {
+  const at = id.lastIndexOf('@');
+  const name = id.slice(0, at);
+  return `${REGISTRY}${name}/-/${name.slice(name.lastIndexOf('/') + 1)}-${id.slice(at + 1)}.tgz`;
+}
+
 function parse(file, text) {
   const found = [];
   if (file.endsWith('package-lock.json')) {
@@ -63,16 +70,19 @@ function parse(file, text) {
     if (!lock.packages) throw new Error(`lockfileVersion ${lock.lockfileVersion} has no "packages" map`);
     for (const [key, v] of Object.entries(lock.packages)) {
       const at = key.lastIndexOf('node_modules/');
-      if (at < 0 || !v.version || v.link || v.inBundle || (v.resolved && !v.resolved.startsWith('https://registry.npmjs.org/'))) continue;
-      found.push(`${v.name ?? key.slice(at + 'node_modules/'.length)}@${v.version}`);
+      if (v.link) continue;
+      const id = `${v.name ?? (at < 0 ? key : key.slice(at + 'node_modules/'.length))}@${v.version}`;
+      if (v.resolved && v.resolved !== ownAddress(id)) found.push({ id, from: v.resolved });
+      else if (at >= 0 && (v.resolved || v.version)) found.push({ id });
     }
   } else {
     const lock = JSON.parse(text.replace(/,(\s*[}\]])/g, '$1'));
     if (!lock.packages) throw new Error('bun.lock has no "packages" map');
-    for (const v of Object.values(lock.packages)) {
-      const id = Array.isArray(v) ? v[0] : '';
-      const at = id.lastIndexOf('@');
-      if (at > 0 && /^\d+\.\d+\.\d+/.test(id.slice(at + 1))) found.push(id);
+    for (const [key, v] of Object.entries(lock.packages)) {
+      const id = Array.isArray(v) ? v[0] : key;
+      const source = id.slice(id.indexOf('@', 1) + 1);
+      if (/^\d+\.\d+\.\d+/.test(source)) found.push(v[1] && v[1] !== ownAddress(id) ? { id, from: v[1] } : { id });
+      else if (!/^(workspace|root|file):/.test(source) || /\.(tgz|tar\.gz)$/.test(source)) found.push({ id: key, from: source });
     }
   }
   return found;
@@ -116,7 +126,7 @@ async function registryTimes(names) {
     for (let name = queue.pop(); name; name = queue.pop()) {
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          const r = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2F')}`, { signal: AbortSignal.timeout(30000) });
+          const r = await fetch(`${REGISTRY}${name.replace('/', '%2F')}`, { signal: AbortSignal.timeout(30000) });
           if (r.ok) {
             for (const [ver, t] of Object.entries((await r.json()).time ?? {})) times.set(`${name}@${ver}`, t);
             break;
@@ -131,22 +141,25 @@ async function registryTimes(names) {
 }
 
 const lockfiles = files.length ? files.map((f) => resolve(f)) : trackedLockfiles(opts.root);
+const keyOf = (e) => JSON.stringify([e.id, e.from]);
 const rel = (f) => (f.startsWith(`${opts.root}/`) ? f.slice(opts.root.length + 1) : f);
 
 function baseIds(file) {
   try {
     const text = execFileSync('git', ['-C', opts.root, 'show', `${opts.base}:${rel(file)}`],
       { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
-    return new Set(parse(file, text));
+    return new Set(parse(file, text).map(keyOf));
   } catch { return new Set(); }
 }
 
 const perFile = lockfiles.map((f) => {
-  let ids;
-  try { ids = parse(f, readFileSync(f, 'utf8')); } catch (e) { console.error(`ERROR: ${rel(f)}: ${e.message}`); process.exit(2); }
-  if (!opts.base) return { file: f, ids };
-  const before = baseIds(f);
-  return { file: f, ids: ids.filter((id) => !before.has(id)) };
+  let entries;
+  try { entries = parse(f, readFileSync(f, 'utf8')); } catch (e) { console.error(`ERROR: ${rel(f)}: ${e.message}`); process.exit(2); }
+  if (opts.base) {
+    const before = baseIds(f);
+    entries = entries.filter((e) => !before.has(keyOf(e)));
+  }
+  return { file: f, ids: entries.filter((e) => !e.from).map((e) => e.id), elsewhere: entries.filter((e) => e.from) };
 });
 const allIds = new Set(perFile.flatMap((p) => p.ids));
 const times = opts.times
@@ -157,7 +170,12 @@ const allow = readAllow(opts.allow);
 let young = 0;
 let unknown = 0;
 let allowed = 0;
-for (const { file, ids } of perFile) {
+let elsewhere = 0;
+for (const { file, ids, elsewhere: others } of perFile) {
+  for (const { id, from } of others) {
+    console.log(`ADDRESS: ${rel(file)}: ${id} is taken from ${JSON.stringify(from)}, not from its own address on ${REGISTRY}`);
+    elsewhere++;
+  }
   for (const id of ids) {
     const t = times.get(id);
     if (!t) { console.log(`UNKNOWN: ${rel(file)}: ${id} has no publish time`); unknown++; continue; }
@@ -168,5 +186,5 @@ for (const { file, ids } of perFile) {
     young++;
   }
 }
-console.log(`release-age: ${allIds.size} unique entr${allIds.size === 1 ? 'y' : 'ies'} in ${lockfiles.length} lockfile(s), ${young} young, ${allowed} allowlisted, ${unknown} unknown`);
-process.exit(young ? 1 : unknown ? 2 : 0);
+console.log(`release-age: ${allIds.size} unique entr${allIds.size === 1 ? 'y' : 'ies'} in ${lockfiles.length} lockfile(s), ${young} young, ${allowed} allowlisted, ${unknown} unknown, ${elsewhere} from another address`);
+process.exit(young || elsewhere ? 1 : unknown ? 2 : 0);

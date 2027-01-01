@@ -380,7 +380,7 @@ while [ "$1" != --payload ]; do shift; done
 does=$(sed -n "$(wc -l <"$d/$me.calls" | tr -d " ")p" "$d/$me.does" 2>/dev/null)
 case "$does" in
     "" | answer* | half*) ;;
-    *) read -r nap rc said <<<"$does"; sleep "$nap"; echo "$me-pool: $said" >&2; exit "$rc" ;;
+    *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; exit "$rc" ;;
 esac
 if [ "$me" = google ]; then echo "google-pool: leased g1 203.0.113.1" >&2; else echo "boat-pool: started bx_1 (slot s1)" >&2; fi
 rm -rf "$d/sent" && cp -R "$2" "$d/sent" && "$0.answer" "$2" "$d/$me" | base64 | tr -d "\n" >"$d/frame"
@@ -1062,6 +1062,7 @@ last() { :; }'
     check "limit-cut: a cut log of another run gives no pass" says ok cut - "not finished before the limit"
 }
 case_order() {
+    local order
     stand_in_pools 'BOAT_RUN_SECS=""' 'BOAT_RUN_SECS="3000"'
     jobs_are ok good.test.mjs fast commands
     ask google
@@ -1074,10 +1075,28 @@ case_order() {
     check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
     check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
     check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
+    local -a seams=(${SEAMS[@]+"${SEAMS[@]}"})
+    SEAMS=(${seams[@]+"${seams[@]}"} GUARD_CHANGE=open)
+    ask boat-google
+    SEAMS=(${seams[@]+"${seams[@]}"})
+    check "order: the caller's word reaches Boat's pool" grep -qx GUARD_CHANGE=open "$STUB/boat.env"
     check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
     ask google --google-hostkey "$HOSTKEY"
     check "order: at Google also its address" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
     check "order: the host key of the call goes on" grep -qF -- " --google-hostkey $HOSTKEY " <(tail -n 1 "$STUB/google.calls")
+    printf '%s\n' '0 125 start refused: gitleaks hit or scan failed\ngoogle-pool: a later line' >"$STUB/google.does"
+    printf '%s\n' '0 125 start refused: gitleaks hit or scan failed\nboat-pool: a later line' >"$STUB/boat.does"
+    for order in google boat-google; do
+        : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+        ask "$order"
+        check "order: $order: a no of the scan is the answer" nothing 75 "start refused: gitleaks hit or scan failed"
+        check "order: $order: a no of the scan ends the check" test "$(cat "$STUB/google.calls" "$STUB/boat.calls" | wc -l | tr -d ' ')" = 1
+    done
+    : >"$STUB/boat.calls"
+    LIST=(ok)
+    offbox
+    check "order: one list of suites: a no of the scan is the answer" refused "start refused: gitleaks hit or scan failed"
+    rm "$STUB/google.does" "$STUB/boat.does"
 }
 only_google() {
     check "$1: Google's result counts" ran_at google
@@ -1408,7 +1427,7 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time, no waiting and no second service" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.* --boat-only --timeout 4200 --wait-secs 0 ' "$STUB/boat.calls"
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1555,6 +1574,7 @@ real_places() {
     : >"$MB/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$MB/os-release" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" : && mounts_of >"$MB/table"
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
+    program "$CASE/home/.local/bin/gitleaks" '[ "$1" != stdin ] || cat >/dev/null'
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
 home='"'$CASE'"'/machines/${where#*@}
 echo "$*" >>'"'$CASE'"'/ssh.log

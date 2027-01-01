@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# test-adopt-hooks-chain.sh — the chained-hook and pre-commit fallback scenarios.
-# The adopt.sh smoke tests live in several suites so
-# each stays well under the runner's per-suite time cap. Same fixture
-# (scripts/lib/adopt-test-fixture.sh): stubs `claude` on PATH, throwaway temp
-# dirs, a fake HOME.
-#
-# Covers the chained backup hooks (fail, pass, push-block) and the pre-commit
-# fallbacks (--skip-hooks, non-git target, --dry-run, failing install, uv
-# bootstrap), split from scripts/test-adopt-features.sh.
+# test-adopt-hooks-chain.sh: the chained-hook and pre-commit fallback scenarios of adopt.sh.
 
 # shellcheck disable=SC2154 # the fixture, sourced below, assigns work/adopt/pchome and the rest
 set -euo pipefail

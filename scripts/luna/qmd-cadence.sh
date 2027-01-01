@@ -1,92 +1,6 @@
 #!/usr/bin/env bash
 # qmd-cadence.sh — arm/status/disarm the recurring qmd reindex cadence
-#
-# WHY: the qmd index goes stale SILENTLY. In one incident the luna
-# collection sat five days stale (lastUpdated 2026-06-22, needsEmbedding 0) while
-# notes written that week were simply not searchable — every qmd-backed workflow
-# answered off a stale index and nothing signalled it. scripts/luna/qmd-reindex.sh
-# is the RUNNER that refreshes it (`qmd update` + `qmd embed` + a completeness
-# assert); what was missing is the scheduler. This is that layer: one daily
-# OS-scheduler task that fires the runner off-peak.
-#
-# DESIGN: NOT modelled on pipeline-cadence.sh, which fires interactive `claude "<prompt>" < NUL`
-# bounded sessions, each wired with a --settings auto-approve fragment. THIS
-# scheduler fires a DETERMINISTIC SCRIPT — `bash <himmel>/scripts/luna/
-# qmd-reindex.sh --qmd-bin <qmd>` — so it has NO claude SESSION, NO NUL-stdin, NO
-# settings fragment and NO auto-approve hook. `qmd update` / `qmd embed` are plain
-# CLI calls, so the deterministic shape is the correct precedent.
-#
-# Headless-claude billing does NOT apply here, not even indirectly:
-# nothing in the qmd path invokes claude at all. That says
-# nothing about the network: the embed step uses the machine's CONFIGURED embed
-# model, which may be remote (the station runs openai:qwen/qwen3-embedding-8b on
-# OpenRouter). Read it with `bash scripts/luna/qmd-embed-model.sh check`; egress is
-# governed by the egress matrix (docs/internals/qmd-embed-model.md).
-#
-# ONE task is registered:
-#   HIMMEL-Qmd-Reindex   daily (default 05:00 local)
-#       bash <himmel>/scripts/luna/qmd-reindex.sh --qmd-bin <qmd>
-#
-# WHY 05:00 LOCAL: it lands AFTER the whole pipeline-cadence chain has finished
-# writing to the vault (HIMMEL-Pipeline-Harvest 02:00, -Synthesize 03:00,
-# -Health 04:00), so the reindex actually picks up what those workers just wrote
-# instead of racing them — a reindex scheduled before them would index the
-# previous day's vault. It is also clear of the 17:00 codex orphan sweep. Cost basis for daily: a full refresh
-# measured 2026-07-25 ran in 16s (update) + 24s (embed) — daily is cheap, and
-# daily is what bounds the observed five-day staleness to under 24h.
-#
-# WHY THE qmd BINARY IS PINNED AT ARM TIME: cron fires with a MINIMAL
-# PATH that does not carry the bun bin dir where qmd installs (~/.bun/bin here).
-# Resolving it HERE, at arm time, is what makes the failure visible — otherwise
-# the arm "succeeds" and every unattended fire dies in a log nobody reads. The
-# resolved ABSOLUTE invocation is passed to the runner as --qmd-bin (+ --qmd-js).
-#
-# HOW it is resolved, and why that matters: via
-# scripts/lib/qmd-bin.sh's qmd_pinned_invocation, NOT a bare `command -v qmd`.
-# The bare lookup finds the broken Claude-plugin stub
-# (~/.claude/plugins/cache/qmd/qmd/<v>/bin/qmd) that shadows the bun shim on Git
-# Bash $PATH inside a Claude Code session — which is exactly where an operator
-# arms this from — and bakes THAT into the runner, so every fire dies with
-# `Module not found "...plugins/cache/qmd/.../dist/cli/qmd.js"`. The shared
-# resolver prefers the bun-served install, whose canonical invocation is
-# `bun <…/dist/cli/qmd.js>`: TWO tokens, neither of them a `qmd` executable —
-# which is why the runner grew a --qmd-js flag rather than the pin being
-# squeezed into one path. (qmd_cmd itself is NOT usable here: it INVOKES, and a
-# cadence needs a pinnable absolute invocation.)
-#
-# And the pin is LIVENESS-checked, not existence-checked: the resolved
-# invocation is actually RUN once (`collection list`, which opens the index —
-# `--version` does not, so it passes on an install whose better-sqlite3 binding
-# is broken) and must exit 0 before it is written into a runner. An
-# existence-only test passes on the broken stub, which is the whole failure
-# class this closes.
-#
-# WITH --hourly the SAME single task fires every hour instead of
-# once daily: the cron line is `MM * * * *`
-# instead of `MM HH * * *`, using --time's minute as the fixed :MM past every
-# hour — --time's hour is then irrelevant for scheduling, but the flag still
-# validates as a full HH:MM so one flag serves both cadences.
-#
-# OPERATOR FLIP: this NEVER auto-arms. `arm` registers the task only when
-# explicitly invoked — arming is the operator's
-# decision, not a side effect of installing the harness.
-#
-# Usage:
-#   bash scripts/luna/qmd-cadence.sh arm [--time HH:MM] [--force] [--dry-run]
-#   bash scripts/luna/qmd-cadence.sh status
-#   bash scripts/luna/qmd-cadence.sh disarm [--dry-run]
-#
-# Test seams (used by test-qmd-cadence.sh):
-#   QMD_CADENCE_CRONTAB   — command invoked instead of `crontab`
-#   QMD_CADENCE_BAT_DIR   — where the persistent runner (.sh) lives
-#
-# Exit codes (mirrors pipeline-cadence.sh):
-#   0  done (armed / status printed / disarmed / dry-run)
-#   1  usage / input error
-#   2  env unusable (no crontab; unsupported platform; runner or qmd
-#      missing; query tool errored)
-#   3  dedup block — a HIMMEL-Qmd-* task is already armed; use --force
-#   4  scheduler invocation failed (crontab rewrite)
+# Exit: 0 ok, 1 usage, 2 environment unusable, 3 already armed, 4 crontab not written.
 set -euo pipefail
 
 TASK_PREFIX="HIMMEL-Qmd-"
@@ -157,7 +71,7 @@ Flags (arm only, except --dry-run):
                   (honored by arm AND disarm)
 
 WHY 05:00 local: it runs AFTER the pipeline-cadence workers that WRITE to the
-vault (Harvest 02:00, Synthesize 03:00, Health 04:00), so the reindex picks
+vault (Harvest 02:00, Synthesize 03:05, Health 04:00), so the reindex picks
 up what they wrote rather than racing them. A full refresh measured 16s + 24s, so daily is cheap.
 
 Collection scope is ALL configured collections — `qmd update` / `qmd embed`
@@ -167,6 +81,13 @@ here and a collection added later needs no edit.
 This never auto-arms: arming is an explicit operator flip, and disarm is
 always available:
     bash scripts/luna/qmd-cadence.sh disarm
+
+Exit:
+  0  armed, disarmed, status printed or --dry-run
+  1  usage or input error
+  2  environment unusable (no crontab, no runner, or a qmd that does not answer)
+  3  already armed; use --force
+  4  the crontab could not be written
 EOF
 }
 

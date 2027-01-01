@@ -1,9 +1,18 @@
 #!/usr/bin/env node
 // Generate docs/credits.md offline; --check refuses a missing or stale page.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+
+function isGitIgnored(root, relPath) {
+  if (!fs.existsSync(path.join(root, '.git'))) return false;
+  const env = { ...process.env };
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[key];
+  const res = spawnSync('git', ['check-ignore', '-q', '--', relPath], { cwd: root, env, stdio: 'ignore' });
+  return res.status === 0;
+}
 
 function attribution(text) {
   const section = text.match(/<!-- credits-metadata:start -->([\s\S]*?)<!-- credits-metadata:end -->/);
@@ -128,6 +137,7 @@ function generate(root) {
   if (fs.existsSync(standaloneRoot)) {
     for (const entry of fs.readdirSync(standaloneRoot, { withFileTypes: true })) {
       if (entry.isDirectory() && fs.existsSync(path.join(standaloneRoot, entry.name, 'SKILL.md')) && !creditedSkills.has(entry.name)) {
+        if (isGitIgnored(root, path.posix.join('.claude/skills', entry.name, 'SKILL.md'))) continue;
         throw new Error(`missing credits metadata: skill:${entry.name}`);
       }
     }

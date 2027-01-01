@@ -112,16 +112,6 @@
       "sender": "scripts/handover/chief-kit/chief-wait.sh"
     },
     {
-      "kind": "denied-launch",
-      "class": "monitor",
-      "sender": "scripts/handover/chief-kit/denied-launch-alert.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "the line reports a decision (a denial, a refusal, a merge, a launch policy) only an agent with context may make"
-      }
-    },
-    {
       "kind": "afk-grant-refused",
       "class": "monitor",
       "sender": "scripts/hooks/approval-grant-request.sh",
@@ -239,11 +229,6 @@
       "class": "monitor",
       "sender": "scripts/doctor-cadence.sh",
       "on-alert": [
-        {
-          "match": "^C1-guardrail$",
-          "do": "repair",
-          "verb": "doctor-fix"
-        },
         {
           "do": "escalate",
           "to": "chief",
@@ -446,16 +431,6 @@
       }
     },
     {
-      "kind": "cadence:graph-channel-publish",
-      "class": "monitor",
-      "sender": "scripts/graphify/publish-graph-channel.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
       "kind": "cadence:librarian",
       "class": "monitor",
       "sender": "scripts/handover/librarian-cadence.sh",
@@ -518,16 +493,6 @@
       "kind": "cadence:himmel-update",
       "class": "monitor",
       "sender": "scripts/himmel-update-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graph-config-unreadable",
-      "class": "monitor",
-      "sender": "scripts/graphify/refresh-graph-map.sh",
       "on-alert": {
         "do": "escalate",
         "to": "chief",
@@ -622,6 +587,14 @@
       ]
     },
     {
+      "kind": "cadence:for-you",
+      "class": "escalate",
+      "group": "errors",
+      "sender": "scripts/luna/cadence-alert.sh",
+      "pin": "kind=cadence:for-you",
+      "sample": "backup-failed: a backup job failed. Cause: there is no new copy since then. Blocks: nothing yet. Do: read its status with systemctl --user status, then start it again"
+    },
+    {
       "kind": "cadence:security-audit",
       "class": "escalate",
       "group": "errors",
@@ -641,40 +614,17 @@
       "kind": "cadence:graph-key-*",
       "class": "escalate",
       "group": "errors",
-      "sender": "scripts/graphify/semantic-update.sh",
-      "pin": "fail \"graph-key-$1\"",
-      "sample": "graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route"
+      "sender": "scripts/api-lane/claude-api.sh",
+      "pin": "fail \"graph-key-$HIMMEL_API_ACCOUNT\"",
+      "sample": "graph-key-A: account A API key rejected. Cause: the provider answered invalid api key. Blocks: API calls of the graphify role for that account. Do: rotate that account's key file, or remove the account from the route"
     },
     {
-      "kind": "bypass-ask",
+      "kind": "cadence:api-credit",
       "class": "escalate",
-      "group": "go-grants",
-      "sender": "scripts/station-ops/bypass-launchd.sh",
-      "sample": "A chief asked to launch a worker with a bypass: it wants settings access for one ticket. Blocks: that launch. Do: reply go 4821 to launch it, or no 4821 to refuse; the ask expires in 6 h"
-    },
-    {
-      "kind": "bypass-failed",
-      "class": "escalate",
-      "group": "errors",
-      "sender": "scripts/station-ops/bypass-launchd.sh",
-      "sample": "A bypass launch you approved failed (rc 1): the worker did not start. Blocks: that worker. Do: read the launch log in the bypass queue, then ask the chief to relaunch it"
-    },
-    {
-      "kind": "bypass-result",
-      "class": "silent",
-      "sender": "scripts/station-ops/bypass-launchd.sh"
-    },
-    {
-      "kind": "bypass-refusal",
-      "class": "monitor",
-      "sender": "scripts/station-ops/bypass-launchd.sh",
-      "on-alert": [
-        {
-          "do": "escalate",
-          "to": "chief",
-          "reason": "the line reports a refused, voided or expired bypass request; only an agent with context may decide whether to file it again"
-        }
-      ]
+      "group": "needs-you",
+      "sender": "scripts/handover/morning-report-cadence.sh",
+      "pin": "fail api-credit",
+      "sample": "api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page"
     },
     {
       "kind": "version-approval",
@@ -691,16 +641,6 @@
       "sender": "scripts/telegram/codex-reset-alert.ts",
       "pin": "_mba_send \"$chat\" \"$2\" \"$3\"",
       "sample": "Codex weekly bank reached 100% (resets 2026-12-12T09:00:00.000Z) — ready for manual reset. Blocks: nothing. Do: trigger the Codex weekly reset"
-    },
-    {
-      "kind": "cadence:graph-semantic-*",
-      "class": "monitor",
-      "sender": "scripts/graphify/graph-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
     },
     {
       "kind": "cadence:vm-maintain-login-*",

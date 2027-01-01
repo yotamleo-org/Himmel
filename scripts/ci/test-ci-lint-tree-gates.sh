@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic test for the lint-job step of ci.yml that runs the tree-only
 # pre-commit gates (bundle-registry-lint, no-mcp-sdk-v1, fail-open-lint,
-# pip-hashes) from their BASE copies. The step text is extracted from the real
-# workflow and run in a throwaway repo shaped like a PR checkout.
+# pip-hashes) from their BASE copies.
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -42,8 +41,7 @@ cp -R "$REPO_ROOT/scripts/guardrails/." "$S/scripts/guardrails/"
 cp -R "$REPO_ROOT/scripts/hooks/." "$S/scripts/hooks/"
 cp -R "$REPO_ROOT/scripts/lanes/." "$S/scripts/lanes/"
 cp "$REPO_ROOT/.pre-commit-config.yaml" "$S/"
-mkdir -p "$S/scripts/graphify" "$S/scripts/telegram"
-cp "$REPO_ROOT/scripts/graphify/refresh-graph-map.sh" "$S/scripts/graphify/"
+mkdir -p "$S/scripts/telegram"
 printf 'pkg==1.0 --hash=sha256:abc\n' > "$S/requirements.txt"
 printf 'x\n' > "$S/a.txt"
 git -C "$S" add -A; git -C "$S" commit -q -m base

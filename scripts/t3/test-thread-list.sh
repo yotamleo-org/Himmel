@@ -42,7 +42,7 @@ for id in t-run t-wait t-reply t-blk; do
     echo "{\"thread\":{\"threadId\":\"$id\",\"worktreePath\":$wt},\"messages\":[]}" > "$T/show-$id.json"
 done
 
-mkproc() { mkdir -p "$T/proc/$1"; echo "$1 ($2) S $3 $1 $1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${5:-$1} 0" > "$T/proc/$1/stat"; ln -s "$4" "$T/proc/$1/cwd"; }
+mkproc() { local at="${TREE:-$T/proc}/$1"; mkdir -p "$at"; echo "$1 ($2) S $3 $1 $1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${5:-$1} 0" > "$at/stat"; ln -s "$4" "$at/cwd"; }
 mkdir -p "$T/proc/sys/kernel/random"
 echo "boot-1" > "$T/proc/sys/kernel/random/boot_id"
 mkproc 100 t3code 1 /srv
@@ -265,8 +265,7 @@ if command -v sqlite3 >/dev/null 2>&1; then
     owner_of "Y3 sqlite3 identifies an Antigravity conversation" 250 '["t-wait"]'
     if [ ! -s "$T/shows-y3" ]; then ok "Y3 sqlite3 supplies all worktrees"; else bad "Y3 unexpected thread show calls"; fi
 
-    mv "$T/userdata4/statev2.sqlite" "$T/userdata4/target.sqlite"
-    ln -s target.sqlite "$T/userdata4/statev2.sqlite"
+    { mv "$T/userdata4/statev2.sqlite" "$T/userdata4/target.sqlite" && ln -s target.sqlite "$T/userdata4/statev2.sqlite"; } || bad "Y4 could not put a link in the database's place"
     STUB_SHOWLOG="$T/shows-y4" T3_USERDATA="$T/userdata4" expect_rc "Y4 the process database is a symlink" 0 bash "$LIST"
     owner_of "Y4 sqlite3 identifies an Antigravity conversation through the link" 250 '["t-wait"]'
     if [ ! -s "$T/shows-y4" ]; then ok "Y4 sqlite3 supplies all worktrees"; else bad "Y4 unexpected thread show calls"; fi
@@ -499,7 +498,7 @@ got="$(sort "$T/showlog" 2>/dev/null | tr '\n' ' ')"
 if [ "$got" = "t-blk " ]; then ok "W1 thread show runs only for the thread the database lacks"; else bad "W1 thread show calls: $got"; fi
 rm -f "$T/userdata/statev2.sqlite"
 
-KNOWN=0.1.19-nightly.20261227.6898
+BUILD=0.1.19-nightly.20261227.6898
 REC="$HERE/test-thread-list.recorded-0.1.18-nightly.20261223.6701.json"
 cat > "$T/listdb.py" <<'PY'
 import json, sqlite3, sys
@@ -508,6 +507,8 @@ bulk = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 c = sqlite3.connect(db)
 c.executescript("""
 CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT);
+CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, application_event_version INTEGER);
+INSERT INTO orchestration_events VALUES (1, 1), (2, 2);
 CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, provider_instance_id TEXT, payload_json TEXT);
 CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT, requested_at TEXT, completed_at TEXT, payload_json TEXT);
 CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT);
@@ -532,6 +533,7 @@ def thread(tid, minute, title=None, runs=(), items=(), tasks=(), payload=None, k
     title = title or tid
     body = {"title": title, "createdAt": T0, "updatedAt": at(minute), "settledOverride": None, "pullRequests": [],
             "modelSelection": {"instanceId": "i", "model": "m"}, "activeProviderThreadId": None,
+            "snoozedUntil": None, "snoozedAt": None,
             "lineage": {"parentThreadId": None, "relationshipToParent": None}, "worktreePath": None}
     body.update(payload or {})
     body = {k: v for k, v in body.items() if v != "absent"}
@@ -542,7 +544,7 @@ def thread(tid, minute, title=None, runs=(), items=(), tasks=(), payload=None, k
         run = {"status": run} if isinstance(run, str) else run
         c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?,?)",
                   ("%s/%d" % (tid, n), tid, n, run["status"], at(n), run.get("completed"),
-                   json.dumps(dict({"startedAt": at(n), "rootNodeId": "root"}, **run.get("payload", {})))))
+                   json.dumps(dict({"startedAt": at(n), "rootNodeId": "root", "userMessageId": None}, **run.get("payload", {})))))
     for n, item in enumerate(items):
         c.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?,?,?,?)",
                   ("%s-item-%d" % (tid, n), tid, "%s/%d" % (tid, item.get("run", 0)), item.get("node", "n"),
@@ -630,7 +632,7 @@ else:
     far = dict(one, taskId="d", childThreadId="c9")
     thread("t-back", 610, runs=[done()], tasks=[one, dict(one, childThreadId="c1"), two, far])
     thread("t-itemback", 605, runs=[done()], tasks=[one, two],
-           items=[{"type": "subagent", "status": "running", "childThreadId": "c1", "nativeItemRef": {"nativeId": "a"}}])
+           items=[{"type": "subagent", "status": "running", "origin": "provider_native", "childThreadId": "c1", "nativeItemRef": {"nativeId": "a"}}])
     thread("t-remote", 600, runs=[done()],
            items=[{"type": "subagent", "status": "running", "origin": "app_owned", "subagentId": s, "childThreadId": None,
                    "remoteChild": {"environmentId": "e", "threadId": t}} for s, t in (("r1", "x"), ("r2", "x"), ("r3", "y"))])
@@ -650,7 +652,7 @@ for _ in $(seq 1 100); do [ -e "$T/held.ready" ] && break; sleep 0.1; done
 [ -e "$T/held.ready" ] || bad "the shared ownership lock holder never reported ready"
 live() {
     ln -sf "$T/held.sqlite" "$1/server-owner.sqlite"
-    printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"%s"}\n' "$$" "${2:-$KNOWN}" > "$1/server-runtime.json"
+    printf '{"version":1,"pid":%s,"ownerId":"o-1","startedAt":"%s","serverVersion":"%s"}\n' "$$" "$M5" "${2:-$BUILD}" > "$1/server-runtime.json"
 }
 live "$T/listdb"; live "$T/cli-only"
 cp "$T/userdata/provider-processes/a.json" "$T/listdb/provider-processes/a.json"
@@ -684,11 +686,18 @@ tasks_of "T7 unless the provider says it kept that work" t-kept 1
 expect_rc "DB2 the full list comes from the database" 0 db_list
 expect_jq "DB2 it carries worktree paths and pids" '.threads[] | select(.threadId == "t-run") | [.worktreePath, (.pids | sort)]' '["/wt/run",[200,201,202]]'
 mkdir -p "$T/home2"; cp -R "$T/listdb" "$T/home2/userdata"
-env -u T3_USERDATA -u T3_SEND_BIN HOME="$T/home" T3CODE_HOME="$T/home2" T3_SEND_PROJECT="$T/proj" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
+env -u T3_USERDATA -u T3_SEND_BIN HOME="$T/home" T3CODE_HOME="$T/home2" T3_SEND_PROJECT="$T/proj" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"; rc=$?
+if [ "$rc" = 0 ] && [ ! -s "$T/err" ]; then ok "DB3 T3CODE_HOME lists with nothing on stderr"; else bad "DB3 rc=$rc: $(cat "$T/err")"; fi
 expect_jq "DB3 T3CODE_HOME names the database" '.threads | length' "$(jq '.threads | length' "$T/want")"
 mkdir -p "$T/home3/.t3"; cp -R "$T/listdb" "$T/home3/.t3/userdata"
-env -u T3_USERDATA HOME="$T/home3" STUB_LIST="$T/list.json" T3_SEND_PROJECT="$T/proj" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
+env -u T3_USERDATA HOME="$T/home3" STUB_LIST="$T/list.json" T3_SEND_PROJECT="$T/proj" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"; rc=$?
+if [ "$rc" = 0 ] && [ ! -s "$T/err" ]; then ok "DB5 a named CLI lists with nothing on stderr"; else bad "DB5 rc=$rc: $(cat "$T/err")"; fi
 expect_jq "DB5 a named CLI with no T3_USERDATA answers, not the home database" '.threads | length' '5'
+env -u T3_USERDATA HOME="$T/home3" STUB_LIST="$T/list.json" T3_SEND_PROJECT="$T/proj" bash "$LIST" >"$T/out" 2>"$T/err"; rc=$?
+if [ "$rc" = 0 ] && [ "$(jq -c '[.owned, (.threads | length)]' "$T/out")" = '[[],5]' ]; then ok "DB6 a named CLI with no T3_USERDATA lists no process of the home T3"; else bad "DB6 rc=$rc: $(jq -c .owned "$T/out") $(cat "$T/err")"; fi
+if [ "$(wc -l < "$T/err" | tr -d ' ')" = 1 ] && grep -q 'without T3_USERDATA.*no process is listed' "$T/err"; then ok "DB6 one stderr line says so"; else bad "DB6 stderr: $(cat "$T/err")"; fi
+env -u T3_USERDATA HOME="$T/home3" CENSUS_HOST=old T3_SEND_BIN="$T/census-t3" T3_SEND_PROJECT="$T/proj" bash "$LIST" --census >"$T/out" 2>"$T/err"; rc=$?
+if [ "$rc" = 4 ] && [ ! -s "$T/out" ] && grep -q 'T3_USERDATA does not name its data folder' "$T/err"; then ok "DB7 a census of a named older CLI does not come from the home database"; else bad "DB7 rc=$rc: $(cat "$T/err")"; fi
 
 fallback() {
     LU="$2" STUB_LIST="$REC" T3_SEND_PROJECT="${3:-$T/proj}" T3_USERDATA="$2" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"; rc=$?
@@ -716,6 +725,7 @@ c.execute("UPDATE orchestration_v2_projection_threads SET payload_json = json_se
 open(sys.argv[2], "w").close(); time.sleep(60)' "$T/listdb/statev2.sqlite" "$T/wal.ready" &
 holder=$!
 for _ in $(seq 1 100); do [ -e "$T/wal.ready" ] && break; sleep 0.1; done
+[ -e "$T/wal.ready" ] || bad "DB4 the writer never reported ready"
 expect_rc "DB4 a database T3 is writing to still lists" 0 db_list --no-procs
 expect_jq "C6 a changed row shows, and only once committed" '.threads[] | select(.threadId == "t-fork") | .title' '"committed"'
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
@@ -754,16 +764,16 @@ tasks_of "T8 a turn item fills a null child ID" t-itemback 1
 
 printf '#!/usr/bin/env bash\necho "server is not running" >&2\nexit 1\n' > "$T/down-t3"; chmod +x "$T/down-t3"
 dbcopy stopped
-printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"%s"}\n' "$(sh -c 'echo $$')" "$KNOWN" > "$T/stopped/server-runtime.json"
+printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"%s"}\n' "$(sh -c 'echo $$')" "$BUILD" > "$T/stopped/server-runtime.json"
 T3_SEND_BIN="$T/down-t3" T3_SEND_PROJECT="$T/proj" T3_USERDATA="$T/stopped" expect_rc "SR1 a stopped server with a run left running is left to the CLI, which refuses" 2 bash "$LIST" --no-procs
 dbcopy nothreads
 sql nothreads "DELETE FROM orchestration_v2_projection_threads"
 fallback "SR2 with an empty thread table" "$T/nothreads"
 dbcopy noruntime; rm "$T/noruntime/server-runtime.json"
 fallback "SR3 with no runtime file" "$T/noruntime"
-dbcopy halfruntime; printf '{"version":1,"ownerId":"o-1","serverVersion":"%s","pid":%s' "$KNOWN" "$$" > "$T/halfruntime/server-runtime.json"
+dbcopy halfruntime; printf '{"version":1,"ownerId":"o-1","serverVersion":"%s","pid":%s' "$BUILD" "$$" > "$T/halfruntime/server-runtime.json"
 fallback "SR4 with a half-written runtime file" "$T/halfruntime"
-dbcopy textpid; printf '{"version":1,"pid":"%s","ownerId":"o-1","serverVersion":"%s"}\n' "$$" "$KNOWN" > "$T/textpid/server-runtime.json"
+dbcopy textpid; printf '{"version":1,"pid":"%s","ownerId":"o-1","serverVersion":"%s"}\n' "$$" "$BUILD" > "$T/textpid/server-runtime.json"
 fallback "SR5 with a pid that is no number" "$T/textpid"
 dbcopy owned; rm "$T/owned/server-owner.sqlite"
 fallback "SR6 with a live pid and no ownership file" "$T/owned"
@@ -776,18 +786,50 @@ holder=$!
 for _ in $(seq 1 100); do [ -e "$T/owned.ready" ] && break; sleep 0.1; done
 from_db "SR9 a held ownership lock lists from the database" "$T/proj" owned
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
-dbcopy noowner; printf '{"version":1,"pid":%s,"port":1,"startedAt":"2026-12-12T00:00:00.000Z","serverVersion":"%s"}\n' "$$" "$KNOWN" > "$T/noowner/server-runtime.json"
+dbcopy noowner; printf '{"version":1,"pid":%s,"port":1,"startedAt":"2026-12-12T00:00:00.000Z","serverVersion":"%s"}\n' "$$" "$BUILD" > "$T/noowner/server-runtime.json"
 T3_SEND_BIN="$T/down-t3" T3_SEND_PROJECT="$T/proj" T3_USERDATA="$T/noowner" expect_rc "SR10 a live pid in a record that names no owner is left to the CLI, even with the lock held" 2 bash "$LIST" --no-procs
 
 says() { if grep -q "$2" "$T/err"; then ok "$1"; else bad "$1: $(cat "$T/err")"; fi; }
-dbcopy known
-from_db "V1 a T3 version whose list rules are held lists from the database" "$T/proj" known
-dbcopy unknown; live "$T/unknown" 0.1.18-nightly.20261224.6720
-fallback "V2 with another T3 version" "$T/unknown"
-says "V2 the line names the version and says the command is slower" 'T3 version 0.1.18-nightly.20261224.6720.*slower'
+dbcopy otherversion; live "$T/otherversion" 9.9.9-nightly.29991231.1
+from_db "V1 a T3 version no one has seen lists from the database" "$T/proj" otherversion
+if [ ! -s "$T/err" ]; then ok "V1 and says nothing on stderr"; else bad "V1 stderr: $(cat "$T/err")"; fi
 dbcopy noversion; printf '{"version":1,"pid":%s,"ownerId":"o-1"}\n' "$$" > "$T/noversion/server-runtime.json"
-fallback "V3 with no T3 version" "$T/noversion"
-says "V3 the line says no version is named and the command is slower" 'names no T3 version.*slower'
+from_db "V2 a T3 that names no version lists from the database" "$T/proj" noversion
+
+changed() {
+    rm -rf "$T/changed"; dbcopy changed
+    sql changed "${@:3}" || bad "$1: the database could not be changed"
+    fallback "$1" "$T/changed"
+    says "$1: the line names what is new" "$2"
+}
+THREADS="UPDATE orchestration_v2_projection_threads SET payload_json"
+changed "G1 a thread without its settle mark" 'a thread has no settledOverride' "$THREADS = json_remove(payload_json, '\$.settledOverride') WHERE thread_id = 't-set'"
+changed "G2 an unknown settle mark" 'unknown settle mark: parked' "$THREADS = json_set(payload_json, '\$.settledOverride', 'parked') WHERE thread_id = 't-set'"
+changed "G3 an unknown parent relation" 'unknown parent relation: helper' "$THREADS = json_set(payload_json, '\$.lineage.relationshipToParent', 'helper') WHERE thread_id = 't-sub'"
+changed "G4 an unknown pull request state" 'unknown pull request state: landed' "$THREADS = json_set(payload_json, '\$.pullRequests[1].snapshot.state', 'landed') WHERE thread_id = 't-run'"
+changed "G5 an unknown run status" 'unknown run status: thinking' "UPDATE orchestration_v2_projection_runs SET status = 'thinking' WHERE thread_id = 't-wait'"
+changed "G6 a run without its start time" 'a run has no startedAt' "UPDATE orchestration_v2_projection_runs SET payload_json = json_remove(payload_json, '\$.startedAt') WHERE thread_id = 't-wait'"
+changed "G7 an unknown item status" 'unknown turn item status: parked' "UPDATE orchestration_v2_projection_turn_items SET status = 'parked' WHERE thread_id = 't-wait'"
+changed "G8 a tool call without its name" 'a dynamic_tool item has no toolName' "UPDATE orchestration_v2_projection_turn_items SET payload_json = json_remove(payload_json, '\$.toolName') WHERE thread_id = 't-wait'"
+changed "G9 an unknown background task kind" 'unknown background task kind: robot' "UPDATE orchestration_v2_projection_provider_threads SET payload_json = json_set(payload_json, '\$.pendingBackgroundTasks[0].kind', 'robot') WHERE thread_id = 't-agent'"
+changed "G10 an unknown subagent delivery state" 'unknown subagent delivery state: mailed' "UPDATE orchestration_v2_projection_subagents SET completion_delivery_state = 'mailed'"
+changed "G11 T3 writing events of a newer version" 'unknown event version: 3' "INSERT INTO orchestration_events VALUES (3, 3)"
+changed "G14 a database with no event at all" 'unknown event version: None' "DELETE FROM orchestration_events"
+dbcopy oldrun
+sql oldrun "UPDATE orchestration_v2_projection_runs SET payload_json = 'x' WHERE run_id = 't-run/0'"
+from_db "G12 a finished run that decides nothing is not read" "$T/proj" oldrun
+dbcopy pinned
+sql pinned "CREATE INDEX orchestration_v2_projection_turn_items_shell_pending_idx ON orchestration_v2_projection_turn_items (thread_id, run_id) WHERE type IN ('command_execution', 'dynamic_tool', 'subagent') AND status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')"
+from_db "G13 T3's own index on open items gives the same list" "$T/proj" pinned
+
+dbcopy linked
+{ mv "$T/linked/statev2.sqlite" "$T/linked/target.sqlite" && ln -s target.sqlite "$T/linked/statev2.sqlite"; } || bad "LN1 could not put a link in the database's place"
+from_db "LN1 a database reached through a link is read" "$T/proj" linked
+dbcopy numberowner; printf '{"version":1,"pid":%s,"ownerId":7,"serverVersion":"%s"}\n' "$$" "$BUILD" > "$T/numberowner/server-runtime.json"
+fallback "SR11 with an owner id that is no text" "$T/numberowner"
+mkdir -p "$T/loudpython"
+printf '#!/usr/bin/env bash\necho "no module named sqlite3" >&2\nexit 1\n' > "$T/loudpython/python3"; chmod +x "$T/loudpython/python3"
+PATH="$T/loudpython:$PATH" fallback "SR12 with a Python that cannot ask for the ownership lock" "$T/listdb"
 
 git init -q "$T/repo"
 git -C "$T/repo" -c user.name=fixture -c user.email=fixture commit -q --allow-empty -m init
@@ -815,15 +857,25 @@ fallback "L7 with two other names registered and a third asked" "$T/aliases" "$T
 
 mkdir -p "$T/noreg"
 live "$T/noreg"
-mkproc "$$" t3code 1 /srv
-mkproc 262 agy "$$" /elsewhere
-T3_USERDATA="$T/noreg" expect_rc "A1 a server named only by server-runtime.json lists" 0 bash "$LIST"
-expect_jq "A1 an Antigravity process under that server is owned" '[.owned[].pid]' '[262]'
+TREE="$T/proc-a1"
+born="$(jq -r '.startedAt | sub("[.][0-9]+Z$"; "Z") | fromdateiso8601 - 60' "$T/noreg/server-runtime.json")"
+child=$(($$ + 1))
+mkproc "$$" t3code 1 /srv 0
+mkproc "$child" agy "$$" /elsewhere
+mkdir -p "$TREE/sys/kernel/random"; echo boot-1 > "$TREE/sys/kernel/random/boot_id"
+echo "btime $born" > "$TREE/stat"
+a1() { T3_USERDATA="$T/noreg" T3_PROC="$TREE" expect_rc "$1" 0 bash "$LIST"; }
+a1 "A1 a server named only by server-runtime.json lists"
+expect_jq "A1 an Antigravity process under that server is owned" '[.owned[].pid]' "[$child]"
 says "A1 the warning names the server with no registry record" "pid $$).*no provider registry record"
+echo "btime $((born + 3600))" > "$TREE/stat"
+a1 "A2 a process that took the server's number after the record lists"
+expect_jq "A2 a process under it is not owned, although the lock is held" '[.owned[].pid]' '[]'
+echo "btime $born" > "$TREE/stat"
 rm "$T/noreg/server-owner.sqlite"
-T3_USERDATA="$T/noreg" expect_rc "A1 the same record with no ownership lock lists" 0 bash "$LIST"
+a1 "A1 the same record with no ownership lock lists"
 expect_jq "A1 a process under a server that is not shown live is not owned" '[.owned[].pid]' '[]'
-rm -rf "$T/proc/262"
+unset TREE
 
 mkdir -p "$T/runtime/provider-processes"
 echo 'btime 1700000000' > "$T/proc/stat"

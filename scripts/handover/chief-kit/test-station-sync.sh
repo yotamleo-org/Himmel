@@ -3,7 +3,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/station-sync.sh"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+SCRIPT="$REPO_ROOT/scripts/handover/station-sync.sh"
+OLD_SCRIPT="$HERE/station-sync.sh"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/ss-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
@@ -99,17 +101,16 @@ lacks "2 no jira step" "$calls" "--only jira_cli"
 contains "2 versions run" "$calls" "update --versions"
 contains "2 station ok" "$out" "STATION=OK"
 
-run "$W/ver-current" scripts/jira/src/a.ts scripts/lib/qmd-bin.sh scripts/lib/graphify-bin.sh docs/x.md
+run "$W/ver-current" scripts/jira/src/a.ts scripts/lib/qmd-bin.sh docs/x.md
 contains "3 jira" "$calls" "update --only jira_cli"
 contains "3 qmd" "$calls" "update --only qmd_fork"
-contains "3 graphify" "$calls" "update --only graphify"
 lacks "3 no marketplace" "$calls" "--only marketplace"
 run "$W/ver-current" scripts/config-ui/agui-web/src/main.tsx scripts/config-ui/server.ts
 contains "3 config ui step" "$calls" "update --only config_ui"
 check "3 config ui step runs once" "$(printf '%s\n' "$calls" | grep -c -- '--only config_ui')" 1
 lacks "3 config ui alone runs no jira step" "$calls" "--only jira_cli"
 run "$W/ver-current" docs/x.md
-check "3 docs only runs no mapped step" "$(printf '%s\n' "$calls" | grep -- '--only' | grep -vcE 'bypass_daemon|cgroup_watch')" 0
+check "3 docs only runs no mapped step" "$(printf '%s\n' "$calls" | grep -- '--only' | grep -vc 'cgroup_watch')" 0
 check "3 docs only still asks the memory watcher's step, once" "$(printf '%s\n' "$calls" | grep -c -- '--only cgroup_watch')" 1
 SS_T_FAIL=cgroup_watch run "$W/ver-current" docs/x.md
 check "3 a watcher that was not restarted is in the state" "$(cat "$SS_STATE")" "BEHIND:cgroup_watch-failed"
@@ -216,7 +217,6 @@ cat > "$W/update-failstep" <<'EOF2'
 #!/usr/bin/env bash
 echo "update $*" >> "$SS_CALLS"
 if [ "$1" = "--versions" ]; then cat "$SS_T_VERSIONS"; exit 0; fi
-[ "$1 $2" != "--only bypass_daemon" ] || exit 0
 [ "$1 $2" != "--only cgroup_watch" ] || exit 0
 exit 1
 EOF2
@@ -519,114 +519,23 @@ check "h the start's monotonic stamp is remembered" "$(sed -n 2p "$REC")" 4242
 fresh_bridge
 export SS_SYSTEMCTL="$W/no-systemctl" SS_PRIMARY="$W"
 
-mkbypass() {
-    cat > "$W/$1" <<EOF2
-#!/usr/bin/env bash
-echo "update \$*" >> "\$SS_CALLS"
-if [ "\$1 \$2" = "--only bypass_daemon" ]; then printf '%s\n' '==> bypass launch daemon' '$2'; exit $3; fi
-if [ "\$1" = "--versions" ]; then cat "\$SS_T_VERSIONS"; exit 0; fi
-exit 0
-EOF2
-    chmod +x "$W/$1"
-}
-mkbypass update-failbypass "    failed: systemctl --user try-restart did not run" 1
-mkbypass update-inactive "    inactive: the unit is enabled but not running; start it from your shell: himmelctl bypass restart" 0
-mkbypass update-notenabled "    not-enabled: bypass daemon is off, turn it on from your shell: himmelctl bypass on" 0
-mkbypass update-restarted "    restarted" 0
 run_ghfail() {
     : > "$SS_CALLS"; rm -f "$SS_STATE" "$HOME/.himmel/state/config-ui-restart-owed"; export SS_T_VERSIONS="$W/ver-current"
     out="$(SS_GH="$W/gh-broken" bash "$SCRIPT" --pr 5 2>&1)"; rc=$?; calls="$(cat "$SS_CALLS" 2>/dev/null)"
 }
 first_sync() { printf '%s\n' "$out" | sed -n 1p | grep -cE '^SYNC start=[0-9TZ:-]+ pr=none$'; }
 
-run "$W/ver-current" scripts/station-ops/bypass-launchd.sh
-contains "R1 a launcher path runs the step" "$calls" "update --only bypass_daemon"
-contains "R1 launcher path: step line" "$out" "STEP bypass_daemon rc=0"
-check "R1 launcher path: first line is the dated SYNC line" "$(first_sync)" 1
 run "$W/ver-current" docs/x.md
-contains "R1 docs only still runs the step" "$calls" "update --only bypass_daemon"
-contains "R1 docs only: step line" "$out" "STEP bypass_daemon rc=0"
 contains "R1 docs only: station ok" "$out" "STATION=OK"
 check "R1 docs only: first line is the dated SYNC line" "$(first_sync)" 1
-SS_UPDATE="$W/update-restarted" run "$W/ver-current" docs/x.md
-check "R1 restarted: the step's line follows the STEP line" "$(printf '%s\n' "$out" | grep -A1 '^STEP bypass_daemon' | tail -n 1)" "    restarted"
-run "$W/ver-current" marketplace/plugins/foo/skill.md scripts/jira/src/a.ts
-check "R1-order bypass_daemon is the first step" "$(printf '%s\n' "$calls" | grep -- '--only' | head -n 1)" "update --only bypass_daemon"
 
 run_ghfail
-contains "R1b a failing gh still runs the step" "$calls" "update --only bypass_daemon"
 contains "R1b and names the gh failure" "$out" "STATION=failed:gh-pr-view"
 contains "R1b a failing gh still asks the memory watcher's step" "$calls" "update --only cgroup_watch"
 check "R1b current: the state reads unverified only" "$(cat "$SS_STATE")" "BEHIND:unverified"
 SS_T_FAIL=cgroup_watch run_ghfail
 check "R1b a watcher that was not restarted joins the state" "$(cat "$SS_STATE")" "BEHIND:unverified,cgroup_watch-failed"
-SS_UPDATE="$W/update-inactive" run_ghfail
-check "R1b inactive: the marker joins the state" "$(cat "$SS_STATE")" "BEHIND:unverified,bypass_daemon-inactive"
-SS_UPDATE="$W/update-failbypass" run_ghfail
-check "R1b failed: the marker joins the state" "$(cat "$SS_STATE")" "BEHIND:unverified,bypass_daemon-failed"
 rm -f "$HOME/.himmel/state/config-ui-restart-owed"
-
-SS_UPDATE="$W/update-failbypass" run "$W/ver-current" docs/x.md
-contains "R2a a failing step reports its rc" "$out" "STEP bypass_daemon rc=1"
-contains "R2a and is not OK" "$out" "STATION=BEHIND:bypass_daemon-failed"
-check "R2a state agrees" "$(cat "$SS_STATE")" "BEHIND:bypass_daemon-failed"
-SS_UPDATE="$W/update-inactive" run "$W/ver-current" docs/x.md
-contains "R2b an inactive unit prints its line" "$out" "    inactive: the unit is enabled but not running"
-contains "R2b and is not OK" "$out" "STATION=BEHIND:bypass_daemon-inactive"
-check "R2b state agrees" "$(cat "$SS_STATE")" "BEHIND:bypass_daemon-inactive"
-SS_UPDATE="$W/update-notenabled" run "$W/ver-current" docs/x.md
-contains "R2c an off unit prints its line" "$out" "    not-enabled: bypass daemon is off"
-contains "R2c and is not flagged" "$out" "STATION=OK"
-
-FX="$W/fx"; mkdir -p "$FX/scripts/station-ops" "$W/fxhome"
-git init -q "$FX"
-cp "$HERE/../../himmel-update.sh" "$FX/scripts/himmel-update.sh"
-# shellcheck disable=SC2016
-libs="$(sed -n 's|^\. "\$ROOT/\(.*\)"$|\1|p' "$HERE/../../himmel-update.sh")"
-check "R2e the copy list is not empty" "$([ -n "$libs" ] && echo yes)" yes
-while IFS= read -r lib; do mkdir -p "$FX/$(dirname "$lib")"; cp "$HERE/../../../$lib" "$FX/$lib"; done <<EOF2
-$libs
-EOF2
-printf '#!/usr/bin/env bash\necho "inactive: the unit is enabled but not running; start it from your shell: himmelctl bypass restart"\n' > "$FX/scripts/station-ops/bypass-service.sh"
-cat > "$W/update-chain" <<'EOF2'
-#!/usr/bin/env bash
-echo "update $*" >> "$SS_CALLS"
-if [ "$1 $2" = "--only bypass_daemon" ]; then exec bash "$SS_T_FXROOT/scripts/himmel-update.sh" --only bypass_daemon; fi
-if [ "$1" = "--versions" ]; then cat "$SS_T_VERSIONS"; exit 0; fi
-exit 0
-EOF2
-chmod +x "$W/update-chain"
-direct="$(HOME="$W/fxhome" bash "$FX/scripts/himmel-update.sh" --only bypass_daemon 2>&1)"
-contains "R2e validity: the copied step prints its header" "$direct" "==> bypass launch daemon"
-contains "R2e validity: and an inactive line" "$direct" "    inactive: the unit is enabled but not running"
-SS_T_FXROOT="$FX" HOME="$W/fxhome" SS_UPDATE="$W/update-chain" run "$W/ver-current" docs/x.md
-contains "R2e the real re-render reaches the sync" "$out" "STATION=BEHIND:bypass_daemon-inactive"
-printf '#!/usr/bin/env bash\necho current\n' > "$FX/scripts/station-ops/bypass-service.sh"
-direct="$(HOME="$W/fxhome" bash "$FX/scripts/himmel-update.sh" --only bypass_daemon 2>&1)"
-lacks "R2e validity: a current unit prints no header" "$direct" "==> bypass launch daemon"
-SS_T_FXROOT="$FX" HOME="$W/fxhome" SS_UPDATE="$W/update-chain" run "$W/ver-current" docs/x.md
-contains "R2e a current unit is OK" "$out" "STATION=OK"
-
-mkdir -p "$W/sysbin"
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\necho "systemctl $*" >> "$SYS_CALLS"\nexit 0\n' > "$W/sysbin/systemctl"
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\necho "launchctl $*" >> "$SYS_CALLS"\nexit 0\n' > "$W/sysbin/launchctl"
-chmod +x "$W/sysbin/systemctl" "$W/sysbin/launchctl"
-cat > "$W/update-direct" <<'EOF2'
-#!/usr/bin/env bash
-echo "update $*" >> "$SS_CALLS"
-if [ "$1 $2" = "--only bypass_daemon" ]; then systemctl --user try-restart himmel-bypass-launchd.service; fi
-if [ "$1" = "--versions" ]; then cat "$SS_T_VERSIONS"; exit 0; fi
-exit 0
-EOF2
-chmod +x "$W/update-direct"
-export SYS_CALLS="$W/sys.calls"; : > "$SYS_CALLS"
-PATH="$W/sysbin:$PATH" SS_PRIMARY="$P" SS_SYSTEMCTL="$W/sysbin/systemctl" run "$W/ver-current" scripts/station-ops/bypass-launchd.sh
-contains "R3 the stubbed run completed" "$out" "STATION=OK"
-lacks "R3 the sync names neither unit" "$(cat "$W/sys.calls")" "bypass-launchd"
-PATH="$W/sysbin:$PATH" bash "$W/update-direct" --only bypass_daemon
-contains "R3 control: a direct restart is caught by the stubs" "$(cat "$W/sys.calls")" "himmel-bypass-launchd"
 
 CUI_MARK="$HOME/.himmel/state/config-ui-rebuild-pending"
 mkdir -p "$HOME/.himmel/state"; : > "$CUI_MARK"
@@ -746,7 +655,6 @@ cat > "$W/update-heal" <<'EOF2'
 echo "update $*" >> "$SS_CALLS"
 case "$1" in
     --only)
-        [ "$2" != bypass_daemon ] || [ -z "${SS_T_BYPASS:-}" ] || printf '%s\n' '==> bypass launch daemon' "$SS_T_BYPASS"
         [ "$2" != "${SS_T_FAIL:-}" ] || { printf '%s\n' "error: build exploded" >&2; exit 1; }
         c="$2"; [ "$2" != marketplace ] || c=plugins
         sed "s/^\\(    $c  *\\)behind/\\1current/" "$SS_T_VERSIONS" > "$SS_T_VERSIONS.n" && mv "$SS_T_VERSIONS.n" "$SS_T_VERSIONS"
@@ -838,40 +746,9 @@ cat > "$W/ver-heal-plugins" <<'EOF2'
     plugins        behind   1/2         2 declared  version drift: a
     1 behind, 0 undetermined.
 EOF2
-inactive_line="    inactive: the unit is enabled but not running; start it from your shell: himmelctl bypass restart"
-rm -f "$HEAL_STAMP" "$W/bucket/owed.jsonl"
-heal "BEHIND:bypass_daemon-inactive" "$W/ver-current"
-contains "R2d a marker-only state runs the step" "$calls" "update --only bypass_daemon"
-contains "R2d and a current unit clears the marker" "$out" "STATION=OK"
-check "R2d the state reads ok" "$(cat "$SS_STATE")" "ok"
-
-rm -f "$HEAL_STAMP"
-SS_T_BYPASS="$inactive_line" heal "BEHIND:bypass_daemon-inactive" "$W/ver-current"
-contains "R2d a still-stopped unit is asked again" "$calls" "update --only bypass_daemon"
-contains "R2d and keeps the marker" "$out" "STATION=BEHIND:bypass_daemon-inactive"
-check "R2d the state keeps the marker" "$(cat "$SS_STATE")" "BEHIND:bypass_daemon-inactive"
-lacks "R2d and files no false owed row" "$out" "OWED station-heal"
-check "R2d no owed row exists" "$(owed_rows)" 0
-
-rm -f "$HEAL_STAMP"
-heal "BEHIND:plugins,bypass_daemon-failed" "$W/ver-heal-plugins"
-contains "R2d a failed marker beside plugins runs the bypass step" "$calls" "update --only bypass_daemon"
-contains "R2d and the marketplace step" "$calls" "update --only marketplace"
-check "R2d a current unit clears the failed marker" "$(cat "$SS_STATE")" "ok"
-
-rm -f "$HEAL_STAMP"
-SS_T_BYPASS="$inactive_line" heal "BEHIND:bypass_daemon-failed" "$W/ver-current"
-check "R2d the marker is rewritten from the fresh output" "$(cat "$SS_STATE")" "BEHIND:bypass_daemon-inactive"
-
-rm -f "$HEAL_STAMP" "$W/bucket/owed.jsonl"
-SS_T_FAIL=bypass_daemon heal "BEHIND:bypass_daemon-inactive" "$W/ver-current"
-check "R2d a failing step rewrites the marker to failed" "$(cat "$SS_STATE")" "BEHIND:bypass_daemon-failed"
-check "R2d and files one owed row" "$(owed_rows)" 1
-
 rm -f "$HEAL_STAMP"
 heal "BEHIND:jira_cli" "$W/ver-heal-behind"
 contains "R2d control: the heal ran" "$calls" "update --only jira_cli"
-lacks "R2d control: no marker, no bypass step" "$calls" "bypass_daemon"
 lacks "R2d control: no marker, no watcher step" "$calls" "cgroup_watch"
 
 rm -f "$HEAL_STAMP"
@@ -1227,5 +1104,30 @@ oid10="$(uahead scripts/config-ui/a)"
 SS_T_NEWEST="$oid10" ui_files
 check "82 a remote with another name is asked before any restart" "$(builds) $(mark) $(cat "$SS_STATE")" "0 yes BEHIND:config_ui-waiting"
 ugit remote rename upstream origin
+
+ui_reset
+: > "$SS_CALLS"
+export SS_T_VERSIONS="$W/ver-current"
+printf '%s\n' marketplace/plugins/foo/skill.md > "$W/files"
+fwd_e2e_out="$(bash "$OLD_SCRIPT" --files "$W/files" 2>&1)"; fwd_e2e_rc=$?
+check "83 old chief-kit/station-sync.sh forwarder e2e rc" "$fwd_e2e_rc" 0
+contains "83 old chief-kit/station-sync.sh forwarder reports STATION=OK" "$fwd_e2e_out" "STATION=OK"
+contains "83 old chief-kit/station-sync.sh forwarder runs marketplace step" "$(cat "$SS_CALLS" 2>/dev/null)" "update --only marketplace"
+
+mkdir -p "$W/fwd/chief-kit"
+cp "$OLD_SCRIPT" "$W/fwd/chief-kit/station-sync.sh"
+cat > "$W/fwd/station-sync.sh" <<'EOF2'
+#!/usr/bin/env bash
+IFS='|'; printf 'forwarded:%s\n' "$*"
+exit 42
+EOF2
+chmod +x "$W/fwd/station-sync.sh"
+fwd_rc=0
+fwd_out="$(bash "$W/fwd/chief-kit/station-sync.sh" --files "/path with space/files" 2>&1)" || fwd_rc=$?
+check "84 old chief-kit/station-sync.sh delegates args and exit to ../station-sync.sh" "$fwd_rc:$fwd_out" "42:forwarded:--files|/path with space/files"
+ln -s "$W/fwd/chief-kit" "$W/fwd-link"
+sym_rc=0
+sym_out="$(bash "$W/fwd-link/station-sync.sh" --pr 99 2>&1)" || sym_rc=$?
+check "85 old chief-kit/station-sync.sh resolves symlinked dir via cd -P" "$sym_rc:$sym_out" "42:forwarded:--pr|99"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

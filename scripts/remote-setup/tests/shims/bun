@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Test shim for bun. An onboard.ts call is recorded to $RST/onboard.calls and units.log and
-# answered from $RST/onboard.out (rc from $RST/onboard.rc). With $RST/onboard.hang it prints
-# the nonce line, signals its parent with SIGINT (a Ctrl-C), then waits to be killed; its pid
-# goes to $RST/onboard.pid so a test can check it is gone.
-#
-# Anything else runs the real bun ($RST_REAL_BUN).
+# Test shim for bun: records onboard.ts calls under $RST and otherwise execs $RST_REAL_BUN.
 RST=${RST:?RST must point at the test dir}
 case "$*" in
     *onboard.ts*)

@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Test for scripts/ci/rerun-head.sh.
-# A fake gh serves canned `pr list` / `run list` / `run view` JSON and records
-# every `run rerun`; the script's own jq filtering runs for real. No real run
-# is ever rerun. The incident-replay rows use records copied verbatim from
-# `gh run list --json ...` / `gh pr list --json ...` on the live repo
-# (2026-10-19): the shapes (empty conclusion on a live run, attempt, status
-# pending) are the real ones, not hand-written.
+# test-rerun-head.sh: suite for rerun-head.sh (gh is faked).
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

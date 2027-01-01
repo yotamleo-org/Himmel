@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # test-orphan-loops.sh — Hermetic tests for orphan-loops.sh, the
-# read-only inventory of long-lived Claude Code shell-tool wrappers
-# (`<shell> -c source …/shell-snapshots/snapshot-<shell>-….sh …`) joined to the
-# owning session name. The process table is a PATH `ps` stub over a fixture and
-# the session census is a fake /proc root (CLAUDE_SESSIONS_PROC) + a pgrep stub:
-# no live process is read, signalled or started.
-#
-# PLATFORM GUARD: the chief kit is Linux-only
-# (procps `ps`, /proc); this Bash 3.2 suite exercises that platform-specific
-# script.
+# read-only inventory of long-lived Claude Code shell-tool wrappers.
+# PLATFORM GUARD: the chief kit is Linux-only.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

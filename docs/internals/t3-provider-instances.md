@@ -19,9 +19,8 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
 - A T3 thread gets no message bus server. Where a profile's server list names `himmel-bus`, the script writes
   its own list without it, at `mcp-<sha256-12 of that file>/<profile>.mcp.json` beside the resolver's
   (folder 700, file 600); a list that becomes empty stays strict. The resolver's file, which terminal
-  launches use, is unchanged. `claudeAgent_t3-relay` keeps the bus. The generated Antigravity profiles name
-  no bus server either (`scripts/lanes/profile-matrix.mjs`). The Antigravity `chief` profile keeps the bus:
-  it is the one T3 thread that can register itself (`bus agy-chief`, `t3-antigravity-profiles.md`).
+  launches use, is unchanged. No shipped profile names the bus server any more, and the generated Antigravity
+  profiles name none either (`scripts/lanes/profile-matrix.mjs`).
 - A change to a Claude instance's launch settings that changes its tool set (a deny entry, plugins, an MCP config) costs each live thread on that instance one full prompt-cache rewrite at its first turn after its next idle release, about 300k to 450k tokens per thread (figures: the T3 restart prompt-cache audit in the state repo's `specs/audits/`).
 - `operator` resolves to no settings file, and the script writes no instance for it. The built-in
   default instance, `providerInstances.claudeAgent` (created when absent, its other
@@ -67,7 +66,8 @@ takes its work, and `guard-t3-route.sh` names it when a launch still uses the ol
 - The Claude or Antigravity instance the script wrote for such a profile, and its `_relay`
   copy, is removed. Codex instances are never removed, and neither is `operator`'s. The
   removal happens only while it is exactly what the script writes: enabled, its generated name, no
-  further key, no environment entry of your own, and a config holding only the generated
+  further key (`"usageAccess": "allowed"`, which T3 Code writes once you allow usage reading, does
+  not count and goes with the entry), no environment entry of your own, and a config holding only the generated
   launch line (`usageLimits` false beside it on a Claude one; an Antigravity one has no
   `config`). Anything else under that id is named and left alone.
 - An entry with a thread that is neither settled nor archived is kept, whatever

@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Tests for follow-list-score.mjs — CLI entry + gather subcommand.
-# Wires Tasks 1-4 together end-to-end. Hermetic: no live network/gh/python —
-# every real dependency is
-# bypassed via the FOLLOW_GH_FIXTURE / FOLLOW_ACCOUNT_FIXTURE /
-# FOLLOW_SCAN_FIXTURE env-fixture seams. Cross-platform: bash on
-# Linux/macOS/Git-Bash. Uses node (not bun) for CI.
 
 set -u -o pipefail
 

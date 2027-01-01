@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # test-backfill-sessions.sh — Smoke tests for scripts/luna/backfill-sessions.sh.
-#
-# Usage: bash scripts/luna/test-backfill-sessions.sh
-#
-# Cases covered:
-#   1. idempotency      : 2nd run --dry-run reports new=0; no new files written.
-#   2. non-clobber      : sha256 of pre-existing note unchanged after a run.
-#   3. opt-out          : repo with enabled:false in config -> skipped, no note.
-#   4. orphaned-default : cwd not on disk -> skipped unless --include-orphaned.
-#   5. shape-parity     : backfilled note frontmatter key set + sections match golden.
-#   6. min-duration     : sub-threshold transcript is skipped (under-min count).
-#   7. vault-resolve    : absolute vault_path in config routes note to that vault.
-#
-# Strategy: fixture transcripts in scripts/luna/testdata/; temp --projects-dir,
-# temp vault dir, temp --state-file so no real state is touched.
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 
 set -uo pipefail
 
@@ -71,6 +53,14 @@ assert_not_contains() {
 
 TMP_ROOT="$(mktemp -d)"
 
+VAULT_REG="$TMP_ROOT/luna-vaults.json"
+printf '{"vaults":{}}\n' > "$VAULT_REG"
+repo_cfg() {
+    printf '%s\n' "$2" >> "$TMP_ROOT/declared-vaults"
+    jq -Rn '{vaults: (reduce inputs as $p ({}; .[$p] = $p))}' "$TMP_ROOT/declared-vaults" > "$VAULT_REG"
+    printf '{"enabled":%s,"vault_path":"%s"}\n' "$1" "$2"
+}
+
 PF_PROCEED="$TMP_ROOT/pf-proceed.sh"; PF_SKIP="$TMP_ROOT/pf-skip.sh"
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$PF_PROCEED"
 printf '#!/usr/bin/env bash\necho "SKIP: five_hour at 97"\n' > "$PF_SKIP"
@@ -95,7 +85,7 @@ setup_projects_dir() {
     sed "s|__CWD_PLACEHOLDER__|$cwd_escaped|g" "$FIXTURE_DIR/fixture-normal.jsonl" > "$tmp_jl"
 
     mkdir -p "$repo_dir/.claude"
-    printf '{"enabled":true,"vault_path":"%s"}\n' "$vault_dir" > "$repo_dir/.claude/end-session-wiki.json"
+    repo_cfg true "$vault_dir" > "$repo_dir/.claude/end-session-wiki.json"
 }
 
 setup_disabled_project() {
@@ -144,7 +134,7 @@ setup_short_project() {
     sed "s|__CWD_PLACEHOLDER__|$cwd_escaped|g" "$FIXTURE_DIR/fixture-short.jsonl" > "$tmp_jl"
 
     mkdir -p "$repo_dir/.claude"
-    printf '{"enabled":true,"vault_path":"%s"}\n' "$vault_dir" > "$repo_dir/.claude/end-session-wiki.json"
+    repo_cfg true "$vault_dir" > "$repo_dir/.claude/end-session-wiki.json"
 }
 
 echo ""
@@ -163,7 +153,7 @@ out1=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT" \
     --project "$REPO" \
     --state-file "$STATE_FILE" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 NOTE="$(find "$VAULT/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
 if [ -n "$NOTE" ]; then
@@ -198,7 +188,7 @@ out2=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT" \
     --project "$REPO" \
     --state-file "$STATE_FILE" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     --dry-run \
     2>&1)
 assert_contains "idempotency: dry-run new=0" "new=0" "$out2"
@@ -245,7 +235,7 @@ out3=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT3" \
     --project "$REPO3" \
     --state-file "$STATE3" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 assert_contains "opt-out: disabled project skipped" "opt-out-skip=1" "$out3"
 if [ -z "$(find "$VAULT3/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
@@ -268,7 +258,7 @@ out4a=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT4" \
     --all \
     --state-file "$STATE4" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     --luna-vault-path "$VAULT4" \
     2>&1)
 assert_contains "orphaned: default skip reported" "orphaned-skip=1" "$out4a"
@@ -283,7 +273,7 @@ out4b=$(bash "$BACKFILL" \
     --all \
     --include-orphaned \
     --state-file "$STATE4" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     --luna-vault-path "$VAULT4" \
     2>&1)
 if [ -n "$(find "$VAULT4/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
@@ -307,7 +297,7 @@ bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT5" \
     --project "$REPO5" \
     --state-file "$STATE5" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     >/dev/null 2>&1
 
 NOTE5="$(find "$VAULT5/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
@@ -365,7 +355,7 @@ out6=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT6" \
     --project "$REPO6" \
     --state-file "$STATE6" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 assert_contains "min-duration: under-min count reported" "under-min=1" "$out6"
 if [ -z "$(find "$VAULT6/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
@@ -390,7 +380,7 @@ out7=$(LUNA_VAULT_PATH="$VAULT7_DEFAULT" bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT7" \
     --project "$REPO7" \
     --state-file "$STATE7" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 
 if [ -n "$(find "$VAULT7/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
@@ -410,7 +400,7 @@ out7b=$(LUNA_VAULT_PATH="$VAULT7_DEFAULT" bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT7" \
     --project "$REPO7" \
     --state-file "$STATE7B" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     --dry-run \
     2>&1)
 assert_contains "vault-resolve dry-run: already-in-vault=1 (fresh ledger, note already in vault)" "already-in-vault=1" "$out7b"
@@ -437,7 +427,7 @@ PROJ_DIR8="$PROJ_ROOT8/$SLUG8"
 mkdir -p "$PROJ_DIR8"
 
 mkdir -p "$REPO8/.claude"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT8" > "$REPO8/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT8" > "$REPO8/.claude/end-session-wiki.json"
 
 _cwd_escaped8="$(printf '%s' "$REPO8" | sed 's|\\|\\\\|g; s|/|\\/|g')"
 
@@ -452,7 +442,7 @@ out8=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT8" \
     --project "$REPO8" \
     --state-file "$STATE8" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 
 NOTE8_COUNT="$(find "$VAULT8/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
@@ -477,7 +467,7 @@ out8b=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT8" \
     --project "$REPO8" \
     --state-file "$STATE8" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     --dry-run \
     2>&1)
 assert_contains "collision-dedup: re-run idempotent (new=0)" "new=0" "$out8b"
@@ -496,7 +486,7 @@ _p9="$REPO9"
 SLUG9="$(printf '%s' "$_p9" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}')"
 PROJ_DIR9="$PROJ_ROOT9/$SLUG9"
 mkdir -p "$PROJ_DIR9" "$REPO9/.claude"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT9" > "$REPO9/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT9" > "$REPO9/.claude/end-session-wiki.json"
 
 printf '%s\n' '{"timestamp":"2026-06-20T00:00:00Z","type":"user","message":{"role":"user","content":"hi"}}' \
     > "$PROJ_DIR9/test-session-husk-009.jsonl"
@@ -505,7 +495,7 @@ out9=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT9" \
     --project "$REPO9" \
     --state-file "$STATE9" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 assert_contains "husk-skip: husk count reported" "husk-skip=1" "$out9"
 assert_contains "husk-skip: nothing counted as new" "new=0" "$out9"
@@ -664,7 +654,7 @@ else
         --projects-dir "$PROJ_ROOT10" \
         --luna-vault-path "$VAULT10" \
         --state-file "$STATE10" \
-        --vault-registry /dev/null \
+        --vault-registry "$VAULT_REG" \
         2>&1)
 
     assert_contains "reheal: healed count reported" "healed=1" "$out10"
@@ -696,7 +686,7 @@ else
         --projects-dir "$PROJ_ROOT10" \
         --luna-vault-path "$VAULT10" \
         --state-file "$STATE10" \
-        --vault-registry /dev/null \
+        --vault-registry "$VAULT_REG" \
         2>&1)
     assert_contains "reheal: re-run is a no-op (healed=0)" "healed=0" "$out10b"
     if [ "$SHA10" = "$(_file_sha256 "$NOTE10")" ]; then
@@ -725,7 +715,7 @@ out11=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     --projects-dir "$PROJ_ROOT11" \
     --luna-vault-path "$VAULT11" \
     --state-file "$STATE11" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 assert_contains "reheal: inert husk counted" "inert=1" "$out11"
 if [ "$SHA11" = "$(_file_sha256 "$NOTE11")" ]; then
@@ -756,7 +746,7 @@ else
         --projects-dir "$PROJ_ROOT12" \
         --luna-vault-path "$VAULT12" \
         --state-file "$STATE12" \
-        --vault-registry /dev/null \
+        --vault-registry "$VAULT_REG" \
         2>&1)
     assert_contains "reheal(mech): healed count reported" "healed=1" "$out12"
     NOTE12_BODY="$(cat "$NOTE12" 2>/dev/null)"
@@ -793,7 +783,7 @@ reheal_lane_off() {
         --projects-dir "$proj" \
         --luna-vault-path "$vault" \
         --state-file "$sb/state.json" \
-        --vault-registry /dev/null \
+        --vault-registry "$VAULT_REG" \
         2>&1)
     assert_contains "reheal($label): healed count reported" "healed=1" "$out"
     assert_not_contains "reheal($label): no longer a husk" "_Transcript unavailable._" "$(cat "$note" 2>/dev/null)"
@@ -825,7 +815,7 @@ reheal_subscription() {
         --projects-dir "$proj" \
         --luna-vault-path "$vault" \
         --state-file "$sb/state.json" \
-        --vault-registry /dev/null \
+        --vault-registry "$VAULT_REG" \
         2>&1)
     assert_contains "reheal($label): healed count reported" "healed=1" "$out"
     if [ "$expect" = "crystallized" ]; then
@@ -861,7 +851,7 @@ else
         --projects-dir "$PROJ_ROOT13" \
         --luna-vault-path "$VAULT13" \
         --state-file "$STATE13" \
-        --vault-registry /dev/null \
+        --vault-registry "$VAULT_REG" \
         2>&1)
     assert_contains "reheal(tool-only): counted inert, not healed" "healed=0" "$out13"
     assert_contains "reheal(tool-only): inert reported" "inert=1" "$out13"
@@ -891,7 +881,7 @@ out14=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     --projects-dir "$PROJ_ROOT14" \
     --luna-vault-path "$VAULT14" \
     --state-file "$STATE14" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 assert_contains "reheal(dry): recoverable husk counted" "healed=1" "$out14"
 if [ "$SHA14" = "$(_file_sha256 "$NOTE14")" ]; then
@@ -919,7 +909,7 @@ out15=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=fail \
     --projects-dir "$PROJ_ROOT15" \
     --luna-vault-path "$VAULT15" \
     --state-file "$STATE15" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 assert_contains "reheal(fail): not counted healed" "healed=0" "$out15"
 assert_contains "reheal(fail): counted inert" "inert=1" "$out15"
@@ -948,7 +938,7 @@ assert_contains "path-slug: dot+underscore both map to dash (literal anchor)" "r
 assert_not_contains "path-slug: raw 'repo.dotted_v2' absent from slug" "repo.dotted_v2" "$SLUG16"
 
 mkdir -p "$REPO16/.claude"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT16" > "$REPO16/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT16" > "$REPO16/.claude/end-session-wiki.json"
 
 _cwd_escaped16="$(printf '%s' "$REPO16" | sed 's|\\|\\\\|g; s|/|\\/|g')"
 sed "s|__CWD_PLACEHOLDER__|$_cwd_escaped16|g" "$FIXTURE_DIR/fixture-normal.jsonl" \
@@ -958,7 +948,7 @@ out16=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT16" \
     --project "$REPO16" \
     --state-file "$STATE16" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 
 assert_contains "path-slug: dotted/underscored repo imported (new=1)" "new=1" "$out16"
@@ -988,7 +978,7 @@ out17=$(bash "$BACKFILL" \
     --all \
     --projects-dir "$PROJ_ROOT17" \
     --state-file "$STATE17" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 
 NOTE_A="$(find "$VAULT_A/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
@@ -1029,7 +1019,7 @@ out18r=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --reheal \
     --projects-dir "$PROJ_ROOT18" --luna-vault-path "$VAULT18" \
-    --state-file "$STATE18" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE18" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "recrys: --reheal skips the content-note (non-husk)" "non-husk-skip=1" "$out18r"
 if grep -q '^crystallized: false$' "$NOTE18"; then pass "recrys: --reheal left it crystallized:false"; else fail "recrys: --reheal wrongly changed it" "$out18r"; fi
 
@@ -1037,7 +1027,7 @@ out18=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-29T00:00:00Z" \
     bash "$BACKFILL" --recrystallize \
     --projects-dir "$PROJ_ROOT18" --luna-vault-path "$VAULT18" \
-    --state-file "$STATE18" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE18" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "recrys: --recrystallize reports crystallized=1" "crystallized=1" "$out18"
 if grep -q '^crystallized: true$' "$NOTE18"; then pass "recrys: content-note crystallized:true"; else fail "recrys: content-note not crystallized" "$out18"; fi
 
@@ -1045,7 +1035,7 @@ out18b=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize \
     --projects-dir "$PROJ_ROOT18" --luna-vault-path "$VAULT18" \
-    --state-file "$STATE18" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE18" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "recrys: idempotent re-run crystallizes nothing" "crystallized=0" "$out18b"
 
 echo ""
@@ -1065,7 +1055,7 @@ SHA19A="$(_file_sha256 "$N19A")"
 out19d=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize --dry-run \
     --projects-dir "$PROJ_ROOT19" --luna-vault-path "$VAULT19" \
-    --state-file "$STATE19" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE19" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "recrys(dry): both content-notes counted" "crystallized=2" "$out19d"
 if [ "$SHA19A" = "$(_file_sha256 "$N19A")" ]; then pass "recrys(dry): note byte-unchanged"; else fail "recrys(dry): --dry-run mutated a note" "$out19d"; fi
 
@@ -1076,7 +1066,7 @@ out19p=$(env -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT -u CRYSTALLIZE_BACKEND CRY
     CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize --dry-run \
     --projects-dir "$PROJ_ROOT19" --luna-vault-path "$VAULT19" \
-    --state-file "$STATE19" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE19" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "recrys(dry,sub): both content-notes counted" "crystallized=2" "$out19p"
 # read-sink-ok: PF_COUNT_LOG is the sandbox log this suite's own stub preflight writes, never an argv or env input
 if [ ! -s "$PF_COUNT_LOG" ]; then pass "recrys(dry,sub): no preflight run per note"; else fail "recrys(dry,sub): preflight ran $(wc -l < "$PF_COUNT_LOG" | tr -d ' ') time(s) in a dry run" "$out19p"; fi
@@ -1085,7 +1075,7 @@ out19l=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-29T00:00:00Z" \
     bash "$BACKFILL" --recrystallize --limit 1 \
     --projects-dir "$PROJ_ROOT19" --luna-vault-path "$VAULT19" \
-    --state-file "$STATE19" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE19" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "recrys(limit): --limit 1 crystallizes exactly one" "crystallized=1" "$out19l"
 _cryst_count=$(grep -l '^crystallized: true$' "$N19A" "$N19B" 2>/dev/null | wc -l | tr -d ' ')
 if [ "$_cryst_count" = "1" ]; then pass "recrys(limit): exactly one note crystallized on disk"; else fail "recrys(limit): $_cryst_count crystallized (expected 1)" "$out19l"; fi
@@ -1106,7 +1096,7 @@ out19b=$(env -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT -u CRYSTALLIZE_BACKEND CRY
     CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-29T00:00:00Z" \
     bash "$BACKFILL" --recrystallize --limit 1 \
     --projects-dir "$PROJ_ROOT19B" --luna-vault-path "$VAULT19B" \
-    --state-file "$STATE19B" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE19B" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "recrys(limit-pf): --limit 1 crystallizes exactly one" "crystallized=1" "$out19b"
 # read-sink-ok: PF_B_LOG is the sandbox log this suite's own stub preflight writes, never an argv or env input
 _pf_b_calls="$(wc -l < "$PF_B_LOG" 2>/dev/null | tr -d ' ')"
@@ -1127,7 +1117,7 @@ out19c=$(env -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT -u CRYSTALLIZE_BACKEND ANT
     CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize \
     --projects-dir "$PROJ_ROOT19C" --luna-vault-path "$VAULT19C" \
-    --state-file "$STATE19C" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE19C" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "recrys(bank-refused): nothing crystallized" "crystallized=0" "$out19c"
 assert_contains "recrys(bank-refused): the stop is announced" "recrystallize: stopped" "$out19c"
 # read-sink-ok: PF_C_LOG is the sandbox log this suite's own stub preflight writes, never an argv or env input
@@ -1140,7 +1130,7 @@ out19t=$(env -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT CRYSTALLIZE_BACKEND=bogus 
     STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize --dry-run \
     --projects-dir "$PROJ_ROOT19C" --luna-vault-path "$VAULT19C" \
-    --state-file "$STATE19C" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE19C" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "recrys(bad-backend): the reason is printed" "CRYSTALLIZE_BACKEND='bogus' is not accepted" "$out19t"
 _bb_lines="$(printf '%s\n' "$out19t" | grep -c "CRYSTALLIZE_BACKEND='bogus' is not accepted")"
 if [ "$_bb_lines" = "1" ]; then pass "recrys(bad-backend): the reason is printed once, not per note"; else fail "recrys(bad-backend): reason printed $_bb_lines times" "$out19t"; fi
@@ -1166,7 +1156,7 @@ out20=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     BACKFILL_PROGRESS_EVERY=1 \
     bash "$BACKFILL" --recrystallize --limit 2 \
     --projects-dir "$PROJ_ROOT20" --luna-vault-path "$VAULT20" \
-    --state-file "$STATE20" --vault-registry /dev/null 2>"$ERR20")
+    --state-file "$STATE20" --vault-registry "$VAULT_REG" 2>"$ERR20")
 err20="$(cat "$ERR20" 2>/dev/null)"
 
 assert_contains "progress: heartbeat shows scanned 1/3" "scanned 1/3" "$err20"
@@ -1204,7 +1194,7 @@ env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     BACKFILL_PROGRESS_EVERY=2 \
     bash "$BACKFILL" --recrystallize \
     --projects-dir "$PROJ_ROOT21" --luna-vault-path "$VAULT21" \
-    --state-file "$STATE21" --vault-registry /dev/null >/dev/null 2>"$ERR21"
+    --state-file "$STATE21" --vault-registry "$VAULT_REG" >/dev/null 2>"$ERR21"
 err21="$(cat "$ERR21" 2>/dev/null)"
 assert_contains "periodic: heartbeat fires at note 2 (scanned 2/3)" "scanned 2/3" "$err21"
 assert_not_contains "periodic: no heartbeat at note 1 (every-2, not every-1)" "scanned 1/3" "$err21"
@@ -1224,7 +1214,7 @@ out22=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" BACKFILL_PROGRESS_EVERY=1 \
     bash "$BACKFILL" --reheal \
     --projects-dir "$PROJ_ROOT22" --luna-vault-path "$VAULT22" \
-    --state-file "$STATE22" --vault-registry /dev/null 2>"$ERR22")
+    --state-file "$STATE22" --vault-registry "$VAULT_REG" 2>"$ERR22")
 err22="$(cat "$ERR22" 2>/dev/null)"
 assert_contains "reheal-progress: heartbeat (reheal: scanned 1/1)" "reheal: scanned 1/1" "$err22"
 assert_contains "reheal-progress: per-note healed line" "reheal: healed 2026-06-20-0000-testrepo.md" "$err22"
@@ -1248,7 +1238,7 @@ mkdir -p "$VAULT23" "$PROJ_ROOT23"
 rc23=0
 out23=$(bash "$BACKFILL" --refresh \
     --projects-dir "$PROJ_ROOT23" --luna-vault-path "$VAULT23" \
-    --state-file "$STATE23" --vault-registry /dev/null 2>&1) || rc23=$?
+    --state-file "$STATE23" --vault-registry "$VAULT_REG" 2>&1) || rc23=$?
 if [ "$rc23" -ne 0 ]; then pass "refresh-guard: --refresh alone exits non-zero"; else fail "refresh-guard: --refresh alone did not error" "$out23"; fi
 assert_contains "refresh-guard: error names the requirement" "requires --recrystallize" "$out23"
 
@@ -1266,14 +1256,14 @@ seed_named_transcript "$PROJ_ROOT24" "refresh-sess-001" "$TRANSCRIPT_FIXTURES/no
 out24s=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize \
     --projects-dir "$PROJ_ROOT24" --luna-vault-path "$VAULT24" \
-    --state-file "$STATE24" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE24" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "refresh: plain --recrystallize skips already-crystallized" "crystallized=0 skipped=1" "$out24s"
 
 out24=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-30T00:00:00Z" \
     bash "$BACKFILL" --recrystallize --refresh \
     --projects-dir "$PROJ_ROOT24" --luna-vault-path "$VAULT24" \
-    --state-file "$STATE24" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE24" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "refresh: --refresh re-runs already-crystallized (crystallized=1)" "crystallized=1" "$out24"
 assert_contains "refresh: summary line carries the (--refresh) token" "(--refresh)" "$out24"
 if grep -q '^crystallized: true$' "$NOTE24"; then pass "refresh: note stays crystallized:true"; else fail "refresh: crystallized flag lost" "$out24"; fi
@@ -1295,7 +1285,7 @@ SHA25="$(_file_sha256 "$NOTE25")"
 out25=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize --refresh --dry-run \
     --projects-dir "$PROJ_ROOT25" --luna-vault-path "$VAULT25" \
-    --state-file "$STATE25" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE25" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "refresh(dry): already-crystallized note counted eligible" "crystallized=1" "$out25"
 if [ "$SHA25" = "$(_file_sha256 "$NOTE25")" ]; then pass "refresh(dry): note byte-unchanged (no write)"; else fail "refresh(dry): --dry-run mutated the note" "$out25"; fi
 
@@ -1316,7 +1306,7 @@ out26=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-30T00:00:00Z" \
     bash "$BACKFILL" --recrystallize --refresh --limit 1 \
     --projects-dir "$PROJ_ROOT26" --luna-vault-path "$VAULT26" \
-    --state-file "$STATE26" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE26" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "refresh(limit): --limit 1 refreshes exactly one" "crystallized=1" "$out26"
 assert_contains "refresh(limit): summary carries both tokens" "(--limit 1) (--refresh)" "$out26"
 _refreshed_count=$(grep -l '_Crystallized by stub' "$N26A" "$N26B" 2>/dev/null | wc -l | tr -d ' ')
@@ -1338,13 +1328,13 @@ out27=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_ARGV_DUMP="$ARGVD27" \
     bash "$BACKFILL" --recrystallize --rules "$RULES27" \
     --projects-dir "$PROJ_ROOT27" --luna-vault-path "$VAULT27" \
-    --state-file "$STATE27" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE27" --vault-registry "$VAULT_REG" 2>&1)
 if grep -qF 'BACKFILL_RULES_MARKER' "$ARGVD27" 2>/dev/null; then pass "rules(backfill): --rules content reaches the crystallizer prompt"; else fail "rules(backfill): rules content not in prompt" "$out27"; fi
 
 rc27=0
 out27b=$(bash "$BACKFILL" --recrystallize --rules "$SB/nope.txt" \
     --projects-dir "$PROJ_ROOT27" --luna-vault-path "$VAULT27" \
-    --state-file "$STATE27" --vault-registry /dev/null 2>&1) || rc27=$?
+    --state-file "$STATE27" --vault-registry "$VAULT_REG" 2>&1) || rc27=$?
 if [ "$rc27" -ne 0 ]; then pass "rules(backfill): unreadable --rules file errors"; else fail "rules(backfill): unreadable --rules did not error" "$out27b"; fi
 
 echo ""
@@ -1363,7 +1353,7 @@ out28=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=corrupt \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-30T00:00:00Z" \
     bash "$BACKFILL" --recrystallize --refresh \
     --projects-dir "$PROJ_ROOT28" --luna-vault-path "$VAULT28" \
-    --state-file "$STATE28" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE28" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "refresh(corrupt): counted skipped, not refreshed" "crystallized=0 skipped=1" "$out28"
 if [ "$SHA28" = "$(_file_sha256 "$NOTE28")" ]; then pass "refresh(corrupt): note restored byte-identical (prior synthesis kept)"; else fail "refresh(corrupt): corrupted result persisted" "$out28"; fi
 
@@ -1391,7 +1381,7 @@ out29=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT29" \
     --project "$REPO29" \
     --state-file "$STATE29" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 
 assert_contains "in-vault: live-captured session skipped (already-in-vault=1)" "already-in-vault=1" "$out29"
@@ -1419,7 +1409,7 @@ out29b=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT29" \
     --project "$REPO29" \
     --state-file "$STATE29" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 assert_contains "in-vault(2nd run): both sessions on the cheap ledger path" "already-in-ledger=2" "$out29b"
 assert_contains "in-vault(2nd run): scan path idle (already-in-vault=0)" "already-in-vault=0" "$out29b"
@@ -1443,7 +1433,7 @@ out30=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT30" \
     --project "$REPO30" \
     --state-file "$STATE30" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     --dry-run \
     2>&1)
 assert_contains "in-vault(dry): already-in-vault counted" "already-in-vault=1" "$out30"
@@ -1471,7 +1461,7 @@ out31=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT31" \
     --project "$REPO31" \
     --state-file "$STATE31" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 assert_contains "broken-scan: stderr advisory emitted" "already-in-vault dedup inactive" "$out31"
 assert_contains "broken-scan: new session still imports (no false-skip)" "new=1" "$out31"
@@ -1492,7 +1482,7 @@ out32=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_ARGV_DUMP="$ARGVD32" \
     bash "$BACKFILL" --reheal --rules "$RULES32" \
     --projects-dir "$PROJ_ROOT32" --luna-vault-path "$VAULT32" \
-    --state-file "$STATE32" --vault-registry /dev/null 2>&1)
+    --state-file "$STATE32" --vault-registry "$VAULT_REG" 2>&1)
 if grep -qF 'REHEAL_RULES_MARKER' "$ARGVD32" 2>/dev/null; then pass "rules(reheal): --rules content reaches the crystallizer prompt"; else fail "rules(reheal): rules content not in prompt" "$out32"; fi
 
 rc32b=0
@@ -1525,7 +1515,7 @@ out33=$(bash "$BACKFILL" \
     --all \
     --projects-dir "$PROJ_ROOT33" \
     --state-file "$STATE33" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 
 assert_contains "multi-vault-dedup: both live sessions skipped (already-in-vault=2)" "already-in-vault=2" "$out33"
@@ -1557,7 +1547,7 @@ out34=$(bash "$BACKFILL" \
     --all \
     --projects-dir "$PROJ_ROOT34" \
     --state-file "$STATE34" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     2>&1)
 
 assert_contains "bleed-discriminator: only vault A's session skipped (already-in-vault=1)" "already-in-vault=1" "$out34"
@@ -1668,7 +1658,7 @@ SB="$TMP_ROOT/case35"
 HOME35="$SB/home"; VAULT35="$SB/vault"; REPO35="$SB/repo-clean"
 CODEX35="$SB/codex-sessions"; STATE35="$SB/state.json"
 mkdir -p "$HOME35" "$VAULT35" "$REPO35/.claude" "$CODEX35"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT35" > "$REPO35/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT35" > "$REPO35/.claude/end-session-wiki.json"
 
 write_codex_rollout \
     "$CODEX35/2026/06/20/rollout-2026-06-20T06-00-00-codex-sess-001.jsonl" \
@@ -1679,7 +1669,7 @@ out35d=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
     --source codex --all --dry-run \
     --codex-sessions-dir "$CODEX35" \
     --state-file "$STATE35" \
-    --vault-registry /dev/null 2>&1) || rc35d=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc35d=$?
 if [ "$rc35d" -eq 0 ]; then pass "codex(dry): exits 0"; else fail "codex(dry): exited $rc35d" "$out35d"; fi
 assert_contains "codex(dry): per-harness count reported" "backfill[codex]: new=1" "$out35d"
 if [ -z "$(find "$VAULT35/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
@@ -1693,7 +1683,7 @@ out35r=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
     --source codex --all \
     --codex-sessions-dir "$CODEX35" \
     --state-file "$STATE35" \
-    --vault-registry /dev/null 2>&1) || rc35r=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc35r=$?
 if [ "$rc35r" -eq 0 ]; then pass "codex(real): exits 0"; else fail "codex(real): exited $rc35r" "$out35r"; fi
 assert_contains "codex(real): per-harness new=1 matches dry-run" "backfill[codex]: new=1" "$out35r"
 NOTE35="$(find "$VAULT35/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
@@ -1713,7 +1703,7 @@ out35_2=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
     --source codex --all \
     --codex-sessions-dir "$CODEX35" \
     --state-file "$STATE35" \
-    --vault-registry /dev/null 2>&1) || rc35_2=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc35_2=$?
 if [ "$rc35_2" -eq 0 ]; then pass "codex(2nd): exits 0"; else fail "codex(2nd): exited $rc35_2" "$out35_2"; fi
 assert_contains "codex(2nd): new=0 on repeat" "backfill[codex]: new=0" "$out35_2"
 assert_contains "codex(2nd): already-in-ledger=1" "already-in-ledger=1" "$out35_2"
@@ -1729,7 +1719,7 @@ out35_v=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
     --source codex --all \
     --codex-sessions-dir "$CODEX35" \
     --state-file "$STATE35_FRESH" \
-    --vault-registry /dev/null 2>&1) || rc35_v=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc35_v=$?
 if [ "$rc35_v" -eq 0 ]; then pass "codex(vault-dedup): exits 0"; else fail "codex(vault-dedup): exited $rc35_v" "$out35_v"; fi
 assert_contains "codex(vault-dedup): already-in-vault=1 with fresh ledger" "already-in-vault=1" "$out35_v"
 assert_contains "codex(vault-dedup): new=0 with fresh ledger" "backfill[codex]: new=0" "$out35_v"
@@ -1741,7 +1731,7 @@ SB="$TMP_ROOT/case36"
 HOME36="$SB/home"; VAULT36="$SB/vault"; REPO36="$SB/repo-clean"
 AGY36="$SB/antigravity"; STATE36="$SB/state.json"
 mkdir -p "$HOME36" "$VAULT36" "$REPO36/.claude" "$AGY36"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT36" > "$REPO36/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT36" > "$REPO36/.claude/end-session-wiki.json"
 
 BARE_HEX36="$(_sha256_str "antigravity")"
 DESIGN_HEX36="$(_sha256_str "antigravity_design")"
@@ -1758,7 +1748,7 @@ out36d=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
     --source antigravity --all --dry-run \
     --antigravity-dir "$AGY36" \
     --state-file "$STATE36" \
-    --vault-registry /dev/null 2>&1) || rc36d=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc36d=$?
 if [ "$rc36d" -eq 0 ]; then pass "agy(dry): exits 0"; else fail "agy(dry): exited $rc36d" "$out36d"; fi
 assert_contains "agy(dry): per-harness new=2" "backfill[antigravity]: new=2" "$out36d"
 if [ -z "$(find "$VAULT36/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
@@ -1772,7 +1762,7 @@ out36r=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
     --source antigravity --all \
     --antigravity-dir "$AGY36" \
     --state-file "$STATE36" \
-    --vault-registry /dev/null 2>&1) || rc36r=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc36r=$?
 if [ "$rc36r" -eq 0 ]; then pass "agy(real): exits 0"; else fail "agy(real): exited $rc36r" "$out36r"; fi
 assert_contains "agy(real): per-harness new=2 matches dry-run" "backfill[antigravity]: new=2" "$out36r"
 CNT36="$(find "$VAULT36/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
@@ -1794,7 +1784,7 @@ out36_2=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
     --source antigravity --all \
     --antigravity-dir "$AGY36" \
     --state-file "$STATE36" \
-    --vault-registry /dev/null 2>&1) || rc36_2=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc36_2=$?
 if [ "$rc36_2" -eq 0 ]; then pass "agy(2nd): exits 0"; else fail "agy(2nd): exited $rc36_2" "$out36_2"; fi
 assert_contains "agy(2nd): new=0 on repeat" "backfill[antigravity]: new=0" "$out36_2"
 assert_contains "agy(2nd): already-in-ledger=2" "already-in-ledger=2" "$out36_2"
@@ -1804,7 +1794,7 @@ out36_v=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
     --source antigravity --all \
     --antigravity-dir "$AGY36" \
     --state-file "$SB/state-fresh.json" \
-    --vault-registry /dev/null 2>&1) || rc36_v=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc36_v=$?
 if [ "$rc36_v" -eq 0 ]; then pass "agy(vault-dedup): exits 0"; else fail "agy(vault-dedup): exited $rc36_v" "$out36_v"; fi
 assert_contains "agy(vault-dedup): already-in-vault=2 with fresh ledger" "already-in-vault=2" "$out36_v"
 assert_contains "agy(vault-dedup): new=0 with fresh ledger" "backfill[antigravity]: new=0" "$out36_v"
@@ -1826,7 +1816,7 @@ out37d=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME37" bash "$BACKFILL" \
     --codex-sessions-dir "$CODEX37" \
     --antigravity-dir "$AGY37" \
     --state-file "$STATE37" \
-    --vault-registry /dev/null 2>&1) || true
+    --vault-registry "$VAULT_REG" 2>&1) || true
 assert_contains "multi(dry): claude count=1" "backfill[claude]: new=1" "$out37d"
 assert_contains "multi(dry): codex count=1" "backfill[codex]: new=1" "$out37d"
 assert_contains "multi(dry): antigravity count=1" "backfill[antigravity]: new=1" "$out37d"
@@ -1838,7 +1828,7 @@ out37r=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME37" bash "$BACKFILL" \
     --codex-sessions-dir "$CODEX37" \
     --antigravity-dir "$AGY37" \
     --state-file "$STATE37" \
-    --vault-registry /dev/null 2>&1) || true
+    --vault-registry "$VAULT_REG" 2>&1) || true
 CNT37="$(find "$VAULT37/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 if [ "$CNT37" = "3" ]; then
     pass "multi(real): wrote 3 notes matching dry-run total"
@@ -1883,7 +1873,7 @@ git -C "$PRIMARY_SALUS" worktree add -q -b feat/x "$WT_OF_SALUS"
 
 for _r in "$CLEAN38" "$DOT_SALUS" "$DOT_PROFILE" "$LISTED_NEUTRAL" "$LISTED_GLM" "$NAME_SALUS" "$NAME_PHI" "$WT_OF_SALUS"; do
     mkdir -p "$_r/.claude"
-    printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT38" > "$_r/.claude/end-session-wiki.json"
+    repo_cfg true "$VAULT38" > "$_r/.claude/end-session-wiki.json"
 done
 
 write_codex_rollout "$CODEX38/2026/06/20/rollout-01.jsonl" "neg-c-dotsalus" "$DOT_SALUS" "Private salus text 1"
@@ -1915,7 +1905,7 @@ out38=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME38" bash "$BACKFILL" \
     --codex-sessions-dir "$CODEX38" \
     --antigravity-dir "$AGY38" \
     --state-file "$STATE38" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     --luna-vault-path "$VAULT38" 2>&1) || true
 
 assert_contains "scope-neg: zero new across all harnesses" "backfill: new=0" "$out38"
@@ -1938,7 +1928,7 @@ out38p=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME38" bash "$BACKFILL" \
     --antigravity-dir "$AGY38_CLEAN" \
     --antigravity-profiles "$CUSTOM_PROFS38" \
     --state-file "$SB/state38p.json" \
-    --vault-registry /dev/null 2>&1) || true
+    --vault-registry "$VAULT_REG" 2>&1) || true
 assert_contains "scope-neg(custom-prof): bare passes (new=1), registered salus profile skipped (scope-skip=1)" "backfill[antigravity]: new=1 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out38p"
 
 out38badp=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME38" bash "$BACKFILL" \
@@ -1946,7 +1936,7 @@ out38badp=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME38" bash "$BACKFILL" \
     --antigravity-dir "$AGY38_CLEAN" \
     --antigravity-profiles "$SB/missing-profiles.json" \
     --state-file "$SB/state38badp.json" \
-    --vault-registry /dev/null 2>&1) || true
+    --vault-registry "$VAULT_REG" 2>&1) || true
 assert_contains "scope-neg(missing-prof-json): fails closed (new=0, scope-skip=2)" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=2" "$out38badp"
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -1961,7 +1951,7 @@ if [ "$(id -u)" -ne 0 ]; then
         --source codex --all \
         --codex-sessions-dir "$CODEX38_CLEAN" \
         --state-file "$SB/state-locked.json" \
-        --vault-registry /dev/null 2>&1) || true
+        --vault-registry "$VAULT_REG" 2>&1) || true
     chmod 600 "$HOME38_LOCK/.config/himmel/phi/phi-roots"
     assert_contains "scope-neg(unreadable-phi-roots): fails closed (new=0)" "backfill[codex]: new=0" "$out38_lock"
     assert_contains "scope-neg(unreadable-phi-roots): scope-skip=1" "scope-skip=1" "$out38_lock"
@@ -1975,8 +1965,8 @@ HOME39="$SB/home"; VAULT39="$SB/vault"; STATE39="$SB/state.json"
 REPO39A="$SB/repo-one"; REPO39B="$SB/repo-two"
 CODEX39="$SB/codex"; AGY39="$SB/agy"
 mkdir -p "$HOME39" "$VAULT39" "$REPO39A/.claude" "$REPO39B/.claude" "$CODEX39" "$AGY39"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT39" > "$REPO39A/.claude/end-session-wiki.json"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT39" > "$REPO39B/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT39" > "$REPO39A/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT39" > "$REPO39B/.claude/end-session-wiki.json"
 
 write_codex_rollout "$CODEX39/2026/06/20/rollout-a.jsonl" "p-codex-a" "$REPO39A" "Codex repo one."
 write_codex_rollout "$CODEX39/2026/06/20/rollout-b.jsonl" "p-codex-b" "$REPO39B" "Codex repo two."
@@ -1990,7 +1980,7 @@ out39=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME39" bash "$BACKFILL" \
     --codex-sessions-dir "$CODEX39" \
     --antigravity-dir "$AGY39" \
     --state-file "$STATE39" \
-    --vault-registry /dev/null 2>&1) || rc39=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc39=$?
 if [ "$rc39" -eq 0 ]; then pass "project-scope: exits 0"; else fail "project-scope: exited $rc39" "$out39"; fi
 assert_contains "project-scope: codex imports only repo-one (new=1)" "backfill[codex]: new=1" "$out39"
 assert_contains "project-scope: antigravity imports only repo-one (new=1)" "backfill[antigravity]: new=1" "$out39"
@@ -2016,11 +2006,11 @@ mkdir -p "$HOME40" "$VAULT40" "$REPO40/.claude" "$REPO40_SUB" "$REPO40_NESTED/.c
     "$BS_CLEAN/.claude" "$BS_SALUS/.claude" "$CODEX40/2026/06/20" "$AGY40" "$PROJ40_EMPTY/empty-slug"
 git -C "$REPO40" init -q -b main
 git -C "$REPO40_NESTED" init -q -b main
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40/.claude/end-session-wiki.json"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40_NESTED/.claude/end-session-wiki.json"
-printf '{"enabled":false,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40_OPTOUT/.claude/end-session-wiki.json"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$BS_CLEAN/.claude/end-session-wiki.json"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$BS_SALUS/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT40" > "$REPO40/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT40" > "$REPO40_NESTED/.claude/end-session-wiki.json"
+repo_cfg false "$VAULT40" > "$REPO40_OPTOUT/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT40" > "$BS_CLEAN/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT40" > "$BS_SALUS/.claude/end-session-wiki.json"
 touch "$BS_SALUS/.salus"
 
 jq -cn --arg c "${REPO40}
@@ -2053,7 +2043,7 @@ out40_neg=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
     --codex-sessions-dir "$CODEX40" \
     --antigravity-dir "$AGY40" \
     --state-file "$STATE40" \
-    --vault-registry /dev/null 2>&1) || rc40_neg=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc40_neg=$?
 if [ "$rc40_neg" -eq 0 ]; then pass "hardening(neg+empty-claude): exits 0"; else fail "hardening(neg+empty-claude): exited $rc40_neg" "$out40_neg"; fi
 assert_contains "hardening(neg): codex 5 scope-skip + 1 opt-out-skip" "backfill[codex]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=1 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=5" "$out40_neg"
 assert_contains "hardening(neg): antigravity conv marker scope-skip=1" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out40_neg"
@@ -2061,7 +2051,7 @@ assert_contains "hardening(empty-claude): empty project dir succeeds with new=0"
 
 CODEX40_POS="$SB/codex-pos"; AGY40_POS="$SB/agy-pos"; VAULT40_POS="$SB/vault-pos"
 mkdir -p "$CODEX40_POS" "$AGY40_POS" "$VAULT40_POS"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40_POS" > "$REPO40/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT40_POS" > "$REPO40/.claude/end-session-wiki.json"
 write_codex_rollout "$CODEX40_POS/2026/06/20/rollout-sub.jsonl" "c40-sub-codex" "$REPO40_SUB" "Subdir codex reply."
 write_codex_rollout "$CODEX40_POS/2026/06/20/rollout-nested.jsonl" "c40-nested-codex" "$REPO40_NESTED" "Nested repo codex reply."
 write_agy_transcript "$AGY40_POS/$BARE40/antigravity-acp/brain/c40-sub-agy/.system_generated/logs/transcript_full.jsonl" "$REPO40_SUB" "Subdir agy reply."
@@ -2072,7 +2062,7 @@ out40_sub=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKF
     --codex-sessions-dir "./codex-pos" \
     --antigravity-dir "./agy-pos" \
     --state-file "$SB/state-pos.json" \
-    --vault-registry /dev/null 2>&1) || rc40_sub=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc40_sub=$?
 if [ "$rc40_sub" -eq 0 ]; then pass "hardening(sub+rel+nested): exits 0"; else fail "hardening(sub+rel+nested): exited $rc40_sub" "$out40_sub"; fi
 assert_contains "hardening(sub+rel+nested): codex imports subdir only (skips nested repo)" "backfill[codex]: new=1" "$out40_sub"
 assert_contains "hardening(sub+rel+nested): antigravity subdir + relative dir imported" "backfill[antigravity]: new=1" "$out40_sub"
@@ -2095,7 +2085,7 @@ out40_lex=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKF
     --source codex --all --dry-run \
     --codex-sessions-dir "./salus-wrap/sessions" \
     --state-file "$SB/state-lex.json" \
-    --vault-registry /dev/null 2>&1) || rc40_lex=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc40_lex=$?
 if [ "$rc40_lex" -eq 0 ]; then
     pass "hardening(lexical-salus-link): intermediate symlink root exits 0"
 else
@@ -2113,7 +2103,7 @@ if [ "$(id -u)" -ne 0 ]; then
         --source codex --all \
         --codex-sessions-dir "$CODEX40_LOCK" \
         --state-file "$SB/state-lock.json" \
-        --vault-registry /dev/null 2>&1) || rc40_lock=$?
+        --vault-registry "$VAULT_REG" 2>&1) || rc40_lock=$?
     chmod 700 "$CODEX40_LOCK/2026/06/20"
     if [ "$rc40_lock" -ne 0 ]; then
         pass "hardening(unreadable-subtree): exits non-zero"
@@ -2133,7 +2123,7 @@ BARE_NESTED="$REPO41/nested-bare.git"
 mkdir -p "$HOME41" "$VAULT41" "$REPO41/.claude" "$PROJ41" "$CODEX41/2026/06/20" "$BARE_NESTED"
 git -C "$REPO41" init -q -b main
 git -C "$BARE_NESTED" init -q --bare
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41" > "$REPO41/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT41" > "$REPO41/.claude/end-session-wiki.json"
 setup_projects_dir "$PROJ41" "$REPO41" "$VAULT41"
 
 if ! grep -q 'contains("\\u0000")' "$BACKFILL"; then
@@ -2148,7 +2138,7 @@ out41_nl=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
     --codex-sessions-dir "${CODEX41}
 " \
     --state-file "$STATE41" \
-    --vault-registry /dev/null 2>&1) || rc41_nl=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc41_nl=$?
 if [ "$rc41_nl" -ne 0 ]; then
     pass "delta(codex-2): newline in source root exits non-zero"
 else
@@ -2162,7 +2152,7 @@ out41_dd=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFI
     --source codex --all --dry-run \
     --codex-sessions-dir "link-dir/../target-sessions" \
     --state-file "$STATE41" \
-    --vault-registry /dev/null 2>&1) || rc41_dd=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc41_dd=$?
 if [ "$rc41_dd" -ne 0 ]; then
     pass "delta(codex-3): relative .. across symlink exits non-zero"
 else
@@ -2174,20 +2164,20 @@ out41_ts=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
     --source claude --all --dry-run \
     --projects-dir "${PROJ41}/" \
     --state-file "$STATE41" \
-    --vault-registry /dev/null 2>&1) || rc41_ts=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc41_ts=$?
 if [ "$rc41_ts" -eq 0 ]; then pass "delta(codex-4): trailing slash projects-dir exits 0"; else fail "delta(codex-4): exited $rc41_ts" "$out41_ts"; fi
 assert_contains "delta(codex-4): trailing slash projects-dir imports session" "backfill[claude]: new=1" "$out41_ts"
 
 CODEX41_DFD="$SB/codex-dirfd"; VAULT41_DFD="$SB/vault-dirfd"
 mkdir -p "$CODEX41_DFD/2026/06/20" "$VAULT41_DFD"
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41_DFD" > "$REPO41/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT41_DFD" > "$REPO41/.claude/end-session-wiki.json"
 write_codex_rollout "$CODEX41_DFD/2026/06/20/rollout-dirfd.jsonl" "c41-dirfd-1" "$REPO41" "Dir-fd behavioral reply."
 rc41_dfd=0
 out41_dfd=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
     --source codex --all \
     --codex-sessions-dir "$CODEX41_DFD" \
     --state-file "$SB/state-dfd.json" \
-    --vault-registry /dev/null 2>&1) || rc41_dfd=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc41_dfd=$?
 if [ "$rc41_dfd" -eq 0 ]; then pass "judge(J1): dir_fd snapshot behavioral import exits 0"; else fail "judge(J1): exited $rc41_dfd" "$out41_dfd"; fi
 assert_contains "judge(J1): dir_fd snapshot imports note (new=1)" "backfill[codex]: new=1" "$out41_dfd"
 if [ "$(find "$VAULT41_DFD/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')" = "1" ]; then
@@ -2205,13 +2195,13 @@ done
 if [ -n "$PY312_BIN" ]; then
     VAULT41_PY312="$SB/vault-py312"
     mkdir -p "$VAULT41_PY312"
-    printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41_PY312" > "$REPO41/.claude/end-session-wiki.json"
+    repo_cfg true "$VAULT41_PY312" > "$REPO41/.claude/end-session-wiki.json"
     rc41_312=0
     out41_312=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" PATH="$PY312_BIN:$PATH" bash "$BACKFILL" \
         --source codex --all \
         --codex-sessions-dir "$CODEX41_DFD" \
         --state-file "$SB/state-py312.json" \
-        --vault-registry /dev/null 2>&1) || rc41_312=$?
+        --vault-registry "$VAULT_REG" 2>&1) || rc41_312=$?
     if [ "$rc41_312" -eq 0 ]; then pass "judge(J1-py312): exits 0 under Python 3.12"; else fail "judge(J1-py312): exited $rc41_312" "$out41_312"; fi
     assert_contains "judge(J1-py312): imports note under Python 3.12 (new=1)" "backfill[codex]: new=1" "$out41_312"
     if [ "$(find "$VAULT41_PY312/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')" = "1" ]; then
@@ -2220,7 +2210,7 @@ if [ -n "$PY312_BIN" ]; then
         fail "judge(J1-py312): expected 1 note under Python 3.12" "$out41_312"
     fi
 fi
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41" > "$REPO41/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT41" > "$REPO41/.claude/end-session-wiki.json"
 
 write_codex_rollout "$CODEX41/2026/06/20/rollout-bare.jsonl" "c41-bare" "$BARE_NESTED" "Nested bare repo reply."
 rc41_bare=0
@@ -2228,7 +2218,7 @@ out41_bare=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
     --source codex --project "$REPO41" --dry-run \
     --codex-sessions-dir "$CODEX41" \
     --state-file "$STATE41" \
-    --vault-registry /dev/null 2>&1) || rc41_bare=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc41_bare=$?
 if [ "$rc41_bare" -eq 0 ]; then pass "delta(codex-6): bare nested check exits 0"; else fail "delta(codex-6): exited $rc41_bare" "$out41_bare"; fi
 assert_contains "delta(codex-6): nested bare repo excluded from outer --project" "backfill[codex]: new=0" "$out41_bare"
 
@@ -2237,7 +2227,7 @@ out41_miss=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
     --source codex --all --dry-run \
     --codex-sessions-dir "$SB/missing-parent/../codex" \
     --state-file "$STATE41" \
-    --vault-registry /dev/null 2>&1) || rc41_miss=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc41_miss=$?
 if [ "$rc41_miss" -ne 0 ]; then
     pass "judge(B2-codex-3): .. across missing directory exits non-zero"
 else
@@ -2250,7 +2240,7 @@ home" bash "$BACKFILL" \
     --source claude --all --dry-run \
     --projects-dir "$PROJ41" \
     --state-file "$STATE41" \
-    --vault-registry /dev/null 2>&1) || rc41_badenv=$?
+    --vault-registry "$VAULT_REG" 2>&1) || rc41_badenv=$?
 if [ "$rc41_badenv" -eq 0 ]; then
     pass "judge(codex-4): bad CODEX_HOME does not break Claude-only run"
 else
@@ -2267,7 +2257,7 @@ out41_agy=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
     --source antigravity --all --dry-run \
     --antigravity-dir "$AGY41_REAL" \
     --state-file "$STATE41" \
-    --vault-registry /dev/null \
+    --vault-registry "$VAULT_REG" \
     --luna-vault-path "$VAULT41" 2>&1) || rc41_agy=$?
 if [ "$rc41_agy" -eq 0 ]; then pass "judge(B1): antigravity-steps.jsonl fixture exits 0"; else fail "judge(B1): exited $rc41_agy" "$out41_agy"; fi
 assert_contains "judge(B1): real-shape antigravity-steps.jsonl without folder field scope-skips fail-closed" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out41_agy"
@@ -2338,10 +2328,10 @@ run_agy43() {
         --source antigravity --all "${@:2}" \
         --antigravity-dir "$dir" \
         --state-file "$dir/../state.json" \
-        --vault-registry /dev/null 2>&1
+        --vault-registry "$VAULT_REG" 2>&1
 }
 
-printf '{"enabled":true,"vault_path":"%s"}\n' "$SB/vault-a" > "$REPO43/.claude/end-session-wiki.json"
+repo_cfg true "$SB/vault-a" > "$REPO43/.claude/end-session-wiki.json"
 touch "$SALUS43/.salus"
 
 AGY43A="$SB/a/antigravity"
@@ -2407,7 +2397,7 @@ PROJ_ROOT44="$SB/projects"
 mkdir -p "$VAULT44" "$REPO44/.claude" "$PROJ_ROOT44"
 git init -q "$REPO44"
 REPO44="$(git -C "$REPO44" rev-parse --show-toplevel)" || exit 1
-printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT44" > "$REPO44/.claude/end-session-wiki.json"
+repo_cfg true "$VAULT44" > "$REPO44/.claude/end-session-wiki.json"
 
 PROJ_DIR44="$PROJ_ROOT44/$(printf '%s' "$REPO44" | sed 's/[^a-zA-Z0-9]/-/g')"
 mkdir -p "$PROJ_DIR44"
@@ -2416,16 +2406,16 @@ sed "s|__CWD_PLACEHOLDER__|$_cwd_escaped44|g" "$FIXTURE_DIR/fixture-normal.jsonl
     > "$PROJ_DIR44/session-dash-001.jsonl"
 
 out44=$(bash "$BACKFILL" --dry-run --projects-dir "$PROJ_ROOT44" --project "$REPO44" \
-    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+    --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "leading-dash: --project counts the transcript" "backfill: new=1 " "$out44"
 assert_not_contains "leading-dash: --project reports no missing folder" "project folder not found" "$out44"
 
 out44=$(cd "$REPO44" && bash "$BACKFILL" --dry-run --projects-dir "$PROJ_ROOT44" \
-    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+    --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "leading-dash: default scope counts the transcript" "backfill: new=1 " "$out44"
 
 out44=$(bash "$BACKFILL" --dry-run --projects-dir "$PROJ_ROOT44" --project "$SB/absent" \
-    --project "$REPO44" --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+    --project "$REPO44" --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "missing folder: summary says so" "backfill: project folder not found for 1 --project path(s)" "$out44"
 assert_contains "missing folder: the other project is still counted" "backfill: new=1 " "$out44"
 
@@ -2433,7 +2423,7 @@ _vh() { _sha256_str "$1" | cut -c1-16; }
 
 mk_repo() {
     mkdir -p "$1/.claude"
-    printf '{"enabled":%s,"vault_path":"%s"}\n' "${3:-true}" "$2" > "$1/.claude/end-session-wiki.json"
+    repo_cfg "${3:-true}" "$2" > "$1/.claude/end-session-wiki.json"
 }
 
 mk_tx() {
@@ -2478,7 +2468,7 @@ for tx in "$P45"/*/*.jsonl; do
         early=1; [ "$mode" = old ] && early=0
         cp "$SB/ledger" "$SB/state-$mode.json"
         full="$(BACKFILL_EARLY_CHECK="$early" LUNA_VAULT_PATH="$V45" bash "$BACKFILL" --all --dry-run --projects-dir "$SB/one" \
-            --state-file "$SB/state-$mode.json" --vault-registry /dev/null 2>&1)"
+            --state-file "$SB/state-$mode.json" --vault-registry "$VAULT_REG" 2>&1)"
         printf '%s\n' "$full" | grep '^backfill: new=' > "$SB/line-$mode"
         printf '%s\n' "$full" | sed -n 's/.* unparsed=//p' > "$SB/unparsed-$mode"
     done
@@ -2526,7 +2516,7 @@ printf -- '---\nsession_id: nuljunk-001\n---\n\0\n' > "$V46/sessions/2026/06/nul
 printf '%s:ledgerjunk-001\n' "$(_vh "$V46")" > "$SB/state.json"
 
 out46=$(LUNA_VAULT_PATH="$V46" bash "$BACKFILL" --project "$R46" --dry-run --projects-dir "$P46" \
-    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+    --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "never-opened: summary counts 3 captured, 1 new, 1 refused when opened" \
     "backfill: new=1 already-in-ledger=1 already-in-vault=2 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out46"
 assert_contains "never-opened: unparsed counter shows the three" "captured=3 under-length=0 empty=0 out-of-scope=1" "$out46"
@@ -2542,7 +2532,7 @@ mk_repo "$RA47" "$V47"; mk_repo "$RB47" "$V47"
 mk_tx "$P47" "$RA47" fixture-normal.jsonl shared-001
 mk_tx "$P47" "$RB47" fixture-normal.jsonl shared-001
 out47=$(LUNA_VAULT_PATH="$V47" bash "$BACKFILL" --all --projects-dir "$P47" \
-    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+    --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "same id twice: one import, one already captured" "backfill: new=1 already-in-ledger=1 " "$out47"
 N47="$(find "$V47/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 if [ "$N47" = "1" ]; then
@@ -2563,7 +2553,7 @@ mk_tx "$P48" "$RA48" fixture-normal.jsonl in-both-001
 write_content_note "$VA48/sessions/2026/06/a.md" "only-in-a-001"
 write_content_note "$VA48/sessions/2026/06/both.md" "in-both-001"
 out48=$(LUNA_VAULT_PATH="$VA48" bash "$BACKFILL" --all --projects-dir "$P48" --state-file "$SB/state.json" \
-    --vault-registry /dev/null 2>&1)
+    --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "two vaults: only the id captured in its own vault is skipped unparsed" "unparsed=1" "$out48"
 assert_contains "two vaults: the id captured in one vault imports into the other" "backfill: new=1 already-in-ledger=0 already-in-vault=1 " "$out48"
 N48B="$(find "$VB48/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
@@ -2585,7 +2575,7 @@ mk_tx "$P49" "$R49" fixture-normal.jsonl fresh-001
 mk_tx "$P49" "$R49" fixture-short.jsonl short-001
 mk_tx "$P49" "$RU49" fixture-normal.jsonl unresolved-001
 LUNA_VAULT_PATH='' HOME="$SB/home" BACKFILL_PROGRESS_SECS=0 bash "$BACKFILL" --all --projects-dir "$P49" \
-    --state-file "$SB/state.json" --vault-registry /dev/null >"$SB/out" 2>"$SB/err"
+    --state-file "$SB/state.json" --vault-registry "$VAULT_REG" >"$SB/out" 2>"$SB/err"
 assert_contains "progress: stderr carries the last progress line" "backfill: progress 3/3 files, new=1" "$(cat "$SB/err")"
 assert_not_contains "progress: stdout carries no progress line" "backfill: progress" "$(cat "$SB/out")"
 assert_contains "outcomes: every outcome has its own counter" \
@@ -2602,7 +2592,7 @@ printf '{"cwd":"%s"}\nnot a transcript\n' "$RA50" > "$P50/shared-folder/a-001.js
 sed "s|__CWD_PLACEHOLDER__|$RB50|g" "$FIXTURE_DIR/fixture-normal.jsonl" > "$P50/shared-folder/b-001.jsonl"
 write_content_note "$VA50/sessions/2026/06/a.md" "a-001"
 write_content_note "$VA50/sessions/2026/06/b.md" "b-001"
-out50=$(LUNA_VAULT_PATH="$VA50" bash "$BACKFILL" --all --projects-dir "$P50" --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)
+out50=$(LUNA_VAULT_PATH="$VA50" bash "$BACKFILL" --all --projects-dir "$P50" --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1)
 assert_contains "shared folder: a-001 skipped in its own vault, b-001 imported into its own" "backfill: new=1 already-in-ledger=0 already-in-vault=1 " "$out50"
 assert_contains "shared folder: only a-001 left unparsed" "unparsed=1" "$out50"
 N50B="$(find "$VB50/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
@@ -2625,7 +2615,7 @@ for form in "--source hermes" "--hermes-finalize --hermes-profile agent"; do
     rc51=0
     # shellcheck disable=SC2086  # the form is a flag list
     out51="$(printf '%s\n' "$event51" | HOME="$SB/home" bash "$BACKFILL" --all --projects-dir "$P51" \
-        --state-file "$SB/state.json" --vault-registry /dev/null $form 2>&1)" || rc51=$?
+        --state-file "$SB/state.json" --vault-registry "$VAULT_REG" $form 2>&1)" || rc51=$?
     if [ "$rc51" = 0 ] && [ -z "$out51" ] && [ ! -e "$SB/state.json" ] && [ ! -d "$V51/sessions" ]; then
         pass "retired: ${form%% *} exits 0, silent, writes nothing"
     else
@@ -2633,12 +2623,12 @@ for form in "--source hermes" "--hermes-finalize --hermes-profile agent"; do
     fi
 done
 plain51="$(HOME="$SB/home" bash "$BACKFILL" --dry-run --all --projects-dir "$P51" \
-    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)"
+    --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1)"
 assert_contains "retired: the plain run counts the Claude session" "backfill[claude]: new=1 " "$plain51"
 for form in "--hermes-dir $SB/home/store" "--hermes-profile agent"; do
     # shellcheck disable=SC2086  # the form is a flag list
     out51="$(HOME="$SB/home" bash "$BACKFILL" $form --dry-run --all --projects-dir "$P51" \
-        --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)"
+        --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1)"
     if [ "$out51" = "$plain51" ]; then
         pass "retired: ${form%% *} changes nothing"
     else
@@ -2647,7 +2637,7 @@ for form in "--hermes-dir $SB/home/store" "--hermes-profile agent"; do
 done
 run51() {
     HOME="$SB/home" bash "$BACKFILL" --all --projects-dir "$P51" \
-        --state-file "$SB/state.json" --vault-registry /dev/null "$@" 2>&1
+        --state-file "$SB/state.json" --vault-registry "$VAULT_REG" "$@" 2>&1
 }
 for flag in --hermes-dir --hermes-profile; do
     out51="$(run51 --dry-run "$flag")" || true
@@ -2662,7 +2652,7 @@ else
     fail "retired: --hermes-dir swallows --dry-run" "$out51"
 fi
 out51="$(HOME="$SB/home" bash "$BACKFILL" --source claude,hermes --all --projects-dir "$P51" \
-    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)"
+    --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1)"
 assert_contains "retired: claude,hermes still captures Claude" "backfill[claude]: new=1 " "$out51"
 assert_not_contains "retired: claude,hermes prints nothing about hermes" "hermes" "$out51"
 
@@ -2715,7 +2705,7 @@ run52() {
     HOME="$SB/home" CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
         CRYSTALLIZE_PID_DIR="$SB/pids" bash "$BACKFILL" --recrystallize --dry-run \
         --projects-dir "$P52" --luna-vault-path "$VAULT52" \
-        --state-file "$SB/state.json" --vault-registry /dev/null 2>&1
+        --state-file "$SB/state.json" --vault-registry "$VAULT_REG" 2>&1
 }
 out52="$(run52)"
 assert_contains "walk: 200 notes counted" "recrystallize: crystallized=200 skipped=0" "$out52"
@@ -2726,6 +2716,28 @@ printf -- '---\nsession_id: walk-absent\n---\n' > "$VAULT52/sessions/absent.md"
 out52b="$(run52)"
 assert_contains "miss: counted, with its one fallback walk" "recrystallize: folder-walks=2 index-miss=1" "$out52b"
 assert_contains "miss: the note is still skipped" "recrystallize: crystallized=200 skipped=1" "$out52b"
+
+echo "Case 51b: a vault_path that is not declared is skipped, and the reason is printed once"
+
+SB="$TMP_ROOT/case51b"
+V51="$SB/undeclared"; R51="$SB/repo"; P51="$SB/projects"
+mkdir -p "$V51" "$P51" "$SB/home" "$R51/.claude"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$V51" > "$R51/.claude/end-session-wiki.json"
+mk_tx "$P51" "$R51" fixture-normal.jsonl undeclared-001
+LUNA_VAULT_PATH='' HOME="$SB/home" bash "$BACKFILL" --all --projects-dir "$P51" \
+    --state-file "$SB/state.json" --vault-registry "$VAULT_REG" >"$SB/out" 2>"$SB/err"
+assert_contains "undeclared vault_path: counted as unresolved, nothing imported" "unresolved=1 orphaned=0 new=0" "$(cat "$SB/out")"
+N51="$(grep -cF "vault_path '$V51' is refused" "$SB/err" || true)"
+if [ "$N51" = "1" ]; then
+    pass "undeclared vault_path: the reason is printed once"
+else
+    fail "undeclared vault_path: the reason is printed $N51 times, expected 1" "$(cat "$SB/err")"
+fi
+if [ -d "$V51/sessions" ]; then
+    fail "undeclared vault_path: a note was written" "$(cat "$SB/out")"
+else
+    pass "undeclared vault_path: no note was written"
+fi
 
 echo ""
 echo "===================================="

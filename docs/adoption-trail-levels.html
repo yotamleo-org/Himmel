@@ -8,10 +8,8 @@
 <meta name="description" content="A practice run on a spare project, then the Guarded Core and each track of himmel with its cost and its off switch.">
 <script>try { var t = localStorage.getItem('starlight-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <style>
-/* Design tokens shared by the docs site and the himmel UI (mockup v4, frame 9). Byte-identical twin of
-   site/src/styles/tokens.css: change both together; tests/tokens-sync.test.ts fails when they differ. The chief
-   serves only public/, so it carries a copy instead of importing from site/. Dark by default; light only
-   under [data-theme="light"]. */
+/* Design tokens of the docs site and the himmel UI. site/src/styles/tokens.css, scripts/config-ui/public/tokens.css and
+   docs/guide/dev-graph/tokens.css are byte-identical: change all three together. */
 :root {
   --l-bg:#F3F6F8; --l-surface:#FFFFFF; --l-surface-2:#EAEFF3; --l-ink:#13202B; --l-muted:#4A5866;
   --l-rule:#CDD6DE; --l-rule-strong:#7C8B98; --l-accent:#1C5A9C; --l-accent-ink:#FFFFFF; --l-accent-soft:#DCE8F5;
@@ -65,18 +63,15 @@ ul, ol { margin: 0; padding-left: 1.2em; }
 .skip { position: absolute; left: -9999px; }
 .skip:focus { left: var(--s3); top: var(--s3); z-index: 20; background: var(--surface); padding: var(--s2) var(--s3); }
 
-/* top bar */
 .top { border-bottom: 1px solid var(--rule); background: var(--surface); }
 .top .wrap { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); align-items: center; min-height: 52px; }
 .top .home { font-weight: 650; color: var(--ink); text-decoration: none; margin-right: auto; }
 .top nav { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: var(--fs-sm); }
 
-/* sections */
 .sec-block { padding: var(--s7) 0; border-bottom: 1px solid var(--rule); }
 .sec { font-size: var(--fs-xl); font-weight: 650; letter-spacing: -0.01em; }
 .sec-lede { font-size: var(--fs-md); color: var(--muted); max-width: 66ch; margin-top: var(--s3); }
 
-/* hero */
 .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--rule); padding: var(--s7) 0; }
 .hero .contours { position: absolute; inset: 0 0 auto auto; width: min(560px, 70%); height: 100%; color: var(--contour); pointer-events: none; }
 .hero-in { position: relative; display: grid; gap: var(--s5); }
@@ -110,7 +105,6 @@ ul, ol { margin: 0; padding-left: 1.2em; }
 .btn-primary:hover { filter: brightness(1.08); }
 .link-sec { font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }
 
-/* main page answers, change list and questions page */
 .answers { display: grid; gap: var(--s4); }
 .ans { border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); padding: var(--s4); display: grid; gap: var(--s2); min-width: 0; }
 .ans h2 { font-size: var(--fs-md); font-weight: 600; }
@@ -126,7 +120,6 @@ ul, ol { margin: 0; padding-left: 1.2em; }
 .pinned h4 { color: var(--beta); font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }
 .pinned ol { display: grid; gap: var(--s2); }
 
-/* trial */
 .steps { list-style: none; padding: 0; margin-top: var(--s5); display: grid; gap: var(--s5); counter-reset: st; }
 .step { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: var(--s3) var(--s4); }
 .step::before { counter-increment: st; content: counter(st); font-family: var(--font-mono); font-weight: 600; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--rule-strong); display: grid; place-items: center; background: var(--surface); font-variant-numeric: tabular-nums; }
@@ -155,7 +148,6 @@ p.ok b { color: var(--ship); font-weight: 600; }
 .checklist ul { display: grid; gap: var(--s2); }
 .footnote { font-size: var(--fs-xs); color: var(--muted); border-top: 1px solid var(--rule); padding-top: var(--s3); margin-top: var(--s5); }
 
-/* trail */
 .trk-core { --trk: var(--camp); --trk-soft: var(--camp-soft); }
 .trk-review { --trk: var(--accent); --trk-soft: var(--accent-soft); }
 .trk-shifts { --trk: var(--alpha); --trk-soft: var(--alpha-soft); }
@@ -242,7 +234,6 @@ p.ok b { color: var(--ship); font-weight: 600; }
 .foot { padding: var(--s6) 0; font-size: var(--fs-sm); color: var(--muted); }
 .foot nav { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin-top: var(--s2); }
 
-/* side panel: trail.js opens component detail here on wide screens */
 .sidepanel { position: fixed; top: 0; right: 0; bottom: 0; width: 380px; max-width: 100%; z-index: 10; background: var(--surface); border-left: 1px solid var(--rule-strong); box-shadow: -8px 0 24px rgba(0, 0, 0, .12); overflow-y: auto; padding: var(--s4); display: grid; gap: var(--s3); align-content: start; font-size: var(--fs-sm); }
 .sidepanel[hidden] { display: none; }
 .sidepanel header { display: flex; justify-content: space-between; gap: var(--s2); align-items: start; }
@@ -381,7 +372,7 @@ next: commit these files on a branch</code></pre></div>
           </ul>
         </div>
         <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>node ~/himmel/scripts/himmelctl/bin.js install --scope project</code></pre></div>
-        <div class="io out"><span class="lab">Real output, the lines that matter</span><pre><code>  .gitignore: added .claude/worktrees/
+        <div class="io out"><span class="lab">Real output, the lines that matter</span><pre><code>  …/himmel-trial/.git/info/exclude: added .claude/settings.local.json .claude/worktrees/ .env
   The install is uncommitted on main, which the git gates now refuse commits on.
   Commit it once with: bash …/adopt.sh --scope project --target …/himmel-trial --commit-install
 …
@@ -409,7 +400,7 @@ installed:
         <div class="io cmd"><span class="lab">Run from ~/himmel-trial</span><pre><code><span class="p">$ </span>bash ~/himmel/scripts/adopt.sh --scope project --target ~/himmel-trial --commit-install</code></pre></div>
         <div class="io out"><span class="lab">Real output, at the end</span><pre><code>  committed the install on main (chore: add himmel)
 ──── Done ────</code></pre></div>
-        <p>The install also added <code>.claude/worktrees/</code> to <code>.gitignore</code>, so a later <code>git add -A</code> never stages a worktree. On a real project with a shared <code>main</code>, you can instead commit the install on a branch and merge it by pull request.</p>
+        <p>The install also added <code>.claude/worktrees/</code> to <code>.git/info/exclude</code>, so a later <code>git add -A</code> never stages a worktree. On a real project with a shared <code>main</code>, you can instead commit the install on a branch and merge it by pull request.</p>
         <p class="ok"><span><b>Success:</b> <code>git log --oneline -1</code> shows <code>chore: add himmel</code>, and <code>git status</code> is clean.</span></p>
       </div></li>
       <li class="step"><div>
@@ -778,10 +769,6 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <li><details class="comp">
 <summary><span class="cn">Clip triage (obsidian-triage)</span></summary>
 <div class="cd"><p><code>/triage-clips</code> summarizes and tags Web Clipper output in <code>Clippings/</code> and moves action items to today's daily note. <code>/synthesize-clips</code> finds patterns across clips.</p></div>
-</details></li>
-<li><details class="comp">
-<summary><span class="cn">Note graph (graphify)</span></summary>
-<div class="cd"><p>A map of how your notes link to each other. It is redrawn when you run <code>graphify</code> on the vault; nothing schedules it.</p></div>
 </details></li>
 <li><details class="comp">
 <summary><span class="cn">Memory compounding: <code>/memory-compound</code></span></summary>

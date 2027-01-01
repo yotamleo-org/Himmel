@@ -1,9 +1,5 @@
 // The Board page's two reads beside GET /api/roadmap, and the one run that replaces the saved drift file (refreshDrift, below): the saved status-drift summary (drift-summary.mjs) and the
-// chain read (chain-state.mjs). The reads are READ ONLY: each is a chief-kit script that prints JSON and writes nothing, run with an explicit
-// argument list and a small environment, and never started unless its input is found: named in the environment
-// (HIMMEL_FOCUS_DRIFT, TRACKER_HANDOVERS_DIR, HIMMEL_CHAIN_REGISTRY) or, on a real launch, the newest file of that name under
-// <HANDOVER_DIR>/<slug>/himmel/. A test therefore reaches only the paths it sets: with none of these nothing is spawned and
-// the page shows both as absent, with the reason, never as a count.
+// chain read (chain-state.mjs).
 import { execFile, execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -17,7 +13,8 @@ export type Absent = { state: "absent"; reason: string };
 export type BoardExtras = { drift: Record<string, unknown> | Absent; chains: Record<string, unknown> | Absent; versionChains: Record<string, unknown> | Absent; prs: PrRead | Absent; owed: Owed };
 export type PrRead = { state: "ok"; repo?: string; prs: Record<string, { pr: number; head: string; ci: string }[]>; seen: Record<string, string>; unread: string[] };
 
-const KIT = resolve(import.meta.dir, "../handover/chief-kit");
+const HANDOVER = resolve(import.meta.dir, "../handover");
+const KIT = resolve(HANDOVER, "chief-kit");
 export const TIMEOUT_MS = 10_000;
 const absent = (reason: string): Absent => ({ state: "absent", reason });
 
@@ -55,7 +52,7 @@ export function repoSlug(env: Env): string | undefined {
   const named = env.GH_REPO || env.GITHUB_REPOSITORY;
   if (named) return named;
   try {
-    const url = execFileSync("git", ["config", "--get", "remote.origin.url"], { cwd: KIT, timeout: 2000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const url = execFileSync("git", ["config", "--get", "remote.origin.url"], { cwd: HANDOVER, timeout: 2000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return url.match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/)?.[1];
   } catch { return undefined; }
 }
@@ -490,7 +487,7 @@ export async function readBoardExtras(env: Env, read: typeof readRoadmap = readR
   const mirror = jiraMirrorDir(env);
   const file = driftFile(env);
   const registry = chainRegistry(env);
-  const drift = file ? runReader(join(KIT, "drift-summary.mjs"), ["--json", "--drift", file, "--mirror-dir", mirror], env, "the drift summary")
+  const drift = file ? runReader(join(HANDOVER, "drift-summary.mjs"), ["--json", "--drift", file, "--mirror-dir", mirror], env, "the drift summary")
     : Promise.resolve(absent("no saved drift run: none found under the handover root, and HIMMEL_FOCUS_DRIFT is not set"));
   if (!registry) {
     const none = absent("no chain registry: none found under the handover root, and HIMMEL_CHAIN_REGISTRY is not set");

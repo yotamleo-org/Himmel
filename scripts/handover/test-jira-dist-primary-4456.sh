@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # arm-resume.sh and breadcrumb.sh must resolve the Jira CLI dist
 # from the PRIMARY checkout (git common dir), not script-relative.
-# scripts/jira/dist/ is an untracked build artifact: a worktree lacks it (the
-# call silently no-ops), or carries branch bytes if it happens to have one.
-#
-# Hermetic: builds a fixture primary repo holding a copy of the scripts these
-# two files need, plus a git worktree of it. The fake dist exists ONLY in the
-# primary; the worktree copy of each script is the one under test.
-#   1. breadcrumb.sh from the worktree enriches via the primary's dist.
-#   2. a stale dist inside the worktree is NOT used (primary wins).
-#   3. arm-resume.sh from the worktree refuses a Done ticket via the primary's dist.
 set -uo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

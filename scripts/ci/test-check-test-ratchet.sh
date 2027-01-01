@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Promise: a PR that adds a test file or timed suite seconds cannot merge without a one-line promise, and a move or a delete never trips the check.
 # Layer: static scan (check script, whole PR range), planted growth turns it red.
-# Nearest test: test-check-host-file-read-sinks.sh builds the same throwaway-repo range; it scans added lines, not added files or the timing table, so it cannot hold this promise.
-# Seen failing: case 1 (new test file, no promise) exits 1 before the script exists / without the header check.
-# Deterministic: scratch repos only, no network, no clock, no fixed wait; same result from a worktree.
-#
 # Platform guard: POSIX bash 3.2+, git.
 set -uo pipefail
 

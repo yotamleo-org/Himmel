@@ -4,9 +4,9 @@ import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
-import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
+import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, chatSession, ensureSession, openChat, settleModes, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
-import { groupChat } from "./routes";
+import { ROUTE_GROUPS, groupChat } from "./routes";
 import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, readRoutes, loadClassTable, resolveKind, spoolMonitor, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
@@ -26,7 +26,7 @@ import { scanSkillCosts } from "../lanes/skill-cost.mjs";
 
 export const lockedNow = (root: string): boolean => lockdownEnabled(root);
 
-const redactGroupIds = (s: string): string => s.replace(/group_(-?\d+)/g, (_m, id) => `group_${redactChatId(Number(id))}`);
+const redactGroupIds = (s: string): string => s.replace(/(group|chat)_(-?\d+)/g, (_m, kind, id) => `${kind}_${redactChatId(Number(id))}`);
 const logRedacted = (msg: string): void => console.error(redactGroupIds(msg));
 
 const RETRY_MS = Number(process.env.TELEGRAM_RETRY_MS ?? 15 * 60 * 1000);
@@ -399,6 +399,10 @@ async function handleConsolePolicy(root: string, msg: DeliveredMsg, route: Route
     else if (notifyChat && fromOperator) await notifyChat(msg.chat_id, "locked, reset at the station");
     return true;
   }
+  if (route.kind === "consoles" && !tagged && consoleRoute?.authorize(msg.from, msg.chat_id) && !msg.forwarded && msg.caption === true) {
+    await reply(msg.chat_id, staleConsoleCommand(msg.ts) ? "⚠️ stale, resend — nothing was queued." : "⚠️ /chiefs must be a typed message, not a caption — nothing was sent.");
+    return true;
+  }
   if (["removed", "lockdown", "console", "consoles", "approve"].includes(route.kind) && !eligible) return true;
   if (route.kind === "removed") {
     await reply(msg.chat_id, `⚠️ ${route.verb} was removed — nothing was sent. Write to the chief: /chief <words>.`);
@@ -465,6 +469,14 @@ async function handleMemberTicketRoute(root: string, msg: DeliveredMsg, route: E
   await appendInboxOnce(join(sessionDir(root, route.ticket), "inbox.jsonl"), join(root, "handled-update.hw"), route.text, msg, false);
 }
 
+async function startedInOtherPrivateChat(root: string, msg: DeliveredMsg, ticket: string, notifyChat?: NotifyChatFn): Promise<boolean> {
+  const home = (await readMeta(root, ticket))?.chat_id;
+  if (home === undefined || home < 0 || msg.chat_id < 0 || home === msg.chat_id) return false;
+  try { await notifyChat?.(msg.chat_id, `${ticket} was started in another chat and is answered there, so this was not passed on`); }
+  catch (e) { logRedacted(`[poller] the note about ${ticket} could not be delivered for chat ${redactChatId(msg.chat_id)}: ${e}`); }
+  return true;
+}
+
 export async function handleInbound(root: string, msg: DeliveredMsg, run: InboundRunFn, auto?: AutoGate, triage: TriageFn = (text, sessionLabel, fromOperator) => classifyForSpawn(text, { sessionLabel, fromOperator }), isOperator: OperatorFn = () => false, notifyChat?: NotifyChatFn, requireMention: RequireMentionFn = () => false, botUsername?: string | null, consoleRoute?: ConsoleRouteGate): Promise<void> {
   if (await takenBeforeRouting(root, auto, msg, consoleRoute)) return;
   const fromOperator = isOperator(msg.from, msg.chat_id, msg.sender_chat);
@@ -472,8 +484,8 @@ export async function handleInbound(root: string, msg: DeliveredMsg, run: Inboun
   const tag = fromOperator ? parseModelTag(msg.text) : NO_TAG;
   const tagged = tag.model !== null || tag.unknown;
   const route = classify(tag.rest, botUsername);
-  const chatSession = msg.chat_id < 0 ? `group_${msg.chat_id}` : "__chat__";
-  const session = (route.kind === "chat" || route.kind === "auto" || route.kind === "console") ? chatSession : ("ticket" in route ? route.ticket : chatSession);
+  const ownSession = await chatSession(root, msg.chat_id);
+  let session = "ticket" in route ? route.ticket : ownSession;
   if (msg.chat_id < 0 && botUsername && requireMention(msg.chat_id) && !mentionsBot(msg.text, botUsername)) {
     logRedacted(`[poller] require-mention drop for ${session}`);
     return;
@@ -515,10 +527,12 @@ export async function handleInbound(root: string, msg: DeliveredMsg, run: Inboun
         return ((_: never) => { throw new Error(`unhandled triage verdict: ${String(_)}`); })(floored);
     }
   }
+  if ("ticket" in route && await startedInOtherPrivateChat(root, msg, route.ticket, notifyChat)) return;
   if ("ticket" in route && !fromOperator) { await handleMemberTicketRoute(root, msg, route, notifyChat); return; }
-  const { created } = await ensureSession(root, session);
-  let meta = await readMeta(root, session);
-  if (created || !meta) {
+  let meta: Meta | null;
+  if (session === ownSession) ({ session, meta } = await openChat(root, msg.chat_id));
+  else { await ensureSession(root, session); meta = await readMeta(root, session); }
+  if (!meta) {
     meta = { chat_id: msg.chat_id, status: "idle", last_run_pid: null, last_run_at: null,
              task_name: route.kind === "dispatch" ? route.ticket : null, retry_at: null };
     await writeMeta(root, session, meta);
@@ -669,7 +683,7 @@ export async function handleAutoCommand(root: string, msg: DeliveredMsg, route: 
     }
     const { code, rule: ruleShown } = await issueConfirm(root, msg, route, nowMs());
     await deps.audit({ chat_id: msg.chat_id, user: msg.from, forwarded: false, op: route.op, arg: route.arg, time: route.time, rc: 0, result: "confirm-issued" });
-    await reply(`🔐 ${route.op}${route.arg !== "-" ? ` ${route.arg}` : ""}${route.op === "allow-rule" ? ruleShown : ""}${route.time === "bypass" ? " --hook-bypass" : ""}: send /confirm ${code} within 5 minutes to run it. Any other /confirm cancels it.`);
+    await reply(`🔐 ${route.op}${route.arg !== "-" ? ` ${route.arg}` : ""}${route.op === "allow-rule" ? ruleShown : ""}: send /confirm ${code} within 5 minutes to run it. Any other /confirm cancels it.`);
     return;
   }
   if (route.op === "confirm") {
@@ -843,7 +857,22 @@ function parseOutboxRow(ln: string, pos: number, file: string): any {
   return null;
 }
 
-export type ReactDeps = { allowed: (chat: number) => boolean; send: (chat: number, messageId: number, emoji: string) => Promise<boolean> };
+export async function mayReceive(chat: number): Promise<boolean> {
+  const access = await loadAccess();
+  if (chat > 0) return isAllowed(access, chat);
+  if (Object.prototype.hasOwnProperty.call(access.groups ?? {}, String(chat))) return true;
+  const { chats } = readRoutes();
+  return ROUTE_GROUPS.some((g) => groupChat(chats[g], access, g).chat === chat);
+}
+
+const heldAt = new Map<string, number>();
+function noteHeld(file: string, pos: number, session: string): void {
+  if (heldAt.get(file) === pos) return;
+  heldAt.set(file, pos);
+  logRedacted(`[poller] a message for ${session} is held at byte ${pos}: its chat may not receive messages now`);
+}
+
+export type ReactDeps = { mayReceive?: (chat: number) => Promise<boolean>; allowed: (chat: number) => boolean; send: (chat: number, messageId: number, emoji: string) => Promise<boolean> };
 async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_id?: unknown }, chat: number, send: SendFn, react?: ReactDeps): Promise<void> {
   const { reaction: emoji, message_id: id } = row;
   if ("chat" in row || emoji !== READ_REACTION || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !react?.allowed(chat)) {
@@ -855,7 +884,24 @@ async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_i
   } catch (e) { logRedacted(`[poller] reaction not sent for chat ${redactChatId(chat)}: ${e}`); }
 }
 
-export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms), react?: ReactDeps): Promise<void> {
+async function dropOldMarkers(root: string, s: string, start: number): Promise<string[] | null> {
+  const listed = await readdir(sessionDir(root, s)).catch((e: unknown) => { logRedacted("[poller] outbox markers unreadable, reclaim skipped for " + s + ": " + e); return null; });
+  for (const n of listed ?? []) {
+    const marker = /^outbox\.jsonl\.sent-(\d+)$/.exec(n);
+    if (marker && Number(marker[1]) < start) await unlink(join(sessionDir(root, s), n)).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+  }
+  return listed;
+}
+
+async function sendIfAllowed(out: { fallback_chat?: unknown } | null, chat: number, toChat: SendFn, react?: ReactDeps): Promise<SendFn | null> {
+  if (!out || !react?.mayReceive) return toChat;
+  const may = react.mayReceive, dm = out.fallback_chat;
+  const own = await may(chat);
+  if (!own && !(typeof dm === "number" && react.allowed(dm) && await may(dm))) return null;
+  return async (to, ...rest) => (to === chat ? own : await may(to)) ? toChat(to, ...rest) : undefined;
+}
+
+export async function flushOutboxes(root: string, toChat: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms), react?: ReactDeps): Promise<void> {
   let names: string[] = [];
   try { names = await readdir(join(root, "sessions")); } catch { return; }
   for (const s of names) {
@@ -866,11 +912,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
       const curFile = file + ".cursor";
       let start = 0; try { start = Number(await readFile(curFile, "utf8")) || 0; } catch {}
       let buf = ""; try { buf = await readFile(file, "utf8"); } catch { continue; }
-      const listed = await readdir(sessionDir(root, s)).catch((e: unknown) => { logRedacted("[poller] outbox markers unreadable, reclaim skipped for " + s + ": " + e); return null; });
-      for (const n of listed ?? []) {
-        const marker = /^outbox\.jsonl\.sent-(\d+)$/.exec(n);
-        if (marker && Number(marker[1]) < start) await unlink(join(sessionDir(root, s), n)).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
-      }
+      const listed = await dropOldMarkers(root, s, start);
       if (start >= Buffer.byteLength(buf, "utf8")) { if (listed) await withOwedOutboxLock(root, () => truncateFullyConsumed(file, curFile)); continue; }
       const slice = Buffer.from(buf, "utf8").subarray(start).toString("utf8");
       const lastNl = slice.lastIndexOf("\n");
@@ -887,6 +929,8 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
         const rowStart = pos;
         if (ln.trim()) {
           const out: { text?: string; kind?: unknown; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = parseOutboxRow(ln, pos, file);
+          const send = await sendIfAllowed(out, meta.chat_id, toChat, react);
+          if (!send) { noteHeld(file, pos, s); break; }
           if (out && (out.request_id !== undefined || out.request_hash !== undefined)) {
             if (!(typeof out.console === "string" && consoleInboxPath(root, out.console) && typeof out.request_id === "string" && /^[a-f0-9]{64}-[0-9]+$/.test(out.request_id)
                 && typeof out.request_hash === "string" && /^[a-f0-9]{64}$/.test(out.request_hash) && typeof out.text === "string")) {
@@ -1828,6 +1872,7 @@ export async function main(): Promise<void> {
   installTimestampedLogging();
   await writeHostNs().catch((e) => console.error(`[poller] could not write the operator fence's host-ns: ${e}; operator verbs refuse until it exists`));
   const root = bridgeRoot();
+  await settleModes(root).catch((e) => console.error(`[poller] the modes of the bridge's files could not be set: ${e}`));
   await writePollerEpoch(root).catch((e) => console.error(`[poller] could not write or clear poller-epoch: ${e}; fix the bridge root and restart`));
   const repoCwd = process.env.HIMMEL_REPO ?? process.cwd();
   const bridgeEnv = await loadBridgeEnv();
@@ -1976,7 +2021,7 @@ export async function main(): Promise<void> {
   const allowedChat = (chat: number) => chat > 0 ? isAllowed(access, chat) : Object.prototype.hasOwnProperty.call(access.groups ?? {}, String(chat));
   const mark = makeMark({ allow, operator: () => operatorChatId(access), react, say: (chat, text, replyTo) => send(chat, text, replyTo),
     chiefChat: (chat) => chat > 0 || replyGroupOf(chat, access, readRoutes()) !== null || ["chief-inbox", "clip"].includes(profileOf(chat)?.handler ?? "") });
-  startFlushTimers({ root, react: { allowed: allowedChat, send: react }, send, sendDoc: makeSendDoc(token, root, operatorChat, undefined, undefined, () => groupChat(readRoutes().chats["spec-copy"], access, "spec-copy").chat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
+  startFlushTimers({ root, react: { mayReceive, allowed: allowedChat, send: react }, send, sendDoc: makeSendDoc(token, root, operatorChat, undefined, undefined, () => groupChat(readRoutes().chats["spec-copy"], access, "spec-copy").chat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
   startMonitoringCheck({ check: () => checkMonitoring(bridgeEnv), apply: (m) => { monitorCfg = { send: m.send, reason: m.reason, operatorChat }; } });
   const HEARTBEAT_STALE_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_STALE_MS, DEFAULT_STALE_MS);
   const HEARTBEAT_CHECK_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_CHECK_MS, 60_000);

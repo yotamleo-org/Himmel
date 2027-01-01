@@ -1,7 +1,4 @@
 // health-sources.ts — the read-only sources behind GET /api/health.
-// Each section is {state: ok|absent|error, reason?, ...data} and degrades alone (I3).
-// Nothing here computes a verdict or runs a probe: the bank row is read from the
-// ledger usage-preflight already wrote (I2), the workers from workers.sh, monitoring over loopback (I7).
 import { spawn } from "node:child_process";
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
@@ -155,4 +152,50 @@ export function readStateHealth(repoRoot: string, env: Env, timeoutMs = WORKERS_
       finish({ state: "ok", rows, findings });
     });
   });
+}
+
+const CACHE_HISTORY_POINTS = 48;
+
+export type CacheHistoryPoint = { ts: number; hit_pct: number };
+
+const cacheStateDir = (env: Env) => env.CACHE_HEALTH_STATE_DIR || join(env.HOME || homedir(), ".himmel", "state", "cache-health");
+
+function parseHistoryLine(line: string): CacheHistoryPoint | null {
+  try {
+    const r = JSON.parse(line);
+    if (r && typeof r === "object" && typeof r.ts === "number" && Number.isFinite(r.ts) && typeof r.overall === "number" && Number.isFinite(r.overall)) {
+      return { ts: r.ts, hit_pct: r.overall };
+    }
+  } catch { }
+  return null;
+}
+
+export function readCacheHistory(env: Env): CacheHistoryPoint[] {
+  let text: string;
+  try { text = readFileSync(join(cacheStateDir(env), "history.jsonl"), "utf8"); } catch { return []; }
+  return text.split("\n").flatMap((l) => { const p = l ? parseHistoryLine(l) : null; return p ? [p] : []; }).slice(-CACHE_HISTORY_POINTS);
+}
+
+const finiteNum = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+function parseProbeSummary(out: string, history: CacheHistoryPoint[]): Section {
+  try {
+    const j = JSON.parse(out);
+    if (j && typeof j === "object" && j.fleet && typeof j.fleet === "object" && Array.isArray(j.sessions) && j.sessions.every((s: unknown) => s && typeof s === "object")) {
+      const skipped = typeof j.skipped_files === "number" ? j.skipped_files : 0;
+      const generated_at = finiteNum(j.generated_at);
+      const written_at = finiteNum(j.written_at) ?? generated_at;
+      const window = j.window && typeof j.window === "object" ? j.window : null;
+      return { state: "ok", generated_at, written_at, window, fleet: j.fleet, sessions: j.sessions, history, skipped_files: skipped };
+    }
+  } catch { }
+  return { state: "error", reason: "prompt-cache summary is unreadable", history };
+}
+
+export function readPromptCache(env: Env): Section {
+  const history = readCacheHistory(env);
+  let text: string;
+  try { text = readFileSync(join(cacheStateDir(env), "summary.json"), "utf8"); }
+  catch { return { state: "absent", reason: "no prompt-cache summary yet", history }; }
+  return parseProbeSummary(text, history);
 }

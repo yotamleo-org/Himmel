@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Test for scripts/ci/cancel-superseded-runs.sh.
-# A fake gh serves canned `pr list` / `run list` JSON and records every
-# `run cancel`; the script's own jq filtering runs for real. No real run is
-# ever cancelled.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

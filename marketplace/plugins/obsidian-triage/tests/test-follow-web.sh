@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Tests for Phase 2 follow-web.mjs — the WEB verification rung.
-# Pure/stubbed (webFn injected); no live network. verifyWebClaims is async,
-# so the heredoc test scripts use top-level await (node ESM). Cross-platform:
-# bash on Linux/macOS/Git-Bash. Uses node (not bun) for CI.
 
 set -u -o pipefail
 

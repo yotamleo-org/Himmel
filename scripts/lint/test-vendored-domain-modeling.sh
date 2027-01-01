@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # test-vendored-domain-modeling.sh — the vendored domain-modeling skill is present,
 # pinned, licensed, and retargeted at docs/glossary.md.
-#
-# Usage: bash scripts/lint/test-vendored-domain-modeling.sh
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 

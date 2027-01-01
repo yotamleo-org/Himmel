@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# scripts/lib/test-merge-block-alert.sh -- fixture test for
-# scripts/lib/merge-block-alert.sh.
-#
-# Pins the alert's contract: ONE stderr line always, ONE operator DM per
-# (repo, PR, head), a failed delivery never changes the caller's status and
-# releases the dedupe slot, and the DEFAULT sender never reaches the bridge
-# under HIMMEL_TEST_FIXTURE=1 without a sandbox BRIDGE_ROOT.
-#
-# RED control: the dedupe case runs twice against a FRESH sentinel dir first and
-# must see two DMs -- so the "one DM" assertion below cannot pass vacuously.
-#
-# Platform: POSIX bash 3.2+, needs jq (the alert reads access.json with it).
+# test-merge-block-alert.sh -- fixture test for scripts/lib/merge-block-alert.sh.
+# Platform: POSIX bash 3.2+, needs jq.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

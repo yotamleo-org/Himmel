@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""fold-chat-history — fold an exported provider chat history into the luna vault.
-
-ChatGPT (conversations-*.json + .dat assets) and Gemini
-(conversations/*.json) exports fold one note per conversation; enrichment
-is enrich-chat-notes.py. Telegram Desktop HTML group export
-(messages*.html + photos/video_files) folds into monthly notes.
-
-Usage:
-  python scripts/luna/fold-chat-history.py --provider chatgpt \
-      --export <export-dir> --vault <vault-dir> [--dry-run]
-  python scripts/luna/fold-chat-history.py --provider telegram \
-      --export <ChatExport-dir> --vault <vault-dir> [--group-slug SLUG] [--dry-run]
-"""
 import argparse
 import hashlib
 import html
@@ -59,12 +46,10 @@ class Conversation:
 
 
 def _normalize_pointer(pointer):
-    """'sediment://file_X' / 'file-service://file-X' -> bare file id."""
     return pointer.split("://", 1)[-1]
 
 
 def _segments_from_content(content):
-    """Typed segments from a message content dict (or None to skip)."""
     ctype = content.get("content_type")
     if ctype in SKIP_CONTENT_TYPES:
         return None
@@ -90,7 +75,6 @@ def _segments_from_content(content):
 
 
 def _linearize(raw):
-    """Main-thread nodes: current_node -> parent chain, reversed."""
     mapping = raw.get("mapping") or {}
     nodes = []
     seen = set()
@@ -104,7 +88,6 @@ def _linearize(raw):
 
 
 def parse_conversation(raw):
-    """None for a non-dict record, missing create_time, or no renderable turns."""
     if not isinstance(raw, dict):
         return None
     ct = raw.get("create_time")
@@ -145,7 +128,6 @@ def parse_conversation(raw):
 
 
 def parse_chatgpt(export_dir):
-    """Renderable conversations, processing files in sorted filename order."""
     export_dir = Path(export_dir)
     conversations = []
     for jf in sorted(export_dir.glob("conversations-*.json")):
@@ -157,12 +139,6 @@ def parse_chatgpt(export_dir):
 
 
 def parse_gemini(export_dir):
-    """All renderable Conversations from conversations/*.json (sorted).
-
-    AI Toolbox export: one chat object per file, no natural id/create_time/
-    model — id is synthetic (full-record hash), created/updated both come
-    from updated_at, model is the constant "gemini".
-    """
     export_dir = Path(export_dir)
     conversations = []
     for jf in sorted(export_dir.glob("conversations/*.json")):
@@ -215,7 +191,6 @@ def slugify(title):
 
 
 def note_filename(conv, taken):
-    """'YYYY-MM-DD-<slug>.md', collision -> '-<id[:8]>', then '-<n>'. Adds result to taken."""
     base = f"{conv.created:%Y-%m-%d}-{slugify(conv.title)}"
     id8 = conv.id[:8]
     candidates = [f"{base}.md"]
@@ -289,7 +264,6 @@ def referenced_image_ids(convs):
 
 
 def asset_ext(export_dir, file_id):
-    """Extension (no dot): export's own name map first, magic-byte fallback."""
     names_file = export_dir / "conversation_asset_file_names.json"
     if names_file.exists():
         names = json.loads(names_file.read_text(encoding="utf-8"))
@@ -318,7 +292,6 @@ _SAFE_MODEL = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
 
 
 def copy_assets(convs, export_dir, assets_dir, dry_run):
-    """Copy referenced image assets. -> (available, copied, skipped, missing, unrecognized)."""
     export_dir = Path(export_dir)
     available, copied, skipped, missing, unrecognized = {}, 0, 0, 0, 0
     for file_id in referenced_image_ids(convs):
@@ -418,7 +391,6 @@ def ensure_gitignore(vault_dir, dry_run):
 
 
 def _note_meta(note_path):
-    """(created, title, messages) for the index, from a note on disk."""
     text = note_path.read_text(encoding="utf-8")
     created = re.search(r"^created:\s*(\S+)", text, re.MULTILINE)
     messages = re.search(r"^messages:\s*(\d+)", text, re.MULTILINE)
@@ -469,29 +441,17 @@ class TgMessage:
 
 
 def _tg_strip_text(raw):
-    """`<br>` -> newline, drop remaining tags, unescape entities, strip."""
     raw = re.sub(r'<br\s*/?>', '\n', raw)
     raw = re.sub(r'<[^>]+>', '', raw)
     return html.unescape(raw).strip()
 
 
 def _tg_page_key(path):
-    """Natural page order: messages.html=1, messages2.html=2, ... — NOT the
-    lexical sort (which puts messages10.html before messages2.html and would
-    mis-order sender inheritance across page boundaries)."""
     m = re.search(r'messages(\d*)\.html$', path.name)
     return int(m.group(1)) if (m and m.group(1)) else 1
 
 
 def parse_telegram(export_dir):
-    """All non-service messages from sorted messages*.html, chronologically.
-
-    Returns (group_name, [TgMessage]). `service` divs (date separators,
-    group-creation events) are skipped. `joined` messages (no from_name)
-    inherit the previous sender. Full-res media hrefs are captured per message;
-    thumbnails (which live in `src=`, not `href=`) never match, and any
-    `_thumb` href is filtered defensively.
-    """
     export_dir = Path(export_dir)
     group_name = ""
     blocks = []
@@ -530,10 +490,6 @@ def parse_telegram(export_dir):
 
 
 def _tg_group_slug(group_name, export_dir, override=None):
-    """Directory slug for the group. `override` (--group-slug) wins; otherwise
-    slugify the header group name (preserving Unicode — Hebrew survives — and
-    stripping only FS-unsafe chars). Empty -> export-dir basename -> telegram-group.
-    """
     slug = _tg_clean_slug(slugify(override if override else group_name))
     if not slug:
         slug = _tg_clean_slug(slugify(Path(export_dir).name))
@@ -541,15 +497,6 @@ def _tg_group_slug(group_name, export_dir, override=None):
 
 
 def _tg_clean_slug(slug):
-    """Strip path-dangerous parts so a group dir can NEVER escape
-    chats/telegram/: slugify's empty sentinel 'untitled' -> '', the reserved
-    '_assets' media-dir name -> '' (a '_assets' group dir would equal assets_dir
-    and drop notes into the gitignored media folder; casefold guards
-    case-insensitive filesystems), path separators dropped, dot runs -> '-' (so a
-    group named `.`/`..` cannot become a `..` traversal), then trim. The reserved
-    check runs AFTER normalization so variants like `_assets/`, `_assets.` (which
-    normalize back to `_assets`) are also rejected. May return '' -> caller falls
-    back."""
     slug = slug.replace("/", "").replace("\\", "")
     slug = re.sub(r"\.+", "-", slug).strip("-. ")
     if slug.casefold() in {"untitled", "_assets"}:
@@ -558,15 +505,6 @@ def _tg_clean_slug(slug):
 
 
 def _tg_asset_name(group_slug, ref, content_hash=None):
-    """Filename inside the shared `chats/telegram/_assets/` dir, GROUP-SCOPED:
-    Telegram numbers photos per-export from `photo_1`, so two unrelated groups
-    can share a basename; the `<slug>__` prefix keeps them from aliasing (a
-    skipped-because-exists copy would otherwise make a note embed the wrong
-    group's media). `content_hash` (set only on a same-basename BYTE collision)
-    disambiguates WITHIN a group: Telegram renumbers per export, so a
-    partial/disjoint re-export can reuse `photo_1` for DIFFERENT bytes; the hash
-    keeps the stale and the new asset distinct instead of one aliasing the other.
-    """
     p = Path(ref)
     if content_hash:
         return f"{group_slug}__{p.stem}-{content_hash}{p.suffix}"
@@ -577,8 +515,6 @@ _TG_CHUNK_SIZE = 1 << 20
 
 
 def _tg_same_bytes(a, b):
-    """True iff files a and b hold identical content. Streamed in bounded
-    chunks so a large video is never pulled fully into memory."""
     try:
         if a.stat().st_size != b.stat().st_size:
             return False
@@ -595,8 +531,6 @@ def _tg_same_bytes(a, b):
 
 
 def _tg_sha256_file(path):
-    """SHA-256 hex digest of a file's contents, read in bounded chunks so a
-    large video is never pulled fully into memory."""
     digest = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(_TG_CHUNK_SIZE), b""):
@@ -605,13 +539,6 @@ def _tg_sha256_file(path):
 
 
 def _tg_copy_media(refs, export_dir, assets_dir, group_slug, dry_run):
-    """Copy referenced full-res photos/videos into assets_dir under a
-    group-scoped name (deduped, skip existing). -> (copied, skipped_existing,
-    missing, ref_to_name). `ref_to_name` maps each resolved ref to the asset
-    basename the note must embed — content-addressed on a same-basename byte
-    collision so a note never embeds a stale image. A ref whose resolved src
-    escapes export_dir (path traversal) or is absent counts as missing.
-    """
     export_dir, assets_dir = Path(export_dir), Path(assets_dir)
     copied = skipped = missing = 0
     ref_to_name = {}
@@ -648,10 +575,6 @@ def _tg_copy_media(refs, export_dir, assets_dir, group_slug, dry_run):
 
 def _tg_month_note(group_name, group_slug, month, entries, assets_dir_rel,
                    ref_to_name=None):
-    """Render one month of messages as a markdown note (timestamps preserved).
-    `ref_to_name` maps a media ref to its (possibly content-hashed) asset
-    basename; a ref absent from the map (missing media) falls back to the plain
-    group-scoped name."""
     ref_to_name = ref_to_name or {}
     first = entries[0].ts
     group_fm = re.sub(r"\s+", " ", group_name).strip()
@@ -686,15 +609,6 @@ def _tg_month_note(group_name, group_slug, month, entries, assets_dir_rel,
 
 
 def _tg_note_signature(text):
-    """The comparable content of a rendered month note: title+day/message
-    text with the frontmatter (carries the `messages:` count) stripped and
-    every generated Telegram asset embed line (whose name is content-hashed
-    on a byte collision — see `_tg_asset_name`) normalized to a nameless marker.
-    Two renders of the same messages compare equal even if the count metadata
-    or a re-hashed media NAME differs, but a re-import that ADDS or REMOVES
-    media changes the marker count — so the overwrite guard sees it as a
-    different note and won't silently drop media embeds (codex + CodeRabbit,
-    PR #1295)."""
     m = re.search(r"^# ", text, re.M)
     body = text[m.start():] if m else text
     media_prefix = "![[chats/telegram/_assets/"

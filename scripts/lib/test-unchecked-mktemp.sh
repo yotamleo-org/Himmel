@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016  # fixture files are built with single-quoted
-# printf on purpose -- every `$var`/`$(...)` below is literal text the
-# fixture must contain, never an expansion in THIS shell.
+# shellcheck disable=SC2016
 set -uo pipefail
 
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

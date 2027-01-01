@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # test-requirements-resolve.sh fails closed when HIMMEL_REQUIRE_UV=1 (set by the CI
-# shards): a missing uv or an unreachable index is a FAIL, not a SKIP. Without the
-# flag both stay a SKIP. One index miss is retried. Hermetic: uv, curl and sleep
-# are stubs on a PATH that holds only the tools the suite calls.
+# shards): a missing uv or an unreachable index is a FAIL, not a SKIP.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 suite="$here/test-requirements-resolve.sh"

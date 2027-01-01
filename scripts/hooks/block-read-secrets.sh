@@ -163,6 +163,7 @@
 # Bypass: set READ_SECRETS_OK=1 in the shell that launched Claude Code
 # (Claude cannot inject env vars into hooks). Session-sticky; restart to
 # re-enable. Or comment the hook in .claude/settings.json.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -1231,7 +1232,7 @@ g4_text_traces() {
 g4_scan() {
     local w d cmd="" wrap="" wrap_val=0 need_dur=0 redir=0
     local nargs=0 nflags=0 pflag=0 nnames=0 hit=0 note="" cls=""
-    local last_secret=0 tdir=0 skip_out=0 skipv=0 a1="" a2="" showtok=0 rest name
+    local last_secret=0 tdir=0 skip_out=0 skipv=0 a1="" a2="" a3="" showtok=0 rest name
     local herecred=0 zc=0 zsec=0 xt=0 xo=0 xend=0 dsc=0 msgv=0 xskip=0 gmsg=0 gcode=${g4shadow:-0} gsub=0 gskip=0 rdr=0
     local gsc="" kflag=0 fv=0 bx=0 sd1=0 sdenv=0 scprop=0 scpv=0 scenv=0 scv="" gfv=0 gfa=0 gfx="" gfo="" gfp=""
     local re='\$\{?([A-Za-z_][A-Za-z0-9_]*)'
@@ -1352,14 +1353,14 @@ g4_scan() {
         if [ "$skipv" = 1 ]; then skipv=0; continue; fi
         case "$cmd:$d" in
             scp:-[iFoPclSJ]|rsync:-e|rsync:--rsh|rsync:--exclude|rsync:--exclude-from|rsync:--include-from|rsync:--files-from| \
-            tar:--exclude|tar:--exclude-from|tar:-X|zip:-x|7z:-x|7za:-x)
+            tar:--exclude|tar:--exclude-from|tar:-X|zip:-x|7z:-x|7za:-x|t3:--log-level|t3:--completions)
                 nflags=$((nflags + 1)); skipv=1; continue ;;
             rsync:--rsh=*|rsync:--exclude=*|tar:--exclude=*|tar:--exclude-from=*|7z:-x*|7za:-x*)
                 nflags=$((nflags + 1)); continue ;;
         esac
         case "$d" in
             -*) nflags=$((nflags + 1)) ;;
-            *)  nargs=$((nargs + 1)); [ -n "$a1" ] && a2="${a2:-$d}"; a1="${a1:-$d}" ;;
+            *)  nargs=$((nargs + 1)); [ -n "$a2" ] && a3="${a3:-$d}"; [ -n "$a1" ] && a2="${a2:-$d}"; a1="${a1:-$d}" ;;
         esac
         case "$cmd:$d" in
             setopt:-*x*|unsetopt:-*x*|unsetopt:+*x*) case "$d" in --*) ;; *) xt=1 ;; esac ;;
@@ -1492,6 +1493,7 @@ g4_scan() {
             if [ "$nargs" = 0 ] && [ "$nflags" = 0 ]; then hit=1; note="bare $cmd dumps variables"; fi
             if [ "$pflag" = 1 ] && [ "$nnames" = 0 ]; then hit=1; note="$cmd -p dumps variables"; fi ;;
         gh) if [ "$a1" = auth ] && { [ "$a2" = token ] || [ "$showtok" = 1 ]; }; then hit=1; note="gh auth token prints a credential"; fi ;;
+        t3) case "$a1 $a2 $a3" in pair\ *|"auth session issue"|"auth pairing create") hit=1; note="this t3 command prints a login" ;; esac ;;
         busctl|gdbus|dbus-send)
             if [ "$sd1" = 1 ] && [ "$sdenv" = 1 ]; then
                 hit=1; note="$cmd read of the systemd manager environment prints credentials. $G4_SD_HINT"

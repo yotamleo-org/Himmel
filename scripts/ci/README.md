@@ -35,9 +35,17 @@ applicable and is not counted; a run that left no record counts as no verdict.
 A pull request starts `pr.yml`: `secret-scan`, `leak-classes`, `security-scan`,
 `lint` (the lints of the changed lines, `scripts/ci/lint-changed.sh`), and
 `tests`, which runs what `scripts/ci/pick-tests.sh` names for the changed files, split over several runners
-when the list is long (`pick-parts.sh`). The scans read the changed files only (`scan-scope.sh`): the whole tree
+when the list is long (`pick-parts.sh`). Outside the shell and Go jobs, the picker assigns the longest
+tests first to the least loaded runner, using `other-durations.tsv` (10 seconds for unlisted entries).
+It uses the fewest runners up to `CI_MAX_SHARDS` that fit the longer of two minutes and the longest test.
+The scans read the changed files only (`scan-scope.sh`): the whole tree
 when a scan's own rules change, and in every full run on main. The package checks run when a lock file or
 a `package.json` changes; a new weakness in an unchanged package shows in the full run on main.
+
+The picker starts changed tests, nearby tests named for a changed file, package and Go tests,
+and the checks listed in `pick-tests.tsv`. It also starts tests that mention a changed or deleted
+file by its path from the repository root. A file name alone counts only in the same folder
+or its `test/` or `tests/` folder. This local rule also applies to files at the root.
 
 `ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
 if main moved, one run at a time; its summary lists the merges it covers.
@@ -57,14 +65,14 @@ jobs into one result.
 |-----|-------------|
 | `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the six lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`, three in `jira-live.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
 | `secret-scan` (feature flags) | The same step group also runs `scripts/ci/check-flags.sh`: every row of `scripts/lib/flags.tsv` is well formed, has a reader, and is inside its 14-day expiry (an expired flag turns main red too). |
-| `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over every tracked file (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. The lints of the changed lines run in the `lint` job of `pr.yml`. They are one list, `scripts/ci/lint-changed.sh`, which the check before the upload runs too; it shows every finding at once. The list itself and the lints that a change must not weaken (history comments, ticket ids, new comments, Go comments, fixed values, dropped platforms, scratch folder, test tools, pip hashes) come from the base; the others run from the change, as before. |
+| `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over every tracked file (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. On a pull request the `lint` job of `pr.yml` runs the lints of the changed lines, among them ShellCheck on the changed shell files; the check of every file runs on main. They are one list, `scripts/ci/lint-changed.sh`; it shows every finding at once. The list itself and the lints that a change must not weaken (history comments, ticket ids, new comments, Go comments, fixed values, dropped platforms, scratch folder, test tools, pip hashes) come from the base; the others run from the change, as before. |
 | `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,bitbucket,himmel-run}`, `plugins/himmel-{gh,jira}`, the `himmel-bus` and `luna-mcp` plugins, and a Node 22 floor run of `scripts/jira`. |
 | `bun-suites` / `bun-suites-result` | Two Bun parts: telegram; config-ui + luna-vitals, vault, luna-correlate, telegram-himmel and observability. Each part first runs the sandbox witness. The aggregate preserves the required `bun-suites (ubuntu-latest)` check. |
 | `shell-unit` | `scripts/ci/run-shell-tests.sh` — discovers and runs all hermetic `test-*.sh` suites under `scripts/`, skipping the SKIP_LIST entries (see below). |
 | `shell-unit` (honeytoken HOME) | Each shard runs through `scripts/ci/home-canary.sh`: `HOME` points at a temp dir holding a honeytoken `.env`, and the shard fails if the token reaches the output or the file's access time moves (a suite read `$HOME/.env`). Ceiling: a hard-coded real-home path is not seen. |
 | `shell-unit` (decoy station home) | Under that canary the runner moves each suite's `HOME` to a decoy laid out like the station (`scripts/ci/live-witness.sh`: seeded `~/.himmel/himmel.conf`, `config.json`, `~/.claude/settings.json`, `~/.claude.json`, `~/.codex/config.toml`, a decoy handover root) and unsets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`. A suite that writes, edits or deletes in a watched root fails, with the suite and path named, unless `scripts/ci/live-write-exempt.txt` quarantines it (`<glob> <reason>`). On a GitHub-hosted runner each shard also fails if a suite wrote the runner account's passwd home (`.himmel`, `.claude`, `.local/share/himmel`, `.local/state/himmel`). Every shard prints `live-witness: on, <n> suites watched, <h> hard, <w> warn`; home-canary fails a shard without it. |
 | `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
-| `unchecked-mktemp-range` (test ratchet) | The same group runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
+| `lint` (test ratchet) | `scripts/ci/lint-changed.sh` also runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
 
 ---
 

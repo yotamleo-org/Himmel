@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: The live view stops sending and says so when the key list cannot be read again, while the other pages keep answering (https://github.com/yotamleo-org/Himmel).
+# evidence: The live view and the other pages stop sending and say so when the key list cannot be read again (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # tools: bun
-# mutate: scripts/config-ui/server.ts::      if (path.startsWith("/api/agui/") && !(await awaitList())) return json({ error: NOT_CURRENT }, 503);
+# mutate: scripts/config-ui/server.ts::      if (!(await awaitList())) return json({ error: NOT_CURRENT }, 503);
 # not-shown: an already open stream and a slow read, which the tests cover; a real system store; the outside reader is a stand-in (https://bun.sh)
 set -u
 export HIMMEL_SECRETS_KEYRING=off
@@ -60,5 +60,5 @@ echo "$said"
 [ "$rc" -eq 0 ] || fail "the probe ended with exit $rc"
 case "$said" in *"live view, list read: 200"*) ;; *) fail "the live view does not answer when the list is read" ;; esac
 case "$said" in *"live view, later read failed: 503"*) ;; *) fail "the live view sends with a list it could not read again" ;; esac
-case "$said" in *"other page, later read failed: 200"*) ;; *) fail "the other pages stopped answering" ;; esac
+case "$said" in *"other page, later read failed: 503"*) ;; *) fail "the other pages send with a list it could not read again" ;; esac
 echo "EVIDENCE-CLAIM holds"

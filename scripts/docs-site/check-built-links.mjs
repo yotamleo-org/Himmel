@@ -1,11 +1,15 @@
-// scripts/docs-site/check-built-links.mjs <dist> [base]
-// Walks every built .html under <dist> (generated pages and raw passthrough
-// guides alike) and fails on a local <a href> whose route is not built or whose
-// #fragment is not an id/name on the target page. External schemes are skipped.
-// Exit 0 clean, 1 dead links found (one line each), 2 nothing to check.
+// check-built-links.mjs — fails on a local link of the built docs site whose page or #fragment does not exist.
 import fs from 'node:fs';
 import path from 'node:path';
 
+if (['-h', '--help'].includes(process.argv[2])) {
+  console.log(`Check the local links of a built docs site. External links are skipped.
+
+Usage: check-built-links.mjs <dist> [base]   (default base: /Himmel)
+
+Exit: 0 clean, 1 dead links, one line each, or <dist> is missing or unreadable, 2 no .html under <dist>.`);
+  process.exit(0);
+}
 const dist = path.resolve(process.argv[2] ?? '');
 const base = (process.argv[3] ?? '/Himmel').replace(/\/$/, '');
 

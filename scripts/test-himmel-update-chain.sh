@@ -78,6 +78,8 @@ make_mock_clone() {
     cp "$SCRIPT" "$clone/scripts/himmel-update.sh"
     local src_scripts; src_scripts="$(dirname "$SCRIPT")"
     cp "$src_scripts/guardrails/lib.sh"        "$clone/scripts/guardrails/lib.sh"
+    mkdir -p "$clone/scripts/setup"
+    cp "$src_scripts/setup/ensure-tools.sh"    "$clone/scripts/setup/ensure-tools.sh"
     cp "$src_scripts/lib/cadence-format.sh"    "$clone/scripts/lib/cadence-format.sh"
     cp "$src_scripts/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
     cp "$src_scripts/lib/load-dotenv.sh"       "$clone/scripts/lib/load-dotenv.sh"
@@ -159,6 +161,12 @@ printf '{"enabledPlugins": {"graphify@himmel": true, "graphify@mine": true}}\n' 
 mkdir -p "$CHECKOUT_DIR/.claude" "$CHECKOUT_DIR/.git/info"
 printf '/.claude/settings.local.json\n' >> "$CHECKOUT_DIR/.git/info/exclude"
 printf '{"enabledPlugins": {"graphify@himmel": true}}\n' > "$CHECKOUT_DIR/.claude/settings.local.json"
+himmel_wrote() (
+    unset HIMMEL_PROVENANCE_DIR HIMMEL_PROVENANCE_IID; export HOME="$fake_home_2"
+    . "$(dirname "$SCRIPT")/lib/provenance.sh"
+    prov_record register plugin "$1" --unit graphify@himmel --scope user --class code --row plugins --field preexisted=false --writer test
+)
+himmel_wrote "$fake_home_2/.claude/settings.json"
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" \
@@ -166,10 +174,11 @@ out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" H
 assert_eq "clean run: rc 0" "0" "$rc"
 settings_2=$(cat "$fake_home_2/.claude/settings.json")
 assert_not_contains "clean run: the graphify switch himmel wrote is gone" "graphify@himmel" "$settings_2"
-assert_not_contains "clean run: it is gone from the checkout's own local settings" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
+assert_contains "clean run: a graphify switch the install record does not know stays" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
+himmel_wrote "$CHECKOUT_DIR/.claude/settings.local.json"
 assert_contains "clean run: a graphify of the user's own stays" "graphify@mine" "$settings_2"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
-assert_contains "clean run: the apply step total matches the steps run" "\\[28/28\\] harness profiles (" "$out"
+assert_contains "clean run: the apply step total matches the steps run" "\\[26/26\\] harness profiles (" "$out"
 for id in pull marketplace jira_cli qmd_fork hermes luna_template; do
     assert_contains "clean run: table lists '$id'" "^ *$id " "$out"
 done
@@ -182,7 +191,8 @@ out_r=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok"
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" RETIRE_STUB_RC=1 \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "a clean-up that fails does not fail the update" "0" "$rc"
-assert_contains "and the steps after it still run" "\\[28/28\\] harness profiles (" "$out_r"
+assert_not_contains "the switch himmel wrote is gone from the checkout's own local settings" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
+assert_contains "and the steps after it still run" "\\[26/26\\] harness profiles (" "$out_r"
 assert_contains "clean run: qmd_fork skipped (no qmd-bin.sh in mock clone)" "qmd_fork  *skipped" "$out"
 assert_contains "clean run: hermes skipped (HERMES_HOME empty)" "hermes  *skipped" "$out"
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"
@@ -267,7 +277,7 @@ out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail"
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "abort: rc non-zero" "1" "$rc"
-assert_contains "abort: the step count still reaches its total" "\\[28/28\\] harness profiles (" "$out"
+assert_contains "abort: the step count still reaches its total" "\\[26/26\\] harness profiles (" "$out"
 assert_contains "abort: marketplace reported failed" "marketplace  *failed" "$out"
 assert_contains "abort: jira_cli not-attempted" "jira_cli  *not-attempted" "$out"
 assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out"
@@ -278,7 +288,6 @@ assert_contains "abort: advisory step (update_codex) still ran after chain failu
 assert_contains "abort: advisory step (rewire_statusline) still ran after chain failure" "statusLine re-wire" "$out"
 assert_contains "abort: advisory step (report_plugin_gap) still ran after chain failure" "plugin install-state" "$out"
 assert_contains "abort: advisory step (reconcile_plugins) still ran after chain failure" "lean plugin-set reconcile" "$out"
-assert_contains "abort: advisory step (report_guardrail_block) still ran after chain failure" "guardrail-mode block" "$out"
 assert_contains "abort: advisory step (report_cadence_stale) still ran after chain failure" "pipeline-cadence runners are STALE" "$out"
 
 echo "Test 4: --check -> prints the status table, mutates nothing (repo or ~/.claude)"
@@ -323,6 +332,29 @@ stray=$(awk '
     }
 ' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
 assert_eq "every step of the real run is in a list the preview prints" "" "$stray"
+
+assert_not_contains "check: no shfmt line with it on PATH" "WARNING: shfmt not on PATH" "$out"
+assert_not_contains "check: no timeout line with it on PATH" "WARNING: timeout not on PATH" "$out"
+
+echo "Test 4b: --check without shfmt, timeout or gtimeout -> one line each, with the command"
+farm="$TMP/no-required-tools"; mkdir -p "$farm"
+old_ifs=$IFS; IFS=:
+for d in $PATH; do ln -s "$d"/* "$farm/" 2>/dev/null || true; done
+IFS=$old_ifs
+rm -f "$farm/shfmt" "$farm/shfmt.exe" "$farm/timeout" "$farm/timeout.exe" "$farm/gtimeout"
+fake_home_4b="$TMP/fake-home-4b"; mkdir -p "$fake_home_4b"
+case "$(uname -s)" in
+    MINGW*|MSYS*) echo "  SKIP: symlinked tools do not start here" ;;
+    *)
+        out=$(USERPROFILE='' HOME="$fake_home_4b" HERMES_HOME="$TMP/no-hermes" PATH="$farm" \
+              HIMMEL_UPDATE_LOG_DIR="$TMP/check-4b-logs" \
+              HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
+              CLAUDE_USER_SETTINGS="$fake_home_4b/.claude/settings.json" \
+              bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
+        assert_contains "check: names a missing shfmt and its command" "WARNING: shfmt not on PATH — install it: .*shfmt" "$out"
+        assert_contains "check: names a missing timeout and its command" "WARNING: timeout not on PATH — install it: .*coreutils" "$out"
+        ;;
+esac
 
 echo "Test 5: hermes pull failure -> hermes failed, luna_template still runs, rc non-zero"
 make_mock_clone
@@ -516,66 +548,39 @@ assert_contains "config_ui --check owing a retry: row says what apply would do" 
 assert_eq "config_ui --check: runs nothing" "" "$calls_9"
 assert_eq "config_ui --check: keeps the marker" "yes" "$([ -f "$marker_9" ] && echo yes || echo no)"
 
-echo "Test 10: bypass_daemon wiring — --only bypass_daemon, a full update, --check, the status row"
+echo "Test 10: an update takes the old start service away, and a second one has nothing to do"
 make_mock_clone
-mkdir -p "$CHECKOUT_DIR/scripts/station-ops"
-cat > "$CHECKOUT_DIR/scripts/station-ops/bypass-service.sh" <<'STUB'
-#!/bin/sh
-printf '%s\n' "$*" >> "$BS10_CALLS"
-cat "$BS10_OUT" # read-sink-ok: a test stub reads the fixture file its suite names
-exit "$(cat "$BS10_RC")" # read-sink-ok: a test stub reads the fixture file its suite names
-STUB
-git -C "$CHECKOUT_DIR" add -A
-git -C "$CHECKOUT_DIR" commit --quiet -m "bypass-service stub"
-git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
-fake_home_10="$TMP/fake-home-test10"; mkdir -p "$fake_home_10/.himmel/state" "$TMP/bs10"
+fake_home_10="$TMP/fake-home-test10"; units_10="$fake_home_10/.config/systemd/user"; mkdir -p "$units_10" "$fake_home_10/.himmel/state"
+unit_10="$units_10/himmel-bypass-launchd.service"; : > "$unit_10"; : > "$units_10/other.service"
 claude_ok_10="$TMP/claude-ok-test10"; make_claude_stub "$claude_ok_10" 0
+bin_10="$TMP/bin-test10"; mkdir -p "$bin_10"
+# shellcheck disable=SC2016 # the stub expands these when it runs
+printf '#!/bin/sh\necho "$*" >> "$SCTL10_CALLS"\ncase "$*" in *bypass-launchd*) exit "$SCTL10_RC" ;; esac\n' > "$bin_10/systemctl"; chmod +x "$bin_10/systemctl"
+# shellcheck disable=SC2016 # the stub expands these when it runs
+printf '#!/bin/sh\n[ "$1" != bootout ] || exit "$SCTL10_RC"\n' > "$bin_10/launchctl"; chmod +x "$bin_10/launchctl"
 run_10() {
-    printf '%s\n' "$1" > "$TMP/bs10/out"; printf '%s\n' "$2" > "$TMP/bs10/rc"; shift 2
-    : > "$TMP/bs10/calls"; rc_10=0
-    out_10=$(USERPROFILE='' HOME="$fake_home_10" BS10_CALLS="$TMP/bs10/calls" BS10_OUT="$TMP/bs10/out" BS10_RC="$TMP/bs10/rc" \
-            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_10" HERMES_HOME="$TMP/no-hermes" \
+    : > "$TMP/sctl10.calls"; rc_10=0
+    out_10=$(USERPROFILE='' HOME="$fake_home_10" PATH="$bin_10:$PATH" SCTL10_CALLS="$TMP/sctl10.calls" SCTL10_RC="$1" \
+            HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$units_10" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_10" HERMES_HOME="$TMP/no-hermes" \
             CLAUDE_USER_SETTINGS="$fake_home_10/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_10/.claude" \
-            bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_10=$?
-    calls_10=$(cat "$TMP/bs10/calls")
+            bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_10=$?
+    calls_10=$(grep bypass-launchd "$TMP/sctl10.calls" || true)
 }
-
-run_10 "restarted" 0 --only bypass_daemon
-assert_eq "bypass_daemon --only: rc 0" "0" "$rc_10"
-assert_eq "bypass_daemon --only: the service script is called with exactly restart-if-changed" "restart-if-changed" "$calls_10"
-assert_contains "bypass_daemon --only: the status row says updated" "bypass_daemon  *updated" "$out_10"
-assert_not_contains "bypass_daemon --only: is not an unknown item" "unknown item" "$out_10"
-
-run_10 "not-enabled: bypass daemon is off, turn it on from your shell: himmelctl bypass on" 0 --only bypass_daemon
-assert_eq "bypass_daemon off: the update exits 0" "0" "$rc_10"
-assert_contains "bypass_daemon off: the row is skipped" "bypass_daemon  *skipped" "$out_10"
-assert_contains "bypass_daemon off: names the one command" "himmelctl bypass on" "$out_10"
-
-run_10 "deferred: a request you approved is still running" 0 --only bypass_daemon
-assert_eq "RED 10860 bypass_daemon deferred: the update exits 0" "0" "$rc_10"
-assert_contains "RED 10860 bypass_daemon deferred: the row is skipped with the reason" "bypass_daemon  *skipped  *a request you approved is still running" "$out_10"
-
-run_10 "current" 0 --only bypass_daemon
-assert_eq "bypass_daemon current: the update exits 0" "0" "$rc_10"
-assert_not_contains "bypass_daemon current: no row" "bypass_daemon  " "$out_10"
-
-run_10 "failed: restart did not load the new code" 1 --only bypass_daemon
-assert_eq "bypass_daemon failed: --only exits 1" "1" "$rc_10"
-assert_contains "bypass_daemon failed: the row says failed" "bypass_daemon  *failed" "$out_10"
-
-run_10 "restarted" 1 --only bypass_daemon
-assert_eq "bypass_daemon: a success word with a non-zero exit exits 1" "1" "$rc_10"
-assert_contains "bypass_daemon: a success word with a non-zero exit is a failure" "bypass_daemon  *failed" "$out_10"
-
-run_10 "restarted" 0
-assert_eq "bypass_daemon full update: the update exits 0" "0" "$rc_10"
-assert_eq "bypass_daemon full update: the service script is called with exactly restart-if-changed" "restart-if-changed" "$calls_10"
-assert_contains "bypass_daemon full update: the row is in the table" "bypass_daemon  *updated" "$out_10"
-
-run_10 "would restart" 0 --check
-assert_eq "bypass_daemon --check: the check exits 0" "0" "$rc_10"
-assert_eq "bypass_daemon --check: the service script is called with exactly restart-if-changed --check" "restart-if-changed --check" "$calls_10"
-assert_contains "bypass_daemon --check: the row says what apply would do" "bypass_daemon  *skipped  *check mode" "$out_10"
+run_10 1
+assert_eq "old service, stop refused: the update still ends well" "0" "$rc_10"
+assert_contains "old service, stop refused: the hand command is named" "by hand: systemctl --user disable --now himmel-bypass-launchd.service" "$out_10"
+assert_eq "old service, stop refused: the unit file stays" "yes" "$([ -f "$unit_10" ] && echo yes || echo no)"
+run_10 0
+assert_eq "old service: it is stopped and switched off" "--user disable --now himmel-bypass-launchd.service" "$calls_10"
+assert_eq "old service: the unit file is gone" "no" "$([ -f "$unit_10" ] && echo yes || echo no)"
+assert_eq "old service: another unit file stays" "yes" "$([ -f "$units_10/other.service" ] && echo yes || echo no)"
+plist_10="$fake_home_10/Library/LaunchAgents/com.himmel.bypass-launchd.plist"; mkdir -p "${plist_10%/*}"; : > "$plist_10"
+run_10 1
+assert_eq "old service on a Mac, stop refused while it is loaded: its file stays" "yes" "$([ -f "$plist_10" ] && echo yes || echo no)"
+run_10 0
+assert_eq "old service on a Mac: its file is gone" "no" "$([ -f "$plist_10" ] && echo yes || echo no)"
+run_10 0
+assert_eq "no old service: nothing is called" "" "$calls_10"
 
 echo "Test 11: luna_mcp — rebuild + try-restart on a luna-mcp change, nothing otherwise, no-unit skip, failed build never restarts"
 make_mock_clone

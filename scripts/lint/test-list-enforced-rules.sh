@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # test-list-enforced-rules.sh — tests for scripts/lint/list-enforced-rules.sh.
-#
-# The expected table is built from a fixture hook config and a fixture
-# pre-commit config, so the test pins the parse rather than today's hook set.
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 

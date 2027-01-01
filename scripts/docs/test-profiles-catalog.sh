@@ -139,7 +139,7 @@ L=scripts/lanes/plugin-profiles.json A=scripts/t3/antigravity-profiles.json C=sc
 t3_row claudeAgent Claude - no "Built-in Claude default (Artifact denied; prefer role-specific claudeAgent_<profile>)"
 t3_row codex Codex - no "Built-in plain Codex default (code builds, Minerva specs/plans, critics & research)"
 t3_row antigravity Antigravity - no "Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics)"
-t3_row claudeAgent_worker-docs Claude worker-docs no "$(purpose_in $L worker-docs)"
+t3_row claudeAgent_worker-impl Claude worker-impl no "$(purpose_in $L worker-impl)"
 t3_row claudeAgent_design Claude design yes "$(purpose_in $L design)"
 t3_row claudeAgent_creative Claude creative yes "$(purpose_in $L creative)"
 t3_row antigravity_worker Antigravity worker no "$(purpose_in $A worker)"

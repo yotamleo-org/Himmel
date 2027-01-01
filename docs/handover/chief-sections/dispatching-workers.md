@@ -50,54 +50,16 @@ brief. A salus-marked repo searches
 nothing: no route in its brief, and no search on its ticket's words.
 
 The chief writes a brief from
-[`worker-brief-template.md`](../worker-brief-template.md) and launches it headed:
+[`worker-brief-template.md`](../worker-brief-template.md) and dispatches it as a T3 Code thread
+(`t3_thread_launch`, or `delegate_task` for a child), its first line `ROUTE: <kind>`. There is no terminal launcher.
 
-```bash
-since=$(date +%s)
-setsid nohup bash scripts/handover/chief-kit/headed-arm-worker.sh --profile worker-impl \
-  --fleet <chief doc stem>.fleet.json <session-name> <brief> <signal-file> <deadline-epoch> <log> <model> \
-  >>"<log>.launcher.out" 2>&1 &
-bash scripts/handover/chief-kit/launch-confirm.sh --since "$since" <session-name> <log>
-```
-
-Run the `launch-confirm.sh` call with a Bash tool timeout of at least 250000 ms: its window is 240 s, and the tool's
-default 120 s would end it first.
-
-The launcher writes the signal file itself once the launch passes its checks; a launch that cannot write it is refused with a `LAUNCH-REFUSED` line.
-
-`--fleet` names the chief's own manifest. Without it, a managed worker is
-refused as `managed worker has no manifest reference`, or, when several
-chiefs' manifests list the doc, as `worker has multiple manifest references;
-explicit locator required`. With `--fleet`, a doc that another chief's
-manifest still lists for a worker that has not wrapped is refused as
-`unknown legacy family ownership`. Every refused or failed launch leaves one
-`LAUNCH-REFUSED <session> <reason>` line in `<log>`. The line also goes to your
-chief inbox, which wakes the waiter. The full stderr is in
-`<log>.launcher.out`. `--dry-run` runs the same worktree check and, without
-writing anything, the same fleet admission a real launch makes before it
-claims a slot: the manifest reference, a paused fleet, and a family that
-already owns the worker or ticket. A dry run that passes these checks means
-the real launch passes them too. The launcher opens each attempt with a `LAUNCH-START` line in `<log>`
-and closes an exit-0 attempt with `LAUNCH-OK`. `launch-confirm.sh` reads only
-the attempt that started at or after `--since`, the epoch taken just before
-the launch, so an earlier attempt or session never decides it. It waits up to
-240 s by default (`--secs` sets it; the waiter's relaunch of a silent worker passes 60), since a managed launch
-runs two fleet admissions and each can wait its turn for the admission lock, for that attempt to end `LAUNCH-OK` with a claude session named
-`<session-name>` running. It prints `LAUNCH-CONFIRMED <session> pid=<pid>`, or exits 1
-with a `LAUNCH-UNCONFIRMED` line on stderr, in the log and in your inbox. Never
-report a worker as running until it confirms.
-
-**The code does not follow the shared-file rule below in three places yet.** Until it
+**The code does not follow the shared-file rule below in two places yet.** Until it
 does, each refusal stands:
 
 - `gen-briefs.py` writes nothing when a worker's `Writes:` overlap a live worker's.
   An `overlap_ok` ruling for that live worker lifts it; the holds `OFF` file does not.
 - `fill_plan.py` skips the ticket as `collides <holder>`. Nothing lifts it; dispatch
   that ticket by hand.
-- `headed-arm.sh` refuses a launch whose `Writes:` overlap a live hold: it exits 2,
-  writes the holder line and the grant text to the worker log, and appends a
-  `BLOCKED launch` bullet to the brief. The holds `OFF` file lifts it
-  (`holds.py off --reason <text>` writes it).
 
 Two rules govern the fan-out. **A shared file never holds work back:** two
 workers in separate worktrees may write the same file; `next-dispatchable.sh`
@@ -323,7 +285,7 @@ line and no per-ticket reason.
   starting the worker as a T3 thread skips this gate, so do it only after confirming
   by hand that the doc has run and an open PR names the key, never for a fresh
   brief. A `gen-briefs.py` orphan resume of such a key stays refused, so relaunch
-  the worker's own ran doc with `headed-arm-worker.sh` instead. A `BYPASS` key
+  a T3 thread on the worker's own ran doc instead. A `BYPASS` key
   is printed as `bypass=<class>` and logged to `core-gate.jsonl` beside the
   brief. Run a minerva worker for each `CORE` key without `SPEC ok`.
 - **The minerva design worker launches on a key with no spec.** The
@@ -470,7 +432,7 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
   prompt, which looks like a hung worker. Tool arguments go to Builder.io servers:
   never use it on salus/PHI work. `block-agent-native-egress.sh`
   refuses the call from a salus session or when the payload names salus. `context7` needs no login. Do not launch a
-  design-profile worker unattended (`--arm`, at-jobs, overnight) until a fresh
+  design-profile worker unattended (at-jobs, overnight) until a fresh
   session has been checked to keep the token.
 <!-- mem:c5cd55be07ae -->
 - **No live session may own the target worktree.** Disjoint file sets do not
@@ -487,9 +449,8 @@ the worker's plugin set, appends the standing rules from
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
 `--mcp-config`/`--strict-mcp-config`, so a worker never sees the USER-level MCP
-roster: the implementation and docs profiles load `qmd` and `himmel-bus`, and
-the end-to-end profile also loads Playwright (a chief gets `qmd` and
-`himmel-bus` only). A worker dispatched WITHOUT the flag is
+roster: the implementation and docs profiles load `qmd`, and
+the end-to-end profile also loads Playwright (a chief gets `qmd` only). A worker dispatched WITHOUT the flag is
 unchanged in every respect, including its argv, so the worker system prompt rules must then be
 pasted into the brief. Detail:
 [`../internals/lane-calibration.md`](../../internals/lane-calibration.md).
@@ -507,8 +468,8 @@ pasted into the brief. Detail:
   at `1m`; no committed profile declares it.
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
-  A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`; a build
-  or a critic runs on a
+  A Minerva spec or plan runs on `worker-impl` (`worker-docs` has no T3 entry), `antigravity_worker`
+  or plain `codex`; a build or a critic runs on a
   worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
   refused: it needs the brief's reasoned Context line as well
   ([`lane-calibration.md`](../../internals/lane-calibration.md)).
@@ -587,17 +548,12 @@ both the same way: `ListAgents`, then `SendMessage` the worker its lock command
 (`queue-lock.sh acquire <its doc>`), your chief name and its RETASK
 token; if it is gone, relaunch it.
 `tick.sh --workers-from <manifest>` reads the same absolute docs
-from a fleet manifest that `chief-kit/fleet-manifest.sh add|remove` keeps
-(an add by hand needs `--lane <lane>`, the lane the worker runs on; `headed-arm-worker.sh --fleet` passes its own),
+from a fleet manifest that `scripts/handover/fleet-manifest.sh add|remove` keeps
+(an add needs `--lane <lane>`, the lane the worker runs on),
 re-read every sample, so a dispatch or wrap needs no waiter re-start.
-Pass `--fleet <manifest>` before the positional arguments to
-`chief-kit/headed-arm-worker.sh` and `chief-kit/close-wrapped-worker.sh` to keep
-that manifest updated automatically: launch adds its doc only after a successful
-handoff; close removes its doc only on a successful close (including benign
-prune skips). Failed/refused launches and closes leave the manifest unchanged.
-Without the flag, both verbs keep their existing behavior. Dry-run launches
-never update the manifest. An update failure returns nonzero and reports that
-the launch/close already happened; it does not undo it. Nonces remain chief-only
+Pass `--fleet <manifest>` to `chief-kit/close-wrapped-worker.sh` and it removes the doc
+only on a successful close (including benign prune skips). A failed or refused close leaves the manifest
+unchanged. An update failure returns nonzero and reports that the close already happened; it does not undo it. Nonces remain chief-only
 inputs to `live-state.sh --nonce`, never sourced from the manifest.
 
 A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:
@@ -606,18 +562,6 @@ routes it to `chief-kit/wrap-merged.sh` and prints `HANDLED` or `ESCALATE
 <reason>`; a judge verdict is one `chief-kit/verdict-go.sh` call. Chiefs that
 ran the hand sequences spent most of their input tokens on them
 (measured by `scripts/eval/chief-load-inventory.py`).
-
-**Lane canary**: `scripts/lanes/lane-canary.sh [--lanes a,b]
-[--timeout <sec>] [--out <report.json>] [--dry-run]` launches one no-op worker per
-lane through the real launcher and reports PASS, FAIL or SKIP with the time to
-the first Results bullet. Run it after a station update or a lane change; the
-unit suites check the generated command, this checks that a worker on the lane
-actually starts, registers, receives its brief and writes a bullet. Lanes run
-one at a time, and a lane whose backend is not configured is SKIP. The report
-lands at `<handover root>/.canary/latest.json`, the file the board reads. A lane
-whose launcher refuses on its usage (exit 11, for example OpenRouter credit under
-`OPENROUTER_MIN_CREDIT_USD`) reports FAIL, not SKIP: read the detail column
-before treating it as a lane defect.
 
 **Worker tabs** (on by default): every worker a chief dispatches, judges
 and resumes included, opens as a tab in one Konsole host window per chief instead
@@ -655,14 +599,6 @@ environment; the switch passes to successor chiefs through the environment.
   (`WARN: tab host for <chief> busy`), when D-Bus cannot open its tab
   (`WARN: tab launch`), on
   macOS, for chief launches, and when `HIMMEL_CONSOLE_NAME` is unset.
-- A bypass-granted launch from the bypass launch service (or its hand-started
-  daemon) joins an existing host window as a tab, with the granted
-  flags only in that tab's command (`HIMMEL_WORKER_SESSION_TABS=join`). It never
-  creates the host window: with none open it opens a window of its own, which
-  is never recorded and never adopted by a later launch or chief.
-  `himmelctl bypass on` records tabs for the service by default; run it with
-  `HIMMEL_WORKER_SESSION_TABS=0` to record none, and the service's launches then
-  open windows of their own.
 - The host's `HIMMEL-tabs-` title keeps the KWin rule that places new
   `HIMMEL-` windows matching it.
 - Limits: the tick's dead-window sweep does not close a host window. A host

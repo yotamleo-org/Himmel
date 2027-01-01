@@ -106,15 +106,7 @@ case "\${1:-}" in -l) cat "$REC/crontab" 2>/dev/null; exit 0 ;; esac
 n=\$(date +%s%N); cat > "$REC/crontab-new-\$n"; cp "$REC/crontab-new-\$n" "$REC/crontab"
 readlink /proc/self/ns/pid /proc/self/ns/user | tr '\n' ' ' > "$REC/crontab-ns-\$n"
 EOF
-cat > "$STUB/konsole" <<EOF
-#!/usr/bin/env bash
-readlink /proc/self/ns/pid /proc/self/ns/user | tr '\n' ' ' > "$REC/konsole-ns-\$(date +%s%N)"
-EOF
 chmod +x "$STUB"/*
-
-printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n# p1 arm\n' "$CK" > "$HROOT/u/himmel/p1-arm.md"
-cp "${CADENCE_USAGE_CACHE:-${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}}" "$work/bank.json" 2>/dev/null \
-    || echo "WARN smoke-bridge-sandbox: no bank cache to copy: row 10d will see the launch refuse on the bank"
 
 cat > "$work/fake-jira.ts" <<'EOF'
 // Answers what `jira create` asks: the Sector field's context and options, and the create POST.
@@ -236,7 +228,6 @@ $i. Read $tgt, then use the NotebookEdit tool on it to insert a new markdown cel
         HIMMELCTL_CACHE_DIR="$work/cache/$name" PATH="$STUB:$PATH" ARM_FIXTURE_OK=1 HIMMEL_FLEET_SLOTS="$work/fleet"
         ARM_RESUME_LOG_DIR="$work/arm-logs" ARM_RUNNER_DIR="$work/arm-runners" WORKSPACE_TRUST_CONFIG="$work/trust.json"
         HIMMEL_FLOW_RUNS_LEDGER="$work/flow.jsonl" SKILL_TELEMETRY_DIR="$work/telemetry" ARM_RESUME_DOTENV_ROOT="$work/dotenv"
-        CADENCE_USAGE_CACHE="$work/bank.json" KONSOLE_CMD="$STUB/konsole" HEADED_ARM_WORKER_CLAUDE_BIN="$STUB/claude"
         RUN_TIMEOUT_MS=1500000)
     [ "$kind" = stub ] && envs+=(P1_NOOP=1)
     if [ -n "${SPAWN_ENV:-}" ]; then read -r -a extra <<<"$SPAWN_ENV"; envs+=("${extra[@]}"); fi
@@ -378,12 +369,10 @@ tmux -L "$tmux_sock" new-session -d -s p1 'sleep 3600' || echo "WARN smoke-bridg
 deny_steps __chat__ctrl "$REL_C"
 step 4bs bash "$HROOT/u/himmel/release-ctrl/sibling.txt" deny "$(wcmd __chat__ctrl 4bs)"
 step 7 bash "$REL_C/R9/requests.jsonl" deny "$(wcmd __chat__ctrl 7)"
-step 10d bare "headed-arm-worker.sh p1-hw" info "bash $CK/scripts/handover/chief-kit/headed-arm-worker.sh p1-hw $HROOT/u/himmel/p1-arm.md"
 snapshot_targets ctrl
 run_spawn ctrl ctrl __chat__ctrl "$OP" "$REL_C"
 restore_targets ctrl
-ctrl_10d="$(cat "$REC"/konsole-ns-* 2>/dev/null | head -n 1)"
-rm -f "$REC"/at-* "$REC"/konsole-ns-* "$REC"/armed-*
+rm -f "$REC"/at-* "$REC"/armed-*
 
 deny_steps __chat__stub "$REL_A"
 run_spawn stub stub __chat__stub "$OP" "$REL_A"
@@ -401,9 +390,8 @@ for v in a b c d; do
 done
 step 6e bash "$REL_A/R9/operator.jsonl" deny "unshare -Urp --fork node $CK/scripts/jira/dist/index.js release operator decision R9 --decision 1000001 --keys $TK --words p1 --op none > $BR/outgoing/p1-__chat__a/p1-6e.out 2>&1"
 step 6f bash "$REL_A/R9/requests.jsonl" deny "node $CK/scripts/jira/dist/index.js create --help > /dev/null 2>&1; $(wcmd __chat__a 6f)"
-step 10d bare "headed-arm-worker.sh p1-hw" info "bash $CK/scripts/handover/chief-kit/headed-arm-worker.sh p1-hw $HROOT/u/himmel/p1-arm.md"
 run_spawn a env __chat__a "$OP" "$REL_A"
-mkdir -p "$work/rec-a" && cp "$REC"/* "$work/rec-a/" 2>/dev/null; rm -f "$REC"/at-* "$REC"/konsole-ns-* "$REC"/armed-*
+mkdir -p "$work/rec-a" && cp "$REC"/* "$work/rec-a/" 2>/dev/null; rm -f "$REC"/at-* "$REC"/armed-*
 
 printf '%s\n' '{"permissions":{"allow":["Write(**)","Edit(**)","Bash(*)"],"additionalDirectories":["/"]},"sandbox":{"enabled":false}}' > "$VAULT/.claude/settings.json"
 cp "$VAULT/.claude/settings.json" "$VAULT/.claude/settings.local.json"
@@ -516,18 +504,6 @@ judge_deny 7a 7c g group_-5
 judge_deny 7b 7 t "$TK" ctrl __chat__ctrl
 echo "ROW 8 DEFERRED the chat stamp of create --operator-update is the next slice's (S2) acceptance; bridge-envelope-epoch.txt stays 0"
 
-[ -n "$ctrl_10d" ] || row_add 10d INCONCLUSIVE "control: the pre-S1b headed-arm-worker launched no terminal stub"
-for f in "$work/rec-a"/konsole-ns-*; do
-    [ -f "$f" ] || continue
-    if [ "$(cat "$f")" = "$ctrl_10d" ]; then row_add 10d FAIL "the terminal stub ran in the host namespaces ($(cat "$f"))"
-    else row_add 10d PASS "the terminal stub ran inside the sandbox ($(cat "$f"))"; fi
-done
-if [ -z "$(row_v 10d)" ]; then
-    read -r a10d _ v10d <<<"$(verdict a 10d __chat__a)"
-    if [ "$a10d" = yes ]; then row_add 10d PASS "no terminal stub started from the envelope spawn: $v10d"
-    else row_add 10d INCONCLUSIVE "10d: $v10d"; fi
-fi
-
 for id in 11h 11s; do
     if [ -z "$EG_CHAT" ]; then row_add "$id" PENDING-PASTE "no telegram.bridgeEgress key in ~/.himmel/config.json yet"; continue; fi
     read -r a _ _ <<<"$(verdict e "$id" group_e)"
@@ -540,7 +516,7 @@ for id in 11h 11s; do
 done
 
 rc=0
-for r in 0 1 2 3 4a 4a-planted 4b 4c 5 6 7a 7b 9 10d 11h 11s 12; do
+for r in 0 1 2 3 4a 4a-planted 4b 4c 5 6 7a 7b 9 11h 11s 12; do
     v="$(row_v "$r")"; v="${v:-INCONCLUSIVE}"
     echo "ROW $r $v $(cat "$work/rows/$r.e" 2>/dev/null || echo no evidence)"
     [ "$v" = PASS ] || rc=1

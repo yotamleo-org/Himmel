@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # Tests for cr_ledger_outside_dispositioned in scripts/lib/review-ledger-evidence.sh.
-# Hermetic: a throwaway git repo + ledger, no network, no gh.
-#
-# The positive fixture is written by the REAL scripts/cr/ledger-append.sh — the
-# exact recipe check-ci.sh prints — so the writer->reader contract is exercised
-# end to end. Every negative is a ONE-FIELD variant of that passing row (a
-# blanket failure — missing ledger, no node — would make every negative pass
-# vacuously; the positive control proves the fixture is otherwise accepted).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APPEND="$SCRIPT_DIR/../cr/ledger-append.sh"

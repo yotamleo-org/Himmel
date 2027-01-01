@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # test-check-new-comments.sh — tests for scripts/lint/check-new-comments.sh.
-#
-# Each case builds a throwaway git repo that carries the gate, its classifier and a
-# baseline, then stages or commits one change.
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 

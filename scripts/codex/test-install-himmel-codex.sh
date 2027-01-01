@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for install-himmel-codex.sh.
-# No real Codex install needed: a stub `codex` CLI simulates
-# `plugin marketplace list/add` and `plugin list/add`, driven by test-controlled
-# state files, and records every mutating call to a log. Asserts the installer is
-# idempotent (no re-add when already installed+enabled), registers the himmel
-# marketplace when absent, adds only the missing plugins and honours --dry-run.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

@@ -12,6 +12,20 @@ set -uo pipefail
 # shellcheck source=lib-test-block-destructive.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib-test-block-destructive.sh"
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -n "${lang_told:-}" ] || { printf "lang-seen:%s\n" "$(printenv LANG || echo unset)" >&2; lang_told=1; } ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    lang_out=$(bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$lang_dir" -- \
+        env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" "$BASH" "$HOOK" 2>&1 </dev/null) || :
+    lang_seen="$lang_seen$(printf '%s\n' "$lang_out" | sed -n 's/^lang-seen://p' | sed -n 1p)|"
+done
+rm -rf "$lang_dir"
+assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
+
 assert_rc "rm -rf /tmp/x"              2 "$(run_case "$(j_bash 'rm -rf /tmp/x')")"
 assert_rc "rm -fr x"                   2 "$(run_case "$(j_bash 'rm -fr x')")"
 assert_rc "rm.exe -rf x"               2 "$(run_case "$(j_bash 'rm.exe -rf x')")"
@@ -307,6 +321,12 @@ assert_rc "R8- grep -n taskkill file"       0 "$(run_case "$(j_bash 'grep -n tas
 assert_rc "R9+ kill -9 1234"                2 "$(run_case "$(j_bash 'kill -9 1234')")"
 assert_rc "R9- kill -TERM 1234"             0 "$(run_case "$(j_bash 'kill -TERM 1234')")"
 assert_rc "R9- pkill -9 node (no boundary)" 0 "$(run_case "$(j_bash 'pkill -9 node')")"
+for r9_form in '-KILL' '-SIGKILL' '-s KILL' '-s 9' '-sKILL' '-s SIGKILL' '-n 9' '-s "KILL"' '--signal=KILL' '--signal 9'; do
+    assert_rc "R9+ one more form: $r9_form"  2 "$(run_case "$(j_bash "kill $r9_form 1234")")"
+done
+for r9_form in '-s TERM' '-n 15' '--signal=TERM' '-s 91' '-0'; do
+    assert_rc "R9- still allowed: $r9_form"  0 "$(run_case "$(j_bash "kill $r9_form 1234")")"
+done
 assert_rc "R10- logoff-script.sh run"       0 "$(run_case "$(j_bash 'logoff-script.sh run')")"
 assert_rc "R11+ reg add hklm\\software"     2 "$(run_case "$(j_bash 'reg add hklm\software\x /v y /d z')")"
 assert_rc "R11- reg query hklm\\software"   0 "$(run_case "$(j_bash 'reg query hklm\software\x')")"
@@ -327,5 +347,29 @@ done
 assert_rc "13321 rtk run quoted program" 2 "$(run_case "$(j_bash "rtk run 'rm' -rf x")")"
 assert_rc "13321 rtk git status"         0 "$(run_case "$(j_bash 'rtk git status')")"
 assert_rc "13321 rtk proxy ls"           0 "$(run_case "$(j_bash 'rtk proxy ls -la')")"
+
+started='chmod -x .git/hooks/pre-commit'
+assert_rc "13389 control: the command alone" 2 "$(run_case "$(j_bash "$started")")"
+for w in 'find . -name x -exec @ \;' 'find . -execdir @ {} +' 'fd x -x @' 'fd x --exec-batch @' 'parallel @ ::: a' "parallel -j 2 '@' ::: a" 'parallel --halt now,fail=1 @ ::: a' \
+    'watch -n 5 @' "watch '@'" 'flock f @' "flock -w 5 f -c '@'" 'taskset -c 0 @' 'systemd-run --user -p A=b @' "script -qc '@' /dev/null" \
+    "su -c '@' user" "ssh -o ProxyCommand='@' host" "rsync -a -e '@' a b:c" "rsync --rsync-path='@' a b:c" \
+    "tar -cf a.tar -I '@' d" "tar -xf a.tar --to-command='@'" "tar -cf a.tar --checkpoint-action=exec='@' d" \
+    "git -c alias.x='!@' x" "git -c core.pager='@' log" "git rebase -x '@' main" 'git bisect run @' "git submodule foreach '@'" \
+    "git fetch --upload-pack '@' origin" 'sudo flock f @' 'fd -Hx @' 'fd -HIx @' 'fd -HX @' 'fd x --exec=rm -r' 'fd x --exec-batch=rm -r' \
+    'parallel --pipe --block 10M @' 'parallel --env A @ ::: a'; do
+    assert_rc "13389 started: $w" 2 "$(run_case "$(j_bash "${w//@/$started}")")"
+done
+for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel echo ::: a b' 'watch git status' 'flock f git fetch' 'taskset -c 0 ls' \
+    'systemd-run --user --scope ls' "script -qc 'ls' /dev/null" "su -c 'id' user" "rsync -a -e 'ssh -i k' a b:c" \
+    'tar -I zstd -cf a.tzst d' 'git -c core.pager=less log' "git -c alias.x='log -1' x" "git rebase -x 'git status' main" 'git bisect run ls' \
+    "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin' \
+    "git commit -m 'flock f @'" "gh pr create --title t --body 'watch @'" "grep 'flock f @' notes.md" 'echo flock f @' \
+    'fd -ex main' 'fd -tx' 'fd -ex rm -r' 'parallel --pipe --block 10M cat'; do
+    assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "${w//@/$started}")")"
+done
+body="echo $(printf 'x%.0s' {1..6000})"
+for w in "find . -exec sh -c '@' \\;" "docker exec box sh -c '@'"; do
+    assert_rc "13389 a long harmless body: $w" 0 "$(run_case "$(j_bash "${w//@/$body}")")"
+done
 
 finish_suite a

@@ -8,8 +8,8 @@ ones whose precondition holds, and nothing schedules itself except `morning-repo
 The wizard menu is not a hand-written list. It reads
 `scripts/himmelctl/lib/cadence-registry.json`, one row per cadence, and a
 staleness lint asserts each row's script still exists and still exposes
-`arm`, `status` and `disarm`. This page is derived from that file; when the two
-disagree, the JSON wins.
+`arm`, `status` and `disarm`. The table below is generated from that file by
+`bash scripts/docs/gen-cadence-table.sh`.
 
 ## The common interface
 
@@ -43,20 +43,42 @@ choose a time that avoids other long jobs and set it with
 `/himmel-doctor` warns when the local server is running,
 the index is over two days old and no refresh is scheduled.
 
+## When a cadence fails
+
+A failed run goes through `scripts/luna/cadence-alert.sh`. Where the state database is on, it is kept as one row per cause: what,
+how often, since when and who has it. The Status page shows the open ones, and a good run closes them. Paths, numbers and
+hashes do not make a new cause, and the same cause is told at most once a day.
+
+- **Telegram** gets what only you can solve or what can lose data: the notes vault cannot be committed, a security finding, a sign-in, a changed settings file, a refused account key, a disk or memory that runs full, a failed backup, a state database that is broken.
+- **The chief's inbox** gets one line for every other new cause. It is the file or link `~/.himmel/state/chief-inbox.tsv`; without it Telegram gets these too.
+  An alert that gives no cause goes there too, whatever it is about.
+- A warning of the doctor stands on the page only, and so does a job of the notes search while that is switched off on purpose.
+- For the author of a job: `findings <worker> <doctor-output>` hands over all findings of a run at once and ends those that are gone; it exits 3 where no rows are kept, and then nothing was told. `noted <worker> <reason> <log>` keeps the row of an alert the job has told itself. `CADENCE_ALERT_EACH=1` tells every new reason, for a dated report. A job with its own `CADENCE_ALERT_FILE` keeps no rows.
+- `node scripts/state/himmel-state.mjs alert close <id> "<why>"` ends the row of a job you have removed.
+
+Without the state database every failure goes to Telegram, once until the next good run. Only one that gives no cause goes to the chief's inbox, where there is one.
+
+The weekly security audit is told each time it finds something new, also while an earlier finding is still open.
+
 ## Registry cadences (offered by the install wizard)
 
-| Id | Script | Offered when | What it does |
-|---|---|---|---|
-| `pipeline` | `scripts/luna/pipeline-cadence.sh` | a vault exists | Daily fetch-health, harvest and synthesize, plus weekly health runs against the vault. The one wizard-recommended cadence. `arm --vault <path>` |
-| `qmd` | `scripts/luna/qmd-cadence.sh` | a vault exists | Daily qmd update, embed and completeness assert over every configured collection, so the index never goes silently stale |
-| `vault-stall` | `scripts/luna/vault-stall-cadence.sh` | a vault exists | Every 15 minutes: detect a stalled vault auto-commit (paths are staged and either the newest commit is older than `VAULT_STALL_MIN` minutes, default 25, or a path that a pass first saw staged that long ago has been in no commit since, so another writer's commit does not hide the stall; the check's own repair commit restarts that wait), remediate only the known-benign pre-commit refusals (and tell the live chief what it repaired), alert on everything else without echoing the secret. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>` |
-| `drift-fix` | `scripts/upstreams/drift-fix-cadence.sh` | always | Nightly `/drift-fix` (bump auto-bumpable pins, open an ordinary PR) and `/fork-resync` (rebase carried forks, audit only). Stops at the PR or audit; never merges. Extra flag `--resync-time` |
-| `upstream-watch` | `scripts/upstreams/upstream-watch-cadence.sh` | always | Daily scan of himmel's open upstream PRs and issues for a delta. No Claude session; Telegram-notified only when something changed |
-| `security-audit` | `scripts/security/security-audit-cadence.sh` | always | Weekly read-only diff of existing GitHub, Snyk, Arnica and CodeRabbit findings; optional sources skip. No new scan, paid call or LLM call. `arm --day 0-6 --time HH:MM` (default Monday 07:00). See [setup and sources](#weekly-security-findings-audit) |
-| `doctor` | `scripts/doctor-cadence.sh` | always | Daily `himmel-doctor` run from the primary checkout. A FAIL or a new WARN goes to Telegram and the statusline shows the counts. Report only, fixes nothing. Cron only (Linux, macOS) |
-| `rollup` | `scripts/eval/rollup-cadence.sh` | always | Weekly (Monday 06:00 local) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read. Runs `weekly-rollup.py write --versions 2` from the primary checkout: git and local scripts only, no Claude session, no usage. Its first run back-fills 12 weeks. Also accepts `run` and `arm --day 0-6 --time HH:MM`; Configure shows it as a switch. Until it has run, Trends says whether the job is off or on and not run yet |
-| `pull-cadence` | `scripts/luna-vitals/connectors/pull-cadence.sh` | `GOOGLE_HEALTH_REFRESH_TOKEN` is set | Daily Google Health connector pull to a review artifact. No Claude session. Setup: [luna/google-health-connector-setup.md](luna/google-health-connector-setup.md) |
-| `himmel-update` | `scripts/himmel-update-cadence.sh` | installed from a git checkout | Hourly `himmel-update.sh --rebuild-stale`: rebuilds and restarts the built parts (config UI, Jira CLI, bypass launcher, marketplace) after your checkout has moved. It pulls nothing. A failed run raises the shared `cadence-alert.sh` alert. Uninstall does not remove it; run `disarm` first |
+<!-- BEGIN GENERATED cadence-table -->
+_Generated from `scripts/himmelctl/lib/cadence-registry.json` by `scripts/docs/gen-cadence-table.sh`. Edit the registry and run `bash scripts/docs/gen-cadence-table.sh`._
+
+| Id | Label | Script | Offered when | What it does |
+|---|---|---|---|---|
+| `pipeline` | luna pipeline | `scripts/luna/pipeline-cadence.sh` | a vault exists | Daily fetch-health/harvest/synthesize + weekly health runs against the vault. Marked recommended in the registry. `arm --vault <path>` |
+| `qmd` | qmd reindex | `scripts/luna/qmd-cadence.sh` | a vault exists | Daily qmd update+embed+completeness assert over every configured collection. Keeps the index from going silently stale |
+| `drift-fix` | upstream drift-fix | `scripts/upstreams/drift-fix-cadence.sh` | always | Nightly /drift-fix (bump auto-bumpable pins, open an ordinary PR) + /fork-resync (rebase carried forks, audit-only) — stops at the PR/audit, never merges. Extra flag `--resync-time` |
+| `upstream-watch` | upstream PR/issue watch | `scripts/upstreams/upstream-watch-cadence.sh` | always | Daily scan of himmel's open upstream PRs/issues for a delta — no claude session, Telegram-notified only when something changed |
+| `security-audit` | weekly security findings audit | `scripts/security/security-audit-cadence.sh` | always | Weekly read-only diff of existing GitHub, Snyk, Arnica and CodeRabbit findings; optional sources skip without scanning or paid calls. No LLM call. `arm --day 0-6 --time HH:MM` (default Monday 07:00). See [setup and sources](#weekly-security-findings-audit) |
+| `doctor` | himmel-doctor daily check | `scripts/doctor-cadence.sh` | always | Daily himmel-doctor run from the primary checkout; a FAIL or a new WARN goes to Telegram and the statusline shows the counts — report only, fixes nothing. Cron only (Linux/macOS) |
+| `rollup` | weekly roll-up | `scripts/eval/rollup-cadence.sh` | always | Weekly (Monday 06:00 local) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read — git and local scripts only, no claude session, no usage. Runs `weekly-rollup.py write --versions 2` from the primary checkout; its first run back-fills 12 weeks. Also accepts `run` and `arm --day 0-6 --time HH:MM`; Configure shows it as a switch, and Trends says whether it is off or on and not run yet |
+| `pull-cadence` | Google Health vitals pull | `scripts/luna-vitals/connectors/pull-cadence.sh` | `GOOGLE_HEALTH_REFRESH_TOKEN` is set | Daily Google Health connector pull to a review artifact — no claude session; only offered once GOOGLE_HEALTH_REFRESH_TOKEN is configured (docs/luna/google-health-connector-setup.md). Setup: [luna/google-health-connector-setup.md](luna/google-health-connector-setup.md) |
+| `vault-stall` | vault auto-commit stall watch | `scripts/luna/vault-stall-cadence.sh` | a vault exists | Every 15 min: detect a stalled vault auto-commit, remediate only known-benign pre-commit refusals under handovers/ (shellcheck/check-json exclude, closed-shape gitleaks allowlist), alert on everything else without the secret. Marked VM-proof gated in the registry. Triggers when paths are staged and either the newest commit is older than `VAULT_STALL_MIN` minutes (default 25), or a path that a pass first saw staged that long ago has been in no commit since, so another writer's commit does not hide the stall; the check's own repair commit restarts that wait. Tells the live chief what it repaired. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>` |
+| `state-pulse` | station state pulse | `scripts/observability/station-state-pulse.sh` | always | Every 15 min: sync the station to main, drain the owed spool, refresh usage, chief load, the Jira copy and the board, tell the running T3 chief about unsigned designs, and once a day report wrong ticket states and pull requests without an owner; silent on success, a CRITICAL alert on any failed step. User timer, else a cron line |
+| `himmel-update` | hourly rebuild after updates | `scripts/himmel-update-cadence.sh` | installed from a git checkout | Hourly: rebuild and restart the built parts a moved checkout left behind; it pulls nothing. systemd user timer, LaunchAgent or cron. Runs `himmel-update.sh --rebuild-stale` (config UI, Jira CLI, marketplace), and rotates `hook-runs.jsonl` daily by rename (8 days plain, gzipped after, 90 days kept; normal updates run the rotation too). A failed run raises `cadence-alert.sh`. Uninstall does not remove it; run `disarm` first |
+<!-- END GENERATED cadence-table -->
 
 `morning-report` (`scripts/handover/morning-report-cadence.sh`) is not in the
 registry, so the install wizard does not offer it. It runs daily at 07:10 local
@@ -66,6 +88,9 @@ reschedules one you disarmed. `himmel-doctor` warns when the newest report is
 over 36 hours old.
 On the Himmel repository it also opens or refreshes a pull request when a merged
 release note is missing from `CHANGELOG.md`.
+Before the report, each run checks the API credit readings and sends one
+`cadence:api-credit` alert for each expiry date that is 14 days away or less
+with more than a tenth of its grant projected to go unused.
 
 `history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
 the registry either, so the install wizard does not offer it, and nothing

@@ -41,7 +41,6 @@ case "${1:-}" in
             printf 'post-merge-refresh: ERR refused: parent process %s is not the armed runner\n' "$PPID" >&2
             exit 2
         fi
-        # A runner armed before the code map left passes both or graph until the update after the one that brought this file.
         [ "$2" != graph ] || exit 0
         ;;
     *) pmr_usage ;;

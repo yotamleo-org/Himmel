@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
 # test-real-state-guard.sh — a test on the station cannot write real station state.
-#
-# WHY: an earlier keyring guard's own probes touched real state, so nothing here can. Every tool a
-# door reaches is a recorder first on PATH, HOME and every state root sit under one temp dir, the
-# session bus is dead, and the suite aborts unless each tool resolves to its recorder. The guard's
-# add-only seams make a temp dir and the recorders count as real: a door that fails to refuse reaches
-# a recorder or a temp file, which is what the row counts, and never the real thing.
-#
-# Rows run from this file, so this suite is itself the ancestor test signal. A row that needs a real
-# session runs under $CLAUDE_STUB, a shebang script whose process name is claude: the walk stops there.
 set -uo pipefail
-export HIMMEL_BILLED_OK=1
 
 [ "$(uname -s)" = Linux ] || { echo "SKIP - the guard does not run off Linux"; exit 0; }
 
@@ -37,7 +27,7 @@ BIN="$TMP/bin"
 mkdir -p "$BIN"
 export REC="$TMP/calls.log"
 export UNGUARDED_LAUNCH_OK=1
-for t in bun qmd node graphify; do
+for t in bun qmd node; do
   # shellcheck disable=SC2016
   printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"$REC"\nexit 0\n' "$t" >"$BIN/$t"
 done
@@ -69,7 +59,7 @@ export TELEGRAM_ACCESS_PATH="$TMP/no-access.json"
 unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_TEST_FIXTURE NODE_ENV HIMMEL_SECRETS_KEYRING CREDENTIALS_DIRECTORY KSTUB_STORE KSTUB_LOG \
   FAILURE_ROUTE_INBOX_SEND FAILURE_ROUTE_JIRA FAILURE_ROUTE_SWEEP_CMD ROADMAP_QMD_BIN
 
-for tool in secret-tool busctl bun qmd node graphify; do
+for tool in secret-tool busctl bun qmd node; do
   [ "$(command -v "$tool")" = "$BIN/$tool" ] || { echo "FAIL - suite guard: $tool does not resolve to the recorder"; exit 1; }
 done
 
@@ -950,54 +940,6 @@ rc=0; env HOME="$TMP/me-hermetic-home2" bash "$ME" --env "$TMP/me.env" --vault "
 eq "ME4 a test's --vault link into a real vault exits 77" "$rc" 77
 if [ -e "$FAKE_REAL/me-vault" ]; then fail "ME4 a test created the real vault dir"; else pass "ME4 a test created no vault dir"; fi
 
-AU="$root/scripts/graphify/ast-update.sh"
-mkdir -p "$FAKE_REAL/au-corpus"
-reset
-rc=0; bash "$AU" "$FAKE_REAL/au-corpus" >"$TMP/au.out" 2>&1 || rc=$?
-eq "AU1 a test's ast-update on a real corpus exits 77" "$rc" 77
-eq "AU1 graphify never ran" "$(calls 'graphify update')" 0
-if [ -e "$FAKE_REAL/au-corpus/graphify-out" ]; then fail "AU1 the real graphify-out was created"; else pass "AU1 the real graphify-out was not created"; fi
-reset
-as_session bash "$AU" "$FAKE_REAL/au-corpus" >"$TMP/au.out" 2>&1
-has "AU2 a real session's ast-update runs graphify" "$REC" "graphify update"
-mkdir -p "$TMP/au-hermetic"
-reset
-bash "$AU" "$TMP/au-hermetic" >"$TMP/au.out" 2>&1
-has "AU3 a test's ast-update on a temp corpus stays local" "$REC" "graphify update"
-
-GCS="$root/scripts/graphify/graph-cadence.sh"
-git init -q "$FAKE_REAL/gc-himmel"
-GC_ENV=(env GRAPH_CADENCE_HIMMEL_ROOT="$FAKE_REAL/gc-himmel" GRAPH_CADENCE_DOTENV_ROOT="$TMP/gc-dotenv" GRAPH_CADENCE_LEDGER_ROOT="$FAKE_REAL/gc-ledger"
-  GRAPH_CADENCE_WORKTREE_DIR="$FAKE_REAL/gc-wt" GRAPH_CADENCE_AST_UPDATE="$BIN/qmd" GRAPH_CADENCE_GRAPH_PUBLISH="$BIN/qmd" GRAPH_CADENCE_MERGE_ON_GREEN="$BIN/qmd")
-reset
-rc=0; "${GC_ENV[@]}" bash "$GCS" >"$TMP/gc.out" 2>&1 || rc=$?
-eq "GC1 a test's graph-cadence on a real worktree exits 77" "$rc" 77
-if [ -e "$FAKE_REAL/gc-ledger" ] || [ -e "$FAKE_REAL/gc-wt.log" ]; then fail "GC1 a test's graph-cadence wrote its ledger or log"; else pass "GC1 a test's graph-cadence wrote nothing"; fi
-rc=0; "${GC_ENV[@]}" "$CLAUDE_STUB" bash "$GCS" >"$TMP/gc.out" 2>&1 || rc=$?
-eq "GC2 a real session's graph-cadence is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
-if [ -d "$FAKE_REAL/gc-ledger/.graph-cadence" ]; then pass "GC2 a real session's graph-cadence writes its ledger"; else fail "GC2 a real session's graph-cadence writes its ledger ($(head -c 300 "$TMP/gc.out"))"; fi
-git init -q "$TMP/gc-himmel-t"
-GC_T_ENV=(env GRAPH_CADENCE_HIMMEL_ROOT="$TMP/gc-himmel-t" GRAPH_CADENCE_DOTENV_ROOT="$TMP/gc-dotenv" GRAPH_CADENCE_WORKTREE_DIR="$TMP/gc-wt-t"
-  GRAPH_CADENCE_AST_UPDATE="$BIN/qmd" GRAPH_CADENCE_GRAPH_PUBLISH="$BIN/qmd" GRAPH_CADENCE_MERGE_ON_GREEN="$BIN/qmd")
-reset
-rc=0; "${GC_T_ENV[@]}" GRAPH_CADENCE_LEDGER_ROOT="$FAKE_REAL/gc-ledger3" bash "$GCS" >"$TMP/gc.out" 2>&1 || rc=$?
-eq "GC3 a test's graph-cadence with a real ledger root exits 77" "$rc" 77
-if [ -e "$FAKE_REAL/gc-ledger3" ]; then fail "GC3 a test's graph-cadence wrote a real ledger root"; else pass "GC3 a test's graph-cadence wrote no real ledger root"; fi
-rc=0; "${GC_T_ENV[@]}" GRAPH_CADENCE_LEDGER_ROOT="$TMP/gc-ledger4" bash "$GCS" >"$TMP/gc.out" 2>&1 || rc=$?
-eq "GC4 a test's graph-cadence with a temp ledger root is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
-
-RG="$root/scripts/graphify/refresh-graph-map.sh"
-mkdir -p "$FAKE_REAL/rg-corpus"
-RG_ARGS=(--name t --corpus-root "$FAKE_REAL/rg-corpus" --maps-dir "$FAKE_REAL/rg-maps" --title T --slug s --no-update)
-rc=0; bash "$RG" "${RG_ARGS[@]}" >"$TMP/rg.out" 2>&1 || rc=$?
-eq "RG1 a test's refresh of a real corpus exits 77" "$rc" 77
-if [ -e "$FAKE_REAL/rg-corpus/graphify-out" ] || [ -e "$FAKE_REAL/rg-maps" ]; then fail "RG1 a test's refresh wrote a real out or maps dir"; else pass "RG1 a test's refresh wrote nothing"; fi
-rc=0; as_session bash "$RG" "${RG_ARGS[@]}" >"$TMP/rg.out" 2>&1 || rc=$?
-eq "RG2 a real session's refresh is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
-mkdir -p "$TMP/rg-hermetic"
-rc=0; bash "$RG" --name t --corpus-root "$TMP/rg-hermetic" --maps-dir "$TMP/rg-hermetic-maps" --title T --slug s --no-update >"$TMP/rg.out" 2>&1 || rc=$?
-eq "RG3 a test's refresh of a temp corpus stays local" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
-
 SE="$root/scripts/cloud/setup-env.sh"
 SE_ROOT="$FAKE_REAL/cloud-root"
 mkdir -p "$TMP/cloudbin" "$TMP/stubq"
@@ -1016,17 +958,15 @@ SE_ENV=(env PATH="$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$SE_ROOT")
 reset
 rc=0; "${SE_ENV[@]}" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
 eq "SE1 a test's setup-env on the station exits 77" "$rc" 77
-eq "SE1 graphify never ran" "$(calls 'graphify update')" 0
 eq "SE1 the qmd index was never touched" "$(calls qmdb)" 0
 reset
 rc=0; "${SE_ENV[@]}" "$CLAUDE_STUB" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
 eq "SE2 a real session's setup-env exits 0" "$rc" 0
-has "SE2 a real session's setup-env rebuilds the graph" "$REC" "graphify update"
 has "SE2 a real session's setup-env indexes qmd" "$REC" "qmdb collection add"
 reset
 "${SE_ENV[@]}" bash "$SE" --dry-run >"$TMP/se.out" 2>&1
-eq "SE3 a test's --dry-run changes nothing and is not refused" "$(calls 'graphify update')" 0
-has "SE3 the dry run prints its plan" "$TMP/se.out" "step=graphify-graph"
+eq "SE3 a test's --dry-run changes nothing and is not refused" "$(calls 'qmdb collection add')" 0
+has "SE3 the dry run prints its plan" "$TMP/se.out" "step=qmd-index"
 mk_se_root "$TMP/cloud-root-t"
 reset
 rc=0; env PATH="$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$TMP/cloud-root-t" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
@@ -1038,15 +978,6 @@ eq "SE5 a stub qmd with a real root is refused" "$rc" 77
 rc=0; env PATH="$TMP/stubq:$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$TMP/cloud-root-t" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
 eq "SE6 a stub qmd with a temp root is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
 
-reset
-rc=0; "${GC_T_ENV[@]}" GRAPH_CADENCE_WORKTREE_DIR="$FAKE_REAL/gc-wt5" GRAPH_CADENCE_LEDGER_ROOT="$TMP/gc-ledger5" bash "$GCS" >"$TMP/gc.out" 2>&1 || rc=$?
-eq "GC5 a real worktree with a temp corpus is refused" "$rc" 77
-rc=0; "${GC_T_ENV[@]}" GRAPH_CADENCE_HIMMEL_ROOT="$FAKE_REAL/gc-himmel" GRAPH_CADENCE_LEDGER_ROOT="$TMP/gc-ledger6" bash "$GCS" >"$TMP/gc.out" 2>&1 || rc=$?
-eq "GC6 a temp worktree with a real corpus is refused" "$rc" 77
-rc=0; bash "$RG" --name t --corpus-root "$TMP/rg-hermetic" --maps-dir "$FAKE_REAL/rg-maps4" --title T --slug s --no-update >"$TMP/rg.out" 2>&1 || rc=$?
-eq "RG4 a temp corpus with a real maps dir is refused" "$rc" 77
-rc=0; bash "$RG" --name t --corpus-root "$FAKE_REAL/rg-corpus" --maps-dir "$TMP/rg-hermetic-maps5" --title T --slug s --no-update >"$TMP/rg.out" 2>&1 || rc=$?
-eq "RG5 a real corpus with a temp maps dir is refused" "$rc" 77
 rc=0; env HOME="$FAKE_REAL/lu-home" bash "$LU" apply --vault "$TMP/lu-hermetic" >"$TMP/lu.out" 2>&1 || rc=$?
 eq "LU7 a temp vault with real backups is refused on apply" "$rc" 77
 rc=0; env HOME="$FAKE_REAL/lu-home" bash "$LU" restore --vault "$TMP/lu-hermetic" >"$TMP/lu.out" 2>&1 || rc=$?
@@ -1076,8 +1007,7 @@ shadow() {
   done
   rm -f "$d/$2"; cp "$root/$2" "$d/$2"
 }
-FO_SCRIPTS=(scripts/luna/vault-stall-cadence.sh scripts/luna-upgrade-all.sh scripts/setup/migrate-env-config.sh scripts/graphify/ast-update.sh
-  scripts/graphify/graph-cadence.sh scripts/graphify/refresh-graph-map.sh scripts/cloud/setup-env.sh)
+FO_SCRIPTS=(scripts/luna/vault-stall-cadence.sh scripts/luna-upgrade-all.sh scripts/setup/migrate-env-config.sh scripts/cloud/setup-env.sh)
 for mode in missing crash; do
   M="$TMP/fo-$mode"
   mk_mirror "$M" "$mode"
@@ -1103,9 +1033,6 @@ for mode in missing crash; do
       */vault-stall-cadence.sh) env VAULT_STALL_STATE_DIR="$FAKE_REAL/fo-state" bash "$M/$s" run --vault "$FAKE_REAL/vs-vault" >"$TMP/fo.out" 2>&1 || rc=$? ;;
       */luna-upgrade-all.sh) bash "$M/$s" apply --vault "$FAKE_REAL/lu-vault" >"$TMP/fo.out" 2>&1 || rc=$? ;;
       */migrate-env-config.sh) env HOME="$FAKE_REAL/fo-home" bash "$M/$s" --env "$TMP/me.env" >"$TMP/fo.out" 2>&1 || rc=$? ;;
-      */ast-update.sh) bash "$M/$s" "$FAKE_REAL/au-corpus" >"$TMP/fo.out" 2>&1 || rc=$? ;;
-      */graph-cadence.sh) "${GC_ENV[@]}" bash "$M/$s" >"$TMP/fo.out" 2>&1 || rc=$? ;;
-      */refresh-graph-map.sh) bash "$M/$s" "${RG_ARGS[@]}" >"$TMP/fo.out" 2>&1 || rc=$? ;;
       */setup-env.sh) env PATH="$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$SE_ROOT" bash "$M/$s" >"$TMP/fo.out" 2>&1 || rc=$? ;;
     esac
     if [ "$rc" = 77 ]; then fail "FO the guard $mode refused ${s##*/}"; else pass "FO the guard $mode does not refuse ${s##*/}"; fi

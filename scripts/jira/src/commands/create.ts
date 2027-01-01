@@ -308,11 +308,14 @@ export async function applyVersions(
     let defaultVersion: string | undefined;
     try {
       defaultVersion = earliestUnreleased(await fetchVersions(project));
-    } catch {
-      defaultVersion = undefined;
+    } catch (e) {
+      const raw = e instanceof Error ? e.message : String(e);
+      const http = /^HTTP \d{3}\b/.exec(raw);
+      const cause = e instanceof SyntaxError ? 'invalid JSON response' : http ? http[0] : raw.split(/\r?\n/, 1)[0]!.slice(0, 200);
+      throw new Error(`jira create: could not read versions for project ${project} (${cause}); nothing was created`, { cause: e });
     }
-    if (defaultVersion) fields['fixVersions'] = [{ name: defaultVersion }];
     if (defaultVersion) {
+      fields['fixVersions'] = [{ name: defaultVersion }];
       console.error(`jira: ${options.type} defaults to fixVersion ${defaultVersion}; --fix-version overrides`);
     } else {
       console.error(`jira: no unreleased version found; filing the ${options.type} with no fixVersion`);
@@ -340,7 +343,7 @@ interface PlacementOptions {
 /** The label a proposed version leaves on the ticket until the release manager confirms or moves it. */
 const proposedLabel = (v: string): string => `proposed-${labelSlug(v)}`;
 
-function assertBacklogDecision(o: PlacementOptions): void {
+export function assertBacklogDecision(o: PlacementOptions): void {
   if (o.decision !== undefined || !/^(bug|task|story)$/i.test(o.type)) return;
   const highBug = /^bug$/i.test(o.type) && /^(high|highest|critical|blocker)$/i.test(o.priority ?? '');
   const labels = (o.labels === undefined ? [] : parseLabels(o.labels)).map((l) => l.toLowerCase());

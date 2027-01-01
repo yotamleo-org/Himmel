@@ -2,23 +2,8 @@
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
 # scripts/ci/test-run-shell-tests-manifest.sh — run-shell-tests.sh under
 # SUITE_IMPACTED_FROM_BASE + SUITE_MANIFEST, end to end with
-# scripts/ci/shard-manifest-verify.sh: what a PR's fixed shards and the
-# shell-unit aggregator do on CI.
-#
-# A throwaway repo whose refs/remotes/origin/main is BASE, with a COPY of the
-# runner, the selection script, a trust list and the selector committed there:
-#
-#   RM1  a code PR: only the impacted suite runs; the manifest says so; the
-#        aggregator's verify passes
-#   RM2  a trust-path PR: the FULL sweep runs (both suites)
-#   RM3  a docs-only PR: rc 0, nothing runs, manifest + verify still green
-#   RM4  the two env vars never reach a suite the runner starts
-#   RM5  two shards: the union of their manifests verifies
-#
+# scripts/ci/shard-manifest-verify.sh.
 # Platform guard: bash-only; the shards run on Linux CI.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-manifest.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

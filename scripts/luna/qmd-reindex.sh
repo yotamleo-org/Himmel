@@ -1,154 +1,7 @@
 #!/usr/bin/env bash
 # qmd-reindex.sh — deterministic qmd index refresh: `qmd update` then
 # `qmd embed`, then a completeness assert.
-#
-# WHY: the qmd index goes stale SILENTLY. Observed once —
-# `qmd status` reported luna lastUpdated 2026-06-22 with needsEmbedding: 0 for
-# five days, so notes written 2026-06-27 were simply not searchable, and every
-# qmd-backed workflow (compounding, ingest, synthesis, recall) answered off a
-# stale index without signalling anything. This script is the RUNNER that fixes
-# that; scripts/luna/qmd-cadence.sh is the scheduler that fires it daily.
-#
-# The split is deliberate: keeping
-# them separate is what lets a ship transport invoke the SAME build
-# step on demand ("ship after a successful local reindex") without re-entering a
-# scheduler.
-#
-# DESIGN: this is a DETERMINISTIC SCRIPT, not a claude session. `qmd update` and
-# `qmd embed` are plain CLI calls, so there is no bounded-session shape here — no
-# NUL stdin, no --settings auto-approve fragment, no claude invocation at all.
-# Headless-claude billing therefore does not apply: nothing in this
-# path shells `claude`.
-# `qmd embed` uses the machine's CONFIGURED embed model, which may be remote
-# (OpenRouter on the station): read it with scripts/luna/qmd-embed-model.sh check;
-# egress is governed by the egress matrix.
-#
-# WHY A SECOND `qmd embed` (the completeness assert): `qmd embed` has a session
-# cap (--timeout, default 30 minutes). A run that hits the cap exits having
-# embedded only PART of the pending set, leaving vectors lagging the lex index —
-# which is the EXACT silently-wrong state this ticket exists to eliminate, just
-# with a fresher timestamp on it. So after embedding we call `qmd embed` again:
-# when the set is genuinely complete it is a no-op that prints
-# "All content hashes already have embeddings" and costs ~1s. A pass that
-# reports embedding work means vectors were still pending, and we fail LOUD
-# (rc=5) instead of reporting success.
-#
-# WHY THIS STILL READS A STRING (decision recorded). There
-# are two routes: query the index directly (contentvectors / vectorsvec), or
-# accept the coupling with a pinned-version note. Taking the second, and the
-# reasoning is not "cheaper":
-#   - The SQL route swaps coupling to qmd's PUBLIC CLI output for coupling to
-#     its PRIVATE schema. A renamed table or a changed vec0 layout is a tighter
-#     break, not a looser one, and it breaks with a SQL error or — worse — a
-#     silently wrong COUNT, where a reworded CLI line at least still prints.
-#   - It puts a DB-driver dependency inside a cadence whose value is being
-#     dependency-light. Under node that means better-sqlite3, whose native
-#     binding is the exact thing scripts/lib/qmd-bin.sh carries ~60 lines of
-#     recovery machinery for; a daily unattended job is the last
-#     place that belongs.
-#   - Checked first, as the ticket asked: qmd 2.6.3 offers NO machine-readable
-#     mode to prefer. `--format json` is a SEARCH option; `qmd status --format
-#     json` and `qmd collection list --json` are both silently IGNORED and print
-#     the same prose.
-# What the ticket is actually right about is the FAILURE MODE, and that is what
-# changed: an unrecognized verifier used to report "embed INCOMPLETE" (rc 5) — a
-# wrong diagnosis that would fire nightly after any reword and train the
-# operator to disarm the cadence. It now reports rc 6, "cannot read the
-# verifier", which is true and actionable. Still fail-closed either way.
-# If the operator prefers the SQL route, this is the note to overrule.
-#
-# DAEMON SAFETY: a resident `qmd mcp` daemon (the qmd-mcp-daemon scheduled task,
-# plus any MCP client holding the index) may be live while this runs. This runner
-# does NOT fence (stop/start) the daemon.
-#
-# Be precise about the evidence for that, because "verified safe" is a bigger
-# claim than what was actually measured. OBSERVED on 2026-07-25: with the daemon
-# up (PID 26420 @ localhost:8181), a full `qmd update` + `qmd embed` completed
-# without error, and the daemon was still serving on the SAME PID afterwards.
-# That is process survival + no error — it is NOT a concurrency proof: nothing
-# exercised MCP reads racing these writes, and SQLite-level read consistency
-# under concurrent access was not tested. It is enough to justify not fencing by
-# default; it is not enough to call the combination proven. If a fence is ever
-# needed, it belongs HERE, in the runner — not in the scheduler.
-#
-# COLLECTION SCOPE: all configured collections. Both `qmd update` and `qmd embed`
-# default to every collection and take `-c <name>` only to NARROW, so the bare
-# calls below are the "everything qmd knows about" scope by construction. That is
-# deliberately not a hardcoded list — a collection added later is picked up with
-# no edit here. That is the DEFAULT index (index.yml); salus is no longer a
-# collection in it. It has its own named index (salus.yml, salus.sqlite, local
-# models), refreshed by running this script again with `--index salus`.
-#
-# CONCURRENCY: no lock. The scheduled task is registered with
-# MultipleInstancesPolicy=IgnoreNew, so the cadence cannot overlap ITSELF; an
-# on-demand run racing a scheduled one is left to qmd's own SQLite locking. Cost basis for why overlap is unlikely: a full
-# local refresh measured 2026-07-25 took 16s (update) + 24s (embed, 457 chunks /
-# 81 docs) — a daily run has ~24h of headroom.
-#
-# Usage:
-#   bash scripts/luna/qmd-reindex.sh [--qmd-bin PATH] [--qmd-js PATH] [--dry-run]
-#
-#   --qmd-bin PATH   Absolute path to the qmd EXECUTABLE. Default: resolved via
-#                    scripts/lib/qmd-bin.sh's preference order,
-#                    NOT a bare `command -v qmd`. The cadence passes this
-#                    explicitly, because cron fires with a MINIMAL
-#                    PATH that does not carry the bun bin dir where qmd installs.
-#   --qmd-js PATH    Optional absolute script path passed as the first argument
-#                    to --qmd-bin, i.e. the invocation becomes
-#                    `<qmd-bin> <qmd-js> update` instead of `<qmd-bin> update`.
-#                    This is how the bun-served install is pinned: qmd's
-#                    canonical invocation there is `bun <.../dist/cli/qmd.js>`,
-#                    two tokens, and neither is a `qmd` executable. Requires
-#                    --qmd-bin.
-#   --index NAME     Refresh the named qmd index (`qmd --index NAME`) instead of the
-#                    default: its own NAME.sqlite, NAME.yml and NAME.refresh-stamp.
-#                    The embed-model precheck is skipped (it reads index.yml).
-#   --dry-run        Print the two commands that would run, execute neither.
-#
-# On verified success (see the completeness assert below) this
-# writes a refresh stamp to QMD_REFRESH_STAMP (default: alongside
-# QMD_INDEX_PATH, default $HOME/.cache/qmd/index.sqlite) that qmd-staleness.sh
-# prefers over its MAX(mtime) proxy. Never written on any failure path.
-#
-# Where the embed ended (rc 5 or verified complete) it also writes
-# QMD_REINDEX_STATE (default: `reindex-state` beside the refresh stamp; `NAME.reindex-state`
-# for a named index) as key=value lines: ts, rc, remaining (a count or "unknown"),
-# last_error (the provider error line or "none") and summary (the line the cadence
-# alert quotes). himmel-doctor C83 and cadence-alert.sh read the default index's file
-# only (a named index keeps its own NAME.reindex-state, as C49 and C56 judge the default
-# index alone); any other start clears it.
-#
-# Exit codes:
-#   0  index refreshed and verified complete
-#   1  usage / input error
-#   2  qmd executable not found or not usable
-#   3  `qmd update` failed, or the QMD_TIMEOUT_SECS deadline cut it
-#  75  BUSY — `qmd update` hit SQLITE_BUSY until QMD_REINDEX_BUSY_WAIT_SECS=180
-#      (retried every QMD_REINDEX_BUSY_RETRY_SECS=10)
-#   4  `qmd embed` failed
-#   5  embed INCOMPLETE — vectors still pending after the embed sessions. Embed
-#      sessions repeat while each embeds chunks, up to QMD_REINDEX_EMBED_MAX_SESSIONS
-#      (default 4) or QMD_REINDEX_EMBED_MAX_SECS (default 7200); two sessions in
-#      a row without progress stop it sooner. The log line names the cause
-#      (session cap, provider errors with their HTTP status, or no progress),
-#      the remaining hash count and the last provider error. QMD_REINDEX_EMBED_MAX_SECS
-#      also bounds a SESSION: each embed session gets only the budget still unspent
-#      as its deadline, so a run overshoots it by at most QMD_KILL_GRACE_SECS (5)
-#      plus the time to reap the process group (a cut session is rc 5, resumable);
-#      the rc 5 report's one hash recount adds at most QMD_REINDEX_RECOUNT_SECS (120).
-#   6  completeness assert could not READ its verifier (qmd reworded its
-#      output) — distinct from 5 on purpose; see the sentinel note below
-#   7  MODEL MISMATCH — the index holds vectors from an embed model other
-#      than the configured one; nothing was run
-#   8  `qmd cleanup` failed — vectors ARE complete and the
-#      refresh stamp is written; only the orphaned chunks remain
-#  10  EGRESS REFUSED — a remote (openai:) model is configured and the egress
-#      gate (scripts/qmd/qmd-jina-gate.mjs) denies a collection the config or
-#      the index database holds, or an OpenRouter config has no provider key
-#      in the daemon env file (absent or empty), or that file is readable by
-#      others; nothing was run
-#   9  BUSY — another embed process holds the lock after one retry;
-#      completeness is not verified and no refresh stamp is written
+# Exit: 0 ok, 1 usage, 2 no qmd, 3 update failed, 4 embed failed, 5 incomplete, 6 unreadable, 7 model mismatch, 8 cleanup failed, 9 embed busy, 10 switched off or fenced, 75 index busy.
 set -euo pipefail
 
 QMD_BIN=""
@@ -209,6 +62,14 @@ Exit: 0 ok | 1 usage | 2 qmd unusable | 3 update failed | 4 embed failed
      10 notes search switched off, maintenance marker active or unreadable, or egress refused (no qmd call made)
       9 embed BUSY (another process holds the lock after one retry)
      75 index BUSY (another qmd writer held the index past the update wait)
+
+It takes no lock of its own and does not stop a running qmd daemon: a second run
+beside it is left to qmd's own locks and ends 9 or 75.
+
+Environment (defaults):
+  QMD_REINDEX_BUSY_WAIT_SECS (180)     how long the update waits for a busy index
+  QMD_REINDEX_EMBED_MAX_SESSIONS (4)   embed sessions of one run
+  QMD_REINDEX_EMBED_MAX_SECS (7200)    time for all embed sessions together
 EOF
 }
 

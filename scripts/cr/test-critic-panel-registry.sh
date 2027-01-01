@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/test-critic-panel-registry.sh — regression guards:
-#   T2  critics.local.json MERGES per-slug over critics.json (override / append /
-#       drop-tombstone), instead of wholesale replacement.
-#   T3  CRITICS_JSON env still wins outright (no merge) — the tests/CI contract.
-# Hermetic: no network, no real key, bash 3.2 safe. Uses a stub critic (via
-# CRITIC_FIRST_PASS) that records what it was dispatched with; no hermes call.
+# test-critic-panel-registry.sh: suite for how critic-panel.sh picks and merges its registry.
 set -uo pipefail
 
 unset CR_PROFILE CRITIC_PANEL_TIERS CR_TRIVIALITY_OVERRIDE \

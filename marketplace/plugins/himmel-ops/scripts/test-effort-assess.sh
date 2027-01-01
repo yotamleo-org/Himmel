@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-effort-assess.sh — effort_assess.py ticket + version modes.
-# Expected numbers are hand-computed from the effort-assess formulas:
-#   median = kappa * (floor + sqrt(Seq(lo) * Seq(hi))) * g1_mult (non-trivial G1)
-#   mean = median * exp(sigma^2/2); P80 = median * exp(0.8416 * sigma)
-# S..S  : 0.681 * (1 + 1) = 1.362,  sigma 0.45 -> mean 1.5071, P80 1.9891
-# M..M G1: 0.681 * (1 + 2.2) * 1.2 = 2.61504, sigma 0.85 -> mean 3.7529, P80 5.3476
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 tool="$here/../skills/effort-assess/effort_assess.py"

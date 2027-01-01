@@ -58,6 +58,7 @@ scripts/codex/reap-mcp-fleet.sh
 scripts/guardrails/egress-matrix-eval.mjs
 scripts/guardrails/egress-matrix.json
 scripts/guardrails/phi-list-paths.cjs
+scripts/state/alerts.mjs
 scripts/state/db.mjs
 scripts/state/himmel-state.mjs
 scripts/state/ingest.mjs
@@ -65,6 +66,8 @@ scripts/state/ledger.mjs
 scripts/state/open-readonly.mjs
 scripts/state/reducers.mjs
 scripts/state/shadow.mjs
+scripts/state/tree-rows.mjs
+scripts/state/way-steps.mjs
 scripts/statusline/usage-cache-producer.sh
 scripts/skill-index/build-skill-index.sh
 scripts/skill-index/ensure-skill-index.sh

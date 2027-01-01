@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/lib/host-caps.sh.
-# Usage: bash scripts/lib/test-host-caps.sh
-# Hermetic: PATH stubs stand in for the hosts that cannot express the case -- a
-# no-op `chmod` for NTFS, a copying `ln` for MSYS, a `stat` that only speaks the
-# BSD dialect for macOS. None of those platforms is run here; the real-host
-# expectation below is keyed on `id -u` ONLY to know what THIS host must report.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 

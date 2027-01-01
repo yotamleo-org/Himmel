@@ -32,7 +32,7 @@ today, so a job starts from a ready environment that only changes when we change
 
 at, bubblewrap, socat, ffmpeg 6.1, gh, git, jq, curl, sudo, unzip, python3-pip, apt
 shellcheck 0.9.0; the hosted-runner base tools the suites call (procps, psmisc, rsync, xxd,
-sqlite3, bsdextrautils, file, gawk, lsof, make, netcat, iproute2, ping, ssh client, patch,
+sqlite3, bsdextrautils, file, gawk, lsof, make, netcat, iproute2, ping, ssh client and server, patch,
 tmux, expect, tree, wget, zip, zstd, less); the tools whose absence fails or SKIPs a suite
 row (bison, gcc and libc6-dev for the bwk awk build, cron, python-is-python3 for a bare
 `python`, python3-yaml, zsh 5.9, shfmt and uv, the last

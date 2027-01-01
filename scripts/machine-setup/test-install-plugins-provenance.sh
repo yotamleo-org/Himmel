@@ -246,10 +246,33 @@ else
 fi
 chmod 0600 "$HOME/.himmel/provenance.jsonl" 2>/dev/null
 
+fresh_env refused_override
+printf '{}\n' > "$CASE/elsewhere.json"
+out=$(unset HIMMEL_PLUGIN_INSTALL_TEST; run_install --scope user --settings "$CASE/elsewhere.json"); rc=$?
+assert_eq "settings override refused outside tests" 2 "$rc"
+case "$out" in *"--settings is only for tests"*) pass "override diagnostic" ;; *) fail "missing override diagnostic" ;; esac
+assert_eq "refused override unchanged" '{}' "$(cat "$CASE/elsewhere.json")"
+[ ! -e "$LEDGER" ] || fail "refused override opened a ledger"
+
+fresh_env self_install
+mkdir -p scripts/machine-setup docs/setup .claude
+cp "$script" scripts/machine-setup/
+ln -s "$repo_root/scripts/lib" scripts/lib
+cp "$TEMPLATE" docs/setup/settings-template.json
+printf '{}\n' > .claude/settings.json
+out=$(
+    unset HIMMEL_PLUGIN_INSTALL_TEST
+    eval "$(sed -n '/^install_plugins() {/,/^}/p' "$repo_root/scripts/adopt.sh")"
+    PATH="$STUB_DIR:$PATH" TARGET="$PWD" HIMMEL_ROOT="$PWD" SCOPE=project PROFILE=core DRY_RUN=0 WITH_GUARD_PLUGIN=0 install_plugins
+); rc=$?
+assert_eq "own checkout: install succeeds" 0 "$rc"
+assert_eq "own checkout: shared settings unchanged" '{}' "$(cat .claude/settings.json)"
+[ -f .claude/settings.local.json ] || fail "own checkout: no local settings"
+
 fresh_env override
 mkdir -p "$HOME/.claude"
 echo '{ "enabledPlugins": { "context7@claude-plugins-official": true } }' > "$HOME/.claude/settings.json"
-out=$(run_install --scope user --settings "$CASE/elsewhere.json"); rc=$?
+out=$(HIMMEL_PLUGIN_INSTALL_TEST=1 run_install --scope user --settings "$CASE/elsewhere.json"); rc=$?
 assert_eq "12 install rc" 0 "$rc"
 r=$(row plugin context7@claude-plugins-official)
 assert_eq "12 --settings override: context7 still reads preexisted" true "$(field "$r" .preexisted)"
@@ -305,7 +328,7 @@ refuse_case dry-run '{ "enabledPlugins": "invalid" }' enabledPlugins --dry-run
 fresh_env wrongshape-override
 mkdir -p "$HOME/.claude"
 echo '{ "enabledPlugins": "invalid" }' > "$CASE/override.json"
-out=$(run_install --scope user --settings "$CASE/override.json"); rc=$?
+out=$(HIMMEL_PLUGIN_INSTALL_TEST=1 run_install --scope user --settings "$CASE/override.json"); rc=$?
 assert_eq "15 --settings override: exit code" 3 "$rc"
 case "$out" in *"$CASE/override.json"*) pass "15 --settings override: message names the override" ;; *) fail "15 --settings override: message does not name it: $out" ;; esac
 

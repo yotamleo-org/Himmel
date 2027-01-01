@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/ci/check-actions-pinned.sh.
-#
-# Usage: bash scripts/ci/test-check-actions-pinned.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 
 GUARD="$(cd "$(dirname "$0")" && pwd)/check-actions-pinned.sh"

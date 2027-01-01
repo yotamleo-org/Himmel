@@ -2,9 +2,7 @@
 # shellcheck disable=SC2015
 # test-unwire-singlekey.sh -- hermetic tests for the single-key unwire helpers
 # (unwire-statusline.sh, unwire-himmel-repo.sh, unwire-luna-vault.sh,
-# unwire-handover-dir.sh; SC6). Each: removes only its
-# key/stanza, preserves siblings, idempotent, absent -> no-op, refuses
-# invalid JSON. statusLine removal is conditional (himmel binary only).
+# unwire-handover-dir.sh; SC6).
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 sl="$here/unwire-statusline.sh"
@@ -74,6 +72,27 @@ for h in "$sl" "$hr" "$lv" "$hd"; do
   v="$td/bad-$n.json"; printf '%s' 'nope {' > "$v"
   if bash "$h" "$v" >/dev/null 2>&1; then echo "FAIL: $n didn't refuse invalid JSON"; fails=$((fails+1)); else echo "ok - $n refuses invalid JSON"; fi
   check "$n invalid unchanged" "$(cat "$v")" "nope {"
+  printf '%s' '{"env":{"X":"1"}}' > "$td/real-$n.json"; ln -s "$td/real-$n.json" "$td/link-$n.json"
+  err="$(bash "$h" "$td/link-$n.json" 2>&1 >/dev/null)"; rc=$?
+  check "$n linked settings refused" "$([ "$rc" -ne 0 ] && echo refused || echo written)" "refused"
+  check "$n linked settings: link kept" "$([ -L "$td/link-$n.json" ] && echo link || echo replaced)" "link"
+  case "$err" in *"link to $td/real-$n.json"*"Run this step against"*"turn the link into a file"*) got=named ;; *) got="$err" ;; esac
+  check "$n linked settings: target and both ways on are named" "$got" "named"
+done
+
+for t in "$hr:unwirehr:HIMMEL_REPO" "$lv:unwirelv:LUNA_VAULT_PATH" "$hd:unwirehd:HANDOVER_DIR"; do
+  h="${t%%:*}"; rest="${t#*:}"; tag="${rest%%:*}"; key="${rest#*:}"; n="$(basename "$h")"
+  s="$td/mode-$n.json"; jq -n --arg k "$key" '{env: {($k): "v", KEEP: "1"}}' > "$s"; chmod 640 "$s"
+  printf 'keep' > "$td/victim-$n"; ln -s "$td/victim-$n" "$s.$tag.tmp"
+  bash "$h" "$s" >/dev/null 2>&1
+  check "$n keeps the mode" "$(stat -c %a "$s" 2>/dev/null || stat -f %Lp "$s")" "640"
+  check "$n: a link at the old temp name is not written through" "$(cat "$td/victim-$n")" "keep"
+  check "$n: a link at the old temp name does not stop the write" "$(jq -c .env "$s")" '{"KEEP":"1"}'
+  s="$td/badenv-$n.json"; printf '%s' '{"env":"x"}' > "$s"
+  out="$(bash "$h" "$s" 2>"$td/err-$n")"; rc=$?
+  check "$n: a filter that fails is a failure, without a success line" "$([ "$rc" -ne 0 ] && echo failed || echo rc0):$out" "failed:"
+  check "$n: a filter that fails leaves the file unchanged" "$(cat "$s")" '{"env":"x"}'
+  check "$n: a filter that fails is reported as such" "$(grep -c "no usable JSON was produced for $s; the file is unchanged" "$td/err-$n")" "1"
 done
 
 s="$td/idem.json"

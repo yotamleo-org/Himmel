@@ -116,6 +116,27 @@ git -C "$R" merge side >/dev/null 2>&1 || true
 expect_rc "real merge is exempt" 0 "Merge branch 'side'" TICKET_ID_REQUIRED=1
 git -C "$R" merge --abort
 
+git -C "$R" checkout -q -b clean-side
+printf 'clean\n' > "$R/clean-file"
+git -C "$R" add clean-file
+git -C "$R" commit -q -m clean
+git -C "$R" checkout -q "$BASE_BRANCH"
+git -C "$R" merge -q --no-ff --no-edit clean-side
+MERGED_SHA=$(git -C "$R" rev-parse HEAD)
+git -C "$R" revert --no-edit -m 1 HEAD >/dev/null
+MERGE_REVERT_MSG=$(git -C "$R" log -1 --format=%B)
+case "$MERGE_REVERT_MSG" in
+  'Revert "'*"This reverts commit ${MERGED_SHA}"*) ;;
+  *)
+    printf '  FAIL  %s\n' "fixture: git revert -m 1 wrote no revert message for the merge"
+    failures=$((failures + 1)) ;;
+esac
+expect_rc "Git-generated revert of a merge is exempt" 0 "$MERGE_REVERT_MSG" \
+  TICKET_ID_REQUIRED=1
+expect_rc "revert of a merge that names no existing commit is rejected" 1 \
+  "${MERGE_REVERT_MSG/$MERGED_SHA/${MERGED_SHA//?/b}}" \
+  TICKET_ID_REQUIRED=1
+
 expect_rc "dependabot author is exempt locally" 0 "chore: bump dependency" \
   TICKET_ID_REQUIRED=1 'TICKET_ID_AUTHOR=dependabot[bot]'
 expect_rc "trusted human blocks spoofed bot author" 1 "chore: bump dependency" \
@@ -547,44 +568,6 @@ MT_WARN_RC=0
 ( cd "$MTR" && env TICKET_ID_REQUIRED=0 CLAUDECODE=1 bash "$SCRIPT" "$MTR/MSG" ) >/dev/null 2>&1 || MT_WARN_RC=$?
 if [ "$MT_WARN_RC" -eq 0 ]; then printf '  PASS  %s\n' "MT9 without --attest-refuse a missing trailer passes"; else printf '  FAIL  %s (rc=%s)\n' "MT9 without --attest-refuse a missing trailer passes" "$MT_WARN_RC"; failures=$((failures + 1)); fi
 rm -rf "$MTR"
-
-MT_GEN='Generated-by: scripts/graphify/graph-publish.sh'
-mt_commit() {
-  local name="$1" want="$2" repo="$3" message="$4" rc=0 out
-  shift 4
-  out=$( cd "$repo" && env TICKET_ID_REQUIRED=0 CLAUDECODE=1 git commit -q --only -m "$message" -- "$@" 2>&1 ) || rc=1
-  if [ "$rc" -eq "$want" ]; then printf '  PASS  %s\n' "$name"; else printf '  FAIL  %s (rc=%s, want %s): %s\n' "$name" "$rc" "$want" "$out"; failures=$((failures + 1)); fi
-}
-MTH=$(mt_repo)
-mkdir -p "$MTH/.git/hooks"
-printf '%s\n' '#!/bin/sh' "exec bash \"$SCRIPT\" --attest-refuse \"\$1\"" > "$MTH/.git/hooks/commit-msg"
-chmod +x "$MTH/.git/hooks/commit-msg"
-mkdir -p "$MTH/graphify-out"
-printf '{}\n' > "$MTH/graphify-out/graph.json"
-printf 'w\n' > "$MTH/other.txt"
-printf 'ren\n' > "$MTH/ren.txt"
-git -C "$MTH" add graphify-out/graph.json other.txt ren.txt
-TICKET_ID_REQUIRED=0 git -C "$MTH" commit -q -m "chore: seed"
-printf '{"v":1}\n' > "$MTH/graphify-out/graph.json"
-printf 'x\n' > "$MTH/other.txt"
-git -C "$MTH" add other.txt
-mt_commit "MT10 generated-by trailer, only graphify-out paths, another file staged: accepted" 0 "$MTH" "chore: publish graph
-
-$MT_GEN" graphify-out/graph.json
-printf '{"v":2}\n' > "$MTH/graphify-out/graph.json"
-mt_commit "MT10 no trailer: refused" 1 "$MTH" "chore: publish graph" graphify-out/graph.json
-printf 'y\n' > "$MTH/other.txt"
-mt_commit "MT11 generated-by trailer with a path outside graphify-out: refused" 1 "$MTH" "chore: publish graph
-
-$MT_GEN" graphify-out/graph.json other.txt
-mt_commit "MT12 generated-by another script, graphify-out only: refused" 1 "$MTH" "chore: publish graph
-
-Generated-by: scripts/other.sh" graphify-out/graph.json
-git -C "$MTH" mv ren.txt graphify-out/ren.txt
-mt_commit "MT13 generated-by trailer, a rename from outside graphify-out into it: refused" 1 "$MTH" "chore: publish graph
-
-$MT_GEN" graphify-out/ren.txt ren.txt
-rm -rf "$MTH"
 
 if [ "$failures" -eq 0 ]; then
   echo "OK: all cases passed"

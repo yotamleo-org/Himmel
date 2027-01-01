@@ -2,8 +2,6 @@
 # Tests for check-added-unwired.sh's test-*.sh branch: a suite outside himmel's scan
 # roots counts as wired when a .github/workflows run step names its repo path (an
 # adopter repo runs its suites from CI, not from scripts/ci/run-shell-tests.sh).
-#
-# Usage: bash scripts/testing/test-check-added-unwired.sh
 # shellcheck disable=SC2015  # ok/no never fail, so A && ok || no is a safe if/else here
 # shellcheck disable=SC2016  # the printf bodies are literal fixture text, not expansions
 set -uo pipefail
@@ -16,6 +14,18 @@ trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
 ok() { echo "  PASS  $1"; pass=$((pass+1)); }
 no() { echo "  FAIL  $1"; fail=$((fail+1)); }
+
+cat > "$T/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$T/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$T/lang-probe.sh" LANG_SEEN="$T/lang-seen" \
+        bash "$CHECK" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$T/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else no "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
 
 WF_RUN='name: ci
 on: push
@@ -301,6 +311,45 @@ added 0 "L1 GREEN: a library read by a script the settings start" scripts/hooks/
 added 1 "L2 GUARD (passes on main too): a reader the settings do not start" scripts/hooks/lib/read-by-unstarted.sh
 added 1 "L3 GUARD (passes on main too): a started script that names it only in a comment" scripts/hooks/lib/in-a-comment.sh
 added 1 "L4 GUARD (passes on main too): an unstarted reader with a started script's file name" scripts/hooks/lib/read-by-twin.sh
+
+echo "== W browser tests the runner collects by folder and pattern =="
+R="$T/pw"
+mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ui/e2e" "$R/scripts/flat" "$R/scripts/dyn" "$R/scripts/plain" "$R/scripts/skip" "$R/scripts/narrow" "$R/scripts/one-line" "$R/scripts/unstarted" "$R/.github/workflows"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n  testIgnore: "draft*",\n};\n' > "$R/scripts/skip/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "login*.e2e.ts",\n};\n' > "$R/scripts/narrow/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n  projects: [{ name: "a", testIgnore: "draft*" }],\n};\n' > "$R/scripts/one-line/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/unstarted/playwright.config.ts"
+for n in ui/e2e flat dyn skip narrow one-line; do
+  printf 'on: pull_request\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - working-directory: scripts/%s\n        run: bunx playwright test\n' "$n" > "$R/.github/workflows/${n%%/*}.yml"
+done
+printf 'on: pull_request\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      # - run: cd scripts/unstarted\n      - run: cd scripts/elsewhere && bunx playwright test -c scripts/unstarted/other.config.ts\n' > "$R/.github/workflows/elsewhere.yml"
+cp "$CHECK" "$HERE/check-live-caller.sh" "$R/scripts/testing/"
+cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
+printf '// no testIgnore here\nexport default {\n  testDir: "./specs",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/ui/e2e/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/flat/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: /e2e/,\n};\n' > "$R/scripts/dyn/playwright.config.ts"
+git init -q -b main "$R" || exit 1
+git -C "$R" config user.email t@t || exit 1
+git -C "$R" config user.name t || exit 1
+git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
+git -C "$R" checkout -q -b feat/x || exit 1
+for n in ui/e2e/specs/in ui/e2e/specs/deep/under ui/e2e/other/out flat/flat dyn/dyn plain/plain skip/draft narrow/other one-line/draft unstarted/new; do
+  mkdir -p "$R/scripts/${n%/*}" && printf 'export {}\n' > "$R/scripts/$n.e2e.ts"
+done
+printf 'export {}\n' > "$R/scripts/ui/e2e/specs/helper.ts"
+git -C "$R" add -A && git -C "$R" commit -q -m "feat: add browser tests" || exit 1
+
+added 0 "W1 a browser test in the runner's folder is collected" scripts/ui/e2e/specs/in.e2e.ts
+added 0 "W2 and one in a folder below it" scripts/ui/e2e/specs/deep/under.e2e.ts
+added 0 "W3 testDir . is the settings file's own folder" scripts/flat/flat.e2e.ts
+added 1 "W4 a browser test outside the runner's folder is UNWIRED" scripts/ui/e2e/other/out.e2e.ts
+added 1 "W5 a file in the folder that does not match the pattern is UNWIRED" scripts/ui/e2e/specs/helper.ts
+added 1 "W6 a browser test with no settings file above it is UNWIRED" scripts/plain/plain.e2e.ts
+added 1 "W7 a settings file whose pattern cannot be read collects nothing" scripts/dyn/dyn.e2e.ts
+added 1 "W8 a settings file that leaves files out collects nothing" scripts/skip/draft.e2e.ts
+added 1 "W9 a browser test whose name the pattern does not match is UNWIRED" scripts/narrow/other.e2e.ts
+added 1 "W10 a settings file that leaves files out for one project collects nothing" scripts/one-line/draft.e2e.ts
+added 1 "W11 a settings file no workflow starts the runner for collects nothing" scripts/unstarted/new.e2e.ts
 
 echo
 echo "pass=$pass fail=$fail"

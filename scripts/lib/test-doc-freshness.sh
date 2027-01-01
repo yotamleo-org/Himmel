@@ -71,6 +71,14 @@ run_test "SECOND advise row fires under set -e (critic #1): jira change → jira
   printf "%s" "$out" | grep -q "docs/internals/jira-plugin.md" || exit 1
 '
 
+run_test "a long list of changed files still names its doc under pipefail" '
+  setup_repo || exit 1
+  for i in $(seq 5000); do : > "$R/scripts/hooks/a-hook-with-a-long-file-name-$i.sh"; done
+  git -C "$R" add -A; git -C "$R" commit -q -m "feat: many hooks"
+  out=$( cd "$R" && ( set -euo pipefail; . "$LIB"; df_detect "$BASE..HEAD" ) ) || exit 1
+  printf "%s" "$out" | grep -q "docs/internals/enforcement.md" || exit 1
+'
+
 run_test "missing map → inert, exit 0, no output" '
   setup_repo; rm -f "$R/scripts/hooks/doc-guard-map.tsv"
   echo x >> "$R/scripts/hooks/some-hook.sh"

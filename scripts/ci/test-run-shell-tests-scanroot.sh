@@ -1,37 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-run-shell-tests-scanroot.sh — the run-shell-tests.sh scan-root
-# guard.
-#
-# The runner cds to its OWN repo (REPO_ROOT) before it parses a single
-# argument, so invoked by absolute path from a different checkout (a worktree
-# calling the primary's copy) it silently scanned the script's repo, and with
-# --pr posted a green SUMMARY certifying code the PR does not contain. Now it
-# refuses (rc 2) when the caller's cwd is a git work tree whose toplevel is not
-# the script's repo, unless --scan-repo-of-script is passed, and it names the
-# tree it scanned (root, branch, sha) in the plan header and the --pr SUMMARY.
-#
-#   26a  foreign git cwd              -> rc 6 (own code), names the flag, runs nothing
-#   26b  foreign git cwd + the flag   -> runs, rc 0
-#   26c  cwd = the script's own repo  -> unaffected (rc 0)
-#   26d  cwd not in any git work tree -> unaffected (rc 0)
-#   26e  the plan header (--list and a real run) carries the scanning line
-#   26f  the --pr SUMMARY body carries the scanning line
-#   26g  an absolute scan root inside ANOTHER work tree -> rc 6, runs nothing
-#   26h  an exported GIT_DIR cannot redirect the scanning line or the head
-#   26i  an exported GIT_COMMON_DIR cannot either
-#   26j  a git that names no toplevel (a test's fake git) is no mismatch
-#   26k  caller_top: a git printing nothing is "no tree known"
-#   26l  CDPATH cannot steer the guard's cd or the scanned root
-#   26m  GIT_INDEX_FILE / GIT_OBJECT_DIRECTORY / GIT_ALTERNATE_OBJECT_DIRECTORIES /
-#        GIT_CEILING_DIRECTORIES do not reach the suites
-#   26n  a runner outside any work tree + a scan root inside one -> rc 6 (fail-closed)
-#   26o  the scripts default is applied before the guard
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-scanroot.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-scanroot.sh: run-shell-tests.sh cases for the scan-root guard.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

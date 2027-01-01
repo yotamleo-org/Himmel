@@ -1,95 +1,6 @@
 #!/usr/bin/env bash
-# test-mcp-profile-providers.sh — regression guard for the tokensave
-# installer-provisioning removal. Formerly test-tokensave-mcp-install.sh,
-# renamed in place, history preserved via `git mv`, because tokensave-mcp no
-# longer exists as a manifest item: DROP was ruled, and the
-# change removed its installer provisioning (manifest.json, install-engine.js,
-# manifest-lint.mjs).
-#
-# PLATFORM GUARD: POSIX shell driving `jq` and `node`; profiles.json and
-# manifest.json are plain JSON with no platform-specific shape.
-#
-# tokensave used to be a universal MCP-profile member (every profile in
-# .claude/mcp-profiles/profiles.json listed it, including `minimal` on its
-# own) SAFELY, because the installer manifest guaranteed it was registered.
-# Removing that provisioning without replacing the guarantee would have left
-# `minimal` resolving to zero servers — a hard FAILED from
-# build-mcp-profiles.mjs (it refuses to write an empty profile and exits
-# non-zero). The chief FIRST ruled `minimal` becomes `["graphify"]`
-# (reasoning: "the one remaining installer-provisioned MCP server") — that
-# ruling was WRONG and was REVERSED once this suite's own panel caught it:
-# `graphify-mcp` has NO `install` descriptor, its `graphify` dep has none
-# either (`offboard: advise`), and a `mcp-registered` probe only DETECTS an
-# existing registration, it does not perform one — `minimal: ["graphify"]`
-# would have given `unresolved server "graphify"` (build-mcp-profiles.mjs:68)
-# on any fresh machine, the exact hard failure this whole effort exists to
-# prevent. The CORRECTED ruling: `minimal` becomes `["context7-remote"]` — a
-# key in build-mcp-profiles.mjs's own `PLUGIN_SERVERS` map, so it resolves
-# with no machine state and no installer step at all. `tokensave` stays
-# stripped from the other four profiles. This file's new primary content
-# (case "provider invariant" below) is the regression guard for that
-# property in general — not just for this one migration — so a future
-# profiles.json edit that adds an unprovided member (graphify included)
-# fails loudly instead of shipping a profile that resolves to nothing on a
-# fresh machine.
-#
-# Cases (fates of the original six, "a" is dropped from that lettering same
-# as before since the file it now guards is a different invariant):
-#   a. RETIRED — manifest.json lints clean is generic and redundant with
-#      manifest-lint.mjs's own test coverage; not tokensave-specific.
-#   b. RETIRED — tokensave-mcp carried install.type:tokensave; the item is
-#      gone.
-#   c. PRESERVED, retargeted at qmd-index — a malformed install descriptor
-#      (unknown extra field) is REJECTED by manifest-lint, naming the bad
-#      field. This is the only test anywhere of manifest-lint's closed-shape
-#      install validator, so it survives the item swap.
-#   d. RETIRED — install-engine.js's install.type:tokensave dispatch; the
-#      dispatch arm is gone.
-#   e. RETIRED — running the tokensave install entry end-to-end; same
-#      dispatch arm, gone.
-#   f. Checked against test-wizard-probes.sh's bin/initMarker
-#      deepening block (fixed in this same ticket to use a synthetic fixture
-#      descriptor instead of the now-gone tokensave-mcp manifest item): that
-#      block already asserts fully-satisfied->present,
-#      missing-binary->degraded (naming the binary), and
-#      missing-initMarker->degraded (naming "project not initialized").
-#      "Not registered at all -> absent" is covered by that same file's
-#      earlier mcp-registered registration-only block (mcp_server_missing_home
-#      etc.) — probes.js's probeMcpRegistered() returns 'absent' on an
-#      unregistered server BEFORE ever consulting bin/initMarker, so an item
-#      that also carries those fields takes the identical code path. Case f
-#      is therefore fully redundant with test-wizard-probes.sh post-fix; NOT
-#      migrated here to avoid duplicating coverage.
-#
-# New primary content — the provider invariant: every member of every
-# profile in .claude/mcp-profiles/profiles.json must resolve to EITHER a key
-# in build-mcp-profiles.mjs's PLUGIN_SERVERS map OR the in-checker
-# OPERATOR_PROVIDED allow-list (machine-local servers the operator registers
-# by hand in ~/.claude.json — himmel does not guarantee them; currently
-# onepassword). The manifest is NOT a provider source.
-#
-# A former criterion (ii) — a manifest item with an mcp-registered probe plus
-# an `install` descriptor — was dropped because install truthiness is
-# not proof the descriptor registers an MCP server (a config-type descriptor
-# would satisfy it while registering nothing), and no manifest item satisfied
-# it anyway after the tokensave removal, so it was an unreachable branch. A
-# mcp-registered probe DETECTS an existing registration, it does not PERFORM
-# one, so probe presence was never proof of provisioning (that gap is exactly
-# what let the graphify ruling above through). `graphify` must FAIL this
-# invariant (RED control #3 below) and must NEVER be laundered onto
-# OPERATOR_PROVIDED — it isn't operator-provided either, it's simply
-# unprovisioned. A future item that genuinely provisions its own MCP
-# registration should reintroduce the criterion with a closed vocabulary of
-# registering install types (RED control #4 is the negative control).
-#
-# Without the allow-list this invariant is RED on the `secrets` profile,
-# since nothing in himmel provisions its server (a manifest
-# `plugin`-kind item has a file-exists probe, not
-# an MCP registration) — the point of the list is that adding a genuinely
-# unprovided member costs a visible, reviewable edit instead of silently
-# shipping a profile that resolves to nothing on a fresh machine. Hermetic:
-# never reads ~/.claude.json — that's exactly the machine-state dependency
-# this invariant exists to avoid.
+# test-mcp-profile-providers.sh — every member of every MCP profile has a provider on a fresh machine.
+# PLATFORM GUARD: POSIX shell driving `jq` and `node`.
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -142,14 +53,8 @@ const fs = require('fs');
 // himmel provisions none of them, so they are exempt from the provider check by
 // deliberate, reviewed decision rather than by omission.
 // `graphify` is DELIBERATELY NOT on this list: it is not operator-provided
-// either, and it must fail loudly in a baseline profile (RED control #3);
-// it is admitted only in the `graph` profile via ON_DEMAND_PROVIDED below.
+// either, and it must fail loudly in a baseline profile (RED control #3).
 const OPERATOR_PROVIDED = ['onepassword'];
-// Opt-in servers himmel's own installer registers in the on-demand registry
-// (graphify_register_mcp_on_demand), allowed ONLY in the named profiles. A
-// baseline profile such as `minimal` must still never list one: a fresh
-// machine has not opted in, so it would resolve to nothing.
-const ON_DEMAND_PROVIDED = { graphify: ['graph'] };
 // argv[3] (the manifest path) is still passed by callers but deliberately
 // unread — the manifest is not a provider source.
 const [, , profilesPath, , pluginServerKeysCsv] = process.argv;
@@ -168,7 +73,6 @@ for (const [profile, members] of Object.entries(profiles)) {
   }
   for (const member of members) {
     if (OPERATOR_PROVIDED.includes(member)) continue;
-    if ((ON_DEMAND_PROVIDED[member] || []).includes(profile)) continue;
     if (pluginServers.has(member)) continue;
     failures.push(`${profile}: "${member}" has no provider (not in PLUGIN_SERVERS, not OPERATOR_PROVIDED)`);
   }

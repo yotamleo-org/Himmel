@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Tests for follow-list-score.mjs — judge-prep subcommand +
 # follow-judge-charter.md (Task 6, the pluggable LLM judge seam).
-# Hermetic: no network. Two dossier fixtures are written directly to disk
-# (one injection_suspect:true) so judge-prep's trimForJudge redaction can
-# be asserted without going through gather. Cross-platform: bash on
-# Linux/macOS/Git-Bash. Uses node (not bun) for CI.
 
 set -u -o pipefail
 

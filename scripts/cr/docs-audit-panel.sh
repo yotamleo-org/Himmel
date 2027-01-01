@@ -1,72 +1,6 @@
 #!/usr/bin/env bash
-# scripts/cr/docs-audit-panel.sh - the /pr-check docs-audit lane's cross-model
-# critic path, extracted verbatim out of the step-2.5 fence in
-# .claude/commands/pr-check.md.
-#
-# WHY THIS IS A SCRIPT AND NOT AN INLINE FENCE: the interactive /pr-check
-# runbook is prose with ```bash fences that the orchestrating Claude session
-# runs verbatim through the Bash tool. Claude Code's worktree-isolation guard
-# (check-worktree-isolation.sh) statically screens every bash command run in a
-# worktree-isolated session and refuses several shapes the old inline fence
-# depended on: any "${CLAUDE_PROJECT_DIR:?}" reference (CLAUDE_PROJECT_DIR is
-# genuinely UNSET in Bash-tool shells), any unresolvable env var, a runtime
-# value passed as a dash-flag operand, and ${var} braced expansion. Shipping
-# the fence as a real script file removes the parse surface entirely: only the
-# runbook's own command LINE is screened, never a script's contents.
-#
-# BEHAVIOUR: the fence plus panel-first-pass.sh's round counting (review-round.sh start; later rounds review the increment with the
-# whole branch as context; a round that reviewed nothing is given back), and two differences because a script cannot inherit shell
-# state the way an inline fence in the same session can:
-#   1. The fence consumed step-1's captured $head/$branch (this
-#      lane must review the SHA the ledger will certify, never live HEAD).
-#      A script cannot inherit those, so they arrive as REQUIRED --head/
-#      --branch flags instead of being re-derived (re-deriving them would be
-#      exactly that drift).
-#   2. The fence left docs_audit_panel_avail_lines / docs_audit_panel_findings
-#      as session-local shell variables for later runbook steps to read. A
-#      script cannot leak variables into its caller's shell, so findings go to
-#      stdout and the critic-panel.sh panel-availability lines go to stderr -
-#      the exact split the fence already produced on those two streams, just
-#      captured by the caller (redirection/capture) instead of by variable.
-#
-# Usage: docs-audit-panel.sh --head <sha> --branch <name>
-#
-# Arguments (both REQUIRED; missing either is a usage error, exit 2):
-#   --head <sha>      the SHA step 1 of /pr-check captured.
-#   --branch <name>   the branch name step 1 captured.
-#
-# Env:
-#   CR_PROFILE - "none" disables the panel (same precedence as step 3.0 - an
-#                explicit claude-only opt-out wins). Otherwise the critic runs
-#                whatever CR_REQUIRE_CROSS_MODEL says: the merge
-#                gate's hard reviewer needs its row at the head, and the
-#                inline audit's `avail claude` row cannot be it.
-#                With CR_PROFILE=none and the policy off, the marker clears and
-#                the merge gate passes.
-#
-# stdout/stderr contract (do not merge these streams):
-#   stdout - ONLY the panel's findings text (docs_audit_panel_findings in the
-#            old fence), when non-empty. Nothing else is ever written to
-#            stdout.
-#   stderr - every advisory/diagnostic line the fence printed (claude-only
-#            note, empty-diff skip, git-diff-failed note, all-critics-failed
-#            note), the round, give-back and ABORT lines, and critic-panel.sh's own
-#            "panel-availability: ..." lines (captured from the panel's
-#            stderr and re-emitted here so step 4.5 can still record them).
-#
-# Exit codes:
-#   0 - lane completed (including the CR_PROFILE=none / empty-diff / carried /
-#       fail-open-degrade cases - none of those are aborts).
-#   2 - usage error: --head or --branch missing, or --branch is not the branch checked out here.
-#   5 - ABORT: critic-panel.sh exit 5 (findings stay on stdout, no availability row, round counted), or a round or increment error.
-#   8, 10 - ABORT: review-round.sh refused the round, its reason above; nothing was reviewed. 8 is chiefly the cap or the scope-growth breaker (both go to the chief), GitHub not reachable through gh, an unfinished round at another head, or a `real-use:` line (the review note names no real use at the head); 10 is REPEAT-STOP.
-#   7 - ABORT, never a degrade. The --head given here names no commit in this
-#       repo (checked before any git command consumes it); origin/<base> not
-#       fetched or naming no commit; critic-panel.sh's --head/--branch/--base-sha
-#       pin mismatch (either attempt); or a panel exit 6 refusal not recorded.
-#   96 - a chokepoint seam differs from the session's launch env.
-#
-# bash 3.2-safe (Git Bash on Windows and Linux).
+# docs-audit-panel.sh - the cross-model critic path of the /pr-check docs-audit lane.
+# Exit: 0 the lane completed, 2 usage or wrong branch, 5 not recorded, 7 head or base unusable or a refusal not recorded, 8 or 10 round refused, 96 changed seam variable.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
@@ -91,6 +25,23 @@ Usage: docs-audit-panel.sh --head <sha> --branch <name>
 Runs the /pr-check docs-audit lane's cross-model critic path over the given
 head SHA and branch name, unless CR_PROFILE=none. --head and --branch are the
 values step 1 of /pr-check captured; this script never re-derives them.
+
+Streams (keep them apart):
+  stdout  the panel's findings, and nothing else
+  stderr  notes, round and ABORT lines, and the `panel-availability:` lines
+
+Exit:
+  0      the lane completed, also when no critic ran (CR_PROFILE=none, an empty
+         diff, a carried round, a critic that is unavailable)
+  2      usage error, or --branch is not the branch checked out here
+  5      ABORT: the panel could not record its result, or a round or increment
+         error; nothing is certified
+  7      ABORT: --head names no commit here, the base cannot be fetched or read,
+         the checkout moved during the review, or a refusal of the panel
+         (its exit 6) could not be recorded
+  8, 10  review-round.sh refused the round (reason on stderr); nothing was
+         reviewed
+  96     a seam variable differs from the session's launch environment
 EOF
 }
 

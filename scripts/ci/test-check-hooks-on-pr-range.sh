@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Hermetic test for scripts/ci/check-hooks-on-pr-range.sh. Builds
-# throw-away repos shaped like a CI PR checkout (a detached merge commit whose
-# first parent is the base tip and second parent the PR head) and asserts the
-# verdict of the real hooks run through the wrapper.
+# Hermetic test for scripts/ci/check-hooks-on-pr-range.sh.
 # shellcheck disable=SC2046  # attest_args prints an argument word list on purpose
 set -uo pipefail
 

@@ -208,12 +208,6 @@ for id in claudeAgent_alpha claudeAgent_beta claudeAgent_claude_chief claudeAgen
 done
 expect_eq "a non-Claude instance gets no backstop" "$(env_of "$S" mine CLAUDE_CODE_SUBAGENT_MODEL)" none
 expect_eq "no backstop names the forcing variable" "$(jq '[.providerInstances[] | .environment // [] | .[] | select(.name == "CLAUDE_CODE_SUBAGENT_MODEL_FORCE")] | length' "$S")" 0
-expect_eq "ordinary providers keep their tool search default" "$(env_of "$S" claudeAgent_alpha ENABLE_TOOL_SEARCH)" none
-G1="$T/graphify.json"
-echo '{}' > "$G1"
-expect_ok "Graphify instance: apply" env T3_PI_PROFILES=graphify bash "$GEN" --apply --only claudeAgent_graphify --settings-file "$G1"
-expect_eq "Graphify sees the result tool without ToolSearch" "$(env_of "$G1" claudeAgent_graphify ENABLE_TOOL_SEARCH)" false
-expect_eq "Graphify uses its dedicated settings" "$(launch_args "$G1" claudeAgent_graphify)" "--settings /stable/h1/graphify.json"
 E1="$T/env1.json"
 printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_SUBAGENT_MODEL","value":"opus"},{"name":"KEEP","value":"1"}],"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E1"
 expect_ok "an instance with its own environment: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E1"
@@ -1303,24 +1297,24 @@ expect_eq "OS-agy the named profile itself errors: rc 2" "$rc" 2
 
 name_of() { jq -r --arg id "$2" '.providerInstances[$id].displayName // "none"' "$1"; }
 purpose_of() { (cd "$HERE/../.." && node scripts/lanes/plugin-profiles.mjs --purposes) | jq -r --arg p "$1" '.[$p]'; }
-real_names() { env T3_PI_PROFILES=design,worker-docs,operator T3_PI_EMPTY_OK=operator PI_STUB=2 "$@" bash "$GEN" --apply --settings-file "$AS" 2>&1; }
+real_names() { env T3_PI_PROFILES=design,worker-impl,operator T3_PI_EMPTY_OK=operator PI_STUB=2 "$@" bash "$GEN" --apply --settings-file "$AS" 2>&1; }
 AP='{"design":"agy purpose"}'
 CP_MAP='{"design":"codex purpose"}'
 fresh_as
 real_names CSTUB_LIST="design plain" CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
 expect_eq "P7 fresh apply with purposes: rc 0" "$rc" 0
 expect_eq "P7 claude design label" "$(name_of "$AS" claudeAgent_design)" "Claude (design — UI/UX & visual frontend only — NOT Minerva software specs)"
-expect_eq "P7 claude worker-docs label" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
+expect_eq "P7 claude worker-impl label" "$(name_of "$AS" claudeAgent_worker-impl)" "Claude (worker-impl — $(purpose_of worker-impl))"
 expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" codex_plain)" "Codex (plain)"
 expect_eq "P7 antigravity label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
 expect_eq "P7 codex label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
 
-STALE='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"Claude (design — older text)","enabled":true},"claudeAgent_worker-docs":{"driver":"claudeAgent","displayName":"Claude (worker-docs)","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":{"binaryPath":"/mine"}}}}'
+STALE='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"Claude (design — older text)","enabled":true},"claudeAgent_worker-impl":{"driver":"claudeAgent","displayName":"Claude (worker-impl)","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":{"binaryPath":"/mine"}}}}'
 fresh_as "$STALE"
 real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
 expect_eq "P7 refresh of stale labels: rc 0" "$rc" 0
 expect_eq "P7 a stale purpose label is refreshed" "$(name_of "$AS" claudeAgent_design)" "Claude (design — UI/UX & visual frontend only — NOT Minerva software specs)"
-expect_eq "P7 a bare claude label is refreshed" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
+expect_eq "P7 a bare claude label is refreshed" "$(name_of "$AS" claudeAgent_worker-impl)" "Claude (worker-impl — $(purpose_of worker-impl))"
 expect_eq "P7 a bare antigravity label is refreshed" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
 expect_eq "P7 a bare codex label is refreshed" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
 expect_eq "P7 the refresh keeps the codex binary path" "$(jq -r '.providerInstances.codex_design.config.binaryPath' "$AS")" /mine
@@ -1428,7 +1422,7 @@ expect_eq "12911: nothing is made in the system temp dir" "$(ls -A "$SR/ram")" "
 export NB="$T/nobus"
 NB_PROF="$HOME/.himmel/launch-profiles"
 mkdir -p "$NB"
-NB_WORKERS="worker-impl worker-docs worker-vm worker-e2e chief"
+NB_WORKERS="worker-impl worker-vm worker-e2e chief"
 NB_S="$NB/settings.json"; printf '{"providerInstances":{}}' > "$NB_S"
 printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}' > "$CFG"
 env T3_PI_PROFILES="$(printf '%s' "$NB_WORKERS t3-relay" | tr ' ' ',')" bash "$RGEN" --apply --settings-file "$NB_S" >/dev/null 2>&1
@@ -1443,10 +1437,10 @@ for p in $NB_WORKERS; do
     expect_eq "nobus: $p file is named by its content" "${d##*/}" "mcp-$(sha12 "$(cat "$f")")"
     expect_eq "nobus: $p file is beside the resolver's" "${d%/*}" "$NB_PROF"
 done
-expect_eq "nobus: the t3-relay entry keeps the bus" "$(servers_of claudeAgent_t3-relay)" '["himmel-bus"]'
-expect_eq "nobus: a _relay copy keeps the bus" "$(servers_of claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: the t3-relay entry lists the servers of its profile" "$(servers_of claudeAgent_t3-relay)" '["qmd"]'
+expect_eq "nobus: a _relay copy lists the servers of its profile" "$(servers_of claudeAgent_worker-impl_relay)" '["qmd"]'
 shared="$(env -u CLAUDECODE bash "$REALREPO/scripts/lanes/profile-settings.sh" worker-impl --mcp-config)"
-expect_eq "nobus: control: the file terminal launches use still has the bus" "$(jq -c '.mcpServers | keys | sort' "$shared")" '["himmel-bus","qmd"]'
+expect_eq "nobus: control: the file terminal launches use lists the same" "$(jq -c '.mcpServers | keys | sort' "$shared")" '["qmd"]'
 
 cat > "$REPO/scripts/lanes/stub-7.sh" <<'RES'
 #!/usr/bin/env bash
@@ -1498,13 +1492,13 @@ later_servers() { jq -c '.mcpServers | keys | sort' "$(launch_args "$NB_L" "$1" 
 nb_apply worker-impl,t3-relay
 nb_apply t3-relay
 expect_eq "nobus: an apply without the role exits 0" "$?" 0
-expect_eq "nobus: its _relay copy keeps the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: its _relay copy lists the servers of its profile" "$(later_servers claudeAgent_worker-impl_relay)" '["qmd"]'
 expect_eq "nobus: its plain entry stays without the bus" "$(later_servers claudeAgent_worker-impl)" '["qmd"]'
 jq 'del(.providerInstances["claudeAgent_worker-impl_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
 expect_eq "nobus: the relay entry is taken out for the next row" "$(jq '.providerInstances|has("claudeAgent_worker-impl_relay")' "$NB_L")" false
 nb_apply t3-relay
 expect_eq "nobus: the apply that makes it anew exits 0" "$?" 0
-expect_eq "nobus: a _relay copy first made without the role has the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: a _relay copy first made without the role lists the servers of its profile" "$(later_servers claudeAgent_worker-impl_relay)" '["qmd"]'
 
 cat > "$REPO/scripts/lanes/stub-9.sh" <<'RES'
 #!/usr/bin/env bash
@@ -2063,7 +2057,8 @@ t3_stop
 RT="$T/retired"; mkdir -p "$RT"
 rt_seed() {
     jq -n '{providerInstances:{
-        "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-gcp.json",usageLimits:false}},
+        "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,usageAccess:"allowed",config:{launchArgs:"--settings /x/0123456789ab/worker-gcp.json",usageLimits:false}},
+        "claudeAgent_worker-docs":{driver:"claudeAgent",enabled:true,usageAccess:"denied",config:{launchArgs:"--settings /x/0123456789ab/worker-docs.json"}},
         "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-bus.json --mcp-config /x/mcp-0123456789ab/worker-bus.mcp.json --strict-mcp-config"}},
         "antigravity_design-a11y":{driver:"antigravity",enabled:true,config:{binaryPath:"/x/mine"}},
         "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/by-hand/worker-eval.json"}},
@@ -2077,6 +2072,7 @@ for id in claudeAgent_worker-gcp claudeAgent_worker-bus antigravity_lane-impl; d
     expect_eq "Rt the retired entry $id is removed" "$(rt_has "$id")" false
 done
 expect_eq "Rt a hand-made entry on a retired name stays" "$(rt_has antigravity_design-a11y)" true
+expect_eq "Rt an entry with a usage access T3 does not write by itself stays" "$(rt_has claudeAgent_worker-docs)" true
 expect_ok "Rt the hand-made entry is named" grep -q 'antigravity_design-a11y is not an entry this program wrote' <<<"$out"
 expect_eq "Rt a hand-written launch line on a retired name stays" "$(rt_has claudeAgent_worker-eval)" true
 expect_ok "Rt the hand-written launch line is named" grep -q 'claudeAgent_worker-eval is not an entry this program wrote' <<<"$out"
@@ -2147,7 +2143,7 @@ out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/setting
 expect_eq "Rt every profile seeded: rc 0" "$rc" 0
 expect_eq "Rt the update removes exactly these" \
     "$(jq -r --slurpfile now "$RT/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$RT/seeded.json" | LC_ALL=C sort | tr '\n' ' ')" \
-    "antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-eval claudeAgent_worker-gcp "
+    "antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
 
 rt_seed
 python3 -I - "$RT/statev2.sqlite" <<'PY'

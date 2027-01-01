@@ -38,6 +38,30 @@ for pair in \
     if [ -s "$GUARD/hooks/${pair#*:}" ] && cmp -s <(code_of "$REPO/${pair%%:*}" | sed "$edit") <(code_of "$GUARD/hooks/${pair#*:}"); then ok "same code: ${pair#*:}"; else bad "copy drifted from ${pair%%:*}"; fi
 done
 
+cat > "$tmp/lang-probe.sh" <<'PROBE'
+{ printenv LANG || echo unset; } >"$LANG_SEEN"
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$tmp/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} LANG_SEEN="$tmp/lang-seen" \
+        bash "$GUARD/hooks/translate-tool-call.sh" "$tmp/lang-probe.sh" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$tmp/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
+
+cat > "$tmp/dg-lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+dg_lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$tmp/dg-lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$tmp/dg-lang-probe.sh" LANG_SEEN="$tmp/dg-lang-seen" DESTRUCTIVE_OK=1 \
+        bash "$GUARD/hooks/block-destructive-commands.sh" >/dev/null 2>&1 </dev/null || :
+    dg_lang_seen="$dg_lang_seen$(cat "$tmp/dg-lang-seen")|"
+done
+if [ "$dg_lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14303 himmel-guard block-destructive-commands starts with a language"; else bad "14303 himmel-guard block-destructive-commands starts with a language: want 'C|en_US.UTF-8|unset|', got '$dg_lang_seen'"; fi
+
 dg="$GUARD/hooks/block-destructive-commands.sh"
 dg_rc() {
     local c=$1 rc=0
@@ -185,6 +209,18 @@ printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"comma
 want 0 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "an escaped guard name in a project hook still prevents a duplicate"
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",if:"Bash(git *)",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "project hook narrowed by if: guard still runs"
+d=block-destructive-commands
+jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-destructive-commands.sh"}]}]}}' > "$adopted/.claude/settings.json"
+ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
+want 1 "$(runs "$adopted" PowerShell "$ps" "$d" "$guard_spec")" "project hook for Bash only: $d still judges PowerShell"
+want 0 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "project hook for Bash: $d stands down on Bash"
+cp -R "$GUARD" "$tmp/any-tool"
+jq '.hooks.PreToolUse[0].matcher = "*"' "$GUARD/hooks/hooks.json" > "$tmp/any-tool/hooks/hooks.json"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$tmp/any-tool/hooks/$d.sh"
+want 1 "$(runs "$adopted" mcp__any__run "$(jq -nc '{hook_event_name:"PreToolUse",tool_name:"mcp__any__run",tool_input:{}}')" "$d" "$tmp/any-tool/hooks/hooks.json:$tmp/any-tool")" "project hook for Bash only: $d is still started for an mcp__ call"
+want 1 "$(runs "$like" PowerShell "$ps" "$d" "$like_spec" "$guard_spec")" "project hook for Bash and PowerShell: $d runs exactly once on PowerShell"
+jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]},permissions:{allow:["Bash(bash block-destructive-commands.sh)"]}}' > "$adopted/.claude/settings.json"
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec" "$ops_spec")" "$d named only in permissions, himmel-ops active: guard still runs it"
 cp "$registry" "$registry.user"
 jq -n --arg p "$foreign" '{plugins:{"himmel-ops@himmel":[{scope:"project",projectPath:$p}]}}' > "$registry"
 want 2 "$(runs "$like" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec" "$ops_spec")" "himmel-ops installed for another project: guard does not stand down"
@@ -419,24 +455,22 @@ if [ ! -s "$naps" ] || gone "$naps"; then bad "mutant: ending the watcher alone 
 for pid in $([ ! -f "$naps" ] || echo "$(< "$naps")"); do kill -KILL "$pid" 2>/dev/null; done
 
 # shellcheck disable=SC2016
-dedupe='if grep -qs '\''block-destructive-commands.sh'\'' "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi; '
 plugin_file='"\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_/-]+\.sh"'
-only_dedupe() {
-    jq -e --arg d "$dedupe" --arg shape "\Abash $plugin_file( --himmel-skip| $plugin_file)*\z" '[.hooks[][].hooks[]]
-        | ([.[] | select((.command // "") | startswith($d))] | length) <= 1
-        and all(.[]; .type == "command" and (.command | ltrimstr($d) | test($shape)))' "$1" >/dev/null
+only_plugin_files() {
+    jq -e --arg shape "\Abash $plugin_file( --himmel-skip| $plugin_file)*\z" '[.hooks[][].hooks[]]
+        | all(.[]; .type == "command" and (.command | test($shape)))' "$1" >/dev/null
 }
-if only_dedupe "$GUARD/hooks/hooks.json"; then ok "hooks.json reaches the project only for the dedupe check"; else bad "hooks.json reaches into CLAUDE_PROJECT_DIR beyond the dedupe check"; fi
+if only_plugin_files "$GUARD/hooks/hooks.json"; then ok "hooks.json starts only the plugin's own files"; else bad "hooks.json starts something outside the plugin"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; cat \"${CLAUDE_PROJECT_DIR}/x\""' "$GUARD/hooks/hooks.json" >"$tmp/second-reach.json"
-if ! grep -q 'CLAUDE_PROJECT_DIR}/x' "$tmp/second-reach.json"; then bad "second-reach fixture not written"; elif only_dedupe "$tmp/second-reach.json"; then bad "a second reach into CLAUDE_PROJECT_DIR is accepted"; else ok "a second reach into CLAUDE_PROJECT_DIR is refused"; fi
+if ! grep -q 'CLAUDE_PROJECT_DIR}/x' "$tmp/second-reach.json"; then bad "second-reach fixture not written"; elif only_plugin_files "$tmp/second-reach.json"; then bad "a second reach into CLAUDE_PROJECT_DIR is accepted"; else ok "a second reach into CLAUDE_PROJECT_DIR is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; cat .claude/settings.json"' "$GUARD/hooks/hooks.json" >"$tmp/relative-reach.json"
-if ! grep -q 'cat .claude/settings.json' "$tmp/relative-reach.json"; then bad "relative-reach fixture not written"; elif only_dedupe "$tmp/relative-reach.json"; then bad "a relative reach into the project is accepted"; else ok "a relative reach into the project is refused"; fi
+if ! grep -q 'cat .claude/settings.json' "$tmp/relative-reach.json"; then bad "relative-reach fixture not written"; elif only_plugin_files "$tmp/relative-reach.json"; then bad "a relative reach into the project is accepted"; else ok "a relative reach into the project is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./scripts/check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/script-reach.json"
-if ! grep -q './scripts/check.sh' "$tmp/script-reach.json"; then bad "script-reach fixture not written"; elif only_dedupe "$tmp/script-reach.json"; then bad "a relative project script is accepted"; else ok "a relative project script is refused"; fi
+if ! grep -q './scripts/check.sh' "$tmp/script-reach.json"; then bad "script-reach fixture not written"; elif only_plugin_files "$tmp/script-reach.json"; then bad "a relative project script is accepted"; else ok "a relative project script is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/cwd-reach.json"
-if ! grep -q 'bash ./check.sh' "$tmp/cwd-reach.json"; then bad "cwd-reach fixture not written"; elif only_dedupe "$tmp/cwd-reach.json"; then bad "a script from the working directory is accepted"; else ok "a script from the working directory is refused"; fi
+if ! grep -q 'bash ./check.sh' "$tmp/cwd-reach.json"; then bad "cwd-reach fixture not written"; elif only_plugin_files "$tmp/cwd-reach.json"; then bad "a script from the working directory is accepted"; else ok "a script from the working directory is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "\nbash ./check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/line-reach.json"
-if ! grep -qF '\nbash ./check.sh' "$tmp/line-reach.json"; then bad "line-reach fixture not written"; elif only_dedupe "$tmp/line-reach.json"; then bad "a second line in a hook command is accepted"; else ok "a second line in a hook command is refused"; fi
+if ! grep -qF '\nbash ./check.sh' "$tmp/line-reach.json"; then bad "line-reach fixture not written"; elif only_plugin_files "$tmp/line-reach.json"; then bad "a second line in a hook command is accepted"; else ok "a second line in a hook command is refused"; fi
 
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not installed (install checks)"; exit $fail; }
 export HOME="$tmp/home"
@@ -454,7 +488,7 @@ root=$(cd "$(dirname "$hook")/.." && pwd)
 export CLAUDE_PLUGIN_ROOT="$root"
 
 cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$root/hooks/hooks.json")
-if only_dedupe "$root/hooks/hooks.json"; then ok "the installed hooks.json reaches the project only for the dedupe check"; else bad "the installed hooks.json reaches into the project beyond the dedupe check"; fi
+if only_plugin_files "$root/hooks/hooks.json"; then ok "the installed hooks.json starts only the plugin's own files"; else bad "the installed hooks.json starts something outside the plugin"; fi
 ver=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json")
 if [ -n "$ver" ]; then ok "own version $ver"; else bad "no own version"; fi
 

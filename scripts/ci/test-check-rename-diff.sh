@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+, GNU/BSD coreutils.
-#
 # Test for scripts/ci/check-rename-diff.sh.
-#
-# Fixture terms are fabricated (ZZOLD_*, retiredword ...) so this file never
-# spells a real retired name; the one real-registry case builds its name from
-# two halves.
-#
-# Usage: bash scripts/ci/test-check-rename-diff.sh
 # shellcheck disable=SC2016  # fixture lines are literal text, nothing should expand
 set -uo pipefail
 unset PRE_COMMIT_TO_REF

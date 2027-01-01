@@ -239,7 +239,6 @@ refuse scripts/probes/claude-p/07-dual-shell-allowlist.sh bash 2 "HIMMEL_BILLED_
 refuse scripts/probes/claude-p/07-settings-overlay-hooks.sh bash 2 "HIMMEL_BILLED_OK"
 refuse scripts/eval/lane-quality/run.sh bash 64 "HIMMEL_BILLED_OK" run --lane native --model m
 refuse scripts/eval/lane-quality/run.sh bash 64 "HIMMEL_BILLED_OK" run --lane native --model m --judge-model --dry-run
-refuse scripts/eval/graphify-ab/run.sh bash 2 "HIMMEL_BILLED_OK" run
 refuse scripts/eval/retrieval-eval/answer-ab.py python3 64 "HIMMEL_BILLED_OK" run --questions q.jsonl --out o
 refuse scripts/eval/review-panel/run.sh bash 2 "HIMMEL_BILLED_OK" --out "$tmp/rp"
 refuse scripts/eval/docs-review/run.sh bash 2 "HIMMEL_BILLED_OK" --out "$tmp/dr" A
@@ -271,7 +270,6 @@ account_accepted D
 refuse scripts/codex/hook-smoke-demo.sh bash 2 "--billed or set HIMMEL_BILLED_OK=1"
 if grep -q -x -F '# billed-opt-in: --billed|HIMMEL_BILLED_OK' "$REPO_ROOT/scripts/codex/hook-smoke-demo.sh"; then pass "scripts/codex/hook-smoke-demo.sh declares --billed"; else fail "scripts/codex/hook-smoke-demo.sh does not declare --billed|HIMMEL_BILLED_OK"; fi
 refuse scripts/vm/adopt-plugins-e2e.sh bash 2 "HIMMEL_BILLED_OK" no-such-vm
-refuse scripts/handover/chief-kit/smoke-consult-sandbox.sh bash 0 "HIMMEL_BILLED_OK"
 
 both="--billed or set HIMMEL_BILLED_OK=1"
 node_bin="$(command -v node || echo node)"

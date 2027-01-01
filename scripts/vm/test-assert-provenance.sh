@@ -329,6 +329,14 @@ run_assert core 0
 has "ancestor neg: a new dir with no recorded path under it is unrecorded" 'CHECK ledger ledger FAIL no-unrecorded-write — 1 path'
 
 fresh
+inv A f "$H/proj/.git/info/exclude" a; inv B f "$H/proj/.git/info/exclude" b
+run_assert core 0
+has "exclude: the project's changed info/exclude is not an unrecorded write" 'CHECK ledger ledger PASS no-unrecorded-write '
+inv B f "$H/proj/.git/info/stray" s
+run_assert core 0
+has "exclude neg: another unrecorded file beside it still fails" 'CHECK ledger ledger FAIL no-unrecorded-write — 1 path'
+
+fresh
 printf '17 3 * * * /bin/true # seed\n' >"$LB/seed-state/crontab.txt"; cp "$LB/seed-state/crontab.txt" "$FAKE_CRON"
 cp "$LB/seed-state/crontab.txt" "$LB/crontab-B.txt"
 run_assert all 0

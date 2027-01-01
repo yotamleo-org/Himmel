@@ -1,33 +1,8 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-ledger-drift.sh — scripts/ci/ledger-drift.sh: packs the suite
-# seconds measured in recent green main shell-unit runs with a duration ledger
-# and flags the ledger when the slowest shard passes 1.3x the floor.
-#
-# The fixture runs under scripts/ci/fixtures/ledger-drift/ are copied from the
-# real `gh run view --log` output of green main ci.yml runs 39886837066,
-# 39918454994 and 39927689757 (shell-unit-shard 1..8, every suite that took
-# >= 10s, minus the three whose names hold the word the ws5 T13(b) shipped-source
-# scan reads as a service). stale-ledger.tsv is the committed scripts/ci/suite-durations.tsv as
-# it stood before its 2026-10-02 refresh (git show 011d8fe2d^); the
-# matching-ledger.tsv is the mean of the three runs.
-#
-#   LD1  a stale ledger  -> exit 1, DRIFT, the ratio printed above 1.3
-#   LD2  a matching ledger -> exit 0, OK, the ratio printed at or below 1.3
-#   LD3  --threshold moves the verdict on the same data (RED control for LD2)
-#   LD4  a log dir with no [PASS] lines, or a missing ledger -> exit 2
-#   LD5  lines from other jobs in a log are not counted
-#   LD5d a [FLAKE] line counts like a [PASS] line
-#   LD5q a [QUARANTINE] line counts like a [PASS] line
-#   LD8  --no-row lists suites missing a tier or duration row, a no-row suite at tier pr
-#   LD8b --no-row with an unreadable tier file -> exit 2, no count
-#   LD9  the cadence run prints the list and keeps its verdict
-#   LD10 the command in the ledger's header adds a suite with no row
-#
+# seconds measured in recent green main shell-unit runs with a duration ledger.
 # Platform guard: bash-only; Linux CI is the caller.
-#
-# Usage: bash scripts/ci/test-ledger-drift.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

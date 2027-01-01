@@ -38,7 +38,7 @@ luna_config_lib_w="$(winpath "$luna_config_lib")"
 
 build_path() {
   local _stub="$1"; shift
-  local _present=(awk) _absent=(graphify) _stage=0 _tt
+  local _present=(awk cut dirname grep head) _absent=(graphify) _stage=0 _tt
   for _tt in "$@"; do
     if [ "$_tt" = "--" ]; then _stage=1; continue; fi
     if [ "$_stage" -eq 0 ]; then _present+=("$_tt"); else _absent+=("$_tt"); fi
@@ -46,6 +46,8 @@ build_path() {
   for _tt in "${_present[@]}"; do
     link_hermetic_tool "$_tt" "$_stub"
   done
+  printf '#!/usr/bin/env bash\necho "2.1.357 (Claude Code)"\n' > "$_stub/claude"
+  chmod +x "$_stub/claude"
   local _scrubbed="$PATH"
   if [ "${#_absent[@]}" -gt 0 ]; then
     _scrubbed=$(scrub_path "$PATH" "${_absent[@]}")

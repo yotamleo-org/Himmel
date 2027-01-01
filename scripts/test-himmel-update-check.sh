@@ -127,8 +127,8 @@ printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\n' > "$CHECKOUT_DIR
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=0: behind count is 0" "behind:   0" "$out"
 assert_contains "behind=0: up to date message" "up to date" "$out"
-assert_contains "off a terminal the first step prints one plain line" "\\[1/26\\] checkout (" "$out"
-assert_contains "the step total matches the steps run" "\\[26/26\\] cron runners (" "$out"
+assert_contains "off a terminal the first step prints one plain line" "\\[1/25\\] checkout (" "$out"
+assert_contains "the step total matches the steps run" "\\[25/25\\] cron runners (" "$out"
 assert_contains "--check only previews the clean-up of the code map's jobs" "retire-map-jobs ran \\[--check\\]" "$out"
 git -C "$CHECKOUT_DIR" worktree add --quiet -b linked --track "$CHECKOUT_DIR-wt" "origin/$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)"
 cp -R "$CHECKOUT_DIR/scripts" "$CHECKOUT_DIR-wt/"

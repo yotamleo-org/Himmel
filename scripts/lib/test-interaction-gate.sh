@@ -3,7 +3,6 @@
 # scripts/lib/test-interaction-gate.sh - suite for interaction-gate.sh: interaction_target (the one
 # scope test), the committed INTERACTION_GATE phase constant, and interaction_gate's pass, shadow,
 # enforce, GO-bound, no-base and moving-tip behaviour against a stub helper and a local origin.
-#
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 

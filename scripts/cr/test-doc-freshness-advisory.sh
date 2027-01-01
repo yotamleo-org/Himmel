@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/cr/doc-freshness-advisory.sh.
-#
-# Builds a throwaway fixture git repo under mktemp (never the real repo, never
-# the network) that doubles as the script's own HIMMEL_ROOT: it holds a copy
-# of doc-freshness-advisory.sh plus the real scripts/guardrails/lib.sh and
-# scripts/lib/{load-dotenv,doc-freshness,doc-guard-map,commit-class}.sh, so
-# the script's SCRIPT_DIR-relative sourcing resolves inside the fixture. The
-# script is always run with CWD = the fixture repo, since default_branch()
-# and df_detect() resolve against the process CWD, not HIMMEL_ROOT.
+# test-doc-freshness-advisory.sh: suite for doc-freshness-advisory.sh; fixture repo only.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$DIR/doc-freshness-advisory.sh"

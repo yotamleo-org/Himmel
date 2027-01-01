@@ -50,6 +50,7 @@
 #
 # Hook contract (PreToolUse): JSON on stdin; exit 0 allows, exit 2 blocks
 # (stderr reaches Claude). bash 3.2-safe.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 t0=$SECONDS
 
@@ -75,6 +76,7 @@ case "$input" in
     *) exit 0 ;;
 esac
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-agent-native-egress.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 _raw_decide() {
     case "$(_lc "$1")" in
         *agent-native*|*agent_native*|*higgsfield*) deny "the hook input could not be parsed (jq missing or malformed JSON)" ;;

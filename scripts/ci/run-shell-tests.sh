@@ -347,8 +347,6 @@ _suite_timeout_for() {
       printf '1250' ;;
     scripts/himmelctl/test/test-wizard-probes.sh|*/scripts/himmelctl/test/test-wizard-probes.sh)
       printf '1200' ;;
-    scripts/graphify/test-refresh-graph-map.sh|*/scripts/graphify/test-refresh-graph-map.sh)
-      printf '550' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
@@ -420,7 +418,6 @@ packaging/aur/test-pkgbuild.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
-scripts/testing/test-mock-consult-sandbox.sh
 scripts/testing/test-mock-hook-smoke.sh
 scripts/testing/test-mock-hook-live-turn.sh
 scripts/test-plugin-test.sh
@@ -439,7 +436,6 @@ scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
-scripts/handover/chief-kit/test-denied-launch-alert.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
@@ -449,7 +445,6 @@ scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-tick-nolive.sh
 scripts/handover/chief-kit/test-parked-on-prompt.sh
-scripts/handover/test-bus-idle-waker.sh
 scripts/handover/chief-kit/test-tick-deadwin.sh
 scripts/handover/chief-kit/test-chief-wait-pool.sh
 scripts/handover/chief-kit/test-chief-wait-pool-b.sh
@@ -1817,6 +1812,7 @@ if [ -n "$impacted_from_base" ]; then
 ${pr_cap_set}
 "
 fi
+[ "${GITHUB_EVENT_NAME:-}" != pull_request ] || pr_cap_set="$pr_cap_set$only_list_nl"
 if [ -n "$manifest_path" ]; then
   mkdir -p "$(dirname "$manifest_path")"
   if [ "$shard_total" -gt 0 ]; then _mf_shard="$((shard_offset + 1))/$shard_total"; else _mf_shard="1/1"; fi
@@ -1955,7 +1951,7 @@ _suite_stop() {
     ! proc_tree_process_identity_matches "$_pid" "$_ident" || kill -KILL "$_pid" 2>/dev/null
   done
 }
-trap 'trap "" TERM INT HUP; [ -z "${suite_pid:-}" ] || _suite_stop; [ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _lanes_stop; rm -f "$suites_file" "$suites_raw"; [ -z "${live_root:-}" ] || rm -rf "$live_root"; [ -z "${live_lane_roots:-}" ] || rm -rf $live_lane_roots; suite_lock_release; suite_lock_queue_leave; [ -z "${SUITE_SEM_SLOT:-}" ] || suite_sem_release' EXIT
+trap 'trap "" TERM INT HUP; [ "${suites_open:-0}" -eq 0 ] || _stopped_report; [ -z "${suite_pid:-}" ] || _suite_stop; [ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _lanes_stop; rm -f "$suites_file" "$suites_raw"; [ -z "${live_root:-}" ] || rm -rf "$live_root"; [ -z "${live_lane_roots:-}" ] || rm -rf $live_lane_roots; suite_lock_release; suite_lock_queue_leave; [ -z "${SUITE_SEM_SLOT:-}" ] || suite_sem_release' EXIT
 
 if [ "$scan" = "." ]; then
   find -H scripts templates marketplace packaging -path '*/node_modules' -prune -o -name 'test-*.sh' -print > "$suites_raw" 2>/dev/null
@@ -3240,7 +3236,7 @@ _suite_account() {
 ${suite_key#"$manifest_root"/}
 "*)
           _cap_alert=0
-          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite its diff changes or impacts that hits its cap twice\n' \
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite that its list names or its diff changes or impacts, when it hits its cap twice\n' \
             "$suite" "$dur" "$suite_timeout" "$rc"
           ;;
       esac
@@ -3424,6 +3420,7 @@ _lane_reap() {
   _w_timed_out=0 _w_witness_watched=0 _w_witness_hard=0 _w_witness_warn=0
   # shellcheck disable=SC1090  # written by _lane_launch above
   . "$_res"
+  lane_suite[_i]=""
   timed_out=$((timed_out + _w_timed_out))
   witness_watched=$((witness_watched + _w_witness_watched))
   witness_hard=$((witness_hard + _w_witness_hard))
@@ -3477,6 +3474,26 @@ _lanes_drain() {
     [ "$_open" -eq 0 ] || _lane_wait_any
   done
 }
+_failed_report() {
+  printf 'Failed suites:\n%s' "$failed_suites"
+  [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error title=Failed suites::%s\n' "$(printf '%s' "$failed_suites" | sed -e 's/^  //' -e 's/%/%25/g' | paste -sd';' -)"
+}
+_stopped_report() {
+  local _i _s _none=1
+  suites_open=0
+  echo '== Stopped before every suite ended =='
+  for _i in "${!lane_suite[@]}"; do
+    [ -z "${lane_suite[_i]}" ] || printf '[STILL-RUNNING] %s (%ss)\n' "${lane_suite[_i]}" "$((SECONDS - lane_start[_i]))"
+  done
+  while IFS= read -r _s; do
+    [ -n "$_s" ] || continue
+    case "$started_nl" in *"${_shard_nl}${_s}${_shard_nl}"*) continue ;; esac
+    _none=0
+    printf '[NEVER-RAN] %s\n' "$_s"
+  done <<< "$picked_nl"
+  [ "$_none" -eq 0 ] || echo 'every suite had started'
+  [ -z "$failed_suites" ] || _failed_report
+}
 _lanes_stop() {
   local _i
   for (( _i = 0; _i < suite_jobs; _i++ )); do
@@ -3495,6 +3512,7 @@ _lanes_stop() {
   done
 }
 
+picked_nl="" started_nl="$_shard_nl" lane_suite=("") lane_start=(0)
 if [ "$list_only" -eq 0 ]; then
   slot_suite_count=0
   slot_run_index=0
@@ -3507,15 +3525,19 @@ if [ "$list_only" -eq 0 ]; then
     if [ "$shard_total" -gt 0 ]; then
       if [ "$shard_binpack" -eq 1 ]; then
         case "$shard_assignment" in
-          *"${_shard_nl}${slot_suite}${_shard_nl}"*) slot_suite_count=$((slot_suite_count + 1)) ;;
+          *"${_shard_nl}${slot_suite}${_shard_nl}"*) slot_mine=1 ;;
+          *)                                         slot_mine=0 ;;
         esac
-      elif [ "$((slot_run_index % shard_total))" -eq "$shard_offset" ]; then
-        slot_suite_count=$((slot_suite_count + 1))
+      else
+        slot_mine=$((slot_run_index % shard_total == shard_offset))
       fi
     else
-      slot_suite_count=$((slot_suite_count + 1))
+      slot_mine=1
     fi
     slot_run_index=$((slot_run_index + 1))
+    [ "$slot_mine" -eq 1 ] || continue
+    slot_suite_count=$((slot_suite_count + 1))
+    picked_nl="${picked_nl}${slot_suite}${_shard_nl}"
   done 4< "$suites_file"
   suite_lock_base="$SUITE_LOCK_DIR"
   if [ "$suite_slots" -gt 1 ] && [ "$slot_suite_count" -le 5 ]; then
@@ -3551,6 +3573,7 @@ if [ "$list_only" -eq 0 ]; then
 fi
 
 n_bwrap=0 n_direct=0
+[ "$list_only" -eq 1 ] || suites_open=1
 while IFS= read -r suite <&3; do
   [ -n "$suite" ] || continue
 
@@ -3631,14 +3654,19 @@ while IFS= read -r suite <&3; do
     exit 2
   fi
 
+  started_nl="${started_nl}${suite}${_shard_nl}"
   if [ "$suite_jobs" -le 1 ] || [ "$suite_alone" -eq 1 ]; then
+    lane_suite[0]="$suite" lane_start[0]=$SECONDS
     _suite_attempts
+    lane_suite[0]=""
     _suite_account
   else
+    lane_suite[lane_free]="$suite" lane_start[lane_free]=$SECONDS
     _lane_launch "$lane_free"
   fi
 done 3< "$suites_file"
 [ "$suite_jobs" -le 1 ] || _lanes_drain
+suites_open=0
 
 if [ "$list_only" -eq 0 ] && [ "$sentinel_owner" -eq 1 ] && [ "$budget_expired" -eq 0 ] && [ -z "$stopped_suites" ]; then
   mkdir -p "$FAIL_LOG_DIR" && : > "$FAIL_LOG_DIR/.run-complete"
@@ -3781,7 +3809,7 @@ if [ "$SUITE_ROTATE" != "0" ]; then
 fi
 
 if [ "$fail" -gt 0 ]; then
-  printf 'Failed suites:\n%s' "$failed_suites"
+  _failed_report
   printf 'Disposition order for a red suite:\n'
   printf '  1. CAP EXCEEDED  -> the runner'"'"'s watchdog killed it; re-run that suite alone\n'
   printf '                      (or raise its entry in _suite_timeout_for) before reading it as a bug.\n'

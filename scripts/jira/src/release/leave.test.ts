@@ -1,12 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { declare, releaseForProject, type Ctx, type DeclaredRelease, type JiraPort } from './engine.js';
 import { leaveCheck, type Leave } from './leave.js';
 import { readVersionWrites } from './version-writes.js';
 import { setFixVersion } from '../commands/versions.js';
 import type { Op, OperatorRow } from './types.js';
+
+if (!basename(homedir()).startsWith('jira-test-home-')) {
+  throw new Error('this test writes the mirror under HOME: run it with vitest in scripts/jira');
+}
 
 let root: string;
 

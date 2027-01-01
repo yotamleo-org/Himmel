@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# Suite for scripts/ci/orphan-census.sh.
-#
-# Drives the CLASSIFIER against a canned process table via the
-# ORPHAN_CENSUS_INPUT seam — no process is spawned, nothing is signalled. The
-# ps enumerator is also exercised with stubbed tools. Nothing is signalled.
-# The classifier rule is dead parent + himmel command line + old enough + not
-# a merge-gate watcher.
-#
-# Usage: bash scripts/ci/test-orphan-census.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
+# test-orphan-census.sh: suite for orphan-census.sh (canned process table; nothing is signalled).
 set -uo pipefail
 
 CENSUS="$(cd "$(dirname "$0")" && pwd)/orphan-census.sh"

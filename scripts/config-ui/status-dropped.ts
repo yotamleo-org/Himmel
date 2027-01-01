@@ -50,6 +50,7 @@ export function droppedOf(rows: DbRow[], plain: (s: string) => string, title: (s
     return {
       id, audit, key: plain(key), ticket: TICKET.test(key) ? key : ticketOf.get(id)?.size === 1 ? [...ticketOf.get(id)!][0] : null, version: text(p.body.version) || null, text: title(plain(text(p.body.text))), worth: Number(p.body.worth) || null, state,
       who: row ? plain(who(row)) : "", waits: closed ? "" : said(row?.body.waits), next: closed ? "" : said(row?.body.next), note: plain(note ?? ""),
+      ...(row && LIVE.includes(row.state) ? { rowId: row.id } : {}),
     };
   }).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (b.worth ?? 0) - (a.worth ?? 0) || a.key.localeCompare(b.key));
   const missing = lists.reduce((n, l) => n + Math.max(0, Number(l.body.count) - pieces.filter((p) => `audit:${p.body.audit}` === l.body.text).length), 0);

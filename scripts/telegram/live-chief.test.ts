@@ -507,6 +507,15 @@ describe("routing follows the live chief", () => {
     expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).not.toContain('"answered"');
   });
 
+  test("a plain yes answers the numbered question that was asked last", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]);
+    await refreshLiveChief(r, cli);
+    await recordAsk(r, 7, "Needs you 12: sign the notes?");
+    const { sent, send } = sender();
+    await route(r, cli, send, plain("yes"), { ts: Math.floor(Date.now() / 1000) + 1 });
+    expect(sent[0].text).toContain("answers=1");
+  });
+
   test("a reply bound to a thread id survives a rename, and a reply to an ended thread goes to the live chief with the quote", async () => {
     const r = root(); const { cli, threads } = fakeT3([thread(OLD), thread(NEW, { createdAt: "2026-11-01T00:00:00Z" })]);
     await rememberSent(r, 7, 500, { console: NEW, text: "a question from the second thread" });

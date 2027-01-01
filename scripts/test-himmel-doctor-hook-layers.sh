@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# test-himmel-doctor-hook-layers.sh: each guard hook runs once per call (doctor C81).
 # shellcheck disable=SC2015,SC2016  # A && B || C is the pass/fail idiom; the planted hooks.json keeps a literal ${CLAUDE_PLUGIN_ROOT}
-# test-himmel-doctor-hook-layers.sh — each guard hook runs once per call.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$ROOT/scripts/himmel-doctor.sh"
