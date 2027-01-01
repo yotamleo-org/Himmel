@@ -290,7 +290,7 @@ red look
 yes "the first look only remembers the open issues" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(known)" = 1 ]'
 issues "$(issue 2 "it stops")" "$one"
 red look
-yes "a new issue is one line to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && [ "${sent#*chief-1 - | }" = "new issue #2 by ann: it stops" ]'
+yes "a new issue is one line to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && [ "${sent#*chief-1 - | }" = "new issue #2 by ann: \"it stops\"" ]'
 red look
 yes "and no second one" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(known)" = 1,2 ]'
 issues "$(issue 2 "it stops" 2027-01-02T00:00:00Z)" "$one"
@@ -309,7 +309,7 @@ yes "a pull request gives no line, the issue beside it does" '[ "$rc" = 0 ] && [
 title=$'a\nb\tc `x` $(id) @all'
 issues "$(issue 5 "$title")" "$one"
 red look
-yes "a title from a stranger arrives cleaned, on one line" '[ "$(sends)" = 1 ] && [ "${sent#*chief-1 - | }" = "new issue #5 by ann: a b c x (id) all" ]'
+yes "a title from a stranger arrives cleaned, on one line" '[ "$(sends)" = 1 ] && [ "${sent#*chief-1 - | }" = "new issue #5 by ann: \"a b c x (id) all\"" ]'
 chief retired
 issues "$(issue 6 six)" "$one"
 red look
@@ -320,12 +320,12 @@ yes "and goes to the chief of the next pass" '[ "$rc" = 0 ] && [ "$(sends)" = 1 
 red look
 yes "once" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".waiting | length")" = 0 ] && [ "$(known)" = 1,6 ]'
 issues "$(issue 9 nine)" "$(issue 8 eight)" "$(issue 7 seven)" "$one"
-echo "#9" > "$W/gh/send-fails"
+echo "#8" > "$W/gh/send-fails"
 red look
-yes "a failed send keeps its own line only, and each sent line is saved at once" '[ "$rc" = 1 ] && [ "$(sends)" = 2 ] && [ "$(tr "\n" " " < "$W/gh/left")" = "3 2 " ] && [ "$(state ".waiting[].key")" = new-issue-9-2027-01-01T00:00:00Z ]'
+yes "a failed send keeps its own line only and holds up no other, and each sent line is saved at once" '[ "$rc" = 1 ] && [ "$(sends)" = 2 ] && [ "$(tr "\n" " " < "$W/gh/left")" = "3 2 " ] && [ "$(state ".waiting[].key")" = new-issue-8-2027-01-01T00:00:00Z ]'
 rm -f "$W/gh/send-fails"
 red look
-yes "and is sent at the next pass under the same key" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "--idempotency-key new-issue-9-2027-01-01T00:00:00Z chief-2 - | new issue #9"'
+yes "and is sent at the next pass under the same key" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "--idempotency-key new-issue-8-2027-01-01T00:00:00Z chief-2 - | new issue #8"'
 cp "$ISSUES" "$W/issues"
 issues "$one"
 : > "$ISSUES.cut"

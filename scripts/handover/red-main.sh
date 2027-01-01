@@ -44,15 +44,17 @@ tell() {
 }
 
 tell_issues() {
-    local chief
-    while [ "$(get '.waiting // [] | length')" -gt 0 ]; do
+    local chief key rc=0
+    while IFS= read -r key; do
+        [ -n "$key" ] || continue
         chief="$(chief_thread)"
         [ -n "$chief" ] || { no 1 "no active chief; the new issues wait for the next pass"; return; }
-        get '.waiting[0].line' | bash "$SEND" --refuse-settled --idempotency-key "$(get '.waiting[0].key')" "$chief" - ||
-            { no 1 "not sent; the new issues wait for the next pass"; return; }
-        upd '.waiting |= .[1:]'
+        get --arg k "$key" '.waiting[] | select(.key == $k) | .line' | bash "$SEND" --refuse-settled --idempotency-key "$key" "$chief" - ||
+            { no 1 "not sent; $key waits for the next pass"; rc=1; continue; }
+        upd --arg k "$key" '.waiting |= map(select(.key != $k))'
         save
-    done
+    done <<< "$(get '.waiting // [] | .[].key')"
+    return "$rc"
 }
 
 failed_checks() {
@@ -221,7 +223,7 @@ look_issues() {
     fi
     while IFS=$'\t' read -r n at by title; do
         [ -n "$n" ] || continue
-        upd --arg k "new-issue-$n-$at" --arg l "new issue #$n by $(clean "$by"): $(clean "$title")" '.waiting += [{key: $k, line: $l}]'
+        upd --arg k "new-issue-$n-$at" --arg l "new issue #$n by $(clean "$by"): \"$(clean "$title")\"" '.waiting += [{key: $k, line: $l}]'
     done <<< "$new"
     upd --argjson open "$open" '.issues = $open'
 }

@@ -44,7 +44,7 @@ that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
 The same look reads the open GitHub issues, without pull requests and without
 their text. The very first look only remembers them. After that, each issue that
 was not open at the last look is one message to the primary active chief:
-`new issue #<number> by <author>: <title>`.
+`new issue #<number> by <author>: "<title>"`.
 
 - It is a notice, not an order: author and title are words of strangers, cut to
   a fixed set of characters.
