@@ -24,7 +24,7 @@ below.
 | Source | Skills vendored | Count |
 |--------|-----------------|-------|
 | [`obra/superpowers`](https://github.com/obra/superpowers) @ 7.1.0 | `brainstorming`, `writing-plans`, `systematic-debugging`, `verification-before-completion` (the 4 himmel invokes) plus `executing-plans`, `finishing-a-development-branch`, `requesting-code-review`, `subagent-driven-development`, `test-driven-development`, `using-git-worktrees`, `writing-skills` (the 7 they hand off to), plus `receiving-code-review` (cited by the worker preface's review-finding step) | 12 of 15 |
-| [`mattpocock/skills`](https://github.com/mattpocock/skills/tree/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling) @ `688f28b1ff` | `grilling` | 1 of 11 |
+| [`mattpocock/skills`](https://github.com/mattpocock/skills/tree/558baad362af1352fb24c7998d758ba15ed8d581/skills/productivity/grilling) @ `558baad362` | `grilling` | 1 of 11 |
 | himmel-authored, no upstream | `context7-mcp` (moved here from `~/.claude/skills` — always-on before per-skill toggling existed, so a plugin profile can scope it) | — |
 
 14 skill directories total, replacing 26 (15 + 11) across the two upstream
