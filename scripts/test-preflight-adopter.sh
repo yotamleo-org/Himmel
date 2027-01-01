@@ -176,6 +176,7 @@ if [ "${PREFLIGHT_SUITE_INNER:-}" != 1 ]; then
   fake="$work/fake"; mkdir -p "$fake/scripts/lib" "$fake/scripts/jira/dist" "$fake/scripts/jira/node_modules"
   cp "$repo_root/scripts/test-preflight-adopter.sh" "$repo_root/scripts/preflight-adopter.sh" "$adopt" "$fake/scripts/"
   cp "$lib" "$repo_root/scripts/lib/hermetic-path.sh" "$repo_root/scripts/lib/git-clean.sh" "$fake/scripts/lib/"
+  mkdir -p "$fake/scripts/setup"; cp "$repo_root/scripts/setup/ensure-tools.sh" "$fake/scripts/setup/"
   echo keep > "$fake/scripts/jira/dist/index.js"
   echo keep > "$fake/scripts/jira/node_modules/keep"
   printf '[ -s "%s" ] && [ -s "%s" ] || : > "%s"\n' "$fake/scripts/jira/dist/index.js" \
