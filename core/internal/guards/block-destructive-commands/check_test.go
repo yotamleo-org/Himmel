@@ -129,7 +129,7 @@ func TestNoAnswerWithoutTheSwitchNames(t *testing.T) {
 }
 
 func TestNoAnswerForOtherWhiteSpace(t *testing.T) {
-	spaces := []rune{0x85, 0xa0, 0x1680, 0x2000, 0x2006, 0x2007, 0x2008, 0x200a, 0x2028, 0x202f, 0x205f, 0x3000}
+	spaces := []rune{'\v', '\f', 0x85, 0xa0, 0x1680, 0x2000, 0x2006, 0x2007, 0x2008, 0x200a, 0x2028, 0x202f, 0x205f, 0x3000}
 	for _, r := range spaces {
 		for _, locale := range []string{"LANG=C", "LANG=en_US.UTF-8"} {
 			payload, err := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": "ls a" + string(r) + "b"}})
