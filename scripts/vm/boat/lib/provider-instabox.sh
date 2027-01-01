@@ -96,12 +96,15 @@ instabox_copy() {
     if [ -n "$under" ]; then
         tree=$(git -C "$WT" rev-parse "$head^{tree}") && read -r commit <"$SCRATCH/sent.commit" || return 1
         instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
-            "mkdir '$dest' && cd '$dest' && git init -q && GIT_TERMINAL_PROMPT=0 git fetch -q --depth=1 '$url' $under </dev/null &&
+            "mkdir '$dest' && cd '$dest' && git init -q &&
+                git remote add origin '$url' && git remote set-url --push origin no-push &&
+                GIT_TERMINAL_PROMPT=0 git fetch -q --depth=1 '$url' $under </dev/null &&
                 git index-pack --stdin --fix-thin >/dev/null && git checkout -q --detach $commit &&
                 git rev-parse 'HEAD^{tree}' | grep -qx $tree" <"$SCRATCH/sent.pack" >/dev/null
     elif [ -n "$WT" ]; then
         instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" "$url" "$head" >/dev/null <<'CHECKOUT'
 mkdir "$1" && cd "$1" && git init -q &&
+    git remote add origin "$2" && git remote set-url --push origin no-push &&
     GIT_TERMINAL_PROMPT=0 git fetch -q --depth=1 "$2" "$3" && git checkout -q --detach "$3" &&
     [ "$(git rev-parse HEAD)" = "$3" ]
 CHECKOUT
