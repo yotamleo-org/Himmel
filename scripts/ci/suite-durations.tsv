@@ -111,8 +111,6 @@ scripts/security/test-security-audit-cadence.sh	8
 # the same list and report as an artifact. A new suite adds no row of its own:
 # scripts/ci/ledger-drift.sh --no-row lists the suites with none. A suite CI never
 # prints (skip-listed, off-Linux, outside the scan roots) stays on that list.
-# LD11 replays the ledger-drift-2026-11-25 logs against this file. Suites removed since then
-# have their rows in that folder's removed-rows.tsv.
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	1
 marketplace/plugins/handover/scripts/test-skill-e2e.sh	1
 marketplace/plugins/himmel-bus/tests/test-cli.sh	40
