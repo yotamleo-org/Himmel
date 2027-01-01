@@ -2374,6 +2374,11 @@ regression rows. The detection half is `detect-token-in-output.sh` below.
 - In-place rewrites: `sed -i …`, `sed -i.bak …`, `sed --in-place …`,
   `awk -i inplace …`, `awk --in-place …`. These rewrite the file
   without piping content to stdout, so .env rotation/edit keeps working.
+  The exemption is read from the program's own option list; a command whose
+  options cannot be read that way, a script or program that may write outside
+  the edited file, an `awk` operand that is not a regular file, or an `awk`
+  edit after a change of folder (`cd`, `env -C`), gets the full scan. So does a `sed` script with a dollar address such as `$a`,
+  because the variable re-read takes it for a variable; a line number works.
 
 `sed` and `awk` WITHOUT `-i`/`--in-place` ARE blocked, because they
 print file contents to stdout (`awk '{print}' .env`, `sed s/X/Y/ .env`).
@@ -3003,8 +3008,12 @@ folder, the settings that choose T3's record or program
 `T3_ACP_MCP_NODE`, `T3_ACP_MCP_ENTRYPOINT`) are ignored. After a `pass-on`, and
 after a `register --primary --mode t3` for this checkout's repository, the script
 also sets the thread the line wakes (`row.sh chief`) and the Telegram names
-(`chief-route.ts t3-register`, `t3-unregister` for the outgoing chief's). A
-failed step is a warning that names the command; the entry stays written.
+(`chief-route.ts t3-register`, `t3-unregister` for the outgoing chief's). When
+the list is the one under the home folder, every `pass-on` and every
+`register --mode t3` with a `--doc` also puts that document on record for the
+thread (`thread-doc.sh set`), so that the chief is told its path after a
+compaction. A failed step is a warning that names the command; the entry
+stays written.
 
 ### `block-bank-lift-writes.sh` — operator-only weekly budget override
 

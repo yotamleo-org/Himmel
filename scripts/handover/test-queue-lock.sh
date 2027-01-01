@@ -2461,6 +2461,25 @@ else
     fail "T85: pre-988-style takeover not fenced: a_rc=$a_rc out=$(cat "$F_P.out") owner.json=$(cat "$F_LK/owner.json" 2>/dev/null)"
 fi
 
+F_DOC="$F_HO/fence-unbranded.md"; : > "$F_DOC"
+F_LK="$(f_lockdir fence-unbranded)"
+m_lock_at "$F_LK" fenceUnbrandedOld "$F_DOC" "$F_HO" "2020-01-01T00:00:00Z"
+rm -f "$F_LK/owner"
+F_P="$TMPDIR_ROOT/pause-unbranded"; : > "$F_P"
+( QUEUE_LOCK_TEST_PAUSE_AT=heartbeat-verified QUEUE_LOCK_TEST_PAUSE_FILE="$F_P" \
+    bash "$LIB" heartbeat "$F_DOC" fenceUnbrandedOld > "$F_P.out" 2>&1; echo $? > "$F_P.rc" ) &
+f_wait_reached "$F_P" || fail "unbranded heartbeat never reached the pause point"
+mv "$F_LK" "$TMPDIR_ROOT/unbranded-old.lock"
+m_lock_at "$F_LK" fenceUnbrandedNew "$F_DOC" "$F_HO" "2020-01-02T00:00:00Z"
+rm -f "$F_LK/owner"
+unbranded_new=$(cat "$F_LK/owner.json")
+rm -f "$F_P"; wait
+if [ "$(cat "$F_P.rc")" = 2 ] && [ "$(cat "$F_LK/owner.json")" = "$unbranded_new" ]; then
+    pass "a heartbeat without a generation or arbiter leaves an unbranded replacement untouched"
+else
+    fail "unbranded heartbeat across takeover: rc=$(cat "$F_P.rc") out=$(cat "$F_P.out")"
+fi
+
 if [ "$(id -u)" -ne 0 ]; then
     F_DOC="$F_HO/fence-t86.md"; : > "$F_DOC"
     F_LK="$(f_lockdir fence-t86)"

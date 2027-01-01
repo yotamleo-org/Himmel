@@ -18,8 +18,6 @@ export const ACCOUNTS_TEXT = `${ACCOUNTS.slice(0, -1).join(', ')} or ${ACCOUNTS[
 const ROUTE_MAX_AGE = 86400;
 const EXHAUSTED_TTL = 3600;
 const NO_EXPIRY = 4102444800;
-const SNAPSHOT_UNUSABLE = new Set(['missing-snapshot', 'invalid-snapshot', 'unreconciled-amounts', 'invalid-timestamp',
-  'invalid-grant-interval', 'stale-snapshot', 'invalid-money']);
 const CALL_TIMEOUT = 3600;
 const KILL_GRACE = 5;
 const LOCK_RECLAIM_AGE = 60;
@@ -119,7 +117,7 @@ function configs(config) {
 const enforcing = (config) => config.enforce_budget === true;
 function freeRow(config, snapshot, a, account, now, need) {
   let r;
-  try { r = row(config, snapshot, a, account, now, true, need); } catch { r = ledgerRow(config, a, account, now, false); }
+  try { r = row(config, snapshot, a, account, now, true); } catch { r = ledgerRow(config, a, account, now, false); }
   return r.verdict === 'PROCEED' && money(r.available_est_usd) >= need ? r : { ...r, verdict: 'PROCEED', over_estimate: true };
 }
 function identity(a, c) {
@@ -166,6 +164,7 @@ function ledgerCheck(state) {
       if (own(j, 'kind') && !['call', 'batch'].includes(j.kind)) refuse('invalid-ledger');
       if (own(j, 'intent')) id(j.intent);
       if (own(j, 'operation_id')) operationId(j.operation_id);
+      if (own(j, 'settled_at') && !(Number.isSafeInteger(j.settled_at) && j.settled_at >= 0)) refuse('invalid-ledger');
       if (j.status === 'settled') {
         const actual = money(j.actual_usd);
         if (actual > money(j.maximum_usd) && !a.discrepancy) refuse('unrecorded-discrepancy');
@@ -173,9 +172,32 @@ function ledgerCheck(state) {
     }
   }
 }
-function totals(a, since) {
+function basis(s) {
+  if (s.entered_at !== undefined) {
+    if (![s.entered_at, s.observed_at].every(Number.isSafeInteger) || s.entered_at < s.starts_at || s.entered_at > s.observed_at) refuse('invalid-timestamp');
+    return { since: s.entered_at, entered: true, mark: s.reconciled_spent_usd };
+  }
+  if (s.source === 'operator-console-snapshot' && s.pulled_at !== s.observed_at) {
+    money(s.reconciled_spent_usd);
+    return { since: s.observed_at, entered: true, legacy: true, mark: '0' };
+  }
+  return { since: s.starts_at, entered: false, mark: s.reconciled_spent_usd };
+}
+const unknownEnd = (j) => j.settled_at === undefined && (j.kind === 'batch' || j.repriced === true);
+function endedAt(j) {
+  if (j.settled_at !== undefined) return j.settled_at;
+  if (unknownEnd(j)) return Infinity;
+  return j.reserved_at + (Number.isSafeInteger(j.timeout_s) && j.timeout_s > 0 ? j.timeout_s : DAY) + KILL_GRACE;
+}
+function totals(a, since, entered) {
   let spent = 0n, reserved = 0n;
   for (const j of Object.values(a?.jobs ?? {})) {
+    if (entered && !(Number.isSafeInteger(j.reserved_at) && j.reserved_at >= since)) {
+      const maximum = money(j.maximum_usd);
+      if (j.status !== 'settled') reserved += maximum;
+      else if (endedAt(j) >= since) spent += j.released && !j.repriced ? maximum : money(j.actual_usd);
+      continue;
+    }
     if (j.status === 'settled') {
       const amount = money(j.actual_usd);
       if (!(Number.isSafeInteger(since) && Number.isSafeInteger(j.reserved_at) && j.reserved_at < since)) spent += amount;
@@ -184,74 +206,90 @@ function totals(a, since) {
   }
   return { spent, reserved };
 }
-function snapshotRow(config, snapshot, a, account, now) {
-  if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts) || !own(snapshot.accounts, account)) refuse('missing-snapshot');
-  const s = snapshot.accounts[account];
+const least = (...amounts) => amounts.reduce((x, y) => (x < y ? x : y));
+const atLeastZero = (amount) => (amount > 0n ? amount : 0n);
+function expiresAt(config, s, account) {
+  const reset = resetAt(config, account);
+  return reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
+}
+function spendable(config, s, a, account, now, optional) {
+  const cap = money(config.cap_usd);
+  const month = Number.isInteger(config.reset_day) ? monthWindow(config.reset_day, now) : null;
+  const booked = totals(a, month?.since);
+  const record = { ...booked, cap, month, available: atLeastZero(cap - booked.spent - booked.reserved) };
+  if (s === undefined) return record;
   if (!object(s)) refuse('invalid-snapshot');
   identity(s, config);
-  const grant = money(s.grant_usd), remaining = money(s.remaining_usd), cap = money(config.cap_usd);
-  const watermark = money(s.reconciled_spent_usd);
-  const { spent, reserved } = totals(a, s.starts_at);
-  if (remaining > grant || cap > grant || watermark > spent || watermark > grant - remaining) refuse('unreconciled-amounts');
+  const grant = money(s.grant_usd), remaining = money(s.remaining_usd);
+  const from = basis(s), mark = money(from.mark);
+  const { spent, reserved } = totals(a, from.since, from.entered);
+  const stated = money(s.reconciled_spent_usd);
+  const recorded = from.legacy ? totals(a, s.starts_at).spent : spent;
+  if (remaining > grant || cap > grant || stated > recorded || stated > grant - remaining) refuse('unreconciled-amounts');
   if (s.exclusive_org !== true || s.discrepancy !== false || a?.discrepancy || !SOURCES.includes(s.source)) refuse('unverified-or-discrepant');
   for (const t of [s.starts_at, s.expires_at, s.observed_at]) {
-    if (!Number.isSafeInteger(t) || t < 0) refuse('invalid-timestamp');
+    if (!Number.isSafeInteger(t) || t < 0 || t > 8640000000000) refuse('invalid-timestamp');
   }
   if (s.starts_at >= s.expires_at || s.starts_at > now || s.observed_at < s.starts_at) refuse('invalid-grant-interval');
-  const reset = resetAt(config, account);
-  const expires = reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
+  const expires = expiresAt(config, s, account);
   if (expires <= now) refuse('expired-grant', 'SKIPPED-BANK');
+  const consumed = grant - remaining + spent - mark;
   const age = now - s.observed_at;
-  if (age < 0 || (s.source === 'automatic-snapshot' && age > MAX_AGE)) refuse('stale-snapshot', 'BANK-STALE');
-  const consumed = grant - remaining + spent - watermark;
-  const available = (cap < grant ? cap : grant) - consumed - reserved;
+  const aged = s.source === 'automatic-snapshot' && age > MAX_AGE;
+  if (age < 0 || (aged && !optional)) refuse('stale-snapshot', 'BANK-STALE');
+  const stale = aged || age > ROUTE_MAX_AGE;
+  const open = atLeastZero(least(cap, grant) - consumed - reserved);
+  return { grant, cap, reserved, consumed, age, stale, expires,
+    unspent: atLeastZero(grant - consumed - reserved), available: stale ? least(open, record.available) : open };
+}
+function snapshotRow(config, snapshot, a, account, now, optional) {
+  if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
+  if (!own(snapshot.accounts, account)) refuse('missing-snapshot');
+  const s = snapshot.accounts[account];
+  const { grant, cap, reserved, consumed, age, stale, expires, available } = spendable(config, s ?? null, a, account, now, optional);
   return {
     verdict: available > 0n ? 'PROCEED' : 'SKIPPED-BANK', account,
     organization_id: s.organization_id, cycle_id: s.cycle_id,
     grant_usd: usd(grant), cap_usd: usd(cap), spent_est_usd: usd(consumed),
-    reserved_usd: usd(reserved), available_est_usd: usd(available > 0n ? available : 0n),
-    expires_at: expires, age_seconds: age, source: s.source, snapshot_stale: age > ROUTE_MAX_AGE,
+    reserved_usd: usd(reserved), available_est_usd: usd(available),
+    expires_at: expires, age_seconds: age, source: s.source, snapshot_stale: stale,
     observed_at: s.observed_at, exhausted_at: a?.exhausted_at ?? null,
   };
 }
 function ledgerRow(config, a, account, now, strict = true) {
-  const cap = money(config.cap_usd);
-  const month = Number.isInteger(config.reset_day) ? monthWindow(config.reset_day, now) : null;
-  const { spent, reserved } = totals(a, month?.since);
+  const { cap, month, spent, reserved, available } = spendable(config, undefined, a, account, now);
   if (strict && a?.discrepancy) refuse('unverified-or-discrepant');
-  const available = cap - spent - reserved;
   return {
     verdict: available > 0n ? 'PROCEED' : 'SKIPPED-BANK', account,
     organization_id: config.organization_id, cycle_id: config.cycle_id,
     grant_usd: usd(cap), cap_usd: usd(cap), spent_est_usd: usd(spent),
-    reserved_usd: usd(reserved), available_est_usd: usd(available > 0n ? available : 0n),
+    reserved_usd: usd(reserved), available_est_usd: usd(available),
     expires_at: month?.next ?? NO_EXPIRY, age_seconds: null, source: 'ledger-only', snapshot_stale: true, snapshot_unknown: true,
     observed_at: null, exhausted_at: a?.exhausted_at ?? null,
   };
 }
-function snapshotFlagged(snapshot, account) {
-  const s = object(snapshot) && object(snapshot.accounts) ? snapshot.accounts[account] : null;
-  return object(s) && !(s.exclusive_org === true && s.discrepancy === false && SOURCES.includes(s.source));
-}
-function row(config, snapshot, a, account, now, optional = false, need = 0n) {
-  try {
-    const r = snapshotRow(config, snapshot, a, account, now);
-    if (optional && r.snapshot_stale && money(r.available_est_usd) < (need > 0n ? need : 1n)) return ledgerRow(config, a, account, now);
-    return r;
-  } catch (e) {
-    if (optional && SNAPSHOT_UNUSABLE.has(e.message) && !snapshotFlagged(snapshot, account)) return ledgerRow(config, a, account, now);
-    throw e;
+function row(config, snapshot, a, account, now, optional = false) {
+  if (optional && (snapshot === undefined || (object(snapshot) && snapshot.version === 1 && object(snapshot.accounts) && !own(snapshot.accounts, account)))) {
+    return ledgerRow(config, a, account, now);
   }
+  return snapshotRow(config, snapshot, a, account, now, optional);
 }
 function sweep(a, now, timeout) {
-  let released = false;
+  let changed = false;
   for (const j of Object.values(a?.jobs ?? {})) {
-    if (j.status === 'settled' || j.kind === 'batch') continue;
-    const limit = (Number.isSafeInteger(j.timeout_s) && j.timeout_s > 0 ? j.timeout_s : timeout) + KILL_GRACE;
+    const timed = Number.isSafeInteger(j.timeout_s) && j.timeout_s > 0;
+    if (j.status === 'settled') {
+      if (j.released && !timed) { j.timeout_s = timeout; changed = true; }
+      if (unknownEnd(j)) { j.settled_at = now; changed = true; }
+      continue;
+    }
+    if (j.kind === 'batch') continue;
+    const limit = (timed ? j.timeout_s : timeout) + KILL_GRACE;
     if (Number.isSafeInteger(j.reserved_at) && now - j.reserved_at <= limit) continue;
-    j.status = 'settled'; j.actual_usd = usd(0n); j.released = true; released = true;
+    j.status = 'settled'; j.actual_usd = usd(0n); j.released = true; changed = true;
+    if (!timed) j.timeout_s = timeout;
   }
-  return released;
+  return changed;
 }
 function durableFile(path, contents) {
   const fd = openSync(path, 'wx', 0o600);
@@ -430,6 +468,29 @@ export function configuredAccount(env = process.env) {
   }
 }
 
+const realOr = (path) => { try { return realPathOf(path); } catch { return path; } };
+const ledgerPathOf = (config) => realOr(resolve(config.ledger_path));
+function openLedger(config, env, statePath, rolling = false) {
+  try {
+    const stat = lstatSync(statePath);
+    if (!stat.isFile() || stat.nlink !== 1) refuse('aliased-or-invalid-ledger');
+  } catch (e) { if (e.code !== 'ENOENT') refuse(e.verdict ? e.message : 'unreadable-state'); }
+  if (env.HIMMEL_API_CREDIT_STATE && realOr(resolve(env.HIMMEL_API_CREDIT_STATE)) !== statePath) refuse('ledger-path-mismatch');
+  const sentinels = [`${statePath}.initialized`, join(realpathSync(dirname(configPathFor(env))), `${basename(statePath)}.config-initialized`)];
+  for (const sentinel of sentinels) {
+    if (existsSync(sentinel) && readFileSync(sentinel, 'utf8') !== 'api-credit-ledger-v1\n') refuse('invalid-ledger-sentinel');
+  }
+  if (!existsSync(statePath) && sentinels.some((sentinel) => existsSync(sentinel))) refuse('missing-initialized-ledger');
+  const state = existsSync(statePath) ? read(statePath) : { version: 1, accounts: {} };
+  ledgerCheck(state);
+  for (const [name, a] of Object.entries(state.accounts)) {
+    if (!own(config.accounts, name)) refuse('unconfigured-ledger-account');
+    if (!rolling) identity(a, config.accounts[name]);
+    else if (a.organization_id !== config.accounts[name].organization_id) refuse('identity-or-cycle-mismatch');
+  }
+  return { state, sentinels };
+}
+
 export function creditState(command, options = {}, env = process.env) {
   let lock, held = false;
   try {
@@ -438,40 +499,20 @@ export function creditState(command, options = {}, env = process.env) {
     if (!proofOnly && !ACCOUNTS.includes(account)) refuse('account-required');
     if (!proofOnly && !['status', 'reserve', 'unknown', 'settle', 'operation', 'rollover', 'exhausted', 'key-rejected', 'key-ok', 'clear-exhausted'].includes(command)) refuse('invalid-command');
     const optional = env.HIMMEL_API_SNAPSHOT_OPTIONAL === '1';
-    const configPath = configPathFor(env);
-    const config = read(configPath);
+    const config = read(configPathFor(env));
     configs(config);
     if (!proofOnly && !own(config.accounts, account)) refuse('account-not-configured');
     const c = config.accounts[account];
     let statePath = resolve(config.ledger_path);
     mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 });
     if (env.HIMMEL_API_CREDIT_STATE) {
-      const requested = resolve(env.HIMMEL_API_CREDIT_STATE);
-      mkdirSync(dirname(requested), { recursive: true, mode: 0o700 });
-      if (realPathOf(requested) !== realPathOf(statePath)) refuse('ledger-path-mismatch');
+      mkdirSync(dirname(resolve(env.HIMMEL_API_CREDIT_STATE)), { recursive: true, mode: 0o700 });
     }
     statePath = realPathOf(statePath);
     lock = `${statePath}.lock`;
     takeLock(lock, env); held = true;
-    try {
-      const stat = lstatSync(statePath);
-      if (!stat.isFile() || stat.nlink !== 1) refuse('aliased-or-invalid-ledger');
-    } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    const sentinels = [`${statePath}.initialized`, join(realpathSync(dirname(configPath)), `${basename(statePath)}.config-initialized`)];
-    for (const sentinel of sentinels) {
-      if (existsSync(sentinel) && readFileSync(sentinel, 'utf8') !== 'api-credit-ledger-v1\n') refuse('invalid-ledger-sentinel');
-    }
-    if (!existsSync(statePath) && sentinels.some((sentinel) => existsSync(sentinel))) refuse('missing-initialized-ledger');
-    const state = existsSync(statePath) ? read(statePath) : { version: 1, accounts: {} };
-    ledgerCheck(state);
-    for (const [name, acc] of Object.entries(state.accounts)) {
-      if (!own(config.accounts, name)) refuse('unconfigured-ledger-account');
-      if (command === 'rollover') {
-        if (acc.organization_id !== config.accounts[name].organization_id) refuse('identity-or-cycle-mismatch');
-        continue;
-      }
-      identity(acc, config.accounts[name]);
-    }
+    if (ledgerPathOf(config) !== statePath) refuse('lock-path-in-use', 'BANK-UNKNOWN', 'the ledger path changed while waiting for its lock; nothing was changed');
+    const { state, sentinels } = openLedger(config, env, statePath, command === 'rollover');
     if (proofOnly) return proofCommand(command, options, env, { config, state, statePath, lock, sentinels });
     let a = state.accounts[account];
     if (command === 'rollover') {
@@ -501,15 +542,14 @@ export function creditState(command, options = {}, env = process.env) {
       if (sweep(a, now, callTimeout(env))) save(statePath, state, lock, sentinels);
       const proof = command === 'reserve' ? proofGate(options, state) : null;
       const enforce = enforcing(config);
-      let snapshot = null;
-      try { snapshot = read(snapshotPathFor(env)); } catch (e) { if (enforce && !optional) throw e; }
+      let snapshot;
+      try { snapshot = optional ? readIfPresent(snapshotPathFor(env), undefined) : read(snapshotPathFor(env)); } catch (e) { if (enforce) throw e; }
       const need = options.usd ? money(options.usd) : 0n;
-      const result = enforce ? row(c, snapshot, a, account, now, optional, need) : freeRow(c, snapshot, a, account, now, need);
+      const result = enforce ? row(c, snapshot, a, account, now, optional) : freeRow(c, snapshot, a, account, now, need);
       if (command === 'status') {
         const keyMark = Number.isInteger(a?.key_rejected_at) ? { key_rejected_at: a.key_rejected_at } : {};
         const marks = { ...keyMark, marked_exhausted: markedExhausted(result, now) };
-        return optional && result.snapshot_stale && result.verdict === 'SKIPPED-BANK'
-          ? { ...result, verdict: 'PROCEED', over_estimate: true, ...marks } : { ...result, ...marks };
+        return { ...result, ...marks };
       }
       id(options.id);
       const kind = options.kind ?? 'call';
@@ -526,14 +566,10 @@ export function creditState(command, options = {}, env = process.env) {
         }
       }
       const overEstimate = maximum > money(result.available_est_usd);
-      if (enforce && overEstimate && !(optional && result.snapshot_stale)) {
-        if (!optional) return { ...result, verdict: 'SKIPPED-BANK', reason: 'insufficient-headroom' };
-        if (maximum > money(ledgerRow(c, a, account, now).available_est_usd)) return { ...result, verdict: 'SKIPPED-BANK', reason: 'over-cap' };
-      }
+      if (enforce && overEstimate) return { ...result, verdict: 'SKIPPED-BANK', reason: 'insufficient-headroom' };
       if (options.keep_usd !== undefined) {
         const keep = money(options.keep_usd);
-        const estimate = optional && result.snapshot_stale ? ledgerRow(c, a, account, now).available_est_usd : result.available_est_usd;
-        if (maximum + keep > money(estimate)) return { ...result, verdict: 'SKIPPED-BANK', reason: 'reserve-floor' };
+        if (maximum + keep > money(result.available_est_usd)) return { ...result, verdict: 'SKIPPED-BANK', reason: 'reserve-floor' };
       }
       if (!a) {
         a = { organization_id: c.organization_id, cycle_id: c.cycle_id, discrepancy: false, jobs: {} };
@@ -606,11 +642,11 @@ export function creditState(command, options = {}, env = process.env) {
     const actual = money(options.usd);
     if (reprice) {
       const maximum = money(job.maximum_usd);
-      job.actual_usd = usd(actual > maximum ? maximum : actual); job.repriced = true;
+      job.actual_usd = usd(actual > maximum ? maximum : actual); job.repriced = true; job.settled_at = Math.floor(Date.now() / 1000);
       save(statePath, state, lock, sentinels);
       return { verdict: a.discrepancy ? 'BANK-UNKNOWN' : 'PROCEED', account, job_id: options.id, reason: 'settled' };
     }
-    job.status = 'settled'; job.actual_usd = usd(actual);
+    job.status = 'settled'; job.actual_usd = usd(actual); job.settled_at = Math.floor(Date.now() / 1000);
     if (actual > money(job.maximum_usd)) a.discrepancy = true;
     save(statePath, state, lock, sentinels);
     return { verdict: a.discrepancy ? 'BANK-UNKNOWN' : 'PROCEED', account, job_id: options.id,
@@ -646,7 +682,7 @@ export function pickAccount(budget, env = process.env, only, withRows = false, p
     const byExpiry = (x, y) => x.expires_at - y.expires_at;
     const open = roomy.filter((r) => !marked(r));
     const fresh = open.filter((r) => !r.snapshot_stale).sort(byExpiry);
-    const over = all.filter((r) => (r.snapshot_stale || (!enforce && r.verdict === 'PROCEED')) && !roomy.includes(r));
+    const over = all.filter((r) => !enforce && r.verdict === 'PROCEED' && !roomy.includes(r));
     const byRoom = (x, y) => Number(money(y.available_est_usd) - money(x.available_est_usd));
     const rows = fresh.length > 0 ? fresh
       : open.length > 0 ? open.sort(byExpiry)
@@ -749,7 +785,7 @@ function checkLockPlaces(env, locks, ledger, snapshot) {
   }
 }
 
-export function refreshSnapshot(env, account, { remaining, grant, starts, expires, source = 'operator-console-snapshot', expect, pulled = false }) {
+export function refreshSnapshot(env, account, { remaining, grant, starts, expires, readAt, source = 'operator-console-snapshot', expect, pulled = false }) {
   let lock = null, snapshotLock = null;
   try {
     if (!ACCOUNTS.includes(account)) refuse('account-required');
@@ -776,12 +812,12 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
     const prior = snapshot.accounts[account];
     const s = { ...(prior ?? {}) };
     if (expect && (!object(prior) || Object.keys(expect).some((k) => prior[k] !== expect[k]))) refuse('grant-changed');
+    const day = (d) => {
+      const t = Date.parse(`${d}T00:00:00Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d ?? '') || !Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== d) refuse('invalid-date');
+      return Math.floor(t / 1000);
+    };
     if (grant !== undefined) {
-      const day = (d) => {
-        const t = Date.parse(`${d}T00:00:00Z`);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(d ?? '') || !Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== d) refuse('invalid-date');
-        return Math.floor(t / 1000);
-      };
       Object.assign(s, { grant_usd: usd(money(grant)), starts_at: day(starts), expires_at: day(expires),
         exclusive_org: true, discrepancy: false });
     } else if (!own(snapshot.accounts, account)) refuse('missing-snapshot');
@@ -792,16 +828,29 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
     if (left > granted) refuse('unreconciled-amounts');
     const ledger = existsSync(ledgerPath) ? read(ledgerPath) : { version: 1, accounts: {} };
     ledgerCheck(ledger);
-    const { spent } = totals(ledger.accounts[account], s.starts_at);
-    const billed = granted - left;
-    const same = object(prior) && ['grant_usd', 'starts_at', 'expires_at'].every((k) => prior[k] === s[k]);
-    const was = same ? money(prior.reconciled_spent_usd) : 0n;
-    const step = [spent - was, billed - (same ? money(prior.grant_usd) - money(prior.remaining_usd) : 0n)]
-      .reduce((x, y) => (x < y ? x : y));
-    const mark = was + (step > 0n ? step : 0n);
-    s.reconciled_spent_usd = usd(mark);
+    const now = Math.floor(Date.now() / 1000);
+    if (!pulled && source === 'operator-console-snapshot') {
+      if (readAt === undefined) refuse('reading-time-required', 'BANK-UNKNOWN', 'say when the billing page showed this figure: --read-at 2027-01-01T06:40+01:00');
+      const seen = Date.parse(readAt);
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(readAt) || !Number.isFinite(seen)) refuse('invalid-reading-time');
+      day(readAt.slice(0, 10));
+      s.observed_at = Math.floor(seen / 1000);
+      if (s.observed_at > now || s.observed_at < s.starts_at) refuse('invalid-reading-time', 'BANK-UNKNOWN', 'the reading lies in the future or before the grant started');
+      s.entered_at = s.observed_at;
+      s.reconciled_spent_usd = usd(0n);
+      delete s.pulled_at;
+    } else {
+      const same = object(prior) && ['grant_usd', 'starts_at', 'expires_at'].every((k) => prior[k] === s[k]);
+      const from = same ? basis(prior) : { since: s.starts_at, entered: false, mark: '0' };
+      const { spent } = totals(ledger.accounts[account], from.since, from.entered);
+      const was = money(from.mark);
+      const step = least(spent - was, granted - left - (same ? money(prior.grant_usd) - money(prior.remaining_usd) : 0n));
+      s.reconciled_spent_usd = usd(was + atLeastZero(step));
+      if (from.entered) s.entered_at = from.since; else delete s.entered_at;
+      const learned = !from.entered && !(same && left === money(prior.remaining_usd));
+      if (!pulled || learned) s.observed_at = now;
+    }
     s.remaining_usd = usd(left);
-    s.observed_at = Math.floor(Date.now() / 1000);
     s.source = source;
     if (pulled) s.pulled_at = s.observed_at;
     snapshot.accounts[account] = s;
@@ -819,26 +868,20 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
 
 const DAY = 86400;
 const UNUSED_WARN_PCT = 10;
+const dayOf = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 function expiryRow(c, s, a, account, now) {
-  if (!object(s)) return { account, state: 'no-reading' };
-  let grant, remaining, watermark;
+  if (s === undefined) return { account, state: 'no-reading' };
+  let credit;
   try {
-    grant = money(s.grant_usd); remaining = money(s.remaining_usd); watermark = money(s.reconciled_spent_usd ?? '0');
-    identity(s, c);
-    for (const t of [s.starts_at, s.expires_at, s.observed_at]) if (!Number.isSafeInteger(t) || t < 0 || t > 8640000000000) refuse('invalid-timestamp');
-    if (remaining > grant || s.starts_at >= s.expires_at) refuse('unreconciled-amounts');
-  } catch (e) { return { account, state: 'invalid-reading', reason: e.message }; }
-  const reset = resetAt(c, account);
-  const expires = reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
-  const expiresOn = new Date(expires * 1000).toISOString().slice(0, 10);
-  if (expires <= now) return { account, state: 'expired', expires_on: expiresOn };
-  const mine = a && a.organization_id === c.organization_id ? totals(a, s.starts_at) : { spent: 0n, reserved: 0n };
-  const consumed = grant - remaining + (mine.spent > watermark ? mine.spent - watermark : 0n);
-  const left = grant - consumed - mine.reserved > 0n ? grant - consumed - mine.reserved : 0n;
+    credit = spendable(c, s, a, account, now, false);
+  } catch (e) {
+    return e.message === 'expired-grant' ? { account, state: 'expired', expires_on: dayOf(expiresAt(c, s, account)) }
+      : { account, state: 'invalid-reading', reason: e.message };
+  }
+  const { grant, consumed, unspent, available, age, expires } = credit;
   const elapsed = BigInt(Math.max(1, now - s.starts_at)), ahead = BigInt(expires - now);
-  const projected = left - consumed * ahead / elapsed > 0n ? left - consumed * ahead / elapsed : 0n;
-  const age = now - s.observed_at;
-  return { account, state: 'ok', grant_usd: usd(grant), remaining_usd: usd(left), expires_on: expiresOn,
+  const projected = atLeastZero(unspent - consumed * ahead / elapsed);
+  return { account, state: 'ok', grant_usd: usd(grant), remaining_usd: usd(available), expires_on: dayOf(expires),
     days_left: Math.ceil((expires - now) / DAY),
     burn_usd_per_day: usd(consumed * BigInt(DAY) / elapsed), projected_unused_usd: usd(projected),
     alert: projected * 100n > BigInt(UNUSED_WARN_PCT) * grant,
@@ -858,12 +901,14 @@ export function creditExpiry(env = process.env, now = Math.floor(Date.now() / 10
     const config = env.HIMMEL_API_CREDIT_CONFIG ? read(path) : readIfPresent(path, undefined);
     if (config === undefined) return { verdict: 'PROCEED', accounts: [] };
     configs(config);
-    const ledger = readIfPresent(config.ledger_path, { version: 1, accounts: {} });
-    ledgerCheck(ledger);
+    const { state: ledger } = openLedger(config, env, ledgerPathOf(config));
+    for (const a of Object.values(ledger.accounts)) sweep(a, now, callTimeout(env));
     const snapshot = readIfPresent(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json'), { version: 1, accounts: {} });
     if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
-    return { verdict: 'PROCEED', accounts: Object.keys(config.accounts).sort().map((account) =>
-      expiryRow(config.accounts[account], snapshot.accounts[account], ledger.accounts[account], account, now)) };
+    return { verdict: 'PROCEED', accounts: Object.keys(config.accounts).sort().map((account) => {
+      const s = snapshot.accounts[account], r = expiryRow(config.accounts[account], s, ledger.accounts[account], account, now);
+      return enforcing(config) && r.reason === 'stale-snapshot' && s.observed_at <= now ? { ...r, named_calls_refused: true } : r;
+    }) };
   } catch (e) {
     return { verdict: e.verdict || 'BANK-UNKNOWN', reason: e.verdict ? e.message : 'state-io-failure', accounts: [] };
   }
@@ -891,7 +936,7 @@ export function expiryLines(summary) {
     if (r.state === 'no-reading') return `${head} unknown (no grant reading)`;
     if (r.state === 'invalid-reading') return `${head} unknown (unreadable grant reading: ${r.reason})`;
     if (r.state === 'expired') return `${head} expired ${r.expires_on}`;
-    return `${head} ${cents(r.remaining_usd)} of ${cents(r.grant_usd)} usd left, expires ${r.expires_on} (${r.days_left}d),`
+    return `${head} ${cents(r.remaining_usd)} of ${cents(r.grant_usd)} usd spendable, expires ${r.expires_on} (${r.days_left}d),`
       + ` burn ${cents(r.burn_usd_per_day)}/d, projected unused ${cents(r.projected_unused_usd)}`
       + `${r.alert ? ' BURN-BEFORE-EXPIRY' : ''}`
       + `${r.reading_age_days === undefined ? '' : ` (reading ${r.reading_age_days}d old)`}`;
@@ -1001,6 +1046,14 @@ function pickArgs(args) {
   return letters.every((l) => ACCOUNTS.includes(l)) ? out : null;
 }
 
+function staleNote(r) {
+  const what = r.snapshot_unknown ? 'no-snapshot (no credit reading'
+    : `stale-snapshot (older than ${r.source === 'automatic-snapshot' ? `${MAX_AGE / 60} min` : `${ROUTE_MAX_AGE / 3600} h`}`;
+  const stop = configuredAccount().enforce_budget
+    ? `${r.snapshot_unknown ? 'our own record under the account cap' : 'the smaller of the reading and our own record'} is the hard stop: a call past it is refused before it reaches the API`
+    : 'our own estimate blocks no call and the credit answer from the API is the hard stop';
+  return ` ${what}: ${stop})`;
+}
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'pick') {
@@ -1034,7 +1087,7 @@ function main() {
   if (command === 'clear-exhausted' && result.exhausted) { console.log(result.exhausted); return; }
   if (process.env.HIMMEL_API_CREDIT_FORMAT === 'bank') {
     if (result.account && result.grant_usd) {
-      console.error(`api:${result.account} grant-cycle=${result.cycle_id} grant=${result.grant_usd} spent-est=${result.spent_est_usd} reserved=${result.reserved_usd} available-est=${result.available_est_usd} expires=${new Date(result.expires_at * 1000).toISOString()} age=${result.age_seconds} source=${result.source}${result.snapshot_stale ? ' stale-snapshot (older than 24 h: auto routing goes on our own estimate and the credit answer from the API is the hard stop)' : ''}`);
+      console.error(`api:${result.account} grant-cycle=${result.cycle_id} grant=${result.grant_usd} spent-est=${result.spent_est_usd} reserved=${result.reserved_usd} available-est=${result.available_est_usd} expires=${new Date(result.expires_at * 1000).toISOString()} age=${result.age_seconds} source=${result.source}${result.snapshot_stale ? staleNote(result) : ''}`);
     } else console.error(`api credit-state: ${result.reason}${result.detail ? ` (${result.detail})` : ''}`);
     console.log(result.verdict);
   } else console.log(JSON.stringify(result));

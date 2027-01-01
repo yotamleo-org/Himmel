@@ -252,8 +252,9 @@ contains 'B3: the trust sentence names the trust paths' "$(line_of 'trust-review
 contains 'B3: the Writes note lets a Dependabot PR edit its own site files' "$(line_of '> **Writes note:**')" "site package files for the astro rows only, or as a Dependabot PR's own files"
 contains 'B3: hashes are regenerated' "$comb_text" 'gets its hashes regenerated'
 contains 'B3: a young security release gets an allow line' "$comb_text" 'line naming the advisory'
-contains 'B3: a landed PR is closed as superseded' "$comb_text" '--comment "Superseded by #'
-contains 'B3: a deferred PR is closed as deferred' "$comb_text" '--comment "Deferred: <reason>, tracked in <KEY>"'
+contains 'B3: a landed PR is closed as superseded' "$comb_text" 'bash scripts/pr-close.sh close <n> --replaced-by <merged pr>'
+contains 'B3: a deferred PR is closed as deferred' "$comb_text" 'bash scripts/pr-close.sh close <n> --reason "Deferred: <reason>, tracked in <KEY>"'
+not_contains 'B3: no bare gh pr close command remains' "$comb_text" 'gh pr close'
 contains 'B3: the deferral ticket is High or above' "$comb_text" 'High or above'
 mk_pr 22 'Bump a from 1 to 2' '' "$X_REQ" | prs_file
 comb '#22'
