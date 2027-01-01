@@ -38,6 +38,7 @@ func runReported(o dispatch.Options, hio HookIO) int {
 	go func() { decided <- decide(o, hio.Stdin) }()
 	d, ok := await(hio.Ending, decided, decidesWithin)
 	if !ok || d.err != nil {
+		writeWhy(hio.Env, hio.Ending.cause(d.err))
 		return fault(hio.Stderr, hio.Ending.cause(d.err))
 	}
 	written := make(chan int, 1)
@@ -45,6 +46,7 @@ func runReported(o dispatch.Options, hio HookIO) int {
 	status, ok := await(hio.Ending, written, writesWithin)
 	if !ok {
 		_ = os.Remove(o.ReportPath)
+		writeWhy(hio.Env, hio.Ending.cause(nil))
 		time.AfterFunc(faultWithin, func() { os.Exit(ExitFault) })
 		return fault(hio.Stderr, hio.Ending.cause(nil))
 	}
@@ -64,6 +66,8 @@ func decide(o dispatch.Options, stdin io.Reader) (d outcome) {
 	if err != nil {
 		return outcome{err: fmt.Errorf("reading the input: %w", err)}
 	}
+	kept := string(payload)
+	asked.Store(&kept)
 	d.entry, d.err = dispatch.RunEntry(o, payload)
 	return d
 }
@@ -95,6 +99,8 @@ func clearReport(path string) error {
 	return os.Remove(f.Name())
 }
 
+// writeReport lists the entry's rows in order. "ran" stands for a check that
+// answered and for a row its trigger left out, which had nothing to say.
 func writeReport(path string, e dispatch.Entry) {
 	var b strings.Builder
 	for _, check := range e.Ran {
