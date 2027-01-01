@@ -80,7 +80,7 @@ _ccfg_local_path() {
 critics_config_resolve() {
     local node
     node=$(_ccfg_node) || { echo "node not found" >&2; return 3; }
-    local crdir="${1:-$_ccfg_dir/../cr}" base local_path common main rel entry base_text="" from_main=0
+    local crdir="${1:-$_ccfg_dir/../cr}" base local_path common main rel entry packed=1 base_text="" from_main=0
     if [ -n "${CRITICS_JSON:-}" ]; then
         base="$CRITICS_JSON"; local_path=""
     else
@@ -99,9 +99,15 @@ critics_config_resolve() {
                     base="${common%/.git}/$rel@main"; from_main=1
                     break
                 done
-            elif [ -n "$common" ] && { [ -e "$common/refs/heads/main" ] || grep -qs ' refs/heads/main$' "$common/packed-refs"; }; then
-                echo "the reviewer list on main cannot be read" >&2
-                return 2
+            elif [ -n "$common" ]; then
+                if [ -e "$common/packed-refs" ]; then
+                    packed=0
+                    grep -q ' refs/heads/main$' "$common/packed-refs" 2>/dev/null || packed=$?
+                fi
+                if [ "$packed" != 1 ] || [ -e "$common/refs/heads/main" ]; then
+                    echo "the reviewer list on main cannot be read" >&2
+                    return 2
+                fi
             fi
         fi
         local_path=$(_ccfg_local_path "$crdir")
