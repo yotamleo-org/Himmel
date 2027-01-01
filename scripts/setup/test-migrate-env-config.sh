@@ -42,6 +42,16 @@ if [ -e "$HOME/.himmel/himmel.conf" ]; then pass "a run without the flag wrote h
 has "a run without the flag migrates the HANDOVER_DIR value" "HANDOVER_DIR=/val/conf/handovers" "$(cat "$HOME/.himmel/himmel.conf")"
 rm -rf "$HOME/.himmel"
 
+rights() { node -p '(require("fs").statSync(process.argv[1]).mode & 0o777).toString(8)' "$1" 2>&1; }
+(umask 002; bash "$SCRIPT" --env "$ENVF") >/dev/null 2>&1
+got=$(rights "$HOME/.himmel")
+if [ "$got" = 700 ]; then pass "the settings folder a move creates is the owner's alone"; else fail "the settings folder a move creates has rights $got"; fi
+rm -rf "$HOME/.himmel"
+(umask 002; bash "$SCRIPT" --env "$ENVF" --vault "$TMP/rights-vault") >/dev/null 2>&1
+got="$(rights "$HOME/.himmel") $(rights "$TMP/rights-vault/.himmel")"
+if [ "$got" = "700 775" ]; then pass "so is the one a link to a vault creates, and the vault's keeps the usual rights"; else fail "settings folder and vault folder have rights $got"; fi
+rm -rf "$HOME/.himmel" "$TMP/rights-vault"
+
 out=$(bash "$SCRIPT" --env "$ENVF" --dry-run 2>&1)
 has "dry run names a config key" "would move  HANDOVER_DIR" "$out"
 if [ -e "$HOME/.himmel/himmel.conf" ]; then fail "dry run wrote himmel.conf"; else pass "dry run wrote nothing"; fi

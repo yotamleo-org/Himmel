@@ -68,7 +68,8 @@ write_door() {
 link_vault() {
     write_door
     tracked="$vault/.himmel/himmel.conf"
-    mkdir -p "$vault/.himmel" "$confdir" 2>/dev/null || die_create "$vault/.himmel"
+    mkdir -p "$vault/.himmel" 2>/dev/null || die_create "$vault/.himmel"
+    (umask 077; mkdir -p "$confdir") 2>/dev/null || die_create "$confdir"
     [ -e "$tracked" ] || { : > "$tracked"; } 2>/dev/null || die_create "$tracked"
     if [ -L "$conf" ]; then
         if ! [ "$conf" -ef "$tracked" ]; then
@@ -147,7 +148,7 @@ for key in ${config_keys[@]+"${config_keys[@]}"}; do
         continue
     fi
     write_door
-    if ! { mkdir -p "$confdir" \
+    if ! { (umask 077; mkdir -p "$confdir") \
         && { [ ! -s "$conf" ] || [ -z "$(tail -c 1 "$conf")" ] || printf '\n' >> "$conf"; } \
         && printf '%s\n' "$line" >> "$conf"; } 2>/dev/null; then
         echo "migrate-env-config: could not write $conf; $key was not moved. Keep it in .env." >&2
