@@ -109,6 +109,16 @@ describe("cgroup warden", () => {
     expect(b.read("state/cgroup-warden/classes.json")).toContain('\n  "t3code-claude-b1.scope": "worker"');
   });
 
+  test("14719: owners.json names the threads of every scope, several for a shared one and none for a scope nobody claims", async () => {
+    const b = box();
+    const nodes = FLEET.t3Tree.nodes.map((n: { threadId: string }) => ({ ...n, title: `title of ${n.threadId}` }));
+    await tick({ ...b.o, fleet: async () => ({ ...FLEET, t3Tree: { ...FLEET.t3Tree, nodes } }) });
+    const owners = JSON.parse(b.read("state/cgroup-warden/owners.json"));
+    expect(owners["t3code-claude-b1.scope"]).toEqual([{ id: "fx-builder", title: "title of fx-builder" }]);
+    expect(owners["t3code-codex-sh.scope"].length).toBeGreaterThan(0);
+    expect(owners["t3code-claude-none.scope"]).toEqual([]);
+  });
+
   test("enforce caps builder and judge children and protects chief, sub-chief and registry chiefs", async () => {
     const b = box();
     await tick(b.o);
