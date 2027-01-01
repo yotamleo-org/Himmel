@@ -185,7 +185,7 @@ after_pairs="$(awk '
     }' "$doc")"
 link_after_pairs() {
     local seen_dir seen on key pair links open k st err
-    seen_dir="${TMPDIR:-/tmp}/himmel-chain-links-$UID"
+    seen_dir="${TMPDIR:-$(dirname "$(mktemp -u -t himmel.XXXXXX)")}/himmel-chain-links-$UID"
     # shellcheck disable=SC2174 # only the final, per-user directory is ours
     if ! mkdir -m 700 -p "$seen_dir" 2>/dev/null || [ -L "$seen_dir" ] || [ ! -O "$seen_dir" ]; then
         echo "live-state: no private record dir $seen_dir: no Jira link written" >&2

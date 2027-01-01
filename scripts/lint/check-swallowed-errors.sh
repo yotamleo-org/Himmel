@@ -133,7 +133,7 @@ scan() {
         if (UNREAD) { idle(mark, shown); next }
         if (is_comment) { idle(above, above_text); above = mark; above_text = shown }
         found = 0; opens = 0; quiet = (ok || prev_ok); raw = $0
-        if (ok && !is_comment) { if (!sub(/\/\*[^*]*swallow-ok[:][^*]*\*\//, "", s)) sub(/swallow-ok[:].*$/, "", s); raw = s }
+        if (ok && !is_comment) { if (!sub(/\/\*[^*]*swallow-ok[:][^*]*\*\//, "", s)) { if (js) sub(/\/\/[^"\047`]*swallow-ok[:].*$/, "", s); else sub(/swallow-ok[:].*$/, "", s) }; raw = s }
         if (js) {
             if (!is_comment) {
                 t = s; gsub(/"([^"\\]|\\.)+"/, "\"s\"", t); gsub(/\047([^\047\\]|\\.)+\047/, "\"s\"", t); gsub(/`([^`\\]|\\.)+`/, "\"s\"", t)
