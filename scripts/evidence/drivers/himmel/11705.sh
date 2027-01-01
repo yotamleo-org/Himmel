@@ -14,7 +14,7 @@ cat >"$w/probe.mjs" <<'EOF'
 import { spawnSync } from "node:child_process";
 const [root, dir] = process.argv.slice(2);
 const ledger = dir + "/route-ledger.jsonl";
-const route = (...args) => spawnSync(process.execPath, [root + "/scripts/lanes/route.mjs", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_ROUTE_LEDGER: ledger } });
+const route = (...args) => spawnSync(process.execPath, [root + "/scripts/lanes/route.mjs", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LANE_POLICY_PATH: dir + "/no-lane-policy.json", HIMMEL_ROUTE_LEDGER: ledger } });
 const verify = (line, model, ...more) => route("verify", "--helper", "--route-line", line, "--model", model, "--effort", "medium", "--session", "s1", "--tool-use-id", "s1-" + model, ...more);
 verify("ROUTE: extract", "haiku", "--agent-type", "haiku-worker");
 verify("ROUTE: extract +1 check:out.txt", "sonnet", "--reason", "the Haiku extract came back incomplete");

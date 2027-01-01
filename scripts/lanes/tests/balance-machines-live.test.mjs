@@ -1,4 +1,5 @@
 // Promise: a live T3 thread listing is miscounted into machine occupancy, a malformed snapshot or registry is accepted, or route.mjs machine changes how route.mjs behaves without it.
+import './lib/hermetic-config.mjs';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
