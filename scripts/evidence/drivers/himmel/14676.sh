@@ -51,7 +51,7 @@ cd .github/ISSUE_TEMPLATE || fail "the issue template folder is missing"
 echo "issue form: only blank issues on, no contact link"
 cd ../.. || fail "cannot return to the repository root"
 
-origin="$(awk '/^cat > "[$][{]STUBS[}][/]git" << .EOF.$/ { on = 1; next } on && /^EOF$/ { exit } on { print }' scripts/hooks/capture-baseline.sh | bash -s remote get-url origin)"
+origin="$(awk 'index($0, "cat > \"${STUBS}/git\" << ") == 1 { on = 1; next } on && /^EOF$/ { exit } on { print }' scripts/hooks/capture-baseline.sh | bash -s remote get-url origin)"
 if [ "$origin" != "https://github.com/acme/himmel.git" ]; then
     echo "baseline capture: the stub's origin is not the made-up address"
     fail "baseline capture origin"
