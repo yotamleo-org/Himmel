@@ -188,7 +188,7 @@ runs() {
         while IFS= read -r cmd; do
             [ -n "$cmd" ] || continue
             rc=0
-            printf '%s' "$payload" | (cd "$project" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR \
+            printf '%s' "$payload" | (cd "${from:-$project}" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR \
                 HOME="$tmp/profile-home" HIMMEL_REPO="$like" CLAUDE_PROJECT_DIR="$project" CLAUDE_PLUGIN_ROOT="$root" \
                 sh -c "$cmd") >/dev/null 2>&1 || rc=$?
             [ "$rc" = 2 ] && n=$((n + 1))
@@ -270,8 +270,7 @@ for f in block-destructive-commands block-docker-privesc block-infra-destroy; do
         "bash $at/other.sh\" $at/$f.sh\"" "bash $at/$f.sh\" || true" "bash $at/$f.sh\"; exit 0" "echo bash $f.sh" \
         "bash $at/not-$f.sh\"" "bash not-$f.sh" "bash $at/$f.sh.off\"" "bash \"\$(echo x)\" $f.sh" \
         "$launch $at/other.sh\" $at/$f.sh\"" "echo $chain" "$chain || true" "$chain; exit 0" \
-        "$launch --chain --lifecycle $at/$f.sh\"" "$at/$f.sh\"" "sh $at/$f.sh\"" "bash \"\$CLAUDE_PROJECT_DIR/team hooks/$f.sh\"" \
-        "bash scripts/gone/$f.sh"; do
+        "$launch --chain --lifecycle $at/$f.sh\"" "$at/$f.sh\"" "sh $at/$f.sh\""; do
         hook_for "$c"
         want 1 "$(runs "$adopted" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that only names $f: $c"
     done
@@ -302,6 +301,17 @@ hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --ch
 want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose script is gone: guard still runs"
 hook_for "node \"\$CLAUDE_PROJECT_DIR/gone/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$d.sh\""
 want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose launcher is gone: guard still runs"
+mkdir "$adopted/hooks" && : > "$adopted/hooks/$d.sh"
+hook_for "bash \"\$CLAUDE_PROJECT_DIR/team hooks/$d.sh\""
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a script that is gone from a folder with a space, its namesake is there: guard still runs"
+hook_for "bash scripts/hooks/$d.sh"
+want 1 "$(from=$tmp runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a relative path, started from another folder: guard still runs"
+mkdir "$tmp/nonode"
+for f in bash sh env jq git cat sed grep awk tr head tail cut sort uniq wc dirname basename mktemp rm mkdir date uname ps sleep; do ln -s "$(command -v "$f")" "$tmp/nonode/$f"; done
+hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$d.sh\""
+want 1 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 the launcher without Node on the machine: guard still runs"
+ln -s "$(command -v node)" "$tmp/nonode/node"
+want 0 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 the same with Node: the project's hook runs it"
 rm -f "$adopted/scripts/hooks/"block-*.sh
 hook_for "bash block-destructive-commands.sh"
 ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')

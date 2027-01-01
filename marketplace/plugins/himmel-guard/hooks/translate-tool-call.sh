@@ -59,13 +59,14 @@ wired_by_project() {
     chain="($launch|if \\[ -f ${dir}run-node[.]sh\" \\]; then $launch; else $launch; fi)"
     entry="\\[ -f ${dir}phase-entry[.]sh\" \\] \\|\\| \\{ echo \"[^\"]*\" >&2; exit 2; \\}; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'BODY' ${dir}phase-entry[.]sh\""
     entry="$entry PreToolUse [a-z-]+ [0-9]+ '$chain'; c=[$][?]; case [$]c in 90\\) exit 0 ;; 2\\) ;; \\*\\) echo \"[^\"]*\" >&2 ;; esac; exit 2"
-    started="\\A\\s*((command -p )?bash $file|$chain|$entry)\\s*\\z"
+    started="\\A((command -p )?bash $file|$chain|$entry)\\s*\\z"
     while IFS= read -r path; do
+        if [ "$path" = node ]; then command -v node >/dev/null || return 1; continue; fi
         path=${path//\$\{CLAUDE_PROJECT_DIR\}/$CLAUDE_PROJECT_DIR}
         path=${path//\$CLAUDE_PROJECT_DIR/$CLAUDE_PROJECT_DIR}
         [ -f "$path" ] && [ -r "$path" ] || return 1
         found=0
-    done < <(jq -r --arg started "$started" --arg t "$tool" --arg body "$body" --arg path "[^\\s\"]*(?:$name|run-node[.]sh|run-hook-with-bash[.]js)" '.hooks.PreToolUse[]?
+    done < <(jq -r --arg started "$started" --arg t "$tool" --arg body "$body" --arg path "\\Anode(?= )|[^\\s\"]*(?:$name|run-node[.]sh|run-hook-with-bash[.]js)" '.hooks.PreToolUse[]?
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
         | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings
         | select(contains("BODY") | not) | split($body) | join("BODY") | select(test($started)) | scan($path)' "$settings" 2>/dev/null)
