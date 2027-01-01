@@ -288,7 +288,7 @@ STUB
 done
 echo "ok: a file edited while the installer ran stays out of its commit and is named"
 
-real_git=$(command -v git); real_jq=$(command -v jq)
+real_git=$(command -v git); real_jq=$(command -v jq); real_mv=$(command -v mv)
 new_trial() {
   mkdir -p "$1" "$work/late-$2"
   git -C "$1" init -q -b main
@@ -474,6 +474,22 @@ grepq "$out_ty" "another Git program is working in" || fail "the output does not
 rm -f "$ty/.git/index.lock"
 out_ty=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ty" --commit-install 2>&1) || fail "the repeat failed (locked): $out_ty"
 git -C "$ty" cat-file -e HEAD:.claude/settings.json 2>/dev/null || fail "the repeat after the other Git program ended does not commit the install: $out_ty"
+te="$work/trial-empty-message"; new_trial "$te" empty-message
+mkdir -p "$te/.git/hooks"; cat > "$te/.git/hooks/prepare-commit-msg" <<'HOOK'
+#!/bin/sh
+: > "$1"
+HOOK
+chmod +x "$te/.git/hooks/prepare-commit-msg"
+before=$(git -C "$te" rev-parse HEAD)
+out_te=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$te" --commit-install 2>&1) || fail "the install failed (empty message): $out_te"
+[ "$(git -C "$te" rev-parse HEAD)" = "$before" ] || fail "the install made a commit with an empty message"
+grepq "$out_te" "left the commit message empty" || fail "the output does not say why the install is not committed (empty message): $out_te"
+te2="$work/trial-no-marker"; new_trial "$te2" no-marker
+mkdir -p "$te2/.git/hooks"; printf '#!/bin/sh\nmkdir -p "%s"\nexit 1\n' "$te2/.git/himmel-install-pending" > "$te2/.git/hooks/prepare-commit-msg"; chmod +x "$te2/.git/hooks/prepare-commit-msg"
+HOME="$base_home" bash "$adopt" --profile core --scope project --target "$te2" --commit-install >/dev/null 2>&1 || true
+[ -d "$te2/.git/himmel-install-pending" ] || fail "fixture: the hook did not run"
+[ ! -e "$te2/.git/index.lock" ] || fail "the installer left its lock on the index when it could not write its note"
+echo "ok: an empty commit message commits nothing, and the lock is released also when the installer cannot write its note"
 echo "ok: with another Git program at work the install is not committed, that program keeps its lock, and a repeat commits the install"
 
 tv="$work/trial-modes"; new_trial "$tv" modes
@@ -610,7 +626,24 @@ esac
 exec "$real_jq" "\$@"
 STUB
 chmod +x "$work/late-strip/jq"
-for late in hooks:"$ts" key:"$tk" url:"$tu" off:"$tz" own:"$to" strip:"$tp2"; do
+tp3="$work/trial-replaced"; new_trial "$tp3" replaced
+tp4="$work/trial-wired"; new_trial "$tp4" wired
+for late in "replaced:$tp3:.unwiresl." "wired:$tp4:.settings-write."; do
+  dir=${late#*:}; temp=${dir#*:}; dir=${dir%%:*}; late=${late%%:*}
+  cat > "$work/late-$late/mv" <<STUB
+#!/usr/bin/env bash
+"$real_mv" "\$@" || exit 1
+case "\$*" in
+  *"$temp"*" $dir/.claude/settings.json")
+    if [ ! -e "$work/edited-$late" ]; then
+      : > "$work/edited-$late"
+      "$real_jq" '.env.MINE = "1"' "$dir/.claude/settings.json" > "$work/$late.json" && cp "$work/$late.json" "$dir/.claude/settings.json"
+    fi ;;
+esac
+STUB
+  chmod +x "$work/late-$late/mv"
+done
+for late in replaced:"$tp3" wired:"$tp4" hooks:"$ts" key:"$tk" url:"$tu" off:"$tz" own:"$to" strip:"$tp2"; do
   dir=${late#*:}; late=${late%%:*}
   out_ts=$(PATH="$work/late-$late:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$dir" --commit-install 2>&1) || fail "the install failed ($late): $out_ts"
   [ -e "$work/edited-$late" ] || fail "fixture: the edit to the settings did not happen ($late): $out_ts"

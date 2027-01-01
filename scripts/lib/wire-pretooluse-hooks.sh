@@ -218,7 +218,6 @@ _wire_pretooluse_specs() {
   [ -z "$(printf '%s' "$base" | tr -d '[:space:]')" ] && base="{}"
   if printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ" \
     | atomic_settings_write "$settings"; then
-    if declare -F settings_written >/dev/null; then settings_written; fi
     local rows
     # shellcheck disable=SC2016  # a jq program: $pre/$specs/$spec/$st/$old are jq bindings
     rows=$(jq -c --argjson pre "$base" --argjson specs "$specs" '

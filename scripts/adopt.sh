@@ -312,7 +312,7 @@ seed_merge_trust_paths() {
     echo "  error: cannot seed $dest" >&2
     return 1
   }
-  wrote scripts/ci/ci-trust-paths.txt
+  will_hold scripts/ci/ci-trust-paths.txt <<< "$lines"
   prov_record create file "$dest" --scope project --class code --row adopter-scripts \
     --writer adopt.sh --pre-absent --post-file "$dest" --field "made_dirs=$made" \
     || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
@@ -356,18 +356,19 @@ JSON
 }
 
 wire_merge_gate() {
-  local settings="$TARGET/.claude/settings.json" base specs rows container_created="$1"
+  local settings="$TARGET/.claude/settings.json" base merged specs rows container_created="$1"
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: merge unresolved-review PreToolUse hook into $settings"
     return 0
   fi
   # read-sink-ok: fixed adopter settings path under the operator-selected target, merged in place.
   base="$(cat "$settings")"
+  find_others_edits .claude/settings.json
   # shellcheck disable=SC2016
   specs=$(wire_chain_specs '$CLAUDE_PROJECT_DIR' | jq -c --arg gate "$WIRE_MERGE_GATE_NAME" 'map(select(.name == $gate))')
-  printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ" \
-    | atomic_settings_write "$settings" || return 1
-  wrote .claude/settings.json
+  merged="$(printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ")" || return 1
+  printf '%s' "$merged" | atomic_settings_write "$settings" || return 1
+  will_hold .claude/settings.json <<< "$merged"
   # shellcheck disable=SC2016
   rows=$(jq -c --argjson pre "$base" --argjson cc "$container_created" '
     .hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("scripts/hooks/block-unresolved-cr-merge.sh"))) as $post
@@ -794,12 +795,35 @@ wrote() {
   remember_written "$1"
   STEP_HASHED=1
 }
-settings_written() { wrote .claude/settings.json; }
+will_hold() {
+  local i hash mode
+  [[ "$STEP_FILE" == "$1" ]] || return 0
+  hash="$(git -C "$TARGET" hash-object --path "$1" --stdin)" || hash=unreadable
+  for i in "${!WRITTEN_FILES[@]}"; do
+    [[ "${WRITTEN_FILES[i]}" == "$1" ]] || continue
+    mode="${WRITTEN_HASHES[i]##* }"
+    [[ "$mode" != absent ]] || mode=100644
+    WRITTEN_HASHES[i]="$hash $mode"
+  done
+  STEP_HASHED=1
+}
 rewrites_settings() {
-  local rc=0
+  local shared="$TARGET/.claude/settings.json" try arg rc=0
+  local -a on_copy=()
+  # shellcheck source=scripts/lib/prim.sh
+  # shellcheck disable=SC1091
+  try="$(. "$SCRIPT_DIR/lib/prim.sh" && tmpdir)" || return 1
+  [[ ! -e "$shared" ]] || cp -p "$shared" "$try/settings.json" || { rm -rf "$try"; return 1; }
   find_others_edits .claude/settings.json
+  for arg in "$@"; do
+    [[ "$arg" != "$shared" ]] || arg="$try/settings.json"
+    on_copy+=("$arg")
+  done
+  ( HIMMEL_PROVENANCE_DIR="$try/ledger" "${on_copy[@]}" ) >/dev/null 2>&1 || true
   "$@" || rc=$?
-  settings_written
+  STEP_HASHED=1
+  if [[ $rc -eq 0 && -f "$try/settings.json" ]]; then will_hold .claude/settings.json < "$try/settings.json"; fi
+  rm -rf "$try"
   return "$rc"
 }
 end_write() {
@@ -926,6 +950,7 @@ commit_install() {
   say_left_out
 }
 
+INSTALL_RC=0
 INDEX_LOCK=""
 hold_index_lock() {
   local try
@@ -1009,6 +1034,7 @@ commit_ours() {
   [[ "$(git -C "$TARGET" config --type=bool commit.gpgsign)" != true ]] || sign=(-S)
   printf '%s\n' "$msg" > "$message" || return 1
   run_hook prepare-commit-msg "$message" message || return 1
+  if [[ -z "$(git -C "$TARGET" stripspace < "$message")" ]]; then echo "  the project's prepare-commit-msg hook left the commit message empty, so nothing is committed" >&2; return 1; fi
   while :; do
     late=(); kept=()
     while IFS= read -r f; do late+=("$f"); done < <(git -C "$TARGET" diff --name-only -- "${ours[@]}")
@@ -1783,7 +1809,6 @@ strip_shared_station_items() {
   rewrites_settings bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionstart "$shared" 0 || return 1
   local moved=0
   move_sessionend_to_local || moved=1
-  find_others_edits .claude/settings.json
   tmp="$(mktemp "$shared.stripstation.XXXXXX")" || return 1
   cp -p "$shared" "$tmp" || { rm -f "$tmp"; return 1; }
   # shellcheck disable=SC2016  # $loc is a jq variable
@@ -1796,6 +1821,8 @@ strip_shared_station_items() {
              | if (.extraKnownMarketplaces | length) == 0 then del(.extraKnownMarketplaces) else . end
         else . end
     ' "$shared" > "$tmp" && [[ -s "$tmp" ]]; then
+    find_others_edits .claude/settings.json
+    will_hold .claude/settings.json < "$tmp"
     if cmp -s "$tmp" "$shared"; then
       rm -f "$tmp"
     # prim-ok: the temp is a cp -p copy of the target in the same directory, so the rename is atomic and keeps its mode
@@ -1809,7 +1836,6 @@ strip_shared_station_items() {
     echo "  WARNING: could not strip the HUD key / marketplace entry from $shared" >&2
     return 1
   fi
-  settings_written
   [[ $moved -eq 0 ]] || return 1
   echo "  shared settings: station items stripped (replacements are in $local_f)"
 }
@@ -1919,7 +1945,7 @@ do_core() {
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
     remember_written
-    trap '[[ $? -eq 0 ]] || mark_install_pending; release_index_lock' EXIT
+    trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
     ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
     copy_portable
     writes scripts/ci/ci-trust-paths.txt seed_merge_trust_paths
@@ -1933,7 +1959,7 @@ do_core() {
       GIVEN_ITEMS+=(wiring-pretooluse)
     else
       # shellcheck disable=SC2016
-      writes .claude/settings.json wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
+      writes .claude/settings.json rewrites_settings wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
       GIVEN_ITEMS+=(wiring-pretooluse)
       writes .claude/settings.json wire_merge_gate "$merge_container_created"
     fi
