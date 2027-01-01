@@ -681,8 +681,8 @@ read_machine() {
 keep_raw() {
     local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line
     local -a kept
-    name="$(date -u +%Y%m%dT%H%M%SZ)-${id:0:60}-$$"
-    line=$(last_line)
+    id=${id:0:60}
+    name="$(date -u +%Y%m%dT%H%M%SZ)-$id-$$"
     about="its output could not be kept"
     if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost" && mkdir -m 700 "$lost/$name") 2>/dev/null; then
         if { clip "$tmp/stdout" >"$lost/$name/stdout" && clip "$tmp/stderr" >"$lost/$name/stderr"; } 2>/dev/null; then
@@ -694,6 +694,7 @@ keep_raw() {
         [ "${#kept[@]}" -le 20 ] || rm -rf "${kept[@]:0:${#kept[@]}-20}"
     fi
     printf 'OFFBOX the run on %s has no result, %s\n' "$id" "$about" >&2
+    line=$(last_line)
     last="${line:+its last line: }${line:-no line of it says why}"
 }
 ask() {
