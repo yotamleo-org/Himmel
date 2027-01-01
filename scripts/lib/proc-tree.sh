@@ -3,11 +3,6 @@
 # spawned.
 #
 
-proc_tree_is_windows() {
-    case "${BASH_VERSINFO[5]}" in *-msys*|*-cygwin*) return 0 ;; esac
-    return 1
-}
-
 proc_tree_process_identity() {
     local pid="$1" value=""
     [ -n "$pid" ] || return 1
