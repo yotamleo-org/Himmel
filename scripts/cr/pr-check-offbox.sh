@@ -670,11 +670,11 @@ last_line() {
         decode stdout
         echo
         answer_lines | jq -Rr '(fromjson? // null) as $it | if ($it | type) == "object" then $it | if (.error // .message) or has("stdout") or has("stderr") or has("exitCode") or .type == "stdout" or .type == "stderr" or .type == "exit" then empty else tojson end
-            elif test("^[{]\"(stdout|stderr|exitCode)\":|^[{]\"type\":\"(stdout|stderr|exit)\"") then empty else . end'
+            elif test("^\\s*[{]\\s*\"((stdout|stderr|exitCode)\"\\s*:|type\"\\s*:\\s*\"(stdout|stderr|exit)\")") then empty else . end'
         grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
         decode stderr
         echo
-        answer_lines | jq -Rr 'select(test("^[{]\"(error|message)\":|^[{]\"type\":\"error\"") and (fromjson? // null) == null)'
+        answer_lines | jq -Rr 'select(test("^\\s*[{]\\s*\"((error|message)\"\\s*:|type\"\\s*:\\s*\"error\")") and (fromjson? // null) == null)'
         answer_lines | jq -Rr 'fromjson? | objects | select(.error // .message) | del(.stdout, .stderr, .data) | tojson'
     } | grep -v '^OFFBOX1 ' | grep '[^[:space:]]' | tail -n 1 | plain
 }
@@ -755,7 +755,10 @@ ask() {
         rc=$?
         pool_pid=""
         said=$(pool_said "$place")
+        address="" about="" last=""
+        read_machine
         [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
+        [ -z "$machine" ] || keep_raw
         if [ "$SECONDS" -ge "$until" ]; then
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
             case "${BASH_REMATCH[1]}" in
@@ -763,13 +766,11 @@ ask() {
                 remote-window-day) limit="the share of the Boat account's day window (on paid100 set in ~/.himmel/vm/boat-limits.json)" ;;
                 *) limit="the included starts of the Boat plan" ;;
             esac
-            why="$said, the limit is $limit"
+            why="$said, the limit is $limit${about:+, $about}"
             return 1
         fi
         sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"
     done
-    address="" about="" last=""
-    read_machine
     ! take_answer || { unsaved=""; return 0; }
     [ -z "$machine" ] || keep_raw
     unsaved=""

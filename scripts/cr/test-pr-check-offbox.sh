@@ -1350,9 +1350,14 @@ case_raw_kept() {
     again
     check "raw-kept: a cut error is shown, not the error output" no_result "the run ended with exit 1" 'its last line: {"error":"cut o'
     echo "0 1 $started" >"$STUB/boat.does"
-    printf '{"stdout":"cut o' >"$STUB/boat.prints"
+    for n in '{"stdout":"cut o' ' { "stdout" : "cut o' '{ "type" : "stdout", "data" : "cut o'; do
+        printf %s "$n" >"$STUB/boat.prints"
+        again
+        check "raw-kept: a cut answer $n says nothing" no_result "the run ended with exit 1" "$none"
+    done
+    printf '{ "error" : "cut o' >"$STUB/boat.prints" && printf '0 1 %s\\ncleaning up\n' "$started" >"$STUB/boat.does"
     again
-    check "raw-kept: a cut answer says nothing" no_result "the run ended with exit 1" "$none"
+    check "raw-kept: a cut error with spaces is shown, not the error output" no_result "the run ended with exit 1" 'its last line: { "error" : "cut o'
     : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: provider=boat machine=bx_9 commit=none exit=125\n' "$started" >"$STUB/boat.does"
     again
     check "raw-kept: the pool's closing line is not a reason" no_result "the run ended with exit 125" "$none"
@@ -1371,6 +1376,14 @@ case_raw_kept() {
         check "raw-kept: a large $n: its size" test "$(wc -c <"$at" | tr -d ' ')" -lt 10000100
     done
     rm "$STUB/boat.errors"
+    : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: admission refused: remote-window-hour\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: a machine was lost, then Boat is busy: only busy" nothing 76 "no result from a test machine (boat: only busy)"
+    check "raw-kept: a machine was lost, then Boat is busy: the folder is named" grep -qxF "OFFBOX the run on bx_9 has no result, $(kept_at)" "$CASE/err"
+    check "raw-kept: a machine was lost, then Boat is busy: the output is there" grep -qx "boat-pool: admission refused: remote-window-hour" "$lost/$(kept_raw)/stderr"
+    printf '0 125 %s\\nboat-pool: admission refused: included-starts-used\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: a machine was lost, then a limit: the folder follows the limit" nothing 75 "no result from a test machine (boat: admission refused: included-starts-used, the limit is the included starts of the Boat plan, $(kept_at))"
     : >"$STUB/boat.prints" && echo "0 2 cannot read or update the pool state" >"$STUB/boat.does"
     again
     check "raw-kept: without a machine nothing is kept" test ! -e "$lost"
