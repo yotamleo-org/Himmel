@@ -192,8 +192,9 @@ the secrets in the terminal instead.
 ## Which agents are checked in your project
 
 The checks look at what an agent is about to do. They refuse a call that reads
-a secrets file or edits your project's own checkout. At the end, the installer
-says what each agent has in this project:
+a secrets file, edits your project's own checkout, or merges a pull request
+with open review comments or red tests. At the end, the installer says what
+each agent has in this project:
 
 | Agent | What the install sets up | What you still do |
 |---|---|---|
@@ -201,8 +202,8 @@ says what each agent has in this project:
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
 | Antigravity, Grok Build, Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
-Two things are set up for Claude Code only: open review comments stop a merge,
-and harmless commands run without a question to you.
+One thing is set up for Claude Code only: harmless commands run without a
+question to you.
 
 For Codex the installer adds its files to the `.codex` folder of your project
 and changes no setting of Codex outside it. What it wrote is noted with the
