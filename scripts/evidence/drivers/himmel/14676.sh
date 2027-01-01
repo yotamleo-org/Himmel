@@ -4,7 +4,7 @@
 # mutate: scripts/hooks/capture-baseline.sh::echo "https://github.com/acme/himmel.git"
 # mutate-with: :
 # not-shown: the pages on GitHub themselves; only the committed files are read; the scan takes the address anywhere in the text, so someone's fork of the same name would count as an old address too, and there is none
-set -u
+set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -22,7 +22,7 @@ scan() {
     printf '%s\n' "$out"
 }
 links="$(scan .github/ISSUE_TEMPLATE)" || { echo "$links"; exit 1; }
-more="$(scan --include=plugin.json marketplace plugins scripts)" || { echo "$more"; exit 1; }
+more="$(scan --include='*plugin.json' --exclude-dir=.git --exclude-dir=node_modules .)" || { echo "$more"; exit 1; }
 old="$(printf '%s\n%s\n' "$links" "$more" | tr '[:upper:]' '[:lower:]' | sed 's/[.]git$//' | awk -F: -v own="$own" -v name="$name" '
     NF { p = $NF; sub("^github[.]com/", "", p); n = p; sub("^[^/]*/", "", n); if (n == name && p != own) print $1 }' | LC_ALL=C sort -u)" || fail "the links cannot be compared"
 if [ -n "$old" ]; then
