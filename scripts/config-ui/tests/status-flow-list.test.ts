@@ -47,7 +47,7 @@ test("a new workflow, a removed one, another start, another job and a lost text 
   expect(faults({ ...real, flows: rest })).toEqual(["main-full.yml is gone: take it out of WORKFLOWS"]);
   expect(changed({ "main-full.yml": "on:\n  push:\n    branches: [next]\n  schedule: []\njobs:\n  count: {}\n" })).toEqual(["main-full.yml starts another way: push:next schedule"]);
   expect(changed({ "main-full.yml": "on:\n  push:\n    branches: [main]\n  schedule: []\njobs:\n  plan: {}\n  count:\n    needs: plan\n" })).toEqual(["main-full.yml has other jobs: plan count<plan"]);
-  expect(faults({ ...real, text: (file) => (file.endsWith("main-full.yml") ? full.replace("need=10", "need=1 ") : real.text(file)) })).toEqual(["full: .github/workflows/main-full.yml no longer says need=10"]);
+  expect(faults({ ...real, text: (file) => (file.endsWith("main-full.yml") ? full.replace('"$count" -eq 0', '"$count" -lt 10') : real.text(file)) })).toEqual(['full: .github/workflows/main-full.yml no longer says if [ "$count" -eq 0 ]']);
 });
 
 test("each of the seven required checks is a row of the step Checks and the name of a job", () => {

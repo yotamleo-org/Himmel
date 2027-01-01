@@ -273,7 +273,7 @@ function drawChart(data, ui, go, fits, choose) {
   for (const st of STAGES) drawStage(stages, st, rowY(Math.min(...STATES.filter((x) => x.c === st.id && x.col === 0).map((x) => x.row))), data, ui, go);
 
   const edges = svgEl("g", { class: "pele-edges" });
-  const mainLabels = { 3: "opened", 5: "nothing found", 6: "handed in", 7: "read, green", 8: entry("full.ten").t };
+  const mainLabels = { 3: "opened", 5: "nothing found", 6: "handed in", 7: "read, green", 8: entry("full.start").t };
   for (let r = 0; r < MAIN_ROWS; r++) {
     const y1 = rowY(r) + NH;
     const y2 = rowY(r + 1);
