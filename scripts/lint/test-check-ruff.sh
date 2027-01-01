@@ -33,6 +33,10 @@ green() { check --base main && [ ! -s "$t/out" ]; }
 
 change unused tools/new.py 'import sys'
 red 'imported but unused F401' && grep -q '^tools/new.py:1: ' "$t/out"; say $? "a name that nothing uses"
+start sample && mkdir -p tools/fixtures && echo 'import sys' > tools/fixtures/new.py && keep
+red 'imported but unused F401'; say $? "a name that nothing uses, in a folder of test samples"
+change bare tools/program '#!/usr/bin/env python3' 'import sys'
+red 'tools/program:2: '; say $? "a Python program whose name has no ending"
 change lost tools/new.py 'def f(x):' '    try:' '        return int(x)' '    except ValueError:' '        raise KeyError(x)'
 red 'B904'; say $? "an error that hides the one before it"
 change logging tools/new.py 'import logging' 'logging.info("%s %s", 1)'

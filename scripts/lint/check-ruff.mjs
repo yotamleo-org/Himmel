@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check } from './brought.mjs';
+import { check, program } from './brought.mjs';
 
 const config = join(dirname(fileURLToPath(import.meta.url)), 'ruff.toml');
 const pin = '.github/ci-image/requirements-ruff.txt';
@@ -24,4 +24,4 @@ function lint(cwd, files) {
   }));
 }
 
-check('check-ruff', (f) => /\.pyi?$/.test(f), lint);
+check('check-ruff', (f) => /\.pyi?$/.test(f) || program(f, /^#!.*\bpython/), lint);

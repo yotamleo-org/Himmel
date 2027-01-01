@@ -88,7 +88,8 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   `scripts/lint/landmines/package.json`; a run that cannot be read is red.
 - **Ruff:** `scripts/lint/check-ruff.mjs` with the rules in `scripts/lint/ruff.toml`
   (pyflakes, syntax errors, bugbear, pylint errors, a complexity of at most 30), in
-  every Python file, under the same rules as Oxlint; both share
+  every Python file and every Python program without an ending, fixtures too;
+  otherwise it works like Oxlint, with the same full run on main. Both share
   `scripts/lint/brought.mjs`. The pinned version is the one in
   `.github/ci-image/requirements-ruff.txt`.
 - **Test honesty:** test-honesty-ratchet (`scripts/lint/check-test-honesty.sh` — refuses a

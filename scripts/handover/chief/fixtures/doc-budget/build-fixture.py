@@ -41,7 +41,7 @@ resume_dir = os.path.join(seam, "resume")
 os.makedirs(resume_dir, exist_ok=True)
 segs = []
 owned = [("#4101", "4101", "FIX-4102"), ("FIX-4102", "4102", "FIX-4102"), ("4103", "4103", "FIX-4103")]
-for i, (subj, n, key) in enumerate(owned):
+for i, (subj, n, _key) in enumerate(owned):
     r = os.path.join(resume_dir, "resume-%s.md" % n)
     put("resume/resume-%s.md" % n, "# resume %s\n" % n)
     segs.append("%s %s HELD until %s lands (%s) wake=pr:%s resume=%s" % (subj, words(i, 5), words(i + 3, 3), words(i, 24), n, r))

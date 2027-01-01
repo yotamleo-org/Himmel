@@ -914,7 +914,12 @@ jobs:
         if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
-      - name: skill size, oxlint and test honesty (whole tree)
+      - name: pinned ruff for the Python lint
+        if: ${{ github.event_name != 'pull_request' && !job.container.id }}
+        run: |
+          python3 -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/ruff-pinned" -r .github/ci-image/requirements-ruff.txt
+          echo "$RUNNER_TEMP/ruff-pinned/bin" >> "$GITHUB_PATH"
+      - name: skill size, oxlint, ruff and test honesty (whole tree)
         if: github.event_name != 'pull_request'
         env:
           OXLINT_FAIL_CLOSED: '1'
@@ -922,6 +927,7 @@ jobs:
           rc=0
           for lint in skill-lint check-test-honesty; do bash "scripts/lint/$lint.sh" || rc=1; done
           node scripts/lint/check-oxlint.mjs --all || rc=1
+          node scripts/lint/check-ruff.mjs --all || rc=1
           exit "$rc"
       # Advisory, never gating. Names the docs pages the change touches
       # and the remark rows the judge's docs-reviewer run applies to them, and checks

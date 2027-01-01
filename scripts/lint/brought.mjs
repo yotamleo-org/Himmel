@@ -2,12 +2,14 @@
 // --base <commit> shows what the change since <commit> brought into the files it touches (a folder whose VENDORED.md <commit> already has is not ours), also an old function that grew over the limit; --all shows the findings of severity "error" in every file.
 // Exit: 0 clean, 1 findings, 2 the check could not run.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 
 const git = (...args) => execFileSync('git', args, { maxBuffer: 2 ** 28 });
 const names = (...args) => git(...args).toString().split('\0').slice(0, -1);
+
+export const program = (f, language) => extname(f) === '' && lstatSync(f).isFile() && language.test(readFileSync(f, 'utf8').split('\n', 1)[0]);
 
 export function scratch(work) {
   const dir = mkdtempSync(join(tmpdir(), 'check-lint-'));
@@ -62,7 +64,7 @@ export function check(tool, written, lint) {
   }
   try {
     const vendored = names('ls-tree', '-rz', '--name-only', base ?? 'HEAD').filter((f) => /(^|\/)VENDORED\.md$/.test(f)).map((f) => `${dirname(f)}/`);
-    const ours = (f) => written(f) && !/(^|\/)(dist|node_modules|fixtures|__fixtures__)\/|\.min\.js$/.test(f) && !vendored.some((dir) => f.startsWith(dir));
+    const ours = (f) => written(f) && !vendored.some((dir) => f.startsWith(dir));
     const found = mode === '--all' ? lint('.', names('ls-files', '-z').filter(ours)).filter((f) => f.severity === 'error') : brought(base, ours, lint);
     for (const f of found) console.log(`${f.file}:${f.line}: ${f.text}`);
     process.exitCode = found.length > 0 ? 1 : 0;

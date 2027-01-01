@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 // Usage: check-oxlint.mjs --base <commit> | --all, from the top of a checkout (see brought.mjs). The rules stand in oxlintrc.json beside this file.
 import { spawnSync } from 'node:child_process';
-import { lstatSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check, put, scratch } from './brought.mjs';
+import { check, program, put, scratch } from './brought.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tool = `oxlint@${JSON.parse(readFileSync(join(here, 'landmines/package.json'), 'utf8')).dependencies.oxlint}`;
-
-const program = (f) => extname(f) === '' && lstatSync(f).isFile() && /^#!.*\b(node|bun)\b/.test(readFileSync(f, 'utf8'));
 
 function lint(cwd, files) {
   const named = files.filter((f) => extname(f) !== '');
@@ -42,4 +40,6 @@ function ask(cwd, files) {
   }));
 }
 
-check('check-oxlint', (f) => /\.[cm]?[jt]sx?$/.test(f) || program(f), lint);
+const skipped = /(^|\/)(dist|node_modules|fixtures|__fixtures__)\/|\.min\.js$/;
+
+check('check-oxlint', (f) => !skipped.test(f) && (/\.[cm]?[jt]sx?$/.test(f) || program(f, /^#!.*\b(node|bun)\b/)), lint);

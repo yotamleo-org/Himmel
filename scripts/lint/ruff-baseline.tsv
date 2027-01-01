@@ -33,7 +33,6 @@ scripts/handover/chief-kit/test-chief-wait-stream.py	B905	3
 scripts/handover/chief-kit/test-proof-decision.py	B905	1
 scripts/handover/chief-kit/test-proof-wake.py	B905	1
 scripts/handover/chief-kit/tracker.py	B905	5
-scripts/handover/chief/fixtures/doc-budget/build-fixture.py	B007	1
 scripts/handover/hop-brief.py	B905	4
 scripts/handover/remarks.py	B905	1
 scripts/lib/afk-sudo/afk_sudo.py	B905	2
