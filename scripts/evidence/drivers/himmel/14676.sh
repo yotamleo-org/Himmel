@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the three plugin homepages, the issue form's README link and the baseline capture's stubbed origin name the repository's current address, not the old one
-# verify: data
+# verify: fix
+# mutate: scripts/hooks/capture-baseline.sh::echo "https://github.com/yotamleo-org/himmel.git"
+# mutate-with: :
 # not-shown: the pages on GitHub themselves; only the committed links are read
 set -u
 
@@ -30,10 +32,14 @@ fi
 [ -f README.md ] || fail "the linked README is not in the repository"
 echo "issue form: README link is the current address"
 
-stub="$(awk '/remote get-url origin/ { getline; print; exit }' scripts/hooks/capture-baseline.sh)" || fail "the baseline capture cannot be read"
-case "$stub" in
-    *"echo \"${new%/*}/himmel.git\""*) echo "baseline capture: the stubbed origin is the current address" ;;
-    *) echo "baseline capture: the stubbed origin is not the current address"; fail "baseline capture origin" ;;
-esac
+w="$(mktemp -d "${TMPDIR:?}/ev-14676.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+trap 'rm -rf "$w"' EXIT
+awk '/^cat > "[$][{]STUBS[}][/]git" << .EOF.$/ { on = 1; next } on && /^EOF$/ { exit } on { print }' scripts/hooks/capture-baseline.sh > "$w/git" || fail "the baseline capture cannot be read"
+origin="$(bash "$w/git" remote get-url origin)"
+if [ "$origin" != "${new%/*}/himmel.git" ]; then
+    echo "baseline capture: the stub's origin is not the current address"
+    fail "baseline capture origin"
+fi
+echo "baseline capture: the stub's origin is the current address"
 echo "EVIDENCE-CLAIM holds"
 exit 0
