@@ -185,7 +185,7 @@ export const openBlockers = (model, ticket) => (ticket.blockedBy ?? []).filter((
   const t = indexOf(model).by.get(k);
   return t ? stageOf(t.step) !== "done" : outsideOf(model, k)?.done === false;
 });
-export const meaning = (model, step) => model.chain?.tips?.steps?.[step]?.[1] ?? "";
+export const meaning = (model, step) => model.chain?.tips?.steps?.[step] ?? "";
 export const liveSteps = (stage) => stage.steps.filter((x) => x.live);
 /** The server sends no count for a step that it could not look for; nothing found is then not a zero. */
 export const stepCount = (step, n, say = fmt) => (n || step.count !== null ? say(n) : "–");

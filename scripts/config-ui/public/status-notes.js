@@ -300,7 +300,7 @@ const linkOf = (ref) => {
 };
 const refList = (refs) => [...refs.slice(0, SHOWN).flatMap((ref, i) => (i ? [", ", linkOf(ref)] : [linkOf(ref)])), ...(refs.length > SHOWN ? [` and ${refs.length - SHOWN} more`] : [])];
 
-export function fleetHealth(needs) {
+export function fleetHealth(needs, rented = null) {
   const box = make("details"), summary = make("summary"), rows = make("ul");
   box.dataset.health = "1";
   const { notes, notReady, owed } = needs;
@@ -327,8 +327,9 @@ export function fleetHealth(needs) {
   if (why) line("unread", "warn", why, []);
   const n = rows.children.length;
   const reading = owed.reading ?? [];
-  summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
+  summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : rented?.early || "nothing to look at."));
+  if (n && rented?.early) summary.append(" ", make("span", "", rented.early));
   if (owed.state === "failed" || owed.outsideMissing) summary.append(" ", make("span", "", "The list may be incomplete."));
-  box.append(summary, rows);
+  box.append(summary, rows, ...(rented?.rows ?? []));
   return box;
 }

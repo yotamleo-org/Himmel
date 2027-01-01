@@ -264,7 +264,7 @@ function orderItems(rawOrder, ctx) {
     const linkedAudits = isParked ? [] : ctx.consumeOrderAudits(row, matched);
     const { bucket, stateLabel } = orderBucket(row, parsed, matched, fasterTwin, ctx.topNowSet.has(normTitle(row.title)));
     const section = bucket === "parked" ? "parked" : placeGroup;
-    const reason = stateLabel === "not known" && row.why ? `Not known: ${row.why}` : stateLabel === "let go" && !(parsed.state === "let go" && parsed.text) ? `Let go: ${row.state === "let go" && row.why ? row.why : "no reason is written down"}`
+    const reason = stateLabel === "not known" && row.why ? `Not known: ${row.why}` : stateLabel === "let go" && !ctx.userView && !(parsed.state === "let go" && parsed.text) ? `Let go: ${row.state === "let go" && row.why ? row.why : "no reason is written down"}`
       : stateLabel === "part on main" && row.state === "part on main" && row.why ? `Part on main: ${row.why}` : stateLabel.startsWith(REST_NOT_FOUND) && row.why ? `Not found: ${row.why}` : "";
     if (section === "front" || section === "behind") rankCounter[section] = (rankCounter[section] ?? 0) + 1;
     const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
@@ -494,7 +494,7 @@ function buildContext(m) {
   };
   const ctx = {
     ownWork, fasterOnly, auditUnits, consumedWork, consumedFaster, consumedAudit, coveredTickets, inVersion, orderInVersion, workInVersion,
-    movedSet: new Set(m.top?.moved ?? []),
+    movedSet: new Set(m.top?.moved ?? []), userView: !!m.userView,
     topNowSet: new Set((m.top?.front ?? []).filter((f) => f.now).map((f) => normTitle(f.title))),
     hasLiveSession: (keys) => keys.some((k) => (ticketByKey.get(k)?.sessions ?? []).some((s) => s.kind !== "chief")),
     heldFor: (prs) => prs.map((p) => heldByKey.get(prKeyOf(p.repo, p.number))).filter(Boolean),

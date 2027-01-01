@@ -13,7 +13,7 @@ import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MainCi, MergedPr, Note, OperatorPart, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
+import type { Base, Closed, MainCi, MergedPr, Note, OperatorPart, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { branchesOf } from "./status-branches";
 import type { BranchRow } from "./status-db";
@@ -51,6 +51,7 @@ export type Facts = {
   /** The newest merged pull requests, newest first, each with its local day. */
   recent?: MergedPr[];
   mainCi?: MainCi | null;
+  prChecks?: PrChecks | null;
   redact?: (s: string) => string;
   /** redact, and no file path. */
   plain?: (s: string) => string;
@@ -63,7 +64,7 @@ export type Facts = {
 export class UnknownVersion extends Error {}
 export const NO_VERSION = "none";
 
-const LABELS = UI.stepLabels as Record<string, string>;
+const LABELS = UI.stepLabels as Record<string, string>, OTHER = UI.otherLabels as Record<string, string>;
 const uiStep = (internal: string) => UI.steps.find((s) => s.internal === internal)?.ui ?? internal;
 type Row = [stage: keyof typeof UI.stageLabels, steps: [name: string, live: boolean][]];
 const STAGES: Row[] = [
@@ -610,7 +611,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     "agent/blocked": missed(f.waits?.blocked), "todo/proof": missed(f.waits?.proofs),
     "todo/sign": !f.questions || !f.specsRead || name !== f.jira?.current, "todo/decide": !f.owed || f.sources.owed.state === "error",
   };
-  const gates = CHAIN.tips.gates as unknown as Record<string, [string, string]>;
+  const gates = CHAIN.tips.gates as Record<string, string>;
   const tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex").slice(0, 16);
   const outsideSessions = [...sessions].filter(([k]) => !shown.has(k)).flatMap(([, s]) => s.filter((x) => x.kind !== "chief"));
   const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
@@ -651,9 +652,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],
     ...(f.tracker && f.tracker !== "jira" ? { tracker: f.tracker } : {}),
     sources: f.sources,
-    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: gates[id][0], gateWhy: gates[id][1],
+    owedLabel: LABELS["done/owed"],
+    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: OTHER[`gate/${id}`], gateWhy: gates[id],
       ...(unreadStages.has(id) ? { unread: true as const } : {}),
-      steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? "CI still being read" : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
+      steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? OTHER["reading/checks"] : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
     counts: {
       total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length,
       remainder: tickets.filter((t) => isRemainder(t.labels)).length, residual: tickets.filter((t) => isResidual(t.labels)).length,
@@ -664,6 +666,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     openPullRequests, ...(f.handedIn ? { handIn: true as const } : {}),
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
     mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
+    prChecks: f.prChecks ?? null,
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,
@@ -679,16 +682,19 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
 
 /** Steps that only the operator's own records can fill. */
 const OPERATOR_STEPS = new Set<StepId>(["todo/sign", "todo/proof", "todo/decide", "agent/blocked"]);
+/** The state word in front of what a chief wrote beside a line: "MERGED" of "MERGED: on main since noon". */
+const STATE_WORD = /^[A-Z]{2,}(?: [A-Z]{2,})*(?=:|\s+[—–-](?:\s|$)|$)/;
+const wordOnly = (note?: string) => { const word = STATE_WORD.exec(note ?? "")?.[0]; return word ? { note: word } : {}; };
 /** The same answer for somebody who is not the operator: their tickets, pull requests and work, and nothing of what only the operator acts on or what a chief noted beside a line. */
 export function userAnswer(model: StatusModel): Omit<StatusModel, keyof OperatorPart> {
   const { asks: _asks, notReady: _notReady, notes: _notes, owed: _owed, desks: _desks, work, top, order, sources: { owed: _ledger, promises: _promises, ...sources }, ...rest } = model;
   const own = work && (({ needsLost: _lost, lists: { needs: _list, ...lists }, failed, ...w }) => {
     const { needs: _failed, ...others } = failed ?? {};
-    return { ...w, ...(w.audit ? { audit: { ...w.audit, pieces: w.audit.pieces.map((p) => ({ ...p, note: "" })) } } : {}), lists, ...(Object.keys(others).length ? { failed: others } : {}) };
+    return { ...w, ...(w.audit ? { audit: { ...w.audit, pieces: w.audit.pieces.map((p) => (p.state === "letgo" ? { ...p, note: "" } : p)) } } : {}), lists, ...(Object.keys(others).length ? { failed: others } : {}) };
   })(work);
   return { ...rest, userView: true, work: own,
-    top: top && { ...top, front: top.front.map(({ note: _note, ...line }) => line), changed: null },
-    order: order && { ...order, rows: order.rows.map(({ note: _note, why: _why, ...row }) => row) },
+    top: top && { ...top, front: top.front.map(({ note, ...line }) => ({ ...line, ...wordOnly(note) })), changed: null },
+    order: order && { ...order, rows: order.rows.map(({ note, why, ...row }) => ({ ...row, ...wordOnly(note), ...(why && row.state !== "let go" ? { why } : {}) })) },
     sources: sources as StatusModel["sources"], stages: model.stages.map((s) => ({ ...s, steps: s.steps.filter((x) => !OPERATOR_STEPS.has(x.id)) })) };
 }
 

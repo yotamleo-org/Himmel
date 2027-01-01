@@ -12,6 +12,8 @@ export type Pr = { repo: string; number: number; draft: boolean; step: StepId; c
 export type ReviewFinding = { pr: number | null; repo: string; ticket: string | null; cause: string | null };
 export type MainCiRun = { id: number; workflow: string; status: string; conclusion?: string | null; at: string | null };
 export type RedMainItem = { id: string; runId: number | null; workflow: string; commit: string; checks: string[] };
+/** What the checks of the newest pushes to pull requests did: how many failed, the middle time and what nine of ten stayed under. */
+export type PrChecks = { pushes: number; failed: number; minutes: number; within: number };
 export type MainCi = { running: MainCiRun[]; red: RedMainItem[]; last?: MainCiRun };
 export type MergedPr = { number: number; day: string; title: string; at?: number };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
@@ -95,6 +97,7 @@ export type StatusModel = {
   /** Absent = Jira. */
   tracker?: TrackerKind;
   sources: Record<SrcId, Src>;
+  owedLabel: string;
   stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[]; unread?: true }[];
   counts: { total: number; done: number; dropped: number; open: number; remainder: number; residual: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   /** One row per open PR in this repository. Null until GitHub has answered. */
@@ -103,6 +106,8 @@ export type StatusModel = {
   handIn?: true;
   reviewFindings?: ReviewFinding[] | null;
   mainCi?: MainCi | null;
+  /** null = not read, or too few pushes for a number. */
+  prChecks: PrChecks | null;
   otherLive?: OtherLive[];
   promises: { n: number; part: string; text: string; shown: boolean }[];
   offTrackBlockers?: OffTrackBlocker[];

@@ -174,18 +174,18 @@ test("with work rows in the database the answer has the work, today's merges, an
   expect((await boot().model()).work).toBeNull();
 });
 
-test("what is owed is as old as its ledger, not as the read of it", async () => {
+test("what is owed has the time of its ledger, not of the read of it, and is not called old because nobody changed it", async () => {
   const { model, src } = boot(), file = join(src!.bucket, "owed.jsonl"), old = new Date("2026-01-02T03:04:05.000Z");
   utimesSync(file, old, old);
-  expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: true, at: old.toISOString() });
+  expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: false, at: old.toISOString() });
 });
 
-test("13711: the list of promises is as old as its file, and old after a day", async () => {
-  for (const [hours, stale] of [[48, true], [1, false]] as const) {
+test("13711: the list of promises has the time of its file, and is not called old because nobody changed it", async () => {
+  for (const hours of [48, 1]) {
     const { model, src } = boot(), at = new Date(Date.now() - hours * HOUR);
     utimesSync(join(src!.bucket, "specs/versions/v1.9.1-promise.tsv"), at, at);
     const { sources } = await model();
-    expect([hours, sources.promises.state, sources.promises.stale, Math.round((Date.now() - Date.parse(sources.promises.at!)) / HOUR)]).toEqual([hours, "ok", stale, hours]);
+    expect([hours, sources.promises.state, sources.promises.stale, Math.round((Date.now() - Date.parse(sources.promises.at!)) / HOUR)]).toEqual([hours, "ok", false, hours]);
   }
 });
 
@@ -273,12 +273,14 @@ test("13213: without the operator's view the order of work stays, and what the c
   expect(on.top!.front.some((l) => l.note)).toBe(true);
   expect(on.top!.changed!.why).not.toBe("");
   expect(on.order!.rows.some((r) => r.note)).toBe(true);
-  expect(off.top).toEqual({ ...on.top!, front: on.top!.front.map(({ note: _, ...l }) => l), changed: null });
-  expect(off.order!.rows).toEqual(on.order!.rows.map(({ note: _, why: _why, ...r }) => r));
+  const text = JSON.stringify(off);
+  for (const note of [...on.top!.front, ...on.order!.rows].map((l) => l.note).filter(Boolean)) expect(text).not.toContain(note!);
+  expect([off.top!.changed, off.top!.front.map((l) => l.title)]).toEqual([null, on.top!.front.map((l) => l.title)]);
+  expect(off.order!.rows.map((r) => [r.title, r.state])).toEqual(on.order!.rows.map((r) => [r.title, r.state]));
   expect(off.work!.running.map((r) => r.text)).toEqual(on.work!.running.map((r) => r.text));
   const pieces = await boot({ db: { pieces: true } }).model(), plain = await boot({ db: { pieces: true }, env: { HIMMEL_STATUS_OPERATOR_VIEW: "off" } }).model();
-  expect(pieces.work!.audit!.pieces.some((p) => p.note)).toBe(true);
-  expect(plain.work!.audit!.pieces).toEqual(pieces.work!.audit!.pieces.map((p) => ({ ...p, note: "" })));
+  expect(pieces.work!.audit!.pieces.some((p) => p.state === "letgo" && p.note)).toBe(true);
+  expect(plain.work!.audit!.pieces).toEqual(pieces.work!.audit!.pieces.map((p) => (p.state === "letgo" ? { ...p, note: "" } : p)));
 });
 
 test("13230: part=needs gives the cards, what is not ready, the notes and how the ledger was read", async () => {

@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Page } from "@playwright/test";
 
 const ROOT = resolve(__dirname, "../../../..");
 export const BIN = join(ROOT, "scripts/himmelctl/bin.js");
@@ -100,6 +101,9 @@ export async function stopChild(child: ChildProcess, dir: string, graceMs = 5_00
   signal("SIGKILL");
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
+
+/** No test here has a Jira to ask: each ticket answers with a stage history without moves. */
+export const noMoves = (page: Page) => page.route((u) => u.pathname === "/api/status" && u.searchParams.get("part") === "history", (r) => r.fulfill({ json: { events: [] } }));
 
 export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "cfgui-e2e-"));
