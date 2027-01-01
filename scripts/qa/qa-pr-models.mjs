@@ -26,7 +26,7 @@ function registryAt(repo, commit) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-const quoted = (log) => log.replace(/^/gm, '| ');
+const quoted = (log) => log.replace(/^/gm, '| ').replaceAll('##[', '## [');
 
 function whyNot(model, old, paths) {
   if (!model) return GONE;
@@ -72,8 +72,10 @@ function replayedInto(out, repo, { base, head, replays }, box) {
   }
   return models.map((m) => {
     const said = FROM_REPLAY[m.verdict] ?? 'unchecked';
-    const seen = said === 'broken' ? `; ${JSON.parse(readFileSync(m.bundle, 'utf8')).repro.actual}` : '';
-    return { id: m.id, said, why: m.reason + seen };
+    if (said !== 'broken') return { id: m.id, said, why: m.reason };
+    const { model, repro } = JSON.parse(readFileSync(m.bundle, 'utf8'));
+    const why = `${m.reason}; ${repro.actual}`;
+    return model.status === 'infra' ? { id: m.id, said: 'unchecked', why: `the model checker gave no result; ${why}` } : { id: m.id, said, why };
   });
 }
 
