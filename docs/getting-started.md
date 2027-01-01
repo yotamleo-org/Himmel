@@ -14,9 +14,9 @@ You need [git](https://git-scm.com/downloads), [T3 Code](https://t3.codes), and
 
 ## 1. Paste
 
-Open a new thread in your home folder, with Claude Code or Codex. Copy the
-prompt under **[Paste one prompt](setup/install.md#paste-one-prompt)**, paste it
-and send it. One prompt can set up several projects.
+Open a new thread in your home folder. Copy the prompt under
+**[Paste one prompt](setup/install.md#paste-one-prompt)**, paste it and send it.
+One prompt can set up several projects.
 
 It tells the agent to:
 
@@ -40,7 +40,7 @@ The agent asks you:
 
 - **Which projects get himmel?** Each is a git repository with at least one
   commit.
-- **Should Claude Code leave a short note of each session in a notes folder?**
+- **Do you want a short note of each session in a notes folder?**
   You choose the folder for each project, or none. Only Claude Code writes these
   notes.
 - **Do you want the local search?** It downloads about 3 GB and keeps a small
@@ -150,7 +150,7 @@ Two rules to know for your own changes:
 
 **Now the second reading.** You ask for it; it does not start by itself. It comes
 with himmel's plugin for Claude Code, and the project needs a remote named
-`origin`. Say to Claude:
+`origin`. Say:
 
 ```text
 Review the change in that folder with /himmel-ops:pr-check. It must add hello.txt with one line of text and nothing else.
@@ -159,7 +159,7 @@ Review the change in that folder with /himmel-ops:pr-check. It must add hello.tx
 If you have Codex too, add: "The second model is Codex; `codex exec` works on this
 computer."
 
-First a reader looks for faults. Claude repairs what it finds, and the reader
+First a reader looks for faults. The agent repairs what it finds, and the reader
 looks again. Then a judge compares the change with what you asked for. The answer
 names both models. If only one model family is there, it says
 `same model family`.
