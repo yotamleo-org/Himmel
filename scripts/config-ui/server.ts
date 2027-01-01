@@ -30,6 +30,7 @@ import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
+import { readChecks } from "./checks";
 import { readSoaks, spawnStateCli } from "./soaks";
 import { Database } from "bun:sqlite";
 import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
@@ -92,6 +93,7 @@ const STATIC: Record<string, [string, string]> = {
   "/tool-health.js": ["tool-health.js", "application/javascript; charset=utf-8"],
   "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
+  "/checks.js": ["checks.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
   "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
   "/status.js": ["status.js", "application/javascript; charset=utf-8"],
@@ -100,6 +102,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
   "/status-items.js": ["status-items.js", "application/javascript; charset=utf-8"],
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
+  "/status-phases.js": ["status-phases.js", "application/javascript; charset=utf-8"],
   "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
   "/status-alerts.js": ["status-alerts.js", "application/javascript; charset=utf-8"],
   "/status-start.js": ["status-start.js", "application/javascript; charset=utf-8"],
@@ -1071,6 +1074,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/layers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(layersOf(env));
+      }
+      if (path === "/api/checks") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        return json(redactOut(await readChecks(env, statusRepo, now())));
       }
       if (path === "/api/soaks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

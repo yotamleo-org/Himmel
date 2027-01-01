@@ -12,7 +12,7 @@ const LAYERS = { fleet: true, toolhealth: true, cost: true };
 const BASE = "http://127.0.0.1:4242";
 
 test("the rail runs Project, Chief, Maintainer, System on every page, plus Run at the end of Chief when a run is open", () => {
-  const rail = ["Status", "Configure", "Fleet", "Tool health", "Cost", "Health", "Judges", "Agent setup", "Docs"];
+  const rail = ["Status", "Configure", "Fleet", "Tool health", "Cost", "Health", "Checks", "Judges", "Agent setup", "Docs"];
   expect(navLinks({ here: "console", current: "config", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
   expect(navLinks({ here: "agui", current: "fleet", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
   expect(navLinks({ here: "agui", current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 3), "Run", ...rail.slice(3)]);
@@ -46,7 +46,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardAddress: (q, v) => nav.boardAddress(q, v),
-  renderCost: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderCost: () => "", renderChecks: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
   STALE_LINK: "", applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: (p) => p,
@@ -225,7 +225,7 @@ test("railItems(p) is the page ids plus the docs link for every page", () => {
 const AREA_PAGES = {
   status: ["status"],
   configuration: ["config", "agentsetup"],
-  telemetry: ["fleet", "toolhealth", "cost", "health", "judges"],
+  telemetry: ["fleet", "toolhealth", "cost", "health", "checks", "judges"],
 };
 const linksOf = (html: string) => [...html.matchAll(/<a [^>]*data-page="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], hidden: / hidden\b/.test(m[0]) }));
 const shownOf = (html: string) => linksOf(html).filter((l) => !l.hidden).map((l) => l.id);
@@ -244,7 +244,7 @@ test("three areas hold every page, only the links of the open one show, none whe
     }
   }
   const run = n.railMarkup({ here: "agui", current: "run", run: RUN, layers: LAYERS });
-  expect(shownOf(run)).toEqual(["fleet", "run", "toolhealth", "cost", "health", "judges", "docs"]);
+  expect(shownOf(run)).toEqual(["fleet", "run", "toolhealth", "cost", "health", "checks", "judges", "docs"]);
   for (const other of ["soaks", null]) expect(areasOf(n.railMarkup({ current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
 });
 
