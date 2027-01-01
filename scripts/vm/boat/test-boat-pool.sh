@@ -3553,10 +3553,6 @@ POLICY
     uses_n=$(wc -l <"$uses")
     run -- true
     check "who used it: one line for one run" test "$(wc -l <"$uses")" = $((uses_n + 1))
-    places
-    run -- true
-    places boat instabox
-    check "who used it: no line for a run without a machine" test "$(wc -l <"$uses")" = $((uses_n + 1))
     mv "$uses" "$uses.kept"
     mkdir "$uses"
     run -- true
@@ -3731,6 +3727,16 @@ POLICY
         check "a refused start, the usage $why: Boat takes it" said "provider=boat machine=bx_fake"
         check "a refused start, the usage $why: reason" said "$reason"
     done
+    places instabox
+    cp "$F/free" "$F/usage"
+    : >"$F/second"
+    uses_n=$(wc -l <"$CASE/pool/uses.jsonl")
+    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+    rc=$?
+    check "a refused start and no other service: no run" rc_is 125
+    check "a refused start and no other service: InstaBox was asked" test "$(grep -c '^create ' "$F/second")" = 1
+    check "who used it: no line for a run that got no machine" test "$(wc -l <"$CASE/pool/uses.jsonl")" = "$uses_n"
+    places instabox boat
     rm "$F/limited" "$F/after" "$F/message"
     cp "$F/free" "$F/usage"
     : >"$F/second"
