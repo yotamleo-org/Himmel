@@ -79,7 +79,7 @@ trap 'exit 0' ERR
 STATE_DIR="${UPDATE_CHECK_STATE_DIR:-${HIMMELCTL_CACHE_DIR:-${HOME:-/tmp}/.claude/himmel}}"
 check_approvals() {
     if [ -f "$1" ] && [ -r "$1" ]; then
-        bash "$1" "$STATE_DIR" || true # swallow-ok: the alarm must never fail a session start; it prints its own "not checked" line
+        bash "$1" "$STATE_DIR" || true
     elif command -v "${HIMMEL_CODEX_BIN:-codex}" >/dev/null 2>&1; then
         printf '<system-reminder>\nWARNING: codex hook approval not checked: the approval check is missing or unreadable. Details: bash scripts/himmel-doctor.sh --only C148\n</system-reminder>\n'
     fi

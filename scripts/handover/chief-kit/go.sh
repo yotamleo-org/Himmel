@@ -468,7 +468,7 @@ if [ -z "${_GO_ARMED:-}" ]; then
         _TIMEOUT_BIN=""
         # shellcheck source=scripts/lib/timeout-bin.sh
         # shellcheck disable=SC1091
-        . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN runs without the deadline, as ready-check.sh does
+        . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
         gd_sent=""
         [ -z "$_TIMEOUT_BIN" ] || gd_sent=$(mktemp "${TMPDIR:-/tmp}/go-sentinel.XXXXXX" 2>/dev/null) || gd_sent=""  # swallow-ok: no sentinel runs go.sh unwrapped, as without a deadline
         if [ -n "$gd_sent" ]; then
@@ -641,7 +641,7 @@ _go_strong_snapshot() {
         case "$model" in claude-*|opus|sonnet|fable|haiku) prov=anthropic ;; esac
     fi
     [ -n "$prov" ] && [ -n "$model" ] && [ -n "$effort" ] || return 1
-    cls=$(node "$HERE/../../lib/judge-calibration.mjs" class "$prov" "$model" "$effort" </dev/null 2>/dev/null) || return 1  # swallow-ok: an unreadable class reads as not strong and refuses the GO
+    cls=$(node "$HERE/../../lib/judge-calibration.mjs" class "$prov" "$model" "$effort" </dev/null 2>/dev/null) || return 1
     case "$cls" in deep|top) ;; *) return 1 ;; esac
     go_check_verdict_route "$1" "$ANCHOR" "$2" "$3" "" "$GITDIR" full-floor "$(go_protected_word "$GITDIR" "$ANCHOR" "$SHA")" </dev/null >/dev/null 2>&1
 }
@@ -656,7 +656,7 @@ _go_evidence_dir() {
 _go_carry_merge() {
     local scope f line judged evd out
     scope=$(go_verdict_scope "$ANCHOR" "") || return 0
-    ! grep -qrF "for head \`$SHA\`" "$ROOT/$scope/verdicts/$TRUST" 2>/dev/null || return 0 # swallow-ok: an unreadable or absent directory is refused by go_trust_verdict below
+    ! grep -qrF "for head \`$SHA\`" "$ROOT/$scope/verdicts/$TRUST" 2>/dev/null || return 0
     for f in "$ROOT/$scope/verdicts/$TRUST"/*.md; do
         [ -f "$f" ] || continue
         line=$(go_verdict_line "$f") || return 0
@@ -1042,7 +1042,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
         PRED_OUT="go: cannot find $PRED_CHECK (the predecessor check)"
     fi
     if [ "$PRED_RC" -ne 0 ]; then
-        PRED_PAIRS=$(printf '%s\n' "$PRED_OUT" | grep -E '^REFUSE-PAIR [^ ]+ [^ ]+ (open|unreadable)$') || PRED_PAIRS=""  # swallow-ok: no pair line is the synthesised unreadable pair on the next line
+        PRED_PAIRS=$(printf '%s\n' "$PRED_OUT" | grep -E '^REFUSE-PAIR [^ ]+ [^ ]+ (open|unreadable)$') || PRED_PAIRS=""
         [ -n "$PRED_PAIRS" ] || { PRED_PAIRS="REFUSE-PAIR - - unreadable"; PRED_OUT="$PRED_OUT"$'\n'"$PRED_PAIRS"; }
         printf '%s\n' "$PRED_OUT" >&2
         _go_pred_event() {
@@ -1058,7 +1058,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
             if [ "$PRED_OVERRIDE_SET" -eq 1 ]; then
                 _go_pred_event --kind override --pr "$PR" --head "$SHA" --key "$PRED_KEY" --on "$PRED_ON" --why "$PRED_OVERRIDE" >&2 || PRED_FAILED=1
             else
-                _go_pred_event --kind go-refused --pr "$PR" --head "$SHA" --key "$PRED_KEY" --on "$PRED_ON" --why "$PRED_WHY" >&2 || true  # swallow-ok: a failed go-refused row never changes the refusal
+                _go_pred_event --kind go-refused --pr "$PR" --head "$SHA" --key "$PRED_KEY" --on "$PRED_ON" --why "$PRED_WHY" >&2 || true
             fi
         done <<< "$PRED_PAIRS"
         if [ "$PRED_OVERRIDE_SET" -eq 0 ]; then
@@ -1082,7 +1082,7 @@ if [ ! -e "$KEY" ] && ! command -v openssl >/dev/null 2>&1; then
     echo "go: openssl is required to mint the GO key" >&2
     exit 1
 fi
-go_key_ensure 2>/dev/null || true  # swallow-ok: a bad key is named below, any other failure by the signing refusal
+go_key_ensure 2>/dev/null || true
 if [ -e "$KEY" ] && ! grep -qxE '[0-9a-f]{64}' "$KEY" 2>/dev/null; then
     echo "go: the GO key at $KEY exists but is not 64 lowercase hex chars - remedy: remove $KEY (it was left behind by a previously failed mint) and re-run go.sh so it can mint a fresh one (deleting the key strands every recorded worker on today's fallback); no GO written" >&2
     exit 1
@@ -1164,7 +1164,7 @@ BY="${CHIEF_SESSION_NAME:-${USER:-$(id -un 2>/dev/null || echo unknown)}@$(hostn
 BY=$(printf '%s' "$BY" | tr -d '\r\n')
 AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-_go_announce_dest() { [ -z "${_GO_SENTINEL:-}" ] || printf '%s\n%s\n' "$DEST" "$AT" > "$_GO_SENTINEL" 2>/dev/null || true; }  # swallow-ok: a missing sentinel only turns a late cut into exit 11
+_go_announce_dest() { [ -z "${_GO_SENTINEL:-}" ] || printf '%s\n%s\n' "$DEST" "$AT" > "$_GO_SENTINEL" 2>/dev/null || true; }
 _go_announce_dest
 if ! mkdir -p "$DIR" || ! TMP=$(mktemp "$DIR/.go.XXXXXX"); then
     echo "go: cannot create a temp file under $DIR" >&2
@@ -1274,4 +1274,4 @@ if [ "$FIX_SET" -eq 0 ] && [ "$FORK_SET" -eq 0 ] && [ "$NO_DELIVER" -eq 0 ]; the
     _go_deliver
 fi
 printf '%s\n' "$DEST"
-[ -z "${_GO_SENTINEL:-}" ] || printf 'printed\n' >> "$_GO_SENTINEL" 2>/dev/null || true  # swallow-ok: the path is already printed; at worst a cut here prints it twice
+[ -z "${_GO_SENTINEL:-}" ] || printf 'printed\n' >> "$_GO_SENTINEL" 2>/dev/null || true

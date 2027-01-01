@@ -3176,11 +3176,11 @@ check_c127_pin_check() {
             if [ ! -f "$keydir/$rel.key" ]; then skip="$skip${skip:+, }$rel (no release key)"; continue; fi
             rc=0
             if [ -n "${HIMMEL_DOCTOR_PIN_CHECK_PROBE:-}" ]; then
-                out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} bash "$HIMMEL_DOCTOR_PIN_CHECK_PROBE" "$rel" 2>&1)" || rc=$?  # swallow-ok: rc is read below
+                out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} bash "$HIMMEL_DOCTOR_PIN_CHECK_PROBE" "$rel" 2>&1)" || rc=$?
             elif [ -z "$pk" ] || [ ! -f "$cli" ] || [ -z "$node_bin" ]; then
                 skip="$skip${skip:+, }$rel (needs JIRA_PROJECT_KEY, the built jira CLI and node)"; continue
             else
-                out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} "$node_bin" "$cli" release operator pin-check "$rel" 2>&1)" || rc=$?  # swallow-ok: rc is read below
+                out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} "$node_bin" "$cli" release operator pin-check "$rel" 2>&1)" || rc=$?
             fi
             ran=$((ran + 1))
             first="$(printf '%s\n' "$out" | grep -v ' ok ' | head -n 2 | tr '\n' ' ')"
@@ -6013,7 +6013,7 @@ check_c120_build_unsigned() {
         key="$(sed -n '2,/^---[[:space:]]*$/p' "$f" | sed -n 's/^key:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
         [[ $key =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || continue
         pairs="$pairs$key"$'\n'
-    done < <(grep -rlE --include='*.md' '^labels: \[.*"phase:build"' "$mirror" 2>/dev/null)  # swallow-ok: no match reads as no build ticket
+    done < <(grep -rlE --include='*.md' '^labels: \[.*"phase:build"' "$mirror" 2>/dev/null)
     pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
     if [ -z "$pairs" ]; then
         emit OK C120-build-unsigned "no open core ticket is in phase:build"

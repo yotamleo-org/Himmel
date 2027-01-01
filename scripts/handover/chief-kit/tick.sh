@@ -98,7 +98,7 @@ tick_bg_warn() {
     [ "$older" -eq 0 ] || printf 'WARN %s failed: %s older failures not shown (log: %s)\n' "$1" "$older" "$2.log"
 }
 
-tick_now_s() { printf -v tick_now '%(%s)T' -1 2>/dev/null || tick_now="$(date +%s)"; }  # swallow-ok: a shell without the builtin clock uses date
+tick_now_s() { printf -v tick_now '%(%s)T' -1 2>/dev/null || tick_now="$(date +%s)"; }
 
 tick_section_refresh() {
     local base="$1" gap="$2" tried wait_s pid end
@@ -2037,7 +2037,7 @@ quota_add() {
 quota_stall() {
     case ",$quota_items," in
         *",$1:stall,"*) return 0 ;;
-        *",$1:"*) quota_items="$(printf '%s' "$quota_items" | tr ',' '\n' | grep -v -F "$1:" | paste -sd, -)" ;;  # swallow-ok: an empty remainder is the empty list
+        *",$1:"*) quota_items="$(printf '%s' "$quota_items" | tr ',' '\n' | grep -v -F "$1:" | paste -sd, -)" ;;
     esac
     quota_items="${quota_items:+$quota_items,}$1:stall"
 }
@@ -2115,7 +2115,7 @@ ready_mismatch_scan() {
             h = substr($0, RLENGTH + 1, 40)
             if (h ~ /^[0-9a-f]+$/ && length(h) == 40) v = ($0 ~ /^\*\*NO-GO/) ? "NO-GO" : "GO" }
         p == "" && /^pr: [0-9]+[ \t]*$/ { p = $2 }
-        v != "" && p != "" && !emitted { print p, h, v; emitted = 1 }' > "$vidx"  # swallow-ok: no verdict files leaves the judge column at none
+        v != "" && p != "" && !emitted { print p, h, v; emitted = 1 }' > "$vidx"
     mkdir -p "$cache" 2>/dev/null
     local us=$'\x1f' seen=" " vtext re_ready='^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$' re_none
     re_none='no (ci[- ])?trust[- ]paths?|trust[- ]paths?: (none|no)\b|not a trust path|docs[- ]only|touch(es)? no trust|trust[- ]paths?:? (not touched|untouched)|not touch(es)? (a |any )?(ci[- ])?trust'
@@ -2145,7 +2145,7 @@ ready_mismatch_scan() {
             left=$((cap - (SECONDS - t0)))
             [ "$left" -gt 10 ] && left=10
             [ "$left" -ge 1 ] || left=1
-            if files="$(cd "$REPO" && timeout -k 2 "$left" "$ghcmd" pr view "$pr" --json headRefOid,files -q '.headRefOid, .files[].path' 2>/dev/null)" && [ "${files%%$'\n'*}" = "$head" ]; then  # swallow-ok: a failed gh read leaves hit="?", counted unchecked, never clean
+            if files="$(cd "$REPO" && timeout -k 2 "$left" "$ghcmd" pr view "$pr" --json headRefOid,files -q '.headRefOid, .files[].path' 2>/dev/null)" && [ "${files%%$'\n'*}" = "$head" ]; then
                 files="${files#*$'\n'}"
                 printf '%s\n' "$files" > "$cache/$pr-$head" 2>/dev/null
             else
@@ -2349,7 +2349,7 @@ tick_title_index() {
                 done <<<"$_tv"
             fi
         done
-        { mkdir -p "${tcache%/*}" && printf '%s' "$newc" > "$tcache.$$" && mv -f "$tcache.$$" "$tcache"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+        { mkdir -p "${tcache%/*}" && printf '%s' "$newc" > "$tcache.$$" && mv -f "$tcache.$$" "$tcache"; } 2>/dev/null || true
     fi
     tick_title_idx="$(sort -u <<<"${idx%$'\n'}")" || true  # swallow-ok: a failed sort leaves the index empty, so no transcript is found
     for tvn in $(compgen -v tickti_); do unset "$tvn"; done
@@ -2392,11 +2392,11 @@ leg_cachettl() {
         if [ -z "$newest" ] || [ "$tick_title_hit" -nt "$newest" ]; then newest="$tick_title_hit"; fi
     done
     [ -n "$newest" ] || return 1
-    stamp="$(tail -n 1 "$newest" | jq -r '.timestamp // empty' 2>/dev/null)" || return 1  # swallow-ok: unreadable activity cannot establish an idle leg
+    stamp="$(tail -n 1 "$newest" | jq -r '.timestamp // empty' 2>/dev/null)" || return 1
     if [ -n "$stamp" ]; then
-        epoch="$(date -d "$stamp" +%s 2>/dev/null)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: an invalid timestamp cannot establish idleness
+        epoch="$(date -d "$stamp" +%s 2>/dev/null)" || return 1  # gnu-ok: Linux-only kit
     else
-        epoch="$(stat -c %Y "$newest" 2>/dev/null)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: missing write time cannot establish idleness
+        epoch="$(stat -c %Y "$newest" 2>/dev/null)" || return 1  # gnu-ok: Linux-only kit
     fi
     leg_idle_seconds=$(( $(date +%s) - epoch ))
     [ "$leg_idle_seconds" -ge "${2:-3000}" ] || return 1
@@ -3305,7 +3305,7 @@ leaks_summary=skip
 leaks_version=""
 lk_vf="$nd_mirror.versions.tsv"
 if [ "$tick_fast" != 1 ] && [ -d "$nd_mirror" ] && [ -f "$lk_vf" ]; then
-    leaks_version="$(awk -F'\t' '$2 == "false" && $4 != "true" && $1 !~ /^zz-/ { print $1 }' "$lk_vf" | sort -V | head -n 1)" || leaks_version=""  # gnu-ok: console kit is Linux-only (sort -V); swallow-ok: no readable version reads skip
+    leaks_version="$(awk -F'\t' '$2 == "false" && $4 != "true" && $1 !~ /^zz-/ { print $1 }' "$lk_vf" | sort -V | head -n 1)" || leaks_version=""  # gnu-ok: console kit is Linux-only (sort -V)
 fi
 if [ -n "$leaks_version" ]; then
     # shellcheck source=../../lib/git-clean.sh
@@ -3313,10 +3313,10 @@ if [ -n "$leaks_version" ]; then
     lk_cli="${lk_anchor%/.git}/scripts/jira/dist/index.js"
     lk_rc=0
     if [ -n "${TICK_LEAKS_PROBE:-}" ]; then
-        lk_out="$(timeout -k 2 "$(tick_bound "${TICK_LEAKS_TIMEOUT:-30}")" bash "$TICK_LEAKS_PROBE" "$leaks_version" "$nd_mirror" 2>&1)" || lk_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in lk_rc and read below
+        lk_out="$(timeout -k 2 "$(tick_bound "${TICK_LEAKS_TIMEOUT:-30}")" bash "$TICK_LEAKS_PROBE" "$leaks_version" "$nd_mirror" 2>&1)" || lk_rc=$?  # gnu-ok: console kit is Linux-only
     else
         if [ -n "$lk_anchor" ] && [ -f "$lk_cli" ]; then
-            lk_out="$(JIRA_PROJECT_KEY="$tick_project_key" timeout -k 2 "$(tick_bound "${TICK_LEAKS_TIMEOUT:-30}")" node "$lk_cli" release leaks "$leaks_version" --mirror-root "$nd_mirror" 2>&1)" || lk_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in lk_rc and read below
+            lk_out="$(JIRA_PROJECT_KEY="$tick_project_key" timeout -k 2 "$(tick_bound "${TICK_LEAKS_TIMEOUT:-30}")" node "$lk_cli" release leaks "$leaks_version" --mirror-root "$nd_mirror" 2>&1)" || lk_rc=$?  # gnu-ok: console kit is Linux-only
         else
             lk_rc=-1
         fi
@@ -3378,7 +3378,7 @@ def fmt(rows):
     return ",".join(re.sub(r"\s", "_", v) + ":" + str(n) for v, n in rows)
 print(fmt([(v, n) for v, n in slots.items() if n > 15 and v not in released]))
 print(fmt([(v, n) for v, n in opened.items() if v not in released]))
-' 2>/dev/null)" || cap_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in cap_rc and read below
+' 2>/dev/null)" || cap_rc=$?  # gnu-ok: console kit is Linux-only
     case "$cap_rc" in
         0) cap_summary="$(printf '%s\n' "$cap_out" | sed -n 1p)"; open_summary="$(printf '%s\n' "$cap_out" | sed -n 2p)" ;;
         124 | 137) cap_summary='?'; open_summary='?' ;;
@@ -3407,11 +3407,11 @@ for key in set(re.findall(r"\[([A-Z][A-Z0-9]*-[0-9]+)\]", log.stdout)) - owners:
     if str(field.get("status", "")).strip().lower() == "in progress" and field.get("type") not in ("Epic", "Sub-task"):
         stalled += 1
 print(stalled)
-' 2>/dev/null)" || close_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in close_rc and read below
+' 2>/dev/null)" || close_rc=$?  # gnu-ok: console kit is Linux-only
     if [ -n "${pr_read_failed:-}" ] || [ "$close_rc" -ne 0 ]; then close_summary='?'; fi
 fi
 if [ -n "$console_doc" ] && command -v jq >/dev/null 2>&1; then
-    if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||  # swallow-ok: a failed ledger read sets overdue_summary to ? below
+    if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||
         ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e '[.[] | select((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
         overdue_summary='?'
     fi
@@ -3484,7 +3484,7 @@ if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; the
             rm_cfile="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-rm-state-$(printf '%s' "$rm_rel $rm_cli" | cksum | cut -d' ' -f1)"
             rm_cage="$(tick_cache_age "$rm_cfile")"
             if [ -n "$rm_cage" ] && [ "$rm_cage" -lt "$rm_cttl" ]; then
-                { rm_cbody="$(<"$rm_cfile")"; } 2>/dev/null || rm_cbody=""  # swallow-ok: an unreadable cache file is a miss
+                { rm_cbody="$(<"$rm_cfile")"; } 2>/dev/null || rm_cbody=""
                 if [ "${rm_cbody%%$'\n'*}" = "$rm_ckey" ]; then
                     rm_cbody="${rm_cbody#*$'\n'}"
                     case "${rm_cbody%%$'\n'*}" in 0) rm_chit=1; rm_json="${rm_cbody#*$'\n'}" ;; esac
@@ -3494,7 +3494,7 @@ if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; the
         if [ "$rm_chit" != 1 ]; then
             rm_json="$(JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" node "$rm_cli" release state "$rm_rel" --json 2>/dev/null)" || rm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in rm_rc and read below
             if [ -n "$rm_cfile" ] && [ "$rm_rc" -eq 0 ] && [ -n "$rm_json" ]; then
-                { printf '%s\n0\n%s\n' "$rm_ckey" "$rm_json" > "$rm_cfile.$$" && mv -f "$rm_cfile.$$" "$rm_cfile"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+                { printf '%s\n0\n%s\n' "$rm_ckey" "$rm_json" > "$rm_cfile.$$" && mv -f "$rm_cfile.$$" "$rm_cfile"; } 2>/dev/null || true
             fi
         fi
     else
@@ -3575,7 +3575,7 @@ if (d.get("status") or "UNKNOWN") == "OK":
             print(tag + " " + fn())
         except Exception:
             pass
-' "$rf_dir" "$rf_stem" "$rf_files" 2>/dev/null)" || rm_batch=""  # swallow-ok: an unparseable state leaves the fields empty and the summary reads off
+' "$rf_dir" "$rf_stem" "$rf_files" 2>/dev/null)" || rm_batch=""
         while IFS= read -r rm_line; do
             case "${rm_line%% *}" in
                 S) read -r rm_n rm_age rm_lease rm_status rm_claimed rm_replay <<< "${rm_line#S }" ;;
@@ -3659,7 +3659,7 @@ tot = new + p + lg + st
 u = "%d" % new + "".join(",%s=%d" % (k, v) for k, v in (("pending", p), ("legacy", lg), ("stale-label", st)) if v)
 oldest = next((r[0] for r in rows if len(r) == 2 and r[1] == "serious-later" and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", r[0])), "")
 print(u if tot else "-", ("%d:%s" % (sl, oldest) if oldest else "%d" % sl) if sl else "-")
-' 2>/dev/null) || true  # swallow-ok: unreadable output leaves both fields off
+' 2>/dev/null) || true
         [ "$unplaced_f" != - ] || unplaced_f=""
         [ "$serious_later" != - ] || serious_later=""
     fi
@@ -3693,14 +3693,14 @@ except Exception:
     pass
 ' "$rp_dir/repair-state.json" 2>/dev/null
     }
-    rp_line="$(rp_read)" || rp_line=""  # swallow-ok: an unreadable record is asked of the CLI below
+    rp_line="$(rp_read)" || rp_line=""
     if [ -z "$rp_line" ]; then
         if [ -n "${TICK_REPAIR_STATE_PROBE:-}" ]; then
             JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" bash "$TICK_REPAIR_STATE_PROBE" release repair-state "$rm_rel" --json >/dev/null 2>&1 || true  # swallow-ok: no record reads as no field
         elif [ -n "${rm_anchor:-}" ] && [ -f "$rp_cli" ]; then
             JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" node "$rp_cli" release repair-state "$rm_rel" --json >/dev/null 2>&1 || true  # swallow-ok: no record reads as no field
         fi
-        rp_line="$(rp_read)" || rp_line=""  # swallow-ok: still unreadable shows no repair field
+        rp_line="$(rp_read)" || rp_line=""
     fi
     rp_state="" rp_reason="" rp_marker=0 rp_rsig="" rp_E="" rp_k=0 rp_pid="" rp_held="" rp_sig8="" rp_unf="" rp_att="" rp_attn=0 rp_ident="" rp_unread=0
     if [ -n "$rp_line" ]; then
@@ -3791,7 +3791,7 @@ except OSError:
     j = ""
 rows = ["leak=" + k for k in leaks] + ["operator=" + str(h["operator"]), "requests=" + str(h["requests"]), "journal=" + j, "mirror=" + str(h["mirror"])]
 print(hashlib.sha256("\n".join(rows).encode()).hexdigest())
-' "${HIMMEL_VERSION_WRITES:-$rm_root/version-writes.jsonl}" 2>/dev/null)" || rp_sig=""  # swallow-ok: an unreadable state computes no signature, so nothing launches
+' "${HIMMEL_VERSION_WRITES:-$rm_root/version-writes.jsonl}" 2>/dev/null)" || rp_sig=""
             if [ "$rp_busy" = 0 ] && [ -n "$rp_sig" ] && [ "$rp_log_age" -ge "$rp_gap" ] && [ "$rp_att_ok" = 1 ] \
                 && { [ "$rp_sig" != "$rp_rsig" ] || [ "$rp_lost" = 1 ]; } \
                 && { [ "$rp_k2" = 0 ] || [ $((rp_now - rp_E)) -ge "$rp_wait" ]; }; then
@@ -3804,7 +3804,7 @@ print(hashlib.sha256("\n".join(rows).encode()).hexdigest())
                         JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" bash "$TICK_REPAIR_STATE_PROBE" release repair-state "$rm_rel" --attempt --repo "$rp_slug" --json >/dev/null 2>&1 && rp_prep=1
                     elif [ -n "${TICK_REPAIR_PROBE:-}" ]; then
                         :
-                    elif JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" node "$rp_cli" release repair-state "$rm_rel" --attempt --repo "$rp_slug" --json >/dev/null 2>&1; then  # swallow-ok: a refused attempt starts nothing and reads unavailable
+                    elif JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" node "$rp_cli" release repair-state "$rm_rel" --attempt --repo "$rp_slug" --json >/dev/null 2>&1; then
                         rp_prep=1
                     fi
                 fi
@@ -4013,7 +4013,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         fi
         case "$pool_summary" in
             [0-9]*/*)
-                pd_rd_line="$(printf '%s\n' "$pd_summary" | sed -n 's/^# readiness [^ ][^ ]* \(blocked=[0-9][0-9]* chief-sign=[0-9][0-9]*\(:[0-9][0-9]*[mh]\)\{0,1\} rows-stale=[0-9][0-9]*\)$/\1/p' | head -n 1)"  # swallow-ok: no readiness line reads ?
+                pd_rd_line="$(printf '%s\n' "$pd_summary" | sed -n 's/^# readiness [^ ][^ ]* \(blocked=[0-9][0-9]* chief-sign=[0-9][0-9]*\(:[0-9][0-9]*[mh]\)\{0,1\} rows-stale=[0-9][0-9]*\)$/\1/p' | head -n 1)"
                 if [ -n "$pd_rd_line" ]; then
                     read -r pool_blocked pool_chiefsign pool_rowsstale <<< "$pd_rd_line"
                     pool_blocked="${pool_blocked#blocked=}"; pool_chiefsign="${pool_chiefsign#chief-sign=}"; pool_rowsstale="${pool_rowsstale#rows-stale=}"
@@ -4027,7 +4027,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
                 pool_unheld="$(printf '%s\n' "$pd_summary" | sed -n 's/^pool-unheld=//p' | head -n 1)"
                 ;;
         esac
-        intake_summary="$(sed -n 's/^# intake \([0-9][0-9]*\)[ :].*/\1/p' "$pd_base.rows" | head -n 1)"  # swallow-ok: no line reads 0
+        intake_summary="$(sed -n 's/^# intake \([0-9][0-9]*\)[ :].*/\1/p' "$pd_base.rows" | head -n 1)"
         [ -n "$intake_summary" ] || intake_summary=0
         if [ "$intake_summary" -gt 0 ] && [ -n "$root" ]; then
             ia_now="$(date +%s)"
@@ -4109,10 +4109,10 @@ fi
 
 chains_summary=skip
 if [ -n "$console_doc" ] && [ -f "${console_doc%/*}/focus-chains.json" ] && [ -d "$nd_mirror" ]; then
-    chains_summary="$(chains_stale "${console_doc%/*}/focus-chains.json" "$nd_mirror")" || chains_summary=skip  # swallow-ok: a failed read reads skip
+    chains_summary="$(chains_stale "${console_doc%/*}/focus-chains.json" "$nd_mirror")" || chains_summary=skip
 fi
 if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
-    chains_unwired_n="$(chains_unwired "$console_doc" "$nd_mirror" "${TMPDIR:-/tmp}/himmel-chain-links-$UID")" || chains_unwired_n=0  # swallow-ok: a failed read counts nothing
+    chains_unwired_n="$(chains_unwired "$console_doc" "$nd_mirror" "${TMPDIR:-/tmp}/himmel-chain-links-$UID")" || chains_unwired_n=0
     case "$chains_unwired_n" in
         0 | '' | *[!0-9]*) ;;
         *) case "$chains_summary" in STALE:*) chains_summary="$chains_summary,UNWIRED:$chains_unwired_n" ;; *) chains_summary="UNWIRED:$chains_unwired_n" ;; esac ;;
@@ -4153,7 +4153,7 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
         if timeout -k 2 "$wts_bound" bash "$REPO/scripts/worktree.sh" prune --time-budget "$wts_budget" --pr-cache "$wts_prs" >/dev/null 2>&1; then  # gnu-ok: console kit is Linux-only
             rm -f "$wto_cache"
         fi
-    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
+    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }
 fi
 
 wto_summary=0
@@ -4386,7 +4386,7 @@ if [ -f "$drift_holds" ] && [ -f "$HERE/drift-brief.py" ]; then
     drift_val="?"
     drift_gh="${TICK_DRIFT_GH:-$GH_READ_BIN}"
     drift_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##'; }
-    drift_repo="$(. "$HERE/../../lib/env-value.sh" && env_value HIMMEL_REPO drift_slug)" || drift_repo=""  # swallow-ok: an unresolved repo renders as drift=?
+    drift_repo="$(. "$HERE/../../lib/env-value.sh" && env_value HIMMEL_REPO drift_slug)" || drift_repo=""
     drift_label="${DRIFT_ISSUE_LABEL:-fork-drift}"
     drift_cache="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-drift-body-$(printf '%s %s' "$drift_repo" "$drift_label" | cksum | cut -d' ' -f1)"
     case "${TICK_DRIFT_TTL_MIN:-60}" in '' | *[!0-9]*) drift_ttl=60 ;; *) drift_ttl=$((10#${TICK_DRIFT_TTL_MIN:-60})) ;; esac
@@ -4396,7 +4396,7 @@ if [ -f "$drift_holds" ] && [ -f "$HERE/drift-brief.py" ]; then
     fi
     if [ -z "$drift_have" ] && [ -n "$drift_repo" ] && drift_body="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound 20)"} "$drift_gh" issue list --label "$drift_label" --state open --limit 1 -R "$drift_repo" --json body --jq '.[0].body // ""' 2>/dev/null)"; then  # swallow-ok: a failed read renders as drift=?
         drift_have=1
-        { mkdir -p "${drift_cache%/*}" && printf '%s' "$drift_body" > "$drift_cache.$$" && mv -f "$drift_cache.$$" "$drift_cache"; } 2>/dev/null || true  # swallow-ok: an unwritable cache only costs the next tick a read
+        { mkdir -p "${drift_cache%/*}" && printf '%s' "$drift_body" > "$drift_cache.$$" && mv -f "$drift_cache.$$" "$drift_cache"; } 2>/dev/null || true
     fi
     if [ -n "$drift_have" ]; then
         drift_n="$(printf '%s\n' "$drift_body" | python3 -I "$HERE/drift-brief.py" count --holds "$drift_holds" 2>/dev/null)" || drift_n=""  # swallow-ok: a failed count renders as drift=?
@@ -4504,7 +4504,7 @@ for day, ruling in first.values():
         n = group(by.get(ruling))
         g[n] = g.get(n, 0) + 1
 print("%s %d vs %s/day over %dd: %s" % (ver, today, ms, len(prior), " ".join("%s=%d" % (a, b) for a, b in sorted(g.items(), key=lambda kv: (-kv[1], kv[0])))))
-' 2>/dev/null)" || arr_out="?"  # swallow-ok: a failed read renders as arrivals=?
+' 2>/dev/null)" || arr_out="?"
     arrivals_summary="$(printf '%s\n' "$arr_out" | sed -n '1p')"
     case "$arrivals_summary" in
         *!) arrivals_wake="$(printf '%s\n' "$arr_out" | sed -n '2p')" ;;
@@ -4561,7 +4561,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         fl_cache="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-fails-${fl_stem%.md}"
         fl_hit=""
         if [ -r "$fl_cache" ]; then
-            read -r fl_ckey fl_hit < "$fl_cache" 2>/dev/null || fl_hit=""  # swallow-ok: an unreadable cache file is a miss
+            read -r fl_ckey fl_hit < "$fl_cache" 2>/dev/null || fl_hit=""
             [ "${fl_ckey:-}" = "$fl_key" ] || fl_hit=""
         fi
         if [ -n "$fl_hit" ]; then
@@ -4590,7 +4590,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
                 [ "$fl_counts" = none ] || [ "$fl_recur" -eq 0 ] || fails_summary="$fails_summary!$fl_recur"
                 [ "$fl_skips" -eq 0 ] || fails_summary="$fails_summary~$fl_skips"
             fi
-            { mkdir -p "${fl_cache%/*}" && printf '%s %s\n' "$fl_key" "$fails_summary" > "$fl_cache.$$" && mv -f "$fl_cache.$$" "$fl_cache"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+            { mkdir -p "${fl_cache%/*}" && printf '%s %s\n' "$fl_key" "$fails_summary" > "$fl_cache.$$" && mv -f "$fl_cache.$$" "$fl_cache"; } 2>/dev/null || true
         fi
         fi
     fi
@@ -4719,11 +4719,10 @@ if [ "$prs" != none ] && { [ -n "${TICK_STALL_PROBE:-}" ] || [ "$pr_repo" = "$RE
     [ "$stall_ttl" -gt 0 ] && [ -f "$stall_cache" ] && [ -n "$(find "$stall_cache" -mmin "-$stall_ttl" 2>/dev/null)" ] && stall_fresh=1
     tick_deadline_off
     if [ -z "$stall_fresh" ] && [ "${GH_READ_OFF:-}" != 1 ]; then
-        if stall_rows="$(timeout -k 2 "$(tick_bound 60)" bash "$stall_probe" ${WORKERS_FROM:+--manifest "$WORKERS_FROM"} 2>/dev/null)"; then  # gnu-ok: console kit is Linux-only; swallow-ok: a failed probe keeps the last cached value
+        if stall_rows="$(timeout -k 2 "$(tick_bound 60)" bash "$stall_probe" ${WORKERS_FROM:+--manifest "$WORKERS_FROM"} 2>/dev/null)"; then  # gnu-ok: console kit is Linux-only
             stall_val="$(printf '%s\n' "$stall_rows" | awk '$1 == "STALL" && $2 ~ /^[0-9]+$/ && $3 ~ /^[a-z-]+$/ { printf "%s%s:%s", sep, $2, $3; sep = "," }')"
         fi
         if [ "$stall_ttl" -gt 0 ]; then
-            # swallow-ok: a cache that cannot be written only costs the next tick a probe run
             { mkdir -p "${stall_cache%/*}" && printf '%s' "$stall_val" > "$stall_cache.$$" && mv "$stall_cache.$$" "$stall_cache"; } 2>/dev/null || true
         fi
     fi
@@ -4742,7 +4741,7 @@ if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2
     [ -f "$doctor_cache" ] && [ -n "$(find "$doctor_cache" -mmin "-$doctor_ttl" 2>/dev/null)" ] && doctor_fresh=1
     doctor_harvest() {
         local doctor_claim="$doctor_cache.rc.$$"
-        mv "$doctor_cache.rc" "$doctor_claim" 2>/dev/null || return 0  # swallow-ok: no finished run, or another tick claimed it
+        mv "$doctor_cache.rc" "$doctor_claim" 2>/dev/null || return 0
         doctor_rc="$(cat "$doctor_claim" 2>/dev/null)"  # swallow-ok: an unreadable rc reads as a failed run
         rm -f "$doctor_claim"
         doctor_rows="$(sed -n '/^{/p' "$doctor_cache.out" 2>/dev/null)"  # swallow-ok: a missing output reads as no rows
@@ -4751,7 +4750,6 @@ if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2
                      doctor_val="$(printf '%s\n' "$doctor_ids" | sed '/^$/d' | LC_ALL=C sort -u | paste -sd, -)"
                  fi ;;
         esac
-        # swallow-ok: a cache that cannot be written only costs the next tick a doctor run
         { mkdir -p "${doctor_cache%/*}" && printf '%s' "$doctor_val" > "$doctor_cache.$$" && mv "$doctor_cache.$$" "$doctor_cache"; } 2>/dev/null || true
         rm -f "$doctor_cache.out"
         doctor_fresh=1
@@ -4760,9 +4758,9 @@ if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2
         doctor_harvest
     fi
     if [ -z "$doctor_fresh" ]; then
-        mkdir -p "${doctor_cache%/*}" 2>/dev/null  # swallow-ok: an unwritable state dir leaves the value unknown
+        mkdir -p "${doctor_cache%/*}" 2>/dev/null
         [ -z "$(find "$doctor_cache.run" -maxdepth 0 -mmin +15 2>/dev/null)" ] || rmdir "$doctor_cache.run" 2>/dev/null  # swallow-ok: a run directory that cannot be cleared only keeps the old value
-        if mkdir "$doctor_cache.run" 2>/dev/null; then  # swallow-ok: a taken run directory means a run is live
+        if mkdir "$doctor_cache.run" 2>/dev/null; then
             rm -f "$doctor_cache.rc"
             # gnu-ok: console kit is Linux-only (setsid, timeout -k)
             # shellcheck disable=SC2016  # $1 and $2 expand in the inner shell, not here
@@ -4810,7 +4808,7 @@ if [ "$doctor_ttl" -gt 0 ] && [ -n "$untracked_cmd" ] && [ -n "$WORKERS_FROM" ] 
     if [ "$untracked_rc" -eq 2 ]; then
         untracked_summary="!"
     else
-        untracked_lines="$(printf '%s\n' "$untracked_out" | grep '^# orphan ')" || untracked_lines=""  # swallow-ok: no orphan line is grep's no-match rc
+        untracked_lines="$(printf '%s\n' "$untracked_out" | grep '^# orphan ')" || untracked_lines=""
         untracked_n=0
         [ -z "$untracked_lines" ] || untracked_n="$(printf '%s\n' "$untracked_lines" | wc -l | tr -d ' ')"
         [ "$untracked_n" -eq 0 ] || untracked_summary="$untracked_n"
@@ -4923,10 +4921,10 @@ if [ -r "$dw_state" ]; then
     done < "$dw_state"
 fi
 if [ -n "$dw_new_state" ]; then
-    mkdir -p "${dw_state%/*}" 2>/dev/null && printf '%s' "$dw_new_state" > "$dw_state" 2>/dev/null  # swallow-ok: a failed state write only drops the closed re-report
+    mkdir -p "${dw_state%/*}" 2>/dev/null && printf '%s' "$dw_new_state" > "$dw_state" 2>/dev/null
     while read -r dw_l _; do [ -n "$dw_l" ] && deadwin_tail="$(csv_add "$deadwin_tail" "$dw_l:closed")"; done <<< "$dw_new_state"
 elif [ -e "$dw_state" ]; then
-    rm -f "$dw_state" 2>/dev/null  # swallow-ok: a stale state file is re-pruned next tick
+    rm -f "$dw_state" 2>/dev/null
 fi
 [ -z "$deadwin_tail" ] || deadwin_tail=" deadwin=$deadwin_tail"
 
@@ -4992,10 +4990,10 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
         inbox_name="${inbox_name%.md}"
         case "$inbox_size" in ''|*[!0-9]*) continue ;; esac
         if [ -f "$root/inbox/.cursor/$inbox_name" ]; then
-            tick_read_text cursor "$root/inbox/.cursor/$inbox_name" || cursor=0  # swallow-ok: a missing/unreadable cursor conservatively treats the inbox as unread
+            tick_read_text cursor "$root/inbox/.cursor/$inbox_name" || cursor=0
             case "$cursor" in ''|*[!0-9]*|????????????????*) cursor=0 ;; esac
         else
-            tick_read_text cursor "$inbox_file.cursor" || cursor=0  # swallow-ok: a missing/unreadable cursor conservatively treats the inbox as unread
+            tick_read_text cursor "$inbox_file.cursor" || cursor=0
             case "$cursor" in ''|*[!0-9]*|0?*|????????????????*) cursor=0 ;; esac
             [ "$cursor" -le "$inbox_size" ] || cursor=0
         fi
@@ -5004,7 +5002,7 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
         case "$inbox_unread" in *$'\n'*) ;; *) continue ;; esac
         inbox_label="$(worker_label "$inbox_name")"
         inbox_summary="${inbox_summary:+$inbox_summary,}$inbox_label:$inbox_size/$cursor"
-    done < <(stat -L --printf='%s %n\0' -- "$root"/inbox/*.md 2>/dev/null)  # gnu-ok: Linux-only kit; swallow-ok: no inbox file leaves nothing to read
+    done < <(stat -L --printf='%s %n\0' -- "$root"/inbox/*.md 2>/dev/null)  # gnu-ok: Linux-only kit
 fi
 [ -n "$inbox_summary" ] || inbox_summary=none
 
@@ -5020,7 +5018,7 @@ if [ "$fleet_cttl" -gt 0 ]; then
     fleet_cfile="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-fleet-census-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
     fleet_cage="$(tick_cache_age "$fleet_cfile")"
     if [ -n "$fleet_cage" ] && [ "$fleet_cage" -lt "$fleet_cttl" ]; then
-        { fleet_cbody="$(<"$fleet_cfile")"; } 2>/dev/null || fleet_cbody=""  # swallow-ok: an unreadable cache file is a miss
+        { fleet_cbody="$(<"$fleet_cfile")"; } 2>/dev/null || fleet_cbody=""
         if [ "${fleet_cbody%%$'\n'*}" = "$fleet_ckey" ]; then fleet_chit=1; fleet_out="${fleet_cbody#*$'\n'}"; fi
     fi
 fi
@@ -5028,7 +5026,7 @@ if [ "$fleet_chit" != 1 ]; then
     [ -z "$DOC" ] || [ -z "$WORKERS_FROM" ] || export FLEET_LAUNCH_DOC="$DOC" FLEET_LAUNCH_MANIFEST="$WORKERS_FROM"
     fleet_out="$(CADENCE_USAGE_LAUNCH='' CADENCE_USAGE_LEDGER=/dev/null bash "$REPO/scripts/lib/usage-preflight.sh" 2>&1)" || fleet_out=""
     case "$fleet_out" in
-        *'bank-preflight: FLEET '*total=*) [ -z "$fleet_cfile" ] || { printf '%s\n%s\n' "$fleet_ckey" "$fleet_out" > "$fleet_cfile.$$" && mv -f "$fleet_cfile.$$" "$fleet_cfile"; } 2>/dev/null || true ;;  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+        *'bank-preflight: FLEET '*total=*) [ -z "$fleet_cfile" ] || { printf '%s\n%s\n' "$fleet_ckey" "$fleet_out" > "$fleet_cfile.$$" && mv -f "$fleet_cfile.$$" "$fleet_cfile"; } 2>/dev/null || true ;;
     esac
     [ -z "$DOC" ] || [ -z "$WORKERS_FROM" ] || unset FLEET_LAUNCH_DOC FLEET_LAUNCH_MANIFEST
 fi
@@ -5079,11 +5077,11 @@ try:
     print(ack["target"], len(stale))
 except (fr.Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
     print("? ?")
-' "$HERE/../../lib/fleet_runtime.py" "$WORKERS_FROM" 2>/dev/null)" || fleet_rt="? ?"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable control reads ?, never a clean 0
+' "$HERE/../../lib/fleet_runtime.py" "$WORKERS_FROM" 2>/dev/null)" || fleet_rt="? ?"  # gnu-ok: Linux-only kit
     if [ "$fleet_rt_hit" = 1 ]; then
-        touch -c -h -m "$fleet_rt_file" 2>/dev/null || true  # swallow-ok: a cache stamp that cannot be renewed ages out on its previous time
+        touch -c -h -m "$fleet_rt_file" 2>/dev/null || true
     elif [ "$fleet_rt" != "? ?" ]; then
-        { printf '%s %s %s\n' "$fleet_rt_key" "$fleet_rt_born" "${fleet_rt:--}" > "$fleet_rt_file.$$" && mv -f "$fleet_rt_file.$$" "$fleet_rt_file"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+        { printf '%s %s %s\n' "$fleet_rt_key" "$fleet_rt_born" "${fleet_rt:--}" > "$fleet_rt_file.$$" && mv -f "$fleet_rt_file.$$" "$fleet_rt_file"; } 2>/dev/null || true
     fi
     if [ -n "$fleet_rt" ]; then
         fleet_target="${fleet_rt% *}"
@@ -5350,7 +5348,7 @@ if [ "$burn" -eq 1 ]; then
             burn_ft="$(printf '%s\n' "$burn_line" | sed -n 's/.*first-turn=\([^ ]*\).*/\1/p')"
             burn_avg="$(printf '%s\n' "$burn_line" | sed -n 's/.*avg-ctx=\([^ ]*\).*/\1/p')"
             burn_mark=""
-            bash "$HERE/worker-budget.sh" --from-line "$burn_line" >/dev/null 2>&1; burn_rc=$?  # swallow-ok: rc is the verdict; an unmeasurable line stays unmarked
+            bash "$HERE/worker-budget.sh" --from-line "$burn_line" >/dev/null 2>&1; burn_rc=$?
             case "$burn_rc" in 4) burn_mark="!SOFT" ;; 3) burn_mark="!HARD" ;; esac
             burn_summary="$(csv_add "$burn_summary" "$burn_label:${burn_ft:-?}/${burn_avg:-?}$burn_mark")"
         else
@@ -5365,7 +5363,7 @@ if [ -n "$ciguard_base" ]; then
     (
         exec 9>>"$ciguard_base.lock" || exit 73
         flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
-        mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1  # swallow-ok: no queue or failed move, retry next tick
+        mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1
     ) 2>/dev/null
     ciguard_rc=$?
 fi
@@ -5379,7 +5377,6 @@ dev_summary="" dev_hot=""
 dev_ledger="${HIMMEL_ROUTE_LEDGER:-${HIMMEL_USAGE_STORE:-$HOME/.himmel/state/usage}/route-ledger.jsonl}"
 dev_state="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-deviations${console_doc:+-$(basename "$console_doc" .md)}"
 if [ -s "$dev_ledger" ]; then
-    # swallow-ok: a missing local ledger or a failed read omits both optional fields
     if dev_out="$(timeout -k 1 3 python3 -I - "$dev_ledger" "$dev_state" 2>/dev/null <<'PYDEV'  # gnu-ok: the chief kit runs only on Linux
 import collections, datetime, fcntl, hashlib, itertools, json, os, re, sys, tempfile, time
 path, state = sys.argv[1:]
@@ -5734,17 +5731,17 @@ else
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
         drift_claim="$drift_dir/tick-drift-wake-$(date -u +%F)"
-        if mkdir -p "$drift_dir" 2>/dev/null && (set -C; : > "$drift_claim") 2>/dev/null; then  # swallow-ok: an unclaimable day prints no wake, never a repeated one
+        if mkdir -p "$drift_dir" 2>/dev/null && (set -C; : > "$drift_claim") 2>/dev/null; then
             printf 'WAKE drift-actionable %s\n' "$drift_wake"
-            find "$drift_dir" -maxdepth 1 -name 'tick-drift-wake-*' -mtime +7 -delete 2>/dev/null  # gnu-ok: console kit is Linux-only # swallow-ok: an unprunable old claim is harmless
+            find "$drift_dir" -maxdepth 1 -name 'tick-drift-wake-*' -mtime +7 -delete 2>/dev/null  # gnu-ok: console kit is Linux-only
         fi
     fi
     if [ -n "$arrivals_wake" ]; then
         arr_sdir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
         arr_claim="$arr_sdir/tick-arrivals-wake-$(printf '%s' "$arr_dir" | cksum | cut -d' ' -f1)-$arr_now"
-        if mkdir -p "$arr_sdir" 2>/dev/null && (set -C; : > "$arr_claim") 2>/dev/null; then  # swallow-ok: an unclaimable day prints no wake, never a repeated one
+        if mkdir -p "$arr_sdir" 2>/dev/null && (set -C; : > "$arr_claim") 2>/dev/null; then
             printf 'WAKE arrivals-jump %s\n' "$arrivals_wake"
-            find "$arr_sdir" -maxdepth 1 -name 'tick-arrivals-wake-*' -mtime +7 -delete 2>/dev/null  # gnu-ok: console kit is Linux-only # swallow-ok: an unprunable old claim is harmless
+            find "$arr_sdir" -maxdepth 1 -name 'tick-arrivals-wake-*' -mtime +7 -delete 2>/dev/null  # gnu-ok: console kit is Linux-only
         fi
     fi
     [ -z "$stale_attempts_listing" ] || printf '%s\n' "$stale_attempts_listing"

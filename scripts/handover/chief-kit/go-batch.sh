@@ -99,12 +99,12 @@ remainder_answer() {
 cwhy_field() { [ "$1" = - ] || printf ' contract-why=%s' "$1"; }
 newest_qid() {
     local qs q f line want best="" bt="" t
-    qs=$(go_pr_qids "$VERD" "$1" "$2") || return 0  # swallow-ok: an unreadable verdict directory reads as no verdict, and a hold is the safe answer
+    qs=$(go_pr_qids "$VERD" "$1" "$2") || return 0
     want="**GO** for head \`$2\`"
     for q in $qs; do
         for f in "$VERD/$q"/*.md; do
             [ -f "$f" ] || continue
-            line=$(go_verdict_line "$f") || continue  # swallow-ok: an unreadable verdict is not a GO, go.sh reads it again
+            line=$(go_verdict_line "$f") || continue
             [ "$line" = "$want" ] || [ "$line" = "$want." ] || continue
             grep -qxE "pr: $1"$'\r'"?" "$f" 2>/dev/null || continue
             t=$(sed -n 's/^written-at: //p' "$f" | head -n 1)
@@ -246,7 +246,7 @@ while IFS=$'\t' read -r pr head label wdoc contract tok cwhy _qid; do
     { read -r rc; read -r qid; GOOUT=$(cat); } < "$WORK/res.$pr"
     h8="${head:0:8}"
     if [ "$rc" -ne 0 ]; then
-        why=$(printf '%s\n' "$GOOUT" | grep -m1 -E '^go: ') || why=$(printf '%s\n' "$GOOUT" | tail -n 1)  # swallow-ok: no go: line falls back to the last output line
+        why=$(printf '%s\n' "$GOOUT" | grep -m1 -E '^go: ') || why=$(printf '%s\n' "$GOOUT" | tail -n 1)
         printf 'HOLD %s %s go.sh exit %s: %s\n' "$pr" "$h8" "$rc" "$(printf '%s' "$why" | cut -c1-240)"
         HELD=$((HELD + 1)); continue
     fi

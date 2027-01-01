@@ -142,7 +142,7 @@ wt_ready() { : 2>/dev/null > "$rb_dir/err"; }
 record_token() {
     local t trc=0 e
     wt_ready || { qtok=""; wt_why="rc=- cannot write $rb_dir/err"; return 1; }
-    t="$(bash "$wtoken" current "$1" 2>"$rb_dir/err")" || trc=$?  # swallow-ok: every exit is handled below
+    t="$(bash "$wtoken" current "$1" 2>"$rb_dir/err")" || trc=$?
     case "$trc" in
         0) qtok="$t" ;;
         1|3) qtok=""; if gd_token_usable "$2"; then qtok="$2"; fi ;;
@@ -152,7 +152,7 @@ record_token() {
 record_pending() {
     local out trc=0 e
     wt_ready || { wt_why="rc=- cannot write $rb_dir/err"; return 2; }
-    out="$(bash "$wtoken" gen "$1" 2>"$rb_dir/err")" || trc=$?  # swallow-ok: every exit is handled below
+    out="$(bash "$wtoken" gen "$1" 2>"$rb_dir/err")" || trc=$?
     case "$trc" in
         0) case "$out" in *" pending="[0-9]*":$successor state=ok") return 0 ;; esac; return 1 ;;
         1|3) return 1 ;;
@@ -163,9 +163,9 @@ held_unknown() {
     local b g t
     b="$(gd_brief_token "$1")"; gd_token_usable "$b" || return 1
     wt_ready || return 1
-    g="$(bash "$wtoken" gen "$1" 2>"$rb_dir/err")" || return 1  # swallow-ok: any failure reads as a known token
+    g="$(bash "$wtoken" gen "$1" 2>"$rb_dir/err")" || return 1
     case "$g" in "current=1 pending="*" state=ok") ;; *) return 1 ;; esac
-    t="$(bash "$wtoken" tokens "$1" 2>"$rb_dir/err")" || return 1  # swallow-ok: any failure reads as a known token
+    t="$(bash "$wtoken" tokens "$1" 2>"$rb_dir/err")" || return 1
     case $'\n'"$t"$'\n' in *" $b"$'\n'*) return 1 ;; esac
     held="$b"
 }

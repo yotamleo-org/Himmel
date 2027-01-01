@@ -570,7 +570,6 @@ bash_ast_positions() {
         local _ba_tmo="" _ba_deadline
         local -a _ba_flags=()
         tb=${BASH_SOURCE[0]%/*}/timeout-bin.sh
-        # swallow-ok: a copy without the resolver falls back to the first timeout on PATH, never to no bound
         # shellcheck source=timeout-bin.sh
         if [ -r "$tb" ]; then _ba_tmo=$(. "$tb" 2>/dev/null && printf '%s' "$_TIMEOUT_BIN")
         else _ba_tmo=$(command -v timeout || command -v gtimeout) || _ba_tmo=""; fi

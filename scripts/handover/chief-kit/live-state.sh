@@ -171,7 +171,7 @@ jira() {
     if [ -n "${LIVE_STATE_JIRA_CMD:-}" ]; then
         cmd=("$LIVE_STATE_JIRA_CMD")
     else
-        common="$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 2  # swallow-ok: no checkout, no jira CLI: the pair is tried again next render
+        common="$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 2
         cmd=(env "JIRA_PROJECT_KEY=${JIRA_PROJECT_KEY:-${2%%-*}}" node "$(dirname "$common")/scripts/jira/dist/index.js")
     fi
     timeout -k 5 "$t" "${cmd[@]}" "$@" < /dev/null

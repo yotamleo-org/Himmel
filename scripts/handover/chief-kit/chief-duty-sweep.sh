@@ -85,7 +85,7 @@ if ! jq -e '.workers | type == "array" and all(.[]; type == "object" and all((.l
     fleet_ok=0
 fi
 
-ticket_key() { printf '%s' "$1" | grep -oiE '[a-z]+-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]'; }  # swallow-ok: a name with no key reads as no key
+ticket_key() { printf '%s' "$1" | grep -oiE '[a-z]+-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]'; }
 last_bullet() {
     local body
     body=$(sed -n '/^## Results/,$p' "$1" 2>/dev/null)  # swallow-ok: an unreadable doc reads as no bullet
@@ -93,7 +93,7 @@ last_bullet() {
     printf '%s\n' "$body" | sed -nE '/^- /p' | tail -n 1 | tr '\t' ' '
 }
 bullet_marker() {
-    printf '%s' "$1" | sed -nE 's/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9-].*)?$/\3/p'  # swallow-ok: a bullet with no marker reads as none
+    printf '%s' "$1" | sed -nE 's/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-[A-Z]+|RESUMED|MERGED)([^A-Za-z0-9-].*)?$/\3/p'
 }
 owners=""
 while IFS=$'\t' read -r label ldoc lane; do
@@ -132,7 +132,7 @@ prs_ok=0; prs_tsv=""
 read_prs() {
     local raw="" cache="$state/chief-duty-sweep-prs-$proj_key.json" age
     if [ -n "${CHIEF_DUTY_SWEEP_PRS:-}" ]; then
-        raw=$(cat "$CHIEF_DUTY_SWEEP_PRS" 2>/dev/null) || return 1  # read-sink-ok: a test seam set by the invoking process, a JSON fixture read once; swallow-ok: an unreadable seam file is an unread input
+        raw=$(cat "$CHIEF_DUTY_SWEEP_PRS" 2>/dev/null) || return 1  # read-sink-ok: a test seam set by the invoking process, a JSON fixture read once
     else
         [ -n "$pr_pin" ] || return 1
         if [ -s "$cache" ]; then
@@ -140,12 +140,12 @@ read_prs() {
             [ "$age" -lt 300 ] && raw=$(cat "$cache" 2>/dev/null)  # swallow-ok: a failed cache read falls through to a live read
         fi
         if [ -z "$raw" ]; then
-            raw=$(cd "$proj_repo" && GH_HOST=github.com GH_REPO="$pr_pin" timeout -k 2 30 "$pr_read_bin" pr list --limit 200 --json number,headRefName,headRefOid,isDraft,isCrossRepository,baseRefName 2>/dev/null) || return 1  # swallow-ok: a failed read is an unread input
+            raw=$(cd "$proj_repo" && GH_HOST=github.com GH_REPO="$pr_pin" timeout -k 2 30 "$pr_read_bin" pr list --limit 200 --json number,headRefName,headRefOid,isDraft,isCrossRepository,baseRefName 2>/dev/null) || return 1
             ( . "$REPO/scripts/lib/prim.sh" && printf '%s\n' "$raw" | atomic_write "$cache" ) 2>/dev/null
         fi
     fi
     printf '%s' "$raw" | jq -e 'type == "array"' >/dev/null 2>&1 || return 1
-    prs_tsv=$(printf '%s' "$raw" | jq -r '.[] | [.number, .headRefName, .headRefOid, .isDraft, .isCrossRepository, .baseRefName] | @tsv' 2>/dev/null) || return 1  # swallow-ok: a parse failure is an unread input
+    prs_tsv=$(printf '%s' "$raw" | jq -r '.[] | [.number, .headRefName, .headRefOid, .isDraft, .isCrossRepository, .baseRefName] | @tsv' 2>/dev/null) || return 1
     return 0
 }
 if read_prs; then prs_ok=1; else unread "prs"; fi
@@ -199,7 +199,7 @@ resume_wake_why() {
 }
 resume_unowned_rows() {
     local pools labels owned tag key path at st t secs age why br
-    pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null) || return 1  # swallow-ok: the caller names an unreadable doc as unread
+    pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null) || return 1
     labels=$(printf '%s\n' "$fleet_rows" | cut -f1 | tr '\n' ' ')
     owned=" "
     while IFS=$'\t' read -r _ br _; do
@@ -212,7 +212,7 @@ resume_unowned_rows() {
         why=$(resume_wake_why "$key" "$pools" "$labels" "$owned")
         [ -n "$why" ] || continue
         age="?"
-        if t=$(date -u -d "$at" +%s 2>/dev/null || date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null); then  # gnu-ok: Linux-only kit; swallow-ok: an unparseable note_at prints age ?
+        if t=$(date -u -d "$at" +%s 2>/dev/null || date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null); then  # gnu-ok: Linux-only kit
             secs=$(( now - t )); [ "$secs" -ge 0 ] || secs=0
             if [ "$secs" -lt 3600 ]; then age="$((secs / 60))m"
             elif [ "$secs" -lt 172800 ]; then age="$((secs / 3600))h"
@@ -367,7 +367,7 @@ while IFS=$'\t' read -r label ldoc lane; do
                 continue ;;
             *)
                 judge_prs="$judge_prs $pr"
-                if ! route_ans=$(bash "$kit/judge-ladder.sh" route re-judge "$cls" "$head" 2>/dev/null); then  # swallow-ok: a refused ask is named in the DUTY text below
+                if ! route_ans=$(bash "$kit/judge-ladder.sh" route re-judge "$cls" "$head" 2>/dev/null); then
                     legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta, and the router refused the judge ask :: next: fix the router (node scripts/lanes/route.mjs ask --kind judge --phase re-judge --delta-class %s), then rerun this sweep; dispatch no judge off the route' "$id" "$jq_q" "$(short "$jh")" "$cls" "$cls")"$'\n'
                     continue
                 fi
@@ -593,7 +593,7 @@ sc_handoff=$(sed -n '/^## Results/,$p' "$doc" 2>/dev/null | awk '
         if (line ~ /^SUBCHIEF-RETIRING handoff=[^ ]+/) { match(line, /handoff=[^ ]+/); h = substr(line, RSTART + 8, RLENGTH - 8); open = 1 }
         else if (line ~ /^SUBCHIEF-STARTED( |$)/ && line !~ / shard=/) open = 0
     }
-    END { if (open) print h }')  # swallow-ok: an unreadable doc reads as no retire line
+    END { if (open) print h }')
 if [ -n "$sc_handoff" ]; then
     if [ "$unst_rc" != 0 ] || [ -z "$unst_json" ]; then
         [ "$unst_rc" = 124 ] || [ "$unst_rc" = 137 ] || unread "subchief-threads"
@@ -675,7 +675,7 @@ if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
 fi
 
 held=""; held_ok=0
-if held=$(bash "$HERE/orphan-pr-check.sh" --held --doc "$doc" 2>/dev/null); then held_ok=1; else unread "holds"; fi  # swallow-ok: a failed hold read is named as unread
+if held=$(bash "$HERE/orphan-pr-check.sh" --held --doc "$doc" 2>/dev/null); then held_ok=1; else unread "holds"; fi
 
 stall_secs="${CHIEF_DUTY_STALL_SECS:-3600}"
 case "$stall_secs" in ''|*[!0-9]*) stall_secs=3600 ;; esac
@@ -731,7 +731,7 @@ if [ "$prs_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
         fi
         add "$(printf 'DUTY stalled-pr %s@%s :: owner %s, last %s, %sm unchanged (head and owner tail), waiting on %s :: next: %s' "$pr" "$(short "$head")" "$label" "$omark" "$((age / 60))" "$blocker" "$nx")"
     done <<< "$prs_tsv"
-    ( . "$REPO/scripts/lib/prim.sh" && printf '%s' "$stall_new" | atomic_write "$stall_file" ) 2>/dev/null  # swallow-ok: an unwritten stall file restarts every clock, which only delays a row
+    ( . "$REPO/scripts/lib/prim.sh" && printf '%s' "$stall_new" | atomic_write "$stall_file" ) 2>/dev/null
 fi
 
 if [ "$held_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
@@ -763,7 +763,7 @@ fi
 stale_secs="${OWED_STALE_SECS:-14400}"
 case "$stale_secs" in ''|*[!0-9]*) stale_secs=14400 ;; esac
 if [ -s "$bucket/owed.jsonl" ]; then
-    if rows=$(bash "$owe_bin" list --bucket "$bucket" 2>/dev/null); then  # swallow-ok: a failed list is reported as unread in the else branch
+    if rows=$(bash "$owe_bin" list --bucket "$bucket" 2>/dev/null); then
         proof_json="$(bash "$owe_bin" list --bucket "$bucket" --json)" || proof_json='[]'
         proof_ids=" $(printf '%s' "$proof_json" | python3 "$kit/proof_wake.py" proof-row-ids | tr '\n' ' ') "
         while IFS=$'\t' read -r oid okind oepoch okey _ otext; do
@@ -779,11 +779,11 @@ if [ -s "$bucket/owed.jsonl" ]; then
                     add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: bash %s/owe.sh close --bucket %s --id %s --key <the ticket, sha or decision that settles it>' "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
             esac
         done <<< "$rows"
-        if proof_fired="$(python3 "$kit/proof_wake.py" fired --bucket "$bucket" --repo "$proj_repo" --now "$now" 2>/dev/null)"; then  # swallow-ok: an unread fire list adds no line, the owed-stale rows above still stand
+        if proof_fired="$(python3 "$kit/proof_wake.py" fired --bucket "$bucket" --repo "$proj_repo" --now "$now" 2>/dev/null)"; then
             while IFS=$'\t' read -r pkey pids; do
                 [ -n "$pkey" ] || continue
                 add "$(printf 'DUTY proof-wake %s %s :: woken proof rows :: next: start a read-only proof worker in T3 for them' "$pkey" "$pids")"
-            done < <(printf '%s' "$proof_fired" | jq -r '.[] | [.key, ([.rows[] | select(.staged | not) | .id] | join(","))] | @tsv | select(split("\t")[1] != "")' 2>/dev/null)  # swallow-ok: an unparseable list adds no line
+            done < <(printf '%s' "$proof_fired" | jq -r '.[] | [.key, ([.rows[] | select(.staged | not) | .id] | join(","))] | @tsv | select(split("\t")[1] != "")' 2>/dev/null)
         fi
     else
         unread "owed"
@@ -803,13 +803,13 @@ elif [ -e "$refusal_file" ]; then
     if [ -f "$refusal_file" ] && refusal_rows=$(jq -rR '
         def token: if type != "string" then "non-token" elif . == "" then "-" elif test("\\A[A-Za-z0-9_.,:-]{1,120}\\z") then . else "non-token" end;
         fromjson? | objects | select(.kind == "refusal" and has("guard") and has("rule"))
-        | [(.guard | token), (.rule | token), (.instance // "" | token), (.ts | try fromdateiso8601 catch 0), ([.guard, .rule, .instance // ""] | tojson | @base64)] | @tsv' "$refusal_file" 2>/dev/null); then  # swallow-ok: a failed read is named unread
+        | [(.guard | token), (.rule | token), (.instance // "" | token), (.ts | try fromdateiso8601 catch 0), ([.guard, .rule, .instance // ""] | tojson | @base64)] | @tsv' "$refusal_file" 2>/dev/null); then
         refusal_classes=$(printf '%s\n' "$refusal_rows" | awk -F'\t' '
             NF == 5 { if (!($5 in last) || $4 + 0 > last[$5]) last[$5] = $4 + 0; shown[$5] = $1 FS $2 FS $3 }
             END { for (k in last) print shown[k] FS last[k] FS k }')
         while IFS=$'\t' read -r rguard rrule rinst rlast rkey; do
             [ -n "$rguard" ] || continue
-            rsum=$(printf '%s' "$rkey" | git hash-object --stdin) || rsum=""  # swallow-ok: with no digest the class wakes and is not stamped
+            rsum=$(printf '%s' "$rkey" | git hash-object --stdin) || rsum=""
             rwoke=""
             [ -z "$rsum" ] || rwoke=$(awk -F'\t' -v k="$rsum" '$1 == k { print $2; exit }' "$refusal_stamps" 2>/dev/null)  # swallow-ok: no stamp file means no class was woken
             case "$rwoke" in ''|*[!0-9]*) ;; *) [ "${rlast%.*}" -ge $(( rwoke + 86400 )) ] || continue ;; esac
@@ -824,6 +824,6 @@ fi
 emit_items
 [ -z "$ran" ] || printf '%s' "$ran"
 if [ -n "$refusal_woken" ]; then
-    ( . "$REPO/scripts/lib/prim.sh" && { printf '%s' "$refusal_woken"; cat "$refusal_stamps" 2>/dev/null; } | awk -F'\t' '!seen[$1]++' | atomic_write "$refusal_stamps" ) 2>/dev/null  # swallow-ok: an unwritten stamp repeats the wake, never loses one
+    ( . "$REPO/scripts/lib/prim.sh" && { printf '%s' "$refusal_woken"; cat "$refusal_stamps" 2>/dev/null; } | awk -F'\t' '!seen[$1]++' | atomic_write "$refusal_stamps" ) 2>/dev/null
 fi
 exit 0

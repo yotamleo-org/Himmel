@@ -82,7 +82,7 @@ if [ -n "$own" ]; then
     primary="${common%/*}"
     project="$(printf '%s' "${primary##*/}" | tr '[:upper:]' '[:lower:]')"
     pointer="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/live-chief.json"
-    jq -e --arg t "$own" 'index($t) != null' "${pointer%/*}/retired-chiefs.json" >/dev/null 2>&1 && exit 0  # swallow-ok: no list, or one that cannot be read, retires nobody
+    jq -e --arg t "$own" 'index($t) != null' "${pointer%/*}/retired-chiefs.json" >/dev/null 2>&1 && exit 0
     live_thread() { jq -r --arg p "$project" 'select(.project == $p) | .thread | strings' "$pointer" 2>/dev/null; }
     current() { [ -f "$pointer" ] && [ -n "$(find "$pointer" -mmin -30)" ] && [ -n "$(live_thread)" ]; }
     if ! { current && [ "$(live_thread)" = "$own" ]; }; then

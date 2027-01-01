@@ -48,7 +48,7 @@
 
    **`pr-check-context.sh` runs EXACTLY ONCE per run, in the repo under review** — a delegating re-exec REPLACES the anchor's own process (`exec`, not a second concurrent run), so only the run that actually produces the printed context below also performs its side effects. It is not a read-only probe: besides printing the context it performs the two verdict-scratch resets described below, truncating `cr-prior-blocking/<branch>` and `cr-aggregate-verdicts/<branch>` under the CURRENT repo's git-common-dir. With the retarget `cd` deleted, "the repo under review" is simply the cwd in every lane, so there is no ordering to get wrong.
 
-   **The script refuses a session on the default branch or a detached HEAD:** it exits 4 with one stderr line and prints NO stdout (`scripts/cr/pr-check-context.sh:511-520`); never trust a context from a run that exited non-zero.
+   **The script refuses a session on the default branch or a detached HEAD:** it exits 4 with one stderr line and prints NO stdout (`scripts/cr/pr-check-context.sh:510-519`); never trust a context from a run that exited non-zero.
 
    The script prints one `key=value` line per datum on stdout, `repo=`/`branch=` first, and **those printed values are what every later fence substitutes as literals** (keys and meanings: `scripts/cr/pr-check-context.sh:221-253`, printed at `:748-770`; `behind_base=` and `main_ahead=` are informational and never gate).
    Step 0 also saves the `head=` value for this branch and worktree (checked-out runs only, never `--pr`), so the step 3.0 panel call takes its head from step 0 and needs no `--head`; a failed save prints a WARNING on stderr, and the panel then wants `--head <the head= value>`.

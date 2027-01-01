@@ -115,7 +115,6 @@ fi
 if [ "$MODE" = dirty ]; then
     [ -n "$S_dirty" ] || S_dirty=$(now)
     save_state
-    # swallow-ok: an unwritable marker only loses the request that a running refresh stays DIRTY
     now > "$AGAIN" 2>/dev/null
     exit 0
 fi
@@ -133,7 +132,7 @@ BUDGET="${FOCUS_REFRESH_BUDGET:-480}"
 case "$BUDGET" in '' | *[!0-9]*) BUDGET=480 ;; esac
 
 MIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}"
-mkdir -p "${MIR%/*}" 2>/dev/null # swallow-ok: an unwritable mirror parent fails the mirror step by name
+mkdir -p "${MIR%/*}" 2>/dev/null
 
 if [ -z "${FOCUS_REFRESH_LOCK_HELD:-}" ]; then
     if command -v himmel_flock >/dev/null 2>&1; then
@@ -144,7 +143,6 @@ if [ -z "${FOCUS_REFRESH_LOCK_HELD:-}" ]; then
             echo "focus-refresh: cannot take $MIR.lock (lock call exit $lock_rc)" >&2
             failed lock
         elif [ "$lock_rc" -eq 1 ]; then
-            # swallow-ok: an unwritable marker only loses the request to re-run, the state file is unaffected
             now > "$AGAIN" 2>/dev/null
             echo "focus=busy"
             exit 0
@@ -200,7 +198,6 @@ NEWGEN=$((S_gen + 1))
 [ -n "$S_dirty" ] || S_dirty=$(now)
 save_state
 
-# swallow-ok: a failed sweep only leaves the stale folder for the next run
 find "$DIR" -maxdepth 1 -type d -name '.focus-stage.*' -mmin +15 -exec rm -rf {} + 2>/dev/null # gnu-ok: BSD find has -maxdepth and -mmin too
 stage=$(mktemp -d "$DIR/.focus-stage.${FOCUS_REFRESH_IN_BUDGET:-$$}.XXXXXX") || failed stage  # prim-ok: the stage must share the doc dir's filesystem for the atomic mv
 trap 'rm -rf "$stage"' EXIT
@@ -241,8 +238,8 @@ GH_READ_NO_MAIN_FALLBACK=1 GH_READ_TIMEOUT=60 "${prs_gh[@]}" pr list --state ope
 CHAINS_NEW="" CHAINS_WARN="" DRAIN_UNCHAINED="" CHAINS_INTEGRITY=""
 chains_registry() {
     local root slug
-    root=$(handover_root 2>/dev/null) || return 1 # swallow-ok: no handover root means no registry configured
-    slug=$(cd "$HERE/../../.." && user_slug 2>/dev/null) || return 1 # swallow-ok: no user slug means no registry configured
+    root=$(handover_root 2>/dev/null) || return 1
+    slug=$(cd "$HERE/../../.." && user_slug 2>/dev/null) || return 1
     printf '%s/%s/himmel/chains.json' "$root" "$slug"
 }
 chains_fail() {
@@ -270,7 +267,6 @@ chains_skip_visible() {
     echo "focus-refresh: WARN: chains root: $cfg/$slug/himmel/chains.json exists but the resolved handover root is ${chains_reg:-unresolved}; focus-chains.json is as it was" >&2
 }
 if [ -z "$chains_reg" ] || [ ! -f "$chains_reg" ]; then chains_skip_visible; fi
-# swallow-ok: the dispositions are best effort; without them the drain line leaves out the dispatchable and dropped parts
 bounded 60 "${DISPO[@]}" --mirror "$MIR" --doc "$DOC" --dispositions --queue > "$stage/dispositions.txt" 2>/dev/null || rm -f "$stage/dispositions.txt"
 if [ -n "$chains_reg" ] && [ -f "$chains_reg" ]; then
     if ! bounded 30 node "$HERE/chain-state.mjs" --json --registry "$chains_reg" --mirror "$MIR" > "$stage/chain-state.json" 2> "$stage/chains.err"; then
@@ -291,7 +287,6 @@ print(",".join(dict.fromkeys(k for c in json.load(open(sys.argv[1]))["chains"] f
             echo "focus-refresh: ${dispo_pause#\# }; focus-chains.json is as it was" >&2
         elif bounded 60 python3 -I "$HERE/chain-render.py" "$@" > /dev/null 2> "$stage/chains.err" && [ -f "$stage/focus-chains.json" ]; then
             CHAINS_NEW="$stage/focus-chains.json"
-            # swallow-ok: an unreadable drain row leaves the unchained count empty
             DRAIN_UNCHAINED=$(python3 -I -c 'import json, re, sys
 for c in json.load(open(sys.argv[1])):
     m = re.search(r"unchained (\d+)", c.get("drain", ""))
@@ -350,7 +345,6 @@ elif [ -f "$DIR/focus-drift.txt" ]; then stale_src="$DIR/focus-drift.txt"; fi
 printf 'state\tunknown\n' > "$stage/stale.tsv"
 S_STALE_NEW=unknown S_DELIVERED_NEW=unknown
 if [ -n "$stale_src" ]; then
-    # swallow-ok: a summary that fails or prints nothing usable leaves the feed at state unknown, which the tracker and the tick both show
     if stale_json=$(bounded 30 "${DSUM[@]}" --json --drift "$stale_src" --mirror-dir "$MIR" 2>/dev/null) \
         && stale_line=$(printf '%s' "$stale_json" | python3 -I -c 'import json, re, sys
 d = json.load(sys.stdin)

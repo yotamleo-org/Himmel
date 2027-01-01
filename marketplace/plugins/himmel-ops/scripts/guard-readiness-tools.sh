@@ -56,7 +56,7 @@ GUARD_DONE=0
 
 deny() {
     GUARD_DONE=1
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readiness tool-deny: %s (%s) - the readiness role may call only mcp__readiness__inspect and mcp__readiness__act"}}\n' "$1" "$2" 2>/dev/null # swallow-ok: a closed stdout must not change the exit code
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readiness tool-deny: %s (%s) - the readiness role may call only mcp__readiness__inspect and mcp__readiness__act"}}\n' "$1" "$2" 2>/dev/null
     exit 2
 }
 trap '[ "$GUARD_DONE" = 1 ] || deny guard-failure "the guard exited or was signalled unexpectedly"' EXIT HUP INT QUIT TERM
@@ -64,7 +64,7 @@ trap '[ "$GUARD_DONE" = 1 ] || deny guard-failure "the guard exited or was signa
 command -v jq >/dev/null 2>&1 || deny guard-failure "jq is not on PATH"
 
 input=""
-IFS= read -r -d '' -n $((MAX_BYTES + 1)) input 2>/dev/null # swallow-ok: EOF and a read error both leave input short and are judged below
+IFS= read -r -d '' -n $((MAX_BYTES + 1)) input 2>/dev/null
 read_rc=$?
 if [ "${#input}" -gt "$MAX_BYTES" ]; then
     deny oversize-input "stdin is over $MAX_BYTES bytes"
@@ -75,7 +75,7 @@ fi
 verdict=$(printf '%s' "$input" 2>/dev/null | jq -esj '
     if length == 1 and (.[0] | type) == "object" and (.[0].tool_name | type) == "string"
     then (if (.[0].tool_name | IN("mcp__readiness__inspect", "mcp__readiness__act")) then "allow" else "name" end)
-    else empty end' 2>/dev/null) # swallow-ok: jq's status and verdict are classified right below
+    else empty end' 2>/dev/null)
 jq_rc=$?
 case "$jq_rc:$verdict" in
     0:allow)

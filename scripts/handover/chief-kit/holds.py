@@ -68,7 +68,7 @@ def renames(repo):
             if len(cols) >= 3 and cols[2] == 'directory' and not rline.startswith('#') and cols[0].strip() and cols[1].strip():
                 out.append((cols[0].strip().rstrip('/'), cols[1].strip().rstrip('/')))
     except OSError:
-        pass  # swallow-ok: no registry means no rename is resolved, so a pre-rename path compares as written
+        pass
     _RENAMES[repo] = out
     return out
 
@@ -241,7 +241,7 @@ def primary_of(repo):
             ALT_ROOTS.update(x for x in (top, os.path.realpath(top) if top else '') if x and x != primary)
             return primary
     except (OSError, subprocess.SubprocessError):
-        pass  # swallow-ok: git gave no answer; the walk below decides whether the path as given can be the identity
+        pass
     top = repo
     while top:
         dot = os.path.join(top, '.git')
@@ -263,7 +263,7 @@ def tree_of(cwd):
         r = subprocess.run(['git', '-C', cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel'],
                            capture_output=True, text=True, timeout=10, env=env)
     except (OSError, subprocess.SubprocessError):
-        return ''  # swallow-ok: no tree identity falls back to the primary's rows, which holds more, not less
+        return ''
     return r.stdout.strip() if r.returncode == 0 else ''
 
 
@@ -279,7 +279,7 @@ def exempt_set():
             if l and not l.startswith('#'):
                 out.add(l)
     except OSError:
-        pass  # swallow-ok: no list means nothing is exempt, which holds more, not less
+        pass
     return out
 
 
@@ -303,7 +303,7 @@ def mirror_done(key):
                         done = l.split(':', 1)[1].strip().strip('"') == 'Done'
                         break
         except OSError:
-            pass  # swallow-ok: no mirror file proves nothing, so the row is not called stale
+            pass
     _DONE[key] = done
     return done
 
@@ -358,7 +358,7 @@ def publish(d, name, text):
         try:
             os.unlink(tmp)
         except OSError:
-            pass  # swallow-ok: the temp file is already gone; the link, or its absence, is the answer
+            pass
 
 
 def run_bounded(cmd, timeout, cwd=None, env=None):
@@ -374,7 +374,7 @@ def run_bounded(cmd, timeout, cwd=None, env=None):
         try:
             os.killpg(p.pid, signal.SIGKILL)
         except OSError:
-            pass  # swallow-ok: the group already exited
+            pass
         p.communicate()
         return None
 
@@ -820,17 +820,17 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
                 try:
                     os.unlink(moved)
                 except OSError:
-                    pass  # swallow-ok: a leftover %00taken file is skipped by every reader
+                    pass
                 log_event('takeover', rel, key, fields[0])
                 continue
             try:
                 os.link(moved, target)
             except OSError:
-                pass  # swallow-ok: the next round reads what is there
+                pass
             try:
                 os.unlink(moved)
             except OSError:
-                pass  # swallow-ok: as above
+                pass
         finally:
             dir_unlock(lock)
     fault('contention did not settle', rel, key)
@@ -876,7 +876,7 @@ def fallback_text(judge, doc, key):
             t = open(d, encoding='utf-8', errors='replace').read()
             m = os.path.getmtime(d)
         except OSError:
-            continue  # swallow-ok: a doc that cannot be read is not a fallback; the next one is tried
+            continue
         if has_writes(t) and (best is None or m > best[0]):
             best = (m, t)
     return best[1] if best else None
@@ -911,7 +911,7 @@ def seed_rows(repo, judge, key, label, doc, text, deadline):
                     try:
                         cleanup_failed = not remove_dead(os.path.dirname(target), os.path.basename(target), f, os.path.getmtime(target))
                     except FileNotFoundError:
-                        pass  # swallow-ok: a row that vanished needs no removal
+                        pass
                     except OSError:
                         cleanup_failed = True
                 if cleanup_failed:
@@ -987,16 +987,16 @@ def repoint_locked(d, n, key, label, doc):
             try:
                 os.link(moved, target)
             except OSError:
-                pass  # swallow-ok: a fresher holder published meanwhile and keeps its row
+                pass
     else:
         try:
             os.link(moved, target)
         except OSError:
-            pass  # swallow-ok: someone published a newer row meanwhile; the next reader sees it
+            pass
     try:
         os.unlink(moved)
     except OSError:
-        pass  # swallow-ok: a leftover %00moved file is skipped by every reader
+        pass
     return res
 
 
@@ -1139,7 +1139,7 @@ def caller_session():
             if isinstance(s, dict) and s.get('pid') == pid and s.get('sessionId'):
                 return str(s['sessionId'])
         except (OSError, ValueError):
-            pass  # swallow-ok: an ancestor with no readable session file is no Claude session; the walk goes on up
+            pass
         res = run_bounded(['ps', '-o', 'ppid=', '-p', str(pid)], QL_TIMEOUT)
         try:
             pid = int(res[1].strip()) if res and res[0] == 0 else 0
@@ -1165,7 +1165,7 @@ def chief_session(doc):
             try:
                 owner = json.loads(l)
             except ValueError:
-                pass  # swallow-ok: an unparsable owner is no proof of a holder; owner stays None and the grant is refused
+                pass
             break
     if not isinstance(owner, dict) or not owner.get('session'):
         return None, 'the queue lock on %s names no owner' % doc
@@ -1184,7 +1184,7 @@ def chief_session(doc):
                     holder = os.path.basename(l[len('transcript='):].strip())
                     holder = holder[:-len('.jsonl')] if holder.endswith('.jsonl') else ''
     except (OSError, TypeError):
-        pass  # swallow-ok: no liveness marker names no holder session; holder stays '' and the grant is refused
+        pass
     if not holder:
         return None, 'the queue lock on %s names no holder Claude session (no liveness marker)' % doc
     if holder != caller_session():
@@ -1300,7 +1300,7 @@ def op_on(a):
         os.unlink(os.path.join(holds_root(), 'OFF'))
         log_event('on', '', '', '')
     except FileNotFoundError:
-        pass  # swallow-ok: the barrier was already on; a backfill below still seeds the workers launched meanwhile
+        pass
     except OSError as e:
         sys.stderr.write('holds: cannot remove the sentinel: %s\n' % (e.strerror or e))
         return 2
@@ -1332,7 +1332,7 @@ def op_release(a):
                 try:
                     os.unlink(os.path.join(d, n))
                 except OSError:
-                    pass  # swallow-ok: already removed
+                    pass
     return 0
 
 
@@ -1480,7 +1480,7 @@ def op_sync_prs(a):
                 try:
                     os.utime(os.path.join(d, n))
                 except OSError:
-                    pass  # swallow-ok: the row went away; the next wake reads what is there
+                    pass
     return 0
 
 
@@ -1502,16 +1502,16 @@ def remove_dead(d, n, fields, mtime):
             try:
                 os.unlink(moved)
             except OSError:
-                pass  # swallow-ok: a leftover %00gc file is skipped by every reader
+                pass
             return True
         try:
             os.link(moved, target)
         except OSError:
-            pass  # swallow-ok: the next wake reads what is there
+            pass
         try:
             os.unlink(moved)
         except OSError:
-            pass  # swallow-ok: as above
+            pass
         return False
     finally:
         dir_unlock(lock)
@@ -1558,7 +1558,7 @@ def gc_cursor_read(repo):
         if c['v'] == 2:
             return pos, gc_pos(c['odir'], c['oname'])
     except (OSError, ValueError, KeyError, TypeError):
-        pass  # swallow-ok: no cursor, or one this reader does not know, costs progress only: the pass starts a cycle at the first row
+        pass
     return GC_NOPOS, GC_NOPOS
 
 
@@ -1572,7 +1572,7 @@ def gc_cursor_write(repo, pos, origin):
         try:
             os.unlink(tmp)
         except OSError:
-            pass  # swallow-ok: the temp file was never made
+            pass
         return e.strerror or str(e)
     return None
 
@@ -1681,7 +1681,7 @@ def gc_sweep(repo, deadline, listing, keep_aged=False):
                     try:
                         os.unlink(os.path.join(d, n))
                     except OSError:
-                        pass  # swallow-ok: already removed
+                        pass
             finally:
                 for lock in held:
                     dir_unlock(lock)
@@ -1872,7 +1872,7 @@ def op_asks(a):
     try:
         kit = primary_of(kit)
     except RepoFault:
-        pass  # swallow-ok: no git identity for the kit checkout; its own path is the best command there is
+        pass
     script = os.path.join(kit, 'scripts', 'handover', 'chief-kit', 'holds.py')
     trust = load_trust() or []
     asks = pending_asks(repo)
@@ -1976,7 +1976,7 @@ def op_summary(a):
         try:
             text = open(doc, encoding='utf-8', errors='replace').read()
         except OSError:
-            continue  # swallow-ok: a worker doc that is gone or unreadable is no live worker to seed
+            continue
         if any(kind == 'file' for kind, _p in parse_text(text, repo)):
             norows += 1
     asks = pending_asks(repo)
@@ -2226,7 +2226,7 @@ def retag_row(repo, rel, key, label, doc, pr, tree=''):
             try:
                 os.unlink(tmp)
             except OSError:
-                pass  # swallow-ok: the temp file never existed or is gone
+                pass
             return False
         return True
     finally:

@@ -20,12 +20,12 @@ canon_path() {
     local p="$1" out=""
     [ -n "$p" ] || return 1
     # prim-ok: fail-closed hook canonicalizer must not source external libs
-    if out=$(realpath -m -- "$p" 2>/dev/null) && [ -n "$out" ]; then # swallow-ok: falls back to python3 below
+    if out=$(realpath -m -- "$p" 2>/dev/null) && [ -n "$out" ]; then
         printf '%s' "${out%/}"
         return 0
     fi
     if command -v python3 >/dev/null 2>&1; then
-        if out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ]; then # swallow-ok: callers fail closed on rc 1
+        if out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ]; then
             printf '%s' "${out%/}"
             return 0
         fi
@@ -76,19 +76,19 @@ RES_URI="${RES_URI//$'\r'/}"
 
 HOME_REAL=""
 if [ -n "${HOME:-}" ]; then
-    HOME_REAL="$(canon_path "$HOME")" || HOME_REAL="" # swallow-ok: literal path checks still run
+    HOME_REAL="$(canon_path "$HOME")" || HOME_REAL=""
 fi
 
 T3_HOME_1=""
 [ -n "$HOME_REAL" ] && T3_HOME_1="$HOME_REAL/.t3"
 T3_HOME_2=""
 if [ -n "${T3CODE_HOME:-}" ]; then
-    T3_HOME_2="$(canon_path "$T3CODE_HOME")" || T3_HOME_2="" # swallow-ok: falls back to T3_HOME_1 and literal checks
+    T3_HOME_2="$(canon_path "$T3CODE_HOME")" || T3_HOME_2=""
 fi
 
 TMPDIR_REAL=""
 if [ -n "${TMPDIR:-}" ]; then
-    TMPDIR_REAL="$(canon_path "$TMPDIR")" || TMPDIR_REAL="" # swallow-ok: /tmp allow check still runs
+    TMPDIR_REAL="$(canon_path "$TMPDIR")" || TMPDIR_REAL=""
 fi
 
 RAW_ART="${HIMMEL_ANTIGRAVITY_ARTIFACT_DIR:-$PAYLOAD_ART}"

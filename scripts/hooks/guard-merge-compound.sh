@@ -181,7 +181,7 @@ allowed_as() {
 if [ "$clean" = 1 ] && allowed_as "$MOG"; then exit 0; fi
 
 # shellcheck source=../lib/git-clean.sh
-{ [ -r "$SCRIPT_DIR/../lib/git-clean.sh" ] && . "$SCRIPT_DIR/../lib/git-clean.sh"; } 2>/dev/null || note "cannot load scripts/lib/git-clean.sh" # swallow-ok: fail-open nudge, the note names the cause
+{ [ -r "$SCRIPT_DIR/../lib/git-clean.sh" ] && . "$SCRIPT_DIR/../lib/git-clean.sh"; } 2>/dev/null || note "cannot load scripts/lib/git-clean.sh"
 base="${HIMMEL_REPO:-$SCRIPT_DIR}"
 common=$(git_clean -C "$base" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || note "cannot resolve the primary checkout from '$base'" # swallow-ok: fail-open nudge, the note names the cause
 anchor=${common%/.git}

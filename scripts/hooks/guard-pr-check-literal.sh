@@ -107,7 +107,7 @@ anchor_remedy_dir() {
     case "$a" in /*) ;; *) return 1 ;; esac
     [ -d "$a/.git" ] || return 1
     case "$a" in */../* | */..) return 2 ;; esac
-    r=$(cd -P "$a" 2>/dev/null && pwd -P) || return 1 # swallow-ok: a failed cd is rc 1, no usable anchor
+    r=$(cd -P "$a" 2>/dev/null && pwd -P) || return 1
     case "$r" in
         *[!A-Za-z0-9._/+-]* | */.claude/worktrees/*) return 2 ;;
     esac
@@ -2704,12 +2704,12 @@ ast_data_only() {
         SHFMT_NOTED=1
         return 1
     fi
-    pos=$(bash_ast_positions "$cmd" 2>/dev/null) || return 1 # swallow-ok: any failure keeps the text scan
-    verdict=$(printf '%s' "$pos" | jq -r --arg ar "$anchor/$rel" --arg rel "$rel" --argjson ment "$mentions" --arg rgc "${RIPGREP_CONFIG_PATH:-}" "$AST_JQ" 2>/dev/null) || return 1 # swallow-ok: a jq failure keeps the text scan
+    pos=$(bash_ast_positions "$cmd" 2>/dev/null) || return 1
+    verdict=$(printf '%s' "$pos" | jq -r --arg ar "$anchor/$rel" --arg rel "$rel" --argjson ment "$mentions" --arg rgc "${RIPGREP_CONFIG_PATH:-}" "$AST_JQ" 2>/dev/null) || return 1
     case "$verdict" in
     data) return 0 ;;
     data-rel)
-        here=$(jq -r '. + "."' <<<"$cwd_json" 2>/dev/null) || return 1 # swallow-ok: an undecodable cwd keeps the text scan
+        here=$(jq -r '. + "."' <<<"$cwd_json" 2>/dev/null) || return 1
         here=${here%.}
         case "$here" in /*) ;; *) return 1 ;; esac
         cmp -s -- "$here/$rel" "$anchor/$rel"
@@ -2938,8 +2938,8 @@ behind_main_entries_ok() {
     mentries=$hentries
     for e in $entries; do mentries="$mentries scripts/cr/$e"; done
     [ -n "$mentries" ] || return 1
-    wt_head=$(gitq rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null) || return 1 # swallow-ok: a failure denies
-    mb=$(GIT_GRAFT_FILE=/dev/null anchorq -c core.commitGraph=false merge-base refs/heads/main "$wt_head" 2>/dev/null) || return 1 # swallow-ok: a failure denies
+    wt_head=$(gitq rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null) || return 1
+    mb=$(GIT_GRAFT_FILE=/dev/null anchorq -c core.commitGraph=false merge-base refs/heads/main "$wt_head" 2>/dev/null) || return 1
     [ -n "$mb" ] || return 1
     case "$(anchorq ls-tree "$mb" -- "$KIT_NEW" 2>/dev/null)" in '040000 tree '*) mkit=chief-kit ;; esac # swallow-ok: a failed read keeps console-kit, whose empty listing below denies
     # shellcheck disable=SC2046,SC2086 # $mentries is a fixed, space-free word list

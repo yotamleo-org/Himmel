@@ -192,7 +192,7 @@ if printf '%s\n' "$existing" | grep -qiE '@coderabbitai[[:space:]]+(full[[:space
     exit 0
 fi
 
-if posted=$(gh pr comment "$num" --repo "$repo_path" --body "@coderabbitai review" 2>/dev/null); then  # swallow-ok: a failed post takes the else branch below
+if posted=$(gh pr comment "$num" --repo "$repo_path" --body "@coderabbitai review" 2>/dev/null); then
     own_helper="$SCRIPT_DIR/../lib/pr-poll-own-comment.sh"
     if [ -n "$posted" ] && [ -r "$own_helper" ]; then
         bash "$own_helper" record "$posted" cr-trigger "$num" >/dev/null || true

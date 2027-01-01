@@ -200,7 +200,6 @@ if [ "$tool" != PowerShell ]; then
     pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
     case "$ast_rc" in
         0)
-            # swallow-ok: a jq failure falls through to the legacy regex verdict, never weaker
             if verdict=$(printf '%s' "$pos" | jq -r "$GS_JQ" 2>/dev/null); then
                 [ "$verdict" = deny ] && deny_stash
                 [ "$verdict" = allow ] && exit 0

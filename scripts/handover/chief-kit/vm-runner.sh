@@ -175,7 +175,7 @@ cmd_off() {
 
 unit_journal() {
     local raw
-    raw="$(journalctl --user -u "$UNIT_PREFIX@$1.service" -o short-unix --no-pager -n 2000 2>/dev/null)" || return 1  # swallow-ok: only stderr text is dropped; the exit status is returned, callers fail closed
+    raw="$(journalctl --user -u "$UNIT_PREFIX@$1.service" -o short-unix --no-pager -n 2000 2>/dev/null)" || return 1
     printf '%s\n' "$raw" | sed -n 's/^\([0-9][0-9]*\)\.[0-9]* [^ ]* [^ ]*: \(.*\)$/\1 \2/p'
 }
 

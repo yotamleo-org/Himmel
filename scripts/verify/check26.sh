@@ -33,7 +33,7 @@ NL=$'\n'
 start=$(date +%s)
 mode=enforce
 gm="$anchor/scripts/verify/gate-mode"
-if cmp -s "$gm" <(printf 'observe') 2>/dev/null || cmp -s "$gm" <(printf 'observe\n') 2>/dev/null; then mode=observe; fi  # swallow-ok: a missing file or cmp leaves enforce
+if cmp -s "$gm" <(printf 'observe') 2>/dev/null || cmp -s "$gm" <(printf 'observe\n') 2>/dev/null; then mode=observe; fi
 
 record="$anchor/scripts/evidence/record.sh"
 required="$anchor/scripts/evidence/required.sh"
@@ -41,7 +41,7 @@ scratch=""
 pgids=""
 cleanup() {
     local g
-    for g in $pgids; do kill -TERM -- "-$g" 2>/dev/null; done  # swallow-ok: the group may already be gone
+    for g in $pgids; do kill -TERM -- "-$g" 2>/dev/null; done
     [ -z "$scratch" ] || rm -rf -- "$scratch"
 }
 trap cleanup EXIT
@@ -54,14 +54,14 @@ write_row() {
     case "$pr" in ''|*[!0-9]*) return 0 ;; esac
     [ -n "$gitdir" ] || return 0
     wall_ms=$(( ($(date +%s) - start) * 1000 ))
-    mkdir -p "$gitdir/verify" 2>/dev/null || return 0  # swallow-ok: an unwritable ledger never changes the verdict
+    mkdir -p "$gitdir/verify" 2>/dev/null || return 0
     row=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson pr "$pr" --arg head "$head" --arg mode "$mode" \
         --arg verdict "$verdict" --arg class "$klass" --arg reason "$reason" --argjson wall "$wall_ms" \
         --argjson unmatched "$(json_list "$unmatched")" --argjson pkg "$(json_list "$pkg_dirs")" \
-        '{ts:$ts,pr:$pr,head:$head,mode:$mode,verdict:$verdict,class:$class,reason:$reason,wall_ms:$wall,unmatched:$unmatched,pkg_dirs:$pkg}' 2>/dev/null) || return 0  # swallow-ok: an unbuildable row never changes the verdict
+        '{ts:$ts,pr:$pr,head:$head,mode:$mode,verdict:$verdict,class:$class,reason:$reason,wall_ms:$wall,unmatched:$unmatched,pkg_dirs:$pkg}' 2>/dev/null) || return 0
     lg="${ledger:-$gitdir/verify/check26.jsonl}"
     command -v flock >/dev/null 2>&1 || return 0
-    ( flock -w 30 9 && printf '%s\n' "$row" >&9 ) 9>>"$lg" 2>/dev/null  # swallow-ok: an unwritable ledger never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one append
+    ( flock -w 30 9 && printf '%s\n' "$row" >&9 ) 9>>"$lg" 2>/dev/null  # prim-ok: the helper sources no prim.sh and the lock covers one append
 }
 
 finish() {
@@ -194,7 +194,7 @@ va=(--head "$head" --base "$base" --keys "$keys" --names "$names" --profile read
 [ -z "$title" ] || va+=(--title-file "$scratch/title")
 [ -z "$deadline_at" ] || va+=(--deadline-at "$deadline_at")
 [ -z "$proof_dir" ] || va+=(--proof-dir "$proof_dir")
-git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || timeout 10 git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # swallow-ok: a head that stays missing ends as the verifier's own verdict  # gnu-ok: the helper refuses non-Linux platforms
+git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || timeout 10 git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # gnu-ok: the helper refuses non-Linux platforms
 set -m
 python3 -I "$verify" "${va[@]}" > "$scratch/verify.out" 2> "$scratch/verify.err" < /dev/null &
 vpid=$!

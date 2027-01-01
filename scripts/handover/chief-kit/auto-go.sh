@@ -259,7 +259,7 @@ gh_err_tail() {
     grep -v '^gh-read: ' "$GH_ERR" 2>/dev/null | tail -n 2 | tr '\r\n\t' '   ' \
         | sed -E 's#(https?://[^ ?]*)\?[^ )]*#\1#g; s/ghs_[A-Za-z0-9_.-]{100,}|(gh[opsur]_|github_pat_)[A-Za-z0-9_]+/<redacted>/g; s/ +$//' | cut -c1-200
 }
-NWO=$(cd "$ANCHOR" && "$GH_BIN" repo view --json nameWithOwner --jq .nameWithOwner 2>"$GH_ERR") || NWO=""  # swallow-ok: an empty name escalates at check 1 on the next line
+NWO=$(cd "$ANCHOR" && "$GH_BIN" repo view --json nameWithOwner --jq .nameWithOwner 2>"$GH_ERR") || NWO=""
 [ -n "$NWO" ] || fail 1 "cannot read this repo's name (gh: $(gh_err_tail))"
 for list in himmel-adapters.json himmel-adopted.json; do
     [ -f "$ANCHOR/scripts/guardrails/$list" ] || fail 1 "scripts/guardrails/$list is missing: whether $NWO is an adapter or adopted repo cannot be shown"
@@ -274,8 +274,8 @@ done
 add_check 1 pass
 
 : > "$GH_ERR"
-DEFAULT_BRANCH=$("$GH_BIN" repo view "$NWO" --json defaultBranchRef --jq '.defaultBranchRef.name // ""' 2>>"$GH_ERR") || DEFAULT_BRANCH=""  # swallow-ok: an empty value escalates at check 2 below
-VIEW=$("$GH_BIN" pr view "$PR" -R "$NWO" --json state,headRefOid,baseRefName,body,title 2>>"$GH_ERR") || VIEW=""  # swallow-ok: an empty value escalates at check 2 below
+DEFAULT_BRANCH=$("$GH_BIN" repo view "$NWO" --json defaultBranchRef --jq '.defaultBranchRef.name // ""' 2>>"$GH_ERR") || DEFAULT_BRANCH=""
+VIEW=$("$GH_BIN" pr view "$PR" -R "$NWO" --json state,headRefOid,baseRefName,body,title 2>>"$GH_ERR") || VIEW=""
 FIELDS=$(jq -r '[.state, .headRefOid, .baseRefName] | @tsv' <<< "$VIEW" 2>/dev/null) || FIELDS=""  # swallow-ok: an empty value escalates at check 2 below
 BODY_RC=0
 PR_BODY=$(jq -r '.body // ""' <<< "$VIEW" 2>/dev/null) || BODY_RC=1  # swallow-ok: BODY_RC fails check 3 as an unreadable remainder
@@ -310,7 +310,7 @@ REM_KIND=""; REM_BAD=""
 if [ "$BODY_RC" -ne 0 ]; then
     REM_BAD="the PR body cannot be read"
 else
-    REM_KEY=$( . "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1 || exit 3; ticket_key_from_title "$PR_VIEW_TITLE" ) || REM_KEY=""  # swallow-ok: no key is an unreadable remainder, failed below
+    REM_KEY=$( . "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1 || exit 3; ticket_key_from_title "$PR_VIEW_TITLE" ) || REM_KEY=""
     if [ -z "$REM_KEY" ]; then
         REM_BAD="no [KEY] in the PR title"
     elif [ ! -f "$ANCHOR/scripts/lib/pr_remainder.py" ]; then
@@ -438,7 +438,7 @@ pending_check() {
     fail 5 "judge-pending: judge $pq was dispatched for head ${SHA:0:8} at $pat and has no verdict yet$stale"
 }
 withdraw_go() {
-    rm -f "$GO_FILE" 2>/dev/null  # swallow-ok: the existence test on the next line decides
+    rm -f "$GO_FILE" 2>/dev/null
     if [ -e "$GO_FILE" ] || [ -L "$GO_FILE" ]; then
         fail 9 "GO file $GO_FILE stands unsent after a failed withdraw: delete it now, silent-go-merge.sh may merge on it after 45 min ($2)"
     fi
@@ -673,15 +673,15 @@ fi
 GO_RC=0
 GO_OUT=$(bash "$HERE/go.sh" --no-deliver --model auto-go --effort script --contract "$CONTRACT" ${GO_QID:+--trust-reviewed "$GO_QID"} "$PR" "$SHA" 2>&1) || GO_RC=$?
 if [ "$GO_RC" -ne 0 ]; then
-    GO_WHY=$(printf '%s\n' "$GO_OUT" | grep -m1 -E '^go: ') || GO_WHY=$(first_line "$GO_OUT")  # swallow-ok: no go: line falls back to the first output line
-    [ "$GO_RC" -ne 12 ] || fail 7 "go.sh exit 12: $(printf '%s\n' "$GO_OUT" | grep -m1 -E '^REFUSE-PAIR ' || printf '%s' "$GO_WHY")"  # swallow-ok: no REFUSE-PAIR line falls back to the go: line
+    GO_WHY=$(printf '%s\n' "$GO_OUT" | grep -m1 -E '^go: ') || GO_WHY=$(first_line "$GO_OUT")
+    [ "$GO_RC" -ne 12 ] || fail 7 "go.sh exit 12: $(printf '%s\n' "$GO_OUT" | grep -m1 -E '^REFUSE-PAIR ' || printf '%s' "$GO_WHY")"
     fail 9 "go.sh exit $GO_RC: $GO_WHY${CARRY_FROM:+ (the delta no-op record for $GO_QID at ${SHA:0:8}, written before go.sh ran, stays under verdicts/$GO_QID)}"
 fi
 GO_FILE="${GO_OUT##*$'\n'}"
 case "$GO_FILE" in
     */.locks/go/"$PR.$SHA") ;;
     *)
-        GO_SEEN=$(printf '%s\n' "$GO_OUT" | grep -m1 -E "/\.locks/go/${PR}\.${SHA}\$") || GO_SEEN=".locks/go/$PR.$SHA"  # swallow-ok: no such line falls back to the relative path
+        GO_SEEN=$(printf '%s\n' "$GO_OUT" | grep -m1 -E "/\.locks/go/${PR}\.${SHA}\$") || GO_SEEN=".locks/go/$PR.$SHA"
         A_GOFILE="$GO_SEEN"
         fail 9 "go.sh exited 0 but its last line is not the GO file path for PR $PR at $SHA; a GO file may exist at .locks/go/$PR.$SHA ($GO_SEEN)" ;;
 esac

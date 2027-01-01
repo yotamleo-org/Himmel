@@ -360,7 +360,7 @@ def mirror_title(key):
                 if i > 60:
                     break
     except OSError:
-        pass  # swallow-ok: no mirror file names no title; the key still prints
+        pass
     return ''
 
 

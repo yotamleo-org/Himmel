@@ -82,7 +82,7 @@ RG_ERR_TXT=$(cat "$RG_ERR" 2>/dev/null) || RG_ERR_TXT=""  # read-sink-ok: our ow
 [ "$RG_ERR" = /dev/null ] || rm -f "$RG_ERR"
 TRUST_OUT=""
 if [ -z "$NWO" ] || [ -z "$DEFAULT_BRANCH" ]; then
-    if ( . "$HERE/../../lib/gh-quota.sh" 2>/dev/null && ghq_is_rate_limited "$RG_ERR_TXT" ); then  # swallow-ok: an unreadable lib reads as not a rate limit, which keeps the plain TRUST refusal below
+    if ( . "$HERE/../../lib/gh-quota.sh" 2>/dev/null && ghq_is_rate_limited "$RG_ERR_TXT" ); then
         ( . "$HERE/../../lib/gh-quota.sh" 2>/dev/null && ghq_line main graphql ready-go.sh rate-limit ) || true
         echo "READY-GO: not evaluated - the repo read (gh repo view) was refused, so the trust check could not run; nothing was judged, no GO line"
         exit 5

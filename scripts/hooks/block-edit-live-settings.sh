@@ -820,7 +820,7 @@ _agy_strip_own_worktrees() {
 _foreign_repo() {
     local common="$1" mine=""
     [ "${HIMMEL_ANTIGRAVITY_FOREIGN:-}" = 1 ] || return 1
-    mine=$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: an unread repo is not foreign, so the deny stays
+    mine=$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     mine=$(canon "$mine") || return 1
     [ -n "$mine" ] && [ "$common" != "$mine" ]
 }
@@ -1042,8 +1042,8 @@ _host_script_vouched() {
         *) return 1 ;;
     esac
     [ "$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" = "$root" ] || return 1 # swallow-ok: no answer means the script is not vouched
-    a=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no answer means the script is not vouched
-    b=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no answer means the script is not vouched
+    a=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    b=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     [ -n "$a" ] && [ "$a" = "$b" ]
 }
 
@@ -4028,7 +4028,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             if { [ -r "$SCRIPT_DIR/../lib/bash-ast.sh" ] && . "$SCRIPT_DIR/../lib/bash-ast.sh"; } 2>/dev/null; then
                 hd_rc=0
                 hd_pos=$(bash_ast_positions "$cmd"$'\n'__after_the_bodies__ 2>/dev/null) || hd_rc=$? # swallow-ok: the rc is read next
-                [ "$hd_rc" -ne 0 ] || printf '%s' "$cmd" | shfmt -ln bash --to-json >/dev/null 2>&1 || hd_rc=3 # swallow-ok: 3 keeps the whole command
+                [ "$hd_rc" -ne 0 ] || printf '%s' "$cmd" | shfmt -ln bash --to-json >/dev/null 2>&1 || hd_rc=3
                 if [ "$hd_rc" -eq 2 ]; then
                     SHFMT_NOTE=1
                 elif [ "$hd_rc" -eq 0 ]; then
@@ -4084,7 +4084,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                             | join(" ")] | join(" ; ")
                         elif saved_note(true; true) or (map(select(any(.in[]; . == "subst") | not))
                             | saved_note(true; true) and (saved_note(written_out; tee_target) | not)) then "open target"
-                        else empty end' 2>/dev/null) || hd_text="" # swallow-ok: an empty text keeps the whole command
+                        else empty end' 2>/dev/null) || hd_text=""
                     if [ "$hd_text" = "open target" ]; then
                         OPEN_TARGET=1
                     elif [ -n "$hd_text" ]; then

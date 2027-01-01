@@ -57,7 +57,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 if [ -z "$root" ]; then
-    root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "check-doc-literals: not in a git work tree" >&2; exit 2; } # swallow-ok: the failure is reported and exits 2 right here
+    root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "check-doc-literals: not in a git work tree" >&2; exit 2; }
 fi
 git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || { echo "check-doc-literals: $root is not a git work tree" >&2; exit 2; }
 

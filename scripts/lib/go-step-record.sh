@@ -15,7 +15,7 @@ go_step_record() {
     [ -f "$cli" ] || return 0
     if command -v timeout >/dev/null 2>&1; then to="timeout 20"; elif command -v gtimeout >/dev/null 2>&1; then to="gtimeout 20"; fi
     # shellcheck disable=SC2086  # $to is empty or a two-word prefix
-    $to node "$cli" go-step set "$ticket" "$pr" "$head" "$step" --source-key "go-$step-$pr-$head" >/dev/null 2>&1 </dev/null || true  # swallow-ok: recording a step is advisory and never blocks the GO or the merge
+    $to node "$cli" go-step set "$ticket" "$pr" "$head" "$step" --source-key "go-$step-$pr-$head" >/dev/null 2>&1 </dev/null || true
     return 0
 }
 

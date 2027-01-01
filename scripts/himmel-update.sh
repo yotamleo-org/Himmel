@@ -1894,7 +1894,7 @@ update_config_ui() {
         fi
     fi
     if [ "$state" = "active" ] || [ "$state" = "activating" ] || [ "$state" = "failed" ]; then
-        systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true  # swallow-ok: nothing to reset on a healthy unit
+        systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
         if systemctl --user restart "$unit" >/dev/null 2>&1; then
             if config_ui_confirm_up "$unit"; then
                 rm -f "$pending"

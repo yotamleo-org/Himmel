@@ -110,7 +110,7 @@ resume_pred_ran() {
     local doc="$1" key="$2" base stem dir tok letter prev root f fstem ftok p k cand="" ptitle count=0 ptoks=()
     base="${doc##*/}"; stem="${base%.md}"
     case "$stem" in *-RESUME) ;; *) return 1 ;; esac
-    tok="$(printf '%s\n' "$stem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || tok=""  # swallow-ok: no worker token means no predecessor, which can only refuse
+    tok="$(printf '%s\n' "$stem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || tok=""
     [ -n "$tok" ] || return 1
     letter="${tok: -1}"
     case "$letter" in [b-z]) ;; *) return 1 ;; esac
@@ -124,7 +124,7 @@ resume_pred_ran() {
         [ "$fstem" != "$base" ] || continue
         fstem="${fstem%.md}"
         case "$fstem" in "$key"-*) ;; *) continue ;; esac
-        ftok="$(printf '%s\n' "$fstem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || ftok=""  # swallow-ok: no worker token means not a candidate
+        ftok="$(printf '%s\n' "$fstem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || ftok=""
         for p in "${ptoks[@]}"; do
             [ "$ftok" = "$p" ] || continue
             grep -q '^## Results' "$f" || continue  # read-sink-ok: the candidate is a file beside the brief being linted
@@ -199,7 +199,7 @@ try:
     import holds  # noqa: E402
     tokens = [p for _kind, p in holds.parse_text('\n'.join(lines), os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(cli)))))]
     basis = ' '.join(tokens)
-except Exception:  # swallow-ok: a broken holds.py must not fail the core check; it falls back to the raw split of the Writes text
+except Exception:
     tokens = [t.rstrip('.,;:)]') for t in re.findall(r'[\w.+@/-]+', text)]
     basis = ''
 sibling_paths = minerva_siblings.sibling_set(basis, doc_state_root)
@@ -321,7 +321,7 @@ def open_prs(key):
                 pass
             try:
                 p.wait(timeout=1)
-            except Exception:  # swallow-ok: the exit that follows is the answer
+            except Exception:
                 pass
         os._exit(3)
     try:
@@ -370,7 +370,7 @@ def open_prs(key):
         return [r['number'] for r in rows if r['state'] == 'OPEN' and named.search(r['title'])], None
     except ValueError:
         return None, 'unparseable reply'
-    except Exception as e:  # swallow-ok: every failure is reported as the why of a refusal
+    except Exception as e:
         return None, '%s: %s' % (step, e)
     finally:
         for s, h in old.items():

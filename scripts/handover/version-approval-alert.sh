@@ -20,7 +20,7 @@ export LC_ALL=C.UTF-8
 [ "$#" -eq 5 ] || { echo "usage: version-approval-alert.sh <key> <version> <decision> <open> <words-file>" >&2; exit 2; }
 key="$1" version="$2" decision="$3" open="$4" words_file="$5"
 
-words="$(cat -- "$words_file" 2>/dev/null)" || { echo "version-approval-alert: cannot read the words file $words_file; nothing sent" >&2; exit 1; }  # swallow-ok: a failed read exits 1 here and sends nothing
+words="$(cat -- "$words_file" 2>/dev/null)" || { echo "version-approval-alert: cannot read the words file $words_file; nothing sent" >&2; exit 1; }
 max=500
 if [ "${#words}" -gt "$max" ]; then
     words="${words:0:$max} [${#words} characters, $(( ${#words} - max )) left out]"

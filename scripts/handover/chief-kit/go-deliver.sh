@@ -56,7 +56,7 @@ _gd_block_token() {
 
 gd_live_token() {
     local t
-    t=$(_gd_block_token "$1" workers "$2") || t=""  # swallow-ok: no workers: span is rc 1 below
+    t=$(_gd_block_token "$1" workers "$2") || t=""
     [ -n "$t" ] || return 1
     printf '%s\n' "$t"
 }
@@ -79,15 +79,15 @@ gd_worker_token() {
         1|3) ;;
         *) return 2 ;;
     esac
-    t=$(gd_live_token "$1" "$2") || t=""  # swallow-ok: no live token falls to the brief's below
-    gd_token_usable "$t" || t=$(gd_brief_token "$3") || t=""  # swallow-ok: no brief token is rc 1 below
+    t=$(gd_live_token "$1" "$2") || t=""
+    gd_token_usable "$t" || t=$(gd_brief_token "$3") || t=""
     gd_token_usable "$t" || return 1
     printf '%s\n' "$t"
 }
 
 gd_worker_map() {
     local rows label wdoc lane wpr
-    rows=$(jq -r '(.workers // [])[]? | [.label, .doc, (.lane // "unknown")] | @tsv' "$1" 2>/dev/null) || return 1  # swallow-ok: an unreadable manifest is rc 1, which each caller reports
+    rows=$(jq -r '(.workers // [])[]? | [.label, .doc, (.lane // "unknown")] | @tsv' "$1" 2>/dev/null) || return 1
     while IFS=$'\t' read -r label wdoc lane; do
         [ -n "$label" ] && [ -f "$wdoc" ] && [ -r "$wdoc" ] || continue
         wpr=$(doc_pr "$wdoc"); [ -n "$wpr" ] || continue
@@ -113,7 +113,7 @@ gd_census() {
         # shellcheck disable=SC2016  # $1 is the child shell's argument
         out=$(${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 10} bash -c '. "$1" 2>/dev/null || exit 1; claude_sessions' _ "$_GD_CENSUS_LIB" 2>/dev/null) || out=""  # swallow-ok: as above
     fi
-    printf '%s\n' "$out" | grep -v '^#' || true  # swallow-ok: no rows is an empty census
+    printf '%s\n' "$out" | grep -v '^#' || true
 }
 
 gd_session() {

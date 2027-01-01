@@ -190,7 +190,7 @@ rr_start_outer() {
     if [ "$pp" != "$PPID" ]; then why="ps cannot confirm the caller"
     elif ! command -v sleep >/dev/null 2>&1; then why="no sleep on PATH"
     # prim-ok: fixture copies of this script have no scripts/lib/prim.sh
-    elif ! rr_dir="$(mktemp -d "${TMPDIR:-/tmp}/review-round-start.XXXXXX" 2>/dev/null)"; then why="no temp dir"  # swallow-ok: a failed mktemp leaves start unsplit, and the stderr line says why
+    elif ! rr_dir="$(mktemp -d "${TMPDIR:-/tmp}/review-round-start.XXXXXX" 2>/dev/null)"; then why="no temp dir"
     fi
     if [ -n "$why" ]; then
         rr_dir=""
@@ -860,7 +860,6 @@ reviewed_head() {
     if [ -f "$delta_state" ] && [ ! -L "$delta_state" ]; then
         IFS= read -r _rh_delta < "$delta_state" 2>/dev/null || _rh_delta=""
     fi
-    # swallow-ok: a missing or unreadable .head.prev is no candidate
     _rh_prev="$(state_sha "$prev_state")" || _rh_prev=""
     anchor_of "$_rh_head" "$_rh_delta" "$_rh_prev"
 }
@@ -1163,7 +1162,6 @@ give_back_check() {
         *) _gb_wait=1 ;;
     esac
     if [ "$_gb_wait" = 1 ] && snap_young; then gb_why="a dead round at $gb_head is younger than two hours ($snap_left min left)"; return 8; fi
-    # swallow-ok: an unreadable round file reads as moved, which refuses
     _gb_files="$(snap_node check "$snap_state" "${snap_list[@]}")" || _gb_files=moved
     [ "$_gb_files" != moved ] || { gb_why="a round file on $branch changed after the round at $gb_head started (a grant)"; return 8; }
     { [ ! -e "$outage_state" ] && [ ! -L "$outage_state" ]; } || { [ -f "$outage_state" ] && [ ! -L "$outage_state" ] && [ -r "$outage_state" ]; } \
@@ -1180,11 +1178,9 @@ give_back_check() {
     [ "$gb_n" -lt "$UNANSWERED_GIVEBACK_MAX" ] || { gb_why="the outage bound ($UNANSWERED_GIVEBACK_MAX given-back rounds) is reached, so the round counts"; return 8; }
     gb_R="$(snap_node bytes "$snap_state" round af)" || { gb_why="cannot read the round the start at $gb_head spent"; return 8; }
     gb_R="${gb_R%%$'\n'*}"
-    # swallow-ok: a missing or unreadable before-file is no candidate for the target
     _gb_h="$(snap_before_sha head)" || _gb_h=""
     _gb_p="$(snap_before_sha prev)" || _gb_p=""
     _gb_d="$(snap_node bytes "$snap_state" delta b)" || _gb_d=""
-    # swallow-ok: no answered head in the before-files removes .head
     gb_T="$(anchor_of "$_gb_h" "${_gb_d%%$'\n'*}" "$_gb_p")" || gb_T=""
     return 0
 }
@@ -2125,7 +2121,6 @@ delta_check() {
             delta_trigger="${pend_trigger:-fix}"
             delta_reuse=1
             delta_class=work
-            # swallow-ok: a pending pair whose increment cannot be read reviews from R, as before
             increment_of "$delta_from" "$delta_to" || inc_l="$delta_from"
             return 0
         fi
@@ -2162,7 +2157,6 @@ EOF
     fi
     delta_repeat=0
     if [ "$delta_from" = "$delta_to" ] && ! head_reviewed "$delta_from"; then
-        # swallow-ok: a missing or unreadable .head.prev is no candidate
         repeat_prev="$(state_sha "$prev_state")" || repeat_prev=""
         if repeat_from="$(anchor_of "$delta_to" "$delta_used" "$repeat_prev")"; then
             delta_from="$repeat_from"
@@ -2271,7 +2265,6 @@ delta_refuse() {
 }
 
 if [ "$verb" = "judge-go" ]; then
-    # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! jg_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$jg_head" ]; then
         echo "review-round: --head $head_sha does not resolve to a commit" >&2
         exit 2
@@ -2296,7 +2289,7 @@ if [ "$verb" = "judge-go" ]; then
         . "$HIMMEL_ROOT/scripts/lib/open-review-threads.sh" || { echo "review-round: cannot load open-review-threads.sh - cross-family judge-go refused" >&2; exit 8; }
         # shellcheck source=scripts/lib/timeout-bin.sh
         # shellcheck disable=SC1091
-        . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: timeout binary is optional
+        . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
         # shellcheck source=scripts/lib/go-gate.sh
         # shellcheck disable=SC1091
         . "$HIMMEL_ROOT/scripts/lib/go-gate.sh" || { echo "review-round: cannot load go-gate.sh - cross-family judge-go refused" >&2; exit 8; }
@@ -2321,7 +2314,7 @@ if [ "$verb" = "judge-go" ]; then
             cf_repo="$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')"  # swallow-ok: empty repo fails closed below
         fi
         [ -n "$cf_repo" ] || { echo "review-round: cannot resolve repo for PR #$pr - cross-family judge-go refused" >&2; exit 8; }
-        if ! cf_th="$(open_review_threads '{owner}' '{repo}' "$pr" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" 2>/dev/null)"; then  # swallow-ok: failed thread query fails closed right here
+        if ! cf_th="$(open_review_threads '{owner}' '{repo}' "$pr" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" 2>/dev/null)"; then
             echo "review-round: cannot read unresolved review threads for PR #$pr - cross-family judge-go refused" >&2
             exit 8
         fi
@@ -2429,7 +2422,6 @@ if [ "$verb" = "judge-go" ]; then
         exit 0
     fi
     jg_note=""
-    # swallow-ok: an unread thread list is named on the next lines and the GO goes on
     if ! jg_th="$(judge_go_threads)"; then
         echo "review-round: WARNING - could not read the review threads of the open PR of $branch; this judge GO is not checked against open threads (check-ci still refuses the merge over one)" >&2
     elif [ "${jg_th%%$'\n'*}" != 0 ]; then
@@ -2451,7 +2443,6 @@ if [ "$verb" = "judge-go" ]; then
     if [ -z "$jg_repeat" ] && [ "$round" -lt 3 ]; then
         jg_short="review-round: $branch has run $round of 3 full rounds - run /pr-check, a judge GO does not replace an available round"
     else
-        # swallow-ok: no critic-reviewed head in the start records leaves jg_from empty, which is refused (exit 8)
         jg_from="$(reviewed_head)" || jg_from=""
         if [ -z "$jg_from" ] || ! git merge-base --is-ancestor "$jg_from" "$jg_head" 2>/dev/null; then
             jg_short="review-round: $jg_head does not descend from a critic-reviewed head of $branch - the judge GO is refused"
@@ -2484,7 +2475,6 @@ if [ "$verb" = "judge-go" ]; then
 fi
 
 if [ "$verb" = "settle" ]; then
-    # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! st_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$st_head" ]; then
         echo "review-round: --head $head_sha does not resolve to a commit" >&2
         exit 2
@@ -2504,7 +2494,6 @@ if [ "$verb" = "settle" ]; then
 fi
 
 if [ "$verb" = "abort" ] && [ "$unanswered" -eq 1 ]; then
-    # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! ab_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$ab_head" ]; then
         echo "review-round: --head $head_sha does not resolve to a commit" >&2
         exit 2
@@ -2543,7 +2532,6 @@ EOF
             esac
         fi
         if [ "$ua_rc" -eq 0 ]; then
-            # swallow-ok: an unreadable round file reads as moved, which exits 9
             ua_chk="$(snap_node check-resume "$snap_state" "$ua_T" "${snap_list[@]}")" || ua_chk=moved
             if [ "$ua_chk" != ok ]; then
                 echo "review-round: a round file changed after the give-back on $ab_head was charged; cr-reset.sh moves the snapshot aside" >&2
@@ -2552,7 +2540,6 @@ EOF
         fi
         [ "$ua_rc" -ne 0 ] || ua_finish
     else
-        # swallow-ok: a missing or unreadable .head is "not --head" (exit 1)
         ab_cur="$(state_sha "$head_state")" || ab_cur=""
         if [ "$ab_cur" != "$ab_head" ]; then
             echo "review-round: $ab_head is not the head the last counted round on $branch ran on (${ab_cur:-none}) - nothing to give back" >&2
@@ -2586,7 +2573,6 @@ EOF
     exit "$ua_rc"
 fi
 if [ "$verb" = "abort" ]; then
-    # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! ab_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$ab_head" ]; then
         echo "review-round: --head $head_sha does not resolve to a commit" >&2
         exit 2
@@ -2594,7 +2580,6 @@ if [ "$verb" = "abort" ]; then
     counter_lock || exit 5
     ab_rc=0
     read_round || ab_rc=5
-    # swallow-ok: a missing or unreadable .head is "not --head" (exit 1)
     ab_cur="$(state_sha "$head_state")" || ab_cur=""
     ab_snap=0
     snap_rc=0
@@ -2648,10 +2633,8 @@ if [ "$verb" = "abort" ]; then
         # swallow-ok: a missing counter file after the restore reads as zero
         ab_round="$(cat "$state" 2>/dev/null)" || ab_round=""
         ab_round="${ab_round:-0}"
-        # swallow-ok: no .head after the restore prints none
         ab_back="$(state_sha "$head_state")" || ab_back=""
     else
-        # swallow-ok: no critic-reviewed head in the start records removes .head below
         ab_back="$(reviewed_head)" || ab_back=""
         ab_to=""
         if [ -f "$delta_state" ] && [ ! -L "$delta_state" ]; then
@@ -2901,7 +2884,6 @@ if [ "$verb" = "start" ]; then
             exit 8
         fi
         snap_who="$(snap_starter)"
-        # swallow-ok: an unreadable round file reads as moved, which never restores
         snap_files="$(snap_node check "$snap_state" "${snap_list[@]}")" || snap_files=moved
         snap_rc=0
         if [ "$snap_seen" = "seen" ]; then
@@ -3670,7 +3652,6 @@ if [ ! -f "$ledger" ]; then
 fi
 scope_head="" scope_class="" scope_post=""
 if [ -f "$scope_state" ] && [ ! -L "$scope_state" ]; then
-    # swallow-ok: an unreadable .scope names no head, so the .delta and .round tests decide
     read -r scope_head scope_class scope_post _ < "$scope_state" 2>/dev/null || scope_head=""
 fi
 scope_known=0

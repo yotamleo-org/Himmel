@@ -186,7 +186,7 @@ read_pr_answers() {
     local pr="$1" head="$2" branch="$3" qids q out rc=0 approvals="" f
     qids=$(go_pr_qids "$V" "$pr" "$head") || { BAD=$qids; return; }
     for q in $qids; do
-        if out=$(GH=false go_trust_verdict "$ROOT" "$q" "$head" "$ANCHOR" "$pr" "" "$ANCHOR" 2>/dev/null); then  # swallow-ok: a failure is not approved, its reason is on stdout
+        if out=$(GH=false go_trust_verdict "$ROOT" "$q" "$head" "$ANCHOR" "$pr" "" "$ANCHOR" 2>/dev/null); then
             approvals="$approvals $q"
         else
             case "$out" in

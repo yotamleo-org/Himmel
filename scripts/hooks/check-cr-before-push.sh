@@ -161,7 +161,7 @@ canonicalize_endpoint() {
 
 follow_gitpath() {
     local p="$1" abs line gdir
-    if abs=$(cd -P "$p" 2>/dev/null && pwd -P) && [ -n "$abs" ]; then # swallow-ok: a failed cd falls through to the gitfile rule, then the next candidate, then fails closed
+    if abs=$(cd -P "$p" 2>/dev/null && pwd -P) && [ -n "$abs" ]; then
         printf '%s\n' "$abs"; return 0
     fi
     if [ -f "$p" ]; then
@@ -174,7 +174,7 @@ follow_gitpath() {
                     /*) ;;
                     *) gdir="$(dirname "$p")/$gdir" ;;
                 esac
-                if abs=$(cd -P "$gdir" 2>/dev/null && pwd -P) && [ -n "$abs" ]; then # swallow-ok: a gitdir that does not resolve falls to the next candidate, then fails closed
+                if abs=$(cd -P "$gdir" 2>/dev/null && pwd -P) && [ -n "$abs" ]; then
                     printf '%s\n' "$abs"; return 0
                 fi
                 ;;

@@ -733,7 +733,7 @@ BK="$tmp/bk"; BKLOG="$tmp/bk-argv.log"; mkdir -p "$BK"
 export BRIEF_LINT_MIRROR="$tmp/cg-mirror" BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" BRIEF_LINT_TEST_BUCKET="$BK" BRIEF_LINT_TEST_LOG="$BKLOG"
 bk_set() { printf '%s\n' "$2" > "$BK/$1"; }
 bk_lint() { rc=0; : > "$BKLOG"; err="$(env "$@" 2>&1 >/dev/null)" || rc=$?; }
-bk_calls() { grep -c 'bucket-check' "$BKLOG" || true; }  # swallow-ok: grep -c exits 1 on a count of 0
+bk_calls() { grep -c 'bucket-check' "$BKLOG" || true; }
 in_order() { local s="$1" p; shift; for p in "$@"; do case "$s" in *"$p"*) s="${s#*"$p"}" ;; *) return 1 ;; esac; done; }
 RES0='## Results (newest at the bottom)'
 for k in 9421 9422 9423 9424 9425 9426 9427 9428 9429 9430 9431 9432 9433 9434 9435 9436 9437 9438 9439; do cg_ticket "HIMMEL-$k" Task Medium; done
@@ -914,7 +914,7 @@ hl_lint() {
     local n="$1"; shift; rc=0; : > "$HLLOG"
     err="$(env BRIEF_LINT_MIRROR="$HL/$n" BRIEF_LINT_JIRA_CLI="$HL/stub/index.js" BRIEF_LINT_TEST_LOG="$HLLOG" "$@" 2>&1 >/dev/null)" || rc=$?
 }
-hl_n() { grep -c "$1" "$HLLOG" || true; }  # swallow-ok: grep -c exits 1 on a count of 0
+hl_n() { grep -c "$1" "$HLLOG" || true; }
 hl_alive() {
     local s; s="$(ps -o stat= -p "$1" 2>/dev/null)" || { kill -0 "$1" 2>/dev/null; return; }
     case "$s" in ""|Z*) return 1 ;; esac

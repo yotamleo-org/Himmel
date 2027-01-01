@@ -2563,7 +2563,7 @@ _parallel_deny_load() {
   local _pd_glob _pd_reason
   local _pd_text
   [ -f "$parallel_deny_file" ] || return 1
-  _pd_text=$(cat -- "$parallel_deny_file" 2>/dev/null) || return 1  # swallow-ok: an unreadable deny list returns 1 and the caller refuses the run
+  _pd_text=$(cat -- "$parallel_deny_file" 2>/dev/null) || return 1
   parallel_deny=""
   while read -r _pd_glob _pd_reason || [ -n "$_pd_glob" ]; do
     case "$_pd_glob" in ''|'#'*) continue ;; esac

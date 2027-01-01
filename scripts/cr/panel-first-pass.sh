@@ -266,7 +266,7 @@ if [ -n "$PR" ]; then
     fi
     db_sha=""
     if [ -n "$db" ]; then
-        db_sha="$(outside_pr_merge_base "$PR" "$db")" || db_sha=""   # swallow-ok: an empty merge base is refused on the next line (exit 7)
+        db_sha="$(outside_pr_merge_base "$PR" "$db")" || db_sha=""
     fi
     if [ -z "$db_sha" ] || [ -z "$pr_head_name" ]; then
         echo "panel-first-pass ABORT - could not read PR #$PR's base and head branch names, or its merge base with refs/himmel/outside/$PR. Nothing was reviewed and nothing was recorded." >&2
@@ -463,7 +463,6 @@ GUEOF
             if [ -n "${gu_loud:-}" ]; then
                 gu_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --unanswered --branch "$BRANCH" --head "$HEAD_SHA" ${gu_ev[@]+"${gu_ev[@]}"})" || gu_rc=$?
             else
-                # swallow-ok: a refusal or error keeps the round counted and says nothing; the redirect sits outside $(...) so the abort's parent stays this script, the caller its start recorded
                 { gu_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --unanswered --branch "$BRANCH" --head "$HEAD_SHA" ${gu_ev[@]+"${gu_ev[@]}"})"; } 2>/dev/null || gu_rc=$?
             fi
             gu_n=$((gu_n + 1))
@@ -477,7 +476,7 @@ GUEOF
     }
     give_back_retry_pin() {
         [ -z "$PR" ] || give_back 7
-        if { grb_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --branch "$BRANCH" --head "$HEAD_SHA")"; } 2>/dev/null; then  # swallow-ok: a refusal falls through to the unanswered give-back below, which says what happened
+        if { grb_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --branch "$BRANCH" --head "$HEAD_SHA")"; } 2>/dev/null; then
             echo "panel-first-pass: the aborted round was given back (round, reviewed head: $grb_out)" >&2
         else
             panel_avail_lines="$first_avail_lines"

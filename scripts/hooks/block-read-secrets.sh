@@ -1806,7 +1806,7 @@ rs_unroll() {
     # shellcheck source=../lib/timeout-bin.sh
     tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means no loop render, so the command is judged as written
     [ -n "$tmo" ] || return 1
-    tree=$(printf '%s' "$2" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || return 1 # swallow-ok: a command shfmt cannot read is judged as written
+    tree=$(printf '%s' "$2" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || return 1
     out=$(printf '%s' "$tree" | HOME=/dev/null "$tmo" 5 jq -c --arg mode "$mode" --argjson cap "$cap" --argjson progs "$RS_UNROLL_PROGS" "$RS_UNROLL_JQ" 2>/dev/null) || # swallow-ok: the failure sets RS_UNROLL_WHY, which denies
         { RS_UNROLL_WHY='the loop could not be written out per item'; return 1; }
     case "$out" in
@@ -1817,7 +1817,7 @@ rs_unroll() {
         { RS_UNROLL_WHY='shfmt could not print the loop written out per item (it needs shfmt 3 with --from-json)'; return 1; }
     [ "${#RS_UNROLLED}" -le "$max" ] || { RS_UNROLL_WHY=over; return 1; }
     [ "$mode" = prove ] || return 0
-    if ! back=$(printf '%s' "$RS_UNROLLED" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || # swallow-ok: a failed re-parse sets RS_UNROLL_WHY, which denies
+    if ! back=$(printf '%s' "$RS_UNROLLED" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) ||
         ! printf '%s\n%s\n' "$out" "$back" | HOME=/dev/null "$tmo" 5 jq -se --arg mode same --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" >/dev/null 2>&1; then
         RS_UNROLL_WHY='the loop written out per item does not parse back to itself'
         return 1

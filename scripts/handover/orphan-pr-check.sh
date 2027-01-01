@@ -119,7 +119,7 @@ head_segments() {
 
 held_entries() {
     [ -r "$doc" ] || unavailable "the chief doc could not be read"
-    head_segments held < "$doc" 2>/dev/null || unavailable "the chief doc's queue: line could not be read"  # swallow-ok: a read failure exits as unavailable, never as an empty queue
+    head_segments held < "$doc" 2>/dev/null || unavailable "the chief doc's queue: line could not be read"
 }
 
 stale_key_done() {
@@ -159,7 +159,7 @@ stale_report() {
         printf 'input=%s\n' "$input"
         return 0
     fi
-    rows="$(head_segments all <<< "$text")" || unavailable "the chief doc's queue: line could not be read"  # swallow-ok: a read failure exits as unavailable, never as an empty queue
+    rows="$(head_segments all <<< "$text")" || unavailable "the chief doc's queue: line could not be read"
     need_prs="$(awk -F'\t' '$1 != "other" && $8 == 0 && $9 ~ /#/ { f = 1 } END { print f + 0 }' <<< "$rows")"
     pr_states=""
     if [ "$need_prs" = 1 ]; then
@@ -173,7 +173,7 @@ stale_report() {
         fi
         [ -n "$prs_json" ] || unavailable "the PR list could not be read"
         printf '%s\n' "$prs_json" | jq -e 'type == "array" and all(.[]; type == "object" and (.number | type == "number") and (.state | type == "string"))' >/dev/null 2>&1 \
-            || unavailable "the PR list is not an array of PRs"  # swallow-ok: a malformed list exits as unavailable, never as a flag
+            || unavailable "the PR list is not an array of PRs"
         pr_states="$(printf '%s\n' "$prs_json" | jq -r '.[] | "\(.number) \(.state)"' 2>/dev/null)" || unavailable "the PR list could not be filtered"  # swallow-ok: a filter failure exits as unavailable, never as a flag
     fi
     stale_mirror="$mirror_arg"
@@ -241,7 +241,7 @@ else
 fi
 [ -n "$prs_json" ] || unavailable "the open-PR list could not be read"
 printf '%s\n' "$prs_json" | jq -e 'type == "array" and all(.[]; type == "object" and (.number | type == "number") and (.headRefName | type == "string"))' >/dev/null 2>&1 \
-    || unavailable "the open-PR list is not an array of PRs"  # swallow-ok: a malformed list exits as unavailable, never as an orphan
+    || unavailable "the open-PR list is not an array of PRs"
 
 if [ "$mode" = gone ]; then
     open_nums="$(printf '%s\n' "$prs_json" | jq -r '[.[].number | tostring] | join(" ")' 2>/dev/null)" || unavailable "the open-PR list could not be filtered"  # swallow-ok: a filter failure exits as unavailable, never as a drop

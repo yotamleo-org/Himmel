@@ -53,7 +53,7 @@ jira() {
     ${bound[@]+"${bound[@]}"} "$CHAIN_PLAN_JIRA_CMD" "$@"
   else
     local common
-    common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 2  # swallow-ok: no repo means no jira CLI; return 2 makes every read below REFUSE
+    common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 2
     JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" ${bound[@]+"${bound[@]}"} node "$(dirname "$common")/scripts/jira/dist/index.js" "$@"
   fi
 }
@@ -62,19 +62,19 @@ pred_refusal() {
   local key="$1" links preds p out st bad=0 s
   shift
   # shellcheck source=../../lib/timeout-bin.sh
-  . "$SCRIPT_DIR/../../lib/timeout-bin.sh" 2>/dev/null || {  # swallow-ok: a missing helper is named below and refuses the pair
+  . "$SCRIPT_DIR/../../lib/timeout-bin.sh" 2>/dev/null || {
     echo "chain-plan: cannot load $SCRIPT_DIR/../../lib/timeout-bin.sh" >&2
     echo "REFUSE-PAIR $key - unreadable"
     return 1
   }
-  links="$(jira links "$key" 2>/dev/null)" || { echo "REFUSE-PAIR $key - unreadable"; return 1; }  # swallow-ok: an unread link list is the refused pair printed here
+  links="$(jira links "$key" 2>/dev/null)" || { echo "REFUSE-PAIR $key - unreadable"; return 1; }
   preds="$(awk -F'\t' -v k="$key" '$2 != "Blocks" {next}
       match($NF, /[A-Z][A-Z0-9]*-[0-9]+ is blocked by [A-Z][A-Z0-9]*-[0-9]+/) {
         split(substr($NF, RSTART, RLENGTH), w, " "); if (w[1] == k && w[5] != k && !seen[w[5]]++) print w[5]; next}
       match($NF, /[A-Z][A-Z0-9]*-[0-9]+ blocks [A-Z][A-Z0-9]*-[0-9]+/) {
         split(substr($NF, RSTART, RLENGTH), w, " "); if (w[3] == k && w[1] != k && !seen[w[1]]++) print w[1]; next}
       {exit 1}' <<< "$links")" \
-    || { echo "REFUSE-PAIR $key - unreadable"; return 1; }  # swallow-ok: a Blocks row in an unknown format is the refused pair printed here
+    || { echo "REFUSE-PAIR $key - unreadable"; return 1; }
   for p in $preds; do
     for s in "$@"; do [ "$s" = "$p" ] && continue 2; done
     out="$(jira get "$p" 2>/dev/null)" || { echo "REFUSE-PAIR $key $p unreadable"; bad=1; continue; }  # swallow-ok: an unread status is the refused pair printed here
@@ -102,7 +102,7 @@ pred_check() {
   if ! . "$SCRIPT_DIR/../../lib/ticket-status.sh" >/dev/null 2>&1 || ! declare -F ticket_keys_from_title >/dev/null 2>&1; then
     refuse "cannot load $SCRIPT_DIR/../../lib/ticket-status.sh: the keys of PR $pr's title are unknown."
   fi
-  keys="$(ticket_keys_from_title "$title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++')" || keys=""  # swallow-ok: a title with no key gives no keys, which passes
+  keys="$(ticket_keys_from_title "$title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++')" || keys=""
   at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   if [ -z "$keys" ]; then
     echo "PRED-CHECK OK $pr head=$live keys=- at=$at"
@@ -130,7 +130,7 @@ go_check() {
     || refuse "the graph's nodes or edges are malformed (an edge without a known kind, from and to): it could hide an S1 peer. Rebuild it."
   gen="$(jq -r '.generated_at // ""' "$graph")"
   now="$(date -u +%s)"
-  if [ -z "$gen" ] || ! age="$(iso_epoch "$gen")"; then  # swallow-ok: an unparsable date REFUSEs
+  if [ -z "$gen" ] || ! age="$(iso_epoch "$gen")"; then
     refuse "the graph carries no readable generated_at: its age is unknown. Rebuild it with chain-graph.py --json."
   fi
   age=$((now - age))

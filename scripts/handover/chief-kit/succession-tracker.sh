@@ -195,7 +195,7 @@ resolve_live() {
     local rdocs rdoc tail gone="" seen="" nl='
 '
     live_n=0; live_doc=""
-    rdocs="$(jq -r --arg l "$1" "$JQ_W"'[W[] | select(.label == $l)][] | .doc // empty' "$manifest" 2>/dev/null)" || return 1  # swallow-ok: a failed listing returns 1, the caller reads the worker as missing
+    rdocs="$(jq -r --arg l "$1" "$JQ_W"'[W[] | select(.label == $l)][] | .doc // empty' "$manifest" 2>/dev/null)" || return 1
     while IFS= read -r rdoc; do
         [ -n "$rdoc" ] || continue
         if [ ! -f "$rdoc" ]; then
@@ -217,7 +217,7 @@ while IFS= read -r label; do
     [ -n "$label" ] || continue
     ldoc=""; token=""; live_n=0; live_doc=""; row_fail=0
     if [ -f "$manifest" ]; then
-        if ldoc="$(jq -r --arg l "$label" "$JQ_W"'[W[] | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)"; then  # swallow-ok: a failed lookup passes no token, so the worker is never proven closed by it
+        if ldoc="$(jq -r --arg l "$label" "$JQ_W"'[W[] | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)"; then
             token="$(entry_token "$label")"
             resolve_live "$label" "$token" || row_fail=1
         fi
@@ -228,7 +228,7 @@ while IFS= read -r label; do
     else state="$(worker_state "$ldoc" "$token")"
     fi
     if [ "$state" = closed ] && [ -f "$manifest" ]; then
-        if odocs="$(jq -r --arg l "$label" "$JQ_W"'[W[] | select(.label == $l)][1:][] | .doc // empty' "$manifest" 2>/dev/null)"; then  # swallow-ok: a failed listing leaves the worker missing in the else branch
+        if odocs="$(jq -r --arg l "$label" "$JQ_W"'[W[] | select(.label == $l)][1:][] | .doc // empty' "$manifest" 2>/dev/null)"; then
             while IFS= read -r odoc; do [ -z "$odoc" ] || doc_closed "$odoc" || state=missing; done <<< "$odocs"
         else
             state=missing

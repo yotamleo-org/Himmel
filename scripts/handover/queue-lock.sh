@@ -738,7 +738,7 @@ _ql_halted_marker() {
     [ "$((10#$tmo))" -gt 0 ] || tmo=10
     # shellcheck source=../lib/timeout-bin.sh
     # shellcheck disable=SC1091
-    . "$_QL_SCRIPT_DIR/../lib/timeout-bin.sh" 2>/dev/null || true  # swallow-ok: no timeout binary leaves _TIMEOUT_BIN empty and the append runs unbounded, as the ponytail below says
+    . "$_QL_SCRIPT_DIR/../lib/timeout-bin.sh" 2>/dev/null || true
     if ! env -u HIMMEL_BUS_NAME ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$tmo"} bash "$_QL_SCRIPT_DIR/chief-kit/append-results.sh" "$doc" \
         "HALTED — its queue lock (session=${session:-unknown}) was freed by $how with the holder provably dead and no wrap marker written" >/dev/null 2>&1; then
         echo "WARN queue-lock: could not append the HALTED bullet to '$doc' (timed out after ${tmo}s or refused; the lock is freed anyway)" >&2
@@ -1043,11 +1043,11 @@ _ql_with_queue_mutation() (
 _ql_takeover_remove_if_unchanged() {
     local lockdir="$1" raw="$2" gen="$3" claim_token="$4"
     local current_raw current_claim
-    current_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || return 2  # swallow-ok: a missing owner record refuses deletion
+    current_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || return 2
     if [ "$current_raw" != "$raw" ] || [ "$(_ql_read_gen "$lockdir")" != "$gen" ]; then
         return 2
     fi
-    current_claim=$(cat "$lockdir.claim/owner" 2>/dev/null) || return 2  # swallow-ok: a missing claim refuses deletion
+    current_claim=$(cat "$lockdir.claim/owner" 2>/dev/null) || return 2
     [ "$current_claim" = "$claim_token" ] || return 2
     rm -rf "$lockdir" 2>/dev/null
 }
@@ -1132,7 +1132,7 @@ _ql_claim_take() {
 
 _ql_force_claim_cleanup() {
     [ -n "${_QL_FORCE_CLAIM:-}" ] || return 0
-    _ql_takeover_claim_release "$_QL_FORCE_CLAIM" "${_QL_FORCE_TOKEN:-}" || true  # swallow-ok: a brand that no longer names us means the claim is already gone or another taker's, which is not ours to remove
+    _ql_takeover_claim_release "$_QL_FORCE_CLAIM" "${_QL_FORCE_TOKEN:-}" || true
     return 0
 }
 

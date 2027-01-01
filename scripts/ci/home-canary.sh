@@ -165,7 +165,7 @@ elif [ "$rc" -ne 0 ]; then
 fi
 if [ -n "$cap_alerts" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   # shellcheck disable=SC2016 # the summary's backticks are literal markdown
-  printf '### CAP-ALERT\n\n```\n%s\n```\n' "$cap_alerts" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true # swallow-ok: an unwritable summary must not turn an alert into a red
+  printf '### CAP-ALERT\n\n```\n%s\n```\n' "$cap_alerts" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 fi
 
 if [ "${HOME_CANARY_STATUS_FILE+x}" = x ]; then

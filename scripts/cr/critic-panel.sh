@@ -1192,7 +1192,7 @@ _fork_upstream_base() {
     done
     [ -n "$_fk_remote" ] || return 0
     _fk_bmb="$(git -C "$1" merge-base "$2" "$3" 2>/dev/null)" || return 0  # swallow-ok: fork detection is best effort; a failure keeps the normal base...head review
-    _ref="$(git -C "$1" symbolic-ref -q "refs/remotes/$_fk_remote/HEAD")" || return 0  # swallow-ok: no upstream default known keeps the normal base...head review
+    _ref="$(git -C "$1" symbolic-ref -q "refs/remotes/$_fk_remote/HEAD")" || return 0
     _mb="$(git -C "$1" merge-base "$_ref" "$3" 2>/dev/null)" || return 0  # swallow-ok: fork detection is best effort; a failure keeps the normal base...head review
     [ "$_mb" != "$_fk_bmb" ] || return 0
     git -C "$1" merge-base --is-ancestor "$_fk_bmb" "$_mb" 2>/dev/null || return 0

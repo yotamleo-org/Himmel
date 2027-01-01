@@ -1242,7 +1242,6 @@ SOLO_TAG=""
 solo_cfg=""
 solo_set=0
 pr_repo_root=""
-# swallow-ok: outside a git checkout there is no PR repo config, so solo stays off.
 if solo_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
     pr_repo_root=$(dirname "$solo_common")
     solo_cfg=$(git -C "$pr_repo_root" config --local --get himmel.mergeMode) && solo_set=1
@@ -2941,7 +2940,6 @@ _jira_close_on_merge() {
         local pr_body
         # swallow-ok: the merge already landed; an unreadable body makes the breadcrumb say "not recorded", it decides nothing
         pr_body=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json body -q .body 2>/dev/null)
-        # swallow-ok: the merge already landed; a reader that fails makes the breadcrumb say "not recorded", it decides nothing
         remaining=$(_pr_remainder_answer "$key" "$pr_body" | awk -F'\t' 'NF > 1 { print "Remaining: " $NF }') || remaining=""
         [ -n "$remaining" ] || remaining="Remaining: not recorded in the PR body, see PR #$pr_num."
         todo=$(_jira_breadcrumb "$repo_root" "$key" "$issue_type_json" \
@@ -3051,7 +3049,7 @@ _done_check() {
         echo "merge-on-green: check not done: the done check of $1 PR #$2 could not be started" >&2
         return 0
     fi
-    mkdir -p "${log%/*}" 2>/dev/null || true  # swallow-ok: the redirect below reports an unusable log dir
+    mkdir -p "${log%/*}" 2>/dev/null || true
     if command -v setsid >/dev/null 2>&1; then
         local scope=()
         if timeout 5 systemd-run --user --scope --quiet --collect true >/dev/null 2>&1 </dev/null; then

@@ -1297,7 +1297,7 @@ cmd_is_shell_unit_runner() {
     local LC_ALL=C c="${1%$'\n'}" root
     case "$c" in *$'\n'*|*$'\r'*|*..*) return 1 ;; esac
     [[ "$c" =~ $SR_RE ]] || return 1
-    root=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null) || return 1  # swallow-ok: an unreadable cwd is refused, never allowed
+    root=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null) || return 1
     case "$root" in /*) ;; *) return 1 ;; esac
     impacted_suites_is_anchored "$root" scripts/quiet-run.sh scripts/ci/run-shell-tests.sh
 }

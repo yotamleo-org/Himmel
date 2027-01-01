@@ -161,7 +161,6 @@ fi
 
 command -v jq >/dev/null 2>&1 || fail "unparseable-payload" "jq not on PATH"
 [ -n "$input" ] || fail "unparseable-payload" "empty stdin"
-# swallow-ok: a jq failure takes the fail branch.
 if ! tool=$(printf '%s' "$input" | jq -r '.tool_name | select(type == "string") // empty' 2>/dev/null); then
     fail "unparseable-payload" "cannot parse JSON stdin"
 fi

@@ -97,7 +97,7 @@ for raw in sys.stdin.buffer.read().split(b"\n"):
     if pc=$(command -v pre-commit) && sb=$(head -n 1 "$pc" 2> /dev/null); then
       sb=${sb#\#!}
       read -r a b <<< "$sb"
-      case "${a##*/}" in env) a=$(command -v "$b") || a="" ;; esac # swallow-ok: no resolvable interpreter, the next candidate is tried
+      case "${a##*/}" in env) a=$(command -v "$b") || a="" ;; esac
       cands=$a
     fi
     cands="$cands
@@ -131,7 +131,7 @@ sweep_plan() {
   case "$plan" in '"'* | *'
 "'*) rm -rf "$sd"; serial_sweep ;; esac
   printf '%s\n' "$plan" > "$sd/files" || { rm -rf "$sd"; serial_sweep; }
-  printf '%s\n' "$plan" | tr '\n' '\0' | xargs -0 wc -c -- > "$sd/sizes" 2>/dev/null || : # swallow-ok: a missing size only flattens the weights
+  printf '%s\n' "$plan" | tr '\n' '\0' | xargs -0 wc -c -- > "$sd/sizes" 2>/dev/null || :
   { shell_typed "$sd/files" > "$sd/shell" && [ -s "$sd/shell" ]; } || cp "$sd/files" "$sd/shell" || { rm -rf "$sd"; serial_sweep; }
   git grep -n -I -E -e "$src_re" -e "$dir_re" -- . > "$sd/grep" 2>/dev/null || [ "$?" -eq 1 ] || { rm -rf "$sd"; serial_sweep; }
   stage_t sweep_plan
@@ -376,7 +376,7 @@ sweep_dedup() {
     mode == 1 { blk = blk "\n" $0; next }
     mode == 2 { if ($0 ~ /^  https?:/) { if (!($0 in url)) { url[$0] = 1; if (pend) { print "For more information:"; pend = 0 } print } next } if ($0 == "") next; mode = 0 }
     { print }
-    END { flush() }' "$@" || rc=1 # swallow-ok: a failed dedup is an unclean sweep, never a quiet pass
+    END { flush() }' "$@" || rc=1
   stage_t sweep_dedup
 }
 sweep_all() {
@@ -397,7 +397,7 @@ sweep_all() {
 
 git() { command git -c core.quotePath=false "$@"; }
 if [ -n "$sweepfile" ]; then
-  sweeplist=$(grep -v '^$' "$sweepfile" 2> /dev/null) || sweeplist="" # swallow-ok: an unreadable or blank list is refused just below
+  sweeplist=$(grep -v '^$' "$sweepfile" 2> /dev/null) || sweeplist=""
   [ -n "$sweeplist" ] || { echo "shellcheck-pr-range: --sweep list $sweepfile is missing or empty" >&2; exit 2; }
   cache_ok=1
   sweep_all "$sweeplist"

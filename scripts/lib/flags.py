@@ -24,7 +24,7 @@ def _conf_value(key):
         try:
             lines = open(os.path.join(d, fn), encoding='utf-8', errors='replace').read().splitlines()
         except OSError:
-            continue  # swallow-ok: a missing layer falls through to the next one
+            continue
         for line in lines:
             line = line.rstrip('\r')
             if not line.strip() or line.lstrip().startswith('#') or '=' not in line:

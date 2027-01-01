@@ -22,7 +22,7 @@ usage="usage: spec-signer-alert.sh <record|signature> <scope> <signer> <decision
 kind="$1" scope="$2" signer="$3" decision="$4" words_file="$5" note="${6:-}"
 case "$kind" in record|signature) ;; *) echo "$usage" >&2; exit 2 ;; esac
 
-words="$(cat -- "$words_file" 2>/dev/null)" || { echo "spec-signer-alert: cannot read the words file $words_file; nothing sent" >&2; exit 1; }  # swallow-ok: a failed read exits 1 here and sends nothing
+words="$(cat -- "$words_file" 2>/dev/null)" || { echo "spec-signer-alert: cannot read the words file $words_file; nothing sent" >&2; exit 1; }
 
 # shellcheck source=scripts/lib/merge-block-alert.sh
 . "$REPO/scripts/lib/merge-block-alert.sh" || { echo "spec-signer-alert: cannot load the sender library; nothing sent" >&2; exit 1; }

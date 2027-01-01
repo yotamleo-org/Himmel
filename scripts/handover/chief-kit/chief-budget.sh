@@ -99,7 +99,7 @@ cr="${counts##* }"
 m="$(awk -v c="$cr" 'BEGIN{printf "%.1f", c / 1000000}')"
 
 fill=""
-if fp="$(CONTEXT_FILL_TRANSCRIPT="$transcript" bash "$(dirname "${BASH_SOURCE[0]}")/../../context-fill.sh" --percent 2>/dev/null)"; then  # swallow-ok: a non-zero exit is an unmeasured fill, left out of the line
+if fp="$(CONTEXT_FILL_TRANSCRIPT="$transcript" bash "$(dirname "${BASH_SOURCE[0]}")/../../context-fill.sh" --percent 2>/dev/null)"; then
   case "$fp" in ''|*[!0-9]*) ;; *) fill="$((10#$fp))" ;; esac
 fi
 fill_txt=""; [ -n "$fill" ] && fill_txt="fill=${fill}% "

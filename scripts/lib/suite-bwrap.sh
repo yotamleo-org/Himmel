@@ -426,7 +426,7 @@ suite_bwrap_prepare_tmp() {
   done
   while IFS= read -r _nm; do
     [ -n "$_nm" ] || continue
-    for _sub in .vite .vitest; do mkdir -p "$_nm/$_sub" 2>/dev/null || true; done  # swallow-ok: an unwritable node_modules just gets no cache mount
+    for _sub in .vite .vitest; do mkdir -p "$_nm/$_sub" 2>/dev/null || true; done
   done <<< "$(_sb_node_modules "${REPO_ROOT:-$PWD}")"
 }
 

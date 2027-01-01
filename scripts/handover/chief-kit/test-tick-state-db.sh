@@ -276,7 +276,7 @@ if [ "$doctor_ttl" -gt 0 ] && [ -n "$untracked_cmd" ] && [ -n "$WORKERS_FROM" ] 
     if [ "$untracked_rc" -eq 2 ]; then
         untracked_summary="!"
     else
-        untracked_lines="$(printf '%s\n' "$untracked_out" | grep '^# orphan ')" || untracked_lines=""  # swallow-ok: no orphan line is grep's no-match rc
+        untracked_lines="$(printf '%s\n' "$untracked_out" | grep '^# orphan ')" || untracked_lines=""
         untracked_n=0
         [ -z "$untracked_lines" ] || untracked_n="$(printf '%s\n' "$untracked_lines" | wc -l | tr -d ' ')"
         [ "$untracked_n" -eq 0 ] || untracked_summary="$untracked_n"
@@ -307,11 +307,11 @@ for key in set(re.findall(r"\[([A-Z][A-Z0-9]*-[0-9]+)\]", log.stdout)) - owners:
     if str(field.get("status", "")).strip().lower() == "in progress" and field.get("type") not in ("Epic", "Sub-task"):
         stalled += 1
 print(stalled)
-' 2>/dev/null)" || close_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in close_rc and read below
+' 2>/dev/null)" || close_rc=$?  # gnu-ok: console kit is Linux-only
     if [ -n "${pr_read_failed:-}" ] || [ "$close_rc" -ne 0 ]; then close_summary='?'; fi
 fi
 if [ -n "$console_doc" ] && command -v jq >/dev/null 2>&1; then
-    if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||  # swallow-ok: a failed ledger read sets overdue_summary to ? below
+    if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||
         ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e '[.[] | select((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
         overdue_summary='?'
     fi
@@ -597,7 +597,7 @@ LOCK
         flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
 LOCK
     cat > "$SCR/tk8-pool17.new" <<'LOCK'
-    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
+    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }
 LOCK
     cat > "$SCR/tk8-pool17.old" <<'LOCK'
     ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
@@ -608,7 +608,7 @@ if [ -n "$ciguard_base" ]; then
     (
         exec 9>>"$ciguard_base.lock" || exit 73
         flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
-        mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1  # swallow-ok: no queue or failed move, retry next tick
+        mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1
     ) 2>/dev/null
     ciguard_rc=$?
 fi

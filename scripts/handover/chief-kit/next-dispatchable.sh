@@ -308,7 +308,7 @@ case "$top" in ''|*[!0-9]*|0*) echo "next-dispatchable: --top needs a positive n
 ledger="${HIMMEL_ADMISSIONS_LEDGER:-}"
 # shellcheck source=scripts/lib/handover-path.sh
 # shellcheck disable=SC1091
-if [ -z "$ledger" ] && . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi  # swallow-ok: handover_root reads only the live env, so feed it the .env value first; no .env means the inline default
+if [ -z "$ledger" ] && . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 if [ -z "$ledger" ] && . "$REPO/scripts/lib/handover-path.sh" 2>/dev/null; then
     root="$(handover_root 2>/dev/null)" && ledger="$root/admissions-ledger.jsonl"  # swallow-ok: no handover root means no ledger, so no residual is admitted by it
 fi
@@ -316,7 +316,7 @@ nd_fo_default=""; nd_fo_none=0
 if [ -z "$fill_order" ]; then
     # shellcheck source=scripts/lib/load-dotenv.sh
     # shellcheck disable=SC1091
-    if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv USER_SLUG 2>/dev/null || true; fi  # swallow-ok: no .env means the live USER_SLUG or the git user name answers
+    if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv USER_SLUG 2>/dev/null || true; fi
     nd_fo_default="$(GH_CMD=false BITBUCKET_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""  # swallow-ok: no path prints `# fill-order absent none`
     [ -n "$nd_fo_default" ] || nd_fo_none=1
 fi
@@ -325,7 +325,7 @@ export ND_FO_DEFAULT="$nd_fo_default" ND_FO_NONE="$nd_fo_none"
 stacked=0
 # shellcheck source=scripts/lib/flags.sh
 # shellcheck disable=SC1091
-if . "$REPO/scripts/lib/flags.sh" 2>/dev/null && himmel_flag stacked_series 2>/dev/null; then stacked=1; fi  # swallow-ok: an unreadable registry or bad value reads as off, which is today's output
+if . "$REPO/scripts/lib/flags.sh" 2>/dev/null && himmel_flag stacked_series 2>/dev/null; then stacked=1; fi
 export ND_STACKED="$stacked"
 export ND_GIT_DIR="${NEXT_DISPATCH_GIT_DIR:-$REPO}" ND_MAIN_REF="${NEXT_DISPATCH_MAIN_REF:-origin/main}"
 export ND_FILL_ORDER="$fill_order" ND_QUEUE="$queue" ND_OWNERS_SET="$owners_set"
@@ -392,7 +392,7 @@ fi
 export ND_PRED_TMP="$nd_pred_tmp"
 trap '[ -z "$nd_pid" ] || kill -TERM "$nd_pid" 2>/dev/null; exit 143' TERM INT HUP
 _TIMEOUT_BIN=""
-[ "$nd_deadline" -eq 0 ] || . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary runs the scan with its per-read bounds only
+[ "$nd_deadline" -eq 0 ] || . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 export ND_FLAGS="$nd_flags"
 nd_budget=0
 if [ -z "$why_ticket" ] && [ "$resume_only" = 0 ]; then
@@ -456,7 +456,7 @@ def note_flag(kind, bucket, detail, tok=None):
         with open(os.environ['ND_FLAGS'], 'a') as f:
             f.write('%s\t%s\t%s\t%s\n' % (kind, bucket, int(time.time()) if kind == 'rate-limit' else detail, tok or os.environ.get('ND_TOK') or 'main'))
     except (KeyError, OSError):
-        pass  # swallow-ok: with no flag file the run prints its rows with the rate-limit WARN header, as before
+        pass
 
 def ghrun(argv, **kw):
     if gh_stale:
@@ -813,7 +813,7 @@ try:
         if len(cols) >= 3 and cols[2] == 'directory' and not rline.startswith('#') and cols[0].strip() and cols[1].strip():
             renames.append((cols[0].strip().rstrip('/'), cols[1].strip().rstrip('/')))
 except OSError:
-    pass  # swallow-ok: no registry means no rename is resolved, so a pre-rename path compares as written
+    pass
 
 def canon(p):
     # a path as the rename registry spells it now: a stale pre-rename path and its new spelling are one path
@@ -924,7 +924,7 @@ except OSError as e:
 try:
     mirror_age_min = int((time.time() - max([os.path.getmtime(os.path.join(mirror, n)) for n in names] or [os.path.getmtime(mirror)])) // 60)
 except OSError:
-    mirror_age_min = -1  # swallow-ok: a file that vanished between the listing and the stat leaves the age unknown, shown as -1
+    mirror_age_min = -1
 print('# source mirror_age_min=%d' % mirror_age_min)  # first on stdout, ahead of every warning
 for n in () if why_key else names:
     issue = read_issue(n)
@@ -2053,13 +2053,13 @@ if chain_m:
             sdoc_unreadable = False
             try:
                 slines = open(sdoc, encoding='utf-8', errors='replace').read().splitlines()
-            except Exception:  # swallow-ok: an unreadable sibling doc is reported as an owner unknown below, never skipped
+            except Exception:
                 slines = []
                 sdoc_unreadable = True
             smarks = [m.group(1) for m in (MARKER_RE.match(l) for l in slines) if m]
             try:
                 sstate = worker_state(sdoc)
-            except Exception:  # swallow-ok: a state that cannot be asked is unknown, which still owns the doc's keys
+            except Exception:
                 sstate = 'unknown'
             if sstate == 'wrapped':
                 continue
@@ -2281,7 +2281,7 @@ def cached_full(pr, key):
             if a['kind'] != 'none':
                 return a
     except ValueError:
-        pass  # swallow-ok: an entry that fails the check is no entry, and the body is read again
+        pass
     return None
 
 def cached_remainder(pr, key):
@@ -2296,7 +2296,7 @@ def cached_remainder(pr, key):
                 and isinstance(nowrite, bool) and isinstance(chief_owed, list):
             return dict(kind=kind, handed=[str(h) for h in handed], text=text, nowrite=nowrite, chief_owed=[str(t) for t in chief_owed])
     except (KeyError, TypeError, ValueError, OverflowError):
-        pass  # swallow-ok: an entry that cannot be read is no entry
+        pass
     return None
 
 def store_remainder(pr, key, ans):
@@ -2313,7 +2313,7 @@ def store_remainder(pr, key, ans):
             json.dump(d, f)
         os.replace(tmp, body_cache_path)
     except (OSError, ValueError):
-        pass  # swallow-ok: a cache that cannot be written costs the next run one more read
+        pass
 
 def remainder_of(pr, key):
     if (pr, key) in git_answers:
@@ -2817,14 +2817,14 @@ def branch_states(branch):
         out = ghrun([gh, 'pr', 'list', '--repo', gh_repo, '--head', branch, '--state', 'all', '--limit', str(BRANCH_PR_LIMIT), '--json', 'state', '--jq', '.[].state'],
                              capture_output=True, text=True, timeout=gh_t(60), check=True).stdout.split()
     except (OSError, subprocess.SubprocessError):
-        return None  # swallow-ok: a PR state that cannot be read keeps the hold
+        return None
     return out if len(out) < BRANCH_PR_LIMIT else None
 
 def has_live_bullet(doc):
     try:
         return any(re.match(r'^- \d{1,2}:\d{2} LIVE\b', l) for l in open(doc, encoding='utf-8', errors='replace'))
     except OSError:
-        return False  # swallow-ok: a doc that cannot be read shows no LIVE marker, so the series is named, never hidden
+        return False
 
 def last_activity(led, path):
     stamps = []
@@ -2832,7 +2832,7 @@ def last_activity(led, path):
         try:
             stamps.append(datetime.datetime.strptime(x['at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc).timestamp())
         except (KeyError, TypeError, ValueError):
-            continue  # swallow-ok: a pass with no readable time says nothing about the series' age
+            continue
     return max(stamps) if stamps else os.path.getmtime(path)
 
 if stacked and workers_from:
@@ -2841,7 +2841,7 @@ if stacked and workers_from:
     try:
         ledger_files = sorted(n for n in os.listdir(series_dir) if n.endswith('.json'))
     except FileNotFoundError:
-        ledger_files = []  # swallow-ok: no series directory means no series
+        ledger_files = []
     except OSError:
         ledger_files = []
         workers_unknown = True  # a directory that cannot be listed could be hiding every hold

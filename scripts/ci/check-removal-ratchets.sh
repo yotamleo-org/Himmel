@@ -97,7 +97,7 @@ nl='
 listed() { case "$nl$1$nl" in *"$nl$2$nl"*) return 0 ;; esac; return 1; }
 scanned="" scan_rc=0
 if [ "${#helper_paths[@]}" -gt 0 ]; then
-  scanned="$(grep -lx -- '# selector: tree-scan' "${helper_paths[@]}" 2>/dev/null)"; scan_rc=$? # swallow-ok: rc above 1 asks has() per file, which reports
+  scanned="$(grep -lx -- '# selector: tree-scan' "${helper_paths[@]}" 2>/dev/null)"; scan_rc=$?
 fi
 
 while IFS= read -r p; do
@@ -108,7 +108,7 @@ while IFS= read -r p; do
     flag "one-shot helper carries '# selector: tree-scan': $p"
   fi
   [ "${#wired_paths[@]}" -gt 0 ] || continue
-  hits="$(grep -lF -- "$b" "${wired_paths[@]}" 2>/dev/null)"; hit_rc=$? # swallow-ok: rc above 1 asks has() per file, which reports
+  hits="$(grep -lF -- "$b" "${wired_paths[@]}" 2>/dev/null)"; hit_rc=$?
   while IFS= read -r w; do
     [ -n "$w" ] || continue
     if { [ "$hit_rc" -le 1 ] && listed "$hits" "$root/$w"; } ||

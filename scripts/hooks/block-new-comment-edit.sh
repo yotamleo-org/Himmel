@@ -29,10 +29,10 @@ esac
 [ -L "$fp" ] && exit 0
 
 # shellcheck source=../lib/git-clean.sh
-{ [ -r "$here/../lib/git-clean.sh" ] && . "$here/../lib/git-clean.sh"; } 2>/dev/null || exit 0  # swallow-ok: fail-open workflow nudge, no decision on error
+{ [ -r "$here/../lib/git-clean.sh" ] && . "$here/../lib/git-clean.sh"; } 2>/dev/null || exit 0
 git_env_scrub
 { [ -r "$here/../lib/canon-path.sh" ] && . "$here/../lib/canon-path.sh"; } 2>/dev/null || exit 0
-phys=$(canon_path_partial "$fp") || exit 0  # swallow-ok: a path with no existing ancestor is not judged
+phys=$(canon_path_partial "$fp") || exit 0
 case "$phys" in //[!/]*) phys=${phys#/} ;; esac
 dir=${phys%/*}
 while [ -n "$dir" ] && [ ! -d "$dir" ]; do dir=${dir%/*}; done
@@ -58,7 +58,7 @@ grep -Eq -- "$code_re" <<<"$rel" || exit 0
 
 tmp=$(mktemp -t new-comment-edit.XXXXXX) || exit 0  # prim-ok: a hook runs from any checkout, without scripts/lib
 trap 'rm -f "$tmp"' EXIT
-printf '%s' "$input" | node "$here/simulate-memory-edit.js" --out "$tmp" >/dev/null 2>&1 || exit 0  # swallow-ok: an unmatched or unreadable edit is judged by the tool and by the commit gate
+printf '%s' "$input" | node "$here/simulate-memory-edit.js" --out "$tmp" >/dev/null 2>&1 || exit 0
 
 out=$(cd "$top" && bash scripts/lint/check-new-comments.sh --proposed "$rel" "$tmp" 2>&1)
 rc=$?

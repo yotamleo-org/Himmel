@@ -39,7 +39,7 @@ WIRING="scripts/cr/impacted-suites.sh scripts/ci/tree-invariant-suites.txt scrip
 # shellcheck source=../../lib/himmel-tmp.sh
 . "$LIB/himmel-tmp.sh" || exit 2
 # shellcheck source=../../lib/timeout-bin.sh
-. "$LIB/timeout-bin.sh" || true  # swallow-ok: no GNU timeout leaves each bound unbounded, as timeout-bin.sh prints
+. "$LIB/timeout-bin.sh" || true
 # shellcheck source=../../lib/handover-path.sh
 . "$LIB/handover-path.sh" || exit 2
 # shellcheck source=../../lib/prim.sh
@@ -98,7 +98,7 @@ scratch_fetch() {
     def="${def#origin/}"
     [ -n "$def" ] || def=main
     : "$def"
-    alt=$(ag rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1  # swallow-ok: failure returns and the caller refuses
+    alt=$(ag rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     mkdir -p "$S/repo/.git/objects/info" || return 1
     printf '%s\n' "$alt/objects" > "$S/repo/.git/objects/info/alternates" || return 1
     GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 180} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$url" "+refs/heads/$def:refs/b" "+refs/pull/$pr/head:refs/h" > /dev/null 2>&1
@@ -267,7 +267,7 @@ RB_JOB_OK='((.id | '"$RB_POS"') and (.name | type == "string" and length > 0) an
 rb_nwo() {
     local url
     if [ "${HIMMEL_TEST:-}" = 1 ] && [ -n "${INTERACTION_NWO:-}" ]; then printf '%s' "$INTERACTION_NWO"; return 0; fi
-    url=$(ag config --local remote.origin.url 2>/dev/null) || return 1  # swallow-ok: no origin url means no nwo
+    url=$(ag config --local remote.origin.url 2>/dev/null) || return 1
     case "$url" in
         https://github.com/*|http://github.com/*|git@github.com:*|ssh://git@github.com/*) ;;
         *) return 1 ;;
@@ -290,12 +290,12 @@ rb_gh() {
     pid=$!
     while kill -0 "$pid" 2> /dev/null; do
         if [ "$n" -ge "$lim" ]; then
-            pkill -TERM -P "$pid" 2> /dev/null || true  # swallow-ok: no child left to end
-            kill -TERM "$pid" 2> /dev/null || true  # swallow-ok: the job may have just exited
+            pkill -TERM -P "$pid" 2> /dev/null || true
+            kill -TERM "$pid" 2> /dev/null || true
             n=0
             while kill -0 "$pid" 2> /dev/null && [ "$n" -lt 10 ]; do sleep 0.1; n=$((n + 1)); done
-            kill -KILL "$pid" 2> /dev/null || true  # swallow-ok: the job may have just exited
-            { wait "$pid"; } 2> /dev/null || true  # swallow-ok: reaping the killed job
+            kill -KILL "$pid" 2> /dev/null || true
+            { wait "$pid"; } 2> /dev/null || true
             RB_WHY=timeout
             return 1
         fi
@@ -425,7 +425,7 @@ rb_resolve() {
     [ "$LTREE" = "$TREE" ] || { rb_fail tree-mismatch; return 1; }
     if [ "$RB_NEED_CACHE" = 1 ]; then
         t=$(printf 'schema=himmel-interaction-ci-base-v1\npr=%s\nhead_sha=%s\nrun_id=%s\nrun_attempt=%s\nrun_created_at=%s\nplan_job_id=%s\nmerge_sha=%s\nci_base=%s\ntree_sha=%s' "$PR" "$H" "$RB_RID" "$RB_ATT" "$RB_CREATED" "$pjid" "$M" "$BC" "$TREE")
-        record_write "$cache" "$t" || true  # swallow-ok: an unwritable cache only costs the next resolution its API reads
+        record_write "$cache" "$t" || true
     fi
     rb_tick || return 1
     sg merge-base --is-ancestor "$BC" "$B" 2> /dev/null || { rb_fail not-ancestor; return 1; }
@@ -473,7 +473,7 @@ classify_core() {
     r_set || { uk missing-object; return 1; }
     if [ "${INTERACTION_REPLAY:-0}" != 1 ] && wiring_stale; then uk anchor-stale; return 1; fi
     DEADLINE=$((SECONDS + CLASSIFY_LIMIT))
-    A=$(sg merge-base "$B" "$H" 2>/dev/null) || { uk missing-object; return 1; }  # swallow-ok: failure is UNKNOWN missing-object
+    A=$(sg merge-base "$B" "$H" 2>/dev/null) || { uk missing-object; return 1; }
     case "$since" in
         ""|ci) resolve_b0 ;;
         merge-base) B0="$A" B0_SOURCE="merge-base:requested" ;;
@@ -488,7 +488,7 @@ classify_core() {
         1) CLASS=CONFLICT; return 0 ;;
         *) uk missing-object; return 1 ;;
     esac
-    TP=$(sg -c user.name=interaction -c user.email=interaction@localhost commit-tree "$T" -p refs/b -p refs/h -m combined 2>/dev/null) || { uk missing-object; return 1; }  # swallow-ok: failure is UNKNOWN missing-object
+    TP=$(sg -c user.name=interaction -c user.email=interaction@localhost commit-tree "$T" -p refs/b -p refs/h -m combined 2>/dev/null) || { uk missing-object; return 1; }
     parse_delta dh "$A" "$H" || { uk missing-object; return 1; }
     parse_delta db "$B0" "$B" || { uk missing-object; return 1; }
     DMERR=0
@@ -1213,7 +1213,7 @@ replay_one() {
         [ "$RB_READS" -le "$REPLAY_READS_MAX" ] || REPLAY_READS_MAX="$RB_READS"
     fi
     RB_NO_CACHE=0 RB_CUTOFF=0
-    if [ "$pr" = witness ]; then cp "$W/x2.pairs" "$S/x2.wit" 2>/dev/null || true; fi  # swallow-ok: a missing pair list only thins the diagnostic
+    if [ "$pr" = witness ]; then cp "$W/x2.pairs" "$S/x2.wit" 2>/dev/null || true; fi
     if [ "$pr" != witness ] && [ -s "$W/x2.pairs" ]; then sed "s/^/$pr	/" "$W/x2.pairs" >> "$S/x2.all"; fi
     [ "$CLASS" != UNKNOWN ] || R_FKIND="$REASON"
     [ "$CLASS" = INTERACTION ] || return 0
@@ -1263,13 +1263,13 @@ replay_recall() {
         rid=$(awk -F'\t' -v p="$p" '$1 == p && $2 == "failure" && $3 + 0 >= 2 { print $4; exit }' "$runs")
         [ -n "$rid" ] || continue
         awk -F'\t' -v b="$b" '$1 == b && $2 == "success" { f = 1 } END { exit f ? 0 : 1 }' "$runs" || continue
-        green=$(gh -R "$nwo" pr checks "$n" --json bucket --jq '[.[] | select(.bucket != "pass" and .bucket != "skipping")] | length' 2> /dev/null)  # swallow-ok: an unreadable check list is not counted as green
+        green=$(gh -R "$nwo" pr checks "$n" --json bucket --jq '[.[] | select(.bucket != "pass" and .bucket != "skipping")] | length' 2> /dev/null)
         [ "$green" = 0 ] || continue
         cand=$((cand + 1))
         cls=$(awk -F'\t' -v n="$n" '$1 == n { print $4; exit }' "$S/rows.tsv")
         if [ "$cls" = INTERACTION ]; then hits=$((hits + 1)); continue; fi
         miss=$((miss + 1))
-        jobs=$(gh -R "$nwo" run view "$rid" --json jobs --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(",")' 2> /dev/null)  # swallow-ok: the job names only decorate the miss line
+        jobs=$(gh -R "$nwo" run view "$rid" --json jobs --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(",")' 2> /dev/null)
         printf 'T7 miss pr=%s class=%s failed-jobs=%s\n' "$n" "${cls:-unreplayed}" "${jobs:--}"
     done < "$S/pairmeta.tsv"
     if [ "$cand" -eq 0 ]; then printf 'T7 recall PASS (0 interaction reds in the window: 0/0)\n'; return 0; fi
@@ -1351,7 +1351,7 @@ cmd_replay() {
     sg log --first-parent -n "$scan" --format='%H%x09%P%x09%s' refs/main | awk -F'\t' '{ if (match($3, /\(#[0-9]+\)$/)) { n = substr($3, RSTART + 2, RLENGTH - 3); split($2, par, " "); print n "\t" $1 "\t" par[1] } }' > "$S/cand.tsv"
     awk -F'\t' '{ printf "refs/pull/%s/head\n", $1 }' "$S/cand.tsv" > "$S/cand.refs"
     # shellcheck disable=SC2046
-    sgt ls-remote "$url" $(cat "$S/cand.refs") 2> /dev/null | awk '{ n = $2; sub(/^refs\/pull\//, "", n); sub(/\/head$/, "", n); printf "+%s:refs/replay/%s\n", $2, n }' > "$S/fetch.specs"  # swallow-ok: an empty listing leaves no pairs and the replay reports N=0
+    sgt ls-remote "$url" $(cat "$S/cand.refs") 2> /dev/null | awk '{ n = $2; sub(/^refs\/pull\//, "", n); sub(/\/head$/, "", n); printf "+%s:refs/replay/%s\n", $2, n }' > "$S/fetch.specs"
     split -l 50 "$S/fetch.specs" "$S/fetch.chunk."
     for chunk in "$S"/fetch.chunk.*; do
         [ -f "$chunk" ] || continue
@@ -1766,7 +1766,7 @@ cmd_shadow_report() {
     fi
     : > "$SR/merges.tsv"
     nwo=$(rb_nwo) || { sr_reason "GitHub: no origin repository to read merges from"; nwo=""; }
-    def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2> /dev/null) || def=""  # swallow-ok: no origin HEAD falls back to main
+    def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2> /dev/null) || def=""
     def="${def#origin/}"; [ -n "$def" ] || def=main
     if [ -n "$nwo" ]; then
         RB_DEADLINE=$((SECONDS + 90)) RB_WHY=""

@@ -27,6 +27,7 @@ Shapes:
   true-after-read  "|| true" or "|| :" after any $(...) or a read on the line
   default-zero     "|| echo 0" or "|| echo []", also with printf
   catch-value      .mjs: a catch that answers 0, '', [], {}, true or process.exit(0)
+  idle-mark        a "swallow-ok: <reason>" that exempts nothing
 "swallow-ok: <reason>" on the line, or on the comment line above, exempts it.
 Exit: 0 clean, or the baseline was written; 1 new findings (path:line: shape: text);
       2 usage error or cannot evaluate.
@@ -75,13 +76,17 @@ export P_CATCH='(^|[^.A-Za-z0-9_$])catch[ \t]*(\([^)]*\))?[ \t]*\{[ \t]*'
 export P_CATCH_VALUE="${P_CATCH}${OK_VALUE}[ \\t]*\\}"
 export P_PROMISE="\\.catch\\([ \\t]*(\\([^)]*\\)|[A-Za-z_\$][A-Za-z0-9_\$]*)[ \\t]*=>[ \\t]*(0|''|\"\"|\\[\\]|\\(\\{\\}\\)|true|process\\.exit\\(0\\))[ \\t]*\\)"
 
+export P_MARK='(#|//|/\*).*swallow-ok[:][ \t]*([^ \t<"]|$)'
+
 scan() {
-    awk -v F="$1" '
+    awk -v F="$1" -v UNREAD="${2:-0}" '
     BEGIN {
         pd = ENVIRON["P_DEVNULL"]; pt = ENVIRON["P_TRUE"]; pz = ENVIRON["P_ZERO"]; prev_ok = 0
         ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pa = ENVIRON["P_ASSIGN"]; pw = ENVIRON["P_WORD"]; px = ENVIRON["P_COMMAND"]; pe = ENVIRON["P_REDIRECT"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
-        js = (F ~ /\.mjs$/)
+        js = (F ~ /\.mjs$/); pk = ENVIRON["P_MARK"]
     }
+    function idle(line, text) { if (line) printf "%s\tidle-mark\t%d\t%s\n", F, line, text }
+    function leave_catch() { if (!used) idle(muted, muted_text); muted = 0; used = 0 }
     function unread(line,   i, c, n, part, parts, stack, top, two, from, lost, rest, word) {
         n = 1; from = 0; split("", lost); parts = ""; stack = ""
         for (i = 1; i <= length(line); i++) {
@@ -124,7 +129,11 @@ scan() {
         s = $0; sub(/^[ \t]+/, "", s); sub(/\r$/, "", s)
         shown = s; gsub(/\t/, "␉", shown)
         is_comment = js ? (s ~ /^(\/\/|\/\*|\*)/) : (s ~ /^#/)
-        ok = (index($0, "swallow-ok:") > 0)
+        ok = (index($0, "swallow-ok:") > 0); mark = ($0 ~ pk && (!is_comment || s ~ /^[#\/* \t]*swallow-ok[:]/)) ? NR : 0
+        if (UNREAD) { idle(mark, shown); next }
+        if (is_comment) { idle(above, above_text); above = mark; above_text = shown }
+        found = 0; opens = 0; quiet = (ok || prev_ok); raw = $0
+        if (ok && !is_comment) { if (!sub(/\/\*[^*]*swallow-ok[:][^*]*\*\//, "", s)) sub(/swallow-ok[:].*$/, "", s); raw = s }
         if (js) {
             if (!is_comment) {
                 t = s; gsub(/"([^"\\]|\\.)+"/, "\"s\"", t); gsub(/\047([^\047\\]|\\.)+\047/, "\"s\"", t); gsub(/`([^`\\]|\\.)+`/, "\"s\"", t)
@@ -132,19 +141,32 @@ scan() {
                 gsub(/(=>|function[^{]*\))[ \t]*\{[^{}]*\}/, "f", t)
                 if (inner && depth - 1 <= inner && sub(/^\}/, "", t)) { depth--; inner = 0 }
                 code = t
-                if (!ok && !prev_ok && (s ~ pv || s ~ pp || (depth > 0 && !inner && code ~ pr))) printf "%s\tcatch-value\t%d\t%s\n", F, NR, shown
+                if (s ~ pv || s ~ pp) found = 1
+                else if (depth > 0 && !inner && code ~ pr) { if (silent) used = 1; else found = 1 }
+                if (found && !quiet) printf "%s\tcatch-value\t%d\t%s\n", F, NR, shown
                 if (depth > 0 && !inner && code ~ /(=>|function[^{]*\))[ \t]*\{$/) inner = depth
                 if (depth > 0) { depth += gsub(/\{/, "", t); depth -= gsub(/\}/, "", t); if (depth < 0) depth = 0 }
                 if (depth <= inner) inner = 0
-                if (code ~ pc) depth = (ok || prev_ok) ? 0 : 1
+                opens = (code ~ pc)
+                if (silent && (opens || depth == 0)) { leave_catch(); silent = 0; inner = 0 }
+                if (opens) {
+                    depth = 1; silent = quiet
+                    if (ok) { muted = mark; muted_text = shown } else { muted = above; muted_text = above_text; above = 0 }
+                }
             }
-        } else if (!is_comment && !ok && !prev_ok) {
-            if ($0 ~ pd && unread(s)) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, NR, shown
-            if ($0 ~ pt) printf "%s\ttrue-after-read\t%d\t%s\n", F, NR, shown
-            if ($0 ~ pz) printf "%s\tdefault-zero\t%d\t%s\n", F, NR, shown
+        } else if (!is_comment) {
+            if (raw ~ pd && unread(s)) { found = 1; if (!quiet) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, NR, shown }
+            if (raw ~ pt) { found = 1; if (!quiet) printf "%s\ttrue-after-read\t%d\t%s\n", F, NR, shown }
+            if (raw ~ pz) { found = 1; if (!quiet) printf "%s\tdefault-zero\t%d\t%s\n", F, NR, shown }
+        }
+        if (!is_comment) {
+            if (!found && !opens) idle(mark, shown)
+            if (!found || ok) idle(above, above_text)
+            above = 0
         }
         prev_ok = (is_comment && ok)
-    }'
+    }
+    END { if (silent) leave_catch(); idle(above, above_text) }'
 }
 
 die() { echo "check-swallowed-errors: $1, cannot evaluate" >&2; exit 2; }
@@ -156,7 +178,7 @@ at() {
     [ -z "$entry" ] || git show "$1:$2" > "$3"
 }
 judge_range() {
-    local top before status path old rows=scripts/lint/swallowed-errors-baseline.txt red=0
+    local top before status path old unread rows=scripts/lint/swallowed-errors-baseline.txt red=0
     { top=$(git rev-parse --show-toplevel) && cd "$top"; } || die "not in a git work tree"
     before=$(git merge-base "$RANGE" HEAD) || die "no common commit with the base $RANGE"
     git -c diff.renameLimit=0 diff -M -C --name-status -z --diff-filter=ACMRT "$before" HEAD -- scripts > "$WORK/changed" || die "git diff failed"
@@ -172,11 +194,12 @@ judge_range() {
             A) old="" ;;
         esac
         case "$old$path" in *[$'\t\n\\']*) die "a changed path holds a tab, a line break or a backslash" ;; esac
-        case "$path" in */test-*.sh | */test-*.mjs | */testlib-*.sh | */testlib-*.mjs | *.test.mjs | */fixtures/* | */testdata/*) continue ;; *.sh | *.mjs) ;; *) continue ;; esac
+        unread=0
+        case "$path" in */test-*.sh | */test-*.mjs | */testlib-*.sh | */testlib-*.mjs | *.test.mjs | */fixtures/* | */testdata/* | *.md) continue ;; *.sh | *.mjs) ;; *) unread=1 ;; esac
         : > "$WORK/left"
         { [ -z "$old" ] || [ "$old" = "$path" ] || at HEAD "$old" "$WORK/left"; } || die "cannot read $old"
         { at "$before" "$old" "$WORK/was" && at HEAD "$path" "$WORK/is"; } || die "cannot read $path"
-        { scan "$path" < "$WORK/was" > "$WORK/was.hits" && scan "$path" < "$WORK/left" > "$WORK/left.hits" && scan "$path" < "$WORK/is" > "$WORK/is.hits"; } || die "scan of $path failed"
+        { scan "$path" "$unread" < "$WORK/was" > "$WORK/was.hits" && scan "$path" "$unread" < "$WORK/left" > "$WORK/left.hits" && scan "$path" "$unread" < "$WORK/is" > "$WORK/is.hits"; } || die "scan of $path failed"
         awk -F'\t' -v old="$old" -v spent="$WORK/spent.new" '
         BEGIN { printf "" > spent }
         FILENAME == ARGV[1] { was[$2 "\t" $4]++; next }
@@ -220,7 +243,7 @@ judge_range() {
 }
 advice() {
     echo "check-swallowed-errors: a failed read became a plausible value (listed above). Use run_or_unknown/require_ok from scripts/lib/result.sh," >&2
-    echo "  or mark the line 'swallow-ok: <reason>' in a comment. Existing findings are the baseline: scripts/lint/swallowed-errors-baseline.txt." >&2
+    echo "  or mark the line 'swallow-ok: <reason>' in a comment. An idle-mark exempts nothing: take the mark out. Existing findings are the baseline: scripts/lint/swallowed-errors-baseline.txt." >&2
 }
 [ -z "$RANGE" ] || judge_range
 

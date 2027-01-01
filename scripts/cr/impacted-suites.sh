@@ -257,7 +257,7 @@ lister_id() {
         fi
         ids="$ids$id"$'\n'
     done
-    if ! loc=$(locale 2>/dev/null); then  # swallow-ok: rc checked, a failed locale returns 2
+    if ! loc=$(locale 2>/dev/null); then
         echo "impacted-suites.sh: locale failed, so no lister id" >&2; return 2
     fi
     ctype=$(printf '%s\n' "$loc" | sed -n 's/^LC_CTYPE=//p' | tr -d '"')
@@ -2074,12 +2074,12 @@ memo_open() {
     local lid ah gc key
     case "$mb$head_sha" in *[!0-9a-f]*) return 1 ;; esac
     [ "${#mb}" -eq "${#head_sha}" ] || return 1
-    lid=$(lister_id 2>/dev/null) || return 1  # swallow-ok: a lister id that cannot be computed bypasses the memo and the selection runs uncached
+    lid=$(lister_id 2>/dev/null) || return 1
     [ -n "$lid" ] || return 1
-    ah=$(git hash-object --no-filters -- "$is_dir/anchor-handoff.sh" 2>/dev/null) || return 1  # swallow-ok: rc checked, a failed hash bypasses the memo
+    ah=$(git hash-object --no-filters -- "$is_dir/anchor-handoff.sh" 2>/dev/null) || return 1
     [ -n "$ah" ] || return 1
     key=$(printf 'mb=%s\nhead=%s\nlister=%s\nanchor=%s\npaths=-\nshell=%s\n' "$mb" "$head_sha" "$lid" "$ah" "$shell_only" | git hash-object --stdin) || return 1
-    gc=$(git rev-parse --git-common-dir 2>/dev/null) || return 1  # swallow-ok: rc checked, no git dir bypasses the memo
+    gc=$(git rev-parse --git-common-dir 2>/dev/null) || return 1
     case "$gc" in /*) ;; *) gc="$top/$gc" ;; esac
     memo_dir="$gc/impacted-memo"
     if [ -L "$memo_dir" ] || { [ -e "$memo_dir" ] && [ ! -d "$memo_dir" ]; }; then return 1; fi
@@ -2174,7 +2174,7 @@ fi
 js_ci_refusal() {
     local cmd=""
     REPLY=""
-    if ! runner_for "$1" > "$work/runner.cmd" 2>/dev/null; then # swallow-ok: a failed lookup is the refusal below; its stderr repeats it
+    if ! runner_for "$1" > "$work/runner.cmd" 2>/dev/null; then
         REPLY="CI has no runner for it: run it locally (step 3.6 names the command)"
         return 0
     fi
@@ -3024,7 +3024,7 @@ fl_p3_rows() {
 
 fl_base_refusal() {
     local text first n=0
-    if ! text=$(git show "$mb:scripts/ci/run-shell-tests.sh" 2>/dev/null); then  # swallow-ok: an unreadable base runner is refused as protocol unknown
+    if ! text=$(git show "$mb:scripts/ci/run-shell-tests.sh" 2>/dev/null); then
         echo base-runner-protocol-unknown; return 0
     fi
     n=$(grep -cxE 'readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=[0-9]*' <<< "$text") || :  # swallow-ok: grep -c exits 1 on a zero count, which refuses as legacy
@@ -3688,21 +3688,21 @@ rec_list() {
     if [ -L "$dir" ] || [ ! -d "$dir" ]; then
         rec_why="$dir is a symlink or not a directory"; return 1
     fi
-    find "$dir" -mindepth 1 -maxdepth 1 -type f \( \( -name '*.txt' -mtime +14 \) -o \( -name '.tmp-*' -mtime +1 \) \) -print0 > "$work/prune" 2>/dev/null || : > "$work/prune"  # gnu-ok: BSD find takes -mindepth, -maxdepth, -mtime and -print0 too; swallow-ok: a failed prune leaves old files, never a wrong list
+    find "$dir" -mindepth 1 -maxdepth 1 -type f \( \( -name '*.txt' -mtime +14 \) -o \( -name '.tmp-*' -mtime +1 \) \) -print0 > "$work/prune" 2>/dev/null || : > "$work/prune"  # gnu-ok: BSD find takes -mindepth, -maxdepth, -mtime and -print0 too
     while IFS= read -r -d '' p; do
         n="${p##*/}"
         case "$n" in
             .tmp-*) ;;
             *) is_hex_id "${n%.txt}" || continue ;;
         esac
-        [ -L "$p" ] || [ ! -f "$p" ] || rm -f -- "$p" 2>/dev/null || true  # swallow-ok: a file another prune removed first is already gone
+        [ -L "$p" ] || [ ! -f "$p" ] || rm -f -- "$p" 2>/dev/null || true
     done < "$work/prune"
     if ! id=$(git hash-object --no-filters -- "$impacted") || ! is_hex_id "$id"; then
         rec_why="cannot hash the list"; return 1
     fi
     f="$dir/$id.txt"
     if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(git hash-object --no-filters -- "$f" 2>/dev/null)" = "$id" ]; then  # swallow-ok: an unreadable file is not reused, it is written again
-        touch -c -- "$f" 2>/dev/null || true  # swallow-ok: the hash below decides whether the file is reused
+        touch -c -- "$f" 2>/dev/null || true
         if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(git hash-object --no-filters -- "$f" 2>/dev/null)" = "$id" ]; then  # swallow-ok: a file a prune removed is written again
             rec_blob="$id"; return 0
         fi
@@ -3710,11 +3710,11 @@ rec_list() {
     if [ -L "$f" ] || [ -d "$f" ]; then
         rec_why="$f is a symlink or a directory"; return 1
     fi
-    if ! tmpf=$(umask 077 && mktemp "$dir/.tmp-$id.XXXXXX" 2>/dev/null); then  # swallow-ok: rc checked, no temp file means the row has no list
+    if ! tmpf=$(umask 077 && mktemp "$dir/.tmp-$id.XXXXXX" 2>/dev/null); then
         rec_why="cannot create a temp file in $dir"; return 1
     fi
     if ! cat "$impacted" > "$tmpf" || ! mv -f -- "$tmpf" "$f"; then
-        rm -f -- "$tmpf" 2>/dev/null || true  # swallow-ok: the temp file is pruned after 2 days if this rm fails
+        rm -f -- "$tmpf" 2>/dev/null || true
         rec_why="cannot write $f"; return 1
     fi
     rec_blob="$id"

@@ -126,7 +126,7 @@ if [ "$ANSWER" = "GO" ]; then
     [ -z "$GO_OUT" ] || printf '%s\n' "$GO_OUT"
     GO_LAST=${GO_OUT##*$'\n'}
     case "$GO_LAST" in */.locks/go/"$PR.$HEAD_SHA") GO_FILE="$GO_LAST" ;; esac
-    SENT_LINE=$(printf '%s\n' "$GO_OUT" | grep -m1 -E "^SENT $PR ${HEAD_SHA:0:8} to [^ ]+ bus=#[0-9]+$") || SENT_LINE=""  # swallow-ok: no SENT line prints the worker message below
+    SENT_LINE=$(printf '%s\n' "$GO_OUT" | grep -m1 -E "^SENT $PR ${HEAD_SHA:0:8} to [^ ]+ bus=#[0-9]+$") || SENT_LINE=""
 fi
 
 if [ -n "$DOC" ]; then

@@ -512,7 +512,7 @@ printf '#!/usr/bin/env bash\necho "$*" >> "$SR_ALERTS"\n' > "$sr/alert.sh"
 chmod +x "$sr/crontab"
 printf '0 1 * * * /other/job # HIMMEL-Other\n' > "$sr/tab"
 sr_cad() { HOME="$sr/home" HIMMEL_CRONTAB_LOCK="$sr/lock" SR_TAB="$sr/tab" SR_ALERTS="$sr/alerts" CICADENCE_CRONTAB="$sr/crontab" CICADENCE_RUNNER_DIR="$sr/runner" CICADENCE_LEDGER_SCRIPT="$sr/ledger.sh" CICADENCE_ALERT="$sr/alert.sh" bash "$HERE/ci-cadence.sh" "$@"; }
-sr_n() { grep -c "# $1" "$sr/tab" || true; }  # swallow-ok: grep -c prints 0 and exits 1 on no match
+sr_n() { grep -c "# $1" "$sr/tab" || true; }
 sr_cad arm --dry-run >/dev/null 2>&1
 same 'arm --dry-run installs nothing' "$(sr_n HIMMEL-LedgerDrift)" '0'
 sr_cad arm >/dev/null 2>&1

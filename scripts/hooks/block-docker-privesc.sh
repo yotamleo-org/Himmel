@@ -61,14 +61,14 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 cat_rc=0
-input=$(cat) || cat_rc=$? # swallow-ok: the rc is read next
+input=$(cat) || cat_rc=$?
 if [ "$cat_rc" -ne 0 ]; then
     rest=""
     # swallow-ok: read -d '' returns 1 at EOF
     IFS= read -r -d '' rest || true
     input+=$rest
     parse_rc=0
-    printf '%s' "$input" | jq -e . >/dev/null 2>&1 || parse_rc=$? # swallow-ok: the rc is read next
+    printf '%s' "$input" | jq -e . >/dev/null 2>&1 || parse_rc=$?
     if [ "$parse_rc" -ne 0 ] && [ "$parse_rc" -lt 124 ]; then
         [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
         echo "block-docker-privesc: cat ended with status $cat_rc and this call could not be read whole; refusing. Try again. If it stays, run 'cat --version' in your own terminal and repair cat, or bypass with DOCKER_PRIVESC_OK=1 in the shell that launched the session." >&2
@@ -458,7 +458,6 @@ if [ "$tool" != PowerShell ]; then
     pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
     case "$ast_rc" in
         0)
-            # swallow-ok: a jq that cannot run refuses below; any other failure falls through to the regex verdict
             if verdict=$(printf '%s' "$pos" | jq -r "$DP_JQ" 2>/dev/null); then
                 blocked=0
                 while IFS= read -r line; do
@@ -484,7 +483,7 @@ if [ "$tool" != PowerShell ]; then
             ;;
         *)
             jq_rc=0
-            jq -n 1 >/dev/null 2>&1 || jq_rc=$? # swallow-ok: the rc is read next
+            jq -n 1 >/dev/null 2>&1 || jq_rc=$?
             refuse_unread "$jq_rc"
             ;;
     esac

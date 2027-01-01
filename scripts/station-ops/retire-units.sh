@@ -60,12 +60,12 @@ if [ "${#present[@]}" -eq 0 ]; then echo "retire-units: nothing to retire"; exit
 if [ "$dry" -eq 1 ]; then echo "DRY retire-units: would disable and remove ${present[*]} from $dir"; exit 0; fi
 
 for t in "${RETIRED_TIMERS[@]}"; do
-    "$sc" --user disable --now "$t" >/dev/null 2>&1 || true  # swallow-ok: an already-disabled timer, or no user manager, still gets its files removed
+    "$sc" --user disable --now "$t" >/dev/null 2>&1 || true
 done
-timeout -k 2 30 "$sc" --user stop "${RETIRED_SERVICES[@]}" >/dev/null 2>&1 || true  # swallow-ok: an inactive or unknown service, or no user manager, still gets its files removed
+timeout -k 2 30 "$sc" --user stop "${RETIRED_SERVICES[@]}" >/dev/null 2>&1 || true
 for u in "${RETIRED_TIMERS[@]}" "${RETIRED_SERVICES[@]}"; do
     rm -f "$dir/$u" "$dir"/*.wants/"$u" || { echo "retire-units: could not remove $u from $dir" >&2; exit 4; }
 done
-"$sc" --user daemon-reload >/dev/null 2>&1 || true  # t13b-ok: one-shot daemon-reload, no resident process # swallow-ok: no user manager means nothing is loaded
-"$sc" --user reset-failed "${RETIRED_SERVICES[@]}" >/dev/null 2>&1 || true  # swallow-ok: a unit that never failed has no failed state to clear
+"$sc" --user daemon-reload >/dev/null 2>&1 || true  # t13b-ok: one-shot daemon-reload, no resident process
+"$sc" --user reset-failed "${RETIRED_SERVICES[@]}" >/dev/null 2>&1 || true
 echo "retire-units: retired ${present[*]}"

@@ -76,7 +76,7 @@ case "$CRD_T" in ''|*[!0-9]*) CRD_T=60 ;; esac
 _TIMEOUT_BIN=""
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
-. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN reads without the bound, as the GO script does
+. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 CRD_TOK=main
 if [ -z "${GH_CMD:-}" ] && [ -f "$HERE/../../lib/gh-read.sh" ]; then
     # shellcheck source=scripts/lib/gh-read.sh
@@ -218,7 +218,7 @@ for(const l of fs.readFileSync(e.LEDGER,"utf8").split("\n")){
   try{ const r=JSON.parse(l); if(r.kind==="finding"&&r.branch===e.BRANCH&&r.head===e.PH&&r.finding_id===e.ID) n++; }catch{}
 }
 console.log(n);
-' 2>/dev/null) || HAVE_FINDING=0  # swallow-ok: an unreadable ledger reads as no finding, and the finding write below then refuses what it cannot read
+' 2>/dev/null) || HAVE_FINDING=0
     fi
     case "$HAVE_FINDING" in ''|*[!0-9]*) HAVE_FINDING=0 ;; esac
     if [ "$HAVE_FINDING" -eq 0 ]; then

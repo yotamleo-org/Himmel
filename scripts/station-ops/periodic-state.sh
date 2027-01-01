@@ -67,9 +67,9 @@ cmd_arm_disarm() {
             if [ "$sub" = disarm ]; then
                 if [ ! -f "$dir/$UNIT_BASE.timer" ] && [ ! -f "$dir/$UNIT_BASE.service" ]; then echo "periodic-state: nothing armed, disarm is a no-op"; return 0; fi
                 if [ "$dry" -eq 1 ]; then echo "DRY periodic-state: would disable the timer and remove its units from $dir"; return 0; fi
-                "$sc" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || true  # swallow-ok: an already-disabled timer still gets its files removed
+                "$sc" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || true
                 rm -f "$dir/$UNIT_BASE.service" "$dir/$UNIT_BASE.timer" || return 4
-                "$sc" --user daemon-reload >/dev/null 2>&1 || true  # t13b-ok: one-shot daemon-reload, no resident process # swallow-ok: no user manager means nothing is loaded
+                "$sc" --user daemon-reload >/dev/null 2>&1 || true  # t13b-ok: one-shot daemon-reload, no resident process
                 echo "periodic-state: disarmed"; return 0
             fi
             if [ "$dry" -eq 1 ]; then echo "DRY periodic-state: would install $UNIT_BASE.service and .timer in $dir and enable the timer"; return 0; fi
@@ -181,7 +181,7 @@ else
         catchup=fail-ff
     elif files="$(git -C "$PRIMARY" diff --name-only "$prev" "$cur" 2>/dev/null)"; then
         if printf '%s\n' "$files" | bounded 1500 "${SYNC_CMD[@]}" --files - >>"$OUT" 2>&1; then
-            nfiles="$(printf '%s\n' "$files" | grep -c .)" || nfiles=0  # swallow-ok: grep -c exits 1 on a count of 0
+            nfiles="$(printf '%s\n' "$files" | grep -c .)" || nfiles=0
             if printf '%s\n' "$cur" > "$SYNCED"; then catchup="synced:$nfiles"; else catchup=fail-stamp; fi
         else
             catchup=fail-sync

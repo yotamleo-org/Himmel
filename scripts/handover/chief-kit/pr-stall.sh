@@ -48,7 +48,6 @@ done
 origin_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##'; }
 [ -n "$repo" ] || repo=$(env_value HIMMEL_REPO origin_slug) || { echo "pr-stall: cannot resolve the himmel repo; pass --repo <owner/repo>" >&2; exit 2; }
 
-# swallow-ok: stderr only; an unreadable manifest is named on the next line
 if [ -n "$chief" ] && [ -n "$manifest" ] && ! jq -e "$JQ_W"'W | type == "array" and all(.[]; type == "object" and (.doc | type) == "string" and (.label | type | IN("string", "null")))' "$manifest" >/dev/null 2>&1; then
     printf 'pr-stall: cannot read the manifest %s, so no owner is known and the chief is told nothing\n' "$manifest" >&2
     chief=""
@@ -161,7 +160,6 @@ take_mkdir_lock() {
             stale=1
         done
         if [ "$stale" = 0 ]; then
-            # swallow-ok: GNU/BSD stat fallback; an unreadable age refuses the lock
             stamp=$(stat -c %Y "$lock_dir" 2>/dev/null || stat -f %m "$lock_dir" 2>/dev/null) || return 1
             [ $((clock - stamp)) -ge 300 ] || return 1
         fi
@@ -197,7 +195,6 @@ for n in $numbers; do
     unread=false
     # swallow-ok: a row jq cannot read skips the re-read; the classify step below fails closed
     if [ "$(printf '%s' "$pr" | jq '.mergeable == "UNKNOWN" or (.statusCheckRollup // [] | length) >= 100' 2>/dev/null)" = true ]; then
-        # swallow-ok: stderr only; a failed read makes this PR unknown
         if full="$(gh pr view "$n" -R "$repo" --json "$fields" 2>/dev/null)"; then  # gh-main-ok: permission-dependent answer
             pr="$full"
         else
@@ -210,7 +207,6 @@ for n in $numbers; do
     # swallow-ok: a rollup jq cannot read skips the look-up; the classify step below fails closed
     hidden="$(printf '%s' "$pr" | jq -c "$JQ_CHECKS$JQ_HIDDEN_RUNS" 2>/dev/null)" || hidden="[]"
     if [ "$hidden" != "[]" ]; then
-        # swallow-ok: stderr only; a failed read, or a run it leaves out, makes this PR unknown
         workflows="$(GH_READ_NO_MAIN_FALLBACK=1 "$GH_READ_BIN" run list -R "$repo" --commit "$head" --limit 1000 --json databaseId,workflowDatabaseId 2>/dev/null \
             | jq -ce --argjson hidden "$hidden" 'map({key: (.databaseId | tostring), value: .workflowDatabaseId}) | from_entries
                 | if all($hidden[] as $r | .[$r]; . != null) then . else empty end' 2>/dev/null)" || { workflows=null; unread=true; }

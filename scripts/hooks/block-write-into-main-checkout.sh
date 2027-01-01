@@ -4874,8 +4874,8 @@ _bwimc_adopted_worktree_add() {
     case "$dst" in
         *[!A-Za-z0-9._/+-]*|*//*|*/./*|*/../*|*/.|*/..|*/) return 1 ;;
     esac
-    canon=$(guard_canon_path "$dir" 2>/dev/null) || return 1 # swallow-ok: no exemption, the destination verdict still applies
-    root=$(repo_root_for_path "$canon" 2>/dev/null) || return 1 # swallow-ok: same
+    canon=$(guard_canon_path "$dir" 2>/dev/null) || return 1
+    root=$(repo_root_for_path "$canon" 2>/dev/null) || return 1
     [ -n "$root" ] && [ "$root" = "$canon" ] || return 1
     case "$dst" in
         "$root/.claude/worktrees/"?*) leaf="${dst#"$root"/.claude/worktrees/}" ;;
@@ -4885,7 +4885,7 @@ _bwimc_adopted_worktree_add() {
     [ "$leaf" = "${br//\//+}" ] || return 1
     [ "$(guard_canon_path "$dst" 2>/dev/null)" = "$root/.claude/worktrees/$leaf" ] || return 1 # swallow-ok: same
     hd="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
-    bash "$hd/../handover/chief-kit/adopted-primary.sh" "$root" >/dev/null 2>&1 # swallow-ok: the helper's exit status is the answer
+    bash "$hd/../handover/chief-kit/adopted-primary.sh" "$root" >/dev/null 2>&1
 }
 
 _bwimc_git_clause() {

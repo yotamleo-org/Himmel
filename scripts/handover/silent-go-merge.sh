@@ -394,7 +394,7 @@ if [ "$scan" -eq 1 ]; then
     exit $?
 fi
 
-go_root="$(go_resolve_root "$REPO" 2>/dev/null)" || exit 1  # swallow-ok: rc is checked, no root merges nothing
+go_root="$(go_resolve_root "$REPO" 2>/dev/null)" || exit 1
 
 bound_min="${CHIEF_WAIT_WORKER_SILENT_MIN:-45}"
 case "$bound_min" in ''|*[!0-9]*|???????*) bound_min=45 ;; *) bound_min=$((10#$bound_min)) ;; esac
@@ -403,11 +403,11 @@ case "$parked_bound_min" in ''|*[!0-9]*|???????*) parked_bound_min=1 ;; *) parke
 
 alert() {
     page "$1"
-    bash "$HERE/chief-kit/append-results.sh" "$doc" "$1" >/dev/null 2>&1 || true  # swallow-ok: the page and stdout line still carry it
+    bash "$HERE/chief-kit/append-results.sh" "$doc" "$1" >/dev/null 2>&1 || true
     printf '%s\n' "$1"
 }
 once() {
-    grep -qxF -- "$1" "$state" 2>/dev/null && return 1  # swallow-ok: no state file yet reads as unseen
+    grep -qxF -- "$1" "$state" 2>/dev/null && return 1
     printf '%s\n' "$1" >> "$state"
 }
 mtime() { portable_mtime "$1"; }
@@ -436,7 +436,7 @@ lock_held() {
     return 0
 }
 
-workers="$(jq -r '(.workers // [])[]? | [.label, .doc] | @tsv' "$from" 2>/dev/null)" || exit 1  # swallow-ok: rc is checked, an unreadable manifest merges nothing
+workers="$(jq -r '(.workers // [])[]? | [.label, .doc] | @tsv' "$from" 2>/dev/null)" || exit 1
 acted=0
 now="$(date +%s)"
 while IFS=$'\t' read -r label wdoc; do

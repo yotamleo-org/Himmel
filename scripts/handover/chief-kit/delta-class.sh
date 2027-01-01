@@ -25,7 +25,7 @@ trust() { [ "$#" -eq 0 ] || printf 'delta-class: trust: %s\n' "$*" >&2; fin trus
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/git-clean.sh
 # shellcheck disable=SC1091
-. "$HERE/../../lib/git-clean.sh" 2>/dev/null || trust "cannot load the git scrub library" # swallow-ok: an unloadable scrub lib fails closed to trust on this line
+. "$HERE/../../lib/git-clean.sh" 2>/dev/null || trust "cannot load the git scrub library"
 git_env_scrub
 QID="" LEDGER="" TRUSTF="" VREPO="" VFILES=()
 while [ "$#" -gt 0 ]; do
@@ -48,7 +48,7 @@ done
 command -v jq >/dev/null 2>&1 || trust "jq is not installed"
 [ -n "$QID" ] || [ "${#VFILES[@]}" -gt 0 ] || trust "no --qid or --verdict-file given"
 
-version_lib() { . "$HERE/../../lib/version-bump-only.sh" 2>/dev/null || trust "cannot load $HERE/../../lib/version-bump-only.sh"; } # swallow-ok: an unloadable lib fails closed to trust on this line
+version_lib() { . "$HERE/../../lib/version-bump-only.sh" 2>/dev/null || trust "cannot load $HERE/../../lib/version-bump-only.sh"; }
 set_sides() {
     local a b
     git merge-base --is-ancestor "$1" origin/main 2>/dev/null; a=$?
@@ -154,7 +154,7 @@ if [ "$anc" -eq 1 ]; then
             done < "$work/remerge.z"
             [ ! -s "$work/remerge.z" ] || [ "$vonly" -eq 1 ] || remerge_nonempty=1
         done < "$work/merges.txt"
-        blob_of() { local o; o=$(git --literal-pathspecs ls-tree --full-tree "$1" -- "$2" 2>/dev/null) || return 1; printf '%s' "${o%%$'\t'*}"; } # swallow-ok: a failed read returns 1 and every caller fails closed to trust
+        blob_of() { local o; o=$(git --literal-pathspecs ls-tree --full-tree "$1" -- "$2" 2>/dev/null) || return 1; printf '%s' "${o%%$'\t'*}"; }
         : > "$work/trust-names.txt"
         while IFS= read -r p; do
             grep -qxF -- "$p" "$work/authored.txt" 2>/dev/null

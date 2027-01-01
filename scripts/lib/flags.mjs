@@ -14,7 +14,7 @@ function confValue(key) {
     try {
       text = readFileSync(join(dir, fn), 'utf8');
     } catch {
-      continue; // swallow-ok: a missing layer falls through to the next one
+      continue;
     }
     for (const raw of text.split('\n')) {
       const line = raw.replace(/\r$/, '');

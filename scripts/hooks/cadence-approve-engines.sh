@@ -335,9 +335,9 @@ path_is_physically_in_vault() {
     if [ -L "$p" ]; then
         return 1
     elif [ -d "$p" ]; then
-        real=$(canon_path "$p") || return 1 # swallow-ok: failure refuses the grant
+        real=$(canon_path "$p") || return 1
     else
-        real=$(canon_path "$(dirname "$p")") || return 1 # swallow-ok: failure refuses the grant
+        real=$(canon_path "$(dirname "$p")") || return 1
         real="$real/$(basename "$p")"
     fi
     [ -n "$real" ] || return 1
@@ -451,7 +451,7 @@ set_bases() {
                     /*) ;;
                     *) [ -n "$b" ] || return 1; t="$b/$t" ;;
                 esac
-                b=$(cd -P "$t" 2>/dev/null && pwd -P) || return 1 # swallow-ok: failure refuses the grant
+                b=$(cd -P "$t" 2>/dev/null && pwd -P) || return 1
             done
         fi
         BASES+=("$b")
@@ -469,14 +469,14 @@ nav_target_is_contained() {
         *'$'*|'~'*|*'{'*|*'}'*|*'*'*|*'?'*|*'['*) return 1 ;;
     esac
     case "/$norm/" in */../*) return 1 ;; esac
-    root=$(cd -P "$ENGINE_ROOT_POSIX" 2>/dev/null && pwd -P) || return 1 # swallow-ok: failure refuses the grant
+    root=$(cd -P "$ENGINE_ROOT_POSIX" 2>/dev/null && pwd -P) || return 1
     for b in "${BASES[@]}"; do
         case "$norm" in
             /*) p="$norm" ;;
             *)  [ -n "$b" ] || return 1
                 p="$b/$norm" ;;
         esac
-        real=$(cd -P "$p" 2>/dev/null && pwd -P) || return 1 # swallow-ok: failure refuses the grant
+        real=$(cd -P "$p" 2>/dev/null && pwd -P) || return 1
         [ -n "$real" ] || return 1
         if [ -n "$SESSION_CWD_PHYS" ] && [ "$real" = "$SESSION_CWD_PHYS" ]; then
             continue

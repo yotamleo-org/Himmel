@@ -210,7 +210,7 @@ do_register() {
     [ "$primary" -eq 1 ] || return 0
     local own=""
     # shellcheck source=../lib/go-gate.sh
-    . "$REPO/scripts/lib/go-gate.sh" && own="$(go_origin_slug "$REPO")" || own=""  # swallow-ok: an unknown repository moves neither the line nor Telegram
+    . "$REPO/scripts/lib/go-gate.sh" && own="$(go_origin_slug "$REPO")" || own=""
     [ "$(printf '%s' "$own" | tr '[:upper:]' '[:lower:]')" != "$nwo" ] || follow "$chief" "$thread"
 }
 
@@ -385,7 +385,7 @@ branch_list() {
         shift
     done
     # shellcheck source=../lib/go-gate.sh
-    . "$REPO/scripts/lib/go-gate.sh" && origin="$(go_origin_slug "$REPO")" || origin=""  # swallow-ok: no readable origin URL prints the list
+    . "$REPO/scripts/lib/go-gate.sh" && origin="$(go_origin_slug "$REPO")" || origin=""
     nwo="$(printf '%s' "$nwo" | tr '[:upper:]' '[:lower:]')"
     if [ -n "$origin" ] && [ "$origin" != "$nwo" ]; then
         echo "chief-target: local branches: skipped: --nwo $nwo is not the repository of this checkout ($origin)" >&2

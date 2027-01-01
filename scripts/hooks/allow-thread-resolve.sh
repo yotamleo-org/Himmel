@@ -49,7 +49,7 @@ set -f
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/git-clean.sh
 # shellcheck disable=SC1091
-{ [ -r "$SCRIPT_DIR/../lib/git-clean.sh" ] && . "$SCRIPT_DIR/../lib/git-clean.sh"; } 2>/dev/null || exit 0  # swallow-ok: fail-open allow hook, no decision on error
+{ [ -r "$SCRIPT_DIR/../lib/git-clean.sh" ] && . "$SCRIPT_DIR/../lib/git-clean.sh"; } 2>/dev/null || exit 0
 git_env_scrub
 
 command -v jq >/dev/null 2>&1 || exit 0
@@ -89,7 +89,7 @@ registered() {
     reg="${reg%/}/scripts/guardrails/himmel-adapters.json"
     case "$reg" in /*) ;; *) return 1 ;; esac
     [ -f "$reg" ] && [ ! -L "$reg" ] || return 1
-    names=$(jq -rs 'if length == 1 and (.[0] | type) == "array" then .[0][].nwo | strings | select(contains("\n") | not) else empty end' "$reg" 2>/dev/null) || return 1  # swallow-ok: a failed read returns "not registered", no allow
+    names=$(jq -rs 'if length == 1 and (.[0] | type) == "array" then .[0][].nwo | strings | select(contains("\n") | not) else empty end' "$reg" 2>/dev/null) || return 1
     while IFS= read -r line; do [ "$line" = "$1" ] && return 0; done <<<"$names"
     return 1
 }

@@ -49,7 +49,7 @@ src_rc=0
 alerts=""
 add_alerts() { [ -z "$1" ] || alerts="${alerts:+$alerts
 }$1"; }
-alert_lines() { grep -E 'CAP-ALERT [^ ]+ \(ran' || true; } # swallow-ok: a source with no alert line is the common case
+alert_lines() { grep -E 'CAP-ALERT [^ ]+ \(ran' || true; }
 
 add_alerts "$(printf '%s\n' "$out" | alert_lines)"
 for f in ${alert_files[@]+"${alert_files[@]}"}; do
@@ -102,7 +102,7 @@ report="$(
 )"
 printf '%s\n' "$report"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  printf '### timing-daily\n\n```\n%s\n```\n' "$report" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true # swallow-ok: an unwritable summary must not change the verdict
+  printf '### timing-daily\n\n```\n%s\n```\n' "$report" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 fi
 
 [ "$run_rc" -eq 0 ] && [ "$src_rc" -eq 0 ] && [ -z "$would" ]

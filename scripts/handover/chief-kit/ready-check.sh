@@ -240,7 +240,7 @@ anchor_primary() {
     local a="${READY_CHECK_ANCHOR:-}"
     if [ -z "$a" ]; then
         a=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-            git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || a=""  # swallow-ok: fallback uses SELF_DIR relative root
+            git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || a=""
         case "$a" in
             */.git) a="${a%/.git}" ;;
             *) a=$(cd "$SELF_DIR/../../.." && pwd) ;;
@@ -369,7 +369,7 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
     _TIMEOUT_BIN=""
     if [ "$rcd_s" -gt 0 ]; then
         # shellcheck source=../../lib/timeout-bin.sh
-        . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN runs without the deadline, as the per-read bounds below do
+        . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
     fi
     rcd_ref=$(mktemp "${TMPDIR:-/tmp}/ready-check-refused.XXXXXX" 2>/dev/null) || rcd_ref=""  # swallow-ok: no scratch file runs this process unwrapped, as before
     if [ -n "$rcd_ref" ]; then
@@ -557,7 +557,6 @@ enter_gated_checkout() {
     git_env_scrub
     unset GH_REPO
     if [ -n "$TARGET" ]; then
-        # swallow-ok: a target outside a work tree is refused on the same line (exit 2)
         if ! gate_dir=$(cd -- "$TARGET" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || [ -z "$gate_dir" ]; then
             echo "ready-check: the target ($TARGET) is not inside a git work tree; nothing was judged" >&2
             exit 2
@@ -584,7 +583,7 @@ owner="${nwo%%/*}"
 repo="${nwo#*/}"
 export GH_REPO="$nwo"
 # shellcheck source=../../lib/outside-contributors.sh
-. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
+. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true
 if [ -n "$TARGET" ]; then
     outside_origin_matches "$GH_REPO" || exit 2
 fi
@@ -735,7 +734,7 @@ EOF
     fi
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
-    . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary is reported as unknown below
+    . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
     to="$_TIMEOUT_BIN"
     node_bin=$(command -v node 2>/dev/null) || node_bin=""  # swallow-ok: a failed read becomes unknown below, never not-required
     [ -n "$to" ] && [ -n "$node_bin" ] || { echo "unknown (gate: no timeout or node binary to run the gate script)"; return 0; }
@@ -826,11 +825,11 @@ or_snapshots() {
         chunk=""; n=0
         while [ "$#" -gt 0 ] && [ "$n" -lt 10 ]; do chunk="$chunk $1"; shift; n=$((n + 1)); done
         # shellcheck disable=SC2086  # chunk is a list of validated PR numbers
-        if out=$(env -u GH_READ_REFUSED_FILE GH_CMD="$GH" GH_PR_SNAPSHOT_LOCK_WAIT=5 bash "$SNAPSHOT_SCRIPT" "$nwo" 0 $chunk 2>/dev/null); then  # swallow-ok: a failed read becomes unknown below, never not-required
+        if out=$(env -u GH_READ_REFUSED_FILE GH_CMD="$GH" GH_PR_SNAPSHOT_LOCK_WAIT=5 bash "$SNAPSHOT_SCRIPT" "$nwo" 0 $chunk 2>/dev/null); then
             for p in $chunk; do printf '%s' "$out" > "$dir/$p.json"; done
         else
             for p in $chunk; do
-                if out=$(env -u GH_READ_REFUSED_FILE GH_CMD="$GH" GH_PR_SNAPSHOT_LOCK_WAIT=5 bash "$SNAPSHOT_SCRIPT" "$nwo" 0 "$p" 2>/dev/null); then  # swallow-ok: a failed read becomes unknown below, never not-required
+                if out=$(env -u GH_READ_REFUSED_FILE GH_CMD="$GH" GH_PR_SNAPSHOT_LOCK_WAIT=5 bash "$SNAPSHOT_SCRIPT" "$nwo" 0 "$p" 2>/dev/null); then
                     printf '%s' "$out" > "$dir/$p.json"
                 fi
             done
@@ -843,7 +842,7 @@ owner_review_mode() {
     # shellcheck disable=SC2086  # OR_PRS is a list of validated PR numbers
     set -- $OR_PRS
     [ "$#" -le 1 ] || multi=1
-    dir=$(mktemp -d "${TMPDIR:-/tmp}/ready-check-owner-snap.XXXXXX" 2>/dev/null) || { echo "ready-check: no scratch dir; nothing was judged" >&2; exit 2; }  # swallow-ok: a failed read becomes unknown below, never not-required  # prim-ok: ready-check sources no prim.sh
+    dir=$(mktemp -d "${TMPDIR:-/tmp}/ready-check-owner-snap.XXXXXX" 2>/dev/null) || { echo "ready-check: no scratch dir; nothing was judged" >&2; exit 2; }  # prim-ok: ready-check sources no prim.sh
     end=$(( $(date +%s) + OR_DEADLINE ))
     or_snapshots "$dir" "$@"
     for p in "$@"; do
@@ -862,7 +861,7 @@ if [ "$OWNER_MODE" -eq 1 ]; then owner_review_mode; fi
 blocked_by() {
     local tb="" rb base rset="" rs_err why rules req rd n_open lines=""
     # shellcheck source=../../lib/timeout-bin.sh
-    _TIMEOUT_BIN=""; . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null || true  # swallow-ok: no timeout binary makes every read below report unknown
+    _TIMEOUT_BIN=""; . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null || true
     tb="$_TIMEOUT_BIN"
     [ -n "$tb" ] || { echo "       blocked by: unknown (no timeout binary to bound the protection reads)"; return 0; }
     rb=$("$tb" -k 5 20 "$GH" api "repos/$nwo/pulls/$PR" --jq '[.base.ref,.base.sha,.head.sha]|@tsv' 2>/dev/null) || rb=""  # swallow-ok: an unreadable base prints the unknown line below
@@ -898,7 +897,7 @@ blocked_by() {
                   ([$p[] | .required_approving_review_count // 0] | max) as $n
                   | [ (if $n > 0 then "\($n) approving review\(if $n > 1 then "s" else "" end)" else empty end),
                       (if any($p[]; .require_code_owner_review == true) then "a code-owner review" else empty end),
-                      (if any($p[]; .require_last_push_approval == true) then "approval of the last push" else empty end) ] | join(", ") end' 2>/dev/null) || req=""  # swallow-ok: unreadable rules leave the rule text generic
+                      (if any($p[]; .require_last_push_approval == true) then "approval of the last push" else empty end) ] | join(", ") end' 2>/dev/null) || req=""
             if [ -n "$req" ]; then req="$base requires $req"; else req="required by classic protection or CODEOWNERS"; fi
             lines="${lines:+$lines
 }       blocked by: review owed (reviewDecision=$rd; $req)" ;;
@@ -969,7 +968,7 @@ if [ -n "$rollup" ] && [ "$rollup" != "null" ]; then
         cr_lib_dir="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)" # swallow-ok: no lib dir leaves cr_confirmed empty, so no exemption
         _TIMEOUT_BIN=""
         # shellcheck source=/dev/null
-        [ ! -f "$cr_lib_dir/timeout-bin.sh" ] || . "$cr_lib_dir/timeout-bin.sh" 2>/dev/null # swallow-ok: an empty _TIMEOUT_BIN leaves cr_confirmed empty
+        [ ! -f "$cr_lib_dir/timeout-bin.sh" ] || . "$cr_lib_dir/timeout-bin.sh" 2>/dev/null
         if [ -f "$cr_lib_dir/coderabbit-signal.sh" ] && [ -n "$_TIMEOUT_BIN" ]; then
             # shellcheck disable=SC2016  # the body expands in the child shell
             cr_confirmed=$(GH_CMD="$GH" "$_TIMEOUT_BIN" -k 5 20 bash -c '
@@ -1059,14 +1058,14 @@ common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || common_dir=""  # swa
 readings=$(ledger_grep "$common_dir/cr-critic-scores.jsonl" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" '
     fromjson? | select(type == "object" and .head == $h and .status == "ok")
     | if .kind == "avail" then .model elif .kind == "judge-go" or .kind == "dependabot-go" then "judge" else empty end
-    | strings | select(IN("", "claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not)' 2>/dev/null | sort -u | paste -sd ' ' -) || readings=""  # swallow-ok: a note for the chief, check 18 refuses on an unreadable log
+    | strings | select(IN("", "claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not)' 2>/dev/null | sort -u | paste -sd ' ' -) || readings=""
 if [ -n "$readings" ]; then
     echo "NOTE 4. recorded for this head: $readings"
 else
     echo "NOTE 4. no reading recorded for this head"
 fi
 
-files_json=$(kept_files '.filename') || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 9, 10, 11 and 25 fail closed on
+files_json=$(kept_files '.filename') || files_json=""
 fi
 
 if [ "$ONLY7" -eq 1 ]; then
@@ -1090,15 +1089,15 @@ jira_run() {
 dep_pr_generated() {
     local author files prev bad
     if [ "$ONLY7" -eq 0 ]; then
-        author=$(printf '%s' "$snapshot" | jq -r '.[0].author // empty' 2>/dev/null) || return 1  # swallow-ok: an unreadable author is not a Dependabot PR
+        author=$(printf '%s' "$snapshot" | jq -r '.[0].author // empty' 2>/dev/null) || return 1
     else
-        author=$("$GH" pr view "$PR" --repo "$nwo" --json author --jq '.author.login' 2>/dev/null) || return 1  # swallow-ok: an unreadable author is not a Dependabot PR
+        author=$("$GH" pr view "$PR" --repo "$nwo" --json author --jq '.author.login' 2>/dev/null) || return 1
     fi
     [ "$author" = "app/dependabot" ] || return 1
     files="${files_json:-}"
-    [ -n "$files" ] || files=$(kept_files '.filename') || return 1  # swallow-ok: an unreadable list is not a dependency-only PR
+    [ -n "$files" ] || files=$(kept_files '.filename') || return 1
     [ -n "$files" ] || return 1
-    prev=$(kept_files '.previous_filename // empty' 2>/dev/null) || return 1  # swallow-ok: an unreadable rename list is not a dependency-only PR
+    prev=$(kept_files '.previous_filename // empty' 2>/dev/null) || return 1
     [ -z "$prev" ] || files="$files
 $prev"
     bad=$(printf '%s\n' "$files" | grep -Ev '(^|/)(package\.json|package-lock\.json|bun\.lock|requirements[A-Za-z0-9._-]*\.txt)$' || true)  # swallow-ok: every name a manifest is grep rc 1, and an empty set is the answer
@@ -1184,7 +1183,7 @@ pr_fetch_done=0
 pr_mb_done=0
 _TIMEOUT_BIN=""
 # shellcheck source=../../lib/timeout-bin.sh
-. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN leaves the fetches unbounded
+. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"} git "$@"; }
 pr_fetch_why=""
 pr_fetch_spent=0
@@ -1230,7 +1229,7 @@ pr_merge_base() {
     pr_fetch || return 1
     if [ "$pr_mb_done" -eq 0 ]; then
         pr_mb_done=1
-        if ! pr_mb=$(git merge-base refs/remotes/origin/main "$SHA" 2>/dev/null) || [ -z "$pr_mb" ]; then  # swallow-ok: rc checked, a failure FAILs its caller
+        if ! pr_mb=$(git merge-base refs/remotes/origin/main "$SHA" 2>/dev/null) || [ -z "$pr_mb" ]; then
             pr_mb=""
             pr_mb_err="cannot read the merge-base with origin/main"
         fi
@@ -1240,7 +1239,7 @@ pr_merge_base() {
 paper_walk() {
     local c=$1 line p
     printf '%s\n' "$c"
-    while line=$(git rev-list --parents -n 1 "$c" 2>/dev/null); do  # swallow-ok: an unreadable commit ends the walk, so no older paper is found
+    while line=$(git rev-list --parents -n 1 "$c" 2>/dev/null); do
         read -r -a p <<<"$line"
         [ "${#p[@]}" -eq 3 ] || break
         c=${p[1]}
@@ -1251,7 +1250,7 @@ paper_carries() {
     local m base
     m=$(
         # shellcheck source=/dev/null
-        . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: rc 1 carries no paper
+        . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 1
         go_clean_main_merge "$PWD" "$1" "$SHA"
     ) || return 1
     base=$("$GH" api "repos/$nwo/pulls/$PR" --jq '[.base.ref,.base.sha,.head.sha]|@tsv' 2>/dev/null | cut -f2)  # swallow-ok: an unread base carries no paper below
@@ -1283,7 +1282,7 @@ if [ "$ONLY7" -eq 0 ]; then
     if [ -n "$ev_title" ]; then
         ev_keys=$(
             # shellcheck source=/dev/null
-            . "$ev_lib/ticket-status.sh" 2>/dev/null || exit 70  # swallow-ok: 25e FAILs unread keys below
+            . "$ev_lib/ticket-status.sh" 2>/dev/null || exit 70
             declare -F ticket_keys_from_title >/dev/null || exit 70
             ticket_keys_from_title "$ev_title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++'
         ) || ev_krc=$?
@@ -1292,7 +1291,7 @@ if [ "$ONLY7" -eq 0 ]; then
     if [ -n "$ev_keys" ] && [ -n "$c25e_dir" ]; then
         ev_dir=$(
             # shellcheck source=/dev/null
-            . "$ev_lib/jira-project.sh" && jira_mirror_dir) || ev_dir=""  # swallow-ok: 25e FAILs unread proof below
+            . "$ev_lib/jira-project.sh" && jira_mirror_dir) || ev_dir=""
         for ev_k in $ev_keys; do
             if [ ! -f "$ev_dir/$ev_k.md" ] || ! ev_proof_of "$ev_dir/$ev_k.md" > "$c25e_dir/$ev_k.proof"; then
                 rm -f "$c25e_dir/$ev_k.proof"
@@ -1376,7 +1375,7 @@ c25e_gh() {
 }
 c25e_policy() {
     local entry oid
-    entry=$(git ls-tree "$1" -- "$2" 2>/dev/null) || return 1  # swallow-ok: rc 1 FAILs its caller as unread
+    entry=$(git ls-tree "$1" -- "$2" 2>/dev/null) || return 1
     : > "$3" || return 1
     [ -n "$entry" ] || return 0
     oid=$(printf '%s\n' "$entry" | awk '{ print $3 }')
@@ -1421,7 +1420,7 @@ c25e_browser() {
         *) c25e_fail "the e2e check of run $best is $state"; return 1 ;;
     esac
     att=$(c25e_gh api "repos/$owner/$repo/actions/runs/$best/artifacts?per_page=100") || { c25e_fail "unread artifacts of run $best"; return 1; }
-    state=$(printf '%s' "$att" | jq '[.artifacts[] | select(.name == "config-ui-e2e-attest")] | length' 2>/dev/null) || { c25e_fail "unread artifacts of run $best"; return 1; }  # swallow-ok: rc checked, FAILs as unread
+    state=$(printf '%s' "$att" | jq '[.artifacts[] | select(.name == "config-ui-e2e-attest")] | length' 2>/dev/null) || { c25e_fail "unread artifacts of run $best"; return 1; }
     case "$state" in
         1) ;;
         0) c25e_fail "attestation missing on run $best"; return 1 ;;
@@ -1465,7 +1464,7 @@ c25e_vm() {
     local kind id key rc out why file top
     while read -r _ kind id _; do
         [ "$kind" = vm ] || continue
-        top=$(git rev-parse --show-toplevel 2>/dev/null) || { c25e_fail "unread repository"; return 1; }  # swallow-ok: rc checked, FAILs as unread
+        top=$(git rev-parse --show-toplevel 2>/dev/null) || { c25e_fail "unread repository"; return 1; }
         why="no key declares it"
         for key in $ev_keys; do
             grep -qx -- "$id" <<< "$(bash "$ev_req" e2e --declared "$c25e_dir/$key.proof" </dev/null 2>/dev/null)" || continue  # swallow-ok: no declaring key leaves the row unproven, which FAILs
@@ -1563,7 +1562,7 @@ if [ "$ONLY7" -eq 0 ]; then
         c26_names="" c26_na=""
         if [ -n "$c26_dir" ]; then c26_names="$c26_dir/names"; else c26_na=1; fi
         c26_base=""
-        if [ -n "$c26_names" ] && pr_merge_base && git diff --name-status -M -z "$pr_mb"..."$SHA" > "$c26_names" 2>/dev/null; then  # swallow-ok: a failed write leaves no names file, which the helper reports as unread
+        if [ -n "$c26_names" ] && pr_merge_base && git diff --name-status -M -z "$pr_mb"..."$SHA" > "$c26_names" 2>/dev/null; then
             c26_base="$pr_mb"
         else
             c26_names=""
@@ -1616,7 +1615,7 @@ else
     }
     plug_removed() {
         local left listed
-        left=$(git ls-tree -r --name-only "$1" -- "marketplace/plugins/$2" 2>/dev/null) || return 1  # swallow-ok: a failed read counts as not removed
+        left=$(git ls-tree -r --name-only "$1" -- "marketplace/plugins/$2" 2>/dev/null) || return 1
         [ -z "$left" ] || return 1
         listed=$(git show "$1:marketplace/.claude-plugin/marketplace.json" 2>/dev/null | jq -r --arg n "$2" '[.plugins[] | select(.name == $n or ((.source // "") | tostring | rtrimstr("/") | endswith("/" + $n)))] | length' 2>/dev/null)  # swallow-ok: unreadable counts as listed
         [ "$listed" = "0" ]
@@ -1632,12 +1631,12 @@ else
         mb_v=$(plug_manifest_ver "$mb" "$p") || return 1
         grep -qxE '[0-9]+\.[0-9]+\.[0-9]+' <<<"$mb_v" || return 1
         jq -n -e --arg a "$mb_v" --arg b "$4" 'def k: split(".") | map(tonumber); ($b | k) > ($a | k)' >/dev/null 2>&1 || return 1
-        shas=$(git rev-list --first-parent "$mb..refs/remotes/origin/main" -- "$mpath" 2>/dev/null) || return 1  # swallow-ok: rc checked, a failure refuses equality
+        shas=$(git rev-list --first-parent "$mb..refs/remotes/origin/main" -- "$mpath" 2>/dev/null) || return 1
         for sha in $shas; do
             v=$(plug_manifest_ver "$sha" "$p") || return 1
             [ "$v" = "$mb_v" ] || [ "$v" = "$4" ] || return 1
         done
-        cuts=$(git rev-list --first-parent "$mb..refs/remotes/origin/main" -- VERSION 2>/dev/null) || return 1  # swallow-ok: rc checked, a failure refuses equality
+        cuts=$(git rev-list --first-parent "$mb..refs/remotes/origin/main" -- VERSION 2>/dev/null) || return 1
         [ -z "$cuts" ]
     }
     plug_above_main() {
@@ -1677,11 +1676,11 @@ else
     elif [ -z "$plug_rel" ]; then
         for plug in $(printf '%s\n' "$plug_files" | sed -n 's#^marketplace/plugins/\([^/]*\)/.*#\1#p' | sort -u); do
             main_path="marketplace/plugins/$plug/.claude-plugin/plugin.json"
-            if ! mb_ls=$(git ls-tree --name-only "$plug_mb" -- "$main_path" 2>/dev/null); then  # swallow-ok: rc checked, a failure FAILs check 9
+            if ! mb_ls=$(git ls-tree --name-only "$plug_mb" -- "$main_path" 2>/dev/null); then
                 bump_err="$bump_err; $plug cannot read the merge-base tree"
                 continue
             fi
-            if ! pr_ls=$(git ls-tree --name-only "$SHA" -- "$main_path" 2>/dev/null); then  # swallow-ok: rc checked, a failure FAILs check 9
+            if ! pr_ls=$(git ls-tree --name-only "$SHA" -- "$main_path" 2>/dev/null); then
                 bump_err="$bump_err; $plug cannot read the PR tree"
                 continue
             fi
@@ -1745,12 +1744,12 @@ else
         local body fmt sel='.conclusion != null and (.conclusion | IN("success", "skipped", "neutral") | not)'
         fmt="\"\\(.name)\\t\\(.conclusion)\\t\" + (if (.steps | type) == \"array\" then [.steps[] | select($sel) | .name] | join(\"\\u001f\") else \"\\u001e\" end)"
         [ "${2:-}" != main ] || { sel='.conclusion | IN("failure", "timed_out")'; fmt=.name; }
-        body=$("$GH" run view "$1" --repo "$nwo" --json jobs 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1, the caller reads it as not pre-existing
-        printf '%s' "$body" | jq -r ".jobs[]? | select($sel) | $fmt" 2>/dev/null | sort -u  # swallow-ok: unparsable jobs read as an empty set, which the caller rejects
+        body=$("$GH" run view "$1" --repo "$nwo" --json jobs 2>/dev/null) || return 1
+        printf '%s' "$body" | jq -r ".jobs[]? | select($sel) | $fmt" 2>/dev/null | sort -u
     }
     wf_failed_suites() {
         local log
-        log=$("$GH" run view "$1" --repo "$nwo" --log 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1, the caller reads it as UNRESOLVED
+        log=$("$GH" run view "$1" --repo "$nwo" --log 2>/dev/null) || return 1
         printf '%s\n' "$log" | awk -F'\t' 'NF >= 3 && $3 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+Z / {
             t = substr($3, index($3, " ") + 1)
             if (index(t, "[FAIL] ") == 1) t = substr(t, 8)
@@ -1771,7 +1770,7 @@ else
         local main_runs main_row main_id main_event pr_jobs main_jobs pr_s main_s name concl steps suites row why
         local expl="" derived="" unres="" pairs="" bad="" suite_steps rc
         wf_why=""
-        main_runs=$("$GH" run list --repo "$nwo" --workflow "$1" --branch "${tp_branch:-main}" --json databaseId,status,conclusion,event --limit 20 2>/dev/null) || { wf_why="cannot read main's runs"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
+        main_runs=$("$GH" run list --repo "$nwo" --workflow "$1" --branch "${tp_branch:-main}" --json databaseId,status,conclusion,event --limit 20 2>/dev/null) || { wf_why="cannot read main's runs"; return 1; }
         main_row=$(printf '%s' "$main_runs" | jq -r '[.[] | select(.status == "completed" and (.event == "schedule" or .event == "push"))][0] | select(.conclusion == "failure" or .conclusion == "timed_out") | "\(.databaseId) \(.event)"' 2>/dev/null)  # swallow-ok: unparsable runs read as empty, which returns 1 on the next line
         [ -n "$main_row" ] || return 1
         main_id="${main_row%% *}"; main_event="${main_row#* }"
@@ -1842,7 +1841,7 @@ bash scripts/ci/run-shell-tests.sh --shard ${{ matrix.shard }}/8 .
 SUITES: ${{ inputs.suites }}
 LINES
 )
-        patch=$(kept_files "select(.filename == \"$1\") | .patch // empty") || { wf_why="cannot read the diff of $1"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
+        patch=$(kept_files "select(.filename == \"$1\") | .patch // empty") || { wf_why="cannot read the diff of $1"; return 1; }
         [ -n "$patch" ] || { wf_why="the diff of $1 is not available"; return 1; }
         bad=$(printf '%s\n' "$patch" | WF_WIRING_LINES="$wiring_lines" awk -v frag=" && inputs.suites == ''" '
             function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -1866,7 +1865,7 @@ LINES
                 }
                 for (i = 1; i <= nr; i++)
                     if (!inert(removed[i]) && !(removed[i] in old) && !(removed[i] in twin)) { print "-" removed[i]; exit }
-            }') || { wf_why="cannot judge the diff of $1"; return 1; }  # swallow-ok: a failed awk sets wf_why and returns 1
+            }') || { wf_why="cannot judge the diff of $1"; return 1; }
         if [ -n "$bad" ]; then
             wf_why="$1 changes more than the suites wiring (${bad}), so an unfiltered dispatch at the head is required"
             return 1
@@ -1895,7 +1894,7 @@ EOF
             wf_why="suites run $id does not name the suite(s) the PR changes: ${uncovered#, }"
             return 2
         fi
-        log=$("$GH" run view "$id" --repo "$nwo" --log 2>/dev/null) || { wf_why="cannot read the log of run $id"; return 2; }  # swallow-ok: a failed read sets wf_why and returns 2, which the caller reports as a failure
+        log=$("$GH" run view "$id" --repo "$nwo" --log 2>/dev/null) || { wf_why="cannot read the log of run $id"; return 2; }
         for s in "$@"; do
             if printf '%s\n' "$log" | awk -F'\t' -v want="[PASS] $s (" 'NF >= 3 && $3 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+Z / { if (index(substr($3, index($3, " ") + 1), want) == 1) f = 1 } END { exit !f }'; then pass="$pass, PASS $s"; else bad="$bad, $s"; fi
         done
@@ -1909,9 +1908,9 @@ EOF
     wf_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null)
     wf_own_patch_id() {
         local d p
-        d=$(git --literal-pathspecs diff --no-color --no-ext-diff --no-textconv --no-renames --binary "$1" "$2" -- "$3" 2>/dev/null) || return 1  # swallow-ok: rc checked, an unreadable diff fails the comparison closed
+        d=$(git --literal-pathspecs diff --no-color --no-ext-diff --no-textconv --no-renames --binary "$1" "$2" -- "$3" 2>/dev/null) || return 1
         [ -n "$d" ] || return 0
-        p=$(printf '%s\n' "$d" | git patch-id --verbatim 2>/dev/null) || return 1  # swallow-ok: rc checked, an unreadable id fails the comparison closed
+        p=$(printf '%s\n' "$d" | git patch-id --verbatim 2>/dev/null) || return 1
         p=${p%% *}
         [ -n "$p" ] || return 1
         printf '%s' "$p"
@@ -1919,12 +1918,12 @@ EOF
     wf_own_patch_same() {
         local a_mb a_id h_id
         if [ -z "$wf_main_ref" ]; then
-            git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' 2>/dev/null || return 1  # swallow-ok: an unfetchable main fails the comparison closed
+            git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' 2>/dev/null || return 1
             wf_main_ref=refs/remotes/origin/main
             wf_head_mb=$(git merge-base "$wf_main_ref" "$SHA" 2>/dev/null) || wf_head_mb=""  # swallow-ok: an empty merge-base fails the comparison closed below
         fi
         [ -n "$wf_head_mb" ] || return 1
-        a_mb=$(git merge-base "$wf_main_ref" "$1" 2>/dev/null) || return 1  # swallow-ok: rc checked, no merge-base fails the comparison closed
+        a_mb=$(git merge-base "$wf_main_ref" "$1" 2>/dev/null) || return 1
         a_id=$(wf_own_patch_id "$a_mb" "$1" "$2") || return 1
         h_id=$(wf_own_patch_id "$wf_head_mb" "$SHA" "$2") || return 1
         [ "$a_id" = "$h_id" ]
@@ -1934,25 +1933,25 @@ EOF
         local rows id anc f a_ent h_ent changed prev_files
         wf_why=""
         [ -n "$wf_branch" ] || return 1
-        rows=$("$GH" run list --repo "$nwo" --workflow "$1" --event workflow_dispatch --branch "$wf_branch" --json databaseId,event,status,conclusion,headSha,headBranch,displayTitle --limit 20 2>/dev/null) || { wf_why="cannot list the branch's dispatch runs"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
+        rows=$("$GH" run list --repo "$nwo" --workflow "$1" --event workflow_dispatch --branch "$wf_branch" --json databaseId,event,status,conclusion,headSha,headBranch,displayTitle --limit 20 2>/dev/null) || { wf_why="cannot list the branch's dispatch runs"; return 1; }
         rows=$(printf '%s' "$rows" | jq -r --arg h "$SHA" --arg b "$wf_branch" '.[] | select(.event == "workflow_dispatch" and .status == "completed" and .conclusion == "failure" and .headBranch == $b and .headSha != $h and ((.displayTitle // "") | startswith("macos-cadence suites:") | not)) | "\(.databaseId) \(.headSha)"' 2>/dev/null)  # swallow-ok: unparsable runs read as none, which returns 1 on the next line
         [ -n "$rows" ] || return 1
-        prev_files=$(kept_files '.previous_filename // empty' 2>/dev/null) || { wf_why="cannot read the paths the PR renames from"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
+        prev_files=$(kept_files '.previous_filename // empty' 2>/dev/null) || { wf_why="cannot read the paths the PR renames from"; return 1; }
         if ! git cat-file -e "$SHA^{commit}" 2>/dev/null \
-            && { ! git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then  # swallow-ok: a failed fetch is reported through wf_why on the next line
+            && { ! git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then
             wf_why="cannot fetch PR head $SHA to compare it with an earlier dispatch"
             return 1
         fi
         while IFS=' ' read -r id anc; do
             [ -n "$id" ] || continue
-            if ! git cat-file -e "$anc^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$anc" "$SHA" 2>/dev/null; then  # swallow-ok: rc is the answer, not an ancestor skips the run
+            if ! git cat-file -e "$anc^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$anc" "$SHA" 2>/dev/null; then
                 wf_why="dispatch run $id is at $anc, not an ancestor of the head"
                 continue
             fi
             changed=""
             while IFS= read -r f; do
                 [ -n "$f" ] || continue
-                if ! a_ent=$(git --literal-pathspecs ls-tree "$anc" -- "$f" 2>/dev/null) || ! h_ent=$(git --literal-pathspecs ls-tree "$SHA" -- "$f" 2>/dev/null); then  # swallow-ok: rc checked, an unreadable tree skips the run
+                if ! a_ent=$(git --literal-pathspecs ls-tree "$anc" -- "$f" 2>/dev/null) || ! h_ent=$(git --literal-pathspecs ls-tree "$SHA" -- "$f" 2>/dev/null); then
                     changed="$f (unreadable)"
                     break
                 fi
@@ -2170,14 +2169,14 @@ check_cr_rate_limited() {
     [ -f "$cr_lib" ] || return 0
     _TIMEOUT_BIN=""
     # shellcheck source=/dev/null
-    [ ! -f "$cr_dir/timeout-bin.sh" ] || . "$cr_dir/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN skips this advisory row just below
+    [ ! -f "$cr_dir/timeout-bin.sh" ] || . "$cr_dir/timeout-bin.sh" 2>/dev/null
     [ -n "$_TIMEOUT_BIN" ] || return 0
     # shellcheck disable=SC2016  # the body expands in the child shell
     cr_out=$(env -u GH_READ_REFUSED_FILE GH_CMD="$GH" "$_TIMEOUT_BIN" -k 5 20 bash -c '
         . "$1" 2>/dev/null || exit 0  # read-sink-ok: $1 is the own lib path built from dirname of this script, never user input
         [ "$(cr_signal_state "$2" "$3" "$4" 2>/dev/null)" = skipped ] || exit 0  # swallow-ok: advisory, an unreadable status prints nothing
         d=$(cr_signal_description "$2" "$3" "$4" 2>/dev/null) || exit 0  # swallow-ok: advisory, an unreadable status prints nothing
-        ! grep -qiE "rate.?limit" <<< "$d" || echo rl' _ "$cr_lib" "$owner" "$repo" "$SHA") || cr_out=""  # swallow-ok: advisory, a timeout or an unreadable status prints nothing
+        ! grep -qiE "rate.?limit" <<< "$d" || echo rl' _ "$cr_lib" "$owner" "$repo" "$SHA") || cr_out=""
     if [ "$cr_out" = rl ]; then
         echo "[WARN] 15. CodeRabbit rate-limited at head ${SHA:0:8}: NO CodeRabbit review here (the green status is not a review); not gating, a posted finding still blocks. Re-request once when capacity returns: \`@coderabbitai review\`"
     fi
@@ -2208,7 +2207,7 @@ check_outside_pr() {
     o_lib="$o_anchor/scripts/lib"
     _TIMEOUT_BIN=""
     # shellcheck source=/dev/null
-    [ ! -f "$o_lib/timeout-bin.sh" ] || . "$o_lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN fails item 16 just below
+    [ ! -f "$o_lib/timeout-bin.sh" ] || . "$o_lib/timeout-bin.sh" 2>/dev/null
     if [ -z "$_TIMEOUT_BIN" ]; then
         echo "[FAIL] 16. outside-PR full review: no timeout binary, so no read here can be bounded"
         mark_fail
@@ -2263,7 +2262,7 @@ check_outside_pr() {
         o16_fail c "the latest lint run of workflow CI at $o_h7 is $o_lint, want SUCCESS: the CI run, or a maintainer's approve-and-run for a fork"
     fi
 
-    o_files=$(kept_files '.filename, (.previous_filename // empty)') || o_frc=1  # swallow-ok: a failed read fails 16d and 16g just below
+    o_files=$(kept_files '.filename, (.previous_filename // empty)') || o_frc=1
     [ -n "$o_files" ] || o_frc=1
     o_surf=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$o_anchor/scripts/ci/outside-lint-surface.txt" 2>/dev/null) || o_surf=""  # swallow-ok: an unreadable or empty list fails 16d just below
     if [ "$o_frc" -ne 0 ]; then
@@ -2384,7 +2383,7 @@ check_partial_remainder() {
     elif [ -n "$pr_title" ] && [ -f "$lib/ticket-status.sh" ]; then
         key=$(
             # shellcheck source=/dev/null
-            . "$lib/ticket-status.sh" 2>/dev/null  # swallow-ok: declare -F on the next line decides, rc 70 is unreadable
+            . "$lib/ticket-status.sh" 2>/dev/null
             declare -F ticket_key_from_title >/dev/null || exit 70
             ticket_key_from_title "$pr_title"
         ) || rc=$?
@@ -2436,7 +2435,7 @@ check_partial_remainder() {
         rc=0
         op=$(
             # shellcheck source=/dev/null
-            . "$anchor/scripts/lib/ticket-status.sh" 2>/dev/null  # swallow-ok: declare -F on the next line decides, rc 70 is unreadable
+            . "$anchor/scripts/lib/ticket-status.sh" 2>/dev/null
             declare -F ts_owed_chief_steps >/dev/null || exit 70
             sub_rc=0
             printf '%s' "${cov_body:-}" | ts_owed_chief_steps "$reader" "$key" || sub_rc=$?
@@ -2511,7 +2510,7 @@ check_open_findings() {
     _TIMEOUT_BIN=""
     of_lib="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)"  # swallow-ok: no lib dir leaves the read unbounded, never unread
     # shellcheck source=/dev/null
-    [ ! -f "$of_lib/timeout-bin.sh" ] || . "$of_lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN runs the read unbounded
+    [ ! -f "$of_lib/timeout-bin.sh" ] || . "$of_lib/timeout-bin.sh" 2>/dev/null
     for of_assume in "" "--assume-go"; do
         of_rc=0
         # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
@@ -2534,7 +2533,7 @@ s17_bound() {
 
 ic_other_repo() {
     local url
-    url=$(git -C "$1" config --local --get remote.origin.url 2>/dev/null) || return 1  # swallow-ok: an unreadable origin is not a positive other repo
+    url=$(git -C "$1" config --local --get remote.origin.url 2>/dev/null) || return 1
     url=${url%/}; url=${url%.git}
     case "$url" in
         https://github.com/*) url=${url#https://github.com/} ;;
@@ -2554,7 +2553,7 @@ check_interaction() {
     if [ -r "$lib" ] && . "$lib" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
         _TIMEOUT_BIN=""
         # shellcheck source=../../lib/timeout-bin.sh
-        . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary skips the base read; the call library judges its own tool
+        . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
         base=""
         opt_reads_start
         [ -z "$_TIMEOUT_BIN" ] || base=$(env GH_READ_REFUSED_FILE="$rc_opt_reads" GH_READ_TIMEOUT=12 "$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
@@ -2605,7 +2604,7 @@ check_conflicts_resolved() {
     det="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}/scripts/eval/conflicts/conflicts.py"
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
-    . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN WARNs just below
+    . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
     if [ ! -f "$det" ] || [ -z "$_TIMEOUT_BIN" ] || ! command -v python3 >/dev/null 2>&1; then
         echo "[WARN] 20. conflicts unknown (no detector, python3 or timeout binary: $det)"
         return 0
@@ -2677,13 +2676,13 @@ C22_LINES='{
 }'
 c22_verdict() (
     # shellcheck source=/dev/null
-    . "$1/handover-path.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
+    . "$1/handover-path.sh" 2>/dev/null || exit 3
     # shellcheck source=/dev/null
-    . "$1/go-gate.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
+    . "$1/go-gate.sh" 2>/dev/null || exit 3
     { declare -F go_resolve_root && declare -F go_trust_verdict && declare -F go_verdict_scope && declare -F go_verdict_snapshot && declare -F go_verdict_mac_ok_text && declare -F go_legacy_native_claude_declared; } >/dev/null || exit 3
     local root why scope f name hdr m first="" fm=""
-    if ! root=$(go_resolve_root "$2" 2>/dev/null); then  # swallow-ok: a failure FAILs item 22, its reason read on the next line
-        why=$(go_resolve_root "$2" 2>&1 >/dev/null | tr '\n' ' ')  # swallow-ok: the reason is only quoted in the FAIL line
+    if ! root=$(go_resolve_root "$2" 2>/dev/null); then
+        why=$(go_resolve_root "$2" 2>&1 >/dev/null | tr '\n' ' ')
         printf 'FAIL\tthe go root cannot be resolved (%s)\n' "${why% }"
         exit 0
     fi
@@ -2776,13 +2775,13 @@ c22_thread_go() {
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 c22_judge() (
     # shellcheck source=/dev/null
-    . "$1/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: no judge is named, so the refusal stands
+    . "$1/handover-path.sh" 2>/dev/null || exit 1
     # shellcheck source=/dev/null
-    . "$1/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: as above
-    root=$(go_resolve_root "$2" 2>/dev/null) && scope=$(go_verdict_scope "$2" 2>/dev/null) || exit 1  # swallow-ok: as above
+    . "$1/go-gate.sh" 2>/dev/null || exit 1
+    root=$(go_resolve_root "$2" 2>/dev/null) && scope=$(go_verdict_scope "$2" 2>/dev/null) || exit 1
     lane="$root/lane/$scope/verdicts/lane-pr$3"
     if [ -e "$lane" ]; then
-        rc=0; grep -rqF '**NO-GO** for head `'"$4"'`' "$lane" 2>/dev/null || rc=$?  # swallow-ok: any answer but "none found" keeps the refusal
+        rc=0; grep -rqF '**NO-GO** for head `'"$4"'`' "$lane" 2>/dev/null || rc=$?
         [ "$rc" -eq 1 ] || exit 1
     fi
     go_nogo_pair "$root" "$scope" "$3" "$PWD" "$4" "$2" "" >/dev/null || exit 1
@@ -2797,11 +2796,11 @@ c22_judge() (
 )
 c22_paper_head() (
     # shellcheck source=/dev/null
-    . "$1/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: no paper head leaves the head itself to c22_verdict
+    . "$1/handover-path.sh" 2>/dev/null || exit 1
     # shellcheck source=/dev/null
-    . "$1/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: as above
-    root=$(go_resolve_root "$2" 2>/dev/null) || exit 1  # swallow-ok: c22_verdict names the failure
-    scope=$(go_verdict_scope "$2" 2>/dev/null) || exit 1  # swallow-ok: c22_verdict names the failure
+    . "$1/go-gate.sh" 2>/dev/null || exit 1
+    root=$(go_resolve_root "$2" 2>/dev/null) || exit 1
+    scope=$(go_verdict_scope "$2" 2>/dev/null) || exit 1
     for h in $(paper_walk "$4"); do
         for f in "$root/lane/$scope/verdicts/lane-pr$3"/*.md; do
             [ -f "$f" ] || continue

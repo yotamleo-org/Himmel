@@ -232,7 +232,7 @@ cf_unfulfilled_close() {
 }
 
 cf_ticket_status() {
-    sed -n 's/^status: "\(.*\)"$/\1/p' "$1" 2>/dev/null | head -n 1  # swallow-ok: an unreadable ticket has no status, so it counts as open
+    sed -n 's/^status: "\(.*\)"$/\1/p' "$1" 2>/dev/null | head -n 1
 }
 
 close_target_guard() {

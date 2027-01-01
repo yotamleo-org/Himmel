@@ -57,6 +57,17 @@ put scripts/cr/a.sh '#!/usr/bin/env bash' "$L_ZERO # swallow-ok: stamp may be ab
 run
 if [ "$RC" -eq 0 ]; then pass "swallow-ok exempts its line and the next"; else fail "allowlist -> rc=$RC: $OUT"; fi
 
+newroot idle
+put scripts/hooks/g.sh '#!/usr/bin/env bash' 'echo one # swallow-ok: nothing fails here' '# swallow-ok: nothing fails below' 'echo two' \
+    '# swallow-ok: an empty line follows' '' '# swallow-ok: the line has its own mark' "$L_DEVNULL # swallow-ok: an absent ledger is fine" \
+    'a="$(cat x 2>/dev/null)" || return 1 # swallow-ok: the line leaves' '# swallow-ok: the file ends here'
+run
+if [ "$RC" -eq 1 ] && has "g.sh:2: idle-mark" && has "g.sh:3: idle-mark" && has "g.sh:5: idle-mark" && has "g.sh:7: idle-mark" && ! has "g.sh:8" && has "g.sh:9: idle-mark" && has "g.sh:10: idle-mark"; then pass "a mark that exempts nothing is refused"; else fail "idle mark -> rc=$RC: $OUT"; fi
+put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || a="" # swallow-ok: an empty text is refused below (exit 2)' \
+    'echo "mark it: # swallow-ok: <reason>"' '# a line with swallow-ok: in the middle of a sentence'
+run
+if [ "$RC" -eq 0 ]; then pass "a mark is judged without its own words, and a text about marks is no mark"; else fail "words of a mark -> rc=$RC: $OUT"; fi
+
 newroot ignored
 put scripts/hooks/c.sh '#!/usr/bin/env bash' "# $L_ZERO"
 put scripts/hooks/test-x.sh '#!/usr/bin/env bash' "$L_ZERO"
@@ -204,6 +215,19 @@ judged 1 "mjs: a promise that answers an empty text" "scripts/x/three.mjs:1: cat
 put scripts/x/fine.mjs 'try { a = read(); } catch { return null; }' 'try { rm(a); } catch {}' 'try { a(); } catch (e) { throw e; }' \
     '// swallow-ok: an absent list is an empty list' 'try { a = read(); } catch { return []; }'
 judged 0 "mjs: unknown, clean-up, a new throw and a marked line are clean"
+put scripts/x/cover.mjs 'try { a = read(); } catch { // swallow-ok: an absent list is an empty list' '  note(1);' '  return [];' '}' \
+    '// swallow-ok: an absent list is an empty list' 'try { a = read(); } catch {' '  return [];' '}'
+judged 0 "mjs: a mark at the start of a catch covers the answer further down"
+put scripts/x/bare.mjs 'try { a = read(); } catch { // swallow-ok: nothing is answered' '  note(1);' '}' 'return [];' 'run(); // swallow-ok: nothing fails here'
+judged 1 "mjs: a mark at a catch that answers nothing is refused" "bare.mjs:1: idle-mark" "bare.mjs:5: idle-mark"
+put scripts/x/a.py 'pass  # swallow-ok: this check reads no Python'
+judged 1 "a mark in a file the check does not read is refused" "a.py:1: idle-mark"
+put scripts/t3/old.sh '#!/usr/bin/env bash' "$L_ZERO # swallow-ok: the stamp may be absent" 'echo one # swallow-ok: an old idle mark'
+{ commit marks && g checkout -q main && g merge -q --ff-only t && g checkout -q t; } || fail "marks fixture"
+put scripts/t3/old.sh '#!/usr/bin/env bash' 'echo zero' "$L_ZERO # swallow-ok: the stamp may be absent" 'echo one # swallow-ok: an old idle mark'
+judged 0 "an idle mark that was there before does not count"
+put scripts/t3/old.sh '#!/usr/bin/env bash' 'last="$(date +%s)" # swallow-ok: the stamp may be absent' 'echo one # swallow-ok: an old idle mark'
+judged 1 "a mark left behind on a repaired line is refused" "old.sh:2: idle-mark"
 put scripts/x/test-t.sh '#!/usr/bin/env bash' "$L_ZERO"; put scripts/x/t.test.mjs 'try { a(); } catch { return 0; }'
 judged 0 "tests are not judged"
 printf 'scripts/hooks/h.sh\tdefault-zero\t2\n' > "$R/scripts/lint/swallowed-errors-baseline.txt"

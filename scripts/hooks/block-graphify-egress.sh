@@ -107,7 +107,6 @@ GA_JQ_EOF
     pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
     case "$ast_rc" in
         0)
-            # swallow-ok: a jq failure keeps the legacy regex route, never weaker
             if verdict=$(printf '%s' "$pos" | jq -r "$GA_JQ" 2>/dev/null); then
                 [ "$verdict" = route ] && route=yes
                 [ "$verdict" = skip ] && route=no

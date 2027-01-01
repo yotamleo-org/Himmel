@@ -84,7 +84,7 @@ if [ -n "$READ_MODE" ]; then
         exit 1
     fi
     if [ -z "$READ_ROOT" ]; then
-        if common=$(git rev-parse --git-common-dir 2>/dev/null); then # swallow-ok: not in a git repo takes the else branch, a script-relative root
+        if common=$(git rev-parse --git-common-dir 2>/dev/null); then
             READ_ROOT="$(cd "$common/.." && pwd)"
         else
             READ_ROOT="$SCRIPT_DIR/../.."
@@ -142,7 +142,7 @@ if [ "$INLINE" -eq 0 ]; then
 fi
 
 if [ -z "$ENV_FILE" ]; then
-    if common=$(git rev-parse --git-common-dir 2>/dev/null); then # swallow-ok: not in a git repo takes the else branch, a script-relative .env
+    if common=$(git rev-parse --git-common-dir 2>/dev/null); then
         ENV_FILE="$(cd "$common/.." && pwd)/.env"
     else
         ENV_FILE="$SCRIPT_DIR/../../.env"

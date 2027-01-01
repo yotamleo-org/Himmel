@@ -170,9 +170,9 @@ export HIMMEL_CONSOLE_NAME="$chief"
 
 drop_invisible='s/[\p{Cc}\p{Cf}\x{2028}\x{2029}]//g'
 redact_lib="$HERE/../lib/redact.sh"
-unset -f redact 2>/dev/null  # swallow-ok: nothing to unset is the normal case
+unset -f redact 2>/dev/null
 # shellcheck source=scripts/lib/redact.sh
-{ [ -r "$redact_lib" ] && . "$redact_lib"; } 2>/dev/null || true  # swallow-ok: no library means an empty description, never an unredacted one
+{ [ -r "$redact_lib" ] && . "$redact_lib"; } 2>/dev/null || true
 line=$(jq -r '.tool_input.description // "" | tostring' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null)  # swallow-ok: a missing description reads as empty and the card omits the line
 desc=''
 if [ -n "$line" ] && [ "$(type -t redact)" = function ]; then

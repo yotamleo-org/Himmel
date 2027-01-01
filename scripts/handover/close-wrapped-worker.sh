@@ -884,7 +884,7 @@ if [ "$CHIEF_MODE" -eq 1 ]; then
     exit 0
 fi
 
-proc_start=$(_sp_proc_start "$matched" "${CLAUDE_SESSIONS_PROC:-/proc}") || proc_start="" # swallow-ok: a pid with no readable start records an empty proc_start, as before
+proc_start=$(_sp_proc_start "$matched" "${CLAUDE_SESSIONS_PROC:-/proc}") || proc_start=""
 
 if ! "$KILL" -TERM "$matched"; then
     echo "close-wrapped-worker: failed to send TERM to pid $matched" >&2

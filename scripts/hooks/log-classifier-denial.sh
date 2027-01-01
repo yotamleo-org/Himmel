@@ -50,7 +50,7 @@ tool_input_flat=$(printf '%s' "$input" | jq -r '
 [ -n "$tool" ] || exit 0
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
-{ [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null || exit 0  # swallow-ok: fail-open tap, a missing lib logs nothing
+{ [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null || exit 0
 
 denial_reason_redacted=$(redact "$denial_reason")
 reason_tag=$(printf '%s' "$denial_reason_redacted" | grep -oE '\[[^]]+\]' | head -1)

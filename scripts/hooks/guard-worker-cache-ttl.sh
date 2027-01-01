@@ -148,7 +148,7 @@ reported="$(jq -R -r '
         }
         print c
     }
-')" || true  # swallow-ok: no delivered report counts 0 and falls through to the refusal
+')" || true
 [ "${reported:-0}" = "0" ] || exit 0
 
 bound="${HIMMEL_WORKER_SESSION_CACHE_KEEPALIVE_SECS:-3000}"

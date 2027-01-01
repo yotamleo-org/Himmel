@@ -426,7 +426,6 @@ if [ "$pr_mode" = 1 ]; then
     fi
     pr_gh=(gh)
     [ ! -f "$anchor/scripts/lib/gh-read.sh" ] || pr_gh=(bash "$anchor/scripts/lib/gh-read.sh")
-    # swallow-ok: an unreadable or empty answer is refused by the check on the same line (exit 2)
     if ! pr_forge="$("$_TIMEOUT_BIN" -k 5 20 "${pr_gh[@]}" pr view "$pr_num" --json headRefName --jq .headRefName 2>/dev/null)" || [ -z "$pr_forge" ]; then
         echo "pr-check-context: cannot read PR #$pr_num's headRefName from the forge - nothing was reviewed" >&2
         exit 2

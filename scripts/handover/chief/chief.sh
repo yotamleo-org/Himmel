@@ -917,7 +917,7 @@ if [ -n "${MODEL:-}" ]; then
     model="$MODEL"
 elif [ -n "${CHIEF_MODEL:-}" ]; then
     model="$CHIEF_MODEL"
-elif ! model="$(node "$HERE/../../lanes/route.mjs" ask --kind chief --no-lanes 2>/dev/null | jq -er 'select(.refusal == null) | .model | strings' 2>/dev/null)" || [ -z "$model" ]; then  # swallow-ok: no route refuses the launch on the next line
+elif ! model="$(node "$HERE/../../lanes/route.mjs" ask --kind chief --no-lanes 2>/dev/null | jq -er 'select(.refusal == null) | .model | strings' 2>/dev/null)" || [ -z "$model" ]; then
     err "scripts/lanes/route.mjs gave no route for kind chief, so this chief has no model; fix the router, or pass --model <name> (or CHIEF_MODEL) to launch on a named model"
     exit 2
 fi
@@ -1420,7 +1420,7 @@ orphan_gate_note=""
 check_no_orphan_pr() {
     local orphans rc=0
     orphan_gate_note=""
-    orphans="$(bash "$HERE/../orphan-pr-check.sh" --doc "$1" --repo "${project_dir:-$repo}")" || rc=$?  # swallow-ok: the rc is kept and only the check's exit 1 refuses
+    orphans="$(bash "$HERE/../orphan-pr-check.sh" --doc "$1" --repo "${project_dir:-$repo}")" || rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
         err "orphan-pr check unavailable (rc=$rc): handover not gated"
         orphan_gate_note="orphan-pr check unavailable (rc=$rc): this handover was not gated on unowned open PRs; run orphan-pr-check.sh"
@@ -1484,7 +1484,7 @@ owed_section() {
     local rows id kind epoch key chief text
     [ -s "$1/owed.jsonl" ] || return 0
     printf '## Owed\n\n'
-    if ! rows="$(bash "$kit/owe.sh" list --bucket "$1" 2>/dev/null)"; then  # swallow-ok: the branch writes that the ledger could not be read
+    if ! rows="$(bash "$kit/owe.sh" list --bucket "$1" 2>/dev/null)"; then
         printf 'The owed ledger %s/owed.jsonl could not be read: read it yourself before you act (chief-sections/owed.md).\n' "$1"
         return 0
     fi
@@ -1499,7 +1499,7 @@ untracked_section() {
     local manifest="${1%.md}.fleet.json" scan="${CHIEF_ORPHAN_SCAN:-$kit/orphan-scan.sh}" out lines rc=0
     [ -f "$manifest" ] && [ -f "$scan" ] || return 0
     out="$(timeout -k 2 "${CHIEF_ORPHAN_SCAN_TIMEOUT:-60}" bash "$scan" --fleet "$manifest" --self "$2" --repo "${project_dir:-$repo}" </dev/null 2>/dev/null)" || rc=$?  # swallow-ok: the rc is kept and a nonzero one is written into the section; gnu-ok: Linux-only kit
-    lines="$(printf '%s\n' "$out" | grep '^# orphan ')" || lines=""  # swallow-ok: no orphan line is grep's no-match rc
+    lines="$(printf '%s\n' "$out" | grep '^# orphan ')" || lines=""
     [ -n "$lines" ] || [ "$rc" -eq 0 ] || { printf '## Untracked sessions and PRs\n\nThe orphan scan did not complete (exit %s) and found nothing: run orphan-scan.sh --fleet %s yourself.\n' "$rc" "$manifest"; return 0; }
     [ -n "$lines" ] || return 0
     printf '## Untracked sessions and PRs\n\nWhat orphan-scan.sh found when this hand-over was written; the successor dispositions each BEFORE its first dispatch (adopt, relaunch, close or ignore).\n\n'
@@ -1541,7 +1541,7 @@ chain_order_line() {
     python3 -I -c '
 import json, sys
 names = [c.get("name", "") for c in json.load(open(sys.argv[1], encoding="utf-8"))]
-print("Chain order (focus-chains.json): " + "; ".join(n for n in names if n))' "$1/focus-chains.json" 2>/dev/null || true  # swallow-ok: an unreadable chains file leaves the block as the console wrote it
+print("Chain order (focus-chains.json): " + "; ".join(n for n in names if n))' "$1/focus-chains.json" 2>/dev/null || true
 }
 
 cap_lines() {
@@ -1918,7 +1918,7 @@ open_legs_block() {
         if [[ "$span" =~ $entry_re ]]; then seen=1; fi
     done < <(printf '%s\n' "$block" | grep -oE '`[A-Za-z0-9_.-]+:[^`[:space:]]*`')
     [ "$seen" -eq 1 ] || { printf '%s\n' "$block"; return 0; }
-    pools="$(printf '%s\n' "$block" | grep '^pool-disposition:')" || pools=""  # swallow-ok: no pool-disposition line is the common case
+    pools="$(printf '%s\n' "$block" | grep '^pool-disposition:')" || pools=""
     printf '%s\n' "${spans:-none }" | sed 's/ $//'
     [ -z "$pools" ] || printf '%s\n' "$pools"
 }
@@ -2009,7 +2009,7 @@ brief_seed_tokens() (
 
 record_usable() {
     local out
-    out="$(HANDOVER_DIR="$root" bash "$HERE/../chief-kit/worker-token.sh" gen "$1" 2>/dev/null)" || return 1  # swallow-ok: any state but ok keeps today's NONCE-UNKNOWN or brief seed
+    out="$(HANDOVER_DIR="$root" bash "$HERE/../chief-kit/worker-token.sh" gen "$1" 2>/dev/null)" || return 1
     case "$out" in *" state=ok") return 0 ;; esac
     return 1
 }
@@ -2043,7 +2043,7 @@ carry_live_workers() {
 $rows
 EOF
     if [ "${#seed_docs[@]}" -gt 0 ]; then
-        if ! out="$(brief_seed_tokens "$letter" "${seed_docs[@]}" </dev/null 2>/dev/null)" || [ "${out##*$'\n'}" != "#end" ]; then  # swallow-ok: library stderr could name a token; the failure is warned below
+        if ! out="$(brief_seed_tokens "$letter" "${seed_docs[@]}" </dev/null 2>/dev/null)" || [ "${out##*$'\n'}" != "#end" ]; then
             out=""
             printf 'next: warning: go-deliver.sh failed; workers without a usable span are carried as NONCE-UNKNOWN\n' >&2
         fi
@@ -2248,9 +2248,9 @@ must_open_notes_rows() {
     open_notes_read "$pdir" "$mirror"
     on_out="$OPEN_NOTES_OUT"
     last="${on_out##*$'\n'}"
-    ntr="$(printf '%s\n' "$on_out" | grep -c '^# open-notes:')" || ntr=0  # swallow-ok: grep -c exits 1 on a count of 0
-    nrows="$(printf '%s\n' "$on_out" | grep -c "^NOTE$tab")" || nrows=0  # swallow-ok: grep -c exits 1 on a count of 0
-    urows="$(printf '%s\n' "$on_out" | grep -c "^UNVERIFIED$tab")" || urows=0  # swallow-ok: grep -c exits 1 on a count of 0
+    ntr="$(printf '%s\n' "$on_out" | grep -c '^# open-notes:')" || ntr=0
+    nrows="$(printf '%s\n' "$on_out" | grep -c "^NOTE$tab")" || nrows=0
+    urows="$(printf '%s\n' "$on_out" | grep -c "^UNVERIFIED$tab")" || urows=0
     if [ "$ntr" -eq 0 ]; then
         verdict="no-trailer"
     elif [ "$ntr" -ne 1 ] || ! [[ "$last" =~ $trailer_re ]] || [ "${BASH_REMATCH[2]}" != "$nrows" ] || [ "${BASH_REMATCH[3]}" != "$urows" ]; then
@@ -2834,7 +2834,7 @@ doc_budget_report() {
 }
 
 inflight_rows() {
-    cd "$1/specs" 2>/dev/null || return 0  # swallow-ok: an unreadable source lists nothing
+    cd "$1/specs" 2>/dev/null || return 0
     find designs design plans plan proposals proposal -maxdepth 1 -type f -name '*.md' ! -name '*.md.*' -mtime "-$2" 2>/dev/null |  # gnu-ok: BSD find has -maxdepth too
         while IFS= read -r path; do printf '%s\t%s\n' "$(date -r "$path" '+%Y-%m-%d %H:%M')" "$path"; done
 }
@@ -3130,7 +3130,7 @@ cmd_next() {
         hf_lastgo="$(bash "$facts" lastgo "$predecessor_doc" --repo "$repo")"
         hf_wrapped="$(wrapped_open_prs_section "$predecessor_doc")"
         hf_wrapped_bytes="$(printf '%s\n' "$hf_wrapped" | wc -c | tr -d ' ')"
-        hf_inflight="$(inflight_section "$predecessor_dir")" || hf_inflight=""  # swallow-ok: the listing fails open, it never stops a hand-over
+        hf_inflight="$(inflight_section "$predecessor_dir")" || hf_inflight=""
         hf_inflight_bytes=0
         [ -z "$hf_inflight" ] || hf_inflight_bytes="$(printf '\n%s\n' "$hf_inflight" | wc -c | tr -d ' ')"
         hf_owed="$(owed_section "$predecessor_dir")"
@@ -3499,7 +3499,6 @@ cmd_recover() {
 
     local rec_bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" rec_bus_st=""
     if [ -x "$rec_bus_cli" ] && { [ -n "${CHIEF_BUS_CLI:-}" ] || [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/himmel/bus/peers/${pred_stem}.json" ]; }; then
-        # swallow-ok: bus status is checked only on exit 0; stderr noise on an uninitialized bus is ignored
         if rec_bus_st="$("$rec_bus_cli" status "$pred_stem" 2>/dev/null)" && [ "$rec_bus_st" = "live" ]; then
             err "refusing to recover $pred_abs — bus session '$pred_stem' is still live; wait for it to exit or use 'chief.sh next'"
             exit 1

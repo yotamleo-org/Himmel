@@ -119,10 +119,10 @@ if [ -f "$LOG" ]; then
     mergeout=$(ts_merge_rows "$LOG" 2>/dev/null) # swallow-ok: an unreadable log names no partial PR and no wait, and the generic fix stands
     partials=$(jq -Rrs '[split("\n")[] | fromjson? | select(type == "object" and .event == "merge" and .key != null and has("contract") and .contract != "")]
         | group_by(.key)[] | select(last.contract == "no")
-        | [.[0].key, ("#" + ([.[] | select(.contract == "no") | .pr // empty | tostring] | reduce .[] as $p ([]; if index([$p]) then . else . + [$p] end) | join(", #")))] | @tsv' <<<"$mergeout" 2>/dev/null) # swallow-ok: as above
+        | [.[0].key, ("#" + ([.[] | select(.contract == "no") | .pr // empty | tostring] | reduce .[] as $p ([]; if index([$p]) then . else . + [$p] end) | join(", #")))] | @tsv' <<<"$mergeout" 2>/dev/null)
     lastmerge=$(jq -Rrs '[split("\n")[] | fromjson? | select(type == "object" and .event == "merge" and .key != null and has("contract") and .contract != "")]
         | group_by(.key)[] | last | select((.ts | type) == "string" and .ts != "" and .pr != null and (.pr | tostring) != "")
-        | [.key, .ts, (.pr | tostring), .contract, ((.remainder // "-") | tostring)] | @tsv' <<<"$mergeout" 2>/dev/null) # swallow-ok: an unreadable log leaves no merge row, so no key reaches CLOSE-OR-DISPATCH or DELIVERED
+        | [.key, .ts, (.pr | tostring), .contract, ((.remainder // "-") | tostring)] | @tsv' <<<"$mergeout" 2>/dev/null)
     if [ -n "$OWN_ROWS" ]; then
         ts_owner_rows <<<"$mergeout" > "$OWN_ROWS"
         export TS_OWNER_ROWS="$OWN_ROWS"
@@ -158,7 +158,6 @@ done < <(jq -r '.[] | [.number, .title] | @tsv' <<<"$prs")
 
 KEY_RE='^[A-Za-z][A-Za-z0-9]*-[0-9]+$'
 jql="project = ${JIRA_PROJECT_KEY:-HIMMEL} AND status in (\"In Progress\",\"In Review\",\"IN CI\")"
-# swallow-ok: a failed ladder search becomes a HEALTH row and sdrift=unknown
 if ! jtsv=$(ts_jira list --jql "$jql" --limit 300 2>/dev/null); then
     add HEALTH - "jira: the ladder search is unreadable" jira "jira list --jql '$jql'"
     finish unknown
@@ -173,7 +172,7 @@ ladder=$(printf '%s\n' "$jtsv" | awk -F'\t' '$3 == "In Progress" || $3 == "In Re
 rec_live=""
 rec_files=("$STATE"/workers/*.json)
 if [ -e "${rec_files[0]}" ]; then
-    if rec_live=$(jq -r 'select(.state != "wrapped") | .key // empty' "${rec_files[@]}" 2>/dev/null); then # swallow-ok: a failed batch read falls back to one read per record
+    if rec_live=$(jq -r 'select(.state != "wrapped") | .key // empty' "${rec_files[@]}" 2>/dev/null); then
         rec_live="$rec_live"$'\n'
     else
         rec_live=""
@@ -196,7 +195,7 @@ preload_docs=$({
     while IFS= read -r k; do
         [ -n "$k" ] && [ -e "$STATE/workers/$k.json" ] && key_recs+=("$STATE/workers/$k.json")
     done <<<"$keys"
-    [ "${#key_recs[@]}" -eq 0 ] || jq -r '.doc // empty, (.docs[]? // empty)' "${key_recs[@]}" 2>/dev/null # swallow-ok: an unreadable record is read doc by doc in the derive
+    [ "${#key_recs[@]}" -eq 0 ] || jq -r '.doc // empty, (.docs[]? // empty)' "${key_recs[@]}" 2>/dev/null
 } | sort -u)
 ts_preload_dispositions <<<"$preload_docs"
 ts_preload_live_sessions
@@ -207,9 +206,9 @@ TS_STATE_CACHE_FILE=$(mktemp -t status-drift-state.XXXXXX 2>/dev/null) || TS_STA
 
 MNR_LIMIT="${TICKET_STATUS_DRIFT_MNR_LIMIT:-1000}"
 case "$MNR_LIMIT" in ''|*[!0-9]*) MNR_LIMIT=1000 ;; esac
-mday() { date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v-"$1"d +%Y-%m-%d 2>/dev/null; } # swallow-ok: no date is the unreadable case the merged list check turns into a HEALTH row
+mday() { date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v-"$1"d +%Y-%m-%d 2>/dev/null; }
 mlist() { GH_READ_NO_MAIN_FALLBACK=1 bounded 20 "$GH_READ_BIN" pr list --state merged --search "$1" --limit "$MNR_LIMIT" --json number,title,mergedAt 2>/dev/null; }
-md14=$(mday 14) md8=$(mday 8) md7=$(mday 7) # swallow-ok: an empty date is an unreadable list below
+md14=$(mday 14) md8=$(mday 8) md7=$(mday 7)
 mpar=$(tmpdir 2>/dev/null) || mpar="" # swallow-ok: no directory means the merged lists are read inline
 mpid=""
 if [ -n "$mpar" ] && [ -n "$md14" ] && [ -n "$md8" ] && [ -n "$md7" ]; then
@@ -218,7 +217,7 @@ if [ -n "$mpar" ] && [ -n "$md14" ] && [ -n "$md8" ] && [ -n "$md7" ]; then
 fi
 merged_lists_ready() {
     if [ -n "$mpid" ]; then
-        wait "$mpid" 2>/dev/null # swallow-ok: a job that is already gone is read from its files
+        wait "$mpid" 2>/dev/null
         mpid=""
         [ "$(cat "$mpar/rc" 2>/dev/null)" = 0 ] && m1=$(cat "$mpar/m1") && m2=$(cat "$mpar/m2") # swallow-ok: a missing exit status is the unreadable merged list case
     else
@@ -243,12 +242,10 @@ has_label() {
     jq -e --arg l "$2" '(.fields.labels // []) | index($l)' >/dev/null 2>&1 <<<"$(ts_jira get "$1" --json 2>/dev/null)"
 }
 hold_on() {
-    # swallow-ok: unreadable rows name no on ticket, so the hold reads as before
     jq -Rrs --arg k "$1" '[split("\n")[] | fromjson? | select(type == "object" and .key == $k and (.event == "hold" or .event == "hold-release") and .result == "moved")]
         | last // empty | select(.event == "hold") | (.on // "") | select(type == "string" and test("^[A-Z][A-Z0-9]*-[0-9]+$"))' <<<"${mergeout:-}" 2>/dev/null
 }
 hold_thread() {
-    # swallow-ok: unreadable rows name no thread, so the hold reads as before
     jq -Rrs --arg k "$1" '[split("\n")[] | fromjson? | select(type == "object" and .key == $k and (.event == "hold" or .event == "hold-release") and .result == "moved")]
         | last // empty | select(.event == "hold") | (.thread // "") | select(type == "string" and test("^[A-Za-z0-9][A-Za-z0-9:_.-]{0,95}$"))' <<<"${mergeout:-}" 2>/dev/null
 }
@@ -264,7 +261,7 @@ t3_load() {
 }
 thread_state() {
     [ -n "$T3_LIST" ] || { echo unreadable; return 0; }
-    jq -r --arg t "$1" '[.threads[] | select(.threadId == $t)] | first | if . == null then "missing" elif .state == "settled" then "settled" else "live" end' <<<"$T3_LIST" 2>/dev/null || echo unreadable # swallow-ok: an unreadable list proves no thread live
+    jq -r --arg t "$1" '[.threads[] | select(.threadId == $t)] | first | if . == null then "missing" elif .state == "settled" then "settled" else "live" end' <<<"$T3_LIST" 2>/dev/null || echo unreadable
 }
 mirror_done() {
     local st
@@ -275,11 +272,11 @@ mirror_done() {
 }
 ticket_comments() {
     local f=$MIRROR_DIR/$1.md
-    if [ -r "$f" ] && grep -q '^## Comments' "$f" 2>/dev/null; then # swallow-ok: an unreadable file is read live below
+    if [ -r "$f" ] && grep -q '^## Comments' "$f" 2>/dev/null; then
         sed -n '/^## Comments/,$p' "$f"
         return 0
     fi
-    ts_jira comments "$1" 2>/dev/null # swallow-ok: an unreadable comment list means no cross-repo PR is known, so the rows stay
+    ts_jira comments "$1" 2>/dev/null
 }
 xrepo_open() {
     local urls u row tkey
@@ -325,7 +322,7 @@ COD_AGE_SECONDS=$((72 * 3600))
 cod_comment_epoch() {
     ticket_comments "$1" | awk -F'\t' -v re='^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+(Z|[+-][0-9][0-9]:?[0-9][0-9])$' '
         /^### / { n = split($0, a, " — "); if (n > 1 && a[n] ~ re) print a[n]; next }
-        NF >= 2 && $2 ~ re { print $2 }' | jq -Rr "$VD_EP"'try ep catch empty' 2>/dev/null | sort -n | tail -n 1 # swallow-ok: an unreadable comment time is no event, and the merge row and the worker docs still decide
+        NF >= 2 && $2 ~ re { print $2 }' | jq -Rr "$VD_EP"'try ep catch empty' 2>/dev/null | sort -n | tail -n 1
 }
 cod_related_epoch() {
     local card=$MIRROR_DIR/$1.md rel r ts e best=0
@@ -371,7 +368,7 @@ cod_raise() {
     [ "$newest" -gt 0 ] || return 1
     [ $((10#$NOW - newest)) -gt "$COD_AGE_SECONDS" ] || return 1
     ask=$(cod_ask "$key" "$3")
-    when=$(date -u -d "@$newest" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$newest" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || return 1 # swallow-ok: the BSD form follows
+    when=$(date -u -d "@$newest" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$newest" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || return 1
     age=$(((10#$NOW - newest) / 3600))
     last="no merged PR"
     [ -z "$pr" ] || last="last PR #$pr"
@@ -545,7 +542,7 @@ dv_default_bucket() {
     local hr common
     [ -n "${USER_SLUG:-}" ] || return 1
     hr=$(handover_root 2>/dev/null) && [ -n "$hr" ] || return 1 # swallow-ok: no handover root is the unbuildable bucket the caller reports
-    common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no repo name is the unbuildable bucket the caller reports
+    common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     printf '%s/%s/%s\n' "$hr" "$USER_SLUG" "$(basename "$(dirname "$common")")"
 }
 dv_proof() {
@@ -578,7 +575,6 @@ dv_run() {
     done <<<"$dv_cands"
     : > "$DV_TMP/mir.tsv"
     if [ "${#files[@]}" -gt 0 ]; then
-        # swallow-ok: an awk that fails leaves the table short, and every key without a row is counted in the mirror HEALTH row below
         awk 'function flush() { if (f != "") printf "%s\t%s\t%s\t%s\t%s\t%d\n", f, sc, ty, lb, up, cm }
             function val(s) { sub(/^[^:]*: */, "", s); gsub(/^"|"$/, "", s); return s }
             FNR == 1 { flush(); f = FILENAME; sub(/^.*\//, "", f); sub(/\.md$/, "", f); n = 0; sc = ty = lb = up = ""; cm = 0 }
@@ -624,7 +620,6 @@ dv_run() {
         bucket=$(dv_default_bucket) || { dv_health "no owed bucket: USER_SLUG or the handover root does not resolve; the class did not run" "pass --owed-bucket <the chief doc's directory>"; return 0; }
     fi
     [ -f "$bucket/owed.jsonl" ] || { dv_health "the owed ledger $bucket/owed.jsonl is missing; the class did not run" "pass --owed-bucket <the chief doc's directory>"; return 0; }
-    # swallow-ok: a list that fails is the unreadable ledger the next line reports, never an empty one
     bounded 30 bash "$HERE/owe.sh" list --bucket "$bucket" --all --json > "$DV_TMP/ledger.json" 2>/dev/null || { dv_health "the owed ledger $bucket/owed.jsonl is unreadable; the class did not run" "check $bucket/owed.jsonl"; return 0; }
     spool="$STATE/owe-spool.jsonl"
     if [ -e "$spool" ]; then
@@ -635,7 +630,6 @@ dv_run() {
         fi
     fi
     [ -f "$DV_TMP/spool.jsonl" ] || : > "$DV_TMP/spool.jsonl"
-    # swallow-ok: a jq that fails lists no wrap step, so every owed row names the key and blocks it
     jq -nr --slurpfile led "$DV_TMP/ledger.json" --rawfile surv "$DV_TMP/surv.tsv" '
         ($surv | split("\n") | map(select(length > 0) | split("\t"))) as $s
         | $s[] | . as $r | $r[0] as $k | $r[3] as $pr
@@ -645,7 +639,6 @@ dv_run() {
         | [$k, .id, (.identity // ""), .source_doc, $pr] | @tsv' > "$DV_TMP/wrap.tsv" 2>/dev/null
     : > "$DV_TMP/wrapok.tsv"
     if [ -s "$DV_TMP/wrap.tsv" ]; then
-        # swallow-ok: a failed check exempts no wrap step, so its row blocks the key
         python3 -I -c 'import hashlib, os, re, sys
 for line in sys.stdin:
     k, rid, ident, doc, pr = line.rstrip("\n").split("\t")
@@ -768,7 +761,6 @@ mrows="$mrows"$'\n'"$(printf '%s\n' "$mdb" | OPEN="$pr_keys" awk -F'\t' 'BEGIN {
 mnr_operator() {
     case $'\n'"$mdb"$'\n' in *$'\n'"$1"$'\t'"$2"$'\tcloses\n'*) ;; *) return 1 ;; esac
     if [ -r "$MIRROR_DIR/$1.md" ]; then grep -q '^labels: .*"operator' "$MIRROR_DIR/$1.md"; return; fi
-    # swallow-ok: an unreadable label keeps the row
     ts_jira get "$1" --json 2>/dev/null | jq -e 'any(.fields.labels[]?; startswith("operator"))' >/dev/null 2>&1
 }
 MNR_BUDGET="${TICKET_STATUS_DRIFT_MNR_BUDGET:-40}"
@@ -833,12 +825,11 @@ vd_rulings() {
     else
         [ -n "${USER_SLUG:-}" ] || return 1
         hr=$(handover_root 2>/dev/null) && [ -n "$hr" ] || return 1 # swallow-ok: no handover root is the unreadable store
-        common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no repo name is the unreadable store
+        common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
         root="$hr/$USER_SLUG/$(basename "$(dirname "$common")")/release"
     fi
     rf="$root/$cur/rulings.jsonl"
     [ -e "$rf" ] || return 0
-    # swallow-ok: an unreadable or unparsable ledger is rc 1, the caller's HEALTH row and sdrift=unknown
     VRUL=$(jq -nr --arg keys " $1 " "$VD_EP"'reduce (inputs | select(type == "object" and (.key | type) == "string")) as $r ({};
             if ($keys | index(" " + $r.key + " ")) then .[$r.key] = $r else . end)
         | .[] | select(.verb == "INTAKE" and .op.kind == "none" and .outcome == "BACKLOG"
@@ -849,7 +840,6 @@ vd_newer() {
     local r h hr ledger
     [ "$2" -ge $((10#$NOW - 14 * 86400)) ] || return 0
     case "$nmp" in ''|*[!0-9]*) return 0 ;; esac
-    # swallow-ok: an unparsable merged list or timestamp prints no false, so the INTAKE fix stays
     r=$(jq -r --arg k "$1" --argjson t "$2" "$VD_EP"'any(.[]; (.title | test("(^|[^A-Za-z0-9-])" + $k + "([^0-9]|$)"))
         and (.mergedAt == null or (.mergedAt | ep) > $t))' <<<"$mprs" 2>/dev/null)
     [ "$r" = false ] || return 0
@@ -862,13 +852,11 @@ vd_newer() {
     ledger="${HIMMEL_ADMISSIONS_LEDGER:-}"
     if [ -z "$ledger" ]; then hr=$(handover_root 2>/dev/null) || return 0; ledger="$hr/admissions-ledger.jsonl"; fi # swallow-ok: no handover root keeps the INTAKE fix
     [ -e "$ledger" ] || return 1
-    # swallow-ok: an unreadable ledger, a line that is not an object or a row of the key with a bad time keeps the INTAKE fix
     r=$(jq -Rr --arg k "$1" --argjson t "$2" "$VD_EP"'select(test("\\S")) | (fromjson? // null)
         | if type != "object" then true elif .key != $k then empty else (.ts | ep) > $t end' "$ledger" 2>/dev/null) || return 0
     case "$r" in *true*) return 0 ;; esac
     return 1
 }
-# swallow-ok: a failed version read becomes a HEALTH row and sdrift=unknown
 if ! vers=$(ts_jira versions --project "$proj" 2>/dev/null); then
     add HEALTH - "jira: the version list is unreadable" jira "jira versions --project $proj"
     finish unknown
@@ -880,7 +868,6 @@ if [ -n "$cur" ]; then
         [ -n "$later" ] && [ "$later" != "$cur" ] || continue
         jlater=$(printf '%s' "$later" | sed 's/[\\"]/\\&/g') jcur=$(printf '%s' "$cur" | sed 's/[\\"]/\\&/g')
         vjql="project = $proj AND status in (\"In Progress\",\"In Review\",\"IN CI\",\"Done\") AND fixVersion = \"$jlater\" AND fixVersion != \"$jcur\""
-        # swallow-ok: a failed search becomes a HEALTH row and sdrift=unknown
         if ! vrows=$(ts_jira list --jql "$vjql" --limit 300 2>/dev/null); then
             add HEALTH - "jira: the later-version search is unreadable" jira "jira list --jql '$vjql'"
             finish unknown
@@ -945,7 +932,7 @@ if [ -n "$logtail" ]; then
         | . as $g | ([range(0; length)] | map(select($g[.].result == "miss")) | last) as $m
         | select($m != null)
         | select([$g[($m + 1):][] | select(.result == "moved" or .result == "noop")] | length == 0)
-        | [$g[$m].key, ($g[$m].pr // ""), ($g[$m].event // ""), ($g[$m].stage // "")] | @tsv' <<<"$logtail" 2>/dev/null) # swallow-ok: an unparsable window leaves MISSED empty
+        | [$g[$m].key, ($g[$m].pr // ""), ($g[$m].event // ""), ($g[$m].stage // "")] | @tsv' <<<"$logtail" 2>/dev/null)
 fi
 
 finish known

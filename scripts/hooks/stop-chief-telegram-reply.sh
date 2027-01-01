@@ -49,7 +49,6 @@ finish() {
                 fi
             fi
             if [ "$chief" = 0 ]; then
-                # swallow-ok: an unreadable list or a late check lets the stop through
                 needs_reason="$(printf '%s' "$payload" | _bounded jq -r '.last_assistant_message // ""' 2>/dev/null \
                     | _bounded bun "$REPO/scripts/telegram/needs-you.ts" check 2>/dev/null)" || needs_reason=""
             fi
@@ -58,13 +57,13 @@ finish() {
     all="$needs_reason${needs_reason:+${reason:+ ALSO: }}$reason"
     [ -n "$all" ] || return 0
     # shellcheck disable=SC2016  # $r belongs to jq
-    jq -cn --arg r "$all" '{decision:"block",reason:$r}' 2>/dev/null  # swallow-ok: no block line is printed when jq fails
+    jq -cn --arg r "$all" '{decision:"block",reason:$r}' 2>/dev/null
 }
 trap finish EXIT
 
 fields="$(printf '%s' "$payload" | _bounded jq -r '
     (if ((.last_assistant_message // "") | tostring | contains("Needs you:")) then "1" else "0" end),
-    (.transcript_path // "" | tostring)' 2>/dev/null)" || exit 0  # swallow-ok: an unreadable payload is let through
+    (.transcript_path // "" | tostring)' 2>/dev/null)" || exit 0
 needs_you="${fields%%$'\n'*}"
 transcript="${fields#*$'\n'}"
 [ -n "$transcript" ] && [ "$transcript" != "$fields" ] || exit 0
@@ -123,12 +122,11 @@ JQ_PASS='
         | ((split("\n")[] | "line\t\($i)\t\(gsub("\r"; "") | gsub("\t"; " "))"), "end\t\($i)") )
     else empty end'
 
-# swallow-ok: a window jq cannot read, or one past the deadline, is let through
 records="$(
     if [ "$size" -gt "$WINDOW" ]; then
-        tail -c "$WINDOW" "$transcript" 2>/dev/null | tail -n +2  # swallow-ok: a cut first line is dropped, a read error leaves the window short
+        tail -c "$WINDOW" "$transcript" 2>/dev/null | tail -n +2
     else
-        cat "$transcript" 2>/dev/null  # swallow-ok: a read error leaves the window short
+        cat "$transcript" 2>/dev/null
     fi | _bounded jq -nrR "$JQ_PASS" 2>/dev/null
 )" || exit 0
 

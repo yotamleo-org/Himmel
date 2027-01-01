@@ -245,7 +245,7 @@ scripts/handover/fleet-slice-exec.sh	gnu-flag	1	The Linux fleet launcher verifie
 scripts/handover/flush.sh	errexit	1
 scripts/handover/hop.sh	errexit	1
 scripts/handover/hop.sh	gnu-flag	1	Linux process command-line fallback already on main
-scripts/handover/merge-on-green.sh	gnu-flag	2	The search for a live suite run walks Linux processes. It ends before the walk when procfs is absent at scripts/handover/merge-on-green.sh:2407.
+scripts/handover/merge-on-green.sh	gnu-flag	2	The search for a live suite run walks Linux processes. It ends before the walk when procfs is absent at scripts/handover/merge-on-green.sh:2406.
 scripts/handover/pr-merge.sh	errexit	1
 scripts/handover/pr-open.sh	errexit	1
 scripts/handover/queue-lock.sh	gnu-flag	1	The stale-lock scan supplements command arguments with Linux process environment when readable at scripts/handover/queue-lock.sh:722.
