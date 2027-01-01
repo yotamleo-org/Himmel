@@ -20,6 +20,8 @@
 #       shell-unit-shard starts atd in the container
 #   K6  each containerized job sets LANG and LC_ALL to C.UTF-8 in its job env:
 #       the image sets no locale, so bash would count bytes, not characters
+#   K11 pr.yml starts its shell tests through home-canary.sh with the settings of
+#       ci.yml, so a test that is red on main is red in the pull request
 #
 # Usage: bash scripts/ci/test-ci-container-jobs.sh
 # Exit codes: 0 -- all cases passed; 1 -- at least one failed.
@@ -262,6 +264,20 @@ while IFS= read -r -d $'\036' step; do
 done < <(k10_steps "$CI_YML"; k10_steps "$WF_DIR/proofs-nightly.yml"; k10_steps "$WF_DIR/pr.yml")
 if [ "$n" -eq 5 ]; then ok "K10 ci.yml, proofs-nightly.yml and pr.yml have the five namespace steps"; else bad "K10 ci.yml, proofs-nightly.yml and pr.yml have $n namespace steps, not 5"; fi
 rm -rf "$k10_tmp"
+
+shell_start() {
+  CI_YML="$1" job_block "$2" | grep -vE '^ *#| --list ' | grep -E '^ *HOME_CANARY_|bash scripts/ci/(home-canary|run-shell-tests)\.sh' |
+    sed -E 's/^ *(- run: )?//; s/(\.sh) .*/\1/' | sort
+}
+main_start="$(shell_start "$CI_YML" shell-unit-shard)"
+pr_start="$(shell_start "$WF_DIR/pr.yml" part)"
+if grep -qxF 'bash scripts/ci/home-canary.sh' <<< "$main_start" && [ "$main_start" = "$pr_start" ]; then
+  ok "K11 a pull request starts its shell tests in the made-up home, as the full run does"
+else
+  bad "K11 the full run starts its shell tests with '$main_start', a pull request with '$pr_start'"
+fi
+k11_old="$(sed 's|bash scripts/ci/home-canary\.sh|bash scripts/ci/run-shell-tests.sh|' "$WF_DIR/pr.yml")"
+if [ "$(shell_start /dev/stdin part <<< "$k11_old")" = "$main_start" ]; then bad "K11 control: a direct start in pr.yml was not seen"; else ok "K11 control: a direct start in pr.yml is seen"; fi
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2

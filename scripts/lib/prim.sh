@@ -2,7 +2,6 @@
 # Portable, sourced bash 3.2+ primitives. No shell options are changed.
 # Only prim_-prefixed state and the five public functions are installed.
 # Paths must be in caller-controlled directories on one local host.
-# Measurement only: this line makes the pull request pick more tests. It goes before the merge.
 
 prim_lib_dir="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
 
