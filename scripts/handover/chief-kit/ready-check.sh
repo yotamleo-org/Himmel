@@ -2340,7 +2340,7 @@ check_partial_remainder() {
     lib="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)"  # swallow-ok: no lib dir leaves the key unread, reported just below
     pr_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty' 2>/dev/null) || pr_title=""  # swallow-ok: an unreadable title is reported just below
     key=""; rc=0
-    if [ -n "$pr_title" ] && ! printf '%s' "$pr_title" | grep -Eq '[A-Za-z][A-Za-z0-9]*-[0-9]+'; then
+    if [ -n "$pr_title" ] && ! grep -Eq '[A-Za-z][A-Za-z0-9]*-[0-9]+' <<< "$pr_title"; then
         rc=1
     elif [ -n "$pr_title" ] && [ -f "$lib/ticket-status.sh" ]; then
         key=$(

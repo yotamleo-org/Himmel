@@ -156,7 +156,7 @@ today="$(date -u +%Y-%m-%d)"
 gate_out=""
 launch_gate() {
     local rc=0
-    if ! [[ $2 =~ ^[A-Z]+-[0-9]+$ ]] || ! sed -n '/^# /{p;q;}' "$1" | grep -qE "^# $2( |$)"; then
+    if ! [[ $2 =~ ^[A-Z]+-[0-9]+$ ]] || ! grep -qE "^# $2( |$)" <<< "$(sed -n '/^# /{p;q;}' "$1")"; then
         echo "relay-bind: launch gate refused $2: the brief title does not carry it as an upper-case ticket key" >&2
         return 3
     fi

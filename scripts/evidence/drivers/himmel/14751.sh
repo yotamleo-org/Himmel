@@ -66,7 +66,7 @@ KP="$KP" bash -c '
 ' "$repo/scripts/handover/chief-kit/evidence-14751.sh" > "$w/out" 2>&1 || rc=$?
 [ "$rc" = 0 ] || fail "the ready check could not be run (exit $rc)"
 cat "$w/out"
-grep -A1 '^core ' "$w/out" | grep -Eq '^\[PASS\] 23\. .*-100$' || fail "the ready check refuses a core script with no signed plan"
+grep -Eq '^\[PASS\] 23\. .*-100$' <<< "$(grep -A1 '^core ' "$w/out")" || fail "the ready check refuses a core script with no signed plan"
 grep -Eq '^\[FAIL\] 23\. .*no ticket key in the title' "$w/out" || fail "a title without a ticket key is not refused"
 grep -q '^keyless 1$' "$w/out" || fail "the ready check lets a title without a ticket key through"
 
