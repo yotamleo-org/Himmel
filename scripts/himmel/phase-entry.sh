@@ -199,7 +199,7 @@ program_stat() {
 
 pin_program() {
     local system_name=''
-    case "$(command -p uname -sm)" in
+    case "${2-$(command -p uname -sm)}" in
         'Linux x86_64') system_name=linux_amd64 ;;
         'Linux aarch64') system_name=linux_arm64 ;;
         'Darwin arm64') system_name=darwin_arm64 ;;
@@ -262,7 +262,7 @@ renew_sum() (
 )
 
 noted() {
-    local head='' session='' dir pin note first='' kept='' body='' now
+    local head='' session='' dir pin note first='' kept='' body='' now system
     chain || return 1
     IFS= read -r -n 4096 head 2>/dev/null < "$work/in" || [ -n "$head" ] || return 1
     [[ $head =~ ^\{\"session_id\":\"([A-Za-z0-9_-]{1,128})\" ]] || return 1
@@ -275,11 +275,11 @@ noted() {
     { IFS= read -r first; IFS= read -r -d '' kept; } 2>/dev/null < "$note"
     [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
     now=$(program_stat) || return 1
-    [ "${first#* * }" = "$(command -p uname -sm) $now" ]
+    system=$(command -p uname -sm) && [ -n "$system" ] && [ "${first#* * }" = "$system $now" ]
 }
 
 pinned_ok() {
-    local session dir pin blob now want got note index said held kept=''
+    local session dir pin blob now want got note index said held kept='' system
     ! noted || return 0
     [ "${BASH_VERSINFO[0]}" -lt 4 ] || [ -e "$tick" ] || mkfifo -m 600 "$tick" 2>/dev/null
     session=$(jq -r '.session_id // empty' < "$work/in")
@@ -293,13 +293,14 @@ pinned_ok() {
     [ "$held" = "$blob" ] || { renew_sum "$pin" "$session" && [ "$(record_sum "$dir/$session.json")" = "$blob" ]; } || return 7
     ! IFS= read -r -d '' kept 2>/dev/null < "$work/pin" || return 7
     case "$kept" in *$'\n') ;; *) return 7 ;; esac
-    want=$(pin_program "$work/pin") || return 7
+    system=$(command -p uname -sm) && [ -n "$system" ] || return 7
+    want=$(pin_program "$work/pin" "$system") || return 7
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
-    said="$blob $want $(command -p uname -sm)"
+    said="$blob $want $system"
     held=''
     [ ! -e "$note" ] || IFS= read -r held 2>/dev/null < "$note"
     case "$held" in
