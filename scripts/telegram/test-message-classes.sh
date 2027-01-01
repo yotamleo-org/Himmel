@@ -27,9 +27,9 @@ NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
          "afk-grant-approved": ("silent", "scripts/lib/afk-sudo-request"),
          "critic-floor-only": ("silent", "scripts/cr/critic-panel.sh"),
          "failure-review": ("silent", "scripts/eval/worker-digest/failure_review.py"),
-         "cadence:graph-key-*": ("escalate", "scripts/graphify/semantic-update.sh")}
+         "cadence:graph-key-*": ("escalate", "scripts/api-lane/claude-api.sh")}
 NAMED_PINNED = ["cadence:graph-key-*", "version-approval", "claude-only-clear"]
-METHOD3 = ["vault-stall", "vm-maintain-cadence", "graph-channel-publish", "librarian"]
+METHOD3 = ["vault-stall", "vm-maintain-cadence", "librarian"]
 REPAIR_VERBS = ["doctor-fix", "rerun:rollup"]
 ESCALATE_TO = ["chief", "operator"]
 FAMILY = re.compile(r"^cadence:[a-z0-9]+-[a-z0-9]+-")
@@ -413,7 +413,7 @@ TS
 sed "s#/__REPO__#$REPO#" "$T/samples.ts" > "$T/samples-run.ts" && mv "$T/samples-run.ts" "$T/samples.ts"
 
 mkdir -p "$T/stub" "$T/fx"
-for s in crontab qmd claude graphify; do printf '#!/bin/sh\nexit 0\n' > "$T/stub/$s"; chmod +x "$T/stub/$s"; done
+for s in crontab qmd claude; do printf '#!/bin/sh\nexit 0\n' > "$T/stub/$s"; chmod +x "$T/stub/$s"; done
 mkdir -p "$T/nodeshim"
 printf '#!/bin/sh\ncase "$*" in *route.mjs*) printf %%s '"'"'{"model":"stub-model","alias":"stub-model"}'"'"' ;; *) cat >/dev/null; printf %%s stub-model ;; esac\n' > "$T/nodeshim/node"
 chmod +x "$T/nodeshim/node"
@@ -515,8 +515,8 @@ sed 's/"\$text" version-approval/"$text"/' "$REPO/scripts/handover/chief-kit/ver
 lint_dirty "a version-approval-alert copy that stops passing the kind fails the lint" "version-approval: pin" --table "$TABLE" --only named --overlay "$T/ov4"
 sed 's/ claude-only-clear ||/ ||/' "$REPO/scripts/cr/clear-review-marker.sh" > "$T/ov5/scripts/cr/clear-review-marker.sh"
 lint_dirty "a clear-review-marker copy that stops passing the kind fails the lint" "claude-only-clear: pin" --table "$TABLE" --only named --overlay "$T/ov5"
-mkdir -p "$T/ov3/scripts/graphify"
-sed 's/fail "graph-key-/fail "graph-renamed-/' "$REPO/scripts/graphify/semantic-update.sh" > "$T/ov3/scripts/graphify/semantic-update.sh"
+mkdir -p "$T/ov3/scripts/api-lane"
+sed 's/fail "graph-key-/fail "graph-renamed-/' "$REPO/scripts/api-lane/claude-api.sh" > "$T/ov3/scripts/api-lane/claude-api.sh"
 lint_dirty "a sender copy with the graph-key call renamed fails the lint" "cadence:graph-key-*: pin" --table "$TABLE" --only named --overlay "$T/ov3"
 
 lint_clean "no cadence row is silent" --table "$TABLE" --only cadence-silent

@@ -29,7 +29,7 @@ echo 1797768000 >"$w/clock"
 
 env -i PATH="$w/bin:$PATH" HOME="$w/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$w/bin/boat" HIMMEL_BOAT_STATE="$w/state" \
     HIMMEL_BOAT_EVIDENCE="$w/evidence" HIMMEL_BOAT_POOL_STATE="$w/pool" HIMMEL_BOAT_CLOCK="$w/clock" HIMMEL_BOAT_POOL_AUTOWATCH=1 \
-    bash scripts/vm/boat/boat-pool.sh run --billed --worktree "$wt" -- sh -c ": >'$w/ready'; n=0; while [ ! -e '$w/go' ] && [ \$n -lt 400 ]; do sleep 0.05; n=\$((n + 1)); done" >"$w/out" 2>"$w/err" &
+    bash scripts/vm/boat/boat-pool.sh run --billed --pool default --worktree "$wt" -- sh -c ": >'$w/ready'; n=0; while [ ! -e '$w/go' ] && [ \$n -lt 400 ]; do sleep 0.05; n=\$((n + 1)); done" >"$w/out" 2>"$w/err" &
 runner=$!
 for _ in $(seq 400); do [ ! -e "$w/ready" ] || break; sleep 0.05; done
 holder="$(jq -r '.sandboxes[0].busy.pid' "$w/pool/default/pool.json")"

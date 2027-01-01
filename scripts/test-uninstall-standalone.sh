@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # S12: uninstall.sh running from a standalone BUNDLE (REPO_ROOT
-# with no clone behind it, no scripts/telegram) instead of a clone. The
-# sibling test-uninstall*.sh suites all run the real repo's uninstall.sh in
-# place, where REPO_ROOT == the clone and scripts/telegram always exists —
-# none of them exercise the bundle branches this suite targets.
-#
-# The bundle is built by copying the POSIX closure (design doc
-# standalone-undo.md §3.2) from THIS checkout into a scratch dir,
-# mirroring the real relative layout, so the bundle's own uninstall.sh can
-# source its own scripts/lib/*.sh exactly as it does in the real clone.
-#
-# Never sets HIMMEL_UNINSTALL_REAL_HOME. Every invocation runs under a
-# scratch HOME; the fake supervisor is a harmless `sleep` started under
-# `exec -a`, and this suite kills whatever it starts.
+# with no clone behind it, no scripts/telegram) instead of a clone.
 set -uo pipefail
 
 FAILED=0

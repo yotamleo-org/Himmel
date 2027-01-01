@@ -33,19 +33,21 @@ resolve_primary() {
 
 file_persisting_warns() {
     local root="$1" keys="$2" log="$3" k id found desc proj="${JIRA_PROJECT_KEY:-HIMMEL}" tf="$STATE_DIR/ticketed.tsv"
-    local mirror="${DOCTORCAD_MIRROR_DIR:-${HOME:-}/.himmel/state/jira-mirror/$proj}" f candidate query
+    local mirror="${DOCTORCAD_MIRROR_DIR:-${HOME:-}/.himmel/state/jira-mirror/$proj}" f candidate query out key errline create_rc
     local -a J
     if [ -n "${DOCTORCAD_JIRA_CMD:-}" ]; then read -ra J <<< "$DOCTORCAD_JIRA_CMD"
     elif [ -f "$root/scripts/jira/dist/index.js" ]; then J=(node "$root/scripts/jira/dist/index.js")
     else return 0; fi
     touch "$tf"
-    printf '%s\n' "$keys" | sed -n 's/^WARN //p' | grep -xFf - "$tf" > "$tf.new" || true
+    awk -F'\t' -v warns="$(printf '%s\n' "$keys" | sed -n 's/^WARN //p' | tr '\n' ' ')" \
+        'BEGIN { n = split(warns, a, " "); for (i = 1; i <= n; i++) if (a[i] != "") keep[a[i]] = 1 } ($1 in keep)' \
+        "$tf" > "$tf.new" || true
     mv -f "$tf.new" "$tf"
     while IFS= read -r k; do
         case "$k" in WARN\ *) ;; *) continue ;; esac
         finding_seen "$k" "$log" || continue
         id="${k#WARN }"
-        grep -qxF "$id" "$tf" && continue
+        awk -F'\t' -v id="$id" '$1 == id { found=1; exit } END { exit !found }' "$tf" && continue
         query="project = $proj AND statusCategory != Done AND text ~ \"\\\"$id\\\"\""
         for f in "$mirror"/"$proj"-*.md; do
             [ -f "$f" ] || continue
@@ -77,12 +79,33 @@ ${h2} DoD
 ${h2} Agent detail
 Regression suite: scripts/test-himmel-doctor.sh.
 $(grep -A1 -E "^WARN +$id:" "$log" | head -2)"
+        key=""
         if [ -n "$found" ]; then
             JIRA_PROJECT_KEY="$proj" "${J[@]}" comment "$found" "$desc" >/dev/null 2>&1 || continue
+            key="$found"
         else
-            JIRA_PROJECT_KEY="$proj" "${J[@]}" create --type Task --title "[doctor] $id persists" --desc "$desc" --labels doctor,standalone --sector Visibility --backlog --proposed-version backlog --why "the doctor check $id persists across runs; the release manager places it" >/dev/null 2>&1 || continue
+            out="$(JIRA_PROJECT_KEY="$proj" "${J[@]}" create --type Task --title "[doctor] $id persists" --desc "$desc" --labels doctor,standalone --sector Visibility --backlog --proposed-version backlog --why "the doctor check $id persists across runs; the release manager places it" 2>&1)"
+            create_rc=$?
+            key="$(printf '%s\n' "$out" | sed -n -E 's/^(jira: PARTIAL: )?Created ([A-Z][A-Z0-9]*-[0-9]+)([[:space:]]|$).*/\2/p' | head -n 1)"
+            if [ "$create_rc" -ne 0 ]; then
+                errline="$(printf '%s\n' "$out" | awk '
+                    /^jira: warning:/ { next }
+                    /^Created / { next }
+                    /^HTTP [0-9][0-9][0-9]/ || /^jira: / || /^Error:/ || /^ERR / { print; exit }
+                ')"
+                errline="$(printf '%s' "$errline" | sed -E -e 's/(([Hh][Tt][Tt][Pp]|[Aa][Pp][Ii])[[:space:]]+[0-9]{3}).*/\1/' -e 's/[[:space:]]*[\{\[<].*//' | tr '\r\n' '  ' | cut -c1-160)"
+                echo "doctor-cadence: jira create failed for $id: ${errline:-exit $create_rc}" >&2
+                if [ -n "$key" ]; then
+                    printf '%s\t%s\n' "$id" "$key" >> "$tf"
+                fi
+                continue
+            fi
+            if [ -z "$key" ]; then
+                echo "doctor-cadence: jira create returned no ticket key for $id" >&2
+                continue
+            fi
         fi
-        printf '%s\n' "$id" >> "$tf"
+        printf '%s\t%s\n' "$id" "$key" >> "$tf"
     done <<< "$keys"
 }
 
@@ -219,7 +242,14 @@ cmd_run() (
     done <<< "$keys"
     doctor_state_publish "$STATE_DIR" "$kf" \
         "$(grep -c '^FAIL ' "$kf")" "$(grep -c '^WARN ' "$kf")" || true
+    local by_rows=0 rows_rc=0
+    CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" findings himmel-doctor "$out" || rows_rc=$?
+    case "$rows_rc" in
+        0) by_rows=1 ;;
+        1) by_rows=1; delivered=0; failed_sevs=" FAIL" ;;
+    esac
     for want in FAIL WARN; do
+    [ "$by_rows" -eq 0 ] || break
     new="" detail="" new_n=0 shown=0 todo=""
     while IFS= read -r k; do
         [ -n "$k" ] || continue

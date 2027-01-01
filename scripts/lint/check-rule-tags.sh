@@ -19,7 +19,7 @@ Usage: check-rule-tags.sh [--staged] [--enforced-list <file>] [<file>...]
   no files                CLAUDE.md, docs/handover/worker-preface.md,
                           docs/handover/worker-preface-native.md and
                           docs/handover/chief-template.md
-Code fences and the "## graphify" section are skipped.
+Code fences are skipped.
 Exit: 0 clean; 1 findings (file:line: text); 2 usage error or cannot evaluate.
 EOF
         exit 0 ;;
@@ -93,10 +93,8 @@ for f in "${FILES[@]}"; do
         fence { next }
         /^#+[[:space:]]/ {
             check()
-            skip = ($0 ~ /^[[:space:]]*## graphify[[:space:]]*$/) ? 1 : (skip && $0 !~ /^## /) ? skip : 0
             next
         }
-        skip { next }
         { tokens($0) }
         /^[[:space:]]*$/ { check(); next }
         /^[-*][[:space:]]/ { check(); start = NR; first = substr($0, 1, 70); last = $0; next }

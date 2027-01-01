@@ -300,6 +300,16 @@ func TestEnvBesideExpansionGetsNoAnswer(t *testing.T) {
 	}
 }
 
+func TestCommandStartedByAnotherIsRefused(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the script")
+	}
+	got, ran := newWorld(t).shell(t, row{tool: "Bash", command: `flock f -c 'bash scripts/check-ci.sh | tail'`})
+	if !ran || got.code != 2 {
+		t.Errorf("the script does not refuse: %+v", got)
+	}
+}
+
 func processor() time.Duration {
 	var total time.Duration
 	for _, who := range []int{syscall.RUSAGE_SELF, syscall.RUSAGE_CHILDREN} {

@@ -62,7 +62,7 @@ ROLES = [
         "title": "The chief",
         "claims": ["docs/handover/chief-template.md"],
         "job": r(GLOSSARY, r"\| \*\*Chief\*\* \[[^\]]*\] \| (The operator's chief of staff: [^.]*\.)"),
-        "tier": r(LANES, r"The Opus lane runs \*\*([^*]+)\*\* \(the chief and headed-arm default"),
+        "tier": r(LANES, r"The Opus lane runs \*\*([^*]+)\*\* \(the chief default"),
         "may": [s(GLOSSARY, "It holds the queue lock on its own document"),
                 s(GLOSSARY, "It dispatches workers, watches the fleet")],
         "never": [r(GLOSSARY, r"\((`orchestrator-inline-guard`: a top-tier parent must not implement inline)\)")],

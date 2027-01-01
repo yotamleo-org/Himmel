@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: hooks of one session verified at the same time after main moved them are all allowed; a tampered one, and one whose commit left main before the write, are denied.
+# evidence: hooks of one session verified at the same time after main moved them are all allowed; a tampered one, one whose commit left main before the write, and one that sources a file without a pin whose commit left main before its first pin, are denied.
 # verify: fix
-# mutate: scripts/hooks/hook-integrity.js::if ((anchorTipNow(gitDir, current.anchor_ref) || asked) !== tip) return RECORD_MOVED;
-# not-shown: a pull under live Claude Code sessions (https://docs.claude.com/en/docs/claude-code/hooks), a VM, macOS, the adoption of unpinned sourced libs
+# mutate: scripts/hooks/hook-integrity.js::if ((anchorTipNow(current.git_dir, current.anchor_ref) || asked) !== tip) return RECORD_MOVED;
+# not-shown: a pull under live Claude Code sessions (https://docs.claude.com/en/docs/claude-code/hooks), a VM, macOS, twenty first pins at once
 set -u
 
 tree=$PWD
@@ -68,9 +68,41 @@ gone="$(PATH="$w/bin2:$PATH" CLAUDE_PROJECT_DIR="$proj" HIMMEL_HOOK_INTEGRITY_DI
     "$lib" "$proj/scripts/hooks/h1.sh" 2>&1)"
 echo "h1, whose commit left main after the last read: ${gone//"$w"/scratch}"
 
+before="$(g commit-tree "HEAD^{tree}" -m before)"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n. "$(dirname "$0")/part.sh"\n' >"$proj/scripts/hooks/user.sh"
+printf 'part=1\n' >"$proj/scripts/hooks/part.sh"
+g add scripts/hooks/user.sh scripts/hooks/part.sh; g commit -qm three
+g update-ref refs/remotes/origin/main HEAD
+for session in kept left; do
+    printf '{"anchor_ref":"refs/remotes/origin/main","anchor":"%s","git_dir":"%s","pins":{"scripts/hooks/user.sh":"%s"}}\n' \
+        "$(g rev-parse HEAD)" "$proj/.git" "$(g rev-parse HEAD:scripts/hooks/user.sh)" >"$w/pins/$session.json"
+done
+mkdir "$w/bin3"
+printf '#!/bin/sh\ncase "$*" in *:scripts/hooks/part.sh*) "%s" -C "%s" update-ref refs/remotes/origin/main "%s" && : >"%s" ;; esac\nexec "%s" "$@"\n' \
+    "$real" "$proj" "$before" "$w/left" "$real" >"$w/bin3/git"
+chmod +x "$w/bin3/git"
+first_pin() {
+    # shellcheck disable=SC2016
+    PATH="$2$PATH" CLAUDE_PROJECT_DIR="$proj" HIMMEL_HOOK_INTEGRITY_DIR="$w/pins" \
+        node -e 'const v = require(process.argv[1]).verifyProjectHookIntegrity(process.argv[2], process.argv[3]); console.log(v.ok ? "allowed" : `denied ${v.reason}`);' \
+        "$lib" "$proj/scripts/hooks/user.sh" "$1" 2>&1
+}
+kept="$(first_pin kept "")"
+left="$(first_pin left "$w/bin3:")"
+echo "a file without a pin that is on main: ${kept//"$w"/scratch}"
+echo "the same file, whose commit left main before its first pin: ${left//"$w"/scratch}"
+
 bad=""
 [ -e "$w/slowed" ] || bad="$bad git-was-not-slowed"
 [ -e "$w/replaced" ] || bad="$bad main-was-not-rewritten"
+[ -e "$w/left" ] || bad="$bad main-was-not-rewritten-before-the-first-pin"
+[ "$kept" = allowed ] || bad="$bad a-file-on-main-gets-no-first-pin"
+case "$left" in
+    allowed) bad="$bad a-file-from-a-commit-that-left-main-gets-a-first-pin" ;;
+    denied*'on no commit of the anchor line'*) ;;
+    *) bad="$bad part-not-denied-for-its-commit" ;;
+esac
 case "$gone" in
     allowed) bad="$bad a-hook-from-a-commit-that-left-main-is-allowed" ;;
     denied*'first-parent anchor line'*) ;;

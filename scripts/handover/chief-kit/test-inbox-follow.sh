@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# test-inbox-follow.sh — Exercises inbox-follow.sh, the gap-free
-# follower for a chief's Telegram inbox: an unread tail is emitted from a
-# persisted byte-offset cursor before following live, a re-arm replays nothing,
-# a truncated/rotated inbox resets the cursor, a partial line waits for its
-# newline. bash 3.2-safe.
-#
-# INBOX_FOLLOW overrides the script under test (used once, to show the plain
-# `tail -n0 -F` shape fails cases (a)/(b) — the RED control).
-#
-# Run: bash scripts/handover/chief-kit/test-inbox-follow.sh
+# test-inbox-follow.sh — Exercises inbox-follow.sh cursor persistence, live follow, rotation reset, and partial lines.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FOLLOW="${INBOX_FOLLOW:-$HERE/inbox-follow.sh}"

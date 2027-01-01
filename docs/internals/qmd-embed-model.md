@@ -4,8 +4,7 @@ The embed model is a **per-machine option**, and the model a machine runs is
 **not necessarily local**. Never infer it: run
 `bash scripts/luna/qmd-embed-model.sh check` (or `show`) to read the configured
 model; the SessionStart qmd advisory prints it as `embed-model=`. The station
-embeds with `openai:qwen/qwen3-embedding-8b` on **OpenRouter** (operator ruling
-2026-10-15), so its documents and queries leave the machine
+embeds with `openai:qwen/qwen3-embedding-8b` on **OpenRouter**, so its documents and queries leave the machine
 under the egress matrix.
 
 Without a config, qmd embeds with **embeddinggemma-300M**. **Qwen3-Embedding-0.6B**
@@ -58,7 +57,7 @@ The gate only runs in `set`. `reembed`, `swap`, `qmd-reindex.sh`, the cadence an
 the doctor never call it, so an incremental `qmd embed` (new and changed
 documents only) keeps working on a `query`-class host.
 
-### Measured cost (2026-10-04)
+### Measured cost
 
 These are CPU-only figures (`QMD_FORCE_CPU=1`). They come from a 32-thread x86 host
 under load (load average about 22, nice 19). Queries are synthetic, and the

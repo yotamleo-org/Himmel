@@ -86,7 +86,7 @@ members. A consult is a short, read-only session
 
 `worker-impl` is the profile of an implementation worker. **The worker profiles are thin on purpose:** `worker-impl`
 is the floor plus base `lean-skills` (kept on every lane, for the test-first skills), with a tool deny list, workflows
-off and an MCP allowlist (`qmd`, `himmel-bus`), because the measured worker floor is schema-shaped, not roster-shaped (~40k of a
+off and an MCP allowlist (`qmd`), because the measured worker floor is schema-shaped, not roster-shaped (~40k of a
 74.3k first-turn floor is tool and MCP schemas, ~9k the base system prompt), so
 a profile by skill set would either resolve to `bare` and
 lose the floor's guards and skills or duplicate `worker-impl` exactly. `worker-eval`
@@ -122,7 +122,7 @@ directories also retain that path. The matcher's handling of the env prefix
 and of a tail glob is unproven. Operator-managed
 user-scope rules remain preserved by `sanitize_settings`.
 
-`worker-impl`'s `mcpServers: ["qmd", "himmel-bus"]` layers `--mcp-config` +
+`worker-impl`'s `mcpServers: ["qmd"]` layers `--mcp-config` +
 `--strict-mcp-config` onto the same profile, stripping USER-level MCP servers
 (`graphify`, `context7`) a worker never calls. `qmd` is kept
 (not `[]`) because `--strict-mcp-config` drops *any* server absent from the
@@ -142,8 +142,8 @@ resolves for every cold `claude` spawn dispatched from a Telegram message,
 via `resolveProfileSettings`
 plus a poller-local `--mcp-config`/`--strict-mcp-config` helper built from
 `mcpServersForProfile`/`collectMcpServerDefs`. Its plugin set is
-the floor plus `obsidian-triage`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
-allowlist without `himmel-bus`. Measured (`profile-context-probe.mjs`): `telegram` = 32541
+the floor plus `obsidian-triage`, and its `mcpServers: ["qmd"]` is the same
+allowlist as `worker-impl`'s. Measured (`profile-context-probe.mjs`): `telegram` = 32541
 first-turn tokens against `contextBudget: 45000`, below the unleaned
 `bare` baseline of 33493 — so unlike `worker-impl`'s token-reduction win, this
 profile's value is deny-by-default correctness (no ambient full `~/.claude`
@@ -1299,7 +1299,7 @@ fallback to the full set) and the profile is picked from the role:
 
 | Launch path | Profile |
 |---|---|
-| `chief.sh` launch | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd and himmel-bus) |
+| `chief.sh` launch | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd) |
 | `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh` |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
 | `generate-morning-briefing.sh --llm`, `cr/hermes-critic.sh` | `bare` (floor plugins only) |
