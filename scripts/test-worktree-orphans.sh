@@ -549,10 +549,20 @@ T14_DIRTY=$(mkw "$R14" s-dirty t3/s-dirty 1 "$P14/s-dirty") || exit 1
 T14_LOCAL=$(mkw "$R14" s-local t3/s-local 1 "$P14/s-local") || exit 1
 T14_DET=$(mkw_detached "$R14" s-det "$P14/s-det") || exit 1
 T14_DOPEN=$(mkw_detached "$R14" s-dopen "$P14/s-dopen") || exit 1
+T14_DNEW=$(mkw_detached "$R14" s-dnew "$P14/s-dnew") || exit 1
+: > "$T14_DNEW/.done"
+T14_LOCK=$(mkw "$R14" s-lock t3/s-lock 1 "$P14/s-lock") || exit 1
+git -C "$R14" worktree lock --reason "by hand" "$T14_LOCK"
+T14_NOTHREAD=$(mkw "$R14" s-nothread t3/s-nothread 1 "$P14/s-nothread") || exit 1
+T14_DNOTHREAD=$(mkw_detached "$R14" s-dnothread "$P14/s-dnothread") || exit 1
+T14_PR=$(mkw "$R14" s-pr open/s-pr 1 "$P14/s-pr") || exit 1
+T14_DPR=$(mkw_detached "$R14" s-dpr "$P14/s-dpr") || exit 1
+git -C "$T14_DPR" checkout -q --detach open/s-pr
+for b in t3/s-lock t3/s-nothread open/s-pr; do push_to "$R14" "$b"; done
 for b in s-open s-done s-dirty; do push_to "$R14" "t3/$b"; done
 printf 'x\n' > "$T14_DIRTY/notes.txt"
 T14_TIP=$(git -C "$R14" rev-parse t3/s-done)
-t3_table "$TMP_ROOT/t3s14/userdata" "$T14_OPEN" "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" "$T14_DOPEN" || exit 1
+t3_table "$TMP_ROOT/t3s14/userdata" "$T14_OPEN" "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" "$T14_DOPEN" "$T14_DNEW" "$T14_LOCK" "$T14_PR" "$T14_DPR" || exit 1
 t3_settle() {
     python3 -I - "$TMP_ROOT/t3s14/userdata/statev2.sqlite" "$@" <<'PY'
 import json, sqlite3, sys
@@ -567,7 +577,11 @@ run14() { T3_USERDATA="$TMP_ROOT/t3s14/userdata" RUN_REPO="$R14" run_wt prune "$
 out=$(run14)
 expect "14712 control: with its thread open every T3 tree stays" "$out" is_dir "$T14_DONE"
 expect "14712 control: with its thread open a detached T3 tree stays" "$out" is_dir "$T14_DET"
-t3_settle "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" || exit 1
+t3_settle "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" "$T14_DNEW" "$T14_LOCK" "$T14_PR" "$T14_DPR" || exit 1
+T14_DTIP=$(git -C "$T14_DET" rev-parse HEAD)
+out=$(WORKTREE_ORPHAN_HOURS=24 run14)
+expect "14712: the tree of a settled thread stays within the idle hours" "$out" is_dir "$T14_DONE"
+expect "14712: a detached tree of a settled thread stays within the idle hours" "$out" is_dir "$T14_DET"
 out=$(run14 --dry-run)
 expect "14712: a dry run names the tree of a settled thread" "$out" grepq "$out" -F "would reclaim parked t3/s-done"
 expect "14712: a dry run removes nothing" "$out" is_dir "$T14_DONE"
@@ -576,6 +590,13 @@ expect "14712: the clean tree of a settled thread is removed" "$out" is_gone "$T
 expect "14712: its branch stays" "$out" ref_in "$R14" refs/heads/t3/s-done "$T14_TIP"
 expect "14712: its last commit is saved" "$out" ref_in "$R14" "refs/checkpoints/s-done-reclaim^1" "$T14_TIP"
 expect "14712: a clean detached tree of a settled thread is removed" "$out" is_gone "$T14_DET"
+expect "14712: the last commit of the detached tree is saved" "$out" ref_in "$R14" "refs/checkpoints/s-det-reclaim^1" "$T14_DTIP"
+expect "14712: a detached settled tree with a new file stays" "$out" is_file "$T14_DNEW/.done"
+expect "14712: a locked settled tree stays" "$out" is_dir "$T14_LOCK"
+expect "14712: a tree no T3 thread names stays" "$out" is_dir "$T14_NOTHREAD"
+expect "14712: a detached tree no T3 thread names stays" "$out" is_dir "$T14_DNOTHREAD"
+expect "14712: a settled tree with an open pull request stays" "$out" is_dir "$T14_PR"
+expect "14712: a detached settled tree at the head of an open pull request stays" "$out" is_dir "$T14_DPR"
 expect "14712: the tree of an open thread stays" "$out" is_dir "$T14_OPEN"
 expect "14712: a detached tree of an open thread stays" "$out" is_dir "$T14_DOPEN"
 expect "14712: a settled tree with a new file stays" "$out" is_file "$T14_DIRTY/notes.txt"
@@ -588,6 +609,7 @@ WT_PKO=$(mkw "$RP" pko closed/pko 1) || exit 1
 push_to "$RP" closed/pko
 PK_TIP=$(git -C "$RP" rev-parse --short=12 feat/pk)
 for d in "$WT_PK" "$WT_PKE" "$WT_PKO"; do printf 'by hand\n' > "$d/review-packet.md"; done
+PK_SUM=$(git hash-object "$WT_PK/review-packet.md" | cut -c1-12)
 printf 'x\n' > "$WT_PKE/own-notes.txt"
 printf 'x\n' > "$RP/.git/himmel-review-packets"
 out=$(RUN_REPO="$RP" run_wt prune)
@@ -595,7 +617,13 @@ expect "14712: a tree whose review packet cannot be copied away stays" "$out" is
 rm -f "$RP/.git/himmel-review-packets"
 out=$(RUN_REPO="$RP" run_wt prune)
 expect "14712: a review packet alone no longer keeps a merged tree" "$out" is_gone "$WT_PK"
-expect "14712: the review packet is kept outside the tree" "$out" grep -qx "by hand" "$RP/.git/himmel-review-packets/feat-pk-$PK_TIP.md"
+expect "14712: the review packet is kept outside the tree" "$out" grep -qx "by hand" "$RP/.git/himmel-review-packets/feat-pk-$PK_TIP-$PK_SUM.md"
+git -C "$RP" worktree add -q "$WT_PK" -b feat-pk "$PK_TIP" >/dev/null 2>&1 && git -C "$RP" branch -q feat/pk "$PK_TIP" && git -C "$WT_PK" checkout -q feat/pk || exit 1
+printf 'second\n' > "$WT_PK/review-packet.md"
+out=$(RUN_REPO="$RP" run_wt prune)
+expect "14712: the same branch and commit with another packet goes too" "$out" is_gone "$WT_PK"
+expect "14712: the first packet is still there" "$out" grep -qx "by hand" "$RP/.git/himmel-review-packets/feat-pk-$PK_TIP-$PK_SUM.md"
+expect "14712: the second packet is kept beside it" "$out" grep -qrx "second" "$RP/.git/himmel-review-packets"
 expect "14712: another ignored file beside the packet still keeps a merged tree" "$out" is_file "$WT_PKE/own-notes.txt"
 expect "14712: a review packet keeps a tree that is not merged" "$out" is_file "$WT_PKO/review-packet.md"
 RL=$(mk_fix_repo repoL) || exit 1

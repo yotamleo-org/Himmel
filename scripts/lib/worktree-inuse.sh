@@ -43,13 +43,13 @@ _worktree_inuse_on_signal() {
 
 _worktree_inuse_lsof_scan() {
     local path="$1" lsof_bin="${WORKTREE_INUSE_LSOF:-lsof}" limit="${WORKTREE_INUSE_LSOF_TIMEOUT:-5}"
-    local out lsof_pid ticks=0 max_ticks
+    local out lsof_pid lsof_rc=0 ticks=0 max_ticks sure=1
     _WORKTREE_INUSE_LSOF_PIDS=""
     case "$limit" in ''|*[!0-9]*) limit=5 ;; esac
     max_ticks=$((limit * 10))
     command -v "$lsof_bin" >/dev/null 2>&1 || return 1
     out=$(mktemp -t worktree-inuse-lsof.XXXXXX) || return 1
-    "$lsof_bin" -w -Fp -p "$$" +D "$path" >"$out" 2>/dev/null &
+    "$lsof_bin" -Fp -p "$$" +D "$path" >"$out" 2>"$out.err" &
     lsof_pid=$!
     disown "$lsof_pid" 2>/dev/null
     while kill -0 "$lsof_pid" 2>/dev/null && [ "$ticks" -lt "$max_ticks" ]; do
@@ -58,13 +58,14 @@ _worktree_inuse_lsof_scan() {
     done
     if kill -0 "$lsof_pid" 2>/dev/null; then
         kill -9 "$lsof_pid" 2>/dev/null
-        rm -f "$out"
+        rm -f "$out" "$out.err"
         return 1
     fi
-    wait "$lsof_pid" 2>/dev/null
+    wait "$lsof_pid" 2>/dev/null || lsof_rc=$?
+    if [ "$lsof_rc" -gt 1 ] || [ -s "$out.err" ]; then sure=0; fi
     _WORKTREE_INUSE_LSOF_PIDS=$(sed -n 's/^p\([0-9][0-9]*\)$/\1/p' "$out" | sort -u | tr '\n' ' ')
-    rm -f "$out"
-    [ -n "$_WORKTREE_INUSE_LSOF_PIDS" ]
+    rm -f "$out" "$out.err"
+    [ "$sure" -eq 1 ] && [ -n "$_WORKTREE_INUSE_LSOF_PIDS" ]
 }
 
 _worktree_inuse_ancestry() {
@@ -144,16 +145,16 @@ worktree_in_use() {
         fi
     fi
     if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
-        if _worktree_inuse_lsof_scan "$path"; then
-            local inuse_lsof_ancestry inuse_lsof_pid
-            inuse_lsof_ancestry=$(_worktree_inuse_ancestry)
-            for inuse_lsof_pid in $_WORKTREE_INUSE_LSOF_PIDS; do
-                case "$inuse_lsof_ancestry" in *" $inuse_lsof_pid "*) continue ;; esac
-                WORKTREE_INUSE_RESULT="in-use-confirmed"
-                WORKTREE_INUSE_DETAIL="Process $inuse_lsof_pid holds a file or working directory inside '$path' -- confirmed via lsof, not inferred from a blocked rename. Holder command: ($(ps -o command= -p "$inuse_lsof_pid" 2>/dev/null | cut -c1-80))."
-                return 0
-            done
-        else
+        local inuse_lsof_ancestry inuse_lsof_pid inuse_lsof_unsure=""
+        _worktree_inuse_lsof_scan "$path" || inuse_lsof_unsure=1
+        inuse_lsof_ancestry=$(_worktree_inuse_ancestry)
+        for inuse_lsof_pid in $_WORKTREE_INUSE_LSOF_PIDS; do
+            case "$inuse_lsof_ancestry" in *" $inuse_lsof_pid "*) continue ;; esac
+            WORKTREE_INUSE_RESULT="in-use-confirmed"
+            WORKTREE_INUSE_DETAIL="Process $inuse_lsof_pid holds a file or working directory inside '$path' -- confirmed via lsof, not inferred from a blocked rename. Holder command: ($(ps -o command= -p "$inuse_lsof_pid" 2>/dev/null | cut -c1-80))."
+            return 0
+        done
+        if [ -n "$inuse_lsof_unsure" ]; then
             WORKTREE_INUSE_UNSURE=1
             [ -n "$WORKTREE_INUSE_DARWIN_WARNED" ] ||
                 echo "worktree-inuse: this platform (Darwin) has no /proc and lsof gave no usable answer -- in-use detection here falls back to the rename probe alone, which does NOT detect a holder (POSIX rename ignores open handles/cwd, same as Linux)." >&2
@@ -291,6 +292,7 @@ EOF
 }
 
 WORKTREE_KEEP_REASON=""
+WORKTREE_FINISHED=""
 WORKTREE_OWNERS=""
 WORKTREE_OWNERS_STATE=""
 
@@ -327,12 +329,12 @@ t3_tree() {
 }
 
 _worktree_load_owners() {
-    local home="${T3CODE_HOME:-${HOME:-}/.t3}" userdata
+    local home="${T3CODE_HOME:-${HOME:-}/.t3}" userdata rows
     [ -z "$WORKTREE_OWNERS_STATE" ] || return 0
     userdata="${T3_USERDATA:-$home/userdata}"
     if _worktree_path_absent "$userdata" && _worktree_path_absent "$home"; then WORKTREE_OWNERS_STATE=absent; return 0; fi
     WORKTREE_OWNERS_STATE=unreadable
-    WORKTREE_OWNERS=$(python3 -I - "$userdata/statev2.sqlite" 2>/dev/null <<'PY'
+    rows=$(python3 -I - "$userdata/statev2.sqlite" 2>/dev/null <<'PY'
 import json, os, sqlite3, sys, urllib.parse
 
 def texts(value):
@@ -343,11 +345,15 @@ def texts(value):
 
 con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(sys.argv[1])), uri=True, timeout=5)
 rows = con.execute(
-    "SELECT thread_id, payload_json FROM orchestration_v2_projection_threads "
-    "WHERE deleted_at IS NULL AND archived_at IS NULL "
+    "SELECT thread_id, payload_json, deleted_at IS NULL AND archived_at IS NULL "
     "AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END "
-    "IS NOT 'settled'").fetchall()
-for tid, payload in rows:
+    "IS NOT 'settled', CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END "
+    "FROM orchestration_v2_projection_threads").fetchall()
+for tid, payload, is_open, folder in rows:
+    if not is_open:
+        if isinstance(folder, str) and folder.startswith("/") and "\n" not in folder:
+            print("-\t%s" % os.path.realpath(folder))
+        continue
     record = json.loads(payload)
     if not isinstance(record, dict) or "worktreePath" not in record:
         sys.exit(1)
@@ -359,12 +365,22 @@ for tid, payload in rows:
             print("%s\t%s" % (tid, os.path.realpath(text)))
 PY
     ) && WORKTREE_OWNERS_STATE="read"
+    WORKTREE_OWNERS=$(sed "/^-"$'\t'"/d" <<<"$rows")
+    WORKTREE_FINISHED=$(sed -n "/^-"$'\t'"/p" <<<"$rows")
     return 0
 }
 
 worktree_owners_forget() {
     WORKTREE_OWNERS_STATE=""
     WORKTREE_OWNERS=""
+    WORKTREE_FINISHED=""
+}
+
+worktree_thread_finished() {
+    local real
+    _worktree_load_owners
+    real=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+    grep -qxF -- "-"$'\t'"$real" <<<"$WORKTREE_FINISHED"
 }
 
 _worktree_holds() {

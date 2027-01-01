@@ -493,6 +493,15 @@ case "$(uname -s)" in
         else
             fail "T14: an empty lsof answer passed as a proof that nobody is inside"
         fi
+        t14_part="$TMPDIR_ROOT/t14-lsof-part"
+        printf '#!%s\necho p%s\necho "lsof: WARNING: cannot open a directory" >&2\nexit 1\n' "$BASH" "$$" > "$t14_part"
+        chmod +x "$t14_part"
+        WORKTREE_INUSE_LSOF="$t14_part" worktree_in_use "$t14_dir" 2>/dev/null
+        if [ "$?" -eq 1 ] && [ "$WORKTREE_INUSE_UNSURE" = 1 ]; then
+            pass "T14: an lsof that lists this shell but could not look everywhere is marked as no answer"
+        else
+            fail "T14: a partial lsof answer passed as a proof that nobody is inside"
+        fi
         WORKTREE_INUSE_LSOF_TIMEOUT=60 worktree_in_use "$t14_dir" 2>/dev/null
         t14_rc=$?
         if [ "$t14_rc" -eq 1 ] && [ -z "$WORKTREE_INUSE_UNSURE" ]; then

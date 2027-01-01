@@ -114,9 +114,10 @@ its tip is on origin at the same branch name or has no commits beyond main
 (a detached tree: no commits beyond main), write refs/checkpoints/<slug>-reclaim
 first, and act only on trees under <primary>/.claude/worktrees/ and on T3 thread
 worktrees (/.t3/worktrees/ in the path, or under ~/.t3/worktrees/ or
-$T3CODE_HOME/worktrees/, links followed). A T3 thread worktree is removed only
-when no open T3 thread owns it: its thread is settled, archived or deleted. When
-the T3 threads cannot be read, it stays. An ignored review-packet.md does not
+$T3CODE_HOME/worktrees/, links followed). A T3 thread worktree stays while an open
+T3 thread owns it, and when the T3 threads cannot be read. Without a merged PR it
+goes only when a settled, archived or deleted T3 thread names it, no open PR has
+its commit as head, and it holds no new file. An ignored review-packet.md does not
 keep a tree whose PR merged at its exact head: it is first copied to
 <git dir>/himmel-review-packets/. --include-landed also takes a landed T3
 tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
@@ -1046,9 +1047,10 @@ keep_by_rule() {
 }
 
 keep_review_packet() {
-    local wt="$1" br="$2" tip="$3" dir="$COMMON_DIR_ABS/himmel-review-packets" to
+    local wt="$1" br="$2" tip="$3" dir="$COMMON_DIR_ABS/himmel-review-packets" to sum
     [ "$REVIEW_PACKET_IGNORED" -eq 1 ] && [ -e "$wt/review-packet.md" ] || return 0
-    to="$dir/$(printf '%s' "$br" | sed -E 's/[^A-Za-z0-9._-]/-/g')-${tip:0:12}.md"
+    sum=$(git hash-object --no-filters -- "$wt/review-packet.md" 2>/dev/null) || return 1
+    to="$dir/$(printf '%s' "$br" | sed -E 's/[^A-Za-z0-9._-]/-/g')-${tip:0:12}-${sum:0:12}.md"
     mkdir -p "$dir" 2>/dev/null && cp -p "$wt/review-packet.md" "$to" 2>/dev/null && cmp -s "$wt/review-packet.md" "$to" || return 1
     echo "SAVED clean-garden: the review packet of $br -> $to"
 }
@@ -1574,6 +1576,19 @@ tree_claim() {
     return 0
 }
 
+t3_keeps_unmerged() {
+    t3_tree "$1" || return 1
+    if ! worktree_thread_finished "$1"; then
+        WORKTREE_KEEP_REASON="no finished T3 thread names it"
+    elif [ "$HAVE_FORGE" -eq 0 ] || [ "$FORGE_KIND" != "github" ] || [ "$ORIGIN_PR_CACHE_OK" -eq 0 ]; then
+        WORKTREE_KEEP_REASON="the open pull requests cannot be read"
+    elif awk -F'\t' -v tip="$2" '$3 == "open" && $4 == tip { found = 1 } END { exit !found }' <<<"$ORIGIN_PR_CACHE"; then
+        WORKTREE_KEEP_REASON="an open pull request has its commit as head"
+    else
+        return 1
+    fi
+}
+
 reclaim_detached() {
     local wt="$1" head="$2" locked="$3" check_idle=1 verdict ig strays="" pin="" have
     local label="detached ${head:0:12}" remove_args=()
@@ -1589,6 +1604,7 @@ reclaim_detached() {
         return 0
     fi
     verdict=$(classify_worktree "$wt") || verdict="scanfail"
+    case "$verdict" in "strays "*) ! t3_tree "$wt" || verdict="new files: ${verdict#strays }" ;; esac
     case "$verdict" in
         clean) ;;
         "strays "*) strays="${verdict#strays }"; remove_args=(--force) ;;
@@ -1608,7 +1624,7 @@ reclaim_detached() {
             note_stuck "$wt" "detached, and the worktree holds ignored files that may be user data"
             SKIPPED=$((SKIPPED+1)); return 0 ;;
     esac
-    if worktree_owner_keeps "$wt"; then
+    if worktree_owner_keeps "$wt" || t3_keeps_unmerged "$wt" "$head"; then
         keep_by_rule "$wt" "$label"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
@@ -1622,6 +1638,9 @@ reclaim_detached() {
         pin="refs/heads/wip/detached-${head:0:12}"
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
+        if t3_tree "$wt" && ! checkpoint_reclaim "$wt" "$label" "$head"; then
+            SKIPPED=$((SKIPPED+1)); return 0
+        fi
         echo "DRY clean-garden: would reclaim $label ($wt)${pin:+, pinning its tip to ${pin#refs/heads/}}${strays:+, discarding untracked strays: $strays}"
         PRUNED=$((PRUNED+1)); return 0
     fi
@@ -1678,6 +1697,10 @@ reclaim_detached() {
     if ! superseded_ignored_ok "$wt"; then
         echo "WARN clean-garden: $label changed during prune (ignored files) — kept ($wt)" >&2
         note_stuck "$wt" "detached, and the worktree changed during the prune"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
+    if t3_tree "$wt" && ! checkpoint_reclaim "$wt" "$label" "$head"; then
+        note_stuck "$wt" "detached, and its reclaim checkpoint could not be written"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
     if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
@@ -1759,7 +1782,7 @@ reclaim_parked() {
         log "  keep parked $br (ignored files that may be user data): $wt"
         return 0
     fi
-    if worktree_owner_keeps "$wt"; then
+    if worktree_owner_keeps "$wt" || t3_keeps_unmerged "$wt" "$br_tip"; then
         keep_by_rule "$wt" "parked $br"
         return 0
     fi
