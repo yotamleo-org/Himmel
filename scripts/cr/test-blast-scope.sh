@@ -48,8 +48,6 @@ check scripts/api-lane-extra/gemini-api.mjs false false
 check scripts/lib/pair-scope.sh true true
 check scripts/cr/critic-pair.cjs true true
 check scripts/cr/critics.json true true
-check scripts/handover/critic-pair.cjs true true
-check scripts/handover/critics.json true true
 check scripts/lib/test-pair-scope.sh false false
 check scripts/cr/test-critic-pair.sh false false
 check scripts/testing/check-unwired-hooks.sh true false
