@@ -2008,12 +2008,11 @@ _ql_sweep_one_root() {
                     case "$remove_rc" in
                         2) skipped="skipped-changed" ;;
                         4) skipped="skipped-busy" ;;
-                        *) _ql_halted_marker "$(_ql_json_field_str "$o_raw" handover)" "$o_session" "status --sweep --reap-dead" ;;
                     esac
                     if [ -n "$skipped" ]; then
                         echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=$skipped$sfx"
                         flagged=1
-                    elif [ -d "$lockdir" ]; then
+                    elif [ "$remove_rc" -ne 0 ]; then
                         printf '%s REAP-FAILED STALE-DEAD session=%s host=%s lock=%s age=%ss (status --sweep --reap-dead, by pid=%s)\n' \
                             "$(_ql_now_iso)" "${o_session:-unknown}" "${o_host:-unknown}" "$lockdir" "$age" "$$" \
                             >> "$qdir/takeovers.log" 2>/dev/null || true
@@ -2024,6 +2023,7 @@ _ql_sweep_one_root() {
                             "$(_ql_now_iso)" "${o_session:-unknown}" "${o_host:-unknown}" "$lockdir" "$age" "$$" \
                             >> "$qdir/takeovers.log" 2>/dev/null || true
                         echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=released$sfx"
+                        _ql_halted_marker "$(_ql_json_field_str "$o_raw" handover)" "$o_session" "status --sweep --reap-dead"
                     fi
                 fi
             else
