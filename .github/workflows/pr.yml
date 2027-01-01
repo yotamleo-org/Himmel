@@ -348,6 +348,14 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache-dependency-path: '*/go.sum'
+      - name: staticcheck of the changed modules (bugs and unused code)
+        env:
+          MODULES: ${{ needs.pick.outputs.go }}
+        run: |
+          (cd scripts/lint/staticcheck && go build -o "$RUNNER_TEMP/staticcheck" honnef.co/go/tools/cmd/staticcheck)
+          red=0
+          for module in $MODULES scripts/lint/gohygiene; do (cd "$module" && "$RUNNER_TEMP/staticcheck" -checks 'SA*,U1000' ./...) || red=1; done
+          exit "$red"
       - name: Go tests of the changed modules
         env:
           MODULES: ${{ needs.pick.outputs.go }}
