@@ -53,7 +53,7 @@ and are outside the starter uninstall manifest.
 | The same optional block for Codex | `~/.codex/AGENTS.md` | user | himmel | Stripped the same way | `user-agents-md` |
 | The same optional block for Gemini CLI or Antigravity | `~/.gemini/GEMINI.md` | user | himmel | Strip the recorded managed block; keep files with no install record | `user-gemini-md` |
 | The guard an older Himmel copied into your own Hermes, and its hook entries there | `~/.hermes/agent-hooks/parity_guard.py` | user | himmel | Remove the guard, its hook entries and the `SOUL.md` of the `himmel_agent` profile, each only while it is exactly what Himmel wrote; the guard stays while Hermes runs or one of its configs still names it; Hermes itself, its chats, keys and profiles stay | `hermes-guard` |
-| The status-line config | `~/.claude/claude-hud.json` | user | himmel | Removed while it is still himmel's | `hud-config` |
+| The status-line config; values you set stay, an install or update adds only missing ones | `~/.claude/claude-hud.json` | user | himmel | Removed while it is still himmel's; a file you had before is restored, one you changed later is kept | `hud-config` |
 | A trust entry for the project, so Claude Code does not ask again | `~/.claude.json` | user | himmel | Removed while it is still himmel's own, with the entry itself when install created it and nothing but these Claude Code defaults remains in it (an empty `allowedTools`, `mcpContextUris`, `mcpServers`, `enabledMcpjsonServers` or `disabledMcpjsonServers`, `projectOnboardingSeenCount` at 0, either `hasClaudeMdExternalIncludes…` flag at false), so any other key or value keeps the entry; an entry you had before is kept | `workspace-trust` |
 | The `himmelctl`, `himmel` and `himmel-secrets` commands on your PATH, small launchers install writes | `~/.local/bin/himmelctl`, `~/.local/bin/himmelctl.js`, `~/.local/bin/himmel`, `~/.local/bin/himmel-secrets` | user | himmel | Removed while each still carries himmel's marker; one you changed since the install is moved to `<name>.himmel-edited` and named under NEEDS YOU; a file or link of the same name that is not himmel's is left alone | `himmelctl-shims` |
 | The installer's cache: your install answers, update-check stamps and launch records | `~/.claude/himmel/` | user | himmel | Removed | `himmelctl-cache` |
@@ -62,10 +62,10 @@ and are outside the starter uninstall manifest.
 
 ## Local search and Bun
 
-When you had no Bun, the starter install adds the pinned release in `~/.bun` and
+None of this is there after a plain starter install: `--with-search`, `--with-qmd`
+and the `luna` profile set it up. When you had no Bun, `--with-search` adds the pinned release in `~/.bun` and
 a link to it at `~/.local/bin/bun`. Uninstall never touches them: remove them
 yourself.
-A starter install, `--with-qmd` and the `luna` profile set these up.
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
@@ -73,7 +73,7 @@ A starter install, `--with-qmd` and the `luna` profile set these up.
 | The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed once the search tool it leads to is gone, while it still carries himmel's marker; kept and named while the tool stays; an install writes it again when it is missing; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
 | The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
-Unless you pass `--without-search`, the starter install downloads about 3 GB in all: the qmd clone
+With `--with-search` the install downloads about 3 GB in all: the qmd clone
 above (~1 GB) and the search models (about 2 GB). The models live in qmd's own
 cache and are listed under [Never touched](#never-touched). The install also
 registers a `himmel` collection in `~/.config/qmd` and leaves the qmd search

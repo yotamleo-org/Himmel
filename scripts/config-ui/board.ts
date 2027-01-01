@@ -48,11 +48,11 @@ export function driftFile(env: Env): string | undefined {
 }
 export const chainRegistry = (env: Env) => env.HIMMEL_CHAIN_REGISTRY || inHandoverRoot(env, "chains.json");
 
-export function repoSlug(env: Env): string | undefined {
+export function repoSlug(env: Env, checkout = HANDOVER): string | undefined {
   const named = env.GH_REPO || env.GITHUB_REPOSITORY;
   if (named) return named;
   try {
-    const url = execFileSync("git", ["config", "--get", "remote.origin.url"], { cwd: HANDOVER, timeout: 2000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const url = execFileSync("git", ["config", "--get", "remote.origin.url"], { cwd: checkout, timeout: 2000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return url.match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/)?.[1];
   } catch { return undefined; }
 }

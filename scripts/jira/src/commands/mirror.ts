@@ -20,12 +20,15 @@ const BASE_FIELDS =
   'summary,status,issuetype,priority,labels,fixVersions,parent,created,updated,resolution,resolutiondate,issuelinks,description,comment,assignee';
 const fieldList = (): string => BASE_FIELDS + (sectorField() ? `,${sectorField()}` : '');
 
+/** Jira names a category in the language of the account; its key is the same everywhere. */
+const CATEGORY: Record<string, string> = { new: 'To Do', indeterminate: 'In Progress', done: 'Done' };
+
 interface Named { name?: string; displayName?: string }
 export interface MirrorIssue {
   key: string;
   fields: {
     summary?: string;
-    status?: { name?: string; statusCategory?: { name?: string } };
+    status?: { name?: string; statusCategory?: { key?: string; name?: string } };
     issuetype?: Named;
     priority?: Named | null;
     labels?: string[];
@@ -150,7 +153,7 @@ export function renderIssue(
     `key: ${q(issue.key)}`,
     `type: ${q(f.issuetype?.name)}`,
     `status: ${q(f.status?.name)}`,
-    `statusCategory: ${q(f.status?.statusCategory?.name)}`,
+    `statusCategory: ${q(CATEGORY[f.status?.statusCategory?.key ?? ''] ?? f.status?.statusCategory?.name)}`,
     `priority: ${q(f.priority?.name)}`,
     `labels: ${list(f.labels ?? [])}`,
     `fixVersions: ${list((f.fixVersions ?? []).map((v) => v.name ?? ''))}`,

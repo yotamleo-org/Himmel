@@ -51,7 +51,10 @@ export const link = (href, text, cls = "w21-key") => {
   a.rel = "noopener noreferrer";
   return a;
 };
-export const jiraLink = (model, key) => link(model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(key)}`, key);
+/** The tracker in the names of its fields: "Jira status", "GitHub status", "Ticket status". */
+export const trackerWord = (model) => ({ github: "GitHub", local: "Ticket", none: "Ticket" })[model.tracker] ?? "Jira";
+export const ticketHref = (model, key) => (model.tracker === "github" ? model.prBase && `${model.prBase}/issues/${key.slice(1)}` : !model.tracker && model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(key)}`);
+export const jiraLink = (model, key) => link(ticketHref(model, key), key);
 export const prLink = (model, pr, cls) => {
   const base = model.prBase ?? "", own = !pr.repo || base.endsWith(`/${pr.repo}`);
   const root = !base || own ? base : `${base.split("/").slice(0, 3).join("/")}/${pr.repo.split("/").map(encodeURIComponent).join("/")}`;
@@ -216,6 +219,9 @@ export function float(box, el) {
 }
 
 const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The list of what this version promises", owed: "The owed proofs", github: "The GitHub check results" };
+/** Nothing of the record of work is here. What else is missing is then not a fault: the start view offers it. */
+export const fresh = (model) => model.sources.db.state === "absent" && !model.work;
+const sourceName = (model, id) => (id === "jira" && model.tracker ? (model.tracker === "github" ? "The issues on GitHub" : "The ticket list") : SOURCE[id]);
 const why = (s) => (s.reason ? `: ${s.reason.replace(/[.\s]+$/, "")}` : "");
 const STATE = { absent: "not there", disabled: "switched off", error: "could not be read", reading: "still being read" };
 /** What is wrong with the state database, "" when it was read. `shown` = the page still shows what it gave before. */
@@ -225,7 +231,7 @@ export const dbWords = (model, shown) => {
 };
 /** How old the numbers are, and which source is missing. `at` holds the newest times the server sent. */
 export function sourceLine(model, at, now, failed) {
-  const p = make("p", "w21-src"), word = { live: "are", github: "are", owed: "are", workers: "are", t3: "are" };
+  const p = make("p", "w21-src"), word = { live: "are", github: "are", ...(model.tracker === "github" ? { jira: "are" } : {}), owed: "are", workers: "are", t3: "are" };
   const add = (id, text, warn) => {
     const e = make("span", warn ? "w21-warn" : "", text);
     e.dataset.source = id;
@@ -233,11 +239,13 @@ export function sourceLine(model, at, now, failed) {
     p.append(e);
   };
   if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.${at.heard ? ` The last good answer came ${span(now - Date.parse(at.heard))} ago.` : ""}`));
-  for (const [id, name] of Object.entries(SOURCE)) {
-    const s = model.sources[id], time = Date.parse(at[id] ?? s.at ?? ""), old = Number.isFinite(time) ? span(now - time) : null, be = word[id] ?? "is";
-    if (s.state !== "ok") add(id, `${name} ${s.state === "error" ? "" : `${be} `}${STATE[s.state]}${why(s)}.${old && s.state === "error" ? ` Shown as read ${old} ago.` : ""}`, true);
-    else if (id === "jira") add(id, old ? `${name} is ${old} old.` : `${name} does not say how old it is.`, s.stale);
+  for (const id of Object.keys(SOURCE)) {
+    if (model.sources[id].state === "absent" && fresh(model)) continue;
+    const name = sourceName(model, id), s = model.sources[id], time = Date.parse(at[id] ?? s.at ?? ""), old = Number.isFinite(time) ? span(now - time) : null, be = word[id] ?? "is";
+    if (s.state !== "ok") add(id, `${name} ${s.state === "error" ? "" : `${be} `}${STATE[s.state]}${why(s)}.${old && s.state === "error" ? ` Shown as read ${old} ago.` : ""}`, s.state !== "absent");
+    else if (id === "jira") add(id, old ? `${name} ${be} ${old} old.` : `${name} ${be === "are" ? "do not say how old they are" : "does not say how old it is"}.`, s.stale);
     else if (s.stale) add(id, old ? `${name} ${be} ${old} old.` : `${name} ${be} of unknown age.`, true);
+    if (s.state === "ok" && id === "jira" && s.reason) add(id, `${s.reason}.`, true);
   }
   if (model.owed?.reading?.includes("questions")) add("questions", "The open questions are still being read.", true);
   return p;
@@ -286,7 +294,6 @@ export function pageHead({ ui, go, trail, title, sub, tail, back, over }) {
   views.setAttribute("role", "group");
   views.setAttribute("aria-label", "View");
   for (const [id, label] of STATUS_VIEWS) {
-    if (id === "now" && !ui.hasNow) continue;
     const b = press(btn("", label, () => go({ view: id, t: "", sub: "" })), ui.view === id && !has(ui.t));
     b.dataset.stView = id;
     views.append(b);
