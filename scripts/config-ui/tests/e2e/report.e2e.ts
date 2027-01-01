@@ -24,7 +24,8 @@ test("the credit table on a phone splits no word and keeps the mark in view", as
     writeFileSync(config, JSON.stringify({ version: 1, ledger_path: join(dir, "ledger.json"), accounts: Object.fromEntries(
       Object.keys(left).map((a) => [a, { ...identity(a), cap_usd: "50.00", reset_at: "2099-01-01T00:00:00Z" }])) }));
     writeFileSync(snapshot, JSON.stringify({ version: 1, accounts: Object.fromEntries(Object.keys(left).map((a) => [a, { ...identity(a),
-      grant_usd: "50.00", remaining_usd: left[a], starts_at: now - 21 * day, expires_at: now + 9 * day, observed_at: now }])) }));
+      grant_usd: "50.00", remaining_usd: left[a], starts_at: now - 21 * day, expires_at: now + 9 * day, observed_at: now,
+      reconciled_spent_usd: "0", exclusive_org: true, discrepancy: false, source: "operator-console-snapshot" }])) }));
     [store, config, snapshot, join(dir, "no-t3")].forEach((value, i) => { process.env[CREDIT_KEYS[i]] = value; });
 
     await page.setViewportSize({ width: 390, height: 844 });
