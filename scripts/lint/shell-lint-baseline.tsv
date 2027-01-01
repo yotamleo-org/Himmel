@@ -221,7 +221,6 @@ scripts/guardrails/test-lib.sh	mktemp	5
 scripts/guardrails/test-lint-fail-open.sh	mktemp	1
 scripts/handover/auto-commit.sh	errexit	1
 scripts/handover/auto-commit.sh	mktemp	1
-scripts/handover/chief-kit/fixtures/red-control/worker-token.pre-v2.sh	lang-fork	1	A frozen copy of an old script. The token test needs it unchanged to show that the old form fails.
 scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	The worker cleanup enumerates Linux processes only if procfs is available at scripts/handover/chief-kit/stop-worker-processes.sh:87. The alternate branch lists processes with ps at :102.
