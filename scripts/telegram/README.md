@@ -484,8 +484,8 @@ which also host `luna_grow_bot` and its own `/grow` command):
 "groups": { "-5245475441": { "requireMention": true } }
 ```
 
-A group message in a `requireMention` group is dropped (before triage and
-before the operator floor) unless its text `@mentions` this bridge's own bot
+A group message in a `requireMention` group is dropped unless its text
+`@mentions` this bridge's own bot
 username (resolved at startup via `getMe`, retried every 60 s until it
 succeeds; no message-entities parsing, a plain case-insensitive regex over
 the text, which also accepts Telegram's `/cmd@botusername` command
@@ -499,12 +499,9 @@ quiet; gating activates on the retry that resolves it, no restart needed.
 
 When a group ADMIN posts with Telegram's **Remain anonymous** switch on, Telegram
 strips the real sender and substitutes the fixed `GroupAnonymousBot` id
-`1087968824`. Your own id never reaches the bridge, so the triage **operator
-floor** (which keeps an operator message out of the cheap-triage drop path) can
-never match it, your messages get classified `ignore`/`ack` and are dropped
-permanently, with only a `[poller] triage ignore: dropped (never enqueued)` line
-in `supervisor.log` to show for it. That is not a bridge outage; the bridge is
-healthy and discarding the messages.
+`1087968824`. Your own id never reaches the bridge, so your messages are not
+recognised as the operator's: their inbox lines carry no `"operator":true`, a
+`model:` tag stays ordinary text, and operator-only verbs are refused.
 
 Opt the group in per-group. Allow-listing alone deliberately does **not** do
 this:
@@ -517,28 +514,23 @@ this:
 chat, so this says "any admin here may speak as me". Set it only where you
 control the admin list.
 
-Be precise about what the flag does and does not change, because the honest
-answer is not "triage only":
+Be precise about what the flag does and does not change:
 
-- It does **not** grant any new capability. Allow-listing the group already lets
-  every member submit work to the bridge (see the trust warning below), and
-  the spawned run treats only inbox lines carrying the per-message `"operator":true`
-  field as the operator's requests (`run-prompt.md`); the poller stamps that field
-  per sender, not per session. What the flag changes is narrower
-  than "gets answered": an opted-in group's anonymous posts are guaranteed to be
-  **enqueued** rather than subject to the classifier's ignore/ack verdict.
-  Ordinary group messages stay fully triaged, and an enqueued message still waits
-  if that session is already running. Enqueue is the guarantee, not an immediate
-  run. The verdict it bypasses was never a security boundary either: the triage
-  gate is a cost filter and is fail-open (a classifier error returns spawn-high).
+- It does **not** widen who can reach the bridge. Allow-listing the group already
+  lets every member submit work to it (see the trust warning below). What the
+  flag changes is that an opted-in group's anonymous posts count as the
+  operator's: any admin gets `work on`, `stop`, the `model:` tag and, where the
+  chat has a vault, attachment filing into it (the poller stamps
+  `"operator":true` per sender, not per session). A `group_<chat_id>` run stays
+  untrusted for everything else.
 - It is **not** wired into the `/arm` auto-command surface. An anonymous `/arm`
   is refused by `autoGate.authorize` and falls through to ordinary chat, because
   an anonymous post cannot distinguish you from a co-admin.
 
 **If the group also has a per-group `allowFrom`, the flag alone is not enough.**
-A non-empty per-group `allowFrom` restricts senders at INGEST (before any
-triage runs), and the substituted `1087968824` is not your real id, so an
-anonymous post is rejected there and the floor never sees it. That rejection is
+A non-empty per-group `allowFrom` restricts senders at INGEST, and the
+substituted `1087968824` is not your real id, so an
+anonymous post is rejected there. That rejection is
 correct (the restriction is deliberate and this flag must not quietly undo it),
 but it means a restrictively-configured group still loses anonymous posts
 silently. To admit them, add `1087968824` to that group's `allowFrom` as well:
@@ -554,13 +546,12 @@ to make it, the alternative is to turn "Remain anonymous" off for that group.
 
 **Deploying it:** `access.json` is read at poller startup, so the flag takes
 effect only after a bridge restart,
-`bash scripts/telegram/restart-bridge.sh start`. Verify with a real post from
-that group: `supervisor.log` should show
-`[poller] triage <verdict> → spawn-low (operator floor) for group_<chat_id>`, or
-no triage line at all if the classifier already said spawn. A fresh
-`dropped (never enqueued)` line means the flag did not take. Check that the
-chat_id key matches exactly (including the leading `-`) and that the restart
-actually reloaded.
+`bash scripts/telegram/restart-bridge.sh start`. Verify by posting `stop ABC-1`
+(a key with no session) in that group: `nothing running for ABC-1` means the
+flag works, `stop is operator-only` means it does not. If it does not, check that
+the chat_id key matches exactly (including the leading `-`) and that the restart
+actually reloaded. A `requireMention` group cannot use this check: the command
+cannot carry the mention.
 
 **Trust warning:** allowing a group trusts EVERY member of it, any member
 can drive the bridge: chat text spawns bounded claude runs (prompt-injection
@@ -767,47 +758,14 @@ bump: `block-himmel-config-writes.sh` refuses the restore, accept and enroll
 verbs when they are spelled in ways it recognises, and a determined spelling can
 still get through.
 
-## Group triage
+## Group messages
 
-Plain group/channel chat is fronted by a cheap classifier before the bridge
-spawns a bounded Claude run. DMs and explicit operator routes (`status`,
-`sessions`, `stop <ticket>`, `work on <ticket>`, ticket follow-ups, and enabled
-trusted auto-actions) bypass triage.
-
-The gate runs BEFORE the message is enqueued: the classifier sees the message
-text first, and only a spawn verdict writes anything to the session inbox.
-
-Environment:
-
-- `TELEGRAM_TRIAGE=off` disables group triage. Default is on. The match is an
-  exact, lowercase `off`. Any other value leaves triage enabled.
-- `TELEGRAM_TRIAGE_MODEL` selects the Hermes model. Default: `deepseek-v4-flash` (thinking mode by default; legacy `deepseek-chat` was non-thinking).
-- `TELEGRAM_TRIAGE_PROVIDER` selects the Hermes provider. Default: `deepseek`.
-- `TELEGRAM_TRIAGE_TIMEOUT_MS` is the classifier deadline in milliseconds.
-  Default: `20000` (20s). A non-numeric or non-positive value falls back to the
-  default. On expiry the call fails open (see below).
-
-Verdicts:
-
-- `ignore` drops the message. It is never enqueued, so no bounded run spawns
-  and a later delivery sweep has nothing to resurrect. The skip is logged.
-- `ack` drops the message like `ignore` (no reusable reply path yet); the skip
-  is logged.
-- `spawn-low` enqueues the message and, when the session is idle/done at triage
-  time, spawns through the normal session path with model override `haiku`.
-- `spawn-high` enqueues the message and preserves the existing default
-  bounded-run model behavior.
-
-The classifier is fail-open: errors, timeouts, and unparseable output all become
-`spawn-high`, so a broken cheap lane does not drop actionable messages. The
-triage prompt includes the message text only, not sender/chat metadata or local
-paths.
-
-**Known limitation:** the `spawn-low` `haiku` override applies only to the
-direct spawn that fires when the session is idle/done at triage time. A message
-queued behind a busy (running) session is later delivered by the ordinary
-delivery sweep at the default model. The override is not persisted through the
-inbox queue. Deferred to a follow-up; not fixed here.
+Every plain message in an allowed group/channel is enqueued. When the session is
+idle it starts a run at the default model, or at the one the operator tags
+(`model:<name>`). A message that arrives while the session is running waits in
+the queue and is delivered at the default model, even when it carries a tag. A
+group run is framed as untrusted (see above). Old `TELEGRAM_TRIAGE*` settings
+are ignored, and `requireMention` is how to keep a group quiet.
 
 **Consolidation pattern:** Telegram channels don't contain groups. To funnel
 many sources through one allowlisted chat, forward/post their content INTO a

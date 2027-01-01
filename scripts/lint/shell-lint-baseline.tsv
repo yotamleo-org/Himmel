@@ -139,7 +139,7 @@ scripts/copilot/test-dispatch-copilot.sh	errexit	1
 scripts/cr/emit-gate-fail.sh	errexit	1
 scripts/cr/file-deferred-issues.sh	errexit	1
 scripts/cr/lane-classify.sh	errexit	1
-scripts/cr/pr-check-offbox-keeper.sh	gnu-flag	1	The rented-machine check reads the Linux mount table. A machine where it is missing or empty is refused at scripts/cr/pr-check-offbox-keeper.sh:94.
+scripts/cr/pr-check-offbox-keeper.sh	gnu-flag	1	The rented-machine check reads the Linux mount table. It runs only on Ubuntu, checked at scripts/cr/pr-check-offbox-keeper.sh:51. A machine where it is missing or empty is refused at scripts/cr/pr-check-offbox-keeper.sh:94.
 scripts/cr/test-advisory-rows.sh	mktemp	1
 scripts/cr/test-cr-scores.sh	mktemp	1
 scripts/cr/test-cr-tune.sh	mktemp	1
@@ -280,15 +280,6 @@ scripts/handover/test-resume-context.sh	mktemp	1
 scripts/handover/test-resume.sh	mktemp	1
 scripts/handover/test-set-handover-dir.sh	mktemp	1
 scripts/handover/test-worker-lifecycle.sh	mktemp	1
-scripts/hermes/install-himmel-profile.sh	errexit	1
-scripts/hermes/test-agents-reach.sh	errexit	1
-scripts/hermes/test-dispatch-trusted.sh	mktemp	1
-scripts/hermes/test-install-himmel-profile.sh	errexit	1
-scripts/hermes/test-install-himmel-profile.sh	mktemp	1
-scripts/hermes/test-parity-guard.sh	echo-e	1
-scripts/hermes/test-parity-guard.sh	errexit	1
-scripts/hermes/test-parity-guard.sh	mktemp	1
-scripts/hermes/test-tier-coupling.sh	mktemp	1
 scripts/himmel-doctor.sh	gnu-flag	1
 scripts/himmel-doctor.sh	mktemp	3
 scripts/himmel-update.sh	errexit	1
@@ -502,7 +493,7 @@ scripts/lib/go-gate.sh	gnu-flag	1	The caller is looked up in Linux process data 
 scripts/lib/handover-path.sh	gnu-flag	1	GNU realpath resolves paths with missing components. If the command fails at scripts/lib/handover-path.sh:144, the next branch tries Python and the Bash walk at :150.
 scripts/lib/native-auth-pin.sh	gnu-flag	2	The local test server is allowed only when the Linux interface table shows no other network. The table must be readable at scripts/lib/native-auth-pin.sh:50; without it the setting is not kept.
 scripts/lib/own-test-run.sh	gnu-flag	1	The line checks that a process still belongs to the run before it is signalled. It runs only for a run that was started in a Linux control group, checked at scripts/lib/own-test-run.sh:114; other runs are matched by process group. A group that cannot be read counts as no match.
-scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: every other folder leaves at scripts/lib/own-tree.sh:99. What could not be read counts as busy.
+scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: the check at scripts/lib/own-tree.sh:99 keeps every other folder out.
 scripts/lib/proc-query.sh	gnu-flag	6	Procfs supplies Linux process fields and UUIDs. The capability check at scripts/lib/proc-query.sh:3 selects the ps and lsof fallbacks for process queries at :21, :31, :44, :53 and :63. UUID generation falls back to uuidgen at :71.
 scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
@@ -534,7 +525,7 @@ scripts/lib/test-fixture-trap-clean.sh	errexit	1
 scripts/lib/test-fixture-trap-clean.sh	gnu-flag	4	The fixture proof checks that the Linux holder has no child and stops after readiness is removed. Its procfs observations run only on Linux at scripts/lib/test-fixture-trap-clean.sh:73.
 scripts/lib/test-forge-contract.sh	mktemp	1
 scripts/lib/test-forge.sh	mktemp	1
-scripts/lib/test-go-gate.sh	gnu-flag	1	The live caller cases run only on Linux with readable process data and setsid, checked in the line itself at scripts/lib/test-go-gate.sh:1554.
+scripts/lib/test-go-gate.sh	gnu-flag	1	The detached caller cases run only on Linux with readable process data and setsid, checked in the line itself at scripts/lib/test-go-gate.sh:1566.
 scripts/lib/test-handover-path.sh	gnu-flag	2	T10f compares the Bash path walk with GNU realpath. The suite probes realpath -m at scripts/lib/test-handover-path.sh:490 and skips the comparison if unsupported.
 scripts/lib/test-handover-path.sh	mktemp	1
 scripts/lib/test-interaction-call.sh	gnu-flag	2	The FIFO holder check enumerates Linux process file descriptors. It returns zero without scanning when procfs is absent at scripts/lib/test-interaction-call.sh:521.
@@ -549,7 +540,6 @@ scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
 scripts/lib/test-qmd-bin.sh	mktemp	1
 scripts/lib/test-register-auto-arm-hook.sh	mktemp	2
-scripts/lib/test-resolve-hermes-py.sh	mktemp	6
 scripts/lib/test-resolve-node.sh	mktemp	8
 scripts/lib/test-run-bun.sh	mktemp	4
 scripts/lib/test-run-guard	gnu-flag	10	The guard does not run on macOS, where it ends at scripts/lib/test-run-guard:8. Elsewhere it uses GNU realpath for paths that may not exist and looks for a test runner among its parents in Linux process data. Each realpath call has its answer for a failure in its own line; a target path, for example, counts as real state at scripts/lib/test-run-guard:49. Without process data no test runner is found, at scripts/lib/test-run-guard:172.
@@ -574,7 +564,7 @@ scripts/lib/test-wire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-wire-statusline.sh	errexit	1
 scripts/lib/test-wire-statusline.sh	mktemp	1
 scripts/lib/test-worktree-inuse.sh	shellcheck	1
-scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:454 and the absence check refuses to certify a free document at :471.
+scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:463 and the absence check refuses to certify a free document at :480.
 scripts/lib/unwire-handover-dir.sh	errexit	1
 scripts/lib/unwire-himmel-repo.sh	errexit	1
 scripts/lib/unwire-hud-config.sh	errexit	1
@@ -724,7 +714,6 @@ scripts/test-himmel-update-axis-b.sh	mktemp	1
 scripts/test-himmel-update-chain.sh	errexit	1
 scripts/test-himmel-update-chain.sh	mktemp	1
 scripts/test-himmel-update-check.sh	errexit	1
-scripts/test-himmel-update-hermes.sh	mktemp	1
 scripts/test-himmel-update-plugin-refresh.sh	errexit	1	run, never sourced; split verbatim from the plugin-update suite, whose fixture steps rely on set -e
 scripts/test-himmel-update-plugin-refresh.sh	mktemp	1	split verbatim from the plugin-update suite; mktemp -d honours TMPDIR and the suite runs on Linux only
 scripts/test-himmel-update-plugin-update.sh	errexit	1
@@ -807,7 +796,7 @@ scripts/ci/run-shell-tests.sh	mkdir-claim	6	pre-existing directory creation flag
 scripts/ci/shellcheck-pr-range.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/codex/hook-smoke-demo.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/cr/dependabot-go.sh	mkdir-claim	2	the head's claim is decided by its owner file, created with noclobber; the other folder only marks a failed call
-scripts/cr/impacted-suites.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
+scripts/cr/impacted-suites.sh	mkdir-claim	4	pre-existing directory creation flagged when adding the lock-claim check
 scripts/cr/pr-check-offbox-keeper.sh	mkdir-claim	9	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/cr/pr-check-offbox.guest.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/cr/pr-check-offbox.sh	mkdir-claim	5	existing shell command lists and continuations counted by the expanded lock-claim check
@@ -846,7 +835,7 @@ scripts/hooks/inject-initiative.sh	mkdir-claim	1	pre-existing directory creation
 scripts/hooks/qmd-staleness-notice.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/judge-dir.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/lane-mirror-seed.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/lib/claude-headless.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/claude-headless.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/gh-ci-cache.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/gh-pr-snapshot.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/go-gate.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
@@ -854,8 +843,8 @@ scripts/lib/host-caps.sh	mkdir-claim	2	pre-existing directory creation flagged w
 scripts/lib/interaction-call.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/observability-registry.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/subagent-caps.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/lib/suite-semaphore.sh	mkdir-claim	8	pre-existing directory creation flagged when adding the lock-claim check
-scripts/lib/usage-preflight.sh	mkdir-claim	8	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/suite-semaphore.sh	mkdir-claim	2	the claim helper decides by a file created with noclobber; two callers with one queue number only tie, their ticket names differ
+scripts/lib/usage-preflight.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
 scripts/luna/post-merge-refresh.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/luna/qmd-embed-model.sh	mkdir-claim	3	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/roadmap/plan-index.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check

@@ -4,7 +4,6 @@ session_lane_signal() {
     case "${ANTHROPIC_BASE_URL:-}" in
         https://api.z.ai|https://api.z.ai/*) echo "ANTHROPIC_BASE_URL=api.z.ai"; return 0 ;;
     esac
-    if [ -n "${HERMES_ENGINE:-}" ]; then echo "HERMES_ENGINE set"; return 0; fi
     if [ -n "${CODEX_ADAPTER:-}" ]; then echo "CODEX_ADAPTER set"; return 0; fi
     if [ -n "${CODEX_THREAD_ID:-}" ]; then echo "CODEX_THREAD_ID set"; return 0; fi
     if [ -n "${ANTIGRAVITY_AGENT:-}" ]; then echo "ANTIGRAVITY_AGENT set"; return 0; fi
@@ -32,7 +31,7 @@ _session_lane_walk_chain() {
         esac
         if [ -z "$SESSION_LANE_AGENT" ]; then
             case "$comm" in
-                claude|codex|copilot|agy|cursor|grok|hermes) SESSION_LANE_AGENT=$comm ;;
+                claude|codex|copilot|agy|cursor|grok) SESSION_LANE_AGENT=$comm ;;
             esac
         fi
         p=$pp
@@ -43,11 +42,10 @@ _session_lane_walk_chain() {
 session_lane_ids_fallback_ok() {
     [ "${CLAUDECODE:-}" != 1 ] || return 1
     [ -z "${ANTHROPIC_BASE_URL:-}" ] || return 1
-    [ -z "${HERMES_ENGINE:-}" ] || return 1
     [ -z "${CODEX_ADAPTER:-}" ] || return 1
     _session_lane_walk_chain
     case "$SESSION_LANE_AGENT" in
-        claude|hermes) return 1 ;;
+        claude) return 1 ;;
     esac
     if [ -n "${CODEX_THREAD_ID:-}" ] && [ "$SESSION_LANE_AGENT" = codex ]; then
         return 0

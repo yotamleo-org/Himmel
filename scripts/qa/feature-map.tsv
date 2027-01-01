@@ -19,7 +19,6 @@ plugins/himmel-gh/	jira
 plugins/himmel-jira/	jira
 scripts/afk/	handover
 scripts/agents-md/	docs
-scripts/alibaba/	lanes
 scripts/antigravity/	lanes
 scripts/api-lane/	lanes
 scripts/bitbucket/	jira
@@ -40,7 +39,6 @@ scripts/graphify/	luna
 scripts/guardrails/	guards
 scripts/handover/	handover
 scripts/harnesses/	lanes
-scripts/hermes/	lanes
 scripts/himmel-run/	lanes
 scripts/himmel/	install
 scripts/himmelctl/	settings

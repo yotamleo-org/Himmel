@@ -76,6 +76,9 @@ for name in history-comments new-ticket-ids new-comments go-comments env-values 
     red "$name"; say $? "$name reports its fault next to the others"
 done
 
+git checkout -q -b asked main && printf '#!/usr/bin/env bash\necho "asked: $*"\nexit 1\n' > scripts/lint/shell-lint.sh && git commit -qam asked || exit 2
+! lints main main shell-lint && grep -q 'asked: --changed main[.][.]HEAD .*--with-sources$' "$t/out"; say $? "shell-lint is asked to read the sources too"
+
 scrub_lint() { lints "$1" "$1" git-env-scrub; }
 git checkout -q -b old-fault main && mkdir -p scripts/lanes && echo 'export const gitClean = 1;' > scripts/lanes/git-clean.mjs &&
     printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/old.sh && git add -A && git commit -qm old-fault || exit 2

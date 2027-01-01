@@ -48,7 +48,7 @@ case "$cwd/" in
     *)
         echo "check-oxlint-hardening: oxlint $OXLINT_VERSION root=$repo_root cwd=$cwd" >&2
         echo "WARN check-oxlint-hardening: cwd is outside resolved root — refusing to lint an unrelated tree" >&2
-        exit 1
+        exit 2
         ;;
 esac
 
@@ -65,7 +65,7 @@ fi
 echo "check-oxlint-hardening: oxlint $OXLINT_VERSION root=$repo_root cwd=$cwd" >&2
 cd "$repo_root" || {
     echo "WARN check-oxlint-hardening: cannot enter resolved root — refusing to skip an unevaluated gate" >&2
-    exit 1
+    exit 2
 }
 
 if [ "$files_mode" = 1 ]; then
@@ -83,7 +83,7 @@ elif command -v bun >/dev/null 2>&1; then
     runner=(bun x)
 else
     echo "WARN check-oxlint-hardening: bunx not found on PATH — skipping hardening gate (fail-open)" >&2
-    [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 1
+    [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 2
     exit 0
 fi
 
@@ -106,12 +106,12 @@ done
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-oxlint-hardening.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "WARN check-oxlint-hardening: jq not found — refusing to pass an unevaluated hardening gate" >&2
-    exit 1
+    exit 2
 fi
 
 stderr_file=$(mktemp "${TMPDIR:-/tmp}/check-oxlint-hardening.XXXXXX") || {
     echo "WARN check-oxlint-hardening: could not allocate stderr capture — refusing to pass an unevaluated hardening gate" >&2
-    exit 1
+    exit 2
 }
 # shellcheck disable=SC2086 # word-split on purpose: rule flags + directory/file list
 out=$("${runner[@]}" "oxlint@$OXLINT_VERSION" -A all $warn_flags --promise-plugin \
@@ -126,7 +126,7 @@ rc=$?
 if ! err=$(< "$stderr_file"); then
     rm -f -- "$stderr_file"
     echo "WARN check-oxlint-hardening: could not read stderr capture — refusing to pass an unevaluated hardening gate" >&2
-    exit 1
+    exit 2
 fi
 rm -f -- "$stderr_file"
 
@@ -148,7 +148,7 @@ if [ "$rc" -ge 2 ] || [ "$json_rc" -ne 0 ] || [ -n "$stderr_error" ]; then
     echo "WARN check-oxlint-hardening: oxlint tool/JSON error — refusing to pass an unevaluated hardening gate (exit $rc)" >&2
     [ -z "$err" ] || printf '%s\n' "$err" >&2
     [ -z "$out" ] || printf '%s\n' "$out" >&2
-    exit 1
+    exit 2
 fi
 
 if [ "$diagnostic_count" -eq 0 ]; then
@@ -156,7 +156,7 @@ if [ "$diagnostic_count" -eq 0 ]; then
         echo "WARN check-oxlint-hardening: oxlint tool error — empty findings JSON returned exit $rc" >&2
         [ -z "$err" ] || printf '%s\n' "$err" >&2
         printf '%s\n' "$out" >&2
-        exit 1
+        exit 2
     fi
     exit 0
 fi

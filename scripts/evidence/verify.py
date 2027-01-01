@@ -195,7 +195,7 @@ def gate_mode(args):
     try:
         with open(os.path.join(ev, 'precritic-report.json'), 'rb') as f:
             report = json.loads(f.read())
-        rubric = os.path.join(anchor, 'scripts', 'cr', 'perspectives', 'evidence-claim.md')
+        rubric = os.path.join(anchor, 'scripts', 'handover', 'perspectives', 'evidence-claim.md')
         if not isinstance(report, dict) or report.get('acceptance') != 'pass':
             why = 'no passing precritic-report.json'
         elif report.get('verify_blob') != file_blob(os.path.join(ev, 'verify.py')):

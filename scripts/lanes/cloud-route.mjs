@@ -352,7 +352,8 @@ function main(argv) {
       return 2;
     } else keys.push(a);
   }
-  if (!keys.length || !opt.classifyOnly) {
+  const sortsTickets = opt.classifyOnly && keys.length > 0;
+  if (!sortsTickets) {
     process.stderr.write('usage: cloud-route.mjs --classify-only [--held <file>] [--spec <json>] HIMMEL-<n>...\n');
     return 2;
   }

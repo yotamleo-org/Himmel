@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the Claude Cloud environment kit, its setup page, its brief template and the /cloud-route command are gone, the router only sorts tickets and writes no cloud brief, and no live list (site menu and page list, upstream literal pins, suite tables, feature map, prompt targets, command catalogs) still names them or a missing file
 # verify: fix
-# mutate: scripts/lanes/cloud-route.mjs::  if (!keys.length || !opt.classifyOnly) {
-# mutate-with:   if (!keys.length) {
+# mutate: scripts/lanes/cloud-route.mjs::  const sortsTickets = opt.classifyOnly && keys.length > 0;
+# mutate-with:   const sortsTickets = keys.length > 0;
 # not-shown: the built docs site itself; its menu and page list are read as files
 set -u
 

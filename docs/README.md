@@ -82,12 +82,11 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [internals/ci-merge-flow.md](internals/ci-merge-flow.md) — the CI and merge flow: no update-branch, a red main, quarantine, when a branch merges main in.
 - [internals/lane-parity.md](internals/lane-parity.md) — the living compatibility index across delegation lanes.
 - [internals/validation-gates.md](internals/validation-gates.md) — placement doctrine for validation/quality gates across workflows.
-- [internals/worker-spawn-matrix.md](internals/worker-spawn-matrix.md) — native Hermes subagents vs. external lane workers.
+- [internals/worker-spawn-matrix.md](internals/worker-spawn-matrix.md) — how each external lane worker is started, fenced and supervised.
 
 ## Integrations
 
 - [telegram-bridge.md](telegram-bridge.md) · [internals/telegram-bridge.md](internals/telegram-bridge.md) — the Telegram bridge.
-- [hermes-runbook.md](hermes-runbook.md) — the hermes CR-critic lane and the alpha `himmel_agent` main tier.
 - [luna/README.md](luna/README.md) — the luna companion second-brain vault guides (incl. [end-session-wiki](luna/end-session-wiki.md) + its [schema](luna/end-session-wiki-schema.md), [pr-lane-guard](luna/pr-lane-guard.md), [compounding](luna/compounding.md), [google-health-connector-setup](luna/google-health-connector-setup.md)).
 
 ## Setup (continued)

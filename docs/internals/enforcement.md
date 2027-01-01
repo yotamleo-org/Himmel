@@ -684,7 +684,7 @@ unchanged; only the launcher's own process count falls.
   himmel.coderabbit true`, `coderabbit-available.sh`) or be named in `CR_TRIGGER_REPOS`
   (comma-separated `owner/repo` allowlist). Anything else gets a stderr advisory
   and no comment — the sanctioned review path for a foreign diff is the
-  hermes/codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
+  codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
   `cr_trigger_post_review` (`scripts/lib/coderabbit-trigger-ledger.sh`), the one seam
   both hooks and the forge seam post through.
 - **The Claude lane.** `claudeLane` (exported by `run-hook-with-bash.js`) is true
@@ -2553,8 +2553,7 @@ re-scanned: `eval 'cat .env'` is allowed, as it was before.
 ### `block-destructive-commands.sh` — deterministic destructive-command floor
 
 Fires on Bash/PowerShell. Shared floor with the Codex lane — ports the
-`TERMINAL_DESTRUCTIVE` command classes from
-`scripts/hermes/assets/parity_guard.py` — blocking catastrophic/
+command classes of the retired parity fence — blocking catastrophic/
 shared-machine/irreversible shapes at COMMAND POSITION regardless of
 tool-permission config: recursive `rm` / Windows `del`/`erase`/`rd`/`rmdir`,
 disk/boot mutation (`format`/`diskpart`/`bcdedit`/`mkfs`), disk wipe
@@ -2731,9 +2730,6 @@ the race-free `git tag wip-<slug> "$(git stash create)"`, restored with
 `git stash apply wip-<slug>`. Both of those are allowed forms, so the escape
 hatch is not needed for them; `push` then `tag stash@{0}` is NOT equivalent,
 because another session can drop the entry between the two commands.
-Deliberately NOT part of the
-`parity_guard.py` floor: that ports catastrophic/shared-machine terminal
-shapes, and this is fleet policy about one checkout's shared ref namespace.
 The brief-level twin is `STASH_BAN_LINE` in the lane worker prompts. Fails
 CLOSED on missing `jq` or malformed JSON. Bypass: `GIT_STASH_OK=1` (launching
 shell, session-sticky). Spec: `scripts/hooks/test-block-git-stash.sh`.
@@ -5485,7 +5481,7 @@ as one JSON envelope line (`v`, `ts`, `host`, `source`, `kind`, `session`)
 payload, a bad session id). A broken record never blocks a call that carries a valid
 block: the block check still runs and only the reuse check is skipped. Bypass:
 `RETASK_GUARD_OK=1` in the launching shell (no row is written). Not covered, owned by a follow-up ticket: the
-Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`, Hermes,
+Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`,
 `brief-lint.sh` and the skill templates.
 
 ### `read-clamp.sh` — read-clamp PreToolUse hook
@@ -7368,6 +7364,18 @@ spelling of such a path is followed. A `.sh` file
 in a pinned folder is followed without a pin too, and then has to be on the
 anchor line. Suite: `scripts/hooks/run-hook-with-bash.test.mjs`, rows
 `started helper`.
+
+**The files of a hook have to stay the same until it has answered.** The
+launcher looks at them once more when the hook has ended. If one is different,
+a call that the hook let through is refused, and the refusal names the file. A
+refusal of the hook itself stays as it is. At the end of a turn the session goes
+on with a notice; at the start of a session the hook's output is left out. An
+update that arrives in this moment does the same; the next try passes. Suite:
+the same file, rows `changed while it ran`.
+
+**A hook names each file it sources behind its own folder.** A bare name or a
+relative path is refused as an unresolved source statement. Suite: the same
+file, rows `load statement`.
 
 **Re-running the recorder adds a pin only for a file that is on main.** The
 recovery path that re-runs `record-hook-integrity.sh` for a session that

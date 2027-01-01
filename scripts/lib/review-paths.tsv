@@ -64,8 +64,6 @@ scripts/unlanded-work.sh
 scripts/setup/dedupe-plugin-installs.sh
 scripts/observability/session-run-hook.ts
 scripts/observability/session-run-ledger.ts
-scripts/hermes/invoke.sh
-scripts/hermes/egress-gate.sh
 scripts/codex/dispatch-codex-exec.sh
 scripts/codex/codex-arg-filter.sh
 scripts/codex/companion-liveness.sh
@@ -104,9 +102,7 @@ scripts/lanes/set-lane-override.mjs
 scripts/lanes/profile-managed.cjs
 scripts/himmelctl/lib/config-keys.json
 scripts/observability/quota-sources.ts
-scripts/telegram/alibaba-probe-once.ts
 scripts/telegram/quota-gauge.ts
-scripts/telegram/quota-gauge-alibaba.ts
 scripts/telegram/chief-route.ts
 scripts/telegram/live-chief.ts
 scripts/telegram/key-brief.ts
@@ -181,7 +177,6 @@ scripts/jira/src/release/version-writes.js
 scripts/jira/src/commands/admissions-ledger.js
 scripts/jira/src/live-test-guard.js
 scripts/jira/src/mirror-cursor.js
-scripts/telegram/triage.ts
 scripts/telegram/transcribe.ts
 scripts/telegram/huge-diff-guard.ts
 scripts/telegram/lane-args.ts
