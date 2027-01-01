@@ -231,9 +231,8 @@ def scan(batch, extra_sources, shellcheck, shellcheck_dir, sc_env, follow, parse
         for path, issues in zip(files, pool.map(parse_file, files)):
             findings[path].extend(issues)
     if shellcheck:
-        for group in [[path] for path in files] if follow else [files]:
-            for path, issues in shellcheck_findings(group, extra_sources, shellcheck_dir, sc_env, follow).items():
-                findings[path].extend(issues)
+        for path, issues in shellcheck_findings(files, extra_sources, shellcheck_dir, sc_env, follow).items():
+            findings[path].extend(issues)
     return findings
 
 
@@ -296,7 +295,7 @@ def scan_batches(batches, shellcheck, covered, sc_dir, sc_env, follow, readers):
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         yield from pool.map(lambda batch: scan(*batch, shellcheck and not covered.issuperset(batch[0]), sc_dir, sc_env, follow, parse_workers), batches)
     with concurrent.futures.ThreadPoolExecutor(max_workers=sc_workers) as pool:
-        yield from pool.map(lambda path: shellcheck_findings([path], [], sc_dir, sc_env, follow), readers)
+        yield from pool.map(lambda start: shellcheck_findings(readers[start:start + 4], [], sc_dir, sc_env, follow), range(0, len(readers), 4))
 
 
 def lint(scratch):
@@ -348,7 +347,7 @@ def lint(scratch):
     readers = dependents(root, with_sources) if follow else []
     shell_files.update((path, str(path)) for path in readers)
     deps = source_graph(files, sc_dir) if needs_sc and not follow and len(files) > 128 else None
-    batches = batches_for(files, deps)
+    batches = [(files[i:i + 4], []) for i in range(0, len(files), 4)] if follow else batches_for(files, deps)
     for issues in scan_batches(batches, needs_sc, covered, sc_dir, sc_env, follow, readers):
         for path, findings in issues.items():
             name = shell_files[path]
