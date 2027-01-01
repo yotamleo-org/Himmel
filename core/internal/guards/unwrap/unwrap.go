@@ -17,7 +17,7 @@ const (
 )
 
 var (
-	nested = shell.NewERE(`(^|[^A-Za-z0-9_.-])(ba|z|da|k|mk|a|ya|po)?sh(\.exe)?["']?[[:space:]]+([-+][A-Za-z]*[[:space:]]+)*["']?[-+][A-Za-z]*c`)
+	nested = shell.NewERE(`(^|[^A-Za-z0-9_.-])(ba|z|da|k|mk|a|ya|po)?sh["']?[[:space:]]+([-+][A-Za-z]*[[:space:]]+)*["']?[-+][A-Za-z]*c`)
 	evals  = shell.NewERE("(^|[;&|(`[:space:]])eval[[:space:]]")
 	split  = shell.NewERE("(^|[;&|(`]|\\$\\()[[:space:]]*[A-Za-z0-9_./-]*[A-Za-z0-9_./-][\"'\\][^[:space:]]*")
 	moves  = shell.NewERE(`(^|[^A-Za-z0-9_-])(cd|pushd|popd)[[:space:]]|(^|[^A-Za-z0-9_-])env[[:space:]].*(-C|--chdir)`)
@@ -373,7 +373,7 @@ func (st *state) shellBodies(s *segment) {
 		}
 	}
 	for j := range n {
-		b := strings.TrimSuffix(base(st.Words[s.words[j]].Text), ".exe")
+		b := base(st.Words[s.words[j]].Text)
 		if !strings.Contains(Shells, " "+b+" ") {
 			continue
 		}

@@ -81,22 +81,8 @@ func (g *guard) realpathFillsIn() bool {
 	return err == nil && (strings.Contains(real, "/coreutils/") || strings.Contains(real, "/gnubin/"))
 }
 
-func (g *guard) driveForm(p string) string {
-	p = strings.ReplaceAll(p, `\`, "/")
-	if at(p, 0) == '/' {
-		if c := g.ch(p, 1); g.letter(c) && at(p, 1+len(c)) == '/' {
-			return strings.ToUpper(c) + ":" + p[1+len(c):]
-		}
-		return p
-	}
-	if c := g.ch(p, 0); g.lowerLetter(c) && strings.HasPrefix(p[len(c):], ":/") {
-		return strings.ToUpper(c) + p[len(c):]
-	}
-	return p
-}
-
 func (g *guard) canon(p string) (string, bool) {
-	p = chomp(g.driveForm(p))
+	p = chomp(strings.ReplaceAll(p, `\`, "/"))
 	switch g.canonMode {
 	case realpathM:
 		if g.canonRuns {
@@ -177,7 +163,7 @@ func (g *guard) harnessDir() string {
 		if data, err := os.ReadFile(root + "/.git"); err == nil && len(data) > 0 {
 			line := strings.TrimPrefix(before(string(data), "\n"), "gitdir: ")
 			line = strings.TrimSuffix(line, "\r")
-			if at(line, 0) != '/' && !(g.letter(g.ch(line, 0)) && at(line, len(g.ch(line, 0))) == ':') {
+			if at(line, 0) != '/' {
 				line = root + "/" + line
 			}
 			if star("*/.git/worktrees/*", line) {

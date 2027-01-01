@@ -2436,7 +2436,7 @@ g4_scan() {
                     continue ;;
             esac
             if [ "$need_dur" = 1 ]; then need_dur=0; continue; fi
-            cmd="${d##*/}"; cmd="${cmd%.exe}"
+            cmd="${d##*/}"
             if [ "$g4raw" = 0 ] && [ "${g4shadow:-0}" = 0 ]; then
                 case "$w" in
                     grep | egrep | fgrep | cat | head | tail | wc | ls | nl | cut | tr) rdr=1 ;;

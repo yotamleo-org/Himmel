@@ -7,9 +7,9 @@ const (
 	maskKeepWords    = ` if then else elif fi do done case esac while until for select function in coproc export unset declare typeset readonly local alias unalias set shopt source . eval exec builtin enable hash trap `
 	maskGitReadWords = ` log status diff show rev-parse ls-files describe blame shortlog cat-file rev-list `
 
-	armVerbRE = `^([^[:space:]]*/)?(sed|eval|bash|sh|zsh|dash|ksh|install|rsync|dd|cp|mv|rm|touch|truncate|tar|gtar|bsdtar|ln|git)(\.exe)?$`
-	wrapRE    = `(^|[[:space:]/])(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)(\.exe)?([[:space:]]|$)`
-	extractRE = `(^|[^[:alnum:]_.-])(tar|bsdtar|gtar|star|cpio|bsdcpio|pax|unzip|funzip|bsdunzip|7z|7za|7zr|ar|unar|atool|jar|busybox|toybox|python[0-9.]*|perl|ruby|node|php|xargs|bash|sh|zsh|dash|ksh|fish|eval|source|exec|ln|link|cp|mv|rsync|install)(\.exe)?([^[:alnum:]_-]|$)`
+	armVerbRE = `^([^[:space:]]*/)?(sed|eval|bash|sh|zsh|dash|ksh|install|rsync|dd|cp|mv|rm|touch|truncate|tar|gtar|bsdtar|ln|git)$`
+	wrapRE    = `(^|[[:space:]/])(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)([[:space:]]|$)`
+	extractRE = `(^|[^[:alnum:]_.-])(tar|bsdtar|gtar|star|cpio|bsdcpio|pax|unzip|funzip|bsdunzip|7z|7za|7zr|ar|unar|atool|jar|busybox|toybox|python[0-9.]*|perl|ruby|node|php|xargs|bash|sh|zsh|dash|ksh|fish|eval|source|exec|ln|link|cp|mv|rsync|install)([^[:alnum:]_-]|$)`
 
 	homeAssignRE = `(^|[^A-Za-z0-9_$])HOME[+]?=`
 	homeSubstRE  = `(\$\([^)]*\)|` + "`[^`]*`" + `)*`
@@ -32,17 +32,17 @@ const (
 	guestExecRE     = `^bash[ ]+([A-Za-z0-9_./-]*scripts/vm/guest-exec\.sh)[ ]+[A-Za-z0-9_-]+([ ]+(--sudo|--timeout[ ]+[0-9]+))*[ ]+--[ ]+(.+)$`
 	guestExecArgsRE = `^([A-Za-z0-9_./:,+@%=-]|'[^']*'|[ ])+$`
 
-	armSedRE     = `^[[:space:]]*sed(\.exe)?[[:space:]]+`
+	armSedRE     = `^[[:space:]]*sed[[:space:]]+`
 	armEvalRE    = `^[[:space:]]*eval([[:space:]]|$)`
-	armShellRE   = `^[[:space:]]*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\.exe)?([[:space:]]+[^[:space:]]+)*[[:space:]]+-[a-z]*c[a-z]*([[:space:]]|$)`
-	armInstallRE = `^[[:space:]]*(install|rsync)(\.exe)?[[:space:]]+`
-	armDdRE      = `^[[:space:]]*dd(\.exe)?([[:space:]]|$)`
-	armCpRE      = `^[[:space:]]*(cp|mv)(\.exe)?[[:space:]]+`
-	armRmRE      = `^[[:space:]]*(rm|touch|truncate)(\.exe)?[[:space:]]+`
-	armTarRE     = `^[[:space:]]*([^[:space:]]*/)?(tar|gtar|bsdtar)(\.exe)?[[:space:]]+`
-	armTeeRE     = `^[[:space:]]*([^[:space:]]*/)?tee(\.exe)?[[:space:]]+`
-	armLnRE      = `^[[:space:]]*ln(\.exe)?[[:space:]]+`
-	armGitRE     = `^[[:space:]]*git(\.exe)?([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)`
+	armShellRE   = `^[[:space:]]*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)([[:space:]]+[^[:space:]]+)*[[:space:]]+-[a-z]*c[a-z]*([[:space:]]|$)`
+	armInstallRE = `^[[:space:]]*(install|rsync)[[:space:]]+`
+	armDdRE      = `^[[:space:]]*dd([[:space:]]|$)`
+	armCpRE      = `^[[:space:]]*(cp|mv)[[:space:]]+`
+	armRmRE      = `^[[:space:]]*(rm|touch|truncate)[[:space:]]+`
+	armTarRE     = `^[[:space:]]*([^[:space:]]*/)?(tar|gtar|bsdtar)[[:space:]]+`
+	armTeeRE     = `^[[:space:]]*([^[:space:]]*/)?tee[[:space:]]+`
+	armLnRE      = `^[[:space:]]*ln[[:space:]]+`
+	armGitRE     = `^[[:space:]]*git([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)`
 
 	keptCwdWords = `echo printf cat tee touch rm mkdir rmdir cp mv ln install sed awk grep head tail sort uniq wc cut tr paste diff cmp comm find xargs tar gzip gunzip zip unzip make python3 node git ls stat test [ true false read sleep chmod basename dirname date jq sha256sum md5sum od hexdump base64 seq expr for done fi esac } )`
 
@@ -114,8 +114,7 @@ const (
 	tempCase2     = `/tmp|/tmp/*|/var/tmp|/var/tmp/*`
 	tempCase3     = `/private/tmp|/private/tmp/*|/private/var/tmp|/private/var/tmp/*`
 	tempCase4     = `/var/folders|/var/folders/*|/private/var/folders|/private/var/folders/*`
-	tempCase5     = `*appdata/local/temp*`
-	tempCase6     = `'$tmp'*|'$temp'*|'%temp%'*|'%tmp%'*`
+	tempCase5     = `'$tmp'*|'$temp'*`
 )
 
 var (

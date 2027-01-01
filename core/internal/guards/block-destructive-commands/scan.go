@@ -157,7 +157,7 @@ func (c *check) bodyLine(line string) {
 		deny("git filter-branch")
 	}
 	if m := bodyPush.Find(c.loc, line); m != nil {
-		if unresPushForce.Match(c.loc, m[3]) || bodyPlus.Match(c.loc, m[3]) {
+		if unresPushForce.Match(c.loc, m[2]) || bodyPlus.Match(c.loc, m[2]) {
 			deny("force push")
 		}
 	}
@@ -306,11 +306,11 @@ func (c *check) command(ws words) {
 
 func (c *check) invoke(program string, ws words, from int, assigned bool) {
 	switch program {
-	case "git", "git.exe":
+	case "git":
 		c.git(ws, from, assigned, false)
-	case "gh", "gh.exe":
+	case "gh":
 		c.gh(ws, from)
-	case "rm", "rm.exe":
+	case "rm":
 		for _, w := range ws[from:] {
 			if w.kind == plainWord && w.text == "--" {
 				return

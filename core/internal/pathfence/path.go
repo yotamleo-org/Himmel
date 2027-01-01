@@ -163,10 +163,6 @@ func pointer(path, prefix string) (string, error) {
 // then collapses a possibly missing tail. Resolve separately gives the
 // physical target when '..' follows a directory symlink.
 func Canonical(cwd, path string, followFinal bool) (string, error) {
-	// Like the guard's drive-root fixture, never prefix a drive path with cwd.
-	if len(path) >= 3 && path[1] == ':' && (path[2] == '/' || path[2] == '\\') && (path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') {
-		return path[:2] + filepath.Clean("/"+path[3:]), nil
-	}
 	p, err := absolute(cwd, path)
 	if err != nil {
 		return "", err

@@ -241,9 +241,9 @@ func (c *check) downloadThenRun(s string) bool {
 		if m == nil {
 			return false
 		}
-		target, option := m[7], m[5]
+		target, option := m[6], m[4]
 		if target == "" {
-			target = m[8]
+			target = m[7]
 		}
 		if !strings.HasPrefix(option, "--") && strings.HasSuffix(m[0], option+target) {
 			_, tail, _ := strings.Cut(option, "o")

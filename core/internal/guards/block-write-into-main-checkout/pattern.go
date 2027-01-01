@@ -157,7 +157,7 @@ var (
 	moduleSet       = newAlternatives(moduleCase)
 	flatStopSet     = newAlternatives(flatStopCase)
 	retrySet        = newAlternatives(retryCase)
-	tempSet         = newAlternatives(tempCase1 + `|` + tempCase2 + `|` + tempCase3 + `|` + tempCase4 + `|` + tempCase5 + `|` + tempCase6)
+	tempSet         = newAlternatives(tempCase1 + `|` + tempCase2 + `|` + tempCase3 + `|` + tempCase4 + `|` + tempCase5)
 	nullSet         = newAlternatives(tempCase1)
 )
 
@@ -368,12 +368,7 @@ func drop(s, set string) string {
 	return string(b)
 }
 
-func (g *guard) absolute(s string) bool { return at(s, 0) == '/' || g.drive(s) }
-
-func (g *guard) drive(s string) bool {
-	n := len(g.ch(s, 0))
-	return g.letter(g.ch(s, 0)) && at(s, n) == ':' && (at(s, n+1) == '/' || at(s, n+1) == '\\')
-}
+func (g *guard) absolute(s string) bool { return at(s, 0) == '/' }
 
 func anyOf(s, set string) bool { return strings.ContainsAny(s, set) }
 

@@ -2,38 +2,24 @@
 # PreToolUse hook for Bash.
 #
 # Blocks a tool call that registers an OS scheduler job which launches claude
-# WITHOUT routing through the sanctioned arming tools — the exact shape that bit
-# us once: a session hand-rolled
-#     schtasks /create /tn HIMMEL-Arm-640-detector /tr <temp.bat> /sc ONCE ...
-# where the .bat was just `"claude.exe" "load <handover> overnight mode"` — no
-# `cd /d`, no Start In. schtasks fires a task with its DEFAULT cwd
-# `C:\Windows\System32`, so claude relaunched from System32: a stray
-# ~/.claude/projects/C--Windows-System32 project got registered, block-edit-on-
-# main couldn't find .git, and relative handover paths broke. Two autonomous
-# runs were wasted and had to be restarted by hand.
+# WITHOUT routing through the sanctioned arming tools.
 #
 # The fix is to force scheduled claude relaunches back through the tools that
 # already do it right:
-#   - scripts/handover/arm-resume.sh   (emits `cd /d "$RESUME_CWD" || exit /b 1`,
-#                                       pre-trusts the cwd, dedups,
-#                                       names tasks HIMMEL-Resume-*, self-cleans)
 #   - scripts/luna/pipeline-cadence.sh (same cwd + trust handling for the
 #                                       recurring clip-pipeline cadence)
 #   - scripts/handover/schedule-resume.sh (prints the command for review)
 #
 # Detection model (single tool-call command text, case-insensitive):
 #   BLOCK when the command BOTH
-#     (a) registers a scheduler job — `schtasks /create`,
-#         a `crontab` write, or `at <time>`, AND
-#     (b) launches the claude EXECUTABLE (claude.exe/.cmd, a `/claude`
-#         or `\claude` binary path, or a bare `claude "<prompt>"` at command
+#     (a) registers a scheduler job — a `crontab` write or `at <time>`, AND
+#     (b) launches the claude EXECUTABLE (a `/claude` binary path, or a bare `claude "<prompt>"` at command
 #         position) — but NOT a mere `.claude/` directory reference,
 #   UNLESS the command routes through a sanctioned arming script (allow).
 #
 # Known limitation (consciously accepted — like block-read-secrets, this guard
 # targets the accidental shape, not a determined bypass): if the rogue arm is
-# SPLIT across two tool calls (write the .bat in call 1, `schtasks /create
-# /tr that.bat` in call 2), call 2 carries no `claude` token and is not caught.
+# SPLIT across two tool calls, the second carries no `claude` token and is not caught.
 #
 # Hook input arrives on stdin as JSON. Exit codes:
 #   0 — allow (default)
@@ -86,9 +72,6 @@ fi
 
 is_scheduler_create() {
     local c="$1" re
-    if [[ $c == *schtasks* && $c == */create* ]]; then
-        return 0
-    fi
     re='(^|[[:space:];|&(])crontab([[:space:]]|$)'
     if [[ $c =~ $re ]]; then return 0; fi
     re='([;&|(]|^)[[:space:]]*at[[:space:]]+(-[a-z]|now|noon|midnight|[0-9])'
@@ -98,9 +81,7 @@ is_scheduler_create() {
 
 launches_claude() {
     local c="$1" re
-    re='claude\.(exe|cmd)'
-    if [[ $c =~ $re ]]; then return 0; fi
-    re='[/\]claude([[:space:]"'\''`]|$)'
+    re='/claude([[:space:]"'\''`]|$)'
     if [[ $c =~ $re ]]; then return 0; fi
     re='(^|[[:space:];|&("'\''])claude[[:space:]"'\'']'
     if [[ $c =~ $re ]]; then return 0; fi
@@ -112,10 +93,8 @@ if is_scheduler_create "$cmd_lc" && launches_claude "$cmd_lc"; then
     [ "${ROGUE_SCHEDULE_OK:-0}" = "1" ] && exit 0
     {
         echo "⛔ block-rogue-claude-schedule: refusing a raw scheduler-arm of claude."
-        echo "    A hand-rolled schtasks/crontab/at job that launches claude fires with"
-        echo "    its DEFAULT cwd (C:\\Windows\\System32 on Windows), so the relaunch runs"
-        echo "    OUTSIDE the repo — wasting the run and registering a stray System32"
-        echo "    project."
+        echo "    A hand-rolled crontab/at job that launches claude fires with"
+        echo "    its DEFAULT cwd, so the relaunch runs OUTSIDE the repo and wastes the run."
         echo ""
         echo "    For a one-off later run, have the session schedule a T3 Code task."
         echo "    For the recurring clip-pipeline cadence:"

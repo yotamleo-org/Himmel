@@ -54,7 +54,7 @@ if git -C "$root" config --get core.hooksPath >/dev/null 2>&1; then
 fi
 
 common_dir=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
-case "$common_dir" in /*|[A-Za-z]:[/\\]*) ;; *) die "could not resolve an absolute git dir for $root (got '$common_dir'); needs git >= 2.31" ;; esac
+case "$common_dir" in /*) ;; *) die "could not resolve an absolute git dir for $root (got '$common_dir'); needs git >= 2.31" ;; esac
 hooks_dir="$common_dir/hooks"
 
 for pair in "pre-push:$pp_marker" "reference-transaction:$rt_marker"; do

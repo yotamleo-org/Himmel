@@ -305,14 +305,11 @@ func (e *astEngine) rsync(a []*operand, st astState) []astRecord {
 	}
 	d := ops[len(ops)-1]
 	v := d.shown()
-	drive := isAbs(v) && v[0] != '/'
-	if !drive {
-		if v == "" {
-			panic(astFault{})
-		}
-		if strings.HasPrefix(v, "rsync://") || strings.Contains(before(v, "/"), ":") {
-			return nil
-		}
+	if v == "" {
+		panic(astFault{})
+	}
+	if strings.HasPrefix(v, "rsync://") || strings.Contains(before(v, "/"), ":") {
+		return nil
 	}
 	return e.target(d, follow, st)
 }

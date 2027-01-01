@@ -349,7 +349,7 @@ fast_local_prepush_gate() {
         fast_local_gate_unknown untrusted-base-ref none "$local_sha"; return 0
     fi
     case "${HIMMEL_REPO:-}" in
-        /*|[A-Za-z]:[\\/]*)
+        /*)
             source=anchor
             output=$(bash "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" --fast-local-gate "$db_sha..$local_sha" --gate-source "$source" 2>/dev/null) || rc=$? ;;
         *)

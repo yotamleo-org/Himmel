@@ -275,7 +275,7 @@ leading:
 		}
 		return
 	}
-	if !oneOf(base(g.unquote(words[i])), "git", "git.exe", "GIT", "GIT.EXE", "Git.exe") {
+	if !oneOf(base(g.unquote(words[i])), "git", "GIT") {
 		g.gitWrapped(clause, s.cwd, s.unresolved, c.env.dir+c.env.tree+c.env.index, c.runs)
 		return
 	}

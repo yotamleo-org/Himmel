@@ -77,7 +77,6 @@ assert_rc "--device /dev/sda (block device)"   2 "$(run_case "$(j_bash 'docker r
 assert_rc "-v /usr:/u:rw (sys-integrity rw)"   2 "$(run_case "$(j_bash 'docker run -v /usr:/u:rw img sh')")"
 assert_rc "-v /usr:/u (no mode = writable)"    2 "$(run_case "$(j_bash 'docker run -v /usr:/u img sh')")"
 assert_rc "-v /etc/../etc (normalise)"         2 "$(run_case "$(j_bash 'docker run -v /etc/../etc:/h img sh')")"
-assert_rc "Windows C:\\Users\\me (drive-colon)" 2 "$(run_case "$(j_bash 'docker run -v C:\Users\me:/d img sh')")"
 assert_rc "docker cp /etc/shadow (host src)"   2 "$(run_case "$(j_bash 'docker cp /etc/shadow ctr:/x')")"
 assert_rc "podman run -v /etc:/h:rw"           2 "$(run_case "$(j_bash 'podman run -v /etc:/h:rw img sh')")"
 assert_rc "sudo docker run --privileged"       2 "$(run_case "$(j_bash 'sudo docker run --privileged img sh')")"

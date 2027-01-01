@@ -59,15 +59,15 @@ run_hook Bash 'echo hi | codex exec do it'
 [ "$RC" -eq 2 ] && pass "codex after a pipe still blocked" || fail "codex after pipe bypassed (rc=$RC)"
 
 
-run_hook Bash 'CODEX.exe exec do it'
-[ "$RC" -eq 2 ] && pass "uppercase CODEX.exe raw shape blocked" || fail "uppercase CODEX bypassed the guard (rc=$RC)"
+run_hook Bash 'CODEX exec do it'
+[ "$RC" -eq 2 ] && pass "uppercase CODEX raw shape blocked" || fail "uppercase CODEX bypassed the guard (rc=$RC)"
 
 run_hook Bash '(codex exec do it)'
 [ "$RC" -eq 2 ] && pass "subshell-grouped raw shape blocked" || fail "subshell (codex bypassed (rc=$RC)"
 run_hook Bash 'out=$(codex exec do it)'
 [ "$RC" -eq 2 ] && pass "command-substituted raw shape blocked" || fail "command-subst codex bypassed (rc=$RC)"
-run_hook Bash '/c/Users/y/AppData/Local/codex/codex.exe exec do it'
-[ "$RC" -eq 2 ] && pass "path-qualified codex.exe raw shape blocked" || fail "path-qualified codex bypassed (rc=$RC)"
+run_hook Bash '/opt/codex/bin/codex exec do it'
+[ "$RC" -eq 2 ] && pass "path-qualified codex raw shape blocked" || fail "path-qualified codex bypassed (rc=$RC)"
 
 run_hook Bash 'CODEX_HOME=/tmp/x codex exec do it'
 [ "$RC" -eq 2 ] && pass "env-assignment prefix still blocked" || fail "VAR=v codex exec bypassed (rc=$RC)"
@@ -98,8 +98,8 @@ run_hook Bash 'codex --sandbox workspace-write exec do it'
 
 run_hook Bash "'codex' exec do it"
 [ "$RC" -eq 2 ] && pass "single-quoted command name still blocked" || fail "'codex' exec bypassed (rc=$RC)"
-run_hook Bash '"codex.exe" exec do it'
-[ "$RC" -eq 2 ] && pass "double-quoted codex.exe command name still blocked" || fail '"codex.exe" exec bypassed (rc='"$RC"')'
+run_hook Bash '"codex" exec do it'
+[ "$RC" -eq 2 ] && pass "double-quoted codex command name still blocked" || fail '"codex" exec bypassed (rc='"$RC"')'
 run_hook Bash 'git commit -m "codex exec is now guarded"'
 [ "$RC" -eq 0 ] && pass "quoted data containing the codex/exec pair allowed" || fail "quoted data false-positive blocked (rc=$RC)"
 

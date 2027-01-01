@@ -221,8 +221,8 @@ _tolower_ascii() {
 }
 
 guard_cmdpos_grammar() {
-    EXEPFX='["'\'']?([a-z]:)?(([^[:space:]|;&(`"'\'')]|[)][^({[:space:]])*[)]?[/\\])?'
-    EXEPFX_X='["'\'']?([a-z]:)?([^[:space:]|;&`"'\'']*[/\\])?'
+    EXEPFX='["'\'']?(([^[:space:]|;&(`"'\'')]|[)][^({[:space:]])*[)]?[/\\])?'
+    EXEPFX_X='["'\'']?([^[:space:]|;&`"'\'']*[/\\])?'
     ASSIGN='[[:alnum:]_]+=('\''[^'\'']*'\''|"[^"]*"|[^[:space:]|;&]*)'
     local kw='(do|then|else|elif|if|while|until|function[[:space:]]+[^[:space:]]+|[!]|[{])'
     local qa=\''[^'\'']*'\' qd='"([^"\\]|\\.)*"' qe='\\.'
@@ -232,7 +232,7 @@ guard_cmdpos_grammar() {
     CMDVAL='[[:space:]]+('"$seg1$seg"'*\$*|'"$qa"'|"[^"]*"|[^-[:space:]][^[:space:]]*)'
     CMDFLG='-('"$seg"'+\$*|[^[:space:]]+)'
     local val="$CMDVAL" flg="$CMDFLG"
-    local wrap='sudo([[:space:]]+'"$flg"'('"$val"')?)*|env([[:space:]]+('"$flg"'('"$val"')?|'"$ASSIGN"'))*|exec([[:space:]]+(-a'"$val"'|'"$flg"'))*|timeout([[:space:]]+'"$flg"'('"$val"')?)*'"$val"'|nohup([[:space:]]+--)?|nice([[:space:]]+(-n'"$val"'|--a[a-z-]*'"$val"'|'"$flg"'))*|time([[:space:]]+(-[of]'"$val"'|--[of][a-z-]*'"$val"'|'"$flg"'))*|xargs([[:space:]]+(-[adeilnps]'"$val"'|--[admp][a-z-]*'"$val"'|'"$flg"'))*|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c'
+    local wrap='sudo([[:space:]]+'"$flg"'('"$val"')?)*|env([[:space:]]+('"$flg"'('"$val"')?|'"$ASSIGN"'))*|exec([[:space:]]+(-a'"$val"'|'"$flg"'))*|timeout([[:space:]]+'"$flg"'('"$val"')?)*'"$val"'|nohup([[:space:]]+--)?|nice([[:space:]]+(-n'"$val"'|--a[a-z-]*'"$val"'|'"$flg"'))*|time([[:space:]]+(-[of]'"$val"'|--[of][a-z-]*'"$val"'|'"$flg"'))*|xargs([[:space:]]+(-[adeilnps]'"$val"'|--[admp][a-z-]*'"$val"'|'"$flg"'))*'
     CMDPOS_PFX='(('"$ASSIGN"'|'"$kw"'|'"$EXEPFX"'('"$wrap"'))[[:space:]]+)*'"$EXEPFX"
     # shellcheck disable=SC2034 # consumed by the CALLER after sourcing
     CMDPOS_PFX_X='(('"$ASSIGN"'|'"$kw"'|'"$EXEPFX_X"'('"$wrap"'))[[:space:]]+)*'"$EXEPFX_X"
@@ -285,12 +285,6 @@ is_secret_basename() {
     return 1
 }
 
-_guard_is_drive_root() {
-    case "$1" in
-        [A-Za-z]:|[A-Za-z]:/|[A-Za-z]:\\) return 0 ;;
-        *) return 1 ;;
-    esac
-}
 
 _guard_collapse_dotdot() {
     local base="$1" tail="$2" comp
@@ -322,8 +316,7 @@ _guard_collapse_dotdot() {
 _guard_resolve_existing_prefix() {
     local existing="${1:-}" tail="${2:-}" comp prev=""
     [ -n "$existing" ] || return 1
-    while [ ! -d "$existing" ] && [ "$existing" != "$prev" ] && [ "$existing" != "/" ] \
-          && ! _guard_is_drive_root "$existing"; do
+    while [ ! -d "$existing" ] && [ "$existing" != "$prev" ] && [ "$existing" != "/" ]; do
         _basename_set "$existing" || return 1
         comp="$_BASENAME_OUT"
         tail="$comp/$tail"
@@ -332,11 +325,7 @@ _guard_resolve_existing_prefix() {
     done
 
     local resolved
-    if _guard_is_drive_root "$existing" && [ ! -d "$existing" ]; then
-        resolved="$existing"
-    else
-        resolved=$(cd "$existing" 2>/dev/null && pwd -P) || return 1
-    fi
+    resolved=$(cd "$existing" 2>/dev/null && pwd -P) || return 1
     [ -n "$resolved" ] || return 1
 
     _guard_collapse_dotdot "$resolved" "$tail"
@@ -346,7 +335,7 @@ _guard_canon_path_impl() {
     local path="${1:-}" follow="${2:-1}"
     [ -n "$path" ] || return 1
     case "$path" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*) : ;;
+        /*) : ;;
         *) path="$PWD/$path" ;;
     esac
 
@@ -368,7 +357,7 @@ _guard_canon_path_impl() {
             _guard_link_target=$(readlink "$resolved" 2>/dev/null) || break
             [ -n "$_guard_link_target" ] || break
             case "$_guard_link_target" in
-                /*|[A-Za-z]:/*|[A-Za-z]:\\*)
+                /*)
                     resolved="$_guard_link_target"
                     ;;
                 *)

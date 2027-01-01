@@ -327,7 +327,7 @@ decide_in() {
     if grepq "$out" '"permissionDecision":"allow"'; then echo "ALLOW"; else echo "PASS"; fi
 }
 
-FWL_ROOT=$(mktemp -d); if command -v cygpath >/dev/null 2>&1; then FWL_ROOT=$(cygpath -m "$FWL_ROOT"); fi
+FWL_ROOT=$(mktemp -d)
 # shellcheck disable=SC2329,SC2317
 fwl_cleanup() {
     if [ -n "${FWL_ROOT:-}" ] && [ -d "$FWL_ROOT" ]; then
@@ -368,10 +368,9 @@ git -C "$FWL_REPO" checkout -q --detach
 assert "fwl detached HEAD"         PASS  "$(decide_in "$FWL_REPO" "$(j_bash 'git push --force-with-lease')")"
 
 assert "find / no maxdepth"        DENY  "$(decide "$(j_bash 'find / -iname harvest-clips -not -path /node_modules/')")"
-assert "find windows drive root"   DENY  "$(decide "$(j_bash 'find C:\ -name x')")"
 assert "find \$HOME root"          DENY  "$(decide "$(j_bash 'find $HOME -name x')")"
 assert "find ~ root"               DENY  "$(decide "$(j_bash 'find ~ -name x')")"
-assert "find /c msys drive root"   DENY  "$(decide "$(j_bash 'find /c -iname y')")"
+assert "find /c, one letter under the root"   DENY  "$(decide "$(j_bash 'find /c -iname y')")"
 REFUSAL_TEXT="$(printf '%s' "$(j_bash 'find / -iname x')" | bash "$HOOK" 2>/dev/null)"
 assert "rootwalk refusal names git ls-files and -maxdepth" PASS "$(if grepq "$REFUSAL_TEXT" -F 'git ls-files' && grepq "$REFUSAL_TEXT" -F -- '-maxdepth'; then echo PASS; else echo FAIL; fi)"
 assert "rootwalk refusal does not name the Glob tool" PASS "$(if grepq "$REFUSAL_TEXT" -i 'Glob tool'; then echo FAIL; else echo PASS; fi)"
@@ -425,13 +424,9 @@ assert "bounded -exec + -maxdepth" PASS  "$(decide "$(j_bash 'find / -exec echo 
 assert "find / -delete DENY"       DENY  "$(decide "$(j_bash 'find / -delete')")"
 assert "find / -delete -maxdepth"  PASS  "$(decide "$(j_bash 'find / -delete -maxdepth 2')")"
 
-assert "find C:\\\\ double backslash" DENY "$(decide "$(j_bash 'find C:\\ -name x')")"
-assert "find \$USERPROFILE"        DENY  "$(decide "$(j_bash 'find $USERPROFILE -name x')")"
-assert "find \${USERPROFILE}/"     DENY  "$(decide "$(j_bash 'find ${USERPROFILE}/ -name x')")"
 assert "find /c/Users/x/repo ALLOW2" ALLOW "$(decide "$(j_bash 'find /c/Users/x/repo -iname y')")"
 
 assert "find single-quoted HOME literal" ALLOW "$(decide "$(j_bash "find '\$HOME' -name x")")"
-assert "find single-quoted USERPROFILE literal" ALLOW "$(decide "$(j_bash "find '\${USERPROFILE}' -name x")")"
 assert "find slash + empty quotes" DENY "$(decide "$(j_bash "find /'' -name x")")"
 assert "find empty quotes + slash" DENY "$(decide "$(j_bash "find ''/ -name x")")"
 assert "find ANSI-C quoted slash"   PASS "$(decide "$(j_bash "find \$'/' -name x")")"
@@ -518,60 +513,8 @@ assert "ctl: leading &&"                        PASS "$(decide "$(j_bash_cwd "$Q
 assert "ctl: release trailing &"                PASS "$(decide "$(j_bash_cwd "$QL_HERE" "HANDOVER_DIR=$QL_R bash scripts/handover/queue-lock.sh release $QL_DOC $QL_TOK &")")"
 assert "the lone command still approves"        ALLOW "$(decide "$(j_bash_cwd "$QL_HERE" "$QL_LONE")")"
 
-QD_R='C:/luna/handovers'
-QD_DOC="$QD_R/yotamleo/himmel/ACME-1-legN1-2026-09-18.md"
 qd() { decide "$(j_bash_cwd "$QL_HERE" "$1")"; }
 QD_S="bash scripts/handover/queue-lock.sh"
-assert "drive: HANDOVER_DIR + doc, release"         ALLOW "$(qd "HANDOVER_DIR=$QD_R $QD_S release $QD_DOC $QL_TOK")"
-assert "drive: HANDOVER_DIR C:/ + doc /c/"          ALLOW "$(qd "HANDOVER_DIR=$QD_R $QD_S release /c/luna/handovers/y/x.md $QL_TOK")"
-assert "drive: HANDOVER_DIR /c/ + doc C:/"          ALLOW "$(qd "HANDOVER_DIR=/c/luna/handovers $QD_S release $QD_DOC $QL_TOK")"
-assert "drive: lower-case drive vs upper-case doc"  ALLOW "$(qd "HANDOVER_DIR=c:/luna/handovers $QD_S release $QD_DOC $QL_TOK")"
-assert "drive: upper-case HANDOVER_DIR, lower doc"  ALLOW "$(qd "HANDOVER_DIR=C:/luna/handovers $QD_S acquire c:/luna/handovers/y/x.md")"
-assert "drive: HANDOVER_DIR with a trailing slash"  ALLOW "$(qd "HANDOVER_DIR=$QD_R/ $QD_S status $QD_DOC")"
-assert "drive: single-quoted backslash spelling"    ALLOW "$(qd "HANDOVER_DIR='C:\\luna\\handovers' $QD_S heartbeat 'C:\\luna\\handovers\\y\\x.md' $QL_TOK")"
-assert "drive: doc alone, acquire"                  ALLOW "$(qd "$QD_S acquire C:/luna/handovers/y/x.md")"
-assert "drive: sweep dir"                           ALLOW "$(qd "$QD_S status --sweep $QD_R")"
-assert "drive: sweep dir, HANDOVER_DIR"             ALLOW "$(qd "HANDOVER_DIR=$QD_R $QD_S status --sweep $QD_R")"
-assert "drive: sweep dir, backslash"                ALLOW "$(qd "$QD_S status --sweep 'C:\\luna\\handovers'")"
-QD_DRV="$(mktemp -d "${TMPDIR:-/tmp}/qd-drv.XXXXXX")"
-QD_FAKE="$(mktemp -d "${TMPDIR:-/tmp}/qd-fake.XXXXXX")"; mkdir -p "$QD_FAKE/scripts/handover" "$QD_FAKE/.git"; : > "$QD_FAKE/scripts/handover/queue-lock.sh"
-ln -s "$QL_HERE" "$QD_DRV/C:" 2>/dev/null; ln -s "$QL_HERE" "$QD_DRV/c:" 2>/dev/null; ln -s "$QD_FAKE" "$QD_DRV/D:" 2>/dev/null; ln -s "$QL_HERE" "$QD_DRV/C:\\" 2>/dev/null
-if [ -f "$QD_DRV/C:/scripts/handover/queue-lock.sh" ] && [ -f "$QD_DRV/c:/scripts/handover/queue-lock.sh" ] && [ -f "$QD_DRV/D:/scripts/handover/queue-lock.sh" ]; then
-    qdd() { decide_in "$QD_DRV" "$(j_bash "$1")"; }
-    assert "ctl: drive abs script C:/, own checkout"    PASS "$(qdd "HANDOVER_DIR=$QD_R bash C:/scripts/handover/queue-lock.sh release $QD_DOC $QL_TOK")"
-    assert "ctl: drive abs script c:/ (lower-case)"     PASS "$(qdd "HANDOVER_DIR=$QD_R bash c:/scripts/handover/queue-lock.sh release $QD_DOC $QL_TOK")"
-    assert "ctl: drive abs script, single-quoted \\"     PASS "$(qdd "HANDOVER_DIR=$QD_R bash 'C:\\scripts\\handover\\queue-lock.sh' release $QD_DOC $QL_TOK")"
-    assert "ctl: drive abs script, double-quoted \\"     PASS "$(qdd "HANDOVER_DIR=$QD_R bash \"C:\\scripts\\handover\\queue-lock.sh\" release $QD_DOC $QL_TOK")"
-    assert "ctl: drive abs script, unquoted \\\\"        PASS "$(qdd "HANDOVER_DIR=$QD_R bash C:\\\\scripts\\\\handover\\\\queue-lock.sh release $QD_DOC $QL_TOK")"
-    assert "ctl: drive abs script + sweep"              PASS "$(qdd "bash C:/scripts/handover/queue-lock.sh status --sweep $QD_R")"
-    assert "ctl: rel script, drive payload cwd on POSIX" PASS "$(decide_in "$QD_DRV" "$(j_bash_cwd C:/ "$QD_S status $QL_DOC")")"
-    assert "ctl: rel script, backslash payload cwd"     PASS "$(decide_in "$QD_DRV" "$(j_bash_cwd "C:\\" "$QD_S status $QL_DOC")")"
-    assert "ctl: drive abs script, lookalike checkout (exists + .git)" PASS "$(qdd "HANDOVER_DIR=$QD_R bash D:/scripts/handover/queue-lock.sh release $QD_DOC $QL_TOK")"
-    assert "ctl: drive abs script, drive not present"   PASS "$(qdd "HANDOVER_DIR=$QD_R bash E:/scripts/handover/queue-lock.sh release $QD_DOC $QL_TOK")"
-else
-    echo "SKIP drive: abs script rows (cannot create C:/c:/D: symlinks here)"
-fi
-rm -rf "$QD_DRV" "$QD_FAKE"
-assert "ctl: drive abs script, lookalike (absent)"  PASS "$(qd "HANDOVER_DIR=$QD_R bash C:/tmp/x-acme-3192-absent/scripts/handover/queue-lock.sh release $QD_DOC $QL_TOK")"
-assert "ctl: drive abs script, dot-dot root"        PASS "$(qd "HANDOVER_DIR=$QD_R bash C:/x/../scripts/handover/queue-lock.sh release $QD_DOC $QL_TOK")"
-assert "ctl: drive doc, other drive"                PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S release D:/luna/handovers/y/x.md $QL_TOK")"
-assert "ctl: drive doc outside HANDOVER_DIR"        PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S release C:/other/x.md $QL_TOK")"
-assert "ctl: mixed spelling escape (C:/a vs /c/b)"  PASS "$(qd "HANDOVER_DIR=C:/a $QD_S release /c/b/x.md $QL_TOK")"
-assert "ctl: mixed spelling escape (/c/a vs C:/b)"  PASS "$(qd "HANDOVER_DIR=/c/a $QD_S release C:/b/x.md $QL_TOK")"
-assert "ctl: sibling with the root as a name prefix" PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S release C:/luna/handovers-evil/x.md $QL_TOK")"
-assert "ctl: drive doc, dot-dot"                    PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S release C:/luna/handovers/../x.md $QL_TOK")"
-assert "ctl: drive doc, dot-dot backslash"          PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S release 'C:\\luna\\handovers\\..\\x.md' $QL_TOK")"
-assert "ctl: drive HANDOVER_DIR, dot-dot"           PASS "$(qd "HANDOVER_DIR=C:/luna/../x $QD_S release C:/luna/../x/y.md $QL_TOK")"
-assert "ctl: drive sweep dir, dot-dot"              PASS "$(qd "$QD_S status --sweep C:/luna/..")"
-assert "ctl: drive doc, not .md"                    PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S release C:/luna/handovers/x.txt $QL_TOK")"
-assert "ctl: drive-relative doc (C:x)"              PASS "$(qd "$QD_S acquire C:luna/x.md")"
-assert "ctl: unquoted backslash doc (bash eats \\)" PASS "$(qd "$QD_S acquire C:\\luna\\x.md")"
-assert "ctl: variable in a drive path"              PASS "$(qd "$QD_S acquire C:/\$X/x.md")"
-assert "ctl: drive doc, unknown verb"               PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S force-release $QD_DOC")"
-assert "ctl: drive doc, extra arg"                  PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S release $QD_DOC $QL_TOK extra")"
-assert "ctl: drive trailing &"                      PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S status $QD_DOC &")"
-assert "ctl: drive trailing ;"                      PASS "$(qd "HANDOVER_DIR=$QD_R $QD_S status $QD_DOC;")"
-assert "ctl: drive doc, compound"                   PASS "$(qd "git log -1 && HANDOVER_DIR=$QD_R $QD_S status $QD_DOC")"
 assert "ctl: POSIX doc with a backslash"            PASS "$(qd "HANDOVER_DIR=$QL_R $QD_S status '$QL_R/y/a\\..\\b.md'")"
 assert "ctl: UNC doc under a UNC HANDOVER_DIR"      PASS "$(qd "HANDOVER_DIR=//host/share/h $QD_S release //host/share/h/x.md $QL_TOK")"
 assert "ctl: UNC doc alone"                         PASS "$(qd "$QD_S acquire //host/share/x.md")"
@@ -583,27 +526,19 @@ assert "the POSIX lone command still approves"      ALLOW "$(qd "HANDOVER_DIR=$Q
 assert "ctl: HANDOVER_DIR=/ + any doc"              PASS "$(qd "HANDOVER_DIR=/ $QD_S status /etc/x.md")"
 assert "ctl: HANDOVER_DIR=/ + doc, release"         PASS "$(qd "HANDOVER_DIR=/ $QD_S release /etc/x.md $QL_TOK")"
 assert "ctl: HANDOVER_DIR=/ + sweep"                PASS "$(qd "HANDOVER_DIR=/ $QD_S status --sweep $QL_R")"
-assert "ctl: HANDOVER_DIR=C:/ + drive doc"          PASS "$(qd "HANDOVER_DIR=C:/ $QD_S status C:/x.md")"
-assert "ctl: HANDOVER_DIR=C:/ + any drive-C doc"    PASS "$(qd "HANDOVER_DIR=C:/ $QD_S status C:/Windows/x.md")"
 assert "ctl: HANDOVER_DIR=/c + doc"                 PASS "$(qd "HANDOVER_DIR=/c $QD_S status /c/x.md")"
 assert "ctl: HANDOVER_DIR=/c/ + doc"                PASS "$(qd "HANDOVER_DIR=/c/ $QD_S status /c/x.md")"
-assert "ctl: HANDOVER_DIR=c:/ (lower) + doc"        PASS "$(qd "HANDOVER_DIR=c:/ $QD_S status /c/x.md")"
-assert "ctl: HANDOVER_DIR='C:\\' (quoted) + doc"     PASS "$(qd "HANDOVER_DIR='C:\\' $QD_S status 'C:\\x.md'")"
 assert "ctl: HANDOVER_DIR=/c// (repeated slash)"    PASS "$(qd "HANDOVER_DIR=/c// $QD_S status /c//x.md")"
 assert "ctl: HANDOVER_DIR=// (slash-form UNC root)" PASS "$(qd "HANDOVER_DIR=// $QD_S status //x.md")"
 assert "ctl: HANDOVER_DIR=// + POSIX doc"           PASS "$(qd "HANDOVER_DIR=// $QD_S status /etc/x.md")"
 assert "ctl: HANDOVER_DIR=/// + doc"                PASS "$(qd "HANDOVER_DIR=/// $QD_S status /etc/x.md")"
 assert "ctl: HANDOVER_DIR=/. + any doc"             PASS "$(qd "HANDOVER_DIR=/. $QD_S status /etc/x.md")"
 assert "ctl: HANDOVER_DIR=/./ + any doc"            PASS "$(qd "HANDOVER_DIR=/./ $QD_S status /./etc/x.md")"
-assert "ctl: HANDOVER_DIR=/c/. + drive doc"         PASS "$(qd "HANDOVER_DIR=/c/. $QD_S status /c/./x.md")"
-assert "ctl: HANDOVER_DIR=C:/. + drive doc"         PASS "$(qd "HANDOVER_DIR=C:/. $QD_S status C:/./x.md")"
-assert "ctl: HANDOVER_DIR=/./c + drive doc"         PASS "$(qd "HANDOVER_DIR=/./c $QD_S status /./c/x.md")"
 assert "ctl: HANDOVER_DIR=/tmp/./h + contained doc" PASS "$(qd "HANDOVER_DIR=/tmp/./h $QD_S status /tmp/./h/x.md")"
 assert "ctl: HANDOVER_DIR=/a + doc outside it"      PASS  "$(qd "HANDOVER_DIR=/a $QD_S status /tmp/anywhere-else/x.md")"
 assert "ctl: HANDOVER_DIR=/a + contained doc"       PASS  "$(qd "HANDOVER_DIR=/a $QD_S status /a/x.md")"
 assert "HANDOVER_DIR=/cc + contained doc"           ALLOW "$(qd "HANDOVER_DIR=/cc $QD_S status /cc/x.md")"
 assert "HANDOVER_DIR=/a/b + contained doc"          ALLOW "$(qd "HANDOVER_DIR=/a/b $QD_S status /a/b/x.md")"
-assert "HANDOVER_DIR=C:/a + contained doc"          ALLOW "$(qd "HANDOVER_DIR=C:/a $QD_S status /c/a/x.md")"
 assert "ctl: HANDOVER_DIR=/a/b + doc outside it"    PASS  "$(qd "HANDOVER_DIR=/a/b $QD_S status /a/x.md")"
 
 IS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/is-anchor.XXXXXX")" || { echo "FAIL mktemp for the impacted-suites anchor fixture"; exit 1; }
@@ -690,14 +625,6 @@ is_dec_in() {
     out=$(cd "$1" && printf '%s' "$2" | HIMMEL_REPO="$IS_A" bash "$HOOK" 2>/dev/null)
     if grepq "$out" '"permissionDecision":"allow"'; then echo ALLOW; else echo PASS; fi
 }
-IS_DRV="$IS_TMP/drv"; mkdir -p "$IS_DRV"
-if ln -s "$IS_W" "$IS_DRV/C:" 2>/dev/null; then
-    assert "ctl: is drive C:/ path"              PASS "$(is_dec_in "$IS_DRV" "$(j_bash_cwd "$IS_DRV" "bash C:/scripts/cr/impacted-suites.sh $IS_R")")"
-    assert "ctl: is drive quoted backslash path" PASS "$(is_dec_in "$IS_DRV" "$(j_bash_cwd "$IS_DRV" "bash \"C:\\scripts\\cr\\impacted-suites.sh\" $IS_R")")"
-    assert "ctl: is drive unquoted backslash"    PASS "$(is_dec_in "$IS_DRV" "$(j_bash_cwd "$IS_DRV" "bash C:\\\\scripts\\\\cr\\\\impacted-suites.sh $IS_R")")"
-else
-    echo "SKIP is drive rows (cannot create a C: symlink here)"
-fi
 assert "ctl: is rel, no payload cwd (hook PWD = worktree)" PASS "$(is_dec_in "$IS_W" "$(j_bash "$IS_REL $IS_R")")"
 assert "ctl: is rel, relative payload cwd"   PASS "$(is_dec_in "$IS_TMP" "$(j_bash_cwd wt "$IS_REL $IS_R")")"
 assert "ctl: is single-quoted path word"     PASS "$(is_dec "$IS_W" "bash 'scripts/cr/impacted-suites.sh' $IS_R")"

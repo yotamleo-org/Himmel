@@ -214,7 +214,7 @@ func unknown(bin string) string {
 // binary is the lower-cased name of a command word, without folders or suffix.
 func binary(w string) string {
 	b := lower(w[strings.LastIndexAny(w, `/\`)+1:])
-	return strings.TrimSuffix(strings.TrimSuffix(b, ".exe"), ".cmd")
+	return b
 }
 
 func lower(s string) string {

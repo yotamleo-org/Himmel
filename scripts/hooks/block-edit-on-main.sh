@@ -138,7 +138,7 @@ if [ "$tool_name" = "apply_patch" ]; then
         esac
         if [ -n "$_target" ]; then
             case "$_target" in
-                /*|[A-Za-z]:/*|[A-Za-z]:\\*) : ;;
+                /*) : ;;
                 *)                           _target="$cwd/$_target" ;;
             esac
             targets="${targets}${_target}"$'\n'

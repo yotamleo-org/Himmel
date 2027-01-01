@@ -189,7 +189,7 @@ func made() []call {
 		"scripts/ci/test-x_y.sh", "scripts/quiet-run.sh", "scripts/test-a.sh.bak", "Scripts/test-a.sh",
 		"scripts//test-a.sh", "scripts/é/test-é.sh", "scripts/a b/test-a.sh", "scripts/ci/run-shell-tests.shx",
 	}
-	heads := []string{"bash ", "sh ", "./", "", "zsh ", "bash  ", "bash\t", "bash ./", "/bin/bash ", "bash -x ", "source ", ". ", "bash.exe ", "BASH "}
+	heads := []string{"bash ", "sh ", "./", "", "zsh ", "bash  ", "bash\t", "bash ./", "/bin/bash ", "bash -x ", "source ", ". ", "BASH "}
 	for _, h := range heads {
 		for _, s := range suites {
 			add("head and suite", h+s)

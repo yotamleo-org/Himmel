@@ -219,7 +219,7 @@ func (p *proof) words(tokens shell.Tokens, plain string) bool {
 	searches := slices.ContainsFunc(segments, searching)
 	here := slices.ContainsFunc(segments, readsHere)
 	for _, piece := range pieces {
-		base := strings.TrimSuffix(piece[strings.LastIndexByte(piece, '/')+1:], ".exe")
+		base := piece[strings.LastIndexByte(piece, '/')+1:]
 		if strings.Contains(unwrap.Shells, " "+base+" ") || slices.Contains(finds, piece) {
 			return false
 		}

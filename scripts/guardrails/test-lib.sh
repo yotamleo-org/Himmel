@@ -538,12 +538,6 @@ else
     fail "guard_canon_path_nofollow: entry through symlinked ancestor -> expected rc=0+$GC_BASE_REAL/a/symdir-real/entry-link (real ancestor, entry name kept) got rc=$rc_nofollow out=[$out_nofollow] (entry name kept, ancestor resolved)"
 fi
 
-out=$(guard_canon_path "C:/win-repo/file.txt" 2>/dev/null); rc=$?
-case "$out" in
-    "$PWD"|"$PWD"/*) fail "guard_canon_path: Windows drive path -> got \$PWD-prefixed [$out] (codex-7)" ;;
-    *) if [ "$rc" -eq 0 ] && [ -n "$out" ]; then pass "guard_canon_path: Windows drive path C:/... is not \$PWD-prefixed (codex-7/codex-5; real Git-Bash cd semantics — e.g. resolving through pwd -P to /c/win-repo — remain unverified on this Linux station, but are NOT flagged as a false failure here)"; else fail "guard_canon_path: Windows drive path -> expected non-empty output at rc=0, got rc=$rc out=[$out] (codex-7)"; fi ;;
-esac
-
 echo "-- repo_root_for_path --"
 RR_REPO="$FIX/rr-repo"
 mkdir -p "$RR_REPO/sub"

@@ -602,25 +602,9 @@ else
     fi
 fi
 
-normalize_drive_form() {
-    local p="${1//\\//}"
-    case "$p" in
-        /[A-Za-z]/*)
-            local letter="${p:1:1}"
-            letter=$(printf '%s' "$letter" | tr '[:lower:]' '[:upper:]')
-            p="${letter}:${p:2}"
-            ;;
-        [a-z]:/*)
-            local letter="${p:0:1}"
-            letter=$(printf '%s' "$letter" | tr '[:lower:]' '[:upper:]')
-            p="${letter}${p:1}"
-            ;;
-    esac
-    printf '%s\n' "$p"
-}
 
 canon() {
-    local p; p=$(normalize_drive_form "$1")
+    local p; p="${1//\\//}"
     case "$CANON_MODE" in
         realpath-m)
             # prim-ok: the probed realpath -m arm of this guard's own mode dispatch; canon_path would change its allow/deny decisions
@@ -648,7 +632,7 @@ _hrn_live_dir() {
     IFS= read -r line <"$root/.git" || [ -n "$line" ] || return 0
     line=${line#gitdir: }
     line=${line%$'\r'}
-    case "$line" in /* | [A-Za-z]:*) ;; *) line="$root/$line" ;; esac
+    case "$line" in /*) ;; *) line="$root/$line" ;; esac
     case "$line" in */.git/worktrees/*) _HRN="${line%/.git/worktrees/*}/scripts/harnesses" ;; esac
 }
 
@@ -828,7 +812,7 @@ check_target() {
     local raw="$1" t real base parent parent_base is_agents_live=0
     t="$raw"
     case "$t" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*) : ;;
+        /*) : ;;
         *) t="$cwd/$t" ;;
     esac
 
@@ -905,11 +889,11 @@ check_target() {
         if [ -n "$raw_git_dir" ] && [ -n "$raw_git_common" ]; then
             local abs_git_dir abs_git_common git_dir_real="" git_common_real=""
             case "$raw_git_dir" in
-                /*|[A-Za-z]:/*|[A-Za-z]:\\*) abs_git_dir="$raw_git_dir" ;;
+                /*) abs_git_dir="$raw_git_dir" ;;
                 *) abs_git_dir="$repo_anchor/$raw_git_dir" ;;
             esac
             case "$raw_git_common" in
-                /*|[A-Za-z]:/*|[A-Za-z]:\\*) abs_git_common="$raw_git_common" ;;
+                /*) abs_git_common="$raw_git_common" ;;
                 *) abs_git_common="$repo_anchor/$raw_git_common" ;;
             esac
             git_dir_real=$(canon "$abs_git_dir") || git_dir_real=""
@@ -1735,7 +1719,7 @@ EOF
 check_claude_dir_target() {
     local raw="$1" t real
     case "$raw" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*) t="$raw" ;;
+        /*) t="$raw" ;;
         *) t="$cwd/$raw" ;;
     esac
     real=""; real=$(canon "$t") || real=""
@@ -1828,11 +1812,11 @@ resolve_repo_context() {
         raw_git_common=$(git -C "$repo_anchor" rev-parse --git-common-dir 2>/dev/null) || raw_git_common=""
         if [ -n "$raw_git_dir" ] && [ -n "$raw_git_common" ]; then
             case "$raw_git_dir" in
-                /*|[A-Za-z]:/*|[A-Za-z]:\\*) abs_git_dir="$raw_git_dir" ;;
+                /*) abs_git_dir="$raw_git_dir" ;;
                 *) abs_git_dir="$repo_anchor/$raw_git_dir" ;;
             esac
             case "$raw_git_common" in
-                /*|[A-Za-z]:/*|[A-Za-z]:\\*) abs_git_common="$raw_git_common" ;;
+                /*) abs_git_common="$raw_git_common" ;;
                 *) abs_git_common="$repo_anchor/$raw_git_common" ;;
             esac
             git_dir_real=$(canon "$abs_git_dir") || git_dir_real=""
@@ -3890,7 +3874,7 @@ lex_resolve() {
     local base="$1" op="$2" joined part n=0
     local -a out
     case "$op" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*) joined="$op" ;;
+        /*) joined="$op" ;;
         *) joined="$base/$op" ;;
     esac
     local IFS=/
@@ -4107,7 +4091,7 @@ if [ "$tool_name" = "Bash" ]; then
         _exp_home "$1"
         t=$_EH
         case "$t" in
-            /*|[A-Za-z]:/*|[A-Za-z]:\\*) nb=("$t") ;;
+            /*) nb=("$t") ;;
             *)
                 nb=("$cwd/$t")
                 for b in ${CD_B[@]+"${CD_B[@]}"}; do nb[${#nb[@]}]="$b/$t"; done
@@ -4568,7 +4552,7 @@ if [ "$tool_name" = "Bash" ]; then
             esac
         fi
         case "$w" in
-            /*|[A-Za-z]:/*|[A-Za-z]:\\*) wabs="$w" ;;
+            /*) wabs="$w" ;;
             *) wabs="$cwd/$w" ;;
         esac
         if [ -e "$wabs" ] || [ -L "$wabs" ]; then
@@ -4692,7 +4676,7 @@ if [ "$tool_name" = "Bash" ]; then
             symlink_dest=0
             _cv_op "${dir%/}/$n"
             case "$dir" in
-                /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;;
+                /*) ;;
                 *)
                     if [ "$rd" = 0 ]; then
                         [ "$CD_UNK" = 0 ] || symlink_dest=1
@@ -4746,7 +4730,7 @@ if [ "$tool_name" = "Bash" ]; then
         [ -n "$d" ] || return 0
         for w in ${pos[@]+"${pos[@]}"}; do
             _exp_home "$w"
-            case "$_EH" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) base=$_EH ;; *) base="$cwd/$_EH" ;; esac
+            case "$_EH" in /*) base=$_EH ;; *) base="$cwd/$_EH" ;; esac
             if [ -d "$base" ] && { [ -e "$base/.claude/settings.json" ] || [ -e "$base/.claude/settings.local.json" ]; }; then
                 hit=1
                 break

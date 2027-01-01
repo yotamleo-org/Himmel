@@ -205,7 +205,7 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
             while IFS= read -r script_path; do
                 [ -z "$script_path" ] && continue
                 case "$script_path" in
-                    /*|[A-Za-z]:*) resolved="$script_path" ;;
+                    /*) resolved="$script_path" ;;
                     *) resolved="$tool_cwd/$script_path" ;;
                 esac
                 if [ ! -f "$resolved" ] || [ ! -r "$resolved" ]; then continue; fi
@@ -224,7 +224,6 @@ $(printf '%s' "$pin_cmd" | awk -v initcwd="$tool_cwd" '
 BEGIN { SQ = sprintf("%c", 39); ESC = "\\"; cwd_cand[1] = initcwd; ncand = 1; MAXCAND = 32 }
 function is_abs(p) {
     if (p ~ /^\//) return 1
-    if (p ~ /^[A-Za-z]:[\/\\]/) return 1
     return 0
 }
 function join(base, rel) {
@@ -242,7 +241,6 @@ function is_interpreter(tok,    base, n, parts) {
 function is_direct_exec_prefix(tok) {
     if (tok ~ /^\.\.?\//) return 1
     if (tok ~ /^\//) return 1
-    if (tok ~ /^[A-Za-z]:[\/\\]/) return 1
     return 0
 }
 function run_segment(   j, i, target, seen, n2) {

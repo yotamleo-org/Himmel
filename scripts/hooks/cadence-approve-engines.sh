@@ -8,11 +8,9 @@
 # programmable interpreter), so the literal engine command prompts for approval
 # — and a prompt at 04:00 with nobody to answer it wastes the run (a permission plea once killed the vault lint,
 # classified as a vacuous "complete"). The runner fires claude in the VAULT cwd (not the himmel
-# repo), so the model emits an ABSOLUTE engine path; that path's Windows drive
-# colon also breaks the allow-list `:*` prefix syntax, so a static
-# `permissions.allow` belt is unreliable here. This hook is the authoritative
-# fix: it reads the full command TEXT and decides itself, so neither the static
-# matcher's metacharacter bail nor the colon problem can reach it.
+# repo), so the model emits an ABSOLUTE engine path. This hook is the authoritative
+# fix: it reads the full command TEXT and decides itself, so the static
+# matcher's metacharacter bail cannot reach it.
 #
 # This hook grants ONLY the enumerated cadence engine scripts — initially just
 # the vault-lint engine. Grow ENGINE_LIST per worker as more cadence engines are
@@ -47,7 +45,7 @@
 #      names shfmt.
 #   5. An enumerated engine invocation is:
 #        binary == python|python3|node|bash   (bare interpreter name; no path,
-#                                    no .exe — a `$cmd`/absolute interpreter
+#                                    a `$cmd`/absolute interpreter
 #                                    binary is NOT granted: fail-safe).
 #                                    It also grants
 #                                    THREE engines (harvest-clip-body-batch.py,
@@ -160,29 +158,18 @@ fi
 
 ENGINE_ROOT_POSIX="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
 [ -n "$ENGINE_ROOT_POSIX" ] || exit 0
-ENGINE_ROOT_MIXED="$ENGINE_ROOT_POSIX"
-if command -v cygpath >/dev/null 2>&1; then
-    ENGINE_ROOT_MIXED=$(cygpath -m "$ENGINE_ROOT_POSIX" 2>/dev/null || printf '%s' "$ENGINE_ROOT_POSIX")
-fi
 
 PLUGIN_CACHE_BASE="$HOME/.claude/plugins/cache/himmel/obsidian-triage"
 
-_lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
-
 path_is_rooted_engine() {
-    local cand lc_cand lc_b
+    local cand
     cand="$1"
     [ "$cand" = "${ENGINE_ROOT_POSIX}/$2" ] && return 0
-    if [ "$ENGINE_ROOT_MIXED" != "$ENGINE_ROOT_POSIX" ]; then
-        lc_cand=$(_lc "$cand")
-        lc_b=$(_lc "${ENGINE_ROOT_MIXED}/$2")
-        [ "$lc_cand" = "$lc_b" ] && return 0
-    fi
     path_is_cache_rooted_engine "$cand" "$2"
 }
 
 path_is_cache_rooted_engine() {
-    local cand="$1" suf="$2" tail _vd _b vd_posix vd_mixed lc_cand lc_b
+    local cand="$1" suf="$2" tail _vd _b vd_posix
     tail="${suf#marketplace/plugins/obsidian-triage/}"
     [ "$tail" != "$suf" ] || return 1
     for _vd in "$PLUGIN_CACHE_BASE"/*/; do
@@ -193,14 +180,6 @@ path_is_cache_rooted_engine() {
         vd_posix="$(cd "$_vd" 2>/dev/null && pwd)"
         [ -n "$vd_posix" ] || continue
         [ "$cand" = "${vd_posix}/$tail" ] && return 0
-        vd_mixed="$vd_posix"
-        if command -v cygpath >/dev/null 2>&1; then
-            vd_mixed=$(cygpath -m "$vd_posix" 2>/dev/null || printf '%s' "$vd_posix")
-        fi
-        [ "$vd_mixed" != "$vd_posix" ] || continue
-        lc_cand=$(_lc "$cand")
-        lc_b=$(_lc "${vd_mixed}/$tail")
-        [ "$lc_cand" = "$lc_b" ] && return 0
     done
     return 1
 }
@@ -232,14 +211,9 @@ match_uv_prefix() {
 }
 
 path_is_under_session_cwd() {
-    local cand="$1" lc_cand lc_root
+    local cand="$1"
     [ "$cand" = "$SESSION_CWD_POSIX" ] && return 0
     case "$cand" in "$SESSION_CWD_POSIX"/*) return 0 ;; esac
-    [ "$SESSION_CWD_MIXED" != "$SESSION_CWD_POSIX" ] || return 1
-    lc_cand=$(_lc "$cand")
-    lc_root=$(_lc "$SESSION_CWD_MIXED")
-    [ "$lc_cand" = "$lc_root" ] && return 0
-    case "$lc_cand" in "$lc_root"/*) return 0 ;; esac
     return 1
 }
 
@@ -310,7 +284,7 @@ arg_is_vault_safe() {
     case "$norm" in *'{'*|*'}'*|*'*'*|*'?'*|*'['*) return 1 ;; esac
     case "/$norm/" in */../*) return 1 ;; esac
     case "$norm" in
-        /*|[A-Za-z]:/*)
+        /*)
             [ -n "$SESSION_CWD_POSIX" ] || return 1
             path_is_under_session_cwd "$norm" || return 1
             path_is_physically_in_vault "$norm" ;;
@@ -559,20 +533,12 @@ cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null ||
 
 cwd_raw=$(printf '%s' "$input" | jq -r '.tool_input.cwd // .cwd // empty' 2>/dev/null || true)
 SESSION_CWD_POSIX=""
-SESSION_CWD_MIXED=""
 SESSION_CWD_PHYS=""
 if [ -n "$cwd_raw" ]; then
     # shellcheck disable=SC1003 # '\\' is tr's two-char escape for one backslash
     cwd_folded=$(printf '%s' "$cwd_raw" | tr '\\' '/')
     SESSION_CWD_POSIX="$(cd "$cwd_folded" 2>/dev/null && pwd)"
     SESSION_CWD_PHYS="$(cd -P "$cwd_folded" 2>/dev/null && pwd -P)" # swallow-ok: empty leaves relative args to the lexical check
-    if [ -n "$SESSION_CWD_POSIX" ]; then
-        if command -v cygpath >/dev/null 2>&1; then
-            SESSION_CWD_MIXED=$(cygpath -m "$SESSION_CWD_POSIX" 2>/dev/null || printf '%s' "$SESSION_CWD_POSIX")
-        else
-            SESSION_CWD_MIXED="$SESSION_CWD_POSIX"
-        fi
-    fi
 fi
 
 # shellcheck disable=SC2016 # the single-quoted $( etc. are literal match patterns

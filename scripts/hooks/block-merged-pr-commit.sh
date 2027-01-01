@@ -106,8 +106,6 @@ _resolve_path() {
     local base="$1" target="$2"
     case "$target" in
         /*) printf '%s' "$target" ;;
-        [A-Za-z]:/*) printf '%s' "$target" ;;
-        [A-Za-z]:*) printf '%s' "$target" ;;
         *) printf '%s/%s' "$base" "$target" ;;
     esac
 }
@@ -176,7 +174,6 @@ git_common_dir=$(git -C "$commit_dir" rev-parse --git-common-dir 2>/dev/null) ||
 
 case "$git_common_dir" in
     /*) primary=$(dirname "$git_common_dir") ;;
-    [A-Za-z]:*) primary=$(dirname "$git_common_dir") ;;
     *) primary=$(dirname "$commit_dir/$git_common_dir") ;;
 esac
 

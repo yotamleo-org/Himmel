@@ -12,7 +12,7 @@
 # Same roots as is_temp_or_devnull, matched case-insensitively as it is.
 _fixture_root_temp_shaped() {
     case "$(printf '%s/' "$1" | tr '[:upper:]' '[:lower:]')" in
-        /|/tmp/*|/var/tmp/*|/private/tmp/*|/private/var/tmp/*|/var/folders/*|/private/var/folders/*|*appdata/local/temp/*) return 0 ;;
+        /|/tmp/*|/var/tmp/*|/private/tmp/*|/private/var/tmp/*|/var/folders/*|/private/var/folders/*) return 0 ;;
         *) return 1 ;;
     esac
 }

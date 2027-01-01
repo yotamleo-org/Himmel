@@ -55,8 +55,6 @@ _abs() {
     esac
     case "$p" in
         /*)          : ;;
-        [A-Za-z]:/*) : ;;
-        [A-Za-z]:*)  p="$base/${p#?:}" ;;
         *)           p="$base/$p" ;;
     esac
     printf '%s' "$p"
@@ -65,10 +63,6 @@ _abs() {
 _normalize() {
     local p="$1"
     p="${p//\\//}"
-    local prefix=""
-    case "$p" in
-        [A-Za-z]:/*) prefix="${p%%:*}:"; p="${p#[A-Za-z]:}" ;;
-    esac
     local seg result="" oldIFS="$IFS"
     IFS='/'
     # shellcheck disable=SC2086 # intentional split on '/'
@@ -81,32 +75,10 @@ _normalize() {
             *)    result="$result/$seg" ;;
         esac
     done
-    printf '%s%s' "$prefix" "${result:-/}"
+    printf '%s' "${result:-/}"
 }
 
-_drive_of() {
-    local p; p="$(_normalize "$1")"
-    case "$p" in
-        [A-Za-z]:/*) _lc "${p%%:*}" ;;
-        *)           printf '' ;;
-    esac
-}
 
-_cross_drive_relative() {
-    local t tdrive bdrive
-    t="$(_strip_wrap "${1:-}")"
-    t="${t//\\//}"
-    case "$t" in
-        [A-Za-z]:/*) return 1 ;;
-        [A-Za-z]:*)  : ;;
-        *)           return 1 ;;
-    esac
-    tdrive="$(_lc "${t%%:*}")"
-    bdrive="$(_drive_of "${2:-}")"
-    [ -n "$bdrive" ] || return 0
-    [ "$tdrive" = "$bdrive" ] && return 1
-    return 0
-}
 
 # shellcheck disable=SC2329,SC2317 # currently unreferenced here; see comment above
 is_path_like() {
@@ -117,7 +89,6 @@ is_path_like() {
     case "$t" in
         */*|*\\*)     return 0 ;;
         "."|"..")     return 0 ;;
-        [A-Za-z]:*)   return 0 ;;
         *.md|*.markdown|*.json|*.txt|*.py|*.js|*.ts|*.sh|*.html|*.htm|*.csv|*.yaml|*.yml|*.toml|*.rs|*.go|*.java|*.rb|*.c|*.h|*.cpp)
                       return 0 ;;
     esac
@@ -174,11 +145,6 @@ load_policy() {
 classify_target() {
     local raw="$1" cwd="${2:-$PWD}"
     local ap ap_lc base_lc i v_lc
-    if _cross_drive_relative "$raw" "$cwd"; then
-        _MATCH_CLASS="cross-drive"
-        _MATCH_WHY="drive-relative path resolves against Windows' per-drive current directory, which this fence cannot read; use an absolute path"
-        return 0
-    fi
     ap="$(_normalize "$(_abs "$raw" "$cwd")")"
     ap_lc="$(_lc "$ap")"
     base_lc="$(_lc "${ap##*/}")"
@@ -755,7 +721,7 @@ _check_git_hook_routing() {
     [ "$head_idx" -lt "$n" ] || return 0
 
     case "$(_lc "$(_strip_wrap "${tok[$head_idx]}")")" in
-        git|git.exe|*/git|*/git.exe) : ;;
+        git|*/git) : ;;
         *) return 0 ;;
     esac
 

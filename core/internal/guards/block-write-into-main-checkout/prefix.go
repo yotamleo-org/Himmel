@@ -184,7 +184,7 @@ wrappers:
 	for {
 		p.next(g)
 		w := p.word
-		name := strings.TrimSuffix(lowerASCII(base(p.plain)), ".exe")
+		name := lowerASCII(base(p.plain))
 		if prefixSet.has(w) {
 			p.skip(len(w))
 			p.rest = g.stripAssigns(p.rest)

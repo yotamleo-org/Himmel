@@ -76,9 +76,6 @@ SANDBOX=$(cd -P "$SANDBOX" && pwd -P) || {
     echo "FATAL: cannot resolve $SANDBOX" >&2
     exit 1
 }
-if command -v cygpath >/dev/null 2>&1; then
-    SANDBOX=$(cygpath -m "$SANDBOX")
-fi
 
 rc_of() {
     local file="$1" tool="$2" field="$3"
@@ -195,16 +192,8 @@ assert_rc "12 bash redirect into non-settings path allows" 0 \
 assert_rc "13 bash mentions settings.json through a read-only pipe allows" 0 \
     "$(bash_rc_of "$PRIMARY" "echo 'do not touch .claude/settings.json' | cat")"
 
-if command -v cygpath >/dev/null 2>&1; then
-    FAKEHOME_DRIVE=$(cygpath -m "$FAKEHOME")
-    FAKEHOME_LOWER="$(printf '%s' "${FAKEHOME_DRIVE:0:1}" | tr '[:upper:]' '[:lower:]')${FAKEHOME_DRIVE:1}"
-    assert_rc "14 user-scope \$HOME lowercase drive letter denies" 2 \
-        "$(rc_of "$FAKEHOME_LOWER/.claude/settings.json" Edit file_path HOME="$FAKEHOME")"
-else
-    echo "SKIP 14 drive-letter-case (\$HOME) — no cygpath on this platform; substituting primary-checkout equivalent"
-    assert_rc "14 primary checkout equivalent (no drive-letter platform)" 2 \
-        "$(rc_of "$SANDBOX/primary/.claude/settings.json" Edit file_path)"
-fi
+assert_rc "14 primary checkout settings.json denies" 2 \
+    "$(rc_of "$SANDBOX/primary/.claude/settings.json" Edit file_path)"
 
 assert_rc "15 quoted bash redirect into primary settings.json denies" 2 \
     "$(bash_rc_of "$WT2" "echo pwned > \"$PRIMARY/.claude/settings.json\"")"
@@ -1176,16 +1165,6 @@ assert_rc "237 cp -rt../other x/. (stays inside worktrees/) allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "cp -rt../other x/.")"
 assert_rc "238 cp --target-directory=../other x/. allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "cp --target-directory=../other x/.")"
-
-mkdir -p "$SANDBOX/shim"
-printf '#!/bin/sh\nprintf "C:/fake/dir/file\\n"\n' > "$SANDBOX/shim/realpath"
-chmod +x "$SANDBOX/shim/realpath"
-TMO=""
-command -v timeout >/dev/null 2>&1 && TMO="timeout 10"
-RC_DRIVE=$(jq -n --arg cmd "echo x >> plainfile" --arg cwd "$WT2" \
-    '{tool_name: "Bash", tool_input: {command: $cmd, cwd: $cwd}}' \
-    | $TMO env PATH="$SANDBOX/shim:$PATH" CANON_FORCE=realpath-m bash "$HOOK" >/dev/null 2>&1; echo $?)
-assert_rc "239 existing operand whose canon() is drive-form returns promptly (allow, not a hang)" 0 "$RC_DRIVE"
 
 mkdir -p "$PRIMARY/.claude/logs" "$PRIMARY/.claude/plans" "$PRIMARY/.claude/agents"
 printf 'l\n' > "$PRIMARY/.claude/logs/existing.log"

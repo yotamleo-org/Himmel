@@ -141,7 +141,7 @@ scan_words() {
         bin=$SCAN_BIN
         SCAN_BIN=
     else
-        bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}
+        bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]')
         [ "$bin" = "${bin%FAILED}" ] || exit 2
     fi
     case "$bin" in *'$'*|*'`'*) bin='*' ;; esac
@@ -164,7 +164,7 @@ scan_words() {
                 esac
             done
             [ $# -gt 0 ] || return 0
-            bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}
+            bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]')
             [ "$bin" = "${bin%FAILED}" ] || exit 2
             case "$bin" in *'$'*|*'`'*) bin='*' ;; esac
             ;;
@@ -200,8 +200,6 @@ else
     _k=0
     while [ "$_k" -lt "${#_all[@]}" ]; do
         _b=${_lc[_k]##*[/\\]}
-        _b=${_b%.exe}
-        _b=${_b%.cmd}
         case "$_b" in
             *'$'*) _b='*' ;;
             *) case " $allbins " in *" $_b "*) ;; *) _k=$((_k + 1)); continue ;; esac ;;

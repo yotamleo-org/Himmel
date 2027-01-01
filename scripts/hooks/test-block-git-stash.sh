@@ -77,7 +77,6 @@ assert_rc "git -c 'q=a b' stash drop"  2 "$(run_case "$(j_bash "git -c 'foo.bar=
 assert_rc "git -c \"q=a b\" stash drop" 2 "$(run_case "$(j_bash 'git -c "foo.bar=a b" stash drop')")"
 assert_rc "git -C 'p with space' pop"  2 "$(run_case "$(j_bash "git -C '/c/re po' stash pop")")"
 assert_rc "chained ; git stash drop"  2 "$(run_case "$(j_bash 'git status; git stash drop')")"
-assert_rc "git.exe stash pop"         2 "$(run_case "$(j_bash 'git.exe stash pop')")"
 assert_rc "/usr/bin/git stash clear"  2 "$(run_case "$(j_bash '/usr/bin/git stash clear')")"
 assert_rc "env prefix git stash pop"  2 "$(run_case "$(j_bash 'GIT_PAGER=cat git stash pop')")"
 assert_rc "uppercase GIT STASH DROP"  2 "$(run_case "$(j_bash 'GIT STASH DROP')")"
@@ -163,7 +162,6 @@ assert_rc 'quoted path with (b) git stash drop' 2 "$(run_case "$(j_bash '"/tmp/a
 assert_rc 'path with ) then git stash drop'           2 "$(run_case "$(j_bash '/tmp/a)/git stash drop')")"
 assert_rc 'path with )) then git stash drop'          2 "$(run_case "$(j_bash '/tmp/a))/git stash drop')")"
 assert_rc 'path with ){ then git stash drop'          2 "$(run_case "$(j_bash '/tmp/a){/git stash drop')")"
-assert_rc 'c: path with (x86) then git stash drop'    2 "$(run_case "$(j_bash 'c:/p(x86)/git stash drop')")"
 assert_rc 'sudo path with (b) then git stash drop'    2 "$(run_case "$(j_bash 'sudo /tmp/a(b)/git stash drop')")"
 assert_rc 'path with (b) then git stash list allowed' 0 "$(run_case "$(j_bash '/tmp/a(b)/git stash list')")"
 

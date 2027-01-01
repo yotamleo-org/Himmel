@@ -23,7 +23,7 @@ func (g *guard) noteQuote(w string) {
 
 func (g *guard) bodyStart(clause string, words []string) (kind string, start int) {
 	name := func(w string) string {
-		return strings.TrimSuffix(lowerASCII(base(g.unquote(w))), ".exe")
+		return lowerASCII(base(g.unquote(w)))
 	}
 	for _, w := range words {
 		if g.assignment(w) || oneOf(w, "!", "if", "then", "elif", "else", "while", "until", "do", "{") {

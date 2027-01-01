@@ -171,9 +171,6 @@ find /. -name a
 find /./ -name a
 find /c -name a
 find /c/ -name a
-find 'C:\' -name a
-find C:/ -name a
-find %USERPROFILE% -name a
 find ~ -name a
 find ~/ -name a
 find "~" -name a
@@ -182,8 +179,6 @@ find $HOME -name a
 find "$HOME" -name a
 find '$HOME' -name a
 find ${HOME}/ -name a
-find $USERPROFILE -name a
-find "${USERPROFILE}\\" -name a
 find $HOMEX -name a
 find {/,x} -name a
 find {a,b} -name a
@@ -202,7 +197,6 @@ find . -fls out
 find . *
 find . -name x -ok rm ;
 /usr/bin/find / -name a
-find.exe / -name a
 "find" / -name a
 f"in"d / -name a
 find . -newer a

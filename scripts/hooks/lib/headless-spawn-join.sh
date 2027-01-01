@@ -5,7 +5,7 @@
 # multi-line join stay in one place.
 
 # headless_spawn_pattern <program-ERE>
-# Prints the SPAWN_PATTERN for one program (e.g. `claude(\.exe)?`). Deny-leaning
+# Prints the SPAWN_PATTERN for one program (e.g. `claude`). Deny-leaning
 # by design, no variable tracing: any spawn-family call whose program argument is
 # the literal program needs the opt-in marker, wherever the flags are. Covers
 # spawn/exec/execFile[Sync], Bun.spawn[Sync], child_process.*, python

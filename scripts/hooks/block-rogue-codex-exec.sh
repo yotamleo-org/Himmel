@@ -13,7 +13,7 @@
 #   1. Raw-substring prefilter, NO jq needed: stdin JSON without both
 #      "codex"+"exec" skips the typed-command check.
 #   2. Tokens present + jq -> precise parse of tool_input.command:
-#      codex/codex.exe in COMMAND POSITION + an `exec` verb -> exit 2.
+#      codex in COMMAND POSITION + an `exec` verb -> exit 2.
 #      Tokens inside quoted string data (commit messages, grep patterns) do
 #      NOT block.
 #   3. Tokens present + jq missing/parse failure -> fail CLOSED (exit 2).
@@ -75,7 +75,7 @@ _SEP='(^[[:space:]]*|[|;&(`][[:space:]]*)'
 # shellcheck disable=SC2016
 _ENVPFX='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|timeout|nohup|sudo|time|command|exec|nice|if|then|do|while|until|!|-[ugCDhpRTU][[:space:]]+[A-Za-z0-9_.:/-]+|-[A-Za-z0-9=,._/-]+|[0-9.]+[smhd]?)[[:space:]]+)*'
 # shellcheck disable=SC2016
-_CODEX_BASE='([^[:space:]|;&()`]*[/\\])?(codex|codex\.exe)'
+_CODEX_BASE='([^[:space:]|;&()`]*[/\\])?codex'
 _VERB='([[:space:]]+[^|;&]*)?[[:space:]]exec([[:space:];&|<>()]|$)'
 _strip_lookup() {
     printf '%s' "$1" | sed -E "s/(^|[^A-Za-z0-9_])command[[:space:]]+(-p[[:space:]]+)?-[vV][^;&|\"'\$()\`<>]*/\1/g"

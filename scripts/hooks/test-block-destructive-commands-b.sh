@@ -244,7 +244,7 @@ assert_rc 'function f() { rm -r d; }'    2 "$(run_case "$(j_bash 'function f() {
 assert_rc 'do rm --recursive d'         2 "$(run_case "$(j_bash 'for f in x; do rm --recursive d; done')")"
 assert_rc 'then rm -"r" d'               2 "$(run_case "$(j_bash 'if true; then rm -"r" d; fi')")"
 assert_rc 'do ! { rm -r d; }'            2 "$(run_case "$(j_bash 'for f in x; do ! { rm -r d; }; done')")"
-assert_rc 'then format c:'               2 "$(run_case "$(j_bash 'if true; then format c:; fi')")"
+assert_rc 'then mkfs /dev/sdx'               2 "$(run_case "$(j_bash 'if true; then mkfs /dev/sdx; fi')")"
 assert_rc 'for; do<NL>rm -r'             2 "$(run_case "$(j_bash 'for f in x; do'$'\n''rm -r d'$'\n''done')")"
 assert_rc 'nohup rm -r d'                2 "$(run_case "$(j_bash 'nohup rm -r d')")"
 assert_rc 'timeout 5 rm -r d'            2 "$(run_case "$(j_bash 'timeout 5 rm -r d')")"

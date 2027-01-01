@@ -301,8 +301,7 @@ is_temp_or_devnull() {
         /tmp|/tmp/*|/var/tmp|/var/tmp/*) return 0 ;;
         /private/tmp|/private/tmp/*|/private/var/tmp|/private/var/tmp/*) return 0 ;;
         /var/folders|/var/folders/*|/private/var/folders|/private/var/folders/*) return 0 ;;
-        *appdata/local/temp*) return 0 ;;
-        '$tmp'*|'$temp'*|'%temp%'*|'%tmp%'*) return 0 ;;
+        '$tmp'*|'$temp'*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -858,7 +857,7 @@ _bwimc_flat_mask() {
     done
     _BWIMC_AF="$o"
 }
-_BWIMC_ARMVERB_RE='^([^[:space:]]*/)?(sed|eval|bash|sh|zsh|dash|ksh|install|rsync|dd|cp|mv|rm|touch|truncate|tar|gtar|bsdtar|ln|git)(\.exe)?$'
+_BWIMC_ARMVERB_RE='^([^[:space:]]*/)?(sed|eval|bash|sh|zsh|dash|ksh|install|rsync|dd|cp|mv|rm|touch|truncate|tar|gtar|bsdtar|ln|git)$'
 _BWIMC_ARMVERB_RE="$_BWIMC_ARMVERB_RE|^([^[:space:]]*/)?(cpio|bsdcpio|unzip)\$"
 _bwimc_sp_word() {
     _BWIMC_SPT="${_BWIMC_SPT#"${_BWIMC_SPT%%[![:space:]]*}"}"
@@ -962,7 +961,7 @@ _bwimc_strip_prefix() {
     _BWIMC_SPT="$_BWIMC_SA"; _BWIMC_SP0="$_BWIMC_SA"; _BWIMC_SPDIR=''; _BWIMC_SPROOT=''; _BWIMC_SPBAD=0
     while :; do
         _bwimc_sp_word; w="$_BWIMC_SPW"
-        _tolower_ascii "${_BWIMC_SPU##*/}"; wl="${_TOLOWER_OUT%.exe}"
+        _tolower_ascii "${_BWIMC_SPU##*/}"; wl="$_TOLOWER_OUT"
         r=0
         case "$w" in
             '{'|'!'|if|then|elif|else|while|until|do)
@@ -1357,7 +1356,7 @@ _bwimc_resolve_abs_set() {
     _BWIMC_ABS=""
     _bwimc_expand_token_set "$raw" || return 1
     case "$_BWIMC_ET" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*) _BWIMC_ABS="$_BWIMC_ET" ;;
+        /*) _BWIMC_ABS="$_BWIMC_ET" ;;
         *) _BWIMC_ABS="${cwd%/}/$_BWIMC_ET" ;;
     esac
 }
@@ -1603,7 +1602,7 @@ _bwimc_check_glob_operand() {
     case "$raw" in *$'\005'*|*$'\001'*) _bwimc_check_target "$raw" "$cwd"; return 0 ;; esac
     pfx=$(_bwimc_glob_prefix "$raw") || return 0
     case "$pfx" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*) abs="$pfx" ;;
+        /*) abs="$pfx" ;;
         *) abs="${cwd%/}/$pfx" ;;
     esac
     _bwimc_check_abs "$abs" "$raw" follow
@@ -1637,7 +1636,7 @@ _bwimc_check_target() {
                     pfx=$(_bwimc_unsent "$pfx")
                     _bwimc_cd_guard "$pfx"
                     case "$pfx" in
-                        /*|[A-Za-z]:/*|[A-Za-z]:\\*) abs="$pfx" ;;
+                        /*) abs="$pfx" ;;
                         *) abs="${cwd%/}/$pfx" ;;
                     esac
                     _bwimc_check_abs "$abs" "$raw" follow
@@ -1816,7 +1815,7 @@ _bwimc_chdir_model() {
     if [ $(( ${#q} % 2 )) = 1 ] || [ $(( ${#a} % 2 )) = 1 ]; then _bwimc_ecwd_unres=1; return 0; fi
     _bwimc_unqv "$raw"; carg=$_BWIMC_UNQ
     case "$carg" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;;
+        /*) ;;
         *) if [ "$_bwimc_ecwd_unres" = 1 ] || [ "$_bwimc_ecwd" != "$_bwimc_cwd" ]; then
                _bwimc_ecwd_unres=1; return 0
            fi ;;
@@ -1997,7 +1996,7 @@ _bwimc_ecwd_track() {
                     *)
                         _bwimc_unqv "$craw"; carg=$_BWIMC_UNQ
                         case "$carg" in
-                            /*|[A-Za-z]:/*|[A-Za-z]:\\*) cabs=1 ;;
+                            /*) cabs=1 ;;
                             *) cabs=0 ;;
                         esac
                         [ "$tu" = pushd ] && _bwimc_ecwd_pushn=$((_bwimc_ecwd_pushn+1))
@@ -2061,9 +2060,9 @@ _bwimc_cd_guard() {
     esac
     # shellcheck disable=SC2088
     case "$1" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*|*'$'*|*'`'*) return 0 ;;
+        /*|*'$'*|*'`'*) return 0 ;;
         '~'|'~/'*) case "${HOME:-}" in
-            /*|[A-Za-z]:/*|[A-Za-z]:\\*) return 0 ;;
+            /*) return 0 ;;
         esac ;;
     esac
     [ "$_bwimc_ecwd_unres" = 1 ] && _bwimc_deny "unresolved-cd" "$1" "" ""
@@ -2994,7 +2993,7 @@ def calls:
 # cd can fail. An unknown cwd denies a relative target (unresolved-cd).
 
 
-def isabs: test("^(/|[A-Za-z]:[/\\\\])");
+def isabs: startswith("/");
 def pjoin($b; $p): if ($p | isabs) then $p else ($b | sub("/+$"; "")) + "/" + $p end;
 def mfo($v; $mode):
   if $mode == "entry" and ($v | test("(/|/\\.|/\\.\\.)$|^\\.\\.?$")) then "follow" else $mode end;
@@ -3293,8 +3292,7 @@ def v_rsync($a; $st):
   go(0; {dd: false, ops: []}) as $s
   | if ($s.ops | length) < 2 then []
     else $s.ops[-1] as $d | ($d.v // $d.raw) as $v
-      | if ($v | test("^[A-Za-z]:[/\\\\]")) then target($d; "follow"; $st)
-        elif ($v | startswith("rsync://")) or ($v | split("/")[0] | test(":")) then []
+      | if ($v | startswith("rsync://")) or ($v | split("/")[0] | test(":")) then []
         else target($d; "follow"; $st) end end;
 
 def v_dd($a; $st):
@@ -3386,7 +3384,7 @@ def go($st):
     else $a[0] as $p | $a[1:] as $rest
     | if $p.k == "amb" then {r: rec_deny($p.ak; $p.raw; ($p.why // "")), st: $st}
       elif $p.k != "lit" then {r: [], st: $st}
-      else ($p.v | base_of | ascii_downcase | sub("\\.exe$"; "")) as $n
+      else ($p.v | base_of | ascii_downcase) as $n
       | ($rest | map(tv)) as $t
       | def after($i): call($rest[$i:]; $R; $st);
         def keep($r): {r: $r, st: $st};
@@ -3793,7 +3791,7 @@ _bwimc_check_interp_body() {
         done
         if [ "$i" -lt "$n" ]; then
             _bwimc_unqv "${toks[$i]}"; t=$_BWIMC_UNQ; t="${t##*/}"
-            _tolower_ascii "$t"; t="${_TOLOWER_OUT%.exe}"
+            _tolower_ascii "$t"; t="$_TOLOWER_OUT"
             case "$t" in
                 grep|egrep|fgrep)
                     t="${1//[\'\"\\]/}"
@@ -3810,7 +3808,7 @@ _bwimc_check_interp_body() {
         kind=""; i=0
         while [ "$i" -lt "$n" ]; do
             _bwimc_unqv "${toks[$i]}"; t=$_BWIMC_UNQ; t="${t##*/}"
-            _tolower_ascii "$t"; t="${_TOLOWER_OUT%.exe}"
+            _tolower_ascii "$t"; t="$_TOLOWER_OUT"
             case "$t" in
                 eval) kind="eval"; break ;;
                 bash|sh|zsh|dash|ksh|su|runuser|flock) kind=shc; break ;;
@@ -3891,7 +3889,7 @@ _bwimc_check_interp_body() {
         fi
         _bwimc_ibody_clause_sp=$(_bwimc_space_before_redirects "$_bwimc_ibody_clause")
         _bwimc_ecwd_track "$_bwimc_ibody_clause_sp" "$_bwimc_clause_piped"
-        if _bwimc_m=$(printf '%s' "$_bwimc_ibody_clause_sp" | tr '[:upper:]' '[:lower:]' | grep -E '^[[:space:]]*git(\.exe)?([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)') && [ -n "$_bwimc_m" ]; then
+        if _bwimc_m=$(printf '%s' "$_bwimc_ibody_clause_sp" | tr '[:upper:]' '[:lower:]' | grep -E '^[[:space:]]*git([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)') && [ -n "$_bwimc_m" ]; then
             _bwimc_git_commit_target "$_bwimc_ibody_clause_sp" "$_bwimc_ecwd"
             if [ "$_BWIMC_GIT_TARGET_UNRESOLVED" = 1 ]; then
                 _bwimc_deny "unresolved-git-target" "$1" "$_BWIMC_GIT_TARGET_DIR" ""
@@ -4267,7 +4265,7 @@ for _bwimc_afi in "${!_bwimc_readings[@]}"; do
     [ "$_BWIMC_AF" = "${_bwimc_readings[$_bwimc_afi]}" ] \
         || { _bwimc_readings+=("$_BWIMC_AF"); _bwimc_rmodes+=("${_bwimc_rmodes[$_bwimc_afi]}"); }
 done
-_BWIMC_WRAP_RE='(^|[[:space:]/])(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)(\.exe)?([[:space:]]|$)'
+_BWIMC_WRAP_RE='(^|[[:space:]/])(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)([[:space:]]|$)'
 for _bwimc_ri in "${!_bwimc_readings[@]}"; do
 _bwimc_hb="${_bwimc_readings[$_bwimc_ri]}"
 _BWIMC_NLENC="${_bwimc_rmodes[$_bwimc_ri]}"
@@ -4354,7 +4352,6 @@ _bwimc_git_push() {
             file://*) p="${d#file://}" ;;
             *::*) _bwimc_deny "unresolved-git-target" "$d" "$dir" "" ;;
             *://*) ;;
-            [A-Za-z]:[/\\]*) p="$d" ;;
             *)
                 case "${d%%/*}" in
                     *:*) ;;
@@ -4364,7 +4361,7 @@ _bwimc_git_push() {
         esac
         [ -n "$p" ] || continue
         case "$p" in
-            /*|[A-Za-z]:*) ;;
+            /*) ;;
             *) [ "$unres" = 1 ] && _bwimc_deny "unresolved-git-target" "$d" "$dir" "" ;;
         esac
         r=$(_bwimc_resolve_abs "$p" "$dir") || _bwimc_deny "unresolved-git-target" "$d" "$dir" ""
@@ -4542,7 +4539,7 @@ _bwimc_tar_clause_ok() {
     [ -z "$w" ] && [ "$x" = 1 ] && [ "$c" = 1 ]
 }
 
-_BWIMC_XTRACT_RE='(^|[^[:alnum:]_.-])(tar|bsdtar|gtar|star|cpio|bsdcpio|pax|unzip|funzip|bsdunzip|7z|7za|7zr|ar|unar|atool|jar|busybox|toybox|python[0-9.]*|perl|ruby|node|php|xargs|bash|sh|zsh|dash|ksh|fish|eval|source|exec|ln|link|cp|mv|rsync|install)(\.exe)?([^[:alnum:]_-]|$)'
+_BWIMC_XTRACT_RE='(^|[^[:alnum:]_.-])(tar|bsdtar|gtar|star|cpio|bsdcpio|pax|unzip|funzip|bsdunzip|7z|7za|7zr|ar|unar|atool|jar|busybox|toybox|python[0-9.]*|perl|ruby|node|php|xargs|bash|sh|zsh|dash|ksh|fish|eval|source|exec|ln|link|cp|mv|rsync|install)([^[:alnum:]_-]|$)'
 _bwimc_sink_clause_ok() {
     local toks=() t
     while IFS= read -r t; do toks+=("$t"); done < <(_bwimc_tokenize "$1")
@@ -4792,7 +4789,7 @@ _bwimc_git_wrapped() {
     wsp="$_BWIMC_SP"; wsp0="$_BWIMC_SP0"; wdir="$_BWIMC_SPDIR"
     while IFS= read -r t; do xt+=("$t"); done < <(_bwimc_tokenize "$wsp")
     [ "${#xt[@]}" -gt 0 ] || return 0
-    _bwimc_unqv "${xt[0]}"; t=$_BWIMC_UNQ; t="${t##*/}"; _tolower_ascii "$t"; wl="${_TOLOWER_OUT%.exe}"
+    _bwimc_unqv "${xt[0]}"; t=$_BWIMC_UNQ; t="${t##*/}"; _tolower_ascii "$t"; wl="$_TOLOWER_OUT"
     case "$wl" in
         git) [ "$wsp" != "$wsp0" ] || return 0 ;;
         xargs)
@@ -4807,7 +4804,7 @@ _bwimc_git_wrapped() {
                     --replace=*) xr="${t#--replace=}" ;;
                 esac
                 t="${t##*/}"; _tolower_ascii "$t"
-                if [ "${_TOLOWER_OUT%.exe}" = git ]; then xi=$k; break; fi
+                if [ "$_TOLOWER_OUT" = git ]; then xi=$k; break; fi
                 k=$((k+1))
             done
             [ "$xi" -gt 0 ] || return 0
@@ -5092,7 +5089,7 @@ _bwimc_git_clause() {
     fi
     _bwimc_unqv "${toks[$i]}"; tu=$_BWIMC_UNQ
     case "${tu##*/}" in
-        git|git.exe|GIT|GIT.EXE|Git.exe) ;;
+        git|GIT) ;;
         *) _bwimc_git_wrapped "$1" "$_bwimc_gcwd" "$_bwimc_gcwd_unres" "$e_dir$e_wt$e_idx" "$progrun"; return 0 ;;
     esac
     start=$((i+1))
@@ -5624,7 +5621,7 @@ while IFS= read -r _bwimc_clause; do
         _tolower_ascii "$_bwimc_clause_sp"; _bwimc_clause_lc="$_TOLOWER_OUT"
     fi
 
-    if _bwimc_gm '^[[:space:]]*sed(\.exe)?[[:space:]]+'; then
+    if _bwimc_gm '^[[:space:]]*sed[[:space:]]+'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         _bwimc_n=${#_bwimc_toks[@]}
@@ -5719,11 +5716,11 @@ while IFS= read -r _bwimc_clause; do
         _bwimc_interp_seen=1
         _bwimc_check_interp_body "$_bwimc_clause_sp" eval
 
-    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\.exe)?([[:space:]]+[^[:space:]]+)*[[:space:]]+-[a-z]*c[a-z]*([[:space:]]|$)'; then
+    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)([[:space:]]+[^[:space:]]+)*[[:space:]]+-[a-z]*c[a-z]*([[:space:]]|$)'; then
         _bwimc_interp_seen=1
         _bwimc_check_interp_body "$_bwimc_clause_sp" shc
 
-    elif _bwimc_gm '^[[:space:]]*(install|rsync)(\.exe)?[[:space:]]+'; then
+    elif _bwimc_gm '^[[:space:]]*(install|rsync)[[:space:]]+'; then
         _bwimc_verb=$(printf '%s' "$_bwimc_clause_lc" | sed -E 's/^[[:space:]]*(install|rsync).*/\1/')
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
@@ -5808,7 +5805,6 @@ while IFS= read -r _bwimc_clause; do
             _bwimc_dest_raw="${_bwimc_ops[$((${#_bwimc_ops[@]}-1))]}"
             _bwimc_dest_remote=0
             case "$_bwimc_dest_raw" in
-                [A-Za-z]:[/\\]*) ;;
                 rsync://*) _bwimc_dest_remote=1 ;;
                 *) case "${_bwimc_dest_raw%%/*}" in *:*) _bwimc_dest_remote=1 ;; esac ;;
             esac
@@ -5818,7 +5814,7 @@ while IFS= read -r _bwimc_clause; do
             fi
         fi
 
-    elif _bwimc_gm '^[[:space:]]*dd(\.exe)?([[:space:]]|$)'; then
+    elif _bwimc_gm '^[[:space:]]*dd([[:space:]]|$)'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         _bwimc_ntoks=${#_bwimc_toks[@]}
@@ -5839,7 +5835,7 @@ while IFS= read -r _bwimc_clause; do
             _bwimc_i=$((_bwimc_i+1))
         done
 
-    elif _bwimc_gm '^[[:space:]]*(cp|mv)(\.exe)?[[:space:]]+'; then
+    elif _bwimc_gm '^[[:space:]]*(cp|mv)[[:space:]]+'; then
         _bwimc_verb=$(printf '%s' "$_bwimc_clause_lc" | sed -E 's/^[[:space:]]*(cp|mv).*/\1/')
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
@@ -5978,7 +5974,7 @@ while IFS= read -r _bwimc_clause; do
             fi
         fi
 
-    elif _bwimc_gm '^[[:space:]]*(rm|touch|truncate)(\.exe)?[[:space:]]+'; then
+    elif _bwimc_gm '^[[:space:]]*(rm|touch|truncate)[[:space:]]+'; then
         _bwimc_verb=$(printf '%s' "$_bwimc_clause_lc" | sed -E 's/^[[:space:]]*(rm|touch|truncate).*/\1/')
         _bwimc_mode=follow
         [ "$_bwimc_verb" = "rm" ] && _bwimc_mode=entry
@@ -6012,7 +6008,7 @@ while IFS= read -r _bwimc_clause; do
             _bwimc_i=$((_bwimc_i+1))
         done
 
-    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(tar|gtar|bsdtar)(\.exe)?[[:space:]]+'; then
+    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(tar|gtar|bsdtar)[[:space:]]+'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         for _bwimc_dia in gnu bsd; do
@@ -6076,7 +6072,7 @@ while IFS= read -r _bwimc_clause; do
             done
         fi
 
-    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?tee(\.exe)?[[:space:]]+'; then
+    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?tee[[:space:]]+'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         _bwimc_dd=0
@@ -6100,7 +6096,7 @@ while IFS= read -r _bwimc_clause; do
             _bwimc_i=$((_bwimc_i+1))
         done
 
-    elif _bwimc_gm '^[[:space:]]*ln(\.exe)?[[:space:]]+'; then
+    elif _bwimc_gm '^[[:space:]]*ln[[:space:]]+'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         _bwimc_ops=()
@@ -6191,7 +6187,7 @@ while IFS= read -r _bwimc_clause; do
             done
         fi
 
-    elif _bwimc_gm '^[[:space:]]*git(\.exe)?([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)'; then
+    elif _bwimc_gm '^[[:space:]]*git([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)'; then
         _bwimc_git_commit_target "$_bwimc_clause_sp" "$_bwimc_ecwd"
         if [ "$_BWIMC_GIT_TARGET_UNRESOLVED" = 1 ]; then
             _bwimc_deny "unresolved-git-target" "$_bwimc_clause_sp" "$_BWIMC_GIT_TARGET_DIR" ""

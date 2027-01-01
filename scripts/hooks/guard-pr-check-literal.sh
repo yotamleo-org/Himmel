@@ -2527,7 +2527,7 @@ env_split_option() {
                 nb[sg]="${nb[sg]-} $w"
             else
                 x=${w##*/}
-                case "${x%.exe}" in
+                case "$x" in
                     eval) nm[sg]=1 ;;
                     bash|sh|zsh|dash|ksh|mksh|ash|yash|posh) nm[sg]=0 ;;
                     --*) ;;

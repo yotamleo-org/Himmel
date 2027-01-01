@@ -55,8 +55,6 @@
 #       scripts/cr/clear-review-marker.sh, scripts/ci/run-shell-tests.sh,
 #       scripts/check-ci.sh, scripts/handover/merge-on-green.sh,
 #       scripts/handover/pr-merge.sh, and scripts/<dir>/test-*.sh.
-#     A backslash-separated Windows path is a documented miss — nothing here
-#     writes one, and a miss forfeits guidance only.
 #   * ALSO DENY a registered gate followed by a later segment
 #     (`gate; echo done`, `gate && x`, `gate || x`) anywhere in the command,
 #     newline and lone `&` separators included; each `$(...)`/backtick body is its
@@ -116,7 +114,6 @@
 #     The `# tail-pipe-ok:` marker exempts only a line that carries a heredoc
 #     opener or names a gate.
 #   * a command over the 16KB cost bound (see below).
-#   * a backslash-separated Windows path to a gate — nothing here writes one.
 # A real tokenizer stays the upgrade path if a genuine command ever trips on it.
 # bash 3.2-compatible.
 set -fuo pipefail

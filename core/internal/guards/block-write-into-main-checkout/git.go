@@ -101,15 +101,12 @@ func (g *guard) gitPush(clause, dir string, unresolved bool, args []string) {
 	}
 	for _, d := range dests {
 		p := ""
-		drive := g.letter(g.ch(d, 0)) && g.drive(d)
 		switch {
 		case strings.HasPrefix(d, "file://"):
 			p = d[len("file://"):]
 		case strings.Contains(d, "::"):
 			refuse(d)
 		case strings.Contains(d, "://"):
-		case drive:
-			p = d
 		case !strings.Contains(before(d, "/"), ":"):
 			if !g.remoteName(d) || g.isDir(dir+"/"+d) {
 				p = d
@@ -118,9 +115,7 @@ func (g *guard) gitPush(clause, dir string, unresolved bool, args []string) {
 		if p == "" {
 			continue
 		}
-		first := g.ch(p, 0)
-		rooted := p[0] == '/' || g.letter(first) && at(p, len(first)) == ':'
-		if !rooted && unresolved {
+		if p[0] != '/' && unresolved {
 			refuse(d)
 		}
 		r, ok := g.resolved(p, dir)
@@ -558,7 +553,7 @@ func (g *guard) gitWrapped(clause, cwd string, unresolved bool, envPaths string,
 	}
 	command := ""
 	usesXargs, amid, injected := false, false, false
-	switch strings.TrimSuffix(lowerASCII(base(g.unquote(words[0]))), ".exe") {
+	switch lowerASCII(base(g.unquote(words[0]))) {
 	case "git":
 		if p.rest == p.start {
 			return
@@ -637,7 +632,7 @@ func (g *guard) xargsGit(words []string) (command string, amid, injected, ok boo
 		case strings.HasPrefix(t, "--replace="):
 			mark = t[len("--replace="):]
 		}
-		if strings.TrimSuffix(lowerASCII(base(t)), ".exe") == "git" {
+		if lowerASCII(base(t)) == "git" {
 			start = k
 			break
 		}

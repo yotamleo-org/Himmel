@@ -243,21 +243,6 @@
 #     the launching-shell env var.
 #
 # Handled:
-#   - Cross-drive drive-relative target: a Windows
-#     drive-RELATIVE `X:tail` token is anchored to the tool-call cwd, which is exact ONLY
-#     when that cwd is on drive X. Windows keeps a SEPARATE cwd PER DRIVE (the
-#     hidden `=C:`/`=D:` env vars), so `D:tail` from a C: cwd really resolves
-#     under D:'s own current directory - a path this fence never sees, while the
-#     synthetic C:-anchored form classified as a benign corpus (or nothing):
-#     a live fail-open on a fence that enforces the salus PHI hard-deny.
-#     `classify` now consults `_cross_drive_relative` FIRST and echoes the
-#     `__cross_drive__` sentinel (-> deny) unless the token's drive letter is
-#     provably the cwd's drive letter. Same-drive `X:tail` still anchors
-#     exactly as before; drive-ROOTED `X:/tail` is cwd-independent and
-#     untouched. See _cross_drive_relative for the accepted POSIX collateral.
-#     Maintained in lockstep with the twin in lesson-write-fence.sh.
-#
-# Handled:
 #   - `setsid` (flag-consuming, same transparent shape as `nohup`) and the
 #     repo's own quiet runner `scripts/quiet-run.sh <label> -- <cmd...>`, whose
 #     `--` tail is re-classified as the clause - reached both when executed
@@ -427,9 +412,6 @@ _strip_cmd() {
 
 _wrapper_base() {
     local t="$1"
-    case "$t" in
-        [A-Za-z]:*) t="${t#?:}" ;;
-    esac
     printf '%s' "${t##*/}"
 }
 
@@ -443,8 +425,6 @@ _abs() {
     esac
     case "$p" in
         /*)          : ;;
-        [A-Za-z]:/*) : ;;
-        [A-Za-z]:*)  p="$TOOL_CWD/${p#?:}" ;;
         *)           p="$TOOL_CWD/$p" ;;
     esac
     printf '%s' "$p"
@@ -454,7 +434,6 @@ _is_abs_target() {
     local p="${1//\\//}"
     case "$p" in
         /*)          return 0 ;;
-        [A-Za-z]:/*) return 0 ;;
         *)           return 1 ;;
     esac
 }
@@ -501,10 +480,6 @@ _exists_under_cwd() {
 _normalize() {
     local p="$1"
     p="${p//\\//}"
-    local prefix=""
-    case "$p" in
-        [A-Za-z]:/*) prefix="${p%%:*}:"; p="${p#[A-Za-z]:}" ;;
-    esac
     local seg result="" oldIFS="$IFS"
     IFS='/'
     # shellcheck disable=SC2086 # intentional split on '/'
@@ -517,32 +492,10 @@ _normalize() {
             *)    result="$result/$seg" ;;
         esac
     done
-    printf '%s%s' "$prefix" "${result:-/}"
+    printf '%s' "${result:-/}"
 }
 
-_drive_of() {
-    local p; p="$(_normalize "$1")"
-    case "$p" in
-        [A-Za-z]:/*) _lc "${p%%:*}" ;;
-        *)           printf '' ;;
-    esac
-}
 
-_cross_drive_relative() {
-    local t tdrive bdrive
-    t="$(_strip_wrap "${1:-}")"
-    t="${t//\\//}"
-    case "$t" in
-        [A-Za-z]:/*) return 1 ;;
-        [A-Za-z]:*)  : ;;
-        *)           return 1 ;;
-    esac
-    tdrive="$(_lc "${t%%:*}")"
-    bdrive="$(_drive_of "${2:-}")"
-    [ -n "$bdrive" ] || return 0
-    [ "$tdrive" = "$bdrive" ] && return 1
-    return 0
-}
 
 _under_root() {
     local p r
@@ -684,9 +637,6 @@ _under_any_list() {
 
 classify() {
     local apfs ap name rc mk rest mcorpus mdir luna handover himmel
-    if _cross_drive_relative "$1" "$TOOL_CWD"; then
-        printf '__cross_drive__\t%s' "$1"; return
-    fi
     apfs="$(_view_path "$(_abs "$1")")" || { printf '__unresolved__\t%s' "$1"; return; }
     ap="$(_normalize "$apfs")"
     luna="$(_view_root "$LUNA_ROOT")"
@@ -802,7 +752,6 @@ is_path_like() {
     case "$t" in
         */*|*\\*)     return 0 ;;
         "."|"..")     return 0 ;;
-        [A-Za-z]:*)   return 0 ;;
         *.md|*.markdown|*.json|*.txt|*.py|*.js|*.ts|*.sh|*.html|*.htm|*.csv|*.yaml|*.yml|*.toml|*.rs|*.go|*.java|*.rb|*.c|*.h|*.cpp)
                       return 0 ;;
     esac
@@ -1094,8 +1043,6 @@ apply_verdict() {
 _deny_on_classify_sentinel() {
     local rest mkpath mkcontent
     case "$1" in
-        __cross_drive__$'\t'*)
-            deny "drive-relative target '${1#__cross_drive__$'\t'}' resolves against Windows' per-drive current directory, which this fence cannot read - use an absolute path (fail-closed)" ;;
         __unreadable__)
             deny "a PHI root list under $PHI_CONFIG_DIR is not readable or not reachable (fail-closed)" ;;
         __unresolved__$'\t'*)
@@ -1662,7 +1609,7 @@ if [ "${1:-}" = "--classify-walkup" ]; then
     for _GF_VIEW in 0 1 2; do
         wk_out="$(classify "$2")"
         case "$wk_out" in
-            __cross_drive__$'\t'*|__unreadable__|__unresolved__*|__marker_unreadable__*|__marker_bad__*) wk_best=unreadable; break ;;
+            __unreadable__|__unresolved__*|__marker_unreadable__*|__marker_bad__*) wk_best=unreadable; break ;;
         esac
         wk_best="$(_strongest "$wk_best" "${wk_out%%@declared*}")"
         if _dir_marked "$(_view_path "$(_abs "$2")")" .obsidian; then wk_best="$(_strongest "$wk_best" luna-personal)"; fi

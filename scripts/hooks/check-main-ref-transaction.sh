@@ -118,7 +118,7 @@ git rev-parse --verify -q refs/remotes/origin/main >/dev/null 2>&1 || origin_mai
 
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common_dir=""
 case "$common_dir" in
-    /*|[A-Za-z]:[/\\]*) ;;
+    /*) ;;
     *) common_dir="" ;;
 esac
 override_log="${common_dir:+$common_dir/main-ref-overrides.log}"

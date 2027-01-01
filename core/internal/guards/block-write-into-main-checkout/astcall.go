@@ -41,7 +41,7 @@ func (e *astEngine) call(a []*operand, redirs []shell.Redirect, st astState) ([]
 	if !ok {
 		panic(astFault{})
 	}
-	name = strings.TrimSuffix(lowerASCII(name), ".exe")
+	name = lowerASCII(name)
 	t := texts(rest)
 	behind := func(i int) ([]astRecord, astState) { return e.call(operandsFrom(rest, i), redirs, st) }
 	has := func(names ...string) bool {

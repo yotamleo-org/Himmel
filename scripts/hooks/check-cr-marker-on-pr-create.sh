@@ -244,7 +244,7 @@ if [ -z "$git_dir" ]; then
     exit 0
 fi
 case "$git_dir" in
-    /*|[A-Za-z]:[/\\]*) ;;
+    /*) ;;
     *) git_dir="${repo_dir}/${git_dir}" ;;
 esac
 

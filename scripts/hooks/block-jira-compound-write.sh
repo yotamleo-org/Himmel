@@ -487,7 +487,7 @@ segment_has_write() {
     done
     [ "$i" -lt "$n" ] || return 1
     case "${a[$i]}" in
-        node|node.exe|*/node|*/node.exe) ;;
+        node|*/node) ;;
         *) return 1 ;;
     esac
     j=$((i + 1)); scr=""
@@ -836,7 +836,7 @@ esac
 jira_cli="${JIRA_CLI:-}"
 if [ -z "$jira_cli" ]; then
     case "${DETECTED_SCRIPT:-}" in
-        /*|[A-Za-z]:[/\\]*) jira_cli="$DETECTED_SCRIPT" ;;
+        /*) jira_cli="$DETECTED_SCRIPT" ;;
         scripts/jira/dist/index.js|./scripts/jira/dist/index.js)
             printf '%s' "$MASKED" | grep -Eq '(^|[[:space:]();&|{}])cd([[:space:]]|$)' && exit 0 ;;
         *) exit 0 ;;

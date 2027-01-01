@@ -231,11 +231,7 @@ func (g *guard) firstWord(s string) string {
 }
 
 func (g *guard) absolute(s string) bool {
-	if at(s, 0) == '/' {
-		return true
-	}
-	c := g.ch(s, 0)
-	return g.letter(c) && at(s, len(c)) == ':' && in(at(s, len(c)+1), `/\`)
+	return at(s, 0) == '/'
 }
 
 func firstMatch(s, part, with string) string {

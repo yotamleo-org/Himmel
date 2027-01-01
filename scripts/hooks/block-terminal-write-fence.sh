@@ -44,8 +44,7 @@
 # Known limitations (accidental-shape guard, like block-worker-write-fence /
 # block-read-secrets): a write verb displaced from command position (env-prefix
 # `FOO=1 git push`, sudo/xargs/timeout wrappers, hyphenated aliases) is missed
-# (under-block); command-text scanning shares those wrapper/quoting gaps. A
-# `.exe` suffix on the Windows lane (`git.exe push`, `curl.exe`) IS handled.
+# (under-block); command-text scanning shares those wrapper/quoting gaps.
 #
 # Exit codes: 0 allow; 2 block (stderr shown to the model). Bash 3.2-safe.
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
@@ -100,11 +99,11 @@ if [ "${CODEX_EXTERNAL_WRITES_OK:-0}" != "1" ]; then
         exit 2
     }
 
-    gp_shape='git(\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+push([[:space:]]|$)'
-    gu_shape='(git(\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+remote[[:space:]]+set-url|git(\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+config([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*([[:space:]]+(set|add|replace-all))?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+[^[:space:];&|]*(url|insteadof)[[:space:]]+[^[:space:];&|]|git(\.exe)?[[:space:]]+([^;&|]*[[:space:]])?(-c|--config-env)[=[:space:]]*[^[:space:];&|]*insteadof=)'
-    gh_shape='gh(\.exe)?([[:space:]]|$)'
-    gh_allow='gh(\.exe)?[[:space:]]+(issue([[:space:]]|$)|pr[[:space:]]+(view|diff|checks|status|list)([[:space:]]|$)|run[[:space:]]+(view|list|watch)([[:space:]]|$))'
-    net_shape='(curl|wget)(\.exe)?([[:space:]]|$)'
+    gp_shape='git([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+push([[:space:]]|$)'
+    gu_shape='(git([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+remote[[:space:]]+set-url|git([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+config([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*([[:space:]]+(set|add|replace-all))?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+[^[:space:];&|]*(url|insteadof)[[:space:]]+[^[:space:];&|]|git[[:space:]]+([^;&|]*[[:space:]])?(-c|--config-env)[=[:space:]]*[^[:space:];&|]*insteadof=)'
+    gh_shape='gh([[:space:]]|$)'
+    gh_allow='gh[[:space:]]+(issue([[:space:]]|$)|pr[[:space:]]+(view|diff|checks|status|list)([[:space:]]|$)|run[[:space:]]+(view|list|watch)([[:space:]]|$))'
+    net_shape='(curl|wget)([[:space:]]|$)'
 
     grant=''
     if [ "$LIB_OK" = 1 ]; then
@@ -315,8 +314,7 @@ is_temp_or_devnull() {
         /tmp|/tmp/*|/var/tmp|/var/tmp/*) return 0 ;;
         /private/tmp|/private/tmp/*|/private/var/tmp|/private/var/tmp/*) return 0 ;;
         /var/folders|/var/folders/*|/private/var/folders|/private/var/folders/*) return 0 ;;
-        *appdata/local/temp*) return 0 ;;
-        '$tmp'*|'$temp'*|'%temp%'*|'%tmp%'*) return 0 ;;
+        '$tmp'*|'$temp'*) return 0 ;;
         *) return 1 ;;
     esac
 }

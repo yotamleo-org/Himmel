@@ -86,10 +86,6 @@ func (g *guard) enterPhysical(p string) (string, bool) {
 	return real, err == nil
 }
 
-func (g *guard) driveRoot(p string) bool {
-	return g.letter(g.ch(p, 0)) && oneOf(p[len(g.ch(p, 0)):], ":", ":/", `:\`)
-}
-
 func trimSlashes(p string) string { return strings.TrimRight(p, "/") }
 
 func baseName(p string) string {
@@ -141,17 +137,14 @@ func (g *guard) resolvePrefix(p, tail string) (string, bool) {
 	if p == "" {
 		return "", false
 	}
-	for prev := ""; !g.isDir(p) && p != prev && p != "/" && !g.driveRoot(p); {
+	for prev := ""; !g.isDir(p) && p != prev && p != "/"; {
 		tail = baseName(p) + "/" + tail
 		prev = p
 		p = dirName(p)
 	}
-	real := p
-	if !g.driveRoot(p) || g.isDir(p) {
-		var ok bool
-		if real, ok = g.enter(p); !ok {
-			return "", false
-		}
+	real, ok := g.enter(p)
+	if !ok {
+		return "", false
 	}
 	return chomp(collapse(real, tail)), true
 }

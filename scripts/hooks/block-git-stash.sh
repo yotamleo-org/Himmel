@@ -74,20 +74,20 @@ contains() {
     [[ $cmd_lc =~ $re ]]
 }
 
-EXEPFX='["'\'']?([a-z]:)?([^[:space:]|;&(`"'\'']*[/\\])?'
+EXEPFX='["'\'']?([^[:space:]|;&(`"'\'']*[/\\])?'
 ASSIGN='[[:alnum:]_]+=('\''[^'\'']*'\''|"[^"]*"|[^[:space:]|;&]*)'
-CMDPOS='(^|[|;&(`])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*|env([[:space:]]+(-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?|'"$ASSIGN"'))*|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c))[[:space:]]+)*'"$EXEPFX"
+CMDPOS='(^|[|;&(`])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*|env([[:space:]]+(-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?|'"$ASSIGN"'))*))[[:space:]]+)*'"$EXEPFX"
 
 SEP='([[:space:]]|\\[[:space:]]*;+)+[[:space:]]*'
 GITOPTVAL='('\''[^'\'']*'\''|"[^"]*"|[^-[:space:]][^[:space:]]*)'
 GITOPTS='('"${SEP}"'-[^[:space:]]+('"${SEP}${GITOPTVAL}"')?)*'
-GITSTASH="${CMDPOS}"'git(\.exe)?'"${GITOPTS}${SEP}"'stash'
+GITSTASH="${CMDPOS}"'git'"${GITOPTS}${SEP}"'stash'
 
-GITREFVERB="${CMDPOS}"'git(\.exe)?'"${GITOPTS}${SEP}"'(update-ref|symbolic-ref)'
+GITREFVERB="${CMDPOS}"'git'"${GITOPTS}${SEP}"'(update-ref|symbolic-ref)'
 REFSTASH_LIT='refs/stash'
 REFSTASH_IN_CLAUSE='[^|;&`]*'"${REFSTASH_LIT}"'([^[:alnum:]_./-]|$)'
 STDIN_LIT='--stdin'
-GITUPDATEREF_STDIN="${CMDPOS}"'git(\.exe)?'"${GITOPTS}${SEP}"'update-ref[^|;&`]*'"${STDIN_LIT}"'([^[:alnum:]_-]|$)'
+GITUPDATEREF_STDIN="${CMDPOS}"'git'"${GITOPTS}${SEP}"'update-ref[^|;&`]*'"${STDIN_LIT}"'([^[:alnum:]_-]|$)'
 
 legacy_denied() {
     contains "${GITSTASH}${SEP}"'(push|save|pop|drop|clear|branch|store)([^[:alnum:]_-]|$)' \
@@ -127,7 +127,7 @@ DENY
 # swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' GS_JQ <<'GS_JQ_EOF' || true
 def lcs: (. // "") | ascii_downcase;
-def base: lcs | sub("^.*[/\\\\]"; "") | sub("\\.exe$"; "");
+def base: lcs | sub("^.*[/\\\\]"; "");
 def isgit: .t == "lit" and (.v | base) == "git";
 def interp: ((.prog // "") | base) | test("^(bash|sh|zsh|dash|ksh|rbash|mksh|ash|fish|csh|tcsh|busybox|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|deno|bun|awk|gawk|mawk|nawk|php[0-9.]*|lua[0-9.]*|tclsh[0-9.]*|osascript)$");
 def unread: (.opaque != null) or (interp and (.body == null));
@@ -138,13 +138,10 @@ def reach($w):
     then (.[$i + 1] = true)
       | if ($w[$i + 1] != null) and (($w[$i + 1] | isopt) | not) then .[$i + 2] = true else . end
     else . end);
-def split_words:
-  [.[] | if .t == "lit" then (.v | split(" ") | map(select(length > 0) | {t: "lit", v: ., raw: .})) else [.] end] | add // [];
 def gitwords:
-  .argv as $a0
-  | (if (.prog | IN("cmd", "cmd.exe")) then ($a0 | split_words) else $a0 end) as $a
+  .argv as $a
   | if (.prog | base) == "git" then $a[1:]
-    elif (.opaque != null) or (.prog | IN("cmd", "cmd.exe")) then
+    elif .opaque != null then
       ([range(0; $a | length) | select($a[.] | isgit)] | first) as $g
       | if $g == null then empty else $a[$g + 1:] end
     else empty end;

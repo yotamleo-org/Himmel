@@ -10,10 +10,10 @@ import (
 
 var (
 	candidates = []string{"tmux", "screen"}
-	globbed    = []string{"tmux", "screen", "tmux.exe", "screen.exe"}
+	globbed    = []string{"tmux", "screen"}
 	wrappers   = strings.Fields("sudo doas nice ionice chrt taskset stdbuf setsid nohup command builtin exec time timeout env xargs if then else elif do while until ! eval watch unbuffer")
 
-	body     = regexp.MustCompile(`(^|[^[:alnum:]_.-])(tmux|screen)(\.exe)?([^[:alnum:]_.-]|$)`)
+	body     = regexp.MustCompile(`(^|[^[:alnum:]_.-])(tmux|screen)([^[:alnum:]_.-]|$)`)
 	duration = regexp.MustCompile(`^[0-9.]+[smhd]?$`)
 	assigned = regexp.MustCompile(`^[a-z_][a-z0-9_]*=`)
 )
@@ -34,7 +34,7 @@ func (p *programs) stop() bool { return p.denied || p.unsure }
 func baseName(w string) string { return w[strings.LastIndexByte(w, '/')+1:] }
 
 func candidate(w string) bool {
-	return slices.Contains(candidates, strings.TrimSuffix(baseName(w), ".exe"))
+	return slices.Contains(candidates, baseName(w))
 }
 
 func (p *programs) glob(w string) bool {

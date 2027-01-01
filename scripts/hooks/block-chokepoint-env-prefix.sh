@@ -2200,7 +2200,7 @@ scan_segment() {
                 while [ "$k" -lt "$nw" ]; do rest="$rest ${W[$k]}"; k=$((k + 1)); done
                 scan_text "$rest" "$names" $((depth + 1))
                 return 0 ;;
-            bash|sh|*/bash|*/sh|bash.exe|*/bash.exe|sh.exe|*/sh.exe|.|source)
+            bash|sh|*/bash|*/sh|.|source)
                 phase=interp; j=$((j + 1)); continue ;;
             nice|*/nice|timeout|*/timeout|stdbuf|*/stdbuf|ionice|*/ionice|chrt|*/chrt)
                 wrapper_skip "${w##*/}" $((j + 1))

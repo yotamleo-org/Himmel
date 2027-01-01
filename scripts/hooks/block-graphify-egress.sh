@@ -52,7 +52,7 @@ if ! . "$SCRIPT_DIR/../guardrails/lib.sh" 2>/dev/null; then
     exit 2
 fi
 guard_cmdpos_grammar
-CMDPOS='(^|[|;&(`]|[)][[:space:]]*[{])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|setsid([[:space:]]+'"$CMDFLG"')*|stdbuf([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|env([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?|'"$ASSIGN"'))*|timeout([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?))*'"$CMDVAL"'|nice([[:space:]]+(-n'"$CMDVAL"'|--a[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|time([[:space:]]+(-[of]'"$CMDVAL"'|--o[a-z-]*'"$CMDVAL"'|--f[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|exec([[:space:]]+(-a'"$CMDVAL"'|'"$CMDFLG"'))*|command([[:space:]]+'"$CMDFLG"')*|nohup([[:space:]]+--)?|builtin|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c))[[:space:]]+)*'"$EXEPFX"
+CMDPOS='(^|[|;&(`]|[)][[:space:]]*[{])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|setsid([[:space:]]+'"$CMDFLG"')*|stdbuf([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|env([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?|'"$ASSIGN"'))*|timeout([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?))*'"$CMDVAL"'|nice([[:space:]]+(-n'"$CMDVAL"'|--a[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|time([[:space:]]+(-[of]'"$CMDVAL"'|--o[a-z-]*'"$CMDVAL"'|--f[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|exec([[:space:]]+(-a'"$CMDVAL"'|'"$CMDFLG"'))*|command([[:space:]]+'"$CMDFLG"')*|nohup([[:space:]]+--)?|builtin))[[:space:]]+)*'"$EXEPFX"
 if [[ $cmd == *rtk* ]]; then
     # shellcheck source=lib/guard-unwrap.sh
     . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" 2>/dev/null || { echo "block-graphify-egress: cannot load lib/guard-unwrap.sh - refusing to evaluate" >&2; exit 2; }
@@ -65,8 +65,8 @@ case "$cmd_nq" in
 esac
 
 cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr '\n\r' ';;')
-QUIETRUN_TAIL='quiet-run\.sh.*[^[:alnum:]_.-]graphify(\.exe)?([^[:alnum:]_.-]|$)'
-cmdpos_hit=$(printf '%s\n%s' "$cmd_lc" "$cmd_nq" | grep -E "${CMDPOS}graphify(\.exe)?([^[:alnum:]_.-]|\$)")
+QUIETRUN_TAIL='quiet-run\.sh.*[^[:alnum:]_.-]graphify([^[:alnum:]_.-]|$)'
+cmdpos_hit=$(printf '%s\n%s' "$cmd_lc" "$cmd_nq" | grep -E "${CMDPOS}graphify([^[:alnum:]_.-]|\$)")
 quietrun_hit=$(printf '%s\n%s' "$cmd_lc" "$cmd_nq" | grep -E "$QUIETRUN_TAIL")
 route=no
 if [ -n "$cmdpos_hit" ] || [ -n "$quietrun_hit" ]; then
@@ -82,22 +82,18 @@ fi
 # swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' GA_JQ <<'GA_JQ_EOF' || true
 def lcs: (. // "") | ascii_downcase;
-def base: lcs | sub("^.*[/\\\\]"; "") | sub("\\.exe$"; "");
+def base: lcs | sub("^.*[/\\\\]"; "");
 def isg: .t == "lit" and (.v | base) == "graphify";
 def interp: ((.prog // "") | base) | test("^(bash|sh|zsh|dash|ksh|rbash|mksh|ash|fish|csh|tcsh|busybox|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|deno|bun|awk|gawk|mawk|nawk|php[0-9.]*|lua[0-9.]*|tclsh[0-9.]*|osascript)$");
 def unread: (.opaque != null) or (interp and (.body == null));
-def shellish: .prog | IN("cmd", "cmd.exe");
-def split_words:
-  [.[] | if .t == "lit" then (.v | split(" ") | map(select(length > 0) | {t: "lit", v: ., raw: .})) else [.] end] | add // [];
-def words: if shellish then (.argv | split_words) else .argv end;
 def quiet($w): [range(0; $w | length) | select($w[.].t == "lit" and ($w[.].v | lcs | contains("quiet-run")))] | first;
 def tail_has($w; $q): $q != null and any($w[$q + 1:][]; isg);
 def flagprog: (.prog // "") | startswith("-");
 def viaenv: (.via // []) | any(. == "env");
 if any(.[];
      ((.prog | base) == "graphify")
-     or (words as $w | any($w[1:][]; isg) and ((.opaque != null) or shellish or flagprog))
-     or (words as $w | tail_has($w; quiet($w))))
+     or (.argv as $w | any($w[1:][]; isg) and ((.opaque != null) or flagprog))
+     or (.argv as $w | tail_has($w; quiet($w))))
 then "route"
 elif any(.[]; unread or viaenv) then "legacy"
 else "skip" end

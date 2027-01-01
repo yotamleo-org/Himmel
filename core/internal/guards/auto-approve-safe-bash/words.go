@@ -418,10 +418,6 @@ func value(s string) (word, bool) {
 			}
 			n := 0
 			switch {
-			case part(s, i, 14) == "${USERPROFILE}":
-				n = 14
-			case part(s, i, 12) == "$USERPROFILE" && !nameByte(at(s, i+12)):
-				n = 12
 			case part(s, i, 7) == "${HOME}":
 				n = 7
 			case part(s, i, 5) == "$HOME" && !nameByte(at(s, i+5)):

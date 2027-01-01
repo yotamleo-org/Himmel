@@ -51,7 +51,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 		`bash -c "x" "`,
 		"cat <<EOF\ndropdb x\nEOF",
 		"psql <<EOF\ndelete from t;\nEOF",
-		"/usr/bin/Terraform.EXE destroy",
+		"/usr/bin/Terraform destroy",
 	} {
 		c := scripttest.Case{Tool: "Bash", Command: &text}
 		handed := false

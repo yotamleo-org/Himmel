@@ -45,7 +45,7 @@ var args = []string{
 	"loop", "plainlink", "certlink", "certfolder", "certs.pem/", "s/a/x.key/", "hidden", "-f.env", "-fx.pem", "--file=.env", "--file=link", "-flink", "a=link", "a:link",
 	"a@link", "a!link", "'link'", `"a link"`, "l'i'nk", "'.en'v", `".e'n'v"`, "'a;cat .env'", "'a|b'", "'x -f link'",
 	"'$HOME'", `"$X"`, `a\ b`, "*", "'*'", "'a *'", "a?", "[x]", "'[x] y'", "{a,b}", "<", "<.env", "(x)", "'(x) y'",
-	"'[DEMO-1] y'", "#x", "-exec", "-ok", "sh", "/bin/bash", "bash.exe", "xtrace", "x_trace", "XTRACE", "-o", "-c",
+	"'[DEMO-1] y'", "#x", "-exec", "-ok", "sh", "/bin/bash", "xtrace", "x_trace", "XTRACE", "-o", "-c",
 	"-e", "-f", "--regexp", "é", "a\tb", "a\rb", "~", "~/link", "../work/link", "HEAD:.env", "@hidden", "!!", "a b",
 	"-x", "set", "printenv", "declare", "GREP_OPTIONS", "system", "getline", "ssh", "python3", "awk",
 }

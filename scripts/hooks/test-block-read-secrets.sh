@@ -142,8 +142,6 @@ assert_rc "Grep path=.env. (trailing dot)"     2 "$(run_case "$(j_grep '/repo/.e
 
 assert_rc "Bash cat '.ENV' (quoted uppercase)" 2 "$(run_case "$(j_bash "cat '.ENV'")")"
 
-assert_rc "Read C:\\repo\\.ENV (backslash path)" 2 \
-    "$(run_case "$(j_read 'C:\repo\.ENV')")"
 
 GUARDRAILLESS=$(mktemp -d)
 mkdir -p "$GUARDRAILLESS/hooks"
@@ -495,11 +493,7 @@ assert_predicate "is_secret_basename '.ENV ' (uppercase + space)"  0 ".ENV "
 assert_predicate "is_secret_basename '.env.' (trailing dot)"       0 ".env."
 assert_predicate "is_secret_basename '.env. ' (dot + space)"       0 ".env. "
 assert_predicate "is_secret_basename '.env.example ' (template + space)" 1 ".env.example "
-assert_predicate "is_secret_basename 'C:\\repo\\.ENV' (backslash + case)"  0 'C:\repo\.ENV'
-assert_predicate "is_secret_basename 'C:\\Users\\x\\.ssh\\ID_RSA'"          0 'C:\Users\x\.ssh\ID_RSA'
 assert_predicate "is_secret_basename '\\\\server\\share\\.env' (UNC)"       0 '\\server\share\.env'
-assert_predicate "is_secret_basename 'C:\\repo\\.env ' (backslash + space)" 0 'C:\repo\.env '
-assert_predicate "is_secret_basename 'C:\\repo\\.env.example' (template)"   1 'C:\repo\.env.example'
 
 assert_predicate "fold: full-alphabet non-secret ABCDEFGHIJKLMNOPQRSTUVWXYZ.md" 1 "ABCDEFGHIJKLMNOPQRSTUVWXYZ.md"
 assert_predicate "fold: mixed-case .eNv.LoCaL"                0 ".eNv.LoCaL"
@@ -1177,7 +1171,6 @@ assert_rc "5484 spoof env split-string two spaces" 2 "$(run_case "$(j_bash "env 
 assert_rc "5484 spoof yash -c quoted -x"        2 "$(run_case "$(j_bash "env -i bash -x s.sh; yash -c \"bash '-x' s.sh\"")")"
 assert_rc "5484 yash -x"                        2 "$(run_case "$(j_bash 'yash -x s.sh')")"
 assert_rc "5484 posh -x"                        2 "$(run_case "$(j_bash 'posh -x s.sh')")"
-assert_rc "5484 bash.exe -x"                    2 "$(run_case "$(j_bash 'bash.exe -x s.sh')")"
 
 assert_rc "5484 shopt -os xtrace"               2 "$(run_case "$(j_bash 'shopt -os xtrace')")"
 assert_rc "5484 shopt -s -o xtrace"             2 "$(run_case "$(j_bash 'shopt -s -o xtrace')")"

@@ -58,10 +58,7 @@ strip_quotes() {
 }
 
 collapse_path() {
-    local p="$1" prefix="" comp stack=""
-    case "$p" in
-        [A-Za-z]:/*) prefix="${p%%:*}:"; p="${p#*:}" ;;
-    esac
+    local p="$1" comp stack=""
     local oldIFS="$IFS"; IFS='/'
     for comp in $p; do
         case "$comp" in
@@ -72,7 +69,7 @@ collapse_path() {
     done
     IFS="$oldIFS"
     [ -z "$stack" ] && stack="/"
-    printf '%s%s' "$prefix" "$stack"
+    printf '%s' "$stack"
 }
 
 normalise_path() {
@@ -91,7 +88,6 @@ normalise_path() {
     esac
     case "$p" in
         /*) ;;
-        [A-Za-z]:/*) ;;
         *) printf '%s' "__PROJECTLOCAL__"; return ;;
     esac
     collapse_path "$p"
@@ -123,18 +119,6 @@ classify_path() {
         esac
     fi
     case "$p" in
-        [A-Za-z]:/[Uu]sers/*)
-            local rest="${p#*:/[Uu]sers/}"
-            case "$rest" in
-                */*) ;;
-                *) return 0 ;;
-            esac
-            case "$rest" in
-                */.ssh|*/.ssh/*|*/.aws|*/.aws/*|*/.gnupg|*/.gnupg/*|*/.kube|*/.kube/*|*/.docker|*/.docker/*|*/.config|*/.config/*) return 0 ;;
-            esac
-            ;;
-    esac
-    case "$p" in
         /usr|/usr/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib64|/lib64/*|/boot|/boot/*|/var|/var/*|/sys|/sys/*|/proc|/proc/*|/dev|/dev/*)
             [ "$mode" = "rw" ] && return 0
             return 1 ;;
@@ -144,7 +128,7 @@ classify_path() {
 
 host_is_path() {
     case "$1" in
-        /*|'~'*|'$'*|[A-Za-z]:[\\/]*) return 0 ;;
+        /*|'~'*|'$'*) return 0 ;;
         './'*|'../'*|.) return 0 ;;
     esac
     return 1
@@ -154,18 +138,9 @@ HOST=""; MODE="rw"
 parse_v_spec() {
     local spec; spec=$(strip_quotes "$1")
     HOST=""; MODE="rw"
-    local tail="" f2rest="" opts=""
-    case "$spec" in
-        [A-Za-z]:[\\/]*)
-            local drive="${spec%%:*}"; tail="${spec#*:}"
-            HOST="${drive}:${tail%%:*}"
-            case "$tail" in *:*) f2rest="${tail#*:}" ;; esac
-            ;;
-        *)
-            HOST="${spec%%:*}"
-            case "$spec" in *:*) f2rest="${spec#*:}" ;; esac
-            ;;
-    esac
+    local f2rest="" opts=""
+    HOST="${spec%%:*}"
+    case "$spec" in *:*) f2rest="${spec#*:}" ;; esac
     case "$f2rest" in *:*) opts="${f2rest#*:}" ;; esac
     case ",$opts," in *,ro,*|*,readonly,*) MODE="ro" ;; esac
 }

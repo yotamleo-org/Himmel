@@ -342,7 +342,6 @@ done <<'SHAPES_EOF'
 /tmp/a){/graphify
 "/tmp/a){/graphify"
 '/tmp/a){/graphify'
-c:/a){/graphify
 sudo /tmp/a){/graphify
 env FOO=1 /tmp/a){/graphify
 echo a ; /tmp/a){/graphify

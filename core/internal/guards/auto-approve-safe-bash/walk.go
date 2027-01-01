@@ -9,7 +9,7 @@ var (
 	slashes   = regexp.MustCompile(`/+`)
 	dotEnd    = regexp.MustCompile(`/\.(/)?$`)
 	backs     = regexp.MustCompile(`\\+`)
-	rootForms = regexp.MustCompile(`^(//?|/[A-Za-z]/?|[A-Za-z]:[\\/]?|%USERPROFILE%[\\/]?)$`)
+	rootForms = regexp.MustCompile(`^(//?|/[A-Za-z]/?)$`)
 	cdWord    = regexp.MustCompile(`^[A-Za-z0-9._/~+-]+$`)
 )
 
@@ -25,7 +25,7 @@ func rootAnchor(raw string) bool {
 	}
 	if w.home {
 		switch u {
-		case "$HOME", "${HOME}", "$HOME/", "${HOME}/", "$USERPROFILE", "${USERPROFILE}", "$USERPROFILE/", "${USERPROFILE}/", `$USERPROFILE\`, `${USERPROFILE}\`:
+		case "$HOME", "${HOME}", "$HOME/", "${HOME}/":
 			return true
 		}
 	}
@@ -78,7 +78,7 @@ func (c *check) rootwalkFind(seg string) bool {
 		return false
 	}
 	switch base := r.bin[strings.LastIndexByte(r.bin, '/')+1:]; base {
-	case "find", "find.exe":
+	case "find":
 	default:
 		return false
 	}
@@ -346,7 +346,7 @@ func (c *check) walksRoot(seg string) bool {
 		return false
 	}
 	base := r.bin[strings.LastIndexByte(r.bin, '/')+1:]
-	if base == "find" || base == "find.exe" {
+	if base == "find" {
 		return c.findWalksUnproven(r)
 	}
 	w, ok := walkers[base]

@@ -124,11 +124,6 @@ func TestCanonical(t *testing.T) {
 	check(t, os.Mkdir(cwd, 0700))
 	check(t, os.Symlink("../main/a", cwd+"/alias"))
 	check(t, os.Symlink("alias/not/yet", cwd+"/dangling"))
-	drive, err := Canonical(cwd, "C:/repo/file", true)
-	check(t, err)
-	if drive != "C:/repo/file" {
-		t.Errorf("drive path anchored at cwd: %q", drive)
-	}
 	for _, tc := range []struct {
 		path   string
 		follow bool

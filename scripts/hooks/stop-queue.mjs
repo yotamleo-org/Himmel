@@ -119,7 +119,7 @@ export function entryKey(name, payload) {
 }
 
 const ENV_PREFIXES = /^(HIMMEL_|CLAUDE_|WHERE_ARE_WE_|JIRA_NUDGE_|DETACH_)/;
-const ENV_ALWAYS = ['PATH', 'Path', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP'];
+const ENV_ALWAYS = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP'];
 
 const ENV_SYSTEM = new Set([
   'SHELL',

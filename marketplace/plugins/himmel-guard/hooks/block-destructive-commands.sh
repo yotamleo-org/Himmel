@@ -141,10 +141,10 @@ _ere() {
     case $rc:$wr in 0:*) return 0 ;; 1:0) return 1 ;; 1:*) deny "the text for grep broke off with code $wr" ;; esac
     deny "grep ended with code $rc while searching"
 }
-_xwrap='(busybox(\.exe)?|command(\.exe)?([[:space:]]+-[-[:alnum:]]*)*|eval(\.exe)?|xargs\.exe([[:space:]]+(-[adeilnps]'"${CMDVAL}"'|--[admp][a-z-]*'"${CMDVAL}"'|'"${CMDFLG}"'))*|((ba|da|k|mk|z|a)?sh|fish)(\.exe)?([[:space:]]+'"${CMDFLG}"'('"${CMDVAL}"')?)*[[:space:]]+-[[:alnum:]]*c[[:alnum:]]*)[[:space:]]+'
+_xwrap='(busybox|command([[:space:]]+-[-[:alnum:]]*)*|eval|((ba|da|k|mk|z|a)?sh|fish)([[:space:]]+'"${CMDFLG}"'('"${CMDVAL}"')?)*[[:space:]]+-[[:alnum:]]*c[[:alnum:]]*)[[:space:]]+'
 MASS_PFX="${CMDPOS_PFX_X}(${_xwrap}${CMDPOS_PFX_X})*"
 MASS_CMDPOS="${CMDPOS}(${_xwrap}${CMDPOS_PFX_X})*"
-FIND_VERB_PAT="${MASS_CMDPOS}"'find(\.exe)?[[:space:]]'
+FIND_VERB_PAT="${MASS_CMDPOS}"'find[[:space:]]'
 _find_delete() {
     local s=$1 pre
     if [[ $s == *[[:space:]]-delete ]]; then
@@ -156,11 +156,11 @@ _find_delete() {
     fi
     _ere "$pre" "$FIND_VERB_PAT"
 }
-FIND_RM_PAT='[[:space:]]-(exec|execdir|ok|okdir|x|-exec|-exec-batch)[[:space:]]+'"${MASS_PFX}"'rm(\.exe)?([^[:alnum:]_.-]|$)'
+FIND_RM_PAT='[[:space:]]-(exec|execdir|ok|okdir|x|-exec|-exec-batch)[[:space:]]+'"${MASS_PFX}"'rm([^[:alnum:]_.-]|$)'
 _find_rm() {
     case $1 in *-exec*rm*|*-ok*rm*|*-x*rm*) _ere "$1" "$FIND_RM_PAT" ;; *) return 1 ;; esac
 }
-XARGS_RM_PAT="${MASS_CMDPOS}"'xargs(\.exe)?([[:space:]]+(-[adeilnps]'"${CMDVAL}"'|--[admp][a-z-]*'"${CMDVAL}"'|'"${CMDFLG}"'))*[[:space:]]+'"${MASS_PFX}"'rm(\.exe)?([^[:alnum:]_.-]|$)'
+XARGS_RM_PAT="${MASS_CMDPOS}"'xargs([[:space:]]+(-[adeilnps]'"${CMDVAL}"'|--[admp][a-z-]*'"${CMDVAL}"'|'"${CMDFLG}"'))*[[:space:]]+'"${MASS_PFX}"'rm([^[:alnum:]_.-]|$)'
 _hd_carried_clean() {
     local s=$1 i=0 n st=N c p=$'\n' o cl d
     s="${s//<<</}"
@@ -303,11 +303,11 @@ if [[ $rm_scrub_raw == *'<<'* ]]; then
 fi
 rm_scrub="${rm_scrub_raw//$'\n'/;}"
 fi
-RM_R_PAT="${RMPOS}"'rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})['\''"]?-[[:alnum:]_]*r'
+RM_R_PAT="${RMPOS}"'rm([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})['\''"]?-[[:alnum:]_]*r'
 if _rm_at "$rm_scrub" "$RM_R_PAT"; then
     deny "recursive rm"
 fi
-RM_RECURSIVE_PAT="${RMPOS}"'rm(\.exe)?([^[:alnum:]_.-]|$).*--r[a-z-]*([^[:alnum:]_-]|$)'
+RM_RECURSIVE_PAT="${RMPOS}"'rm([^[:alnum:]_.-]|$).*--r[a-z-]*([^[:alnum:]_-]|$)'
 _rm_long_hit=0
 if _rm_at "$rm_scrub" "$RM_RECURSIVE_PAT"; then
     _rm_long_hit=1
@@ -331,8 +331,8 @@ if [[ $rm_join == *'$'* ]]; then
     [[ $REPLY == "$rm_join" ]] || _rm_srcs+=("$REPLY")
 fi
 _sq="'"
-RM_ANSIC_ESC_PAT="(^|[^[:alnum:]_.-])rm(\\.exe)?([^|;&]*)\\\$${_sq}[^${_sq}]*\\\\"
-RM_OPT_DOLLAR_PAT="${RMPOS}"'rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})-[^[:space:]|;&]*\$'
+RM_ANSIC_ESC_PAT="(^|[^[:alnum:]_.-])rm([^|;&]*)\\\$${_sq}[^${_sq}]*\\\\"
+RM_OPT_DOLLAR_PAT="${RMPOS}"'rm([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})-[^[:space:]|;&]*\$'
 for _rm_src in "${_rm_srcs[@]}"; do
 if [[ $_rm_src =~ $RM_ANSIC_ESC_PAT ]]; then
     deny "recursive rm (ANSI-C escape in rm argument)"
@@ -360,38 +360,20 @@ if [[ $rm_norm == *xargs*rm* ]] && { _ere "$rm_norm" "$XARGS_RM_PAT" || _ere "$_
     deny "mass delete (xargs rm)"
 fi
 done
-RM_CONT_PAT="${RMPOS}"'rm(\.exe)?[[:space:]]*\\[[:space:]]*;+[[:space:]]*-[[:alnum:]_]*r'
+RM_CONT_PAT="${RMPOS}"'rm[[:space:]]*\\[[:space:]]*;+[[:space:]]*-[[:alnum:]_]*r'
 for _rm_src in "${_rm_srcs[@]}"; do
 if _rm_at "$_rm_src" "$RM_CONT_PAT"; then
     deny "recursive rm (line continuation)"
 fi
 done
-if contains '(^|[^[:alnum:]_.-])(del|erase|rd|rmdir)(\.exe)?([^[:alnum:]_.-]|$)[^|;&]*/s([^[:alnum:]_.-]|$)'; then
-    deny "recursive Windows delete"
-fi
-if contains "${CMDPOS}"'((format|diskpart|bcdedit)(\.exe)?([^[:alnum:]_.-]|$)|mkfs)'; then
+if contains "${CMDPOS}"'mkfs'; then
     deny "disk/boot mutation"
 fi
-if contains '(^|[^[:alnum:]_.-])cipher(\.exe)?[[:space:]]+/w'; then
-    deny "disk wipe"
-fi
-if contains "${CMDPOS}"'schtasks(\.exe)?[[:space:]]+(/create|/change|/delete|/end|/run|/config)([^[:alnum:]_.-]|$)'; then
-    deny "scheduled-task mutation"
-fi
-if contains "${CMDPOS}"'(taskkill|pskill)(\.exe)?([^[:alnum:]_.-]|$)'; then
+if contains '(^|[^[:alnum:]_.-])kill[[:space:]]+-9'; then
     deny "process termination"
 fi
-if contains '(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9'; then
-    deny "process termination"
-fi
-if contains "${CMDPOS}"'(shutdown|reboot|logoff)(\.exe)?([^[:alnum:]_.-]|$)'; then
+if contains "${CMDPOS}"'(shutdown|reboot)([^[:alnum:]_.-]|$)'; then
     deny "system shutdown"
-fi
-if contains '(^|[^[:alnum:]_.-])reg(\.exe)?[[:space:]]+(add|delete)([[:space:]]|$)'; then
-    deny "registry mutation"
-fi
-if contains "${CMDPOS}"'(icacls|takeown)(\.exe)?([^[:alnum:]_.-]|$)'; then
-    deny "permission mutation"
 fi
 git_default_branch() {
     local ref
@@ -408,7 +390,7 @@ _gp_re_clean="${_gp_w}clean${_gp_w}"
 _gp_re_cforce='[[:space:]]-[a-z0-9]*f|[[:space:]]--f|requireforce'
 _gp_re_push="${_gp_w}push${_gp_w}"
 _gp_re_pforce='--force|[[:space:]]-[a-z0-9]*f|[[:space:]:=]\+'
-_gp_re_text='(^|[^a-z0-9_.-])(git|gh)(\.exe)?([^a-z0-9_-]|$)'
+_gp_re_text='(^|[^a-z0-9_.-])(git|gh)([^a-z0-9_-]|$)'
 # shellcheck disable=SC2016 # a literal `$` in the ERE, not an expansion
 _gp_re_exp='\$(\{[^}]*\}|[a-z_][a-z0-9_]*|[0-9#?*@!$-])'
 _gp_prot=' main master '
@@ -784,18 +766,18 @@ _gp_cmd() {
             esac
             case "$b" in
                 -) _gp_inv $((i + 1)) "$sa" 1 ;;
-                git|git.exe) _gp_inv $((i + 1)) "$sa" 0 ;;
-                gh|gh.exe) _gh_inv $((i + 1)) ;;
-                rm|rm.exe) _rm_inv $((i + 1)) ;;
+                git) _gp_inv $((i + 1)) "$sa" 0 ;;
+                gh) _gh_inv $((i + 1)) ;;
+                rm) _rm_inv $((i + 1)) ;;
             esac
             if [ -n "$b" ]; then i=$((i + 1)); continue; fi
         fi
         if [ "${_gc_k[i]}" != P ]; then
             b=${w##*/}; b=${b##*\\}
             case "$b" in
-                git|git.exe) _gp_inv $((i + 1)) "$sa" 0 ;;
-                gh|gh.exe) _gh_inv $((i + 1)) ;;
-                rm|rm.exe) _rm_inv $((i + 1)) ;;
+                git) _gp_inv $((i + 1)) "$sa" 0 ;;
+                gh) _gh_inv $((i + 1)) ;;
+                rm) _rm_inv $((i + 1)) ;;
             esac
         fi
         i=$((i + 1))
@@ -864,12 +846,12 @@ _gp_lines() {
 }
 
 _gp_body_line() {
-    local l=$1 g='(^|[^[:alnum:]_.-])git(\.exe)?[[:space:]]+'
+    local l=$1 g='(^|[^[:alnum:]_.-])git[[:space:]]+'
     if [[ $l =~ ${g}reset[[:space:]]+--hard([^[:alnum:]_-]|$) ]]; then deny "git reset --hard"; fi
     if [[ $l =~ ${g}clean[[:space:]]+-[[:alnum:]_]*f ]]; then deny "git clean -f"; fi
     if [[ $l =~ ${g}filter-branch([^[:alnum:]_-]|$) ]]; then deny "git filter-branch"; fi
     if [[ $l =~ ${g}push([^[:alnum:]_.-].*)?$ ]]; then
-        l=${BASH_REMATCH[3]}
+        l=${BASH_REMATCH[2]}
         if [[ $l =~ $_gp_re_pforce ]] || [[ $l =~ [[:space:]]\+[^[:space:]] ]]; then deny "force push"; fi
     fi
     return 0
@@ -929,7 +911,7 @@ esac
 if [ "$_rm_long_hit" = 1 ] && { [ "$_rm_flag" = 1 ] || [ "$_rm_blind" = 1 ]; }; then
     deny "recursive rm"
 fi
-_gg='git(\.exe)?[[:space:]]+([^;&|]*[[:space:]])?'
+_gg='git[[:space:]]+([^;&|]*[[:space:]])?'
 if contains "${CMDPOS}${_gg}"'tag[[:space:]]+([^;&|]*[[:space:]])?(-[a-z]*d[a-z]*|--delete)([^[:alnum:]_.-]|$)'; then
     deny "git tag -d"
 fi
@@ -966,15 +948,15 @@ if contains "${CMDPOS}"'export[[:space:]]+destructive_ok='; then
 fi
 _re_asg='[a-z_][a-z0-9_]*=[^[:space:]]*[[:space:]]+'
 _re_pre='\|[[:space:]]*((sudo|env)[[:space:]]+((-[^[:space:]]+|'"$_re_asg"')[[:space:]]*)*)*('"$_re_asg"')*'
-_re_shell='(ba|z|da|k|c|tc)?sh(\.exe)?([^[:alnum:]_.-]|$)'
-_re_bare='(python[0-9.]*|nodejs|node|perl|ruby|php|deno|bun)(\.exe)?([[:space:]]+-[a-z]?)*[[:space:]]*($|[;&|)<>]|[0-9]+>)'
+_re_shell='(ba|z|da|k|c|tc)?sh([^[:alnum:]_.-]|$)'
+_re_bare='(python[0-9.]*|nodejs|node|perl|ruby|php|deno|bun)([[:space:]]+-[a-z]?)*[[:space:]]*($|[;&|)<>]|[0-9]+>)'
 _re_sink="($_re_shell|$_re_bare)"
-_re_dl='(^|[^[:alnum:]_.-])(curl|wget)(\.exe)?'
+_re_dl='(^|[^[:alnum:]_.-])(curl|wget)'
 if contains "$_re_dl"'[^|;&]*'"$_re_pre$_re_sink" \
    || contains "$_re_dl"'[^|;&]*\|[[:space:]]*tee[^|;&]*'"$_re_pre$_re_sink"; then
     deny "remote exec pipe"
 fi
-if contains '(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\.exe)?[[:space:]][^;&|]*(<\(|\$\(|`)[[:space:]]*(curl|wget)(\.exe)?([^[:alnum:]_.-]|$)'; then
+if contains '(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)[[:space:]][^;&|]*(<\(|\$\(|`)[[:space:]]*(curl|wget)([^[:alnum:]_.-]|$)'; then
     deny "remote exec substitution"
 fi
 _remote_dl_run() {
@@ -982,8 +964,8 @@ _remote_dl_run() {
     re="$_re_dl"'[[:space:]]([^;&|]*[[:space:]])?(-[a-z]*o|--output|--output-document)[[:space:]=]*(["'"'"']([^"'"'"']+)["'"'"']|([[:alnum:]_./~-]+))'
     for s in "$cmd_lc" "$cmd_lc_join"; do
         while [[ $s =~ $re ]]; do
-            x=${BASH_REMATCH[7]:-${BASH_REMATCH[8]}}
-            t=${BASH_REMATCH[5]}
+            x=${BASH_REMATCH[6]:-${BASH_REMATCH[7]}}
+            t=${BASH_REMATCH[4]}
             if [[ $t != --* && ${BASH_REMATCH[0]} == *"$t$x" ]]; then x=${t#*o}$x; fi
             rest=${s#*"${BASH_REMATCH[0]}"}
             xr=
@@ -997,7 +979,7 @@ _remote_dl_run() {
                 *) xr+="[$c]" ;;
                 esac
             done
-            run1='(^|[^[:alnum:]_.-])(source|\.|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\.exe)?[[:space:]]+(-[^[:space:]]+[[:space:]]+)*'"$q"'(\./)?'"$xr"'([^[:alnum:]_./~-]|$)'
+            run1='(^|[^[:alnum:]_.-])(source|\.|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)[[:space:]]+(-[^[:space:]]+[[:space:]]+)*'"$q"'(\./)?'"$xr"'([^[:alnum:]_./~-]|$)'
             run2='(^|[;&|])[[:space:]]*'"$q"'(\./)?'"$xr"'([^[:alnum:]_./~-]|$)'
             if [[ $rest =~ $run1 ]] || [[ $rest =~ $run2 ]]; then return 0; fi
             s=$rest

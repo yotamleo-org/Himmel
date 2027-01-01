@@ -3,8 +3,8 @@ package destructive
 import "himmel/core/internal/shell"
 
 const (
-	exePrefix  = `["']?([a-z]:)?(([^[:space:]|;&(` + "`" + `"')]|[)][^({[:space:]])*[)]?[/\\])?`
-	exePrefixX = `["']?([a-z]:)?([^[:space:]|;&` + "`" + `"']*[/\\])?`
+	exePrefix  = `["']?(([^[:space:]|;&(` + "`" + `"')]|[)][^({[:space:]])*[)]?[/\\])?`
+	exePrefixX = `["']?([^[:space:]|;&` + "`" + `"']*[/\\])?`
 	assign     = `[[:alnum:]_]+=('[^']*'|"[^"]*"|[^[:space:]|;&]*)`
 	keyword    = `(do|then|else|elif|if|while|until|function[[:space:]]+[^[:space:]]+|[!]|[{])`
 
@@ -25,8 +25,7 @@ const (
 		`|nohup([[:space:]]+--)?` +
 		`|nice([[:space:]]+(-n` + optValue + `|--a[a-z-]*` + optValue + `|` + optFlag + `))*` +
 		`|time([[:space:]]+(-[of]` + optValue + `|--[of][a-z-]*` + optValue + `|` + optFlag + `))*` +
-		`|xargs([[:space:]]+(-[adeilnps]` + optValue + `|--[admp][a-z-]*` + optValue + `|` + optFlag + `))*` +
-		`|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c`
+		`|xargs([[:space:]]+(-[adeilnps]` + optValue + `|--[admp][a-z-]*` + optValue + `|` + optFlag + `))*`
 
 	cmdPrefix  = `((` + assign + `|` + keyword + `|` + exePrefix + `(` + wrappers + `))[[:space:]]+)*` + exePrefix
 	cmdPrefixX = `((` + assign + `|` + keyword + `|` + exePrefixX + `(` + wrappers + `))[[:space:]]+)*` + exePrefixX
@@ -35,46 +34,45 @@ const (
 	rmPosFlag   = `[[:space:]]-(exec|execdir|ok|okdir|x|-exec|-exec-batch)[[:space:]]+` + cmdPrefixX
 	rmPosPlain  = `(` + cmdPos + `)`
 	rmPosBroad  = `(` + cmdPos + `|` + rmPosFlag + `)`
-	moreWrapper = `(busybox(\.exe)?|command(\.exe)?([[:space:]]+-[-[:alnum:]]*)*|eval(\.exe)?|xargs\.exe([[:space:]]+(-[adeilnps]` + optValue +
-		`|--[admp][a-z-]*` + optValue + `|` + optFlag + `))*|((ba|da|k|mk|z|a)?sh|fish)(\.exe)?([[:space:]]+` + optFlag + `(` + optValue +
+	moreWrapper = `(busybox|command([[:space:]]+-[-[:alnum:]]*)*|eval|((ba|da|k|mk|z|a)?sh|fish)([[:space:]]+` + optFlag + `(` + optValue +
 		`)?)*[[:space:]]+-[[:alnum:]]*c[[:alnum:]]*)[[:space:]]+`
 	massPrefix = cmdPrefixX + `(` + moreWrapper + cmdPrefixX + `)*`
 	massPos    = cmdPos + `(` + moreWrapper + cmdPrefixX + `)*`
 
-	gitPrefix = cmdPos + `git(\.exe)?[[:space:]]+([^;&|]*[[:space:]])?`
+	gitPrefix = cmdPos + `git[[:space:]]+([^;&|]*[[:space:]])?`
 
 	assignArg    = `[a-z_][a-z0-9_]*=[^[:space:]]*[[:space:]]+`
 	pipePrefix   = `\|[[:space:]]*((sudo|env)[[:space:]]+((-[^[:space:]]+|` + assignArg + `)[[:space:]]*)*)*(` + assignArg + `)*`
-	pipeShell    = `(ba|z|da|k|c|tc)?sh(\.exe)?([^[:alnum:]_.-]|$)`
-	pipeInterp   = `(python[0-9.]*|nodejs|node|perl|ruby|php|deno|bun)(\.exe)?([[:space:]]+-[a-z]?)*[[:space:]]*($|[;&|)<>]|[0-9]+>)`
+	pipeShell    = `(ba|z|da|k|c|tc)?sh([^[:alnum:]_.-]|$)`
+	pipeInterp   = `(python[0-9.]*|nodejs|node|perl|ruby|php|deno|bun)([[:space:]]+-[a-z]?)*[[:space:]]*($|[;&|)<>]|[0-9]+>)`
 	pipeSink     = `(` + pipeShell + `|` + pipeInterp + `)`
-	download     = `(^|[^[:alnum:]_.-])(curl|wget)(\.exe)?`
+	download     = `(^|[^[:alnum:]_.-])(curl|wget)`
 	notPathAfter = `([^[:alnum:]_./~-]|$)`
 
-	runInterp = `(^|[^[:alnum:]_.-])(source|\.|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\.exe)?[[:space:]]+(-[^[:space:]]+[[:space:]]+)*["']?(\./)?`
+	runInterp = `(^|[^[:alnum:]_.-])(source|\.|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)[[:space:]]+(-[^[:space:]]+[[:space:]]+)*["']?(\./)?`
 	runBare   = `(^|[;&|])[[:space:]]*["']?(\./)?`
 
 	notWord = `[^a-z0-9_-]`
-	gitArgs = `(^|[^[:alnum:]_.-])git(\.exe)?[[:space:]]+`
+	gitArgs = `(^|[^[:alnum:]_.-])git[[:space:]]+`
 )
 
 var (
 	guestExec     = shell.NewERE(`^bash[ 	]+([A-Za-z0-9_./~-]*/)?scripts/vm/guest-exec\.sh[ 	]+[A-Za-z0-9_-]+([ 	]+--sudo|[ 	]+--timeout[ 	]+[0-9]+)*[ 	]+--([ 	]+'[^']*')+[ 	]*$`)
 	leadExpansion = shell.NewERE(`(^[[:space:]]*|[;&|(` + "`" + `][[:space:]]*)(\$(\{[^}]*\}|[a-z_][a-z0-9_]*(:[a-z]|\[[^]]*\])*|[0-9#?*@!$-]))+[[:space:]]*`)
-	vmPort        = shell.NewERE(`(^|[^[:alnum:]_.-])(ssh|scp|sftp)(\.exe)?[[:space:]][^;&|]*(-[[:alnum:]]*p[[:space:]]*|-o[[:space:]]*["']?port[=[:space:]]+|(ssh|scp|sftp)://[^[:space:]/]*:)(222[2-9]|22[3-9][0-9])([^0-9]|$)`)
+	vmPort        = shell.NewERE(`(^|[^[:alnum:]_.-])(ssh|scp|sftp)[[:space:]][^;&|]*(-[[:alnum:]]*p[[:space:]]*|-o[[:space:]]*["']?port[=[:space:]]+|(ssh|scp|sftp)://[^[:space:]/]*:)(222[2-9]|22[3-9][0-9])([^0-9]|$)`)
 	plainText     = shell.NewERE(`^[[:space:]]*(echo|printf|:)([[:space:]][^];&|<>(){}` + "`" + `$\"*?[!#~']*)?$`)
-	findVerb      = shell.NewERE(massPos + `find(\.exe)?[[:space:]]`)
-	findRm        = shell.NewERE(`[[:space:]]-(exec|execdir|ok|okdir|x|-exec|-exec-batch)[[:space:]]+` + massPrefix + `rm(\.exe)?([^[:alnum:]_.-]|$)`)
-	xargsRm       = shell.NewERE(massPos + `xargs(\.exe)?([[:space:]]+(-[adeilnps]` + optValue + `|--[admp][a-z-]*` + optValue + `|` + optFlag + `))*[[:space:]]+` + massPrefix + `rm(\.exe)?([^[:alnum:]_.-]|$)`)
+	findVerb      = shell.NewERE(massPos + `find[[:space:]]`)
+	findRm        = shell.NewERE(`[[:space:]]-(exec|execdir|ok|okdir|x|-exec|-exec-batch)[[:space:]]+` + massPrefix + `rm([^[:alnum:]_.-]|$)`)
+	xargsRm       = shell.NewERE(massPos + `xargs([[:space:]]+(-[adeilnps]` + optValue + `|--[admp][a-z-]*` + optValue + `|` + optFlag + `))*[[:space:]]+` + massPrefix + `rm([^[:alnum:]_.-]|$)`)
 	openSingle    = shell.NewERE(`<<(-)?[[:space:]]*'([[:alnum:]_]+)'`)
 	openDouble    = shell.NewERE(`<<(-)?[[:space:]]*"([[:alnum:]_]+)"`)
 	commandRm     = shell.NewERE(`command( -[-[:alnum:]]*)* rm`)
-	rmAnsiEscape  = shell.NewERE(`(^|[^[:alnum:]_.-])rm(\.exe)?([^|;&]*)\$'[^']*\\`)
+	rmAnsiEscape  = shell.NewERE(`(^|[^[:alnum:]_.-])rm([^|;&]*)\$'[^']*\\`)
 
-	rmShort     = `rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})['"]?-[[:alnum:]_]*r`
-	rmLong      = `rm(\.exe)?([^[:alnum:]_.-]|$).*--r[a-z-]*([^[:alnum:]_-]|$)`
-	rmDollar    = `rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})-[^[:space:]|;&]*\$`
-	rmContinued = `rm(\.exe)?[[:space:]]*\\[[:space:]]*;+[[:space:]]*-[[:alnum:]_]*r`
+	rmShort     = `rm([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})['"]?-[[:alnum:]_]*r`
+	rmLong      = `rm([^[:alnum:]_.-]|$).*--r[a-z-]*([^[:alnum:]_-]|$)`
+	rmDollar    = `rm([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})-[^[:space:]|;&]*\$`
+	rmContinued = `rm[[:space:]]*\\[[:space:]]*;+[[:space:]]*-[[:alnum:]_]*r`
 	rmPlain     = newRmPatterns(rmPosPlain)
 	rmBroad     = newRmPatterns(rmPosBroad)
 
@@ -89,7 +87,7 @@ var (
 	unresCleanForce = shell.NewERE(`[[:space:]]-[a-z0-9]*f|[[:space:]]--f|requireforce`)
 	unresPush       = shell.NewERE(notWord + `push` + notWord)
 	unresPushForce  = shell.NewERE(`--force|[[:space:]]-[a-z0-9]*f|[[:space:]:=]\+`)
-	gitOrGh         = shell.NewERE(`(^|[^a-z0-9_.-])(git|gh)(\.exe)?([^a-z0-9_-]|$)`)
+	gitOrGh         = shell.NewERE(`(^|[^a-z0-9_.-])(git|gh)([^a-z0-9_-]|$)`)
 	expansion       = shell.NewERE(`\$(\{[^}]*\}|[a-z_][a-z0-9_]*|[0-9#?*@!$-])`)
 	configPair      = shell.NewERE(`^[a-z0-9-]+\.[^=/]+=`)
 
@@ -132,16 +130,10 @@ func newRule(message string, patterns ...string) rule {
 }
 
 var beforeGit = []rule{
-	newRule("recursive Windows delete", `(^|[^[:alnum:]_.-])(del|erase|rd|rmdir)(\.exe)?([^[:alnum:]_.-]|$)[^|;&]*/s([^[:alnum:]_.-]|$)`),
-	newRule("disk/boot mutation", cmdPos+`((format|diskpart|bcdedit)(\.exe)?([^[:alnum:]_.-]|$)|mkfs)`),
-	newRule("disk wipe", `(^|[^[:alnum:]_.-])cipher(\.exe)?[[:space:]]+/w`),
-	newRule("scheduled-task mutation", cmdPos+`schtasks(\.exe)?[[:space:]]+(/create|/change|/delete|/end|/run|/config)([^[:alnum:]_.-]|$)`),
-	newRule("process termination", cmdPos+`(taskkill|pskill)(\.exe)?([^[:alnum:]_.-]|$)`),
-	newRule("process termination", `(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9`),
+	newRule("disk/boot mutation", cmdPos+`mkfs`),
+	newRule("process termination", `(^|[^[:alnum:]_.-])kill[[:space:]]+-9`),
 	newRule("process termination", `(^|[^[:alnum:]_.-])kill[[:space:]]+(-(sig)?kill|(-[sn][[:space:]]*|--signal[=[:space:]][[:space:]]*)["']?((sig)?kill|9))([^[:alnum:]_]|$)`),
-	newRule("system shutdown", cmdPos+`(shutdown|reboot|logoff)(\.exe)?([^[:alnum:]_.-]|$)`),
-	newRule("registry mutation", `(^|[^[:alnum:]_.-])reg(\.exe)?[[:space:]]+(add|delete)([[:space:]]|$)`),
-	newRule("permission mutation", cmdPos+`(icacls|takeown)(\.exe)?([^[:alnum:]_.-]|$)`),
+	newRule("system shutdown", cmdPos+`(shutdown|reboot)([^[:alnum:]_.-]|$)`),
 }
 
 var tagDelete = newRule("git tag -d", gitPrefix+`tag[[:space:]]+([^;&|]*[[:space:]])?(-[a-z]*d[a-z]*|--delete)([^[:alnum:]_.-]|$)`)
@@ -157,7 +149,7 @@ var afterGit = []rule{
 	newRule("pre-commit uninstall", cmdPos+`pre-commit[[:space:]]+uninstall([^[:alnum:]_.-]|$)`),
 	newRule("export DESTRUCTIVE_OK", cmdPos+`export[[:space:]]+destructive_ok=`),
 	newRule("remote exec pipe", download+`[^|;&]*`+pipePrefix+pipeSink, download+`[^|;&]*\|[[:space:]]*tee[^|;&]*`+pipePrefix+pipeSink),
-	newRule("remote exec substitution", `(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\.exe)?[[:space:]][^;&|]*(<\(|\$\(|`+"`"+`)[[:space:]]*(curl|wget)(\.exe)?([^[:alnum:]_.-]|$)`),
+	newRule("remote exec substitution", `(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)[[:space:]][^;&|]*(<\(|\$\(|`+"`"+`)[[:space:]]*(curl|wget)([^[:alnum:]_.-]|$)`),
 }
 var (
 	hardOptions     = []string{"--h", "--ha", "--har", "--hard"}

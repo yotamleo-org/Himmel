@@ -15,7 +15,7 @@
 # Detection model (docker|podman run|exec|create, plus `docker cp`):
 #   * Bind-mount of a SECRET-BEARING host path → block in ANY mode (:ro or :rw):
 #       /  /etc  /root  the docker socket  $HOME (itself)  $HOME dotdirs
-#       (.ssh .aws .gnupg .kube .docker .config)  C:\Users\<user> (Windows home).
+#       (.ssh .aws .gnupg .kube .docker .config).
 #     /home is NOT a blanket prefix — $HOME/Documents/proj is allowed.
 #   * Bind-mount of a SYSTEM-INTEGRITY host path → block only when WRITABLE:
 #       /usr /bin /sbin /lib /lib64 /boot /var /sys /proc /dev
@@ -30,9 +30,7 @@
 #   * docker cp <hostpath> …  → block when a host-path arg is secret-bearing.
 #
 # Path is NORMALISED before matching: leading ~ and literal $HOME/${HOME} expand
-# to $HOME; $PWD/${PWD} and relative paths are project-local (allowed); Windows
-# `C:\…` backslashes → `/` and the drive colon is preserved when splitting
-# `-v HOST:CTR[:opts]`; /./ , /../ , // and trailing / are collapsed.
+# to $HOME; $PWD/${PWD} and relative paths are project-local (allowed); /./ , /../ , // and trailing / are collapsed.
 #
 # Accepted limitations (gate = common privesc shapes, not a determined attacker):
 #   * docker exec into an ALREADY-privileged container (prior state, invisible).
@@ -110,10 +108,7 @@ strip_quotes() {
 }
 
 collapse_path() {
-    local p="$1" prefix="" comp stack=""
-    case "$p" in
-        [A-Za-z]:/*) prefix="${p%%:*}:"; p="${p#*:}" ;;
-    esac
+    local p="$1" comp stack=""
     local oldIFS="$IFS"; IFS='/'
     for comp in $p; do
         case "$comp" in
@@ -124,7 +119,7 @@ collapse_path() {
     done
     IFS="$oldIFS"
     [ -z "$stack" ] && stack="/"
-    printf '%s%s' "$prefix" "$stack"
+    printf '%s' "$stack"
 }
 
 normalise_path() {
@@ -143,7 +138,6 @@ normalise_path() {
     esac
     case "$p" in
         /*) ;;
-        [A-Za-z]:/*) ;;
         *) printf '%s' "__PROJECTLOCAL__"; return ;;
     esac
     collapse_path "$p"
@@ -175,18 +169,6 @@ classify_path() {
         esac
     fi
     case "$p" in
-        [A-Za-z]:/[Uu]sers/*)
-            local rest="${p#*:/[Uu]sers/}"
-            case "$rest" in
-                */*) ;;
-                *) return 0 ;;
-            esac
-            case "$rest" in
-                */.ssh|*/.ssh/*|*/.aws|*/.aws/*|*/.gnupg|*/.gnupg/*|*/.kube|*/.kube/*|*/.docker|*/.docker/*|*/.config|*/.config/*) return 0 ;;
-            esac
-            ;;
-    esac
-    case "$p" in
         /usr|/usr/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib64|/lib64/*|/boot|/boot/*|/var|/var/*|/sys|/sys/*|/proc|/proc/*|/dev|/dev/*)
             [ "$mode" = "rw" ] && return 0
             return 1 ;;
@@ -196,7 +178,7 @@ classify_path() {
 
 host_is_path() {
     case "$1" in
-        /*|'~'*|'$'*|[A-Za-z]:[\\/]*) return 0 ;;
+        /*|'~'*|'$'*) return 0 ;;
         './'*|'../'*|.) return 0 ;;
     esac
     return 1
@@ -206,18 +188,9 @@ HOST=""; MODE="rw"
 parse_v_spec() {
     local spec; spec=$(strip_quotes "$1")
     HOST=""; MODE="rw"
-    local tail="" f2rest="" opts=""
-    case "$spec" in
-        [A-Za-z]:[\\/]*)
-            local drive="${spec%%:*}"; tail="${spec#*:}"
-            HOST="${drive}:${tail%%:*}"
-            case "$tail" in *:*) f2rest="${tail#*:}" ;; esac
-            ;;
-        *)
-            HOST="${spec%%:*}"
-            case "$spec" in *:*) f2rest="${spec#*:}" ;; esac
-            ;;
-    esac
+    local f2rest="" opts=""
+    HOST="${spec%%:*}"
+    case "$spec" in *:*) f2rest="${spec#*:}" ;; esac
     case "$f2rest" in *:*) opts="${f2rest#*:}" ;; esac
     case ",$opts," in *,ro,*|*,readonly,*) MODE="ro" ;; esac
 }

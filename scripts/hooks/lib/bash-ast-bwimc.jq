@@ -31,7 +31,7 @@
 
 import "bash-ast" as ba;
 
-def isabs: test("^(/|[A-Za-z]:[/\\\\])");
+def isabs: startswith("/");
 def pjoin($b; $p): if ($p | isabs) then $p else ($b | sub("/+$"; "")) + "/" + $p end;
 def mfo($v; $mode):
   if $mode == "entry" and ($v | test("(/|/\\.|/\\.\\.)$|^\\.\\.?$")) then "follow" else $mode end;
@@ -330,8 +330,7 @@ def v_rsync($a; $st):
   go(0; {dd: false, ops: []}) as $s
   | if ($s.ops | length) < 2 then []
     else $s.ops[-1] as $d | ($d.v // $d.raw) as $v
-      | if ($v | test("^[A-Za-z]:[/\\\\]")) then target($d; "follow"; $st)
-        elif ($v | startswith("rsync://")) or ($v | split("/")[0] | test(":")) then []
+      | if ($v | startswith("rsync://")) or ($v | split("/")[0] | test(":")) then []
         else target($d; "follow"; $st) end end;
 
 def v_dd($a; $st):
@@ -423,7 +422,7 @@ def go($st):
     else $a[0] as $p | $a[1:] as $rest
     | if $p.k == "amb" then {r: rec_deny($p.ak; $p.raw; ($p.why // "")), st: $st}
       elif $p.k != "lit" then {r: [], st: $st}
-      else ($p.v | base_of | ascii_downcase | sub("\\.exe$"; "")) as $n
+      else ($p.v | base_of | ascii_downcase) as $n
       | ($rest | map(tv)) as $t
       | def after($i): call($rest[$i:]; $R; $st);
         def keep($r): {r: $r, st: $st};

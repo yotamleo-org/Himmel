@@ -84,7 +84,7 @@ repo_dir=""
 branch=""
 branch_src=""
 case "$path" in
-    /*|[A-Za-z]:*)
+    /*)
         file_dir=$(dirname "$path")
         while [ -n "$file_dir" ] && [ ! -d "$file_dir" ]; do
             file_parent=$(dirname "$file_dir")
@@ -108,7 +108,7 @@ gitpath() {
     local p
     p=$(git -C "$repo_dir" rev-parse --git-path "$1" 2>/dev/null) || return 1
     case "$p" in
-        /*|[A-Za-z]:*) printf '%s\n' "$p" ;;
+        /*) printf '%s\n' "$p" ;;
         *) printf '%s/%s\n' "$repo_dir" "$p" ;;
     esac
 }
@@ -167,7 +167,7 @@ else
     state_base=$(git -C "$repo_dir" rev-parse --git-common-dir 2>/dev/null || true)
     [ -n "$state_base" ] || exit 0
     case "$state_base" in
-        /*|[A-Za-z]:*) ;;
+        /*) ;;
         *) state_base="$repo_dir/$state_base" ;;
     esac
     state_base="$state_base/inline-impl-spent"

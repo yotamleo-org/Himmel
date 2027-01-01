@@ -84,7 +84,7 @@ set -uo pipefail
 
 looks_like_absolute_path() {
     case "$1" in
-        /*|[A-Za-z]:[/\\]*) return 0 ;;
+        /*) return 0 ;;
         *) return 1 ;;
     esac
 }

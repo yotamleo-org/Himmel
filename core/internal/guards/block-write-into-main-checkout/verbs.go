@@ -244,7 +244,7 @@ func (g *guard) lastOperand(ops []string) {
 		return
 	}
 	dst := ops[len(ops)-1]
-	if !g.drive(dst) && (strings.HasPrefix(dst, "rsync://") || strings.Contains(before(dst, "/"), ":")) {
+	if strings.HasPrefix(dst, "rsync://") || strings.Contains(before(dst, "/"), ":") {
 		return
 	}
 	g.target(dst, follow)

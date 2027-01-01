@@ -374,18 +374,6 @@ shell_word_value() {
             if [ "$nx" = '(' ]; then
                 SW_VALUE+="$c"; i=$((i + 1)); continue
             fi
-            if [ "${s:$i:14}" = '${USERPROFILE}' ]; then
-                SW_VALUE+=""'${USERPROFILE}'; SW_EXPANDS_HOME=1
-                i=$((i + 14)); continue
-            fi
-            if [ "${s:$i:12}" = '$USERPROFILE' ]; then
-                case "${SC[i + 12]-}" in
-                    [A-Za-z0-9_]) ;;
-                    *)
-                        SW_VALUE+=""'$USERPROFILE'; SW_EXPANDS_HOME=1
-                        i=$((i + 12)); continue ;;
-                esac
-            fi
             if [ "${s:$i:7}" = '${HOME}' ]; then
                 SW_VALUE+=""'${HOME}'; SW_EXPANDS_HOME=1
                 i=$((i + 7)); continue
@@ -493,8 +481,6 @@ is_root_anchor() {
     case "$u" in
         /|//)                     return 0 ;;
         /[A-Za-z]|/[A-Za-z]/)     return 0 ;;
-        [A-Za-z]:|[A-Za-z]:\\|[A-Za-z]:/) return 0 ;;
-        '%USERPROFILE%'|"%USERPROFILE%\\"|'%USERPROFILE%/') return 0 ;;
     esac
     if [ "$expands_tilde" -eq 1 ]; then
         # shellcheck disable=SC2088 # literal cooked forms, expansion was tracked from the raw word
@@ -503,9 +489,7 @@ is_root_anchor() {
     if [ "$expands_home" -eq 1 ]; then
         # shellcheck disable=SC2016 # literal raw expansion forms, never this hook's environment
         case "$u" in
-            '$HOME'|'${HOME}'|'$HOME/'|'${HOME}/'|\
-            '$USERPROFILE'|'${USERPROFILE}'|'$USERPROFILE/'|'${USERPROFILE}/'|\
-            "\$USERPROFILE\\"|"\${USERPROFILE}\\") return 0 ;;
+            '$HOME'|'${HOME}'|'$HOME/'|'${HOME}/') return 0 ;;
         esac
     fi
     return 1
@@ -552,7 +536,7 @@ segment_is_rootwalk_find() {
     TOK_CR_WORD=1; resolve_seg_binary "$1"; TOK_CR_WORD=0
     [ "$RB_STATUS" = bin ] || return 1
     case "$RB_BIN" in
-        find|find.exe|*/find|*/find.exe) ;;
+        find|*/find) ;;
         *) return 1 ;;
     esac
     local -a a=("${RB_TOKENS[@]}")
@@ -714,7 +698,7 @@ segment_walks_root() {
         tree)             SW_REC=1; nov='adlfiqNQpugshDFvrtcnCxA'; val='LIPoHT'; rl='' ;;
         ls)               nov='aAcCdFfgGhHiklLmnoprsStuUvxX1'; val=''; rl='R' ;;
         grep|egrep|fgrep) nov='iInvwxcLlqsHhoaEFGPzZbTUV0123456789'; val='efmABCdD'; rl='rR' ;;
-        find|find.exe)    sw_find_walks_unproven_cwd; return ;;
+        find)    sw_find_walks_unproven_cwd; return ;;
         *) return 1 ;;
     esac
     a=("${RB_TOKENS[@]}"); total=${#a[@]}; ops=(); opr=()
@@ -1136,12 +1120,8 @@ ql_word_literal() {
 }
 
 ql_abs_path() {
-    local p="$1" d
+    local p="$1"
     case "$p" in
-        [A-Za-z]:[/\\]*)
-            p=$(printf '%s' "$p" | tr "\\\\" '/')
-            d=$(printf '%s' "${p%%:*}" | tr '[:upper:]' '[:lower:]')
-            QC="$p"; QN="/$d${p#?:}" ;;
         //*) return 1 ;;
         /*)
             case "$p" in *"\\"*) return 1 ;; esac

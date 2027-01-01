@@ -183,7 +183,6 @@ for c in \
     'gh -R o/r repo delete' \
     'gh --repo o/r secret set A' \
     'gh -R o/r pr merge 1 --admin' \
-    'gh.exe repo delete o/r' \
     'sudo gh repo delete o/r' \
     'GH repo DELETE o/r' \
     'true; gh repo delete o/r' \

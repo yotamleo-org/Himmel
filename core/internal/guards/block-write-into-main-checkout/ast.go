@@ -280,7 +280,7 @@ func lastIs(p string, names ...string) bool {
 }
 
 func isAbs(p string) bool {
-	return strings.HasPrefix(p, "/") || len(p) > 2 && isLetter(p[0]) && p[1] == ':' && (p[2] == '/' || p[2] == '\\')
+	return strings.HasPrefix(p, "/")
 }
 
 func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }

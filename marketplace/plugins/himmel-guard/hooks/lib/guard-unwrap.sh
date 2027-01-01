@@ -155,7 +155,6 @@ _gu_shell_bodies() {
     j=0
     while [ "$j" -lt "$n" ]; do
         b=${ST_W[idx[j]]##*/}
-        b=${b%.exe}
         case "$GU_SHELLS" in
             *" $b "*) ;;
             *) j=$((j + 1)); continue ;;
@@ -335,7 +334,7 @@ _gu_started() {
 }
 
 _gu_fallback() {
-    local re_nest='(^|[^A-Za-z0-9_.-])(ba|z|da|k|mk|a|ya|po)?sh(\.exe)?["'"'"']?[[:space:]]+([-+][A-Za-z]*[[:space:]]+)*["'"'"']?[-+][A-Za-z]*c'
+    local re_nest='(^|[^A-Za-z0-9_.-])(ba|z|da|k|mk|a|ya|po)?sh["'"'"']?[[:space:]]+([-+][A-Za-z]*[[:space:]]+)*["'"'"']?[-+][A-Za-z]*c'
     local re_eval='(^|[;&|(`[:space:]])eval[[:space:]]'
     local re_split='(^|[;&|(`]|\$\()[[:space:]]*[A-Za-z0-9_./-]*[A-Za-z0-9_./-]["'"'"'\\][^[:space:]]*'
     [[ $1 =~ $re_nest ]] && return 0
