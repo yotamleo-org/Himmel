@@ -84,6 +84,24 @@ put scripts/other/r.py "db = sqlite3.connect('file:' + os.path.join(os.environ['
 lint
 want "LG4 mode=ro twin exits 0" 0
 
+echo "== LG4b: the usage database =="
+mkroot
+put scripts/other/t.sh 'sqlite3 "$HIMMEL_TELEMETRY_DB_DIR/himmel-telemetry.db" "DELETE FROM hook_runs;"'
+put scripts/other/t.mjs "const db = new DatabaseSync('himmel-telemetry.db');"
+lint
+want "LG4b write exits 1" 1
+named "LG4b sqlite3 write is named" "scripts/other/t.sh:1 sqlite3"
+named "LG4b node write is named" "scripts/other/t.mjs:1 DatabaseSync"
+mkroot
+put scripts/other/t.sh 'sqlite3 -readonly himmel-telemetry.db "SELECT 1;"'
+lint
+want "LG4b -readonly twin exits 0" 0
+mkroot
+put scripts/lib/go-gate.sh 'sqlite3 -readonly himmel-telemetry.db "SELECT 1;"'
+lint
+want "LG4b a merge gate that reads it exits 1" 1
+if has "TELEMETRY-GATE-ISOLATION scripts/lib/go-gate.sh:1"; then pass "LG4b the gate is named"; else fail "LG4b the gate is named: $OUT"; fi
+
 echo "== LG5: the real tree =="
 OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
 want "LG5 real tree exits 0" 0

@@ -598,6 +598,16 @@ test('a plan made without a live ingest is not applicable and apply refuses it',
   assert.deepEqual(f.deletes(), []);
 });
 
+test('apply refuses an empty plan once the store is gone', async (t) => {
+  const f = u4Fixture(t, { threads: [root()] });
+  await f.run(['plan']);
+  assert.deepEqual(f.ids(), []);
+  assert.equal(f.plan().applicable, true);
+  delete f.deps.ingest;
+  assert.equal(await f.apply(), 1);
+  assert.match(f.report().halted_reason, /store is removed/);
+});
+
 test('apply deletes through the CLI and reads completion from the list', async (t) => {
   const f = u4Fixture(t);
   await f.run(['plan']);

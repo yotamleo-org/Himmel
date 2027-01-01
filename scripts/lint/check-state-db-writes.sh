@@ -21,7 +21,8 @@ if [ -z "$root" ]; then
 fi
 root="$(cd "$root" 2>/dev/null && pwd)" || { echo "check-state-db-writes: no such root" >&2; exit 2; }
 
-NAME_RE='himmel-state\.db|HIMMEL_STATE_DB_DIR'
+NAME_RE='himmel-(state|telemetry)\.db|HIMMEL_(STATE|TELEMETRY)_DB_DIR'
+TELEMETRY_RE='himmel-telemetry\.db|HIMMEL_TELEMETRY_DB_DIR'
 
 scope() {
     local f="${1#./}" rel
@@ -198,6 +199,15 @@ $hits"; fi
 done <<EOF
 $matching
 EOF
+
+# The merge gate must not depend on usage figures.
+for gate in scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/go.sh \
+    scripts/lib/go-gate.sh scripts/handover/merge-on-green.sh; do
+    [ -f "$root/$gate" ] || continue
+    if hit="$(grep -nE "$TELEMETRY_RE" "$root/$gate")"; then
+        echo "TELEMETRY-GATE-ISOLATION $gate:${hit%%:*}"; rc=1
+    fi
+done
 
 [ "$rc" -eq 0 ] && echo "state-db-writes: ok"
 exit "$rc"

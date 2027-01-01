@@ -418,6 +418,8 @@ async function apply(argv, deps) {
   const report = { deleted: [], skipped: [], pending: [], halted_reason: null };
   let id = null;
   try {
+    const live = await (deps.ingest || readIngest)(cli.env);
+    if (!live.live) throw new Error(`the telemetry ingest is not live: ${live.reason}`);
     for (const entry of body.threads) {
       if (report.deleted.length + report.pending.length >= APPLY_CAP) break;
       id = entry.threadId;
@@ -450,7 +452,7 @@ async function apply(argv, deps) {
       if (!listed) report.deleted.push(report.pending.pop());
     }
   } catch (e) {
-    report.halted_reason = `at ${id}: ${e.message}`;
+    report.halted_reason = id ? `at ${id}: ${e.message}` : e.message;
   }
   say(JSON.stringify(report));
   return report.halted_reason ? 1 : 0;
