@@ -16,9 +16,18 @@ rc=$?
 printf '%s\n' "$out"
 [[ $rc -eq 0 ]] || fail "a declared mutation target does not resolve"
 
-mkdir -p scripts/evidence/drivers/planted || exit 2
-printf '# mutate: %s:999999\n' "$check" > scripts/evidence/drivers/planted/1.sh || exit 2
-out=$(bash "$check" 2>&1)
+w="$(mktemp -d "${TMPDIR:?}/ev-13010.XXXXXX")" || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+git archive HEAD | tar -x -C "$w" || exit 2
+out=$(MUTATE_TARGETS_ROOT="$w" bash "$check" 2>&1)
+rc=$?
+printf '%s\n' "$out"
+[[ $out == *", 0 left to the nightly run"* ]] || fail "some targets were not checked"
+[[ $rc -eq 0 ]] || fail "a target that the first run left out does not resolve"
+
+mkdir -p "$w/scripts/evidence/drivers/planted" || exit 2
+printf '# mutate: %s:999999\n' "$check" > "$w/scripts/evidence/drivers/planted/1.sh" || exit 2
+out=$(MUTATE_TARGETS_ROOT="$w" bash "$check" 2>&1)
 rc=$?
 printf '%s\n' "$out"
 [[ $out == *"FAIL scripts/evidence/drivers/planted/1.sh"* ]] || fail "the broken target was not reported"
