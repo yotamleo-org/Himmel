@@ -1,28 +1,6 @@
 #!/usr/bin/env node
 // Gemini Batch API runner: many tool-free prompts in ONE batchGenerateContent job at the table's batch rate
-// (half the standard rate), for non-interactive callers only (it waits for the whole batch). Same roster, key file,
-// cap and reserve / settle ledger as gemini-api.mjs.
-//
-// Usage: node gemini-batch.mjs --requests-file F --model M --max-budget-usd N --corpus C --purpose P  (no other flags)
-//        F is JSONL, one {"key": "<id>", "prompt": "<text>"} per line; a key is 1 to 64 of A-Z a-z 0-9 _ . : - and
-//        unique. At most 8 MiB. stdout is one JSON line per request in file order:
-//        {"key", "ok": true, "result"} or {"key", "ok": false, "error"} (an incomplete answer adds "result").
-// Env:   as gemini-api.mjs, plus [HIMMEL_GEMINI_POLL_MS=<ms>] the poll interval (default 30000).
-//        HIMMEL_API_CALL_TIMEOUT_S is how long the run waits for the batch (default 3600); at that age a best-effort
-//        cancel is sent and the reservation stays unknown. Batch reservations use the ledger's `batch` job kind, so
-//        they hold maximum_usd until reconciled, never zero-sweep, persist submission intent before create and the
-//        provider batch name on create, and remain inline-only (no Gemini Files uploads; output files/ refs from
-//        validated 2xx create or poll responses are deleted best-effort in finally once settled, failed DELETE is
-//        reported on stderr, unsettled files are retained with a stderr note for reconciliation, and input file refs
-//        are never deleted).
-// The spend is bounded before the request: every request gets the same maxOutputTokens, derived from the budget, the
-//        batch output price and an upper bound of all the inputs. A cached input token is billed at the batch input
-//        rate (the price page states no batch cache rate), so the cost is never understated.
-// Exit:  0 the batch succeeded (a request may still be ok false); 1 the batch failed or its usage is unusable (cost
-//        unknown, the reservation is marked unknown; a create refused with non-key 4xx except 408/409 settles at 0),
-//        or ledger settlement failed after emitting priced results (reported on stderr for reconciliation);
-//        2 a refusal before any request; 6 the key was rejected (on create or poll);
-//        124 the wait timed out.
+// (half the standard rate), for non-interactive callers only (it waits for the whole batch).
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { creditState } from '../lib/api-credit-state.mjs';
@@ -271,6 +249,17 @@ async function main() {
   }
 }
 
+if ((process.argv[2] === '-h' || process.argv[2] === '--help')) {
+  process.stdout.write(`gemini-batch.mjs: many tool-free prompts in one Gemini batch job at half price. It waits for the batch.
+Usage: node gemini-batch.mjs --requests-file F --model M --max-budget-usd N --corpus C --purpose P
+F is JSONL, one {"key": "<id>", "prompt": "<text>"} per line, at most 8 MiB. Stdout: one JSON line per request.
+Env: as gemini-api.mjs, plus HIMMEL_GEMINI_POLL_MS (default 30000). HIMMEL_API_CALL_TIMEOUT_S (default 3600)
+is how long it waits; then it tries to cancel a batch whose id it has, and the reservation stays unknown until reconciled.
+Exit: 0 batch succeeded (a request may still be ok false); 1 failed, unusable usage or unsettled;
+2 refused before any request; 6 key rejected; 124 wait timed out.
+`);
+  process.exit(2);
+}
 main().then(finish, async (e) => {
   if (e instanceof Refusal) {
     process.stderr.write(`gemini-batch: refused: ${e.message}\n`);

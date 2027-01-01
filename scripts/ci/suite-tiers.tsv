@@ -78,7 +78,6 @@ marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	local	behaviou
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	pr	static-gate
 marketplace/plugins/obsidian-triage/tests/test-triage-mark-processed.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-url-canonical.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh	pr	static-gate
 marketplace/plugins/obsidian-triage/tests/test-whisper-pin.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-x-media-enrich.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-x-media-hls-ffmpeg.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -375,7 +374,6 @@ scripts/handover/chief-kit/test-chain-state.sh	local	new, behaviour suite for ch
 scripts/handover/chief-kit/test-cancel-runs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-ci-guardrail.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	pr	trust-path
-scripts/handover/chief-kit/test-compacted-check.sh	pr	trust-path
 scripts/handover/chief-kit/test-chief-budget.sh	pr	static-gate
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	local	flow:worker-round-trip
 scripts/handover/chief-kit/test-chief-wait-b.sh	daily	timing suite, runs in the timing-daily job: main cap overrun 2026-11-25; was tier local
@@ -477,7 +475,6 @@ scripts/handover/chief/test-chief-handoff-roundtrip.sh	local	behaviour suite, ba
 scripts/handover/chief/test-chief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-append-cr-bugs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-append-cr-findings.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-artifact-sync.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-auto-commit.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-breadcrumb.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bug.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -494,7 +491,6 @@ scripts/handover/test-hop.sh	local	new since the audit, behaviour suite
 scripts/handover/test-jira-dist-primary-4456.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-handoff-threshold-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-resume-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-worker-timeline.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-launch-record.sh	local	behaviour suite, new
 scripts/handover/test-lessons-sweep.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-librarian-cadence.sh	local	behaviour suite, new
@@ -619,26 +615,11 @@ scripts/hooks/test-block-graphify-egress.sh	pr	guard
 scripts/hooks/test-block-himmel-config-writes.sh	pr	guard
 scripts/hooks/test-block-infra-destroy.sh	pr	guard
 scripts/hooks/test-block-pr-check-args.sh	pr	guard
-scripts/hooks/test-block-primary-git-writes.sh	pr	guard
 scripts/hooks/test-block-read-secrets.sh	pr	guard
 scripts/hooks/test-block-rogue-codex-exec.sh	pr	guard
-scripts/hooks/test-block-terminal-write-fence.sh	pr	guard
 scripts/hooks/test-block-unresolved-cr-merge.sh	pr	guard
 scripts/hooks/test-block-vault-sweep.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-adopted.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-cd.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-forms1.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-forms2.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-forms3.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-forms4.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-matrix3.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-wrappers.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout.sh	pr	guard
 scripts/hooks/test-cadence-approve-engines.sh	pr	guard
 scripts/hooks/test-cadence-deny-background.sh	pr	trust-path
 scripts/hooks/test-cadence-deny-powershell.sh	pr	trust-path
@@ -700,7 +681,6 @@ scripts/hooks/test-install-cr-pre-push-legacy.sh	pr	trust-path
 scripts/hooks/test-install-single-writer-floor.sh	pr	trust-path
 scripts/hooks/test-jira-nudge-on-end.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-launcher-lifecycle-integrity.sh	pr	static-gate
-scripts/hooks/test-lib-test-write-fence-setup.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-log-classifier-denial.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-mcp-policy.sh	pr	trust-path
 scripts/hooks/test-notify-chief-on-prompt.sh	local	behaviour suite, 0 catches in the 400-PR audit window

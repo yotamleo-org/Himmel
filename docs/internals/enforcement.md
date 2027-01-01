@@ -119,7 +119,9 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   resolution, `git diff --cc` semantics), so a merge-forward needs no
   bypass; and CI's `unchecked-mktemp-range` job runs `--range --merge-ref`
   over the PR's net diff so a commit made with the hook skipped is still
-  caught).
+  caught). The gate is himmel-only and stays out of `.pre-commit-hooks.yaml`
+  until it has run at least 14 days on main, over at least 20 merged commits
+  touching `*.sh`, with no false positive.
 - **Runtime pin (not a gate — `/himmel-doctor` C20):** the doctor FAILS (exit 1)
   when the running node major ≠ the `.nvmrc` pin, so the drift stops being
   rediscovered per session. Downgraded to a
@@ -1440,6 +1442,33 @@ So a mac copied onto another finding, head, branch or station does not verify.
 - the chief's `cr-disposition.sh`;
 - the merge-gate lib `scripts/lib/review-ledger-evidence.sh`.
 
+The merge gates read the ledger only at `<git-common-dir>/cr-critic-scores.jsonl`: `CR_LEDGER`
+may move where rows are written, never what a gate reads.
+
+How the merge gates read CodeRabbit (`scripts/lib/coderabbit-signal.sh`,
+`scripts/lib/coderabbit-body-findings.sh`):
+
+- It posts its verdict as a commit status, never as a check run, and only the
+  `/commits/<sha>/statuses` list names the creator. The gates match the numeric user id,
+  because a login or display name can be changed or imitated.
+- A status `success` whose description says it skipped is no review. The gate looks for the
+  skip words and does not require a known good text: a reworded good text would otherwise
+  block every pull request at once.
+- For the current head, the findings in a review body come from the latest review that has a
+  body, never from a sum: with a sum, a finding once posted would block that head for ever. An
+  empty later review is passed over, because it would read as zero findings. While the current head
+  has no review with a body, the outside-diff findings of the latest such review at each earlier
+  head count: `check-ci.sh` then wants each of them settled. Nitpicks there do not.
+- A body that names a section or carries finding markers but yields no count is an error, not
+  zero findings: the text has no fixed format and can change.
+
+**Clearing git's own variables.** `git_clean` and `git_env_scrub` (`scripts/lib/git-clean.sh`)
+drop the variables that point git at another repository. In a running git hook `GIT_INDEX_FILE`
+can be real: under `commit -a` it names the index being committed. A script that may run as a
+hook and reads staged changes must not call `git_env_scrub` for the whole file; it uses
+`git_clean` on the single lookup that does not read the index. `GIT_NO_REPLACE_OBJECTS` is left
+alone on purpose: callers set it as protection, and clearing it would let replace refs in again.
+
 The helper drops a lowering amend that fails to verify, so the finding stays
 open. Amends that do not lower a finding (`agreed`, crit, a reason) pass
 unsigned. If the helper is missing, the reader fails closed.
@@ -1824,7 +1853,10 @@ Dependencies: `jq` plus GNU `realpath -m` or `python3` (see `scripts/hooks/block
 
 ### `block-write-into-main-checkout.sh` — Bash-mediated primary-checkout write fence
 
-PreToolUse on `Bash`. The PREVENTION half of the primary-checkout write pair —
+No hook list starts this program any more; it stays in the repository. What
+follows describes what it does when it is started as a PreToolUse hook on `Bash`.
+
+The PREVENTION half of the primary-checkout write pair —
 `detect-dirty-primary.sh` (documented in the PostToolUse section below) is
 the DETECTION half. `block-edit-on-main.sh` above only fires on
 `Edit|Write|MultiEdit|NotebookEdit`, so a Bash-mediated write (`cat >`,
@@ -1834,8 +1866,6 @@ protected checkout (a repo's primary checkout, per the same git-dir ==
 git-common-dir discriminator `block-edit-on-main.sh` and
 `block-edit-live-settings.sh` use) rather than the worktree the session is
 scoped to.
-
-Spec: `scripts/hooks/test-block-write-into-main-checkout.sh`.
 
 **Git subcommands aimed at a protected checkout.** A git
 command rewrites a checkout's tree, index, HEAD, refs or config without naming
@@ -1999,8 +2029,7 @@ payloads:
 
 Still unmodelled from a linked worktree's own cwd: `tag` and `reflog
 expire|delete` writes, and any other branch create/delete/rename — same
-residual class, narrower now. Spec:
-`scripts/hooks/test-block-primary-git-writes.sh`.
+residual class, narrower now.
 
 **KNOWN FAIL-OPEN SHAPES — CLOSED.** This section previously
 listed TWO open shapes; the primary-write fence's sixth and final review round found four
@@ -2259,6 +2288,20 @@ assignment name, a `$`/glob command word (any `$`/glob word for
 `$'…'`, `case`, an unterminated quote) falls back to the text rules above, and
 the tar/unzip/checkout mode checks fail closed on it.
 
+**A saved note is plain text when its targets are written out.** When every
+command is `cat` or `tee` and one of them reads a heredoc, the guard drops the
+heredoc text before it judges the command, so the note may name a settings
+file. Each target (every `tee` word, every `>` and `>>` of both) must be written
+out in the command: no variable other than `$HOME` or a leading `$PWD` (read as
+`.`), no substitution, no wildcard, and no path under `/dev/` or `/proc/`. A
+note that fails only on a target is judged as a whole command, and if that
+refuses it the refusal says the target must be written out. The
+text itself must hold no expansion and no backslash. A commit message in a
+quoted heredoc is read the same way. Every other command is judged as a whole,
+its heredoc text included. A `>` target under `$HOME`, `~` or `$PWD` counts as
+written out only if the note does not name that variable itself; a `tee` target does
+either way.
+
 Word boundaries around the verbs and around `cd` are the **complement of a
 word character**, not a list of shell metacharacters. An enumerated class
 missed `(`, `\`, `"` and `'` in successive review rounds. The complement
@@ -2281,8 +2324,8 @@ Line continuations are joined before this check, because bash joins
 **Accepted false denies** (each has a test row): a harmless `cd` plus a
 worktree-settings mention; any `..` beside a worktree-settings mention
 (`cp ../notes.txt .claude/settings.json`); any `$'` beside a `settings` or
-`claude` substring, even for the worktree's own copy; a `cat >> other.md` whose heredoc
-prose names `settings.json` (the hook does not parse where the bytes land);
+`claude` substring, even for the worktree's own copy; a heredoc whose
+text names `settings.json` in any command but such a saved note or commit message;
 a PowerShell read of the file piped or redirected onward (the Bash arm
 allows the read-only chains above); and a worktree's own
 `tar -x -C .claude` extraction — tar's `-C` flag shares its
@@ -2374,6 +2417,11 @@ regression rows. The detection half is `detect-token-in-output.sh` below.
 - In-place rewrites: `sed -i …`, `sed -i.bak …`, `sed --in-place …`,
   `awk -i inplace …`, `awk --in-place …`. These rewrite the file
   without piping content to stdout, so .env rotation/edit keeps working.
+  The exemption is read from the program's own option list; a command whose
+  options cannot be read that way, a script or program that may write outside
+  the edited file, an `awk` operand that is not a regular file, or an `awk`
+  edit after a change of folder (`cd`, `env -C`), gets the full scan. So does a `sed` script with a dollar address such as `$a`,
+  because the variable re-read takes it for a variable; a line number works.
 
 `sed` and `awk` WITHOUT `-i`/`--in-place` ARE blocked, because they
 print file contents to stdout (`awk '{print}' .env`, `sed s/X/Y/ .env`).
@@ -2812,12 +2860,15 @@ still a miss. Other verbs
 (`status`, `update`, `embed`, `get`) and non-command-position text
 (`grep 'qmd query' log`) pass. The deny names the bounded replacement,
 `bash scripts/lib/qmd-bounded.sh <verb> …` (deadline `$QMD_TIMEOUT_SECS`, else
-300 s, killing the whole process group), or the `mcp__qmd__query` tool. A
+300 s, killing the whole process group), or the `mcp__qmd__query` tool. A plain
+`timeout` is not enough: the qmd launcher passes no signal on to the `bun` process it
+starts, so `timeout` ends the launcher and returns, and `bun`, which cannot react to the
+signal while it computes, runs on for hours. A
 must-run chain member in `run-hook-with-bash.js`: a starved run denies. Fails
 CLOSED on missing `jq` or malformed JSON. PowerShell is unguarded.
 Bypass: `QMD_UNBOUNDED_OK=1` (launching shell).
 
-Before a worker or preflight depends on qmd retrieval, run `bash scripts/lib/qmd-key-probe.sh`; its header states the exit codes (exit 1 = server started without `QMD_OPENAI_API_KEY`, restart it with the key) and the `QMD_MCP_URL` / `QMD_KEY_PROBE_TIMEOUT` defaults. Spec: `scripts/lib/test-qmd-key-probe.sh`.
+Before a worker or preflight depends on qmd retrieval, run `bash scripts/lib/qmd-key-probe.sh`; exit 0 means the embedding call worked, 1 that the server started without `QMD_OPENAI_API_KEY` (restart it with the key), 2 that the probe could not tell. `QMD_MCP_URL` (default `http://localhost:8181/mcp`) names the server and `QMD_KEY_PROBE_TIMEOUT` (default 90 seconds) bounds the call. Spec: `scripts/lib/test-qmd-key-probe.sh`.
 
 ### `block-subagent-release-operator.sh`
 
@@ -5048,8 +5099,11 @@ argument, so a quoted path and a run behind `env`, `exec`, `bash -c` or `eval` c
 and a grep or cat that names a script is allowed. A quote-aware regex also reads the
 command through every runner the model lists, for a position the model cannot see into
 that names a listed script and whenever the model cannot answer (no `shfmt`, a parse
-failure, a timeout): a workflow nudge falls back to the regex there, unlike the callers
-the `bash-ast.sh` header describes, which fail closed on rc 2 and rc 5.
+failure, a timeout): a workflow nudge falls back to the regex there. Each guard that calls
+`bash-ast.sh` picks its own answer to rc 2 (`shfmt` or `jq` missing) and rc 5 (the model ran
+past its time bound): it denies, or it reads the command with an older scan of its own, as
+`guard-bus-store.sh` and `guard-pr-check-literal.sh` do. That bound must stay inside the hook runner's
+member window; a standalone hook with its own entry timeout caps it with `BASH_AST_MAX_S`.
 
 A **detached** run (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) is denied even with
 `run_in_background: true`: the harness wakes the chief only when the command itself
@@ -5117,8 +5171,9 @@ allowed (the station has no `hidepid`).
 
 ### Lane capability grants
 
-`scripts/hooks/block-terminal-write-fence.sh` (the Codex Bash chain and the
-Antigravity `run_command` chain) denies a push, a PR and a network fetch. The operator can lift **one exact command
+No hook list starts `scripts/hooks/block-terminal-write-fence.sh` any more, so
+a grant lifts nothing today; the program stays in the repository. When it is
+started, it denies a push, a PR and a network fetch, and the operator can lift **one exact command
 shape** of each for a non-Claude lane. Default off: with no `lane_grants` key a
 lane is denied exactly what it was denied before. The operator edits the file by
 hand; there is no `himmelctl config set` verb.
@@ -6007,9 +6062,12 @@ Spec: `scripts/hooks/test-record-primary-baseline.sh`.
 
 ### `detect-dirty-primary.sh` — primary-checkout dirty-write detector
 
-PostToolUse on the `Bash` matcher. The DETECTION half of the primary-checkout write pair
+No hook list starts this program any more; it stays in the repository. What
+follows describes what it does when it is started as a PostToolUse hook on `Bash`.
+
+The DETECTION half of the primary-checkout write pair
 — `block-write-into-main-checkout.sh` (documented in the PreToolUse section
-above) is the PREVENTION half. Exists because `block-edit-on-main.sh` is only
+above; no hook list starts it any more) is the PREVENTION half. Exists because `block-edit-on-main.sh` is only
 wired on `Edit|Write|MultiEdit|NotebookEdit`: a Bash-mediated write (`cat >`,
 `sed -i`, a python heredoc) bypasses it entirely. The motivating incident: a
 dispatched subagent wrote four files into the primary checkout via Bash while
@@ -6383,8 +6441,7 @@ plain fence toggle and single-line `key: value` lines, so a wrapped value is
 truncated to its first line (G11 then reports LOSS, it does not hide it);
 `lock` and `go-file` are recorded for forensics but not compared, because the
 shipped bullet carries neither; and nothing writes `last-tick.txt` yet, so the
-`--- tick` tail is normally absent. Spec:
-`scripts/handover/chief-kit/test-compacted-check.sh`.
+`--- tick` tail is normally absent.
 
 ## Claude SessionEnd Hooks
 
@@ -7362,13 +7419,15 @@ third, by then the rule has lost authority and Claude is rationalising
 bypasses. `default-rule` is fine as the FIRST layer; its next layer after
 drift is structural, not "stronger CLAUDE.md prose." Prose does not enforce.
 
-### himmel-bus store guard — a soft block, not a fence
+### himmel-bus store guard: no hook list starts it
 
-`guard-bus-store.sh` is a PreToolUse hook on the Bash chain and on the
-`Edit|Write|MultiEdit|NotebookEdit` chain (bus threat model T3, T5, T6).
-Phase 1 runs every session and the store as one uid, so the guard only makes the
-tool-driven routes to forged or leaked bus state cost a denial; direct writes are
-*detected* by the hash chain, and *prevention* needs the phase-2 second uid.
+`guard-bus-store.sh` stays in the repository, and no hook list starts it any
+more. A session's own shell can reach the message store; the hash chain shows a
+direct write to a message log afterwards, within the limits the revision channel
+names, and a bus message is never an authority by itself
+([revision channel §4](retask-channel.md#4-what-this-does-not-do-residual-risk-priced)).
+Preventing a direct write needs a second system user (phase 2). When it is
+started, the program refuses:
 
 | Denied | Matched as |
 |---|---|
@@ -7388,24 +7447,10 @@ tool-driven routes to forged or leaked bus state cost a denial; direct writes ar
 **Fails closed only for its subject:** a payload it cannot parse (missing `jq`,
 bad JSON, a non-string command) is scanned as raw text and denied when it names
 the bus root; otherwise it is allowed, so a hook bug never locks a session out.
-Bypass: `BUS_STORE_GUARD_OK=1` in the launching shell (session-sticky) — needed
-to `bus register`/`bind` by hand; the launcher's own call runs inside a script
-and never appears in a tool call. Suite: `scripts/hooks/test-guard-bus-store.sh`.
-
-**Residual (text matching, not a shell parser):** an interpreter that assembles
-the path, a renamed copy of the CLI, `eval`, a script file that does the write, a
-`$(...)`-built path, a Bash command that goes through a symlink alias (only
-file-tool paths are resolved; a symlinked payload `cwd` is a residual too), a
-payload with no `jq` where only the raw root text is scanned, a separator
-inside a quoted option value, the verb fed on stdin to `xargs`, the verb or
-path held in a shell variable (`v=register; bus $v x`), and the Read/Grep tools
-(not wired to this hook) all get past it. Conversely the guard over-denies, in
-the safe direction: a command that merely quotes the root (a `git grep`, a PR
-body), a verb word after a bus-able word in the same segment (`bus send ...
---summary "rebind done"`; `bus send c b*`, a glob or expansion word that could
-expand to a verb), a glob or expansion under `himmel/`, and any word
-that can expand to `bus` (`*`, `b?s`, `$x`) once the cwd or command names the
-state dir. A same-uid process that re-chains the log is undetected until phase 2.
+Bypass when it is started: `BUS_STORE_GUARD_OK=1` in the launching shell.
+It reads text, not a parsed shell command, so it can miss a write and it can
+refuse a command that only quotes the store's path. Suite:
+`scripts/hooks/test-guard-bus-store.sh`.
 
 ### Hook-integrity pin: monotonic re-pin + anchor-tamper fence
 

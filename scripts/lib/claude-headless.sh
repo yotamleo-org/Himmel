@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: the headless-dispatch wrapper; each caller carries its own opt-in
 # claude-headless.sh — the P1 chokepoint wrapper for `claude` `-p` dispatch
-# (Chain 2a). ONE headless claude invocation site; every other
-# script that needs a headless worker calls this one instead of shelling out
-# directly. Bash 3.2 safe.
-#
-# Load-bearing P0 findings this wrapper encodes (see
-# scripts/probes/claude-p/RESULTS.md on feat/claude-p-probes, and the plan at
-# handovers/yotamleo/himmel/specs/plan/claude-p-dispatch-substrate.md):
-#   - A denied tool call can still exit 0 (rc reflects --max-turns exhaustion,
-#     not the denial) -> permission_denials is parsed as a diagnostic, never
-#     rc. The verdict on whether the dispatch "worked" comes from the
-#     caller-declared ARTIFACT, checked after the session exits, never from
-#     the JSON envelope alone.
-#   - --json-schema needs --max-turns >= 2 or structured_output silently
-#     comes back null.
-# Registry: one JSON file per dispatch at $HOME/.himmel/registry/live/<id>.json
-# (himmel-architecture-2026-08-28.md §3 — file-per-session, no shared-write
-# store), written ONLY by this script.
+# (Chain 2a).
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/chokepoint-seam-guard.sh"

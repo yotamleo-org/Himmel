@@ -238,6 +238,52 @@ claim_special_file() {
     [ "$rc" -eq 1 ]
 }
 
+holder_rmdir() {
+    [ ! -e "$T/release/rmdir-done" ] || return 0
+    : >| "$T/release/rmdir-done"
+    rmdir "$T/release/lock" 2>/dev/null
+}
+
+holder_step() {
+    local step
+    step=$(cat "$T/release/step")
+    case "$step:$1" in
+        0:': >'*) echo held >| "$T/release/lock/owner"; echo 1 >| "$T/release/step" ;;
+        1:'[ -e'*) rm -f "$T/release/lock/owner"; echo 2 >| "$T/release/step" ;;
+        2:': >'*) [ "$RELEASE" != early ] || holder_rmdir; echo 3 >| "$T/release/step" ;;
+    esac
+}
+
+claim_during_release() {
+    local RELEASE="$1" rc
+    rm -rf "$T/release"
+    mkdir -p "$T/release/lock" || return 1
+    mkdir -p "$T/release-bin" || return 1
+    cat > "$T/release-bin/mktemp" <<EOF
+#!/bin/sh
+"$(command -v mktemp)" "\$@" || exit 1
+: > "$T/release/rmdir-done"
+rmdir "$T/release/lock" 2>/dev/null
+exit 0
+EOF
+    chmod +x "$T/release-bin/mktemp"
+    echo 0 > "$T/release/step"
+    (
+        PATH="$T/release-bin:$PATH"
+        set -T
+        trap 'holder_step "$BASH_COMMAND"' DEBUG
+        claim_file "$T/release/lock/owner" 2>/dev/null
+    )
+    rc=$?
+    holder_rmdir
+    [ "$(cat "$T/release/step")" -ge 2 ] || return 1
+    if [ "$RELEASE" = early ]; then
+        [ "$rc" -eq 2 ] && [ ! -e "$T/release/lock" ]
+    else
+        [ "$rc" -eq 0 ] && [ -f "$T/release/lock/owner" ]
+    fi
+}
+
 lock_result() {
     local rc out
     # shellcheck disable=SC2016 # The child shell expands its positional arguments.
@@ -434,6 +480,8 @@ check 'claim_file reports a missing parent as an error, not a lost claim' claim_
 check 'claim_file reports a path that ends in a slash as an error' claim_trailing_slash
 check 'claim_file reports a name that is too long as an error' claim_overlong_name
 check 'claim_file never wins or waits on a pipe or a device' claim_special_file
+check 'claim_file leaves nothing in a lock folder that its holder removes' claim_during_release early
+check 'claim_file wins a lock folder whose holder let go of it' claim_during_release late
 check 'with_lock preserves argv, stdout and command status' lock_result
 check 'with_lock releases after command failure' lock_release
 check 'with_lock serializes four counter increments' "$TIMEOUT" 15 "$BASH_BIN" "$0" --lock-workers "$T"

@@ -1588,6 +1588,11 @@ test('claude-obsidian and obsidian-skills are retired from the marketplace, the 
   for (const id of ['claude-obsidian@himmel', 'obsidian@obsidian-skills']) {
     assert.ok(!REG.catalog.includes(id), `${id} must not be in the catalog`);
   }
+  const triage = join(root, 'marketplace', 'plugins', 'obsidian-triage');
+  for (const f of [join(triage, 'README.md'), join(triage, 'commands', 'triage-clips.md'), join(triage, 'skills', 'vault-lint', 'SKILL.md'), join(root, 'docs', 'setup', 'updating.md')]) {
+    assert.doesNotMatch(readFileSync(f, 'utf8'), /claude-obsidian|obsidian-skills/, `${f} still sends the user to a retired plugin`);
+  }
+  assert.ok(!existsSync(join(triage, 'skills', 'vault-lint', 'check-vendor-drift.sh')), 'nothing watches the retired plugin');
 });
 
 test('no doc calls claude-obsidian a vendor fork or SHA-pinned', () => {

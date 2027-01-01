@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # tracker-local.sh — file-backed backend for the tracker seam.
-# Sourced by tracker.sh; not run directly.
-#
-# Store: $TRACKER_STORE, else <handover root>/<user>/<bucket>/tracker/ (never a
-# hardcoded path). It holds `next-id` (one integer) and one <PREFIX>-<n>.md per
-# item: YAML front matter (id, title, type, status, fix_version, epic, created,
-# links, and `sector` once tracker_sector set one) then a markdown body ending in
-# a `## Log` section. Prefix: git config
-# himmel.trackerPrefix, default LOCAL.
-#
-# Minting is atomic: claim_file decides who makes <store>/.lock/owner, which
-# holds the owner pid, so a lock whose pid is dead is reclaimed (I5) and one
-# whose pid is alive blocks. The tracker=none backend mints through here too.
 
 _TRACKER_LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh
