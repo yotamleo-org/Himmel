@@ -33,7 +33,6 @@ scripts/cr/failure-classify.sh	cmdsub-devnull	2
 scripts/cr/file-deferred-issues.sh	cmdsub-devnull	1
 scripts/cr/file-deferred-issues.sh	true-after-read	2
 scripts/cr/handover-bridge.sh	cmdsub-devnull	1
-scripts/cr/hermes-critic.sh	cmdsub-devnull	3
 scripts/cr/impacted-suites.sh	cmdsub-devnull	1
 scripts/cr/known-findings.sh	cmdsub-devnull	3
 scripts/cr/ledger-append.sh	cmdsub-devnull	5

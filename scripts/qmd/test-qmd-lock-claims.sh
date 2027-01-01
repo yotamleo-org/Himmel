@@ -12,9 +12,8 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/qmd-lock-claims.XXXXXX")" || exit 1
 trap 'kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
 sleep 600 &
 server=$!
-failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
-fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
+fail() { printf '  FAIL  %s\n' "$1"; }
 
 stubs="$work/stubs"
 mkdir -p "$stubs"
@@ -123,14 +122,20 @@ race() {
   done
 }
 
-race 'start' embed-swap.lock holder 0 "$plugin/ensure-qmd-daemon.sh"
-race 'start, old lock' embed-swap.lock clear 0 "$plugin/ensure-qmd-daemon.sh"
-race 'off' embed-swap.lock holder 0 "$plugin/qmd-daemon-switch.sh" off
-race 'off, old lock' embed-swap.lock clear 0 "$plugin/qmd-daemon-switch.sh" off
-race 'swap' embed-swap.lock holder 0 "$repo_root/scripts/luna/qmd-embed-model.sh" swap --copy CACHE/copy.sqlite
-race 'swap, old lock' embed-swap.lock clear 0 "$repo_root/scripts/luna/qmd-embed-model.sh" swap --copy CACHE/copy.sqlite
-race 'restart over the memory limit' recycle.lock holder 1 "$plugin/ensure-qmd-daemon.sh"
-race 'restart after a build' recycle.lock holder 0 "$plugin/ensure-qmd-daemon.sh" --recycle-if-stale CACHE/stamp
+races=()
+side() { "$@" > "$work/races.${#races[@]}" 2>&1 & races+=($!); }
+side race 'start' embed-swap.lock holder 0 "$plugin/ensure-qmd-daemon.sh"
+side race 'start, old lock' embed-swap.lock clear 0 "$plugin/ensure-qmd-daemon.sh"
+side race 'off' embed-swap.lock holder 0 "$plugin/qmd-daemon-switch.sh" off
+side race 'off, old lock' embed-swap.lock clear 0 "$plugin/qmd-daemon-switch.sh" off
+side race 'swap' embed-swap.lock holder 0 "$repo_root/scripts/luna/qmd-embed-model.sh" swap --copy CACHE/copy.sqlite
+side race 'swap, old lock' embed-swap.lock clear 0 "$repo_root/scripts/luna/qmd-embed-model.sh" swap --copy CACHE/copy.sqlite
+side race 'restart over the memory limit' recycle.lock holder 1 "$plugin/ensure-qmd-daemon.sh"
+side race 'restart after a build' recycle.lock holder 0 "$plugin/ensure-qmd-daemon.sh" --recycle-if-stale CACHE/stamp
 
-echo "$failures failed"
-[ "$failures" -eq 0 ]
+wait "${races[@]}"
+cat "$work"/races.?
+passed=$(cat "$work"/races.? | grep -c '^  PASS  ')
+failures=$(cat "$work"/races.? | grep -c '^  FAIL  ')
+echo "$passed passed, $failures failed"
+[ "$failures" -eq 0 ] && [ "$passed" -eq 48 ]

@@ -610,8 +610,8 @@ imports, so its suite runs in CI without an install.
   Chains and Tidy up tabs draw from the seeded sources; with no drift file and no registry the page says so and shows
   no count. At 1280 and 390 px, light and dark, every tab draws with no console error and no sideways scroll;
   `E2E_SHOTS=<dir>` saves the build-side screenshot of each frame to pair with the mockup.
-- Cost & retired-route e2e (`report.e2e.ts`, same opt-in suite): verifies the Cost page's credit
-  table on a phone and over-100k route shares, and confirms retired `#/report` / `#/shift` routes
+- Cost & retired-route e2e (`report.e2e.ts`, same opt-in suite): verifies the Cost page's
+  over-100k route shares and that neither Cost nor Status shows API credit, and confirms retired `#/report` / `#/shift` routes
   redirect to Status while `/report.js`, `/api/reports`, `/api/report`, and `/api/report-settings`
   return 404 and Configure shows no Reports and shifts box.
 - Fixture teardown e2e (`fixtures-teardown.e2e.ts`, same opt-in suite): the harness's `stopChild` removes a test's

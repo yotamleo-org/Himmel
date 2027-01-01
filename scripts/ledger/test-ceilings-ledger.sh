@@ -105,8 +105,8 @@ printf 'file\tanchor\tceiling\ttrigger\tticket\tstate\tnote\na.sh\tdo_a\t%s\tt\t
 out=$(add import --pr 78 "$work/long.tsv"); eq "a 1200-character migration row imports" "$?" 0
 
 mkdir -p "$work/bin"
-for n in claude codex copilot agy cursor grok hermes t3code other; do stand_in_program "$(command -v bash)" "$work/bin/$n"; done
-clean_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID  -u ANTIGRAVITY_AGENT -u T3_ACP_MCP_NODE -u T3_THREAD_ID)
+for n in claude codex copilot agy cursor grok t3code other; do stand_in_program "$(command -v bash)" "$work/bin/$n"; done
+clean_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID  -u ANTIGRAVITY_AGENT -u T3_ACP_MCP_NODE -u T3_THREAD_ID)
 under() {
     local stub=$1
     shift
@@ -171,7 +171,7 @@ out=$(under claude -u CLAUDECODE -- "${range[@]}")
 has "Codex-CLI env (CLAUDECODE unset) is withheld" "$out" "CLAUDECODE is not 1"
 out=$(cd "$fx" && env -i PATH="$PATH" HOME="$work" HIMMEL_CEILINGS_LEDGER="$HIMMEL_CEILINGS_LEDGER" bash "$LOOKUP" "${range[@]}")
 has "an empty env is withheld" "$out" "withheld"
-for agent in codex copilot agy hermes; do
+for agent in codex copilot agy; do
     out=$(cd "$fx" && "${clean_env[@]}" CLAUDECODE=1 "$work/bin/claude" -c '"$0" -c "bash \"\$0\" \"\$@\"; rc=\$?; exit \$rc" "$@"; rc=$?; exit $rc' "$work/bin/$agent" "$LOOKUP" "${range[@]}")
     has "an inherited CLAUDECODE under a $agent process is withheld" "$out" "process chain runs under $agent"
     lacks "the $agent run shows no ceiling" "$out" "$SECRET"
@@ -237,9 +237,6 @@ out=$(under_orphan -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node -- "${range[@]}")
 has "T3_ACP_MCP_NODE with no T3/provider ancestor is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
 lacks "T3_ACP_MCP_NODE with no T3/provider ancestor shows no row" "$out" "C-0001"
 
-out=$(under hermes -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node -- "${range[@]}")
-has "hermes with T3_ACP_MCP_NODE is still withheld" "$out" "CEILINGS: withheld (non-Claude session:"
-lacks "hermes with T3_ACP_MCP_NODE shows no row" "$out" "C-0001"
 
 out=$(under claude -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node -- "${range[@]}")
 has "claude with CLAUDECODE unset and T3_ACP_MCP_NODE is withheld" "$out" "CEILINGS: withheld (non-Claude session:"

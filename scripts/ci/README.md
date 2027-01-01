@@ -130,7 +130,7 @@ That file also holds the `tier` and `tool` rows for the `SUITE_TIER` and
 `SUITE_REQUIRE_TOOL` tables.
 
 **Write entries repo-root-relative, and they are scan-root invariant.** An entry is spelled from the repo root —
-`scripts/hermes/test-invoke.sh`, the same convention `SUITE_TIER`
+`scripts/cr/test-failure-classify.sh`, the same convention `SUITE_TIER`
 already used — and is matched on a `/` boundary against each suite's full
 path under the *resolved* scan root. Two properties follow:
 
