@@ -56,7 +56,7 @@ Allowed codex passthrough flags:
   --model / -m                 Explicit model (warns on *-codex names, which may
                                return 400 on ChatGPT auth). When omitted, uses
                                model and effort of the codex row in
-                               scripts/cr/critics.json; a row without a valid
+                               scripts/handover/critics.json; a row without a valid
                                effort is refused unless --reasoning-effort is given
                                (requires node; fallback gpt-6.2-sol if unreadable).
   --sandbox / -s               Safe sandbox mode (defaults to workspace-write
@@ -329,7 +329,7 @@ fi
 
 _hook_trust_check() {
     local wt="$1" hooks_json=""
-    local cfg="${CODEX_HOME:-$HOME/.codex}/config.toml" primary_native="$1" primary="" common
+    local cfg="${CODEX_HOME:-$HOME/.codex}/config.toml" primary="" common
     common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
     case "$common" in
         */.git) primary="${common%/.git}" ;;
@@ -342,10 +342,6 @@ _hook_trust_check() {
             echo "$wt/.codex/hooks.json differs from (or is missing beside) the primary checkout's $hooks_json: codex runs the PRIMARY's hooks in a linked worktree, so the hooks in effect are not the ones this worktree carries" >&2
             return 1
         fi
-    fi
-    primary_native="$primary"
-    if command -v cygpath >/dev/null 2>&1; then
-        primary_native="$(cygpath -w "$primary" 2>/dev/null || echo "$primary")"
     fi
     # shellcheck disable=SC2016 # JS source, no shell expansion intended
     node -e '
@@ -502,7 +498,7 @@ const trackStrings = (line) => {
 // an unknown escape or an invalid code point and the caller refuses the key:
 // toml 1.0 fails the whole file on \x / \e and 1.1 decodes it, which one codex
 // links is not verified, and the raw text could equal a real key that itself
-// holds a backslash (a Windows path, a\x41).
+// holds a backslash (a\x41).
 const basicEsc = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", e: "\x1b", "\"": "\"", "\\": "\\" };
 const decodeBasic = (s, strict) => {
     let bad = false;
@@ -694,7 +690,7 @@ if (missing.length) {
     console.error(missing.join(", "));
     process.exit(1);
 }
-' "$hooks_json" "$cfg" "$primary" "$primary_native"
+' "$hooks_json" "$cfg" "$primary"
 }
 if [ -n "$REVIEW_SCRATCH" ]; then
     TRUST_RC=0
@@ -759,7 +755,7 @@ if ! cd "$WORKTREE"; then
 fi
 
 FALLBACK_MODEL="gpt-6.2-sol"
-CRITICS_FILE="${CODEX_CRITICS_FILE:-$SCRIPT_DIR/../cr/critics.json}"
+CRITICS_FILE="${CODEX_CRITICS_FILE:-$SCRIPT_DIR/../handover/critics.json}"
 pin_args=""
 if [ "$have_model" -eq 1 ]; then
     model_value=""
@@ -1084,7 +1080,7 @@ WATCH_PID=""
 if [ -s "$TIMEOUT_FLAG" ]; then
     CODEX_RC=124
     echo "dispatch-codex-exec.sh: codex-exec: TIMEOUT after ${EXEC_TIMEOUT}s - killed tree (worktree $WORKTREE, run $RUN_ID; raise the budget with CODEX_EXEC_TIMEOUT, evidence kept at $JOBS_DIR/failed/)" >&2
-    END_OUTCOME=timeout
+    END_OUTCOME="timeout"
     IFS= read -r TIMEOUT_REASON < "$TIMEOUT_FLAG"
     if [ -f "$JOB_FILE" ]; then
         printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s,"reason":"%s"}\n' \

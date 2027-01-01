@@ -13,7 +13,7 @@ repo="$PWD"
 . scripts/lib/prim.sh || fail "no prim.sh"
 TMP="$(tmpdir)" || fail "no scratch dir"
 trap 'rm -rf "$TMP"' EXIT
-export HOME="$TMP/home" USERPROFILE='' CLAUDE_CONFIG_DIR="$TMP/claude" HERMES_HOME="$TMP/hermes"
+export HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/claude" HERMES_HOME="$TMP/hermes"
 none="$TMP/none"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export CODEX_BIN="$none" CLAUDE_BIN="$none"
@@ -49,7 +49,7 @@ trap 'rm -rf "$TMP" "$w"' EXIT
 cfg="$w/state"
 export HOME="$w/home" CLAUDE_CONFIG_DIR="$cfg" HIMMEL_UPDATE_CLAUDE_BIN="$w/claude" STUB_LOG="$w/calls.log" STUB_DIR="$w/stub"
 unset CLAUDE_USER_SETTINGS
-export USERPROFILE='' HIMMEL_UPDATE_LOG_DIR="$w/logs"
+export HIMMEL_UPDATE_LOG_DIR="$w/logs"
 repo="$w/repo"
 plug="$cfg/plugins"
 mp="$plug/marketplaces/extmp"

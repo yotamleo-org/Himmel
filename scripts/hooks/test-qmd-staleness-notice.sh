@@ -130,7 +130,8 @@ empty "HIMMEL_LEAN_WORKER_SESSION=1 silences a real staleness verdict" "$(run 3 
 has "HIMMEL_LEAN_WORKER_SESSION=0 keeps today's verdict (fail-open)" "$(run 3 'GUARD-BANNER-LEAN' HIMMEL_LEAN_WORKER_SESSION=0)" "GUARD-BANNER-LEAN"
 
 echo "== verdicts speak up =="
-for rc in 3 4 5 8; do
+hasnt "rc 9 (a shrunken collection) is a verdict, not an unknown code" "$(run 9 'GUARD-BANNER-9')" "UNVERIFIED this session"
+for rc in 3 4 5 8 9; do
     out=$(run "$rc" "GUARD-BANNER-$rc")
     has "rc $rc emits a system-reminder" "$out" "<system-reminder>"
     has "rc $rc relays the guard's own text" "$out" "GUARD-BANNER-$rc"

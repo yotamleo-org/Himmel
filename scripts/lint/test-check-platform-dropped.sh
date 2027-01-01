@@ -66,10 +66,10 @@ for text in \
     expect 1 "dropped shape refused: $text"
 done
 
-mkdiff scripts/cleanup/steering-cull-cadence.sh '    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR steering-cull: cron only; Windows is parked" >&2; return 2 ;; esac'
+mkdiff scripts/insights/session-analyzer.sh '    /^TOOL:PowerShell/  { bash++; next }'
 run
 expect 0 'audited detector passes'
-mkdiff scripts/cleanup/steering-cull-cadence.sh 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
+mkdiff scripts/insights/session-analyzer.sh 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
 run
 expect 1 'default in an allowlisted file is still refused'
 

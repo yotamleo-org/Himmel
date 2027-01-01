@@ -31,10 +31,10 @@ unknown/error values remain visible. Missing `tick=` still means UNKNOWN,
 never proof that a monitor is running. `--verbose` keeps the explicit labels.
 
 `inbox=<label>:<bytes>/<cursor>` lists only inboxes with unread complete lines;
-no `inbox=` means none. It uses the hook's `.cursor/<session>` delivery cursor
-when present, otherwise the native follower's `<inbox>.cursor`. A wake cursor
-cannot mask rulings still pending hook delivery; empty, consumed and
-partial-line-only inboxes are omitted. Reading the snapshot never advances a
+no `inbox=` means none. It uses the follower's `<inbox>.cursor`, unless
+a `.cursor/<session>` of the removed inbox hook is still there: that one goes
+first and no longer moves, so lines already read can show as unread. Empty,
+consumed and partial-line-only inboxes are omitted. Reading the snapshot never advances a
 cursor.
 
 All fields read by `chief-wait.sh` or `board.mjs` retain their values and

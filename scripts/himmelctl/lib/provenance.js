@@ -97,7 +97,7 @@ function absPath(p) {
 }
 
 function homeDir() {
-  return process.env.HOME || process.env.USERPROFILE || '';
+  return process.env.HOME || '';
 }
 function ledgerDir() {
   let d = process.env.HIMMEL_PROVENANCE_DIR || '';

@@ -73,7 +73,7 @@ export HANDOVER_DIR="$HDIR"
 verdict() {
     local vf="$HDIR/$VSCOPE/verdicts/$1/ACME-7572-judge-$1.md" vmac
     mkdir -p "$HDIR/$VSCOPE/verdicts/$1"
-    printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" > "$vf"
+    printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-6\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" > "$vf"
     # shellcheck disable=SC2094  # the read finishes before the append below
     vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$vf" .md)" < "$vf")" || return 1  # read-sink-ok: the test's own verdict fixture under its temp dir
     printf 'mac: %s\n' "$vmac" >> "$vf"
@@ -211,7 +211,7 @@ cat > "$tmp/bin/judge-call" <<'STUB'
 printf '%s\n' "$*" >> "$STUB_JUDGED"
 while [ "$#" -gt 0 ]; do case "$1" in --qid) q=$2 ;; --pr) p=$2 ;; --head) h=$2 ;; esac; shift 2; done
 d="$HANDOVER_DIR/$VSCOPE/verdicts/$q"; f="$d/api-judge.md"; mkdir -p "$d"
-printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$q" "$STUB_JUDGE" "$h" "$p" > "$f"
+printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-6\neffort: high\n\nreason\n' "$q" "$STUB_JUDGE" "$h" "$p" > "$f"
 printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" api-judge' _ "$GO_GATE" "$VSCOPE" "$q" < "$f")" >> "$f"
 STUB
 chmod +x "$tmp/bin/judge-call"
@@ -271,7 +271,7 @@ mkdir -p "$tmp/gatebin"
 # shellcheck disable=SC2016  # the stub's own text, expanded when the stub runs
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$STUB_GATE_ARGS"\nexit 1\n' > "$tmp/gatebin/gh"
 chmod +x "$tmp/gatebin/gh"
-sreset; rm -f "$tmp/gate-args"; export CR_PROFILE="" CRITICS_JSON="$HERE/critics.json" STUB_GATE_ARGS="$tmp/gate-args"
+sreset; rm -f "$tmp/gate-args"; export CR_PROFILE="" CRITICS_JSON="$HERE/../handover/critics.json" STUB_GATE_ARGS="$tmp/gate-args"
 PATH="$tmp/gatebin:$PATH" sweep
 export CR_PROFILE=none; unset CRITICS_JSON
 contains "5: the gate reads this PR through the stub" "$(cat "$tmp/gate-args" 2>&1)" "pr view $PR --json"
@@ -435,6 +435,7 @@ GATE
 dg_build() {
     rm -rf "$DGROOT"; mkdir -p "$DGA/scripts/handover/chief-kit"
     cp -R "$HERE/../lib" "$DGA/scripts/lib"; cp -R "$HERE" "$DGA/scripts/cr"
+    cp "$HERE/../handover/critics.json" "$DGA/scripts/handover/"
     : > "$DGA/scripts/handover/chief-kit/go.sh"
     dg_gate_stub "$DGA"
     git init -q "$DGA"; git -C "$DGA" remote add origin https://github.com/o/r.git
@@ -602,6 +603,7 @@ dg7_build() {
     local f
     rm -rf "$DG7"; mkdir -p "$DG7_SEED/scripts/ci" "$DG7_SEED/scripts/hooks" "$DG7_SEED/scripts/handover/chief-kit" "$DG7_SEED/scripts/lint"
     cp -R "$HERE/../lib" "$DG7_SEED/scripts/lib"; cp -R "$HERE" "$DG7_SEED/scripts/cr"
+    cp "$HERE/../handover/critics.json" "$DG7_SEED/scripts/handover/"
     for f in ci/home-canary.sh ci/live-witness.sh ci/run-shell-tests.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
         mkdir -p "$DG7_SEED/scripts/$(dirname "$f")"; cp "$HERE/../$f" "$DG7_SEED/scripts/$f"
     done
