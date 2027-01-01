@@ -1123,9 +1123,20 @@ for why in preexisted class-keep; do
     prov_read_outcome kept "$umb" "$why"
     check "3877 5b: a unit kept as $why does not count as held" "$(prov_read_reconcile_report 2>&1 | grep -c 'backups held')" "0"
 done
+mv "$w/mb.txt" "$w/mb.away"
 prov_read_session_begin dry
-prov_read_outcome kept "$umb" already-absent
+mb_verdict=$(prov_read_verdict "$umb")
+check "3877 5b: fixture: the file is gone" "$mb_verdict" "keep already-absent"
+prov_read_outcome kept "$umb" "${mb_verdict#* }"
 check "3877 5b: an already absent unit counts as held, as --purge-state sees it" "$(prov_read_reconcile_report 2>&1 | grep -c 'backups held: 1')" "1"
+mv "$w/mb.away" "$w/mb.txt"
+prov_read_session_begin dry
+prov_read_outcome kept "$umb" user-modified "" "$(head -c 200000 /dev/zero | tr '\0' y)"
+check "3877: a long report still counts what is held" "$(prov_read_reconcile_report 2>&1 | grep -c 'backups held: 1')" "1"
+for path in $'/x/ends in a line break\n' "/x/it's" '/x/back\slash' ''; do
+    back=""; eval "back=$(_provread_shq "$path"; printf x)"
+    check "3877 2: $(printf '%q' "$path") comes back from its quoting" "$back" "${path}x"
+done
 prov_read_session_begin dry
 prov_read_outcome failed "$umb" step-failed "" $'first line\nsecond line'
 prov_read_outcome kept "$(printf '%s' "$umb" | jq -c '.path = "/x/two\nlines" | .unit = "/hooks" | .kind = "json-key"')" user-modified

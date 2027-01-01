@@ -49,13 +49,13 @@ unwire_ucm_extract() {
 
 _ucm_still_as_read() {
   local was now
-  if was=$(cat "$as_read" && echo x) && now=$(cat "$target" && echo x) && [ "$was" = "$now" ]; then return 0; fi
+  if was=$(LC_ALL=C tr '\000' '\001' < "$as_read" && echo x) && now=$(LC_ALL=C tr '\000' '\001' < "$1" && echo x) && [ "$was" = "$now" ]; then return 0; fi
   echo "unwire-user-claude-md: $target was changed while its himmel block was being removed -- left untouched, run the uninstall again" >&2
   return 1
 }
 
 unwire_user_claude_md() (
-  local target="$1" dry="${2:-0}" file_created="${3:-}" line_end_added="${4:-no}" only_block="${5:-}" work as_read total
+  local target="$1" dry="${2:-0}" file_created="${3:-}" line_end_added="${4:-no}" only_block="${5:-}" work as_read total aside
   local scan nb ne lb le crlf openfence fm start tmp backup _ucm_links _ucm_delete_empty
   case "$file_created" in
     ""|yes|no) ;;
@@ -104,7 +104,7 @@ unwire_user_claude_md() (
   start="$lb"
   if [ "$lb" -gt 1 ] && [ -z "$(sed -n "$((lb - 1))p" "$as_read")" ]; then start=$((lb - 1)); fi
   total=$(awk 'END { print NR }' "$as_read")
-  if { [ "$file_created" = yes ] || [ "$line_end_added" = yes ]; } && { [ "$start" -gt 1 ] || [ "$le" -lt "$total" ]; }; then start="$lb"; fi
+  if [ "$file_created" = yes ] || [ "$line_end_added" = yes ]; then start="$lb"; fi
   { { [ "$start" -le 1 ] || head -n $((start - 1)) "$as_read"; } && tail -n +$((le + 1)) "$as_read"; } > "$tmp" || return 1
   if [ "$line_end_added" = yes ] && [ "$le" -eq "$total" ] && [ -s "$tmp" ]; then
     head -c "$(($(wc -c < "$tmp") - 1))" "$tmp" > "$work/no-line-end" && mv -f "$work/no-line-end" "$tmp" || return 1 # prim-ok: both in this run's own folder
@@ -118,8 +118,14 @@ unwire_user_claude_md() (
     esac
   fi
   if [ "$_ucm_delete_empty" -eq 1 ]; then
-    _ucm_still_as_read || return 1
-    rm -f -- "$target" || return 1
+    aside="$target.himmel-removing.$$"
+    mv -- "$target" "$aside" || return 1 # prim-ok: a rename beside the file, so a late edit is in what was moved
+    if ! _ucm_still_as_read "$aside"; then
+      mv -n -- "$aside" "$target" || true # prim-ok: puts the user's own file back and never over a newer one
+      [ ! -e "$aside" ] || echo "unwire-user-claude-md: $target was written anew meanwhile; the version before it is at $aside" >&2
+      return 1
+    fi
+    rm -f -- "$aside" || return 1
     echo "  stripped working-principles block; removed $target (install created it and it held nothing else)"
     return 0
   fi
@@ -141,7 +147,7 @@ unwire_user_claude_md() (
     echo "unwire-user-claude-md: could not write the backup $backup -- $target left untouched" >&2
     return 1
   fi
-  _ucm_still_as_read || return 1
+  _ucm_still_as_read "$target" || return 1
   if [ ! -s "$tmp" ]; then
     : > "$target" || { echo "unwire-user-claude-md: could not write $target -- the file as found is preserved at $backup" >&2; return 1; }
     echo "  stripped working-principles block; $target is empty again, as it was before install appended the block (backup: $backup)"

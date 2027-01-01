@@ -59,9 +59,13 @@ strip was-newline '\n\n%s\n' '\n'
 f="$td/fc-yes.md"; printf '\n%s\n' "$BLOCK" > "$f"
 run --file-created yes "$f"
 check "fc-yes: rc 0" "$rc" 0
-gone "fc-yes: deleted despite the leading blank line (ledger says install created it)" "$f"
-gone "fc-yes: no backup for a file install created" "$f.himmel-uninstall-backup"
-has  "fc-yes: says why it was removed" "install created it" "$out"
+check "fc-yes: a blank line above the block is the user's, as install writes none into a file it creates" "$(wc -c < "$f" | tr -d " ")" 1
+f="$td/fc-yes-only.md"; printf '%s\n' "$BLOCK" > "$f"
+run --file-created yes "$f"
+check "fc-yes-only: rc 0" "$rc" 0
+gone "fc-yes-only: deleted" "$f"
+gone "fc-yes-only: no backup for a file install created" "$f.himmel-uninstall-backup"
+has  "fc-yes-only: says why it was removed" "install created it" "$out"
 
 f="$td/fc-no.md"; printf '%s\n' "$BLOCK" > "$f"
 run --file-created no "$f"
@@ -116,6 +120,17 @@ for late in appended created; do
   check "late-$late: the next run removes the block: rc 0" "$rc" 0
   check "late-$late: and keeps the line" "$(tail -n 1 "$f")" "typed meanwhile"
 done
+
+f="$td/late-nul.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"
+printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "printf '\\000' >> \"$f\"" 'exit $rc' > "$td/latebin/tail"; chmod +x "$td/latebin/tail"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-nul: a NUL byte written meanwhile is noticed: rc 1" "$?" 1
+rm -f "$td/latebin/tail"
+f="$td/late-rm.md"; printf '%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-rm.expect"; echo "typed at the last moment" >> "$td/late-rm.expect"
+printf '%s\n' '#!/bin/sh' "[ -e \"$td/late-rm.done\" ] || { : > \"$td/late-rm.done\"; echo 'typed at the last moment' >> \"$f\"; }" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"; chmod +x "$td/latebin/mv"
+PATH="$td/latebin:$PATH" bash "$uw" --file-created yes "$f" >/dev/null 2>&1; check "late-rm: a line written right before the file goes: rc 1" "$?" 1
+same "late-rm: the file is back with the line" "$f" "$td/late-rm.expect"
+check "late-rm: nothing is left beside it" "$(find "$td" -name 'late-rm.md.himmel-removing*' | wc -l | tr -d " ")" 0
+rm -f "$td/latebin/mv"
 
 strip before        'top\n\n%s\n'          'top\n'
 strip before-noblank 'top\n%s\n'           'top\n'

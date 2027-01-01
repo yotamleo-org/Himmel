@@ -367,6 +367,22 @@ out74d=$(PATH="$CASE_DIR/latebin:$PATH" run_uninstall_fx "${BLK_UNINSTALL_ARGS[@
 check "RED74d: the edit is still there" "$(grep -c 'typed inside meanwhile' "$T74D")" "1"
 check "RED74d: the run says why" "$(printf '%s\n' "$out74d" | grep -c 'changed since it was checked')" "1"
 
+echo "==== RED74e (3877): a block saved after the check found none is not removed ===="
+new_case red74e
+# shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
+T74E="$HOME/.claude/CLAUDE.md"
+mkdir -p "$CASE_DIR/latebin" "${T74E%/*}"; printf '# mine\n' > "$T74E"
+cat > "$CASE_DIR/latebin/bash" <<STUB
+#!$(command -v bash)
+"$(command -v bash)" "\$@"; rc=\$?
+case "\$*" in *"--extract $T74E") printf '%s\n' "$BLK_BEGIN" "my own rule" "$BLK_END" >> "$T74E" ;; esac
+exit "\$rc"
+STUB
+chmod +x "$CASE_DIR/latebin/bash"
+out74e=$(PATH="$CASE_DIR/latebin:$PATH" run_uninstall_fx "${BLK_UNINSTALL_ARGS[@]}" 2>&1)
+check "RED74e: the block the user just saved is still there" "$(grep -c 'my own rule' "$T74E")" "1"
+check "RED74e: the run says why" "$(printf '%s\n' "$out74e" | grep -c 'changed since it was checked')" "1"
+
 echo "==== RED75 (S2d, Q5): an UNRECORDED block that differs from the template is kept -- it may hold the user's edits ===="
 new_case red75
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell

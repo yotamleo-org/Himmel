@@ -838,16 +838,17 @@ _provread_held_units() {
         [ -n "$u" ] || continue
         prov_read_unit_resolved "$u" "" || printf '%s\n' "$u"
     done <<EOF
-$(prov_read_units 2>/dev/null | jq -c --argjson recs "$1" "$PROV_READ_HANDLED_JQ"'
-    ([$recs[] | select(handled(.st; .reason)) | [.path, .unit]]) as $done
+$(prov_read_units 2>/dev/null | jq -c --slurpfile recs <(printf '%s' "$1") "$PROV_READ_HANDLED_JQ"'
+    ([$recs[0][] | select(handled(.st; .reason)) | [.path, .unit]]) as $done
     | select((.path // "") != "" and (.eff_pre.backup? // "") != "")
     | select([.path, (.unit // "")] as $key | $done | index([$key]) == null)')
 EOF
 }
 
 _provread_shq() {
+    local q
     case "$1" in
-        ''|*[!A-Za-z0-9_./:@+=,-]*) printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/[\\']/'\\\\&'/g")" ;;
+        ''|*[!A-Za-z0-9_./:@+=,-]*) q=$(printf '%sx' "$1" | LC_ALL=C sed "s/[\\']/'\\\\&'/g"); printf "'%s'" "${q%x}" ;;
         *) printf '%s' "$1" ;;
     esac
 }

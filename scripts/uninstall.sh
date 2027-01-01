@@ -2919,7 +2919,7 @@ EOF
         fi
         continue
       fi
-      _strip_args=()
+      _strip_block="no block was there when it was checked"
       if [ -f "$_p" ]; then
         _ext_rc=0
         _ext_text="$(bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --extract "$_p" 2>/dev/null)" || _ext_rc=$?
@@ -2941,10 +2941,10 @@ EOF
             prov_read_outcome kept "$(jq -nc --arg p "$_p" '{kind:"block",path:$p,unit:$p}')" block-unrecorded-modified
             continue
           fi
-          _strip_args=(--only-block "$_ext_text")
+          _strip_block="$_ext_text"
         fi
       fi
-      if ! bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" ${_strip_args[@]+"${_strip_args[@]}"} "$_p" "$_dry"; then
+      if ! bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --only-block "$_strip_block" "$_p" "$_dry"; then
         fail_step "[6/8] user rule file: could not strip himmel's block from $_p"
       elif [ "$_dry" -eq 0 ] && [ -f "$_p" ]; then
         _probe_rc=0
