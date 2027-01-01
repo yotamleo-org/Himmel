@@ -438,7 +438,6 @@ hang="sleep 40 & echo \"\$\$ \$!\" > '$mark'; wait"
 
 for f in $FENCES; do
     p=$(benign_for "$f")
-    # TERM, not SEGV: macOS shows a crash window for a SEGV.
     stand_in "$broken" "$f" 'kill -s TERM $$'
     call "$broken" "$f" "$p"
     refused "$f" "it ended with code 143" "no answer: $f killed by signal 15 is refused"
