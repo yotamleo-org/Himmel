@@ -125,6 +125,9 @@ Last line."
     if printf '%s\n' "$note" | grep -Fxq "Then curl -u $kept https://x.example"; then pass "what the vault allows stays"; else fail "what the vault allows was removed"; fi
     # shellcheck disable=SC2329  # render_session_note calls it
     if [ "$(NOTE_VAULT="$sb" render_note $'plain words\n\\ "quotes" $HOME')" = "$(gitleaks() { return 0; }; NOTE_VAULT="$sb" render_note $'plain words\n\\ "quotes" $HOME')" ]; then pass "a note without a secret is unchanged"; else fail "a note without a secret was changed"; fi
+    printf '[[rules]]\nid = "marker"\nregex = "removed|needle"\n' > "$sb/.gitleaks.toml"
+    if [ "$(printf 'a needle here' | without_secrets "$sb")" = "(removed by the secret scan)" ]; then pass "a text that stays refused is left out as a whole"; else fail "a text that stays refused came through"; fi
+    rm -f "$sb/.gitleaks.toml"
     text=$'plain words  \n\n\\ "quotes" $HOME\n\n'
     if [ "$(printf '%s' "$text" | without_secrets "$sb"; printf x)" = "${text}x" ]; then pass "ordinary text is unchanged"; else fail "ordinary text was changed"; fi
 fi
