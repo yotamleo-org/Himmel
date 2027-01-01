@@ -516,8 +516,8 @@ cr_floor_fallback=$(printf '%s' "${CR_FLOOR_FALLBACK:-}" | tr '[:upper:]' '[:low
 fi
 
 sf_line="mode=none family=none"
-if [ -f "$SCRIPT_DIR/single-family.sh" ]; then
-    sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+if [ -f "$SCRIPT_DIR/../handover/single-family.sh" ]; then
+    sf_line=$(bash "$SCRIPT_DIR/../handover/single-family.sh") || sf_line="mode=none family=none"
 fi
 sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
 case "$sf_mode:$sf_family" in

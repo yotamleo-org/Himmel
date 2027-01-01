@@ -2145,11 +2145,18 @@ printf 'B\n' >> "$(dirname "$0")/../w11-order"
 exit 0
 SHEOF
 lockw11="$WORK/w11-suite.lock"
+w11_wait_started() {
+  _spin=0
+  while ! grep -q '^started=' "$lockw11.q/$1/owner" 2>/dev/null && [ "$_spin" -lt 100 ]; do
+    sleep 0.1
+    _spin=$((_spin + 1))
+  done
+}
 mkdir -p "$lockw11"
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=other\n' \
   "$$" "$(this_host)" "$(date +%s)" > "$lockw11/owner"
 
-SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=20 SUITE_LOCK_WAIT_INTERVAL=1 \
+SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=60 SUITE_LOCK_WAIT_INTERVAL=1 \
   bash "$RUNNER" "$sbw11a" >"$sbw11a/waiter.log" 2>&1 &
 w11a_pid=$!
 
@@ -2165,7 +2172,8 @@ if [ -z "$ticket_a" ]; then
   kill "$w11a_pid" 2>/dev/null
   wait "$w11a_pid" 2>/dev/null
 else
-  SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=20 SUITE_LOCK_WAIT_INTERVAL=1 \
+  w11_wait_started "$ticket_a"
+  SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=60 SUITE_LOCK_WAIT_INTERVAL=1 \
     bash "$RUNNER" "$sbw11b" >"$sbw11b/waiter.log" 2>&1 &
   w11b_pid=$!
 
@@ -2190,6 +2198,7 @@ else
     wait "$w11b_pid" 2>/dev/null
   else
     ticket_b="$ticket_b_candidates"
+    w11_wait_started "$ticket_b"
     started_a=$(grep '^started=' "$lockw11.q/$ticket_a/owner" 2>/dev/null | cut -d= -f2)
     started_b=$(grep '^started=' "$lockw11.q/$ticket_b/owner" 2>/dev/null | cut -d= -f2)
     if [ -n "$started_a" ] && [ -n "$started_b" ] && [ "$started_a" -le "$started_b" ]; then

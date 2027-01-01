@@ -1,0 +1,23 @@
+{
+  "plain": {"dirs": ["marks"]},
+  "unrelated": {
+    "files": {
+      "work/file": "",
+      "marks/README.txt": "",
+      "marks/0000000000000000000000000000000000000000000000000000000000000000": ""
+    }
+  },
+  "possible": {
+    "files": {
+      "marks/0000000000000000000000000000000000000000000000000000000000000000.fixture": ""
+    },
+    "links": {"linked": "@ROOT@/marks"}
+  },
+  "physical": {
+    "files": {
+      "physical/marks/0000000000000000000000000000000000000000000000000000000000000000.fixture": ""
+    },
+    "dirs": ["physical/nested"],
+    "links": {"entry": "@ROOT@/physical/nested"}
+  }
+}

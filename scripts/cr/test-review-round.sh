@@ -2510,6 +2510,7 @@ assert_has "$vb_bare_res" "present rc=0" "R.vb-bare: with the lib copied beside 
 sf_fx="$tmp/sffx"
 mkdir -p "$sf_fx/scripts/cr" "$sf_fx/scripts/lib"
 cp -R "$fx/scripts/." "$sf_fx/scripts/"
+mkdir -p "$sf_fx/scripts/handover" && cp "$HERE/../handover/single-family.sh" "$sf_fx/scripts/handover/"
 cp "$HERE/single-family.sh" "$HERE/floor-provenance.sh" "$HERE/claude-floor.mjs" "$sf_fx/scripts/cr/"
 cp "$HERE/../lib/review-default-base.sh" "$HERE/../lib/git-clean.sh" "$sf_fx/scripts/lib/"
 sf_home="$tmp/sf-home"

@@ -96,7 +96,7 @@ if ! declare -F load_policy >/dev/null 2>&1 \
     die "could not read CR_REQUIRE_CROSS_MODEL/CR_FLOOR_FALLBACK/CR_IMPL_FAMILY_SINCE from ~/.himmel/config.json or .env" 3
 fi
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
-sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+sf_line=$(bash "$SCRIPT_DIR/../handover/single-family.sh") || sf_line="mode=none family=none"
 sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
 if [ "$sf_mode" = declared ] && [ "$sf_family" != claude ]; then
     die "not eligible: the declared single review family is $sf_family, not claude. Nothing spent." 3

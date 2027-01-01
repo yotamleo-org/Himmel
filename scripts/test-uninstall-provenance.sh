@@ -451,6 +451,16 @@ env23_case() {
   bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
 }
 env23_state() { jq -c 'if has("env") then .env else "ABSENT" end' "$CASE_SETTINGS"; }
+env23_uninstall() {
+  mkdir -p "$CASE_DIR/.claude/himmel" && : > "$CASE_DIR/.claude/himmel/install-profile.json"
+  out23=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks 2>&1); rc23=$?
+}
+env23_named_and_went_on() {
+  check "RED17 $1: the summary names the block that was not put back" \
+    "$rc23|$(grep -cF -- "- [6/8] ledger: /env in $CASE_SETTINGS was not put back as it was before himmel: the saved copy is" <<< "$out23")" '2|1'
+  check "RED17 $1: and the later steps still ran" \
+    "$([ -e "$CASE_DIR/.claude/himmel" ] && echo kept || echo removed)|$(grep -c 'Halted at' <<< "$out23")" 'removed|0'
+}
 env23_case red17m
 rm -f "$(env23_backup)"
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
@@ -461,12 +471,44 @@ run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hoo
 check "RED17: with a corrupt /env backup the recorded sum still restores null" "$(env23_state)" 'null'
 env23_case red17s
 env23_ledger 'if .unit=="/env" and .pre.backup != null then .pre.sha = "0000000000000000000000000000000000000000000000000000000000000000" else . end'
-run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
+env23_uninstall
+env23_named_and_went_on "sha mismatch"
+check "RED17 sha mismatch: its saved copy is kept" "$([ -f "$(env23_backup)" ] && echo kept || echo gone)" kept
+check "RED17 sha mismatch: the closing report asks you to look at it" \
+  "$(grep -c "$CASE_SETTINGS  json-key  /env  could not be put back" <<< "$out23")" 1
+out23=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks --purge-state 2>&1)
+check "RED17 sha mismatch: a purge keeps the saved copy and the record too" \
+  "$([ -f "$(env23_backup)" ] && echo kept || echo gone)|$(grep -c 'these backups are still held' <<< "$out23")" 'kept|1'
 check "RED17: a /env backup that fails its recorded sha leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
+new_case red17t
+printf '{"hooks":null}\n' > "$CASE_SETTINGS"
+bash "$lib/wire-pretooluse-hooks.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
+env23_ledger 'if .unit=="/hooks" and .pre.backup != null then .pre.sha = "0000000000000000000000000000000000000000000000000000000000000000" else . end'
+saved23=$(jq -r 'select(.unit=="/hooks" and .pre.backup != null) | .pre.backup' "$HIMMEL_PROVENANCE_DIR/provenance.jsonl" | head -n1)
+env23_uninstall
+check "RED17 hooks: the empty block is left and its saved copy is kept" \
+  "$(jq -c .hooks "$CASE_SETTINGS")|$([ -f "$saved23" ] && echo kept || echo gone)" '{}|kept'
+out23=$(run_uninstall --yes --skip-settings --skip-tasks --skip-plugins --skip-hooks --purge-state 2>&1)
+check "RED17 hooks: a later purge that skips the settings keeps the saved copy" \
+  "$([ -f "$saved23" ] && echo kept || echo gone)|$(grep -c 'these backups are still held' <<< "$out23")" 'kept|1'
 env23_case red17l
 env23_ledger 'if .unit=="/env" and .pre.backup != null then del(.pre.sha) else . end'
-run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
+env23_uninstall
 check "RED17 control: a legacy /env row with no recorded sha still restores null" "$(env23_state)" 'null'
+check "RED17 control: and its summary is clean" "$rc23|$(grep -c '^Uninstall complete' <<< "$out23")" '0|1'
+env23_case red17d
+env23_ledger 'if .unit=="/env" and .pre.backup != null then del(.pre.sha) else . end'
+printf '{bad' > "$(env23_backup)"
+env23_uninstall
+env23_named_and_went_on "old record, damaged copy"
+env23_case red17h
+mkdir -p "$SUITE_TMP/nohash"
+for tool in sha256sum shasum; do printf '#!/bin/sh\nexit 127\n' > "$SUITE_TMP/nohash/$tool"; chmod +x "$SUITE_TMP/nohash/$tool"; done
+before23=$(cat "$CASE_SETTINGS")
+PATH="$SUITE_TMP/nohash:$PATH" env23_uninstall
+check "RED17 no checksum program: the summary says so" \
+  "$rc23|$(grep -c '^  - .*the checksum program of this computer does not work' <<< "$out23")" '2|1'
+check "RED17 no checksum program: the settings stay as they were" "$(cat "$CASE_SETTINGS")" "$before23"
 new_case red17a
 printf '{}\n' > "$CASE_SETTINGS"
 bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
