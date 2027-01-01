@@ -310,7 +310,7 @@ scripts/hermes/test-parity-guard.sh	mktemp	1
 scripts/hermes/test-tier-coupling.sh	mktemp	1
 scripts/himmel-doctor.sh	gnu-flag	1
 scripts/himmel-doctor.sh	mktemp	3
-scripts/himmel-update-cadence.sh	gnu-flag	1	The Linux scheduler branch recognizes WSL through procfs at scripts/himmel-update-cadence.sh:41. If that check fails it chooses systemd when available or cron at :42.
+scripts/himmel-update-cadence.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/himmel-update.sh	errexit	1
 scripts/himmel-update.sh	gnu-flag	1	The Linux x64 package uses the baseline Bun build when the AVX2 capability probe fails at scripts/himmel-update.sh:4109.
 scripts/himmelctl/bootstrap.sh	errexit	1
