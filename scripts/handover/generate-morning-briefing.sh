@@ -1,33 +1,7 @@
 #!/usr/bin/env bash
 # handover/generate-morning-briefing — daily 🌅 Morning Report generator.
-#
-# Core generator and morning-report schema. Templates live
-# git/gh/jira/worktree state into the curated "🌅 Morning Report" schema and
-# writes a dated report to the handover root (`$HANDOVER_DIR`, Mode B) or
-# `<repo>/handovers/` (Mode A) — at ~zero Claude tokens by default. Sections,
-# led by the four answers of v5 frame 16 (a field with no input says so):
-#
-#   ## ✅ What shipped    — merged PR / commit / Done counts
-#   ## ⏳ What waits on you — open PRs + stale worktrees, GOs, worker questions, CI/review state
-#   ## 💸 What it spent   — Claude usage of the last 24h + this report's cost
-#   ## ▶️ What runs next  — in-flight count, release progress + first suggested step
-#   ## TL;DR            — derived counts (heuristic; --llm enriches)
-#   ## ✅ Completed       — merged PRs (gh) + the report day's commits + tickets moved to Done that day
-#   ## 🔴 In-flight WIP   — jira In Progress correlated to worktrees/open-PRs
-#   ## 🧹 Stale worktrees — worktrees on MERGED-PR branches + idle remote branches
-#   ## 📄 Docs drift     — mapped sources changed without their docs
-#   ## Suggested order    — heuristic ordering (--llm enriches)
-#
 # billed-opt-in: HIMMEL_BILLED_OK
-#
-# Output path via the single-root resolver:
-#   - Mode B (HANDOVER_DIR set) → $HANDOVER_DIR/morning-report-$(date +%F).md
-#   - Mode A (inline) → $repo/handovers/morning-report-$(date +%F).md
-#
-# Exit codes:
-#   0  report written (stdout + --out path)
-#   1  usage / input error
-#   2  required tool missing or env unusable
+# Exit: 0 report written, 1 usage or input error, 2 required tool missing or env unusable.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

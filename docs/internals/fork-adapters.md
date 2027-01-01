@@ -20,7 +20,7 @@ cannot widen it. Shape and coverage are checked by
 | `merge_allowed` | `true` only for a fork himmel carries a delta on and merges into itself, or a first-party repo himmel merges into |
 | `tier` | `CORE`, `LIGHT` or `PARK`: how much of the himmel flow the fork carries (below) |
 
-Tiers (operator decision 2026-11-26: light himmel on the qmd fork only):
+Tiers (only the `qmd` fork carries the full himmel flow):
 
 - `CORE` — himmel runs on the fork and gives it the whole flow, including a required
   check. Only `qmd` is `CORE`.
