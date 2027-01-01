@@ -7,6 +7,11 @@ const at = (f) => path.join(RST, f);
 const read = (f, fallback) => { try { return fs.readFileSync(at(f), 'utf8'); } catch (_e) { return fallback; } };
 fs.appendFileSync(at('himmelctl.calls'), argv.join(' ') + '\n');
 
+if (read('himmelctl.uninstalled', null) !== null) {
+  process.stderr.write('himmelctl: no himmelctl install profile found — run himmelctl install first\n');
+  process.exit(2);
+}
+
 if (argv[0] === 'status') {
   const failure = read('himmelctl.fail', null);
   if (failure !== null) {

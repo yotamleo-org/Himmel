@@ -99,8 +99,22 @@ rs_create_allowlist() (
     node -e 'require("fs").linkSync(process.argv[1], process.argv[2])' "$tmp" "$1"
 )
 
+RS_NOT_INSTALLED="himmel is not installed on this machine yet"
+
+rs_not_installed() {
+    case "$(node "$RS_ROOT/scripts/himmelctl/bin.js" scope get 2>&1 >/dev/null)" in
+        *"no himmelctl install profile found"*) return 0 ;;
+    esac
+    return 1
+}
+
+rs_install_fix() {
+    rs_fix "$RS_NOT_INSTALLED. Run: node $(rs_tilde "$RS_ROOT")/scripts/himmelctl/bin.js install --scope user, then run the same command again"
+}
+
 cmd_bot() {
     rs_preflight curl jq node bun
+    if rs_not_installed; then rs_install_fix; fi
     local access="$HOME/.claude/channels/telegram/access.json"
     local access_id tok="" pasted=0 stored_tok stored_id="" prev_tok="" conflict crc err out rc detail lbl doc state
 
@@ -346,7 +360,9 @@ EOF
     csv=$(printf '%s' "$ids" | tr -s ' ' ',' | sed 's/^,//')
     raw=$(node "$RS_ROOT/scripts/himmelctl/bin.js" status --items "$csv" --json 2>/dev/null)
     qrc=$?
-    if [ "$qrc" -ne 0 ]; then
+    if [ "$qrc" -ne 0 ] && rs_not_installed; then
+        qerr=$RS_NOT_INSTALLED
+    elif [ "$qrc" -ne 0 ]; then
         qerr="himmelctl status failed (exit $qrc)"
     elif ! printf '%s' "$raw" | jq -e '.items | type == "array"' >/dev/null 2>&1; then
         qerr="himmelctl status gave no readable answer"
@@ -435,7 +451,10 @@ EOF
     p_cmd=$(printf '%s' "$doc" | jq -r ".parts[$first_idx].command // empty")
     p_err=$(printf '%s' "$doc" | jq -r ".parts[$first_idx].error // empty")
     case "$p_state" in
-        error) rs_fix "part $p_num ($p_name) could not be read: $p_err. Run the same command again" ;;
+        error)
+            if [ "$p_err" = "$RS_NOT_INSTALLED" ]; then rs_install_fix; fi
+            rs_fix "part $p_num ($p_name) could not be read: $p_err. Run the same command again"
+            ;;
         "not set") rs_fix "part $p_num ($p_name) is not set up. Run: $p_cmd" ;;
         *)
             if [ -z "$p_cmd" ]; then
