@@ -112,7 +112,7 @@ tok="ghr_$(printf 'A%.0s' $(seq 1 36))"
 run_case "$(fetch_payload "https://example.com/$tok")"
 refused "WebFetch url with a repeated-character ghr_ body"
 
-app_body="HIMMELFIXTURE_1234567_${pat_body:0:30}-${pat_body}.${pat_body}"
+app_body="HIMMELFIXTURE_1234567_${pat_body:0:30}-${pat_body:0:25}.${pat_body:0:25}"
 tok="ghs""_$app_body"
 run_case "$(search_payload "how long is $tok exactly")"
 refused "WebSearch query with a long ghs_ token"

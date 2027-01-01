@@ -417,7 +417,7 @@ row('control: a UUID id stays readable', () => eq(redact('0a1b2c3d-4e5f-6a7b-8c9
   const page = await import(pathToFileURL(path.join(process.env.RD_ROOT, 'scripts/handover/chief-kit/redact.mjs')));
   row('page redactor: keys row 1', () => hides(page.redact('mcp__x__' + KEY), KEY));
   row('page redactor: a long app token is hidden whole', () => { for (const lead of ['sent ', 'n_', '7']) eq(page.redact(lead + APP + ' end'), lead + '[key] end'); });
-  row('page redactor: an old app token is hidden', () => eq(page.redact('sent ' + OLD_APP + ' end'), 'sent [key] end'));
+  for (const kind of ['p', 'o', 'u', 's', 'r']) row('page redactor: a gh' + kind + '_ token is hidden', () => eq(page.redact('sent gh' + kind + OLD_APP.slice(3) + ' end'), 'sent [key] end'));
   for (const what of ['the cloud key', 'a code-host token', 'a fine-grained code-host token', 'a chat token', 'a model key']) {
     row('page redactor, group A: ' + what, () => hides(page.redact('n_' + SHAPES[what]), SHAPES[what]));
     row('page redactor, group B: ' + what, () => hides(page.redact('7' + SHAPES[what]), SHAPES[what]));

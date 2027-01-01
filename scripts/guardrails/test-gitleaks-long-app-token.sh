@@ -18,7 +18,7 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
 part='Ab3dE6gH9kLmN2pQ5rS8tUvW1xYz4aBc7'
 mkdir "$WS/token" "$WS/words"
-printf 'value: ghs%s_%s_%s-%s.%s\n' '' HIMMELFIXTURE_1234567 "$part" "$part" "$part$part" > "$WS/token/f.txt"
+printf 'value: ghs%s_%s_%s-%s.%s\n' '' HIMMELFIXTURE_1234567 "$part" "$part" "${part:0:15}" > "$WS/token/f.txt"
 printf 'the ghs_ prefix of an app, see ghs_installation_notes.for-every-worker\n' > "$WS/words/f.txt"
 
 for config in .gitleaks.toml scripts/precommit-packs/gitleaks-default.toml templates/fork-precommit/gitleaks.toml \

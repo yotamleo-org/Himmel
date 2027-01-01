@@ -47,7 +47,7 @@ out="$(run "$tmp/vault/20-Areas/good.md")"
 check "a conforming vault note passes silently" test -z "$out"
 
 part='Ab3dE6gH9kLmN2pQ5rS8tUvW1xYz4aBc7D0e'
-{ cat "$tmp/vault/20-Areas/good.md"; printf 'value ghs%s_HIMMELFIXTURE_1234567_%s-%s.%s\n' '' "$part" "$part" "$part"; } > "$tmp/vault/20-Areas/long.md"
+{ cat "$tmp/vault/20-Areas/good.md"; printf 'value ghs%s_HIMMELFIXTURE_1234567_%s-%s.%s\n' '' "$part" "$part" "${part:0:10}"; } > "$tmp/vault/20-Areas/long.md"
 { cat "$tmp/vault/20-Areas/good.md"; printf 'value ghs%s_%s\n' '' "$part"; } > "$tmp/vault/20-Areas/short.md"
 { cat "$tmp/vault/20-Areas/good.md"; printf 'the ghs_ prefix, see ghs_installation_notes\n'; } > "$tmp/vault/20-Areas/words.md"
 out="$(run "$tmp/vault/20-Areas/long.md")"

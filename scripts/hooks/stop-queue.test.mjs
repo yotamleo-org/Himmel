@@ -1448,7 +1448,7 @@ test('captured stderr is redacted before it reaches the durable log', () => {
   assert.match(redactSecrets('curl https://api.telegram.org/bot99:XYZ/sendMessage'),
     /api\.telegram\.org\/bot<redacted>/);
   assert.match(redactSecrets('ghp_abcdefghijklmnopqrst'), /<redacted>/);
-  const app = 'gh' + 's_HIMMELFIXTURE_1234567_' + ['Qz7x', 'Kd-9', 'Vb_3', 'Wm5t'].map((part) => part.repeat(8)).join('.');
+  const app = 'gh' + 's_HIMMELFIXTURE_1234567_' + ['Qz7x', 'Kd-9', 'Vb_3', 'Wm5t'].map((part) => part.repeat(5)).join('.');
   assert.equal(redactSecrets(`sent ${app} end`), 'sent <redacted> end');
   assert.equal(redactSecrets('the ghs_ prefix of an app'), 'the ghs_ prefix of an app');
   assert.match(redactSecrets(`opaque ${'a'.repeat(48)} blob`), /opaque <redacted> blob/);

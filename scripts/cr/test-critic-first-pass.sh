@@ -1624,7 +1624,7 @@ cx STUB_OUT="$CX/secret" --
 check "T13 credential shapes are redacted before parse" \
     "$cx_rc:$(grep -cE 'eyJ|ghp_|BEGIN RSA|MIIinline|xyzzy' "$CX/out"):$(has "$CX/out" '[REDACTED]')" "0:0:yes"
 
-app="ghs""_HIMMELFIXTURE_1234567_$(printf 'k%.0s' $(seq 1 60))-$(printf 'm.%.0s' $(seq 1 30))end"
+app="ghs""_HIMMELFIXTURE_1234567_$(printf 'k%.0s' $(seq 1 45))-$(printf 'm.%.0s' $(seq 1 20))end"
 printf '%s\n' '## Critical Issues (1 found)' "- [CRITIC-1]: leaks $app here, not the ghs_ prefix [foo.sh:3]" \
     '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/secret-app"
 cx STUB_OUT="$CX/secret-app" --

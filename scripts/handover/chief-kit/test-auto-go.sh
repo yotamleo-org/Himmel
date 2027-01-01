@@ -458,7 +458,7 @@ reset; STUB_VIEW_FAIL=1 STUB_GH_ERR="HTTP 403: API rate limit exceeded (https://
 contains "10828 a failed PR read: the 403 reason is kept" "$OUT" "HTTP 403: API rate limit exceeded (https://api.github.com/graphql"
 lacks    "10828 a failed PR read: no URL query is kept" "$OUT" "access_token"
 lacks    "10828 a failed PR read: no token is kept" "$OUT" "ghp_SECRET"
-app_tok="ghs""_HIMMELFIXTURE_1234567_$(printf 'k%.0s' $(seq 1 60))-$(printf 'm.%.0s' $(seq 1 30))end"
+app_tok="ghs""_HIMMELFIXTURE_1234567_$(printf 'k%.0s' $(seq 1 45))-$(printf 'm.%.0s' $(seq 1 20))end"
 reset; STUB_VIEW_FAIL=1 STUB_GH_ERR="HTTP 401: bad credentials for $app_tok" run --dry-run 77 "$SHA"
 contains "6573 a failed PR read: the 401 reason is kept" "$OUT" "HTTP 401: bad credentials for"
 lacks    "6573 a failed PR read: nothing of a long app token is kept" "$OUT" "m.m."

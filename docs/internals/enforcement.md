@@ -6075,8 +6075,8 @@ real or not.
 after the prefix of its kind, like `ghp_HIMMELFIXTURE` or `ghs_HIMMELFIXTURE`. The
 mark itself is never a token, and a token printed beside or after the fixture is judged
 on its own. The mark does not excuse a real token that carries it: the value is judged
-once more without the mark, so keep what follows the mark shorter than a real body, or,
-for the long `ghs_` form, below 25 different characters.
+once more without the mark, so keep what follows the mark shorter than a real body (for
+the long `ghs_` form, below 100 characters).
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into

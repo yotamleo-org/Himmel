@@ -43,7 +43,7 @@ test('keys are hidden in a hook command', () => {
   for (const value of ['mcp__x__' + key, 'n_' + key, '7' + key, 'n' + key, 'n_' + token, '7' + token, 'n_' + other, '7' + other]) {
     assert.equal(filter.redact('run ' + value).includes(value.slice(-12)), false, value.slice(0, 3));
   }
-  const app = 'gh' + 's_HIMMELFIXTURE_1234567_' + ['Qz7x', 'Kd-9', 'Vb_3', 'Wm5t'].map((part) => part.repeat(8)).join('.');
+  const app = 'gh' + 's_HIMMELFIXTURE_1234567_' + ['Qz7x', 'Kd-9', 'Vb_3', 'Wm5t'].map((part) => part.repeat(5)).join('.');
   assert.equal(filter.redact('run ' + app + ' end'), 'run *** end');
   for (const plain of ['the ghs_ prefix of an app', 'highp_fragmentShaderUniforms', 'my_pk_columns_in_the_table', 'the task-list-of-every-thing', 'SLOVAKIAREPUBLICANDNEIGHBOURS', 'my_github_pat_rotation_check_for_all_workers']) {
     assert.equal(filter.redact(plain), plain);

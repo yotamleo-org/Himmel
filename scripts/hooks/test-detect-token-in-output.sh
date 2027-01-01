@@ -454,7 +454,7 @@ if [ "$rc" = 0 ] && grep -q 'TOKEN-IN-OUTPUT LIVE: a GitHub token' "$TMP/out" &&
     pass "a long ghs_ token without a checksum pages as LIVE with its prefix and last four only"
 else fail "long ghs_ token (rc=$rc, count=$(sent_count), before=$before): $(head -c 300 "$TMP/out")"; fi
 mark=HIMMELFIXTURE
-marked=("ghs""_${mark}_1234567_$(rep k 60)-$(rep m. 30)end" "github""_pat_$mark${pat_body:0:69}" "AIza""Sy$mark${pat_body:0:20}" "ya29"".$mark${pat_body:0:15}")
+marked=("ghs""_${mark}_1234567_${pat_body:0:30}-${pat_body:0:25}.${pat_body:0:25}" "github""_pat_$mark${pat_body:0:69}" "AIza""Sy$mark${pat_body:0:20}" "ya29"".$mark${pat_body:0:15}")
 for pre in gho ghu ghs ghr; do marked+=("$(mk_tok "${pre}_" "$mark${pat_body:0:17}")"); done
 n=0
 for fx in "${marked[@]}"; do
@@ -472,9 +472,10 @@ for fx in "${marked[@]}"; do
     done
 done
 n=0
-for pre in "ghp""_" "gho""_" "ghu""_" "ghs""_" "ghr""_" "github""_pat_" "AIza""Sy" "ya29""." app; do
+for pre in "ghp""_" "gho""_" "ghu""_" "ghs""_" "ghr""_" "github""_pat_" "AIza""Sy" "ya29""." app few; do
     case "$pre" in
         app) pre="ghs""_"; real=${app_body%.} ;;
+        few) pre="ghs""_"; real="1234567_$(rep k 60)-$(rep m. 30)end" ;;
         github*) real=$pat_body ;;
         AIza*) real=${pat_body:0:33} ;;
         ya29*) real=${pat_body:0:40} ;;

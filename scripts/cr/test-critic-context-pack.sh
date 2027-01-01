@@ -35,7 +35,7 @@ compute_total
 --bar
 EOS
 printf 'compute_total --token sk-abc123SECRET\n' > "$repo/c.sh"
-printf 'compute_total %s\n' "ghs""_HIMMELFIXTURE_1234567_$(printf 'k%.0s' $(seq 1 60))-$(printf 'm.%.0s' $(seq 1 30))end" > "$repo/d.sh"
+printf 'compute_total %s\n' "ghs""_HIMMELFIXTURE_1234567_$(printf 'k%.0s' $(seq 1 45))-$(printf 'm.%.0s' $(seq 1 20))end" > "$repo/d.sh"
 printf 'compute_total the ghs_ prefix\n' > "$repo/e.sh"
 i=1
 while [ "$i" -le 9 ]; do printf 'compute_total %s\n' "$i" > "$repo/many$i.sh"; i=$((i + 1)); done

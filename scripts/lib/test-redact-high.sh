@@ -22,7 +22,7 @@ check() {
 
 echo "== every high shape is replaced =="
 check "github token" "tok ghp_$(rep b 36) end" "tok [REDACTED] end"
-check "long github app token goes whole" "tok ghs""_HIMMELFIXTURE_1234567_$(rep k 60)-$(rep m. 30)end end" "tok [REDACTED] end"
+check "long github app token goes whole" "tok ghs""_HIMMELFIXTURE_1234567_$(rep k 45)-$(rep m. 20)end end" "tok [REDACTED] end"
 check "the ghs_ prefix alone stays" "the ghs_ prefix of an app" "the ghs_ prefix of an app"
 check "anthropic key" "k sk-ant-api03-$(rep d 30)" "k [REDACTED]"
 check "aws key" "AKIA$(rep E 16) x" "[REDACTED] x"

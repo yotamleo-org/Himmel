@@ -31,7 +31,7 @@ is_live_token() {
         [ "$k" -lt 62 ] || prev=-1
     done
     case "$t" in github_pat_*|AIzaSy*|ya29.*) [ "$n" -ge 20 ] && [ "${#seen}" -ge 8 ]; return ;; esac
-    if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then [ "${#seen}" -ge "${3:-8}" ]; return; fi
+    if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then [ "${#seen}" -ge 8 ]; return; fi
     body="${t:4:30}"
     c=4294967295
     for ((i = 0; i < 30; i++)); do
@@ -84,9 +84,7 @@ while [[ $rest =~ $scan_re ]]; do
     case "$m" in ghr_*) if [ "$long" = 1 ] && [[ $rest =~ ^[0-9A-Za-z]{1,40} ]]; then t="$t${BASH_REMATCH[0]}"; fi ;; esac
     case " ${tokens[*]-} " in
         *" $t "*) ;;
-        *) least=8
-           if [ "$text" != "$unmarked" ] && [[ $t == ghs_* && ${#t} -ge 104 ]]; then least=25; fi
-           if is_live_token "$t" "$long" "$least"; then
+        *) if is_live_token "$t" "$long"; then
                tokens+=("$t")
            elif [ "$text" = "$unmarked" ]; then
                case " ${fakes[*]-} " in *" $t "*) ;; *) fakes+=("$t") ;; esac

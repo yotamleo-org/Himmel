@@ -36,7 +36,7 @@ const SIGNED = /(\[(?:key|redacted)\]\s+\\*(["']))(?=[^"'\s\\]{16})[^0-9"'\s\\]*
 const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*(?:[0-9+]|[a-z][A-Z]|=\\*["']))(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
 
 export const redact = (s) => s
-    .replace(/ghs_[A-Za-z0-9_.-]{100,}|(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|\bgh[po]_|gh[pos]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|\bgithub_pat_|github_pat_(?=[A-Za-z0-9]{20})|xox[a-z]-)[A-Za-z0-9_-]{16,}/g, '[key]')
+    .replace(/ghs_[A-Za-z0-9_.-]{100,}|(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|\bgh[pour]_|gh[pousr]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|\bgithub_pat_|github_pat_(?=[A-Za-z0-9]{20})|xox[a-z]-)[A-Za-z0-9_-]{16,}/g, '[key]')
     .replace(/\b[A-Z]{1,2}-[A-Za-z0-9][A-Za-z0-9._-]*-[0-9a-f]{6,}\b/g, '[nonce]')
     .replace(/\bR-[0-9a-f]{16,}/g, '[nonce]')
     .replace(/\b[A-Za-z0-9_]+-[A-Za-z0-9_]+-pid\d+\b/g, '[lock]')
