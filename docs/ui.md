@@ -310,6 +310,9 @@ goal, when the order last changed and why, what is in front, what was in front i
 what is parked, and what needs you. The goal is one sentence, written with
 `node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
 
+In the ticket lists of Breakdown the column **Waiting on** has a word for each open ticket, and "Reason not known" for a held one with no recorded reason.
+Names of steps and roles come from `scripts/lib/ui-names.json`; no page or report types one itself.
+
 In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, part on main with the rest not found, let go or not
 known), what it waits for, and how many of its tickets are on main. A row that is not known or let go says why: the source that
 could not be read, or the reason it was let go. A merged ticket that is still open in Jira counts as on main unless something of it
@@ -343,7 +346,9 @@ else is open on the same ticket. An item that is marked for you but is not ready
 ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
 title, its step or its date changes or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
 holds what is the chief's to act on, such as failing checks or an open pull request that no ticket, thread or bot
-has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
+has, and the items that are not ready yet, each group with the reason. None of it is counted. Where a rented service
+for test machines is set up, it also says what is left of its plan, how long that lasts at the average pace since the
+plan renewed, and when it renews. When the ledger cannot
 be read the page says so and keeps the last good cards.
 
 Without tickets and without a state database, **Now** is the start view. It shows your projects, your last changes with
