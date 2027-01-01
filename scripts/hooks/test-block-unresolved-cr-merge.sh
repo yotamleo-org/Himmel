@@ -1099,6 +1099,7 @@ TRUE_ROOT="$TMP/true-handover-root"
 mkdir -p "$TRUE_ROOT/.locks/go"
 printf 'HANDOVER_DIR=%s\n' "$TRUE_ROOT" > "$RESOLVE_ROOT_ANCHOR/.env"
 printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$TRUE_ROOT/.locks/go/42.abc123"
+cp "$CRIT_LEDGER" "$TMP/.git/cr-critic-scores.jsonl"
 RESOLVE_ROOT_PAYLOAD="$TMP/resolve-root-payload.json"
 payload Bash "gh pr merge 42 --squash --match-head-commit abc123" > "$RESOLVE_ROOT_PAYLOAD"
 
