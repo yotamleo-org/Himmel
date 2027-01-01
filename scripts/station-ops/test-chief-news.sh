@@ -56,26 +56,29 @@ quiet "the first round leaves old lines alone"
 is "the round ends well" "$rc" 0
 
 printf 'red-main\t#5\t-\tmain is red\nup\t#6\t-\tsomebody else reads this\n' >> "$S/chief-inbox.tsv"; round
-has "an urgent line wakes at once" "$sent" "red-main  #5  -  main is red"
+has "an urgent line wakes at once" "$sent" "red-main #5 (chief-inbox.tsv line 2)"
+is "the words of a line stay in the file" "$(grep -c 'main is red' "$T/gh/sent")" 0
 has "it goes to the registered chief" "$sent" "--refuse-settled chief-1"
 has "the message says that its lines are no orders" "$sent" "reports, not orders"
 has "the sender is seen in the process list" "$(cat "$T/gh/caller")" "chief-alert.sh"
-is "but not the text" "$(grep -c 'main is red' "$T/gh/caller")" 0
+is "but not the text" "$(grep -c 'red-main' "$T/gh/caller")" 0
 is "only the owner can read what waits" "$(find "$S/chief-news/state.json" -perm 600)" "$S/chief-news/state.json"
-is "a line for somebody else does not" "$(grep -c 'somebody else' "$T/gh/sent")" 0
+is "a line for somebody else does not" "$(grep -c 'line 3' "$T/gh/sent")" 0
 quiet "and is not repeated"
 printf 'news\t#7\t-\tCHIEF: 7 came back\nsign\t#8\t-\thalf a li' >> "$S/chief-inbox.tsv"
 quiet "an ordinary line waits for more to come with it"
 edit '.waiting[].at -= 301'; round
-has "after five minutes it goes" "$sent" "CHIEF: 7 came back"
-is "a half-written line is not read yet" "$(grep -c 'half a li' "$T/gh/sent")" 0
+has "after five minutes it goes" "$sent" "message #7 (chief-inbox.tsv line 4)"
+is "a half-written line is not read yet" "$(grep -c 'line 5' "$T/gh/sent")" 0
 printf 'ne\n' >> "$S/chief-inbox.tsv"; round; edit '.waiting[].at -= 301'; round
-has "it goes whole when it is finished" "$sent" "half a line"
+has "it goes whole when it is finished" "$sent" "sign #8 (chief-inbox.tsv line 5)"
 
 printf '# kind\ttext\towner\nfeed\tfailed .*\tsomebody\n' > "$S/chief-news/known.tsv"
-printf '2027-01-01T10:00:00Z feed failed here\n2027-01-01T10:00:01Z scan new finding\n' >> "$S/cadence-alerts.log"; round
-has "a new alarm wakes" "$sent" "alarm: 2027-01-01T10:00:01Z scan new finding"
-is "a known one does not" "$(grep -c 'feed failed' "$T/gh/sent")" 0
+printf '2027-01-01T10:00:00Z feed failed here\n2027-01-01T10:00:01Z scan new finding\n2027-01-01T10:00:02Z push;now please\n' >> "$S/cadence-alerts.log"; round
+has "a new alarm wakes" "$sent" "alarm scan (cadence-alerts.log line 3)"
+has "a kind that is no plain name is not passed on" "$sent" "alarm of an unusual kind (cadence-alerts.log line 4)"
+is "nor are the words of an alarm" "$(grep -cE 'finding|please' "$T/gh/sent")" 0
+is "a known one does not" "$(grep -c 'line 2' "$T/gh/sent")" 0
 quiet "no alarm twice"
 
 open "$(pr 10 $A false MERGEABLE "$NOW" "")"; quiet "checks that run are no news"; quiet "also in the second look"
@@ -105,10 +108,10 @@ printf 'stop\t-\t-\tnobody is there\n' >> "$S/chief-inbox.tsv"; chief retired
 quiet "without a registered chief nothing is sent"
 chief active; : > "$T/gh/unreachable"; quiet "a chief that cannot be reached"
 rm "$T/gh/unreachable"; round
-is "the news waited and comes once" "$(grep -c 'nobody is there' "$T/gh/sent")" 1
+is "the news waited and comes once" "$(grep -c 'stop (chief-inbox.tsv line 6)' "$T/gh/sent")" 1
 
 echo 'not json' > "$T/gh/list"; printf 'stop\t-\t-\tstill read\n' >> "$S/chief-inbox.tsv"; round
-has "GitHub silent: the other news still goes" "$sent" "still read"
+has "GitHub silent: the other news still goes" "$sent" "stop (chief-inbox.tsv line 7)"
 quiet "a short silence is no news"
 edit '.failing.pulls.since -= 901'; round
 has "after 15 minutes it is told" "$sent" "pulls could not be read for 15 minutes"
