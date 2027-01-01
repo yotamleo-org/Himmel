@@ -8,7 +8,7 @@ pick="$here/pick-tests.sh"
 fx=$(mktemp -d -t pick-tests.XXXXXX) || exit 1
 trap 'rm -rf "$fx"' EXIT
 failures=0
-unset PICK_TREE PICK_TABLE
+unset PICK_TREE PICK_TABLE PICK_BASE
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 mk() { mkdir -p "$fx/$(dirname "$1")"; : > "$fx/$1"; }
@@ -97,6 +97,12 @@ tree=$(git -C "$fx" write-tree)
 is "the checkout supplies the text by default" "scripts/b/test-prefix.sh " data/set.json
 if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" data/set.json) &&
     [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\npackage:scripts/pkg\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason, and a reader inside a package picks the package"; else fail "named tree gave '$got'"; fi
+{ cat "$fx/table.tsv"; printf '^data/last\.txt$\tscripts/b/test-ref.sh'; } > "$fx/open-end.tsv"
+if [ "$(cd "$fx" && PICK_TABLE="$fx/open-end.tsv" bash "$pick" data/last.txt 2> /dev/null | cut -f1)" = scripts/b/test-ref.sh ]; then
+    pass "a last table row without a line end still counts"
+else
+    fail "a last table row without a line end is lost"
+fi
 cat > "$fx/no-grep" <<'STUB'
 git() { case " $* " in *" grep "*) return 2 ;; *) command git "$@" ;; esac; }
 STUB
@@ -153,6 +159,19 @@ scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.
 scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
+scripts/jira/src/commands/transition.ts scripts/ci/test-pr-plan.sh
+scripts/jira/src/commands/release.test.ts scripts/ci/test-pr-plan.sh
+scripts/bitbucket/src/client.ts scripts/ci/test-pr-plan.sh
+scripts/himmel-run/src/gc.ts scripts/ci/test-pr-plan.sh
+plugins/himmel-gh/lib/forge/bitbucket-cli.mjs scripts/ci/test-pr-plan.sh
+plugins/himmel-jira/lib/check-env.mjs scripts/ci/test-pr-plan.sh
+marketplace/plugins/himmel-bus/lib/a2a.mjs scripts/ci/test-pr-plan.sh
+marketplace/plugins/luna-mcp/scripts/land-merge.sh scripts/ci/test-pr-plan.sh
+marketplace/plugins/himmel-bus/bin/bus scripts/ci/test-pr-plan.sh
+scripts/himmel-run/bin/himmel-run scripts/ci/test-pr-plan.sh
+scripts/jira/src/jira-destination.d.mts scripts/ci/test-pr-plan.sh
+marketplace/plugins/luna-mcp/.claude-plugin/plugin.json scripts/ci/test-pr-plan.sh
+scripts/jira/reconcile-config.json scripts/ci/test-pr-plan.sh
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
 scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
 scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
@@ -164,6 +183,7 @@ scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
+scripts/lint/shell-lint-baseline.tsv scripts/luna/test-post-merge-refresh.sh
 scripts/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/lib/zz-new-lib.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/block-read-secrets.sh scripts/hooks/bench-hook-stack.test.mjs
@@ -211,7 +231,30 @@ marketplace/plugins/obsidian-triage/tools/ensure-deps.sh scripts/hooks/test-hook
 docs/setup/settings-template.json scripts/hooks/bench-hook-stack.test.mjs
 scripts/lib/wire-pretooluse-hooks.sh scripts/hooks/bench-hook-stack.test.mjs
 scripts/luna/pipeline-cadence.sh scripts/hooks/bench-hook-stack.test.mjs
+scripts/jira/README.md scripts/ci/test-pr-plan.sh
 ROWS
+new_hook=scripts/hooks/picker-new-hook.sh
+mkdir "$fx/objects" && cp "$(git -C "$repo" rev-parse --path-format=absolute --git-path index)" "$fx/index" || exit 2
+in_copy() {
+    (cd "$repo" && export GIT_INDEX_FILE="$fx/index" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" GIT_OBJECT_DIRECTORY="$fx/objects" && "$@")
+}
+objects=$(git -C "$repo" rev-parse --path-format=absolute --git-path objects)
+before=$(in_copy git write-tree) && blob=$(echo 'echo new' | in_copy git hash-object -w --stdin) &&
+    in_copy git update-index --add --cacheinfo "100755,$blob,$new_hook" && after=$(in_copy git write-tree) || exit 2
+got=$(in_copy env PICK_BASE="$before" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
+for want in scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh; do
+    if grep -qxF "$want" <<< "$got"; then pass "a new hook starts $want"; else fail "a new hook does not start $want"; fi
+done
+got=$(in_copy env PICK_BASE="$after" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
+if [ -n "$got" ] && ! grep -qxF scripts/hooks/bench-hook-stack.test.mjs <<< "$got"; then pass "a changed hook is not taken for a new one"; else fail "a changed hook is taken for a new one: $got"; fi
+if in_copy env PICK_BASE=no-such-base PICK_TREE="$after" bash "$pick" "$new_hook" > /dev/null 2>&1; then fail "an unknown base went green"; else pass "an unknown base stops the pick"; fi
+# shellcheck disable=SC2016
+if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
+    pass "the pull request and the upload check name the base"
+else
+    fail "a caller of the picker does not name the base"
+fi
+
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
 wrong=""
@@ -323,9 +366,23 @@ cat > "$fx/bin/curl" << 'STUB'
 #!/usr/bin/env bash
 while [ "$#" -gt 1 ]; do [ "$1" = -o ] && cp "$SCAN_TGZ" "$2"; shift; done
 STUB
-printf '#!/usr/bin/env bash\ncat > /dev/null\n' > "$fx/bin/sha256sum" && chmod +x "$fx/bin/sha256sum"
-: > "$fx/github-path"
-if ( cd "$fx" && SCAN_TGZ="$fx/scan.tgz" GITHUB_PATH="$fx/github-path" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/scan-step" ) > "$fx/log" 2>&1 &&
+cat > "$fx/bin/sha256sum" << 'STUB'
+#!/usr/bin/env bash
+read -r sum file
+echo "$* $file" >> "$CALLS"
+[ "$sum" = "$GOOD_SUM" ]
+STUB
+chmod +x "$fx/bin/sha256sum"
+run_scan_step() {
+    rm -rf "$fx/gitleaks-bin"; : > "$fx/github-path"; : > "$fx/calls"
+    ( cd "$fx" && GOOD_SUM=$1 CALLS="$fx/calls" SCAN_TGZ="$fx/scan.tgz" GITHUB_PATH="$fx/github-path" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/scan-step" ) > "$fx/log" 2>&1
+}
+if run_scan_step another-sum || [ -e "$fx/gitleaks-bin/gitleaks" ] || [ "$(cat "$fx/calls")" != "-c - $fx/gitleaks.tgz" ]; then
+    fail "that step unpacks a download with a wrong checksum"
+else
+    pass "that step stops at a wrong checksum"
+fi
+if run_scan_step "$(sed -n 's/^sha=\([0-9a-f]\{64\}\)$/\1/p' "$fx/scan-step")" && [ "$(cat "$fx/calls")" = "-c - $fx/gitleaks.tgz" ] &&
     [ -s "$fx/github-path" ] && [ "$(PATH="$(cat "$fx/github-path"):$PATH" gitleaks)" = scanner ]; then
     pass "that step puts gitleaks on PATH"
 else

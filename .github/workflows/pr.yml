@@ -318,7 +318,7 @@ jobs:
           git diff --name-only -z --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-z"
           if grep -qzE '^(packaging/aur/|scripts/release/build-tarball\.sh$|\.github/workflows/pr\.yml$)' "$RUNNER_TEMP/changed-z"; then echo arch=true >> "$GITHUB_OUTPUT"; fi
           git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-          bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
+          PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
           bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" >> "$GITHUB_OUTPUT"
 
   go:
