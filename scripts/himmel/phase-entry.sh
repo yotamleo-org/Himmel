@@ -84,7 +84,8 @@ log_today() {
     mkdir -p "${HOME:-}/.himmel/log" && printf 'time=%s entry=%s event=%s status=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" >> "${HOME:-}/.himmel/log/today.log"
 }
 
-repair='Run it again. If it is refused again, the lines above say what failed; repair it in your own terminal. For the hook runner: git checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh; if Node is missing, install it'
+restore="git -C \"${CLAUDE_PROJECT_DIR:-.}\" checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
+repair="Run it again. If it is refused again, the lines above say what failed; repair it in your own terminal. For the hook runner: $restore; if Node is missing, install it"
 
 # https://docs.anthropic.com/en/docs/claude-code/hooks: a call is blocked only on exit 2
 today_ends() {
@@ -118,7 +119,7 @@ runner_whole() {
 
 today_runs() {
     local code
-    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; restore it in your own terminal: git checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
+    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; restore it in your own terminal: $restore"
     pinned || { command -p sh -c "$today"; today_ends "$?"; }
     out=$(command -p sh -c "$today"; c=$?; printf x; exit "$c")
     code=$?
