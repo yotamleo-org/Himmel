@@ -63,7 +63,7 @@ if [ ! -f "$REGISTRY" ]; then
   exit 2
 fi
 
-python3 - "$REGISTRY" "$REPO_ROOT" "$NAME" "$NEW_VER" "$DRY_RUN" "$NEW_SHA" "$PUBLISHED" <<'PY'
+python3 -I - "$REGISTRY" "$REPO_ROOT" "$NAME" "$NEW_VER" "$DRY_RUN" "$NEW_SHA" "$PUBLISHED" <<'PY'
 import datetime, json, os, re, sys
 
 reg_path, repo_root, name, new_raw, dry, new_sha, published = sys.argv[1:8]

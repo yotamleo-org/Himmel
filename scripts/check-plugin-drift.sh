@@ -127,7 +127,7 @@ check_manifest_versions() {
     echo "check-plugin-drift --manifest-only: python3 not available — cannot verify plugin manifest versions." >&2
     return 1
   fi
-  python3 - "$PLUGINS_DIR" <<'PY'
+  python3 -I - "$PLUGINS_DIR" <<'PY'
 import glob, json, os, sys
 
 plugins_dir = sys.argv[1]
@@ -182,7 +182,7 @@ check_harness_plugins() {
     echo "  ? python3 not available — harness plugin pins UNCHECKED."
     return 3
   fi
-  python3 - "${DRIFT_HARNESS_DIR:-$ROOT/scripts/harnesses}" "${DRIFT_HARNESS_INSTALLED:-${HOME:-/nonexistent}/.himmel/harness-plugin-versions.json}" <<'PY'
+  python3 -I - "${DRIFT_HARNESS_DIR:-$ROOT/scripts/harnesses}" "${DRIFT_HARNESS_INSTALLED:-${HOME:-/nonexistent}/.himmel/harness-plugin-versions.json}" <<'PY'
 import glob, json, os, re, sys
 
 desc_dir, installed_path = sys.argv[1], sys.argv[2]
@@ -264,7 +264,7 @@ check_model_wording() {
     echo "  ? python3 not available — model wording UNCHECKED."
     return 3
   fi
-  python3 - "${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}" "${DRIFT_WORDING_ROOT:-$ROOT}" <<'PY'
+  python3 -I - "${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}" "${DRIFT_WORDING_ROOT:-$ROOT}" <<'PY'
 import concurrent.futures, hashlib, json, os, re, subprocess, sys, tempfile
 
 reg_path, root = sys.argv[1], sys.argv[2]
@@ -628,7 +628,7 @@ if [ "${1:-}" = "--bump-required" ]; then
 fi
 
 highest_version() {
-  python3 -c '
+  python3 -I -c '
 import re, sys
 
 def numprefix(s):
@@ -647,7 +647,7 @@ if lines:
 }
 
 pin_hold_reason() {
-  python3 -c 'import datetime as d,json,os,sys
+  python3 -I -c 'import datetime as d,json,os,sys
 p,e,k,c,l,vm,now=sys.argv[1:8]
 hs=json.load(open(p)).get("holds",[]) if p and os.path.exists(p) else []
 n=lambda v:str(v).lstrip("vV")
@@ -718,8 +718,7 @@ for name, o in ups.items():
                     "release" if release else "", o.get("synced_base", "") if release else "",
                     o.get("tag_prefix", "")]))
 PY
-  pins_out="$(python3 -c "$_pins_py" "$MJSON" "$UPSTREAMS" 2>/dev/null | tr -d '\r')"
-  pins_rc=$?
+  pins_out="$(python3 -I -c "$_pins_py" "$MJSON" "$UPSTREAMS" 2>/dev/null | tr -d '\r')"; pins_rc=$?
   if [ "$pins_rc" -ne 0 ]; then
     echo "  ? marketplace.json / plugin-upstreams.json parse failed (python3 error) — pinned-remote class UNCHECKED."
     incomplete=1
@@ -932,8 +931,7 @@ if not only and os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
                 line('mkt:' + mname, 'commit_head', src['repo'], 'checkout',
                      expand(loc), '', tier)
 PY
-  reg_out="$(python3 -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" "$ONLY" 2>/dev/null | tr -d '\r')"
-  reg_rc=$?
+  reg_out="$(python3 -I -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" "$ONLY" 2>/dev/null | tr -d '\r')"; reg_rc=$?
   if [ "$reg_rc" -ne 0 ]; then
     echo "  ? upstreams.json / known_marketplaces.json parse failed (python3 error) — carried-upstreams class UNCHECKED."
     incomplete=1
@@ -1140,7 +1138,7 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "  ? python3 not available — fork-behind class UNCHECKED."
   incomplete=1
 else
-  python3 - "$REGISTRY" "$UPSTREAMS" "${DRIFT_ADAPTERS:-$ROOT/scripts/guardrails/himmel-adapters.json}" "$MJSON" "${DRIFT_NOW-}" <<'PY'
+  python3 -I - "$REGISTRY" "$UPSTREAMS" "${DRIFT_ADAPTERS:-$ROOT/scripts/guardrails/himmel-adapters.json}" "$MJSON" "${DRIFT_NOW-}" <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys
 from urllib.parse import quote
 

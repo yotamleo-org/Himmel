@@ -603,6 +603,28 @@ out=$(run_cron status)
 assert_contains "doubled entry is flagged with its count" "[DUPLICATE: 2 cron entries]" "$out"
 cp "$CSTATE/crontab.single" "$CSTATE/crontab"
 
+echo "TEST: cron status ignores commented-out rows"
+printf '# 00 05 * * * /paused/runner.sh # HIMMEL-Qmd-Reindex\n' >>"$CSTATE/crontab"
+out=$(run_cron status)
+assert_not_contains "commented copy beside live row is not flagged duplicate" "DUPLICATE" "$out"
+printf '  # 00 05 * * * /paused/runner.sh # HIMMEL-Qmd-Reindex\n' >"$CSTATE/crontab"
+out=$(run_cron status)
+assert_contains "commented-out row alone reports not armed" "not armed" "$out"
+cp "$CSTATE/crontab.single" "$CSTATE/crontab"
+
+echo "TEST: qmd-cadence sets LANG=C before first fork when no locale is set and keeps set locale"
+cat >"$TMP_ROOT/lang-probe.sh" <<'LOCEOF'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C"|"set -euo pipefail") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+LOCEOF
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : >"$TMP_ROOT/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$TMP_ROOT/lang-probe.sh" LANG_SEEN="$TMP_ROOT/lang-seen" \
+        QMD_CADENCE_CRONTAB="$FAKE_CRONTAB" QMD_CADENCE_BAT_DIR="$CRON_DIR" "$REAL_BASH" "$SCRIPT" status >/dev/null 2>&1 || true
+    lang_seen="$lang_seen$(cat "$TMP_ROOT/lang-seen")|"
+done
+assert_rc "locale initialization before first fork" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
 echo "TEST: cron re-arm without --force blocked (rc 3)"
 rc=0; out=$(run_cron arm 2>&1) || rc=$?
 assert_rc "cron dedup block rc 3" 3 "$rc"

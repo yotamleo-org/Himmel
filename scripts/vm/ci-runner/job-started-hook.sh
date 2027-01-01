@@ -25,7 +25,7 @@ case "${GITHUB_EVENT_NAME:-}" in
         [ "${GITHUB_REF:-}" = "refs/heads/main" ] || deny "push to '${GITHUB_REF:-}', not refs/heads/main"
         ;;
     pull_request)
-        { IFS= read -r head; IFS= read -r author; IFS= read -r sender; } < <(python3 -c '
+        { IFS= read -r head; IFS= read -r author; IFS= read -r sender; } < <(python3 -I -c '
 import json, sys
 try:
     e = json.load(open(sys.argv[1]))

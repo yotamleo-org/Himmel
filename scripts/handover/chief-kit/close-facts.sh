@@ -74,7 +74,7 @@ cf_bounded() {
         timeout -k 5 "$bound" "$@"
         return
     fi
-    python3 -c 'import os, signal, subprocess, sys
+    python3 -I -c 'import os, signal, subprocess, sys
 p = subprocess.Popen(sys.argv[2:], start_new_session=True)
 try:
     sys.exit(p.wait(timeout=float(sys.argv[1])))

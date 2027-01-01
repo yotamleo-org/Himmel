@@ -47,7 +47,7 @@ _af_file_hash() {
         _h=$(shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1) || _h=""
     fi
     if [ -z "$_h" ] && command -v py_armor_capture >/dev/null 2>&1; then
-        if py_armor_capture -c 'import sys,hashlib;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1" 2>/dev/null; then
+        if py_armor_capture -I -c 'import sys,hashlib;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1" 2>/dev/null; then
             _h="$PY_ARMOR_OUT"
         fi
     fi

@@ -94,7 +94,7 @@ upgrade_frontmatter() {
   local now
   now="$(now_utc)"
 
-  python3 - "$file" "$jira" "$pending" "$now" <<'PY'
+  python3 -I - "$file" "$jira" "$pending" "$now" <<'PY'
 import sys, re, pathlib
 path, jira, pending, now = sys.argv[1:5]
 p = pathlib.Path(path)

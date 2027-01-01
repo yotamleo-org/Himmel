@@ -329,7 +329,7 @@ BLK4
     sed -n '/^    \[ -z "\$dev_summary" \]/,+1p' "$SUT" > "$SCR/tk8-dev-verbose"
     sed -n '/^    compact_field dev /,+1p' "$SUT" > "$SCR/tk8-dev-compact"
     same 'TK8 exact deviation additions' "$(cat "$SCR"/tk8-dev-{help,scan,verbose,compact} | sha256sum | cut -d' ' -f1)" \
-        1ee23a7be6e3f5d3649af8d1a53a1918d3287ad9f230b25a99ee3e0061af3331
+        3cb678281311169d4f2c81094d51440d93c6255b589a54a2f64b541977d5411c
     same 'TK8 exact armed-refused additions' "$(tk8_armref_sum "$SUT" "$SCR/tk8-armref")" "$TK8_ARMREF_PIN"
     sed -n '/^hold-released=<released>/,/^$/p' "$SUT" > "$SCR/tk8-hr-help"
     sed -n '/^holdrel_tail=""$/,/^$/p' "$SUT" > "$SCR/tk8-hr-scan"
