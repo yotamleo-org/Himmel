@@ -601,7 +601,7 @@ case_i3_node() {
     assert_eq "i3-no-node exits 0 locally" 0 "$GATE_RC"
     assert_has "i3-no-node warns" "node not found on PATH" "$GATE_OUT"
     run_gate "$REPO" 1 "$REPO/tools"
-    assert_eq "i3-no-node exits 1 under OXLINT_FAIL_CLOSED" 1 "$GATE_RC"
+    assert_eq "i3-no-node exits 2 under OXLINT_FAIL_CLOSED" 2 "$GATE_RC"
 
     node_version_stand_in "$REPO" 20.0.0
     run_gate "$REPO" 0 "$REPO/bin:$PATH"
@@ -676,7 +676,7 @@ case_i3_install() {
     assert_eq "i3-no-bun-needs-install exits 0 locally" 0 "$GATE_RC"
     assert_has "i3-no-bun-needs-install warns" "bun not found on PATH" "$GATE_OUT"
     run_gate "$REPO" 1 "$REPO/tools"
-    assert_eq "i3-no-bun-needs-install exits 1 under OXLINT_FAIL_CLOSED" 1 "$GATE_RC"
+    assert_eq "i3-no-bun-needs-install exits 2 under OXLINT_FAIL_CLOSED" 2 "$GATE_RC"
 
     mk_repo || { fail "i3-no-bun-installed (no temp repo)"; return; }
     link_install "$REPO"
@@ -708,12 +708,15 @@ case_i3_install() {
     mk_repo || { fail "i3-install-fails (no temp repo)"; return; }
     stand_in "$REPO" bun 'exit 1' record
     run_gate "$REPO" 0 "$REPO/bin:$PATH"
-    assert_eq "i3-install-fails exits 1" 1 "$GATE_RC"
+    assert_eq "i3-install-fails exits 2" 2 "$GATE_RC"
     if [ -e "$REPO/scripts/lint/landmines/node_modules/.lock-sha256" ]; then
         fail "i3-install-fails writes no marker"
     else
         pass "i3-install-fails writes no marker"
     fi
+    stand_in "$REPO" bun 'echo "error: lockfile had changes, but lockfile is frozen" >&2; exit 1' record
+    run_gate "$REPO" 0 "$REPO/bin:$PATH"
+    assert_eq "i3-lock-does-not-fit exits 1" 1 "$GATE_RC"
 }
 
 case_i3_version_mismatch() {

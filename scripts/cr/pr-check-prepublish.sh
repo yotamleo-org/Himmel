@@ -179,14 +179,14 @@ judge_lint() {
     local log=$tmp/out/logs/changed-lines.log
     case "$1:$2" in
         pass:*) linted=1; pass lint ;;
-        red:1)
+        red:1 | red:124)
             if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$log"; then
                 linted=1
                 fail lint "GitHub will refuse these lines:"
                 awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$log" | head -n 200 | sed 's/^/    /'
+            elif [ "$2" = 124 ]; then lint_open "it did not end within a minute there"
             else lint_open "it broke off there ($(grep -m 1 '^FAIL ' "$log" | cut -c1-200))"; fi ;;
         red:2) lint_open "$(grep . "$log" | tail -n 1 | cut -c1-200)" ;;
-        red:124) lint_open "it did not end within a minute there" ;;
         *) lint_open "${3:-no result there}" ;;
     esac
 }
@@ -219,7 +219,7 @@ run_tests() {
     if [ -s "$tmp/jobs" ]; then tests_at=github; else pass "tests (none for a rented machine)"; fi
     printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { fail lint "cannot ask for it"; return; }
     bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --main "$newest" --jobs-file "$tmp/jobs" --jobs 8 --js-jobs 4 \
-        --boat-secs 500 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
+        --boat-secs 505 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
     machine_pid=$!
     while kill -0 "$machine_pid" 2> /dev/null; do
         if [ "$waited" -ge 600 ]; then why="the rented machine gave no answer within ten minutes"
