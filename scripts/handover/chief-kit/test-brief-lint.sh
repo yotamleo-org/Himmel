@@ -104,7 +104,7 @@ if command -v gitleaks >/dev/null 2>&1; then
     for word in token nonce; do
         mk "scan_$word" '# brief' '> **Prior art:** '"$KP"'-2581 (graphify non-adoption)' "$DIR_LINE" '' '> **Contract:** y' "> Your RETASK $word is" "> \`$retask\`"
     done
-    at="$(grep -nF "$retask" "$tmp/scan_token.md" | cut -d: -f1)"
+    at="$(grep -nF 'Your RETASK token is' "$tmp/scan_token.md" | cut -d: -f1)"
     rc=0; err="$(bash "$LINT" "$tmp/scan_token.md" 2>&1 >/dev/null)" || rc=$?
     case "$rc:$err" in
         *"$retask"*) bad "2f the refusal repeats the value" ;;
