@@ -92,7 +92,15 @@ while [[ $rest =~ $scan_re ]]; do
         github_pat_*) rest="${m#github_pat_}$rest" ;;
         gh[opusr]_*)
             if [ "${#m}" -eq 40 ]; then rest="${m:4}$rest"
-            elif [[ ${m:4} =~ (gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}) ]]; then rest="${BASH_REMATCH[1]} $rest"; fi ;;
+            else
+                inner=${m:4}; found=""
+                while [[ $inner =~ gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82} ]]; do
+                    found="$found${BASH_REMATCH[0]} "
+                    head="${inner%%"${BASH_REMATCH[0]}"*}"
+                    inner="${inner:${#head}+4}"
+                done
+                rest="$found$rest"
+            fi ;;
     esac
 done
 done
