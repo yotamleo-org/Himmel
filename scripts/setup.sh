@@ -288,7 +288,7 @@ else
   echo "  cd <your-project>"
   echo "  node \"$REPO_ROOT/scripts/himmelctl/bin.js\" install --scope project"
 fi
-if ! ( . "$REPO_ROOT/scripts/lib/settings-write.sh" && settings_keep_history "$_user_settings" ); then
+if ! ( . "$REPO_ROOT/scripts/lib/settings-write.sh" && . "$REPO_ROOT/scripts/lib/claude-config-dir.sh" && settings_keep_history "$(claude_config_dir)/settings.json" ); then
   echo "  WARNING: the session history period was not set; setup continues." >&2
 fi
 echo ""

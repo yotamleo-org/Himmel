@@ -87,11 +87,22 @@ printf '{"model":"x"}' > "$td/real.json"; ln -s "$td/real.json" "$td/link.json"
 settings_keep_history "$td/link.json" >/dev/null 2>&1 && rc=0 || rc=$?
 check "history: a link is refused and its target stays" "$rc:$(cat "$td/real.json")" '1:{"model":"x"}'
 sed -n '/^if ! ( \. .*settings-write\.sh/,/^fi$/p' "$repo_root/scripts/setup.sh" > "$td/setup-step.sh"
-REPO_ROOT="$repo_root" _user_settings="$td/setup/.claude/settings.json" bash -e "$td/setup-step.sh" >/dev/null
+REPO_ROOT="$repo_root" CLAUDE_CONFIG_DIR="$td/setup/.claude" bash -e "$td/setup-step.sh" >/dev/null
 check "history: setup writes 180" "$(jq -c . "$td/setup/.claude/settings.json" 2>&1)" '{"cleanupPeriodDays":180}'
-printf 'not json {' > "$k"
-REPO_ROOT="$repo_root" _user_settings="$k" bash -e "$td/setup-step.sh" >/dev/null 2>&1 && rc=0 || rc=$?
+k="$td/setup/.claude/settings.json"; printf 'not json {' > "$k"
+REPO_ROOT="$repo_root" CLAUDE_CONFIG_DIR="$td/setup/.claude" bash -e "$td/setup-step.sh" >/dev/null 2>&1 && rc=0 || rc=$?
 check "history: setup goes on past a file it cannot read" "$rc:$(cat "$k")" "0:not json {"
+l="$td/locked.json"; printf '{"a":1}' > "$l"; printf '%s\n' "$$" > "$l.lock"
+out="$(settings_keep_history "$l" 2>&1)" && rc=0 || rc=$?
+check "history: a file another writer holds is not written" "$rc:$(cat "$l"):$(cat "$l.lock")" "1:{\"a\":1}:$$"
+check "history: the lock that stands in the way is named" "$(printf '%s' "$out" | grep -cF "$l.lock is held by process $$")" "1"
+( sleep 1; printf '{"a":1,"cleanupPeriodDays":30}' > "$l"; rm -f "$l.lock" ) & waiter=$!
+settings_keep_history "$l" >/dev/null; wait "$waiter"
+check "history: a number written while it waited stays" "$(jq -c . "$l")" '{"a":1,"cleanupPeriodDays":30}'
+sleep 0 & gone=$!; wait "$gone"
+printf '{"a":1}' > "$l"; printf '%s\n' "$gone" > "$l.lock"
+settings_keep_history "$l" >/dev/null
+check "history: the lock of a dead writer does not hold it up" "$(jq -c . "$l"):$([ -e "$l.lock" ] && echo locked || echo free)" '{"a":1,"cleanupPeriodDays":180}:free'
 
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

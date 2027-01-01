@@ -91,7 +91,7 @@ make_mock_clone() {
     # shellcheck disable=SC2016  # the stub's own variables
     printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\nexit "${RETIRE_STUB_RC:-0}"\n' > "$clone/scripts/cleanup/retire-map-jobs.sh"
     cp "$src_scripts/lib/settings-lock.mjs" "$clone/scripts/lib/settings-lock.mjs"
-    cp "$src_scripts/lib/settings-write.sh" "$clone/scripts/lib/settings-write.sh"
+    cp "$src_scripts/lib/settings-write.sh" "$src_scripts/lib/claude-config-dir.sh" "$clone/scripts/lib/"
     cp "$src_scripts/cleanup/retire-map-program.mjs" "$clone/scripts/cleanup/retire-map-program.mjs"
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"

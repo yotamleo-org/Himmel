@@ -1236,7 +1236,7 @@ EOF
 }
 
 keep_session_history() {
-    local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}" dry=0
+    local dry=0
     [ "$1" != check ] || dry=1
     echo ""
     echo "==> session history period"
@@ -1244,7 +1244,7 @@ keep_session_history() {
         echo "    skip: settings-write.sh not found in $ROOT/scripts/lib."
         return 0
     fi
-    ( . "$ROOT/scripts/lib/settings-write.sh" && settings_keep_history "$settings" "$dry" )
+    ( . "$ROOT/scripts/lib/settings-write.sh" && . "$ROOT/scripts/lib/claude-config-dir.sh" && settings_keep_history "${CLAUDE_USER_SETTINGS:-$(claude_config_dir)/settings.json}" "$dry" )
 }
 
 retire_map_program() {

@@ -67,6 +67,10 @@ for hist_profile in core luna; do
   HOME="$hist_home" bash "$adopt" --profile "$hist_profile" --scope project --target "$work/history-$hist_profile" >/dev/null || fail "$hist_profile install failed"
   [ "$(jq .cleanupPeriodDays "$hist_file")" = 180 ] || fail "$hist_profile project install did not set the history period"
 done
+hist_home="$work/history-home-moved"; mkdir -p "$hist_home" "$work/history-moved"
+tilde='~'
+HOME="$hist_home" CLAUDE_CONFIG_DIR="$tilde/other-claude" bash "$adopt" --profile core --scope project --target "$work/history-moved" >/dev/null || fail "install with a moved Claude folder failed"
+[ "$(jq .cleanupPeriodDays "$hist_home/other-claude/settings.json")" = 180 ] || fail "the history period is not set in the Claude folder that CLAUDE_CONFIG_DIR names"
 echo "ok: a project install sets the session history period in the user settings, a dry run only shows it"
 
 preserve_vault="$work/preserve-vault"

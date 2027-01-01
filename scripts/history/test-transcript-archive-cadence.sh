@@ -386,6 +386,11 @@ for extra in .claude-deepseek .claude-openrouter; do
     lacks "the main home is not blamed for $extra" "$out" "$CLAUDE_CONFIG_DIR (180 days)"
     rm -rf "${HOME:?}/$extra"
 done
+mkdir -p "$HOME/.claude" "$HOME/.claude-openrouter"
+printf '{"cleanupPeriodDays": 30}\n' > "$HOME/.claude/settings.json"
+printf '{"cleanupPeriodDays": 180}\n' > "$HOME/.claude-openrouter/settings.json"
+has "asked from a launcher's session, the main home is looked at" "$(CLAUDE_CONFIG_DIR="$HOME/.claude-openrouter" period)" "$HOME/.claude (30 days)"
+rm -rf "${HOME:?}/.claude-openrouter" "$HOME/.claude/settings.json"
 rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
 echo "== a copy counts only for the schedule of the same store and folder"

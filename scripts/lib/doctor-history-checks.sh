@@ -22,6 +22,7 @@ history_check_retention() {
     command -v jq >/dev/null 2>&1 || { emit INFO C154-history-retention "jq missing — the session history period is not read"; return; }
     local main dir days low="" main_low=0
     main="$(claude_config_dir)"
+    case "$main" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") main="$HOME/.claude" ;; esac
     set -- "$main"
     for dir in "${HOME:-}/.claude-deepseek" "${HOME:-}/.claude-openrouter"; do
         if [ "$dir" != "$main" ] && [ -d "$dir" ]; then set -- "$@" "$dir"; fi
