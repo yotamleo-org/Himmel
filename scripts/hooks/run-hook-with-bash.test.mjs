@@ -838,7 +838,7 @@ test('time lost between two checks counts against the entry deadline (F1)', () =
       };`);
     const env = { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '1500', RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '6000', RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '500' };
     const members = ['block-agy-salus-egress.sh', 'block-jira-compound-write.sh', 'block-git-stash.sh'].map((n) => join(dir, n));
-    const result = spawnSync(process.execPath, ['--require', clock, LAUNCHER, '--chain', ...members], { encoding: 'utf8', input: PAYLOAD, env });
+    const result = spawnSync(process.execPath, ['--require', clock, LAUNCHER, '--chain', ...members], { encoding: 'utf8', input: PAYLOAD, timeout: 60_000, killSignal: 'SIGKILL', env });
     assert.equal(result.status, 2, result.stderr);
     assert.deepEqual(result.stderr.match(/(?<=may run until )\d+/g), ['1500', '3700', '5500']);
   });
