@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boatPlan, instaboxPlan, lasting, machinesReader, readMachines } from "../machines";
-import { machineLines } from "../public/status-machines.js";
+import { machineFigures, machineLines } from "../public/status-machines.js";
 import { fleetHealth } from "../public/status-notes.js";
 
 const at = (text: string) => Date.parse(text);
@@ -108,4 +108,23 @@ test("a figure that cannot be read says so, and without a service nothing is sho
 test("the machines are not counted as things for the chief", () => {
   const notes = [{ id: "sources", kind: "sources", tone: "warn", text: "One source", n: 1, refs: [] }];
   expect(shown([boatRow()], { notes }).closed).toBe("Fleet health 1 thing for the chief. You need to do nothing here. Boat runs out 11 days before it renews.");
+});
+
+test("the page asks again at once when it is signed in, and then not for ten minutes", async () => {
+  const realFetch = globalThis.fetch, asked: string[] = [];
+  let token = "", changes = 0;
+  globalThis.fetch = (async (_url: string, init: { headers: Record<string, string> }) => {
+    asked.push(init.headers["X-Himmel-Token"]);
+    return init.headers["X-Himmel-Token"] ? Response.json({ listed: true, machines: [boatRow()] }) : new Response("unauthorized", { status: 401 });
+  }) as unknown as typeof fetch;
+  try {
+    const figures = machineFigures(() => token, () => { changes++; });
+    await figures.read();
+    await figures.read();
+    expect([asked, changes, figures.lines()]).toEqual([[""], 0, null]);
+    token = "signed-in";
+    await figures.read();
+    await figures.read();
+    expect([asked, changes, figures.lines()?.early]).toEqual([["", "signed-in"], 1, "Boat runs out 11 days before it renews."]);
+  } finally { globalThis.fetch = realFetch; }
 });

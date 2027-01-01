@@ -36,15 +36,16 @@ export function machineLines({ listed, machines }) {
 
 /** Reads the figures at most every ten minutes and calls changed only when they differ. */
 export function machineFigures(token, changed) {
-  let next = 0, text = "", figures = null;
+  let next = 0, asked = null, text = "", figures = null;
   return {
     lines: () => figures && machineLines(figures),
     async read() {
-      if (Date.now() < next) return;
+      if (asked === token() && Date.now() < next) return;
+      asked = token();
       next = Date.now() + AGAIN_MS;
       let got = "";
       try {
-        const r = await fetch("/api/machines", { headers: { "X-Himmel-Token": token() }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) });
+        const r = await fetch("/api/machines", { headers: { "X-Himmel-Token": asked }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) });
         if (r.ok) got = await r.text();
       } catch (_) { got = ""; }
       if (!got) next = Date.now() + RETRY_MS;
