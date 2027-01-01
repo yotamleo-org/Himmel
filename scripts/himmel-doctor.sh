@@ -2502,21 +2502,7 @@ check_c33_alert_delivery() {
     _c33_station_delivery
 }
 
-_c34_subagent_guard_registered() {
-    command -v jq >/dev/null 2>&1 || return 1
-    jq -e --arg pat 'guard-subagent-model\.sh' '
-        (.hooks.PreToolUse // [])
-        | any(
-            (.matcher // "") as $m
-            | ($m | split("|") | any(. == "Agent"))
-            and ((.hooks // []) | any(.command // "" | test($pat)))
-          )
-    ' "$1" >/dev/null 2>&1
-}
-
 check_c34() {
-    local hooks_json="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
-    local subagent_guard="$REPO_ROOT/scripts/hooks/guard-subagent-model.sh"
     local impl_guard="$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
     local ctx_fill="$REPO_ROOT/scripts/context-fill.sh"
     local lift_lib="$REPO_ROOT/scripts/lib/usage-lift.sh"
@@ -2535,24 +2521,6 @@ check_c34() {
             esac
             emit WARN C34-cost-guards "lift set but INVALID: ${USAGE_LIFT_REASON:-unknown}" "$remedy"
         fi
-    fi
-
-    if [ -r "$subagent_guard" ] && [ -f "$hooks_json" ] && _c34_subagent_guard_registered "$hooks_json"; then
-        emit OK C34-cost-guards "guard-subagent-model.sh exists and is registered under PreToolUse/Agent in hooks.json"
-    else
-        local missing=""
-        [ -r "$subagent_guard" ] || missing="${missing}scripts/hooks/guard-subagent-model.sh missing or unreadable; "
-        if [ ! -f "$hooks_json" ]; then
-            missing="${missing}hooks.json not found at $hooks_json; "
-        elif ! command -v jq >/dev/null 2>&1; then
-            missing="${missing}jq not on PATH — cannot verify its PreToolUse/Agent registration in hooks.json; "
-        elif ! jq -e . "$hooks_json" >/dev/null 2>&1; then
-            missing="${missing}hooks.json does not parse as JSON; "
-        elif ! _c34_subagent_guard_registered "$hooks_json"; then
-            missing="${missing}not registered under a PreToolUse entry whose matcher includes Agent in marketplace/plugins/himmel-ops/hooks/hooks.json; "
-        fi
-        emit WARN C34-cost-guards "guard-subagent-model.sh is not fully wired (${missing%; })" \
-            "see scripts/hooks/guard-subagent-model.sh and its Agent-matcher entry in marketplace/plugins/himmel-ops/hooks/hooks.json"
     fi
 
     if [ -r "$impl_guard" ] && grep -q 'seven_day' "$impl_guard" 2>/dev/null; then
@@ -5078,7 +5046,7 @@ check_c80_status_drift() {
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
-        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; for a new one use the check button on the Board page"
+        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; to get a new one, $refresh"
         return 0
     fi
     parts=""
@@ -5086,9 +5054,9 @@ check_c80_status_drift() {
     [ "$trans" -eq 0 ] || parts="$parts${parts:+, }$trans transient"
     rows_word=rows; [ "$real" -ne 1 ] || rows_word=row
     if [ "$real" -gt 0 ] && [ "$(jq -r '.mode' <<< "$s")" = team ]; then
-        emit INFO C80-status-drift "team mode: $real real $rows_word → Tidy up"
+        emit INFO C80-status-drift "team mode: $real real $rows_word"
     elif [ "$real" -gt 0 ]; then
-        emit WARN C80-status-drift "$real real $rows_word, single-user, file $hm (sdrift=$sd${parts:+; }$parts) → #/board?tab=tidy"
+        emit WARN C80-status-drift "$real real $rows_word, single-user, file $hm (sdrift=$sd${parts:+; }$parts)" "$refresh"
     elif [ -n "$parts" ]; then
         emit INFO C80-status-drift "0 real rows, file $hm ($parts)"
     else

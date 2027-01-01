@@ -17,7 +17,6 @@ const (
 	name          = "block-destructive-commands: "
 	maxExpansions = 256
 	tooMany       = "more than 256 expansions at command position"
-	powerShell    = "PowerShell"
 )
 
 type check struct {
@@ -73,7 +72,7 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 		cmd = result[len(tool)+1:]
 	}
 	tool = strings.TrimSuffix(tool, "\r")
-	if tool != "Bash" && tool != powerShell && tool != "" {
+	if tool != "Bash" && tool != "" {
 		return guards.Decision{}, nil
 	}
 	if loc.Unsure(cmd) {
@@ -85,7 +84,7 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if tool == "Bash" && strings.Contains(payload, `"cwd"`) && buildFolders(cmd) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
-	wrapped := tool != powerShell && strings.Contains(cmd, "rtk")
+	wrapped := strings.Contains(cmd, "rtk")
 	if !wrapped {
 		d = inspect(input, libs, loc, tool, cmd, unwrap.SettingsFrom(input.Env), &wrapped)
 	}
@@ -129,25 +128,21 @@ func inspect(input guards.Input, libs libraries, loc shell.Locale, tool, cmd str
 	}
 	c := &check{env: input.Env, dir: input.Dir, loc: loc, tool: tool, cmd: cmd, top: true, libs: libs}
 	c.home, _ = shell.Lookup(c.env, "HOME")
-	if tool != powerShell {
-		if c.guestCommand() {
-			return guards.Decision{}
-		}
+	if c.guestCommand() {
+		return guards.Decision{}
 	}
 	if libs.unwrap != "" {
 		return guards.Refuse(libs.unwrap)
 	}
-	if tool != powerShell {
-		res := unwrap.Run(loc, cmd, set, func(child string, next unwrap.Settings) (bool, string) {
-			*wrapped = *wrapped || strings.Contains(child, "rtk")
-			r := inspect(input, libs, loc, "Bash", strings.TrimRight(hookjson.Repair(child), "\n"), next, wrapped)
-			return r.Refuse, libs.warning + r.Message
-		})
-		if res.Refused {
-			return guards.Refuse(res.Message)
-		}
-		c.cwdUnknown = res.CwdUnknown
+	res := unwrap.Run(loc, cmd, set, func(child string, next unwrap.Settings) (bool, string) {
+		*wrapped = *wrapped || strings.Contains(child, "rtk")
+		r := inspect(input, libs, loc, "Bash", strings.TrimRight(hookjson.Repair(child), "\n"), next, wrapped)
+		return r.Refuse, libs.warning + r.Message
+	})
+	if res.Refused {
+		return guards.Refuse(res.Message)
 	}
+	c.cwdUnknown = res.CwdUnknown
 	if c.scratchOnly() {
 		return guards.Decision{}
 	}

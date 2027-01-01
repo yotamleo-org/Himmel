@@ -126,7 +126,6 @@ for hook in "$@"; do
     line='rm -rf node_modules' kept='rm -rf packages/site/node_modules'
     ask 2 "no folder named: $line" "$(jq -nc --arg c "$line" '{tool_name:"Bash",tool_input:{command:$c}}')"
     ask 2 "another start folder: $line" "$(jq -nc --arg c "$line" --arg d "$p" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c,workdir:"/"}}')"
-    ask 2 "PowerShell: $line" "$(jq -nc --arg c "$line" --arg d "$p" '{tool_name:"PowerShell",cwd:$d,tool_input:{command:$c}}')"
     ask 2 "two requests: $line" "$(payload 'ls' "$p")$(payload "$line" "$p")"
     ask 2 "the home folder is the project: $line" "$(payload "$line" "$p")" HOME="$p"
     ask 2 "the home folder is in the project: $line" "$(payload "$line" "$p")" HOME="$p/notes"

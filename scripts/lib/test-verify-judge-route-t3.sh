@@ -784,7 +784,7 @@ row "BG59. ...also at the merge check of an earlier bind" 2 "no configured judge
 relaunch judge-br "$CJ" "${AT[@]}"
 twin() {
     git clone -q "$FX" "$TMP/$1/twin" && mkdir "$TMP/$1/twin/scripts" \
-        && cp -R "$REPO/scripts/cr" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/lanes" "$REPO/scripts/handover" \
+        && cp -R "$REPO/scripts/cr" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/lanes" "$REPO/scripts/models" "$REPO/scripts/handover" \
             "$REPO/scripts/hooks" "$REPO/scripts/judge-dir.sh" "$REPO/scripts/chokepoints.json" "$TMP/$1/twin/scripts/" \
         && git -C "$TMP/$1/twin" remote set-url origin "https://github.com/$2.git"
 }

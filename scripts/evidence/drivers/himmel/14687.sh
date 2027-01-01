@@ -2,7 +2,7 @@
 # feature: evidence
 # evidence: a recording starts on the paid InstaBox plan's allowance when the next start is free, and on nothing beyond it.
 # verify: fix
-# mutate: scripts/evidence/record-on-boat.sh::or .nextStartUSD == 0 and $on_plan
+# mutate: scripts/evidence/record-on-boat.sh::[ -z "$why" ] || { say
 # not-shown: a real InstaBox account; gh and instabox here are fixtures, with an answer shaped like the plan's real one.
 # shellcheck disable=SC2016
 set -u
@@ -17,6 +17,7 @@ export HOME="$d/home" D="$d"
 mkdir -p "$HOME" "$d/bin" "$r/scripts/evidence" "$r/scripts/vm/google" "$r/scripts/vm/boat" "$r/scripts/vm/ci-runner" "$r/.github/ci-image" || broken setup
 cp "$tree/scripts/evidence/record-on-boat.sh" "$tree/scripts/evidence/compose.mjs" "$r/scripts/evidence/" || broken copy
 cp "$tree/scripts/evidence/instabox-usage.jq" "$r/scripts/evidence/" 2>/dev/null
+{ mkdir -p "$r/scripts/lib" && cp "$tree/scripts/lib/prim.sh" "$r/scripts/lib/"; } || broken copy
 printf '#!/bin/sh\necho 999\n' >"$r/scripts/vm/google/google-pool.sh"
 printf '#!/bin/sh\nexit 0\n' >"$r/scripts/vm/boat/boat-pool.sh"
 sum="$(printf 'a%.0s' $(seq 64))"

@@ -49,7 +49,6 @@ func TestSameAnswerWithoutALibrary(t *testing.T) {
 		"nested twice": {Tool: "Bash", Command: text(`bash -c "bash -c 'git tag -d v1'"`)},
 		"test port":    {Tool: "Bash", Command: text("ssh -p 2235 a@b true"), Env: map[string]string{"HIMMEL_CONSOLE_LEG": "1"}},
 		"guest":        {Tool: "Bash", Command: text("bash scripts/vm/guest-exec.sh box -- 'ls'")},
-		"PowerShell":   {Tool: "PowerShell", Command: text("Get-Date")},
 		"other tool":   {Tool: "Read", Command: text("ls")},
 		"no command":   {Tool: "Bash", Command: text("")},
 		"empty":        {Input: ""},
@@ -96,14 +95,14 @@ func TestSameAnswerOnRandomCommands(t *testing.T) {
 	if *random == 0 {
 		t.Skip("asked for with -random")
 	}
-	scripttest.Random(t, suite(t), *random, *seed, "Bash", "Bash", "PowerShell")
+	scripttest.Random(t, suite(t), *random, *seed, "Bash")
 }
 
 func FuzzSameAnswerAsScript(f *testing.F) {
 	if testing.Short() {
 		f.Skip("runs the script")
 	}
-	scripttest.Fuzz(f, suite(f), "Bash", "Bash", "PowerShell")
+	scripttest.Fuzz(f, suite(f), "Bash")
 }
 
 // glibc counts some combining marks as letters; the script answers such a call.
