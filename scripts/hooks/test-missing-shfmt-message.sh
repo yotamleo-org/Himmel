@@ -66,9 +66,12 @@ case "$rc:$out" in
     *) fail=$((fail + 1)); echo "FAIL a Write to the live settings: exit $rc, not 2: $out" ;;
 esac
 
-mkdir -p "$T/tree/scripts"
-cp -R "$ROOT/scripts/hooks" "$ROOT/scripts/lib" "$ROOT/scripts/guardrails" "$ROOT/scripts/harnesses" "$T/tree/scripts/"
-rm "$T/tree/scripts/lib/bash-ast.sh"
+if ! { mkdir -p "$T/tree/scripts" &&
+    cp -R "$ROOT/scripts/hooks" "$ROOT/scripts/lib" "$ROOT/scripts/guardrails" "$ROOT/scripts/harnesses" "$T/tree/scripts/" &&
+    rm "$T/tree/scripts/lib/bash-ast.sh"; }; then
+    echo "FAIL cannot make a copy without the command reader"
+    exit 1
+fi
 out=$(jq -cn --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"grep -n '"'.env'"' f{1,2}"},cwd:$d}' \
     | env -i HOME="$T/home" PATH="$bin" BASH_AST_SHFMT_INSTALL=planted "$BASH" "$T/tree/scripts/hooks/block-read-secrets.sh" 2>&1 >/dev/null); rc=$?
 case "$rc:$out" in

@@ -2653,7 +2653,7 @@ check_c39_gtimeout_darwin() {
         fi
     done
     if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
-        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — Himmel's own stand-in takes over where it can, other commands run without a time limit" \
+        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — Himmel's own stand-in takes over where it can, other checks and jobs run without a time limit or are skipped" \
             "sudo apt-get install -y coreutils (Arch: sudo pacman -S coreutils; see docs/setup/new-machine.md)"
         return
     fi

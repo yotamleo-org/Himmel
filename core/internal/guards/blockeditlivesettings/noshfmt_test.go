@@ -13,14 +13,24 @@ import (
 // Promise: without shfmt the refusal names the command that installs it on macOS, Ubuntu and Arch.
 func TestMissingShfmtNamesTheCommand(t *testing.T) {
 	dir, tools := t.TempDir(), t.TempDir()
+	resolver := false
 	for _, name := range []string{"dirname", "jq", "git", "cat", "realpath", "python3"} {
 		path, err := exec.LookPath(name)
+		if name == "realpath" || name == "python3" {
+			if err != nil {
+				continue
+			}
+			resolver = true
+		}
 		if err != nil {
 			t.Skip(err)
 		}
 		if err := os.Symlink(path, filepath.Join(tools, name)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if !resolver {
+		t.Skip("neither realpath nor python3")
 	}
 	in := []byte(`{"tool_name":"Bash","tool_input":{"command":"cat >> notes.md <<'EOF'\n- avoided ~/.claude/settings.json\nEOF"},"cwd":"` + dir + `"}`)
 	r, err := Check(guards.Input{Payload: in, Env: []string{"PATH=" + tools, "HOME=" + dir}, Dir: dir}, filepath.Dir(suite(t).Script))
