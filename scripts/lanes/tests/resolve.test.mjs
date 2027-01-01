@@ -33,7 +33,7 @@ test('retired glm-subagent wrapper lane is absent from the registry', () => {
   assert.ok(!REG.lanes.some((l) => l.id === 'glm-subagent'));
 });
 test('paid Codex lane describes the default panel model and effort', () => {
-  const panel = JSON.parse(readFileSync(join(TEST_DIR, '../../cr/critics.json'), 'utf8')).panel;
+  const panel = JSON.parse(readFileSync(join(TEST_DIR, '../../handover/critics.json'), 'utf8')).panel;
   const critic = panel.find(member => member.slug === 'codex');
   const lane = resolveLanes(REG, ctx({ env: { CR_PROFILE: 'paid' } })).find(l => l.id === 'codex');
   assert.ok(lane.bestFor.includes(`${critic.model} at effort ${critic.effort}`), lane.bestFor);
@@ -444,10 +444,8 @@ test('every real registry dormant impl lane shows DORMANT in /lanes text', () =>
   const resolvedPathDirs = new Set();
   const skippedPathProbes = [];
   const resolveCliDir = (cli) => {
-    const isWin = process.platform === 'win32';
-    const probe = isWin ? ['where', cli] : ['which', cli];
     try {
-      const first = execFileSync(probe[0], probe.slice(1), { encoding: 'utf8' }).split(/\r?\n/)[0].trim();
+      const first = execFileSync('which', [cli], { encoding: 'utf8' }).split(/\r?\n/)[0].trim();
       return first ? dirname(first) : null;
     } catch {
       return null;

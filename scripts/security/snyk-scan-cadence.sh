@@ -81,7 +81,6 @@ cmd_arm() {
     done
     [[ "$day" =~ ^[0-6]$ ]] || { echo "ERR snyk-scan-cadence: --day must be 0-6, got: $day" >&2; return 1; }
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "ERR snyk-scan-cadence: --time must be HH:MM, got: $time" >&2; return 1; }
-    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR snyk-scan-cadence: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR snyk-scan-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR snyk-scan-cadence: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"

@@ -1032,7 +1032,7 @@ cat > "$W8/upstreams.json" <<'JSON'
 JSON
 printf '{"plugins":[]}' >"$W8/empty_mjson.json"
 printf '{}' >"$W8/empty_ups.json"
-NOTIMEOUT_PATH="$W8/bin:$W8/notimeout:/mingw64/bin:$HOME/.local/bin"
+NOTIMEOUT_PATH="$W8/bin:$W8/notimeout:$HOME/.local/bin"
 if PATH="$NOTIMEOUT_PATH" command -v timeout >/dev/null 2>&1; then
   bad "PATH-mask setup failed — 'timeout' still resolvable, fallback branch not actually exercised"
 else
