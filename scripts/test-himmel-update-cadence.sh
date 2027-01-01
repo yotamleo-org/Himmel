@@ -172,7 +172,7 @@ has "an ampersand in the runner path is XML-escaped" "a&amp;b" "$PL"
 AUTOUPD_PLATFORM=launchd cad disarm
 rm -f "$PL"
 
-echo "== cron (WSL, or where systemd is absent)"; export AUTOUPD_PLATFORM=cron
+echo "== cron when systemd is unavailable"; export AUTOUPD_PLATFORM=cron
 printf '0 3 * * * keepme\n' > "$FAKE_CRON"
 cad arm --platform cron
 check "arm exits 0" 0 "$rc"
