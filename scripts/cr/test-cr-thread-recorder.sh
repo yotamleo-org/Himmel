@@ -302,7 +302,7 @@ CRM="$tmp/crm"; mkdir -p "$CRM"
 ) >/dev/null 2>&1
 CRM_H="$(git -C "$CRM" rev-parse HEAD)"
 mkdir -p "$CRM/scripts/cr" "$CRM/scripts/lib" "$CRM/scripts/lint" "$CRM/home/.config/himmel"
-for f in clear-review-marker.sh ledger-append.sh blast-scope.cjs anchor-handoff.sh set-impl-family.sh review-round.sh ledger-amend-auth.js claude-floor.mjs; do
+for f in clear-review-marker.sh ledger-append.sh blast-scope.cjs anchor-handoff.sh review-round.sh ledger-amend-auth.js claude-floor.mjs; do
   cp "$HERE/$f" "$CRM/scripts/cr/$f"
 done
 for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do

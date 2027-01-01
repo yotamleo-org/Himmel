@@ -21,7 +21,8 @@
 ^scripts/lanes/route\.mjs$
 ^scripts/lanes/model-price\.mjs$
 ^scripts/lanes/lib/model-prices\.tsv$
-^scripts/(cr/set-impl-family|t3/impl-family-sweep)\.sh$
+^scripts/((cr|handover)/set-impl-family|t3/impl-family-sweep)\.sh$
+^scripts/handover/install-cr-gate\.sh$
 
 ^scripts/evidence/[^/]+$
 ^scripts/verify/

@@ -41,6 +41,7 @@ check scripts/lanes/lanes.json false true
 check scripts/lanes/routing-table.json false true
 check scripts/lanes/route.mjs false true
 check scripts/cr/set-impl-family.sh true true
+check scripts/handover/set-impl-family.sh true true
 check scripts/t3/impl-family-sweep.sh true true
 check scripts/t3/impl-family-sweep.sh.bak false false
 check scripts/guardrails/egress-matrix.json.bak false false

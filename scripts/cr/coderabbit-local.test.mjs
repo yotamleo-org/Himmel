@@ -637,7 +637,7 @@ function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAg
   const head = sh(repo, 'rev-parse', 'HEAD');
   writeFileSync(overrides.T3_SEND_BIN, `#!/usr/bin/env bash\nprintf '{"thread":{"threadId":"judge-1","providerInstanceId":"${provider}","model":"${judge}","options":[{"id":"reasoningEffort","value":"high"}],"createdBy":"agent"},"error":null}\\n'\n`);
   chmodSync(overrides.T3_SEND_BIN, 0o755);
-  tool('bash', [script('cr/set-impl-family.sh'), '--model', author, '--source', 't3:author-1', '--actor', 'launcher', '--worktree', repo]);
+  tool('bash', [script('handover/set-impl-family.sh'), '--model', author, '--source', 't3:author-1', '--actor', 'launcher', '--worktree', repo]);
   const route = JSON.parse(tool('node', [script('lanes/route.mjs'), 'ask', '--kind', 'judge', '--phase', 'first', '--delta-class', 'trust', '--head', head, '--no-lanes', '--record'])).route_id;
   tool('bash', [script('handover/launch-record.sh'), 'w1', 'bare', lane, 'judge', 't3:judge-1', judge, route, 'high', '--provider', provider, '--head', head, '--branch', 'feat']);
   const scratch = tool('bash', ['-c', `. "${script('lib/himmel-tmp.sh')}" && { himmel_judge_scratch_root || himmel_judge_scratch_legacy_root; }`]).trim();

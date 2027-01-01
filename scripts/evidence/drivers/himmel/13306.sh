@@ -40,7 +40,7 @@ head=$(g rev-parse HEAD) || fail "fixture head"
 export GH_HEAD="$head"
 cd "$own" || fail "fixture checkout"
 
-bash scripts/cr/set-impl-family.sh --model gpt-6.2-sol --source t3:author-1 --actor launcher --worktree "$own" >/dev/null || fail "author lineage"
+bash scripts/handover/set-impl-family.sh --model gpt-6.2-sol --source t3:author-1 --actor launcher --worktree "$own" >/dev/null || fail "author lineage"
 route=$(node scripts/lanes/route.mjs ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --record | jq -er .route_id) || fail "judge route"
 launch() {
     rm -f "$w/cache/launch-logs/"*.log

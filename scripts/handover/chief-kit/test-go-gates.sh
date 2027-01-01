@@ -340,7 +340,7 @@ check "9296-o: a Fable first judge of a trust head is written (exit 0, GO)" "$(g
 rm -rf "$V29"
 
 fx29_git checkout -q -B fix/x "$A29"
-bash "$HERE/../../cr/set-impl-family.sh" --model claude-sonnet-5-5 --source t3:w29 --actor launcher --worktree "$fx29" >/dev/null || exit 1
+bash "$HERE/../../handover/set-impl-family.sh" --model claude-sonnet-5-5 --source t3:w29 --actor launcher --worktree "$fx29" >/dev/null || exit 1
 R29_CACHE=$HIMMELCTL_CACHE_DIR R29_N=0
 R29="$GO_TMP/r29-threads"; mkdir -p "$R29"
 # shellcheck disable=SC2016  # the stub body must expand at run time, not here

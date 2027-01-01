@@ -20,7 +20,7 @@ sy_setup() {
     chmod +x "$SY/bin/t3" "$SY/bin/gh"
 }
 sy_x() { (cd "$SY_REPO" && env HOME="$SY_HOME" PATH="$SY/bin:$PATH" HIMMEL_REPO="$SY_REPO" "${SY_ENV[@]}" "$@"); }
-sy_author() { sy_x bash "$SY_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source t3:author-1 --actor launcher --worktree "$SY_REPO" > /dev/null; }
+sy_author() { sy_x bash "$SY_ROOT/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source t3:author-1 --actor launcher --worktree "$SY_REPO" > /dev/null; }
 sy_sign() {
     local qid=$1 answer=$2 head=$3 branch=$4 pr=$5 tid="judge-$1-${3:0:8}-${SY_NAME:-one}" route dir
     local -a at=(--branch "$branch")

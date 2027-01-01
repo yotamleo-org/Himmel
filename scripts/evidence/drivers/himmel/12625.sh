@@ -85,7 +85,7 @@ first_line() { printf '%s\n' "${1//"$w"/<scratch>}" | head -n 1 | cut -c1-200; }
     # shellcheck source=/dev/null
     . "$repo/scripts/lib/go-gate.sh" && go_key_ensure
 ) >/dev/null 2>&1 || { echo "EVIDENCE-CLAIM fails: no signing key fixture"; exit 1; }
-bash "$repo/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:author-codex-1" --actor launcher --worktree "$fx" >/dev/null \
+bash "$repo/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source "t3:author-codex-1" --actor launcher --worktree "$fx" >/dev/null \
     || { echo "EVIDENCE-CLAIM fails: no author family fixture"; exit 1; }
 
 bad=""

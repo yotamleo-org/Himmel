@@ -89,7 +89,7 @@ so a worktree edit cannot widen it) and the PR targets the adapter's GO base
 (`pin_branch` when set, else `himmel_branch`). Run the judge, then:
 
 1. Before you ask for the GO, write the branch's author record in the clone that
-   holds the PR's commit: `bash <primary checkout>/scripts/cr/set-impl-family.sh
+   holds the PR's commit: `bash <primary checkout>/scripts/handover/set-impl-family.sh
    --model <id> --source <source> --actor chief --worktree <that clone's worktree>`,
    with the PR's branch checked out in that worktree.
    It names who really wrote the branch ([the chief override](t3-threads.md)).

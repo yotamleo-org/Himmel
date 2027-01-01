@@ -7,7 +7,7 @@ JUDGE_CALL="$REPO/scripts/api-lane/judge-call.sh"
 VERIFY="$REPO/scripts/lib/verify-judge-route.mjs"
 ROUTE_JS="$REPO/scripts/lanes/route.mjs"
 GO_GATE="$REPO/scripts/lib/go-gate.sh"
-SET_FAMILY="$REPO/scripts/cr/set-impl-family.sh"
+SET_FAMILY="$REPO/scripts/handover/set-impl-family.sh"
 
 [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || bash "$REPO/scripts/lib/js-tests-end.sh" -- node --test "$REPO/scripts/api-lane/readonly-tools.test.mjs" || exit 1
 

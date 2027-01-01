@@ -21,7 +21,6 @@ SHELL:scripts/cr/file-deferred-issues.sh
 SHELL:scripts/cr/handover-bridge.sh
 SHELL:scripts/cr/hermes-critic.sh
 SHELL:scripts/cr/impacted-suites.sh
-SHELL:scripts/cr/install-cr-gate.sh
 SHELL:scripts/cr/known-findings.sh
 SHELL:scripts/cr/ledger-append.sh
 SHELL:scripts/cr/orphan-check.sh
@@ -34,6 +33,7 @@ SHELL:scripts/handover/chief-kit/ready-check.sh
 SHELL:scripts/handover/flush.sh
 SHELL:scripts/handover/generate-morning-briefing.sh
 SHELL:scripts/handover/hop.sh
+SHELL:scripts/handover/install-cr-gate.sh
 SHELL:scripts/handover/worker-resume-brief.sh
 SHELL:scripts/handover/worker-timeline.sh
 SHELL:scripts/handover/merge-on-green.sh

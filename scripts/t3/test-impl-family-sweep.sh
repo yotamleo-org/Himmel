@@ -5,7 +5,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SWEEP="$HERE/impl-family-sweep.sh"
-WRITER="$HERE/../cr/set-impl-family.sh"
+WRITER="$HERE/../handover/set-impl-family.sh"
 # shellcheck source=../lib/himmel-tmp.sh
 . "$HERE/../lib/himmel-tmp.sh" || exit 1
 T="$(himmel_tmp_mkdir implfam-test)" || exit 1

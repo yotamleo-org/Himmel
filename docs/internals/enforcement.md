@@ -1317,7 +1317,7 @@ Run from the himmel **primary checkout** — the gate path below is baked in at
 install time and must name the primary checkout, never a worktree:
 
 ```sh
-bash scripts/cr/install-cr-gate.sh --target <path> [--remove] [--status] [--force]
+bash scripts/handover/install-cr-gate.sh --target <path> [--remove] [--status] [--force]
 ```
 
 It writes the target's **real** `pre-push` slot (not `pre-push.legacy`, which
@@ -5608,7 +5608,7 @@ derived from the hook's own location: `git worktree list --porcelain` names
 it first, with `git rev-parse --path-format=absolute --git-common-dir` as
 the fallback. It must be `--git-common-dir`, **not** `--git-dir`, which in
 a linked worktree resolves to `.git/worktrees/<name>` (the same subtlety
-`scripts/cr/install-cr-gate.sh` solves for repos outside the himmel checkout). The REGISTRY is
+`scripts/handover/install-cr-gate.sh` solves for repos outside the himmel checkout). The REGISTRY is
 deliberately still read from the invoking checkout — `backends.json` is
 tracked, so a branch's own copy is the routing config under test there.
 

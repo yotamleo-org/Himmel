@@ -1649,7 +1649,7 @@ lg init -q -b main "$OWN" || exit 1
 mkdir -p "$OWN/scripts/lib" "$OWN/scripts/handover/chief-kit" "$OWN/scripts/ci"
 cp "$GO_GATE_SRC" "$OWN/scripts/lib/go-gate.sh"
 for f in git-clean.sh load-dotenv.sh user-slug.sh handover-path.sh version-bump-only.sh flock.sh; do cp "$REAL/scripts/lib/$f" "$OWN/scripts/lib/$f"; done
-cp -r "$REAL/scripts/lib/flock-fallback" "$OWN/scripts/lib/"
+cp -R "$REAL/scripts/lib/flock-fallback" "$OWN/scripts/lib/"
 cp "$REAL/scripts/handover/chief-kit/delta-class.sh" "$OWN/scripts/handover/chief-kit/delta-class.sh"
 printf '^trusted/\n' > "$OWN/scripts/ci/ci-trust-paths.txt"
 printf '^core/\n' > "$OWN/scripts/ci/core-paths.txt"
@@ -1677,7 +1677,7 @@ lg -C "$CHK" checkout -q -b da-chain "$J"
 K=(); prev=$J; for i in 1 2 3 4 5 6 7 8 9; do prev=$(dcommit notes.txt "k$i"); K[i]=$prev; done
 lg -C "$CHK" checkout -q feat/da
 export HIMMEL_REPO="$CHK" CR_LEDGER="$CHK/.git/cr-critic-scores.jsonl"
-bash "$REAL/scripts/cr/set-impl-family.sh" --model gemini-4-neon --source "t3:author-da" --actor launcher --worktree "$CHK" >/dev/null || { echo "FATAL: set-impl-family" >&2; exit 1; }
+bash "$REAL/scripts/handover/set-impl-family.sh" --model gemini-4-neon --source "t3:author-da" --actor launcher --worktree "$CHK" >/dev/null || { echo "FATAL: set-impl-family" >&2; exit 1; }
 
 PRN=201 BR=feat/da
 ask_row() {
