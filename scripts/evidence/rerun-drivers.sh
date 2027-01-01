@@ -114,7 +114,7 @@ for drv in "${drivers[@]}"; do
     wd="$scratch/run.$n"
     mkdir -p "$wd/tmp" "$wd/home"
     out="$wd/out"
-    (cd "$clone" && env -u EVIDENCE_SIDE -u HIMMEL_LUNA_CONFIG_PATH TMPDIR="$wd/tmp" HOME="$wd/home" HIMMEL_POLICY_FOLLOWS_HOME=1 EVIDENCE_REPO="$clone" \
+    (cd "$clone" && env -u EVIDENCE_SIDE -u HIMMEL_LUNA_CONFIG_PATH -u HIMMEL_LANE_POLICY_PATH TMPDIR="$wd/tmp" HOME="$wd/home" HIMMEL_POLICY_FOLLOWS_HOME=1 EVIDENCE_REPO="$clone" \
         GIT_CONFIG_GLOBAL="$wd/home/.gitconfig" GIT_AUTHOR_NAME=rerun GIT_AUTHOR_EMAIL=rerun@invalid GIT_COMMITTER_NAME=rerun GIT_COMMITTER_EMAIL=rerun@invalid \
         "$TIMEOUT" -k 5 "$tmo" bash "$drv_abs" > "$out" 2>&1 < /dev/null)
     rc=$?
