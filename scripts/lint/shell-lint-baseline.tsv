@@ -308,7 +308,7 @@ scripts/himmel-doctor.sh	gnu-flag	1
 scripts/himmel-doctor.sh	mktemp	3
 scripts/himmel-update-cadence.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/himmel-update.sh	errexit	1
-scripts/himmel-update.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/himmel-update.sh	gnu-flag	1	The Linux x64 package uses the baseline Bun build when the AVX2 capability probe fails at scripts/himmel-update.sh:4109.
 scripts/himmelctl/bootstrap.sh	errexit	1
 scripts/himmelctl/test/test-operator-gate.sh	gnu-flag	2	The live process ancestry cases require readable procfs at scripts/himmelctl/test/test-operator-gate.sh:174. The detached ancestry case also requires setsid at :202.
 scripts/himmelctl/test/test-standalone-bundle-closure.sh	errexit	1
@@ -732,7 +732,7 @@ scripts/test-check-marketplace-source-hermetic.sh	errexit	1
 scripts/test-check-plugin-drift.sh	mktemp	8
 scripts/test-claude-deepseek.sh	errexit	1
 scripts/test-claude-openrouter.sh	mktemp	1
-scripts/test-clean-fresh-lock.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-clean-fresh-lock.sh	gnu-flag	1	The live worktree holder fixture tests Linux process-aware pruning. It skips without procfs at scripts/test-clean-fresh-lock.sh:290.
 scripts/test-clean-only.sh	gnu-flag	3	These cases require Linux procfs to assert that a live process in the checkout prevents pruning. The cases run only with procfs at scripts/test-clean-only.sh:183, :536 and :660.
 scripts/test-clean-prune-strays.sh	errexit	1
 scripts/test-clean-prune-strays.sh	mktemp	1
@@ -758,9 +758,9 @@ scripts/test-himmel-update-versions.sh	errexit	1
 scripts/test-himmel-update.sh	errexit	1
 scripts/test-himmel-update.sh	mktemp	1
 scripts/test-install-symmetry-vm.sh	mktemp	1
-scripts/test-judge-dir.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-judge-dir.sh	gnu-flag	1	The test fixture simulates absent procfs to exercise the judge directory fallback. The mock selects procfs paths at scripts/test-judge-dir.sh:206 and runs in the no-procfs case at :216.
 scripts/test-lane-mirror-seed.sh	errexit	1
-scripts/test-lane-mirror-seed.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-lane-mirror-seed.sh	gnu-flag	1	The fixture records Linux process start ticks when the procfs file exists at scripts/test-lane-mirror-seed.sh:16. Otherwise it queries ps at :17.
 scripts/test-luna-upgrade-all.sh	mktemp	1
 scripts/test-luna-upgrade-vm.sh	mktemp	1
 scripts/test-merge-public-on-green.sh	mktemp	5
@@ -772,7 +772,7 @@ scripts/test-preflight-adopter.sh	mktemp	1
 scripts/test-retitle.sh	mktemp	2
 scripts/test-sessions-reindex.sh	mktemp	1
 scripts/test-template-nostash-hooks.sh	bash32	2
-scripts/test-tmp-reap-budget.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-tmp-reap-budget.sh	gnu-flag	1	The temporary-file reaper suite needs Linux process data to test live holders. It skips if procfs process data is unreadable at scripts/test-tmp-reap-budget.sh:8.
 scripts/test-tmp-reap.sh	gnu-flag	12	These Linux fixture checks use process identity, arguments, environment, working directories and open files. The suite skips those rows without readable procfs at scripts/test-tmp-reap.sh:204.
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-unlanded-work.sh	mktemp	25
