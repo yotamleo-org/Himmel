@@ -186,38 +186,6 @@ case "$input" in
     *[![:space:]]*) ;;
     *) echo "block-read-secrets: empty/blank stdin - failing closed" >&2; exit 2 ;;
 esac
-RS_JUDGED=''
-if [ "${GUARD_UNWRAP_DEPTH:-0}${GUARD_EXPANSION_DEPTH:-0}${RS_UNROLL_DEPTH:-0}" = 000 ]; then RS_GLOB_MEMO=''; fi
-export RS_GLOB_MEMO=${RS_GLOB_MEMO-}
-rs_judged_key() {
-    local s h
-    RS_JUDGED=''
-    [ "${GUARD_UNWRAP_DEPTH:-0}${GUARD_EXPANSION_DEPTH:-0}${RS_UNROLL_DEPTH:-0}" != 000 ] || return 0
-    case "$PWD" in *[$'\002\003']*) return 0 ;; esac
-    for s in "${GUARD_UNWRAP_DEPTH:-0}" "${GUARD_EXPANSION_DEPTH:-0}" "${RS_UNROLL_DEPTH:-0}" "${GUARD_UNWRAP_CWD:-}" \
-        "${GUARD_UNWRAP_XKEPT:-0}" "${GUARD_UNWRAP_NOSKIP:-0}" "${RS_SKIP_CLAUSES:-}" "$input"; do
-        RS_JUDGED="$RS_JUDGED${#s}:$s"
-    done
-    if command -v sha256sum >/dev/null 2>&1; then h=$(printf '%s' "$RS_JUDGED" | sha256sum 2>/dev/null) || h=''
-    else h=$(printf '%s' "$RS_JUDGED" | shasum -a 256 2>/dev/null) || h=''; fi
-    h=${h%% *} RS_JUDGED=''
-    case "$h" in *[!0-9a-f]*) ;; *) [ "${#h}" != 64 ] || RS_JUDGED=$'\002'"=$h"$'\003' ;; esac
-}
-rs_judged_allow() {
-    [ -n "$RS_JUDGED" ] || return 0
-    case "$RS_GLOB_MEMO" in
-        *"$RS_JUDGED"*) ;;
-        *) [ "${#RS_GLOB_MEMO}" -gt 60000 ] || RS_GLOB_MEMO=$RS_GLOB_MEMO$RS_JUDGED ;;
-    esac
-    printf '\004%s\004' "$RS_GLOB_MEMO" >&2
-}
-guard_child_allowed() {
-    case "$1" in $'\004'*$'\004') RS_GLOB_MEMO=${1:1:${#1}-2} ;; esac
-}
-rs_judged_key
-if [ -n "$RS_JUDGED" ]; then
-    case "$RS_GLOB_MEMO" in *"$RS_JUDGED"*) rs_judged_allow; exit 0 ;; esac
-fi
 SOH=$'\001'
 if ! result=$(jq -r --arg sep "$SOH" '
     def chk: if contains($sep) then error("delimiter-collision") else . end;
@@ -1094,6 +1062,8 @@ rs_glob_thin() {
 }
 
 unset _CP_REAL _CP_OUT _FP_DIR _FP_OK _FP_CANON _G4_CANON_DIR _G4_CANON_REAL
+if [ "${GUARD_UNWRAP_DEPTH:-0}${GUARD_EXPANSION_DEPTH:-0}${RS_UNROLL_DEPTH:-0}" = 000 ]; then RS_GLOB_MEMO=''; fi
+export RS_GLOB_MEMO=${RS_GLOB_MEMO-}
 rs_glob_thin_once() {
     local key e n IFS=' '
     key=$(printf '%s' "${g[*]}" | cksum) || { rs_glob_thin; return 0; }
@@ -1108,7 +1078,7 @@ rs_glob_thin_once() {
     esac
     IFS=' '
     rs_glob_thin
-    case "$PWD$1${RS_THIN[*]}" in *[$'\002\003']*) return 0 ;; esac
+    case "$1${RS_THIN[*]}" in *[$'\002\003']*) return 0 ;; esac
     e=$key
     for n in "${RS_THIN[@]}"; do
         e=$e$n$'\003'
@@ -2575,7 +2545,6 @@ case "$tool" in
                     echo "    (denied in the form the loop runs: each item written in for the loop variable)" >&2
                     exit 2
                 fi
-                guard_child_allowed "$_rs_err"
             elif [ "$RS_UNROLL_WHY" = over ]; then
                 echo "⛔ block-read-secrets: refusing a loop over more than $RS_UNROLL_DENY_CAP literal items, which this hook cannot write out per item. Split it into smaller loops." >&2
                 bypass_hint
@@ -2684,5 +2653,4 @@ EOF
         ;;
 esac
 
-rs_judged_allow
 exit 0

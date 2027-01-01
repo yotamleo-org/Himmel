@@ -613,7 +613,6 @@ guard_unwrap() {
             return 2
         fi
         if err=$(GUARD_UNWRAP_DEPTH=$((depth + 1)) GUARD_UNWRAP_CWD=$cwd_env GUARD_UNWRAP_XKEPT=$((ci > 1 ? trigger : 0)) GUARD_UNWRAP_NOSKIP=$noskip "${BASH:-bash}" "$hook" <<<"$child" 2>&1 >/dev/null); then
-            ! declare -F guard_child_allowed >/dev/null || guard_child_allowed "$err"
             continue
         else
             rc=$?

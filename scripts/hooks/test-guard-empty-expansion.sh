@@ -143,10 +143,15 @@ echo "$c" >> "$LOG/seen"
 : > "$LOG/run.$$"
 set -- "$LOG"/run.*
 echo "$#" >> "$LOG/side"
-sleep 0.3
+sleep 0.2
 rm -f "$LOG/run.$$"
 [ "$c" != "$KILL" ] || [ -z "${GUARD_EXPANSION_ALONE:-}" ] || kill -9 $$
 if [ "$c" = "$DENY" ]; then echo "stub says no" >&2; exit 2; fi
+if [ -n "${NEST:-}" ] && [ "$GUARD_EXPANSION_DEPTH" = 1 ]; then
+  . "$NEST"
+  c='y ${A:-a} ${B:-b} ${C:-c}'
+  guard_expansion_recheck "$0" "$(jq -cn --arg c "$c" '{tool_input:{command:$c}}')" "$c" || exit 2
+fi
 EOF
 recheck() {
   rm -rf "$T/log"; mkdir "$T/log"
@@ -164,6 +169,10 @@ most() { sort -n "$T/log/side" | tail -1; }
 row 'five default words, all combinations allowed' 0 "$(recheck none none '')"
 row 'every combination is read once' '32 32' "$(sort -u "$T/log/seen" | wc -l | tr -d ' ') $(wc -l < "$T/log/seen" | tr -d ' ')"
 row 'up to four combinations are read side by side' yes "$(n=$(most); if [ "$n" -gt 1 ] && [ "$n" -le 4 ]; then echo yes; else echo "$n"; fi)"
+row 'with further readings below them, allowed' 0 "$(NEST="$HERE/../lib/guard-empty-expansion.sh" recheck none none '')"
+row 'and all of them are read' 288 "$(wc -l < "$T/log/seen" | tr -d ' ')"
+row 'and never more than four at once' yes "$(n=$(most); if [ "$n" -gt 1 ] && [ "$n" -le 4 ]; then echo yes; else echo "$n"; fi)"
+row 'a refusal below such a reading refuses' 2 "$(NEST="$HERE/../lib/guard-empty-expansion.sh" recheck 'y  b ' none '')"
 row 'inside such a reading they run one by one' 0 "$(recheck none none 1)"
 row 'and never two at once' 1 "$(most)"
 for w in 'x a    ' 'x  b c  ' 'x a b c d ' 'x     e' 'x a b c d e' 'x     '; do

@@ -132,7 +132,6 @@ _gee_rerun() {
         return 2
     fi
     if err=$(GUARD_EXPANSION_DEPTH=$((depth + 1)) "${BASH:-bash}" "$hook" <<<"$child" 2>&1 >/dev/null); then
-        ! declare -F guard_child_allowed >/dev/null || guard_child_allowed "$err"
         return 0
     else
         rc=$?
