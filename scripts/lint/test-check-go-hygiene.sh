@@ -223,6 +223,17 @@ staged
 expect "loops, select cases, && and || count, also in a nested function" 1 "L has a complexity of 31"
 
 mkrepo
+{ echo 'package p'; echo; branches V 31 | sed '1,2d; s/^func V(/var V = func(/'; } > "$R/v.go"
+staged
+expect "a function held by a package variable counts" 1 "v.go:3: the function in V has a complexity of 31"
+inits() { echo 'package p'; for n in "$@"; do echo; branches init "$n" | sed '1,2d; s/init(a int) {/init() {\n\ta := 0/'; done; }
+inits 31 > "$R/v.go"
+commit init
+inits 31 31 > "$R/v.go"
+staged
+expect "a second init does not inherit the allowance of the first" 1 "init has a complexity of 31"
+
+mkrepo
 g rm -q old.go || exit 1
 staged
 expect "a deletion passes" 0

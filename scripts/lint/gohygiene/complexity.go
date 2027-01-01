@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"sort"
 )
 
 const maxComplexity = 30
@@ -29,58 +30,88 @@ func complexFunctions(path string) ([]function, error) {
 		return nil, err
 	}
 	var out []function
+	add := func(name string, n ast.Node) {
+		if c := complexity(n); c > maxComplexity {
+			out = append(out, function{name, fset.PositionFor(n.Pos(), false).Line, c})
+		}
+	}
 	for _, d := range file.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok {
-			continue
-		}
-		f := function{fn.Name.Name, fset.PositionFor(fn.Pos(), false).Line, 1}
-		if fn.Recv != nil {
-			f.name = types.ExprString(fn.Recv.List[0].Type) + "." + f.name
-		}
-		ast.Inspect(fn, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt:
-				f.complexity++
-			case *ast.CaseClause:
-				if n.List != nil {
-					f.complexity++
-				}
-			case *ast.CommClause:
-				if n.Comm != nil {
-					f.complexity++
-				}
-			case *ast.BinaryExpr:
-				if n.Op == token.LAND || n.Op == token.LOR {
-					f.complexity++
-				}
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			name := d.Name.Name
+			if d.Recv != nil {
+				name = types.ExprString(d.Recv.List[0].Type) + "." + name
 			}
-			return true
-		})
-		if f.complexity > maxComplexity {
-			out = append(out, f)
+			add(name, d)
+		case *ast.GenDecl:
+			for _, s := range d.Specs {
+				v, ok := s.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				ast.Inspect(v, func(n ast.Node) bool {
+					lit, ok := n.(*ast.FuncLit)
+					if ok {
+						add("the function in "+v.Names[0].Name, lit)
+					}
+					return !ok
+				})
+			}
 		}
 	}
 	return out, nil
 }
 
-// tooComplex describes each function of c above maxComplexity that no base version holds with at least that complexity.
+func complexity(root ast.Node) int {
+	total := 1
+	ast.Inspect(root, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt:
+			total++
+		case *ast.CaseClause:
+			if n.List != nil {
+				total++
+			}
+		case *ast.CommClause:
+			if n.Comm != nil {
+				total++
+			}
+		case *ast.BinaryExpr:
+			if n.Op == token.LAND || n.Op == token.LOR {
+				total++
+			}
+		}
+		return true
+	})
+	return total
+}
+
+// tooComplex describes each function of c above maxComplexity that no base version has with at least that complexity; one older function allows one.
 func tooComplex(c change) ([]string, error) {
 	tip, err := complexFunctions(c.tip)
 	if err != nil {
 		return nil, err
 	}
-	before := map[string]int{}
+	old := make([]bool, len(tip))
 	for _, b := range c.bases {
-		if old, err := complexFunctions(b); err == nil {
-			for _, f := range old {
-				before[f.name] = max(before[f.name], f.complexity)
+		before, err := complexFunctions(b)
+		if err != nil {
+			continue
+		}
+		sort.Slice(before, func(i, j int) bool { return before[i].complexity < before[j].complexity })
+		for i, f := range tip {
+			for j, was := range before {
+				if was.name == f.name && was.complexity >= f.complexity {
+					old[i] = true
+					before = append(before[:j], before[j+1:]...)
+					break
+				}
 			}
 		}
 	}
 	var out []string
-	for _, f := range tip {
-		if f.complexity > before[f.name] {
+	for i, f := range tip {
+		if !old[i] {
 			out = append(out, fmt.Sprintf("%s:%d: %s has a complexity of %d, the limit is %d and an older function above it may not grow", c.label, f.line, f.name, f.complexity, maxComplexity))
 		}
 	}
