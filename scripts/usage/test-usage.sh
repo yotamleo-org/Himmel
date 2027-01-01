@@ -1023,7 +1023,6 @@ for contender in read write; do
   printf '%s\n' '{"ticket":"ACME-9001"}' > "$store/records.jsonl"
   rc=0
   (
-    # A non-atomic mkdir claimed success while another caller owns the directory.
     export EXISTING_USAGE_LOCK="$store/.lock"
     mkdir() {
       if [ "$#" -eq 1 ] && [ "$1" = "$EXISTING_USAGE_LOCK" ]; then return 0; fi

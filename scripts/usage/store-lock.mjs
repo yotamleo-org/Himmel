@@ -4,7 +4,6 @@ import { join } from 'node:path';
 function removeEmptyLock(dir) {
   try { rmdirSync(dir); }
   catch (error) {
-    // A concurrent mkdir winner can claim the directory after the PID was removed.
     if (error.code !== 'ENOTEMPTY' && error.code !== 'ENOENT') throw error;
   }
 }
@@ -20,7 +19,6 @@ export function takeUsageStoreLock(dir, busy) {
     if (error.code === 'EEXIST') throw new Error(busy);
     throw error;
   }
-  // The shell readers and writers use noclobber on this same file.
   let fd;
   try { fd = openSync(join(dir, 'pid'), 'wx', 0o600); }
   catch (error) {
