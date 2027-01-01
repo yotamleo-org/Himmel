@@ -3450,21 +3450,35 @@ POLICY
     run -- true
     check "unclear second start: no run" rc_is 125
     check "unclear second start: no retry" said "no retry"
-    check "unclear second start: deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
+    check "unclear second start: deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes --json$' "$F/second"
     rm "$F/unclear"
     cp "$F/second" "$CASE/second.kept"
     : >"$F/second"
     touch "$F/starting"
     run -- true
     check "a machine that is not running: no run" rc_is 125
-    check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes' "$F/second"
+    check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes --json' "$F/second"
     rm "$F/starting"
     : >"$F/second"
     touch "$F/failed"
     run -- true
     check "a create that fails: no run" rc_is 125
-    check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+    check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     rm "$F/failed"
+    : >"$F/second"
+    cp "$CASE/clock" "$CASE/clock.kept"
+    touch "$F/refused"
+    echo 2 >"$F/busy"
+    run -- true
+    check "a wait that is refused for long: no run" rc_is 125
+    check "a wait that is refused for long: given up after some time" test "$(grep -c '^wait ' "$F/second")" = 31
+    check "a delete while the start still runs: asked again until it works" test "$(grep -c '^rm i_demo ' "$F/second")" = 3
+    check "a delete that works in the end: no complaint" not_said "cannot delete"
+    : >"$F/second"
+    echo 1000 >"$F/busy"
+    run -- true
+    check "a delete that never works: said" said "cannot delete i_demo; server expiry still applies"
+    rm "$F/refused" "$F/busy"
     : >"$F/second"
     echo 2 >"$F/crowd"
     (LOG=held- run -- true; exit "$rc") &
@@ -3474,6 +3488,7 @@ POLICY
     check "two starts at once: the second runs" test "$?" = 0
     check "two starts at once: neither waits until the other machine runs" test ! -e "$F/alone"
     rm -f "$F/crowd" "$F/alone"
+    mv "$CASE/clock.kept" "$CASE/clock"
     cp "$CASE/second.kept" "$F/second"
     touch "$F/no-copy"
     run -- true
@@ -3685,7 +3700,7 @@ POLICY
         rc=$?
         check "a refused start, the list is $why: no retry" said "no retry"
         check "a refused start, the list is $why: Boat does not run it" not_said "provider=boat"
-        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     done
     echo gone >"$F/limited"
     for why in "shows a free start again" "cannot be read" "cannot be read, and the refusal names the day"; do
@@ -4063,7 +4078,7 @@ SH
     touch "$F/signal"
     run --pool alone -- true
     check "stopped during the start: the signal's code" rc_is 143
-    check "stopped during the start: the machine is deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
+    check "stopped during the start: the machine is deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes --json$' "$F/second"
     rm "$F/signal"
     echo 124 >"$F/exit"
 

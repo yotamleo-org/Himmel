@@ -359,7 +359,7 @@ func (g *guard) read(data []byte) bool {
 	command := func(d *value) *value { return d.get("tool_input").get("command") }
 	if g.sourced {
 		g.tool = each(docs, func(d *value) *value { return d.get("tool_name") })
-		if !oneOf(g.tool, "Bash", "PowerShell", "") {
+		if !oneOf(g.tool, "Bash", "") {
 			return false
 		}
 		if g.cmd = each(docs, command); g.cmd == "" {
@@ -371,7 +371,7 @@ func (g *guard) read(data []byte) bool {
 		if err != nil || !namesTool(docs) || g.tool == "" {
 			g.refuse(name + "malformed hook input (not a JSON object with a tool_name) — refusing\n")
 		}
-		if !oneOf(g.tool, "Bash", "PowerShell") {
+		if g.tool != "Bash" {
 			return false
 		}
 		g.cmd = each(docs, func(d *value) *value { return onlyString(command(d)) })
