@@ -53,6 +53,15 @@ It skips:
   docs, templates, vendored bundles, the detector files)
 - comment-only lines and a line carrying `env-literal-ok: <reason>`
 - `/home/runner`, the CI runner user
+- a line the makers of a carried folder wrote: the folder's `VENDORED.md` names
+  `upstream_repo` and `pinned_commit`, and the makers' file has exactly that line
+  at that commit. The check asks GitHub for the file. A line we add or change in
+  such a folder is still refused, and so is every line when GitHub does not answer,
+  when the file is not there, or when the same change also names another
+  `upstream_repo`. `VENDORED.manifest` plays no part: it is re-recorded with our
+  own edits, so it cannot say who wrote a line. Still open: GitHub also serves
+  commits of a repository's forks under its name, so a pin on a fork's commit
+  passes here; the reader of a pin change looks for that.
 
 Wired in three places:
 
