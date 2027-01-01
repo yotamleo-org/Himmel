@@ -49,37 +49,6 @@ jobs:
           name: proofs-part-${{ matrix.shard }}
           path: proofs-${{ matrix.shard }}.tsv
 
-  probe:
-    name: probe (${{ matrix.shard }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [13010, 13297, 14230, 14152, 13655]
-    container:
-      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      options: --init --user 1001
-    env:
-      LANG: C.UTF-8
-      LC_ALL: C.UTF-8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: core/go.mod
-          cache-dependency-path: core/go.sum
-      - name: Run one proof, then break its claim on purpose
-        env:
-          PROOF: ${{ matrix.shard }}
-        run: python3 -I scripts/one-shot/probe-14660.py "$PROOF"
-
   list:
     needs: rerun
     if: ${{ !cancelled() }}
