@@ -10,7 +10,6 @@ src_scripts="$(dirname "$SCRIPT")"
 TMP="$(himmel_tmp_mkdir test-himmel-update-tmp-reap)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-export USERPROFILE=''
 export HOME="$TMP/home"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config"
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"

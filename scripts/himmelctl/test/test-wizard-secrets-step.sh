@@ -37,7 +37,7 @@ STUB
   printf '%s' "$rules" > "$c/rules.json" || fail "cannot write wizard answers"
   rc=0
   ( cd "$c/proj" && env -i PATH="$PATH" TMPDIR="$c" \
-      HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
+      HOME="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
       HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_ENV_FILE="$c/no-dotenv" \
       HIMMEL_PROVENANCE_DIR="$c/prov" HIMMEL_SECRETS_KEYRING=off CLAUDE_GLM_CONFIG_DIR="$c/glm" \
       HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" \
@@ -84,7 +84,7 @@ sum1=$(sha_of "$c/himmel/.env")
 echo "ok: J4 masked entry — no echo, store 0600 holds it, answers say set"
 
 rc=0
-( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
+( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
     HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" HIMMELCTL_INTERACTIVE=1 \
     HIMMELCTL_PROFILES_DIR="$c/profiles" \
     python3 "$driver" "$c/transcript2" <(printf '%s' '[["walk through secrets", "run"],["Proceed\\?", "n"],["save this install profile", "again"]]') \
@@ -104,7 +104,7 @@ cp "$c/pre.env" "$c/himmel/.env"; chmod 600 "$c/himmel/.env"
 sum_pre=$(sha_of "$c/himmel/.env")
 printf '%s' '[["walk through secrets", "run"],["Proceed\\?", "n"],["save this install profile", "answers"]]' > "$c/rules.json"
 rc=0
-( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
+( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
     HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" HIMMELCTL_INTERACTIVE=1 \
     HIMMELCTL_PROFILES_DIR="$c/profiles" \
     python3 "$driver" "$c/transcript" "$c/rules.json" -- "$node_bin" "$wizard" install ) >/dev/null 2>&1 || rc=$?
@@ -121,7 +121,7 @@ c="$t/j6b"; mkdir -p "$c/home" "$c/himmel" "$c/proj" "$c/cache"
 git -C "$c/himmel" init -q; git -C "$c/proj" init -q; printf '.env\n' > "$c/proj/.gitignore"
 printf '%s' "$rules_j4" > "$c/rules.json"
 rc=0
-( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
+( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
     HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" HIMMELCTL_INTERACTIVE=1 \
     HIMMELCTL_PROFILES_DIR="$c/profiles" \
     python3 "$driver" "$c/transcript" "$c/rules.json" -- "$node_bin" "$wizard" install ) >/dev/null 2>&1 || rc=$?
@@ -135,7 +135,7 @@ echo "ok: J6 un-ignored work-tree .env refused, nothing written"
 c="$t/cc"; mkdir -p "$c/home" "$c/himmel" "$c/proj" "$c/cache"
 printf '%s' "$rules_j4" > "$c/rules.json"
 rc=0
-( cd "$c/proj" && HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
+( cd "$c/proj" && HOME="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
     HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" HIMMELCTL_INTERACTIVE=1 CLAUDECODE=1 \
     HIMMELCTL_PROFILES_DIR="$c/profiles" \
     python3 "$driver" "$c/transcript" "$c/rules.json" -- "$node_bin" "$wizard" install ) >/dev/null 2>&1 || rc=$?
@@ -146,7 +146,7 @@ echo "ok: CLAUDECODE=1 refuses the secrets step"
 
 bad="$t/bad-profile.json"
 jq --arg v "$canary" '.secrets = {"JIRA_API_TOKEN": $v}' "$t/j4/profiles/again.install-profile.json" > "$bad"
-out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$bad" 2>&1) && rcb=0 || rcb=$?
+out=$(cd "$t/j4/proj" && HOME="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$bad" 2>&1) && rcb=0 || rcb=$?
 [ "$rcb" -ne 0 ] || fail "loadProfile: a value under secrets was accepted"
 printf '%s' "$out" | grep -qF "$canary" && fail "loadProfile: the refusal message echoed the value"
 printf '%s' "$out" | grep -qF "secrets" || fail "loadProfile: refusal does not name the secrets field"
@@ -178,7 +178,7 @@ mkdir -p "$t/j4/himmel/scripts"
 printf 'exit 0\n' > "$t/j4/himmel/scripts/adopt.sh"
 load_saved() {
   jq "$1" "$t/j4/profiles/again.install-profile.json" > "$t/saved-profile.json" || fail "loadProfile: cannot prepare saved answers"
-  out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$t/saved-profile.json" 2>&1)
+  out=$(cd "$t/j4/proj" && HOME="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$t/saved-profile.json" 2>&1)
 }
 load_saved '.secrets += {"PERPLEXITY_API_KEY": "card", "XAI_API_KEY": "card"}' || fail "loadProfile: a saved answer with both old names was refused: $out"
 for k in NO_SUCH_KEY OPENROUTER_API_KEY; do

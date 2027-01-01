@@ -120,7 +120,6 @@ WHISPER_DIR="$work/whisper"
 export WHISPER_DIR
 export PATH="$work/bin:$PATH"
 export HOME="$work/fake-home"
-export USERPROFILE="$work/fake-home"
 
 node_bin=$(command -v node)
 run_json() { "$node_bin" "$script" --json; }
@@ -763,7 +762,7 @@ if "$node_bin" -e 'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")
 else
   fail "case ff: capture enabled a bridge the poller cannot use"
 fi
-qNonemptyOut=$(HOME="$work/config-qnonempty" USERPROFILE="$work/config-qnonempty" CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" run_json)
+qNonemptyOut=$(HOME="$work/config-qnonempty" CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" run_json)
 if grepq "$qNonemptyOut" -F "realtoken123-marker"; then
   fail "case ff: the token VALUE (realtoken123-marker) must never appear in output"
 else
@@ -783,7 +782,7 @@ fi
 
 check_telegram_env() {
   local envOut
-  if envOut=$(HOME="$1" USERPROFILE="$1" CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" TELEGRAM_ENV="$2" run_json) &&
+  if envOut=$(HOME="$1" CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" TELEGRAM_ENV="$2" run_json) &&
     "$node_bin" -e 'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")).profile.bridge.enabled === true ? 0 : 1)' <<< "$envOut"; then
     pass "case ff: $3"
   else

@@ -412,7 +412,6 @@ cmd_arm() {
         esac
     done
     [[ "$day" =~ ^[0-6]$ ]] && [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || return 64
-    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo 'ERR security-audit: cron only' >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 2
     root="$(resolve_primary)" || return 2
     cron_read || return 4
