@@ -120,6 +120,17 @@ env -u CRITICS_JSON -u CRITICS_LOCAL_JSON -u CR_PROFILE -u CRITIC_PANEL_TIERS \
     CRITIC_FIRST_PASS="$STUB" bash "$WT/scripts/cr/critic-panel.sh" >/dev/null 2>&1 <<< "$DIFF"
 check "M20: worktree panel resolves the primary's critics.local.json" "$(grep -c 'slug=other ' "$LOG20")" "1"
 
+m21_t=$(printf '100644 blob %040d\tcritics.json\n' 1 | git -C "$PRIM" mktree --missing)
+m21_t=$(printf '040000 tree %s\thandover\n' "$m21_t" | git -C "$PRIM" mktree)
+m21_t=$(printf '040000 tree %s\tscripts\n' "$m21_t" | git -C "$PRIM" mktree)
+git -C "$PRIM" update-ref refs/heads/main "$(git -C "$PRIM" -c user.name=t -c user.email=t@t commit-tree "$m21_t" -p "$m20_c" -m unreadable)"
+LOG21="$tmp/m21.log"; : > "$LOG21"
+env -u CRITICS_JSON -u CRITICS_BASE_JSON -u CRITICS_LOCAL_JSON -u CR_PROFILE -u CRITIC_PANEL_TIERS \
+    HIMMELCTL_CACHE_DIR="$EMPTYCACHE" PANEL_TEST_LOG="$LOG21" \
+    CRITIC_FIRST_PASS="$STUB" bash "$WT/scripts/cr/critic-panel.sh" >/dev/null 2>"$tmp/m21.err" <<< "$DIFF"
+check "M21: a reviewer list on main that cannot be read stops the panel" "$?|$(cat "$LOG21")" "9|"
+check "M21: the stop names the list" "$(grep -c 'scripts/handover/critics.json on main cannot be read' "$tmp/m21.err")" "1"
+
 cat > "$tmp/chk.json" <<'CHKEOF'
 {"panel":[
  {"slug":"codex","model":"gpt-6.1-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","mode":"hard","required":true},

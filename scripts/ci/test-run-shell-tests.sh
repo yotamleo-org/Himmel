@@ -446,23 +446,23 @@ command -p sleep 5
 SHEOF
 chmod +x "$sb11/scripts/handover/test-pr-merge.sh" "$sb11/bin/sleep"
 
-want11=2150; [ "$(uname -s)" != "Darwin" ] || want11=4300
+want11=2120; [ "$(uname -s)" != "Darwin" ] || want11=4270
 SLEEP_LOG="$sb11/default-timeout.log" PATH="$sb11/bin:$PATH" \
   env -u SUITE_TIMEOUT -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
 rc11a=$?
 if [ "$rc11a" -eq 0 ] && [ "$(cat "$sb11/default-timeout.log" 2>/dev/null)" = "$want11" ]; then
-  pass "known slow suite receives its ${want11}s path-specific budget"
+  pass "known slow suite is first looked at after ${want11}s, one look before its own budget"
 else
   fail "known slow suite budget: rc=$rc11a recorded=$(cat "$sb11/default-timeout.log" 2>/dev/null) (want rc=0, $want11)"
 fi
 
-SLEEP_LOG="$sb11/explicit-timeout.log" PATH="$sb11/bin:$PATH" SUITE_TIMEOUT=7 \
+SLEEP_LOG="$sb11/explicit-timeout.log" PATH="$sb11/bin:$PATH" SUITE_TIMEOUT=70 \
   env -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
 rc11b=$?
-if [ "$rc11b" -eq 0 ] && [ "$(cat "$sb11/explicit-timeout.log" 2>/dev/null)" = "7" ]; then
+if [ "$rc11b" -eq 0 ] && [ "$(cat "$sb11/explicit-timeout.log" 2>/dev/null)" = "40" ]; then
   pass "explicit SUITE_TIMEOUT overrides the path-specific budget"
 else
-  fail "explicit timeout override: rc=$rc11b recorded=$(cat "$sb11/explicit-timeout.log" 2>/dev/null) (want rc=0, 7)"
+  fail "explicit timeout override: rc=$rc11b recorded=$(cat "$sb11/explicit-timeout.log" 2>/dev/null) (want rc=0, 40: one look before the cap of 70)"
 fi
 for bad in '' '0' 'abc'; do
   log11="$sb11/bad-${bad:-empty}.log"
@@ -1047,9 +1047,6 @@ else
   check_timeout_2267 "/repo/scripts/hooks/test-block-destructive-commands-d.sh" "1200"
 
 
-  check_timeout_2267 "scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
-  check_timeout_2267 "/repo/scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
-
   for p2267 in test-run-shell-tests-timing \
                test-run-shell-tests-discovery \
                test-run-shell-tests-rotation \
@@ -1094,9 +1091,6 @@ else
   check_os_timeout_2267 Linux "scripts/hooks/test-block-edit-live-settings.sh" "600"
   check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings.sh" "3600"
   check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings.sh" "3600"
-  check_os_timeout_2267 Linux "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh" "600"
-  check_os_timeout_2267 Darwin "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh" "3600"
-  check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-write-into-main-checkout-evaldata.sh" "3600"
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences.sh" "1200"
@@ -1119,7 +1113,6 @@ else
     check_os_timeout_2267 Darwin "$p2267" "1800"
   done
   for p2267 in scripts/test-adopt.sh scripts/test-adopt-features.sh scripts/test-himmel-doctor.sh \
-               scripts/hooks/test-block-primary-git-writes.sh \
                scripts/hooks/test-block-unresolved-cr-merge.sh scripts/hooks/test-block-destructive-commands-d.sh; do
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
     lin2267=$(eval "$fn2267"; uname() { printf 'Linux\n'; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE=all; GUARD_CORPUS_TIER=''; _suite_timeout_for "$p2267")
@@ -1132,8 +1125,7 @@ else
     fi
   done
   for k2267 in "scripts/test-himmel-doctor.sh 604" "scripts/test-adopt-features.sh 1203" \
-               "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh 603" \
-               "scripts/hooks/test-block-unresolved-cr-merge.sh 604" "scripts/hooks/test-block-primary-git-writes.sh 603" \
+               "scripts/hooks/test-block-unresolved-cr-merge.sh 604" \
                "scripts/hooks/test-block-edit-live-settings.sh 1803" "scripts/hooks/test-block-destructive-commands-d.sh 1204"; do
     s2267=${k2267% *}; d2267=${k2267#* }
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
@@ -1144,8 +1136,7 @@ else
       fail "2267: Darwin cap '${cap2267}' for '$s2267' does not clear its 40664974972 kill at ${d2267}s"
     fi
   done
-  for m2267 in "scripts/ci/test-tier-replay.sh 874" "scripts/cr/test-pr-check-rounds.sh 1700" "scripts/ci/test-run-shell-tests.sh 911" \
-               "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh 1203"; do
+  for m2267 in "scripts/ci/test-tier-replay.sh 874" "scripts/cr/test-pr-check-rounds.sh 1700" "scripts/ci/test-run-shell-tests.sh 911"; do
     s2267=${m2267% *}; d2267=${m2267#* }
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
     cap2267=$(eval "$fn2267"; uname() { printf 'Darwin\n'; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE=all; GUARD_CORPUS_TIER=''; _suite_timeout_for "$s2267")
@@ -1933,7 +1924,7 @@ if [ -n "$dep_ln" ] && [ -n "$shard_ln" ] && [ "$dep_ln" -lt "$shard_ln" ]; then
 else
   fail "23f: ci.yml wiring — ensure-deps line='${dep_ln:-missing}' shard-with-root-. line='${shard_ln:-missing}' (deps must come first)"
 fi
-if [ -n "$dep_ln" ] && ! sed -n "$((dep_ln - 2)),$((dep_ln + 2))p" "$ci23" | grep -qE '\|\| *(true|:)|continue-on-error'; then # pipefail-ok: a 5-line sed window, far under the pipe buffer, so grep -q cannot SIGPIPE the producer
+if [ -n "$dep_ln" ] && ! grep -qE '\|\| *(true|:)|continue-on-error' <<< "$(sed -n "$((dep_ln - 2)),$((dep_ln + 2))p" "$ci23")"; then
   pass "23f: the ensure-deps step is not swallowed (no || true, no continue-on-error)"
 else
   fail "23f: the ensure-deps step is swallowed (|| true / continue-on-error near line ${dep_ln:-?})"
@@ -3166,7 +3157,7 @@ ev_ start; child_ h "$sb/calone" "$sb/cdeny.txt" SUITE_HOST_LOCK="$sb/locks/B"; 
     : > "$sbX/go2"
     wait "$pid_a"; rc_a=$?
     if [ "$hl_mid" = 75 ]; then pass "46a: the lock is held between attempts"; else fail "46a: probe=$hl_mid $(hl_dump)"; fi
-    if [ "$hl_after$hl_alive$rc_a" = 010 ] && grep -qs 'test-alone' "$sbX/flake"; then
+    if [ "$hl_after$hl_alive$rc_a" = 011 ] && grep -qs 'test-alone' "$sbX/flake"; then
       pass "46b: the lock is free after the last attempt, with the runner still alive"
     else
       fail "46b: probe=$hl_after alive=$hl_alive rc=$rc_a $(hl_dump)"
@@ -3402,7 +3393,7 @@ SHEOF
     st_wait '! st_alive "$_pid"' || kill -KILL "$_pid" 2>/dev/null
     wait "$_pid" 2>/dev/null
   fi
-  ! pgrep -f -x "sleep $st_cap" >/dev/null || _live="$_live watchdog"
+  ! pgrep -f -x "sleep $st_look" >/dev/null || _live="$_live watchdog"
   if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
     && [ -z "$(find "$pj/sem" -name 'slot-*' 2>/dev/null)" ]; then
     pass "55: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
@@ -3411,10 +3402,11 @@ SHEOF
   fi
   for _f in "$pj"/pid.*; do [ ! -e "$_f" ] || kill -KILL "$(cat "$_f")" 2>/dev/null; done
   kill -KILL "$_foreign" 2>/dev/null
-  for _f in $(ps -e -o pid=,command= | awk -v c="$st_cap" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
+  for _f in $(ps -e -o pid=,command= | awk -v c="$st_look" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
   rm -rf "$pj"
 }
 st_cap=$((100000 + $$))
+st_look=$((st_cap - 30))
 st_int=130
 # shellcheck disable=SC2016  # expands in the runner's bash
 [ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ] || st_int=129

@@ -33,6 +33,22 @@ tick_deadline="${TICK_DEADLINE_SEC:-90}"
 case "$tick_deadline" in '' | *[!0-9]*) tick_deadline=90 ;; esac
 tick_fast=0
 [ "${TICK_FAST:-0}" != 1 ] || tick_fast=1
+tick_progress=0
+[ "${TICK_PROGRESS:-0}" != 1 ] || tick_progress=1
+unset TICK_PROGRESS
+tick_t0="${EPOCHREALTIME:-}"
+tick_t0="${tick_t0//[!0-9]/}"
+tick_t0="${tick_t0:-${SECONDS}000000}"
+tick_last=0
+tick_part() {
+    [ "$tick_progress" = 1 ] || return 0
+    local now="${EPOCHREALTIME:-}"
+    now="${now//[!0-9]/}"
+    now=$(((${now:-${SECONDS}000000} - tick_t0) / 1000))
+    [ "$now" -ge "$tick_last" ] || now=$tick_last
+    tick_last=$now
+    printf '# tick-part %s %s\n' "$now" "$*"
+}
 tick_bound() {
     local left=$((tick_deadline - SECONDS)) quarter
     [ "$left" -ge 1 ] || left=1
@@ -2428,6 +2444,7 @@ leg_effort_mismatch() {
     [ -n "$asked" ] && [ -n "$live" ] && [ "$asked" != "$live" ]
 }
 
+tick_part workers
 legs_summary=""
 workerdoc_missing=""
 descs_summary=""
@@ -2904,6 +2921,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     doc_project="$(sed -n 's/.*The project this console is FOR is \*\*`\([^`]*\)`\*\*.*/\1/p' "$console_doc" | head -n 1)"
     case "$doc_project" in /*) pr_repo="$doc_project" ;; esac
 fi
+tick_part prs "workers=$legs_summary tails=$tails_summary"
 tick_deadline_off
 pr_refused="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-refused.XXXXXX" 2>/dev/null)" || pr_refused=""  # swallow-ok: no file means no named reason, prs=? still prints
 pr_out="$(cd "$pr_repo" 2>/dev/null && GH_READ_REFUSED_FILE="$pr_refused" GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 "$(tick_bound 30)" "$GH_READ_BIN" pr list --limit 200 --json number,headRefName,isDraft,author,isCrossRepository,updatedAt,statusCheckRollup,headRefOid,createdAt,labels,mergeable --jq '.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, (([.statusCheckRollup[]? | select((.conclusion // .state) | IN("FAILURE","ERROR","TIMED_OUT","STARTUP_FAILURE"))] | length) + (if .mergeable == "CONFLICTING" then 1 else 0 end)), (.headRefOid // ""), .createdAt, ([.labels[]?.name] | join(","))] | @tsv' 2>/dev/null)"
@@ -3930,6 +3948,7 @@ pool_unheld=""
 pool_blocked=""
 pool_chiefsign=""
 pool_rowsstale=""
+tick_part pool "prs=$prs"
 pool_free=""
 held_hi=""
 held_hi_lines=""
@@ -4030,6 +4049,8 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     fi
 fi
 
+tick_part checks "pool=$pool_summary"
+[ "$tick_progress" != 1 ] || printf '%s\n' "$queue_lines"
 board_fp=""
 board_summary=skip
 if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
@@ -4311,6 +4332,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     fi
 fi
 
+tick_part usage
 bank_cache="${TICK_BANK_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
 fh="$(jq -r '.five_hour.utilization | if type == "number" then floor else empty end' "$bank_cache" 2>/dev/null)" || fh=""
 wk="$(jq -r '.seven_day.utilization | if type == "number" then floor else empty end' "$bank_cache" 2>/dev/null)" || wk=""
@@ -4986,6 +5008,7 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
 fi
 [ -n "$inbox_summary" ] || inbox_summary=none
 
+tick_part fleet "$([ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" = openrouter ] || printf 'usage=%s' "$bank")"
 fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
 fleet_ckey="" fleet_cfile="" fleet_chit=0 fleet_out=""
 [ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" != openrouter ] || fleet_cttl=0
@@ -5119,6 +5142,7 @@ case "$or_live" in
         ;;
 esac
 
+tick_part rest "usage=$bank fleet=$fleet"
 api_credit_lines=''
 if [ -r "$REPO/scripts/lib/api-credit-state.mjs" ]; then
     api_credit_lines="$(timeout -k 1 "$(tick_bound 10)" node "$REPO/scripts/lib/api-credit-state.mjs" expiry --text 2>/dev/null)" || api_credit_lines='api-credit: unknown (summary-failed)'  # gnu-ok: Linux-only kit (timeout); swallow-ok: the failure is printed as unknown
@@ -5438,6 +5462,7 @@ if [ -n "$tick_reads_file" ]; then
     rm -f "$tick_reads_file"
 fi
 
+tick_part output
 if [ "$verbose" -eq 1 ]; then
     printf 'TICK %s\n' "$clock"
     printf 'heartbeat: %s\n' "$hb"
@@ -5815,9 +5840,10 @@ fi
 [ -z "$close_cand_lines" ] || printf '%s\n' "$close_cand_lines"
 if [ "$emit_fp" -eq 1 ]; then
     printf 'board-fp=%s\n' "$board_fp"
-    printf '%s\n' "$queue_lines"
+    [ "$tick_progress" = 1 ] || printf '%s\n' "$queue_lines"
 fi
 tick_rc=$?
+tick_part observe
 if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
     # shellcheck disable=SC2016
     { printf '%s' "$pr_out" | timeout -k 1 2 bash -c '. "$1/../../lib/git-clean.sh" && git_env_scrub &&
@@ -5828,4 +5854,5 @@ if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
         --grace "$unowned_grace_min" --tick-unowned "$unowned_prs" --owner-keys "$leg_owner_keys" \
         --cloud-tsv "$cloud_tsv"; } >/dev/null 2>&1
 fi
+tick_part end
 (exit "$tick_rc")

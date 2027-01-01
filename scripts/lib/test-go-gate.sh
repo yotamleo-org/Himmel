@@ -94,7 +94,7 @@ for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
 done
 [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ] || fail "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"
 
-export HOME="$ROOT/home"
+export HOME="$ROOT/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME"
 mkdir -p "$ROOT/bin"
 cat > "$ROOT/bin/gh" <<'STUB'
@@ -497,8 +497,12 @@ aw_main "$ADOPTED" "$(grep -vxF "$CRITICS_ROW" <<< "$CORE_ALL")"
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr scripts/handover/critics.json)" "$CA")
 [ "$got" = "2:list core-missing $CRITICS_ROW" ] || fail "9k: an older list let the reviewer list at its new place through: $got"
 aw_main "$ADOPTED" "$CORE_ALL"
+CA_URL="url.$CA.insteadOf"
+lg -C "$CA" commit -q --allow-empty -m tip
+lg -C "$CA" config "$CA_URL" https://github.com/yotamleo-org/Himmel.git
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr scripts/handover/critics.json)" "$CA")
 [ "$got" = "0:hit scripts/handover/critics.json" ] || fail "9k: a list with every core line does not hit the reviewer list at its new place: $got"
+lg -C "$CA" config --unset "$CA_URL"
 aw_main '' '^deploy/'
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = "0:none" ] || fail "9k: a non-adopted repo's list was judged against the core: $got"

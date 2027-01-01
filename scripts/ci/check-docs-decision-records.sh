@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
-# Usage:
-#   check-docs-decision-records.sh [--base <rev>]      # staged and working changes vs the base
-#   check-docs-decision-records.sh --all               # every listed path in the index
-#   check-docs-decision-records.sh [file ...]          # explicit files, judged whole
-# The base is --base, else the merge base with origin/main, else HEAD, else the empty tree.
-#
-# Exit codes:
-#   0 — nothing refused
-#   1 — at least one finding
-#   2 — cannot evaluate: bad --base, no work tree, missing key row, unreadable file
+# Refuses decision records written into the listed docs pages.
+# Exit: 0 nothing refused, 1 findings, 2 usage or cannot evaluate.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-docs-decision-records.sh: refuse decision records written into the listed docs pages.
+Usage: check-docs-decision-records.sh [--base <rev>]    (staged and working changes against the base)
+       check-docs-decision-records.sh --all             (every listed path in the index)
+       check-docs-decision-records.sh [file ...]        (these files, judged whole)
+The base is --base, else the merge base with origin/main, else HEAD, else the empty tree.
+Exit: 0 nothing refused, 1 findings, 2 cannot evaluate (bad --base, no work tree, missing key row,
+unreadable file).
+EOF
+  exit 2 ;;
+esac
 export LC_ALL=C
 
 IFS= read -r -d '' PROG <<'EOF'

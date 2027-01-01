@@ -522,7 +522,15 @@ if len(sys.argv) > 3:
     b.terminate(); b.wait(timeout=10); print("stopped", b.poll() is not None); sys.exit(0)
 time.sleep(60)
 EOF
-alive() { kill -0 "$1" 2>/dev/null && ! grep -q '^State:.*Z' "/proc/$1/status" 2>/dev/null; }
+alive() {
+    local state
+    kill -0 "$1" 2>/dev/null || return 1
+    if ! state="$(ps -p "$1" -o stat= 2>/dev/null)"; then
+        kill -0 "$1" 2>/dev/null
+        return
+    fi
+    case "${state//[[:space:]]/}" in Z*) return 1 ;; *) return 0 ;; esac
+}
 waitsock() { for _ in $(seq 150); do [ -S "$W/rb.sock" ] && return 0; sleep 0.02; done; return 1; }
 python3 -I "$W/runner.py" "$HERE" "$W" &
 RUNNER=$!

@@ -255,8 +255,6 @@ PORTABLE_FILES=(
   .claude/commands/cr-scores.md
   .claude/commands/cr-tune.md
   .claude/commands/cr-learnings-refresh.md
-  .claude/commands/morning-report.md
-  scripts/handover/generate-morning-briefing.sh
   .claude/commands/afk-shift.md
   scripts/afk/build-plan.sh
   scripts/afk/self-heal.sh
@@ -265,7 +263,6 @@ PORTABLE_FILES=(
   scripts/afk/morning-report.default.tmpl
   scripts/afk/project-state.sh
   .claude/commands/stop.md
-  scripts/lib/result.sh
   scripts/clean-garden.sh
   scripts/worktree.sh
   scripts/clean.sh
@@ -1761,7 +1758,7 @@ do_luna() {
     echo "  $dest already exists — skipping copy (re-run the vault's own setup to update)"
   else
     run mkdir -p "$(dirname "$dest")"
-    run cp -r "$HIMMEL_ROOT/templates/luna-second-brain" "$dest"
+    run cp -R "$HIMMEL_ROOT/templates/luna-second-brain" "$dest"
   fi
   wire_luna_vault_path "$dest"
   wire_handover_dir_luna "$dest"

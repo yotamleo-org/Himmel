@@ -111,7 +111,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   refused), the reason is not empty, and the third rewake of a chain is the last. Expiry gives a `proof-wake-expired` notice and
   stops nothing: a late event still fires. A replay prints the same id and finishes a half rewake; a row already settled another way, or
   already holding a successor of another kind or arg, exits 1. `now` never passes a wrap. New row fields: `proof_wake`, `rewake_of`, `source_pr` (the merge a drained row came from); new events: `proof-staged`,
-  `proof-wake-expired`, `proof-launch-failed`, `proof-wake-read-failed`.
+  `proof-wake-expired`, `proof-wake-read-failed`, and in older rows `proof-launch-failed`.
 - **A fired wake is run by a proof worker.** `proof_wake.py fired` lists the rows (a row with a fired wake or a `source_pr`
   without a wake runs in ledger order). Start a read-only proof worker in T3 for each key; nothing starts one by itself.
   The `DUTY proof-wake <KEY> <ids>` line is

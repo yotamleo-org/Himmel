@@ -69,7 +69,6 @@ scripts/evidence/drivers/himmel/12680.sh	lanes
 scripts/evidence/drivers/himmel/12682.sh	review
 scripts/evidence/drivers/himmel/12683.sh	jira
 scripts/evidence/drivers/himmel/12684.sh	state
-scripts/evidence/drivers/himmel/12687.sh	evals
 scripts/evidence/drivers/himmel/12691.sh	lanes
 scripts/evidence/drivers/himmel/12693.sh	shell-lib
 scripts/evidence/drivers/himmel/12694.sh	docs
@@ -123,7 +122,6 @@ scripts/evidence/drivers/himmel/12837.sh	shell-lib
 scripts/evidence/drivers/himmel/12841.sh	luna
 scripts/evidence/drivers/himmel/12842.sh	handover
 scripts/evidence/drivers/himmel/12857.sh	shell-lib
-scripts/evidence/drivers/himmel/12864.sh	luna
 scripts/evidence/drivers/himmel/12872.sh	luna
 scripts/evidence/drivers/himmel/12897.sh	docs
 scripts/evidence/drivers/himmel/12910.sh	docs
@@ -138,7 +136,6 @@ scripts/evidence/drivers/himmel/13005.sh	ci
 scripts/evidence/drivers/himmel/13009.sh	install
 scripts/evidence/drivers/himmel/13015.sh	install
 scripts/evidence/drivers/himmel/13044.sh	install
-scripts/evidence/drivers/himmel/13063.sh	install
 scripts/evidence/drivers/himmel/13081.sh	docs
 scripts/evidence/drivers/himmel/13111.sh	docs
 scripts/evidence/drivers/himmel/13117.sh	evidence
@@ -243,7 +240,6 @@ scripts/test-himmel-doctor-c.sh	docs
 scripts/test-himmel-doctor-given-scopes.sh	docs
 scripts/test-himmel-doctor-hook-layers.sh	guards
 scripts/test-himmel-doctor-mcp-sources.sh	docs
-scripts/test-himmel-doctor-morning-report.sh	docs
 scripts/test-himmel-doctor-t1.sh	docs
 scripts/test-himmel-doctor.sh	docs
 scripts/test-himmel-update-axis-b.sh	install

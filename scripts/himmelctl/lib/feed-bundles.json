@@ -40,7 +40,6 @@
         "secret:BITBUCKET_*", "secret:JIRA_*", "doctor:C4-forge", "doctor:C5-handover", "doctor:C7-shipped",
         "doctor:C23-unlanded", "doctor:C29-child-session", "doctor:C42-sweep-health",
         "doctor:C55-project-mode", "doctor:C71-verdict-scratch", "doctor:C80-status-drift", "doctor:C84-release-queue", "doctor:C127-pin-check", "doctor:C128-agent-faults", "doctor:C129-state-health",
-        "doctor:C86-morning-report",
         "doctor:C87-stub-handover-state", "doctor:C98-wrapped-window", "doctor:C100-fleet",
         "doctor:C119-unsigned-ready", "doctor:C120-build-unsigned"
       ]
@@ -71,7 +70,7 @@
       "rows": [
         "lane:*", "hermes-checkout", "hermes-lanes", "codex-*",
         "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C59-codex-quota-cache",
-        "doctor:C61-codex-cli", "doctor:C63-claude-cli", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C91-api-alert-undelivered", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C140-profile-e2e", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
+        "doctor:C61-codex-cli", "doctor:C63-claude-cli", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C91-api-alert-undelivered", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C154-t3-entries","doctor:C140-profile-e2e", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
       ]
     },
     {

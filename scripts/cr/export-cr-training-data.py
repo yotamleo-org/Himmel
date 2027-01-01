@@ -159,6 +159,7 @@ PRIVATE_REF_RE = re.compile(
     re.IGNORECASE,
 )
 SECRET_PATTERNS = (
+    (re.compile(r"ghs_[A-Za-z0-9_.-]{100,}"), "[REDACTED]"),
     (re.compile(r"ya29\.[A-Za-z0-9._-]+"), "[REDACTED]"),
     (re.compile(r"sk-[A-Za-z0-9][A-Za-z0-9_-]{15,}"), "[REDACTED]"),
     (re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"), "[REDACTED]"),

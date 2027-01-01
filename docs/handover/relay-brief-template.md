@@ -1,8 +1,7 @@
 # Relay brief template
 
 The `>`-block a chief writes into a relay's brief. The relay is a worker kind
-serving the chief (see [`../glossary.md`](../glossary.md)) — launched via
-`headed-arm-worker.sh --relay` (Task 25, #752), Sonnet 5.6, effort low,
+serving the chief (see [`../glossary.md`](../glossary.md)) — Sonnet 5.6, effort low,
 `chief-relay` profile. It is reference, not a spec — see spec §3.5 for the
 full shape.
 

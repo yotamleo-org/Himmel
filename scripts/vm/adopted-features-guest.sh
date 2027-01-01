@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # adopted-features-guest.sh -- GUEST side of the VM e2e adopted-features stage: one check per feature row.
 # Needs HIMMEL_ADOPTED_E2E_GUEST=1 (refuses anywhere but the VM driver); ADOPTED_E2E_RED=1 is the RED control.
-# Exit: 0 all thirteen rows reported, none FAIL; 1 a row failed; 2 not on the VM. Final line: `RESULT: N failure(s), M finding(s)`.
+# Exit: 0 all twelve rows reported, none FAIL; 1 a row failed; 2 not on the VM. Final line: `RESULT: N failure(s), M finding(s)`.
 
 row_report() { printf 'ROW %s %s %s: %s\n' "$1" "$3" "$2" "$4"; }
 
 rows_tally() {
   local f="$1" fails findings n complete=1
   fails=$(grep -c '^ROW [0-9]* FAIL ' "$f"); findings=$(grep -c '^ROW [0-9]* FINDING ' "$f")
-  for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
+  for n in 1 2 3 4 5 6 7 9 10 11 12 13; do
     [ "$(grep -c "^ROW $n \(PASS\|FINDING\|FAIL\) " "$f")" -eq 1 ] || complete=0
   done
   echo "RESULT: $fails failure(s), $findings finding(s)"
@@ -273,29 +273,6 @@ row_7() {
   _pass 7 "$nm" "PROCEED on a 20% cache, SKIPPED-BANK on 100%, ledger row written under the project's HOME"
 }
 
-row_8() {
-  local nm="/morning-report" p="$P8" out="$WORK/morning-report.md" rc fakegh="$BIN/fake-gh-8"
-  _copies_match 8 "$nm" "$p" .claude/commands/morning-report.md scripts/handover/generate-morning-briefing.sh scripts/lib/result.sh || return 0
-  cat > "$fakegh" <<'EOF'
-#!/usr/bin/env bash
-case "$*" in
-  *"pr list"*"--state merged"*|*"pr list"*"merged"*) echo '[{"number":7,"title":"add widget","mergedAt":"2026-05-25T00:00:00Z"}]' ;;
-  *"pr list"*) echo '[]' ;;
-  *) echo '[]' ;;
-esac
-EOF
-  chmod +x "$fakegh"
-  git -C "$p" remote add origin git@github.com:acme/widgets.git 2>/dev/null
-  git -C "$p" -c commit.gpgsign=false commit -q --allow-empty --no-verify -m "feat: second widget"
-  (cd "$p" && env -u JIRA_PROJECT_KEY -u JIRA_CMD -u TRACKER HOME="$FH" GH_CMD="$fakegh" \
-     bash scripts/handover/generate-morning-briefing.sh --out "$out" >"$WORK/row8.out" 2>&1); rc=$?
-  [ "$rc" -eq 0 ] && [ -f "$out" ] || { _fail 8 "$nm" "the generator did not write a report (rc=$rc): $(head -c 300 "$WORK/row8.out")"; return 0; }
-  grep -q 'Morning Report' "$out" || { _fail 8 "$nm" "the report has no Morning Report heading"; return 0; }
-  grep -q 'feat: second widget' "$out" || { _fail 8 "$nm" "the report does not list the project's own commit"; return 0; }
-  if grep -q 'HIMMEL' "$out"; then _fail 8 "$nm" "the report names HIMMEL (it read himmel state, not the project's)"; return 0; fi
-  _pass 8 "$nm" "the project's generator wrote a report from the project's own git history, with no himmel tracker state; gh is a stub"
-}
-
 row_9() {
   local nm="inject-initiative SessionStart hook" p="$P9" s ss_cmd out hook_rc clone="$WORK/clone-9"
   s="$p/.claude/settings.local.json"
@@ -434,14 +411,14 @@ mkdir -p "$FH/.himmel"
 printf 'HIMMEL_REPO=%s\nLUNA_VAULT_PATH=%s\n' "$TREE" "$WORK/vault-12" > "$FH/.himmel/himmel.conf"
 
 adopt_failed=""
-for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
+for n in 1 2 3 4 5 6 7 9 10 11 12 13; do
   if [ "$n" = 12 ]; then adopt_fn=adopt_project_vault; else adopt_fn=adopt_project; fi
   if p=$("$adopt_fn" "$n"); then printf -v "P$n" '%s' "$p"; else adopt_failed="$adopt_failed $n"; printf -v "P$n" '%s' ""; fi
 done
 mv "$TREE" "$SRC" || { echo "adopted-features-guest: cannot hide the staged tree" >&2; exit 2; }
 cd "$WORK" || exit 2
 
-for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
+for n in 1 2 3 4 5 6 7 9 10 11 12 13; do
   case " $adopt_failed " in
     *" $n "*) row_report "$n" "adopt" FAIL "adopt.sh failed for this row's project (see $WORK/adopt-$n.log)" | tee -a "$LOG"; continue ;;
   esac

@@ -77,6 +77,11 @@ for order in instabox 'instabox boat' 'boat instabox'; do
     check "accepted in this order: $order" "0:$order" "$(places list)"
 done
 
+bare="{\"vm\":{\"places\":[{\"kind\":\"boat\",\"snapshot\":\"mine\"},${box/\"snapshot\":\"s1\",/}]}}"
+put "$bare"
+check "instabox needs no snapshot, boat may name one" "0:boat instabox" "$(places list)"
+check "himmelctl agrees" good "$(js "$bare")"
+
 with_credit() {
     local add="maxCredit\":$1,\"atOnce"
     printf '{"vm":{"places":[%s]}}' "${box/atOnce/$add}"
@@ -104,7 +109,7 @@ places list >/dev/null
 check "a link to a device is not read" yes "$(grep -q 'not a regular file' "$W/err" && echo yes)"
 rm -f "$CFG"
 check "usage" "2:" "$(places)"
-dotgit="[${box/github.com\/o\/r/github.com\/o\/r.git}]"
+dotgit=[${box/github.com\/o\/r/github.com\/o\/r.git}]
 put "{\"vm\":{\"places\":$dotgit}}"
 check "a .git repository is refused" "2:" "$(places list)"
 check "himmelctl refuses .git too" bad "$(js "{\"vm\":{\"places\":$dotgit}}")"
