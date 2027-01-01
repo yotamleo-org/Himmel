@@ -863,6 +863,7 @@ run_once() {
     [ "$args" = - ] && args=''
     local -a argv=()
     case "$args" in
+        skip:*) argv=("$target" --himmel-skip "${args#skip:}") ;;
         call:*) argv=("$T/fx/driver.sh" "$target" "${args#call:}") ;;
         '') argv=("$target") ;;
         *)
@@ -908,6 +909,10 @@ CANARY='def HOSTILE_JQ_CANARY: ;'
 
 setup_shape() { printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"}]}}\n' > "$1/shape.jsonl"; }
 setup_pool() { printf '%s\n' "echo '{\"type\":\"stdout\",\"data\":\"refused\\n\"}'" 'exit 2' > "$2/pool"; }
+setup_note() {
+    mkdir -p "$3/.config/obsidian-second-brain"
+    printf 'OBSIDIAN_VAULT_PATH=%s\n' "$T/vault" > "$3/.config/obsidian-second-brain/.env"
+}
 setup_peer() {
     mkdir -p "$3/.himmel/peer-bridge/taint" "$3/.config/himmel/peer-bridge"
     : > "$3/.himmel/peer-bridge/taint/s-hookjq"
@@ -1345,16 +1350,21 @@ tbl_row() {
 }
 
 plugin_row() {
-    local p=$1 payload=$2 args=$3 id="P:$1" tree=$T/plugins home log homes
+    local p=$1 payload=$2 setup=$3 args=$4 answer=$5 id="P:$1" tree=$T/plugins home log homes
     want "$id" || return 0
     if [ ! -f "$ROOT/$p" ]; then bad "$id" "the file is missing"; return 0; fi
     rm -rf "$tree"
     mkdir -p "$tree/marketplace/plugins"
     cp -R "$ROOT/marketplace/plugins/himmel-guard" "$ROOT/marketplace/plugins/obsidian-triage" "$tree/marketplace/plugins/"
     local -a words=()
-    if [ "$args" != - ]; then words=(--himmel-skip "$tree/$args") args="--himmel-skip $tree/$args"; fi
-    if ! s_check "$id" "$tree" "$p" "$payload" - "$args" dynamic; then bad "$id" "$S_WHY"; return 0; fi
+    if [ "$args" != - ]; then words=(--himmel-skip "$tree/$args") args="skip:$tree/$args"; fi
+    if ! s_check "$id" "$tree" "$p" "$payload" "$setup" "$args" dynamic; then bad "$id" "$S_WHY"; return 0; fi
+    if ! cat "$RO_OUT" "$RO_ERR" | grep -F -- "$answer" >/dev/null || grep -q 'could not answer' "$RO_ERR"; then
+        bad "$id" "the hook did not reach its own answer ($answer): $(head -c 300 "$RO_ERR")"
+        return 0
+    fi
     new_home; home=$HOME_OUT
+    if [ "$setup" != - ]; then "setup_$setup" - - "$home"; fi
     log=$T/plugin-spy.log
     : > "$log"
     (
@@ -1364,7 +1374,7 @@ plugin_row() {
     homes=$(cut -f1 "$log" | sort -u | tr '\n' ' ')
     if [ "$homes" != "/dev/null " ]; then bad "$id" "started by its bare name from its own folder, jq saw HOME=$homes"; return 0; fi
     grep -v -F "$FRAGMENT" "$ROOT/$p" > "$tree/$p"
-    if s_check "$id" "$tree" "$p" "$payload" - "$args" dynamic; then
+    if s_check "$id" "$tree" "$p" "$payload" "$setup" "$args" dynamic; then
         bad "$id" "the copy with its load line removed still passes"
     elif ! has_text "$S_WHY" "saw HOME=$T/homes/"; then
         bad "$id" "the stripped copy failed, but not with the scratch HOME in its spy log: $S_WHY"
@@ -1377,10 +1387,12 @@ plugin_row() {
 
 p_rows() {
     local g=marketplace/plugins/himmel-guard/hooks
-    printf '%s\n' '{"hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{}}' > "$T/payloads/post-write-no-path.json"
-    plugin_row "$g/block-destructive-commands.sh" pre-bash-rm -
-    plugin_row "$g/translate-tool-call.sh" pre-bash-rm "$g/block-destructive-commands.sh"
-    plugin_row marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh post-write-no-path -
+    mkdir -p "$T/vault/notes"
+    printf '# no frontmatter\n' > "$T/vault/notes/bad.md"
+    jq -nc --arg f "$T/vault/notes/bad.md" '{hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:$f}}' > "$T/payloads/post-write-note.json"
+    plugin_row "$g/block-destructive-commands.sh" pre-bash-rm - - 'destructive command refused'
+    plugin_row "$g/translate-tool-call.sh" pre-bash-rm - "$g/block-destructive-commands.sh" 'destructive command refused'
+    plugin_row marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh post-write-note note - 'has no frontmatter'
 }
 
 load_line() {
