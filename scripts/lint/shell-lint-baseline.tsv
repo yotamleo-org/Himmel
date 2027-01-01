@@ -98,7 +98,7 @@ scripts/ci/fork-drift-issue.sh	mktemp	1
 scripts/ci/jira-cli-smoke.sh	errexit	1
 scripts/ci/orphan-census.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/ci/orphan-census.sh	mktemp	1
-scripts/ci/run-shell-tests.sh	gnu-flag	1	The number of suites that may run at once depends on the free Linux memory, read only when the kernel table is readable, checked in the line itself at scripts/ci/run-shell-tests.sh:2481. Without it one suite runs at a time.
+scripts/ci/run-shell-tests.sh	gnu-flag	1	The number of suites that may run at once depends on the free Linux memory, read only when the kernel table is readable, checked in the line itself at scripts/ci/run-shell-tests.sh:2481. Without it the number is one unless SUITE_SLOTS sets another.
 scripts/ci/run-shell-tests.sh	mktemp	3
 scripts/ci/run-unchecked-mktemp-under-bwk.sh	errexit	1
 scripts/ci/test-check-hooks-on-pr-range.sh	errexit	4
@@ -789,7 +789,7 @@ scripts/usage/test-usage.sh	errexit	1
 scripts/usage/usage-compute.sh	errexit	1
 scripts/usage/usage-read.sh	errexit	1
 scripts/usage/usage-read.sh	mktemp	1
-scripts/verify/test-t2.sh	gnu-flag	1	The probe lists its open files from Linux process data. Without readable data it writes that down and the check fails, at scripts/verify/test-t2.sh:179.
+scripts/verify/test-t2.sh	gnu-flag	1	The probe lists its open files from Linux process data. When the listing fails it writes that down and the check fails, at scripts/verify/test-t2.sh:179.
 scripts/vm/boat/boat-pool.sh	gnu-flag	1	The cleanup uses Linux directory descriptors when O_PATH is available at scripts/vm/boat/boat-pool.sh:790. Without O_PATH it uses the directory-relative chmod branch at :792.
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1
