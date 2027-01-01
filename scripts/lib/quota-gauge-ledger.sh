@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
-# Quota-gauge ledger append helpers. The bash twin of
-# scripts/telegram/quota-gauge.ts — byte-identical canonical line (AC12/T22) —
-# used by the in-hook Claude writer (Task 3). Sources the path resolver.
-# bash 3.2-safe (no associative arrays, no mapfile).
-#
-#   quota_gauge_row <lane> <source> <used_pct> <window> <reset_at> <note> [<ts>]
-#     Emits ONE canonical JSON line. tier=null, glm_peak=null (this helper
-#     serves the Claude writer, where both are null; GLM/Codex rows are
-#     built in TS). v=1; ts=$7 or now-UTC. Empty used_pct/window/reset_at/
-#     note -> null.
-#   quota_gauge_append <json-line>
-#     Appends one line to quota_gauge_ledger_path (atomic single-line O_APPEND,
-#     AC0); mkdirs the parent dir on append. Fails soft on an unwritable
-#     target (the in-hook caller wraps it `... || true`).
-#   CLI: bash quota-gauge-ledger.sh --emit <lane> <source> <used_pct> <window>
-#          <reset_at> <note> <ts>
-#     Prints one canonical row WITHOUT appending (byte-identical test entry).
+# Quota-gauge ledger append helpers.
 
 _qg_src="${BASH_SOURCE[0]:-$0}"
 _qg_self_dir=$(cd "$(dirname "$_qg_src")" 2>/dev/null && pwd) || _qg_self_dir="$(dirname "$_qg_src")"
