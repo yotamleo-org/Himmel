@@ -101,8 +101,6 @@ check-unchecked-mktemp.sh|taken out of the hook lists on purpose, the program st
 check-uv-lock.sh|taken out of the hook lists on purpose, the program stays
 check-write-hold.sh|taken out of the hook lists on purpose, the program stays
 chief-precompact-snapshot.sh|taken out of the hook lists on purpose, the program stays
-claudex-inbox-hook.sh|taken out of the hook lists on purpose, the program stays
-claudex-inbox-sessionstart.sh|taken out of the hook lists on purpose, the program stays
 detect-dirty-primary.sh|taken out of the hook lists on purpose, the program stays
 guard-agent-model.sh|taken out of the hook lists on purpose, the program stays
 guard-bus-store.sh|taken out of the hook lists on purpose, the program stays

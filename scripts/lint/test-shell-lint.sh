@@ -2007,10 +2007,12 @@ EOF
     cat > "$TMP_ROOT/broken-grep/git" <<'EOF'
 #!/usr/bin/env python3
 import os
+import signal
 import sys
 
 if "grep" in sys.argv:
-    os.abort()
+    # SIGKILL, not abort(): macOS shows a crash window for an abort.
+    os.kill(os.getpid(), signal.SIGKILL)
 os.execv(os.environ["REAL_GIT"], ["git", *sys.argv[1:]])
 EOF
     chmod +x "$TMP_ROOT/broken-grep/git"

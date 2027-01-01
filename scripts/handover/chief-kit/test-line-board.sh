@@ -91,7 +91,7 @@ verdict() {
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\n' "$qid" "$(ago "$age")" "$word" "$head"
         [ "$pr" = - ] || printf 'pr: %s\n' "$pr"
-        printf 'branch: %s\nmodel: claude-opus-5-5\neffort: high\n' "$branch"
+        printf 'branch: %s\nmodel: claude-opus-5-6\neffort: high\n' "$branch"
         [ -z "${EXTRA:-}" ] || printf '%s\n' "$EXTRA"
         printf '\nnote: x\n'
     } > "$f"
@@ -103,7 +103,7 @@ supersedes() { printf 'supersedes: %s/judge:%s' "$1" "$(go_record_sha256 < "$V/$
 launch() {
     local f="$HOME/.claude/himmel/launch-logs/$1.log" at; at="$(ago "$4")"
     mkdir -p "${f%/*}"
-    printf 'headed-arm-worker: profile=console-judge lane=claude-t3 model=claude-opus-5-5 role=judge session=%s session_id=t3:x launched=%s route_id=0123456789ab asked_effort=high provider=p head=%s branch=%s\n' "$1" "$at" "$2" "$3" > "$f"
+    printf 'headed-arm-worker: profile=console-judge lane=claude-t3 model=claude-opus-5-6 role=judge session=%s session_id=t3:x launched=%s route_id=0123456789ab asked_effort=high provider=p head=%s branch=%s\n' "$1" "$at" "$2" "$3" > "$f"
 }
 go_file() {
     printf 'head=%s\ntrust-reviewed=%s\ncontract=yes\nmac=%s\n' "$2" "${4:-}" "$3" > "$T/root/.locks/go/$1.$2"
