@@ -72,7 +72,7 @@ table() {
 import { pathToFileURL } from 'node:url';
 
 const [kind, lib] = process.argv.slice(-2);
-const { wrap } = await import(pathToFileURL(lib).href);
+const { wrap, declaredSeconds } = await import(pathToFileURL(lib).href);
 const run = '"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh"';
 const runner = '"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"';
 const chain = (...names) => {
@@ -81,30 +81,32 @@ const chain = (...names) => {
 };
 const start = (...names) => chain(...names).replaceAll('--entry-timeout-s=180', '--lifecycle');
 const wrapped = wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two'));
-const entry = (command, matcher = 'Bash') => ({ matcher, hooks: [{ type: 'command', command, timeout: 180 }] });
+const entry = (command, matcher = 'Bash', timeout = 180) => ({ matcher, hooks: [{ type: 'command', command, timeout }] });
+const outer = (command, matcher) => entry(command, matcher, declaredSeconds('PreToolUse', 'shell-chain', 180));
 const tables = {
   base: [entry(chain('one', 'two'))],
-  wrapped: [entry(wrapped)],
+  wrapped: [outer(wrapped)],
+  short: [entry(wrapped)],
   fewer: [entry(chain('one'))],
-  second: [entry(wrapped), entry(wrapped)],
-  wider: [entry(wrapped, 'Bash|Write')],
-  more: [entry(wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two', 'three')))],
-  front: [entry(`evil.sh; ${wrapped}`)],
+  second: [outer(wrapped), outer(wrapped)],
+  wider: [outer(wrapped, 'Bash|Write')],
+  more: [outer(wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two', 'three')))],
+  front: [outer(`evil.sh; ${wrapped}`)],
   startBase: [entry(start('one', 'two'))],
   startFewer: [entry(start('one'))],
   startOther: [entry(start('one', 'three'))],
   startMore: [entry(start('one', 'two', 'three'))],
   startRecorder: [entry(start('record-hook-integrity', 'one', 'two'))],
   startFront: [entry(`evil.sh; ${start('one')}`)],
-  misnamed: [entry(wrap('PreToolUse', 'other', 180, chain('one', 'two')))],
+  misnamed: [outer(wrap('PreToolUse', 'other', 180, chain('one', 'two')))],
   diskBase: [entry(chain('one', 'two')), entry(chain('one', 'two'), 'Read|Grep')],
   disk: [entry(chain('one', 'two', 'block-whole-disk-search')), entry(chain('one', 'two'), 'Read|Grep')],
-  diskWrapped: [entry(wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two', 'block-whole-disk-search'))), entry(chain('one', 'two'), 'Read|Grep')],
+  diskWrapped: [outer(wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two', 'block-whole-disk-search'))), entry(chain('one', 'two'), 'Read|Grep')],
   diskProbe: [entry(chain('one', 'two', 'block-whole-disk-search', 'block-t13a-probe')), entry(chain('one', 'two'), 'Read|Grep')],
   diskOther: [entry(chain('one', 'two')), entry(chain('one', 'two', 'block-whole-disk-search'), 'Read|Grep')],
   diskLone: [entry(chain('one', 'block-whole-disk-search'))],
 };
-process.stdout.write(JSON.stringify({ hooks: { PreToolUse: tables[kind] } }));
+process.stdout.write(JSON.stringify({ hooks: { PreToolUse: tables[kind] } }, null, 2));
 TABLE
 }
 
@@ -115,7 +117,7 @@ base="$(table base)"
 for kind in wrapped fewer; do
     run_case "table-$kind" PASS "$project" "$(table "$kind")" "$base"
 done
-for kind in second wider more front misnamed; do
+for kind in short second wider more front misnamed; do
     run_case "table-$kind" FAIL "$project" "$(table "$kind")" "$base"
 done
 start="$(table startBase)"

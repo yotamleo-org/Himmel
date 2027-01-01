@@ -75,7 +75,7 @@
 # Seams (tests): VAULT_STALL_STATE_DIR, VAULT_STALL_MIN, VAULT_STALL_GITLEAKS,
 # VAULT_STALL_CRONTAB, VAULT_STALL_RUNNER_DIR, plus cadence-alert.sh's and
 # vault-stall-chief.sh's own.
-# Platform: cron (Linux/macOS). Windows development is parked.
+# Platform: cron (Linux/macOS).
 set -uo pipefail
 
 TASK_NAME="HIMMEL-VaultStall"
@@ -777,7 +777,6 @@ cmd_arm() {
             *) echo "ERR vault-stall: unknown arg: $1" >&2; return 1 ;;
         esac
     done
-    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR vault-stall: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR vault-stall: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     command -v himmel_flock >/dev/null 2>&1 || { echo "ERR vault-stall: flock not on PATH (every run needs it; on macOS: brew install flock)" >&2; return 2; }
     git -C "$vault" rev-parse --git-dir >/dev/null 2>&1 || { echo "ERR vault-stall: not a git repo: $vault" >&2; return 2; }

@@ -4,7 +4,7 @@
 # WHY: `.codex/hooks.json` is a hand-maintained re-wiring of himmel's guardrails
 # for the Codex lane. It drifts silently: the no-op
 # `improve-on-submit` UserPromptSubmit hook was un-wired from `.claude/settings.json` and the
-# Codex copy stayed, so every Codex prompt paid a pwsh+cmd+bash spawn chain for a
+# Codex copy stayed, so every Codex prompt paid a spawn chain for a
 # guaranteed no-op — and showed up as one of the "UserPromptSubmit hook (failed)"
 # lines it showed.
 #
