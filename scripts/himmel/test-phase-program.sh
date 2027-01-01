@@ -200,11 +200,12 @@ cat > "$tmp/net/curl" <<'NET'
 for last in "$@"; do :; done
 while [ $# -gt 1 ]; do [ "$1" != -o ] || out=$2; shift; done
 echo "$last" >> "$ASKED"
+[ -z "$MEANWHILE" ] || sh -c "$MEANWHILE" > /dev/null 2>&1
 [ -n "$SERVED" ] || { echo "curl: (22) 404" >&2; exit 22; }
 cat "$SERVED" > "$out"
 NET
 chmod 755 "$tmp/net/curl"
-export ASKED="$tmp/asked"
+export ASKED="$tmp/asked" MEANWHILE=''
 fetch() { : > "$ASKED"; said=$(SERVED=$2 PATH="$tmp/net:$PATH" bash -p "$CMD" "$1" 2>&1); rc=$?; }
 left() { find "$HOME/.himmel/phase" -name '.*' ! -name '.tick' -type f | wc -l | tr -d ' '; }
 
@@ -247,6 +248,69 @@ check "switched on by hand again: an update goes on placing it" "$rc $said" "0 $
 echo '# own change' >> "$PIN"
 fetch fetch "$built"
 check "a pin file with a change of one's own: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+git -C "$co" checkout -q -- "$PIN"
+MEANWHILE="bash -p '$CMD' off"
+fetch fetch "$built"
+check "switched off during the download: it stays off" "$rc $(place_state) $([ -f "$HOME/.himmel/phase/off" ] && echo marked)" "1 absent marked"
+MEANWHILE=''
+mkdir -p "$tmp/off-mv"
+cat > "$tmp/off-mv/mv" <<OFFMV
+#!/bin/sh
+"$(command -v mv)" "\$@" || exit
+case "\$3" in */.himmel/phase/placed) : > "$HOME/.himmel/phase/off" ;; esac
+OFFMV
+chmod 755 "$tmp/off-mv/mv"
+rm "$HOME/.himmel/phase/off"
+PATH="$tmp/off-mv:$PATH" fetch fetch "$built"
+check "switched off while it is being placed: it is off" "$rc $(place_state)" "1 absent"
+rm "$HOME/.himmel/phase/off"
+echo keep > "$tmp/target"
+ln -s "$tmp/target" "$HOME/.himmel/phase/off"
+fetch fetch "$built"
+check "the off mark is a link: it counts as off" "$rc $(place_state)" "3 absent"
+cmd off
+check "off does not write through a link" "$rc $(cat "$tmp/target") $([ -L "$HOME/.himmel/phase/off" ] && echo link || echo file)" "0 keep file"
+rm "$HOME/.himmel/phase/off"
+mv "$HOME/.himmel/phase" "$tmp/elsewhere"
+ln -s "$tmp/elsewhere" "$HOME/.himmel/phase"
+fetch fetch "$built"
+check "the program's folder is a link: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+rm "$HOME/.himmel/phase"
+mv "$tmp/elsewhere" "$HOME/.himmel/phase"
+echo ": > '$ASKED.ran'" >> "$co/scripts/lib/release-check.sh"
+fetch fetch "$built"
+check "a changed helper beside it: it is read, not run" "$rc $(sha_of "$BIN") $([ -e "$ASKED.ran" ] && echo ran || echo not)" "0 $digest not"
+git -C "$co" checkout -q -- "$co/scripts/lib/release-check.sh"
+chmod 644 "$BIN"
+fetch fetch "$built"
+check "the placed file cannot be run: it is placed again" "$rc $([ -x "$BIN" ] && echo runs || echo not)" "0 runs"
+touch -t 202401010000 "$BIN"
+fetch fetch "$built"
+check "the record does not fit the placed file: it is placed again" "$rc $(wc -l < "$ASKED" | tr -d ' ')" "0 1"
+rm "$BIN"
+git -C "$co" update-index --assume-unchanged "$PIN"
+pin_of "$zeros" "$(line_of "$mine" "$(sha_of "$tmp/second")")" "$wrapper"
+fetch fetch "$tmp/second"
+check "a change git was told not to see: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+git -C "$co" update-index --no-assume-unchanged "$PIN"
+git -C "$co" checkout -q -- "$PIN"
+git -C "$co" checkout -q -b side
+pin_of "$zeros" "$(line_of "$mine" "$(sha_of "$tmp/second")")" "$wrapper"
+save_pin
+git -C "$co" checkout -q main
+git -C "$co" commit -q --allow-empty -m other
+git -C "$co" merge -q -s ours -m join side
+on_main
+git -C "$co" checkout -q side
+fetch fetch "$tmp/second"
+check "main joined this branch but kept its own pin: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+git -C "$co" checkout -q main
+said=$(bash -p "$CMD" due side 2>&1); rc=$?
+check "due for a commit: its pin file counts, not the one here" "$rc" "1"
+git -C "$co" checkout -q side
+said=$(bash -p "$CMD" due main 2>&1); rc=$?
+check "due for a commit: names the digest of that commit" "$rc $said" "0 $digest"
+git -C "$co" checkout -q main
 pin_of "$zeros" "$(line_of "$mine" "$(sha_of "$tmp/second")")" "$wrapper"
 fetch fetch "$tmp/second"
 check "a well-formed pin file that is not committed: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"

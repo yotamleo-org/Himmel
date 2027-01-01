@@ -1554,6 +1554,7 @@ STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_codex_setup="";                DETAIL_codex_setup=""
 STATUS_cgroup_watch="";               DETAIL_cgroup_watch=""
 STATUS_fast_checks="";                DETAIL_fast_checks=""
+UPD_INCOMING=""
 STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
@@ -1958,14 +1959,14 @@ update_luna_mcp() {
 }
 
 update_fast_checks() {
-    local said rc=0 program="$ROOT/scripts/himmel/phase-program.sh" verb=fetch
+    local said rc=0 program="$ROOT/scripts/himmel/phase-program.sh" verb=fetch incoming=''
     [ -d "$ROOT/.git" ] || return 0
-    [ "$1" != check ] || verb=due
-    said=$(bash -p "$program" "$verb" 2>&1) || rc=$?
+    [ "$1" != check ] || { verb=due; incoming=$UPD_INCOMING; }
+    said=$(bash -p "$program" "$verb" ${incoming:+"$incoming"} 2>&1) || rc=$?
     [ "$rc" != 3 ] || return 0
     echo ""; echo "==> fast program for the safety checks"
     case "$verb$rc" in
-        due0)   STATUS_fast_checks="skipped"; DETAIL_fast_checks="check mode — would place the program this version names" ;;
+        due0)   STATUS_fast_checks="skipped"; DETAIL_fast_checks="check mode — would place the program the new version names" ;;
         fetch0) STATUS_fast_checks="updated"; DETAIL_fast_checks="placed the program this version names" ;;
         *)      STATUS_fast_checks="failed"; DETAIL_fast_checks="${said##*$'\n'} — the checks go on, as scripts" ;;
     esac
@@ -2633,6 +2634,7 @@ check_pull() {
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" current "$ahead_note"
     elif [ "$behind" != "?" ]; then
         echo "status:   $behind commit(s) behind — run /himmel-ops:himmel-update (or bash scripts/himmel-update.sh) to pull."
+        UPD_INCOMING=$upstream
         STATUS_pull="skipped"; DETAIL_pull="$behind commit(s) behind — run without --check to pull"
         _ver_row himmel "$(_ver_describe)" "$(_ver_describe "$upstream")" behind "$behind commit(s) behind $upstream"
     else
@@ -4250,6 +4252,7 @@ _channel_follow() {
     if git merge-base --is-ancestor "$head_commit" "$tag_commit" 2>/dev/null; then
         if [ "$mode" = "check" ]; then
             echo "behind $channel $tag (at $describe)"
+            UPD_INCOMING=$tag_commit
             STATUS_pull="skipped"; DETAIL_pull="behind $channel $tag (at $describe) — run without --check to switch"
             _ver_row himmel "$(_ver_describe)" "$tag" behind "$channel channel"
             return 0

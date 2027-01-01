@@ -933,6 +933,8 @@ cp "$(dirname "$SCRIPT")/lib/release-check.sh" "$CHECKOUT_DIR/scripts/lib/"
 printf 'the program\n' > "$TMP/net14/program"
 if command -v sha256sum >/dev/null 2>&1; then sum_14=$(sha256sum < "$TMP/net14/program"); else sum_14=$(shasum -a 256 < "$TMP/net14/program"); fi
 sum_14=${sum_14%% *}
+git -C "$CHECKOUT_DIR" add -A
+git -C "$CHECKOUT_DIR" commit --quiet -m "the step, no program named yet"
 {
     echo '# shellcheck shell=bash'
     echo "export PHASE_PIN_PROGRAM=$sum_14"
@@ -952,6 +954,8 @@ git -C "$CHECKOUT_DIR" add -A
 git -C "$CHECKOUT_DIR" commit --quiet -m "pin"
 git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
 git -C "$CHECKOUT_DIR" update-ref refs/remotes/origin/main HEAD
+git -C "$CHECKOUT_DIR" reset --quiet --hard HEAD~1
+pin_14="$CHECKOUT_DIR/scripts/hooks/lib/phase-pin.sh"
 home_14="$TMP/home14"; mkdir -p "$home_14/.himmel/state"
 claude_14="$TMP/claude14"; make_claude_stub "$claude_14" 0
 placed_14="$home_14/.himmel/phase/himmel"
@@ -964,16 +968,22 @@ run_14() {
 run_14 --check
 assert_contains "fast_checks --check: the row says what an update would do" "fast_checks  *skipped  *check mode" "$out_14"
 assert_eq "fast_checks --check: places nothing" "no" "$([ -e "$placed_14" ] && echo yes || echo no)"
+assert_eq "fast_checks: the pin file is not here before the update" "no" "$([ -e "$pin_14" ] && echo yes || echo no)"
+run_14
+assert_eq "fast_checks, full update: rc 0" "0" "$rc_14"
+assert_eq "fast_checks, full update: it pulled the pin file" "yes" "$([ -e "$pin_14" ] && echo yes || echo no)"
+assert_contains "fast_checks, full update: the row says updated" "fast_checks  *updated" "$out_14"
+assert_eq "fast_checks, full update: the named program is placed" "the program" "$(cat "$placed_14" 2>/dev/null)"
+rm "$placed_14"
 : > "$TMP/net14/down"
 run_14
 assert_eq "fast_checks, no download: the update still ends well" "0" "$rc_14"
 assert_contains "fast_checks, no download: the row says so" "fast_checks  *failed  *.*the download failed" "$out_14"
 assert_eq "fast_checks, no download: places nothing" "no" "$([ -e "$placed_14" ] && echo yes || echo no)"
 rm "$TMP/net14/down"
-run_14
-assert_eq "fast_checks, full update: rc 0" "0" "$rc_14"
-assert_contains "fast_checks, full update: the row says updated" "fast_checks  *updated" "$out_14"
-assert_eq "fast_checks, full update: the named program is placed" "the program" "$(cat "$placed_14" 2>/dev/null)"
+run_14 --only fast_checks
+assert_eq "fast_checks alone: rc 0" "0" "$rc_14"
+assert_eq "fast_checks alone: the named program is placed" "the program" "$(cat "$placed_14" 2>/dev/null)"
 run_14 --only fast_checks
 assert_eq "fast_checks, the next run: rc 0" "0" "$rc_14"
 assert_not_contains "fast_checks, the next run: nothing to do, no row" "fast_checks  " "$out_14"

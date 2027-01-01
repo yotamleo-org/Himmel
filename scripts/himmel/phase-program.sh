@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # scripts/himmel/phase-program.sh - fetch, place or remove the himmel program that phase-entry.sh asks, count its calls.
 # standalone-cli: operator — run by hand, the on and off switch of the program on this machine.
-# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due | fetch | off | state | count. Platform guard: POSIX bash 3.2+, fetch sources scripts/lib/release-check.sh; sha256sum or shasum.
+# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due [<commit>] | fetch | off | state | count. Platform guard: POSIX bash 3.2+; sha256sum or shasum.
 set -uo pipefail
 
-usage() { echo "usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due | fetch | off | state | count" >&2; exit 2; }
+usage() { echo "usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due [<commit>] | fetch | off | state | count" >&2; exit 2; }
 die() { echo "phase program: $*" >&2; exit 1; }
 sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
@@ -41,15 +41,25 @@ pinned_program() {
     ' "$1"
 }
 
+record_of() {
+    local mtime
+    mtime=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1") || return
+    printf 'sha256=%s\nsize=%s\nmtime=%s\n' "$2" "$(wc -c < "$1" | tr -d ' ')" "$mtime"
+}
+switched_off() { [ -e "$dir/off" ] || [ -L "$dir/off" ]; }
 due_program() {
-    local pin want commit
-    pin=$here/../hooks/lib/phase-pin.sh
-    [ ! -e "$dir/off" ] && grep -q '^export PHASE_PIN_PROGRAM_' "$pin" 2>/dev/null || return 3
-    want=$(pinned_program "$pin") || return
-    if [ -f "$dir/himmel" ] && [ "$(sha256_of "$dir/himmel")" = "$want" ]; then return 3; fi
-    commit=$(git -C "$here" log -1 --format=%H -- ../hooks/lib/phase-pin.sh) && [ -n "$commit" ] &&
-        git -C "$here" diff --quiet HEAD -- ../hooks/lib/phase-pin.sh &&
-        git -C "$here" merge-base --is-ancestor "$commit" refs/remotes/origin/main || return 4
+    local copy=$1 from=$2 want blob main
+    ! switched_off || return 3
+    if [ -n "$from" ]; then git -C "$here" show "$from:scripts/hooks/lib/phase-pin.sh" > "$copy" 2>/dev/null
+    else cat "$here/../hooks/lib/phase-pin.sh" > "$copy" 2>/dev/null; fi || return 3
+    grep -q '^export PHASE_PIN_PROGRAM_' "$copy" || return 3
+    want=$(pinned_program "$copy") || return
+    if [ -x "$dir/himmel" ] && [ -f "$dir/placed" ] && [ "$(sha256_of "$dir/himmel")" = "$want" ] &&
+        [ "$(record_of "$dir/himmel" "$want")" = "$(cat "$dir/placed")" ]; then return 3; fi
+    blob=$(git hash-object --no-filters -- "$copy") &&
+        main=$(git -C "$here" log -1 -m --first-parent --format=%H --find-object="$blob" refs/remotes/origin/main -- ../hooks/lib/phase-pin.sh) &&
+        [ -n "$main" ] || return 4
+    [ ! -L "$dir" ] || return 5
     echo "$want"
 }
 
@@ -58,7 +68,7 @@ dir=$HOME/.himmel/phase
 here=$(dirname "$0")
 
 case "${1:-}" in
-    on)
+    on|place)
         [ $# -eq 3 ] || [ $# -eq 4 ] || usage
         [ $# -eq 3 ] || { [ -f "$4" ] && [ -r "$4" ]; } || die "no file at $4"
         [ ! -d "$dir/live" ] || die "$dir/live is a directory; remove it first"
@@ -83,10 +93,10 @@ case "${1:-}" in
         cp -- "$2" "$new" || die "cannot copy $2"
         [ "$(sha256_of "$new")" = "$3" ] || die "the file does not have the digest $3; nothing changed"
         chmod 755 "$new" || die "cannot make the file runnable"
-        mtime=$(stat -c %Y "$new" 2>/dev/null || stat -f %m "$new") || die "cannot read the file's time"
-        printf 'sha256=%s\nsize=%s\nmtime=%s\n' "$3" "$(wc -c < "$new" | tr -d ' ')" "$mtime" > "$new.placed" || die "cannot write the record"
+        record_of "$new" "$3" > "$new.placed" || die "cannot write the record"
         [ $# -eq 3 ] || { cp -- "$4" "$new.live" && chmod 600 "$new.live"; } || die "cannot copy the live list; nothing changed"
-        rm -f "$dir/off" || die "cannot remove $dir/off"
+        if [ "$1" = on ]; then rm -f "$dir/off" || die "cannot remove $dir/off"
+        elif switched_off; then die "it was switched off meanwhile; nothing changed"; fi
         mv -f "$new" "$dir/himmel" || die "cannot place the file"
         mv -f "$new.placed" "$dir/placed" || die "cannot place the record"
         if [ $# -eq 4 ]; then
@@ -94,30 +104,33 @@ case "${1:-}" in
         else
             rm -f "$dir/live" || die "cannot remove the old live list"
         fi
+        [ "$1" = on ] || ! switched_off || rm -f "$dir/himmel" "$dir/placed" "$dir/live" || die "cannot remove the program"
         [ -f "$dir/himmel" ] || die "it was switched off meanwhile, so it is off"
         echo "phase program: on, $3" ;;
     due|fetch)
-        [ $# -eq 1 ] || usage
-        want=$(due_program)
+        [ $# -eq 1 ] || { [ "$1" = due ] && [ $# -eq 2 ]; } || usage
+        work=$(mktemp -d) || die "cannot make a folder for the download" # prim-ok: the program command runs with no shared lib loaded
+        trap 'rm -f "$work/pin" "$work/himmel"; rmdir "$work"' EXIT
+        want=$(due_program "$work/pin" "${2:-}")
         case $? in
             0) ;;
             3) echo "phase program: nothing to fetch"; exit 3 ;;
-            4) die "the pin file of this checkout is not the one on main; nothing changed" ;;
+            4) die "the pin file of this checkout was never the one on main; nothing changed" ;;
+            5) die "$dir is a link, and an update does not follow it; nothing changed" ;;
             *) die "the pin file of this checkout has another form; nothing changed" ;;
         esac
         [ "$1" = fetch ] || { echo "$want"; exit 0; }
-        # shellcheck source=../lib/release-check.sh
-        . "$here/../lib/release-check.sh" || die "cannot read where the releases are; nothing changed"
-        mkdir -p "$dir" || die "cannot create $dir"
-        got=$(mktemp "$dir/.got.XXXXXX") || die "cannot write in $dir" # prim-ok: the program command runs with no shared lib loaded
-        trap 'rm -f "$got"' EXIT
+        page=$(sed -n 's/^HIMMEL_RELEASES_PAGE="\(https:[^"]*\)".*/\1/p' "$here/../lib/release-check.sh") && [ -n "$page" ] ||
+            die "cannot read where the releases are; nothing changed"
         curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --max-filesize 100000000 \
-            -o "$got" "$HIMMEL_RELEASES_PAGE/download/phase-program/himmel-$want" || die "the download failed; nothing changed"
-        bash -p "$0" on "$got" "$want" || exit 1 ;;
+            -o "$work/himmel" "$page/download/phase-program/himmel-$want" || die "the download failed; nothing changed"
+        bash -p "$0" place "$work/himmel" "$want" || exit 1 ;;
     off)
         [ $# -eq 1 ] || usage
+        marked=''
+        mkdir -p "$dir" && { { [ -f "$dir/off" ] && [ ! -L "$dir/off" ]; } || { rm -f "$dir/off" && (set -C; : > "$dir/off"); }; } && marked=1
         rm -f "$dir/himmel" "$dir/placed" "$dir/live" || die "cannot remove the program"
-        { mkdir -p "$dir" && : > "$dir/off"; } || die "it is off, but the next update may place it again: cannot write $dir/off"
+        [ -n "$marked" ] || die "it is off, but the next update may place it again: cannot write $dir/off"
         echo "phase program: off" ;;
     state)
         [ $# -eq 1 ] || usage
