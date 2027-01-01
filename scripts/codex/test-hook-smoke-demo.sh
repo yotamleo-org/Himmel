@@ -38,7 +38,8 @@ cat > "$FIX/fixture-run-hook-with-bash.sh" <<'EOF'
 [ "${AUTO_ARM_DISABLE:-}" = "1" ]     || exit 9
 [ "${HIMMEL_JIRA_NUDGE:-}" = "0" ]    || exit 9
 [ "${CLAUDE_END_SESSION_WIKI:-}" = "0" ] || exit 9
-[ -z "${HIMMEL_INITIATIVE-unset}" ]   || exit 9
+# An empty value would be filled again from himmel.conf, so the switches must be 0.
+[ "${HIMMEL_INITIATIVE:-}${HIMMEL_INITIATIVE_AFK:-}${HIMMEL_AFK:-}" = "000" ] || exit 9
 # Ambient credentials must be blanked, but the Claude auth token must SURVIVE -
 # blanking that family would break the lane the claude worker needs.
 [ -z "${TELEGRAM_BOT_TOKEN:-}" ]      || exit 9

@@ -938,9 +938,7 @@ paragraph IS the rationale and stays here, in the public doc; the longer-form
 argument behind it, and the budget/termination parts deliberately NOT
 implemented yet, are in the review-posture design note in the state repo.
 
-**Initiative & autonomy** — grammar first, since
-[getting-started.md](getting-started.md) intentionally covers only the
-default subset:
+**Initiative & autonomy** — grammar first:
 
 - Full auto-ship step vocabulary (`scripts/lib/initiative-workers.sh`):
   `plan,execute,prcheck,pr,ticket,merge,public,handover` — 8 tokens, `plan`
