@@ -1,30 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check()/contains(); the backticks are the verdict line's literal text
 # scripts/handover/chief-kit/test-verdict-retention.sh - suite for
-# verdict-retention.sh:
-#   1. archive is a dry run by default: it lists the one dir whose PR has been
-#      closed past the age and moves nothing, writes no ledger row
-#   2. --apply appends one ledger row per verdict file (qid, pr, head, verdict,
-#      model, written-at, sha256, archive path), then moves only that dir to
-#      archive/<YYYY-MM>/verdicts/<qid>/; an open-PR dir and a dir with no pr:
-#      line stay in place
-#   3. go_trust_verdict (the parser go.sh --trust-reviewed calls) still accepts
-#      the open-PR fixture after the apply
-#   4. a rerun appends no second row; a PR closed inside the age, a failing PR
-#      lookup and a dir holding a non-verdict entry all keep the dir
-#   5. inside a git bucket the move is a git rename
-#      a verdict head that is not a commit of the target repo keeps the dir
-#      (the pr: line names no repo, so a fork's PR number is not proven)
-#   6. prune removes only judge-scratch dirs older than the age whose PR is
-#      provably closed (live verdict dir or ledger row, head in the repo);
-#      an open, unresolvable or unproven one is kept; dry-run by default,
-#      never a file, a symlink or a young dir, and refuses a cache inside the
-#      handover root
-#   7. prune --unproven-older-than (off by default) also takes old scratch with
-#      no PR to prove, but never an open PR, a failed lookup or a foreign head
-#
-# Hermetic: temp dir and a scratch HOME only; the real vault and cache are
-# never read. Platform guard: POSIX bash 3.2+ with GNU or BSD date.
+# verdict-retention.sh
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

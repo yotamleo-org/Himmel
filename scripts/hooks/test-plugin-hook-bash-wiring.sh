@@ -98,6 +98,12 @@ else
     bad "plugin guard-rm-writes.sh drifted from scripts/hooks/guard-rm-writes.sh"
 fi
 
+if cmp -s <(grep -v '^#' "$HOOKS_DIR/lib/hook-jq.sh") <(grep -v '^#' "$PLUGIN_ROOT/hooks/lib/hook-jq.sh"); then
+    ok "plugin lib/hook-jq.sh holds the same code as scripts/hooks/lib/hook-jq.sh"
+else
+    bad "plugin lib/hook-jq.sh drifted from scripts/hooks/lib/hook-jq.sh"
+fi
+
 for peer_hook in peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh; do
     if cmp -s "$HOOKS_DIR/$peer_hook" "$PLUGIN_ROOT/hooks/$peer_hook"; then
         ok "plugin $peer_hook is byte-identical to scripts/hooks/$peer_hook"

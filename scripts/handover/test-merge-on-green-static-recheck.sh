@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # merge-on-green.sh re-checks the static registries on the MERGE of the live
-# base and the PR head. Fixture pairs of branches: each member is green alone,
-# the pair is red together; the second one merged must be refused (exit 24).
-# Every fixture repo lives under a mktemp dir; the real HOME is never touched.
-#
-# Usage: bash scripts/handover/test-merge-on-green-static-recheck.sh
+# base and the PR head.
 # shellcheck disable=SC2016,SC2034  # fixture scripts are written literally; MOG_LIB_ONLY and MOG_SETUP_SHA are read by the sourced harness
 set -uo pipefail
 MOG_LIB_ONLY=1
@@ -44,7 +40,6 @@ for sr_f in docs/handover/worker-preface.md docs/handover/worker-preface-native.
 SR_PREFACE_MAX=$(sr_probe_env bash "$SR_DOCS/probe/scripts/ci/check-doc-byte-budgets.sh" | sed -n 's|^doc-byte-budgets: ok docs/handover/worker-preface.md [0-9]* <= \([0-9]*\)$|\1|p')
 [ -n "$SR_PREFACE_MAX" ] || sr_die "the table script printed no ok line for the preface"
 head -c 1048576 /dev/zero | tr '\0' x > "$SR_DOCS/probe-big.md"
-printf '\n## graphify\nbody\n' >> "$SR_DOCS/probe-big.md"
 SR_CMD_MAX=$(sr_probe_env bash "$SR_ROOT/scripts/ci/check-claude-md-budget.sh" "$SR_DOCS/probe-big.md" 2>&1 | sed -n 's/.*over the \([0-9]*\) B always-on budget.*/\1/p' | head -n 1)
 [ -n "$SR_CMD_MAX" ] || sr_die "check-claude-md-budget.sh printed no 'over the <max> B' line"
 sr_pf_total=$((SR_PREFACE_MAX - 100))
@@ -55,7 +50,7 @@ sr_pf_size=$(wc -c < "$SR_DOCS/worker-preface.md"); sr_pf_size=${sr_pf_size//[!0
     || sr_die "the fixture preface is $sr_pf_size bytes, outside the window (${SR_PREFACE_MAX} - 143, ${SR_PREFACE_MAX} - 77]"
 printf 'template\n' > "$SR_DOCS/chief-template.md"
 printf 'pr-check\n' > "$SR_DOCS/pr-check.md"
-printf '# fixture\n## graphify\nupstream text\n## Rules\n' > "$SR_DOCS/CLAUDE.md"
+printf '# fixture\n## Rules\n' > "$SR_DOCS/CLAUDE.md"
 sr_c0=$(sr_counted "$SR_DOCS/CLAUDE.md")
 sr_n=$(((SR_CMD_MAX - 150 - sr_c0) / 50))
 [ "$sr_n" -gt 0 ] || sr_die "the checker's max ($SR_CMD_MAX) leaves no room for the fixture CLAUDE.md"
@@ -96,7 +91,6 @@ sr_apply() {
         cmd-top) awk -v l="$(sr_line 100)" '{ print } /^## Rules$/ { print l }' "$a/CLAUDE.md" > "$a/s.tmp" && mv "$a/s.tmp" "$a/CLAUDE.md" ;;
         cmd-end) sr_line 100 >> "$a/CLAUDE.md" ;;
         tmpl-gone) rm -f "$a/docs/handover/chief-template.md" ;;
-        cmd-nograph) grep -vx '## graphify' "$a/CLAUDE.md" > "$a/s.tmp"; mv "$a/s.tmp" "$a/CLAUDE.md" ;;
         cmd-gone) rm -f "$a/CLAUDE.md" ;;
         cmd-link) rm -f "$a/CLAUDE.md" && ln -s "$SR_DOCS/link-target" "$a/CLAUDE.md" ;;
         none) : ;;
@@ -321,7 +315,6 @@ BASH_ENV="$SR_DOCS/bashenv.sh" SR_SIB=cmd-top SR_PR=cmd-end sr_run 24 "R19d2: a 
 SR_SIB=none SR_PR=doc-row-raised sr_run 0 "R19f: a PR that raises a doc row in its own limits/soft.tsv → merged"
 SR_SIB=none SR_PR=tmpl-gone sr_run 24 "R19e: a deleted budgeted doc → exit 24"
 assert_err_has "R19e: stderr names the table check" "doc-byte-budgets"
-SR_SIB=none SR_PR=cmd-nograph sr_run 0 "R19g: CLAUDE.md without a graphify heading → merged"
 SR_SIB=none SR_PR=cmd-gone sr_run 24 "R19h: a deleted CLAUDE.md → exit 24"
 assert_err_has "R19h: stderr names the CLAUDE.md check" "claude-md-budget"
 SR_SIB=none SR_PR=cmd-link sr_run 24 "R19i: a symlinked CLAUDE.md → exit 24"

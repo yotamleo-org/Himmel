@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
 # versionless-done.sh — Done tickets that carry no fixVersion.
-# A ticket closed with no version counts in no version, so the tracker and Jira
-# drift. merge-on-green stamps the version on a merge close; this catches the
-# tickets closed outside it (product sessions, research, Done-truth closes).
-#
-#   versionless-done.sh            print <n>, the count, or `unknown` when Jira
-#                                  or the version list cannot be read
-#   versionless-done.sh --list     print the matching tickets, one TSV row each
-#   versionless-done.sh --backfill print `would-set <KEY> <version>` per ticket
-#                                  and write nothing
-#   versionless-done.sh --backfill --apply
-#                                  add the current version to each ticket
-#
-# Match: project Done, no fixVersion, not an Epic, resolved on/after the last
-# release date (every Done ticket when nothing is released yet). The current
-# version is the earliest unreleased one by release date, like jira create's
-# Bug default. The backfill never runs from tick.sh; the chief runs it
-# after reading the list.
-# Env: JIRA_PROJECT_KEY (default HIMMEL), HIMMEL_JIRA_CLI (a command line,
-# default: the primary checkout's dist/index.js).
-# bash 3.2-safe (the chief kit is Linux-only).
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+versionless-done.sh - Done tickets that carry no fixVersion.
+
+usage: versionless-done.sh                       the count, `<n>+` when cut off, or `unknown`
+       versionless-done.sh --list                the tickets, one tab-separated row each
+       versionless-done.sh --backfill            would-set <KEY> <version> for each, nothing is written
+       versionless-done.sh --backfill --apply    give each the current version
+
+It takes tickets resolved since the last release, no Epics. The current version is the unreleased one
+with the earliest date. Read the list before you apply: when no released version has a
+date there is no limit, and --backfill --apply changes Done tickets of any age.
+
+env:  JIRA_PROJECT_KEY       default HIMMEL
+      HIMMEL_JIRA_CLI        the Jira command line program
+      VERSIONLESS_DONE_LIMIT tickets read at most (default 500)
+exit: 0 ok; 1 Jira could not be read, or the backfill failed; 2 usage
+HELP
+        exit 0 ;;
+esac
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh"

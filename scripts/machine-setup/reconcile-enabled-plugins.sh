@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# Idempotent + best-effort: re-running yields the same map; a missing/!JSON
-# template or settings file is reported and skipped (exit non-zero standalone so
-# a broken file is loud; himmel-update wraps this call non-fatally).
-#
-# Usage:
-#   bash reconcile-enabled-plugins.sh [--dry-run] [--scope user|project]
-#                                     [--settings PATH] [--template PATH]
-#
-#   --dry-run        Print the plan (what would flip) without writing.
-#   --scope SCOPE    Resolve the default settings file: user (~/.claude,
-#                    default) or project (./.claude/settings.json). NOTE: there
-#                    is deliberately no `local` scope — settings.local.json is
-#                    the protected OVERRIDE INPUT (it wins over the floor), never
-#                    a reconcile TARGET; reconciling it would rewrite the
-#                    operator's overrides down to the floor, destroying them.
-#   --settings PATH  Target settings file directly (overrides --scope; used by
-#                    himmel-update and the hermetic tests).
-#   --template PATH  Override the template (default: repo settings-template.json).
-#
-# Pure bash + jq, matching install-plugins.sh.
+# reconcile-enabled-plugins.sh — reconcile enabledPlugins in settings.json to the lean floor while preserving settings.local.json overrides.
+# Exit: 0 reconciled or unchanged or dry-run, 1 missing tool/template or JSON/write error, 2 usage or settings.local.json refused.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,7 +20,37 @@ while [[ $# -gt 0 ]]; do
     --scope)     [[ $# -ge 2 ]] || { echo "ERROR: --scope requires a value" >&2; exit 2; }; SCOPE="$2"; shift 2 ;;
     --settings)  [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }; SETTINGS="$2"; shift 2 ;;
     --template)  [[ $# -ge 2 ]] || { echo "ERROR: --template requires a value" >&2; exit 2; }; TEMPLATE="$2"; shift 2 ;;
-    -h|--help)   sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0 ;;
+    -h|--help)
+      cat <<'EOF'
+reconcile-enabled-plugins.sh — reconcile enabledPlugins in settings.json to the
+lean floor while preserving settings.local.json overrides.
+
+Usage:
+  bash reconcile-enabled-plugins.sh [--dry-run] [--scope user|project]
+                                    [--settings PATH] [--template PATH]
+
+Options:
+  --dry-run        Print the plan (what would flip) without writing.
+  --scope SCOPE    Resolve the default settings file: user (~/.claude,
+                   default) or project (./.claude/settings.json). Only the user
+                   file is ever changed: for a project the script reports
+                   the plugin set and leaves it alone. There is no
+                   `local` scope: settings.local.json is the protected override
+                   input and is refused as a target.
+  --settings PATH  Target settings file directly (overrides --scope).
+  --template PATH  Override the template (default: repo settings-template.json).
+  -h, --help       Show this help and exit.
+
+Environment:
+  CLAUDE_CONFIG_DIR  Claude config directory for user scope (default: ~/.claude).
+
+Exit codes:
+  0  reconciled, unchanged, dry-run, missing settings file, or user plugin set
+     not recorded
+  1  missing jq/template, invalid JSON, non-boolean enabledPlugins, or write error
+  2  usage error or refusal to target settings.local.json
+EOF
+      exit 0 ;;
     *) echo "reconcile-enabled-plugins: unknown flag: $1" >&2; exit 2 ;;
   esac
 done

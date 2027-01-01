@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/handover/chief-kit/stop-worker-processes.sh.
-#
-# Usage: bash scripts/handover/chief-kit/test-stop-worker-processes.sh
-#
-# The fixture processes sleep; none of them burns CPU. Each runs a script out of
-# a fixture scratchpad dir.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

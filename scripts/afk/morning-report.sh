@@ -149,7 +149,7 @@ fi
 actions_body=""
 if [ -f "$ACTIONS_FILE" ]; then
     actions_body=$(tr -d '\r' < "$ACTIONS_FILE")
-    printf '%s' "$actions_body" | grep -q '[^[:space:]]' || actions_body=""
+    grep -q '[^[:space:]]' < <(printf '%s\n' "$actions_body") || actions_body=""
 fi
 
 sorted=$(printf '%s\n' "$rows" | awk -F'\t' '{

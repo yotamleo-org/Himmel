@@ -1150,6 +1150,44 @@ CL_MIRROR="$CL/parity/HIMMEL" crrun >/dev/null
 jtxt="$(cat "$CL/board.json")"
 jcheck 'T1 shared status parity: only four nonterminal residuals occupy slots' 'M.trends.cr_loop.versions.find((v) => v.version === "v1.1.3").slots === 4'
 
+RM="$W/remainder-split"
+mkdir -p "$RM/jira" "$RM/mirror/HIMMEL"
+{
+    printf '%s-9201\tTask\tTo Do\topen unfinished\tremainder\n' "$KP"
+    printf '%s-9202\tTask\tIn Progress\topen unfinished with extra label\tremainder,residual\n' "$KP"
+    printf '%s-9203\tTask\tTo Do\topen review extra\tresidual\n' "$KP"
+    printf '%s-9204\tTask\tTo Do\topen cr extra\tcr-residual\n' "$KP"
+    printf '%s-9205\tTask\tDone\tdone unfinished\tremainder\n' "$KP"
+    printf '%s-9206\tTask\tDone\tdone review extra\tresidual\n' "$KP"
+    printf '%s-9207\tTask\tTo Do\tplain open\t\n' "$KP"
+} > "$RM/jira/v2.0.0.tsv"
+mirror_split() {
+    {
+        printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: %s\nfixVersions: %s\ncreated: "%s"\n' \
+            "$1" "$4" "${6:-$4}" "$2" "$3" "$(ago "$5")"
+        [ -z "${7:-}" ] || printf 'resolved: "%s"\n' "$(ago "$7")"
+        printf -- '---\n\n# %s: t\n' "$1"
+    } > "$RM/mirror/HIMMEL/$1.md"
+}
+mirror_split "$KP-9201" '["remainder"]' '["v2.0.0"]' 'To Do' 2
+mirror_split "$KP-9202" '["remainder","residual"]' '["v2.0.0"]' 'In Progress' 3
+mirror_split "$KP-9203" '["residual"]' '["v2.0.0"]' 'To Do' 2
+mirror_split "$KP-9204" '["cr-residual"]' '["v2.0.0"]' 'To Do' 4
+mirror_split "$KP-9205" '["remainder"]' '["v2.0.0"]' 'Done' 20 'Done' 1
+mirror_split "$KP-9206" '["residual"]' '["v2.0.0"]' 'Done' 20 'Done' 1
+mirror_split "$KP-9208" '["remainder"]' '["v2.0.1"]' 'To Do' 1
+sed 's/^epics: .*/&\nversions: v2.0.0/' "$DOC" > "$RM/chief.md"
+PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
+    BOARD_SESSIONS="$W/bin/sessions-empty.sh" BOARD_JIRA="$W/bin/jira-stub" \
+    JIRA_ARGV_LOG="$W/jira-argv.log" JIRA_DIR="$RM/jira" JIRA_PROJECT_KEY=HIMMEL \
+    CR_LEDGER="$W/none.jsonl" BOARD_MIRROR="$RM/mirror/HIMMEL" \
+    GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+    node "$SUT" --doc "$RM/chief.md" --repo "$W/repo" --json "$RM/board.json" >/dev/null 2>"$W/stderr.log"
+jtxt="$(cat "$RM/board.json" 2>/dev/null)"
+jcheck 'milestones count unfinished work apart from review extras' 'M.milestones.length === 1 && M.milestones[0].open === 5 && M.milestones[0].remainder === 2 && M.milestones[0].residual === 2'
+jcheck 'roadmap recommendation names unfinished work apart from review extras' 'M.cards.roadmap.recommendation.includes("unfinished 2") && M.cards.roadmap.recommendation.includes("review extras 2")'
+jcheck 'cr_loop counts unfinished work apart from review extras across inflow, outflow, net, open and per-version slots' 'M.trends.cr_loop.remainder.inflow === 3 && M.trends.cr_loop.remainder.outflow === 1 && M.trends.cr_loop.remainder.net === 2 && M.trends.cr_loop.remainder.open === 3 && M.trends.cr_loop.residual.inflow === 2 && M.trends.cr_loop.residual.outflow === 1 && M.trends.cr_loop.versions.find((v) => v.version === "v2.0.0").slots === 2 && M.trends.cr_loop.versions.find((v) => v.version === "v2.0.0").remainder === 2 && M.trends.cr_loop.versions.find((v) => v.version === "v2.0.1").slots === 0 && M.trends.cr_loop.versions.find((v) => v.version === "v2.0.1").remainder === 1'
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-board.sh'
     exit 0

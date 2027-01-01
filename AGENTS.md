@@ -29,3 +29,4 @@ Do what the user or your brief asks, within its scope. This page is all the rule
 - The guards stop deleting data, showing secrets and sending private notes out. If one stops you, do what it names, or say so and stop; never look for a way round.
 - The operator decides about scope, rules, guards, money, accounts and what is said in public.
 - Where things are: code `git grep`, notes and docs `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"`, Jira `node <main checkout>/scripts/jira/dist/index.js <op>` with `JIRA_PROJECT_KEY` set.
+- When the operator tells you a rule, hand it in with `bash <main checkout>/scripts/handover/rulings-inbox.sh add --words-file <file> --line <one line>`.

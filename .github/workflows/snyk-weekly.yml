@@ -12,7 +12,7 @@ name: snyk-weekly
 # refs only (--no-upstream): an unpinned upstream HEAD is third-party code that snyk could build
 # with the token in env, so the upstream comparison is a station run. The scheduled run scans the
 # forks on the first Monday of the month only (a dispatch always does): about 16 Open Source tests
-# every Monday plus about 48 for the forks once, so 112 to 128 of the free plan's 400 a month (the
+# every Monday plus the forks once, out of the free plan's 400 a month (the
 # usage ledger starts empty on every runner, so it does not bound CI; the cadence does). The dispatch input
 # missing_ref_probe replaces the forks with one at a missing ref, to prove exit 2 names the fork; it
 # skips the main scan. The dispatch input report_only runs both scans in full, writes the findings

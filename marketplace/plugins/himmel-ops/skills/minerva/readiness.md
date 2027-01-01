@@ -51,7 +51,7 @@ escape or other bucket is refused.
    `stale-artifact` (artifact, companion or estimate missing or hash changed),
    `intake-incomplete` (bundle missing or changed), `disposition-mismatch`
    (evidence file missing), `unresolved-ruling` (a listed ruling is still open).
-5. The Judge delegate, `python3 <R>/scripts/handover/chief-kit/critic-findings.py
+5. The Judge delegate, `python3 <R>/scripts/handover/critic-findings.py
    validate-bundle BUNDLE --spec SPEC --previous-verdicts <private temp>/PREVIOUS.json`.
    Its exit 2 becomes `intake-invalid` (exit 2) and any other refusal, including
    `legacy-provenance-missing` for a prose-only prior, becomes `intake-incomplete`

@@ -1,33 +1,5 @@
 #!/usr/bin/env node
-// vendored-skill-dupes.mjs — detect a lean-skills@himmel / upstream-plugin overlap
-// .
-//
-// WHY: lean-skills@himmel vendors 12 of superpowers' 15 skill directories and
-// grilling from mattpocock/skills, plus the himmel-authored context7-mcp, so a
-// session lists 14 skills instead of 26.
-// That is only a win while the UPSTREAM plugins stay disabled. An adopter who
-// enables superpowers@claude-plugins-official alongside it gets BOTH copies of
-// brainstorming, writing-plans, systematic-debugging and nine more — a
-// duplicated listing that costs more context than either arrangement alone, and
-// two same-named skills whose bodies drift apart as upstream moves.
-//
-// Resolution rule when both are on: the UPSTREAM plugin wins. It is the source
-// we copied from, it is what upstream keeps current, and our vendored trees are
-// a frozen snapshot of one release (see scripts/upstreams.json ->
-// superpowers-skills / mattpocock-skills). Preferring the local copy would pin
-// the adopter to whatever we last re-vendored.
-//
-// Effective-truth semantics mirror readEnabledPluginIds' layer walk in
-// plugin-profiles.mjs (home settings, then every ancestor .claude/settings.json
-// and .claude/settings.local.json from cwd up to the filesystem root), but this
-// script needs the merged VALUE rather than the key set: a later layer's
-// `false` genuinely disables a plugin an earlier layer turned on, and an overlap
-// that only exists in an overridden layer is not an overlap.
-//
-// Usage: node scripts/lanes/vendored-skill-dupes.mjs [--json]
-// Exit codes: 0 no overlap, 10 overlap found, 2 a settings layer is unreadable.
-//
-// Test seams: VENDORED_DUPES_HOME, VENDORED_DUPES_CWD, VENDORED_DUPES_CONFIG_DIR.
+// vendored-skill-dupes.mjs — detect a lean-skills@himmel / upstream-plugin overlap.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
@@ -106,6 +78,20 @@ export function findOverlap({ home, cwd, configDir, repoRoot }) {
 
 const thisFile = fileURLToPath(import.meta.url);
 if (isMain(import.meta.url)) {
+  if (['-h', '--help'].includes(process.argv[2])) {
+    process.stdout.write(`vendored-skill-dupes.mjs - is an upstream plugin on beside the local copy of its skills?
+
+usage: node vendored-skill-dupes.mjs [--json]
+
+Both copies are then listed and cost context twice: keep the upstream plugin, it is the current one.
+It reads the user settings and every .claude folder from the root down to the current directory; the
+last one decides.
+
+exit: 0 no overlap; 10 overlap; 1 the folder with the local skills cannot be listed;
+      2 a settings file is unreadable (this help too, so it never reads as no overlap)
+`);
+    process.exit(2);
+  }
   const home = process.env.VENDORED_DUPES_HOME !== undefined ? process.env.VENDORED_DUPES_HOME : homedir();
   const cwd = process.env.VENDORED_DUPES_CWD !== undefined ? process.env.VENDORED_DUPES_CWD : process.cwd();
   const configDir = process.env.VENDORED_DUPES_CONFIG_DIR !== undefined ? process.env.VENDORED_DUPES_CONFIG_DIR

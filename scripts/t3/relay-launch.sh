@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # scripts/t3/relay-launch.sh - print the launch block for ONE on-demand slim T3 relay, refusing a second live relay.
-#
-# Usage: relay-launch.sh [--brief <file>] [--title <title>]
-# The chief sends the block through the guarded mcp__t3-code__ launch tool; this script never starts, sends to or
-# settles a thread: its only T3 call is the read-only `thread list`.
-# The block is `provider:`, `model:`, `title:`, `project:` and `brief:` lines, then `--- first message ---` and the
-# brief verbatim (the thread's first message). The provider is claudeAgent_t3-relay, the instance
-# provider-instances.sh generates from the `t3-relay` registry profile (docs/internals/t3-relay.md).
-# Brief default: the one specs/status/t3-relay-brief.md under <handover root>/<user>/<project>/ (handover_root, so an unset
-# HANDOVER_DIR resolves as everywhere else; none or several: pass --brief).
-# Live relay: a thread with the relay's exact title that is not settled.
-# rc 0 block printed; rc 2 usage or unreadable brief; rc 3 a relay is already live (its id is printed, no block);
-# rc 4 `thread list` failed, printed no JSON array, or could not be read, so "no live relay" is unproven and nothing is printed.
-# Env seams: T3_SEND_BIN (default $HOME/.t3/bin/t3), T3_SEND_PROJECT (default: this repo's root),
-# T3_RELAY_MODEL (default: router rule W9).
 # Platform: POSIX bash 3.2+, jq, node.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -24,9 +10,44 @@ PROVIDER="claudeAgent_t3-relay"
 TITLE="T3 relay (slim)"
 BRIEF=""
 die() { echo "relay-launch: $2" >&2; exit "$1"; }
+usage() {
+    cat <<'EOF'
+relay-launch.sh — print the launch block for ONE on-demand slim T3 relay,
+refusing a second live relay with the same --title (other titles are not
+checked).
+
+Read-only with respect to T3: its only T3 call is `thread list`; it never
+starts, sends to, or settles a thread.
+
+Usage:
+  relay-launch.sh [--brief <file>] [--title <title>]
+
+Options:
+  --brief <file>   brief file verbatim as first message (default: the single
+                   specs/status/t3-relay-brief.md under handover_root)
+  --title <title>  exact relay thread title (default: "T3 relay (slim)")
+  -h, --help       show this help and exit 0
+
+Output:
+  Prints `provider: claudeAgent_t3-relay`, `model:`, `title:`, `project:`,
+  `brief:`, `--- first message ---`, and the brief verbatim.
+
+Environment:
+  T3_SEND_BIN      t3 CLI binary (default: $HOME/.t3/bin/t3)
+  T3_SEND_PROJECT  project root (default: this repo's root)
+  T3_RELAY_MODEL   model override (default: routed via scripts/lanes/route.mjs rule W9)
+
+Exit codes:
+  0  launch block printed
+  2  usage error, missing jq/node/router, or unreadable/missing/ambiguous brief
+  3  a relay with the same exact title is already live (unsettled; nothing printed)
+  4  `thread list` failed, returned non-array JSON, or could not be read
+EOF
+}
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        -h|--help) usage; exit 0 ;;
         --brief) [ $# -ge 2 ] || die 2 "--brief needs a path"; BRIEF="$2"; shift 2 ;;
         --title) [ $# -ge 2 ] || die 2 "--title needs a value"; TITLE="$2"; shift 2 ;;
         *) die 2 "usage: relay-launch.sh [--brief <file>] [--title <title>] (got '$1')" ;;

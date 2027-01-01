@@ -1,7 +1,7 @@
 // GET /api/tool-inventory (build spec 0.4 c): a read-only station scan over a temp HOME and repo.
 // Each source is present, absent or malformed on its own; no env value, MCP arg or secret reaches the output.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
@@ -95,7 +95,7 @@ test("each source reads present, absent or malformed on its own, with counts and
   expect(inv.hooks.some((h: any) => h.name === "run-hook-with-bash.js")).toBe(false);
   expect(inv.clis.find((c: any) => c.name === "rtk")).toEqual({ name: "rtk", path: "~/bin/rtk", version: "9.9.9", state: "ok" });
   expect(inv.clis.find((c: any) => c.name === "qmd")).toEqual({ name: "qmd", path: null, version: null, state: "absent" });
-  expect(inv.clis.map((c: any) => c.name)).toEqual(["rtk", "qmd", "graphify", "gh", "bun", "node", "codex", "skillspector"]);
+  expect(inv.clis.map((c: any) => c.name)).toEqual(["rtk", "qmd", "gh", "bun", "node", "codex", "skillspector"]);
   expect(JSON.stringify(inv)).not.toMatch(/SECRET/);
 });
 
@@ -176,10 +176,20 @@ function layered() {
     "himmel-ops@himmel": [{ scope: "user", installPath: ops, version: "1" }],
   } });
   json(join(guard, "hooks", "hooks.json"), { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command",
-    command: "if grep -qs 'block-destructive-commands.sh' \"$CLAUDE_PROJECT_DIR/.claude/settings.json\"; then exit 0; fi; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-destructive-commands.sh\"" }] }] } });
+    command: "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/block-destructive-commands.sh\"" }] }] } });
   json(join(ops, "hooks", "hooks.json"), { hooks: { PreToolUse: [{ matcher: "WebFetch", hooks: [{ type: "command", command: "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh\"" }] }] } });
   return { HOME: home, HIMMEL_REPO: repo, PATH: "/nonexistent" };
 }
+
+test("a hook that skips itself for the project's copy reads double beside a copy in the user's settings", async () => {
+  const { scanToolInventory } = await import("../tool-inventory");
+  const env = layered(), user = join(env.HOME, ".claude", "settings.json");
+  const plain = { matcher: "Bash", hooks: [{ type: "command", command: "bash /h/block-destructive-commands.sh" }] };
+  json(join(env.HIMMEL_REPO, ".claude", "settings.json"), { hooks: { PreToolUse: [] } });
+  json(user, { ...JSON.parse(readFileSync(user, "utf8")), hooks: { PreToolUse: [plain] } });
+  const rows = scanToolInventory(env, 0).hooks.filter((h: any) => h.name === "block-destructive-commands.sh");
+  expect(rows.map((h: any) => [h.source, h.runs_twice])).toEqual([["himmel-guard@himmel", true], ["user", true]]);
+});
 
 test("a hook that skips itself under the project layer reads single, a declared dual is named, a real duplicate reads double", async () => {
   const { scanToolInventory } = await import("../tool-inventory");
