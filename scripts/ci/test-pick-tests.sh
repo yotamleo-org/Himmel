@@ -102,6 +102,12 @@ git() { case " $* " in *" grep "*) return 2 ;; *) command git "$@" ;; esac; }
 STUB
 if BASH_ENV="$fx/no-grep" run docs/page.md > /dev/null; then fail "a failed search went green"; else pass "a failed search stops the pick"; fi
 
+mkdir -p "$fx/copy/scripts/ci" "$fx/copy/.github/workflows"
+cp "$pick" "$here/pick-tests.tsv" "$here/tree-invariant-suites.txt" "$fx/copy/scripts/ci/"
+if (cd "$fx" && bash copy/scripts/ci/pick-tests.sh docs/page.md) > /dev/null 2>&1; then fail "a missing list of slow tree suites went green"; else pass "a missing list of slow tree suites stops the pick"; fi
+grep -v '^ *scripts/' "$repo/.github/workflows/main-tree-checks.yml" > "$fx/copy/.github/workflows/main-tree-checks.yml"
+if (cd "$fx" && bash copy/scripts/ci/pick-tests.sh docs/page.md) > /dev/null 2>&1; then fail "an empty list of slow tree suites went green"; else pass "an empty list of slow tree suites stops the pick"; fi
+
 missing=""
 tree=$'\n'$(git -C "$repo" ls-files)$'\n'
 while IFS=$'\t' read -r pattern targets _; do
@@ -176,6 +182,10 @@ marketplace/plugins/obsidian-triage/tools/requirements-scrapling.txt marketplace
 marketplace/plugins/obsidian-triage/tools/requirements-whisper-cuda.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 scripts/eval/qmd-quality/golden/himmel.jsonl scripts/eval/qmd-quality/test-qmd-quality.sh
 scripts/state/alerts.mjs scripts/cleanup/test-retire-map-jobs.sh
+docs/internals/lane-calibration.md scripts/models/test-wording-sites.sh scripts/models/test-check-wording-sites.sh
+docs/launchers.md scripts/models/test-wording-sites.sh
+scripts/models/wording-sites.json scripts/models/test-wording-sites.sh
+LICENSE scripts/handover/test-workflow-chain-e2e.sh scripts/testing/test-flow-commit-push.sh
 ROWS
 while read -r path avoids; do
     got=$(cd "$repo" && bash "$pick" "$path" 2> /dev/null | cut -f1)
@@ -187,6 +197,8 @@ scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scri
 scripts/hooks/lib/test-path-forms.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/lib-test-block-destructive.sh scripts/hooks/bench-hook-stack.test.mjs
+LICENSE scripts/models/test-wording-sites.sh
+docs/handover/zz-new-page.md scripts/handover/chief-kit/test-gen-briefs.sh
 scripts/hooks/wire-plugin-hook-bash.mjs scripts/hooks/bench-hook-stack.test.mjs
 scripts/hooks/zz-new-hook.sh scripts/hooks/bench-hook-stack.test.mjs
 marketplace/plugins/himmel-ops/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs

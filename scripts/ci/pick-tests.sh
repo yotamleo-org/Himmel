@@ -3,6 +3,19 @@ set -uo pipefail
 
 table="${PICK_TABLE:-${BASH_SOURCE[0]%.sh}.tsv}"
 [ -r "$table" ] || { echo "pick-tests: cannot read $table" >&2; exit 2; }
+here=$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 2
+tree_suites=$(awk -F'\t' '
+    FILENAME == ARGV[1] {
+        if (/TREE_SUITE_SKIP: >-$/) on = 1
+        else if (on && /^ *run:/) on = 0
+        else if (on) { gsub(/ /, ""); slow[$0] = 1; left++ }
+        next
+    }
+    /^[ \t]*(#|$)/ || $3 == "added" || $1 in slow { next }
+    { print $2 "\t" $1 "\twide"; rows++ }
+    END { if (!left || !rows) exit 1 }
+' "$here/../../.github/workflows/main-tree-checks.yml" "$here/tree-invariant-suites.txt") ||
+    { echo "pick-tests: cannot read the quick suites of tree-invariant-suites.txt" >&2; exit 2; }
 if [ -n "${PICK_TREE:-}" ]; then
     tree=$(git -c core.quotePath=false ls-tree -r --full-tree --name-only "$PICK_TREE") || exit 2
 else
@@ -121,4 +134,4 @@ NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         for (i = 1; i <= unreached; i++) if (!(missing[i] in named)) print "no test of its own: " missing[i] > "/dev/stderr"
         for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]]
     }
-' "$table" <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")
+' <(cat "$table" && printf '%s\n' "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")
