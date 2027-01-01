@@ -19,13 +19,13 @@ ee68ed47ccf9f5d518d9a0407311bd86d8fbee79  README.zh.md
 e1af8f95958d513782eb9f45266710bca7805c7a  SECURITY.md
 e318c15b34c4ad2bde64fbabde2fcb560250de29  claude-hud-preview-16-9.png
 f66a4e5c8dd00e104a8db3f04929d136840b4dae  claude-hud-preview-5-2.png
-0757361c3d64be067360df46b31102ae7b2522d0  collector.mjs
+f4407d493e94deb7d5454cd61e5e6c836b286411  collector.mjs
 983e142ca4891cae688d3f725c80f19a63024168  context-cache.mjs
 736b9e97ac151ae50da34397ccf68d5dc24137c8  custom-line-cmd.mjs
 00b740c30debc4c8d1ee3562e633508da98ca128  dist/index.js
 73aef5246e727b63d9ad065ca6b8594ca7b4d4d8  fence.mjs
 f803e03164c68c1a878c7ac9daac0efc444ba92b  git-cache.mjs
-21962a971b85f69adac7185602605fc4a42fb668  hud.mjs
+fec688b70fe34131034c8280cfcf957b110abd8c  hud.mjs
 0ea1d337d48d130b31033b2867fc75aebe68f223  install.mjs
 c97ada461d0808ff60f8b0ec035bcc20dc52d663  package-lock.json
 c1e9bbc7b91d07e569dede1eef8ee3a559d0f21d  package.json
@@ -114,7 +114,7 @@ ea23d67433d807c65323dbbc0116460748f5cb74  tests/corpus/0902-protected-branch-fla
 9424f2e8be2620e56dd311dd8496e8ca58687711  tests/corpus/0905-native-percent-other-window.json
 fabe448971a166681b66a170eb4cb334c1367f48  tests/corpus/changelog-0.10.0-vcs-branch-link-from-workspace-repo.json
 248e3687b37923b9e5515b85768890b0d89c4332  tests/corpus/changelog-0.10.0-vcs-no-commits-shows-branch.json
-88090cdb491a33adae52ab38d76feadd6f9dc9b4  tests/custom-line-cmd.test.js
+2a0891512b84ae4b941f50ffc13a2483b5fafe05  tests/custom-line-cmd.test.js
 b6515999f5ec48d05e0e6578901fa77034dc853e  tests/daily-cost.test.js
 59418a78eb974f209f68b38946589cc6332bae14  tests/effort.test.js
 04b8df45232f7a2f4fefb6bd2f5430879e803010  tests/external-usage.test.js
@@ -155,7 +155,7 @@ f2665c1037362330b7543c7d609685cb4b4d9933  verify/case.mjs
 d2adabe6dc2c78af29313321d5154741b0b1dd9e  verify/corpus.check.mjs
 16e01848310d4dd93c0340f401833be3c8cba32d  verify/e2e.check.mjs
 e1a5b3bd644d6059cbf84a98dbdcc32147dd48c5  verify/escape.check.mjs
-87d3271218c5629d8f9830fc900f53bbb568a959  verify/launcher.check.mjs
+21b25ddaf01186fdfa3c58e656dd5f12068d8bf7  verify/launcher.check.mjs
 0c1326b84724fad8a30543211afaaa4ddcfbf69f  verify/lib/ans2html.mjs
 d31ba554ab94013d782d6c022aa766dcb878dbbb  verify/lib/claude-code.mjs
 9f8712e97ca5e32bd9b7a910ca5e77d67fb53eb9  verify/lib/escape-probe.mjs

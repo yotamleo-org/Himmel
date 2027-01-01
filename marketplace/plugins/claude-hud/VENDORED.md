@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        932c5de9578b182f025b781665eb745c1b4cd6f0  # v0.23.1
 pinned_upstream_tree: 48c776d7916a37281b894c4bbfc9838332daf601  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   eac9ca4e1f822a994b38631c78a3d1849cdaeac9b3a166fb69b6e0db44e66328  # sha256 over VENDORED.manifest
+vendored_tree_hash:   bbd0a6c9ef52f1cc1195b13e750fb74f406cfbe9558d70b62992c6ecce8d330e  # sha256 over VENDORED.manifest
 vendored_at:          2027-01-01
 ```
 
@@ -95,6 +95,12 @@ describe older layouts.
   `tests/render.test.js`, `tests/golden/expected.txt`).
 - **Golden fixture home:** `home/user` instead of upstream's folder name in
   `tests/golden.test.js` and `tests/golden/expected.txt`.
+- **Settings of the collector:** `userSettings` in `collector.mjs` lets a section that is no
+  object in `claude-hud.json` hide the one in `config.json`, as `mergeOverrides` in
+  `src/config.ts` does, so `"display": null` also stops `customLineCommand`. Test:
+  `tests/custom-line-cmd.test.js`.
+- **Old-Node line:** `hud.mjs` says "Update Node to see the status line." instead of naming
+  `/hud`, which himmel does not install (`verify/launcher.check.mjs` expects it).
 - **Plugin versions:** `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` keep
   himmel's own `version`.
 

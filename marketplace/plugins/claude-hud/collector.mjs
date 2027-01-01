@@ -186,7 +186,16 @@ function readJsonObject(file, maxBytes = 64 * 1024) {
 /** Reads the user's own config values, claude-hud.json over config.json key by key, for the few keys this file needs. */
 export function userSettings(paths) {
   const files = [readJsonObject(paths.overridePath), readJsonObject(paths.configPath)];
-  return (section, key) => files.find((f) => f?.[section] && typeof f[section] === 'object' && key in f[section])?.[section][key];
+  return (section, key) => {
+    for (const file of files) {
+      if (!file || !(section in file)) continue;
+      const values = file[section];
+      // himmel delta: a section that is no object replaces the lower file's, as mergeOverrides in src/config.ts does.
+      if (!values || typeof values !== 'object' || Array.isArray(values)) return undefined;
+      if (key in values) return values[key];
+    }
+    return undefined;
+  };
 }
 
 /** display.externalUsagePath and externalUsageWritePath. */

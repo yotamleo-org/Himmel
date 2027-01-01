@@ -51,7 +51,7 @@ if (supported) {
     node.status === 0 && /\[Opus\]/.test(node.stdout) && /45%/.test(node.stdout) && node.stdout.split('\n').length === 3, node);
 } else {
   check(`Node ${process.version}: today's launcher prints the upgrade line`,
-    node.status === 0 && node.stdout === `claude-hud needs Node 22.18+ (this is ${process.version}). Type /hud to fix it.\n`, node);
+    node.status === 0 && node.stdout === `claude-hud needs Node 22.18+ (this is ${process.version}). Update Node to see the status line.\n`, node);
 }
 
 // /hud runs `node hud.mjs doctor` with whatever node is on PATH, so it must answer on old Node too.

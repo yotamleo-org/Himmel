@@ -91,8 +91,8 @@ _wire_statusline_purge_hud_cache() {
     for entry in "$hud_dir"/* "$hud_dir"/data/*; do
       [ -e "$entry" ] || continue
       case "${entry#"$hud_dir"/}" in
-        config.json|daily-cost.json|data/daily-cost.json|.*) continue ;;
-        data) if [ ! -L "$entry" ] && [ -f "$entry/daily-cost.json" ]; then continue; fi ;;
+        config.json|config.undo.json|daily-cost.json|data/daily-cost.json|.*) continue ;;
+        data) if [ -d "$entry" ] && [ ! -L "$entry" ]; then continue; fi ;;
       esac
       rm -rf "$entry" || exit 1
       [ -z "$list" ] || printf '%s\n' "${entry#"$hud_dir"/}" >> "$list"

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { customLineCommand, writeConfig } from '../collector.mjs';
+import { customLineCommand, userSettings, writeConfig } from '../collector.mjs';
 import { runCustomLineCommand as runInCollector } from '../custom-line-cmd.mjs';
 import { customCommandLines } from '../src/extra-cmd.ts';
 
@@ -88,6 +88,24 @@ test('customLineCommand needs both a command and the opt-in', () => {
   assert.equal(customLineCommand(() => 'echo hi', {}), null);
   assert.equal(customLineCommand(() => 'echo hi', allowed), 'echo hi');
   for (const value of ['', undefined, 7]) assert.equal(customLineCommand(() => value, allowed), null);
+});
+
+test('a display section that is no object in claude-hud.json hides config.json\'s command, as it does for the renderer', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-settings-'));
+  const paths = { configPath: path.join(dir, 'config.json'), overridePath: path.join(dir, 'claude-hud.json') };
+  const read = (override) => {
+    fs.writeFileSync(paths.overridePath, JSON.stringify(override));
+    return userSettings(paths)('display', 'customLineCommand');
+  };
+  try {
+    fs.writeFileSync(paths.configPath, JSON.stringify({ display: { customLineCommand: 'echo base' } }));
+    for (const display of [null, false, 'off', []]) assert.equal(read({ display }), undefined, JSON.stringify(display));
+    assert.equal(read({}), 'echo base');
+    assert.equal(read({ display: { showTools: true } }), 'echo base');
+    assert.equal(read({ display: { customLineCommand: 'echo own' } }), 'echo own');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
 });
 
 // A fake home whose config names the command.

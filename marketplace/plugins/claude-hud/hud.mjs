@@ -28,7 +28,7 @@ export function isHudDisabled(env = process.env) {
   return !!value && !['0', 'false', 'off', 'no'].includes(value);
 }
 
-const upgradeLine = (runtime) => `claude-hud needs Node 22.18+ (this is ${runtime}). Type /hud to fix it.`;
+const upgradeLine = (runtime) => `claude-hud needs Node 22.18+ (this is ${runtime}). Update Node to see the status line.`;
 
 // ---- What may reach the terminal. One allow list: verify/case.mjs judges output with it too.
 
