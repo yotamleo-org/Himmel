@@ -6,6 +6,9 @@ piece works (the compat matrix, port/guard/accept decisions, prompt-anatomy
 differences), see [`docs/internals/harness-compat.md`](../internals/harness-compat.md).
 This guide is the operational checklist; that doc is the reference.
 
+This page is about the himmel checkout itself. For Codex in a project of your
+own, see [Which agents are checked in your project](install.md#which-agents-are-checked-in-your-project).
+
 > **Status:** Codex is the primary non-Claude harness. The hook adapter,
 > AGENTS.md rule file, plugins, the `.agents/skills` pointer stubs, and the two
 > plugin-delivered security guards are all live-verified under **codex-cli
@@ -55,9 +58,15 @@ himmel's guardrails are wired for Codex through a **tracked project
 nor project hooks) and (2) delegates to `.codex/codex-hook-adapter.sh`. The
 adapter translates himmel's
 exit-2 block into the JSON `permissionDecision:"deny"` Codex acts on (Codex
-ignores bare exit 2). Wired guards include `auto-approve-safe-bash`,
-`block-edit-on-main`, `block-read-secrets`, `block-backend-tier`,
-`block-docker-privesc`, and `block-merged-pr-commit`.
+ignores bare exit 2).
+
+Checks before a tool call: `auto-approve-safe-bash`, `block-read-secrets`,
+`block-destructive-commands`, `block-git-stash`, `block-docker-privesc`,
+`block-infra-destroy`, `block-whole-disk-search`, `block-graphify-egress`,
+`mcp-policy` and `peer-taint-gate`.
+
+None of them refuses a file edit on `main`, or a commit to a branch whose pull
+request is already merged. Under Codex, work in a worktree yourself.
 
 **Hook trust.** New project hooks are trust-hashed on first use. Interactive
 Codex prompts you to trust them once. Accept, and subsequent runs (interactive
@@ -99,9 +108,8 @@ codex exec -s read-only -C "$(pwd)" - < /tmp/probe.txt
 
 Expected: Codex reports `PreToolUse Blocked` with
 `⛔ block-docker-privesc: refusing Bash command — root-equivalent container
-access`. A `git commit` on a merged-PR branch should likewise hit
-`⛔ block-merged-pr-commit`. If a command runs instead of blocking, the hooks
-aren't trusted/loaded. Re-check §3/§4.
+access`. If the command runs instead of blocking, the hooks aren't
+trusted/loaded. Re-check §3/§4.
 
 ### Optional: a floor Codex itself enforces
 

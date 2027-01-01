@@ -807,7 +807,7 @@ report_cadence_stale() {
         ! _cadence_paused "$label" || echo "    This job is paused on purpose in the crontab. The command above would switch it on."
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|scripts/luna/pipeline-cadence.sh|--force
-qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cadence.sh|--force
+qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cadence.sh|--force [--time <HH:MM>] [--hourly or --every-hours <N>]
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|scripts/upstreams/upstream-watch-cadence.sh|--force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|scripts/cleanup/steering-cull-cadence.sh|--force --proposal-dir <dir> [--chief <name>] [--backend <b>]
 clip-relevance-cadence|${CLIP_RELEVANCE_RUNNER_DIR:-$uh/.claude/clip-relevance-cadence}|scripts/luna/clip-relevance-cadence.sh|--force [--day <0-6>] [--time <HH:MM>] [--note-dir <dir>]
@@ -1772,7 +1772,7 @@ update_jira_cli() {
         return 0
     fi
     if [ "$pm" = "npm" ]; then
-        if ( cd "$jira_dir" && npm install --silent && npm run build --silent ); then
+        if ( cd "$jira_dir" && npm ci --silent && npm run build --silent ); then
             _rs_stamp_built jira_cli "$rs_pre"
             STATUS_jira_cli="updated"; DETAIL_jira_cli="rebuilt via npm"
             return 0
@@ -1785,7 +1785,7 @@ update_jira_cli() {
         fi
     fi
     STATUS_jira_cli="failed"
-    DETAIL_jira_cli="build failed — (cd scripts/jira && $pm install && $pm run build)"
+    DETAIL_jira_cli="build failed — (cd scripts/jira && $([ "$pm" = npm ] && echo 'npm ci' || echo 'bun install') && $pm run build)"
     return 1
 }
 
@@ -1940,12 +1940,12 @@ update_luna_mcp() {
         return 0
     fi
     if ! command -v npm >/dev/null 2>&1; then
-        STATUS_luna_mcp="skipped"; DETAIL_luna_mcp="npm not on PATH — $unit still runs the old build; by hand: (cd marketplace/plugins/luna-mcp && npm install && npm run build), then systemctl --user try-restart $unit"
+        STATUS_luna_mcp="skipped"; DETAIL_luna_mcp="npm not on PATH — $unit still runs the old build; by hand: (cd marketplace/plugins/luna-mcp && npm ci && npm run build), then systemctl --user try-restart $unit"
         return 0
     fi
-    if ! log=$( (cd "$dir" && npm install --silent && npm run build --silent) 2>&1 ); then
+    if ! log=$( (cd "$dir" && npm ci --silent && npm run build --silent) 2>&1 ); then
         printf '%s\n' "$log" | tail -20 | sed 's/^/    /'
-        STATUS_luna_mcp="failed"; DETAIL_luna_mcp="build failed — $unit left running on the old build; by hand: (cd marketplace/plugins/luna-mcp && npm install && npm run build), then systemctl --user try-restart $unit"
+        STATUS_luna_mcp="failed"; DETAIL_luna_mcp="build failed — $unit left running on the old build; by hand: (cd marketplace/plugins/luna-mcp && npm ci && npm run build), then systemctl --user try-restart $unit"
         return 1
     fi
     if systemctl --user try-restart "$unit" >/dev/null 2>&1; then

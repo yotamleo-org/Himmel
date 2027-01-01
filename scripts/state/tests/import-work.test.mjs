@@ -752,7 +752,7 @@ test('a section of the needs that says there is nothing is empty, and the run sa
   assert.deepEqual([s.run().status, open()], [0, 0]);
 });
 
-test('a list of needs that lost its shape above Done keeps its rows, Windows line ends change nothing', () => {
+test('a list of needs that lost its shape above Done keeps its rows, CRLF line ends change nothing', () => {
   const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': NEEDS });
   const open = () => s.rows('need').filter((r) => r.state === 'open').length;
   s.cli('enable');

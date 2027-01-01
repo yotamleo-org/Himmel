@@ -32,7 +32,7 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
-| Review gate (Configure, Review tile) | the per-machine overlay `critics.local.json` only, through `POST /api/review-gate`: each reviewer's `mode`, `required` and on/off (`drop`). The shared `scripts/cr/critics.json` is never written | the next review round |
+| Review gate (Configure, Review tile) | the per-machine overlay `critics.local.json` only, through `POST /api/review-gate`: each reviewer's `mode`, `required` and on/off (`drop`). The shared `scripts/handover/critics.json` is never written | the next review round |
 
 The Review gate card lists the reviewers in the order they run, says in plain words what `hard`, `best-effort` and `advisory`
 mean, marks the recommended value, and states the ruled rate-limit behaviour: with CodeRabbit on best-effort (the default), rate limited or absent is a
@@ -301,8 +301,10 @@ goal, when the order last changed and why, what is in front, what was in front i
 what is parked, and what needs you. The goal is one sentence, written with
 `node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
 
-In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
-known), what it waits for, and how many of its tickets are on main.
+In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, part on main with the rest not found, let go or not
+known), what it waits for, and how many of its tickets are on main. A row that is not known or let go says why: the source that
+could not be read, or the reason it was let go. A merged ticket that is still open in Jira counts as on main unless something of it
+is known to be open, and is not known while a source that would say so cannot be read; when nothing else is left, its row waits for the ticket to be closed.
 The same list holds the dropped work that was not let go: a piece stands under the line that names its ticket, and the pieces on no line
 of the chosen version follow under **Dropped work on no line**. A search or a ticket filter shows those in their own blocks again.
 

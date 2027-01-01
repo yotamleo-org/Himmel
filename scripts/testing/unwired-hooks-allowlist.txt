@@ -9,7 +9,6 @@ block-mcp-when-plugin-exists.sh|called from block-backend-tier.sh and check-mcp-
 memory-line-check.sh|library-style check called by scripts/memory/audit-memory-capture.sh
 cadence-approve-engines.sh|called by pipeline-cadence.sh and himmelctl probes; a cadence-session hook, not project-wired
 cadence-deny-background.sh|called by pipeline-cadence.sh and the cadence-approve-engines chain, not project-wired
-cadence-deny-powershell.sh|called by pipeline-cadence.sh and the cadence-approve-engines chain, not project-wired
 check-main-ref-transaction.sh|called by himmel-doctor.sh and install-main-ref-transaction.sh, a doctor probe
 install-main-ref-transaction.sh|installer invoked from setup scripts, not a hook
 install-cr-pre-push-legacy.sh|installer for the legacy CR pre-push path, invoked from setup scripts, not a hook
@@ -102,8 +101,6 @@ check-unchecked-mktemp.sh|taken out of the hook lists on purpose, the program st
 check-uv-lock.sh|taken out of the hook lists on purpose, the program stays
 check-write-hold.sh|taken out of the hook lists on purpose, the program stays
 chief-precompact-snapshot.sh|taken out of the hook lists on purpose, the program stays
-claudex-inbox-hook.sh|taken out of the hook lists on purpose, the program stays
-claudex-inbox-sessionstart.sh|taken out of the hook lists on purpose, the program stays
 detect-dirty-primary.sh|taken out of the hook lists on purpose, the program stays
 guard-agent-model.sh|taken out of the hook lists on purpose, the program stays
 guard-bus-store.sh|taken out of the hook lists on purpose, the program stays
