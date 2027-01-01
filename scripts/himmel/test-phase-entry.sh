@@ -262,6 +262,67 @@ printf '%s\n' "$SHELL_LINE" "export PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "$(entry
 record_session
 run allow PreToolUse
 pinned_out "no wrapper line"
+case "$(uname -sm)" in
+    'Linux x86_64') mine=linux_amd64 ;;
+    'Linux aarch64') mine=linux_arm64 ;;
+    'Darwin arm64') mine=darwin_arm64 ;;
+    *) mine=darwin_amd64 ;;
+esac
+system_pin() {
+    local program=$1
+    shift
+    install_fake
+    printf '%s\n' "$SHELL_LINE" "export PHASE_PIN_PROGRAM=$program" "$@" "export PHASE_PIN_WRAPPER=$ZEROS" "$(entry_line shell-chain)" > "$PIN"
+    record_session
+    run allow PreToolUse
+}
+went_through() {
+    today_not_run "$1"
+    check "$1: the call ends well" "$rc" "0"
+    check "$1: the program was asked" "$([ -e "$ARGS" ] && echo yes || echo no)" "yes"
+}
+system_line() { printf 'export PHASE_PIN_PROGRAM_%s=%s' "$1" "$2"; }
+every_system() {
+    local s
+    for s in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do
+        if [ "$s" = "$mine" ]; then system_line "$s" "$1"; else system_line "$s" "$2"; fi
+        echo
+    done
+}
+own=$(sha_of "$BIN")
+system_pin "$ZEROS" "$(every_system "$own" "$ZEROS")"
+went_through "the line of this system names the program"
+OSTYPE=solaris HOSTTYPE=sparc system_pin "$ZEROS" "$(every_system "$own" "$ZEROS")"
+went_through "the environment names another system"
+system_pin "$own" "$(every_system "$ZEROS" "$own")"
+pinned_out "only the lines of other systems name the program" pin-changed
+OSTYPE=darwin26 HOSTTYPE=arm64 system_pin "$own" "$(every_system "$ZEROS" "$own")"
+pinned_out "only the lines of other systems name the program, the environment says a Mac" pin-changed
+OSTYPE=linux-gnu HOSTTYPE=x86_64 system_pin "$own" "$(every_system "$ZEROS" "$own")"
+pinned_out "only the lines of other systems name the program, the environment says Linux" pin-changed
+system_pin "$own" "$(every_system "$ZEROS" "$own" | grep -v "_$mine=")"
+pinned_out "lines per system without one for this system"
+system_pin "$ZEROS" "$(system_line "$mine" "$own")" "$(system_line "$mine" "$own")"
+pinned_out "a system twice"
+system_pin "$ZEROS" "$(every_system "$own" "$ZEROS" | sort -r)"
+pinned_out "systems out of order"
+system_pin "$ZEROS" "$(every_system "$own" "$ZEROS")" "$(system_line solaris_sparc "$own")"
+pinned_out "an unknown system"
+system_pin "$ZEROS" "$(system_line "$mine" "${own%?}")"
+pinned_out "a short digest for a system"
+install_fake
+write_pin "$(entry_line shell-chain)"
+printf '%s' "$(cat "$PIN")" > "$PIN.cut" && mv "$PIN.cut" "$PIN"
+record_session
+run allow PreToolUse
+pinned_out "no end of line at the end"
+install_fake
+write_pin "$(entry_line shell-chain)"
+printf '%s\0\n' "$(cat "$PIN")" > "$PIN.zero" && mv "$PIN.zero" "$PIN"
+record_session
+run allow PreToolUse
+pinned_out "a zero byte in the pin file"
+form_fault "a line per system after the wrapper" "$(system_line "$mine" "$own")" "$(entry_line shell-chain)"
 install_fake
 write_pin "$(entry_line group-0)" "$(entry_line group-b)" "$(entry_line shell-chain)"
 run allow PreToolUse
@@ -287,6 +348,12 @@ today_not_run "session record in the recorder's own folder"
 install_fake
 run allow PreToolUse
 today_not_run "first call of the pinned program"
+check "the note names the digest it stands for" "$(head -n 1 "$NOTE" | cut -d' ' -f2)" "$(sha_of "$BIN")"
+{ head -n 1 "$NOTE" | sed "s/$(sha_of "$BIN")/$ZEROS/; s/ $(uname -sm) / Linux i686 /"; sed 1d "$NOTE"; } > "$NOTE.other"
+cat "$NOTE.other" > "$NOTE"
+run allow PreToolUse
+today_not_run "a note for another system and digest"
+check "a note for another system and digest: it is written anew" "$(head -n 1 "$NOTE" | cut -d' ' -f2)" "$(sha_of "$BIN")"
 run allow PreToolUse
 today_not_run "a later call of the same program"
 sleep 0.1
