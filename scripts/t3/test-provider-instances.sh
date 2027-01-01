@@ -2223,9 +2223,11 @@ con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title,
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"codex_studio\"}', NULL, NULL)")
 con.commit()
 PY
-out="$(bash "$GEN" --apply --close-working-sessions --remove codex_studio --settings-file "$UO/settings.json" 2>&1)"; rc=$?
+mkdir -p "$UO/scratch"
+out="$(HIMMEL_TMP_ROOT="$UO/scratch" bash "$GEN" --apply --close-working-sessions --remove codex_studio --settings-file "$UO/settings.json" 2>&1)"; rc=$?
 expect_eq "Uo an open thread keeps the entry: rc 5" "$rc" 5
 expect_ok "Uo with an open thread nothing is written" cmp -s "$UO/settings.json" "$UO/seeded.json"
+expect_eq "Uo a removal makes no session folder and no note of one" "$(find "$UO" -name 'session.t3-*' -o -name '*.tmproot')" ""
 expect_ok "Uo the open thread is named" grep -q 'codex_studio is kept.*still open (t-open)' <<<"$out"
 
 CM="$T/composed.json"; echo '{"providerInstances":{}}' > "$CM"

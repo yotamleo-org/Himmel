@@ -5456,17 +5456,17 @@ check_c154_t3_entries() {
     settings="$t3/userdata/settings.json"
     [ -e "$settings" ] && [ -f "$prog" ] || return 0
     if ! left="$(env -u CODEX_HOME bash "$prog" --unowned --settings-file "$settings" 2>&1)"; then
-        emit WARN C154-t3-entries "cannot tell which T3 Code entries belong to a himmel profile: ${left%%$'\n'*}" "run it to see why: bash $(printf '%q --unowned --settings-file %q' "$prog" "$settings")"
+        emit WARN C154-t3-entries "cannot tell which T3 Code entries belong to a himmel profile: ${left%%$'\n'*}" "run it to see why: env -u CODEX_HOME bash $(printf '%q --unowned --settings-file %q' "$prog" "$settings")"
         return 0
     fi
     while IFS= read -r entry; do
         [ -n "$entry" ] || continue
         n=$((n + 1))
         emit INFO C154-t3-entries "T3 Code entry $entry belongs to no himmel profile; keep it if you made it on purpose" \
-            "bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
+            "env -u CODEX_HOME bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
     done <<< "$left"
     codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.key != "codex" and .value.driver? == "codex" and .value.enabled != false)
-        | [.key, ([.value.config.shadowHomePath?, .value.config.homePath?] | map(strings | select(length > 0)) | first // "-"), (.value.config.setupMode? // "-")] | @tsv' "$settings" 2>/dev/null)"
+        | [.key, ([.value.config.shadowHomePath?, .value.config.homePath?, (.value.environment[]? | objects | select(.name == "CODEX_HOME") | .value)] | map(strings | select(length > 0)) | first // "-"), (.value.config.setupMode? // "-")] | @tsv' "$settings" 2>/dev/null)"
     while IFS=$'\t' read -r entry home mode; do
         [ -n "$entry" ] || continue
         state="$(jq -r '.auth.status? // empty' "$t3/caches/$entry.json" 2>/dev/null)"

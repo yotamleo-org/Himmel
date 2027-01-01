@@ -1037,6 +1037,8 @@ if [ "$MODE" != apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_bac
 TDIRS=""
 session_dirs() {
     [ -n "$TMP_BASE" ] || return 0
+    TDIRS=""
+    [ -z "$REMOVE" ] || return 0
     TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" --argjson held "${HELD:-[]}" '(.providerInstances // {}) | to_entries[]
         | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
         | select(.name == "TMPDIR" and .value == ($p + $id) and ($held | index($id) | not)) | .value')" || die 2 "jq failed"
@@ -1121,7 +1123,7 @@ if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
     done
     echo "provider-instances: applied; backup at $BAK" >&2
 fi
-if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -e --arg r "$TMP_BASE" 'index($r) != null' >/dev/null; then
+if [ "$MODE" = apply ] && [ -z "$REMOVE" ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -e --arg r "$TMP_BASE" 'index($r) != null' >/dev/null; then
     { [ ! -L "$FILE.tmproot" ] && printf '%s\n' "$TMP_BASE" >> "$FILE.tmproot"; } \
         || echo "provider-instances: warning: cannot write $FILE.tmproot; a moved temp root will not carry the TMPDIR entries" >&2
 fi
