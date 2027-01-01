@@ -3190,7 +3190,7 @@ warm_rows() {
 }
 
 second_service() {
-    local PATH="$PATH" head why tree commit ticket=123 later=456 unpublished real_git real_tar
+    local PATH="$PATH" head why tree commit ticket=123 later=456 unpublished real_git real_tar uses uses_n
     new_case second
     real_git=$(command -v git)
     real_tar=$(command -v tar)
@@ -3248,6 +3248,13 @@ POLICY
     check "second service: one result" printed ok-suite
     check "second service: exact head and machine" said "provider=instabox machine=pool-"
     check "second service: exact commit" said "commit=$head exit=0"
+    uses="$CASE/pool/uses.jsonl"
+    used_by() {
+        jq -se --arg head "$head" --arg service "$1" --argjson exit "$2" 'last | .service == $service and .pool == "shared"
+            and .ticket == "HIMMEL-123" and .branch == "feat/himmel-123-test" and .commit == $head and .exit == $exit
+            and .minutes == 0 and .began == .ended and (.machine | startswith(if $service == "boat" then "bx_fake" else "pool-123-" end))' "$uses"
+    }
+    check "who used it: InstaBox" used_by instabox 0
     check "second service: server expiry and neither kind of secret" grep -qE '^create .*--delete-after [0-9]+[ms] .*--no-vault --secrets none' "$F/second"
     check "second service: deleted" grep -q '^rm ' "$F/second"
     check "second service: Boat has no start" calls_are new 0
@@ -3485,6 +3492,7 @@ POLICY
     (cd "$WT" && payload -- bash keeper.sh && exit "$rc")
     rc=$?
     check "public pack: the upload caller gets a result" rc_is 0
+    check "who used it: an upload check" used_by instabox 0
     check "public pack: Boat framing" jq -e '.stdout == "ok-suite\n" and .exitCode == 0' "$CASE/out"
     check "public pack: service in lease" grep -q "^boat-pool: started instabox-pool-$ticket-" "$CASE/err"
     check "public pack: copy arrived" grep -q 'tree.pack' "$F/received"
@@ -3509,6 +3517,21 @@ POLICY
     check "Boat red stays red" rc_is 7
     check "Boat red: actual service" said "provider=boat machine=bx_fake"
     check "Boat red: no second service" test "$(grep -c '^create ' "$F/second")" = 5
+    check "who used it: Boat, a red run" used_by boat 7
+    uses_n=$(wc -l <"$uses")
+    run -- true
+    check "who used it: one line for one run" test "$(wc -l <"$uses")" = $((uses_n + 1))
+    places
+    run -- true
+    places boat instabox
+    check "who used it: no line for a run without a machine" test "$(wc -l <"$uses")" = $((uses_n + 1))
+    mv "$uses" "$uses.kept"
+    mkdir "$uses"
+    run -- true
+    check "who used it: a file that cannot be written changes nothing" rc_is 0
+    check "who used it: it is said" said "cannot write who used"
+    rmdir "$uses"
+    mv "$uses.kept" "$uses"
     rm "$CASE/payload/tree.pack"
     git -C "$REPO_ROOT" log -1 --format=head=%H >"$CASE/payload/meta"
     cp "$REPO_ROOT/scripts/lib/canon-path.sh" "$REPO_ROOT/scripts/lib/test-canon-path.sh" "$CASE/payload/"

@@ -1116,6 +1116,24 @@ WATCHABLE=0
 settle() {
     if [ "$SPOILED" = 1 ] || [ -e "$SCRATCH/dead.$1" ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
 }
+USED=""
+note_use() {
+    local service machine ticket branch head=$HEAD_ID repo="${WT:-.}"
+    [ -n "$USED" ] || return 0
+    read -r service machine ticket <<<"$USED"
+    USED=""
+    now
+    [ -z "$PAYLOAD" ] || head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)
+    branch=$(git -C "$repo" symbolic-ref -q --short HEAD 2>/dev/null)
+    [ -n "$ticket" ] || ticket=$({ printf '%s\n' "$branch" && git -C "$repo" log -1 --format=%B "$head" --; } 2>/dev/null |
+        grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' | sed -n '1s/.*-//p')
+    jq -cn --arg service "$service" --arg machine "$machine" --arg pool "$POOL_NAME" --arg ticket "${ticket:+HIMMEL-$ticket}" --arg branch "$branch" \
+        --arg commit "$head" --argjson began "$USED_AT" --argjson ended "$NOW" --argjson exit "$1" '
+        {service: $service, machine: $machine, pool: $pool, ticket: $ticket, branch: $branch, commit: $commit}
+        | map_values(select(. != "" and . != "none") // null)
+        | . + {began: ($began | todate), ended: ($ended | todate), minutes: (($ended - $began) / 6 | round / 10), exit: $exit}' \
+        2>/dev/null >>"$POOL_ROOT/uses.jsonl" || log "cannot write who used $machine to $POOL_ROOT/uses.jsonl"
+}
 on_exit() {
     local rc=$? id
     trap '' INT TERM
@@ -1125,6 +1143,7 @@ on_exit() {
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done
+    note_use "$rc"
     if [ "$WATCHABLE" = 1 ] && state_read | jq -e '.sandboxes | length > 0' >/dev/null; then ensure_watcher; fi
     [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
     exit "$rc"
@@ -1576,6 +1595,8 @@ offer_instabox() {
     dest="/data/home/$machine"
     (umask 077 && mkdir -p "$POOL_ROOT") || return 1
     INSTA_PENDING=$machine
+    now
+    USED="instabox $machine $ticket" USED_AT=$NOW
     with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
     rc=$?
     case "$rc" in
@@ -1584,7 +1605,7 @@ offer_instabox() {
         *) INSTA_PENDING=""; die 125 "instabox start unclear for $machine; no retry" ;;
     esac
     INSTA_PENDING=""
-    [ "$rc" = 0 ] || return 1
+    [ "$rc" = 0 ] || { USED=""; return 1; }
     instabox_runs "$machine" || die 125 "instabox start unclear for $machine; no retry"
     log "started instabox-$machine (slot $INSTA_ID)"
 }
@@ -1627,8 +1648,11 @@ cmd_run() {
     while [ -z "$INSTA_ID" ]; do
         pool_text
         seen="$POOL_TEXT"
+        now
+        USED_AT=$NOW
         lease "$WT"
         rc=$?
+        [ "$rc" != 0 ] || USED="boat $LEASE_ID"
         if [ -n "$CAPACITY" ] && [ "$tries" = 0 ] && [ "$offered" = 0 ] && [ "$PLACES" = "boat instabox" ]; then
             offered=1
             if offer_instabox "$@"; then break; fi
@@ -1657,6 +1681,7 @@ cmd_run() {
         [ ! -e "$SCRATCH/refused" ] || exit 125
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
+        note_use 125
         case "$rc" in 4) exit 125 ;; 5) exit 2 ;; esac
         [ "$tries" -lt 2 ] || { log "two sandboxes could not be prepared"; exit 125; }
     done
