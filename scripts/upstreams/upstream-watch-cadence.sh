@@ -211,7 +211,7 @@ cron_read() {
     local err_file rc
     err_file=$(mktemp -t upstream-watch-cadence.err.XXXXXX)
     set +e
-    CRON_TAB=$(LC_ALL=C "$CRONTAB_BIN" -l 2>"$err_file")
+    CRON_TAB=$(env LC_ALL=C "$CRONTAB_BIN" -l 2>"$err_file")
     rc=$?
     set -e
     if [ "$rc" -ne 0 ]; then
@@ -448,7 +448,7 @@ cmd_arm_locked() {
             # shellcheck disable=SC2329
             rb_locked_drop() {
                 local rb_cur rb_tab
-                rb_cur=$(LC_ALL=C "$CRONTAB_BIN" -l 2>/dev/null) || return 1
+                rb_cur=$(env LC_ALL=C "$CRONTAB_BIN" -l 2>/dev/null) || return 1
                 rb_tab=$(mktemp -t upstream-watch-cadence.cron.XXXXXX) || return 1
                 if [ -n "$rb_cur" ] && ! printf '%s\n' "$rb_cur" | awk -v tag="# $TASK_NAME" 'index($0, tag) == 0' > "$rb_tab"; then
                     rm -f "$rb_tab" 2>/dev/null || true

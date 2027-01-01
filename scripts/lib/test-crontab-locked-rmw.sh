@@ -125,6 +125,21 @@ crontab_locked_rmw "$STUB" refuse3 2>/dev/null; rc=$?
 check "edit refusal code is passed back" 3 "$rc"
 check "edit refusal writes nothing" 2 "$(wc -l < "$TAB" | tr -d ' ')"
 
+if [ "$(uname -s)" = Darwin ]; then
+    seed
+    cat > "$W/read-once" <<'SH'
+. "$1" || exit 1
+refuse() { return 3; }
+crontab_locked_rmw "$2" refuse
+SH
+    lost=0
+    for ((i = 0; i < 128; i++)); do
+        env -u LC_ALL -u LANG "$BASH" "$W/read-once" "$DIR/crontab-locked-rmw.sh" "$STUB" 2>/dev/null
+        [ "$?" -eq 3 ] || lost=$((lost + 1))
+    done
+    check "128 processes without a locale on macOS all read the table" 0 "$lost"
+fi
+
 seed
 mkdir -p "$HOME/.himmel/state"
 with_lock "$HOME/.himmel/state/crontab.lock" sleep 1 & holder=$!

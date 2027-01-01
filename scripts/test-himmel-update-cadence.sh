@@ -189,7 +189,7 @@ AUTOUPD_PLATFORM=cron cad status
 has "status says armed" "ARMED      HIMMEL-Update (cron)" <(printf '%s\n' "$out")
 if [ "$(uname -s)" = Darwin ]; then
     for ((attempt = 1; attempt <= 64; attempt++)); do
-        cad status --platform cron
+        rc=0; out="$(env -u LC_ALL -u LANG bash "$CAD" status --platform cron 2>&1)" || rc=$?
         if [ "$rc" -ne 0 ]; then
             fail "repeated cron status read $attempt exited $rc: $out"
             break

@@ -81,7 +81,7 @@ cron_read() {
     local err
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR reconcile-backlog-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
-    if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
+    if CRON_TAB="$(env LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
     err="$CRON_TAB"; CRON_TAB=""
     case "$err" in
         *"no crontab"*) return 0 ;;

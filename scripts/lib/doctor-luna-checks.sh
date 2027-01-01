@@ -32,7 +32,7 @@ _luna_pipeline_installed() {
 
 _luna_cron_entry() {
     local tab rc
-    tab=$(LC_ALL=C "$1" -l 2>&1); rc=$?
+    tab=$(env LC_ALL=C "$1" -l 2>&1); rc=$?
     case "$rc:$tab" in
         0:*) printf '%s\n' "$tab" | _luna_uncommented "$2"; rc=$?; [ "$rc" -le 1 ] || return 2; return "$rc" ;;
         1:*[Nn]o\ crontab*) return 1 ;;

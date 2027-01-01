@@ -2125,7 +2125,7 @@ EOF
   fi
   if command -v crontab >/dev/null 2>&1; then
     _cron_err=$(mktemp)
-    _cron_snap=$(LC_ALL=C crontab -l 2>"$_cron_err"; _r=$?; printf x; exit "$_r")
+    _cron_snap=$(env LC_ALL=C crontab -l 2>"$_cron_err"; _r=$?; printf x; exit "$_r")
     _cron_rc=$?
     _cron_out=$(printf '%s' "${_cron_snap%x}")
     if [ "$_cron_rc" -eq 0 ]; then
@@ -2165,7 +2165,7 @@ $_cron_hit
 EOF
         else
           _cron_changed=0
-          _cron_now=$(LC_ALL=C crontab -l 2>/dev/null; _r=$?; printf x; exit "$_r") || _cron_changed=1
+          _cron_now=$(env LC_ALL=C crontab -l 2>/dev/null; _r=$?; printf x; exit "$_r") || _cron_changed=1
           [ "$_cron_now" = "$_cron_snap" ] || _cron_changed=1
           if [ "$_cron_changed" -eq 0 ] && printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
             case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
