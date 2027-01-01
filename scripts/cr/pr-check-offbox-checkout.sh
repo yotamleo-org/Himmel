@@ -33,7 +33,7 @@ changed_by_a_fresh_look() {
         trap 'rm -rf "$own"' EXIT
         git init -q "$own/look" && cd "$dir" || exit 1
         export GIT_DIR="$own/look/.git" GIT_WORK_TREE=. GIT_OBJECT_DIRECTORY="$objects"
-        git read-tree "$commit" && git -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null status --porcelain --no-renames --untracked-files=all | cut -c4-
+        git read-tree "$commit" && git -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null status --porcelain --no-renames --untracked-files=all | sed -n '/^.[^ ]/s/^...//p'
     )
 }
 all_changes_seen() {
