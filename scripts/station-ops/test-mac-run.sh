@@ -91,6 +91,7 @@ empty() { [ -z "$(mr --list)" ]; }
 check "the line is empty again" "$(until_true empty)" yes
 
 idle 0.5
+echo 50.0 > "$W/system"
 HIMMEL_MAC_RUN_FEW=2
 hold K k1
 check "a run starts on a Mac whose processors are all busy" "$(until_true test -s "$W/k1.up")" yes
@@ -110,6 +111,7 @@ check "but no more than that" "$([ -e "$W/n1.up" ] && echo started || echo waits
 wait "$LAST"
 check "these have ended" "$(until_true empty)" yes
 HIMMEL_MAC_RUN_FEW=1
+echo 10.0 > "$W/system"
 idle 90
 
 HIMMEL_MAC_RUN_STEP_S=600
