@@ -118,15 +118,6 @@ fi
 
 PREFIXES='
 att-
-bench-aggregate-cli-
-bench-bank-breach-
-bench-bank-snapshot-cli-
-bench-dispatch-luna-
-bench-materialize-
-bench-report-cli-
-bench-run-batch-
-bench-run-manifest-
-bench-verify-common-
 bridgecfg-
 capguard-
 cfp-

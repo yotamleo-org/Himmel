@@ -255,7 +255,8 @@ has "the unowned 2887 is listed with worker -" '^STALL 2887 conflict - ' "$out"
 printf '# worker\n- PR: feat/acme-5969-succession-wake-once-b\n' > "$DOC"
 
 : > "$WORK/sent.log"
-out="$(XDG_RUNTIME_DIR=/proc/no-such-dir run --notify)"; rc=$?
+: > "$WORK/no-runtime" || exit 1
+out="$(XDG_RUNTIME_DIR="$WORK/no-runtime/child" run --notify)"; rc=$?
 check "unwritable notify state lists without sending, exit 0" "0:0" "$rc:$(wc -l < "$WORK/sent.log" | tr -d ' ')"
 has "unwritable notify state says so" 'cannot take the notify lock' "$out"
 

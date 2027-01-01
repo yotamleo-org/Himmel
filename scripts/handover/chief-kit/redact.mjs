@@ -1,7 +1,7 @@
 // redact.mjs — The one redactor for text that leaves the console:
-// board.mjs (published page) and himmel-bus lib/agui.mjs (AG-UI fleet feed) both
-// import it, so there is a single copy to keep current. board.mjs is a CLI and
-// cannot be imported, which is why this lives in its own module.
+// board.mjs (published page) and other programs import it, so there is a single
+// copy to keep current. board.mjs is a CLI and cannot be imported, which is why
+// this lives in its own module.
 //
 // Nonces (`V-N255-93f72f64`, `AA-N1-abcdef12`, a worker stem
 // `V-TICKET-N1-alpha-cafe0123`), the canonical RETASK token
