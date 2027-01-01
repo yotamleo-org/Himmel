@@ -102,5 +102,31 @@ else
     fail "a retask token reached the note"
 fi
 
+cred="alice:example-$(printf 'pass%s' word)"
+kept="carol:allowed-$(printf 'he%s' re)"
+key="ghp_$(printf 'aK3%s' 9zQ1mW7xR5tB2nC8vL4dJ6hF0sG1pY9eU)"
+sb="$(mktemp -d -t sn14715.XXXXXX)" || exit 1
+mkdir -p "$sb/sessions/2026"
+printf '[extend]\nuseDefault = true\n[allowlist]\nregexes = ["^%s$"]\n' "$kept" > "$sb/.gitleaks.toml"
+scan() { gitleaks stdin --no-banner --config "$sb/.gitleaks.toml" >/dev/null 2>&1; }
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "SKIP: no gitleaks here, so the rows for the secret scan did not run"
+else
+    said="Tried curl -u $cred https://x.example now.
+Encoded: $(printf 'token %s' "$key" | base64 | tr -d '\n')
+Then curl -u $kept https://x.example
+Last line."
+    note="$(FINAL_TURN="" NOTE_VAULT="$sb/sessions/2026" render_note "$said")"
+    if printf '%s\n' "$said" | scan; then fail "the example holds nothing the secret scan refuses"; fi
+    if printf '%s\n' "$note" | scan; then pass "the secret scan of the vault accepts the note"; else fail "the secret scan of the vault refuses the note"; fi
+    if printf '%s\n' "$note" | grep -Fxq 'Tried curl -u (removed by the secret scan) https://x.example now.'; then pass "only the secret is replaced"; else fail "the line of the secret is not as expected"; fi
+    if printf '%s\n' "$note" | grep -Fxq '(removed by the secret scan)'; then pass "an encoded secret takes its line along"; else fail "the encoded secret was not replaced"; fi
+    if printf '%s\n' "$note" | grep -Fxq "Then curl -u $kept https://x.example"; then pass "what the vault allows stays"; else fail "what the vault allows was removed"; fi
+    text=$'plain words  \n\n\\ "quotes" $HOME\n\n'
+    if [ "$(printf '%s' "$text" | without_secrets "$sb"; printf x)" = "${text}x" ]; then pass "ordinary text is unchanged"; else fail "ordinary text was changed"; fi
+fi
+rm -f "$sb/.gitleaks.toml"
+rmdir "$sb/sessions/2026" "$sb/sessions" "$sb"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

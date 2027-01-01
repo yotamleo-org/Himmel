@@ -1,6 +1,27 @@
 #!/usr/bin/env bash
 # session-note.sh — Pure markdown renderer for end-session-wiki session notes.
 
+# The text on stdin as the secret scan of the vault around folder $1 accepts it. A hit that stands there encoded takes its whole line along.
+without_secrets() {
+    local dir="$1" text found next _
+    text="$(cat; printf x)"; text="${text%x}"
+    while [ -n "$dir" ] && [ ! -f "$dir/.gitleaks.toml" ]; do
+        case "$dir" in */*) dir="${dir%/*}" ;; *) dir="" ;; esac
+    done
+    for _ in 1 2 3 4 5; do
+        found="$(printf '%s' "$text" | gitleaks stdin --no-banner ${dir:+--config "$dir/.gitleaks.toml"} --report-format json --report-path - 2>/dev/null)" && break
+        next="$(printf '%s' "$text" | jq -Rsj --slurpfile found <(printf '%s' "$found") '
+            "(removed by the secret scan)" as $gone | . as $text | $found[0] as $hits
+            | reduce ($hits[].Secret | select(. != "")) as $s (.; split($s) | join($gone))
+            | if . != $text then . else
+                [$hits[] | range(.StartLine - 1; .EndLine)] as $lines
+                | split("\n") | to_entries | map(if IN(.key; $lines[]) then $gone else .value end) | join("\n")
+              end' 2>/dev/null && printf x)" || break
+        text="${next%x}"
+    done
+    printf '%s' "$text"
+}
+
 render_session_note() {
     local summary="" summary_src="${FINAL_TURN:-}"
     [ -n "$summary_src" ] || summary_src="${LAST_ASSISTANT:-}"
@@ -70,7 +91,7 @@ ${raw_body}"
 > _Transcript unavailable._"
     fi
 
-    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF
+    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF | without_secrets "${NOTE_VAULT:-}"
 ---
 date: ${NOW_ISO}
 type: session

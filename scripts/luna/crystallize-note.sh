@@ -267,7 +267,8 @@ if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_A
     else
         NOW="${CRYSTALLIZE_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
         STAMP_TMP="${NOTE_PATH}.stamp.$$"
-        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | awk -v now="$NOW" '
+        # shellcheck source=../lib/session-note.sh
+        if . "$HIMMEL_ROOT/scripts/lib/session-note.sh" && sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | without_secrets "$NOTE_DIR" | awk -v now="$NOW" '
             /^---$/ { fmc++; print; next }
             fmc==1 && /^crystallized: / { print "crystallized: true"; next }
             fmc==1 && /^crystallized_at:/ { print "crystallized_at: " now; next }

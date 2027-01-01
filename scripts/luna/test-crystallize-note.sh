@@ -132,6 +132,19 @@ if ! grep -Fq "$tok" "$NOTE" && grep -Fxq 'Sent [nonce] to the child.' "$NOTE"; 
 else
     fail "a retask token written by the model stayed in the note"
 fi
+if command -v gitleaks >/dev/null 2>&1; then
+    cred="alice:example-$(printf 'pass%s' word)"
+    write_note "$NOTE"
+    env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Tried curl -u $cred https://x.example now." \
+        CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+    if grep -Fxq 'Tried curl -u (removed by the secret scan) https://x.example now.' "$NOTE" && grep -q '^crystallized: true$' "$NOTE"; then
+        pass "a secret written by the model is replaced"
+    else
+        fail "a secret written by the model stayed in the note"
+    fi
+else
+    echo "SKIP: no gitleaks here, so the row for the secret scan did not run"
+fi
 rm -rf "$SB"
 
 CFG_MODEL="$(sed -n 's/.*"crystallize_model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SCRIPT_DIR/../../.claude/end-session-wiki.json")"

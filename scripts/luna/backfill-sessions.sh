@@ -1614,6 +1614,7 @@ EOF
         LAST_ASSISTANT="$last_assistant" \
         TRANSCRIPT_READABLE="$transcript_readable" \
         KEPT_COMMANDS="${KEPT_COMMANDS:-}" \
+        NOTE_VAULT="$vault_root" \
         render_session_note
     )"
 
@@ -1759,6 +1760,7 @@ _mechanical_reheal() {
         KEPT_COMMANDS="${KEPT_COMMANDS:-}" \
         CRYSTALLIZED="false" \
         CRYSTALLIZED_AT="" \
+        NOTE_VAULT="$(dirname "$note")" \
         render_session_note
     )"
     [ -n "$markdown" ] || return 1

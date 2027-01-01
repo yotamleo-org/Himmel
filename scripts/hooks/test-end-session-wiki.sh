@@ -67,6 +67,23 @@ run_hook() {
     echo "$?"
 }
 
+test_secret_scan() {
+    local sb cred note
+    command -v gitleaks >/dev/null 2>&1 || { echo "SKIP: no gitleaks here, so the row for the secret scan did not run"; return 0; }
+    sb="$(make_sandbox)"
+    cred="alice:example-$(printf 'pass%s' word)"
+    printf '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Tried curl -u %s https://x.example now."}]}}\n' "$cred" > "$sb/transcript.jsonl"
+    run_hook "$sb" >/dev/null
+    note="$(find "$sb/vault" -name '*.md' -print)"
+    if [ -f "$note" ] && grep -Fxq 'Tried curl -u (removed by the secret scan) https://x.example now.' "$note" && ! grep -Fq "$cred" "$note"; then
+        pass "a saved note holds nothing the secret scan refuses"
+    else
+        fail "a saved note holds a secret the secret scan refuses, or no note was saved"
+    fi
+    rm -rf "$sb"
+}
+test_secret_scan
+
 test_harness_fixture() {
     local name="$1" fixture="$2" event="$3" reply="$4" sb note log wrong
     sb="$(make_sandbox)"
