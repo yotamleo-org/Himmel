@@ -19,6 +19,8 @@ HOME = os.path.expanduser('~')
 class Folders:
     def __init__(self, known, listed, session):
         self.known = known
+        self.left_out = functools.lru_cache(maxsize=None)(self._left_out)
+        self.names_one = functools.lru_cache(maxsize=None)(self._names_one)
         listed = [os.path.expanduser(line) for line in listed.split('\n') if line]
         self.listed = {f for line in listed for f in (line, os.path.realpath(line))}
         self.in_text = [re.compile(re.escape(f) + r'(?![\w-]|\.\w)') for f in self.listed if f != '/']
@@ -29,8 +31,7 @@ class Folders:
         if top and top != session:
             self.bases.append(top)
 
-    @functools.lru_cache(maxsize=None)
-    def left_out(self, folder):
+    def _left_out(self, folder):
         if folder in self.listed or any(os.path.lexists(os.path.join(folder, m)) for m in ('.salus', '.salus-profile')):
             return True
         git = os.path.join(folder, '.git')
@@ -42,8 +43,7 @@ class Folders:
         up = os.path.dirname(folder)
         return up != folder and self.left_out(up)
 
-    @functools.lru_cache(maxsize=None)
-    def names_one(self, word):
+    def _names_one(self, word):
         word = re.sub(r'\\+ ', ' ', word).rstrip('.,!?')
         if '\0' in word or not word:
             return False
