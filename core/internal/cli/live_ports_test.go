@@ -81,7 +81,10 @@ func wrongBesidesTime(a answer, refuse bool) bool {
 		}
 		late = late || strings.HasPrefix(line, "run-hook-with-bash: DENY ")
 	}
-	return !late && (a.rc == 2) != refuse
+	if late || refuse {
+		return a.rc != 2
+	}
+	return a.rc != 0 && a.rc != 1
 }
 
 func TestOnlyRunningOutOfTimeIsNoAnswer(t *testing.T) {
@@ -107,6 +110,8 @@ func TestOnlyRunningOutOfTimeIsNoAnswer(t *testing.T) {
 		{skip, 2, true, false},
 		{skip, 2, false, true},
 		{skip, 1, true, true},
+		{skip, -1, false, true},
+		{skip, -1, true, true},
 		{skip + "run-hook-with-bash: DENY block-read-secrets.sh (rc=1) — must-run guard crashed instead of deciding; failing closed.\n", 2, true, true},
 		{"run-hook-with-bash: DENY block-read-secrets.sh (budget=45000ms elapsed=45006ms) — must-run guard did not evaluate this call; failing closed.\n", 2, false, false},
 		{"run-hook-with-bash: DENY block-read-secrets.sh (entry deadline exhausted) — must-run guard was left no safe window before the entry deadline; failing closed.\n", 2, false, false},
