@@ -42,13 +42,27 @@ open="$(git -C "$P" status --porcelain -- .claude/skills .agents/skills)"
 if [ -z "$open" ]; then ok "the install commit holds the skills"; else bad "not committed: $open"; fi
 
 printf 'an older text\n<!-- placed by the Himmel install; a new install replaces this file -->\n' > "$P/.claude/skills/lead/SKILL.md"
-cp "$P/.claude/skills/lead/SKILL.md" "$X/older"
+ledger="$(find "$X/home" -name provenance.jsonl)"
+older_sum="$(cd "$P" && bash -c '. "$1/scripts/lib/provenance.sh" && prov_sha_file .claude/skills/lead/SKILL.md' _ "$R")"
+if ! { jq -c --arg s "$older_sum" 'if (.path | endswith("/.claude/skills/lead/SKILL.md")) then .post.sha = $s else . end' "$ledger" > "$X/ledger" && cp "$X/ledger" "$ledger"; }; then fail "fixture ledger"; fi
+echo 'a line of the user' >> "$P/.agents/skills/worker/SKILL.md"
+cp "$P/.agents/skills/worker/SKILL.md" "$X/edited"
 install_it
-same "$OURS/lead/SKILL.md" "$P/.claude/skills/lead/SKILL.md" "a new install replaces a changed skill of ours"
+same "$OURS/lead/SKILL.md" "$P/.claude/skills/lead/SKILL.md" "a new install replaces an older skill of ours"
+same "$X/edited" "$P/.agents/skills/worker/SKILL.md" "a skill of ours that the user changed stays"
+if grep -q 'kept .agents/skills/worker/SKILL.md: it is your own or you changed it' "$X/adopt.out"; then ok "the install says so"; else bad "the install does not say that it kept the changed skill"; fi
 
 ( cd "$P" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 || bad "uninstall: $(tail -n 4 "$X/un.out")"
 left="$(cd "$P" && find . -path ./.git -prune -o -name SKILL.md -print | sort | tr '\n' ' ')"
-if [ "$left" = "./.agents/skills/judge/SKILL.md ./.claude/skills/lead/SKILL.md " ]; then ok "the uninstall leaves only the user's own skill and the text somebody else had written"; else bad "left after the uninstall: $left"; fi
-same "$X/older" "$P/.claude/skills/lead/SKILL.md" "the uninstall gives back the text that the install had replaced"
+if [ "$left" = "./.agents/skills/judge/SKILL.md ./.agents/skills/worker/SKILL.md " ]; then ok "the uninstall leaves only the user's own skill and the one the user changed"; else bad "left after the uninstall: $left"; fi
+same "$X/edited" "$P/.agents/skills/worker/SKILL.md" "the changed skill is unchanged after the uninstall"
 same "$X/mine" "$P/.agents/skills/judge/SKILL.md" "the user's own skill is unchanged after the uninstall"
+
+P="$X/home/ignores"
+if ! { mkdir "$P" && git -C "$P" init -q -b main && git -C "$P" config user.email t@t && git -C "$P" config user.name t && echo '.agents/skills/' > "$P/.gitignore" \
+  && git -C "$P" add -A && git -C "$P" commit -q -m fixture; }; then fail "fixture of the project that ignores .agents"; fi
+install_it --commit-install
+if git -C "$P" cat-file -e HEAD:.claude/skills/lead/SKILL.md 2>/dev/null && ! git -C "$P" cat-file -e HEAD:.agents/skills/lead/SKILL.md 2>/dev/null; then ok "a folder that Git ignores does not stop the install commit"
+else bad "the install commit of a project that ignores .agents/skills: $(tail -n 5 "$X/adopt.out")"; fi
+if grep -q 'Git ignores these skills in this project' "$X/adopt.out"; then ok "the install names the skills that stay out of it"; else bad "the install is silent about the ignored skills"; fi
 exit "$BAD"

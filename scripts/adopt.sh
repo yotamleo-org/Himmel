@@ -290,16 +290,28 @@ PORTABLE_FILES=(
   .claude/commands/handover-resume.md
 )
 
+recorded_sha() {
+  local path
+  path="$(_prov_abs_path "$1")" || return 1
+  jq -R -r --arg path "$path" 'fromjson? | objects | select(.path == $path) | .post.sha // empty' "$(prov_ledger_path)" | tail -n 1
+}
+
 PROJECT_SKILLS=(lead worker reader judge)
 project_skill_source() { echo "$HIMMEL_ROOT/templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md"; }
+skill_as_himmel_wrote_it() {
+  local f="$TARGET/$1" sha
+  cmp -s "$f" "$(project_skill_source "$1")" && return 0
+  sha="$(recorded_sha "$f" 2>/dev/null)" && [[ -n "$sha" && "$sha" == "$(prov_sha_file "$f")" ]] && return 0
+  git -C "$HIMMEL_ROOT" cat-file -e "$(git hash-object --no-filters "$f")" 2>/dev/null
+}
 plan_project_skills() {
   local name place f
   for name in "${PROJECT_SKILLS[@]}"; do
     for place in .claude/skills .agents/skills; do
       f="$place/$name/SKILL.md"
       if [[ -L "$TARGET/$place/$name" || -L "$TARGET/$f" ]] \
-        || { [[ -e "$TARGET/$f" ]] && ! grep -qF 'placed by the Himmel install' "$TARGET/$f"; }; then
-        echo "  kept $f: it is your own, so Himmel's skill of that name is not placed there"
+        || { [[ -e "$TARGET/$f" ]] && ! skill_as_himmel_wrote_it "$f"; }; then
+        echo "  kept $f: it is your own or you changed it, so Himmel's skill of that name is not placed there. To get Himmel's, delete the file and run the install again."
       else
         PORTABLE_FILES+=("$f")
       fi
@@ -1045,6 +1057,16 @@ commit_install() {
       codex=("$CODEX_HOOKS")
     fi
   fi
+  local ignored=""
+  for f in "${!PORTABLE_FILES[@]}"; do
+    case "${PORTABLE_FILES[f]}" in
+      .claude/skills/*|.agents/skills/*)
+        git -C "$TARGET" check-ignore -q -- "${PORTABLE_FILES[f]}" || continue
+        ignored="$ignored ${PORTABLE_FILES[f]}"
+        unset "PORTABLE_FILES[f]" ;;
+    esac
+  done
+  [[ -z "$ignored" ]] || echo "  Git ignores these skills in this project, so they stay out of the install commit and out of new worktrees:$ignored"
   if [[ $DRY_RUN -eq 0 ]]; then
     find_others_edits
     for f in "${PORTABLE_FILES[@]}"; do [[ -e "$TARGET/$f" ]] || note_others_edit "$f"; done
