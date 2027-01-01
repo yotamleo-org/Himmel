@@ -78,9 +78,10 @@ rows="$(jq -r --argjson now "$NOW" --argjson floor "$FLOOR" --arg group "$GROUP"
   else [(.command.data.groups // .data.groups // .groups // [])[]? | select(.name == $group) | .buckets[]?] as $b
   | if ($b | length) == 0 then error("no-buckets") else $b[] end
   | (.remaining_fraction | if type == "number" then . else error("fraction") end) as $f
+  | (if .window == "weekly" or (.id | tostring | endswith("weekly")) then 0 else $floor end) as $stop
   | (try ((.reset_time // "unknown") | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $r0
-  | (if $r0 == null and $f <= $floor then error("reset_time") else ($r0 // 0) end) as $r
-  | [.id, $f, (.reset_time // "unknown"), $r, (if $f <= $floor and $r > $now then "empty" else "ok" end)] | @tsv
+  | (if $r0 == null and $f <= $stop then error("reset_time") else ($r0 // 0) end) as $r
+  | [.id, $f, (.reset_time // "unknown"), $r, (if $f <= $stop and $r > $now then "empty" else "ok" end)] | @tsv
   end' <<<"$raw" 2>/dev/null)" || unknown "unreadable-usage-json"
 [ -n "$rows" ] || unknown "unreadable-usage-json"
 

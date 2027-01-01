@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # scripts/himmel/phase-program.sh - fetch, place or remove the himmel program that phase-entry.sh asks, count its calls.
 # standalone-cli: operator — run by hand, the on and off switch of the program on this machine.
-# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due [<commit>] | fetch | off | state | count. Platform guard: POSIX bash 3.2+; sha256sum or shasum.
+# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due [<commit>] | fetch | pinned | off | state | count. Platform guard: POSIX bash 3.2+; sha256sum or shasum.
 set -uo pipefail
 
-usage() { echo "usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due [<commit>] | fetch | off | state | count" >&2; exit 2; }
+usage() { echo "usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due [<commit>] | fetch | pinned | off | state | count" >&2; exit 2; }
 die() { echo "phase program: $*" >&2; exit 1; }
 sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
@@ -138,6 +138,10 @@ case "${1:-}" in
         curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --max-filesize 100000000 \
             -o "$work/himmel" "$page/download/phase-program/himmel-$want" || die "the download failed; nothing changed"
         place fetch "$work/himmel" "$want" ;;
+    pinned)
+        [ $# -eq 1 ] || usage
+        [ -f "$(dirname "$0")/../hooks/lib/phase-pin.sh" ] || die "no pin file in this checkout"
+        pinned_program "$(dirname "$0")/../hooks/lib/phase-pin.sh" ;;
     off)
         [ $# -eq 1 ] || usage
         marked=''
