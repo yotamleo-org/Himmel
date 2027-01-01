@@ -178,13 +178,11 @@ scripts/eval/test-harness-run.sh	gnu-flag	2	pre-existing GNU-only shell usage ba
 scripts/eval/test-worktree-latency-curve.sh	errexit	1
 scripts/eval/worker-digest/test-worker-ledger.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/worktree-latency-curve.sh	errexit	1
-scripts/evidence/drivers/himmel/11678.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12704.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12934.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	Linux process ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13325.sh:16.
 scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	Linux remote chief ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13479.sh:16.
@@ -235,10 +233,9 @@ scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	2	The Linux sweep fixture inspects a child file descriptor and caller arguments through procfs. The suite skips other hosts at scripts/handover/chief-kit/test-chief-wait-duty.sh:8.
 scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-go-gates.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -247,8 +244,7 @@ scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
 scripts/handover/chief-kit/test-relay-batch.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-size-override.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-cpu-caches.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	1	The caller attribution proof needs Linux process status and skips that check when procfs is unreadable at scripts/handover/chief-kit/test-tick-fields-late-holds.sh:365.
 scripts/handover/chief-kit/test-tick-fields.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-state-db.sh	gnu-flag	12	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-wrap-merged.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -707,8 +703,8 @@ scripts/setup/test-setup-preflight.sh	mktemp	1
 scripts/skill-index/build-skill-index.sh	bash32	1
 scripts/skill-index/build-skill-index.sh	mktemp	1
 scripts/state/observe.sh	gnu-flag	6	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/state/state-feed-cadence.sh	gnu-flag	2	Existing Linux state probes now also read memory information from procfs
-scripts/state/test-state-observe-foreground.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime probe falls back to an empty value and the memory probe to unknown when procfs cannot be read. See scripts/state/state-feed-cadence.sh:139 and scripts/state/state-feed-cadence.sh:325.
+scripts/state/test-state-observe-foreground.sh	gnu-flag	8	The detached ingest proof compares Linux process groups and cgroups using uptime markers. It skips non-Linux hosts at scripts/state/test-state-observe-foreground.sh:5.
 scripts/t3/harness-links.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/t3/prepare-t3-resume.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/t3/relay-bind.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check

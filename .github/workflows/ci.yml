@@ -1243,6 +1243,15 @@ jobs:
       # own suites). Pre-commit runs them as the fast local gate; this is the
       # authoritative check a bypassed or skipped local hook cannot dodge.
       - run: HOOK_LIB_TEST_REPORT_DIR="$RUNNER_TEMP/js-suite-report/hook-lib" bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label hook-lib-suites/hook-lib-suites -- bash scripts/hooks/check-hook-lib-suites.sh
+      - name: Hooks never open the user's jq library (CI image, strace)
+        if: ${{ !cancelled() && job.container.id }}
+        timeout-minutes: 10
+        run: |
+          if ! command -v strace > /dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends strace
+          fi
+          HIMMEL_REQUIRE_STRACE=1 bash scripts/hooks/test-hook-jq-no-user-library.sh
       - name: JS suite manifest
         if: ${{ !cancelled() }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-hook-lib-suites.txt --report node "$RUNNER_TEMP/js-suite-report/hook-lib/hooks.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/hook-lib/lib.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"

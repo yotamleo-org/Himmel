@@ -8,6 +8,8 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 SUT="$HERE/tick.sh"
 W="$(mktemp -d "${TMPDIR:-$HOME}/tick-cpu-caches-test.XXXXXX")" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
@@ -145,7 +147,9 @@ check 'census: an answer with no FLEET line is never kept' '2' "$(calls "$W/cens
 printf '%s\n' 1/8 > "$W/census-total"; printf '%s\n' PROCEED > "$W/census-verdict"
 reset; state '[]'
 tick > /dev/null
-touch -d '200 seconds ago' "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-census-*
+cache_epoch=$(( $(date +%s) - 200 ))
+cache_stamp=$(date -u -d "@$cache_epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$cache_epoch" +%Y%m%d%H%M.%S) || exit 1
+TZ=UTC0 touch -t "$cache_stamp" "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-census-* || exit 1
 tick > /dev/null
 check 'state: a kept answer one wait interval old (180 s) is still served by default' '1' "$(calls "$W/state-calls")"
 check 'census: a kept answer one wait interval old (180 s) is still served by default' '1' "$(calls "$W/census-calls")"
@@ -155,7 +159,7 @@ CHIEF_WAIT_INTERVAL=08 tick > /dev/null
 check 'state: a zero-padded wait interval (08) is read as decimal, so the second tick is served from the kept answer' '1' "$(calls "$W/state-calls")"
 reset; state '[]'
 tick > /dev/null
-touch -d '10 minutes ago' "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-census-*
+portable_touch_ago 10 "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-census-*
 tick > /dev/null
 check 'state: a kept answer past its TTL with every input unchanged is read again' '2' "$(calls "$W/state-calls")"
 check 'census: a kept answer past its TTL with every input unchanged is read again' '2' "$(calls "$W/census-calls")"
