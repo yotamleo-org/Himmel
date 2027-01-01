@@ -34,10 +34,11 @@ sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake1.XXXXXX") || { fail "F1: mktemp failed
 if [ -n "$sb" ]; then
 mk_flake_sandbox "$sb" "" 1
 run_flake "$sb" GITHUB_RUN_ID=424242
-if [ "$rc" -eq 0 ] && [ "$(runs_of "$sb")" = 2 ] && grepq "$out" -F '[FLAKE]' \
+if [ "$rc" -eq 1 ] && [ "$(runs_of "$sb")" = 2 ] && grepq "$out" -F '[FLAKE]' \
     && grepq "$out" -E '^ FLAKE: 1' && grepq "$out" -E '^ PASS: 1' && grepq "$out" -E '^ FAIL: 0' \
+    && grepq "$out" -F 'test-flaky.sh (FLAKE: first run rc=1, passed on retry)' && ! grepq "$out" -F 'OK: all' \
     && ! grepq "$out" -F 'file a ticket'; then
-  pass "F1: retried once, reported FLAKE (not PASS, not FAIL), exit 0, no ticket line on a first flake"
+  pass "F1: retried once, reported FLAKE (not PASS, not FAIL), exit 1, no ticket line on a first flake"
 else
   fail "F1: rc=$rc runs=$(runs_of "$sb") out: $out"
 fi
@@ -55,6 +56,25 @@ if grepq "$row" -F '"v":1' && grepq "$row" -E '"host":"[^"]+"' \
   pass "F1: the row carries the registry envelope (v, host, source, kind)"
 else
   fail "F1: envelope missing from row: $row"
+fi
+rm -rf "$sb"
+fi
+
+echo "== F1b: a flake is recorded as a failure, and stops a run that stops at a failure =="
+sb=$(mktemp -d -t rst-flake1b.XXXXXX) || { fail "F1b: mktemp failed"; sb=""; }
+if [ -n "$sb" ]; then
+mk_flake_sandbox "$sb" "" 1
+run_flake "$sb" SUITE_STOP_ON_FAIL=1 SUITE_JOBS=1 SUITE_MANIFEST="$sb/manifest" HIMMEL_SUITE_LEDGER="$sb/runs"
+if [ "$rc" -eq 1 ] && grep -qE '^ran 1 .*test-flaky\.sh$' "$sb/manifest" \
+    && grep -q 'test-flaky\.sh.*"rc":1,' "$sb/runs" && ! grep -q 'test-flaky\.sh.*"rc":0,' "$sb/runs"; then
+  pass "F1b: the manifest and the run ledger hold the exit code of the first try"
+else
+  fail "F1b: rc=$rc manifest: $(cat "$sb/manifest") ledger: $(cat "$sb/runs") out: $out"
+fi
+if grepq "$out" 'STOPPED:' && ! grepq "$out" '^\[PASS\].*test-pass\.sh'; then
+  pass "F1b: SUITE_STOP_ON_FAIL=1 starts nothing after a flake"
+else
+  fail "F1b: the run went on after a flake: $out"
 fi
 rm -rf "$sb"
 fi
@@ -94,9 +114,9 @@ mk_flake_sandbox "$sb" "" 1
 now=$(date +%s)
 printf '{"suite":"test-flaky.sh","repo":"repo-a","case":"","sha":"x","run":"","ts":%s}\n' "$((now - 3600))" > "$sb/ledger.jsonl"
 run_flake "$sb"
-if [ "$rc" -eq 0 ] && grepq "$out" -F 'file a ticket' && grepq "$out" -F 'test-flaky.sh' \
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'file a ticket' && grepq "$out" -F 'test-flaky.sh' \
     && [ "$(ledger_rows "$sb")" = 2 ]; then
-  pass "F4: prior flake an hour ago -> loud 'file a ticket' line, row appended, exit 0"
+  pass "F4: prior flake an hour ago -> loud 'file a ticket' line, row appended, exit 1"
 else
   fail "F4: rc=$rc rows=$(ledger_rows "$sb") out: $out"
 fi
@@ -110,7 +130,7 @@ now=$(date +%s)
 printf '{"suite":"test-flaky.sh","repo":"repo-a","case":"","sha":"x","run":"","ts":%s}\n' "$((now - 30 * 86400))" > "$sb/ledger.jsonl"
 printf '{"suite":"test-other.sh","repo":"repo-a","case":"","sha":"x","run":"","ts":%s}\n' "$((now - 60))" >> "$sb/ledger.jsonl"
 run_flake "$sb"
-if [ "$rc" -eq 0 ] && grepq "$out" -F '[FLAKE]' && ! grepq "$out" -F 'file a ticket'; then
+if [ "$rc" -eq 1 ] && grepq "$out" -F '[FLAKE]' && ! grepq "$out" -F 'file a ticket'; then
   pass "F5: a 30-day-old row and another suite's row do not count"
 else
   fail "F5: rc=$rc out: $out"
@@ -125,7 +145,7 @@ mk_flake_sandbox "$sb" "" 1
 now=$(date +%s)
 printf '{"suite":"test-flaky.sh","repo":"repo-a","case":"","sha":"x","run":"","ts":%s}\n' "$((now - 3600))" > "$sb/ledger.jsonl"
 run_flake "$sb" SUITE_FLAKE_WINDOW_DAYS=08
-if [ "$rc" -eq 0 ] && grepq "$out" -F 'file a ticket' && ! grepq "$out" -iE 'value too great|syntax error' \
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'file a ticket' && ! grepq "$out" -iE 'value too great|syntax error' \
     && [ "$(ledger_rows "$sb")" = 2 ]; then
   pass "F9: SUITE_FLAKE_WINDOW_DAYS=08 reads as 8 days, ticket line printed, row appended"
 else
@@ -167,15 +187,15 @@ fi
 rm -rf "$sb"
 fi
 
-echo "== F10: a flake is visible on a green CI run =="
+echo "== F10: a flake is named on GitHub =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake10.XXXXXX") || { fail "F10: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
 mk_flake_sandbox "$sb" "" 1
 run_flake "$sb" GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$sb/summary.md"
-if [ "$rc" -eq 0 ] && grepq "$out" -F '::warning title=FLAKE::test-flaky.sh' \
+if [ "$rc" -eq 1 ] && grepq "$out" -F '::warning title=FLAKE::test-flaky.sh' \
     && grepq "$(cat "$sb/summary.md" 2>/dev/null)" -F 'FLAKE' \
     && grepq "$(cat "$sb/summary.md" 2>/dev/null)" -F 'test-flaky.sh'; then
-  pass "F10: ::warning title=FLAKE:: emitted and a FLAKE section appended to GITHUB_STEP_SUMMARY, rc 0"
+  pass "F10: ::warning title=FLAKE:: emitted and a FLAKE section appended to GITHUB_STEP_SUMMARY, rc 1"
 else
   fail "F10: rc=$rc summary=$(cat "$sb/summary.md" 2>&1) out: $out"
 fi
@@ -185,7 +205,7 @@ sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake10b.XXXXXX") || { fail "F10b: mktemp fa
 if [ -n "$sb" ]; then
 mk_flake_sandbox "$sb" "" 1
 run_flake "$sb" GITHUB_ACTIONS=false
-if [ "$rc" -eq 0 ] && grepq "$out" -F '[FLAKE]' && ! grepq "$out" -F '::warning'; then
+if [ "$rc" -eq 1 ] && grepq "$out" -F '[FLAKE]' && ! grepq "$out" -F '::warning'; then
   pass "F10b: no workflow command outside GitHub Actions"
 else
   fail "F10b: rc=$rc out: $out"
@@ -222,9 +242,9 @@ if [ -n "$sb" ]; then
 mk_flake_sandbox "$sb" "" 1
 : > "$sb/blocker"
 run_flake "$sb" SUITE_FLAKE_LEDGER="$sb/blocker/ledger.jsonl"
-if [ "$rc" -eq 0 ] && grepq "$out" -F '[FLAKE]' && grepq "$out" -E '^ FLAKE: 1' \
+if [ "$rc" -eq 1 ] && grepq "$out" -F '[FLAKE]' && grepq "$out" -E '^ FLAKE: 1' \
     && grepq "$out" -F 'could not append the flake ledger row'; then
-  pass "F12: WARN printed, still a FLAKE, rc 0"
+  pass "F12: WARN printed, still a FLAKE, rc 1"
 else
   fail "F12: rc=$rc out: $out"
 fi
@@ -239,7 +259,7 @@ now=$(date +%s)
 printf '{"suite":"test-flaky.sh","repo":"repo-b","case":"","sha":"x","run":"","ts":%s}\n' "$((now - 3600))" > "$sb/ledger.jsonl"
 printf '{"suite":"test-flaky.sh","case":"","sha":"x","run":"","ts":%s}\n' "$((now - 3600))" >> "$sb/ledger.jsonl"
 run_flake "$sb"
-if [ "$rc" -eq 0 ] && grepq "$out" -F '[FLAKE]' && ! grepq "$out" -F 'file a ticket' \
+if [ "$rc" -eq 1 ] && grepq "$out" -F '[FLAKE]' && ! grepq "$out" -F 'file a ticket' \
     && grepq "$(tail -n 1 "$sb/ledger.jsonl")" -F '"repo":"repo-a"'; then
   pass "F13: repo-b and repo-less rows do not count; the new row records its repo id"
 else
@@ -278,7 +298,7 @@ mk_flake_sandbox "$sb" "" 1
 now=$(date +%s)
 printf '{"suite":"test-flaky.sh","repo":"a_b_c","case":"","sha":"x","run":"","ts":%s}\n' "$((now - 3600))" > "$sb/ledger.jsonl"
 run_flake "$sb" SUITE_FLAKE_REPO_ID='a\b"c'
-if [ "$rc" -eq 0 ] && grepq "$out" -F '[FLAKE]' && grepq "$out" -F 'file a ticket'; then
+if [ "$rc" -eq 1 ] && grepq "$out" -F '[FLAKE]' && grepq "$out" -F 'file a ticket'; then
   pass "F15: the override is reduced to a safe charset, so the repeat check matches"
 else
   fail "F15: rc=$rc out: $out ledger: $(cat "$sb/ledger.jsonl" 2>&1)"
@@ -551,7 +571,7 @@ mk_flake_sandbox "$sb" "" 1
 want=$(_flake_repo_id "$RUNNER_ROOT")
 out=$(env -u SUITE_TIER_MODE -u SUITE_FLAKE_REPO_ID SUITE_FLAKE_LEDGER="$sb/ledger.jsonl" bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
 got=$(grep -o '"repo":"[^"]*"' "$sb/ledger.jsonl" 2>/dev/null | head -n 1)
-if [ "$rc" -eq 0 ] && [ -n "$want" ] && [ "$got" = "\"repo\":\"$want\"" ]; then
+if [ "$rc" -eq 1 ] && [ -n "$want" ] && [ "$got" = "\"repo\":\"$want\"" ]; then
   pass "F17: the ledger row carries the lib's id for the runner's checkout"
 else
   fail "F17: rc=$rc want [$want] got [$got] out: $out"
@@ -568,7 +588,7 @@ cp -R "$RUNNER_ROOT/scripts/lib" "$sb/co/scripts/lib"; rm -f "$sb/co/scripts/lib
 mk_flake_sandbox "$sb" "" 1
 mv "$sb/scripts/test-pass.sh" "$sb/scripts/test-flaky.sh" "$sb/suites/"
 out=$(cd "$sb" && env -u SUITE_TIER_MODE -u SUITE_FLAKE_REPO_ID SUITE_FLAKE_LEDGER="$sb/ledger.jsonl" bash "$sb/co/scripts/ci/run-shell-tests.sh" "$sb/suites" 2>&1); rc=$?
-if [ "$rc" -eq 0 ] && grepq "$out" -E '^ FLAKE: 1' && [ "$(ledger_rows "$sb")" = 0 ] \
+if [ "$rc" -eq 1 ] && grepq "$out" -E '^ FLAKE: 1' && [ "$(ledger_rows "$sb")" = 0 ] \
     && grepq "$out" -F 'flake-repo-id' && ! grepq "$out" -F 'unbound variable'; then
   pass "F18: no lib, no row, the lib is named, no unbound variable, the verdict is the same"
 else
@@ -613,7 +633,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$sb/scripts/test-pass.sh"
 } > "$sb/scripts/test-early.sh"
 chmod +x "$sb/scripts/test-pass.sh" "$sb/scripts/test-early.sh"
 run_flake "$sb"
-if [ "$rc" -eq 0 ] && grepq "$(printf '%s\n' "$out" | grep -A1 -F '[FLAKE] ')" -F 'first attempt: FAIL: (e1) the early assertion'; then
+if [ "$rc" -eq 1 ] && grepq "$(printf '%s\n' "$out" | grep -A1 -F '[FLAKE] ')" -F 'first attempt: FAIL: (e1) the early assertion'; then
   pass "F20: a FAIL line beyond the retry block's last 40 lines is named under [FLAKE]"
 else
   fail "F20: rc=$rc out: $out"

@@ -269,7 +269,7 @@ jobs:
             local from=$SECONDS verdict=PASS
             "$@" > "$RUNNER_TEMP/check.log" 2>&1 || { verdict=FAIL; red=1; }
             echo "$verdict $((SECONDS - from)) s: $*"
-            if [ "$verdict" = PASS ]; then grep -a '^\[FLAKE' "$RUNNER_TEMP/check.log" || true; else tail -n 60 "$RUNNER_TEMP/check.log"; fi
+            [ "$verdict" = PASS ] || tail -n 60 "$RUNNER_TEMP/check.log"
           }
           git ls-files scripts > "$RUNNER_TEMP/scripts"
           [ -s "$RUNNER_TEMP/scripts" ]

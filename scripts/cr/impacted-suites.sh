@@ -2849,6 +2849,8 @@ fl_phase_rows() {
             elif grep -Fxq "$s" "$p/flakes"; then
                 state=flaky detail=in-pool-retry
             fi
+        elif [ "$state" = fail ] && grep -Fxq "$s" "$p/flakes"; then
+            state=flaky detail=in-pool-retry
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
         if [ "${p##*/}" = P1 ] && [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&
