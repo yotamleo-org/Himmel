@@ -60,7 +60,7 @@
    reason_code=<code> --set 'reason=<why out of scope>'`; without a class the append exits 2) — see the deferral paragraph below, whose
    `--set reason=` is a different field from `amend`'s own `--reason`.
    A `disproved` verdict on a finding whose text names a shell or platform
-   (dash, bash, zsh, busybox, macOS, git-bash, ...) is refused with the generic
+   (dash, bash, zsh, busybox, macOS, ...) is refused with the generic
    `--reason` alone: it needs your OWN measurement, written yourself, naming
    each such shell with a version — `--set 'reason=measured on <shell>
    <version>: <what it showed>'`. Run the check on the real binary; the

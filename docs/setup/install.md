@@ -486,7 +486,7 @@ Make the scripts executable, then wire the three hooks into your repo's
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh" }] },
       { "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" }] },
-      { "matcher": "Bash|PowerShell|Read|Grep",
+      { "matcher": "Bash|Read|Grep",
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh" }] }
     ]
   }

@@ -132,10 +132,11 @@ bounded one-time repair for clips enriched before that (dry run unless
 The download rung needs `ffmpeg` and the Scrapling venv, and no login. Do this
 ONCE per machine before the first `/ig-media-enrich` run.
 
-1. **Install `ffmpeg`** (the same line the preflight prints when it is missing):
+1. **Install `ffmpeg`** with your package manager:
 
    ```
-   winget install Gyan.FFmpeg
+   sudo apt install ffmpeg   # Debian, Ubuntu
+   brew install ffmpeg       # macOS
    ```
 
 2. **Pre-download the whisper model** so reel transcription runs fully offline
