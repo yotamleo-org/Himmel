@@ -37,7 +37,8 @@ ours="  - matcher: .*
 folded="  - command: '\"$old/hermes-agent/venv/bin/python\"
       \"$old/agent-hooks/parity_guard.py\"'
     fail_closed: true
-    matcher: .*"
+    matcher: .*
+    timeout: 10"
 ending="  on_session_finalize:
   - command: '\"/usr/bin/node\" \"/x/himmel/scripts/hooks/run-hook-with-bash.js\" --chain --lifecycle \"/x/himmel/scripts/hooks/refresh-where-are-we-on-end.sh\" \"/x/himmel/scripts/hooks/telegram-session-end.sh\"'
     timeout: 20"
@@ -156,8 +157,51 @@ keeps "a guard the user edited" "$our_block" edit_guard
 keeps "a linked profile that names the guard" "$our_block" link_profile "$named"
 if cmp -s "$X/elsewhere/config.yaml" "$X/case.was"; then row ok "a config behind a linked folder is unchanged"
 else row bad "a config behind a linked folder changed"; fi
-export HERMES_RUNS=0
-keeps "a guard while Hermes runs" "$our_block" true 'Restart Hermes'
+keeps "an entry whose matcher the user anchored" "${our_block/matcher: /matcher: &shared }" "" "$named"
+keeps "an entry with another timeout" "${our_block/timeout: 10/timeout: 60}" "" "$named"
+keeps "an entry under another event" "${our_block/pre_tool_call/post_tool_call}" "" "$named"
+
+ends() {
+    local label="$1" profile="$2" first="$3" second="$4" h="$X/case" cfg
+    rm -rf -- "$h"; mkdir -p "$h/profiles/$profile"
+    cfg="$h/profiles/$profile/config.yaml"
+    printf 'hooks:\n  on_session_finalize:\n  - command: '"'"'"/node" "/a/scripts/hooks/run-hook-with-bash.js" --chain --lifecycle %s%s'"'"'\n    timeout: 20\n' "$first" "$second" > "$cfg"
+    cp "$cfg" "$X/case.was"
+    unwire "$h" > /dev/null 2>&1
+    if cmp -s "$cfg" "$X/case.was"; then row ok "$label: kept"; else row bad "$label: the user's entry went"; fi
+}
+refresh='"/a/scripts/hooks/refresh-where-are-we-on-end.sh"' telegram=' "/a/scripts/hooks/telegram-session-end.sh"'
+ends "an end hook with one of the scripts" himmel_agent "$refresh" ""
+ends "an end hook with scripts of two checkouts" himmel_agent "$refresh" "${telegram/\/a\//\/b\/}"
+ends "both end hooks in a profile of the user" research "$refresh" "$telegram"
+
+rm -rf -- "$X/case" "$X/real"
+mkdir -p "$X/real/agent-hooks"
+cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$X/real/agent-hooks/parity_guard.py"
+printf '%s\n' "${our_block//@G@/$X/case/agent-hooks/parity_guard.py}" > "$X/real/config.yaml"
+cp "$X/real/config.yaml" "$X/case.was"
+ln -s "$X/real" "$X/case"
+unwire "$X/case" > "$X/case.out" 2>&1
+if cmp -s "$X/real/config.yaml" "$X/case.was" && [ -f "$X/real/agent-hooks/parity_guard.py" ] && grep -q 'is a link' "$X/case.out"; then row ok "a Hermes folder that is a link: unchanged, and said so"
+else row bad "a Hermes folder that is a link was changed"; fi
+rm -f -- "$X/case"
+
+HERMES_RUNS=0 keeps "a guard while Hermes runs" "$our_block" true 'Restart Hermes'
+HERMES_RUNS=3 keeps "a guard when the search for Hermes fails" "$our_block" true 'Restart Hermes'
+unwire() { bash "$R/scripts/lib/unwire-hermes-guard.sh" "$@"; }
+if command -v pgrep >/dev/null 2>&1; then
+    bash -c 'exec -a /x/hermes-agent/venv/bin/python sleep 60' &
+    sleep 1
+    keeps "a guard while a real process of Hermes is there" "$our_block" true 'Restart Hermes'
+    kill "$!"; wait "$!" 2>/dev/null
+    if ! pgrep -u "$(id -u)" -f 'hermes_cli|/hermes-agent/' >/dev/null; then
+        mkdir -p "$X/hermes/agent-hooks"
+        cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$X/hermes/agent-hooks/parity_guard.py"
+        unwire "$X/hermes/" > /dev/null 2>&1
+        if [ -f "$X/hermes/agent-hooks/parity_guard.py" ]; then row bad "a stopped Hermes in a folder named hermes counts as running"
+        else row ok "a stopped Hermes in a folder named hermes does not count as running"; fi
+    fi
+fi
 
 grep '^bad ' "$X/rows" | sed 's/^bad /FAIL: /'
 echo "user-hermes-untouched: $(grep -c '^ok ' "$X/rows") ok, $(grep -c '^bad ' "$X/rows") failed"

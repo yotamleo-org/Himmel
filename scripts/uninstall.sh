@@ -2970,7 +2970,7 @@ unwire_hermes() {
   [ "$DRY_RUN" -eq 0 ] || _dry=1
   if ! rh_helper_ok unwire-hermes-guard "$_home"; then
     fail_step "[6/8] Hermes guard: skipped $_home — it fails the real-home check"
-  elif ! bash "$REPO_ROOT/scripts/lib/unwire-hermes-guard.sh" "$_home" "$_dry"; then
+  elif ! bash "$REPO_ROOT/scripts/lib/unwire-hermes-guard.sh" "$_home/" "$_dry"; then
     fail_step "[6/8] Hermes guard: himmel's part in $_home could not be removed"
   fi
 }

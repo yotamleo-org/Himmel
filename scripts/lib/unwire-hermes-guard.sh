@@ -8,15 +8,16 @@ unwire-hermes-guard.sh - remove what an older Himmel put into a user's Hermes ho
 Usage: unwire-hermes-guard.sh <hermes home> [dry_run]
 
 Ours, as the former installer wrote it:
-  - the hook entries in config.yaml and profiles/*/config.yaml whose whole
-    command is the one the installer wrote: this home's own
-    agent-hooks/parity_guard.py, or Himmel's session-end hooks
+  - the entry in config.yaml and profiles/*/config.yaml that runs this home's own
+    agent-hooks/parity_guard.py before each tool call, and the entry with both
+    session-end hooks of one Himmel checkout in the himmel_agent profile, each
+    while every value in it is the one the installer wrote
   - agent-hooks/parity_guard.py, while it is byte for byte a version Himmel shipped
   - profiles/himmel_agent/SOUL.md, while it is byte for byte a text Himmel shipped
 
 Everything else stays: Hermes itself, its service, chats, keys, other hooks,
-every profile folder, edited files and anything behind a linked folder. The
-guard file stays too while a config still names it or Hermes is running,
+every profile folder, edited files and entries, and anything behind a link. The
+guard file stays too while a config still names it or Hermes may be running,
 because Hermes refuses every tool call when a hook it must run is missing.
 A config stays as it is when its hooks block is not "event:" lines with
 "- key: value" entries under them.
@@ -24,7 +25,7 @@ Exit 1 when a file of ours could not be changed.
 EOF
 }
 
-GUARD_REL=agent-hooks/parity_guard.py
+GUARD_REL="agent-hooks/parity_guard.py"
 GUARD_SHIPPED='549cb25f70c78078115fd047940d9f9696c04c67b9cf1ce00be18ba388e4dbdc
 96063f2e7c04f3e0910fb6f88115f33d81e61c50733267fe3fa3df5e67d829d8
 269ed2df05664bc8804cf8504405ddcaf3ec572237b23b1682336b877d9ce81e
@@ -72,10 +73,11 @@ shipped() { grep -qxF "$(sha_of "$1")" <<< "$2"; }
 hermes_runs() {
   command -v pgrep >/dev/null 2>&1 || return 0
   pgrep -u "$(id -u)" -f '(^|[/[:space:]])hermes([[:space:]]|$)|hermes_cli|/hermes-agent/' >/dev/null 2>&1
+  [ "$?" -ne 1 ]
 }
 
 without_our_hooks() {
-  GUARD="$2" awk '
+  GUARD="$2" AGENT="$3" awk '
     function indent(s) { match(s, /^ */); return RLENGTH }
     function blank(s) { return s ~ /^[ \t]*(#.*)?\r?$/ }
     function plain(v,   q) {
@@ -87,7 +89,8 @@ without_our_hooks() {
       else return ""
       return v
     }
-    function ours(first, last, at,   k, t, key, val, cmd, n, part) {
+    function bare(v) { return v ~ /^["\047]/ ? plain(v) : v }
+    function ours(first, last, at, name,   k, t, key, val, cmd, n, part, hooks) {
       for (k = first; k <= last; k++) {
         t = line[k]; sub(/\r$/, "", t)
         if (t ~ /^[ \t]*$/) continue
@@ -104,13 +107,14 @@ without_our_hooks() {
       cmd = plain(val["command"])
       n = split(cmd, part, "\"")
       if (n < 5 || part[1] != "" || part[2] == "" || part[n] != "") return 0
-      if (n == 5) return part[3] == " " && part[4] == ENVIRON["GUARD"]
-      if (part[3] != " " || part[4] !~ /\/scripts\/hooks\/run-hook-with-bash\.js$/ || part[5] != " --chain --lifecycle ") return 0
-      for (k = 6; k < n; k += 2) {
-        if (part[k] !~ /\/scripts\/hooks\/(refresh-where-are-we-on-end|telegram-session-end)\.sh$/) return 0
-        if (k + 1 < n && part[k + 1] != " ") return 0
-      }
-      return 1
+      if (name == "pre_tool_call")
+        return n == 5 && part[3] == " " && part[4] == ENVIRON["GUARD"] && val["timeout"] == "10" \
+          && (!("fail_closed" in val) || val["fail_closed"] == "true") \
+          && (bare(val["matcher"]) == ".*" || bare(val["matcher"]) == "write_file|patch|read_file|search_files|terminal|delete_file|remove_file|move_file|rename_file|mcp__.*")
+      if (name != "on_session_finalize" || ENVIRON["AGENT"] != 1 || val["timeout"] != "20" || ("matcher" in val) || ("fail_closed" in val)) return 0
+      hooks = part[4]
+      if (!sub(/\/scripts\/hooks\/run-hook-with-bash\.js$/, "/scripts/hooks/", hooks)) return 0
+      return cmd == "\"" part[2] "\" \"" part[4] "\" --chain --lifecycle \"" hooks "refresh-where-are-we-on-end.sh\" \"" hooks "telegram-session-end.sh\""
     }
     { line[NR] = $0 }
     END {
@@ -141,7 +145,9 @@ without_our_hooks() {
         }
         entries[event]++
         t = line[i]; match(t, /^ *- */)
-        if (ours(i, last, RLENGTH)) { for (k = i; k <= last; k++) drop[k] = 1; gone[event]++ }
+        width = RLENGTH
+        name = line[event]; gsub(/^ *|:.*$/, "", name)
+        if (ours(i, last, width, name)) { for (k = i; k <= last; k++) drop[k] = 1; gone[event]++ }
         i = last
         block[event] = hooks
       }
@@ -152,15 +158,20 @@ without_our_hooks() {
 }
 
 unwire_hermes_guard() {
-  local home="${1%/}" dry="${2:-0}" cfg tmp left rc=0 named=0 did=0 guard soul linked
+  local home="${1%/}" dry="${2:-0}" cfg tmp left rc=0 named=0 did=0 guard soul linked agent
   [ -d "$home" ] || return 0
   guard="$home/$GUARD_REL"
+  if [ -L "$home" ]; then
+    [ ! -f "$guard" ] || echo "  kept what himmel put into $home: that folder is a link"
+    return 0
+  fi
   for cfg in "$home/config.yaml" "$home"/profiles/*/config.yaml; do
     [ -f "$cfg" ] || continue
-    left="$cfg" tmp="" linked=0
+    left="$cfg" tmp="" linked=0 agent=0
+    [ "$cfg" != "$home/profiles/himmel_agent/config.yaml" ] || agent=1
     if [ -L "$cfg" ] || { [ "$cfg" != "$home/config.yaml" ] && { [ -L "$home/profiles" ] || [ -L "${cfg%/*}" ]; }; }; then linked=1; fi
     if [ "$linked" = 0 ] && grep -qF -e parity_guard.py -e /refresh-where-are-we-on-end.sh "$cfg"; then
-      if ! tmp="$(mktemp "$cfg.himmel.XXXXXX")" || ! cp -p "$cfg" "$tmp" || ! without_our_hooks "$cfg" "$guard" > "$tmp"; then
+      if ! tmp="$(mktemp "$cfg.himmel.XXXXXX")" || ! cp -p "$cfg" "$tmp" || ! without_our_hooks "$cfg" "$guard" "$agent" > "$tmp"; then
         echo "  ERROR: could not work on $cfg" >&2
         [ -z "$tmp" ] || rm -f -- "$tmp"
         rc=1

@@ -113,7 +113,7 @@ for name in ('humanizer',):
     assert e['tracked_repo'] in vend and e['pinned_commit'] in vend, name
 # Forks himmel does not use are excluded from the drift inventory.
 excluded = {f['fork_repo'] for f in reg.get('forks', []) if f.get('exclude') is True}
-for fork in ('yotamleo-org/core', 'yotamleo-org/home-assistant.io', 'yotamleo-org/graphify'):
+for fork in ('yotamleo-org/core', 'yotamleo-org/home-assistant.io', 'yotamleo-org/graphify', 'yotamleo-org/hermes-agent'):
     assert fork in excluded, fork + ' needs an exclude row in upstreams.json forks'
 
 assert not (root / 'templates/luna-second-brain/.obsidian/plugins').exists()
