@@ -303,7 +303,7 @@ skill_as_himmel_wrote_it() {
   local f="$TARGET/$1" sha
   cmp -s "$f" "$(project_skill_source "$1")" && return 0
   sha="$(recorded_sha "$f")" && [[ -n "$sha" && "$sha" == "$(prov_sha_file "$f")" ]] && return 0
-  git -C "$HIMMEL_ROOT" cat-file -e "$(git hash-object --no-filters "$f")" 2>/dev/null
+  [[ " $(git -C "$HIMMEL_ROOT" log --format= --raw --no-abbrev -- "templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md" | awk '{printf "%s ", $4}')" == *" $(git hash-object --no-filters "$f") "* ]]
 }
 plan_project_skills() {
   local name place f

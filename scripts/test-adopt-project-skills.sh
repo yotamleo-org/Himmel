@@ -17,7 +17,7 @@ new_fixture "$X" || fail "fixture setup failed"
 P="$X/home/proj"
 if ! { git -C "$P" config user.email t@t && git -C "$P" config user.name t; }; then fail "fixture git settings"; fi
 mkdir -p "$P/.agents/skills/judge"
-printf -- '---\nname: judge\ndescription: mine\n---\nmy own judge\n' > "$P/.agents/skills/judge/SKILL.md"
+cp "$R/.claude/agents/judge.md" "$P/.agents/skills/judge/SKILL.md" || fail "fixture skill"
 cp "$P/.agents/skills/judge/SKILL.md" "$X/mine"
 if ! { git -C "$P" add -A && git -C "$P" commit -q -m fixture; }; then fail "fixture commit"; fi
 [ -e "$X/bin/node" ] || ln -s "$REALNODE" "$X/bin/node" || fail "fixture node"
