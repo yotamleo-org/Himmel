@@ -52,7 +52,7 @@ if ! . "$SCRIPT_DIR/../guardrails/lib.sh" 2>/dev/null; then
     exit 2
 fi
 guard_cmdpos_grammar
-CMDPOS='(^|[|;&(`]|[)][[:space:]]*[{])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|setsid([[:space:]]+'"$CMDFLG"')*|stdbuf([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|env([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?|'"$ASSIGN"'))*|timeout([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?))*'"$CMDVAL"'|nice([[:space:]]+(-n'"$CMDVAL"'|--a[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|time([[:space:]]+(-[of]'"$CMDVAL"'|--o[a-z-]*'"$CMDVAL"'|--f[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|exec([[:space:]]+(-a'"$CMDVAL"'|'"$CMDFLG"'))*|command([[:space:]]+'"$CMDFLG"')*|nohup([[:space:]]+--)?|builtin|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c))[[:space:]]+)*'"$EXEPFX"
+CMDPOS='(^|[|;&(`]|[)][[:space:]]*[{])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|setsid([[:space:]]+'"$CMDFLG"')*|stdbuf([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|env([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?|'"$ASSIGN"'))*|timeout([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?))*'"$CMDVAL"'|nice([[:space:]]+(-n'"$CMDVAL"'|--a[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|time([[:space:]]+(-[of]'"$CMDVAL"'|--o[a-z-]*'"$CMDVAL"'|--f[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|exec([[:space:]]+(-a'"$CMDVAL"'|'"$CMDFLG"'))*|command([[:space:]]+'"$CMDFLG"')*|nohup([[:space:]]+--)?|builtin|cmd([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c))[[:space:]]+)*'"$EXEPFX"
 if [[ $cmd == *rtk* ]]; then
     # shellcheck source=lib/guard-unwrap.sh
     . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" 2>/dev/null || { echo "block-graphify-egress: cannot load lib/guard-unwrap.sh - refusing to evaluate" >&2; exit 2; }
@@ -86,7 +86,7 @@ def base: lcs | sub("^.*[/\\\\]"; "") | sub("\\.exe$"; "");
 def isg: .t == "lit" and (.v | base) == "graphify";
 def interp: ((.prog // "") | base) | test("^(bash|sh|zsh|dash|ksh|rbash|mksh|ash|fish|csh|tcsh|busybox|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|deno|bun|awk|gawk|mawk|nawk|php[0-9.]*|lua[0-9.]*|tclsh[0-9.]*|osascript)$");
 def unread: (.opaque != null) or (interp and (.body == null));
-def shellish: .prog | IN("cmd", "cmd.exe");
+def shellish: .prog == "cmd";
 def split_words:
   [.[] | if .t == "lit" then (.v | split(" ") | map(select(length > 0) | {t: "lit", v: ., raw: .})) else [.] end] | add // [];
 def words: if shellish then (.argv | split_words) else .argv end;

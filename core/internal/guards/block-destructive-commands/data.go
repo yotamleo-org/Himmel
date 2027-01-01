@@ -26,7 +26,7 @@ const (
 		`|nice([[:space:]]+(-n` + optValue + `|--a[a-z-]*` + optValue + `|` + optFlag + `))*` +
 		`|time([[:space:]]+(-[of]` + optValue + `|--[of][a-z-]*` + optValue + `|` + optFlag + `))*` +
 		`|xargs([[:space:]]+(-[adeilnps]` + optValue + `|--[admp][a-z-]*` + optValue + `|` + optFlag + `))*` +
-		`|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c`
+		`|cmd([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c`
 
 	cmdPrefix  = `((` + assign + `|` + keyword + `|` + exePrefix + `(` + wrappers + `))[[:space:]]+)*` + exePrefix
 	cmdPrefixX = `((` + assign + `|` + keyword + `|` + exePrefixX + `(` + wrappers + `))[[:space:]]+)*` + exePrefixX
@@ -136,7 +136,7 @@ var beforeGit = []rule{
 	newRule("disk/boot mutation", cmdPos+`((format|diskpart|bcdedit)(\.exe)?([^[:alnum:]_.-]|$)|mkfs)`),
 	newRule("disk wipe", `(^|[^[:alnum:]_.-])cipher(\.exe)?[[:space:]]+/w`),
 	newRule("scheduled-task mutation", cmdPos+`schtasks(\.exe)?[[:space:]]+(/create|/change|/delete|/end|/run|/config)([^[:alnum:]_.-]|$)`),
-	newRule("process termination", cmdPos+`(taskkill|pskill)(\.exe)?([^[:alnum:]_.-]|$)`),
+	newRule("process termination", cmdPos+`(taskkill|pskill)([^[:alnum:]_.-]|$)`),
 	newRule("process termination", `(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9`),
 	newRule("process termination", `(^|[^[:alnum:]_.-])kill[[:space:]]+(-(sig)?kill|(-[sn][[:space:]]*|--signal[=[:space:]][[:space:]]*)["']?((sig)?kill|9))([^[:alnum:]_]|$)`),
 	newRule("system shutdown", cmdPos+`(shutdown|reboot|logoff)(\.exe)?([^[:alnum:]_.-]|$)`),

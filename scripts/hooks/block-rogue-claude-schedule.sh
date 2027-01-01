@@ -25,7 +25,7 @@
 #   BLOCK when the command BOTH
 #     (a) registers a scheduler job — `schtasks /create`,
 #         a `crontab` write, or `at <time>`, AND
-#     (b) launches the claude EXECUTABLE (claude.exe/.cmd, a `/claude`
+#     (b) launches the claude EXECUTABLE (a `/claude`
 #         or `\claude` binary path, or a bare `claude "<prompt>"` at command
 #         position) — but NOT a mere `.claude/` directory reference,
 #   UNLESS the command routes through a sanctioned arming script (allow).

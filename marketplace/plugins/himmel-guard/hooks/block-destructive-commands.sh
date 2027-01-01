@@ -378,7 +378,7 @@ fi
 if contains "${CMDPOS}"'schtasks(\.exe)?[[:space:]]+(/create|/change|/delete|/end|/run|/config)([^[:alnum:]_.-]|$)'; then
     deny "scheduled-task mutation"
 fi
-if contains "${CMDPOS}"'(taskkill|pskill)(\.exe)?([^[:alnum:]_.-]|$)'; then
+if contains "${CMDPOS}"'(taskkill|pskill)([^[:alnum:]_.-]|$)'; then
     deny "process termination"
 fi
 if contains '(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9'; then

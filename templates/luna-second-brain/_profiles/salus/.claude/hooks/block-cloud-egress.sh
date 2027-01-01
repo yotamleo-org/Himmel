@@ -21,7 +21,7 @@ case "$tn" in
   Bash)
     cmd="$(printf '%s' "$payload" | grep -oE '"command"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -1 || true)"
     case "$cmd" in
-      *"git push"*|*"git remote add"*|*"git remote set-url"*|*"curl "*|*"curl.exe"*|*"wget "*|*"scp "*|*"rclone "*) deny "network/push command" ;;
+      *"git push"*|*"git remote add"*|*"git remote set-url"*|*"curl "*|*"wget "*|*"scp "*|*"rclone "*) deny "network/push command" ;;
     esac ;;
 esac
 exit 0

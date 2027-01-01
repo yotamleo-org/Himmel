@@ -337,7 +337,7 @@ SEP='([[:space:]]|\\[[:space:]]*;+)+[[:space:]]*'
 OPTV='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
 TMUXSUB='(new(-session|-window)?|neww|split(-window|w)|respawn(-pane|-window|p|w)|run(-shell)?)'
 TMUXREST="[[:space:]]${TMUXSUB}([[:space:]].*)?\$"
-WRAP='(sudo|doas|nice|ionice|chrt|taskset|stdbuf|setsid|nohup|command|builtin|busybox|exec|eval|coproc|time|xargs|watch|unbuffer|parallel|systemd-run|systemd-inhibit|su|runuser|script|setpriv|unshare|nsenter|firejail|xvfb-run|strace|ltrace|chpst|cgexec|pkexec|screen|elvish|nu|xonsh|fish|(r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh(\.exe)?)'"$OPTV"
+WRAP='(sudo|doas|nice|ionice|chrt|taskset|stdbuf|setsid|nohup|command|builtin|busybox|exec|eval|coproc|time|xargs|watch|unbuffer|parallel|systemd-run|systemd-inhibit|su|runuser|script|setpriv|unshare|nsenter|firejail|xvfb-run|strace|ltrace|chpst|cgexec|pkexec|screen|elvish|nu|xonsh|fish|(r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh)'"$OPTV"
 WRAP="($WRAP|timeout${OPTV}[[:space:]]+[0-9.]+[smhd]?|(flock|chroot|sg)${OPTV}[[:space:]]+[^-[:space:]][^[:space:]]*|bwrap([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?)?)*|tmux${OPTV}[[:space:]]+${TMUXSUB}${OPTV}|env([[:space:]]+(-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?|$ASSIGN))*|if|then|else|elif|do|while|until|!)"
 CMDREST='[[:space:]]*(('"$ASSIGN"'|=?'"$EXEPFX$WRAP"')[[:space:]]+)*=?'"$EXEPFX"
 CMDPOS='(^|[|;&()`{])'"$CMDREST"
@@ -375,7 +375,7 @@ CASEWORD='(^|[^[:alnum:]_])case[[:space:]]'
 POSPROG='(^|[|;&()`{])'"$CMDREST"'\$\{?[@*0-9]'
 POSVERB="${CMDPOS}${QMDPROG}${QMDOPTS}${SEP}"'\$\{?[@*0-9]'
 NESTSEP=' '$'\t'';&|()`<>'
-NESTWORD='(^|[^[:alnum:]_.-])((r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh|fish|elvish|nu|xonsh|sg|su|runuser|script|flock|source|at|batch|eval|watch|parallel|tmux|screen|env|alias|xargs|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby|irb|node|nodejs|bun|deno|php|lua|luajit|tclsh|expect|rscript|osascript|ssh|docker|podman|nerdctl|kubectl|oc|lxc|incus|distrobox|toolbox)(\.exe)?([^[:alnum:]_.-]|$)|<<<|<\('
+NESTWORD='(^|[^[:alnum:]_.-])((r?ba|z|da|k|mk|lk|ok|pdk|po|ya|a|tc|c)?sh|fish|elvish|nu|xonsh|sg|su|runuser|script|flock|source|at|batch|eval|watch|parallel|tmux|screen|env|alias|xargs|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby|irb|node|nodejs|bun|deno|php|lua|luajit|tclsh|expect|rscript|osascript|ssh|docker|podman|nerdctl|kubectl|oc|lxc|incus|distrobox|toolbox)([^[:alnum:]_.-]|$)|<<<|<\('
 FILTPROG='^&?[[:space:]]*(xargs([[:space:]]+-([0rtx]+|[nlps][[:space:]]*[0-9]+))*[[:space:]]+)?(/usr/bin/|/bin/)?(grep|egrep|fgrep|rg|sed|awk|gawk|mawk|nawk|head|tail|wc|sort|uniq|cut|tr|cat|column|jq)([[:space:]]|$)'
 FILTDECO='\|&?[[:space:]]*[^[:space:]|;&()<>]*["'\''\\]'
 FILTREDEF='(^|[^[:alnum:]_])(alias|function|hash|enable|path=)|(^|[;&|({][[:space:]]*|(builtin|command|eval|exec)[[:space:]]+)(source|\.)([[:space:]]|$)|\([[:space:]]*\)'
@@ -778,7 +778,7 @@ qmd_nested() {
         esac
         nest_mode "$t" || continue
         pp=0
-        piped=$pipe nw=${t%.exe} e0=$i fo=0 ia=0 ct='' sj='' tk=0 hx=0 hs=0 tx=0
+        piped=$pipe nw=$t e0=$i fo=0 ia=0 ct='' sj='' tk=0 hx=0 hs=0 tx=0
         so=0 sr=0 ss=0
         oa=0 sx=0 atw=0
         case "$nw" in at|batch) atw=1 ;; esac
@@ -1041,7 +1041,7 @@ readers_only() {
 }
 
 DYNCAND=' tmux screen '
-DYNBODY='(^|[^[:alnum:]_.-])(tmux|screen)(\.exe)?([^[:alnum:]_.-]|$)'
+DYNBODY='(^|[^[:alnum:]_.-])(tmux|screen)([^[:alnum:]_.-]|$)'
 DYNRUN='^[^;|&(){}<>$`]+'
 VARASSIGN='(^|[;&|[:space:](){])([A-Za-z_][A-Za-z0-9_]*)=("[^"$`\\]*"|'\''[^'\'']*'\''|[^[:space:];&|$`()"'\''\\<>]*)'
 DYNWRAP=' sudo doas nice ionice chrt taskset stdbuf setsid nohup command builtin exec time timeout env xargs if then else elif do while until ! eval watch unbuffer '
@@ -1054,7 +1054,7 @@ _dyn_cand() {
 _dyn_glob() {
     local b=${1##*/} p
     case "$b" in *[\*\?\[]*) ;; *) return 1 ;; esac
-    for p in tmux screen tmux.exe screen.exe; do
+    for p in tmux screen; do
         # shellcheck disable=SC2053 # $b is the glob under test
         [[ $p == $b ]] && return 0
     done

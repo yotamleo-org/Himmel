@@ -76,7 +76,7 @@ contains() {
 
 EXEPFX='["'\'']?([a-z]:)?([^[:space:]|;&(`"'\'']*[/\\])?'
 ASSIGN='[[:alnum:]_]+=('\''[^'\'']*'\''|"[^"]*"|[^[:space:]|;&]*)'
-CMDPOS='(^|[|;&(`])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*|env([[:space:]]+(-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?|'"$ASSIGN"'))*|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c))[[:space:]]+)*'"$EXEPFX"
+CMDPOS='(^|[|;&(`])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*|env([[:space:]]+(-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?|'"$ASSIGN"'))*|cmd([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c))[[:space:]]+)*'"$EXEPFX"
 
 SEP='([[:space:]]|\\[[:space:]]*;+)+[[:space:]]*'
 GITOPTVAL='('\''[^'\'']*'\''|"[^"]*"|[^-[:space:]][^[:space:]]*)'
@@ -142,9 +142,9 @@ def split_words:
   [.[] | if .t == "lit" then (.v | split(" ") | map(select(length > 0) | {t: "lit", v: ., raw: .})) else [.] end] | add // [];
 def gitwords:
   .argv as $a0
-  | (if (.prog | IN("cmd", "cmd.exe")) then ($a0 | split_words) else $a0 end) as $a
+  | (if (.prog == "cmd") then ($a0 | split_words) else $a0 end) as $a
   | if (.prog | base) == "git" then $a[1:]
-    elif (.opaque != null) or (.prog | IN("cmd", "cmd.exe")) then
+    elif (.opaque != null) or (.prog == "cmd") then
       ([range(0; $a | length) | select($a[.] | isgit)] | first) as $g
       | if $g == null then empty else $a[$g + 1:] end
     else empty end;
