@@ -4412,7 +4412,8 @@ for _bwimc_afi in "${!_bwimc_readings[@]}"; do
     [ "$_BWIMC_AF" = "${_bwimc_readings[$_bwimc_afi]}" ] \
         || { _bwimc_readings+=("$_BWIMC_AF"); _bwimc_rmodes+=("${_bwimc_rmodes[$_bwimc_afi]}"); }
 done
-_BWIMC_WRAP_RE='(^|[[:space:]/]|[[:space:]]-[a-z]*s|[[:space:]]--split-string=)(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)(\.exe)?([[:space:]]|$)'
+_BWIMC_WRAP_RE='(^|[[:space:]/])(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)(\.exe)?([[:space:]]|$)'
+_BWIMC_ENV_SPLIT_RE='[[:space:]](-[a-z]*s|--split-string=)(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)([[:space:]]|$)'
 for _bwimc_ri in "${!_bwimc_readings[@]}"; do
 _bwimc_hb="${_bwimc_readings[$_bwimc_ri]}"
 _BWIMC_NLENC="${_bwimc_rmodes[$_bwimc_ri]}"
@@ -6352,7 +6353,7 @@ while IFS= read -r _bwimc_clause; do
         _bwimc_cwd_check_sourced "$_bwimc_cwd"
     fi
     _bwimc_wq="${_bwimc_wrap_lc//[\$\'\"\\]/}"
-    if [ "$_bwimc_interp_seen" = 0 ] && { [[ "$_bwimc_wq" =~ $_BWIMC_WRAP_RE ]] || [[ "$_bwimc_wrap_lc" == *"\$'"* ]]; }; then
+    if [ "$_bwimc_interp_seen" = 0 ] && { [[ "$_bwimc_wq" =~ $_BWIMC_WRAP_RE ]] || [[ "$_bwimc_wq" =~ $_BWIMC_ENV_SPLIT_RE ]] || [[ "$_bwimc_wrap_lc" == *"\$'"* ]]; }; then
         _bwimc_check_interp_body "$_bwimc_wrap_sp" wrap
     fi
 done < <([ "$_bwimc_engine" = ast ] || _bwimc_verb_clauses "$_bwimc_hb")

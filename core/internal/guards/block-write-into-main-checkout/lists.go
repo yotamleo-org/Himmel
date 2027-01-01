@@ -8,7 +8,7 @@ const (
 	maskGitReadWords = ` log status diff show rev-parse ls-files describe blame shortlog cat-file rev-list `
 
 	armVerbRE = `^([^[:space:]]*/)?(sed|eval|bash|sh|zsh|dash|ksh|install|rsync|dd|cp|mv|rm|touch|truncate|tar|gtar|bsdtar|ln|git)(\.exe)?$`
-	wrapRE    = `(^|[[:space:]/]|[[:space:]]-[a-z]*s|[[:space:]]--split-string=)(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)(\.exe)?([[:space:]]|$)`
+	wrapRE    = `(^|[[:space:]/])(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)(\.exe)?([[:space:]]|$)`
 	extractRE = `(^|[^[:alnum:]_.-])(tar|bsdtar|gtar|star|cpio|bsdcpio|pax|unzip|funzip|bsdunzip|7z|7za|7zr|ar|unar|atool|jar|busybox|toybox|python[0-9.]*|perl|ruby|node|php|xargs|bash|sh|zsh|dash|ksh|fish|eval|source|exec|ln|link|cp|mv|rsync|install)(\.exe)?([^[:alnum:]_-]|$)`
 
 	homeAssignRE = `(^|[^A-Za-z0-9_$])HOME[+]?=`
