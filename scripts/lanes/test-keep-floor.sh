@@ -411,6 +411,8 @@ KF_G2_SUITES=(
   scripts/ci/test-impacted-selection.sh
   scripts/cr/test-blast-scope.sh
   scripts/cr/test-clear-cr-marker.sh
+  scripts/cr/test-clear-cr-marker-b.sh
+  scripts/cr/test-clear-cr-marker-c.sh
   scripts/cr/test-pr-check-env.sh
   scripts/handover/test-merge-on-green.sh
   scripts/ci/test-ship-gate-Judge-and-settle.sh
@@ -460,6 +462,8 @@ kf_group2() {
         return 0
       fi
       kf_ok "group 2 $((${#KF_G2_SUITES[@]} - ${#torun[@]})) named suites are covered by this run's CI matrix (not run here)"
+    else
+      echo "the list $KEEP_FLOOR_MANIFEST cannot be read, so all named suites run here"
     fi
   fi
   # shellcheck source=scripts/lib/timeout-bin.sh
