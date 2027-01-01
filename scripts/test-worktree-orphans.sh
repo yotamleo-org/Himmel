@@ -441,6 +441,25 @@ printf 'x\n' > "$WT_DET_PY/.claude/logs/l.log"
 out=$(run_wt prune --dry-run)
 expect "10: detached tree holding only __pycache__ and .claude/logs ignored dirs is reclaimable" "$out" grepq "$out" "would reclaim detached.*detpy"
 
+echo "CASE 10b: --merged-idle-hours keeps a merged tree until it was left alone that long"
+WT_MI_NEW=$(mk_wt minew feat/minew 1) || exit 1
+WT_MI_OLD=$(mk_wt miold feat/miold 1) || exit 1
+ts_25h=$(age_ts '25 hours ago' '-25H') || { echo "setup: no date form for 25 hours ago" >&2; exit 1; }
+MI_GD=$(git -C "$WT_MI_OLD" rev-parse --absolute-git-dir) || exit 1
+touch -t "$ts_25h" "$WT_MI_OLD" "$MI_GD/index" "$MI_GD/HEAD" "$MI_GD/logs/HEAD" || exit 1
+out=$(run_wt prune --dry-run)
+expect "10b: without the flag a merged tree of this minute is prunable" "$out" grepq "$out" -F "would prune feat/minew"
+out=$(run_wt prune --dry-run --merged-idle-hours 24)
+expect "10b: a merged tree of this minute waits" "$out" grepq "$out" -F "KEEP clean-garden: feat/minew ($WT_MI_NEW): merged, but it had git activity within 24 hours"
+expect "10b: a merged tree untouched for 25 hours is prunable" "$out" grepq "$out" -F "would prune feat/miold"
+out=$(run_wt prune --merged-idle-hours 24)
+expect "10b: the real run keeps the one of this minute" "$out" is_dir "$WT_MI_NEW"
+expect "10b: the real run removes the one untouched for 25 hours" "$out" is_gone "$WT_MI_OLD"
+out=$(run_wt prune --only "$WT_MI_NEW" --merged-idle-hours 24)
+expect "10b: the flag is refused with --only" "$out" grepq "$out" -F -- "--merged-idle-hours belongs to a fleet prune"
+out=$(run_wt prune --merged-idle-hours soon)
+expect "10b: a value that is no number is refused" "$out" grepq "$out" -F -- "--merged-idle-hours: needs whole hours"
+
 echo "CASE 11: a prune stopped by its time bound stops between trees and keeps unvisited stuck rows"
 STUCK_TSV="$REPO/.git/sweep-health/stuck.tsv"
 mkdir -p "$(dirname "$STUCK_TSV")"
