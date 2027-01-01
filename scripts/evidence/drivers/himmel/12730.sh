@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the default GPT model is gpt-6.3-astra: the gpt family default and the old gpt slug fallback both name it, and Sol stays a supported model.
+# evidence: the default GPT model is gpt-6.2-sol: the gpt family default and the old gpt slug fallback both name it, and Astra stays a supported model.
 # not-shown: a live Codex or API call on the new default (a paid call needs a key and a network; the lane and resolve suites check the routing picks)
 # not-shown: a per-user preferred GPT model setting, which a separate PR adds
 set -u
@@ -25,21 +25,21 @@ old="$(sm nearest --model gpt-5.5)"
 echo "   nearest supported model for 'gpt-5.5' : $old"
 
 echo
-echo "== 3. Sol stays supported"
-sol="$(cd "$src" && run node scripts/lib/supported-models.cjs check --model gpt-6.2-sol)"
-sol_rc=$?
-if [ "$sol_rc" -eq 0 ] && [ -z "$sol" ]; then
-    sol="supported"
+echo "== 3. Astra stays supported"
+astra="$(cd "$src" && run node scripts/lib/supported-models.cjs check --model gpt-6.3-astra)"
+astra_rc=$?
+if [ "$astra_rc" -eq 0 ] && [ -z "$astra" ]; then
+    astra="supported"
 else
-    sol="$(printf '%s' "$sol" | head -n 1 | cut -c1-120)"
-    [ -n "$sol" ] || sol="check exited $sol_rc without output"
+    astra="$(printf '%s' "$astra" | head -n 1 | cut -c1-120)"
+    [ -n "$astra" ] || astra="check exited $astra_rc without output"
 fi
-echo "   gpt-6.2-sol check                     : $sol"
+echo "   gpt-6.3-astra check                   : $astra"
 
 bad=""
-[ "$fam" = gpt-6.3-astra ] || bad="$bad family-default=$fam"
-[ "$old" = gpt-6.3-astra ] || bad="$bad fallback=$old"
-[ "$sol" = supported ] || bad="$bad sol-unsupported"
+[ "$fam" = gpt-6.2-sol ] || bad="$bad family-default=$fam"
+[ "$old" = gpt-6.2-sol ] || bad="$bad fallback=$old"
+[ "$astra" = supported ] || bad="$bad astra-unsupported"
 
 echo
 if [ -z "$bad" ]; then
