@@ -5,17 +5,17 @@
 # The key never passes through argv, a log or a model context: this script reads
 # it itself and hands it only to the launcher's environment.
 #
-# Usage: measure-credit.sh <A|B> <key-id> <key-source> <remaining-usd-before>
+# Usage: measure-credit.sh <A|B> <key-id> <key-source> <remaining-usd-before> <read-at>
 #   key-source: an op:// reference (read with `op read`) or a private env file
 #               holding one ANTHROPIC_API_KEY=<key> line (never sourced).
-#   remaining-usd-before: the Console's Promotional credits figure, read just now;
+#   remaining-usd-before: the Console's Promotional credits figure, shown at read-at (a time with its zone);
 #               it refreshes the account's snapshot (the gate refuses one older than 600s).
 # Prints only the launcher's verdict, the run's outcome fields and its cost.
 set -u
 set +x
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-[ "$#" -eq 4 ] || { echo "usage: measure-credit.sh <A|B> <key-id> <key-source> <remaining-usd-before>" >&2; exit 2; }
-ACCOUNT="$1" KEY_ID="$2" SOURCE="$3" BEFORE="$4"
+[ "$#" -eq 5 ] || { echo "usage: measure-credit.sh <A|B> <key-id> <key-source> <remaining-usd-before> <read-at>" >&2; exit 2; }
+ACCOUNT="$1" KEY_ID="$2" SOURCE="$3" BEFORE="$4" READ_AT="$5"
 case "$BEFORE" in ""|*[!0-9.]*) echo "measure-credit: remaining-usd must be a plain decimal" >&2; exit 2 ;; esac
 
 case "$SOURCE" in
@@ -25,7 +25,7 @@ case "$SOURCE" in
 esac
 [ -n "$KEY" ] || { echo "measure-credit: no ANTHROPIC_API_KEY in the key source" >&2; exit 2; }
 
-node "$REPO/scripts/api-lane/grant-snapshot.mjs" "$ACCOUNT" "$BEFORE" || exit 2
+node "$REPO/scripts/api-lane/grant-snapshot.mjs" "$ACCOUNT" "$BEFORE" --read-at "$READ_AT" || exit 2
 
 # shellcheck source=../lib/prim.sh
 . "$REPO/scripts/lib/prim.sh" || exit 2
