@@ -722,6 +722,9 @@ func TestGoAloneOnEveryCase(t *testing.T) {
 }
 
 func TestDeletedPeerJobsLiteralIsAnsweredByGo(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Fatal("needs jq: without it the check answers before it reads the command")
+	}
 	w := newWorld(t)
 	for _, cmd := range []string{"/usr/bin/bun /x/scripts/peer-bridge/jobs.ts list", "/usr/bin/bun /x/scripts/peer-bridge/jobs.ts capacity goomal"} {
 		got, err := Check(w.input(testCase{name: "peer-jobs", payload: call(cmd, nil)}))
