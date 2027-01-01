@@ -151,9 +151,9 @@ scripts/cr/file-deferred-issues.sh	errexit	1
 scripts/cr/impacted-suites.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
 scripts/cr/lane-classify.sh	errexit	1
 scripts/cr/pr-check-offbox-keeper.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/cr/pr-check-offbox-keeper.sh	mkdir-claim	8	pre-existing directory creation flagged when adding the lock-claim check
-scripts/cr/pr-check-offbox.guest.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
-scripts/cr/pr-check-offbox.sh	mkdir-claim	4	pre-existing directory creation flagged when adding the lock-claim check
+scripts/cr/pr-check-offbox-keeper.sh	mkdir-claim	10	existing shell command lists and continuations counted by the expanded lock-claim check
+scripts/cr/pr-check-offbox.guest.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
+scripts/cr/pr-check-offbox.sh	mkdir-claim	5	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/cr/test-advisory-rows.sh	mktemp	1
 scripts/cr/test-cr-scores.sh	mktemp	1
 scripts/cr/test-cr-tune.sh	mktemp	1
@@ -195,23 +195,17 @@ scripts/eval/test-harness-run.sh	gnu-flag	2	pre-existing GNU-only shell usage ba
 scripts/eval/test-worktree-latency-curve.sh	errexit	1
 scripts/eval/worker-digest/test-worker-ledger.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/worktree-latency-curve.sh	errexit	1
-scripts/evidence/drivers/himmel/11360.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/11678.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12585.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12704.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12841.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12906.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12907.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12934.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/13840.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13856.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13946.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/14074.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -260,9 +254,11 @@ scripts/guardrails/test-openrouter-read-fence.sh	gnu-flag	1	pre-existing GNU-onl
 scripts/handover/artifact-sync.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/auto-commit.sh	errexit	1
 scripts/handover/auto-commit.sh	mktemp	1
+scripts/handover/chief-kit/auto-go.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/chief-duty-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/close-sweep.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/current-base-interaction.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/go.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/judge-ladder.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
@@ -272,7 +268,6 @@ scripts/handover/chief-kit/size-override.sh	mkdir-claim	1	pre-existing directory
 scripts/handover/chief-kit/status-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait-b.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -283,16 +278,13 @@ scripts/handover/chief-kit/test-go-gates.sh	gnu-flag	1	pre-existing GNU-only she
 scripts/handover/chief-kit/test-go.sh	mktemp	1
 scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
-scripts/handover/chief-kit/test-pr-stall.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-relay-batch.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-size-override.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-succession-tracker.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-b.sh	gnu-flag	9	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-cpu-caches.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-fields.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-holds.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-parked.sh	gnu-flag	7	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-pool-stale.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-queue.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -580,38 +572,10 @@ scripts/install/test-observability-grafana-manifest.sh	errexit	1
 scripts/install/test-observability-stack-manifest.sh	errexit	1
 scripts/install/test-operator-profile-staleness.sh	errexit	1
 scripts/judge-dir.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/judge-dir.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/judge-dir.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/lane-mirror-seed.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lane-mirror-seed.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/lanes/bench/fixtures/T1/input/run-tests.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T2/input/run-tests.sh	mktemp	1
-scripts/lanes/bench/fixtures/T2/input/run-tests.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T4/expected/build.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/deploy.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/lint.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/setup.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/test.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/build.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/deploy.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/lint.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/setup.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/test.sh	errexit	1
-scripts/lanes/bench/fixtures/T5/input/propagation-config.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T5/verify.sh	mktemp	1
-scripts/lanes/bench/fixtures/T7/input/scripts/install-tools.sh	errexit	1
-scripts/lanes/bench/fixtures/T8/input/tests/test_beta.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T9/verify.sh	mktemp	1
-scripts/lanes/bench/scorecard/agg-burn.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/agg-postpin.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/dead-parts.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/extra-metrics.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/ledger-metrics.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/tool-usage.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/worker-over-by-day.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/worker-relaunch.sh	gnu-flag	1
 scripts/lanes/gc-launch-profiles.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lanes/srt-poc/render-settings.sh	errexit	1
-scripts/lanes/srt-poc/test-recorded-run.sh	mktemp	2
 scripts/lanes/tests/test-stop-worker.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lanes/worker-pr-open.sh	errexit	1	renamed from leg-pr-open.sh
 scripts/lib/adopt-test-fixture.sh	mktemp	1
@@ -746,7 +710,7 @@ scripts/luna/qmd-cadence.sh	errexit	1
 scripts/luna/qmd-cadence.sh	gnu-flag	1
 scripts/luna/qmd-embed-model.sh	errexit	1
 scripts/luna/qmd-embed-model.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/luna/qmd-embed-model.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/luna/qmd-embed-model.sh	mkdir-claim	3	existing shell command lists and continuations counted by the expanded lock-claim check
 scripts/luna/qmd-reindex.sh	errexit	1
 scripts/luna/qmd-reindex.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/luna/qmd-staleness.sh	errexit	1
@@ -867,7 +831,6 @@ scripts/test-clean-only.sh	gnu-flag	3	pre-existing GNU-only shell usage baseline
 scripts/test-clean-prune-strays.sh	errexit	1
 scripts/test-clean-prune-strays.sh	mktemp	1
 scripts/test-clean-stray-sweep.sh	errexit	1
-scripts/test-clean-stray-sweep.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-clean-stray-sweep.sh	mktemp	2
 scripts/test-cr-marker-sweep.sh	errexit	1
 scripts/test-cr-marker-sweep.sh	mktemp	1
@@ -878,7 +841,6 @@ scripts/test-himmel-doctor.sh	gnu-flag	1	Existing Linux process fixture checks p
 scripts/test-himmel-doctor.sh	mktemp	77
 scripts/test-himmel-update-axis-b.sh	mktemp	1
 scripts/test-himmel-update-chain.sh	errexit	1
-scripts/test-himmel-update-chain.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-himmel-update-chain.sh	mktemp	1
 scripts/test-himmel-update-check.sh	errexit	1
 scripts/test-himmel-update-hermes.sh	mktemp	1
@@ -938,11 +900,12 @@ scripts/verify/test-t2.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined
 scripts/vm/boat/boat-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/boat/lib/boat-ledger.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/vm/boat/lib/boat-model.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/boat/lib/provider-instabox.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
 scripts/vm/builder-vm-loop.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1
 scripts/vm/ci-runner/guest-provision.sh	errexit	1
-scripts/vm/google/google-pool.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/install-update-e2e.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/vm/lib/lifecycle-guest.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/lib/seed-provenance.sh	errexit	1
 scripts/vm/lib/vm-clone.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -950,7 +913,6 @@ scripts/vm/lifecycle-update-e2e.sh	mkdir-claim	1	pre-existing directory creation
 scripts/vm/microvm/image/guest-agent.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/provenance-roundtrip.sh	gnu-flag	1
 scripts/vm/test-after-report.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/vm/test-lifecycle-update-e2e.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/vm-lease.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/vm-lock.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
 scripts/where-are-we/statusline-rollup.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check

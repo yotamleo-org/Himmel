@@ -12,6 +12,8 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 SUT="$HERE/tick.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/tick-holds-test.XXXXXX")" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
@@ -66,7 +68,7 @@ mkleg() {
     printf '# worker\n' > "$f"
     local b
     for b in "$@"; do printf '%s\n' "$b" >> "$f"; done
-    touch -d "$age minutes ago" "$f"
+    portable_touch_ago "$age" "$f"
     printf '%s' "$f"
 }
 manifest() {
@@ -118,7 +120,7 @@ check 'hreg: no register directory at all: no hreg= field (an adopter that never
 
 mkdir -p "$HREG/$(hesc "$REPO")"
 printf 'ACME-9951\tlab\t/nowhere/ACME-9951-x.md\tbrief\t\n' > "$HREG/$(hesc "$REPO")/$(hesc scripts/h9951.sh)"
-touch -d '2 hours ago' "$HREG/$(hesc "$REPO")/$(hesc scripts/h9951.sh)"
+portable_touch_ago 120 "$HREG/$(hesc "$REPO")/$(hesc scripts/h9951.sh)"
 printf 'ACME-9941\tlab\t/nowhere/ACME-9941-x.md\tbrief\t\n' > "$HREG/$(hesc "$REPO")/$(hesc scripts/check-ci.sh)"
 printf '%s\tdeny\tscripts/check-ci.sh\tACME-9942\tACME-9941\n' "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" > "$HREG/events.log"
 mkdir -p "$W/mirror"

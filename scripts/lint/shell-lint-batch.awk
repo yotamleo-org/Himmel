@@ -380,7 +380,7 @@ function mkdir_claim(s,   target, hit, before, rest, silent) {
     silent = rest ~ /^[^;|&]*2>[[:space:]]*(\/dev\/null|&1)/
     if (before !~ /(^|[^[:alnum:]_-])(if|elif|while|until)[[:space:]][^;]*$/ &&
         before !~ /![[:space:]]+[{(]?[[:space:]]*$/ &&
-        rest !~ /^[^;|]*([|][|][[:space:]]*[{(A-Za-z_]|&&[[:space:]]*(return|exit|continue|break)([^[:alnum:]_-]|$))/ &&
+        rest !~ /^[^;|]*([|][|][[:space:]]*[{(A-Za-z_]|&&[[:space:]]*[^[:space:]])/ &&
         !(silent && rest ~ /^[^;|]*([|][|]|&&)/)) return 0
     if (silent || !match(rest, /^[$][{]?[A-Za-z_][A-Za-z0-9_]*/)) return 1
     hit = substr(rest, 1, RLENGTH)
@@ -388,10 +388,49 @@ function mkdir_claim(s,   target, hit, before, rest, silent) {
     return !(hit in scratch)
 }
 
+function mkdir_claim_list(s,   start, stop, n) {
+    n = length(s)
+    start = 1
+    for (stop = scan_simple_cmd_end(s, 1, n); stop <= n; stop = scan_simple_cmd_end(s, stop + 1, n)) {
+        if (substr(s, stop, 1) != ";") continue
+        if (mkdir_claim(substr(s, start, stop - start))) return 1
+        start = stop + 1
+    }
+    return mkdir_claim(substr(s, start))
+}
+
 function finish_mkdir_claim(following) {
-    if (mkdir_line && following !~ /^([[:space:]]*if[[:space:]]+claim_file[[:space:]]|[[:space:]]*claim_file[[:space:]].*&&[[:space:]]*break([[:space:];]|$))/)
+    if (mkdir_line && following !~ /^[[:space:]]*if[[:space:]]+claim_file[[:space:]]/ &&
+        following !~ /^[[:space:]]*if[[:space:]]+![[:space:]]+claim_file[[:space:]][^;]*;[[:space:]]*then[[:space:]]+(exit|return)([[:space:];]|$)/ &&
+        following !~ /^[[:space:]]*claim_file[[:space:]][^;]*([|][|][[:space:]]*(exit|return)|&&[[:space:]]*(break|return))([[:space:];]|$)/)
         print file[mkdir_file], "mkdir-claim", mkdir_line, mkdir_raw
     mkdir_line = 0
+}
+
+function lint_mkdir(raw, line,   code) {
+    code = strip_prim_messages(raw, 1)
+    if (code !~ /[^[:space:]]/) return
+    if (mkdir_chain != "") {
+        code = mkdir_chain " " code
+        raw = mkdir_chain_raw " " raw
+        line = mkdir_chain_line
+    }
+    if (code ~ /([|][|]|&&)[[:space:]]*$/) {
+        mkdir_chain = code
+        mkdir_chain_raw = raw
+        mkdir_chain_line = line
+        return
+    }
+    mkdir_chain = ""
+    finish_mkdir_claim(code)
+    if (index(code, "=")) scratch_vars(code)
+    if (!index(code, "mkdir") || !mkdir_claim_list(code)) return
+    if (code ~ /^[[:space:]]*if[[:space:]]+mkdir[[:space:]][^;&|]*;[[:space:]]*then[[:space:]]*$/ ||
+        code ~ /^[[:space:]]*mkdir[[:space:]][^;&|]*[|][|][[:space:]]*(exit|return)([[:space:]]+[0-9]+)?[[:space:]]*$/) {
+        mkdir_file = FILENAME
+        mkdir_line = line
+        mkdir_raw = raw
+    } else finding("mkdir-claim", line, raw)
 }
 
 function strip_prim_messages(s, drop_c,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, keep, raw, endp, inner, cleaned) {
@@ -2001,6 +2040,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
 
 FNR == 1 {
     finish_mkdir_claim("")
+    mkdir_chain = ""
     for (v in tracked) delete tracked[v]
     for (v in scratch) delete scratch[v]
     for (v in bash_var) delete bash_var[v]
@@ -2030,6 +2070,7 @@ FNR == 1 {
     primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
     testfile = FILENAME ~ /(^|\/)(test(lib)?-[^\/]*|tests\/.*)$/ && FILENAME !~ /(^|\/)fixtures\//
+    mkdir_advisory = primitives && !testfile && FILENAME !~ /\/evidence\/drivers\//
 }
 {
     previous = prev
@@ -2102,6 +2143,7 @@ FNR == 1 {
             } else {
                 gnu_raw = gnu_buf $0
                 gnu_buf = ""
+                if (mkdir_advisory && hd_head > hd_tail) lint_mkdir(gnu_raw, gnu_start_ln)
                 gnu_code = strip_prim_messages(gnu_raw, 1)
                 if (hd_head > hd_tail && index(gnu_code, "<<")) collect_heredocs(gnu_code)
                 if (hd_head > hd_tail || hd_skip_q[hd_head]) scan_multiline_quote(gnu_raw)
@@ -2122,17 +2164,6 @@ FNR == 1 {
     if (ENVIRON["PRIM_PROBE"] != "") while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
     if (testfile && $0 ~ ENVIRON["COPIED_PROGRAM"]) finding("copied-program", FNR, $0)
-    if (primitives && !testfile && FILENAME !~ /\/evidence\/drivers\//) {
-        if (mkdir_line && code !~ /^[[:space:]]*$/) finish_mkdir_claim(code)
-        if (index(code, "=")) scratch_vars(code)
-        if (index(code, "mkdir") && mkdir_claim(code)) {
-            if (code ~ /^[[:space:]]*if[[:space:]]+mkdir[[:space:]][^;&|]*;[[:space:]]*then[[:space:]]*$/) {
-                mkdir_file = FILENAME
-                mkdir_line = FNR
-                mkdir_raw = $0
-            } else finding("mkdir-claim", FNR, $0)
-        }
-    }
     if (primitives && !has_prim_ok($0) && !has_prim_ok(previous)) {
         if (code ~ ENVIRON["PRIM_TMPDIR"]) finding("prim-tmpdir", FNR, $0)
         if (code ~ ENVIRON["PRIM_LOCK"]) finding("prim-lock", FNR, $0)

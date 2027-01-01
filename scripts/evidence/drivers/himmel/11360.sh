@@ -17,7 +17,7 @@ trap 'rm -rf "$w"' EXIT
 b="$w/b"
 m="$w/mirror"
 mkdir -p "$b" "$m" || fail "no fixture directories"
-note() { echo '# note' > "$b/$1" && touch -d 2026-11-20T10:00:00Z "$b/$1"; }
+note() { echo '# note' > "$b/$1" && TZ=UTC0 touch -t 202611201000 "$b/$1"; }
 ticket() { printf '%s\n' '---' "status: \"$2\"" "statusCategory: \"$2\"" '---' > "$m/$1.md"; }
 for n in 1 2 3 4; do
     note "DEMO-$n-x-RESUME.md" || fail "cannot plant a note"
@@ -27,7 +27,7 @@ ticket DEMO-1 "In Progress"
 ticket DEMO-2 Done
 ticket DEMO-3 "In Progress"
 ticket DEMO-4 "In Progress"
-: > "$m/.cursor.json" && touch -d 2026-11-26T11:00:00Z "$m/.cursor.json"
+: > "$m/.cursor.json" && TZ=UTC0 touch -t 202611261100 "$m/.cursor.json"
 echo '{"ts":"2026-11-21T10:00:00Z","event":"merge","key":"DEMO-3","contract":"no"}' > "$w/events"
 printf '#!/usr/bin/env bash\necho "slug=u__himmel__DEMO-4-x status=OK"\n' > "$w/sweep"
 chmod +x "$w/sweep"

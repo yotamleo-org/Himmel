@@ -70,9 +70,10 @@ Checks:
                 never flagged. Exempt via a same-line `# octal-ok: <reason>`.
   [mkdir-claim] a plain `mkdir` whose exit code decides who comes first, whatever
                 the folder is called: some `mkdir` programs let two callers
-                win. Use `claim_file` from scripts/lib/prim.sh. `mkdir -p`, a
-                folder inside a fresh `mktemp -d` one, tests and proof drivers
-                are fine. `# prim-ok:` does not exempt it; a known place has a
+                win. Use `with_lock` or take a `claim_file` claim before doing
+                the protected work. Ordinary creates inside a fresh temporary
+                folder, `mkdir -p`, tests and proof drivers are fine.
+                `# prim-ok:` does not exempt it; a known place has a
                 baseline row with its reason.
   [kill-after]  a soft kill, then a bare fixed `sleep <n>`, then `kill -9`/`-KILL`
                 (on consecutive code lines, or all on one line). The grace is
