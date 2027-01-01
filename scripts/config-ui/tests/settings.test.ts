@@ -182,6 +182,15 @@ test("the Jira rows read Site, Email, API token, Project key whatever order the 
   expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])).toEqual(["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]);
 });
 
+test("a secret that is not set is plain grey, also the one its own feature needs; one the chosen tracker needs, or that is no real value, is yellow", () => {
+  const [first] = setupData.secrets, tone = (s: object) => /class="st (\w+)"/.exec(panel(cfg("secrets", { setup: { ...setupData, secrets: [{ ...first, name: "TELEGRAM_BOT_TOKEN", ...s }] } })))?.[1];
+  expect(tone({ status: "not-set", required: "optional" })).toBe("off");
+  expect(tone({ status: "not-set", required: "required" })).toBe("off");
+  expect(tone({ name: "JIRA_API_TOKEN", status: "not-set", required: "optional" })).toBe("warn");
+  expect(tone({ status: "placeholder", required: "optional" })).toBe("warn");
+  expect(tone({ status: "set", required: "optional" })).toBe("ok");
+});
+
 test("a secret row keeps save and remove in one actions box so every input ends on the same edge", () => {
   const stored = { ...setupData, secrets: setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, status: "set" } : s)) };
   const forms = [...panel(cfg("secrets", { setup: stored })).matchAll(/<form class="sform" data-setup-form[\s\S]*?<\/form>/g)].map((m) => m[0]);
@@ -190,11 +199,11 @@ test("a secret row keeps save and remove in one actions box so every input ends 
   expect(forms.filter((f) => f.includes("remove")).length).toBe(1);
 });
 
-test("the Secrets tile says Telegram is not set and whether a login exists; the Review tile names who must pass", () => {
+test("the Secrets tile says in plain grey that Telegram is not connected, and whether a login exists; the Review tile names who must pass", () => {
   const html = cfg(null);
-  expect(html).toContain("Telegram not set");
+  expect(html).toContain('<span class="m">Telegram not connected</span>');
   expect(html).toContain("0 of 7 set · login set");
-  expect(cfg(null, { setup: { ...setupData, secrets: setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, status: "set" } : s)) } })).not.toContain("Telegram not set");
+  expect(cfg(null, { setup: { ...setupData, secrets: setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, status: "set" } : s)) } })).not.toContain("Telegram not connected");
   expect(html).toContain("Claude must pass");
 });
 
