@@ -159,7 +159,7 @@ const SEP = String.fromCharCode(31);
 function ownerClasses(rows) {
   if (!rows.length || !knownLoaded) return;
   const input = rows.map((r) => JSON.stringify({ finding_id: r.finding_id, file: r.file, text: r.text })).join("\n") + "\n";
-  const res = cp.spawnSync("bash", [path.join(HERE, "known-findings.sh"), "--classify"], {
+  const res = cp.spawnSync("bash", [path.join(HERE, "..", "handover", "known-findings.sh"), "--classify"], {
     input, encoding: "utf8", maxBuffer: 1 << 30, env: Object.assign({}, process.env, { KNOWN_FINDINGS_FILE: e.KNOWN }),
   });
   if (res.status !== 0) fail("known-findings.sh --classify failed: " + String(res.stderr || res.error || "").trim());

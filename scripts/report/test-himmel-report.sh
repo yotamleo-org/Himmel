@@ -105,7 +105,7 @@ done
 
 LESSONS="$HOME/.himmel/known-findings.local.json"
 eq "lesson file has one class" "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["classes"]))' "$LESSONS")" "1"
-LIST="$(KNOWN_FINDINGS_FILE="$LESSONS" bash "$REPO/scripts/cr/known-findings.sh" --list 2>&1)"
+LIST="$(KNOWN_FINDINGS_FILE="$LESSONS" bash "$REPO/scripts/handover/known-findings.sh" --list 2>&1)"
 eq "known-findings.sh --list loads the lesson file" "$?" "0"
 has "known-findings.sh --list names the lesson" "$LIST" "user-text-mentions-gate-path"
 has "guard-override suggestion names the hook" "$OUT" "guard-pr-check-literal"

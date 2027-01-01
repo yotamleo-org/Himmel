@@ -183,7 +183,7 @@ has "row 2: a preflight that is not PROCEED holds" "$out" "HOLD"
 has "row 2: the hold names the preflight token" "$out" "SKIPPED-BANK"
 stubs PROCEED
 for n in 1 2 3; do
-    printf '{"schema":1,"kind":"claim","run":"7%s-aaaaaaa-1","pr":7%s,"head":"%s","qid":"dsk7%sa","class":"first","model":"claude-opus-5-5","route":"agent","desk_session":"%s","spec_sha256":"x","dispatch_sha256":"x","dispatched_at":"2026-11-28T11:59:00+00:00","lease_until":"2026-11-28T12:19:00+00:00"}\n' "$n" "$n" "$HX" "$n" "$S1" >> "$(RUNS)"
+    printf '{"schema":1,"kind":"claim","run":"7%s-aaaaaaa-1","pr":7%s,"head":"%s","qid":"dsk7%sa","class":"first","model":"claude-opus-5-6","route":"agent","desk_session":"%s","spec_sha256":"x","dispatch_sha256":"x","dispatched_at":"2026-11-28T11:59:00+00:00","lease_until":"2026-11-28T12:19:00+00:00"}\n' "$n" "$n" "$HX" "$n" "$S1" >> "$(RUNS)"
 done
 out="$(D next 2>&1)"
 has "row 2: 3 open claims hold" "$out" "HOLD"

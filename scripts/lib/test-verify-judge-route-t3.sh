@@ -209,7 +209,7 @@ out="$(check_trust j6 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "7d. enabling fallback cannot bless an unmarked route" "$rc" 2
 has "7d. missing fallback evidence" "$out" "same_family_fallback"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j6.log"
-echo '{"models":{"claude-opus-5-6":{"denied_kinds":["judge"]},"claude-opus-5-5":{"denied_kinds":["judge"]},"grok-4.7":{"denied_kinds":["judge"]}},"judge_fallback":{"allow_same_family_fallback":true,"order":[{"provider":"openai","model":"gpt-6.2-sol"}]}}' > "$HIMMEL_LANE_POLICY_PATH"
+echo '{"models":{"claude-opus-5-6":{"denied_kinds":["judge"]},"grok-4.7":{"denied_kinds":["judge"]}},"judge_fallback":{"allow_same_family_fallback":true,"order":[{"provider":"openai","model":"gpt-6.2-sol"}]}}' > "$HIMMEL_LANE_POLICY_PATH"
 fallback="$(node "$ROUTE_JS" ask --kind judge --phase first --delta-class trust --head "$SHA_CODEX" --no-lanes --record --exclude-family openai-codex | jq -er .route_id)"
 bash "$LAUNCH_RECORD" j7 bare codex-t3 judge t3:judge-codex-same gpt-6.2-sol "$fallback" high --provider codex --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 verify_fallback() {
@@ -286,7 +286,7 @@ has "15. refusal names persisted chief GO" "$out" "persisted chief GO"
 j16_dir="$(bash "$JUDGE_DIR" 101 c)" || { bad "16. judge-dir setup failed"; exit 1; }
 printf 'chief persisted audit at %s\n' "$SHA_CODEX" > "$j16_dir/ev.md" || exit 1
 CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
-    bash "$WRITE_VERDICT" go-pr-101 GO "$SHA_CODEX" --pr 101 --evidence-file "$j16_dir/ev.md" --model claude-opus-5-5 --effort high >/dev/null || { bad "16. go-pr-101 fixture write failed"; exit 1; }
+    bash "$WRITE_VERDICT" go-pr-101 GO "$SHA_CODEX" --pr 101 --evidence-file "$j16_dir/ev.md" --model claude-opus-5-6 --effort high >/dev/null || { bad "16. go-pr-101 fixture write failed"; exit 1; }
 out="$(check_trust go-pr-101 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "16. go_trust_verdict directly refuses signed go-pr-* qid as merge trust (rc 2)" "$rc" 2
 has "16. refusal names chief persistence audit record" "$out" "chief persistence audit record"
@@ -332,7 +332,7 @@ rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j1.log" "$HIMMELCTL_CACHE_DIR/launch-log
 j20_dir="$(bash "$JUDGE_DIR" 101)"
 printf 'legacy native claude review at %s\n' "$SHA_CODEX" > "$j20_dir/ev.md"
 CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
-    bash "$WRITE_VERDICT" j20 GO "$SHA_CODEX" --pr 101 --evidence-file "$j20_dir/ev.md" --model claude-opus-5-5 --effort high >/dev/null
+    bash "$WRITE_VERDICT" j20 GO "$SHA_CODEX" --pr 101 --evidence-file "$j20_dir/ev.md" --model claude-opus-5-6 --effort high >/dev/null
 out="$(check_trust j20 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "20. legacy native Claude verdict with route_id: none stays accepted" "$rc" 0
 
@@ -351,14 +351,14 @@ out="$(legacy_route_check '')"; rc=$?
 check "20a. missing legacy declared model is refused" "$rc" 2
 out="$(legacy_route_check unknown)"; rc=$?
 check "20b. unknown legacy declared model is refused" "$rc" 2
-out="$(legacy_route_check claude-opus-5-5 cross-family)"; rc=$?
+out="$(legacy_route_check claude-opus-5-6 cross-family)"; rc=$?
 check "20c. legacy declared Claude verdict is not strict cross-family evidence" "$rc" 2
-out="$(legacy_route_check claude-opus-5-5)"; rc=$?
+out="$(legacy_route_check claude-opus-5-6)"; rc=$?
 check "20d. legacy declared Claude verdict at high is accepted (rc 0)" "$rc" 0
-out="$(legacy_route_check claude-opus-5-5 '' medium)"; rc=$?
+out="$(legacy_route_check claude-opus-5-6 '' medium)"; rc=$?
 check "20e. legacy declared Claude verdict at medium on an unreadable change is refused (rc 2)" "$rc" 2
 has "20e. refusal names the effort" "$out" "below the effort"
-out="$(legacy_route_check claude-opus-5-5 '' '')"; rc=$?
+out="$(legacy_route_check claude-opus-5-6 '' '')"; rc=$?
 check "20f. legacy declared Claude verdict without an effort is refused (rc 2)" "$rc" 2
 
 j21_dir="$(bash "$JUDGE_DIR" 101 b)" || { bad "21. judge-dir setup failed"; exit 1; }
@@ -373,7 +373,7 @@ R22="$(mk_route "$SHA_CODEX")"
 NAT22_SID="44444444-4444-4444-8444-444444444444"
 mkdir -p "$HOME/.claude/projects/nat22" || exit 1
 bash "$LAUNCH_RECORD" j22-nat bare native judge "$NAT22_SID" opus "$R22" high || exit 1
-printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
+printf '{"type":"assistant","message":{"model":"claude-opus-5-6"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
 out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model gpt-5.4 --provider codex --effort high --branch feat/codex-work 2>&1)"; rc=$?
 check "22a. native route refuses non-Claude declared provider/model (rc 2)" "$rc" 2
 has "22a. refusal names non-Claude provider" "$out" "refuses non-Claude provider"
@@ -409,7 +409,7 @@ DJ_J="1111111111111111111111111111111111111111"
 DJ_J2="2222222222222222222222222222222222222222"
 git -C "$FX" checkout -q -b feat/claude-work main && printf '# claude\n' >> "$FX/app.sh" && git -C "$FX" commit -qam "feat: claude-work" || exit 1
 SHA_CLAUDE="$(git -C "$FX" rev-parse feat/claude-work)"
-bash "$SET_FAMILY" --model claude-opus-5-5 --source "t3:author-claude-1" --actor launcher --worktree "$FX" >/dev/null || { echo "FATAL: set-impl-family claude"; exit 1; }
+bash "$SET_FAMILY" --model claude-opus-5-6 --source "t3:author-claude-1" --actor launcher --worktree "$FX" >/dev/null || { echo "FATAL: set-impl-family claude"; exit 1; }
 
 ask_row() {
     jq -nc --arg r "$1" --arg c "$2" --arg ph "$3" --arg dc "$4" --arg h "$5" --arg j "${6:-}" --arg q "${7:-}" \
@@ -490,14 +490,14 @@ check "DJ6. generic T3 lane cannot admit an Antigravity instance" "$rc" 2
 has "DJ6. refusal names API alternative" "$out" "api-gemini"
 
 ask_row aaaaaaaaaad1 standard re-judge finding "$SHA_CODEX" "$DJ_J" dj-q2
-out="$(dj_verify aaaaaaaaaad1 "$SHA_CODEX" dj-opus-c claudeAgent claude-opus-5-5 high claude-t3 feat/codex-work 101)"; rc=$?
+out="$(dj_verify aaaaaaaaaad1 "$SHA_CODEX" dj-opus-c claudeAgent claude-opus-5-6 high claude-t3 feat/codex-work 101)"; rc=$?
 check "DJ7. a deep verdict without the option is admitted" "$rc" 0
 ask_row aaaaaaaaaad2 standard re-judge finding "$SHA_CODEX"
-out="$(dj_verify aaaaaaaaaad2 "$SHA_CODEX" dj-opus-h claudeAgent claude-opus-5-5 high claude-t3 feat/codex-work 101)"; rc=$?
+out="$(dj_verify aaaaaaaaaad2 "$SHA_CODEX" dj-opus-h claudeAgent claude-opus-5-6 high claude-t3 feat/codex-work 101)"; rc=$?
 check "DJ9. a historical ask row (no judged_head) verifies identically" "$rc" 0
 
 ask_row aaaaaaaaaae1 deep first trust "$SHA_CLAUDE"
-out="$(dj_verify aaaaaaaaaae1 "$SHA_CLAUDE" dj-opus-cl claudeAgent claude-opus-5-5 high claude-t3 feat/claude-work 110)"; rc=$?
+out="$(dj_verify aaaaaaaaaae1 "$SHA_CLAUDE" dj-opus-cl claudeAgent claude-opus-5-6 high claude-t3 feat/claude-work 110)"; rc=$?
 check "DJ8a. deep same-family T3 judge without the option is refused" "$rc" 2
 has "DJ8a. refusal names the family" "$out" "matches author family"
 ask_row aaaaaaaaaae2 standard re-judge finding "$SHA_CLAUDE" "$DJ_J" dj-q3
@@ -506,11 +506,11 @@ check "DJ8b. a same-family standard judge under --delta-verified is refused" "$r
 has "DJ8b. refusal names the same family reason" "$out" "matches author family"
 
 LONG_TID="thread:delegated-task:command%3Amcp%3Ajudge%3A$(printf 'a%.0s' $(seq 1 110))"
-mk_thread "$LONG_TID" "claudeAgent" "claude-opus-5-5" high
+mk_thread "$LONG_TID" "claudeAgent" "claude-opus-5-6" high
 RL="$(mk_route "$SHA_CODEX")"
-bash "$LAUNCH_RECORD" jlong bare claude-t3 judge "t3:$LONG_TID" claude-opus-5-5 "$RL" high --provider claudeAgent --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+bash "$LAUNCH_RECORD" jlong bare claude-t3 judge "t3:$LONG_TID" claude-opus-5-6 "$RL" high --provider claudeAgent --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 check "L1. launch-record accepts the long encoded T3 judge id" "$?" 0
-write_t3_verdict jlong GO "$SHA_CODEX" 101 feat/codex-work "$LONG_TID" claudeAgent claude-opus-5-5 high "$RL"
+write_t3_verdict jlong GO "$SHA_CODEX" 101 feat/codex-work "$LONG_TID" claudeAgent claude-opus-5-6 high "$RL"
 check "L2. write-verdict accepts the long encoded T3 judge id" "$?" 0
 out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$RL" "$SHA_CODEX" "t3:$LONG_TID" --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
 check "L3. the verifier passes the long encoded id verbatim to t3 thread show" "$rc" 0
@@ -538,7 +538,7 @@ VJR="$REPO/scripts/lib/verify-judge-route.mjs"
 SHA_X=0000000000000000000000000000000000000001
 ORIGIN="$(bash -c '. "$1" && go_origin_slug "$2" --qualified' _ "$GO_GATE" "$FX")"
 branch_go() {
-    local qid="$1" tid="$2" prov="$3" ans="${4:-GO}" sha="${5:-$SHA_CODEX}" br="${6:-feat/codex-work}" model="${7:-claude-opus-5-5}" eff="${8:-high}" route="${9:-$RB}" jd
+    local qid="$1" tid="$2" prov="$3" ans="${4:-GO}" sha="${5:-$SHA_CODEX}" br="${6:-feat/codex-work}" model="${7:-claude-opus-5-6}" eff="${8:-high}" route="${9:-$RB}" jd
     shift "$(($# < 9 ? $# : 9))"
     [ -s "$TMP/jd-$tid" ] || bash "$JUDGE_DIR" --t3 "$tid" > "$TMP/jd-$tid" || return 1
     jd="$(cat "$TMP/jd-$tid")"
@@ -549,7 +549,7 @@ branch_go() {
 launch() {
     local tid="$1" prov="$2"
     shift 2
-    bash "$LAUNCH_RECORD" "$tid" bare claude-t3 judge "t3:$tid" claude-opus-5-5 "${LAUNCH_ROUTE:-$RB}" high --provider "$prov" "$@"
+    bash "$LAUNCH_RECORD" "$tid" bare claude-t3 judge "t3:$tid" claude-opus-5-6 "${LAUNCH_ROUTE:-$RB}" high --provider "$prov" "$@"
 }
 relaunch() { rm -f "$LOGS"/*.log; launch "$@"; }
 bind_go() { (cd "$FX" && bash "$WRITE_VERDICT" "$1" GO "$SHA_CODEX" --bind --pr 101 2>&1); }
@@ -563,7 +563,7 @@ row() {
     case "$said" in *API*) bad "$name: speaks of an API judge ($said)" ;; esac
 }
 AT=(--head "$SHA_CODEX" --branch feat/codex-work)
-mk_thread judge-br claudeAgent_console-judge claude-opus-5-5 high
+mk_thread judge-br claudeAgent_console-judge claude-opus-5-6 high
 relaunch judge-br claudeAgent_console-judge "${AT[@]}"
 out="$(branch_go bg1 judge-br claudeAgent_console-judge)" || bad "BG setup: $out"
 veto="$(find "$BGROOT" -path '*/verdicts/j14/judge.md')"
@@ -602,7 +602,7 @@ relaunch judge-br claudeAgent_console-judge "${AT[@]}"
 second_record launch judge-br2 claudeAgent_console-judge "${AT[@]}"
 row "BG19. two judges under one route number" 6 "exactly one T3 judge launch record" bind_go bg1
 row "BG20. ...also after the bind" 2 "exactly one T3 judge launch record" check_trust bg1 "$SHA_CODEX" 101
-mk_thread judge-odd mystery_judge claude-opus-5-5 high
+mk_thread judge-odd mystery_judge claude-opus-5-6 high
 relaunch judge-odd mystery_judge "${AT[@]}"
 out="$(branch_go bg2 judge-odd mystery_judge)" || bad "BG21 setup: $out"
 row "BG21. an unknown provider" 6 "no configured judge instance" bind_go bg2
@@ -611,7 +611,7 @@ row "BG22. the signed GO of another judge is no proof" 2 "writer-session does no
 
 n=23
 for prov in claudeAgent_worker-impl claudeAgent_made-up; do
-    mk_thread judge-x "$prov" claude-opus-5-5 high
+    mk_thread judge-x "$prov" claude-opus-5-6 high
     out="$(branch_go "bg$n" judge-x "$prov")" || bad "BG$n setup: $out"
     relaunch judge-x "$prov" "${AT[@]}"
     row "BG$n. $prov is no judge, launch without pr=" 6 "no configured judge instance" bind_go "bg$n"
@@ -621,16 +621,16 @@ for prov in claudeAgent_worker-impl claudeAgent_made-up; do
     JUDGE=judge-x row "BG$n. ...outside a bind it passes this check, as before" 0 "" direct
     n=$((n + 1))
 done
-mk_thread judge-aud claudeAgent_auditor claude-opus-5-5 high
+mk_thread judge-aud claudeAgent_auditor claude-opus-5-6 high
 relaunch judge-aud claudeAgent_auditor "${AT[@]}"
 out="$(branch_go bg25 judge-aud claudeAgent_auditor)" || bad "BG25 setup: $out"
 row "BG25. the second configured judge instance binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg25
-mk_thread judge-bare claudeAgent claude-opus-5-5 high
+mk_thread judge-bare claudeAgent claude-opus-5-6 high
 relaunch judge-bare claudeAgent "${AT[@]}" --pr 101
 out="$(branch_go bg26 judge-bare claudeAgent)" || bad "BG26 setup: $out"
 row "BG26. the bare claudeAgent binds with pr=, as before" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg26
 row "BG26. ...and passes the merge check" 0 "" check_trust bg26 "$SHA_CODEX" 101
-lane_go() { branch_go "$1" "$2" "$3" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --lane --base main; }
+lane_go() { branch_go "$1" "$2" "$3" GO "$SHA_CODEX" feat/codex-work claude-opus-5-6 high "$RB" --lane --base main; }
 lane_bind() { (cd "$FX" && bash "$WRITE_VERDICT" lane-pr101 GO "$SHA_CODEX" --lane --bind --source-qid "$1" --pr 101 2>&1); }
 out="$(lane_go bg41 judge-bare claudeAgent)" || bad "BG41 setup: $out"
 row "BG41. a lane GO of the bare claudeAgent, launch with pr=, binds as before" 0 "/lane-pr101/bind-pr101-$SHA_CODEX.md" lane_bind bg41
@@ -651,7 +651,7 @@ row "BG28. a second judge launched with pr=: the GO of the second" 2 "launch bin
 row "BG28. ...and the bind of the first" 6 "exactly one T3 judge launch record" bind_go bg1
 RJ="$(mk_route "$SHA_CODEX" re-judge)"
 check "BG29. --phase re-judge gives another route number" "$([ "$RJ" != "$RB" ] && echo yes)" yes
-mk_thread judge-br2 claudeAgent_console-judge claude-opus-5-5 high
+mk_thread judge-br2 claudeAgent_console-judge claude-opus-5-6 high
 relaunch judge-br claudeAgent_console-judge "${AT[@]}"
 LAUNCH_ROUTE="$RJ" launch judge-br2 claudeAgent_console-judge "${AT[@]}" --pr 101
 row "BG29. ...then the second judge's GO counts" 0 "" \
@@ -668,9 +668,9 @@ other() {
 CJ=claudeAgent_console-judge
 other 30 "names another branch" "branch does not match" "$CJ" GO "$SHA_CODEX" feat/other
 other 31 "names another model" "model does not match" "$CJ" GO "$SHA_CODEX" feat/codex-work claude-sonnet-5-5
-other 32 "names another effort" "effort does not match" "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 xhigh
+other 32 "names another effort" "effort does not match" "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-6 xhigh
 other 33 "names another provider" "provider does not match" claudeAgent_auditor
-other 34 "names another route number" "route_id does not match" "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RJ"
+other 34 "names another route number" "route_id does not match" "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-6 high "$RJ"
 other 35 "is for another head" "is no GO for head" "$CJ" GO "$SHA_GEMINI"
 other 36 "is a NO-GO" "is no GO for head" "$CJ" NO-GO
 rm "$(find "$BGROOT" -path '*/verdicts/bg36/judge.md')"
@@ -689,11 +689,11 @@ trust_repo() {
     (cd "$FX" && . "$GO_GATE" && go_trust_verdict "$BGROOT" "$1" "$SHA_CODEX" "$REPO" 101 "$BG_NWO")
 }
 relaunch judge-bare claudeAgent "${AT[@]}" --pr 101
-out="$(branch_go bg39 judge-bare claudeAgent GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --repo "$BG_NWO")" || bad "BG39 setup: $out"
+out="$(branch_go bg39 judge-bare claudeAgent GO "$SHA_CODEX" feat/codex-work claude-opus-5-6 high "$RB" --repo "$BG_NWO")" || bad "BG39 setup: $out"
 row "BG39. a GO with repo: and a launch with pr= binds, as before" 0 "bind-pr101-$SHA_CODEX.md" bind_repo bg39
 row "BG39. ...and passes the merge check" 0 "" trust_repo bg39
 relaunch judge-br "$CJ" "${AT[@]}"
-out="$(branch_go bg40 judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --repo "$BG_NWO")" || bad "BG40 setup: $out"
+out="$(branch_go bg40 judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-6 high "$RB" --repo "$BG_NWO")" || bad "BG40 setup: $out"
 row "BG40. a GO with repo: and a launch without pr=" 6 "is missing or unreadable" bind_repo bg40
 
 verdicts="${src%/bg1/judge.md}"
@@ -746,7 +746,7 @@ cp "$verdicts/bg45/judge.md" "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
 row "BG54. the GO of another repository under the same name" 2 "is not the one in the verdict folder" bind_check "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
 row "BG54. ...our own" 0 "" bind_check "$src"
 bound_line() { grep -c '^tests-by-github: yes$' "$verdicts/$1/bind-pr101-$SHA_CODEX.md"; }
-out="$(branch_go pw4 judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --tests-by-github)" || bad "PW4 setup: $out"
+out="$(branch_go pw4 judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-6 high "$RB" --tests-by-github)" || bad "PW4 setup: $out"
 row "PW4. a branch GO with the line binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go pw4
 check "PW4. ...the bound record has the line" "$(bound_line pw4)" 1
 row "PW4. ...and passes the merge check" 0 "" check_trust pw4 "$SHA_CODEX" 101
@@ -824,7 +824,7 @@ row "BG61. ...and without pr= once its judge signs again" 0 "bind-pr101-$SHA_COD
 asked() {
     rm -f "$LOGS"/*.log
     LAUNCH_ROUTE="$1" launch judge-br "$CJ" "${AT[@]}"
-    out="$(branch_go "$2" judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$1")" || bad "$2 setup: $out"
+    out="$(branch_go "$2" judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-6 high "$1")" || bad "$2 setup: $out"
 }
 RP="$(node "$ROUTE_JS" ask --kind judge --delta-class trust --head "$SHA_CODEX" --no-lanes --record | jq -er .route_id)"
 asked "$RP" bg62
@@ -945,16 +945,16 @@ git -C "$FX" config --unset url.https://github.com/.insteadOf
 git -C "$FX" config remote.origin.url "$home_url"
 rm "$(find "$BGROOT" -path '*/verdicts/bg89n/judge.md')"
 
-mk_thread judge-me claudeAgent_console-judge claude-opus-5-5 medium
-mk_thread judge-lo claudeAgent_console-judge claude-opus-5-5 low
+mk_thread judge-me claudeAgent_console-judge claude-opus-5-6 medium
+mk_thread judge-lo claudeAgent_console-judge claude-opus-5-6 low
 eff_thread() {
     local tid="$1" route="$2" eff="$3"
     shift 3
     rm -f "$LOGS"/*.log
-    bash "$LAUNCH_RECORD" me bare claude-t3 judge "t3:$tid" claude-opus-5-5 "$route" "$eff" --provider claudeAgent_console-judge "${AT[@]}" --pr 101 || return 1
+    bash "$LAUNCH_RECORD" me bare claude-t3 judge "t3:$tid" claude-opus-5-6 "$route" "$eff" --provider claudeAgent_console-judge "${AT[@]}" --pr 101 || return 1
     (cd "$FX" && node "$VJR" "$route" "$SHA_CODEX" "t3:$tid" --branch feat/codex-work --pr 101 "$@" 2>&1)
 }
-eff_api() { (cd "$FX" && node "$VJR" --api-preflight "$1" "$SHA_CODEX" anthropic claude-opus-5-5 "$2" feat/codex-work "q-eff-$2" t3:judge-me 2>&1); }
+eff_api() { (cd "$FX" && node "$VJR" --api-preflight "$1" "$SHA_CODEX" anthropic claude-opus-5-6 "$2" feat/codex-work "q-eff-$2" t3:judge-me 2>&1); }
 R3="$(mk_route "$SHA_CODEX" first non-trust)"
 R0="$(mk_route "$SHA_CODEX" first trust)"
 R1J="$(mk_route "$SHA_CODEX" re-judge non-trust)"

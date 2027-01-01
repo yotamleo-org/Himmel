@@ -627,14 +627,11 @@ stale pipeline-cadence runners, C9 scheduler backend (reads
 `scripts/lib/scheduler-backend.sh`; never sudos), C129 periodic state-store freshness
 (`scripts/lib/state-health-registry.tsv`: FAIL when a store is past its limit or its writer's last run failed),
 
-**Cadence runner format twins are platform-specific:**
+**Cadence runner format:**
 `cadence_runner_stamp` (`scripts/lib/cadence-format.sh`, shared by C8 above and
-`himmel-update`'s post-pull STALE nudge) reads only the runner extension the
-CURRENT platform actually executes — `.sh` on Linux/macOS; the `.bat` twin is a
-leftover of the dropped Windows support and is never read. A cadence copied between stations leaves a dormant,
-never-regenerated twin on whichever platform doesn't arm it; that twin is
-invisible to the staleness probe on purpose, so it can never pin a false-stale
-floor on the platform that actually runs the cadence.
+`himmel-update`'s post-pull STALE nudge) reads only the `.sh`
+runners. An old runner of another kind is never read, so it can never pin a
+false-stale floor.
 
 Prints a severity-grouped report (FAIL/WARN/INFO); `--file-issue
 [--repo owner/name]` files ONE deduped consolidated public GitHub issue (resolves
@@ -715,17 +712,14 @@ idempotent `scripts/lib/register-auto-arm-hook.sh`. Tests:
 ## Shared home/vault resolution (`scripts/lib/resolve-user-home.sh`)
 
 Sourced-only, bash-3.2-safe lib exporting `resolve_user_home` (the user home:
-`$HOME`, then `/tmp` as the last resort; a `USERPROFILE` branch left from the
-dropped Windows support, never fires on Linux or macOS) and `default_vault` (honors `LUNA_VAULT_PATH` first — the path
+`$HOME`, then `/tmp` as the last resort) and `default_vault` (honors `LUNA_VAULT_PATH` first — the path
 `adopt.sh` persists and `himmel-doctor` probes — else `<home>/Documents/luna`
 via the resolver above; an explicit `--vault` always overrides at the caller).
 Extracted **verbatim** from `scripts/luna/pipeline-cadence.sh` (Stage 1 PR-A, spec A16), which now sources it instead of carrying its own
 copy. Stage 1 converted **only** `pipeline-cadence.sh`; the remaining
 byte-identical copies scattered across other cadence scripts (e.g.
-`cadence-format.sh`'s `cadence_user_home()`) are tracked as a known follow-up,
-which also found 3 call sites resolving `$HOME` **before** `USERPROFILE` —
-the inverse, and wrong, order — so that follow-up is an audit-then-convert
-pass, never a blind find-and-replace.
+`cadence-format.sh`'s `cadence_user_home()`) are tracked as a known follow-up:
+an audit-then-convert pass, never a blind find-and-replace.
 
 ---
 

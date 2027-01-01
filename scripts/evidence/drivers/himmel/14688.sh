@@ -25,7 +25,7 @@ rc=$?
 echo "a save of the old role: $rc $said"
 [ "$rc" = 3 ] || fail "the old role can still be saved"
 
-hits="$(grep -nE 'graph-key|graph_alert|KIND" [!]?= graphify|ROLE_NOTE = .*graphify|"walk", "graphify"' scripts/api-lane/claude-api.sh scripts/config-ui/public/setup.js scripts/config-ui/api-roles-settings.ts scripts/luna/cadence-alert.sh scripts/state/alerts.mjs scripts/telegram/message-classes.json)"
+hits="$(grep -rnE 'graph-key|graph_alert|KIND" [!]?= graphify|ROLE_NOTE = .*graphify|"walk", "graphify"' scripts/api-lane scripts/config-ui/public/setup.js scripts/config-ui/api-roles-settings.ts scripts/luna/cadence-alert.sh scripts/state/alerts.mjs scripts/telegram/message-classes.json)"
 case $? in
     0) printf '%s\n' "$hits" | cut -c1-120; fail "a special case for the old role is still there" ;;
     1) ;;
