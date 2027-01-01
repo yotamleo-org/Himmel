@@ -34,7 +34,7 @@
 ^scripts/ci/suite-reasons\.tsv$	scripts/cr/test-pr-check-offbox.sh
 ^scripts/state/[^/]*\.mjs$	scripts/cr/test-cr-guarded-closure.sh	wide
 ^scripts/(cr/pr-check-context\.sh|lib/review-paths\.tsv)$	scripts/cr/test-cr-guarded-closure.sh scripts/cr/test-pr-check-pair.sh
-^scripts/cr/pr-check-offbox[^/]*\.sh$	scripts/cr/test-pr-check-offbox*.sh
+^scripts/cr/(test-pr-check-offbox|pr-check-offbox[^/]*)\.sh$	scripts/cr/test-pr-check-offbox*.sh
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
 ^marketplace/plugins/[^/]+/hooks/	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh	wide

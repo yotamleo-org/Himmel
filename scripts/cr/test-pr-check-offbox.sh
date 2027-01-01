@@ -2623,14 +2623,16 @@ case_js_claim() {
     own_anchor
     swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" "PATH=$WORK/stand-ins/login:" "PATH=$CASE/late:$WORK/stand-ins/login:"
     mkdir "$CASE/late" || exit 1
+    program "$CASE/late/nproc" 'echo 2'
+    program "$CASE/late/mkdir" 'case "${!#}" in *.taken) exec '"$(command -v python3)"' -I -c "import os, sys; os.mkdir(sys.argv[1])" "${!#}" 2>/dev/null ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac'
     real_places
     publish "$CASE_NAME"
     write "$T/one.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { appendFileSync("'"$CASE/runs"'", "one\n"); });'
     write "$T/two.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("two", () => { appendFileSync("'"$CASE/runs"'", "two\n"); });'
     jobs_are ok one.test.mjs two.test.mjs
     ask google
-    check "js-claim: with the ordinary mkdir the run counts" ran_at google
-    check "js-claim: with the ordinary mkdir each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
+    check "js-claim: with a mkdir that creates at once the run counts" ran_at google
+    check "js-claim: with a mkdir that creates at once each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
     : >"$CASE/runs"
     program "$CASE/late/mkdir" 'case "${!#}" in *.taken) ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac
 [ ! -e "${!#}" ] || exit 1
@@ -2640,11 +2642,10 @@ for _ in $(seq 100); do [ "$(wc -l <'"'$CASE/looks'"')" -lt 2 ] || break; sleep 
     ask google
     check "js-claim: the run counts" ran_at google
     check "js-claim: with a mkdir that looks first and creates later, each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
-    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" 'lane() {' 'lane() { chmod a-w "$own/groups";'
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" 'lane() {' 'lane() { [ "$i" != 0 ] || claim_file() { return 2; };'
     publish "$CASE_NAME"
-    : >"$CASE/runs"
     ask google
-    check "js-claim: a claim that cannot be made ends the run without a result" test "$rc" = 75 -a ! -s "$CASE/runs"
+    check "js-claim: a claim that one lane cannot make ends the run without a result" test "$rc" = 75
     check "js-claim: it is said" grep -q "a test group cannot be claimed" "$CASE/err"
 }
 case_js_one_lane() {
