@@ -27,7 +27,7 @@ You start the review yourself with `/pr-check`, or in your project with
 
 **Before the pull request opens:**
 
-- A finding goes back to the one who wrote the change. It is repaired, and the reader looks again until it answers `none`. <!-- source: .claude/commands/pr-check.md -->
+- A finding goes back to the one who wrote the change. It is repaired, and in your project the reader looks again until it answers `none`. <!-- source: .claude/commands/pr-check.md -->
 - The judge starts after the reader has answered `none`. In Himmel's own repository both start side by side. <!-- source: .claude/commands/pr-check.md, AGENTS.md -->
 - In your project, after any edit the reader looks again before the judge does. The review is over when both answer `none` on the same commit. <!-- source: .claude/commands/pr-check.md -->
 - In Himmel's own repository only the one who found something looks again, and only at the fix. A fix that adds a file or touches a file its finding did not name goes to both once more. <!-- source: AGENTS.md -->
