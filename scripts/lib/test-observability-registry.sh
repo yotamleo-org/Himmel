@@ -50,7 +50,7 @@ cat > "$HIMMEL_OBSERVABILITY_CONFIG" <<'JSON'
   "expected_tasks": [
     "keep-task"
   ],
-  "vault_path": "C:/vault",
+  "vault_path": "/srv/vault",
   "custom": {
     "enabled": true
   }
@@ -69,14 +69,14 @@ fi
 assert_jq "existing cadence is updated" '.flows[] | select(.name == "graphmap-luna") | .cadence_seconds == 86400' "$HIMMEL_OBSERVABILITY_CONFIG"
 assert_jq "existing flow keys are preserved" '.flows[] | select(.name == "graphmap-luna") | .stall_deadline_seconds == 7200' "$HIMMEL_OBSERVABILITY_CONFIG"
 assert_jq "unrelated flow is preserved" 'any(.flows[]; .name == "keep-flow")' "$HIMMEL_OBSERVABILITY_CONFIG"
-assert_jq "unrelated top-level keys are preserved" '.vault_path == "C:/vault" and .custom.enabled == true' "$HIMMEL_OBSERVABILITY_CONFIG"
+assert_jq "unrelated top-level keys are preserved" '.vault_path == "/srv/vault" and .custom.enabled == true' "$HIMMEL_OBSERVABILITY_CONFIG"
 assert_jq "task is inserted exactly once" '[.expected_tasks[] | select(. == "HIMMEL-GraphMap-Luna")] | length == 1' "$HIMMEL_OBSERVABILITY_CONFIG"
 assert_jq "unrelated task is preserved" 'any(.expected_tasks[]; . == "keep-task")' "$HIMMEL_OBSERVABILITY_CONFIG"
 
 observability_unregister_cadence graphmap-luna HIMMEL-GraphMap-Luna
 assert_jq "deliberate removal unregisters the flow" 'all(.flows[]; .name != "graphmap-luna")' "$HIMMEL_OBSERVABILITY_CONFIG"
 assert_jq "deliberate removal unregisters the task" 'all(.expected_tasks[]; . != "HIMMEL-GraphMap-Luna")' "$HIMMEL_OBSERVABILITY_CONFIG"
-assert_jq "removal preserves unrelated entries" 'any(.flows[]; .name == "keep-flow") and any(.expected_tasks[]; . == "keep-task") and .vault_path == "C:/vault"' "$HIMMEL_OBSERVABILITY_CONFIG"
+assert_jq "removal preserves unrelated entries" 'any(.flows[]; .name == "keep-flow") and any(.expected_tasks[]; . == "keep-task") and .vault_path == "/srv/vault"' "$HIMMEL_OBSERVABILITY_CONFIG"
 
 observability_register_cadence stall-new 604800 HIMMEL-Stall-Task 3600
 assert_jq "register_with_stall_sets_it" '.flows[] | select(.name == "stall-new") | .cadence_seconds == 604800 and .stall_deadline_seconds == 3600' "$HIMMEL_OBSERVABILITY_CONFIG"
