@@ -2911,6 +2911,12 @@ _c45_boot_unit() {
         emit OK C45-qmd-boot-unit "qmd is switched off by the operator (qmd-daemon.off) -- no boot unit wanted"  # t13b-ok: report text only, starts nothing
         return 0
     fi
+    local old
+    old="$(cd "${QMD_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}" 2>/dev/null && grep -lsx 'RemainAfterExit=yes' qmd-daemon.service qmd-daemon-*.service | tr '\n' ' ')"  # t13b-ok: reads unit files only, starts nothing
+    if [ -n "$old" ]; then
+        emit WARN C45-qmd-boot-unit "older login unit that does not restart qmd when it dies: ${old% }" "${fix/--install-boot-unit/--upgrade-boot-units}"
+        return 0
+    fi
     [ "${_C45_LIVE:-0}" = 1 ] || return 0
     [ "$(uname -s 2>/dev/null)" = Linux ] || return 0
     command -v "$sc" >/dev/null 2>&1 || { emit INFO C45-qmd-boot-unit "no systemctl on PATH -- boot unit $unit not checked"; return 0; }
@@ -3908,7 +3914,7 @@ check_c41_mcp_argv_key() {
             | ($t | any(.[]; IN("key","apikey","token","secret","password","passwd","credential","credentials")))
               and (($t | last) | IN("file","path","env","name","dir","var","id") | not);
         def generic: test("^[A-Za-z0-9]{32,}$") and test("[0-9]") and test("[A-Za-z]");
-        def keyval: test("^(sk-[A-Za-z0-9_-]{20,}|fc-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}(\\.[A-Za-z0-9_-]*)?)$") or generic;
+        def keyval: test("^(sk-[A-Za-z0-9_-]{20,}|fc-[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}(\\.[A-Za-z0-9_-]*)?)$") or generic;
         def urlcred: test("[?&][A-Za-z_-]*(key|token|secret|password|passwd|credential)[A-Za-z_-]*=[^&]+"; "i");
         def hits: . as $a
             | range(0; length) as $i

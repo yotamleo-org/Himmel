@@ -8,6 +8,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
@@ -307,36 +309,36 @@ f_drift() {
     done
     printf 'sdrift=%s:abcd1234\n' "$#" >> "$f_dir/focus-drift.txt"
 }
-f_age() { touch -d "$2" "$f_dir/$1"; }
+f_age() { portable_touch_ago "$2" "$f_dir/$1"; }
 f_seven=''"$KP"'-901,'"$KP"'-902,'"$KP"'-903,'"$KP"'-904,'"$KP"'-905,'"$KP"'-906,'"$KP"'-907'
 f_doc v1.0.1
 f_state ok '' 0:0f0f0f0f 0:
 f_drift 901 902 903 904 905 906 907
-f_age focus-state '10 minutes ago'
+f_age focus-state 10
 f_out="$(f_tick)"
 contains 'seven ownerless started tickets with a future due date: stale= names all seven' "$f_out" " stale=7:$f_seven"
 f_state ok '' 0:0f0f0f0f 0:
-f_age focus-drift.txt '10 minutes ago'
-f_age focus-state 'now'
+f_age focus-drift.txt 10
+f_age focus-state 0
 f_out="$(f_tick)"
 not_contains 'a drift file older than the state line leaves the state line as it is' "$f_out" ' stale=7:'
 f_state ok '' 0:0f0f0f0f 0:
 f_drift 901 902 903 904 905 906
 printf 'AWAITING '"$KP"'-909 a release-manager ruling wait since=2026-11-20 ruling=d1 what=x source=ruling | writer=release-manager | fix=none | wait=release-manager\n' > "$f_dir/drift-extra"
 { sed '$d' "$f_dir/focus-drift.txt"; cat "$f_dir/drift-extra"; printf 'sdrift=7:abcd1234\n'; } > "$f_dir/drift-new" && mv -f "$f_dir/drift-new" "$f_dir/focus-drift.txt"
-f_age focus-state '10 minutes ago'
+f_age focus-state 10
 f_out="$(f_tick)"
 contains 'a started ticket a live worker holds has no row and is not named' "$f_out" ' stale=6:'"$KP"'-901,'"$KP"'-902,'"$KP"'-903,'"$KP"'-904,'"$KP"'-905,'"$KP"'-906'
 not_contains 'a ruling wait is not a stuck started ticket' "$f_out" ''"$KP"'-909'
 f_state ok '' 7:abcd1234 7:$KP-901,$KP-902,$KP-903,$KP-904,$KP-905,$KP-906,$KP-907
 f_drift
-f_age focus-state '10 minutes ago'
+f_age focus-state 10
 f_out="$(f_tick)"
 not_contains 'after the dispositions the drift file names none and stale= is gone' "$f_out" ' stale='
 f_state ok '' 0:0f0f0f0f 0:
 f_drift 901 902 903 904 905 906 907
-f_age focus-drift.txt '5 hours ago'
-f_age focus-state '6 hours ago'
+f_age focus-drift.txt 300
+f_age focus-state 360
 f_out="$(f_tick)"
 contains 'a drift file older than 3 h reads partial' "$f_out" " stale=partial:7:$f_seven"
 rm -f "$f_dir/focus-drift.txt" "$f_dir/drift-extra"
@@ -352,7 +354,7 @@ printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$W/bin-node-slow/node"
 chmod +x "$W/bin-node-fail/node" "$W/bin-node-slow/node"
 f_drift 901 902 903 904 905 906 907
 f_state ok '' 0:0f0f0f0f 3:$KP-1,$KP-2,$KP-3
-f_age focus-state '10 minutes ago'
+f_age focus-state 10
 f_out="$(PATH="$W/bin-node-fail:$W/bin-focus6829:$PATH" bash "$SUT" --doc "$f_dir/chief.md" 2>/dev/null)"
 contains 'a newer drift file read by a node that fails leaves the state line' "$f_out" ' stale=3:'"$KP"'-1,'"$KP"'-2,'"$KP"'-3'
 f_t0=$SECONDS
@@ -480,7 +482,7 @@ chmod +x "$cg9247/gh-junk"
 cg_seed
 contains 'a fresh daily result file carries no flag' "$(cg_tick | cadence_of)" ',daily-suites:written:0m:'
 not_contains 'a fresh daily result file is not MISSED' "$(cg_tick | cadence_of | tr ',' '\n' | grep daily-suites)" 'MISSED'
-touch -d '37 hours ago' "$cg_daily"
+portable_touch_ago 2220 "$cg_daily"
 contains 'a daily result file older than 36 hours reads MISSED' "$(cg_tick | cadence_of | tr ',' '\n' | grep daily-suites)" ':37h:'
 contains 'the old daily result file is flagged' "$(cg_tick | cadence_of | tr ',' '\n' | grep daily-suites)" ':MISSED'
 rm -f "$cg_daily" "$cg9247/cache"
@@ -554,20 +556,20 @@ rv_tick() { HIMMEL_FAILURE_REVIEW_DIR="$rv" bash "$SUT" "$@" 2>/dev/null; }
 rv_write() {
     printf '## Failure review\n' > "$rv/failure-review-$1.md"
     printf '%s\n' "$3" > "$rv/failure-review-$1.json"
-    touch -d "$2 ago" "$rv/failure-review-$1.md"  # gnu-ok: Linux-only kit
+    portable_touch_ago "$2" "$rv/failure-review-$1.md"
 }
 rv_json_filed='{"totals":{"rows":100,"classes":4,"workers":9},"classes":[{"class":"denied/a","rows":7,"recurring":false},{"class":"error/b","rows":1,"recurring":false},{"class":"error/c","rows":50,"recurring":true},{"class":"traj/x","rows":9,"recurring":false}],"routing":[{"decision":"filed","class":"denied/a","ticket":"'"$KP"'-9256"},{"decision":"filed","class":"error/c","ticket":"'"$KP"'-9257"},{"decision":"commented","class":"x","ticket":"'"$KP"'-1"},{"decision":"capped","class":"y"}]}'
 rv_json_quiet='{"totals":{"rows":100,"classes":2,"workers":9},"classes":[{"class":"error/b","rows":1,"recurring":false},{"class":"error/c","rows":50,"recurring":true}],"routing":[{"decision":"commented","class":"x","ticket":"'"$KP"'-1"}]}'
-rv_write 2026-11-05 '2 hours' "$rv_json_filed"
+rv_write 2026-11-05 120 "$rv_json_filed"
 same 'a fresh review reads its age, failures, new classes, big new classes and filed keys, and a sidecar with a capped routing row adds no CAPPED flag (decision 593, decision 941)' "$(rv_tick | review_of)" '2026-11-05:2h:100:2:1:'"$KP"'-9256+'"$KP"'-9257'
 contains 'verbose labels the failure review (decision 593)' "$(rv_tick --verbose)" 'failure review: 2026-11-05:2h:100:2:1:'
-rv_write 2026-11-05 '30 hours' "$rv_json_filed"
+rv_write 2026-11-05 1800 "$rv_json_filed"
 same 'a review older than 26 h reads STALE (decision 593)' "$(rv_tick | review_of)" '2026-11-05:30h:100:2:1:'"$KP"'-9256+'"$KP"'-9257:STALE'
-rv_write 2026-11-05 '3 hours' "$rv_json_quiet"
+rv_write 2026-11-05 180 "$rv_json_quiet"
 same 'a 1-count new class files nothing and flags nothing (decision 593)' "$(rv_tick | review_of)" '2026-11-05:3h:100:1:0:-'
 rm -f "$rv/failure-review-2026-11-05.json"
 same 'a review with no sidecar reads ? for the counts (decision 593)' "$(rv_tick | review_of)" '2026-11-05:3h:?:?:?:-'
-rm -f "$rv"/*
+rm -f "$rv/failure-review-2026-11-05.md"
 not_contains 'no review file leaves review= off the line (decision 593)' "$(rv_tick)" 'review='
 rm -rf "$rv"
 
@@ -672,7 +674,7 @@ ph_pdo="$(ph_pd)"
 contains 'a missing holds file reads every give-up line unchecked' "$ph_pdo" '# pool-unresolved unchecked '"$KP"'-49 no holds file'
 contains 'and a bare one too, never an all-clear' "$ph_pdo" '# pool-unresolved unchecked '"$KP"'-4 '
 same 'a slice naming a key is not a give-up line' "$(ph_unres "$ph_pdo" 54)" ''
-ph_holds > /dev/null; touch -d '31 minutes ago' "$ph_file"  # gnu-ok: chief kit is Linux-only
+ph_holds > /dev/null; portable_touch_ago 31 "$ph_file"
 contains 'an old holds file reads every give-up line unchecked' "$(ph_pd)" '# pool-unresolved unchecked '"$KP"'-49 the holds file is older than 30 min'
 ph_holds > /dev/null
 ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: '"$KP"'-4 question operator decision 268 and more'

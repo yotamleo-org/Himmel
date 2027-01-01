@@ -17,6 +17,11 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+REQUIRE_STRACE=${HIMMEL_REQUIRE_STRACE:-0}
+if [ "$REQUIRE_STRACE" = 1 ] && ! command -v strace >/dev/null 2>&1; then
+    echo "FAIL setup: HIMMEL_REQUIRE_STRACE=1 but strace is not on PATH" >&2
+    exit 2
+fi
 
 PASS=0
 FAILN=0
@@ -840,6 +845,7 @@ RO_OUT=''
 RO_ERR=''
 RO_LOG=''
 RO_KILLED=0
+RO_TRACE=''
 run_once() {
     local path=$1 payload=$2 home=$3 setup=$4 args=$5 d payfile target pid wd
     RO_N=$((RO_N + 1))
@@ -857,6 +863,7 @@ run_once() {
     [ "$args" = - ] && args=''
     local -a argv=()
     case "$args" in
+        skip:*) argv=("$target" --himmel-skip "${args#skip:}") ;;
         call:*) argv=("$T/fx/driver.sh" "$target" "${args#call:}") ;;
         '') argv=("$target") ;;
         *)
@@ -864,11 +871,14 @@ run_once() {
             argv=("$target" "${argv[@]}")
             ;;
     esac
+    RO_TRACE=$d/trace
+    local -a tracer=()
+    [ "${S_TRACE:-0}" = 1 ] && tracer=(strace -f -qq -e "trace=openat,open" -o "$RO_TRACE")
     rm -f "$d/killed" "$d/rc"
     (
         set -m
         cd "$d/proj" || exit 1
-        env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$d/proj" TMPDIR="$d/tmp" LANG=C.UTF-8 SPYLOG="$RO_LOG" TRY_INSTALL_POOL="$d/pool" \
+        ${tracer[@]+"${tracer[@]}"} env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$d/proj" TMPDIR="$d/tmp" LANG=C.UTF-8 SPYLOG="$RO_LOG" TRY_INSTALL_POOL="$d/pool" \
             "$BASH_BIN" "${argv[@]}" <"$payfile" >"$RO_OUT" 2>"$RO_ERR" &
         pid=$!
         (sleep "$WATCHDOG"; : > "$d/killed"; kill -9 -- "-$pid" 2>/dev/null) &
@@ -899,6 +909,10 @@ CANARY='def HOSTILE_JQ_CANARY: ;'
 
 setup_shape() { printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"}]}}\n' > "$1/shape.jsonl"; }
 setup_pool() { printf '%s\n' "echo '{\"type\":\"stdout\",\"data\":\"refused\\n\"}'" 'exit 2' > "$2/pool"; }
+setup_note() {
+    mkdir -p "$3/.config/obsidian-second-brain"
+    printf 'OBSIDIAN_VAULT_PATH=%s\n' "$T/vault" > "$3/.config/obsidian-second-brain/.env"
+}
 setup_peer() {
     mkdir -p "$3/.himmel/peer-bridge/taint" "$3/.config/himmel/peer-bridge"
     : > "$3/.himmel/peer-bridge/taint/s-hookjq"
@@ -1073,6 +1087,15 @@ w_rows() {
             bad W4 "env.HOME=$out"
         fi
     fi
+    if want W5; then
+        out=$(HIMMEL_REQUIRE_STRACE=1 PATH="$T/nojq" "$BASH_BIN" "$SELF" --only none 2>&1)
+        src=$?
+        if [ "$src" != 0 ] && has_text "$out" 'HIMMEL_REQUIRE_STRACE=1 but strace is not on PATH'; then
+            ok "W5 with HIMMEL_REQUIRE_STRACE=1 and no strace on PATH this test fails and says so"
+        else
+            bad W5 "rc=$src (want non-zero) out=$out"
+        fi
+    fi
     if want N1; then
         new_home; home=$HOME_OUT
         out=$(env -i HOME="$home" PATH="$T/nojq" "$BASH_BIN" "$RUN_ROOT/scripts/hooks/block-git-stash.sh" < "$T/payloads/pre-bash-stash.json" 2>&1)
@@ -1101,10 +1124,19 @@ g_row() {
     fi
 }
 
+trace_why() {
+    [ "$REQUIRE_STRACE" = 1 ] || return 0
+    if ! grep -q 'open' "$RO_TRACE" 2>/dev/null; then
+        echo " run $1 left no strace record;"
+    elif has_text "$(grep -v -F '"/dev/null/.jq"' "$RO_TRACE")" -E '"([^"]*/)?\.jq"'; then
+        echo " run $1 opened the scratch home's .jq;"
+    fi
+}
+
 S_WHY=''
 s_check() {
     local id=$1 rr=$2 path=$3 payload=$4 setup=$5 args=$6 kind=$7 h1 h2 rc1 rc2 homes1 homes2 calls1 calls2 why=''
-    local save=$RUN_ROOT
+    local save=$RUN_ROOT S_TRACE=$REQUIRE_STRACE
     RUN_ROOT=$rr
     new_home; h1=$HOME_OUT
     hostile_home "$CANARY"; h2=$HOME_OUT
@@ -1114,6 +1146,7 @@ s_check() {
     calls1=$(spy_calls)
     cp "$RO_OUT" "$T/s1.out"
     [ "$RO_KILLED" = 1 ] && why="$why run 1 killed by the watchdog;"
+    why="$why$(trace_why 1)"
     local decided1=0
     decided && decided1=1
     run_once "$path" "$payload" "$h2" "$setup" "$args"
@@ -1121,6 +1154,7 @@ s_check() {
     homes2=$(spy_homes)
     calls2=$(spy_calls)
     [ "$RO_KILLED" = 1 ] && why="$why run 2 killed by the watchdog;"
+    why="$why$(trace_why 2)"
     RUN_ROOT=$save
     [ "$calls1" -ge 1 ] || why="$why run 1 logged no jq call;"
     [ "$calls2" -ge 1 ] || why="$why run 2 logged no jq call;"
@@ -1226,6 +1260,15 @@ m_rows() {
             else
                 bad Sc "the stripped copy failed, but not with the scratch HOME in its spy log: $S_WHY"
             fi
+            if [ "$REQUIRE_STRACE" = 1 ]; then
+                printf '%s\n' '1 openat(5, ".jq", O_RDONLY) = 6' > "$T/relative.trace"
+                if [ -z "$(RO_TRACE=$T/relative.trace trace_why 1)" ]; then bad Sc "a relative open of .jq is not seen"; fi
+                if has_text "$S_WHY" "opened the scratch home's .jq"; then
+                    ok "Sc strace sees the copy with its load line removed open the scratch home's .jq"
+                else
+                    bad Sc "strace saw no open of the scratch home's .jq by the copy with its load line removed: $S_WHY"
+                fi
+            fi
         fi
     fi
 }
@@ -1304,6 +1347,52 @@ tbl_row() {
     if [ $((n_static + n_spy)) -gt 30 ]; then TBL_WHY="$TBL_WHY static plus spy-only is $((n_static + n_spy)), the cap is 30;"; fi
     want TBL || return 0
     if [ -z "$TBL_WHY" ]; then ok "TBL every SITES row has a payload, a closed-set reason or pending, and a file"; else bad TBL "$TBL_WHY"; fi
+}
+
+plugin_row() {
+    local p=$1 payload=$2 setup=$3 args=$4 answer=$5 id="P:$1" tree=$T/plugins home log homes
+    want "$id" || return 0
+    if [ ! -f "$ROOT/$p" ]; then bad "$id" "the file is missing"; return 0; fi
+    rm -rf "$tree"
+    mkdir -p "$tree/marketplace/plugins"
+    cp -R "$ROOT/marketplace/plugins/himmel-guard" "$ROOT/marketplace/plugins/obsidian-triage" "$tree/marketplace/plugins/"
+    local -a words=()
+    if [ "$args" != - ]; then words=(--himmel-skip "$tree/$args") args="skip:$tree/$args"; fi
+    if ! s_check "$id" "$tree" "$p" "$payload" "$setup" "$args" dynamic; then bad "$id" "$S_WHY"; return 0; fi
+    if ! cat "$RO_OUT" "$RO_ERR" | grep -F -- "$answer" >/dev/null || grep -q 'could not answer' "$RO_ERR"; then
+        bad "$id" "the hook did not reach its own answer ($answer): $(head -c 300 "$RO_ERR")"
+        return 0
+    fi
+    new_home; home=$HOME_OUT
+    if [ "$setup" != - ]; then "setup_$setup" - - "$home"; fi
+    log=$T/plugin-spy.log
+    : > "$log"
+    (
+        cd "$tree/${p%/*}" || exit 1
+        env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$T/fx" LANG=C.UTF-8 SPYLOG="$log" "$BASH_BIN" "${p##*/}" ${words[@]+"${words[@]}"}
+    ) < "$T/payloads/$payload.json" >/dev/null 2>&1
+    homes=$(cut -f1 "$log" | sort -u | tr '\n' ' ')
+    if [ "$homes" != "/dev/null " ]; then bad "$id" "started by its bare name from its own folder, jq saw HOME=$homes"; return 0; fi
+    grep -v -F "$FRAGMENT" "$ROOT/$p" > "$tree/$p"
+    if s_check "$id" "$tree" "$p" "$payload" "$setup" "$args" dynamic; then
+        bad "$id" "the copy with its load line removed still passes"
+    elif ! has_text "$S_WHY" "saw HOME=[^;]*$T/homes/"; then
+        bad "$id" "the stripped copy failed, but not with the scratch HOME in its spy log: $S_WHY"
+    elif [ "$REQUIRE_STRACE" = 1 ] && ! has_text "$S_WHY" "opened the scratch home's .jq"; then
+        bad "$id" "strace saw no open of the scratch home's .jq by the stripped copy: $S_WHY"
+    else
+        ok "$id every jq it starts runs with HOME=/dev/null, also when started by its bare name; the copy with its load line removed fails"
+    fi
+}
+
+p_rows() {
+    local g=marketplace/plugins/himmel-guard/hooks
+    mkdir -p "$T/vault/notes"
+    printf '# no frontmatter\n' > "$T/vault/notes/bad.md"
+    jq -nc --arg f "$T/vault/notes/bad.md" '{hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:$f}}' > "$T/payloads/post-write-note.json"
+    plugin_row "$g/block-destructive-commands.sh" pre-bash-rm - - 'destructive command refused'
+    plugin_row "$g/translate-tool-call.sh" pre-bash-rm - "$g/block-destructive-commands.sh" 'destructive command refused'
+    plugin_row marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh post-write-note note - 'has no frontmatter'
 }
 
 load_line() {
@@ -1524,6 +1613,7 @@ w_rows
 g_row G1 scripts/hooks/block-git-stash.sh pre-bash-stash
 g_row G2 scripts/hooks/block-destructive-commands.sh pre-bash-rm
 m_rows
+p_rows
 r6_rows
 tbl_row
 l_rows

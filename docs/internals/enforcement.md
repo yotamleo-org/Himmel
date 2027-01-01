@@ -808,9 +808,10 @@ own hooks keep their entries.
   look at whether the project is a himmel one, an error or a SIGTERM in the runner
   itself, and any end but a silent exit 0 of a guard that must run (the peer desk check may
   also answer a plain `allow`).
-- **Two entries of their own are judged the same way:** those of the agent-native egress
-  check and the peer desk check. Each has its own window under the entry's timeout, 12 s
-  and 7 s.
+- **Three entries of their own are judged the same way:** those of the agent-native egress
+  check, the peer desk check and the infrastructure check where it runs alone. Each has its
+  own window under the entry's timeout: 12 s, 7 s and 12 s. At the limit the check ends
+  together with the processes it started.
 - **An end without a verdict refuses.** For every way of starting the runner `run-node.sh`
   waits for node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends
   with 90 (allowed), 91 (a check ended with another code) or 92 (refused), and `run-node.sh`
@@ -6100,7 +6101,8 @@ error text is scanned too. The
 DETECTION half of the token pair; `block-read-secrets.sh` is the
 PREVENTION half. It scans the whole hook input as text for the gitleaks GitHub
 shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
-82), Google API keys (`AIzaSy` + 33) and Google OAuth access tokens (the
+82), the long `ghs_` form of a GitHub App installation token (100 or more
+letters, digits, `_`, `-` and `.`; it has no checksum), Google API keys (`AIzaSy` + 33) and Google OAuth access tokens (the
 `ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
 one in the result. The GitHub shapes get their own pass over the whole input
 and each Google shape gets another: an `AIzaSy` pass rescans the inside of its

@@ -5,6 +5,10 @@
 
 set -uo pipefail
 
+# shellcheck source=scripts/lib/prim.sh
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/prim.sh" || { echo "shared-branch-lock: cannot load prim.sh" >&2; [ "${BASH_SOURCE[0]}" != "$0" ] || exit 2; return 2; }
+
 _sbl_common_dir() {
     _sbl_dir="$1"
     _sbl_out="$(git -C "$_sbl_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
@@ -88,7 +92,7 @@ shared_branch_lock_acquire() {
     mkdir -p "$_sbl_a_lockroot" 2>/dev/null
 
     # prim-ok: non-blocking acquire that the lock dir itself holds until a later release call (rc 11 when held, rc 2 on a real mkdir error); with_lock scopes a lock to one command.
-    if _sbl_a_mkerr="$(mkdir "$_sbl_a_lockdir" 2>&1)"; then
+    if _sbl_a_mkerr="$(mkdir "$_sbl_a_lockdir" 2>&1 && claim_file "$_sbl_a_lockdir/owner.json" 2>&1)"; then
         _sbl_a_now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         _sbl_a_holder_pid="${SHARED_BRANCH_LOCK_HOLDER_PID:-$$}"
         case "$_sbl_a_holder_pid" in
@@ -102,10 +106,12 @@ shared_branch_lock_acquire() {
             "$(_sbl_json_escape "$_sbl_a_branch")" \
             "$_sbl_a_now" \
             "${_sbl_a_epoch:+,\"acquired_epoch\":$_sbl_a_epoch}" \
-            > "$_sbl_a_lockdir/owner.json" 2>/dev/null; then
+            >| "$_sbl_a_lockdir/owner.json" 2>/dev/null; then
             echo "shared-branch-lock: owner.json write failed (lock held anyway)" >&2
         fi
         return 0
+    elif [ "$?" -eq 2 ]; then
+        rmdir "$_sbl_a_lockdir" 2>/dev/null
     fi
 
     if [ -d "$_sbl_a_lockdir" ]; then

@@ -1,5 +1,5 @@
 [
-  {"name":"github","match":"gh[opusr]_[0-9A-Za-z]{36}"},
+  {"name":"github","match":"ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}"},
   {"name":"github_pat","match":"github_pat_[0-9A-Za-z_]{82}"},
   {"name":"google_api","match":"AIzaSy[A-Za-z0-9_-]{33}"},
   {"name":"google_oauth","match":"ya29\\.[A-Za-z0-9._-]+"},

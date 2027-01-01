@@ -80,7 +80,8 @@ fi
 tmp="$(tmpdir)" || die "cannot create a scratch dir"
 trap 'rm -rf "$tmp"' EXIT
 
-SECRET_RE='(passw|secret|token|api[_-]?key|authoriz|bearer|private[_-]?key|akia[0-9a-z]{8}|ghp_|sk-[a-z0-9])'
+ghs_body="$(printf '[a-z0-9_.-]%.0s' {1..100})"
+SECRET_RE='(passw|secret|token|api[_-]?key|authoriz|bearer|private[_-]?key|akia[0-9a-z]{8}|ghp_|ghs_'"$ghs_body"'|sk-[a-z0-9])'
 redact_stream() {
     awk -v re="$SECRET_RE" '{ if (tolower($0) ~ re) print "[redacted: secret-like line]"; else print }'
 }
