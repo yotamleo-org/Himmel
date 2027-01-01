@@ -28,7 +28,6 @@ func Check(input guards.Input) (guards.Decision, error) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 
-	// Bash also maps CR and LF to spaces, which cannot create these words.
 	line := strings.ToLower(command.Text)
 	if strings.Contains(line, "claude") &&
 		(strings.Contains(line, "schtasks") || strings.Contains(line, "register-scheduled") ||
