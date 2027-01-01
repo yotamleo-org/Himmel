@@ -814,11 +814,14 @@ function restoreOomAdj(unit, dir, env) {
   return failures;
 }
 
-function revertRuntimeCaps(unit, env, sc) {
-  const runtime = env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`;
-  const dir = path.join(runtime, 'systemd', 'user.control', `${unit}.d`);
+function runtimeDropins(unit, env) {
+  return path.join(env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`, 'systemd', 'user.control', `${unit}.d`);
+}
+
+function revertRuntimeCaps(unit, env, sc, props = WARDEN_SLICE_DROPINS) {
+  const dir = runtimeDropins(unit, env);
   let failures = '';
-  for (const prop of WARDEN_SLICE_DROPINS) {
+  for (const prop of props) {
     try {
       fs.rmSync(path.join(dir, `50-${prop}.conf`), { force: true });
     } catch (err) {
@@ -836,7 +839,11 @@ function reset(o) {
   let stdout = '';
   let stderr = '';
   for (const t of touchedUnits(env, o.cls)) {
-    if (!fs.existsSync(t.dir)) continue;
+    if (!fs.existsSync(t.dir)) {
+      // a closed desktop program would come back with the promise
+      if (t.cls === 'desktop' && fs.existsSync(path.join(runtimeDropins(t.unit, env), '50-MemoryLow.conf'))) stderr += revertRuntimeCaps(t.unit, env, sc, ['MemoryLow']);
+      continue;
+    }
     const armed = t.capped && t.unit === `${BATCH_PREFIX}.slice`;
     if (armed) {
       stderr += revertRuntimeCaps(t.unit, env, sc);

@@ -138,6 +138,19 @@ test('reset_of_a_desktop_program_takes_back_its_memory_promise_and_nothing_else'
   assert.deepEqual(b.calls().filter((c) => c.includes('set-property')), ['--user set-property --runtime app-com.example.Chat.scope MemoryLow=0']);
 });
 
+test('reset_of_a_closed_desktop_program_removes_its_memory_promise_so_it_does_not_come_back_with_it', () => {
+  const b = box();
+  const dropins = path.join(b.dir, 'run', 'systemd', 'user.control', 'app-chat.slice.d');
+  fs.mkdirSync(dropins, { recursive: true });
+  for (const prop of ['MemoryLow', 'CPUWeight']) fs.writeFileSync(path.join(dropins, `50-${prop}.conf`), 'x');
+  const gone = (unit) => ({ unit, dir: path.join(b.dir, 'cg', unit), class: 'desktop', oom_adj: false });
+  b.touched([gone('app-chat.slice'), gone('app-never-back.scope')]);
+  const r = b.run(['--class', 'desktop'], { XDG_RUNTIME_DIR: path.join(b.dir, 'run') });
+  assert.equal(r.code, 0, r.all);
+  assert.deepEqual(fs.readdirSync(dropins), ['50-CPUWeight.conf']);
+  assert.deepEqual(b.calls(), ['--user daemon-reload']);
+});
+
 test('reset_class_takes_the_latest_class_of_a_unit', () => {
   const b = box();
   const d = b.scope('t3code-claude-b1.scope', []);
