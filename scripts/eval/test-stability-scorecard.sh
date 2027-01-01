@@ -149,6 +149,14 @@ check "disarm keeps the other job" "$(grep -c 'other-job' "$td/tab")" 1
 [ ! -f "$td/runner/stability-scorecard.sh" ] && ok "disarm removes the runner" || bad "disarm removes the runner"
 bash "$tool" status | grep -q '^not armed' && ok "status reads not armed" || bad "status reads not armed"
 
+two_words() { SCORECARD_CRONTAB="env $td/crontab" HANDOVER_DIR="$td/ho" USER_SLUG=tester bash "$tool" "$@" 2>&1; }
+two_words arm >/dev/null; check "two-word crontab command: arm exits 0" "$?" 0
+check "two-word crontab command: the entry is installed once" "$(grep -c 'HIMMEL-StabilityScorecard' "$td/tab")" 1
+two_words status | grep -q '^ARMED' && ok "two-word crontab command: status reads ARMED" || bad "two-word crontab command: status reads ARMED"
+two_words disarm >/dev/null; check "two-word crontab command: disarm exits 0" "$?" 0
+check "two-word crontab command: the entry is removed" "$(grep -c 'HIMMEL-StabilityScorecard' "$td/tab")" 0
+check "two-word crontab command: the other job is kept" "$(grep -c 'other-job' "$td/tab")" 1
+
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$here/../lib/crontab-locked-rmw.sh"
 printf '#!/usr/bin/env bash\n[ "$1" != - ] || { : >"%s/writing"; sleep 3; }\nexec "%s/crontab" "$@"\n' "$td" "$td" >"$td/slow"

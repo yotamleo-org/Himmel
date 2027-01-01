@@ -40,7 +40,7 @@ class Audit(unittest.TestCase):
                         CADENCE_ALERT_SEND_CMD=str(self.bin / 'notify'),
                         PATH=str(self.bin) + os.pathsep + os.environ['PATH'])
         self.executable('notify', '#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/notified"\n')
-        self.executable('crontab', '#!/bin/sh\nif [ "$1" = -l ]; then\n  if [ -f "$HOME/cron" ]; then cat "$HOME/cron"; else echo "no crontab" >&2; exit 1; fi\nelse cat > "$HOME/cron"; fi\n')
+        self.executable('crontab', '#!/bin/sh\nif [ "$1" = -l ]; then\n  if [ -f "$HOME/cron" ]; then cat "$HOME/cron"; else echo "no crontab for test" >&2; exit 1; fi\nelse cat > "$HOME/cron"; fi\n')
 
     def executable(self, name, text):
         p = self.bin / name

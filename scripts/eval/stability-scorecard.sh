@@ -177,15 +177,18 @@ cmd_run() {
 }
 
 cron_read() {
-    local err
     CRON_TAB=""
     command -v "${CRONTAB_BIN%% *}" >/dev/null 2>&1 || return 0
-    if CRON_TAB="$(export LC_ALL=C; $CRONTAB_BIN -l 2>&1)"; then return 0; fi
-    err="$CRON_TAB"; CRON_TAB=""
-    case "$err" in
-        *"no crontab"*) return 0 ;;
-        *) echo "ERR scorecard: cannot read the crontab: $err" >&2; return 1 ;;
-    esac
+    CRON_TAB="$(export LC_ALL=C; $CRONTAB_BIN -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" && { CRON_TAB=""; return 0; }
+    echo "ERR scorecard: cannot read the crontab: $CRON_TAB" >&2; CRON_TAB=""; return 1
+}
+cron_edit() {
+    local edit="$1" bin
+    # shellcheck disable=SC2086  # the setting may hold a command and its first arguments
+    set -- $CRONTAB_BIN
+    bin="$1"; shift
+    crontab_locked_rmw "$bin" "$edit" "$@"
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 cron_without() { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; }; }
@@ -243,7 +246,7 @@ cmd_arm() {
         printf '%q %q run >> "$log" 2>&1\n' "$(command -v bash)" "$root/scripts/eval/stability-scorecard.sh"
     } >"$runner" || { echo "ERR scorecard: cannot write the runner $runner" >&2; return 4; }
     chmod +x "$runner" || return 4
-    crontab_locked_rmw "$CRONTAB_BIN" arm_edit || return
+    cron_edit arm_edit || return
     echo "stability-scorecard ARMED: $hour:$minute daily — $runner (status: bash scripts/eval/stability-scorecard.sh status)"
 }
 
@@ -265,7 +268,7 @@ cmd_disarm() {
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "${CRONTAB_BIN%% *}" stability-scorecard-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
-    crontab_locked_rmw "$CRONTAB_BIN" cron_without || return 4
+    cron_edit cron_without || return 4
     rm -f "$RUNNER_DIR/stability-scorecard.sh"
     echo "stability-scorecard: disarmed"
 }
