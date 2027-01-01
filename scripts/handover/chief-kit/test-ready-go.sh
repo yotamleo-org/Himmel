@@ -108,6 +108,7 @@ export PATH="$tmp/bin:$tmp/ready-bin:$PATH"
 cat > "$tmp/jira" <<'STUB'
 #!/usr/bin/env bash
 [ "${STUB_JIRA_FAIL:-0}" = 1 ] && exit 1
+case " $* " in *" --json "*) printf '{"key":"%s","fields":{"labels":[]}}\n' "$2"; exit 0 ;; esac
 printf '%s\tTask\t%s\tsummary\n' "$2" "${STUB_JIRA_STATUS:-In Review}"
 STUB
 chmod +x "$tmp/jira"
