@@ -54,8 +54,8 @@ case "${1:-}" in
     there)
         [ $# -eq 3 ] || usage
         digests=$(sed -n 's/^export PHASE_PIN_PROGRAM_[a-z0-9_]*=//p' "$2") || die "cannot read $2"
-        case "$(sed -n 's/^export PHASE_PIN_PROGRAM_//p' "$2" | sed -E 's/=[0-9a-f]{64}$/=digest/' | xargs)" in
-            ''|'darwin_arm64=digest linux_amd64=digest linux_arm64=digest') ;;
+        case "$(sed -n 's/^export PHASE_PIN_PROGRAM_//p' "$2" | sed -E 's/=[0-9a-f]{64}$/=digest/' | tr '\n' ' ')" in
+            ''|'darwin_arm64=digest linux_amd64=digest linux_arm64=digest ') ;;
             *) echo "$2 does not name each system once"; exit 1 ;;
         esac
         for digest in $digests; do
