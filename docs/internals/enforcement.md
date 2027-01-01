@@ -5384,8 +5384,8 @@ leaves no row and no incompleteness mark. A claim that
 cannot be made, or an append that fails, never suppresses the other lane's row.
 A cached plugin from the versions that wrote a row without a claim (0.4.143 to
 0.4.147) next to the new shim can write two rows for one deny until it updates.
-`WEBFETCH_WALLED_LOG=/dev/null` turns the row off; callers that only probe the
-guard (`scripts/cloud/parity-probe.sh`) set it. No reader of this log exists in
+`WEBFETCH_WALLED_LOG=/dev/null` turns the row off, for callers that only probe
+the guard. No reader of this log exists in
 the tree. The URL is not logged, since it can carry a token.
 
 
