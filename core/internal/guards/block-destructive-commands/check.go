@@ -29,7 +29,6 @@ type check struct {
 	lower  string
 	joined string
 	bare   string
-	lead   int
 	libs   libraries
 
 	cwdUnknown bool

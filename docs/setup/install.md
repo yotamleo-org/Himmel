@@ -50,7 +50,7 @@ b) Only if I have Claude Code, for each one: should a short note of every Claude
 c) Only if I named a notes vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. It only reads the vault. If I name no vault, leave the search out and tell me that --with-search adds it later.
 Show me the answers as a table and let me confirm them.
 
-3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew:
+3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew (if it is missing, show me how to install it from https://brew.sh first):
     brew install node git jq python bash uv gitleaks shfmt
 On Debian or Ubuntu:
     sudo apt-get update
@@ -117,7 +117,7 @@ sudo apt-get update
 sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
 ```
 
-**On a Mac**, get the tools from Homebrew. Add `gh` and `bun` if you want them:
+**On a Mac**, get the tools from [Homebrew](https://brew.sh); its page has the one command that installs it. Add `gh` and `bun` if you want them:
 
 ```bash
 brew install node git jq python bash uv gitleaks shfmt
@@ -192,8 +192,9 @@ the secrets in the terminal instead.
 ## Which agents are checked in your project
 
 The checks look at what an agent is about to do. They refuse a call that reads
-a secrets file or edits your project's own checkout. At the end, the installer
-says what each agent has in this project:
+a secrets file, edits your project's own checkout, or merges a pull request
+with open review comments or red tests. At the end, the installer says what
+each agent has in this project:
 
 | Agent | What the install sets up | What you still do |
 |---|---|---|
@@ -201,8 +202,8 @@ says what each agent has in this project:
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
 | Antigravity, Grok Build, Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
-Two things are set up for Claude Code only: open review comments stop a merge,
-and harmless commands run without a question to you.
+One thing is set up for Claude Code only: harmless commands run without a
+question to you.
 
 For Codex the installer adds its files to the `.codex` folder of your project
 and changes no setting of Codex outside it. What it wrote is noted with the
@@ -257,7 +258,7 @@ and its libraries. The install commit adds `scripts/ci/ci-trust-paths.txt`,
 seeded only when absent; your existing trust list is never overwritten. Until
 that list is on your default branch, the gate refuses every merge from a
 session that loads the new settings, including the adoption PR. You merge
-that first adoption PR yourself, outside Claude, in your Git host's web UI
+that first adoption PR yourself, outside your agent, in your Git host's web UI
 (GitHub or Bitbucket) or your own terminal; no agent session merges it.
 
 A **trust path** is a file that decides whether other changes are safe: your
@@ -344,7 +345,8 @@ stops `echo x > a.txt` on `main`, so it reaches Claude Code's normal permission
 flow, and once allowed `a.txt` is written and stays in your working tree until
 you move it to a worktree branch. The installed git hooks run on `git commit`
 and `git push` only. They refuse a commit on `main` or `master` and a direct
-push to either. They do not cover a default branch with another name, a
+push to either, and a commit whose staged changes hold a secret (they need `gitleaks` for that and
+refuse every commit without it). They do not cover a default branch with another name, a
 `git merge` into `main` (a fast-forward makes no commit, and the `commit-msg`
 hook, which does run, lets a clean merge commit through), or the skip-hooks flag
 (`--no-verify`). A project with its own `.pre-commit-config.yaml` gets the
@@ -419,7 +421,7 @@ deal, and most guards have an off switch (see
 | Axis | Choice | What lands | What it requires | What it costs |
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
-| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: local search (`--with-search`: qmd with small local models, a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181) and the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`; qmd search needs `bun`, which `--with-search` brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: local search (`--with-search`: qmd with small local models, a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181) and the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`, and `gitleaks` before the first commit; qmd search needs `bun`, which `--with-search` brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master`, a commit that holds a secret and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
 | | `operator` / `custom` | `all` (57 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |

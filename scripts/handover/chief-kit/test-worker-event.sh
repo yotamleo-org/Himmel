@@ -741,7 +741,11 @@ case "$*" in
 esac
 EOF19
 kpsub "$W/gh19"
-printf '#!/usr/bin/env bash\nprintf "'"$KP"'-1\\tTask\\tIn Review\\tsummary\\n"\n' > "$W/jira19"
+cat > "$W/jira19" <<'EOF19'
+#!/usr/bin/env bash
+case " $* " in *" --json "*) printf '{"key":"%s","fields":{"labels":[]}}\n' "$2"; exit 0 ;; esac
+printf '%s\tTask\tIn Review\tsummary\n' "$2"
+EOF19
 chmod +x "$W/gh19" "$W/jira19" "$AG/scripts/handover/chief-kit/auto-go.sh"
 D19="$W/d19"; mkdir -p "$D19" "$W/root19"
 BRIEF19="$D19/${KP}-9564-N5765f-resumed-2026-11-10-RESUME.md"

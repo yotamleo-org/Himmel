@@ -293,8 +293,6 @@ commands:
                           URL for that session instead (latest: the newest
                           ~/.claude/projects transcript); with no id, the fleet
                           page itself
-                          --project KEY (repeatable) shows only those Jira
-                          projects on the Board
                           --service install|uninstall|status|url runs it as an
                           always-on systemd user unit (himmel-ui.service) on a fixed
                           port with a stable token; url prints the bookmarkable URL
@@ -375,7 +373,7 @@ const ALLOWED_OPTIONS = {
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
-  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun', 'project'],
+  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
   projects: ['json', 'guard'],
   ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
   scope: ['yes', 'dryRun'],
@@ -404,7 +402,6 @@ const OPTION_FLAGS = {
   readOnly: '--read-only',
   agui: '--agui',
   service: '--service',
-  project: '--project',
   verbose: '--verbose',
   noColor: '--no-color',
   noSudo: '--no-sudo',
@@ -545,16 +542,6 @@ function parseArgs(argv) {
           return args;
         }
         args.port = Number(raw);
-        break;
-      }
-      case '--project': {
-        const key = argv[++i];
-        if (key === undefined || key === '' || key.startsWith('-')) {
-          console.error('himmelctl: --project requires a Jira project key');
-          process.exitCode = 2;
-          return args;
-        }
-        args.project = [...(args.project || []), key];
         break;
       }
       case '--service': {
@@ -4039,10 +4026,6 @@ function cmdUi(args) {
     console.error('himmelctl: ui: --read-only does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --read-only` in the foreground.');
     return 2;
   }
-  if (args.service && args.project) {
-    console.error('himmelctl: ui: --project does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --project KEY` in the foreground.');
-    return 2;
-  }
   const agentReadOnly = args.readOnly && !args.service && !args.agui && args.port === null;
   if (!args.allowAgentSession && !agentReadOnly && inClaudeSession()) {
     console.error('himmelctl: ui: operator-only; refused inside a Claude session (CLAUDECODE / CLAUDE_CODE_* is set). Only a plain `ui --read-only` (no --port, --agui or --service) starts here. Run it from your own terminal, or pass --allow-agent-session to override.');
@@ -4072,7 +4055,7 @@ function cmdUi(args) {
     }
   }
   const agui = run === 'fleet' ? ['--agui'] : run ? ['--agui', run] : [];
-  const serverArgs = [server, '--port', String(args.port === null ? 0 : args.port), ...(args.readOnly ? ['--read-only'] : ['--build-if-missing']), ...agui, ...(args.project || []).flatMap((key) => ['--project', key])];
+  const serverArgs = [server, '--port', String(args.port === null ? 0 : args.port), ...(args.readOnly ? ['--read-only'] : ['--build-if-missing']), ...agui];
   return new Promise((resolve) => {
     const child = require('child_process').spawn('bun', serverArgs, { stdio: 'inherit' });
     for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child.kill(sig));

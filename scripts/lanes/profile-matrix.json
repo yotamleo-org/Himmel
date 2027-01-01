@@ -28,6 +28,7 @@
       "lane": "codex-t3",
       "wiringFiles": [
         ".codex/hooks.json",
+        ".codex/hook-chains.conf",
         ".codex/run-hook.sh",
         ".codex/codex-hook-adapter.sh"
       ],
