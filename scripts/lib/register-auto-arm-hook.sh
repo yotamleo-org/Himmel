@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 # register-auto-arm-hook.sh <settings.json> <hook-command> [--assume-yes]
-#
-# Idempotently register the auto-arm-on-cap PreToolUse hook (matcher "*") in a
-# Claude Code settings.json. Adapted from ubuntu.sh's inline registration block
-# and used by macos.sh, with a hermetic test of its own. ubuntu.sh
-# keeps its own copy (surgical — not refactored), so the two can drift; keep this
-# jq idempotency logic in sync if ubuntu.sh's changes. bash-3.2-safe, atomic
-# write (temp + mv), validates jq output before write.
-#
-# --assume-yes skips the interactive confirm (used by hermetic tests + the
-# MACOS_ASSUME_YES installer seam). Without it the script prompts [Y]/n.
-#
-# Exit: 0 = registered OR already present OR user declined; 1 = error.
+# Exit: 0 registered, already present or declined; 1 error.
 set -euo pipefail
 
 # shellcheck source=scripts/lib/settings-write.sh

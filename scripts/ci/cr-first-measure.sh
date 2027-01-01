@@ -1,32 +1,17 @@
 #!/usr/bin/env bash
 # scripts/ci/cr-first-measure.sh
-#
-# How much CI does a CodeRabbit finding waste? Over the last N merged PRs, read
-# every pull_request ci.yml run, CodeRabbit's verdict on each run's head, and
-# the jobs each run started, then print:
-#
-#   pr=<n> runs=R superseded=S cr_superseded=C cr_superseded_jobs=J cr_superseded_min=M
-#   cr-first: prs=P runs=R superseded=S cr_superseded=C
-#   cr-first: heads=H flagged=F clean=K skipped=K rate_limited=L absent=A
-#   cr-first: review_latency_min n=N median=X p90=Y p70=Z
-#   cr-first: cr_superseded_jobs=J cr_superseded_min=M superseded_jobs=J superseded_min=M total_jobs=J total_min=M jobs_per_pr=X
-#
-# superseded    = a later run on this PR is at a different head.
-# cr_superseded = superseded AND CodeRabbit posted >=1 actionable comment on
-#                 this run's head: the run a CodeRabbit-first trigger never starts.
-# Head verdict, first match wins: flagged (a review at this head with
-#   "Actionable comments posted: N>0"), clean (a CodeRabbit success status that
-#   is not a skip), rate_limited (a "Rate Limit Exceeded" comment between this
-#   head's first run and the next head's), skipped (only skip statuses), absent.
-# Latency = the head's first run created_at to its first non-skip success
-#   status: push to review, the wait a CodeRabbit-first trigger would add.
-# Jobs/minutes count only jobs that started (attempts included), minutes are
-#   completed_at - started_at.
-#
-# Usage: cr-first-measure.sh [-R owner/repo] [--limit N] [--dump FILE]
-#        cr-first-measure.sh --bundle FILE [--until ISO]   (re-analyse a --dump, no API)
-# Read-only. Any API error exits 1: a measurement with holes is not a number.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+cr-first-measure.sh: how much CI do CodeRabbit findings waste over the last merged PRs? It only reads GitHub.
+Usage: cr-first-measure.sh [-R owner/repo] [--limit N] [--dump FILE]
+       cr-first-measure.sh --bundle FILE [--until ISO]    (re-analyse a --dump, no API)
+--limit: how many merged PRs (default 50). --dump: write the raw data to FILE, replacing it.
+Exit: 0 report printed, 1 an API or input error (no partial numbers), 2 usage.
+EOF
+  exit 0 ;;
+esac
 
 usage() { echo "usage: cr-first-measure.sh [-R owner/repo] [--limit N] [--dump FILE] | --bundle FILE [--until ISO]" >&2; exit 2; }
 

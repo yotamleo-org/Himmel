@@ -1,31 +1,20 @@
 #!/usr/bin/env bash
 # scripts/ci/plan-shards.sh — how many shell-unit shards, out of at most <n>,
-# the current selection needs, and which of them have a suite to run. Prints
-# GITHUB_OUTPUT lines:
-#   shards=[1,3]          JSON list for the shard job's matrix
-#   absent_shards=2 4     the others, for shard-manifest-verify.sh --absent-ok
-#   shard_total=4         the N every shard runs as --shard <k>/N
-#
-# Usage: plan-shards.sh <n> [<scan root>] [-- <runner args>]   (root defaults .)
-#
-# Sizing: one run-shell-tests.sh --list (the runner args pass through, e.g.
-# --impacted <range>) gives the selected suites; the duration ledger the
-# runner bin-packs with gives their cost. The same LPT pack is simulated for
-# every N in 1..n and the smallest N whose longest shard fits in
-# max(TARGET_S, longest shard at n) wins: a small selection takes few runners,
-# a large one keeps all n. LPT places the first N suites in N distinct shards,
-# so every one of the N shards has work.
-#
-# FAIL-CLOSED: a --list that fails or lacks its summary footer, or a ledger
-# with no valid duration to size a non-empty selection by, falls back to
-# N = n and one shard-has-work.sh probe per shard, run in parallel, each asked
-# under the same runner args as the --list that failed. A probe
-# that fails, prints nothing or prints anything but `has_work=false` leaves
-# the shard in the list. A shard wrongly left out is still caught downstream:
-# the aggregator's manifest accounting demands every selected suite ran once.
-#
+# the current selection needs, and which of them have a suite to run.
 # Platform guard: bash 3.2+; Linux CI is the only caller.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+plan-shards.sh: how many shell-unit shards, at most <n>, the selection needs, and which have work.
+Usage: plan-shards.sh <n> [<scan root>] [-- <runner args>]    (root defaults .)
+Prints shards=[..], absent_shards=.. and shard_total=.. lines. When the listing or the ledger cannot
+be read it plans all <n> and probes each shard.
+Variables: SUITE_DURATIONS (ledger file).
+Exit: 0 plan printed, 2 usage (this text too) or no scratch directory.
+EOF
+  exit 2 ;;
+esac
 
 TARGET_S=90
 LANES=4

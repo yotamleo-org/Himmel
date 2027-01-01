@@ -703,9 +703,6 @@ unrun="$(
     eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$ROOT/scripts/cr/impacted-suites.sh")"
     git -C "$ROOT" ls-files -z '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$T/js-tests" && [ -s "$T/js-tests" ] || echo "the file list is empty"
     while IFS= read -r -d '' f; do
-        if [[ "$f" == scripts/telemetry/tests/*.test.mjs && "$f" != scripts/telemetry/tests/*/* ]]; then
-            continue
-        fi
         runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
     done < "$T/js-tests"
 )"

@@ -1,29 +1,20 @@
 #!/usr/bin/env bash
-# scripts/ci/check-manifest-coverage.sh — assert Dependabot watches every
-# dependency manifest the repo tracks, and that each watched directory carries a
-# release-age buffer.
-#
-#   1. coverage   every package.json has an npm entry in .github/dependabot.yml
-#                 for its directory, every requirements*.txt a pip entry, every
-#                 Dockerfile a docker entry — or sits under an EXEMPT prefix below.
-#   2. age buffer a watched directory holding a bun lockfile has a bunfig.toml
-#                 with [install] minimumReleaseAge >= 3 days (seconds), one with
-#                 a package-lock.json has an .npmrc with min-release-age >= 3
-#                 (days), one with a pip requirements file has a uv.toml with
-#                 exclude-newer = "<N> days", N >= 3.
-#   3. labels     every updates entry sets labels: [].
-#
-# CI also checks lockfile ages with check-lockfile-release-age.mjs,
-# independently of the installed npm version and its .npmrc support.
-#
-# Usage:
-#   check-manifest-coverage.sh [repo-root]    # default: the checkout this lives in
-#
-# Exit codes:
-#   0 — every manifest is covered and buffered
-#   1 — at least one violation (each is printed as `ERROR: ...`)
-#   2 — the scan itself failed (no .github/dependabot.yml under the root)
+# Asserts Dependabot watches every tracked manifest and each watched directory has a release-age buffer.
+# Exit: 0 covered and buffered, 1 violations, 2 the scan itself failed.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-manifest-coverage.sh: Dependabot watches every dependency manifest, and each watched directory
+with a bun or npm lockfile, and each pip one, has a release-age buffer of at least 3 days.
+Usage: check-manifest-coverage.sh [repo-root]    (default: this checkout)
+Buffers: bunfig.toml minimumReleaseAge (bun), .npmrc min-release-age (npm), uv.toml exclude-newer (pip).
+Every dependabot updates entry sets labels: []. Exempt prefixes are listed in the script.
+Exit: 0 covered and buffered, 1 violations (ERROR lines), 2 no .github/dependabot.yml under the root
+or its files cannot be listed.
+EOF
+  exit 2 ;;
+esac
 
 ROOT="$(cd "${1:-$(dirname "$0")/../..}" 2>/dev/null && pwd -P)" # swallow-ok: a missing root falls through to the dependabot.yml error below
 DEP="$ROOT/.github/dependabot.yml"

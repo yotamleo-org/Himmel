@@ -1,16 +1,5 @@
 name: Docs check
 
-# Runs the docs suites, the tests that compare a docs page to the code, before
-# the site publishes. Pages calls this workflow as its `docs-check` job and its
-# deploy needs it, so a page that disagrees with the code holds the site at its
-# last good version. It also runs on its own schedule (30 minutes before Pages)
-# so a red opens its own `wf:docs-check` issue (workflow-red-list.txt).
-#
-# One job per suite: the red-issue report lists failed jobs, so the job name
-# carries the page the suite checks ("<n> pages" when it checks several).
-# The jobs run in the same pinned CI image as the sweep's shell-unit shards and
-# take no secret, no input and no `if:`: a skipped or soft step would pass a red.
-# Static suite: scripts/ci/test-docs-check-workflow.sh.
 on:
   workflow_call:
   schedule:

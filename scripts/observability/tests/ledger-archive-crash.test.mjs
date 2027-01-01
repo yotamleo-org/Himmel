@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acquireIngestLock } from '../../telemetry/db.mjs';
 import * as engine from '../ledger-archive.mjs';
 
 const parent = process.env.HIMMEL_TMP_ROOT || join(process.env.HOME, 'himmel_tmp', 'archive-tests');
@@ -16,7 +15,7 @@ const root = fs.realpathSync(fs.mkdtempSync(join(parent, 'archive-test-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 for (const name of ['home', 'tmp', 't3']) fs.mkdirSync(join(root, name));
 Object.assign(process.env, { HOME: join(root, 'home'), HIMMEL_TMP_ROOT: root, TMPDIR: join(root, 'tmp'),
-  SQLITE_TMPDIR: join(root, 'tmp'), HIMMEL_TELEMETRY_DB_DIR: join(root, 'store'), T3CODE_HOME: join(root, 't3'),
+  SQLITE_TMPDIR: join(root, 'tmp'), T3CODE_HOME: join(root, 't3'),
   HIMMEL_USAGE_STORE: join(root, 'usage'), HIMMEL_EVAL_RUNS_LEDGER: join(root, 'eval.jsonl'),
   CR_LEDGER: join(root, 'cr.jsonl'), RUN_HOOK_CHAIN_RUN_LOG: join(root, 'hooks.jsonl'),
   HIMMEL_LEDGER_REGISTRY: join(root, 'registry.json') });
@@ -116,7 +115,7 @@ test('lock protocol excludes Python append during phase B and releases before a 
   finally { reader.kill('SIGKILL'); }
 });
 
-test('lock protocol refuses missing kernel helpers and respects usage and ingest lock order', t => {
+test('lock protocol refuses missing kernel helpers and respects usage lock order', t => {
   const f = setup(t, true);
   const original = process.env.PATH;
   process.env.PATH = f.dir;
@@ -129,21 +128,17 @@ test('lock protocol refuses missing kernel helpers and respects usage and ingest
     assert.throws(() => engine.ledgerLock(f.path, f), /lock busy/);
     assert.ok(!fs.existsSync(join(f.dir, '.lock')));
   } finally { outer.release(); }
-  const ingest = acquireIngestLock();
-  try {
-    order.push('lock-ingest');
-    const snapshot = engine.snapshotLedger({ ...f, onPhase(at) {
-      order.push(at);
-      if (at === 'lock-usage') {
-        assert.ok(fs.existsSync(join(f.dir, '.lock/owner.json')));
-        const probe = engine.ledgerLock(f.path);
-        probe.release();
-      }
-    } });
-    snapshot.close();
-    engine.compactLedger(f);
-  } finally { ingest.release(); }
-  assert.deepEqual(order.filter(s => s.startsWith('lock-')), ['lock-ingest', 'lock-usage', 'lock-collect']);
+  const snapshot = engine.snapshotLedger({ ...f, onPhase(at) {
+    order.push(at);
+    if (at === 'lock-usage') {
+      assert.ok(fs.existsSync(join(f.dir, '.lock/owner.json')));
+      const probe = engine.ledgerLock(f.path);
+      probe.release();
+    }
+  } });
+  snapshot.close();
+  engine.compactLedger(f);
+  assert.deepEqual(order.filter(s => s.startsWith('lock-')), ['lock-usage', 'lock-collect']);
 });
 
 test('deadline and orphan lock recovery require maintenance, dead owner and a free kernel fence', t => {
