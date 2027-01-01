@@ -20,18 +20,21 @@ case $? in
 esac
 echo "the judge desk: no program, test, fixture or mention left"
 
-. scripts/lib/prim.sh || fail "scripts/lib/prim.sh is missing"
-D="$(tmpdir)" || fail "no scratch folder"
+. scripts/lib/himmel-tmp.sh || fail "scripts/lib/himmel-tmp.sh is missing"
+made="$(himmel_tmp_mkdir evidence-desk)" || fail "no scratch folder on a disk"
+D="$(cd "$made" && pwd -P)" || fail "the scratch folder cannot be entered"
 trap 'rm -rf "$D"' EXIT
-mkdir -p "$D/home" "$D/root" || fail "no fixture folders"
+root="$(pwd -P)"
+ev="$D/scratch/claude-$(id -u)"
+mkdir -p "$D/home" "$D/root" "$ev" || fail "no fixture folders"
 unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID HIMMEL_CONSOLE_RELAY
-export HOME="$D/home" HANDOVER_DIR="$D/root" USER_SLUG=tester HIMMEL_SECRETS_KEYRING=off
+export HOME="$D/home" HANDOVER_DIR="$D/root" USER_SLUG=tester HIMMEL_SECRETS_KEYRING=off HIMMEL_TMP_ROOT="$D/scratch"
 export HIMMEL_VERDICT_MODEL=claude-opus-5-6 HIMMEL_VERDICT_EFFORT=high HIMMEL_CEILINGS_LEDGER="$D/none.tsv"
-scope="$(. scripts/lib/go-gate.sh && go_verdict_scope "$PWD")" || fail "the verdict folder cannot be worked out"
+scope="$(. scripts/lib/go-gate.sh && go_verdict_scope "$root")" || fail "the verdict folder cannot be worked out"
 mkdir -p "$D/root/$scope/judge-desk" || fail "no fixture folders"
 echo desk-session > "$D/root/$scope/judge-desk/sessions"
-printf 'class: option-parsing\n\n## Evidence checked\n\n- 1. read the parser\n' > "$D/evidence.md"
-said="$(CLAUDE_CODE_SESSION_ID=desk-session bash scripts/handover/write-verdict.sh q1 GO 0123456789abcdef0123456789abcdef01234567 --evidence-file "$D/evidence.md" --pr 501 2>&1)"
+printf 'class: option-parsing\n\n## Evidence checked\n\n- 1. read the parser\n' > "$ev/evidence.md"
+said="$(CLAUDE_CODE_SESSION_ID=desk-session bash "$root/scripts/handover/write-verdict.sh" q1 GO 0123456789abcdef0123456789abcdef01234567 --evidence-file "$ev/evidence.md" --pr 501 2>&1)"
 rc=$?
 echo "a registered desk session asks for a verdict: exit $rc, ${said##*$'\n'}"
 case "$rc:$said" in
