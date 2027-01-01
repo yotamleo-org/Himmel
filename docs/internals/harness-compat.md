@@ -600,19 +600,6 @@ entries — removed) and is gone entirely; hookify ON only in
 Codex (now off); security-guidance ON both, Codex side now off (runner-fatal);
 superpowers ON both; himmel-ops ON both (Codex side inert by design, mirrored into the project file).
 
-**Shell-surface guards mirrored.** `block-git-stash` and `block-edit-live-settings`
-were wired for Claude only; they are now in the `.codex/hooks.json` `Bash` chain,
-in the Claude chain's relative order. Both read `tool_input.command` (or `cmd`) on a shell
-tool, which is the Codex shell payload too, so no hook script changed.
-Declared gap: `block-edit-live-settings`' Edit/Write arm
-reads `file_path`/`notebook_path`/`path`, and Codex edits through `apply_patch`,
-whose target paths sit in the patch text in `tool_input.command`; the hook has no
-`apply_patch` branch, so it is deliberately not wired on the edit matcher (it
-would be a silent no-op). Closing it needs a hook-script change, tracked as a
-follow-up ticket. Proved by the `chain_deny` rows in
-`scripts/codex/test-codex-hook-parity.sh`, which drive the chain `hooks.json`
-wires through the real adapter.
-
 **Hook-set prune + the exit-code contract (2026-08-21).** The
 follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
 `exit code 1` per session, on a box at 73% RAM with ~90 bash processes

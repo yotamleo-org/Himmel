@@ -1,15 +1,6 @@
 # shellcheck shell=bash
-# shell-tokenize.sh — the quote-aware, segment-wise shell tokenizer of
-# block-edit-live-settings.sh.
-#
-# NOT SOURCED AT RUNTIME. hook-integrity pins each launched scripts/hooks/*.sh
-# file, never a file a hook sources, so a sourced lib would be an unpinned
-# edit surface under a security fence. The code from st_tokenize down to
-# st_expand is therefore copied byte-for-byte into that hook, and
-# scripts/hooks/test-shell-tokenize.sh fails when the inlined copy differs
-# from this file. Edit that code HERE, then run
-# `bash scripts/quiet-run.sh suite -- bash scripts/hooks/test-shell-tokenize.sh
-# --sync` to rewrite the copy.
+# shell-tokenize.sh — the quote-aware, segment-wise shell tokenizer that
+# guard-unwrap.sh loads. scripts/hooks/test-shell-tokenize.sh tests it.
 #
 # st_tokenize CMD — split CMD into words and segments the way bash reads it,
 # expanding nothing. Returns 0 (ST_OK=1) on success, 1 (ST_OK=0) on anything

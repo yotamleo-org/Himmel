@@ -146,14 +146,6 @@
       "remedy": "DOC_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "EDIT_LIVE_SETTINGS_OK",
-      "hooks": [
-        "scripts/hooks/block-edit-live-settings.sh"
-      ],
-      "bypasses": "Skips the \"block edit live settings\" guard (scripts/hooks/block-edit-live-settings.sh).",
-      "remedy": "EDIT_LIVE_SETTINGS_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "EDIT_ON_MAIN_OK",
       "hooks": [
         "scripts/hooks/block-edit-on-main.sh",

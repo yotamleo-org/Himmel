@@ -389,8 +389,8 @@ link path named on stderr, nothing written): the script fails closed rather than
 replace the link, so point `--settings-file` at the real file. `himmel-update`'s
 `t3_providers` step runs the script with `T3_PI_RESOLVER`, `T3_PI_PROFILES` and
 `T3_PI_EMPTY_OK` unset, so those three, exported in the caller's shell, never reach the live sync.
-Every other variable in the table below is refused there when it holds any other value. The live T3 settings file is fenced by `block-edit-live-settings`, so
-an agent applies it only through the update step:
+Every other variable in the table below is refused there when it holds any other value. An agent applies it only
+through the update step:
 
 ```bash
 bash scripts/himmel-update.sh --only t3_providers

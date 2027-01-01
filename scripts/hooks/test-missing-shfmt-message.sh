@@ -38,7 +38,6 @@ check() {
 }
 
 hdoc=$'cat <<EOF\n$(ls)\nEOF'
-live=$'cat >> notes.md <<\'EOF\'\n- avoided ~/.claude/settings.json\nEOF'
 for dir in "$ROOT/scripts/hooks" "$FENCES/hooks"; do
     check 2 "$dir/block-docker-privesc.sh" 'docker run --rm img sh'
     check 2 "$dir/block-infra-destroy.sh" "$hdoc"
@@ -47,18 +46,9 @@ check 2 "$ROOT/scripts/hooks/block-git-stash.sh" 'git stash drop'
 check 2 "$ROOT/scripts/hooks/block-graphify-egress.sh" 'graphify update notes.md'
 check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" 'cd empty && cat .en*'
 check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" "grep -n '.env' f{1,2}"
-check 2 "$ROOT/scripts/hooks/block-edit-live-settings.sh" "$live"
 check 2 "$ROOT/scripts/hooks/block-write-into-main-checkout.sh" 'echo x > out.txt'
 check 2 "$ROOT/scripts/hooks/guard-bus-store.sh" 'grep -l "bus register failed" notes.txt'
 check 0 "$ROOT/scripts/hooks/cadence-approve-engines.sh" 'gh api user'
-
-out=$(jq -cn --arg f "$T/home/.claude/settings.json" --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Write",tool_input:{file_path:$f,content:"{}"},cwd:$d}' \
-    | env -i HOME="$T/home" CLAUDE_PROJECT_DIR="$T/work" PATH="$bin" SHFMT_NOTE=1 "$BASH" "$ROOT/scripts/hooks/block-edit-live-settings.sh" 2>&1 >/dev/null); rc=$?
-case "$rc:$out" in
-    2:*unbound* | 2:*shfmt*) fail=$((fail + 1)); echo "FAIL a refused Write with SHFMT_NOTE from outside: $out" ;;
-    2:*) pass=$((pass + 1)); echo "ok   a refused Write takes no shfmt note from outside" ;;
-    *) fail=$((fail + 1)); echo "FAIL a Write to the live settings: exit $rc, not 2: $out" ;;
-esac
 
 if ! { mkdir -p "$T/tree/scripts" &&
     cp -R "$ROOT/scripts/hooks" "$ROOT/scripts/lib" "$ROOT/scripts/guardrails" "$ROOT/scripts/harnesses" "$T/tree/scripts/" &&
@@ -82,7 +72,7 @@ done
 # shellcheck source=../lib/bash-ast.sh
 . "$ROOT/scripts/lib/bash-ast.sh"
 for copy in scripts/hooks/block-write-into-main-checkout.sh marketplace/plugins/himmel-guard/hooks/fences/lib/bash-ast.sh \
-    core/internal/guards/block-write-into-main-checkout/ast.go core/internal/guards/blockeditlivesettings/messages.go; do
+    core/internal/guards/block-write-into-main-checkout/ast.go; do
     if [ -n "${BASH_AST_SHFMT_INSTALL:-}" ] && grep -qF -- "$BASH_AST_SHFMT_INSTALL" "$ROOT/$copy"; then
         pass=$((pass + 1)); echo "ok   $copy carries the sentence of scripts/lib/bash-ast.sh"
     else

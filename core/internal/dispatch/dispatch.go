@@ -43,6 +43,7 @@ var removedChecks = map[string]bool{
 	"block-bank-lift-writes.sh":          true,
 	"block-bare-qmd-query.sh":            true,
 	"block-chokepoint-env-prefix.sh":     true,
+	"block-edit-live-settings.sh":        true,
 	"block-leg-askuserquestion.sh":       true,
 	"block-new-comment-edit.sh":          true,
 	"block-rogue-claude-schedule.sh":     true,
@@ -81,9 +82,9 @@ var removedChecks = map[string]bool{
 // Both this list and registry mustRun flags establish a mandatory member.
 var mustRunMembers = map[string]bool{
 	"block-read-secrets.sh": true, "block-destructive-commands.sh": true, "block-git-stash.sh": true,
-	"block-jira-compound-write.sh":    true,
-	"check-cr-marker-on-pr-create.sh": true,
-	"guard-outside-issue-create.sh":   true, "block-edit-live-settings.sh": true,
+	"block-jira-compound-write.sh":      true,
+	"check-cr-marker-on-pr-create.sh":   true,
+	"guard-outside-issue-create.sh":     true,
 	"block-write-into-main-checkout.sh": true, "guard-relay-writes.sh": true, "block-edit-on-main.sh": true,
 	"block-himmel-config-writes.sh": true, "guard-judge-write-scope.sh": true,
 	"block-agy-salus-egress.sh": true,

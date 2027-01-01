@@ -82,7 +82,6 @@ scripts/hooks/block-antigravity-read-fence.sh	pending	-	-
 scripts/hooks/block-backend-tier.sh	pending	-	-
 scripts/hooks/block-destructive-commands.sh	pre-bash-rm	-	-
 scripts/hooks/block-docker-privesc.sh	pending	-	-
-scripts/hooks/block-edit-live-settings.sh	pending	-	-
 scripts/hooks/block-edit-on-main.sh	pending	-	-
 scripts/hooks/block-git-stash.sh	pre-bash-stash	-	-
 scripts/hooks/block-graphify-egress.sh	pending	-	-

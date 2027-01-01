@@ -1778,8 +1778,7 @@ the DETECTION half. `block-edit-on-main.sh` above only fires on
 `sed -i`, a python heredoc) reaches the primary checkout unfenced; this hook
 closes that gap by denying a Bash command whose TARGET path resolves into a
 protected checkout (a repo's primary checkout, per the same git-dir ==
-git-common-dir discriminator `block-edit-on-main.sh` and
-`block-edit-live-settings.sh` use) rather than the worktree the session is
+git-common-dir discriminator `block-edit-on-main.sh` uses) rather than the worktree the session is
 scoped to.
 
 **Git subcommands aimed at a protected checkout.** A git
@@ -2041,50 +2040,55 @@ same. For `cp` specifically it is deliberately NOT applied: real `cp -T`
 against a directory-shaped destination refuses (rc=1) and writes nothing, so
 treating it as a mode-flip would be a pure false positive.
 
-### `block-edit-live-settings.sh` — live-settings write guard
+### The live Claude settings — two deny lines
 
-Fires on Edit/Write/MultiEdit/NotebookEdit, plus a textual Bash/PowerShell
-arm (below). Denies a write to a LIVE settings file — basename
-`settings.json` or `settings.local.json` with an immediate `.claude` parent —
-when EITHER it sits under `$HOME/.claude/` (the operator's user-scope live
-config) OR its repo is the PRIMARY checkout: `git rev-parse --git-dir` and
-`--git-common-dir`, both resolved to absolute paths, are EQUAL. A linked
-worktree's git-dir lives under the primary's `.git/worktrees/<name>` and so
-differs from git-common-dir — always allowed there.
+No program guards the live settings. Two lines under `permissions.deny` in
+`.claude/settings.json` name the two files that count at once, and nothing wider:
 
-**Replaces the two `Edit(**/.claude/settings.json)` /
-`Edit(**/.claude/settings.local.json)` `permissions.deny` rules.** A plain
-glob-deny rule cannot distinguish the primary checkout from a linked
-worktree — gitignore-style glob semantics match at any depth, and the rule
-is not scoped to which working directory the session is actually in — so it
-also blocked a worker from editing the WORKTREE COPY of settings.json, a
-harmless edit that only takes effect after that worker's PR is reviewed, merged,
-and the operator relaunches. The discriminator is **git-dir ==
-git-common-dir: protection follows repo layout, not machine paths.** A
-second full clone of the repo elsewhere on disk has the same layout and is
-therefore ALSO denied; a linked worktree is not.
+- `Edit(~/.claude/settings.json)`, the settings of the user;
+- `Edit(~/Documents/github/himmel/.claude/settings.json)`, the settings of the
+  main checkout. The line has effect only when the checkout is in that folder, the
+  one that `permissions.additionalDirectories` names too.
 
-**Workflow implication:** because a worker can now edit its own worktree's
-settings.json, a hook-wiring change (the "three places" rule in
-`scripts/hooks/CLAUDE.md`: script + `wire-hook-bash.mjs`'s
-`EXPECTED_SCRIPT_ORDER` + `.claude/settings.json`) rides the OWNING WORKER's own
-PR — the operator no longer hand-edits `.claude/settings.json` inside each
-worker's worktree for every hook-wiring change.
+Claude Code refuses its edit tools on them, and a redirect, `tee`, `cp` or `sed -i`
+that names the file, with permission prompts on or off. The copy in a worktree matches neither line, so a change of the
+settings is made there and comes in through a pull request.
+`scripts/guardrails/test-live-settings-lines.sh` holds both sides.
 
-The **live harness registry** is fenced the same way: a file-tool or Bash write
-under the `scripts/harnesses/` of the primary checkout the running hook belongs
-to is refused (found from the hook's own `.git`, so a worktree session is held
-to it too); a worktree's own copy stays editable.
+What the lines do not stop: a command whose program opens the file itself, for
+example `python3` or `node`, and the `settings.local.json` beside each file.
+Nothing on this computer stops those; a change of the repository's file is seen
+only when it reaches a pull request. Two more places that the old check covered are open
+too: the session registry `~/.claude/sessions/`, whose titles `session-name.sh` trusts
+for a chief's name, and `scripts/harnesses/` of the main checkout. The lines bind Claude Code alone. Codex,
+Antigravity and Grok Build keep such rules in settings of their own, and Himmel
+sets none there for these two files.
+
+### `block-read-secrets.sh` — pre-read guard
+
+Fires on Bash/PowerShell/Read/Grep. Refuses any tool call that would
+print or grep the contents of a secret file (`.env`, `.env.*`,
+`.envrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`,
+`credentials.json`, `secrets.y[a]ml`, the API-credit account files
+`key-<letter>.env`, and gcloud's `adc.json`,
+`application_default_credentials.json`, `credentials.db` and
+`access_tokens.db`). It also refuses everything under `~/.config/gcloud`, any
+`legacy_credentials/` directory wherever it sits, `api-credit*/key-*.env` and
+the three API-credit state directories themselves (their json files stay
+readable by name), and the gcloud commands that print a token
+(`print-access-token`, `print-identity-token`, `config config-helper`).
+Bypass: `READ_SECRETS_OK=1`.
 
 `block-read-secrets.sh` takes each harness's login-token paths from the
-`token_paths` of those descriptors, and refuses every call it is matched on
-while the registry does not load (`READ_SECRETS_OK=1` in the launching shell is
-the operator route). The codex and gemini token paths and
-T3's `userdata/providers/` token rule also stay in the hook, so no descriptor
-edit unfences them. When `CODEX_HOME` is set where the hook runs, the
-`auth.json` in that folder counts as a token path too, and so does one that lies
-next to a `config.toml`, an `installation_id`, an `auth.json.lock` or a
-`sessions` folder: that is a Codex home, whatever its name is.
+`token_paths` of the harness registry (`scripts/harnesses/*.json`), and refuses
+every call it is matched on while the registry does not load
+(`READ_SECRETS_OK=1` in the launching shell is the operator route). The codex
+and gemini token paths and T3's `userdata/providers/` token rule also stay in
+the hook, so no descriptor edit unfences them. When `CODEX_HOME` is set where
+the hook runs, the `auth.json` in that folder counts as a token path too, and
+so does one that lies next to a `config.toml`, an `installation_id`, an
+`auth.json.lock` or a `sessions` folder: that is a Codex home, whatever its
+name is.
 
 A command that reads the files of a folder is refused when such a token lies in
 that folder or further down: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`
@@ -2102,231 +2106,6 @@ match the token, and `-maxdepth`; and a search from further up that skips hidden
 folders, which `rg` and `ag` do by themselves and `grep` does with
 `--exclude-dir='.*'`. Names from a command substitution or a read loop, and
 programs that copy or pack a whole folder, are not judged this way.
-
-**`env -S` text.** The Bash arm decodes GNU `env -S` escapes
-(`\c \f \n \r \t \v \# \$ \_ \\ \' \"`, `${NAME}`) and judges the decoded
-words. Anything it does not fully model stays denied: an unknown escape, `\c`,
-an unterminated quote, a `${...}` beyond a plain name, a nested `env`. Because
-env splices the decoded words back into its own argv and getopt re-parses
-them, a first word (decoded or plain) that is an env option (`-S`, `-C`, `-i`,
-`-u`, `--split-string`) or a `NAME=VALUE` assignment is also denied by shape,
-with no attempt to model env's options inside `-S` text. The `-S` text is
-reached after env's own `-a`/`--argv0`/`--unset`/`--chdir` argument as well,
-including any unique prefix of those long options (`--argv`, `--un`, `--ch`).
-`-S` text followed by further operands in the same command is denied too: env
-appends them to the split words, so the text alone is not the command. This
-over-denies the `PYTHONPATH=...` example in GNU's manual on purpose. A text
-decoder cannot close this class; the structural upgrade would
-deny live-settings writes by effect, not by command text.
-
-**The Bash/PowerShell arm is textual and blunt.** It does not parse commands. It fires when the
-command text names `settings.json`/`settings.local.json` (rule 1, any verb)
-or names a `.claude` directory together with a copy/extract/checkout-shaped
-verb (`cp`/`mv`/`install`/`rsync`/`ln`/`dd`/`tee`/`truncate`/`tar`/`gtar`/`bsdtar`/
-`unzip`/`checkout`/`restore`) or `-t`/`--target-directory` (rule 2). A
-`.claude/worktrees/<name>` mention (every linked worktree's own container
-path) is stripped before this match, so an ordinary cross-worktree
-`-C <other-worktree>` reference does not count — unless `..` appears
-anywhere in the text, since the hook never resolves `..` and a
-`worktrees/../` (or deeper) climb can reach back into the primary's own
-`.claude`, so the strip is skipped and the mention stays visible. tar/unzip
-additionally exclude their own CREATE/LIST/TEST/verbose-list modes, and
-`checkout`/`restore` additionally require a `git` word — both checked
-against only the shell SEGMENT containing the verb (split on `;`, `&`, `|`,
-`#`, mirroring how a shell itself separates commands), not the whole
-command text, so a chained or commented trailing token cannot spoof the
-mode check and an unrelated later `git` cannot turn a plain
-`checkout.md` read into a match. That single-segment check is the
-PowerShell arm's; the Bash arm judges EVERY segment holding a
-tar/unzip/`checkout`/`restore` word, each by that word's own first argument
-(tar case-insensitively), from the shared tokenizer below — so a harmless
-first segment can no longer vouch for a later extraction. It then denies when the
-mention is live: the cwd is a primary checkout or is in no repo at all; the
-text names the primary root or `$HOME`'s `.claude` (`<home>/.claude`,
-`$HOME/.claude`, `${HOME}/.claude`, `~/.claude`, `~user/.claude`, with or
-without a trailing `/`); the command contains `..` anywhere; or it contains a
-`cd`/`pushd`/`popd` word or a case-sensitive `-C`/`--chdir` word (`git -C`,
-`make -C`, `env -C`). The worktree-relative exemption is judged against the
-PreToolUse cwd, and a `..` climb or a directory change in the same command
-moves the real target: from `<primary>/.claude/worktrees/<wt>`,
-`../../settings.json` is the primary's file, whatever the verb. Rule 1 lets through a bare
-read (`cat`/`head`/`tail`/`grep`/`rg`/`diff`/`wc`/`less`/`jq`/`git
-diff|show|log|status|blame`) that has no chaining, pipe or redirect.
-
-**Three narrower checks, judged before the text rules above and each
-independent of `mentions_settings`/`dir_dest`.** (1) When the
-PreToolUse cwd is itself inside a linked worktree's own container path
-(`<primary>/.claude/worktrees/<name>/…`), every write-destination word
-containing `..` is resolved LEXICALLY against that cwd (collapsing `.`/`..`
-as plain text, no filesystem access) — landing on the primary's `.claude`
-itself, or anywhere under it outside `worktrees/`, denies, even though the
-text names neither `.claude` nor `settings` (a bare `cp -r x/. ../..` from
-the worktree). (2) An unquoted `{…,…}` brace group in the text denies
-outright — braces are never expanded — when the text names `settings.json`
-or `settings.local.json` (any command, so `sed -i` and `perl -pi` count), or,
-under a write verb, when `dir_dest` already matched or the cwd is a nested
-worktree; this catches a brace group hiding a `..` climb from every check
-above, none of which expand braces (`tee .{,.}/.{,.}/settings.json`). From a
-nested worktree, a writer that is not a recognised verb is also denied on ONE
-word that is a path (has a `/`) holding a brace group that could spell a `..`
-(a literal `..`, a `.` inside an alternative, or a `.` beside an empty
-alternative), whatever its leaf spells (`.{,.}/.{,.}/sett{ings,x}.json`) —
-judged per word, never on the whole text. (3)
-Every write-destination word — every word of a write-verb command, and only
-the redirect targets (`>`, `>>`, `&>`, `>|`) of any other command — that names a path EXISTING on disk, OR that is
-itself a symlink even if DANGLING (review round 3, codex-1: `-e` follows a
-symlink and reports false when its target does not exist yet, e.g. a live
-settings.json that has not been created — `-L` is a second stat-family
-builtin, no extra subprocess, and catches the symlink itself so `canon()`
-still resolves where it points), is resolved with `canon()` (the same
-`realpath -m`-or-Python `resolve()` this hook already uses, which follows
-symlinks); a destination that already exists (or exists as a symlink) and
-resolves to a live settings file, or to the primary checkout's or `$HOME`'s
-`.claude/` DIRECTORY ITSELF outside `worktrees/` whatever the operand is
-called (a symlinked directory such as `cp -r x/. dlink`),
-denies even though the text is otherwise silent — the resolved directory is
-judged as if `settings.json` were written inside it. A path merely DEEPER
-under `.claude/` (`.claude/logs/x.log`) is not judged by that rule: it cannot
-become the live settings file. Glued forms are judged too (I4): `of=<path>`,
-`-t<dir>`, `-rt<dir>` and `--target-directory=<dir>` — and any abbreviation
-GNU getopt accepts (`--target=<dir>`, `--targ=<dir>`) — are each checked as
-spelled and with the value stripped out. This is the one place the hook reads
-the filesystem, and only for destination operands. When
-the word's leaf case-folds to `settings.json`/`settings.local.json` but the
-full path does not exist yet, the check also fires on the PARENT directory
-existing (review round 2, codex-2): `canon()` already resolves a missing final
-component safely, so a not-yet-existing settings file reached through a
-pre-existing symlinked parent that escapes into the primary's `.claude/`
-denies too. The leaf-name gate keeps this scoped rather than firing on every
-scanned word's parent (almost always true, since the parent is often just the
-cwd) — `check_target`'s own `canon()` call is a subprocess, and a padded or
-heredoc command can carry thousands of words (the J1242 timing tests).
-Checks (1) and (3) walk the tokenizer's own `ST_W[]` words (quotes/escapes
-removed, internal spaces preserved) when it vouched for the command, so a
-quoted destination with a space stays one operand; only a command the
-tokenizer could not model falls back to a plain whitespace split, same as
-every other `TOK=0` fallback in this file.
-
-**The Bash arm tokenizes.** A Bash command is split
-by a quote-aware, segment-wise tokenizer — canonical in
-`scripts/hooks/lib/shell-tokenize.sh`, inlined byte-for-byte into this hook
-(hook-integrity pins launched hooks, not sourced
-libs, so it does not source it; `scripts/hooks/test-shell-tokenize.sh` fails on
-drift and its `--sync` mode rewrites the copy). A quoted `|`, `;` or `>` is
-data, and `2>&1` is a redirect. Rule 1 then allows a chain (`;`, `&&`, `||`,
-`|`, newline) in which every segment is an assignment or one allowlisted read,
-and denies on a substitution, subshell, background `&`, `tee`, `<>`, an output
-redirect other than `/dev/null` or an fd dup, an exported or sensitive
-assignment name, a `$`/glob command word (any `$`/glob word for
-`less`/`git`/`rg`/`sed`), `sed -i`/`-f`/`w`/`e` or a second sed command,
-`rg --pre`, or `less +…`. A command the tokenizer does not model (a heredoc,
-`$'…'`, `case`, an unterminated quote) falls back to the text rules above, and
-the tar/unzip/checkout mode checks fail closed on it.
-
-**A saved note is plain text when its targets are written out.** When every
-command is `cat` or `tee` and one of them reads a heredoc, the guard drops the
-heredoc text before it judges the command, so the note may name a settings
-file. Each target (every `tee` word, every `>` and `>>` of both) must be written
-out in the command: no variable other than `$HOME` or a leading `$PWD` (read as
-`.`), no substitution, no wildcard, and no path under `/dev/` or `/proc/`. A
-note that fails only on a target is judged as a whole command, and if that
-refuses it the refusal says the target must be written out. The
-text itself must hold no expansion and no backslash. A commit message in a
-quoted heredoc is read the same way. Every other command is judged as a whole,
-its heredoc text included. A `>` target under `$HOME`, `~` or `$PWD` counts as
-written out only if the note does not name that variable itself; a `tee` target does
-either way.
-
-Word boundaries around the verbs and around `cd` are the **complement of a
-word character**, not a list of shell metacharacters. An enumerated class
-missed `(`, `\`, `"` and `'` in successive review rounds. The complement
-covers any metacharacter without listing it, and a verb inside a word
-(`add`, `scp`) does not match. Quotes and backslashes are deleted from the
-command text first, because the shell drops them inside a word (`c\p`,
-`c""p` and `settings.js\on` spell what they name). A line continuation
-(backslash-newline) is removed as a pair. The PowerShell arm deletes quotes
-and backticks instead (backtick-newline as a pair), and folds `\` to `/`.
-Then `//` and `/./` are collapsed to `/`. A linked worktree's own absolute
-root, with its trailing `/`, is blanked out before the primary-root match, so
-a nested worktree can write its own settings.
-
-ANSI-C quoting (`$'\x2e\x2e'`, `settings$'\x2e'json`) can spell any byte, so
-it is not decoded. Any `$'` in a command that also contains the substring
-`settings` or `claude` counts as a live settings mention, whatever the cwd.
-Line continuations are joined before this check, because bash joins
-`$\<newline>'` into `$'` before it reads words.
-
-**Accepted false denies** (each has a test row): a harmless `cd` plus a
-worktree-settings mention; any `..` beside a worktree-settings mention
-(`cp ../notes.txt .claude/settings.json`); any `$'` beside a `settings` or
-`claude` substring, even for the worktree's own copy; a heredoc whose
-text names `settings.json` in any command but such a saved note or commit message;
-a PowerShell read of the file piped or redirected onward (the Bash arm
-allows the read-only chains above); and a worktree's own
-`tar -x -C .claude` extraction — tar's `-C` flag shares its
-spelling with the `cd`/`git -C` directory-move signal, which cannot tell
-tar's self-targeting `-C .claude` apart from an unrelated cwd shift.
-
-**Known residuals** — the hook matches text, so it misses a write whose text
-does not name the file or its directory in a form above:
-
-- a command that names neither `settings.json` nor a `.claude` directory
-  but writes one anyway: a directory copy whose source holds the file.
-  (`tar -C … -x`, `unzip -d` and `git checkout <ref> -- .claude` — when they
-  DO name `.claude` in the text, as in the extraction-tool probes — are now
-  caught: `tar`/`gtar`/`bsdtar`/`unzip`/`checkout`/`restore` are recognized
-  verbs, gated by tar's own create/list-mode and by `checkout`/`restore`
-  needing a `git` word somewhere in the text.);
-- an extraction tool other than tar/unzip: `python -m zipfile`,
-  `python3 -m tarfile`, `cpio`, `7z` (the fix stayed scoped to
-  the named probes' tools rather than enumerating every archive utility);
-- a directory change by another spelling: `find … -exec`, or a directory
-  flag with another name (`tar --directory` now IS caught, since the verb
-  match no longer depends on which directory flag it uses — only
-  `find … -exec` remains open here);
-- a `.claude` mention spelled with a shell glob the hook's own trailing
-  boundary does not accept (`.claude*`, `.clau?e`) — the shell has not
-  expanded it (this is static command TEXT, not a runtime-built name, unlike
-  the next bullet), but the boundary character class stops at the glob
-  metacharacter;
-- a name built at run time: variables (including `${var@E}` escape
-  expansion), `$(…)` and backtick substitution, `printf %b`, and an
-  EXPANDED glob (the shell resolves it before the hook ever sees the
-  literal text);
-- an ANSI-C word that escapes the `settings` or `claude` letters themselves
-  (`$'\x73ettings.json'`);
-- a symlink the command itself creates and then writes through in the same
-  invocation (a pre-existing symlink destination — file or directory — is
-  resolved and caught, but the
-  destination-existence check runs at PreToolUse, before the command's own
-  `ln` would have created it);
-- a writer outside the verb list whose command does not name `settings.json`
-  and has no redirect (`sed -i`, `perl -pi`, `awk -i inplace`, `sponge`, `ed`,
-  `vim`, `python3 -c`, `node -e` and `git config -f` on a symlink operand):
-  only write-verb operands and redirect targets are scanned for symlink
-  resolution;
-- an absolute path into a second clone of the repo, other than this
-  session's own primary checkout;
-- a POSIX-mount spelling (`/c/Users/…`) of a Windows drive root.
-
-Bypass:
-`EDIT_LIVE_SETTINGS_OK=1` (launching shell only, same convention as
-`EDIT_ON_MAIN_OK`).
-
-### `block-read-secrets.sh` — pre-read guard
-
-Fires on Bash/PowerShell/Read/Grep. Refuses any tool call that would
-print or grep the contents of a secret file (`.env`, `.env.*`,
-`.envrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`,
-`credentials.json`, `secrets.y[a]ml`, the API-credit account files
-`key-<letter>.env`, and gcloud's `adc.json`,
-`application_default_credentials.json`, `credentials.db` and
-`access_tokens.db`). It also refuses everything under `~/.config/gcloud`, any
-`legacy_credentials/` directory wherever it sits, `api-credit*/key-*.env` and
-the three API-credit state directories themselves (their json files stay
-readable by name), and the gcloud commands that print a token
-(`print-access-token`, `print-identity-token`, `config config-helper`).
-Bypass: `READ_SECRETS_OK=1`.
 
 **Environment dumps.** Two GitHub tokens
 reached 33 and 29 transcripts through shapes this guard did not know. It now
@@ -2867,21 +2646,10 @@ and narrowing parts), messages to old threads, chief titles,
   Section "Pull-request tools" of the [T3 tool call rules](t3-tool-call-rules.md#pull-request-tools)
   has the route and its limits.
 
-The two files these rules protect have their own fence in
-`block-edit-live-settings.sh` (same `EDIT_LIVE_SETTINGS_OK` bypass; reads stay
-allowed). T3's settings file, `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`,
-holds the instances and their variables: a file-tool or Bash write to it is
-refused from any cwd, and so is a write verb whose destination is T3's home or
-`userdata` directory itself. The one agent-run writer of that file is
-`bash scripts/himmel-update.sh --only t3_providers` (also the last advisory step
-of a full update): the hook sees only that line, which names no T3 path, so it
-needs no allow; the generator it starts (`scripts/t3/provider-instances.sh`) run
-directly on the file stays refused. Claude Code's session registry,
-`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/`, holds the T3 thread title
-`session-name.sh` trusts as a chief name: a file-tool or Bash write into it, or
-onto the directory itself, is refused too. Only the registry under the Claude
-home counts; a repo's own `.claude/sessions` is not touched. T3 worktrees
-under `~/.t3/worktrees/` stay ordinary worktrees.
+No program guards T3's settings file,
+`${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, against a write by a file tool or a
+command. Change it with `bash scripts/himmel-update.sh --only t3_providers`, which is also the
+last advisory step of a full update.
 
 Each other deny is one line of kind `refusal` (time, host, rule, instance, thread title, never
 a settings value) in `~/.himmel/state/guard-refusals.jsonl`, or the file
