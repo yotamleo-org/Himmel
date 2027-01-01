@@ -11,6 +11,7 @@ path_is_safety() {
   case "$1" in
     scripts/hooks/*|scripts/guardrails/*|.claude/*|.github/*) return 0 ;;
     scripts/cr/*|scripts/hermes/*|scripts/lanes/*) return 0 ;;
+    scripts/handover/cr-scores.sh|scripts/handover/cr-tune.sh|scripts/handover/coderabbit-count.mjs|scripts/handover/standards-cadence.sh|scripts/handover/known-findings.sh|scripts/handover/known-findings.json|scripts/handover/critics.json|scripts/handover/perspectives/evidence-claim.md|scripts/handover/perspectives/outside-security.md|scripts/handover/install-cr-gate.sh|scripts/handover/set-impl-family.sh|scripts/handover/blast-scope.cjs|scripts/handover/critic-pair.cjs|scripts/handover/single-family.sh|scripts/handover/claude-floor.mjs) return 0 ;;
   esac
   case "${1##*/}" in
     CLAUDE.md|AGENTS.md|llms.txt|.pre-commit-config.yaml|backends.json) return 0 ;;
