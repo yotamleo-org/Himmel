@@ -50,7 +50,7 @@ The chief writes no code itself. It runs in the Himmel checkout while recording
 | Shape | one session fans out N subagents inside itself | one session dispatches N *separate* sessions |
 | Lifetime | one run, then done | a succession: each chief recovers or hands over to the next |
 | State | in-session | a handover page + a queue lock, survives the session |
-| Children | subagents, no window of their own | headed sessions with their own worktrees and PRs |
+| Children | subagents, no window of their own | T3 threads with their own worktrees and PRs |
 | Handover | none | `/chief recover` or `/chief next` carries open work to the next page |
 
 Reach for `/afk-shift` when you have a fixed list of well-scoped tickets
