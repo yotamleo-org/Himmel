@@ -97,7 +97,7 @@ scripts/ci/fork-drift-issue.sh	mktemp	1
 scripts/ci/jira-cli-smoke.sh	errexit	1
 scripts/ci/orphan-census.sh	gnu-flag	8	The session and scope lines read Linux process data only when procfs is there, checked at scripts/ci/orphan-census.sh:256. The program path comes from procfs on a host that has such links, checked at scripts/ci/orphan-census.sh:334, and from ps at scripts/ci/orphan-census.sh:337 on any other host.
 scripts/ci/orphan-census.sh	mktemp	1
-scripts/ci/run-shell-tests.sh	gnu-flag	1	The number of suites that may run at once depends on the free Linux memory, read only when the kernel table is readable, checked in the line itself at scripts/ci/run-shell-tests.sh:2541. Without it the number is one unless SUITE_SLOTS sets another.
+scripts/ci/run-shell-tests.sh	gnu-flag	1	The number of suites that may run at once depends on the free Linux memory, read only when the kernel table is readable, checked in the line itself at scripts/ci/run-shell-tests.sh:2485. Without it the number is one unless SUITE_SLOTS sets another.
 scripts/ci/run-shell-tests.sh	mktemp	3
 scripts/ci/run-unchecked-mktemp-under-bwk.sh	errexit	1
 scripts/ci/test-check-hooks-on-pr-range.sh	errexit	4
@@ -683,7 +683,7 @@ scripts/t3/relay-bind.sh	gnu-flag	1	The relay closes inherited file descriptors 
 scripts/t3/test-harness-links.sh	gnu-flag	1	The fixture simulates absent procfs to exercise the Python fallback. The simulation is selected by the fixture check at scripts/t3/test-harness-links.sh:800.
 scripts/t3/test-prepare-t3-resume.sh	gnu-flag	1	The fixture forwards the in-memory file descriptor to a child on Linux. The capability check at scripts/t3/test-prepare-t3-resume.sh:112 selects the Linux cases or checks the unsupported-host refusal.
 scripts/t3/test-relay-bind.sh	gnu-flag	3	The relay fixture inspects Linux procfs to verify standard input and inherited descriptors. It skips on other platforms at scripts/t3/test-relay-bind.sh:9.
-scripts/telegram/break-glass.sh	gnu-flag	3	The station status shows Linux uptime, load and memory. Each of the three lines from scripts/telegram/break-glass.sh:176 on checks that its kernel file is readable, and without it the value is unknown.
+scripts/telegram/break-glass.sh	gnu-flag	3	The station status shows Linux uptime, load and memory. Each of the three lines from scripts/telegram/break-glass.sh:179 on checks that its kernel file is readable, and without it the value is unknown.
 scripts/telegram/dispatch-lane.sh	kill-after	1
 scripts/telegram/restart-bridge.sh	errexit	1
 scripts/telegram/restart-bridge.sh	gnu-flag	3	The supervisor working-directory check reads procfs when available at scripts/telegram/restart-bridge.sh:200 and falls back to lsof at :204. The older GNU stat timestamp probe falls back to BSD stat at :245.
