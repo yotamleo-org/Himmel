@@ -89,10 +89,11 @@ export const shellQuote = (s: string): string => (/^[A-Za-z0-9_./:@%+=-]+$/.test
 
 const YES_NO = new Map([...['ok', 'okay', 'y', 'yep', 'go', 'approved'].map((w) => [w, 'yes'] as const), ...['n', 'nope'].map((w) => [w, 'no'] as const)]);
 
+const isYesNo = (options: Question['options']): boolean => options.map((o) => norm(o.answer)).sort().join() === 'no,yes';
+
 function optionOf(options: Question['options'], word: string): string {
   const said = norm(word);
-  const yesNo = options.map((o) => norm(o.answer)).sort().join() === 'no,yes';
-  return (yesNo && YES_NO.get(said)) || said;
+  return (isYesNo(options) && YES_NO.get(said)) || said;
 }
 
 export function shortAnswer(text: string, quote: string, key?: string): { ok: true } | { ok: false; why: string } {
@@ -109,7 +110,7 @@ export function shortAnswer(text: string, quote: string, key?: string): { ok: tr
 
 export function saysNo(text: string, quote: string): boolean {
   const p = parseQuestion(text);
-  return 'ok' in p && p.ok && isShort(quote) && optionOf(p.q.options, quote) === 'no';
+  return 'ok' in p && p.ok && isShort(quote) && isYesNo(p.q.options) && optionOf(p.q.options, quote) === 'no';
 }
 
 export function checkWords(text: string, words: string): { ok: true } | { ok: false; why: string } {

@@ -263,16 +263,17 @@ if ! status_json=$("$GH_RD" api "repos/$NWO/commits/$SHA/status" 2>/dev/null); t
     echo "cut-tag: refusing - gh api combined status failed at $SHA" >&2
     exit 4
 fi
-if ! combined=$(printf '%s' "$status_json" | jq -er '
-    select((.state | IN("success", "pending", "failure", "error")) and (.total_count | type) == "number" and .total_count >= 0)
+if ! combined=$(printf '%s' "$status_json" | jq -ser '
+    select(length == 1) | .[0]
+    | select((.state | IN("success", "pending", "failure", "error")) and (.total_count | type) == "number" and .total_count >= 0 and .total_count == (.total_count | floor))
     | "\(.total_count > 0) \(.state)"
 '); then
     echo "cut-tag: refusing - could not read the combined commit status at $SHA" >&2
     exit 4
 fi
 case "$combined" in
-    "true failure"|"true error"|"true pending")
-        echo "cut-tag: refusing - combined commit status at $SHA is ${combined#true }" >&2
+    *" failure"|*" error"|"true pending")
+        echo "cut-tag: refusing - combined commit status at $SHA is ${combined#* }" >&2
         exit 4 ;;
 esac
 

@@ -346,12 +346,27 @@ check "count fails: rc 1" "$rc" "1"
 contains "count fails: says the census failed" "$out" "census failed (rc=2)"
 check "count fails: kill never called" "$(cat "$CALLS")" ""
 mkcmdline 201 claude -n "$SESSION_NAME" work
-printf '#!/usr/bin/env bash\necho 201\nexit 2\n' > "$W/bin/pgrep"
+mkcmdline 202 claude -n SOME-OTHER-SESSION work
+pgrep_x_stub 201 202
 reset_calls
-rc=0; out=$(run "$DOC" 2>&1) || rc=$?
-check "count fails after a match: rc 1" "$rc" "1"
-contains "count fails after a match: says the census failed" "$out" "census failed (rc=2)"
-check "count fails after a match: kill never called" "$(cat "$CALLS")" ""
+rc=0; out=$(CLAUDE_SESSIONS_READ_FAULT_AFTER=2 CLAUDE_SESSIONS_READ_FAULT_PID=202 run "$DOC" 2>&1) || rc=$?
+check "count fails partway, after a match: rc 1" "$rc" "1"
+contains "count fails partway, after a match: says the census failed" "$out" "census failed (rc=3)"
+check "count fails partway, after a match: kill never called" "$(cat "$CALLS")" ""
+
+pgrep_x_stub 201
+cat > "$W/bin/census-breaks-subtree.sh" <<STUB
+#!/usr/bin/env bash
+printf '#!/usr/bin/env bash\nexit 2\n' > "$W/bin/pgrep"
+echo "CLOSABLE: no non-harness process under claude pid \$1"
+STUB
+chmod +x "$W/bin/census-breaks-subtree.sh"
+reset_calls
+rc=0; out=$(SUBTREE_STUB="$W/bin/census-breaks-subtree.sh" run "$DOC" 2>&1) || rc=$?
+check "the second count fails: rc 1" "$rc" "1"
+contains "the second count fails: says why" "$out" "no longer the session that was matched"
+not_contains "the second count fails: nothing signalled" "$(cat "$CALLS")" "kill"
+rm -rf "$W/proc/202"
 mkcmdline 201 claude -n SOME-OTHER-SESSION work
 pgrep_x_stub 201
 
