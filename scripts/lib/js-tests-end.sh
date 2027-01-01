@@ -38,8 +38,8 @@ case "${1:-}" in
         fi ;;
     npm)
         if [ "$*" = "npm test" ]; then
-            command=$(npm pkg get scripts.test) || exit 1
-            if [[ "$command" == *node\ *--test* ]]; then
+            commands=$(npm pkg get scripts) || exit 1
+            if [[ "$commands" == *--test* ]]; then
                 export NODE_OPTIONS="${NODE_OPTIONS:-} --test-reporter=$reporter --test-reporter-destination=$tmp/events --test-reporter=spec --test-reporter-destination=stdout"
             fi
             npm test

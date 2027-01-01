@@ -31,6 +31,8 @@ in_package() { ( cd "$1" && bash "$here/js-tests-end.sh" -- npm test ) > "$t/out
 package whole 'node --test ../node-whole.test.mjs && echo second command'; in_package whole && grep -q two "$t/out" && grep -q 'second command' "$t/out"; say $? "npm: a package of whole files is green and runs its whole command"
 package early 'node --no-warnings --test ../node-early.test.mjs'; ( cd early && npm test ) > "$t/out" 2>&1; echo "note: npm test alone ends with $? on the early file"
 ! in_package early && grep -q 'did not report the end of its run' "$t/out"; say $? "npm: a package with a file that ends early is red and says so"
+mkdir indirect && jq -n '{scripts: {test: "npm run unit", unit: "\"node\"\t--test ../node-early.test.mjs"}}' > indirect/package.json
+! in_package indirect && grep -q 'did not report the end of its run' "$t/out"; say $? "npm: so is one that starts node in another script, in quotes and with a tab"
 package red 'node --test ../node-red.test.mjs'; ! in_package red && grep -q seen "$t/out"; say $? "npm: a failing test stays red"
 # shellcheck disable=SC2016
 package other 'echo "options <$NODE_OPTIONS>"'; in_package other && grep -qF 'options <>' "$t/out"; say $? "npm: a package with another test program is started as before"
