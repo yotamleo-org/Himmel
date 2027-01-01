@@ -190,19 +190,29 @@ function takeRecordLock(recordPath, deadline) {
       if (!e || e.code !== 'EEXIST') return null;
     }
     if (created) {
+      let owner = null;
       try {
-        fs.writeFileSync(
-          path.join(lockDir, 'owner'),
-          `pid=${process.pid}\npid_namespace=${lockNamespace()}\nstart_time=${processStartToken(process.pid)}\n`,
-          { flag: 'wx' },
-        );
-        return lockDir;
+        owner = fs.openSync(path.join(lockDir, 'owner'), 'wx');
       } catch (e) {
-        if (!e || (e.code !== 'EEXIST' && e.code !== 'ENOENT')) {
+        try {
+          fs.rmdirSync(lockDir);
+        } catch (_e2) { }
+        if (!e || (e.code !== 'EEXIST' && e.code !== 'ENOENT')) return null;
+      }
+      if (owner !== null) {
+        try {
+          fs.writeFileSync(
+            owner,
+            `pid=${process.pid}\npid_namespace=${lockNamespace()}\nstart_time=${processStartToken(process.pid)}\n`,
+          );
+          return lockDir;
+        } catch (_e) {
           try {
             fs.rmSync(lockDir, { recursive: true, force: true });
           } catch (_e2) { }
           return null;
+        } finally {
+          fs.closeSync(owner);
         }
       }
     }
