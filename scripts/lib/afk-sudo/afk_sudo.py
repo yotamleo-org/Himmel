@@ -1227,18 +1227,15 @@ PEM_END = re.compile(r"-----END[A-Z ]*PRIVATE KEY-----")
 def redact(s):
     out, inkey = [], False
     for line in s.split("\n"):
-        for rx, rep in REDACT:
-            line = rx.sub(rep, line)
-        if not inkey and PEM_BEGIN.search(line):
-            if PEM_END.search(line):
-                out.append(re.sub(r"-----BEGIN[A-Z ]*PRIVATE KEY-----.*-----END[A-Z ]*PRIVATE KEY-----", "[REDACTED-PEM]", line, count=1))
-                continue
-            out.append(re.sub(r"-----BEGIN[A-Z ]*PRIVATE KEY-----.*", "[REDACTED-PEM]", line, count=1))
-            inkey = True
-            continue
         if inkey:
             inkey = not PEM_END.search(line)
             continue
+        if PEM_BEGIN.search(line):
+            inkey = not PEM_END.search(line)
+            whole = r"-----BEGIN[A-Z ]*PRIVATE KEY-----.*" + ("" if inkey else r"-----END[A-Z ]*PRIVATE KEY-----")
+            line = re.sub(whole, "[REDACTED-PEM]", line, count=1)
+        for rx, rep in REDACT:
+            line = rx.sub(rep, line)
         out.append(line)
     return "\n".join(out)
 

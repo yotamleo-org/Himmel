@@ -51,8 +51,7 @@ redact() {
         _args+=(-e "s/${REDACT_SHAPE_RE[$_i]}/${REDACT_SHAPE_REPL[$_i]}/g")
         _i=$((_i+1))
     done
-    printf '%s' "$1" | sed -E "${_args[@]}" \
-        | awk '
+    printf '%s' "$1" | awk '
             BEGIN { inkey = 0 }
             {
                 line = $0
@@ -73,7 +72,7 @@ redact() {
                 }
                 print line
             }
-        '
+        ' | sed -E "${_args[@]}"
 }
 
 REDACT_HIGH_EXTRA_RE=(

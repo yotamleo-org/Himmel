@@ -2020,6 +2020,13 @@ while IFS="$TAB" read -r fin fwant; do
     assert_eq "redact.sh gives the expected output: $fin" "$fwant" "$hook"
     assert_eq "afk_sudo.py is byte-identical to redact.sh: $fin" "$hook" "$port"
 done < "$REPO_ROOT/scripts/lib/redact-flag-fixtures.tsv"
+for f in 'SECRET_KEY="value ' "SECRET_KEY='value " 'run --token "value ' 'secret: '; do
+    f="$f$(printf -- '-----BEGIN %s KEY-----\nbody1 words\nbody2\n-----END %s KEY-----\nafter' PRIVATE PRIVATE)"
+    hook=$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "$f")
+    port=$(printf '%s' "$f" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)
+    case "$hook" in *body*|*value*) fail "a key block that starts inside a named secret stays hidden" "$hook" ;; *after) pass "a key block that starts inside a named secret stays hidden" ;; *) fail "the line after the key block is kept" "$hook" ;; esac
+    assert_eq "afk_sudo.py hides the same key block as redact.sh" "$hook" "$port"
+done
 keywords=$(python3 -I -c 'print("token" * 14000)')
 assert_eq "a long line of key words is read within ten seconds" "$keywords" "$(printf '%s' "$keywords" | timeout 10 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)"
 
