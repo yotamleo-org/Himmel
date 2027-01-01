@@ -8,6 +8,7 @@ Get started
   Install on your project
   What changes on your machine
   Install profiles
+  Update
   Updating, or undoing the install
   Moving from an older install
   Something is wrong
