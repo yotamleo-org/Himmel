@@ -51,6 +51,7 @@ chmod +x "$W/jira"
 cat > "$W/alert" <<'EOF'
 #!/usr/bin/env bash
 echo "alert $*" >> "$PULSE_CALLS"
+echo "$1 ${CADENCE_ALERT_EACH:-0}" >> "$PULSE_CALLS.each"
 [ -z "${ALERT_RC:-}" ] || exit "$ALERT_RC"
 EOF
 cat > "$W/git" <<'EOF'
@@ -636,6 +637,31 @@ check "37 the real owed-events call passes with a chief doc" "$rc" 0
 contains "37 and the spool step ends good" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":0'
 lacks "37 and starts no clean-up of closed workers" "$calls" "sweep "
 
+mkdir -p "$W/kl/scripts/hooks" "$W/kl/scripts/handover"
+ln -s "$REPO_ROOT/scripts/lib" "$W/kl/scripts/lib"
+cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$W/kl/scripts/hooks/"
+for f in station-sync chief-load-row; do
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\necho "started %s $*" >> "$PULSE_CALLS"\n' "$f" > "$W/kl/scripts/handover/$f.sh"
+done
+cat > "$W/kl/scripts/handover/branch-owners.py" <<'EOF'
+import os, sys
+with open(os.environ["PULSE_CALLS"], "a") as f:
+    f.write("started branch-owners " + " ".join(sys.argv[1:]) + "\n")
+EOF
+check "37b the copy has no chief-kit folder" "$([ -e "$W/kl/scripts/handover/chief-kit" ] && echo yes || echo no)" no
+fresh; rm -f "$PULSE_STATE_DIR/state-pulse.log"; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; printf 'scripts/jira/x.ts\n' > "$W/difflist"
+out="$(PULSE_REPO="$W/kl" PULSE_SYNC='' PULSE_CHIEF_LOAD='' PULSE_BRANCHES='' bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
+check "37b with chief-kit absent the pulse exits 0" "$rc" 0
+contains "37b it starts station-sync.sh from scripts/handover" "$calls" "started station-sync --files"
+contains "37b it starts chief-load-row.sh from scripts/handover" "$calls" "started chief-load-row --bucket $W/bucket --live-checkpoint"
+contains "37b it starts branch-owners.py from scripts/handover" "$calls" "started branch-owners collect --background --repo $W/kl"
+for kl_step in station_sync chief_load branch_list; do
+    contains "37b $kl_step ends good" "$(cat "$H/$kl_step.json" 2>/dev/null)" '"last_rc":0'
+    lacks "37b $kl_step is no skip" "$(cat "$H/$kl_step.json" 2>/dev/null)" "skipped"
+done
+lacks "37b the pulse log has no missing-file line for a handover helper" "$(grep 'No such file' "$PULSE_STATE_DIR/state-pulse.log")" "scripts/handover/"
+
 CFG="$HOME/.himmel/config.json"; SINCE="$PULSE_STATE_DIR/station-heal-off-since"
 heal_run() { fresh; rm -f "$PULSE_STATE_DIR/state-pulse.log"; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse; }
 mkdir -p "$HOME/.himmel"
@@ -801,6 +827,7 @@ contains "33 a wrong ticket is named in the result, also with no chief doc" "$(c
 contains "33 with its owner" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "owner: ticket list owner"
 contains "33 and the age of the Jira copy" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "Jira copy: 5 h old"
 contains "33 the message names tickets and owner" "$(grep 'alert fail ticket_drift' "$PULSE_CALLS")" "ACME-7 NOBODY, ACME-8 DONE-WITH-OPEN-PR ticket list owner"
+check "33 and asks to be told every day" "$(grep '^fail ' "$PULSE_CALLS.each" | tail -n 1)" "fail 1"
 check "33 a finding is not a failed pulse" "$rc" 0
 DRIFT_RC=1 DRIFT_OUT="$WRONG" again
 lacks "33 the finding is sent once a day" "$calls" "alert fail"

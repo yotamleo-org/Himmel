@@ -3,7 +3,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/station-sync.sh"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+SCRIPT="$REPO_ROOT/scripts/handover/station-sync.sh"
+OLD_SCRIPT="$HERE/station-sync.sh"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/ss-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
@@ -99,10 +101,9 @@ lacks "2 no jira step" "$calls" "--only jira_cli"
 contains "2 versions run" "$calls" "update --versions"
 contains "2 station ok" "$out" "STATION=OK"
 
-run "$W/ver-current" scripts/jira/src/a.ts scripts/lib/qmd-bin.sh scripts/lib/graphify-bin.sh docs/x.md
+run "$W/ver-current" scripts/jira/src/a.ts scripts/lib/qmd-bin.sh docs/x.md
 contains "3 jira" "$calls" "update --only jira_cli"
 contains "3 qmd" "$calls" "update --only qmd_fork"
-contains "3 graphify" "$calls" "update --only graphify"
 lacks "3 no marketplace" "$calls" "--only marketplace"
 run "$W/ver-current" scripts/config-ui/agui-web/src/main.tsx scripts/config-ui/server.ts
 contains "3 config ui step" "$calls" "update --only config_ui"
@@ -1103,5 +1104,30 @@ oid10="$(uahead scripts/config-ui/a)"
 SS_T_NEWEST="$oid10" ui_files
 check "82 a remote with another name is asked before any restart" "$(builds) $(mark) $(cat "$SS_STATE")" "0 yes BEHIND:config_ui-waiting"
 ugit remote rename upstream origin
+
+ui_reset
+: > "$SS_CALLS"
+export SS_T_VERSIONS="$W/ver-current"
+printf '%s\n' marketplace/plugins/foo/skill.md > "$W/files"
+fwd_e2e_out="$(bash "$OLD_SCRIPT" --files "$W/files" 2>&1)"; fwd_e2e_rc=$?
+check "83 old chief-kit/station-sync.sh forwarder e2e rc" "$fwd_e2e_rc" 0
+contains "83 old chief-kit/station-sync.sh forwarder reports STATION=OK" "$fwd_e2e_out" "STATION=OK"
+contains "83 old chief-kit/station-sync.sh forwarder runs marketplace step" "$(cat "$SS_CALLS" 2>/dev/null)" "update --only marketplace"
+
+mkdir -p "$W/fwd/chief-kit"
+cp "$OLD_SCRIPT" "$W/fwd/chief-kit/station-sync.sh"
+cat > "$W/fwd/station-sync.sh" <<'EOF2'
+#!/usr/bin/env bash
+IFS='|'; printf 'forwarded:%s\n' "$*"
+exit 42
+EOF2
+chmod +x "$W/fwd/station-sync.sh"
+fwd_rc=0
+fwd_out="$(bash "$W/fwd/chief-kit/station-sync.sh" --files "/path with space/files" 2>&1)" || fwd_rc=$?
+check "84 old chief-kit/station-sync.sh delegates args and exit to ../station-sync.sh" "$fwd_rc:$fwd_out" "42:forwarded:--files|/path with space/files"
+ln -s "$W/fwd/chief-kit" "$W/fwd-link"
+sym_rc=0
+sym_out="$(bash "$W/fwd-link/station-sync.sh" --pr 99 2>&1)" || sym_rc=$?
+check "85 old chief-kit/station-sync.sh resolves symlinked dir via cd -P" "$sym_rc:$sym_out" "42:forwarded:--pr|99"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

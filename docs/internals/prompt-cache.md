@@ -17,7 +17,7 @@ the tree, and the exact re-run commands.
   <https://platform.claude.com/docs/en/build-with-claude/preserved-thinking>,
   not independently verified here): on Fable 5.1, Opus 5.5, Sonnet 5.5 and
   Mythos 5.1 the API validates each thinking block's signature against the
-  prefix before it; an edit to that prefix is a 400 on accounts created after 2026-08-31
+  prefix before it; an edit to that prefix returns HTTP 400 on accounts created after 2026-08-31
   (older accounts only log it). **Edits that invalidate thinking also restart the cache**:
   editing an earlier message, changing the system prompt or tools, or clearing
   tool results. The cache-safe shape is therefore **append-only messages with a
@@ -47,8 +47,8 @@ TRUE / FALSE / UNVERIFIED, each with the eval scenario (a fixture in
 
 | # | Claim (site) | Verdict | Evidence | `eval:` |
 |---|---|---|---|---|
-| 1 | "a mid-task MEMORY.md trim invalidates the prompt caches of every concurrent/armed session" (`memory-compound/SKILL.md` rail 6) | **FALSE** — fixed | official docs above; live run L1: 15 sessions across the 2026-09-29 01:49:04 edit, 14 kept / 1 compacted (explained) / 0 invalidated | `no-invalidation`, `real-invalidation` (the probe does flag a genuine rewrite) |
-| 2 | "every graphify write invalidates Claude Code's prompt cache … full re-upload" (`.gitignore:24`) | **FALSE** — fixed (reworded as file-search/context hygiene) | live run L2: 14 sessions across the graph.json write (03:15:18), 14 kept / 0 invalidated | `no-invalidation` |
+| 1 | "a mid-task MEMORY.md trim invalidates the prompt caches of every concurrent/armed session" (`memory-compound/SKILL.md` rail 6) | **FALSE** — fixed | official docs above; live run L1: 15 sessions across a `MEMORY.md` edit, 14 kept / 1 compacted (explained) / 0 invalidated | `no-invalidation`, `real-invalidation` (the probe does flag a genuine rewrite) |
+| 2 | "every graphify write invalidates Claude Code's prompt cache … full re-upload" (`.gitignore:24`) | **FALSE** — fixed (reworded as file-search/context hygiene) | live run L2: 14 sessions across the graph.json write, 14 kept / 0 invalidated | `no-invalidation` |
 | 3 | "exiting gives the relaunch a clean prompt cache" (`arm-resume.sh` self-resume note, `hop.sh` /exit banner) | **FALSE** — fixed (the real reason, avoiding two processes on one handover, stays) | live run L3: a new session's first turn is warm in 1199 of 1210 sessions | `first-turn-warm`, `first-turn-cold` |
 | 4 | "himmel has never measured its own read-ratio" (`docs/token-economy.md`) | **FALSE** (stale) — updated with the measured 98.2% | live run L3 | `first-turn-warm` |
 | 5 | an idle worker re-primes cold when woken (`handover-system.md` § Operator-gated wrap; `*-next-session.md` clause) | **TRUE** — the wake re-pays the prefix; "burns" is figurative, an idle session costs nothing | live run L4: 113 of 126 gaps past the TTL rewrote, 41 of 14,659 shorter gaps did | `idle-ttl-5m`, `idle-ttl-1h`, `idle-none` |
@@ -63,15 +63,15 @@ Counts: 3 TRUE, 4 FALSE (all fixed), 4 UNVERIFIED (noted, not guessed).
 Unrelated caches (gh, graphify, qmd, npm, `USAGE_CACHE_TTL`,
 `QMD_STALENESS_CACHE_TTL`) were ruled out: none is a prompt-cache claim.
 
-## Live runs (2026-09-29, one project's transcripts, read-only)
+## Live runs (one project's transcripts, read-only)
 
 | Run | Command | Result |
 |---|---|---|
-| L1 | `invalidation --event 1790639344` (01:49:04 CEST) | `verdict: not-invalidated kept=14 invalidated=0 compacted=1 ttl=0`, read-ratio 98.1 % over 12.3M tokens |
+| L1 | `invalidation --event 1790639344` (the `MEMORY.md` edit) | `verdict: not-invalidated kept=14 invalidated=0 compacted=1 ttl=0`, read-ratio 98.1 % over 12.3M tokens |
 | L2 | `invalidation --event @<primary>/graphify-out/graph.json` | `verdict: not-invalidated kept=14 invalidated=0`, read-ratio 99.0 % |
 | L3 | `first-turn` | `verdict: warm-start warm=1199 cold=11`, read-ratio 98.2 % |
 | L4 | `idle-gap` | `verdict: ttl-consistent cold-expected=126 cold-rewrote=113 warm-expected=14659 warm-rewrote=41` |
-| L5 | `invalidation --event 2026-10-05T16:00:00Z` (2026-10-05 weekly subscription usage budget reset at 100 %, same account, between ~15:55Z and ~16:16Z; events 15:55Z and 16:10Z give the same verdict) over the chief and worker N1182 transcripts | `verdict: not-invalidated kept=2 invalidated=0 compacted=0 ttl=0`, read-ratio 98.1 %; chief 317.5k to 319.5k read across a 2101 s gap, N1182 155k to 119k read with a 15.8k write (1605 s gap, still above half). Both sessions survived the change |
+| L5 | `invalidation --event 2026-10-05T16:00:00Z` (weekly subscription usage budget reset at 100 %, same account; events 15:55Z and 16:10Z give the same verdict) over chief and worker transcripts | `verdict: not-invalidated kept=2 invalidated=0 compacted=0 ttl=0`, read-ratio 98.1 %; chief 317.5k to 319.5k read across a 2101 s gap, worker 155k to 119k read with a 15.8k write (1605 s gap, still above half). Both sessions survived the change |
 
 The probe reads only `usage` and timestamps; the runs put no transcript
 content in the repo.
@@ -79,7 +79,7 @@ content in the repo.
 ## Judge subagent TTL
 
 **Docs facts** (<https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets>,
-<https://code.claude.com/docs/en/sub-agents>, read 2026-10-11): a subagent gets
+<https://code.claude.com/docs/en/sub-agents>): a subagent gets
 the 5-minute TTL even on a subscription; the 1-hour TTL is the default only
 for the main conversation. A subagent file chooses its own with
 `experimental:` / `cacheTtl: 1h` (Claude Code v2.1.248+, nested under
@@ -161,7 +161,7 @@ break-even.
 ## Worker keepalive or wrap
 
 A chief-launched worker that waits past the 1 h TTL with no wait running pays a cold
-rewrite on the next wake. Measured over 24 h on 2026-10-19 (148 workers,
+rewrite on the next wake. Measured over a 24 h window (148 workers,
 `cache-probe.sh idle-gap`, verdict `ttl-consistent cold-expected=17
 cold-rewrote=17`): 17 cold wakes in 7 workers, 1,854,556 tokens written, all at
 gaps of 60 min or more (gaps of 30-59 min: 44, none cold). In 16 of the 17 the
@@ -194,55 +194,12 @@ Re-measure with the `idle-gap` command below over the worker transcripts of the
 
 `scripts/api-lane/cache-report.mjs` groups `launches.jsonl` by kind, model and
 organization. It leaves out rows whose `lane` is `native`.
-On 2026-10-31 the untagged `other | sonnet` group (graphify's
-claude-api shim) read 3 % over 442 runs on one organization (19.5 M tokens written,
-0.6 M read) while `eval` read 91 %. Two fixes:
-
-- **Batch (`semantic-batch.mjs submit`).** The prompts of a batch share graphify's
-  fixed extraction instructions. The shared head, cut at the end of graphify's
-  "Now extract ..." paragraph (never later, so source text that opens every chunk
-  alike is not promoted to the system role), goes once as a `system` block with
-  `cache_control` `{type: ephemeral, ttl: 1h}`
-  and each chunk goes alone as the user message. A batch runs long, and the 1 h
-  write (2× input) pays back once the items share it (read 0.1×, or 0.05× on
-  Sonnet 5.5, Sonnet 5.6, Opus 5.5 and Opus 5.6). The `custom_id`
-  and the hash check still cover the whole recorded text; prefix plus chunk
-  rebuilds it byte for byte. It fails closed to the unsplit prompt for a lone
-  prompt, no instruction boundary in the shared head, a prefix under 4000
-  characters, or a prompt that is only the prefix.
-  The batch cost counts a 1 h write at 2× via `usage.cache_creation`.
-- **Tags.** Every `claude-api.sh` caller sets `HIMMEL_API_KIND`: `graphify` (the
-  non-batch shim, whose fixed addendum now sits ahead of the chunk), `cull`
+- **Tags.** Every `claude-api.sh` caller sets `HIMMEL_API_KIND`: `cull`
   (steering cull), `probe` (credit measurement), `eval`, `judge`, `bulk`,
   `critic`. A call without one still logs `other`.
-
-### The non-batch graphify path
-
-The CLI caches on block boundaries and graphify sends one text block, so reordering
-alone cannot make a different chunk hit. A system prompt is its own block, shared
-across calls.
-
 - **Launcher.** `claude-api.sh` accepts `--append-system-prompt-file`, in both
   spellings, when the value is a readable regular file not starting with a dash.
   Anything else is refused, and every other dash flag stays refused.
-- **Shim.** With `GRAPHIFY_API_SYSTEM_PROMPT=1` on the synchronous path
-  (`GRAPHIFY_API_BATCH=0`), `semantic-update.sh` writes graphify's fixed instructions
-  and the addendum to one file per run, removed when the run ends, and leaves the
-  "Now extract ..." line and the chunk on stdin. A prompt without that line, or
-  whose fixed text differs from the run's file, is sent whole, as it is with the
-  knob unset.
-- **Extraction cache.** The knob's runs keep their answers in
-  `cache/semantic-r1-system`, because graphify's cache key cannot see the knob. Neither
-  mode replays the other's answers, so a failed proof leaves nothing in the default
-  cache.
-
-It is off by default because it is unproven: graphify's own source records that a
-system prompt once made the CLI answer conversationally, and that answer parses to
-nothing. The proof needs paid calls, so no live number exists yet and the 3 % above
-is still this path's reading.
-
-Limit: opt-in until the paid quality proof. Upgrade path: flip the default once
-the proof passes.
 
 ## Re-run
 
@@ -273,7 +230,7 @@ A fix to a cache claim without a named scenario is not done.
 
 The rewrite and compaction thresholds are fixed (read < 0.5× the
 previous turn, create > read, context drop > 25 %), chosen to separate the
-fixtures and the 2026-09-29 measurements; upgrade path: make them flags when a
+fixtures and the live measurements above; upgrade path: make them flags when a
 real run lands within 10 % of one. `invalidation` judges only the first
 transition after the event (a prefix change shows on the next turn; a later
 rewrite is unrelated). Timestamps are whole seconds. A helper call that never

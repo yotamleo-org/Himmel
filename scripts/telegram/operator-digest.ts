@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { readLedger } from "../config-ui/board";
 import { acquireLock } from "../config-ui/lock";
 import { bucketOf, isOpen, parseIssue } from "../config-ui/roadmap";
-import { readActiveChief } from "../config-ui/shift";
+import { readActiveChief } from "../config-ui/agui/fleet";
 import { liveRows, operatorItems } from "../config-ui/status-asks";
 import { readDbFacts } from "../config-ui/status-db";
 import { noPaths } from "../config-ui/status-reader";

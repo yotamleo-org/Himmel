@@ -190,7 +190,7 @@ step_station() {
     local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind heal held=0 tried=0
     local chief="${bucket:+$bucket/$stem}"
     statefile="$STATION_STATE"
-    sync=(bash "$repo/scripts/handover/chief-kit/station-sync.sh")
+    sync=(bash "$repo/scripts/handover/station-sync.sh")
     [ -z "${PULSE_SYNC:-}" ] || sync=("$PULSE_SYNC")
     "$TO" 120 "${PULSE_GIT:-git}" -C "$repo" fetch -q origin main </dev/null >>"$LOG" 2>&1; rc=$?
     if [ "$rc" -ne 0 ]; then step_done station_sync "$rc" "git fetch origin main failed"; return 0; fi
@@ -382,7 +382,7 @@ step_usage() {
 
 step_chief_load() {
     local repo="$1" bucket="$2" cl
-    cl=(bash "$repo/scripts/handover/chief-kit/chief-load-row.sh")
+    cl=(bash "$repo/scripts/handover/chief-load-row.sh")
     [ -z "${PULSE_CHIEF_LOAD:-}" ] || cl=("$PULSE_CHIEF_LOAD")
     if [ -z "$bucket" ]; then
         bucket="$STATE_DIR/chief-load"
@@ -410,7 +410,7 @@ step_board() {
 
 step_branch_list() {
     local repo="$1" list
-    list=(python3 "$repo/scripts/handover/chief-kit/branch-owners.py")
+    list=(python3 "$repo/scripts/handover/branch-owners.py")
     [ -z "${PULSE_BRANCHES:-}" ] || list=("$PULSE_BRANCHES")
     step_run branch_list 60 "${list[@]}" collect --background --repo "$repo"
 }
@@ -459,7 +459,7 @@ daily_finding() {
     local id="$1" owner="$2" what="$3" age="$4" rows="$5" names="$6" file="$DAILY_DIR/$1.txt" day="$DAILY_DAY"
     { mkdir -p "$DAILY_DIR" && printf '%s: %s\nowner: %s\n%s\n\n%s\n' "$day" "$what" "$owner" "$age" "$rows" | atomic_write "$file"; } \
         || { step_done "$id" 1 "cannot write $file"; return 0; }
-    CADENCE_ALERT_KIND=cadence:station-pulse CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 "$TO" 30 bash "$ALERT" fail "$id" "$what on $day" "$file" "$names" "$owner: act on the list ($age)" \
+    CADENCE_ALERT_KIND=cadence:station-pulse CADENCE_ALERT_EACH=1 CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 "$TO" 30 bash "$ALERT" fail "$id" "$what on $day" "$file" "$names" "$owner: act on the list ($age)" \
         || { step_done "$id" 1 "the finding was not delivered"; return 0; }
     daily_close "$id" "$what, owner: $owner, $age"
 }

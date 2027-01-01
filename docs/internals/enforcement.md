@@ -45,7 +45,7 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   so it can only RECORD a headless call, never introduce one, and its own
   opt-in marker can't survive regeneration. A nested
   `some/dir/CHANGELOG.md` is still checked.
-- **Fork/template drift guards (pre-commit):** telegram-fork-drift (`scripts/hooks/check-telegram-fork-drift.sh`; bypass `SKIP=telegram-fork-drift`), template-himmel-plugins (`scripts/hooks/check-template-himmel-plugins.sh`) and hud-drift (`scripts/statusline/check-hud-drift.sh`; himmel-dev only; bypass `HUD_DRIFT_OK=1`) state their rule, fail-open or fail-closed policy and pin in their script headers. **Repo-integrity guards (pre-commit):** hookspath-misconfig (`scripts/hooks/check-hookspath.sh`; bypass `HOOKSPATH_OK=1`), artifact-leakage (`scripts/hooks/check-artifact-leakage.sh`) and graph-artifact-branch (`scripts/hooks/check-graph-artifact-branch.sh`; scoped to `graphify-out/`; bypass `GRAPH_COMMIT_OK=1`, allowed on `chore/graph-publish-*`) state their rules in their script headers.
+- **Fork/template drift guards (pre-commit):** telegram-fork-drift (`scripts/hooks/check-telegram-fork-drift.sh`; bypass `SKIP=telegram-fork-drift`), template-himmel-plugins (`scripts/hooks/check-template-himmel-plugins.sh`) and hud-drift (`scripts/statusline/check-hud-drift.sh`; himmel-dev only; bypass `HUD_DRIFT_OK=1`) state their rule, fail-open or fail-closed policy and pin in their script headers. **Repo-integrity guards (pre-commit):** hookspath-misconfig (`scripts/hooks/check-hookspath.sh`; bypass `HOOKSPATH_OK=1`), artifact-leakage (`scripts/hooks/check-artifact-leakage.sh`) and graph-artifact-branch (`scripts/hooks/check-graph-artifact-branch.sh`; scoped to `graphify-out/`; bypass `GRAPH_COMMIT_OK=1`) state their rules in their script headers.
 - **Settings portability (pre-commit):** settings-portability (a tracked
   `.claude/settings{,.local}.json` or `.codex/hooks.json` may carry no
   absolute user path — `C:/Users/`, `/Users/`, `/home/<name>/` — and no
@@ -902,12 +902,7 @@ runner spawns serially. The `Bash` figure is dominated by the 11-member
 irrelevant; it is the **only** extra spawn on `Read` and `Glob`, the
 highest-frequency tools, which is why pricing targets those.
 
-The gotcha: **`graphify install` re-adds the stock entries** (matchers
-`Bash|Grep` + `Read|Glob`, no timeout, absolute exe path) and upstream exposes
-no matcher/timeout knob. himmel never runs that installer itself, but the
-operator is told to run it by hand in several places, so re-apply the pricing
-afterwards with `bash scripts/lib/graphify-bin.sh price-hooks` (idempotent;
-also drops the Codex `hook-check` no-op). Reproduce the counts with
+Reproduce the counts with
 `node scripts/hooks/bench-hook-stack.mjs` for latency and by reading
 `.claude/settings.json` for the counts.
 
@@ -2995,7 +2990,7 @@ because the hook cannot tell whether it is a `pass-on`.
 
 ### `chief-target.sh pass-on` — the chief hands its registration on
 
-`bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
+`bash scripts/handover/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
 puts the new chief's entry in as primary and takes the outgoing chief's own entry
 out, in one write. `guard-chief-ctl-role.sh` asks for the primary chief,
 proven by its T3 thread, and not with a setting that would choose T3's record or
@@ -4512,9 +4507,7 @@ cheaply fake:
   `graph.json` actually changed, the publish PR is a single file and is still in
   the class. A PR carrying any code touches at least one path outside that
   two-element set and is therefore never in the class, whatever it labels or
-  titles itself. (`graph-publish.sh` says so in its PR body and posts no
-  review-trigger comment on open, but that text is documentation for human
-  readers — the gate reads the diff, not the prose.)
+  titles itself.
 
 Any unreadable, erroring, sentinel-less **or truncated** classifier probe returns
 "not the class" and leaves the gates armed: the emitted path count must equal the
@@ -6970,7 +6963,7 @@ shapes one apiece (an unreadable denylist reading as empty; a null usage budget
 reading passing a `>=` refuse gate; a malformed transcript resolving at zero
 cost). `lint-fail-open.sh` lints the SHAPE over the guard surfaces
 (`scripts/guardrails/`, `scripts/hooks/`, lanes preflights + bench,
-the launcher family, `refresh-graph-map.sh`): a `-f`-gated
+the launcher family): a `-f`-gated
 read with no `-r` and no failure handling, a fallback classification
 literal with no hard-deny comparison, a `*pct*` threshold compare with no
 unknown branch, a money reading coalesced to `0` instead of `?? null`. A
@@ -7374,18 +7367,6 @@ signal; **second** drift is a structural escalation due — don't wait for the
 third, by then the rule has lost authority and Claude is rationalising
 bypasses. `default-rule` is fine as the FIRST layer; its next layer after
 drift is structural, not "stronger CLAUDE.md prose." Prose does not enforce.
-
-### himmel-bus delivery hook
-
-`bus-deliver-hook.sh` (PostToolUse) and `bus-deliver-sessionstart.sh` deliver
-verified bus records into a session as `additionalContext`. **Dark** unless
-`HIMMEL_BUS_NAME` is set in the session's environment; fail-open on its own
-errors (a nudge, not a fence). Claude Code 2.1.295 caps hook `additionalContext`
-at 8000 chars and 200 lines, so a batch stops at 7500 chars / 190 lines and the
-cursor commits past the emitted records only. `record-hook-integrity.sh` also
-pins `marketplace/plugins/himmel-bus/lib/*.mjs`, and `bus-deliver-run.js` stays
-silent (fails closed) if one differs from its pin. `server/index.mjs` and
-`scripts/telegram/bus.ts` sit outside the pinned dirs (residual).
 
 ### himmel-bus store guard — a soft block, not a fence
 

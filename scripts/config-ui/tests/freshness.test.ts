@@ -180,7 +180,7 @@ test("a rebuild and a UI write refuse each other", async () => {
   try {
     holdLock(f, "write.lock");
     expect((await s.post("/api/rebuild-stale")).status).toBe(409);
-    for (const path of ["/api/review-gate", "/api/report-settings", "/api/api-roles", "/api/vm"]) {
+    for (const path of ["/api/review-gate", "/api/api-roles", "/api/vm"]) {
       expect([path, (await s.post(path)).status]).toEqual([path, 409]);
     }
     rmSync(lockFile(f, "write.lock"));
@@ -188,7 +188,7 @@ test("a rebuild and a UI write refuse each other", async () => {
     const w = await s.post("/api/fleet-cap");
     expect(w.status).toBe(409);
     expect((await w.json()).error).toContain("rebuild");
-    for (const path of ["/api/review-gate", "/api/report-settings", "/api/api-roles", "/api/vm"]) {
+    for (const path of ["/api/review-gate", "/api/api-roles", "/api/vm"]) {
       expect([path, (await s.post(path)).status]).toEqual([path, 409]);
     }
   } finally { s.stop(); }

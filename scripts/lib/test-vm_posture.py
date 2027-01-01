@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic tests for vm_posture (stdlib unittest; run:
-python scripts/lib/test-vm_posture.py).
-
-NO VM is required: every check is exercised through a FakeRunner over captured
-fixtures (sudo fixtures include the pty-merged ``[sudo] password for <user>:``
-preamble, per design D2). Mirrors test-vmsdk.py's runner/style.
-"""
 import json
 import os
 import sys
@@ -18,12 +11,6 @@ import vm_posture as vp
 
 
 class FakeRunner:
-    """Returns canned (rc, text) per registered command (D2 testability seam).
-
-    Register exact or substring matches; substring lets a test map a command
-    family without pinning every flag. ``record`` captures every issued command
-    so allowlist-completeness can be asserted (Task 9).
-    """
     def __init__(self, scripts=None):
         self.scripts = scripts or {}
         self.calls = []
@@ -358,7 +345,6 @@ class TestRenderer(unittest.TestCase):
 
 
 class _AssertNoPowerVM:
-    """Fake VM whose power/snapshot ops raise if called (no-mutation assertion)."""
     def __init__(self, os_="ubuntu", user="osboxes", run=None):
         self.os = os_
         self.user = user

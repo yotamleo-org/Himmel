@@ -449,9 +449,8 @@ the worker's plugin set, appends the standing rules from
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
 `--mcp-config`/`--strict-mcp-config`, so a worker never sees the USER-level MCP
-roster: the implementation and docs profiles load `qmd` and `himmel-bus`, and
-the end-to-end profile also loads Playwright (a chief gets `qmd` and
-`himmel-bus` only). A worker dispatched WITHOUT the flag is
+roster: the implementation and docs profiles load `qmd`, and
+the end-to-end profile also loads Playwright (a chief gets `qmd` only). A worker dispatched WITHOUT the flag is
 unchanged in every respect, including its argv, so the worker system prompt rules must then be
 pasted into the brief. Detail:
 [`../internals/lane-calibration.md`](../../internals/lane-calibration.md).
@@ -549,7 +548,7 @@ both the same way: `ListAgents`, then `SendMessage` the worker its lock command
 (`queue-lock.sh acquire <its doc>`), your chief name and its RETASK
 token; if it is gone, relaunch it.
 `tick.sh --workers-from <manifest>` reads the same absolute docs
-from a fleet manifest that `chief-kit/fleet-manifest.sh add|remove` keeps
+from a fleet manifest that `scripts/handover/fleet-manifest.sh add|remove` keeps
 (an add needs `--lane <lane>`, the lane the worker runs on),
 re-read every sample, so a dispatch or wrap needs no waiter re-start.
 Pass `--fleet <manifest>` to `chief-kit/close-wrapped-worker.sh` and it removes the doc

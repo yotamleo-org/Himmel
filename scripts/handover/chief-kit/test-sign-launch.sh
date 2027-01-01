@@ -5,7 +5,8 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-SL="$HERE/sign-launch.sh"
+SL="$REPO/scripts/handover/sign-launch.sh"
+OLD_SL="$HERE/sign-launch.sh"
 if ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     echo "skip - test-sign-launch.sh: needs flock and jq (the chief kit is Linux-only)"
     exit 0
@@ -198,6 +199,26 @@ printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a plan=/s/b 
 printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/c plan=/s/d spec-return=/s/r1 plan-return=/s/r2 keys=FIXT-511 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B5/FIXT-511-N2-design-2026-12-10.md"
 out="$(drun "$B5")"
 has 'T8 documents that disagree on a key are reported, not dropped' "$out" 'FIXT-511'
+
+echo "== T9: old chief-kit forwarder and symlinked dir =="
+fresh
+wdoc FIXT-601
+out_new="$(bash "$SL" list --bucket "$B" 2>&1)"; rc_new=$?
+out_old="$(bash "$OLD_SL" list --bucket "$B" 2>&1)"; rc_old=$?
+check 'T9 old path exits 0' 0 "$rc_old"
+check 'T9 old path matches new path output' "$out_new" "$out_old"
+mkdir -p "$tmp/fwd/real/scripts/handover/chief-kit"
+cp "$OLD_SL" "$tmp/fwd/real/scripts/handover/chief-kit/sign-launch.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "sentinel-forwarded:%s\n" "$*"' 'exit 17' > "$tmp/fwd/real/scripts/handover/sign-launch.sh"
+chmod +x "$tmp/fwd/real/scripts/handover/sign-launch.sh"
+out="$(bash "$tmp/fwd/real/scripts/handover/chief-kit/sign-launch.sh" list --probe one 2>&1)"; rc=$?
+check 'T9 old path forwards exit code to ../sign-launch.sh' 17 "$rc"
+has 'T9 old path forwards arguments to ../sign-launch.sh' "$out" 'sentinel-forwarded:list --probe one'
+ln -s "$tmp/fwd/real/scripts/handover/chief-kit" "$tmp/fwd/linked-kit"
+out="$(bash "$tmp/fwd/linked-kit/sign-launch.sh" list --sym two 2>&1)"; rc=$?
+check 'T9 symlinked chief-kit forwards exit code' 17 "$rc"
+has 'T9 symlinked chief-kit forwards arguments' "$out" 'sentinel-forwarded:list --sym two'
+
 if [ "$fails" -eq 0 ]; then echo "PASS - test-sign-launch.sh"; exit 0; fi
 echo "FAIL - test-sign-launch.sh ($fails failure(s))"
 exit 1
