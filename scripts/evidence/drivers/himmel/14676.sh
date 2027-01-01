@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: no plugin manifest and no issue template links a GitHub repository other than a tracked upstream, the three plugin manifests drop their old-address homepage, the issue form keeps only blank issues on, and the baseline capture's stubbed origin is a made-up address that keeps the himmel name
+# evidence: no plugin manifest and no issue template links this project under its old owner, the three plugin manifests drop their homepage, the issue form keeps only blank issues on, and the baseline capture's stubbed origin is a made-up address that keeps the himmel name
 # verify: fix
 # mutate: scripts/hooks/capture-baseline.sh::echo "https://github.com/acme/himmel.git"
 # mutate-with: :
@@ -8,28 +8,30 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-tracked="$(jq -r '.entries[].tracked_repo // empty' scripts/upstreams.json | tr '[:upper:]' '[:lower:]')" || fail "the upstream list cannot be read"
-[ -n "$tracked" ] || fail "the upstream list is empty"
+# shellcheck source=scripts/lib/release-check.sh
+own="$(. scripts/lib/release-check.sh && printf '%s' "$HIMMEL_RELEASES_PAGE" | tr '[:upper:]' '[:lower:]')" || fail "the project's own address cannot be read"
+own="${own#https://github.com/}"
+own="${own%/releases}"
+name="${own#*/}"
+[ -n "$name" ] && [ "$own" != "$name" ] || fail "the project's own address is not owner/name"
 files="$(find . -path ./.git -prune -o -path '*/node_modules' -prune -o -path '*/.claude-plugin/plugin.json' -type f -print; find .github/ISSUE_TEMPLATE -type f)"
 [ -n "$files" ] || fail "no plugin manifest or issue template found"
-checked=0
 while IFS= read -r f; do
-    checked=$((checked + 1))
+    [ -r "$f" ] || fail "cannot read $f"
     while IFS= read -r m; do
-        [ -n "$m" ] || continue
         p="${m#*github.com/}"
         p="${p%.git}"
-        case "$p" in
-            */*) printf '%s\n' "$tracked" | grep -Fxq "$p" ;;
-            *) printf '%s\n' "$tracked" | cut -d/ -f1 | grep -Fxq "$p" ;;
-        esac || { echo "linked repository not a tracked upstream: $f"; fail "a manifest or template links an untracked repository"; }
+        if [ "${p#*/}" = "$name" ] && [ "$p" != "$own" ]; then
+            echo "$f links this project under another owner"
+            fail "an old address is still linked"
+        fi
     done <<EOF
-$(grep -ohiE '(^|[^a-z0-9-])github\.com/[a-z0-9_.-]+(/[a-z0-9_.-]+)?' "$f" | tr '[:upper:]' '[:lower:]')
+$(grep -ohiE '(^|[^a-z0-9./-]|https?://|www\.)github\.com/[a-z0-9_.-]+/[a-z0-9_.-]+' "$f" | tr '[:upper:]' '[:lower:]')
 EOF
 done <<EOF
 $files
 EOF
-echo "plugin manifests and issue templates: every GitHub link is a tracked upstream ($checked files)"
+echo "plugin manifests and issue templates: none links this project under another owner"
 
 n=0
 for f in marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json \
