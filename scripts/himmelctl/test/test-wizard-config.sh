@@ -216,6 +216,11 @@ fi
 run_cfg "$fxC" get lanes
 grepq "$CFG_OUT" -F 'profile policy suppresses when base probes pass: copilot-cli' \
   || fail "caseD: whole-namespace get must summarize profile suppression (got: $CFG_OUT)"
+printf '%s\n' '{"lanes": [], "defaultImplLane": "hermes-oneshot"}' > "$fxC/scripts/lanes/lanes.local.json"
+run_cfg "$fxC" get lanes
+if grepq "$CFG_OUT" -F 'hermes'; then
+  fail "caseD: a saved retired default lane must not be printed (got: $CFG_OUT)"
+fi
 echo "ok: caseD lanes get reports overrides and adopter-profile suppression without constraining out-of-scope lanes"
 
 fxE="$work/fixtureE"; build_fixture "$fxE"

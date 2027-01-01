@@ -1,0 +1,6 @@
+block-destructive-commands	PowerShell	Get-Date;@Stop-Process@-Name@made-up
+block-destructive-commands	Bash	pwsh -c "git@reset@--hard"
+block-read-secrets	PowerShell	Get-Content@.env
+block-git-stash	PowerShell	git@stash@drop
+block-docker-privesc	PowerShell	docker@run@--privileged@made-up
+block-infra-destroy	PowerShell	terraform@destroy

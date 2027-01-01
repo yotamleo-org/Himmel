@@ -113,6 +113,9 @@ func text(cmd string) bool {
 // every other form of cmd that the script reads: the loop written out, the
 // unwrapped forms and the form without its variables.
 func (p *proof) command(cmd string, set unwrap.Settings) bool {
+	if strings.Contains(cmd, "rtk") {
+		return false
+	}
 	if cmd == "" {
 		return true
 	}
@@ -208,10 +211,22 @@ func (p *proof) words(tokens shell.Tokens, plain string) bool {
 			}
 		}
 	}
+	visits, ok := p.visits(segments)
+	if !ok {
+		return false
+	}
+	searches := slices.ContainsFunc(segments, func(words []string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.HasSuffix(w, "grep") || w == "rg" })
+	})
 	for _, piece := range pieces {
 		base := strings.TrimSuffix(piece[strings.LastIndexByte(piece, '/')+1:], ".exe")
-		if strings.Contains(unwrap.Shells, " "+base+" ") || slices.Contains(finds, piece) || !p.candidates(piece) {
+		if strings.Contains(unwrap.Shells, " "+base+" ") || slices.Contains(finds, piece) {
 			return false
+		}
+		for _, d := range visits {
+			if !p.from(d).candidates(piece) || searches && (p.from(d).login("") || p.from(d).login(piece)) {
+				return false
+			}
 		}
 	}
 	return true

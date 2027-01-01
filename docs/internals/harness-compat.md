@@ -76,7 +76,7 @@ for them records what the harness does, not a tier.
    every harness** — the safety net.
 
 **Prioritization (operator, 2026-06-21).** **Codex is primary** (operator has
-Codex-primary users; free OAuth usage via hermes). **Grok Build** is a reasonable
+Codex-primary users). **Grok Build** is a reasonable
 second (rule file already covered by AGENTS.md; skills/agents near drop-in).
 **Copilot is soft-deferred** — no free usage tier, so the cost of
 porting + running guardrails there is not yet justified; file the subtasks but
@@ -572,7 +572,7 @@ destructive token lists tuned for bash shapes under-match. The `Bash` tool name
 is itself a Codex compat alias (Claude-engine), which is why the `PowerShell`
 half of the project matchers of the time never matched.
 
-**Same benchmark on the other two harnesses (2026-08-21, no finding):** Claude Code
+**Same benchmark on Claude Code (2026-08-21, no finding):** Claude Code
 runs hooks through Git Bash (`bash -c`) with `CLAUDE_PROJECT_DIR`/`CLAUDE_PLUGIN_ROOT`
 set, so neither trap applies — replaying all 75 effective Claude hooks (user 7,
 himmel project 24, enabled plugins 26 across superpowers / security-guidance /
@@ -580,146 +580,7 @@ himmel-ops / codex / qmd) on this Windows box: 51 replayed, **every one ≤1.0s*
 the only non-zero being `block-edit-on-main` rc=2 on a synthetic primary-checkout
 Edit (= the guard working); 24 skipped as side-effecting (Stop/SessionEnd/
 Notification, telegram, end-session-wiki, CR triggers, shadow-ledger,
-session-run-hook). hermes has no hook runner of this kind — its `pre_tool_call`
-hook, `parity_guard.py` (timeout 10), costs ~125ms per call.
-
-#### hermes end-side hooks
-
-hermes wires shell hooks from the `hooks:` block of a profile `config.yaml`;
-`hermes_cli/plugins.py`'s `VALID_HOOKS` doubles as the allow-list, and it carries
-`on_session_start` / `on_session_end` / `on_session_finalize` / `on_session_reset`.
-So the end side was a **choice**, not a runtime limit: until this ticket
-`install-himmel-profile.sh` produced exactly one hook (`pre_tool_call` →
-`parity_guard.py`) and no installer path could produce an end hook at all.
-`himmel_agent` is himmel's main-tier parent session, not just a one-shot critic
-lane, so an interactive session there ended leaving no ledger refresh and no
-operator notification.
-
-What is wired now, and what is deliberately not:
-
-| Claude member | hermes | why |
-|---|---|---|
-| `telegram-session-end.sh` | **wired** (`on_session_finalize`) | the operator-reaching relay; the same script Claude `SessionEnd` runs. `on_session_end` would relay every turn — see below |
-| `refresh-where-are-we-on-end.sh` | **wired** (`on_session_finalize`) | leaves the next session's ledger current; gated on `HIMMEL_WHERE_ARE_WE` as everywhere else |
-| `jira-nudge-on-end.sh` | NA by choice | its window is *a Claude session's* commits + breadcrumb; nothing under hermes writes those |
-| `session-run-hook.ts` | NA by choice | the session-runs census is Claude-scoped |
-| `shadow-ledger.mjs notify`, `telegram-notification.sh` | NA — runtime | hermes has no notification event in `VALID_HOOKS` |
-
-Three details that are not guessable:
-
-- **`on_session_finalize`, never `on_session_end`.** Finalize is the
-  once-per-identity teardown (CLI exit, `/new`, `/reset`, gateway session
-  eviction); `on_session_end` fires from `agent/turn_finalizer.py` and is
-  **turn-scoped**, so wiring the relay there would notify on every turn.
-- **One entry, not one per member.** The hook command is a single
-  `run-hook-with-bash.js --chain --lifecycle <member> <member>` launch.
-  `--lifecycle` marks the chain warn-only: every member runs,
-  stderr is forwarded, the chain always exits 0. It also resolves Git Bash
-  itself, which a bare `bash` spawned by hermes on Windows would not (the
-  `System32\bash.exe` WSL-stub trap).
-- **hermes' payload is not Claude's.** `agent/shell_hooks.py` sends
-  `{hook_event_name, tool_name, tool_input, session_id, cwd, extra}` — a `cwd`
-  (the hermes process's, per `Path.cwd()`) but **no `transcript_path`**. Both
-  wired members tolerate that: `refresh-where-are-we-on-end` drains stdin and
-  ignores it, and `telegram-session-end` needs only `.cwd`, degrading to a
-  status with no last-assistant summary rather than failing.
-
-Both members are enqueue-and-exit through the Stop queue, so the
-hook returns in well under its `timeout: 20` and one bounded worker does the
-work. Registration is gated by hermes' first-use consent prompt
-(`~/.hermes/shell-hooks-allowlist.json`, or `--accept-hooks` /
-`HERMES_ACCEPT_HOOKS` for non-TTY callers), so a fresh install needs the
-operator to approve the new hook once. `scripts/hermes/test-hook-inventory.sh`
-asserts the produced inventory against a declared expected set, in both the full
-and the degraded (no node on PATH) install shapes — a dropped hook type fails
-loudly instead of silently.
-
-**A parity_guard DENY is not terminal upstream.** hermes'
-`agent/tool_executor.py` feeds a `pre_tool_call` block back to the model as an
-ordinary tool result (`{"error": block_message}`) — it does not end the turn
-or the run. `run_agent.py`'s `max_iterations` defaults to `sys.maxsize`, so a
-headless run whose every tool call is denied can retry indefinitely,
-burning the subscription usage budget silently with no verdict (found by an audit).
-himmel bounds this at its own sanctioned script rather than upstream: `invoke.sh`
-(the single shell-out point, `scripts/hermes/invoke.sh`) wraps every one-shot
-in a hard wall-clock timebox (`HERMES_INVOKE_TIMEOUT`, default 1800s, matching
-the `hermes-oneshot` lane's `timeoutSeconds`) and kills the process TREE on
-expiry (rc 124), mirroring `dispatch-codex-exec.sh`'s watchdog.
-Layered on top, `parity_guard.py` counts identical (same tool + args hash)
-denies in a row and, at the Nth (`PARITY_GUARD_DENY_ESCALATE_N`, default 3),
-writes an abort marker under `PARITY_GUARD_STATE_DIR` (a per-run dir
-`invoke.sh` creates and exports) that the watchdog polls for, killing the run
-early with a distinct rc (125) and the escalation reason on stderr + the
-ledger row. Both land start/end rows in `~/.himmel/flow-runs.jsonl`. This is a
-himmel-side bound, not an upstream fix — a hermes session launched OUTSIDE
-`invoke.sh` (interactively, or via a future direct integration) gets neither
-protection; the deny-counter state has no effect without
-`PARITY_GUARD_STATE_DIR` set, so it fails open to hermes' pre-existing
-(unbounded) behavior in that case.
-
-**A hermes run can hit its OWN iteration budget and still exit 0.**
-Separately from the deny-loop above, hermes' turn loop
-(`agent/conversation_loop.py`) counts one iteration per model API call (not
-per tool call — several tool calls can land inside one iteration's response)
-against `agent.max_turns` (default 500 upstream; the installed `himmel_agent`
-profile's `config.yaml` carries `max_turns: 150`, inherited from this
-machine's hermes root `config.yaml` via `--clone-from default` at profile
-creation, not a himmel-authored override). The budget is **shared across the
-run**: parent + every subagent it spawns draw from the same
-`agent.IterationBudget` (`agent/iteration_budget.py`), so it is per top-level
-invocation of the agent loop, not per-session across separate CLI calls. When
-it exhausts, `run_agent.py`'s max-iterations fallback asks the model for one
-toolless summary and the CLI (`cli.py`) prints
-`⚠ Iteration budget reached (N/max) — response may be incomplete` to
-stdout — but still returns rc 0, because the process itself completed
-normally. Knob priority (`cli.py` `_resolve_turn_limit`): CLI-level
-`max_turns` arg (no invoke.sh flag exposes it) → `agent.max_turns` in the
-profile `config.yaml` → legacy root-level `max_turns` (back-compat) →
-`HERMES_MAX_ITERATIONS` env → default 500. himmel did **not** raise the
-150 default for `himmel_agent` — no evidence yet that himmel's dispatch
-shapes need more than 150 model turns, and raising it would let a genuinely
-runaway task burn more budget silently before this detection fires — so
-visibility came first: `scripts/hermes/invoke.sh` now tees hermes' stdout to
-a capture file (reusing `--log`'s sink when given, else a scratch temp file)
-and greps it for the banner after the process exits. A hit overrides rc to
-**126** (a new code, distinct from the watchdog's 124/125), prints a
-`TRUNCATED` advisory to stderr with the captured `(N/max)`, and logs a
-`"truncated"` ledger row instead of `"complete"` — a truncated run can no
-longer read as a clean pass anywhere downstream (`hermes-critic.sh` already
-treats any non-zero `invoke.sh` rc as a failed route and falls back).
-`scripts/hermes/test-invoke.sh` feeds a captured banner through a stub and
-asserts rc 126 + the ledger outcome.
-
-**hermes exposes no live agent cwd to that hook.** The payload's
-`cwd` is `Path.cwd()` of the agent PROCESS (`agent/shell_hooks.py`
-`_serialize_payload`) — the session launch dir, i.e. the primary checkout on
-main — while the directory the agent actually works in after a `cd` lives in an
-in-process registry (`tools/terminal_tool.py` `_session_cwd`, the anchor
-`tools/file_tools.py` `_resolve_base_dir` resolves relative file-tool paths
-against). Judging that process cwd made the edit-on-main lock refuse legitimate
-worktree writes and commits. `parity_guard.py` now takes the agent cwd from an
-explicit `workdir`/`cwd` tool arg → `$TERMINAL_CWD` (exported by `hermes -w`,
-`/worktree new`, kanban workers) → the payload `cwd` when it is not merely the
-guard's own, plus a `git -C` / `cd <dir> &&` / `pushd <dir>` parse for commits
-(whichever sits NEAREST the commit verb wins); with none of those the target is
-undeterminable and the branch checks are SKIPPED (fail-open) rather than
-resolved against `os.getcwd()`. That command-text parse is unwrapped-only — a
-`cd` inside a quoted wrapper payload (`sh -c "cd <dir> && git commit"`) or an
-unquoted path with spaces is not parsed, the same best-effort limitation
-`terminal_phi_egress_reason` carries, and it fails open (the agent cwd is judged
-instead), as do `popd`-restored and subshell `( … )` `cd`s, which the walk
-models. The PHI/egress fence is the exception that never fails open: it is
-handed the same cwd-resolved target, and the raw path when the cwd is unknown.
-**Residual:** `$TERMINAL_CWD` is a session-START signal, not a live one — after
-a manual `cd` back into the primary checkout the guard still judges the
-worktree, so an on-main write can pass. Not detectable from a hook (the live
-cwd lives in hermes' in-process `_session_cwd` registry); the Claude-side
-`block-edit-on-main` hook stays the enforcing layer for Claude sessions. Residual,
-stated plainly: a RELATIVE write with no cwd signal at all (plain `hermes`
-launched in the checkout, agent never `cd`-ed, no `-w`) is now allowed where it
-used to be judged against the launch dir — launch with `hermes -w <dir>` or
-use `/worktree new` so the guard sees the workspace; absolute paths are judged
-exactly as before.
+session-run-hook).
 
 **Claude ↔ Codex hook alignment (2026-08-21 audit):** Claude-side hooks with no
 Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
@@ -987,8 +848,7 @@ Tier-A skills split by **delivery mechanism**: the enabled himmel plugins
 skills/commands. The **himmel-ops** skills (minerva, stuck-playbook,
 vm, himmel-doctor, himmel-update) require `himmel-ops@himmel` enabled in
 user-global `~/.codex/config.toml` — provisioned **reproducibly** by
-`scripts/codex/install-himmel-codex.sh` (the codex-CLI half of
-the install split, counterpart of the hermes `scripts/hermes/install-himmel-profile.sh`).
+`scripts/codex/install-himmel-codex.sh`.
 The installer drives the `codex` CLI (`codex plugin marketplace add` /
 `codex plugin add`), idempotent + non-destructive. Independent of plugin-skill
 loading, the **verified** Codex skill-discovery path is project-local
@@ -1090,7 +950,7 @@ prose. "The content isn't lacked, just rough around the edges."
 
 ### 10. Cheap-lane branch provenance — the `codex/*` convention
 
-Hermes-Codex work branches are named `codex/<slug>`. This prefix is one of the Codex lane's two
+Codex work branches are named `codex/<slug>`. This prefix is one of the Codex lane's two
 positive cheap-lane provenance markers; the other is a `role=worker` line with `lane=codex` in the launch logs, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
 `scripts/cr/lane-classify.sh` reads both, and ready-check item 22 routes such a PR
 through the cheap-lane gate (see
@@ -1134,10 +994,10 @@ port/guard/accept:
   var (superpowers reference) does **not** exist in current docs.
 
 ### CR reviewer under non-Claude harnesses (answers "pr-review-toolkit for codex?")
-The **cross-model critic panel** (`scripts/cr/critic-panel.sh` + hermes) is pure
+The **cross-model critic panel** (`scripts/cr/critic-panel.sh`) is pure
 shell → already runs under any harness. Only the **Claude-subagent** layer
 (`/pr-check`'s `pr-review-toolkit:*` Agent dispatches) does not auto-carry. The
-audit identified brooks-lint as a possible analog, but the deeper Hermes review-skill
+audit identified brooks-lint as a possible analog, but the deeper review-skill
 integration was later rejected as redundant and unsafe for himmel's
 guardrails. **Current decision:** a thin Codex `pr-check` skill
 over the existing shell panel, with the Codex native `/review` role decided once
@@ -1145,7 +1005,7 @@ the shared context assembler lands.
 
 ### CR gate in an adopter's own repo
 An adopter installs the gate on one repo, run from himmel's **primary checkout**, with
-`bash <primary-checkout>/scripts/cr/install-cr-gate.sh --target <path>`, then
+`bash <primary-checkout>/scripts/handover/install-cr-gate.sh --target <path>`, then
 reviews by starting a session whose cwd IS that repo and running a bare
 `/pr-check` there — `/pr-check` takes no argument, ever (operator
 ruling 2026-08-31); cwd alone selects the repo under review. The installed

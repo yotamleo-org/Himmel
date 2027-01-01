@@ -13,16 +13,26 @@ import (
 
 	"himmel/core/internal/chain"
 	"himmel/core/internal/guards"
+	threadresolve "himmel/core/internal/guards/allow-thread-resolve"
+	approvalgrant "himmel/core/internal/guards/approval-grant-check"
 	autoapprove "himmel/core/internal/guards/auto-approve-safe-bash"
 	banklift "himmel/core/internal/guards/block-bank-lift-writes"
 	barequery "himmel/core/internal/guards/block-bare-qmd-query"
 	envprefix "himmel/core/internal/guards/block-chokepoint-env-prefix"
 	destructive "himmel/core/internal/guards/block-destructive-commands"
+	dockerprivesc "himmel/core/internal/guards/block-docker-privesc"
+	gitstash "himmel/core/internal/guards/block-git-stash"
+	infradestroy "himmel/core/internal/guards/block-infra-destroy"
 	readsecrets "himmel/core/internal/guards/block-read-secrets"
+	rogueschedule "himmel/core/internal/guards/block-rogue-claude-schedule"
 	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
+	tokenoutput "himmel/core/internal/guards/detect-token-in-output"
+	identicalretry "himmel/core/internal/guards/guard-identical-denied-retry"
+	mergecompound "himmel/core/internal/guards/guard-merge-compound"
 	prliteral "himmel/core/internal/guards/guard-pr-check-literal"
+	phimark "himmel/core/internal/guards/phi-read-mark"
 	quietrun "himmel/core/internal/guards/require-quiet-run"
 	"himmel/core/internal/integrity"
 	"himmel/core/internal/shell"
@@ -38,10 +48,15 @@ const (
 type port struct {
 	answer func(in guards.Input, bash string) (guards.Decision, error)
 	files  []guards.PortedFile
+	// trigger is the one index trigger that was compared with the bash file.
+	// No check has one yet, so none is left out.
+	trigger *When
 }
 
 // ports is the one table; its files come from the list that guards.Ported reads.
 var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, error){
+	"allow-thread-resolve.sh": plain(threadresolve.Check),
+	"approval-grant-check.sh": plain(approvalgrant.Check),
 	"auto-approve-safe-bash.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		a, err := autoapprove.Check(in)
 		return guards.Decision{Stdout: a.Stdout}, err
@@ -50,10 +65,20 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"block-bare-qmd-query.sh":        plain(barequery.Check),
 	"block-chokepoint-env-prefix.sh": plain(envprefix.Check),
 	"block-destructive-commands.sh":  plain(destructive.Check),
+	"block-docker-privesc.sh":        plain(dockerprivesc.Check),
+	"block-git-stash.sh":             plain(gitstash.Check),
+	"block-infra-destroy.sh":         plain(infradestroy.Check),
+	"phi-read-mark.sh":               plain(phimark.Check),
 	"block-read-secrets.sh":          plain(readsecrets.Check),
+	"block-rogue-claude-schedule.sh": plain(rogueschedule.Check),
 	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
+	"detect-token-in-output.sh":      plain(tokenoutput.Check),
+	"guard-merge-compound.sh":        plain(mergecompound.Check),
 	"guard-pr-check-literal.sh":      plain(prliteral.Check),
 	"require-quiet-run.sh":           plain(quietrun.Check),
+
+	"guard-identical-denied-retry.sh": plain(identicalretry.Check),
+
 	"block-edit-live-settings.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		if shell.LocaleFrom(in.Env).Unsure(string(in.Payload)) {
 			return guards.Decision{}, guards.ErrNoAnswer
@@ -76,7 +101,7 @@ func portsOf(checks map[string]func(guards.Input, string) (guards.Decision, erro
 	table := map[string]port{}
 	for name, answer := range checks {
 		if len(files[name]) > 0 {
-			table[name] = port{answer, files[name]}
+			table[name] = port{answer: answer, files: files[name]}
 		}
 	}
 	return table
@@ -120,7 +145,7 @@ func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, file
 	}
 	var helpers chain.Helpers
 	defer helpers.Stop()
-	in := guards.Input{Payload: r.call.Member, Env: memberEnv(r.env, *m), Dir: dir, Root: r.opts.Project, Script: m.script, Output: helpers.Output}
+	in := guards.Input{Payload: r.call.Member, Env: memberEnv(r.env, *m), Dir: dir, Root: r.opts.Project, Script: m.script, Output: helpers.Output, Shared: &r.shared}
 	done := make(chan inGo, 1)
 	go func() {
 		var a inGo

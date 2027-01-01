@@ -6,7 +6,7 @@ disable-model-invocation: true
 Lean-invoke — run after a CodeRabbit learnings export lands in Downloads, or
 when `/pr-check` step 2.8 keeps printing `known-findings: round-1 hits = N` with
 N > 0. The export is a manual download, so the refresh itself has no cadence;
-the weekly cadence is `bash scripts/cr/standards-cadence.sh --since 7d` (see
+the weekly cadence is `bash scripts/handover/standards-cadence.sh --since 7d` (see
 `/cr-tune` step 5), whose proposals file you read before this refresh so a lesson
 already learned is not paid for again. Approval split: `.coderabbit.yaml` and
 `critics.json` changes are operator-approved; catalog, lint and standard-line

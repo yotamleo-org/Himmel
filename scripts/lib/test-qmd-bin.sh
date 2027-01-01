@@ -1246,7 +1246,7 @@ golden_got="$(env -u XDG_CONFIG_HOME QMD_CONFIG_DIR="$golden_dir" bash -c '. "$1
 
 echo "[test-qmd-bin] helper_matches_golden: the helper indexes what a real qmd update indexed on the golden tree"
 assert "the materialised tree holds every manifest path" \
-  test "$golden_paths" = "$(LC_ALL=C sort "$golden_dir/manifest.txt")"
+  test "$golden_paths" = "$(export LC_ALL=C; sort "$golden_dir/manifest.txt")"
 assert "the golden first pass lists active paths" test -n "$golden_want"
 assert "qmd_collection_indexes equals documents.txt's first-pass active paths" test "$golden_got" = "$golden_want"
 

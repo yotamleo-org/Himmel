@@ -40,6 +40,18 @@ decide() {
     fi
 }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -n "${lang_told:-}" ] || { printf "lang-seen:%s\n" "$(printenv LANG || echo unset)" >&2; lang_told=1; } ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    lang_out=$(env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" bash "$HOOK" 2>&1 </dev/null) || :
+    lang_seen="$lang_seen$(sed -n 's/^lang-seen://p' <<< "$lang_out" | sed -n 1p)|"
+done
+rm -rf "$lang_dir"
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then echo "PASS 14008 every check starts with a language"; else echo "FAIL 14008 every check starts with a language: got $lang_seen"; FAILED=$((FAILED + 1)); fi
+
 WIN_JQ_SHIM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/win-jq-shim.XXXXXX")" || exit 1
 REAL_JQ="$(command -v jq)"
 cat > "$WIN_JQ_SHIM_DIR/jq" <<EOF

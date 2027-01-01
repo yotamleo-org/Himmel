@@ -3,15 +3,11 @@
 # spawned.
 #
 
-proc_tree_is_windows() {
-    [ -r "/proc/$$/winpid" ]
-}
-
 proc_tree_process_identity() {
     local pid="$1" value=""
     [ -n "$pid" ] || return 1
 
-    value=$(unset COLUMNS; TZ=UTC LC_ALL=C ps -ww -p "$pid" -o lstart= -o command= 2>/dev/null) || value=""
+    value=$(unset COLUMNS; export TZ=UTC LC_ALL=C && ps -ww -p "$pid" -o lstart= -o command= 2>/dev/null) || return 1
     [ -n "$value" ] || return 1
     printf 'posix:%s\n' "$value"
 }
@@ -48,18 +44,10 @@ proc_tree_liveness_matches() {
     proc_tree_process_alive "$pid"
 }
 
-_PROC_TREE_PS_MODE=""
 proc_tree_group_members() {
     local pgid="$1" table=""
-    if [ -z "$_PROC_TREE_PS_MODE" ]; then
-        if [ -n "$(ps -e -o pid=,pgid=,stat= 2>/dev/null)" ]; then
-            _PROC_TREE_PS_MODE="posix"
-        else
-            _PROC_TREE_PS_MODE="table"
-        fi
-    fi
-    if [ "$_PROC_TREE_PS_MODE" = "posix" ]; then
-        table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || return 1
+    if ! proc_tree_is_windows; then
+        table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || table=$(ps -e -o pid=,pgid=,stat= 2>/dev/null) || return 1
         printf '%s\n' "$table" | awk -v g="$pgid" '$2==g && $3 !~ /^Z/ { print $1 }'
         return 0
     fi

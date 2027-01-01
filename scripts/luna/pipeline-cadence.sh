@@ -14,6 +14,8 @@ CRONTAB_BIN="${PIPELINE_CRONTAB:-crontab}"
 # shellcheck source=../lib/resolve-user-home.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/resolve-user-home.sh"
+# shellcheck source=../cadence-cron.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../cadence-cron.sh" || exit 4
 
 BAT_DIR="${PIPELINE_BAT_DIR:-$(resolve_user_home)/.claude/pipeline-cadence}"
 
@@ -471,7 +473,7 @@ cron_read() {
     rc=$?
     set -e
     if [ "$rc" -ne 0 ]; then
-        if [ "$rc" -eq 1 ] && { [ ! -s "$err_file" ] || grep -qi 'no crontab' "$err_file"; }; then
+        if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err_file")"; then
             CRON_TAB=""
         else
             echo "ERR pipeline-cadence: crontab -l failed (rc=$rc) — refusing to treat as empty crontab:" >&2
@@ -733,7 +735,7 @@ emit_fetch_health_runner() {
 cmd_status() {
     cron_read
     echo "pipeline-cadence status:"
-    local name log entry sched n_entries dup
+    local name log entries entry sched n_entries dup
     for name in "$TASK_FETCH_HEALTH" "$TASK_HARVEST" "$TASK_SYNTH" "$TASK_HEALTH"; do
         case "$name" in
             "$TASK_FETCH_HEALTH") log="$BAT_DIR/pipeline-fetch-health.log" ;;
@@ -741,10 +743,11 @@ cmd_status() {
             "$TASK_SYNTH")  log="$BAT_DIR/pipeline-synthesize.log" ;;
             *)              log="$BAT_DIR/pipeline-health.log" ;;
         esac
-        entry=$(printf '%s\n' "$CRON_TAB" | grep -F "# $name" | head -1 || true)
+        entries=$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $name")
+        entry=${entries%%$'\n'*}
         if [ -n "$entry" ]; then
             sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
-            n_entries=$(printf '%s\n' "$CRON_TAB" | grep -cF "# $name" || true)
+            n_entries=$(printf '%s\n' "$entries" | grep -c .)
             dup=""
             [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"
             echo "ARMED      $name (cron: $sched)$dup$(task_summary "$name")$(model_suffix "$name")"

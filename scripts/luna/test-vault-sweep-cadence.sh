@@ -179,6 +179,14 @@ sweep arm --vault "$V" --force >/dev/null; rc=$?
 assert_eq "S7j re-arm with the normal checkout exits 0" "0" "$rc"
 
 assert_has "S8 status prints ARMED" "ARMED" "$(sweep status)"
+cp "$TMP/cron.tab" "$TMP/cron.tab.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-VaultSweep' "$TMP/cron.tab.live" | head -1)" >>"$TMP/cron.tab"
+assert_eq "S8a commented copy beside live row is not flagged duplicate" "0" "$(sweep status | grep -cF DUPLICATE)"
+printf '  # %s\n' "$(grep -F '# HIMMEL-VaultSweep' "$TMP/cron.tab.live" | head -1)" >"$TMP/cron.tab"
+assert_has "S8a commented-out row alone prints not armed" "not armed" "$(sweep status)"
+sweep arm --vault "$V" >/dev/null 2>&1; rc=$?
+assert_eq "S8a arm without --force still refuses commented-out row" "3" "$rc"
+cp "$TMP/cron.tab.live" "$TMP/cron.tab"
 out="$(sweep disarm)"; rc=$?
 assert_eq "S8b disarm exits 0" "0" "$rc"
 assert_eq "S8c the cron row is gone" "0" "$(grep -c 'HIMMEL-VaultSweep' "$TMP/cron.tab")"

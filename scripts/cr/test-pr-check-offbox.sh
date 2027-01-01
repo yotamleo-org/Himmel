@@ -105,6 +105,10 @@ mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"
     js_file good-vitest.test.ts "      Tests  2 passed (2)"
     js_file early-vitest.test.ts "      Tests  1 passed (3)" "Error: process.exit unexpectedly called"
     printf 'complete 0\n' >"$WORK/tree/fast.txt" && printf 'ok   one command\nOK documented commands: 1 rows, every row passes the chain\n' >"$WORK/tree/commands.txt" || return 1
+    printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse -q --verify HEAD^2 >/dev/null && [ "$2" = HEAD^1 ] || exit 2' \
+        '! git diff "$2" HEAD | grep "^+.*made-up fault" || { echo "FAIL one (exit 1):"; exit 1; }' \
+        '[ ! -f hangs.txt ] || sleep 300' '[ ! -f says-nothing.txt ] || exit 0' 'echo "PASS one"' '! git cat-file -e HEAD^1:clash.txt 2>/dev/null || echo "on the newer main"' >"$WORK/tree/scripts/ci/lint-changed.sh" &&
+        printf '  - repo: https://github.com/shellcheck-py/shellcheck-py\n    rev: v1.2.3.4\n' >"$WORK/tree/.pre-commit-config.yaml" || return 1
     (
         cd "$WORK/tree" && mkdir templates marketplace packaging && touch templates/kept marketplace/kept packaging/kept && printf '*.log\n' >.gitignore && echo helper >helper.txt && echo kept >kept.log && ln -s helper.txt link.txt &&
             printf '#!/bin/sh\n' >run-me && chmod +x run-me && chmod +x "$T"/*.sh &&
@@ -129,6 +133,7 @@ stand_in() {
             printf '    ! grep -q unreachable go.mod\n    exit\nfi\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)"; } >"$2" ;;
         uv) printf '#!/bin/sh\necho uv %s\n' "$(listed UV_VERSION)" >"$2" ;;
         claude) printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$(listed CLAUDE_VERSION)" >"$2" ;;
+        shellcheck) printf '#!/bin/sh\necho stand-in-shellcheck\necho version: 1.2.3\n' >"$2" ;;
         *) printf '#!/bin/sh\necho stand-in-%s\n' "$1" >"$2" ;;
     esac && chmod +x "$2"
 }
@@ -836,6 +841,7 @@ jobs_are() {
         case "$j" in
             fast) printf 'fast\tfast-local\n' ;;
             commands) printf 'commands\tdocumented-commands\n' ;;
+            lint) printf 'lint\tchanged-lines\n' ;;
             replay) printf 'replay\tmodel-replay\n' ;;
             *.ts | *.mjs) printf 'js\t%s\n' "$T/$j" ;;
             *) printf 'shell\t%s\n' "$T/test-$j.sh" ;;
@@ -848,7 +854,7 @@ ask() {
     shift
     client run --mode all --order "$order" --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --jobs-file "$CASE/jobs" --jobs 2 --js-jobs 2 --out "$OUT" "$@"
 }
-job_name() { case "$1" in replay) echo model-replay ;; fast) echo fast-local ;; commands) echo documented-commands ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
+job_name() { case "$1" in replay) echo model-replay ;; fast) echo fast-local ;; commands) echo documented-commands ;; lint) echo changed-lines ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
 says() { [ "$(awk -F '\t' -v name="$(job_name "$1")" '$1 == name { print $2, $3, $5 }' "$OUT/verdicts")" = "$2 $3 ${4:-}" ]; }
 ran_at() { [ "$rc" = 0 ] && [ "$(cat "$OUT/place")" = "$1" ]; }
 nothing() { [ "$rc" = "$1" ] && [ "$(grep '^OFFBOX none: ' "$CASE/err")" = "OFFBOX none: $2" ] && [ -z "$(ls -A "$OUT")" ]; }
@@ -1410,6 +1416,13 @@ case_tests_here() {
         echo "$value" | tee "$account/config.json" >"$used/config.json"
         check "tests-here: $value in both files: nothing" tests_here_says 0 "" ""
     done
+    echo "$off" | tee "$account/config.json" >"$used/config.json"
+    (cd "$WT" && in_env env HOME="$CASE/moved" LC_ALL=xx_NONE "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/err"
+    check "tests-here: with a missing language off is still off" [ "$? $(cat "$CASE/stdout")" = "0 off" ]
+    check "tests-here: bash never switches its own language" [ "$(grep -c 'pr-check-offbox.sh: .*setlocale' "$CASE/err")" = 0 ]
+    mkdir -p "$CASE/noenv" && printf '#!/bin/sh\necho "env: ls: No such file or directory" >&2\nexit 1\n' >"$CASE/noenv/env" && chmod +x "$CASE/noenv/env"
+    (cd "$WT" && in_env "$(command -v env)" HOME="$CASE/moved" PATH="$CASE/noenv:$PATH" "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/noenv.err"
+    check "tests-here: ls cannot start: cannot tell" [ "$? $(cat "$CASE/stdout") $(grep -c ' cannot be read$' "$CASE/noenv.err")" = "2  1" ]
     echo "$none" | tee "$account/config.json" >"$used/config.json"
     for file in "$account/config.json" "$used/config.json"; do
         echo "$off" >"$file"
@@ -1477,7 +1490,8 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time, no waiting and no second service" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.* --boat-only --timeout 4200 --wait-secs 0 ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time, and no waiting" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.* --timeout 4200 --wait-secs 0 ' "$STUB/boat.calls"
+    check "left-out-boat-only: the pool may take a second service" test "$(grep -c -- --boat-only "$STUB/boat.calls")" = 0
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1509,6 +1523,13 @@ case_left_out_no_start() {
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
     ask boat
     check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
+    jq '.vm.places = [{"kind":"boat"},{"kind":"instabox","org":"o","repository":"https://github.com/o/r","policyDir":"/p","atOnce":1,"startsPerDay":1}]' "$CASE/home/.himmel/config.json" >"$CASE/places.json" &&
+        cp "$CASE/home/.himmel/config.json" "$CASE/no-places.json" && cp "$CASE/places.json" "$CASE/home/.himmel/config.json" || exit 1
+    : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left, with InstaBox in the list: it runs there" ran_at boat
+    check "left-out-no-start: 60 hours left, with InstaBox in the list: Boat is left out" grep -q -- ' --no-boat ' "$STUB/boat.calls"
+    cp "$CASE/no-places.json" "$CASE/home/.himmel/config.json" || exit 1
     rm "$STUB/hours"
     git -C "$WT" checkout -q -B "fix/himmel-$LISTED-made-up"
     ask boat
@@ -1671,6 +1692,7 @@ case_replay_job() {
     jobs_are ok replay
     ask boat
     check "replay-job: it counts" ran_at boat
+    check "replay-job: it stays off the second service" grep -q -- '^run .*--boat-only ' "$STUB/boat.calls"
     check "replay-job: the replay has a row" says replay pass 0
     check "replay-job: the payload holds exactly the covering model's files" test "$(tar -tf "$STUB/sent/models.tar" | grep -v '/$' | sed 's|^[.]/||' | sort | paste -sd ' ' -)" = "model/C.cfg model/M.cfg model/M.tla"
     check "replay-job: the two downloads are in the payload" test "$(grep -cE $'^(java|tlc)\t' "$STUB/sent/pins")" = 2
@@ -1834,6 +1856,48 @@ case_red_jobs() {
     ask google
     check "red-jobs: a fast record that is not whole" says fast red 125 "exit 0, but its record is not complete or partial"
     check "red-jobs: documented commands with exit 1" says commands red 1
+}
+case_lint_job() {
+    local newer
+    real_places
+    jobs_are ok lint
+    write note.txt fine
+    ask google
+    check "lint-job: without the commit of main nothing is sent" nothing 75 "the lint job needs --main"
+    ask google --main "$BASE"
+    check "lint-job: a clean change passes" says lint pass 0
+    check "lint-job: it is compared with its base" test "$(grep -c '^on the newer main$' "$OUT/logs/changed-lines.log")" = 0
+    check "lint-job: the test beside it passes" says ok pass 0
+    git clone -q "$WORK/public.git" "$CASE/newer" && echo main >"$CASE/newer/clash.txt" && git -C "$CASE/newer" add -A && git_as -C "$CASE/newer" commit -qm newer &&
+        git -C "$CASE/newer" push -q origin "HEAD:refs/heads/$CASE_NAME" && newer=$(git -C "$CASE/newer" rev-parse HEAD) || exit 1
+    jobs_are lint
+    ask google --main "$newer"
+    check "lint-job: a newer main passes" says lint pass 0
+    check "lint-job: it is compared with the newer main" grep -qx 'on the newer main' "$OUT/logs/changed-lines.log"
+    write says-nothing.txt ''
+    ask google --main "$newer"
+    check "lint-job: exit 0 without a word is no pass" says lint red 125 "stopped early"
+    write fault.txt 'a made-up fault'
+    ask google --main "$newer"
+    check "lint-job: a finding is red" says lint red 1
+    check "lint-job: the finding is here" grep -q '^+a made-up fault' "$OUT/logs/changed-lines.log"
+    write .pre-commit-config.yaml "$(sed 's/1.2.3.4/1.3.0.1/' "$WORK/tree/.pre-commit-config.yaml")"
+    ask google --main "$newer"
+    check "lint-job: another ShellCheck than the pinned one is no result" says lint red 2
+    check "lint-job: the pin is named" grep -qxF 'the machine has another ShellCheck than the pinned 1.3.0.1' "$OUT/logs/changed-lines.log"
+    write .pre-commit-config.yaml "$(cat "$WORK/tree/.pre-commit-config.yaml")"
+    rm "$WT/fault.txt"
+    write hangs.txt ''
+    jobs_are lint ok
+    ask google --main "$newer"
+    check "lint-job: a lint that hangs is stopped after a minute" says lint red 124
+    check "lint-job: the test after it still runs" says ok pass 0
+    jobs_are lint
+    write clash.txt other
+    ask google --main "$newer"
+    check "lint-job: a clash with main is no finding" says lint red 2
+    check "lint-job: the clash is named" grep -q '^the change cannot be merged with main at ' "$OUT/logs/changed-lines.log"
+    check "lint-job: the machine is clean" clean_machine "$M1"
 }
 case_own_lines() {
     real_places
@@ -2713,6 +2777,41 @@ case_js_writes() {
     ask google
     check "js-writes: a look that gives no answer after the wave voids the part" says ok red 125 "the checkout there was not the head's tree: stray.txt"
 }
+case_js_claim() {
+    own_anchor
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" "PATH=$WORK/stand-ins/login:" "PATH=$CASE/late:$WORK/stand-ins/login:"
+    mkdir "$CASE/late" || exit 1
+    program "$CASE/late/nproc" 'echo 2'
+    program "$CASE/late/mkdir" 'case "${!#}" in *.taken) exec '"$(command -v python3)"' -I -c "import os, sys; os.mkdir(sys.argv[1])" "${!#}" 2>/dev/null ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/one.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { appendFileSync("'"$CASE/runs"'", "one\n"); });'
+    write "$T/two.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("two", () => { appendFileSync("'"$CASE/runs"'", "two\n"); });'
+    jobs_are ok one.test.mjs two.test.mjs
+    ask google
+    check "js-claim: with a mkdir that creates at once the run counts" ran_at google
+    check "js-claim: with a mkdir that creates at once each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
+    : >"$CASE/runs"
+    program "$CASE/late/mkdir" 'case "${!#}" in *.taken) ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac
+[ ! -e "${!#}" ] || exit 1
+mark='"'$CASE/late/'"'$(basename "${!#}")
+if (set -C; : >"$mark.first") 2>/dev/null; then
+    for _ in $(seq 100); do [ ! -e "$mark.second" ] || break; sleep 0.1; done
+else
+    : >"$mark.second"
+    sleep 1
+fi
+'"$(command -v mkdir)"' -p "${!#}"'
+    ask google
+    check "js-claim: the run counts" ran_at google
+    check "js-claim: with a mkdir that looks first and creates later, each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
+    check "js-claim: no lane asks that mkdir for a group" test -z "$(find "$CASE/late" -name '*.first')"
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" 'lane() {' 'lane() { [ "$i" != 0 ] || claim_file() { return 2; };'
+    publish "$CASE_NAME"
+    ask google
+    check "js-claim: a claim that one lane cannot make ends the run without a result" test "$rc" = 75
+    check "js-claim: it is said" grep -q "a test group cannot be claimed" "$CASE/err"
+}
 case_js_one_lane() {
     real_places
     write "$T/a-once.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
@@ -3072,7 +3171,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine vanishing-folder mounted-places next-machine js-setup js-setup-fails js-writes js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine vanishing-folder mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
@@ -3103,6 +3202,7 @@ run_lanes() {
         cat "$log"
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
+    grep -h '^FAIL ' "$WORK"/lane[0-3].log
 }
 guest_part() {
     local part=$1 n=0 c cases=()

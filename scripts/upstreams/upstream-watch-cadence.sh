@@ -49,6 +49,8 @@ fi
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/cadence-format.sh"
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 4
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 4
 # shellcheck source=../lib/observability-registry.sh
@@ -220,7 +222,7 @@ cron_read() {
     rc=$?
     set -e
     if [ "$rc" -ne 0 ]; then
-        if [ "$rc" -eq 1 ] && { [ ! -s "$err_file" ] || grep -qi 'no crontab' "$err_file"; }; then
+        if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err_file")"; then
             CRON_TAB=""
         else
             echo "ERR upstream-watch-cadence: crontab -l failed (rc=$rc) — refusing to treat as an empty crontab:" >&2
@@ -249,6 +251,7 @@ cron_install() {
 }
 
 cron_existing() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_live() { printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME"; }
 
 # shellcheck disable=SC2016  # $log / $(date) are emitted literally for the runner's own /bin/sh
 emit_runner() {
@@ -283,11 +286,12 @@ cmd_status() {
     }
     cron_read
     echo "upstream-watch-cadence status:"
-    local entry sched n_entries dup=""
-    entry=$(cron_existing | head -1)
+    local entries entry sched n_entries dup=""
+    entries=$(cron_live)
+    entry=${entries%%$'\n'*}
     if [ -n "$entry" ]; then
         sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
-        n_entries=$(cron_existing | grep -c . || true)
+        n_entries=$(printf '%s\n' "$entries" | grep -c .)
         [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"
         echo "ARMED      $TASK_NAME (cron: $sched)$dup"
     else

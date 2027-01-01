@@ -11,6 +11,7 @@ check=''
 [ "$check" != --himmel-skip ] || check=''
 check=${check##*/}
 check=${check%.sh}
+[[ ${BASH_VERSINFO[5]} != *darwin* || $check = block-token-shaped-web-query ]] || export LC_ALL=C
 
 refuse() {
     echo "himmel-guard: ${check:-a check (none was named)} could not answer ($1), so this call was not run. Try it once more. If it keeps happening, the user can turn the plugin off: type /plugin disable himmel-guard@himmel in Claude Code and then /reload-plugins, or run claude plugin disable himmel-guard@himmel in a terminal in the project's folder and start Claude Code again." >&2
@@ -51,10 +52,28 @@ wired_by_project() {
     text=$(<"$settings")
     case "$text" in *"$1"*|*'\u'*) ;; *) return 1 ;; esac
     tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
-    jq -e --arg n "$1" --arg t "$tool" '[.hooks.PreToolUse[]?
+    # shellcheck disable=SC2016
+    local dir='"([^"`(\s]*/)?' name=${1//./[.]} any file shim rest launch chain entry started path found=1 body='b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- "$p" 2>/dev/null && p=$PWD; case $p in ("") p=/ ;; (//*) p=${p#/} ;; esac; case "$HOME/" in ("$p"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- "$d" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in ("$p"/*) continue ;; esac; [ -f "$d/bash" ] && [ -x "$d/bash" ] && { printf %s "$d/bash"; exit; }; done); [ -n "$b" ] || { echo "himmel: found no bash outside the project, so the checks were not run" >&2; exit 127; }; exec "$b" -p "$0" "$@"'
+    any="${dir}[^\"/\\s]*[.]sh\""
+    file="($dir$name\"|([A-Za-z0-9_./-]*/)?$name)"
+    shim="command -p sh ${dir}run-node[.]sh\""
+    rest=" ${dir}run-hook-with-bash[.]js\"( --chain( --each| --entry-timeout-s=[0-9]+)*( $any)*)? $file( $any)*"
+    launch="($shim|node)$rest"
+    chain="($launch|if \\[ -f ${dir}run-node[.]sh\" \\]; then $shim$rest; else $launch; fi)"
+    entry="\\[ -f ${dir}phase-entry[.]sh\" \\] \\|\\| \\{ echo \"[^\"]*\" >&2; exit 2; \\}; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'BODY' ${dir}phase-entry[.]sh\""
+    entry="$entry PreToolUse [a-z-]+ [0-9]+ '$chain'; c=[$][?]; case [$]c in 90\\) exit 0 ;; 2\\) ;; \\*\\) echo \"[^\"]*\" >&2 ;; esac; exit 2"
+    started="\\A((command -p )?bash $file|$chain|$entry)\\s*\\z"
+    while IFS= read -r path; do
+        if [ "$path" = node ]; then command -v node >/dev/null || return 1; continue; fi
+        path=${path//\$\{CLAUDE_PROJECT_DIR\}/$CLAUDE_PROJECT_DIR}
+        path=${path//\$CLAUDE_PROJECT_DIR/$CLAUDE_PROJECT_DIR}
+        [ -f "$path" ] && [ -r "$path" ] || return 1
+        found=0
+    done < <(jq -r --arg started "$started" --arg t "$tool" --arg body "$body" --arg path "\\Anode(?= )|[^\\s\"]*(?:$name|run-node[.]sh|run-hook-with-bash[.]js)" '.hooks.PreToolUse[]?
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
-        | .hooks[]? | select(has("if") | not) | .command | strings | select(contains($n))] != []' \
-        "$settings" >/dev/null 2>&1
+        | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings
+        | select(contains("BODY") | not) | split($body) | join("BODY") | select(test($started)) | scan($path)' "$settings" 2>/dev/null)
+    return "$found"
 }
 
 himmel_ops_active() {

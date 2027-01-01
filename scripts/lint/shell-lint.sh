@@ -23,6 +23,7 @@ Usage:
   bash scripts/lint/shell-lint.sh [FILE...]   # lint the named shell files
   bash scripts/lint/shell-lint.sh --staged    # lint staged shell files (git)
   bash scripts/lint/shell-lint.sh --changed BASE..HEAD   # lint shell files changed in a git range
+  bash scripts/lint/shell-lint.sh --changed BASE..HEAD --with-sources   # ShellCheck them as main's sweep does
   bash scripts/lint/shell-lint.sh --baseline FILE [...]  # accept findings up to FILE's per-file counts
   bash scripts/lint/shell-lint.sh --baseline FILE --write-baseline [...]  # (re)write FILE from the findings
   bash scripts/lint/shell-lint.sh --help
@@ -44,6 +45,8 @@ Checks:
   [errexit]     `set -e` / `-eu` / `-euo` / `-o errexit` — errexit leaks into a
                 sourcing shell; himmel convention is `set -uo pipefail`.
   [shellcheck]  batched locally, or run by the dedicated ShellCheck hook when SHELL_LINT_SKIP_SHELLCHECK=1.
+                With --with-sources it also reads the files a changed file
+                sources, and checks the files that source a changed one.
   [regex-class] \s / \d / \w in a grep -E / egrep / sed -E / sed -e pattern —
                 POSIX ERE has no such classes (they match a literal letter).
   [mktemp]      `mktemp` / `mktemp -d` with no template arg (BSD/macOS needs one).
@@ -68,6 +71,13 @@ Checks:
                 zero (08, 09) is octal there and errors. Normalize with
                 $((10#$var)). A single-bracket [ "$m" -gt 5 ] is decimal and
                 never flagged. Exempt via a same-line `# octal-ok: <reason>`.
+  [mkdir-claim] a plain `mkdir` whose exit code decides who comes first, whatever
+                the folder is called: some `mkdir` programs let two callers
+                win. Use `with_lock` or take a `claim_file` claim before doing
+                the protected work. Ordinary creates inside a fresh temporary
+                folder, `mkdir -p`, tests and proof drivers are fine.
+                `# prim-ok:` does not exempt it; a known place has a
+                baseline row with its reason.
   [kill-after]  a soft kill, then a bare fixed `sleep <n>`, then `kill -9`/`-KILL`
                 (on consecutive code lines, or all on one line). The grace is
                 wall-clock: on a loaded runner the process has not settled when
@@ -112,6 +122,7 @@ PRIM_PROBE='(^|[^[:alnum:]_./-])(command[[:space:]]+-v|type|which)[[:space:]]+(f
 
 STAGED=0
 CHANGED=""
+WITH_SOURCES=""
 BASELINE=""
 WRITE_BASELINE=0
 BASE_TEXT=""
@@ -124,6 +135,7 @@ while [ $# -gt 0 ]; do
         --staged) STAGED=1; shift ;;
         --changed) [ $# -ge 2 ] || { printf 'shell-lint: --changed needs a git range\n' >&2; exit 2; }
                    CHANGED="$2"; shift 2 ;;
+        --with-sources) WITH_SOURCES=1; shift ;;
         --baseline) [ $# -ge 2 ] || { printf 'shell-lint: --baseline needs a file\n' >&2; exit 2; }
                     BASELINE="$2"; shift 2 ;;
         --write-baseline) WRITE_BASELINE=1; shift ;;
@@ -136,6 +148,9 @@ done
 
 if [ "$WRITE_BASELINE" -eq 1 ] && [ -z "$BASELINE" ]; then
     printf 'shell-lint: --write-baseline needs --baseline FILE\n' >&2; exit 2
+fi
+if [ -n "$WITH_SOURCES" ] && [ -z "$CHANGED" ]; then
+    printf 'shell-lint: --with-sources needs --changed\n' >&2; exit 2
 fi
 if [ -n "$BASELINE" ] || [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
     command -v git >/dev/null 2>&1 || { printf 'shell-lint: --staged/--changed/--baseline need git on PATH\n' >&2; exit 2; }
@@ -268,10 +283,10 @@ elif [ "$HAVE_SHELLCHECK" -ne 1 ]; then
         exit 2
     fi
     printf 'shell-lint: shellcheck not installed — running errexit checks only\n' >&2
-elif [ "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1 ] && [ "$CHANGED" = 'HEAD^1..HEAD' ] && [ "$STAGED" -eq 0 ]; then
+elif [ -z "$WITH_SOURCES" ] && [ "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1 ] && [ "$CHANGED" = 'HEAD^1..HEAD' ] && [ "$STAGED" -eq 0 ]; then
     HAVE_SHELLCHECK=2
 fi
-if [ -z "$FILES$STAGED_FILES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
+if [ -z "$FILES$STAGED_FILES$WITH_SOURCES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
     printf 'shell-lint: clean (0 file(s) checked)\n'
     exit "$GROWTH_FAIL"
 fi
@@ -280,6 +295,6 @@ export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT GNU_SHEBANG_B
 export PRIM_TMPDIR PRIM_ATOMIC PRIM_CANON PRIM_PROBE
 export PRIM_LOCK
 export COPIED_PROGRAM
-python3 -I "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" \
+python3 -I "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" "${WITH_SOURCES:+$CHANGED}" \
     <<< "$FILES" 3<<< "$BASE_TEXT" 4<<< "$STAGED_FILES" || exit "$?"
 exit "$GROWTH_FAIL"

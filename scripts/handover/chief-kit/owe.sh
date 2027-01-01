@@ -58,7 +58,7 @@ done
 [ "$MERGED" -eq 0 ] || [ "$CMD" = close ] || usage
 if [ "$METADATA_STDIN" -eq 1 ]; then
     { [ "$CMD" = add ] || [ "$CMD" = close ] || [ "$CMD" = replace ]; } && [ "$HAVE_METADATA" -eq 0 ] || usage
-    if ! METADATA=$(python3 -c 'import json,sys
+    if ! METADATA=$(python3 -I -c 'import json,sys
 raw=sys.stdin.buffer.read(1048577)
 if len(raw)>1048576: raise ValueError("metadata exceeds 1 MiB")
 value=json.dumps(json.loads(raw), ensure_ascii=True, separators=(",",":"))
@@ -149,7 +149,7 @@ append_close() {
     printf '%s\n' "$row" >> "$F" || exit 4
 }
 persist() {
-    python3 -c 'import os,sys
+    python3 -I -c 'import os,sys
 for p in sys.argv[1:]:
     d = os.open(p, os.O_RDONLY); os.fsync(d); os.close(d)' "$F" "$BUCKET" || exit 4
 }

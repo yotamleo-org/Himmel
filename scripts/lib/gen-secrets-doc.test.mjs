@@ -80,7 +80,7 @@ test('validateManifestShape: flags a missing "feature" field loudly (not silentl
 test('validateManifestShape: flags an unknown "feature" value (closed enum)', () => {
   const problems = validateManifestShape([{ name: 'X', storage: 's', obtain: 'o', probe: 'p', required: 'optional', feature: 'not-a-real-feature' }]);
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /feature.*core\|vault\|cadence\|bridge\|whisper\|lane:codex\|lane:hermes/);
+  assert.match(problems[0], /feature.*core\|vault\|cadence\|bridge\|whisper\|lane:codex/);
 });
 
 test('validateManifestShape: accepts every FEATURE_IDS value', () => {

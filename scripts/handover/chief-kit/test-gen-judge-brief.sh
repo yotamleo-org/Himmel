@@ -229,7 +229,7 @@ cbrief() {
     shift 2
     rm -rf "$WORK/cbucket"
     # shellcheck disable=SC2016  # the single-quoted script runs in the claude-named shell
-    (cd "$CREPO" && env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID \
+    (cd "$CREPO" && env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID \
         CLAUDECODE=1 HIMMEL_CEILINGS_LEDGER="$led" "$@" "$WORK/claude" -c 'python3 "$0" "$@"; rc=$?; exit $rc' "$SUT" "$WORK/cspec.json" \
         --chief "$CHIEF" --bucket "$WORK/cbucket" --date 2026-10-13 --letter "$letter" --handover-root "$WORK/handovers" --scratch-root "$WORK/cverdicts") >/dev/null 2>&1
     cat "$WORK"/cbucket/*-judge-j2599c-2026-10-13-RESUME.md 2>/dev/null
@@ -579,7 +579,7 @@ NHOOK="$(printf 'x\n' | dcommit src/hooks/h.sh)"
 denv() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u CLAUDE_CODE_SESSION_ID \
     HANDOVER_DIR="$WORK/handovers" USER_SLUG=u HOME="$WORK/dhome" "$@"; }
 dverdict() {
-    denv CLAUDE_CODE_SESSION_ID=sess-judge bash "$HERE/write-verdict.sh" "$1" "$2" "$DJ" --pr "$3" --model test-model --effort high --evidence-file "$4" >/dev/null 2>"$WORK/dv.err" \
+    denv CLAUDE_CODE_SESSION_ID=sess-judge bash "$HERE/../write-verdict.sh" "$1" "$2" "$DJ" --pr "$3" --model test-model --effort high --evidence-file "$4" >/dev/null 2>"$WORK/dv.err" \
         || fail "cannot write the $1 verdict: $(cat "$WORK/dv.err")"
 }
 dverdict dq101 GO 101 "$DEVD/ev-go.md"
@@ -687,7 +687,7 @@ drun r2
 [ "$(jf effort):$(routed --kind judge --phase re-judge --delta-class finding)" = "high:J2 high" ] && pass "R3c: the finding-delta effort the generator writes equals the router's J2 answer" || fail "R3c: finding generator $(jf effort) vs router $(routed --kind judge --phase re-judge --delta-class finding)"
 NB="$(printf 'b\n' | dcommit docs/c.md)"
 NC="$(printf 'b\nc\n' > "$DREPO/docs/c.md" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm c && git -C "$DREPO" rev-parse HEAD)"
-denv CLAUDE_CODE_SESSION_ID=sess-judge bash "$HERE/write-verdict.sh" dq109b NO-GO "$NB" --pr 109 --judge chief --model test-model --effort high --evidence-file "$DEVD/ev-nogo.md" >/dev/null 2>"$WORK/dv.err" \
+denv CLAUDE_CODE_SESSION_ID=sess-judge bash "$HERE/../write-verdict.sh" dq109b NO-GO "$NB" --pr 109 --judge chief --model test-model --effort high --evidence-file "$DEVD/ev-nogo.md" >/dev/null 2>"$WORK/dv.err" \
     || fail "cannot write the chief-named NO-GO: $(cat "$WORK/dv.err")"
 dspec c1 109 "$NC" - 1;        drun c1
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && [ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $NC" ] && pass "delta: a hand-named chief.md NO-GO is the last judged head, so the delta is a finding" || fail "chief-named NO-GO rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"

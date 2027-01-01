@@ -33,7 +33,7 @@ n256="${n255}x"
 check "(b) a 255-byte name (NAME_MAX) keeps its own key" "$n255" "$(fleet_reservation_key "$n255")"
 check "(b) a 256-byte name hashes" "$(hash_of "$n256")" "$(fleet_reservation_key "$n256")"
 mb="$(printf 'é%.0s' $(seq 1 200))"
-check "(b) a multibyte name over 255 BYTES hashes (byte length, not char length)" "$(hash_of "$mb")" "$(LC_ALL=en_US.UTF-8 fleet_reservation_key "$mb")"
+check "(b) a multibyte name over 255 BYTES hashes (byte length, not char length)" "$(hash_of "$mb")" "$(export LC_ALL=en_US.UTF-8; fleet_reservation_key "$mb")"
 check "(b) fleet_hash_key is the plain cksum" "$(hash_of abc)" "$(fleet_hash_key abc)"
 
 NOW="$(date +%s)"

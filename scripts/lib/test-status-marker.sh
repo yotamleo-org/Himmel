@@ -164,17 +164,26 @@ while IFS=$'\t' read -r line want || [ -n "$line" ]; do
 done < "$ROWS"
 
 for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
-  [ "$(LC_ALL=$loc locale charmap 2>/dev/null)" = UTF-8 ] && { utf8=$loc; break; }
+  { [ "$(LC_ALL=$loc; export LC_ALL; locale charmap)" = UTF-8 ]; } 2>/dev/null && { utf8=$loc; break; }
 done
 if [ -z "${utf8-}" ]; then
   echo "plan row L1: UNAVAILABLE, no UTF-8 locale installed"
 else
   for l in 'a:- 10:00 READY \0377' 'b:- 10:00 READY\0205- 10:05 BLOCKED'; do
     printf '## Results\n%b\n' "${l#*:}" > "$T/d/l1${l%%:*}.md"
-    check "plan row L1 newest ($utf8, ${l%%:*})" "READY" "$(LC_ALL=$utf8 answer status_marker_newest "$T/d/l1${l%%:*}.md")"
-    check "plan row L1 actionable ($utf8, ${l%%:*})" "READY#1" "$(LC_ALL=$utf8 answer status_marker_actionable "$T/d/l1${l%%:*}.md")"
+    check "plan row L1 newest ($utf8, ${l%%:*})" "READY" "$(LC_ALL=$utf8; export LC_ALL; answer status_marker_newest "$T/d/l1${l%%:*}.md")"
+    check "plan row L1 actionable ($utf8, ${l%%:*})" "READY#1" "$(LC_ALL=$utf8; export LC_ALL; answer status_marker_actionable "$T/d/l1${l%%:*}.md")"
   done
 fi
+
+printf '## Results\n- 10:00 LIVE\n- 10:05 READY x\n' > "$T/d/lang.md"
+said=$(env LC_ALL=xx_NONE bash -s -- "$HERE/status-marker.sh" "$T/d/lang.md" 2>&1 <<'SH'
+. "$1"
+echo "answers: $(status_marker_parse '- 10:00 PARKED-BANK x') $(status_marker_newest "$2") $(status_marker_actionable "$2")"
+SH
+)
+check "with a missing language each function still answers" "answers: PARKED-USAGE READY READY#1" "$(grep '^answers' <<< "$said")"
+check "no function switches the language of bash itself" "0" "$(grep -c ': line [0-9]*: .*setlocale' <<< "$said")"
 
 if command -v python3 >/dev/null 2>&1; then
   out=$(python3 -I "$HERE/test-status_marker.py" 2>&1) || { echo "FAIL: test-status_marker.py" >&2; printf '%s\n' "$out" | tail -40 >&2; FAIL=$((FAIL + 1)); }

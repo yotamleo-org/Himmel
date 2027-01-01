@@ -345,8 +345,6 @@ details.bundle>summary{cursor:pointer;padding:6px 0}
 .tw{overflow-x:auto;max-width:100%}
 .tw th,.tw td{overflow-wrap:normal}
 .tw th{white-space:nowrap}
-[data-credit-card] .tbl :is(th,td){text-align:left;white-space:nowrap;overflow-wrap:normal;padding:3px 12px 3px 0}
-[data-credit-card] .tbl td:nth-child(2){white-space:normal}
 /* Tool health (v9 slice A): KPI tiles, the two daily charts, the tool map, drill-in stats; stacks at about 400px */
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--s2);margin:var(--s2) 0}
 .kpi{display:grid;gap:2px;padding:var(--s2) var(--s3);border:1px solid var(--rule);border-radius:6px;background:var(--surface)}

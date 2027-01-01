@@ -2,8 +2,7 @@
 # PreToolUse hook for Bash/PowerShell.
 #
 # Deterministic destructive-command floor shared by Claude and Codex lanes.
-# Ports the TERMINAL_DESTRUCTIVE command classes from
-# scripts/hermes/assets/parity_guard.py: catastrophic/shared-machine/
+# Refuses catastrophic, shared-machine and
 # irreversible terminal shapes only. Routine git/gh/mv/cp, non-recursive rm,
 # curl without remote-exec pipe, and normal git status/commit/push are allowed.
 #
@@ -73,6 +72,7 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     echo "block-destructive-commands: cannot load $_gu_lib - failing closed" >&2
     exit 2
 fi
+guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
 if [ "$tool" != PowerShell ]; then
     guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
     guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2

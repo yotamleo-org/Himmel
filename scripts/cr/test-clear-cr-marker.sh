@@ -74,7 +74,8 @@ build_repo_template() {
         || { echo "FAIL: cp blast-scope.cjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/anchor-handoff.sh" "$REPO_TEMPLATE/scripts/cr/anchor-handoff.sh" \
         || { echo "FAIL: cp anchor-handoff.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
-    cp "$(dirname "$CLEAR")/set-impl-family.sh" "$REPO_TEMPLATE/scripts/cr/set-impl-family.sh" \
+    mkdir -p "$REPO_TEMPLATE/scripts/handover" || { rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$(dirname "$CLEAR")/../handover/set-impl-family.sh" "$REPO_TEMPLATE/scripts/handover/set-impl-family.sh" \
         || { echo "FAIL: cp set-impl-family.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$REVIEW_ROUND" "$REPO_TEMPLATE/scripts/cr/review-round.sh" \
         || { echo "FAIL: cp review-round.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
@@ -92,7 +93,8 @@ build_repo_template() {
         || { echo "FAIL: cp timeout-bin.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/../lib/merge-block-alert.sh" "$REPO_TEMPLATE/scripts/lib/merge-block-alert.sh" \
         || { echo "FAIL: cp merge-block-alert.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
-    cp "$(dirname "$CLEAR")/single-family.sh" "$REPO_TEMPLATE/scripts/cr/single-family.sh" \
+    mkdir -p "$REPO_TEMPLATE/scripts/handover"
+    cp "$(dirname "$CLEAR")/../handover/single-family.sh" "$REPO_TEMPLATE/scripts/handover/single-family.sh" \
         || { echo "FAIL: cp single-family.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/../lib/git-clean.sh" "$REPO_TEMPLATE/scripts/lib/git-clean.sh" \
         || { echo "FAIL: cp git-clean.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
@@ -403,7 +405,7 @@ _tip7="${sha:0:7}"
 _other=$(git -C "$tmp" rev-parse --verify "refs/heads/feat/x^")
 cp "$tmp/.git/objects/${_other:0:2}/${_other:2}" \
    "$tmp/.git/objects/${sha:0:2}/${sha:2:5}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-_amb_err=$(LC_ALL=C git -C "$tmp" rev-parse --verify "${_tip7}^{commit}" 2>&1 >/dev/null)
+_amb_err=$(export LC_ALL=C; git -C "$tmp" rev-parse --verify "${_tip7}^{commit}" 2>&1 >/dev/null)
 _amb_rc=$?
 if [ "$_amb_rc" -eq 0 ]; then
     fail "2d setup: '${_tip7}' still resolves — the ambiguity was not created"
@@ -1200,10 +1202,10 @@ make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
-if (cd "$tmp" && git checkout -q feat/x 2>/dev/null && bash scripts/cr/set-impl-family.sh Claude >/dev/null 2>&1) \
+if (cd "$tmp" && git checkout -q feat/x 2>/dev/null && bash scripts/handover/set-impl-family.sh Claude >/dev/null 2>&1) \
     && [ "$(cat "$tmp/.git/cr-impl-family/feat/x" 2>/dev/null)" = "claude" ]; then pass; else fail "set-impl-family.sh must write the lowercased record"; fi
 run_clear "$tmp" 14 "record written by set-impl-family.sh gates a claude-only review"
-if (cd "$tmp" && bash scripts/cr/set-impl-family.sh 'bad family' >/dev/null 2>&1); then fail "set-impl-family.sh must refuse a bad family"; else pass; fi
+if (cd "$tmp" && bash scripts/handover/set-impl-family.sh 'bad family' >/dev/null 2>&1); then fail "set-impl-family.sh must refuse a bad family"; else pass; fi
 rm -rf "$tmp"
 
 _real_home="$HOME"
@@ -3815,7 +3817,7 @@ golden_for() {
 clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr create.'
     case "$1" in
         codex|coderabbit) printf '%s' "$cleared" ;;
-        hermes-refused) printf '%s' "clear-cr-marker: implementer family 'hermes' is recorded for feat/x but no 'avail ... ok' responder of another family exists at <SHA8> — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run.
+        hermes-refused) printf '%s' "clear-cr-marker: implementer family 'hermes' is recorded for feat/x but no 'avail ... ok' responder of another family exists at <SHA8> — run a cross-family critic (codex work routes to a Claude critic), then re-run.
 <TS> clear-cr-marker REFUSED reason=no-cross-family branch=feat/x sha=<SHA> impl_family=hermes responders=1" ;;
         hermes-codex) printf '%s' '<TS> clear-cr-marker CLEARED branch=feat/x sha=<SHA> responders=1 comments=retired
 clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr create.' ;;
@@ -3856,8 +3858,8 @@ for slot in codex coderabbit; do
     rm -rf "$tmp"
 done
 
-family_set() { HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$@" --worktree "$tmp" >/dev/null 2>&1; }
-family_positional() { (cd "$tmp" && HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$1" feat/x); }
+family_set() { HOME="$tmp/home" bash "$tmp/scripts/handover/set-impl-family.sh" "$@" --worktree "$tmp" >/dev/null 2>&1; }
+family_positional() { (cd "$tmp" && HOME="$tmp/home" bash "$tmp/scripts/handover/set-impl-family.sh" "$1" feat/x); }
 forge_last() {
     sed -E "\$ s/\"actor\":\"[a-z]+\"/\"actor\":\"$1\"/" "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/forged.jsonl" \
         && mv "$tmp/forged.jsonl" "$tmp/.git/cr-critic-scores.jsonl"
@@ -4184,9 +4186,10 @@ PAIR_TPL=$(fixture_mktemp_dir) || exit 1
     fixture_enter_git_init_dir "$PAIR_TPL" || exit 1
     git init -q -b main .
     git config user.email t@t.t; git config user.name t
-    mkdir -p scripts/hooks scripts/ci docs
+    mkdir -p scripts/hooks scripts/ci scripts/handover docs
     for d in cr lib guardrails lint; do cp -R "$SCRIPT_DIR/../$d" scripts/ || exit 1; done
     cp "$SCRIPT_DIR/../ci/ci-trust-paths.txt" scripts/ci/ || exit 1
+    find "$SCRIPT_DIR/../handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} scripts/handover/ \; || exit 1
     find scripts -name 'test-*' -delete
     awk 'BEGIN { for (i = 1; i <= 100; i++) printf "guard_step_%d() { return 0; }\n", i }' > scripts/hooks/guard.sh
     printf 'doc\n' > docs/a.md

@@ -247,6 +247,9 @@ PORTABLE_FILES=(
   scripts/lib/model-family.cjs
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
+  scripts/handover/cr-scores.sh
+  scripts/handover/cr-tune.sh
+  scripts/handover/standards-cadence.sh
   scripts/cr/known-findings.sh
   scripts/cr/known-findings.json
   scripts/cr/standards-cadence.sh
@@ -309,6 +312,7 @@ seed_merge_trust_paths() {
     echo "  error: cannot seed $dest" >&2
     return 1
   }
+  will_hold scripts/ci/ci-trust-paths.txt <<< "$lines"
   prov_record create file "$dest" --scope project --class code --row adopter-scripts \
     --writer adopt.sh --pre-absent --post-file "$dest" --field "made_dirs=$made" \
     || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
@@ -344,6 +348,7 @@ JSON
     echo "  error: cannot seed $dest" >&2
     return 1
   }
+  wrote scripts/cr/critics.local.json
   echo "  scripts/cr/critics.local.json: Claude-only reviewer overlay (no codex CLI found)"
   prov_record create file "$dest" --scope project --class code --row adopter-scripts \
     --writer adopt.sh --pre-absent --post-file "$dest" --field "made_dirs=$made" \
@@ -351,17 +356,19 @@ JSON
 }
 
 wire_merge_gate() {
-  local settings="$TARGET/.claude/settings.json" base specs rows container_created="$1"
+  local settings="$TARGET/.claude/settings.json" base before merged specs rows container_created="$1"
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: merge unresolved-review PreToolUse hook into $settings"
     return 0
   fi
+  before="$(file_hash .claude/settings.json)"
   # read-sink-ok: fixed adopter settings path under the operator-selected target, merged in place.
   base="$(cat "$settings")"
+  find_others_edits .claude/settings.json
   # shellcheck disable=SC2016
   specs=$(wire_chain_specs '$CLAUDE_PROJECT_DIR' | jq -c --arg gate "$WIRE_MERGE_GATE_NAME" 'map(select(.name == $gate))')
-  printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ" \
-    | atomic_settings_write "$settings" || return 1
+  merged="$(printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ")" || return 1
+  replace_settings "$before" <<< "$merged" || return 1
   # shellcheck disable=SC2016
   rows=$(jq -c --argjson pre "$base" --argjson cc "$container_created" '
     .hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("scripts/hooks/block-unresolved-cr-merge.sh"))) as $post
@@ -545,14 +552,17 @@ copy_refused_exit() {
   exit 1
 }
 
+EXEC_COPIES=()
 copy_portable() {
   if [ "$TARGET" -ef "$HIMMEL_ROOT" ]; then
     echo "──── Portable core already in place (target is the himmel clone) — skipping copy ────"
     return 0
   fi
   echo "──── Copying portable core into $TARGET ────"
-  local f
+  local f had
   for f in "${PORTABLE_FILES[@]}"; do
+    had="$HIMMEL_ROOT/$f"; [[ ! -e "$TARGET/$f" ]] || had="$TARGET/$f"
+    if [[ "$f" == *.sh || "$f" == scripts/lib/flock-fallback/flock || -x "$had" ]]; then EXEC_COPIES+=("$f"); fi
     case "$f" in
       scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
@@ -569,12 +579,13 @@ render_seed_script() {
     "$HIMMEL_ROOT/$1"
 }
 
-copy_matches() {
+copy_source() {
   case "$1" in
-    scripts/lib/seed-worktree-local.sh) render_seed_script "$1" | cmp -s - "$2" ;;
-    *) cmp -s "$HIMMEL_ROOT/$1" "$2" ;;
+    scripts/lib/seed-worktree-local.sh) render_seed_script "$1" ;;
+    *) cat "$HIMMEL_ROOT/$1" ;;
   esac
 }
+copy_matches() { copy_source "$1" | cmp -s - "$2"; }
 
 copy_seed_script() {
   local f="$1" built rc=0
@@ -650,6 +661,7 @@ ensure_worktreeinclude() {
     [[ -s "$f" && -n "$(tail -c1 "$f")" ]] && echo >> "$f"
   fi
   printf '%s\n' "$line" >> "$f"
+  wrote .worktreeinclude
   prov_record "$op" file "$f" --scope project --class code --row adopter-scripts \
     --writer adopt.sh "${pre[@]}" --post-file "$f" \
     || echo "  warning: provenance record failed for $f (uninstall will keep it)" >&2
@@ -719,37 +731,215 @@ ensure_git_exclude() {
 }
 
 PRE_EDITED=0
+SHARED_FILES=(.gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude)
+WRITTEN_FILES=(.claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt scripts/cr/critics.local.json)
+WRITTEN_HASHES=()
+OTHERS_EDITS=()
+STEP_FILE=""
+STEP_KEEPS=""
+STEP_HASHED=0
+STEP_EXPECTS=""
+modes_count() { [[ "$(git -C "$TARGET" config --type=bool core.fileMode)" != false ]]; }
+file_mode() { if [[ -x "$TARGET/$1" ]] && modes_count; then echo 100755; else echo 100644; fi; }
+file_hash() {
+  local hash
+  if [[ ! -f "$TARGET/$1" ]]; then echo absent; return 0; fi
+  hash="$(git -C "$TARGET" hash-object -- "$1")" || hash=unreadable
+  echo "$hash $(file_mode "$1")"
+}
+staged_hash() {
+  local mode hash rest
+  read -r mode hash rest < <(git -C "$TARGET" ls-files -s -- "$1") || { echo absent; return 0; }
+  if [[ "$mode" == 100755 ]] && ! modes_count; then mode=100644; fi
+  echo "$hash $mode"
+}
+edited_by_others() {
+  [[ ${#OTHERS_EDITS[@]} -gt 0 ]] && [[ " ${OTHERS_EDITS[*]} " == *" $1 "* ]]
+}
+note_others_edit() { edited_by_others "$1" || OTHERS_EDITS+=("$1"); }
+remember_written() {
+  local i
+  for i in "${!WRITTEN_FILES[@]}"; do
+    if [[ $# -eq 0 || "${WRITTEN_FILES[i]}" == "$1" ]]; then WRITTEN_HASHES[i]="$(file_hash "${WRITTEN_FILES[i]}")"; fi
+  done
+}
+find_others_edits() {
+  local i
+  [[ ${#WRITTEN_HASHES[@]} -gt 0 ]] || return 0
+  for i in "${!WRITTEN_FILES[@]}"; do
+    if [[ $# -eq 0 || "${WRITTEN_FILES[i]}" == "$1" ]] \
+      && [[ "$(file_hash "${WRITTEN_FILES[i]}")" != "${WRITTEN_HASHES[i]}" ]]; then
+      note_others_edit "${WRITTEN_FILES[i]}"
+    fi
+  done
+}
+settings_now() {
+  local f="$TARGET/.claude/settings.json"
+  if [[ -s "$f" ]]; then cat "$f"; else echo '{}'; fi
+}
+only_plugins_added() {
+  local starter=false also=""
+  [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && starter=true
+  [[ $WITH_GUARD_PLUGIN -eq 1 ]] && also=himmel-guard@himmel
+  # shellcheck disable=SC2016
+  jq -e -n --argjson starter "$starter" --arg also "$also" --slurpfile old <(printf '%s' "$1") --slurpfile new <(settings_now) --slurpfile himmel "$HIMMEL_ROOT/docs/setup/settings-template.json" '
+    def plugins: .[0].enabledPlugins // {};
+    ($old[0] | del(.enabledPlugins)) == ($new[0] | del(.enabledPlugins))
+    and all(($old | plugins) + ($new | plugins) | keys[]; . as $name
+      | ($old | plugins)[$name] == ($new | plugins)[$name]
+        or (($new | plugins)[$name] == true
+          and ($name == $also or (($himmel | plugins)[$name] == true
+            and (($starter | not) or ($himmel[0].starterPlugins | index($name) != null))))))' >/dev/null 2>&1
+}
+wrote() {
+  [[ "$STEP_FILE" == "$1" ]] || return 0
+  remember_written "$1"
+  STEP_HASHED=1
+}
+will_hold() {
+  local i hash mode
+  [[ "$STEP_FILE" == "$1" ]] || return 0
+  hash="$(git -C "$TARGET" hash-object --path "$1" --stdin)" || hash=unreadable
+  for i in "${!WRITTEN_FILES[@]}"; do
+    [[ "${WRITTEN_FILES[i]}" == "$1" ]] || continue
+    mode="${WRITTEN_HASHES[i]##* }"
+    [[ "$mode" != absent ]] || mode=100644
+    WRITTEN_HASHES[i]="$hash $mode"
+  done
+  STEP_HASHED=1
+}
+replace_settings() {
+  local content staged
+  content="$(cat)" || return 1
+  STEP_HASHED=1
+  staged="$(atomic_settings_stage "$TARGET/.claude/settings.json" <<< "$content")" || return 1
+  if [[ "$(file_hash .claude/settings.json)" != "$1" ]]; then
+    rm -f "$staged"
+    note_others_edit .claude/settings.json
+    echo "  WARNING: $TARGET/.claude/settings.json changed while the installer was about to rewrite it, so your version stays; run the install again" >&2
+    return 1
+  fi
+  atomic_settings_commit "$staged" "$TARGET/.claude/settings.json" || return 1
+  will_hold .claude/settings.json <<< "$content"
+}
+on_settings_copy() {
+  local shared="$TARGET/.claude/settings.json" try arg rc=0
+  local -a on_copy=()
+  # shellcheck source=scripts/lib/prim.sh
+  # shellcheck disable=SC1091
+  try="$(. "$SCRIPT_DIR/lib/prim.sh" && tmpdir)" || return 1
+  [[ ! -e "$shared" ]] || cp -p "$shared" "$try/settings.json" || { rm -rf "$try"; return 1; }
+  for arg in "$@"; do
+    [[ "$arg" != "$shared" ]] || arg="$try/settings.json"
+    on_copy+=("$arg")
+  done
+  ( HIMMEL_PROVENANCE_DIR="$try/ledger" "${on_copy[@]}" ) >/dev/null || rc=1
+  if [[ $rc -eq 0 && -f "$try/settings.json" ]]; then cat "$try/settings.json" || rc=1; fi
+  rm -rf "$try"
+  return "$rc"
+}
+rewrites_settings() {
+  local before new
+  before="$(file_hash .claude/settings.json)"
+  new="$(on_settings_copy "$@")" || return 1
+  find_others_edits .claude/settings.json
+  replace_settings "$before" <<< "$new"
+}
+wires_settings() {
+  local new
+  if [[ $DRY_RUN -eq 1 ]]; then "$@"; return; fi
+  if ! new="$(on_settings_copy "$@" 2>/dev/null)"; then
+    new=""
+    echo "  WARNING: this change to $TARGET/.claude/settings.json could not be tried on a copy first, so the file may be left out of the install commit" >&2
+  fi
+  find_others_edits .claude/settings.json
+  STEP_HASHED=1; STEP_EXPECTS="$new"
+  "$@"
+  STEP_EXPECTS=""
+  [[ -z "$new" ]] || will_hold .claude/settings.json <<< "$new"
+}
+holds_expected() {
+  local hash
+  [[ -n "$STEP_EXPECTS" ]] && hash="$(git -C "$TARGET" hash-object --path "$STEP_FILE" --stdin <<< "$STEP_EXPECTS")" && [[ "$(file_hash "$STEP_FILE")" == "$hash "* ]]
+}
+end_write() {
+  [[ -n "$STEP_FILE" ]] || return 0
+  if [[ $STEP_HASHED -ne 1 ]]; then
+    remember_written "$STEP_FILE"
+  elif holds_expected; then
+    will_hold "$STEP_FILE" <<< "$STEP_EXPECTS"
+  fi
+  if [[ -n "$STEP_KEEPS" ]] && ! only_plugins_added "$STEP_KEEPS"; then note_others_edit "$STEP_FILE"; fi
+  find_others_edits "$STEP_FILE"
+  STEP_FILE=""; STEP_KEEPS=""; STEP_HASHED=0; STEP_EXPECTS=""
+}
+writes() {
+  local rc
+  find_others_edits "$1"
+  STEP_FILE="$1"; shift
+  if [[ "$1" == install_plugins ]]; then STEP_KEEPS="$(settings_now)"; fi
+  "$@"; rc=$?
+  end_write
+  return "$rc"
+}
+seeded_critics() { grep -qF "$CLAUDE_ONLY_CRITICS_MARKER" "$TARGET/scripts/cr/critics.local.json" 2>/dev/null; }
+track_seeded_critics() {
+  seeded_critics && [[ " ${SHARED_FILES[*]} " != *" scripts/cr/critics.local.json "* ]] && SHARED_FILES+=(scripts/cr/critics.local.json)
+  return 0
+}
 shared_file_hashes() {
-  local f
-  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; do
-    [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
+  local f i written
+  track_seeded_critics
+  for f in "${SHARED_FILES[@]}"; do
+    edited_by_others "$f" && continue
+    written=""
+    for i in "${!WRITTEN_FILES[@]}"; do
+      [[ "${WRITTEN_FILES[i]}" != "$f" ]] || written="${WRITTEN_HASHES[i]:-}"
+    done
+    if [[ -z "$written" ]]; then
+      [[ -f "$TARGET/$f" ]] && file_hash "$f"
+    elif [[ "$written" != absent ]]; then
+      echo "$written"
+    fi
   done
   return 0
 }
 install_marker() {
   echo "$(git -C "$TARGET" rev-parse --absolute-git-dir)/himmel-install-pending"
 }
+note_old_ones_as_644() { sed 's/^[0-9a-f]*$/& 100644/' "$(install_marker)"; }
 USER_EDITED=""
 mark_install_pending() {
   [[ $DRY_RUN -eq 0 && $PRE_EDITED -eq 0 && -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  end_write
+  find_others_edits
   shared_file_hashes > "$(install_marker)"
 }
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  USER_EDITED="$(git -C "$TARGET" status --porcelain --untracked-files=all -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude | cut -c4- | tr '\n' ' ')"
+  track_seeded_critics
+  USER_EDITED="$(git -C "$TARGET" status --porcelain --untracked-files=all -- "${SHARED_FILES[@]}" | cut -c4- | tr '\n' ' ')"
   [[ -n "$USER_EDITED" ]] || return 0
   local marker; marker="$(install_marker)"
-  if [[ -f "$marker" && "$(shared_file_hashes)" == "$(cat "$marker")" ]] \
-     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; then
+  if [[ -f "$marker" && "$(shared_file_hashes)" == "$(note_old_ones_as_644)" ]] \
+     && git -C "$TARGET" diff --cached --quiet -- "${SHARED_FILES[@]}"; then
     return 0
   fi
   PRE_EDITED=1
   [[ -f "$marker" ]] || return 0
-  local f users=""
+  local f note users=""
+  note="$(note_old_ones_as_644)" || return 1
   for f in $USER_EDITED; do
-    grep -qxF -- "$(git -C "$TARGET" hash-object -- "$f" 2>/dev/null)" "$marker" || users+="$f "
+    grep -qxF -- "$(file_hash "$f")" <<< "$note" || users+="$f "
   done
   USER_EDITED="${users:-$USER_EDITED}"
+}
+
+say_left_out() {
+  if [[ ${#OTHERS_EDITS[@]} -gt 0 ]]; then
+    echo "  left out of the install commit, because they changed while the installer ran: ${OTHERS_EDITS[*]}"
+    echo "  Look at them and commit them yourself."
+  fi
 }
 
 commit_install() {
@@ -768,12 +958,16 @@ commit_install() {
     return 0
   fi
   local -a paths=()
+  if [[ $DRY_RUN -eq 0 ]]; then
+    find_others_edits
+    for f in "${PORTABLE_FILES[@]}"; do [[ -e "$TARGET/$f" ]] || note_others_edit "$f"; done
+  fi
   for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
   done
-  grep -qF "$CLAUDE_ONLY_CRITICS_MARKER" "$TARGET/scripts/cr/critics.local.json" 2>/dev/null \
-    && paths+=(scripts/cr/critics.local.json)
+  if seeded_critics; then paths+=(scripts/cr/critics.local.json); fi
   if [[ -z "$(git -C "$TARGET" status --porcelain -- "${paths[@]}")" ]]; then
+    [[ $COMMIT_INSTALL -ne 1 ]] || say_left_out
     return 0
   fi
   if [[ $COMMIT_INSTALL -ne 1 ]]; then
@@ -784,7 +978,7 @@ commit_install() {
     if [[ $COMMIT_INSTALL -ne 1 ]]; then
       echo "  The install is uncommitted on $branch, which the git gates now refuse commits on."
       echo "  Commit it once with: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
-      [[ $DRY_RUN -eq 1 ]] || shared_file_hashes > "$(install_marker)"
+      [[ $DRY_RUN -eq 1 ]] || { find_others_edits; shared_file_hashes > "$(install_marker)"; }
       return 0
     fi
   fi
@@ -792,13 +986,136 @@ commit_install() {
     echo "DRY: git -C $TARGET add + commit --no-verify the installed files"
     return 0
   fi
-  if git -C "$TARGET" add -- "${paths[@]}" \
-     && git -C "$TARGET" commit -q --no-verify -m "chore: add himmel" -- "${paths[@]}"; then
-    rm -f "$(install_marker)"
-    echo "  committed the install on $branch (chore: add himmel)"
-  else
-    echo "  WARNING: could not commit the install - commit it by hand" >&2
+  local gitdir own
+  gitdir="$(git -C "$TARGET" rev-parse --absolute-git-dir)" || return 1
+  own="$gitdir/adopt-index.$$"
+  if ! hold_index_lock "$gitdir/index.lock"; then
+    echo "  WARNING: another Git program is working in $TARGET ($gitdir/index.lock exists), so the install is not committed - run this again with --commit-install, or commit it by hand" >&2
+    mark_install_pending
+    return 0
   fi
+  commit_in_own_index "$own" "$branch" "${paths[@]}" \
+    || { echo "  WARNING: could not commit the install - commit it by hand" >&2; mark_install_pending; }
+  release_index_lock
+  rm -f "$own" "$own.lock" "$own.real" "$own.real.lock" "$own.msg" "$own.hook" "$own.hook.lock"
+  say_left_out
+}
+
+INSTALL_RC=0
+INDEX_LOCK=""
+hold_index_lock() {
+  local try
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    if ( set -C; : > "$1" ) 2>/dev/null; then INDEX_LOCK="$1"; return 0; fi
+    [[ $try -eq 10 ]] || sleep 0.5
+  done
+  return 1
+}
+release_index_lock() {
+  [[ -z "$INDEX_LOCK" ]] || rm -f "$INDEX_LOCK"
+  INDEX_LOCK=""
+}
+
+update_real_index() {
+  local real="$1/index" new="$2" f staged
+  local -a sync=()
+  if [[ -e "$real" ]]; then cp -p "$real" "$new" || return 1; fi
+  local -x GIT_INDEX_FILE="$new"
+  staged="$(git -C "$TARGET" diff --cached --name-only --no-renames "${base:-$(git -C "$TARGET" hash-object -t tree /dev/null)}" -- "${ours[@]}")" || return 1
+  staged=" ${staged//$'\n'/ } "
+  for f in "${ours[@]}"; do [[ "$staged" == *" $f "* ]] || sync+=("$f"); done
+  [[ ${#sync[@]} -gt 0 ]] || return 0
+  git -C "$TARGET" reset -q "$made" -- "${sync[@]}" || return 1
+  # prim-ok: the real index, replaced by rename while its own index.lock is held, as git does it
+  mv -f "$new" "$real"
+}
+
+commit_in_own_index() {
+  local -x GIT_INDEX_FILE="$1"
+  local branch="$2" msg="chore: add himmel" f i staged mode base made
+  shift 2
+  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+    if git -C "$TARGET" rev-parse -q --verify "$f" >/dev/null; then echo "  a merge, cherry-pick or revert is going on in $TARGET; finish it first" >&2; return 1; fi
+  done
+  base="$(git -C "$TARGET" rev-parse -q --verify HEAD)" || base=""
+  if [[ -n "$base" ]]; then git -C "$TARGET" read-tree "$base" || return 1; fi
+  git -C "$TARGET" add -- "$@" || return 1
+  for i in "${!WRITTEN_FILES[@]}"; do
+    f="${WRITTEN_FILES[i]}"
+    staged="$(staged_hash "$f")"
+    [[ "$staged" == "${WRITTEN_HASHES[i]}" ]] || [[ " $* " != *" $f "* ]] || note_others_edit "$f"
+  done
+  for f in "${PORTABLE_FILES[@]}"; do
+    mode=100644
+    if [[ " ${EXEC_COPIES[*]-} " == *" $f "* ]] && modes_count; then mode=100755; fi
+    [[ "$(staged_hash "$f")" == "$(copy_source "$f" | git -C "$TARGET" hash-object --path "$f" --stdin) $mode" ]] || note_others_edit "$f"
+  done
+  while IFS= read -r f; do note_others_edit "$f"; done < <(git -C "$TARGET" diff --name-only -- "$@")
+  local -a ours=()
+  for f in "$@"; do
+    if edited_by_others "$f"; then git -C "$TARGET" reset -q -- "$f" || return 1; else ours+=("$f"); fi
+  done
+  if git -C "$TARGET" diff --cached --quiet; then return 0; fi
+  made="$base"
+  commit_ours || return 1
+  [[ ${#ours[@]} -gt 0 ]] || return 0
+  update_real_index "${GIT_INDEX_FILE%/*}" "$GIT_INDEX_FILE.real" || return 1
+  rm -f "$(install_marker)"
+  echo "  committed the install on $branch ($msg)"
+}
+
+say_overtaken() {
+  local why="$1"; shift
+  echo "  changed while the install was being committed, and $why, so the install commit holds the installer's version of: $*"
+  echo "  Your own version is still in the folder; commit it yourself."
+}
+
+run_hook() (
+  cd "$TARGET" || exit 1
+  hook="$(git rev-parse --git-path "hooks/$1")" || exit 1
+  shift
+  [[ -x "$hook" ]] || exit 0
+  cp "$GIT_INDEX_FILE" "$GIT_INDEX_FILE.hook" || exit 1
+  GIT_INDEX_FILE="$GIT_INDEX_FILE.hook" "$hook" "$@" </dev/null
+)
+
+commit_ours() {
+  local new tree base_tree f why moved now message="$GIT_INDEX_FILE.msg"
+  local -a late sign=() kept
+  base_tree="$(git -C "$TARGET" rev-parse -q --verify "${base:-none}^{tree}")" || base_tree="$(git -C "$TARGET" hash-object -t tree /dev/null)" || return 1
+  [[ "$(git -C "$TARGET" config --type=bool commit.gpgsign)" != true ]] || sign=(-S)
+  printf '%s\n' "$msg" > "$message" || return 1
+  run_hook prepare-commit-msg "$message" message || return 1
+  if [[ -z "$(git -C "$TARGET" stripspace < "$message")" ]]; then echo "  the project's prepare-commit-msg hook left the commit message empty, so nothing is committed" >&2; return 1; fi
+  while :; do
+    late=(); kept=()
+    while IFS= read -r f; do late+=("$f"); done < <(git -C "$TARGET" diff --name-only -- "${ours[@]}")
+    if [[ ${#late[@]} -eq 0 && "$made" != "$base" ]]; then break; fi
+    if [[ ${#late[@]} -gt 0 ]]; then
+      if [[ -n "$base" ]]; then git -C "$TARGET" reset -q "$base" -- "${late[@]}"; else git -C "$TARGET" update-index --force-remove -- "${late[@]}"; fi || return 1
+    fi
+    tree="$(git -C "$TARGET" write-tree)" || return 1
+    if [[ "$tree" == "$base_tree" && ( -n "$base" || -z "$made" ) ]]; then
+      new="$base"
+    else
+      new="$(git -C "$TARGET" stripspace < "$message" | git -C "$TARGET" commit-tree ${base:+-p "$base"} ${sign[@]+"${sign[@]}"} -F - "$tree")" || return 1
+    fi
+    if [[ "$new" != "$made" ]] && ! git -C "$TARGET" update-ref -m "commit: $msg" HEAD "$new" "$made"; then
+      why="another commit followed at once"; moved="the branch moved while the install was being committed"
+      now="$(git -C "$TARGET" rev-parse -q --verify HEAD)" || now=""
+      if [[ "$now" == "$made" ]]; then why="Git refused to update that commit"; moved="Git refused to add the install commit to the branch (its reason stands above)"; fi
+      if [[ "$made" != "$base" ]]; then say_overtaken "$why" "${late[@]}"; break; fi
+      echo "  $moved, so nothing is committed" >&2
+      return 1
+    fi
+    made="$new"
+    for f in ${late[@]+"${late[@]}"}; do note_others_edit "$f"; done
+    for f in "${ours[@]}"; do edited_by_others "$f" || kept+=("$f"); done
+    ours=(${kept[@]+"${kept[@]}"})
+    if [[ "$made" == "$base" ]]; then ours=(); return 0; fi
+    [[ ${#ours[@]} -gt 0 ]] || return 0
+  done
+  run_hook post-commit || true
 }
 
 install_plugins() {
@@ -1528,11 +1845,11 @@ move_sessionend_to_local() {
   [[ -s "$shared" ]] || return 0
   jq -e '[(.hooks.SessionEnd // [])[]?.hooks[]?.command // empty | select(test("scripts/hooks/end-session-wiki[.]sh"))] | length > 0' "$shared" >/dev/null 2>&1 || return 0
   bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionend "$local_f" "$HIMMEL_ROOT" 0 || return 1
-  bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionend "$shared" 0
+  rewrites_settings bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionend "$shared" 0
 }
 
 strip_shared_station_items() {
-  local shared="$TARGET/.claude/settings.json" local_f="$TARGET/.claude/settings.local.json" tmp
+  local shared="$TARGET/.claude/settings.json" local_f="$TARGET/.claude/settings.local.json" before new
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: strip the statusLine, HUD key, clone-path hooks and himmel marketplace entry from $shared"
@@ -1543,14 +1860,13 @@ strip_shared_station_items() {
     echo "  WARNING: $shared is not a JSON object -- leaving it as it is" >&2
     return 0
   fi
-  bash "$HIMMEL_ROOT/scripts/lib/unwire-statusline.sh" "$shared" || return 1
-  bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionstart "$shared" 0 || return 1
+  rewrites_settings bash "$HIMMEL_ROOT/scripts/lib/unwire-statusline.sh" "$shared" || return 1
+  rewrites_settings bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionstart "$shared" 0 || return 1
   local moved=0
   move_sessionend_to_local || moved=1
-  tmp="$(mktemp "$shared.stripstation.XXXXXX")" || return 1
-  cp -p "$shared" "$tmp" || { rm -f "$tmp"; return 1; }
+  before="$(file_hash .claude/settings.json)"
   # shellcheck disable=SC2016  # $loc is a jq variable
-  if jq --slurpfile loc <(cat "$local_f" 2>/dev/null || echo '{}') '
+  if ! new="$(jq --slurpfile loc <(cat "$local_f" 2>/dev/null || echo '{}') '
       (if (.env | type) == "object" then del(.env.CLAUDE_HUD_ALLOW_EXTRA_CMD) | if (.env | length) == 0 then del(.env) else . end else . end)
       | if (($loc[0].extraKnownMarketplaces.himmel // null) != null)
            and ((.extraKnownMarketplaces | type) == "object")
@@ -1558,20 +1874,12 @@ strip_shared_station_items() {
         then del(.extraKnownMarketplaces.himmel)
              | if (.extraKnownMarketplaces | length) == 0 then del(.extraKnownMarketplaces) else . end
         else . end
-    ' "$shared" > "$tmp" && [[ -s "$tmp" ]]; then
-    if cmp -s "$tmp" "$shared"; then
-      rm -f "$tmp"
-    # prim-ok: the temp is a cp -p copy of the target in the same directory, so the rename is atomic and keeps its mode
-    elif ! mv "$tmp" "$shared"; then
-      rm -f "$tmp"
-      echo "  WARNING: could not replace $shared" >&2
-      return 1
-    fi
-  else
-    rm -f "$tmp"
+    ' "$shared")" || [[ -z "$new" ]]; then
     echo "  WARNING: could not strip the HUD key / marketplace entry from $shared" >&2
     return 1
   fi
+  find_others_edits .claude/settings.json
+  replace_settings "$before" <<< "$new" || return 1
   [[ $moved -eq 0 ]] || return 1
   echo "  shared settings: station items stripped (replacements are in $local_f)"
 }
@@ -1680,11 +1988,12 @@ do_core() {
   require_tools
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
-    trap '[[ $? -eq 0 ]] || mark_install_pending' EXIT
+    remember_written
+    trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
     ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
     copy_portable
-    seed_merge_trust_paths
-    seed_claude_only_critics
+    writes scripts/ci/ci-trust-paths.txt seed_merge_trust_paths
+    writes scripts/cr/critics.local.json seed_claude_only_critics
     local merge_container_created=true
     if [[ -s "$TARGET/.claude/settings.json" ]]; then
       merge_container_created=$(jq '.hooks.PreToolUse == null' "$TARGET/.claude/settings.json")
@@ -1694,9 +2003,9 @@ do_core() {
       GIVEN_ITEMS+=(wiring-pretooluse)
     else
       # shellcheck disable=SC2016
-      wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
+      writes .claude/settings.json wires_settings wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
       GIVEN_ITEMS+=(wiring-pretooluse)
-      wire_merge_gate "$merge_container_created"
+      writes .claude/settings.json wire_merge_gate "$merge_container_created"
     fi
     local local_absent=0
     [[ -e "$TARGET/.claude/settings.local.json" || -L "$TARGET/.claude/settings.local.json" ]] || local_absent=1
@@ -1721,7 +2030,7 @@ do_core() {
   fi
   install_precommit_hooks || exit $?
   [[ $SKIP_HOOKS -eq 0 && -e "$TARGET/.git" ]] && GIVEN_ITEMS+=(pre-commit-hooks)
-  install_plugins
+  if [[ "$SCOPE" == "project" ]]; then writes .claude/settings.json install_plugins; else install_plugins; fi
   if [[ $WITH_GUARD_PLUGIN -eq 1 ]]; then wire_guard_plugin; fi
   if [[ $WITH_JIRA -eq 1 ]]; then build_jira_cli; fi
   if [[ $WITH_QMD -eq 1 ]]; then wire_qmd_core; fi
@@ -1732,8 +2041,8 @@ do_core() {
   write_standalone_bundle_core
   if [[ $FILL_ENV -eq 1 ]]; then fill_env_core; fi
   if [[ "$SCOPE" == "project" ]]; then
-    ensure_worktreeinclude
-    strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
+    writes .worktreeinclude ensure_worktreeinclude
+    writes .claude/settings.json strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
     strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2
     commit_install
     given_items_from_files

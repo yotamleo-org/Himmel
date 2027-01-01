@@ -27,6 +27,7 @@ mkdir -p "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$REAL_ROOT/scripts/lib/prim.sh" "$REAL_ROOT/scripts/lib/canon-path.sh" "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$P/scripts/lib/"
 cp "$DIR/himmel-update-cadence.sh" "$P/scripts/himmel-update-cadence.sh"
+cp "$DIR/cadence-cron.sh" "$P/scripts/cadence-cron.sh"
 cat > "$P/scripts/himmel-update.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$PWD" "$*" >> "$STUB_UPD_LOG"

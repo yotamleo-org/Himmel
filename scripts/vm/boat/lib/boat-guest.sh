@@ -11,7 +11,7 @@ boat_guest_command() {
             printf '# himmel:inventory\n%s\n' '[ ! -d "$HOME/.claude" ] || echo "claude-dir present"
 for f in .config/gh/hosts.yml .codex/auth.json .git-credentials .npmrc .aws/credentials .config/gcloud/application_default_credentials.json .netrc; do [ ! -e "$HOME/$f" ] || echo "file $f"; done
 f=.config/ascii/boat/config.json
-[ ! -e "$HOME/$f" ] || python3 - "$HOME/$f" 2>/dev/null <<"PY" || echo "file $f"
+[ ! -e "$HOME/$f" ] || python3 -I - "$HOME/$f" 2>/dev/null <<"PY" || echo "file $f"
 import json, sys
 pairs = json.load(open(sys.argv[1]), object_pairs_hook=tuple)
 sys.exit(0 if type(pairs) is tuple and sorted(pairs, key=str) == [("api_url", "https://boat.dev"), ("channel", "ascii-prod")] else 1)
@@ -32,7 +32,7 @@ compgen -e | sed "s/^/env /"' ;;
             printf '# himmel:mark-read %s %s\n[ "$(cat "$HOME/himmel-mark-%s" 2>/dev/null)" = %s ] && echo own-present\n[ -e "$HOME/himmel-mark-%s" ] && echo peer-present || echo peer-absent\n' \
                 "$2" "$3" "$2" "$2" "$3" ;;
         e1-serve)
-            printf '# himmel:e1-serve %s\nnohup timeout 60 python3 -c %q %q >/dev/null 2>&1 %s\n' "$2" \
+            printf '# himmel:e1-serve %s\nnohup timeout 60 python3 -I -c %q %q >/dev/null 2>&1 %s\n' "$2" \
                 'import http.server,socket,sys
 class S(http.server.HTTPServer):
     address_family=socket.AF_INET6

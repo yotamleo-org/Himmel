@@ -17,7 +17,7 @@ has() { case "$1" in *"$2"*) pass "$3" ;; *) fail "$3 (missing '$2'; got: $1)" ;
 sha() { sha256_hex "$1"; } # read-sink-ok: hashes the suite's own fixture files
 
 A="$tmp/anchor"; LOG="$tmp/log"
-mkdir -p "$A/scripts/cr/perspectives" "$A/scripts/lib" "$A/scripts/ci" "$A/scripts/handover/chief-kit" "$LOG" "$tmp/bin"
+mkdir -p "$A/scripts/cr" "$A/scripts/handover/perspectives" "$A/scripts/lib" "$A/scripts/ci" "$A/scripts/handover/chief-kit" "$LOG" "$tmp/bin"
 [ -f "$HERE/outside-security-audit.sh" ] && cp "$HERE/outside-security-audit.sh" "$A/scripts/cr/"
 for f in ledger-append.sh anchor-handoff.sh ledger-amend-auth.js known-findings.json critics.json; do cp "$HERE/$f" "$A/scripts/cr/$f"; done
 for f in station-id.cjs policy-home.cjs outside-contributors.sh timeout-bin.sh git-clean.sh coderabbit-signal.sh prim.sh maintainer-except-contexts.sh; do cp "$HERE/../lib/$f" "$A/scripts/lib/$f"; done
@@ -28,7 +28,7 @@ EXCEPT_NAME=$(maintainer_except_contexts "$A" | sed -n 1p)
 printf 'second-listed-name\n' >> "$EXCEPT_FIX"
 cp "$HERE/../ci/outside-lint-surface.txt" "$A/scripts/ci/"
 AUDIT="$A/scripts/cr/outside-security-audit.sh"
-PERSP="$A/scripts/cr/perspectives/outside-security.md"
+PERSP="$A/scripts/handover/perspectives/outside-security.md"
 printf '# fixture outside-security perspective\n' > "$PERSP"
 cat > "$A/scripts/handover/chief-kit/ready-check.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -118,7 +118,7 @@ newpr() {
     H=$(git -C "$W" rev-parse HEAD)
     git -C "$W" push -q -f origin HEAD:refs/pull/7/head
 }
-reset() { rm -f "$LEDGER" "$LOG"/* "$CANARY"; rm -rf "$GCD/outside-audits"; git -C "$P" update-ref -d refs/himmel/outside/7 2>/dev/null; return 0; }
+reset() { rm -f "$LEDGER" "${LOG:?}"/* "$CANARY"; rm -rf "$GCD/outside-audits"; git -C "$P" update-ref -d refs/himmel/outside/7 2>/dev/null; return 0; }
 audit() {
     out=$(cd "$P" && env HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" HIMMEL_REPO="$A" STUB_OID="${STUB_OID:-$H}" STUB_CR_STATUSES="${STUB_CR_STATUSES:-$CR_OK}" "$@" \
         bash "$AUDIT" --pr 7 --head "$H" 2>"$tmp/err"); rc=$?
@@ -439,18 +439,18 @@ has "$(cat "$LOG/critic.stdin" 2>/dev/null)" "diff --git" "T3.12 the critic got 
 
 reset; newpr 'echo thirteen >> f.txt'
 audit STUB_CRIT_C=1; frpt="$(last report)"
-rm -f "$LOG"/*; audit
+rm -f "${LOG:?}"/*; audit
 eq "$rc" 8 "T3.13 a fail row at the head: exit 8"; eq "$(audits)" 1 "T3.13 no new row"; eq "$(called)" no "T3.13 no critic call"
 has "$err" "$frpt" "T3.13 the refusal names the report"
-printf '# edited perspective\n' > "$PERSP"; rm -f "$LOG"/*; audit
+printf '# edited perspective\n' > "$PERSP"; rm -f "${LOG:?}"/*; audit
 eq "$rc" 8 "T3.13 a fail stays sticky under a changed perspective"
 printf '# fixture outside-security perspective\n' > "$PERSP"
 for v in pass flagged; do
     reset; if [ "$v" = flagged ]; then audit STUB_CRIT_I=1; else audit; fi
-    rm -f "$LOG"/*; audit
+    rm -f "${LOG:?}"/*; audit
     eq "$rc/$(audits)/$(called)" "8/1/no" "T3.17 an ok $v row at the head: exit 8, no new row, no critic call"
 done
-printf '# a changed perspective\n' > "$PERSP"; rm -f "$LOG"/*; audit
+printf '# a changed perspective\n' > "$PERSP"; rm -f "${LOG:?}"/*; audit
 eq "$rc/$(audits)/$(called)" "0/2/yes" "T3.17 under a changed perspective sha the audit runs"
 printf '# fixture outside-security perspective\n' > "$PERSP"
 
@@ -505,14 +505,14 @@ reset; newpr 'printf "\000\001bin" > blob.bin'
 audit; expect_row "T3.19 a binary file stays pass" pass ""
 has "$(cat "$(last report)" 2>/dev/null)" "blob.bin" "T3.19 the binary file is flagged in the report"
 
-REAL="$HERE/perspectives/outside-security.md"
+REAL="$HERE/../handover/perspectives/outside-security.md"
 if [ -f "$REAL" ]; then
     cp "$REAL" "$PERSP"; reset; newpr 'echo twentyfive >> f.txt'; audit
     eq "$rc/$(last perspective_sha256)" "0/$(sha "$REAL")" "T3.25 a run with the real perspective records its sha256"
 else
-    fail "T3.25 scripts/cr/perspectives/outside-security.md is absent"
+    fail "T3.25 scripts/handover/perspectives/outside-security.md is absent"
 fi
-for row in '^scripts/cr/outside-security-audit\.sh$' '^scripts/cr/perspectives/outside-security\.md$'; do
+for row in '^scripts/cr/outside-security-audit\.sh$' '^scripts/handover/perspectives/outside-security\.md$'; do
     if grep -qxF "$row" "$HERE/../ci/ci-trust-paths.txt"; then pass "T3.25 trust row $row"; else fail "T3.25 trust row $row is missing"; fi
 done
 

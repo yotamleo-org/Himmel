@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-offbox-keeper.sh — runs on a test machine as its login user, sent by pr-check-offbox.sh: makes a user for one check, runs every job as that user, writes the logs itself, prints one OFFBOX1 line and cleans up.
-# Usage: bash keeper.sh, in the payload folder that holds meta, setup, pins, packages-<release>, tree.pack, guest.sh, checkout.sh and jobs.
+# Usage: bash keeper.sh, in the payload folder that holds meta, setup, pins, packages-<release>, tree.pack, guest.sh, checkout.sh, prim.sh and jobs.
 # Exit: 0 with a result; 91 with a result, but the machine is not clean afterwards; 90 when this machine may not take the run; anything else is no result either.
 # shellcheck disable=SC2015,SC2016,SC2024
 set -uo pipefail
@@ -13,6 +13,8 @@ unfit() { echo "offbox-guest: $*" >&2; exit 90; }
 
 own=$PWD
 chmod 700 "$own" && chmod 600 meta || die "cannot close the payload folder"
+# shellcheck source=../lib/prim.sh
+. "$own/prim.sh" || die "cannot load prim.sh"
 nonce="" head="" tree="" base="" commit="" place="" suite_jobs="" js_jobs="" limit="" budget="" caps=()
 while IFS='=' read -r key value; do
     case "$key" in
@@ -532,6 +534,20 @@ exit "$rc"' _ "$test_home/payload/$list"
 if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
     plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"
 fi
+if [ -n "$(names lint)" ]; then
+    jobs=$((jobs + 1))
+    job "$jobs" lint "$(names lint)" timeout -k 5 60 bash -c '
+main=$2 commit=$3
+work=$TMPDIR/lint && mkdir -p "$work" && git clone -q --shared --no-checkout . "$work/merged" && cd "$work/merged" &&
+    printf "%s\n" "$1/.git/objects" >>.git/objects/info/alternates || exit 2
+git checkout -q --detach "$main" && git -c user.name=offbox -c user.email=offbox@localhost merge -q --no-ff -m offbox "$commit" ||
+    { echo "the change cannot be merged with main at ${main:0:12}"; exit 2; }
+pin=$(awk "/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, \"\"); print; exit}" .pre-commit-config.yaml)
+shellcheck --version | grep -qxF "version: ${pin%.*}" || { echo "the machine has another ShellCheck than the pinned ${pin:-?}"; exit 2; }
+git show HEAD^1:scripts/ci/lint-changed.sh >"$work/lint-changed.sh" || exit 2
+exec bash "$work/lint-changed.sh" "$work/scratch" HEAD^1' _ "$anchor" "$(sed -n 's/^main=//p' "$own/setup")" "$commit"
+    end_all
+fi
 if grep -q '^marketplace/plugins/obsidian-triage/' "$own/list" "$own/daily"; then
     in_time() { [ "$SECONDS" -lt "$limit" ] && [ ! -e "$own/over" ]; }
     if ! in_time || ! as_test bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh </dev/null >/dev/null 2>&1 || ! in_time; then
@@ -575,7 +591,9 @@ lane() {
     local group n sign suite options
     for group in "$own"/groups/*; do
         case "$group" in *.taken) continue ;; esac
-        [ -f "$group" ] && mkdir "$group.taken" 2>/dev/null || continue
+        [ -f "$group" ] || continue
+        claim_file "$group.taken"
+        case $? in 0) ;; 1) continue ;; *) die "a test group cannot be claimed" ;; esac
         while IFS=$'\t' read -r n sign suite; do
             options=()
             [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters" HIMMEL_OFFBOX_NODE_REPORTER="$kept/ended.mjs")
@@ -587,16 +605,18 @@ lane() {
             fi
         done <"$group"
     done
+    return 0
 }
 wave() {
-    local i
+    local i failed=0
     local -a lanes=()
     for ((i = 0; i < $1; i++)); do
         lane &
         lanes+=("$!")
     done
-    wait "${lanes[@]}"
+    for i in "${lanes[@]}"; do wait "$i" || failed=1; done
     end_all
+    [ "$failed" = 0 ] || exit 1
 }
 withdraw_js() {
     local file
@@ -617,7 +637,7 @@ elif [ ! -e "$own/over" ]; then
     js_unseen=0
     if guard restore >/dev/null && [ -n "$js_wrote" ]; then
         echo "offbox-guest: a test wrote into the checkout, so these tests run again one at a time" >&2
-        for group in "$own"/groups/*.taken; do rmdir "$group"; done
+        rm -f "$own"/groups/*.taken || die "cannot free the test groups"
         wave 1
         [ -e "$own/over" ] || while IFS= read -r path; do
             grep -qxF -e "$path" "$own/rewrote" 2>/dev/null || echo 'a write no test repeated alone' >"$own/broken"

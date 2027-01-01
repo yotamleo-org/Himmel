@@ -290,17 +290,29 @@ check "outside the checkout: focus-chains.json is regenerated" "$([ -f "$CH" ] &
 stages_left() { local f n=0; for f in "$tmp"/doc/.focus-stage.*; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
 cat >"$tmp/bin/sweep-fail" <<'EOS'
 #!/usr/bin/env bash
-prev=""; for a in "$@"; do [ "$prev" = --snapshot-out ] && mkdir -p "$a" && echo '{}' > "$a/graphql.json"; prev="$a"; done
+prev=""; for a in "$@"; do [ "$prev" = --snapshot-out ] && mkdir "$a" && echo '{}' > "$a/graphql.json"; prev="$a"; done
 echo "status-sweep: boom" >&2
 exit 3
 EOS
 cat >"$tmp/bin/sweep-hang" <<'EOS'
 #!/usr/bin/env bash
 trap '' TERM
-prev=""; for a in "$@"; do [ "$prev" = --snapshot-out ] && mkdir -p "$a" && echo '{}' > "$a/graphql.json"; prev="$a"; done
+prev=""; for a in "$@"; do [ "$prev" = --snapshot-out ] && mkdir "$a" && echo '{}' > "$a/graphql.json"; prev="$a"; done
 sleep 20
 EOS
-chmod +x "$tmp"/bin/sweep-fail "$tmp"/bin/sweep-hang
+cat >"$tmp/bin/sweep-kill" <<'EOS'
+#!/usr/bin/env bash
+p=$PPID refresh=""
+while [ "${p:-1}" -gt 1 ]; do
+    case "$(ps -o args= -p "$p")" in
+        *timeout*) [ -z "$refresh" ] || break ;;
+        *focus-refresh.sh*) refresh=$p ;;
+    esac
+    p=$(ps -o ppid= -p "$p" | tr -d ' ')
+done
+kill -KILL "$refresh"
+EOS
+chmod +x "$tmp"/bin/sweep-fail "$tmp"/bin/sweep-hang "$tmp"/bin/sweep-kill
 reset
 FR_SWEEP="$tmp/bin/sweep-fail" refresh
 check "a sweep that fails after the stage holds a snapshot ends the run FAILED" "$(out)" "focus=FAILED:sweep:rc3"
@@ -309,6 +321,18 @@ reset
 FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh
 check "a refresh killed on its budget ends FAILED:timeout" "$(out)" "focus=FAILED:timeout"
 check "and no stage folder is left (SIGTERM runs the EXIT trap)" "$(stages_left)" 0
+reset
+FR_SWEEP="$tmp/bin/sweep-kill" refresh
+check "a refresh that is killed before its own cleanup ends FAILED:timeout" "$(out)" "focus=FAILED:timeout"
+check "and no stage folder is left then either" "$(stages_left)" 0
+reset
+echo '[]' > "$tmp/prs.json"
+late_rc=0
+python3 -I "$HERE/tracker.py" --version v1.1.3 --out "$tmp/doc/.focus-stage.late/page.html" --mirror-dir "$tmp/mir/HIMMEL" \
+    --prs-file "$tmp/prs.json" --repo example-org/example-repo >"$tmp/out" 2>"$tmp/err" || late_rc=$?
+check "a page render that outlives its stage folder fails" "$late_rc" 1
+contains "and names the missing page file" "$(cat "$tmp/err")" ".focus-stage.late/page.html"
+check "and does not bring the folder back" "$(stages_left)" 0
 good_fields() { echo "$(st sha8)|$(st sdrift)|$(st stale)|$(st delivered)|$(st ver)|$(st warn)"; }
 reset
 printf 'status=ok\nstage=\ngen=5890\ndirty=\nsha8=f2a8da7f\nsdrift=unknown\nstale=partial:0:\ndelivered=partial:0:\nver=v1.1.3\nwarn=chains graph, drift gh\ndrain-unchained=\nts=1796173394\n' > "$tmp/doc/focus-state"

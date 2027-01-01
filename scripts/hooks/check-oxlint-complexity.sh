@@ -21,7 +21,7 @@
 #
 # Runs through `bun x` when only bun is installed.
 # `--files PATH...` lints only those changed paths; with
-# OXLINT_FAIL_CLOSED=1 (CI) the two fail-open cases below exit 1 instead.
+# OXLINT_FAIL_CLOSED=1 (CI) the two fail-open cases below exit 2 instead.
 # Fails OPEN (exit 0, loud WARN) when bunx/bun/oxlint is unavailable or errors
 # out for a reason unrelated to a lint finding (e.g. no bun installed, no
 # network to fetch oxlint) — a lint gate must not brick commits on a box
@@ -68,7 +68,7 @@ elif command -v bun >/dev/null 2>&1; then
     runner=(bun x)
 else
     echo "WARN check-oxlint-complexity: neither bunx nor bun found on PATH — skipping complexity gate (fail-open)" >&2
-    [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 1
+    [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 2
     exit 0
 fi
 
@@ -96,7 +96,7 @@ lint_lines=$(printf '%s' "$out" | grep -E 'complexity of' || true)
 if [ $rc -ne 0 ] && [ -z "$lint_lines" ]; then
     echo "WARN check-oxlint-complexity: oxlint did not run cleanly — skipping (fail-open)" >&2
     echo "$out" >&2
-    [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 1
+    [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 2
     exit 0
 fi
 

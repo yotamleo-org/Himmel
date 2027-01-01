@@ -12,7 +12,7 @@ if [ "${1:-}" = "--family" ]; then
     fam="$2"
     shift 2
 else
-    line=$(bash "$here/single-family.sh") || line="mode=none family=none"
+    line=$(bash "$here/../handover/single-family.sh") || line="mode=none family=none"
     mode="${line#mode=}"; mode="${mode%% *}"
     fam="${line##*family=}"
     if [ "$mode" != declared ] && [ "$mode" != fallback ]; then
