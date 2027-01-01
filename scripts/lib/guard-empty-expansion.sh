@@ -44,7 +44,7 @@ _GEE_AWK='{
 }'
 
 guard_expansion_recheck() {
-    local hook=$1 input=$2 cmd=$3 target=${4:-} hard stripped dflt count full mask depth=${GUARD_EXPANSION_DEPTH:-0}
+    local hook=$1 input=$2 cmd=$3 target=${4:-} hard stripped dflt count full mask depth=${GUARD_EXPANSION_DEPTH:-0} pids pid first again
     case "$cmd" in *'$'*) ;; *) return 0 ;; esac
     case "$depth" in
         *[!0-9]*|'') depth=0 ;;
@@ -89,15 +89,37 @@ guard_expansion_recheck() {
         _gee_rerun "$hook" "$input" "$cmd" "$dflt" "$depth" || return 2
     fi
     while [ "$mask" -ge 1 ] && [ "$mask" -le "$full" ]; do
-        if ! dflt=$(printf '%s' "$cmd" | LC_ALL=C tr '\n' '\001' \
-            | LC_ALL=C awk -v mode=dflt -v mask="$mask" "$_GEE_AWK" | LC_ALL=C tr '\001' '\n'); then
-            echo "guard-empty-expansion: cannot read default words - failing closed" >&2
-            return 2
+        if [ "$mask" = 1 ] || [ "$mask" = "$full" ] || [ -n "${GUARD_EXPANSION_ALONE:-}" ]; then
+            _gee_mask "$hook" "$input" "$cmd" "$mask" "$depth" || return 2
+            mask=$((mask + 1))
+            continue
         fi
-        _gee_rerun "$hook" "$input" "$cmd" "$dflt" "$depth" || return 2
-        mask=$((mask + 1))
+        pids=() first=$mask
+        while [ "${#pids[@]}" -lt 4 ] && [ "$mask" -le "$full" ]; do
+            (export GUARD_EXPANSION_ALONE=1; _gee_mask "$hook" "$input" "$cmd" "$mask" "$depth") >/dev/null 2>&1 &
+            pids[${#pids[@]}]=$!
+            mask=$((mask + 1))
+        done
+        again=''
+        for pid in "${pids[@]}"; do
+            wait "$pid" || again="$again $first"
+            first=$((first + 1))
+        done
+        for first in $again; do
+            _gee_mask "$hook" "$input" "$cmd" "$first" "$depth" || return 2
+        done
     done
     return 0
+}
+
+_gee_mask() {
+    local dflt
+    if ! dflt=$(printf '%s' "$3" | LC_ALL=C tr '\n' '\001' \
+        | LC_ALL=C awk -v mode=dflt -v mask="$4" "$_GEE_AWK" | LC_ALL=C tr '\001' '\n'); then
+        echo "guard-empty-expansion: cannot read default words - failing closed" >&2
+        return 2
+    fi
+    _gee_rerun "$1" "$2" "$3" "$dflt" "$5"
 }
 
 _gee_rerun() {
@@ -110,6 +132,7 @@ _gee_rerun() {
         return 2
     fi
     if err=$(GUARD_EXPANSION_DEPTH=$((depth + 1)) "${BASH:-bash}" "$hook" <<<"$child" 2>&1 >/dev/null); then
+        ! declare -F guard_child_allowed >/dev/null || guard_child_allowed "$err"
         return 0
     else
         rc=$?

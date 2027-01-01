@@ -2789,6 +2789,55 @@ for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel e
     assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "$w")")"
 done
 
+jd_dir=$(mktemp -d "${TMPDIR:-$HOME}/rs-judged.XXXXXX") || exit 1
+mkdir "$jd_dir/bin" || exit 1
+cat > "$jd_dir/bin/jq" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *'--arg out tokens'*) echo x >> "$jd_dir/count" ;; esac
+exec "$(command -v jq)" "\$@"
+EOF
+chmod +x "$jd_dir/bin/jq"
+# shellcheck disable=SC2016 # literal command text
+jd_in=$(j_bash 'bash -c "echo hi"; echo ${A:-1} ${B:-2} ${C:-3} $D')
+assert_rc "9580 a command with repeated readings is allowed" 0 "$(run_case "$jd_in" "PATH=$jd_dir/bin:$PATH")"
+jd_n=$(($(wc -l < "$jd_dir/count")))
+if [ "$jd_n" -gt 1 ] && [ "$jd_n" -le 24 ]; then
+    echo "PASS 9580 a text that was allowed is not read in full again"
+else
+    echo "FAIL 9580 a text that was allowed is not read in full again (full readings $jd_n, bound 24)"; FAILED=$((FAILED + 1))
+fi
+jd_key() (
+    cd "$1" || exit 1
+    # shellcheck disable=SC2034 # rs_judged_key reads it
+    input=$2$'\n'
+    def=$(sed -n '/^rs_judged_key() {/,/^}/p' "$HOOK")
+    eval "$def"
+    GUARD_UNWRAP_DEPTH=1 rs_judged_key
+    printf '%s' "$RS_JUDGED"
+)
+jd_run() (
+    cd "$1" || exit 1
+    printf '%s\n' "$2" | env "${@:3}" bash "$HOOK" >/dev/null 2>&1
+    echo $?
+)
+jd_nested=$(jq -cn '{tool_name:"Bash",tool_input:{command:"cat .env"}}')
+jd_k=$(jd_key "$jd_dir" "$jd_nested")
+assert_rc "9580 control: a remembered answer is used in a nested reading, so the rows below can fail" 0 \
+    "$(jd_run "$jd_dir" "$jd_nested" GUARD_UNWRAP_DEPTH=1 "RS_GLOB_MEMO=$jd_k")"
+assert_rc "9580 a remembered answer from outside is not believed" 2 \
+    "$(jd_run "$jd_dir" "$(j_bash "'c'at .env")" "RS_GLOB_MEMO=$jd_k")"
+assert_rc "9580 a remembered answer counts only at its own depth" 2 \
+    "$(jd_run "$jd_dir" "$jd_nested" GUARD_UNWRAP_DEPTH=2 "RS_GLOB_MEMO=$jd_k")"
+assert_rc "9580 a remembered answer counts only for its own text" 2 \
+    "$(jd_run "$jd_dir" "$(j_bash 'cat ./.env')" GUARD_UNWRAP_DEPTH=1 "RS_GLOB_MEMO=$jd_k")"
+assert_rc "9580 a remembered answer does not count after a folder change" 2 \
+    "$(jd_run "$jd_dir" "$jd_nested" GUARD_UNWRAP_DEPTH=1 GUARD_UNWRAP_CWD=unknown "RS_GLOB_MEMO=$jd_k")"
+mkdir -p "$jd_dir/a$jd_k/many" || exit 1
+for n in 01 02 03 04 05 06 07 08 09 10 11 12; do : > "$jd_dir/a$jd_k/many/n$n.md"; done
+assert_rc "9580 a folder named like a remembered answer is not one" 2 \
+    "$(jd_run "$jd_dir/a$jd_k" "$(j_bash "cat many/*; bash -c 'cat .env'")" A=1)"
+rm -rf "$jd_dir"
+
 echo ""
 if [ "$FAILED" -eq 0 ]; then
     echo "All cases passed."

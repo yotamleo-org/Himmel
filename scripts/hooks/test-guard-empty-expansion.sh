@@ -134,5 +134,44 @@ check deny block-read-secrets.sh 'echo $\$c{ ; ${V}cat .env'
 check deny block-read-secrets.sh 'echo $$c\$d{ ; ${V}cat .env'
 check deny block-read-secrets.sh 'echo $\${Z}" ; ${V}cat .env"'
 
+row() {
+  if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $1: want $2, got $3"; fi
+}
+cat > "$T/stub.sh" <<'EOF'
+c=$(jq -r .tool_input.command)
+echo "$c" >> "$LOG/seen"
+: > "$LOG/run.$$"
+set -- "$LOG"/run.*
+echo "$#" >> "$LOG/side"
+sleep 0.3
+rm -f "$LOG/run.$$"
+[ "$c" != "$KILL" ] || [ -z "${GUARD_EXPANSION_ALONE:-}" ] || kill -9 $$
+if [ "$c" = "$DENY" ]; then echo "stub says no" >&2; exit 2; fi
+EOF
+recheck() {
+  rm -rf "$T/log"; mkdir "$T/log"
+  (
+    export LOG="$T/log" DENY="$1" KILL="$2"
+    [ -z "$3" ] || export GUARD_EXPANSION_ALONE=1
+    # shellcheck source=../lib/guard-empty-expansion.sh
+    . "$HERE/../lib/guard-empty-expansion.sh"
+    c='x ${A:-a} ${B:-b} ${C:-c} ${D:-d} ${E:-e}'
+    guard_expansion_recheck "$T/stub.sh" "$(jq -cn --arg c "$c" '{tool_input:{command:$c}}')" "$c"
+  ) 2> "$T/log/err"
+  echo $?
+}
+most() { sort -n "$T/log/side" | tail -1; }
+row 'five default words, all combinations allowed' 0 "$(recheck none none '')"
+row 'every combination is read once' '32 32' "$(sort -u "$T/log/seen" | wc -l | tr -d ' ') $(wc -l < "$T/log/seen" | tr -d ' ')"
+row 'up to four combinations are read side by side' yes "$(n=$(most); if [ "$n" -gt 1 ] && [ "$n" -le 4 ]; then echo yes; else echo "$n"; fi)"
+row 'inside such a reading they run one by one' 0 "$(recheck none none 1)"
+row 'and never two at once' 1 "$(most)"
+for w in 'x a    ' 'x  b c  ' 'x a b c d ' 'x     e' 'x a b c d e' 'x     '; do
+  row "a refused combination refuses ($w)" 2 "$(recheck "$w" none '')"
+  row "and says why once ($w)" 1 "$(grep -c 'stub says no' "$T/log/err")"
+done
+row 'a reading that is killed is repeated, allowed' 0 "$(recheck none 'x  b c  ' '')"
+row 'a reading that is killed is repeated, refused' 2 "$(recheck 'x  b c  ' 'x  b c  ' '')"
+
 echo "guard-empty-expansion: $pass passed, $fail failed"
 [ "$fail" = 0 ]
