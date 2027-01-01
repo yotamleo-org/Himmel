@@ -200,9 +200,18 @@ export HIMMEL_POLICY_FOLLOWS_HOME=1
 expect U7 2 codex-station
 says U7 'CR_REQUIRE_CROSS_MODEL'
 older codex-station
+reviewed codex-station reader some-unknown-model
+reviewed codex-station judge claude-opus-5-6
+expect U7 2 codex-station
+says U7 'a model that is not Claude'
+older codex-station
 expect U7 2 codex-station
 says U7 '(missing: reader and judge)'
 says U7 'CR_MERGE_GATE_OK=1'
+rm -f "$work/codex-station/.git/cr-critic-scores.jsonl"
+git -C "$work/codex-station" config --local himmel.coderabbit false
+expect U7 2 codex-station
+says U7 '(missing: reader and judge)'
 rm -f "$work/codex-station-home/.himmel/config.json"
 expect U7 0 codex-station
 unset HIMMEL_POLICY_FOLLOWS_HOME
@@ -211,6 +220,7 @@ echo "ok: U7 a user who asks for a model that is not Claude still gets one"
 printf '{"panel":[{"slug":"codex","mode":"hard"}]}\n' > "$work/codex-station/scripts/cr/critics.local.json"
 expect U8 2 codex-station
 says U8 '(missing: reader and judge)'
+git -C "$work/codex-station" config --local himmel.coderabbit true
 reviewed codex-station reader claude-sonnet-5-6
 reviewed codex-station judge claude-opus-5-6
 expect U8 2 codex-station

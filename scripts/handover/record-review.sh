@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# shellcheck source=scripts/lib/git-clean.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/git-clean.sh" || exit 2
+git_env_scrub
 
 usage() {
     echo "usage: record-review.sh reader|judge <branch> <full commit> <model that answered none>" >&2

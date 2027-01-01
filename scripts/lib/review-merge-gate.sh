@@ -154,6 +154,7 @@ const atHead = (o, head) => {
     if (!HEX.test(h) || !head.startsWith(h)) return false;
     return resolve(h) === head;
 };
+const mayBeAt = (o, head) => atHead(o, head) || (HEX.test(String(o.head || "")) && head.startsWith(o.head) && resolve(o.head) === null);
 const SEP = String.fromCharCode(31), lines = txt.split("\n").filter(Boolean);
 const amends = new Map();
 let counted = lines, broken = false;
@@ -228,7 +229,8 @@ const avail = (slug, head) => recs.filter((o) => o.kind === "avail" && model(o) 
 const own = (rows) => rows.filter((o) => !CARRY.test(String(o.detail || "")));
 const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
     .map((o) => String(o.detail || "").match(CARRY)).find(Boolean);
-const ownRound = recs.some((o) => (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
+const ofPrCheck = (slug) => slug === "reader" || slug === "judge";
+const ownRound = recs.some((o) => !ofPrCheck(model(o)) && (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
 const realGo = (o) => o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source) && !str(o.source).includes("/delta-noop-");
 const carry = rowCarry && e.RG_OWN_GO ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
 const out = [];
@@ -237,10 +239,10 @@ if (carried) out.push("@carry\t" + carried);
 for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     let head = e.RG_HEAD;
     let rows = own(avail(slug, head));
-    if (rows.length === 0 && carry) { head = resolve(carry) || carry; rows = own(avail(slug, head)); }
+    if (rows.length === 0 && carry && !ofPrCheck(slug)) { head = resolve(carry) || carry; rows = own(avail(slug, head)); }
     let state, detail = "";
     const unsettled = recs.filter((o) => o.kind === "finding" && model(o) === slug
-        && (atHead(o, head) || atHead(o, e.RG_HEAD))
+        && (mayBeAt(o, head) || mayBeAt(o, e.RG_HEAD))
         && (o.severity === "crit" || o.severity === "imp") && o.verdict !== "disproved"
         && !(o.verdict === "deferred" && /^[A-Z][A-Z0-9]*-[0-9]+$/.test(str(o.deferred_to)) && str(o.reason)));
     const fixedBelow = (o) => o.verdict === "fixed" && head !== e.RG_HEAD && !atHead(o, e.RG_HEAD)
@@ -274,9 +276,11 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
         else { state = "not-selected"; detail = String(rows[0].reason); }
     }
     out.push([slug, state, detail.replace(/[\t\n]/g, " ")].join("\t"));
-    if ((slug === "reader" || slug === "judge") && state === "pass") {
+    if (ofPrCheck(slug) && state === "pass") {
         const by = str(okRows[okRows.length - 1].responding_model);
-        out.push(["@by", slug, by.replace(/[\t\n]/g, " "), require(e.RG_MF).familyOf(by) || "-"].join("\t"));
+        let family = null;
+        try { family = require(e.RG_MF).familyOf(by); } catch (_) { family = null; }
+        out.push(["@by", slug, by.replace(/[\t\n]/g, " "), family || "-"].join("\t"));
     }
     if (slug === "claude-floor" && rows.length) out.push("@floor-head\t" + head);
     if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
@@ -651,8 +655,8 @@ _crg_own_review() {
     policy=$(_crg_policy) || policy="1|"
     [ "${policy%%|*}" != 0 ] || return 0
     _CRG_OWN_MUST=1
-    case "$_CRG_OWN_MISSING:$_CRG_OWN_FAMS" in
-        :|":anthropic "|":anthropic anthropic ") _CRG_OWN_MISSING="a model that is not Claude, which CR_REQUIRE_CROSS_MODEL asks for" ;;
+    case "$_CRG_OWN_MISSING:$(printf '%s' "$_CRG_OWN_FAMS" | sed -E 's/(anthropic|-) //g')" in
+        :) _CRG_OWN_MISSING="a model that is not Claude, which CR_REQUIRE_CROSS_MODEL asks for" ;;
     esac
 }
 
@@ -778,7 +782,9 @@ _crg_eval() {
         fi
         [ "$state" = absent ] && [ "$req" = true ] && state=unavailable
         case " $own_slugs :$state" in
-            *" $slug "*":unreadable") [ -e "$own_file" ] || state=not-yet-run ;;
+            *" $slug "*":unreadable") [ -e "$own_file" ] || [ -L "$own_file" ] || state=not-yet-run ;;
+            *" $slug! "*":degraded") [ -e "$own_file" ] || [ -L "$own_file" ] || state=not-yet-run ;;
+            *" $slug "*":degraded") [ -e "$own_file" ] || [ -L "$own_file" ] || [ "$_CRG_OWN_MUST" = 0 ] || state=not-yet-run ;;
         esac
         case " $own_slugs :$state" in
             *" $slug "*:not-yet-run|*" $slug "*:unavailable|*" $slug "*:absent|*" $slug "*:not-selected)
