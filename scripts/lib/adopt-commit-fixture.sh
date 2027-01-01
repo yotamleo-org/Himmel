@@ -5,9 +5,9 @@ trap 'fail "a setup step failed on line $LINENO"' ERR
 mkdir -p "$work/editbin"
 real_git=$(command -v git); real_jq=$(command -v jq); real_mv=$(command -v mv)
 new_trial() {
-  mkdir -p "$1" "$work/late-$2"
-  git -C "$1" init -q -b main
-  git -C "$1" config user.email t@t; git -C "$1" config user.name t
-  git -C "$1" config commit.gpgsign false
-  git -C "$1" commit -q --allow-empty -m "chore: initial commit"
+  mkdir -p "$1" "$work/late-$2" &&
+    git -C "$1" init -q -b main &&
+    git -C "$1" config user.email t@t && git -C "$1" config user.name t &&
+    git -C "$1" config commit.gpgsign false &&
+    git -C "$1" commit -q --allow-empty -m "chore: initial commit"
 }
