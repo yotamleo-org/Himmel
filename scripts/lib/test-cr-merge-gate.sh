@@ -731,6 +731,27 @@ anc_got=$(printf '%s' "$anc_out" | jq -r '[.files.base, (.panel[] | select(.slug
 anc_real="$(cd "$anc" && pwd -P)"
 if [ "$anc_got" = "$anc_real/scripts/cr/critics.json@main hard" ]; then pass=$((pass+1)); echo "ok   base-critics-json-anchored-to-main"
 else fail=$((fail+1)); echo "FAIL base-critics-json-anchored-to-main (got [$anc_got]; out: $anc_out)"; fi
+# shellcheck disable=SC2016  # $1 expands in the child shell
+anc_base() { env -u CRITICS_BASE_JSON -u CRITICS_JSON CRITICS_LOCAL_JSON="$TMP/no-overlay.json" \
+  bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$1" 2>&1 |
+  jq -r '[.files.base, (.panel[] | select(.slug == "codex") | .mode)] | join(" ")' 2>/dev/null || true; }
+anc_is() { if [ "$2" = "$3" ]; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1 (got [$2], want [$3])"; fi; }
+anc_save() {
+  local tree commit
+  git -C "$anc" add -A && tree=$(git -C "$anc" write-tree) &&
+    commit=$(git -C "$anc" -c user.name=t -c user.email=t@t commit-tree "$tree" -p refs/heads/main -m "$1") &&
+    git -C "$anc" update-ref refs/heads/main "$commit"
+}
+mkdir -p "$anc/scripts/handover"
+cfg "$anc/scripts/handover/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"}]}'
+anc_save both
+anc_is base-critics-json-old-place-wins "$(anc_base "$TMP/anchor-wt")" "$anc_real/scripts/cr/critics.json@main hard"
+mv "$anc/scripts/cr/critics.json" "$anc/scripts/handover/critics.json"
+anc_save moved
+anc_is base-critics-json-read-at-new-place "$(anc_base "$TMP/anchor-wt")" "$anc_real/scripts/handover/critics.json@main hard"
+mkdir -p "$TMP/anchor-plain/scripts/cr"
+cp -R "$anc/scripts/lib" "$anc/scripts/handover" "$TMP/anchor-plain/scripts/"
+anc_is base-critics-json-new-place-outside-git "$(anc_base "$TMP/anchor-plain" | sed 's|.*/scripts/lib/../cr/||')" "../handover/critics.json hard"
 carry_rows=("$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')"
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)"
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")")

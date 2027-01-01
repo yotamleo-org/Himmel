@@ -519,6 +519,19 @@ row("QP19 parseVerdicts keeps a separator dash inside a wrapped quote", () => {
   assert.equal(v.a2.quote, "if x — y then z");
   assert.equal(v.a2.reason, "the guard on x covers the case the claim names");
 });
+row("QP20 the base registry is read from main at its new place", () => {
+  const dir = path.join(W, "moved");
+  for (const d of ["lib", "cr", "handover"]) fs.mkdirSync(path.join(dir, "scripts", d), { recursive: true });
+  fs.copyFileSync(path.join(LIB, "critics-config.sh"), path.join(dir, "scripts", "lib", "critics-config.sh"));
+  fs.writeFileSync(path.join(dir, "scripts", "handover", "critics.json"), JSON.stringify({ panel: [{ slug: "moved" }] }));
+  const g = (args) => sh("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t.test", "-c", "commit.gpgsign=false", ...args]);
+  assert.equal(g(["init", "-q", "-b", "main"]).rc, 0);
+  assert.equal(g(["add", "-A"]).rc, 0);
+  assert.equal(g(["commit", "-q", "-m", "c"]).rc, 0);
+  fs.rmSync(path.join(dir, "scripts", "handover", "critics.json"));
+  assert.equal(P.baseRegistry(dir).panel[0].slug, "moved");
+});
+
 row("QP19 a malformed overlay does not make the base registry unreadable", () => {
   withRegistry(REG(), null, () => {
     fs.writeFileSync(overlayPath, "{not json");
