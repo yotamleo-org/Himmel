@@ -171,11 +171,11 @@ fresh; cell 'proposed-exempt: demo reason~-~exempt' 'wired~closed~exempt'
 private_red "a wrong wired" 'marked wired, but not wired: demo-b PreToolUse Bash [chain]'
 fresh; cell 'closed~wired~closed~wired~closed' 'closed~missing: none~-~wired~closed'
 private_red "a real wiring not marked" 'wired, but not marked wired: demo-a PreToolUse Bash [chain]'
-fresh; swap .chain/hooks.json '--sandbox demo-a.sh' '--sandbox chain:demo'
-printf 'demo: demo-a.sh\n' > "$copy/.chain/hook-chains.conf"
+fresh; swap .chain/hooks.json '--sandbox demo-a.sh' '--sandbox chain:before'
+printf 'before 60 Bash: demo-a.sh\n' > "$copy/.chain/hook-chains.conf"
 run "${LIST[@]}"
 if [ "$rc" -eq 0 ]; then ok "an entry that names a chain wires the checks of its list"; else bad "an entry that names a chain wires the checks of its list"; fi
-printf 'demo: demo-b.sh\n' > "$copy/.chain/hook-chains.conf"
+printf 'before 60 Bash: demo-b.sh\n' > "$copy/.chain/hook-chains.conf"
 run "${LIST[@]}" --show-open
 if [ "$rc" -eq 1 ] && grep -qF 'marked wired, but not wired: demo-a PreToolUse Bash [chain]' <<< "$out"; then ok "a check that left the chain list is not wired"; else bad "a check that left the chain list is not wired"; fi
 fresh; swap .chain/hooks.json '--sandbox demo-a.sh' '--sandbox --lifecycle demo-a.sh'

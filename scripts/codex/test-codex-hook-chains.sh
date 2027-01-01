@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# An entry of .codex/hooks.json names a chain; .codex/hook-chains.conf lists its checks.
-# Promise: an update that adds a check leaves every Codex entry, and so its approval, as it is, and a chain that cannot be read refuses the call.
-# A new check must not change an entry, because Codex approves an entry by its text and time limit.
+# .codex/hooks.json has one entry per moment; .codex/hook-chains.conf lists the checks that entry starts.
+# Promise: a new check, or a check for another tool, leaves every Codex entry and so its approval as it is.
+# A list that cannot be read, a tool no line covers and a check that does not finish each refuse the call.
 # shellcheck disable=SC2016
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
@@ -32,30 +32,17 @@ mkdir -p "$TMP_ROOT/home"
 
 echo "== the exact text of every entry =="
 FB='himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set)'
-LOOKUP='r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.codex/run-hook.sh" ] || { '
+LOOKUP='r=$(pwd -P); [ -e "$r/.git" ] && [ -f "$r/.codex/run-hook.sh" ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.codex/run-hook.sh" ]; } || { '
 EXEC='exec bash "$r/.codex/run-hook.sh" "$@"'
 BLOCK="sh -c '$LOOKUP"'printf "%s\n" "{\"decision\":\"block\",\"reason\":\"'"$FB"'; fail closed\"}"; exit 0; }; '"$EXEC' run-hook.sh --sandbox"
 FAILURE="sh -c '$LOOKUP"'echo "'"$FB"'; hook did not run" >&2; exit 1; }; '"$EXEC' run-hook.sh --sandbox --lifecycle"
-
-while IFS='~' read -r event matcher limit form chain; do
-  case "$form" in block) text=$BLOCK ;; *) text=$FAILURE ;; esac
-  printf '%s~%s~%s~%s %s\n' "$event" "$matcher" "$limit" "$text" "$chain"
-done > "$TMP_ROOT/entries.want" <<'EOF'
-PreToolUse~Bash~60~block~chain:shell
-PreToolUse~Bash~180~block~chain:shell-egress
-PreToolUse~Read|Grep~60~block~chain:read
-PreToolUse~mcp__.*(delete|Delete|trash|Trash|destructive|Destructive|send_message|reply|forward|share_file).*~60~block~chain:mcp-write
-PreToolUse~.*~10~block~chain:any-tool
-PreToolUse~mcp__.*(t3_mcp_server_update|tool_call|javascript_tool|browser_evaluate|browser_run_code_unsafe).*~60~block~chain:mcp-run
-PostToolUse~.*~60~block~chain:output
-PostToolUse~.*~15~block~chain:output-peer
-PostToolUse~.*~15~block~chain:output-phi
-SessionStart~-~60~failure~chain:session-start
-Stop~-~15~failure~chain:stop-status
-Stop~-~15~failure~chain:stop-ticket
-Stop~-~30~failure~chain:stop-wiki
-SessionEnd~-~3~failure~chain:session-end
-EOF
+{
+  printf 'PreToolUse~.*~200~%s chain:before\n' "$BLOCK"
+  printf 'PostToolUse~.*~90~%s chain:after\n' "$BLOCK"
+  printf 'SessionStart~-~60~%s chain:session-start\n' "$FAILURE"
+  printf 'Stop~-~60~%s chain:stop\n' "$FAILURE"
+  printf 'SessionEnd~-~3~%s chain:session-end\n' "$FAILURE"
+} > "$TMP_ROOT/entries.want"
 entries() {
   jq -r '.hooks | to_entries[] | .key as $event | .value[] | (.matcher // "-") as $matcher
     | .hooks[] | "\($event)~\($matcher)~\(.timeout)~\(.command)"' "$1"
@@ -67,40 +54,62 @@ else
   diff "$TMP_ROOT/entries.want" "$TMP_ROOT/entries.now"
 fi
 
-echo "== no check was lost when the entries got a chain =="
-while IFS=: read -r name old; do
-  kept=""
-  while IFS= read -r check; do
-    case "$old " in *" $check "*) kept="$kept $check" ;; esac
-  done < <(sed -n "s/^$name: //p" "$LIST" | tr ' ' '\n')
-  if [ "$kept" = "$old" ]; then ok "$name still starts what it started before, in that order"
-  else bad "$name started$old before, of these now$kept"; fi
-done <<'EOF'
-shell: auto-approve-safe-bash.sh block-read-secrets.sh block-destructive-commands.sh block-git-stash.sh block-docker-privesc.sh block-infra-destroy.sh block-whole-disk-search.sh
-shell-egress: block-graphify-egress.sh
-read: block-read-secrets.sh
-mcp-write: mcp-policy.sh
-any-tool: peer-taint-gate.sh
-mcp-run: mcp-policy.sh
-output: detect-token-in-output.sh
-output-peer: peer-taint-mark.sh
-output-phi: phi-read-mark.sh
-session-start: record-hook-integrity.sh check-update-available.sh inject-initiative.sh inject-where-are-we.sh inject-doc-freshness.sh record-primary-baseline.sh peer-taint-resume.sh
-stop-status: refresh-where-are-we-on-end.sh
-stop-ticket: jira-nudge-on-end.sh
-stop-wiki: end-session-wiki.sh
-session-end: telegram-session-end.sh
+OLD="$TMP_ROOT/old.conf"
+cat > "$OLD" <<'EOF'
+before 60 Bash: auto-approve-safe-bash.sh block-read-secrets.sh block-destructive-commands.sh block-git-stash.sh block-docker-privesc.sh block-infra-destroy.sh block-whole-disk-search.sh
+before 180 Bash: block-graphify-egress.sh
+before 60 Read|Grep: block-read-secrets.sh
+before 60 mcp__.*(delete|Delete|trash|Trash|destructive|Destructive|send_message|reply|forward|share_file).*: mcp-policy.sh
+before 10 .*: peer-taint-gate.sh
+before 60 mcp__.*(t3_mcp_server_update|tool_call|javascript_tool|browser_evaluate|browser_run_code_unsafe).*: mcp-policy.sh
+after 60 .*: detect-token-in-output.sh
+after 15 .*: peer-taint-mark.sh
+after 15 .*: phi-read-mark.sh
+session-start 60 -: record-hook-integrity.sh check-update-available.sh inject-initiative.sh inject-where-are-we.sh inject-doc-freshness.sh record-primary-baseline.sh peer-taint-resume.sh
+stop 15 -: refresh-where-are-we-on-end.sh
+stop 15 -: jira-nudge-on-end.sh
+stop 30 -: end-session-wiki.sh
+session-end 3 -: telegram-session-end.sh
 EOF
+echo "== no check was lost when the entries became one per moment =="
+while IFS= read -r row; do
+  start=${row%%: *}; kept=""
+  while IFS= read -r line; do
+    case "$line" in "$start: "*) ;; *) continue ;; esac
+    for check in ${line#"$start: "}; do
+      case " ${row#"$start: "} " in *" $check "*) kept="${kept:+$kept }$check" ;; esac
+    done
+  done < "$LIST"
+  if [ "$kept" = "${row#"$start: "}" ]; then ok "$start: still starts what it started before, in that order"
+  else bad "$start: started ${row#"$start: "} before, of these now: $kept"; fi
+done < "$OLD"
 
-echo "== the entries start the checks of the list =="
+over=""
+while IFS='~' read -r _ _ limit command; do
+  moment=${command##*chain:}
+  room=5
+  [ "$moment" != session-end ] || room=0
+  while read -r line_moment seconds _; do
+    [ "$line_moment" = "$moment" ] || continue
+    [ "$((seconds + room))" -le "$limit" ] || [ "$moment" = session-start ] || over="$over $moment:$seconds"
+  done < "$LIST"
+done < "$TMP_ROOT/entries.now"
+if [ -z "$over" ]; then ok "the time limit of every entry covers its lines"; else bad "these lines may run longer than their entry:$over"; fi
+
+echo "== the entries start the checks that fit the tool =="
 FX="$TMP_ROOT/fx"
+CONF="$FX/.codex/hook-chains.conf"
 export CHAIN_LOG="$TMP_ROOT/ran.log"
-mkdir -p "$FX/.codex" "$FX/scripts/hooks"
+mkdir -p "$FX/.codex" "$FX/scripts/hooks" "$FX/sub" "$TMP_ROOT/outside"
 cp "$HOOKS_JSON" "$LIST" "$REPO_ROOT/.codex/run-hook.sh" "$REPO_ROOT/.codex/codex-hook-adapter.sh" "$FX/.codex/"
-for check in $(sed -n 's/^[a-z][a-z0-9-]*: //p' "$LIST") chain-probe.sh; do
-  printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "%%s " "${0##*/}" >> "$CHAIN_LOG"\n' > "$FX/scripts/hooks/$check"
-done
-git init -q "$FX" || { echo "precondition: could not build the git fixture" >&2; exit 1; }
+stub() { printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "%%s\\n" "${0##*/}" >> "$CHAIN_LOG"\n%s\n' "${2:-}" > "$FX/scripts/hooks/$1"; }
+for check in $(sed -n 's/^[a-z-]* [0-9]* [^ ]*: //p' "$OLD") one.sh two.sh three.sh; do stub "$check"; done
+fixture() {
+  git init -q "$FX" && git -C "$FX" add -A &&
+  git -C "$FX" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm fixture &&
+  git -C "$FX" worktree add -q --detach "$TMP_ROOT/linked" HEAD
+}
+fixture || { echo "precondition: could not build the git fixture" >&2; exit 1; }
 
 run_in() {
   local dir="$1" payload="$2"; shift 2
@@ -109,133 +118,178 @@ run_in() {
     HOME="$TMP_ROOT/home" RUN_HOOK_CHAIN_SKIP_LOG=1 "$@" 2>"$TMP_ROOT/err")"
   RC=$?
   ERR="$(cat "$TMP_ROOT/err")"
-  RAN="$(cat "$CHAIN_LOG")"
+  RAN="$(tr '\n' ' ' < "$CHAIN_LOG")"
   RAN="${RAN% }"
 }
-payload() { jq -cn --arg event "$1" '{hook_event_name: $event, tool_name: "Bash", tool_input: {command: "git status"}}'; }
-started() {
-  local event command
-  entries "$FX/.codex/hooks.json" | while IFS= read -r line; do
-    event=${line%%~*}
-    command="sh -c ${line#*~sh -c }"
-    run_in "$FX" "$(payload "$event")" sh -c "$command"
-    printf '%s rc=%s out=%s %s\n' "${command##*chain:}" "$RC" "$OUT" "$RAN"
-  done
+payload() { jq -cn --arg event "$1" --arg tool "${2-Bash}" '{hook_event_name: $event, tool_input: {command: "git status"}} + if $tool == "" then {} else {tool_name: $tool} end'; }
+entry() { jq -r --arg event "$1" '.hooks[$event][0].hooks[0].command' "$HOOKS_JSON"; }
+ask() { run_in "${3:-$FX}" "$(payload "$1" "${2-Bash}")" sh -c "$(entry "$1")"; }
+words() { tr ' ' '\n' <<< "$1" | sort | tr '\n' ' '; }
+starts() {
+  ask "$2" "$3"
+  if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$(words "$RAN")" = "$(words "$4")" ]; then ok "$1"
+  else bad "$1 (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
 }
-listed() {
-  local name
-  entries "$FX/.codex/hooks.json" | while IFS= read -r line; do
-    name=${line##*chain:}
-    printf '%s rc=0 out= %s\n' "$name" "$(sed -n "s/^$name: //p" "$1")"
-  done
-}
-same() {
-  if [ -s "$2" ] && cmp -s "$2" "$3"; then ok "$1"; else bad "$1"; diff "$2" "$3"; fi
-}
-listed "$LIST" > "$TMP_ROOT/before.want"
-started > "$TMP_ROOT/before.now"
-same "each entry starts the checks of its chain, in order" "$TMP_ROOT/before.want" "$TMP_ROOT/before.now"
+SHELL_CHECKS="auto-approve-safe-bash.sh block-read-secrets.sh block-destructive-commands.sh block-git-stash.sh block-docker-privesc.sh block-infra-destroy.sh block-whole-disk-search.sh block-graphify-egress.sh"
+cp "$OLD" "$CONF"
+starts "a shell command starts the shell checks and the check for every tool" PreToolUse Bash "$SHELL_CHECKS peer-taint-gate.sh"
+starts "a file read starts the secret check" PreToolUse Read "block-read-secrets.sh peer-taint-gate.sh"
+starts "a search starts the secret check" PreToolUse Grep "block-read-secrets.sh peer-taint-gate.sh"
+starts "a tool name that only begins like a listed one does not count as it" PreToolUse Readme "peer-taint-gate.sh"
+starts "an edit starts the check for every tool" PreToolUse apply_patch "peer-taint-gate.sh"
+starts "a deleting MCP tool starts the policy" PreToolUse mcp__x__delete_page "mcp-policy.sh peer-taint-gate.sh"
+starts "an MCP tool that runs code starts the policy" PreToolUse mcp__x__tool_call "mcp-policy.sh peer-taint-gate.sh"
+starts "a call without a tool name starts every check" PreToolUse "" "$SHELL_CHECKS block-read-secrets.sh mcp-policy.sh mcp-policy.sh peer-taint-gate.sh"
+starts "after a call all three checks run" PostToolUse Bash "detect-token-in-output.sh peer-taint-mark.sh phi-read-mark.sh"
+starts "at the end of a turn all three checks run" Stop "" "refresh-where-are-we-on-end.sh jira-nudge-on-end.sh end-session-wiki.sh"
+starts "at the end of a session its check runs" SessionEnd "" "telegram-session-end.sh"
+starts "at the start of a session its checks run" SessionStart "" "record-hook-integrity.sh check-update-available.sh inject-initiative.sh inject-where-are-we.sh inject-doc-freshness.sh record-primary-baseline.sh peer-taint-resume.sh"
 
-sed 's/^shell: .*/& chain-probe.sh/' "$LIST" > "$FX/.codex/hook-chains.conf"
-sed 's/^shell rc=.*/& chain-probe.sh/' "$TMP_ROOT/before.now" > "$TMP_ROOT/after.want"
-started > "$TMP_ROOT/after.now"
-same "a check added to the shell chain runs last there, and every other entry starts what it did" "$TMP_ROOT/after.want" "$TMP_ROOT/after.now"
-if grep -q '^shell rc=.* chain-probe\.sh$' "$TMP_ROOT/after.now"; then ok "the added check ran"; else bad "the added check did not run"; fi
-entries "$FX/.codex/hooks.json" > "$TMP_ROOT/entries.after"
-same "the added check leaves the text of every entry as it was" "$TMP_ROOT/entries.now" "$TMP_ROOT/entries.after"
-if cmp -s "$HOOKS_JSON" "$FX/.codex/hooks.json"; then ok "the added check leaves hooks.json byte-identical"; else bad "hooks.json changed"; fi
+echo "== a changed list changes no entry =="
+{ cat "$OLD"; echo 'before 20 NewTool|Other: one.sh two.sh three.sh'; } > "$CONF"
+starts "a line added for another tool runs" PreToolUse NewTool "one.sh two.sh three.sh peer-taint-gate.sh"
+printf 'before 20 Bash: three.sh one.sh two.sh' > "$CONF"
+ask PreToolUse
+if [ "$RAN" = "three.sh one.sh two.sh" ]; then ok "a line runs its checks in order, also without a line end"; else bad "the order of a line (ran=$RAN err=$ERR)"; fi
+if cmp -s "$HOOKS_JSON" "$FX/.codex/hooks.json"; then ok "the changed lists leave hooks.json byte-identical"; else bad "hooks.json changed"; fi
 
-printf 'shell: block-git-stash.sh\nread: chain-probe.sh' > "$FX/.codex/hook-chains.conf"
-run_in "$FX" "$(payload PreToolUse)" bash "$FX/.codex/run-hook.sh" --sandbox chain:read
-if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$RAN" = chain-probe.sh ]; then ok "a last line without a line end counts"
-else bad "a last line without a line end (rc=$RC out=$OUT ran=$RAN)"; fi
-
-echo "== a chain without checks refuses =="
-refuses() {
-  local label="$1" chain="$2" why="$3"
-  run_in "$FX" "$(payload PreToolUse)" bash "$FX/.codex/run-hook.sh" --sandbox "$chain"
-  if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && printf '%s' "$OUT" | jq -e --arg why "$why" \
-    '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny" and (.permissionDecisionReason | contains($why))' >/dev/null 2>&1
-  then ok "$label refuses the tool call"; else bad "$label before a tool call (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
-
-  run_in "$FX" "$(payload PermissionRequest)" bash "$FX/.codex/run-hook.sh" --sandbox --permission-request "$chain"
-  if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && printf '%s' "$OUT" | jq -e --arg why "$why" \
-    '.hookSpecificOutput | .hookEventName == "PermissionRequest" and .decision.behavior == "deny" and (.decision.message | contains($why))' >/dev/null 2>&1
-  then ok "$label refuses the permission request"; else bad "$label on a permission request (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
-
-  run_in "$FX" "$(payload Stop)" bash "$FX/.codex/run-hook.sh" --sandbox --lifecycle "$chain"
-  case "$ERR" in *"$why"*"did not run"*) said=1 ;; *) said=0 ;; esac
-  if [ "$RC" -eq 1 ] && [ -z "$OUT$RAN" ] && [ "$said" -eq 1 ]
-  then ok "$label fails a lifecycle entry with the reason"; else bad "$label on a lifecycle entry (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
-}
-cp "$LIST" "$FX/.codex/hook-chains.conf"
-refuses "an unknown chain" chain:no-such-chain "not in .codex/hook-chains.conf"
-refuses "the start of a chain name" chain:shel "not in .codex/hook-chains.conf"
-refuses "a chain without a name" chain: "not in .codex/hook-chains.conf"
-refuses "a chain name without its mark" shell "'shell' not found"
-sed 's/^shell: .*/shell:/' "$LIST" > "$FX/.codex/hook-chains.conf"
-refuses "an empty chain" chain:shell "no checks in .codex/hook-chains.conf"
-printf 'shell: block-git-stash.sh\nshell: block-git-stash.sh chain-probe.sh\n' > "$FX/.codex/hook-chains.conf"
-refuses "a chain that is listed twice" chain:shell "twice in .codex/hook-chains.conf"
-printf 'shell: block-git-stash.sh+chain-probe.sh\n' > "$FX/.codex/hook-chains.conf"
-refuses "a chain with another mark between its checks" chain:shell "is not a list of file names"
-for gap in '' '  ' $'\t'; do
-  printf 'shell:%schain-probe.sh\n' "$gap" > "$FX/.codex/hook-chains.conf"
-  refuses "a chain with '$gap' after its name" chain:shell "is not a list of file names"
+echo "== a refusal always wins =="
+denied() { jq -e --arg why "$1" '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny" and (.permissionDecisionReason | contains($why))' >/dev/null 2>&1 <<< "$OUT"; }
+ALLOW='printf "%s\n" "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\"}}"'
+stub one.sh "$ALLOW"
+stub two.sh 'echo "two says no" >&2; exit 2'
+for lines in 'before 20 Bash: one.sh two.sh' $'before 20 Bash: one.sh\nbefore 20 .*: two.sh' $'before 20 .*: two.sh\nbefore 20 Bash: one.sh'; do
+  printf '%s\n' "$lines" > "$CONF"
+  ask PreToolUse
+  if [ "$RC" -eq 0 ] && denied "two says no"; then ok "an approval does not hide a refusal (${lines//$'\n'/ / })"; else bad "an approval hides a refusal (${lines//$'\n'/ / }: rc=$RC out=$OUT)"; fi
 done
-printf 'shell: chain-probe.sh \n' > "$FX/.codex/hook-chains.conf"
-refuses "a chain with a blank at its end" chain:shell "is not a list of file names"
-printf 'shell: block-git-stash.sh no-such-check.sh\n' > "$FX/.codex/hook-chains.conf"
-refuses "a chain with a check that is not there" chain:shell "'no-such-check.sh' not found"
-: > "$FX/.codex/hook-chains.conf"
-refuses "an empty list" chain:shell "not in .codex/hook-chains.conf"
-rm "$FX/.codex/hook-chains.conf"
-refuses "a missing list" chain:shell "cannot read .codex/hook-chains.conf"
-mkdir "$FX/.codex/hook-chains.conf"
-refuses "a list that is a folder" chain:shell "cannot read .codex/hook-chains.conf"
-rmdir "$FX/.codex/hook-chains.conf"
+printf 'before 20 Bash: one.sh\n' > "$CONF"
+ask PreToolUse
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then ok "an approval alone lets the call run"; else bad "an approval alone (rc=$RC out=$OUT)"; fi
+stub one.sh 'exit 7'
+printf 'before 20 Bash: one.sh\nbefore 20 .*: three.sh\n' > "$CONF"
+ask PreToolUse
+if denied "no verdict from one.sh"; then ok "a check that breaks refuses the call"; else bad "a check that breaks (rc=$RC out=$OUT)"; fi
 
-run_in "$FX" "$(payload PreToolUse)" bash "$FX/.codex/run-hook.sh" --sandbox block-git-stash.sh+chain-probe.sh
-if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$RAN" = "block-git-stash.sh chain-probe.sh" ]; then ok "the form with file names works without a list"
-else bad "the form with file names (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
+echo "== one check does not stop the others =="
+stub one.sh 'echo "one says no" >&2; exit 2'
+stub two.sh 'exit 7'
+printf 'after 20 .*: one.sh\nafter 20 .*: two.sh\nafter 20 .*: three.sh\nstop 20 -: one.sh\nstop 20 -: two.sh\nstop 20 -: three.sh\n' > "$CONF"
+ask PostToolUse
+if [ "$(words "$RAN")" = "$(words "one.sh two.sh three.sh")" ] && jq -e '.hookSpecificOutput.additionalContext | contains("one says no")' >/dev/null 2>&1 <<< "$OUT"
+then ok "after a call the others run beside one that refuses and one that breaks"; else bad "after a call (rc=$RC out=$OUT ran=$RAN)"; fi
+ask Stop ""
+if [ "$(words "$RAN")" = "$(words "one.sh two.sh three.sh")" ]; then ok "at the end of a turn too"; else bad "at the end of a turn (rc=$RC out=$OUT ran=$RAN)"; fi
+stub three.sh 'echo "three says no" >&2; exit 2'
+ask PostToolUse
+if jq -e '.hookSpecificOutput | .hookEventName == "PostToolUse" and (.additionalContext | contains("one says no") and contains("three says no"))' >/dev/null 2>&1 <<< "$OUT"
+then ok "what two of them say reaches the model in one answer"; else bad "two answers after a call (rc=$RC out=$OUT)"; fi
 
-echo "== the real shell chain =="
-SHELL_CMD="$BLOCK chain:shell"
-denied() { printf '%s' "$OUT" | jq -e '.hookSpecificOutput.permissionDecision == "deny" or .decision == "block"' >/dev/null 2>&1; }
-run_in "$REPO_ROOT" "$(payload PreToolUse)" sh -c "$SHELL_CMD"
-if [ "$RC" -eq 0 ] && ! denied; then ok "an ordinary command passes"; else bad "an ordinary command (rc=$RC out=$OUT err=$ERR)"; fi
-run_in "$REPO_ROOT" '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git stash"}}' sh -c "$SHELL_CMD"
-if [ "$RC" -eq 0 ] && denied; then ok "a command the chain forbids is refused"; else bad "a forbidden command (rc=$RC out=$OUT err=$ERR)"; fi
+MEET='touch "$CHAIN_LOG.%s"; for _ in 1 2 3 4 5 6 7 8 9 10; do [ ! -e "$CHAIN_LOG.%s" ] || exit 0; sleep 1; done; exit 2'
+# shellcheck disable=SC2059
+stub one.sh "$(printf "$MEET" one two)"
+# shellcheck disable=SC2059
+stub two.sh "$(printf "$MEET" two one)"
+printf 'before 20 Bash: one.sh\nbefore 20 Bash: two.sh\n' > "$CONF"
+ask PreToolUse
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then ok "the lines that fit run side by side"; else bad "the lines wait for each other (rc=$RC out=$OUT)"; fi
 
-echo "== the shared reader =="
-sed -n 's/^\([a-z][a-z0-9-]*\): .*/\1/p' "$LIST" | sort > "$TMP_ROOT/names.list"
-sed 's/.* chain://' "$TMP_ROOT/entries.now" | sort > "$TMP_ROOT/names.entries"
-same "the list and the entries name the same chains" "$TMP_ROOT/names.list" "$TMP_ROOT/names.entries"
+echo "== each line keeps its own time limit =="
+if command -v timeout >/dev/null 2>&1; then
+  stub one.sh 'exec sleep 30'
+  stub two.sh 'echo "two says no" >&2; exit 2'
+  stub three.sh
+  printf 'before 1 Bash: one.sh\nbefore 20 .*: three.sh\nafter 1 .*: one.sh\nafter 20 .*: two.sh\n' > "$CONF"
+  ask PreToolUse
+  if [ "$RC" -eq 0 ] && denied "no verdict from one.sh (limit 1 s"; then ok "a check that is cut off refuses the call"; else bad "a check that is cut off (rc=$RC out=$OUT err=$ERR)"; fi
+  ask PostToolUse
+  case "$ERR" in *"did not finish: one.sh (limit 1 s"*) said=1 ;; *) said=0 ;; esac
+  if [ "$RC" -eq 1 ] && [ "$said" -eq 1 ] && [[ $OUT == *"two says no"* ]]; then ok "after a call it is named, and the others are heard"; else bad "a cut-off after a call (rc=$RC out=$OUT err=$ERR)"; fi
+else
+  echo "  NOTE no timeout program here: only the limit of the entry holds, these two cases are skipped"
+fi
 
-while IFS= read -r line; do
-  name=${line##*chain:}
-  printf '%s%s\n' "${line%chain:*}" "$(sed -n "s/^$name: //p" "$LIST" | tr ' ' '+')"
-done < "$TMP_ROOT/entries.now" > "$TMP_ROOT/full.want"
-node "$EXPAND" "$HOOKS_JSON" > "$TMP_ROOT/full.json"
-entries "$TMP_ROOT/full.json" > "$TMP_ROOT/full.now"
-same "the reader puts the checks of the list into the entries" "$TMP_ROOT/full.want" "$TMP_ROOT/full.now"
-
+echo "== no check is skipped without a word =="
+stub one.sh; stub two.sh; stub three.sh
 reader_fails() {
   if node "$EXPAND" "$HOOKS_JSON" "$2" > "$TMP_ROOT/reader.out" 2>/dev/null; then bad "the reader accepts $1"
   elif [ -s "$TMP_ROOT/reader.out" ]; then bad "the reader prints entries for $1"
   else ok "the reader fails on $1"; fi
 }
-sed '/^read: /d' "$LIST" > "$TMP_ROOT/unknown.conf"
-reader_fails "an unknown chain" "$TMP_ROOT/unknown.conf"
-sed 's/^read: .*/read:/' "$LIST" > "$TMP_ROOT/empty.conf"
-reader_fails "an empty chain" "$TMP_ROOT/empty.conf"
-{ cat "$LIST"; echo 'read: chain-probe.sh'; } > "$TMP_ROOT/twice.conf"
-reader_fails "a chain that is listed twice" "$TMP_ROOT/twice.conf"
-sed 's/^shell: \([^ ]*\) /shell: \1+/' "$LIST" > "$TMP_ROOT/mark.conf"
-reader_fails "another mark between two checks" "$TMP_ROOT/mark.conf"
-sed 's/^read: /read:  /' "$LIST" > "$TMP_ROOT/gap.conf"
-reader_fails "two blanks after a chain name" "$TMP_ROOT/gap.conf"
-reader_fails "a missing list" "$TMP_ROOT/none.conf"
+refuses() {
+  local label="$1" why="$2" said
+  ask PreToolUse
+  if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && denied "$why"; then ok "$label refuses the tool call"; else bad "$label before a tool call (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
+  run_in "$FX" "$(payload PermissionRequest)" bash "$FX/.codex/run-hook.sh" --sandbox --permission-request chain:before
+  if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && jq -e --arg why "$why" \
+    '.hookSpecificOutput | .hookEventName == "PermissionRequest" and .decision.behavior == "deny" and (.decision.message | contains($why))' >/dev/null 2>&1 <<< "$OUT"
+  then ok "$label refuses the permission request"; else bad "$label on a permission request (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
+  [ "${3:-}" != tools ] || return 0
+  ask Stop ""
+  case "$ERR" in *"$why"*"did not run"*) said=1 ;; *) said=0 ;; esac
+  if [ "$RC" -eq 1 ] && [ -z "$OUT$RAN" ] && [ "$said" -eq 1 ]
+  then ok "$label fails a lifecycle entry with the reason"; else bad "$label on a lifecycle entry (rc=$RC out=$OUT err=$ERR ran=$RAN)"; fi
+  reader_fails "$label" "$CONF"
+}
+GOOD=$'before 20 Bash: one.sh\nstop 20 -: one.sh'
+for odd in 'before 20 Bash:' 'before 20 Bash: ' 'before 20 Bash:one.sh' 'before 20 Bash:  one.sh' $'before 20 Bash:\tone.sh' 'before 20 Bash: one.sh ' \
+  'before 20 Bash: one.sh+two.sh' 'before 20 Bash: one.sh  two.sh' 'before 0 Bash: one.sh' 'before Bash: one.sh' 'before 20 Bash one.sh' \
+  'befor 20 Bash: one.sh' ' before 20 Bash: one.sh' $'before 20 Bash: one.sh\r' 'shell: one.sh'; do
+  printf '%s\n%s\n' "$GOOD" "$odd" > "$CONF"
+  refuses "the line '$(printf '%s' "$odd" | tr '\t\r' '><')'" "this line of .codex/hook-chains.conf cannot be read"
+done
+printf '# only this\n' > "$CONF"
+refuses "a list without lines" "is not in .codex/hook-chains.conf"
+rm "$CONF"
+refuses "a missing list" "cannot read .codex/hook-chains.conf"
+mkdir "$CONF"
+refuses "a list that is a folder" "cannot read .codex/hook-chains.conf"
+rmdir "$CONF"
+printf 'before 20 mcp__(: one.sh\nbefore 20 .*: two.sh\n' > "$CONF"
+refuses "a tool pattern that is broken" "the tool pattern mcp__( in .codex/hook-chains.conf cannot be read" tools
+printf 'before 20 Read|Grep: one.sh\nbefore 20 mcp__.*: one.sh\n' > "$CONF"
+refuses "a tool that no line covers" "no line of .codex/hook-chains.conf covers the tool Bash" tools
+printf 'before 20 Bash: one.sh no-such-check.sh\n' > "$CONF"
+refuses "a check that is not there" "'no-such-check.sh' not found" tools
+cp "$LIST" "$CONF"
+run_in "$FX" "$(payload PreToolUse)" bash "$FX/.codex/run-hook.sh" --sandbox chain:befor
+if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && denied "befor is not in .codex/hook-chains.conf"; then ok "an unknown moment refuses the tool call"; else bad "an unknown moment (rc=$RC out=$OUT ran=$RAN)"; fi
+run_in "$FX" "$(payload PreToolUse)" bash "$FX/.codex/run-hook.sh" --sandbox one.sh+two.sh
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$RAN" = "one.sh two.sh" ]; then ok "the form with file names works without the list"; else bad "the form with file names (rc=$RC out=$OUT ran=$RAN)"; fi
+
+echo "== where the entries find the checkout =="
+printf 'before 20 Bash: one.sh\n' > "$CONF"
+cp "$CONF" "$TMP_ROOT/linked/.codex/hook-chains.conf"
+for place in "$FX" "$FX/sub" "$TMP_ROOT/linked"; do
+  ask PreToolUse Bash "$place"
+  if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$RAN" = one.sh ]; then ok "it starts from ${place#"$TMP_ROOT/"}"; else bad "it does not start from ${place#"$TMP_ROOT/"} (rc=$RC out=$OUT ran=$RAN)"; fi
+done
+mkdir "$TMP_ROOT/bin"
+printf '#!/bin/sh\nexit 128\n' > "$TMP_ROOT/bin/git"
+chmod +x "$TMP_ROOT/bin/git"
+run_in "$FX" "$(payload PreToolUse)" env PATH="$TMP_ROOT/bin:$PATH" sh -c "$(entry PreToolUse)"
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$RAN" = one.sh ]; then ok "the top folder of a checkout needs no answer from git"; else bad "the top folder asks git (rc=$RC out=$OUT ran=$RAN)"; fi
+ask PreToolUse Bash "$TMP_ROOT/outside"
+if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && jq -e '.decision == "block"' >/dev/null 2>&1 <<< "$OUT"; then ok "outside a checkout the call is refused"; else bad "outside a checkout (rc=$RC out=$OUT)"; fi
+
+echo "== the real checks =="
+ask PreToolUse Bash "$REPO_ROOT"
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then ok "an ordinary command passes"; else bad "an ordinary command (rc=$RC out=$OUT err=$ERR)"; fi
+run_in "$REPO_ROOT" '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git stash"}}' sh -c "$(entry PreToolUse)"
+if [ "$RC" -eq 0 ] && denied block-git-stash; then ok "a forbidden command is refused"; else bad "a forbidden command (rc=$RC out=$OUT err=$ERR)"; fi
+
+echo "== the shared reader =="
+event_of() {
+  case "$1" in before) echo PreToolUse ;; after) echo PostToolUse ;; session-start) echo SessionStart ;; stop) echo Stop ;; session-end) echo SessionEnd ;; esac
+}
+grep '^[a-z]' "$LIST" | while read -r moment seconds tools checks; do
+  case "$moment" in before|after) text=$BLOCK ;; *) text=$FAILURE ;; esac
+  printf '%s~%s~%s~%s %s\n' "$(event_of "$moment")" "${tools%:}" "$seconds" "$text" "$(tr ' ' '+' <<< "$checks")"
+done > "$TMP_ROOT/full.want"
+node "$EXPAND" "$HOOKS_JSON" > "$TMP_ROOT/full.json"
+entries "$TMP_ROOT/full.json" > "$TMP_ROOT/full.now"
+if [ -s "$TMP_ROOT/full.want" ] && cmp -s "$TMP_ROOT/full.want" "$TMP_ROOT/full.now"; then ok "the reader shows each line of the list as an entry of its own"
+else bad "the reader shows other entries"; diff "$TMP_ROOT/full.want" "$TMP_ROOT/full.now"; fi
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

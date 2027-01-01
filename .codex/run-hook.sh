@@ -26,25 +26,83 @@ while :; do
   esac
 done
 hook=${1:-}
-case "$hook" in
-  chain:*)
-    list="$CLAUDE_PROJECT_DIR/.codex/hook-chains.conf"
-    why="cannot read .codex/hook-chains.conf"
-    if [ -f "$list" ] && [ -r "$list" ]; then
-      why="not in .codex/hook-chains.conf"
-      members=""
-      while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in "${hook#chain:}:"*) checks=${line#"${hook#chain:}:"} ;; *) continue ;; esac
-        if [ -n "$members" ]; then why="twice in .codex/hook-chains.conf"; break; fi
-        case "$checks" in
-          '') why="no checks in .codex/hook-chains.conf"; break ;;
-          *[!A-Za-z0-9_.\ -]*|*'  '*|*' '|[!\ ]*) why="its line in .codex/hook-chains.conf is not a list of file names"; break ;;
-        esac
-        why=""
-        checks=${checks# }
-        members=${checks// /+}
-      done < "$list"
+adapter="$CLAUDE_PROJECT_DIR/.codex/codex-hook-adapter.sh"
+case "$hook" in chain:*) ;; *) exec bash "$adapter" "$hook" ;; esac
+
+moment=${hook#chain:}
+list="$CLAUDE_PROJECT_DIR/.codex/hook-chains.conf"
+row='^(before|after|session-start|stop|session-end) ([1-9][0-9]*) ([^ ]+): ([A-Za-z0-9_.-]+( [A-Za-z0-9_.-]+)*)$'
+why="cannot read .codex/hook-chains.conf"
+limits=(); patterns=(); chains=()
+if [ -f "$list" ] && [ -r "$list" ]; then
+  why="$moment is not in .codex/hook-chains.conf"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    if ! [[ $line =~ $row ]]; then
+      why="this line of .codex/hook-chains.conf cannot be read: ${line:0:200}"
+      break
     fi
-    if [ -n "$why" ]; then hook="$hook ($why)"; else hook=$members; fi ;;
+    [ "${BASH_REMATCH[1]}" = "$moment" ] || continue
+    why=""
+    limits+=("${BASH_REMATCH[2]}"); patterns+=("${BASH_REMATCH[3]}"); chains+=("${BASH_REMATCH[4]// /+}")
+  done < "$list"
+fi
+[ -z "$why" ] || exec bash "$adapter" "chain: $why"
+if [ "${#chains[@]}" -eq 1 ] && [ "$moment" != before ]; then exec bash "$adapter" "${chains[0]}"; fi
+
+input="$(cat)"
+stop_with() { bash "$adapter" "chain: $1" <<< "$input"; exit; }
+tool=""
+case " ${patterns[*]} " in *[!-.*\ ]*)
+  tool="$(jq -r '.tool_name | strings' 2>/dev/null <<< "$input")"
+  case "$tool" in *$'\n'*) tool="" ;; esac ;;
 esac
-exec bash "$CLAUDE_PROJECT_DIR/.codex/codex-hook-adapter.sh" "$hook"
+applies() {
+  case "$1" in -|'.*') return 0 ;; esac
+  [ -n "$tool" ] || return 0
+  case "$1" in
+    *[!A-Za-z0-9_\|]*) [[ $tool =~ $1 ]] ;;
+    *) case "|$1|" in *"|$tool|"*) return 0 ;; *) return 1 ;; esac ;;
+  esac
+}
+ask_chains() {
+  local i="$1" limit=""
+  shift
+  [ "$#" -eq 0 ] || exec 3< <(ask_chains "$@")
+  ! command -v timeout >/dev/null 2>&1 || limit="timeout -k 2 ${limits[i]}"
+  printf '%s' "$input" | $limit bash "$adapter" "${chains[i]}" 3<&-
+  printf '\036%s\036' "$?"
+  [ "$#" -eq 0 ] || cat <&3
+}
+
+fitting=()
+for i in "${!chains[@]}"; do
+  applies "${patterns[i]}"
+  case $? in
+    0) fitting+=("$i") ;;
+    1) ;;
+    *) stop_with "the tool pattern ${patterns[i]} in .codex/hook-chains.conf cannot be read" ;;
+  esac
+done
+[ "${#fitting[@]}" -gt 0 ] || stop_with "no line of .codex/hook-chains.conf covers the tool ${tool:0:80}"
+
+answers="$(ask_chains "${fitting[@]}")"
+said=""; unfinished=""
+for i in "${fitting[@]}"; do
+  answer=${answers%%$'\036'*}; answers=${answers#*$'\036'}
+  code=${answers%%$'\036'*}; answers=${answers#*$'\036'}
+  if [ "$code" != 0 ]; then unfinished="${unfinished:+$unfinished, }${chains[i]} (limit ${limits[i]} s, end ${code:-none})"
+  elif [ -n "$answer" ]; then said="$said${answer%$'\n'}"$'\n'; fi
+done
+if [ "$moment" = before ]; then
+  if [ -n "$said" ]; then printf '%s\n' "${said%%$'\n'*}"; exit 0; fi
+  [ -z "$unfinished" ] || stop_with "no verdict from $unfinished; the call was not run. Try it once more, then tell the chief"
+  exit 0
+fi
+case "$said" in
+  *$'\n'?*)
+    jq -cs '(map(.hookSpecificOutput.additionalContext // empty) | join("\n")) as $all
+      | .[0] | .hookSpecificOutput.additionalContext = $all' <<< "$said" || printf '%s' "$said" ;;
+  *) printf '%s' "$said" ;;
+esac
+[ -z "$unfinished" ] || { echo "himmel: did not finish: $unfinished" >&2; exit 1; }

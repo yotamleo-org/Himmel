@@ -174,9 +174,9 @@ echo "== T13(a): a check in the chain list counts like one in the table =="
 named="$(cat "$REPO/$codex")"
 list="$(cat "$REPO/.codex/hook-chains.conf")"
 run_case codex-names-instead-of-files PASS "$codex" "$named" "$(cat "$codex_full")" "$list"
-run_case codex-list-more FAIL "$codex" "$named" "$named" "$(sed 's/^shell: .*/& block-t13a-probe.sh/' "$REPO/.codex/hook-chains.conf")" "$list"
-run_case codex-list-swapped FAIL "$codex" "$named" "$named" "$(sed 's/^read: .*/read: block-t13a-probe.sh/' "$REPO/.codex/hook-chains.conf")" "$list"
-run_case codex-list-without-a-chain FAIL "$codex" "$named" "$named" "$(sed '/^read: /d' "$REPO/.codex/hook-chains.conf")" "$list"
+run_case codex-list-more FAIL "$codex" "$named" "$named" "$(sed 's/^before 60 Bash: .*/& block-t13a-probe.sh/' "$REPO/.codex/hook-chains.conf")" "$list"
+run_case codex-list-swapped FAIL "$codex" "$named" "$named" "$(sed 's/^before 60 Read|Grep: .*/before 60 Read|Grep: block-t13a-probe.sh/' "$REPO/.codex/hook-chains.conf")" "$list"
+run_case codex-list-unreadable FAIL "$codex" "$named" "$named" "$(sed 's/^before 60 Read|Grep: /before 60 Read|Grep:/' "$REPO/.codex/hook-chains.conf")" "$list"
 
 if [ "$failures" -ne 0 ]; then
     echo "FAIL: $failures case(s) failed"

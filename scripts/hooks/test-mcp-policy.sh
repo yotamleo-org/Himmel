@@ -263,7 +263,7 @@ for list in .claude/settings.json .codex/hooks.json; do
 done
 
 CHAIN_CMD="$REPO_ROOT/.codex/run-hook.sh"
-CHAIN_ARG=$(jq -r '[.hooks.PreToolUse[] | select(.matcher | startswith("mcp__")) | .hooks[].command | capture("--sandbox (?<chain>[^ ]+)\\z").chain][0] // empty' "$REPO_ROOT/.codex/hooks.json")
+CHAIN_ARG=$(jq -r '[.hooks.PreToolUse[] | select(.matcher | startswith("mcp__")) | .hooks[].command | capture("--sandbox (?<chain>[^ ]+)\\z").chain][0] // empty' "$TMP/full/.codex/hooks.json")
 if [ -z "$CHAIN_ARG" ]; then
     bad ".codex/hooks.json mcp-policy.sh entry could not be extracted"
     CHAIN_ARG="mcp-policy.sh"
@@ -281,7 +281,7 @@ for t in mcp__qmd__query mcp__nosuch__thing; do
 done
 
 : > "$MCP_POLICY_AUDIT_LOG"
-out=$(call mcp__claude_ai_Gmail__send_message | bash "$CHAIN_CMD" --sandbox "$CHAIN_ARG" 2>&1)
+out=$(call mcp__claude_ai_Gmail__send_message | bash "$CHAIN_CMD" --sandbox chain:before 2>&1)
 if grep -q 'mcp-policy: refusing' <<< "$out"; then
     ok "codex chain denies a destructive call through mcp-policy"
 else

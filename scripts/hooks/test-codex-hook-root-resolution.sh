@@ -27,7 +27,7 @@ ISO_HOME="$TMP_ROOT/home"; mkdir -p "$ISO_HOME/.config"
 OUT_F="$TMP_ROOT/run.out"; ERR_F="$TMP_ROOT/run.err"
 
 FB='himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set)'
-LOOKUP='r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.codex/run-hook.sh" ] || { '
+LOOKUP='r=$(pwd -P); [ -e "$r/.git" ] && [ -f "$r/.codex/run-hook.sh" ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.codex/run-hook.sh" ]; } || { '
 EXEC='exec bash "$r/.codex/run-hook.sh" "$@"'
 BLOCK_JSON='{"decision":"block","reason":"'"$FB"'; fail closed"}'
 FAIL_TEXT="$FB; hook did not run"
@@ -42,13 +42,12 @@ form() {
 
 event_cmds() { jq -r '.hooks | to_entries[] | .key as $e | .value[] | .hooks[] | "\($e) \(.command)"' "$HOOKS_JSON"; }
 read_payload() { jq -cn --arg p "$1" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}'; }
-cmd_matcher() { jq -r --arg m "$1" '.hooks.PreToolUse[] | select(.matcher == $m) | .hooks[0].command' "$HOOKS_JSON" | head -1; }
 cmd_event()   { jq -r --arg e "$1" '.hooks[$e][0].hooks[0].command' "$HOOKS_JSON"; }
 swap_chain() { printf '%s probe-guard.sh' "${1% *}"; }
 
-READ_CMD="$(cmd_matcher 'Read|Grep')"
+READ_CMD="$(cmd_event PreToolUse)"
 END_CMD="$(cmd_event SessionEnd)"
-[ -n "$READ_CMD" ] && [ -n "$END_CMD" ] || { echo "Read|Grep or SessionEnd command missing from $HOOKS_JSON" >&2; exit 1; }
+[ -n "$READ_CMD" ] && [ -n "$END_CMD" ] || { echo "PreToolUse or SessionEnd command missing from $HOOKS_JSON" >&2; exit 1; }
 BLOCK_CMD="$(swap_chain "$READ_CMD")"
 FAIL_CMD="$(swap_chain "$END_CMD")"
 
@@ -127,8 +126,8 @@ for rn in $AVAILABLE; do
   else
     shell_run "$rn" "$REPO_ROOT/scripts/jira" "$READ_CMD" "$PAYLOAD_ENV"
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1 \
-       && deny_reason_has 'block-read-secrets'; then ok "R6 [$L] real Read|Grep command from scripts/jira denies a Read of .env"
-    else bad "R6 [$L] real Read|Grep command from scripts/jira (rc=$RC out=$OUT err=$ERR)"; fi
+       && deny_reason_has 'block-read-secrets'; then ok "R6 [$L] real PreToolUse command from scripts/jira denies a Read of .env"
+    else bad "R6 [$L] real PreToolUse command from scripts/jira (rc=$RC out=$OUT err=$ERR)"; fi
   fi
 
   shell_run "$rn" "$FX/scripts/jira" "$FAIL_CMD" "$EV_END"
@@ -148,8 +147,8 @@ for rn in $AVAILABLE; do
     bad "C3 [$L] precondition: $REPO_ROOT is not a git tree (a git archive export?)"
   else
     shell_run "$rn" "$REPO_ROOT" "$READ_CMD" "$PAYLOAD_OK"
-    if [ "$RC" -eq 0 ] && [ ! -s "$OUT_F" ]; then ok "C3 [$L] real Read|Grep command from the checkout top allows a harmless file"
-    else bad "C3 [$L] real Read|Grep command from the checkout top (rc=$RC out=$OUT err=$ERR)"; fi
+    if [ "$RC" -eq 0 ] && [ ! -s "$OUT_F" ]; then ok "C3 [$L] real PreToolUse command from the checkout top allows a harmless file"
+    else bad "C3 [$L] real PreToolUse command from the checkout top (rc=$RC out=$OUT err=$ERR)"; fi
   fi
 done
 

@@ -2746,6 +2746,20 @@ if [ "$rc" -eq 0 ] && grepq "$out" 'INFO C148-codex-hook-trust: not checked' && 
 else
     fail "C148 no codex -> rc=$rc $out"
 fi
+mkdir -p "$t/live/.codex" && git -C "$t/live" init -q && printf 'before 60 Bash: a.sh\n' > "$t/live/.codex/hook-chains.conf"
+git -C "$t/live" add -A
+git -C "$t/live" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m fixture
+git -C "$t/live" update-ref refs/remotes/origin/main HEAD
+c148_live() { CODEX_HOME="$t/ok" DOCTOR_CODEX_BIN="$t/codex" bash "$DOC" --root "$t/live" --only C148 --no-color 2>&1; }
+out="$(c148_live)" || true
+if ! grepq "$out" -F 'not the ones of main'; then pass "C148 a checkout with main's list gets no warning"; else fail "C148 unchanged list -> $out"; fi
+printf 'before 60 Bash: b.sh\n' > "$t/live/.codex/hook-chains.conf"
+out="$(c148_live)" || true
+if grepq "$out" 'WARN C148-codex-hook-trust' && grepq "$out" -F 'these files were changed here: .codex/hook-chains.conf'; then
+    pass "C148 a list of checks edited in the checkout is a WARN naming the file"
+else
+    fail "C148 edited list -> $out"
+fi
 rm -rf "$t"
 
 echo "== C151: the doctor says when Codex cannot sign in to the qmd server =="

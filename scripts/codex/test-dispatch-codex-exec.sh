@@ -963,13 +963,13 @@ assert_rc 0 "fully trusted worktree dispatches" "16b rc=$RC out=$OUT"
 if grep -q '^codex$' "$LOG" 2>/dev/null; then pass "codex invoked when hooks are trusted"; else fail "16b codex not invoked"; fi
 
 : > "$LOG"
-trust_config "$TRUST_WT" - - "pre_tool_use:3:0"
+trust_config "$TRUST_WT" - - "pre_tool_use:0:0"
 run_trust "$TRUST_WT"
 assert_rc 2 "a single untrusted PreToolUse hook refuses" "16c rc=$RC out=$OUT"
-case "$OUT" in *"pre_tool_use:3:0"*) pass "refusal names the missing hook key";; *) fail "16c out: $OUT";; esac
+case "$OUT" in *"pre_tool_use:0:0"*) pass "refusal names the missing hook key";; *) fail "16c out: $OUT";; esac
 
 : > "$LOG"
-trust_config "$TRUST_WT" - 2
+trust_config "$TRUST_WT" - 0
 run_trust "$TRUST_WT"
 assert_rc 2 "a disabled hook refuses" "16d rc=$RC out=$OUT"
 
@@ -1026,16 +1026,16 @@ VEC="$(node "$HOOK_HASH_JS" --vector)"
 if [ "$VEC" = "sha256:a5e4c8fbdbc75d185b0f2b5291bfb2de10e8c523d6c89248876fd78a97c83176" ]; then pass "17a hash helper reproduces codex's upstream fingerprint vector"; else fail "17a vector: $VEC"; fi
 
 : > "$LOG"
-trust_config "$TRUST_WT" - - - "pre_tool_use:3:0"
+trust_config "$TRUST_WT" - - - "pre_tool_use:0:0"
 run_trust "$TRUST_WT"
 assert_rc 2 "a stale trusted_hash refuses" "17b rc=$RC out=$OUT"
-case "$OUT" in *"pre_tool_use:3:0"*) pass "17b refusal names the stale hook";; *) fail "17b out: $OUT";; esac
+case "$OUT" in *"pre_tool_use:0:0"*) pass "17b refusal names the stale hook";; *) fail "17b out: $OUT";; esac
 if grep -q '^codex$' "$LOG" 2>/dev/null; then fail "17b codex invoked on a stale hash"; else pass "17b codex not invoked on a stale hash"; fi
 
 : > "$LOG"
 trust_config "$TRUST_WT"
 cp "$TRUST_WT/.codex/hooks.json" "$TMP/hooks.json.good"
-sed 's/chain:shell"/chain:shell-v2"/' "$TMP/hooks.json.good" > "$TRUST_WT/.codex/hooks.json"
+sed 's/chain:before"/chain:before-v2"/' "$TMP/hooks.json.good" > "$TRUST_WT/.codex/hooks.json"
 run_trust "$TRUST_WT"
 assert_rc 2 "hooks.json edited after trust refuses" "17c rc=$RC out=$OUT"
 cp "$TMP/hooks.json.good" "$TRUST_WT/.codex/hooks.json"
@@ -1190,13 +1190,13 @@ trust_keyed "$PRIM/.codex/hooks.json" "$PRIM" "$TRUST_HOME/config.toml"
 : > "$LOG"
 run_trust "$PRIM_WT"
 assert_rc 0 "18c linked worktree equal to the trusted primary dispatches" "rc=$RC out=$OUT"
-sed 's/chain:mcp-write/chain:mcp-write-v2/' "$PRIM/.codex/hooks.json" > "$PRIM_WT/.codex/hooks.json"
+sed 's/chain:before/chain:before-v2/' "$PRIM/.codex/hooks.json" > "$PRIM_WT/.codex/hooks.json"
 : > "$LOG"
 run_trust "$PRIM_WT"
 assert_rc 2 "18d a worktree hooks.json edited away from the primary refuses" "rc=$RC out=$OUT"
 case "$OUT" in *"differs"*"primary"*) pass "18d refusal says the primary's hooks are the ones in effect";; *) fail "18d out: $OUT";; esac
 cp "$REAL_HOOKS" "$PRIM_WT/.codex/hooks.json"
-sed 's/chain:mcp-write/chain:mcp-write-v2/' "$REAL_HOOKS" > "$PRIM/.codex/hooks.json"
+sed 's/chain:before/chain:before-v2/' "$REAL_HOOKS" > "$PRIM/.codex/hooks.json"
 : > "$LOG"
 run_trust "$PRIM_WT"
 assert_rc 2 "18e a primary edited under a stale worktree copy refuses" "rc=$RC out=$OUT"
@@ -1302,8 +1302,8 @@ const fs = require("fs");
 const { execFileSync } = require("child_process");
 const [helper, hooks, wt, cfg, mut] = process.argv.slice(1);
 const rows = execFileSync("node", [helper, hooks], { encoding: "utf8" }).trim().split("\n").map((r) => r.split("\t"));
-const hash = rows.find((r) => r[0] === "pre_tool_use:3:0")[1];
-const header = "[hooks.state.\x27" + wt + "/.codex/hooks.json:pre_tool_use:3:0\x27]";
+const hash = rows.find((r) => r[0] === "pre_tool_use:0:0")[1];
+const header = "[hooks.state.\x27" + wt + "/.codex/hooks.json:pre_tool_use:0:0\x27]";
 const r = new Function("text", "header", "hash", mut)(fs.readFileSync(cfg, "utf8"), header, hash);
 fs.writeFileSync(cfg, r);
 ' "$HOOK_HASH_JS" "$TRUST_WT/.codex/hooks.json" "$TRUST_WT" "$TRUST_HOME/config.toml" "$4"
@@ -1312,31 +1312,31 @@ fs.writeFileSync(cfg, r);
   assert_rc "$2" "$1" "rc=$RC out=$OUT"
   if [ -n "$3" ]; then case "$OUT" in *"$3"*) pass "$1 names its cause";; *) fail "$1 out: $OUT";; esac; fi
 }
-toml_edit "19b enabled = \"yes\" (non-boolean) is a discarded entry" 2 "pre_tool_use:3:0" 'return text.replace(header + "\n", header + "\nenabled = \"yes\"\n");'
+toml_edit "19b enabled = \"yes\" (non-boolean) is a discarded entry" 2 "pre_tool_use:0:0" 'return text.replace(header + "\n", header + "\nenabled = \"yes\"\n");'
 toml_edit "19c enabled = true stays trusted" 0 "" 'return text.replace(header + "\n", header + "\nenabled = true\n");'
-toml_edit "19d header inside a multi-line basic string is not a table" 2 "pre_tool_use:3:0" 'const at = text.indexOf(header); const end = text.indexOf("\n\n", at) + 2; return "note = \"\"\"\n" + text.slice(at, end) + "\"\"\"\n" + text.slice(0, at) + text.slice(end);'
-toml_edit "19e header inside a multi-line literal string is not a table" 2 "pre_tool_use:3:0" 'const at = text.indexOf(header); const end = text.indexOf("\n\n", at) + 2; return "note = \x27\x27\x27\n" + text.slice(at, end) + "\x27\x27\x27\n" + text.slice(0, at) + text.slice(end);'
+toml_edit "19d header inside a multi-line basic string is not a table" 2 "pre_tool_use:0:0" 'const at = text.indexOf(header); const end = text.indexOf("\n\n", at) + 2; return "note = \"\"\"\n" + text.slice(at, end) + "\"\"\"\n" + text.slice(0, at) + text.slice(end);'
+toml_edit "19e header inside a multi-line literal string is not a table" 2 "pre_tool_use:0:0" 'const at = text.indexOf(header); const end = text.indexOf("\n\n", at) + 2; return "note = \x27\x27\x27\n" + text.slice(at, end) + "\x27\x27\x27\n" + text.slice(0, at) + text.slice(end);'
 toml_edit "19f entry after a closed multi-line string still counts" 0 "" 'return "note = \"\"\"\nx\n\"\"\"\n" + text;'
-toml_edit "19g enabled = false with a U+2028 comment is discarded" 2 "pre_tool_use:3:0" 'return text.replace(header + "\n", header + "\nenabled = false # x" + String.fromCharCode(0x2028) + "\n");'
-toml_edit "19h enabled = false with a U+2029 comment is discarded" 2 "pre_tool_use:3:0" 'return text.replace(header + "\n", header + "\nenabled = false # x" + String.fromCharCode(0x2029) + "\n");'
+toml_edit "19g enabled = false with a U+2028 comment is discarded" 2 "pre_tool_use:0:0" 'return text.replace(header + "\n", header + "\nenabled = false # x" + String.fromCharCode(0x2028) + "\n");'
+toml_edit "19h enabled = false with a U+2029 comment is discarded" 2 "pre_tool_use:0:0" 'return text.replace(header + "\n", header + "\nenabled = false # x" + String.fromCharCode(0x2029) + "\n");'
 toml_edit "19i enabled = true with a U+2028 comment stays trusted" 0 "" 'return text.replace(header + "\n", header + "\nenabled = true # x" + String.fromCharCode(0x2028) + "\n");'
 
-toml_edit "19j basic-quoted \"enabled\" = false is discarded" 2 "pre_tool_use:3:0" 'return text.replace(header + "\n", header + "\n\"enabled\" = false\n");'
-toml_edit "19k literal-quoted single-quoted enabled = false is discarded" 2 "pre_tool_use:3:0" 'return text.replace(header + "\n", header + "\n\x27enabled\x27 = false\n");'
-toml_edit "19l quoted key with inner whitespace is discarded (fail closed)" 2 "pre_tool_use:3:0" 'return text.replace(header + "\n", header + "\n\" enabled \" = false\n");'
+toml_edit "19j basic-quoted \"enabled\" = false is discarded" 2 "pre_tool_use:0:0" 'return text.replace(header + "\n", header + "\n\"enabled\" = false\n");'
+toml_edit "19k literal-quoted single-quoted enabled = false is discarded" 2 "pre_tool_use:0:0" 'return text.replace(header + "\n", header + "\n\x27enabled\x27 = false\n");'
+toml_edit "19l quoted key with inner whitespace is discarded (fail closed)" 2 "pre_tool_use:0:0" 'return text.replace(header + "\n", header + "\n\" enabled \" = false\n");'
 toml_edit "19m basic-quoted \"enabled\" = true stays trusted" 0 "" 'return text.replace(header + "\n", header + "\n\"enabled\" = true\n");'
-toml_edit "19n nested array line before enabled = false is discarded" 2 "pre_tool_use:3:0" 'const at = text.indexOf(header); const nl = text.indexOf("\n", text.indexOf("trusted_hash", at)) + 1; return text.slice(0, nl) + "note = [\n[\"a\"],\n]\nenabled = false\n" + text.slice(nl);'
+toml_edit "19n nested array line before enabled = false is discarded" 2 "pre_tool_use:0:0" 'const at = text.indexOf(header); const nl = text.indexOf("\n", text.indexOf("trusted_hash", at)) + 1; return text.slice(0, nl) + "note = [\n[\"a\"],\n]\nenabled = false\n" + text.slice(nl);'
 toml_edit "19o nested array line before enabled = true stays trusted" 0 "" 'const at = text.indexOf(header); const nl = text.indexOf("\n", text.indexOf("trusted_hash", at)) + 1; return text.slice(0, nl) + "note = [\n[\"a\"],\n]\nenabled = true\n" + text.slice(nl);'
-toml_edit "19p bracket inside an array string does not close it" 2 "pre_tool_use:3:0" 'const at = text.indexOf(header); const nl = text.indexOf("\n", text.indexOf("trusted_hash", at)) + 1; return text.slice(0, nl) + "note = [\n\"]\",\n[\"a\"],\n]\nenabled = false\n" + text.slice(nl);'
+toml_edit "19p bracket inside an array string does not close it" 2 "pre_tool_use:0:0" 'const at = text.indexOf(header); const nl = text.indexOf("\n", text.indexOf("trusted_hash", at)) + 1; return text.slice(0, nl) + "note = [\n\"]\",\n[\"a\"],\n]\nenabled = false\n" + text.slice(nl);'
 toml_edit "19q enabled = false inside an array is not the key" 0 "" 'const at = text.indexOf(header); const nl = text.indexOf("\n", text.indexOf("trusted_hash", at)) + 1; return text.slice(0, nl) + "note = [\n[\"a\"],\n\"enabled = false\",\n]\n" + text.slice(nl);'
-toml_edit "19r escaped quoted key (enab\\u006ced) = false is discarded" 2 "pre_tool_use:3:0" 'return text.replace(header + "\n", header + "\n\"enab\\u006ced\" = false\n");'
+toml_edit "19r escaped quoted key (enab\\u006ced) = false is discarded" 2 "pre_tool_use:0:0" 'return text.replace(header + "\n", header + "\n\"enab\\u006ced\" = false\n");'
 
-toml_edit "19s header key with \\n escape is not the real key (fail closed)" 2 "pre_tool_use:3:0" 'return text.replace(header, "[hooks.state.\"" + header.slice(14, -2).replace("hooks.json", "hooks.jso\\n") + "\"]");'
-toml_edit "19t header key with \\t escape is not the real key (fail closed)" 2 "pre_tool_use:3:0" 'return text.replace(header, "[hooks.state.\"" + header.slice(14, -2).replace("pre_tool", "pre_\\tool") + "\"]");'
-toml_edit "19u header key with \\x escape is refused" 2 "pre_tool_use:3:0" 'return text.replace(header, "[hooks.state.\"" + header.slice(14, -2).replace("hooks.json", "hooks.jso\\x6E") + "\"]");'
-toml_edit "19v escaped quoted key (enab\\x6Ced) = false is discarded" 2 "pre_tool_use:3:0" 'return text.replace(header + "\n", header + "\n\"enab\\x6Ced\" = false\n");'
-toml_edit "19w unterminated array at EOF trusts nothing" 2 "pre_tool_use:3:0" 'return text + "note = [\n\"a\",\n";'
-toml_edit "19x unterminated multi-line string at EOF trusts nothing" 2 "pre_tool_use:3:0" 'return text + "note = \"\"\"\nopen\n";'
+toml_edit "19s header key with \\n escape is not the real key (fail closed)" 2 "pre_tool_use:0:0" 'return text.replace(header, "[hooks.state.\"" + header.slice(14, -2).replace("hooks.json", "hooks.jso\\n") + "\"]");'
+toml_edit "19t header key with \\t escape is not the real key (fail closed)" 2 "pre_tool_use:0:0" 'return text.replace(header, "[hooks.state.\"" + header.slice(14, -2).replace("pre_tool", "pre_\\tool") + "\"]");'
+toml_edit "19u header key with \\x escape is refused" 2 "pre_tool_use:0:0" 'return text.replace(header, "[hooks.state.\"" + header.slice(14, -2).replace("hooks.json", "hooks.jso\\x6E") + "\"]");'
+toml_edit "19v escaped quoted key (enab\\x6Ced) = false is discarded" 2 "pre_tool_use:0:0" 'return text.replace(header + "\n", header + "\n\"enab\\x6Ced\" = false\n");'
+toml_edit "19w unterminated array at EOF trusts nothing" 2 "pre_tool_use:0:0" 'return text + "note = [\n\"a\",\n";'
+toml_edit "19x unterminated multi-line string at EOF trusts nothing" 2 "pre_tool_use:0:0" 'return text + "note = \"\"\"\nopen\n";'
 
 bs_case() {
   local wt="$TMP/.claude/worktrees/$3"

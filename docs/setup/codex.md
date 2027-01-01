@@ -49,10 +49,11 @@ files. See harness-compat.md §3.
 ## 4. Hooks — the PreToolUse guardrails
 
 himmel's guardrails are wired for Codex through a **tracked project
-`.codex/hooks.json`**. Each entry uses `command` to route through
-`.codex/run-hook.sh`, passing `--sandbox chain:<name>`. The wrapper (1) derives
+`.codex/hooks.json`**. It has one entry per moment (before and after a tool call,
+at the start and end of a session, at the end of a turn). Each uses `command` to
+route through `.codex/run-hook.sh`, passing `--sandbox chain:<moment>`. The wrapper (1) derives
 `CLAUDE_PROJECT_DIR` from its own location (Codex injects it for neither plugin
-nor project hooks), (2) looks up the guards of that chain in
+nor project hooks), (2) looks up the guards for that moment and tool in
 `.codex/hook-chains.conf` and (3) delegates to `.codex/codex-hook-adapter.sh`. The
 adapter translates himmel's
 exit-2 block into the JSON `permissionDecision:"deny"` Codex acts on (Codex
@@ -68,7 +69,8 @@ request is already merged. Under Codex, work in a worktree yourself.
 
 **Hook trust.** New project hooks are trust-hashed on first use. Interactive
 Codex prompts you to trust them once, and again only when the text or time limit
-of an entry changes. An update that adds a guard to a chain changes neither. Accept, and subsequent runs (interactive
+of an entry changes. An update that adds a guard changes
+neither, so your approval covers how the guards start, not which guards run. Accept, and subsequent runs (interactive
 *and* `codex exec`) honor them with no extra flag. Only fully-unattended
 automation against a not-yet-trusted clone needs
 `codex exec --dangerously-bypass-hook-trust` — **a disarming flag; use it only

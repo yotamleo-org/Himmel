@@ -121,7 +121,7 @@ malformed "a wrapped hook with a stray refusal is not read"
 change_wrapped '.command |= gsub(" PostToolUse detect-token-in-output "; " Stop detect-token-in-output ")' || exit 1
 malformed "a wrapped hook with another event word is not read"
 mv "$TMP/wrapped.json" "$claude" || exit 1
-jq '.hooks.PreToolUse[0].hooks[0].timeout = 999' "$ROOT/.codex/hooks.json" > "$TMP/hand/.codex/hooks.json" || exit 1
+sed 's/^before 60 Bash:/before 999 Bash:/' "$ROOT/.codex/hook-chains.conf" > "$TMP/hand/.codex/hook-chains.conf" || exit 1
 refused "a hand edit to a codex timeout fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
 
 if [ "$fails" -eq 0 ]; then

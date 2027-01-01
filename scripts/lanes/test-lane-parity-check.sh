@@ -131,7 +131,7 @@ else
 fi
 
 r="$(fresh_root l)"
-jq '.hooks.PostToolUse |= map(select(([.hooks[].command] | join(" ") | contains("chain:output-peer")) | not))' "$r/.codex/hooks.json" > "$r/x" && mv "$r/x" "$r/.codex/hooks.json"
+sed '/ peer-taint-mark\.sh$/d' "$r/.codex/hook-chains.conf" > "$r/x" && mv "$r/x" "$r/.codex/hook-chains.conf"
 out="$(run "$r")"; rc=$?
 if [ "$rc" -eq 1 ] && grep -qF 'marker pair [codex]: peer-taint-gate.sh is wired but peer-taint-mark.sh is not on its PostToolUse wiring' <<< "$out"; then
     pass "(l) a codex lane with the gate and no peer marker fails on the marker pair"

@@ -43,9 +43,9 @@ check "a managed entry counts as approved" 0 "^trusted${tab}1\$" "$T/repo"
 home "$stale" "$plug"
 check "a modified project entry is named with its guards" 10 \
     "^off${tab}project${tab}modified${tab}pre_tool_use:0:0${tab}Bash${tab}block-git-stash.sh read-clamp.sh\$" "$T/repo"
-home "$(codex_stub_hook project - modified pre_tool_use:0:0 'bash run-hook.sh --sandbox chain:shell')"
-check "an entry whose chain cannot be read is named with the chain" 10 "${tab}Bash${tab}chain:shell\$" "$T/repo"
-printf 'shell: block-git-stash.sh read-clamp.sh\n' > "$T/repo/.codex/hook-chains.conf"
+home "$(codex_stub_hook project - modified pre_tool_use:0:0 'bash run-hook.sh --sandbox chain:before')"
+check "an entry whose chain cannot be read is named with the chain" 10 "${tab}Bash${tab}chain:before\$" "$T/repo"
+printf 'before 60 Bash: block-git-stash.sh read-clamp.sh\n' > "$T/repo/.codex/hook-chains.conf"
 check "an entry that names a chain is named with its guards" 10 "${tab}Bash${tab}block-git-stash.sh read-clamp.sh\$" "$T/repo"
 home "$guard" "$newplug"
 check "an untrusted himmel plugin entry is named" 10 \
