@@ -274,7 +274,7 @@ function runHardenedSpawn(entry) {
   if (entry.cmd === 'bash') {
     const bashPath = process.env.HIMMELCTL_BASH || resolveHookBash({ env: process.env });
     if (!bashPath) {
-      return { ok: false, reason: 'no usable bash found (Git Bash on Windows, or bash on PATH elsewhere) — install one, then re-run' };
+      return { ok: false, reason: 'no usable bash found on PATH — install bash, then re-run' };
     }
     entry = Object.assign({}, entry, { cmd: bashPath });
   }

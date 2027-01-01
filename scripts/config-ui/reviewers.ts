@@ -39,7 +39,7 @@ export function readReviewers(env: Env, opts: { crLedger?: string; now?: () => n
 export function runReport(env: Env, script: string, timeoutMs: number, args: string[]): Promise<Reviewers> {
   const fail = (reason: string): Reviewers => ({ state: "error", mode: "report", reason });
   return new Promise((resolve) => {
-    execFile("python3", ["-I", script, ...args], { env: env as NodeJS.ProcessEnv, encoding: "utf8", shell: false, timeout: timeoutMs, maxBuffer: REPORT_MAX_BYTES, killSignal: "SIGKILL", windowsHide: true }, (err, stdout) => {
+    execFile("python3", ["-I", script, ...args], { env: env as NodeJS.ProcessEnv, encoding: "utf8", shell: false, timeout: timeoutMs, maxBuffer: REPORT_MAX_BYTES, killSignal: "SIGKILL" }, (err, stdout) => {
       if (err) {
         const e = err as NodeJS.ErrnoException & { killed?: boolean; signal?: string | null; code?: unknown };
         if (e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve(fail("output over 2 MiB"));

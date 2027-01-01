@@ -158,7 +158,7 @@ claude_stub="$TMP/claude-logging-stub"
 make_claude_logging_stub "$claude_stub" "$log"
 
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub" \
+out=$(HOME="$fake_home" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub" \
       CLAUDE_USER_SETTINGS="$fake_home/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 if [ "$rc" -eq 0 ]; then
@@ -201,7 +201,7 @@ log_ni="$TMP/claude-invocations-ni.log"
 claude_stub_ni="$TMP/claude-logging-stub-ni"
 make_claude_logging_stub "$claude_stub_ni" "$log_ni"
 rc=0
-out_ni=$(USERPROFILE='' HOME="$fake_home_ni" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ni" \
+out_ni=$(HOME="$fake_home_ni" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ni" \
       CLAUDE_USER_SETTINGS="$fake_home_ni/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 log_ni_content="$(cat "$log_ni")"
@@ -215,7 +215,7 @@ make_mock_clone
 printf '%s\n' '{"version":2,"plugins":[]}' > "$fake_home_ni/.claude/plugins/installed_plugins.json"
 : > "$log_ni"
 rc=0
-out_ni=$(USERPROFILE='' HOME="$fake_home_ni" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ni" \
+out_ni=$(HOME="$fake_home_ni" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ni" \
       CLAUDE_USER_SETTINGS="$fake_home_ni/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 log_ni_content="$(cat "$log_ni")"
@@ -225,7 +225,7 @@ printf '%s\n' '{"version":2}' > "$fake_home_ni/.claude/plugins/installed_plugins
 rm -rf "$fake_home_ni/.himmel/state"
 : > "$log_ni"
 rc=0
-out_ni=$(USERPROFILE='' HOME="$fake_home_ni" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ni" \
+out_ni=$(HOME="$fake_home_ni" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ni" \
       CLAUDE_USER_SETTINGS="$fake_home_ni/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 log_ni_content="$(cat "$log_ni")"
@@ -242,7 +242,7 @@ claude_stub_check="$TMP/claude-logging-stub-check"
 make_claude_logging_stub "$claude_stub_check" "$log_check"
 
 rc=0
-out_check=$(USERPROFILE='' HOME="$fake_home_check" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
+out_check=$(HOME="$fake_home_check" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
       CLAUDE_USER_SETTINGS="$fake_home_check/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || rc=$?
 assert_contains "check mode: lists ponytail as would-update" "ponytail@ponytail" "$out_check"
@@ -262,7 +262,7 @@ case "$1 $2 $3" in *@himmel) ;; "plugin update "*) echo "warning: STUB-STDOUT-WA
 exit 0
 EOF
 chmod +x "$claude_stub_warn"
-out_warn=$(HIMMEL_UPDATE_VERBOSE=0 HIMMEL_UPDATE_EXTERNAL_TTL_HOURS=0 USERPROFILE='' HOME="$fake_home" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_warn" HERMES_HOME="$TMP/no-hermes" \
+out_warn=$(HIMMEL_UPDATE_VERBOSE=0 HIMMEL_UPDATE_EXTERNAL_TTL_HOURS=0 HOME="$fake_home" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_warn" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$fake_home/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
 assert_contains "apply: the warning reaches the terminal" "STUB-UPDATE-WARNING" "$out_warn"
@@ -274,7 +274,7 @@ esac
 
 echo "Test: with no writable log the plugin output goes to the terminal"
 : > "$TMP/not-a-dir"
-out_nolog=$(HIMMEL_UPDATE_VERBOSE=0 HIMMEL_UPDATE_LOG_DIR="$TMP/not-a-dir" HIMMEL_UPDATE_EXTERNAL_TTL_HOURS=0 USERPROFILE='' HOME="$fake_home" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_warn" HERMES_HOME="$TMP/no-hermes" \
+out_nolog=$(HIMMEL_UPDATE_VERBOSE=0 HIMMEL_UPDATE_LOG_DIR="$TMP/not-a-dir" HIMMEL_UPDATE_EXTERNAL_TTL_HOURS=0 HOME="$fake_home" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_warn" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$fake_home/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
 assert_contains "no log: plain plugin output reaches the terminal" "STUB-PLAIN-DETAIL" "$out_nolog"
@@ -304,7 +304,7 @@ claude_stub_sweep="$TMP/claude-logging-stub-sweep"
 make_claude_logging_stub "$claude_stub_sweep" "$log_sweep"
 
 rc=0
-out_sweep=$(USERPROFILE='' HOME="$fake_home_sweep" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_sweep" \
+out_sweep=$(HOME="$fake_home_sweep" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_sweep" \
       CLAUDE_USER_SETTINGS="$fake_home_sweep/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 
@@ -344,7 +344,7 @@ claude_stub_sweep_check="$TMP/claude-logging-stub-sweep-check"
 make_claude_logging_stub "$claude_stub_sweep_check" "$log_sweep_check"
 
 rc=0
-out_sweep_check=$(USERPROFILE='' HOME="$fake_home_sweep_check" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_sweep_check" \
+out_sweep_check=$(HOME="$fake_home_sweep_check" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_sweep_check" \
       CLAUDE_USER_SETTINGS="$fake_home_sweep_check/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || rc=$?
 
@@ -388,7 +388,7 @@ claude_stub_url="$TMP/claude-logging-stub-url"
 make_claude_logging_stub "$claude_stub_url" "$log_url"
 
 rc=0
-USERPROFILE='' HOME="$fake_home_url" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_url" \
+HOME="$fake_home_url" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_url" \
       CLAUDE_USER_SETTINGS="$fake_home_url/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" >/dev/null 2>&1 || rc=$?
 log_url_content="$(cat "$log_url")"
@@ -400,7 +400,7 @@ assert_not_contains "never updates an @himmel plugin absent from the manifest" "
 
 rm -rf "$fake_home_url/.himmel/state"
 : > "$log_url"
-out_url_check=$(USERPROFILE='' HOME="$fake_home_url" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_url" \
+out_url_check=$(HOME="$fake_home_url" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_url" \
       CLAUDE_USER_SETTINGS="$fake_home_url/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "check mode lists the url-sourced @himmel plugin" "obsidian-second-brain@himmel" "$out_url_check"
@@ -456,7 +456,7 @@ claude_stub_ver="$TMP/claude-logging-stub-ver"
 make_claude_bump_stub "$claude_stub_ver" "$log_ver" 0.0.11
 
 rc=0
-USERPROFILE='' HOME="$fake_home_ver" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ver" \
+HOME="$fake_home_ver" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ver" \
       CLAUDE_USER_SETTINGS="$fake_home_ver/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 0 ]; then
@@ -472,7 +472,7 @@ assert_not_contains "never updates a checkout plugin with no install record" "pl
 
 : > "$log_ver"
 jq '.plugins["telegram-himmel@himmel"] |= map(if .scope == "user" then .version = "0.0.10" else . end)' "$fake_home_ver/.claude/plugins/installed_plugins.json" > "$TMP/ver-registry.json" && cp "$TMP/ver-registry.json" "$fake_home_ver/.claude/plugins/installed_plugins.json"
-out_ver_check=$(USERPROFILE='' HOME="$fake_home_ver" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ver" \
+out_ver_check=$(HOME="$fake_home_ver" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ver" \
       CLAUDE_USER_SETTINGS="$fake_home_ver/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "check mode lists the version-bumped checkout plugin" "      telegram-himmel@himmel" "$out_ver_check"
@@ -495,7 +495,7 @@ log_fail="$TMP/claude-invocations-fail.log"
 claude_stub_fail="$TMP/claude-failing-stub"
 make_claude_failing_stub "$claude_stub_fail" "$log_fail" "codex@openai-codex"
 rc=0
-out_fail=$(USERPROFILE='' HOME="$fake_home_fail" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_fail" \
+out_fail=$(HOME="$fake_home_fail" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_fail" \
       CLAUDE_USER_SETTINGS="$fake_home_fail/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 log_fail_content="$(cat "$log_fail")"
@@ -542,10 +542,10 @@ exit 0
 EOF
 chmod +x "$claude_stub_scope"
 rc=0
-USERPROFILE='' HOME="$fake_home_scope" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_scope" DRIFT_SCOPE_TREE="$CHECKOUT_DIR/marketplace/plugins" \
+HOME="$fake_home_scope" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_scope" DRIFT_SCOPE_TREE="$CHECKOUT_DIR/marketplace/plugins" \
       CLAUDE_USER_SETTINGS="$fake_home_scope/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" >/dev/null 2>&1 || rc=$?
-out_scope="$(USERPROFILE='' HOME="$fake_home_scope" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_scope" \
+out_scope="$(HOME="$fake_home_scope" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_scope" \
       CLAUDE_USER_SETTINGS="$fake_home_scope/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --versions 2>&1)" || true
 user_ver_scope="$(jq -r '.plugins["himmel-ops@himmel"][] | select(.scope == "user") | .version' "$fake_home_scope/.claude/plugins/installed_plugins.json")"
@@ -591,7 +591,7 @@ STUB
     chmod +x "$W/claude"
 }
 wrun() {
-    USERPROFILE='' HOME="$W_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$W/claude" HERMES_HOME="$TMP/no-hermes" \
+    HOME="$W_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$W/claude" HERMES_HOME="$TMP/no-hermes" \
         CLAUDE_USER_SETTINGS="$W_HOME/.claude/settings.json" STUB_LOG="$W_LOG" STUB_DIR="$W/stub" \
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1 || true
 }
