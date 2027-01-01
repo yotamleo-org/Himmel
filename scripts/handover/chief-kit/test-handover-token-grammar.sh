@@ -59,6 +59,7 @@ caught() {
 
 BUCKET="$HERE/bucket-gitleaks.sh"
 retask="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
+[[ $retask =~ ^R-[0-9a-f]{32}$ ]] || { echo "SETUP ERROR: the made-up RETASK value has the wrong shape"; exit 1; }
 
 mint_lock() {
     local h="$WORK/h$1"; mkdir -p "$h/u"; printf '# d\n' > "$h/u/doc.md"

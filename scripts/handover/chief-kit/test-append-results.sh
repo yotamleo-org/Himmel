@@ -190,12 +190,17 @@ SH
     contains "10: the refusal carries the reword hint" "$err" "reword the bullet"
     case "$err" in *"$key"*) echo "FAIL - 10: the refusal echoes the secret"; fails=$((fails+1)) ;; *) echo "ok - 10: the refusal never echoes the secret" ;; esac
     nonce10="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
-    rc=0; err="$(bash "$SCRIPT" "$d10" "FINDING your RETASK token is: \`$nonce10\`" 2>&1 >/dev/null)" || rc=$?
-    check "10: the old wording before a RETASK value is refused rc 7" "$rc" 7
-    contains "10: the refusal names the wording to use" "$err" 'write "nonce", not "token"'
+    [[ $nonce10 =~ ^R-[0-9a-f]{32}$ ]] || { echo "SETUP ERROR: the made-up RETASK value has the wrong shape"; exit 1; }
     cp "$d10" "$tmp/d10.nonce"
-    rc=0; bash "$SCRIPT" "$tmp/d10.nonce" "FINDING your RETASK nonce is: \`$nonce10\`" >/dev/null 2>&1 || rc=$?
-    check "10: the wording to use appends" "$rc" 0
+    for shape in 'your RETASK @ is:' 'Last @:' 'accepted by @ chain,'; do
+        rc=0; err="$(bash "$SCRIPT" "$d10" "FINDING ${shape/@/token} \`$nonce10\`" 2>&1 >/dev/null)" || rc=$?
+        check "10: '${shape/@/token}' before a RETASK value is refused rc 7" "$rc" 7
+        contains "10: '${shape/@/token}': the refusal names the wording to use" "$err" 'write "nonce", not "token"'
+        contains "10: '${shape/@/token}': the refusal names file and line" "$err" "$d10 line $(($(wc -l < "$d10") + 1)) "
+        case "$err" in *"$nonce10"*) check "10: '${shape/@/token}': the refusal never echoes the value" echoed hidden ;; esac
+        rc=0; bash "$SCRIPT" "$tmp/d10.nonce" "FINDING ${shape/@/nonce} \`$nonce10\`" >/dev/null 2>&1 || rc=$?
+        check "10: '${shape/@/nonce}' appends" "$rc" 0
+    done
     cmp -s "$d10" "$tmp/d10.before" && echo "ok - 10: refused doc unchanged" || { echo "FAIL - 10: refused doc unchanged"; fails=$((fails+1)); }
 else
     echo "ok - 10: skipped (gitleaks not installed)"

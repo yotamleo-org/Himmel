@@ -234,6 +234,9 @@ sed 's/RETASK nonce is `/RETASK nonce is\
 > `/' "$T/contract-new-only.md" >"$T/contract-wrapped.md"
 probe start "$T/contract-wrapped.md" >"$T/sp3w"
 check "a nonce wrapped onto the next quoted line gives the token" 'grep -q "RETASK nonce is$" "$T/contract-wrapped.md" && grep -qx "clause=$O token=t1" "$T/sp3w"'
+sed -e 's/RETASK nonce is$/RETASK nonce is  /' -e 's/^> `/>   `/' "$T/contract-wrapped.md" >"$T/contract-spaced.md"
+probe start "$T/contract-spaced.md" >"$T/sp3s"
+check "spaces around that line break change nothing" 'grep -q "RETASK nonce is  $" "$T/contract-spaced.md" && grep -q "^>   \`" "$T/contract-spaced.md" && grep -qx "clause=$O token=t1" "$T/sp3s"'
 mkbrief "$T/contract-cap.md" "$O" "$(cat "$T/t1")" Your
 probe start "$T/contract-cap.md" >"$T/sp4"
 check "a capital Your reads the same token" 'grep -qx "clause=$O token=t1" "$T/sp4"'
