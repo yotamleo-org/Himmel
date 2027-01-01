@@ -1197,6 +1197,8 @@
         "pr.yml:part",
         "pr.yml:arch-package",
         "pr.yml:program",
+        "pr.yml:model-run",
+        "pr.yml:models",
         "pr.yml:tests",
         "test-record.yml:record",
         "test-record.yml:missing"

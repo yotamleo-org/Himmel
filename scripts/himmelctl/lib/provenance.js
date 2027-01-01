@@ -76,23 +76,16 @@ function canonPartial(p) {
     if (i < 0) throw fail(`cannot resolve ${p}`);
     rest = p.slice(i) + rest;
     p = p.slice(0, i) || '/';
-    if (/^[A-Za-z]:$/.test(p)) {
-      p += '/';
-      if (!isDir(p)) throw fail(`cannot resolve ${p}`);
-    }
   }
   return fs.realpathSync(p).replace(/\/$/, '') + rest;
 }
 
 function absPath(p) {
-  if (!(p.startsWith('/') || /^[A-Za-z]:\//.test(p))) p = process.cwd() + '/' + p;
-  while (p.length > 1 && p.endsWith('/') && !/^[A-Za-z]:\/$/.test(p)) p = p.slice(0, -1);
-  if (/^[A-Za-z]:\/$/.test(p)) return canonPartial(p) + '/';
+  if (!p.startsWith('/')) p = process.cwd() + '/' + p;
+  while (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
   const i = p.lastIndexOf('/');
   const base = p.slice(i + 1);
-  let parent = p.slice(0, i) || '/';
-  if (/^[A-Za-z]:$/.test(parent)) parent += '/';
-  const dir = canonPartial(parent);
+  const dir = canonPartial(p.slice(0, i) || '/');
   return base === '' ? (dir || '/') : dir.replace(/\/$/, '') + '/' + base;
 }
 

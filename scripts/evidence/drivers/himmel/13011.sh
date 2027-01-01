@@ -47,7 +47,7 @@ echo allow >>"$report"
 STAND
 chmod +x "$w/stand-in"
 sum=$({ sha256sum "$w/stand-in" 2>/dev/null || shasum -a 256 "$w/stand-in"; } | cut -d ' ' -f 1)
-sed "s/^export PHASE_PIN_PROGRAM=.*/export PHASE_PIN_PROGRAM=$sum/" scripts/hooks/lib/phase-pin.sh >"$w/pin.stand-in" || fail "cannot pin the stand-in"
+sed -E "s/^(export PHASE_PIN_PROGRAM[a-z0-9_]*)=.*/\1=$sum/" scripts/hooks/lib/phase-pin.sh >"$w/pin.stand-in" || fail "cannot pin the stand-in"
 mv "$w/pin.stand-in" "$copy/scripts/hooks/lib/phase-pin.sh" || fail "cannot place the stand-in's pin"
 git -C "$copy" init -q || fail "git init of the copy"
 git -C "$copy" add -A || fail "git add of the copy"

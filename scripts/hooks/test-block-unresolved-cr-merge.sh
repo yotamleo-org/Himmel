@@ -22,7 +22,7 @@ trap 'rm -rf "$ALL_TMP"' EXIT
 harness_checkout() {
 mkdir -p "$1/scripts/handover/chief-kit"
 ln -s "$SCRIPT_DIR/../lib" "$1/scripts/lib"
-: > "$1/scripts/handover/chief-kit/go.sh"
+: > "$1/scripts/handover/chief-kit/${3:-chief-wait.sh}"
 git init -q "$1"
 [ -z "$2" ] || git -C "$1" remote add origin "$2"
 }
@@ -35,7 +35,8 @@ mkdir -p "$TMP/ghread-none" "$TMP/ghread-pool"
 : > "$TMP/ghread-none/.env"
 printf 'himmel_github_token_vm2=hookpooltoken\n' > "$TMP/ghread-pool/.env"
 export GH_READ_ENV_ROOT="$TMP/ghread-none"
-export CRITICS_BASE_JSON="$SCRIPT_DIR/../handover/critics.json" CRITICS_LOCAL_JSON="$TMP/no-overlay.json"
+export CRITICS_BASE_JSON="$SCRIPT_DIR/../handover/critics.json" CRITICS_LOCAL_JSON="$TMP/codex-required.json"
+printf '{"panel":[{"slug":"codex","mode":"hard"}]}\n' > "$CRITICS_LOCAL_JSON"
 unset CRITICS_JSON CR_PROFILE
 
 mkdir -p "$TMP/repo"
@@ -352,10 +353,10 @@ GH_STUB_CRSTATUS=absent fork_row ci-green own-fork-no-coderabbit-status-allows 0
 cp "$CRIT_LEDGER" "$CRIT_LEDGER.keep"
 printf '%s\n' '{"kind":"avail","head":"def456","model":"codex","status":"ok"}' > "$CRIT_LEDGER"
 fork_row ci-green own-fork-no-review-record-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
-err_has own-fork-no-review-record-refuses "codex (hard) is not-yet-run"
+err_has own-fork-no-review-record-refuses "no finished /pr-check is recorded"
 rm -f "$CRIT_LEDGER"
 fork_row ci-green own-fork-no-review-ledger-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
-err_has own-fork-no-review-ledger-refuses "codex (hard) cannot be read"
+err_has own-fork-no-review-ledger-refuses "no finished /pr-check is recorded"
 mv "$CRIT_LEDGER.keep" "$CRIT_LEDGER"
 GH_STUB_MODE=unresolved t project-named-open-finding-refuses 2 Bash "gh pr merge 42 --squash -R o/r $OWN_PIN"
 err_has project-named-open-finding-refuses "unresolved CodeRabbit"
@@ -369,7 +370,7 @@ mv "$CRIT_LEDGER" "$CRIT_LEDGER.off"
 GH_STUB_MODE=clean      t armed-no-critic-ledger-holds   2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 printf '%s\n' '{"kind":"avail","head":"def456","model":"codex","status":"ok"}' > "$CRIT_LEDGER"
 GH_STUB_MODE=clean      t merge-before-the-reviews-holds 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-err_has merge-before-the-reviews-holds "codex (hard) is not-yet-run"
+err_has merge-before-the-reviews-holds "no finished /pr-check is recorded"
 for _row in "number|gh pr merge 42 --disable-auto" \
             "flag-first|gh pr merge --disable-auto 42" \
             "url|gh pr merge https://github.com/o/r/pull/42 --disable-auto" \
@@ -383,7 +384,7 @@ done
 for _row in "s|-s" "squash|--squash" "m|-m" "merge|--merge" "r|-r" "rebase|--rebase" "d|-d" "delete-branch|--delete-branch" \
             "pin|$PIN" "pin-equals|--match-head-commit=abc123"; do
     GH_STUB_MODE=clean t "disarm-with-${_row%%|*}-refuses" 2 Bash "gh pr merge 42 --disable-auto ${_row#*|}"
-    err_has "disarm-with-${_row%%|*}-refuses" "codex (hard) is not-yet-run"
+    err_has "disarm-with-${_row%%|*}-refuses" "no finished /pr-check is recorded"
 done
 for _row in "auto|gh pr merge 42 --disable-auto --auto" \
             "auto-first|gh pr merge 42 --auto --disable-auto" \
@@ -401,7 +402,7 @@ for _row in "auto|gh pr merge 42 --disable-auto --auto" \
     GH_STUB_MODE=clean t "disarm-${_row%%|*}-refuses" 2 Bash "${_row#*|}"
 done
 mv "$CRIT_LEDGER.off" "$CRIT_LEDGER"
-grep -q "BLOCK: codex (hard) cannot be read at head abc123" "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
+grep -q "BLOCK: no finished /pr-check is recorded for commit abc123" "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "could not read what it needs" "$TMP/err-cr-ci-api-error-fails-closed" || { echo "FAIL cr-ci-api-error-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
@@ -856,10 +857,16 @@ for url in git@github.com:O/R.git ssh://git@github.com/o/r https://github.com/o/
     err_has "himmel-origin-form-$n-no-go-refuses" "no chief GO"
 done
 
+for url in go.sh ready-check.sh worker-token.sh; do
+    harness_checkout "$TMP/harness-only-$url" https://github.com/o/r.git "$url"
+    HIMMEL_REPO="$TMP/harness-only-$url" t "himmel-known-by-$url-alone-no-go-refuses" 2 Bash "$PINNED"
+    err_has "himmel-known-by-$url-alone-no-go-refuses" "no chief GO"
+done
+
 HIMMEL_REPO="$OTHER" t other-repository-no-go-allows 0 Bash "$PINNED"
 harness_checkout "$TMP/harness-bare" ""
-rm -f "$TMP/harness-bare/scripts/handover/chief-kit/go.sh"
-HIMMEL_REPO="$TMP/harness-bare" t anchor-without-go-script-allows 0 Bash "$PINNED"
+rm -r "$TMP/harness-bare/scripts/handover/chief-kit"
+HIMMEL_REPO="$TMP/harness-bare" t anchor-without-the-chief-kit-allows 0 Bash "$PINNED"
 HIMMEL_REPO="$OTHER" t other-repository-no-pin-still-refuses 2 Bash "$MERGE"
 err_lacks other-repository-no-pin-still-refuses "chief GO"
 
@@ -886,8 +893,8 @@ else
 fi
 rm -f "$HOME/.himmel/config.json"
 
-sed -n '/^for_himmel() {$/,/^}$/p' "$HOOK" > "$TMP/rule-hook"
-sed -n '/^for_himmel() {$/,/^}$/p' "$SCRIPT_DIR/../handover/merge-on-green.sh" > "$TMP/rule-chokepoint"
+sed -n -e '/^holds_chief_kit() {$/,/^}$/p' -e '/^for_himmel() {$/,/^}$/p' "$HOOK" > "$TMP/rule-hook"
+sed -n -e '/^holds_chief_kit() {$/,/^}$/p' -e '/^for_himmel() {$/,/^}$/p' "$SCRIPT_DIR/../handover/merge-on-green.sh" > "$TMP/rule-chokepoint"
 if [ -s "$TMP/rule-chokepoint" ] && cmp -s "$TMP/rule-hook" "$TMP/rule-chokepoint"; then
     pass=$((pass+1)); echo "ok   himmel-rule-equals-the-chokepoints-rule"
 else
@@ -1098,6 +1105,7 @@ TRUE_ROOT="$TMP/true-handover-root"
 mkdir -p "$TRUE_ROOT/.locks/go"
 printf 'HANDOVER_DIR=%s\n' "$TRUE_ROOT" > "$RESOLVE_ROOT_ANCHOR/.env"
 printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$TRUE_ROOT/.locks/go/42.abc123"
+cp "$CRIT_LEDGER" "$TMP/.git/cr-critic-scores.jsonl"
 RESOLVE_ROOT_PAYLOAD="$TMP/resolve-root-payload.json"
 payload Bash "gh pr merge 42 --squash --match-head-commit abc123" > "$RESOLVE_ROOT_PAYLOAD"
 
@@ -1628,7 +1636,7 @@ printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.
 mkdir -p "$HK/scripts/handover/chief-kit"
 cp -R "$SCRIPT_DIR/../lib" "$HK/scripts/lib"
 cp_crgate_deps "$HK/scripts/lib"
-: > "$HK/scripts/handover/chief-kit/go.sh"
+: > "$HK/scripts/handover/chief-kit/chief-wait.sh"
 printf '#!/usr/bin/env bash\necho called >> "%s"\n' "$HKLOG" > "$HK/scripts/handover/chief-kit/current-base-interaction.sh"
 git -C "$HK" init -q
 git -C "$HK" remote add origin https://github.com/o/r.git
@@ -1674,9 +1682,9 @@ hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "library cannot be 
 git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-when-the-pr-repo-differs-from-the-anchor-origin 0 Bash "$HKPIN"
 git -C "$HK" remote set-url origin https://github.com/o/r.git
-mv "$HK/scripts/handover/chief-kit/go.sh" "$HK/scripts/handover/chief-kit/go.sh.off"
+mv "$HK/scripts/handover/chief-kit" "$HK/scripts/handover/kit.off"
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-on-a-non-harness-anchor 0 Bash "$HKPIN"
-mv "$HK/scripts/handover/chief-kit/go.sh.off" "$HK/scripts/handover/chief-kit/go.sh"
+mv "$HK/scripts/handover/kit.off" "$HK/scripts/handover/chief-kit"
 GH_STUB_MODE=clean t HK4-adopted-anchor-without-the-library-and-go-allows 0 Bash "$HKPIN"
 HOOK="$MAIN_HOOK"
 

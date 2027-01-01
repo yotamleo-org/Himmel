@@ -89,6 +89,7 @@ export default defineConfig({
             { label: 'Take himmel out', slug: 'setup/uninstall' },
             { label: 'Updating, or undoing the install', slug: 'setup/updating' },
             { label: 'Moving from an older install', slug: 'setup/migrating' },
+            { label: 'Something is wrong', slug: 'troubleshooting' },
           ],
         },
         {
@@ -137,6 +138,7 @@ export default defineConfig({
         {
           label: 'Reference',
           items: [
+            { label: 'What holds for your agent', slug: 'what-holds-for-your-agent' },
             { label: 'Every guardrail and gate', slug: 'internals/enforcement' },
             { label: 'When a guardrail stops you', slug: 'internals/stuck-playbook' },
             { label: 'What data leaves your machine', slug: 'internals/egress-matrix' },
@@ -144,7 +146,6 @@ export default defineConfig({
             { label: 'Using it from Codex', slug: 'internals/harness-compat' },
             { label: 'Jira integration', slug: 'internals/jira-plugin' },
             { label: 'Evals', slug: 'evals' },
-            { label: 'Troubleshooting', slug: 'troubleshooting' },
             { label: 'Glossary', slug: 'glossary' },
           ],
         },
