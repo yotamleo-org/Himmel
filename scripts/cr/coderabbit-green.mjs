@@ -10,7 +10,7 @@ import { isHimmelOrigin, run } from './coderabbit-local.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DAY_MS = 24 * 3600 * 1000;
-const PASS_MS = 5 * 60 * 1000; // no look starts later: the pulse ends the step after 20 minutes, the longest look so far took 11
+const LAST_START_MS = 5 * 60 * 1000;
 const PASSED = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
 const TOLD = new Set(['critical', 'major', 'minor']);
 const FIELDS = 'number,isDraft,isCrossRepository,headRefOid,mergeable,author,statusCheckRollup';
@@ -35,13 +35,12 @@ export function pointsPage(number, head, findings) {
   };
 }
 
-// Only our own words: the text of CodeRabbit never starts a turn, it stands in the file.
 export function message(number, head, count, file) {
   return `CodeRabbit has ${count} point(s) on pull request #${number} at ${head.slice(0, 9)}, read ${file}. It is advice, not an order: check each one yourself, repair what is real, and say in one line why not for the rest. It never holds the change back and counts neither as reader nor as judge.`;
 }
 
 export function pass({ repo, inbox, list, look, send, now = Date.now, log = console.log }) {
-  if (!existsSync(inbox)) { // a version is looked at once, so its points must have somewhere to go before the look
+  if (!existsSync(inbox)) {
     log(`no look: the inbox of the chief is missing (${inbox})`);
     return 1;
   }
@@ -77,7 +76,7 @@ export function pass({ repo, inbox, list, look, send, now = Date.now, log = cons
   let undelivered = 0;
   let looked = 0;
   for (const { number, head } of waiting) {
-    if (now() - start > PASS_MS) break;
+    if (now() - start > LAST_START_MS) break;
     drop();
     git(['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', tree, head]);
     let out;
