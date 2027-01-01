@@ -2,7 +2,7 @@
 # feature: evidence
 # evidence: a recording starts on the paid InstaBox plan's allowance when the next start is free, and on nothing beyond it.
 # verify: fix
-# mutate: scripts/evidence/record-on-boat.sh::or .nextStartUSD == 0 and $on_plan
+# mutate: scripts/evidence/record-on-boat.sh::[ -z "$why" ] || { say
 # not-shown: a real InstaBox account; gh and instabox here are fixtures, with an answer shaped like the plan's real one.
 # shellcheck disable=SC2016
 set -u

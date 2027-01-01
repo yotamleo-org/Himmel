@@ -49,6 +49,8 @@ cat > "$FIX/scripts/vm/google/google-pool.sh" <<'SH'
 exit 125
 SH
 printf 'v1\n' > "$FIX/app.txt"
+mkdir -p "$FIX/scripts/lib"
+printf '%s\n' 'case "$1" in entry) cat "$SUITE/entry" ;; *) exit 3 ;; esac' > "$FIX/scripts/lib/vm-places.sh"
 mkdir -p "$FIX/core"
 printf 'module fixture\n\ngo 1.99.0\n' > "$FIX/core/go.mod"
 fg add -A && fg commit -q -m base
@@ -140,7 +142,7 @@ cat > "$SUITE/bin/instabox" <<'SH'
 printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
-    usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; [ "$(cat "$SUITE/mode")" != badusage ] || exit 1; ! grep -q '"error"' "$SUITE/usage" || exit 5; else printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
+    usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; [ "$(cat "$SUITE/mode")" != badusage ] || exit 1; ! grep -q '"error"' "$SUITE/usage" || exit 5; else printf '{"cost":{"allowanceUSD":20,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
     create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; [ "$(cat "$SUITE/mode")" != limited ] || { mv "$SUITE/after" "$SUITE/usage"; echo 'instabox: error rate_limited: starts per day limit reached' >&2; echo '{"error":{"code":"rate_limited","message":"starts per day limit reached: all 2,500 starts","status":429,"retryAt":"2027-01-02T00:00:00Z"}}'; exit 5; }; echo '{"id":"m_t1"}' ;;
     push) echo push >> "$SUITE/calls" ;;
     exec)
@@ -164,6 +166,7 @@ SH
 chmod +x "$SUITE/bin/gh" "$SUITE/bin/boat" "$SUITE/bin/instabox"
 export PATH="$SUITE/bin:$PATH"
 
+limit() { printf '{"kind":"instabox","maxCredit":%s}\n' "$1" > "$SUITE/entry"; }
 NUM=100
 reset() {
     rm -rf "$SUITE/calls" "$SUITE/ghcalls" "$SUITE/out" "$SUITE/rec" "$SUITE/command" "$SUITE/count"
@@ -183,6 +186,7 @@ reset() {
     printf '999\n' > "$HOME/never-boat"
     printf 'fail' > "$SUITE/extra"
     rm -f "$SUITE/usage"
+    limit null
     : > "$SUITE/insta"
     unset PLACE
 }
@@ -335,24 +339,30 @@ grep -q '^create .*--no-vault --secrets none' "$SUITE/insta" && pass "14032 I th
 grep -q 'umount /proc/sys/kernel/random/boot_id' "$SUITE/setup" && grep -q 'bubblewrap ffmpeg' "$SUITE/setup" && grep -q -- '--place instabox' "$SUITE/command" \
     && pass "14032 I setup readies the sandbox and the command names the service" || bad "14032 I setup"
 reset; PLACE=instabox; printf 'on' > "$SUITE/extra"; refused_before "14032 I a start that would cost is refused" no-sandbox-available
-money() { printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":%s,"overageUSD":%s,"starts":{"enforced":true,"extraStarts":"%s"%s%s}}}\n' "$1" "${5:-0}" "$2" "$3" "${4-,\"extraMonthUSD\":0}" > "$SUITE/usage"; }
-reset; PLACE=instabox; money 4 pay ',"nextStartUSD":1'; run
-[ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a paid start the credit covers is used" || bad "14032 I paid start (rc=$RC; got: $(head3))"
-reset; PLACE=instabox; money 3 pay ',"nextStartUSD":1'; refused_before "14032 I a paid start the credit does not cover is refused" no-sandbox-available
-reset; PLACE=instabox; money 9 pay ',"nextStartUSD":1' ''; refused_before "14032 I a month of paid starts that cannot be read is refused" no-sandbox-available
-reset; PLACE=instabox; money 9 pay ',"nextStartUSD":1' ',"extraMonthUSD":0' 1; refused_before "14032 I a start is refused while overage is due" no-sandbox-available
+money() { printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":%s,"creditsUsedUSD":0,"overageUSD":%s,"starts":{"enforced":true,"extraStarts":"%s"%s%s}}}\n' "$1" "${5:-0}" "$2" "$3" "${4-,\"extraMonthUSD\":0}" > "$SUITE/usage"; }
+reset; PLACE=instabox; limit 50; money 9 pay ',"nextStartUSD":1'; refused_before "14728 a start with a price is refused, with maxCredit and credit for it" no-sandbox-available
+grep -q 'the next start is not free' <<<"$OUT" && pass "14728 a start with a price: the reason is named" || bad "14728 price reason (got: $(head3))"
+reset; PLACE=instabox; limit 50; money 2 pay ',"nextStartUSD":0'; refused_before "14032 I credit at the reserve is refused" no-sandbox-available
+reset; PLACE=instabox; limit 50; money 9 pay ',"nextStartUSD":0' ''; refused_before "14032 I a month of paid starts that cannot be read is refused" no-sandbox-available
+reset; PLACE=instabox; limit 50; money 9 pay ',"nextStartUSD":0' ',"extraMonthUSD":0' 1; refused_before "14032 I a start is refused while overage is due" no-sandbox-available
 used_up() { printf '{"cost":{"allowanceUSD":5,"costUSD":20,"creditsUSD":9,"creditsUsedUSD":%s,"overageUSD":15,"extraStartsUSD":16,"starts":{"enforced":true,"extraStarts":"pay","nextStartUSD":0,"extraMonthUSD":%s}}}\n' "$1" "$2" > "$SUITE/usage"; }
-reset; PLACE=instabox; used_up 15 18; run
+reset; PLACE=instabox; used_up 15 18; refused_before "14728 a used-up allowance without maxCredit is refused, with credit there" no-sandbox-available
+grep -q 'bought credit is used only when maxCredit is set' <<<"$OUT" && pass "14728 the refusal names the setting" || bad "14728 setting (got: $(head3))"
+reset; PLACE=instabox; limit 19; used_up 15 18; refused_before "14728 credit used up to maxCredit is refused" no-sandbox-available
+grep -q 'reaches maxCredit' <<<"$OUT" && pass "14728 maxCredit reached is named" || bad "14728 maxCredit reason (got: $(head3))"
+reset; PLACE=instabox; limit 50; used_up 15 18; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a used-up allowance with prepaid credit left starts" || bad "14032 I used-up allowance (rc=$RC; got: $(head3))"
-reset; PLACE=instabox; used_up 14 18; refused_before "14032 I overage the credit has not paid is refused" no-sandbox-available
-reset; PLACE=instabox; used_up 14.99 18; refused_before "14032 I a single unpaid cent of overage is refused" no-sandbox-available
-reset; PLACE=instabox; used_up 14.996 18; run
+reset; PLACE=instabox; limit 50; used_up 14 18; refused_before "14032 I overage the credit has not paid is refused" no-sandbox-available
+reset; PLACE=instabox; limit 50; used_up 14.99 18; refused_before "14032 I a single unpaid cent of overage is refused" no-sandbox-available
+reset; PLACE=instabox; limit 50; used_up 14.996 18; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a difference below half a cent is rounding" || bad "14032 I rounding (rc=$RC; got: $(head3))"
-reset; PLACE=instabox; used_up 15 23; refused_before "14032 I paid starts already bought use up the credit" no-sandbox-available
+reset; PLACE=instabox; limit 50; used_up 15 23; refused_before "14032 I paid starts already bought use up the credit" no-sandbox-available
 plan() { jq -cn '{cost: {allowanceUSD: 100, costUSD: 1.2, creditRemainingUSD: 98.8, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, remainingUSD: 99.8,
     starts: {enforced: true, extraStarts: "pay", nextStartUSD: 0, extraStartUSD: 0.05, extraDayCapUSD: 15, extraDay: 0, extraDayUSD: 0, extraMonth: 0, extraMonthUSD: 0}}}' | jq -c "$1" > "$SUITE/usage"; }
 reset; PLACE=instabox; plan .; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14687 a free start uses the plan's allowance, without prepaid credit" || bad "14687 free start on the plan (rc=$RC; got: $(head3))"
+reset; PLACE=instabox; limit 50; plan .; run
+[ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14728 a free start on the plan runs with maxCredit too" || bad "14728 plan with maxCredit (rc=$RC; got: $(head3))"
 for why in '.cost.costUSD = 98' '.cost.costUSD = 98.1 | .cost.creditsUSD = 0.1' '.cost.costUSD = 100' '.cost.starts.nextStartUSD = 0.05' 'del(.cost.starts.nextStartUSD)' \
     '.cost.starts.nextStartUSD = "0"' '.cost.overageUSD = 0.1' '.cost.starts.extraDayUSD = 16' '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"' '.cost.remainingUSD = false' \
     '.cost.remainingUSD = 2.1 | .cost.extraStartsUSD = 0 | .cost.starts.extraMonthUSD = 0.15'; do
@@ -369,9 +379,8 @@ reset limited; PLACE=instabox; plan "$full"; mv "$SUITE/usage" "$SUITE/after"; p
 [ "$RC" -ne 0 ] && grep -qxF "$starts" <<<"$OUT" && ! grep -q '^pool acquire' "$SUITE/calls" && pass "14689 a start InstaBox refuses is named too, and Boat is not asked" || bad "14689 refused start (rc=$RC; got: $(head3))"
 reset limited; PLACE=instabox; plan .; echo '{"error":{"code":"rate_limited","retryAt":"2027-01-01T09:09:09Z"}}' >"$SUITE/after"; run
 [ "$RC" -ne 0 ] && grep -qxF "$starts" <<<"$OUT" && pass "14689 a refused start is named from the refusal itself when the usage cannot be read" || bad "14689 refused start, no usage (rc=$RC; got: $(head3))"
-reset; PLACE=instabox; money 9 pay ''; refused_before "14032 I a paid start without a price is refused" no-sandbox-available
-reset; PLACE=instabox; money 9 fail ',"nextStartUSD":1'; refused_before "14032 I a priced start is refused where extra starts fail" no-sandbox-available
-mkdir -p "$FIX/scripts/lib"
+reset; PLACE=instabox; limit 50; money 9 pay ''; refused_before "14032 I a paid start without a price is refused" no-sandbox-available
+reset; PLACE=instabox; limit 50; money 9 fail ',"nextStartUSD":1'; refused_before "14032 I a priced start is refused where extra starts fail" no-sandbox-available
 printf 'echo instabox\n' > "$FIX/scripts/lib/vm-places.sh"
 reset; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I the user's setting chooses the service" || bad "14032 I setting (rc=$RC; got: $(head3))"

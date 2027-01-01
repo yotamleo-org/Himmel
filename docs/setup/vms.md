@@ -225,7 +225,8 @@ With `maxCredit` set, nothing starts once the credit used comes within the same
 reserve of it, so a refill cannot raise what the pool may spend; without it the
 pool uses only what the plan includes and stops there. A monthly spend cap at InstaBox
 is only the most a month's use may go past the plan; it is no leave to spend bought
-credit. The upload check
+credit. A recording (`scripts/evidence/record-on-boat.sh`) follows the same rule and
+never takes a start with a price. The upload check
 leaves Boat out (`--no-boat`) when Boat's plan has 60 hours or fewer left or they
 cannot be read; with InstaBox in the list the run then goes there.
 
