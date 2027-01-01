@@ -143,7 +143,7 @@ floor reviewer; `HIMMEL_CLAUDE_BIN` still wins, for tests) and the
 `hermes-critic.sh --route claude` pass. Other sites are follow-up.
 
 Detached `SessionEnd` work (`scripts/lib/detach.sh`) must not depend on a headless `claude` print or background run:
-those bill to a separate bucket, and a detached failure is silent.
+a detached failure is silent.
 
 ## Audit: headless call sites
 

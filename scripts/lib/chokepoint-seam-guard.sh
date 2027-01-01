@@ -142,6 +142,8 @@ _csg_registry_seams() {
     "$(_csg_bin jq)" -er --arg k "$2" '.[$k] | select(. != null) | ((.seam_env_vars // []) - (.internal_seams // [])) | join(" ")' "$1" 2>/dev/null
 }
 
+# Only settings files that block-edit-live-settings.sh guards may add to the baseline. Managed settings, a --settings
+# file and a moved CLAUDE_CONFIG_DIR stay out: a session could write there what this guard would then trust.
 _csg_overlay_files() {
     local home
     if [ "$1" -ef "$2" ]; then

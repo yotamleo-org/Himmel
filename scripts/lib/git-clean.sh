@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/git-clean.sh — shared env-scrub helper for trust-path git calls
 # git-env-ok: this file IS the scrub mechanism itself
+# In a git hook GIT_INDEX_FILE can be real: docs/internals/enforcement.md, "Clearing git's own variables".
 git_clean() {
     env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE \
         -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX \

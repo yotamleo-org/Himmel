@@ -1445,6 +1445,28 @@ So a mac copied onto another finding, head, branch or station does not verify.
 The merge gates read the ledger only at `<git-common-dir>/cr-critic-scores.jsonl`: `CR_LEDGER`
 may move where rows are written, never what a gate reads.
 
+How the merge gates read CodeRabbit (`scripts/lib/coderabbit-signal.sh`,
+`scripts/lib/coderabbit-body-findings.sh`):
+
+- It posts its verdict as a commit status, never as a check run, and only the
+  `/commits/<sha>/statuses` list names the creator. The gates match the numeric user id,
+  because a login or display name can be changed or imitated.
+- A status `success` whose description says it skipped is no review. The gate looks for the
+  skip words and does not require a known good text: a reworded good text would otherwise
+  block every pull request at once.
+- The findings in a review body come from the latest review at the head that has a body, never
+  from a sum: with a sum, a finding once posted would block that head for ever. An empty later
+  review is passed over, because it would read as zero findings.
+- A body that names a section or carries finding markers but yields no count is an error, not
+  zero findings: the text has no fixed format and can change.
+
+**Clearing git's own variables.** `git_clean` and `git_env_scrub` (`scripts/lib/git-clean.sh`)
+drop the variables that point git at another repository. In a running git hook `GIT_INDEX_FILE`
+can be real: under `commit -a` it names the index being committed. A script that may run as a
+hook and reads staged changes must not call `git_env_scrub` for the whole file; it uses
+`git_clean` on the single lookup that does not read the index. `GIT_NO_REPLACE_OBJECTS` is left
+alone on purpose: callers set it as protection, and clearing it would let replace refs in again.
+
 The helper drops a lowering amend that fails to verify, so the finding stays
 open. Amends that do not lower a finding (`agreed`, crit, a reason) pass
 unsigned. If the helper is missing, the reader fails closed.
@@ -5052,9 +5074,10 @@ argument, so a quoted path and a run behind `env`, `exec`, `bash -c` or `eval` c
 and a grep or cat that names a script is allowed. A quote-aware regex also reads the
 command through every runner the model lists, for a position the model cannot see into
 that names a listed script and whenever the model cannot answer (no `shfmt`, a parse
-failure, a timeout): a workflow nudge falls back to the regex there, unlike the guards
-that call `bash-ast.sh`, which fail closed on rc 2 (`shfmt` or `jq` missing) and deny on
-rc 5 (the model ran past its time bound). That bound must stay inside the hook runner's
+failure, a timeout): a workflow nudge falls back to the regex there. Each guard that calls
+`bash-ast.sh` picks its own answer to rc 2 (`shfmt` or `jq` missing) and rc 5 (the model ran
+past its time bound): it denies, or it reads the command with an older scan of its own, as
+`guard-bus-store.sh` and `guard-pr-check-literal.sh` do. That bound must stay inside the hook runner's
 member window; a standalone hook with its own entry timeout caps it with `BASH_AST_MAX_S`.
 
 A **detached** run (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) is denied even with

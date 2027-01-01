@@ -202,7 +202,8 @@ its suite share (`scripts/lib/unchecked-mktemp.sh`): any same-line `||`, a
 a failed capture is set-but-empty). The last two count on the rest of the
 assignment line or within the next 3 non-blank lines. The gate decides
 whether a guard is PRESENT, never whether it is a GOOD guard, so
-`|| echo failed` passes. On a `local`/`export`/`declare`/`typeset`/`readonly`
+`|| echo failed` passes. That is on purpose: judging the quality of a guard was tried, and it
+refused correct multi-line guards. On a `local`/`export`/`declare`/`typeset`/`readonly`
 line a same-line `||` does not count, because the builtin's own status
 (always 0) is what `||` sees. Split it: `local T; T=$(mktemp -d) || exit 1`.
 A one-line escape exists for a capture that genuinely cannot fail:

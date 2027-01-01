@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/shims/timeout — a GNU `timeout` stand-in for hosts with neither `timeout` nor `gtimeout`.
-# Exit: CMD's status; 124 when the bound fired (137 after a -k KILL); 125 usage; 127 CMD not found.
+# Exit: CMD's status; 124 when the bound fired (137 after a -k KILL; CMD's own status with --preserve-status); 125 usage; 127 CMD not found.
 
 set -u
 

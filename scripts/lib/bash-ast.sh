@@ -2,6 +2,7 @@
 # bash-ast.sh — one entry point that parses a Bash command once (shfmt
 # --to-json) and returns its COMMAND POSITIONS, so a PreToolUse guard reads
 # where each simple command runs instead of re-tokenizing the text.
+# The model is embedded, a copy of scripts/hooks/lib/bash-ast.jq: a file read at run time would escape the hook's integrity pin.
 
 IFS= read -r -d '' _BASH_AST_JQ <<'BASH_AST_JQ_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
 # bash-ast.jq — the shared Bash command model. Input: the
