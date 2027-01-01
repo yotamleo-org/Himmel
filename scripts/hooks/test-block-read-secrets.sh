@@ -1655,7 +1655,7 @@ if [ "${m10k_look:-99999}" -le 20 ]; then
 else
     echo "FAIL 9580 a glob that no reader gets is opened (look=${m10k_look:-unread} bound 20)"; FAILED=$((FAILED + 1))
 fi
-ln -s "$m10k_home/secrets" "$m10k_dir/many/run-link" || exit 1
+ln -s "$m10k_home/secrets" "$m10k_dir/many/run-1500-link" || exit 1
 for m10k_cmd in "grep -r x $m10k_dir/many/*/" "cat $m10k_dir/many/*/note.*" "cat $m10k_dir/many/*/*" \
     "for f in a b; do grep \"\$f\" $m10k_dir/many/*/; done" "bash -c 'grep -r x $m10k_dir/many/*/'"; do
     assert_rc "9580 a link to the secrets folder among 2000 folders still denies ($m10k_cmd)" 2 "$(run_case "$(j_bash "$m10k_cmd")")"
@@ -1679,7 +1679,7 @@ assert_rc "9580 a proven parent from outside is not believed" 2 \
 mkdir -p "$m10k_dir/inner/.codex/auth.json"$'\n' || exit 1
 assert_rc "9580 a folder named like a saved login and a line break denies" 2 \
     "$(run_case "$(j_bash "grep -r x $m10k_dir/inner/.codex/*/")")"
-rm "$m10k_dir/many/run-link" || exit 1
+rm "$m10k_dir/many/run-1500-link" || exit 1
 mkdir "$m10k_dir/many/.aws" "$m10k_dir/many/run-x.pem" || exit 1
 assert_rc "9580 a folder with a secret name among 2000 folders still denies" 2 "$(run_case "$(j_bash "grep -r x $m10k_dir/many/*")")"
 
