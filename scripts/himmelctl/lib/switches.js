@@ -158,14 +158,10 @@ function modeIsRead(guard) {
   return Object.keys(guard.group).length > 0 || Object.hasOwn(data.modeReaders, guard.legacyKey);
 }
 
-function olderSetting(key) {
-  const file = path.join(process.env.HIMMEL_CONFIG_DIR || path.join(home(), '.himmel'), 'config.json');
-  try {
-    if (fs.lstatSync(path.dirname(file)).isSymbolicLink() || !fs.lstatSync(file).isFile()) return false;
-    return JSON.parse(fs.readFileSync(file, 'utf8')).policy.workflowGuards[key] === true;
-  } catch {
-    return false;
-  }
+function olderSetting(root, key) {
+  const lib = path.join(root, 'scripts', 'lib', 'workflow-guards.sh');
+  return spawnSync('bash', ['-c', '. "$1" && _wg_config_lookup "$2"', 'switches', lib, key],
+    { encoding: 'utf8', timeout: 30000 }).stdout === '1';
 }
 
 function modeReader(root) {
@@ -177,7 +173,7 @@ function modeReader(root) {
   };
   return ({ id, legacyKey }) => {
     if (!read.has(id)) {
-      const mode = JSON.parse(ask('explain', 'guard', id, olderSetting(legacyKey) ? '1' : '0'));
+      const mode = JSON.parse(ask('explain', 'guard', id, olderSetting(root, legacyKey) ? '1' : '0'));
       const raised = mode && mode.layer !== 'error' && mode.value !== 'off' ? ask('raised', id) : 'off';
       read.set(id, mode && raised && { ...mode, raised: raised !== 'off' });
     }
