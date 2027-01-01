@@ -50,7 +50,6 @@ no-session scripts/eval/review-panel/run.sh
 no-session scripts/release/changelog-pr.sh
 no-session scripts/verify/t1.sh
 no-session scripts/vm/microvm/poc.sh
-remote scripts/lanes/cloud-route.mjs
 text-only scripts/worktree.sh
 text-only scripts/handover/merge-on-green.sh
 text-only scripts/hooks/check-worktree-isolation.sh

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the Claude Cloud environment kit, its setup page, its brief template and the /cloud-route command are gone, and no live list (site menu and page list, upstream literal pins, suite tables, feature map, prompt targets, command catalogs) still names them or a missing file
+# evidence: the Claude Cloud environment kit, its setup page, its brief template and the /cloud-route command are gone, the router writes no cloud brief, and no live list (site menu and page list, upstream literal pins, suite tables, feature map, prompt targets, command catalogs) still names them or a missing file
 # verify: fix
 # mutate: scripts/upstreams/literal-pins.json::{"file": "scripts/observability/install-grafana.sh", "var": "PROM_VER", "eco": "gh", "key": "prometheus/prometheus"},
 # mutate-with:     {"file": "scripts/observability/install-grafana.sh", "var": "PROM_VER", "eco": "gh", "key": "prometheus/prometheus"}, {"file": "scripts/cloud/setup-env.sh", "var": "GL_VER", "eco": "gh", "key": "gitleaks/gitleaks"},
@@ -26,13 +26,21 @@ jq -r '.. | strings' scripts/models/prompt-targets.json | grep -E '^(docs|script
 awk '!/^#/ && NF { print "docs/" $1 }' site/allowlist.txt | missing "the site page list" || exit 1
 echo "lists: every named file exists"
 
-hits="$(grep -rlE '/cloud-route|cloud-environment|cloud-brief-template' docs/README.md docs/commands-catalog.md docs/tooling-catalog.md site/astro.config.mjs marketplace/plugins/himmel-ops)"
+hits="$(grep -rlE '/cloud-route|cloud-environment|cloud-brief-template|scripts/cloud/' docs/README.md docs/commands-catalog.md docs/tooling-catalog.md site/astro.config.mjs marketplace/plugins/himmel-ops)"
 case $? in
     0) printf '%s\n' "$hits" | sort; fail "a menu or catalog still names the cloud lane" ;;
     1) ;;
     *) fail "a menu or catalog cannot be read" ;;
 esac
 echo "site menu and catalogs: no cloud lane entry"
+
+grep -nE 'scripts/cloud/|cloud-brief|claude --cloud' scripts/lanes/cloud-route.mjs
+case $? in
+    0) fail "the router still writes a brief that names the removed set-up" ;;
+    1) ;;
+    *) fail "the router cannot be read" ;;
+esac
+echo "router: writes no cloud brief"
 
 for p in scripts/cloud docs/setup/cloud-environment.md docs/handover/cloud-brief-template.md marketplace/plugins/himmel-ops/commands/cloud-route.md; do
     [ ! -e "$p" ] || { echo "still present: $p"; fail "a cloud lane file is still there"; }

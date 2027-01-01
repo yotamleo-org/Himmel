@@ -1,7 +1,6 @@
 // scripts/lanes/cloud-route.mjs
-// classify tickets for the cloud credit lane, write the brief,
-// print the operator launch line.
-import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs';
+// classify tickets: which class of worker may take them. It writes no file but its search cache.
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { gitClean } from './git-clean.mjs';
@@ -176,74 +175,6 @@ export function classifyTicket(t, ctx) {
   const fixed = fixedBy(t, files, ctx);
   if (fixed.length) return { ...v('VERIFY-LOCAL', `may already be fixed on main — ${fixed.map((f) => `PR ${f.number} (${f.why}, merged ${String(f.mergedAt).slice(0, 10)})`).join('; ')}; verify locally before any cloud session`), prs: fixed.map((f) => f.number) };
   return v('CLOUD-OK', `${files.length} file(s), ${asks} ask(s), no hook, trust path or run-time need${shared.size ? '' : ', none held'}`);
-}
-
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-').slice(0, 6).join('-').slice(0, 40).replace(/-$/, '');
-
-function requireCompletes(key, completes) {
-  if (completes !== 'yes' && completes !== 'no') {
-    throw new Error(`${key}: no completes-ticket answer (got ${JSON.stringify(completes ?? null)}); the spec entry needs "completes": "yes" or "no", and no brief was written`);
-  }
-}
-
-export function buildBrief(t, o = {}) {
-  const n = t.key.replace(/^HIMMEL-/, '');
-  const date = o.date ?? new Date().toISOString().slice(0, 10);
-  const type = o.branchType ?? (/^bug$/i.test(t.type) ? 'fix' : 'feat');
-  const branch = `${type}/himmel-${n}-${slug(t.title)}`;
-  const subject = `${type}: [${t.key}] ${t.title.toLowerCase()}`;
-  const files = t.files?.length ? t.files : extractFiles(`${t.title}\n${t.description}`);
-  const exists = o.exists ?? (() => true);
-  const named = files.map((f) => `- \`${f}\`${exists(f) ? '' : ' (not on main: create it)'}`).join('\n');
-  const asks = askLines(t.description);
-  const coverage = asks.length ? asks.map((a) => `- ${a.replace(/^(?:\d+[.)]|[-*])\s*/, '')} — done`).join('\n') : `- ${t.title} — done`;
-  const completes = o.completes;
-  requireCompletes(t.key, completes);
-  const change = o.change ?? "Implement the ticket's asks above, in the named files only.";
-  return `You are working in a cloud clone of the GitHub repo yotamleo/Himmel. This is a small, well-scoped task. Work only from this brief and the repo. You have no local state. Jira is reachable only through the Atlassian MCP connector (the local jira CLI is absent in the cloud), and that connector may not be enabled in your session. If the Atlassian MCP tools are listed in this session, use them; otherwise do not try a workaround, and list each skipped Jira step under a \`## Jira steps not done\` heading in the PR body so the local shepherd completes it. With the tools: read the ticket, comment, file follow-ups with the fixVersion this brief names. Either way, cite the ticket key in your commits and the PR. If the context7 MCP tools are listed in this session, use them for current library docs; otherwise WebFetch the library's own docs.
-
-## Ticket ${t.key} (verbatim from Jira)
-
-${t.raw}
-
-## The change (verified against main on ${date}; line numbers are approximate — find the code by its text)
-
-${change}
-
-Files:
-${named}
-
-## How to do it
-1. Read \`CLAUDE.md\` and these files in full before editing: ${files.join(' ')}
-2. Claim the ticket: if the Atlassian MCP tools are listed, transition ${t.key} to \`In Progress\`; otherwise record "transition ${t.key} to In Progress" for the \`## Jira steps not done\` section (a cloud session has no handover doc and no queue lock; the ticket status is the claim).
-3. Create the branch as a worktree BEFORE any edit: \`git worktree add -b ${branch} .claude/worktrees/himmel-${n} origin/main\`, and work inside it (the repo's edit-on-main guard denies edits in the cloud's primary clone, even on a feature branch).
-   Run \`bash scripts/cloud/setup-env.sh\` from this worktree before any edit: the environment's setup ran in a throwaway clone, so this installs the git gate hooks here and rebuilds the repo-only index. What this VM can and cannot do, with the local split for each gap: \`scripts/lanes/cloud-capabilities.json\`. Search with \`bash scripts/lib/qmd-bounded.sh search "<terms>" -c himmel\`, never bare qmd search or a vault collection.
-4. Edit ONLY these files: ${files.join(' ')}. Keep the diff minimal and match the surrounding style.
-5. Write the new or changed test FIRST and show it RED without the fix, then green. Run \`shellcheck\` on every \`.sh\` file you touch. Report rc and the PASS/FAIL tail of each.
-6. Make exactly ONE commit, never amend it. Before pushing, run the impacted suites: \`bash scripts/cr/impacted-suites.sh origin/main..HEAD --shell\` lists every suite that references a changed file, and \`bash scripts/ci/run-shell-tests.sh --impacted origin/main..HEAD\` runs them. A red suite is fixed in a NEW commit, never an amend.
-
-    ${subject}
-
-    <2-4 line body>
-
-    Platforms tested: linux
-    Security reviewed: manual — confirm the change only does what the ticket asks and widens no permission or check
-
-7. Push the branch and open a PR to \`main\` titled \`${subject}\`. The body must include a summary, the files changed, the test/shellcheck/impacted-suite results, the line \`cloud-pilot: ${t.key} (chief ${o.chiefId ?? 'unknown'})\`, the line \`completes-ticket: ${completes}\` a \`## Jira steps not done\` section listing each Jira step you skipped (write "none" if you did them all), and a \`## Ticket coverage\` section: one line per ask of the ticket, each ending \`done\` or \`deferred → HIMMEL-<n>\`. The asks:
-
-${coverage}
-
-8. Turn on \`/autofix-pr\` for the PR, so you fix your own CI reds and review comments.
-9. Do NOT merge, do NOT request reviewers, and do NOT touch any other file.
-10. Report (this replaces the handover doc): post ONE top-level PR comment whose first line is \`CLOUD-DONE <your session URL>\` followed by the PR head SHA and the test results, then, if the Atlassian MCP tools are listed, comment on ${t.key} with the PR URL (otherwise add that comment to \`## Jira steps not done\`). Leave the ticket \`In Progress\`: the local shepherd closes it at merge. Once a local shepherd comments on the PR, stop pushing to the branch. If you are blocked on a question, post it instead as a \`CLOUD-BLOCKED <your session URL>\` PR comment (a ${t.key} comment if no PR exists yet and the Atlassian MCP tools are listed; otherwise state the blocker in your final output) and end the session.
-
-When done, print the PR URL, the branch, the commit SHA, and a 3-line summary.
-`;
-}
-
-export function launchLine(briefPath) {
-  const p = /^[\w./+@:-]+$/.test(briefPath) ? briefPath : `'${briefPath.replace(/'/g, `'\\''`)}'`;
-  return `konsole --separate -e claude --cloud "$(cat ${p})" --permission-mode auto`;
 }
 
 let primaryRoot;
@@ -421,8 +352,8 @@ function main(argv) {
       return 2;
     } else keys.push(a);
   }
-  if (!keys.length || (!opt.classifyOnly && (!opt.bucket || !opt.chief))) {
-    process.stderr.write('usage: cloud-route.mjs [--classify-only] --bucket <dir> --chief <id> [--held <file>] [--spec <json>] HIMMEL-<n>...\n');
+  if (!keys.length || !opt.classifyOnly) {
+    process.stderr.write('usage: cloud-route.mjs --classify-only [--held <file>] [--spec <json>] HIMMEL-<n>...\n');
     return 2;
   }
   const spec = opt.spec ? JSON.parse(readFileSync(opt.spec, 'utf8')) : {};
@@ -435,9 +366,6 @@ function main(argv) {
   let treeUnknown = false;
   try { tree = baseTree(); } catch (e) { treeUnknown = true; process.stderr.write(`cloud-route: git failed, file tree unknown — ${e.message.split('\n')[0]}\n`); }
   const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedFor: keySearch(run), tree, treeUnknown };
-  const date = new Date().toISOString().slice(0, 10);
-  const launches = [];
-  const pending = [];
 
   const batch = keys.length > 1 ? fetchTickets(keys) : null;
   for (const [i, key] of keys.entries()) {
@@ -447,25 +375,7 @@ function main(argv) {
     const v = classifyTicket(t, ctx);
     process.stdout.write(`${key}\t${v.class}\t${v.reason}\n`);
     if (v.class === 'CLOUD-OK') held.push(...v.files.map((file) => ({ file, why: `routed ${key} this run` })));
-    let brief = null;
-    let text = null;
-    if (!opt.classifyOnly) {
-      if (v.class === 'CLOUD-OK') {
-        requireCompletes(key, s.completes);
-        brief = join(resolve(opt.bucket), `cloud-brief-${key}.md`);
-        const exists = (f) => existsSync(join(REPO, f));
-        text = buildBrief({ ...t, files: v.files }, { chiefId: opt.chief, date, exists, change: s.change, branchType: s.branchType, completes: s.completes });
-        launches.push(launchLine(brief));
-      }
-      pending.push({ brief, text, record: JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n' });
-    }
   }
-  if (pending.length) mkdirSync(opt.bucket, { recursive: true });
-  for (const p of pending) {
-    if (p.brief) writeFileSync(p.brief, p.text);
-    appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), p.record);
-  }
-  if (launches.length) process.stdout.write(`\nOperator launch lines (run each in your terminal; this tool never launches):\n${launches.join('\n')}\n`);
   return 0;
 }
 
