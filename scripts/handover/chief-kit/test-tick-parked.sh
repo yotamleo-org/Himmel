@@ -6,6 +6,10 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
+# shellcheck source=../../lib/canon-path.sh
+. "$HERE/../../lib/canon-path.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -78,21 +82,21 @@ printf '%s\n' '# chief' '' '## Live state' \
     'pool-disposition: ACME-8002 question decision 936 chief live proof owed' \
     '' '## Results' > "$DOC3"
 lh="$(printf 'ACME-%s question decision 936 chief live proof owed' 8001 | sha256sum | cut -c1-12)"
-stale_name="tick-pool-stale-$(printf '%s\n%s' "$(realpath -m "$DOC3")" "$(realpath -m "$PM")" | cksum | cut -d' ' -f1).out"
+stale_name="tick-pool-stale-$(printf '%s\n%s' "$(canon_path_partial "$DOC3")" "$(canon_path_partial "$PM")" | cksum | cut -d' ' -f1).out"
 printf '# mirror=%s\n# stale-file=%s/%s\nSTALE-DISPOSITION ACME-8001 line=%s ACME-901=Done\npool-stale=1:ACME-8001\npool-changed=0\nresidual-unversioned=skip\n' \
-    "$(realpath -m "$PM")" "$ST" "$stale_name" "$lh" > "$ST/$stale_name"
+    "$(canon_path_partial "$PM")" "$ST" "$stale_name" "$lh" > "$ST/$stale_name"
 stale="$(NEXT_DISPATCH_MIRROR="$PM" TICK_STATE_DIR="$ST" DOC='' bash "$SUT" --pool-dispositions --doc "$DOC3" < "$W/pool25.rows" 2>/dev/null)"
 same 'a stale line is not fresh: its key is not parked' "$(count_line "$stale" pool-parked 8001)" 0
 same 'a fresh line beside it still parks' "$(count_line "$stale" pool-parked 8002)" 1
 
 launch_log="$W/chief-work/chain/ACME-9-N1-x.launch.log"
 mkdir -p "$W/chief-work/chain"
-: > "$launch_log"; touch -d '2 hours ago' "$launch_log"
+: > "$launch_log"; portable_touch_ago 120 "$launch_log"
 TM="$W/tick-mirror/HIMMEL"; mkdir -p "$TM"
 TS="$W/tick-state"; mkdir -p "$TS"
 seed_fresh_pool_snapshot() {
     local base
-    base="$TS/tick-pool-$(printf '%s\n%s' "$(realpath -m "$1")" "$TM" | cksum | cut -d' ' -f1)"
+    base="$TS/tick-pool-$(printf '%s\n%s' "$(canon_path_partial "$1")" "$TM" | cksum | cut -d' ' -f1)"
     cp "$2" "$base.rows"
 }
 tick() { NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_NO_SCAN=1 bash "$SUT" --doc "$1" 2>/dev/null; }
@@ -163,7 +167,7 @@ pd() {
         bash "$SUT" --pool-dispositions ${docarg[@]+"${docarg[@]}"} < "$3" 2> /dev/null  # read-sink-ok: a snapshot fixture this suite wrote under its own temp root
 }
 rtick() {
-    cp "$3" "$RS/tick-pool-$(printf '%s\n%s' "$(realpath -m "$2")" "$RM" | cksum | cut -d' ' -f1).rows"
+    cp "$3" "$RS/tick-pool-$(printf '%s\n%s' "$(canon_path_partial "$2")" "$RM" | cksum | cut -d' ' -f1).rows"
     NEXT_DISPATCH_MIRROR="$RM" TICK_STATE_DIR="$RS" HIMMEL_RELEASE_STATE_DIR="$1" READINESS_NOW_EPOCH=$RDN TICK_NO_SCAN=1 \
         bash "$SUT" --doc "$2" 2> /dev/null
 }
@@ -242,8 +246,8 @@ printf '%s\n' '# chief' '' '## Live state' \
 printf 'CLOSE-OR-DISPATCH ACME-8001 the ticket is done in all but name\n' > "$T5/a/focus-drift.txt"
 lh5="$(printf '%s question decision 964 waiting on the operator ruling' "$K3" | sha256sum | cut -c1-12)"
 st5="$T5/a/state"; mkdir -p "$st5"
-stale5="tick-pool-stale-$(printf '%s\n%s' "$(realpath -m "$T5/a/chief.md")" "$(realpath -m "$RM")" | cksum | cut -d' ' -f1).out"
-printf '# mirror=%s\nSTALE-DISPOSITION ACME-8003 line=%s ACME-901=Done\npool-stale=1:ACME-8003\npool-changed=0\nresidual-unversioned=skip\n' "$(realpath -m "$RM")" "$lh5" > "$st5/$stale5"
+stale5="tick-pool-stale-$(printf '%s\n%s' "$(canon_path_partial "$T5/a/chief.md")" "$(canon_path_partial "$RM")" | cksum | cut -d' ' -f1).out"
+printf '# mirror=%s\nSTALE-DISPOSITION ACME-8003 line=%s ACME-901=Done\npool-stale=1:ACME-8003\npool-changed=0\nresidual-unversioned=skip\n' "$(canon_path_partial "$RM")" "$lh5" > "$st5/$stale5"
 pd5() { NEXT_DISPATCH_MIRROR="$RM" TICK_STATE_DIR="$st5" HIMMEL_RELEASE_STATE_DIR="$T5/a/rel" READINESS_NOW_EPOCH=$RDN DOC='' bash "$SUT" --pool-dispositions --doc "$T5/a/chief.md" < "$W/pool25.rows" 2> /dev/null; }
 mkdir -p "$T5/a/rel/v1"
 base5="$(pd5)"

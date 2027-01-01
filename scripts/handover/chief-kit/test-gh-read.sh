@@ -171,7 +171,7 @@ run_gh_read "$W/root" pr view 12
 lacks "B2 the token is not in argv" "$READTOK" "$(sed 's/^tok=[^ ]* //' "$GHLOG")"
 lacks "B2b the token is not in the stderr" "$READTOK" "$(cat "$W/err")"
 for f in scripts/check-ci.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/tick.sh \
-        scripts/handover/generate-morning-briefing.sh scripts/handover/merge-fork-pr.sh \
+        scripts/handover/merge-fork-pr.sh \
         scripts/handover/merge-forward-check.sh scripts/handover/merge-on-green.sh scripts/handover/pr-merge.sh \
         scripts/handover/chief-kit/auto-go.sh scripts/handover/chief-kit/board.mjs scripts/handover/chief-kit/cancel-runs.sh \
         scripts/handover/chief-kit/chain-graph.py scripts/handover/chief-kit/chain-plan-core.sh scripts/handover/chief-kit/chief-wait.sh \
@@ -326,6 +326,9 @@ check "G6h a query value with a space is dropped whole" "main core http404 api s
 : > "$W/used"
 GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/contents/ghp_SECRETDUMMY0123456789" >/dev/null 2>&1
 check "G6g a prefixed token in the path is masked" "main core http404 api repos/o/r/contents/<redacted>" "$(sed -n 2p "$W/used")"
+: > "$W/used"
+GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/contents/ghs""_$(printf 'a_b.c-%.0s' $(seq 1 20))eeee" >/dev/null 2>&1
+check "G6i a long app token in the path is masked whole" "main core http404 api repos/o/r/contents/<redacted>" "$(sed -n 2p "$W/used")"
 : > "$W/used"
 GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/contents/$(printf 'a%.0s' $(seq 1 200))" >/dev/null 2>&1
 check "G6d the summary is cut at 120 characters" "120" "$(sed -n 2p "$W/used" | cut -d' ' -f4- | tr -d '\n' | wc -c | tr -d ' ')"

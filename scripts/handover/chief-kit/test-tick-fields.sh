@@ -25,6 +25,8 @@ KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -448,7 +450,7 @@ rm -f "$wto_cache_f"
 printf '#!/bin/sh\necho $$ > "%s"\nexec sleep 100\n' "$W/wto-slow.pid" > "$W/wto-probe-slow.sh"
 printf '#!/bin/sh\necho x >> "%s"\nexit 3\n' "$W/wto-runs" > "$W/wto-probe-count.sh"
 printf 'ORPHAN /w/a branch=x dirty=0 ahead=1 idle=2d\nORPHAN /w/b branch=y dirty=0 ahead=0 idle=3d\n' > "$wto_cache_f"
-touch -d '2 hours ago' "$wto_cache_f"
+portable_touch_ago 120 "$wto_cache_f"
 rm -f "$W/wto-slow.pid"
 wto_t0=$SECONDS
 wto_slow="$(TICK_DEADLINE_SEC=30 TICK_SECTION_WAIT=2 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-slow.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
@@ -465,7 +467,7 @@ TICK_WT_ORPHANS_FAIL_TTL=0 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$
 same 'a failed sweep is re-run once its negative TTL has passed' "$(wc -l < "$W/wto-runs" 2>/dev/null | tr -d ' ')" '2'
 rm -f "$wto_cache_f" "$wto_cache_f.fail" "$W/wto-slow.pid"
 printf '# clean\n' > "$wto_cache_f"
-touch -d '2 hours ago' "$wto_cache_f"
+portable_touch_ago 120 "$wto_cache_f"
 wto_slow0="$(TICK_DEADLINE_SEC=30 TICK_SECTION_WAIT=2 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-slow.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'a stale clean reading shows its age, never a current all-clear' "$wto_slow0" ' wt-orphans=0@2h'
 if [ -s "$W/wto-slow.pid" ]; then kill "$(cat "$W/wto-slow.pid")" 2>/dev/null || true; fi  # swallow-ok: the stub may already be gone
@@ -622,7 +624,7 @@ contains 'verbose labels the stall field' "$(t6049 --verbose)" 'stall: 2887:conf
 same 'a failing probe with nothing cached reads stall=?' "$(ST_FAIL=1 t6049 | stall_of)" '?'
 rm -f "$st6049/count" "$st6049/cache"
 ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6049/cache" TICK_STALL_TTL_MIN=60 bash "$SUT" >/dev/null 2>&1
-touch -d '3 hours ago' "$st6049/cache"
+portable_touch_ago 180 "$st6049/cache"
 same 'a failing probe after the TTL emits the last cached value' "$(ST_FAIL=1 ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6049/cache" TICK_STALL_TTL_MIN=60 bash "$SUT" 2>/dev/null | stall_of)" '2887:conflict,2869:ci-slow'
 : > "$st6049/count"
 ST_FAIL=1 ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6049/cache" TICK_STALL_TTL_MIN=60 bash "$SUT" >/dev/null 2>&1
@@ -655,7 +657,7 @@ rm -f "$dr7849/count" "$dr7849/cache"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" >/dev/null 2>&1
 same 'the second tick inside the TTL serves the cached ids' "$(DR_FAIL=1 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" 2>/dev/null | doctor_of)" 'C16-hooks,C77-bridge-stale'
 same 'two ticks inside the TTL run the doctor once' "$(wc -l < "$dr7849/count" | tr -d ' ')" '1'
-touch -d '3 hours ago' "$dr7849/cache"
+portable_touch_ago 180 "$dr7849/cache"
 same 'a failing doctor after the TTL emits the last cached ids' "$(DR_FAIL=1 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" 2>/dev/null | doctor_of)" 'C16-hooks,C77-bridge-stale'
 same 'a missing doctor script leaves doctor= off the line' "$(TICK_DOCTOR_CMD="$dr7849/no-such-doctor" TICK_DOCTOR_CACHE="$dr7849/none" bash "$SUT" 2>/dev/null | doctor_of)" ''
 rm -f "$dr7849/count" "$dr7849/slow".*
@@ -672,7 +674,7 @@ mkdir "$dr7849/held.cache.run"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_WAIT_SEC=1 TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/held-line" 2>/dev/null
 same 'a live run directory keeps a second tick from starting a run' "$(cat "$dr7849/count" 2>/dev/null | wc -l | tr -d ' ')" '0'
 same 'a tick waiting on a run another tick holds reads doctor=?' "$(doctor_of < "$dr7849/held-line")" '?'
-touch -d '20 minutes ago' "$dr7849/held.cache.run"
+portable_touch_ago 20 "$dr7849/held.cache.run"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/lost-line" 2>/dev/null
 same 'a run directory older than 15 minutes is a lost run and a new one starts' "$(doctor_of < "$dr7849/lost-line")" 'C16-hooks,C77-bridge-stale'
 
@@ -723,10 +725,14 @@ cpu9342() {
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
 spin9342='i=0; while [ $i -lt 2000000 ]; do i=$((i+1)); done'
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
-nice9342='[ -z "${NICE_OUT:-}" ] || sed "s/.*) //" /proc/$$/stat | cut -d" " -f17 >"$NICE_OUT"'
+nice9342='[ -z "${NICE_OUT:-}" ] || ps -p "$$" -o nice= | tr -d "[:space:]" >"$NICE_OUT"'
 stub_niced_10_below_suite9342() {
-    local got want
-    got="$(cat "$1" 2>/dev/null)"; want=$(( $(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f17) + 10 )); [ "$want" -le 19 ] || want=19
+    local got want parent_nice
+    got="$(cat "$1" 2>/dev/null)"
+    parent_nice="$(ps -p "$$" -o nice= | tr -d '[:space:]')" || return 1
+    case "$parent_nice" in '' | *[!0-9-]*) return 1 ;; esac
+    want=$((parent_nice + 10))
+    [ "$want" -le 19 ] || want=19
     case "$got" in '' | *[!0-9-]*) return 1 ;; esac
     [ "$got" -ge "$want" ]
 }
@@ -1129,7 +1135,7 @@ same 'RED control: a healthy budget judges the merged PR stale' "$(ps_run 4000 |
 st_tick() {
     local d="$W/st-$1"
     rm -rf "$d"; seed_floor "$d" "$1"
-    printf '2887:conflict' > "$W/stall-q.cache"; touch -d '3 hours ago' "$W/stall-q.cache"
+    printf '2887:conflict' > "$W/stall-q.cache"; portable_touch_ago 180 "$W/stall-q.cache"
     : > "$W/qstub.log"
     q_tick "$d" TICK_STALL_PROBE="$HERE/pr-stall.sh" TICK_STALL_CACHE="$W/stall-q.cache" TICK_STALL_TTL_MIN=60 | stall_of
 }
@@ -1204,16 +1210,19 @@ not_contains "chief-wait's key field list gains no quota" "$q_key_line" 'quota'
 fr_build="$W/fr-build.py"
 cat > "$fr_build" <<'PY'
 import json, socket, sys
-bucket, target, mode = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+sys.path.insert(0, sys.argv[1])
+from fleet_runtime import boot_id, proc_fields
+
+bucket, target, mode = sys.argv[2], int(sys.argv[3]), sys.argv[4]
 host = socket.gethostname()
-boot = open('/proc/sys/kernel/random/boot_id').read().strip()
+boot = boot_id()
 def ident(pid, dead):
     if dead:
         return {'host': host, 'boot': boot, 'pid': pid, 'start': '1'}
-    start = open('/proc/%d/stat' % pid).read().rsplit(')', 1)[1].split()[19]
+    start = proc_fields(pid)[2]
     return {'host': host, 'boot': boot, 'pid': pid, 'start': start}
 attempts = {}
-for spec in sys.argv[4:]:
+for spec in sys.argv[5:]:
     aid, kind, pid = spec.split(':')
     pid = int(pid)
     attempts[aid] = {'attempt_id': aid, 'phase': 'unknown' if kind == 'unknown' else 'launched', 'doc': bucket + '/' + aid + '.md', 'name': 'HIMMEL-' + aid,
@@ -1224,6 +1233,7 @@ json.dump({'schema': 1, 'family': 'fam', 'mode': mode, 'generation': 1, 'target'
            'updated': '2026-11-26T00:00:00Z', 'reason': 'test', 'attempts': attempts}, open(bucket + '/fleet-control.json', 'w'))
 json.dump({'schema': 1, 'workers': [], 'control': {'family': 'fam', 'anchor': bucket + '/fleet-control.json'}}, open(bucket + '/chief.fleet.json', 'w'))
 PY
+fr_fixture() { python3 -I -B "$fr_build" "$HERE/../../lib" "$@"; }
 sleep 300 & fr_live=$!
 { true & fr_dead=$!; wait "$fr_dead"; } 2>/dev/null
 fr_root="$(cd "$W" && pwd -P)"
@@ -1236,9 +1246,9 @@ fr_tick() {
 }
 fr_census='bank-preflight: FLEET native=31 claudex=0 openrouter=0 reserved=0 total=31/50'
 mkdir -p "$fr_root/fr-low" "$fr_root/fr-eq" "$fr_root/fr-high"
-python3 -I "$fr_build" "$fr_root/fr-low" 35 active "live1:live:$fr_live"
-python3 -I "$fr_build" "$fr_root/fr-eq" 50 active "live1:live:$fr_live"
-python3 -I "$fr_build" "$fr_root/fr-high" 60 active "live1:live:$fr_live"
+fr_fixture "$fr_root/fr-low" 35 active "live1:live:$fr_live"
+fr_fixture "$fr_root/fr-eq" 50 active "live1:live:$fr_live"
+fr_fixture "$fr_root/fr-high" 60 active "live1:live:$fr_live"
 fr_low="$(fr_tick "$fr_census" "$fr_root/fr-low/chief.fleet.json")"
 contains 'a family target of 35 under a policy cap of 50 reads fleet=<live>/35' "$fr_low" ' fleet=31/35'
 contains 'the line names the policy cap beside the family target' "$fr_low" 'policy-cap=50'
@@ -1259,27 +1269,27 @@ not_contains 'an unmanaged manifest: no stale-attempts field' "$fr_unbound" 'sta
 contains 'only live records: stale-attempts=0' "$fr_low" 'stale-attempts=0'
 not_contains 'only live records: no stale-attempts wake line' "$fr_low" 'ACTION stale-attempts'
 mkdir -p "$fr_root/fr-stale"
-python3 -I "$fr_build" "$fr_root/fr-stale" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+fr_fixture "$fr_root/fr-stale" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
 fr_before="$(cksum "$fr_root/fr-stale/fleet-control.json" "$fr_root/fr-stale/chief.fleet.json" | tr -d '\n')"
 fr_stale="$(fr_tick "$fr_census" "$fr_root/fr-stale/chief.fleet.json")"
 contains 'one launched record whose session is gone: stale-attempts=1' "$fr_stale" 'stale-attempts=1'
 contains 'a wake line names fleet-manifest.sh runtime ack' "$fr_stale" 'ACTION stale-attempts=1:'
 contains 'the wake line points at the read-only ack listing' "$fr_stale" 'fleet-manifest.sh runtime ack --read-only --manifest'
 mkdir -p "$fr_root/fr-unk"
-python3 -I "$fr_build" "$fr_root/fr-unk" 35 active "live1:live:$fr_live" "lost1:unknown:$fr_dead"
+fr_fixture "$fr_root/fr-unk" 35 active "live1:live:$fr_live" "lost1:unknown:$fr_dead"
 contains 'an unknown attempt whose session is gone counts too: stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-unk/chief.fleet.json")" 'stale-attempts=1'
 same 'a tick settles and edits no record: fleet-control.json and the manifest are byte-identical' "$(cksum "$fr_root/fr-stale/fleet-control.json" "$fr_root/fr-stale/chief.fleet.json" | tr -d '\n')" "$fr_before"
 unset TICK_FLEET_RT_TTL
 mkdir -p "$fr_root/fr-cache" "$fr_root/fr-nocache"
-python3 -I "$fr_build" "$fr_root/fr-cache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+fr_fixture "$fr_root/fr-cache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
 contains 'cache: the first read finds the one gone session' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=1'
-python3 -I "$fr_build" "$fr_root/fr-cache" 40 active "live1:live:$fr_live"
+fr_fixture "$fr_root/fr-cache" 40 active "live1:live:$fr_live"
 fr_moved="$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")"
 contains 'cache: a control rewrite inside the window is read at once, stale-attempts=0' "$fr_moved" 'stale-attempts=0'
 contains 'cache: the rewritten family target is read at once' "$fr_moved" ' fleet=31/40(policy-cap=50)'
 mkdir -p "$fr_root/fr-live"
 sleep 300 & fr_ended=$!
-python3 -I "$fr_build" "$fr_root/fr-live" 35 active "live1:live:$fr_live" "wait1:live:$fr_ended"
+fr_fixture "$fr_root/fr-live" 35 active "live1:live:$fr_live" "wait1:live:$fr_ended"
 contains 'cache: a session that is still running is not stale' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=0'
 kill "$fr_ended" 2>/dev/null
 wait "$fr_ended" 2>/dev/null
@@ -1287,7 +1297,7 @@ contains 'cache: a session that ended inside the window keeps the cached stale-a
 export TICK_FLEET_RT_TTL=0
 contains 'control: a zero window finds the ended session, stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=1'
 unset TICK_FLEET_RT_TTL
-python3 -I "$fr_build" "$fr_root/fr-nocache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+fr_fixture "$fr_root/fr-nocache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
 mv "$fr_root/fr-nocache/fleet-control.json" "$fr_root/fr-nocache/fleet-control.json.away"
 contains 'cache control: an unreadable control record reads stale-attempts=?' "$(fr_tick "$fr_census" "$fr_root/fr-nocache/chief.fleet.json")" 'stale-attempts=?'
 mv "$fr_root/fr-nocache/fleet-control.json.away" "$fr_root/fr-nocache/fleet-control.json"
@@ -1331,7 +1341,7 @@ contains '11376 a stale line whose count disagrees with its keys reads unowned=?
 printf '# chief\n\nfocus-version: v9.9.9\nqueue: wake=done:'"$KP"'-9102-S1 and '"$KP"'-9101x\n' > "$un_dir/chief.md"
 printf 'status=ok\ngen=1\ndirty=\nstale=2:'"$KP"'-9101,'"$KP"'-9102\n' > "$un_dir/focus-state"
 contains '11376 a longer token that starts with the key does not queue it' "$(un_tick)" ' unowned=2:'"$KP"'-9101,'"$KP"'-9102'
-touch -d '-1 hour' "$un_dir/focus-state"
+portable_touch_ago 60 "$un_dir/focus-state"
 printf 'sdrift=unknown\n' > "$un_dir/focus-drift.txt"
 un_partial="$(un_tick)"
 contains '11376 control: the newer drift file is the stale feed' "$un_partial" ' stale=partial:0:'

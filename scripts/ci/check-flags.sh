@@ -1,23 +1,22 @@
 #!/usr/bin/env bash
-# scripts/ci/check-flags.sh — the feature-flag registry check. Fails on:
-#   expired      a scripts/lib/flags.tsv row whose expires date has passed (14 days from birth)
-#   unregistered a flag read in code (himmel_flag <n>, himmel_flag("n"), himmelFlag('n'),
-#                HIMMEL_FLAG_<N>) that the registry does not list
-#   unread       a registered flag that no code reads
-#   forbidden    a behaviour flag read on a trust path or one of its literal helpers,
-#                an operator flag read via env, or a behaviour flag read via policy
-#   malformed / duplicate   invalid lifecycle, expiry, scope, name, default or duplicate
-#
-# Usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]
-# Not a read: the readers (scripts/lib/flags.{sh,py,mjs}), the registry, this script, markdown,
-# and test files (test-*, *.test.*, fixtures/, tests/): a suite sets a flag to exercise both states.
-#
-#
-# A flag with 3 days or fewer left prints `WARN flag <name> expires <date> (in <n> days)` and does not fail.
-#
-# Exit: 0 clean; 1 findings (one `FAIL <class>: ...` line each); 2 usage or unreadable registry.
 # Platform guard: POSIX bash 3.2+, git or find, grep, awk, xargs.
+# The feature-flag registry check.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-flags.sh: the feature-flag registry check over scripts/lib/flags.tsv.
+Usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]
+Fails on: an expired row or a rollout longer than 14 days; a flag read in code but not registered;
+a registered flag no code reads; a behaviour flag read on a trust path or its helpers or through the
+policy reader; an operator flag read from the environment; a malformed or duplicate row.
+Markdown, test files, the flag readers and this check do not count as reads. A flag with 3 days or
+fewer left prints a WARN line and does not fail.
+Exit: 0 clean, 1 findings (FAIL lines), 2 usage or cannot evaluate.
+EOF
+  exit 2 ;;
+esac
 export LC_ALL=C
 
 usage() { echo "usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]" >&2; exit 2; }

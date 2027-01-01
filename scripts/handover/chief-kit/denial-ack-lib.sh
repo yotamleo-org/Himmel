@@ -1,32 +1,7 @@
 #!/usr/bin/env bash
 # denial-ack-lib.sh — Sourced by chief-wait.sh (writes a
 # page record when it pages a denial), ack-denial.sh (writes an ack record) and
-# headed-arm-worker.sh (refuses a re-dispatch while a page is un-acked). Never
-# executed directly. bash 3.2-safe.
-#
-# Records live in ONE directory, ${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}
-# (dir 0700, files 0600), files per worker key:
-#   <key>.page        written by chief-wait.sh when it pages a SHIP-STEP/PAUSE-RISK rise
-#   <key>.ack         written by ack-denial.sh when the operator has looked
-#   <key>.<ts>.wack   written once by chief-wait.sh (by=waiter-progress) for the page of that
-#                     ts when every denial behind it was "Classifier unavailable" and the
-#                     worker committed after it; it never touches .ack. The same record with
-#                     by=waiter-no-session retires a page whose worktree slug has no live
-#                     process holding it (the session is gone)
-# All are `name=value` lines: leg=, count=, class=, ts= (epoch seconds), [win= | by=].
-#
-# The records hold the worker label, count and class ONLY -- exactly what the
-# Telegram page carries. Nothing here reads the classifier-denial log (its
-# command and reason fields stay on the host, in the four files the reader-pin
-# test allows); the class arrives from tick.sh's `denials=` field via
-# chief-wait.sh, which is the only writer of a page record.
-#
-# A worker is un-acked when its .page ts is newer than its .ack ts (or no .ack exists), its
-# <key>.<ts>.wack is absent or stores another ts, and the page class is SHIP-STEP or PAUSE-RISK. Every reader
-# FAILS OPEN: a missing dir, a missing or garbled page record or a non-numeric page ts = not
-# un-acked; a missing or garbled ack record counts as no ack. headed-arm-worker.sh also fails closed on an existing page record (denial_record_problem).
-#
-
+# headed-arm-worker.sh (refuses a re-dispatch while a page is un-acked).
 # shellcheck source=../../lib/prim.sh
 . "$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../../lib/prim.sh" || return 1
 

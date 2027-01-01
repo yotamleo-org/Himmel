@@ -10,22 +10,20 @@
 # ~/.config/himmel/release/ (the signing keys) are written only by the Jira
 # CLI's `release` op, never by a raw tool write.
 #
-# Mode 2, the release-manager session: headed-arm-worker.sh --profile
-# release-manager exports HIMMEL_RELEASE_MANAGER=1, HIMMEL_RM_DOC and
-# HIMMEL_RM_RELEASE; this guard then holds the session to its Jira, file and
+# Mode 2, the release-manager session: with HIMMEL_RELEASE_MANAGER=1,
+# HIMMEL_RM_DOC and HIMMEL_RM_RELEASE set, this guard holds the session to its Jira, file and
 # MCP allowlists.
 #
-# Mode 3, the signer session (the chief-split signing addendum): headed-arm.sh
-# --role signer exports HIMMEL_SIGNER=1 and the HIMMEL_SIGN_KEY, _RELEASE, _SPEC,
-# _PLAN, _SPEC_RETURN and _PLAN_RETURN values, plus HIMMEL_SIGNER_DOC; this guard
-# then holds the session to the one sign command, its own doc, one new decision
+# Mode 3, the signer session (the chief-split signing addendum): with
+# HIMMEL_SIGNER=1 and the HIMMEL_SIGN_KEY, _RELEASE, _SPEC,
+# _PLAN, _SPEC_RETURN and _PLAN_RETURN values, plus HIMMEL_SIGNER_DOC set, this guard
+# holds the session to the one sign command, its own doc, one new decision
 # file and its own scratchpad. It runs ahead of the mode 1 "release" prefilter.
 #
 # Delivered by the himmel-ops PLUGIN lane so mode 1 fires in every session,
 # inside a checkout or not. The plugin copy is byte-identical to this file.
 #
-# Platform guard: any POSIX bash 3.2+. The release-manager lane
-# (headed-arm-worker.sh) is Linux-only.
+# Platform guard: any POSIX bash 3.2+.
 #
 # TRIP CONDITION, mode 1 (any session; a payload not containing "release" is
 # skipped before parsing):
@@ -99,9 +97,8 @@
 # reader even when it passes here.
 #
 # BYPASS: mode 1 has no in-session bypass — the release CLI is the writer, and
-# an operator's own terminal is not hooked. Mode 2: launch the session without
-# --profile release-manager (the marker is then unset). Mode 3: launch the
-# session without --role signer (HIMMEL_SIGNER is then unset).
+# an operator's own terminal is not hooked. Modes 2 and 3: start the session
+# without the marker.
 #
 # Bash 3.2-compatible. Exit codes: 0 allow (no output); 2 deny (JSON
 # hookSpecificOutput with permissionDecision "deny" on stdout,

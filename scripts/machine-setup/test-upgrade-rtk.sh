@@ -32,6 +32,7 @@ assert_contains() {
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/upgrade-rtk-test.XXXXXX")"
 cleanup() { rm -rf "$TMP_ROOT" 2>/dev/null || true; }
 trap cleanup EXIT
+export HIMMEL_STATE_DIR="$TMP_ROOT/state"
 
 BIN_DIR="$TMP_ROOT/bin"
 mkdir -p "$BIN_DIR"
@@ -176,22 +177,63 @@ case "$SRC" in
   *) fail "the .deb download curl call is missing --max-time" ;;
 esac
 
-echo "[test-upgrade-rtk] concurrency lock: a held lock refuses fast (rc=3), touches nothing (CR round 4)"
+echo "[test-upgrade-rtk] one upgrade at a time: a second run refuses fast (rc=3) and touches nothing"
+RUNS="$TMP_ROOT/runs"; mkdir -p "$RUNS" "$HIMMEL_STATE_DIR"
+LOCK="$HIMMEL_STATE_DIR/rtk-upgrade.lock"
+upgrade_with() {
+  env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_LATEST_TAG=v0.44.0 RTK_DOWNLOAD_CMD="$1" bash "$UPGRADE"
+}
+cat > "$RUNS/slow.sh" <<EOF
+: > "$RUNS/in"
+i=0; while [ \$i -lt 200 ] && [ ! -e "$RUNS/go" ]; do sleep 0.1; i=\$((i + 1)); done
+exit 1
+EOF
 reset_fixture
-LOCK_DIR="$INSTALL_DIR.lock"
-mkdir -p "$LOCK_DIR"
-printf 'pid=%s\nhost=held-by-this-test\nstarted=%s\n' "$$" "$(date +%s)" > "$LOCK_DIR/owner"
+upgrade_with "sh '$RUNS/slow.sh'" > /dev/null 2>&1 &
+slow=$!
+i=0; while [ "$i" -lt 100 ] && [ ! -e "$RUNS/in" ]; do sleep 0.1; i=$((i + 1)); done
+if [ -e "$RUNS/in" ]; then pass "the first run is inside its install step"; else fail "fixture: the first run never reached its install step"; fi
+touch -t 202001010000 "$LOCK"
 before="$(cat "$RTK_FIXTURE")"
 out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_INSTALL_DIR="$INSTALL_DIR" \
       RTK_LATEST_TAG=v0.44.0 RTK_DOWNLOAD_CMD="bash '$FIX_DIR/install-ok.sh'" \
       bash "$UPGRADE" 2>&1); rc=$?
-assert_rc "lock held -> rc 3" 3 "$rc"
-assert_contains "lock-held message names the lock path" "$LOCK_DIR" "$out"
-after="$(cat "$RTK_FIXTURE")"
-if [ "$before" = "$after" ]; then pass "held lock left the live binary untouched"; else fail "held lock did NOT prevent the live binary from being overwritten"; fi
-if [ -e "$INSTALL_DIR/rtk.pre-upgrade.bak" ]; then fail "held lock did NOT prevent a backup from being written"; else pass "held lock left no backup file"; fi
-if [ -e "$FIX_DIR/invoked-ok" ]; then fail "held lock did NOT prevent the install step from running"; else pass "held lock never invoked the install step"; fi
-rm -rf "$LOCK_DIR"
+assert_rc "a running upgrade keeps its lock, however old the lock file is -> rc 3" 3 "$rc"
+assert_contains "the message names the lock path" "$LOCK" "$out"
+if [ "$before" = "$(cat "$RTK_FIXTURE")" ]; then pass "the second run left the live binary untouched"; else fail "the second run overwrote the live binary"; fi
+if [ -e "$INSTALL_DIR/rtk.pre-upgrade.bak" ]; then fail "the second run wrote a backup"; else pass "the second run left no backup file"; fi
+if [ -e "$FIX_DIR/invoked-ok" ]; then fail "the second run ran the install step"; else pass "the second run never invoked the install step"; fi
+printf '#!/bin/sh\n: > "%s/version-read"\nexec "%s" "$@"\n' "$RUNS" "$RTK_FIXTURE" > "$RUNS/rtk-spy"; chmod +x "$RUNS/rtk-spy"
+RTK_BIN="$RUNS/rtk-spy" upgrade_with false > /dev/null 2>&1; rc=$?
+if [ "$rc" = 3 ] && [ ! -e "$RUNS/version-read" ]; then pass "a run without the lock does not read the installed version"; else fail "a run without the lock read the installed version (rc=$rc)"; fi
+: > "$RUNS/go"; wait "$slow"
+RTK_BIN="$RUNS/rtk-spy" upgrade_with false > /dev/null 2>&1
+if [ -e "$RUNS/version-read" ]; then pass "control: the run with the lock reads it"; else fail "control: the run with the lock did not read the installed version"; fi
+cat > "$RUNS/orphan.sh" <<EOF
+( i=0; while [ \$i -lt 300 ] && [ ! -e "$RUNS/orphan-go" ]; do sleep 0.1; i=\$((i + 1)); done ) > /dev/null 2>&1 &
+exit 1
+EOF
+upgrade_with "sh '$RUNS/orphan.sh'" > /dev/null 2>&1
+upgrade_with false > /dev/null 2>&1; rc=$?
+assert_rc "an install that outlives its run keeps the next run away -> rc 3" 3 "$rc"
+: > "$RUNS/orphan-go"
+i=0; while [ "$i" -lt 50 ]; do upgrade_with false > /dev/null 2>&1; rc=$?; [ "$rc" = 3 ] || break; sleep 0.2; i=$((i + 1)); done
+assert_rc "and once it ends the lock is free -> rc 4" 4 "$rc"
+
+together=0 none=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  rm -rf "${RUNS:?}"/*; reset_fixture
+  echo "left behind by a run that is gone" > "$LOCK"; touch -t 202001010000 "$LOCK"
+  cat > "$RUNS/race.sh" <<EOF
+echo x >> "$RUNS/entered"
+i=0; while [ \$i -lt 1200 ] && [ ! -e "$RUNS/done" ] && [ "\$(grep -c x "$RUNS/entered")" -lt 2 ]; do sleep 0.05; i=\$((i + 1)); done
+exit 1
+EOF
+  for _ in a b; do { upgrade_with "sh '$RUNS/race.sh'" > /dev/null 2>&1; : > "$RUNS/done"; } & done
+  wait
+  case "$(grep -c x "$RUNS/entered" 2>/dev/null)" in 1) ;; 2) together=$((together + 1)) ;; *) none=$((none + 1)) ;; esac
+done
+if [ "$together.$none" = 0.0 ]; then pass "20 of 20 times one of two runs started together went ahead, past a left-over lock file"; else fail "of 20 tries both runs went ahead $together times, neither $none times"; fi
 
 echo "[test-upgrade-rtk] is_newer ignores a suffix (CR: was sort -V, which BSD sort lacks)"
 reset_fixture
@@ -229,11 +271,8 @@ else
 fi
 post_version=$("$RTK_FIXTURE" --version 2>&1)
 assert_contains "restored fixture reports the original version again" "0.43.0" "$post_version"
-if [ -e "$INSTALL_DIR.lock" ]; then
-  fail "lock left behind after a failed (rolled-back) run"
-else
-  pass "lock released after a failed (rolled-back) run"
-fi
+upgrade_with false > /dev/null 2>&1; rc=$?
+assert_rc "the lock is free again after a failed (rolled-back) run" 4 "$rc"
 
 echo "[test-upgrade-rtk] install step itself failing -> rc 4, fixture untouched (never replaced)"
 reset_fixture
@@ -323,6 +362,25 @@ if [ ! -e "$TMP_ROOT/sudo-invoked" ]; then
 else
   fail "a mismatching .deb was installed through sudo" "$out"
 fi
+cat > "$BIN_DIR/sudo" <<EOF
+#!/usr/bin/env bash
+exec 9>&-
+: > "$RUNS/apt-in"
+i=0; while [ \$i -lt 300 ] && [ ! -e "$RUNS/apt-go" ]; do sleep 0.1; i=\$((i + 1)); done
+exit 1
+EOF
+reset_fixture
+env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RTK_INSTALL_DIR="$INSTALL_DIR" \
+    RTK_LATEST_TAG=v0.44.0 DEB_SUM= bash "$UPGRADE" > /dev/null 2>&1 &
+killed=$!
+i=0; while [ "$i" -lt 100 ] && [ ! -e "$RUNS/apt-in" ]; do sleep 0.1; i=$((i + 1)); done
+if [ -e "$RUNS/apt-in" ]; then pass "the package install is running"; else fail "fixture: the package install never started"; fi
+kill -KILL "$killed"; wait "$killed" 2>/dev/null
+upgrade_with false > /dev/null 2>&1; rc=$?
+assert_rc "a package install whose run was killed keeps the next run away, although sudo closes the lock -> rc 3" 3 "$rc"
+: > "$RUNS/apt-go"
+i=0; while [ "$i" -lt 50 ]; do upgrade_with false > /dev/null 2>&1; rc=$?; [ "$rc" = 3 ] || break; sleep 0.2; i=$((i + 1)); done
+assert_rc "and once it ends the lock is free again -> rc 4" 4 "$rc"
 rm -f "$BIN_DIR/sudo" "$BIN_DIR/curl" "$TMP_ROOT/sudo-invoked"
 
 echo "[test-upgrade-rtk] non-dpkg tarball happy path -- replaced, version bumped, no sudo"

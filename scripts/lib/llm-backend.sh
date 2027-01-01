@@ -1,27 +1,5 @@
 # shellcheck shell=bash
 # scripts/lib/llm-backend.sh
-#
-# The one api|cli backend resolver for himmel's LLM cadences.
-# A cadence reads its backend setting, runs it through llm_backend_resolve and
-# gets back a canonical name, so no script keeps its own copy of the list.
-#
-#   claude-cli  subscription `claude -p`; draws the 5h/weekly bank, so the
-#               caller still runs scripts/lib/usage-preflight.sh (cli path only)
-#   claude-api  API credit through scripts/api-lane/claude-api.sh; needs
-#               HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT, and the lane checks
-#               its own credit (no bank-preflight on this path)
-#   openai-api  OpenAI API credit through scripts/api-lane/openai-api.mjs (tool-free, one prompt); needs
-#               HIMMEL_API_LANE=on, HIMMEL_OPENAI_ACCOUNT and a mode-600 key file beside its roster
-#   gemini-api  Gemini API credit through scripts/api-lane/gemini-api.mjs (tool-free, one prompt); needs
-#               HIMMEL_API_LANE=on, HIMMEL_GEMINI_ACCOUNT and a mode-600 key file beside its roster
-#   ollama      local model, no egress, no bank draw
-#
-# Aliases: `cli` -> claude-cli, `api` -> claude-api. Anything else fails closed.
-#
-# Usage: . "$REPO_ROOT/scripts/lib/llm-backend.sh"
-#        backend="$(llm_backend_resolve "$value")" || exit 1
-
-# llm_backend_resolve <value> -> canonical name on stdout; rc 1 on an unknown value.
 llm_backend_resolve() {
     case "${1:-}" in
         claude-cli|cli) printf 'claude-cli\n' ;;

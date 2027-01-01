@@ -7,8 +7,10 @@ import (
 	"himmel/core/internal/shell"
 )
 
+/** catCommands collects the commands of a list. outer: without those inside a substitution. */
 type catCommands struct {
 	calls []*shell.Statement
+	outer bool
 }
 
 func (g *guard) withoutBodies() {
@@ -28,7 +30,18 @@ func (g *guard) withoutBodies() {
 		return
 	}
 	var c catCommands
-	if !c.all(list) || !onlyCat(c.calls) && (g.match(bareHeredocRE, g.cmd) || !g.commitMessage(c.calls)) {
+	known := c.all(list)
+	note, written := g.savedNote(c.calls)
+	if known && note && !written {
+		g.openTarget = true
+		return
+	}
+	if !known || !note && (g.match(bareHeredocRE, g.cmd) || !g.commitMessage(c.calls)) {
+		o := catCommands{outer: true}
+		if o.all(list) {
+			note, written = g.savedNote(o.calls)
+			g.openTarget = note && !written
+		}
 		return
 	}
 	if text := chomp(joinedCalls(c.calls)); text != "" {
@@ -46,6 +59,9 @@ func (c *catCommands) all(list []shell.Statement) bool {
 }
 
 func (c *catCommands) inWords(list []shell.Word) bool {
+	if c.outer {
+		return true
+	}
 	for _, w := range list {
 		for _, sub := range w.Subs {
 			if !c.all(sub) {
@@ -85,6 +101,11 @@ func (c *catCommands) call(s *shell.Statement) bool {
 	argv := s.Cmd.Argv
 	if len(s.Cmd.Assigns) != 0 || len(argv) == 0 || argv[0].Type != "lit" || !c.inWords(argv) {
 		return false
+	}
+	for _, r := range s.Redirs {
+		if r.Word != nil && !c.inWords([]shell.Word{*r.Word}) {
+			return false
+		}
 	}
 	c.calls = append(c.calls, s)
 	return true
@@ -126,26 +147,41 @@ func hasHeredoc(s *shell.Statement) bool {
 	return slices.ContainsFunc(s.Redirs, func(r shell.Redirect) bool { return r.Here != nil })
 }
 
-/** onlyCat: every command is cat or tee, and one at least reads a heredoc. */
-func onlyCat(calls []*shell.Statement) bool {
+func (g *guard) writtenOut(w shell.Word) bool {
+	return w.Type == "lit" && !slices.ContainsFunc(w.Values, func(v shell.Value) bool { return v.Glob || g.match(devicePathRE, v.Text) })
+}
+
+/** teeTarget: also a tee word that the parser doubts only because the note's own text names HOME or PWD; cat and tee set neither. */
+func (g *guard) teeTarget(w shell.Word) bool {
+	return g.writtenOut(w) || w.Type == "amb" && g.match(homeTargetRE, w.Raw)
+}
+
+/** savedNote: every command is cat or tee, and one at least reads a heredoc. written: each target is written out. */
+func (g *guard) savedNote(calls []*shell.Statement) (note, written bool) {
+	written = true
 	for _, s := range calls {
 		if !oneOf(s.Cmd.Argv[0].Raw, "cat", "tee") {
-			return false
+			return false, false
+		}
+		if s.Cmd.Argv[0].Raw == "tee" && slices.ContainsFunc(s.Cmd.Argv, func(w shell.Word) bool { return !g.teeTarget(w) }) {
+			written = false
 		}
 		for _, r := range s.Redirs {
 			if r.Here != nil {
 				if !plainBody(r) {
-					return false
+					return false, false
 				}
 				continue
 			}
-			if r.Op != ">" && r.Op != ">>" || r.Word == nil || r.Word.Type != "lit" || len(r.Word.Values) != 1 ||
-				strings.HasPrefix(r.Word.Raw, "/dev/") || strings.HasPrefix(r.Word.Raw, "/proc/") {
-				return false
+			if r.Op != ">" && r.Op != ">>" {
+				return false, false
+			}
+			if r.Word == nil || len(r.Word.Values) != 1 || !g.writtenOut(*r.Word) {
+				written = false
 			}
 		}
 	}
-	return slices.ContainsFunc(calls, hasHeredoc)
+	return slices.ContainsFunc(calls, hasHeredoc), written
 }
 
 type argument struct {

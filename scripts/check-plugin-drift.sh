@@ -6,17 +6,16 @@
 # Two plugin classes are checked, each against its TRUE upstream via `gh api`:
 #   1. Pinned remotes — any plugin in marketplace.json whose source is a git
 #      remote with a ref or sha: {github, repo, ref} or {url, url, ref|sha}
-#      (the explicit HTTPS url form claude-obsidian and plannotator-effective-html
-#      use after). Two sub-cases:
+#      (the explicit HTTPS url form plannotator-effective-html uses). Two sub-cases:
 #        a. Plain pin (no override): drift = the pinned `ref`/`sha` (a 40-hex SHA)
-#           != the marketplace repo's default-branch HEAD. (kepano/obsidian.)
+#           != the marketplace repo's default-branch HEAD.
 #        b. Fork-with-upstream override (scripts/plugin-upstreams.json): the
 #           marketplace `repo` is OUR fork, so a HEAD compare would only catch
 #           fork-vs-pin drift, never the real signal. The override names the TRUE
 #           upstream and `track:release` compares its latest VERSION TAG (highest
 #           semver, not the GitHub Releases API which omits tag-only/prereleases)
 #           against our recorded `synced_base`. Drift = upstream tagged a newer
-#           version than the one our fork is merged to. (claude-obsidian -> AgriciDaniel.)
+#           version than the one our fork is merged to.
 #           This sub-case also makes tag-name refs (e.g. v1.9.2-himmel.1) work —
 #           we never compare a tag name to a SHA.
 #      Sidecar entries with standalone:true also track reviewed
@@ -40,9 +39,8 @@
 #           (hermes-agent). Drift = the tracked repo advanced past our commit.
 #        b. tag_release — compare a local version to the tracked repo's latest
 #           STABLE version tag (highest semver via sort -V, prereleases excluded —
-#           same discipline as the claude-obsidian fork override). mode `base`
-#           takes the version from `synced_base` (carried forks and the six
-#           third-party Obsidian assets bundled in the luna template); mode
+#           same discipline as the fork override in 1b). mode `base`
+#           takes the version from `synced_base` (carried forks); mode
 #           `probe` runs `version_command` and extracts the version via
 #           `version_regex` — for installed binaries/CLIs (rtk).
 #           Optional `latest_source:
@@ -53,7 +51,7 @@
 #           `tag_prefix` (with latest_source: release) strips a tag stream's prefix
 #           from the release tag before comparing — bun tags `bun-v1.4.4`, so the
 #           entry keeps a bare synced_base and a bare BEHIND version.
-#      Installed marketplaces (obsidian-skills, openai-codex,
+#      Installed marketplaces (openai-codex,
 #      claude-video, claude-plugins-official, …) are NOT listed in the registry:
 #      they are discovered dynamically from ~/.claude/plugins/known_marketplaces.json
 #      (DRIFT_KNOWN_MARKETPLACES-overridable) so the guard auto-covers any future
@@ -67,7 +65,7 @@
 # `fork` block is mechanically rebased + classified by
 # scripts/upstreams/resync-fork.sh on the nightly /fork-resync cadence — qmd
 # carries one again (launcher signal forwarding until
-# tobi/qmd#1030 lands; claude-obsidian retired at v2.2.0). An
+# tobi/qmd#1030 lands). An
 # ADDITIVE result is expected for a well-behaved fork; a NON-ADDITIVE result is
 # a regression worth investigating unless the entry's own note says the delta
 # modifies upstream files (qmd's does), and the unattended cadence stops after
@@ -402,25 +400,31 @@ if [ "${1:-}" = "--model-wording" ]; then
 fi
 
 manifest_version() {
-  git show "$1" 2>/dev/null | python3 -c 'import json,sys
+  git show "$1" 2>/dev/null | python3 -I -c 'import json,sys
 try:
     print(json.load(sys.stdin).get("version",""))
 except Exception:
     print("")' 2>/dev/null
+  [ "${PIPESTATUS[1]}" -eq 0 ]
 }
 
 manifest_rest() {
-  git show "$1" 2>/dev/null | python3 -c 'import json,sys
+  git show "$1" 2>/dev/null | python3 -I -c 'import json,sys
 try:
     d=json.load(sys.stdin)
     d.pop("version",None)
     print(json.dumps(d,sort_keys=True))
 except Exception:
     print("!")' 2>/dev/null
+  [ "${PIPESTATUS[1]}" -eq 0 ]
+}
+
+manifest_unread() {
+  echo "ERR check-plugin-drift --bump-required: python3 failed while it read $1" >&2
 }
 
 version_above() {
-  python3 -c 'import sys
+  python3 -I -c 'import sys
 def key(v):
     return [int(p) if p.isdigit() else p for p in v.replace("-", ".").split(".")]
 sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$1" "$2" 2>/dev/null
@@ -433,7 +437,7 @@ equal_raised() {
   shas="$(git rev-list --first-parent "$mb..$tip" -- "$manifest")" || return 1
   while IFS= read -r sha; do
     [ -n "$sha" ] || continue
-    v="$(manifest_version "$sha:$manifest")"
+    v="$(manifest_version "$sha:$manifest")" || return 3
     [ "$v" = "$old" ] || [ "$v" = "$new" ] || return 1
   done <<<"$shas"
   cuts="$(git rev-list --first-parent "$mb..$tip" -- VERSION)" || return 1
@@ -499,6 +503,10 @@ check_bump_required() {
     echo "check-plugin-drift --bump-required: no plugin files changed"
     return 0
   fi
+  if ! python3 -I -c 'import json' >/dev/null 2>&1; then
+    echo "ERR check-plugin-drift --bump-required: python3 does not start — cannot read the plugin manifests" >&2
+    return 1
+  fi
 
   local names
   names="$(printf '%s\n' "$changed" | sed -n "s#^${rel}/\\([^/]*\\)/.*#\\1#p" | sort -u)"
@@ -517,13 +525,13 @@ check_bump_required() {
       mjson="$(git show ":marketplace/.claude-plugin/marketplace.json" 2>/dev/null)"
       new_spec=":$manifest"
     fi
-    listed="$(printf '%s' "$mjson" | python3 -c 'import json,sys
+    listed="$(printf '%s' "$mjson" | python3 -I -c 'import json,sys
 n=sys.argv[1]
 try:
     ps=json.load(sys.stdin)["plugins"]
     print("1" if any(p.get("name")==n or str(p.get("source","")).rstrip("/").endswith("/"+n) for p in ps) else "0")
 except Exception:
-    print("1")' "$name" 2>/dev/null)"
+    print("1")' "$name" 2>/dev/null)" || { manifest_unread "marketplace.json"; return 1; }
     if [ -z "$remaining" ] && [ "$listed" = "0" ]; then
       echo "check-plugin-drift --bump-required: $name removed — no version needed"
       continue
@@ -545,12 +553,14 @@ except Exception:
           "$rel/$name/"*) [ "$f" = "$manifest" ] || substantive=1 ;;
         esac
       done <<<"$cchanged"
-      if [ "$substantive" -eq 0 ] && grep -qxF -e "$manifest" <<<"$cchanged" \
-         && [ "$(manifest_rest "$cmp_ref:$manifest")" != "$(manifest_rest "$new_spec")" ]; then
-        substantive=1
+      if [ "$substantive" -eq 0 ] && grep -qxF -e "$manifest" <<<"$cchanged"; then
+        local old_rest new_rest
+        old_rest="$(manifest_rest "$cmp_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
+        new_rest="$(manifest_rest "$new_spec")" || { manifest_unread "$manifest"; return 1; }
+        [ "$old_rest" = "$new_rest" ] || substantive=1
       fi
-      old_ver="$(manifest_version "$cmp_ref:$manifest")"
-      new_ver="$(manifest_version "$new_spec")"
+      old_ver="$(manifest_version "$cmp_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
+      new_ver="$(manifest_version "$new_spec")" || { manifest_unread "$manifest"; return 1; }
       if [ "$substantive" -eq 0 ]; then
         if [ "$old_ver" != "$new_ver" ]; then
           echo "ERR check-plugin-drift --bump-required: $name's plugin.json version went ${old_ver:-<none>} -> ${new_ver:-<none>} but no other file of $name changed — a bump needs a change to the plugin; leave the version as it is" >&2
@@ -565,12 +575,13 @@ except Exception:
       if ! git cat-file -e "$tip_ref:$manifest" 2>/dev/null; then
         continue
       fi
-      tip_ver="$(manifest_version "$tip_ref:$manifest")"
+      tip_ver="$(manifest_version "$tip_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
       if [ -z "$new_ver" ] || ! version_above "$tip_ver" "$new_ver"; then
         local equal_rc=1 cut_why=""
         if [ -n "$base_ref" ]; then
           equal_raised "$old_ref" "$base_ref" "$manifest" "$old_ver" "$new_ver" "$tip_ver"; equal_rc=$?
         fi
+        [ "$equal_rc" -ne 3 ] || { manifest_unread "$manifest"; return 1; }
         if [ "$equal_rc" -eq 0 ]; then
           echo "check-plugin-drift --bump-required: $name $new_ver equals the base tip, raised from $old_ver at the merge-base: accepted"
           continue
@@ -588,9 +599,9 @@ except Exception:
     if ! git cat-file -e "$tip_ref:$manifest" 2>/dev/null; then
       continue
     fi
-    tip_ver="$(manifest_version "$tip_ref:$manifest")"
-    new_ver="$(manifest_version "$new_spec")"
-    if [ -z "$new_ver" ] || ! python3 -c 'import sys
+    tip_ver="$(manifest_version "$tip_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
+    new_ver="$(manifest_version "$new_spec")" || { manifest_unread "$manifest"; return 1; }
+    if [ -z "$new_ver" ] || ! python3 -I -c 'import sys
 def key(v):
     return [int(p) if p.isdigit() else p for p in v.replace("-", ".").split(".")]
 sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$tip_ver" "$new_ver" 2>/dev/null; then
@@ -672,7 +683,7 @@ if os.path.exists(sys.argv[2]):
     ups = json.load(open(sys.argv[2]))   # malformed -> raises -> class UNCHECKED
 def repo_of(s):
     # github source carries owner/repo directly; the explicit-https url source
-    # (claude-obsidian) encodes it in the url. repo is only used
+    # (plannotator-effective-html) encodes it in the url. repo is only used
     # for the plain-pin HEAD compare + message text — fork overrides ignore it.
     if s.get("source") == "github":
         return s.get("repo", "")

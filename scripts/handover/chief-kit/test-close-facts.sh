@@ -2,7 +2,6 @@
 # scripts/handover/chief-kit/test-close-facts.sh - suite: close-facts.sh, the
 # local merged-or-not proof a worker close feeds to `worktree.sh prune --only
 # --pr-cache`.
-#
 # Platform guard: Linux/macOS bash 3.2+ (git 2.38+ for `merge-tree --write-tree`).
 set -uo pipefail
 

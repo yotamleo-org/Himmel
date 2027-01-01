@@ -1174,18 +1174,12 @@ EOF
         fi
     fi
 
-    local mrc="$ROOT/scripts/handover/morning-report-cadence.sh" mout mrc_rc=0
-    if [ -f "$mrc" ]; then
-        if [ "$mode" = "check" ]; then
-            echo "    would run: bash scripts/handover/morning-report-cadence.sh arm --auto"
-        else
-            mout="$(bash "$mrc" arm --auto 2>&1)" || mrc_rc=$?
-            case "$mrc_rc" in
-                0) echo "    morning-report cadence: ${mout##*$'\n'}" ;;
-                5) echo "    morning-report cadence: skipped, no handover root" ;;
-                *) _drift_add "morning-report cadence could not be armed: $(printf '%s' "$mout" | tail -n 1)" "bash scripts/handover/morning-report-cadence.sh arm" ;;
-            esac
-        fi
+    local cron_tab
+    cron_tab="$("${DOCTORCAD_CRONTAB:-crontab}" -l 2>/dev/null | grep -v '^[[:space:]]*#')" || cron_tab=""
+    if grep -qF '# HIMMEL-MorningReport' <<< "$cron_tab"; then
+        _drift_add "the morning-report job is retired and its crontab line does nothing" "crontab -e, then delete the line that ends in # HIMMEL-MorningReport"
+        grep -qF '# HIMMEL-Doctor' <<< "$cron_tab" \
+            || _drift_add "nothing sends the API credit alert any more: the daily health check does it now and is not scheduled" "bash scripts/doctor-cadence.sh arm"
     fi
 
     if [ -z "$DRIFT_LINES" ]; then
@@ -4816,6 +4810,12 @@ function redact_bot(s,   rest, out, m, n) {
     return out rest
 }
 function redact(s,   rest, out, m) {
+    rest = s; s = ""
+    while (match(rest, "ghs_[A-Za-z0-9_.-]+")) {
+        s = s substr(rest, 1, RSTART - 1) (RLENGTH >= 104 ? "[redacted]" : substr(rest, RSTART, RLENGTH))
+        rest = substr(rest, RSTART + RLENGTH)
+    }
+    s = s rest
     gsub("(ghp|gho|ghs|ghu)_[A-Za-z0-9]+", "[redacted]", s)
     gsub("github_pat_[A-Za-z0-9_]+", "[redacted]", s)
     gsub("glpat-[A-Za-z0-9_-]+", "[redacted]", s)

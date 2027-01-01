@@ -54,7 +54,7 @@ function baseRegistry(anchorDir) {
   try {
     if (file.endsWith("@main")) {
       const common = gitOut(["-C", path.dirname(lib), "rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
-      text = gitOut(["--git-dir=" + common, "show", "refs/heads/main:scripts/cr/critics.json"]);
+      text = gitOut(["--git-dir=" + common, "show", "refs/heads/main:" + file.match(/scripts\/(?:cr|handover)\/critics\.json(?=@main$)/)[0]]);
     } else {
       text = fs.readFileSync(file, "utf8");
     }

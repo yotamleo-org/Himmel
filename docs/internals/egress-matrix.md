@@ -170,7 +170,8 @@ guard. A root listed only under the neutral dir is **not enforced** by any guard
 `_guard_phi_decision` in `scripts/guardrails/phi-egress-lib.sh` is a union where
 a list under either dir counts and an unreadable dir denies, but only its own
 tests call it so far, and that change settles its open cases before any guard
-does.
+does. The lib sets no shell option, because a sourced file would change them for
+its caller.
 
 List files are read line by line with surrounding whitespace (and a CRLF `\r`)
 trimmed and whole-line `#` comments skipped — in `graphify-fence.sh`

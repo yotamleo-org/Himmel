@@ -142,11 +142,6 @@ for f in .claude/commands/cr-scores.md .claude/commands/cr-tune.md .claude/comma
     *)    [ ! -x "$crtarget/$f" ] || fail "the project's $f (not a script) was made executable" ;;
   esac
 done
-for f in .claude/commands/morning-report.md scripts/handover/generate-morning-briefing.sh scripts/lib/result.sh; do
-  [ -f "$crtarget/$f" ] || fail "$f was not copied into the project"
-  cmp -s "$repo_root/$f" "$crtarget/$f" || fail "the project's $f differs from himmel's"
-done
-echo "ok: the adopted project gets /morning-report and its generator"
 for f in .claude/commands/afk-shift.md scripts/afk/build-plan.sh scripts/afk/self-heal.sh \
          scripts/afk/stop-marker.sh scripts/afk/morning-report.sh scripts/afk/morning-report.default.tmpl \
          scripts/afk/project-state.sh .claude/commands/stop.md; do
@@ -217,6 +212,7 @@ cat > "$work/fake-systemctl" <<STUB
 echo "\$*" >> "$work/systemctl.calls"
 case "\$*" in
   "--user daemon-reload"|"--user enable qmd-daemon.service") ;;
+  "--user show -p FragmentPath --value qmd-daemon.service") echo; exit 0 ;;
   *) echo "fake-systemctl: unexpected arguments: \$*" >&2; exit 2 ;;
 esac
 [ "\${FAKE_SYSTEMCTL_FAIL:-}" = "\$2" ] && exit 1
@@ -238,7 +234,8 @@ if [ "$(uname -s)" = "Linux" ]; then
   [ -f "$bhome/units/qmd-daemon.service" ] || fail "RED: adopt with qmd present did not write qmd-daemon.service"
   grep -Fxq -- '--user enable qmd-daemon.service' "$work/systemctl.calls" \
     || fail "RED: adopt did not enable qmd-daemon.service"
-  ! grep -Fvxq -e '--user daemon-reload' -e '--user enable qmd-daemon.service' "$work/systemctl.calls" \
+  ! grep -Fvxq -e '--user daemon-reload' -e '--user enable qmd-daemon.service' \
+    -e '--user show -p FragmentPath --value qmd-daemon.service' "$work/systemctl.calls" \
     || fail "adopt passed systemctl an argument the boot unit never uses"
   grepq "$(cat "$bhome/units/qmd-daemon.service")" -F "$repo_root/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" \
     || fail "boot unit does not run this checkout's ensure-qmd-daemon.sh"

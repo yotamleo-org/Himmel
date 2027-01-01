@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/proc-descendants.sh - sourced library: the live descendants of a pid.
 # Platform guard: Linux bash 3.2+ (reads procfs, same guard as claude-sessions.sh).
-#
-#   proc_descendants_live <pid>
-#       prints "<pid><TAB><comm>" per live descendant (state not Z or X), breadth first.
-#       rc 0 on a complete scan; rc 2 when a listed stat
-#       entry exists but cannot be read or parsed (it could be a descendant), or when the
-#       listing does not hold <pid> itself (an unlistable root reads as empty, never as
-#       "no descendants"), with nothing printed. An entry that is gone by the time it is read exited, and is skipped.
-#       <root> is ${CLAUDE_SESSIONS_PROC:-/proc}, the seam claude_sessions reads.
 
 proc_descendants_live() {
     local root="${CLAUDE_SESSIONS_PROC:-/proc}" target="${1-}" f pid line rest comm after state ppid table="" listed=0

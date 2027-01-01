@@ -291,7 +291,7 @@ export function sendApprovalAlert(a: ApprovalAlert): number {
   try {
     const words = join(dir, 'words.txt');
     writeFileSync(words, a.words);
-    const r = spawnSync('bash', [join(repoRoot, 'scripts', 'handover', 'chief-kit', 'version-approval-alert.sh'), a.key, a.version, a.decision, String(a.open), words],
+    const r = spawnSync('bash', [join(repoRoot, 'scripts', 'handover', 'version-approval-alert.sh'), a.key, a.version, a.decision, String(a.open), words],
       { stdio: ['ignore', 'inherit', 'inherit'], timeout: 60_000 });
     return r.status ?? 1;
   } finally {
@@ -312,7 +312,7 @@ export function sendSignerAlert(a: SignerAlert, timeoutMs = SIGNER_ALERT_TIMEOUT
     const words = join(dir, 'words.txt');
     writeFileSync(words, a.words);
     const note = a.kind === 'record' ? a.notes.join('; ') : a.chiefSigned.join(', ');
-    const r = spawnSync('bash', [join(repoRoot, 'scripts', 'handover', 'chief-kit', 'spec-signer-alert.sh'), a.kind, a.scope, a.signer, a.decision, words, ...(note ? [note] : [])],
+    const r = spawnSync('bash', [join(repoRoot, 'scripts', 'handover', 'spec-signer-alert.sh'), a.kind, a.scope, a.signer, a.decision, words, ...(note ? [note] : [])],
       { stdio: ['ignore', 'inherit', 'inherit'], timeout: timeoutMs });
     return r.status ?? 1;
   } finally {

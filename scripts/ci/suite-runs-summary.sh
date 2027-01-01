@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # scripts/ci/suite-runs-summary.sh — per-suite red counts from the local ledger.
-#
-# Usage: bash scripts/ci/suite-runs-summary.sh [--days N]     (default 7)
-#
-# Reads $HIMMEL_SUITE_LEDGER (default ~/.himmel/state/suite-runs.jsonl, written
-# by quiet-run.sh and run-shell-tests.sh via suite-ledger.sh) and prints, for
-# every suite with at least one red run (rc != 0) in the last N days,
-#   <red>/<runs>  <suite>
-# most red first. An absent ledger is an empty report.
-#
-# Exit codes: 0 — report printed; 2 — bad usage.
+# Exit: 0 — report printed; 2 — bad usage.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+suite-runs-summary.sh: red runs per suite from the local suite ledger.
+Usage: suite-runs-summary.sh [--days N]    (default 7)
+Variables: HIMMEL_SUITE_LEDGER (default: suite-runs.jsonl in the himmel state folder).
+Exit: 0 report printed (an absent ledger is an empty report), 2 usage.
+EOF
+  exit 0 ;;
+esac
 
 days=7
 while [ $# -gt 0 ]; do

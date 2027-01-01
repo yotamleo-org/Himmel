@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// A dependency-free JSON Schema (2020-12) subset validator for the committed himmel schemas; an unsupported keyword is an error.
-// Keywords: $ref (#/$defs/...), type, enum, const, pattern, minimum, minLength, items, minItems, uniqueItems, required, properties, additionalProperties, propertyNames.
+// A dependency-free JSON Schema (2020-12, and draft-07's definitions) subset validator for the committed schemas; an unsupported keyword is an error.
+// Keywords: $ref (#/$defs/... or #/definitions/...), allOf, default (ignored), type, enum, const, pattern, minimum, minLength, items, minItems, uniqueItems, required, properties, additionalProperties, propertyNames.
 // CLI: testlib-schema-lite.mjs <schema.json> <doc.json>... prints one line per error and exits 1 on any.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const KNOWN = new Set(['$schema', '$id', '$defs', '$ref', 'title', 'description', 'type', 'enum', 'const', 'pattern', 'minimum', 'minLength',
+const KNOWN = new Set(['$schema', '$id', '$defs', 'definitions', '$ref', 'allOf', 'default', 'title', 'description', 'type', 'enum', 'const', 'pattern', 'minimum', 'minLength',
   'items', 'minItems', 'uniqueItems', 'required', 'properties', 'additionalProperties', 'propertyNames']);
 
 function typeOf(v) {
@@ -20,10 +20,11 @@ export function validate(schema, doc) {
   const walk = (s, v, at) => {
     for (const k of Object.keys(s)) if (!KNOWN.has(k)) throw new Error(`testlib-schema-lite: unsupported keyword ${k} at ${at}`);
     if (s.$ref) {
-      const name = s.$ref.replace(/^#\/\$defs\//, '');
-      if (!Object.hasOwn(schema.$defs ?? {}, name)) throw new Error(`testlib-schema-lite: unresolved ${s.$ref}`);
-      walk(schema.$defs[name], v, at);
+      const [, key, name] = /^#\/(\$defs|definitions)\/(.+)$/.exec(s.$ref) ?? [];
+      if (!key || !Object.hasOwn(schema[key] ?? {}, name)) throw new Error(`testlib-schema-lite: unresolved ${s.$ref}`);
+      walk(schema[key][name], v, at);
     }
+    for (const part of s.allOf ?? []) walk(part, v, at);
     const t = typeOf(v);
     if (s.type) {
       const types = [].concat(s.type);

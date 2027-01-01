@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -uo pipefail
 unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_CONSOLE_JUDGE MILESTONE_MESSAGE_OK HIMMEL_BUS_NAME
+if [ "$(uname -s)" != Linux ]; then
+    echo "SKIP: the real bus delivery fixture needs Linux process identity"
+    exit 0
+fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"

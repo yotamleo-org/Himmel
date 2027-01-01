@@ -1,122 +1,31 @@
 #!/usr/bin/env bash
 # scripts/cr/panel-first-pass.sh - step 3.0 critic-panel first pass, extracted
 # verbatim (in behavior) from .claude/commands/pr-check.md.
-#
-# WHY A SCRIPT, NOT AN INLINE FENCE: this logic used to run as a ```bash
-# block inside the /pr-check runbook, executed by the orchestrating Claude
-# session's Bash tool. Claude Code's worktree-isolation guard statically
-# screens every bash command run in a worktree-isolated session and refuses
-# anything it cannot verify at a glance. The step-3.0 fence trips several of
-# those refusals at once: any CLAUDE_PROJECT_DIR reference (unset in Bash-tool
-# shells), an unresolvable env var, a "$var"/literal path where the quote does
-# not span the whole path, a runtime value passed as a dash-flag operand, and
-# ${var} braced expansion. None of those restrictions apply inside a script
-# file - only the runbook's own command line is screened - so pulling this
-# fence into a real script removes the parse surface entirely.
-#
-# Usage:
-#   bash scripts/cr/panel-first-pass.sh --branch <name> [--head <rev>] [--context-file <f>] [--full]
-#   bash scripts/cr/panel-first-pass.sh --pr <n> --head <40-hex sha> --branch <headRefName> [--context-file <f>]
-#
-# --pr: an outside PR reviewed from its fetched ref refs/himmel/outside/<n>, its branch never
-# checked out. --head must equal that ref and --branch is the PR's headRefName. The round is
-# always full and comes from review-round.sh start --pr (the authorization and the cap), the
-# diff base is the merge base with the PR's base branch, the panel is pinned to the ref
-# (--pin-ref; a panel that lacks it is refused, exit 7, before a round is spent), the
-# CR_TARGET_* seam names the branch, head and PR, and the round-scope row's source is pr-diff.
-# Only the checked-out-branch check is skipped.
-#
-# --context-file: code beyond the diff every critic may cite (format in
-# critic-first-pass.sh --help); forwarded to critic-panel.sh.
-#
-# Every round after the first reviews only its increment: review-round.sh start
-# prints `<round> increment <L>` (below the cap) or `<round> delta <L>` (past
-# it), the diff is <L>..<head>, and the whole PR rides as the context file
-# (unless the caller passed one). A bare `<round>` reviews the whole PR, and
-# `<round> carried <R>` (a clean merge of the base into the reviewed head) runs
-# no panel. After the panel of a round below the cap other than the first,
-# critic-pre-existing-tag.py tags an Important finding on code older than the PR
-# [pre-existing] and sets the ledger field review-round.sh defer reads.
-#
-# --branch is REQUIRED and must be step 0's CAPTURED branch. The head is step 0's too, never
-# re-derived here: review the SHA the ledger will certify, not live HEAD, and pin the branch too -
-# a SHA pin alone would pass a switch to a different branch sitting at the same commit. Checked out,
-# the head comes from the step 0 head record (pr-check-step0-head.sh), which must name this branch,
-# this worktree and the live HEAD; a typed --head is accepted only when it resolves to the record's
-# head, and the record's full sha is what every later call receives. With no record, a typed --head
-# runs as given (the resolve check below and the panel's pin); with neither, exit 2. A record this
-# copy cannot read takes a typed --head of the live HEAD (with a WARNING), else exit 7. --pr never
-# reads a record: there --head is required and must equal the fetched ref.
-#
-# Env:
-#   CR_PROFILE - loaded from the primary checkout's .env (a live env var
-#     already set wins); CR_PROFILE=none skips the panel entirely
-#     (claude-only, no spend). Passed through to critic-panel.sh, which
-#     resolves its own tiers from it - this script never
-#     hand-computes a tier filter.
-#
-# Stdout/stderr contract (the calling session reads BOTH streams and must
-# never merge them):
-#   stdout - "captured diff base: <db> (<db_sha>)" (the session
-#            carries $db_sha forward as a literal into step 3.2), followed by
-#            the panel's merged findings block, if any.
-#   stderr - every status/skip note, every "panel-availability: ..." line
-#            captured from critic-panel.sh, and (on exit 7) the ABORT text.
-#
-# Exit codes:
-#   0 - ran to completion (panel invoked, skipped, or failed open to
-#       claude-only). Findings, if any, are on stdout. A branch round whose panel
-#       exited 0 or 1 with no external critic answering is given back
-#       (review-round.sh abort --unanswered decides; a stderr line says so).
-#   2 - usage error: missing --branch, no --head and no step 0 head record (checked out),
-#       scripts/cr/pr-check-step0-head.sh cannot be loaded (checked out), or (--pr) a missing
-#       --head, a PR number or --head that is
-#       not a plain number / full 40-hex sha, --branch is outside the safe alphabet,
-#       outside-contributors.sh cannot be loaded, or (--pr) this copy is not the one in the
-#       anchor's primary checkout that HIMMEL_REPO names (a branch copy, a linked worktree, or
-#       HIMMEL_REPO unset), refused before any other file is sourced.
-#   5 - (--pr only) review-round.sh check or start --pr refused (unauthorized author, or
-#       round state unwritable; checked before the preflight, so nothing is recorded). Or the
-#       increment diff or context is unreadable (round given back). Or critic-panel.sh exit 5:
-#       findings stay on stdout, no availability row, a branch round is settled (counted).
-#   3 -the branch has no preflight row (--pr: none at --head) and the step 2.8 known-findings pass
-#       it ran first has open hits: no round was started. Close the hits and
-#       record the pass (the message names both commands), then re-run.
-#   9 - that preflight could not be run or recorded: no round was started.
-#   8 - review-round.sh refused another round: the three-round cap, the real-use
-#       check (a `real-use:` line: write the note it names), or, with --full, an
-#       outside PR past its three full rounds (takeover line). Nothing was reviewed.
-#   7 - input-pin failure. Causes, all ABORT: (a) the
-#       --head this script was given names no commit in this repo, detected
-#       here before any git command consumes it, or (checked out) the step 0 head record names
-#       another branch, another worktree or a head that is not the live HEAD, a typed --head
-#       resolves to another commit than the record's, or the record (or cr-step0-head) is not a
-#       plain well-formed record and no typed --head of the live HEAD was given, each before a
-#       preflight or a round; (b)
-#       pin MISMATCH reported by critic-panel.sh (the checkout moved, or the
-#       captured base is not on the base branch's history; --pr: not its merge
-#       base with the ref. A base that only advanced is no mismatch), on the
-#       FIRST attempt or
-#       independently on the rtk retry; (c) the diff base cannot be fetched or
-#       resolved; (d) (--pr only) critic-panel.sh does not refuse a --pin-ref ref name git cannot hold
-#       (the probe runs the panel once; no member runs), the PR's base branch name is outside the
-#       safe alphabet, refs/himmel/outside/<n>
-#       is not at --head, --branch is not the PR's headRefName, --branch collides with a
-#       local branch (names compared without case) or the local branches cannot be listed,
-#       or the PR's base branch
-#       or merge base cannot be read, or (e) the PR diff is over the 204800 bytes the
-#       critics read (CRITIC_FIRST_PASS_CAP_BYTES), refused before a round starts. ABORT:
-#       nothing was reviewed, and a round already started is given back (review-round.sh
-#       abort, --pr for an outside PR), except: a round whose panel recorded a row stays
-#       counted (on a branch, a retry's pin abort gives it back when no critic answered), and so does the round of an rtk retry whose diff is over that cap (its
-#       refusal says so). Never degrades to claude-only - re-run /pr-check from step 1.
-#   Every other critic-panel.sh failure fails OPEN to claude-only (this
-#   script still exits 0; panel findings are empty and a loud note went to
-#   stderr). Panel exit 6 (a refusal to certify) gets its own note
-#   instead of the all-critics-failed text.
+# Exit: 0 ran or failed open to claude-only, 2 usage, 3 open hits, 5 refused or unreadable, 7 pin ABORT, 8 round refused, 9 preflight, 10 REPEAT-STOP.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+panel-first-pass.sh: the critic-panel first pass of /pr-check. It spends paid review calls.
+Usage: panel-first-pass.sh --branch <name> [--head <rev>] [--context-file <f>] [--full]
+       panel-first-pass.sh --pr <n> --head <40-hex sha> --branch <headRefName> [--context-file <f>]
+--head is the reviewed commit (checked out: taken from the step 0 head record);
+--pr reviews an outside PR from its fetched ref, without checking it out;
+--context-file is code beyond the diff the critics may cite.
+Env: CR_PROFILE (from the primary checkout's .env; none skips the panel).
+Stdout: the captured diff base, the findings and why a panel was skipped. Stderr: status notes. Do not merge the two.
+Exit: 0 ran (also when the panel was skipped or failed open to claude-only);
+2 usage, or a --pr call not from the anchor's primary checkout;
+3 open known-findings hits, no round started; 9 that preflight could not run;
+5 (--pr) round refused, or (any call) increment unreadable or critic-panel exit 5;
+7 the pinned head or diff base does not match, or the diff is too large: ABORT, nothing
+was certified, re-run /pr-check from step 1; 8 another round refused;
+10 REPEAT-STOP from review-round.sh.
+EOF
+  exit 2 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"

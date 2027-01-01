@@ -28,6 +28,7 @@ export HIMMELCTL_BASH=bash
 work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
+export HOME="$work" HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 
 HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
 export HIMMELCTL_BIN_DIR
@@ -999,7 +1000,7 @@ for _probe in 'null' '{}' '{"kind":""}' '{"kind":"future-thing"}'; do
 done
 
 # shellcheck disable=SC2016
-"$node_bin" -e '
+HOME="$work" "$node_bin" -e '
 (async () => {
   const { pathToFileURL } = require("url");
   const m = await import(pathToFileURL(process.argv.splice(1, 1)[0]).href);
@@ -1190,7 +1191,7 @@ for _combo in none codex hermes both; do
   [ -f "$fZ/scripts/lanes/lanes.local.json" ] \
     || fail "caseZ/$_combo: applied install did not write lanes.local.json"
   # shellcheck disable=SC2016
-  "$node_bin" -e '
+  HOME="$work" "$node_bin" -e '
   (async () => {
     const fs = require("fs");
     const path = require("path");

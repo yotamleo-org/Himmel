@@ -22,6 +22,8 @@ check() {
 
 echo "== every high shape is replaced =="
 check "github token" "tok ghp_$(rep b 36) end" "tok [REDACTED] end"
+check "long github app token goes whole" "tok ghs""_$(rep a_b.c- 20)eeee end" "tok [REDACTED] end"
+check "the ghs_ prefix alone stays" "the ghs_ prefix of an app" "the ghs_ prefix of an app"
 check "anthropic key" "k sk-ant-api03-$(rep d 30)" "k [REDACTED]"
 check "aws key" "AKIA$(rep E 16) x" "[REDACTED] x"
 check "bearer header" "Authorization: Bearer $(rep a 30)" "Authorization: Bearer [REDACTED]"
