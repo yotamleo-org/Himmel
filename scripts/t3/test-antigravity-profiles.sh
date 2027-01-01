@@ -128,11 +128,11 @@ for p in $(jq -r '.entries[].path' "$S"); do
 done
 expect_eq "3 no entry under providers/antigravity or .agents/.gemini" "$fence_hits" 0
 
-RACE="$T/race-bin"; mkdir -p "$RACE"
+RACE="$T/pin-first-bin"; mkdir -p "$RACE"
 for tool in mv node; do
     cat > "$RACE/$tool" <<STUB
 #!/usr/bin/env bash
-case "\$*" in *"/.fetch."*) [ -e "\$RACE_TARGET" ] || { mkdir -p "\$RACE_TARGET"; cp -R "\$RACE_FIRST/." "\$RACE_TARGET"; echo first > "\$RACE_TARGET/.git/first"; } ;; esac
+case "\$*" in *"/.fetch."*) [ -e "\$RACE_TARGET" ] || { mkdir -p "\$RACE_TARGET"; cp -R "\${RACE_FIRST:?}/." "\${RACE_TARGET:?}"; echo first > "\$RACE_TARGET/.git/first"; } ;; esac
 exec "$(command -v "$tool")" "\$@"
 STUB
     chmod +x "$RACE/$tool"
