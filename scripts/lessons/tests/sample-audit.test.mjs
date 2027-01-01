@@ -688,7 +688,7 @@ test('sample: non-integer --seed → exit 2', () => {
   }
 });
 
-test('atomicWrite: non-Windows-code rename failure rethrows without unlinking the original', { skip: 'no clean injection seam for named fs imports; do not write a flaky fs-error test' }, () => {});
+test('atomicWrite: a rename failure rethrows without unlinking the original', { skip: 'no clean injection seam for named fs imports; do not write a flaky fs-error test' }, () => {});
 
 test('CLI: unknown verb → exit 2 with usage', () => {
   const r = run(['bogus-verb']);

@@ -28,7 +28,7 @@ _plugin_ownership_read() {
   here=""
   gone=""
   while IFS= read -r p; do
-    case "$p" in /*|[A-Za-z]:/*) ;; *) gone="$gone$p"$'\n'; continue ;; esac
+    case "$p" in /*) ;; *) gone="$gone$p"$'\n'; continue ;; esac
     if [ "$p" -ef "$file" ]; then here="$here$p"$'\n'
     elif [ ! -e "$p" ]; then gone="$gone$p"$'\n'
     fi

@@ -281,7 +281,7 @@ else
     trap 'rm -f "$registry"' EXIT
 fi
 # shellcheck source=../../lib/critics-config.sh
-base_json="${CRITICS_BASE_JSON:-$HERE/../../cr/critics.json}"
+base_json="${CRITICS_BASE_JSON:-$HERE/../../handover/critics.json}"
 if ! { . "$HERE/../../lib/critics-config.sh" &&
        CRITICS_BASE_JSON="$base_json" critics_config_resolve "$HERE/../../cr" > "$registry"; }; then
     echo "run.sh: the critics registry does not resolve - no panel call made" >&2

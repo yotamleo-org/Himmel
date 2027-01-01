@@ -32,9 +32,10 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   with `artifact: true` (`user`, the design family) keeps the tool through its own file.
 - A profile already reachable through another instance (same `<profile>.json` in
   its `--settings`, e.g. the hand-made `claudeAgent_claude_chief`) gets no new id.
-  No instance is removed except a retired one (below), and none is edited except a
-  `claudeAgent_<profile>` whose stable path moved (its `launchArgs` is refreshed) and the
-  default `claudeAgent` (its `launchArgs` only when empty or a deny file the script wrote).
+  No instance is removed except a retired one (below). The `launchArgs` of every Claude entry that
+  has exactly the form this script writes for a profile, in `~/.himmel/launch-profiles` and under any id, follow that profile's current
+  files. Launch settings of your own stay, and the default `claudeAgent` changes only when its
+  `launchArgs` are empty or a deny file the script wrote.
 - A resolved path containing whitespace is refused (rc 2): `launchArgs` would split it.
   If the settings file changes while the profiles resolve, `--apply` writes nothing (rc 2).
 - A final settings document in which any `env` / `environment` entry is named

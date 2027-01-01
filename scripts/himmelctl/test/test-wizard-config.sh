@@ -41,7 +41,7 @@ run_cfg() {
   local _fixture="$1"; shift
   local _h="${CFG_HOME:-$work/home-$$-$RANDOM}"; mkdir -p "$_h"
   set +e
-  CFG_OUT=$(HOME="$_h" USERPROFILE="$(winpath "$_h")" HIMMELCTL_CACHE_DIR="$(winpath "$_h.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_h.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$_fixture")" \
+  CFG_OUT=$(HOME="$_h" HIMMELCTL_CACHE_DIR="$_h.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_h.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$_fixture" \
     "$node_bin" "$wizard" config "$@" 2>&1)
   CFG_RC=$?
   set -e
@@ -239,7 +239,7 @@ echo "ok: caseE --dry-run makes ZERO writes for both initiative and lanes surfac
 fxL="$work/fixtureL"; build_fixture "$fxL"
 _hL="$work/home-L-$$-$RANDOM"; mkdir -p "$_hL"
 set +e
-outL=$(HOME="$_hL" USERPROFILE="$(winpath "$_hL")" HIMMELCTL_CACHE_DIR="$(winpath "$_hL.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hL.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxL")" \
+outL=$(HOME="$_hL" HIMMELCTL_CACHE_DIR="$_hL.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hL.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxL" \
   "$node_bin" "$wizard" --dry-run config set initiative.execute on 2>&1)
 rcL=$?
 set -e
@@ -258,7 +258,7 @@ cat > "$_hM/.claude/himmel/install-profile.json" <<'JSON'
 {"role":"adopter","tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
 JSON
 set +e
-outM=$(HOME="$_hM" USERPROFILE="$(winpath "$_hM")" HIMMELCTL_CACHE_DIR="$(winpath "$_hM/.claude/himmel")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hM/.himmel/config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxM")" \
+outM=$(HOME="$_hM" HIMMELCTL_CACHE_DIR="$_hM/.claude/himmel" HIMMEL_LUNA_CONFIG_PATH="$_hM/.himmel/config.json" HIMMELCTL_REPO_ROOT="$fxM" \
   "$node_bin" "$wizard" --items config status 2>&1)
 rcM=$?
 set -e
@@ -304,7 +304,7 @@ fxG="$work/fixtureG"; build_fixture "$fxG"
 _hG="$work/homeG"; mkdir -p "$_hG"
 _pathG="$stubG:$PATH"
 set +e
-outG=$(PATH="$_pathG" HOME="$_hG" USERPROFILE="$(winpath "$_hG")" HIMMELCTL_CACHE_DIR="$(winpath "$_hG.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hG.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxG")" \
+outG=$(PATH="$_pathG" HOME="$_hG" HIMMELCTL_CACHE_DIR="$_hG.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hG.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxG" \
   "$node_bin" "$wizard" config set hooks.plugin.github on 2>&1); rcG=$?
 set -e
 [ "$rcG" -eq 0 ] || fail "caseG: hooks.plugin.github on should exit 0 (got rc=$rcG): $outG"
@@ -313,7 +313,7 @@ grep -qF 'claude: plugin enable github' "$callsG" \
   || fail "caseG: expected 'plugin enable github' (got: $(cat "$callsG"))"
 : > "$callsG"
 set +e
-outG=$(PATH="$_pathG" HOME="$_hG" USERPROFILE="$(winpath "$_hG")" HIMMELCTL_CACHE_DIR="$(winpath "$_hG.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hG.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxG")" \
+outG=$(PATH="$_pathG" HOME="$_hG" HIMMELCTL_CACHE_DIR="$_hG.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hG.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxG" \
   "$node_bin" "$wizard" config set hooks.plugin.github off 2>&1); rcG=$?
 set -e
 [ "$rcG" -eq 0 ] || fail "caseG: hooks.plugin.github off should exit 0 (got rc=$rcG): $outG"
@@ -321,7 +321,7 @@ grep -qF 'claude: plugin disable github' "$callsG" \
   || fail "caseG: expected 'plugin disable github' (got: $(cat "$callsG"))"
 : > "$callsG"
 set +e
-outG=$(PATH="$_pathG" HOME="$_hG" USERPROFILE="$(winpath "$_hG")" HIMMELCTL_CACHE_DIR="$(winpath "$_hG.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hG.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxG")" \
+outG=$(PATH="$_pathG" HOME="$_hG" HIMMELCTL_CACHE_DIR="$_hG.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hG.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxG" \
   "$node_bin" "$wizard" config set hooks.plugin.github on --dry-run 2>&1); rcG=$?
 set -e
 [ "$rcG" -eq 0 ] || fail "caseG: dry-run hooks.plugin should exit 0 (got rc=$rcG): $outG"
@@ -344,7 +344,7 @@ echo "ok: caseH invalid value / unknown path both rejected with rc=2"
 run_cfg_noargs() {
   local _h="$1" _in="$2"
   set +e
-  CFG_OUT=$(HOME="$_h" USERPROFILE="$(winpath "$_h")" HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$(winpath "$_h/units")" HIMMELCTL_CACHE_DIR="$(winpath "$_h.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_h.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxA")" \
+  CFG_OUT=$(HOME="$_h" HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$_h/units" HIMMELCTL_CACHE_DIR="$_h.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_h.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxA" \
     "$node_bin" "$wizard" config <"$_in" 2>&1)
   CFG_RC=$?
   set -e
@@ -378,7 +378,7 @@ run_cfg "$fxI3" set initiative.handover on
 CFG_HOME=""
 [ "$CFG_RC" -eq 0 ] || fail "caseI3: set initiative.handover on should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 set +e
-outI3=$(HOME="$homeI2" USERPROFILE="$(winpath "$homeI2")" HIMMELCTL_CACHE_DIR="$(winpath "$homeI2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$homeI2.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxI3")" \
+outI3=$(HOME="$homeI2" HIMMELCTL_CACHE_DIR="$homeI2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$homeI2.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxI3" \
   "$node_bin" "$wizard" report --json --items initiative:handover 2>&1)
 rcI3=$?
 set -e
@@ -458,8 +458,8 @@ cp "$repo_root/scripts/lib/config-audit.cjs" "$fxP/scripts/lib/config-audit.cjs"
 cp "$repo_root/scripts/lib/is-main.mjs" "$fxP/scripts/lib/is-main.mjs"
 
 set +e
-outP1=$(HOME="$_hP" USERPROFILE="$(winpath "$_hP")" HIMMELCTL_CACHE_DIR="$(winpath "$_hP.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hP.himmelctl-cache/luna-config.json")" HIMMELCTL_BASH=bash \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fxP")" \
+outP1=$(HOME="$_hP" HIMMELCTL_CACHE_DIR="$_hP.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hP.himmelctl-cache/luna-config.json" HIMMELCTL_BASH=bash \
+  HIMMELCTL_REPO_ROOT="$fxP" \
   "$node_bin" "$wizard" profile list </dev/null 2>&1)
 rcP1=$?
 set -e
@@ -481,7 +481,7 @@ grepq "$CFG_OUT" -F 'what would you like to configure' \
 for verb_pair in "scope status" "trust status"; do
   read -r -a verb_argv <<< "$verb_pair"
   set +e
-  outP2=$(HOME="$_hP" USERPROFILE="$(winpath "$_hP")" HIMMELCTL_CACHE_DIR="$(winpath "$_hP.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hP.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxP")" CLAUDE_PROJECT_DIR="$(winpath "$fxP")" \
+  outP2=$(HOME="$_hP" HIMMELCTL_CACHE_DIR="$_hP.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hP.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxP" CLAUDE_PROJECT_DIR="$fxP" \
     "$node_bin" "$wizard" "${verb_argv[@]}" </dev/null 2>&1)
   rcP2=$?
   set -e
@@ -505,7 +505,7 @@ _hQ="$work/home-Q-$$-$RANDOM"; mkdir -p "$_hQ"
 confQ="$_hQ/.himmel/himmel.conf"
 run_cfg_q() {
   set +e
-  CFG_OUT=$(HOME="$_hQ" USERPROFILE="$(winpath "$_hQ")" HIMMELCTL_CACHE_DIR="$(winpath "$_hQ.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hQ.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxQ")" JIRA_PROJECT_KEY='' \
+  CFG_OUT=$(HOME="$_hQ" HIMMELCTL_CACHE_DIR="$_hQ.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hQ.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxQ" JIRA_PROJECT_KEY='' \
     "$node_bin" "$wizard" config "$@" 2>&1)
   CFG_RC=$?
   set -e
@@ -539,7 +539,7 @@ fxQ2="$work/fixtureQ2"; build_fixture "$fxQ2"
 printf 'TRACKER=jira\n' > "$fxQ2/.env"
 _hQ2="$work/home-Q2-$$-$RANDOM"; mkdir -p "$_hQ2"
 set +e
-CFG_OUT=$(HOME="$_hQ2" USERPROFILE="$(winpath "$_hQ2")" HIMMELCTL_CACHE_DIR="$(winpath "$_hQ2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hQ2.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxQ2")" JIRA_PROJECT_KEY='' \
+CFG_OUT=$(HOME="$_hQ2" HIMMELCTL_CACHE_DIR="$_hQ2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hQ2.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxQ2" JIRA_PROJECT_KEY='' \
   "$node_bin" "$wizard" config set commit.ticketIdRequired on 2>&1)
 CFG_RC=$?
 set -e
@@ -555,7 +555,7 @@ HOME="$_hQ3" bash "$repo_root/scripts/setup/migrate-env-config.sh" --env "$work/
   || fail "caseQ3: migrate-env-config.sh --vault should build the linked layout"
 [ -L "$_hQ3/.himmel/himmel.conf" ] || fail "caseQ3: the fixture himmel.conf should start as a link"
 set +e
-CFG_OUT=$(HOME="$_hQ3" USERPROFILE="$(winpath "$_hQ3")" HIMMELCTL_CACHE_DIR="$(winpath "$_hQ3.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hQ3.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxQ3")" JIRA_PROJECT_KEY='' \
+CFG_OUT=$(HOME="$_hQ3" HIMMELCTL_CACHE_DIR="$_hQ3.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hQ3.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxQ3" JIRA_PROJECT_KEY='' \
   "$node_bin" "$wizard" config set commit.ticketIdRequired on 2>&1)
 CFG_RC=$?
 set -e
@@ -570,7 +570,7 @@ _hQ4="$work/home-Q4-$$-$RANDOM"; _vQ4="$work/vault-Q4-$$-$RANDOM"; mkdir -p "$_h
 ln -s "$_vQ4/.himmel/himmel.conf" "$work/hopQ4"
 ln -s "$work/hopQ4" "$_hQ4/.himmel/himmel.conf"
 set +e
-CFG_OUT=$(HOME="$_hQ4" USERPROFILE="$(winpath "$_hQ4")" HIMMELCTL_CACHE_DIR="$(winpath "$_hQ4.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hQ4.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxQ4")" JIRA_PROJECT_KEY='' \
+CFG_OUT=$(HOME="$_hQ4" HIMMELCTL_CACHE_DIR="$_hQ4.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hQ4.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxQ4" JIRA_PROJECT_KEY='' \
   "$node_bin" "$wizard" config set commit.tracker jira 2>&1)
 CFG_RC=$?
 set -e
@@ -587,7 +587,7 @@ printf 'TICKET_ID_REQUIRED=1\nTICKET_ID_PATTERN=^Q5-[0-9]+$\n' >> "$fxQ5/.env"
 chmod 600 "$fxQ5/.env"
 _hQ5="$work/home-Q5-$$-$RANDOM"; mkdir -p "$_hQ5"
 set +e
-CFG_OUT=$(HOME="$_hQ5" USERPROFILE="$(winpath "$_hQ5")" HIMMELCTL_CACHE_DIR="$(winpath "$_hQ5.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hQ5.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxQ5")" JIRA_PROJECT_KEY='' \
+CFG_OUT=$(HOME="$_hQ5" HIMMELCTL_CACHE_DIR="$_hQ5.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hQ5.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxQ5" JIRA_PROJECT_KEY='' \
   "$node_bin" "$wizard" config set commit.tracker none 2>&1)
 CFG_RC=$?
 set -e
@@ -602,7 +602,7 @@ fxQ6="$work/fixtureQ6"; build_fixture "$fxQ6"
 _hQ6="$work/home-Q6-$$-$RANDOM"; mkdir -p "$_hQ6"
 run_cfg_q6() {
   set +e
-  CFG_OUT=$(HOME="$_hQ6" USERPROFILE="$(winpath "$_hQ6")" HIMMELCTL_CACHE_DIR="$(winpath "$_hQ6.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hQ6.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxQ6")" \
+  CFG_OUT=$(HOME="$_hQ6" HIMMELCTL_CACHE_DIR="$_hQ6.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hQ6.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxQ6" \
     "$node_bin" "$wizard" config "$@" 2>&1)
   CFG_RC=$?
   set -e
@@ -644,7 +644,7 @@ confR="$_hR/.himmel/himmel.conf"
 hdR="$work/state R/handovers"; vR="$work/vault-R"; mkdir -p "$vR"
 run_cfg_r() {
   set +e
-  CFG_OUT=$(cd "$work" && HOME="$_hR" USERPROFILE="$(winpath "$_hR")" HIMMELCTL_CACHE_DIR="$(winpath "$_hR.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hR.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxR")" \
+  CFG_OUT=$(cd "$work" && HOME="$_hR" HIMMELCTL_CACHE_DIR="$_hR.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hR.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxR" \
     "$node_bin" "$wizard" config "$@" 2>&1)
   CFG_RC=$?
   set -e
@@ -699,9 +699,9 @@ run_cfg_s() {
   _dS="$work/stub-S-$S_N"; mkdir -p "$_dS"
   cp "$fixturesS/$1" "$_dS/out.1"; [ "$2" = "-" ] || cp "$fixturesS/$2" "$_dS/out.2"
   shift 2
-  S_CLI=${S_CLI-$(winpath "$stubS")}
+  S_CLI=${S_CLI-"$stubS"}
   set +e
-  CFG_OUT=$(HOME="$_hS" USERPROFILE="$(winpath "$_hS")" HIMMELCTL_CACHE_DIR="$(winpath "$_hS.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hS.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxS")" STUB_DIR="$(winpath "$_dS")" HIMMELCTL_JIRA_CLI="$S_CLI" \
+  CFG_OUT=$(HOME="$_hS" HIMMELCTL_CACHE_DIR="$_hS.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hS.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxS" STUB_DIR="$_dS" HIMMELCTL_JIRA_CLI="$S_CLI" \
     "$node_bin" "$wizard" config "$@" 2>&1)
   CFG_RC=$?
   set -e
@@ -732,7 +732,7 @@ _hS="$work/home-S-local"; mkdir -p "$_hS/.himmel"; printf 'JIRA_TEST_PROJECT=X\n
 printf 'JIRA_EMAIL=keep@example.invalid\n' > "$_hS/.himmel/himmel.conf"
 _dS="$work/stub-S-local"; mkdir -p "$_dS"; cp "$fixturesS/live-test-ok.json" "$_dS/out.1"
 set +e
-CFG_OUT=$(HOME="$_hS" USERPROFILE="$(winpath "$_hS")" HIMMELCTL_CACHE_DIR="$(winpath "$_hS.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_hS.himmelctl-cache/luna-config.json")" HIMMELCTL_REPO_ROOT="$(winpath "$fxS")" STUB_DIR="$(winpath "$_dS")" HIMMELCTL_JIRA_CLI="$(winpath "$stubS")" \
+CFG_OUT=$(HOME="$_hS" HIMMELCTL_CACHE_DIR="$_hS.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hS.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxS" STUB_DIR="$_dS" HIMMELCTL_JIRA_CLI="$stubS" \
   "$node_bin" "$wizard" config set jira.testProject HTEST 2>&1)
 CFG_RC=$?
 set -e
@@ -752,7 +752,7 @@ const c = i >= 0 ? process.argv[i + 1] : null;
 process.stdout.write(JSON.stringify({ context: false, own_keys: [], test_project: c, problem: null, jira_configured: true }));
 STUB
 for bad in $'HTEST\nJIRA_BASE_URL=http://evil.invalid' 'HTEST#x'; do
-  S_CLI=$(winpath "$stubSE")
+  S_CLI="$stubSE"
   run_cfg_s live-test-ok.json - set jira.testProject "$bad"
   [ "$CFG_RC" -eq 2 ] || fail "caseS: a value that is not a bare project key should exit 2 even when the verb echoes it back (got rc=$CFG_RC for $(printf %q "$bad")): $CFG_OUT"
   [ -e "$confS" ] && fail "caseS: a value that is not a bare project key must write nothing (got: $(cat "$confS"))"
@@ -764,7 +764,7 @@ const fs = require('fs'), path = require('path');
 process.stdout.write(fs.readFileSync(path.join(process.env.STUB_DIR, 'out.1'), 'utf8'));
 process.exit(1);
 STUB
-S_CLI=$(winpath "$stubSF")
+S_CLI="$stubSF"
 run_cfg_s live-test-ok.json - set jira.testProject HTEST
 [ "$CFG_RC" -eq 2 ] || fail "caseS: a verb that exits non-zero should exit 2 even with parseable output (got rc=$CFG_RC): $CFG_OUT"
 [ -e "$confS" ] && fail "caseS: a verb that exits non-zero must write nothing (got: $(cat "$confS"))"
