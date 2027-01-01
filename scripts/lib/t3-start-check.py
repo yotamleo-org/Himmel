@@ -168,8 +168,8 @@ def read_state(db, session, same):
             return bool(own), workers_of(con, threads, own)
         finally:
             con.close()
-    except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError):
-        raise Fault("T3's database can't be read: %s" % db)
+    except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError) as err:
+        raise Fault("T3's database can't be read: %s" % db) from err
 
 
 def latest(workers):

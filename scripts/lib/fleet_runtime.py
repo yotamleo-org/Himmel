@@ -71,9 +71,9 @@ def lock(path):
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            except BlockingIOError:
+            except BlockingIOError as err:
                 if time.monotonic() >= until:
-                    raise Refused('writer lock timeout')
+                    raise Refused('writer lock timeout') from err
                 time.sleep(.02)
         yield
     finally:
@@ -91,14 +91,14 @@ def _ps(pid, field):
         out = subprocess.run(['ps', '-ww', '-o', field + '=', '-p', str(pid)], capture_output=True, text=True, timeout=10,
                              env=dict(os.environ, LC_ALL='C', TZ='UTC'))
     except (OSError, subprocess.SubprocessError) as error:
-        raise OSError('ps unavailable: %s' % error)
+        raise OSError('ps unavailable: %s' % error) from error
     value = out.stdout.strip()
     if out.returncode == 0 and value:
         return value
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
-        raise FileNotFoundError(pid)
+    except ProcessLookupError as err:
+        raise FileNotFoundError(pid) from err
     except OSError:
         pass
     raise OSError('ps cannot read pid %s' % pid)
@@ -118,7 +118,7 @@ def _sysctl(name):
     try:
         out = subprocess.run(['sysctl', '-n', name], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
     except (OSError, subprocess.SubprocessError) as error:
-        raise OSError('sysctl %s unavailable: %s' % (name, error))
+        raise OSError('sysctl %s unavailable: %s' % (name, error)) from error
     if not out:
         raise OSError('sysctl %s answered nothing' % name)
     return out

@@ -2815,7 +2815,7 @@ exit 1''')
         return [row for row in self.history_rows(aid) if row['outcome'] == 'refused']
 
     def test_cap_of_two_held_by_two_damaged_owner_records_is_freed_by_settle_with_the_flag(self):
-        two = self.two_damaged()
+        self.two_damaged()
         three = self.extra_doc(3)
         self.rt('begin', aid='three', doc=three)
         self.rt('commit', aid='three', doc=three, ok=False)

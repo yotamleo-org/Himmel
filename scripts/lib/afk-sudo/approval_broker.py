@@ -86,8 +86,8 @@ def check_safe(path, owner, kind="file", secret=False):
     """Refuse unless path is a real file/dir owned by `owner`, no group/world write."""
     try:
         st = os.lstat(path)
-    except FileNotFoundError:
-        raise Refused("unsafe-perms", f"{path} missing")
+    except FileNotFoundError as err:
+        raise Refused("unsafe-perms", f"{path} missing") from err
     want = stat.S_ISDIR if kind == "dir" else stat.S_ISREG
     bad = 0o077 if secret else 0o022
     if not want(st.st_mode) or st.st_uid != owner or st.st_mode & bad:
