@@ -1326,7 +1326,7 @@ sized() {
     rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" "$@" 2>&1) || rc=$?
 }
 sized 1195
-assert_not_contains "a normal size is silent" "documents and has" "$out"
+assert_not_contains "a normal size is silent" "at the last count" "$out"
 sized 4
 assert_rc "a shrunken collection leaves the refresh successful" 0 "$rc"
 assert_contains "1195 to 4 is reported with both numbers" '"notes" had 1195 documents and 4 at the last count' "$out"
@@ -1338,13 +1338,13 @@ sized 4 --accept-sizes
 assert_rc "--accept-sizes rc 0" 0 "$rc"
 assert_rc "--accept-sizes only reads the counts" "status" "$(calls)"
 sized 4
-assert_not_contains "an accepted drop is silent" "documents and has" "$out"
+assert_not_contains "an accepted drop is silent" "at the last count" "$out"
 sized 700
 sized 100
 sized 650
 assert_rc "documents that are back end the report" "0:0" "$rc:$(wc -c <"$SHRUNK" 2>/dev/null | tr -d ' ')"
 sized part
-assert_not_contains "a count that cannot be read is not reported as zero" "documents and has" "$out"
+assert_not_contains "a count that cannot be read is not reported as zero" "at the last count" "$out"
 sized none
 assert_contains "a collection that is gone is reported" '"notes" had 650 documents and 0 at the last count' "$out"
 sized odd --accept-sizes
@@ -1357,7 +1357,7 @@ sized none
 assert_contains "it is still reported by the next run" '"notes" had 650 documents and 0 at the last count' "$out"
 sized none --accept-sizes
 sized none
-assert_not_contains "a collection let go on purpose is silent" "documents and has" "$out"
+assert_not_contains "a collection let go on purpose is silent" "at the last count" "$out"
 reset_state; : >"$STATE/fail-status"
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --accept-sizes 2>&1) || rc=$?
 assert_rc "unreadable counts are never accepted" 6 "$rc"

@@ -39,7 +39,7 @@ fill() {
 }
 refresh() { bash scripts/luna/qmd-reindex.sh --qmd-bin "$w/bin/qmd" "$@" > "$w/out" 2>&1 || fail "the refresh ended with an error"; }
 named() { grep -F '"notes" had 60 documents and 4 at the last count' "$w/out" || fail "$1 does not name the collection"; }
-silent() { ! grep -F 'documents and has' "$w/out" || fail "$1 still names the collection"; }
+silent() { ! grep -F 'at the last count' "$w/out" || fail "$1 still names the collection"; }
 search() { bash scripts/lib/qmd-bounded.sh search -c notes "cache" > "$w/out" 2>&1; }
 
 echo "1. the collection has 60 documents, then it is emptied to 4"
