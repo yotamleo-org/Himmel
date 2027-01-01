@@ -897,9 +897,9 @@ shared_file_hashes() {
       [[ "${WRITTEN_FILES[i]}" != "$f" ]] || written="${WRITTEN_HASHES[i]:-}"
     done
     if [[ -z "$written" ]]; then
-      [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
+      [[ -f "$TARGET/$f" ]] && file_hash "$f"
     elif [[ "$written" != absent ]]; then
-      echo "${written% *}"
+      echo "$written"
     fi
   done
   return 0
@@ -928,7 +928,7 @@ snapshot_user_edits() {
   [[ -f "$marker" ]] || return 0
   local f users=""
   for f in $USER_EDITED; do
-    grep -qxF -- "$(git -C "$TARGET" hash-object -- "$f" 2>/dev/null)" "$marker" || users+="$f "
+    grep -qxF -- "$(file_hash "$f")" "$marker" || users+="$f "
   done
   USER_EDITED="${users:-$USER_EDITED}"
 }
