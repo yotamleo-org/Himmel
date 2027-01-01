@@ -179,7 +179,7 @@ page_items="$(grep -o -E 'install manifest, [0-9]+ items' "$PAGE" | grep -o -E '
 if [ "$page_items" = "$all_n" ]; then ok "manifest count on the page ($page_items) = scripts/install/manifest.json ($all_n)"; else bad "the page's install-manifest count is '$page_items', the manifest has $all_n items"; fi
 
 if grep -q -i -E 'ollama|copilot' "${all_pages[@]}"; then
-  bad "the wizard's lanes menu is codex + hermes only; page still mentions ollama/copilot" "$(grep -n -i -E 'ollama|copilot' "${all_pages[@]}" | head -3)"
+  bad "the wizard's lanes menu is codex only; page still mentions ollama/copilot" "$(grep -n -i -E 'ollama|copilot' "${all_pages[@]}" | head -3)"
 else
   ok "page does not offer ollama/copilot as wizard lanes"
 fi

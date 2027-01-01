@@ -172,7 +172,7 @@ read_session_id() {
     payload=""
     IFS= read -t 5 -r payload 2>/dev/null || true
     sid_out="$STATE_DIR/auto-arm-sid-out.$$"
-    printf '%s' "$payload" | py_armor -c 'import json,sys
+    printf '%s' "$payload" | py_armor -I -c 'import json,sys
 try: print(json.load(sys.stdin).get("session_id") or "nosession")
 except Exception: print("nosession")' >"$sid_out" 2>/dev/null
     sid=$(head -1 "$sid_out" 2>/dev/null || echo "")
@@ -298,7 +298,7 @@ if { [ -r "$_lift_lib" ] && . "$_lift_lib"; } 2>/dev/null && usage_lift_valid "$
     SD_THRESHOLD=100
     if [ "${USAGE_LIFT_STANDING:-}" = true ] && [ -z "${CADENCE_USAGE_MAX_PCT:-}" ]; then FH_THRESHOLD=100; fi
 fi
-py_armor - "$CACHE_PATH" "$THRESHOLD" "$FH_THRESHOLD" "$SD_THRESHOLD" <<'PY' >"$py_out" 2>"$py_err"
+py_armor -I - "$CACHE_PATH" "$THRESHOLD" "$FH_THRESHOLD" "$SD_THRESHOLD" <<'PY' >"$py_out" 2>"$py_err"
 import datetime, json, sys, time
 
 

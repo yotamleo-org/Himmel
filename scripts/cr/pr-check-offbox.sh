@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|lint TAB name> [--main <sha>, which a lint job needs] --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
 # Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -31,8 +31,8 @@ policy_tests_here() {
     local at said value
     for at in "$1" "$1/.himmel" "$1/.himmel/config.json"; do
         if [ -L "$at" ] && [ ! -e "$at" ]; then die "$at is a link that leads nowhere"; fi
-        said=$(LC_ALL=C ls -d -- "$at" 2>&1) && continue
-        case "$said" in *": No such file or directory") return 0 ;; *) die "$at cannot be read" ;; esac
+        said=$(env LC_ALL=C ls -d -- "$at" 2>&1) && continue
+        case "$said" in "ls: "*": No such file or directory") return 0 ;; *) die "$at cannot be read" ;; esac
     done
     value=$(jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0].policy else error("no settings") end
         | if . == null then "" elif type != "object" then error("no settings")
@@ -67,7 +67,7 @@ case "$verb" in
     run | judge) ;;
     *) die "usage: pr-check-offbox.sh enabled | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap NAME=VALUE]..." ;;
 esac
-mode="" base="" head="" list="" jobs="" out="" caps="" order="" jobs_file="" js_jobs="" sent="" answer="" hostkey=()
+mode="" base="" head="" main="" list="" jobs="" out="" caps="" order="" jobs_file="" js_jobs="" sent="" answer="" hostkey=()
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || die "$1 needs a value, or is unknown"
     case "$1" in
@@ -81,6 +81,7 @@ while [ "$#" -gt 0 ]; do
         --answer) answer=$2 ;;
         --base) base=$2 ;;
         --head) head=$2 ;;
+        --main) [[ "$2" =~ ^[0-9a-f]{40}$ ]] || die "--main takes a full commit id"; main=$2 ;;
         --list) list=$2 ;;
         --jobs) [[ "$2" =~ ^[1-9][0-9]?$ ]] || die "--jobs takes a number from 1 to 99"; jobs=$2 ;;
         --out) out=$2 ;;
@@ -348,6 +349,7 @@ judge_other() {
     elif [ "$1" = fast ] && ! grep -qE $'^status\t(complete|partial)$' "$to/fast/record"; then row "$2" red 125 - "exit 0, but its record is not complete or partial"
     elif [ "$1" = commands ] && grep -q '^FAIL ' "$log"; then row "$2" red 125 - "exit 0, but the log has a FAIL line"
     elif [ "$1" = commands ] && [ "$(grep -cE '^OK documented commands: [1-9][0-9]* rows' "$log")" != 1 ]; then row "$2" red 125 - "stopped early"
+    elif [ "$1" = lint ] && ! grep -q '^PASS ' "$log"; then row "$2" red 125 - "stopped early"
     else row "$2" pass 0 - ""
     fi
 }
@@ -395,7 +397,7 @@ judge_answer() {
         while IFS=$'\t' read -r kind name sign; do
             case "$kind" in
                 js) judge_js "$name" "$sign" ;;
-                fast | commands) judge_other "$kind" "$name" ;;
+                fast | commands | lint) judge_other "$kind" "$name" ;;
                 replay) judge_replay "$name" ;;
             esac
         done <"$sent/jobs"
@@ -436,7 +438,8 @@ if [ "$mode" = batch ]; then
     [ -s "$tmp/list" ] || refuse "no suite may leave the station for this head"
 else
     cut -f 2 "$jobs_file" >"$tmp/list" || refuse "cannot read the jobs"
-    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^((shell|js|fast|commands)\t[A-Za-z0-9._/@+-]+|replay\tmodel-replay)$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
+    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^((shell|js|fast|commands|lint)\t[A-Za-z0-9._/@+-]+|replay\tmodel-replay)$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
+    [ -n "$main" ] || ! grep -q $'^lint\t' "$jobs_file" || refuse "the lint job needs --main"
     ! grep -q $'^replay\t' "$jobs_file" || [ "$order" = boat ] || refuse "the replay job goes only to Boat, so nothing is sent"
 fi
 
@@ -610,9 +613,11 @@ write_payload() {
     done <"$jobs_file" >"$tmp/payload/jobs" &&
         package_rows 24.04 >"$tmp/payload/packages-24.04" &&
         package_rows 26.04 >"$tmp/payload/packages-26.04" &&
-        printf '%s=%s\n' mode setup url "$url" base "$base" commit "$commit" anchor "$anchor" >"$tmp/payload/setup" &&
+        printf '%s=%s\n' mode setup url "$url" base "$base" commit "$commit" anchor "$anchor" main "${main:-$anchor}" >"$tmp/payload/setup" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" &&
-        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" || refuse "cannot write the payload"
+        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" &&
+        cp "$HIMMEL_REPO/scripts/lib/prim.sh" "$tmp/payload/prim.sh" &&
+        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-checkout.sh" "$tmp/payload/checkout.sh" || refuse "cannot write the payload"
     if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then
         [ -f "$SUITE_PARALLEL_DENY" ] && cp "$SUITE_PARALLEL_DENY" "$tmp/deny" || refuse "cannot read the list of SUITE_PARALLEL_DENY"
         awk '$1 == "" || $1 ~ /^#/ { next } $1 !~ /^[A-Za-z0-9._*\/-]*\/[A-Za-z0-9._*-]+[.]sh$/ { exit 1 } { print $1 }' "$tmp/deny" >"$tmp/payload/deny" ||
@@ -721,14 +726,14 @@ keep_raw() {
 }
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
-    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit
+    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit off=""
     local -a pool
     place=$1 why=""
     if [ "$place" = boat ]; then
         secs=${BOAT_RUN_SECS:-4200}
-        boat_open || return 1
-        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default)
-        [ "$order" != boat ] || pool+=(--boat-only)
+        boat_open || { ! grep -q $'^replay\t' "$jobs_file" && "${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/lib/vm-places.sh" list </dev/null 2>/dev/null | grep -x instabox >/dev/null && off=--no-boat; } || return 1
+        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default ${off:+"$off"})
+        ! grep -q $'^replay\t' "$jobs_file" || pool+=(--boat-only)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi

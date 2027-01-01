@@ -45,7 +45,7 @@ change() {
 { git -C "$repo" checkout -qb topic && change; } || fail setup-change
 
 echo 'read the change' > "$case_dir/evidence.md"
-out=$(cd "$repo" && HIMMEL_REPO=$repo HANDOVER_DIR=$case_dir/none USER_SLUG=tuser bash "$home/scripts/handover/chief-kit/write-verdict.sh" early GO "$head" --branch topic --evidence-file "$case_dir/evidence.md" --tests-by-github 2>&1)
+out=$(cd "$repo" && HIMMEL_REPO=$repo HANDOVER_DIR=$case_dir/none USER_SLUG=tuser bash "$home/scripts/handover/write-verdict.sh" early GO "$head" --branch topic --evidence-file "$case_dir/evidence.md" --tests-by-github 2>&1)
 rc=$?
 echo "a judge's GO with the option, without a route number: exit $rc"
 grep -Fq -- '--tests-by-github needs --route-id' <<<"$out" || fail writer-does-not-know-the-option

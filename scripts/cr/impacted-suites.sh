@@ -1264,6 +1264,21 @@ scripts/*.js scripts/cr/test-pr-check-run.sh
 !scripts/handover/test-*.sh scripts/cr/test-pr-check-run.sh
 !*.test.mjs scripts/cr/test-pr-check-run.sh
 scripts/cr/* scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/cr-scores.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/cr-tune.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/coderabbit-count.mjs scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/standards-cadence.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/known-findings.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/known-findings.json scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/critics.json scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/perspectives/evidence-claim.md scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/perspectives/outside-security.md scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/install-cr-gate.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/set-impl-family.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/blast-scope.cjs scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/critic-pair.cjs scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/single-family.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/claude-floor.mjs scripts/cr/test-cr-guarded-closure.sh
 *package.json scripts/test-check-plugin-drift.sh
 *package.json scripts/hooks/test-check-npm-licenses.sh
 !*/node_modules/* scripts/hooks/test-check-npm-licenses.sh
@@ -2250,8 +2265,8 @@ fast_local_class() {
         git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/scripts/ci/suite-tiers.tsv" || exit 2
         awk -F '\t' -v max="$FAST_LOCAL_MAX_SECS" '$2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {print $1}' "$dir/durations" | LC_ALL=C sort -u > "$dir/fast" || exit 2
         awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/scripts/ci/suite-tiers.tsv" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
-        LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
-        LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
+        env LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
+        env LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
         LC_ALL=C comm -12 "$dir/fast" "$dir/selected.sorted" |
             LC_ALL=C comm -23 - "$dir/quarantine" |
             LC_ALL=C comm -23 - "$dir/changed" > "$dir/candidates.all" || exit 2
@@ -2507,21 +2522,36 @@ fl_head_lock_stale() {
     [ -n "$(find "$1" -maxdepth 0 -mmin +1)" ]
 }
 
+fl_claim_dir() {
+    local rc=0
+    mkdir "$1" 2>/dev/null || return 1
+    ( set -C; { printf '%s\n' "$$" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
+    case "$rc" in
+        0) ;;
+        2) rm -rf -- "$1" ;;
+        *) rmdir "$1" 2>/dev/null; rc=1 ;;
+    esac
+    return "$rc"
+}
+
 fl_head_lock_acquire() {
-    local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT))
+    local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT)) rc
     mkdir -p "$fl_lock_dir" || return 2
     while :; do
-        if mkdir "$dir" 2>/dev/null; then
-            fl_head_lock="$dir"
-            printf '%s\n' "$$" > "$dir/pid" || { fl_head_lock_release; return 2; }
-            return 0
-        fi
+        rc=0
+        fl_claim_dir "$dir" || rc=$?
+        case "$rc" in
+            0) fl_head_lock="$dir"; return 0 ;;
+            2) return 2 ;;
+        esac
         if fl_head_lock_stale "$dir"; then
-            if mkdir "$dir.reclaim" 2>/dev/null; then
+            if fl_claim_dir "$dir.reclaim"; then
                 if fl_head_lock_stale "$dir"; then rm -rf -- "$dir"; fi
+                rm -f -- "$dir.reclaim/pid"
                 rmdir "$dir.reclaim"
                 [ -e "$dir" ] || continue
             elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ]; then
+                find "$dir.reclaim/pid" -mmin +1 -delete
                 rmdir "$dir.reclaim"
             fi
         fi
@@ -2672,7 +2702,7 @@ fl_write_record() {
                 printf '%s_runner_rc\t-\n%s_canary_exit\t-\n%s_canary_verdict\t-\n%s_status\tunrun\n%s_manifest_sha256\t-\n' "$phase" "$phase" "$phase" "$phase" "$phase"
             fi
         done
-        LC_ALL=C sort -t $'\t' -k1,1 "$fl_row_file"
+        env LC_ALL=C sort -t $'\t' -k1,1 "$fl_row_file"
         } > "$tmp"
     ) || { rm -f -- "$tmp"; return 2; }
     if ! chmod 600 "$tmp"; then rm -f -- "$tmp"; return 2; fi
@@ -3130,7 +3160,7 @@ fl_interrupt() {
         if [ -s "$work/fl.interrupted" ]; then
             fl_interrupt_surviving=1
             marker_tmp="$fl_lock_dir/.interrupted.$$"
-            if (set -C; LC_ALL=C sort -u "$work/fl.interrupted" > "$marker_tmp") && mv -f -- "$marker_tmp" "$fl_lock_dir/interrupted.tsv"; then
+            if (set -C; env LC_ALL=C sort -u "$work/fl.interrupted" > "$marker_tmp") && mv -f -- "$marker_tmp" "$fl_lock_dir/interrupted.tsv"; then
                 echo 'FAST-LOCAL interrupt deadline: live descendants remain; further runs refused until they exit' >&2
             else
                 (set -C; printf 'unknown\n' > "$fl_lock_dir/interrupted.tsv") || :

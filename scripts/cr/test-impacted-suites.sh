@@ -1193,6 +1193,22 @@ change scripts/lanes/unrelated.sh
 out="$(run_is "$range")"
 if ! grepq "$out" "^${GC}\$"; then pass "an unreferenced scripts/lanes file does not select the closure suite"; else fail "closure row over-selected scripts/lanes: $out"; fi
 
+moved_places="cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-findings.sh
+  known-findings.json critics.json perspectives/evidence-claim.md perspectives/outside-security.md
+  install-cr-gate.sh set-impl-family.sh blast-scope.cjs critic-pair.cjs single-family.sh
+  claude-floor.mjs"
+for f in $moved_places perspectives/not-moved.md; do mkf "scripts/handover/$f" 'moved'; done
+git -C "$FX" add -A
+git -C "$FX" commit -q -m "chore: moved review files"
+for f in $moved_places; do
+  change "scripts/handover/$f"
+  out="$(run_is "$range")"
+  if grepq "$out" "^${GC}\$"; then pass "moved review file scripts/handover/$f -> test-cr-guarded-closure.sh"; else fail "moved review file missed: scripts/handover/$f: $out"; fi
+done
+change scripts/handover/perspectives/not-moved.md
+out="$(run_is "$range")"
+if ! grepq "$out" "^${GC}\$"; then pass "a page that did not move does not select the closure suite"; else fail "closure row over-selected scripts/handover/perspectives: $out"; fi
+
 mkf scripts/lib/brand-new.sh 'echo new'
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: arm-1 fixture"
@@ -1378,7 +1394,7 @@ elif ! cp "$(dirname "$IS")/anchor-handoff.sh" "$SHIM4/oldcr/anchor-handoff.sh";
 elif ! git -C "$(dirname "$IS")" show "$OLD_IS_SHA:scripts/cr/impacted-suites.sh" > "$SHIM4/oldcr/impacted-suites.sh"; then
     fail "old-selector control setup: $OLD_IS_SHA is present but its selector could not be read"
 else
-    old_out="$( cd "$FX" && LC_ALL=C bash "$SHIM4/oldcr/impacted-suites.sh" "$range" 2>/dev/null )"
+    { old_out="$( cd "$FX" && env LC_ALL=C bash "$SHIM4/oldcr/impacted-suites.sh" "$range" )"; } 2>/dev/null
     cmp_out="$(grep -vxF scripts/parity/test-ws5-invariants.sh <<< "$out")"
     if [ "$old_out" = "$cmp_out" ] && [ -n "$old_out" ]; then pass "same list as the pre-change selector (old-selector control)"; else fail "old selector differs: old=[$old_out] new=[$out]"; fi
 fi
@@ -1922,7 +1938,7 @@ else
     out="$( cd "$CL" && "$_TIMEOUT_BIN" "$l_bound" bash "$IS" "$lrange" 2>/dev/null )"; rc=$?
     l_wall=$((SECONDS - l_start))
     l_want="$(for s in $(seq 1 900); do printf 'scripts/test-big-%s.sh\n' "$s"; done | LC_ALL=C sort)"
-    l_got="$(LC_ALL=C sort <<< "$out")"
+    l_got="$(env LC_ALL=C sort <<< "$out")"
     if [ "$rc" -eq 0 ] && [ "$l_got" = "$l_want" ]; then pass "L1 a 900-suite range is read in ${l_wall}s inside the ${l_bound} s bound, with exactly the 900 suite names"; else fail "L1 large range: rc=$rc suites=$(grep -c . <<< "$out") wall=${l_wall}s (rc 124 = over the ${l_bound} s bound; first line: $(head -n 1 <<< "$out"))"; fi
 fi
 
@@ -1952,6 +1968,10 @@ TI_AS=scripts/ci/test-check-no-absent-search-tools.sh
 tv_mk "$TI_AS" '# fixture: names no scanned file'
 tv_mk .claude/agents/judge.md
 tv_mk scripts/hooks/fixture-hook.sh
+TI_WS=scripts/models/test-check-wording-sites.sh
+tv_mk "$TI_WS"
+tv_mk scripts/cr/critics.json
+tv_mk scripts/handover/critics.json
 TI_LP=scripts/lanes/test-lane-parity-check.sh
 TI_LP_IN=".claude/settings.json marketplace/plugins/himmel-ops/hooks/hooks.json .codex/hooks.json .agents/hooks.json scripts/hooks/antigravity-hook-adapter.sh docs/internals/lane-parity.md"
 mkdir -p "$TV/scripts/lanes"
@@ -1999,6 +2019,11 @@ if grepq "$out" -Fx "$TI_AS"; then pass "TI6b a hook script changed selects test
 tv_change scripts/unrelated/foo.sh
 out="$(tv_is "$tv_range")"
 if ! grepq "$out" -Fx "$TI_AS"; then pass "TI6c negative control: an unrelated file does not select test-check-no-absent-search-tools.sh"; else fail "TI6c unrelated path: $out"; fi
+for f in scripts/handover/critics.json scripts/cr/critics.json; do
+    tv_change "$f"
+    out="$(tv_is "$tv_range")"
+    if grepq "$out" -Fx "$TI_WS"; then pass "TI6f $f changed selects test-check-wording-sites.sh"; else fail "TI6f $f: $out"; fi
+done
 for f in $TI_LP_IN; do
     tv_change "$f"
     out="$(tv_is "$tv_range")"
@@ -2322,8 +2347,8 @@ done
 if [ -z "$lx_u" ]; then
     fail "IS6 control: neither C.UTF-8 nor en_US.UTF-8 is reported as LC_CTYPE by locale on this host"
 else
-    lx_i1=$( cd "$LX" && LC_ALL=C bash "$IS" --lister-id 2>/dev/null )
-    lx_i2=$( cd "$LX" && LC_ALL="$lx_u" bash "$IS" --lister-id 2>/dev/null )
+    { lx_i1=$( cd "$LX" && env LC_ALL=C bash "$IS" --lister-id ); } 2>/dev/null
+    { lx_i2=$( cd "$LX" && env LC_ALL="$lx_u" bash "$IS" --lister-id ); } 2>/dev/null
     if [ -n "$lx_i1" ] && [ -n "$lx_i2" ] && [ "$lx_i1" != "$lx_i2" ]; then pass "IS6 --lister-id differs between LC_ALL=C and $lx_u"; else fail "IS6 lister id under C / $lx_u: $lx_i1 / $lx_i2"; fi
 fi
 mkdir -p "$LS/shim-locale-2nd" "$LS/shim-locale-fail"
@@ -3072,6 +3097,9 @@ for scenario in slots75-token:token_in_output slots75-read:env_read slots75-gone
     fl_expect "FL3r ${scenario%%:*} labels the canary" "^FAST-LOCAL RECORD invalid canary:${scenario##*:}\$"
 done
 mkdir -p "$FLH/acct-home"
+flr_case language; flr_run LC_ALL=xx_NONE
+flr_switched=$(sed -n 's/.*impacted-suites\.sh: line \([0-9]*\): .*setlocale.*/\1/p' <<< "$out" | while IFS= read -r n; do sed -n "${n}p" "$FLI"; done | grep -v '^LC_ALL=C ')
+if [ -n "$record" ] && [ -z "$flr_switched" ]; then pass 'FL the fast list switches the language of bash itself in no forked shell'; else fail "FL language: rc=$rc switched=$flr_switched record=$record out=$out"; fi
 flr_case slots75-acct; flr_run LIVE_WITNESS_ACCOUNT_HOME="$FLH/acct-home"
 flr_header status invalid 'FL3r slots75-acct keeps the canary failure'
 fl_expect 'FL3r slots75-acct labels the canary' '^FAST-LOCAL RECORD invalid canary:account_home'
@@ -3995,6 +4023,89 @@ else
     fail 'FLS9 head lock reclaim let two waiters hold it at once'
 fi
 
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/testlib-late-mkdir.sh"
+cat > "$FLH/head-lock-late.sh" <<'EOS'
+#!/usr/bin/env bash
+set -uo pipefail
+. /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_acquire\(\) \{/p' "$1" | sed '$d')"
+fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=4; what="$3" contested="${4:-}"
+trap ': > "$fl_lock_dir/done"' EXIT
+mkdir() {
+    command mkdir "$@" || return
+    [ "${1##*/}" != "$contested" ] || echo yes >> "$fl_lock_dir/made"
+}
+hold() {
+    echo in >> "$fl_lock_dir/in"
+    for _ in $(seq 200); do
+        [ ! -e "$fl_lock_dir/done" ] && [ "$(wc -l < "$fl_lock_dir/in")" -lt 2 ] || return 0
+        sleep .1
+    done
+    echo 'the other caller never came' >> "$fl_lock_dir/in"
+}
+rm() {
+    if [ "$*" = "-rf -- $fl_lock_dir/head-deadbeef.lock" ] && grep -qx 2147483646 "$3/pid"; then
+        case "$what" in reclaim) hold ;; killed) exit 0 ;; esac
+    fi
+    command rm "$@"
+}
+rc=0
+fl_head_lock_acquire || rc=$?
+if [ "$rc" = 75 ]; then exit 0; elif [ "$rc" != 0 ]; then echo "acquire ended with $rc"; exit "$rc"; fi
+if [ "$what" = lock ]; then
+    hold
+    [ "$(cat "$fl_lock_dir/head-deadbeef.lock/pid")" = "$$" ] || echo 'lost the lock' >> "$fl_lock_dir/in"
+fi
+fl_head_lock_release
+EOS
+for fls_what in lock reclaim; do
+    for fls_mode in once late; do
+        fls_rd="$FLH/late-$fls_what-$fls_mode"
+        mkdir -p "$fls_rd"
+        fls_name='head-deadbeef.lock'
+        if [ "$fls_what" = reclaim ]; then
+            mkdir "$fls_rd/$fls_name"
+            printf '%s\n' 2147483646 > "$fls_rd/$fls_name/pid"
+            fls_name="$fls_name.reclaim"
+        fi
+        late_mkdir "$fls_rd/bin" "$fls_name" "$fls_mode" || fail "FLS10 $fls_what, $fls_mode: stand-in mkdir"
+        fls_race_pids=()
+        for fls_i in 1 2; do
+            PATH="$fls_rd/bin:$PATH" bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" "$fls_what" "$fls_name" > "$fls_rd/out.$fls_i" 2>&1 &
+            fls_race_pids+=($!)
+        done
+        fls_broke=0
+        for fls_p in "${fls_race_pids[@]}"; do wait "$fls_p" || fls_broke=$((fls_broke + 1)); done
+        fls_made=$(grep -c yes "$fls_rd/made")
+        if [ "$fls_broke" = 0 ] && { [ "$fls_mode" = once ] || [ "$fls_made" -ge 2 ]; }; then
+            pass "FLS10 $fls_what, $fls_mode mkdir: the race took place"
+        else
+            fail "FLS10 $fls_what, $fls_mode mkdir: no race: mkdir said yes $fls_made times, $fls_broke callers broke"
+        fi
+        fls_in=$(grep -c . "$fls_rd/in" 2>/dev/null) || fls_in=0
+        fls_met=$(find "$fls_rd/bin" -name 'looked.*' | grep -c .)
+        if [ "$fls_in" = 1 ] && [ "$fls_met" = 2 ]; then
+            pass "FLS10 $fls_what, $fls_mode mkdir: one of two gets in"
+        else
+            fail "FLS10 $fls_what, $fls_mode mkdir: $fls_in got in, want 1; $fls_met met; $(cat "$fls_rd"/out.?)"
+        fi
+        if compgen -G "$fls_rd/head-*" >/dev/null; then fail "FLS10 $fls_what, $fls_mode mkdir: left $(ls -A "$fls_rd")"; else pass "FLS10 $fls_what, $fls_mode mkdir: nothing is left behind"; fi
+    done
+done
+fls_rd="$FLH/late-left"
+mkdir -p "$fls_rd/head-deadbeef.lock"
+printf '%s\n' 2147483646 > "$fls_rd/head-deadbeef.lock/pid"
+bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" killed > "$fls_rd.out" 2>&1
+fls_left=no; [ ! -d "$fls_rd/head-deadbeef.lock.reclaim" ] || fls_left=yes
+find "$fls_rd/head-deadbeef.lock.reclaim" -exec touch -t 202001010000 {} +
+bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" none >> "$fls_rd.out" 2>&1
+if [ "$fls_left" = yes ] && ! compgen -G "$fls_rd/head-*" >/dev/null; then
+    pass 'FLS10 a clean-up guard left by a killed run is cleared once it is old'
+else
+    fail "FLS10 left guard: made=$fls_left left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+fi
+
 flr_case fls-term
 (flr_hold_mutex "$FLH/term-ready" 0 "$FLH/term-release") &
 fls_term_holder=$!
@@ -4383,7 +4494,7 @@ mkdir -p "$NB/scripts"
 nb_skip=""
 nb_setup_bad=""
 printf '# probe\n' > "$NB/scripts/nb-probe.sh" && [ -f "$NB/scripts/nb-probe.sh" ] || nb_setup_bad=1
-[ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" = UTF-8 ] || nb_skip="no C.UTF-8 locale"
+{ [ "$(LC_ALL=C.UTF-8; export LC_ALL; locale charmap)" = UTF-8 ]; } 2>/dev/null || nb_skip="no C.UTF-8 locale"
 if [ -z "$nb_skip" ] && [ -z "$nb_setup_bad" ]; then
     { printf '# selector: tree-scan\n' > "$NB/$nb_bin" && [ -f "$NB/$nb_bin" ]; } 2>/dev/null || nb_skip="the filesystem cannot hold a non-UTF-8 name"
 fi
@@ -4399,7 +4510,7 @@ else
     git -C "$NB" add -A
     git -C "$NB" commit -q -m "feat: add a file"
     nb_range="$(git -C "$NB" rev-parse HEAD~1)..$(git -C "$NB" rev-parse HEAD)"
-    nb_out="$( cd "$NB" && LC_ALL=C.UTF-8 bash "$IS" "$nb_range" 2>/dev/null )"; nb_rc=$?
+    { nb_out="$( cd "$NB" && { LC_ALL=C.UTF-8; export LC_ALL; bash "$IS" "$nb_range"; } )"; } 2>/dev/null; nb_rc=$?
     if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
 fi
 
@@ -4437,11 +4548,11 @@ if [ -z "$rs_root" ]; then
 else
     rs_probe "TMPDIR unset" 0 -u TMPDIR
     rs_ram="$(findmnt -n -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
-    [ -n "$rs_ram" ] || rs_ram="$(awk '$3 == "tmpfs" { print $2; exit }' /proc/mounts 2>/dev/null)"
+    [ -n "$rs_ram" ] || rs_ram="$(mount 2>/dev/null | sed -n 's/^.* on \(\/.*\) type tmpfs (.*$/\1/p' | head -n 1)"
     if [ -n "$rs_ram" ]; then
         rs_probe "RAM TMPDIR, nonzero" 7 TMPDIR="$rs_ram"
     elif [ "$(uname -s)" = Linux ]; then
-        fail "--run scratch: Linux always has a tmpfs mount, but neither findmnt nor /proc/mounts showed one"
+        fail "--run scratch: Linux always has a tmpfs mount, but neither findmnt nor mount showed one"
     else
         echo "SKIP: no tmpfs mount found on this host, the RAM TMPDIR case does not apply"
     fi
@@ -4760,12 +4871,12 @@ bt_git commit -q -m odd || { fail "batch: could not commit the odd fixture"; exi
 bt_change || { fail "batch: could not commit the change after the odd fixture"; exit 1; }
 bt_utf8=""
 for bt_l in C.UTF-8 en_US.UTF-8; do
-    if bt_charmap="$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" && [ "$bt_charmap" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
+    if { bt_charmap="$(LC_ALL="$bt_l"; export LC_ALL; locale charmap)"; } 2>/dev/null && [ "$bt_charmap" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
     printf '  note  batch: locale %s gives no UTF-8 charmap here\n' "$bt_l"
 done
 if [ -z "$bt_utf8" ]; then
     fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
-elif ! bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"; then
+elif ! bt_odd_out="$(LC_ALL="$bt_utf8"; export LC_ALL; bt_is)"; then
     fail "batch: lister failed for the odd fixture: $(cat "$BT/.git/shim/err")"
 else
     pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"

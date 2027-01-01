@@ -239,17 +239,9 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (telegram bridge not selected in your himmelctl profile; re-run himmelctl install to opt in)`;
       }
-      if (item.id === 'hermes-lanes' && featureNotSelected('lane:hermes')) {
-        severity = 'n/a';
-        detail = `${probe.detail} — opt-in (hermes lane not selected; re-run himmelctl install --with-hermes)`;
-      }
       if (item.id === 'statechart' && probe.cleanAbsence) {
         severity = 'n/a';
         detail = `${probe.detail} — optional (only for local TLA+ model checks)`;
-      }
-      if (item.id === 'hermes-checkout' && featureNotSelected('lane:hermes')) {
-        severity = 'n/a';
-        detail = `${probe.detail} — not selected (hermes lane not chosen; re-run himmelctl install --with-hermes)`;
       }
       if (item.id === 'rtk' && activeFeatures !== null) {
         severity = 'n/a';

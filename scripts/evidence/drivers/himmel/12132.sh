@@ -42,6 +42,8 @@ mkdir -p "$r/scripts/hooks" "$r/scripts/ci"
 for d in cr lib guardrails lint; do
     cp -R "$root/scripts/$d" "$r/scripts/" || { echo "setup: cannot copy scripts/$d"; exit 2; }
 done
+mkdir -p "$r/scripts/handover" || { echo "setup: no shared folder"; exit 2; }
+cp "$root/scripts/handover/single-family.sh" "$r/scripts/handover/" || { echo "setup: no single family program"; exit 2; }
 printf '\nload_policy() { export CR_IMPL_FAMILY_SINCE=2020-01-01 CR_REQUIRE_CROSS_MODEL=1; }\n' >> "$r/scripts/lib/load-dotenv.sh"
 cp "$root/scripts/ci/ci-trust-paths.txt" "$r/scripts/ci/" || { echo "setup: no trust path list"; exit 2; }
 printf 'guard_one() { return 0; }\n' > "$r/scripts/hooks/guard.sh"

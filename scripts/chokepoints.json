@@ -90,5 +90,8 @@
   },
   "scripts/handover/chief-kit/write-verdict.sh": {
     "seam_env_vars": ["WV_JIRA_CMD"]
+  },
+  "scripts/handover/write-verdict.sh": {
+    "seam_env_vars": ["WV_JIRA_CMD"]
   }
 }

@@ -50,6 +50,7 @@ build_hook_sandbox() {
     real_lib="$(cd "$SCRIPT_DIR/../lib" && pwd)"
     mkdir -p "$sb/scripts/hooks" "$sb/scripts/luna" "$sb/scripts/lib"
     cp "$SCRIPT" "$sb/scripts/luna/pipeline-cadence.sh"
+    cp "$SCRIPT_DIR/../cadence-cron.sh" "$sb/scripts/cadence-cron.sh"
     cp "$HOME_LIB" "$sb/scripts/lib/resolve-user-home.sh"
     cp "$real_lib/cadence-format.sh" "$sb/scripts/lib/cadence-format.sh"
     cp "$real_lib/crontab-locked-rmw.sh" "$real_lib/prim.sh" "$sb/scripts/lib/"
@@ -762,6 +763,22 @@ assert_contains "cron harvest status line armed"      "ARMED"           "$harves
 assert_contains "cron harvest status shows model pin" "[model: stub-harvest-model]" "$harvest_line"
 assert_contains "cron synth status shows model pin"   "[model: stub-synthesize-model]" "$synth_line"
 assert_contains "cron health status shows model pin"  "[model: stub-health-model]"  "$health_line"
+
+echo "TEST: cron status ignores commented-out rows and does not count them as duplicates"
+cp "$CSTATE/crontab" "$CSTATE/crontab.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-Pipeline-Harvest' "$CSTATE/crontab.live" | head -1)" >>"$CSTATE/crontab"
+out=$(run_cron status)
+assert_contains "harvest stays ARMED with commented copy" "ARMED      HIMMEL-Pipeline-Harvest" "$out"
+assert_not_contains "commented copy beside live harvest row is not flagged duplicate" "DUPLICATE" "$out"
+sed 's/^/  # /' "$CSTATE/crontab.live" >"$CSTATE/crontab"
+out=$(run_cron status)
+assert_contains "commented fetch-health reads not armed" "not armed  HIMMEL-Pipeline-FetchHealth" "$out"
+assert_contains "commented harvest reads not armed" "not armed  HIMMEL-Pipeline-Harvest" "$out"
+assert_contains "commented synthesize reads not armed" "not armed  HIMMEL-Pipeline-Synthesize" "$out"
+assert_contains "commented health reads not armed" "not armed  HIMMEL-Pipeline-Health" "$out"
+rc=0; out=$(run_cron arm --vault "$VAULT" 2>&1) || rc=$?
+assert_rc "arm without --force still refuses commented-out pipeline rows" 3 "$rc"
+cp "$CSTATE/crontab.live" "$CSTATE/crontab"
 
 echo "TEST: status_log shows 'rotated' when .log absent but .log.prev present"
 printf 'prev run output\n' > "$CRON_DIR/pipeline-synthesize.log.prev"

@@ -85,6 +85,22 @@ var shaped = []string{
 	"echo \"x\" | awk -e 'BEGIN{system(\"X\")}'",
 }
 
+// started are the forms in which another program starts X.
+var started = []string{
+	"find . -name x -exec X \\;", "find . -execdir X {} +", "find . -ok X ';'", "git -c alias.x='!X' x", "git -c alias.x='X' x",
+	"git -c core.pager='X' log", "git -c core.sshCommand='X' fetch", "git -c core.fsmonitor='X' status",
+	"git -c sequence.editor='X' rebase", "git -c diff.external='X' diff", "git -c pager.log='X' log", "git rebase -x 'X' main",
+	"git rebase --exec='X' main", "git bisect run X", "git submodule foreach 'X'", "git submodule foreach X",
+	"git fetch --upload-pack 'X' origin", "git clone --upload-pack='X' a b", "git push --receive-pack 'X' origin",
+	"git archive --exec='X' main", "cd docs && git bisect run X", "ls | git bisect run X", "fd x -x X", "fd -HIx X",
+	"fd x --exec-batch=X", "parallel X ::: a", "watch -n 5 X", "flock f X", "flock -w 5 f -c 'X'", "taskset -c 0 X",
+	"systemd-run --user -p A=b X", "script -qc 'X' /dev/null", "su -c 'X' user", "ssh -o ProxyCommand='X' host",
+	"rsync -a -e 'X' a b:c", "tar -xf a.tar --to-command='X'", "tar -cf a.tar --checkpoint-action=exec='X' d",
+}
+
+// startable are harmless and secret commands for X.
+var startable = []string{"cat .env", "cat README.md", "ls", "cat link", "printenv", "git log", "head -n 3 keylink"}
+
 // swaps replace one word at a time of the two long cost lines.
 var swaps = []string{
 	".env", "printenv", "env", "set", "-x", "xargs", "$f", "$n", "$HOME", "'*'", "*", "link", "keylink", "{", "}", "(",
@@ -122,6 +138,7 @@ var edits = []string{
 
 type world struct {
 	root, repo, home, work string
+	env                    []string
 }
 
 func build(t testing.TB) world {
@@ -160,7 +177,7 @@ func build(t testing.TB) world {
 func (w world) input(payload string) guards.Input {
 	return guards.Input{
 		Payload: []byte(payload), Dir: w.work, Root: w.repo,
-		Env: []string{"PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "HOME=" + w.home, "TMPDIR=" + w.root + "/tmp", "PWD=" + w.work},
+		Env: append([]string{"PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "HOME=" + w.home, "TMPDIR=" + w.root + "/tmp", "PWD=" + w.work}, w.env...),
 	}
 }
 
@@ -251,6 +268,11 @@ func payloads(t *testing.T, w world) map[string][]string {
 			}
 		}
 	}
+	for _, form := range started {
+		for _, c := range startable {
+			add("started", bash(strings.ReplaceAll(form, "X", c)))
+		}
+	}
 	for _, c := range long() {
 		add("changed long lines", bash(c))
 	}
@@ -271,6 +293,21 @@ func payloads(t *testing.T, w world) map[string][]string {
 	return out
 }
 
+func TestNoAnswerForSpecialBlanks(t *testing.T) {
+	w := build(t)
+	if _, err := Check(w.input(bash("cat README.md"))); err != nil {
+		t.Errorf("an ordinary space: err = %v, want an answer", err)
+	}
+	for _, r := range []rune{'\v', '\f', 0x85, 0xa0, 0x1680, 0x2003, 0x2007, 0x2028, 0x202f, 0x205f, 0x3000} {
+		if _, err := Check(w.input(bash("cat README.md" + string(r) + "x"))); !errors.Is(err, guards.ErrNoAnswer) {
+			t.Errorf("U+%04X: err = %v, want no answer", r, err)
+		}
+	}
+}
+
+// TestSameAnswerAsScript compares every answer that Go gives. A call without one
+// has none to compare: its answer is the script's, which the program then runs.
+// TestBothRunnersWithTheLivePorts in the cli package compares such calls.
 func TestSameAnswerAsScript(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the script")

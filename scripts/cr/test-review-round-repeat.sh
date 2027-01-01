@@ -31,10 +31,12 @@ fx="$tmp/fx"
 mkdir -p "$fx/scripts/cr" "$fx/scripts/guardrails" "$fx/scripts/lib" "$fx/scripts/lint" "$fx/scripts/handover/chief-kit"
 find "$HERE" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/cr/" \;
 find "$HERE/../lib" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/lib/" \;
+mkdir -p "$fx/scripts/handover" && find "$HERE/../handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/handover/" \;
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
 cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$fx/scripts/lint/"
-cp "$HERE/../handover/chief-kit/write-verdict.sh" "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
+cp "$HERE/../handover/write-verdict.sh" "$fx/scripts/handover/"
+cp "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/check-ci.sh"
 git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
 RR="$fx/scripts/cr/review-round.sh"
@@ -126,7 +128,7 @@ record() {
     printf 'ruling %s\n' "$1" > "$ev"
     [ -z "${4:-}" ] || printf '%s\n' "$4" >> "$ev"
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" --pr 1 --evidence-file "$ev" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$1" "$2" "$3" --pr 1 --evidence-file "$ev" \
         >/dev/null 2>"$tmp/wv.err" || fail "judge writes $1 $2 ($(cat "$tmp/wv.err"))"
 }
 judge_rows() { grep -c "\"kind\":\"judge-go\".*\"branch\":\"$gb\"" "$ledger"; }
@@ -402,7 +404,7 @@ t3record() {
     local ev="$jev/$1.md"
     printf 'ruling %s\n%s\n' "$1" "$4" > "$ev"
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CLAUDE_CODE_SESSION_ID \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" --pr 1 --evidence-file "$ev" --thread-id "$t3id" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$1" "$2" "$3" --pr 1 --evidence-file "$ev" --thread-id "$t3id" \
         >/dev/null 2>"$tmp/wv.err" || fail "judge writes $1 $2 ($(cat "$tmp/wv.err"))"
 }
 resession() {

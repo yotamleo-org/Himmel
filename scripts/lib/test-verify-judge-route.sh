@@ -7,7 +7,7 @@ JUDGE_CALL="$REPO/scripts/api-lane/judge-call.sh"
 VERIFY="$REPO/scripts/lib/verify-judge-route.mjs"
 ROUTE_JS="$REPO/scripts/lanes/route.mjs"
 GO_GATE="$REPO/scripts/lib/go-gate.sh"
-SET_FAMILY="$REPO/scripts/cr/set-impl-family.sh"
+SET_FAMILY="$REPO/scripts/handover/set-impl-family.sh"
 
 [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || bash "$REPO/scripts/lib/js-tests-end.sh" -- node --test "$REPO/scripts/api-lane/readonly-tools.test.mjs" || exit 1
 
@@ -370,7 +370,7 @@ check "22. judge-call records the routed NO-GO" "$rc" 0
 jd="$(bash "$REPO/scripts/judge-dir.sh" 201 z)"
 printf 'Hand-written ruling.\n' > "$jd/ev.md"
 (
-    cd "$FX" && bash "$REPO/scripts/handover/chief-kit/write-verdict.sh" borrowed GO "$SHA" --pr 201 --branch feat/codex-work \
+    cd "$FX" && bash "$REPO/scripts/handover/write-verdict.sh" borrowed GO "$SHA" --pr 201 --branch feat/codex-work \
         --evidence-file "$jd/ev.md" --model gemini-4-carbon --effort high --provider gemini --route-id "$VETO_ROUTE" >/dev/null
 )
 out="$(trust borrowed "$SHA" 201)"; rc=$?
@@ -424,6 +424,23 @@ VFILE="$(jq -r .verdict_path "$LOGS/judge-call-prepr-veto.json" 2>/dev/null)"
 out="$(cd "$FX" && . "$GO_GATE" && go_check_verdict_route "$(cat "$VFILE")" "$REPO" "$SHA" prepr-veto cross-family "$FX" branch-disposition "prepr-veto/${VFILE##*/}" main 2>&1)"; rc=$?
 check "29. the disposition refuses a NO-GO" "$rc" 2
 has "29b. names the NO-GO" "$out" "NO-GO"
+
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+. "$HERE/testlib-late-mkdir.sh"
+for mode in once late; do
+    rm -f "$LOGS"/api-judge-*.log
+    RACE="$(mk_route "$SHA")"
+    late_mkdir "$TMP/race-$mode" "api-route-$RACE.claim" "$mode" || bad "30. $mode: no fixture"
+    for n in 1 2; do
+        ( cd "$FX" && PATH="$TMP/race-$mode:$TMP/bin:$PATH" bash "$JUDGE_CALL" --qid "race-$mode-$n" --base main --head "$SHA" --question-file "$TMP/q.md" \
+            --model gemini-4-carbon --max-budget-usd 0.10 --effort high --branch feat/codex-work --route-id "$RACE" > "$TMP/race-$mode/out$n" 2>&1 ) &
+        racers[n]=$!
+    done
+    wait "${racers[1]}" "${racers[2]}"
+    check "30. $mode: of two calls at once for one route, one is refused" "$(cat "$TMP/race-$mode/out1" "$TMP/race-$mode/out2" | grep -c 'holds route')" 1
+    check "30b. $mode: the other one is recorded" "$(cat "$LOGS/judge-call-race-$mode-"[12].json | jq -r .status)" RECORDED
+    check "30c. $mode: the route is free again" "$([ -e "$LOGS/api-route-$RACE.claim" ] && echo taken || echo free)" free
+done
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

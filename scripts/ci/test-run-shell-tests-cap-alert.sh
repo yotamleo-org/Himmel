@@ -57,6 +57,28 @@ else
   fail "CA4: rc=$rc runs=$(runs row124) (want rc 0, 2 runs, a CAP-ALERT line) out: $out"
 fi
 
+mk spent '[ "$(wc -l < "$CA_DIR/spent.runs")" -ge 2 ] || { echo "FAIL: (8349) a series whose tickets changed wakes (rc 0) (want '"'"'0'"'"' got '"'"'124'"'"')"; exit 1; }
+while [ "$SECONDS" -lt 40 ]; do echo row; sleep 0.3; done'
+for jobs in 1 2; do
+  rm -f "$sb/spent.runs"
+  run spent SUITE_JOBS="$jobs" SUITE_RUN_BUDGET=9 HOME_CANARY_TIMEOUT=60
+  if [ "$rc" -eq 1 ] && [ "$(runs spent)" = 2 ] && grepq "$out" -F 'the run has no time left' && grepq "$out" -F 'TIMED OUT: 1' && ! grepq "$out" -E '^CAP-ALERT'; then
+    pass "CA4b: a rerun that the run budget cut off is no CAP-ALERT, rc 1 (jobs=$jobs)"
+  else
+    fail "CA4b: jobs=$jobs rc=$rc runs=$(runs spent) (want rc 1, 2 runs, TIMED OUT: 1, no CAP-ALERT) out: $out"
+  fi
+done
+
+mk latefail '[ "$(wc -l < "$CA_DIR/latefail.runs")" -lt 2 ] || sleep 30
+while [ "$SECONDS" -lt 5 ]; do echo row; sleep 0.3; done
+echo "FAIL: (8349) a series whose tickets changed wakes (rc 0) (want '"'"'0'"'"' got '"'"'124'"'"')"; exit 1'
+run latefail SUITE_RUN_BUDGET=7 HOME_CANARY_TIMEOUT=
+if [ "$rc" -eq 1 ] && [ "$(runs latefail)" = 1 ] && grepq "$out" -F '[NO-RETRY]' && ! grepq "$out" -E '^CAP-ALERT'; then
+  pass "CA4c: a suite that failed past its cap is not run again when a rerun cannot fit, rc 1"
+else
+  fail "CA4c: rc=$rc runs=$(runs latefail) (want rc 1, 1 run, [NO-RETRY], no CAP-ALERT) out: $out"
+fi
+
 mk guard124 'echo "FAIL: (8349) the same series pool does not wake again (rc 124) (want '"'"'124'"'"' got '"'"'0'"'"')"; exit 1'
 run guard124
 if [ "$rc" -eq 1 ] && ! grepq "$out" -E '^CAP-ALERT'; then

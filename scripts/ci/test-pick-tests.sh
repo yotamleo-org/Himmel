@@ -69,6 +69,12 @@ if grep -qxF "no test of its own: scripts/lib/$absent" "$fx/err"; then pass "the
 ( cd "$repo/scripts" && bash "$pick" scripts/ci/run-shell-tests.sh 2> "$fx/err" ) > "$fx/out"
 if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks from a subfolder"; else fail "nothing picked from a subfolder"; fi
 if grep -qxF $'scripts/ci/test-pick-tests.sh\tnames scripts/ci/run-shell-tests.sh' "$fx/out"; then pass "finds readers from a subfolder"; else fail "missed a reader from a subfolder"; fi
+for f in cr-scores cr-tune standards-cadence install-cr-gate set-impl-family single-family known-findings; do
+    for d in handover cr; do
+        ( cd "$repo" && bash "$pick" "scripts/$d/$f.sh" 2>/dev/null ) > "$fx/out"
+        if grep -q $'^scripts/cr/test-pr-check-run\.sh	' "$fx/out"; then pass "scripts/$d/$f.sh picks the test of the review run"; else fail "scripts/$d/$f.sh misses the test of the review run"; fi
+    done
+done
 
 printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
 is "a row whose suite is gone picks nothing" "" docs/note.md
@@ -147,13 +153,18 @@ while read -r path wants; do
 done << 'ROWS'
 .gitleaks.toml scripts/ci/test-check-packed-files.sh
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
-.claude/settings.json scripts/hermes/test-parity-measure.sh
 .claude/settings.json go:core
 scripts/hooks/run-hook-with-bash.js go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
+scripts/handover/platform-dropped.re scripts/himmel/test-runtime-release-pack.sh
+VERSION scripts/himmel/test-runtime-release-pack.sh
+marketplace/plugins/himmel-ops/hooks/peer-marker.mjs scripts/himmel/test-runtime-release-pack.sh
+marketplace/plugins/himmel-bus/lib/zz-new.ts scripts/himmel/test-runtime-release-pack.sh
+marketplace/plugins/himmel-bus/lib scripts/himmel/test-runtime-release-pack.sh
 scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
+scripts/cr/test-impacted-suites.sh scripts/cr/test-impacted-suites-b.sh
 scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
 scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
@@ -179,6 +190,14 @@ scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.s
 scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 .claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
 .agents/skills/cr-learnings-refresh/SKILL.md scripts/agents-md/test-skills.sh
+.claude/commands/morning-report.md scripts/eval/routing/test-score.sh
+.claude/skills/zz-gone/SKILL.md scripts/eval/routing/test-score.sh
+.claude/agents/judge.md scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-ops/commands/zz-gone.md scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-ops/skills/vm/SKILL.md scripts/eval/routing/test-score.sh
+scripts/eval/routing/cases/open.jsonl scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-ops/.claude-plugin/plugin.json scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-bus/server/index.mjs scripts/eval/routing/test-score.sh
 scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
@@ -299,29 +318,37 @@ echo "ends <$1> ${*:2}" >> "$CALLS"
 STUB
 echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo "import { test } from 'bun:test';" > "$fx/c.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
 cp "$here"/{pick-parts.sh,other-durations.tsv} "$fx/scripts/ci/"
-run_part() { ( cd "$fx" && PART="${part:-others 1/1}" CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1; }
+cat > "$fx/scripts/ci/home-canary.sh" << 'STUB'
+bash scripts/ci/run-shell-tests.sh "$@"
+STUB
+cat > "$fx/scripts/ci/live-witness.sh" << 'STUB'
+[ "$1 $2 $4" = 'run --label --' ] || exit 2
+echo "home $3" >> "$CALLS"
+shift 4; "$@"
+STUB
+run_part() { ( cd "$fx" && PART="${part:-others 1/1}" CALLS="$fx/calls" RUNNER_TEMP="$fx" GITHUB_WORKSPACE="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1; }
 starts() {
     local label="$1" expected="$2" got
     shift 2
     printf '%s\n' "$@" > "$fx/picked"; : > "$fx/calls"
     if run_part && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
 }
-starts "a .mjs test written for bun starts with bun, the others with node" 'ends <--> bun test ./b.test.mjs|ends <--> bun test ./c.test.mjs|ends <--> node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
+starts "a .mjs test written for bun starts with bun, the others with node" 'home b.test.mjs|ends <--> bun test ./b.test.mjs|home c.test.mjs|ends <--> bun test ./c.test.mjs|home n.test.mjs|ends <--> node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
 cat > "$fx/scripts/ci/run-bun-tests.sh" << 'STUB'
 echo "folder $1 $2" >> "$CALLS"
 STUB
 starts "a folder of Bun tests starts with the program of the full run" 'folder scripts/ui scripts/ui|' bun:scripts/ui
 mkdir -p "$fx/scripts/pack"
-GITHUB_WORKSPACE="$fx" starts "a package that npm tests is asked for the end of its test files" 'npm ci --ignore-scripts|ends <--> npm test|' package:scripts/pack
-starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
+starts "a package that npm tests is asked for the end of its test files" 'npm ci --ignore-scripts|home package:scripts/pack|ends <--> npm test|' package:scripts/pack
+starts "the notes plugin gets its packages before a .mjs test too" 'deps|home marketplace/plugins/obsidian-triage/tests/test-x.mjs|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
 mkdir -p "$fx/scripts/jira"
-starts "the Jira program is built before a test that starts it" 'npm ci --ignore-scripts|npm run build|node --test scripts/k/readiness-tools.test.mjs|' scripts/k/readiness-tools.test.mjs
+starts "the Jira program is built before a test that starts it" 'npm ci --ignore-scripts|npm run build|home scripts/k/readiness-tools.test.mjs|node --test scripts/k/readiness-tools.test.mjs|' scripts/k/readiness-tools.test.mjs
 mkdir -p "$fx/scripts/k"
 printf 'import os\nopen(os.environ["CALLS"], "a").write("python\\n")\n' > "$fx/scripts/k/test-proof-transition.py"
-starts "and before the Python test that starts it" 'npm ci --ignore-scripts|npm run build|python|' scripts/k/test-proof-transition.py
+starts "and before the Python test that starts it" 'npm ci --ignore-scripts|npm run build|home scripts/k/test-proof-transition.py|python|' scripts/k/test-proof-transition.py
 mixed=(bun:scripts/config-ui marketplace/plugins/obsidian-triage/tests/test-x.mjs scripts/k/readiness-tools.test.mjs scripts/a/test-run.sh)
 part='others 1/2' starts "a part without notes or Jira skips both preparations" 'folder scripts/config-ui scripts/config-ui|' "${mixed[@]}"
-part='others 2/2' starts "only the part with both readers prepares them" 'deps|npm ci --ignore-scripts|npm run build|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|node --test scripts/k/readiness-tools.test.mjs|' "${mixed[@]}"
+part='others 2/2' starts "only the part with both readers prepares them" 'deps|npm ci --ignore-scripts|npm run build|home marketplace/plugins/obsidian-triage/tests/test-x.mjs|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|home scripts/k/readiness-tools.test.mjs|node --test scripts/k/readiness-tools.test.mjs|' "${mixed[@]}"
 cat > "$fx/scripts/ci/run-shell-tests.sh" << 'STUB'
 case "$*" in
     --list*'--shard 1/2 '*) echo '[RUN ] scripts/a/test-run.sh' ;;

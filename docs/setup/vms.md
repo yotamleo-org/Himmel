@@ -168,7 +168,7 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | --- | --- |
 | Neither, or an empty list | Rents nothing |
 | `boat` | Boat alone |
-| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, or the next start would cost extra |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, the next start would cost extra, or the wallet is empty |
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
@@ -224,16 +224,17 @@ taken against it.
 With `maxCredit` set, nothing starts once the credit used comes within the same
 reserve of it, so a refill cannot raise what the pool may spend; without it the
 pool refuses unless the service reads automatic top-up as off. The upload check
-still needs Boat's CLI and hours left, also when InstaBox stands alone.
+leaves Boat out (`--no-boat`) when Boat's plan has 60 hours or fewer left or they
+cannot be read; with InstaBox in the list the run then goes there.
 
-Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
-is left, with a small reserve kept back; a figure it cannot read refuses. Paid
+Sign in to the InstaBox CLI separately. The pool rents only while the plan's
+allowance or prepaid money is left, with a small reserve kept back; a figure it cannot read refuses. Paid
 starts the service has not yet rated count as spent. It asks for no paid start:
 whether extra starts are on or off, the next start must be free and each start
 window must have an included start left, so the included hour and day numbers
-are a limit, and `startsPerDay` can only lower the day. With extra starts off it also wants what is left of the
-allowance plus the credits above the reserve, and no overage; with them on, the
-prepaid credit above the reserve. It does not read the spending cap. It counts the whole
+are a limit, and `startsPerDay` can only lower the day. It also wants what is left of the
+allowance plus the credits above the reserve, and no overage; with extra starts on,
+prepaid credit above the reserve is enough by itself. It does not read the spending cap. It counts the whole
 workspace. Two computers that start at the same moment can both pass that count,
 and with extra starts on the service may then charge for the second start.
 It never changes these settings. Of each output stream of a run it brings back at
@@ -258,7 +259,7 @@ that the runner flags as guard code stay off InstaBox. An unpublished change to
 a file of `scripts/ci/ci-trust-paths.txt` on main, or to a hook, gate, fence,
 harness setting or scan rule, runs on Boat only. The pool passes the caller's
 `GUARD_CHANGE` word to your policy. A `run` with `--boat-only` never goes to
-InstaBox; the last check's order `boat` uses it and waits for no machine. The snapshot must run
+InstaBox; the upload check uses it only for the model replay job. The snapshot must run
 Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
 release. A failed transfer, uncertain start or failed
 command never switches services.

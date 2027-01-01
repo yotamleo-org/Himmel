@@ -208,7 +208,7 @@ check "R8: nothing was written" "$(sha "$REC")" "$before"
 ev=$'caf\xc3\xa9 \xf0\x9f\x98\x80'
 ap v1 FIXT-101 a --evidence "$ev" >/dev/null 2>&1; rc=$?
 check "R8: evidence with an accent and an emoji exits 0" "$rc" "0"
-check "R8: the record file is pure ASCII" "$(LC_ALL=C grep -c -P '[^\x00-\x7F]' "$REC")" "0"
+check "R8: the record file is pure ASCII" "$(env LC_ALL=C grep -c -P '[^\x00-\x7F]' "$REC")" "0"
 check "R8: the accent is stored as an escape" "$(grep -c 'u00e9' "$REC")" "1"
 check "R8: read returns it unchanged" "$(rd v1 | jq -r .evidence)" "$ev"
 

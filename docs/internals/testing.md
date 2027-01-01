@@ -346,13 +346,15 @@ plan and needs no matrix of its own.
 
 ## A suite never writes the station's live state (the decoy home)
 
-In a CI shard `scripts/ci/home-canary.sh` exports `HIMMEL_CANARY_HOME`, and
+In a CI shard, and in the `tests` jobs of a pull request,
+`scripts/ci/home-canary.sh` exports `HIMMEL_CANARY_HOME`, and
 `run-shell-tests.sh` then runs each suite with `HOME` at a **decoy station home**
 (one per lane) built by `scripts/ci/live-witness.sh`:
 
 - **Seed:** `~/.himmel/himmel.conf` (one line, `HANDOVER_DIR=<decoy handover root>`),
   `~/.himmel/config.json`, `~/.claude/settings.json`, `~/.claude.json`,
-  `~/.codex/config.toml` and the empty decoy handover root. `.config`,
+  `~/.codex/config.toml`, `~/.config/go/telemetry/mode` (`off`, so that a suite that calls `go`
+  leaves no usage counters) and the empty decoy handover root.
   `.local/share/himmel`, `.local/state/himmel` and `.local/bin` start absent.
   Every seeded path is aged to 1970, so any later write, create or delete moves an
   mtime past the lane's stamp file.

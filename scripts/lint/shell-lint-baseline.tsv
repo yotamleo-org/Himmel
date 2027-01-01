@@ -4,7 +4,7 @@ marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	mktemp	2
 marketplace/plugins/himmel-bus/tests/test-cli.sh	copied-program	2	pre-existing lint finding on main baselined after main merge regeneration
 marketplace/plugins/himmel-bus/tests/test-cli.sh	gnu-flag	5	The Linux peer fixtures read process start ticks. The capability check at marketplace/plugins/himmel-bus/tests/test-cli.sh:60 selects the procfs cases, including :79, :159, :279 and :350.
 marketplace/plugins/himmel-guard/hooks/block-destructive-commands.sh	errexit	1
-marketplace/plugins/himmel-guard/hooks/fences/hooks/block-docker-privesc.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+marketplace/plugins/himmel-guard/hooks/fences/hooks/block-docker-privesc.sh	gnu-flag	1	The line compares a mount path with the list of protected folders. It opens nothing in procfs, so it answers the same on every system.
 marketplace/plugins/himmel-guard/test-himmel-guard.sh	mktemp	1
 marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh	gnu-flag	2
 marketplace/plugins/himmel-ops/hooks/test-block-agent-native-egress.sh	mktemp	1
@@ -86,7 +86,6 @@ scripts/afk/test-morning-report.sh	errexit	1
 scripts/afk/test-morning-report.sh	mktemp	1
 scripts/afk/test-self-heal.sh	mktemp	1
 scripts/afk/test-stop-marker.sh	mktemp	1
-scripts/api-lane/claude-api.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/check-ci.sh	mktemp	1
 scripts/check-marketplace-source-hermetic.sh	errexit	1
 scripts/check-marketplace-source-hermetic.sh	mktemp	2
@@ -98,7 +97,7 @@ scripts/ci/fork-drift-issue.sh	mktemp	1
 scripts/ci/jira-cli-smoke.sh	errexit	1
 scripts/ci/orphan-census.sh	gnu-flag	8	The session and scope lines read Linux process data only when procfs is there, checked at scripts/ci/orphan-census.sh:256. The program path comes from procfs on a host that has such links, checked at scripts/ci/orphan-census.sh:334, and from ps at scripts/ci/orphan-census.sh:337 on any other host.
 scripts/ci/orphan-census.sh	mktemp	1
-scripts/ci/run-shell-tests.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/ci/run-shell-tests.sh	gnu-flag	1	The number of suites that may run at once depends on the free Linux memory, read only when the kernel table is readable, checked in the line itself at scripts/ci/run-shell-tests.sh:2485. Without it the number is one unless SUITE_SLOTS sets another.
 scripts/ci/run-shell-tests.sh	mktemp	3
 scripts/ci/run-unchecked-mktemp-under-bwk.sh	errexit	1
 scripts/ci/test-check-hooks-on-pr-range.sh	errexit	4
@@ -110,7 +109,7 @@ scripts/ci/test-impacted-selection.sh	mktemp	1
 scripts/ci/test-orphan-census.sh	gnu-flag	3	The live session cases need setsid and Linux process data. They are skipped without them at scripts/ci/test-orphan-census.sh:342.
 scripts/ci/test-orphan-census.sh	mktemp	1
 scripts/ci/test-run-shell-tests-flake.sh	mktemp	1
-scripts/ci/test-run-shell-tests.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/ci/test-run-shell-tests.sh	gnu-flag	2	The case compares the Linux process namespace inside and outside the sandbox. It runs only when a real sandbox starts, tried at scripts/ci/test-run-shell-tests.sh:2084.
 scripts/ci/tmp-sweep.sh	mktemp	1
 scripts/clean-garden.sh	errexit	1
 scripts/clean.sh	errexit	1
@@ -140,7 +139,7 @@ scripts/copilot/test-dispatch-copilot.sh	errexit	1
 scripts/cr/emit-gate-fail.sh	errexit	1
 scripts/cr/file-deferred-issues.sh	errexit	1
 scripts/cr/lane-classify.sh	errexit	1
-scripts/cr/pr-check-offbox-keeper.sh	gnu-flag	1	The rented-machine check reads the Linux mount table. A machine where it is missing or empty is refused at scripts/cr/pr-check-offbox-keeper.sh:94.
+scripts/cr/pr-check-offbox-keeper.sh	gnu-flag	1	The rented-machine check reads the Linux mount table. It runs only on Ubuntu, checked at scripts/cr/pr-check-offbox-keeper.sh:51. A machine where it is missing or empty is refused at scripts/cr/pr-check-offbox-keeper.sh:94.
 scripts/cr/test-advisory-rows.sh	mktemp	1
 scripts/cr/test-cr-scores.sh	mktemp	1
 scripts/cr/test-cr-tune.sh	mktemp	1
@@ -148,7 +147,6 @@ scripts/cr/test-critic-first-pass.sh	mktemp	1
 scripts/cr/test-critic-panel.sh	mktemp	1
 scripts/cr/test-failure-classify.sh	mktemp	1
 scripts/cr/test-file-deferred-issues.sh	mktemp	1
-scripts/cr/test-impacted-suites.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/cr/test-impacted-suites.sh	mktemp	1
 scripts/cr/test-lane-classify.sh	errexit	1
 scripts/cr/test-ledger-append.sh	gnu-flag	2
@@ -282,15 +280,6 @@ scripts/handover/test-resume-context.sh	mktemp	1
 scripts/handover/test-resume.sh	mktemp	1
 scripts/handover/test-set-handover-dir.sh	mktemp	1
 scripts/handover/test-worker-lifecycle.sh	mktemp	1
-scripts/hermes/install-himmel-profile.sh	errexit	1
-scripts/hermes/test-agents-reach.sh	errexit	1
-scripts/hermes/test-dispatch-trusted.sh	mktemp	1
-scripts/hermes/test-install-himmel-profile.sh	errexit	1
-scripts/hermes/test-install-himmel-profile.sh	mktemp	1
-scripts/hermes/test-parity-guard.sh	echo-e	1
-scripts/hermes/test-parity-guard.sh	errexit	1
-scripts/hermes/test-parity-guard.sh	mktemp	1
-scripts/hermes/test-tier-coupling.sh	mktemp	1
 scripts/himmel-doctor.sh	gnu-flag	1
 scripts/himmel-doctor.sh	mktemp	3
 scripts/himmel-update.sh	errexit	1
@@ -375,28 +364,28 @@ scripts/hooks/auto-arm-on-cap.sh	errexit	1
 scripts/hooks/auto-arm-on-subagent-cap.sh	errexit	1
 scripts/hooks/block-antigravity-read-fence.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/block-antigravity-read-fence.sh:23. Otherwise python3 is asked when it is there, at scripts/hooks/block-antigravity-read-fence.sh:27; without an answer the function fails and its caller decides.
 scripts/hooks/block-backend-tier.sh	errexit	1
-scripts/hooks/block-bank-lift-writes.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/block-bank-lift-writes.sh	gnu-flag	2	What the lint sees on both lines is only a name: sed -i in the text of a refusal, and a procfs name of standard input that a command word is compared with. Neither line runs sed or needs procfs.
 scripts/hooks/block-bare-qmd-query.sh	bash32	1
 scripts/hooks/block-bare-qmd-query.sh	errexit	1
-scripts/hooks/block-bare-qmd-query.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/block-bare-qmd-query.sh	gnu-flag	1	The line looks for the names of standard input in a command it judges. It opens nothing in procfs.
 scripts/hooks/block-chokepoint-env-prefix.sh	bash32	3
-scripts/hooks/block-chokepoint-env-prefix.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/block-chokepoint-env-prefix.sh	gnu-flag	1	The line compares a word of the command it judges with device and procfs names. It opens nothing in procfs.
 scripts/hooks/block-destructive-commands.sh	errexit	1
 scripts/hooks/block-docker-privesc.sh	errexit	1
-scripts/hooks/block-docker-privesc.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/block-docker-privesc.sh	gnu-flag	1	The line compares a mount path with the list of protected folders. It opens nothing in procfs, so it answers the same on every system.
 scripts/hooks/block-edit-live-settings.sh	errexit	1
-scripts/hooks/block-edit-live-settings.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/block-edit-live-settings.sh	gnu-flag	3	A set CANON_FORCE names the way to resolve paths at scripts/hooks/block-edit-live-settings.sh:590. Without it the guard tries GNU realpath -m once at :593, takes Python at :596 or :598 when that try fails, and refuses at :601 when there is no Python. The calls at :628 and :681 run only in the realpath mode.
 scripts/hooks/block-edit-on-main.sh	errexit	1
 scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, chosen at scripts/hooks/block-edit-on-main.sh:87, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
 scripts/hooks/block-git-stash.sh	errexit	1
 scripts/hooks/block-himmel-config-writes.sh	bash32	1	pre-existing lint finding on main baselined after main merge regeneration
 scripts/hooks/block-pr-check-args.sh	errexit	1
 scripts/hooks/block-read-secrets.sh	errexit	1	the hook is run, never sourced; its set line is old and was hidden by a here-string in a comment
-scripts/hooks/block-read-secrets.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/block-read-secrets.sh	gnu-flag	2	Both lines match the name of a process environment file in text and return the answer; the callers decide what happens. They open nothing in procfs.
 scripts/hooks/block-rogue-claude-schedule.sh	errexit	1
 scripts/hooks/block-terminal-write-fence.sh	errexit	1
 scripts/hooks/block-worker-write-fence.sh	errexit	1
-scripts/hooks/block-worker-write-fence.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/block-worker-write-fence.sh	gnu-flag	1	The audit line names the session from the Linux command line of its process. The line reads it only when it is readable, checked in the line itself at scripts/hooks/block-worker-write-fence.sh:156; without it the audit line has no name.
 scripts/hooks/capture-baseline.sh	mktemp	3
 scripts/hooks/check-agents-md-fresh.sh	errexit	1
 scripts/hooks/check-agents-md-fresh.sh	mktemp	1
@@ -499,19 +488,17 @@ scripts/lib/bun-install.sh	gnu-flag	1	The Linux x64 package uses the baseline bu
 scripts/lib/cgroup-run.sh	gnu-flag	2	These Linux interfaces identify the current cgroup and set its process OOM score adjustment. The cgroup read checks readability at scripts/lib/cgroup-run.sh:49, the OOM write is best-effort at :151, and non-Linux hosts run the command without cgroup enforcement via :215 and :248.
 scripts/lib/chokepoint-seam-guard.sh	gnu-flag	1	The guard demands a real procfs mount only on a Linux host whose process files are readable, checked in the line itself at scripts/lib/chokepoint-seam-guard.sh:203.
 scripts/lib/claude-headless.sh	gnu-flag	2	The local test server is allowed only when the Linux interface table shows no other network. The table must be readable at scripts/lib/claude-headless.sh:451; without it the setting is not kept.
-scripts/lib/fleet-launch.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/flow-run-ledger.sh	gnu-flag	2	The ledger reads Linux NUL-separated process arguments when readable at scripts/lib/flow-run-ledger.sh:159. Otherwise it queries ps at :162.
 scripts/lib/go-gate.sh	gnu-flag	1	The caller is looked up in Linux process data when procfs is there, checked at scripts/lib/go-gate.sh:135. Other hosts ask ps at scripts/lib/go-gate.sh:138.
 scripts/lib/handover-path.sh	gnu-flag	1	GNU realpath resolves paths with missing components. If the command fails at scripts/lib/handover-path.sh:144, the next branch tries Python and the Bash walk at :150.
 scripts/lib/native-auth-pin.sh	gnu-flag	2	The local test server is allowed only when the Linux interface table shows no other network. The table must be readable at scripts/lib/native-auth-pin.sh:50; without it the setting is not kept.
 scripts/lib/own-test-run.sh	gnu-flag	1	The line checks that a process still belongs to the run before it is signalled. It runs only for a run that was started in a Linux control group, checked at scripts/lib/own-test-run.sh:114; other runs are matched by process group. A group that cannot be read counts as no match.
-scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: every other folder leaves at scripts/lib/own-tree.sh:99. What could not be read counts as busy.
+scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: the check at scripts/lib/own-tree.sh:99 keeps every other folder out.
 scripts/lib/proc-query.sh	gnu-flag	6	Procfs supplies Linux process fields and UUIDs. The capability check at scripts/lib/proc-query.sh:3 selects the ps and lsof fallbacks for process queries at :21, :31, :44, :53 and :63. UUID generation falls back to uuidgen at :71.
-scripts/lib/proc-tree.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
 scripts/lib/register-auto-arm-hook.sh	errexit	1
-scripts/lib/sandbox-run.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/sandbox-run.sh	gnu-flag	2	One line compares an input path with the folders that may not be shared. The other reads child processes to stop a Linux sandbox that does not start; the Darwin branch at scripts/lib/sandbox-run.sh:110 ends before it.
 scripts/lib/session-name.sh	gnu-flag	4	Linux process arguments and start ticks supplement session registry lookups. The start-tick and named-argument checks at scripts/lib/session-name.sh:39, :57 and :75 skip unreadable default files. An explicit stat path at :39 must be readable. The name lookup at :93 falls back to the registry at :109.
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/suite-bwrap.sh	gnu-flag	1	The Linux sandbox checks for submounts through mountinfo. It requires readable mountinfo at scripts/lib/suite-bwrap.sh:204 or excludes the candidate at :330.
@@ -538,7 +525,7 @@ scripts/lib/test-fixture-trap-clean.sh	errexit	1
 scripts/lib/test-fixture-trap-clean.sh	gnu-flag	4	The fixture proof checks that the Linux holder has no child and stops after readiness is removed. Its procfs observations run only on Linux at scripts/lib/test-fixture-trap-clean.sh:73.
 scripts/lib/test-forge-contract.sh	mktemp	1
 scripts/lib/test-forge.sh	mktemp	1
-scripts/lib/test-go-gate.sh	gnu-flag	1	The live caller cases run only on Linux with readable process data and setsid, checked in the line itself at scripts/lib/test-go-gate.sh:1554.
+scripts/lib/test-go-gate.sh	gnu-flag	1	The detached caller cases run only on Linux with readable process data and setsid, checked in the line itself at scripts/lib/test-go-gate.sh:1566.
 scripts/lib/test-handover-path.sh	gnu-flag	2	T10f compares the Bash path walk with GNU realpath. The suite probes realpath -m at scripts/lib/test-handover-path.sh:490 and skips the comparison if unsupported.
 scripts/lib/test-handover-path.sh	mktemp	1
 scripts/lib/test-interaction-call.sh	gnu-flag	2	The FIFO holder check enumerates Linux process file descriptors. It returns zero without scanning when procfs is absent at scripts/lib/test-interaction-call.sh:521.
@@ -553,7 +540,6 @@ scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
 scripts/lib/test-qmd-bin.sh	mktemp	1
 scripts/lib/test-register-auto-arm-hook.sh	mktemp	2
-scripts/lib/test-resolve-hermes-py.sh	mktemp	6
 scripts/lib/test-resolve-node.sh	mktemp	8
 scripts/lib/test-run-bun.sh	mktemp	4
 scripts/lib/test-run-guard	gnu-flag	10	The guard does not run on macOS, where it ends at scripts/lib/test-run-guard:8. Elsewhere it uses GNU realpath for paths that may not exist and looks for a test runner among its parents in Linux process data. Each realpath call has its answer for a failure in its own line; a target path, for example, counts as real state at scripts/lib/test-run-guard:49. Without process data no test runner is found, at scripts/lib/test-run-guard:172.
@@ -578,7 +564,7 @@ scripts/lib/test-wire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-wire-statusline.sh	errexit	1
 scripts/lib/test-wire-statusline.sh	mktemp	1
 scripts/lib/test-worktree-inuse.sh	shellcheck	1
-scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:454 and the absence check refuses to certify a free document at :471.
+scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:463 and the absence check refuses to certify a free document at :480.
 scripts/lib/unwire-handover-dir.sh	errexit	1
 scripts/lib/unwire-himmel-repo.sh	errexit	1
 scripts/lib/unwire-hud-config.sh	errexit	1
@@ -687,7 +673,7 @@ scripts/t3/relay-bind.sh	gnu-flag	1	The relay closes inherited file descriptors 
 scripts/t3/test-harness-links.sh	gnu-flag	1	The fixture simulates absent procfs to exercise the Python fallback. The simulation is selected by the fixture check at scripts/t3/test-harness-links.sh:800.
 scripts/t3/test-prepare-t3-resume.sh	gnu-flag	1	The fixture forwards the in-memory file descriptor to a child on Linux. The capability check at scripts/t3/test-prepare-t3-resume.sh:112 selects the Linux cases or checks the unsupported-host refusal.
 scripts/t3/test-relay-bind.sh	gnu-flag	3	The relay fixture inspects Linux procfs to verify standard input and inherited descriptors. It skips on other platforms at scripts/t3/test-relay-bind.sh:9.
-scripts/telegram/break-glass.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/telegram/break-glass.sh	gnu-flag	3	The station status shows Linux uptime, load and memory. Each of the three lines from scripts/telegram/break-glass.sh:179 on checks that its kernel file is readable, and without it the value is unknown.
 scripts/telegram/dispatch-lane.sh	kill-after	1
 scripts/telegram/restart-bridge.sh	errexit	1
 scripts/telegram/restart-bridge.sh	gnu-flag	3	The supervisor working-directory check reads procfs when available at scripts/telegram/restart-bridge.sh:200 and falls back to lsof at :204. The older GNU stat timestamp probe falls back to BSD stat at :245.
@@ -728,7 +714,6 @@ scripts/test-himmel-update-axis-b.sh	mktemp	1
 scripts/test-himmel-update-chain.sh	errexit	1
 scripts/test-himmel-update-chain.sh	mktemp	1
 scripts/test-himmel-update-check.sh	errexit	1
-scripts/test-himmel-update-hermes.sh	mktemp	1
 scripts/test-himmel-update-plugin-refresh.sh	errexit	1	run, never sourced; split verbatim from the plugin-update suite, whose fixture steps rely on set -e
 scripts/test-himmel-update-plugin-refresh.sh	mktemp	1	split verbatim from the plugin-update suite; mktemp -d honours TMPDIR and the suite runs on Linux only
 scripts/test-himmel-update-plugin-update.sh	errexit	1
@@ -773,7 +758,7 @@ scripts/usage/test-usage.sh	errexit	1
 scripts/usage/usage-compute.sh	errexit	1
 scripts/usage/usage-read.sh	errexit	1
 scripts/usage/usage-read.sh	mktemp	1
-scripts/verify/test-t2.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/verify/test-t2.sh	gnu-flag	1	The probe lists its open files from Linux process data. When the listing fails it writes that down and the check fails, at scripts/verify/test-t2.sh:179.
 scripts/vm/boat/boat-pool.sh	gnu-flag	1	The cleanup uses Linux directory descriptors when O_PATH is available at scripts/vm/boat/boat-pool.sh:790. Without O_PATH it uses the directory-relative chmod branch at :792.
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1
@@ -802,3 +787,82 @@ templates/luna-second-brain/scripts/upgrade.sh	mktemp	5
 templates/luna-second-brain/scripts/upgrade.sh	prim-atomic	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	errexit	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	mktemp	1
+marketplace/plugins/obsidian-triage/tools/ensure-deps.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
+marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/api-lane/bulk-call.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/api-lane/judge-call.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/ci/run-shell-tests.sh	mkdir-claim	6	pre-existing directory creation flagged when adding the lock-claim check
+scripts/ci/shellcheck-pr-range.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/codex/hook-smoke-demo.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/cr/dependabot-go.sh	mkdir-claim	2	the head's claim is decided by its owner file, created with noclobber; the other folder only marks a failed call
+scripts/cr/impacted-suites.sh	mkdir-claim	4	pre-existing directory creation flagged when adding the lock-claim check
+scripts/cr/pr-check-offbox-keeper.sh	mkdir-claim	9	existing shell command lists and continuations counted by the expanded lock-claim check
+scripts/cr/pr-check-offbox.guest.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
+scripts/cr/pr-check-offbox.sh	mkdir-claim	5	existing shell command lists and continuations counted by the expanded lock-claim check
+scripts/eval/lane-quality/stage.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/eval/review-panel/run.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/evidence/prove.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/evidence/publish.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/evidence/record-on-boat.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/evidence/record.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/artifact-sync.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/auto-go.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/chief-duty-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/close-sweep.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/current-base-interaction.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/go.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/judge-ladder.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/plan-index-launch.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/pr-stall.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/size-override.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/status-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/tick.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/worker-jira-status.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief-kit/worker-pretrust.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/write-verdict.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/chief/chief.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/handover/queue-lock.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check
+scripts/himmel/phase-entry.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/himmel/phase-program.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/history/prune-history-copy.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/hooks/antigravity-hook-adapter.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/hooks/end-session-wiki.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/hooks/guard-judge-write-scope.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/hooks/guard-retask-channel.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/hooks/hook-integrity-lock.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/hooks/inject-initiative.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/hooks/qmd-staleness-notice.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/judge-dir.sh	mkdir-claim	4	existing shell command lists and continuations counted by the expanded lock-claim check
+scripts/lane-mirror-seed.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/claude-headless.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/gh-ci-cache.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/gh-pr-snapshot.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/go-gate.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/host-caps.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/interaction-call.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/observability-registry.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/subagent-caps.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/lib/suite-semaphore.sh	mkdir-claim	2	the claim helper decides by a file created with noclobber; two callers with one queue number only tie, their ticket names differ
+scripts/lib/usage-preflight.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
+scripts/luna/post-merge-refresh.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/luna/qmd-embed-model.sh	mkdir-claim	3	existing shell command lists and continuations counted by the expanded lock-claim check
+scripts/roadmap/plan-index.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/setup/remove-user-scope-wide-rules.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/state/observe.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/t3/antigravity-profiles.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/uninstall.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/usage/usage-compute.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/usage/usage-read.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/verify/t1.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/verify/t3-lifecycle-vm.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/boat/lib/boat-ledger.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/boat/lib/boat-model.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/boat/lib/provider-instabox.sh	mkdir-claim	3	existing embedded commands counted by the lock-claim check
+scripts/vm/builder-vm-loop.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/google/google-pool.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/install-update-e2e.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/lifecycle-update-e2e.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/vm-lock.sh	mkdir-claim	5	pre-existing directory creation flagged when adding the lock-claim check
+scripts/where-are-we/statusline-rollup.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
+templates/luna-second-brain/scripts/vault-autosync.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check

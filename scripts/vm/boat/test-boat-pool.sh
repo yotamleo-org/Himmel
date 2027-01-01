@@ -3259,8 +3259,18 @@ POLICY
     run --max-starts-per-day place -- true
     check "included starts used: the second service runs it" said "provider=instabox"
     check "included starts used: the refusal is named" said "admission refused: included-starts-used"
+    fake '.nextStartDollars = 6'
+    run -- true
+    check "the wallet is empty: the second service runs it" said "provider=instabox"
+    check "the wallet is empty: the refusal is named" said "admission refused: wallet-empty"
+    check "the second service: its start is announced before it is there" test "$(grep -oE '^boat-pool: (starting|started) instabox' "$CASE/err" | paste -sd ' ' -)" = "boat-pool: starting instabox boat-pool: started instabox"
     cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
     cp "$CASE/limits.kept" "$F/limits.json"
+    fake '.nextStartDollars = 0'
+    : >"$F/calls.log"
+    run --no-boat -- true
+    check "a run that leaves Boat out: the second service runs it" said "provider=instabox"
+    check "a run that leaves Boat out: Boat could, and is not asked" no_calls
     fake '.nextStartDollars = 0 | .starts.day.used = .starts.day.limit'
     run -- true
     check "the day window is full: the second service runs it" said "provider=instabox"
@@ -3376,6 +3386,24 @@ POLICY
     run -- true
     check "the next start would pass maxCredit: refused" rc_is 125
     check "the next start would pass maxCredit: reason" said "reaches maxCredit"
+    jq '.maxCredit = 50' "$CASE/entry.plain" >"$CASE/entry"
+    places boat instabox
+    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, autoTopUp: true,
+        starts: (.cost.starts + {extraStarts: "pay", nextStartUSD: 0, extraStartUSD: 0.05, extraDayCapUSD: 15, extraMonthUSD: 0})}' "$F/free" >"$F/plan"
+    cp "$F/plan" "$F/usage"
+    run -- true
+    check "free start on the plan's allowance, no prepaid: runs" said "provider=instabox"
+    for why in '.cost.costUSD = 98' '.cost.costUSD = 98.1 | .cost.creditsUSD = 0.1' '.cost.costUSD = 100' '.cost.starts.nextStartUSD = 0.05' 'del(.cost.starts.nextStartUSD)' \
+        '.cost.starts.nextStartUSD = "0"' '.cost.overageUSD = 0.1'; do
+        jq "$why" "$F/plan" >"$F/usage"
+        run -- true
+        check "on the plan: $why" rc_is 125
+        check "on the plan: reason" said "no prepaid money left"
+    done
+    jq '.cost.starts.windows[1].used = 8' "$F/plan" >"$F/usage"
+    run -- true
+    check "on the plan, no included start left: refused" rc_is 125
+    check "on the plan, no included start left: reason" said "no free machine or included start"
     cp "$CASE/entry.plain" "$CASE/entry"
     places boat instabox
     cp "$CASE/second.kept" "$F/second"

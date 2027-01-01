@@ -425,7 +425,7 @@ pmr_keyword() {
 pmr_crontab() {
     local cmd err="$PMR_STATE/crontab.err" rc
     read -ra cmd <<<"${PMR_CRONTAB:-crontab -l}"
-    PMR_CRON_ROWS=$(LC_ALL=C "${cmd[@]}" 2>"$err")
+    PMR_CRON_ROWS=$(export LC_ALL=C; "${cmd[@]}" 2>"$err")
     rc=$?
     [ "$rc" = 0 ] || { [ "$rc" = 1 ] && grep -qi 'no crontab' "$err"; }
 }

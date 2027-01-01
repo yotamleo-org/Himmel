@@ -114,6 +114,23 @@ eq "opt-in: without --billed or the variable the run exits 2" "$?" "2"
 has "opt-in: the refusal names --billed" "$nobill" "--billed"
 has "opt-in: the refusal names the variable" "$nobill" "HIMMEL_BILLED_OK=1"
 eq "opt-in: a refused run makes no call" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "0"
+mkdir -p "$TMP/race/.lock"
+printf '%s\n' first > "$TMP/race/.lock/owner"
+(
+    RACE_EVAL_LOCK="$(cd "$TMP/race" && pwd)/.lock"
+    export RACE_EVAL_LOCK
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_EVAL_LOCK" ]; then return 0; fi
+        command mkdir "$@"
+    }
+    export -f mkdir
+    bash "$RUN" --model haiku --out "$TMP/race" --split open --cases o01 --no-ledger
+) > "$TMP/race.log" 2>&1
+eq "race: a false mkdir success does not start the second eval" "$?" "3"
+eq "race: the second eval makes no model call" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "0"
+eq "race: the second eval leaves the first claim" "$(cat "$TMP/race/.lock/owner" 2>/dev/null || true)" "first"
+: >"$TMP/calls.log"
 STUB_ERROR=1 STUB_LOG="$TMP/err.calls" bash "$RUN" --model haiku --out "$TMP/err" --split open --no-ledger >/dev/null 2>&1 &
 err_pid=$!
 env -u HIMMEL_BILLED_OK bash "$RUN" --billed --model haiku --out "$TMP/flag" --split open --no-ledger >/dev/null 2>&1

@@ -77,11 +77,14 @@ else
     [ -z "$schedule$command" ] || bad "$([ -n "$schedule" ] && echo schedule || echo command)" "not allowed with remove"
 fi
 
-cur=$(crontab -u "$user" -l 2>/dev/null)
+err_file=$(mktemp -t cron-entry.XXXXXX) || die "cannot make a scratch file"
+trap 'rm -f "$err_file"' EXIT
+cur=$(crontab -u "$user" -l 2>"$err_file")
 status=$?
 if [ "$status" -ne 0 ]; then
-    err=$(crontab -u "$user" -l 2>&1 >/dev/null)
-    case $err in *"no crontab for"*) cur= ;; *) die "cannot read the crontab of $user: $err" ;; esac
+    err=$(cat "$err_file")
+    re_none='^([^[:space:]]*crontab: )?no crontab for [^[:space:]]+$'
+    [ "$status" -eq 1 ] && [ -z "$cur" ] && [[ $err =~ $re_none ]] || die "cannot read the crontab of $user: $err"
 fi
 
 orig='' new='' found=0

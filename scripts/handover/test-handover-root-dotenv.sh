@@ -64,7 +64,7 @@ has "resume: got past root resolution" "$out" "not in a git repo"
 out="$(probe bash -c ". '$SCRIPTS/lanes/lib/worker-cost-row.sh'; worker_cost_ledger_path")"
 check "worker-cost-row: ledger under the .env root" "$out" "$HO/.ledger/leg-cost.jsonl"
 
-out="$(probe bash "$SCRIPTS/handover/chief-kit/inbox-send.sh" --pending)"
+out="$(probe bash "$SCRIPTS/handover/inbox-send.sh" --pending)"
 lacks "inbox-send: root resolved from .env" "$out" "cannot resolve handover root"
 
 out="$(probe bash "$SCRIPTS/telegram/auto-action.sh" arm-resume "$KP"-1 auto)"
@@ -82,7 +82,7 @@ mkdir -p "$HO/breadcrumbs"; printf '{}\n' > "$HO/breadcrumbs/ACME-1.json"
 out="$(probe bash "$SCRIPTS/where-are-we/statusline-segment.sh" --branch feat/acme-1-x --cwd "$tmp/work")"
 has "statusline-segment: breadcrumb marker found via the .env root" "$out" "📋"
 
-for f in hermes/egress-gate.sh guardrails/graphify-fence.sh \
+for f in guardrails/graphify-fence.sh \
          hooks/auto-arm-on-cap.sh hooks/chief-compact-reinject.sh hooks/stop-chief-idle-guard.sh \
          handover/chief-kit/tick.sh; do
     ld="$(grep -n 'load_dotenv HANDOVER_DIR' "$SCRIPTS/$f" | head -1 | cut -d: -f1)"

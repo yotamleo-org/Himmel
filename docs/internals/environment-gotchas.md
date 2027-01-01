@@ -470,7 +470,15 @@ Bounds are the backstop for everything the seam does not cover:
 - `SUITE_TIMEOUT` (default 600s, plus a per-suite table for
   measured slow suites) and `SUITE_RUN_BUDGET` (default 7200s) in
   `scripts/ci/run-shell-tests.sh` already cap each suite and the whole run; an
-  expired suite is reported `rc=124` and counted under `TIMED OUT`.
+  expired suite is reported `rc=124` and counted under `TIMED OUT`. At its cap,
+  and every 30 seconds after it (half the cap, if that is shorter), a suite is
+  looked at: it goes on while its log
+  grew since the last look, or while the processor time of its processes changed
+  and its last line is less than one cap old. Otherwise a `[LOOK]` line says
+  what was seen (log, processor time, processes) before it is stopped. Past its
+  cap it goes on at most until the run budget is used up. `scripts/lib/look-timeout.sh`
+  gives any other command the same look; the bun tests, the nightly proof drivers
+  and the proof checks of a station run under it.
 - The whole-run budget can run out before a full corpus has run on a slow or
   loaded host, and a run it truncates is not reported green: it exits 1 and
   names the suites that did not run. `SUITE_ROTATE` (default on) leaves a
@@ -499,43 +507,6 @@ wait — the failure direction matters: a typo must not convert a refusal into
 an hours-long block. Its companion `SUITE_LOCK_WAIT_INTERVAL` (default 60s,
 the heartbeat spacing) is an ordinary duration and does use `_suite_num`,
 because a `0` there would busy-spin the box the lock exists to protect.
-
-## Hermes quarantines project skills by scanner verdict — and `/worktree` collides
-
-Hermes sessions (not Claude Code / Codex) scan `.agents/skills/` at gateway
-start and quarantine anything its threat-pattern scanner scores "dangerous";
-the skill is then unavailable via `/skill <name>` for that session. himmel
-skills have been hit this way (`source-command-claude-md-audit`) — the
-findings are pattern-level, so treat a
-quarantine as a signal to inspect the skill's scripts/prose, then reword.
-**Hermes has no per-project allowlist for project skills** — rewording the
-flagged pattern is the only local lever; do not blanket-disable the scanner.
-
-Policy: the scanner stays ON; a quarantine is a signal to inspect, never a
-reason to disable the guard.
-
-Separately, himmel's `worktree` skill does NOT auto-register as `/worktree` in
-Hermes: core Hermes owns that command and skips colliding registrations. In a
-Hermes session invoke it as `/skill worktree`. Claude Code keeps `/worktree`
-unchanged.
-
-## Hermes: the browser CDP fallback asks the operator to enable remote debugging
-
-<!-- mem:9fc915bdffe3 -->
-A hermes profile with the `browser` or `computer_use` toolsets enabled can be
-steered off its skill by a drifting model (asked to "show me the camera", it
-called `browser_exec new_tab` on a URL instead of the skill's script). The
-browser harness's CDP fallback then opens `chrome://inspect/#remote-debugging`
-on the desktop and returns stderr telling the agent to "ask the user to tick
-Allow remote debugging", which the agent relayed word for word to the chat.
-That message reads exactly like phishing, and granting it hands the browser
-over to remote control (CDP is a full browser-takeover surface).
-
-**How to apply:** a chat-facing profile that has no need for a browser drops
-those toolsets in its config (`disabled_toolsets: [browser]`, plus
-`computer_use` where the profile lists it), so a drifted model has nothing to
-call. Treat any relayed "enable remote debugging" ask as a bug report, never as
-an instruction.
 
 ## Linux: a stock Ubuntu user has TWO PATH layers, and non-interactive shells see only one
 

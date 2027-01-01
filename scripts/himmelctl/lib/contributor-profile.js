@@ -76,30 +76,12 @@ async function buildReport(opts) {
   const items = PROFILE_ITEMS.map((spec) => probeManifestItem(manifest, spec, ctx));
   const shellTools = probeShellTools(repoRoot, ctx);
   const laneProbe = await adopterProfileLib.loadLaneProbe(repoRoot, env);
-  const lanes = adopterProfileLib.probeSelection(['codex', 'hermes'], {
+  const lanes = adopterProfileLib.probeSelection(['codex'], {
     repoRoot,
     env,
     platform,
     laneProbe,
   }).filter((row) => row.selected);
-
-  const hermes = lanes.find((row) => row.id === 'hermes');
-  const hermesCheckout = probesLib.runProbe(manifestItem(manifest, 'hermes-checkout'), ctx);
-  const hermesRuntime = probesLib.runProbe(manifestItem(manifest, 'hermes-lanes'), ctx);
-  if (hermes && hermesCheckout.actual === 'absent') {
-    hermes.state = 'absent';
-    hermes.detail = hermesCheckout.detail;
-    hermes.setupState = 'incomplete';
-    hermes.setupDetail = hermesRuntime.detail;
-  } else if (hermes && hermesCheckout.actual === 'degraded') {
-    hermes.state = 'unknown';
-    hermes.detail = hermesCheckout.detail;
-    hermes.setupState = 'unverified';
-    hermes.setupDetail = hermesRuntime.detail;
-  } else if (hermes && hermes.state === 'present') {
-    hermes.setupState = hermesRuntime.actual === 'present' ? 'ready' : 'incomplete';
-    hermes.setupDetail = hermesRuntime.detail;
-  }
 
   return { platform, items, shellTools, lanes };
 }

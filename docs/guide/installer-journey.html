@@ -251,15 +251,14 @@
       </details>
       <details class="sstep">
         <summary><span class="n">6</span> Extra lanes <small>other model families</small></summary>
-        <p class="intro">A lane is another model family himmel can hand work to. Both are opt-in and need their own tools and logins. They matter mostly for review: a second model family catches what Claude misses.</p>
-        <div class="term"><pre aria-label="What the terminal shows"><span class="d">note: codex and hermes add cross-model review to /pr-check — Claude tiers</span>
-<span class="d">  remain the only v1 implementation lanes (select codex/hermes below, or use</span>
-<span class="d">  --with-codex / --with-hermes non-interactively). Without one, the /pr-check</span>
+        <p class="intro">A lane is another model family himmel can hand work to. Codex is the one on offer; it is opt-in and needs its own tool and login. It matters mostly for review: a second model family catches what Claude misses.</p>
+        <div class="term"><pre aria-label="What the terminal shows"><span class="d">note: codex adds cross-model review to /pr-check — Claude tiers</span>
+<span class="d">  remain the only v1 implementation lanes (select codex below, or use</span>
+<span class="d">  --with-codex non-interactively). Without it, the /pr-check</span>
 <span class="d">  review panel runs Claude-only, and CR_REQUIRE_CROSS_MODEL cannot be satisfied</span>
 <span class="d">  (see docs/configuration.md).</span>
-<span class="q">? lanes [codex,hermes|none] (default: none)</span>
-<span>  1) codex — requires the codex CLI + its own login; skip if you don't have it</span>
-<span>  2) hermes — gateway lane; own opt-in, own install profile, own credentials</span>
+<span class="q">? lanes [codex|none] (default: none)</span>
+<span>  1) codex — a second-model review on each PR; uses your Codex plan, so run `codex login` first (skip if you don't have it)</span>
 <span>  (Enter accepts the recommended default; comma-separate multiple numbers)</span>
 <span class="in">&gt; none</span></pre></div>
         <div class="means">
@@ -472,7 +471,7 @@
     { k: 'profile', label: 'Profile', opts: ['starter', 'luna', 'custom'] },
     { k: 'vault', label: 'Vault', opts: ['none', 'default-template', 'existing'], names: { none: 'none', 'default-template': 'new', existing: 'existing' } },
     { k: 'handover', label: 'Handover', opts: ['inline', 'external'] },
-    { k: 'lanes', label: 'Extra lanes', opts: ['codex', 'hermes'], multi: true },
+    { k: 'lanes', label: 'Extra lanes', opts: ['codex'], multi: true },
     { k: 'vm', label: 'Test VM', opts: ['local', 'remote', 'none'] }
   ];
 
@@ -505,7 +504,7 @@
     ticketRequired: { yes: 'the commit-msg gate refuses a commit that names no ticket', no: 'a commit may omit the ticket ID' },
     bridge: { off: 'no telegram bridge configured', on: 'configure telegram voice/text ingestion (optional persistence)' },
     vm: { local: 'the local test VM (ssh localhost:2222) — the default', remote: 'a VM you reach over ssh (asks for user@host, port, identity)', none: 'no VM available — VM-proof steps need an operator ack + rollback point' },
-    lanes: { codex: "requires the codex CLI + its own login; skip if you don't have it", hermes: 'gateway lane; own opt-in, own install profile, own credentials' }
+    lanes: { codex: "a second-model review on each PR; uses your Codex plan, so run `codex login` first (skip if you don't have it)" }
   };
 
   // source: scripts/himmelctl/lib/cadence-registry.json (requires + description); bin.js offeredCadenceRows()
@@ -584,9 +583,9 @@
       means: function () { return { see: [p.handover === 'external' ? 'The menu, then a path prompt.' : 'The menu only.'], does: [p.handover === 'external' ? 'Records HANDOVER_DIR, pointing at a separate state repo. Your notes outlive any one clone and can be shared between machines.' : 'Notes stay in this repo’s handovers/ folder. Nothing is written for this answer.'] }; } },
     // source: bin.js askLanes(); adopter-profile.js LANE_HELP + laneCrossModelDisclosureLines()
     { id: 'lanes', short: 'Extra lanes', sub: 'other model families', kind: 'ask',
-      intro: 'A lane is another model family himmel can hand work to. Both are opt-in and need their own tools and logins. They matter mostly for review: a second model family catches what Claude misses.',
+      intro: 'A lane is another model family himmel can hand work to. Codex is the one on offer; it is opt-in and needs its own tool and login. It matters mostly for review: a second model family catches what Claude misses.',
       term: function () {
-        var t = [['d', 'note: codex and hermes add cross-model review to /pr-check — Claude tiers'], ['d', '  remain the only v1 implementation lanes (select codex/hermes below, or use'], ['d', '  --with-codex / --with-hermes non-interactively). Without one, the /pr-check'], ['d', '  review panel runs Claude-only, and CR_REQUIRE_CROSS_MODEL cannot be satisfied'], ['d', '  (see docs/configuration.md).'], ['q', '? lanes [codex,hermes|none] (default: none)'], ['', '  1) codex — ' + help.lanes.codex], ['', '  2) hermes — ' + help.lanes.hermes], ['', '  (Enter accepts the recommended default; comma-separate multiple numbers)']];
+        var t = [['d', 'note: codex adds cross-model review to /pr-check — Claude tiers'], ['d', '  remain the only v1 implementation lanes (select codex below, or use'], ['d', '  --with-codex non-interactively). Without it, the /pr-check'], ['d', '  review panel runs Claude-only, and CR_REQUIRE_CROSS_MODEL cannot be satisfied'], ['d', '  (see docs/configuration.md).'], ['q', '? lanes [codex|none] (default: none)'], ['', '  1) codex — ' + help.lanes.codex], ['', '  (Enter accepts the recommended default; comma-separate multiple numbers)']];
         return t.concat(answer(p.lanes.length ? p.lanes.join(',') : 'none'));
       },
       means: function () {

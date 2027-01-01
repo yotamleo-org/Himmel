@@ -53,7 +53,7 @@ command -v python3 >/dev/null 2>&1 || {
 [ -f "$REGISTRY" ] || {
   echo "apply-tool-upgrade: registry not found: $REGISTRY" >&2; exit 2; }
 
-entry_out=$(python3 - "$REGISTRY" "$NAME" "$UNATTENDED" <<'PY' | tr -d '\r'
+entry_out=$(python3 -I - "$REGISTRY" "$NAME" "$UNATTENDED" <<'PY' | tr -d '\r'
 import json, sys
 reg_path, name, unattended = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 
@@ -145,7 +145,7 @@ probe_version() {
 }
 
 version_gt() {
-  python3 -c '
+  python3 -I -c '
 import re, sys
 def key(v):
     m = re.match(r"^v?([0-9]+(?:\.[0-9]+)*)", v)

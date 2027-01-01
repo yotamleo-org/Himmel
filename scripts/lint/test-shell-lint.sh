@@ -943,6 +943,170 @@ if grepq "$OUT15W" -F '[prim-canon] line 5:'; then pass "15p a realpath call sha
 
 _test_prim_probes
 
+printf '\nCase 15m: a bare mkdir claim is flagged whatever the folder is called\n'
+CLAIM_ONE="$TMP_ROOT/claim_one.sh"
+# shellcheck disable=SC2016  # the forms are fixture text, not expansions
+for _form in \
+    'if mkdir "$x"; then echo won; fi' \
+    'if ! mkdir "$x" 2>/dev/null; then echo lost; fi' \
+    'mkdir "$x" || return 1' \
+    'mkdir "$x" && exit 0' \
+    'mkdir "$x" && run_job' \
+    'mkdir "$x" && { run_job; rmdir "$x"; }' \
+    'mkdir "$x" && run_job; claim_file "$x/owner" || exit 1' \
+    'mkdir "$x" || true; mkdir "$y" || exit 1' \
+    'mkdir "$x" && claim_file "$x/owner"; mkdir "$y" || exit 1' \
+    $'mkdir "$x" 2>/dev/null \\\n    || exit 1' \
+    $'mkdir "$x" ||\n    exit 1' \
+    'until mkdir "$x"; do sleep 1; done' \
+    'while ! mkdir -- "$x"; do sleep 1; done' \
+    'mkdir -m 700 "$x" || exit 1' \
+    'mkdir --mode=700 "$x" || exit 1' \
+    'mkdir "$x" || { echo lost; exit 1; }' \
+    'mkdir "$x" || die lost' \
+    'mkdir "$x" 2>/dev/null || echo lost' \
+    'mkdir "$x" && run_job || true' \
+    'mkdir "$x" 2>&1 && run_job || true' \
+    'command mkdir x && run_job' \
+    'if env mkdir x; then run_job; fi' \
+    'if mkdir -vm700 "$x"; then run_job; fi' \
+    'mkdir -m "700" "$x" && run_job' \
+    $'mkdir "$x" || # another worker has it\n    exit 1' \
+    'if mkdir "$x"; then claim_file "$x/owner" && exit 1; run_job; fi' \
+    $'if ! mkdir "$x"; then exit 1; fi\nclaim_file "$x/owner" || { echo failed; }' \
+    $'mkdir "$x" || exit 1\nclaim_file "$x/owner" && return 1' \
+    'mkdir "$x" && run_job && claim_file "$x/owner"' \
+    'if mkdir "$x"; then claim_file "$x/owner" && exit 0; run_job; fi' \
+    $'mkdir "$x" || exit 1\nclaim_file "$x/owner" || {\n    echo failed # no exit 1 here\n}\nrun_job' \
+    $'if mkdir "$x"; then\n    if ! claim_file "$x/owner"; then echo failed; fi\n    run_job\nfi' \
+    $'if mkdir "$x"; then\n    if ! claim_file "$x/owner"; then\n        echo failed\n    fi\n    run_job\nfi'; do
+    printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\n' "$_form" > "$CLAIM_ONE"
+    OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
+    if grepq "$OUT15M" -F '[mkdir-claim] line 3:'; then pass "15m '$_form' is flagged"; else fail "15m '$_form' must be flagged" "$OUT15M"; fi
+done
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nset -uo pipefail\n# prim-ok: held until release\nmkdir "$x" || exit 1\n' > "$CLAIM_ONE"
+OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
+if grepq "$OUT15M" -F '[mkdir-claim] line 4:'; then pass "15m prim-ok does not exempt a claim"; else fail "15m prim-ok must not exempt a claim" "$OUT15M"; fi
+cat > "$CLAIM_ONE" <<'CLAIM_EMBEDDED'
+#!/usr/bin/env bash
+set -uo pipefail
+ssh host bash -s <<'REMOTE'
+mkdir "$x" || exit 1
+REMOTE
+bash -c '
+mkdir "$x" || exit 1
+'
+out="$(
+    mkdir "$x" || exit 1
+)"
+bash -c '
+mkdir "$x" 2>/dev/null \
+    || exit 1
+'
+out="$(
+    mkdir "$x" 2>/dev/null \
+        || exit 1
+)"
+CLAIM_EMBEDDED
+OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
+for _claim_line in 4 7 10 13 17; do
+    assert_contains "15m a claim in a shell snippet is flagged on line $_claim_line" "[mkdir-claim] line $_claim_line:" "$OUT15M"
+done
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nset -uo pipefail\nt=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1\nif mkdir "$t/x" 2>/dev/null; then echo won; fi\n' > "$CLAIM_ONE"
+OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
+if grepq "$OUT15M" -F '[mkdir-claim] line 4:'; then pass "15m a silenced claim inside a fresh folder is flagged"; else fail "15m a silenced claim inside a fresh folder must be flagged" "$OUT15M"; fi
+CLAIM_OK="$TMP_ROOT/claim_ok.sh"
+cat > "$CLAIM_OK" <<'CLAIMEOF'
+#!/usr/bin/env bash
+set -uo pipefail
+mkdir -p "$x" || exit 1
+if mkdir -p "$x"; then echo made; fi
+mkdir "$x"
+mkdir "$x" || true
+mkdir "$x" 2>/dev/null || true; echo made
+mkdir "$x" >/dev/null 2>&1 || true
+(mkdir "$x" 2>/dev/null || :)
+[ -d "$x" ] || mkdir "$x" || exit 1
+t=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1
+mkdir "$t/x" "$t/y" || exit 1
+if mkdir "$x" 2>/dev/null && claim_file "$x/owner"; then echo won; fi
+while :; do
+    if mkdir "$x" 2>/dev/null; then
+        claim_file "$x/owner" && break
+        rmdir "$x"
+    fi
+done
+if mkdir "$x" 2>/dev/null; then
+    if claim_file "$x/owner"; then echo won; fi
+fi
+if mkdir "$x"; then
+    claim_file "$x/owner" || exit 1
+fi
+if mkdir "$x"; then
+    if ! claim_file "$x/owner"; then exit 1; fi
+fi
+if mkdir "$x"; then
+    if ! claim_file "$x/owner"; then
+        exit 1
+    fi
+fi
+if mkdir "$x"; then claim_file "$x/owner" || exit 1; fi
+if mkdir "$x"; then
+    claim_file "$x/owner" || { rmdir "$x"; exit 1; }
+fi
+if mkdir "$x"; then claim_file "$x/owner" || { rmdir "${x}"; exit 1; }; fi
+if mkdir "$x"; then claim_file "$x/owner" && exit 0; fi
+if mkdir "$x"; then
+    if ! claim_file "$x/owner"; then
+        echo lost
+    else
+        run_job
+    fi
+fi
+mkdir "$x" >/dev/null 2>&1 || exit 1
+claim_file "$x/owner" || exit 1
+command mkdir "$x" || exit 1
+claim_file "$x/owner" || exit 1
+if ! mkdir "$x" >/dev/null 2>&1; then exit 1; fi
+claim_file "$x/owner" || exit 1
+if mkdir "$x" >/dev/null 2>&1; then
+    claim_file "$x/owner" || exit 1
+fi
+if mkdir "$x" >/dev/null 2>&1; then claim_file "$x/owner" || exit 1; fi
+if mkdir "$x"; then # the owner file decides
+    claim_file "$x/owner" || exit 1 # lost
+fi
+if mkdir "$x"; then
+    claim_file "$x/owner" || {
+        rmdir "$x"
+        exit 1
+    }
+fi
+while :; do
+    if mkdir "$x"; then
+        claim_file "$x/owner" && continue
+    fi
+    if mkdir "$y"; then
+        claim_file "$y/owner" || continue
+    fi
+done
+if ! mkdir "$x"; then exit 1; fi
+claim_file "$x/owner" || exit 1
+if mkdir "$x"; then
+    claim_file "$x/owner" && return 0
+fi
+mkdir "$x" || exit 1
+claim_file "$x/owner" || exit 1
+CLAIMEOF
+OUT15M="$(bash "$LINT" "$CLAIM_OK" 2>&1)"
+if grepq "$OUT15M" -F '[mkdir-claim]'; then fail "15m a mkdir that is no claim must pass" "$OUT15M"; else pass "15m a mkdir that is no claim passes"; fi
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nset -uo pipefail\nmkdir "$x" || exit 1\n' > "$TMP_ROOT/prim-skip/test-claim.sh"
+OUT15M="$(bash "$LINT" "$TMP_ROOT/prim-skip/test-claim.sh" 2>&1)"
+if grepq "$OUT15M" -F '[mkdir-claim]'; then fail "15m a test-* file must not be scanned" "$OUT15M"; else pass "15m a test-* file is not scanned"; fi
+
 printf '\nCase 18: shell-lint has no findings on its own test file\n'
 SELF="$SCRIPT_DIR/test-shell-lint.sh"
 OUT18="$(bash "$LINT" "$SELF" 2>&1)"; EC18=$?
@@ -1689,6 +1853,111 @@ EOF
 git add -A -- ':(glob)ctl*') >/dev/null 2>&1
 OUT21S="$(cd "$GATE" && bash scripts/lint/shell-lint.sh --staged --baseline scripts/lint/shell-lint-baseline.tsv 2>&1)"
 assert_contains "21s --staged lints a name holding a control byte" "ctl" "$OUT21S"
+
+if [ "$HAVE_SHELLCHECK" = 1 ]; then
+    SRC="$TMP_ROOT/sources"
+    mkdir -p "$SRC/lib"
+    sources_commit() { (cd "$SRC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm "$1") || exit 2; }
+    sources_lint() { SRC_OUT="$(cd "$SRC" && bash "$LINT" --changed HEAD^1..HEAD "$@" 2>&1)"; SRC_RC=$?; }
+    git init -q "$SRC" || exit 2
+    printf 'disable=SC1091\n' > "$SRC/.shellcheckrc"
+    cat > "$SRC/quiet.subshell" <<'EOF'
+#!/usr/bin/env bash
+quiet() { (export LC_ALL=C; sort "$1"); }
+EOF
+    cat > "$SRC/quiet.plain" <<'EOF'
+#!/usr/bin/env bash
+quiet() { sort "$1"; }
+EOF
+    cat > "$SRC/lib/middle.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck source=lib/quiet.sh
+. lib/quiet.sh
+EOF
+    cat > "$SRC/dashed.sh" <<'EOF'
+#!/usr/bin/env bash
+. -- lib/quiet.sh
+quiet "$0"
+echo "$LC_ALL"
+EOF
+    cat > "$SRC/combined.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck disable=SC2034 source=lib/quiet.sh
+. "$1"
+quiet "$0"
+echo "$LC_ALL"
+EOF
+    cat > "$SRC/reader.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck source=lib/middle.sh
+. lib/middle.sh
+quiet "$0"
+EOF
+    cp "$SRC/quiet.subshell" "$SRC/lib/quiet.sh"
+    sources_commit seed
+    cat >> "$SRC/reader.sh" <<'EOF'
+echo "$LC_ALL"
+EOF
+    sources_commit reader
+    sources_lint
+    if [ "$SRC_RC" -eq 0 ]; then pass "21t the changed file alone shows no finding"; else fail "21t expected exit 0, got $SRC_RC" "$SRC_OUT"; fi
+    sources_lint --with-sources
+    if [ "$SRC_RC" -eq 1 ]; then pass "21u --with-sources reads what a changed file sources"; else fail "21u expected exit 1, got $SRC_RC" "$SRC_OUT"; fi
+    assert_contains "21u names the finding in the changed file" "line 5: SC2031" "$SRC_OUT"
+
+    cp "$SRC/quiet.plain" "$SRC/lib/quiet.sh"
+    sources_commit "library without the subshell"
+    sources_lint --with-sources
+    if [ "$SRC_RC" -eq 0 ]; then pass "21v a clean library change stays green"; else fail "21v expected exit 0, got $SRC_RC" "$SRC_OUT"; fi
+    assert_contains "21v counts the files that source it" "also read 4 file(s)" "$SRC_OUT"
+    cp "$SRC/quiet.subshell" "$SRC/lib/quiet.sh"
+    sources_commit "library with the subshell"
+    sources_lint --with-sources
+    if [ "$SRC_RC" -eq 1 ]; then pass "21w a library change that breaks a file which sources it is red"; else fail "21w expected exit 1, got $SRC_RC" "$SRC_OUT"; fi
+    assert_contains "21w names the file that sources it" "/reader.sh:" "$SRC_OUT"
+    printf 'reader.sh\tshellcheck\t9\n' > "$TMP_ROOT/reader.tsv"
+    sources_lint --with-sources --baseline "$TMP_ROOT/reader.tsv"
+    assert_contains "21w a baseline row does not hide a finding in an unchanged file" "/reader.sh:" "$SRC_OUT"
+    SHELL_LINT_REUSE_SHELLCHECK=1 sources_lint --with-sources
+    assert_contains "21w the reuse setting does not switch the sources off" "/reader.sh:" "$SRC_OUT"
+    assert_contains "21w reads a source line with --" "/dashed.sh:" "$SRC_OUT"
+    assert_contains "21w reads a directive with two settings" "/combined.sh:" "$SRC_OUT"
+    mkdir "$TMP_ROOT/broken-grep"
+    cat > "$TMP_ROOT/broken-grep/git" <<'EOF'
+#!/usr/bin/env python3
+import os
+import sys
+
+if "grep" in sys.argv:
+    os.abort()
+os.execv(os.environ["REAL_GIT"], ["git", *sys.argv[1:]])
+EOF
+    chmod +x "$TMP_ROOT/broken-grep/git"
+    REAL_GIT="$(command -v git)" PATH="$TMP_ROOT/broken-grep:$PATH" sources_lint --with-sources
+    if [ "$SRC_RC" -eq 2 ]; then pass "21y a search that dies stops the lint"; else fail "21y expected exit 2, got $SRC_RC" "$SRC_OUT"; fi
+    (cd "$SRC" && git mv lib/quiet.sh lib/quiet) || exit 2
+    sources_commit "library moved away"
+    sources_lint --with-sources
+    assert_contains "21z the old path of a moved library still counts its readers" "also read 4 file(s)" "$SRC_OUT"
+    cat > "$SRC/plain.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck source=lib/quiet
+. lib/quiet
+quiet "$0"
+echo "$LC_ALL"
+EOF
+    sed 1d "$SRC/lib/middle.sh" | sed 's/quiet[.]sh/quiet/' > "$SRC/lib/bridge.inc"
+    sed 's/quiet$/bridge.inc/' "$SRC/plain.sh" > "$SRC/bridged.sh"
+    sed 1d "$SRC/quiet.plain" > "$SRC/lib/quiet"
+    sources_commit "library without a shebang"
+    sed 1d "$SRC/quiet.subshell" > "$SRC/lib/quiet"
+    sources_commit "library without a shebang, with the subshell"
+    sources_lint --with-sources
+    assert_contains "21z a library without .sh and shebang counts too" "/plain.sh:" "$SRC_OUT"
+    assert_contains "21z a library between the two with another ending and no shebang counts too" "/bridged.sh:" "$SRC_OUT"
+fi
+OUT21X="$(bash "$LINT" --with-sources "$CLEAN" 2>&1)"; EC21X=$?
+if [ "$EC21X" -eq 2 ]; then pass "21x --with-sources without a range exits 2"; else fail "21x expected exit 2, got $EC21X" "$OUT21X"; fi
 
 printf '\nCase 22: pinned shellcheck + fail-closed without shellcheck\n'
 

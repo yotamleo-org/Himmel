@@ -781,8 +781,9 @@ wake_cap="${CHIEF_WAIT_WAKE_CAP:-6144}"
 case "$wake_cap" in ''|*[!0-9]*|??????????*) wake_cap=6144 ;; esac
 wake_cap=$((10#$wake_cap)); [ "$wake_cap" -gt 0 ] || wake_cap=6144
 carry_left=$wake_cap
-cap_lines() {
-    LC_ALL=C awk -v b="$1" -v pre="$2" -v suf="$3" '
+cap_lines() (
+    export LC_ALL=C
+    awk -v b="$1" -v pre="$2" -v suf="$3" '
         { line[++n] = $0; tot += length($0) + 1 }
         END {
             if (tot <= b) { for (i = 1; i <= n; i++) print line[i]; exit }
@@ -790,7 +791,7 @@ cap_lines() {
             for (i = 1; i <= n && used + length(line[i]) + 1 <= room; i++) { print line[i]; used += length(line[i]) + 1 }
             print pre (n - i + 1) suf
         }'
-}
+)
 carry_spent() { carry_left=$((carry_left - $(printf '%s\n' "$1" | wc -c))); }
 
 [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] || CHIEF_WAIT_ROOT_PID=$$

@@ -684,7 +684,7 @@ unchanged; only the launcher's own process count falls.
   himmel.coderabbit true`, `coderabbit-available.sh`) or be named in `CR_TRIGGER_REPOS`
   (comma-separated `owner/repo` allowlist). Anything else gets a stderr advisory
   and no comment — the sanctioned review path for a foreign diff is the
-  hermes/codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
+  codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
   `cr_trigger_post_review` (`scripts/lib/coderabbit-trigger-ledger.sh`), the one seam
   both hooks and the forge seam post through.
 - **The Claude lane.** `claudeLane` (exported by `run-hook-with-bash.js`) is true
@@ -816,7 +816,9 @@ own hooks keep their entries.
 - **An end without a verdict refuses.** For every way of starting the runner `run-node.sh`
   waits for node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends
   with 90 (allowed), 91 (a check ended with another code) or 92 (refused), and `run-node.sh`
-  makes 0, 1 and 2 of them. Any other end, a plain 0 or 2 included, is an end without an
+  makes 0, 1 and 2 of them. A caller that puts its own process number into
+  `RUN_NODE_ASKED_BY`, as `phase-entry.sh` does, gets 90, 91 or 92 as they are; an inherited
+  value changes nothing. Any other end, a plain 0 or 2 included, is an end without an
   answer. The runner removes the variable before it starts a guard; without it, it ends
   with the codes of its checks. `run-node.sh` passes every stop it can catch on, such as a
   TERM. The `--each` runner then ends its running guard. A SIGKILL on node leaves that guard
@@ -1321,7 +1323,7 @@ Run from the himmel **primary checkout** — the gate path below is baked in at
 install time and must name the primary checkout, never a worktree:
 
 ```sh
-bash scripts/cr/install-cr-gate.sh --target <path> [--remove] [--status] [--force]
+bash scripts/handover/install-cr-gate.sh --target <path> [--remove] [--status] [--force]
 ```
 
 It writes the target's **real** `pre-push` slot (not `pre-push.legacy`, which
@@ -2167,7 +2169,14 @@ to it too); a worktree's own copy stays editable.
 while the registry does not load (`READ_SECRETS_OK=1` in the launching shell is
 the operator route). The codex and gemini token paths and
 T3's `userdata/providers/` token rule also stay in the hook, so no descriptor
-edit unfences them.
+edit unfences them. When `CODEX_HOME` is set where the hook runs, the
+`auth.json` in that folder counts as a token path too.
+
+A search over a whole folder that directly holds such a token is refused: the
+Grep tool, `grep -r`, `rg`, `ag` and `git grep --no-index`. A search of a
+subfolder or of a named file is allowed, and so is one that is held to another
+kind of file that is never a token, such as Markdown, `jsonl` or code
+(`--include='*.md'`, `rg -g '*.md'`, `glob` in the Grep tool).
 
 **`env -S` text.** The Bash arm decodes GNU `env -S` escapes
 (`\c \f \n \r \t \v \# \$ \_ \\ \' \"`, `${NAME}`) and judges the decoded
@@ -2544,8 +2553,7 @@ re-scanned: `eval 'cat .env'` is allowed, as it was before.
 ### `block-destructive-commands.sh` — deterministic destructive-command floor
 
 Fires on Bash/PowerShell. Shared floor with the Codex lane — ports the
-`TERMINAL_DESTRUCTIVE` command classes from
-`scripts/hermes/assets/parity_guard.py` — blocking catastrophic/
+command classes of the retired parity fence — blocking catastrophic/
 shared-machine/irreversible shapes at COMMAND POSITION regardless of
 tool-permission config: recursive `rm` / Windows `del`/`erase`/`rd`/`rmdir`,
 disk/boot mutation (`format`/`diskpart`/`bcdedit`/`mkfs`), disk wipe
@@ -2722,9 +2730,6 @@ the race-free `git tag wip-<slug> "$(git stash create)"`, restored with
 `git stash apply wip-<slug>`. Both of those are allowed forms, so the escape
 hatch is not needed for them; `push` then `tag stash@{0}` is NOT equivalent,
 because another session can drop the entry between the two commands.
-Deliberately NOT part of the
-`parity_guard.py` floor: that ports catastrophic/shared-machine terminal
-shapes, and this is fleet policy about one checkout's shared ref namespace.
 The brief-level twin is `STASH_BAN_LINE` in the lane worker prompts. Fails
 CLOSED on missing `jq` or malformed JSON. Bypass: `GIT_STASH_OK=1` (launching
 shell, session-sticky). Spec: `scripts/hooks/test-block-git-stash.sh`.
@@ -4510,7 +4515,7 @@ waited for, up to 9 minutes; then the review reads `busy`.
 ends, with the head and either the findings by rank and line or the reason it did
 not run. A head with only the start row counts as `interrupted`. No gate reads the
 file. `bash scripts/cr/cr-scores.sh --since <ISO time>` prints the per-head count
-under the other reviewers' tables; `node scripts/cr/coderabbit-count.mjs` prints
+under the other reviewers' tables; `node scripts/handover/coderabbit-count.mjs` prints
 it alone.
 
 **Operator ruling 2026-09-07 (superseded): the GitHub App is the CodeRabbit
@@ -5476,7 +5481,7 @@ as one JSON envelope line (`v`, `ts`, `host`, `source`, `kind`, `session`)
 payload, a bad session id). A broken record never blocks a call that carries a valid
 block: the block check still runs and only the reuse check is skipped. Bypass:
 `RETASK_GUARD_OK=1` in the launching shell (no row is written). Not covered, owned by a follow-up ticket: the
-Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`, Hermes,
+Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`,
 `brief-lint.sh` and the skill templates.
 
 ### `read-clamp.sh` — read-clamp PreToolUse hook
@@ -5542,7 +5547,7 @@ derived from the hook's own location: `git worktree list --porcelain` names
 it first, with `git rev-parse --path-format=absolute --git-common-dir` as
 the fallback. It must be `--git-common-dir`, **not** `--git-dir`, which in
 a linked worktree resolves to `.git/worktrees/<name>` (the same subtlety
-`scripts/cr/install-cr-gate.sh` solves for repos outside the himmel checkout). The REGISTRY is
+`scripts/handover/install-cr-gate.sh` solves for repos outside the himmel checkout). The REGISTRY is
 deliberately still read from the invoking checkout — `backends.json` is
 tracked, so a branch's own copy is the routing config under test there.
 
@@ -7359,6 +7364,18 @@ spelling of such a path is followed. A `.sh` file
 in a pinned folder is followed without a pin too, and then has to be on the
 anchor line. Suite: `scripts/hooks/run-hook-with-bash.test.mjs`, rows
 `started helper`.
+
+**The files of a hook have to stay the same until it has answered.** The
+launcher looks at them once more when the hook has ended. If one is different,
+a call that the hook let through is refused, and the refusal names the file. A
+refusal of the hook itself stays as it is. At the end of a turn the session goes
+on with a notice; at the start of a session the hook's output is left out. An
+update that arrives in this moment does the same; the next try passes. Suite:
+the same file, rows `changed while it ran`.
+
+**A hook names each file it sources behind its own folder.** A bare name or a
+relative path is refused as an unresolved source statement. Suite: the same
+file, rows `load statement`.
 
 **Re-running the recorder adds a pin only for a file that is on main.** The
 recovery path that re-runs `record-hook-integrity.sh` for a session that

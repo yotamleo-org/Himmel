@@ -219,7 +219,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    timeout-minutes: 10
+    timeout-minutes: 30
     env:
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
@@ -429,6 +429,9 @@ jobs:
           bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Run them
         env:
+          HOME_CANARY_REQUIRE_ATIME: "1"
+          HOME_CANARY_TIMEOUT: "3300"
+          SUITE_RUN_BUDGET: "2700"
           HIMMEL_REQUIRE_UV: "1"
           HIMMEL_REPO: ${{ github.workspace }}
           GUARD_CORPUS_TIER: fast
@@ -445,13 +448,14 @@ jobs:
               prepare_notes
             fi
             bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
-            bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
+            bash scripts/ci/home-canary.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
           fi
           bash scripts/ci/pick-parts.sh --others "${PART#others }" "$RUNNER_TEMP/picked" > "$picked"
           [ -s "$picked" ] || { echo "empty part: $PART" >&2; exit 1; }
           prepare_notes
           if grep -qE '/(readiness-tools\.test\.mjs|test-proof-transition\.py)$' "$picked"; then (cd scripts/jira && npm ci --ignore-scripts && npm run build); fi
+          in_test_home() { bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label "$t" -- "$@"; }
           while IFS= read -r t <&3; do
             echo "== $t"
             case "$t" in
@@ -459,17 +463,17 @@ jobs:
                 (
                   cd "${t#package:}"
                   if [ -f bun.lock ]; then
-                    bun install --frozen-lockfile --ignore-scripts && bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- bun test
+                    bun install --frozen-lockfile --ignore-scripts && in_test_home bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- bun test
                   else
-                    npm ci --ignore-scripts && bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- npm test
+                    npm ci --ignore-scripts && in_test_home bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- npm test
                   fi
                 ) || red="$red $t" ;;
               bun:*) bash scripts/ci/run-bun-tests.sh "${t#bun:}" "${t#bun:}" --path-ignore-patterns='scripts/observability/*.test.mjs' --dots || red="$red $t" ;;
-              *.py) python3 "$t" || red="$red $t" ;;
+              *.py) in_test_home python3 "$t" || red="$red $t" ;;
               *.mjs | *.js | *.ts | *.tsx)
-                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bash scripts/lib/js-tests-end.sh -- bun test "./$t"
-                elif grep -q "[\"']node:test[\"']" "$t"; then bash scripts/lib/js-tests-end.sh -- node --test "$t"
-                else node --test "$t"; fi || red="$red $t" ;;
+                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then in_test_home bash scripts/lib/js-tests-end.sh -- bun test "./$t"
+                elif grep -q "[\"']node:test[\"']" "$t"; then in_test_home bash scripts/lib/js-tests-end.sh -- node --test "$t"
+                else in_test_home node --test "$t"; fi || red="$red $t" ;;
               *) echo "no runner here: $t" ;;
             esac
           done 3< "$picked"

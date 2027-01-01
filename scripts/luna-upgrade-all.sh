@@ -184,7 +184,7 @@ classify_vault() {
     if [ -f "$stamp" ]; then
         local tmpl py_rc
         py_rc=0
-        tmpl="$(python3 -c \
+        tmpl="$(python3 -I -c \
             'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("template",""))' \
             "$stamp" 2>/dev/null | tr -d '\r')" || py_rc=$?
         if [ "$py_rc" -ne 0 ]; then
@@ -229,7 +229,7 @@ discover_vaults() {
     if [ -f "$reg" ]; then
         local reg_tmp; reg_tmp="$(mktemp)"
         local reg_py_rc; reg_py_rc=0
-        python3 - "$reg" <<'PY' > "$reg_tmp" 2>/dev/null || reg_py_rc=$?
+        python3 -I - "$reg" <<'PY' > "$reg_tmp" 2>/dev/null || reg_py_rc=$?
 import json, sys, os, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, newline='\n')
 data = json.load(open(sys.argv[1]))

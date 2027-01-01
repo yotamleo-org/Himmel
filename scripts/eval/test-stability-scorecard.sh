@@ -67,6 +67,46 @@ check "jira list at the 500-row cap exits 1" "$rc" 1
 check "jira list at the cap reads unknown" "$(sed -n 7p "$td/s.tsv" | cut -f9)" unknown
 [ ! -d "$td/s.tsv.lock" ] && ok "no lock left behind" || bad "no lock left behind"
 
+mkdir "$td/race.tsv.lock"
+printf '%s\n' first > "$td/race.tsv.lock/owner"
+export RACE_SCORE_LOCK="$td/race.tsv.lock"
+(
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_SCORE_LOCK" ]; then return 0; fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    SCORECARD_TSV="$td/race.tsv" bash "$tool" run --date 2026-10-25
+) > "$td/race.log" 2>&1
+check "race: a false mkdir success does not start the second writer" "$?" 1
+[ ! -e "$td/race.tsv" ] && ok "race: no scorecard was written" || bad "race: no scorecard was written"
+check "race: the second writer leaves the first claim" "$(cat "$td/race.tsv.lock/owner")" first
+
+mkdir "$td/release.tsv.lock"
+printf '%s\n' first > "$td/release.tsv.lock/owner"
+RACE_SCORE_LOCK="$td/release.tsv.lock"
+(
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_SCORE_LOCK" ]; then echo try >> "$1.tries"; fi
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_SCORE_LOCK" ] && [ -f "$1/owner" ]; then
+            rm "$1/owner" && rmdir "$1"
+            return
+        fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    SCORECARD_TSV="$td/release.tsv" bash "$tool" run --date 2026-10-25
+) > "$td/race-release.log" 2>&1
+check "race: the waiter succeeds if the holder releases after mkdir" "$?" 0
+check "race: the waiter takes the lock on a second try" "$(grep -c try "$RACE_SCORE_LOCK.tries")" 2
+[ -s "$td/release.tsv" ] && ok "race: the waiter writes its scorecard after release" || bad "race: the waiter writes its scorecard after release"
+
 printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse --git-common-dir >/dev/null 2>&1 || exit 7' 'echo "'"${KP}"'-9 z"' >"$td/jgit.sh"
 mkdir "$td/nogit"
 (cd "$td/nogit" && SCORECARD_JIRA_CMD="bash $td/jgit.sh" SCORECARD_TSV="$td/cwd.tsv" bash "$tool" run --date 2026-10-25 >/dev/null 2>&1); rc=$?
@@ -148,6 +188,19 @@ check "disarm removes the entry" "$(grep -c 'HIMMEL-StabilityScorecard' "$td/tab
 check "disarm keeps the other job" "$(grep -c 'other-job' "$td/tab")" 1
 [ ! -f "$td/runner/stability-scorecard.sh" ] && ok "disarm removes the runner" || bad "disarm removes the runner"
 bash "$tool" status | grep -q '^not armed' && ok "status reads not armed" || bad "status reads not armed"
+
+two_words() { SCORECARD_CRONTAB="env $td/crontab" HANDOVER_DIR="$td/ho" USER_SLUG=tester bash "$tool" "$@" 2>&1; }
+two_words arm >/dev/null; check "two-word crontab command: arm exits 0" "$?" 0
+check "two-word crontab command: the entry is installed once" "$(grep -c 'HIMMEL-StabilityScorecard' "$td/tab")" 1
+two_words status | grep -q '^ARMED' && ok "two-word crontab command: status reads ARMED" || bad "two-word crontab command: status reads ARMED"
+two_words disarm >/dev/null; check "two-word crontab command: disarm exits 0" "$?" 0
+check "two-word crontab command: the entry is removed" "$(grep -c 'HIMMEL-StabilityScorecard' "$td/tab")" 0
+check "two-word crontab command: the other job is kept" "$(grep -c 'other-job' "$td/tab")" 1
+
+cp "$td/tab" "$td/tab.before"
+SCORECARD_CRONTAB=" " bash "$tool" status 2>&1 | grep -q "names no command" && ok "a blank crontab setting is named" || bad "a blank crontab setting is named"
+SCORECARD_CRONTAB="$td/cront*" HANDOVER_DIR="$td/ho" USER_SLUG=tester bash "$tool" arm >/dev/null 2>&1
+cmp -s "$td/tab" "$td/tab.before" && ok "a crontab name with a wildcard is taken literally and writes nothing" || bad "a crontab name with a wildcard is taken literally and writes nothing"
 
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$here/../lib/crontab-locked-rmw.sh"

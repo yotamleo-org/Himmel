@@ -161,7 +161,7 @@ chmod +x "$AD_PY"
 AD_LEDGER="$tmp/all-dropped-ledger.jsonl"; : > "$AD_LEDGER"
 ad_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$AD_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/ad-out" 2> "$tmp/ad-err" || ad_rc=$?
 ad_out="$(cat "$tmp/ad-out")"
 check "citation guard: all-dropped member remains a responded critic" "$ad_rc" "0"
@@ -228,7 +228,7 @@ PYEOF
 SCRUB_LEDGER="$tmp/guard-scrub-ledger.jsonl"; : > "$SCRUB_LEDGER"
 scrub_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$SCRUB_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/scrub-out" 2> "$tmp/scrub-err" || scrub_rc=$?
 check "citation guard text: credential-quoting drop still exits 0" "$scrub_rc" "0"
 scrub_text="$(python3 - "$SCRUB_LEDGER" <<'PYEOF'
@@ -254,7 +254,7 @@ PYEOF
 MIXED_LEDGER="$tmp/mixed-drop-ledger.jsonl"; : > "$MIXED_LEDGER"
 mixed_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$MIXED_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/mixed-out" 2> "$tmp/mixed-err" || mixed_rc=$?
 mixed_out="$(cat "$tmp/mixed-out")"
 check "citation guard: mixed-severity member remains a responded critic" "$mixed_rc" "0"
@@ -303,7 +303,7 @@ PYEOF
 CLEAN_LEDGER="$tmp/clean-ledger.jsonl"; : > "$CLEAN_LEDGER"
 clean_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$CLEAN_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/ad-clean-out" 2> "$tmp/ad-clean-err" || clean_rc=$?
 ad_clean_out="$(cat "$tmp/ad-clean-out")"
 clean_ledger="$(python3 - "$CLEAN_LEDGER" <<'PYEOF'
@@ -330,7 +330,7 @@ PYEOF
 SEAM1_LEDGER="$tmp/seam1-ledger.jsonl"; : > "$SEAM1_LEDGER"
 seam1_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$SEAM1_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/seam1-out" 2> "$tmp/seam1-err" || seam1_rc=$?
 seam1_out="$(cat "$tmp/seam1-out")"
 check "citation guard seam 1: partial-drop member remains a responded critic" "$seam1_rc" "0"
@@ -361,7 +361,7 @@ PYEOF
 SUGD_LEDGER="$tmp/sug-drop-ledger.jsonl"; : > "$SUGD_LEDGER"
 sugd_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$SUGD_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/sugd-out" 2> "$tmp/sugd-err" || sugd_rc=$?
 sugd_out="$(cat "$tmp/sugd-out")"
 check "citation guard: suggestion-only drops keep panel rc 0" "$sugd_rc" "0"
@@ -378,7 +378,7 @@ print("## Suggestions (0 found)")
 PYEOF
 SEAM2_LEDGER="$tmp/seam2-ledger.jsonl"; : > "$SEAM2_LEDGER"
 HERMES_PY="$AD_PY" CR_LEDGER="$SEAM2_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/seam2-out-a" 2>/dev/null || true
 cat > "$AD_STUB_PY" <<'PYEOF'
 print("## Critical Issues (1 found)")
@@ -388,12 +388,12 @@ print("## Suggestions (0 found)")
 PYEOF
 seam2b_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$SEAM2_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/seam2-out-b" 2>/dev/null || seam2b_rc=$?
 check "citation guard seam 2: rerun with new evidence completes" "$seam2b_rc" "0"
 seam2c_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$SEAM2_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/seam2-out-c" 2>/dev/null || seam2c_rc=$?
 check "citation guard seam 2: identical rerun stays idempotent (rc 0)" "$seam2c_rc" "0"
 seam2_ledger="$(python3 - "$SEAM2_LEDGER" <<'PYEOF'
@@ -420,7 +420,7 @@ print("## Suggestions (0 found)")
 PYEOF
 TABI_LEDGER="$tmp/tab-inject-ledger.jsonl"; : > "$TABI_LEDGER"
 HERMES_PY="$AD_PY" CR_LEDGER="$TABI_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/tabi-out-a" 2>/dev/null || true
 cat > "$AD_STUB_PY" <<'PYEOF'
 print("## Critical Issues (1 found)")
@@ -430,7 +430,7 @@ print("## Suggestions (0 found)")
 PYEOF
 tabi_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$TABI_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/tabi-out-b" 2>/dev/null || tabi_rc=$?
 cat > "$AD_STUB_PY" <<'PYEOF'
 print("## Critical Issues (1 found)")
@@ -439,7 +439,7 @@ print("## Important Issues (0 found)")
 print("## Suggestions (0 found)")
 PYEOF
 HERMES_PY="$AD_PY" CR_LEDGER="$TABI_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/tabi-out-c" 2>/dev/null || true
 tabi_out_a="$(cat "$tmp/tabi-out-a")"
 check "citation guard: tab-bearing rejected blocker completes" "$tabi_rc" "0"
@@ -471,7 +471,7 @@ PYEOF
 BINB_LEDGER="$tmp/bin-byte-ledger.jsonl"; : > "$BINB_LEDGER"
 binb_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$BINB_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/binb-out" 2>/dev/null || binb_rc=$?
 binb_out="$(cat "$tmp/binb-out")"
 check "citation guard: binary-byte rejected blocker completes" "$binb_rc" "0"
@@ -496,7 +496,7 @@ PYEOF
 SLASH_LEDGER="$tmp/slash-ledger.jsonl"; : > "$SLASH_LEDGER"
 slash_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$SLASH_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$SLASH_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$SLASH_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/slash-out" 2>/dev/null || slash_rc=$?
 slash_out="$(cat "$tmp/slash-out")"
 check "citation guard: slash-slug member remains a responded critic" "$slash_rc" "0"
@@ -522,7 +522,7 @@ PYEOF
 SLASHS_LEDGER="$tmp/slash-sug-ledger.jsonl"; : > "$SLASHS_LEDGER"
 slashs_rc=0
 HERMES_PY="$AD_PY" CR_LEDGER="$SLASHS_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$SLASH_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$SLASH_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/slash-sug-out" 2>/dev/null || slashs_rc=$?
 slashs_out="$(cat "$tmp/slash-sug-out")"
 check "citation guard: slash-slug suggestion-only drop keeps rc 0" "$slashs_rc" "0"
@@ -548,7 +548,7 @@ git -C "$DIGF_REPO" config user.email t@e.invalid
 printf 'x\n' > "$DIGF_REPO/README"; git -C "$DIGF_REPO" add README; git -C "$DIGF_REPO" commit -q -m init
 digf_rc=0
 ( cd "$DIGF_REPO" && PATH="$FAKEBIN:$PATH" HERMES_PY="$AD_PY" CR_LEDGER="$DIGF_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/digf-out-a" 2> "$tmp/digf-err-a" ) || digf_rc=$?
 check "citation guard: digest failure refuses the run (exit 6)" "$digf_rc" "6"
 check_contains "citation guard: refusal is loud on stderr" "$(cat "$tmp/digf-err-a")" "refusing to certify"
@@ -562,7 +562,7 @@ print("## Suggestions (0 found)")
 PYEOF
 digf_rc_b=0
 ( cd "$DIGF_REPO" && PATH="$FAKEBIN:$PATH" HERMES_PY="$AD_PY" CR_LEDGER="$DIGF_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$AD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/digf-out-b" 2> "$tmp/digf-err-b" ) || digf_rc_b=$?
 check "citation guard: second distinct-evidence run also refuses (exit 6)" "$digf_rc_b" "6"
 check "citation guard: distinct same-head drops share NO ledger key (no guard rows)" \
@@ -611,7 +611,7 @@ chmod +x "$FBD_STUB"
 FBD_LEDGER="$tmp/fb-drop-ledger.jsonl"; : > "$FBD_LEDGER"
 fbd_rc=0
 HERMES_PY="$FBD_STUB" CR_LEDGER="$FBD_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
-    CRITICS_JSON="$FBD_JSON" CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" \
+    CRITICS_JSON="$FBD_JSON" CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" \
     bash "$PANEL" <<< "$DIFF" > "$tmp/fbd-out" 2> "$tmp/fbd-err" || fbd_rc=$?
 fbd_out="$(cat "$tmp/fbd-out")"
 check "citation guard: rc-4 fallback keeps the panel responding (rc 0)" "$fbd_rc" "0"
@@ -1353,7 +1353,7 @@ git -C "$BR_TEMPLATE" commit -q -m base
 
 br_from_template() {
     local dest="$1" branch="$2"
-    cp -r "$BR_TEMPLATE" "$dest"
+    cp -R "$BR_TEMPLATE" "$dest"
     if [ "$branch" != "master" ]; then
         git -C "$dest" branch -q -m master "$branch"
     fi
@@ -1812,13 +1812,13 @@ chmod +x "$CHK_INVOKE"
 
 CHK_JSON="$tmp/critics-check.json"
 printf '%s' '{"panel":[
-  {"slug":"okrow","model":"vendor/okmodel","provider":"test","tier":"free","effort":"medium"},
-  {"slug":"deadrow","model":"vendor/deadmodel","provider":"test","tier":"free","effort":"medium"},
-  {"slug":"paidrow","model":"vendor/paidmodel","provider":"test","tier":"paid","effort":"medium"}
+  {"slug":"okrow","model":"vendor/okmodel","provider":"openai-codex","route_provider":"openai-codex","tier":"free","effort":"medium"},
+  {"slug":"deadrow","model":"vendor/deadmodel","provider":"openai-codex","route_provider":"openai-codex","tier":"free","effort":"medium"},
+  {"slug":"paidrow","model":"vendor/paidmodel","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","effort":"medium"}
 ]}' > "$CHK_JSON"
 
 if [ -n "$_TIMEOUT_BIN" ]; then
-chk_out="$(CRITICS_JSON="$CHK_JSON" CRITIC_INVOKE="$CHK_INVOKE" "$_TIMEOUT_BIN" 15 bash "$PANEL" --check </dev/null 2>&1)"; chk_rc=$?
+chk_out="$(CRITICS_JSON="$CHK_JSON" CRITIC_CODEX_DISPATCH="$CHK_INVOKE" "$_TIMEOUT_BIN" 15 bash "$PANEL" --check </dev/null 2>&1)"; chk_rc=$?
 check "M1: --check terminates (not 124 timeout)" "$([ "$chk_rc" != "124" ] && echo ok)" "ok"
 check_contains "M2: okrow ok" "$chk_out" "row okrow: ok"
 check_contains "M3: deadrow dead" "$chk_out" "row deadrow: dead (rc=1)"
@@ -1826,15 +1826,52 @@ check_contains "M4: paidrow skipped (paid)" "$chk_out" "row paidrow: skipped (pa
 check "M5: dead row -> exit 1" "$chk_rc" "1"
 
 OK_JSON="$tmp/critics-check-ok.json"
-printf '%s' '{"panel":[{"slug":"okrow","model":"vendor/okmodel","provider":"test","tier":"free","effort":"medium"}]}' > "$OK_JSON"
-CRITICS_JSON="$OK_JSON" CRITIC_INVOKE="$CHK_INVOKE" "$_TIMEOUT_BIN" 15 bash "$PANEL" --check </dev/null >/dev/null 2>&1
+printf '%s' '{"panel":[{"slug":"okrow","model":"vendor/okmodel","provider":"openai-codex","route_provider":"openai-codex","tier":"free","effort":"medium"}]}' > "$OK_JSON"
+CRITICS_JSON="$OK_JSON" CRITIC_CODEX_DISPATCH="$CHK_INVOKE" "$_TIMEOUT_BIN" 15 bash "$PANEL" --check </dev/null >/dev/null 2>&1
 check "M6: all-ok -> exit 0" "$?" "0"
 
-ALLTIER_OUT="$(CRITICS_JSON="$CHK_JSON" CRITIC_INVOKE="$CHK_INVOKE" "$_TIMEOUT_BIN" 15 bash "$PANEL" --check --all-tiers </dev/null 2>&1)"
+ALLTIER_OUT="$(CRITICS_JSON="$CHK_JSON" CRITIC_CODEX_DISPATCH="$CHK_INVOKE" "$_TIMEOUT_BIN" 15 bash "$PANEL" --check --all-tiers </dev/null 2>&1)"
 check_contains "M7: --all-tiers probes paid row" "$ALLTIER_OUT" "row paidrow: ok"
 else
     for _m in M1 M2 M3 M4 M5 M6 M7; do skip "$_m: no timeout binary"; done
 fi
+
+HC_TRIP="$tmp/hc-tripwire"; HC_BIN="$tmp/hc-invoke.sh"
+printf '#!/usr/bin/env bash\ntouch "%s"\nexit 0\n' "$HC_TRIP" > "$HC_BIN"; chmod +x "$HC_BIN"
+HC_JSON="$tmp/critics-check-nolauncher.json"
+printf '%s' '{"panel":[
+  {"slug":"openrow","model":"vendor/openmodel","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium"},
+  {"slug":"bareow","model":"vendor/baremodel","provider":"test","tier":"free","effort":"medium"}
+]}' > "$HC_JSON"
+rm -f "$HC_TRIP"
+hc_out="$(CRITICS_JSON="$HC_JSON" CRITIC_INVOKE="$HC_BIN" CRITIC_CODEX_DISPATCH="$HC_BIN" bash "$PANEL" --check </dev/null 2>&1)"; hc_rc=$?
+check "H7: --check never runs the hermes seam for a row with no launcher" "$([ -e "$HC_TRIP" ] && echo ran || echo clean)" "clean"
+check_contains "H7: a row with an unknown provider is dead" "$hc_out" "row openrow: dead (no launcher for provider 'openrouter')"
+check_contains "H7: a row whose descriptive provider has no launcher is dead" "$hc_out" "row bareow: dead (no launcher for provider 'test')"
+check "H7: a dead row fails --check" "$hc_rc" "1"
+check "H7: no hermes seam is left in the panel script" "$(grep -c -i 'hermes' "$PANEL" | tr -d ' ')" "0"
+printf "#!/usr/bin/env bash\ncat >/dev/null\nexit \"\${H8_RC:-0}\"\n" > "$tmp/h8-cfp.sh"; chmod +x "$tmp/h8-cfp.sh"
+printf '%s' '{"panel":[{"slug":"clrow","model":"claude-x","provider":"claude-subscription","tier":"free","effort":"medium"},{"slug":"apprw","model":"app","provider":"github-app","tier":"free"}]}' > "$tmp/h8.json"
+h8() { H8_RC="$1" CRITICS_JSON="$tmp/h8.json" CRITIC_FIRST_PASS="$tmp/h8-cfp.sh" bash "$PANEL" --check </dev/null 2>&1; }
+h8_out="$(h8 0)"; h8_rc=$?
+check_contains "H8: a claude row is probed through the first pass" "$h8_out" "row clrow: ok"
+check_contains "H8: the GitHub app row is skipped" "$h8_out" "row apprw: skipped (GitHub app"
+check "H8: exit 0" "$h8_rc" "0"
+check_contains "H8: a launcher that declines is skipped" "$(h8 5)" "row clrow: skipped (its launcher declined"
+check_contains "H8: a failing launcher is dead" "$(h8 1)" "row clrow: dead (rc=1)"
+check_contains "H8: a completed review with every citation dropped is alive" "$(h8 4)" "row clrow: ok"
+printf '%s' '{"panel":[{"slug":"clrow","model":"claude-x","provider":"claude-subscription","route_provider":"claude-subscription","effort":"medium"}]}' > "$tmp/h12.json"
+h12_out="$(H8_RC=0 CRITICS_JSON="$tmp/h12.json" CRITIC_FIRST_PASS="$tmp/h8-cfp.sh" bash "$PANEL" --check </dev/null 2>&1)"; h12_rc=$?
+check_contains "H12: a row with no tier keeps its provider" "$h12_out" "row clrow: ok"
+check "H12: and passes --check" "$h12_rc" "0"
+printf '%s' '{"panel":[{"slug":"paidgone","model":"vendor/x","provider":"openrouter","tier":"paid"}]}' > "$tmp/h10.json"
+h10_out="$(CRITICS_JSON="$tmp/h10.json" bash "$PANEL" --check </dev/null 2>&1)"; h10_rc=$?
+check_contains "H10: a paid row with no launcher is dead without --all-tiers" "$h10_out" "row paidgone: dead (no launcher"
+check "H10: and fails --check" "$h10_rc" "1"
+printf '%s' '{"panel":[{"slug":"openrow","model":"vendor/openmodel","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium"}]}' > "$tmp/h9.json"
+h9_out="$(printf '%s' "$DIFF" | CRITICS_JSON="$tmp/h9.json" bash "$PANEL" 2>/dev/null)"; h9_rc=$?
+check_contains "H9: a panel with no usable critic says so" "$h9_out" "REVIEW NOT PERFORMED"
+check "H9: and never counts as a pass" "$h9_rc" "1"
 
 CRITICS_JSON="$CHK_JSON" bash "$PANEL" --bogus </dev/null >/dev/null 2>&1
 check "M8: unknown flag -> exit 2" "$?" "2"
@@ -2096,7 +2133,7 @@ chmod +x "$P2052_PY"
 P2052_LEDGER="$tmp/p2052-ledger.jsonl"; : > "$P2052_LEDGER"
 printf '%s' "$DIFF" | HERMES_PY="$P2052_PY" CR_LEDGER="$P2052_LEDGER" \
     CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" CRITICS_JSON="$P2052_JSON" \
-    CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" bash "$PANEL" >/dev/null 2>&1 || true
+    CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" bash "$PANEL" >/dev/null 2>&1 || true
 
 check "batch ledger path: multi-critic batch path writes EVERY finding row to the ledger" \
     "$(grep -c '"kind":"finding"' "$P2052_LEDGER" 2>/dev/null || echo 0)" "4"
@@ -2158,7 +2195,7 @@ m5866_assert() {
 }
 
 m5866_bin="$(m5866_stub check '*critic-panel-check.*')"
-m5866_err="$(PATH="$m5866_bin:$PATH" CRITICS_JSON="$tmp/critics-check.json" CRITIC_INVOKE="$tmp/chk-invoke.sh" \
+m5866_err="$(PATH="$m5866_bin:$PATH" CRITICS_JSON="$tmp/critics-check.json" CRITIC_CODEX_DISPATCH="$tmp/chk-invoke.sh" \
     bash "$PANEL" --check </dev/null 2>&1 >/dev/null)"
 m5866_assert "check prompt" "$?" "$m5866_err"
 
@@ -2190,13 +2227,13 @@ m5866_assert "parallel outdir" "$?" "$m5866_err"
 printf '0' > "$FBD_COUNT"
 m5866_bin="$(m5866_stub fb '*critic-panel-fb.*')"
 m5866_err="$(PATH="$m5866_bin:$PATH" HERMES_PY="$FBD_STUB" CRITICS_JSON="$FBD_JSON" \
-    CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" bash "$PANEL" <<< "$DIFF" 2>&1 >/dev/null)"
+    CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" bash "$PANEL" <<< "$DIFF" 2>&1 >/dev/null)"
 m5866_assert "fallback out" "$?" "$m5866_err"
 
 printf '0' > "$FBD_COUNT"
 m5866_bin="$(m5866_stub fberr '*critic-panel-fb-err.*')"
 m5866_err="$(PATH="$m5866_bin:$PATH" HERMES_PY="$FBD_STUB" CRITICS_JSON="$FBD_JSON" \
-    CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" bash "$PANEL" <<< "$DIFF" 2>&1 >/dev/null)"
+    CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" bash "$PANEL" <<< "$DIFF" 2>&1 >/dev/null)"
 m5866_assert "fallback err" "$?" "$m5866_err"
 
 m5866_bin="$(m5866_stub none '*no-such-template*')"
@@ -2250,9 +2287,10 @@ printf '%s' "$DIFF" | CRITICS_JSON="$tmp/critics-all.json" CRITIC_FIRST_PASS="$C
 check "RL4: an unreadable --context-file is a usage error (exit 2)" "$?" "2"
 
 fm="$tmp/fm"
-mkdir -p "$fm/scripts/cr" "$fm/scripts/lib" "$fm/scripts/guardrails" "$fm/home/.himmel" "$fm/home/.config/himmel" "$fm/bridge/consoles"
+mkdir -p "$fm/scripts/cr" "$fm/scripts/lib" "$fm/scripts/guardrails" "$fm/scripts/handover" "$fm/home/.himmel" "$fm/home/.config/himmel" "$fm/bridge/consoles"
 cp "$HERE"/*.sh "$HERE"/*.js "$HERE"/*.cjs "$HERE"/*.json "$fm/scripts/cr/"
 cp "$HERE"/../lib/*.sh "$HERE"/../lib/*.cjs "$fm/scripts/lib/"
+find "$HERE/../handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fm/scripts/handover/" \;
 cp "$HERE/../guardrails/lib.sh" "$fm/scripts/guardrails/lib.sh"
 printf '%064d\n' 1 > "$fm/home/.config/himmel/go-hmac.key"
 cat > "$fm/cfp.sh" <<'EOS'
@@ -2758,13 +2796,13 @@ EOS
 chmod +x "$T24_STUB"
 T24_JSON="$tmp/t24.json"
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","effort":"high"},{"slug":"okrow","model":"vendor/okmodel","provider":"test","tier":"free","effort":"medium"}]}' > "$T24_JSON"
-t24="$(T24_LOG="$tmp/t24" CRITICS_JSON="$T24_JSON" CRITIC_CODEX_DISPATCH="$T24_STUB" CRITIC_INVOKE="$CHK_INVOKE" bash "$PANEL" --check --all-tiers </dev/null 2>&1)"
+t24="$(T24_LOG="$tmp/t24" CRITICS_JSON="$T24_JSON" CRITIC_CODEX_DISPATCH="$T24_STUB" bash "$PANEL" --check --all-tiers </dev/null 2>&1)"
 check_contains "T24: the codex row is probed through the wrapper" "$t24" "row codex: ok"
-check_contains "T24: the next row is still probed" "$t24" "row okrow: ok"
+check_contains "T24: a row with no launcher is dead, never probed" "$t24" "row okrow: dead (no launcher for provider 'test')"
 check "T24: review-mode argv with closed stdin, and the dir is removed" \
     "$(sed -n '1p;3,4p' "$tmp/t24.argv" 2>/dev/null | tr '\n' ' ')$(wc -c < "$tmp/t24.stdin" 2>/dev/null | tr -d ' '):$([ -s "$tmp/t24.dir" ] && [ ! -e "$(cat "$tmp/t24.dir")" ] && echo gone || echo left)" \
     "--review-scratch --model gpt-6.2-sol 0:gone"
-t24="$(T24_LOG="$tmp/t24" T24_RC=2 CRITICS_JSON="$T24_JSON" CRITIC_CODEX_DISPATCH="$T24_STUB" CRITIC_INVOKE="$CHK_INVOKE" bash "$PANEL" --check --all-tiers </dev/null 2>&1)"
+t24="$(T24_LOG="$tmp/t24" T24_RC=2 CRITICS_JSON="$T24_JSON" CRITIC_CODEX_DISPATCH="$T24_STUB" bash "$PANEL" --check --all-tiers </dev/null 2>&1)"
 check_contains "T24: a refused probe reads dead" "$t24" "row codex: dead (rc=2)"
 
 T25_STUB="$tmp/t25-cfp.sh"

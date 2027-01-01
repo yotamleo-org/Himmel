@@ -105,6 +105,10 @@ mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"
     js_file good-vitest.test.ts "      Tests  2 passed (2)"
     js_file early-vitest.test.ts "      Tests  1 passed (3)" "Error: process.exit unexpectedly called"
     printf 'complete 0\n' >"$WORK/tree/fast.txt" && printf 'ok   one command\nOK documented commands: 1 rows, every row passes the chain\n' >"$WORK/tree/commands.txt" || return 1
+    printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse -q --verify HEAD^2 >/dev/null && [ "$2" = HEAD^1 ] || exit 2' \
+        '! git diff "$2" HEAD | grep "^+.*made-up fault" || { echo "FAIL one (exit 1):"; exit 1; }' \
+        '[ ! -f hangs.txt ] || sleep 300' '[ ! -f says-nothing.txt ] || exit 0' 'echo "PASS one"' '! git cat-file -e HEAD^1:clash.txt 2>/dev/null || echo "on the newer main"' >"$WORK/tree/scripts/ci/lint-changed.sh" &&
+        printf '  - repo: https://github.com/shellcheck-py/shellcheck-py\n    rev: v1.2.3.4\n' >"$WORK/tree/.pre-commit-config.yaml" || return 1
     (
         cd "$WORK/tree" && mkdir templates marketplace packaging && touch templates/kept marketplace/kept packaging/kept && printf '*.log\n' >.gitignore && echo helper >helper.txt && echo kept >kept.log && ln -s helper.txt link.txt &&
             printf '#!/bin/sh\n' >run-me && chmod +x run-me && chmod +x "$T"/*.sh &&
@@ -129,6 +133,7 @@ stand_in() {
             printf '    ! grep -q unreachable go.mod\n    exit\nfi\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)"; } >"$2" ;;
         uv) printf '#!/bin/sh\necho uv %s\n' "$(listed UV_VERSION)" >"$2" ;;
         claude) printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$(listed CLAUDE_VERSION)" >"$2" ;;
+        shellcheck) printf '#!/bin/sh\necho stand-in-shellcheck\necho version: 1.2.3\n' >"$2" ;;
         *) printf '#!/bin/sh\necho stand-in-%s\n' "$1" >"$2" ;;
     esac && chmod +x "$2"
 }
@@ -430,7 +435,7 @@ case "$does" in answer?*) exit "${does#answer}" ;; half?*) exit "${does#half}" ;
 }
 extend_anchor() {
     local client="$ANCHOR/scripts/cr/pr-check-offbox.sh" keeper="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" guest="$ANCHOR/scripts/cr/pr-check-offbox.guest.sh" name sum
-    mkdir -p "$ANCHOR/scripts/vm/google" "$ANCHOR/scripts/testing" && cp "$HERE/pr-check-offbox-keeper.sh" "$HERE/pr-check-offbox-nonshell.sh" "$ANCHOR/scripts/cr/" &&
+    mkdir -p "$ANCHOR/scripts/vm/google" "$ANCHOR/scripts/testing" && cp "$HERE/pr-check-offbox-checkout.sh" "$HERE/pr-check-offbox-keeper.sh" "$HERE/pr-check-offbox-nonshell.sh" "$ANCHOR/scripts/cr/" &&
         cp "$REPO/scripts/vm/google/google-pool.sh" "$ANCHOR/scripts/vm/google/" && pin_python || return 1
     repin .github/ci-image/Dockerfile 'ARG JQ_SHA256=' jq && sum=$(sed -n 's/^ARG JQ_SHA256=//p' "$ANCHOR/.github/ci-image/Dockerfile") && repin .github/ci-image/Dockerfile 'ARG GITLEAKS_SHA256=' gitleaks &&
         sed "s/^\(ARG JQ_SHA256=\).*/\1$sum/" "$ANCHOR/.github/ci-image/Dockerfile" >"$ANCHOR/Dockerfile.new" && mv "$ANCHOR/Dockerfile.new" "$ANCHOR/.github/ci-image/Dockerfile" || return 1
@@ -825,6 +830,7 @@ jobs_are() {
         case "$j" in
             fast) printf 'fast\tfast-local\n' ;;
             commands) printf 'commands\tdocumented-commands\n' ;;
+            lint) printf 'lint\tchanged-lines\n' ;;
             replay) printf 'replay\tmodel-replay\n' ;;
             *.ts | *.mjs) printf 'js\t%s\n' "$T/$j" ;;
             *) printf 'shell\t%s\n' "$T/test-$j.sh" ;;
@@ -837,7 +843,7 @@ ask() {
     shift
     client run --mode all --order "$order" --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --jobs-file "$CASE/jobs" --jobs 2 --js-jobs 2 --out "$OUT" "$@"
 }
-job_name() { case "$1" in replay) echo model-replay ;; fast) echo fast-local ;; commands) echo documented-commands ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
+job_name() { case "$1" in replay) echo model-replay ;; fast) echo fast-local ;; commands) echo documented-commands ;; lint) echo changed-lines ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
 says() { [ "$(awk -F '\t' -v name="$(job_name "$1")" '$1 == name { print $2, $3, $5 }' "$OUT/verdicts")" = "$2 $3 ${4:-}" ]; }
 ran_at() { [ "$rc" = 0 ] && [ "$(cat "$OUT/place")" = "$1" ]; }
 nothing() { [ "$rc" = "$1" ] && [ "$(grep '^OFFBOX none: ' "$CASE/err")" = "OFFBOX none: $2" ] && [ -z "$(ls -A "$OUT")" ]; }
@@ -1601,6 +1607,13 @@ case_tests_here() {
         echo "$value" | tee "$account/config.json" >"$used/config.json"
         check "tests-here: $value in both files: nothing" tests_here_says 0 "" ""
     done
+    echo "$off" | tee "$account/config.json" >"$used/config.json"
+    (cd "$WT" && in_env env HOME="$CASE/moved" LC_ALL=xx_NONE "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/err"
+    check "tests-here: with a missing language off is still off" [ "$? $(cat "$CASE/stdout")" = "0 off" ]
+    check "tests-here: bash never switches its own language" [ "$(grep -c 'pr-check-offbox.sh: .*setlocale' "$CASE/err")" = 0 ]
+    mkdir -p "$CASE/noenv" && printf '#!/bin/sh\necho "env: ls: No such file or directory" >&2\nexit 1\n' >"$CASE/noenv/env" && chmod +x "$CASE/noenv/env"
+    (cd "$WT" && in_env "$(command -v env)" HOME="$CASE/moved" PATH="$CASE/noenv:$PATH" "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/noenv.err"
+    check "tests-here: ls cannot start: cannot tell" [ "$? $(cat "$CASE/stdout") $(grep -c ' cannot be read$' "$CASE/noenv.err")" = "2  1" ]
     echo "$none" | tee "$account/config.json" >"$used/config.json"
     for file in "$account/config.json" "$used/config.json"; do
         echo "$off" >"$file"
@@ -1668,7 +1681,8 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time, no waiting and no second service" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.* --boat-only --timeout 4200 --wait-secs 0 ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time, and no waiting" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.* --timeout 4200 --wait-secs 0 ' "$STUB/boat.calls"
+    check "left-out-boat-only: the pool may take a second service" test "$(grep -c -- --boat-only "$STUB/boat.calls")" = 0
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1700,6 +1714,13 @@ case_left_out_no_start() {
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
     ask boat
     check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
+    jq '.vm.places = [{"kind":"boat"},{"kind":"instabox","org":"o","repository":"https://github.com/o/r","policyDir":"/p","atOnce":1,"startsPerDay":1}]' "$CASE/home/.himmel/config.json" >"$CASE/places.json" &&
+        cp "$CASE/home/.himmel/config.json" "$CASE/no-places.json" && cp "$CASE/places.json" "$CASE/home/.himmel/config.json" || exit 1
+    : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left, with InstaBox in the list: it runs there" ran_at boat
+    check "left-out-no-start: 60 hours left, with InstaBox in the list: Boat is left out" grep -q -- ' --no-boat ' "$STUB/boat.calls"
+    cp "$CASE/no-places.json" "$CASE/home/.himmel/config.json" || exit 1
     rm "$STUB/hours"
     git -C "$WT" checkout -q -B "fix/himmel-$LISTED-made-up"
     ask boat
@@ -1862,6 +1883,7 @@ case_replay_job() {
     jobs_are ok replay
     ask boat
     check "replay-job: it counts" ran_at boat
+    check "replay-job: it stays off the second service" grep -q -- '^run .*--boat-only ' "$STUB/boat.calls"
     check "replay-job: the replay has a row" says replay pass 0
     check "replay-job: the payload holds exactly the covering model's files" test "$(tar -tf "$STUB/sent/models.tar" | grep -v '/$' | sed 's|^[.]/||' | sort | paste -sd ' ' -)" = "model/C.cfg model/M.cfg model/M.tla"
     check "replay-job: the two downloads are in the payload" test "$(grep -cE $'^(java|tlc)\t' "$STUB/sent/pins")" = 2
@@ -2025,6 +2047,48 @@ case_red_jobs() {
     ask google
     check "red-jobs: a fast record that is not whole" says fast red 125 "exit 0, but its record is not complete or partial"
     check "red-jobs: documented commands with exit 1" says commands red 1
+}
+case_lint_job() {
+    local newer
+    real_places
+    jobs_are ok lint
+    write note.txt fine
+    ask google
+    check "lint-job: without the commit of main nothing is sent" nothing 75 "the lint job needs --main"
+    ask google --main "$BASE"
+    check "lint-job: a clean change passes" says lint pass 0
+    check "lint-job: it is compared with its base" test "$(grep -c '^on the newer main$' "$OUT/logs/changed-lines.log")" = 0
+    check "lint-job: the test beside it passes" says ok pass 0
+    git clone -q "$WORK/public.git" "$CASE/newer" && echo main >"$CASE/newer/clash.txt" && git -C "$CASE/newer" add -A && git_as -C "$CASE/newer" commit -qm newer &&
+        git -C "$CASE/newer" push -q origin "HEAD:refs/heads/$CASE_NAME" && newer=$(git -C "$CASE/newer" rev-parse HEAD) || exit 1
+    jobs_are lint
+    ask google --main "$newer"
+    check "lint-job: a newer main passes" says lint pass 0
+    check "lint-job: it is compared with the newer main" grep -qx 'on the newer main' "$OUT/logs/changed-lines.log"
+    write says-nothing.txt ''
+    ask google --main "$newer"
+    check "lint-job: exit 0 without a word is no pass" says lint red 125 "stopped early"
+    write fault.txt 'a made-up fault'
+    ask google --main "$newer"
+    check "lint-job: a finding is red" says lint red 1
+    check "lint-job: the finding is here" grep -q '^+a made-up fault' "$OUT/logs/changed-lines.log"
+    write .pre-commit-config.yaml "$(sed 's/1.2.3.4/1.3.0.1/' "$WORK/tree/.pre-commit-config.yaml")"
+    ask google --main "$newer"
+    check "lint-job: another ShellCheck than the pinned one is no result" says lint red 2
+    check "lint-job: the pin is named" grep -qxF 'the machine has another ShellCheck than the pinned 1.3.0.1' "$OUT/logs/changed-lines.log"
+    write .pre-commit-config.yaml "$(cat "$WORK/tree/.pre-commit-config.yaml")"
+    rm "$WT/fault.txt"
+    write hangs.txt ''
+    jobs_are lint ok
+    ask google --main "$newer"
+    check "lint-job: a lint that hangs is stopped after a minute" says lint red 124
+    check "lint-job: the test after it still runs" says ok pass 0
+    jobs_are lint
+    write clash.txt other
+    ask google --main "$newer"
+    check "lint-job: a clash with main is no finding" says lint red 2
+    check "lint-job: the clash is named" grep -q '^the change cannot be merged with main at ' "$OUT/logs/changed-lines.log"
+    check "lint-job: the machine is clean" clean_machine "$M1"
 }
 case_own_lines() {
     real_places
@@ -2309,6 +2373,20 @@ exec '"$(command -v git)"' "$@"'
     ask google
     check "left-repository: control: one that the test removes counts" says ok pass 0
     check "left-repository: control: the checkout was measured" test -s "$M1/measured"
+    jobs_are ok ok2
+    while IFS='|' read -r label left; do
+        rm -f "$M1/measured"
+        write "$T/test-ok.sh" "$left"
+        ask google
+        check "left-repository: $label: the test that left it is red" says ok red 1
+        check "left-repository: $label: the test beside it keeps its result" says ok2 pass 0
+        check "left-repository: $label: the checkout is put back and measured" test -s "$M1/measured"
+        check "left-repository: $label: the machine is clean" clean_machine "$M1"
+    done <<'PUTBACK'
+a folder|git init -q left.log
+a file|echo "gitdir: elsewhere" >scripts/lib/.git
+PUTBACK
+    jobs_are ok
     while IFS='|' read -r label left said; do
         rm -f "$M1/measured"
         write "$T/test-ok.sh" "$left"
@@ -2317,8 +2395,6 @@ exec '"$(command -v git)"' "$@"'
         check "left-repository: $label: the checkout is not measured" test ! -e "$M1/measured"
         check "left-repository: $label: the machine is clean" clean_machine "$M1"
     done <<'LEFT'
-a folder|git init -q left.log|a test left a repository there: left.log/.git
-a file|echo "gitdir: elsewhere" >scripts/lib/.git|a test left a repository there: scripts/lib/.git
 a look that fails|mkdir left.log && chmod 000 left.log|it can no longer be read
 a link for the checkout|mv ../himmel ../himmel.moved && ln -s himmel.moved ../himmel && git init -q left.log|it can no longer be read
 LEFT
@@ -2769,8 +2845,171 @@ case_js_setup_fails() {
     program "$MB/tools/npm" 'exit 1'
     js_build_jobs
     ask boat
-    check "js-setup-fails: a build error withholds even the shell verdict" nothing 75 "no result from a test machine (boat: cannot build scripts/bitbucket for scripts/bitbucket/src/env.test.ts, $(kept_at))"
+    check "js-setup-fails: the run counts" ran_at boat
+    check "js-setup-fails: the shell suite keeps its verdict" says ok pass 0
+    T=scripts/bitbucket/src check "js-setup-fails: only the test of that package is red" says env.test.ts red 125
     check "js-setup-fails: the machine is clean" clean_machine "$MB"
+}
+case_js_writes() {
+    own_anchor
+    swap "$ANCHOR/scripts/testing/test-documented-commands.sh" 'cat "$DOCCMD_SRC_ROOT/commands.txt"' 'echo left >"$DOCCMD_SRC_ROOT/stray.txt"; cat "$DOCCMD_SRC_ROOT/commands.txt"'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/writes.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); });'
+    jobs_are ok good.test.mjs writes.test.mjs commands
+    ask google
+    check "js-writes: the run counts" ran_at google
+    check "js-writes: the commands job that writes is red" says commands red 125
+    check "js-writes: the writer is red" says writes.test.mjs red 125
+    check "js-writes: the test beside it passes" says good.test.mjs pass 0
+    check "js-writes: the shell suite passes" says ok pass 0
+    write "$T/keeps.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); writeFileSync(process.env.HIMMEL_TMP_ROOT + "/kept", ""); });'
+    write "$T/beside.test.mjs" 'import assert from "node:assert"; import { existsSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { for (let i = 0; i < 200 && !existsSync(process.env.HIMMEL_TMP_ROOT + "/kept"); i++) await new Promise((r) => setTimeout(r, 100)); assert(!existsSync("stray.txt")); });'
+    jobs_are ok keeps.test.mjs beside.test.mjs
+    ask google
+    check "js-writes: a held red passes on its run again" says beside.test.mjs pass 0
+    check "js-writes: the log names it" grep -q "was red beside a writer, and is green on its run again: $T/beside.test.mjs" "$OUT/logs/$(printf '%s' "$T/beside.test.mjs" | tr '/' '_').log"
+    write "$T/cleans.test.mjs" 'import { existsSync, unlinkSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { const at = process.env.HIMMEL_TMP_ROOT; writeFileSync("stray.txt", "left"); writeFileSync(at + "/wrote", ""); for (let i = 0; i < 200 && !existsSync(at + "/seen"); i++) await new Promise((r) => setTimeout(r, 100)); unlinkSync("stray.txt"); });'
+    write "$T/reads.test.mjs" 'import assert from "node:assert"; import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { const at = process.env.HIMMEL_TMP_ROOT; for (let i = 0; i < 200 && !existsSync(at + "/wrote"); i++) await new Promise((r) => setTimeout(r, 100)); const seen = existsSync("stray.txt"); writeFileSync(at + "/seen", ""); assert(!seen); });'
+    jobs_are ok cleans.test.mjs reads.test.mjs
+    ask google
+    check "js-writes: a test red beside a writer that cleans up after itself stays red" says reads.test.mjs red 1
+    write "$T/once.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
+    jobs_are ok once.test.mjs
+    ask google
+    check "js-writes: a write no test repeats alone voids the part" says ok red 125 "the checkout there was not the head's tree: a write no test repeated alone"
+    write "$T/switches.test.mjs" 'import { execFileSync } from "node:child_process"; import { test } from "node:test"; test("one", () => { execFileSync("git", ["checkout", "-q", "-b", "elsewhere"]); });'
+    jobs_are ok switches.test.mjs
+    ask google
+    check "js-writes: a checkout that cannot be put back voids the part" says ok red 125 "the checkout there was not the head's tree: it could not be put back"
+    write "$T/drops.test.mjs" 'import { execFileSync } from "node:child_process"; import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); execFileSync("git", ["update-ref", "-d", "refs/heads/offbox"]); });'
+    jobs_are ok drops.test.mjs
+    ask google
+    check "js-writes: a look that gives no answer after the wave voids the part" says ok red 125 "the checkout there was not the head's tree: stray.txt"
+}
+case_js_claim() {
+    own_anchor
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" "PATH=$WORK/stand-ins/login:" "PATH=$CASE/late:$WORK/stand-ins/login:"
+    mkdir "$CASE/late" || exit 1
+    program "$CASE/late/nproc" 'echo 2'
+    program "$CASE/late/mkdir" 'case "${!#}" in *.taken) exec '"$(command -v python3)"' -I -c "import os, sys; os.mkdir(sys.argv[1])" "${!#}" 2>/dev/null ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/one.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { appendFileSync("'"$CASE/runs"'", "one\n"); });'
+    write "$T/two.test.mjs" 'import { appendFileSync } from "node:fs"; import { test } from "node:test"; test("two", () => { appendFileSync("'"$CASE/runs"'", "two\n"); });'
+    jobs_are ok one.test.mjs two.test.mjs
+    ask google
+    check "js-claim: with a mkdir that creates at once the run counts" ran_at google
+    check "js-claim: with a mkdir that creates at once each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
+    : >"$CASE/runs"
+    program "$CASE/late/mkdir" 'case "${!#}" in *.taken) ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac
+[ ! -e "${!#}" ] || exit 1
+mark='"'$CASE/late/'"'$(basename "${!#}")
+if (set -C; : >"$mark.first") 2>/dev/null; then
+    for _ in $(seq 100); do [ ! -e "$mark.second" ] || break; sleep 0.1; done
+else
+    : >"$mark.second"
+    sleep 1
+fi
+'"$(command -v mkdir)"' -p "${!#}"'
+    ask google
+    check "js-claim: the run counts" ran_at google
+    check "js-claim: with a mkdir that looks first and creates later, each test runs once" test "$(sort "$CASE/runs" | paste -sd ' ' -)" = "one two"
+    check "js-claim: no lane asks that mkdir for a group" test -z "$(find "$CASE/late" -name '*.first')"
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" 'lane() {' 'lane() { [ "$i" != 0 ] || claim_file() { return 2; };'
+    publish "$CASE_NAME"
+    ask google
+    check "js-claim: a claim that one lane cannot make ends the run without a result" test "$rc" = 75
+    check "js-claim: it is said" grep -q "a test group cannot be claimed" "$CASE/err"
+}
+case_js_one_lane() {
+    real_places
+    write "$T/a-once.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
+    write "$T/b-reads.test.mjs" 'import assert from "node:assert"; import { existsSync } from "node:fs"; import { test } from "node:test"; test("one", () => { assert(!existsSync("stray.txt")); });'
+    jobs_are ok a-once.test.mjs b-reads.test.mjs
+    ask google --js-jobs 1
+    check "js-one-lane: the run counts" ran_at google
+    check "js-one-lane: a test that writes once is red at once" says a-once.test.mjs red 125
+    check "js-one-lane: the next one finds a clean checkout" says b-reads.test.mjs pass 0
+    check "js-one-lane: the shell suite keeps its result" says ok pass 0
+}
+case_js_again_limit() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/slow.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) await new Promise((r) => setTimeout(r, 120000)); writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
+    jobs_are ok slow.test.mjs good.test.mjs
+    ask google
+    check "js-again-limit: the run counts" ran_at google
+    check "js-again-limit: the finished shell suite keeps its result" says ok pass 0
+    check "js-again-limit: the test that was run again and cut has none" says slow.test.mjs cut - "not finished before the limit"
+}
+js_restore_limit() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-checkout.sh" 'g clean -qffd || exit 2' '{ [ -e "$dir/.git/slept" ] || { touch "$dir/.git/slept"; '"$2"'; }; } && g clean -qffd || exit 2'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/writes.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); });'
+    jobs_are ok writes.test.mjs
+    ask google --js-jobs "$1"
+    check "$CASE_NAME: the run counts" ran_at google
+    check "$CASE_NAME: the finished shell suite keeps its result" says ok pass 0
+    check "$CASE_NAME: the writer whose checkout was being put back has no result" says writes.test.mjs cut - "not finished before the limit"
+}
+case_js_restore_limit() { js_restore_limit 1 'sleep 120'; }
+case_js_wave_limit() { js_restore_limit 2 'sleep 120'; }
+case_js_clean_limit() { js_restore_limit 2 'g clean -qffd; sleep 120'; }
+case_js_wave_cut() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/writes.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); });'
+    write "$T/slow.test.mjs" 'import { test } from "node:test"; test("one", async () => { await new Promise((r) => setTimeout(r, 120000)); });'
+    jobs_are ok writes.test.mjs slow.test.mjs
+    ask google --js-jobs 2
+    check "js-wave-cut: the run counts" ran_at google
+    check "js-wave-cut: the finished shell suite keeps its result" says ok pass 0
+    check "js-wave-cut: the writer no look has seen has no result" says writes.test.mjs cut - "not finished before the limit"
+}
+case_old_runner_cut() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    real_places
+    publish "$CASE_NAME"
+    swap "$WT/scripts/ci/run-shell-tests.sh" 'checkout_guard="${SUITE_CHECKOUT_GUARD:-}"
+unset SUITE_CHECKOUT_GUARD' 'checkout_guard=""; : "${SUITE_CHECKOUT_GUARD:-}"'
+    write "$T/test-a-writes.sh" 'echo left >stray.txt'
+    jobs_are a-writes unending
+    ask google
+    check "old-runner-cut: the run counts" ran_at google
+    check "old-runner-cut: the suite passed there" grep -q "^\[PASS\] .*test-a-writes.sh" "$OUT/logs/batch.log"
+    check "old-runner-cut: a runner that does not look itself gives its writer no pass" says a-writes red 125 "the checkout there was not the head's tree: stray.txt"
+}
+case_shell_look_limit() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-checkout.sh" 'check) check ;;' 'check) [ "$0" = checkout-guard ] || [ -e "$dir/.git/slept" ] || { touch "$dir/.git/slept"; sleep 120; }; check ;;'
+    real_places
+    publish "$CASE_NAME"
+    jobs_are ok good.test.mjs
+    ask google
+    check "shell-look-limit: the run counts" ran_at google
+    check "shell-look-limit: a look ended by the limit does not void the finished suite" says ok pass 0
+    check "shell-look-limit: the file that did not start" says good.test.mjs cut - "not finished before the limit"
+}
+case_shell_stop() {
+    real_places
+    mkdir -p "$WT/scripts/ci"
+    write scripts/ci/run-shell-tests.sh 'echo "run-shell-tests.sh: no write is left to name a writer — refusing to run more suites" >&2; exit 2'
+    jobs_are ok good.test.mjs
+    ask google
+    check "shell-stop: after the shell runner stopped no other test is started" says good.test.mjs red 125 "no log"
+    write scripts/ci/run-shell-tests.sh 'echo "run-shell-tests.sh: the checkout guard gave no answer — refusing to run suites" >&2; exit 2'
+    ask google
+    check "shell-stop: nor after it did not start at all" says good.test.mjs red 125 "no log"
 }
 case_js_setup_limit() {
     own_anchor
@@ -3042,7 +3281,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss raw-kept raw-kept-patched all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
@@ -3073,6 +3312,7 @@ run_lanes() {
         cat "$log"
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
+    grep -h '^FAIL ' "$WORK"/lane[0-3].log
 }
 guest_part() {
     local part=$1 n=0 c cases=()

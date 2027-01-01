@@ -203,8 +203,8 @@ if [ -n "$ROUTE_ID" ]; then
   LOGS="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs"
   CLAIM="$LOGS/api-route-$ROUTE_ID.claim"
   ( umask 077 && mkdir -p "$LOGS" ) || usage "cannot create $LOGS"
-  mkdir "$CLAIM" 2>/dev/null || usage "another judge call holds route $ROUTE_ID (remove $CLAIM if none is running)"
-  trap 'rmdir "$CLAIM" 2>/dev/null' EXIT
+  { mkdir "$CLAIM" && { ( set -C; : > "$CLAIM/owner" ) || { rmdir "$CLAIM"; false; }; }; } 2>/dev/null || usage "another judge call holds route $ROUTE_ID (remove $CLAIM if none is running)"
+  trap 'rm -f "$CLAIM/owner"; rmdir "$CLAIM" 2>/dev/null' EXIT
   PRE="$(node "$REPO/scripts/lib/verify-judge-route.mjs" --api-preflight "$ROUTE_ID" "$HEAD" "$PROVIDER" "$MODEL" \
     "$EFFORT" "$BRANCH" "$QID" "$WRITER" "${PR:--}" ${LANE:+"$LANE"} 2>&1)" || usage "$PRE"
   case "$PRE" in ""|same_family_fallback=true) ;; *) usage "unexpected judge preflight response" ;; esac
@@ -393,7 +393,7 @@ if { [ "$RC" -eq 0 ] && [ -z "$STATUS" ]; } || { [ "$STATUS" = ERROR ] && [ "$RC
     [ -z "$BRANCH" ] || WV_ARGS+=(--branch "$BRANCH")
     [ -z "$ROUTE_ID" ] || WV_ARGS+=(--route-id "$ROUTE_ID" --provider "$PROVIDER")
     if [ -n "$PR" ]; then WV_ARGS+=(--pr "$PR"); else WV_ARGS+=(--base "$BASE"); fi
-    WRITER_SH="$REPO/scripts/handover/chief-kit/write-verdict.sh"
+    WRITER_SH="$REPO/scripts/handover/write-verdict.sh"
     if [ "$LVERDICT" != none ]; then
       LQID=$QID
       [ -z "$PR" ] || LQID="lane-pr$PR"

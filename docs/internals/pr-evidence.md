@@ -79,7 +79,7 @@ Before the first side the same command puts Node and Bun on the machine, in the 
 
 The set-up also installs `gitleaks` and `shfmt`, each checked by its sha256. The `shfmt` version and sum are the ones `.github/ci-image/Dockerfile` names; a pin that cannot be read refuses as `tool-pin-unreadable shfmt`.
 
-The second kind is Boat or InstaBox: `--place` names it, else the first of the two in the user's setting is taken, and Boat when nothing is set. On InstaBox the machine starts without vault or stored secrets, a start is used only while the prepaid credit has paid every overage, and what is left of the plan's allowance and of the credit (the service's `creditsUSD`), after paid starts not yet billed, stays above a reserve of 2 dollars; a start that costs money is bought only where the workspace chose to pay for extra starts, and setup installs `bubblewrap` and `ffmpeg`. The published `manifest.json` keeps the run's times and the machine's template; of the service's machine and command ids it keeps the sha256, and the ids themselves stay in the local `boat.json`.
+The second kind is Boat or InstaBox: `--place` names it, else the first of the two in the user's setting is taken, and Boat when nothing is set. On InstaBox the machine starts without vault or stored secrets, a start is used only while the prepaid credit has paid every overage, and what is left of the plan's allowance and of the credit (the service's `creditsUSD`), after paid starts not yet billed, stays above a reserve of 2 dollars; where the workspace chose to pay for extra starts, a free start without overage may use that allowance, and a start that costs money is bought only while the credit alone stays above the reserve; setup installs `bubblewrap` and `ffmpeg`. The published `manifest.json` keeps the run's times and the machine's template; of the service's machine and command ids it keeps the sha256, and the ids themselves stay in the local `boat.json`.
 
 Go is set up only when the changed files hold Go or lie under `core/` or `controlplane/`, or when the driver's own text runs it. The version is the highest that a `go.mod` of the base or the head names, with `GOTOOLCHAIN=local`, and the modules of both are loaded before the network is cut. It is unpacked to `/usr/local/go`, after the Go that the machine's image brings is removed. The download's sum comes from go.dev in the same run and is not pinned in the repository.
 
@@ -196,13 +196,13 @@ The workflow `proofs-nightly` scans that directory once a night and writes one l
 bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only] [--shard <i>/<n>]
 ```
 
-It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaway clone of HEAD (a plain copy outside a git checkout) with its own scratch `TMPDIR` and `HOME`, under `timeout` (default 120 s). The checkout is never touched. Each driver gets one class, printed as a TSV row `<driver> <class> <detail>` and counted in a final `RERUN-SUMMARY` line:
+It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaway clone of HEAD (a plain copy outside a git checkout) with its own scratch `TMPDIR` and `HOME`, with a limit (`--timeout`, default 120 s). A driver that still works at its limit goes on and is told to end at five times the limit; what was seen is printed as a `[LOOK]` line. The checkout is never touched. Each driver gets one class, printed as a TSV row `<driver> <class> <detail>` and counted in a final `RERUN-SUMMARY` line:
 
 | Class | Meaning |
 |---|---|
 | `holds` | exit 0 and an `EVIDENCE-CLAIM holds` line |
 | `broken` | any other exit, or no claim line |
-| `timeout` | exceeded `--timeout` |
+| `timeout` | stopped at or after `--timeout`: it no longer worked, or it reached five times the limit |
 | `obsolete-target` | its `# mutate:` target no longer resolves to a code line at HEAD |
 | `skipped` | no `# evidence:` header |
 

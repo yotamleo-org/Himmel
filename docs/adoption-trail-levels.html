@@ -429,7 +429,7 @@ green  wiring-pretooluse  …/himmel-trial/.claude/settings.json; …
 …
 0 red, 0 degraded, 7 green, 42 n/a (4 of them desired but not set up: see the n/a rows above)
 …
-DRY: Reconcile report - ledger …, 96 units
+DRY: Reconcile report - 96 units
   reverted   82  (removed 82, restored 0, already-base 0, surgical 0)
   NEEDS YOU   0</code></pre></div>
         <p>To remove it for real, run the same command with <code>--yes</code> instead of <code>--dry-run</code>, then delete <code>~/himmel-trial</code>.</p>
@@ -555,7 +555,7 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <dt>Turn it on</dt><dd><p>Answer <code>codex</code> to the installer's lanes question (after <code>codex login</code>), or run the install again with <code>--with-codex</code>.</p></dd>
 <dt>What you get</dt><dd><ul class="comps">
 <li><details class="comp">
-<summary><span class="cn">OpenAI GPT critic, via the Codex CLI</span></summary>
+<summary><span class="cn">OpenAI GPT critic</span></summary>
 <div class="cd"><p>A <em>critic</em> is one reviewer model. With the Codex CLI installed and your ChatGPT/Codex login in place, <code>/pr-check</code> calls the GPT critic beside Claude.</p></div>
 </details></li>
 <li><details class="comp">
@@ -584,7 +584,7 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <dt>What it costs</dt><dd><ul><li>The GPT critic draws on your ChatGPT/Codex subscription, one call per review round.</li><li>The scorecard and tuning commands use your Claude usage when you run them.</li></ul></dd>
 <dt>Turn it off</dt><dd><p>Run the installer again and leave <code>codex</code> out of the lanes answer; <code>/pr-check</code> then reviews with Claude alone.</p></dd>
 <dt>Who it is for</dt><dd><p>Anyone with a ChatGPT or Codex subscription.</p></dd>
-<dt>Read more</dt><dd><p><a href="setup/codex/">Codex lane</a> · <a href="hermes-runbook/">hermes runbook</a></p></dd>
+<dt>Read more</dt><dd><p><a href="setup/codex/">Codex lane</a></p></dd>
 </dl>
 </div>
 </details>

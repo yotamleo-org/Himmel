@@ -44,6 +44,7 @@ EOF
 cat > "$stub_bin/apt" <<'EOF'
 #!/usr/bin/env bash
 echo "PROVISION:apt $*"
+case "${STUB_NEW_COMPUTER:-} $*" in "1 "*ffmpeg*) exit 100 ;; esac
 exit 0
 EOF
 
@@ -214,6 +215,8 @@ set -e
 grep -q '^BOOTSTRAP:invoked' "$work/new.log" && fail "new computer: ubuntu.sh must not run the wizard inside the himmel clone"
 grep -q 'cd <your-project>' "$work/new.log" || fail "new computer: ubuntu.sh must lead into the user's own project"
 echo "ok: a new computer is sent to its own project"
+grep -q 'WARN: ffmpeg, ripgrep and fd-find are not all installed' "$work/new.log" || fail "new computer: a failed ffmpeg install is not named"
+echo "ok: setup goes on when apt cannot install ffmpeg, and says so"
 
 expected_pwd="$tmp_home/github/himmel"
 bootstrap_pwd=$(grep '^BOOTSTRAP:pwd ' "$log" | head -1 | sed 's/^BOOTSTRAP:pwd //')

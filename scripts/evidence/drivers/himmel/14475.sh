@@ -2,21 +2,21 @@
 # evidence: with a made-up verdict folder and a stub in place of gh, the real writer signs two branch GOs of one judge at one head and then ties the newest one to the pull request; with a NO-GO of that judge beside them it ties nothing
 # verify: fix
 # not-shown: a live pull request and the gate that reads the bound paper at a merge
-# mutate: scripts/handover/chief-kit/write-verdict.sh::bno=${bf##*/}
+# mutate: scripts/handover/write-verdict.sh::bno=${bf##*/}
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-[ -f scripts/handover/chief-kit/write-verdict.sh ] || fail "no verdict writer at this ref"
+[ -f scripts/handover/write-verdict.sh ] || fail "no verdict writer at this ref"
 
 w="$(mktemp -d "${TMPDIR:?}/bind-newest.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 e=""
 trap 'rm -rf "$w" "$e"' EXIT
 export HOME="$w/home"
 { mkdir "$w/tool" && cp -R scripts "$w/tool/" && git init -q "$w/tool"; } || fail "no scratch repository"
-writer="$w/tool/scripts/handover/chief-kit/write-verdict.sh"
+writer="$w/tool/scripts/handover/write-verdict.sh"
 # shellcheck source=scripts/lib/himmel-tmp.sh disable=SC1091
 . "$PWD/scripts/lib/himmel-tmp.sh" || fail "no scratch helper"
 s="$(himmel_judge_scratch_root)" || s="$(himmel_judge_scratch_legacy_root)" || fail "no session scratch root"

@@ -17,10 +17,6 @@
 # rule keys on the verb, and a false deny on a help page is the safe direction
 # (codex-3 r5).
 #
-# NOT a hermes/parity_guard floor rule: `parity_guard.py` ports the
-# catastrophic/shared-machine terminal shapes, and this is fleet policy about
-# ONE checkout's shared ref namespace, not a machine-destroying command.
-#
 # Hook input arrives on stdin as JSON. Exit codes:
 #   0 - allow
 #   2 - block; stderr is shown to the model/user
@@ -63,6 +59,19 @@ case "$tool" in
 esac
 
 [ -z "$cmd" ] && exit 0
+has_special_blank() {
+    local LC_ALL=C
+    case "$1" in
+        *[$'\v\f']* | *$'\xc2'[$'\x85\xa0']* | *$'\xe1\x9a\x80'* | *$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']* | *$'\xe2\x81\x9f'* | *$'\xe3\x80\x80'*) return 0 ;;
+    esac
+    return 1
+}
+if has_special_blank "$cmd"; then
+    case "${BASH_SOURCE[0]}" in */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;; *) _gu_lib=lib/guard-unwrap.sh ;; esac
+    # shellcheck source=lib/guard-unwrap.sh
+    if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then echo "block-git-stash: cannot load $_gu_lib - failing closed" >&2; exit 2; fi
+    guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
+fi
 
 if [[ ( $tool == Bash || -z $tool ) && $cmd == *rtk* ]]; then
     # shellcheck source=lib/guard-unwrap.sh

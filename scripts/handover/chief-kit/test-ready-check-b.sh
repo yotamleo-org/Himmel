@@ -92,9 +92,9 @@ L_G2="$tmp/l22-g2/tp-anchor"
 mkdir -p "$L_G2/scripts/handover/chief-kit"
 git init -q "$L_G2"
 for e in "$REPO_ROOT"/scripts/*; do b="${e##*/}"; [ "$b" = handover ] || ln -s "$e" "$L_G2/scripts/$b"; done
-for e in "$REPO_ROOT"/scripts/handover/*; do b="${e##*/}"; [ "$b" = chief-kit ] || ln -s "$e" "$L_G2/scripts/handover/$b"; done
-for e in "$REPO_ROOT"/scripts/handover/chief-kit/*; do b="${e##*/}"; [ "$b" = write-verdict.sh ] || ln -s "$e" "$L_G2/scripts/handover/chief-kit/$b"; done
-cp "$REPO_ROOT/scripts/handover/chief-kit/write-verdict.sh" "$L_G2/scripts/handover/chief-kit/write-verdict.sh"
+for e in "$REPO_ROOT"/scripts/handover/*; do b="${e##*/}"; case "$b" in chief-kit|write-verdict.sh) ;; *) ln -s "$e" "$L_G2/scripts/handover/$b" ;; esac; done
+for e in "$REPO_ROOT"/scripts/handover/chief-kit/*; do b="${e##*/}"; ln -s "$e" "$L_G2/scripts/handover/chief-kit/$b"; done
+cp "$REPO_ROOT/scripts/handover/write-verdict.sh" "$L_G2/scripts/handover/write-verdict.sh"
 L_SCRATCH="/tmp/claude-$(id -u)"
 [ -d "$L_SCRATCH" ] || mkdir -m 700 "$L_SCRATCH"
 L_EVD="$(mktemp -d "$L_SCRATCH/ready-check-b22.XXXXXX")" || { echo "FAIL: mktemp -d in $L_SCRATCH failed"; exit 1; }
@@ -104,7 +104,7 @@ l_reset; l_line "$L_LOG" "$L_CODEX"
 wrc=0
 wout=$(cd "$tmp" && env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u HIMMEL_CONSOLE_JUDGE_QID -u HIMMEL_REPO \
     HOME="$DISP_HOME" HANDOVER_DIR="$L_ROOT" USER_SLUG=tester HIMMEL_CEILINGS_LEDGER="$tmp/l22-ceilings.tsv" CLAUDE_CODE_SESSION_ID=sess-l22 \
-    bash "$L_G2/scripts/handover/chief-kit/write-verdict.sh" "lane-pr$PR" GO "$SHA" --lane --pr "$PR" --evidence-file "$L_EVD/evidence.md" --model claude-opus-5-5 --effort high 2>&1) || wrc=$?
+    bash "$L_G2/scripts/handover/write-verdict.sh" "lane-pr$PR" GO "$SHA" --lane --pr "$PR" --evidence-file "$L_EVD/evidence.md" --model claude-opus-5-5 --effort high 2>&1) || wrc=$?
 check "B-G2 the real write-verdict.sh --lane writes the lane GO: exit 0" "$wrc" "0"
 check "B-G2 ...under the lane root item 22 reads" "${wout##*$'\n'}" "$L_DIR/lane.md"
 l_run
@@ -244,7 +244,7 @@ check "B-Q4a malformed lineage data refuses readiness (exit 1)" "$rc" "1"
 contains "B-Q4a ...refusal names unreadable lineage" "$out" "cannot read signed author lineage"
 l_reset
 git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
-HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 l_run
 check "B-Q4a signed openai lineage without worker log triggers Codex lane gate (exit 1)" "$rc" "1"
 contains "B-Q4a ...identifies Codex-built via lineage=openai" "$out" "[FAIL] 22. lane gate: Codex-built (lineage=openai)"
@@ -275,7 +275,7 @@ EOF
 chmod +x "$tmp/c22-t3bin/t3"
 l_reset
 git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
-HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 mkdir -p "$L_DIR"
 {
     # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -343,8 +343,8 @@ mixed() {
     j_launch lane-claude-22 claude-opus-5-5 "$c22_crid"
     j_launch lane-mix-22 "$j_model" "$j_rid"
     git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
-    HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:${1:-codex-w22}" --actor launcher --worktree "$REPO" >/dev/null || exit 1
-    [ -n "${1:-}" ] || HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:claude-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+    HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source "t3:${1:-codex-w22}" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+    [ -n "${1:-}" ] || HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/handover/set-impl-family.sh" --model claude-opus-5-5 --source "t3:claude-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 }
 jq '[.lanes[] | select(.provider // "anthropic" | IN("google-antigravity", "openai-codex", "grok-harness")) as $l | $l.models[]? | {key: "\($l.provider)/\(.id)", value: {denied_kinds: ["judge"]}}]
     | {models: from_entries, judge_fallback: {allow_same_family_fallback: true}}' "$REPO_ROOT/scripts/lanes/lanes.json" > "$tmp/j-policy.json" || exit 1
