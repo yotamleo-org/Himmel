@@ -160,11 +160,11 @@ printf '{"vm":{"mode":"none"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 got=$(askcad)
 [ "$(cad_field "$got" .vs)" = off ] || fail "c: none — vault-stall must NOT be pre-selected: $got"
 [ "$(cad_field "$got" .pipeline)" = armed ] || fail "c: none — pipeline default must be untouched: $got"
-grepq "$(cad_field "$got" .line)" -F 'needs VM proof first — vm.mode=none: arm only with an operator ack after a rollback point; disarm: bash scripts/luna/vault-stall-cadence.sh disarm' || fail "c: none — menu line does not say why: $got"
+if ! line=$(cad_field "$got" .line) || ! grepq "$line" -F 'needs VM proof first — vm.mode=none: arm only with an operator ack after a rollback point; disarm: bash scripts/luna/vault-stall-cadence.sh disarm'; then fail "c: none — menu line does not say why: $got"; fi
 printf '{"vm":{"mode":"bogus"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 got=$(askcad)
 [ "$(cad_field "$got" .vs)" = off ] || fail "c: error — vault-stall must NOT be pre-selected: $got"
-grepq "$(cad_field "$got" .line)" -F 'vm.mode config error — fix ~/.himmel/config.json' || fail "c: error — menu line does not say to fix the config: $got"
+if ! line=$(cad_field "$got" .line) || ! grepq "$line" -F 'vm.mode config error — fix ~/.himmel/config.json'; then fail "c: error — menu line does not say to fix the config: $got"; fi
 got=$(DOC='{"vm":{"mode":"none"}}' VMANS='{"mode":"local"}' askcad)
 [ "$(cad_field "$got" .vs)" = armed ] || fail "c: wizard vm=local answer should win over a none config: $got"
 printf '{"vm":{"mode":"local"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
