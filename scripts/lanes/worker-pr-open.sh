@@ -397,7 +397,7 @@ fetch_base() {
     . "$HERE/../lib/portable-timeout.sh"
     git check-ref-format --branch "$BASE" >/dev/null &&
         GIT_TERMINAL_PROMPT=0 timeout -k 5 30 git fetch --refmap= origin "+refs/heads/$BASE:refs/remotes/origin/$BASE" && return 0
-    echo "ERR worker-pr-open: could not fetch origin/$BASE, so the change cannot be measured against it; check the base and the remote, then run this again" >&2
+    echo "ERR worker-pr-open: could not measure the change: could not fetch origin/$BASE; check the base and the remote, then run this again" >&2
     return 1
 }
 title_names_ticket() {
