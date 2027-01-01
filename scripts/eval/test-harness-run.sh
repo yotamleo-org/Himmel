@@ -75,7 +75,7 @@ check_gone t3 "exit 3"
 
 python3 "$SUT" --deadline 60 -- bash "$W/child.sh" "$W" hang t4 >/dev/null 2>&1 &
 runner=$!
-for _ in $(seq 1 50); do [ -s "$W/t4-session.pid" ] && break; sleep 0.1; done
+for _ in $(seq 1 50); do [ -s "$W/t4-child.pid" ] && break; sleep 0.1; done
 kill -TERM "$runner"
 wait "$runner"
 eq "SIGTERM to runner: rc 143" 143 "$?"
@@ -102,8 +102,11 @@ if mode == "popen-signal":
     def popen(*a, **k):
         real(*a, **k)
         for _ in range(50):
-            if os.path.exists(os.path.join(w, "t7-session.pid")):
-                break
+            try:
+                if os.path.getsize(os.path.join(w, "t7-child.pid")):
+                    break
+            except FileNotFoundError:
+                pass
             time.sleep(0.1)
         raise hr.Stop(signal.SIGTERM)
     hr.subprocess.Popen = popen

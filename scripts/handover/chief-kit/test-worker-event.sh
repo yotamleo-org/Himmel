@@ -1001,10 +1001,18 @@ printf '#!/usr/bin/env bash\nsleep 3\necho "wrap-merged: step pr-state failed: P
 printf '#!/usr/bin/env bash\nsleep 20\n' > "$W/slowclose"
 chmod +x "$W/slowopen" "$W/slowclose"
 printf '# chief\n\n## Results\n' > "$W/doc"
-t0=$SECONDS
-LE_STEP_BOUND=4 LE_LIST="$W/list20" LE_WRAP="$W/slowopen" LE_CLOSE="$W/slowclose" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
+mkdir -p "$W/limit"
+limiter="$(. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null; printf '%s' "$_TIMEOUT_BIN")"
+cat > "$W/limit/timeout" << EOF
+#!/usr/bin/env bash
+[ "\$1" != --version ] || exit 0
+echo "\$*" >> "$W/limits"
+exec "$limiter" "\$@"
+EOF
+chmod +x "$W/limit/timeout"
+PATH="$W/limit:$PATH" LE_STEP_BOUND=4 LE_LIST="$W/list20" LE_WRAP="$W/slowopen" LE_CLOSE="$W/slowclose" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
 contains "20e a slow wrap then a slow close share one bound: closed, not escalated" "$out" "HANDLED closed-already N6020"
-check "20e both steps together stay under one bound" "$([ $((SECONDS - t0)) -lt 6 ] && echo fast || echo slow)" fast
+check "20e the close gets only the time that the wrap left" "$(grep -c "^-k 5 1 .*slowclose" "$W/limits")" 1
 printf '%s\n' '# chief' '' '## Results' '- 22:56 LIVE — wrapped worker '"$KP"'-20-N6020-closed-by-hand-2026-10-14 was WRAPPED and lock-free; the waiter closed its window' > "$W/doc"
 LE_LIST="$W/list20" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
 contains "20f a sweep close bullet naming the stem still runs wrap-merged: the merge record and retirement are not skipped" "$calls" "wrap --doc"

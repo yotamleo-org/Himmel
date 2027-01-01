@@ -209,9 +209,12 @@ check "C6 SIGTERM to the launcher: exit is the signalled child's" "$rc" "143"
 kill "$spid" 2>/dev/null
 
 printf '#!/bin/sh\necho $$ > "$SLEEP_PID"\nexec sleep 8\n' > "$tmp/bin/ssh"
+cat > "$tmp/late-kill.sh" << 'EOF'
+kill() { builtin kill "$@"; [ "$1" != -TERM ] || sleep 1; }
+EOF
 for sig in INT QUIT; do
     rm -f "$LEDGER" "$SLEEP_PID"
-    (cd "$tmp/repo" && exec perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV' env PATH="$tmp/bin:$PATH" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=ACME-1 bash "$SCRIPT" ubuntu_new "$P" > /dev/null 2>&1) &
+    (cd "$tmp/repo" && exec perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV' env BASH_ENV="$tmp/late-kill.sh" PATH="$tmp/bin:$PATH" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=ACME-1 bash "$SCRIPT" ubuntu_new "$P" > /dev/null 2>&1) &
     lpid=$!
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$SLEEP_PID" ] && break; sleep 0.25; done
     spid="$(cat "$SLEEP_PID" 2>/dev/null)"
