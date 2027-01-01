@@ -16,8 +16,8 @@ before it runs.
 folders inside the git project you work in, when git tracks nothing in them:
 
 - caches such as `node_modules`, `.next`, `.cache`, `__pycache__` and `.pytest_cache`
-- `dist`, `build`, `target`, `coverage`, `htmlcov`, `tmp`, `.tmp` and `temp`, when
-  they also hold no file that git neither tracks nor ignores
+- `dist`, `build`, `target`, `coverage` and `htmlcov`, when they also hold no file
+  that git neither tracks nor ignores
 
 The path must be written out. A link, a repository or worktree inside the folder,
 a variable, `..` or a wider glob is refused as before.

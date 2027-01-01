@@ -36,7 +36,8 @@ echo bin > "$p/target/debug/app"
 echo mine > "$p/packages/essay/coverage/essay.txt"
 echo new > "$p/packages/web/src/new.js"
 ln -s "$tmp/other-project" "$p/out"
-ln -s "$tmp/other-project" "$p/temp"
+mkdir -p "$p/packages/lib" "$p/tmp" "$p/temp" "$p/.tmp" "$p/data"
+ln -s "$tmp/other-project" "$p/packages/lib/dist"
 ln -s "$tmp/other-project" "$p/packages/link"
 g init -q -b main "$p/.cache/clone" || { echo "FAIL no nested repository"; exit 1; }
 g init -q --bare "$p/.turbo/store" || { echo "FAIL no bare repository"; exit 1; }
@@ -86,7 +87,8 @@ for hook in "$@"; do
         'git push --force origin main' 'git reset --hard HEAD~3' 'git clean -fdx' 'find . -delete' 'find dist -delete'; do
         no "$c"
     done
-    for c in 'rm -rf temp' 'rm -rf temp/' 'rm -rf temp/*' 'rm -rf temp/build' 'rm -rf packages/link/node_modules' \
+    for c in 'rm -rf tmp' 'rm -rf temp' 'rm -rf .tmp' 'rm -rf data' \
+        'rm -rf packages/lib/dist' 'rm -rf packages/lib/dist/' 'rm -rf packages/lib/dist/*' 'rm -rf packages/lib/dist/build' 'rm -rf packages/link/node_modules' \
         'rm -rf packages/site/build' 'rm -rf packages/site/Build' 'rm -rf packages/SITE/build/' 'rm -rf htmlcov' 'rm -rf packages/essay/coverage' 'rm -rf packages/essay/coverage/*' \
         'rm -rf packages/essay/coverage/essay.txt' \
         'rm -rf .cache' 'rm -rf .cache/clone' 'rm -rf .turbo' 'rm -rf .turbo/store' 'rm -rf .tox' 'rm -rf .tox/a/b/c/d' \
@@ -104,7 +106,7 @@ for hook in "$@"; do
         'rm -rf node_modules || rm -rf notes' 'rm -rf node_modules & rm -rf notes' 'rm -rf node_modules &&& rm -rf notes' \
         $'rm -rf node_modules\nrm -rf notes' $'rm -rf node_modules &&\nrm -rf notes' $'rm -rf node_modules \\\n notes' \
         'rm -rf node_modules && git clean -fdx' 'cd notes && rm -rf node_modules' 'cd .. && rm -rf dist' \
-        'rm -rf dist && cd .. && rm -rf dist' 'rm -rf dist && ln -s ~ tmp && rm -rf tmp/*' "bash -c 'rm -rf dist'" \
+        'rm -rf dist && cd .. && rm -rf dist' 'rm -rf dist && ln -s ~ dist && rm -rf dist/*' "bash -c 'rm -rf dist'" \
         'rm -rf dist && bash -c "rm -rf notes"' 'sudo rm -rf dist' 'rm() { command rm -rf ~; }; rm -rf dist' 'rm -rf dist > notes/today.md'; do
         no "$c"
     done

@@ -94,7 +94,7 @@ func (c *check) scratchPath(p string) bool {
 var buildNames = strings.Fields(`
 	node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache
 	__pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output
-	dist build target coverage htmlcov tmp .tmp temp`)
+	dist build target coverage htmlcov`)
 
 // buildFolders reports a removal the script may allow once it has asked the disk and git.
 func buildFolders(cmd string) bool {

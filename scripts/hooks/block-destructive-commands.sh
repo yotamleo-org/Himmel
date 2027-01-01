@@ -119,7 +119,7 @@ fi
 
 _rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=false -C "$@" 2>/dev/null; }
 _rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
-_rb_outputs=' dist build target coverage htmlcov tmp .tmp temp '
+_rb_outputs=' dist build target coverage htmlcov '
 _rb_target() {
     local p=$1 rel rest part at kind='' up found typed parts
     case "$p" in */\*) p=${p%/\*} ;; */) p=${p%/} ;; esac
