@@ -1397,7 +1397,9 @@ case_tests_here() {
         echo "$value" | tee "$account/config.json" >"$used/config.json"
         check "tests-here: $value in both files: nothing" tests_here_says 0 "" ""
     done
-    (cd "$WT" && in_env env HOME="$CASE/moved" LC_ALL=xx_NONE "$CLIENT_BASH" "$CLIENT" tests-here) >/dev/null 2>"$CASE/err"
+    echo "$off" | tee "$account/config.json" >"$used/config.json"
+    (cd "$WT" && in_env env HOME="$CASE/moved" LC_ALL=xx_NONE "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/err"
+    check "tests-here: with a missing language off is still off" [ "$? $(cat "$CASE/stdout")" = "0 off" ]
     check "tests-here: bash never switches its own language" [ "$(grep -c 'pr-check-offbox.sh: .*setlocale' "$CASE/err")" = 0 ]
     echo "$none" | tee "$account/config.json" >"$used/config.json"
     for file in "$account/config.json" "$used/config.json"; do

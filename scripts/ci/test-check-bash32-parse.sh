@@ -99,7 +99,7 @@ mkdir -p "$t/plain" "$t/garbage" "$t/shim" || exit 1
 
 row "U1 no arguments is a usage refusal" 2 usage "$t/empty"
 said="$(env LC_ALL=xx_NONE "$bash_bin" "$gate" --bash "$t/stub-accept" 2>&1)"
-if grep -q 'check-bash32-parse.sh: .*setlocale' <<< "$said"; then fail "U1b the gate switches the language of bash itself: $said"; else echo "ok   U1b the gate never switches the language of bash itself"; fi
+if ! grep -q 'accepted the RED control' <<< "$said" || grep -q 'check-bash32-parse.sh: .*setlocale' <<< "$said"; then fail "U1b the gate switches the language of bash itself: $said"; else echo "ok   U1b the gate never switches the language of bash itself"; fi
 row "U2 a bash 5 parser is refused" 2 "not bash 3.2: 5.3" "$t/empty" --bash "$t/stub5"
 row "U3 an accept-all parser is refused" 2 "accepted the RED control" "$t/empty" --bash "$t/stub-accept"
 
