@@ -191,14 +191,18 @@ expect_eq "covered profile not duplicated" "$(jq -r '.providerInstances|has("cla
 expect_eq "unrelated top-level keys preserved" "$(jq -r '.idleCompaction' "$S")" true
 
 H12=0123456789ab
+LP="$HOME/.himmel/launch-profiles"
 SH="$T/shared.json"
-jq -n --arg b "--settings /x/$H12/beta.json" --arg a "--settings /x/$H12/alpha.json --mcp-config /x/mcp-$H12/alpha.mcp.json --strict-mcp-config" \
+jq -n --arg b "--settings $LP/$H12/beta.json" --arg a "--settings $LP/$H12/alpha.json --mcp-config $LP/mcp-$H12/alpha.mcp.json --strict-mcp-config" \
+    --arg own "--settings /my/$H12/beta.json" --arg gone "--settings $LP/$H12/gone.json" --arg mix "--settings $LP/$H12/alpha.json --mcp-config /my/mcp-$H12/alpha.mcp.json --strict-mcp-config" \
     '{providerInstances:{
         claudeAgent_beta:{driver:"claudeAgent",enabled:true,config:{launchArgs:$b}},
         claudeAgent_second:{driver:"claudeAgent",enabled:true,displayName:"Second",config:{launchArgs:$b}},
         claudeAgent_claude_alpha:{driver:"claudeAgent",enabled:true,config:{launchArgs:$a}},
         claudeAgent_mine:{driver:"claudeAgent",enabled:true,config:{launchArgs:($b + " --verbose")}},
-        claudeAgent_gone:{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/gone.json"}}}}' > "$SH"
+        claudeAgent_gone:{driver:"claudeAgent",enabled:true,config:{launchArgs:$gone}},
+        claudeAgent_own:{driver:"claudeAgent",enabled:true,config:{launchArgs:$own}},
+        claudeAgent_mix:{driver:"claudeAgent",enabled:true,config:{launchArgs:$mix}}}}' > "$SH"
 expect_ok "shared: apply exits 0" bash "$GEN" --apply --settings-file "$SH"
 expect_eq "shared: an entry whose profile a second entry uses gets today's file" "$(launch_args "$SH" claudeAgent_beta)" "--settings /stable/h1/beta.json"
 expect_eq "shared: the second entry gets it too" "$(launch_args "$SH" claudeAgent_second)" "--settings /stable/h1/beta.json"
@@ -206,8 +210,10 @@ expect_eq "shared: the second entry keeps its name" "$(jq -r '.providerInstances
 expect_eq "shared: an entry under another name gets today's file and server list" "$(launch_args "$SH" claudeAgent_claude_alpha)" \
     "--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"
 expect_eq "shared: it still takes no second entry" "$(jq -r '.providerInstances|has("claudeAgent_alpha")' "$SH")" false
-expect_eq "shared: control: launch settings of your own stay" "$(launch_args "$SH" claudeAgent_mine)" "--settings /x/$H12/beta.json --verbose"
-expect_eq "shared: control: a file of no known profile stays" "$(launch_args "$SH" claudeAgent_gone)" "--settings /x/$H12/gone.json"
+expect_eq "shared: control: launch settings of your own stay" "$(launch_args "$SH" claudeAgent_mine)" "--settings $LP/$H12/beta.json --verbose"
+expect_eq "shared: control: a file of no known profile stays" "$(launch_args "$SH" claudeAgent_gone)" "--settings $LP/$H12/gone.json"
+expect_eq "shared: control: your own file in a folder of your own stays" "$(launch_args "$SH" claudeAgent_own)" "--settings /my/$H12/beta.json"
+expect_eq "shared: control: a server list in a folder of your own stays" "$(launch_args "$SH" claudeAgent_mix)" "--settings $LP/$H12/alpha.json --mcp-config /my/mcp-$H12/alpha.mcp.json --strict-mcp-config"
 
 limits_of() { jq -c --arg id "$2" '.providerInstances[$id].config.usageLimits' "$1"; }
 expect_eq "generated profile instance alpha has the limits switch off" "$(limits_of "$S" claudeAgent_alpha)" false

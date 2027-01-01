@@ -60,6 +60,9 @@ test('an empty .mcp.json in the checkout defines no server and stops nothing', (
   assert.throws(() => at(['other']), /other/);
   writeFileSync(join(dir, '.mcp.json'), '{"mcpServers":');
   assert.throws(() => at(['mine']), /cannot read MCP server definitions/);
+  writeFileSync(join(dir, '.mcp.json'), '');
+  writeFileSync(join(dir, 'home.json'), '');
+  assert.throws(() => at(['mine']), /cannot read MCP server definitions from .*home\.json/);
 });
 
 test('input 2: a hostile ~/.himmel/config.json relay id is refused', () => {

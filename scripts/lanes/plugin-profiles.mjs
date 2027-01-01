@@ -790,13 +790,13 @@ function resolveRepoToken(name, def, repoRoot) {
 
 export function collectMcpServerDefs(names, { homeConfigPath, repoMcpPath, marketplaceDir, mcpCatalog = {}, repoRoot }) {
   if (names.length === 0) return { mcpServers: {} };
-  const readDefs = (path) => {
+  const readDefs = (path, whenEmpty = '') => {
     if (!existsSync(path)) return {};
-    try { return JSON.parse(readFileSync(path, 'utf8') || '{}')?.mcpServers ?? {}; }
+    try { return JSON.parse(readFileSync(path, 'utf8') || whenEmpty)?.mcpServers ?? {}; }
     catch (e) { throw new Error(`plugin-profiles: cannot read MCP server definitions from ${path}: ${e?.message ?? e}`); }
   };
   const home = readDefs(homeConfigPath);
-  const repo = readDefs(repoMcpPath);
+  const repo = readDefs(repoMcpPath, '{}');
   const mcpServers = {};
   for (const name of names) {
     let def;

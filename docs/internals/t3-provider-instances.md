@@ -33,7 +33,7 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
 - A profile already reachable through another instance (same `<profile>.json` in
   its `--settings`, e.g. the hand-made `claudeAgent_claude_chief`) gets no new id.
   No instance is removed except a retired one (below). The `launchArgs` of every Claude entry that
-  has exactly the form this script writes for a profile, under any id, follow that profile's current
+  has exactly the form this script writes for a profile, in `~/.himmel/launch-profiles` and under any id, follow that profile's current
   files. Launch settings of your own stay, and the default `claudeAgent` changes only when its
   `launchArgs` are empty or a deny file the script wrote.
 - A resolved path containing whitespace is refused (rc 2): `launchArgs` would split it.
