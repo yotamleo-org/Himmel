@@ -539,7 +539,7 @@ scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
 scripts/lib/register-auto-arm-hook.sh	errexit	1
 scripts/lib/sandbox-run.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lib/session-name.sh	gnu-flag	4	Linux process arguments and start ticks supplement session registry lookups. The reads are selected at scripts/lib/session-name.sh:39, :57, :75 and :93. Session name lookup falls back to the registry at :109.
+scripts/lib/session-name.sh	gnu-flag	4	Linux process arguments and start ticks supplement session registry lookups. The start-tick and named-argument checks at scripts/lib/session-name.sh:39, :57 and :75 skip unreadable default files. An explicit stat path at :39 must be readable. The name lookup at :93 falls back to the registry at :109.
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/suite-bwrap.sh	gnu-flag	1	The Linux sandbox checks for submounts through mountinfo. It requires readable mountinfo at scripts/lib/suite-bwrap.sh:204 or excludes the candidate at :330.
 scripts/lib/suite-semaphore.sh	gnu-flag	2	The semaphore walks parent PIDs through readable Linux status files at scripts/lib/suite-semaphore.sh:97. If the file is unreadable, it queries ps at :105.
