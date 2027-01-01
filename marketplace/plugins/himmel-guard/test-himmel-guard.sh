@@ -253,42 +253,49 @@ jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash 
 ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
 want 1 "$(runs "$adopted" PowerShell "$ps" "$d" "$guard_spec")" "project hook for Bash only: $d still judges PowerShell"
 want 0 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "project hook for Bash: $d stands down on Bash"
-hook_for() { jq -n --arg c "$1" '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}}' > "$adopted/.claude/settings.json"; }
+hook_for() { jq -n --arg c "$1" '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}}' > "${2:-$adopted}/.claude/settings.json"; }
+own_says() {
+    local cmd
+    cmd=$(jq -r --arg t "$1" --arg f "$3.sh" '.hooks.PreToolUse[] | select(.matcher == $t) | .hooks[].command | select(contains($f))' "$own/.claude/settings.json")
+    printf '%s' "$2" | (cd "$own" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR HOME="$tmp/profile-home" CLAUDE_PROJECT_DIR="$own" sh -c "$cmd") >"$tmp/own.out" 2>&1
+    if [ "$?" = 2 ] && grep -qF "$3: " "$tmp/own.out"; then ok "$4"; else bad "$4: $(head -c 300 "$tmp/own.out")"; fi
+}
+own="$tmp/own"
+mkdir -p "$own/.claude" && git init -q "$own" && cp -R "$like/scripts" "$own/" && cp -R "$REPO/scripts/himmel" "$REPO/scripts/harnesses" "$own/scripts/"
 for f in block-destructive-commands block-docker-privesc block-infra-destroy; do
     p=$(payload_for "$f") at="\"\$CLAUDE_PROJECT_DIR/scripts/hooks"
     launch="node $at/run-hook-with-bash.js\""
-    chain="$launch --chain --entry-timeout-s=180 $at/block-read-secrets.sh\" $at/$f.sh\" $at/other.sh\""
+    chain="$launch --chain --entry-timeout-s=180 $at/block-read-secrets.sh\" $at/$f.sh\" $at/auto-approve-safe-bash.sh\""
     for c in "echo $f.sh" "ls $at/$f.sh\"" "true # bash $f.sh" "grep -c x $at/$f.sh\" || true" "bash -n $at/$f.sh\"" \
         "bash $at/other.sh\" $at/$f.sh\"" "bash $at/$f.sh\" || true" "bash $at/$f.sh\"; exit 0" "echo bash $f.sh" \
         "bash $at/not-$f.sh\"" "bash not-$f.sh" "bash $at/$f.sh.off\"" "bash \"\$(echo x)\" $f.sh" \
         "$launch $at/other.sh\" $at/$f.sh\"" "echo $chain" "$chain || true" "$chain; exit 0" \
-        "$launch --chain --lifecycle $at/$f.sh\""; do
+        "$launch --chain --lifecycle $at/$f.sh\"" "$at/$f.sh\"" "sh $at/$f.sh\"" "bash \"\$CLAUDE_PROJECT_DIR/team hooks/$f.sh\"" \
+        "bash scripts/gone/$f.sh"; do
         hook_for "$c"
         want 1 "$(runs "$adopted" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that only names $f: $c"
     done
-    for c in "bash $at/$f.sh\"" "$at/$f.sh\"" "sh scripts/hooks/$f.sh" "command -p sh $at/$f.sh\"" "$launch $at/$f.sh\"" "$chain" \
+    for c in "bash $at/$f.sh\"" "bash scripts/hooks/$f.sh" "command -p bash $at/$f.sh\"" "$launch $at/$f.sh\"" "$chain" \
         "if [ -f $at/../lib/run-node.sh\" ]; then command -p sh $at/../lib/run-node.sh\" ${chain#node }; else $chain; fi"; do
-        hook_for "$c"
-        want 0 "$(runs "$adopted" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that starts $f: $c"
+        hook_for "$c" "$own"
+        own_says Bash "$p" "$f" "11625 a project hook that starts $f refuses by itself: $c"
+        want 0 "$(runs "$own" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that starts $f: $c"
     done
 done
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",async:true,command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "11625 a project hook that runs beside the call cannot refuse it: guard still runs"
-own="$tmp/own"
-mkdir -p "$own/.claude" && git init -q "$own" && cp -R "$like/scripts" "$own/" && cp -R "$REPO/scripts/himmel" "$REPO/scripts/harnesses" "$own/scripts/"
 cp "$REPO/.claude/settings.json" "$own/.claude/settings.json"
 own_bash=$(jq -r --arg f "$d.sh" '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains($f))' "$own/.claude/settings.json")
 for c in "true # $own_bash" "echo ${own_bash#*; }" "${own_bash%; exit 2}; exit 0" \
-    "${own_bash/exec /: }" "${own_bash/command -p sh -c \'b=*\$@\"\'/command -p sh -c \'exit 0\'}"; do
+    "${own_bash/exec /: }" "${own_bash/command -p sh -c \'b=*\$@\"\'/command -p sh -c \'exit 0\'}" \
+    "${own_bash/command -p sh -c \'b=*\$@\"\'/command -p sh -c \'BODY\'}"; do
     hook_for "$c"
     want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 himmel's own hook, but not started or its answer thrown away: ${c:0:20} ... ${c: -20}"
 done
 for t in Bash PowerShell; do
     p=$(payload_for "$d" | jq -c --arg t "$t" '.tool_name = $t')
     want 1 "$(runs "$own" "$t" "$p" "$d" "$own/.claude/settings.json:$own")" "11625 himmel's own project hooks refuse once for $t"
-    own_cmd=$(jq -r --arg t "$t" --arg f "$d.sh" '.hooks.PreToolUse[] | select(.matcher == $t) | .hooks[].command | select(contains($f))' "$own/.claude/settings.json")
-    printf '%s' "$p" | (cd "$own" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR HOME="$tmp/profile-home" CLAUDE_PROJECT_DIR="$own" sh -c "$own_cmd") >"$tmp/own.out" 2>&1
-    if grep -qF "$d: destructive command refused" "$tmp/own.out"; then ok "11625 and it is $d that refuses for $t"; else bad "11625 and it is $d that refuses for $t: $(head -c 300 "$tmp/own.out")"; fi
+    own_says "$t" "$p" "$d" "11625 and it is $d that refuses for $t"
     want 0 "$(runs "$own" "$t" "$p" "$d" "$guard_spec")" "11625 and the plugin does not run $d for $t a second time"
 done
 hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/gone/$d.sh\""
