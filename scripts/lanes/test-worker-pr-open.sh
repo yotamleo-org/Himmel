@@ -1386,13 +1386,41 @@ git -C "$C" commit -qam change
 git -C "$C" push -q -u origin feat/acme-3031-core
 : > "$ARGV_LOG"
 mkdir -p "$TMP_ROOT/c-asked"
-c_rc=0
-c_out=$(cd "$C" && FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$(git rev-parse HEAD)" \
-    JIRA_PROJECT_KEY=ACME WORKER_SESSION_JIRA_STATUS=0 HIMMEL_REPO="$CH" ASKED="$TMP_ROOT/c-asked" \
-    bash "$SUT" "$TITLE_FILE" "$BODY_FILE" 2>&1) || c_rc=$?
+copen() {
+    : > "$ARGV_LOG"
+    c_rc=0
+    c_out=$(cd "$C" && FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$(git rev-parse HEAD)" \
+        JIRA_PROJECT_KEY=ACME WORKER_SESSION_JIRA_STATUS=0 HIMMEL_REPO="$CH" ASKED="$TMP_ROOT/c-asked" \
+        bash "$SUT" "$@" "$BODY_FILE" 2>&1) || c_rc=$?
+}
+copen "$TITLE_FILE"
 assert_eq "core: the open succeeds: $c_out" "0" "$c_rc"
 contains "core: pr create ran" "$(cat "$ARGV_LOG")" "pr create"
 not_contains "core: no question about a signed plan reached Jira" "$(cat "$TMP_ROOT/c-asked"/* 2>/dev/null)" "release "
+
+printf 'chore: no ticket named\n' > "$TMP_ROOT/c-title"
+copen "$TMP_ROOT/c-title"
+assert_eq "a title without a ticket key is refused" "1" "$c_rc"
+contains "a title without a ticket key: says so" "$c_out" "no ticket key in the title"
+not_contains "a title without a ticket key: no PR" "$(cat "$ARGV_LOG")" "pr create"
+
+echo "TEST: a new PR is measured against the base as origin has it now"
+git clone -q "$CB" "$TMP_ROOT/c-other"
+git -C "$TMP_ROOT/c-other" config user.email t@t.t
+git -C "$TMP_ROOT/c-other" config user.name test
+echo later > "$TMP_ROOT/c-other/later.txt"
+git -C "$TMP_ROOT/c-other" add -A
+git -C "$TMP_ROOT/c-other" commit -qm later
+git -C "$TMP_ROOT/c-other" push -q origin HEAD:main
+copen "$TITLE_FILE"
+assert_eq "base moved: the open succeeds: $c_out" "0" "$c_rc"
+assert_eq "base moved: origin/main is fetched first" "$(git -C "$CB" rev-parse main)" "$(git -C "$C" rev-parse refs/remotes/origin/main)"
+git -C "$C" remote set-url origin "$TMP_ROOT/c-gone.git"
+copen "$TITLE_FILE"
+assert_eq "unreadable remote: the open is refused" "1" "$c_rc"
+contains "unreadable remote: says what was not read" "$c_out" "could not fetch origin/main"
+not_contains "unreadable remote: no PR" "$(cat "$ARGV_LOG")" "pr create"
+git -C "$C" remote set-url origin "$CB"
 
 
 echo

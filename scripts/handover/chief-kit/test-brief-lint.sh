@@ -211,6 +211,11 @@ mk core_none '# '"$KP"'-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W"
 expect_rc "8a a build brief on a core script passes with no signed plan" 0 "$tmp/core_none.md"
 rc=0; err="$(bash "$LINT" --core-only --skip-bucket "$tmp/core_none.md" 2>&1 >/dev/null)" || rc=$?
 { [ "$rc" -eq 0 ] && [ ! -e "$tmp/core-gate.jsonl" ]; } && ok "8b the launch form of the lint asks for no signed plan and writes no log" || bad "8b --core-only --skip-bucket (rc=$rc): $err"
+mk core_typo '# '"$KP"'-9499 — a mistyped ticket' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+rc=0; err="$(bash "$LINT" --core-only --skip-bucket "$tmp/core_typo.md" 2>&1 >/dev/null)" || rc=$?
+{ [ "$rc" -eq 3 ] && grep -Fq "$KP-9499 is not in the Jira mirror" <<< "$err"; } && ok "8b2 the launch form refuses a ticket the Jira mirror does not hold" || bad "8b2 missing ticket (rc=$rc): $err"
+rc=0; bash "$LINT" --judge --core-only --skip-bucket "$tmp/core_typo.md" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 0 ] && ok "8b3 a judge brief is not asked for a ticket in the mirror" || bad "8b3 --judge (rc=$rc)"
 mk core_paren '# '"$KP"'-9411 — a core fix' "$PA" '> **Contract:** y' '> **Writes:** scripts/handover/chief-kit/next-dispatchable.sh (see the ticket)' '## Results (newest at the bottom)'
 expect_rc "8e2 a prose token on a Writes line is still refused" 1 "$tmp/core_paren.md"
 rc=0; bash "$LINT" --core-only "$tmp/none.md" >/dev/null 2>&1 || rc=$?
