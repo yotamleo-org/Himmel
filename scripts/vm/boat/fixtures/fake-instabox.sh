@@ -31,8 +31,13 @@ case "$1" in
         [ ! -f "$f/no-copy" ] || exit 1
         case " $* " in
             *" --background "*) echo '{"jobId":"one"}' ;;
-            *" -- sh -s "*) [[ "$(cat)" != *16777216* ]] || [ ! -f "$f/big" ] || echo cut:stdout ;;
-            *" --stdin "*) tar -tf - >"$f/received" ;;
+            *" -- sh -s "*)
+                script=$(cat)
+                case "$script" in
+                    *"git init"*) printf '%s\n' "$script" >"$f/copy" ;;
+                    *16777216*) [ ! -f "$f/big" ] || echo cut:stdout ;;
+                esac ;;
+            *" --stdin "*) tar -tf - >"$f/received" && printf '%s\n' "${!#}" >"$f/copy" ;;
         esac ;;
     jobs)
         rc=0

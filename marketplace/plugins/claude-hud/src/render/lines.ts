@@ -1,12 +1,12 @@
-import { formatBytes } from '../memory.js';
-import { t } from '../i18n/index.js';
-import { displayLabel } from '../utils/sanitize.js';
-import type { Frame } from './frame.js';
-import { critical, dim, getContextColor, getQuotaColor, label, quotaBar, RESET, warning } from './colors.js';
-import { outputStyle } from './derive.js';
-import { barLabel, type LabelAlign } from './labels.js';
-import { addedDirs, configCountParts } from './parts.js';
-import { formatAbsoluteTime, formatAgo, wallClock } from './time.js';
+import { formatBytes } from '../memory.ts';
+import { t } from '../i18n/index.ts';
+import { displayLabel } from '../utils/sanitize.ts';
+import type { Frame } from './frame.ts';
+import { critical, dim, getContextColor, getQuotaColor, label, quotaBar, RESET, warning } from './colors.ts';
+import { outputStyle } from './derive.ts';
+import { barLabel, type LabelAlign } from './labels.ts';
+import { addedDirs, configCountParts } from './parts.ts';
+import { formatAbsoluteTime, formatAgo, formatTimeLeft, wallClock } from './time.ts';
 
 const MAX_NAMED_MCP_ERRORS = 3;
 const MCP_NAME_MAX = 64;
@@ -34,8 +34,8 @@ export function environmentLine(f: Frame): string | null {
 
 const TTL_SECONDS: Record<string, number> = { '5m': 300, '1h': 3600 };
 
-// Shows the expiry time rather than a countdown: between turns, exactly when the cache
-// drains, the statusline isn't repainted and a countdown would freeze.
+// Shows the expiry time by default rather than a countdown: between turns, exactly when the cache
+// drains, the statusline isn't repainted unless statusLine.refreshInterval is set, and a countdown would freeze.
 export function promptCacheLine(f: Frame): string | null {
   const display = f.config?.display;
   const cache = f.stdin.prompt_cache;
@@ -49,7 +49,10 @@ export function promptCacheLine(f: Frame): string | null {
     value = label(`⏱ ${t('status.expired')}`, colors);
   } else {
     const warnMs = Math.max(60, Math.floor((TTL_SECONDS[cache.ttl ?? ''] ?? 300) / 5)) * 1000;
-    const until = `⏱ ${formatAbsoluteTime(new Date(expiresAtMs), new Date(f.now), wallClock(display), 'format.untilTime')}`;
+    const when = display.promptCacheFormat === 'relative'
+      ? formatTimeLeft(remainingMs)
+      : formatAbsoluteTime(new Date(expiresAtMs), new Date(f.now), wallClock(display), 'format.untilTime');
+    const until = `⏱ ${when}`;
     value = remainingMs <= warnMs ? warning(until, colors) : `${getContextColor(0, colors)}${until}${RESET}`;
   }
   return `${label(t('label.promptCache'), colors)} ${value}`;

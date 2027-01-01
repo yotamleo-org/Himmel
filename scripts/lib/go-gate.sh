@@ -1691,13 +1691,13 @@ _go_pr_hold() (
     [ -n "$keys" ] || [ "$keyless" -eq 1 ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
     for key in $keys; do
         if [ -n "${JIRA_CMD:-}" ]; then
-            out=$("$JIRA_CMD" get "$key" --json 2>/dev/null) || held "cannot read $key from Jira"
+            jira=("$JIRA_CMD")
         else
             common=$(git -C "$anchor" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
                 || held "cannot read $key from Jira"
-            out=$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" get "$key" --json 2>/dev/null) \
-                || held "cannot read $key from Jira"
+            jira=(env JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js")
         fi
+        if ! out=$("${jira[@]}" get "$key" --json 2>/dev/null); then held "cannot read $key from Jira"; fi
         if ! labels=$(printf '%s\n' "$out" | jq -nr --arg k "$key" 'input | if .key == $k then .fields.labels[] else error("key") end' 2>/dev/null); then
             held "Jira's answer for $key is not the ticket's data"
         fi
