@@ -11,12 +11,6 @@
 // diffing the file itself. "Changed" compares the freshness signatures (below) against what the
 // board file on disk carried before this write.
 //
-// Exit 3: tick.sh stalled past BOARD_TICK_TIMEOUT_MS (default 40 s) with no part finished; no board is written.
-// The worker lookups before the tick end within 1.25 times that limit (50 s) of the board's start. After a stalled tick with
-// finished parts, the reads end within 2.5 times it (100 s), the GitHub reads within 0.75 times (30 s) in all, and the
-// failure rates are left out (their ledger can take minutes to unpack). Only the account opt-out check (5 s) can come on
-// top, so that the state job's 120 s are enough to write the board.
-//
 // Worker set: --workers wins; else the chief's fleet manifest
 // (<chief doc stem>.fleet.json, via fleet-manifest.sh list); else the Live-state scan.
 //

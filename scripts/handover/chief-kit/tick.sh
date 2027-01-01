@@ -36,11 +36,14 @@ tick_fast=0
 tick_progress=0
 [ "${TICK_PROGRESS:-0}" != 1 ] || tick_progress=1
 unset TICK_PROGRESS
+tick_t0="${EPOCHREALTIME:-}"
+tick_t0="${tick_t0//[!0-9]/}"
 tick_part() {
-    [ "$tick_progress" = 1 ] && [ -n "$himmel_state_mono0" ] || return 0
-    local now
-    { read -r now _ </proc/uptime; } 2>/dev/null || return 0
-    printf '# tick-part %s %s\n' "$(((10#${now/./} - 10#${himmel_state_mono0/./}) * 10))" "$*"
+    [ "$tick_progress" = 1 ] && [ -n "$tick_t0" ] || return 0
+    local now="$EPOCHREALTIME"
+    now=$(((${now//[!0-9]/} - tick_t0) / 1000))
+    [ "$now" -ge 0 ] || now=0
+    printf '# tick-part %s %s\n' "$now" "$*"
 }
 tick_bound() {
     local left=$((tick_deadline - SECONDS)) quarter
