@@ -917,7 +917,7 @@ prov_read_reconcile_report() {
             block-malformed) why="himmel's block markers are torn, duplicated or unreadable" ;;
             block-unrecorded-modified) why="no install record, and the block is not himmel's template text" ;;
             identity-unreadable) why="could not verify it is himmel's" ;;
-            no-backup) why="himmel recorded no backup to restore from" ;;
+            no-backup) why="himmel has no readable saved copy to restore from" ;;
             step-failed) why="the step failed" ;;
             block-not-put-back) why="could not be put back as it was before himmel" ;;
             *) why="$reason" ;;
