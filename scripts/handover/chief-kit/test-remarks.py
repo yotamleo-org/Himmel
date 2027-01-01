@@ -409,7 +409,7 @@ class Remarks(unittest.TestCase):
         self.assertIn("3 in the T3 store cannot be read", done.stdout)
 
     def test_a_nul_is_kept_and_hides_no_secret(self):
-        token = "ghp_HIMMELFIXTURE" + "a" * 23
+        token = "ghp_" + "a" * 36
         self.say("a", "one\0two\n")
         self.say("b", token[:12] + "\0" + token[12:], at="2030-01-02T11:00:00Z")
         self.run_tool("collect", "--since", "2030-01-01T00:00")
@@ -542,7 +542,7 @@ class Remarks(unittest.TestCase):
         self.assertIn("collect failed", stale.stdout)
 
     def test_private_and_read_only(self):
-        token = "ghp_HIMMELFIXTURE" + "a" * 23
+        token = "ghp_" + "a" * 36
         body = "abc1" * 4
         key = "-----BEGIN PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----"
         word = "hunt" * 4

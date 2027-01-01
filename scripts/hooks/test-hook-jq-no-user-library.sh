@@ -140,7 +140,6 @@ scripts/hooks/guard-identical-denied-retry.sh	pending	-	-
 scripts/hooks/guard-implementor-dispatch.sh	spy-only:pre-agent:allow-path-only	-	-
 scripts/hooks/guard-judge-write-scope.sh	pending	-	-
 scripts/hooks/guard-judge-writes.sh	pending	-	-
-scripts/hooks/guard-memory-capture.sh	pending	-	-
 scripts/hooks/guard-merge-compound.sh	pending	-	-
 scripts/hooks/guard-outside-issue-create.sh	pending	-	-
 scripts/hooks/guard-pr-check-literal.sh	pending	-	-
@@ -167,7 +166,6 @@ scripts/hooks/lib/guard-unwrap.sh	pending	-	-
 scripts/hooks/lib/t3-tool-call.sh	pending	-	-
 scripts/hooks/log-classifier-denial.sh	spy-only:permission-denied:allow-path-only	-	-
 scripts/hooks/mcp-policy.sh	spy-only:pre-bash:allow-path-only	-	-
-scripts/hooks/memory-bash-line-check.sh	pending	-	-
 scripts/hooks/notify-chief-on-prompt.sh	static:needs-live-state	-	-
 scripts/hooks/orchestrator-inline-guard.sh	static:needs-live-state	-	-
 scripts/hooks/peer-taint-gate.sh	pending	-	-

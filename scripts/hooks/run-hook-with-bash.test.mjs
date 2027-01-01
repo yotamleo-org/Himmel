@@ -596,7 +596,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'guard-chief-ctl-role.sh',
       'guard-decision-number.sh',
       'guard-judge-write-scope.sh',
-      'guard-memory-capture.sh',
       'guard-outside-issue-create.sh',
       'guard-pr-check-literal.sh',
       'guard-readiness-tools.sh',
