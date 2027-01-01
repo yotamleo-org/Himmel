@@ -198,7 +198,7 @@
       "kind": "commit_head",
       "mode": "pin",
       "tracked_repo": "blader/humanizer",
-      "pinned_commit": "a32f24407364c74c812b43c15926d638bee1e072",
+      "pinned_commit": "4440bf266fc1958ed52729e830c0c9139f6dbfc3",
       "tier": "B",
       "note": "Vendored at marketplace/plugins/humanizer (VENDORED.md records the same commit). Repair is a reviewed re-copy at the new commit."
     },

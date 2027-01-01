@@ -173,7 +173,7 @@ SOFTWARE.
 
 Added 2026-10-16. `marketplace/plugins/humanizer/`, one skill
 (`humanizer`) sourced from `blader/humanizer` at pinned commit
-`a32f24407364c74c812b43c15926d638bee1e072`. The `SKILL.md` header names the
+`4440bf266fc1958ed52729e830c0c9139f6dbfc3`. The `SKILL.md` header names the
 pin and its deviations (an added `disable-model-invocation: true`
 frontmatter line, and the pattern sections moved into `references/` files
 beside it). Opt-in, off in every profile.
