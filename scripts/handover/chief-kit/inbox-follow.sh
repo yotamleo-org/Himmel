@@ -78,20 +78,21 @@ drain() {
     fi
     [ "$size" -gt "$cur" ] || return 0
     set -o pipefail
-    tail -c +$((cur + 1)) "$inbox" | while IFS= read -r line; do
+    at=$cur
+    tail -c +$((at + 1)) "$inbox" | while IFS= read -r line; do
         if [ "$wake" = 1 ]; then
             printf '%s\n' '{"event":"inbox-wake"}' || exit 1
             case "$line" in
-                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$cur" "$line" > /dev/null || exit 1 ;;
+                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$at" "$line" > /dev/null || exit 1 ;;
             esac
         else
             printf '%s\n' "$line" || exit 1
             case "$line" in
-                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$cur" "$line" || exit 1 ;;
+                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$at" "$line" || exit 1 ;;
             esac
         fi
-        cur=$((cur + ${#line} + 1))
-        save_cursor "$cur" || exit 1
+        at=$((at + ${#line} + 1))
+        save_cursor "$at" || exit 1
     done || { echo "inbox-follow: cannot drain $inbox" >&2; return 1; }
 }
 
