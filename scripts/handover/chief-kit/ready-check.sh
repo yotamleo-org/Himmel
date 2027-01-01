@@ -1133,7 +1133,8 @@ if [ "$ONLY7" -eq 0 ]; then
             key_mirror=$(. "$key_lib/jira-project.sh" && jira_mirror_dir) || key_mirror=""
             while IFS= read -r key_name; do
                 key_name=$(tr '[:lower:]' '[:upper:]' <<< "$key_name")
-                key_named=$(sed -nE 's/^key: *"?([^"]*)"?.*$/\1/p' "$key_mirror/$key_name.md" 2>/dev/null) || key_named=unread
+                key_named=unread
+                [ ! -r "$key_mirror/$key_name.md" ] || key_named=$(sed -nE 's/^key: *"?([^"]*)"?.*$/\1/p' "$key_mirror/$key_name.md")
                 case "${key_named%%$'\n'*}" in ''|"$key_name") ;; *) key_missing="$key_missing $key_name" ;; esac
             done <<< "$key_names"
             if [ -n "$key_missing" ]; then
