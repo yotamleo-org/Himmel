@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { BEFORE_CALL, declaredSeconds, shareSeconds } from './phase-share.mjs';
 import { effective, loadRegistry, REGISTRY } from './registry-effective.mjs';
 
+export { declaredSeconds };
+
 const DIR = String.raw`\$CLAUDE_PROJECT_DIR/scripts`;
 const RUNNER = String.raw`"${DIR}/hooks/run-hook-with-bash\.js"`;
 const NODE_SH = String.raw`"${DIR}/lib/run-node\.sh"`;

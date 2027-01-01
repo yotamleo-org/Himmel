@@ -557,7 +557,7 @@ check "a refusal the launcher can't take: today's command decides" "$rc" "0"
 ONE=PreToolUse.one
 one_pin() {
     local d="$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
-    live PreToolUse one "$ONE"
+    live PreToolUse "${ONE#PreToolUse.}" "$ONE"
     write_pin "export PHASE_PIN_ENTRY='$ONE $(sha_of "$d/$ONE.json") $(sha_of "$d/$ONE.checks")'"
     rm -f "$NOTE"
 }
@@ -651,6 +651,9 @@ cp "$HERE/../hooks/wire-hook-bash.mjs" "$HERE/../hooks/hook-integrity.js" "$move
 sed 's/ read-checks=2-10 / read-checks=2-7 /' "$HERE/phase-entry.sh" > "$moved/himmel/phase-entry.sh"
 check "read-checks: the generator and the wirer count ten seconds" "$(counted "$HERE/../..")" "10 9500 192"
 check "read-checks: with seven in that one line, the generator and the wirer count seven" "$(counted "$tmp/moved")" "7 6500 189"
+sed 's/ read-checks=2-10 / read-checks=2-10 read-checks=2-7 /' "$HERE/phase-entry.sh" > "$moved/himmel/phase-entry.sh"
+check "read-checks: a line that names it twice is refused" "$(counted "$tmp/moved" 2>&1 | grep -c 'names one entry twice')" "1"
+sed 's/ read-checks=2-10 / read-checks=2-7 /' "$HERE/phase-entry.sh" > "$moved/himmel/phase-entry.sh"
 # shellcheck disable=SC2016
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
     check "read-checks: the program is told ten seconds" "$(told "$WRAP")" "10000"
@@ -662,7 +665,7 @@ fi
 started=$SECONDS
 one hang 180
 took=$((SECONDS - started))
-check "read-checks: a program that gives no answer is stopped after ten seconds, then today's command decides" "$rc [$out] $(times_run) $([ "$took" -ge 8 ] && [ "$took" -le 20 ] && echo yes || echo "no, $took s")" "2 [today-out] 1 yes"
+check "read-checks: a program that gives no answer is stopped after ten seconds, then today's command decides" "$rc [$out] $(times_run) $([ "$took" -ge 8 ] && [ "$took" -le 12 ] && echo yes || echo "no, $took s")" "2 [today-out] 1 yes"
 ONE=PreToolUse.one
 rm -f "$LIVE"
 install_fake

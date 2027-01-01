@@ -150,6 +150,7 @@ for (const [name, matcher, change, said] of [
   ['the read checks without a stated limit', 'Read|Grep', recast('--chain '), /outside its one form/],
   ['the read checks as a single check', 'Read|Grep', recast(''), /outside its one form/],
   ['the read checks for fewer tools', 'Read|Grep', (group) => { group.matcher = 'Read'; }, /wraps read-checks for Read, its list says Read\|Grep/],
+  ['a single check as a chain', MCP, (group, hook) => { hook.command = hook.command.replaceAll('run-hook-with-bash.js" "', 'run-hook-with-bash.js" --chain "'); }, /outside its one form/],
   ['a single check for fewer tools', MCP, (group) => { group.matcher = 'mcp__.*delete.*'; }, /wraps mcp-policy for mcp__/],
 ]) {
   test(`a wrapped entry before a call is read unchanged, and refused with ${name}`, () => {

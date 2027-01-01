@@ -9,17 +9,17 @@ const ENTRY = join(dirname(fileURLToPath(import.meta.url)), 'phase-entry.sh');
 let shares;
 
 function readShares() {
-  const line = readFileSync(ENTRY, 'utf8').match(/^SHARES='((?:[\w-]+=\d+-\d+ ?)+)'$/m);
+  const line = readFileSync(ENTRY, 'utf8').match(/^SHARES='((?:\+?[\w-]+=\d+-\d+ ?)+)'$/m);
   if (!line) throw new Error('phase-share: phase-entry.sh has no readable SHARES line');
-  return new Map(line[1].trim().split(' ').map((part) => {
-    const [name, span] = part.split('=');
-    return [name, span.split('-').map(Number)];
-  }));
+  const parts = line[1].trim().split(' ').map((part) => part.split('='));
+  const read = new Map(parts.map(([name, span]) => [name, span.split('-').map(Number)]));
+  if (read.size !== parts.length) throw new Error('phase-share: the SHARES line names one entry twice');
+  return read;
 }
 
 export function shareSeconds(event, name, limit) {
   shares ??= readShares();
-  const [least, most] = shares.get(name) ?? shares.get(BEFORE_CALL.has(event) ? 'before' : 'other');
+  const [least, most] = shares.get(name) ?? shares.get(BEFORE_CALL.has(event) ? '+before' : '+other');
   return Math.min(most, Math.max(least, Math.floor(limit / 3)));
 }
 

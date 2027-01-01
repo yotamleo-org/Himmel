@@ -30,7 +30,7 @@ import {
   parseRuns,
   SKIP,
 } from './bench-hook-stack.mjs';
-import { declaredSeconds } from '../himmel/phase-share.mjs';
+import { declaredSeconds } from '../himmel/go-phase.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CONFIGS = [
