@@ -25,8 +25,6 @@
 # run-hook-with-bash.js command on an event where a failed check stops the next action, plus all they source, walked with
 # this checkout's hook-integrity.js; nothing from the brief's resume_cwd runs.
 #
-# Every brief is scanned with bucket-gitleaks.sh first; a finding fails with its line, a scanner that cannot run is said.
-#
 # Exit 0 pass, 1 fail (reason on stderr), 2 usage, 3 refusal no flag clears: the core gate, the bucket rule, the guard-lib
 # rule, a salus-marked brief that names a search, a resume_cwd the classifier cannot answer for, front matter that does not parse as YAML, or a
 # worker brief whose resume_cwd is in a primary checkout.
