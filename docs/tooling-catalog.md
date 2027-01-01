@@ -153,7 +153,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
-| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
+| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `lane-review`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
@@ -812,7 +812,7 @@ changing which config dir loads, so hooks are unaffected).
   class).
 - `profiles` — `operator` (`null` sentinel: full `~/.claude`, never injected),
   `user` (adopter set), `lane-impl` (impl workers: floor +
-  `lean-skills`), `lane-review` (automated review-only, same lean set),
+  `lean-skills`), `lane-review` (automated review-only: the floor),
   `lane-content` (impl + `obsidian-triage`), `telegram`
   (the Telegram bridge's lean set + `mcpServers: ["qmd"]`
   allowlist — see [lane-calibration.md](internals/lane-calibration.md#plugin-profiles-lane-impl-is-not-the-chief-profile)),

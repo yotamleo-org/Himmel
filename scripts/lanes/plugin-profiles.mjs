@@ -585,7 +585,11 @@ const denyOf = (spec) => {
   if (spec?.artifact !== true && !deny.includes('Artifact')) deny.push('Artifact');
   return deny.length ? { deny } : {};
 };
-const disableOf = (spec) => (spec?.disableWorkflows === true ? { disableWorkflows: true } : {});
+const disableOf = (spec) => ({
+  ...(spec?.disableWorkflows === true ? { disableWorkflows: true } : {}),
+  // a profile with its own server list does not load the account's skills (Word, PDF, widgets) either
+  ...(Array.isArray(spec?.mcpServers) ? { syncClaudeAiSkills: false } : {}),
+});
 
 export function contextForProfile(registry, name) {
   name = String(name);
@@ -619,7 +623,7 @@ function composeProfiles(registry, list, opts) {
   const environment = [...new Set(resolved.flatMap((r) => r.autoMode?.environment ?? []))];
   const autoAllow = [...new Set(resolved.flatMap((r) => r.autoMode?.allow ?? []))];
   const autoMode = { ...(environment.length ? { environment } : {}), ...(autoAllow.length ? { allow: autoAllow } : {}) };
-  return { enabledPlugins, ...(Object.keys(permissions).length ? { permissions } : {}), ...(resolved.some((r) => r.disableWorkflows) ? { disableWorkflows: true } : {}), ...(Object.keys(autoMode).length ? { autoMode } : {}), ...listingSettings(registry, members, enabledPlugins, opts) };
+  return { enabledPlugins, ...(Object.keys(permissions).length ? { permissions } : {}), ...(resolved.some((r) => r.disableWorkflows) ? { disableWorkflows: true } : {}), ...(resolved.some((r) => r.syncClaudeAiSkills === false) ? { syncClaudeAiSkills: false } : {}), ...(Object.keys(autoMode).length ? { autoMode } : {}), ...listingSettings(registry, members, enabledPlugins, opts) };
 }
 
 function listingSettings(registry, names, enabledPlugins, opts) {

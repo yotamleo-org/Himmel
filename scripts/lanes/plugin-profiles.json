@@ -472,6 +472,7 @@
       "purpose": "Dispatched lane implementation worker",
       "gateAllow": true,
       "enable": [],
+      "mcpServers": ["qmd"],
       "contextBudget": 45000,
       "contextMode": "standard",
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
@@ -582,7 +583,10 @@
     "lane-review": {
       "purpose": "Code review & critic worker",
       "gateAllow": true,
+      "_comment": "mcpServers qmd and drop lean-skills: in 970 review threads over 30 days (to 2027-01-02) no reviewer called a server of the user's own list or a lean-skills skill.",
       "enable": [],
+      "drop": ["lean-skills@himmel"],
+      "mcpServers": ["qmd"],
       "disallowedTools": [
         "Write",
         "Edit",
