@@ -472,10 +472,15 @@ prov_read_verdict() {
 }
 
 prov_read_unit_resolved() {
-    local u="$1" outcome="${2:-}" verdict action reason
+    local u="$1" outcome="${2:-}" verdict action reason backup
     case "$outcome" in
         removed|restored) return 0 ;;
     esac
+    backup=$(printf '%s' "$u" | jq -r '.eff_pre.backup? // empty')
+    case "$_PROV_READ_FAILED_BACKUPS
+" in *"
+${backup:-none}
+"*) return 1 ;; esac
     verdict=$(prov_read_verdict "$u") || return 1
     action="${verdict%% *}"; reason="${verdict#* }"
     case "$action" in
@@ -672,18 +677,21 @@ prov_read_drop_empty_if_ours() {
     if [ -n "$eff_sha" ]; then
         if ! null_sha=$(prov_sha_json null) || ! empty_sha=$(prov_sha_json '{}'); then
             _provread_err "could not compute a checksum, so /$key in $file is not put back as it was"
+            prov_read_outcome failed "$unit_row" block-not-put-back "$backup"
             return "$PROV_READ_BLOCK_NOT_PUT_BACK"
         fi
         if [ "$null_sha" != "$eff_sha" ]; then
             [ "$empty_sha" != "$eff_sha" ] && [ -n "$backup" ] || return 0
             if [ -f "$backup" ] && was=$(_prov_json_canon "$(cat "$backup")") && was_sha=$(prov_sha_text "$was") && [ "$was_sha" = "$eff_sha" ]; then return 0; fi
             _provread_err "the saved copy of /$key in $file is not the recorded one, so it is not put back as it was: $backup"
+            prov_read_outcome failed "$unit_row" block-not-put-back "$backup"
             return "$PROV_READ_BLOCK_NOT_PUT_BACK"
         fi
     else
         [ -n "$backup" ] || return 0
         if [ ! -f "$backup" ] || ! was=$(_prov_json_canon "$(cat "$backup")"); then
             _provread_err "the saved copy of /$key in $file is missing or damaged, so it is not put back as it was: $backup"
+            prov_read_outcome failed "$unit_row" block-not-put-back "$backup"
             return "$PROV_READ_BLOCK_NOT_PUT_BACK"
         fi
         [ "$was" = "null" ] || return 0
@@ -906,6 +914,7 @@ prov_read_reconcile_report() {
             identity-unreadable) why="could not verify it is himmel's" ;;
             no-backup) why="himmel recorded no backup to restore from" ;;
             step-failed) why="the step failed" ;;
+            block-not-put-back) why="could not be put back as it was before himmel" ;;
             *) why="$reason" ;;
         esac
         shown="${path:-$unit}"

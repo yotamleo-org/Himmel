@@ -473,6 +473,12 @@ env23_case red17s
 env23_ledger 'if .unit=="/env" and .pre.backup != null then .pre.sha = "0000000000000000000000000000000000000000000000000000000000000000" else . end'
 env23_uninstall
 env23_named_and_went_on "sha mismatch"
+check "RED17 sha mismatch: its saved copy is kept" "$([ -f "$(env23_backup)" ] && echo kept || echo gone)" kept
+check "RED17 sha mismatch: the closing report asks you to look at it" \
+  "$(grep -c "$CASE_SETTINGS  json-key  /env  could not be put back" <<< "$out23")" 1
+out23=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks --purge-state 2>&1)
+check "RED17 sha mismatch: a purge keeps the saved copy and the record too" \
+  "$([ -f "$(env23_backup)" ] && echo kept || echo gone)|$(grep -c 'these backups are still held' <<< "$out23")" 'kept|1'
 check "RED17: a /env backup that fails its recorded sha leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
 env23_case red17l
 env23_ledger 'if .unit=="/env" and .pre.backup != null then del(.pre.sha) else . end'
@@ -490,7 +496,7 @@ for tool in sha256sum shasum; do printf '#!/bin/sh\nexit 127\n' > "$SUITE_TMP/no
 before23=$(cat "$CASE_SETTINGS")
 PATH="$SUITE_TMP/nohash:$PATH" env23_uninstall
 check "RED17 no checksum program: uninstall says so and stops" \
-  "$rc23|$(grep -c '^ERROR: no working checksum program' <<< "$out23")" '2|1'
+  "$rc23|$(grep -c '^ERROR: the checksum program of this computer does not work' <<< "$out23")" '2|1'
 check "RED17 no checksum program: before it changes anything" \
   "$([ "$(cat "$CASE_SETTINGS")" = "$before23" ] && echo same || echo changed)|$(grep -c '^\[1/8\]' <<< "$out23")" 'same|0'
 new_case red17a

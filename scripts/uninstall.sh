@@ -1362,8 +1362,8 @@ if command -v jq >/dev/null 2>&1; then
   _prov_ledger_path="$(prov_ledger_path 2>/dev/null || true)"
   case "$PROV_READ_STATE" in
     ok)
-      if ! prov_sha_text probe >/dev/null; then
-        echo "ERROR: no working checksum program (sha256sum or shasum), so your files cannot be compared with the install record. Nothing was changed. Install one and run this again." >&2
+      if prov_read_units | jq -se 'any(.[]; (.eff_post.sha? // .eff_pre.sha? // "") != "")' >/dev/null && ! prov_sha_text probe >/dev/null; then
+        echo "ERROR: the checksum program of this computer does not work (sha256sum, or shasum where that is missing), so your files cannot be compared with the install record. Nothing was changed. Repair it and run this again." >&2
         exit 2
       fi
       LEDGER_OK=1
