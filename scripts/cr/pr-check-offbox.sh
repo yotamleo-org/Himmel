@@ -119,7 +119,16 @@ mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about="" last="" unsaved="" begun=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
-pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) |^provider=/ { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk 'over || /^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox refused: / { second = $0; next } /^provider=instabox .*exit=125$/ { $0 = "instabox " $0 } /^provider=/ { next } /^instabox / { over = 1 } { last = $0 } /^start refused: / { exit } END { print (last == "" ? second : last) }' | plain; }
+instabox_said() {
+    local said
+    said=$(sed -n 's/^boat-pool: //p' "$tmp/stderr" | awk '/^instabox refused: / { sub(/^instabox refused: /, ""); said = $0 } /^instabox (start unclear|copy failed)/ { sub(/^instabox /, ""); said = $0; over = 1 } /^provider=instabox .*exit=125$/ && !over { said = "the run ended with exit 125" } END { print said }' | plain)
+    case "$said" in
+        "unpublished change to guard or trust files" | "vm.places keeps unpublished commits off InstaBox") said="$said; use the Mac, or ask again after the push" ;;
+        "barred ticket" | "unknown ticket or internal change" | "shared guard policy or barred list denied the change"*) said="$said; use the Mac" ;;
+    esac
+    printf '%s' "$said"
+}
 audit() {
     local file="$common/offbox-runs.jsonl" lease line
     lease=$(sed -n 's/^boat-pool: \(started\|reused\) \([A-Za-z0-9_-]*\) .*/\1 \2/p' "$tmp/stderr" | tail -n 1)
@@ -164,7 +173,7 @@ refuse() {
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
 decode() { jq -rj --arg k "$1" 'if .type == $k then .data elif has($k) then .[$k] else empty end' "$tmp/stdout" 2>/dev/null; }
 
-why="" to="" log="" log_rc=125 log_why="" cut=false
+why="" second="" to="" log="" log_rc=125 log_why="" cut=false
 unpack() { base64 --decode 2>/dev/null | gzip -dc 2>/dev/null | head -c "$((LOG_BYTES_MOST + 1))" >"$tmp/raw" && [ "$(wc -c <"$tmp/raw")" -le "$LOG_BYTES_MOST" ]; }
 row() { printf '%s\t%s\t%s\t%s\t%s\n' "$@"; }
 sent_value() { sed -n "s/^$1=//p" "$sent/meta"; }
@@ -671,7 +680,7 @@ last_line() {
         echo
         answer_lines | jq -Rr '(fromjson? // null) as $it | if ($it | type) == "object" then $it | if (.error // .message) or has("stdout") or has("stderr") or has("exitCode") or .type == "stdout" or .type == "stderr" or .type == "exit" then empty else tojson end
             elif test("^\\s*[{]\\s*\"((stdout|stderr|exitCode)\"\\s*:|type\"\\s*:\\s*\"(stdout|stderr|exit)\")") then empty else . end'
-        grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
+        grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=|starting instabox|the watcher stays|cannot claim the pool)) ?' "$tmp/stderr"
         decode stderr
         echo
         answer_lines | jq -Rr 'select(test("^\\s*[{]\\s*\"((error|message)\"\\s*:|type\"\\s*:\\s*\"error\")") and (fromjson? // null) == null)'
@@ -729,12 +738,12 @@ keep_raw() {
 }
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
-    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit off=""
+    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit off="" closed="" insta
     local -a pool
-    place=$1 why=""
+    place=$1 why="" second=""
     if [ "$place" = boat ]; then
         secs=${BOAT_RUN_SECS:-4200}
-        boat_open || { ! grep -q $'^replay\t' "$jobs_file" && "${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/lib/vm-places.sh" list </dev/null 2>/dev/null | grep -x instabox >/dev/null && off=--no-boat; } || return 1
+        boat_open || { ! grep -q $'^replay\t' "$jobs_file" && "${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/lib/vm-places.sh" list </dev/null 2>/dev/null | grep -x instabox >/dev/null && off=--no-boat closed=$why; } || return 1
         pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default ${off:+"$off"})
         ! grep -q $'^replay\t' "$jobs_file" || pool+=(--boat-only)
     else
@@ -757,6 +766,7 @@ ask() {
         said=$(pool_said "$place")
         address="" about="" last=""
         read_machine
+        [ "$place" != boat ] || { insta=$(instabox_said) second=${insta:-$second}; }
         [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
         [ -z "$machine" ] || keep_raw
         if [ "$SECONDS" -ge "$until" ]; then
@@ -781,6 +791,12 @@ ask() {
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
         boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
     esac
+    case "$said" in
+        "instabox "*)
+            why=${closed:-$(sed -n -e 's/^boat-pool: \(admission refused: .*\)/\1/p' -e 's/^boat-pool: \(boat refused: .*\)/\1/p' "$tmp/stderr" | tail -n 1 | plain)}
+            case "$machine" in instabox-*) second="$second${about:+, $about}" ;; *) why="$why${about:+${why:+, }$about}" ;; esac
+            return 1 ;;
+    esac
     why="${said:-the run ended with exit $rc}${about:+, $about}"
     [ -n "$said" ] || why="$why${last:+, $last}"
     return 1
@@ -801,10 +817,11 @@ if [ "$mode" = all ]; then
         rc=0
         ask "$next" "$until_secs" || rc=$?
         [ "$rc" != 0 ] || break
-        [[ "$why" != "start refused: "* ]] || refuse "$why"
+        [[ "$why" != "start refused: "* ]] || refuse "$why${second:+; instabox: $second}"
         [ "$rc" != 2 ] || refusal=76
-        printf 'OFFBOX not run at %s: %s\n' "$next" "$why" >&2
-        told="${told:+$told; }$next: $why" place="" machine="" address=""
+        why="${why:+$next: $why}${second:+${why:+; }instabox: $second}"
+        printf 'OFFBOX not run at %s\n' "$why" >&2
+        told="${told:+$told; }$why" place="" machine="" address=""
         until_secs=2400
     done
     [ -n "$place" ] || refuse "no result from a test machine ($told${no_boat:+${told:+; }boat: $no_boat})"

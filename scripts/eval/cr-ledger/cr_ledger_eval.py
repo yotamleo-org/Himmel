@@ -563,7 +563,7 @@ def main(argv=None):
         since = a.since or default_window_start(a.until)
         if a.until and parse_ts(since) > parse_ts(a.until):
             die("--since %s is after --until %s" % (since, a.until))
-        roster = roster_slugs(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "cr", "critics.json"))
+        roster = roster_slugs(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "handover", "critics.json"))
         rep = summary_report(rows, since, a.until, roster, a.agreement_below, not a.since, a.gating)
         rep["malformed"] = malformed
         if a.json:

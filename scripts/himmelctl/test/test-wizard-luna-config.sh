@@ -19,11 +19,11 @@ trap cleanup EXIT
 export HOME="$work" HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 unset HIMMEL_LUNA_CONFIG_PATH
 
-lib_w="$(winpath "$lib")"
+lib_w="$lib"
 
 caseA_dir="$work/caseA"; mkdir -p "$caseA_dir"
 cfgA="$caseA_dir/config.json"
-cfgA_w="$(winpath "$cfgA")"
+cfgA_w="$cfgA"
 
 outA=$(HIMMEL_LUNA_CONFIG_PATH="$cfgA_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const lc = require(process.env.HIMMEL_LUNA_CONFIG_LIB);
@@ -40,7 +40,7 @@ echo "ok: caseA save()->load() round-trips an equivalent document"
 
 caseB_dir="$work/caseB"; mkdir -p "$caseB_dir"
 cfgB="$caseB_dir/config.json"
-cfgB_w="$(winpath "$cfgB")"
+cfgB_w="$cfgB"
 
 outB=$(HIMMEL_LUNA_CONFIG_PATH="$cfgB_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -86,7 +86,7 @@ echo "ok: caseB interrupted save() leaves the original intact with a .bak presen
 
 caseB2_dir="$work/caseB2"; mkdir -p "$caseB2_dir"
 cfgB2="$caseB2_dir/config.json"
-cfgB2_w="$(winpath "$cfgB2")"
+cfgB2_w="$cfgB2"
 
 outB2=$(HIMMEL_LUNA_CONFIG_PATH="$cfgB2_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -131,7 +131,7 @@ echo "ok: caseB2 interrupted (write-failure) save() leaves the original intact w
 
 caseB3_dir="$work/caseB3"; mkdir -p "$caseB3_dir"
 cfgB3="$caseB3_dir/config.json"
-cfgB3_w="$(winpath "$cfgB3")"
+cfgB3_w="$cfgB3"
 
 outB3=$(HIMMEL_LUNA_CONFIG_PATH="$cfgB3_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -187,7 +187,7 @@ echo "ok: caseB3 a write that creates the tmp file and then throws (partial writ
 
 caseC_dir="$work/caseC"; mkdir -p "$caseC_dir"
 cfgC="$caseC_dir/config.json"
-cfgC_w="$(winpath "$cfgC")"
+cfgC_w="$cfgC"
 printf '{"version":99}' > "$cfgC"
 before_hash=$(cksum "$cfgC")
 
@@ -208,7 +208,7 @@ echo "ok: caseC version:99 refuses loudly and writes nothing"
 
 caseD_dir="$work/caseD"; mkdir -p "$caseD_dir"
 cfgD="$caseD_dir/config.json"
-cfgD_w="$(winpath "$cfgD")"
+cfgD_w="$cfgD"
 printf '{not valid json' > "$cfgD"
 
 outD=$(HIMMEL_LUNA_CONFIG_PATH="$cfgD_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
@@ -224,7 +224,7 @@ grep -q '"threw":true' <<<"$outD" || fail "caseD: load() on malformed JSON shoul
 grep -q '"namesPath":true' <<<"$outD" || fail "caseD: thrown error should name the offending file path (got: $outD)"
 echo "ok: caseD malformed JSON refusal names the offending file path"
 
-outE=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseE-unused.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
+outE=$(HIMMEL_LUNA_CONFIG_PATH="$work/caseE-unused.json" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const lc = require(process.env.HIMMEL_LUNA_CONFIG_LIB);
 
 const valid = lc.defaultConfig();
@@ -247,7 +247,7 @@ echo "ok: caseE validator passes a valid fixture and names the offending field o
 
 caseF_dir="$work/caseF"; mkdir -p "$caseF_dir"
 cfgF="$caseF_dir/config.json"
-cfgF_w="$(winpath "$cfgF")"
+cfgF_w="$cfgF"
 
 outF=$(HIMMEL_LUNA_CONFIG_PATH="$cfgF_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -306,7 +306,7 @@ fi
 
 caseG_dir="$work/caseG"; mkdir -p "$caseG_dir"
 cfgG="$caseG_dir/config.json"
-cfgG_w="$(winpath "$cfgG")"
+cfgG_w="$cfgG"
 
 outG=$(HIMMEL_LUNA_CONFIG_PATH="$cfgG_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -344,7 +344,7 @@ echo "ok: caseG a stale regular leftover at the tmp path is cleared and retried,
 
 caseH_dir="$work/caseH"; mkdir -p "$caseH_dir"
 cfgH="$caseH_dir/config.json"
-cfgH_w="$(winpath "$cfgH")"
+cfgH_w="$cfgH"
 
 outH=$(HIMMEL_LUNA_CONFIG_PATH="$cfgH_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -401,7 +401,7 @@ echo "ok: caseH a failed backup copy leaves the previous .bak and the original c
 
 caseI_dir="$work/caseI"; mkdir -p "$caseI_dir"
 cfgI="$caseI_dir/config.json"
-cfgI_w="$(winpath "$cfgI")"
+cfgI_w="$cfgI"
 
 outI=$(HIMMEL_LUNA_CONFIG_PATH="$cfgI_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -427,7 +427,7 @@ echo "ok: caseI exactly one .bak survives repeated successful saves"
 for shape in null array scalar; do
   caseJ_dir="$work/caseJ-$shape"; mkdir -p "$caseJ_dir"
   cfgJ="$caseJ_dir/config.json"
-  cfgJ_w="$(winpath "$cfgJ")"
+  cfgJ_w="$cfgJ"
   case "$shape" in
     null) printf 'null' > "$cfgJ" ;;
     array) printf '[1,2,3]' > "$cfgJ" ;;
@@ -455,7 +455,7 @@ echo "ok: caseJ null/array/scalar JSON documents raise the module's named schema
 
 caseK_dir="$work/caseK"; mkdir -p "$caseK_dir"
 cfgK="$caseK_dir/config.json"
-cfgK_w="$(winpath "$cfgK")"
+cfgK_w="$cfgK"
 
 outK=$(HIMMEL_LUNA_CONFIG_PATH="$cfgK_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -528,7 +528,7 @@ fi
 
 caseL_dir="$work/caseL"; mkdir -p "$caseL_dir"
 cfgL="$caseL_dir/config.json"
-cfgL_w="$(winpath "$cfgL")"
+cfgL_w="$cfgL"
 
 outL=$(HIMMEL_LUNA_CONFIG_PATH="$cfgL_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -586,7 +586,7 @@ echo "ok: caseL a same-timestamp backup collision refreshes the single .bak rath
 
 caseM_dir="$work/caseM"; mkdir -p "$caseM_dir"
 cfgM="$caseM_dir/config.json"
-cfgM_w="$(winpath "$cfgM")"
+cfgM_w="$cfgM"
 
 outM=$(HIMMEL_LUNA_CONFIG_PATH="$cfgM_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -661,7 +661,7 @@ echo "ok: caseM a same-timestamp collision whose replacement copy fails leaves t
 
 caseN_dir="$work/caseN"; mkdir -p "$caseN_dir"
 cfgN="$caseN_dir/config.json"
-cfgN_w="$(winpath "$cfgN")"
+cfgN_w="$cfgN"
 
 outN=$(HIMMEL_LUNA_CONFIG_PATH="$cfgN_w" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const fs = require('fs');
@@ -743,7 +743,7 @@ want_synthesize=$(route_ask pipeline-synthesize | "$node_bin" -e 'process.stdout
 want_health=$(route_ask pipeline-health | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
 [ -n "$want_harvest" ] && [ -n "$want_synthesize" ] && [ -n "$want_health" ] || fail "caseR: the router named no pipeline model to compare with"
 
-outR1=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseR1.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
+outR1=$(HIMMEL_LUNA_CONFIG_PATH="$work/caseR1.json" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const m = require(process.env.HIMMEL_LUNA_CONFIG_LIB).defaultConfig().luna.cadence.models;
 console.log(JSON.stringify(m));
 ")
@@ -752,7 +752,7 @@ console.log(JSON.stringify(m));
 echo "ok: caseR1 the default cadence models are the router's answer for the pipeline workers"
 
 printf 'process.stdout.write(JSON.stringify({ model: "stub-" + process.argv[4] }));\n' > "$work/route-stub.mjs"
-outR2=$(LUNA_CONFIG_ROUTE_MJS="$(winpath "$work/route-stub.mjs")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseR2.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
+outR2=$(LUNA_CONFIG_ROUTE_MJS="$work/route-stub.mjs" HIMMEL_LUNA_CONFIG_PATH="$work/caseR2.json" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const m = require(process.env.HIMMEL_LUNA_CONFIG_LIB).defaultConfig().luna.cadence.models;
 console.log(JSON.stringify(m));
 ")
@@ -761,7 +761,7 @@ console.log(JSON.stringify(m));
 echo "ok: caseR2 the default cadence models follow the router, not a pinned copy"
 
 printf 'process.exit(3);\n' > "$work/route-fail.mjs"
-outR3=$(LUNA_CONFIG_ROUTE_MJS="$(winpath "$work/route-fail.mjs")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseR3.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
+outR3=$(LUNA_CONFIG_ROUTE_MJS="$work/route-fail.mjs" HIMMEL_LUNA_CONFIG_PATH="$work/caseR3.json" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 try { require(process.env.HIMMEL_LUNA_CONFIG_LIB).defaultConfig(); console.log('no-throw'); }
 catch (e) { console.log(String(e.message)); }
 ")

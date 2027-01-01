@@ -16,7 +16,7 @@
 #
 # Inputs, in order:
 #   CRITICS_JSON          wins outright: read as the whole config, no overlay.
-#   CRITICS_BASE_JSON     the base. Default: scripts/cr/critics.json at `main`
+#   CRITICS_BASE_JSON     the base. Default: scripts/handover/critics.json at `main`
 #                         in the PRIMARY checkout (`git rev-parse
 #                         --git-common-dir` from this file's own directory),
 #                         so a branch's own critics.json never decides its own

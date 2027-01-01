@@ -13,13 +13,7 @@ _ST_LIB="$LIB_DIR/session-transcript.sh"
 
 command -v jq >/dev/null 2>&1 || { printf 'session-analyzer: jq not found (required)\n' >&2; exit 1; }
 
-if [ -n "${HOME:-}" ]; then
-    _HOME="$HOME"
-elif [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
-    _HOME="$(cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE")"
-else
-    _HOME="${USERPROFILE:-/tmp}"
-fi
+_HOME=~
 
 PROJECTS_DIR="$_HOME/.claude/projects"
 OUT_PATH=""

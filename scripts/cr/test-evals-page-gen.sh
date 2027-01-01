@@ -435,7 +435,7 @@ python3 -I "$GEN" render --data "$OUT" --out "$TMP/tkt-base.md" > /dev/null 2>&1
 left_out() { sed 's/One reviewer with/1 reviewers with/' "$1" | grep -oE '[0-9]+ reviewers with fewer than 30' | grep -oE '^[0-9]+'; }
 eq "ticket slug: the page counts it among the reviewers left out" "$(left_out "$TMP/tkt.md")" "$(( $(left_out "$TMP/tkt-base.md") + 1 ))"
 
-KLIVE="$ROOT/scripts/cr/critics.json"
+KLIVE="$ROOT/scripts/handover/critics.json"
 python3 -I "$GEN" check --data "$DATA" --critics "$KLIVE" --readme "$ROOT/README.md" --page "$PAGE" > "$TMP/check-live.out" 2> "$TMP/check-live.err"; rc=$?
 eq "check: the committed data file and README match the live critics.json" "$rc" "0"
 python3 - "$KLIVE" "$TMP/critics-repin.json" "$TMP/critics-added.json" <<'PY'

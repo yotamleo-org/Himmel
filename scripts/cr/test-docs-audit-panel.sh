@@ -77,7 +77,7 @@ hide_rtk() {
     IFS=: read -r -a dirs <<< "$1"
     for d in "${dirs[@]}"; do
         [ -n "$d" ] || continue
-        if [[ ( -f "$d/rtk" && -x "$d/rtk" ) || ( -f "$d/rtk.exe" && -x "$d/rtk.exe" ) ]]; then
+        if [[ -f "$d/rtk" && -x "$d/rtk" ]]; then
             m="$(mktemp -d "$tmp/no-rtk.XXXXXX")" || return 1
             d="$(CDPATH='' cd -- "$d" >/dev/null && pwd)" || return 1
             files=()
@@ -86,7 +86,7 @@ hide_rtk() {
             done
             if (( ${#files[@]} )); then
                 ln -s "${files[@]}" "$m"/ || return 1
-                rm -f "$m/rtk" "$m/rtk.exe" || return 1
+                rm -f "$m/rtk" || return 1
             fi
             d=$m
         fi
@@ -155,13 +155,8 @@ check "$rc" "0" "T3e rc"
 contains "$(cat "$stderr_file")" "mktemp failed - check free space in TMPDIR) - the merge gate holds" "T3e names the cause and the hold"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T3e the panel ran without a temp file"; fail=1; }
 
-mkdir -p "$tmp/beside" "$tmp/alone" "$tmp/folder/rtk" "$tmp/exe"
+mkdir -p "$tmp/beside" "$tmp/alone" "$tmp/folder/rtk"
 check "$(hide_rtk ":$tmp/folder::$tmp/alone:")" "$tmp/folder:$tmp/alone" "T3k ignores empty entries and a directory named rtk"
-printf '#!/bin/sh\nexit 1\n' > "$tmp/exe/rtk.exe"
-chmod +x "$tmp/exe/rtk.exe"
-check "$(PATH="$tmp/exe" command -v rtk.exe)" "$tmp/exe/rtk.exe" "T3k rtk.exe resolves before hiding"
-filtered="$(hide_rtk "$tmp/exe")" || exit 1
-check "$(PATH="$filtered" command -v rtk.exe)" "" "T3k rtk.exe is hidden"
 ln -s "$(command -v bash)" "$tmp/beside/bash"
 beside_marker="beside-${tmp##*/}"
 : > "$tmp/beside/$beside_marker"

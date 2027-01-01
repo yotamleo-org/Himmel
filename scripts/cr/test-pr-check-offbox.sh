@@ -1384,6 +1384,12 @@ case_raw_kept() {
     printf '0 125 %s\\nboat-pool: admission refused: included-starts-used\n' "$started" >"$STUB/boat.does"
     again
     check "raw-kept: a machine was lost, then a limit: the folder follows the limit" nothing 75 "no result from a test machine (boat: admission refused: included-starts-used, the limit is the included starts of the Boat plan, $(kept_at))"
+    printf '0 125 %s\\nboat-pool: instabox refused: barred ticket\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: Boat's machine was lost, then InstaBox refuses: the folder is under Boat's name" nothing 75 "no result from a test machine (boat: $(kept_at); instabox: barred ticket; use the Mac)"
+    printf '0 1 %s\\nboat-pool: the watcher stays in the scope of this session\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: the line on the watcher is not a reason" no_result "the run ended with exit 1" "$none"
     : >"$STUB/boat.prints" && echo "0 2 cannot read or update the pool state" >"$STUB/boat.does"
     again
     check "raw-kept: without a machine nothing is kept" test ! -e "$lost"
@@ -1538,7 +1544,22 @@ case_all_busy() {
     : >"$STUB/google.calls" && : >"$STUB/boat.calls"
     ask google
     check "all-busy: active-cap until the end is only busy" nothing 76 "no result from a test machine (google: no machine of Google is left; boat: only busy)"
+    printf '%s\n' '0 125 instabox refused: barred ticket\nboat-pool: admission refused: active-cap' '0 125 two sandboxes could not be prepared' >"$STUB/boat.does"
+    : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+    ask google
+    check "all-busy: a second try keeps InstaBox's reason" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: two sandboxes could not be prepared; instabox: barred ticket; use the Mac)"
     local limit
+    while IFS='|' read -r reason limit; do
+        printf '%s\n' "0 125 admission refused: active-cap\\nboat-pool: $reason" answer >"$STUB/boat.does"
+        : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+        ask google
+        check "all-busy: InstaBox's $limit ends it" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: active-cap; instabox: $limit)"
+        check "all-busy: InstaBox's $limit: no second try" asked 1 1
+    done <<'ROWS'
+instabox start unclear for pool-1; no retry|start unclear for pool-1; no retry
+instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125|copy failed
+provider=instabox machine=pool-1 commit=abc exit=125|the run ended with exit 125
+ROWS
     while IFS='|' read -r reason limit; do
         for _ in 1 2 3 4 5 6 7 8 9; do echo "0 125 admission refused: $reason"; done >"$STUB/boat.does"
         : >"$STUB/google.calls" && : >"$STUB/boat.calls"
@@ -1726,6 +1747,34 @@ case_left_out_no_start() {
         check "left-out-no-start: $reason: refused with its reason" nothing 75 "no result from a test machine (boat: admission refused: $reason)"
         check "left-out-no-start: $reason: Boat is asked once" asked 0 1
     done
+    local no rest empty="admission refused: wallet-empty" watcher="boat-pool: the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool prepublish-google"
+    printf '0 125 %s\\n%s\n' "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: the line on the watcher does not hide Boat's reason" nothing 75 "no result from a test machine (boat: $empty)"
+    while IFS='|' read -r no rest; do
+        printf '0 125 starting instabox\\nboat-pool: instabox refused: %s\\nboat-pool: %s\\n%s\n' "$no" "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+        ask boat
+        check "left-out-no-start: each service with its own reason: $no" nothing 75 "no result from a test machine (boat: $empty; instabox: $no$rest)"
+    done <<'ROWS'
+unpublished change to guard or trust files|; use the Mac, or ask again after the push
+vm.places keeps unpublished commits off InstaBox|; use the Mac, or ask again after the push
+barred ticket|; use the Mac
+unknown ticket or internal change|; use the Mac
+shared guard policy or barred list denied the change or is unavailable (rule: listed)|; use the Mac
+no free machine or included start, or limits unsafe or unreadable|
+ROWS
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: unpublished change to guard or trust files\nboat-pool: start refused: the scan found a secret' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: the scan refuses after InstaBox: both reasons" nothing 75 "start refused: the scan found a secret; instabox: unpublished change to guard or trust files; use the Mac, or ask again after the push"
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox start unclear for pool-1; no retry' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: an unclear start is InstaBox's" nothing 75 "no result from a test machine (instabox: start unclear for pool-1; no retry)"
+    printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: a failed copy is InstaBox's" nothing 75 "no result from a test machine (instabox: copy failed, $(kept_at))"
+    printf '%s\n' '0 125 boat refused: vm.places keeps it off Boat\nboat-pool: started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125\nboat-pool: cannot delete pool-1; reap retries it' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: Boat's own refusal stays, and a line after the failed copy is no reason" nothing 75 "no result from a test machine (boat: boat refused: vm.places keeps it off Boat; instabox: copy failed, $(kept_at))"
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
     ask boat
     check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
@@ -1735,6 +1784,13 @@ case_left_out_no_start() {
     ask boat
     check "left-out-no-start: 60 hours left, with InstaBox in the list: it runs there" ran_at boat
     check "left-out-no-start: 60 hours left, with InstaBox in the list: Boat is left out" grep -q -- ' --no-boat ' "$STUB/boat.calls"
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: barred ticket' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left and InstaBox refuses: both reasons" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60; instabox: barred ticket; use the Mac)"
+    printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left and InstaBox's copy fails: both reasons" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60; instabox: copy failed, $(kept_at))"
+    rm "$STUB/boat.does"
     cp "$CASE/no-places.json" "$CASE/home/.himmel/config.json" || exit 1
     rm "$STUB/hours"
     git -C "$WT" checkout -q -B "fix/himmel-$LISTED-made-up"
