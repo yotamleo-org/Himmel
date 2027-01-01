@@ -338,7 +338,7 @@ _ts_last_marker() {
 }
 
 ts_marker_newest() {
-    local line lines="" bullets rc dir=.
+    local line marks bullets rc dir=.
     local succession_re='^- [0-9]{1,2}:[0-9]{2} SUCCESSION([^A-Za-z0-9-]|$)'
     case "$1" in */*) dir=${1%/*}; [ -n "$dir" ] || dir=/ ;; esac
     if [ ! -e "$1" ] && [ ! -L "$1" ]; then
@@ -351,11 +351,11 @@ ts_marker_newest() {
     [ "$(tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] 2>/dev/null || return 1 # read-sink-ok: $1 is a worker handover doc path (the worker record, --doc, or status-drift's <key>-N*.md scan under --docs-dir or the handover root), only byte counts come out
     bullets=$(grep -a '^-' -- "$1" 2>/dev/null) && rc=0 || rc=$? # read-sink-ok: $1 is a worker handover doc path (the worker record, --doc, or status-drift's <key>-N*.md scan under --docs-dir or the handover root), bullet lines only, only a marker word comes out
     [ "$rc" -le 1 ] || return 1
-    while IFS= read -r line || [ -n "$line" ]; do
+    marks=$(while IFS= read -r line || [ -n "$line" ]; do
         if [[ "$line" =~ $succession_re ]]; then line=SUCCESSION; fi
-        lines="$lines$line"$'\n'
-    done <<<"$bullets"
-    _status_marker_in_c _ts_last_marker <<<"$lines"
+        printf '%s\n' "$line"
+    done <<<"$bullets")
+    _status_marker_in_c _ts_last_marker <<<"$marks"
 }
 
 _ts_epoch_of_iso() {
