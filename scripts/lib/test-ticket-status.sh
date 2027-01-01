@@ -1029,7 +1029,7 @@ fifo_state() {
 }
 check "X07-6 a doc with a NUL byte and a LIVE marker, with a refused receipt and a free lock, reads unknown, not wrapped" "$(ucall "$tmp/u8-nul-live.md" '"refused"')" unknown
 check "X07-6 a doc with a NUL byte and no marker, with a refused receipt and a free lock, reads unknown, not wrapped" "$(ucall "$tmp/u8-nul-plain.md" '"refused"')" unknown
-check "X07-6 a doc with a byte that is not valid UTF-8 and a LIVE marker is read as text and reads unknown, not wrapped" "$(export LC_ALL=C.UTF-8; ucall "$tmp/u8-badutf.md" '"refused"')" unknown
+check "X07-6 a doc with a byte that is not valid UTF-8 and a LIVE marker is read as text and reads unknown, not wrapped" "$(LC_ALL=C.UTF-8 ucall "$tmp/u8-badutf.md" '"refused"')" unknown
 check "X07-6 a UNIX socket as the doc, with a refused receipt and a free lock, reads unknown, not wrapped" "$(ucall "$tmp/u8-sock.md" '"refused"')" unknown
 check "X07-6 a FIFO as the doc, with a refused receipt and a free lock, returns and reads unknown, not wrapped" "$(fifo_state)" unknown
 check "X07-6 control: a symlink to a readable doc with an end marker is read as that doc" "$(ucall "$tmp/u8-link.md" '"refused"')" wrapped
