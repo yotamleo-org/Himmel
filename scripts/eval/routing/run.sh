@@ -99,21 +99,17 @@ fi
 [ -n "$out" ] || die "--out <dir> is required"
 mkdir -p "$out" || exit 2
 out="$(cd "$out" && pwd)"
-claim_rc=1
 # prim-ok: a try-lock held for the whole run that refuses a second one; with_lock waits and wraps one command
-if mkdir "$out/.lock" 2>/dev/null; then
-    claim_file "$out/.lock/owner"
-    claim_rc=$?
-    if [ "$claim_rc" -ne 0 ]; then
+if mkdir "$out/.lock" 2>/dev/null && claim_file "$out/.lock/owner"; then
+    trap 'rm -rf "$scratch" "$out/.lock"' EXIT
+else
+    if [ "$?" -eq 2 ]; then
         rmdir "$out/.lock" 2>/dev/null || true
+        die "cannot claim run lock $out/.lock"
     fi
-fi
-if [ "$claim_rc" -ne 0 ]; then
-    [ "$claim_rc" -ne 2 ] || die "cannot claim run lock $out/.lock"
     echo "run.sh: another run holds $out (remove $out/.lock if none does)" >&2
     exit 3
 fi
-trap 'rm -rf "$scratch" "$out/.lock"' EXIT
 cset="$(cat "$CASES/open.jsonl" "$CASES/sealed.jsonl" | sha16)" || die "cannot hash the case set"
 python3 -c 'import json,os,sys
 path = sys.argv[1]
