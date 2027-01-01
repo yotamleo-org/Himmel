@@ -1102,12 +1102,10 @@ harness docs, not invented — extend this list only from a new observation):
   `--shared-branch`, so commit before the next handoff). This is a step the
   parent takes, **not** a reason to send the chunk to Sonnet: codex-exec still
   does the implementation.
-- **Its terminal writes are hook-fenced.** `.codex/hooks.json` wires
-  `block-terminal-write-fence.sh` on Bash: `git push`, remote-URL
-  rewrites, `gh` PR-mutations (`create`/`merge`/`comment`/…) and network CLIs
-  (`curl`, `wget`, `iwr`/`irm`) are denied unless `CODEX_EXTERNAL_WRITES_OK=1`.
-  Edit/Write are fenced by `block-edit-on-main.sh`, and lesson-enforcement paths
-  by `block-lesson-enforcement-writes.sh`. A chunk that must push, open a PR or
+- **Its file edits, pushes and network calls are not hook-fenced.** The Codex
+  hook list starts none of the write fences any more, so the brief has to say
+  which files the child edits and that it does not push, open a PR or call the
+  network. A chunk that must push, open a PR or
   call a network API is a Sonnet child's (or the parent's) job.
 - **One writer per shared branch.** `--shared-branch <branch>` takes the
   repo-wide single-writer lock and refuses `main`/`master` and a dirty tree
