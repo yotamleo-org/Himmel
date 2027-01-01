@@ -42,8 +42,8 @@ export const STATES = [
   { id: "hold", at: "hold", c: "todo", col: 1, row: 1, who: ["Chief"], where: ["local"], steps: HOLD_LIST },
   { id: "operator", at: "approval", c: "go", col: 1, row: 3, who: ["You"], where: ["github"], steps: ["wf/operator"] },
   { id: "red-check", at: "red", c: "checks", col: 1, row: 4, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/red-check"] },
-  { id: "finding", at: "finding", c: "built", col: 1, row: 5, who: ["Worker"], where: ["worktree"], steps: [] },
-  { id: "conflict", at: "clash", c: "review", col: 1, row: 6, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"] },
+  { id: "finding", at: "finding", c: "built", col: 1, row: 6, who: ["Worker"], where: ["worktree"], steps: [] },
+  { id: "conflict", at: "clash", c: "review", col: 1, row: 5, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"] },
   { id: "red-main", at: "redmain", c: "done", col: 1, row: 9, bad: true, who: ["Worker"], where: ["worktree"], steps: [] },
 ].map((s) => {
   const { t, d, step, fix, to, ret } = entry(s.at);
@@ -183,6 +183,7 @@ function drawArrow(edges, d, head, cls = "pele-edge", label = null) {
     g.append(t);
   }
   edges.append(g);
+  return g;
 }
 
 const arrowDown = (x, y) => `M${x},${y}L${x - 3.5},${y - 7}L${x + 3.5},${y - 7}Z`;
@@ -282,19 +283,24 @@ function drawChart(data, ui, go, fits, choose) {
 
   const x1 = leftX + NW, x2 = rightX, midX = (x1 + x2) / 2, sideCx = rightX + NW / 2, lane = rightX + NW + 11;
   const at = Object.fromEntries(STATES.map((s) => [s.id, rowY(s.row)]));
-  const out = (id, y, text) => drawArrow(edges, `M${x1},${y}L${x2 - 5},${y}`, arrowRight(x2, y), STATE_BY_ID[id].bad ? "pele-edge w21-edge-bad" : "pele-edge", { x: midX, y: y - 5, text });
+  /** A side way leaves the box of the step that the list names for it. */
+  const from = (id) => { const { step } = STATE_BY_ID[id], main = STATES.filter((s) => s.col === 0 && s.step === step); return at[(main.find((s) => s.at === step) ?? main[0]).id]; };
+  const out = (id, dy, text) => {
+    const y = from(id) + dy, end = from(id) === at[id] ? y : at[id] + 37, bow = end === y ? `L${x2 - 5},${y}` : `C${midX + 10},${y} ${midX - 10},${end} ${x2 - 5},${end}`;
+    drawArrow(edges, `M${x1},${y}${bow}`, arrowRight(x2, end), STATE_BY_ID[id].bad ? "pele-edge w21-edge-bad" : "pele-edge", { x: midX, y: end > y ? end + 13 : end - 5, text }).dataset.way = id;
+  };
   const beside = (id, text, back) => {
     const y = at[id] + 52;
-    out(id, at[id] + 24, text);
+    out(id, 24, text);
     drawArrow(edges, `M${x2},${y}L${x1 + 5},${y}`, arrowLeft(x1, y), "pele-edge w21-edge-back", { x: midX, y: y + 13, text: back });
   };
   beside("hold", "blocked", "cleared");
   beside("red-main", "main red", "repair");
-  const yAsk = at.checks + 12, yAsked = at.checks + 32, yOp = at.operator + 37, under = at.operator + NH;
-  drawArrow(edges, `M${x1},${yAsk}C${midX + 10},${yAsk} ${midX - 10},${yOp} ${x2 - 5},${yOp}`, arrowRight(x2, yOp), "pele-edge", { x: midX, y: yOp - 6, text: "needs you" });
+  const yAsked = from("operator") + 32, under = at.operator + NH;
+  out("operator", 12, "needs you");
   drawArrow(edges, `M${sideCx},${under}C${sideCx},${under + 26} ${midX + 20},${under + 26} ${x1 + 5},${yAsked}`, arrowLeft(x1, yAsked), "pele-edge w21-edge-back", { x: sideCx + 30, y: under + 20, text: "approved" });
   const toWorker = STATES.filter((s) => s.col === 1 && s.to === "build"), yBuild = at.build + 37;
-  for (const [id, text] of [["red-check", "red"], ["finding", "finding"], ["conflict", "clash"]]) out(id, at[id] + 52, text);
+  for (const [id, dy, text] of [["red-check", 52, "red"], ["finding", 62, "finding"], ["conflict", 62, "clash"]]) out(id, dy, text);
   for (const s of toWorker) {
     const g = svgEl("g", { class: "pele-edge w21-edge-back" }), y = at[s.id] + 37;
     g.append(svgEl("path", { d: `M${rightX + NW},${y}L${lane},${y}` }));
@@ -428,7 +434,7 @@ function renderDetail(s, data, model, ui, go) {
   if (s.fix) box.append(make("div", "w21-lbl", "This step is being repaired."));
   if (s.to) box.append(make("div", "w21-lbl", "Goes back"), make("div", "w21-ilt", `To “${entry(s.to).t}”: ${s.ret}`));
   const wrong = s.at === s.step || s.id === "queue" ? WRONG.filter((w) => w.at === s.step) : [];
-  if (wrong.length) box.append(make("div", "w21-lbl", "What can go wrong"), ...wrong.map((w) => make("div", "w21-ilt", `${w.t}: ${w.d}`)));
+  if (wrong.length) box.append(make("div", "w21-lbl", "What can go wrong"), ...wrong.map((w) => make("div", "w21-ilt", `${w.t}: ${w.d}${w.fix ? " This is being repaired." : ""}`)));
   return box;
 }
 

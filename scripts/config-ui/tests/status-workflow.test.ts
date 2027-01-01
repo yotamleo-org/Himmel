@@ -1,6 +1,7 @@
 // Promise: the Workflow view shows today's state chart with main line and side ways, live counts, clickable details and nothing of the old way.
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { workflow } from "../public/status-workflow.js";
+import { WRONG } from "../public/status-flow-list.js";
+import { STATES, workflow } from "../public/status-workflow.js";
 import { CLEAR, breakdown } from "../public/status-breakdown.js";
 import { prBucket } from "../public/status.js";
 import fixture from "./fixtures/status-model.json";
@@ -126,6 +127,25 @@ test("there is no second row of tabs: the seven short steps stand on the chart, 
   const back = draw({}, { wn: "conflict" }).byClass("w21-spop")[0].textContent;
   expect(back).toContain("To “Build and prove”: back to the worker");
   expect(back).toContain("This step is being repaired.");
+});
+
+test("the arrow to a side way leaves the box of the step that the list names for it", () => {
+  const root = draw(), side = STATES.filter((s) => s.col === 1);
+  const top = (id: string) => Number(/,([\d.]+)\)/.exec(nodeById(root, id)!.attrs.get("transform")!)![1]);
+  const height = Number(nodeById(root, "checks")!.all().find((e) => e.tag === "rect")!.attrs.get("height"));
+  expect(side.map((s) => s.id)).toEqual(["hold", "operator", "red-check", "finding", "conflict", "red-main"]);
+  for (const s of side) {
+    const path = root.all().find((e) => e.dataset.way === s.id)!.all().find((e) => e.tag === "path")!, y = Number(/^M[\d.]+,([\d.]+)/.exec(path.attrs.get("d")!)![1]);
+    const from = STATES.filter((m) => m.col === 0).find((m) => y >= top(m.id) && y <= top(m.id) + height);
+    expect([s.id, from?.step]).toEqual([s.id, WRONG.find((w) => w.id === s.at)!.at]);
+  }
+});
+
+test("each thing that can go wrong says in every step window that it is being repaired, and only when the list says so", () => {
+  for (const [wn, step] of [["upload", "upload"], ["checks", "checks"], ["queue", "merge"], ["full-ci", "full"]]) {
+    const detail = draw({}, { wn }).byClass("w21-spop")[0].textContent;
+    for (const w of WRONG.filter((x) => x.at === step)) expect([w.id, detail.includes(`${w.t}: ${w.d}`), detail.includes(`${w.d} This is being repaired.`)]).toEqual([w.id, true, w.fix === 1]);
+  }
 });
 
 test("all 16 states show real numeric live counts including a finding, the full test, a red main, what is handed in and Ready without design tickets", () => {
