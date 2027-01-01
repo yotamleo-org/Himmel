@@ -11,7 +11,7 @@ Complete checklist for getting a new machine to full working state.
 |---|---|---|
 | **Supported** | Linux | CI-gated on every PR (required check): [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain). Adopter round trip verified. |
 | **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
-| **Not supported** | Windows, WSL included | Dropped. |
+| **Not supported** | Windows | Windows is not supported. |
 
 **Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 

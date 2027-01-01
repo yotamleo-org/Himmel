@@ -265,7 +265,7 @@ export function statusPage(page) {
         keys.append(a);
       }
       const item = make("li"), name = make("div");
-      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), ...(row.wait ? [make("p", "", `Waits for ${row.wait}`)] : []), ...(row.onMain ? [make("p", "", row.onMain)] : []), ...drops.under(row).map((text) => make("p", "", text)), keys);
+      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), ...(row.why ? [make("p", "", `${row.state[0].toUpperCase()}${row.state.slice(1)}: ${row.why}`)] : []), ...(row.wait ? [make("p", "", `Waits for ${row.wait}`)] : []), ...(row.onMain ? [make("p", "", row.onMain)] : []), ...drops.under(row).map((text) => make("p", "", text)), keys);
       item.append(name);
       if (row.state) {
         const state = make("span", "", row.state);

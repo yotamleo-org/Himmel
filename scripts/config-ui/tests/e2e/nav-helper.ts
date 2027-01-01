@@ -18,7 +18,6 @@ export async function openArea(page: Page, area: string) {
 
 export async function openPage(page: Page, id: string) {
   const area = await link(page, id).getAttribute("data-area");
-  // The only page of an area has no link of its own: the area button opens it.
   if (area && await page.locator(`#pages a[data-area="${area}"]`).count() === 1) return openArea(page, area);
   if (area && await page.locator(`#pages [data-open-area="${area}"]`).getAttribute("aria-current") !== "true") await openArea(page, area);
   await link(page, id).click();

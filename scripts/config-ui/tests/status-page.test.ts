@@ -1327,6 +1327,47 @@ test("Now deduplicates realistic order, synthetic faster mirror, cap, multi-piec
   expect(filterNowItems(items, { nq: "L2" }).shown.map((x) => x.title)).toEqual(["Bundle export fixes"]);
 });
 
+test("14220: Now says why a line is let go or not known, and keeps a merged line until its ticket is closed", () => {
+  const copies = ["Landed, source broken", "Rest not found", "Source broken, a chief has it"].map((text, i) => piece(`c${i}`, { text }));
+  const m = { ...withWork({ running: copies, waiting: [], dropped: [], faster: [] }), tickets: [], top: null, order: { title: "The order of work", rows: [
+    { title: "On main", place: "front", state: "merged", wait: "its ticket to be closed", keys: ["PROJ-1"] },
+    { title: "Closed", place: "front", state: "merged", keys: ["PROJ-2"] },
+    { title: "Chief wrote merged", place: "front", state: "merged", wait: "its ticket to be closed", note: "MERGED: today", keys: ["PROJ-8"] },
+    { title: "Rest not seen", place: "front", state: "part on main", why: "GitHub could not be read, so more of it may be open", keys: ["PROJ-9"] },
+    { title: "Rest blocked", place: "front", state: "part on main", wait: "PROJ-11 to be on main", keys: ["PROJ-10"] },
+    { title: "Rest blocked, chief wrote", place: "front", state: "part on main", wait: "PROJ-11 to be on main", note: "PART ON MAIN: one half", keys: ["PROJ-12"] },
+    { title: "Landed, source broken", place: "front", state: "not known", why: "GitHub could not be read", unread: true, landed: true, keys: ["PROJ-13"] },
+    { title: "Landed, chief wrote merged", place: "front", state: "not known", why: "GitHub could not be read", unread: true, landed: true, note: "MERGED: today", keys: ["PROJ-15"] },
+    { title: "Rest not found", place: "front", state: "part on main, rest not found", why: "1 of its 2 tickets was not found in the Jira copy", keys: ["PROJ-16", "PROJ-98"] },
+    { title: "Rest not found, chief wrote merged", place: "front", state: "part on main, rest not found", why: "1 of its 2 tickets was not found in the Jira copy", wait: "a print", note: "MERGED: today", keys: ["PROJ-17", "PROJ-99"] },
+    { title: "Source broken, a chief has it", place: "front", state: "not known", why: "GitHub could not be read", unread: true, keys: ["PROJ-14"] },
+    { title: "Bare let go", place: "front", state: "not known", note: "LET GO", keys: [] },
+    { title: "Source broken", place: "front", state: "not known", why: "the live sessions could not be read", unread: true, keys: ["PROJ-3"] },
+    { title: "Source broken, chief wrote", place: "front", state: "not known", why: "the live sessions could not be read", unread: true, note: "NEXT: Low, after the print.", keys: ["PROJ-4"] },
+    { title: "Quiet", place: "front", state: "not known", why: "no sign of work on it", keys: ["PROJ-5"] },
+    { title: "Closed unbuilt", place: "front", state: "let go", why: "closed in Jira as Duplicate", note: "BEING BUILT: half done", keys: ["PROJ-6"] },
+    { title: "Chief let it go", place: "front", state: "let go", why: "closed in Jira as Duplicate", note: "LET GO: superseded.", keys: ["PROJ-7"] },
+  ] } };
+  expect(nowItems(m).map((x) => [x.title, x.stateLabel, x.note, x.onMain])).toEqual([
+    ["On main", "waits for its ticket to be closed", "", "on main"],
+    ["Chief wrote merged", "waits for its ticket to be closed", "today", "on main"],
+    ["Rest not seen", "part on main", "Part on main: GitHub could not be read, so more of it may be open", ""],
+    ["Rest blocked", "part on main, waits for PROJ-11 to be on main", "", ""],
+    ["Rest blocked, chief wrote", "part on main, waits for PROJ-11 to be on main", "one half", ""],
+    ["Landed, source broken", "not known", "Not known: GitHub could not be read", ""],
+    ["Landed, chief wrote merged", "not known", "today · Not known: GitHub could not be read", ""],
+    ["Rest not found", "part on main, rest not found", "Not found: 1 of its 2 tickets was not found in the Jira copy", ""],
+    ["Rest not found, chief wrote merged", "part on main, rest not found, waits for a print", "today · Not found: 1 of its 2 tickets was not found in the Jira copy", ""],
+    ["Source broken, a chief has it", "runs", "", ""],
+    ["Bare let go", "let go", "Let go: no reason is written down", ""],
+    ["Source broken", "not known", "Not known: the live sessions could not be read", ""],
+    ["Source broken, chief wrote", "next", "after the print.", ""],
+    ["Quiet", "nobody has it", "", ""],
+    ["Closed unbuilt", "let go", "half done · Let go: closed in Jira as Duplicate", ""],
+    ["Chief let it go", "let go", "superseded.", ""],
+  ]);
+});
+
 test("Now names every pull request on hold across repos, running CI, otherLive, and unread sources", () => {
   const heldPr1 = { repo: "example/repo", number: 12, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-2", pullStep: "Checks running", hold: { reason: "Waiting for schema migration", who: "the chief", since: ago(5) }, scope: "here" };
   const heldPr2 = { repo: "example/other", number: 12, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-3", pullStep: "Waiting for you", who: "you", since: ago(2), note: "Needs your approval on export format", scope: "elsewhere" };
