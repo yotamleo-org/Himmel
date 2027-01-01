@@ -243,7 +243,9 @@ if cmp -s "$HIMMEL_STATE_DIR/luna-enrichment-sla.json" "$W/snap.keep"; then echo
 export LUNA_STATE_DIR="$W/lunastate" PMR_STATE="$W/pmr"
 mkdir -p "$LUNA_STATE_DIR" "$PMR_STATE"
 wm() {
-    find "$LUNA_VAULT_PATH/Clippings" -name '*.md' -exec touch -d "@$((NOW - $1))" {} +
+    local epoch=$((NOW - $1)) stamp
+    stamp=$(date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S) || return 1
+    TZ=UTC0 find "$LUNA_VAULT_PATH/Clippings" -name '*.md' -exec touch -t "$stamp" {} +
     printf '{"watermark_ts": "%s", "tier2_backlog": %s}\n' "$(date -u -d "@$((NOW - $1 - 60))" +%Y-%m-%dT%H:%M:%SZ)" "$2" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
 }
 contains "5 no watermark is OK not yet armed" "$(doctor C137)" "not yet armed"
