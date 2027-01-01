@@ -4522,6 +4522,10 @@ pair_merge_has() {
 pair_repo "$REG_BOTH" || exit 1
 pair_panel
 pair_merge_has "QE2 a met pair on the merge gate" "NOTE: k=2 met (google,openai)"
+mv "$tmp/scripts/handover/critic-pair.cjs" "$tmp/scripts/handover/blast-scope.cjs" "$tmp/scripts/cr/" \
+    && sed 's#/\.\./handover/#/../cr/#' "$tmp/scripts/lib/pair-scope.sh" > "$tmp/ps.tmp" && mv "$tmp/ps.tmp" "$tmp/scripts/lib/pair-scope.sh" || exit 1
+pair_merge_has "QE2 a checkout from before the move on the merge gate" "NOTE: k=2 met (google,openai)"
+pair_clears "QE2 a checkout from before the move clears" "pair=met:google,openai"
 rm -rf "$tmp"
 pair_repo "$REG_BOTH" || exit 1
 FM_BEHAV="gemini-api=timeout" pair_panel
