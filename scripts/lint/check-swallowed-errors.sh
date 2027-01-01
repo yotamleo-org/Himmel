@@ -82,20 +82,24 @@ scan() {
         n = 1; parts = ""; stack = ""
         for (i = 1; i <= length(line); i++) {
             c = substr(line, i, 1); two = substr(line, i, 2); top = substr(stack, length(stack))
-            if (c == "\\") { i++; continue }
+            if (c == "\\") { if (two != "\\$") i++; continue }
             if (two == "$(" || two == "${") { stack = stack "p"; parts = parts two; i++; continue }
             if (c == "\"") { stack = (top == "d") ? substr(stack, 1, length(stack) - 1) : stack "d"; parts = parts c; continue }
-            if (top == "d") { if (c == "$") parts = parts c; continue }
+            if (top == "d") {
+                if (c == "$") parts = parts c
+                if (substr(line, i, 11) == "2>/dev/null") { parts = parts "2>/dev/null"; i += 10 }
+                continue
+            }
             if (c == "\047") {
                 two = substr(line, i + 1); if (index(two, c)) two = substr(two, 1, index(two, c) - 1)
-                i += length(two) + 1; if (index(two, "2>/dev/null")) parts = parts two
+                i += length(two) + 1; if (index(two, "2>/dev/null") || index(two, "$(")) parts = parts two
                 continue
             }
             if (c == "(" || (c == "{" && (top == "p" || parts ~ /(\|\||&&)[ \t]*$/))) stack = stack "p"
             else if ((c == ")" || c == "}") && top == "p") stack = substr(stack, 1, length(stack) - 1)
             if (c == ";" && stack == "") { part[n++] = parts; parts = "" } else parts = parts c
         }
-        part[n] = parts
+        part[n] = parts (stack ~ /p/ ? ")" : "")
         for (i = 1; i <= n; i++) {
             sub(/^[ \t]+/, "", part[i])
             if (part[i] !~ pd) continue
@@ -105,14 +109,16 @@ scan() {
     }
     {
         s = $0; sub(/^[ \t]+/, "", s); sub(/\r$/, "", s)
-        shown = s; gsub(/\t/, "\\t", shown)
+        shown = s; gsub(/\t/, "␉", shown)
         is_comment = js ? (s ~ /^(\/\/|\/\*|\*)/) : (s ~ /^#/)
         ok = (index($0, "swallow-ok:") > 0)
         if (js) {
             if (!is_comment) {
                 t = s; gsub(/"([^"\\]|\\.)+"/, "\"s\"", t); gsub(/\047([^\047\\]|\\.)+\047/, "\"s\"", t); gsub(/`([^`\\]|\\.)+`/, "\"s\"", t)
                 sub(/[ \t]+\/\/.*$/, "", t); sub(/[ \t]*\/\*.*\*\/$/, "", t)
-                gsub(/(=>|function[^{]*\))[ \t]*\{[^{}]*\}/, "f", t); code = t
+                gsub(/(=>|function[^{]*\))[ \t]*\{[^{}]*\}/, "f", t)
+                if (inner && depth - 1 <= inner && sub(/^\}/, "", t)) { depth--; inner = 0 }
+                code = t
                 if (!ok && !prev_ok && (s ~ pv || s ~ pp || (depth > 0 && !inner && code ~ pr))) printf "%s\tcatch-value\t%d\t%s\n", F, NR, shown
                 if (depth > 0 && !inner && code ~ /(=>|function[^{]*\))[ \t]*\{$/) inner = depth
                 if (depth > 0) { depth += gsub(/\{/, "", t); depth -= gsub(/\}/, "", t); if (depth < 0) depth = 0 }

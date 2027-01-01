@@ -97,9 +97,12 @@ if [ "$RC" -eq 0 ]; then pass "a line that looks at the result is clean"; else f
 put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)"; b="$(cat y 2>/dev/null)" || return 1' 'a="$(cat x 2>/dev/null)"; b="$(cat y 2>/dev/null)"; rc=$?' \
     'a="$(cat x 2>/dev/null)" || return 1; b="$(cat y 2>/dev/null)"; rc=$?' \
     "a=\"\$(grep -F '(' x 2>/dev/null)\" || return 1; b=\"\$(cat y 2>/dev/null)\"" \
-    'a="$(cat x 2>/dev/null)" || { echo "this would exit 1"; a=""; }'
+    'a="$(cat x 2>/dev/null)" || { echo "this would exit 1"; a=""; }' \
+    'guest "c=\$(jq -r .x f 2>/dev/null); [ -n \"\$c\" ] || echo none"' \
+    'n=$(vm_ssh "find . -name x 2>/dev/null | wc -l" | tr -d " ")' \
+    'sum="$(cat x 2>/dev/null | jq -s --arg n "$(date)" '"'"
 run
-if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && ! has "g.sh:4" && has "g.sh:5" && has "g.sh:6"; then pass "a check of the second read does not cover the first"; else fail "two reads -> rc=$RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && ! has "g.sh:4" && has "g.sh:5" && has "g.sh:6" && has "g.sh:7" && has "g.sh:8" && has "g.sh:9"; then pass "a check of the second read does not cover the first"; else fail "two reads -> rc=$RC: $OUT"; fi
 put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return 0' 'b="$(cat x 2>/dev/null)" || continue'
 run
 if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3"; then pass "a silent way out is refused"; else fail "silent way out -> rc=$RC: $OUT"; fi
@@ -162,14 +165,18 @@ put scripts/x/inner.mjs 'try { a = read(); } catch (e) {' '  const size = () => 
 judged 0 "mjs: what a function inside the catch answers is not the answer of the catch"
 put scripts/x/outer.mjs 'try { a = read(); } catch (e) {' '  list.forEach((x) => {' '    note(x);' '  });' '  list.map(() => { note(e); }); return [];' '}'
 judged 1 "mjs: an answer after such a function is still seen" "outer.mjs:5: catch-value"
+put scripts/x/close.mjs 'try { a = read(); } catch (e) {' '  list.forEach((x) => {' '    if (x) {' '      note(x);' '    }' '  }); return [];' '}'
+judged 1 "mjs: an answer on the line that closes such a function" "close.mjs:6: catch-value"
 put scripts/x/words.mjs 'try { a = read(); } catch (e) {' "  return 'unknown';" '}'
 judged 0 "mjs: an answer that says it is unknown is clean"
 put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0)'
 { commit tab && g checkout -q main && g merge -q --ff-only t && g checkout -q t; } || fail "tab fixture"
 put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0) # other'
-judged 1 "a change behind a tab is seen" "tab.sh:2: default-zero: n=\$(wc -l x ||\\techo 0) # other"
+judged 1 "a change behind a tab is seen" "tab.sh:2: default-zero: n=\$(wc -l x ||␉echo 0) # other"
 put scripts/t3/tab.sh '#!/usr/bin/env bash' 'n=$(wc -l x || echo 0)'
 judged 1 "a tab that became a space is a change" "tab.sh:2: default-zero"
+put scripts/t3/tab.sh '#!/usr/bin/env bash' 'n=$(wc -l x ||\techo 0)'
+judged 1 "a tab that became a backslash and a t is a change" "tab.sh:2: "
 put scripts/t3/copy.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
 put scripts/t3/copy2.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
 put scripts/t3/old.sh '#!/usr/bin/env bash' 'exec bash scripts/t3/copy.sh'
