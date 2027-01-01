@@ -20,12 +20,10 @@ export function phaseGroups(m, items, held, all) {
   const open = collectOpenPrs({ ...m, sources: {} }) ?? [], mine = all ? open : open.filter((p) => p.scope === "here"), holds = new Map(held.map((h) => [h.key, h]));
   const by = new Map(), prs = new Map();
   for (const p of mine) {
-    // A hold can stand on the ticket alone; then the checks still give the bucket, and the hold has to win over it.
     const seen = prBucket(p), h = holds.get(prKeyOf(p.repo, p.number)), bucket = h && seen !== "red-check" && seen !== "conflict" ? (h.waitingYou ? "operator" : "hold") : seen;
     prs.set(prKeyOf(p.repo, p.number), bucket);
     by.set(bucket, [...(by.get(bucket) ?? []), p]);
   }
-  // Each thing once: a piece whose pull request has a row gets none of its own, and what it waits for goes on that row.
   const kept = [], said = new Map();
   for (const x of items) {
     const at = x.prs.map((p) => prKeyOf(p.repo, p.number)).filter((k) => prs.has(k));
@@ -39,7 +37,6 @@ export function phaseGroups(m, items, held, all) {
     return bucket === "hold" || bucket === "operator" ? h.reason : `On hold: ${h.reason}`;
   };
   const rows = (bucket, word) => (by.get(bucket) ?? []).map((p) => prRow(p, word, note(p)));
-  // The time of a hold is its own. Where only the checks have a time, the row says how long the pull request is open.
   const heldRows = (bucket, word) => (by.get(bucket) ?? []).map((p) => prRow(p, word, note(p), p.hold?.since ?? (prBucket(p) === bucket ? p.since : null)));
   const work = (bucket) => kept.filter((x) => x.bucket === bucket).map(workRow);
   const drafts = (by.get("upload") ?? []).filter((p) => p.draft), fresh = (by.get("upload") ?? []).filter((p) => !p.draft);
