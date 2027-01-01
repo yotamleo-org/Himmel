@@ -128,7 +128,7 @@ function renderCredit(credit) {
     return `<section class="card" data-credit-card><h2>API credit</h2><p class="sub">unknown (${esc(credit.reason)})</p></section>`;
   if (!credit.accounts.length) return "";
   return `<section class="card" data-credit-card><h2>API credit</h2><div class="tw"><table class="tbl" aria-label="API credit by account">` +
-    `<thead><tr><th>Account</th><th>state</th><th class="n">left</th><th>expires</th><th class="n">burn</th><th class="n">projected unused</th></tr></thead>` +
+    `<thead><tr><th>Account</th><th>state</th><th class="n">may spend</th><th>expires</th><th class="n">burn</th><th class="n">projected unused</th></tr></thead>` +
     `<tbody>${credit.accounts.map(creditRow).join("")}</tbody></table></div></section>`;
 }
 

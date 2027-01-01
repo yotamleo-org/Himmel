@@ -305,6 +305,20 @@ the same kind) or carry it on too far, and that, a `=` anywhere in a line, comme
 `$` word in an argument of several words, or a program's name inside brackets or quotes can also
 refuse a harmless call whose words name push, a force word and main.
 
+A known writer only writes its text argument down, so the four other rules do not read that text. The writers are
+`append-results.sh` (its bullet, unless it is a `READY-TO-SIGN` one), `owe.sh` (`--text`, `--reason`, `--ruling`) and the
+Jira CLI `scripts/jira/dist/index.js` (the text of `comment`, `--desc` of `create`, and `--desc` and `--description` of `edit`).
+A request gets this reading only when it is one plain call, `bash <script> …` or `node <script> …` as an argument list or as
+one shell line (`JIRA_PROJECT_KEY=<KEY>` may lead it), and the script resolves to that file inside the checkout the
+root-owned config names in `helper_update.checkout`. A shell line with an operator, a backtick, a `$(` or a `${`
+outside single quotes, or with any other assignment in front, is judged whole; a plain `$NAME` inside double quotes and
+an escaped `$`, backtick, quote or backslash run nothing and may stand in the text. A `$NAME` with a `[`, or with a
+`:` and a letter, right behind it is judged whole, because zsh works out what follows. What the results doc already holds is
+not read either, because that writer only adds a line to it. The program, every other argument, the
+text of every other file the request names and the stdin are judged as before; the script's own text is judged line by
+line. `main-history`, `oversize` and `never_remote_extra` still read everything. The request then goes to the operator,
+never past them.
+
 Config `never_remote_extra` only adds fnmatch patterns. A match answers
 `result=never-remote rule=<name>` (exit 5), is ledgered, and gives the operator no
 notice. It runs at request time and again at exec time.
@@ -541,13 +555,7 @@ closed until both are set. The one-time station step, after the op's VM proof ha
 `helper_update.checkout` to the station checkout's absolute path, and `helper_update.enabled` to `true`. A release
 that changes `never_remote.py` or a sudoers file still needs this command at a terminal.
 
-`helper_update.checkout` also names the one checkout whose `scripts/handover/chief-kit/brief-lint.sh` the
-`guards-off` rule treats as a reader of its brief. `helper_update.lint_sha256` pins that script's bytes:
-`install.sh` writes it from the checkout it runs from, replacing the previous value. If that checkout has no
-`brief-lint.sh`, the old value stays, and a missing script never matches it. The exception applies only to a
-single-line command that runs that script on one brief, with both fields set and the bound script matching the pin. In
-every other case the request is judged by the whole-word rule. Re-run `install.sh` after `brief-lint.sh` changes;
-a `helper-update` carries no copy of it and leaves the pin as it was. A run that is killed is
+A run that is killed is
 restored by the next call of the op, unless someone has installed since: a terminal re-install more than 305 s after the run started is never rolled back, and the op tells installs apart by file change time, so one inside that window is restored over.
 
 ## Turning it off
