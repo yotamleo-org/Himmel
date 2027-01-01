@@ -25,6 +25,7 @@ import (
 	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
+	identicalretry "himmel/core/internal/guards/guard-identical-denied-retry"
 	prliteral "himmel/core/internal/guards/guard-pr-check-literal"
 	phimark "himmel/core/internal/guards/phi-read-mark"
 	quietrun "himmel/core/internal/guards/require-quiet-run"
@@ -65,6 +66,9 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
 	"guard-pr-check-literal.sh":      plain(prliteral.Check),
 	"require-quiet-run.sh":           plain(quietrun.Check),
+
+	"guard-identical-denied-retry.sh": plain(identicalretry.Check),
+
 	"block-edit-live-settings.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		if shell.LocaleFrom(in.Env).Unsure(string(in.Payload)) {
 			return guards.Decision{}, guards.ErrNoAnswer
