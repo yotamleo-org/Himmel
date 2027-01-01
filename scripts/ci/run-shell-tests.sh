@@ -883,26 +883,24 @@ _suite_lock_queue_brand() {
 
 suite_lock_queue_join() {
   local qdir="${SUITE_LOCK_DIR}.q"
-  local tdir="$qdir/$$"
+  local tdir="$qdir/$$" new="$qdir/.new.$$"
   local _stamp
   mkdir -p "$qdir" 2>/dev/null || {
     printf 'NOTE: could not create the waiter queue directory %s — proceeding without a FIFO ticket (fairness is a nicety, not a gate).\n' \
       "$qdir" >&2
     return 0
   }
-  if ! mkdir "$tdir" 2>/dev/null; then
-    if _suite_lock_queue_ticket_dead "$tdir" && _suite_lock_drop "$tdir" && mkdir "$tdir" 2>/dev/null; then
-      :
-    else
-      printf 'NOTE: could not allocate a FIFO waiter ticket at %s — proceeding without one (fairness is a nicety, not a gate).\n' \
-        "$tdir" >&2
-      return 0
-    fi
-  fi
+  _suite_lock_drop "$new" 2>/dev/null
   _stamp=$(_suite_lock_now_ns)
-  if ! _suite_lock_queue_brand "$tdir" "$_stamp" "$SUITE_QUEUE_STALE_AFTER"; then
-    rmdir "$tdir" 2>/dev/null
+  if ! mkdir "$new" 2>/dev/null || ! _suite_lock_queue_brand "$new" "$_stamp" "$SUITE_QUEUE_STALE_AFTER"; then
+    rmdir "$new" 2>/dev/null
     printf 'NOTE: could not brand the FIFO waiter ticket at %s — proceeding without one (fairness is a nicety, not a gate).\n' \
+      "$tdir" >&2
+    return 0
+  fi
+  if [ -e "$tdir" ] && ! { _suite_lock_queue_ticket_dead "$tdir" && _suite_lock_drop "$tdir"; } || ! mv "$new" "$tdir" 2>/dev/null; then
+    _suite_lock_drop "$new"
+    printf 'NOTE: could not allocate a FIFO waiter ticket at %s — proceeding without one (fairness is a nicety, not a gate).\n' \
       "$tdir" >&2
     return 0
   fi
