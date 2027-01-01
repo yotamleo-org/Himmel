@@ -262,7 +262,8 @@ jobs:
           node scripts/qa/qa-test-record.mjs check --diff HEAD^1..HEAD
       - id: commit-lint
         name: Lint commit messages in the PR range
-        if: ${{ !cancelled() }}
+        # A merge_group event names no author, so a change without a ticket from dependabot or from outside would fail here.
+        if: ${{ !cancelled() && github.event_name != 'merge_group' }}
         timeout-minutes: 10
         env:
           TICKET_ID_REQUIRED: '1'

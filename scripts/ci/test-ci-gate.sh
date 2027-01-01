@@ -178,6 +178,12 @@ if wrong:
 else:
     ok("C8 each required check reports to a merge queue from exactly one workflow")
 
+step = re.search(r"^      - id: commit-lint\n(?:        .*\n)+", ci, re.M)
+if step and "        if: ${{ !cancelled() && github.event_name != 'merge_group' }}\n" in step.group(0):
+    ok("C9 a merge queue takes a change without a ticket from dependabot or from outside")
+else:
+    bad("C9 commit-lint runs in a merge queue, where no author is named")
+
 sys.exit(1 if fails else 0)
 PY
 rc=$?

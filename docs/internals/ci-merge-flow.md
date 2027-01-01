@@ -26,6 +26,7 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 `merge_group` is the event GitHub sends for an entry of a merge queue. Without a queue it never comes, so these parts do nothing today:
 
 - `ci.yml` runs in full for the entry. Its last job `tests` passes on the verdict of `ci-gate`, and the three scans and `lint` report under their own names.
+- That run leaves the commit titles out: the event names no author, so a change without a ticket from dependabot or from outside would fail and hold up everybody behind it.
 - `codeowner-review-gate.yml` and `lockfile-release-age.yml` start with their job skipped, which counts as passed: the pull request already passed both.
 - `pr.yml` must not get the event: it compares the two parents of a pull request's merge commit.
 
