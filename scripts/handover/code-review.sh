@@ -114,16 +114,8 @@ next_model() {
 }
 
 record() {
-  local branch="$1" commit="$2" model="$3" writer="$4" common
-  model_ok "$model" || usage
-  model_ok "$writer" || usage
-  case "$branch" in *'"'*) usage ;; esac
-  git check-ref-format "refs/heads/$branch" || usage
-  [ "$(git rev-parse --verify -q "$commit^{commit}")" = "$commit" ] || { echo "code-review: $commit is not a full commit of this project" >&2; return 2; }
-  common="$(git rev-parse --path-format=absolute --git-common-dir)" || return 2
-  printf '{"kind":"avail","ts":"%s","branch":"%s","head":"%s","model":"reader","status":"ok","artifact":"diff","perspective":"off","responding_model":"%s","writer_model":"%s"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$branch" "$commit" "$model" "$writer" >> "$common/cr-critic-scores.jsonl" || return 2
-  echo "recorded: $model read $commit and left no open finding"
+  [ "$(git rev-parse --verify -q "$2^{commit}")" = "$2" ] || { echo "code-review: $2 is not a full commit of this project" >&2; return 2; }
+  bash "$here/record-review.sh" reader "$@"
 }
 
 case "${1:-}" in

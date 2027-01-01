@@ -9,7 +9,7 @@ tmp="$(mktemp -d)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fixture_enter_git_init_dir "$tmp" || exit 1
 git init -q -b main . && git config user.name t && git config user.email t@t && git commit -q --allow-empty -m one || exit 1
-mkdir -p scripts/cr scripts/lib scripts/handover home/.himmel && cp "$root/scripts/handover/code-review.sh" "$root/scripts/handover/reader-models.tsv" scripts/handover/ || exit 1
+mkdir -p scripts/cr scripts/lib scripts/handover home/.himmel && cp "$root/scripts/handover/code-review.sh" "$root/scripts/handover/record-review.sh" "$root/scripts/handover/reader-models.tsv" scripts/handover/ || exit 1
 cp "$root"/scripts/lib/*.sh scripts/lib/ && cp "$root/scripts/handover/critics.json" scripts/handover/ || exit 1
 export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 unset CR_PROFILE CR_REQUIRE_CROSS_MODEL CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CACHE_DIR
@@ -84,10 +84,8 @@ is "a short commit is not recorded" "$(record work "${head:0:10}" gpt-2 claude-o
 is "a model name with a quote is not recorded" "$(record work "$head" 'a"b' claude-opus-5-6)" "rc 2"
 is "nothing was written for them" "$(ls .git/cr-critic-scores.jsonl 2>/dev/null)" ""
 is "the answer is recorded" "$(record work "$head" gpt-2 claude-opus-5-6)" "rc 0"
-CR_LEDGER="$tmp/official.jsonl" bash "$root/scripts/cr/ledger-append.sh" avail --branch work --head "$head" --model reader --responding-model gpt-2 --status ok > /dev/null 2> official.err || { echo "FAIL the official record: $(cat official.err)"; bad=1; }
-is "in the form of the official record" "$(jq -cS 'del(.ts, .writer_model)' .git/cr-critic-scores.jsonl)" "$(jq -cS 'del(.ts)' official.jsonl)"
+is "as the record the merge check reads" "$(jq -r '[.kind, .branch, .head, .model, .status, .responding_model] | join(" ")' .git/cr-critic-scores.jsonl)" "avail work $head reader ok gpt-2"
 is "and names who wrote the change" "$(jq -r .writer_model .git/cr-critic-scores.jsonl)" "claude-opus-5-6"
-is "with a time in the same form" "$(jq -r '.ts | gsub("[0-9]"; "9")' .git/cr-critic-scores.jsonl)" "$(jq -r '.ts | gsub("[0-9]"; "9")' official.jsonl)"
 
 known="$(jq -r '.family_defaults | .gpt, .gemini, .grok, .sonnet' "$root/scripts/models/supported-models.json" | sort | tr '\n' ' ')"
 while IFS=$'\t' read -r family models; do

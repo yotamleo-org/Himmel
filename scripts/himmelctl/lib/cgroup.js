@@ -19,6 +19,7 @@ const WARDEN_FLAG = '"$HOME/.himmel/state/cgroup-warden.observe"';
 const WARDEN_WANTS = `"$HOME/.config/systemd/user/default.target.wants/${WARDEN_UNIT}"`;
 const CLASSES_SHELL = 'sed -n \'s/^ *"\\(t3code[^"]*\\)": "\\([a-z]*\\)",\\{0,1\\}$/Id=\\1\\nWardenClass=\\2\\n/p\' "$HOME/.himmel/state/cgroup-warden/classes.json"';
 const RESET_PROPS = ['MemoryHigh=infinity', 'MemoryMax=infinity', 'MemorySwapMax=infinity', 'MemoryLow=0', 'CPUWeight=100'];
+const DESKTOP_RESET_PROPS = ['MemoryLow=0'];
 const SLICE_RESET_PROPS = RESET_PROPS.concat(['CPUQuota=', 'IOWeight=100']);
 const BATCH_PREFIX = 'himmel-batch';
 const WARDEN_SLICE_DROPINS = ['CPUWeight', 'CPUQuota', 'IOWeight', 'MemoryHigh', 'MemoryMax'];
@@ -359,10 +360,10 @@ function capture(stage, step, o) {
   for (const u of s.units) {
     if (!live[u]) throw new Error(`REFUSED: the show output has no block for ${u}`);
   }
-  const units = {};
+  const units = Object.create(null);
   for (const u of s.units) {
     const want = Object.keys(s.props[u] || {}).concat(u.endsWith('.service') && s.kind !== 'warden-enable' ? SERVICE_PROPS : []);
-    units[u] = {};
+    units[u] = Object.create(null);
     for (const k of want) {
       if (live[u][k] === undefined) throw new Error(`REFUSED: the show output has no ${k} for ${u}`);
       units[u][k] = live[u][k];
@@ -813,11 +814,14 @@ function restoreOomAdj(unit, dir, env) {
   return failures;
 }
 
-function revertRuntimeCaps(unit, env, sc) {
-  const runtime = env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`;
-  const dir = path.join(runtime, 'systemd', 'user.control', `${unit}.d`);
+function runtimeDropins(unit, env) {
+  return path.join(env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`, 'systemd', 'user.control', `${unit}.d`);
+}
+
+function revertRuntimeCaps(unit, env, sc, props = WARDEN_SLICE_DROPINS) {
+  const dir = runtimeDropins(unit, env);
   let failures = '';
-  for (const prop of WARDEN_SLICE_DROPINS) {
+  for (const prop of props) {
     try {
       fs.rmSync(path.join(dir, `50-${prop}.conf`), { force: true });
     } catch (err) {
@@ -835,12 +839,18 @@ function reset(o) {
   let stdout = '';
   let stderr = '';
   for (const t of touchedUnits(env, o.cls)) {
-    if (!fs.existsSync(t.dir)) continue;
-    const armed = t.capped && t.unit === `${BATCH_PREFIX}.slice`;
-    if (armed) {
+    if (!fs.existsSync(t.dir)) {
+      const prop = { desktop: 'MemoryLow', idle: 'CPUWeight' }[t.cls];
+      const backWhenReopened = prop && fs.existsSync(path.join(runtimeDropins(t.unit, env), `50-${prop}.conf`));
+      if (backWhenReopened) stderr += revertRuntimeCaps(t.unit, env, sc, [prop]);
+      continue;
+    }
+    if (t.cls === 'idle') {
+      stderr += revertRuntimeCaps(t.unit, env, sc, ['CPUWeight']);
+    } else if (t.capped && t.unit === `${BATCH_PREFIX}.slice`) {
       stderr += revertRuntimeCaps(t.unit, env, sc);
     } else {
-      const set = sc(['set-property', '--runtime', t.unit, ...(t.capped ? SLICE_RESET_PROPS : RESET_PROPS)]);
+      const set = sc(['set-property', '--runtime', t.unit, ...(t.capped ? SLICE_RESET_PROPS : t.cls === 'desktop' ? DESKTOP_RESET_PROPS : RESET_PROPS)]);
       if (set.status !== 0) stderr += `FAIL ${t.unit}: ${set.error ? set.error.message : set.stderr}\n`;
     }
     if (t.oomAdj) stderr += restoreOomAdj(t.unit, t.dir, env);
