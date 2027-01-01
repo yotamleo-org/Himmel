@@ -116,7 +116,7 @@ fi
 mkdir "$tmp/payload" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
 mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
-tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about=""
+tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about="" unsaved=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
 pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) |^provider=/ { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
 audit() {
@@ -138,10 +138,11 @@ audit() {
 on_exit() {
     local rc=$?
     trap - EXIT INT TERM
-    if [ -n "$pool_pid" ]; then
-        kill -TERM "$pool_pid" 2>/dev/null
+    [ -z "$pool_pid" ] || kill -TERM "$pool_pid" 2>/dev/null
+    if [ -n "$unsaved" ]; then
+        for _ in 1 2 3 4 5; do [ -n "$pool_pid" ] && kill -0 "$pool_pid" 2>/dev/null || break; sleep 1; done
         read_machine
-        [ -z "$home" ] || [ -z "$machine" ] || keep_raw
+        [ -z "$machine" ] || keep_raw
     fi
     if [ "$rc" != 0 ]; then
         rm -rf "${out:?}"/*
@@ -660,7 +661,7 @@ take_answer() {
 }
 last_line() {
     {
-        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi | grep -vE '^[{].*"(exitCode|stdout|stderr|type)":'
+        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi | grep -vE '^[{].*("(exitCode|stdout|stderr)":|"type": ?"(stdout|stderr|exit)")'
         decode stdout
         echo
         grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
@@ -714,6 +715,7 @@ ask() {
         printf '%s' "$caps" >>"$tmp/payload/meta" && cp "$tmp/payload/meta" "$sent/meta" || refuse "cannot write the payload"
     while :; do
         : >"$tmp/stdout" && : >"$tmp/stderr" || refuse "cannot write the output"
+        unsaved=1
         "${pool[@]}" --timeout "$secs" --wait-secs "$((until > SECONDS ? until - SECONDS : 0))" --payload "$tmp/payload" -- bash keeper.sh </dev/null >"$tmp/stdout" 2>"$tmp/stderr" &
         pool_pid=$!
         relay
@@ -736,7 +738,8 @@ ask() {
     done
     address="" about=""
     read_machine
-    ! take_answer || return 0
+    ! take_answer || { unsaved=""; return 0; }
+    unsaved=""
     [ -z "$machine" ] || keep_raw
     case "$place:$rc:$said" in
         *:0:* | *:91:*) why="$why${about:+, $about}"; return 1 ;;
@@ -745,6 +748,7 @@ ask() {
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
         boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
     esac
+    [[ -z "$said" || "$about" != "its output could not be kept"* ]] || said="$said, its output could not be kept"
     why="${said:-the run ended with exit $rc${about:+, $about}}"
     return 1
 }

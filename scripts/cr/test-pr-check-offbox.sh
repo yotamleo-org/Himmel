@@ -417,7 +417,7 @@ while [ "$1" != --payload ]; do shift; done
 does=$(sed -n "$(wc -l <"$d/$me.calls" | tr -d " ")p" "$d/$me.does" 2>/dev/null)
 case "$does" in
     "" | answer* | half*) ;;
-    hang) echo "boat-pool: started bx_1 (slot s1)" >&2; echo "so far"; : >"$d/hangs"; exec sleep 60 ;;
+    hang) echo "boat-pool: started bx_1 (slot s1)" >&2; echo "so far"; trap "echo last words; exit 143" TERM; : >"$d/hangs"; while :; do sleep 0.1; done ;;
     *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; [ ! -e "$d/$me.prints" ] || cat "$d/$me.prints"; exit "$rc" ;;
 esac
 if [ "$me" = google ]; then echo "google-pool: leased g1 203.0.113.1" >&2; else echo "boat-pool: started bx_1 (slot s1)" >&2; fi
@@ -1297,6 +1297,9 @@ case_raw_kept() {
     printf '{"error":"made up"}\n' >"$STUB/boat.prints"
     again
     check "raw-kept: an answer of another form is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    printf '{"type":"error","message":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error of another form is shown" no_result "the run ended with exit 1" 'its last line: {"type":"error","message":"made up"}'
     : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: provider=boat machine=bx_9 commit=none exit=125\n' "$started" >"$STUB/boat.does"
     again
     check "raw-kept: the pool's closing line is not a reason" no_result "the run ended with exit 125" "$none"
@@ -1322,7 +1325,7 @@ case_raw_kept() {
     printf '%s\n' '0 1 leased ../../g\033[1m 203.0.113.1' >"$STUB/google.does" && : >"$STUB/google.calls"
     again google
     check "raw-kept: a machine's name cannot lead out of the folder" grep -qxE '[0-9]{8}T[0-9]{6}Z-______g__1m-[0-9]+' <<<"$(kept_raw)"
-    echo hang >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    rm -rf "$lost" && echo hang >"$STUB/boat.does" && : >"$STUB/boat.calls"
     OUT="$CASE/out-hang"
     (cd "$WT" && exec env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE/tmp" HIMMEL_REPO="$ANCHOR" "$CLIENT_BASH" "$CLIENT" run --mode all --order boat \
         --base "$BASE" --head "$(git rev-parse HEAD)" --jobs-file "$CASE/jobs" --jobs 1 --js-jobs 1 --out "$OUT") >"$CASE/stdout" 2>"$CASE/err" &
@@ -1332,7 +1335,7 @@ case_raw_kept() {
     wait "$pid"
     rc=$?
     check "raw-kept: an interrupted run: exit 143" rc_is 143
-    check "raw-kept: an interrupted run is kept" grep -qx "so far" "$lost/$(kept_raw)/stdout"
+    check "raw-kept: an interrupted run is kept" test "$(cat "$lost/$(kept_raw)/stdout")" = "so far"$'\n'"last words"
     rm -rf "$lost"
     for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old" || exit 1; done
     echo half1 >"$STUB/boat.does" && : >"$STUB/boat.calls"
@@ -1342,6 +1345,9 @@ case_raw_kept() {
     rm -rf "$lost" && : >"$lost" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: a folder that cannot be made is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+    printf '{"stdout":"","stderr":"offbox-guest: cannot look\\n","exitCode":1}\n' >"$STUB/boat.prints" && echo "0 1 $started" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: it is said after the keeper's own reason too" nothing 75 "no result from a test machine (boat: cannot look, its output could not be kept)"
     rm "$lost" && mkdir "$CASE/elsewhere" && ln -s "$CASE/elsewhere" "$lost" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: nothing is kept behind a link" test -z "$(ls -A "$CASE/elsewhere")"
