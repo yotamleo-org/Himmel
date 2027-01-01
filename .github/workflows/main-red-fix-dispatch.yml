@@ -1,18 +1,8 @@
 name: Main Red Fix Dispatch
 
-# ci.yml's push run on main waits behind the one already running, so after a
-# fix for a red main merges, its proof can be a whole run away while the fleet
-# waits on it. A merged PR that carries the `fixes-main-red` label, or a
-# `Fixes-main-red:` line in its body, dispatches ci.yml on main at once.
-#
-# Trigger: a push to main, not a PR event. GitHub blocks pull_request_target in
-# public repos without an event-policy exception, and a pull_request run for a
-# merged fork PR gets a read-only token. A push run uses main's copy of this file
-# with this repo's token, for every merged PR, fork or not.
 on:
   push:
     branches: [main]
-  # Manual: the same dispatch with no PR (`gh workflow run main-red-fix-dispatch.yml`).
   workflow_dispatch:
 
 permissions:

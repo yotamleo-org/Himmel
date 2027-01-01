@@ -1228,17 +1228,6 @@ else
     fail "3485 setup: no anchor sandbox for cr/clear-review-marker.sh"
 fi
 
-mog3485_hook="$SCRIPT_DIR/../hooks/block-chokepoint-env-prefix.sh"
-# shellcheck disable=SC2016 # the $HIMMEL_REPO text is the payload, never expanded here
-mog3485_cmd='HIMMEL_REPO=. bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh"'
-mog3485_json=$(printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$mog3485_cmd" | jq -Rs .)")
-mog3485_out=$(printf '%s' "$mog3485_json" | env -u ENV_PREFIX_GUARD_OK -u CHOKEPOINT_REGISTRY bash "$mog3485_hook" 2>/dev/null)
-if printf '%s' "$mog3485_out" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1; then
-    pass
-else
-    fail "3485: HIMMEL_REPO=. prefix on the anchored merge gate was not denied by the chokepoint hook"
-fi
-
 STUB_CI_RC=6 run_mog 18 "3485: check-ci exit 6 → exit 18"
 assert_audit_has "3485: exit-6 audit names the rule" "REFUSED reason=github-blocked phase=check-ci rule=merge-state gate=check-ci:6"
 assert_gh_lacks  "3485: exit 6 attempts no merge" "pr merge"

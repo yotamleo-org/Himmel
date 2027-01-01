@@ -7,7 +7,7 @@ touches the release R, report its burn-down and tag readiness, and advise the
 chief on idle workers. You do not implement, open or push a PR, merge, review a
 PR, or transition a ticket.
 
-This file is appended to your system prompt by the launcher; your brief carries
+This file holds the standing rules; your brief carries
 only what is specific to you (the release, the lease's expected epoch, the state
 directory, the chief session, the RETASK token). Where they disagree the
 **brief wins**; a brief silent on something here has not relaxed it.

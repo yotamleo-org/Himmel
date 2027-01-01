@@ -1,48 +1,7 @@
 #!/usr/bin/env bash
 # scripts/cr/pr-check-env.sh - resolve /pr-check's CR_* / HIMMEL_DOC_FRESHNESS
 # flags for the orchestrating session.
-#
-# WHY a script and not a bash fence: .claude/commands/pr-check.md's flag-
-# resolution fences source scripts/lib/load-dotenv.sh with
-#   . "${CLAUDE_PROJECT_DIR:?}"/scripts/lib/load-dotenv.sh
-# — a runtime-determined path passed to `.` (source). Claude Code's
-# worktree-isolation guard statically refuses that shape (it cannot verify a
-# sourced path that depends on an env var), and CLAUDE_PROJECT_DIR is unset in
-# Bash-tool shells anyway. Moving the source into a script whose OWN location
-# resolves the himmel root sidesteps both problems.
-#
-# The --root pin below is load-bearing: the .env that steers
-# gate policy is himmel's, never the reviewed repo's, and the gitignored .env
-# exists ONLY in the primary checkout, never a linked worktree. Preserve the
-# pin exactly - _load_dotenv_primary_for, never a bare --root.
-#
-# Usage:
-#   bash scripts/cr/pr-check-env.sh [VAR ...]
-# With no arguments, resolves the runbook's full set, in this order:
-#   CR_PROFILE CR_CLAUDE_AGENTS CR_REQUIRE_CROSS_MODEL HIMMEL_DOC_FRESHNESS
-#
-# Stdout contract - one line per requested variable, in the order requested:
-#   pr-check-env: <NAME>=<value>
-# An unset/empty variable prints the runbook's own documented placeholder for
-# that variable when one exists (currently only CR_CLAUDE_AGENTS, per step 3.5:
-# "<unset: inline adjudication, no Claude reviewer agents>");
-# every other variable prints an empty value, same as the fences it replaces.
-# When CR_REQUIRE_CROSS_MODEL is among the requested names, one extra line
-# follows it:
-#   pr-check-env: CR_REQUIRE_CROSS_MODEL_NORMALISED=<0|1>
-# using the exact truthiness rule as clear-review-marker.sh gate 3b and the
-# step-2.5 docs-audit fence (1|true|on|yes, case-insensitive, trimmed).
-#
-# Process env wins over .env - load_dotenv is non-clobbering, so a value
-# already live in the environment is never overwritten.
-#
-# A copy that is not $HIMMEL_REPO's hands off to the anchor's copy first
-# (below).
-#
-# Exit: 0 = resolved (even when every variable is unset); 2 = an argument is
-# not a plausible env var name (^[A-Za-z_][A-Za-z0-9_]*$), or the anchor
-# hand-off failed closed (HIMMEL_REPO unset/empty, no anchor copy, or a
-# second hand-off).
+# Exit: 0 resolved, 2 bad variable name or a refused anchor hand-off.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -75,7 +34,9 @@ Resolves /pr-check's CR_* / HIMMEL_DOC_FRESHNESS flags via load-dotenv.sh,
 pinned to the primary checkout's .env. Prints one
 "pr-check-env: NAME=value" line per requested variable, in order. No args =
 the runbook's default set (CR_PROFILE CR_CLAUDE_AGENTS CR_REQUIRE_CROSS_MODEL
-HIMMEL_DOC_FRESHNESS).
+HIMMEL_DOC_FRESHNESS). A value already in the environment wins over .env.
+With CR_REQUIRE_CROSS_MODEL a CR_REQUIRE_CROSS_MODEL_NORMALISED=<0|1> line follows.
+Exit: 0 resolved (also when unset), 2 bad variable name or a refused anchor hand-off.
 EOF
 }
 

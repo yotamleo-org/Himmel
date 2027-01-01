@@ -139,7 +139,7 @@ After Tracking, update the pipeline-owned `## Pipeline Digest` section of `<vaul
 
 - **Skill invocations**: when this runbook says "use the `obsidian:obsidian-markdown` skill", invoke them via the `Skill` tool with the literal name as the `skill` argument. Do NOT write `[[skill-name]]` wikilink syntax into any file or treat it as a skill reference — that's vault-link syntax, not skill-invocation syntax.
 
-- **For OFM syntax** (wikilinks, callouts, properties): prefer the `obsidian:obsidian-markdown` skill if installed. If the user has only the conservative subset installed (no `obsidian:` plugin), use this fallback: `[[link-target]]` for wikilinks, `> [!note]\n> body` for callouts, YAML frontmatter for properties. Do NOT invent syntax beyond this subset — if uncertain, write plain markdown and log `triage-clips: <clip> — used plain markdown for OFM construct (install kepano/obsidian-skills for full OFM support)`.
+- **For OFM syntax** (wikilinks, callouts, properties): use the `obsidian:obsidian-markdown` skill if the user has it. If not, use only this subset: `[[link-target]]` for wikilinks, `> [!note]\n> body` for callouts, YAML frontmatter for properties. Do NOT invent syntax beyond this subset — if uncertain, write plain markdown and log `triage-clips: <clip> — used plain markdown for OFM construct`.
 
 - This command is autonomous by design. Do NOT ask the user for confirmation between phases or per clip — the design contract is "runs end-to-end and reports."
 

@@ -1,29 +1,26 @@
 #!/usr/bin/env bash
 # billed-exempt: API-lane bridge; the chief or a worker invokes it for one class sweep and the API-credit ledger meters it
 # Haiku bulk-child process bridge on the API lane, for ONE task class: read-only class-sweep site
-# enumeration. The caller gives a defect-class description and absolute file paths; one Haiku call returns the
-# sites (file:line) where the class occurs, as a bounded JSON artifact. It is a trusted-dispatch caller of
-# claude-api.sh and adds no launch path of its own.
-#
-# Usage: bulk-call.sh --task-id ID --class-file F --paths-file F --model haiku --max-budget-usd B
-#                     [--effort E] [--timeout SECS] [--kind single|batch]
-#        bulk-call.sh --cancel ID
-# Providers: --model haiku or claude-haiku-* runs through claude-api.sh with Read, Glob and Grep. A gpt luna, mini or
-#        nano model runs through openai-api.mjs and a gemini flash model through gemini-api.mjs: one tool-free prompt,
-#        billed to that provider's own account and ledger, with no file contents attached, and never on the
-#        subscription. --kind batch (a gemini flash model only) sends one request per listed file in ONE
-#        gemini-batch.mjs job at the batch rate and merges the sites.
-# Env:   whatever claude-api.sh needs (HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, ...); HIMMEL_API_TOOLS and
-#        HIMMEL_API_KIND are set here and a caller's value is ignored.
-# Out:   stdout = the artifact path (JSON, mode 600, under <disk temp root>/claude-<uid>/bulk-<ID>).
-#        status OK (exit 0) | DENIED | ERROR | INVALID | REFUSED | TIMEOUT | CANCELLED (exit 3);
-#        exit 2 = a usage refusal before any call; exit 4 = not a trusted dispatch. A refused or failed API call
-#        alerts inside claude-api.sh and never runs on the subscription: the fallback is off by default, and only
-#        HIMMEL_API_FALLBACK=on opts in.
-# Trusted dispatch: refused from a chief-spawned worker (HIMMEL_CONSOLE_LEG) and a chief relay
-# (HIMMEL_CONSOLE_RELAY), as write-verdict.sh and go.sh refuse them: a worker cannot spend the API credit on its own
-# authority, its chief launches the call.
+# enumeration.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+bulk-call.sh: one cheap model call listing the sites of a defect class. It bills API credit.
+Usage: bulk-call.sh --task-id ID --class-file F --paths-file F --model M --max-budget-usd B [--effort E] [--timeout SECS] [--kind single|batch]
+       bulk-call.sh --cancel ID
+--model: haiku or claude-haiku-* (with Read, Glob, Grep), a gpt luna, mini or nano model, or a gemini
+flash model (both tool-free, no file contents attached). --kind batch: gemini flash only, one request per file.
+Env: as the model's launcher (HIMMEL_API_LANE=on, and HIMMEL_API_ACCOUNT, HIMMEL_OPENAI_ACCOUNT or
+HIMMEL_GEMINI_ACCOUNT); HIMMEL_API_TOOLS and HIMMEL_API_KIND are set here.
+The subscription is used only with HIMMEL_API_FALLBACK=on or a HIMMEL_API_CHAIN that ends in sub;
+HIMMEL_API_FALLBACK=off always forbids it. Refused from a chief worker or relay.
+Stdout: the artifact path (--cancel: an acknowledgement). Exit: 0 OK; 3 DENIED, ERROR, INVALID,
+REFUSED, TIMEOUT or CANCELLED; 2 refused before any call, or the run could not be closed or its
+artifact written after it; 4 not a trusted dispatch.
+EOF
+  exit 2 ;;
+esac
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/qmd-bounded.sh

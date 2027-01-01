@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
 # install.sh — install the AFK sudo helper on ONE station.
-# Operator-run with sudo, on a test VM first; an agent never runs it.
-#
-#   sudo bash scripts/lib/afk-sudo/install.sh --user <login>
-#   sudo bash scripts/lib/afk-sudo/install.sh --uninstall
-#
-# Installs root-owned copies of afk_sudo.py (as /usr/local/libexec/himmel/afk-sudo),
-# approval_broker.py and never_remote.py (the run-kind floor, which a config cannot
-# remove), one sudoers rule letting <login> run exactly that
-# installed copy (checked with visudo -cf before it is moved into place), the
-# ledger /var/log/himmel/afk-sudo.jsonl, the state dir, and on first install the
-# TOTP seed, printed ONCE as an otpauth URI for the authenticator app, and a root-only
-# notice-bot.env for the notice bot's token (the bot root sends each request's
-# facts and nonce through; no request is filed while it holds no token), written from
-# notice-bot.env.template with a TELEGRAM_BOT_TOKEN= placeholder and never rewritten.
-# The station config /etc/himmel/afk-sudo.json is written from afk-sudo.json.template when absent;
-# over an existing config the keys it lacks are added (nested ones too), no existing value is
-# changed, and only key names are printed. It ships disabled with an empty
-# allowlist, mode allowlist and the run kind off (run.enabled false; the compiled
-# switch RUN_KIND_SHIPPED is on since slice 1b), the grant kind off (grant.enabled false) and the
-# station ops off (ops.enabled false); enabling any is a separate `sudoedit` by the operator.
-# The ops (scripts/station-ops) are copied root-owned to /usr/local/libexec/himmel/ops with a manifest.
-# A session talks to the installed helper through scripts/lib/afk-run (run kind) or
-# scripts/lib/afk-sudo-request (sudo kind); neither is installed here.
-# --uninstall removes the helper and the sudoers rule and keeps the config, the
-# seed, notice-bot.env, the state and the ledger.
 set -uo pipefail
 
 LIBEXEC=/usr/local/libexec/himmel
@@ -70,21 +45,16 @@ enable_cmd() {
     done
     echo "SUDO_EDITOR=nano sudoedit $f   (no editor found; install one first: $(pkg_hint nano))"
 }
-lint_pin() {
-    local f=$1/../../handover/chief-kit/brief-lint.sh
-    [ -f "$f" ] || return 0
-    "$PYTHON" -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$f"
-}
 install_config() {
-    local src=$1 cfg=$2 pin=${3:-} added
+    local src=$1 cfg=$2 added
     if [ ! -e "$cfg" ] && [ ! -L "$cfg" ]; then
         install -o root -g "$ROOT_GROUP" -m 0644 "$src/afk-sudo.json.template" "$cfg" || return 1
-        [ -n "$pin" ] || return 0
+        return 0
     fi
     # shellcheck disable=SC2016 # python source, not shell
     added=$("$PYTHON" -I -c '
 import json, os, stat, sys, tempfile
-tpl_path, cfg_path, pin = sys.argv[1:4]
+tpl_path, cfg_path = sys.argv[1:3]
 owner = int(os.environ.get("AFK_OWNER_UID", "0")) if os.geteuid() != 0 else 0
 def refuse(why):
     sys.exit("install.sh: refusing " + cfg_path + ": " + why + " (the helper refuses it too); fix it first")
@@ -115,10 +85,10 @@ def fill(dst, src, prefix):
             fill(dst[k], v, prefix + k + ".")
 fill(cur, tpl, "")
 hu = cur.get("helper_update")
-if pin and isinstance(hu, dict) and hu.get("lint_sha256") != pin:
-    hu["lint_sha256"] = pin
-    added = [k for k in added if k != "helper_update.lint_sha256"] + ["helper_update.lint_sha256"]
-if added:
+pinned = isinstance(hu, dict) and "lint_sha256" in hu
+if pinned:
+    del hu["lint_sha256"]
+if added or pinned:
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cfg_path), prefix=".afk-sudo.")
     try:
         os.fchmod(fd, st.st_mode & 0o7777)
@@ -143,10 +113,12 @@ if added:
         os.fsync(dfd)
     finally:
         os.close(dfd)
+if pinned:
+    print("install.sh: removed helper_update.lint_sha256 from " + cfg_path + ", nothing reads it any more", file=sys.stderr)
 print(" ".join(added))
-' "$src/afk-sudo.json.template" "$cfg" "$pin") || { echo "install.sh: the new keys were not added to $cfg; it is left as it was" >&2; return 1; }
+' "$src/afk-sudo.json.template" "$cfg") || { echo "install.sh: the new keys were not added to $cfg; it is left as it was" >&2; return 1; }
     if [ -n "$added" ]; then
-        echo "Set these keys in $cfg (other values untouched): $added"
+        echo "Added the new keys to $cfg (existing values untouched): $added"
     fi
 }
 install_notice_env() {
@@ -278,8 +250,7 @@ done
 tmp=$(mktemp "${TMPDIR:-/tmp}/afk-sudo.XXXXXX") || die "mktemp failed"
 trap 'rm -f "$tmp"' EXIT
 
-pin=$(lint_pin "$src") || die "cannot hash brief-lint.sh"
-install_config "$src" "$CONFIG" "$pin" || die "cannot install the config"
+install_config "$src" "$CONFIG" || die "cannot install the config"
 
 if [ ! -e "$SEED" ]; then
     (umask 077; "$PYTHON" -I -c 'import base64, secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())' > "$SEED.new") || die "cannot generate the seed"

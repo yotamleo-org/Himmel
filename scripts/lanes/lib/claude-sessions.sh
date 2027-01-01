@@ -1,53 +1,6 @@
 #!/usr/bin/env bash
-# scripts/lanes/lib/claude-sessions.sh - read every live claude
-# session's real argv boundaries instead of the flattened `pgrep -af` line
-# tick.sh and ceiling-conformance.sh used to scan. Free-text argv (a
-# -p/--append-system-prompt value containing the literal substring "-n X" or
-# "--autocompact 200000") could overwrite the real name/model/ceiling because
-# the old scan walked whitespace-split tokens over the WHOLE joined line,
-# last-match-wins. /proc/<pid>/cmdline is the real NUL-separated argv - a
-# free-text value is exactly one element there, so it can never look like a
-# "-n"/"--model"/"--autocompact" flag token no matter what it contains.
-# Sourced, not run (house shape: see burn-weights.sh).
-#
-# Where /proc is absent (macOS, git-bash) there is no real-argv source to
-# read, so this falls back to `pgrep -x claude` (bare pids, comm-exact -- the
-# same flag the primary path above uses) plus `ps -o pid=,args= -p <pids>`
-# for each matched pid's full argv, and prints a leading "# lossy" comment
-# line so callers can flag the degraded read. #1335: the previous
-# fallback (`pgrep -af`) relied on GNU pgrep's `-a`, which prints the full
-# argument list -- BSD pgrep (macOS) defines `-a` as "include ancestors"
-# instead and never prints args at all, so the old awk filter matched
-# nothing and a live fleet silently read as empty. CLAUDE_SESSIONS_PROC
-# overrides the procfs root (default: /proc), same seam shape as
-# HEADED_ARM_PROC in headed-arm.sh; CLAUDE_SESSIONS_PGREP overrides the
-# pgrep binary, for hermetic PATH-stub tests.
-#
-# claude_sessions - prints one TAB-separated "pid<TAB>name<TAB>model<TAB>
-# autocompact" line per live claude session (a field is empty when argv lacks the
-# flag; the --registry argument names a T3 chief), pids from `pgrep -x claude` (comm-
-# exact, no -a/-f: argv is read separately per pid, so it is never flattened
-# in the first place). Returns 0 on a successful, complete scan (0 or more
-# sessions); returns 3 if the scan completed but one or more matched pids had
-# an unreadable (not missing) /proc/<pid>/cmdline -- a hidepid
-# mount or a permission boundary must not read the same as "the process
-# already exited," which is the ONLY case that stays silent (no row, rc 0).
-# A degraded scan still prints every readable row, plus one `# unreadable
-# <pid>` comment line per pid it could not read, so callers keep the rows
-# they can trust while knowing the table is incomplete. Returns pgrep's own
-# rc verbatim when pgrep's scan itself failed (rc>1) so a caller can tell
-# "found nothing" from "the census broke" from "the census is incomplete"
-# (mirrors ceiling-conformance.sh's existing pgrep-rc contract). CAVEAT:
-# pgrep's own documented fatal-error rc is also 3 (e.g. OOM), forwarded
-# verbatim with NO output printed first -- a caller distinguishes that from a
-# genuine degraded scan (which always prints at least one row/comment before
-# returning 3) by checking whether the captured output is empty, not by rc
-# alone (see ceiling-conformance.sh).
-#
-# Platform guard: Linux-only when /proc exists;
-# the lossy fallback (pgrep -x + ps -o pid=,args=) is the cross-platform
-# path, verified on both BSD (macOS) and GNU. Bash 3.2-compatible: no
-# mapfile, no associative arrays.
+# claude-sessions.sh - read every live claude session's real argv boundaries.
+# Platform guard: reads /proc where it exists, else falls back to pgrep and ps.
 
 _claude_sessions_dir="$(dirname "${BASH_SOURCE[0]}")"
 if [ -r "$_claude_sessions_dir/../../lib/session-name.sh" ]; then

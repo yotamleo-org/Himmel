@@ -751,8 +751,7 @@ follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
   a pwsh→cmd→bash chain for a guaranteed `exit 0`. Now removed, and
   `scripts/codex/test-codex-hook-parity.sh` gates the inventory: every guardrail
   `.codex/hooks.json` wires must also be wired for Claude or sit on a short
-  declared `CODEX_ONLY` allowlist (`block-terminal-write-fence`,
-  `end-session-wiki`), every referenced script must exist, and every lifecycle
+  declared `CODEX_ONLY` allowlist (such as `end-session-wiki`), every referenced script must exist, and every lifecycle
   entry must carry an explicit `timeout` (Codex's default is 600s).
 - **`check-update-available` is NOT Claude-only** and stays wired: since its fix
   it reads local remote-tracking refs and detaches the fetch, replaying in 0.81s.
@@ -1079,8 +1078,7 @@ prose. "The content isn't lacked, just rough around the edges."
 ### 10. Cheap-lane branch provenance — the `codex/*` convention
 
 Hermes-Codex work branches are named `codex/<slug>`. This prefix is one of the Codex lane's two
-positive cheap-lane provenance markers; the other is the launch line
-`headed-arm-worker.sh` writes for a `role=worker` launch on `--lane codex`, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
+positive cheap-lane provenance markers; the other is a `role=worker` line with `lane=codex` in the launch logs, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
 `scripts/cr/lane-classify.sh` reads both, and ready-check item 22 routes such a PR
 through the cheap-lane gate (see
 [`docs/internals/validation-gates.md`](validation-gates.md)). Codex work with
