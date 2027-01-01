@@ -285,7 +285,7 @@ for (const b of JSON.parse(fs.readFileSync(".codex/hooks.json", "utf8")).hooks.P
     for (const s of h.command.match(/([\w.+-]+\.sh)\s*$/)[1].split("+")) wired.add(s.slice(0, -3));
 const text = fs.readFileSync("docs/setup/codex.md", "utf8");
 const list = (text.match(/^Checks before a tool call:([\s\S]*?)\n\n/m) || ["", ""])[1];
-const named = new Set(list.split(/[\s,]+/).map((w) => w.replace(/^\x60|[\x60.]+$/g, "")).filter((w) => w && w !== "and"));
+const named = new Set(list.split(/[\s,]+/).map((w) => w.replace(/\x60/g, "").replace(/\.$/, "").replace(/\.sh$/, "")).filter((w) => w && w !== "and"));
 for (const s of wired) if (!named.has(s)) console.log("UNNAMED " + s);
 for (const s of named) if (!wired.has(s)) console.log("UNWIRED " + s);
 for (const s of new Set(text.match(/\bblock-[\w-]*\w|(?<=\u26d4 )[\w-]+/g))) if (!wired.has(s)) console.log("NEVER-SEEN " + s);

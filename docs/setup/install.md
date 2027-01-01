@@ -388,7 +388,7 @@ worktrees ignore the file if nothing does yet; the second creates it only if Git
 really ignores it:
 
 ```bash
-git check-ignore -q .single-writer || echo .single-writer >> "$(git rev-parse --git-path info/exclude)"
+git check-ignore -q .single-writer || printf '\n.single-writer\n' >> "$(git rev-parse --git-path info/exclude)"
 git check-ignore -q .single-writer && touch .single-writer
 ```
 
