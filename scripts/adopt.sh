@@ -551,6 +551,7 @@ copy_refused_exit() {
   exit 1
 }
 
+EXEC_COPIES=()
 copy_portable() {
   if [ "$TARGET" -ef "$HIMMEL_ROOT" ]; then
     echo "──── Portable core already in place (target is the himmel clone) — skipping copy ────"
@@ -564,6 +565,7 @@ copy_portable() {
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
+    [[ "$(file_mode "$f")" != 100755 ]] || EXEC_COPIES+=("$f")
     echo "  $f"
   done
 }
@@ -734,8 +736,19 @@ OTHERS_EDITS=()
 STEP_FILE=""
 STEP_KEEPS=""
 STEP_HASHED=0
+modes_count() { [[ "$(git -C "$TARGET" config --type=bool core.fileMode)" != false ]]; }
+file_mode() { if [[ -x "$TARGET/$1" ]] && modes_count; then echo 100755; else echo 100644; fi; }
 file_hash() {
-  if [[ -f "$TARGET/$1" ]]; then git -C "$TARGET" hash-object -- "$1" || echo unreadable; else echo absent; fi
+  local hash
+  if [[ ! -f "$TARGET/$1" ]]; then echo absent; return 0; fi
+  hash="$(git -C "$TARGET" hash-object -- "$1")" || hash=unreadable
+  echo "$hash $(file_mode "$1")"
+}
+staged_hash() {
+  local mode hash rest
+  read -r mode hash rest < <(git -C "$TARGET" ls-files -s -- "$1") || { echo absent; return 0; }
+  if [[ "$mode" == 100755 ]] && ! modes_count; then mode=100644; fi
+  echo "$hash $mode"
 }
 edited_by_others() {
   [[ ${#OTHERS_EDITS[@]} -gt 0 ]] && [[ " ${OTHERS_EDITS[*]} " == *" $1 "* ]]
@@ -901,11 +914,12 @@ commit_install() {
   gitdir="$(git -C "$TARGET" rev-parse --absolute-git-dir)" || return 1
   own="$gitdir/adopt-index.$$"
   if ! hold_index_lock "$gitdir/index.lock"; then
-    echo "  WARNING: another Git program is working in $TARGET ($gitdir/index.lock exists), so the install is not committed - commit it by hand" >&2
+    echo "  WARNING: another Git program is working in $TARGET ($gitdir/index.lock exists), so the install is not committed - run this again with --commit-install, or commit it by hand" >&2
+    mark_install_pending
     return 0
   fi
   commit_in_own_index "$own" "$branch" "${paths[@]}" \
-    || echo "  WARNING: could not commit the install - commit it by hand" >&2
+    || { echo "  WARNING: could not commit the install - commit it by hand" >&2; mark_install_pending; }
   release_index_lock
   rm -f "$own" "$own.lock" "$own.real" "$own.real.lock"
   say_left_out
@@ -926,16 +940,13 @@ release_index_lock() {
 }
 
 update_real_index() {
-  local real="$1/index" new="$2" f now was
+  local real="$1/index" new="$2" f staged
   local -a sync=()
   if [[ -e "$real" ]]; then cp -p "$real" "$new" || return 1; fi
   local -x GIT_INDEX_FILE="$new"
-  for f in "${ours[@]}"; do
-    now="$(git -C "$TARGET" rev-parse -q --verify ":$f")" || now=""
-    was=""
-    if [[ -n "$base" ]]; then was="$(git -C "$TARGET" rev-parse -q --verify "$base:$f")" || was=""; fi
-    [[ "$now" != "$was" ]] || sync+=("$f")
-  done
+  staged="$(git -C "$TARGET" diff --cached --name-only --no-renames "${base:-$(git -C "$TARGET" hash-object -t tree /dev/null)}" -- "${ours[@]}")" || return 1
+  staged=" ${staged//$'\n'/ } "
+  for f in "${ours[@]}"; do [[ "$staged" == *" $f "* ]] || sync+=("$f"); done
   [[ ${#sync[@]} -gt 0 ]] || return 0
   git -C "$TARGET" reset -q -- "${sync[@]}" || return 1
   # prim-ok: the real index, replaced by rename while its own index.lock is held, as git does it
@@ -944,7 +955,7 @@ update_real_index() {
 
 commit_in_own_index() {
   local -x GIT_INDEX_FILE="$1"
-  local branch="$2" msg="chore: add himmel" f i staged base
+  local branch="$2" msg="chore: add himmel" f i staged mode base
   shift 2
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
     if git -C "$TARGET" rev-parse -q --verify "$f" >/dev/null; then echo "  a merge, cherry-pick or revert is going on in $TARGET; finish it first" >&2; return 1; fi
@@ -954,12 +965,12 @@ commit_in_own_index() {
   git -C "$TARGET" add -- "$@" || return 1
   for i in "${!WRITTEN_FILES[@]}"; do
     f="${WRITTEN_FILES[i]}"
-    staged="$(git -C "$TARGET" rev-parse -q --verify ":$f")" || staged=absent
+    staged="$(staged_hash "$f")"
     [[ "$staged" == "${WRITTEN_HASHES[i]}" ]] || [[ " $* " != *" $f "* ]] || note_others_edit "$f"
   done
   for f in "${PORTABLE_FILES[@]}"; do
-    staged="$(git -C "$TARGET" rev-parse -q --verify ":$f")" || staged=absent
-    [[ "$staged" == "$(copy_source "$f" | git -C "$TARGET" hash-object --path "$f" --stdin)" ]] || note_others_edit "$f"
+    mode=100644; [[ " ${EXEC_COPIES[*]-} " != *" $f "* ]] || mode=100755
+    [[ "$(staged_hash "$f")" == "$(copy_source "$f" | git -C "$TARGET" hash-object --path "$f" --stdin) $mode" ]] || note_others_edit "$f"
   done
   while IFS= read -r f; do note_others_edit "$f"; done < <(git -C "$TARGET" diff --name-only -- "$@")
   local -a ours=()

@@ -454,7 +454,48 @@ out_ty=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target
 [ "$(git -C "$ty" rev-parse HEAD)" = "$before" ] || fail "the install committed while another Git program held the index"
 [ -e "$ty/.git/index.lock" ] || fail "the installer removed another Git program's lock"
 grepq "$out_ty" "another Git program is working in" || fail "the output does not say why the install is not committed: $out_ty"
-echo "ok: with another Git program at work the install is not committed, and that program keeps its lock"
+rm -f "$ty/.git/index.lock"
+out_ty=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ty" --commit-install 2>&1) || fail "the repeat failed (locked): $out_ty"
+git -C "$ty" cat-file -e HEAD:.claude/settings.json 2>/dev/null || fail "the repeat after the other Git program ended does not commit the install: $out_ty"
+echo "ok: with another Git program at work the install is not committed, that program keeps its lock, and a repeat commits the install"
+
+tv="$work/trial-modes"; new_trial "$tv" modes
+cat > "$work/late-modes/git" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *"symbolic-ref --short -q HEAD"*)
+    if [ ! -e "$work/edited-modes" ] && grep -qxF .claude/settings.local.json "$tv/.worktreeinclude" 2>/dev/null; then
+      : > "$work/edited-modes"; chmod -x "$tv/scripts/worktree.sh"; chmod +x "$tv/.worktreeinclude"
+    fi ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$work/late-modes/git"
+out_tv=$(PATH="$work/late-modes:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tv" --commit-install 2>&1) || fail "the install failed (modes): $out_tv"
+[ -e "$work/edited-modes" ] || fail "fixture: the modes were not changed: $out_tv"
+for f in scripts/worktree.sh .worktreeinclude; do
+  if git -C "$tv" cat-file -e "HEAD:$f" 2>/dev/null; then fail "a file whose mode the user changed is in the install commit ($f)"; fi
+done
+[ "$(grep -F 'left out of the install commit' <<< "$out_tv" | sed 's/.*ran: //' | tr ' ' '\n' | sort | tr '\n' ' ')" = ".worktreeinclude scripts/worktree.sh " ] || fail "the output does not name just the two files with a changed mode: $out_tv"
+echo "ok: a file whose executable bit the user changes stays out of the install commit and is named"
+
+tw2="$work/trial-staged-mode"; new_trial "$tw2" staged-mode
+HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tw2" --commit-install >/dev/null 2>&1 || fail "fixture: the first install failed (staged mode)"
+git -C "$tw2" rm -q --cached scripts/guardrails/lib.sh
+git -C "$tw2" update-ref HEAD "$(git -C "$tw2" commit-tree -p HEAD -m "chore: without it" "$(git -C "$tw2" write-tree)")"
+cat > "$work/late-staged-mode/git" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *"symbolic-ref --short -q HEAD"*) "$real_git" -C "$tw2" update-index --chmod=-x scripts/worktree.sh ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$work/late-staged-mode/git"
+out_tw2=$(PATH="$work/late-staged-mode:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tw2" --commit-install 2>&1) || fail "the install failed (staged mode): $out_tw2"
+git -C "$tw2" cat-file -e HEAD:scripts/guardrails/lib.sh || fail "the repeat does not commit the missing file: $out_tw2"
+case "$(git -C "$tw2" ls-files -s -- scripts/worktree.sh)" in "100644 "*) ;; *) fail "the mode the user staged is no longer staged" ;; esac
+case "$(git -C "$tw2" ls-tree HEAD -- scripts/worktree.sh)" in "100755 "*) ;; *) fail "the install commit holds the mode the user staged" ;; esac
+echo "ok: a mode the user stages while the installer runs stays staged and out of the install commit"
 
 tr="$work/trial-reverted"; new_trial "$tr" reverted
 cat > "$work/late-reverted/git" <<STUB
