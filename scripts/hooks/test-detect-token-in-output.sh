@@ -485,13 +485,26 @@ for pre in "ghp""_" "gho""_" "ghu""_" "ghs""_" "ghr""_" "github""_pat_" "AIza""S
         n=$((n + 1)); before=$(sent_count)
         run_hook "$(j_post Bash "s55-$n" "T=$carried")"
         if [ "$rc" = 0 ] && grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && no_value "$TMP/out" "${real:15}" && [ "$(sent_count)" = "$((before + 1))" ]; then
+            case "$carried" in
+                "$pre$mark$real"|"$pre${mark}_$real"|"$pre$mark$pre$mark$real"|"$mark$pre$real")
+                    grep -qF "…${real:${#real}-4}," "$TMP/out" || fail "a real $pre token that carries the mark is named by other characters than its last four, $n" ;;
+            esac
             pass "a real $pre token that carries the mark still pages, $n"
         else fail "a real $pre token of ${#real} characters hid behind the mark it carries, $n (rc=$rc, count=$(sent_count), before=$before)"; fi
     done
 done
 run_hook "$(j_post Bash s56 "start a made-up token with ghp_$mark, or ghp_${mark}_abc")"
 if [ "$rc" = 0 ] && [ ! -s "$TMP/out" ]; then pass "control: the mark alone in a sentence is silent"; else fail "the mark alone in a sentence fired (rc=$rc)"; fi
+run_hook "$(j_post Bash s57 "T=ghs""_${app_body:0:60}ghs""_$mark${app_body:60:60}")"
+if [ "$rc" = 0 ] && grep -qF "ghs_…${app_body:116:4}," "$TMP/out"; then pass "a long token with the mark behind an inner prefix still pages"; else fail "the mark behind an inner prefix hid a long token (rc=$rc)"; fi
 if command -v timeout >/dev/null 2>&1; then
+    long_body=""
+    while [ "${#long_body}" -lt 40000 ]; do long_body="$long_body$app_body"; done
+    before=$(sent_count)
+    j_post Bash s58 "T=ghs""_$long_body" | timeout 10 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+        MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+    rc=$?
+    if [ "$rc" = 0 ] && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a long token of 40,000 characters pages in time"; else fail "a long token of 40,000 characters (rc=$rc, count=$(sent_count), before=$before)"; fi
     many=""
     for pre in "ghs""_" "AIza""Sy" "ya29""."; do
         for ((i = 0; i < 300; i++)); do many="$many$pre$mark"; done

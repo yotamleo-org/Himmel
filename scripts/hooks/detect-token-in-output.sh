@@ -22,7 +22,10 @@ is_live_token() {
     for ((i = 0; i < n; i++)); do
         ch="${body:i:1}"
         case "$seen" in *"$ch"*) ;; *) seen="$seen$ch" ;; esac
-        case "$t" in github_pat_*|AIzaSy*|ya29.*) ;; *) continue ;; esac
+        case "$t" in
+            github_pat_*|AIzaSy*|ya29.*) ;;
+            *) if [ "${#seen}" -ge 8 ] && { [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; }; then return 0; fi; continue ;;
+        esac
         k="${b62%%"$ch"*}"
         k=${#k}
         if [ "$k" -lt 62 ] && [ "$prev" -ge 0 ] && [ "$k" = $(((prev + 1) % 62)) ]; then run=$((run + 1)); else run=1; fi
@@ -53,11 +56,12 @@ tokens=()
 fakes=()
 unmarked=$input
 bare=$input
+joined=$input
 for p in ghp_ gho_ ghu_ ghs_ ghr_ github_pat_ AIzaSy ya29.; do
-    case "$input" in *"$p"HIMMELFIXTURE*) fakes+=("${p}HIMMELFIXTURE"); unmarked="${unmarked//"$p"HIMMELFIXTURE/ }"; bare="${bare//"$p"HIMMELFIXTURE[_.-]/ $p}"; bare="${bare//"$p"HIMMELFIXTURE/ $p}" ;; esac
+    case "$input" in *"$p"HIMMELFIXTURE*) fakes+=("${p}HIMMELFIXTURE"); unmarked="${unmarked//"$p"HIMMELFIXTURE/ }"; bare="${bare//"$p"HIMMELFIXTURE[_.-]/ $p}"; bare="${bare//"$p"HIMMELFIXTURE/ $p}"; joined="${joined//"$p"HIMMELFIXTURE/$p}" ;; esac
 done
 texts=("$unmarked")
-[ "$bare" = "$input" ] || texts+=("$bare")
+[ "$bare" = "$input" ] || texts+=("$bare" "$joined")
 for text in "${texts[@]}"; do
 for scan_re in 'ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}' 'AIzaSy[A-Za-z0-9_-]{33}' 'ya29\.[A-Za-z0-9._-]+'; do
 rest=$text
