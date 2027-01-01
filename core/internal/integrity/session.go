@@ -266,10 +266,12 @@ func (s *SessionRecord) ToolTable() ([]byte, error) {
 }
 
 func (s *SessionRecord) guardData() ([]Identity, error) {
-	if s.checked {
-		return s.data, s.dataErr
+	if s.checked && s.dataErr == nil {
+		if _, same := Unchanged(s.data); same {
+			return s.data, s.dataErr
+		}
 	}
-	s.checked = true
+	s.checked, s.data, s.dataErr = true, nil, nil
 	var rels []string
 	for rel := range s.pins {
 		if runnerData.MatchString(rel) {
