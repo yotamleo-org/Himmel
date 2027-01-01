@@ -58,7 +58,7 @@ mk_holds() {
 }
 drift_of() { printf '%s\n' "$1" | grep '^TICK ' | tr ' ' '\n' | grep '^drift='; }
 same() { [ "$2" = "$3" ] && pass "$1" || fail "$1 (want '$3' got '$2')"; }
-has_wake() { printf '%s\n' "$1" | grep -Fxq "WAKE drift-actionable $2"; }
+has_wake() { grep -Fxq "WAKE drift-actionable $2" <<< "$1"; }
 wakes() { printf '%s\n' "$1" | grep -c '^WAKE drift-actionable ' || true; }
 
 mk_holds 2026-11-25T08:00Z
