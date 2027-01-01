@@ -582,7 +582,7 @@ wave() {
     done
     for i in "${lanes[@]}"; do wait "$i" || failed=1; done
     end_all
-    [ "$failed" = 0 ] || die "not every test group was run"
+    [ "$failed" = 0 ] || exit 1
 }
 withdraw_js() {
     local file
