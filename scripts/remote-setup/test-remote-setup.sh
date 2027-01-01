@@ -755,6 +755,10 @@ case_not_installed_names_the_install() {
     run_sut "$T/in" bot
     check "the token that run left unchecked is checked by the next one" has "$LAST" "the stored token collides with another bot"
     check "and nothing was paired with it" eq "$(onboard_calls)" 0
+    feed ""
+    run_sut "$T/in" bot
+    check "it is checked too when it is kept with Enter" has "$LAST" "the stored token collides with another bot"
+    check "and the bridge was not turned on with it" eq "$(grep -c '^bridge enable' "$T/himmelctl.calls")" 0
     set_item distinct-tokens green ""
     : > "$T/himmelctl.vanishes-late"
     feed "$tok"

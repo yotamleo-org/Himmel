@@ -131,6 +131,7 @@ cmd_bot() {
         pasted=1
     else
         [ -n "$stored_tok" ] || rs_fix "no bot token is stored yet: run the same command again and paste the token from @BotFather"
+        already=1
         tok=$stored_tok
     fi
     RS_TOKEN=$tok
@@ -158,35 +159,38 @@ cmd_bot() {
             err=$(printf '%s\n' "$RS_TOKEN" | rs_store_token 2>&1) \
                 || rs_fix "the token could not be saved (${err#store refused: }): fix that, then run the same command again"
         fi
-        out=$(node "$RS_ROOT/scripts/himmelctl/bin.js" status --items distinct-tokens --json 2> /dev/null)
-        rc=$?
-        state=$(printf '%s' "$out" | jq -r '[.items[]? | select(.id == "distinct-tokens")] | first | .severity // ""' 2> /dev/null)
-        if [ "$rc" -ne 0 ] || [ -z "$state" ]; then
-            if rs_not_installed; then rs_install_fix; fi
-            rs_fix "the new token is saved, but it could not be checked against your other bots because himmelctl status gave no answer: run the same command again, and if it repeats tell your chief"
-        fi
-        case "$state" in
-            degraded | red)
-                detail=$(rs_clean "$(printf '%s' "$out" | jq -r '[.items[] | select(.id == "distinct-tokens")] | first | .detail // ""' 2> /dev/null)")
-                if [ "$already" = 1 ]; then
-                    rs_fix "the stored token collides with another bot (${detail:0:160}): make a new bot with @BotFather (send /newbot), then run: bash scripts/remote-setup/remote-setup.sh bot --replace"
-                fi
-                if [ -n "$prev_tok" ]; then
-                    if printf '%s\n' "$prev_tok" | rs_store_token > /dev/null 2>&1; then
-                        rs_fix "the new token collides with another bot (${detail:0:160}), so the previous token was restored: make a new bot with @BotFather (send /newbot), then run the same command again"
-                    fi
-                    rs_fix "the new token collides with another bot (${detail:0:160}) and the previous token could NOT be put back, so the new token is still saved: put your previous token back into $(rs_tilde "$HOME")/.claude/channels/telegram/.env by hand, then run the same command again"
-                fi
-                if rs_store_remove > /dev/null 2>&1; then
-                    rs_fix "the new token collides with another bot (${detail:0:160}), so it was removed again: make a new bot with @BotFather (send /newbot), then run the same command again"
-                fi
-                rs_fix "the new token collides with another bot (${detail:0:160}) and could NOT be removed again: delete the TELEGRAM_BOT_TOKEN line in $(rs_tilde "$HOME")/.claude/channels/telegram/.env by hand, then run the same command again"
-                ;;
-        esac
-        if [ "$already" = 1 ]; then rs_step "the token is already stored" skip; else rs_step "the token is saved"; fi
-        prev_tok=""
-        stored_tok=""
     fi
+
+    out=$(node "$RS_ROOT/scripts/himmelctl/bin.js" status --items distinct-tokens --json 2> /dev/null)
+    rc=$?
+    state=$(printf '%s' "$out" | jq -r '[.items[]? | select(.id == "distinct-tokens")] | first | .severity // ""' 2> /dev/null)
+    if [ "$rc" -ne 0 ] || [ -z "$state" ]; then
+        if rs_not_installed; then rs_install_fix; fi
+        rs_fix "the token is saved, but it could not be checked against your other bots because himmelctl status gave no answer: run the same command again, and if it repeats tell your chief"
+    fi
+    case "$state" in
+        degraded | red)
+            detail=$(rs_clean "$(printf '%s' "$out" | jq -r '[.items[] | select(.id == "distinct-tokens")] | first | .detail // ""' 2> /dev/null)")
+            if [ "$already" = 1 ]; then
+                rs_fix "the stored token collides with another bot (${detail:0:160}): make a new bot with @BotFather (send /newbot), then run: bash scripts/remote-setup/remote-setup.sh bot --replace"
+            fi
+            if [ -n "$prev_tok" ]; then
+                if printf '%s\n' "$prev_tok" | rs_store_token > /dev/null 2>&1; then
+                    rs_fix "the new token collides with another bot (${detail:0:160}), so the previous token was restored: make a new bot with @BotFather (send /newbot), then run the same command again"
+                fi
+                rs_fix "the new token collides with another bot (${detail:0:160}) and the previous token could NOT be put back, so the new token is still saved: put your previous token back into $(rs_tilde "$HOME")/.claude/channels/telegram/.env by hand, then run the same command again"
+            fi
+            if rs_store_remove > /dev/null 2>&1; then
+                rs_fix "the new token collides with another bot (${detail:0:160}), so it was removed again: make a new bot with @BotFather (send /newbot), then run the same command again"
+            fi
+            rs_fix "the new token collides with another bot (${detail:0:160}) and could NOT be removed again: delete the TELEGRAM_BOT_TOKEN line in $(rs_tilde "$HOME")/.claude/channels/telegram/.env by hand, then run the same command again"
+            ;;
+    esac
+    if [ "$pasted" = 1 ]; then
+        if [ "$already" = 1 ]; then rs_step "the token is already stored" skip; else rs_step "the token is saved"; fi
+    fi
+    prev_tok=""
+    stored_tok=""
 
     if [ "$pasted" = 1 ] || [ -z "$access_id" ]; then
         rs_pair
