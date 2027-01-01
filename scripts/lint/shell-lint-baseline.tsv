@@ -381,10 +381,10 @@ scripts/himmelctl/test/test-wizard-uninstall-converge.sh	mktemp	1
 scripts/himmelctl/test/test-wizard-uninstall.sh	errexit	1
 scripts/himmelctl/test/test-wizard-update.sh	errexit	1
 scripts/himmelctl/test/test-wizard-update.sh	mktemp	1
-scripts/hooks/antigravity-hook-adapter.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/antigravity-hook-adapter.sh:53. Otherwise python3 is asked when it is there, at scripts/hooks/antigravity-hook-adapter.sh:57; without an answer the callers refuse.
+scripts/hooks/antigravity-hook-adapter.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/antigravity-hook-adapter.sh:53. Otherwise python3 is asked when it is there, at scripts/hooks/antigravity-hook-adapter.sh:57; without an answer the function fails and its caller decides.
 scripts/hooks/auto-arm-on-cap.sh	errexit	1
 scripts/hooks/auto-arm-on-subagent-cap.sh	errexit	1
-scripts/hooks/block-antigravity-read-fence.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/block-antigravity-read-fence.sh:23. Otherwise python3 is asked when it is there, at scripts/hooks/block-antigravity-read-fence.sh:27; without an answer the callers refuse.
+scripts/hooks/block-antigravity-read-fence.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The line tries it on every host and uses the answer only when it succeeds, at scripts/hooks/block-antigravity-read-fence.sh:23. Otherwise python3 is asked when it is there, at scripts/hooks/block-antigravity-read-fence.sh:27; without an answer the function fails and its caller decides.
 scripts/hooks/block-backend-tier.sh	errexit	1
 scripts/hooks/block-bank-lift-writes.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/block-bare-qmd-query.sh	bash32	1
@@ -573,7 +573,7 @@ scripts/lib/test-register-auto-arm-hook.sh	mktemp	2
 scripts/lib/test-resolve-hermes-py.sh	mktemp	6
 scripts/lib/test-resolve-node.sh	mktemp	8
 scripts/lib/test-run-bun.sh	mktemp	4
-scripts/lib/test-run-guard	gnu-flag	10	The guard does not run on macOS, where it ends at scripts/lib/test-run-guard:8. Elsewhere it uses GNU realpath for paths that may not exist and looks for a test runner among its parents in Linux process data. When realpath fails for a target path, that path counts as real state at scripts/lib/test-run-guard:49.
+scripts/lib/test-run-guard	gnu-flag	10	The guard does not run on macOS, where it ends at scripts/lib/test-run-guard:8. Elsewhere it uses GNU realpath for paths that may not exist and looks for a test runner among its parents in Linux process data. When realpath fails, a target path counts as real state at scripts/lib/test-run-guard:49, a listed folder is left out at scripts/lib/test-run-guard:40, the home folder and the source stay as given at scripts/lib/test-run-guard:32 and scripts/lib/test-run-guard:191, and the scratch folder is the usual one at scripts/lib/test-run-guard:193. Without process data no test runner is found, at scripts/lib/test-run-guard:172.
 scripts/lib/test-run-node.sh	echo-e	3
 scripts/lib/test-runtime-preflight.sh	mktemp	1
 scripts/lib/test-scheduler-backend.sh	mktemp	13
