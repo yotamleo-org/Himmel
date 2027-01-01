@@ -84,17 +84,24 @@ See [`docs/luna/end-session-wiki.md`](../../docs/luna/end-session-wiki.md) for o
 ## Retired-plugin removal offer
 
 `remove-retired-plugin.sh` offers to remove the response-compression plugin
-himmel no longer ships (`caveman@caveman` + its `caveman` marketplace). New
-installs never get it; machines provisioned before the removal still carry it.
+himmel no longer ships (`caveman@caveman` + its `caveman` marketplace), and the
+two Obsidian plugins that left the himmel marketplace (`claude-obsidian@himmel`
+and `obsidian-second-brain@himmel`). New installs never get them; machines
+provisioned before the removal still carry them.
 It is called from `scripts/himmel-update.sh` (so both `/himmel-ops:himmel-update` and
-`himmelctl update` carry it) and from the `himmelctl install` pluginSet=full
-path — one helper, three entry points.
+`himmelctl update` carry it), from `himmelctl update` on a release tarball
+install (`--obsidian-only`: just the two Obsidian plugins), and from the `himmelctl install` pluginSet=full path.
 
 Contract: silent when the plugin is absent; on a TTY it prompts
 `Remove now? [Y/n]` with the default being **remove**; `n` keeps it with a
 one-line notice; a non-TTY / `--advisory-only` run prints the advisory and the
 two manual commands and removes **nothing**. Never hangs, never removes
 silently, safe to run on every update.
+
+For the two Obsidian plugins the default is **keep** (`[y/N]`). A yes removes
+the plugin and keeps its data folder. The Obsidian app, the vaults, the himmel
+marketplace, plugins of the same name from another marketplace and a copy
+installed for one project only are left alone.
 
 ---
 

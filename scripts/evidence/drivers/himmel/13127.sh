@@ -14,8 +14,9 @@ run=scripts/evidence/rerun-drivers.sh
 w="$(mktemp -d "${TMPDIR:?}/ev-13127.XXXXXX")" || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 fx="$w/fx"
-mkdir -p "$fx/scripts/evidence" "$w/good" "$w/mixed"
+mkdir -p "$fx/scripts/evidence" "$fx/scripts/lib" "$w/good" "$w/mixed"
 cp "$run" scripts/evidence/mutate-resolve.awk "$fx/scripts/evidence/" || exit 2
+cp scripts/lib/look-timeout.sh scripts/lib/proc-tree.sh "$fx/scripts/lib/" || exit 2
 printf '%s\n' '#!/usr/bin/env bash' 'x=1' 'y=2' '# a comment line' 'dup=1' 'dup=1' > "$fx/src.sh"
 git -C "$fx" init -q || exit 2
 git -C "$fx" add -A || exit 2

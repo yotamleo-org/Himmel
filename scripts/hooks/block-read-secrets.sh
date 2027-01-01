@@ -922,6 +922,178 @@ rs_shift_glob_secret() {
     return 1
 }
 
+RS_FOLDER_CAP=32
+rs_cd_targets() {
+    local s=0 i n w core take text re by
+    local -a idx
+    RS_CD=() RS_CD_GLOB=()
+    if [ "${GU_TOKENIZED:-0}" != 1 ]; then
+        text=${1//[\'\"]/}
+        re='(^|[^A-Za-z0-9_-])(cd|pushd|-C|--chdir)[[:space:]=]+([^[:space:];&|()]+)(.*)'
+        while [[ $text =~ $re ]]; do
+            RS_CD[${#RS_CD[@]}]=${BASH_REMATCH[3]} RS_CD_GLOB[${#RS_CD_GLOB[@]}]=0
+            text=${BASH_REMATCH[4]}
+        done
+        return 0
+    fi
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        read -r -a idx <<<"${GU_SW[s]:-}"
+        n=${#idx[@]} core=${GU_CORE[s]:-0} i=0 take=0 by=''
+        while [ "$i" -lt "$n" ] && [ "$i" -le "$core" ]; do
+            w=${ST_W[idx[i]]}
+            if [ "$take" = 1 ]; then
+                take=0
+                rs_cd_add "$w" "${ST_G[idx[i]]:-0}"
+            elif [ "$take" = 2 ]; then
+                take=0
+            elif [ "$i" -lt "$core" ]; then
+                case "$w" in
+                    --chdir=*) rs_cd_add "${w#*=}" "${ST_G[idx[i]]:-0}" ;;
+                    --chdir) take=1 ;;
+                    --unset | --argv0 | --split-string | --user | --group | --host | --prompt | --role | --type | --other-user | --chroot | --close-from | --command-timeout) take=2 ;;
+                    --*) ;;
+                    -?*)
+                        w=${w#-}
+                        while [ -n "$w" ]; do
+                            case "$by:$w" in
+                                env:C | sudo:D) take=1 ;;
+                                env:C* | sudo:D*) rs_cd_add "${w:1}" "${ST_G[idx[i]]:-0}"; break ;;
+                                env:[uSa] | sudo:[ugphrtTURC]) take=2 ;;
+                                env:[uSa]* | sudo:[ugphrtTURC]*) break ;;
+                            esac
+                            w=${w:1}
+                        done ;;
+                    env | */env) by="env" ;;
+                    sudo | */sudo) by="sudo" ;;
+                esac
+            else
+                case "$w" in
+                    cd | pushd)
+                        i=$((i + 1))
+                        while [ "$i" -lt "$n" ]; do
+                            case "${ST_W[idx[i]]}" in
+                                --) i=$((i + 1)); break ;;
+                                -[!-]* | +[0-9]*) i=$((i + 1)) ;;
+                                *) break ;;
+                            esac
+                        done
+                        if [ "$i" -lt "$n" ]; then
+                            rs_cd_add "${ST_W[idx[i]]}" "${ST_G[idx[i]]:-0}"
+                        else
+                            rs_cd_add '~' 0
+                        fi ;;
+                esac
+                break
+            fi
+            i=$((i + 1))
+        done
+        s=$((s + 1))
+    done
+}
+
+rs_cd_add() { RS_CD[${#RS_CD[@]}]=$1 RS_CD_GLOB[${#RS_CD_GLOB[@]}]=$2; }
+
+rs_guarded_folder() {
+    local g lower
+    _tolower_ascii "$1"; lower=$_TOLOWER_OUT
+    if [[ $lower/ =~ /(\.ssh|\.aws|\.kube|\.docker|gh|gcloud|legacy_credentials|config-audit|\.himmel|userdata|proc|peer-bridge)/ ]]; then return 0; fi
+    for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
+        g=${g%/*}
+        # shellcheck disable=SC2254 # a descriptor token path is a glob
+        case "$lower" in $g | $g/*) return 0 ;; esac
+    done
+    floor_key_dir_path "$lower"
+}
+
+rs_visit() {
+    local out logical='' real a rest=$1/
+    while [ -n "$rest" ]; do
+        a=${rest%%/*} rest=${rest#*/}
+        case "$a" in
+            '' | .) continue ;;
+            ..) logical=${logical%/*}; continue ;;
+        esac
+        logical=$logical/$a
+        if [ -L "$logical" ]; then logical=''; break; fi
+        [ -d "$logical" ] && [ -x "$logical" ] || return 0
+    done
+    if [ -n "$logical" ]; then
+        out=$logical$'\001'$logical$'\001'
+    else
+        out=$(
+            exec 2>/dev/null
+            unset CDPATH
+            if cd -L -- "$1"; then printf '%s\001%s\001' "$PWD" "$(pwd -P)"; fi
+            if [[ $1 == *..* ]] && cd -P -- "$1"; then printf '%s\001%s\001' "$PWD" "$PWD"; fi
+        ) || return 0
+    fi
+    while [[ $out == *$'\001'*$'\001'* ]]; do
+        logical=${out%%$'\001'*} out=${out#*$'\001'}
+        real=${out%%$'\001'*} out=${out#*$'\001'}
+        for a in "${RS_AT[@]}"; do [ "$a" != "$logical" ] || continue 2; done
+        [ "${#RS_AT[@]}" -lt "$RS_FOLDER_CAP" ] || return 1
+        RS_AT[${#RS_AT[@]}]=$logical
+        if [ "$2" = 1 ] || rs_guarded_folder "$real"; then RS_FOLDERS[${#RS_FOLDERS[@]}]=$logical; fi
+    done
+}
+
+# shellcheck disable=SC2016 # the written forms of $HOME and $PWD
+rs_folders() {
+    local i=0 k n t f all=0 re
+    local -a g
+    RS_AT=("$PWD") RS_FOLDERS=()
+    rs_cd_targets "$1"
+    [ "${#RS_CD[@]}" -gt 0 ] || return 0
+    _tolower_ascii "$1"
+    re='\.ssh|\.aws|\.kube|\.docker|gcloud|(^|[^a-z])gh/|\.himmel|secrets/|peer-bridge|config-audit|legacy_cred|api-credit|userdata|\.codex|\.gemini|\.cursor|cursor/|\.grok'
+    if [[ $_TOLOWER_OUT =~ $re ]]; then all=1; fi
+    re='(^|[^A-Za-z0-9_-])(cd|pushd)[[:space:]]|-C|--chdir'
+    if [[ "${GU_V[*]-} ${GU_ST:-} ${GU_RT:-}" =~ $re ]]; then all=1; fi
+    while [ "$i" -lt "${#RS_CD[@]}" ]; do
+        t=${RS_CD[i]}
+        case "$t" in
+            \~ | \~/*) t=$HOME${t#\~} ;;
+            "~${HOME##*/}" | "~${HOME##*/}/"*) t=$HOME${t#"~${HOME##*/}"} ;;
+            '$HOME' | '$HOME/'*) t=$HOME${t#'$HOME'} ;;
+            '${HOME}' | '${HOME}/'*) t=$HOME${t#'${HOME}'} ;;
+            '$PWD/'*) t=.${t#'$PWD'} ;;
+            '${PWD}/'*) t=.${t#'${PWD}'} ;;
+        esac
+        n=${#RS_AT[@]} k=0
+        while [ "$k" -lt "$n" ]; do
+            f=$t
+            case "$f" in /*) k=$n ;; *) f=${RS_AT[k]}/$f; k=$((k + 1)) ;; esac
+            g=("$f")
+            if [ "${RS_CD_GLOB[i]}" = 1 ]; then
+                local IFS=''
+                rs_expand "$f"
+                IFS=$' \t\n'
+            fi
+            for f in "${g[@]}"; do rs_visit "$f" "$all" || return 1; done
+        done
+        i=$((i + 1))
+    done
+    return 0
+}
+
+rs_follow() {
+    local hook=${BASH_SOURCE[0]} child f err
+    case "$hook" in /*) ;; *) hook=$PWD/$hook ;; esac
+    if ! rs_folders "$1"; then
+        echo "⛔ block-read-secrets: refusing a command that can change into more than $RS_FOLDER_CAP folders. Split it into smaller commands." >&2
+        return 1
+    fi
+    [ "${#RS_FOLDERS[@]}" -gt 0 ] || return 0
+    child=$(jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}') || return 1
+    for f in "${RS_FOLDERS[@]}"; do
+        if ! err=$(unset CDPATH; cd -- "$f" >/dev/null && RS_UNROLL_DEPTH=1 "${BASH:-bash}" "$hook" --from-folder <<<"$child" 2>&1 >/dev/null); then
+            printf '%s\n' "$err" >&2
+            echo "    (denied as read from the folder the command changes into)" >&2
+            return 1
+        fi
+    done
+}
+
 RS_UNROLL_CAP=16
 RS_UNROLL_DENY_CAP=64
 RS_UNROLL_PROGS='["cd", "pushd", "ls", "cat", "grep", "head", "tail", "wc", "stat", "file", "echo", "true", ":"]'
@@ -2646,7 +2818,9 @@ case "$tool" in
                 exit 2
             fi
             GU_QUOTE_ARGS=1 guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
-            if [ "$GU_CWD_UNKNOWN" = 1 ] && rs_shift_glob_secret "$cmd" && ! rs_ast_proves_safe "$cmd"; then
+            rs_here=0
+            if [ "${1:-}" = --from-folder ]; then rs_here=1; fi
+            if [ "$GU_CWD_UNKNOWN" = 1 ] && [ "$rs_here" = 0 ] && rs_shift_glob_secret "$cmd" && ! rs_ast_proves_safe "$cmd"; then
                 echo "⛔ block-read-secrets: refusing a secret-shaped glob read after a cwd change (cd/pushd/env -C):" >&2
                 echo "    $cmd" >&2
                 echo "    The glob expands in the new directory, which this hook cannot see. Name the file." >&2
@@ -2654,6 +2828,7 @@ case "$tool" in
                 bypass_hint
                 exit 2
             fi
+            if [ "$GU_CWD_UNKNOWN$rs_here${GUARD_EXPANSION_DEPTH:-0}" = 100 ] && [ "${READ_SECRETS_OK:-0}" != 1 ] && ! rs_follow "$cmd"; then exit 2; fi
         fi
 
         RS_SEG_USED=0

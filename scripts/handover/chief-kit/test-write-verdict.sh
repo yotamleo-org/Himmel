@@ -65,8 +65,8 @@ STUB
 chmod +x "$tmp/ghbin/gh" || exit 1
 export PATH="$tmp/ghbin:$PATH"
 fails=0
-check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
+check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)) failed="${failed:-}  $1"$'\n'; }; }
+contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) failed="${failed:-}  $1"$'\n' ;; esac; }
 
 # shellcheck disable=SC2086  # WV_NOPR is a deliberate argument list
 wv() {
@@ -202,6 +202,37 @@ check "6b: a lock with an owner refuses rc 5" "$rc" 5
 contains "6b: names the owner pid and time" "$out" "pid=99999999 at=2026-10-07T00:00:00Z"
 contains "6b: says the owner is not running" "$out" "pid 99999999 is not running"
 contains "6b: prints the recovery line" "$out" "rm -r '$scope_dir/q9/.write-verdict.lock'"
+
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+. "$REPO/scripts/lib/testlib-late-mkdir.sh"
+for mode in once late; do
+    race="$tmp/race-$mode" raced="$scope_dir/race-$mode"
+    mkdir -p "$raced" && late_mkdir "$race/bin" .write-verdict.lock "$mode" || check "6c: $mode: fixture" no yes
+    cat > "$race/bin/mktemp" <<STAND_IN
+#!/usr/bin/env bash
+case "\${!#}" in
+    *"/race-$mode/.write-verdict."*)
+        : > "$race/\$RACER"
+        other="$race/GO"
+        [ "\$RACER" != GO ] || other="$race/NO-GO"
+        for _ in \$(seq 300); do [ ! -e "\$other" ] && [ ! -e "\$other.rc" ] || break; sleep 0.1; done
+        [ "\$RACER" = GO ] && [ -e "\$other" ] || tries=0
+        for _ in \$(seq "\${tries:-50}"); do [ ! -e "$raced/judge.md" ] || break; sleep 0.1; done ;;
+esac
+PATH='$PATH'
+exec "\${0##*/}" "\$@"
+STAND_IN
+    chmod +x "$race/bin/mktemp"
+    for answer in GO NO-GO; do
+        ( PATH="$race/bin:$PATH" RACER="$answer" wv "race-$mode" "$answer" "$SHA_A" --evidence-file "$ev" > "$race/$answer.out" 2>&1; echo "$?" > "$race/$answer.rc" ) &
+    done
+    wait
+    check "6c: $mode: both writers reached the lock" "$(find "$race/bin" -name 'looked.*' | awk 'END { print (NR >= 2) }')" 1
+    check "6c: $mode: one of two verdicts at once is written, the other is refused at the lock" "$(sort "$race/GO.rc" "$race/NO-GO.rc" | tr '\n' ' ')" "0 5 "
+    written=GO; [ "$(cat "$race/NO-GO.rc")" != 0 ] || written=NO-GO
+    check "6c: $mode: a GO written at the same time does not replace a NO-GO" "$(grep -c "^\*\*$written\*\*" "$raced/judge.md")" 1
+    check "6c: $mode: no lock is left" "$([ -e "$raced/.write-verdict.lock" ] && echo yes || echo no)" no
+done
 
 contains "7: writer session stamped" "$(cat "$f1")" "writer-session: sess-4689"
 # shellcheck disable=SC2016  # the backticks are the injected verdict line's literal text
@@ -1683,4 +1714,5 @@ contains "...with the paper's answer" "$out" '"verdict":"NO-GO"'
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
+printf '%s' "${failed:-}"
 exit 1

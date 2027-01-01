@@ -2265,8 +2265,8 @@ fast_local_class() {
         git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/scripts/ci/suite-tiers.tsv" || exit 2
         awk -F '\t' -v max="$FAST_LOCAL_MAX_SECS" '$2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {print $1}' "$dir/durations" | LC_ALL=C sort -u > "$dir/fast" || exit 2
         awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/scripts/ci/suite-tiers.tsv" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
-        LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
-        LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
+        env LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
+        env LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
         LC_ALL=C comm -12 "$dir/fast" "$dir/selected.sorted" |
             LC_ALL=C comm -23 - "$dir/quarantine" |
             LC_ALL=C comm -23 - "$dir/changed" > "$dir/candidates.all" || exit 2
@@ -2687,7 +2687,7 @@ fl_write_record() {
                 printf '%s_runner_rc\t-\n%s_canary_exit\t-\n%s_canary_verdict\t-\n%s_status\tunrun\n%s_manifest_sha256\t-\n' "$phase" "$phase" "$phase" "$phase" "$phase"
             fi
         done
-        LC_ALL=C sort -t $'\t' -k1,1 "$fl_row_file"
+        env LC_ALL=C sort -t $'\t' -k1,1 "$fl_row_file"
         } > "$tmp"
     ) || { rm -f -- "$tmp"; return 2; }
     if ! chmod 600 "$tmp"; then rm -f -- "$tmp"; return 2; fi
@@ -3145,7 +3145,7 @@ fl_interrupt() {
         if [ -s "$work/fl.interrupted" ]; then
             fl_interrupt_surviving=1
             marker_tmp="$fl_lock_dir/.interrupted.$$"
-            if (set -C; LC_ALL=C sort -u "$work/fl.interrupted" > "$marker_tmp") && mv -f -- "$marker_tmp" "$fl_lock_dir/interrupted.tsv"; then
+            if (set -C; env LC_ALL=C sort -u "$work/fl.interrupted" > "$marker_tmp") && mv -f -- "$marker_tmp" "$fl_lock_dir/interrupted.tsv"; then
                 echo 'FAST-LOCAL interrupt deadline: live descendants remain; further runs refused until they exit' >&2
             else
                 (set -C; printf 'unknown\n' > "$fl_lock_dir/interrupted.tsv") || :

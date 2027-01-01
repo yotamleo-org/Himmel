@@ -18,14 +18,22 @@ TMP="$(mktemp -d)"
 trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 make_claude() {
-    local dir="$1" state="$2" un_rc="${3:-0}" specs='' markets=''
+    local dir="$1" state="$2" un_rc="${3:-0}" scope="${4:-user}" specs='' markets='' rows='' spec
     mkdir -p "$dir"
-    if [ "$state" = present ]; then specs='caveman@caveman'; markets='caveman'; fi
+    case "$state" in
+        present) specs='caveman@caveman'; markets='caveman' ;;
+        absent) ;;
+        *) specs="$state"; markets='himmel' ;;
+    esac
+    for spec in $specs; do
+        rows="$rows${rows:+,}{\"id\":\"$spec\",\"scope\":\"$scope\"}"
+    done
+    printf '[%s]\n' "$rows" > "$dir/list.json"
     cat > "$dir/claude" <<STUB
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$dir/calls.log"
 case "\$1 \$2" in
-  "plugin list")        printf '%s\n' "$specs" ;;
+  "plugin list")        if [ "\${3:-}" = --json ]; then cat "$dir/list.json"; else printf '%s\n' "$specs"; fi ;;
   "plugin marketplace") [ "\$3" = list ] && printf '%s\n' "$markets" ;;
   "plugin uninstall")   exit $un_rc ;;
 esac
@@ -198,6 +206,75 @@ printf '{"extraKnownMarketplaces":{"caveman":{}}}\n' > "$s2"
 out="$(HIMMEL_UPDATE_CLAUDE_BIN="$d/claude" CLAUDE_USER_SETTINGS="$s2" \
        HIMMEL_RETIRED_PLUGIN_ASSUME_TTY=0 bash "$SCRIPT" </dev/null 2>&1)"
 if grepq "$out" 'retired plugin still installed'; then pass "settings detector -> present"; else fail "settings detector -> $out"; fi
+
+echo "== the two Obsidian plugins of the himmel marketplace: kept unless the answer is yes =="
+for _spec in claude-obsidian@himmel obsidian-second-brain@himmel; do
+    for _answer in '' n q; do
+        d="$TMP/$_spec-keep-$_answer"; make_claude "$d" "$_spec"
+        out="$(run_case "$d" "$_answer")"; rc=$?
+        if [ "$rc" -eq 0 ] && grepq "$out" -F "$_spec is installed" && grepq "$out" -F '[y/N]' && grepq "$out" 'kept' \
+            && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then
+            pass "$_spec, answer '$_answer' -> asked and kept"
+        else
+            fail "$_spec, answer '$_answer' -> rc=$rc, out: $out; calls: $(cat "$d/calls.log")"
+        fi
+    done
+    d="$TMP/$_spec-yes"; make_claude "$d" "$_spec"
+    out="$(run_case "$d" y)"; rc=$?
+    _removed="$(grep 'uninstall\|marketplace remove' "$d/calls.log")"
+    if [ "$rc" -eq 0 ] && [ "$_removed" = "plugin uninstall --scope user --keep-data $_spec" ]; then
+        pass "$_spec, answer y -> only that plugin goes, its data and the himmel marketplace stay"
+    else
+        fail "$_spec, answer y -> rc=$rc, removal calls: $_removed"
+    fi
+    d="$TMP/$_spec-nontty"; make_claude "$d" "$_spec"
+    out="$(ASSUME_TTY=0 run_case "$d" y)"
+    if grepq "$out" -F "claude plugin uninstall --scope user --keep-data $_spec" && ! grepq "$out" 'marketplace remove' \
+        && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then
+        pass "$_spec, no terminal -> names the command, removes nothing"
+    else
+        fail "$_spec, no terminal -> $out; calls: $(cat "$d/calls.log")"
+    fi
+done
+
+echo "== --advisory-only with a terminal: both named, no question, nothing removed =="
+d="$TMP/obsidian-advisory"; make_claude "$d" $'claude-obsidian@himmel\nobsidian-second-brain@himmel'
+out="$(run_case "$d" $'y\ny' --advisory-only)"
+if grepq "$out" -F 'keep-data claude-obsidian@himmel' && grepq "$out" -F 'keep-data obsidian-second-brain@himmel' \
+    && ! grepq "$out" 'Remove now?' && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then
+    pass "--advisory-only -> both named, nothing removed"
+else
+    fail "--advisory-only -> $out; calls: $(cat "$d/calls.log")"
+fi
+
+echo "== --obsidian-only (the tarball update) -> caveman is neither named nor removed =="
+d="$TMP/obsidian-only"; make_claude "$d" present
+out="$(run_case "$d" y --obsidian-only)"
+if [ -z "$out" ] && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then pass "--obsidian-only -> caveman silent"; else fail "--obsidian-only -> $out"; fi
+
+echo "== both installed: each gets its own answer =="
+d="$TMP/both"; make_claude "$d" $'claude-obsidian@himmel\nobsidian-second-brain@himmel'
+run_case "$d" $'n\ny' >/dev/null
+_removed="$(grep 'uninstall\|marketplace remove' "$d/calls.log")"
+if [ "$_removed" = 'plugin uninstall --scope user --keep-data obsidian-second-brain@himmel' ]; then pass "both -> only the one with a yes goes"; else fail "both -> removal calls: $_removed"; fi
+
+echo "== installed for one project only -> the project's choice, silent =="
+for _scope in project local; do
+    d="$TMP/scope-$_scope"; make_claude "$d" claude-obsidian@himmel 0 "$_scope"
+    out="$(run_case "$d" y)"
+    if [ -z "$out" ] && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then pass "$_scope install -> silent"; else fail "$_scope install -> $out"; fi
+done
+
+echo "== a user's own Obsidian plugins, and himmel's live one, are never named =="
+d="$TMP/own"; make_claude "$d" $'claude-obsidian@luna-brain\nobsidian@obsidian-skills\nobsidian-triage@himmel\nmy-claude-obsidian@himmel'
+printf '{"enabledPlugins":{"claude-obsidian@himmel":false}}\n' > "$TMP/settings-off.json"
+out="$(HIMMEL_UPDATE_CLAUDE_BIN="$d/claude" CLAUDE_USER_SETTINGS="$TMP/settings-off.json" \
+       HIMMEL_RETIRED_PLUGIN_ASSUME_TTY=1 bash "$SCRIPT" <<< $'y\ny' 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ] && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then
+    pass "own plugins -> silent, also with a leftover switched-off row in the settings"
+else
+    fail "own plugins -> rc=$rc, out: $out; calls: $(cat "$d/calls.log")"
+fi
 
 echo ""
 if [ "$failures" -eq 0 ]; then
