@@ -270,7 +270,7 @@ function running(procs: Procs): Running[] {
     }
   }
   for (const c of out.values()) c.by.sort((a, b) => b.n - a.n);
-  return [...out.values()];
+  return [...out.values()].sort((a, b) => b.total - a.total);
 }
 
 const watched = (unit: string, cls: string | undefined) => cls === "chief" || CHROME_UNIT.test(unit) || /^plasma-kwin_/.test(unit) || unit === "himmel-ui.service";
