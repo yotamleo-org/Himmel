@@ -353,6 +353,12 @@ for t in Bash PowerShell; do
     own_says "$t" "$p" "$d" "11625 and it is $d that refuses for $t"
     want 0 "$(runs "$own" "$t" "$p" "$d" "$guard_spec")" "11625 and the plugin does not run $d for $t a second time"
 done
+earlier_bash=$(jq -rn --arg c "$own_bash" '$c | sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "")')
+if [ "$earlier_bash" != "$own_bash" ]; then ok "14666 the earlier ending differs from today's"; else bad "14666 the earlier ending is not another text"; fi
+hook_for "$earlier_bash" "$own"
+want 0 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook with the earlier ending: the plugin does not run $d a second time"
+hook_for "$(jq -rn --arg c "$own_bash" '$c | sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "127) exit 0 ;; ")')" "$own"
+want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook that lets a call through when no bash is found: the guard still runs"
 hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/gone/$d.sh\""
 want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose script is gone: guard still runs"
 hook_for "node \"\$CLAUDE_PROJECT_DIR/gone/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$d.sh\""
