@@ -208,6 +208,9 @@ rmdir "$T/g2-manifest"
 g2_setup "${all_but_last[@]}"
 printf 'exit 1\n' > "$G2/$LAST"
 t_eq "a missing suite that fails turns the test red" "ran=0 failed=1" "$(g2_run)"
+{ printf 'echo "FAIL %s"\n' "case 7 is wrong"; printf 'echo "PASS case %s"\n' 8 9 10 11 12 13 14 15 16; printf 'exit 1\n'; } > "$G2/$LAST"
+g2_run > "$T/drive.out"
+if grep -q 'FAIL case 7 is wrong' "$T/g2.out"; then t_ok "a red suite is shown with its failed line, also far above its end"; else t_bad "a red suite is shown with its failed line: $(grep '^FAIL' "$T/g2.out")"; fi
 
 printf 'keep-floor-xfail: pass=%d fail=%d\n' "$XF_PASS" "$XF_FAIL"
 [ "$XF_FAIL" -eq 0 ]
