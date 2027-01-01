@@ -172,10 +172,13 @@ sync_primary() {
 }
 
 op_station_status() {
-    local f bank vmspend now hb st age live=0 stale=0 oldest=0 lines=""
-    echo "host $(hostname 2>/dev/null) up $(cut -d' ' -f1 /proc/uptime 2>/dev/null)s"
-    echo "load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
-    echo "mem $(awk '/^MemAvailable:/{printf "%d MiB available", $2/1024}' /proc/meminfo 2>/dev/null)"
+    local f bank vmspend now hb st age live=0 stale=0 oldest=0 lines="" up=unknown load=unknown mem=unknown
+    [ ! -r /proc/uptime ] || up="$(cut -d' ' -f1 /proc/uptime)s"
+    [ ! -r /proc/loadavg ] || load="$(cut -d' ' -f1-3 /proc/loadavg)"
+    [ ! -r /proc/meminfo ] || mem="$(awk '/^MemAvailable:/{printf "%d MiB available", $2/1024}' /proc/meminfo)"
+    echo "host $(hostname 2>/dev/null) up $up"
+    echo "load $load"
+    echo "mem $mem"
     echo "primary $(git -C "$PRIMARY" symbolic-ref --quiet --short HEAD 2>/dev/null || echo detached)" \
         "$(git -C "$PRIMARY" rev-parse --short HEAD 2>/dev/null)" \
         "$( [ -z "$(git -C "$PRIMARY" status --porcelain --untracked-files=no 2>/dev/null)" ] && echo clean || echo dirty)"

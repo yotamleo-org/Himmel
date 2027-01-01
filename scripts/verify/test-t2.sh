@@ -176,7 +176,7 @@ check "ubuntu_new is never a target" test $? -eq 3
 world
 cat >"$W/probe" <<'EOF'
 #!/usr/bin/env bash
-ls -l "/proc/$$/fd" | grep -c -E '\.guard|himmel-vm-' >>"$W/leak"
+if [ -r "/proc/$$/fd" ]; then ls -l "/proc/$$/fd" | grep -c -E '\.guard|himmel-vm-'; else echo unreadable; fi >>"$W/leak"
 EOF
 chmod +x "$W/probe"
 HIMMEL_VERIFY_VBOX="$W/probe" HIMMEL_VERIFY_LEASE="$W/probe" bash -c '. "$1"; VM=himmel-ar-1; guard_take "$VM" && lx_slot_lock_shared "$VM" -s && vbox list; lease status' _ "$T2"

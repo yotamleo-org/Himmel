@@ -5,6 +5,9 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STOP="$SCRIPT_DIR/../stop-worker.sh"
+# shellcheck source=../../lib/proc-tree.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../../lib/proc-tree.sh" || exit 1
 
 PASS=0
 FAIL=0
@@ -319,7 +322,7 @@ wait "$MISMATCH_PID" 2>/dev/null
 
 echo "RUN E: leader confirmed-gone-before-any-signal records a truthful status"
 
-if [ -r "/proc/$$/winpid" ]; then
+if proc_tree_is_windows; then
     new_registry E
     WT_E="$TMP_ROOT/wt-alreadygone"
     mk_repo "$WT_E"
@@ -397,7 +400,7 @@ else
     fail "F6: the halt clobbered a real pushurl (now '$(pushurl_of "$WT_F2")')" "$out"
 fi
 
-if [ -r "/proc/$$/winpid" ]; then
+if proc_tree_is_windows; then
     WT_F3="$TMP_ROOT/wt-probefailed"
     mk_repo "$WT_F3"
     set_pushurl "$WT_F3" "$POISON"

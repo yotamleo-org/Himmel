@@ -3347,7 +3347,9 @@ if pj_new 53; then
 fi
 
 echo "== Case 55: a stopped run leaves no suite behind =="
-if [ -r "/proc/$$/winpid" ]; then
+# shellcheck source=../lib/proc-tree.sh
+# shellcheck disable=SC1091
+if ( . "$RST_FIXTURE_DIR/../lib/proc-tree.sh" && proc_tree_is_windows ); then
   echo "  SKIP  55: the runner does not stop a suite tree on Git Bash, whose ps has no -o"
 else
 st_wait() { local _i; for ((_i = 0; _i < 150; _i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }

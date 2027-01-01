@@ -4,7 +4,8 @@
 #
 
 proc_tree_is_windows() {
-    [ -r "/proc/$$/winpid" ]
+    case "${BASH_VERSINFO[5]}" in *-msys*|*-cygwin*) return 0 ;; esac
+    return 1
 }
 
 proc_tree_process_identity() {

@@ -2477,7 +2477,8 @@ _host_lock_ok=0
 if [ -n "$_flock_bin" ] && "$_flock_bin" -E 75 -n -s 9 9</dev/null 2>/dev/null; then _host_lock_ok=1; fi  # prim-ok: shared/exclusive lock, which with_lock cannot express; the kernel drops it when the holder dies
 suite_slots=1
 if [ "$sandbox_active" -eq 1 ] && [ "$_host_lock_ok" -eq 1 ]; then
-  _mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null) || _mem_kib=0  # swallow-ok: unknown RAM never earns a second slot
+  _mem_kib=0
+  if [ -r /proc/meminfo ]; then _mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) || _mem_kib=0; fi
   case "$_mem_kib" in ''|*[!0-9]*) _mem_kib=0 ;; esac
   suite_slots=$(_suite_slot_default "$_ncpu" "$_mem_kib")
 fi
