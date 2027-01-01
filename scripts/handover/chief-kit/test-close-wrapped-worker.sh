@@ -369,15 +369,25 @@ rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "11183 HALTED then LIVE, lock free: still refused (rc 4)" "$rc" "4"
 
 fleet_env() { HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/slots" "$@"; }
+KERNEL_BOOT_ID=/proc/sys/kernel/random/boot_id # gnu-ok: read only where it exists; other hosts ask fleet_runtime
+runtime_boot_id() { PYTHONPATH="$HERE/../../lib" python3 -B -c 'import fleet_runtime; print(fleet_runtime.boot_id())'; }
+fixture_boot_id() { if [ -r "$KERNEL_BOOT_ID" ]; then cat "$KERNEL_BOOT_ID"; else runtime_boot_id; fi; }
 mk_launched_attempt() {
+    local boot; boot="$(fixture_boot_id)" && [ -n "$boot" ] || { echo "FAIL - launched attempt fixture: no boot ID"; exit 1; }
     rm -f "$W/chief.fleet.json" "$W/fleet-control.json"; rm -rf "${W:?}/home" "${W:?}/slots"; mkdir -p "$W/home"
     fleet_env bash "$HERE/fleet-manifest.sh" control init "$W/chief.fleet.json" --target 2 >/dev/null
     fleet_env bash "$HERE/fleet-manifest.sh" add "$W/chief.fleet.json" --lane native --pending "$DOC" >/dev/null
-    local who; who=$(jq -n --arg h "$(uname -n)" --arg b "$(PYTHONPATH="$HERE/../../lib" python3 -B -c 'import fleet_runtime; print(fleet_runtime.boot_id())')" '{host:$h,boot:$b,pid:999999,start:"1"}')
+    local who; who=$(jq -n --arg h "$(uname -n)" --arg b "$boot" '{host:$h,boot:$b,pid:999999,start:"1"}')
     jq --arg d "$DOC" --arg n "$SESSION_NAME" --arg m "$W/chief.fleet.json" --argjson w "$who" \
         '.attempts.one = {attempt_id:"one",phase:"launched",doc:$d,name:$n,keys:[],manifest:$m,family:.family,owner:$w,committer:$w,began_ticks:0,initial_marker:"",handoff_started:true}' \
         "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
 }
+for lookup in "return 1" "return 0"; do
+    rc=0; out=$(KERNEL_BOOT_ID="$W/no-boot-id"; eval "runtime_boot_id() { $lookup; }"; mk_launched_attempt; echo "went on") || rc=$?
+    check "boot ID fixture ($lookup, no output): stops the test" "$rc" "1"
+    check "boot ID fixture ($lookup, no output): says why" "$out" "FAIL - launched attempt fixture: no boot ID"
+done
+lonly check "boot ID: fleet_runtime gives the kernel's" "$(runtime_boot_id)" "$(fixture_boot_id)"
 mkdoc "- 10:00 WRAPPED - done"
 mk_launched_attempt
 check "settle-closed: fixture holds a launched attempt" "$(jq -r '.attempts.one.phase' "$W/fleet-control.json")" "launched"
