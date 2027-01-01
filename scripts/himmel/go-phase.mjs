@@ -43,7 +43,7 @@ export function shareSeconds(event, name, limit) {
 }
 
 export function declaredSeconds(event, name, limit) {
-  return isSingleBeforeCall(event, name) ? limit + shareSeconds(event, name, limit) + 2 : limit;
+  return BEFORE_CALL.has(event) ? limit + shareSeconds(event, name, limit) + 2 : limit;
 }
 
 export function unwrap(text) {
@@ -52,7 +52,7 @@ export function unwrap(text) {
     const m = (command.startsWith(MISSING_WRAPPER) ? command.slice(MISSING_WRAPPER.length) : command).match(wrapped());
     if (!m) return all;
     const [, name, limit, body] = m;
-    return JSON.stringify(body.replaceAll("'\\''", "'")) + (key ? key + (name.includes('.') ? limit : declared) : '');
+    return JSON.stringify(body.replaceAll("'\\''", "'")) + (key ? key + (name.includes('.') || CHAIN_NAMES.has(name) ? limit : declared) : '');
   });
 }
 

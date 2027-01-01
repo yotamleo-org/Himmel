@@ -173,8 +173,8 @@ export function readPhaseEntry(command) {
   const wired = today.match(WIRED_RE);
   const checks = phaseLines(`${key}.checks`).join();
   if (!wired || !checks || launcherSuffixScripts(wired[1].slice(1))?.scripts.join() !== checks) return null;
-  const share = name === 'record-subagent-state' ? 1 : Math.max(1, Math.min(5, Math.floor(Number(limit) / 3)));
-  return { event, name, limit: Number(limit), declared: single ? Number(limit) + share + 2 : Number(limit), today };
+  const share = name === 'record-subagent-state' ? 1 : Math.max(1, Math.min(single ? 5 : 10, Math.floor(Number(limit) / 3)));
+  return { event, name, limit: Number(limit), declared: before ? Number(limit) + share + 2 : Number(limit), today };
 }
 
 export function classifyCommand(command) {
@@ -386,8 +386,9 @@ function assertDeclaredCeilings(entries) {
   for (const { path: where, hook, classified } of entries) {
     const declared = classified.declaredS;
     if (!declared) continue;
-    if (declared < 61 || declared > 600 || hook.timeout !== declared) {
-      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${hook.timeout}, from 61 to 600`);
+    const limit = classified.phase ? classified.phase.limit : hook.timeout;
+    if (declared < 61 || declared > 600 || limit !== declared) {
+      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${limit}, from 61 to 600`);
     }
   }
 }
