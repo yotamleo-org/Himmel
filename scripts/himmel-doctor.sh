@@ -4219,22 +4219,6 @@ check_c58_mcp_sdk_v1() {
     esac
 }
 
-check_c48_tmp_usage() {
-    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct type over=80 limit="(warn at 80%)"
-    command -v "$df_bin" >/dev/null 2>&1 || return 0
-    pct="$("$df_bin" -P /tmp 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"
-    case "$pct" in ''|*[!0-9]*) return 0 ;; esac
-    type="$("$stat_bin" -f -c %T /tmp 2>/dev/null)" || type=""
-    case "$type" in
-        tmpfs|ramfs) over=51 limit="(warn above 50%); it is a RAM disk ($type), so these files use memory" ;;
-    esac
-    if [ "$((10#$pct))" -ge "$over" ]; then
-        emit WARN C48-tmp-usage "/tmp is ${pct}% full $limit" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
-    else
-        emit OK C48-tmp-usage "/tmp is ${pct}% full $limit"
-    fi
-}
-
 check_c48_scratch_disk() {
     local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" mount_bin="${HIMMEL_DOCTOR_TMP_MOUNT:-mount}" mounts dir out pct
     command -v "$mount_bin" >/dev/null 2>&1 || return 0
@@ -4251,6 +4235,23 @@ check_c48_scratch_disk() {
         emit WARN C48-tmp-usage "the disk under Claude's scratch folder $dir is ${pct}% full (warn at 80%)" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
     else
         emit OK C48-tmp-usage "the disk under Claude's scratch folder $dir is ${pct}% full (warn at 80%)"
+    fi
+}
+
+check_c48_tmp_usage() {
+    check_c48_scratch_disk
+    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct type over=80 limit="(warn at 80%)"
+    command -v "$df_bin" >/dev/null 2>&1 || return 0
+    pct="$("$df_bin" -P /tmp 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"
+    case "$pct" in ''|*[!0-9]*) return 0 ;; esac
+    type="$("$stat_bin" -f -c %T /tmp 2>/dev/null)" || type=""
+    case "$type" in
+        tmpfs|ramfs) over=51 limit="(warn above 50%); it is a RAM disk ($type), so these files use memory" ;;
+    esac
+    if [ "$((10#$pct))" -ge "$over" ]; then
+        emit WARN C48-tmp-usage "/tmp is ${pct}% full $limit" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
+    else
+        emit OK C48-tmp-usage "/tmp is ${pct}% full $limit"
     fi
 }
 
@@ -6489,7 +6490,6 @@ run_check C45 check_c45_qmd_daemon  # t13b-ok: doctor row that reads ps only, st
 run_check C46 check_c46_plugin_enabled_missing
 run_check C47 check_c47_runaway_procs  # t13b-ok: doctor row that reads ps only, kills nothing
 run_check C48 check_c48_tmp_usage
-run_check C48 check_c48_scratch_disk
 run_check C49 check_c49_qmd_embed_model
 run_check C56 check_c56_qmd_orphans
 run_check C50 check_c50_qmd_fork_stamp
