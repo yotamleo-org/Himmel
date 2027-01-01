@@ -590,16 +590,21 @@ out_tn2=$(HOME="$base_home" bash "$adopt" --profile core --scope project --targe
 if grepq "$(git -C "$tn2" log --oneline)" "add himmel"; then fail "the repeat committed although a file was edited while the installer wrote its note: $out_tn2"; fi
 grepq "$out_tn2" "sweep them in): .*.worktreeinclude" || fail "the repeat does not name .worktreeinclude (late note): $out_tn2"
 echo "ok: a file saved while the installer writes its note is named by the repeat and stays out of the install commit"
-tm3="$work/trial-mode-between"; new_trial "$tm3" mode-between
-HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tm3" >/dev/null 2>&1 || fail "fixture: the first install failed (mode between)"
-chmod +x "$tm3/.worktreeinclude"
-out_tm3=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tm3" --commit-install 2>&1) || fail "the repeat failed (mode between): $out_tm3"
-if grepq "$(git -C "$tm3" log --oneline)" "add himmel"; then fail "the repeat committed a mode changed between two runs: $out_tm3"; fi
-grepq "$out_tm3" "sweep them in): .worktreeinclude *$" || fail "the repeat does not name just .worktreeinclude (mode between): $out_tm3"
-chmod -x "$tm3/.worktreeinclude"
-out_tm3=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tm3" --commit-install 2>&1) || fail "the third run failed (mode between): $out_tm3"
-grepq "$(git -C "$tm3" log --oneline)" "add himmel" || fail "the install is not committed once the mode is back: $out_tm3"
-echo "ok: a file made executable between two runs is named and stays out of the install commit"
+for note in new old; do
+  tm3="$work/trial-mode-$note"; new_trial "$tm3" mode-$note
+  HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tm3" >/dev/null 2>&1 || fail "fixture: the first install failed (mode, $note note)"
+  if [ "$note" = old ]; then
+    sed 's/ .*//' "$tm3/.git/himmel-install-pending" > "$work/old-note"; cp "$work/old-note" "$tm3/.git/himmel-install-pending"
+  fi
+  chmod +x "$tm3/.worktreeinclude"
+  out_tm3=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tm3" --commit-install 2>&1) || fail "the repeat failed (mode, $note note): $out_tm3"
+  if grepq "$(git -C "$tm3" log --oneline)" "add himmel"; then fail "the repeat committed a mode changed between two runs: $out_tm3"; fi
+  grepq "$out_tm3" "sweep them in): .worktreeinclude *$" || fail "the repeat does not name just .worktreeinclude (mode, $note note): $out_tm3"
+  chmod -x "$tm3/.worktreeinclude"
+  out_tm3=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tm3" --commit-install 2>&1) || fail "the third run failed (mode, $note note): $out_tm3"
+  grepq "$(git -C "$tm3" log --oneline)" "add himmel" || fail "the install is not committed once the mode is back: $out_tm3"
+done
+echo "ok: a file made executable between two runs is named and stays out of the install commit, also with the note of an older version"
 tc="$work/trial-copy-fails"; new_trial "$tc" copy-fails
 cat > "$work/late-copy-fails/cat" <<STUB
 #!/usr/bin/env bash

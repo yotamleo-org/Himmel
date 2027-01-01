@@ -907,6 +907,7 @@ shared_file_hashes() {
 install_marker() {
   echo "$(git -C "$TARGET" rev-parse --absolute-git-dir)/himmel-install-pending"
 }
+note_old_ones_as_644() { sed 's/^[0-9a-f]*$/& 100644/' "$(install_marker)"; }
 USER_EDITED=""
 mark_install_pending() {
   [[ $DRY_RUN -eq 0 && $PRE_EDITED -eq 0 && -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
@@ -920,15 +921,16 @@ snapshot_user_edits() {
   USER_EDITED="$(git -C "$TARGET" status --porcelain --untracked-files=all -- "${SHARED_FILES[@]}" | cut -c4- | tr '\n' ' ')"
   [[ -n "$USER_EDITED" ]] || return 0
   local marker; marker="$(install_marker)"
-  if [[ -f "$marker" && "$(shared_file_hashes)" == "$(cat "$marker")" ]] \
+  if [[ -f "$marker" && "$(shared_file_hashes)" == "$(note_old_ones_as_644)" ]] \
      && git -C "$TARGET" diff --cached --quiet -- "${SHARED_FILES[@]}"; then
     return 0
   fi
   PRE_EDITED=1
   [[ -f "$marker" ]] || return 0
-  local f users=""
+  local f note users=""
+  note="$(note_old_ones_as_644)" || return 1
   for f in $USER_EDITED; do
-    grep -qxF -- "$(file_hash "$f")" "$marker" || users+="$f "
+    grep -qxF -- "$(file_hash "$f")" <<< "$note" || users+="$f "
   done
   USER_EDITED="${users:-$USER_EDITED}"
 }
