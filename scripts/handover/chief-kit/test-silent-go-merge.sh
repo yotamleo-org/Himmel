@@ -240,7 +240,7 @@ else
 fi
 
 WSTEM="$(basename "$WD" .md)"
-REAL_QL="$SGM_DIR/queue-lock.sh"
+REAL_QL="$HO_DIR/queue-lock.sh"
 
 reset yes "- 00:45 LIVE — PR-OPEN-PARKED — slot released"
 portable_touch_ago 46 "$WD"
@@ -484,7 +484,7 @@ check "(gs19) a press past the bound alerts once" "1" "$(n "$STUB/pages" "^SILEN
 check "(gs19) and its child is gone" "gone" "$(if kill -0 "$(cat "$STUB/child")" 2>/dev/null; then echo alive; else echo gone; fi)"
 cp "$STUB/doc-merge.sh" "$CO/scripts/handover/merge-on-green.sh"
 
-LIB="$SGM_DIR/../lib"
+LIB="$HO_DIR/../lib"
 SH="$WORK/scan-home"
 SROOT="$WORK/scan-root"
 SST="$SH/.himmel/state/cp/merge-runner.log"
@@ -496,7 +496,7 @@ git clone -q --bare "$CO" "$WORK/bare.git"
 git -C "$CO" remote add origin https://github.com/owner/repo
 git -C "$CO" config "url.$WORK/bare.git.insteadOf" https://github.com/owner/repo
 mkdir -p "$CO/scripts/t3"
-ln -s "$(cd "$SGM_DIR/../t3" && pwd)/thread-list.sh" "$CO/scripts/t3/thread-list.sh"
+ln -s "$(cd "$HO_DIR/../t3" && pwd)/thread-list.sh" "$CO/scripts/t3/thread-list.sh"
 
 cat > "$CO/scripts/t3/t3-send.sh" <<'EOF'
 #!/usr/bin/env bash
