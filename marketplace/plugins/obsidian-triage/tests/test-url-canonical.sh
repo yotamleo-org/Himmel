@@ -67,7 +67,10 @@ if command -v python >/dev/null 2>&1; then
     'https://github.com/o/r/blob/main/a.md' \
     'https://github.com/o/r/tree/main' \
     'https://github.com/o/r/tree/main/some/dir' \
-    'https://github.com/o/r/'
+    'https://github.com/o/r/' \
+    'https://notmedium.com/a?utm_source=x&source=feed' \
+    'https://medium.com/a?utm_source=x&source=feed' \
+    'https://blog.medium.com/a?utm_source=x&source=feed'
   do
     assert "js/py parity: $url" "$(canon "$url")" "$(pycanon "$url")"
   done
