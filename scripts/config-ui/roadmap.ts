@@ -72,6 +72,7 @@ function verKey(v: string): [number, number, string] {
   m = /^v1\.([2-9]|\d{2,})\.(\d+)([a-z]?)$/.exec(v);
   return m ? [0, 1000 + Number(m[1]), String(m[2]).padStart(12, "0") + m[3]] : [1, 0, ""];
 }
+export const byVersion = (a: string, b: string) => verCmp(a, b) || a.localeCompare(b, undefined, { numeric: true });
 const verCmp = (a: string, b: string) => { const x = verKey(a), y = verKey(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0); };
 
 /** What the Jira tool recorded in the file's head; a file written before that has only the description's own `proof_target:` and `needs_model_call:` lines. Nothing when there is neither. */
@@ -137,12 +138,13 @@ export const mirrorHead = (file: string, project: string) => mirrorEntry(file, p
 
 const NO_MILESTONE = "(no milestone)";
 const GH_STATUS: Record<string, string> = { "in-progress": "In Progress", "in-review": "In Review", ci: "IN CI", "in-ci": "IN CI" };
+export function ghStatus(i: GhIssue): string {
+  const live = (i.labels ?? []).map((l) => { const s = slugOf(l.name).replace(/^status-/, ""); return Object.hasOwn(GH_STATUS, s) ? GH_STATUS[s] : undefined; }).find(Boolean);
+  return i.state.toUpperCase() === "OPEN" ? live ?? "To Do" : i.stateReason?.toUpperCase() === "NOT_PLANNED" ? "Closed" : "Done";
+}
 function fromIssues(issues: GhIssue[]): M[] {
   return issues.map((i) => {
-    const labels = (i.labels ?? []).map((l) => l.name);
-    const open = i.state.toUpperCase() === "OPEN";
-    const live = labels.map((l) => { const s = slugOf(l).replace(/^status-/, ""); return Object.hasOwn(GH_STATUS, s) ? GH_STATUS[s] : undefined; }).find(Boolean);
-    const sn = open ? live ?? "To Do" : i.stateReason?.toUpperCase() === "NOT_PLANNED" ? "Closed" : "Done";
+    const labels = (i.labels ?? []).map((l) => l.name), sn = ghStatus(i);
     return { k: i.number, p: "", sn, cat: "", res: "", fv: [i.milestone?.title ?? NO_MILESTONE], labels, sector: "", upd: i.updatedAt ?? "", title: i.title, body: "" };
   });
 }
@@ -162,12 +164,13 @@ function fromLocal(items: LocalItem[]): M[] {
   });
 }
 function localVersions(items: LocalItem[]): { n: string; rel: boolean; date: string }[] {
-  const names = [...new Set(items.map((i) => i.fix_version).filter(Boolean))].sort((a, b) => verCmp(a, b) || a.localeCompare(b, undefined, { numeric: true }));
+  const names = [...new Set(items.map((i) => i.fix_version).filter(Boolean))].sort(byVersion);
   if (items.some((i) => !i.fix_version)) names.push(NO_VERSION);
   return names.map((n) => ({ n, rel: false, date: "" }));
 }
 
-export const bucketOf = (m: Pick<M, "sn" | "cat" | "res">): Bucket => {
+export const bucketOf = (m: Pick<M, "sn" | "cat" | "res"> & { finished?: true }): Bucket => {
+  if (m.finished) return "done";
   const name = m.sn.trim().toLowerCase().replace(/’/g, "'"), category = m.cat.trim().toLowerCase().replace(/’/g, "'");
   const states = [BUCKETS[name], BUCKETS[category]];
   const b = states.includes("wont") ? "wont" : states.includes("done") ? "done" : BUCKETS[name] ?? (category === "in progress" ? "prog" : "todo");
@@ -194,9 +197,15 @@ export function versionOf(m: Pick<M, "fv">, list: Ver[]): string | null {
 }
 type Head = Omit<M, "body">;
 export function runningVersion(dir: string, project: string, mir: Iterable<Head> = readMirror(dir, project)): { current: string | null; list: Ver[] } {
-  const all = [...mir], { list } = readVersions(dir + ".versions.tsv", all);
+  const all = [...mir], listed = rows(dir + ".versions.tsv").filter((f) => f[0]), names = new Set(listed.map((f) => f[0]));
+  const used = [...new Set(all.flatMap((m) => m.fv))].filter((n) => n && !names.has(n)).sort(byVersion);
+  const list = [...listed.map((f) => ({ n: f[0], rel: f[1] === "true", date: f[2] ?? "" })), ...used.map((n) => ({ n, rel: false, date: "" }))];
+  return { current: runningOf(all, list), list };
+}
+/** The first version that is not released and still has an open ticket. */
+export function runningOf(all: Head[], list: Ver[]): string | null {
   const open = new Set(all.filter((m) => isOpen(bucketOf(m))).map((m) => { const n = versionOf(m, list); return list.findIndex((v) => v.n === n); }));
-  return { current: list[firstRunning(list, open)]?.n ?? null, list };
+  return list[firstRunning(list, open)]?.n ?? null;
 }
 
 function table(f: string): Record<string, string>[] {

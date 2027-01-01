@@ -236,10 +236,8 @@ function isCurrentGpt(modelsById, id) {
 }
 
 function preferredGptModel(opts) {
-  const want = readPreferredGpt();
-  if (!want) return null;
   const loaded = loadSupportedModels(opts);
-  return loaded.ok && isCurrentGpt(loaded.modelsById, want) ? want : null;
+  return loaded.ok ? gptFamilyDefault(loaded.data, loaded.modelsById) : null;
 }
 
 let warnedGpt = null;
