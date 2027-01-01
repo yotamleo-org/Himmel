@@ -49,6 +49,9 @@ out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[
 [ "$(sed 1d "$t/called" | paste -sd ' ' -)" = '--format=json -- lib/a.sh' ] && case "$(head -n 1 "$t/called")" in */.himmel-shellcheck.*) ;; *) false ;; esac; say "it ran in the copy over there"
 [ ! -e "$(head -n 1 "$t/called")/notes.md" ]; say "a page of text is not copied"
 bash "$away" close "$t/a"; [ "$(copies)" = 0 ]; say "the copy is removed"
+mkdir "$FAR/.himmel-shellcheck.old" "$FAR/.himmel-shellcheck.new" && touch -t 202001010000 "$FAR/.himmel-shellcheck.old"
+bash "$away" open "$t/d" > /dev/null; [ ! -e "$FAR/.himmel-shellcheck.old" ] && [ -e "$FAR/.himmel-shellcheck.new" ]; say "a copy that a killed check left is removed after a day, a newer one stays"
+bash "$away" close "$t/d"; rmdir "$FAR/.himmel-shellcheck.new"
 
 echo broken > lib/a.sh
 bash "$away" open "$t/b" > /dev/null; out=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ]; say "a finding comes back with the path of this checkout"

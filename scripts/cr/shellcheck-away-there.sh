@@ -5,7 +5,9 @@ verb=$1 at=$2
 shift 2
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 case "$verb" in
-    open) bash "$at/away/scripts/ci/pinned-shellcheck.sh" "$at/away/.github/ci-image/requirements-shellcheck.txt" > "$at/away/bin" ;;
+    open)
+        find "$HOME" -maxdepth 1 -name '.himmel-shellcheck.*' -mtime +0 -exec rm -rf {} +
+        bash "$at/away/scripts/ci/pinned-shellcheck.sh" "$at/away/.github/ci-image/requirements-shellcheck.txt" > "$at/away/bin" ;;
     close) case "$at" in "$HOME"/.himmel-shellcheck.*) rm -rf "$at" ;; esac ;;
     run)
         cd "$at" && bin=$(cat away/bin) || exit 2
