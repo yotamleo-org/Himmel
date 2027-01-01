@@ -22,7 +22,7 @@ import { readFreshness } from "./freshness";
 import { readBank, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
-import { boardProjects, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
+import { boardProjects, givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
@@ -36,7 +36,8 @@ import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges
 import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
 import { UnknownVersion } from "./status-model";
-import { createStatusReader } from "./status-reader";
+import { createStatusReader, noPaths } from "./status-reader";
+import { readStart } from "./status-start";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
 import { answeredInventory } from "./tool-inventory";
@@ -105,10 +106,12 @@ const STATIC: Record<string, [string, string]> = {
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
   "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
   "/status-alerts.js": ["status-alerts.js", "application/javascript; charset=utf-8"],
+  "/status-start.js": ["status-start.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status-flow-list.js": ["status-flow-list.js", "application/javascript; charset=utf-8"],
   "/status.css": ["status.css", "text/css; charset=utf-8"],
   "/status-flow.css": ["status-flow.css", "text/css; charset=utf-8"],
   "/chain-w21.json": ["chain-w21.json", "application/json; charset=utf-8"],
@@ -951,7 +954,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     statusEnvHeld = { at: t, env: { ...senv(), ...Object.fromEntries(STATUS_SETTINGS.filter((k) => merged[k]).map((k) => [k, merged[k]])) } };
     return statusEnvHeld.env;
   };
-  const status = createStatusReader({ env, senv: statusEnv, repo: env.HIMMEL_REPO || stationRoot(root), now, redact: (s) => String(redactOut(s)) });
+  /** The project this page is about: the folder it was started in, unless that is Himmel itself. */
+  const statusRepo = (() => {
+    const own = opts.projectRoot ?? (opts.root ? "" : process.cwd());
+    const top = own && gitCommonDir(own) ? stationRoot(own) : "";
+    return top && gitCommonDir(own) !== gitCommonDir(root) ? top : env.HIMMEL_REPO || stationRoot(root);
+  })();
+  const status = createStatusReader({ env, senv: statusEnv, repo: statusRepo, project: trackerRoot, now, redact: (s) => String(redactOut(s)) });
   const changed = new Map<string, { content: string; at: string }>();
   const jiraBase = (): string | null => {
     try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
@@ -960,6 +969,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
+      if (part === "start") return json(redactOut(await readStart(env, projectsNow(), await status.read(), (s) => noPaths(String(redactOut(s))))));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
         if (more && !existsSync(join(opts.aguiDist ?? AGUI_DIST, "embed.js"))) delete more.agents;
@@ -1333,10 +1343,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   return { server, port: server.port, token, stop: () => { clearTimeout(idle); server.stop(true); } };
 }
 
-export const LANDING: "fleet" | "config" = "fleet";
-export function launchUrl(base: string, token: string, o: { landing: "fleet" | "config"; built: boolean; agui?: string }): string {
-  if (o.agui && o.agui !== "fleet") return `${base}/agui/#t=${token}&run=${o.agui}`;
-  return o.agui === "fleet" || (o.landing === "fleet" && o.built) ? `${base}/agui/#t=${token}` : `${base}/#t=${token}`;
+/** Status once Himmel is set up for a project (or a chief works here), else the page where the set-up is finished. */
+export const landingOf = (env: Env): "status" | "config" => (chiefPresent(env) || givenPaths(env).length ? "status" : "config");
+export function launchUrl(base: string, token: string, o: { landing: "status" | "config"; agui?: string }): string {
+  if (o.agui) return `${base}/agui/#t=${token}${o.agui === "fleet" ? "" : `&run=${o.agui}`}`;
+  return `${base}/#t=${token}&page=${o.landing}`;
 }
 
 export function rebuildAguiIfStale(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
@@ -1504,7 +1515,7 @@ if (import.meta.main) {
   const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, tokenFromFile: service, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
-  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(aguiDist, "index.html")), agui });
+  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: landingOf(process.env), agui });
   console.log(service ? url.split("#")[0] : url);
   const stale = url.includes("/agui/") ? aguiStaleWarning(aguiDist, aguiWeb) : null;
   if (stale) console.error(stale);
