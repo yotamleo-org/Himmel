@@ -2364,7 +2364,7 @@ companion_was_read() {
 }
 
 leg_forked() {
-    local dir="${TICK_PROJECTS_DIR:-$HOME/.claude/projects}" cand newest=""
+    local dir="${TICK_PROJECTS_DIR:-$HOME/.claude/projects}" cand newest="" last
     [ -d "$dir" ] || return 1
     for cand in ${1//,/ }; do
         tick_title_newest "$cand" "$dir"
@@ -2372,7 +2372,8 @@ leg_forked() {
         if [ -z "$newest" ] || [ "$tick_title_hit" -nt "$newest" ]; then newest="$tick_title_hit"; fi
     done
     [ -n "$newest" ] || return 1
-    grep -q '"type":"continued-in"' < <(grep -av '"type":"cost-state"' "$newest" 2>/dev/null | tail -n 1)
+    last="$(grep -av '"type":"cost-state"' "$newest" | tail -n 1)" || return 1
+    [[ $last == *'"type":"continued-in"'* ]]
 }
 
 leg_cachettl() {
@@ -2498,7 +2499,7 @@ for leg in $WORKERS_SPLIT; do
         hold_age=""
         case "$tail_status" in
             BLOCKED) hold_age=1 ;;
-            FINDING) grep -qiE 'awaiting (the |a )?(console|chief|ruling)|needs? (a |the )?ruling|(console|chief) owes' < <(worker_actionable_bullet "$leg_doc") && hold_age=1 ;;
+            FINDING) hold_bullet="$(worker_actionable_bullet "$leg_doc")" && grep -qiE 'awaiting (the |a )?(console|chief|ruling)|needs? (a |the )?ruling|(console|chief) owes' <<< "$hold_bullet" && hold_age=1 ;;
         esac
         if [ -n "$hold_age" ]; then
             hold_age=""
