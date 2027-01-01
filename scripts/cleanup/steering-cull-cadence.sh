@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
-# steering-cull-cadence.sh — weekly read-only steering-file cull run; PROPOSES in a dated doc, never edits a live file. Usage: run|arm|status|disarm; `run`/`arm` need --proposal-dir <dir> (optional --chief <session> override, --repo <path>; `arm` also --day 0-6 --time HH:MM --backend claude-api|claude-cli --api-account <letter> --force --dry-run).
+# steering-cull-cadence.sh — weekly read-only steering-file cull run; PROPOSES in a dated doc, never edits a live file. Usage: run|arm|status|disarm; `run`/`arm` need --proposal-dir <dir> (optional --chief <name> override, --repo <path>; `arm` also --day 0-6 --time HH:MM --backend claude-api|claude-cli --api-account <letter> --force --dry-run).
 # OFF by default: only `arm` installs it (an operator step after a VM proof); a claude-cli run first asks scripts/lib/usage-preflight.sh and skips (rc 0) unless it prints a proceed verdict (claude-api skips that preflight). The script, not the model, classifies a cut: LOW only when the model said LOW and the path is repo-relative; every other cut is ESCALATED.
 # Backend STEERING_CULL_BACKEND: claude-cli (default); claude-api is the opt-in (`arm --backend claude-api --api-account <letter>`; needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter> else rc 1; budget STEERING_CULL_API_BUDGET_USD, default 0.50). Cron: Linux/macOS.
 set -uo pipefail
@@ -27,22 +27,6 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-live_chief() {
-    local line slug age st best="" best_age=-1
-    while IFS= read -r line; do
-        case "$line" in slug=*) ;; *) continue ;; esac
-        slug="${line#slug=}"; slug="${slug%% *}"
-        age="${line#*age=}"; age="${age%%s *}"
-        st="${line##*status=}"
-        case "$slug" in *-console|*-chief) ;; *) continue ;; esac
-        case "$st" in OK|'IDLE-HELD?') ;; *) continue ;; esac
-        [[ "$age" =~ ^[0-9]+$ ]] || continue
-        if [ "$best_age" -lt 0 ] || [ "$age" -lt "$best_age" ]; then best="${slug##*__}"; best_age="$age"; fi
-    done < <(if [ -n "${STEERING_CULL_SWEEP_CMD:-}" ]; then "$STEERING_CULL_SWEEP_CMD" 2>/dev/null
-             else bash "$1/scripts/handover/queue-lock.sh" status --sweep 2>/dev/null; fi)
-    printf '%s' "$best"
-}
-
 abs_dir() { (cd "$1" 2>/dev/null && pwd); }
 
 json_field() {
@@ -55,7 +39,7 @@ json_field() {
 
 cmd_run() {
     local repo="" pdir="" chief="" claude pf out rc result iserr date doc route_out routed routed_model routed_effort effort_args=()
-    local files="" f mem low=0 esc=0 cut path risk line inbox root backend prompt
+    local files="" f mem low=0 esc=0 cut path risk line backend prompt
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo|--proposal-dir|--chief)
@@ -94,7 +78,7 @@ cmd_run() {
     esac
 
     mem="${HOME:-}/.claude/projects/$(printf '%s' "$repo" | tr / -)/memory/MEMORY.md"
-    for f in "$repo/CLAUDE.md" "${HOME:-}/.claude/CLAUDE.md" "${HOME:-}/.claude/RTK.md" "$mem"; do
+    for f in "$repo/CLAUDE.md" "$repo/AGENTS.md" "${HOME:-}/.claude/CLAUDE.md" "${HOME:-}/.claude/RTK.md" "$mem"; do
         [ -f "$f" ] && files="${files}- ${f}"$'\n'
     done
     [ -n "$files" ] || { echo "ERR steering-cull: no steering file found" >&2; bash "$ALERT" fail steering-cull no-files ""; return 1; }
@@ -107,7 +91,7 @@ cmd_run() {
     [ -z "$routed_effort" ] || effort_args=(--effort "$routed_effort")
     mkdir -p "$STATE_DIR" || return 2
     out="$STATE_DIR/last-run.json"
-    prompt="Run the vendored writing-for-agents skill (.claude/skills/writing-for-agents/SKILL.md) READ-ONLY to find ways to cull these steering files. Never edit anything. Files (use absolute paths exactly as listed; for the repo CLAUDE.md write the path as CLAUDE.md):
+    prompt="Run the vendored writing-for-agents skill (.claude/skills/writing-for-agents/SKILL.md) READ-ONLY to find ways to cull these steering files. Never edit anything. Files (use absolute paths exactly as listed; for the repo CLAUDE.md and AGENTS.md write the path as CLAUDE.md and AGENTS.md):
 ${files}
 Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines> — <why>. LOW = a line that is duplicated, derivable from the repo, or a stale pointer. MEDIUM = anything that changes behaviour or needs judgement."
     if [ "$backend" = "claude-api" ]; then
@@ -153,23 +137,21 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
         printf '%s\n' "$result"
     } > "$doc" || return 2
 
-    [ -n "$chief" ] || chief="$(live_chief "$repo")"
-    if [ -z "$chief" ]; then
+    if ! chief="$(bash "$SCRIPT_DIR/../t3/chief-thread.sh" ${chief:+--name "$chief"})"; then
         bash "$ALERT" fail steering-cull no-chief "$doc"
         return 1
     fi
-    root="${BRIDGE_ROOT:-${HOME:-}/.claude/handover/bridge}"
-    inbox="$root/consoles/$chief.md"
     guard_rc=0
-    bash "$SCRIPT_DIR/../lib/test-run-guard" check steering-cull-inbox "$inbox" || guard_rc=$?
+    bash "$SCRIPT_DIR/../lib/test-run-guard" check steering-cull-send "${CP_STATE_DIR:-${HOME:-}/.himmel/state/cp}/chief-target.json" || guard_rc=$?
     if [ "$guard_rc" = 77 ]; then
         return 1
     fi
-    if [ -f "$inbox" ] && printf -- '- %s [steering-cull] proposal %s: %s low, %s escalated\n' "$(date +%H:%M)" "$doc" "$low" "$esc" >> "$inbox"; then
+    if printf 'steering-cull: proposal %s: %s low, %s escalated\n' "$doc" "$low" "$esc" \
+        | bash "$SCRIPT_DIR/../t3/t3-send.sh" --refuse-settled --idempotency-key "steering-cull-$date" "$chief" -; then
         bash "$ALERT" clear steering-cull
         return 0
     fi
-    bash "$ALERT" fail steering-cull no-inbox "$doc"
+    bash "$ALERT" fail steering-cull not-sent "$doc"
     return 1
 }
 
