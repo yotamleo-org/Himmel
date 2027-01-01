@@ -279,9 +279,9 @@ for bad_epoch in '1; echo x' '010'; do
     cmp -s "$F" "$T/before.json" && ok "the refusal leaves the file byte-unchanged" || bad "file changed on a corrupt floor"
 done
 
-mkdir -p "$T/co/scripts/handover/chief-kit" && git init -q "$T/co" && git -C "$T/co" remote add origin https://github.com/Acme/App.git || exit 1
+mkdir -p "$T/co/scripts/handover" && git init -q "$T/co" && git -C "$T/co" remote add origin https://github.com/Acme/App.git || exit 1
 cp -R "$HERE/../../lib" "$T/co/scripts/lib" && cp "$CT" "$T/co/scripts/handover/chief-target.sh" || exit 1
-printf 'import time\ntime.sleep(300)\n' > "$T/co/scripts/handover/chief-kit/branch-owners.py"
+printf 'import time\ntime.sleep(300)\n' > "$T/co/scripts/handover/branch-owners.py"
 PCT="$T/co/scripts/handover/chief-target.sh"
 cat > "$T/rec.sh" <<READER
 #!/bin/sh
@@ -410,7 +410,7 @@ seed
 if refused "the primary chief is old, not older; nothing written" new thr-new "$DOC" older; then ok "14134 refused: --from names another chief"; else bad "14134 refused: --from names another chief $(why)"; fi
 
 SPACED="$T/a checkout"
-mkdir -p "$SPACED/scripts/handover/chief-kit" "$SPACED/scripts/t3" && git init -q "$SPACED" && git -C "$SPACED" remote add origin https://github.com/acme/app.git || exit 1
+mkdir -p "$SPACED/scripts/handover" "$SPACED/scripts/t3" && git init -q "$SPACED" && git -C "$SPACED" remote add origin https://github.com/acme/app.git || exit 1
 cp -R "$T/co/scripts/lib" "$SPACED/scripts/lib" && cp "$PCT" "$SPACED/scripts/handover/" && cp "$T/rec.sh" "$SPACED/scripts/t3/thread-list.sh" || exit 1
 spaced() { env -u CHIEF_TARGET_THREAD_LIST bash "$SPACED/scripts/handover/chief-target.sh" "$@" >"$T/out" 2>"$T/err"; }
 seed; record; rc=0
@@ -492,6 +492,63 @@ if [ "$rc" = 0 ] && [ "$(primaries)" = new ] && [ "$(cat "$H/.himmel/state/line/
     && grep -q 't3-unregister old$' "$H/bun.calls" && grep -q 't3-unregister thr-old$' "$H/bun.calls"; then
     ok "13299 a pass-on moves the line wake and the Telegram names"
 else bad "13299 a pass-on moves the line wake and the Telegram names (rc=$rc) $(why)"; fi
+
+KITLESS="$T/kitless"
+mkdir -p "$KITLESS/scripts/handover" "$T/cp-kitless" "$T/state-kitless" "$T/handovers-kitless" || exit 1
+git init -q "$KITLESS" && git -C "$KITLESS" remote add origin https://github.com/acme/app.git \
+    && git -C "$KITLESS" -c user.name=t -c user.email=t@e commit -q --allow-empty -m init || exit 1
+KITLESS="$(cd "$KITLESS" && pwd -P)"
+cp -R "$HERE/../../lib" "$KITLESS/scripts/lib" \
+    && cp "$HERE/../chief-target.sh" "$HERE/../row.sh" "$HERE/../branch-owners.py" "$KITLESS/scripts/handover/" || exit 1
+python3 -I - "$KITLESS" "$T/state-kitless" <<'PY' || exit 1
+import hashlib, json, os, subprocess, sys, time
+repo, state = sys.argv[1], sys.argv[2]
+common = os.path.realpath(subprocess.check_output(['git', '-C', repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'], text=True).strip())
+key = hashlib.sha256(common.encode()).hexdigest()[:12]
+path = os.path.join(state, 'branch-list', key + '.json')
+os.makedirs(os.path.dirname(path), exist_ok=True)
+now = int(time.time())
+with open(path, 'w') as f:
+    json.dump({'at': now, 'complete': True, 'rows': [['DEMO-1', 'feat/demo-1-unowned', '1111111', now, 'no', False]]}, f)
+PY
+KDOC="$T/kitless-chief.md"; KDOC2="$T/kitless-chief2.md"; : > "$KDOC"; : > "$KDOC2"
+threads '[{"threadId":"thr-kl1","state":"running"},{"threadId":"thr-kl2","state":"running"}]'
+rc=0
+CP_STATE_DIR="$T/cp-kitless" HIMMEL_STATE_DIR="$T/state-kitless" HANDOVER_DIR="$T/handovers-kitless" \
+    CHIEF_TARGET_THREAD_LIST="sh $T/tl.sh" \
+    bash "$KITLESS/scripts/handover/chief-target.sh" register --chief kl1 --nwo acme/app --mode t3 --thread thr-kl1 --doc "$KDOC" --primary >"$T/out" 2>"$T/err" || rc=$?
+if [ ! -e "$KITLESS/scripts/handover/chief-kit" ] && [ "$rc" = 0 ] \
+    && grep -q '^registered kl1 epoch=1 mode=t3 state=active ' "$T/out" \
+    && grep -q '^  - feat/demo-1-unowned$' "$T/out" \
+    && [ -f "${KDOC%.md}-BRANCHES.tsv" ] && grep -q 'feat/demo-1-unowned' "${KDOC%.md}-BRANCHES.tsv" \
+    && [ ! -s "$T/err" ]; then
+    ok "14606 register runs sibling branch-owners.py report when chief-kit/ is absent"
+else bad "14606 register runs sibling branch-owners.py report when chief-kit/ is absent (rc=$rc out=$(cat "$T/out")) $(why)"; fi
+
+printf '{"threads":[{"threadId":"thr-kl2","state":"running","launchedFrom":"thr-kl1","parentThreadId":null,"delegated":false,"settled":false,"turnRan":true,"queued":false}],"owned":[]}\n' > "$T/record.json"
+want_bo="$(printf '%q' "$KITLESS/scripts/handover/branch-owners.py")"
+rc=0
+CP_STATE_DIR="$T/cp-kitless" HIMMEL_STATE_DIR="$T/state-kitless" HANDOVER_DIR="$T/handovers-kitless" \
+    CHIEF_TARGET_THREAD_LIST="sh $T/rec.sh" \
+    bash "$KITLESS/scripts/handover/chief-target.sh" pass-on --chief kl2 --thread thr-kl2 --doc "$KDOC2" --from kl1 >"$T/out" 2>"$T/err" || rc=$?
+if [ ! -e "$KITLESS/scripts/handover/chief-kit" ] && [ "$rc" = 0 ] \
+    && [ "$(jq -r '.chiefs.kl2.primary' "$T/cp-kitless/chief-target.json" 2>/dev/null)" = true ] \
+    && grep -qF "python3 $want_bo report " "$T/out" \
+    && ! grep -qF "chief-kit" "$T/out" \
+    && [ ! -s "$T/err" ]; then
+    ok "14606 pass-on prints sibling branch-owners.py command when chief-kit/ is absent"
+else bad "14606 pass-on prints sibling branch-owners.py command when chief-kit/ is absent (rc=$rc out=$(cat "$T/out")) $(why)"; fi
+
+rm -f "$KITLESS/scripts/handover/branch-owners.py"
+rc=0
+CP_STATE_DIR="$T/cp-kitless" HIMMEL_STATE_DIR="$T/state-kitless" HANDOVER_DIR="$T/handovers-kitless" \
+    CHIEF_TARGET_THREAD_LIST="sh $T/tl.sh" \
+    bash "$KITLESS/scripts/handover/chief-target.sh" register --chief kl3 --nwo acme/app --mode t3 --thread thr-kl1 >"$T/out" 2>"$T/err" || rc=$?
+if [ ! -e "$KITLESS/scripts/handover/chief-kit" ] && [ "$rc" = 0 ] \
+    && grep -qF "chief-target: warning: the list of local branches could not be made: python3 $KITLESS/scripts/handover/branch-owners.py " "$T/err" \
+    && ! grep -qF "chief-kit" "$T/err"; then
+    ok "14606 register warning names sibling branch-owners.py when report fails"
+else bad "14606 register warning names sibling branch-owners.py when report fails (rc=$rc) $(why)"; fi
 
 echo "pass=$PASS fail=$FAIL skip=$SKIP"
 [ "$FAIL" -eq 0 ]

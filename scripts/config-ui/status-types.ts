@@ -5,7 +5,8 @@ export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owe
 /** "review/open" */
 export type StepId = `${string}/${string}`;
 export type PullStep = "Draft" | "Checks running" | "A check failed" | "Clashes with main" | "Checks passed" | "Queued to merge" | "On hold" | "Waiting for you" | "Merged";
-export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; ticket: string | null; since?: string; pullStep?: PullStep; who?: string; awaitingApproval?: true; autoMerge?: true };
+export type PrHold = { reason: string; who?: string; since?: string };
+export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; hold?: PrHold; ticket: string | null; since?: string; pullStep?: PullStep; who?: string; awaitingApproval?: true; autoMerge?: true };
 export type ReviewFinding = { pr: number | null; repo: string; ticket: string | null; cause: string | null };
 export type MainCiRun = { id: number; workflow: string; status: string; conclusion?: string | null; at: string | null };
 export type RedMainItem = { id: string; runId: number | null; workflow: string; commit: string; checks: string[] };
@@ -53,8 +54,8 @@ export type After = { key: string } | { pr: number } | { ref: string };
 /** since = the last word on it. why = nobody has it (the row is then in dropped), or it runs and its owner has been silent for hours. stage = the word the chief wrote for a line of the order. */
 export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; wakes: string; place: number; rank: number; busy: boolean; prs: number[]; ref: string; named: number[]; after: After[]; tags: string[]; key: string | null; version: string | null; since: string | null; why?: "nobody" | "silent"; stage?: string };
 export type PieceState = "nobody" | "working" | "waits" | "part" | "main" | "letgo";
-/** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. */
-export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };
+/** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. rowId links to its live work row when one exists. */
+export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string; rowId?: string };
 /** lists: each source of the rows and when it was last written. failed: since when a source could not be read. audit is absent where none was read; missing counts its pieces that did not arrive. */
 export type Work = { total: number; offRows: number[] | null; prState?: Record<number, string>; lists: Record<string, string>; failed?: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[]; audit?: { pieces: Piece[]; missing: number } };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */

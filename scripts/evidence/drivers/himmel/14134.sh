@@ -17,7 +17,7 @@ printf '{"threads":[{"threadId":"next","state":"running","launchedFrom":"first",
 for co in plain "a checkout"; do
     CO="$T/$co"
     mkdir -p "$CO/scripts/handover" "$CO/scripts/t3" || exit 2
-    cp -R scripts/lib "$CO/scripts/lib" && cp -R scripts/handover/chief-kit "$CO/scripts/handover/chief-kit" || exit 2
+    cp -R scripts/lib "$CO/scripts/lib" || exit 2
     cp scripts/handover/chief-target.sh scripts/handover/row.sh "$CO/scripts/handover/" || exit 2
     git init -q "$CO" && git -C "$CO" remote add origin https://github.com/acme/app.git || exit 2
     printf 'cat "%s"\n' "$T/answer.json" > "$CO/scripts/t3/thread-list.sh"
@@ -30,7 +30,7 @@ pass_on() {
     local co="$T/$1" from="$2"
     set -- --chief new --thread next --doc "$T/next.md"
     [ "$NAMED" = 0 ] || set -- "$@" --from "$from"
-    bash "$co/scripts/handover/chief-kit/chief-target.sh" pass-on "$@" > /dev/null 2> "$T/err"
+    bash "$co/scripts/handover/chief-target.sh" pass-on "$@" > /dev/null 2> "$T/err"
 }
 primary() { jq -r '[.chiefs | to_entries[] | select(.value.primary == true) | "\(.key) (thread \(.value.threadId))"] | join(", ")' "$T/state/chief-target.json"; }
 

@@ -320,7 +320,7 @@ export function sendSignerAlert(a: SignerAlert, timeoutMs = SIGNER_ALERT_TIMEOUT
   }
 }
 
-const readbackScript = () => join(repoRoot, 'scripts', 'handover', 'chief-kit', 'reply-readback.sh');
+const readbackScript = () => join(repoRoot, 'scripts', 'handover', 'reply-readback.sh');
 
 export function runReadbackGate(script = readbackScript()): void {
   const hookRunner = createRequire(import.meta.url)(join(repoRoot, 'scripts', 'hooks', 'run-hook-with-bash.js')) as { resolveBash: () => string | null };
@@ -336,7 +336,7 @@ export const SPEC_CC_TIMEOUT_MS = 60_000;
 
 export interface SpecCopyArgs { oid: string; keys: string; spec: string; sha: string; page: string }
 
-const specCopyScript = () => join(repoRoot, 'scripts', 'handover', 'chief-kit', 'spec-cc.sh');
+const specCopyScript = () => join(repoRoot, 'scripts', 'handover', 'spec-cc.sh');
 
 export function sealedPage(row: { spec_path?: string | null; verdicts?: Array<{ path: string; sha256: string }> }): string | null {
   if (!row.spec_path) return null;
