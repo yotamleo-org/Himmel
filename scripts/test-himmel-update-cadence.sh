@@ -191,8 +191,10 @@ cat > "$W/switch-locale" <<'SH'
 x=$(LC_ALL=C true)
 SH
 if LC_ALL=xx_NONE bash "$W/switch-locale" 2>&1 | grep 'switch-locale: .*setlocale' >/dev/null; then
+    rc=0; out="$(LC_ALL=xx_NONE bash "$CAD" status --platform cron 2>&1)" || rc=$?
+    check "status with an unknown locale exits 0" 0 "$rc"
     check "the status read never switches the locale of bash itself" 0 \
-        "$(LC_ALL=xx_NONE bash "$CAD" status --platform cron 2>&1 | grep -c 'himmel-update-cadence.sh: .*setlocale')"
+        "$(printf '%s\n' "$out" | grep -c 'himmel-update-cadence.sh: .*setlocale')"
 else
     echo "SKIP locale switch: this bash does not report it"
 fi
