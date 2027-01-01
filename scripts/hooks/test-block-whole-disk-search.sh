@@ -58,6 +58,12 @@ refused 'cd /usr && rtk grep -r x ~' 'grep behind the rtk prefix'
 refused 'find . -type f' 'find of the working folder when it is home' "$HOME"
 refused 'rg needle' 'rg with no root when the working folder is home' "$HOME"
 refused 'find .. -name x' 'a relative root that climbs to home' "$HOME/Documents"
+refused "bash -c 'find . -type f'" 'a nested shell keeps the working folder, here home' "$HOME"
+refused 'grep --rec needle ~' 'grep with --recursive shortened to --rec'
+refused 'ls --recursi ~' 'ls with --recursive shortened'
+refused 'find ~ -type f -exec grep -maxdepth 1 x {} \;' 'a -maxdepth inside -exec does not bound the walk'
+refused 'find -- ~ -name x' 'find with -- before its root'
+refused 'fd -C ~ notes' 'fd with home as its base folder'
 
 allowed 'find ~/.claude -maxdepth 2 -name settings.json' 'find with -maxdepth 2'
 allowed 'find / -maxdepth 1 -type d' 'find over / with -maxdepth 1'
@@ -74,6 +80,9 @@ allowed 'bash scripts/lib/qmd-bounded.sh query -c himmel "where is it"' 'qmd'
 allowed 'echo find / -type f' 'a search that is only printed'
 allowed 'find /usr/share/doc -name x' 'a system folder outside the listed trees'
 allowed 'find . -type f' 'find of a working folder deeper than the trees' "$HOME/himmel_tmp/ticket-1"
+allowed 'fd -C ~/himmel_tmp/ticket-1 notes .' 'fd with one worktree as its base folder'
+allowed 'printf x | rg needle' 'rg that reads a pipe, in home' "$HOME"
+allowed 'du -sh "$HOME/[drafts]"' 'a quoted bracket is a folder name, not a glob'
 
 # The chief: a copy of the guard and its libraries in a made-up checkout, a made-up T3 database and chief registry.
 c="$w/widget/scripts"
