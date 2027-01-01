@@ -71,7 +71,7 @@ _ensure_pm_candidate() {
   case "$pm" in
     apt-get)
       command -v apt-cache >/dev/null 2>&1 || return 2
-      out=$(LC_ALL=C apt-cache policy "$pkg" 2>/dev/null)
+      out=$(env LC_ALL=C apt-cache policy "$pkg" 2>/dev/null)
       status=$?
       [ "$status" -eq 0 ] || return 3
       cand=$(printf '%s\n' "$out" | awk -F': *' '/^[[:space:]]*Candidate:/{print $2; exit}')
