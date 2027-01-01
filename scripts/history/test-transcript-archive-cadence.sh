@@ -360,6 +360,111 @@ has "a retention value that Claude Code refuses is WARN" "$out" "WARN C149-histo
 has "that WARN names the setting" "$out" "cleanupPeriodDays"
 rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
+echo "== the doctor warns when a Claude home keeps history for less than 180 days"
+export HIMMEL_DOCTOR_MANAGED_DIR="$WORK/managed"
+period() { bash "$REPO/scripts/himmel-doctor.sh" --only C156 --no-color --root "$REPO" 2>&1; }
+out="$(period)"
+has "no settings file means 30 days: WARN" "$out" "WARN C156-history-retention"
+has "the WARN has the repair in one line" "$out" "set \"cleanupPeriodDays\": 180 in $CLAUDE_CONFIG_DIR/settings.json"
+for days in 30 179; do
+    retention "$days"
+    has "a chosen $days is WARN" "$(period)" "$CLAUDE_CONFIG_DIR ($days days)"
+done
+for days in 180 3650; do
+    retention "$days"
+    has "$days is OK" "$(period)" "OK   C156-history-retention"
+done
+printf '{"cleanupPeriodDays": "canary-value", "env": {"X": "canary-value"}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+out="$(period)"
+has "a value that is no number is WARN" "$out" "WARN C156-history-retention"
+lacks "nothing of the file is printed" "$out" "canary-value"
+retention 180
+for extra in .claude-deepseek .claude-openrouter; do
+    mkdir -p "$HOME/$extra"
+    printf '{"cleanupPeriodDays": 30}\n' > "$HOME/$extra/settings.json"
+    out="$(period)"
+    has "an extra home below 180 is WARN: $extra" "$out" "$HOME/$extra (30 days)"
+    lacks "the main home is not blamed for $extra" "$out" "$CLAUDE_CONFIG_DIR (180 days)"
+    rm -rf "${HOME:?}/$extra"
+done
+proj="$WORK/period-project"; mkdir -p "$proj/.claude" "$proj/sub" "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.d"; git -C "$proj" init -q
+in_proj() { (cd "$proj/sub" && period); }
+days_in() { printf '{"cleanupPeriodDays": %s}\n' "$2" > "$1"; }
+days_in "$proj/.claude/settings.json" 30
+out="$(in_proj)"
+has "a project's own 30 stands over the user's 180: WARN" "$out" "$proj/.claude/settings.json (30 days, it stands over your own number in this project)"
+has "a traced git does not hide the project's 30" "$(cd "$proj/sub" && GIT_TRACE=1 period)" "$proj/.claude/settings.json (30 days"
+has "its repair names that file" "$out" "180 in $proj/.claude/settings.json, or remove it there"
+retention 30; has "with both below 180 the repair names both files" "$(in_proj)" "180 in $CLAUDE_CONFIG_DIR/settings.json; the extra homes take it over when they are seeded again; raise cleanupPeriodDays to 180 in $proj/.claude/settings.json"; retention 180
+mkdir -p "$HOME/.claude-openrouter"; days_in "$HOME/.claude-openrouter/settings.json" 30
+has "a low project and a low launcher's home both get their repair" "$(in_proj)" "180 in $proj/.claude/settings.json, or remove it there; seed that home again"
+rm -rf "${HOME:?}/.claude-openrouter"
+has "outside that project the check is OK" "$(period)" "OK   C156-history-retention"
+days_in "$proj/.claude/settings.local.json" 3650
+has "a project's local number stands over its shared one" "$(in_proj)" "OK   C156-history-retention"
+retention 30; has "the user's 30 still deletes when Claude Code starts outside a project with 3650" "$(in_proj)" "$CLAUDE_CONFIG_DIR (30 days, in sessions started outside this project)"; retention 180
+m="$HIMMEL_DOCTOR_MANAGED_DIR"
+days_in "$m/managed-settings.json" 20
+out="$(in_proj)"
+has "a managed number stands over the project's" "$out" "managed settings decide, $m/managed-settings.json"
+has "the managed number is named" "$out" "(20 days)"
+days_in "$m/managed-settings.d/10.json" 20; days_in "$m/managed-settings.d/20.json" 200
+has "the last managed drop-in counts" "$(in_proj)" "OK   C156-history-retention"
+retention 30
+has "a managed 200 stands over the user's 30: OK" "$(period)" "OK   C156-history-retention: managed settings keep session history for 200 days"
+printf '{"model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a server policy without the key hides the managed files, so the user's 30 counts" "$(period)" "$CLAUDE_CONFIG_DIR (30 days)"
+printf '{"managedSourcesBehavior": "merge", "model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "with merge the managed files count too" "$(period)" "for 200 days"
+printf '{"managedSourcesBehavior": "merge", "cleanupPeriodDays": 200}\n' > "$m/managed-settings.json"; rm -f "$m/managed-settings.d"/*.json
+printf '{"model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a lower source cannot switch merging on" "$(period)" "$CLAUDE_CONFIG_DIR (30 days)"
+printf '{"model": null}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a server policy with empty keys alone hides nothing" "$(period)" "for 200 days"
+printf '{"policyHelper": {"path": "/opt/policy"}}\n' > "$m/managed-settings.json"; retention 180
+has "a computed policy is said to be unknown" "$(period)" "INFO C156-history-retention: a helper program computes the managed settings"
+printf '{"managedSourcesBehavior": "merge", "model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"; retention 30
+has "a helper of a lower source is not used, so the user's 30 counts" "$(period)" "before 180 days in: $CLAUDE_CONFIG_DIR (30 days)"
+printf '{"policyHelper": {"path": "/opt/policy"}}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a helper named by the server is not used" "$(period)" "before 180 days in: $CLAUDE_CONFIG_DIR (30 days)"
+days_in "$m/managed-settings.json" 200
+printf '{"managedSourcesBehavior": "first-wins"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a server policy of control keys alone hides nothing" "$(period)" "for 200 days"
+days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 15
+has "the server's number comes first" "$(period)" "$CLAUDE_CONFIG_DIR/remote-settings.json (15 days)"
+rm -f "$CLAUDE_CONFIG_DIR/remote-settings.json"
+mkdir -p "$WORK/plutil-shim"; cat > "$WORK/plutil-shim/plutil" <<'STUB'
+#!/bin/sh
+cat "$5"
+STUB
+chmod +x "$WORK/plutil-shim/plutil"
+days_in "$WORK/mdm.plist" 25
+has "an MDM number comes before the managed files" "$(PATH="$WORK/plutil-shim:$PATH" HIMMEL_DOCTOR_MDM_PLIST="$WORK/mdm.plist" period)" "$WORK/mdm.plist (25 days)"
+retention 180
+rm -rf "$HIMMEL_DOCTOR_MANAGED_DIR"
+days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 30; mkdir -p "$HOME/.claude-deepseek"; days_in "$HOME/.claude-deepseek/settings.json" 20
+has "a low managed number and a low launcher's home both get their repair" "$(period)" "does not count against it. For the rest: seed that home again"
+rm -rf "${HOME:?}/.claude-deepseek"
+days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 3650
+for extra in .claude-deepseek .claude-openrouter; do
+    mkdir -p "$HOME/$extra"; days_in "$HOME/$extra/settings.json" 30; days_in "$HOME/$extra/remote-settings.json" 3650
+    has "a server policy does not count in a launcher's home: $extra" "$(period)" "before 180 days in: $HOME/$extra (30 days)"
+    has "its repair is to seed it again: $extra" "$(period)" "seed that home again"
+    retention 30
+    has "with 30 in the main settings file, that number is raised first: $extra" "$(period)" "180 in $CLAUDE_CONFIG_DIR/settings.json; the extra homes take it over when they are seeded again"
+    retention 180
+    days_in "$HOME/$extra/settings.json" 180; days_in "$HOME/$extra/remote-settings.json" 30
+    has "and does not blame it either: $extra" "$(period)" "OK   C156-history-retention: managed settings keep session history for 3650 days"
+    rm -rf "${HOME:?}/$extra"
+done
+rm -f "$CLAUDE_CONFIG_DIR/remote-settings.json"
+mkdir -p "$HOME/.claude" "$HOME/.claude-openrouter"
+printf '{"cleanupPeriodDays": 30}\n' > "$HOME/.claude/settings.json"
+printf '{"cleanupPeriodDays": 180}\n' > "$HOME/.claude-openrouter/settings.json"
+has "asked from a launcher's session, the main home is looked at" "$(CLAUDE_CONFIG_DIR="$HOME/.claude-openrouter" period)" "$HOME/.claude (30 days)"
+rm -rf "${HOME:?}/.claude-openrouter" "$HOME/.claude/settings.json"
+rm -f "$CLAUDE_CONFIG_DIR/settings.json"
+
 echo "== a copy counts only for the schedule of the same store and folder"
 FIXED_NOW="$NOW"; NOW="$(date +%s)"; export HIMMEL_DOCTOR_NOW="$NOW"
 OTHER="$WORK/claude-other"; mkdir -p "$OTHER/projects/p"; cp -p "$SRC/proj-a/old1.jsonl" "$OTHER/projects/p/"
