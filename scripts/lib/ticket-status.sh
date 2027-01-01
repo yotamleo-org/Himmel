@@ -5,6 +5,7 @@
 # shellcheck disable=SC2034  # the TS_* globals are this lib's outputs, read by the caller
 
 _TS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 # shellcheck source=scripts/lib/required-checks.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$_TS_LIB_DIR/required-checks.sh"
