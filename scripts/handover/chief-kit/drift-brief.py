@@ -85,7 +85,7 @@ def cleared_holds(body, holds_path):
         with open(holds_path, encoding="utf-8") as f:
             holds = json.load(f).get("holds", [])
     except (OSError, ValueError, AttributeError, TypeError) as e:
-        raise HoldsUnreadable("%s: %s" % (holds_path, e))
+        raise HoldsUnreadable("%s: %s" % (holds_path, e)) from e
     if not isinstance(holds, list):
         raise HoldsUnreadable("%s: holds is not a list" % holds_path)
     holds = [h for h in holds if isinstance(h, dict)]

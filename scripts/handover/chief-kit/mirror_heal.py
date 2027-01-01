@@ -75,16 +75,16 @@ def status(cli, root, prefix, limit):
     try:
         r = subprocess.run(['node', cli, 'mirror', '--status', '--json', '--root', root], capture_output=True, text=True,
                            timeout=min(STATUS_TIMEOUT, limit), env=_env(prefix), cwd=_run_cwd(cli))
-    except subprocess.TimeoutExpired:
-        raise Skip('status timed out')
+    except subprocess.TimeoutExpired as err:
+        raise Skip('status timed out') from err
     except OSError as e:
-        raise Skip('status could not run: %s' % e)
+        raise Skip('status could not run: %s' % e) from e
     if r.returncode != 0:
         raise Skip('status exited %d' % r.returncode)
     try:
         st = json.loads(r.stdout)
-    except ValueError:
-        raise Skip('status is not JSON')
+    except ValueError as err:
+        raise Skip('status is not JSON') from err
     if not isinstance(st, dict) or st.get('complete') not in ('yes', 'no', 'none'):
         raise Skip('status names no complete state')
     return st

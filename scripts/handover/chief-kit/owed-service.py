@@ -63,7 +63,7 @@ def run(inbox, doc, chief):
         attempt = Path(inbox + '.wait.operator-' + row['id'])
         opts = ['--chief', chief, '--owed', key, '--doc', str(doc), '--kind', 'chief-ask', 'operator', row['text']]
         sender = os.getenv('CHIEF_WAIT_OWED_SEND')
-        def helper(verb):
+        def helper(verb, sender=sender, opts=opts):
             if sender:
                 return [sender, *opts] if verb == 'reply' else None
             if os.getenv('HIMMEL_TEST_FIXTURE') == '1':

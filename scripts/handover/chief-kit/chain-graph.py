@@ -371,7 +371,7 @@ def build(a):
                 fsig = hashlib.sha1(repr((sorted(x['files']), sorted(y['files']))).encode()).hexdigest()[:12]
                 kind, det, ev, files, fwd = cached(
                     a, 'pair|%s|%s|%s|%s|%s|%s' % (x['head'], y['head'], base_sha, trust_sig, fsig, CACHE_VERSION),
-                    lambda x=x, y=y: git_pair(a, x, y, trust, declared))
+                    lambda x=x, y=y, declared=declared: git_pair(a, x, y, trust, declared))
             else:
                 kind, det, ev, files, fwd = 'independent', '', 'no shared file', [], True
             src = 'derived'
