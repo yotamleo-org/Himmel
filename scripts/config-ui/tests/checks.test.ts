@@ -28,7 +28,7 @@ function user() {
 }
 const at = (m: Checks, id: string) => m.checks.find((c) => c.id === id)!;
 const starts = (...commands: string[]) => ({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: commands.map((command) => ({ type: "command", command })) }] } });
-/** The ways the real lists start a check: in the recorded chain, by the plugin himmel-guard, alone, and only with a file of the project. */
+/** The ways the real lists start a check: in the recorded chain, by the plugin himmel-guard, alone, and only with a file of the project (several at once, which leaves no record). */
 const RUN = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js"';
 const chain = (script: string) => `${RUN} --chain --entry-timeout-s=180 "/opt/himmel/scripts/hooks/${script}"`;
 const guard = (script: string) => `bash "\${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh" --himmel-skip "\${CLAUDE_PLUGIN_ROOT}/hooks/${script}"`;
@@ -73,7 +73,7 @@ test("a start that needs a file the project does not have is no check, and a sta
   expect(at(m, "no-key-in-web-search").switchOff).toContain("himmel-ops@himmel");
   u.put(join(u.shop, "scripts/hooks/block-infra-destroy.sh"), "");
   m = await u.read();
-  expect([at(m, "nothing-destroyed").on, at(m, "nothing-destroyed").stopped]).toEqual([true, { times: 0, last: null }]);
+  expect([at(m, "nothing-destroyed").on, at(m, "nothing-destroyed").stopped]).toEqual([true, null]);
   u.plugins({ "himmel-guard": [guard("block-destructive-commands.sh")] });
   m = await u.read();
   expect([at(m, "nothing-destroyed").on, at(m, "nothing-destroyed").stopped]).toEqual([true, null]);
