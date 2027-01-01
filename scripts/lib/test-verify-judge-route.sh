@@ -27,7 +27,11 @@ bad() { fail=$((fail + 1)); echo "  FAIL $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got [$2], want [$3])"; fi; }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
 
-export HOME="$TMP/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/no-policy.json"
+export HOME="$TMP/home"
+unset HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
+# The lane policy is read from the account home, not from HOME.
+export FAKE_ACCOUNT_HOME="$TMP/account" NODE_OPTIONS="--require=$REPO/scripts/evidence/fixtures/fake-account-home.cjs"
+check "0. the account home is the scratch one" "$(node -p 'require("os").userInfo().homedir')" "$TMP/account"
 export HANDOVER_DIR="$TMP/handover"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_TMP_ROOT="$TMP/disktmp"
@@ -313,7 +317,7 @@ refused "17. a later same-family author" "matches author family"
 echo '{"judge_fallback":{"allow_same_family_fallback":true}}' > "$HIMMEL_LANE_POLICY_PATH"
 refused "17b. opt-in cannot bless an unmarked artifact" "same_family_fallback"
 rm "$HIMMEL_LANE_POLICY_PATH"
-export HIMMEL_LANE_POLICY_PATH="$TMP/no-policy.json"
+unset HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
 export CLAUDE_CODE_SESSION_ID
 rm -f "$LOGS/author.log"
 
@@ -367,8 +371,7 @@ echo '{' > "$HIMMEL_LANE_POLICY_PATH"
 out="$(verify_fallback)"; check "malformed policy fails closed" "$?" 2
 has "clear policy error" "$out" "lane-policy"
 rm "$HIMMEL_LANE_POLICY_PATH"
-unset T3_THREAD_ID
-export HIMMEL_LANE_POLICY_PATH="$TMP/no-policy.json"
+unset T3_THREAD_ID HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
 export CLAUDE_CODE_SESSION_ID="$saved_sid"
 
 echo "== a NO-GO from the API judge backs no GO =="
