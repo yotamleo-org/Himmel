@@ -2913,7 +2913,7 @@ for w in 'grep -r x ~/.codex' 'grep -rn x ~/.claude' 'grep -R x ~/.gemini/' 'gre
 done
 # shellcheck disable=SC2016 # $CODEX_HOME is for the command under test
 for w in 'grep -r x docs' 'grep -rn x ~/.claude/projects' 'grep -n x ~/.claude/settings.json' 'grep -rn x ~/.grok/notes' 'rg x ~/.claude/projects' 'grep -rn --include=*.md x ~/.claude' "grep -rn --include='*.md' x ~/.codex" \
-    'rg -g "*.md" x ~/.claude' 'rg -g "**/*.md" x ~/.codex' 'rg -g "*.toml" x ~/.t3/userdata/providers/m' 'grep -rn --include=*.md x ~/.t3/userdata/providers/x' 'cd ~/.claude && grep -rn x projects' 'cd ~/.claude && ls | rg x' 'cd ~/.claude && grep -n x settings.json' 'grep -rn x plain/.claude' 'grep -rn x moved/notes' 'cat moved/notes/a.md' \
+    'rg -g "*.md" x ~/.claude' 'rg -g "**/*.md" x ~/.codex' 'rg -g "*.md" -g "!vendor/**" x ~/.codex' 'rg -g "*.toml" x ~/.t3/userdata/providers/m' 'grep -rn --include=*.md x ~/.t3/userdata/providers/x' 'cd ~/.claude && grep -rn x projects' 'cd ~/.claude && ls | rg x' 'cd ~/.claude && grep -n x settings.json' 'grep -rn x plain/.claude' 'grep -rn x moved/notes' 'cat moved/notes/a.md' \
     'grep -rn x ~/.t3/userdata/providers/y/notes' 'ls ~/.claude' 'git grep x' 'grep --directories=skip x ~/.codex' 'grep --directories skip x ~/.codex' 'grep -d skip x ~/.codex' 'rg --files ~/.codex' 'git grep -r x -- plain' 'git -C plain grep -r x -- ~/.codex' 'grep -rn x $CODEX_HOME/notes' 'cd ~/.claude && rg --files'; do
     assert_rc "11262 allowed: $w" 0 "$(in_rc . "$(j_bash "$w")")"
 done

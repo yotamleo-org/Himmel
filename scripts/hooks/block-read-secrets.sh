@@ -990,6 +990,13 @@ rs_search_word() {
     return 1
 }
 
+rs_search_kind() {
+    case "$1" in
+        '!'*) ;;
+        *) if misses_logins "$1"; then kinds="$kinds ${1##*.}"; else other=1; fi ;;
+    esac
+}
+
 rs_search_pass() {
     local s=0 i n w prog rec take ends named kinds other
     local -a idx at
@@ -1022,7 +1029,7 @@ rs_search_pass() {
             w=${ST_W[idx[i]]}
             if [ -n "$take" ]; then
                 if [ "$take" = glob ]; then
-                    if misses_logins "$w"; then kinds="$kinds ${w##*.}"; else other=1; fi
+                    rs_search_kind "$w"
                 elif [[ $take:$w == mode:rec* ]]; then
                     rec=1
                 fi
@@ -1036,7 +1043,7 @@ rs_search_pass() {
                 --rec* | --deref* | --d*=rec*) if [ "$prog" = grep ]; then rec=1; fi ;;
                 --files) continue 2 ;;
                 --directories) take=mode ;;
-                --include=* | --glob=* | --iglob=*) if misses_logins "${w#*=}"; then kinds="$kinds ${w##*.}"; else other=1; fi ;;
+                --include=* | --glob=* | --iglob=*) rs_search_kind "${w#*=}" ;;
                 --include | --glob | --iglob) take=glob ;;
                 --regexp=* | --file=*) named=1 ;;
                 --regexp | --file) named=1 take=skip ;;
@@ -1057,7 +1064,7 @@ rs_search_pass() {
                         [ -n "$take" ] || continue
                         if [ -n "$w" ]; then
                             if [ "$take" = glob ]; then
-                                if misses_logins "$w"; then kinds="$kinds ${w##*.}"; else other=1; fi
+                                rs_search_kind "$w"
                             elif [[ $take:$w == mode:rec* ]]; then
                                 rec=1
                             fi
