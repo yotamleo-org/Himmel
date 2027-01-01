@@ -199,6 +199,32 @@ CLAUDE_CONFIG_DIR="$cfg16" bash "$HELPER" "$s16" "$REPO_ROOT" >/dev/null
 [ "$(jq -r .display.showPromptCache "$cfg16/claude-hud.json")" = "true" ] || fail "18: hud config not refreshed"
 echo "ok 18 a changed hud config drops the cache state"
 
+mkdir -p "$hud16/data/speed-cache" "$hud16/stripped"
+mv "$hud16/daily-cost.json" "$hud16/data/daily-cost.json"
+printf '{"display":{"showPromptCache":false}}\n' > "$cfg16/claude-hud.json"
+CLAUDE_CONFIG_DIR="$cfg16" bash "$HELPER" "$s16" "$REPO_ROOT" >/dev/null
+cmp -s "$TMP/history16.json" "$hud16/data/daily-cost.json" || fail "18b: the daily-cost history in data/ changed or disappeared"
+[ ! -e "$hud16/data/speed-cache" ] || fail "18b: data/speed-cache survived a changed wiring"
+[ ! -e "$hud16/stripped" ]         || fail "18b: stripped/ survived a changed wiring"
+echo "ok 18b the daily-cost history in data/ survives a changed wiring, the rest of data/ goes"
+
+mv "$hud16/data/daily-cost.json" "$hud16/daily-cost.json"
+mkdir -p "$hud16/data/speed-cache"
+printf '{"display":{}}\n' > "$hud16/config.undo.json"
+printf '{"display":{"showPromptCache":false}}\n' > "$cfg16/claude-hud.json"
+mkdir -p "$TMP/bin18"
+cat > "$TMP/bin18/rm" <<SHIM
+#!/bin/sh
+case "\$*" in *"$hud16/data"*) [ ! -f "$hud16/daily-cost.json" ] || mv "$hud16/daily-cost.json" "$hud16/data/daily-cost.json" ;; esac
+exec /bin/rm "\$@"
+SHIM
+chmod +x "$TMP/bin18/rm"
+PATH="$TMP/bin18:$PATH" CLAUDE_CONFIG_DIR="$cfg16" bash "$HELPER" "$s16" "$REPO_ROOT" >/dev/null
+cmp -s "$TMP/history16.json" "$hud16/data/daily-cost.json" || fail "18c: a history that moved into data/ during the purge disappeared"
+[ ! -e "$hud16/data/speed-cache" ] || fail "18c: data/speed-cache survived a changed wiring"
+[ -f "$hud16/config.undo.json" ]   || fail "18c: the undo copy of the hud config disappeared"
+echo "ok 18c a history that moves into data/ during the purge survives, and so does the undo copy"
+
 cfg19="$TMP/cfg19"; hud19="$cfg19/plugins/claude-hud"
 proj19="$TMP/proj19"; mkdir -p "$proj19/.claude"
 s19="$proj19/.claude/settings.json"
