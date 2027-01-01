@@ -841,7 +841,7 @@ judge() {
             if (tag == "PASS" && rest ~ /^[^ ]+ \([0-9]+s\)$/) { pass[suite]++; seconds[suite] = rest }
             else if (tag == "FAIL" && rest ~ /^[^ ]+ \(rc=[0-9]+, [0-9]+s\)$/) { fail[suite]++; seconds[suite] = rest; rc[suite] = rest; sub(/.*\(rc=/, "", rc[suite]); sub(/,.*/, "", rc[suite]) }
             else if (tag == "RETRY") retry[suite]++
-            else other[suite]++
+            else if (tag != "START") other[suite]++
         }
         END {
             if (voided) exit
