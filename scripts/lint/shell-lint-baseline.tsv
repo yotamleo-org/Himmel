@@ -796,7 +796,7 @@ scripts/vm/boat/boat-pool.sh	gnu-flag	1	The cleanup uses Linux directory descrip
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1
 scripts/vm/ci-runner/guest-provision.sh	errexit	1
-scripts/vm/lib/lifecycle-guest.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/vm/lib/lifecycle-guest.sh	gnu-flag	1	The lifecycle guest uses Linux uptime for timeout attribution. It stops with a clear error if the uptime read fails at scripts/vm/lib/lifecycle-guest.sh:109.
 scripts/vm/lib/seed-provenance.sh	errexit	1
 scripts/vm/lib/vm-clone.sh	gnu-flag	2	The VM boot RAM check reads Linux memory data when readable at scripts/vm/lib/vm-clone.sh:249. If unavailable, boot proceeds without that RAM measurement at :257.
 scripts/vm/microvm/image/guest-agent.sh	gnu-flag	5	The Linux guest agent sets up descriptor links and reads kernel boot parameters. This guest only starts after its Linux init mounts procfs at scripts/vm/microvm/image/guest-init.sh:6 and moves it into the new root at :20.
