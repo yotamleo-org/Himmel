@@ -158,6 +158,11 @@ done << 'ROWS'
 scripts/hooks/run-hook-with-bash.js go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
+scripts/handover/platform-dropped.re scripts/himmel/test-runtime-release-pack.sh
+VERSION scripts/himmel/test-runtime-release-pack.sh
+marketplace/plugins/himmel-ops/hooks/peer-marker.mjs scripts/himmel/test-runtime-release-pack.sh
+marketplace/plugins/himmel-bus/lib/zz-new.ts scripts/himmel/test-runtime-release-pack.sh
+marketplace/plugins/himmel-bus/lib scripts/himmel/test-runtime-release-pack.sh
 scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
 scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
@@ -185,6 +190,14 @@ scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.s
 scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 .claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
 .agents/skills/cr-learnings-refresh/SKILL.md scripts/agents-md/test-skills.sh
+.claude/commands/morning-report.md scripts/eval/routing/test-score.sh
+.claude/skills/zz-gone/SKILL.md scripts/eval/routing/test-score.sh
+.claude/agents/judge.md scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-ops/commands/zz-gone.md scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-ops/skills/vm/SKILL.md scripts/eval/routing/test-score.sh
+scripts/eval/routing/cases/open.jsonl scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-ops/.claude-plugin/plugin.json scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-bus/server/index.mjs scripts/eval/routing/test-score.sh
 scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh

@@ -385,10 +385,10 @@ push_changes() {
     manifest "$G_WT" "$new" "$stage"; rc=$?
     if [ "$rc" -ne 0 ]; then rm -f "$new"; [ "$rc" -eq 3 ] || say "cannot read the worktree files"; return "$rc"; fi
     if [ "$mode" = full ] || [ ! -f "$old" ]; then : > "$old"; fi
-    if ! ( set -o pipefail; LC_ALL=C sort "$old" > "$old.s" && LC_ALL=C sort "$new" > "$new.s" \
+    if ! ( set -o pipefail; env LC_ALL=C sort "$old" > "$old.s" && env LC_ALL=C sort "$new" > "$new.s" \
         && LC_ALL=C comm -13 "$old.s" "$new.s" | cut -f3- > "$changed" \
         && cut -f3- "$old" | LC_ALL=C sort > "$old.p" && cut -f3- "$new" | LC_ALL=C sort > "$new.p" \
-        && LC_ALL=C comm -23 "$old.p" "$new.p" > "$gone" \
+        && env LC_ALL=C comm -23 "$old.p" "$new.p" > "$gone" \
         && awk 'NR==FNR { s=$0; while (match(s, /\/[^\/]*$/)) { s=substr(s,1,RSTART-1); d[s]=1 } next } ($0 in d) { print }' "$old.p" "$changed" > "$dirfix" ); then
         rm -f "$old.s" "$new.s" "$old.p" "$new.p"
         push_fail "cannot write the sync plan to $STATE_DIR"

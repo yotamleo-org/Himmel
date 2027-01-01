@@ -56,10 +56,6 @@ if [ -n "$shard" ]; then
     drivers=("${part[@]}")
 fi
 
-TIMEOUT=""
-for t in timeout gtimeout; do TIMEOUT="$(command -v "$t" 2>/dev/null)" && break; TIMEOUT=""; done
-[ -n "$TIMEOUT" ] || { echo "rerun-drivers: no timeout or gtimeout on PATH" >&2; exit 2; }
-
 scratch="$(mktemp -d "${TMPDIR:-${HOME:-.}}/rerun-drivers.XXXXXX")" || { echo "rerun-drivers: no scratch dir" >&2; exit 2; } # prim-ok: operator CLI, no shared lib
 scratch="$(cd "$scratch" && pwd -P)"
 trap 'rm -rf "$scratch"' EXIT
@@ -114,15 +110,16 @@ for drv in "${drivers[@]}"; do
     wd="$scratch/run.$n"
     mkdir -p "$wd/tmp" "$wd/home"
     out="$wd/out"
-    (cd "$clone" && env -u EVIDENCE_SIDE -u HIMMEL_LUNA_CONFIG_PATH -u HIMMEL_LANE_POLICY_PATH TMPDIR="$wd/tmp" HOME="$wd/home" HIMMEL_POLICY_FOLLOWS_HOME=1 EVIDENCE_REPO="$clone" \
+    (cd "$clone" && exec > "$out" 2>&1 < /dev/null && env -u EVIDENCE_SIDE -u HIMMEL_LUNA_CONFIG_PATH -u HIMMEL_LANE_POLICY_PATH TMPDIR="$wd/tmp" HOME="$wd/home" HIMMEL_POLICY_FOLLOWS_HOME=1 EVIDENCE_REPO="$clone" \
         GIT_CONFIG_GLOBAL="$wd/home/.gitconfig" GIT_AUTHOR_NAME=rerun GIT_AUTHOR_EMAIL=rerun@invalid GIT_COMMITTER_NAME=rerun GIT_COMMITTER_EMAIL=rerun@invalid \
-        "$TIMEOUT" -k 5 "$tmo" bash "$drv_abs" > "$out" 2>&1 < /dev/null)
+        bash "$HERE/../lib/look-timeout.sh" --name "$name" --log "$out" --report "$wd/look" --limit "$tmo" --most $((tmo * 5)) --grace 5 -- bash "$drv_abs")
     rc=$?
+    cat "$wd/look" >&2
     if [ "$have_git" -eq 1 ]; then
         git -C "$clone" checkout -q -f --detach "$head_sha" 2>/dev/null
         git -C "$clone" clean -fdxq 2>/dev/null
     fi
-    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    if [ "$rc" -eq 124 ] && grep -q ', stopping it\. Its processes:$' "$wd/look"; then
         emit "$name" timeout "exceeded ${tmo}s"; c_timeout=$((c_timeout + 1))
     elif [ "$rc" -eq 0 ] && grep -q '^EVIDENCE-CLAIM holds' "$out"; then
         emit "$name" holds "rc 0"; c_holds=$((c_holds + 1))
