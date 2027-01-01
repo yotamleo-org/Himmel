@@ -479,6 +479,14 @@ contains "R3a: names X" "$out" "LIVE-SUBAGENT X judge-ro"
 contains "R3a: a 30-day-old open still counts" "$out" "LIVE-SUBAGENT OLD"
 contains "R3a: source record" "$out" "live-subagents-source=record"
 contains "R3a: the turn-end line" "$out" "live-subagents: a child that ended without a stop record clears when this session's turn ends"
+reset_record; make_fixproj; session_line; rec_line open call:toolu_H
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3h: an open top-level call -> rc 1" "$rc" "1"
+contains "R3h: names the call" "$out" "LIVE-SUBAGENT toolu_H"
+rec_line close call:toolu_H '{"why":"failed"}'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3h: a failed call is closed -> rc 0" "$rc" "0"
+contains "R3h: the record answered" "$out" "live-subagents-source=record"
 start_X
 rec_line open call:toolu_H
 rec_line sweep 'call:*' '{"why":"turn-ended","held":["workflow"],"dead":[]}'
