@@ -2051,8 +2051,13 @@ EOF
 cat > "$PH/jira" <<'EOF'
 #!/usr/bin/env bash
 [ -z "${PH_JIRA_FAIL:-}" ] || exit 1
-[ -z "${PH_JIRA_BARE:-}" ] || { printf '%s\n' "$2"; exit 0; }
-printf '%s\tTask\tx\n' "$2"
+[ -z "${PH_JIRA_BARE+x}" ] || { printf '%s' "$PH_JIRA_BARE"; exit 0; }
+case " $* " in *" --json "*)
+    jq -n --arg k "$2" --arg l "${PH_LABELS:-}" --arg d "${PH_TEXT:-}" \
+        '{key: $k, fields: {description: {type: "doc", content: [{type: "paragraph", content: [{type: "text", text: $d}]}]}, labels: ($l | split(", "))}}'
+    exit ;;
+esac
+printf '%s\tTask\tx\n\n%s\n' "$2" "${PH_TEXT:-}"
 printf 'Labels: %s\n' "${PH_LABELS:-}"
 EOF
 chmod +x "$PH/gh" "$PH/jira"
@@ -2071,7 +2076,13 @@ for t in 7 '#7' ACME-1 all; do
 done
 ph_doc ''
 PH_JIRA_FAIL=1 ph_held "an unreadable ticket" "cannot read ACME-1 from Jira"
-PH_JIRA_BARE=1 ph_held "a bare key is not a ticket line" "is not a ticket line"
+PH_TEXT='Labels: ux' PH_LABELS=held ph_held "a label line in the ticket's own text hides the real label" "carries the label held"
+rc=0; out=$(PH_TEXT='Labels: held' ph) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "ph1: a label line in the ticket's own text holds the merge (rc=$rc out=$out)"
+for a in '' ACME-1 '{}' '{"key":"ACME-2","fields":{"labels":[]}}' '{"key":"ACME-1","fields":{}}' \
+    '{"key":"ACME-1","fields":{"labels":{}}}' '{"key":"ACME-1","fields":{"labels":[["held"]]}}'; do
+    PH_JIRA_BARE="$a" ph_held "the answer '$a' is not the ticket's data" "is not the ticket's data"
+done
 PH_TITLE='fix: no key' ph_held "a title with no key" "carries no ticket key"
 ph_held "an unreadable doc" "is not a regular file" "$PH/none.md"
 PH_GH_FAIL=1 ph_held "a title GitHub did not give" "cannot read PR 7's title from GitHub"

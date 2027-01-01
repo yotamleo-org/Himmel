@@ -390,7 +390,7 @@ say_agent_checks() {
     unreadable) echo "$none, because $CODEX_HOOKS or its folder is a link, or it is not a valid hook file. It was left as it is; fix it and run this install again." ;;
     *) echo "$none, because a step failed (see above). Run this install again." ;;
   esac
-  echo "Antigravity, Grok Build, Copilot: the installer sets up no Himmel checks for them."
+  echo "Gemini (Antigravity), Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit."
 }
 
 seed_merge_trust_paths() {

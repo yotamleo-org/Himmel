@@ -2,7 +2,7 @@
 // STATUS_E2E=own serves the answer here and leaves out what needs the route, the bar or the other three views; STATUS_E2E=no-views
 // leaves out the other three views only. Unset, nothing is left out.
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { boot, type Harness } from "./fixtures";
+import { boot, noMoves, type Harness } from "./fixtures";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -54,6 +54,7 @@ function seedJira(dir: string): Record<string, string> {
 
 const src = (state = "ok", reason?: string) => ({ state, ...(reason ? { reason } : {}), ...(state === "ok" ? { at: new Date().toISOString() } : {}), stale: false });
 const note = (kind: string, text: string, ref: string) => ({ id: kind, kind, tone: "warn", text, n: 1, refs: [ref] });
+const inOrder = (page: Page) => page.getByRole("button", { name: "In order", exact: true }).click();
 function answerFor(list: Spec[], mode: Mode, version: string) {
   const pr = (s: Spec) => (s.prs ?? []).map(([number, draft = false]) => ({ repo: "o/n", number, draft, step: "review/open", ci: "unknown", ticket: s.key }));
   const mine = list.filter((s) => (s.version ?? "v1.9.1") === version), n = (step: string) => mine.filter((s) => s.step === step).length, jira = mode === "jira";
@@ -125,6 +126,7 @@ async function open(page: Page, mode: Mode, tickets: Spec[] = [], merged: string
     return { ...env, ...jira };
   } });
   if (OWN) await serve(page, mode);
+  await noMoves(page);
   await page.goto(`${h.url}&page=status`);
   await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
 }
@@ -160,6 +162,7 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
 
 if (!OWN) test("Dropped work pieces join the single ordered Now list with filters and search", async ({ page }) => {
   await open(page, "pieces");
+  await inOrder(page);
   const block = page.locator('[data-block="now-list"]'), rows = block.locator("li[data-work]"), chip = (name: string) => block.getByRole("button", { name, exact: true });
   await expect(block.locator("h2")).toHaveText("Work in order 7");
   for (const name of ["All open · 7", "Runs · 3", "Waits · 2", "Has nobody · 2", "Parked / Let go · 1"]) await expect(chip(name)).toBeVisible();
@@ -183,6 +186,7 @@ if (!OWN) test("the Dropped work filter on Live and Breakdown keeps only that wo
   await open(page, "dropped");
   const block = (id: string) => page.locator(`[data-block="${id}"]`), filter = page.getByRole("button", { name: "Only dropped work · 6", exact: true });
   await view(page, "now");
+  await inOrder(page);
   await expect(block("now-list").locator("h2")).toHaveText("Work in order 14");
   await expect(block("now-list")).not.toContainText("Colour by calendar");
   await view(page, "breakdown");
@@ -255,7 +259,7 @@ test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket 
   await expect(lines).toHaveCount(4);
   await expect(lines.nth(1)).toContainText("PR #22 got new commits");
   await expect(lines.nth(2)).toContainText("PR #22: Go signed");
-  if (process.env.E2E_SHOTS) await page.locator(".w21-record").screenshot({ path: join(process.env.E2E_SHOTS, "status-record.png") });
+  if (process.env.E2E_SHOTS) await page.locator(".w21-record").first().screenshot({ path: join(process.env.E2E_SHOTS, "status-record.png") });
   await page.goBack();
   await way(page).locator('[data-way="o/n#14"] button').click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pull request #14");
@@ -754,6 +758,7 @@ if (!OWN) test("14220: every line says why it waits, was let go or is not known"
   await load("breakdown");
   await shot("lines-breakdown");
   await view(page, "now");
+  await inOrder(page);
   await page.locator('[data-nf="all"]').click();
   await shot("lines-now");
   await expect(now("Read an event file from a phone").locator(".w21-tag")).toHaveText("waits for its ticket to be closed");
@@ -793,6 +798,7 @@ test("a line with a typed wait reads as waiting in the work rows", async ({ page
   run("lines.mjs", "shift", "--front", "Print the report", "--runs", "word:operator", "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1");
   await page.reload();
   await view(page, "now");
+  await inOrder(page);
   const row = (text: string) => page.locator('[data-block="now-list"] li[data-work]', { hasText: text });
   await expect(row("Print the report").locator(".w21-tag")).toContainText("waits for word from operator");
   await expect(row("Print the report")).toContainText("With mcp:builder-1");
@@ -919,6 +925,7 @@ test("the ticket page shows recorded test runs per ticket and says not proven wh
   page.on("console", (m) => { if (m.type() === "error" && !isSignIn(m.location().url)) problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
 
+  await noMoves(page);
   h = await boot({}, {
     seedState: (dir) => {
       const seeded = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" }));
@@ -1019,6 +1026,7 @@ if (!OWN) test("74 front lines wrap, keep their numbers and fit with all 108 lin
   await page.emulateMedia({ colorScheme: "dark" });
   await open(page, "top");
   await settled(page);
+  await inOrder(page);
   const list = page.locator('[data-block="now-list"]');
   await list.getByRole("button", { name: "In front", exact: true }).click();
   await expect(list.locator('li[data-section="front"]')).toHaveCount(74);
@@ -1082,6 +1090,7 @@ if (!OWN) test("front line notes show plain state and priority labels and Parked
   await page.emulateMedia({ colorScheme: "dark" });
   await open(page, "top");
   await settled(page);
+  await inOrder(page);
   const list = page.locator('[data-block="now-list"]'), rows = list.locator('li[data-section="front"]');
   await expect(rows).toHaveCount(5);
   await expect(rows.nth(0).locator(".w21-tag")).toHaveText("being built");
@@ -1115,13 +1124,16 @@ if (!OWN) test("front line notes show plain state and priority labels and Parked
   expect(problems).toEqual([]);
 });
 
-if (!OWN) test("Now opens with the top drawing, Needs you, named holds, and single ordered list on desktop and phone", async ({ page }) => {
+if (!OWN) test("Now in order has the top drawing, Needs you, named holds, and single ordered list on desktop and phone", async ({ page }) => {
   await open(page, "top");
   await expect(status(page).locator("h1")).toHaveText("Get the calendar onto everybody's phone");
   await expect(status(page)).toContainText("Where we're heading");
   await expect(status(page)).toContainText(/The order last changed at \d\d:\d\d: “phones first”\./);
   await expect(page.locator('[data-now="viz"]')).toBeVisible();
   await expect(page.locator('[data-now="you"]')).toContainText("2 things wait for you now. First: Swap the account.1 more can wait.");
+  await expect(page.locator('[data-now="holds"]')).toHaveCount(0);
+  await expect(page.locator(".w21-phases h2").first()).toContainText("Stuck");
+  await inOrder(page);
   await expect(page.locator('[data-now="holds"]')).toBeVisible();
   await expect(page.locator('[data-block="now-list"] li[data-section="front"] b')).toHaveText(["Import events from a phone", "Draw the month faster", "Mail the weekly report", "Share a month"]);
   await expect(page.locator('[data-block="now-list"] li[data-section="behind"] b')).toHaveText(["Add a dark colour set", "Translate the menu"]);
@@ -1187,6 +1199,7 @@ if (!OWN) test("Waves holds every row of the made-up list in main's cards, with 
   await expect(page.locator('[data-now="viz"] [data-bucket="runs"] b')).toHaveText("3");
   await expect(page.locator('[data-now="viz"] [data-bucket="waits"] b')).toHaveText("8");
   await expect(page.locator('[data-now="viz"] [data-bucket="nobody"] b')).toHaveText("1");
+  await inOrder(page);
   await expect(page.locator('[data-block="now-list"] h2')).toHaveText("Work in order 12");
   expect(problems).toEqual([]);
 });
