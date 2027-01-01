@@ -1474,6 +1474,7 @@ SH
     check "a fresh sandbox: the run sees the worktree" printed changed
     check "a fresh sandbox: removed and secret files are not there" rc_is 0
     check "a fresh sandbox takes the base from the public repository" said "fetched the base commit"
+    check "a fresh sandbox: the base is fetched without a login" grep -qF "git -c credential.helper= fetch" "$F/calls.log"
     check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
     seeded="$(tree_of bx_fake1)"
     jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
