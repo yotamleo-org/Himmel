@@ -29,7 +29,6 @@ CS_TAG = re.compile(r"<cross-session-message\b[^>]*>")
 FROM_NAME = re.compile(r'\sfrom-name="([^"]*)"')
 CHIEF_CLAUSE = "your chief is **`{chief}`**"
 CHIEF_CLAUSE_RE = re.compile(r"your chief is \*\*`([A-Za-z0-9][A-Za-z0-9._-]*)`\*\*")
-SUCCESSION = "^SUCCESSION accepted: ([A-Za-z0-9][A-Za-z0-9._-]*) replaces [A-Za-z0-9][A-Za-z0-9._-]*$"
 SUCCESSION_BULLET = re.compile(
     r"^- (?:[0-9][0-9]:[0-9][0-9] )?(?:LIVE — )?SUCCESSION accepted: "
     r"(`[A-Za-z0-9_.-]+`|[A-Za-z0-9_.-]+) replaces (`[A-Za-z0-9_.-]+`|[A-Za-z0-9_.-]+)\s*$")

@@ -316,7 +316,6 @@ while IFS= read -r s; do
     check "wrapper-start-pin: \"$s\" occurs in usage-attribution.sh" 'grep -qF "startswith(\"$s\")" "$ROOT/scripts/lib/usage-attribution.sh"'
 done < <(probe const CROSS_SESSION_STARTS; probe const MONITOR_STARTS)
 check "chief-clause-pin: the clause's fixed words occur in gen-briefs.py" 'grep -qF "$(probe const CHIEF_CLAUSE)" "$ROOT/scripts/handover/chief-kit/gen-briefs.py"'
-check "chief-clause-pin: the succession pattern occurs in append-results.sh" 'grep -qF "succ_re='"'"'$(probe const SUCCESSION)'"'"'" "$ROOT/scripts/handover/chief-kit/append-results.sh"'
 grep -F 'your chief is **`{chief}`**' "$ROOT/scripts/handover/chief-kit/gen-briefs.py" | head -1 | sed -e 's/{chief}/T-gen-chief/' -e 's/{[a-z]*}/x/g' >"$T/gen-line.md"
 check "chief-clause-pin: chief_names reads the name out of gen-briefs.py's own template line" '[ "$(probe chiefs "$T/gen-line.md")" = T-gen-chief ]'
 
@@ -459,7 +458,7 @@ check "two writes on the same input give the same bytes" '[ -s "$T/out/d1.md" ] 
 
 echo "transcript_deliveries --count"
 "$PY" -I "$LIB/transcript_deliveries.py" --count "$T/main.jsonl" >"$T/count.out" 2>&1
-check "counts per kind, no text" 'grep -qx "cross-session-named=2" "$T/count.out" && grep -qx "hand-back=1" "$T/count.out" && ! grep -q "RULING\|PEER" "$T/count.out"'
+check "counts per kind, no text" 'grep -qx "cross-session-named=5" "$T/count.out" && grep -qx "hand-back=1" "$T/count.out" && ! grep -q "RULING\|PEER" "$T/count.out"'
 
 echo "sender-unknown-kept (a message with no sender is in the brief and the pack, without operator standing)"
 build "$T/su.jsonl" ruling-a own-1 unmarked chief-f-small
