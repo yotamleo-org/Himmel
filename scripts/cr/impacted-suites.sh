@@ -2537,12 +2537,12 @@ fl_claim_dir() {
 fl_head_lock_acquire() {
     local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT)) rc
     mkdir -p "$fl_lock_dir" || return 2
+    fl_head_lock="$dir"
     while :; do
         rc=0
         fl_claim_dir "$dir" || rc=$?
         case "$rc" in
-            0) fl_head_lock="$dir"; return 0 ;;
-            2) return 2 ;;
+            0|2) return "$rc" ;;
         esac
         if fl_head_lock_stale "$dir"; then
             if fl_claim_dir "$dir.reclaim"; then
@@ -2561,10 +2561,13 @@ fl_head_lock_acquire() {
 }
 
 fl_head_lock_release() {
-    local pid=''
+    local pid claimed
     [ -n "${fl_head_lock:-}" ] || return 0
-    if [ -f "$fl_head_lock/pid" ]; then IFS= read -r pid < "$fl_head_lock/pid" || pid=''; fi
-    if [ -z "$pid" ] || [ "$pid" = "$$" ]; then rm -rf -- "$fl_head_lock"; fi
+    for claimed in "$fl_head_lock.reclaim" "$fl_head_lock"; do
+        pid=''
+        if [ -f "$claimed/pid" ]; then IFS= read -r pid < "$claimed/pid" || pid=''; fi
+        if [ "$pid" = "$$" ]; then rm -rf -- "$claimed"; elif [ -d "$claimed" ] && [ -z "$pid" ]; then rmdir "$claimed" 2>/dev/null || :; fi
+    done
     fl_head_lock=""
 }
 

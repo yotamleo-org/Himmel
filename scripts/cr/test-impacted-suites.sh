@@ -4035,6 +4035,15 @@ trap ': > "$fl_lock_dir/done"' EXIT
 mkdir() {
     command mkdir "$@" || return
     [ "${1##*/}" != "$contested" ] || echo yes >> "$fl_lock_dir/made"
+    [ "$what" != stop-folder ] || [ "${1##*/}" != "$contested" ] || kill -TERM "$$"
+}
+printf() {
+    builtin printf "$@"
+    [ "$what" != stop-number ] || kill -TERM "$$"
+}
+sleep() {
+    [ "$what" != stop-waiting ] || kill -TERM "$$"
+    command sleep "$@"
 }
 hold() {
     echo in >> "$fl_lock_dir/in"
@@ -4050,6 +4059,7 @@ rm() {
     fi
     command rm "$@"
 }
+case "$what" in stop-*) trap fl_head_lock_release EXIT; trap 'exit 143' TERM ;; esac
 rc=0
 fl_head_lock_acquire || rc=$?
 if [ "$rc" = 75 ]; then exit 0; elif [ "$rc" != 0 ]; then echo "acquire ended with $rc"; exit "$rc"; fi
@@ -4104,6 +4114,29 @@ if [ "$fls_left" = yes ] && ! compgen -G "$fls_rd/head-*" >/dev/null; then
     pass 'FLS10 a clean-up guard left by a killed run is cleared once it is old'
 else
     fail "FLS10 left guard: made=$fls_left left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+fi
+
+for fls_name in head-deadbeef.lock head-deadbeef.lock.reclaim; do
+    for fls_what in stop-folder stop-number; do
+        fls_rd="$FLH/$fls_what-$fls_name"
+        mkdir -p "$fls_rd"
+        case "$fls_name" in *.reclaim) mkdir "$fls_rd/head-deadbeef.lock"; printf '%s\n' 2147483646 > "$fls_rd/head-deadbeef.lock/pid" ;; esac
+        bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" "$fls_what" "$fls_name" > "$fls_rd.out" 2>&1; rc=$?
+        if [ "$rc" = 143 ] && [ ! -e "$fls_rd/$fls_name" ]; then
+            pass "FLS10 $fls_what: TERM in the middle of claiming $fls_name leaves nothing of it behind"
+        else
+            fail "FLS10 $fls_what: rc=$rc left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+        fi
+    done
+done
+fls_rd="$FLH/stop-waiting"
+mkdir -p "$fls_rd/head-deadbeef.lock"
+printf '%s\n' "$$" > "$fls_rd/head-deadbeef.lock/pid"
+bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" stop-waiting > "$fls_rd.out" 2>&1; rc=$?
+if [ "$rc" = 143 ] && [ "$(cat "$fls_rd/head-deadbeef.lock/pid")" = "$$" ]; then
+    pass 'FLS10 TERM while another caller holds the lock leaves that lock alone'
+else
+    fail "FLS10 stop-waiting: rc=$rc left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
 fi
 
 flr_case fls-term
