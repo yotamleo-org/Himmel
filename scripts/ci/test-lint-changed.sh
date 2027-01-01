@@ -12,9 +12,9 @@ export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 SHELL_LINT_SKIP_SH
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
 repo=$t/repo
-mkdir -p "$repo/scripts/handover/chief-kit" "$repo/scripts/ci" "$repo/scripts/x" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
+mkdir -p "$repo/scripts/handover" "$repo/scripts/ci" "$repo/scripts/x" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
 cp -R "$root/scripts/lint" "$root/scripts/lib" "$root/scripts/hooks" "$repo/scripts/"
-cp "$root/.pre-commit-config.yaml" "$repo/" && cp "$root/scripts/handover/chief-kit/platform-dropped.re" "$repo/scripts/handover/chief-kit/"
+cp "$root/.pre-commit-config.yaml" "$repo/" && cp "$root/scripts/handover/platform-dropped.re" "$repo/scripts/handover/"
 cp "$root/scripts/ci/lint-changed.sh" "$root/scripts/ci/check-test-ratchet.sh" "$root/scripts/ci/check-hardcoded-env-values.sh" "$root/scripts/ci/hardcoded-env-values-allow.txt" "$repo/scripts/ci/"
 for stub in hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do
     cat > "$repo/scripts/$stub.sh" <<'EOF'
@@ -71,10 +71,10 @@ awk '/^      - name: lints of the changed lines/ { f = 1; next } f && /run: \|/ 
 mkdir -p "$t/bin" "$t/runner" && printf '#!/bin/sh\necho "version: 0.11.0"\n' > "$t/bin/shellcheck" && chmod +x "$t/bin/shellcheck" || exit 2
 step() { PATH="$t/bin:$PATH" RUNNER_TEMP="$t/runner" bash -e "$t/step.sh" > "$t/out" 2>&1; }
 ! step && red platform-dropped; say $? "GitHub judges with the main copy, also when the change weakens the lint and this program"
-git checkout -q -b moved 'weaker^' && git mv scripts/handover/chief-kit/platform-dropped.re scripts/handover/ &&
-    sed 's|handover/chief-kit/platform-dropped|handover/platform-dropped|' scripts/lint/check-platform-dropped.sh > "$t/check" && cat "$t/check" > scripts/lint/check-platform-dropped.sh && git commit -qam moved || exit 2
-git checkout -q -b after-move && printf 'new.%s\n' exe > scripts/x/list.txt && git add -A && git commit -qm exe || exit 2
-! lints moved moved platform-dropped && red platform-dropped; say $? "the dropped-platform lint reads its pattern from the shared handover folder once main has it there"
+git checkout -q -b before-move 'weaker^' && mkdir scripts/handover/chief-kit && git mv scripts/handover/platform-dropped.re scripts/handover/chief-kit/ &&
+    sed 's|handover/platform-dropped|handover/chief-kit/platform-dropped|' scripts/lint/check-platform-dropped.sh > "$t/check" && cat "$t/check" > scripts/lint/check-platform-dropped.sh && git commit -qam before-move || exit 2
+git checkout -q -b new-line && printf 'new.%s\n' exe > scripts/x/list.txt && git add -A && git commit -qm exe || exit 2
+! lints before-move before-move platform-dropped && red platform-dropped; say $? "the dropped-platform lint still reads its pattern from the old folder on a main from before the move"
 git checkout -q clean
 ! step && grep -q 'not a merge commit' "$t/out"; say $? "GitHub's step refuses a checkout that is not a merge"
 ! lints no-such-commit && grep -q 'missing or unreachable' "$t/out"; say $? "an unreadable base is red"
