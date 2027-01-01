@@ -103,6 +103,7 @@ if [ "$(cd "$fx" && PICK_TABLE="$fx/open-end.tsv" bash "$pick" data/last.txt 2> 
 else
     fail "a last table row without a line end is lost"
 fi
+if (cd "$fx" && PICK_TABLE="$fx" bash "$pick" data/set.json) > /dev/null 2>&1; then fail "a table that cannot be read went green"; else pass "a table that cannot be read stops the pick"; fi
 cat > "$fx/no-grep" <<'STUB'
 git() { case " $* " in *" grep "*) return 2 ;; *) command git "$@" ;; esac; }
 STUB
@@ -241,6 +242,7 @@ in_copy() {
 objects=$(git -C "$repo" rev-parse --path-format=absolute --git-path objects)
 before=$(in_copy git write-tree) && blob=$(echo 'echo new' | in_copy git hash-object -w --stdin) &&
     in_copy git update-index --add --cacheinfo "100755,$blob,$new_hook" && after=$(in_copy git write-tree) || exit 2
+in_copy git update-index --cacheinfo "120000,$blob,$new_hook" && linked=$(in_copy git write-tree) || exit 2
 in_copy git update-index --force-remove "$new_hook" && in_copy git update-index --add --cacheinfo "100755,$blob,scripts/lib/picker-moved-hook.sh" &&
     renamed=$(in_copy git write-tree) || exit 2
 starts_hook_suites() {
@@ -252,6 +254,7 @@ starts_hook_suites() {
 }
 starts_hook_suites "a new hook" "$before" "$after" "$new_hook"
 starts_hook_suites "a deleted hook" "$after" "$before" "$new_hook"
+starts_hook_suites "a hook turned into a link" "$after" "$linked" "$new_hook"
 starts_hook_suites "a hook renamed out of the folder" "$after" "$renamed" "$new_hook" scripts/lib/picker-moved-hook.sh
 got=$(in_copy env PICK_BASE="$after" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
 if [ -n "$got" ] && ! grep -qxF scripts/hooks/bench-hook-stack.test.mjs <<< "$got"; then pass "a changed hook is not taken for a new one"; else fail "a changed hook is taken for a new one: $got"; fi

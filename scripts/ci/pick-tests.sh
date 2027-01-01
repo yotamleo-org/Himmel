@@ -2,11 +2,11 @@
 set -uo pipefail
 
 table="${PICK_TABLE:-${BASH_SOURCE[0]%.sh}.tsv}"
-[ -r "$table" ] || { echo "pick-tests: cannot read $table" >&2; exit 2; }
+rules=$(cat "$table") || { echo "pick-tests: cannot read $table" >&2; exit 2; }
 here=$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 2
 moved=""
 if [ -n "${PICK_BASE:-}" ]; then
-    moved=$(git -c core.quotePath=false diff --name-only --diff-filter=AD --no-renames "$PICK_BASE" "${PICK_TREE:-HEAD}") || exit 2
+    moved=$(git -c core.quotePath=false diff --name-only --diff-filter=ADT --no-renames "$PICK_BASE" "${PICK_TREE:-HEAD}") || exit 2
 fi
 tree_suites=$(awk -F'\t' '
     FILENAME == ARGV[1] {
@@ -146,4 +146,4 @@ NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         for (i = 1; i <= unreached; i++) if (!(missing[i] in named)) print "no test of its own: " missing[i] > "/dev/stderr"
         for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]]
     }
-' <(cat "$table" && printf '\n%s\n' "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")
+' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")
