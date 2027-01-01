@@ -254,8 +254,11 @@ seeded_settings_only() {
     return "$rc"
 }
 
+# worktree.sh sets this to 1 for a tree whose pull request merged at its exact head; it copies the file away before the removal.
+REVIEW_PACKET_OK=0
 is_ignorable_ignored_stray() {
     local rc=0 scratch="${2:-0}"
+    [ "$1" != review-packet.md ] || [ "$REVIEW_PACKET_OK" -ne 1 ] || return 0
     ignorable_artifact "$1" || rc=$?
     case "$rc" in
         0|3|5|6) return 0 ;;

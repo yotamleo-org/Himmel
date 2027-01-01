@@ -116,7 +116,9 @@ first, and act only on trees under <primary>/.claude/worktrees/ and on T3 thread
 worktrees (/.t3/worktrees/ in the path, or under ~/.t3/worktrees/ or
 $T3CODE_HOME/worktrees/, links followed). A T3 thread worktree is removed only
 when no open T3 thread owns it: its thread is settled, archived or deleted. When
-the T3 threads cannot be read, it stays. --include-landed also takes a landed T3
+the T3 threads cannot be read, it stays. An ignored review-packet.md does not
+keep a tree whose PR merged at its exact head: it is first copied to
+<git dir>/himmel-review-packets/. --include-landed also takes a landed T3
 tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
 every other lock is kept. Each kept tree prints class=<c>, and a "classes" line follows the
 KEEP rows with the count the ceiling sees.
@@ -1041,6 +1043,14 @@ keep_by_rule() {
         *) keep_class "$wt" dirty; note_stuck "$wt" "$WORKTREE_KEEP_REASON" ;;
     esac
     echo "KEEP clean-garden: $label ($wt): keep-rule: $WORKTREE_KEEP_REASON" >&2
+}
+
+keep_review_packet() {
+    local wt="$1" br="$2" tip="$3" dir="$COMMON_DIR_ABS/himmel-review-packets" to
+    [ "$REVIEW_PACKET_OK" -eq 1 ] && [ -e "$wt/review-packet.md" ] || return 0
+    to="$dir/$(printf '%s' "$br" | sed -E 's/[^A-Za-z0-9._-]/-/g')-${tip:0:12}.md"
+    mkdir -p "$dir" 2>/dev/null && cp -p "$wt/review-packet.md" "$to" 2>/dev/null && cmp -s "$wt/review-packet.md" "$to" || return 1
+    echo "SAVED clean-garden: the review packet of $br -> $to"
 }
 
 checkpoint_reclaim() {
@@ -2050,6 +2060,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1))
             continue
         fi
+        REVIEW_PACKET_OK=0
         if [ -z "$br" ]; then
             if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt" && ! t3_tree "$wt"; then
                 keep_class "$wt" outside
@@ -2101,6 +2112,8 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             reclaim_superseded "$wt" "$br" || reclaim_parked "$wt" "$br" "$locked"
             continue
         fi
+
+        [ "$mergeable" -eq 0 ] || ! tier_a_proven || REVIEW_PACKET_OK=1
 
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
@@ -2260,6 +2273,14 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             keep_by_rule "$wt" "$br"
             SKIPPED=$((SKIPPED+1)); continue
         fi
+        if ! keep_review_packet "$wt" "$br" "$br_tip"; then
+            [ "$unlock_pending" -eq 0 ] || restore_lock \
+                || echo "WARN clean-garden: $br could not be re-locked ($wt); lock it again by hand" >&2
+            keep_class "$wt" dirty
+            echo "WARN clean-garden: the review packet of $br could not be copied away — kept ($wt)" >&2
+            note_stuck "$wt" "merged, but its review-packet.md could not be copied away"
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
         if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
             if delete_branch_at "$br" "$br_tip"; then
                 echo "OK clean-garden: pruned $br ($wt)"
@@ -2287,6 +2308,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             FAILED=$((FAILED+1))
         fi
     done
+    REVIEW_PACKET_OK=0
     tree_release
     WORKER_SESSION_SCRATCH_OK=1
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"

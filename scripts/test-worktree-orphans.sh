@@ -580,6 +580,24 @@ expect "14712: the tree of an open thread stays" "$out" is_dir "$T14_OPEN"
 expect "14712: a detached tree of an open thread stays" "$out" is_dir "$T14_DOPEN"
 expect "14712: a settled tree with a new file stays" "$out" is_file "$T14_DIRTY/notes.txt"
 expect "14712: a settled tree with commits on no remote stays" "$out" is_dir "$T14_LOCAL"
+RP=$(mk_fix_repo repoPacket) || exit 1
+printf 'review-packet.md\nown-notes.txt\n' >> "$RP/.git/info/exclude"
+WT_PK=$(mkw "$RP" pk feat/pk 1) || exit 1
+WT_PKE=$(mkw "$RP" pke feat/pke 1) || exit 1
+WT_PKO=$(mkw "$RP" pko closed/pko 1) || exit 1
+push_to "$RP" closed/pko
+PK_TIP=$(git -C "$RP" rev-parse --short=12 feat/pk)
+for d in "$WT_PK" "$WT_PKE" "$WT_PKO"; do printf 'by hand\n' > "$d/review-packet.md"; done
+printf 'x\n' > "$WT_PKE/own-notes.txt"
+printf 'x\n' > "$RP/.git/himmel-review-packets"
+out=$(RUN_REPO="$RP" run_wt prune)
+expect "14712: a tree whose review packet cannot be copied away stays" "$out" is_file "$WT_PK/review-packet.md"
+rm -f "$RP/.git/himmel-review-packets"
+out=$(RUN_REPO="$RP" run_wt prune)
+expect "14712: a review packet alone no longer keeps a merged tree" "$out" is_gone "$WT_PK"
+expect "14712: the review packet is kept outside the tree" "$out" grep -qx "by hand" "$RP/.git/himmel-review-packets/feat-pk-$PK_TIP.md"
+expect "14712: another ignored file beside the packet still keeps a merged tree" "$out" is_file "$WT_PKE/own-notes.txt"
+expect "14712: a review packet keeps a tree that is not merged" "$out" is_file "$WT_PKO/review-packet.md"
 RL=$(mk_fix_repo repoL) || exit 1
 LH="$TMP_ROOT/linkhome"
 mkdir -p "$LH/.t3" "$TMP_ROOT/t3disk/proj" "$TMP_ROOT/t3linkcode" "$TMP_ROOT/t3codedisk/proj"
