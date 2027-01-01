@@ -102,6 +102,9 @@ allowed $'cd ~/himmel_tmp/ticket-1 && bash <<EOF\nfind . -type f\nEOF' 'a relati
 allowed $'cat <<\'EOF\'\nbash <<X\nfind ~ -type f\nX\nEOF' 'a shell heredoc written inside a heredoc given to cat is only text'
 allowed '(cd ~/.claude); find . -type f' 'a cd inside a subshell does not move the caller'
 allowed "cd ~/himmel_tmp/ticket-1 && bash -c 'find . -type f'" 'a nested shell after cd into one worktree'
+allowed $'cd ~/Documents && bash <<EOF\nfind . -name x\nEOF' 'a heredoc after cd from home into a narrow folder' "$HOME"
+allowed "cd ~/Documents && bash -c 'find . -name x'" 'a nested shell after cd from home into a narrow folder' "$HOME"
+refused "bash -c 'find . -name x'; cd ~/Documents" 'a nested shell before a cd still runs in home' "$HOME"
 
 # The chief: a copy of the guard and its libraries in a made-up checkout, a made-up T3 database and chief registry.
 c="$w/widget/scripts"
