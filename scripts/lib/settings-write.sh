@@ -62,13 +62,13 @@ atomic_settings_stage() {
 }
 
 _settings_history_state() {
-  local base=""
-  if [ -e "$1" ]; then base="$(cat "$1" 2>/dev/null)" || { echo bad; return; }; fi
-  printf '%s' "$base" | jq -rs '
+  [ -e "$1" ] || { echo absent; return; }
+  [ -f "$1" ] && [ -r "$1" ] || { echo bad; return; }
+  jq -rs '
     if length == 0 then "absent"
     elif length > 1 or (.[0] | type) != "object" then "bad"
     elif .[0] | has("cleanupPeriodDays") then "set"
-    else "absent" end' 2>/dev/null || echo bad
+    else "absent" end' "$1" 2>/dev/null || echo bad
 }
 
 _settings_lock() {
@@ -76,7 +76,8 @@ _settings_lock() {
   until (set -C; printf '%s\n' "$$" > "$lock") 2>/dev/null; do
     tries=$((tries + 1))
     if [ "$tries" -ge 50 ]; then
-      holder="$(cat "$lock" 2>/dev/null)" || holder=""
+      holder=""
+      if [ -r "$lock" ]; then read -r holder < "$lock" || true; fi
       echo "settings-write: $lock is held${holder:+ by process $holder} or cannot be created; $1 is unchanged. If no such process runs, remove that file and run this step again." >&2
       return 1
     fi

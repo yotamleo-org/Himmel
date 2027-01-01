@@ -46,7 +46,7 @@ _hist_managed() {
 
 _hist_project_file() {
     local project f
-    project="$(git rev-parse --show-toplevel 2>/dev/null)" || project="$PWD"
+    if ! project="$(git rev-parse --show-toplevel 2>&1)"; then project="$PWD"; fi
     for f in "$project/.claude/settings.local.json" "$project/.claude/settings.json"; do
         if [ "$f" != "$1/settings.json" ] && [ -f "$f" ] && jq -e 'type == "object" and has("cleanupPeriodDays")' "$f" >/dev/null 2>&1; then printf '%s' "$f"; return; fi
     done
