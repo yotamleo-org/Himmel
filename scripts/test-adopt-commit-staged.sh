@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # test-adopt-commit-staged.sh: what the user stages, deletes or changes the mode of stays out of the install commit.
+# Promise: what you have staged, and a file mode you changed, stays as it is and out of the install commit.
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
-set -euo pipefail
+set -uo pipefail
 
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091

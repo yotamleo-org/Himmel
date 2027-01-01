@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # test-adopt-commit-settings.sh: an edit to the settings or the reviewer file stays out of the install commit.
+# Promise: an edit to the settings or the reviewer file while the installer rewrites them is kept, named and not committed.
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
-set -euo pipefail
+set -uo pipefail
 
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091

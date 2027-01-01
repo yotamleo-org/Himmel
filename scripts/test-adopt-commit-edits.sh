@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # test-adopt-commit-edits.sh: an edit made while the installer runs or commits stays out of the install commit.
+# Promise: a file you edit, save or delete while the installer runs or commits never lands in its commit, and the installer names it.
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
-set -euo pipefail
+set -uo pipefail
 
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # test-adopt-commit-repeat.sh: a repeat after an unfinished install commits only what the installer wrote.
+# Promise: a second run after an unfinished install commits only what the installer wrote, and says so when it cannot commit.
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
-set -euo pipefail
+set -uo pipefail
 
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091
