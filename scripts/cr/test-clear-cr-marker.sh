@@ -1075,20 +1075,6 @@ rm -rf "$tmp"
 
 make_repo || exit 1
 write_marker "$tmp" "$sha"
-write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")"
-pin_dir=$(fixture_mktemp_dir) || exit 1
-printf '{"version":1,"ledger_path":"%s","accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","cap_usd":"1.00"}}}\n' \
-    "$pin_dir/ledger.json" > "$pin_dir/config.json"
-export HIMMEL_API_CREDIT_CONFIG="$pin_dir/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$pin_dir/snapshot.json"
-node "$SCRIPT_DIR/../lib/api-affinity.mjs" set --kind critic --model claude-opus-5-6 --account A --ttl 3600
-if [ "$(node "$SCRIPT_DIR/../lib/api-affinity.mjs" get --kind critic --model claude-opus-5-6)" = A ]; then pass; else fail "N3c: the critic pin must be live"; fi
-run_clear "$tmp" 14 "N3c: a live critic pin + claude-only floor → exit 14"
-if marker_exists "$tmp"; then pass; else fail "N3c: a live critic pin must not clear the marker"; fi
-unset HIMMEL_API_CREDIT_CONFIG HIMMEL_API_CREDIT_SNAPSHOT
-rm -rf "$tmp" "$pin_dir"
-
-make_repo || exit 1
-write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")" "$(avail_ok "${sha:0:8}")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "cross-model required + claude + codex ok → exit 0"

@@ -223,7 +223,6 @@ scripts/lib/test-red-control-lint.sh	12
 scripts/lib/test-sandbox-run.sh	21
 scripts/lib/test-suite-semaphore.sh	335
 scripts/lib/test-timeout-bin.sh	14
-scripts/lib/test-watch-loop.sh	13
 scripts/lib/test-wire-pretooluse-hooks.sh	11
 scripts/lib/test-wire-statusline.sh	29
 scripts/lint/test-shell-lint.sh	58

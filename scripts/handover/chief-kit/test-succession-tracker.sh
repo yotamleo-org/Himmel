@@ -461,7 +461,8 @@ out="$(run)"
 has "the same worker with a live lock under its token reads missing" "$out" "N9 missing"
 [ -z "$HELD_TOKEN" ] || bash "$QL" release "$WORK/9395-live.md" "$HELD_TOKEN" >/dev/null 2>&1
 
-out="$(HANDOVER_DIR=/proc/nope/x run)"; rc=$?
+: > "$WORK/no-handover" || exit 1
+out="$(HANDOVER_DIR="$WORK/no-handover/child" run)"; rc=$?
 has "a failed lock sweep keeps a no-row worker missing, not closed" "$out" "N9 missing"
 eq "and the set stays incomplete (rc 1)" "$rc" 1
 
