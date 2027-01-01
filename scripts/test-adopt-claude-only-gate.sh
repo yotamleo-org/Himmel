@@ -157,12 +157,14 @@ echo "ok: N3 re-adopting leaves the seeded overlay as it was"
 
 later() { HOME="$work/$1-home" PATH="$work/codex-bin:$hermetic_path" bash "$adopt" --profile core --scope project --target "$work/$1" 2>&1; }
 adopt_project later-codex "$hermetic_path" || fail "L1: adopting without codex failed"
+chmod 600 "$work/later-codex/scripts/cr/critics.local.json"
 out=$(later later-codex) || fail "L1: the install with codex failed: $out"
 grepq "$out" 'codex is here now' || fail "L1: the install does not say that codex reviews again"
 rc=0; out=$(gate_run later-codex "$claude_ok" 2>&1) || rc=$?
 [ "$rc" -eq 2 ] || fail "L1: a project that got codex later merges without a codex pass (rc=$rc): $out"
 rc=0; out=$(gate_run later-codex "$codex_ok" 2>&1) || rc=$?
 [ "$rc" -eq 0 ] || fail "L1: a project that got codex later is held after a codex pass (rc=$rc): $out"
+[ -n "$(find "$work/later-codex/scripts/cr/critics.local.json" -perm 600)" ] || fail "L1: a private reviewer list became readable for others"
 cp "$work/later-codex/scripts/cr/critics.local.json" "$work/relaxed.json"
 out=$(later later-codex) || fail "L1: the third install failed: $out"
 cmp -s "$work/later-codex/scripts/cr/critics.local.json" "$work/relaxed.json" || fail "L1: a third install changed the reviewer list again"

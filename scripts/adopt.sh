@@ -397,8 +397,8 @@ relax_claude_only_critics() {
   fi
   before="$(mktemp -t adopt-critics.XXXXXX)" && cp -p "$dest" "$before" || return 1
   built="$(mktemp "$dest.XXXXXX")" || { rm -f "$before"; return 1; }
+  cp -p "$dest" "$built" || { rm -f "$before" "$built"; return 1; }
   printf '{\n  %s at first. Codex is here now, so this file changes nothing and you may delete it.",\n  "panel": []\n}\n' "$CLAUDE_ONLY_CRITICS_MARKER" > "$built" || { rm -f "$before" "$built"; return 1; }
-  chmod 644 "$built"
   if [[ "$sha" != "$(prov_sha_file "$dest")" ]] || ! mv "$built" "$dest"; then
     rm -f "$before" "$built"
     echo "  kept scripts/cr/critics.local.json: it was changed during this install. Run the install again."
