@@ -38,7 +38,7 @@ before=$(git status --porcelain --untracked-files=all; git rev-parse HEAD)
 
 out=$(bash "$RUN" --dir "$scratch/d" --timeout 1 --report-only 2>&1); rc=$?
 check "report-only exits 0 on a mixed dir" "$rc" 0
-row() { printf '%s\n' "$out" | awk -F'\t' -v d="$1" '$1 ~ d { print $2 }'; }
+row() { printf '%s\n' "$out" | awk -F'\t' -v d="$1" 'NF > 1 && $1 ~ d { print $2 }'; }
 check "passing driver holds" "$(row 01-holds)" holds
 check "failing driver is broken" "$(row 02-broken)" broken
 check "slow driver times out" "$(row 03-timeout)" timeout
@@ -51,6 +51,14 @@ case "$out" in *"RERUN-SUMMARY drivers=8 holds=3 broken=2 timeout=1 obsolete-tar
 bash "$RUN" --dir "$scratch/d" --timeout 1 > /dev/null 2>&1; check "strict mode exits 1 on a failure class" "$?" 1
 
 bash "$RUN" --driver "$scratch/d/01-holds.sh" > /dev/null 2>&1; check "strict mode exits 0 when every driver holds" "$?" 0
+
+mkdir -p "$scratch/slow"
+printf '#!/usr/bin/env bash\n# evidence: synthetic\nfor i in {1..20}; do echo row; sleep 0.3; done\necho "EVIDENCE-CLAIM holds"\n' > "$scratch/slow/01-writes.sh"
+printf '#!/usr/bin/env bash\n# evidence: synthetic\necho row\nsleep 60\n' > "$scratch/slow/02-hangs.sh"
+out=$(bash "$RUN" --dir "$scratch/slow" --timeout 2 --report-only 2>&1)
+check "a driver that still writes past its limit is not cut off" "$(row 01-writes)" holds
+check "a silent driver is stopped" "$(row 02-hangs)" timeout
+case "$out" in *"02-hangs.sh after "*"no sign of progress, stopping it"*) ok "and what was seen is printed" ;; *) bad "no [LOOK] line: $out" ;; esac
 
 out=$(bash "$RUN" --dir "$scratch/d" --limit 2 --report-only 2>&1)
 case "$out" in *"drivers=2 "*) ok "--limit bounds the sweep" ;; *) bad "--limit: $out" ;; esac

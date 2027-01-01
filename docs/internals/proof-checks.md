@@ -32,7 +32,8 @@ Print the evidence: the output is kept and is the artifact of the PROOF line. A 
 both comment lines is skipped. Any other exit code, a timeout included, counts as "not yet".
 
 A check runs from the primary checkout's root with a 60 second limit
-(`PROOF_CHECK_TIMEOUT`), no input, and an environment of `PATH`, `HOME`, `LANG`, `TMPDIR`
+(`PROOF_CHECK_TIMEOUT`; one that still works then goes on, at most to five times the limit,
+and a `[LOOK]` line in the kept output says what was seen before it was stopped), no input, and an environment of `PATH`, `HOME`, `LANG`, `TMPDIR`
 (removed after the run) and `PROOF_BUCKET` (the state bucket) only.
 
 ## What the runner does

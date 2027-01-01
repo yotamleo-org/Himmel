@@ -22,9 +22,6 @@ COMMIT="$(git_clean -C "$ROOT" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null
 [ -n "$(git_clean -C "$ROOT" ls-tree --name-only "$COMMIT" -- "$CHECKS/" 2>/dev/null)" ] || exit 0
 git_clean -C "$ROOT" merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main 2>/dev/null \
     || { say "the station checkout is not on merged main, no check run"; exit 0; }
-# shellcheck source=../lib/timeout-bin.sh
-. "$LIB/timeout-bin.sh"
-[ -n "$_TIMEOUT_BIN" ] || { say "no timeout command, no check run"; exit 0; }
 
 BUCKET="${HIMMEL_BUCKET_DIR:-}"
 if [ -z "$BUCKET" ]; then
@@ -101,10 +98,11 @@ run_check() {
 
     exec 4<>/dev/null 8> "$latest" || { say "$key not run: its output cannot be kept"; return 1; }
     (cd "$ROOT" || exit 125
-        exec env -i PATH="$PATH" HOME="$HOME" LANG=C TMPDIR="$tmp" PROOF_BUCKET="$BUCKET" \
-            "$_TIMEOUT_BIN" -k 5 "$LIMIT" bash "$file" <&4 >&8 2>&8 3<&- 4<&- 8>&-)
+        exec bash "$LIB/look-timeout.sh" --name "$key" --log "$latest" --report "$tmp/look" --limit "$LIMIT" --most $((LIMIT * 5)) --grace 5 -- \
+            env -i PATH="$PATH" HOME="$HOME" LANG=C TMPDIR="$tmp" PROOF_BUCKET="$BUCKET" bash "$file" <&4 >&8 2>&8 3<&- 4<&- 8>&-)
     rc=$?
     exec 4<&- 8>&-
+    cat "$tmp/look" >> "$latest"
     art="$STATE/runs/$key-${1%%:*}-$TODAY-$(printf '%s' "$blob" | cut -c1-8)"
     case "$rc" in
         0)

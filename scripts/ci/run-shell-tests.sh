@@ -357,66 +357,6 @@ _suite_timeout_for() {
       printf '%s' "$SUITE_TIMEOUT" ;;
   esac
 }
-_suite_procs() {
-  ps -e -o pid=,ppid=,pgid=,stat=,time=,comm= 2>/dev/null | awk -v root="$1" '
-    { pid[NR]=$1; up[NR]=$2; grp[NR]=$3; st[NR]=$4; t[NR]=$5; name[NR]=$6 }
-    END {
-      in_suite[root]=1
-      do {
-        more=0
-        for (i=1; i<=NR; i++) if (!(pid[i] in in_suite) && (grp[i]==root || (up[i] in in_suite))) { in_suite[pid[i]]=1; more=1 }
-      } while (more)
-      for (i=1; i<=NR; i++) if (pid[i] in in_suite) {
-        d=0; c=t[i]
-        if (split(c, a, "-")==2) { d=a[1]; c=a[2] }
-        n=split(c, a, ":"); sec=0
-        for (k=1; k<=n; k++) sec=sec*60+a[k]
-        sum+=sec+d*86400
-        if (st[i] !~ /^Z/) printf "    %s %s %s %s\n", pid[i], st[i], t[i], name[i]
-      }
-      printf "%d\n", sum
-    }'
-}
-_suite_log_stat() {
-  stat -c '%s %Y' "$1" 2>/dev/null || stat -f '%z %m' "$1" 2>/dev/null
-}
-_suite_watch() {
-  local suite=$1 pid=$2 log=$3 rcfile=$4 cap=$5 limit=$6
-  local from=$SECONDS at look=$(( cap / 2 )) size cpu=0 was_size=0 was_cpu=0 silent procs seen why end=0 age
-  [ "$limit" -ge "$cap" ] || limit=$cap
-  [ "$look" -le 30 ] || look=30
-  [ "$look" -ge 1 ] || look=1
-  sleep $((cap - look))
-  while [ ! -s "$rcfile" ]; do
-    at=$((SECONDS - from))
-    read -r size silent < <(_suite_log_stat "$log") || size=$was_size silent=''
-    procs=$(_suite_procs "$pid")
-    cpu=$((${procs##*$'\n'} + 0))
-    if [ "$at" -ge "$cap" ]; then
-      age=unknown
-      if [ -n "$silent" ]; then silent=$(( $(date +%s) - silent )) age="${silent}s ago"; fi
-      seen="$suite after ${at}s (cap ${cap}s): log $size bytes ($((size - was_size)) new), processor ${cpu}s ($((cpu - was_cpu)) new), last line $age"
-      why=''
-      if [ "$size" -eq "$was_size" ] && { [ "$cpu" -eq "$was_cpu" ] || [ "${silent:-$cap}" -ge "$cap" ]; }; then
-        why='no sign of progress'
-      elif [ "$at" -ge "$limit" ]; then
-        why='the run has no time left'
-        end=3
-      fi
-      if [ -n "$why" ]; then
-        [ ! -s "$rcfile" ] || return 1
-        printf '[LOOK] %s; %s, stopping it. Its processes:\n' "$seen" "$why"
-        case "$procs" in *$'\n'*) printf '%s\n' "${procs%$'\n'*}" ;; esac
-        return "$end"
-      fi
-      printf '[LOOK] %s; still working, not stopped\n' "$seen"
-      [ $((at + look)) -le "$limit" ] || look=$((limit - at))
-    fi
-    was_size=$size was_cpu=$cpu
-    sleep "$look"
-  done
-  return 1
-}
 SUITE_RUN_BUDGET=$(_suite_num SUITE_RUN_BUDGET "${SUITE_RUN_BUDGET:-7200}" 7200)
 
 retry_budget=$SUITE_RUN_BUDGET
@@ -3103,7 +3043,7 @@ _suite_attempts() {
       ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$! suite_ident='' watch_ident='' suite_began=$SECONDS
-  ( _suite_watch "$suite" "$suite_pid" "$log" "$rcfile" "$suite_timeout" "$((watch_budget - (SECONDS - run_start)))"
+  ( proc_tree_watch "$suite" "$suite_pid" "$log" "$rcfile" "$suite_timeout" "$((watch_budget - (SECONDS - run_start)))"
     watch_end=$?
     { [ "$watch_end" -eq 1 ] || [ -s "$rcfile" ]; } && exit 0
     if proc_tree_terminate "$suite_pid"; then
