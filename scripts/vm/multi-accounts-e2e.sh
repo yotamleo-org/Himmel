@@ -69,17 +69,17 @@ check "absent: the served page carries the Multi accounts section" yes "$(grep -
 stop_server
 
 state_up valid ok
-code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "x-himmel-token: $TOKEN" -H 'content-type: application/json' -H "origin: $BASE" -d '{"judge":["B"],"graphify":["A","B"]}' "$BASE/api/api-roles")"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "x-himmel-token: $TOKEN" -H 'content-type: application/json' -H "origin: $BASE" -d '{"judge":["B"],"critic":["A","B"]}' "$BASE/api/api-roles")"
 check "valid: the save answers 200" 200 "$code"
 check "valid: the route reads the saved judge role" '["B"]' "$(api_get | field roleMap.roles.judge)"
-check "valid: auto routing reads the saved graphify accounts" "A,B" "$(routed graphify)"
+check "valid: auto routing reads the saved critic accounts" "A,B" "$(routed critic)"
 check "valid: roles.json is mode 600" 600 "$(stat -c %a "$CREDIT/roles.json")" # gnu-ok: runs only on the Linux test VM
 stop_server
 
 state_up partial ok
-printf '{"version":1,"roles":{"judge":["Z"],"graphify":["A"]}}' > "$CREDIT/roles.json"
+printf '{"version":1,"roles":{"judge":["Z"],"critic":["A"]}}' > "$CREDIT/roles.json"
 check "partial: role map state" partial "$(api_get | field roleMap.state)"
-check "partial: auto routing still reads the valid entry" "A" "$(routed graphify)"
+check "partial: auto routing still reads the valid entry" "A" "$(routed critic)"
 stop_server
 
 state_up invalid ok
@@ -89,8 +89,8 @@ check "invalid: the whole file is ignored" "" "$(routed judge)"
 stop_server
 
 state_up c-only ok
-printf '{"version":1,"roles":{"graphify":["C"]}}' > "$CREDIT/roles.json"
-check "no C row: the route warns no-configured-account:graphify" '["no-configured-account:graphify"]' "$(api_get | field warnings)"
+printf '{"version":1,"roles":{"critic":["C"]}}' > "$CREDIT/roles.json"
+check "no C row: the route warns no-configured-account:critic" '["no-configured-account:critic"]' "$(api_get | field warnings)"
 check "no C row: account C reads not configured" "not configured" "$(api_get | field rows.2.tag)"
 stop_server
 

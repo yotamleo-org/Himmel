@@ -1392,7 +1392,7 @@ const lockDir = `${recordPath}.lock`;
 
 const realWrite = fs.writeFileSync;
 fs.writeFileSync = (file, ...rest) => {
-  if (String(file) === path.join(lockDir, 'owner')) {
+  if (typeof file === 'number' || String(file) === path.join(lockDir, 'owner')) {
     const err = new Error('ENOSPC: no space left on device');
     err.code = 'ENOSPC';
     throw err;
@@ -1419,6 +1419,56 @@ if [ "$(printf '%s' "$OUT30" | jq -r '.recovered')" = "true" ]; then
 else
   bad "row 30: the record lock is permanently wedged after an owner-write failure: $OUT30"
 fi
+
+R30B="$T/r30b"
+mkdir -p "$R30B"
+cat > "$R30B/drive.js" <<'DRV30B'
+const fs = require('node:fs');
+const path = require('node:path');
+const mod = require(process.argv[2]);
+const recordPath = process.argv[3];
+const mode = process.argv[4];
+const lockDir = `${recordPath}.lock`;
+const ownerFile = path.join(lockDir, 'owner');
+const other = `pid=${process.ppid}\npid_namespace=posix\nstart_time=\n`;
+
+const realMkdir = fs.mkdirSync;
+let met = false;
+fs.mkdirSync = (dir, ...rest) => {
+  const made = realMkdir(dir, ...rest);
+  if (String(dir) === lockDir && !met) {
+    met = true;
+    if (mode === 'claimed') fs.writeFileSync(ownerFile, other);
+    if (mode === 'gone') fs.rmdirSync(lockDir);
+  }
+  return made;
+};
+const realOpen = fs.openSync;
+fs.openSync = (file, ...rest) => {
+  if (mode !== 'full' || String(file) !== ownerFile) return realOpen(file, ...rest);
+  fs.writeFileSync(ownerFile, other);
+  throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+};
+const realClose = fs.closeSync;
+fs.closeSync = (fd) => {
+  realClose(fd);
+  if (mode === 'unclosed') throw Object.assign(new Error('EIO: i/o error, close'), { code: 'EIO' });
+};
+const got = mod.acquireRecordLock(recordPath);
+const owner = fs.existsSync(ownerFile) ? fs.readFileSync(ownerFile, 'utf8') : '';
+const holder = owner === other ? 'other' : owner.startsWith(`pid=${process.pid}\n`) ? 'me' : fs.existsSync(lockDir) ? 'an empty folder' : 'nobody';
+console.log(`met=${met} got=${got !== null} holder=${holder}`);
+DRV30B
+while IFS='|' read -r mode30 want30 label30; do
+  got30="$(node "$R30B/drive.js" "$HOOKS_DIR/hook-integrity.js" "$R30B/$mode30.json" "$mode30" 2>&1)"
+  if [ "$got30" = "$want30" ]; then ok "row 30b: $label30"; else bad "row 30b: $label30: want '$want30' got '$got30'"; fi
+done <<'ROWS30B'
+free|met=true got=true holder=me|a free lock is taken
+claimed|met=true got=false holder=other|a caller whose mkdir let two in keeps the lock it has signed
+full|met=true got=false holder=other|a failed open never removes the lock that the other caller signed just then
+unclosed|met=true got=false holder=nobody|a lock whose owner file fails to close is taken down again
+gone|met=true got=true holder=me|a lock folder that the other caller took away again is made anew
+ROWS30B
 
 R31D="$T/r31"
 mkdir -p "$R31D"

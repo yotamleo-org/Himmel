@@ -309,7 +309,7 @@ V="$TMP/v22"; mkdir -p "$V/_evidence"
 printf 'realdata\n' > "$V/s.md"
 ln -s "$V/s.md" "$V/_evidence/s.md"
 ln_rc=$?
-case "${OSTYPE:-}" in msys*|cygwin*) ;; *) assert "ln -s runs" "0" "$ln_rc" ;; esac
+assert "ln -s runs" "0" "$ln_rc"
 if [ -L "$V/_evidence/s.md" ]; then
     assert "symlink to the clip is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
     assert "the real file is kept" "realdata" "$(cat "$V/s.md")"

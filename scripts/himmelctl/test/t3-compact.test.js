@@ -390,9 +390,10 @@ test('macOS refuses', async (t) => {
 });
 
 const NOW = Date.parse('2026-12-16T00:00:00Z');
-const OLD = '2026-11-01T00:00:00Z';
+const OLD = '2026-05-01T00:00:00Z';
+const daysAgo = (n) => new Date(NOW - n * 86400000).toISOString();
 const thread = (id, over = {}) => ({
-  threadId: id, parentThreadId: 'parent', relationshipToParent: 'subagent', settled: true, settledAt: OLD,
+  threadId: id, parentThreadId: 'parent', relationshipToParent: 'subagent', settled: true, settledAt: OLD, updatedAt: OLD,
   openPullRequestCount: 0, pendingBackgroundTasks: [], status: 'completed', ...over,
 });
 const root = () => thread('parent', { parentThreadId: null, relationshipToParent: null });
@@ -482,12 +483,14 @@ test('plan keeps only long-settled childless leaves and reads both U4 list flags
     thread('has-sub'), thread('sub-child', { parentThreadId: 'has-sub', settled: false, settledAt: null }),
     thread('orphan', { parentThreadId: 'gone' }),
     thread('unsettled', { settled: false, settledAt: null }),
-    thread('fresh', { settledAt: '2026-12-10T00:00:00Z' }),
+    thread('settled-179', { settledAt: daysAgo(179) }),
+    thread('active-179', { updatedAt: daysAgo(179) }),
+    thread('idle-181', { settledAt: daysAgo(181), updatedAt: daysAgo(181) }),
     thread('open-pr', { openPullRequestCount: 1 }),
     thread('background', { pendingBackgroundTasks: [{}] }),
   ] });
   assert.equal(await f.run(['plan']), 0, f.text());
-  assert.deepEqual(f.ids(), ['leaf']);
+  assert.deepEqual(f.ids(), ['leaf', 'idle-181']);
   assert.equal(f.threadCalls().some((c) => /thread list .*--all-projects --include-subagents --json/.test(c)), true);
   assert.equal(f.plan().applicable, true);
   assert.match(f.text(), new RegExp(f.plan().sha256));

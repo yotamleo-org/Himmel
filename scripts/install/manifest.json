@@ -169,6 +169,17 @@
       "provenance": { "kinds": ["json-key"] }
     },
     {
+      "id": "session-history-period",
+      "kind": "wiring",
+      "scopes": ["user"],
+      "profiles": ["core", "luna", "all"],
+      "deps": [],
+      "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "cleanupPeriodDays" },
+      "install": { "type": "adopt" },
+      "removable": "full-offboard-only",
+      "offboard": "keep"
+    },
+    {
       "id": "handover-wiring",
       "kind": "wiring",
       "scopes": ["project", "user"],

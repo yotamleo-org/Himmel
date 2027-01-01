@@ -601,14 +601,6 @@
       "sample": "snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix"
     },
     {
-      "kind": "cadence:graph-key-*",
-      "class": "escalate",
-      "group": "errors",
-      "sender": "scripts/api-lane/claude-api.sh",
-      "pin": "fail \"graph-key-$HIMMEL_API_ACCOUNT\"",
-      "sample": "graph-key-A: account A API key rejected. Cause: the provider answered invalid api key. Blocks: API calls of the graphify role for that account. Do: rotate that account's key file, or remove the account from the route"
-    },
-    {
       "kind": "cadence:api-credit",
       "class": "escalate",
       "group": "needs-you",

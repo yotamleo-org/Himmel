@@ -13,8 +13,8 @@ const UNITS = ['himmel-ui.service', 'himmel-mcp-measurements.service'];
 const SIDECARS = ['-wal', '-shm'];
 const U4 = 'needs t3 thread list --include-subagents --all-projects and t3 thread delete';
 const REPO = path.resolve(__dirname, '..', '..', '..');
-const FIELDS = ['threadId', 'parentThreadId', 'relationshipToParent', 'settled', 'settledAt', 'openPullRequestCount', 'pendingBackgroundTasks', 'status'];
-const SETTLED_MS = 14 * 24 * 3600 * 1000;
+const FIELDS = ['threadId', 'parentThreadId', 'relationshipToParent', 'settled', 'settledAt', 'updatedAt', 'openPullRequestCount', 'pendingBackgroundTasks', 'status'];
+const KEEP_MS = 180 * 24 * 3600 * 1000;
 const PLAN_MS = 3600 * 1000;
 const APPLY_CAP = 50;
 const PR_LIMIT = 1000;
@@ -261,7 +261,8 @@ function isLeaf(item, items, now) {
     && items.some((t) => t.threadId === item.parentThreadId)
     && !items.some((t) => t.parentThreadId === item.threadId)
     && item.settled === true
-    && now - Date.parse(item.settledAt) >= SETTLED_MS
+    && now - Date.parse(item.settledAt) >= KEEP_MS
+    && now - Date.parse(item.updatedAt) >= KEEP_MS
     && item.openPullRequestCount === 0
     && Array.isArray(item.pendingBackgroundTasks) && item.pendingBackgroundTasks.length === 0;
 }
