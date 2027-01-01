@@ -188,12 +188,12 @@ kf_check() {
 
 kf_g1_router_banks() {
   kf_banks 100 10
-  kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-5 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
+  kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-6 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K1 verify with a spent native bank and a REASON line answers bank-spent" 1 '.ok == false and .route.refusal == "bank-spent"'
-  kf_route ask --kind build --lane parent --caller-model claude-sonnet-5-5 --class himmel-code --reason "REASON: $REASON_TEXT"
+  kf_route ask --kind build --lane parent --caller-model claude-sonnet-5-6 --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K1b ask on the parent lane with a spent native bank answers bank-spent" 3 '.refusal == "bank-spent"'
   kf_banks 10 10
-  kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-5 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
+  kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-6 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K1 GREEN verify with an open native bank passes" 0 '.ok == true and (.route.refusal // null) == null'
   kf_banks 10 100
   kf_route ask --kind build --provider openai-codex --class himmel-code --reason "REASON: $REASON_TEXT"
@@ -411,6 +411,8 @@ KF_G2_SUITES=(
   scripts/ci/test-impacted-selection.sh
   scripts/cr/test-blast-scope.sh
   scripts/cr/test-clear-cr-marker.sh
+  scripts/cr/test-clear-cr-marker-b.sh
+  scripts/cr/test-clear-cr-marker-c.sh
   scripts/cr/test-pr-check-env.sh
   scripts/handover/test-merge-on-green.sh
   scripts/ci/test-ship-gate-Judge-and-settle.sh
@@ -460,6 +462,8 @@ kf_group2() {
         return 0
       fi
       kf_ok "group 2 $((${#KF_G2_SUITES[@]} - ${#torun[@]})) named suites are covered by this run's CI matrix (not run here)"
+    else
+      echo "the list $KEEP_FLOOR_MANIFEST cannot be read, so all named suites run here"
     fi
   fi
   # shellcheck source=scripts/lib/timeout-bin.sh
@@ -502,7 +506,7 @@ kf_group2() {
     if [ "$(cat "$logdir/$idx.rc" 2> /dev/null)" = 0 ]; then
       kf_ok "group 2 $suite"
     else
-      kf_bad "group 2 $suite (rc=$(cat "$logdir/$idx.rc" 2> /dev/null); last lines: $(tail -n 8 "$logdir/$idx.log" | tr '\n' '|'))"
+      kf_bad "group 2 $suite (rc=$(cat "$logdir/$idx.rc" 2> /dev/null); failures: $(grep -m 20 -E '^[[:space:]]*\[?(FAIL|FAILED|FATAL|not ok)([^[:alnum:]_]|$)' "$logdir/$idx.log" | cut -c1-300 | tr '\n' '|'); last lines: $(tail -n 8 "$logdir/$idx.log" | tr '\n' '|'))"
     fi
   done
 }

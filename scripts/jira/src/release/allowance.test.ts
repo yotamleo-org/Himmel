@@ -60,7 +60,7 @@ function ctx(release: string, over: Partial<Ctx> = {}): Ctx {
 
 function declared(release = 'R1', versions = [VERSION, 'v1.1.4']): Ctx {
   const c = ctx(release);
-  declare(c, { project: 'HIMMEL', versions, decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+  declare(c, { project: 'HIMMEL', versions, decision: '106', verbatim: 'R = v1.1.3 + v1.1.4' });
   return c;
 }
 
@@ -471,7 +471,7 @@ describe('allowanceStatus: seam_moved', () => {
     const state = status({ HOME: fakeHome }, real).root;
     const release = join(state, 'R1');
     const keyPath = join(fakeHome, '.config', 'himmel', 'release', 'R1.key');
-    declare(ctx('R1', { dir: release, keyPath, env: { HIMMEL_RELEASE_STATE_DIR: state } }), { project: 'HIMMEL', versions: [VERSION], decision: '106', verbatim: 'self-declared', mode: 'observe' });
+    declare(ctx('R1', { dir: release, keyPath, env: { HIMMEL_RELEASE_STATE_DIR: state } }), { project: 'HIMMEL', versions: [VERSION], decision: '106', verbatim: 'self-declared' });
     appendChain(join(release, 'operator.jsonl'), loadKey(keyPath), { id: 'O-R1-0002', kind: 'allowance', ts: '2026-11-26T10:00:00.000Z', decision: '1', version: VERSION, usd: '500.000000', proofs: [KEY] });
     const moved = status({ HOME: fakeHome }, real);
     expect(moved).toMatchObject({ state: 'valid', usd: '500.000000', seam_moved: true });

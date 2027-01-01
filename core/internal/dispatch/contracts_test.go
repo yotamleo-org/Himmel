@@ -75,14 +75,43 @@ func TestPreflightNoSideEffects(t *testing.T) {
 	}
 }
 
-func TestPaceAndWindow(t *testing.T) {
+func TestMandatoryWindow(t *testing.T) {
 	now := time.Now()
-	r := run{declared: true, deadline: now.Add(time.Second), declaredDeadline: now.Add(time.Minute)}
-	m := member{mustRun: true, window: time.Second}
-	for _, pace := range []time.Duration{time.Millisecond, time.Second} {
-		got := r.bound(m, now, &groupResult{paces: []time.Duration{pace, pace}})
-		if (got > time.Second) != (pace >= slowPace) {
-			t.Fatal(got)
+	start := func(declared bool, left time.Duration) *run {
+		return &run{declared: declared, deadline: now.Add(55 * time.Second), declaredDeadline: now.Add(left)}
+	}
+	for _, c := range []struct {
+		r       *run
+		mustRun bool
+		want    time.Duration
+	}{
+		{start(true, 165*time.Second), true, 60 * time.Second},
+		{start(true, 40*time.Second), true, 40 * time.Second},
+		{start(true, 165*time.Second), false, 15 * time.Second},
+		{start(false, 0), true, 15 * time.Second},
+	} {
+		got := c.r.bound(member{mustRun: c.mustRun}, now.Add(50*time.Second))
+		if got > c.want || got < c.want-5*time.Second {
+			t.Errorf("declared %v, must run %v: %s, want %s", c.r.declared, c.mustRun, got, c.want)
+		}
+	}
+}
+
+// A mandatory check may take longer than its plain window and still decides;
+// one that never answers is refused.
+func TestSlowMandatoryCheckDecidesAndAHangIsRefused(t *testing.T) {
+	f := newFixture(t)
+	for _, c := range []struct {
+		seconds string
+		deny    bool
+	}{{"1.2", false}, {"60", true}} {
+		o := f.opts("claude", "PreToolUse", "slow-hard.sh")
+		o.EntryTimeoutS = 61
+		o.Env = append(o.Env, "RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=900", "SLOW_S="+c.seconds)
+		o.Start = time.Now()
+		d := f.dispatch(o, bashCall("ls"))
+		if d.Deny != c.deny || c.deny != strings.Contains(d.Stderr, "did not evaluate this call within its 3600ms window") {
+			t.Errorf("a check of %s s: %+v", c.seconds, d)
 		}
 	}
 }

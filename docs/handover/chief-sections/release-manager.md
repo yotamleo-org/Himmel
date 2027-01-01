@@ -196,8 +196,7 @@ release is declared (`jira release state <R>` prints a status other than
   it. It refuses any other fault. Then run the command that wrote the row again.
 - **Declaring a release and freezing a baseline are operator acts**, done by
   you on an operator decision: `jira release operator declare <R> --versions
-  <current>,<next> --decision <n> --verbatim-file <f>` (mode `observe` by
-  default; `live` only after the activation barrier's signed row), and
+  <current>,<next> --decision <n> --verbatim-file <f>`, and
   `jira release operator freeze <R> --version <v> --keys <list> --decision <n>
   --verbatim-file <f>`. A frozen baseline is immutable; a new freeze is a new
   generation.
