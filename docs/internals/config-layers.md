@@ -508,12 +508,9 @@ overrides the station config directory. Project config cannot choose this URL.
 Migration and the setup wizard move it into config; after verifying that Jira
 works, remove its legacy `.env` line to clear C74's warning.
 
-Agent writes to `himmel.conf`, `.local`, and station profiles are guarded by
-`block-himmel-config-writes.sh`: direct file tools, patches and
-Bash mutations naming these paths are refused. Plain reads and supported
-`himmelctl config set` operations remain allowed. This is a soft block, not a
-sandbox: Bash path assembly and symlink aliases retain the guard's documented
-text-matching ceiling. Only trust operator-controlled station config.
+No hook list starts a guard for agent writes to `himmel.conf`, `.local` and
+station profiles today; `block-himmel-config-writes.sh` stays in the repository
+for that. Only trust operator-controlled station config.
 `FIRECRAWL_BASE_URL` and `WHISPER_MODEL` remain env-only: their readers do not
 serve them from config, so migration and the wizard keep them in `.env`.
 
@@ -651,9 +648,10 @@ cannot be overridden from the environment.
   it is a link into the vault, so it is tracked and reviewable (option 1's
   benefit). Without luna it is a plain file, so adopters lose nothing (option
   2's reach). Env still wins for these keys, as it always has.
-- Gate-policy keys use `~/.himmel/config.json`, which a hook already keeps
-  agents from writing, and their reader ignores the environment. This removes
-  the env > config conflict for exactly the keys where it matters.
+- Gate-policy keys use `~/.himmel/config.json`, and their reader ignores the
+  environment. This removes the env > config conflict for exactly the keys where
+  it matters. No hook list starts the guard against agent writes to that file
+  today.
 - Nothing that works today stops working: every key still found only in
   `.env` keeps its value until you migrate it.
 

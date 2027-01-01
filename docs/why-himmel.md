@@ -22,7 +22,8 @@ hands a queue of tickets to guarded workers, and a change merges after
 review and the chief's signed approval
 ([jarvis-subsystems.md](jarvis-subsystems.md)). Runs on Claude
 Code today; under Codex the guardrails fire through the hook adapter and
-AGENTS.md; other harnesses are audited, not ported.
+AGENTS.md; Antigravity has its own hook adapter and is experimental; the others
+are audited, not ported.
 
 ---
 

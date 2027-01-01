@@ -2,8 +2,9 @@
 
 Pick a starting point. You can move later.
 
-The installer's first question is the install profile. An install profile
-only fills in default answers. A first install on a computer asks only the
+When the installer asks, its first question is the install profile. The command
+in the install guide, `install --scope project`, asks no profile question and takes
+`starter`. An install profile only fills in default answers. A first install on a computer asks only the
 main questions and takes the default for the rest, listing them at the end;
 `install --ask-all` asks every question that applies to your answers. Nothing is final: you can run the
 installer again, switch scope, or undo the whole install.
@@ -30,8 +31,8 @@ and for the practice climb on the
   questions and the Telegram bridge question.
 - **Session notes:** `inline`, kept in this repo's own `handovers/` folder.
 - **Always-on machine:** `no`.
-- **Scheduled jobs:** none picked. The installer still lists any job your
-  other answers allow, unticked.
+- **Scheduled jobs:** none picked. With `--ask-all` the installer lists the jobs
+  your other answers allow, unticked.
 - **Telegram bridge:** `off`. It is not asked without a vault.
 
 ### `luna`
@@ -43,15 +44,16 @@ Starter plus a second brain, a notes vault. Use it for Level 2 and up on the
   You can point at a vault you already have instead.
 - **Session notes:** `inline`, kept in this repo's own `handovers/` folder.
 - **Always-on machine:** `no`.
-- **Scheduled jobs:** none picked. With a vault, the installer offers the
-  notes pipeline, the search index and the map jobs; you tick the ones you
-  want.
-- **Telegram bridge:** `off`, and asked, because you have a vault.
+- **Scheduled jobs:** none picked. With `--ask-all` the installer also offers the
+  three jobs that need a vault: the notes pipeline, the search index and the
+  watch on the vault's automatic commits. You tick the ones you want.
+- **Telegram bridge:** `off`. With a vault, `--ask-all` asks about it.
 
 ### `custom`
 
-Every question from scratch. Use it when neither starter nor luna fits. It
-fills in only the installer's plain defaults:
+No preset. Use it when neither starter nor luna fits, together with `--ask-all`:
+without that, a first install asks only the main questions here too. It fills in
+only the installer's plain defaults:
 
 - **Notes vault:** `none`.
 - **Session notes:** `inline`, kept in this repo's own `handovers/` folder.

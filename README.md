@@ -60,7 +60,7 @@ machine. himmel also protects your local checkout and the merge step itself:
   review evidence on every PR, sends guardrail or CI edits to an independent
   judge, and interrupts you only when a human decision is needed. When a later
   PR merges the latest `main` in, its description records which conflicts it
-  resolved ([parallel waves](docs/handover/running-a-chief.md#parallel-waves)).
+  resolved ([running a chief](docs/handover/running-a-chief.md)).
 
 himmel is most useful when you run parallel sessions, leave work running
 unattended, or need decisions to carry over between sessions.
@@ -120,7 +120,7 @@ lets you inspect each check and its source code.
 ## Start with Core, add only the tracks you want
 
 You do not need an Obsidian vault, a Telegram bot, or a multi-agent setup to use
-himmel. Start with **Guarded Core** in two minutes, then turn on optional tracks
+himmel. Start with **Guarded Core**, then turn on optional tracks
 only when they fit your workflow. Every track turns off cleanly:
 
 <p align="center">
@@ -179,10 +179,12 @@ Full methodology and failure taxonomy live in
 ---
 
 <a id="quickstart"></a>
-## Quickstart (2 minutes, reversible)
+## Quickstart
 
 Try the guards, branch worktree flow, and local UI in a throwaway folder before
-adding himmel to a real repo. Uninstall removes what it installed.
+adding himmel to a real repo. The install downloads about 3 GB for local search;
+add `--without-search` to leave that out. Uninstall takes himmel's wiring out again and
+keeps the search tool and your settings ([what stays](docs/setup/updating.md#undo)).
 
 **Requirements:** `node` (with `npm` or `bun`), `git`, `jq`, `python3`, and
 signed-in [Claude Code](https://claude.com/claude-code)
@@ -258,7 +260,7 @@ what `uninstall` does with it.
 | Destructive-command guard (`himmel-guard` plugin) | Opt-in (`--with-guard-plugin`) | Yes | — |
 | Independent `pr-check` & GitHub merge gate* | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
 | Chief, worker fleet & `/afk-shift` | Target repo | Orchestrates from here | — |
-| Handovers & usage-cap stop | Setup & resume | Full write & ship | Stored & indexed in vault |
+| Handovers | Setup & resume | Full write & ship | Stored & indexed in vault |
 | Second brain (`qmd` search, auto-capture) | Optional | Doc search | Cross-project Obsidian vault |
 
 *\*The CI and reviewer merge gate runs on GitHub and on Bitbucket Cloud for merges invoked from Claude Code sessions (on Bitbucket it reads the PR's build statuses, its review threads and the hard reviewer's rows for the head, and blocks when it cannot read them); manual merges via `gh` or a web UI are not intercepted.*
