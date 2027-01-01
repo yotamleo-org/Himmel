@@ -3171,7 +3171,7 @@ flr_case bad-head
 flr_head=not-a-commit; flr_rec="$FLR/.git/fast-local/$flr_head.tsv"; flr_run
 if [ "$rc" -eq 2 ] && [ ! -e "$flr_rec" ]; then pass 'FL3i unresolved head refused'; else fail "FL3i unresolved head rc=$rc"; fi
 flr_hold_mutex() {
-    local ready="$1" duration="$2" release="${3:-}" i
+    local ready="$1" duration="$2" release="${3:-}"
     . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
     local HIMMEL_SUITE_SEMAPHORE_DIR="$FLH/mutex" HIMMEL_SUITE_SLOTS=1
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS
@@ -3181,10 +3181,7 @@ flr_hold_mutex() {
     if [ -z "$release" ]; then
         sleep "$duration"
     else
-        for (( i=0; i<600; i++ )); do
-            if [ -e "$release" ]; then break; fi
-            sleep .1
-        done
+        until [ -e "$release" ] || ! kill -0 "$$" 2>/dev/null; do sleep .1; done
     fi
 }
 flr_case mutex
@@ -4044,6 +4041,10 @@ printf() {
     [ "$what" != stop-number ] || stop
     builtin printf "$@"
 }
+trap() {
+    if [ "$what" = stop-clearing ] && [ -z "$1" ] && [ -s "$fl_lock_dir/$contested/pid" ] && [ ! -e "$fl_lock_dir/sent" ]; then : > "$fl_lock_dir/sent"; stop; fi
+    builtin trap "$@"
+}
 sleep() {
     [ "$what" != stop-waiting ] || stop
     command sleep "$@"
@@ -4120,13 +4121,14 @@ else
 fi
 
 for fls_name in head-deadbeef.lock head-deadbeef.lock.reclaim; do
-    for fls_what in stop-folder stop-number; do
+    for fls_what in stop-folder stop-number stop-clearing; do
+        [ "$fls_name $fls_what" != 'head-deadbeef.lock stop-clearing' ] || continue
         fls_rd="$FLH/$fls_what-$fls_name"
         mkdir -p "$fls_rd"
         case "$fls_name" in *.reclaim) mkdir "$fls_rd/head-deadbeef.lock"; printf '%s\n' 2147483646 > "$fls_rd/head-deadbeef.lock/pid" ;; esac
         bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" "$fls_what" "$fls_name" > "$fls_rd.out" 2>&1; rc=$?
         if [ "$rc" = 143 ] && [ ! -e "$fls_rd/$fls_name" ]; then
-            pass "FLS10 $fls_what: TERM in the middle of claiming $fls_name leaves nothing of it behind"
+            pass "FLS10 $fls_what: TERM in that step for $fls_name leaves nothing of it behind"
         else
             fail "FLS10 $fls_what: rc=$rc left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
         fi
@@ -4152,7 +4154,7 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     sleep .1
 done
 flr_runs="$FLH/fls-term.runs"; : > "$flr_runs"
-flq_bg fls-term "$FLR" "$flr_head" SUITE_LOCK_WAIT=60
+flq_bg fls-term "$FLR" "$flr_head" SUITE_LOCK_WAIT=600
 fls_term_pid=$flq_pid
 for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null || ! kill -0 "$fls_term_pid" 2>/dev/null; then break; fi

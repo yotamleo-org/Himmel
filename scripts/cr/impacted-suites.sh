@@ -2534,6 +2534,13 @@ fl_claim_dir() {
     return "$rc"
 }
 
+fl_clear_stale() (
+    trap '' HUP INT TERM
+    if fl_head_lock_stale "$1"; then rm -rf -- "$1"; fi
+    rm -f -- "$1.reclaim/pid"
+    rmdir "$1.reclaim"
+)
+
 fl_head_lock_acquire() {
     local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT)) rc
     mkdir -p "$fl_lock_dir" || return 2
@@ -2547,12 +2554,7 @@ fl_head_lock_acquire() {
         esac
         if fl_head_lock_stale "$dir"; then
             if fl_claim_dir "$dir.reclaim"; then
-                (
-                    trap '' HUP INT TERM
-                    if fl_head_lock_stale "$dir"; then rm -rf -- "$dir"; fi
-                    rm -f -- "$dir.reclaim/pid"
-                    rmdir "$dir.reclaim"
-                )
+                fl_clear_stale "$dir" || { [ "$?" -le 128 ] || fl_clear_stale "$dir"; }
                 [ -e "$dir" ] || continue
             elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ]; then
                 find "$dir.reclaim/pid" -mmin +1 -delete
