@@ -96,6 +96,8 @@ jobs:
   missing:
     name: tests without a record
     needs: record
+    permissions:
+      contents: read
     if: ${{ !cancelled() && needs.record.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15

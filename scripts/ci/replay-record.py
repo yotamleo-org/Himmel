@@ -14,7 +14,8 @@ chooses nothing.
 
 Today's list is scripts/ci/impacted-selection.sh asked as a pull request asks it,
 with the tiers of scripts/ci/suite-tiers.tsv applied as run-shell-tests.sh does
-and without the tests that every recorded part left out.
+and without the tests that every recorded part left out. That is the recorded night's
+list of left-out tests, also for an older commit.
 
 A test is chosen when: it changed; a changed file is one it opened; a removed
 file is one it saw, or was the last one in a folder it saw; a new file is one it
@@ -77,13 +78,14 @@ def load(records_dir):
         for line in open(path, encoding="utf-8"):
             row = json.loads(line)
             rows.setdefault(row["suite"], []).append(row)
-    if not rows:
+    left = glob.glob(os.path.join(records_dir, "**", "left-out-*"), recursive=True)
+    if not rows and not left:
         sys.exit("replay-record: no record under %s" % records_dir)
     skipped = set()
     for path in glob.glob(os.path.join(records_dir, "**", "skips-*"), recursive=True):
         skipped.update(os.path.normpath(line.strip()) for line in open(path, encoding="utf-8") if line.strip())
     parts = []
-    for path in glob.glob(os.path.join(records_dir, "**", "left-out-*"), recursive=True):
+    for path in left:
         found = LEFT_OUT.findall(open(path, encoding="utf-8").read())
         parts.append({os.path.normpath(suite): reason for suite, reason in found})
     left_out = set.intersection(*map(set, parts)) if parts else set()

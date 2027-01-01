@@ -139,6 +139,14 @@ else
     cat "$TMP/replay" >&2
     bad "replay refuses a folder with no record"
 fi
+: > "$TMP/empty/left-out-1.txt"
+if python3 -I "$REPLAY" --records "$TMP/empty" --repo "$repo" --fixed /dev/null --no-today > "$TMP/replay" 2>&1 &&
+    grep -qx '# no usable record: scripts/test-plant.sh' "$TMP/replay"; then
+    ok "a night whose parts recorded nothing still names every test"
+else
+    cat "$TMP/replay" >&2
+    bad "a night whose parts recorded nothing still names every test"
+fi
 
 printf 'ran 0 scripts/test-plant.sh\nran 0 scripts/test-git.sh\n' > "$out/manifest-1.txt"
 : > "$TMP/fixed"
