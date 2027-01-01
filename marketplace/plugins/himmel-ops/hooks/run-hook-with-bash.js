@@ -419,7 +419,20 @@ const REMOVED_CHECKS = new Set([
 ]);
 
 function removedCheck(script) {
-  return REMOVED_CHECKS.has(path.basename(script)) && path.basename(path.dirname(script)) === 'hooks' && !fs.existsSync(script);
+  if (!REMOVED_CHECKS.has(path.basename(script)) || path.basename(path.dirname(script)) !== 'hooks') return false;
+  try {
+    fs.statSync(script);
+    return false;
+  } catch (error) {
+    return error.code === 'ENOENT';
+  }
+}
+
+function onlyRemovedChecks() {
+  const input = readAllStdin();
+  const hookInput = parseJsonObject(input);
+  const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
+  return translatedInput(input, sessionId, undefined, undefined, hookInput).refuse ? 2 : 0;
 }
 
 function envMs(name, fallback) {
@@ -1981,12 +1994,12 @@ function main() {
   }
   if (chain) {
     const members = hookArgs.filter((member) => !removedCheck(member));
-    process.exitCode = verdict(members.length ? runChain(members, lifecycle, entryTimeoutS) : 0);
+    process.exitCode = verdict(members.length ? runChain(members, lifecycle, entryTimeoutS) : onlyRemovedChecks());
     return;
   }
 
   if (removedCheck(hookArgs[0])) {
-    process.exitCode = verdict(0);
+    process.exitCode = verdict(onlyRemovedChecks());
     return;
   }
 
