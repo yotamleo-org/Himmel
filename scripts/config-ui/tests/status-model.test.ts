@@ -417,6 +417,11 @@ test("14220: a merged ticket with an open rest says part on main, and a row that
   ]);
 });
 
+test("14220: a line its chief let go is let go, with a reason or the word that none is written down", () => {
+  const f = world([{ k: 1 }], { db: db({ rows: [orderLine("bare", 1, "", { sentence: "LET GO" }), orderLine("said", 2, "", { sentence: "LET GO: superseded." }), orderLine("open ticket", 3, "PROJ-1", { sentence: "LET GO:" })] }) });
+  expect(build(f).model.order!.rows.map((r) => [r.state, r.why])).toEqual([["let go", "no reason is written down"], ["let go", undefined], ["let go", "no reason is written down"]]);
+});
+
 test("14220: a let-go row says why, from its work row or from how the ticket was closed", () => {
   const wont = { sn: "Won't Do", cat: "Done" };
   const f = world([{ k: 1, ...wont }, { k: 2, ...wont }, { k: 3, ...wont, res: "Duplicate" }, { k: 4, ...wont }], { db: db({ rows: [
@@ -441,16 +446,16 @@ test("14220: a row that is not known names the source that could not be read", (
 });
 
 test("14220: a merged open ticket is not called on main while a source that could name its rest is unread", () => {
-  const f = world([{ k: 1 }], { git: onMain("PROJ-1"), db: db({ rows: [orderLine("a", 1, "PROJ-1")] }), sources: { ...SOURCES, t3: { state: "error", stale: false } } });
-  expect(build(f).model.order!.rows.map((r) => [r.state, r.wait])).toEqual([["part on main", undefined]]);
-  expect(build(f).model.order!.rows[0].why).toBe("the live sessions could not be read, so more of it may be open");
+  const f = world([{ k: 1 }, { k: 2, ...DONE }], { git: onMain("PROJ-1"), db: db({ rows: [orderLine("a", 1, "PROJ-1"), orderLine("b", 2, "PROJ-1,PROJ-2")] }), sources: { ...SOURCES, t3: { state: "error", stale: false } } });
+  expect(build(f).model.order!.rows.map((r) => [r.state, r.wait])).toEqual([["not known", undefined], ["part on main", undefined]]);
+  expect(build(f).model.order!.rows.map((r) => r.why)).toEqual(["the live sessions could not be read", "the live sessions could not be read, so more of it may be open"]);
 });
 
 test("14220: a Jira status left behind does not keep a merged ticket in the building, and its own line is no open rest", () => {
-  const rows = [orderLine("left behind", 1, "PROJ-1"), orderLine("still built", 2, "PROJ-2"), orderLine("second change", 3, "PROJ-3"), orderLine("never merged", 4, "PROJ-4"), workRow("copy", "running", { where: "PROJ-1", src: "order:left behind" })];
-  const f = world([{ k: 1, ...PROG }, { k: 2, ...PROG }, { k: 3, ...PROG }, { k: 4, ...PROG }], { git: onMain("PROJ-1", "PROJ-2", "PROJ-3"), t3: [node("Build PROJ-2")], db: db({ rows, prs: [dbPr(9, "PROJ-3")] }) });
+  const rows = [orderLine("left behind", 1, "PROJ-1"), orderLine("still built", 2, "PROJ-2"), orderLine("second change", 3, "PROJ-3"), orderLine("never merged", 4, "PROJ-4"), orderLine("in design", 5, "PROJ-5"), workRow("copy", "running", { where: "PROJ-1", src: "order:left behind" })];
+  const f = world([{ k: 1, ...PROG }, { k: 2, ...PROG }, { k: 3, ...PROG }, { k: 4, ...PROG }, { k: 5, labels: ["phase:design"] }], { git: onMain("PROJ-1", "PROJ-2", "PROJ-3", "PROJ-5"), t3: [node("Build PROJ-2"), node("Build PROJ-5")], db: db({ rows, prs: [dbPr(9, "PROJ-3")] }) });
   expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([
-    ["left behind", "merged", "its ticket to be closed"], ["still built", "being built", undefined], ["second change", "in review", undefined], ["never merged", "being built", undefined],
+    ["left behind", "merged", "its ticket to be closed"], ["still built", "being built", undefined], ["second change", "in review", undefined], ["never merged", "being built", undefined], ["in design", "part on main", undefined],
   ]);
 });
 

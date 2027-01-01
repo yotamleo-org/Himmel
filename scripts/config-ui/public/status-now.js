@@ -219,6 +219,7 @@ function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
     if (WAIT_STATES.has(parsed.state)) return { bucket: "waits", stateLabel: parsed.state === "waits for you" ? "waits for you" : waitText ? `waits for ${waitText}` : parsed.state };
     if (NOBODY_STATES.has(parsed.state)) return { bucket: "nobody", stateLabel: parsed.state === "next" ? "next" : "nobody has it" };
   }
+  if (row.state === "part on main" && row.wait) return { bucket: "waits", stateLabel: `part on main, waits for ${row.wait}` };
   if (RUN_STATES.has(row.state)) return { bucket: "runs", stateLabel: silent ? "silent" : row.state };
   if (row.state === "waits" || waitText) return { bucket: "waits", stateLabel: waitText ? `waits for ${waitText}` : "waits" };
   if (matched.some((w) => w.who && w.state === "running")) {
@@ -261,8 +262,7 @@ function orderItems(rawOrder, ctx) {
     const linkedAudits = isParked ? [] : ctx.consumeOrderAudits(row, matched);
     const { bucket, stateLabel } = orderBucket(row, parsed, matched, fasterTwin, ctx.topNowSet.has(normTitle(row.title)));
     const section = bucket === "parked" ? "parked" : placeGroup;
-    const why = row.state === "let go" ? row.why : "no reason is written down";
-    const reason = stateLabel === "not known" && row.why ? `Not known: ${row.why}` : stateLabel === "let go" && !(parsed.state === "let go" && parsed.text) ? `Let go: ${why}`
+    const reason = stateLabel === "not known" && row.why ? `Not known: ${row.why}` : stateLabel === "let go" && !(parsed.state === "let go" && parsed.text) ? `Let go: ${row.state === "let go" && row.why ? row.why : "no reason is written down"}`
       : stateLabel === "part on main" && row.state === "part on main" && row.why ? `Part on main: ${row.why}` : "";
     if (section === "front" || section === "behind") rankCounter[section] = (rankCounter[section] ?? 0) + 1;
     const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
