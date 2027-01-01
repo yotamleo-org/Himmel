@@ -1308,6 +1308,40 @@ else
     assert_fail "34g: expected clean skip when antigravity is absent (out=$agy_skip)"
 fi
 
+PB="$TMP/projects-behind"; mkdir -p "$PB/himmel/scripts/himmelctl/lib" "$PB/cache"
+cp "$REAL_ROOT/scripts/himmelctl/lib/"*.js "$PB/himmel/scripts/himmelctl/lib/"
+cat > "$PB/himmel/scripts/adopt.sh" <<'STUB'
+case "$*" in
+    *--dry-run*) [ ! -f broken ] || exit 1; [ ! -f old ] || echo "  would replace scripts/worktree.sh (backed up to x)"; [ ! -f lacks ] || echo "  would add scripts/new.sh" ;;
+    *) echo "$*" >> "$(dirname "$0")/ran"; rm -f old lacks; : > renewed ;;
+esac
+STUB
+for p in current behind "new file" dirty broken; do
+    mkdir -p "$PB/$p/scripts/hooks"; : > "$PB/$p/scripts/hooks/check-commit-msg.sh"
+    case "$p" in behind|dirty) : > "$PB/$p/old" ;; "new file") : > "$PB/$p/lacks" ;; broken) : > "$PB/$p/broken" ;; esac
+    git -C "$PB/$p" init -q; git -C "$PB/$p" add -A; git -C "$PB/$p" -c user.name=t -c user.email=t@example.invalid commit -qm one
+    HIMMELCTL_CACHE_DIR="$PB/cache" node "$REAL_ROOT/scripts/himmelctl/lib/state.js" add-target "$PB/$p" >/dev/null
+done
+mkdir "$PB/gone"; git -C "$PB/gone" init -q; HIMMELCTL_CACHE_DIR="$PB/cache" node "$REAL_ROOT/scripts/himmelctl/lib/state.js" add-target "$PB/gone" >/dev/null; rm -r "$PB/gone"
+echo mine > "$PB/dirty/mine.txt"
+behind_run() {
+    HIMMELCTL_CACHE_DIR="$PB/cache" UPD_PROJECTS="$1" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; report_projects_behind' _ "$SCRIPT" "$PB/himmel" 2>&1
+}
+pb_out=$(behind_run "")
+assert_contains "projects behind: the changed copy is named with its line" "cd $PB/behind && bash $PB/himmel/scripts/adopt.sh --profile core --scope project" "$pb_out"
+assert_contains "projects behind: a missing copy counts, and a space in the folder is quoted" "cd $PB/new.*file && bash" "$pb_out"
+assert_contains "projects behind: the one command for all" "himmel-update.sh --projects" "$pb_out"
+assert_contains "projects behind: a failed preview is named" "not checked: $PB/broken" "$pb_out"
+if grepq "$pb_out" -E "/(current|gone)"; then assert_fail "projects behind: a current or a gone project is named: $pb_out"; else assert_pass "projects behind: current and gone projects are not named"; fi
+assert_eq "projects behind: nothing was run in a project" "no" "$([ -e "$PB/himmel/scripts/ran" ] && echo yes || echo no)"
+pb_out=$(behind_run 1)
+assert_contains "--projects: a clean project is renewed" "renewed: $PB/behind" "$pb_out"
+assert_contains "--projects: uncommitted work is left alone" "left alone: $PB/dirty" "$pb_out"
+assert_contains "--projects: the one left alone keeps its line" "cd $PB/dirty && bash" "$pb_out"
+assert_eq "--projects: the adopter ran in the two clean projects only" "2 yes yes no" "$(grep -c . "$PB/himmel/scripts/ran") $(for p in behind "new file" dirty; do [ -e "$PB/$p/renewed" ] && echo yes || echo no; done | paste -sd' ' -)"
+rm "$PB/dirty/old" "$PB/broken/broken"
+assert_eq "projects behind: all current, no line" "" "$(behind_run "")"
+
 help_rc=0; help_out=$(bash "$SCRIPT" --help 2>&1) || help_rc=$?
 assert_eq "--help exits 0" "0" "$help_rc"
 assert_contains "--help prints the usage line" "Usage: " "$help_out"

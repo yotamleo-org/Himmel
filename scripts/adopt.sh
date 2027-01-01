@@ -565,6 +565,7 @@ copy_recorded() {
   if [[ $DRY_RUN -eq 1 ]]; then
     run cp "$src" "$dest"
     if [ -n "$exec" ]; then run chmod +x "$dest"; fi
+    [ "$op" = replace ] || echo "  would add $f"
   else
     copy_publish "$src" "$dest" "$exec" || copied=1
   fi
