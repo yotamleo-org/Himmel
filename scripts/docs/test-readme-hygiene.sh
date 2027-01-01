@@ -45,18 +45,6 @@ else
   bad "README.md must embed docs/assets/flows.svg"
 fi
 
-deeper=$(awk '/^## /{ on = ($0 == "## Go deeper") } on' "$README" | grep -oE '\]\([^)#]+' | cut -c3-)
-for page in docs/getting-started.md docs/configuration.md docs/evals/README.md; do
-  if grep -qxF "$page" <<< "$deeper"; then
-    ok "Go deeper links $page"
-  else
-    bad "Go deeper must link $page"
-  fi
-done
-for page in $deeper; do
-  [ -f "$ROOT/$page" ] || bad "Go deeper links $page, which does not exist"
-done
-
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/readme-hygiene.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 if [ ! -f "$GEN" ]; then

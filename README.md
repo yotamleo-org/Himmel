@@ -220,13 +220,6 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
-To install one named version, clone it by its tag:
-`git clone --branch <tag> https://github.com/yotamleo-org/Himmel ~/himmel`, for example
-`--branch v1.1.3-pre.3`. The [releases page](https://github.com/yotamleo-org/Himmel/releases)
-lists the tags. The clone stays on that version until you run `himmel update`, which
-moves a new install to the newest release, pre-releases included
-([release channels](docs/setup/updating.md#release-channels)).
-
 No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
 project install copies the `/handover-resume` command and the script that sets
 where cross-session notes live: run
@@ -286,14 +279,11 @@ himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 
 ## Go deeper
 
-- [Getting started](docs/getting-started.md): ten steps on a spare project, from the tools to the uninstall, with what you should see at each step.
 - [Why himmel](docs/why-himmel.md): the failure modes himmel guards against, where its protection stops, and what it costs you.
 - [Installing on your project](docs/setup/install.md): protect your own repo, and verify that the guards fire.
 - [The daily loop](docs/daily-loop.md): one change from task to merge, with every hook and gate at the moment it fires.
 - [The local UI](docs/ui.md): what each local surface shows and which one can change your machine.
-- [Configuration](docs/configuration.md): every setting and check, where you change it, and how to turn it off.
 - [Usage and cost](docs/token-economy.md): how to read your usage gauges and what a run checks before it spends.
-- [How well it works](docs/evals/README.md): how many bugs the review catches, how often it is right, and how we measured that.
 - [Running a fleet](docs/jarvis-subsystems.md): a chief session that hands tickets to workers, has the results judged, and merges them.
 - [Unattended shifts](docs/handover/afk-mode.md): `/afk-shift` works a short ticket list while you are away and leaves one report.
 - [The second brain](docs/luna/README.md): a markdown vault Claude writes to and searches, so decisions outlive the session.
