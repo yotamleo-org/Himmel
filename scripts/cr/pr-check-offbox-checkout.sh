@@ -41,7 +41,7 @@ all_changes_seen() {
     told=$(check) || [ $? = 1 ] || return 1
     committed=$(g diff --name-only --no-renames "$commit" HEAD) && real=$(changed_by_a_fresh_look) || return 1
     while IFS= read -r path; do
-        [ -z "$path" ] || grep -qxF -e "$path" <<<"$told"$'\n'"$committed" || return 1
+        [ -z "$path" ] || grep -qxF -e "$path" <<<"$told"$'\n'"$committed" || { echo "a write that the settings of this checkout hide: $path" >&2; return 1; }
     done <<<"$real"
 }
 case "$verb" in

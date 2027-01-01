@@ -223,14 +223,14 @@ suite b-reads "$clean"
 commit
 run 1 "$GUARD"
 ended "G22 a hidden write beside a visible one stops the run" 2
-says "G22 the stop says why" "cannot be put back"
+says "G22 the stop names the hidden write" "hide: suites/tracked"
 if [ "$(cat "$R/suites/tracked")" = changed ]; then pass "G22 the hidden write is still there to be found"; else fail "G22 the hidden write is still there to be found"; fi
 
-mkdir "$SB/outer" && (fixture_enter_git_init_dir "$SB/outer" && git init -q && git checkout -q -b offbox) && echo sent > "$SB/outer/theirs" || exit 1
-git -C "$SB/outer" add -A && git -C "$SB/outer" -c user.name=t -c user.email=t@localhost commit -qm outer && echo edited > "$SB/outer/theirs" || exit 1
 repo outer/inner
-mkdir -p "$E" && suite a-drops-git 'mv "$R/.git" "$E/git"'
+suite a-drops-git 'mv "$R/.git" "$E/git"'
 commit
+{ (fixture_enter_git_init_dir "$SB/outer" && git init -q && git checkout -q -b offbox) && echo sent > "$SB/outer/theirs"; } || exit 1
+{ git -C "$SB/outer" add theirs && git -C "$SB/outer" -c user.name=t -c user.email=t@localhost commit -qm outer && echo edited > "$SB/outer/theirs"; } || exit 1
 run 1 "$GUARD"
 ended "G23 a checkout without its repository stops the run" 2
 if [ "$(cat "$SB/outer/theirs")" = edited ]; then pass "G23 the repository around it is left alone"; else fail "G23 the repository around it is left alone"; fi
