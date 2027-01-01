@@ -1311,10 +1311,12 @@ check "9801 the gone count is capped at 2" "$(jq -r '"\(.state)/\(.lock_gone_swe
 gthree "$tmp/lock-held.sh"
 check "9801 control: a held lock is not counted" "$(jq -r '"\(.state)/\(.lock_gone_sweeps)"' "$gsrec")" live/0
 
-err="$(env LC_ALL=xx_NONE bash -s -- "$HERE/ticket-status.sh" 2>&1 >/dev/null <<'SH'
-. "$1" && ts_await_due 2026-01-01T00:00:00Z chief 2026-01-02
+err="$(env LC_ALL=xx_NONE bash -s -- "$HERE/ticket-status.sh" 2>&1 <<'SH'
+. "$1" && due=$(ts_await_due 2026-01-01T00:00:00Z chief 2026-01-02)
+echo "due: $due $?"
 SH
 )"
+check "with a missing language ts_await_due still gives the due date" "$(grep '^due: ' <<< "$err")" "due: 2026-01-02T23:59:59Z 0"
 check "ts_await_due never switches the language of bash itself" "$(grep -c 'ticket-status.sh: .*setlocale' <<< "$err")" 0
 
 if [ "$fails" -eq 0 ]; then

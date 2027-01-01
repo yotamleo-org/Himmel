@@ -68,10 +68,12 @@ else
     pass "redact_check still flags -p"
 fi
 
-err="$(env LC_ALL=xx_NONE bash -s -- "$LIB" 2>&1 >/dev/null <<'SH'
+err="$(env LC_ALL=xx_NONE bash -s -- "$LIB" 2>&1 <<'SH'
 . "$1" && printf text | redact_check
+echo "clean text: $?"
 SH
 )"
+if grep -qxF 'clean text: 0' <<< "$err"; then pass "redact_check reads a clean text to its end with a missing language"; else fail "redact_check reads a clean text to its end with a missing language" "$err"; fi
 if grep -q 'redact.sh: .*setlocale' <<< "$err"; then fail "redact_check never switches the language of bash itself" "$err"; else pass "redact_check never switches the language of bash itself"; fi
 
 echo "redact-high: $PASS passed, $FAIL failed"
