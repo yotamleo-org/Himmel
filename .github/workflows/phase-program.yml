@@ -51,6 +51,7 @@ jobs:
             git merge-base --is-ancestor "$proposed" HEAD && bash scripts/ci/propose-phase-program.sh there "$RUNNER_TEMP/pin" "$RUNNER_TEMP/assets"; then
             cp "$RUNNER_TEMP/pin" scripts/hooks/lib/phase-pin.sh
             bash scripts/ci/propose-phase-program.sh due "$proposed" || rc=$?
+            [ "$rc" != 1 ] || git diff --quiet "$tip^1" HEAD -- .github scripts/ci scripts/guardrails scripts/hooks scripts/lint .gitleaks.toml .leak-classes-ignore || rc=0
             cp "$RUNNER_TEMP/pin.main" scripts/hooks/lib/phase-pin.sh
           fi
           case "$rc" in 0) echo due=true >> "$GITHUB_OUTPUT" ;; 1) ;; *) exit "$rc" ;; esac

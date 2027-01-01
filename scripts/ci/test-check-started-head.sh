@@ -72,6 +72,9 @@ for started in pr.yml lockfile-release-age.yml; do
     check "the robot starts $started" "$(grep -c "gh workflow run $started --ref \"[$]BRANCH\"" "$ROOT/.github/workflows/phase-program.yml")" "1"
 done
 check "the robot proposes on the newest main" "$(grep -A1 'git fetch -q origin main$' "$ROOT/.github/workflows/phase-program.yml" | grep -c 'git switch -q -C "[$]BRANCH" FETCH_HEAD$')" "1"
+names=$(sed -n "s/^newer=.*-E '\([^']*\)'.*/\1/p" "$HERE/check-started-head.sh")
+renews=$(sed -n 's/.*git diff --quiet "[$]tip^1" HEAD -- \(.*\) || rc=0$/\1/p' "$ROOT/.github/workflows/phase-program.yml")
+check "the robot renews an open proposal for the same newer checks that refuse a start" "$(for p in $renews; do case "$p" in *.toml|*-ignore) echo "$p" ;; *) echo "$p/x" ;; esac; done | grep -cE "$names")" "7"
 check "the robot may start workflows" "$(grep -c '^      actions: write$' "$ROOT/.github/workflows/phase-program.yml")" "1"
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
