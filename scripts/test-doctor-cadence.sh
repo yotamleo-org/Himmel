@@ -140,7 +140,8 @@ while [ ! -e "$CREDIT_SENT.go" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1))
 SH
 chmod +x "$W/old-send.sh"
 mkdir -p "$P/scripts/handover"
-for left in job sink; do
+mkdir -p "$W/no-sleep"; printf '%s\n' '#!/bin/sh' "echo \"\$1\" >> \"$W/slept\"" > "$W/no-sleep/sleep"; chmod +x "$W/no-sleep/sleep"
+for left in job sink stuck; do
     rm -rf "$HOME/.himmel" "$CREDIT_SENT.go"; : > "$CREDIT_SENT"
     cp "$W/old-job.sh" "$P/scripts/handover/morning-report-cadence.sh"
     mv "$P/scripts/luna/cadence-alert.sh" "$W/new-sink.sh"; cp "$W/old-sink.sh" "$P/scripts/luna/cadence-alert.sh"
@@ -149,15 +150,27 @@ for left in job sink; do
     i=0; while [ ! -s "$CREDIT_SENT" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
     rm -f "$P/scripts/handover/morning-report-cadence.sh" "$P/scripts/luna/cadence-alert.sh"; mv "$W/new-sink.sh" "$P/scripts/luna/cadence-alert.sh"
     [ "$left" = job ] || { kill -9 "$old_pid"; wait "$old_pid" 2>/dev/null; }
-    credit_cad "$W/credit-send.sh"
-    check "an update during the old job's send ($left still running): the health check leaves the alert to it" 1 "$(grep -c api-credit "$CREDIT_SENT")"
-    : > "$CREDIT_SENT.go"; wait "$old_pid" 2>/dev/null
-    i=0; while [ "$(find "$HOME/.himmel/state/cadence-alert-sent" -name 'api-credit.*' | wc -l)" -eq 0 ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
-    sleep 0.5
-    credit_cad "$W/credit-send.sh"
-    check "the next run ($left) brings it to one alert for each expiry date" "$(credit_alert 5; credit_alert 9)" "$(sort "$CREDIT_SENT")"
+    if [ "$left" = stuck ]; then
+        PATH="$W/no-sleep:$PATH" credit_cad "$W/credit-send.sh"
+        check "an old sender that hangs does not hold the alerts back" "$(credit_alert 5; credit_alert 9)" "$(sort -u "$CREDIT_SENT")"
+        : > "$CREDIT_SENT.go"
+        i=0; while [[ "$(ps -ww -U "$(id -u)" -o args=)" == *"$P/scripts/handover/../luna/cadence-alert.sh fail"* ]] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+        continue
+    fi
+    credit_cad "$W/credit-send.sh" & cad_pid=$!
+    sleep 2
+    check "an update during the old job's send ($left still running): the health check sends nothing beside it" 1 "$(grep -c api-credit "$CREDIT_SENT")"
+    : > "$CREDIT_SENT.go"; wait "$old_pid" 2>/dev/null; wait "$cad_pid"
+    check "the same health check run ($left) brings it to one alert for each expiry date, so one that lapses before the next run is not missed" "$(credit_alert 5; credit_alert 9)" "$(sort "$CREDIT_SENT")"
 done
 rmdir "$P/scripts/handover"
+rm -rf "$HOME/.himmel"; : > "$CREDIT_SENT"; : > "$W/slept"
+mkdir -p "$W/other/scripts/handover"
+printf '#!/usr/bin/env bash\nwhile [ ! -e "%s" ]; do sleep 0.1; done\n' "$W/other.go" > "$W/other/scripts/handover/morning-report-cadence.sh"
+bash "$W/other/scripts/handover/morning-report-cadence.sh" run & old_pid=$!
+PATH="$W/no-sleep:$PATH" credit_cad "$W/credit-send.sh"
+check "an old job of another checkout neither stops nor delays the credit alerts" "$(credit_alert 5; credit_alert 9) waits=0" "$(sort "$CREDIT_SENT") waits=$(grep -cx 2 "$W/slept")"
+: > "$W/other.go"; wait "$old_pid"
 rm -rf "$HOME/.himmel"; : > "$SENT"; : > "$STUB_WHERE"
 
 doctor_out "C16-hooks" ""

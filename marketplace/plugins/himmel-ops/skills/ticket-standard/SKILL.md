@@ -125,8 +125,8 @@ under `scripts/config-ui/`, once `scripts/verify/e2e-active` turns `browser` on:
 6. Only a generated dependency-only PR may lack a ticket key.
 
 ```text
-E2E: browser report-an-old-morning-report-link-opens-status, report-an-old-morning-report-link-draws-no-tiles
-E2E: browser report-an-old-shift-link-lands-on-the-live-view, report-configure-shows-no-report-settings
+E2E: browser settings-j3-the-page-is-configure-its-rail-entry, settings-j3-at-390-px-no-tile-makes-the-page-scr
+E2E: browser setup-j7-a-commit-rules-change-shows-its-dry-run, setup-j8-a-handover-root-change-shows-its-dry-ru
 ```
 
 ## Refuse and warn

@@ -92,9 +92,12 @@ escalate() {
     trap : HUP INT TERM
     text="${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log"
     case "$cause" in unknown*) tell_chief "$(_slug "$worker") failed and gave no cause. Its words are in cadence-alerts.log." "alert" && told=1 ;; esac
-    if [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text"; then
+    # A child of its own: when this run is killed, it still waits for the sender, writes the mark and only then lets go of the lock.
+    (
+        trap : HUP INT TERM
+        [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || exit 1
         { : > "$sentinel"; } 2>/dev/null || echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2
-    fi
+    ) || send_rc=1
     trap - HUP INT TERM
     exec 8>&-
 }

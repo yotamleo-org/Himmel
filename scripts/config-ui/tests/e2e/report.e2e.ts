@@ -61,7 +61,7 @@ test("the credit table on a phone splits no word and keeps the mark in view", as
   }
 });
 
-test("an old Morning report link lands on Status, and the page, its script and its endpoints are gone", async ({ page }) => {
+test("the Morning report page: day selector, five tiles, per-shift spend, an empty state for a missing day", async ({ page }) => {
   h = await boot();
   const { origin, hash } = new URL(h.url);
   const token = new URLSearchParams(hash.slice(1)).get("t")!;
@@ -79,7 +79,7 @@ test("an old Morning report link lands on Status, and the page, its script and i
   }
 });
 
-test("an old Morning report link draws no report tiles and no sideways scroll at 1280 px and 760 px", async ({ page }) => {
+test("the five tiles share one line at 1280 px and fold to two columns at 760 px", async ({ page }) => {
   h = await boot();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${h.url}&page=report`);
@@ -90,7 +90,7 @@ test("an old Morning report link draws no report tiles and no sideways scroll at
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(760);
 });
 
-test("an old Shift link lands on the live Status view with no report bar", async ({ page }) => {
+test("the Shift page bar stays empty after the report list has loaded", async ({ page }) => {
   h = await boot();
   await page.goto(`${h.url}&page=report`);
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/status?view=now");
@@ -100,7 +100,7 @@ test("an old Shift link lands on the live Status view with no report bar", async
   await expect(page.locator("[data-act=report-refresh]")).toHaveCount(0);
 });
 
-test("Configure shows the worker limit and VM mode and no report settings", async ({ page }) => {
+test("the four settings show on Configure, save, and land in the himmel config", async ({ page }) => {
   h = await boot();
   await page.goto(h.url);
   await page.locator("#h-configure").waitFor();
