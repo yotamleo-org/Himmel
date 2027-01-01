@@ -392,15 +392,37 @@ in_proj() { (cd "$proj/sub" && period); }
 days_in() { printf '{"cleanupPeriodDays": %s}\n' "$2" > "$1"; }
 days_in "$proj/.claude/settings.json" 30
 out="$(in_proj)"
-has "a project's own 30 stands over the user's 180: WARN" "$out" "$proj/.claude/settings.json (30 days, it stands over your own settings)"
-has "its repair names that file" "$out" "remove it in $proj/.claude/settings.json"
+has "a project's own 30 stands over the user's 180: WARN" "$out" "$proj/.claude/settings.json (30 days, it stands over your own number in this project)"
+has "its repair names that file" "$out" "180 in $proj/.claude/settings.json, or remove it there"
 has "outside that project the check is OK" "$(period)" "OK   C154-history-retention"
 days_in "$proj/.claude/settings.local.json" 3650
 has "a project's local number stands over its shared one" "$(in_proj)" "OK   C154-history-retention"
-days_in "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.json" 20
-has "a managed number stands over the project's" "$(in_proj)" "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.json (20 days"
-days_in "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.d/10.json" 20; days_in "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.d/20.json" 200
+m="$HIMMEL_DOCTOR_MANAGED_DIR"
+days_in "$m/managed-settings.json" 20
+out="$(in_proj)"
+has "a managed number stands over the project's" "$out" "managed settings decide, $m/managed-settings.json"
+has "the managed number is named" "$out" "(20 days)"
+days_in "$m/managed-settings.d/10.json" 20; days_in "$m/managed-settings.d/20.json" 200
 has "the last managed drop-in counts" "$(in_proj)" "OK   C154-history-retention"
+retention 30
+has "a managed 200 stands over the user's 30: OK" "$(period)" "OK   C154-history-retention: managed settings keep session history for 200 days"
+printf '{"model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a server policy without the key hides the managed files, so the user's 30 counts" "$(period)" "$CLAUDE_CONFIG_DIR (30 days)"
+printf '{"managedSourcesBehavior": "merge", "model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "with merge the managed files count too" "$(period)" "for 200 days"
+printf '{"managedSourcesBehavior": "first-wins"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a server policy of control keys alone hides nothing" "$(period)" "for 200 days"
+days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 15
+has "the server's number comes first" "$(period)" "$CLAUDE_CONFIG_DIR/remote-settings.json (15 days)"
+rm -f "$CLAUDE_CONFIG_DIR/remote-settings.json"
+mkdir -p "$WORK/plutil-shim"; cat > "$WORK/plutil-shim/plutil" <<'STUB'
+#!/bin/sh
+cat "$5"
+STUB
+chmod +x "$WORK/plutil-shim/plutil"
+days_in "$WORK/mdm.plist" 25
+has "an MDM number comes before the managed files" "$(PATH="$WORK/plutil-shim:$PATH" HIMMEL_DOCTOR_MDM_PLIST="$WORK/mdm.plist" period)" "$WORK/mdm.plist (25 days)"
+retention 180
 rm -rf "$HIMMEL_DOCTOR_MANAGED_DIR"
 mkdir -p "$HOME/.claude" "$HOME/.claude-openrouter"
 printf '{"cleanupPeriodDays": 30}\n' > "$HOME/.claude/settings.json"

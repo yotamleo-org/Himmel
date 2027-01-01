@@ -25,8 +25,8 @@ never deletes, moves or changes a transcript, and it makes no network call.
   or below 180, for your main Claude folder and for the extra ones the launchers
   make (`~/.claude-deepseek`, `~/.claude-openrouter`). The
   extra ones take the number of your main folder over each time they are seeded.
-  It also warns when the project you run it in, or settings your organization
-  manages, carry a lower number, because those stand over yours.
+  It also warns when the project you run it in carries a lower number. If your
+  organization manages the setting, its number counts instead of yours.
 - **Uninstall** leaves the number in place and says so: without it, Claude Code
   would delete everything older than 30 days at the next session start.
 

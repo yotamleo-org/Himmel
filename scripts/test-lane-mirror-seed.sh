@@ -370,6 +370,7 @@ seed_config_dir
    fs.writeFileSync(path.join(f.home,'.claude','settings.json'),'{"cleanupPeriodDays":30,"theme":"dark"}');
    fs.writeFileSync(moved,'{"cleanupPeriodDays":180}');run(f);assert.strictEqual(seeded().cleanupPeriodDays,180);assert.strictEqual(seeded().theme,'dark');
    fs.writeFileSync(moved,'{"cleanupPeriodDays":3650}');run(f);assert.strictEqual(seeded().cleanupPeriodDays,3650);
+   fs.writeFileSync(moved,'{}');run(f);assert.strictEqual(seeded().cleanupPeriodDays,undefined);assert.strictEqual(seeded().theme,'dark');
   });
   test(lane+': two delayed stale contenders preserve a fresh acquisition',()=>raceRun(setup(lane)));
   test(lane+': two contenders delayed after final stat cannot rename the fresh lock',()=>raceRun(setup(lane),'rename'));

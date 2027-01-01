@@ -7,16 +7,15 @@ seed_after_leaves() { :; }
 seed_after_mirror() { :; }
 . "$(dirname "${BASH_SOURCE[0]}")/lib/claude-config-dir.sh"
 
-# The lane mirrors ~/.claude. With CLAUDE_CONFIG_DIR the main home stands elsewhere; its session history period is the one the lane takes.
+# The lane mirrors ~/.claude. With CLAUDE_CONFIG_DIR the main home stands elsewhere; its session history period is the one the lane takes, "none" when it has none.
 lane_main_history() {
   local main
   main="$(claude_config_dir)"
   case "$main" in "${HOME}/.claude"|"${CONFIG_DIR:-}"|"${HOME}/.claude-deepseek"|"${HOME}/.claude-openrouter") return 0 ;; esac
   node -e '
-try {
-  const days=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).cleanupPeriodDays;
-  if(Number.isInteger(days) && days>0) process.stdout.write(String(days));
-} catch(e) {}
+let days;
+try { days=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).cleanupPeriodDays; } catch(e) {}
+process.stdout.write(Number.isInteger(days) && days>0 ? String(days) : "none");
 ' "$main/settings.json"
 }
 
@@ -26,7 +25,8 @@ lane_set_history() {
 const fs=require("fs"), file=process.argv[1];
 let settings={};
 try { settings=JSON.parse(fs.readFileSync(file,"utf8")); } catch(e) { if(e.code!=="ENOENT") throw e; }
-settings.cleanupPeriodDays=Number(process.argv[2]);
+if(process.argv[2]==="none") delete settings.cleanupPeriodDays;
+else settings.cleanupPeriodDays=Number(process.argv[2]);
 fs.writeFileSync(file,JSON.stringify(settings,null,2)+"\n",{mode:0o600});
 ' "$CONFIG_DIR/settings.json" "$1"
 }
