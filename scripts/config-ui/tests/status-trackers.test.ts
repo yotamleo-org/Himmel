@@ -8,6 +8,7 @@ import { noStateDb } from "../../state/tests/status-fixture.mjs";
 import { startServer } from "../server";
 import { startView } from "../public/status-start.js";
 import { sourceLine } from "../public/status.js";
+import { createStatusReader } from "../status-reader";
 import { whyWords } from "../status-start";
 import { githubTickets } from "../status-tracker";
 import type { Closed, Start, StatusModel } from "../status-types";
@@ -141,14 +142,17 @@ test("a project on GitHub shows its issues without any setting, each with the pu
 });
 
 test("a checkout that moves to another repository shows nothing of the one before", async () => {
-  const m = machine(), { model } = boot(m, { GH_CMD: gh(m) });
-  let got = await model();
-  while (got.sources.github.state === "reading") got = await model();
-  expect([Object.keys(steps(got)).length, got.openPullRequests!.length]).toEqual([3, 1]);
+  const m = machine(), env = { PATH: process.env.PATH, HOME: m.home, ...noStateDb(m.root), T3CODE_HOME: join(m.home, "no-t3"), GH_CMD: gh(m) };
+  let clock = Date.parse("2027-01-01T10:00:00Z");
+  const { read } = createStatusReader({ env, senv: () => env, repo: m.shop, project: m.shop, redact: (s) => s, now: () => clock });
+  const settled = async () => { let got = await read(); while (got.sources.github.state === "reading") got = await read(); return got; };
+  const shop = await settled();
+  expect([shop.prBase, Object.keys(steps(shop)).length, shop.openPullRequests!.length]).toEqual(["https://github.com/example/shop", 3, 1]);
   m.git("remote", "set-url", "origin", "https://github.com/example/office.git");
-  while (got.prBase === "https://github.com/example/shop" || got.sources.github.state === "reading") got = await model();
-  expect([got.prBase, steps(got), got.openPullRequests]).toEqual(["https://github.com/example/office", {}, []]);
-}, 30_000);
+  clock += 10_000;
+  const office = await settled();
+  expect([office.prBase, steps(office), office.openPullRequests]).toEqual(["https://github.com/example/office", {}, []]);
+});
 
 test("a pull request that closes issues of two versions counts in each of them as its own", async () => {
   const m = machine(), { model } = boot(m, { GH_CMD: gh(m) });
@@ -229,10 +233,10 @@ test("one title and one time name two changes when their lines differ, and a com
 });
 
 test("the same words put in at two places of one file are two changes", async () => {
-  const { m, commit } = withTill(), lines = Array.from({ length: 20 }, (_, i) => `line ${i}`), at = (...n: number[]) => lines.map((l, i) => (n.includes(i) ? "the sum" : l)).join("\n");
-  commit("docs: the list", 4, lines.join("\n"));
-  const read = commit("docs: a typo", 5, at(3));
-  commit("docs: a typo", 5, at(3, 15));
+  const { m, commit } = withTill(), list = (...right: number[]) => Array.from({ length: 20 }, (_, i) => (i !== 3 && i !== 15 ? `line ${i}` : right.includes(i) ? "the sum" : "teh sum")).join("\n");
+  commit("docs: the list", 4, list());
+  const read = commit("docs: a typo", 5, list(3));
+  commit("docs: a typo", 5, list(3, 15));
   put(join(m.shop, ".git/cr-critic-scores.jsonl"), JSON.stringify({ kind: "avail", head: read, model: "codex", status: "ok" }) + "\n");
   const { changes } = await boot(m).start();
   expect(changes.filter((c) => c.title === "docs: a typo").map((c) => c.readers.length).sort()).toEqual([0, 1]);
