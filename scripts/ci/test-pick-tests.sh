@@ -481,4 +481,14 @@ for module in core controlplane; do
     fi
 done
 
+floor=scripts/lanes/test-keep-floor.sh
+got=$(cd "$repo" && bash "$pick" scripts/lib/override-env.sh 2> /dev/null | cut -f1)
+named=$(bash -c '. "$1" && printf "%s\n" "${KF_G2_SUITES[@]}"' _ "$repo/$floor")
+absent=$(grep -vxF -f <(printf '%s\n' "$got") <<< "$named")
+if grep -qxF "$floor" <<< "$got" && [ "$(grep -c . <<< "$named")" -ge 11 ] && [ -z "$absent" ]; then pass "with keep-floor every suite it names is picked"; else fail "keep-floor is picked without: $absent"; fi
+if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi
+printf '%s\n' "$named" > "$fx/named"
+run=$(cd "$repo" && bash scripts/ci/run-shell-tests.sh --list --only-list "$fx/named" . 2> /dev/null | sed -n 's/^\[RUN \] //p')
+if [ "$(sort <<< "$run")" = "$(sort <<< "$named")" ]; then pass "and the runner runs each of them"; else fail "the runner leaves out: $(grep -vxF -f <(printf '%s\n' "$run") <<< "$named")"; fi
+
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

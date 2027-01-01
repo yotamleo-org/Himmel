@@ -25,7 +25,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/profile-lint.XXXXXX")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 build_path() {
@@ -73,7 +73,7 @@ make_fixture "$fixture"
 
 lint_profile() {
   local _profile="$1"
-  run_install --from-profile "$(winpath "$_profile")"
+  run_install --from-profile "$_profile"
 }
 
 run_install() {
@@ -82,8 +82,8 @@ run_install() {
   local _p
   _p=$(build_path "$_stub" bash jq python3 npm --)
   make_git_stub "$_stub" "https://github.com/someone/other-repo.git"
-  PATH="$_p" HOME="$_home" USERPROFILE="$(winpath "$_home")" HIMMELCTL_CACHE_DIR="$(winpath "$_home.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_home.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_REPO_ROOT="$(winpath "$fixture")" \
+  PATH="$_p" HOME="$_home" HIMMELCTL_CACHE_DIR="$_home.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_home.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+    HIMMELCTL_REPO_ROOT="$fixture" \
     "$node_bin" "$wizard" install --dry-run "$@" \
     </dev/null 2>&1
 }
@@ -275,7 +275,7 @@ grepq "$outI" -F 'scope=project' \
 echo "ok: case i — --scope project loads the shipped adopter-project profile non-interactively (rc=0)"
 
 set +e
-outJ=$(run_install --scope user --from-profile "$(winpath "$repo_root/docs/setup/profiles/adopter-project.install-profile.json")"); rcJ=$?
+outJ=$(run_install --scope user --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json"); rcJ=$?
 set -e
 [ "$rcJ" -eq 0 ] || fail "case j: --scope user --from-profile <project profile> should dry-run clean (got rc=$rcJ): $outJ"
 grepq "$outJ" -F 'scope=user' \

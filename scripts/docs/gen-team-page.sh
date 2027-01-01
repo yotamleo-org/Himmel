@@ -86,7 +86,7 @@ ROLES = [
         "title": "The reviewers",
         "claims": ["docs/guide/second-model-review.md", ".claude/agents/reader.md"],
         "job": s("docs/guide/second-model-review.md", "Every change is reviewed twice"),
-        "tier": ("critics", "scripts/cr/critics.json"),
+        "tier": ("critics", "scripts/handover/critics.json"),
         "may": [s("docs/guide/second-model-review.md", "Critical and Important findings block"),
                 s("docs/guide/second-model-review.md", "reviewer must pass at the pull request's head")],
         "never": [s("docs/guide/second-model-review.md", "zero responders is a missing review")],

@@ -301,7 +301,7 @@ const STATE_NOTE: Record<string, string> = { idle: "Its agent is idle", parked: 
 /** The calendar day where this machine is, written year first. */
 const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
+const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the list of what this version promises", owed: "what is owed", github: "GitHub" };
 /** The sources that say whether somebody works on a ticket. */
 const ROW_SOURCES: SrcId[] = ["jira", "db", "t3", "github", "git"];
 
@@ -608,7 +608,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const isShut = (k: string) => (f.jira ? issues.has(k) && !isOpenKey(k) : isClosed.has(k)), owing = liveRows(f.owed ?? [], isShut);
   const found = operatorItems(owing.rows, f.questions ?? null, (key) => issues.get(key)?.title);
   const needs = work?.lists.needs ? { ready: needsOf(db!.rows, f.redact ?? asIs, plain), notReady: [...found.notReady, ...found.ready.map((a) => ({ id: a.id, key: a.key, text: a.text, reason: "not on the list" }))] } : found;
-  const ledger = f.sources.owed, owed: StatusModel["owed"] = work?.lists.needs ? { state: f.sources.db.state === "error" || work.failed?.needs ? "failed" : "ok", ...(f.sources.db.reason ? { reason: f.sources.db.reason } : {}) } : {
+  const ledger = f.sources.owed, owed: StatusModel["owed"] = work?.lists.needs ? { state: f.sources.db.state === "error" || work.failed?.needs ? "failed" : "ok", ...(f.sources.db.reason ? { reason: f.sources.db.reason } : {}), ...(work.needsLost ? { outsideMissing: true as const } : {}) } : {
     state: ledger.state === "error" ? "failed" : ledger.state === "absent" ? "absent" : "ok",
     ...(ledger.reason ? { reason: ledger.reason } : {}), ...(f.outsideMissing ? { outsideMissing: true as const } : {}),
   };

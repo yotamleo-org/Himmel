@@ -14,7 +14,7 @@ import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
-const TICK_MS = 10_000, AGAIN_MS = 2_000, START_MS = 60_000;
+const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, START_MS = 60_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
 const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
@@ -82,7 +82,7 @@ export function statusPage(page) {
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, more: new Set() };
 
-  const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store" });
+  const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) });
   const queryOf = (v, rest = {}) => new URLSearchParams({ ...(v ? { version: v } : {}), ...rest });
   const versionOf = (m) => m?.version?.name ?? "";
   /** Without a view in the address the page opens on Breakdown where there are tickets but no record of work, else on Now. */
@@ -437,7 +437,7 @@ export function statusPage(page) {
       if (gen === reads && got && Array.isArray(got.tickets)) closed = { v, tag: got.tag, tickets: got.tickets };
     } catch (_) { return; }
   }
-  const times = (r) => { try { at = JSON.parse(r.headers.get("X-Himmel-Sources-At")) ?? {}; } catch (_) { at = {}; } };
+  const times = (r) => { try { at = JSON.parse(r.headers.get("X-Himmel-Sources-At")) ?? {}; } catch (_) { at = {}; } at.heard = new Date().toISOString(); };
   const refused = (status) => (status === 401 ? (page.token ? `${STALE_LINK}.` : "This tab is not signed in. Open the address that himmelctl ui printed, or log in at /login.")
     : `The status could not be read: the server answered ${status}.`);
 

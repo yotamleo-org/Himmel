@@ -211,7 +211,7 @@ export function float(box, el) {
   box.style.setProperty("top", `${r.bottom + box.offsetHeight + 8 > innerHeight ? Math.max(0, r.top - w.top - box.offsetHeight - 8) : below}px`);
 }
 
-const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The promises", owed: "The owed proofs", github: "The GitHub check results" };
+const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The list of what this version promises", owed: "The owed proofs", github: "The GitHub check results" };
 /** Nothing of the record of work is here. What else is missing is then not a fault: the start view offers it. */
 export const fresh = (model) => model.sources.db.state === "absent" && !model.work;
 const sourceName = (model, id) => (id === "jira" && model.tracker ? (model.tracker === "github" ? "The issues on GitHub" : "The ticket list") : SOURCE[id]);
@@ -224,14 +224,14 @@ export const dbWords = (model, shown) => {
 };
 /** How old the numbers are, and which source is missing. `at` holds the newest times the server sent. */
 export function sourceLine(model, at, now, failed) {
-  const p = make("p", "w21-src"), word = { live: "are", github: "are", ...(model.tracker === "github" ? { jira: "are" } : {}), owed: "are", promises: "are", workers: "are", t3: "are" };
+  const p = make("p", "w21-src"), word = { live: "are", github: "are", ...(model.tracker === "github" ? { jira: "are" } : {}), owed: "are", workers: "are", t3: "are" };
   const add = (id, text, warn) => {
     const e = make("span", warn ? "w21-warn" : "", text);
     e.dataset.source = id;
     e.dataset.state = model.sources[id]?.state ?? "error";
     p.append(e);
   };
-  if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.`));
+  if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.${at.heard ? ` The last good answer came ${span(now - Date.parse(at.heard))} ago.` : ""}`));
   for (const id of Object.keys(SOURCE)) {
     if (model.sources[id].state === "absent" && fresh(model)) continue;
     const name = sourceName(model, id), s = model.sources[id], time = Date.parse(at[id] ?? s.at ?? ""), old = Number.isFinite(time) ? span(now - time) : null, be = word[id] ?? "is";

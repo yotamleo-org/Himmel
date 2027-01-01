@@ -22,7 +22,6 @@ mkdir -p "$HIMMELCTL_CACHE_DIR"
 echo '{"targets":{"user":{"items":{"wiring-statusline":{"enabled":true,"overrides":{}},"claude-plugins-pluginSet":{"enabled":true,"overrides":{}}}}}}' > "$HIMMELCTL_CACHE_DIR/state.json"
 unset HIMMEL_UPDATE_CHANNEL
 
-export USERPROFILE=''
 export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export CLAUDE_BIN="$TMP/not-installed" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/not-installed"
@@ -388,7 +387,7 @@ assert_contains "dirty + no opt-in: refuses to pull" "refusing to pull into a di
 printf 'HIMMEL_UPDATE_AUTOSTASH=1\n' > "$CHECKOUT_DIR/.env"
 th7_home="$TMP/th7-home"; mkdir -p "$th7_home/.claude"
 rc=0
-out=$(env -u HIMMEL_UPDATE_AUTOSTASH USERPROFILE='' HOME="$th7_home" \
+out=$(env -u HIMMEL_UPDATE_AUTOSTASH HOME="$th7_home" \
       CLAUDE_USER_SETTINGS="$th7_home/.claude/settings.json" \
       CLAUDE_CONFIG_DIR="$TMP/th7-no-claude-config" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
@@ -547,6 +546,66 @@ out=$(HIMMEL_UPDATE_AUTOSTASH=1 HIMMEL_UPDATE_CHANNEL=stable bash "$CHECKOUT_DIR
 assert_contains "channel dirty + AUTOSTASH=1: still refuses (autostash doesn't apply to switch --detach)" "uncommitted changes" "$out"
 assert_eq "channel dirty + AUTOSTASH=1: HEAD still unchanged" "$BEHIND_SHA" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
 git -C "$CHECKOUT_DIR" restore file.txt 2>/dev/null || true
+
+echo "Test 14b: the update puts back a lock file that only npm changed, and keeps every change of the user's own"
+lock_now() { git -C "$CHECKOUT_DIR" status --porcelain --untracked-files=no; }
+for channel in stable ""; do
+    make_repo_channel
+    mkdir -p "$CHECKOUT_DIR/scripts/jira"
+    LOCK="$CHECKOUT_DIR/scripts/jira/package-lock.json"
+    lock_write() { jq --indent 2 -n "{packages:{\"node_modules/a\":$1,\"node_modules/b\":{version:\"1.0.0\"}}}" > "$LOCK"; }
+    lock_write '{version:"1.0.0",libc:["glibc"],peer:true}'
+    git -C "$CHECKOUT_DIR" add -f scripts/jira/package-lock.json && git -C "$CHECKOUT_DIR" commit --quiet -m "a lock file"
+    LOCK_SHA=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
+    channel_commit "the release"
+    channel_tag_here "v0.1.0"
+    NEW_SHA=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
+    git -C "$CHECKOUT_DIR" push --quiet origin HEAD:refs/heads/lock-main
+    git -C "$CHECKOUT_DIR" fetch --quiet origin lock-main:refs/remotes/origin/lock-main
+    git -C "$CHECKOUT_DIR" switch --quiet -c lock-main "$LOCK_SHA"
+    git -C "$CHECKOUT_DIR" branch --quiet --set-upstream-to=origin/lock-main
+    label="channel '${channel:-none}'"
+    lock_update() { HIMMEL_UPDATE_CHANNEL="$channel" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1; }
+
+    lock_kept() {
+        local before; before=$(git -C "$CHECKOUT_DIR" diff)
+        rc=0; out=$(lock_update) || rc=$?
+        assert_eq "$label, $1: refused" "1" "$rc"
+        assert_eq "$label, $1: the change is kept" "$before" "$(git -C "$CHECKOUT_DIR" diff)"
+    }
+    lock_write '{version:"1.0.0",libc:["musl"],peer:true}'
+    lock_kept "another value of libc"
+    lock_write '{version:"1.0.0",libc:["glibc"],peer:true,optional:true}'
+    lock_kept "an added line"
+    printf '{"packages":{"node_modules/a":{"version":"1.0.0"},"node_modules/b":{"version":"1.0.0"}}}\n' > "$LOCK"
+    lock_kept "another layout of the file"
+    lock_write '{version:"1.0.0"}' && chmod +x "$LOCK"
+    lock_kept "another file mode"
+    chmod -x "$LOCK"
+
+    lock_write '{version:"2.0.0"}'
+    rc=0; out=$(lock_update) || rc=$?
+    assert_eq "$label, own version in the lock file: refused" "1" "$rc"
+    assert_contains "$label, own version: names the one command" "restore --staged --worktree -- scripts/jira/package-lock.json" "$out"
+    assert_contains "$label, own version: the change is kept" '2.0.0' "$(cat "$LOCK")"
+
+    lock_write '{version:"1.0.0"}'
+    git -C "$CHECKOUT_DIR" add -f scripts/jira/package-lock.json
+    rc=0; out=$(lock_update) || rc=$?
+    assert_eq "$label, lock file already staged: refused" "1" "$rc"
+    git -C "$CHECKOUT_DIR" restore --staged scripts/jira/package-lock.json
+    printf 'mine\n' >> "$CHECKOUT_DIR/file.txt"
+    rc=0; out=$(lock_update) || rc=$?
+    assert_eq "$label, a second changed file: refused" "1" "$rc"
+    assert_eq "$label, a second changed file: both changes are kept" "$(printf ' M file.txt\n M scripts/jira/package-lock.json')" "$(lock_now)"
+    git -C "$CHECKOUT_DIR" restore file.txt
+
+    rc=0; out=$(lock_update) || rc=$?
+    assert_eq "$label, only npm's change: the update goes through" "0" "$rc"
+    assert_contains "$label, only npm's change: says what it did" "it held nothing of yours" "$out"
+    assert_eq "$label, only npm's change: at the new version" "$NEW_SHA" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
+    assert_eq "$label, only npm's change: nothing is changed any more" "" "$(lock_now)"
+done
 
 echo "Test 15: HIMMEL_UPDATE_CHANNEL env overrides the profile's channel"
 make_repo_channel
@@ -721,7 +780,7 @@ assert_eq "git-status-fails: stub is the git resolved on PATH" "$TH23_STUB/git" 
 head_before=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
 th23_home="$TMP/th23-home"; mkdir -p "$th23_home/.claude"
 rc=0
-out=$(PATH="$TH23_STUB:$PATH" USERPROFILE='' HOME="$th23_home" \
+out=$(PATH="$TH23_STUB:$PATH" HOME="$th23_home" \
       CLAUDE_USER_SETTINGS="$th23_home/.claude/settings.json" \
       CLAUDE_CONFIG_DIR="$TMP/th23-no-claude-config" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
