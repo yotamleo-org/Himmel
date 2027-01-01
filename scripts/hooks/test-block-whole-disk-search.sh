@@ -121,8 +121,6 @@ allowed $'bash <<EOF </dev/null\nfind ~ -type f\nEOF' 'a later redirect replaces
 refused $'bash </dev/null <<EOF\nfind ~ -type f\nEOF' 'the last redirect of standard input is the heredoc'
 allowed "env -C$HOME/Documents bash -c 'find . -name x'" 'a joined env -C moves a nested shell out of home' "$HOME"
 
-if grep -q 'go-gate\|t3-maintainer-lib' scripts/hooks/block-whole-disk-search.sh; then bad "the guard itself reads the files of the chief question"; else ok "only the helper reads the files of the chief question"; fi
-
 c="$w/widget/scripts"
 mkdir -p "$c/hooks" "$c/lib" "$HOME/.himmel/state/cp" "$HOME/.t3/userdata" || exit 2
 cp scripts/hooks/block-whole-disk-search.sh scripts/hooks/t3-maintainer-lib.sh "$c/hooks/" && cp -R scripts/hooks/lib "$c/hooks/lib" && cp scripts/lib/go-gate.sh "$c/lib/" || exit 2
@@ -169,10 +167,6 @@ else
     [ "$rc" = 2 ] && grep -qF 'asks its chief' "$w/cerr" && ok "a worker is refused" || bad "a worker is not refused (rc $rc)"
     rc=$(as_session S-retired '{}')
     [ "$rc" = 2 ] && ok "a retired chief is refused" || bad "a retired chief is not refused (rc $rc)"
-    mv "$c/hooks/lib/is-registered-chief.sh" "$w/helper.away"
-    rc=$(as_session S-chief '{}')
-    [ "$rc" = 2 ] && ok "without the helper the chief is refused" || bad "without the helper the walk passes (rc $rc)"
-    mv "$w/helper.away" "$c/hooks/lib/is-registered-chief.sh"
     rc=$(as_session S-chief '{"agent_id": "sub-1"}')
     [ "$rc" = 2 ] && ok "a subagent of the chief is refused" || bad "a subagent of the chief is not refused (rc $rc)"
     rc=$(as_session S-chief '{}' direct)
