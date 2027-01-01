@@ -58,13 +58,13 @@ project_mode_tracker() {
     case "$t" in
         jira)
             if [ -z "${JIRA_PROJECT_KEY:-}" ]; then
-                echo "project-mode: $src=jira but JIRA_PROJECT_KEY is not set — set it, or choose TRACKER=local|none" >&2
+                echo "project-mode: $src=jira but JIRA_PROJECT_KEY is not set — set it, or choose TRACKER=github|local|none" >&2
                 return 2
             fi
             ;;
-        local|none) ;;
+        github|local|none) ;;
         *)
-            echo "project-mode: invalid $src='$t' (expected jira|local|none)" >&2
+            echo "project-mode: invalid $src='$t' (expected jira|github|local|none)" >&2
             return 2
             ;;
     esac
@@ -139,6 +139,7 @@ project_mode_id_pattern() {
             esac
             printf '(^|[^0-9A-Za-z_])(#|%s-)[0-9]+([^0-9A-Za-z_]|$)\n' "$prefix"
             ;;
+        github) printf '%s\n' '(^|[^0-9A-Za-z_])#[0-9]+([^0-9A-Za-z_]|$)' ;;
         none) printf '\n' ;;
     esac
 }

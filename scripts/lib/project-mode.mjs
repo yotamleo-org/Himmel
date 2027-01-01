@@ -66,9 +66,9 @@ export function projectModeTracker(o) {
   }
   if (!t) return key ? 'jira' : 'local';
   if (t === 'jira') {
-    if (!key) throw refuse(`${src}=jira but JIRA_PROJECT_KEY is not set — set it, or choose TRACKER=local|none`);
-  } else if (t !== 'local' && t !== 'none') {
-    throw refuse(`invalid ${src}='${t}' (expected jira|local|none)`);
+    if (!key) throw refuse(`${src}=jira but JIRA_PROJECT_KEY is not set — set it, or choose TRACKER=github|local|none`);
+  } else if (!['github', 'local', 'none'].includes(t)) {
+    throw refuse(`invalid ${src}='${t}' (expected jira|github|local|none)`);
   }
   return t;
 }
@@ -111,6 +111,7 @@ export function projectModeIdPattern(o) {
   const t = projectModeTracker(o);
   if (t === 'jira') return `${o.env.JIRA_PROJECT_KEY.replace(/[\][\\.^$*+?(){}|]/g, '\\$&')}-[0-9]+`;
   if (t === 'none') return '';
+  if (t === 'github') return '(^|[^0-9A-Za-z_])#[0-9]+([^0-9A-Za-z_]|$)';
   const prefix = git(['config', '--get', 'himmel.trackerPrefix'], o) || 'LOCAL';
   if (!/^[A-Z][A-Z0-9]*$/.test(prefix)) {
     throw refuse('invalid git config himmel.trackerPrefix (expected an uppercase letter, then A-Z/0-9)');
