@@ -70,6 +70,12 @@ fixed_places() {
     export HOME="$home"
 }
 
+put_on_record() {
+    local thread="$1" doc="$2"
+    [ -n "$doc" ] && [ "$CP_DIR" -ef "$HOME/.himmel/state/cp" ] || return 0
+    bash "$HERE/thread-doc.sh" set --thread "$thread" --doc "$doc" >/dev/null || printf 'chief-target: warning: after a compaction thread %s is told its old document or none; run: bash %q set --thread %q --doc %q\n' "$thread" "$HERE/thread-doc.sh" "$thread" "$doc" >&2
+}
+
 follow() {
     local chief="$1" thread="$2" name route="$REPO/scripts/telegram/chief-route.ts"
     shift 2
@@ -199,7 +205,9 @@ do_register() {
     [ -z "$pred_token_rm" ] || rm -f "$pred_token_rm"
     printf 'registered %s epoch=%s mode=%s state=%s press=%s\n' "$chief" "$epoch" "$mode" "$state" "$press"
     [ -z "$token_path" ] || printf 'token_file=%s\n' "$token_path"
-    [ "$mode" = t3 ] && [ "$primary" -eq 1 ] || return 0
+    [ "$mode" = t3 ] || return 0
+    put_on_record "$thread" "$doc"
+    [ "$primary" -eq 1 ] || return 0
     local own=""
     # shellcheck source=../lib/go-gate.sh
     . "$REPO/scripts/lib/go-gate.sh" && own="$(go_origin_slug "$REPO")" || own=""  # swallow-ok: an unknown repository moves neither the line nor Telegram
@@ -365,6 +373,7 @@ do_pass-on() {
             registered_at: ($te | todateiso8601), registered_epoch: $te, press: $press, primary: true, threadId: $thread}')" || die 1 "cannot build the entry; nothing written"
     write_file "$newjson" || die 1 "cannot write chief-target.json"
     printf 'passed on %s -> %s epoch=%s press=%s; no branch report is made here, the last list: python3 %q report --repo %q\n' "$old" "$chief" "$epoch" "$press" "$HERE/branch-owners.py" "$REPO"
+    put_on_record "$thread" "$doc"
     follow "$chief" "$thread" "$old" "$old_thread"
 }
 
