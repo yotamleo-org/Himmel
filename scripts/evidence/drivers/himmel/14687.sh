@@ -8,19 +8,20 @@
 set -u
 umask 022
 tree="$PWD"
+broken() { echo "set-up: $1"; exit 3; }
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-d="$(mktemp -d "${TMPDIR:?}/ev-14687.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+d="$(mktemp -d "${TMPDIR:?}/ev-14687.XXXXXX")" || broken "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$d"' EXIT
 r="$d/repo"
 export HOME="$d/home" D="$d"
-mkdir -p "$HOME" "$d/bin" "$r/scripts/evidence" "$r/scripts/vm/google" "$r/scripts/vm/boat" || fail setup
-cp "$tree/scripts/evidence/record-on-boat.sh" "$tree/scripts/evidence/compose.mjs" "$r/scripts/evidence/" || fail copy
+mkdir -p "$HOME" "$d/bin" "$r/scripts/evidence" "$r/scripts/vm/google" "$r/scripts/vm/boat" || broken setup
+cp "$tree/scripts/evidence/record-on-boat.sh" "$tree/scripts/evidence/compose.mjs" "$r/scripts/evidence/" || broken copy
 printf '#!/bin/sh\necho 999\n' >"$r/scripts/vm/google/google-pool.sh"
 printf '#!/bin/sh\nexit 0\n' >"$r/scripts/vm/boat/boat-pool.sh"
 g() { git -C "$r" -c user.name=t -c user.email=t "$@"; }
-{ git -C "$d" init -q -b main repo && g add -A && g commit -q -m base && g update-ref refs/remotes/origin/main HEAD; } || fail "no fixture repository"
+{ git -C "$d" init -q -b main repo && g add -A && g commit -q -m base && g update-ref refs/remotes/origin/main HEAD; } || broken "no fixture repository"
 export SHA
-SHA="$(g rev-parse HEAD)" || fail "no fixture commit"
+SHA="$(g rev-parse HEAD)" || broken "no fixture commit"
 
 cat >"$d/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -39,7 +40,7 @@ case "$1" in
     create) echo started >"$D/started"; exit 6 ;;
 esac
 SH
-chmod +x "$d/bin/gh" "$d/bin/instabox" || fail "cannot mark the fixtures"
+chmod +x "$d/bin/gh" "$d/bin/instabox" || broken "cannot mark the fixtures"
 
 bad=""
 ask() {
@@ -49,7 +50,7 @@ ask() {
     (cd "$r" && PATH="$d/bin:$PATH" bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug fixture-org/fixture-repo --out "$d/rec" --place instabox) >"$d/log" 2>&1
     got=refused
     [ ! -e "$d/started" ] || got=starts
-    grep -qx 'EVIDENCE-REFUSED no-sandbox-available' "$d/log" || got="stopped early: $(tail -n 1 "$d/log")"
+    grep -qx 'EVIDENCE-REFUSED no-sandbox-available' "$d/log" || broken "the recorder stopped before the money check: $(tail -n 1 "$d/log")"
     printf '%-52s %s\n' "$1" "$got"
     [ "$got" = "$2" ] || bad="${bad:-$1: $got, not $2}"
 }
