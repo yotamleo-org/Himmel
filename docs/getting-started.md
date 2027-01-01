@@ -8,11 +8,12 @@ himmel puts checks around the agent you already use, and a cross-family code rev
 in front of your pull request. Five phases take you there: paste, choose, see it
 hold, first change, go on.
 
-You need [git](https://git-scm.com/downloads), and
-[Claude Code](https://claude.com/claude-code) or
-[Codex](https://developers.openai.com/codex/cli). This page is written for
-[T3 Code](https://t3.codes). In a terminal, "a new thread" is a new session of
-your agent.
+You need [T3 Code](https://t3.codes), [git](https://git-scm.com/downloads) and at
+least one agent in it: [Claude Code](https://claude.com/claude-code),
+[Codex](https://developers.openai.com/codex/cli),
+[Gemini](https://antigravity.google/product/antigravity-cli) or
+[Grok](https://docs.x.ai/build/overview). himmel installs none of them. When one
+is missing, the install names it and stops before it changes anything.
 
 ## 1. Paste
 
@@ -24,7 +25,8 @@ It tells the agent to:
 
 - look for an earlier himmel, and ask you whether to keep it;
 - ask you one question at a time, and wait for each answer;
-- get the tools that are missing, and download himmel once, to `~/himmel`;
+- get the programs that are missing (node, jq, python3, gitleaks, shfmt), and
+  download himmel once, to `~/himmel`;
 - install himmel in the projects you name, and show you every red line of the
   check at the end.
 
