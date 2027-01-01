@@ -44,9 +44,9 @@
     {
       "name": "CHIEF_CTL_ROLE_OK",
       "hooks": [
-        "scripts/hooks/guard-chief-ctl-role.sh"
+        "scripts/handover/chief-target.sh"
       ],
-      "bypasses": "Proves the chief role for chief-ctl authority verbs, chief-target.sh register and retire, and chief.sh new|next (scripts/hooks/guard-chief-ctl-role.sh).",
+      "bypasses": "Lets the operator register or retire a chief with scripts/handover/chief-target.sh without the primary chief's proof.",
       "remedy": "CHIEF_CTL_ROLE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
@@ -377,19 +377,10 @@
     {
       "name": "MILESTONE_MESSAGE_OK",
       "hooks": [
-        "scripts/hooks/guard-worker-milestone-message.sh",
         "marketplace/plugins/himmel-bus/bin/bus"
       ],
-      "bypasses": "Skips the worker milestone-message refusal (scripts/hooks/guard-worker-milestone-message.sh and the bus send check in marketplace/plugins/himmel-bus/bin/bus).",
+      "bypasses": "Skips the worker milestone-message refusal (the bus send check in marketplace/plugins/himmel-bus/bin/bus).",
       "remedy": "MILESTONE_MESSAGE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "NEW_COMMENT_EDIT_OK",
-      "hooks": [
-        "scripts/hooks/block-new-comment-edit.sh"
-      ],
-      "bypasses": "Skips the \"block new comment edit\" check: an Edit, Write or MultiEdit that adds a code comment the pre-commit gate would refuse goes through (scripts/hooks/block-new-comment-edit.sh); the commit-time gate still judges it.",
-      "remedy": "NEW_COMMENT_EDIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "ORCH_GUARD_DISABLE",
@@ -506,22 +497,6 @@
       "remedy": "SUBAGENT_PARK_GUARD_DISABLE=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE",
-      "hooks": [
-        "scripts/hooks/block-subagent-release-operator.sh"
-      ],
-      "bypasses": "Lets a subagent write an operator-chain row (jira release operator ...) (scripts/hooks/block-subagent-release-operator.sh).",
-      "remedy": "SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "T3CODE_UNWATCH_OK",
-      "hooks": [
-        "scripts/hooks/block-t3code-unwatch-open-pr.sh"
-      ],
-      "bypasses": "Lets the agent call the T3 Code unwatch_pull_request tool on a PR that is still OPEN (an operator-directed stop; the allow is printed to stderr).",
-      "remedy": "T3CODE_UNWATCH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "T3_THREAD_TOOLS_OK",
       "hooks": [
         "scripts/hooks/guard-t3-thread-tools.sh"
@@ -544,14 +519,6 @@
       ],
       "bypasses": "Skips the \"check unchecked mktemp\" guard (scripts/hooks/check-unchecked-mktemp.sh).",
       "remedy": "UNCHECKED_MKTEMP_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "UNEXPANDED_FILE_PATH_OK",
-      "hooks": [
-        "scripts/hooks/block-unexpanded-file-path.sh"
-      ],
-      "bypasses": "Skips the unexpanded file path guard (scripts/hooks/block-unexpanded-file-path.sh), which also reopens the raw-path gap of every file guard behind it.",
-      "remedy": "UNEXPANDED_FILE_PATH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "WORKER_RESTORE_GATE_OK",

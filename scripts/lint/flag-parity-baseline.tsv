@@ -5,6 +5,5 @@ docs/configuration.md	scripts/check-ci.sh	--match-head-commit
 docs/handover/afk-mode.md	scripts/check-ci.sh	--dangerously-skip-permissions
 docs/handover/afk-mode.md	scripts/check-ci.sh	--match-head-commit
 docs/handover/chief-sections/telegram-files.md	scripts/handover/chief-kit/reply-readback.sh	--words
-docs/internals/enforcement.md	scripts/hooks/trigger-cr-on-push.sh	--paginate
 docs/internals/enforcement.md	scripts/lib/forge.sh	--head
 docs/internals/enforcement.md	scripts/lib/forge.sh	--state

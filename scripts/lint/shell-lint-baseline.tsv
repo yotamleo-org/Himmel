@@ -459,8 +459,6 @@ scripts/hooks/test-refresh-statusline-caches.sh	mktemp	1
 scripts/hooks/test-refresh-where-are-we-on-end.sh	mktemp	1
 scripts/hooks/test-rtk-hook-guard.sh	errexit	1
 scripts/hooks/test-rtk-hook-guard.sh	mktemp	7
-scripts/hooks/trigger-cr-on-pr-create.sh	errexit	1
-scripts/hooks/trigger-cr-on-push.sh	errexit	1
 scripts/insights/test-session-analyzer.sh	mktemp	1
 scripts/install/test-capture-operator-profile.sh	errexit	1
 scripts/install/test-himmel-ops-plugin-enablement.sh	errexit	1

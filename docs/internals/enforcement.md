@@ -640,8 +640,7 @@ at 60 s would protect nothing.
 
 60 s members: `block-edit-on-main.sh` (2 `py_armor` calls), `auto-arm-on-cap.sh` /
 `auto-arm-on-subagent-cap.sh` (`py_armor`),
-`trigger-cr-on-pr-create.sh` / `trigger-cr-on-push.sh` (`gh api --paginate` +
-`gh pr comment`), `block-merged-pr-commit.sh` / `block-unresolved-cr-merge.sh`
+`block-merged-pr-commit.sh` / `block-unresolved-cr-merge.sh`
 (gh-backed `branch-shipped.sh` / `review-merge-gate.sh` / `ci-green-gate.sh`).
 Hooks that already carried an operator-chosen bound
 (the 10 s ledger hooks, the 10–30 s SessionStart injectors, the 10 s Stop hook)
@@ -673,20 +672,16 @@ unchanged; only the launcher's own process count falls.
   as JSON on exit 0, is emitted verbatim and ends the chain. Safe because every
   chained hook is a pure check. Side-effecting hooks **stay out of every chain**,
   so an earlier deny cannot suppress a side effect that used to happen
-  unconditionally: `auto-arm-on-cap.sh` on its own `*` entry, and the PostToolUse
-  `trigger-cr-on-pr-create.sh` / `trigger-cr-on-push.sh` pair, deliberately left
-  as two sibling entries. Chaining that pair reads like one more launch saved,
-  but it makes the push-triggered review reachable only if the PR-triggered one
-  does not deny first — don't.
-  Both post only on a **himmel-armed** repo (a scope added after the pair
-  commented `@coderabbitai review` on an upstream PR opened from this machine):
+  unconditionally: `auto-arm-on-cap.sh` on its own `*` entry.
+  The CodeRabbit trigger comment goes only to a **himmel-armed** repo (a scope added after it was
+  posted as `@coderabbitai review` on an upstream PR opened from this machine):
   the PR's `owner/repo` must be this clone's armed origin (`git config --local
   himmel.coderabbit true`, `coderabbit-available.sh`) or be named in `CR_TRIGGER_REPOS`
   (comma-separated `owner/repo` allowlist). Anything else gets a stderr advisory
   and no comment — the sanctioned review path for a foreign diff is the
   codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
   `cr_trigger_post_review` (`scripts/lib/coderabbit-trigger-ledger.sh`), the one seam
-  both hooks and the forge seam post through.
+  the forge seam and `merge-on-green.sh` post through.
 - **The Claude lane.** `claudeLane` (exported by `run-hook-with-bash.js`) is true
   only when the raw call's `tool_name` is exactly `Bash`, the harness translation
   left the input unchanged and the input carries no `himmel_lane`. A Grok or
@@ -931,9 +926,7 @@ tool is sized off its slow path rather than having it averaged away — redirect
 write-through hooks at a scratch dir via their own env knobs
 (`HIMMEL_TRUST_LEDGER_DIR`, `HIMMEL_SESSION_RUNS_LEDGER`, `AUTO_ARM_BIN=/bin/true`,
 `AUTO_ARM_STATE_DIR`), and hard-**skips** the hooks that emit something
-**outbound and irreversible**: `trigger-cr-on-pr-create.sh` /
-`trigger-cr-on-push.sh` (their dedup ledger is keyed per head SHA, so a replay
-burns a real trigger slot) and `telegram-notification.sh` /
+**outbound and irreversible**: `telegram-notification.sh` /
 `telegram-session-end.sh` / `jira-nudge-on-end.sh` (a replay sends real
 messages). The hook still inherits the caller's real environment, credentials
 included — that is deliberate, since a hook stripped of `PATH`/`HOME`/git config
@@ -1766,34 +1759,6 @@ nested inside a `${…}` expansion (`${x:-$(cmd)}`): the flat scanner masks the 
 expansion, so that `$(…)` is masked too — a documented MISS (guidance forfeited on
 that shape), never a wrong block.
 Bypass: `JIRA_COMPOUND_WRITE_OK=1 claude` (launching shell).
-
-### `block-new-comment-edit.sh` — edit-time new-comment check
-
-Fires on `Edit|Write|MultiEdit` (it sits in the `Edit|Write|MultiEdit|NotebookEdit` chain
-before `check-write-hold.sh`, so a refused edit leaves no hold row) and refuses an edit
-whose result adds a code comment outside the keep list. It builds the post-edit content
-with `simulate-memory-edit.js --out`, then runs the edited file's own repo copy of
-`scripts/lint/check-new-comments.sh --proposed <path> <content-file>` and denies on exit 1,
-so the pre-commit gate and the hook read one classifier, one keep list and one limit.
-The deny carries the gate's finding line, the added lines, the commit-message route and
-a note that a move is a delete first, or one MultiEdit. Policy and the move rule:
-[`code-comments.md`](code-comments.md#the-edit-time-check).
-
-- Scope: a path that `check-new-comments.sh --code-re` selects, judged by its physical
-  path (`canon_path_partial`); a `file_path` that is itself a symlink passes, and so does
-  a file whose repository is not the session's own (`CLAUDE_PROJECT_DIR`'s git common
-  directory), because the hook runs that repository's gate script.
-- Fails open and is never must-run: no `jq` or `node`, an unmatched `old_string`, a gate
-  copy without `--code-re`, or `--proposed` exiting 2 passes the call (the last prints one
-  stderr line); the pre-commit gate still judges the commit.
-- Bypass: `NEW_COMMENT_EDIT_OK=1 claude`, set in the launching shell.
-- Lanes: native Claude only. Codex (`apply_patch`) and Antigravity (`edit_file`) are
-  `gap-ticketed` in [`lane-parity.md`](lane-parity.md); the ceiling is recorded in the
-  ceilings ledger.
-- Cost: a non-code path exits after one `--code-re` call (about 15 to 30 ms); a code path
-  also runs the simulator and `--proposed` (about 70 to 120 ms on a loaded station).
-- Proof: each deny is a `members[]` entry with `outcome` `deny` in
-  `.claude/logs/hook-runs.jsonl`.
 
 ### `block-edit-on-main.sh` — pre-edit guard
 
@@ -2712,25 +2677,6 @@ The brief-level twin is `STASH_BAN_LINE` in the lane worker prompts. Fails
 CLOSED on missing `jq` or malformed JSON. Bypass: `GIT_STASH_OK=1` (launching
 shell, session-sticky). Spec: `scripts/hooks/test-block-git-stash.sh`.
 
-### `block-subagent-release-operator.sh`
-
-A member of the PreToolUse `Bash` chain. It denies an in-process subagent (a
-payload whose `agent_id` is present and not `null`) a Bash command that matches
-either of two co-occurrence pairs, so a subagent cannot run the jira commands
-that write an operator-chain row (the residuals at the end of this section are
-what it cannot see). A pair 1 match that fits one of two allow grammars
-(below) is allowed. Pair 1 is the word `release` together with the word `operator`
-(`jira release operator …`); `spec-review` is one of those verbs, so a critic
-subagent cannot record its own verdict. Pair 2 is, in its basic case (the full
-rule, below, also reads `=` splits and brace lists), a word that starts with
-`--decision` together with a word that starts with `--words`, the two options
-with which `jira create`, `jira move` and `jira release request` write an
-operator-chain row without naming both words of pair 1. `operatorFence` in the
-jira CLI reads markers from the environment and the process tree (below), and a
-subagent inherits the chief's environment and ancestry, so neither tells it from
-the chief. The main session (no `agent_id`, or `null`) is allowed without reading
-the command.
-
 ### `operatorFence` — the operator writer's process-tree fence
 
 Every `jira release operator …` writer, and `jira create --decision`, calls
@@ -2797,91 +2743,11 @@ env-only path, and `test-real-state-guard.sh`'s door rows do the same through a
 test-only bun preload. JF runs the real CLI with neither and asserts the
 refusal.
 
-The match: the command is normalised (backslash-newline pairs deleted, `$'` and
-`$"` turned into `'` and `"`, then every `'`, `"` and `\` deleted) and split into
-words at every space, TAB, carriage return, newline and shell metacharacter
-(`;&|()<>{}` and the backtick). Pair 1 matches when both words appear anywhere,
-in either order. Pair 2 splits each word again at `=`, so `--decision=1
---words=y` and `--words=--decision` match. It also matches a command that holds
-a `{` and whose lower-cased text holds both `decision` and `words`, with or
-without its braces and commas deleted, so a brace list (`--{decision=1,words=y}`,
-`--wo{rds,x}`) cannot split the option names. That brace rule also denies a
-quoted title such as `'{"decision":…,"words":…}'`, an accepted over-deny. Pair 2
-is read first and has no allow grammar: a quoted-heredoc write whose body holds
-both options is denied. Its refusal says to give a ticket an explicit placement
-and no `--words`, or to hand the exact command line back to the chief.
-
-A command that matches pair 1 only is still allowed when the whole command fits
-one of two closed grammars, read over the unsplit command:
-
-- **R, the plain read.** Every simple command (split at `&&`, `||`, `;`, `|` and
-  newline) starts with an unquoted program from a fixed table, with only its
-  listed options: `cd` with one operand; `grep` (`-nilLcwvEFrRHhosqxI` bundles,
-  `-A`/`-B`/`-C`/`-m` with a number, `-e`, `--include=`, `--exclude=`,
-  `--exclude-dir=`); `sed -n` whose script is only `Np` or `N,Mp` addresses;
-  `cat [-n]`; `head` and `tail` with a count; `wc -l|-c|-w`; `ls` with `-l`,
-  `-a`, `-la`, `-1` or `-d`; `cut -c|-d|-f`; `uniq [-c]` with at most one operand;
-  `echo` with any option; and `git [--no-pager] [-C <dir>]` running `grep`
-  (`-n -i -l -w -E -F -c --cached -e`), `diff` (`--stat --name-only --name-status
-  --no-ext-diff --cached -G -S -U<n>`), `log` (`--oneline --stat -n -<n> -G -S
-  --grep` and a `--format=` without `%G`) or `show` (`--stat --name-only
-  --no-ext-diff`). Outside quotes a word holds only letters, digits and
-  `_./:,+@%=*-`; inside double quotes it may hold no `$`, backtick or `!`; a glob is allowed only in an operand of `grep`, `cat`, `head`, `tail`,
-  `wc` and `ls`, and never at the start of a word; an operand that looks like an
-  assignment (`X=y`), a quoted command word and any redirect but `2>/dev/null` or
-  `2>&1` after a blank fail the grammar, and so does a command over 20000
-  characters.
-- **H, the quoted-heredoc write.** The first line is `cat > PATH <<'DELIM'`
-  (also `>>` or `>|`, a single-quoted delimiter of letters and `_`), optionally
-  after one `cd` on the same line or on the line before. The body runs to a line
-  that is exactly the delimiter. After it come only `echo`, or `wc`, `ls`,
-  `head`, `tail` or `cat` whose operands are PATH itself, each fitting R.
-
-Suite rows A1 to A10, K1e and H-sp1 to H-sp2 are the allowed shapes (A1 to A10
-and K1e each with a denied negative), and D3 to D11 and K1a to K1c are denied
-neighbours. Pair 2 is rows D1 to D2y: subagent denies with chief twins, and the
-allow controls D2i, D2m, D2q, D2x and D2y that it must not match. When both
-pairs match, the refusal opens with pair 1's text and carries pair 2's route (row D1o). A refused
-pair 1 command that only writes a file should use the Write tool where the
-session has it. An `agent_id` of `false`, `""`, a number or an object counts as
-a subagent.
-
-It is a security fence and fails CLOSED: no `jq` on `PATH` denies every Bash call
-(`cannot read the hook input without jq`), and stdin that is not one JSON object
-(empty, `[]`, a string, not JSON) is denied (`cannot parse the hook input`). It
-reads stdin once with the `read` builtin, so a closed fd 0 ends at once. It is in
-`MUST_RUN_CHAIN_MEMBERS` (`run-hook-with-bash.js` and its plugin copy), so a
-chain whose budget an earlier member spent still runs it in its own window.
-
-What it cannot see is the fence residual, tracked as one follow-up ticket of the core-bypass spec work: text built at run time (a
-variable, an alias, a function, an expansion, an `eval`, a script written then
-run, an encoded string), a nested `claude` session started from a subagent, a
-chief session in another repo, and the Monitor tool. Two more residuals are
-open. Pair 1 does not read a brace list: in `jira {release,x} {operator,y}` the
-hook sees the words `release,x` and `operator,y`, which pair 1 does not match,
-while the shell expands them to the separate words `release`, `x`, `operator`
-and `y`, so a brace list can hide either word from pair 1. And no text rule sees an
-operator-chain write made below the shell: the jira stdio MCP server started
-from a subagent's Bash, or a direct import of an engine module such as
-`dist/release/operator-acts.js`. That one closes only when `operatorFence` can
-read the calling agent's id from the Bash tool's start-up environment, which
-Claude Code does not set today; the hook is then deleted. Bypass:
-`SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` (launching shell).
-
-It also denies a subagent `chief-target.sh pass-on`: only the main session of the
-primary chief hands its registration on. The same plain reads stay allowed.
-A direct call of `chief-target.sh` whose command word is not typed out is denied too,
-because the hook cannot tell whether it is a `pass-on`.
-
 ### `chief-target.sh pass-on` — the chief hands its registration on
 
 `bash scripts/handover/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
 puts the new chief's entry in as primary and takes the outgoing chief's own entry
-out, in one write. `guard-chief-ctl-role.sh` asks for the primary chief,
-proven by its T3 thread, and not with a setting that would choose T3's record or
-the list the script reads. `register`, `retire` and `pass-on` must be typed out in
-full; a variable, a wildcard or a brace list in a direct call is answered with
-"cannot be parsed". The script itself refuses when the registered primary
+out, in one write. The script refuses when the registered primary
 chief is not the one `--from` names, and checks that T3 shows the new thread
 as launched by the primary chief's thread or opened by the operator in T3's web
 app, in the primary chief's project (T3's own record), not delegated or forked, not settled,
@@ -2902,26 +2768,6 @@ the list is the one under the home folder, every `pass-on` and every
 thread (`thread-doc.sh set`), so that the chief is told its path after a
 compaction. A failed step is a warning that names the command; the entry
 stays written.
-
-### `block-t3code-unwatch-open-pr.sh` — no unwatch while the PR is open
-
-Fires on direct and wrapped `unwatch_pull_request` calls. T3 Code's wake text
-pairs "all required checks passed" with "call unwatch_pull_request first"; an
-agent followed it on an OPEN, `mergeStateStatus=BLOCKED` PR with no review
-decision, nothing watched the PR afterwards, and the operator re-armed the watch
-by hand. The hook reads the live PR (`gh pr view <n> [--repo o/r] --json
-state,mergeStateStatus,reviewDecision`). It looks first for a GitHub PR URL in
-`url`, `pullRequest`, `pr` or `pullRequestUrl`, then for a number with an optional
-repository, then for a PR URL in free text. It ignores `toolSummary` and wrapper
-metadata. It denies (exit 2) while `state=OPEN` and prints the state,
-`mergeStateStatus`, `reviewDecision` and the override. MERGED and CLOSED allow
-silently. Fails OPEN with a loud stderr `WARNING` when the PR cannot be resolved
-or read (no `jq`, bad JSON, `gh` error or unparseable output): a workflow nudge,
-never a trap the agent cannot leave. Override for an operator-directed stop:
-`T3CODE_UNWATCH_OK=1` (launching shell, session-sticky); the allow is printed to
-stderr only (no file ledger). Wired in
-`EXPECTED_SCRIPT_ORDER` (`wire-hook-bash.mjs`) and the `.claude/settings.json`
-PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call`.
 
 ### `guard-t3-thread-tools.sh` — T3 instances and chief titles stay operator choices
 
@@ -2951,11 +2797,10 @@ and narrowing parts), messages to old threads, chief titles,
   under `bad-tool-call`. Denies, never allows, on anything it cannot read.
   The wrapper is read by `scripts/hooks/lib/t3-tool-call.sh`, which the guards
   source only on a wrapped call. The same rule holds in Claude, Codex and
-  Antigravity (S2 raw and S3 lazy `call_mcp_tool`). Four guards read the wrapped
-  name: `guard-t3-thread-tools.sh`, `guard-t3-route.sh`,
-  `block-t3code-unwatch-open-pr.sh` and `mcp-policy.sh`. An unreadable wrapper
+  Antigravity (S2 raw and S3 lazy `call_mcp_tool`). Three guards read the wrapped
+  name: `guard-t3-thread-tools.sh`, `guard-t3-route.sh` and `mcp-policy.sh`. An unreadable wrapper
   or a missing lib denies in thread-tools and the route guard (`ROUTE_GUARD_OK`
-  does not lift that deny); the unwatch guard and `mcp-policy.sh` defer to
+  does not lift that deny); `mcp-policy.sh` defers to
   thread-tools. Direct and non-T3 calls never load the lib. A launch sent through
   the wrapper may carry only `name`, `arguments` and a string `toolSummary`
   (Antigravity's note on every call); any other wrapper-level key denies. Put
@@ -3873,9 +3718,9 @@ the opens"; that was the second drift, so the rule became a gate.
    <!-- mem:8d778d568d0f -->
 3. **One trigger per head, from CI, never from a session.** `auto_review` is
    off in `.coderabbit.yaml`, so the review runs on an explicit `@coderabbitai
-   review` comment that `scripts/hooks/trigger-cr-on-pr-create.sh` and
-   `trigger-cr-on-push.sh` post structurally — a head move DISCARDS the
-   in-flight review, so the post follows every push. `cr_trigger_repo_armed`
+   review` comment. Himmel's own pull request helper (`scripts/lib/forge-github.sh`) posts it when it creates or
+   edits a pull request, and `merge-on-green.sh` before a merge, once per head; a pull request opened by hand
+   gets that comment by hand. `cr_trigger_repo_armed`
    (in `scripts/lib/coderabbit-trigger-ledger.sh`) gates that comment so the
    harness never summons the bot onto a repo it does not own the CR gate for.
    That post is the whole of the harness's relationship with the App's rate
@@ -4218,36 +4063,9 @@ test seam).
 `Agent`, second entry alongside `guard-implementor-dispatch.sh`); live only
 after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 
-### `block-unexpanded-file-path.sh` — a file-tool path the tools would change
-
-A PreToolUse hook, FIRST on the `Edit|Write|MultiEdit|NotebookEdit` and `Read|Grep`
-chains of `.claude/settings.json` and on the `edit_file`, `write_file` and `read_file`
-chains of `scripts/hooks/antigravity-hook-adapter.sh`, and a `MUST_RUN_CHAIN_MEMBERS`
-entry, so a timeout, kill or crash of it denies the chain. Claude Code rewrites a
-`file_path` or `notebook_path` (trim, `~` expansion, normalisation) before the hooks
-see it only when it is at most 4096 UTF-16 units, and a Grok, Grok Build or Antigravity
-call gets no rewrite at all. A raw path then reaches the guards behind this one, while
-the tool still trims and expands it before it writes or reads.
-
-- It denies each present `file_path` and `notebook_path` that is not a string, is over
-  4096 UTF-8 bytes (`MAX_FILE_PATH_BYTES`), or is not in the form the tools leave
-  unchanged: a leading `~`, a first or last character from the JavaScript `trim()` set
-  (the 25 code points of `scripts/hooks/fixtures/js-trim-set.txt`), a U+0000, a `//`,
-  or a `.` or `..` segment.
-- A relative path in form and a trailing `/` are allowed: the guards behind it resolve
-  a relative path against the cwd themselves. A payload with neither field is allowed.
-- It fails closed: no `jq`, an unparseable payload or no verdict denies.
-
-Every deny names its class, the remedy and the bypass. Bypass (single run, operator
-only, set in the launching shell): `UNEXPANDED_FILE_PATH_OK=1`, tier `floor`. It also
-reopens the raw-path gap of every file guard behind this one. The Antigravity adapter
-strips every `*_OK` switch today, so the switch does not reach the guard in that lane
-until that strip is removed.
-
 ### `guard-judge-write-scope.sh` — judge-ro write fence
 
-A PreToolUse hook, second on the `Edit|Write|MultiEdit|NotebookEdit` chain (after
-`block-unexpanded-file-path.sh`) and a `MUST_RUN_CHAIN_MEMBERS` entry. `judge-ro` carries the `Write` tool so it can record
+A PreToolUse check for `Edit|Write|MultiEdit|NotebookEdit` and a `MUST_RUN_CHAIN_MEMBERS` entry. `judge-ro` carries the `Write` tool so it can record
 its own evidence file: a Bash heredoc, `printf` or `tee` of that evidence is refused by
 the Bash text guards, which read the body. The fence keys on the payload's
 `agent_type`, which Claude Code sends inside a subagent call.
@@ -4568,50 +4386,6 @@ to ask either.
 
 `scripts/hooks/guard-worker-wakeup.sh` header states the rule, the fail-open and the bypass. Claude lane only: `ScheduleWakeup` is a Claude Code tool, so `.codex/hooks.json` carries no twin.
 
-### `guard-worker-milestone-message.sh` — chief-spawned worker milestone-as-message deny
-
-PreToolUse, matcher `SendMessage|mcp__himmel-bus__send|mcp__plugin_himmel-bus_himmel-bus__send`
-(the bus tool under both of its names), keyed on `HIMMEL_CONSOLE_LEG=1` like the
-two worker guards above. A worker's `READY`, `MERGED`, `WRAPPED`, `LIVE`, `RESOLVED`
-or `CHECKPOINT` is a Results bullet: the chief's waiter already wakes the chief on
-the bullet, so the same text sent as a message costs the chief a second turn.
-The text read is `tool_input.message` for `SendMessage` and `tool_input.b` for the
-bus tool; a text that is absent or not a string passes. It is refused when its
-first word, after leading whitespace, is exactly one of the six markers (case
-sensitive; `READY-TO-SIGN`, `ready`, and a pasted bullet `- 21:30 READY …` pass).
-The deny names `scripts/handover/chief-kit/append-results.sh` and names no bypass.
-`FINDING`, `BLOCKED`, `MAIN-RED`, `ORPHAN`, `CONSULT` and `JUDGE-REQUEST` still go
-by message.
-
-Exempt although they carry the marker: a release manager (`HIMMEL_RELEASE_MANAGER=1`,
-all six markers) and a judge (`HIMMEL_CONSOLE_JUDGE=1`, `LIVE` and `WRAPPED` only),
-the two kinds whose own preface sends those by message. Not a worker, any other
-`tool_name`, or an exempt kind → exit 0 with **no output at all**. Workflow nudge,
-not a security fence: fails open on missing `jq`, malformed or empty stdin.
-
-Off switch: `MILESTONE_MESSAGE_OK=1` in the launching shell (a per-call prefix
-does not reach the hook process).
-
-**The Bash path.** `bus send <to> <body-file>` is refused by
-`marketplace/plugins/himmel-bus/bin/bus` itself, which reads the body file's bytes
-after the shell is done with them, so no quoting or expansion shape reaches it
-unparsed. It uses the same six markers, exemptions, off switch and refusal text, and
-a refused send appends no record and no ack. No Bash-matcher entry runs the hook.
-
-**Limits.**
-- The bus half is accident prevention: both halves read the caller's environment,
-  so a per-call change to it (`env -u HIMMEL_CONSOLE_LEG bus send …`) or a direct
-  write of the bus record passes. A ceilings-ledger row records it.
-- A bus body over 1500 bytes is delivered as its summary `s`, which is not checked.
-- A marker that is not the first word passes.
-- Older refusal texts still tell a worker to "send READY to your chief"
-  (`go-gate.sh`, `merge-on-green.sh`, `go.sh`, `merge-fork-pr.sh`,
-  `guard-t3-thread-tools.sh`); a worker that obeys one is refused once and the
-  refusal text corrects it.
-
-Claude lane only: `SendMessage` and the himmel-bus MCP tool are Claude-session
-tools. Suite: `marketplace/plugins/himmel-bus/tests/test-cli.sh`.
-
 ### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect for walled hosts
 
 The hook header states the rule, the fail-open and the bypass `HIMMEL_WEBFETCH_WALLED_OK=1`. Codex has no WebFetch tool, so there is no `.codex/hooks.json` twin.
@@ -4878,7 +4652,7 @@ if this PreToolUse hook is bypassed or disabled.
 It fires on every MCP call (matcher `mcp__.*`): in `.claude/settings.json` as
 its own entry after `block-backend-tier.sh`; in `.codex/hooks.json`, whose
 PreToolUse matchers must stay disjoint, as one `mcp__.*` chain
-`mcp-policy.sh+block-backend-tier.sh+guard-t3-thread-tools.sh+block-t3code-unwatch-open-pr.sh`
+`mcp-policy.sh+block-backend-tier.sh+guard-t3-thread-tools.sh`
 (`mcp-policy.sh` first so denies still leave an audit line; backend-tier's
 fail-closed jq branches also cover non-Atlassian MCP calls, pinned in
 `test-mcp-policy.sh` §8 and `test-codex-hook-parity.sh`). As shipped it **denies
@@ -5585,45 +5359,6 @@ included, runs under it) all exit 0 with no stdout. It writes no file and makes 
 network or model call. Stop is not a `wire-hook-bash.mjs` event, so it has no
 `EXPECTED_SCRIPT_ORDER` row; Codex skips it (`CLAUDE_END_ONLY`). Spec:
 `scripts/hooks/test-stop-chief-telegram-reply.sh`.
-
-### `chief-precompact-snapshot.sh` — snapshot a chief's Live state at compaction
-
-Wired as the repo's one `PreCompact` entry in `.claude/settings.json` (10 s
-timeout, no matcher, so it fires for both `manual` and `auto` compaction). It is
-the out-of-band sibling of the `SessionStart:compact` re-inject hook: that one
-restores a chief's state INTO the transcript after compaction; this one
-records what the state WAS at compaction time, so the restoration can be audited
-rather than trusted.
-
-It reads the chief doc named by `HIMMEL_CONSOLE_DOC` and writes an immutable
-`<HIMMEL_CONSOLE_WORKDIR>/precompact-<n>.snap`, `n` = highest existing + 1
-(written to a temp name and hard-linked into place, so a snap is never
-overwritten and a torn write is never visible). The snap is `sha256=<hex of the
-body>` then `lock=` (the queue-lock owner token, read from `.locks/queue/`,
-never written), `workers=` / `queue=` / `last-go=` / `acked=` (the doc's
-`## Live state` lines, backticks stripped), `go-file=<pr>.<sha7>` (newest file
-in `.locks/go/`), `trigger=` (from stdin when present), and a verbatim
-`--- tick` tail when `<workdir>/last-tick.txt` exists. The work dir is created
-0700 and refused when it is a symlink or not owned by the caller, since the snap
-carries RETASK nonces and lock tokens.
-
-It is a SILENT NO-OP for every non-chief session (`HIMMEL_CONSOLE_DOC` unset,
-or the doc or work dir unusable): no output, no file. A chief launched by a
-hand-pasted line has neither variable and is simply not snapshotted. It ALWAYS
-exits 0 and has no bypass variable: a workflow nudge, not a security fence, so a
-failure must degrade to "no snapshot", never block a compaction.
-
-The consumer is `scripts/handover/chief-kit/compacted-check.sh` (G11): it
-compares the doc's last `COMPACTED` bullet (shape in `docs/handover/chief-template.md`:
-the worker list, `queue`, `last GO`, and `acked` when present) against the newest snap. rc 0 `G11 ok`; rc 1 `G11 LOSS
-<field>` per differing field; rc 2 `no snapshot` / `snapshot corrupt`, which the
-gate treats as a loss — preservation unverified is never a pass. Known
-simplifications: `## Live state` is read with a
-plain fence toggle and single-line `key: value` lines, so a wrapped value is
-truncated to its first line (G11 then reports LOSS, it does not hide it);
-`lock` and `go-file` are recorded for forensics but not compared, because the
-shipped bullet carries neither; and nothing writes `last-tick.txt` yet, so the
-`--- tick` tail is normally absent.
 
 ## Claude SessionEnd Hooks
 

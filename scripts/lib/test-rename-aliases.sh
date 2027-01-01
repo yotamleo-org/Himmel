@@ -522,8 +522,7 @@ for old in console-judge console-judge-ro; do
 done
 
 I1_NAMES='env-alias|env_alias|legacy-names|legacy_names_on|deprecated-forwarder|cr-merge-gate|cr-signal|bank-preflight\.sh|headed-arm-leg|close-wrapped-leg|clear-cr-marker|leg-pr-open|onsole-kit|onsole-wait|onsole\|chief\)-kit' # old-term-ok: the retired name is the input under test
-H1_FILES='scripts/hooks/chief-precompact-snapshot.sh
-scripts/hooks/guard-chief-foreground.sh
+H1_FILES='scripts/hooks/guard-chief-foreground.sh
 scripts/hooks/guard-judge-writes.sh
 scripts/hooks/guard-rm-writes.sh
 scripts/hooks/guard-chief-dispatch.sh
@@ -539,7 +538,7 @@ while IFS= read -r f; do
 done <<EOF
 $H1_FILES
 EOF
-check "H1 reads all nine files (not vacuous)" 9 "$h1_read"
+check "H1 reads all eight files (not vacuous)" 8 "$h1_read"
 H1_HITS="$(git -C "$ROOT" grep -n -E "$I1_NAMES" -- "$@")"
 h1_rc=$?
 check "H1 the swept hooks name no retired path ($H1_HITS)" "1:" "$h1_rc:$H1_HITS"

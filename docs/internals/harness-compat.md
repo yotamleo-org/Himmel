@@ -584,8 +584,7 @@ session-run-hook).
 
 **Claude ↔ Codex hook alignment (2026-08-21 audit):** Claude-side hooks with no
 Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
-(observability, Claude-only events/plumbing), `trigger-cr-on-pr-create/push`
-(review-owed marker flow is Claude-driven), `block-jira-compound-write`,
+(observability, Claude-only events/plumbing), `block-jira-compound-write`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
 needs the tool-name audit above first), `qmd-staleness-notice`
 (warn-only; cheap to mirror), and — the two the

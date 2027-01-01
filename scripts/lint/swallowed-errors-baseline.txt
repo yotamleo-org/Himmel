@@ -216,7 +216,6 @@ scripts/hooks/check-unchecked-mktemp.sh	true-after-read	1
 scripts/hooks/check-update-available.sh	cmdsub-devnull	8
 scripts/hooks/check-update-available.sh	true-after-read	3
 scripts/hooks/chief-compact-reinject.sh	cmdsub-devnull	1
-scripts/hooks/chief-precompact-snapshot.sh	cmdsub-devnull	7
 scripts/hooks/detect-dirty-primary.sh	cmdsub-devnull	5
 scripts/hooks/detect-token-in-output.sh	cmdsub-devnull	7
 scripts/hooks/detect-token-in-output.sh	true-after-read	1
@@ -275,7 +274,3 @@ scripts/hooks/telegram-notification.sh	cmdsub-devnull	4
 scripts/hooks/telegram-notification.sh	true-after-read	3
 scripts/hooks/telegram-session-end.sh	cmdsub-devnull	7
 scripts/hooks/telegram-session-end.sh	true-after-read	4
-scripts/hooks/trigger-cr-on-pr-create.sh	cmdsub-devnull	2
-scripts/hooks/trigger-cr-on-pr-create.sh	true-after-read	4
-scripts/hooks/trigger-cr-on-push.sh	cmdsub-devnull	6
-scripts/hooks/trigger-cr-on-push.sh	true-after-read	6

@@ -586,13 +586,9 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-himmel-config-writes.sh',
       'block-jira-compound-write.sh',
       'block-read-secrets.sh',
-      'block-subagent-release-operator.sh',
-      'block-unexpanded-file-path.sh',
       'block-whole-disk-search.sh',
       'block-write-into-main-checkout.sh',
       'check-cr-marker-on-pr-create.sh',
-      'guard-chief-ctl-role.sh',
-      'guard-decision-number.sh',
       'guard-judge-write-scope.sh',
       'guard-outside-issue-create.sh',
       'guard-readiness-tools.sh',
@@ -3430,9 +3426,7 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['approval-grant-check.sh', 'allow-only, never denies: a starved skip leaves no decision, so the classifier refuses as before'],
   ['block-fork-sync-pr.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one sync PR through'],
   ['check-write-hold.sh', 'coordination guard, fails open: a must-run overrun would fail the chain closed, a starved skip passes one write'],
-  ['block-new-comment-edit.sh', 'workflow nudge, fails open on its own errors: a starved skip lets one comment-adding edit through, and the pre-commit gate still judges the commit'],
   ['block-station-load-test.sh', 'worker-only workflow guard, fails open on its own infra errors: a starved skip lets one load command through, and a must-run deny would fail every worker call on a loaded station'],
-  ['block-unbounded-tmp-walk.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one unbounded himmel_tmp walk through, and a must-run deny would fail every call on a loaded station'],
 ]);
 
 for (const name of [
@@ -6108,7 +6102,7 @@ test('S5: with HIMMEL_REPO unset an unmarked foreign repo reads unknown: node st
 test('S6: a Codex payload (no CLAUDE_PROJECT_DIR) whose cwd is outside himmel never runs a plugin-local class-A script', () => {
   const fx = gateFixture();
   try {
-    const name = 'suggest-missing-path.sh';
+    const name = 'redirect-webfetch-walled-hosts.sh';
     const pluginRoot = gatePlugin(fx, [name]);
     const run = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.foreign, project: null, pluginRoot });
     assert.equal(run.status, 0, run.stderr);

@@ -66,8 +66,6 @@ marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh	post-bash-bad-id	peer	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh	session-resume-bad-id	peer	-
 marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh	post-bash-bad-id	-	-
 marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	pending	-	-
-marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	pending	-	-
-marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
 scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
@@ -93,17 +91,12 @@ scripts/hooks/block-infra-destroy.sh	pending	-	-
 scripts/hooks/block-jira-compound-write.sh	pending	-	-
 scripts/hooks/block-lesson-enforcement-writes.sh	pending	-	-
 scripts/hooks/block-merged-pr-commit.sh	pending	-	-
-scripts/hooks/block-new-comment-edit.sh	pending	-	-
 scripts/hooks/block-pr-check-args.sh	pending	-	-
 scripts/hooks/block-read-secrets.sh	pending	-	-
 scripts/hooks/block-rogue-codex-exec.sh	pending	-	-
 scripts/hooks/block-station-load-test.sh	pending	-	-
 scripts/hooks/block-subagent-park.sh	pending	-	-
-scripts/hooks/block-subagent-release-operator.sh	pending	-	-
-scripts/hooks/block-t3code-unwatch-open-pr.sh	pending	-	-
 scripts/hooks/block-terminal-write-fence.sh	pending	-	-
-scripts/hooks/block-unbounded-tmp-walk.sh	pending	-	-
-scripts/hooks/block-unexpanded-file-path.sh	pending	-	-
 scripts/hooks/block-unresolved-cr-merge.sh	pending	-	-
 scripts/hooks/block-whole-disk-search.sh	pending	-	-
 scripts/hooks/block-worker-askuserquestion.sh	pending	-	-
@@ -127,7 +120,6 @@ scripts/hooks/guard-bus-store.sh	pending	-	-
 scripts/hooks/guard-chief-dispatch.sh	pending	-	-
 scripts/hooks/guard-chief-foreground.sh	pending	-	-
 scripts/hooks/guard-chief-kill.sh	pending	-	-
-scripts/hooks/guard-decision-number.sh	pending	-	-
 scripts/hooks/guard-implementor-dispatch.sh	spy-only:pre-agent:allow-path-only	-	-
 scripts/hooks/guard-judge-write-scope.sh	pending	-	-
 scripts/hooks/guard-judge-writes.sh	pending	-	-
@@ -141,7 +133,6 @@ scripts/hooks/guard-t3-route.sh	spy-only:pre-agent:allow-path-only	-	-
 scripts/hooks/guard-t3-thread-tools.sh	session-start	-	-
 scripts/hooks/guard-worker-cache-ttl.sh	static:needs-live-state	-	-
 scripts/hooks/guard-worker-context-handoff.sh	pending	-	-
-scripts/hooks/guard-worker-milestone-message.sh	pending	-	-
 scripts/hooks/guard-worker-wakeup.sh	static:needs-live-state	-	-
 scripts/hooks/inject-initiative.sh	static:needs-live-state	-	-
 scripts/hooks/inject-search-tools-note.sh	post-bash-shape	shape	-
@@ -175,8 +166,6 @@ scripts/hooks/stop-chief-telegram-reply.sh	pending	-	-
 scripts/hooks/t3-maintainer-lib.sh	pending	-	-
 scripts/hooks/telegram-notification.sh	static:needs-live-state	-	-
 scripts/hooks/telegram-session-end.sh	static:needs-live-state	-	-
-scripts/hooks/trigger-cr-on-pr-create.sh	spy-only:post-bash-create:allow-path-only	-	-
-scripts/hooks/trigger-cr-on-push.sh	static:needs-live-state	-	-
 scripts/lib/afk-sudo-request	pending	-	-
 scripts/lib/attest-trailers.sh	pending	-	-
 scripts/lib/bash-ast.sh	pre-bash-stash	-	call:bash_ast_positions
@@ -213,11 +202,9 @@ scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcem
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
-scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:458
-scripts/lib/pr-poll-own-comment.sh	run	scripts/hooks/trigger-cr-on-pr-create.sh:192
 scripts/lib/outside-issue-search.sh	run	scripts/hooks/guard-outside-issue-create.sh:329
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39

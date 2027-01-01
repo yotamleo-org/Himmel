@@ -43,15 +43,10 @@ block-himmel-config-writes.sh|taken out of the hook lists on purpose, the progra
 block-jira-compound-write.sh|taken out of the hook lists on purpose, the program stays
 block-lesson-enforcement-writes.sh|taken out of the hook lists on purpose, the program stays
 block-merged-pr-commit.sh|taken out of the hook lists on purpose, the program stays
-block-new-comment-edit.sh|taken out of the hook lists on purpose, the program stays
 block-rogue-codex-exec.sh|taken out of the hook lists on purpose, the program stays
 block-station-load-test.sh|taken out of the hook lists on purpose, the program stays
 block-subagent-park.sh|taken out of the hook lists on purpose, the program stays
-block-subagent-release-operator.sh|taken out of the hook lists on purpose, the program stays
-block-t3code-unwatch-open-pr.sh|taken out of the hook lists on purpose, the program stays
 block-terminal-write-fence.sh|taken out of the hook lists on purpose, the program stays
-block-unbounded-tmp-walk.sh|taken out of the hook lists on purpose, the program stays
-block-unexpanded-file-path.sh|taken out of the hook lists on purpose, the program stays
 block-unresolved-cr-merge.sh|taken out of the hook lists on purpose, the program stays
 block-worker-askuserquestion.sh|taken out of the hook lists on purpose, the program stays
 block-worker-write-fence.sh|taken out of the hook lists on purpose, the program stays
@@ -94,15 +89,12 @@ check-trust-suites.sh|taken out of the hook lists on purpose, the program stays
 check-unchecked-mktemp.sh|taken out of the hook lists on purpose, the program stays
 check-uv-lock.sh|taken out of the hook lists on purpose, the program stays
 check-write-hold.sh|taken out of the hook lists on purpose, the program stays
-chief-precompact-snapshot.sh|taken out of the hook lists on purpose, the program stays
 detect-dirty-primary.sh|taken out of the hook lists on purpose, the program stays
 guard-agent-model.sh|taken out of the hook lists on purpose, the program stays
 guard-bus-store.sh|taken out of the hook lists on purpose, the program stays
-guard-chief-ctl-role.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-dispatch.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-foreground.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-kill.sh|taken out of the hook lists on purpose, the program stays
-guard-decision-number.sh|taken out of the hook lists on purpose, the program stays
 guard-implementor-dispatch.sh|taken out of the hook lists on purpose, the program stays
 guard-judge-write-scope.sh|taken out of the hook lists on purpose, the program stays
 guard-judge-writes.sh|taken out of the hook lists on purpose, the program stays
@@ -115,7 +107,6 @@ guard-subagent-model.sh|taken out of the hook lists on purpose, the program stay
 guard-t3-route.sh|taken out of the hook lists on purpose, the program stays
 guard-t3-thread-tools.sh|taken out of the hook lists on purpose, the program stays
 guard-worker-context-handoff.sh|taken out of the hook lists on purpose, the program stays
-guard-worker-milestone-message.sh|taken out of the hook lists on purpose, the program stays
 guard-worker-wakeup.sh|taken out of the hook lists on purpose, the program stays
 inject-search-tools-note.sh|taken out of the hook lists on purpose, the program stays
 log-classifier-denial.sh|taken out of the hook lists on purpose, the program stays
@@ -127,6 +118,4 @@ readiness-session.sh|taken out of the hook lists on purpose, the program stays
 record-read-clamp.sh|taken out of the hook lists on purpose, the program stays
 record-subagent-state.sh|taken out of the hook lists on purpose, the program stays
 redirect-webfetch-walled-hosts.sh|taken out of the hook lists on purpose, the program stays
-trigger-cr-on-pr-create.sh|taken out of the hook lists on purpose, the program stays
-trigger-cr-on-push.sh|taken out of the hook lists on purpose, the program stays
 graphify-freshness-advisory.sh|stub: a session open during the update still names it, and its start chain refuses a missing file
