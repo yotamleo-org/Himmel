@@ -37,18 +37,15 @@ _unwire_list_pat() {
         | ([.[] | .name, .aliases[]] | join("|")) as $names
         | "scripts/hooks/(" + $names + ")[.]sh"'
 }
+_unwire_antigravity() {
+  bash -c '. "$1" && printf "%s\n" "$WIRE_ANTIGRAVITY_OURS_JQ" && wire_antigravity_spec' _ "$(dirname "${BASH_SOURCE[0]}")/wire-pretooluse-hooks.sh"
+}
 _unwire_codex_pat() {
   bash -c '. "$1" && wire_codex_specs' _ "$(dirname "${BASH_SOURCE[0]}")/wire-pretooluse-hooks.sh" | jq -r 'map(.pat) | join("|")'
 }
 _UNWIRE_PRE_PAT="$(_unwire_list_pat trio 2>/dev/null || true)"
 _UNWIRE_CHAIN_PAT="$(_unwire_list_pat chain 2>/dev/null || true)"
 _UNWIRE_ANTIGRAVITY_KEY=himmel-project-checks
-_UNWIRE_ANTIGRAVITY_OURS_JQ='
-  def ours: type == "object" and keys == ["PreToolUse"] and (.PreToolUse | type == "array" and length == 1)
-    and (.PreToolUse[0].hooks? | type == "array" and length == 1)
-    and (.PreToolUse[0].hooks[0].command? | type == "string"
-      and test("\\Ash -c \u0027for r in [^\u0027]* bash \"[$]r/scripts/harnesses/antigravity-checks[.]sh\" [^\u0027]*\u0027 antigravity-checks[.]sh( \u0027[^\u0027]*\u0027)+\\z"));
-'
 _UNWIRE_SS_PAT='scripts/hooks/inject-initiative[.]sh'
 _UNWIRE_SE_PAT='scripts/hooks/end-session-wiki[.]sh'
 
@@ -161,12 +158,13 @@ unwire_codex_hooks() {
 }
 
 unwire_antigravity_hooks() {
-  local settings="$1" dry_run="${2:-0}" out
+  local settings="$1" dry_run="${2:-0}" out rule
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
   settings_link_refused "$settings" && return 1
   [ -s "$settings" ] || return 0
-  # shellcheck disable=SC2016  # a jq program: $k is a jq binding
-  if ! out=$(jq --arg k "$_UNWIRE_ANTIGRAVITY_KEY" "$_UNWIRE_ANTIGRAVITY_OURS_JQ"' if (.[$k] | ours) then del(.[$k]) elif has($k) then "changed" else empty end' "$settings"); then
+  rule="$(_unwire_antigravity)" || { echo "unwire-pretooluse-hooks: no Antigravity entry from wire-pretooluse-hooks.sh" >&2; return 1; }
+  # shellcheck disable=SC2016  # a jq program: $k and $spec are jq bindings
+  if ! out=$(jq --arg k "$_UNWIRE_ANTIGRAVITY_KEY" --argjson spec "${rule##*$'\n'}" "${rule%$'\n'*}"' if (.[$k] | ours($spec)) then del(.[$k]) elif has($k) then "changed" else empty end' "$settings"); then
     echo "unwire-pretooluse-hooks: $settings could not be read as a hook list -- left unchanged" >&2
     return 1
   fi
