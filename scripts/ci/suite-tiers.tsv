@@ -207,6 +207,8 @@ scripts/cr/test-artifact-critic.sh	local	behaviour suite, 0 catches in the 400-P
 scripts/cr/test-class-recurrence.sh	local	behaviour suite, backfilled
 scripts/cr/test-claude-floor-review.sh	pr	trust-path
 scripts/cr/test-clean-main-merge.sh	pr	trust-path
+scripts/cr/test-clear-cr-marker-b.sh	pr	trust-path
+scripts/cr/test-clear-cr-marker-c.sh	pr	trust-path
 scripts/cr/test-clear-cr-marker.sh	pr	trust-path
 scripts/cr/test-cr-guarded-closure.sh	pr	catch:2878
 scripts/cr/test-cr-pending-audit.sh	pr	trust-path
