@@ -77,7 +77,11 @@ is "once it is on main the pair record names the newer Opus" "$(pair)" claude-op
 git_t rm -q --cached "$LIST" && git_t commit -q -m gone || exit 1
 is "a main without a readable list gives no answer, the checkout's list does not step in" "$(model opus)" ""
 is "then no floor review starts" "$(floor)" " "
+is "the panel still says that the floor was not available" "$(grep -c '^panel-availability: claude unavailable (critic-skipped)' "$tmp/err")" 1
 is "then there is no pair record" "$(pair | grep -c 'names no model for opus')" 1
+
+printf 'broken\n' > "$T/.git/refs/heads/main"
+is "a main that git cannot read gives no answer either" "$(model opus)" ""
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

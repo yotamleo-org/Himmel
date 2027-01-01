@@ -2452,7 +2452,7 @@ if [ -n "$_fl_why" ]; then
 fi
 if [ -n "$_fl_why" ]; then
     _fl_slug="${_floor%%	*}"; _fl_rest="${_floor#*	}"
-    _fl_model="$(bash "$SCRIPT_DIR/critic-model.sh" "${_fl_rest%%	*}")" || { echo "critic-panel.sh: the Claude floor has no model" >&2; exit 2; }
+    _fl_model="$(bash "$SCRIPT_DIR/critic-model.sh" "${_fl_rest%%	*}")" || _fl_model=""
     _fl_provider="${_fl_rest#*	}"
     _fl_head="${REVIEW_HEAD:-}"
     _fl_where="${REVIEW_BRANCH:-?}@${_fl_head:0:12}${CR_TARGET_PR:+ PR #$CR_TARGET_PR}"
@@ -2460,6 +2460,11 @@ if [ -n "$_fl_why" ]; then
         echo "panel-availability: $_fl_slug unavailable (panel-deadline) reason=panel-deadline" >&2
         _queue_avail "$_fl_slug" unavailable "" panel-deadline ""
         _fl_result="skipped (total panel deadline reached)"
+    elif [ -z "$_fl_model" ]; then
+        _fl_model="${_fl_rest%%	*}"
+        echo "panel-availability: $_fl_slug unavailable (critic-skipped) reason=critic-skipped" >&2
+        _queue_avail "$_fl_slug" unavailable "" critic-skipped "the model list names no model for $_fl_model"
+        _fl_result="skipped (the model list names no model for it)"
     else
         total=$((total + 1))
         _fl_timeout="$(_clamp_to_panel_budget "$(_resolve_member_timeout "$_fl_slug" "")")"

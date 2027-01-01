@@ -2096,7 +2096,7 @@ claude_critic_row() {
   if command -v node >/dev/null 2>&1; then
     route=$(node "${ADOPT_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind judge --no-lanes 2>/dev/null) || return 1
   else
-    route=$(jq -c '.claude_floor // empty' "$HIMMEL_ROOT/scripts/handover/critics.json" 2>/dev/null) || return 1
+    route=$(jq -c --slurpfile list "$HIMMEL_ROOT/scripts/models/supported-models.json" '.claude_floor // empty | .model |= ($list[0].family_defaults[.] // .)' "$HIMMEL_ROOT/scripts/handover/critics.json" 2>/dev/null) || return 1
   fi
   model=$(printf '%s' "$route" | jq -r '.model // empty' 2>/dev/null) || return 1
   effort=$(printf '%s' "$route" | jq -r '.effort // empty' 2>/dev/null) || return 1
