@@ -3,10 +3,13 @@ package cli
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -58,6 +61,42 @@ func (tr *trial) liveIndex(name string, more ...string) string {
 	return path
 }
 
+// Today's runner says the same words when a check wrote too much, so only the
+// time it took shows that it ran out of time.
+var (
+	programLate = regexp.MustCompile(`^himmel hook: [a-z-]+\.sh: no answer within [0-9]+ ms \(ETIMEDOUT\)\n$`)
+	todayLate   = regexp.MustCompile(`(?m)^run-hook-with-bash: (?:DENY|SKIP) [a-z-]+\.sh \(budget=([0-9]+)ms elapsed=([0-9]+)ms\) — .*did not evaluate this call`)
+)
+
+func todayRanOut(said string) bool {
+	m := todayLate.FindStringSubmatch(said)
+	if m == nil {
+		return false
+	}
+	budget, _ := strconv.Atoi(m[1])
+	elapsed, _ := strconv.Atoi(m[2])
+	return elapsed >= budget
+}
+
+func TestOnlyRunningOutOfTimeIsNoAnswer(t *testing.T) {
+	deny := "run-hook-with-bash: DENY block-read-secrets.sh (budget=45000ms elapsed=%dms) — must-run guard did not evaluate this call; failing closed.\n"
+	for said, want := range map[string]bool{fmt.Sprintf(deny, 45006): true, fmt.Sprintf(deny, 300): false, "block-read-secrets: refused\n": false} {
+		if todayRanOut(said) != want {
+			t.Errorf("today's runner, %q: ran out of time %v, want %v", said, !want, want)
+		}
+	}
+	for said, want := range map[string]bool{
+		"himmel hook: block-read-secrets.sh: no answer within 9461 ms (ETIMEDOUT)\n":       true,
+		"himmel hook: block-read-secrets.sh: exit 1: curl: no route (ETIMEDOUT)\n":         false,
+		"himmel hook: block-read-secrets.sh: no answer within 9461 ms (ENOBUFS)\n":         false,
+		"himmel hook: block-read-secrets.sh: no answer within 9461 ms (ETIMEDOUT)\nmore\n": false,
+	} {
+		if programLate.MatchString(said) != want {
+			t.Errorf("the program, %q: ran out of time %v, want %v", said, !want, want)
+		}
+	}
+}
+
 // Today's runner starts the three scripts. The program answers in Go where it
 // can and starts the unchanged script where it can't; its own count says which
 // of the two it did, so a row that took the other way is seen. The second list
@@ -104,7 +143,7 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 			t.Errorf("%.200q: %v", c.Command, err)
 			continue
 		}
-		if strings.Contains(want.err, "did not evaluate this call") {
+		if todayRanOut(want.err) {
 			t.Logf("today's runner had no answer in time, so nothing to compare: %.120q", c.Command)
 			continue
 		}
@@ -117,7 +156,7 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 			cmd := tr.command("PreToolUse", path, report, c.Env...)
 			cmd.Dir, cmd.Stdin = dir, strings.NewReader(string(input))
 			got := tr.finish(cmd, report)
-			if got.rc == ExitFault && strings.Contains(got.err, "(ETIMEDOUT)") {
+			if got.rc == ExitFault && programLate.MatchString(got.err) {
 				t.Logf("no answer in time, so today's runner decides: %.120q", c.Command)
 				continue
 			}
@@ -140,7 +179,8 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 			t.Logf("today %d, program %d, answered by %v: %.120q", want.rc, got.rc, way, c.Command)
 		}
 	}
-	for name, n := range total {
+	for _, name := range liveChecks {
+		n := total[name]
 		t.Logf("%s: in Go %d, by its script %d", name, n[0], n[1])
 		if n[0] == 0 {
 			t.Errorf("%s never answered in Go", name)
