@@ -51,6 +51,7 @@ CO="$WORK/checkout"
 mkdir -p "$CO/scripts/handover"
 git -C "$CO" init -q
 SGM_DIR="$(cd "$(dirname "$SGM")" && pwd)"
+[ ! -f "${SGM_DIR%/chief-kit}/${SGM##*/}" ] || SGM_DIR="${SGM_DIR%/chief-kit}"
 case "$SGM_DIR" in
     */chief-kit) HO_DIR="${SGM_DIR%/chief-kit}"; SGM="chief-kit/${SGM##*/}" ;;
     *) HO_DIR="$SGM_DIR"; SGM="${SGM##*/}"; ln -s "$HO_DIR/$SGM" "$CO/scripts/handover/$SGM" ;;
