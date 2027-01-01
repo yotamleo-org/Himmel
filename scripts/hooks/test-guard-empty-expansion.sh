@@ -146,6 +146,8 @@ echo "$#" >> "$LOG/side"
 sleep 0.2
 rm -f "$LOG/run.$$"
 [ "$c" != "$KILL" ] || [ -z "${GUARD_EXPANSION_ALONE:-}" ] || kill -9 $$
+if [ "$c" = "${SLOW:-}" ]; then sleep 4; : > "$LOG/slow-done"; fi
+if [ "$c" = "${ONCE:-}" ] && [ -n "${GUARD_EXPANSION_ALONE:-}" ]; then exit 2; fi
 if [ "$c" = "$DENY" ]; then echo "stub says no" >&2; exit 2; fi
 if [ -n "${NEST:-}" ] && [ "$GUARD_EXPANSION_DEPTH" = 1 ]; then
   . "$NEST"
@@ -175,12 +177,16 @@ row 'and never more than four at once' yes "$(n=$(most); if [ "$n" -gt 1 ] && [ 
 row 'a refusal below such a reading refuses' 2 "$(NEST="$HERE/../lib/guard-empty-expansion.sh" recheck 'y  b ' none '')"
 row 'inside such a reading they run one by one' 0 "$(recheck none none 1)"
 row 'and never two at once' 1 "$(most)"
-for w in 'x a    ' 'x  b c  ' 'x a b c d ' 'x     e' 'x a b c d e' 'x     '; do
+for w in 'x a    ' 'x  b c  ' 'x a b c d ' 'x     e' 'x a  c  ' 'x a b c d e' 'x     '; do
   row "a refused combination refuses ($w)" 2 "$(recheck "$w" none '')"
   row "and says why once ($w)" 1 "$(grep -c 'stub says no' "$T/log/err")"
 done
-row 'a reading that is killed is repeated, allowed' 0 "$(recheck none 'x  b c  ' '')"
-row 'a reading that is killed is repeated, refused' 2 "$(recheck 'x  b c  ' 'x  b c  ' '')"
+row 'a reading that is killed refuses' 2 "$(recheck none 'x  b c  ' '')"
+row 'a refusal below a reading side by side refuses' 2 "$(NEST="$HERE/../lib/guard-empty-expansion.sh" ONCE='y  b ' recheck none none '')"
+row 'a refusal counts even when the repeated reading allows' 2 "$(ONCE='x  b c  ' recheck none none '')"
+row 'and it says so' 1 "$(grep -c 'refused with default words' "$T/log/err")"
+row 'a refusal refuses while a slow reading still runs' 2 "$(SLOW='x a b   ' recheck 'x  b   ' none '')"
+row 'and does not wait for it' no "$(if [ -e "$T/log/slow-done" ]; then echo waited; else echo no; fi)"
 
 echo "guard-empty-expansion: $pass passed, $fail failed"
 [ "$fail" = 0 ]

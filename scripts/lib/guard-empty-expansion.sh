@@ -44,7 +44,7 @@ _GEE_AWK='{
 }'
 
 guard_expansion_recheck() {
-    local hook=$1 input=$2 cmd=$3 target=${4:-} hard stripped dflt count full mask depth=${GUARD_EXPANSION_DEPTH:-0} pids pid first again
+    local hook=$1 input=$2 cmd=$3 target=${4:-} hard stripped dflt count full mask depth=${GUARD_EXPANSION_DEPTH:-0} pids pid first
     case "$cmd" in *'$'*) ;; *) return 0 ;; esac
     case "$depth" in
         *[!0-9]*|'') depth=0 ;;
@@ -100,13 +100,15 @@ guard_expansion_recheck() {
             pids[${#pids[@]}]=$!
             mask=$((mask + 1))
         done
-        again=''
         for pid in "${pids[@]}"; do
-            wait "$pid" || again="$again $first"
+            pids=("${pids[@]:1}" "")
+            if ! wait "$pid"; then
+                kill "${pids[@]}" 2>/dev/null
+                _gee_mask "$hook" "$input" "$cmd" "$first" "$depth" || return 2
+                echo "guard-empty-expansion: refused with default words filled in; run the same command again to see the reason." >&2
+                return 2
+            fi
             first=$((first + 1))
-        done
-        for first in $again; do
-            _gee_mask "$hook" "$input" "$cmd" "$first" "$depth" || return 2
         done
     done
     return 0
