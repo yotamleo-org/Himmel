@@ -895,22 +895,22 @@ prov_read_reconcile_report() {
         [ -n "$detail" ] && printf '      why: %s\n' "${detail//$nl/$nl           }"
         if [ "$kind" = "block" ]; then
             printf '      remove it by hand between the BEGIN/END markers (<!-- BEGIN HIMMEL:working-principles --> ... <!-- END HIMMEL:working-principles -->), then re-run uninstall.sh\n'
-        elif [ "$kind" = "file" ] && [ -n "$backup" ] && [ -n "$path" ] && [ -r "$backup" ]; then
+        elif [ "$kind" = "file" ] && [ -n "$backup" ] && [ -n "$path" ] && [ -r "$backup" ] && [[ "$path$backup" != *"$nl"* ]]; then
             q_path=$(_provread_shq "$path"); q_mine=$(_provread_shq "$path.mine"); q_backup=$(_provread_shq "$backup")
-            printf '      what you had before himmel:  %s\n' "${backup//$nl/\\n}"
+            printf '      what you had before himmel:  %s\n' "$backup"
             [ -n "$snap" ] && printf "      himmel's version:            %s\n" "${snap//$nl/\\n}"
             printf '      compare:  diff -u %s %s\n' "$q_backup" "$q_path"
             printf '      save yours, then take back what you had:  test ! -e %s && test ! -L %s && cp -p %s %s && cp %s %s\n' "$q_mine" "$q_mine" "$q_path" "$q_mine" "$q_backup" "$q_path"
         else
             printf '      review it by hand: %s\n' "$shown"
             if [ -n "$backup" ] && [ -r "$backup" ]; then
-                printf '      what you had before himmel:  %s\n' "$backup"
+                printf '      what you had before himmel:  %s\n' "${backup//$nl/\\n}"
             elif [ -n "$backup" ]; then
-                printf '      recorded backup is unavailable (missing or unreadable): %s\n' "$backup"
+                printf '      recorded backup is unavailable (missing or unreadable): %s\n' "${backup//$nl/\\n}"
             fi
-            [ -n "$snap" ] && [ -r "$snap" ] && printf "      himmel's version:            %s\n" "$snap"
+            [ -n "$snap" ] && [ -r "$snap" ] && printf "      himmel's version:            %s\n" "${snap//$nl/\\n}"
         fi
-    done < <(printf '%s' "$recs" | jq -j ".[] | select($needs) | (.reason, .kind, .path, .unit, .backup, .snap, .detail) | tostring + \"\\u0000\"" 2>/dev/null)
+    done < <(printf '%s' "$recs" | jq -j ".[] | select($needs) | (.reason, .kind, .path, .unit, .backup, .snap, .detail) | tostring | (explode | map(if . == 0 then 65533 else . end) | implode) + \"\\u0000\"" 2>/dev/null)
     held=$(_provread_held_units "$recs" | jq -rs '
         ([.[].eff_pre.backup] | unique | length) as $backups
         | ([.[].eff_snap // empty | select(. != "")] | unique | length) as $snaps

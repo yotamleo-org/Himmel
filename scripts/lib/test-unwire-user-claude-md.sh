@@ -92,6 +92,7 @@ roundtrip(){ local n="$1" created="$2" line_end="$3" f="$td/$1.md"
 roundtrip line-end          no  yes 'top\n%s\n'           'top'
 roundtrip line-end-blank    no  yes 'top\n\n%s\n'         'top\n'
 roundtrip line-end-after    no  yes 'top\n%s\nbottom\n'   'top\nbottom\n'
+roundtrip line-end-crlf     no  yes 'top\r\n%s\n'         'top\r\n'
 roundtrip created-above     yes no  'top\n\n%s\n'         'top\n\n'
 roundtrip created-below     yes no  '\n%s\nbottom\n'      '\nbottom\n'
 run --line-end-added maybe "$td/line-end.md"; check "line-end-added: a value that is not yes or no: rc 2" "$rc" 2
@@ -170,6 +171,12 @@ PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-bk-dir: a 
 same "late-bk-dir: the file is back" "$f" "$td/late-bk-dir.before"
 check "late-bk-dir: nothing is put into the folder" "$(find "$f.himmel-uninstall-backup" | wc -l | tr -d " ")" 1
 rm -f "$td/latebin/mv"
+f="$td/bk-locked.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/bk-locked.before"; printf 'locked backup\n' > "$f.himmel-uninstall-backup"; chmod 444 "$f.himmel-uninstall-backup"
+if [ -w "$f.himmel-uninstall-backup" ]; then echo "SKIP - bk-locked: a read-only file is still writable here (root)"
+else
+  run "$f"; check "bk-locked: a read-only backup is not replaced: rc 1" "$rc" 1
+  check "bk-locked: the backup stays" "$(cat "$f.himmel-uninstall-backup")" "locked backup"; same "bk-locked: file left byte-identical" "$f" "$td/bk-locked.before"
+fi
 mkdir -p "$td/shut"; f="$td/shut/CLAUDE.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/shut.before"; : > "$f.himmel-uninstall-backup"; chmod 555 "$td/shut"
 if [ -w "$td/shut" ]; then echo "SKIP - shut: a read-only folder is still writable here (root)"
 else

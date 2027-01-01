@@ -84,6 +84,7 @@ _ucm_take_aside() {
 _ucm_can_swap() {
   local links dir
   dir=$(dirname -- "$target") && [ -w "$dir" ] && [ ! -L "$target" ] && [ -w "$target" ] && [ -O "$target" ] || return 1
+  if [ -e "$backup" ] && [ ! -w "$backup" ]; then return 1; fi
   links=$(find "$target" -prune -links +1 2>/dev/null) && [ -z "$links" ]
 }
 
@@ -139,7 +140,7 @@ unwire_user_claude_md() (
   total=$(awk 'END { print NR }' "$as_read")
   if [ "$file_created" = yes ] || [ "$line_end_added" = yes ]; then start="$lb"; fi
   { { [ "$start" -le 1 ] || head -n $((start - 1)) "$as_read"; } && tail -n +$((le + 1)) "$as_read"; } > "$tmp" || return 1
-  if [ "$line_end_added" = yes ] && [ "$le" -eq "$total" ] && [ -s "$tmp" ]; then
+  if [ "$line_end_added" = yes ] && [ "$le" -eq "$total" ] && [ -s "$tmp" ] && [ "$(tail -c 2 "$tmp" | env LC_ALL=C tr -d '\n\000')" != $'\r' ]; then
     head -c "$(($(wc -c < "$tmp") - 1))" "$tmp" > "$work/no-line-end" && mv -f "$work/no-line-end" "$tmp" || return 1 # prim-ok: both in this run's own folder
   fi
   _ucm_delete_empty=0
