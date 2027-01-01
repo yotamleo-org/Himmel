@@ -524,7 +524,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const why = state === "not known" ? whyNotKnown(r.keys) : state === "let go" ? (dropped ? whyLetGo(r.keys) : r.note!.replace(LET_GO, "") ? undefined : "no reason is written down")
       : state === "part on main" && !on && (cannotRead || stillReading) ? `${cannotRead ? `${cannotRead} could not be read` : `still reading ${stillReading}`}, so more of it may be open` : undefined;
     const unread = state === "not known" && r.keys.length > 0 && !!(cannotRead || stillReading);
-    return { ...r, state, ...(why ? { why } : {}), ...(unread ? { unread: true as const } : {}), ...(closing ? { wait: closing } : {}), ...(on && state !== "merged" && state !== "let go" ? { wait: on } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
+    const landed = unread && r.keys.every((k) => !!f.git?.get(k)?.length);
+    return { ...r, state, ...(why ? { why } : {}), ...(unread ? { unread: true as const } : {}), ...(landed ? { landed: true as const } : {}), ...(closing ? { wait: closing } : {}), ...(on && state !== "merged" && state !== "let go" ? { wait: on } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
   };
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];
   const placed = linesOf(lines, f.plain);

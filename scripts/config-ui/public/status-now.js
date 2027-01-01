@@ -214,14 +214,15 @@ function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
   const silent = matched.some((w) => w.why === "silent") || fasterTwin?.why === "silent";
   const matchedWait = matched.find((w) => w.waits)?.waits ?? "";
   const waitText = row.wait || matchedWait;
+  if (row.state === "part on main" && row.wait && (!parsed.state || parsed.state === "part on main")) return { bucket: "waits", stateLabel: `part on main, waits for ${row.wait}` };
   if (parsed.state) {
     if (RUN_STATES.has(parsed.state)) return { bucket: "runs", stateLabel: silent ? "silent" : parsed.state };
     if (WAIT_STATES.has(parsed.state)) return { bucket: "waits", stateLabel: parsed.state === "waits for you" ? "waits for you" : waitText ? `waits for ${waitText}` : parsed.state };
     if (NOBODY_STATES.has(parsed.state)) return { bucket: "nobody", stateLabel: parsed.state === "next" ? "next" : "nobody has it" };
   }
-  if (row.state === "part on main" && row.wait) return { bucket: "waits", stateLabel: `part on main, waits for ${row.wait}` };
   if (RUN_STATES.has(row.state)) return { bucket: "runs", stateLabel: silent ? "silent" : row.state };
   if (row.state === "waits" || waitText) return { bucket: "waits", stateLabel: waitText ? `waits for ${waitText}` : "waits" };
+  if (row.landed) return { bucket: "nobody", stateLabel: "not known" };
   if (matched.some((w) => w.who && w.state === "running")) {
     return { bucket: "runs", stateLabel: silent ? "silent" : (matched.find((w) => w.stage)?.stage || "runs") };
   }

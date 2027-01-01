@@ -449,6 +449,7 @@ test("14220: a merged open ticket is not called on main while a source that coul
   const f = world([{ k: 1 }, { k: 2, ...DONE }], { git: onMain("PROJ-1"), db: db({ rows: [orderLine("a", 1, "PROJ-1"), orderLine("b", 2, "PROJ-1,PROJ-2")] }), sources: { ...SOURCES, t3: { state: "error", stale: false } } });
   expect(build(f).model.order!.rows.map((r) => [r.state, r.wait])).toEqual([["not known", undefined], ["part on main", undefined]]);
   expect(build(f).model.order!.rows.map((r) => r.why)).toEqual(["the live sessions could not be read", "the live sessions could not be read, so more of it may be open"]);
+  expect(build(f).model.order!.rows.map((r) => r.landed)).toEqual([true, undefined]);
 });
 
 test("14220: a Jira status left behind does not keep a merged ticket in the building, and its own line is no open rest", () => {
