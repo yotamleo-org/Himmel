@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run.sh --jobs: cases side by side, the cap refusals and their re-runs, and that a stopped run leaves nobody behind.
+# Promise: run.sh --jobs runs cases side by side, re-runs cap refusals, and leaves no process behind when it is stopped.
 # shellcheck disable=SC2034,SC2153,SC2154  # state and helpers are shared through the sourced lib
 set -u
 # shellcheck source=test_review_panel_lib.sh
