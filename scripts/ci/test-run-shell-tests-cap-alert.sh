@@ -58,7 +58,7 @@ else
 fi
 
 mk spent '[ "$(wc -l < "$CA_DIR/spent.runs")" -ge 2 ] || { echo "FAIL: (8349) a series whose tickets changed wakes (rc 0) (want '"'"'0'"'"' got '"'"'124'"'"')"; exit 1; }
-while [ "$SECONDS" -lt 40 ]; do echo row; sleep 1; done'
+while [ "$SECONDS" -lt 40 ]; do echo row; sleep 0.3; done'
 for jobs in 1 2; do
   rm -f "$sb/spent.runs"
   run spent SUITE_JOBS="$jobs" SUITE_RUN_BUDGET=9 HOME_CANARY_TIMEOUT=60
@@ -70,7 +70,7 @@ for jobs in 1 2; do
 done
 
 mk latefail '[ "$(wc -l < "$CA_DIR/latefail.runs")" -lt 2 ] || sleep 30
-for i in 1 2 3 4 5; do echo "row $i"; sleep 1; done
+while [ "$SECONDS" -lt 5 ]; do echo row; sleep 0.3; done
 echo "FAIL: (8349) a series whose tickets changed wakes (rc 0) (want '"'"'0'"'"' got '"'"'124'"'"')"; exit 1'
 run latefail SUITE_RUN_BUDGET=7 HOME_CANARY_TIMEOUT=
 if [ "$rc" -eq 1 ] && [ "$(runs latefail)" = 1 ] && grepq "$out" -F '[NO-RETRY]' && ! grepq "$out" -E '^CAP-ALERT'; then

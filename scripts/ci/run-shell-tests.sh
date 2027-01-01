@@ -382,21 +382,22 @@ _suite_log_stat() {
 }
 _suite_watch() {
   local suite=$1 pid=$2 log=$3 rcfile=$4 cap=$5 limit=$6
-  local from=$SECONDS at look=$(( cap / 2 )) size cpu=0 was_size=0 was_cpu=0 silent procs seen why end=0
+  local from=$SECONDS at look=$(( cap / 2 )) size cpu=0 was_size=0 was_cpu=0 silent procs seen why end=0 age
   [ "$limit" -ge "$cap" ] || limit=$cap
   [ "$look" -le 30 ] || look=30
   [ "$look" -ge 1 ] || look=1
   sleep $((cap - look))
   while [ ! -s "$rcfile" ]; do
     at=$((SECONDS - from))
-    read -r size silent < <(_suite_log_stat "$log") || size=$was_size silent=0
+    read -r size silent < <(_suite_log_stat "$log") || size=$was_size silent=''
     procs=$(_suite_procs "$pid")
     cpu=$((${procs##*$'\n'} + 0))
     if [ "$at" -ge "$cap" ]; then
-      silent=$(( $(date +%s) - silent ))
-      seen="$suite after ${at}s (cap ${cap}s): log $size bytes ($((size - was_size)) new), processor ${cpu}s ($((cpu - was_cpu)) new), last line ${silent}s ago"
+      age=unknown
+      if [ -n "$silent" ]; then silent=$(( $(date +%s) - silent )) age="${silent}s ago"; fi
+      seen="$suite after ${at}s (cap ${cap}s): log $size bytes ($((size - was_size)) new), processor ${cpu}s ($((cpu - was_cpu)) new), last line $age"
       why=''
-      if [ "$size" -eq "$was_size" ] && { [ "$cpu" -eq "$was_cpu" ] || [ "$silent" -ge "$cap" ]; }; then
+      if [ "$size" -eq "$was_size" ] && { [ "$cpu" -eq "$was_cpu" ] || [ "${silent:-$cap}" -ge "$cap" ]; }; then
         why='no sign of progress'
       elif [ "$at" -ge "$limit" ]; then
         why='the run has no time left'
@@ -3137,7 +3138,7 @@ _suite_attempts() {
 
   wait "$suite_pid" 2>/dev/null
   past_cap=0
-  [ $((SECONDS - suite_began)) -le "$suite_timeout" ] || past_cap=1
+  [ $((SECONDS - suite_began)) -lt "$suite_timeout" ] || past_cap=1
 
   capped=0
   if [ -s "$rcfile" ]; then
