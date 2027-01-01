@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 type Env = Record<string, string | undefined>;
 type Check = { name?: string; context?: string; workflowName?: string; status?: string; conclusion?: string; state?: string; startedAt?: string; completedAt?: string };
 /** ci "none" = GitHub was read and the pull request has no checks. */
-export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean; draft: boolean; head?: string; state?: string; merged?: boolean; createdAt?: string; updatedAt?: string; ciSince?: string; awaitingApproval?: true; autoMerge?: true };
+export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean; draft: boolean; head?: string; state?: string; merged?: boolean; createdAt?: string; updatedAt?: string; ciSince?: string; awaitingApproval?: true; autoMerge?: true; closes?: number[] };
 export type GhRead = { prs: Map<number, GhPr> } | { absent: string };
 export type GhMainCiRun = { id: number; workflow: string; status: string; conclusion: string | null; at: string | null; headSha: string; event: string };
 export type GhMainCiRead = { runs: GhMainCiRun[] } | { absent: string };
@@ -56,7 +56,7 @@ function ciSinceOf(checks: Check[], ci: GhPr["ci"]): string | undefined {
 }
 
 function pageOf(text: string) {
-  const rows = JSON.parse(text) as { number: number; headRefName?: string; headRefOid?: string; title?: string; isDraft?: boolean; isCrossRepository?: boolean; author?: { login?: string; is_bot?: boolean } | null; mergeable?: string; statusCheckRollup?: Check[] | null; reviewDecision?: string | null; autoMergeRequest?: unknown; state?: string; createdAt?: string; updatedAt?: string }[];
+  const rows = JSON.parse(text) as { number: number; headRefName?: string; headRefOid?: string; title?: string; isDraft?: boolean; isCrossRepository?: boolean; author?: { login?: string; is_bot?: boolean } | null; mergeable?: string; statusCheckRollup?: Check[] | null; reviewDecision?: string | null; autoMergeRequest?: unknown; closingIssuesReferences?: { number: number }[] | null; state?: string; createdAt?: string; updatedAt?: string }[];
   if (rows.some((p) => !Number.isSafeInteger(p.number) || p.number < 1)) throw new Error("Missing pull request number");
   const prs = new Map<number, GhPr>(rows.map((p) => {
     const checks = p.statusCheckRollup ?? [], ci = ciOf(checks), ciSince = ciSinceOf(checks, ci);
@@ -71,6 +71,7 @@ function pageOf(text: string) {
       ...(ciSince ? { ciSince } : {}),
       ...(awaitingApprovalOf(checks, ci, p.reviewDecision, outsideOrBot) ? { awaitingApproval: true as const } : {}),
       ...(p.autoMergeRequest ? { autoMerge: true as const } : {}),
+      ...(p.closingIssuesReferences?.length ? { closes: p.closingIssuesReferences.map((i) => i.number) } : {}),
     }];
   }));
   return { prs, length: rows.length };
@@ -115,13 +116,14 @@ export function readMainCiRuns(env: Env, slug: string | null): Promise<GhMainCiR
   });
 }
 
-export function readGithub(env: Env, slug: string | null): Promise<GhRead> {
+/** issues: also ask which issues each pull request closes; an older gh does not know that field. */
+export function readGithub(env: Env, slug: string | null, issues = false): Promise<GhRead> {
   if (!slug) return Promise.resolve({ absent: "this checkout has no GitHub repository" });
   return new Promise((done, fail) => {
     const deadline = Date.now() + TIMEOUT_MS;
     const own = env.GH_CMD;
     const read = (limit: number) => {
-      const args = ["pr", "list", "--repo", slug, "--state", "open", "--limit", String(limit), "--json", FIELDS], left = Math.max(1, deadline - Date.now());
+      const args = ["pr", "list", "--repo", slug, "--state", "open", "--limit", String(limit), "--json", issues ? `${FIELDS},closingIssuesReferences` : FIELDS], left = Math.max(1, deadline - Date.now());
       const run = { ...env, GH_READ_QUIET: "1", GH_READ_TIMEOUT: env.GH_READ_TIMEOUT || String(Math.max(1, Math.floor(left / 1000) - 1)) };
       execFile(own || "bash", own ? args : [GH_READ, ...args], { env: run as NodeJS.ProcessEnv, timeout: left, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         const code = err?.code as unknown;

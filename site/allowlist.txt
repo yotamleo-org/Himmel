@@ -10,6 +10,7 @@ setup/footprint.md
 setup/profiles/README.md
 setup/new-machine.md
 setup/remote-setup.md
+setup/update.md
 setup/updating.md
 setup/migrating.md
 daily-loop.md
@@ -18,6 +19,7 @@ himmelctl.md
 configuration.md
 cadences.md
 ui.md
+guide/lead-and-worker.md
 guide/second-model-review.md
 launchers.md
 setup/codex.md
@@ -40,6 +42,7 @@ system-design.md
 architecture.md
 internals/context-architecture.md
 glossary.md
+what-holds-for-your-agent.md
 internals/enforcement.md
 internals/stuck-playbook.md
 internals/egress-matrix.md

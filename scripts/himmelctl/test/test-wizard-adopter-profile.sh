@@ -210,7 +210,7 @@ expect_rc2 profile-conflict --from-profile "$work/nope.json" --with-codex
 expect_rc2 profile-conflict-lanes --from-profile "$work/nope.json" --lanes none
 
 for preset in luna operator; do
-  jq --arg preset "$preset" '.profile = $preset' "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$work/$preset.json"
+  jq --arg preset "$preset" '.profile = $preset | del(.qmd)' "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$work/$preset.json"
   capture "$sA" "$hA" "$fA" --from-profile "$work/$preset.json" --without-search
   [[ "$rc" = 2 && "$out" == *'--without-search conflicts'* ]] || fail "$preset option conflict: $out"
   jq '.qmd = false' "$work/$preset.json" > "$work/$preset-disabled.json"

@@ -1,8 +1,9 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
-  DROPPED, STOP, RUNNING, ago, btn, cap, chev, collectOpenPrs, dayOf, daysOld, dbWords, fmt, has, indexOf, isHoldTicket, isQueuedPr, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
+  DROPPED, STOP, RUNNING, ago, btn, cap, chev, collectOpenPrs, dayOf, daysOld, dbWords, fmt, fresh, has, indexOf, isHoldTicket, isQueuedPr, trackerWord, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
   paint, pct, peek, pick, prBucket, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
+import { entry } from "./status-flow-list.js";
 import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
@@ -27,13 +28,13 @@ function kept(t, ui) {
 
 /** A ticket closed without being built is not work done: it shows only when its own step is asked for. */
 const WF_STEPS = {
-  "wf/upload": ["Pull request opened", "review"],
-  "wf/conflict": ["Conflict with main", "review"],
-  "wf/checks": ["PR checks", "checks"],
-  "wf/red-check": ["Red check", "checks"],
-  "wf/passed": ["Checks passed", "go"],
-  "wf/operator": ["Waiting for the operator", "go"],
-  "wf/queue": ["Merge queue", "go"],
+  "wf/upload": [entry("upload").t, "review"],
+  "wf/conflict": [entry("clash").t, "review"],
+  "wf/checks": [entry("checks").t, "checks"],
+  "wf/red-check": [entry("red").t, "checks"],
+  "wf/passed": ["Green, not handed in", "go"],
+  "wf/operator": [entry("approval").t, "go"],
+  "wf/queue": [entry("merge.hand").t, "go"],
   "wf/hold": ["Held pull request", "checks"],
 };
 const PR_BUCKETS = new Set(["upload", "conflict", "checks", "red-check", "passed", "operator", "queue"]);
@@ -216,15 +217,16 @@ export function filters(model, ui, go, work = null) {
     chip("Blocked", ui.blocked, { blocked: ui.blocked ? "" : "1" }, "Waiting on another ticket, or its checks fail."),
     chip("Proof owed", ui.owed, { owed: ui.owed ? "" : "1" }, "A proof is still owed. Each of these tickets is also counted in its own step.")));
   const prios = [...new Set([...scope.map(prioOf), ...(ui.prio ? [ui.prio] : [])])].sort((a, b) => rank(a) - rank(b));
+  const word = trackerWord(model);
   const later = (label, any) => {
     const s = pick(label, [["", any]], "");
     s.disabled = true;
     return tip(s, "Nothing records this yet.", true);
   };
   bar.append(
-    field("Jira priority", "w21-fld-sel w21-fld-sm", pick("Jira priority", [["", "Any"], ...prios.map((p) => [p, p])], ui.prio, unset("prio"))),
-    field("Jira status", "w21-fld-sel", chooser("Jira status", "jira", "Any status", (t) => [jiraOf(t)])),
-    field("Jira label", "w21-fld-sel", chooser("Jira label", "label", "Any label", (t) => t.labels)),
+    field(`${word} priority`, "w21-fld-sel w21-fld-sm", pick(`${word} priority`, [["", "Any"], ...prios.map((p) => [p, p])], ui.prio, unset("prio"))),
+    field(`${word} status`, "w21-fld-sel", chooser(`${word} status`, "jira", "Any status", (t) => [jiraOf(t)])),
+    field(`${word} label`, "w21-fld-sel", chooser(`${word} label`, "label", "Any label", (t) => t.labels)),
     field("Area", "w21-fld-sel", chooser("Area", "area", "Any area", (t) => [areaOf(t)])),
     field("Proof runs in", "w21-fld-sel w21-fld-sm", later("Proof runs in", "Anywhere")),
     field("Its test", "w21-fld-sel w21-fld-sm", later("Its test", "Any")),
@@ -370,9 +372,9 @@ export function ticketRow(ticket, opts, go) {
 }
 
 const COLUMNS = [["9px", ""], ["62px", ""], ["2.1", "Ticket"], ["1.05", "Step", "step"], [".8", "Jira status", "jira"], ["1", "Waiting on", "won"], ["86px", "Pull request", "prs"], ["44px", "Age"], ["104px", "Jira"]];
-export function listHead(gone = []) {
+export function listHead(gone = [], word = "Jira") {
   const h = make("div", "w21-tkh");
-  for (const [, text, key] of COLUMNS) if (!gone.includes(key)) h.append(make("span", "", text));
+  for (const [, text, key] of COLUMNS) if (!gone.includes(key)) h.append(make("span", "", text.replace(/^Jira/, word)));
   return h;
 }
 function widths(gone) {
@@ -387,7 +389,7 @@ const SORTS = {
   created: (a, b) => b.created.localeCompare(a.created),
   prio: (a, b) => rank(a.priority) - rank(b.priority),
 };
-const SORT_NAMES = [["step", "Furthest along"], ["changed", "Last changed"], ["created", "Newest ticket"], ["prio", "Jira priority"]];
+const SORT_NAMES = [["step", "Furthest along"], ["changed", "Last changed"], ["created", "Newest ticket"], ["prio", "Priority"]];
 const FIRST = 14, NEXT = 100, GROUP_FIRST = 5;
 
 function groups(model, ui, go, board, tickets, opts) {
@@ -462,7 +464,7 @@ function prRow(model, p, go) {
   const tags = [];
   if (p.draft) tags.push("Draft");
   if ((p.awaitingApproval || p.pullStep === "Waiting for you") && bucket !== "operator") tags.push("Waiting for your approval");
-  if (isQueuedPr(p) && bucket !== "queue") tags.push("In merge queue");
+  if (isQueuedPr(p) && bucket !== "queue") tags.push("Handed in");
   if (p.scope === "elsewhere") tags.push("Other version");
   else if (p.scope === "unlinked") tags.push("Unlinked");
   for (const tag of tags) name.append(make("small", "w21-wh", tag));
@@ -502,12 +504,12 @@ export function ticketList(model, ui, go, label, tickets, board, extraPrs = []) 
     const { gone, top, list: parts } = groups(model, ui, go, board, rows, opts);
     f.append(cap(label, asksUnread(model, ui) ? null : total, ...top, right));
     if (gone.length) f.style.setProperty("--tk", widths(gone));
-    f.append(listHead(gone), ...parts, ...extraPrs.map((p) => prRow(model, p, go)));
+    f.append(listHead(gone, trackerWord(model)), ...parts, ...extraPrs.map((p) => prRow(model, p, go)));
     return f;
   }
   f.append(cap(label, asksUnread(model, ui) ? null : total, right));
   const shown = ui.shown ?? FIRST, pages = per ? Math.ceil(rows.length / per) : 1, page = Math.min(ui.page ?? 0, pages - 1);
-  if (rows.length) f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
+  if (rows.length) f.append(listHead([], trackerWord(model)), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
   f.append(...extraPrs.map((p) => prRow(model, p, go)));
   if (!per && rows.length > shown) f.append(btn("w21-more", asksUnread(model, ui) ? "Show more" : `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
   if (pages > 1) {
@@ -729,7 +731,7 @@ function wayRow(model, row, go, now) {
 const WAY_FIRST = 5;
 /** Which open pull requests hang, by who has to act. */
 function hanging(model, ui, go, now) {
-  const el = make("section", "w21-way"), { way } = model, bad = dbWords(model, !!way);
+  const el = make("section", "w21-way"), { way } = model, bad = fresh(model) ? "" : dbWords(model, !!way);
   el.setAttribute("aria-label", "Which pull requests hang");
   if (!way) {
     el.append(make("h2", "", `This page cannot say which pull requests hang. ${bad}`));
@@ -796,7 +798,7 @@ function branchWaits(model, ui, go, now) {
 export function breakdown(model, given, go) {
   const ui = { ...given, epics: indexOf(model).epics };
   const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed, buckets = wfPrBuckets(ui);
-  if (model.way !== undefined && !depth(ui)) el.append(hanging(model, ui, go, Date.now()));
+  if (model.way !== undefined && !depth(ui) && (model.way || !fresh(model))) el.append(hanging(model, ui, go, Date.now()));
   if (model.branches && !depth(ui) && !list(ui.step).length) el.append(branchWaits(model, ui, go, Date.now()));
   if (buckets) {
     el.append(filters(model, ui, go), prBucketList(model, ui, go, buckets));

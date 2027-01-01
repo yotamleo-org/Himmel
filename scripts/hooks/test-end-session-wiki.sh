@@ -27,6 +27,7 @@ export HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A
 export STUB_MODE="noop"
 CRYSTALLIZE_PID_DIR="$(mktemp -d)"
 export CRYSTALLIZE_PID_DIR
+SCANNER=1; command -v gitleaks >/dev/null 2>&1 || { SCANNER=0; export PATH="$SCRIPT_DIR/testdata/scanner:$PATH"; }
 
 if ! command -v setsid >/dev/null 2>&1; then
     SETSID_SHIM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/esw-setsid-shim.XXXXXX")" || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
@@ -66,6 +67,42 @@ run_hook() {
         bash "$HOOK"
     echo "$?"
 }
+
+test_secret_scan() {
+    local sb cred note
+    [ "$SCANNER" = 1 ] || { echo "SKIP: no gitleaks here, so the row for the secret scan did not run"; return 0; }
+    sb="$(make_sandbox)"
+    cred="alice:example-$(printf 'pass%s' word)"
+    printf '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Tried curl -u %s https://x.example now."}]}}\n' "$cred" > "$sb/transcript.jsonl"
+    run_hook "$sb" >/dev/null
+    note="$(find "$sb/vault" -name '*.md' -print)"
+    if [ -f "$note" ] && grep -Fxq 'Tried curl -u (removed by the secret scan) https://x.example now.' "$note" && ! grep -Fq "$cred" "$note"; then
+        pass "a saved note holds nothing the secret scan refuses"
+    else
+        fail "a saved note holds a secret the secret scan refuses, or no note was saved"
+    fi
+    rm -rf "$sb"
+}
+test_secret_scan
+
+test_unreadable_scan_report() {
+    local sb said
+    sb="$(make_sandbox)"
+    said="$(PATH="$(dirname "$HOOK")/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT='[{"Secret":' run_hook "$sb" 2>&1)"
+    if [ -z "$(find "$sb/vault" -name '*.md' -print)" ] && grep -Fq 'session note was NOT saved' <<< "$said"; then
+        pass "no note is saved when the report of the secret scan cannot be read"
+    else
+        fail "a note was saved although the report of the secret scan cannot be read"
+    fi
+    said="$(cat "$(log_path_for "$sb/home" "$sb/proj")")"
+    if grep -Fq 'the report of the secret scan cannot be read' <<< "$said" && ! grep -Fq 'write failed' <<< "$said"; then
+        pass "the log names the secret scan and no failed write"
+    else
+        fail "the log does not name the secret scan, or it names a write that was never tried"
+    fi
+    rm -rf "$sb"
+}
+test_unreadable_scan_report
 
 test_harness_fixture() {
     local name="$1" fixture="$2" event="$3" reply="$4" sb note log wrong
@@ -1080,7 +1117,11 @@ printf 'o1\n' > "$SB/proj/old.txt"
     printf '{"timestamp":"2026-06-17T00:01:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a0","new_string":"a1"}}]}}\n' "$SB/proj"
     printf '{"timestamp":"2026-06-17T00:02:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s/b.txt","content":"b1"}},{"type":"tool_use","name":"Read","input":{"file_path":"%s/old.txt"}}]}}\n' "$SB/proj" "$SB/proj"
     printf '{"timestamp":"2026-06-17T00:03:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a1","new_string":"a1"}},{"type":"text","text":"Committed both files."}]}}\n' "$SB/proj"
+    printf '{"timestamp":"2026-06-17T00:02:30Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s/listed/blood-test.md","content":"x"}},{"type":"tool_use","name":"Edit","input":{"file_path":"%s/marked/deep/diagnosis.md"}}]}}\n' "$SB" "$SB"
 } > "$SB/transcript.jsonl"
+mkdir -p "$SB/listed" "$SB/marked/deep" "$SB/home/.config/claude-glm"
+: > "$SB/marked/.salus"
+printf '%s\n' "$SB/listed" > "$SB/home/.config/claude-glm/phi-roots"
 run_hook "$SB" >/dev/null
 NOTE="$(find "$SB/vault" -name '*.md' -print)"
 FILES_SEC="$([ -f "$NOTE" ] && note_section "$NOTE" "Files Touched")"
@@ -1088,9 +1129,9 @@ if [ -f "$NOTE" ] && printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`a.txt\`" &&
     printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`b.txt\`" &&
     printf '%s\n' "$FILES_SEC" | grep -Fq -- "- commit \`" &&
     printf '%s\n' "$FILES_SEC" | grep -Fq -- "\`feat: the session commit ![x](http://example.invalid/p.png)\`" &&
-    ! printf '%s\n' "$FILES_SEC" | grep -Eq 'unrelated|old\.txt|before the session|side only' &&
+    ! printf '%s\n' "$FILES_SEC" | grep -Eq 'unrelated|old\.txt|before the session|side only' && ! grep -Eq 'blood-test|diagnosis' "$NOTE" &&
     grep -Fxq 'files_touched: 2' "$NOTE"; then
-    pass "Files Touched lists the two edited files and the session commit, not the unrelated dirty files"
+    pass "Files Touched lists the two edited files and the session commit, not the unrelated dirty files or files in private health folders"
 else
     fail "Files Touched wrong (got: $FILES_SEC)"
 fi

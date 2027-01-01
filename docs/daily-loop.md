@@ -17,11 +17,11 @@ This page has two routes. Take the one that matches where you work.
 
 | You work in | Take | What your repo has |
 |---|---|---|
-| your own repo, with himmel installed by `himmelctl install` or `adopt.sh` | [the adopter route](#adopter-route-your-own-repo), seven short steps | The worktree scripts, the `commit-msg` and `pre-push` git hooks, the edit-on-main guard and the merge gate. No review-owed marker, no attestation trailers, and few of the slash commands (which ones: [commands-catalog.md](commands-catalog.md#which-commands-reach-an-adopted-repo)). |
-| a checkout of himmel itself | [the contributor walkthrough](#contributor-walkthrough-the-full-loop-in-a-himmel-checkout) | The four pre-commit hooks, cross-model review before opening a PR, and PR CI. |
+| your own repo, with himmel installed by `himmelctl install` or `adopt.sh` | [the adopter route](#adopter-route-your-own-repo), seven short steps | The worktree scripts, the `commit-msg` and `pre-push` git hooks, the edit-on-main guard and the merge gate. Few of the slash commands (which ones: [commands-catalog.md](commands-catalog.md#which-commands-reach-an-adopted-repo)). |
+| a checkout of himmel itself | [the contributor walkthrough](#contributor-walkthrough-the-full-loop-in-a-himmel-checkout) | The four pre-commit hooks, a reader and a judge before the PR opens, PR CI, and GitHub merges. |
 
-The agent loop (chief, workers, judges) is drawn out
-in [the development graph](guide/dev-graph.html).
+The steps of a change, and what decides each, are drawn out in
+[How a change ships](guide/how-a-change-ships.html).
 
 ---
 
@@ -37,7 +37,7 @@ script or git call, so you can run any of them yourself too.
 
 1. **Cut a worktree.** An edit on the default branch is refused by the
    `block-edit-on-main` hook: that is the guard telling Claude where to work,
-   not a fault (the contributor walkthrough's step 1 shows the message).
+   not a fault ([the message](#1-work-in-a-worktree-not-on-main)).
    Claude runs `bash scripts/worktree.sh new feat/<slug>`, which prints the
    worktree path; the script does not move a running session, so restart
    `claude` inside that path.
@@ -52,8 +52,9 @@ script or git call, so you can run any of them yourself too.
 5. **Wait for CI** with `bash scripts/check-ci.sh <pr>`. Exit 0 means every
    check is green and no review thread is unresolved.
 6. **Merge** with `gh pr merge --squash`. The installed merge gate refuses
-   while CI is red or pending or a reviewer finding is open ([step 8](#8-merge)
-   lists the gates). The first adoption PR is merged by you outside Claude
+   while CI is red or pending, while a review comment is open, and when the PR
+   changes one of the files that guard your project
+   ([every check it makes](guide/how-a-change-ships.html)). The first adoption PR is merged by you outside Claude
    ([install.md](setup/install.md#what-you-are-opting-into)).
 7. **Prune** with `bash scripts/clean.sh`, which removes worktrees whose PR merged.
 
@@ -64,20 +65,21 @@ Slash commands in an adopted repo: `/cr-scores`, `/cr-tune`,
 `/handover-setup` need the `handover` plugin ([how to add it](setup/install.md)).
 `/worktree`, `/clean` and `/check-ci` are not among them; steps 1, 5 and 7 above are their scripts. The bare
 `/pr-check` is not there either, but the `himmel-ops` plugin carries a
-`himmel-ops:pr-check` skill that reviews your branch before you open the PR.
+`himmel-ops:pr-check` skill: a reader and a judge look at your branch before you
+open the PR. You start it yourself; nothing refuses a PR that had no review.
 
 ---
 
 ## Contributor walkthrough: the full loop in a himmel checkout
 
 This walks one complete loop, a toy change from worktree creation
-to handover, and explains every hook and gate you will hit along the way.
+to handover, and explains every check you will meet along the way.
 By the end you will have run the real workflow on a real branch.
 
 This is the solo loop. Day to day you mostly type the goal and the slash
 commands (`/worktree`, `/clean`, `/handover`); Claude runs the
 git and `gh` commands shown here. They are spelled out so you can recognise
-each gate when it fires, and run a step by hand when you want to.
+each step, and run one by hand when you want to.
 
 ---
 
@@ -99,11 +101,15 @@ The ticket moves with the work. With the `ticket` step in
 
 ---
 
-## 1. First touch on main — the block-edit-on-main surprise
+## 1. Work in a worktree, not on main
 
-Before you create a worktree, try editing a file in the primary checkout
-(i.e., while Claude's working directory is the repo root with `HEAD ==
-main`). The edit never happens. Claude sees:
+One change, one branch, one worktree, so the primary checkout stays on a
+known-good main. In a himmel checkout this is a rule
+([AGENTS.md](../AGENTS.md)): no guard stops an edit on main there, and GitHub
+refuses the push to it.
+
+In your own project a guard does stop it. When Claude tries to edit a file
+while the repo root is on `main`, the edit never happens and Claude sees:
 
 ```
 ⛔ block-edit-on-main: refusing to edit `docs/contributing.md` — its repo is on main/master.
@@ -117,11 +123,8 @@ Feature work must go in a worktree per CLAUDE.md. To start one:
 
 The full message goes on to list the bypasses
 ([below](#bypassing-the-main-guard)). It comes from a **PreToolUse hook**
-(`scripts/hooks/block-edit-on-main.sh`) that fires on every
-Edit/Write/MultiEdit tool call and exits 2, so Claude sees the error and the
-edit is dropped. Read it as the workflow naming where to work: one change, one
-branch, one worktree, so the primary checkout stays on a known-good main. The
-next step does exactly what the message says.
+(`scripts/hooks/block-edit-on-main.sh`) that the install adds to your project.
+The next step does exactly what the message says.
 
 ---
 
@@ -137,8 +140,7 @@ branch `docs/daily-loop`. Branch names must be `type/slug`
 (for example `feat/foo`, `docs/bar`).
 
 You now have an isolated copy of the repo. Claude's file operations in
-this session target the worktree path, not the primary checkout, so the
-`block-edit-on-main` hook no longer fires.
+this session target the worktree path, not the primary checkout.
 
 To prune old merged-PR worktrees at the same time, use `/clean_garden
 docs/daily-loop` (runs prune then create). To only prune
@@ -155,20 +157,16 @@ add one line:
 <!-- toy change for daily-loop walkthrough -->
 ```
 
-`block-edit-on-main` no longer blocks you inside a worktree, but other hooks
-still watch edits: `orchestrator-inline-guard`, `shadow-ledger` and
-`check-hook-file-parse` also run on Edit/Write and stay silent on a
-well-formed docs change.
-
 > **Code changes start with a failing test.** For a bug fix or a feature,
 > write the test that shows the problem first and watch it fail, then make
-> the change and watch it pass. The review in step 6 runs every suite that
-> references a file you touched (`scripts/cr/impacted-suites.sh`), so a
-> change that breaks a neighbour shows up before the PR opens.
+> the change and watch it pass. The pull request runs every suite that
+> belongs to a file you touched (`scripts/ci/pick-tests.sh`), so a
+> change that breaks a neighbour shows up there.
 
 ### Bypassing the main guard
 
-Some work belongs on main: an emergency hotfix, or a personal vault or state
+This is for your own project, where the guard of step 1 runs. Some work
+belongs on main: an emergency hotfix, or a personal vault or state
 repo you always commit to directly. Two switches cover them, and neither is
 for a feature change.
 
@@ -252,113 +250,45 @@ for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks settle.
 
 ---
 
-## 7a. Review on the pull request: CodeRabbit and the review gate
+## 7a. Review comments on the pull request
 
-Two kinds of reviewer look at a change:
+The review itself is step 6 and is over before the pull request opens. On the
+pull request **CodeRabbit**, a GitHub App, can add its own look: it posts review
+threads. A thread it posts must be resolved before the merge: fix it in a
+commit, or reply with why it is fixed elsewhere, moved to a ticket, or wrong,
+and resolve the thread. When CodeRabbit is absent, skipped or rate-limited, you
+do not wait for it.
 
-- **Pre-push review** runs in step 6 (the cross-model reader and judge side by
-  side before push; for repositories using the `/pr-check` critic panel,
-  `scripts/handover/critics.json` configures its reviewers and `claude_floor`
-  fallback).
-- **CodeRabbit** is a GitHub App. It reviews the PR after `gh pr create`,
-  posts review threads and a `CodeRabbit` commit status, and is read by
-  `check-ci.sh` and the merge gate through `scripts/lib/coderabbit-signal.sh`. A repo
-  without the App is detected (`git config --local himmel.coderabbit`,
-  `scripts/lib/coderabbit-available.sh`) and its CodeRabbit gate is a no-op.
-
-**Today CodeRabbit is a best-effort reviewer.** A thread it posts must be
-resolved before the merge: fix it in a commit, or reply with why it is fixed
-elsewhere, deferred to a ticket, or wrong, and resolve the thread. A finding
-outside the diff (in the review body, with no thread) needs a recorded
-disposition at that head instead. But when CodeRabbit is absent, skipped or
-rate-limited, `check-ci.sh` and the merge gate print a NOTE and carry on:
-an unavailable CodeRabbit never makes you wait.
-
-### Reviewer modes
-
-Every reviewer, a row of `scripts/handover/critics.json`, has a **mode** in
-config: `hard`, `best-effort` or `advisory`. The merge gate holds each one to its
-mode at the PR's head. A `hard` reviewer must pass, and one that is unavailable
-holds the merge. A `best-effort` reviewer holds it only on a posted, open
-finding. An `advisory` reviewer's findings print a NOTE until its measured
-precision reaches `advisory_precision_floor`. The full table, the reviewer states
-(unavailable, absent, not selected) and the config error for a set with no hard
-reviewer: [Reviewer modes](configuration.md#reviewer-modes).
-
-**As shipped:** `codex` hard and required, `coderabbit` best-effort. Claude
-has no row of its own: it steps in as the `claude_floor` critic when codex is
-out of quota or no other critic could answer.
-
-**Change a mode for one machine** in the overlay `scripts/cr/critics.local.json`
-(gitignored), one row per reviewer you change:
-
-```json
-{ "panel": [
-  { "slug": "coderabbit", "drop": true }
-] }
-```
-
-That row drops CodeRabbit, which gives a codex-only gate. To make CodeRabbit
-hard instead, give its row `"mode": "hard"`. A `required` row cannot be dropped, and a row or
-a mode that cannot be read is a config error, not a silent fallback.
-
-**On a rate limit.** A rate-limited best-effort CodeRabbit is relaxed: the head
-moves on once the hard reviewers pass. If CodeRabbit posts later, its threads
-still have to be resolved before the merge. A **hard** reviewer that is rate
-limited or out of credit holds the head; the levers are to restore the lane, or,
-if you choose, to set that reviewer to `best-effort` in the overlay for
-the duration.
-
-### CI starts every job at once
-
-A push (or a reopened pull request) starts every CI job in one run: the cheap
-checks (`plan`, `ci-quick`, `lint` and `plugin-version-bump`) and the heavy jobs
-(the shell-unit shards and the bun, node, lanes-and-trust, hook-lib and
-observability-and-himmelctl suites) together,
-so a head goes green or red as fast as its slowest job. The first failing job
-cancels the rest of the run, and the run reads failed. The cost is that heavy
-runner minutes are spent before review: a head a reviewer then sends back has
-already paid for them.
-
-The review gate blocks the merge (step 8), not the start of CI.
+In your own project the merge gate reads each reviewer's **mode** as well:
+`hard`, `best-effort` or `advisory`. What each one holds, and how you change it
+for one machine: [Reviewer modes](configuration.md#reviewer-modes).
 
 ---
 
 ## 8. Merge
 
-Once CI is green and review threads are resolved:
+In a himmel checkout GitHub merges. Turn it on once, right after the pull
+request is open:
 
 ```
-gh pr merge --squash
+gh pr merge --squash --auto
 ```
 
-A `PreToolUse` hook (`block-unresolved-cr-merge.sh`) refuses `gh pr merge`
-until four gates pass:
+GitHub squash-merges into main when the required checks are green and every
+review thread is resolved. A change from outside or from a robot account also
+waits for the operator's approval. Nobody signs anything, and a chief's workers
+use the same road.
 
-1. every **hard** reviewer in `scripts/handover/critics.json` passes at the head,
-   and no reviewer has an open finding: no unresolved CodeRabbit thread, no
-   undisposed CodeRabbit body finding, no open critic finding. A
-   **best-effort** reviewer (CodeRabbit, as shipped) that is pending, rate
-   limited or absent prints a NOTE and does not block
-   ([reviewer modes](configuration.md#reviewer-modes));
-2. the head SHA has green overall CI (no failing or pending check or status);
-3. in a chief-spawned worker, a chief GO file matches the head SHA;
-4. a PR touching a CI trust path (`scripts/ci/ci-trust-paths.txt`) carries a
-   trust-reviewed GO and is merged pinned to its head.
+In your own project Claude runs `gh pr merge --squash` and the merge gate looks
+at the pull request first. It refuses while CI is not green or a review comment
+is open, and it refuses a change to the files that guard your project: that one
+you merge yourself, at your Git host or in your own terminal. A missing `/pr-check`
+of the last commit is only a note, unless your own settings
+([reviewer modes](configuration.md#reviewer-modes)) ask for that review. If a chief started
+the session, the gate also asks for the chief's go-ahead. Every check in order:
+[How a change ships](guide/how-a-change-ships.html).
 
-Gates 3 and 4 fail closed. Gates 1 and 2 have session bypasses set in the
-launching shell (`CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1`;
-`"review": "no_code_review"` or `CR_PROFILE=none` also skips gate 1), and an
-API error while evaluating them fails open. A broken reviewer config (no hard
-reviewer, a bad `mode`) fails gate 1 closed.
-
-The branch is squash-merged into main. The worktree is now stale.
-
-Chief workers do not call `gh pr merge`; they merge through
-`merge-on-green.sh` on a GO file. If main's latest CI run is red, that script
-still merges a PR whose own checks are green and notes the red main in its
-output; it refuses when it cannot read main's latest completed run. The chief verifies each PR with `ready-check.sh` before it
-writes that GO.
+The worktree is now stale.
 
 ---
 
@@ -366,10 +296,8 @@ writes that GO.
 
 A merge does not close the ticket by itself. If the PR finishes the ticket,
 move it to Done and note the PR number and merge commit on it; if work
-remains, leave it open. `merge-on-green.sh --jira-transition` closes the
-first `[KEY]` in the PR title at merge, only when you pass the flag, and
-not when the brief document declares `> **Completes ticket:** no`;
-the `ticket` step in `HIMMEL_INITIATIVE` does it for you.
+remains, leave it open. The `ticket` step in `HIMMEL_INITIATIVE` does it for
+you.
 
 ---
 
@@ -406,7 +334,7 @@ command: it recovers an interrupted session. `/handover repos` browses the
 registry.
 
 What an adopted project of your own gets of `/handover` is in
-[getting-started.md](getting-started.md#your-first-loop).
+[install.md](setup/install.md#minimal-config).
 
 Full handover internals:
 [docs/internals/handover-system.md](internals/handover-system.md).
@@ -417,15 +345,15 @@ Full handover internals:
 
 ```
 # find or file the ticket       # 0. start from a ticket
-/worktree docs/<slug>           # 2. create worktree (1 was the main-guard refusal)
+/worktree docs/<slug>           # 2. create worktree (1 is why)
 # edit files                    # 3. make the change
 git add …                       # (stage the change)
 git commit -m "type: message"   # 4. commit (four pre-commit hooks run)
 # run proof and end-to-end check # 5. verify before review
-# start reader and judge        # 6. cross-model reader + judge side by side
+# start reader and judge        # 6. reader and judge side by side
 git push -u origin <branch>     # 7. push and open PR (gh pr create)
-# resolve CodeRabbit threads    # 7a. review on the PR (the review gate)
-# wait for CI, then merge       # 8. merge (check-ci.sh; merge gates fire)
+# resolve CodeRabbit threads    # 7a. review comments on the PR
+gh pr merge --squash --auto     # 8. GitHub merges when its checks are green
 # move the ticket               # 8a. close the ticket
 /clean                          # 9. prune merged worktree
 /handover                       # 10. snapshot session state
@@ -435,7 +363,7 @@ git push -u origin <branch>     # 7. push and open PR (gh pr create)
 
 ## Hook and gate reference
 
-The hooks this walkthrough hit are each explained at the step where they fire.
+The checks this walkthrough meets are each explained at their step.
 The live inventory is the `PreToolUse` arrays of `.claude/settings.json`, the
 commit-stage gate ids in `.pre-commit-config.yaml`, and pull-request CI.
 
