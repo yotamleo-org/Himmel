@@ -10,7 +10,7 @@ import { isHimmelOrigin, run } from './coderabbit-local.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DAY_MS = 24 * 3600 * 1000;
-const PASS_MS = 5 * 60 * 1000; // no look starts later: the pulse ends the step after 20 minutes, the longest look so far took 9
+const PASS_MS = 5 * 60 * 1000; // no look starts later: the pulse ends the step after 20 minutes, the longest look so far took 11
 const PASSED = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
 const TOLD = new Set(['critical', 'major', 'minor']);
 const FIELDS = 'number,isDraft,isCrossRepository,headRefOid,mergeable,author,statusCheckRollup';
