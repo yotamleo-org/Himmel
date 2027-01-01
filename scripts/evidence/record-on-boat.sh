@@ -113,8 +113,9 @@ else
             and (. as $m | .starts | .extraStarts as $e | .enforced == true
                 and ($e == "fail" and .nextStartUSD == 0
                     or $e == "pay" and (.nextStartUSD | money)
-                        and ($m | left) - .nextStartUSD > 2
-                        and ((has("extraDayCapUSD") | not)
+                        and (($m | left) - .nextStartUSD > 2
+                            or .nextStartUSD == 0 and $m.overageUSD == 0 and ($m | (([.allowanceUSD - spent, 0] | max) + left) * 1000000 | round) > 2000000
+                        ) and ((has("extraDayCapUSD") | not)
                             or (.extraDayUSD | type == "number") and (.extraDayCapUSD | type == "number")
                                 and .extraDayUSD + .nextStartUSD <= .extraDayCapUSD))))' >/dev/null || refuse "no-sandbox-available"
     id="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log" | jq -er .id)" || {

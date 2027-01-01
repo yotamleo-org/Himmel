@@ -24,7 +24,8 @@ policy_on() { printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HO
 policy_on
 
 T="$W/tree"
-mkdir -p "$T/scripts/cr" "$T/scripts/lib" "$T/scripts/guardrails"
+mkdir -p "$T/scripts/cr" "$T/scripts/lib" "$T/scripts/guardrails" "$T/scripts/handover"
+cp "$HERE/../handover/single-family.sh" "$T/scripts/handover/"
 for f in "$HERE"/*.sh "$HERE"/*.js "$HERE"/*.cjs "$HERE"/*.json; do
     case "$f" in */test-*) continue ;; esac
     [ -f "$f" ] && cp "$f" "$T/scripts/cr/"
