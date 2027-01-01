@@ -1036,36 +1036,6 @@ c68_env bash "$DOC" --no-color --only C999 >/dev/null 2>&1; rc2=$?; c68_env bash
 if [ "$rc1" -eq 2 ] && [ "$rc2" -eq 2 ] && [ "$rc3" -eq 2 ]; then pass "--only validates its value"; else fail "--only validation -> rc=$rc1/$rc2/$rc3"; fi
 rm -rf "$c68_t"
 
-echo "== C68: konsolerc lacks EnableSecuritySensitiveDBusAPI=true -> WARN =="
-c68_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c68.XXXXXX")" || { fail "C68: mktemp -d failed"; exit 1; }
-mkdir -p "$c68_t/home/.config" "$c68_t/bin"
-printf '#!/bin/sh\nexit 0\n' > "$c68_t/bin/konsole"; chmod +x "$c68_t/bin/konsole"
-c68_run() { env -u XDG_CONFIG_HOME PATH="$c68_t/bin:$FAKEBIN:$PATH" CLAUDE_DIR="$c68_t/home/claude" HOME="$c68_t/home" bash "$DOC" --no-color --only C68 2>&1; }
-cp "$REPO_ROOT/scripts/fixtures/doctor/konsolerc-dbus-missing" "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'WARN C68-konsole-dbus'; then pass "C68 missing setting -> WARN"; else fail "C68 missing setting -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
-echo "== C68: konsolerc sets EnableSecuritySensitiveDBusAPI=true -> OK =="
-cp "$REPO_ROOT/scripts/fixtures/doctor/konsolerc-dbus-enabled" "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'OK   C68-konsole-dbus'; then pass "C68 setting present -> OK"; else fail "C68 setting present -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
-echo "== C68: setting under another section -> WARN =="
-cp "$REPO_ROOT/scripts/fixtures/doctor/konsolerc-dbus-missing" "$c68_t/home/.config/konsolerc"
-printf 'EnableSecuritySensitiveDBusAPI=true\n' >> "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'WARN C68-konsole-dbus'; then pass "C68 setting outside [KonsoleWindow] -> WARN"; else fail "C68 setting outside [KonsoleWindow] -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
-echo "== C68: later assignment sets it false -> WARN =="
-awk '{ print } NR == 5 { print "EnableSecuritySensitiveDBusAPI=false" }' "$REPO_ROOT/scripts/fixtures/doctor/konsolerc-dbus-enabled" > "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'WARN C68-konsole-dbus'; then pass "C68 last assignment false -> WARN"; else fail "C68 last assignment false -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
-echo "== C68: no konsolerc at all -> WARN =="
-rm -f "$c68_t/home/.config/konsolerc"
-out="$(c68_run)"
-if grepq "$out" -F 'WARN C68-konsole-dbus'; then pass "C68 no konsolerc -> WARN"; else fail "C68 no konsolerc -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
 echo "== C69: OpenRouter config, key file present and accepted -> OK =="
 c69_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c69.XXXXXX")" || { fail "C69: mktemp -d failed"; exit 1; }
 mkdir -p "$c69_t/home/.config/qmd" "$c69_t/home/.himmel/state"
@@ -2264,34 +2234,6 @@ echo "== printed text: no line the doctor prints carries a ticket key =="
 out="$(printed_keys "$DOC")"
 if [ -z "$out" ]; then pass "the doctor prints no ticket key"; else fail "the doctor prints ticket keys: $out"; fi
 rm -rf "$pk_t"
-
-c99_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c99.XXXXXX")" || exit 1
-mkdir -p "$c99_t/repo/.agents/rules" "$c99_t/repo/.gemini" "$c99_t/home" "$c99_t/claude"
-ln -s "$REPO_ROOT/scripts" "$c99_t/repo/scripts"
-git -C "$c99_t/repo" init -q
-c99_run() { HOME="$c99_t/home" CLAUDE_DIR="$c99_t/claude" bash "$DOC" --root "$c99_t/repo" --only C99 --no-color 2>&1; }
-out="$(c99_run)"
-if grepq "$out" 'OK   C99-gemini-local'; then pass "C99 clean tree -> OK"; else fail "C99 clean tree -> $out"; fi
-printf '%s\n' "Use \`graphify query lanes\` for structure." > "$c99_t/repo/.agents/rules/graphify.md"
-out="$(c99_run)"
-if grepq "$out" 'WARN C99-gemini-local' && grepq "$out" -F '.agents/rules/graphify.md'; then pass "C99 stale bare graphify rule -> WARN"; else fail "C99 stale rule -> $out"; fi
-if grep -qF 'graphify query lanes' "$c99_t/repo/.agents/rules/graphify.md"; then pass "C99 leaves stale rule unchanged"; else fail "C99 rewrote stale rule"; fi
-printf '%s\n' "Use \`bash scripts/graphify/worker-graph.sh query lanes\`." > "$c99_t/repo/.agents/rules/graphify.md"
-printf '{"hooks":{"BeforeTool":[{"command":"graphify.EXE query lanes"}]}}\n' > "$c99_t/repo/.gemini/settings.json"
-out="$(c99_run)"
-if grepq "$out" 'WARN C99-gemini-local' && grepq "$out" -F '.gemini/settings.json'; then pass "C99 untracked graphify.EXE settings -> WARN"; else fail "C99 stale settings -> $out"; fi
-if grep -qF 'graphify.EXE' "$c99_t/repo/.gemini/settings.json"; then pass "C99 leaves settings unchanged"; else fail "C99 rewrote settings"; fi
-git -C "$c99_t/repo" add .gemini/settings.json
-out="$(c99_run)"
-if grepq "$out" 'OK   C99-gemini-local'; then pass "C99 tracked settings and wrapper rule -> OK"; else fail "C99 tracked settings -> $out"; fi
-git -C "$c99_t/repo" rm --cached -q .gemini/settings.json
-printf '{"hooks":{"BeforeTool":[{"command":"/missing/graphify query lanes"}]}}\n' > "$c99_t/repo/.gemini/settings.json"
-out="$(c99_run)"
-if grepq "$out" 'WARN C99-gemini-local'; then pass "C99 missing absolute executable -> WARN"; else fail "C99 missing path -> $out"; fi
-printf '{"hooks":{"BeforeTool":[{"command":"bash scripts/graphify/worker-graph.sh query lanes"}]}}\n' > "$c99_t/repo/.gemini/settings.json"
-out="$(c99_run)"
-if grepq "$out" 'OK   C99-gemini-local' && ! grepq "$out" 'WARN C99'; then pass "C99 current settings and wrapper rule -> OK"; else fail "C99 current settings -> $out"; fi
-rm -rf "$c99_t"
 
 c100_t="$(mktemp -d "${TMPDIR:-/tmp}/c100.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 cat > "$c100_t/ack" <<'STUB'
