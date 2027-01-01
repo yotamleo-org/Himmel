@@ -3381,12 +3381,16 @@ POLICY
         run -- true
         check "no maxCredit, the plan has room: runs: $why" said "provider=instabox"
     done
-    for why in '.cost.costUSD = 2' '.cost.costUSD = 7.5' "$pay | .cost.costUSD = 6 | .cost.overageUSD = 2" '.cost.costUSD = 4 | .cost.remainingUSD = 9'; do
+    for why in '.cost.costUSD = 2' '.cost.costUSD = 7.5' "$pay | .cost.costUSD = 6 | .cost.overageUSD = 2" '.cost.costUSD = 4 | .cost.remainingUSD = 9' \
+        '.cost.costUSD = 4 | .cost.creditsUSD = 0' '.cost.costUSD = 4 | .cost.remainingUSD = 1'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no maxCredit, the plan is used up, bought credit is there: $why" rc_is 125
         check "no maxCredit, the plan is used up: names the setting" said "bought credit is used only when maxCredit is set"
     done
+    jq 'del(.cost.costUSD)' "$F/free" >"$F/usage"
+    run -- true
+    check "no maxCredit, the cost cannot be read: refused" rc_is 125
     jq '.maxCredit = 10' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
     jq '.cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
