@@ -298,6 +298,8 @@ const STATE_NOTE: Record<string, string> = { idle: "Its agent is idle", parked: 
 const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
+/** The sources that say whether somebody works on a ticket. */
+const ROW_SOURCES: SrcId[] = ["jira", "db", "t3", "github", "git"];
 
 const RESIDUAL_LABEL = /(^|-)residual(-|$)/;
 const isRemainder = (labels: string[]) => labels.includes("remainder");
@@ -313,13 +315,16 @@ function linesOf(rows: DbRow[], plain: (s: string) => string = (s) => s) {
   }));
 }
 
+/** A state word in front of the sentence, other than one that ends the work. */
+const SAYS_OPEN = /^(?!MERGED|LET GO|DONE)[A-Z]{2,}[A-Z ]*:/;
 const TYPED: Record<string, OrderState> = { merging: "in review", "being built": "being built" };
 /** What a line says about itself: what it waits for in plain words, and the state its chief typed. */
-function waitWords(body: DbRow["body"], plain: (s: string) => string): { wait?: string; typed?: OrderState } {
-  const wait = waitOf(typeof body.runs === "string" ? body.runs : ""), stage = stageOf(typeof body.sentence === "string" ? body.sentence : "", false).stage;
+function waitWords(body: DbRow["body"], plain: (s: string) => string): { wait?: string; typed?: OrderState; open?: true } {
+  const sentence = typeof body.sentence === "string" ? body.sentence : "";
+  const wait = waitOf(typeof body.runs === "string" ? body.runs : ""), stage = stageOf(sentence, false).stage;
   const [, kind, rest] = /^(merged|ended|word):(.+)$/.exec(wait ?? "") ?? [];
   const words = kind === "merged" ? `${rest} to be on main` : kind === "ended" ? "another session to end" : kind === "word" ? `word from ${rest}` : wait;
-  return { ...(words ? { wait: plain(words) } : {}), ...(stage && TYPED[stage] ? { typed: TYPED[stage] } : {}) };
+  return { ...(words ? { wait: plain(words) } : {}), ...(SAYS_OPEN.test(sentence) ? { open: true as const } : {}), ...(stage && TYPED[stage] ? { typed: TYPED[stage] } : {}) };
 }
 
 type Verdict = NonNullable<DbFacts["verdicts"]>[number];
@@ -455,6 +460,13 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   };
   const recordOf = recordsOf(f);
   const isOpenKey = (key: string) => { const i = issues.get(key); return !!i && isOpen(bucketOf(i)); };
+  const sourcesIn = (...states: Src["state"][]) => ROW_SOURCES.filter((id) => states.includes(f.sources[id].state)).map((id) => SOURCE_NAMES[id]).join(" and ");
+  const cannotRead = sourcesIn("error"), stillReading = sourcesIn("reading"), notHere = sourcesIn("absent", "disabled");
+  const workOn = (key: string) => (db?.rows ?? []).filter((r) => r.type === "work" && keysIn(String(r.body.where ?? "")).includes(key));
+  const openPieces = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "main" && p.state !== "letgo").map((p) => p.ticket));
+  /** True when something of a merged ticket is known to be open, or a source that would say so is unread. */
+  const hasRest = (key: string, step: StepId) => !!cannotRead || !!stillReading || step === "todo/part" || !!db?.partial.has(key) || openChildren.has(key) || holdsOf.has(key) || openPieces.has(key)
+    || issues.get(key)!.blockedBy.some(isOpenKey) || (sessions.get(key) ?? []).some((s) => s.kind !== "chief") || workOn(key).some((r) => ["open", "claimed", "running", "waiting"].includes(r.state));
   /** A ticket of any version; null = dropped, so it says nothing about its row. "waits" needs a known blocker or hold, never the mere lack of a sign of work. */
   const orderState = (key: string): OrderState | "unknown" | null => {
     const i = issues.get(key);
@@ -465,7 +477,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     if (step === "done/merged") return "merged";
     if (/^(review|checks|go)\//.test(step)) return "in review";
     if (step.startsWith("agent/")) return "being built";
-    if (step === "todo/part" || db?.partial.has(key) || f.git?.get(key)?.length) return "part on main";
+    if (f.git?.get(key)?.length) return hasRest(key, step) ? "part on main" : "merged";
+    if (step === "todo/part" || db?.partial.has(key)) return "part on main";
     return (step === "todo/waits" || i.blockedBy.some(isOpenKey) || holdsOf.has(key)) && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
   };
   /** The state of the open rest; the tickets that are on main are counted beside it. */
@@ -481,12 +494,29 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     if (open.length) return `${open.join(", ")} to be on main`;
     return keys.some((k) => holdsOf.has(k)) ? "a hold on the ticket" : undefined;
   };
+  const whyNotKnown = (keys: string[]) => {
+    if (!keys.length) return "the line names no ticket and no state";
+    if (cannotRead) return `${cannotRead} could not be read`;
+    if (stillReading) return `still reading ${stillReading}`;
+    const missing = f.jira ? keys.filter((k) => !issues.has(k)).length : 0;
+    if (missing) return keys.length === 1 ? "its ticket is not in the Jira copy" : `${missing} of its ${keys.length} tickets ${missing === 1 ? "is" : "are"} not in the Jira copy`;
+    return notHere ? `no sign of work on it, and ${notHere} cannot be seen here` : "no sign of work on it";
+  };
+  /** The reason given when the work was let go, else how the ticket was closed. */
+  const whyLetGo = (keys: string[]) => [...new Set(keys.map((k) => {
+    const why = workOn(k).find((r) => r.body.end === "letgo" && r.body.why)?.body.why, i = issues.get(k)!;
+    return why ? plain(String(why)) : `closed in Jira as ${i.res || i.sn}`;
+  }))].join("; ");
   /** Every row says a state. A row stays when its tickets say nothing, so the numbers on the page are the record's. */
-  const withState = <T extends { keys: string[]; wait?: string; typed?: OrderState }>({ typed, wait, ...r }: T) => {
+  const withState = <T extends { keys: string[]; wait?: string; typed?: OrderState; open?: true }>({ typed, open, wait, ...r }: T) => {
     const states = r.keys.map(orderState).filter((s) => s !== null), merged = states.filter((s) => s === "merged").length;
-    const state = rowState(states) ?? (r.keys.length && !states.length ? "let go" : wait ? "waits" : typed ?? "not known");
+    const toClose = r.keys.filter(isOpenKey).length, known = rowState(states);
+    const state = (known === "merged" && toClose && (open || wait) ? "part on main" : known) ?? (r.keys.length && !states.length ? "let go" : wait ? "waits" : typed ?? "not known");
     const on = wait ?? (state === "waits" ? blockedOn(r.keys) : undefined);
-    return { ...r, state, ...(on && state !== "merged" && state !== "let go" ? { wait: on } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
+    const closing = state !== "merged" || !toClose ? undefined : r.keys.length === 1 ? "its ticket to be closed" : `${plural(toClose, "ticket", "tickets")} to be closed`;
+    const why = state === "not known" ? whyNotKnown(r.keys) : state === "let go" ? whyLetGo(r.keys) : undefined;
+    const unread = state === "not known" && r.keys.length > 0 && !!(cannotRead || stillReading);
+    return { ...r, state, ...(why ? { why } : {}), ...(unread ? { unread: true as const } : {}), ...(closing ? { wait: closing } : {}), ...(on && state !== "merged" && state !== "let go" ? { wait: on } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
   };
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];
   const placed = linesOf(lines, f.plain);

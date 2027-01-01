@@ -230,7 +230,7 @@ function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
   if (isTopNow || (fasterTwin?.stage && RUN_STATES.has(fasterTwin.stage)) || ((row.place ?? "front") === "front" && fasterTwin?.who && fasterTwin.state === "running")) {
     return { bucket: "runs", stateLabel: silent ? "silent" : (fasterTwin?.stage || "running") };
   }
-  return { bucket: "nobody", stateLabel: "nobody has it" };
+  return { bucket: "nobody", stateLabel: row.unread ? "not known" : "nobody has it" };
 }
 
 function ticketBucket(m, t) {
@@ -253,7 +253,7 @@ function orderItems(rawOrder, ctx) {
   for (const [idx, row] of rawOrder.entries()) {
     const parsed = parseFrontNote(row.note ?? "");
     const fasterTwin = ctx.consumeFasterMirror(row);
-    if (row.state === "merged" || parsed.state === "merged") continue;
+    if ((row.state === "merged" && !row.wait) || parsed.state === "merged") continue;
     if (!ctx.orderInVersion(row)) continue;
     const placeGroup = row.place ?? "front";
     const isParked = placeGroup === "parked" || row.state === "let go" || parsed.state === "let go";
@@ -261,6 +261,7 @@ function orderItems(rawOrder, ctx) {
     const linkedAudits = isParked ? [] : ctx.consumeOrderAudits(row, matched);
     const { bucket, stateLabel } = orderBucket(row, parsed, matched, fasterTwin, ctx.topNowSet.has(normTitle(row.title)));
     const section = bucket === "parked" ? "parked" : placeGroup;
+    const reason = !row.why ? "" : stateLabel === "not known" ? `Not known: ${row.why}` : row.state === "let go" && parsed.state !== "let go" ? `Let go: ${row.why}` : "";
     if (section === "front" || section === "behind") rankCounter[section] = (rankCounter[section] ?? 0) + 1;
     const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
     if (bucket !== "parked") for (const k of keys) ctx.coveredTickets.add(k);
@@ -275,8 +276,8 @@ function orderItems(rawOrder, ctx) {
       bucket,
       stateLabel,
       priority: parsed.priority,
-      note: parsed.text,
-      onMain: row.onMain ?? "",
+      note: [parsed.text, reason].filter(Boolean).join(" · "),
+      onMain: row.onMain ?? (row.state === "merged" ? "on main" : ""),
       moved: section === "behind" && ctx.movedSet.has(row.title),
       who,
       busy: isParked ? false : (matched.some((w) => w.busy) || ctx.hasLiveSession(keys)),

@@ -387,14 +387,62 @@ test("14220: a line says its state and what it waits for, and a ticket named onl
   expect(got).toEqual([["a", "waits", "PROJ-9 to be on main"], ["b", "being built", undefined], ["c", "not known", undefined]]);
 });
 
-test("14220: a merged open ticket is on main in part, and a backlog ticket with a blocker or a hold waits", () => {
+test("14220: a merged ticket that is still open counts as on main, and a backlog ticket with a blocker or a hold waits", () => {
   const line = (id: string, rank: number, tickets: string) => ({ id, type: "line", state: "front", owner: "lead", changed: "", body: { rank, what: id, tickets } });
   const backlog = { sn: "Backlog", cat: "To Do" };
   const rows = [line("merged", 1, "PROJ-1"), line("blocked", 2, "PROJ-2"), line("held", 3, "PROJ-3")];
   const f = world([{ k: 1 }, { k: 2, ...backlog, blockedBy: ["PROJ-4"] }, { k: 3, ...backlog }, { k: 4 }], {
     db: db({ rows, holds: [{ ticket: "PROJ-3", kind: "operator", reviewBy: null }] }), git: new Map([["PROJ-1", [{ number: 7, title: "", at: "2026-01-14T09:00:00Z" }]]]),
   });
-  expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([["merged", "part on main", undefined], ["blocked", "waits", "PROJ-4 to be on main"], ["held", "waits", "a hold on the ticket"]]);
+  expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([["merged", "merged", "its ticket to be closed"], ["blocked", "waits", "PROJ-4 to be on main"], ["held", "waits", "a hold on the ticket"]]);
+});
+
+const orderLine = (id: string, rank: number, tickets: string, body: Record<string, unknown> = {}) => ({ id, type: "line", state: "front", owner: "lead", changed: "", body: { rank, what: id, tickets, ...body } });
+const workRow = (id: string, state: string, body: Record<string, unknown>) => ({ id, type: "work", state, owner: null, changed: "", body: { text: id, ...body } });
+const onMain = (...keys: string[]) => new Map(keys.map((k, i) => [k, [{ number: i + 1, title: "", at: "2026-01-14T09:00:00Z" }]]));
+
+test("14220: a merged ticket with an open rest says part on main, and a row that names it only in its text changes nothing", () => {
+  const open = ["PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5", "PROJ-6", "PROJ-7"];
+  const f = world([{ k: 1 }, { k: 2 }, { k: 3, labels: ["phase:build"] }, { k: 4 }, { k: 5, blockedBy: ["PROJ-9"] }, { k: 6 }, { k: 7 }, { k: 8 }, { k: 9 }, { k: 10, parent: "PROJ-4" }, { k: 11, ...DONE }], {
+    git: onMain(...open, "PROJ-8"),
+    db: db({ partial: new Set(["PROJ-1"]), holds: [{ ticket: "PROJ-6", kind: "operator", reviewBy: null }], rows: [
+      ...open.map((k, i) => orderLine(k, i + 1, k)), orderLine("closed in parts", 8, "PROJ-8,PROJ-11"), orderLine("typed", 9, "PROJ-8", { sentence: "NOBODY: the second half" }), orderLine("closed", 10, "PROJ-11"),
+      workRow("w1", "open", { where: "PROJ-2" }), workRow("w2", "open", { text: "see PROJ-8", where: "the docs" }), workRow("w3", "done", { where: "PROJ-8", end: "done" }),
+    ] }),
+    t3: [node("Design PROJ-7")],
+  });
+  expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([
+    ...open.map((k) => [k, "part on main", undefined]),
+    ["closed in parts", "merged", "1 ticket to be closed"], ["typed", "part on main", undefined], ["closed", "merged", undefined],
+  ]);
+});
+
+test("14220: a let-go row says why, from its work row or from how the ticket was closed", () => {
+  const wont = { sn: "Won't Do", cat: "Done" };
+  const f = world([{ k: 1, ...wont }, { k: 2, ...wont }, { k: 3, ...wont, res: "Duplicate" }], { db: db({ rows: [
+    orderLine("with a reason", 1, "PROJ-1"), orderLine("status only", 2, "PROJ-2"), orderLine("both", 3, "PROJ-1,PROJ-3"),
+    workRow("w1", "done", { where: "PROJ-1", end: "letgo", why: "the school uses another calendar" }),
+  ] }) });
+  expect(build(f).model.order!.rows.map((r) => [r.state, r.why])).toEqual([
+    ["let go", "the school uses another calendar"], ["let go", "closed in Jira as Won't Do"], ["let go", "the school uses another calendar; closed in Jira as Duplicate"],
+  ]);
+});
+
+test("14220: a row that is not known names the source that could not be read", () => {
+  const rows = [orderLine("quiet", 1, "PROJ-1"), orderLine("no ticket", 2, ""), orderLine("not copied", 3, "PROJ-1,PROJ-99")];
+  const got = (states: Partial<Record<SrcId, Src["state"]>>) => build(world([{ k: 1 }], { db: db({ rows }), sources: { ...SOURCES, ...Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state, stale: false }])) } })).model.order!.rows.map((r) => [r.state, r.why, r.unread]);
+  const line = ["not known", "the line names no ticket and no state", undefined];
+  expect(got({})).toEqual([["not known", "no sign of work on it", undefined], line, ["not known", "1 of its 2 tickets is not in the Jira copy", undefined]]);
+  const broken = ["not known", "the live sessions and GitHub could not be read", true];
+  expect(got({ t3: "error", github: "error" })).toEqual([broken, line, broken]);
+  expect(got({ github: "reading" })[0]).toEqual(["not known", "still reading GitHub", true]);
+  expect(got({ t3: "absent" })[0]).toEqual(["not known", "no sign of work on it, and the live sessions cannot be seen here", undefined]);
+  expect(got({ promises: "error" })[0]).toEqual(["not known", "no sign of work on it", undefined]);
+});
+
+test("14220: a merged open ticket is not called on main while a source that could name its rest is unread", () => {
+  const f = world([{ k: 1 }], { git: onMain("PROJ-1"), db: db({ rows: [orderLine("a", 1, "PROJ-1")] }), sources: { ...SOURCES, t3: { state: "error", stale: false } } });
+  expect(build(f).model.order!.rows.map((r) => [r.state, r.wait])).toEqual([["part on main", undefined]]);
 });
 
 test("pull row matching GitHub head is accepted while db prs lags, active queue holds apply, and old merge_queue entries do not apply without a pull row", () => {

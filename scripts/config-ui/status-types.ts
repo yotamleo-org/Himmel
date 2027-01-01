@@ -61,7 +61,7 @@ export type Work = { total: number; offRows: number[] | null; prState?: Record<n
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
 export type OrderState = "waits" | "being built" | "in review" | "merged" | "part on main" | "let go" | "not known";
 export type OrderPlace = "front" | "behind" | "parked";
-export type Order = { title: string; rows: { title: string; state?: OrderState; wait?: string; onMain?: string; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
+export type Order = { title: string; rows: { title: string; state?: OrderState; why?: string; unread?: true; wait?: string; onMain?: string; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
 /** The top of the first view. moved = in front at some time in the last two days and now behind. changed = the last write that moved a line. */
 export type Top = { heading: string | null; front: { title: string; note?: string; now?: true }[]; moved: string[] | null; parked: string[]; changed: { at: string; why: string } | null };
 export type OtherLive = { key: string; title: string; version: string; step: StepId; prs: Pr[]; sessions: Session[]; changed: string; type?: string; priority?: string; area?: string; labels?: string[]; parent?: string | null; jira?: string; promise?: number; owed?: number; dropped?: true };

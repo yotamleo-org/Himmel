@@ -727,6 +727,50 @@ test("lines placed with the shift command stand in front, behind and parked", as
   expect(problems).toEqual([]);
 });
 
+if (!OWN) test("14220: every line says why it waits, was let go or is not known", async ({ page }) => {
+  await open(page, "jira");
+  const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "desk"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.locator(name.endsWith("now") ? '[data-block="now-list"]' : ".w21-order").screenshot({ path: join(process.env.E2E_SHOTS, `14220-${name}.png`) });
+  };
+  writeIssue(scratchDir, { ...JIRA[4], status: "To Do", category: "To Do" });
+  writeIssue(scratchDir, { ...JIRA[6], key: "PROJ-30", title: "Send a fax", status: "Won't Do", category: "Done" });
+  writeIssue(scratchDir, { ...JIRA[6], key: "PROJ-31", title: "Find an event" });
+  shift("--front", "Find an event quickly", "--tickets", "PROJ-31");
+  shift("--front", "Send the month as a fax", "--tickets", "PROJ-30");
+  shift("--front", "Read an event file from a phone", "--tickets", "PROJ-5");
+  const box = page.locator(".w21-order"), now = (text: string) => page.locator('[data-block="now-list"] li[data-work]', { hasText: text }), line = (text: string) => box.locator("li", { hasText: text });
+  const load = async (name: string) => { await page.reload(); await settled(page); await view(page, name); };
+  await load("breakdown");
+  await shot("lines-breakdown");
+  await view(page, "now");
+  await page.locator('[data-nf="all"]').click();
+  await shot("lines-now");
+  await expect(now("Read an event file from a phone").locator(".w21-tag")).toHaveText("waits for its ticket to be closed");
+  await expect(now("Read an event file from a phone")).toContainText("on main");
+  await expect(now("Find an event quickly").locator(".w21-tag")).toHaveText("nobody has it");
+  await page.locator('[data-nf="parked"]').click();
+  await shot("let-go-now");
+  await expect(now("Send the month as a fax")).toContainText("Let go: closed in Jira as Won't Do");
+  await view(page, "breakdown");
+  await expect(line("Read an event file from a phone").locator("[data-state]")).toHaveText("merged");
+  await expect(line("Send the month as a fax")).toContainText("Let go: closed in Jira as Won't Do");
+
+  const t3 = join(scratchDir, "no-t3", "userdata");
+  mkdirSync(t3, { recursive: true });
+  writeFileSync(join(t3, "statev2.sqlite"), "this is no database");
+  await expect(async () => {
+    await load("breakdown");
+    await expect(line("Find an event quickly")).toContainText("Not known: the live sessions could not be read", { timeout: 2_000 });
+  }).toPass({ timeout: 40_000 });
+  await shot("source-broken-breakdown");
+  await view(page, "now");
+  await page.locator('[data-nf="all"]').click();
+  await shot("source-broken-now");
+  await expect(now("Find an event quickly").locator(".w21-tag")).toHaveText("not known");
+  await expect(now("Find an event quickly")).toContainText("the live sessions could not be read");
+});
+
 test("a line with a typed wait reads as waiting in the work rows", async ({ page }) => {
   await open(page, "populated");
   const run = (script: string, ...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state", script), ...args],

@@ -1326,6 +1326,26 @@ test("Now deduplicates realistic order, synthetic faster mirror, cap, multi-piec
   expect(filterNowItems(items, { nq: "L2" }).shown.map((x) => x.title)).toEqual(["Bundle export fixes"]);
 });
 
+test("14220: Now says why a line is let go or not known, and keeps a merged line until its ticket is closed", () => {
+  const m = { ...withWork({ running: [], waiting: [], dropped: [], faster: [] }), tickets: [], top: null, order: { title: "The order of work", rows: [
+    { title: "On main", place: "front", state: "merged", wait: "its ticket to be closed", keys: ["PROJ-1"] },
+    { title: "Closed", place: "front", state: "merged", keys: ["PROJ-2"] },
+    { title: "Source broken", place: "front", state: "not known", why: "the live sessions could not be read", unread: true, keys: ["PROJ-3"] },
+    { title: "Source broken, chief wrote", place: "front", state: "not known", why: "the live sessions could not be read", unread: true, note: "NEXT: Low, after the print.", keys: ["PROJ-4"] },
+    { title: "Quiet", place: "front", state: "not known", why: "no sign of work on it", keys: ["PROJ-5"] },
+    { title: "Closed unbuilt", place: "front", state: "let go", why: "closed in Jira as Duplicate", note: "BEING BUILT: half done", keys: ["PROJ-6"] },
+    { title: "Chief let it go", place: "front", state: "let go", why: "closed in Jira as Duplicate", note: "LET GO: superseded.", keys: ["PROJ-7"] },
+  ] } };
+  expect(nowItems(m).map((x) => [x.title, x.stateLabel, x.note, x.onMain])).toEqual([
+    ["On main", "waits for its ticket to be closed", "", "on main"],
+    ["Source broken", "not known", "Not known: the live sessions could not be read", ""],
+    ["Source broken, chief wrote", "next", "after the print.", ""],
+    ["Quiet", "nobody has it", "", ""],
+    ["Closed unbuilt", "let go", "half done · Let go: closed in Jira as Duplicate", ""],
+    ["Chief let it go", "let go", "superseded.", ""],
+  ]);
+});
+
 test("Now names every pull request on hold across repos, running CI, otherLive, and unread sources", () => {
   const heldPr1 = { repo: "example/repo", number: 12, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-2", pullStep: "Checks running", hold: { reason: "Waiting for schema migration", who: "the chief", since: ago(5) }, scope: "here" };
   const heldPr2 = { repo: "example/other", number: 12, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-3", pullStep: "Waiting for you", who: "you", since: ago(2), note: "Needs your approval on export format", scope: "elsewhere" };
