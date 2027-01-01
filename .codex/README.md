@@ -49,8 +49,8 @@ full compat matrix.
   shows each line as an entry of its own. A missing list, a line or a tool pattern
   that cannot be read, a tool that no line covers and a line that does not finish
   in its seconds each refuse a tool call before it runs; on a lifecycle entry they
-  report a hook failure. The seconds need the program `timeout`; without it (plain
-  macOS) only the limit of the entry holds. Keep the seconds of every line below
+  report a hook failure. `timeout` keeps the seconds, or `perl` where that
+  is missing (plain macOS); with neither, no check runs and the call is refused. Keep the seconds of every line below
   the limit of its entry. `himmel-doctor` (C148) warns when a file in this folder
   was changed in the checkout and is not the one of main.
 - **`run-hook.sh`** — the shell wrapper every entry invokes. Codex injects no

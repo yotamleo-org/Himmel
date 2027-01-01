@@ -338,7 +338,7 @@ _hook_trust_check() {
     esac
     hooks_json="$primary/.codex/hooks.json"
     [ -f "$hooks_json" ] || { echo "dispatch-codex-exec.sh: the primary checkout $primary has no .codex/hooks.json - the lane would run with no himmel hook chain" >&2; return 1; }
-    if [ "$wt" != "$primary" ]; then
+    if [ "$wt" != "$primary" ] && { [ -e "$wt/.codex/hook-chains.conf" ] || [ ! -f "$primary/.codex/hook-chains.conf" ]; }; then
         if [ ! -f "$wt/.codex/hooks.json" ] || ! cmp -s "$wt/.codex/hooks.json" "$hooks_json"; then
             echo "$wt/.codex/hooks.json differs from (or is missing beside) the primary checkout's $hooks_json: codex runs the PRIMARY's hooks in a linked worktree, so the hooks in effect are not the ones this worktree carries" >&2
             return 1

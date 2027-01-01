@@ -223,6 +223,14 @@ if command -v perl >/dev/null 2>&1; then
   full="$PATH"
   export PATH="$TMP_ROOT/plain"
   limits_hold "without the timeout program"
+  rm "$TMP_ROOT/plain/perl"
+  stub one.sh
+  printf 'before 20 Bash: one.sh\nafter 20 .*: one.sh\n' > "$CONF"
+  ask PreToolUse
+  if [ "$RC" -eq 0 ] && denied "no verdict from one.sh (limit 20 s, end 127)"; then ok "with neither program the call is refused at once"; else bad "with neither program (rc=$RC out=$OUT err=$ERR)"; fi
+  ask PostToolUse
+  case "$ERR" in *"neither timeout nor perl is here"*) said=1 ;; *) said=0 ;; esac
+  if [ "$RC" -eq 1 ] && [ "$said" -eq 1 ]; then ok "with neither program the reason is said after a call"; else bad "with neither program after a call (rc=$RC out=$OUT err=$ERR)"; fi
   export PATH="$full"
 fi
 
@@ -303,7 +311,7 @@ ask PreToolUse Bash "$LINKED"
 if denied "one says no"; then ok "a forbidden call is refused there"; else bad "a forbidden call there (rc=$RC out=$OUT err=$ERR)"; fi
 rm "$CONF"
 ask PreToolUse Bash "$LINKED"
-if [ -z "$RAN" ] && [ "$RC$OUT" != 0 ]; then ok "without any list nothing passes"; else bad "without any list (rc=$RC out=$OUT ran=$RAN)"; fi
+if [ "$RC" -eq 2 ] && [ -z "$OUT$RAN" ] && [[ $ERR == *"the old starter does not know"* ]]; then ok "without any list its own starter is asked, and its refusal stands"; else bad "without any list (rc=$RC out=$OUT ran=$RAN)"; fi
 ask PreToolUse Bash "$TMP_ROOT/outside"
 if [ "$RC" -eq 0 ] && [ -z "$RAN" ] && jq -e '.decision == "block"' >/dev/null 2>&1 <<< "$OUT"; then ok "outside a checkout the call is refused"; else bad "outside a checkout (rc=$RC out=$OUT)"; fi
 

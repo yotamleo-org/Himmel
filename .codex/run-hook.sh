@@ -76,7 +76,10 @@ within() {
       alarm $seconds;
       waitpid $pid, 0;
       exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
-  else shift; "$@"; fi
+  else
+    echo "himmel: neither timeout nor perl is here, so no check can keep its time limit" >&2
+    return 127
+  fi
 }
 ask_chains() {
   local i="$1"

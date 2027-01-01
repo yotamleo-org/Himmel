@@ -1219,10 +1219,16 @@ run_trust "$PRIM_WT"
 assert_rc 2 "18h a worktree whose chain list differs from the primary refuses" "rc=$RC out=$OUT"
 case "$OUT" in *"hook-chains.conf differs"*) pass "18h refusal names the list";; *) fail "18h out: $OUT";; esac
 rm "$PRIM_WT/.codex/hook-chains.conf"
+cp "$TMP/real-hooks.good" "$PRIM_WT/.codex/hooks.json"
 : > "$LOG"
 run_trust "$PRIM_WT"
-assert_rc 2 "18i a worktree without the chain list refuses" "rc=$RC out=$OUT"
-case "$OUT" in *"hook-chains.conf differs"*) pass "18i refusal names the list";; *) fail "18i out: $OUT";; esac
+assert_rc 0 "18i a worktree from before the chain list runs the primary's checks and dispatches" "rc=$RC out=$OUT"
+mv "$PRIM/.codex/hook-chains.conf" "$TMP/prim-chains.away"
+: > "$LOG"
+run_trust "$PRIM_WT"
+assert_rc 2 "18j the same worktree beside a primary without a list refuses" "rc=$RC out=$OUT"
+mv "$TMP/prim-chains.away" "$PRIM/.codex/hook-chains.conf"
+cp "$REAL_HOOKS" "$PRIM_WT/.codex/hooks.json"
 cp "$REAL_CHAINS" "$PRIM_WT/.codex/"
 
 SHAPE_WT="$TMP/.claude/worktrees/shape-wt"

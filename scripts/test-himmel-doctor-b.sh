@@ -2766,6 +2766,10 @@ git -C "$t/live" update-ref refs/remotes/origin/main HEAD
 git -C "$t/live" reset -q --hard "$here"
 out="$(c148_live)" || true
 if grepq "$out" -F 'main has newer Codex checks than this checkout: .codex/hook-chains.conf'; then pass "C148 a checkout behind main's list says so"; else fail "C148 behind main -> $out"; fi
+git -C "$t/live" checkout -q origin/main -- .codex
+git -C "$t/live" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm 'the same change, picked'
+out="$(c148_live)" || true
+if ! grepq "$out" -F 'newer Codex checks' && ! grepq "$out" -F 'not the ones of main'; then pass "C148 a branch that took the same list over is quiet"; else fail "C148 the same list on a branch -> $out"; fi
 rm -rf "$t"
 
 echo "== C151: the doctor says when Codex cannot sign in to the qmd server =="

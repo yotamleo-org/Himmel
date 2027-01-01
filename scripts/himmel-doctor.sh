@@ -6375,7 +6375,8 @@ check_c147_statechart_renderer() { statechart_check_renderer; }
 check_c148_codex_hook_trust() {
     local id=C148-codex-hook-trust node_bin out rc=0 kind a b c d e rows=0
     local fix="open codex in ${STATION_ROOT:-$REPO_ROOT} (the primary checkout), run /hooks, review and approve; then: bash scripts/himmel-doctor.sh --only C148"
-    if a="$(git -C "$REPO_ROOT" merge-base HEAD origin/main 2>&1)" && b="$(git -C "$REPO_ROOT" diff --name-only "$a" -- .codex 2>&1)"; then
+    if b="$(git -C "$REPO_ROOT" diff --name-only origin/main -- .codex 2>&1)" && [ -z "$b" ]; then :
+    elif a="$(git -C "$REPO_ROOT" merge-base HEAD origin/main 2>&1)" && b="$(git -C "$REPO_ROOT" diff --name-only "$a" -- .codex 2>&1)"; then
         [ -z "$b" ] || emit WARN "$id" "the Codex checks of this checkout are not the ones of main, these files were changed here: ${b//$'\n'/ }" \
             "look at it: git -C $(printf '%q' "$REPO_ROOT") diff $a -- .codex; if nobody meant it, take the files of main back"
         b="$(git -C "$REPO_ROOT" diff --name-only "$a" origin/main -- .codex 2>&1)" && [ -z "$b" ] \
