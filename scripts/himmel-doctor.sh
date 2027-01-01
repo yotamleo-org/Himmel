@@ -3028,14 +3028,24 @@ check_c83_qmd_embed_backlog() {
     _qmd_switched_off C83-qmd-embed-backlog "backlog" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     local f="${HIMMEL_DOCTOR_QMD_REINDEX_STATE:-$(dirname "$idx")/reindex-state}"
-    local rc remaining err ts
+    local rc remaining err ts sizes name was now accept shrunk=0
+    for sizes in "$(dirname "$idx")"/*.shrunk; do
+        [ -s "$sizes" ] || continue
+        accept="bash scripts/luna/qmd-reindex.sh --accept-sizes"
+        if [ "$sizes" != "${idx%.sqlite}.shrunk" ]; then name="${sizes##*/}"; accept="$accept --index ${name%.shrunk}"; fi
+        while IFS=$'\t' read -r name was now; do
+            shrunk=1
+            emit WARN C83-qmd-embed-backlog "the search collection \"$name\" had $was documents and $now at the last count, so a search there can miss what was written" \
+                "$accept   # only if the drop is intended; otherwise bring the files back and run bash scripts/luna/qmd-reindex.sh"
+        done < "$sizes"
+    done
     [ -f "$f" ] || return 0
     rc="$(sed -n 's/^rc=//p' "$f" | head -1)"
     remaining="$(sed -n 's/^remaining=//p' "$f" | head -1)"
     err="$(sed -n 's/^last_error=//p' "$f" | head -1)"
     ts="$(sed -n 's/^ts=//p' "$f" | head -1)"
     if [ "$rc" = 0 ]; then
-        emit OK C83-qmd-embed-backlog "the last qmd reindex${ts:+ ($ts)} embedded every content hash"
+        [ "$shrunk" -eq 1 ] || emit OK C83-qmd-embed-backlog "the last qmd reindex${ts:+ ($ts)} embedded every content hash"
         return 0
     fi
     case "$remaining" in
@@ -5072,7 +5082,7 @@ check_c80_status_drift() {
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
-        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; for a new one use the check button on the Board page"
+        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; to get a new one, $refresh"
         return 0
     fi
     parts=""
@@ -5080,9 +5090,9 @@ check_c80_status_drift() {
     [ "$trans" -eq 0 ] || parts="$parts${parts:+, }$trans transient"
     rows_word=rows; [ "$real" -ne 1 ] || rows_word=row
     if [ "$real" -gt 0 ] && [ "$(jq -r '.mode' <<< "$s")" = team ]; then
-        emit INFO C80-status-drift "team mode: $real real $rows_word → Tidy up"
+        emit INFO C80-status-drift "team mode: $real real $rows_word"
     elif [ "$real" -gt 0 ]; then
-        emit WARN C80-status-drift "$real real $rows_word, single-user, file $hm (sdrift=$sd${parts:+; }$parts) → #/board?tab=tidy"
+        emit WARN C80-status-drift "$real real $rows_word, single-user, file $hm (sdrift=$sd${parts:+; }$parts)" "$refresh"
     elif [ -n "$parts" ]; then
         emit INFO C80-status-drift "0 real rows, file $hm ($parts)"
     else
