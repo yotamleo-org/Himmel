@@ -100,7 +100,7 @@ change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
 | --- | --- | --- |
 | `kind` | all, required | `local-vm`, `ssh`, `google`, `boat` or `instabox`; each at most once |
 | `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers; for `boat` counted for each pool name. The last check has no day number of its own: with no `boat` `startsPerDay` the Boat account's limits are the only ones, and it asks for no start Boat lists as paid; InstaBox keeps its own money rules |
-| `maxCredit` | `instabox` | the most credit, in dollars, the test pool may ever see used |
+| `maxCredit` | `instabox` | the most credit, in dollars, the test pool may ever see used; without it the pool starts there only when a monthly spend cap (the most a month's use may go past the plan) is set at InstaBox |
 | `never` | `boat`, `instabox` | work that may not go there: `unpublished` (a commit the public `origin` does not have), `internal` (`INTERNAL` in a branch name or commit message) |
 | `ssh`, `port`, `identity`, `t3EnvironmentId` | `ssh` | the target; the T3 environment id only checks its identity |
 | `org`, `repository`, `policyDir` | `instabox`, required | workspace, public repository URL, folder of your send rules |

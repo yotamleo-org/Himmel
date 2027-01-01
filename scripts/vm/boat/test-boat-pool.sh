@@ -3371,10 +3371,13 @@ POLICY
     echo '{"limits":{"spendCapUSD":0}}' >"$F/workspace"
     run -- true
     check "a spend cap of 0 is a cap: runs" said "provider=instabox"
+    jq '.cost.remainingUSD = null' "$F/free" >"$F/usage"
+    run -- true
+    check "no figure for the spend cap: runs" said "provider=instabox"
     jq '.cost.remainingUSD = 2.5' "$F/free" >"$F/usage"
     run -- true
     check "the spend cap leaves enough: runs" said "provider=instabox"
-    for why in '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"'; do
+    for why in '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"' '.cost.remainingUSD = false' '.cost.remainingUSD = 2.1 | .cost.extraStartsUSD = 0 | .cost.starts.extraMonthUSD = 0.15'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "the spend cap is near or unreadable: $why" rc_is 125

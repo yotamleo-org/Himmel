@@ -8,13 +8,13 @@ def money: type == "number" and . >= 0;
 def figures:
     .cost
     | (if has("extraStartsUSD") then .extraStartsUSD elif .starts.extraMonthUSD == 0 then 0 else null end) as $rated
-    | select(all(.allowanceUSD, .creditsUSD, .costUSD, .overageUSD, .starts.extraMonthUSD, $rated, .remainingUSD // 0; money))
+    | select(all(.allowanceUSD, .creditsUSD, .costUSD, .overageUSD, .starts.extraMonthUSD, $rated, (.remainingUSD | if . == null then 0 else . end); money))
     | ([.starts.extraMonthUSD - $rated, 0] | max) as $unrated
     | (.costUSD + $unrated) as $spent
     | ([.allowanceUSD - $spent, 0] | max) as $allowance
     | (.creditsUSD - ([$spent - ([.allowanceUSD, .costUSD] | max), 0] | max)) as $credit
     | {$allowance, $credit, $unrated, past_plan: ($spent - .allowanceUSD),
-        left: ([$allowance + $credit, .remainingUSD // empty] | min * 1000000 | round / 1000000)};
+        left: ([$allowance + $credit, (.remainingUSD | values - $unrated)] | min * 1000000 | round / 1000000)};
 
 # Reads `instabox workspace get <org> --json`: the monthly spend cap, the most this month's use may go past the plan. Nothing when none is set.
 def spend_cap: .limits.spendCapUSD | select(money);

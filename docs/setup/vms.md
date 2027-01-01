@@ -235,7 +235,8 @@ whether extra starts are on or off, the next start must be free and each start
 window must have an included start left, so the included hour and day numbers
 are a limit, and `startsPerDay` can only lower the day. It also wants what is left of the
 allowance plus the credits above the reserve, and no overage; with extra starts on,
-prepaid credit above the reserve is enough by itself. It does not read the spending cap. It counts the whole
+prepaid credit above the reserve is enough by itself. What InstaBox says may still be used before the
+spend cap stops machines must be above the reserve too. It counts the whole
 workspace. Two computers that start at the same moment can both pass that count,
 and with extra starts on the service may then charge for the second start.
 When the included starts of a minute, an hour or a day are used up, the pool says which and when

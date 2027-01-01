@@ -354,7 +354,8 @@ plan() { jq -cn '{cost: {allowanceUSD: 100, costUSD: 1.2, creditRemainingUSD: 98
 reset; PLACE=instabox; plan .; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14687 a free start uses the plan's allowance, without prepaid credit" || bad "14687 free start on the plan (rc=$RC; got: $(head3))"
 for why in '.cost.costUSD = 98' '.cost.costUSD = 98.1 | .cost.creditsUSD = 0.1' '.cost.costUSD = 100' '.cost.starts.nextStartUSD = 0.05' 'del(.cost.starts.nextStartUSD)' \
-    '.cost.starts.nextStartUSD = "0"' '.cost.overageUSD = 0.1' '.cost.starts.extraDayUSD = 16' '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"'; do
+    '.cost.starts.nextStartUSD = "0"' '.cost.overageUSD = 0.1' '.cost.starts.extraDayUSD = 16' '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"' '.cost.remainingUSD = false' \
+    '.cost.remainingUSD = 2.1 | .cost.extraStartsUSD = 0 | .cost.starts.extraMonthUSD = 0.15'; do
     reset; PLACE=instabox; plan "$why"; refused_before "14687 on the plan, refused: $why" no-sandbox-available
 done
 full='.cost.starts |= (.extraStarts = "fail" | .nextStartUSD = null | .windows = [{window: "day", used: 2500, included: 2500, max: 2500, freesAt: "2027-01-02T00:00:00Z"}])'
