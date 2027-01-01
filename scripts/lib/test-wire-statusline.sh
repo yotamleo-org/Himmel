@@ -196,7 +196,8 @@ printf '{"display":{"showPromptCache":false}}\n' > "$cfg16/claude-hud.json"
 seed_hud_cache "$hud16"
 CLAUDE_CONFIG_DIR="$cfg16" bash "$HELPER" "$s16" "$REPO_ROOT" >/dev/null
 [ ! -e "$hud16/transcript-cache" ] || fail "18: a stale hud config did not trigger the purge"
-[ "$(jq -r .display.showPromptCache "$cfg16/claude-hud.json")" = "true" ] || fail "18: hud config not refreshed"
+[ "$(jq -c '[.display.showPromptCache, .display.timeFormat]' "$cfg16/claude-hud.json")" = '[false,"absolute"]' ] \
+  || fail "18: the user's value is gone, or a missing key was not added"
 echo "ok 18 a changed hud config drops the cache state"
 
 mkdir -p "$hud16/data/speed-cache" "$hud16/stripped"
@@ -332,7 +333,7 @@ seed_hud_cache "$hud24"
   wire_statusline "$s24" "$REPO_ROOT"
 ) >/dev/null || fail "24: sourced wire_statusline failed under dotglob"
 [ -f "$cfg24/claude-hud.json" ] || fail "24: the staged config was purged under dotglob — nothing published"
-[ "$(jq -r .display.showPromptCache "$cfg24/claude-hud.json")" = "true" ] \
+[ "$(jq -r .display.customLineCommand "$cfg24/claude-hud.json")" = "bash \"$REPO_ROOT/scripts/statusline/hud-custom-lines.sh\"" ] \
   || fail "24: the published config under dotglob is not this clone's"
 [ ! -e "$hud24/transcript-cache" ] || fail "24: the purge itself did not run under dotglob"
 echo "ok 24 the purge skips the staged config even with dotglob set"
@@ -390,7 +391,7 @@ PATH="$mv_bin27:$PATH" CLAUDE_CONFIG_DIR="$cfg27" bash "$HELPER" "$s27" "$REPO_R
 [ "$(jq -r .statusLine.command "$s27")" = "$old27" ] \
   || fail "27: precondition — the settings publish is what failed, so the OLD command must still be wired"
 [ -z "$(find "$proj27/.claude" -name '.settings-write.*')" ] || fail "27: a staged settings file was left behind"
-[ "$(jq -r .display.showPromptCache "$cfg27/claude-hud.json")" = "true" ] \
+[ "$(jq -r .display.timeFormat "$cfg27/claude-hud.json")" = "absolute" ] \
   || fail "27: the config publish ran first, so it should have landed"
 [ ! -e "$hud27/transcript-cache" ] || fail "27: the purge runs before either publish and should have happened"
 
@@ -506,9 +507,46 @@ bk33="$(printf '%s' "$row33" | jq -r .pre.backup)"
 [ "$([ -f "$bk33" ] && sha_of "$bk33")" = "$seed33" ] || fail "33: the backup does not hold the user's prior config bytes ($bk33)"
 [ "$(printf '%s' "$row33" | jq -r .post.sha)" = "$(sha_of "$cfg33/claude-hud.json")" ] \
   || fail "33: post.sha does not match the config that was published"
-[ "$(jq -r .display.customLineCommand "$cfg33/claude-hud.json")" != "echo mine" ] \
-  || fail "33: behaviour changed — the install must still overwrite the config"
-echo "ok 33 a replaced hud config is recorded and its prior bytes are backed up"
+[ "$(jq -c '[.display.customLineCommand, .display.showPromptCache, .display.timeFormat]' "$cfg33/claude-hud.json")" = '["echo mine",false,"absolute"]' ] \
+  || fail "33: the user's own values are gone, or a missing key was not added"
+echo "ok 33 the user's hud values stay, missing keys are added, and the prior bytes are backed up"
+
+wire_case() {
+  local name="$1"
+  c33="$TMP/$name"; mkdir -p "$c33/plugins/claude-hud" "$c33/p"
+  [ "$2" = - ] || printf '%s\n' "$2" > "$c33/claude-hud.json"
+  [ "$3" = - ] || printf '%s\n' "$3" > "$c33/plugins/claude-hud/config.json"
+  err33="$(CLAUDE_CONFIG_DIR="$c33" bash "$HELPER" "$c33/p/settings.json" "$REPO_ROOT" 2>&1 >/dev/null)" || fail "$name: wire failed: $err33"
+}
+ours33="bash \"$REPO_ROOT/scripts/statusline/hud-custom-lines.sh\""
+moved33='"customLineCommand":"bash \"/old/himmel/scripts/statusline/hud-custom-lines.sh\""'
+
+full33="$(sed "s#<himmel-path>#$REPO_ROOT#g" "$REPO_ROOT/marketplace/plugins/claude-hud/config/himmel-config.json" \
+  | jq -c '.display.showPromptCache = null | .display.timeFormat = "" | .display.sevenDayThreshold = 50 | .mine = [1]')"
+wire_case 33b "$full33" -
+[ "$(cat "$c33/claude-hud.json")" = "$full33" ] || fail "33b: a config that lacks nothing was rewritten: $(cat "$c33/claude-hud.json")"
+wire_case 33c '{"display":null,"mine":1}' -
+[ "$(jq -c . "$c33/claude-hud.json")" = '{"display":null,"mine":1}' ] || fail "33c: a switched-off section was filled"
+wire_case 33d "{\"display\":{$moved33,\"timeFormat\":\"relative\"}}" -
+[ "$(jq -r '.display | .customLineCommand + "|" + .timeFormat' "$c33/claude-hud.json")" = "$ours33|relative" ] \
+  || fail "33d: after a moved clone want the new path and the user's value: $(cat "$c33/claude-hud.json")"
+wire_case 33e '{not json' -
+[ "$(cat "$c33/claude-hud.json")" = '{not json' ] || fail "33e: an unreadable config was overwritten"
+case "$err33" in *"$c33/claude-hud.json holds no usable JSON"*) ;; *) fail "33e: no message names the file: $err33" ;; esac
+[ "$(jq -r .statusLine.type "$c33/p/settings.json")" = command ] || fail "33e: the statusLine was not wired"
+echo "ok 33b-33e own values, a switched-off section and an unreadable file stay; only himmel's own line is renewed"
+
+wire_case 33f - '{"display":{"timeFormat":"relative","customLineCommand":"echo mine"}}'
+[ "$(jq -c '.display | [has("timeFormat"), has("customLineCommand"), .contextValue]' "$c33/claude-hud.json")" = '[false,false,"both"]' ] \
+  || fail "33f: the new file hides values of the user's config.json: $(cat "$c33/claude-hud.json")"
+[ "$(jq -r .display.timeFormat "$c33/plugins/claude-hud/config.json")" = relative ] || fail "33f: the user's config.json changed"
+wire_case 33g - "{\"display\":{$moved33,\"timeFormat\":\"relative\"}}"
+[ "$(jq -r '.display | .customLineCommand + "|" + .timeFormat' "$c33/claude-hud.json")" = "$ours33|relative" ] \
+  || fail "33g: a value edited in himmel's older file was lost: $(cat "$c33/claude-hud.json")"
+[ ! -e "$c33/plugins/claude-hud/config.json" ] || fail "33g: himmel's older file was not removed"
+[ "$(hud_rows "33g/claude-hud.json" | jq -r '[.op, .pre.state] | join(",")')" = "replace,present" ] \
+  || fail "33g: the uninstall would delete the user's value: $(hud_rows "33g/claude-hud.json")"
+echo "ok 33f-33g values in the older config.json stay in force"
 
 cfg34="$TMP/cfg34"
 proj34="$TMP/proj34"; mkdir -p "$proj34/.claude"
