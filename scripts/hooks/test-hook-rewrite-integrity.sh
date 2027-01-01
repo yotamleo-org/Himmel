@@ -1392,7 +1392,7 @@ const lockDir = `${recordPath}.lock`;
 
 const realWrite = fs.writeFileSync;
 fs.writeFileSync = (file, ...rest) => {
-  if (String(file) === path.join(lockDir, 'owner')) {
+  if (typeof file === 'number' || String(file) === path.join(lockDir, 'owner')) {
     const err = new Error('ENOSPC: no space left on device');
     err.code = 'ENOSPC';
     throw err;
@@ -1443,6 +1443,12 @@ fs.mkdirSync = (dir, ...rest) => {
   }
   return made;
 };
+const realOpen = fs.openSync;
+fs.openSync = (file, ...rest) => {
+  if (mode !== 'full' || String(file) !== ownerFile) return realOpen(file, ...rest);
+  fs.writeFileSync(ownerFile, other);
+  throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+};
 const got = mod.acquireRecordLock(recordPath);
 const owner = fs.existsSync(ownerFile) ? fs.readFileSync(ownerFile, 'utf8') : '';
 const holder = owner === other ? 'other' : owner.startsWith(`pid=${process.pid}\n`) ? 'me' : 'nobody';
@@ -1454,6 +1460,7 @@ while IFS='|' read -r mode30 want30 label30; do
 done <<'ROWS30B'
 free|met=true got=true holder=me|a free lock is taken
 claimed|met=true got=false holder=other|a caller whose mkdir let two in keeps the lock it has signed
+full|met=true got=false holder=other|a failed open never removes the lock that the other caller signed just then
 gone|met=true got=true holder=me|a lock folder that the other caller took away again is made anew
 ROWS30B
 
