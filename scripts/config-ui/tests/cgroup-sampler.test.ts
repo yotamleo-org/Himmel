@@ -436,8 +436,6 @@ linux("14523: a VirtualBox machine that runs longer than ten minutes is named on
   expect(b.told).toEqual([]);
   at(10.5);
   at(11.5);
-  rmSync(b.h.samples);
-  at(12.5);
   expect(b.told).toEqual(['The VirtualBox machine test-machine-2 has been running on this computer for more than 10 minutes, started by "e21-worktrees" (thread-w).']);
   expect(lines(b.h.events).map((e) => [e.cause, e.unit, e.command])).toEqual([["machine", W, "VirtualBox machine test-machine-2"]]);
 });
