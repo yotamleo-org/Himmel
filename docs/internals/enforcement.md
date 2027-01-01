@@ -79,8 +79,8 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   (fails-open-on-unknown shape lint).
 - **Oxlint:** `scripts/lint/check-oxlint.mjs` with the rules in
   `scripts/lint/oxlintrc.json`: a complexity of at most 30, unused and undefined
-  names and bug-class rules, in every JavaScript and TypeScript file except build output,
-  fixtures and folders with a `VENDORED.md`. The `oxlint` lint of
+  names and bug-class rules, in every JavaScript and TypeScript file and every Node program without an ending, except build output,
+  fixtures and folders whose `VENDORED.md` is already on the base. The `oxlint` lint of
   `scripts/ci/lint-changed.sh` runs the base copy of both, so a change cannot
   weaken them for itself, and refuses only findings the base version of a
   touched file did not have; an older function above 30 may not grow. The full run on main (`--all`) refuses the rules

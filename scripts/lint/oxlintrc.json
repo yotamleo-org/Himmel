@@ -5,7 +5,7 @@
   "globals": { "Bun": "readonly", "HTMLRewriter": "readonly" },
   "rules": {
     "complexity": ["warn", { "max": 30 }],
-    "no-undef": "warn",
+    "no-undef": "error",
     "no-unused-vars": ["warn", { "args": "none", "caughtErrors": "none", "ignoreRestSiblings": true, "varsIgnorePattern": "^_" }],
     "accessor-pairs": "warn",
     "array-callback-return": "warn",
@@ -30,5 +30,8 @@
     "unicorn/no-new-buffer": "error",
     "unicorn/no-object-as-default-parameter": "warn",
     "unicorn/prefer-node-protocol": "warn"
-  }
+  },
+  "overrides": [
+    { "files": ["**/.claude/workflows/*.js"], "globals": { "agent": "readonly", "parallel": "readonly", "pipeline": "readonly", "phase": "readonly", "args": "readonly" } }
+  ]
 }

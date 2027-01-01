@@ -30,6 +30,8 @@ green() { check --base main && [ ! -s "$t/out" ]; }
 
 change unused tools/new.mjs "import fs from 'node:fs';" 'export const b = 1;'
 red "tools/new.mjs:1: Identifier 'fs' is imported but never used"; say $? "a name that nothing uses, in a folder no list names"
+change program tools/run '#!/usr/bin/env node' 'export const b = missing + 1;'
+red "tools/run:2: 'missing' is not defined"; say $? "a Node program whose name has no ending"
 change undefined tools/new.ts 'export const b = missing + 1;'
 red "tools/new.ts:1: 'missing' is not defined"; say $? "a name that does not exist"
 change same tools/new.js 'export const b = (x) => x === x;'
@@ -54,6 +56,8 @@ change fine tools/new.mjs 'export const b = 1;' 'try { b(); } catch (error) {}' 
 green; say $? "a caught error and a name with an underscore may stay unused"
 change foreign theirs/new.mjs 'const unused = 1;'
 green; say $? "a folder with a VENDORED.md is not ours"
+start self-made && mkdir own && echo text > own/VENDORED.md && echo 'const unused = 1;' > own/new.mjs && keep
+red 'own/new.mjs:1:'; say $? "a VENDORED.md that the change itself brings excuses nothing"
 change docs notes.md 'text'
 green; say $? "a change without such a file"
 
@@ -66,6 +70,8 @@ for answer in '' '{"diagnostics":[],"number_of_files":0}'; do
     printf '%s' "$answer" > "$t/answer"
     PATH=$t/bin:$PATH check --base main; [ "$?" = 2 ]; say $? "an OXLint that answers '$answer' is not a pass"
 done
+printf '#!/bin/sh\necho "{\\"diagnostics\\":[],\\"number_of_files\\":1}"\nexit 1\n' > "$t/bin/bun"
+PATH=$t/bin:$PATH check --base main; [ "$?" = 2 ] && grep -q 'ended with 1' "$t/out"; say $? "an OXLint that fails with an empty answer is not a pass"
 check --base no-such-commit; [ "$?" = 2 ]; say $? "a base that is not there is not a pass"
 check; [ "$?" = 2 ]; say $? "a call without a mode is not a pass"
 exit "$bad"
