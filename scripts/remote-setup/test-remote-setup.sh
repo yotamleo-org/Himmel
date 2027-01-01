@@ -514,7 +514,7 @@ case_status_guide_links_open_a_section_of_the_guide() {
     local link page anchor
     all_green
     run_sut --json "$T/in" status --json
-    check "each part has a guide link" eq "$(jq '[.parts[].guide | select(length > 0)] | length' "$T/out")" "$(jq '.parts | length' "$T/out")"
+    check "both parts have a guide link" eq "$(jq -r '[.parts[] | select(.guide | length > 0) | .part | tostring] | join(" ")' "$T/out")" "1 3"
     while IFS= read -r link; do
         page=${link%%#*}
         anchor=${link#"$page"}
