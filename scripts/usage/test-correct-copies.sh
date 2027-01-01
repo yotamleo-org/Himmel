@@ -389,6 +389,22 @@ check "no run read the original, one of two copies moved and grows: no call is l
 
 stopped() { STOP_AFTER="$2" STOP_SIGNAL="$3" node --require "$ROOT/stop.cjs" "$HERE/correct-copies.mjs" --store "$1" --projects "$P" --apply > /dev/null 2>&1; }
 unlock() { rm -f "$1/.lock/pid"; rmdir "$1/.lock"; }
+copy k; K="$ROOT/k/store"
+cat > "$ROOT/claim-race.cjs" <<'EOF'
+const fs = require('node:fs');
+const { syncBuiltinESMExports } = require('node:module');
+const mkdir = fs.mkdirSync;
+fs.mkdirSync = (path, ...args) => {
+  mkdir(path, ...args);
+  if (path === process.env.RACE_USAGE_LOCK) fs.writeFileSync(`${path}/pid`, 'shell owner\n', { flag: 'wx' });
+};
+syncBuiltinESMExports();
+EOF
+RACE_USAGE_LOCK="$K/.lock" node --require "$ROOT/claim-race.cjs" "$HERE/correct-copies.mjs" \
+  --store "$K" --projects "$P" --apply > "$ROOT/claim-race.out" 2>&1
+rc=$?
+check "copy correction refuses when a shell caller claims its freshly created directory" "1/shell owner/yes" \
+  "$rc/$(cat "$K/.lock/pid" 2>/dev/null)/$(grep -q 'store locked:' "$ROOT/claim-race.out" && echo yes || echo no)"
 for at in Z:apply /.commit:apply /.commit:collector .json:apply build-checkpoint.json:collector .commit.done:apply; do
   copy k; K="$ROOT/k/store"
   stopped "$K" "${at%%:*}" SIGKILL 2> /dev/null; rc=$?
