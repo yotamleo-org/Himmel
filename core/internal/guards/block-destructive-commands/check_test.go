@@ -42,14 +42,15 @@ func TestSameAnswerWithoutALibrary(t *testing.T) {
 		"scripts/hooks/lib/hook-jq.sh", "scripts/hooks/lib/guard-unwrap.sh",
 		"scripts/hooks/lib/shell-tokenize.sh", "scripts/guardrails/lib.sh",
 	}
+	home := map[string]string{"HOME": "/srv/u"}
 	calls := map[string]scripttest.Case{
 		"allowed":      {Tool: "Bash", Command: text("ls")},
 		"refused":      {Tool: "Bash", Command: text("git tag -d v1")},
 		"nested":       {Tool: "Bash", Command: text("bash -c 'git tag -d v1'")},
 		"nested twice": {Tool: "Bash", Command: text(`bash -c "bash -c 'git tag -d v1'"`)},
-		"scratch":      {Tool: "Bash", Command: text("rm -rf ~/himmel_tmp/a"), Env: map[string]string{"HOME": "/home/u"}},
-		"in a shell":   {Tool: "Bash", Command: text("bash -c 'rm -rf ~/himmel_tmp/a'"), Env: map[string]string{"HOME": "/home/u"}},
-		"behind one":   {Tool: "Bash", Command: text("echo ok && bash -c 'rm -rf ~/himmel_tmp/a'"), Env: map[string]string{"HOME": "/home/u"}},
+		"scratch":      {Tool: "Bash", Command: text("rm -rf ~/himmel_tmp/a"), Env: home},
+		"in a shell":   {Tool: "Bash", Command: text("bash -c 'rm -rf ~/himmel_tmp/a'"), Env: home},
+		"behind one":   {Tool: "Bash", Command: text("echo ok && bash -c 'rm -rf ~/himmel_tmp/a'"), Env: home},
 		"test port":    {Tool: "Bash", Command: text("ssh -p 2235 a@b true"), Env: map[string]string{"HIMMEL_CONSOLE_LEG": "1"}},
 		"guest":        {Tool: "Bash", Command: text("bash scripts/vm/guest-exec.sh box -- 'ls'")},
 		"other tool":   {Tool: "Read", Command: text("ls")},
