@@ -193,7 +193,7 @@ if ! { mkdir -p "$NEWREPO/glob" \
     echo "FAIL glob-pathspec fixture: cannot stage the tracked control"
     FAILED=$((FAILED + 1))
 elif ! printf '#!/usr/bin/env bash\necho hi\n' > "$GLOB_UNTRACKED_ABS" 2>/dev/null; then
-    echo "SKIP: filesystem rejects a literal '*' in a filename (e.g. Windows/NTFS) - glob-pathspec bypass fixture not applicable here" >&2
+    echo "SKIP: filesystem rejects a literal '*' in a filename - glob-pathspec bypass fixture not applicable here" >&2
 else
     chmod +x "$GLOB_UNTRACKED_ABS"
 
@@ -278,47 +278,6 @@ assert_rc "suite with tracked test-*.sh via absolute path" 0 "$RC"
 OUT=$(cd "$NEWREPO/glob" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via absolute path from a subdirectory cwd" 0 "$RC"
-
-case "$(uname -s 2>/dev/null)" in
-    MINGW*|MSYS*|CYGWIN*)
-        echo "SKIP 14: real Windows host - native cases above cover the mixed toplevel form"
-        ;;
-    *)
-        WINSTUB="$SCRATCH/winstub"
-        mkdir -p "$WINSTUB"
-        REAL_GIT=$(command -v git)
-        cat > "$WINSTUB/git" <<GITSTUB
-#!/bin/sh
-REAL="$REAL_GIT"
-if [ "\$1" = "-C" ]; then
-  d="\${2#D:}"; shift 2
-  exec "\$REAL" -C "\$d" "\$@"
-fi
-if [ "\$1" = "rev-parse" ] && [ "\$2" = "--show-toplevel" ]; then
-  out=\$("\$REAL" rev-parse --show-toplevel) || exit \$?
-  printf 'D:%s\n' "\$out"
-  exit 0
-fi
-exec "\$REAL" "\$@"
-GITSTUB
-        cat > "$WINSTUB/cygpath" <<'CYGSTUB'
-#!/bin/sh
-case "$1" in
-  -u) printf '%s\n' "${2#D:}" ;;
-  *)  printf '%s\n' "$2" ;;
-esac
-CYGSTUB
-        chmod +x "$WINSTUB/git" "$WINSTUB/cygpath"
-        mkdir -p "$SCRATCH/winstub-nocyg"
-        cp "$WINSTUB/git" "$SCRATCH/winstub-nocyg/git"
-        OUT=$(cd "$NEWREPO" && PATH="$SCRATCH/winstub-nocyg:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
-        RC=$?
-        assert_rc "RED: D:/-form toplevel without a cygpath conversion is refused" 2 "$RC"
-        OUT=$(cd "$NEWREPO" && PATH="$WINSTUB:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
-        RC=$?
-        assert_rc "suite with tracked test-*.sh via POSIX path under a D:/-form toplevel" 0 "$RC"
-        ;;
-esac
 
 SIGDFL="$SCRATCH/sigdfl.py"
 printf '%s\n' 'import os, signal, sys' 'signal.signal(signal.SIGINT, signal.SIG_DFL)' 'os.execvp(sys.argv[1], sys.argv[1:])' > "$SIGDFL"

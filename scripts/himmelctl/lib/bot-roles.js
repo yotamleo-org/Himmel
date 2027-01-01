@@ -47,7 +47,7 @@ function homeOf(opts) {
 function mainEnvFile(opts) {
   const home = homeOf(opts);
   const o = opts.env && opts.env.TELEGRAM_ENV;
-  if (o) return /^~[\\/]/.test(o) ? path.join(home, o.slice(2)) : o;
+  if (o) return /^~\//.test(o) ? path.join(home, o.slice(2)) : o;
   return path.join(home, '.claude', 'channels', 'telegram', '.env');
 }
 

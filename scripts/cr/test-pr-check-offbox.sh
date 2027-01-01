@@ -50,7 +50,7 @@ build_tree() {
     suite slow 'sleep 20'
     suite unending 'sleep 300'
     suite dark 'exit 0'
-    suite tool '[ "$(shfmt)" = stand-in-shfmt ]'
+    suite tool '[ "$(shfmt)" = stand-in-shfmt ] && [ "$(ruff)" = stand-in-ruff ]'
     suite only '[ "$(ls only-*)" = "$(cat expected.txt)" ]'
     suite tree 'set -e
 [ "$(cat kept.log)" = kept ]
@@ -139,13 +139,14 @@ stand_in() {
 }
 build_tools() {
     local d="$WORK/make" name
-    mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
+    mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" "$d/wheel/ruff-1.data/scripts" || return 1
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
         stand_in go "$d/go/bin/go" && stand_in gofmt "$d/go/bin/gofmt" && echo GOTOOLCHAIN=auto >"$d/go/go.env" && tar -czf "$WORK/tools/go" -C "$d" go &&
         stand_in uv "$d/uv-x86_64-unknown-linux-gnu/uv" && tar -czf "$WORK/tools/uv" -C "$d" uv-x86_64-unknown-linux-gnu &&
         stand_in claude "$WORK/tools/claude" && program "$WORK/tools/claude-broken" 'echo "0.0.0 (Claude Code)"; exit 1' &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
+        stand_in ruff "$d/wheel/ruff-1.data/scripts/ruff" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/ruff" ruff-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
         mkdir -p "$d/jre/bin" && stand_in java "$d/jre/bin/java" && tar -czf "$WORK/tools/java" -C "$d" jre && printf 'made-up jar\n' >"$WORK/tools/tlc" &&
         printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq" &&
@@ -176,6 +177,7 @@ build_anchor() {
     repin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun
     repin .github/workflows/ci.yml 'shfmt_sha=' shfmt
     repin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck
+    repin .github/ci-image/requirements-ruff.txt 'hash=sha256:' ruff
     for s in "$WORK/tree/$T"/test-*.sh; do
         s="$T/${s##*/}"
         case "$s" in
@@ -349,7 +351,7 @@ url="${!#}"
 while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;; https://github.com/jqlang/jq/*) f=jq ;;
-    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;;
+    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://files.pythonhosted.org/*/ruff-*) f=ruff ;;
     https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
     https://files.pythonhosted.org/*/distlib-*) f=distlib ;; https://files.pythonhosted.org/*/virtualenv-*) f=virtualenv ;; https://files.pythonhosted.org/*/nodeenv-*) f=nodeenv ;;
     https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;; https://files.pythonhosted.org/*/packaging-*) f=packaging ;;
@@ -505,7 +507,7 @@ while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 echo "$url" >>"${0%/*}/../curl.log"
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;;
-    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
+    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://files.pythonhosted.org/*/ruff-*) f=ruff ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
     https://downloads.claude.ai/*) f=claude ;; *) exit 22 ;;
 esac
 cp '"'$WORK/tools'"'/"$f" "$to"'
@@ -784,7 +786,7 @@ case_cached_tool_changed() {
     offbox
     check "cached-tool-changed: the second run uses the pinned bytes" rows "tool=pass	0"
     check "cached-tool-changed: the same sandbox" audit_is .start reused
-    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 8"
+    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 9"
 }
 case_root_guest_refused() {
     LIST=(ok)
@@ -1319,7 +1321,22 @@ case_all_busy() {
     : >"$STUB/google.calls" && : >"$STUB/boat.calls"
     ask google
     check "all-busy: active-cap until the end is only busy" nothing 76 "no result from a test machine (google: no machine of Google is left; boat: only busy)"
+    printf '%s\n' '0 125 instabox refused: barred ticket\nboat-pool: admission refused: active-cap' '0 125 two sandboxes could not be prepared' >"$STUB/boat.does"
+    : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+    ask google
+    check "all-busy: a second try keeps InstaBox's reason" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: two sandboxes could not be prepared; instabox: barred ticket; use the Mac)"
     local limit
+    while IFS='|' read -r reason limit; do
+        printf '%s\n' "0 125 admission refused: active-cap\\nboat-pool: $reason" answer >"$STUB/boat.does"
+        : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+        ask google
+        check "all-busy: InstaBox's $limit ends it" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: active-cap; instabox: $limit)"
+        check "all-busy: InstaBox's $limit: no second try" asked 1 1
+    done <<'ROWS'
+instabox start unclear for pool-1; no retry|start unclear for pool-1; no retry
+instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125|copy failed
+provider=instabox machine=pool-1 commit=abc exit=125|the run ended with exit 125
+ROWS
     while IFS='|' read -r reason limit; do
         for _ in 1 2 3 4 5 6 7 8 9; do echo "0 125 admission refused: $reason"; done >"$STUB/boat.does"
         : >"$STUB/google.calls" && : >"$STUB/boat.calls"
@@ -1507,6 +1524,34 @@ case_left_out_no_start() {
         check "left-out-no-start: $reason: refused with its reason" nothing 75 "no result from a test machine (boat: admission refused: $reason)"
         check "left-out-no-start: $reason: Boat is asked once" asked 0 1
     done
+    local no rest empty="admission refused: wallet-empty" watcher="boat-pool: the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool prepublish-google"
+    printf '0 125 %s\\n%s\n' "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: the line on the watcher does not hide Boat's reason" nothing 75 "no result from a test machine (boat: $empty)"
+    while IFS='|' read -r no rest; do
+        printf '0 125 starting instabox\\nboat-pool: instabox refused: %s\\nboat-pool: %s\\n%s\n' "$no" "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+        ask boat
+        check "left-out-no-start: each service with its own reason: $no" nothing 75 "no result from a test machine (boat: $empty; instabox: $no$rest)"
+    done <<'ROWS'
+unpublished change to guard or trust files|; use the Mac, or ask again after the push
+vm.places keeps unpublished commits off InstaBox|; use the Mac, or ask again after the push
+barred ticket|; use the Mac
+unknown ticket or internal change|; use the Mac
+shared guard policy or barred list denied the change or is unavailable (rule: listed)|; use the Mac
+no free machine or included start, or limits unsafe or unreadable|
+ROWS
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: unpublished change to guard or trust files\nboat-pool: start refused: the scan found a secret' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: the scan refuses after InstaBox: both reasons" nothing 75 "start refused: the scan found a secret; instabox: unpublished change to guard or trust files; use the Mac, or ask again after the push"
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox start unclear for pool-1; no retry' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: an unclear start is InstaBox's" nothing 75 "no result from a test machine (instabox: start unclear for pool-1; no retry)"
+    printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: a failed copy is InstaBox's" nothing 75 "no result from a test machine (instabox: copy failed)"
+    printf '%s\n' '0 125 boat refused: vm.places keeps it off Boat\nboat-pool: started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125\nboat-pool: cannot delete pool-1; reap retries it' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: Boat's own refusal stays, and a line after the failed copy is no reason" nothing 75 "no result from a test machine (boat: boat refused: vm.places keeps it off Boat; instabox: copy failed)"
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
     ask boat
     check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
@@ -1516,6 +1561,13 @@ case_left_out_no_start() {
     ask boat
     check "left-out-no-start: 60 hours left, with InstaBox in the list: it runs there" ran_at boat
     check "left-out-no-start: 60 hours left, with InstaBox in the list: Boat is left out" grep -q -- ' --no-boat ' "$STUB/boat.calls"
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: barred ticket' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left and InstaBox refuses: both reasons" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60; instabox: barred ticket; use the Mac)"
+    printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left and InstaBox's copy fails: both reasons" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60; instabox: copy failed)"
+    rm "$STUB/boat.does"
     cp "$CASE/no-places.json" "$CASE/home/.himmel/config.json" || exit 1
     rm "$STUB/hours"
     git -C "$WT" checkout -q -B "fix/himmel-$LISTED-made-up"

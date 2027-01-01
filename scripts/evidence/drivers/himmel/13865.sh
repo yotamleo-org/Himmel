@@ -48,7 +48,7 @@ old="$(git -C "$clone" rev-parse HEAD)" || setup_fail "cannot read the checkout 
 mkdir -p "$clone/scripts/setup" || setup_fail "cannot make the migration fixture"
 printf '#!/usr/bin/env bash\necho migrator >> "%s"\necho "nothing to move"\n' "$calls" > "$clone/scripts/setup/migrate-env.sh" || setup_fail "cannot write the migration fixture"
 
-guest=(HOME="$HOME" PATH="$w/bin" TMPDIR="$w" LANG=C USERPROFILE=''
+guest=(HOME="$HOME" PATH="$w/bin" TMPDIR="$w" LANG=C
     XDG_STATE_HOME="$HOME/state" XDG_CONFIG_HOME="$HOME/config" XDG_CACHE_HOME="$HOME/cache"
     CLAUDE_CONFIG_DIR="$HOME/.claude" HIMMELCTL_CACHE_DIR="$HOME/himmelctl"
     HIMMEL_UPDATE_CLAUDE_BIN="$w/bin/claude" CLAUDE_BIN="$w/bin/claude" CODEX_BIN="$w/absent"

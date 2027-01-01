@@ -108,10 +108,10 @@ for _bin in secret-tool busctl; do
 done
 
 run_report() {
-  ( cd "$target" && TZ=UTC HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-      HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-      HIMMEL_REPORT_DOCTOR="$(winpath "${DOCTOR_STUB:-$stubDoctor}")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$scriptRoot")" \
+  ( cd "$target" && TZ=UTC HOME="$homeDir" \
+      HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$fixtureRepo" \
+      HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+      HIMMEL_REPORT_DOCTOR="${DOCTOR_STUB:-$stubDoctor}" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
       PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json "$@" )
 }
 
@@ -194,7 +194,7 @@ mkdir -p "$work/cron-bin"
 # shellcheck disable=SC2016  # the stub's own argument
 printf '#!/bin/sh\n[ "$1" != -l ] || { echo "no crontab for tester" >&2; exit 1; }\ncat >/dev/null\n' > "$work/cron-bin/crontab"
 chmod +x "$work/cron-bin/crontab"
-HOME="$homeDir" USERPROFILE="$homeDir" QMD_CADENCE_CRONTAB="$work/cron-bin/crontab" HIMMEL_CRONTAB_LOCK="$work/crontab.lock" \
+HOME="$homeDir" QMD_CADENCE_CRONTAB="$work/cron-bin/crontab" HIMMEL_CRONTAB_LOCK="$work/crontab.lock" \
   HIMMEL_OBSERVABILITY_CONFIG="$work/observability.json" HIMMEL_PROVENANCE_DIR="$work/prov" \
   bash "$repo_root/scripts/luna/post-merge-cadence.sh" on >/dev/null || fail "c the search refresh after a merge cannot be switched on"
 mergeLog=$(sed -n 's/^log=//p' "$qmdDir/post-merge-refresh.sh")
@@ -215,10 +215,10 @@ redRepo="$work/red-repo"; mkdir -p "$redRepo/scripts/install" "$redRepo/scripts/
 cp "$fixtureRepo/scripts/install/manifest.json" "$redRepo/scripts/install/"; cp "$fixtureRepo/scripts/lanes/lanes.json" "$redRepo/scripts/lanes/"
 printf 'HIMMEL_INITIATIVE=execute,pr\n' > "$redRepo/.env"
 # shellcheck disable=SC2015
-leak=$( cd "$target" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-      HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$redRepo")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-      HIMMEL_REPORT_DOCTOR="$(winpath "$stubDoctor")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$scriptRoot")" \
+leak=$( cd "$target" && HOME="$homeDir" \
+      HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$redRepo" \
+      HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+      HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
       PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json | grep -c "$CANARY" || true )
 [ "$leak" -ge 1 ] || fail "RED control: a canary absent from .env did not leak (check is vacuous)"
 pass "d2 RED control leaks with redaction off"
@@ -268,10 +268,10 @@ pass "e6 --items finds a row by the redacted id the report prints"
 badScripts="$work/bad-scripts-root"; cp -R "$scriptRoot" "$badScripts"
 printf '#!/usr/bin/env bash\necho "ARMED      HIMMEL-Stub (cron: 30 01 * * *)"\nexit 3\n' > "$badScripts/scripts/doctor-cadence.sh"
 chmod +x "$badScripts/scripts/doctor-cadence.sh"
-( cd "$target" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-    HIMMEL_REPORT_DOCTOR="$(winpath "$stubDoctor")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$badScripts")" \
+( cd "$target" && HOME="$homeDir" \
+    HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$fixtureRepo" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+    HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$badScripts" \
     PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json --items doctor-cadence ) > "$work/bad-cad.json" 2>/dev/null || fail "report exited non-zero (bad cadence)"
 jq -e '.rows[]|select(.id=="doctor-cadence")|.health!="ok"' "$work/bad-cad.json" >/dev/null || fail "ARMED + non-zero exit still reads healthy"
 pass "e7 a cadence probe exiting non-zero after ARMED is not healthy"
@@ -379,18 +379,18 @@ o=$("$node_bin" -e 'const c=require(process.argv[1]);process.stdout.write(String
 pass "h2c empty assignment is not present (LF and CRLF); multiline quoted one is, blank first line included"
 unreadRepo="$work/unread-repo"; mkdir -p "$unreadRepo/scripts/install" "$unreadRepo/scripts/lanes" "$unreadRepo/.env"
 cp "$fixtureRepo/scripts/install/manifest.json" "$unreadRepo/scripts/install/"; cp "$fixtureRepo/scripts/lanes/lanes.json" "$unreadRepo/scripts/lanes/"
-( cd "$target" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$unreadRepo")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-    HIMMEL_REPORT_DOCTOR="$(winpath "$stubDoctor")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$scriptRoot")" \
+( cd "$target" && HOME="$homeDir" \
+    HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$unreadRepo" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+    HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
     PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json ) > "$work/unread.json" 2>/dev/null || fail "h3 report exited non-zero on an unreadable .env"
 [ "$(jq -r '.redaction.env' "$work/unread.json")" = unreadable ] || fail "h3 unreadable .env not reported in the envelope (got $(jq -c '.redaction' "$work/unread.json"))"
 [ "$(jq -r '.redaction.env' "$out")" = ok ] || fail "h3 readable .env not reported ok"
 pass "h3 an unreadable .env is stated in the envelope"
-( cd "$target" && HIMMEL_REPORT_NO_REDACT=1 HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-      HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-      HIMMEL_REPORT_DOCTOR="$(winpath "$stubDoctor")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$scriptRoot")" \
+( cd "$target" && HIMMEL_REPORT_NO_REDACT=1 HOME="$homeDir" \
+      HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$fixtureRepo" \
+      HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+      HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
       PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json ) > "$work/h4.json" || fail "h4 report run failed"
 [ -s "$work/h4.json" ] || fail "h4 report produced no output"
 leak4=$(grep -c "$CANARY" "$work/h4.json" || true)
@@ -456,21 +456,21 @@ g commit -q -m init || fail "i3 fixture commit"
 g worktree add -q -b wt "$work/wt" || fail "i3 fixture worktree"
 mkdir -p "$anchor/scripts/jira/dist"; echo '// built' > "$anchor/scripts/jira/dist/index.js"
 wtOut="$work/wt.json"
-( cd "$target" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$work/wt")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-    HIMMEL_REPORT_DOCTOR="$(winpath "$foldDoctor")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$scriptRoot")" \
+( cd "$target" && HOME="$homeDir" \
+    HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$work/wt" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+    HIMMEL_REPORT_DOCTOR="$foldDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
     PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json ) > "$wtOut" 2>/dev/null || fail "i3 report from a worktree exited non-zero"
-[ "$(jq -r .base "$wtOut")" = "$(winpath "$anchor")" ] || fail "i3 base is $(jq -r .base "$wtOut"), expected the anchor $(winpath "$anchor")"
+[ "$(jq -r .base "$wtOut")" = "$anchor" ] || fail "i3 base is $(jq -r .base "$wtOut"), expected the anchor $anchor"
 wtLeaks=$(jq -r --arg wt "$work/wt" '.rows[]|select(((.installed.detail//"")+(.title//"")+(.fix.remedy//""))|contains($wt))|.id' "$wtOut")
 [ -z "$wtLeaks" ] || fail "i3 rows judged the worktree, not the anchor: $wtLeaks"
 [ "$(jq -r '.rows[]|select(.id=="jira-cli-dist-build")|.installed.detail' "$wtOut" | grep -c "$work/wt" || true)" -eq 0 ] || fail "i3 jira-cli-dist-build names the worktree"
 pass "i3 from a worktree the report resolves the station anchor"
-leak=$( cd "$target" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" "$node_bin" -e '
+leak=$( cd "$target" && HIMMELCTL_REPO_ROOT="$fixtureRepo" "$node_bin" -e '
   const f = require(process.argv[1]);
   try { f.buildFeed({ manifest: null, scope: "user", targetPath: ".", answers: {} }); } catch (e) {}
   process.stdout.write(process.env.HIMMELCTL_REPO_ROOT);' "$repo_root/scripts/himmelctl/lib/config-feed.js" ) || true
-[ "$leak" = "$(winpath "$fixtureRepo")" ] || fail "i4 HIMMELCTL_REPO_ROOT leaked/changed after a throwing buildFeed: $leak"
+[ "$leak" = "$fixtureRepo" ] || fail "i4 HIMMELCTL_REPO_ROOT leaked/changed after a throwing buildFeed: $leak"
 pass "i4 HIMMELCTL_REPO_ROOT restored after buildFeed throws"
 
 bundle_lint="$repo_root/scripts/install/bundle-registry-lint.mjs"
@@ -509,10 +509,10 @@ cat > "$vaultDoctor" <<'STUB'
 printf '%s\n' '{"sev":"WARN","id":"C3-luna","msg":"the vault is dirty","remedy":"commit it"}'
 STUB
 chmod +x "$vaultDoctor"
-( cd "$target" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$vaultRepo")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-    HIMMEL_REPORT_DOCTOR="$(winpath "$vaultDoctor")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$scriptRoot")" \
+( cd "$target" && HOME="$homeDir" \
+    HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$vaultRepo" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+    HIMMEL_REPORT_DOCTOR="$vaultDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
     PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json ) > "$work/j5.json" 2>/dev/null || fail "j5 report exited non-zero"
 jq -e '.rows[]|select(.id=="doctor:C3-luna")|.title|contains("‹redacted›")' "$work/j5.json" >/dev/null || fail "j5 control: the .env value 'vault' was not redacted from a title (vacuous)"
 jq -e '.rows[]|select(.id=="doctor:C3-luna")|.bundle=="vault"' "$work/j5.json" >/dev/null || fail "j5 the row's bundle was redacted"

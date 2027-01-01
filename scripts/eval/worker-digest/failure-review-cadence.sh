@@ -119,7 +119,6 @@ cmd_arm() {
     [ -n "$vault" ] || vault="$(default_vault)"
     [ -d "$vault" ] || { echo "ERR failure-review-cadence: vault not found: $vault (pass --vault)" >&2; return 1; }
     vault="$(cd "$vault" && pwd)" || { echo "ERR failure-review-cadence: cannot resolve the vault path" >&2; return 1; }
-    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR failure-review-cadence: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR failure-review-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR failure-review-cadence: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"
