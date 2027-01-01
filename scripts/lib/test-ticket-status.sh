@@ -1311,6 +1311,18 @@ check "9801 the gone count is capped at 2" "$(jq -r '"\(.state)/\(.lock_gone_swe
 gthree "$tmp/lock-held.sh"
 check "9801 control: a held lock is not counted" "$(jq -r '"\(.state)/\(.lock_gone_sweeps)"' "$gsrec")" live/0
 
+printf -- '- 10:00 READY\n- 10:05 SUCCESSION\303\251\n' > "$tmp/lang-word.md"
+printf -- '- 10:00 READY\n- 10:05 SUCCESSION: next\n- 10:06 note\n' > "$tmp/lang-next.md"
+cat > "$tmp/lang-read.sh" <<'SH'
+. "$1/ticket-status.sh"
+if [[ "$(sed -n '2s/^- 10:05 //p' "$2/lang-word.md")" =~ ^SUCCESSION([^A-Za-z0-9-]|$) ]]; then want=SUCCESSION; else want=READY; fi
+[ "$(ts_marker_newest "$2/lang-word.md")" = "$want" ] && echo word
+[ "$(ts_marker_newest "$2/lang-next.md")" = SUCCESSION ] && echo next
+SH
+for lang_set in C C.UTF-8 en_US.UTF-8; do
+    check "14303 $lang_set: a succession is read in the caller's language" "$(env LC_ALL="$lang_set" bash "$tmp/lang-read.sh" "$HERE" "$tmp" 2>/dev/null | tr '\n' ' ')" "word next "
+done
+
 err="$(env LC_ALL=xx_NONE bash -s -- "$HERE/ticket-status.sh" 2>&1 <<'SH'
 . "$1" && due=$(ts_await_due 2026-01-01T00:00:00Z chief 2026-01-02)
 echo "due: $due $?"
