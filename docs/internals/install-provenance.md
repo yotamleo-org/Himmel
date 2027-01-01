@@ -216,7 +216,7 @@ reach the prompt, so they never delete.
 `~/.codex/AGENTS.md` as a `block` unit: op `insert`, `--unit
 himmel-working-principles`, manifest row `user-claude-md` / `user-agents-md`,
 `marker`, `file_created` (did install create the file, or append to the
-operator's) and `line_end_added` (the operator's last line had no line end, so
+operator's) and `line_end_added` (`after-cr` when the file ended in a bare CR; else whether the operator's last line had no line end, so
 the separator became that line end and not a blank line) as top-level fields, `post.sha` of the BEGIN..END text and an `.ours`
 snapshot of exactly that text. Only a write that happened is recorded: a dry run
 or an idempotent re-run adds no row, and a snapshot skip never fails the install.

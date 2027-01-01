@@ -1150,6 +1150,9 @@ prov_read_outcome kept "$(printf '%s' "$umb" | jq -c '.unit = "/a\u0000b" | .kin
 prov_read_outcome kept "$(printf '%s' "$umb" | jq -c '.path = "/x/after-the-nul" | .unit = "/hooks" | .kind = "json-key"')" user-modified
 check "3877e: a NUL in the ledger does not hide the entry after it" "$(prov_read_reconcile_report 2>&1 | grep -c -F '/x/after-the-nul  json-key  /hooks  changed since install')" "1"
 prov_read_session_begin dry
+prov_read_outcome kept "$(printf '%s' "$umb" | jq -c --arg readable "$w/mb.txt" '.path = "/x/a\u0000b" | .eff_pre.backup = $readable')" user-modified
+check "3877e: a path with a NUL gets no command, as it would name another file" "$(prov_read_reconcile_report 2>&1 | grep -c -E 'compare:|take back what you had')" "0"
+prov_read_session_begin dry
 prov_read_outcome kept "$(printf '%s' "$umb" | jq -c --arg readable "$w/mb.txt" '.path = "/x/two\nlines" | .eff_pre.backup = $readable')" user-modified
 rep_nl=$(prov_read_reconcile_report 2>&1)
 check "3877e: a file whose name has a line break gets no command that spans lines" "$(printf '%s\n' "$rep_nl" | grep -c -E "^lines|compare:|take back what you had")" "0"
@@ -1239,7 +1242,7 @@ rm -f "$bf"
 check "block: file gone -> keep already-absent" "$(prov_read_verdict "$ub")" "keep already-absent"
 prov_read_cleanup
 
-for original in '' $'\n' a $'a\n' $'a\n\n' $'a\n\n\n' $'a\n\nb'; do
+for original in '' $'\n' a $'a\n' $'a\n\n' $'a\n\n\n' $'a\n\nb' $'a\r' $'a\r\n'; do
     printf '%s' "$original" > "$w/original"
     blk_setup "$bf" "$original"
     prov_read_apply "$ub" remove >/dev/null 2>&1

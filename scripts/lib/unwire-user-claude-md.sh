@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # unwire-user-claude-md.sh -- strip himmel's "working principles" block from a
 # user-scope rule file (the inverse of wire_user_claude_md in user-claude-md.sh).
-# Usage: unwire-user-claude-md.sh [--file-created yes|no] [--line-end-added yes|no] [--only-block <text>] <rule-file> [dry_run]
+# Usage: unwire-user-claude-md.sh [--file-created yes|no] [--line-end-added yes|no|after-cr] [--only-block <text>] <rule-file> [dry_run]
 set -euo pipefail
 
 _UNWIRE_UCM_MARKER="HIMMEL:working-principles"
@@ -89,7 +89,7 @@ _ucm_can_swap() {
 }
 
 unwire_user_claude_md() (
-  local target="$1" dry="${2:-0}" file_created="${3:-}" line_end_added="${4:-no}" only_block="${5:-}" work as_read total aside="" staged=""
+  local target="$1" dry="${2:-0}" file_created="${3:-}" line_end_added="${4:-no}" only_block="${5:-}" work as_read total aside="" staged="" cr_is_users=no
   local scan nb ne lb le crlf openfence fm start tmp backup _ucm_links _ucm_delete_empty
   case "$file_created" in
     ""|yes|no) ;;
@@ -102,6 +102,7 @@ unwire_user_claude_md() (
     echo "  no $target -- nothing to strip"
     return 0
   fi
+  if [ "$line_end_added" = after-cr ]; then line_end_added=yes; cr_is_users=yes; fi
   backup="$target.himmel-uninstall-backup"
   work=$(mktemp -d -t unwire-ucm.XXXXXX) || return 1 # prim-ok: the uninstall bundle ships without prim.sh
   trap 'rm -rf "$work"' EXIT
@@ -140,7 +141,8 @@ unwire_user_claude_md() (
   total=$(awk 'END { print NR }' "$as_read")
   if [ "$file_created" = yes ] || [ "$line_end_added" = yes ]; then start="$lb"; fi
   { { [ "$start" -le 1 ] || head -n $((start - 1)) "$as_read"; } && tail -n +$((le + 1)) "$as_read"; } > "$tmp" || return 1
-  if [ "$line_end_added" = yes ] && [ "$le" -eq "$total" ] && [ -s "$tmp" ] && [ "$(tail -c 2 "$tmp" | env LC_ALL=C tr -d '\n\000')" != $'\r' ]; then
+  if [ "$line_end_added" = yes ] && [ "$le" -eq "$total" ] && [ -s "$tmp" ] \
+      && { [ "$cr_is_users" = yes ] || [ "$(tail -c 2 "$tmp" | env LC_ALL=C tr -d '\n\000')" != $'\r' ]; }; then
     head -c "$(($(wc -c < "$tmp") - 1))" "$tmp" > "$work/no-line-end" && mv -f "$work/no-line-end" "$tmp" || return 1 # prim-ok: both in this run's own folder
   fi
   _ucm_delete_empty=0
@@ -228,7 +230,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     unwire_ucm_extract "$2"
     exit $?
   fi
-  _ucm_usage="usage: unwire-user-claude-md.sh [--file-created yes|no] [--line-end-added yes|no] [--only-block <text>] <rule-file-path> [dry_run]"
+  _ucm_usage="usage: unwire-user-claude-md.sh [--file-created yes|no] [--line-end-added yes|no|after-cr] [--only-block <text>] <rule-file-path> [dry_run]"
   _ucm_cli_file_created=""; _ucm_cli_line_end=no; _ucm_cli_only=""
   while [ "$#" -ge 2 ]; do
     case "$1" in
@@ -237,7 +239,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       --only-block) _ucm_cli_only="$2"; shift 2; continue ;;
       *) break ;;
     esac
-    case "$2" in yes|no) ;; *) echo "$_ucm_usage" >&2; exit 2 ;; esac
+    case "$1 $2" in *" yes"|*" no"|"--line-end-added after-cr") ;; *) echo "$_ucm_usage" >&2; exit 2 ;; esac
     shift 2
   done
   if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then

@@ -93,6 +93,7 @@ roundtrip line-end          no  yes 'top\n%s\n'           'top'
 roundtrip line-end-blank    no  yes 'top\n\n%s\n'         'top\n'
 roundtrip line-end-after    no  yes 'top\n%s\nbottom\n'   'top\nbottom\n'
 roundtrip line-end-crlf     no  yes 'top\r\n%s\n'         'top\r\n'
+roundtrip line-end-after-cr no  after-cr 'top\r\n%s\n'   'top\r'
 roundtrip created-above     yes no  'top\n\n%s\n'         'top\n\n'
 roundtrip created-below     yes no  '\n%s\nbottom\n'      '\nbottom\n'
 run --line-end-added maybe "$td/line-end.md"; check "line-end-added: a value that is not yes or no: rc 2" "$rc" 2

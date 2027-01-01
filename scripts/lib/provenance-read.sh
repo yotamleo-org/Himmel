@@ -527,7 +527,7 @@ prov_read_apply() {
                 return 1
             fi
             fc_args=(--only-block "$block")
-            [ "$(printf '%s' "$u" | jq -r '.fields.line_end_added == true')" != true ] || fc_args+=(--line-end-added yes)
+            case "$(printf '%s' "$u" | jq -r '.fields.line_end_added | tostring')" in true) fc_args+=(--line-end-added yes) ;; after-cr) fc_args+=(--line-end-added after-cr) ;; esac
             fc=$(printf '%s' "$u" | jq -r 'if .fields.file_created == null then empty else (.fields.file_created | tostring) end')
             case "$fc" in true) fc_args+=(--file-created yes) ;; false) fc_args+=(--file-created no) ;; esac
             bash "$_PROVREAD_LIB_DIR/unwire-user-claude-md.sh" "${fc_args[@]}" "$path" 0 || return 1
@@ -856,7 +856,7 @@ _provread_shq() {
 prov_read_reconcile_report() {
     local iid="${_PROV_READ_IID:-${PROV_READ_LAST_IID:-}}"
     [ -n "$iid" ] || return 0
-    local dry="" ledger="ledger $iid, " nunits recs nl=$'\n' reason kind path unit backup snap detail why shown dir d held q_path q_mine q_backup
+    local dry="" ledger="ledger $iid, " nunits recs nl=$'\n' odd reason kind path unit backup snap detail why shown dir d held q_path q_mine q_backup
     local needs='(.st == "failed" or (.st == "kept" and (.reason | IN("user-modified","block-malformed","block-unrecorded-modified","identity-unreadable","no-backup"))))'
     local resolved='(.st == "kept" and (.reason | IN("already-base","container-children")))'
     [ "${_PROV_READ_MODE:-}" = "dry" ] && { dry="DRY: "; ledger=""; }
@@ -876,7 +876,7 @@ prov_read_reconcile_report() {
         "$((c_rm + c_rs + c_ab + c_sg))" "$c_rm" "$c_rs" "$c_ab" "$c_sg"
     printf '  skipped   %3d  (%s)\n' "$c_skn" "${c_sk:-none}"
     printf '  NEEDS YOU %3d\n' "$c_nd"
-    while IFS= read -r -d '' reason && IFS= read -r -d '' kind && IFS= read -r -d '' path \
+    while IFS= read -r -d '' odd && IFS= read -r -d '' reason && IFS= read -r -d '' kind && IFS= read -r -d '' path \
         && IFS= read -r -d '' unit && IFS= read -r -d '' backup && IFS= read -r -d '' snap && IFS= read -r -d '' detail; do
         case "$reason" in
             user-modified) why="changed since install" ;;
@@ -895,7 +895,7 @@ prov_read_reconcile_report() {
         [ -n "$detail" ] && printf '      why: %s\n' "${detail//$nl/$nl           }"
         if [ "$kind" = "block" ]; then
             printf '      remove it by hand between the BEGIN/END markers (<!-- BEGIN HIMMEL:working-principles --> ... <!-- END HIMMEL:working-principles -->), then re-run uninstall.sh\n'
-        elif [ "$kind" = "file" ] && [ -n "$backup" ] && [ -n "$path" ] && [ -r "$backup" ] && [[ "$path$backup" != *"$nl"* ]]; then
+        elif [ "$kind" = "file" ] && [ "$odd" = false ] && [ -n "$backup" ] && [ -n "$path" ] && [ -r "$backup" ] && [[ "$path$backup" != *"$nl"* ]]; then
             q_path=$(_provread_shq "$path"); q_mine=$(_provread_shq "$path.mine"); q_backup=$(_provread_shq "$backup")
             printf '      what you had before himmel:  %s\n' "$backup"
             [ -n "$snap" ] && printf "      himmel's version:            %s\n" "${snap//$nl/\\n}"
@@ -910,7 +910,7 @@ prov_read_reconcile_report() {
             fi
             [ -n "$snap" ] && [ -r "$snap" ] && printf "      himmel's version:            %s\n" "${snap//$nl/\\n}"
         fi
-    done < <(printf '%s' "$recs" | jq -j ".[] | select($needs) | (.reason, .kind, .path, .unit, .backup, .snap, .detail) | tostring | (explode | map(if . == 0 then 65533 else . end) | implode) + \"\\u0000\"" 2>/dev/null)
+    done < <(printf '%s' "$recs" | jq -j ".[] | select($needs) | ([.path, .backup, .snap] | map(tostring | explode | index(0) != null) | any) as \$odd | (\$odd, .reason, .kind, .path, .unit, .backup, .snap, .detail) | tostring | (explode | map(if . == 0 then 65533 else . end) | implode) + \"\\u0000\"" 2>/dev/null)
     held=$(_provread_held_units "$recs" | jq -rs '
         ([.[].eff_pre.backup] | unique | length) as $backups
         | ([.[].eff_snap // empty | select(. != "")] | unique | length) as $snaps

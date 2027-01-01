@@ -105,6 +105,7 @@ wire_user_claude_md() {
     fi
     local line_end_added=false
     if [ -n "$(tail -c 1 "$target" | env LC_ALL=C tr '\000' x)" ]; then line_end_added=true; fi
+    if [ "$(tail -c 1 "$target" | env LC_ALL=C tr -d '\000')" = $'\r' ]; then line_end_added='"after-cr"'; fi
     _ucm_publish_block "$target" "$payload" "$original_sum" || return 1
     _ucm_record_block "$target" "$payload" false "$line_end_added"
     echo "  user CLAUDE.md: appended working-principles block → $target"
