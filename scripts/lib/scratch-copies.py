@@ -21,6 +21,7 @@ BUILT = {'node_modules', '__pycache__', '.pytest_cache', '.ruff_cache', '.mypy_c
 SECRET = re.compile(r'^\.env|secret|token|credential|\.(pem|key|p12)$', re.I)
 KEY_FILE = re.compile(r'^\.env|\.(pem|key|p12)$|^(credentials?|secrets?|tokens?)(\.\w+)?$', re.I)
 NUMBER = re.compile(r'(?<!\d)\d{4,5}(?!\d)')
+SCRATCH = re.compile(r'(^|[/_])(tmp|scratch)(\.noindex)?(/|$)')
 BACKUP = 'refs/himmel-prune-backup/copies/'
 KEPT = 'himmel-kept'
 KEEP_MOST = 100_000_000
@@ -246,10 +247,11 @@ def judge(a, root, clone, lent, pulls, owned, limit):
     if os.path.realpath(os.path.join(clone, '.git/objects')) in lent:
         raise Keep('another clone borrows its history')
     size = doubt(a, root, clone, pulls, owned, limit)
-    shas = missing_in(a.main, commits_of(clone))
+    have = commits_of(clone)
+    shas = missing_in(a.main, have)
     if shas and git(clone, 'rev-parse', '--is-shallow-repository').strip() != 'false':
         raise Keep('its history is cut off, so its commits cannot be kept')
-    names = git(clone, 'log', '-m', '--name-only', '--no-renames', '--format=', '-z', '--stdin', '--not', '--remotes', text=lines(shas)) if shas else ''
+    names = git(clone, 'log', '-m', '--name-only', '--no-renames', '--format=', '-z', '--stdin', text=lines(shas | {'^' + s for s in have - shas})) if shas else ''
     if any(KEY_FILE.search(os.path.basename(n.strip('\n'))) for n in names.split('\0')):
         raise Keep('a file with a secret-looking name lies in its commits')
     return size, shas, own_files(clone)
@@ -274,9 +276,6 @@ def remove(a, root, clone, seen, limit):
     gone = [row[3:] for row in git(clone, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=no').split('\0') if 'D' in row[:2]]
     if missing_in(a.main, commits_of(clone)) or own_files(clone) != files or not all(same(os.path.join(clone, f), os.path.join(to, f)) for f in files):
         raise Keep('it changed during the clean-up')
-    near = [os.path.join(root, n) for n in os.listdir(root)] + (sum(find_clones(os.path.join(root, rel.split('/')[0])), []) if '/' in rel else [])
-    if os.path.realpath(os.path.join(clone, '.git/objects')) in lenders(near):
-        raise Keep('another clone borrows its history')
     pulls = open_pulls(a.main)
     doubt(a, root, clone, pulls, owned_folders(), limit)
     with open(os.path.join(root, KEPT, 'list.tsv'), 'a', errors='surrogateescape') as o:
@@ -286,10 +285,17 @@ def remove(a, root, clone, seen, limit):
         aside = clone + '.going'
         if os.path.lexists(aside):
             raise Keep('%s is in the way' % aside)
+        objects = os.path.realpath(os.path.join(clone, '.git/objects'))
         os.rename(clone, aside)
-        if newest(aside)[0] > limit or under(aside, open_files()):
+        try:
+            near = [os.path.join(root, n) for n in os.listdir(root)] + (sum(find_clones(os.path.join(root, rel.split('/')[0])), []) if '/' in rel else [])
+            if objects in lenders(near):
+                raise Keep('another clone borrows its history')
+            if newest(aside)[0] > limit or under(aside, open_files()):
+                raise Keep('it changed during the clean-up')
+        except BaseException:
             os.rename(aside, clone)
-            raise Keep('it changed during the clean-up')
+            raise
         shutil.rmtree(aside)
         o.write('%s\t%s\tremoved, %d MB\n' % (day, rel, size / 1e6))
 
@@ -342,7 +348,7 @@ def main():
     home = os.path.realpath(os.path.expanduser('~'))
     try:
         for root in a.roots:
-            if not os.path.isdir(root) or not re.search('tmp|scratch', root[len(home):] if under(home, [root]) else root) or any((p + '/').startswith(root.rstrip('/') + '/') for p in (os.path.expanduser('~'), a.main)):
+            if not os.path.isdir(root) or not SCRATCH.search(root[len(home):] if under(home, [root]) else root) or any((p + '/').startswith(root.rstrip('/') + '/') for p in (os.path.expanduser('~'), a.main)):
                 raise Keep('%s is no scratch folder' % root)
         return clean(a)
     except (Keep, OSError, ValueError) as e:

@@ -43,7 +43,7 @@ echo a > credentials.json
 
 S="$T/scratch"
 clone() { git clone -q "$T/origin.git" "$S/$1" 2>/dev/null || die "clone $1"; }
-for n in plain a/b/c/build/e/f/g/deep big job/own number-7777/wt pr-head secret lender used linked staged nested module submodule env env-committed list-link/tmp/clone owned; do clone "$n"; done
+for n in plain a/b/c/build/e/f/g/deep big job/own number-7777/wt pr-head secret lender used linked staged nested module submodule env env-committed env-fetched list-link/tmp/clone owned; do clone "$n"; done
 echo notes > "$S/job/recording.txt"
 O="$S/job/own"
 { echo only-here > "$O/new.txt" && git -C "$O" add new.txt && git -C "$O" commit -qm own; } || die "own"
@@ -60,6 +60,9 @@ echo x > "$S/secret/my-token.txt"
 { git -C "$S/submodule" -c protocol.file.allow=always submodule --quiet add "$T/origin.git" part && git -C "$S/submodule" commit -qm part; } || die "submodule"
 echo b > "$S/env/credentials.json"
 { echo a > "$S/env-committed/.env" && git -C "$S/env-committed" add -f .env && git -C "$S/env-committed" commit -qm env; } || die "env-committed"
+F="$S/env-fetched"
+{ git -C "$F" checkout -q --detach && echo a > "$F/.env" && git -C "$F" add -f .env && git -C "$F" commit -qm env && git -C "$F" rm -q .env && git -C "$F" commit -qm "no env"; } || die "env-fetched"
+{ git -C "$F" update-ref refs/remotes/fork/x HEAD && git -C "$F" checkout -q main; } || die "env-fetched ref"
 mkdir "$S/list-link/tmp/himmel-kept"
 echo mine > "$T/mine.txt"
 ln -s "$T/mine.txt" "$S/list-link/tmp/himmel-kept/list.tsv"
@@ -101,9 +104,11 @@ expect "unreadable pull requests: nothing goes" test -d "$S/plain"
 rm -f "$HOME/gh-down"
 run --apply --min-days 0 "$HOME"
 expect "the home folder is refused" test "$RC" -eq 2
-mkdir "$HOME/projects"
+mkdir -p "$HOME/projects" "$HOME/scratchpad-app/projects"
 run --apply --min-days 0 "$HOME/projects"
 expect "a folder that is not named as scratch is refused" test "$RC" -eq 2
+run --apply --min-days 0 "$HOME/scratchpad-app/projects"
+expect "a project whose name only begins like scratch is refused" test "$RC" -eq 2
 run --apply "$S"
 expect "a clone that changed lately stays" says "KEEP $S/plain: changed in the last 2 days"
 run --min-days 0 "$S/number-7777"
@@ -123,6 +128,37 @@ echo own > "$S/list-link/tmp/clone/own.txt"
 run --apply --min-days 0 "$S/list-link/tmp"
 expect "a day folder that is a link is not written through" gone "$T/elsewhere/clone"
 expect "and the clone stays too" says "KEEP $S/list-link/tmp/clone: a link lies in himmel-kept"
+
+L="$T/last/tmp"
+mkdir -p "$L"
+for n in fails lends; do git clone -q "$T/origin.git" "$L/$n" 2>/dev/null || die "last $n"; done
+cat > "$T/last.py" <<'PY'
+import importlib.util, os, subprocess, sys
+program, main, root = sys.argv[1:]
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location('copies', program)
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+files, doubt, looks = m.open_files, m.doubt, []
+def open_files():
+    if os.path.exists(root + '/fails.going'):
+        raise m.Keep('cannot tell which programs use it')
+    return files()
+def late(a, top, clone, *rest):
+    size = doubt(a, top, clone, *rest)
+    looks.append(clone)
+    if looks.count(root + '/lends') == 2:
+        subprocess.run(['git', 'clone', '-q', '--shared', clone, root + '/borrows'], check=True)
+    return size
+m.open_files, m.doubt = open_files, late
+sys.argv = [program, '--main', main, '--apply', '--min-days', '0', root]
+sys.exit(m.main())
+PY
+OUT=$(python3 -I "$T/last.py" "$SCRIPT_DIR/lib/scratch-copies.py" "$T/main" "$L" 2>&1)
+expect "when the last look fails the clone is back in its place" test -d "$L/fails/.git"
+expect "and nothing is left aside" gone "$L/fails.going"
+expect "a clone that lends its history at the last moment stays" says "KEEP $L/lends: another clone borrows its history"
+expect "and its borrower still works" git -C "$L/borrows" cat-file -e HEAD:code.txt
 
 run --apply --min-days 0 "$S"
 expect "it ends well" test "$RC" -eq 0
@@ -147,6 +183,7 @@ expect "a clone at the commit of an open pull request stays" says "KEEP $S/pr-he
 expect "a clone with a secret-looking file stays" says "KEEP $S/secret: a file with a secret-looking name"
 expect "a clone with a changed key file that git knows stays" says "KEEP $S/env: a file with a secret-looking name lies in it"
 expect "a clone with a key file in its own commit stays" says "KEEP $S/env-committed: a file with a secret-looking name lies in its commits"
+expect "a clone that fetched a key file from a fork stays" says "KEEP $S/env-fetched: a file with a secret-looking name lies in its commits"
 expect "a clone with a submodule stays" says "KEEP $S/submodule: another repository lies in it"
 expect "a clone with more than 100 MB of its own stays" says "KEEP $S/big: it has 100 MB of its own files"
 expect "a clone whose history another one borrows stays" says "KEEP $S/lender: another clone borrows its history"
