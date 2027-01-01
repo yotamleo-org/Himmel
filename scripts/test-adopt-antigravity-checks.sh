@@ -247,6 +247,34 @@ case_named() {
   echo DONE
 }
 
+case_edited() {
+  local what
+  new_case
+  if install_it; then
+    cp "$P/.agents/hooks.json" "$X/hooks.ours"
+    while IFS='|' read -r what how; do
+      jq --arg k "$KEY" "$how" "$X/hooks.ours" > "$P/.agents/hooks.json"
+      cp "$P/.agents/hooks.json" "$X/hooks.before"
+      install_it
+      if cmp -s "$X/hooks.before" "$P/.agents/hooks.json"; then ok "edited: our entry with $what changed by the user is left alone"; else bad "edited: $what: the install wrote over it"; fi
+      uninstall_rule
+      if cmp -s "$X/hooks.before" "$P/.agents/hooks.json" && grep -q 'not as the install wrote it' "$X/un.edited"; then ok "edited: $what: the uninstall leaves it and says so"; else bad "edited: $what: the uninstall: $(head -c 300 "$X/un.edited")"; fi
+    done <<'EOF'
+the time limit|.[$k].PreToolUse[0].hooks[0].timeout = 5
+the matcher|.[$k].PreToolUse[0].matcher = "run_command"
+the command|.[$k].PreToolUse[0].hooks[0].command |= sub("could not run here"; "did not run")
+a second command|.[$k].PreToolUse[0].hooks += [{type: "command", command: "echo mine"}]
+EOF
+    jq --arg k "$KEY" '.[$k].PreToolUse[0].hooks[0].command += " \u0027Other=other.sh\u0027"' "$X/hooks.ours" > "$P/.agents/hooks.json"
+    if install_it && cmp -s "$X/hooks.ours" "$P/.agents/hooks.json"; then ok "edited: an entry of ours with another list of checks is brought up to date"; else bad "edited: another list of checks"; fi
+  fi
+  echo DONE
+}
+
+uninstall_rule() {
+  ( . "$R/scripts/lib/unwire-pretooluse-hooks.sh" && unwire_antigravity_hooks "$P/.agents/hooks.json" ) > "$X/un.edited" 2>&1
+}
+
 case_empty() {
   new_case
   mkdir "$P/.agents"
@@ -283,7 +311,7 @@ case_dry() {
   echo DONE
 }
 
-cases="checks user broken named empty link dry"
+cases="checks user broken named edited empty link dry"
 for c in $cases; do "case_$c" > "$TMP/$c.out" 2>&1 & done
 wait
 failed=0

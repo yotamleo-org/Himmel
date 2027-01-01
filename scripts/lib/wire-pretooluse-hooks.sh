@@ -82,11 +82,13 @@ WIRE_CODEX_SPECS_JQ='
 '
 
 WIRE_ANTIGRAVITY_KEY=himmel-project-checks
+# shellcheck disable=SC2016  # a jq program: $spec/$cmd/$head/$own are jq bindings
 WIRE_ANTIGRAVITY_OURS_JQ='
-  def ours: type == "object" and keys == ["PreToolUse"] and (.PreToolUse | type == "array" and length == 1)
-    and (.PreToolUse[0].hooks? | type == "array" and length == 1)
-    and (.PreToolUse[0].hooks[0].command? | type == "string"
-      and test("\\Ash -c \u0027for r in [^\u0027]* bash \"[$]r/scripts/harnesses/antigravity-checks[.]sh\" [^\u0027]*\u0027 antigravity-checks[.]sh( \u0027[^\u0027]*\u0027)+\\z"));
+  def ours($spec): ($spec.PreToolUse[0].hooks[0].command) as $cmd
+    | ($cmd | sub("( \u0027[^\u0027]*\u0027)+\\z"; "")) as $head
+    | (.PreToolUse?[0]?.hooks?[0]?.command? // "") as $own
+    | ($own | type == "string" and startswith($head) and (.[($head | length):] | test("\\A( \u0027[^\u0027]*\u0027)+\\z")))
+      and ((try (.PreToolUse[0].hooks[0].command = $cmd) catch null) == $spec);
 '
 # shellcheck disable=SC2016  # a jq program: $set/$gate are jq bindings, the rest is text for sh
 WIRE_ANTIGRAVITY_SPEC_JQ='
@@ -278,7 +280,7 @@ wire_antigravity_hooks() {
     echo "  the Antigravity checks are already in $settings"
     return 0
   fi
-  if [[ -n "$old" ]] && ! jq -e "$WIRE_ANTIGRAVITY_OURS_JQ ours" <<<"$old" >/dev/null; then
+  if [[ -n "$old" ]] && ! jq -e --argjson spec "$spec" "$WIRE_ANTIGRAVITY_OURS_JQ"' ours($spec)' <<<"$old" >/dev/null; then
     echo "wire-pretooluse-hooks: $settings has an entry of your own named $WIRE_ANTIGRAVITY_KEY -- give it another name, then install again" >&2
     return 1
   fi
