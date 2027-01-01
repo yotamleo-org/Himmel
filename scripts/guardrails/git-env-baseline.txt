@@ -14,8 +14,6 @@ SHELL:scripts/cr/clear-review-marker.sh
 SHELL:scripts/cr/critic-first-pass.sh
 SHELL:scripts/cr/critic-panel.sh
 SHELL:scripts/cr/cr-pending-audit.sh
-SHELL:scripts/cr/cr-scores.sh
-SHELL:scripts/cr/cr-tune.sh
 SHELL:scripts/cr/docs-audit-panel.sh
 SHELL:scripts/cr/file-deferred-issues.sh
 SHELL:scripts/cr/handover-bridge.sh

@@ -68,7 +68,7 @@ git -C "$work/one" commit -qam third || setup "no third commit"
 
 printf '{"kind":"avail","ts":"%s","branch":"one","head":"%s","model":"demo","status":"ok"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(git -C "$work/one" rev-parse HEAD)" > .git/cr-critic-scores.jsonl || setup "no ledger"
-out="$(bash "$work/repo/scripts/cr/cr-scores.sh" --since 2000-01-01T00:00:00Z 2>&1)"
+out="$(bash "$work/repo/scripts/handover/cr-scores.sh" --since 2000-01-01T00:00:00Z 2>&1)"
 printf '%s\n' "$out"
 case "$out" in *'heads with a row: 3; reviewed: 2; not run: quota-exhausted 1'*) ;; *) no "the count does not give every head its result" ;; esac
 case "$out" in *'findings per review: 1.0 (minor 2)'*) ;; *) no "the count does not give the findings per review" ;; esac
