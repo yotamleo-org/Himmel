@@ -429,6 +429,8 @@ jobs:
           bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Run them
         env:
+          HOME_CANARY_REQUIRE_ATIME: "1"
+          HOME_CANARY_TIMEOUT: "3300"
           HIMMEL_REQUIRE_UV: "1"
           HIMMEL_REPO: ${{ github.workspace }}
           GUARD_CORPUS_TIER: fast
@@ -445,7 +447,7 @@ jobs:
               prepare_notes
             fi
             bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
-            bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
+            bash scripts/ci/home-canary.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
           fi
           bash scripts/ci/pick-parts.sh --others "${PART#others }" "$RUNNER_TEMP/picked" > "$picked"

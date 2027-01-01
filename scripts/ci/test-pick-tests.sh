@@ -318,6 +318,9 @@ echo "ends <$1> ${*:2}" >> "$CALLS"
 STUB
 echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo "import { test } from 'bun:test';" > "$fx/c.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
 cp "$here"/{pick-parts.sh,other-durations.tsv} "$fx/scripts/ci/"
+cat > "$fx/scripts/ci/home-canary.sh" << 'STUB'
+bash scripts/ci/run-shell-tests.sh "$@"
+STUB
 run_part() { ( cd "$fx" && PART="${part:-others 1/1}" CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1; }
 starts() {
     local label="$1" expected="$2" got
