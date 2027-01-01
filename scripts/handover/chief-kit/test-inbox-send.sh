@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# test-inbox-send.sh — Exercises inbox-send.sh: append-only
-# writes, --doc mirroring into "## Chief Rulings", traversal/whitespace
-# refusal, and --pending listing. bash 3.2-safe.
-#
-# PLATFORM GUARD: Linux-only. This tests
-# inbox-send.sh, itself Linux-only (see its header).
-# Run: bash scripts/handover/chief-kit/test-inbox-send.sh
+# test-inbox-send.sh — Exercises inbox-send.sh append-only writes, --doc mirroring, refusal checks, and --pending listing.
+# PLATFORM GUARD: Linux-only (tests inbox-send.sh).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/inbox-send.sh"

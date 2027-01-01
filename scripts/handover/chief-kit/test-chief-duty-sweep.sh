@@ -666,7 +666,7 @@ check "11532-proof-wake-duty-print-only: setup wrote the staged VM row" "0" "$vm
 sweep
 has "11532-proof-wake-duty-print-only: a woken row prints one DUTY proof-wake line naming the key and the id" "DUTY proof-wake $KP-9101 $id_pw :: " "$OUT"
 hasnt "11532-proof-wake-duty-print-only: a staged row is left out" "$KP-9102" "$OUT"
-has "11532-proof-wake-duty-print-only: the line carries the proof-launch.sh command to run by hand" "proof-launch.sh --bucket" "$OUT"
+has "11532-proof-wake-duty-print-only: the line says who runs the proof" "start a read-only proof worker in T3" "$OUT"
 
 . "$HERE/testlib-kp-fixtures.sh"
 FIX="$WORK/duty-fixtures"
@@ -719,10 +719,6 @@ world
 printf '[{"id":13,"name":"CI","event":"pull_request","status":"in_progress","conclusion":null,"created_at":"2026-11-25T10:00:00Z","head_sha":"%s","run_attempt":1}]\n' "$H1" > "$WORK/w/runs.json"
 stall_pair 61
 has "stalled-pr: a CI run in progress names CI" "waiting on CI running" "$OUT"
-world; set_tail "- 10:05 PARKED-USAGE — weekly budget"
-mkdir -p "$B/bypass-queue"; printf 'cause=HEAD changed\n' > "$B/bypass-queue/.hold"
-stall_pair 61
-has "stalled-pr: a parked owner with a STALE bypass hold names the launcher" "bypass launcher STALE hold" "$OUT"
 world
 printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":true,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
 stall_pair 61

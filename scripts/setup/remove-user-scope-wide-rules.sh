@@ -1,21 +1,46 @@
 #!/usr/bin/env bash
-# scripts/setup/remove-user-scope-wide-rules.sh - remove the wide user-scope permissions that
-# operator decision 1912 moved into himmel scope. The operator runs it in his own
-# shell with the fleet idle:
-#   bash <primary checkout>/scripts/setup/remove-user-scope-wide-rules.sh
-# From ~/.claude, ~/.claude-codex, ~/.claude-deepseek and ~/.claude-openrouter it removes the 15
-# allow rules listed below (equality on the parsed JSON value, never a pattern) and env ARMAUTOMERGE;
-# from each of their skills dirs find-skills, .trash and every dangling link not named with a leading dot; and
-# ~/.agents/skills/find-skills with its skills.find-skills entry in ~/.agents/.skill-lock.json.
-# deep-research, synced and ~/.claude-graphify are never touched.
-# Every touched item is first copied (files) or moved (dirs and links) into
-# <himmel_tmp_root>/user-scope-wide-rules/backup/<UTC stamp>/, keeping its path below $HOME.
-# A clean user scope prints "nothing to remove" and changes nothing.
-# Exit: 0 done or nothing to do; 2 refused with nothing more changed (root, HOME unset, not a dir or
-# not owned by the running user, a target file that is a symlink, resolves outside $HOME or is not
-# one valid JSON object, an existing backup dir, or a file that changed while this ran).
+# scripts/setup/remove-user-scope-wide-rules.sh — remove wide user-scope permissions moved into himmel scope.
 # Platform: bash 3.2+, jq 1.6+, git.
+# Exit: 0 done or nothing to remove; 2 refused with nothing more changed.
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+remove-user-scope-wide-rules.sh — remove wide user-scope permissions and stale
+skill entries moved into himmel scope.
+
+WARNING: Edits settings.json and moves skill entries under ~/.claude,
+~/.claude-codex, ~/.claude-deepseek, ~/.claude-openrouter, and ~/.agents.
+Run in your own shell with the fleet idle. Every touched file is copied and
+every removed dir/link is moved into
+<HIMMEL_TMP_ROOT>/user-scope-wide-rules/backup/<UTC>/ first.
+
+Usage:
+  bash scripts/setup/remove-user-scope-wide-rules.sh
+
+Behaviour:
+  - Removes 15 exact-match allow rules and env ARMAUTOMERGE from each profile's
+    settings.json.
+  - Moves find-skills, .trash, and dangling non-dot symlinks out of each
+    profile's skills dir, plus ~/.agents/skills/find-skills and its entry in
+    ~/.agents/.skill-lock.json.
+  - Skips deep-research and synced entries, and does not iterate
+    ~/.claude-graphify as a profile (a listed profile's skills dir linked into
+    ~/.claude-graphify is still followed).
+  - Prints "nothing to remove: user scope already clean" when already clean.
+
+Environment:
+  HIMMEL_TMP_ROOT  Disk path root for backups (used if default root is refused).
+
+Exit codes:
+  0  done or nothing to remove
+  2  refused (running as root, HOME unset/invalid/not owned by user, missing jq,
+     outside a himmel checkout, target symlink/outside HOME/not one JSON object,
+     existing backup dir, or file changed during run)
+EOF
+        exit 0 ;;
+esac
 
 die() { printf 'remove-user-scope-wide-rules: %s\n' "$2" >&2; exit "$1"; }
 hash_of() {

@@ -1,43 +1,5 @@
 #!/usr/bin/env bash
-# scripts/telegram/test-phi-egress-guard-parity.sh. Cross-language
-# parity test for the PHI/egress predicates.
-#
-# WHY: scripts/guardrails/phi-egress-lib.sh is the shared bash
-# implementation of the file-readability predicate that guards the phi-roots
-# / egress-denylist lists; scripts/telegram/phi-egress-guard.ts::checkPhiEgressGuards is an
-# independent, hand-kept TypeScript reimplementation of the SAME contract
-# (marker check + list-membership check + fail-closed-on-unreadable) for the
-# env-injected worker spawn path, which cannot source a bash lib. Two implementations
-# of one security contract can silently drift (this already
-# happened once between two BASH copies before extraction). A parity test
-# cannot make the drift impossible the way extraction would, but it can make
-# it visible: this suite runs the SAME fixture inputs through both sides and
-# asserts they reach the SAME allow/deny verdict.
-#
-# The bash side runs the REAL root-scan function. `path_under_any` is
-# extracted verbatim (via sed) from scripts/claude-openrouter, the surviving PHI
-# launcher screen and phi-egress-guard.ts's sync partner, not a test-authored
-# reimplementation, so drift in the ACTUAL deployed bash list-matching logic
-# is caught, not just drift in this test's idea of it (a fixture-passing hand-rolled copy proves nothing about the real
-# script). It also happens to be case-sensitive prefix matching, matching
-# Node's `path.resolve()` string semantics (graphify-fence.sh's classifier
-# uses case-INSENSITIVE matching instead, for a different, broader purpose,
-# so that pairing does not apply here).
-# The `.salus`/`.salus-profile` marker check stays test-owned: it is two
-# inline `[ -e ... ]` lines in checkPhiEgressGuards, not a function claude-openrouter
-# exposes for extraction (its marker walk is inline too).
-#
-# The TS side runs the REAL checkPhiEgressGuards() via phi-egress-guard-verdict.ts, which
-# normalizes {ok, reason} to a coarse verdict label so this suite compares
-# ONLY the verdict, never the mechanism (an unreadable-file exception in TS
-# and a non-zero rc in bash can both "fail" while meaning different things).
-#
-# bun is a RUNTIME capability this suite needs (phi-egress-guard.ts is only run
-# through the project's existing bun toolchain for scripts/telegram). Where
-# it is absent the suite SKIPs loudly rather than passing
-# silently; registered in SUITE_REQUIRE_TOOL (scripts/ci/run-shell-tests.sh)
-# so a bun-less host shows an attributed [SKIP], not a quiet
-# green run with zero coverage.
+# scripts/telegram/test-phi-egress-guard-parity.sh — cross-language parity test for PHI/egress predicates.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

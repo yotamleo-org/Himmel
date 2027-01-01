@@ -14,11 +14,11 @@ test("14521: Breakdown lists what waits, branches without an owner on top, the o
   h = await boot({}, { seedState: (dir) => JSON.parse(execFileSync(process.execPath, [FIXTURE, dir], { encoding: "utf8" })).env });
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto(`${h.url}&page=status`);
-  const list = page.locator(".w21-way");
+  const list = page.getByRole("region", { name: "Which branches wait" });
   await expect(list.locator("h2")).toHaveText("10 branches wait, 7 with no owner. The longest wait is 12 days.");
   const names = () => list.locator("[data-branch]").evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.branch));
   expect((await names()).slice(0, 2)).toEqual(["docs/old-note", "feat/proj-3-repeat"]);
-  const shot = async (name: string) => { if (process.env.E2E_SHOTS) await list.screenshot({ path: join(process.env.E2E_SHOTS, name) }); };
+  const shot = async (name: string) => { if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, name), fullPage: true }); };
   await shot("status-branches-wide.png");
   await list.getByRole("button", { name: "Show all 7" }).click();
   expect((await names()).slice(-3)).toEqual(["feat/proj-1-month", "fix/proj-7-print", "proj-2-review"]);

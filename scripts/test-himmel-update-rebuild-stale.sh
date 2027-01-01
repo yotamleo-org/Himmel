@@ -75,16 +75,6 @@ make_rs_repo() {
     printf '{"flags":[]}\n' > "$CHECKOUT_DIR/scripts/himmelctl/lib/bypass-flags.json"
     printf 'lib v1\n' > "$CHECKOUT_DIR/scripts/hooks/t3-maintainer-lib.sh"
     printf '{}\n' > "$CHECKOUT_DIR/scripts/jira/tsconfig.json"
-    cat > "$CHECKOUT_DIR/scripts/station-ops/bypass-service.sh" <<'SVC'
-#!/bin/sh
-if [ "$2" = "--check" ]; then
-    [ ! -f "$HOME/bypass-check-fail" ] || { echo "failed: cannot reach the service manager"; exit 1; }
-    [ -f "$HOME/bypass-stale" ] && echo "would restart the unit (script changed)" || echo "current"
-    exit 0
-fi
-printf '%s\n' "bypass-service|$*" >> "$RS_CALLS"
-echo "restarted the unit"
-SVC
     git -C "$CHECKOUT_DIR" add -f -A
     git -C "$CHECKOUT_DIR" commit --quiet -m one
     printf 'readme v2\n' > "$CHECKOUT_DIR/README.md"
@@ -121,18 +111,16 @@ run_rs() {
 
 none_called() { [ -z "$(grep -E "$1" <<< "$rs_log" || true)" ]; }
 
-echo "Test 1: dirty checkout, HEAD ahead of every build — all four components rebuild, the dirty file is untouched, nothing is pulled or stashed"
+echo "Test 1: dirty checkout, HEAD ahead of every build — all three components rebuild, the dirty file is untouched, nothing is pulled or stashed"
 make_rs_repo
 printf 'my local edit\n' > "$CHECKOUT_DIR/README.md"
 head_before=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
 status_before=$(git -C "$CHECKOUT_DIR" status --porcelain --untracked-files=no)
-touch "$RS_HOME/bypass-stale"
 run_rs
 assert_eq "dirty tree: rc 0" "0" "$rs_rc"
 assert_contains "config_ui: builds the bundle" "bun|.*agui-web|run build" "$rs_log"
 assert_contains "config_ui: restarts himmel-ui.service" "systemctl|.*|--user restart himmel-ui.service" "$rs_log"
 assert_contains "jira_cli: builds" "npm|.*scripts/jira|run build" "$rs_log"
-assert_contains "bypass_daemon: restarted through its service script" "bypass-service|restart-if-changed" "$rs_log"
 assert_contains "marketplace: re-synced" "claude|.*|plugin marketplace update himmel" "$rs_log"
 assert_eq "README edit is byte-identical" "my local edit" "$(cat "$CHECKOUT_DIR/README.md")"
 assert_eq "git status unchanged (the edit is still uncommitted, nothing else dirty)" "$status_before" "$(git -C "$CHECKOUT_DIR" status --porcelain --untracked-files=no)"
@@ -143,7 +131,6 @@ assert_eq "jira built-tree stamped (no longer 'old')" "0" "$(grep -c '^old$' "$R
 assert_eq "marketplace built-tree stamped to HEAD" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD:marketplace)" "$(cat "$RS_HOME/.himmel/state/marketplace-built-tree")"
 
 echo "Test 2: a second run finds everything current and does nothing"
-rm -f "$RS_HOME/bypass-stale"
 run_rs
 assert_eq "second run: rc 0" "0" "$rs_rc"
 assert_eq "second run: no build, restart or sync call" "" "$rs_log"
@@ -254,16 +241,6 @@ assert_eq "next run stamps the new tree" "0" "$(grep -c '^old$' "$RS_HOME/.himme
 run_rs
 assert_eq "the run after that has nothing to do" "" "$rs_log"
 
-echo "Test 12: an uncommitted edit to any file the bypass launcher refuses to start on defers its restart"
-for f in scripts/himmelctl/lib/bypass-flags.json scripts/hooks/t3-maintainer-lib.sh scripts/station-ops/bypass-service.sh; do
-    make_rs_repo
-    touch "$RS_HOME/bypass-stale"
-    printf 'unsaved\n' >> "$CHECKOUT_DIR/$f"
-    run_rs
-    assert_contains "edited $f: the bypass row says deferred" "bypass_daemon  *deferred" "$rs_out"
-    if none_called 'bypass-service\|restart-if-changed'; then assert_pass "edited $f: the launcher is not restarted"; else assert_fail "edited $f: restarted onto an edited input"; fi
-done
-
 echo "Test 13: the Jira compiler configuration is a build input"
 make_rs_repo
 run_rs
@@ -287,15 +264,6 @@ run_rs
 assert_contains "untracked jira source: deferred" "jira_cli  *deferred" "$rs_out"
 if none_called 'npm\|'; then assert_pass "untracked jira source: no npm call"; else assert_fail "untracked jira source: built from it"; fi
 assert_eq "untracked jira source: not stamped" "old" "$(cat "$RS_HOME/.himmel/state/jira_cli-built-tree")"
-
-echo "Test 15: a bypass launcher check that fails is a failure, never a current component"
-make_rs_repo
-touch "$RS_HOME/bypass-check-fail"
-run_rs
-assert_eq "failed bypass check: rc 1" "1" "$rs_rc"
-assert_contains "failed bypass check: the row says failed with the reason" "bypass_daemon  *failed  *cannot reach the service manager" "$rs_out"
-if none_called 'bypass-service\|restart-if-changed'; then assert_pass "failed bypass check: nothing restarted"; else assert_fail "failed bypass check: restarted"; fi
-assert_contains "failed bypass check: the other components still rebuilt" "npm|.*scripts/jira|run build" "$rs_log"
 
 echo "Test 16: the tool stub refuses a call the updater never makes"
 stub_rc=0; RS_CALLS="$TMP/stub-calls.log" "$RS_BIN/npm" run build --silent -- --noEmit >/dev/null 2>&1 || stub_rc=$?

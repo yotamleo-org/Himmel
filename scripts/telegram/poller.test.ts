@@ -1497,6 +1497,23 @@ test("ingest photo+caption: caption becomes text, image_path recorded, largest s
   expect(fetched).toEqual(["big"]);
 });
 
+test("photo with caption /chiefs tells the operator why it cannot run instead of dropping silently", async () => {
+  const r = root();
+  const now = Math.floor(Date.now() / 1000);
+  const upd = { update_id: 43, message: { message_id: 55, date: now, chat: { id: 1 }, from: { id: 1 }, caption: "/chiefs", photo: [{ file_id: "p1" }] } };
+  await ingestUpdates(r, [upd], allowAll, async () => join(r, "43.jpg"));
+  const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
+  expect(lines.length).toBe(1);
+  const replies: Array<[number, string, number | undefined]> = [];
+  const runs: string[] = [];
+  await handleInbound(r, inboundToDelivered(lines[0]), async (s) => { runs.push(s); }, undefined, spawnHighTriage, (from, chat) => from === 1 && chat === 1, undefined, undefined, undefined, {
+    authorize: (from, chat) => from === 1 && chat === 1,
+    reply: async (chat, text, _name, replyTo) => { replies.push([chat, text, replyTo]); },
+  });
+  expect(runs).toEqual([]);
+  expect(replies).toEqual([[1, "⚠️ /chiefs must be a typed message, not a caption — nothing was sent.", 55]]);
+});
+
 test("ingest caption-less photo: text falls back to [photo] (run prompt stays non-empty)", async () => {
   const r = root();
   const upd = { update_id: 7, message: { chat:{id:1}, from:{id:1}, photo: [{ file_id: "f" }] } };
@@ -4178,10 +4195,10 @@ test("one chat: of a warning the private chat does not take, the monitoring chat
     await appendOutboxLine(r, 7, { text: "no kind" });
     await flushOutboxes(r, async () => undefined, undefined, quiet);
     expect(spooled()).toEqual([]);
-    for (const kind of ["bypass-ask", "chief-ask"]) await appendOutboxLine(r, 7, { text: "reply go 4821", kind });
+    for (const kind of ["hold-ask-operator", "chief-ask"]) await appendOutboxLine(r, 7, { text: "reply go 4821", kind });
     await appendOutboxLine(r, KG_ALERTS, { text: "a merge stands still", kind: "merge-blocked", fallback_chat: 7, fallback_group: "needs-you" });
     for (let i = 0; i < 2; i++) await flushOutboxes(r, async () => undefined, undefined, quiet, react(true, []));
-    expect(spooled().map((x) => x.kind).sort()).toEqual(["bypass-ask", "chief-ask", "merge-blocked"]);
+    expect(spooled().map((x) => x.kind).sort()).toEqual(["chief-ask", "hold-ask-operator", "merge-blocked"]);
     expect(JSON.stringify(spooled())).not.toMatch(/4821|stands still/);
     expect(readFileSync(join(r, "unconfirmed.jsonl"), "utf8")).toMatch(/a merge stands still/);
   } finally { if (saved === undefined) Reflect.deleteProperty(process.env, "TELEGRAM_ACCESS_PATH"); else process.env.TELEGRAM_ACCESS_PATH = saved; }

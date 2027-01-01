@@ -4,7 +4,13 @@ export type Src = { state: SrcState; reason?: string; at?: string; stale: boolea
 export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owed" | "github";
 /** "review/open" */
 export type StepId = `${string}/${string}`;
-export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; ticket: string | null };
+export type PullStep = "Draft" | "Checks running" | "A check failed" | "Clashes with main" | "Checks passed" | "Queued to merge" | "On hold" | "Waiting for you" | "Merged";
+export type PrHold = { reason: string; who?: string; since?: string };
+export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; hold?: PrHold; ticket: string | null; since?: string; pullStep?: PullStep; who?: string; awaitingApproval?: true; autoMerge?: true };
+export type ReviewFinding = { pr: number | null; repo: string; ticket: string | null; cause: string | null };
+export type MainCiRun = { id: number; workflow: string; status: string; conclusion?: string | null; at: string | null };
+export type RedMainItem = { id: string; runId: number | null; workflow: string; commit: string; checks: string[] };
+export type MainCi = { running: MainCiRun[]; red: RedMainItem[]; last?: MainCiRun };
 export type MergedPr = { number: number; day: string; title: string; at?: number };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
 export type RunState = "waiting" | "running" | "green" | "red" | "stopped" | "noresult";
@@ -25,6 +31,8 @@ export type Ticket = Base & { jira: string; note?: string; blockedBy: string[]; 
 export type Closed = Base & { jira: string };
 /** only keys of shown tickets */
 export type Outside = { title: string; type: string; version: string | null; jira: string; done: boolean; parent?: string; blockedBy?: string[] };
+export type BlockerReason = "dropped" | "no-version" | "later-version" | "other-version" | "no-line";
+export type OffTrackBlocker = { key: string; title: string; reason: BlockerReason; version: string | null; jira: string; blocks: string[] };
 /** One recorded event in words. who null = the record names nobody. */
 export type RecordLine = { at: string; what: string; who: string | null };
 /** part=ticket, also for a pull request as owner/name#12. No record = the state database gave none; limit = older events are left out after that many. */
@@ -44,10 +52,10 @@ export type Ask = { id: string; key: string | null; title?: string; text: string
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
 export type After = { key: string } | { pr: number } | { ref: string };
 /** since = the last word on it. why = nobody has it (the row is then in dropped), or it runs and its owner has been silent for hours. stage = the word the chief wrote for a line of the order. */
-export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; wakes: string; place: number; rank: number; busy: boolean; prs: number[]; ref: string; named: number[]; after: After[]; tags: string[]; key: string | null; since: string | null; why?: "nobody" | "silent"; stage?: string };
+export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; wakes: string; place: number; rank: number; busy: boolean; prs: number[]; ref: string; named: number[]; after: After[]; tags: string[]; key: string | null; version: string | null; since: string | null; why?: "nobody" | "silent"; stage?: string };
 export type PieceState = "nobody" | "working" | "waits" | "part" | "main" | "letgo";
-/** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. */
-export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };
+/** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. rowId links to its live work row when one exists. */
+export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string; rowId?: string };
 /** lists: each source of the rows and when it was last written. failed: since when a source could not be read. audit is absent where none was read; missing counts its pieces that did not arrive. */
 export type Work = { total: number; offRows: number[] | null; prState?: Record<number, string>; lists: Record<string, string>; failed?: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[]; audit?: { pieces: Piece[]; missing: number } };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
@@ -56,11 +64,16 @@ export type OrderPlace = "front" | "behind" | "parked";
 export type Order = { title: string; rows: { title: string; state?: OrderState; wait?: string; onMain?: string; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
 /** The top of the first view. moved = in front at some time in the last two days and now behind. changed = the last write that moved a line. */
 export type Top = { heading: string | null; front: { title: string; note?: string; now?: true }[]; moved: string[] | null; parked: string[]; changed: { at: string; why: string } | null };
+export type OtherLive = { key: string; title: string; version: string; step: StepId; prs: Pr[]; sessions: Session[]; changed: string; type?: string; priority?: string; area?: string; labels?: string[]; parent?: string | null; jira?: string; promise?: number; owed?: number; dropped?: true };
+/** One cause of an alert, from the first time to its end. since = the start of this spell, over = its end, "" while it is open. */
+export type Alert = { id: string; worker: string; text: string; why: string; todo: string; log: string; who: "you" | "chief"; count: number; first: string; since: string; over: string };
 /** One unmerged branch as the branch rows have it. who is empty when nobody has it. */
 export type BranchWait = { name: string; ticket: string | null; title: string | null; who: string; next: string; since: string; host: string; repo: string | null; number: number | null };
 export type StatusModel = {
   /** null = the state database holds no line of the order of work here. */
   top: Top | null;
+  /** Absent when none is open and none ended within a day. */
+  alerts?: Alert[];
   desks?: { title: string; queue: { count: number; oldest: number | null } | null }[];
   order: Order | null;
   /** null = the state database holds no work rows here. */
@@ -70,15 +83,19 @@ export type StatusModel = {
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
   sources: Record<SrcId, Src>;
   stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[]; unread?: true }[];
-  counts: { total: number; done: number; dropped: number; open: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
+  counts: { total: number; done: number; dropped: number; open: number; remainder: number; residual: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   /** One row per open PR in this repository. Null until GitHub has answered. */
   openPullRequests: (Pr & { scope: "here" | "elsewhere" | "unlinked" })[] | null;
+  reviewFindings?: ReviewFinding[] | null;
+  mainCi?: MainCi | null;
+  otherLive?: OtherLive[];
   promises: { n: number; part: string; text: string; shown: boolean }[];
+  offTrackBlockers?: OffTrackBlocker[];
   /** Upload to merged, the middle value of the changes merged in the last day. null = the record holds none. */
   shipped: { minutes: number; changes: number } | null;
   /** null = the state database gave nothing. */
   way: Way | null;
-  /** Every branch that waits, those without an owner first, then the longest wait. null = the state database holds no branch rows, and way is what the page shows. */
+  /** Every branch that waits, those without an owner first, then the longest wait. null = the state database holds no branch rows. */
   branches: BranchWait[] | "unread" | null;
   tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
   /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete, reading the parts still being read. */

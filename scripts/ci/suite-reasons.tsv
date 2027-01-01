@@ -1,11 +1,11 @@
 skip	scripts/test-install-symmetry-vm.sh	drives a real VM over SSH
 skip	scripts/test-luna-upgrade-vm.sh	drives a real VM over SSH
+skip	scripts/test-luna-upgrade-skill-vm.py	drives a real VM and a signed-in agent on it; started by hand
 skip	scripts/test-tarball-install-vm.sh	drives a real VM over SSH (tarball-vs-clone acceptance)
-skip	packaging/aur/test-pkgbuild.sh	not run in CI (needs an Arch container + a release-tarball download); the aur-package job is to un-skip it
+skip	packaging/aur/test-pkgbuild.sh	needs docker and an Arch container; the arch-package job in pr.yml runs it
 skip	scripts/statusline/test-usage-fetch-scheduled.sh	needs network + the OpenRouter test key, which CI has not; run it directly with bash on a rented test machine that holds the key
 skip	scripts/testing/test-fakekey-claude-startup.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-claude-mock-turn.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
-skip	scripts/testing/test-mock-consult-sandbox.sh	needs the pinned claude CLI, bwrap, socat and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-mock-hook-smoke.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-mock-hook-live-turn.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/test-plugin-test.sh	integration: self-bootstraps a plugin's deps over npm/network — VM e2e covers it
@@ -21,7 +21,6 @@ skip	scripts/handover/chief-kit/test-tick-fields.sh	skipped off-Linux only — s
 skip	scripts/handover/chief-kit/test-tick-fields-b.sh	skipped off-Linux only — second part of test-tick-fields.sh above, same tick.sh and the same chief-kit Linux-only-by-design PLATFORM GUARD; same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-tick-b.sh	skipped off-Linux only — second part of test-tick.sh above (the rows from the lock queue-lock section on), same chief-kit Linux-only-by-design PLATFORM GUARD and the same tick.sh; it sources tick-test-fixture.sh like the other parts; same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-chief-wait-r0.sh	skipped off-Linux only — its own header (test-chief-wait-r0.sh:25) says "Linux-only: chief-wait.sh"; the kit PLATFORM GUARD is chief-wait.sh:208; same reason as the other off-Linux skips in this list
-skip	scripts/handover/chief-kit/test-denied-launch-alert.sh	skipped off-Linux only — GNU `date -u -d` (test-denied-launch-alert.sh:38) and `stat -c` (:87) are both marked `gnu-ok: Linux-only kit`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-vault-status.sh	skipped off-Linux only — its own header (test-vault-status.sh:6) is `PLATFORM GUARD: the chief kit is Linux-only` and it drives GNU `touch -d '50 minutes ago'` / `date -d` (:43-105); same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-status-drift.sh	skipped off-Linux only — its own header (test-status-drift.sh:14) says Linux-only (shell-only harness) and :679 uses an in-place GNU sed edit marked `gnu-ok: Linux-only kit`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-live-subagents.sh	skipped off-Linux only — its own header (test-live-subagents.sh:13) declares `Platform guard: Linux bash 3.2+ (jq)`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
@@ -31,7 +30,6 @@ skip	scripts/handover/chief-kit/test-wrap-merged.sh	skipped off-Linux only — i
 skip	scripts/handover/chief-kit/test-close-wrapped-worker.sh	skipped off-Linux only — its own header (test-close-wrapped-worker.sh:32) declares `Platform guard: Linux bash 3.2+ (depends on /proc via claude-sessions.sh)`, and it drives GNU `date -d` (:1016) and `touch -d` (:1030, marked `gnu-ok: Linux-only kit`); same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-tick-nolive.sh	skipped off-Linux only — its own header (test-tick-nolive.sh:8) says `PLATFORM GUARD: The chief kit is Linux-only.` and it calls GNU `/bin/date -d` (:74, :119, :159, marked `gnu-ok: Linux-only kit`); same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-parked-on-prompt.sh	skipped off-Linux only — its own header (test-parked-on-prompt.sh:7) says `PLATFORM GUARD: the chief kit is Linux-only` and :25 drives GNU `date -u -d` (marked `gnu-ok: Linux-only kit`); same reason as the other off-Linux skips in this list
-skip	scripts/handover/test-bus-idle-waker.sh	skipped off-Linux only — bus-idle-waker.sh types into a konsole through org.kde.konsole.Session.sendText, reads the terminal foreground group from /proc stat, and times its poll with GNU `date +%s.%N`; no macOS host has konsole or /proc; same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-tick-deadwin.sh	skipped off-Linux only — its own header (test-tick-deadwin.sh:8) says `PLATFORM GUARD: The chief kit is Linux-only.` and it drives tick.sh and chief-wait.sh, both on the kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-chief-wait-pool.sh	skipped off-Linux only — its own header (test-chief-wait-pool.sh:13) says `Linux-only: chief-wait.sh`; kit PLATFORM GUARD
 skip	scripts/handover/chief-kit/test-chief-wait-pool-b.sh	skipped off-Linux only — second part of test-chief-wait-pool.sh above, same chief-wait.sh and the same kit PLATFORM GUARD
@@ -122,5 +120,4 @@ station	scripts/lanes/tests/pstack-plugin.test.mjs	it starts node --test itself,
 station	scripts/handover/chief-kit/readiness-tools.test.mjs	it starts node --test itself, so the sign that the file came to its end is not clear there
 station	scripts/codex/test-install-codex-floor.sh	it starts codex, which the test machines do not get
 station	scripts/verify/test-t2-podman.sh	it starts podman, which the test machines do not get
-station	scripts/ci/test-check-claude-md-budget.sh	it starts graphify, which the test machines do not get; cases H and H2 are skipped there
 station	marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	it needs Pillow, which the test machines do not get

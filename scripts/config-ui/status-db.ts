@@ -24,19 +24,14 @@ export type DbFacts = {
   openSubtasks: Map<string, number>; partial: Set<string>;
   rows: DbRow[]; orderUnread?: boolean;
   signed: { pr: number; head: string }[];
-  parked: { repo: string; name: string }[];
+  parked: { repo: string; name: string; since?: string }[];
   gone: { repo: string; branch: string; number?: number; created?: string }[];
-  /** Every recorded merge step, the oldest first: GitHub can list a pull request before the database does. */
-  steps?: GoStep[];
   /** When the present head of an open pull request was first seen, by owner/name#12. */
   headSince?: Map<string, string>;
-  /** Every head an open pull request was seen with, by owner/name#12. */
-  heads?: Map<string, Set<string>>;
-  /** The pull request numbers that more than one repository has, open or not. */
-  shared?: Set<number>;
+  headSeen?: Map<string, string>;
+  verdicts?: { repo: string | null; pr: number | null; branch: string | null; head: string | null; qid?: string | null; name?: string | null; role?: string | null; verdict: "GO" | "NO-GO"; cause: string | null; at: string | null }[];
   record?: DbRecord;
 };
-export type GoStep = { ticket: string; number: number; step: string; head: string; at: string };
 export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
 /** The events of one ticket or pull request, the newest first. */
 export type DbRecord = { about: string; events: DbEvent[]; cut: boolean };
@@ -48,7 +43,8 @@ function signedOf(rows: { number: number; head: string; step: string }[]): DbFac
 
 function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pick<DbFacts, "rows" | "orderUnread"> {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return { rows: [] };
-  const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line','heading') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
+  const rows: DbRow[] = db.prepare(`SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line','heading','pull') AND (state <> 'done' OR (type = 'pull' AND (EXISTS (SELECT 1 FROM prs p WHERE p.gh_state = 'open' AND lower(p.repo) = lower(json_extract(rows.body, '$.repo')) AND p.number = CAST(json_extract(rows.body, '$.number') AS INTEGER)) OR julianday(rows.changed) >= COALESCE((SELECT max(julianday(ended)) FROM ingest_runs WHERE outcome = 'complete' AND ended IS NOT NULL), julianday('now')) - 1)) OR json_extract(body,'$.pieces') IS NOT NULL)
+    OR type = 'alert' AND (state <> 'done' OR julianday(json_extract(body,'$.over')) > julianday('now','-1 day')) ORDER BY event_id`).all()
     .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
   let order;
   try {
@@ -100,12 +96,40 @@ function recordOf(all: (sql: string, ...p: unknown[]) => any[], about: string): 
   return { about, events, cut: rows.length > RECORD_LIMIT };
 }
 
+function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'verdicts'").all().length) return [];
+  return db.prepare(`SELECT path, repo, pr, branch, head, qid, name, verdict, cause, written_at FROM verdicts
+    WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
+      AND coalesce(model, '') NOT IN ('auto-go', 'chief-delta-noop')
+      AND name NOT LIKE 'bind-%' AND name NOT LIKE 'delta-noop-%'
+      AND (pr IS NOT NULL OR (head IS NOT NULL AND head <> '') OR (branch IS NOT NULL AND branch <> ''))
+      AND NOT (pr IS NOT NULL AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'open')
+        AND EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'merged'
+          AND (verdicts.repo IS NULL OR lower(p.repo) = lower(verdicts.repo) OR lower(p.repo) LIKE '%/' || lower(verdicts.repo))))
+      AND NOT (pr IS NULL AND (head IS NULL OR head = '') AND branch IS NOT NULL
+        AND EXISTS (SELECT 1 FROM tickets t WHERE t.key = verdicts.branch AND t.state = 'wrapped')
+        AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.branch = verdicts.branch AND p.gh_state = 'open'))
+    ORDER BY written_at DESC, path DESC`).all()
+    .map((v) => ({
+      repo: v.repo ?? null, pr: v.pr ?? null, branch: v.branch ?? null, head: v.head ?? null,
+      qid: v.qid ?? null, name: v.name ?? null,
+      role: String(v.path ?? "").startsWith("t3:") ? "judge" : null,
+      verdict: v.verdict, cause: v.cause ?? null, at: v.written_at ?? null,
+    }));
+}
+
+const seenAt = (seen: string, obsLo: unknown) =>
+  typeof obsLo === "number" && Number.isFinite(obsLo) && !(Date.parse(seen) >= obsLo) ? new Date(obsLo).toISOString() : seen;
+
 /** `about` asks for the record of one ticket or pull request in the same pass. */
 export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, about?: string): DbFacts {
   const all = (sql: string, ...p: unknown[]) => db.prepare(sql).all(...p);
   db.exec("BEGIN");
   try {
-    return {
+  const seenRows = all(`SELECT e.subject, min(e.ts) AS since, max(e.ts) AS seen, max(s.lo) AS obs_lo FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
+        LEFT JOIN scope_obs s ON lower(s.scope) = 'prs:' || lower(p.repo)
+        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen' AND json_extract(e.body, '$.head') = p.head GROUP BY e.subject`);
+  return {
       enabled: all("SELECT value FROM meta WHERE key = 'enabled'")[0]?.value === "1",
       lastIngest: all("SELECT ended FROM ingest_runs WHERE outcome = 'complete' AND ended IS NOT NULL ORDER BY ended DESC LIMIT 1")[0]?.ended ?? null,
       tickets: all("SELECT key, state, malformed FROM tickets ORDER BY key").map((t) => ({ key: t.key, state: t.state, malformed: !!t.malformed })),
@@ -118,16 +142,12 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       orderLog: movesOf(db),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
       signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
-      parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
+      parked: all("SELECT d.repo, h.name, e.ts AS since FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc LEFT JOIN events e ON e.id = h.event_id WHERE d.state = 'active' ORDER BY d.repo, h.name")
+        .map((h) => ({ repo: h.repo, name: h.name, ...(h.since ? { since: h.since } : {}) })),
       gone: all("SELECT repo, branch, number, created_at FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch, number: p.number, created: p.created_at })),
-      steps: all(`SELECT subject, json_extract(body, '$.number') AS number, json_extract(body, '$.step') AS step, json_extract(body, '$.head_sha') AS head, ts FROM events
-        WHERE kind = 'pr.go_step' ORDER BY id`)
-        .map((e) => ({ ticket: e.subject, number: e.number, step: e.step, head: e.head, at: e.ts })),
-      headSince: new Map(all(`SELECT e.subject, min(e.ts) AS since FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
-        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen' AND json_extract(e.body, '$.head') = p.head GROUP BY e.subject`).map((e) => [e.subject, e.since])),
-      heads: all(`SELECT e.subject, json_extract(e.body, '$.head') AS head FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
-        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen'`).reduce((m: Map<string, Set<string>>, e) => m.set(e.subject, (m.get(e.subject) ?? new Set()).add(e.head)), new Map()),
-      shared: new Set(all("SELECT number FROM prs GROUP BY number HAVING count(DISTINCT repo) > 1").map((p) => p.number)),
+      headSince: new Map(seenRows.map((e) => [e.subject, e.since])),
+      headSeen: new Map(seenRows.map((e) => [e.subject, seenAt(e.seen, e.obs_lo)])),
+      verdicts: openVerdicts(db),
       ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {

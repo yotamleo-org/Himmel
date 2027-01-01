@@ -1,4 +1,4 @@
-// Promise: with branch rows in the state database, Breakdown lists every branch that waits, those without an owner first and the longest wait first; without rows it keeps the pull request list.
+// Promise: with branch rows in the state database, Breakdown lists every branch that waits, those without an owner first and the longest wait first; the pull request list stays above it.
 // The rows are written by the real tree-rows fill on a made-up repository, then read, modelled and drawn by the page's own code.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -40,14 +40,16 @@ function page(env: Record<string, string>, ui: object = {}, go: (p: object) => v
   const sources = Object.fromEntries(IDS.map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
   const f: Facts = { jira: null, db: readDbFacts(env), branches: readBranches(env), git: null, t3: null, workers: null, promises: null, owed: null, github: null, sources, slug: "o/n" };
   const { model, closed } = buildStatus(f, null, NOW.getTime());
-  return (breakdown({ ...model, closed: closed.tickets }, ui, go) as unknown as El).cls("w21-way")[0];
+  return (breakdown({ ...model, closed: closed.tickets }, ui, go) as unknown as El).cls("w21-way");
 }
+const branches = (env: Record<string, string>, ui?: object, go?: (p: object) => void) => page(env, ui, go).find((s) => s.attrs["aria-label"] === "Which branches wait")!;
 const groups = (el: El) => el.cls("w21-waygrp").map((g) => [g.attrs["aria-label"], ...g.cls("w21-wayrow").map((r) => r.dataset.branch)]);
 const row = (el: El, name: string) => el.find((e) => e.dataset.branch === name)[0].textContent;
 
-test("every waiting branch is listed, those without an owner on top and the oldest first, and the pull request list is gone", () => {
+test("every waiting branch is listed, those without an owner on top and the oldest first, below the pull request list", () => {
   const { env } = seedBranches(scratch(), { now: NOW });
-  const el = page(env, { wayAll: { free: true } });
+  const el = branches(env, { wayAll: { free: true } });
+  expect(page(env).map((s) => s.attrs["aria-label"])).toEqual(["Which pull requests hang", "Which branches wait"]);
   expect(el.find((e) => e.tag === "h2")[0].textContent).toBe("10 branches wait, 7 with no owner. The longest wait is 12 days.");
   expect(groups(el)).toEqual([
     ["No owner: 7", "docs/old-note", "feat/proj-3-repeat", "fix/proj-4-escape", "feat/proj-5-import", "fix/proj-6-mail", "feat/proj-9-week", "feat/proj-11-speed"],
@@ -62,7 +64,7 @@ test("every waiting branch is listed, those without an owner on top and the olde
 
 test("a long group shows its first five and a button for the rest", () => {
   const { env } = seedBranches(scratch(), { now: NOW });
-  const asked: object[] = [], el = page(env, {}, (p) => asked.push(p));
+  const asked: object[] = [], el = branches(env, {}, (p) => asked.push(p));
   expect(groups(el)[0]).toHaveLength(6);
   const [more] = el.cls("w21-more");
   expect(more.textContent).toBe("Show all 7");
@@ -70,10 +72,10 @@ test("a long group shows its first five and a button for the rest", () => {
   expect(asked).toEqual([{ wayAll: { free: true } }]);
 });
 
-test("a database without branch rows keeps the pull request list", () => {
+test("a database without branch rows shows the pull request list alone", () => {
   const { env } = seedBranches(scratch(), { fill: false, now: NOW });
   expect(readBranches(env)).toBeNull();
-  expect(page(env).attrs["aria-label"]).toBe("Which pull requests hang");
+  expect(page(env).map((s) => s.attrs["aria-label"])).toEqual(["Which pull requests hang"]);
 });
 
 const given = (who: string, name: string) => [{ wait: "not known", who, since: NOW.toISOString(), name, ticket: "", head: "a".repeat(40), host: "h", pr: "" }];
@@ -94,13 +96,11 @@ test("a branch name that looks like a file path stays readable", () => {
   expect(modelled({ branches: given("", "docs/release.md"), plain: noPaths, redact: (s) => s })[0].name).toBe("docs/release.md");
 });
 
-test("rows that are there and cannot be read are said, not replaced by the pull request list", () => {
+test("rows that are there and cannot be read are said", () => {
   const { env, dbPath } = seedBranches(scratch(), { now: NOW });
   const db = new Database(dbPath);
   db.run("UPDATE rows SET body = 'null' WHERE type = 'branch'");
   db.close();
   expect(readBranches(env)).toBe("unread");
-  const el = page(env);
-  expect(el.attrs["aria-label"]).toBe("Which branches wait");
-  expect(el.textContent).toContain("could not be read");
+  expect(branches(env).textContent).toContain("could not be read");
 });

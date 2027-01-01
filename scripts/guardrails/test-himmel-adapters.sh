@@ -13,8 +13,8 @@ check() {
 }
 
 ROWS="yotamleo-org/caveman yotamleo-org/claude-hud yotamleo-org/claude-obsidian yotamleo-org/claude-squad yotamleo-org/claude-statusline yotamleo-org/claude-video yotamleo-org/codex yotamleo-org/codex-plugin-cc yotamleo-org/core yotamleo-org/effective-html yotamleo-org/graphify yotamleo-org/hermes-agent yotamleo-org/himmel-voice yotamleo-org/home-assistant.io yotamleo-org/obsidian-second-brain yotamleo-org/obsidian-skills yotamleo-org/qmd yotamleo-org/twitter-cli"
-MERGE_TRUE="yotamleo-org/graphify yotamleo-org/himmel-voice yotamleo-org/obsidian-skills yotamleo-org/qmd"
-CORE_ROWS="yotamleo-org/graphify yotamleo-org/qmd"
+MERGE_TRUE="yotamleo-org/himmel-voice yotamleo-org/obsidian-skills yotamleo-org/qmd"
+CORE_ROWS="yotamleo-org/qmd"
 FORK_LIST="$HERE/fixtures/himmel-adapters/yotamleo-org-forks.json"
 FIRST_PARTY_LIST="$HERE/fixtures/himmel-adapters/yotamleo-org-first-party.json"
 

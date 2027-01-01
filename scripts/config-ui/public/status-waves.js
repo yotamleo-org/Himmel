@@ -49,7 +49,113 @@ const svgEl = (tag, attrs) => {
 const px = (el, at) => { for (const [k, v] of Object.entries(at)) el.style.setProperty(k, `${v}px`); return el; };
 const classes = (...list) => list.filter(Boolean).join(" ");
 const NW = 224, NH = 86, CW = 296, RH = 106, TOP = 40;
-const FAN = 3, DRAWN = 60, FLAT = 20, MORE = 40;
+const FAN = 3, DRAWN = 60, FLAT = 20, MORE = 40, OFF_TRACK_SHOWN = 15, HELD_SHOWN = 6;
+const REASON_ORDER = [
+  ["dropped", "dropped"],
+  ["no-version", "no version"],
+  ["later-version", "later version"],
+  ["other-version", "other version"],
+  ["no-line", "not in any line"],
+];
+
+export function blockerReasonText(item) {
+  if (item.reason === "dropped") return "dropped";
+  if (item.reason === "no-version") return "no version";
+  if (item.reason === "later-version") return item.version ? `later version (${item.version})` : "later version";
+  if (item.reason === "other-version") return item.version ? `other version (${item.version})` : "other version";
+  return "not in any line";
+}
+
+function boardTicketLink(key, label, cls, go) {
+  const a = make("a", cls, label);
+  a.setAttribute("href", `#/status?t=${encodeURIComponent(key)}`);
+  a.onclick = (e) => {
+    if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)) return;
+    e?.preventDefault?.();
+    go({ t: key });
+  };
+  return a;
+}
+
+function jiraOutLink(model, key) {
+  if (!model.jiraBase) return null;
+  const a = make("a", "w21-mono w21-ot-jira", "Jira ↗");
+  a.setAttribute("href", `${model.jiraBase}/browse/${encodeURIComponent(key)}`);
+  a.setAttribute("target", "_blank");
+  a.setAttribute("rel", "noopener noreferrer");
+  return a;
+}
+
+function offTrackBlock(model, ui, go, here, by) {
+  const raw = model.offTrackBlockers ?? [];
+  if (!raw.length) return null;
+  const filtered = here.size < by.size;
+  const needle = (ui.q ?? "").trim().toLowerCase();
+  const items = [];
+  for (const item of raw) {
+    if (!filtered) {
+      items.push(item);
+      continue;
+    }
+    const held = item.blocks.filter((k) => here.has(k));
+    const selfMatch = needle && (item.key.toLowerCase().includes(needle) || item.title.toLowerCase().includes(needle));
+    if (held.length) items.push({ ...item, blocks: held });
+    else if (selfMatch) items.push(item);
+  }
+  if (!items.length) return null;
+
+  const box = make("section", "w21-offtrack");
+  box.setAttribute("aria-label", "Off-track blockers");
+  if (items.some((x) => x.reason === "dropped")) box.dataset.hasDropped = "1";
+
+  const counts = new Map();
+  for (const item of items) counts.set(item.reason, (counts.get(item.reason) ?? 0) + 1);
+  const summary = REASON_ORDER.filter(([id]) => counts.has(id)).map(([id, label]) => `${fmt(counts.get(id))} ${label}`).join(" · ");
+
+  const head = make("div", "w21-ot-head");
+  head.append(make("b", "", "Off-track blockers"), make("span", "w21-n", fmt(items.length)), make("span", "w21-ot-sum", summary));
+  box.append(head);
+
+  const shown = ui.woff ?? OFF_TRACK_SHOWN;
+  const list = make("ul", "w21-ot-list");
+  for (const item of items.slice(0, shown)) {
+    const row = make("li", "w21-ot-row");
+    row.dataset.blocker = item.key;
+    row.dataset.reason = item.reason;
+
+    const main = make("div", "w21-ot-main");
+    const badge = make("span", "w21-ot-badge", blockerReasonText(item));
+    badge.dataset.reason = item.reason;
+    const title = tip(btn("w21-ot-title", item.title, () => go({ t: item.key })), item.title);
+    const links = make("span", "w21-ot-links");
+    links.append(boardTicketLink(item.key, `${item.key} · Board`, "w21-mono w21-ot-board", go));
+    const jira = jiraOutLink(model, item.key);
+    if (jira) links.append(jira);
+    if (item.jira) links.append(make("span", "w21-ot-jira-state", item.jira));
+    main.append(badge, title, links);
+
+    const holds = make("div", "w21-ot-holds");
+    holds.append(make("span", "w21-ot-holds-lbl", "Holds up "));
+    const visibleBlocks = item.blocks.slice(0, HELD_SHOWN);
+    visibleBlocks.forEach((k, idx) => {
+      if (idx) holds.append(", ");
+      const target = by.get(k);
+      if (target?.bare) holds.append(make("span", "w21-mono", k));
+      else holds.append(tip(boardTicketLink(k, k, "w21-mono w21-ot-held", go), target?.title ?? ""));
+    });
+    if (item.blocks.length > HELD_SHOWN) {
+      holds.append(tip(make("span", "w21-ot-more-held", ` +${fmt(item.blocks.length - HELD_SHOWN)} more`), item.blocks.slice(HELD_SHOWN).join(", ")));
+    }
+
+    row.append(main, holds);
+    list.append(row);
+  }
+  box.append(list);
+  if (items.length > shown) {
+    box.append(btn("w21-more", `Show more · ${fmt(items.length - shown)} left`, () => go({ woff: shown + MORE })));
+  }
+  return box;
+}
 
 function groupsOf(nodes, edges) {
   const next = new Map([...nodes].map((k) => [k, []])), seen = new Set(), groups = [];
@@ -125,15 +231,24 @@ export function places(groups, edges, layer, folds, holds) {
   return { pos, last, width: last * CW + NW, height: top };
 }
 
-function cardMaker(model, ui, go, here, by) {
+function cardMaker(model, ui, go, here, by, offTrackByKey) {
   const unread = new Set(model.stages.filter((s) => s.unread).map((s) => s.id)), labels = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x.label])));
   return (k, dim = false) => {
     const t = here.get(k) ?? by.get(k), o = model.outside[k], ghost = !here.has(k), title = t?.title ?? o.title, step = t && says(t, labels.get(t.step) ?? t.step), own = t ? whose(t) : "";
-    const n = make("div", classes("w21-nd", ghost && "w21-out", dim && "w21-dim")), page = !(t?.bare || k.startsWith("#"));
+    const issue = offTrackByKey.get(k);
+    const n = make("div", classes("w21-nd", ghost && "w21-out", issue && "w21-nd-offtrack", dim && "w21-dim")), page = !(t?.bare || k.startsWith("#"));
     const name = tip(page ? btn("w21-ndt", title, () => go({ t: k })) : make("span", "w21-ndt", title), [t?.full ?? title, own && step, own, own && t.note].filter(Boolean).join("\n")), small = make("small");
     n.dataset.ticket = k;
+    if (issue) n.dataset.offtrackReason = issue.reason;
     if (!page) name.tabIndex = 0;
-    small.append(make("span", "", !ghost ? step : t ? `Outside these filters · ${step}` : o.version ? `Other version · ${o.version}` : o.unlisted ? "Not on the list" : "In no version"));
+    const sub = !ghost
+      ? (issue ? `${step} · ${blockerReasonText(issue)}` : step)
+      : t
+        ? `Outside these filters · ${step}`
+        : issue
+          ? blockerReasonText(issue)
+          : o.version ? `Other version · ${o.version}` : o.unlisted ? "Not on the list" : "In no version";
+    small.append(make("span", "", sub));
     if (!k.startsWith("#")) small.append(idLink(model, t ?? { key: k }));
     const prs = t?.prs ?? [];
     for (const pr of own && prs.length > 1 ? prs.slice(0, 1) : prs) small.append(prLink(model, pr));
@@ -256,7 +371,10 @@ export function waves(given, ui, go) {
     const more = missing.length - FEW;
     if (missing.length) root.append(tip(make("div", "w21-hint", `Named as a blocker but not found, so it holds nothing: ${missing.slice(0, more > 1 ? FEW : undefined).join(", ")}${more > 1 ? ` and ${fmt(more)} more` : ""}`), missing.join(", ")));
   }
-  const card = cardMaker(model, ui, go, here, by);
+  const offTrackPanel = offTrackBlock(model, ui, go, here, by);
+  if (offTrackPanel) root.append(offTrackPanel);
+  const offTrackByKey = new Map((model.offTrackBlockers ?? []).map((item) => [item.key, item]));
+  const card = cardMaker(model, ui, go, here, by, offTrackByKey);
   if (!nodes.size) root.append(make("div", "w21-none", "Nothing here waits on anything else."));
   else {
     const under = foldFans(nodes, edges, found.layer, found.loops, ui.wfans), groups = groupsOf(nodes, edges), room = ui.wdrawn ?? DRAWN, drawn = [], folds = new Map(), holds = new Map();

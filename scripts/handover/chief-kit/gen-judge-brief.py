@@ -1246,7 +1246,7 @@ def main():
         return
     root = os.path.realpath(a.handover_root)
     if os.path.realpath(scratch) == root or os.path.realpath(scratch).startswith(root + os.sep):
-        die('the scratch dir %s is under the handover root; headed-arm-worker.sh refuses it (exit 15)' % scratch)
+        die('the scratch dir %s is under the handover root' % scratch)
     text = render(spec, a, template)
     doc = os.path.join(a.bucket, '%s-judge-%s-%s-RESUME.md' % (spec['ticket'], spec['qid'], a.date))
     os.makedirs(a.bucket, exist_ok=True)

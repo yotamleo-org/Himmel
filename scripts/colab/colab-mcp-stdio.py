@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""MCP stdio bridge and runtime session manager for Google Colab MCP."""
 
 import argparse
 import base64
@@ -59,12 +58,10 @@ _TEXT_TOKEN_RE = re.compile(r'(\\*"token\\*"\s*:\s*\\*")[^"\\]+')
 
 
 class ColabMcpError(RuntimeError):
-    """Base error for Colab MCP transport, protocol, or tool failures."""
+    pass
 
 
 class ColabMcpHttpError(ColabMcpError):
-    """HTTP-level error returned by the Colab MCP endpoint."""
-
     def __init__(self, status, message):
         super().__init__(f"HTTP {status}: {message}")
         self.status = status
@@ -72,11 +69,10 @@ class ColabMcpHttpError(ColabMcpError):
 
 
 class ColabRuntimeLeakError(ColabMcpError):
-    """Raised when runtime teardown cannot confirm zero remaining runtimes."""
+    pass
 
 
 def redact_secrets(text, token=None, extra_tokens=()):
-    """Remove OAuth and Colab runtime proxy tokens from error strings and diagnostics."""
     if text is None:
         return ""
     cleaned = str(text)
@@ -92,7 +88,6 @@ def redact_secrets(text, token=None, extra_tokens=()):
 
 
 def sanitize_runtime_payload(obj):
-    """Return a deep copy of runtime metadata with connectionInfo tokens redacted."""
     cloned = copy.deepcopy(obj)
 
     def _walk(node):
@@ -117,7 +112,6 @@ def sanitize_runtime_payload(obj):
 
 
 def default_state_file():
-    """Return path to the local journal tracking active Colab runtimes across runs."""
     override = (os.environ.get("COLAB_RUNTIME_STATE_FILE") or "").strip()
     if override:
         return override
@@ -207,7 +201,6 @@ def _save_state_entries(state_file, entries):
 
 
 def resolve_quota_project(explicit_project=None):
-    """Resolve GCP quota project from explicit arg, env var, or gcloud config."""
     candidate = (explicit_project or os.environ.get("COLAB_QUOTA_PROJECT") or "").strip()
     if candidate and candidate != "(unset)":
         return candidate
@@ -230,8 +223,6 @@ def resolve_quota_project(explicit_project=None):
 
 
 class AdcTokenProvider:
-    """In-memory short-lived ADC access token provider via gcloud CLI."""
-
     def __init__(self, ttl_seconds=TOKEN_TTL_SECONDS):
         self._ttl_seconds = ttl_seconds
         self._token = None
@@ -275,7 +266,6 @@ class AdcTokenProvider:
 
 
 def parse_sse_messages(raw_text):
-    """Parse JSON-RPC messages from an SSE text/event-stream payload."""
     messages = []
     data_lines = []
 
@@ -308,10 +298,6 @@ def parse_sse_messages(raw_text):
 
 
 def stream_sse_messages(byte_stream, on_message=None, until_id=None):
-    """Read an HTTP response byte stream as SSE events, bounded by MAX_RESPONSE_BYTES per event.
-
-    Stops at the response whose id is until_id, without waiting for the server to close the stream.
-    """
     messages = []
     data_lines = []
     event_bytes = 0
@@ -365,8 +351,6 @@ def stream_sse_messages(byte_stream, on_message=None, until_id=None):
 
 
 class ColabMcpClient:
-    """JSON-RPC 2.0 Streamable HTTP client for Google Colab MCP."""
-
     def __init__(
         self,
         url=None,
@@ -398,7 +382,6 @@ class ColabMcpClient:
             return val
 
     def send_raw_payload(self, payload_obj, on_message=None):
-        """POST one JSON-RPC object and return a list of decoded JSON-RPC response objects."""
         encoded = json.dumps(payload_obj, separators=(",", ":")).encode("utf-8")
         token_refreshed = session_reinitialized = False
         for _attempt in range(3):
@@ -477,7 +460,6 @@ class ColabMcpClient:
         raise ColabMcpError("Authentication retry exhausted")
 
     def request(self, method, params=None, req_id=None, on_notification=None):
-        """Send a JSON-RPC request and return the matching response dict."""
         actual_id = self._alloc_id() if req_id is None else req_id
         payload = {"jsonrpc": "2.0", "id": actual_id, "method": method}
         if params is not None:
@@ -502,14 +484,12 @@ class ColabMcpClient:
         return chosen
 
     def notify(self, method, params=None):
-        """Send a JSON-RPC notification without an id."""
         payload = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             payload["params"] = params
         self.send_raw_payload(payload)
 
     def ensure_initialized(self):
-        """Perform the MCP initialize handshake once per client."""
         if self._initialized:
             return
         self.request(
@@ -524,13 +504,11 @@ class ColabMcpClient:
         self._initialized = True
 
     def list_tools(self):
-        """Return the list of tool definitions exposed by the Colab MCP server."""
         self.ensure_initialized()
         resp = self.request("tools/list", {})
         return (resp.get("result") or {}).get("tools") or []
 
     def call_tool(self, name, arguments=None, on_notification=None):
-        """Invoke an MCP tool by name and return its result dictionary."""
         self.ensure_initialized()
         resp = self.request(
             "tools/call",
@@ -545,7 +523,6 @@ class ColabMcpClient:
 
 
 def extract_text_content(tool_result):
-    """Extract concatenated text blocks from an MCP tools/call result."""
     if not isinstance(tool_result, dict):
         return str(tool_result)
     parts = []
@@ -560,7 +537,6 @@ def extract_text_content(tool_result):
 
 
 def extract_json_content(tool_result):
-    """Parse structured JSON returned inside an MCP tool result."""
     if isinstance(tool_result, dict):
         for sc_key in ("structuredContent", "structured_content"):
             if isinstance(tool_result.get(sc_key), dict):
@@ -575,7 +551,6 @@ def extract_json_content(tool_result):
 
 
 def extract_runtime_records(parsed_obj):
-    """Normalize list_runtimes responses into a list of runtime dicts."""
     if isinstance(parsed_obj, list):
         return [r for r in parsed_obj if isinstance(r, dict)]
     if not isinstance(parsed_obj, dict):
@@ -590,7 +565,6 @@ def extract_runtime_records(parsed_obj):
 
 
 def extract_runtime_identifier(record):
-    """Extract the primary identifier from a runtime record dictionary."""
     if not isinstance(record, dict):
         return None
     for key in ("name", "runtimeId", "runtime_id", "endpoint", "id"):
@@ -632,8 +606,6 @@ def _normalize_runtime_resource_name(rid):
 
 
 class ColabRuntimeSession:
-    """Context manager that provisions a Colab runtime, reconciles orphans, and guarantees teardown."""
-
     def __init__(
         self,
         client,
@@ -747,7 +719,6 @@ class ColabRuntimeSession:
         _update_state_entries(self.state_file, mutate)
 
     def reconcile_orphaned_runtimes(self):
-        """Delete runtimes left behind by crashed or interrupted prior runs."""
         if not self.state_file:
             return []
         with _journal_lock(self.state_file):
@@ -881,7 +852,6 @@ class ColabRuntimeSession:
             raise
 
     def ensure_kernel_session(self, session_id="main"):
-        """Open or reuse a stateful Jupyter kernel session on the active runtime."""
         if self.kernel_session:
             return self.kernel_session
         if not self.runtime_id:
@@ -900,7 +870,6 @@ class ColabRuntimeSession:
         return None
 
     def execute_code(self, code, execution_id=None, reattach_retries=3, on_notification=None):
-        """Execute Python code in the runtime's kernel session with automatic DEADLINE_EXCEEDED reattach."""
         if not self.runtime_id:
             raise ColabMcpError("Cannot execute_code without an active runtime_id")
         props = self._tool_schemas.get("execute_code") or {}
@@ -937,14 +906,6 @@ class ColabRuntimeSession:
         raise ColabMcpError("execute_code retries exhausted")
 
     def execute_code_watched(self, code, **watch_kw):
-        """Run execute_code on a worker thread while watch_job_progress watches its streamed output.
-
-        Each notification the runtime streams counts as progress. A job that stays silent past the
-        stall window, or runs past hard_cap_s, raises ColabJobStalledError; the caller still owns
-        teardown, so delete_runtime runs as for any other failure. heartbeat_path names a runtime
-        file the job touches while it lives; its changing mtime also counts as progress, so a job
-        that prints nothing but keeps touching the file is not killed.
-        """
         heartbeat_path = watch_kw.pop("heartbeat_path", None)
         allowed = {"warn_after_s", "stall_abort_s", "poll_s", "clock", "sleep", "warn", "hard_cap_s"}
         if set(watch_kw) - allowed:
@@ -992,7 +953,6 @@ class ColabRuntimeSession:
         return outcome["result"]
 
     def refresh_connection_info(self):
-        """Fetch fresh runtime connectionInfo (proxy URL and token) in memory."""
         if not self.runtime_id:
             raise ColabMcpError("No active runtime_id for get_runtime")
         res = self.client.call_tool(
@@ -1023,10 +983,6 @@ class ColabRuntimeSession:
         return op()
 
     def remote_mtime(self, remote_rel_path, timeout_s=30):
-        """last_modified of /<remote_rel_path> from the Jupyter Contents API; None if it does not exist yet.
-
-        Reads metadata only, so it works while the kernel is busy running the job.
-        """
         return self._proxy_call(lambda: self._remote_mtime_once(remote_rel_path, timeout_s))
 
     def _remote_mtime_once(self, remote_rel_path, timeout_s):
@@ -1057,7 +1013,6 @@ class ColabRuntimeSession:
         return body.get("last_modified") if isinstance(body, dict) else None
 
     def upload_bytes(self, remote_rel_path, data_bytes, timeout_s=300):
-        """Upload bytes to /<remote_rel_path> on the Colab runtime via Jupyter Contents REST API."""
         return self._proxy_call(lambda: self._upload_bytes_once(remote_rel_path, data_bytes, timeout_s))
 
     def _upload_bytes_once(self, remote_rel_path, data_bytes, timeout_s):
@@ -1152,7 +1107,6 @@ class ColabRuntimeSession:
                 ) from None
 
     def download_bytes(self, remote_rel_path, timeout_s=600):
-        """Download raw bytes from /<remote_rel_path> on the Colab runtime."""
         return self._proxy_call(lambda: self._download_bytes_once(remote_rel_path, timeout_s))
 
     def _download_bytes_once(self, remote_rel_path, timeout_s):
@@ -1180,7 +1134,6 @@ class ColabRuntimeSession:
             ) from None
 
     def list_runtimes(self):
-        """Return active runtime records reported by list_runtimes."""
         res = self.client.call_tool("list_runtimes", {})
         parsed = extract_json_content(res)
         if parsed == {}:
@@ -1198,7 +1151,6 @@ class ColabRuntimeSession:
         return records
 
     def close(self):
-        """Delete the active runtime, reconcile state and verify zero runtimes remain; a failed close can be retried."""
         if self._closed:
             return
         self._closed = True
@@ -1281,12 +1233,6 @@ def watch_job_progress(
     warn=None,
     hard_cap_s=None,
 ):
-    """Wait on probe() -> (done, marker); a changed marker is progress.
-
-    A probe error counts as no progress. Warns every warn_after_s; raises ColabJobStalledError after
-    stall_abort_s without progress, or at hard_cap_s of total run time when that is set. Returns the
-    final marker once probe reports done.
-    """
     _check_windows(warn_after_s=warn_after_s, stall_abort_s=stall_abort_s, hard_cap_s=hard_cap_s)
     warn = warn or (lambda msg: sys.stderr.write(f"colab-mcp-stdio: {msg}\n"))
     start = last_progress = clock()
@@ -1327,8 +1273,6 @@ class ColabEgressRefused(ColabMcpError):
 
 
 class ColabInferenceError(ColabMcpError):
-    """A bounded inference failed after teardown; `report` lists what was cleaned up."""
-
     def __init__(self, message, report):
         super().__init__(message)
         self.report = report
@@ -1413,7 +1357,6 @@ def _append_egress_ledger(home, entry):
 
 
 def _delete_job_files(session, job_dir):
-    """Delete the job directory on the runtime; return what could not be verified gone."""
     unverified = [f"{job_dir}/prompt.txt", f"{job_dir}/response.txt"]
     try:
         text = extract_text_content(session.execute_code(_CLEANUP_CODE.format(job_dir=job_dir)))
@@ -1442,13 +1385,6 @@ def run_bounded_inference(
     max_new_tokens=256,
     progress_opts=None,
 ):
-    """Send one prompt to a model on a fresh Colab runtime, after the egress matrix opens the cell.
-
-    Order: validate, matrix check (station switch included), content-free ledger line, then the
-    runtime. The runtime, the uploaded prompt and the response are deleted at the end. Returns
-    {response, files_undeleted, runtime_id, runtime_cleanup_error}; a failed run raises
-    ColabInferenceError carrying the same cleanup report.
-    """
     if not isinstance(corpus, str) or not corpus or not isinstance(purpose, str) or not purpose:
         raise ColabEgressRefused("egress: corpus and purpose are required")
     if purpose != "inference":
@@ -1528,7 +1464,6 @@ def _refused_raw_method(payload):
 
 
 def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
-    """Bridge newline-delimited MCP JSON-RPC stdio traffic to Colab HTTP/SSE MCP."""
     in_stream = stdin if stdin is not None else sys.stdin
     out_stream = stdout if stdout is not None else sys.stdout
     err_stream = stderr if stderr is not None else sys.stderr
@@ -1604,7 +1539,6 @@ def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
 
 
 def delete_all_runtimes(client, state_file=None):
-    """Delete all active Colab runtimes, clear local journal, and confirm zero remain."""
     client.ensure_initialized()
     session = ColabRuntimeSession(client, state_file=state_file, reconcile_on_enter=False)
     session._discover_tool_schemas()
