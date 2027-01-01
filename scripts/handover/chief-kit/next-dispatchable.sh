@@ -51,7 +51,7 @@
 # head: label ps3-blocker / must-<earliest unreleased version>, or a key on the ordered `priority:` line
 # in --doc's `## Live state` (line order ranks within the tier, labelled-only
 # tickets after the listed ones; groups split by `|`; a token that is not a key,
-# like K1, is skipped; a key marked `(CLOUD)` is dropped from the output); 2 label
+# like K1, is skipped); 2 label
 # operator-directed; 3 a Bug of High or above, or a security / data-integrity /
 # data-loss label; 4 the rest of the earliest unreleased version (so with an empty or
 # stale `priority:` line every unblocked To Do ticket of that version is still in the
