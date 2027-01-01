@@ -47,7 +47,7 @@
         "scripts/handover/chief-target.sh"
       ],
       "bypasses": "Lets the operator register or retire a chief with scripts/handover/chief-target.sh without the primary chief's proof.",
-      "remedy": "CHIEF_CTL_ROLE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+      "remedy": "CHIEF_CTL_ROLE_OK=1 bash scripts/handover/chief-target.sh register ...   # the operator sets it for that one call"
     },
     {
       "name": "CHIEF_DISPATCH_DISABLE",
