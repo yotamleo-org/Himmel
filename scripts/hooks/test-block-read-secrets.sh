@@ -3014,8 +3014,8 @@ while IFS='|' read -r file also; do
     n=$((n + 1))
     crowd "$n" && mkdir -p "$nf_dir/crowd$n/$(dirname "$file")" && echo made up > "$nf_dir/crowd$n/$file" || exit 1
     [ -z "$also" ] || echo made up > "$nf_dir/crowd$n/$also" || exit 1
-    for w in "grep -r x crowd$n/w05" "grep -r x crowd$n/w0[45]" "grep -r x crowd$n/*" "grep -r x crowd$n/*/" "rg -uu x $nf_dir/crowd$n/*" "cd crowd$n && grep -rn x *" "find crowd$n/* -type f -exec cat {} +" "grep -r x crowd?$n crowd$n/w*/"; do
-        case "$w:$file" in *'/w*/':w* | *'/*:'* | *'/*/:'* | *'x *:'* | 'find '*) assert_rc "14675 refused, $file among many: $w" 2 "$(in_rc . "$(j_bash "$w")" '')" ;; esac
+    for w in "grep -r x crowd$n/w05" "grep -r x crowd$n/w0[45]" "grep -r x crowd$n/*" "grep -r x crowd$n/*/" "rg -uu x $nf_dir/crowd$n/*" "cd crowd$n && grep -rn x *" "find crowd$n/* -type f -exec cat {} +" "grep -r x crowd?$n crowd$n/w*/" "echo crowd$n/* | xargs grep -r x"; do
+        case "$w:$file" in *'/w*/':w* | *'/*:'* | *'/*/:'* | *'x *:'* | 'find '* | 'echo '*) assert_rc "14675 refused, $file among many: $w" 2 "$(in_rc . "$(j_bash "$w")" '')" ;; esac
     done
 done <<'G'
 w05/.codex/auth.json|
@@ -3060,6 +3060,9 @@ for w in 'grep -r x *' 'grep -r x w*' 'grep -r x */'; do
     assert_rc "14675 allowed, a file name with bars next to the hidden folder: $w" 0 "$(in_rc crowdhidden "$(j_bash "$w")" '')"
 done
 assert_rc "14675 refused, the hidden folder itself next to a file name with bars" 2 "$(in_rc crowdhidden "$(j_bash 'grep -r x .[a-z]* *')" '')"
+for w in 'ls crowd13/w05 | xargs cat' 'ls crowd13/w0[45] | xargs cat' 'ls crowd13/* | xargs cat' 'ls crowd13/*/ | xargs cat' 'echo crowd13/*/* | xargs cat'; do
+    assert_rc "14675 refused, the names of a token among many go through a pipe: $w" 2 "$(in_rc . "$(j_bash "$w")" '')"
+done
 for w in 'grep -r x crowdgrok/.himmel/profiles/grok/*' 'grep -r x crowdgrok/.himmel/profiles/grok/*/' 'grep -r x crowdlink/*' 'grep -R x crowdinner/*' 'grep -r x home/.[a-z]*' 'grep -r x ho*/.[a-z]*' 'grep -r x *' 'grep -r x */' 'grep -r x ~/.t3/userdata/prov*' 'grep -r x crowd*/w*'; do
     assert_rc "14675 refused, among many: $w" 2 "$(in_rc . "$(j_bash "$w")" '')"
 done
