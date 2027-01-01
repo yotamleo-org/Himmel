@@ -2093,7 +2093,9 @@ settings is made there and comes in through a pull request.
 What the lines do not stop: a command whose program opens the file itself, for
 example `python3` or `node`, and the `settings.local.json` beside each file.
 Nothing on this computer stops those; a change of the repository's file is seen
-only when it reaches a pull request. The lines bind Claude Code alone. Codex,
+only when it reaches a pull request. Two more places that the old check covered are open
+too: the session registry `~/.claude/sessions/`, whose titles `session-name.sh` trusts
+for a chief's name, and `scripts/harnesses/` of the main checkout. The lines bind Claude Code alone. Codex,
 Antigravity and Grok Build keep such rules in settings of their own, and Himmel
 sets none there for these two files.
 

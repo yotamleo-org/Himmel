@@ -116,9 +116,9 @@ Both writers take the same settings lock (`scripts/lib/settings-lock.mjs`), and
 
 ### By hand, if you would rather not run the command
 
-The live `.claude/settings.json` of a primary checkout or of `$HOME` is
-closed to the edit tools of Claude Code (two deny lines in `.claude/settings.json`), so an
-agent cannot wire this there itself. Add these **seven** entries by hand — three appended to
+In Himmel's own checkout two deny lines in `.claude/settings.json` close the live
+`.claude/settings.json` of that checkout and of `$HOME` to the edit tools of Claude Code. In
+any other project nothing closes the file. Add these **seven** entries by hand — three appended to
 existing arrays (`PreToolUse`, `PostToolUse`) or added as `Notification`, the
 three outcome/permission keys, and the `SessionStart`
 heartbeat. Nothing else changes, and each is a
