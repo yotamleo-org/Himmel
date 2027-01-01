@@ -31,6 +31,7 @@ if [ "${1:-} ${2:-}" = "release core-check" ]; then
 fi
 [ -z "${READY_PASS_JIRA_NEXT:-}" ] || exec "$READY_PASS_JIRA_NEXT" "$@"
 if [ "${1:-}" = get ] && [ "${READY_STUB_JIRA_DOWN:-0}" != 1 ]; then
+    case " $* " in *" --json "*) jq -n --arg k "$2" --arg l "${READY_STUB_LABELS:-}" '{key: $k, fields: {status: {name: "In Review"}, labels: ($l | split(", "))}}'; exit ;; esac
     printf '%s\tTask\tIn Review\tt\n' "$2"
     [ -z "${READY_STUB_LABELS:-}" ] || printf 'Labels: %s\n' "$READY_STUB_LABELS"
     exit 0

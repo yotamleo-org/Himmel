@@ -97,12 +97,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
 | Select **run the checks** under **Check this install** | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
 | Set a chat id in Configure → Project scope → Telegram groups. Log in to save, then restart the bridge. | `/api/setup/telegram-group` | `telegramGroupWrite` in `scripts/config-ui/telegram-groups.ts` |
-| Re-run the status drift check (no page calls it) | `/api/board/drift-refresh` | `refreshDrift` in `scripts/config-ui/board.ts` |
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
-| Move a ticket, set its Sector (no page calls it) | `/api/roadmap/write` | `roadmapWriteRoute` in `scripts/config-ui/server.ts` (a local card: `localWriteRoute` in the same file, store logic in `scripts/config-ui/local-tracker.ts`) |
 
 `node scripts/himmelctl/bin.js ui --help` lists the flags; [himmelctl.md](himmelctl.md) tabulates them.
 
@@ -116,7 +114,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **Link forms.** `himmelctl config` prints the Configure link, `http://127.0.0.1:47391/#t=<token>&page=config`,
   when the always-on service is installed (47391 is the service's default port; `--port N` changes it),
   and otherwise says how to start the UI; it never opens a browser. An ad-hoc `himmelctl ui` picks a free
-  port, so its link changes each launch. Every link carries `#t=<token>`; without it the page is refused.
+  port, so its link changes each launch. It opens Status, or Configure while no project is set up yet. Every link carries `#t=<token>`; without it the page is refused.
 - **Run it yourself, from a terminal outside Claude.** It refuses to start
   inside a Claude session, except the read-only start below; an agent cannot open the writable UI
   for you. The server runs in the foreground and exits on Ctrl-C or after 30 minutes idle.
@@ -196,7 +194,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
   (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
+  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/checks` (Checks: what each check
+  of Himmel gives you, whether it is on in the project the page was started in, an example, what to do when it stops you, what it
+  does not do, how to switch it off, and how often it stopped something where that is recorded. The words come from `scripts/guardrails/checks.json`; the page only reads:
+  `GET /api/checks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
   answer in plain words, and for a judge paper its open points and whole text one tap away, read from the judge rows in himmel-state. Loading
   the page first reads judge sessions changed since the last load from the T3 Code store (sub-agent
   sessions whose title starts with `judge`): yes or no, model, time, the ticket when the title or the
@@ -211,8 +212,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **Fleet and run view (AG-UI).** `/agui/` lists every live Claude session
   with its ticket, PR and state; clicking one opens its run page: assistant
   text, tool-call cards, subagents, failures. The first `himmelctl ui` builds the page
-  (it needs bun and takes about a minute); if that build fails, `himmelctl ui`
-  prints the config page instead, and you can build the page by hand with
+  (it needs bun and takes about a minute); if that build fails, the
+  other pages still work, and you can build this one by hand with
   `cd scripts/config-ui/agui-web && bun install && bun run build`.
 - **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set and open
   `/agui/#t=<token>&console=<chief doc name>`. The page then shows the
@@ -246,18 +247,33 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   serves that file instead (`scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` writes it, by default to
   `~/.himmel/state/review-page/review-page.md`); without the file the section says "No review page yet".
 
-The Status page (`#/status`, first in the bar) shows one version at a time and writes nothing. The local Jira copy
-(`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
+The Status page (`#/status`, first in the bar) shows one version at a time and writes nothing. It shows the project the
+page was started in. The tickets come from where that project keeps them: the local Jira copy
+(`~/.himmel/state/jira-mirror/<KEY>`), the issues on GitHub (read with `gh`; a milestone is a version, `Blocked by #2` in
+the text is what an issue waits for, and a pull request belongs to the issue it closes) or the local list. Without a
+setting a Jira copy comes first when the project's commits name its tickets, then a local list that has tickets, then GitHub. No setting of Himmel's own project is
+needed: version, status and resolution names may be your own. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
 it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
 that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
 Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
 
-Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
-going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
-row per cause with how often and since when, those that need you first; what ended within a day is folded
-([how alerts are told](cadences.md#when-a-cadence-fails)). Below that are the lists: work that nobody has, work that has an
+Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
+needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
+need you first; what ended within a day is folded ([how alerts are told](cadences.md#when-a-cadence-fails)).
+
+Then comes the open work **By phase**. On the left is what is stuck, by what holds it: a red check, a clash with main, a
+hold, your approval, an answer or another change, or nobody has it. On the right is what is under way, by the phase it is
+in: it is built and proven, its checks run, it is green, it waits to be merged. Every open pull request stands in exactly one group,
+the longest wait first, with the time since it got there, or since it was opened where that is not known. A hold wins over
+green checks; a red check or a clash stays in its own group and names the hold. A piece of work with an open pull request
+has no row of its own: what it waits for stands on the row of that pull request. A group without rows is left out, and what could not be read is said.
+Where changes are handed in to be merged, the green ones that nobody handed in are a group of their own. The page knows
+them from the folder `merge-green` in the state folder: one file per pull request, named by its number, with the version
+in its first line.
+
+**In order** shows the same work in the order it is to be done, with its filters, its search and the pull requests on hold. Its lists are: work that nobody has, work that has an
 owner and is not started, what makes the work itself faster, what runs, what waits, and what was merged today. Running
 work whose owner has been silent for over three hours is marked and counted as stuck, and its list is sorted by place
 first. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
@@ -300,7 +316,7 @@ of the chosen version follow under **Dropped work on no line**. A search or a ti
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (how one change ships, step by step, with each
-open pull request marked at the step where it stands; a time is shown only where the state database measures one, which
+open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files; a time is shown only where the state database measures one, which
 today is from upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
@@ -324,8 +340,11 @@ holds what is the chief's to act on, such as failing checks or an open pull requ
 has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
 be read the page says so and keeps the last good cards.
 
-With no Jira copy the page falls back to the state database, and
-with neither it says so and shows no ticket.
+Without tickets and without a state database, **Now** is the start view. It shows your projects, your last changes with
+who read each one, what was stopped and why, and what you can set up next. Your changes are the commits with your own
+Git address, the readers come from the review record of the project, and what was stopped from its log of hook runs. A
+project without such a log says "Not recorded", not zero. Something you have not set up is offered there and is never
+marked as a fault. With tickets the page opens on Breakdown, and the start view stays one click away under Now.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: observe.sh --repo-dir D --read-ok 0|1 --limit N --tick-elapsed S --mono0 UPTIME --doc DOC --grace MIN --tick-unowned LIST --owner-keys LIST --cloud-tsv PATH [--ingest-now]
+# usage: observe.sh --repo-dir D --read-ok 0|1 --limit N --tick-elapsed S --mono0 UPTIME --doc DOC --grace MIN --tick-unowned LIST --owner-keys LIST [--ingest-now]
 # Platform guard: Linux only (/proc/uptime, flock, GNU stat).
 set -uo pipefail
 export LC_ALL=C TZ=UTC
@@ -9,7 +9,7 @@ final_rc=0
 trap 'exit "$final_rc"' EXIT
 
 ingest_now=0
-repo_dir="" read_ok=0 limit=200 tick_elapsed=0 mono0_raw="" doc_arg="" grace=10 tick_unowned="" owner_keys="" cloud_tsv=""
+repo_dir="" read_ok=0 limit=200 tick_elapsed=0 mono0_raw="" doc_arg="" grace=10 tick_unowned="" owner_keys=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --ingest-now) ingest_now=1; shift ;;
@@ -22,7 +22,6 @@ while [ $# -gt 0 ]; do
         --grace) grace="${2-}"; shift 2 ;;
         --tick-unowned) tick_unowned="${2-}"; shift 2 ;;
         --owner-keys) owner_keys="${2-}"; shift 2 ;;
-        --cloud-tsv) cloud_tsv="${2-}"; shift 2 ;;
         *) shift ;;
     esac
 done
@@ -359,7 +358,7 @@ epilogue() {
 
 main() {
     local hi mono1 mono2 boot lo pr_in="" pr_rows rows=0
-    local active doc="" doc_read=none queue_line="" dtype duid dsize st cloud_out=""
+    local active doc="" doc_read=none queue_line="" dtype duid dsize st
     local obs stem entry_size staged up_now
     wall_ms; hi="$wall_now_ms"
     uptime_cs mono1 || return 0
@@ -418,17 +417,6 @@ main() {
             doc_read=absent
         fi
     fi
-    if [ -n "$cloud_tsv" ]; then
-        local real_tsv tt tu ts
-        if real_tsv="$(realpath -e -- "$cloud_tsv" 2>/dev/null)" && [ ! -L "$real_tsv" ]; then  # prim-ok: Linux-only hook; the path may not exist yet, which canon_path refuses
-            if st="$(stat -c '%F|%u|%s' -- "$real_tsv" 2>/dev/null)"; then  # gnu-ok: the state DB hook is Linux-only (flock, /proc)
-                IFS='|' read -r tt tu ts <<<"$st"
-                if { [ "$tt" = 'regular file' ] || [ "$tt" = 'regular empty file' ]; } && [ "$tu" = "$UID" ] && [ "$ts" -le 262144 ]; then
-                    cloud_out="$(awk -F'\t' '$2 ~ /^[A-Z][A-Z0-9]*-[0-9]+$/ { printf "%s ", $2 }' <"$real_tsv" 2>/dev/null)" || cloud_out=""
-                fi
-            fi
-        fi
-    fi
     uptime_cs mono2 || return 0
     [ "$mono2" -ge "$mono1" ] || return 0
 
@@ -446,7 +434,7 @@ main() {
     local prs_body="" qbody="" okeys="$owner_keys" tunowned="$tick_unowned"
     [ -z "$pr_rows" ] || prs_body="$pr_rows"$'\n'
     [ -z "$queue_line" ] || qbody="$queue_line"$'\n'
-    entry_size=$(( ${#meta} + ${#prs_body} + ${#qbody} + ${#okeys} + ${#cloud_out} + ${#tunowned} ))
+    entry_size=$(( ${#meta} + ${#prs_body} + ${#qbody} + ${#okeys} + ${#tunowned} ))
     local -a scopes=("prs:$repo_id")
     [ -z "$doc" ] || scopes+=("queue:$doc")
 
@@ -472,7 +460,6 @@ main() {
                     printf '%s' "$prs_body" >"$staged/prs.tsv" &&
                     printf '%s' "$qbody" >"$staged/queue.line" &&
                     printf '%s' "$okeys" >"$staged/owner_keys" &&
-                    printf '%s' "$cloud_out" >"$staged/cloud_keys" &&
                     printf '%s' "$tunowned" >"$staged/tick_unowned"
             } 2>/dev/null; then
                 rm -rf -- "$staged"

@@ -62,10 +62,10 @@ and are outside the starter uninstall manifest.
 
 ## Local search and Bun
 
-When you had no Bun, the starter install adds the pinned release in `~/.bun` and
+None of this is there after a plain starter install: `--with-search`, `--with-qmd`
+and the `luna` profile set it up. When you had no Bun, `--with-search` adds the pinned release in `~/.bun` and
 a link to it at `~/.local/bin/bun`. Uninstall never touches them: remove them
 yourself.
-A starter install, `--with-qmd` and the `luna` profile set these up.
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
@@ -73,7 +73,7 @@ A starter install, `--with-qmd` and the `luna` profile set these up.
 | The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed once the search tool it leads to is gone, while it still carries himmel's marker; kept and named while the tool stays; an install writes it again when it is missing; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
 | The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
-Unless you pass `--without-search`, the starter install downloads about 3 GB in all: the qmd clone
+With `--with-search` the install downloads about 3 GB in all: the qmd clone
 above (~1 GB) and the search models (about 2 GB). The models live in qmd's own
 cache and are listed under [Never touched](#never-touched). The install also
 registers a `himmel` collection in `~/.config/qmd` and leaves the qmd search
@@ -115,6 +115,8 @@ let setup save your commit rules and other answers.
 | himmel's scratch folder | `~/himmel_tmp/` | user | himmel | Removed when empty | `himmel-tmp` |
 | The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/tmp-reap.log.d/run.????????.gz`, `~/.himmel/state/tmp-reap-last.json`, `~/.himmel/state/tmp-reap.go`, `~/.himmel/state/tmp-reap.passes`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed. The archive and lock folders go only when empty. | `tmp-reap-files` |
 | The source stamps and retry rows update writes | `~/.himmel/state/` (`marketplace-`, `jira_cli-` and `config-ui-built-tree`; `external-refresh.tsv`, with a number for another Claude profile) | user | himmel | Removed | `update-built-stamps` |
+| The fast program of the safety checks | `~/.himmel/phase/`; the rest of a cut-off download in `~/.himmel/.program.??????/` | user | himmel | Removed; a folder stays while anything else is in it | `phase-program` |
+| The fast program's log files | `~/.himmel/log/` (`answered.log`, `fallback.log`, `today.log`) | user | himmel | Removed; the folder stays while anything else is in it | `phase-program-logs` |
 | Folders install made in the project, and the marker of an uncommitted install | the project, `.git/` | project | himmel | Removed, a folder only when empty; an install from before the folders were recorded keeps its empty ones | `project-leftovers` |
 | The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
 | Your behaviour settings, such as the commit rules setup writes when you say yes; on a luna install it is a link into the vault | `~/.himmel/himmel.conf` | user | you | Kept; `--purge-state` removes it, and a link loses only the link, never its vault target | `himmel-conf` |

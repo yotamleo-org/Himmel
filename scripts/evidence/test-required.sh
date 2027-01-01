@@ -198,7 +198,7 @@ ev() {
 }
 last_line() { printf '%s\n' "$OUT" | tail -n 1; }
 want_last() { [ "$RC" -eq "$1" ] && [ "$(last_line)" = "$2" ] && pass "$3" || bad "$3 (rc=$RC out=$OUT)"; }
-has_line() { printf '%s\n' "$OUT" | grep -qxF -- "$1"; } # pipefail-ok: short output
+has_line() { grep -qxF -- "$1" <<<"$OUT"; }
 line() { has_line "$1" && pass "$2" || bad "$2 (no line '$1' in: $OUT)"; }
 noline() { has_line "$1" && bad "$2 (line '$1' present)" || pass "$2"; }
 OK='e2e: required'

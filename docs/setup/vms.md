@@ -278,6 +278,12 @@ the caller disappears. The upload check still records `place=boat` with
 an `instabox-` prefix on the machine. The pool reports the actual provider,
 machine, commit and exit code. The upload check still judges its own result.
 
+Each machine a `run` uses leaves one line in `~/.himmel/vm/boat-pool/uses.jsonl`, for
+all pools of this computer: service, machine, pool, ticket, branch, commit, begin, end,
+minutes and exit code. The minutes at InstaBox last from the start of the machine to its
+deletion; at Boat they are the time the run held the machine, without the time it then
+stays warm. A run that was killed outright leaves no line. The file stays on this computer.
+
 The sandbox recipe (`scripts/vm/boat/golden-recipe.sh`) installs `nodejs` from NodeSource, which brings npm along.
 Ubuntu's own `npm` package conflicts with it, so do not add it to the package list
 ([NodeSource](https://github.com/nodesource/distributions)).

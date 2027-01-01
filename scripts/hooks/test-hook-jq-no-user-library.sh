@@ -1490,7 +1490,6 @@ p_rows() {
 
 STARTED=(
     scripts/handover/chief-kit/append-results.sh
-    scripts/docs/check-dev-graph.sh
     scripts/handover/inbox-send.sh
     scripts/lib/merge-block-alert.sh
     scripts/lib/pair-scope.sh

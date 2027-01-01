@@ -22,6 +22,22 @@ async function openConfig(page: Page, v: Variant = {}, o: BootOpts = {}, tile?: 
   await page.locator("#h-configure").waitFor();
   if (tile) await page.locator(`button.tile[data-tile="${tile}"]`).click();
 }
+test("the address himmelctl ui prints opens Configure before the set-up and Status after it", async ({ page }) => {
+  const opens = async (id: string) => {
+    await page.goto(h.launch);
+    await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveAttribute("aria-current", "page");
+  };
+  h = await boot({}, { noChief: true });
+  await opens("config");
+  await h.stop();
+  h = await boot({}, { noChief: true, seedState: (dir) => {
+    const cache = join(dir, "set-up");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "state.json"), JSON.stringify({ targets: {}, given: { [dir]: { adoptedAt: "2026-12-01T10:00:00Z" } } }));
+    return { HIMMELCTL_CACHE_DIR: cache };
+  } });
+  await opens("status");
+});
 const heads = (region: string) => `#${region} .bhead`;
 const titles = (page: Page, region: string) => page.locator(`${heads(region)} .bt`).allTextContents();
 const head = (page: Page, title: string) => page.locator(`#inventory .bhead`, { has: page.locator(".bt", { hasText: new RegExp(`^${title}$`) }) });
@@ -213,7 +229,7 @@ test("header without feed.himmel reads version unknown, never blank", async ({ p
 
 test("rail page links are [Status, Configure, Fleet, Health, Judges, Agent setup, Docs] past the host-read Maintainer entries; Configure is current and the hash is #/config", async ({ page }) => {
   await openConfig(page);
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Judges", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Checks", "Judges", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
   await eachAreaShowsOnlyItsLinks(page);
@@ -244,7 +260,7 @@ const openTile = (page: Page, tile: string) => page.locator(`[data-act="health-t
 
 test("health: Config to Health to browser back; aria-current follows; one header on both", async ({ page }) => {
   await openConfig(page);
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Judges", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Checks", "Judges", "Agent setup", "Docs"]);
   await openPage(page, "health");
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Health");
   expect(await page.evaluate(() => location.hash)).toBe("#/health");

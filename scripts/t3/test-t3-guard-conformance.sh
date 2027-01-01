@@ -37,8 +37,7 @@ const h = JSON.parse(fs.readFileSync(process.env.HOOKS_FILE, "utf8")).hooks || {
 const t = process.env.TOOL_NAME;
 for (const b of h.PreToolUse || []) {
   const m = String(b.matcher || "");
-  if (!m || m === ".*" || m === "*") continue;
-  if (new RegExp("^(?:" + m + ")$").test(t)) {
+  if (!m || m === "*" || new RegExp("^(?:" + m + ")$").test(t)) {
     for (const e of b.hooks || []) if (e.command) console.log(e.command);
   }
 }

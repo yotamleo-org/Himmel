@@ -1,9 +1,9 @@
 // Joins the eight sources of the Status page: seven on this machine, and GitHub. Each source keeps its last good read, so one that fails never blanks another.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
 import { t3Nodes, t3StoreFile, t3TicketRuns } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
@@ -16,13 +16,14 @@ import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, ticketSessions, type Facts } from "./status-model";
 import { RUNS_SHOWN, ticketRuns } from "./status-runs";
-import type { Closed, MainCi, MainCiRun, MergedPr, RedMainItem, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
+import type { Closed, MainCi, MainCiRun, MergedPr, RedMainItem, Src, SrcId, StatusModel, TicketMore, TicketRuns, TrackerKind } from "./status-types";
 import { readWaits } from "./status-waits";
-import { jiraMirrorDir } from "./tracker-sources";
+import { finishClosed, readGithubTickets, readLocalTickets, trackerKind, type Merged } from "./status-tracker";
+import { jiraCopy } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
-/** env is the server's own; senv adds the settings files to it. */
-export type ReaderOpts = { env: Env; senv: () => Env; repo: string; now: () => number; redact: (s: string) => string };
+/** env is the server's own; senv adds the settings files to it. repo is the project's checkout, project the folder whose settings name its tracker. */
+export type ReaderOpts = { env: Env; senv: () => Env; repo: string; project?: string; now: () => number; redact: (s: string) => string };
 export type StatusReader = {
   read(version?: string): Promise<StatusModel>; closed(version?: string): Promise<{ tag: string; tickets: Closed[] }>;
   ticket(key: string): Promise<TicketMore | null>; needs(): Promise<Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">>;
@@ -83,15 +84,15 @@ function maskQuoted(s: string): string {
 
 export const noPaths = (s: string) => maskQuoted(s).replace(PATHS, "(file)");
 
-/** A read that takes seconds, never waited for: the last answer while a new one is on its way, "reading" where there is none or only a much too old value. */
-function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>, fresh: () => void): () => Promise<Got<T>> {
+/** A read that takes seconds, never waited for: the last answer while a new one is on its way, "reading" where there is none or only a much too old value. first: that one is waited for. */
+function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>, fresh: () => void, first = false): () => Promise<Got<T>> {
   type Last = { got?: Got<T>; error?: unknown; at: number };
   let last: Last | null = null, run: Promise<Last> | null = null;
   return async () => {
     const age = last ? Math.abs(now() - last.at) : Infinity;
     if (age >= every) run ??= get().then((got) => ({ got }), (error) => ({ error })).then((r) => { run = null; last = { ...r, at: now() }; fresh(); return last; });
     const use = last && (age < 5 * every || !last.got || last.got.value === null) ? last : await Promise.race([
-      null,
+      ...(first ? [] : [null]),
       run!,
     ]);
     if (!use) return { value: null, state: "reading" };
@@ -101,22 +102,27 @@ function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>,
 }
 
 class Source<T> {
-  private good: T | null = null; private at: string | null = null; private state: Src["state"] = "absent"; private reason?: string;
+  private owner = 0; private good: T | null = null; private at: string | null = null; private state: Src["state"] = "absent"; private reason?: string;
   constructor(private limit: number | null, private o: ReaderOpts) {}
   async read(get: () => Got<T> | Promise<Got<T>>): Promise<T | null> {
+    const owner = this.owner;
     try {
       const got = await get();
+      if (owner !== this.owner) return got.value;
       if (got.state === "reading") { this.state = "reading"; this.reason = undefined; return null; }
       this.good = got.value;
       this.at = got.at === undefined ? (got.value === null ? null : new Date(this.o.now()).toISOString()) : got.at;
       this.state = got.state ?? (got.value === null ? "absent" : "ok");
       this.reason = got.reason;
     } catch (e) {
+      if (owner !== this.owner) return null;
       this.state = "error";
       this.reason = noPaths(this.o.redact(String((e as Error)?.message ?? e))).slice(0, 200);
     }
     return this.good;
   }
+  /** The last good answer belongs to something else now, and so does one that is still on its way. */
+  forget() { this.owner++; this.good = null; this.at = null; }
   src(): Src {
     const at = this.state === "reading" ? null : this.at;
     const old = this.limit !== null && this.state !== "absent" && this.state !== "reading" && (at === null || this.o.now() - Date.parse(at) > this.limit);
@@ -316,6 +322,18 @@ export function readMainCi(
   return { running, red, ...(last ? { last } : {}) };
 }
 
+const handInDir = (env: Env) => join(env.TICK_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "merge-green");
+
+/** What is handed in to be merged, and the only place that knows how: a file per pull request, named by its number, whose first line is the version. null = nothing is handed in on this machine. */
+export function readHandedIn(env: Env): Map<number, string> | null {
+  const dir = handInDir(env);
+  try {
+    return new Map(readdirSync(dir).filter((name) => /^\d+$/.test(name)).map((name) => {
+      try { return [Number(name), readFileSync(join(dir, name), "utf8").split("\n")[0].trim()] as const; } catch { return [Number(name), ""] as const; }
+    }));
+  } catch { return null; }
+}
+
 const STUCK: Record<string, string> = {
   "lost-run": "lost a background run", "cut-off": "was cut off", "past-limit": "has a background run over its limit",
   approval: "waits for an approval", person: "waits for a person",
@@ -339,7 +357,7 @@ export function stuckNotes(file: string, now: number): StatusModel["notes"] {
 }
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
-  let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
+  let shared: { what: string; key: string; at: number; until: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
   const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(24 * HOUR, o), github = new Source<Facts["github"] & {}>(HOUR, o);
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
@@ -352,7 +370,9 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     if (value instanceof Promise) value.catch(() => kept.delete(key));
     return value;
   };
-  const settings = () => reuse("settings", () => { const env = o.senv(); return { env, slug: repoSlug(env) ?? null }; });
+  const project = o.project ?? o.repo;
+  const settings = () => reuse("settings", () => { const env = o.senv(); const copy = jiraCopy(env, project); return { env, slug: repoSlug(env, o.repo) ?? null, copy, named: trackerKind(env, project, !!copy) }; });
+  let ticketsFrom = "";
   let mirror: { id: string; read: ReturnType<typeof createMirror>["read"] } | null = null;
   let history: { id: string; read: ReturnType<typeof createHistory>["read"] } | null = null;
   const bucketWith = (env: Env, name: string): string | null => {
@@ -360,16 +380,35 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return file && existsSync(file) ? file.slice(0, -name.length) : null;
   };
 
-  async function readJira(env: Env): Promise<Got<Facts["jira"] & {}>> {
-    const dir = jiraMirrorDir(env), project = env.JIRA_PROJECT_KEY || basename(dir), id = `${dir}\0${project}`;
+  const unreadFiles = (bad: number, where: string) => (bad ? { reason: `${bad} ${bad === 1 ? "file" : "files"} of the ${where} could not be read` } : {});
+  async function readJira(): Promise<Got<Facts["jira"] & {}>> {
+    const { copy } = settings();
+    if (!copy) return { value: null, reason: "there is no local Jira copy on this machine" };
+    const { dir, project } = copy, id = `${dir}\0${project}`;
     if (mirror?.id !== id) mirror = { id, read: createMirror(dir, project, o.redact).read };
     const { issues, lastSync, bad } = await reuse(`jira\0${id}`, mirror.read);
+    if (!issues.size && bad) throw new Error("no ticket of the local Jira copy could be read");
     if (!issues.size) return { value: null, reason: "there is no local Jira copy on this machine" };
+    finishClosed(issues);
     const { current, list } = runningVersion(dir, project, issues.values());
-    return { value: { issues, versions: list, current }, at: lastSync, ...(bad ? { reason: `${bad} ${bad === 1 ? "file" : "files"} of the copy could not be read` } : {}) };
+    return { value: { issues, versions: list, current }, at: lastSync, ...unreadFiles(bad, "copy") };
   }
-  async function readGit(env: Env): Promise<Got<GitRead>> {
-    const project = env.JIRA_PROJECT_KEY || basename(jiraMirrorDir(env)), id = `${o.repo}\0${project}`;
+  type Tracked = { kind: TrackerKind; got: Got<Facts["jira"] & {}>; merged?: Merged };
+  async function readTickets(env: Env, slug: string | null, named: TrackerKind | null): Promise<Tracked> {
+    const none: Tracked = { kind: "none", got: { value: null, reason: "no tracker is set up for this project" } };
+    if (named === "none") return none;
+    if (named === "jira") return { kind: "jira", got: await readJira() };
+    if (named !== "github") {
+      const value = await reuse("local", () => readLocalTickets(env, project, o.redact));
+      if (value || named === "local") return { kind: "local", got: value ? { value: value.tickets, ...unreadFiles(value.bad, "list") } : { value: null, reason: "the ticket list is empty" } };
+    }
+    if (!slug) return none;
+    const { value, reason, at } = await readIssues(slug);
+    if (!value) return named ? { kind: "github", got: { value, reason } } : none;
+    return named || value.tickets.issues.size ? { kind: "github", got: { value: value.tickets, at }, merged: value.merged } : none;
+  }
+  async function readGit(): Promise<Got<GitRead>> {
+    const { named, copy } = settings(), project = (named === "jira" && copy?.project) || "", id = `${o.repo}\0${project}`;
     if (history?.id !== id) history = { id, read: createHistory(o.repo, project).read };
     const h = await history.read();
     return h ? { value: h, at: h.fetchedAt } : { value: null, reason: "there is no fetched main branch to read" };
@@ -417,19 +456,33 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       } catch (e) { fail(e); }
     });
   }), unshare);
-  const readHub = behind<Facts["github"] & {}>(GITHUB_MS, o.now, async () => {
-    const { env, slug } = settings();
-    const res = await readGithub(env, slug);
+  /** What GitHub said about one repository is never shown for another. */
+  function ofRepo<T>(get: (slug: string | null) => Promise<Got<T>>, first = false): (slug: string | null) => Promise<Got<T>> {
+    let of: string | null | undefined, read: () => Promise<Got<T>>;
+    return (slug) => {
+      if (of !== slug) { of = slug; read = behind(GITHUB_MS, o.now, () => get(slug), unshare, first); }
+      return read();
+    };
+  }
+  const readIssues = ofRepo<{ tickets: Facts["jira"] & {}; merged: Merged }>(async (slug) => {
+    const { env } = settings();
+    if (!slug) return { value: null, reason: "this project has no GitHub repository" };
+    const got = await readGithubTickets(env, project, slug, o.redact);
+    return "absent" in got ? { value: null, reason: got.absent } : { value: got, at: new Date(o.now()).toISOString() };
+  }, true);
+  const readHub = ofRepo<Facts["github"] & {}>(async (slug) => {
+    const { env, named } = settings();
+    const res = await readGithub(env, slug, named === "github" || named === null);
     const at = new Date(o.now()).toISOString();
     if (!("prs" in res)) return { value: null, reason: res.absent };
     return { value: res.prs, at };
-  }, unshare);
-  const readMainRuns = behind<GhMainCiRun[]>(GITHUB_MS, o.now, async () => {
-    const { env, slug } = settings();
+  });
+  const readMainRuns = ofRepo<GhMainCiRun[]>(async (slug) => {
+    const { env } = settings();
     const res = await readMainCiRuns(env, slug);
     if (!("runs" in res)) return { value: null, state: "absent" };
     return { value: res.runs, state: "ok" };
-  }, unshare);
+  });
   const readOrder = behind<Facts["order"] & {}>(ORDER_MS, o.now, () => new Promise((done) => {
     const { env } = settings();
     execFile("bash", [PRIORITY, "export-json"], { env: env as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
@@ -472,13 +525,21 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
 
   async function facts(asked?: string, about?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
-    const { env, slug } = settings();
+    const { env, slug, named, copy } = settings(), from = JSON.stringify([slug, named, copy]);
+    if (from !== ticketsFrom) for (const source of [jira, github]) source.forget();
+    ticketsFrom = from;
+    let kind: TrackerKind = named ?? "none", tied: Merged | undefined;
     const [j, g, h, l, mr] = await Promise.all([
-      jira.read(() => readJira(env)),
-      git.read(() => readGit(env)),
-      github.read(readHub),
+      jira.read(async () => {
+        const t = await readTickets(env, slug, named);
+        kind = t.kind;
+        tied = t.merged;
+        return t.got;
+      }),
+      git.read(readGit),
+      github.read(() => (slug ? readHub(slug) : { value: null, reason: "this project has no GitHub repository" })),
       owed.read(() => readOwed(env)),
-      readMainRuns().catch(() => ({ value: null, state: "error" as const })),
+      readMainRuns(slug).catch(() => ({ value: null, state: "error" as const })),
     ]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
     let d = await db.read(() => readDb(about));
@@ -501,7 +562,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     const mainUnavailable = mr.state === "reading" || mr.state === "error";
     const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
-    return { f: { branches: reuse("branches", () => readBranches(o.env)), jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -512,25 +573,26 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     }
   };
   function stamps(): string {
-    const { env } = settings(), mirrorDir = jiraMirrorDir(env), bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
+    const { env, copy } = settings(), mirrorDir = copy?.dir, bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
     let dbFile: string | null = null;
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
     const ciFiles = mainCiFiles(env);
-    return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
+    return stampOf([mirrorDir, mirrorDir && join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, handInDir(env), join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
-    const key = JSON.stringify([asked ?? null, stamps()]);
-    if (shared && shared.key === key && Math.abs(o.now() - shared.at) < KEEP_MS) return shared.out;
+    const { slug, named, copy } = settings(), what = JSON.stringify([asked ?? null, slug, named, copy]), key = what + stamps(), from = o.now();
+    if (shared && shared.what === what && Math.abs(o.now() - shared.at) < KEEP_MS && (shared.key === key || from < shared.until)) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
-    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => {
+    /** until: who asks while it is being built, or within the same time again when that took a second or more, gets this one. */
+    const run = { what, key, at: o.now(), until: Infinity, out: facts(asked).then(({ f, version, reading }) => {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
       result.model.notes.unshift(...stuckNotes(join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json"), o.now()));
       result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return result;
     }) };
-    run.out.catch(drop);
+    run.out.then(() => { const now = o.now(); run.until = now - from < 1_000 ? now : 2 * now - from; }, drop);
     return (shared = run).out;
   };
   return {

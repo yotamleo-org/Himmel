@@ -1,5 +1,5 @@
 // The Status page: its frame, its reads and its state. app.js makes one and drives it.
-import { STATUS_VIEWS, DROPPED, ago, btn, float, fmt, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
+import { STATUS_VIEWS, DROPPED, ago, btn, float, fmt, fresh, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
 import { CLEAR, breakdown, depth, match, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
@@ -9,13 +9,14 @@ import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { dropsFor, listsDropped } from "./status-dropped.js";
 import { alertBlock } from "./status-alerts.js";
 import { STALE_LINK } from "./nav.js";
+import { startView } from "./status-start.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
-const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000;
+const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, START_MS = 60_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nb", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -77,15 +78,15 @@ function recall(host, was, moved) {
  */
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "", nf: "", np: "", nq: "" };
-  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, shownModel = null;
+  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, shownModel = null, start = null, startAt = 0;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, more: new Set() };
 
   const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) });
   const queryOf = (v, rest = {}) => new URLSearchParams({ ...(v ? { version: v } : {}), ...rest });
   const versionOf = (m) => m?.version?.name ?? "";
-  /** Without a view in the address the page opens on Now where there is work to show, else on Breakdown. */
-  const land = () => { if (answer && (!ui.view || (ui.view === "now" && !answer.work))) ui.view = answer.work ? "now" : "breakdown"; };
+  /** Without a view in the address the page opens on Breakdown where there are tickets but no record of work, else on Now. */
+  const land = () => { if (answer && !ui.view) ui.view = !answer.work && (answer.tickets.length || answer.versions.some((v) => v.total)) ? "breakdown" : "now"; };
   const adopt = () => {
     const now = readAddress();
     if (now) ui = { ...ui, ...now };
@@ -109,6 +110,7 @@ export function statusPage(page) {
   }
   function prCount(m) {
     if (m.sources.github.state === "reading") return [];
+    if (!m.openPullRequests && m.sources.github.state === "absent" && fresh(m)) return [];
     if (!m.openPullRequests) return [make("span", "w21-warn", "Open pull request count unavailable")];
     const toggle = btn("w21-lnk", `${many(m.openPullRequests.length, "open pull request")} in this repository`, () => go({ showPrs: !ui.showPrs }));
     toggle.setAttribute("aria-expanded", String(!!ui.showPrs));
@@ -275,27 +277,28 @@ export function statusPage(page) {
     return list;
   }
   function content(m) {
-    const seen = { ...ui, hasNow: !!m.work, epics: indexOf(m).epics, prefs: viewSettings(storage()) }, crumbs = crumbsOf(m), ages = sourceLine(m, at, Date.now(), failed);
+    const seen = { ...ui, epics: indexOf(m).epics, prefs: viewSettings(storage()) }, crumbs = crumbsOf(m), ages = sourceLine(m, at, Date.now(), failed);
     if (has(ui.t)) {
       const { title, trail, sub } = ticketTop(m, seen), from = ui.view === "needs" ? "Needs you" : STATUS_VIEWS.find(([id]) => id === ui.view)[1];
       const back = btn("w21-goback", `← Back to ${from}`, () => go({ t: "", sub: "" }));
       return [pageHead({ ui: seen, go, trail: [...crumbs, ...trail.map(([name, patch]) => [name, patch && (() => go(patch))])], title, sub, tail: [ages], back }), ticketPage(m, seen, go, () => page.token)];
     }
     if (ui.view === "needs") return needsView(seen, crumbs, m.work);
+    if (ui.view === "now" && !m.work) return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), startView(start, seen, go)];
     if (ui.view === "now") {
       const now = nowView({ ...m, owed: needsOf(true).owed }, seen, go);
       const choice = versionPick(m, go);
       const sub = [...(m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : []), ...(choice ? [choice] : [])];
       return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub, tail: [ages] }), now];
     }
-    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, health()] }), workflow(m, seen, go)];
+    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, ...health()] }), workflow(m, seen, go)];
     if (m.work && ["live", "waves"].includes(ui.view)) {
       const line = writtenLine(m.work, "ledger", Date.now());
       ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));
     }
     const { count, sub, other } = countLine(m, seen), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     const expanded = [...(ui.showPrs && m.openPullRequests ? [prList(m)] : []), ...(other ? [other] : [])];
-    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now())] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, ...health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now())] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = (own = false) => {
     let owed = failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" };
@@ -310,7 +313,9 @@ export function statusPage(page) {
     return [pageHead({ ui: seen, go, trail: crumbs, title: "Needs you", sub: [needsLine(needs)], tail: work?.lists.needs ? [writtenLine(work, "needs", Date.now())] : [] }), needsPage(needs)];
   }
   function health() {
-    const box = fleetHealth(needsOf());
+    const needs = needsOf();
+    if (needs.owed.state === "absent" && !needs.notes.length && !needs.notReady.length) return [];
+    const box = fleetHealth(needs);
     box.open = ui.health === "1";
     box.ontoggle = () => {
       const open = box.open ? "1" : "";
@@ -318,14 +323,14 @@ export function statusPage(page) {
       ui.health = open;
       history.replaceState(null, "", addressOf(ui));
     };
-    return box;
+    return [box];
   }
   function waiting() {
     if (failed && ui.view === "needs" && !has(ui.t)) return needsView({ ...ui }, [["Needs you", null]]);
     const box = make("div", "w21-none", failed || unknown || (ui.v ? `Reading ${versionName({ name: ui.v })}…` : "Reading the status…"));
     box.setAttribute("role", "status");
     if (unknown) box.append(btn("w21-chip", "Open the running version", () => go({ v: "" })));
-    return [make("h1", "", "Status"), box, ...(failed && ui.health === "1" ? [health()] : [])];
+    return [make("h1", "", "Status"), box, ...(failed && ui.health === "1" ? health() : [])];
   }
   function draw(moved = false) {
     if (!host) return;
@@ -394,6 +399,21 @@ export function statusPage(page) {
     };
     if (ui.view === "breakdown" || has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
     if (has(ui.t) && answer && !asked.more.has(ui.t)) readTicket(ui.t);
+    readStart();
+  }
+  /** The start view asks for its own part, at most once a minute. */
+  async function readStart() {
+    if (!host || ui.view !== "now" || has(ui.t) || !answer || answer.work || Date.now() - startAt < START_MS) return;
+    startAt = Date.now();
+    let got = "failed";
+    try {
+      const r = await ask(queryOf("", { part: "start" }));
+      if (r.ok) got = await r.json();
+    } catch (_) { got = "failed"; }
+    if (got === "failed" && start) return;
+    if (JSON.stringify(got) === JSON.stringify(start)) return;
+    start = got;
+    if (ui.view === "now") draw();
   }
   async function readTicket(key) {
     asked.more.add(key);
@@ -472,6 +492,7 @@ export function statusPage(page) {
     report();
   }
   function report() {
+    readStart();
     const needs = needsOf(true);
     if (!needs.owed.reading?.includes("questions")) page.onNeeds?.(needs);
   }

@@ -93,6 +93,7 @@ ps() {
 }
 check "T14 group_members: a ps that was stopped is asked once more" "$(proc_tree_group_members 4242)" "4243"
 unset -f ps
+check "T14b group_members: nothing on stderr" "$(proc_tree_group_members 4242 2>&1 >/dev/null)" ""
 rc=0; proc_tree_group_alive 2147483647 || rc=$?
 check "T14 group_alive: a group without a process is gone" "$rc" "1"
 
