@@ -128,7 +128,10 @@ contains "3 a BANK-STALE run admitted and never finished says so, not skipped" "
 job clip-relevance "$(hours 24)" "$(hours 200)" 4 failed claude-rc-4
 contains "3 a non-zero exit is FAIL" "$(doctor C135)" "FAIL C135-luna-clip-relevance: the weekly clip-relevance run exited 4"
 
-day() { date -u -d "@$((NOW - $1 * 3600))" +%Y-%m-%dT%H:%M:%SZ; }
+utc_from_epoch() {
+    date -u -d "@$1" "$2" 2>/dev/null || date -u -r "$1" "$2"
+}
+day() { utc_from_epoch "$((NOW - $1 * 3600))" +%Y-%m-%dT%H:%M:%SZ; }
 clip() { printf -- '---\ntitle: %s\ndate_clipped: %s\n%s\n---\nbody\n' "$1" "$(day "$2")" "$3" > "$LUNA_VAULT_PATH/Clippings/$1.md"; }
 contains "4 an empty queue is OK" "$(doctor C136)" "OK   C136-luna-enrichment-sla: 0 notes"
 clip a 1 "x_media_pending: true"
@@ -223,7 +226,7 @@ epoch_clip "$(hours 1)"
 contains "4 a bare-epoch telegram_ts is aged from that time, not the file mtime" "$(LUNA_VAULT_PATH="$epoch_vault" doctor C136)" "OK   C136-luna-enrichment-sla: 1 notes still enriching, p95 wait 1h"
 epoch_clip "\"$(hours 30)\""
 contains "4 RED control: a quoted bare epoch 30h old FAILs with that age" "$(LUNA_VAULT_PATH="$epoch_vault" doctor C136)" "the oldest has waited 30h"
-epoch_clip "$(date -u -d "@$((NOW - 3600))" +%Y%m%d)"
+epoch_clip "$(utc_from_epoch "$((NOW - 3600))" +%Y%m%d)"
 lacks "4 a compact eight-digit date is not read as an epoch" "$(LUNA_VAULT_PATH="$epoch_vault" doctor C136)" "waited 4"
 doctor C136 > /dev/null
 snap_json() { jq '.last_drain_ts = '"$((NOW - 7 * 3600))" "$HIMMEL_STATE_DIR/luna-enrichment-sla.json" > "$W/snap.new" && mv "$W/snap.new" "$HIMMEL_STATE_DIR/luna-enrichment-sla.json"; }
@@ -244,9 +247,9 @@ export LUNA_STATE_DIR="$W/lunastate" PMR_STATE="$W/pmr"
 mkdir -p "$LUNA_STATE_DIR" "$PMR_STATE"
 wm() {
     local epoch=$((NOW - $1)) stamp
-    stamp=$(date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S) || return 1
+    stamp=$(utc_from_epoch "$epoch" +%Y%m%d%H%M.%S) || return 1
     TZ=UTC0 find "$LUNA_VAULT_PATH/Clippings" -name '*.md' -exec touch -t "$stamp" {} +
-    printf '{"watermark_ts": "%s", "tier2_backlog": %s}\n' "$(date -u -d "@$((NOW - $1 - 60))" +%Y-%m-%dT%H:%M:%SZ)" "$2" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
+    printf '{"watermark_ts": "%s", "tier2_backlog": %s}\n' "$(utc_from_epoch "$((NOW - $1 - 60))" +%Y-%m-%dT%H:%M:%SZ)" "$2" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
 }
 contains "5 no watermark is OK not yet armed" "$(doctor C137)" "not yet armed"
 wm 600 100
@@ -260,7 +263,7 @@ printf '{"tier2_backlog": 1}\n' > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
 contains "5 a watermark without watermark_ts is a WARN, not a fabricated lag" "$(doctor C137)" "WARN C137-luna-qmd-freshness: qmd-luna-watermark.json has no readable watermark_ts"
 wm 600 3500
 contains "5 RED control: a 3500 backlog must FAIL" "$(doctor C137)" "FAIL C137-luna-qmd-freshness"
-printf '{"watermark_ts": "%s", "tier2_backlog": null}\n' "$(date -u -d "@$NOW" +%Y-%m-%dT%H:%M:%SZ)" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
+printf '{"watermark_ts": "%s", "tier2_backlog": null}\n' "$(utc_from_epoch "$NOW" +%Y-%m-%dT%H:%M:%SZ)" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
 contains "5 a null tier-2 backlog reads as 0" "$(doctor C137)" "OK   C137-luna-qmd-freshness"
 
 contains "6 no head watermark is OK not yet armed" "$(doctor C138)" "not yet armed"
