@@ -18,7 +18,8 @@ type FolderCase struct {
 
 // ManyFolders makes folders with 2000 entries and gives the calls on them that
 // test-block-read-secrets.sh has under 9580, calls beside them that a port can
-// answer, and the long commands. secrets is a folder that no call may read.
+// answer, commands with several default values, and the long commands. secrets
+// is a folder that no call may read.
 func ManyFolders(t testing.TB, root, secrets string) []FolderCase {
 	t.Helper()
 	folder := func(names ...string) {
@@ -93,6 +94,9 @@ func ManyFolders(t testing.TB, root, secrets string) []FolderCase {
 		{Command: `cat run-1499/note.md`, Dir: root + "/linked", InGo: true},
 		{Command: `cat run-1500-link/x`, Dir: root + "/linked", Refuse: true},
 		{Command: `grep -r x ROOT/linked/run-1500-link`, Refuse: true},
+
+		{Command: `echo ${A:-a} ${B:-b} ${C:-c} ${D:-d}; cat README.md`},
+		{Command: `echo ${A:-a} ${B:-b} ${D:-d}; cat ${C:-ROOT/linked/run-1500-link/x}`, Refuse: true},
 
 		{Command: long(20), InGo: true},
 		{Command: long(80)},
