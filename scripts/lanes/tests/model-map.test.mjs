@@ -308,10 +308,21 @@ test('a new default without a lane row is refused, with and without live lane st
   opus.models = opus.models.filter((m) => m.id !== REAL.alias.opus);
   opus.models.push({ ...REG.lanes.find((l) => l.id === 'opus').models.find((m) => m.id === REAL.alias.opus), id: 'claude-opus-1-0' });
   for (const snap of [null, snapshotOf(REG)]) {
-    for (const pin of [{}, { named_lane: 'native' }]) {
+    for (const pin of [{}, { named_lane: 'native' }, ...(snap ? [] : [{ caller_model: 'claude-haiku-5-5' }])]) {
       const ask = { kind: 'telegram-run', ...pin };
       assert.match(JSON.stringify(decide(withSites(REAL), snap, ask, reg)), /has no row on that lane/);
       assert.equal(decide(withSites(REAL), snap, ask, REG).model, REAL.alias.opus);
     }
   }
+});
+
+test('a missing row on a Claude lane does not stop another lane that serves the same model', () => {
+  const reg = clone(REG);
+  const sonnet = laneOf(reg, 'sonnet');
+  sonnet.models = sonnet.models.filter((m) => m.id !== REAL.alias.sonnet);
+  const shared = laneOf(reg, 'antigravity-t3').models.find((m) => sonnet.models.some((n) => n.id === m.id));
+  const ask = { kind: 'build', files: [], phase: 'first', named_lane: 'antigravity-t3' };
+  laneOf(reg, 'antigravity-t3').models = [shared];
+  const r = decide(REAL, snapshotOf(reg), ask, reg);
+  assert.deepEqual([r.lane, r.model], ['antigravity-t3', shared.id]);
 });
