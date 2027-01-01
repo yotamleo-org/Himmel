@@ -145,7 +145,9 @@ install_boot_unit() {
 boot_show() { "$QMD_SYSTEMCTL" --user show -p "$1" --value "$2" 2>/dev/null; }
 
 unit_loaded() {
-  local file="${QMD_UNIT_DIR//\/\//\/}/$1"
+  local dir file
+  dir="$(cd -- "$QMD_UNIT_DIR" 2>/dev/null && pwd)" || return 1
+  file="${dir/#\/\///}/$1"
   [ -f "$file" ] && [ "$(boot_show FragmentPath "$1")" = "$file" ]
 }
 
@@ -190,8 +192,8 @@ server_pid() {
 }
 
 serves_from_unit() {
-  local main
-  case "$("$QMD_CURL" -s -m 2 "http://localhost:$2/health" 2>/dev/null)" in *'"status":"ok"'*) ;; *) return 1 ;; esac
+  local main host="${3#*://}"
+  case "$("$QMD_CURL" -g -s -m 2 "${3%%://*}://${host%%/*}/health" 2>/dev/null)" in *'"status":"ok"'*) ;; *) return 1 ;; esac
   main="$(boot_show MainPID "$1")"
   [ "$(boot_show ActiveState "$1")" = active ] && [ -n "$main" ] && [ "$(server_pid "$2")" = "$main" ]
 }
@@ -200,7 +202,7 @@ wait_serving() {
   local tries
   case "${QMD_WAIT_TRIES:-}" in ''|*[!0-9]*) tries=10 ;; *) tries=$((10#$QMD_WAIT_TRIES)) ;; esac
   while :; do
-    serves_from_unit "$1" "$2" && return 0
+    serves_from_unit "$1" "$2" "$3" && return 0
     tries=$((tries - 1))
     [ "$tries" -gt 0 ] || return 1
     sleep 1
@@ -213,16 +215,18 @@ hand_over() {
     echo "ensure-qmd-daemon: systemd does not use $QMD_UNIT_DIR/$unit; no server was moved" >&2  # t13b-ok: message text only, starts nothing
     return 1
   fi
+  url="$(sed -n 's/^Environment="QMD_MCP_URL=\(.*\)"$/\1/p' "$QMD_UNIT_DIR/$unit")"
+  url="${url//%%/%}"
   if [ "$stem" != qmd-daemon ]; then
     QMD_INDEX_NAME="${stem#qmd-daemon-}"
-    url="$(sed -n 's/^Environment="QMD_MCP_URL=\(.*\)"$/\1/p' "$QMD_UNIT_DIR/$unit")"
-    port="$(url_port "${url//%%/%}")" || { echo "ensure-qmd-daemon: $unit names no usable QMD_MCP_URL; no server was moved" >&2; return 1; }  # t13b-ok: message text only, starts nothing
+    port="$(url_port "$url")" || { echo "ensure-qmd-daemon: $unit names no usable QMD_MCP_URL; no server was moved" >&2; return 1; }  # t13b-ok: message text only, starts nothing
   fi
+  url="${url:-http://localhost:$shared_port/mcp}"
   pid="$(server_pid "$port")"
   main="$(boot_show MainPID "$unit")"
   case "$main" in ''|0|*[!0-9]*) main="" ;; esac
   if [ -n "$main" ] && [ "${pid:-$main}" = "$main" ]; then
-    wait_serving "$unit" "$port" && return 0
+    wait_serving "$unit" "$port" "$url" && return 0
     pid="$main"
   fi
   tasks="$(boot_show TasksCurrent "$unit")"
@@ -231,7 +235,7 @@ hand_over() {
     [ "$(boot_show SubState "$unit")" != exited ] || "$QMD_SYSTEMCTL" --user stop "$unit"  # t13b-ok: clears the stale active state of a unit with no process, starts nothing
     return
   fi
-  "$QMD_SYSTEMCTL" --user restart "$unit" && wait_serving "$unit" "$port" && return 0  # t13b-ok: moves the one running qmd server of this index into its unit
+  "$QMD_SYSTEMCTL" --user restart "$unit" && wait_serving "$unit" "$port" "$url" && return 0  # t13b-ok: moves the one running qmd server of this index into its unit
   pid="$(server_pid "$port")"
   echo "ensure-qmd-daemon: $unit does not serve its index after the restart${pid:+, the server is PID $pid}. Look: journalctl --user -u $unit, then run this again" >&2  # t13b-ok: message text only, starts nothing
   return 1

@@ -73,7 +73,8 @@ cat > "$mock_curl" <<'EOF'
 qmd_reply='{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"qmd","version":"2.5.2"},"instructions":"QMD is your local search engine."}}'
 mode="${QMD_MOCK_CURL_MODE:-dead}"
 [ "$mode" = sentinel ] && [ "${QMD_MOCK_SENTINEL_AUTH:-0}" = 1 ] && [ -f "$QMD_MOCK_STATE/alive" ] && mode=auth401
-case "$mode $*" in alive*/health) printf '{"status":"ok","uptime":3}'; exit 0 ;; esac
+case "$mode $*" in alive*/health)
+  case "$*" in *"${QMD_MOCK_HEALTH_AT:-}/health") ;; *) exit 7 ;; esac printf '{"status":"ok","uptime":3}'; exit 0 ;; esac
 case "$mode" in
   alive)   printf '%s' "$qmd_reply"; exit 0 ;;
   foreign) printf '%s' '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"other-server"}}}'; exit 0 ;;
@@ -1491,7 +1492,7 @@ case "$2" in
     case "$4" in
       PIDFile) [ "$QMD_MOCK_SUB" = older ] || echo "/run/user/1000/${6%.service}.pid" ;;
       SubState) echo "$QMD_MOCK_SUB" ;;
-      FragmentPath) [ "$QMD_MOCK_SUB" = elsewhere ] && echo "$QMD_MOCK_LIVE/$6" || echo "$QMD_UNIT_DIR/$6" ;;
+      FragmentPath) [ "$QMD_MOCK_SUB" = elsewhere ] && echo "$QMD_MOCK_LIVE/$6" || echo "$(cd "$QMD_UNIT_DIR" && pwd)/$6" ;;
     esac ;;
   start|restart) [ "${QMD_MOCK_UNIT_FAILS:-0}" = 1 ] && exit 1; touch "$QMD_MOCK_STATE/alive" ;;
 esac
@@ -1515,6 +1516,11 @@ export QMD_MOCK_LIVE="$work/live"
 mkdir -p "$QMD_MOCK_LIVE"
 session_start elsewhere
 case "$calls" in *' start '*) fail "(z24) a unit systemd loaded from another home was started ($calls)" ;; esac
+for units in "$work/units/" "$work//units" "$work/./units"; do
+  session_start dead
+  grep -qxF -- '--user start qmd-daemon.service' <<< "$calls" || fail "(z24) the unit was not used with QMD_UNIT_DIR=$units ($calls)"
+done
+units="$work/units"
 mv "$unit" "$QMD_MOCK_LIVE/"
 ln -s "$QMD_MOCK_LIVE/qmd-daemon.service" "$unit"
 session_start elsewhere
@@ -1661,6 +1667,12 @@ case "$calls" in *'restart qmd-daemon.service'*) ;; *) fail "(z26) a rerun after
 set_proc "$gm_pid" 1048576 "/y/bun.exe /x/dist/cli/qmd.js --index gmail mcp --http --port 8183"
 upgrade QMD_MOCK_MAIN="$gm_pid"
 case "$calls" in *'restart qmd-daemon-gmail.service'*) ;; *) fail "(z26) a named server with no pid file in this cache directory was not moved ($calls)" ;; esac
+for host in 127.0.0.2 '[::1]'; do
+  sed -i.bak "s#^Environment=\"QMD_MCP_URL=.*#Environment=\"QMD_MCP_URL=http://$host:8183/mcp\"#" "$units/qmd-daemon-gmail.service"
+  set_show MainPID qmd-daemon-gmail.service 0
+  upgrade QMD_MOCK_MAIN="$gm_pid" QMD_MOCK_HEALTH_AT="http://$host:8183"
+  case "$out" in *'qmd-daemon-gmail.service does not serve'*) fail "(z26) health was not asked at the unit's own address $host ($out)" ;; esac
+done
 set_show FragmentPath qmd-daemon.service /elsewhere/qmd-daemon.service
 set_show MainPID qmd-daemon.service 0
 upgrade
