@@ -285,7 +285,7 @@ def evidence_kind(plugin_dir, fm):
         r = subprocess.run(cmd, capture_output=True, text=True, check=True)
         kinds = json.loads(r.stdout)
     except (OSError, subprocess.CalledProcessError, ValueError) as e:
-        raise skip8(f"evidence-kind.mjs failed ({e}); will resume next run (evidence_pending set)")
+        raise skip8(f"evidence-kind.mjs failed ({e}); will resume next run (evidence_pending set)") from e
     if not isinstance(kinds, list) or not kinds:
         raise skip8("evidence-kind.mjs returned no kinds; will resume next run (evidence_pending set)")
     return [str(k) for k in kinds]

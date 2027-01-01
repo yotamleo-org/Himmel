@@ -25,7 +25,7 @@ class TestCliEncoding(unittest.TestCase):
             result.returncode, 0,
             msg=f"Engine crashed. stderr:\n{result.stderr.decode('utf-8', errors='replace')}",
         )
-        parsed = json.loads(result.stdout.decode("utf-8"))
+        json.loads(result.stdout.decode("utf-8"))
 
 class TestExtraction(unittest.TestCase):
     def test_target_strips_alias_heading_block(self):

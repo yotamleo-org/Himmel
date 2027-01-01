@@ -710,9 +710,9 @@ def _clip_lock(path: Path, expect: str | None = None, wait: float = CLIP_LOCK_WA
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 locked = True
-            except BlockingIOError:
+            except BlockingIOError as err:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"clip lock busy for {wait:.0f}s: {path.name}")
+                    raise TimeoutError(f"clip lock busy for {wait:.0f}s: {path.name}") from err
                 time.sleep(0.05)
         if expect is not None and path.read_text(encoding="utf-8") != expect:
             raise ClipChanged("the clip changed since it was read")
@@ -1199,8 +1199,8 @@ class LocalHeadlessClient:
     def scrape(self, url: str) -> str:
         try:
             fetch, to_markdown = self._load()
-        except ImportError:
-            raise BackendNotImplemented("scrapling is not installed")
+        except ImportError as err:
+            raise BackendNotImplemented("scrapling is not installed") from err
         state = {"armed": False, "resolved": {}}
         cookies = drop_media_cookies(load_jar_cookies(self.cookie_dir, url))
         try:
@@ -2394,7 +2394,7 @@ def _replace_keeping(clip: Path, expect: bytes, new_text: str, keep: Path) -> Pa
     except BaseException as e:
         moved = aside is not None and aside.stat().st_size > 0
         if moved and isinstance(e, FileExistsError):
-            raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
+            raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}") from e
         if moved:
             try:
                 os.link(aside, clip)

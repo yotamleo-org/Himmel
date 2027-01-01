@@ -140,7 +140,7 @@ class SamplerTest(unittest.TestCase):
         frames = []
         for i in range(8):
             p = self.tmp / f"f{i}.jpg"
-            ffmpeg("-f", "lavfi", "-i", f"testsrc2=s=320x240:r=25", "-frames:v", "1", str(p))
+            ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:r=25", "-frames:v", "1", str(p))
             frames.append(p)
         sheets = FS.contact_sheets(frames, self.tmp / "sheets")
         self.assertEqual(len(sheets), 2)
@@ -531,7 +531,7 @@ class ReviewFixesTest(unittest.TestCase):
         callers = {"local-ollama": lambda i, p: ("no headings at all", "m"),
                    "anthropic": lambda i, p: (self.GOOD, "claude")}
         seen = []
-        callers = {k: (lambda f, k=k: lambda i, p: (seen.append(k), f(i, p))[1])(f) for k, f in callers.items()}
+        callers = {k: lambda i, p, f=f, k=k: (seen.append(k), f(i, p))[1] for k, f in callers.items()}
         with mock.patch.object(VD, "provider_allowed", lambda p: True):
             text, prov, model, _ = VD.vision_call(["x.jpg"], ("local-ollama", "anthropic"), callers=callers)
         self.assertEqual((prov, seen), ("anthropic", ["local-ollama", "anthropic"]))
@@ -608,7 +608,7 @@ class ReviewFixesTest(unittest.TestCase):
                      callers={"local-ollama": lambda i, p: (self.GOOD, "m")})
         self.assertEqual(rep["frames"], 4)
         slides = []
-        for n, colour in enumerate(((200, 0, 0), (0, 200, 0))):
+        for n in range(2):
             s = self.tmp / f"slide-{n}.jpg"
             Image.effect_noise((64, 64), 80 + n * 60).convert("RGB").save(s)
             slides.append(s)
