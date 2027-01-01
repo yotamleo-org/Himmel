@@ -746,18 +746,19 @@ CLAUDE_CONFIG_DIR="$cfg46" bash "$HELPER" "$proj46/settings.json" "$REPO_ROOT" >
 [ "$(cat "$TMP/victim46")" = "keep" ] || fail "46: the hud config was not written in one step"
 [ ! -L "$cfg46/claude-hud.json" ] || fail "46: the hud config became a link"
 [ "$(mode_of "$cfg46/claude-hud.json")" = "640" ] || fail "46: the hud config lost its mode, got $(mode_of "$cfg46/claude-hud.json")"
-jq -e '.old | not' "$cfg46/claude-hud.json" >/dev/null || fail "46: the hud config was not published"
+jq -e '.old and (.display.customLineCommand | type == "string")' "$cfg46/claude-hud.json" >/dev/null || fail "46: the hud config was not published, or a value of the user is gone"
 echo "ok 46 the hud config is written in one step"
 
 cfg47="$TMP/cfg47"; proj47="$TMP/proj47/.claude"; mkdir -p "$cfg47" "$proj47"
 printf '{broken\n' > "$cfg47/claude-hud.json"
 CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: a broken hud config stopped the wire"
-jq -e . "$cfg47/claude-hud.json" >/dev/null || fail "47: the broken hud config was not replaced"
+[ "$(cat "$cfg47/claude-hud.json")" = '{broken' ] || fail "47: the broken hud config was changed"
 printf '{"mine":true}\n' > "$TMP/victim47"; rm -f "$cfg47/claude-hud.json"; ln -s "$TMP/victim47" "$cfg47/claude-hud.json"
 CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: a linked hud config stopped the wire"
 [ ! -L "$cfg47/claude-hud.json" ] || fail "47: the linked hud config was not replaced by a file"
 [ "$(cat "$TMP/victim47")" = '{"mine":true}' ] || fail "47: the link's target was written"
-echo "ok 47 a broken or linked hud config is replaced, as before"
+jq -e .mine "$cfg47/claude-hud.json" >/dev/null || fail "47: a value behind the link is gone"
+echo "ok 47 a broken hud config stays, a linked one is replaced by a file with the same values"
 
 if mkfifo "$TMP/fifo48" 2>/dev/null && command -v timeout >/dev/null 2>&1; then
   rm -f "$cfg47/claude-hud.json"; ln -s "$TMP/fifo48" "$cfg47/claude-hud.json"

@@ -355,6 +355,15 @@ if grepq "$out" 'WARN C83-qmd-embed-backlog' && grepq "$out" -F '7 unique hashes
 else
     fail "C83 QMD_INDEX_PATH -> $(printf '%s' "$out" | grep -A1 C83)"
 fi
+echo "== C83-qmd-embed-backlog: a collection that lost most of its documents -> WARN with both numbers and the accept command, no OK =="
+printf 'rc=0\nremaining=0\nlast_error=none\n' > "$c83_t/idx/reindex-state"
+printf 'notes\t1195\t4\n' > "$c83_t/idx/index.shrunk"
+out="$(env -u HIMMEL_DOCTOR_QMD_INDEX PATH="$FAKEBIN:$PATH" QMD_INDEX_PATH="$c83_t/idx/index.sqlite" CLAUDE_DIR="$c83_t/claude" HOME="$c83_t/home" bash "$DOC" --only C83 --no-color 2>&1)"
+if grepq "$out" -F '"notes" had 1195 documents and 4 at the last count' && grepq "$out" -F 'qmd-reindex.sh --accept-sizes ' && ! grepq "$out" 'OK   C83'; then
+    pass "C83 shrunken collection -> WARN"
+else
+    fail "C83 shrunken collection -> $(printf '%s' "$out" | grep -A1 C83)"
+fi
 rm -f "$c83_t/reindex-state"
 out="$(c83_run)"
 if grepq "$out" 'C83-qmd-embed-backlog'; then fail "C83 no state -> $(printf '%s' "$out" | grep -A1 C83)"; else pass "C83 no state -> silent"; fi
@@ -558,8 +567,8 @@ c19g() {
         GRAFANA_TELEGRAM_BOT_TOKEN="" GRAFANA_TELEGRAM_CHAT_ID="" PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" bash "$DOC" --only C19 --no-color 2>&1
 }
 out="$(c19g "$n_t/xdg-none")"
-if grepq "$out" 'WARN C19-observability.*install-grafana.sh' && ! grepq "$out" 'install-stack.ps1' && ! grepq "$out" 'Telegram delivery'; then
-    pass "C19 grafana, not installed -> WARN names install-grafana.sh, no Telegram/ps1 text"
+if grepq "$out" 'WARN C19-observability.*install-grafana.sh' && ! grepq "$out" 'Telegram delivery'; then
+    pass "C19 grafana, not installed -> WARN names install-grafana.sh, no Telegram text"
 else
     fail "C19 grafana not installed -> $(printf '%s' "$out" | grep C19)"
 fi

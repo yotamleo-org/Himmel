@@ -248,6 +248,12 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/shellcheck-pinned" -r .github/ci-image/requirements-shellcheck.txt
           echo "$RUNNER_TEMP/shellcheck-pinned/bin" >> "$GITHUB_PATH"
+      - name: pinned ruff for the Python lint
+        if: ${{ !job.container.id }}
+        run: |
+          git show HEAD^1:.github/ci-image/requirements-ruff.txt > "$RUNNER_TEMP/requirements-ruff.txt"
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/ruff-pinned" -r "$RUNNER_TEMP/requirements-ruff.txt"
+          echo "$RUNNER_TEMP/ruff-pinned/bin" >> "$GITHUB_PATH"
       - name: lints of the changed lines
         run: |
           git rev-parse -q --verify HEAD^2 > /dev/null || { echo "the checkout is not a merge commit, cannot tell the PR's own lines" >&2; exit 2; }
@@ -435,6 +441,7 @@ jobs:
           HIMMEL_REQUIRE_UV: "1"
           HIMMEL_REPO: ${{ github.workspace }}
           GUARD_CORPUS_TIER: fast
+          KEEP_FLOOR_GROUP2: names
           PART: ${{ matrix.part }}
         run: |
           picked="$RUNNER_TEMP/part" red=""
@@ -448,6 +455,8 @@ jobs:
               prepare_notes
             fi
             bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
+            export KEEP_FLOOR_MANIFEST="$RUNNER_TEMP/keep-floor-manifest"
+            { echo 'mode impacted'; sed 's/^/suite /' "$RUNNER_TEMP/shell"; } > "$KEEP_FLOOR_MANIFEST"
             bash scripts/ci/home-canary.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
           fi
