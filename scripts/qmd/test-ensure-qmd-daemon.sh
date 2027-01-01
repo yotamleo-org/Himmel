@@ -1627,7 +1627,7 @@ case "$calls" in *'restart qmd-daemon.service'*) fail "(z26) a unit systemd load
 rm -f "$state/show-FragmentPath-qmd-daemon.service"
 
 old_shared "" "$work/gone/ensure-qmd-daemon.sh"
-upgrade
+upgrade QMD_MOCK_MAIN="$dflt_pid"
 [ "$rc" -eq 0 ] && [ "$(cat "$units/qmd-daemon.service")" = "$new_default" ] || fail "(z26) a unit that names a removed script was not pointed at this one (rc $rc, $out)"
 case "$out" in *"$work/gone/ensure-qmd-daemon.sh, which is missing or too old"*) ;; *) fail "(z26) the changed script path was not reported ($out)" ;; esac
 set_show MainPID qmd-daemon.service "$dflt_pid"
