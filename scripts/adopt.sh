@@ -290,6 +290,23 @@ PORTABLE_FILES=(
   .claude/commands/handover-resume.md
 )
 
+PROJECT_SKILLS=(lead worker reader judge)
+project_skill_source() { echo "$HIMMEL_ROOT/templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md"; }
+plan_project_skills() {
+  local name place f
+  for name in "${PROJECT_SKILLS[@]}"; do
+    for place in .claude/skills .agents/skills; do
+      f="$place/$name/SKILL.md"
+      if [[ -L "$TARGET/$place/$name" || -L "$TARGET/$f" ]] \
+        || { [[ -e "$TARGET/$f" ]] && ! grep -qF 'placed by the Himmel install' "$TARGET/$f"; }; then
+        echo "  kept $f: it is your own, so Himmel's skill of that name is not placed there"
+      else
+        PORTABLE_FILES+=("$f")
+      fi
+    done
+  done
+}
+
 seed_merge_trust_paths() {
   local dest="$TARGET/scripts/ci/ci-trust-paths.txt"
   [[ -e "$dest" || -L "$dest" ]] && return 0
@@ -560,12 +577,14 @@ copy_portable() {
     return 0
   fi
   echo "──── Copying portable core into $TARGET ────"
+  plan_project_skills
   local f had
   for f in "${PORTABLE_FILES[@]}"; do
     had="$HIMMEL_ROOT/$f"; [[ ! -e "$TARGET/$f" ]] || had="$TARGET/$f"
     if [[ "$f" == *.sh || "$f" == scripts/lib/flock-fallback/flock || -x "$had" ]]; then EXEC_COPIES+=("$f"); fi
     case "$f" in
       scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
+      .*/skills/*) COPY_SRC="$(project_skill_source "$f")" copy_recorded "$f" ;;
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
@@ -583,6 +602,7 @@ render_seed_script() {
 copy_source() {
   case "$1" in
     scripts/lib/seed-worktree-local.sh) render_seed_script "$1" ;;
+    .*/skills/*) cat "$(project_skill_source "$1")" ;;
     *) cat "$HIMMEL_ROOT/$1" ;;
   esac
 }
