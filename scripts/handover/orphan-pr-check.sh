@@ -2,6 +2,7 @@
 # orphan-pr-check.sh — every open PR must be owned: its ticket's worker record must not read
 # wrapped or none, or the chief doc's `queue:` line must name the PR.
 #
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 

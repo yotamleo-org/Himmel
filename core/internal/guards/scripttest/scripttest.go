@@ -284,6 +284,11 @@ func (w *World) input(c Case) (guards.Input, string) {
 }
 
 func (w *World) Go(c Case) Answer {
+	answer, _ := w.ask(c)
+	return answer
+}
+
+func (w *World) ask(c Case) (Answer, error) {
 	in, root := w.input(c)
 	d, err := w.suite.Check(in)
 	message := d.Message
@@ -294,7 +299,7 @@ func (w *World) Go(c Case) Answer {
 	if a := d.Attempt; a != nil {
 		answer.Row = w.mask(row(a.Action, physical(in.Dir, a.File), a.Session), root)
 	}
-	return answer
+	return answer, err
 }
 
 func row(action, file, session string) string { return action + " | " + file + " | " + session }
