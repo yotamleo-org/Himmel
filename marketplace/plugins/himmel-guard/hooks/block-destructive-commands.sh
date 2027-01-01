@@ -99,10 +99,8 @@ _rb_target() {
         found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
     fi
     [ -e "$at" ] || return 0
-    if [ -r /proc/self/mountinfo ]; then found=$(cat /proc/self/mountinfo) || return 1; else found=$(mount) || return 1; fi
-    for part in "$at" "${at// /\\040}"; do
-        case "$found" in *" $part "*|*" $part/"*) return 1 ;; esac
-    done
+    found=$(mount) || return 1
+    case "$found" in *" $at "*|*" $at/"*) return 1 ;; esac
     found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
 }
 _rm_build_only() {
