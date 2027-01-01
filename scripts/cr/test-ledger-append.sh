@@ -2020,7 +2020,7 @@ exp "$H40" b "$tmp/A.bundle"
 ver "$tmp/A.bundle"; check "I9 bundle-verify success line" "$?:$(cat "$tmp/ver.out")" "0:bundle verified: station mac-mini, key $(jq -r .stamp.key_id "$tmp/A.bundle"), head ${H40:0:8}, 3 rows, artifact yes"
 
 OLD_FL="$HERE/claude-floor.mjs"
-floor_import() { # floor_import <folder> <program>: a whole bundle into an empty ledger
+floor_import() {
   mkdir -p "$tmp/$1"
   (cd "$REPO3" && CR_FLOOR_KEY_DIR="$OK_" CR_LEDGER="$tmp/$1/cr-critic-scores.jsonl" node "$2" bundle-import "$tmp/A.bundle" > "$tmp/$1.out" 2>&1; echo "rc=$?")
   sed "s#$tmp/$1#LEDGER#g" "$tmp/$1.out"
