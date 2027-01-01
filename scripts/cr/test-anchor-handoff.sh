@@ -242,6 +242,7 @@ t27() {
     check "$(t27_run bash "$t27-wt/scripts/cr/$m.sh")" "BRANCH rc=0 " "T27 $m: the full path runs the worktree's own program"
     { sed '/anchor-handoff/q' "$DIR/$m.sh"; echo 'echo BRANCH'; } > "$t27-wt/scripts/cr/$m.sh"
     check "$(t27_run HIMMEL_REPO="$t27" bash "scripts/cr/$m.sh" --x 'a b')" "MAIN|2|--x|a b|rc=0 " "T27 $m: a changed old file never answers, the main checkout does"
+    check "$(cd "$t27-wt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$t27" bash "scripts/cr/$m.sh" 2>&1 >/dev/null | grep -cF "handing off to the anchor's copy ($t27/scripts/cr/$m.sh)")" "1" "T27 $m: a changed old file: stderr says that the main checkout's copy answers"
 }
 t27 cr-scores
 
