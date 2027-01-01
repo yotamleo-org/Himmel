@@ -217,13 +217,13 @@ look_issues() {
             --jq '.[] | select(.pull_request == null) | [.number, .updated_at, .user.login // "unknown", .title] | @json')" &&
         open="$(jq -cs 'map(.[0]) | unique' <<< "$rows")" &&
         new="$(jq -rs --argjson was "$(get .issues)" 'if $was == null then empty else unique_by(.[0])[] end
-            | select(.[0] | IN($was[]) | not) | map(tostring | gsub("[\t\r\n]"; " ")) | @tsv' <<< "$rows")"; }; then
+            | select(.[0] | IN($was[]) | not) | map(tostring | gsub("[\t\r\n]"; " ") | gsub("[^\\p{L}\\p{M}\\p{N} ._/():,&|\u0027=+-]"; "") | .[0:120]) | @tsv' <<< "$rows")"; }; then
         no 1 "cannot read the open issues"
         return
     fi
     while IFS=$'\t' read -r n at by title; do
         [ -n "$n" ] || continue
-        upd --arg k "new-issue-$n-$at" --arg l "new issue #$n by $(clean "$by"): \"$(clean "$title")\"" '.waiting += [{key: $k, line: $l}]'
+        upd --arg k "new-issue-$n-$at" --arg l "new issue #$n by $by: \"$title\"" '.waiting += [{key: $k, line: $l}]'
     done <<< "$new"
     upd --argjson open "$open" '.issues = $open'
 }

@@ -310,6 +310,9 @@ title=$'a\nb\tc `x` $(id) @all'
 issues "$(issue 5 "$title")" "$one"
 red look
 yes "a title from a stranger arrives cleaned, on one line" '[ "$(sends)" = 1 ] && [ "${sent#*chief-1 - | }" = "new issue #5 by ann: \"a b c x (id) all\"" ]'
+issues "$(issue 12 "$(jq -rn '"\u05e9\u05dc\u05d5\u05dd \u202e\u00e4"')")" "$one"
+red look
+if [ "$(sends)" = 1 ] && [ "${sent#*chief-1 - | }" = "$(jq -rn '"new issue #12 by ann: \"\u05e9\u05dc\u05d5\u05dd \u00e4\""')" ]; then ok "a title in another script arrives, without its hidden direction marks"; else bad "a title in another script arrives, without its hidden direction marks"; fi
 chief retired
 issues "$(issue 6 six)" "$one"
 red look
