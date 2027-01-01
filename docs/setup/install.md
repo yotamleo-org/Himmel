@@ -51,11 +51,11 @@ b) Only if I have Claude Code, for each one: should a short note of every Claude
 c) Once: do I want the local search? It downloads about 3 GB and keeps a small server running on this computer. If not, add --without-search to the install command in step 5.
 Show me the answers as a table and let me confirm them.
 
-3. Get the tools that are missing: git, node, jq, python3, gitleaks, shfmt. On a Mac, with Homebrew:
-    brew install node git jq python bash uv gitleaks shfmt
+3. Get the tools that are missing: node, jq, python3, gitleaks, shfmt. On a Mac, with Homebrew:
+    brew install node jq python bash uv gitleaks shfmt
 On Debian or Ubuntu:
     sudo apt-get update
-    sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
+    sudo apt-get install -y nodejs npm jq python3 curl gitleaks shfmt
 If git has no user.name or user.email yet, ask me for both and set them.
 
 4. Download Himmel, once, outside my projects:
