@@ -253,7 +253,7 @@ needed: version, status and resolution names may be your own. The state database
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
 it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
-that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
+that is missing or old. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
 Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
 
 Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
