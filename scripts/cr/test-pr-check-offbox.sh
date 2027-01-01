@@ -2441,7 +2441,7 @@ case_old_runner_cut() {
     real_places
     publish "$CASE_NAME"
     swap "$WT/scripts/ci/run-shell-tests.sh" 'checkout_guard="${SUITE_CHECKOUT_GUARD:-}"
-unset SUITE_CHECKOUT_GUARD' 'checkout_guard=""'
+unset SUITE_CHECKOUT_GUARD' 'checkout_guard=""; : "${SUITE_CHECKOUT_GUARD:-}"'
     write "$T/test-writes.sh" 'echo left >stray.txt'
     jobs_are writes unending
     ask google

@@ -236,13 +236,19 @@ run 1 "$GUARD"
 ended "G23 a checkout without its repository stops the run" 2
 if [ "$(cat "$SB/outer/theirs")" = edited ] && [ "$(git -C "$SB/outer" rev-parse HEAD)" = "$tip" ]; then pass "G23 the repository around it is left alone"; else fail "G23 the repository around it is left alone"; fi
 
-repo elsewhere
-suite a-points-away 'mv "$R/.git" "$E/git"; printf "gitdir: %s\n" "$E/other/.git" > "$R/.git"'
-commit
-git clone -q "$R" "$E/other" && echo staged > "$E/other/suites/tracked" && git -C "$E/other" add suites/tracked && : > "$E/other/.git/index.lock" || exit 1
-run 1 "$GUARD"
-ended "G24 a checkout that points to another repository stops the run" 2
-if [ "$(git -C "$E/other" diff --cached --name-only)" = suites/tracked ] && [ -e "$E/other/.git/index.lock" ]; then pass "G24 the other repository keeps its staged change"; else fail "G24 the other repository keeps its staged change"; fi
+for way in file link; do
+    repo "elsewhere-$way"
+    if [ "$way" = file ]; then
+        suite a-points-away 'mv "$R/.git" "$E/git"; printf "gitdir: %s\n" "$E/other/.git" > "$R/.git"'
+    else
+        suite a-points-away 'mv "$R/.git" "$E/git"; ln -s "$E/other/.git" "$R/.git"'
+    fi
+    commit
+    git clone -q "$R" "$E/other" && echo staged > "$E/other/suites/tracked" && git -C "$E/other" add suites/tracked && : > "$E/other/.git/index.lock" || exit 1
+    run 1 "$GUARD"
+    ended "G24 a checkout that points to another repository by a $way stops the run" 2
+    if [ "$(git -C "$E/other" diff --cached --name-only)" = suites/tracked ] && [ -e "$E/other/.git/index.lock" ]; then pass "G24 by a $way: the other repository keeps its staged change and its lock"; else fail "G24 by a $way: the other repository keeps its staged change and its lock"; fi
+done
 
 repo locked
 suite a-leaves-a-lock "$writes"'; : > "$R/.git/index.lock"'
