@@ -168,7 +168,7 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | --- | --- |
 | Neither, or an empty list | Rents nothing |
 | `boat` | Boat alone |
-| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, the next start would cost extra, or the wallet is empty |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, the next start would cost extra, or the wallet does not cover it |
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
@@ -278,6 +278,12 @@ the caller disappears. The upload check still records `place=boat` with
 an `instabox-` prefix on the machine. The pool reports the actual provider,
 machine, commit and exit code. The upload check still judges its own result.
 
+Each machine a `run` uses leaves one line in `~/.himmel/vm/boat-pool/uses.jsonl`, for
+all pools of this computer: service, machine, pool, ticket, branch, commit, begin, end,
+minutes and exit code. The minutes at InstaBox last from the start of the machine to its
+deletion; at Boat they are the time the run held the machine, without the time it then
+stays warm. A run that was killed outright leaves no line. The file stays on this computer.
+
 The sandbox recipe (`scripts/vm/boat/golden-recipe.sh`) installs `nodejs` from NodeSource, which brings npm along.
 Ubuntu's own `npm` package conflicts with it, so do not add it to the package list
 ([NodeSource](https://github.com/nodesource/distributions)).
@@ -315,6 +321,8 @@ newest `oc1` record says `"extra_starts": "wallet"`, `"auto_topup": "off"` and
 reports the mode `wallet`, extra starts on the invoice are off, the balance is not
 above the recorded one and the next start's price is not above the balance; a paid
 start counts against Boat's limits with wallet.
+When the included starts are used up and the balance is too small, the refusal
+`starts-used-up` says how many starts that were and when the next one frees.
 
 ### Security-posture audit
 
