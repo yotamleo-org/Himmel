@@ -77,7 +77,7 @@ for (const [rel, pattern] of [
 // The list names the pinned release; the program that is built has to hold it,
 // whatever go.mod replaces.
 const { execFileSync } = require('node:child_process');
-const go = (...args) => execFileSync('go', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const go = (...args) => execFileSync('go', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, XDG_CONFIG_HOME: dir } });
 const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'go-ports-'));
 if (!own) try {
   const program = path.join(dir, 'himmel');

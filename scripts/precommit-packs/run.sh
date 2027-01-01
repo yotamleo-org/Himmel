@@ -120,7 +120,7 @@ core_secret_scan() {
 
 core_conflict_markers() {
   local out marks grc
-  out="$(LC_ALL=C git -c core.whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,-indent-with-non-tab,-tab-in-indent,-cr-at-eol diff --cached --check 2>&1)"
+  out="$(env LC_ALL=C git -c core.whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,-indent-with-non-tab,-tab-in-indent,-cr-at-eol diff --cached --check 2>&1)"
   grc=$?
   [ "$grc" -ne 0 ] || return 0
   marks="$(printf '%s\n' "$out" | grep -E ':[0-9]+: leftover conflict marker$')"
@@ -178,13 +178,13 @@ core_commit_msg() {
   case "$subject" in
     "fixup! "*|"squash! "*|"amend! "*) ;;
     *)
-      if ! printf '%s\n' "$subject" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+'; then
+      if ! grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+' <<< "$subject"; then
         fail "commit message must be a conventional commit: type(scope): subject  (types: feat fix docs style refactor perf test build ci chore revert). Got: $subject"
         return
       fi
       ;;
   esac
-  if [ "$TICKET_REQUIRED" = true ] && ! printf '%s\n' "$subject" | grep -Eq "$TICKET_PATTERN"; then
+  if [ "$TICKET_REQUIRED" = true ] && ! grep -Eq "$TICKET_PATTERN" <<< "$subject"; then
     fail "commit subject must carry a ticket id matching $TICKET_PATTERN. Got: $subject"
   fi
 }
@@ -265,7 +265,7 @@ hygiene_pre_commit() {
 }
 
 shell_pre_commit() {
-  local blob out path size bad=0 first dir list
+  local blob out path size bad=0 first dir list sc_help
   local ext_flag=() shell_flag=()
   if ! command -v shellcheck >/dev/null 2>&1; then
     fail "shell pack: shellcheck not found on PATH — install it (brew install shellcheck / apt install shellcheck)"
@@ -288,7 +288,7 @@ shell_pre_commit() {
     fi
     size="$(git cat-file -s ":$path" 2>/dev/null || echo 0)"
     ext_flag=()
-    if shellcheck --help 2>&1 | grep -q 'extended-analysis'; then
+    if sc_help="$(shellcheck --help 2>&1)" && grep -q 'extended-analysis' <<< "$sc_help"; then
       if [ "$EXTENDED" = false ] || [ "$size" -gt 32768 ]; then ext_flag=(--extended-analysis=false); fi
     fi
     first="$(head -n 1 "$blob")"

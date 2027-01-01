@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A line of the order of work whose state sentence starts with MERGING, BEING BUILT, WAITING or NOBODY is taken in with that word as its state, the sentence without it as its next step, and no owner for NOBODY; a line without a word is taken in as before.
 # verify: fix
-# mutate: scripts/state/import-work.mjs::const state = stage ? STAGES
+# mutate: scripts/state/import-work.mjs::next: cut(next, 220), where:
 # not-shown: the Status page itself, which the registered browser journey status-now-opens-with-the-work-rows covers
 # not-shown: writing the rows into the state database, which scripts/state/tests/import-work.test.mjs covers
 set -u

@@ -82,3 +82,80 @@ func TestNoAnswerInsideASecretFolder(t *testing.T) {
 		}
 	}
 }
+
+func TestNoAnswerForASearchOverALoginFolder(t *testing.T) {
+	w := build(t)
+	for _, d := range []string{"/home/.claude/projects", "/home/.grok", "/work/moved/notes"} {
+		if err := os.MkdirAll(w.root+d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	search := func(path string) string {
+		return `{"tool_name":"Grep","tool_input":{"pattern":"x","path":"` + path + `"}}`
+	}
+	answers := func(payload string, want bool) {
+		t.Helper()
+		_, err := Check(w.input(payload))
+		if got := !errors.Is(err, guards.ErrNoAnswer); got != want {
+			t.Errorf("%s: an answer is %v, want %v", payload, got, want)
+		}
+	}
+	answers(search("moved"), true)
+	answers(bash("grep -rn x moved"), true)
+	w.env = []string{"CODEX_HOME=" + w.work + "/moved"}
+	for _, p := range []string{bash("grep -rn x ~/.claude"), bash("rg x ~/.grok"), bash("cd ~/.claude && grep -rn x"), bash("grep -rn x moved"), search(w.home + "/.claude"), search("moved")} {
+		answers(p, false)
+	}
+	w.env = []string{"CODEX_HOME=moved"}
+	answers(search("moved"), false)
+	for _, p := range []string{bash("grep -rn x docs"), bash("grep -rn x ~/.claude/projects"), bash("ls ~/.claude"), search("docs"), search("moved/notes")} {
+		answers(p, true)
+	}
+	answers(`{"tool_name":"Grep","tool_input":{"path":"docs","glob":"*.md"}}`, true)
+	answers(`{"tool_name":"Grep","tool_input":{"path":"docs","glob":"a\u0001b"}}`, false)
+	in := w.input(search(""))
+	in.Dir = w.work + "/moved"
+	if _, err := Check(in); !errors.Is(err, guards.ErrNoAnswer) {
+		t.Errorf("a search without a path from a login folder: err = %v, want no answer", err)
+	}
+}
+
+func TestNoAnswerAfterGoingIntoASecretFolder(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the script")
+	}
+	w := build(t)
+	for _, f := range []string{"/.ssh/plain", "/.himmel/plain"} {
+		if err := os.WriteFile(w.home+f, []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(w.home+"/.ssh/sub", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{"way": "/.ssh", "-dash": "/.ssh", "deep": "/.ssh/sub"} {
+		if err := os.Symlink(w.home+to, w.work+"/docs/"+link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("round", w.work+"/docs/round"); err != nil {
+		t.Fatal(err)
+	}
+	for c, want := range map[string]int{
+		"cd docs && cd way && cat plain": 2, "cd docs; cd ./way; head -n 3 plain": 2, "cd ~/.himmel && cat plain": 0,
+		"cd docs && cd -P deep/.. && cat plain": 2, "cd docs && cd - && ls": 0, "cd docs/round/x && ls": 0,
+		"cd docs && cd -- -dash && cat plain": 2,
+	} {
+		if code, _, _ := w.script(t, bash(c)); code != want {
+			t.Errorf("%q: the script says %d, want %d", c, code, want)
+		}
+		if _, err := Check(w.input(bash(c))); !errors.Is(err, guards.ErrNoAnswer) {
+			t.Errorf("%q: Go answers instead of the script", c)
+		}
+	}
+	for _, c := range []string{"cd docs && cat a.txt", "cd docs && cd .. && cat README.md", "cd && ls"} {
+		if _, err := Check(w.input(bash(c))); err != nil {
+			t.Errorf("%q: Go has no answer: %v", c, err)
+		}
+	}
+}

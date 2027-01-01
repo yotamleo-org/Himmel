@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a line another program adds to the job list through the shared crontab lock while the stability scorecard is being armed or disarmed is still there afterwards (https://man7.org/linux/man-pages/man5/crontab.5.html)
 # verify: fix
-# mutate: scripts/eval/stability-scorecard.sh::crontab_locked_rmw "$CRONTAB_BIN" arm_edit
+# mutate: scripts/eval/stability-scorecard.sh::crontab_locked_rmw "$bin" "$edit"
 # not-shown: a real crontab, the job list here is a file behind a stand-in; a writer that does not take the shared lock
 set -uo pipefail
 
