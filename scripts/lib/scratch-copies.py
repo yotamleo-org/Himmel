@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -19,7 +20,7 @@ import time
 
 BUILT = {'node_modules', '__pycache__', '.pytest_cache', '.ruff_cache', '.mypy_cache', '.venv', 'dist', 'build', '.vitest', '.tokensave'}
 SECRET = re.compile(r'^\.env|secret|token|credential|\.(pem|key|p12)$', re.I)
-KEY_FILE = re.compile(r'^\.env|\.(pem|key|p12)$|^(credentials?|secrets?|tokens?)(\.\w+)?$', re.I)
+KEY_FILE = re.compile(r'^\.env|\.(pem|key|p12)(\.|$)|^(credentials?|secrets?|tokens?)(\.|$)', re.I)
 NUMBER = re.compile(r'(?<!\d)\d{4,5}(?!\d)')
 SCRATCH = re.compile(r'(^|[/_])(tmp|scratch)(\.noindex)?(/|$)')
 BACKUP = 'refs/himmel-prune-backup/copies/'
@@ -225,6 +226,8 @@ def ours(main, roots, clone):
 
 def doubt(a, root, clone, pulls, owned, limit):
     numbers, heads = pulls
+    if clone.endswith('.going'):
+        raise Keep('a clean-up was stopped while it was moved aside')
     if under(clone, owned) or any(clone.startswith(o + '/') for o in owned if o.startswith(root + '/')):
         raise Keep('an open T3 thread owns it')
     if numbers & set(NUMBER.findall(clone)):
@@ -343,6 +346,8 @@ def main():
     p.add_argument('--time-budget', type=float, default=0)
     p.add_argument('roots', nargs='+')
     a = p.parse_args()
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, lambda n, _: sys.exit(128 + n))
     a.main = os.path.realpath(a.main)
     a.roots = sorted({os.path.realpath(r) for r in a.roots})
     home = os.path.realpath(os.path.expanduser('~'))
