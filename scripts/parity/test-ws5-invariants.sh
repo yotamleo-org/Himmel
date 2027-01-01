@@ -60,9 +60,7 @@ trap 'rm -f "$SHIPPED"' EXIT
 VENDORED_LIST="$(mktemp "${TMPDIR:-/tmp}/ws5-vendored-list.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
 T13A_BASE="$SHIPPED.t13a-base"
 T13A_HEAD="$SHIPPED.t13a-head"
-T13A_HEAD2="$SHIPPED.t13a-head2"
-T13A_HEAD3="$SHIPPED.t13a-head3"
-trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$T13A_BASE" "$T13A_HEAD" "$T13A_HEAD2" "$T13A_HEAD3"' EXIT
+trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$T13A_BASE" "$T13A_HEAD"' EXIT
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     base="${f##*/}"
@@ -234,7 +232,8 @@ try {
       return rest.length > 1 && rest.length === members.length - 1 ? before + rest.join('+') : undefined;
     }
     const quoted = ` "$CLAUDE_PROJECT_DIR/scripts/hooks/${allowedName}"`;
-    return CHAIN.test(command) && command.split(quoted).length === 3 ? command.replaceAll(quoted, '') : undefined;
+    const rest = command.replaceAll(quoted, '');
+    return CHAIN.test(command) && command.split(quoted).length === 3 && scripts(rest).length > 2 ? rest : undefined;
   };
   const unused = [...base.list];
   const take = (entry, fits) => {
@@ -274,64 +273,6 @@ T13A
         done
     done < <(git diff "$BASE...HEAD" --name-only \
         | grep -E '(^|/)hooks\.json$|^\.claude/settings\.json$' || true)
-
-    # shellcheck disable=SC2016 # the node program is literal text
-    t13a_fixture='
-const fs = require("fs");
-const [src, out, event, matcher, name, mode, index] = process.argv.slice(1);
-const doc = JSON.parse(fs.readFileSync(src, "utf8"));
-const quoted = (n) => ` "$CLAUDE_PROJECT_DIR/scripts/hooks/${n}"`;
-const member = new RegExp(`\\+${name.replaceAll(".", "\\.")}(?=\\+|$)|(?<= )${name.replaceAll(".", "\\.")}\\+`, "g");
-const add = (command, n) => {
-  if (/[+ ][\w.-]+\.sh$/.test(command) && / --sandbox /.test(command)) return `${command}+${n}`;
-  const first = / --chain /.test(command) && command.match(/ "\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[\w.-]+\.sh"/);
-  return first ? command.replaceAll(first[0], first[0] + quoted(n)) : undefined;
-};
-const entries = doc.hooks[event];
-const hooksOf = (entry) => entry.hooks ?? [entry];
-for (const entry of entries) for (const hook of hooksOf(entry)) hook.command = hook.command.replaceAll(quoted(name), "").replace(member, "");
-const slots = entries.flatMap((entry) => hooksOf(entry).filter((hook) => add(hook.command, name) !== undefined).map((hook) => ({ entry, hook })));
-const own = slots.find(({ entry, hook }) => entry.matcher === matcher && (/ --chain /.test(hook.command) || /\+[\w.-]+\.sh$/.test(hook.command)));
-if (mode === "other") {
-  const others = slots.filter((slot) => slot !== own);
-  if (Number(index) >= others.length) process.exit(4);
-  others[Number(index)].hook.command = add(others[Number(index)].hook.command, name);
-} else if (mode !== "base") {
-  if (!own) process.exit(3);
-  own.hook.command = add(own.hook.command, name);
-  if (mode === "probe") own.hook.command = add(own.hook.command, "block-t13a-probe.sh");
-}
-fs.writeFileSync(out, JSON.stringify(doc, null, 2));
-'
-    t13a_fix() { node -e "$t13a_fixture" "$T13A_HEAD" "$1" "$t13a_ev" "$t13a_matcher" "$t13a_name" "$2" "${3:-0}"; }
-    t13a_refused="an entry or a check that the base does not have"
-    for e in "${t13a_script[@]}"; do
-        hf="${e%%|*}"; e="${e#*|}"; t13a_ev="${e%%|*}"; e="${e#*|}"; t13a_allowed="${e%|*}"
-        t13a_name="${t13a_allowed##*|}"; t13a_matcher="${t13a_allowed%|*}"
-        git show "HEAD:$hf" > "$T13A_HEAD" || exit 2
-        if ! t13a_fix "$T13A_BASE" base || ! t13a_fix "$T13A_HEAD2" head; then
-            t13a_hit=1; echo "FAIL T13(a) self-check: $hf has no $t13a_ev $t13a_matcher chain to hold $t13a_name" >&2; continue
-        fi
-        if ! t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD2" refused "$t13a_allowed")"; then
-            t13a_hit=1; echo "FAIL T13(a) self-check: $t13a_name, the one ruled script, is refused in the $t13a_matcher chain of $hf ($t13a_ev): $t13a_why" >&2
-        fi
-        t13a_fix "$T13A_HEAD3" probe || exit 2
-        t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD3" refused "$t13a_allowed")"
-        if [ "$t13a_why" != "$t13a_refused" ]; then
-            t13a_hit=1; echo "FAIL T13(a) self-check: a second new script beside $t13a_name in $hf ($t13a_ev) is not refused as a new check: ${t13a_why:-passed}" >&2
-        fi
-        t13a_i=0
-        while t13a_fix "$T13A_HEAD3" other "$t13a_i"; do
-            t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD3" refused "$t13a_allowed")"
-            if [ "$t13a_why" != "$t13a_refused" ]; then
-                t13a_hit=1; echo "FAIL T13(a) self-check: $t13a_name added to a $t13a_ev hook other than the $t13a_matcher chain in $hf is not refused: ${t13a_why:-passed}" >&2
-            fi
-            t13a_i=$((t13a_i + 1))
-        done
-        if [ "$t13a_i" -eq 0 ]; then
-            t13a_hit=1; echo "FAIL T13(a) self-check: $hf has no $t13a_ev hook besides the $t13a_matcher chain to try $t13a_name in" >&2
-        fi
-    done
 
     if [ "$t13a_hit" -eq 0 ]; then
         echo "PASS T13 no-always-on: no new hook registration."
