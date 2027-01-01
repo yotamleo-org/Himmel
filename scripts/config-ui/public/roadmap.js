@@ -325,7 +325,7 @@ function waitingRows(d, ch, nv, owed, prs) {
   return [...rows.values(), ...loose];
 }
 
-const unreadOwed = (owed) => !owed ? [] : owed.state === "ok" ? [...(owed.unread || []).map((w) => `${w} not read`), ...((owed.skipped || []).length ? [`${owed.skipped.length} critic file${owed.skipped.length === 1 ? "" : "s"} unread, skipped: ${owed.skipped.join(", ")}`] : [])] : ["the operator-owed sources not read"];
+const unreadOwed = (owed) => !owed ? [] : owed.state === "ok" ? (owed.unread || []).map((w) => `${w} not read`) : ["the operator-owed sources not read"];
 function waitingHtml(rows, tabCh, v, d, ch, nv, owed) {
   if (!rows.length) return "";
   const row = (x) => {

@@ -147,14 +147,14 @@ test("13230: a card holds the step, the reason and what else is open on its tick
   const rows = [ruling("o1"), step("o2", { key: "PROJ-7", answers: "o1" }), notice("o3", "o1"), notice("o4", "o2"), notice("o5", "PROJ-7"),
     { op: "add", id: "o6", kind: "proof", actor: "chief", key: "PROJ-3", text: "Prove the import" }, notice("o7", "o6"), notice("o8", "o6")];
   const finding = { ...FINDING, key: "PROJ-7" }, chief: OwedItem = { ...FINDING, actor: "chief", key: "PROJ-4" };
-  const questions = [finding, chief, outsideAsk("unsigned spec", "PROJ-6", "Sign the week view"), outsideAsk("handoff", null, "Send the form"),
+  const questions = [finding, chief, outsideAsk("chief doc", "PROJ-6", "Rule on the week view"), outsideAsk("handoff", null, "Send the form"),
     outsideAsk("pool hold", "PROJ-7", "Held on your words"), outsideAsk("owed ledger", "PROJ-5", "Counted already")];
   const got = items(rows, questions, (key) => `Title of ${key}`);
   expect(got.ready).toEqual([{ id: "o2", key: "PROJ-7", title: "Title of PROJ-7", text: "Check it", due: "2027-02-01", todo: "Send the message", why: REASONS["own-account"],
     covers: ["o1", "PROJ-7", "operator-critical finding: PROJ-7"], also: ["Rule on one open review finding: H12 (spend-grant)"] }]);
   expect(got.notReady).toEqual([
     { id: "o6", key: "PROJ-3", text: "Prove the import", reason: "a step row" },
-    { id: "unsigned spec: PROJ-6", key: "PROJ-6", text: "Sign the week view", reason: "a step row" },
+    { id: "chief doc: PROJ-6", key: "PROJ-6", text: "Rule on the week view", reason: "a step row" },
     { id: "handoff: Send the form", key: null, text: "Send the form", reason: "a step row" },
   ]);
   expect(items(rows, null).notReady.map((n) => n.id)).toEqual(["o6"]);

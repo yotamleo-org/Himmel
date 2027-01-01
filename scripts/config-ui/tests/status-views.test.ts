@@ -93,11 +93,11 @@ test("a step whose record was not read is a dash, also in the sum of its stage",
   }
 });
 
-test("Live lists what is on hold or waits for a signature below its bands, each with a way to the tickets", () => {
+test("Live lists what is on hold or waits for an answer below its bands, each with a way to the tickets", () => {
   const m = model(), patches: object[] = [], move: Record<string, string> = { "PROJ-3": "todo/held", "PROJ-4": "todo/sign" };
   for (const t of m.tickets) t.step = move[t.key] ?? t.step;
   const root: El = live(m, {}, (p: object) => patches.push(p)) as any, links = root.querySelectorAll(".w21-lnk");
-  expect(links.map(text)).toEqual(["1 waits on another ticket", "1 in the backlog", "1 in “Waiting for your signature”", "1 in “On hold”"]);
+  expect(links.map(text)).toEqual(["1 waits on another ticket", "1 in the backlog", "1 in “Waiting for your answer”", "1 in “On hold”"]);
   (links[3] as any).onclick();
   expect(patches).toEqual([{ view: "breakdown", step: "todo/held" }]);
 });

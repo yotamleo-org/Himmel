@@ -271,10 +271,10 @@ function recordsOf(f: Facts): (key: string, holds: string[]) => Recorded {
   const gone = new Set((f.db?.gone ?? []).filter((g) => same(g.repo, f.slug)).map((g) => g.branch));
   const keys = (r: Read | undefined) => new Set((r?.rows ?? []).filter((x) => !x.branch || !gone.has(x.branch)).map((x) => x.key));
   const blocked = keys(f.waits?.blocked), proofs = keys(f.waits?.proofs);
-  const unsigned = new Set((f.questions ?? []).filter((q) => q.source === "unsigned spec" && q.actor === "operator").map((q) => q.key));
+  const findings = new Set((f.questions ?? []).filter((q) => q.source === "operator-critical finding" && q.actor === "operator").map((q) => q.key));
   const recommended = new Set((f.owed ?? []).filter((r) => r.action === "validate-proof").map((r) => r.key));
   return (key, holds) => ({
-    before: holds.some((k) => CHIEF_HOLDS.has(k)) ? "todo/held" : holds.includes("file-collision") ? "todo/locked" : unsigned.has(key) ? "todo/sign" : undefined,
+    before: holds.some((k) => CHIEF_HOLDS.has(k)) ? "todo/held" : holds.includes("file-collision") ? "todo/locked" : findings.has(key) ? "todo/sign" : undefined,
     building: blocked.has(key) ? "agent/blocked" : undefined,
     blocked: blocked.has(key),
     proof: recommended.has(key) ? "todo/decide" : proofs.has(key) ? "todo/proof" : undefined,

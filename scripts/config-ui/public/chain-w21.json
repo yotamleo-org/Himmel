@@ -8,7 +8,7 @@
       "todo/proof": ["Proof agent runs the proof", "A new read-only agent runs the owed proof."],
       "todo/locked": ["A file is held by another agent", "A file is locked, not a ticket. The ticket waits before any instructions are written. The lock is checked again when the pull request opens."],
       "todo/held": ["On hold", "A hold is put on the ticket: a gate, a decision of yours, or another reason that is not a ticket."],
-      "todo/sign": ["Waiting for your signature", "Some designs only you may sign. The ticket waits for a person, not an agent."],
+      "todo/sign": ["Waiting for your answer", "A reviewer found something in its design that only you can decide. The ticket waits for a person, not an agent."],
       "todo/design": ["Needs a design", "No design yet. Next: a design is written and a reviewer (critic) reviews it."],
       "todo/signed": ["Design approved", "The design is approved. Next: a chief hands the ticket to an agent when one is free."],
       "todo/ready": ["Ready to start", "Nothing blocks it and it needs no design. Next: a chief hands it to an agent when one is free."],

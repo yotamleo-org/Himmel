@@ -26,7 +26,7 @@ import importlib.util, sys
 spec = importlib.util.spec_from_file_location('tracker', sys.argv[1] + '/tracker.py')
 t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
 t.round_status_all = lambda _: {'cap': 3, 'classes': [], 'keys': {}}
-items, _, _, chief, _ = t.operator_owed(sys.argv[2], sys.argv[2] + '/c.md', 'v1', {}, {})
+items, _, _, chief, _ = t.operator_owed(sys.argv[2], sys.argv[2] + '/c.md', {}, {})
 got = [r[2] for r in items + chief if r[0] == 'handoff']
 print('listed as owed:', got)
 sys.exit(0 if got == ['- approve the held spend', '- <Approve the release>'] else 1)

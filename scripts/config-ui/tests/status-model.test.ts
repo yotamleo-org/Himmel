@@ -235,7 +235,7 @@ test("Jira's word alone carries a note, and a hold says what it waits for", () =
 });
 
 const hold = (ticket: string, kind: string) => ({ ticket, kind, reviewBy: null });
-const unsigned = (key: string, actor: OwedItem["actor"] = "operator"): OwedItem => ({ actor, source: "unsigned spec", key, title: "x", ctx: "x", act: "sign the spec" });
+const asked = (key: string, actor: OwedItem["actor"] = "operator"): OwedItem => ({ actor, source: "operator-critical finding", key, title: "x", ctx: "x", act: "rule on it" });
 const decide = (key: string) => ({ id: `v-${key}`, kind: "proof", key, actor: "chief", action: "validate-proof", text: "x" });
 const countOf = (f: Facts, id: string, version: string | null = null) => build(f, version).model.stages.flatMap((s) => s.steps).find((s) => s.id === id)?.count;
 
@@ -243,7 +243,7 @@ test("a record of its own gives each of nine steps its ticket", () => {
   const rows: [string, Partial<Issue>, Partial<Facts>][] = [
     ["todo/held", {}, { db: db({ holds: [hold("PROJ-1", "operator")] }) }],
     ["todo/locked", {}, { db: db({ holds: [hold("PROJ-1", "file-collision")] }) }],
-    ["todo/sign", { labels: ["phase:design"] }, { questions: [unsigned("PROJ-1")] }],
+    ["todo/sign", { labels: ["phase:design"] }, { questions: [asked("PROJ-1")] }],
     ["todo/proof", { labels: ["phase:build"] }, { waits: WAITS({ proofs: read([{ key: "PROJ-1" }]) }) }],
     ["todo/decide", { labels: ["phase:build"] }, { owed: [decide("PROJ-1")] }],
     ["agent/blocked", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }],
@@ -276,8 +276,8 @@ test("a ticket that is further on, or whose record is over, is not counted a sec
   const rows: [string, Partial<Issue>, Partial<Facts>, string][] = [
     ["a hold with an open pull request", {}, { db: { ...open, holds: [hold("PROJ-1", "operator")] } }, "checks/unknown"],
     ["a held file with an open pull request", {}, { db: { ...open, holds: [hold("PROJ-1", "file-collision")] } }, "checks/unknown"],
-    ["an unsigned design with an open pull request", {}, { db: open, questions: [unsigned("PROJ-1")] }, "checks/unknown"],
-    ["a design that a chief signs", {}, { questions: [unsigned("PROJ-1", "chief")] }, "todo/ready"],
+    ["an open question on a design with an open pull request", {}, { db: open, questions: [asked("PROJ-1")] }, "checks/unknown"],
+    ["a design question that is not the operator's", {}, { questions: [asked("PROJ-1", "chief")] }, "todo/ready"],
     ["a proof run of a ticket that is built again", PROG, { waits: WAITS({ proofs: read([{ key: "PROJ-1" }]) }) }, "agent/building"],
     ["a recommendation on a ticket that is built again", PROG, { owed: [decide("PROJ-1")] }, "agent/building"],
     ["a blocked start after a new session took over", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }), t3: [node("PROJ-1 Build it")] }, "agent/building"],
@@ -291,7 +291,7 @@ test("a ticket that is further on, or whose record is over, is not counted a sec
     const f = world([{ k: 1, ...jira }], x), steps = build(f).model.stages.flatMap((s) => s.steps);
     expect([why, find(f, "PROJ-1").step, steps.reduce((n, s) => n + (s.count ?? 0), 0)]).toEqual([why, want, 1]);
   }
-  expect(build(world([{ k: 1, ...DONE }], { db: db({ holds: [hold("PROJ-1", "operator")] }), owed: [decide("PROJ-1")], questions: [unsigned("PROJ-1")] })).closed.tickets.map((t) => t.step)).toEqual(["done/merged"]);
+  expect(build(world([{ k: 1, ...DONE }], { db: db({ holds: [hold("PROJ-1", "operator")] }), owed: [decide("PROJ-1")], questions: [asked("PROJ-1")] })).closed.tickets.map((t) => t.step)).toEqual(["done/merged"]);
 });
 
 test("notes hold one entry for each kind, with a count and the refs behind it", () => {

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor nor the station pulse reports a design as unsigned; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
+# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/observability/station-state-pulse.sh::STEPS="node_health 
-# mutate-with: STEPS="unsigned_designs ticket_drift"
+# mutate: scripts/config-ui/board.ts::else tryRead(ROUND_LEDGER, () => findingItems(
+# mutate-with: else tryRead(ROUND_LEDGER, () => [...open].map(([key, title]) => ({ actor: "chief", source: "handoff", key, title, ctx: "", act: "sign the spec" })), "none");
+# tools: bun
 # not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the signing commands, which stay until the next pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
@@ -140,6 +141,21 @@ HOME="$w/home" PULSE_STATE_DIR="$w/pulse" PULSE_CRONTAB="$w/noop" PULSE_SYSTEMCT
 grep -q 'ticket_drift: ' "$w/out" || fail "the station pulse does not list its steps"
 if grep -q 'unsigned' "$w/out"; then fail "the station pulse still looks for unsigned designs"; fi
 echo "station pulse: no step looks for unsigned designs"
+
+mkdir -p "$w/owed/specs/designs"
+printf 'SPEC CLEAN\n' > "$w/owed/specs/designs/$B-31-core.md.critic-spec-r1.md"
+printf '## Open operator items\n- approve the held spend\n' > "$w/owed/x-HANDOFF.md"
+bun scripts/telegram/chief-route.ts round-seed --all "$w/owed/specs" > "$w/out" 2>&1 || fail "the design rounds could not be recorded"
+cat > "$w/owed.mjs" <<'JS'
+const { readOwed } = await import(process.argv[2]);
+const o = readOwed(process.env);
+console.log(o.state, JSON.stringify(o.items ?? o.reason));
+JS
+HOME="$w/home" HIMMEL_CONFIG_DIR="$w/home/none" HIMMEL_JIRA_MIRROR="$w/list/$B" HIMMEL_BUCKET_DIR="$w/owed" JIRA_PROJECT_KEY="$B" \
+    bun "$w/owed.mjs" "$repo/scripts/config-ui/board.ts" > "$w/out" 2>&1 || fail "the page cannot read what waits"
+grep -q 'approve the held spend' "$w/out" || fail "the page does not show an open question"
+if grep -q "$B-31" "$w/out"; then fail "the page says that a design waits for a signature"; fi
+echo "page, a design nobody signed: nothing waits"
 
 export HOME="$w/home" JIRA_PROJECT_KEY="ACME" TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM="1"
 anchor="$w/anchor"

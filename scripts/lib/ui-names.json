@@ -41,7 +41,7 @@
   "stepLabels": {
     "todo/backlog": "Backlog",
     "todo/design": "Needs a design",
-    "todo/sign": "Waiting for your signature",
+    "todo/sign": "Waiting for your answer",
     "todo/signed": "Design approved",
     "todo/ready": "Ready to start",
     "todo/waits": "Waiting on other tickets",

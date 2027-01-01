@@ -1375,23 +1375,13 @@ h9611="$(cat "$v9611out" 2>/dev/null)"
 contains 'a priority file older than the newest Jira update names its age' "$h9611" 'priority line last edited 2026-09-01 00:00 UTC, older than the newest Jira update'
 not_contains 'a priority file read says nothing about having no source' "$h9611" 'no priority line is read'
 
-for t in 436 437 438 439 440 441; do
+for t in 436 437 438; do
     printf '%s\n' '---' "key: \"HIMMEL-$t\"" 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Task"' \
         '---' "# HIMMEL-$t: owedsec ticket $t" > "$vp/HIMMEL-$t.md"
 done
 bk="$W/bk9611"
-mkdir -p "$bk/release/v1.1.3" "$bk/specs/designs"
-printf '%s\n' '{"kind":"spec","keys":["'"$KP"'-437"],"spec_path":"'"$bk"'/specs/designs/'"$KP"'-437-signed.md"}' '{"kind":"spec","spec_path":"'"$bk"'/specs/designs/'"$KP"'-439-nomd.md"}' '{bad row' '{"kind":"declare","decision":"1"}' > "$bk/release/v1.1.3/operator.jsonl"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-439-nomd.critic-spec-r1.md"
-: > "$bk/specs/designs/$KP-440-empty.md.critic-spec-r1.md"
-printf '\377\376 not utf-8\n' > "$bk/specs/designs/$KP-441-binary.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'SPEC FINDINGS 2' > "$bk/specs/designs/$KP-434-capped.md.critic-spec-r5.md"
-printf '%s\n' '# critic' 'SPEC FINDINGS 9' > "$bk/specs/designs/$KP-434-capped.md.critic-spec-r4.md"
+mkdir -p "$bk/specs/designs"
 printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-435-clean.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'SPEC FINDINGS 3' > "$bk/specs/designs/$KP-436-underway.md.critic-spec-r4.md"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-437-signed.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-999-notopen.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'a closing note that is not a verdict line' > "$bk/specs/designs/$KP-438-noverdict.md.critic-spec-r5.md"
 seed "$bk"
 printf '%s\n' '# handoff' '## Open operator items' '' 'Answer the paid-step ask' '## Wrapped' 'none' > "$bk/HIMMEL-nextleg-x-chief-HANDOFF.md"
 printf '%s\n' '# chief' '## Live state' 'queue: first | '"$KP"'-435 waits for operator sign-off of the spend grant | third || prior shift queue: '"$KP"'-438 operator sign-off long finished | '"$KP"'-434 operator words old ask' \
@@ -1399,19 +1389,8 @@ printf '%s\n' '# chief' '## Live state' 'queue: first | '"$KP"'-435 waits for op
     '## Other' 'pool-disposition: '"$KP"'-437 operator words outside the live state' > "$bk/chief.md"
 v9611render --owed-dir "$bk" --chief-doc "$bk/chief.md"
 w9611="$(grep -F 'data-section="waiting"' "$v9611out")"
-c9611="$(grep -F 'data-section="chief-owes"' "$v9611out")"
-a9611="$w9611$c9611"
 contains 'Waiting on you counts only the handoff item and the chief lines' "$w9611" 'data-count="3"'
-contains 'the Chief owes group counts the three unsigned specs' "$c9611" 'data-count="3"'
-contains 'a spec past the round cap with no spec row is chief-owed' "$c9611" ''"$KP"'-434-capped.md: latest critic round 5'
-contains 'a spec whose latest critic reads SPEC CLEAN with no spec row is chief-owed' "$c9611" ''"$KP"'-435-clean.md: latest critic round 1 reads SPEC CLEAN'
-contains 'a past-cap spec whose last line is no verdict says so, never prints that line' "$c9611" ''"$KP"'-438-noverdict.md: latest critic round 5 reads no verdict line'
-not_contains 'an unsigned non-critical spec is not under Waiting on you' "$w9611" ''"$KP"'-435-clean.md'
-not_contains 'a spec with a spec row is not owed' "$a9611" ''"$KP"'-437-signed'
-not_contains 'a spec under the cap with findings is not owed' "$a9611" ''"$KP"'-436-underway'
-not_contains 'a spec of a ticket not open in the version is not owed' "$a9611" ''"$KP"'-999'
-not_contains 'a spec signed under its .md path is not owed when the critic file has no .md before .critic-spec' "$a9611" ''"$KP"'-439-nomd'
-contains 'an empty critic file and an undecodable one are named as unread and skipped' "$w9611" '2 critic files unread, skipped: '"$KP"'-440-empty.md.critic-spec-r1.md, '"$KP"'-441-binary.md.critic-spec-r1.md'
+not_contains 'a design that nobody signed is listed nowhere' "$(cat "$v9611out")" ''"$KP"'-435-clean.md'
 contains 'the handoff open operator item is listed with its action' "$w9611" 'Answer the paid-step ask'
 contains 'a queue segment naming the operator is listed' "$w9611" ''"$KP"'-435 waits for operator sign-off'
 contains 'a pool-disposition line naming the operator is listed' "$w9611" 'operator on Telegram, runs the paid step'
@@ -1456,22 +1435,18 @@ sed "s/@@KP@@/$KP/g" "$HERE/fixtures/pool-holds-golden.json" > "$TICK_STATE_DIR/
 touch_ago 1860 "$TICK_STATE_DIR/pool-holds-$gd_stem.json"
 v9611render --owed-dir "$bk" --chief-doc "$bk/$gd_stem.md"
 contains 'a holds file over 30 minutes old is named as unread' "$(grep -F 'data-section="waiting"' "$v9611out")" "pool holds unread: pool-holds-$gd_stem.json"
-ln -s "$bk" "$W/bk9611-link"
-v9611render --owed-dir "$W/bk9611-link" --chief-doc "$bk/chief.md"
-not_contains 'a spec signed under the real bucket path is not owed when the bucket is given by a symlink' "$(grep -F -e 'data-section="waiting"' -e 'data-section="chief-owes"' "$v9611out")" ''"$KP"'-437-signed'
 printf '{"key":"'"$KP"'-436","leg":"N4414","state":"wrapped","last_event_ts":"%s","prs":{"77":{"open":true,"head":"abc1234def5678abc1234def5678abc1234def56"}}}\n' "$old9611" > "$W/wk9611/$KP-436.json"
 v9611render --owed-dir "$bk" --chief-doc "$bk/chief.md"
 contains 'an old wrapped worker record that still holds an open PR is still printed' "$(cat "$v9611out")" 'worker N4414'
 not_contains 'a page that read its sources does not say none was read' "$w9611" 'no operator-owed source read'
-mkdir -p "$W/bk9611-nolog/specs/designs"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$W/bk9611-nolog/specs/designs/$KP-435-clean.md.critic-spec-r1.md"
-seed "$W/bk9611-nolog"
-v9611render --owed-dir "$W/bk9611-nolog"
+mkdir -p "$W/bk9611-ledger/specs/designs"
+printf '%s\n' '# critic' 'SPEC CLEAN' > "$W/bk9611-ledger/specs/designs/$KP-435-clean.md.critic-spec-r1.md"
+seed "$W/bk9611-ledger"
+v9611render --owed-dir "$W/bk9611-ledger"
 w9611n="$(grep -F 'data-section="waiting"' "$v9611out")"
-contains 'a clean spec is chief-owed when no operator.jsonl exists yet' "$(grep -F 'data-section="chief-owes"' "$v9611out")" ''"$KP"'-435-clean.md: latest critic round 1 reads SPEC CLEAN'
-not_contains 'a bucket with a specs dir but no operator.jsonl counts as read' "$w9611n" 'no operator-owed source read'
-mkdir -p "$W/bk9611-empty/release/v1.1.3"
-: > "$W/bk9611-empty/release/v1.1.3/operator.jsonl"
+not_contains 'a bucket with a round ledger counts as read' "$w9611n" 'no operator-owed source read'
+mkdir -p "$W/bk9611-empty/specs/designs"
+seed "$W/bk9611-empty"
 v9611render --owed-dir "$W/bk9611-empty"
 contains 'a readable source with nothing owed says nothing is waiting' "$(grep -F 'data-section="waiting"' "$v9611out")" 'nothing is waiting on you'
 not_contains 'a page with nothing chief-owed has no Chief owes group' "$(cat "$v9611out")" 'data-section="chief-owes"'
@@ -1493,7 +1468,7 @@ contains '10764: an unreadable owed ledger is named as the owed ledger' "$w10764
 not_contains '10764: an unreadable owed ledger is not called a critic file' "$w10764u" 'critic file'
 rmdir "$W/bk9611-empty/owed.jsonl"; mv "$W/bk9611-empty/owed.keep" "$W/bk9611-empty/owed.jsonl"
 
-for t in 442 443 444 445 446 447 448 449 450; do
+for t in 445 446 450; do
     cat='To Do'; st='To Do'; res='Done'
     [ "$t" = 445 ] && { cat='Done'; st='Done'; }
     [ "$t" = 450 ] && { cat='Done'; st='Closed'; res="Won't Do"; }
@@ -1501,62 +1476,26 @@ for t in 442 443 444 445 446 447 448 449 450; do
         '---' "# HIMMEL-$t: chiefowes ticket $t" > "$vp/HIMMEL-$t.md"
 done
 bk="$W/bk9673"
-mkdir -p "$bk/release/v1.1.3" "$bk/specs/designs"
-printf '%s\n' '{"kind":"spec","spec_path":"'"$bk"'/specs/designs/'"$KP"'-444-bus-read-no-args.md"}' \
-    '{"kind":"spec","keys":["'"$KP"'-448"],"spec_path":"'"$bk"'/specs/design/'"$KP"'-448/spec.md"}' > "$bk/release/v1.1.3/operator.jsonl"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-448-old.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'OPERATOR-CRITICAL: account-or-terms' 'SPEC CLEAN' > "$bk/specs/designs/$KP-449-critic-only.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-442-plain.md.critic-spec-r1.md"
-printf '%s\n' '# spec' 'plain spec, no marker' > "$bk/specs/designs/$KP-442-plain.md"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-443-crit.md.critic-spec-r1.md"
-printf '%s\n' '# spec' 'OPERATOR-CRITICAL: spend-grant' > "$bk/specs/designs/$KP-443-crit.md"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-444-bus-read.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-447-empty.md.critic-spec-r1.md"
-printf '%s\n' '# spec' 'OPERATOR-CRITICAL:' 'a reason on the next line is no marker' > "$bk/specs/designs/$KP-447-empty.md"
+mkdir -p "$bk/specs/designs"
 printf '%s\n' '# chief' '## Live state' 'queue: '"$KP"'-445 operator sign-off finished | '"$KP"'-446 operator words still open (an account change) | '"$KP"'-450 operator words dropped' > "$bk/chief.md"
 seed "$bk"
 v9611render --owed-dir "$bk" --chief-doc "$bk/chief.md"
 w9673="$(grep -F 'data-section="waiting"' "$v9611out")"
-c9673="$(grep -F 'data-section="chief-owes"' "$v9611out")"
-contains 'an unsigned non-critical spec is under Chief owes' "$c9673" ''"$KP"'-442-plain.md: latest critic round 1'
-not_contains 'an unsigned non-critical spec is not under Waiting on you' "$w9673" ''"$KP"'-442-plain.md'
-contains 'control: an unsigned spec carrying OPERATOR-CRITICAL still lists under Waiting on you' "$w9673" ''"$KP"'-443-crit.md: latest critic round 1'
-not_contains 'an operator-critical spec is not under Chief owes' "$c9673" ''"$KP"'-443-crit'
-not_contains 'an older critic family of a ticket with a signed spec row lists nowhere' "$w9673$c9673" ''"$KP"'-444'
 not_contains 'a chief-doc line whose ticket is Done does not list' "$w9673" ''"$KP"'-445 operator sign-off finished'
 contains 'control: a chief-doc line whose ticket is open still lists under Waiting on you' "$w9673" ''"$KP"'-446 operator words still open'
-not_contains 'a signed row filed at a folder-style spec_path signs its keys, so the older critic family lists nowhere' "$w9673$c9673" ''"$KP"'-448'
-contains 'a marker only in the latest critic file keeps the spec under Waiting on you' "$w9673" ''"$KP"'-449-critic-only.md: latest critic round 1'
 not_contains 'a chief-doc line whose ticket was closed without shipping does not list' "$w9673" ''"$KP"'-450 operator words dropped'
-contains 'Waiting on you counts the two critical specs and the open chief-doc line' "$w9673" 'data-count="3"'
-contains 'a marker line with no reason on its own line is not a marker' "$c9673" ''"$KP"'-447-empty.md: latest critic round 1'
-contains 'Chief owes counts the two non-critical specs' "$c9673" 'data-count="2"'
+contains 'Waiting on you counts the open chief-doc line alone' "$w9673" 'data-count="1"'
 
-for t in 451 452 453 454; do
-    printf '%s\n' '---' "key: \"HIMMEL-$t\"" 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Task"' \
-        '---' "# HIMMEL-$t: ledger ticket $t" > "$vp/HIMMEL-$t.md"
-done
+t=453
+printf '%s\n' '---' "key: \"HIMMEL-$t\"" 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Task"' \
+    '---' "# HIMMEL-$t: ledger ticket $t" > "$vp/HIMMEL-$t.md"
 bk="$W/bk9687"
-mkdir -p "$bk/release/v1.1.3" "$bk/specs/designs" "$bk/specs/decisions"
-: > "$bk/release/v1.1.3/operator.jsonl"
-printf '%s\n' '# spec' 'OPERATOR-CRITICAL: security' > "$bk/specs/designs/$KP-451-sec.md"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-451-sec.md.critic-spec-r1.md"
-printf '%s\n' '# spec' 'OPERATOR-CRITICAL: spend-grant' > "$bk/specs/designs/$KP-452-grant.md"
-printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/$KP-452-grant.md.critic-spec-r1.md"
+mkdir -p "$bk/specs/designs" "$bk/specs/decisions"
 printf '%s\n' '# critic' '- **o1** (minor; operator-critical: spend-grant) the step buys a paid seat' '' 'SPEC FINDINGS 1' > "$bk/specs/designs/$KP-453-seat.md.critic-spec-r2.md"
-printf '%s\n' '# critic' 'SPEC FINDINGS 4' > "$bk/specs/designs/$KP-454-moved.md.critic-spec-r1.md"
-printf '%s\n' '# critic' 'SPEC FINDINGS 2' > "$bk/specs/designs/$KP-454-moved.md.critic-spec-r5.md"
 seed "$bk"
-rm "$bk/specs/designs/$KP-454-moved.md.critic-spec-r5.md"
 v9611render --owed-dir "$bk"
 w9687="$(grep -F 'data-section="waiting"' "$v9611out")"
-c9687="$(grep -F 'data-section="chief-owes"' "$v9611out")"
-not_contains 'R7-tracker: a marker naming no operator-critical class is not under Waiting on you' "$w9687" ''"$KP"'-451-sec.md'
-contains 'R7-tracker: a marker naming no operator-critical class is chief-owed' "$c9687" ''"$KP"'-451-sec.md: latest critic round 1'
-contains 'R7-tracker: control: a marker naming spend-grant is under Waiting on you' "$w9687" ''"$KP"'-452-grant.md: latest critic round 1'
 contains 'R19-tracker: an open operator-critical finding under the cap is under Waiting on you, naming its id and class' "$w9687" 'o1 (spend-grant)'
-not_contains 'R19-tracker: a spec under the cap with findings is not an unsigned spec' "$w9687$c9687" ''"$KP"'-453-seat.md: latest critic'
-contains 'a key at ledger round 5 is owed though no round-5 critic file is on disk' "$c9687" ''"$KP"'-454-moved.md: latest critic round 5 reads SPEC FINDINGS 4'
 t=453
 printf '%s\n' "Operator, on HIMMEL-$t: sign it as it stands, the paid seat is approved." > "$bk/specs/decisions/verbatim-decision-901-seat.txt"
 printf '{"id": 901, "reserved": true, "taken": %s}\n' "$((($(date +%s) + 1) * 1000))" > "$bk/specs/decisions/rulings-in-force.jsonl"
@@ -1566,9 +1505,7 @@ v9611render --owed-dir "$bk"
 not_contains 'R19-tracker: after the --no-round record the finding is not under Waiting on you' "$(grep -F 'data-section="waiting"' "$v9611out")" 'o1 (spend-grant)'
 mv "$bk/specs/ledgers" "$bk/specs/ledgers.gone"
 v9611render --owed-dir "$bk"
-contains 'a bucket whose round status cannot be read names its critic files unread' "$(grep -F 'data-section="waiting"' "$v9611out")" ''"$KP"'-452-grant.md.critic-spec-r1.md'
 contains 'a bucket whose round status cannot be read names the round ledger unread' "$(grep -F 'data-section="waiting"' "$v9611out")" 'round ledger'
-not_contains 'a bucket whose round status cannot be read lists no unsigned spec' "$(grep -F -e 'data-section="waiting"' -e 'data-section="chief-owes"' "$v9611out")" 'latest critic round'
 
 for t in 455 456; do
     printf '%s\n' '---' "key: \"HIMMEL-$t\"" 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Task"' \
@@ -1578,8 +1515,7 @@ SEAL="$HERE/critic-seal.sh"
 r10628quote='the park rm keeps its simple placement under the park root'
 r10628finding='- **r1** (major; operator-critical: reverses-ruling) the spec moves the park rm. That reverses decision 1096 rule 1.'
 r10628tree() {
-    mkdir -p "$1/release/v1.1.3" "$1/specs/designs" "$1/specs/decisions"
-    : > "$1/release/v1.1.3/operator.jsonl"
+    mkdir -p "$1/specs/designs" "$1/specs/decisions"
     seed "$1"
     printf '%s\n' '---' "tickets: HIMMEL-$2" '---' '# rev' > "$1/specs/designs/HIMMEL-$2-rev.md"
     printf '%s\n' "Operator, on HIMMEL-$2: $r10628quote, rule 1." > "$1/specs/decisions/verbatim-decision-1096-park.txt"
@@ -1618,85 +1554,6 @@ tok="$(bun "$ROUTE" round-status HIMMEL-"$kr" --specs "$bkr/specs" | sed -n 's/^
 r10628seal "$bkr" "$kr" 3 'SPEC CLEAN' "RESTORE-BREAKS r1 decision 1096 $tok"
 v9611render --owed-dir "$bkr"
 contains 'R10628-tracker: after RESTORE-BREAKS the finding is back under Waiting on you' "$(r10628waiting)" 'r1 (reverses-ruling)'
-
-for t in 457 458 459 460 461 462 463; do
-    printf '%s\n' '---' "key: \"HIMMEL-$t\"" 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'type: "Task"' \
-        '---' "# HIMMEL-$t: signer ticket $t" > "$vp/HIMMEL-$t.md"
-done
-bk="$W/bk10644"
-mkdir -p "$bk/release/v1.1.3" "$bk/specs/designs"
-for s in 457-marked 458-slice 459-plain 460-unknown; do
-    printf '%s\n' '---' "tickets: HIMMEL-${s%%-*}" '---' '# spec' > "$bk/specs/designs/HIMMEL-$s.md"
-    printf '%s\n' '# critic' 'SPEC CLEAN' > "$bk/specs/designs/HIMMEL-$s.md.critic-spec-r1.md"
-done
-printf '%s\n' '---' 'tickets: '"$KP"'-458, '"$KP"'-457' '---' '# slice spec' > "$bk/specs/designs/$KP-458-slice.md"
-for t in 461 462 463; do
-    printf '{"kind":"spec","keys":["HIMMEL-%s"],"spec_path":"%s/specs/designs/HIMMEL-%s-signed.md"}\n' "$t" "$bk" "$t"
-done > "$bk/release/v1.1.3/operator.jsonl"
-seed "$bk"
-cat > "$W/s5jira" <<S5JIRA
-#!/bin/sh
-printf '%s\n' "\$*" >> "$W/s5-args"
-mode="\$(cat "$W/s5-mode")"
-[ "\$1" = release ] || exit 1
-verb="\$2"; shift 2
-spec=''; keys=''
-while [ \$# -gt 0 ]; do
-    case "\$1" in --spec) spec="\$2"; shift 2 ;; --mirror) shift 2 ;; *) keys="\$keys \$1"; shift ;; esac
-done
-for k in \$keys; do
-    [ "\$mode" = noline ] && { [ "\$k" = $KP-457 ] || [ "\$k" = $KP-461 ]; } && continue
-    if [ "\$verb" = signer-check ]; then
-        case "\$k" in
-            $KP-457) echo "SIGNER \$k operator O-v1.1.3-0900" ;;
-            $KP-458) case "\$spec" in *$KP-458-slice.md) echo "SIGNER \$k operator O-v1.1.3-0900 via $KP-457" ;; *) echo "SIGNER \$k chief default" ;; esac ;;
-            $KP-460) echo "UNKNOWN \$k release v1.1.3 chain unreadable" ;;
-            *) echo "SIGNER \$k chief default" ;;
-        esac
-    else
-        case "\$k" in
-            $KP-461) echo "SPEC-NEEDS-OPERATOR \$k $bk/specs/designs/$KP-461-signed.md C-v1.1.3-0901 O-v1.1.3-0900" ;;
-            $KP-462) echo "SPEC-SIGNER-UNKNOWN \$k C-v1.1.3-0902 release v1.1.3 chain unreadable" ;;
-            *) echo "SPEC ok \$k $bk/specs/designs/HIMMEL-\${k#HIMMEL-}-signed.md C-v1.1.3-0903" ;;
-        esac
-    fi
-done
-[ "\$mode" = exit2 ] && exit 2
-[ "\$verb" = spec-check ] && exit 1
-exit 0
-S5JIRA
-chmod +x "$W/s5jira"
-s5render() {
-    local o
-    : > "$W/s5-args"
-    printf '%s\n' "$1" > "$W/s5-mode"
-    o="$(TRACKER_JIRA="$W/s5jira" python3 "$HERE/tracker.py" --version v1.1.3 --repo example-org/example-repo --mirror-dir "$vp" \
-        --prs-file "$W/vp-prs7.json" --chains-file "$W/vp-chains9611.json" --workers-dir "$W/wk9611" --owed-dir "$bk" \
-        --jira-base-url https://jira.example.test --out "$v9611out" 2>&1)" || fail "S5-tracker: the render failed: $o" >&2
-    w10644="$(grep -F 'data-section="waiting"' "$v9611out")"
-    c10644="$(grep -F 'data-section="chief-owes"' "$v9611out")"
-}
-s5render ok
-contains 'S5-tracker: an unsigned critic-clean spec of a marked key is an operator item, not chief-owed' "$w10644" ''"$KP"'-457-marked.md: latest critic round 1 reads SPEC CLEAN'
-not_contains 'S5-tracker: the marked key is not chief-owed' "$c10644" ''"$KP"'-457-marked.md'
-contains 'S5-tracker: the marked key names the governing record' "$w10644" 'signer-check: SIGNER '"$KP"'-457 operator O-v1.1.3-0900'
-contains 'S5-tracker: signer-check is asked with the spec file' "$(cat "$W/s5-args")" "--spec $bk/specs/designs/$KP-458-slice.md"
-contains 'S5-tracker: an unsigned slice spec whose header names a marked ticket is an operator item through its via line' "$w10644" 'SIGNER '"$KP"'-458 operator O-v1.1.3-0900 via '"$KP"'-457'
-not_contains 'S5-tracker: the via slice key is not chief-owed' "$c10644" ''"$KP"'-458-slice.md'
-contains 'S5-tracker: control: a spec signer-check gives the chief stays chief-owed' "$c10644" ''"$KP"'-459-plain.md: latest critic round 1'
-contains 'S5-tracker: an UNKNOWN signer stays with the chief naming why' "$c10644" 'signer unread: release v1.1.3 chain unreadable'
-contains 'S5-tracker: a SPEC-NEEDS-OPERATOR line is an operator item naming the chief signature' "$w10644" "needs the operator&#x27;s own signature: chief signature C-v1.1.3-0901 does not count (O-v1.1.3-0900)"
-contains 'S5-tracker: a SPEC-SIGNER-UNKNOWN line stays with the chief naming why' "$c10644" 'chief signature C-v1.1.3-0902 cannot be checked: signer records unreadable: release v1.1.3 chain unreadable'
-not_contains 'S5-tracker: a chief row from before a station flip (SPEC ok) stays signed' "$w10644$c10644" ''"$KP"'-463'
-equals 'S5-tracker: spec-check is asked once, for the keys with a spec row' "$(grep -c '^release spec-check' "$W/s5-args")" 1
-not_contains 'S5-tracker: a read release check is not named unread' "$w10644" 'unread, rows unchanged'
-for mode in exit2 noline; do
-    s5render "$mode"
-    contains "S5-tracker: a signer-check that fails ($mode) is listed as unread" "$w10644" 'release signer-check unread, rows unchanged'
-    contains "S5-tracker: a spec-check that fails ($mode) is listed as unread" "$w10644" 'release spec-check unread, rows unchanged'
-    contains "S5-tracker: an unread signer leaves the marked key where it was ($mode)" "$c10644" ''"$KP"'-457-marked.md: latest critic round 1'
-    not_contains "S5-tracker: an unread spec-check lists no signed key ($mode)" "$w10644$c10644" 'C-v1.1.3-090'
-done
 
 s4="$W/s4"
 mkdir -p "$s4/mirror" "$s4/wk"
@@ -1910,28 +1767,21 @@ for r in f['statuses']:
     got = t.bucket({'sn': r['status'], 'cat': r['category'], 'res': ''})
     assert got == r['bucket'], (r, got)
 assert t.bucket({'sn': 'Done', 'cat': 'Done', 'res': 'Duplicate'}) == 'wont'
-b = scratch / 't1-views'; d = b / 'specs/designs'; d.mkdir(parents=True)
-for r in f['specs']:
-    (d / (r['key'] + '-fixture.md')).write_text('# spec\n' + r['marker'])
-    (d / (r['key'] + '-fixture.md.critic-spec-r1.md')).write_text('SPEC CLEAN\n')
-t.round_status_all = lambda _: {'cap': 3, 'classes': ['spend-grant', 'account-or-terms', 'public-policy', 'reverses-ruling'], 'keys': {r['key']: {'spec': 1} for r in f['specs']}}
+b = scratch / 't1-views'; b.mkdir()
+t.round_status_all = lambda _: {'cap': 3, 'classes': ['spend-grant'], 'keys': {}}
 (b / 'chief-HANDOFF.md').write_text('## Open operator items\n\n<What only the operator can do: a merge, a credential, a dashboard flip.>\n- <placeholder>\n- approve the held spend\n- <https://example.invalid/approve>\n- <ops@example.invalid>\n- <Approve the release>\n- <What only the operator can do: approve the rollback>\n')
 lines = [r['key'] + ' hold fixture' for r in f['holds']]
 doc = b / 'chief.md'
 doc.write_text('## Live state\nqueue: ' + ' | '.join(r['key'] + ' ' + r['text'] for r in f['queue']) + '\n' + '\n'.join('pool-disposition: ' + l for l in lines))
 state = pathlib.Path(os.environ['TICK_STATE_DIR']); state.mkdir(exist_ok=True)
 (state / 'pool-holds-chief.json').write_text(json.dumps({'rows': [dict(r, verb='hold', line=t.hashlib.sha256(l.encode()).hexdigest()[:12]) for r, l in zip(f['holds'], lines)]}))
-opn = {int(r['key'][7:]): {'title': r['key']} for r in f['specs']}
-items, read, unread, chief, holds_unread = t.operator_owed(str(b), str(doc), 'v1.1.2', opn, {})
-for source, rows in [('unsigned spec', f['specs']), ('chief doc', f['queue']), ('pool hold', f['holds'])]:
+opn = {int(r['key'][7:]): {'title': r['key']} for r in f['queue']}
+items, read, unread, chief, holds_unread = t.operator_owed(str(b), str(doc), opn, {})
+for source, rows in [('chief doc', f['queue']), ('pool hold', f['holds'])]:
     got = {('HIMMEL-%d' % row[1]): getattr(row, 'actor', actor) for group, actor in [(items, 'operator'), (chief, 'chief')] for row in group if row[0] == source}
     assert got == {r['key']: r['actor'] for r in rows}, (source, got)
 got = [r[2] for r in items + chief if r[0] == 'handoff']
 assert got == ['- approve the held spend', '- <https://example.invalid/approve>', '- <ops@example.invalid>', '- <Approve the release>', '- <What only the operator can do: approve the rollback>'], ('handoff', got)
-(d / '$KP-7-fixture.md').write_bytes(b'\xff')
-items, _, unread, chief, _ = t.operator_owed(str(b), str(doc), 'v1.1.2', opn, {})
-assert next(r for r in chief if r[0] == 'unsigned spec' and r[1] == 7).actor == 'unknown'
-assert '$KP-7-fixture.md' in unread
 from types import SimpleNamespace
 t.subprocess.run = lambda *a, **kw: SimpleNamespace(returncode=0, stdout="$KP-1\tTask\tTo Do\tt\n$KP-2\tTask\tWon’t Fix\tt\n$KP-3\tTask\tResolved\tt\n")
 parity = t.jira_parity([{'k': 1, 'b': 'todo', 's': 'To Do', 'v': 0}, {'k': 3, 'b': 'done', 's': 'Resolved', 'v': 0}], [{'n': 'v1.1.3'}], 0)
