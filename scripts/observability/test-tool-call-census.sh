@@ -220,6 +220,25 @@ rc=0; bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$OUT" >
 assert_eq "a held lock refuses the merge instead of racing it" "2" "$rc"
 assert_eq "the refusing run leaves the lock for its owner" "0" "$([ -d "$OUT.lock" ] && echo 0 || echo 1)"
 rmdir "$OUT.lock"
+race_out="$OUT.race"
+mkdir "$race_out.lock"
+printf '%s\n' first > "$race_out.lock/owner"
+rc=0
+(
+    export RACE_CENSUS_LOCK="$race_out.lock"
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_CENSUS_LOCK" ]; then return 0; fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$race_out"
+) > "$race_out.log" 2>&1 || rc=$?
+assert_eq "a false mkdir success does not enter the census writer" "2" "$rc"
+assert_eq "the second census does not write an output" "1" "$([ -e "$race_out" ] && echo 0 || echo 1)"
+assert_eq "the second census leaves the first claim" "first" "$(cat "$race_out.lock/owner")"
 rc=0; bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$OUT" >/dev/null 2>&1 || rc=$?
 assert_eq "the merge runs again once the lock is released" "0" "$rc"
 assert_eq "a completed run releases its own lock" "1" "$([ -d "$OUT.lock" ] && echo 0 || echo 1)"

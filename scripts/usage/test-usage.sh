@@ -536,6 +536,28 @@ cim() {
 nrows() { cat "$1" 2>/dev/null | wc -l | tr -d ' '; }   # read-sink-ok: callers pass only ledger paths under the suite's own mktemp dir
 circ() { local rc=0; cim "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
 
+race_fixture="$CD/fx-race"
+race_store="$CD/store-race"
+mkdir -p "$race_fixture" "$race_store/.ci-minutes.lock"
+gen_runs 900000 1 1 60 > "$race_fixture/runs.json"
+echo '{}' > "$race_fixture/timing.json"
+printf '%s\n' first > "$race_store/.ci-minutes.lock/owner"
+race_rc=$(
+  export RACE_CI_MINUTES_LOCK="$race_store/.ci-minutes.lock"
+  # shellcheck disable=SC2329
+  mkdir() {
+    if [ "$#" -eq 1 ] && [ "$1" = "$RACE_CI_MINUTES_LOCK" ]; then return 0; fi
+    command mkdir "$@"
+  }
+  # shellcheck disable=SC2329
+  sleep() { :; }
+  export -f mkdir sleep
+  circ "$race_fixture" "$race_store" write
+)
+check "ci minutes: a false mkdir success does not enter the writer" "1" "$race_rc"
+check "ci minutes: the second writer adds no row" "0" "$(nrows "$race_store/ci-minutes.jsonl")"
+check "ci minutes: the second writer leaves the first claim" "first" "$(cat "$race_store/.ci-minutes.lock/owner")"
+
 F1="$CD/fx-2500"; mkdir -p "$F1"; gen_runs 100000 2500 241 60 > "$F1/runs.json"; echo '{}' > "$F1/timing.json"
 S1="$CD/store-2500"; : > "$CD/gh.log"
 check "2,500 runs: writer exits 0" "0" "$(circ "$F1" "$S1" write)"
