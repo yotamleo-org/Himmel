@@ -4959,9 +4959,7 @@ the tool still trims and expands it before it writes or reads.
 
 Every deny names its class, the remedy and the bypass. Bypass (single run, operator
 only, set in the launching shell): `UNEXPANDED_FILE_PATH_OK=1`, tier `floor`. It also
-reopens the raw-path gap of every file guard behind this one. The Antigravity adapter
-strips every `*_OK` switch today, so the switch does not reach the guard in that lane
-until that strip is removed.
+reopens the raw-path gap of every file guard behind this one.
 
 ### `guard-judge-write-scope.sh` — judge-ro write fence
 
