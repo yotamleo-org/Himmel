@@ -85,6 +85,13 @@ rm "$PIN"
 ln -s "$W/pin" "$PIN"
 want "a link in place of the pin file" "$none $PIN is missing or a link"
 rm "$PIN"
+cp "$W/pin" "$PIN"
+mv "${PIN%/*}" "$W/lib-away"
+ln -s "$W/lib-away" "${PIN%/*}"
+want "a link in place of its folder" "$none $PIN is missing or a link"
+rm "${PIN%/*}"
+mv "$W/lib-away" "${PIN%/*}"
+rm "$PIN"
 zeros=$(printf '%064d' 0) own=$(sum "$program") lines=()
 for s in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do lines+=("$s=$own"); done
 pin "$zeros" "${lines[@]}"
