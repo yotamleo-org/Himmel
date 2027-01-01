@@ -420,6 +420,7 @@ case "$does" in
     hang) echo "boat-pool: started bx_1 (slot s1)" >&2; echo "so far"; trap "echo last words; exit 143" TERM; : >"$d/hangs"; while :; do sleep 0.1; done ;;
     *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; [ ! -e "$d/$me.errors" ] || cat "$d/$me.errors" >&2; [ ! -e "$d/$me.prints" ] || cat "$d/$me.prints"; exit "$rc" ;;
 esac
+[ ! -e "$d/$me.errors" ] || cat "$d/$me.errors" >&2
 if [ "$me" = google ]; then echo "google-pool: leased g1 203.0.113.1" >&2; else echo "boat-pool: started bx_1 (slot s1)" >&2; fi
 rm -rf "$d/sent" && cp -R "$2" "$d/sent" && "$0.answer" "$2" "$d/$me" | base64 | tr -d "\n" >"$d/frame"
 { printf "OFFBOX1 %s " "$({ sha256sum "$d/frame" 2>/dev/null || shasum -a 256 "$d/frame"; } | cut -d " " -f 1)"; cat "$d/frame"; echo; } >"$d/line"
@@ -1314,6 +1315,12 @@ case_raw_kept() {
     printf '{"exitCode":1}\n' >"$STUB/boat.prints"
     again
     check "raw-kept: a bare exit code says nothing" no_result "the run ended with exit 1" "$none"
+    printf '{"exitCode":1,"stdoutTruncated":false,"stdout":"","stderr":""}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: a bare answer in another order says nothing" no_result "the run ended with exit 1" "$none"
+    printf '{"stdout":"","error":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an answer with an error beside the output is shown" no_result "the run ended with exit 1" 'its last line: {"stdout":"","error":"made up"}'
     : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: provider=boat machine=bx_9 commit=none exit=125\n' "$started" >"$STUB/boat.does"
     again
     check "raw-kept: the pool's closing line is not a reason" no_result "the run ended with exit 125" "$none"
@@ -1331,13 +1338,22 @@ case_raw_kept() {
         check "raw-kept: a large $n: what is left out is said" grep -qxE '\[20000[0-9]+ bytes are left out here\]' "$at"
         check "raw-kept: a large $n: its size" test "$(wc -c <"$at" | tr -d ' ')" -lt 10000100
     done
-    rm "$STUB/boat.errors" && printf '0 1 started bx_8 (slot s8)\\nboat-pool: %s\n' "$started" >"$STUB/boat.does"
-    again
-    check "raw-kept: two machines in one call: one folder, named after the last" grep -qxE '[0-9TZ]+-bx_9-[0-9]+' <<<"$(kept_raw)"
+    rm "$STUB/boat.errors"
     : >"$STUB/boat.prints" && echo "0 2 cannot read or update the pool state" >"$STUB/boat.does"
     again
     check "raw-kept: without a machine nothing is kept" test ! -e "$lost"
     rm "$STUB/boat.does" "$STUB/boat.prints"
+    printf '0 2 leased g1 203.0.113.1\\ngoogle-pool: g1 is gone\\ngoogle-pool: leased g2 203.0.113.2\\noffbox-guest: cannot look\n' >"$STUB/google.does" && : >"$STUB/google.calls" && echo "from g2" >"$STUB/google.prints"
+    again google
+    check "raw-kept: two machines in one call: one folder, named after the last" grep -qxE '[0-9TZ]+-g2-[0-9]+' <<<"$(kept_raw)"
+    check "raw-kept: two machines in one call: what the pool said of both is there" grep -qx "google-pool: g1 is gone" "$lost/$(kept_raw)/stderr"
+    check "raw-kept: two machines in one call: the output is there" grep -qx "from g2" "$lost/$(kept_raw)/stdout"
+    check "raw-kept: Google's exit 2: the reason" grep -qxF "OFFBOX not run at google: cannot look, $(kept_at)" "$CASE/err"
+    rm "$STUB/google.does" "$STUB/google.prints" && printf 'google-pool: leased g0 203.0.113.9\ngoogle-pool: g0 is gone\n' >"$STUB/google.errors" && : >"$STUB/google.calls"
+    again google
+    check "raw-kept: two machines, the second has a result: it counts" ran_at google
+    check "raw-kept: two machines, the second has a result: nothing is kept" test ! -e "$lost"
+    rm "$STUB/google.errors"
     again
     check "raw-kept: control: a run with a result counts" ran_at boat
     check "raw-kept: a run with a result keeps nothing" test ! -e "$lost"
@@ -1354,15 +1370,22 @@ case_raw_kept() {
     echo "0 1 $started" >"$STUB/boat.does" && echo whole >"$STUB/boat.prints"
     stopped_at "$STUB/saves"
     check "raw-kept: stopped while it saves: exit 143" rc_is 143
-    check "raw-kept: stopped while it saves: one whole folder" test "$(cat "$lost"/*/stdout)" = whole
+    check "raw-kept: stopped while it saves: one folder" grep -qxE '[0-9TZ]+-bx_9-[0-9]+' <<<"$(kept_raw)"
+    check "raw-kept: stopped while it saves: the output is whole" cmp "$STUB/boat.prints" "$lost/$(kept_raw)/stdout"
+    check "raw-kept: stopped while it saves: the error output is there" grep -qx "boat-pool: $started" "$lost/$(kept_raw)/stderr"
     rm "$STUB/boat.prints"
     rm -rf "$lost"
     for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
-    mkdir "$lost/20260101T000000Z-notes"
+    mkdir "$lost/20260101T000000Z-notes" "$lost/20260101T000000Z-notes-1-copy" && : >"$lost/20260102T000000Z-bx_old-1"
     echo half1 >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: half an answer is kept too" grep -q OFFBOX1 "$lost/$(kept_raw | tail -n 1)/stdout"
-    check "raw-kept: the newest 20 stay, and what has another name" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 2 | tr '\n' ' ')" = "21 20260101T000000Z-notes 20260116T000000Z-bx_old-1 "
+    check "raw-kept: the newest 20 stay, and what is no folder of a run" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 4 | tr '\n' ' ')" = "23 20260101T000000Z-notes 20260101T000000Z-notes-1-copy 20260102T000000Z-bx_old-1 20260116T000000Z-bx_old-1 "
+    rm -rf "$lost"
+    for n in $(seq 10 34); do mkdir -p "$lost/209901${n}T000000Z-bx_new-1" || exit 1; done
+    : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a run that began before 20 kept ones keeps its own" grep -q OFFBOX1 "$lost/$(kept_raw | head -n 1)/stdout"
     rm -rf "$lost" && : >"$lost" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: a folder that cannot be made is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"

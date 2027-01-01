@@ -661,7 +661,11 @@ take_answer() {
 }
 last_line() {
     {
-        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi | grep -vE '^[{]("(stdout|stderr)":|"type": ?"(stdout|stderr|exit)"|"exitCode": ?-?[0-9]+([}]$|,"(stdout|stderr)":))'
+        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then
+            jq -c 'select(type != "object" or has("error") or has("message") or (has("stdout") or has("stderr") or has("exitCode") or .type == "stdout" or .type == "stderr" or .type == "exit" | not))' "$tmp/stdout"
+        else
+            grep -vE '^[{]"(stdout|stderr|exitCode|type)":' "$tmp/stdout"
+        fi
         decode stdout
         echo
         grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
@@ -679,21 +683,25 @@ read_machine() {
     case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
 }
 keep_raw() {
-    local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line
-    local -a kept
+    local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line at
+    local -a kept=()
     id=${id:0:60}
     name="$unsaved-$id-$$"
     about="its output could not be kept"
-    if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost" && rm -rf "${lost:?}/$name" && mkdir -m 700 "$lost/$name") 2>/dev/null; then
-        if { clip "$tmp/stdout" >"$lost/$name/stdout" && clip "$tmp/stderr" >"$lost/$name/stderr"; } 2>/dev/null; then
+    if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost") 2>/dev/null; then
+        rm -rf "${lost:?}/$name"
+        for at in "$lost"/*; do
+            [[ -d "$at" && ! -L "$at" && "${at##*/}" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]{1,60}-[0-9]+$ ]] && kept+=("$at")
+        done
+        [ "${#kept[@]}" -le 19 ] || rm -rf "${kept[@]:0:${#kept[@]}-19}"
+        if { mkdir -m 700 "$lost/$name" && clip "$tmp/stdout" >"$lost/$name/stdout" && clip "$tmp/stderr" >"$lost/$name/stderr"; } 2>/dev/null; then
             about="its output is kept in ~/.himmel/state/offbox-lost/$name"
         else
             rm -rf "${lost:?}/$name"
         fi
-        kept=("$lost"/20[0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z-*-[0-9]*)
-        [ "${#kept[@]}" -le 20 ] || rm -rf "${kept[@]:0:${#kept[@]}-20}"
     fi
     printf 'OFFBOX the run on %s has no result, %s\n' "$id" "$about" >&2
+    unsaved=""
     line=$(last_line)
     last="${line:+its last line: }${line:-no line of it says why}"
 }
