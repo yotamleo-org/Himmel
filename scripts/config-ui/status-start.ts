@@ -48,7 +48,9 @@ const bare = (subject: string) => subject.replace(/\s*\(#\d+\)$/, "");
 type Commit = { hash: string; at: number; made: number; title: string };
 const COMMIT = "--format=%H%x09%ct%x09%at%x09%s";
 const commitsOf = (log: string): Commit[] => log.split("\n").filter(Boolean).map((l) => { const [hash, at, made, ...title] = l.split("\t"); return { hash, at: Number(at) * 1000, made: Number(made), title: title.join("\t") }; });
-/** One name for all commits of one change. Its title, the time of writing and the lines it changes, with those around them, name a commit, also on another branch. A pull request on main has the name of its branch when both change the same files to the same contents. Two changes that only share a title stay two. */
+/** Whether one of the two commits has the other one in its history. */
+const builtOn = async (repo: string, a: string, b: string) => [a, b].includes(await git(repo, ["merge-base", a, b]));
+/** One name for all commits of one change. Its title, the time of writing and the lines it changes, with those around them, name a commit, also on another branch. A pull request on main has the name of its branch when both change the same files to the same contents. Two changes that only share a title stay two, and so do a commit and one that builds on it. */
 async function changeNames(repo: string, main: string, landed: Commit[], seen: Commit[]): Promise<(c: Commit) => string> {
   const onMain = new Set(landed.map((c) => c.hash)), same = new Map<string, string>();
   const files = (...range: string[]) => git(repo, ["diff", "--raw", "--no-abbrev", ...range]);
@@ -60,9 +62,20 @@ async function changeNames(repo: string, main: string, landed: Commit[], seen: C
   const merges = new Set(same.values()), label = (c: Commit) => `${bare(c.title)}\0${c.made}`, of = new Map<string, Set<string>>(), lines = new Map<string, string>();
   for (const c of [...landed, ...seen]) of.set(label(c), (of.get(label(c)) ?? new Set<string>()).add(c.hash));
   await Promise.all([...of.values()].filter((g) => g.size > 1).flatMap((g) => [...g]).map(async (hash) => {
-    const text = await git(repo, ["show", "--binary", "--no-ext-diff", "--no-textconv", "--format=format:x", hash]);
+    const text = await git(repo, ["show", "-U3", "--binary", "--no-ext-diff", "--no-textconv", "--format=format:x", hash]);
     lines.set(hash, text ? text.replace(/^(?:index |@@ ).*$/gm, "") : hash);
   }));
+  for (const group of [...of.values()].filter((g) => g.size > 1)) {
+    const changes: { text: string; hashes: string[] }[] = [];
+    for (const hash of group) {
+      const text = lines.get(hash)!;
+      let own = { text, hashes: [] as string[] };
+      for (const old of changes) if (old.text === text && !(await Promise.all(old.hashes.map((h) => builtOn(repo, h, hash)))).includes(true)) { own = old; break; }
+      if (!own.hashes.length) changes.push(own);
+      own.hashes.push(hash);
+      lines.set(hash, own.hashes[0]);
+    }
+  }
   return (c) => same.get(c.hash) ?? (merges.has(c.hash) ? c.hash : `${label(c)}\0${lines.get(c.hash) ?? ""}`);
 }
 

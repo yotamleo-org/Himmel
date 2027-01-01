@@ -232,11 +232,11 @@ test("one title and one time name two changes when their lines differ, and a com
   expect(rows(/the address/)).toEqual([1]);
 });
 
-test("the same words put in at two places of one file are two changes", async () => {
-  const { m, commit } = withTill(), list = (...right: number[]) => Array.from({ length: 20 }, (_, i) => (i !== 3 && i !== 15 ? `line ${i}` : right.includes(i) ? "the sum" : "teh sum")).join("\n");
-  commit("docs: the list", 4, list());
-  const read = commit("docs: a typo", 5, list(3));
-  commit("docs: a typo", 5, list(3, 15));
+test("the same words put in at two places of one file are two changes, also in two equal blocks", async () => {
+  const { m, commit } = withTill(), block = (word: string) => ["a", "b", "c", "d", word, "e", "f", "g", "h"].join("\n");
+  commit("docs: the list", 4, [block("teh sum"), block("teh sum")].join("\n"));
+  const read = commit("docs: a typo", 5, [block("the sum"), block("teh sum")].join("\n"));
+  commit("docs: a typo", 5, [block("the sum"), block("the sum")].join("\n"));
   put(join(m.shop, ".git/cr-critic-scores.jsonl"), JSON.stringify({ kind: "avail", head: read, model: "codex", status: "ok" }) + "\n");
   const { changes } = await boot(m).start();
   expect(changes.filter((c) => c.title === "docs: a typo").map((c) => c.readers.length).sort()).toEqual([0, 1]);
