@@ -25,7 +25,7 @@ claude_bin=$(command -v claude)
 new_home() {
     export HOME="$top/$1"
     export PATH="$HOME/.local/bin:$PATH"
-    if ! { mkdir -p "$HOME/.local/bin" && ln -s "$claude_bin" "$HOME/.local/bin/claude" &&
+    if ! { mkdir -p "$HOME/.local/bin" "$HOME/.t3" && ln -s "$claude_bin" "$HOME/.local/bin/claude" &&
         git config --global user.name "New User" && git config --global user.email "new@example.invalid"; }; then
         echo "cannot make another home folder"
         exit 3

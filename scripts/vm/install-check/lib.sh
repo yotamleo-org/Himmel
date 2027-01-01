@@ -47,6 +47,7 @@ no_hooks_left() {
 need_claude() {
     command -v claude >/dev/null || { curl -fsSL https://claude.ai/install.sh | bash >"$T/claude-install.log" 2>&1; }
     command -v claude >/dev/null || { echo "claude could not be installed"; exit 125; }
+    mkdir -p "$HOME/.t3" || exit 125
 }
 
 users_project() {

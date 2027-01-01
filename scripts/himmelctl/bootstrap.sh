@@ -66,7 +66,16 @@ fi
 plan="$(install_plan)"
 echo "bootstrap: node not found -- install plan: $plan"
 echo "bootstrap: hand-off after install: $handoff_cmd"
+
+absent=""
+command -v t3 >/dev/null 2>&1 || [ -e "${T3CODE_HOME:-$HOME/.t3}" ] || absent="T3 Code (https://t3.codes)"
+command -v git >/dev/null 2>&1 || absent="${absent:+$absent, and }git (https://git-scm.com/downloads)"
+agent=0
+for bin in claude codex agy gemini grok; do ! command -v "$bin" >/dev/null 2>&1 || agent=1; done
+[ "$agent" -eq 1 ] || absent="${absent:+$absent, and }an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)"
+[ -z "$absent" ] || echo "bootstrap: Himmel needs T3 Code, git and at least one agent. Nothing was installed. Install $absent; then open a new terminal and run the same command again." >&2
 [ "$dry_run" -eq 1 ] && exit 0
+[ -z "$absent" ] || exit 1
 
 if ! run_install; then
   echo "bootstrap: node install failed" >&2

@@ -28,13 +28,12 @@ the download.
 
 ### 1. Install the tools
 
-You need git, node with npm, jq, python3 and Claude Code. The installer
+You need [T3 Code](https://t3.codes), git, node with npm, jq, python3 and at least one agent. This page uses Claude Code. The installer
 checks for them. It stops with install hints if git, jq or python3 is missing. It also stops,
-and installs nothing, if Claude Code is missing and Codex is not there. A `--dry-run` does not make that last check.
+and changes nothing, if T3 Code or every agent (Claude Code, Codex, Gemini, Grok) is missing: Himmel installs none of them. A `--dry-run` says what is missing and still shows its plan.
 You also need gitleaks before your first commit: the commit hook refuses without it.
 
-You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
-installer does not check for it, and the guards and commit checks work without it.
+A chief and its workers run as T3 Code threads; the guards and commit checks work in any terminal too.
 
 Two more tools are used later, not by the install: [bun](https://bun.sh) runs the local UI
 (`himmelctl ui`), and [gh](https://cli.github.com) opens the pull request in "Your first loop"

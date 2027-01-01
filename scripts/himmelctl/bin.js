@@ -3321,6 +3321,15 @@ async function cmdInstall(args) {
       return 2;
     }
     args.defaultScope = null;
+    const absent = [
+      [which('t3') || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3')), 'T3 Code (https://t3.codes)'],
+      [which('git'), 'git (https://git-scm.com/downloads)'],
+      [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
+    ].filter(([there]) => !there).map(([, name]) => name);
+    if (absent.length > 0) {
+      console.error(`himmelctl: Himmel needs T3 Code, git and at least one agent. Nothing was installed. Install ${absent.join(', and ')}; then open a new terminal and run the same command again.`);
+      if (!args.dryRun) return 1;
+    }
   }
 
   let missing = hardGateCheck();
@@ -3331,14 +3340,6 @@ async function cmdInstall(args) {
     missing = [];
   }
   console.log('preflight OK');
-
-  if (!existing && !args.dryRun && !which('claude')) {
-    if (!which('codex')) {
-      console.error('himmelctl: Claude Code (`claude`) is not on your PATH: install it, open a new terminal and run the same command again. Nothing was installed.');
-      return 1;
-    }
-    console.log('himmelctl: Claude Code (`claude`) is not on your PATH: installing for Codex; the Claude Code plugins are missing.');
-  }
 
   const laneOpts = { lanes: args.lanes, withCodex: args.withCodex };
   let answers;

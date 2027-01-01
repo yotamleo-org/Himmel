@@ -21,7 +21,8 @@ Developing himmel *itself* is a different path:
 
 ## Paste one prompt
 
-The shortest way: open a chat with your agent in your home folder, in T3 Code or in a terminal, paste
+You need [T3 Code](https://t3.codes), [git](https://git-scm.com/downloads) and at least one agent in it: Claude Code, Codex, Gemini or Grok.
+Himmel installs none of them. Open a chat with your agent in your home folder, paste
 this, and answer its questions. It does the steps of this page for each project you name. To type the commands yourself, start at
 [Before you start](#before-you-start).
 
@@ -31,11 +32,11 @@ Install Himmel (https://github.com/yotamleo-org/Himmel) on this computer, in the
 Rules for the whole job:
 - Ask me one question at a time and wait for my answer.
 - Install only for the projects I name, never with --scope user. Do not edit my agent's settings in my home folder yourself.
-- The installer also puts a few things in my home folder: its own state, a command in ~/.local/bin, Bun and the local search. It adds its plugin to Claude Code, or warns that it skips that when Claude Code is not there. It may also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
+- The installer also puts a few things in my home folder: its own state, a command in ~/.local/bin, Bun and the local search. With Claude Code there, it adds its plugin to it. It may then also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
-- The installer needs Claude Code or Codex on this computer. If neither claude nor codex can be started from the command line, tell me and stop.
+- Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder and no t3 command), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
 
 1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json, ~/.claude/CLAUDE.md and ~/.codex/config.toml.
 Found nothing: go on. Found something: show me what, and ask whether to keep it or to take it out. Keep it: stop here and help me with docs/setup/updating.md of that folder instead.
@@ -98,17 +99,18 @@ cd <your-project>
 ```
 
 **Prerequisites**, checked by the installer, which fails fast with install
-hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. It also wants the Claude Code CLI on
-your `PATH`, version 2.1.295 or newer (an older one stops the install before it writes a file:
-`Claude Code <version> is too old for himmel-ops`; update Claude Code and run the same command again). Without it (and without Codex) it stops and installs nothing. `gh` is optional for the install but used by the PR and
+hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. A new install first looks for [T3 Code](https://t3.codes), git and at least one agent on
+your `PATH`: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini](https://antigravity.google/product/antigravity-cli) or [Grok](https://docs.x.ai/build/overview).
+Himmel installs none of them. When one of the three is missing, it says what to install and stops before it changes anything.
+Claude Code must be version 2.1.295 or newer (an older one stops the install before it writes a file:
+`Claude Code <version> is too old for himmel-ops`; update Claude Code and run the same command again). `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed for the local UI (`himmelctl ui`) and the optional
 extras (companion vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
 project. It installs Node; on a Mac it does that with `brew install node bun`, so Homebrew
 must be there first. It then starts the install wizard in that folder, so do not run the install again. Without a terminal, for example when an assistant runs it, the wizard cannot ask and himmel is not installed: then run the command under [Install](#install).
 
-You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
-installer does not check for it, and the guards and commit checks work without it.
+A chief and its workers run as T3 Code threads; the guards and commit checks work in any terminal too.
 
 **On Debian or Ubuntu** (Ubuntu's nodejs package ships without npm):
 

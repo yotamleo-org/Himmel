@@ -97,6 +97,9 @@ STUB
   chmod +x "$_dir/apt-get"
 }
 
+needs="$work/needs"; mkdir -p "$needs"
+for t in t3 git codex; do printf '#!/bin/sh\nexit 0\n' > "$needs/$t"; chmod +x "$needs/$t"; done
+
 stubA="$work/shA"; mkdir -p "$stubA"
 cA=$(build_path "$stubA" uname node -- )
 fixtureA="$work/shA-fixture"; build_bin_js_fixture "$fixtureA"
@@ -140,7 +143,7 @@ build_aptget_stub "$stubC"
 cC=$(build_path "$stubC" uname dirname bash ln cp -- node)
 fixtureC="$work/shC-fixture"; build_bin_js_fixture "$fixtureC"
 set +e
-out=$(PATH="$cC" HIMMELCTL_REPO_ROOT="$fixtureC" \
+out=$(PATH="$needs:$cC" HIMMELCTL_REPO_ROOT="$fixtureC" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseC(sh): node-still-absent-after-install should exit nonzero (got rc=$rc): $out"
@@ -159,7 +162,7 @@ build_aptget_stub "$stubD"
 cD=$(build_path "$stubD" uname dirname bash ln cp -- node)
 fixtureD="$work/shD-fixture"; build_bin_js_fixture "$fixtureD"
 set +e
-out=$(PATH="$cD" HIMMELCTL_REPO_ROOT="$fixtureD" \
+out=$(PATH="$needs:$cD" HIMMELCTL_REPO_ROOT="$fixtureD" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseD(sh): should exit 0 once node becomes resolvable (got rc=$rc): $out"
@@ -206,7 +209,7 @@ build_brew_stub "$stubG" 0 1
 cG=$(build_path "$stubG" uname dirname bash ln cp -- node)
 fixtureG="$work/shG-fixture"; build_bin_js_fixture "$fixtureG"
 set +e
-out=$(PATH="$cG" HIMMELCTL_REPO_ROOT="$fixtureG" \
+out=$(PATH="$needs:$cG" HIMMELCTL_REPO_ROOT="$fixtureG" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseG(sh): a genuinely failed install should exit non-zero (got rc=$rc): $out"
@@ -232,7 +235,7 @@ STUB
 chmod +x "$stubH/uname"
 fixtureH="$work/shH-fixture"; build_bin_js_fixture "$fixtureH"
 set +e
-out=$(PATH="$cH" HIMMELCTL_REPO_ROOT="$fixtureH" \
+out=$(PATH="$needs:$cH" HIMMELCTL_REPO_ROOT="$fixtureH" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseH(sh): a non-Darwin host without apt-get should fail closed (got rc=$rc): $out"
@@ -243,6 +246,26 @@ grepq "$out" -i 'Linux' \
 [ -f "$stubH/install-calls.log" ] \
   && fail "caseH(sh): the installer (sudo apt-get) must NOT be invoked when apt-get is absent (got: $out)"
 echo "ok: caseH(sh) non-Darwin host without apt-get -> fail-closed manual-install pointer, no sudo apt-get"
+
+stubI="$work/shI"; mkdir -p "$stubI"
+build_sudo_stub "$stubI" 1
+build_aptget_stub "$stubI"
+cI=$(build_path "$stubI" uname dirname bash ln cp -- node t3 git claude codex agy gemini grok)
+fixtureI="$work/shI-fixture"; build_bin_js_fixture "$fixtureI"
+set +e
+out=$(unset T3CODE_HOME; PATH="$cI" HOME="$work/shI-home" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureI")" \
+      "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "caseI(sh): without T3 Code, git and an agent it should exit 1 (got rc=$rc): $out"
+said=$(sed -n 's/^bootstrap: //p' <<<"$out" | grep '^Himmel needs') || fail "caseI(sh): expected the sentence that names what is missing (got: $out)"
+[ -f "$stubI/install-calls.log" ] && fail "caseI(sh): node must NOT be installed first (got: $out)"
+[ -f "$fixtureI/scripts/himmelctl/bin-js-calls.log" ] && fail "caseI(sh): must NOT chain to bin.js"
+mkdir -p "$work/shI-home" "$work/shI-project"
+set +e
+ctl=$(unset T3CODE_HOME; cd "$work/shI-project" && PATH="$cI" HOME="$work/shI-home" HIMMELCTL_CACHE_DIR="$work/shI-home/cache" "$node_bin" "$repo_root/scripts/himmelctl/bin.js" install --scope project </dev/null 2>&1)
+set -e
+[ "$(sed -n 's/^himmelctl: //p' <<<"$ctl" | grep '^Himmel needs')" = "$said" ] || fail "caseI(sh): the installer and the bootstrap must say the same sentence (got: $ctl)"
+echo "ok: caseI(sh) T3 Code, git and every agent missing -> one sentence, the installer's own, nothing installed"
 
 dirW="$(mktemp -d)" || exit 1
 preloadW="$dirW/force-platform.js"
