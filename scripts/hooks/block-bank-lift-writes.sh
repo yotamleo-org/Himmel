@@ -890,7 +890,7 @@ if [[ $CMD == *'|'* ]] && [[ "$CMD" =~ (^|[^A-Za-z0-9_.-])(bash|sh|zsh|dash|ksh|
     bl_pos=$(bash_ast_positions "$CMD" 2>/dev/null) || bl_rc=$? # swallow-ok: the rc is read next and every nonzero denies
     case "$bl_rc" in
         0) ;;
-        2) deny "shfmt or jq is not on PATH, so this command that pipes into a shell cannot be read (fail-closed)" ;;
+        2) deny "shfmt or jq is not on PATH, so this command that pipes into a shell cannot be read (fail-closed). $BASH_AST_SHFMT_INSTALL" ;;
         5) deny "the command model timed out, so this command that pipes into a shell cannot be read (fail-closed); split the command" ;;
         *) deny "the command model failed (rc=$bl_rc), so this command that pipes into a shell cannot be read (fail-closed); split or simplify the command" ;;
     esac
