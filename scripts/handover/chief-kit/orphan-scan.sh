@@ -1,28 +1,32 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/orphan-scan.sh - the live sessions, T3 threads and open pull requests
-# a chief does not hold. Reads only: it writes, signals, stops and messages nothing.
-#   orphan-scan.sh --fleet <manifest> [--self <session name>]... [--prefix <p>] [--repo <path>]
-#   orphan-scan.sh --t3 --chief <thread id> [--chief <thread id>]... [--repo <path>]
-#
-# Prints one line per finding on stdout, nothing else:
-#   # orphan session <name> <reason>        a live claude session named <prefix>... (default HIMMEL-)
-#                                           that no fleet doc's session names cover
-#   # orphan pr <n> <reason>                an open PR whose head branch names no ticket of a listed worker (and no
-#                                           manifest `watch` row), or with --t3 of no unsettled thread's link, title or path
-#   # orphan finished <name> pr=<n> merged=<sha>
-#                                           a live listed worker whose doc names a merged PR (the newest
-#                                           `READY <n>` / `PR <n>` bullet) and whose tail is not WRAPPED;
-#                                           close-wrapped-worker.sh --finished closes it
-#   # orphan thread <id> <reason>           --t3: unsettled, has a parent, its chain reaches no --chief
-#   # unknown thread <id> <reason>          --t3: missing parent or loop (--census --also, at most five rounds)
-# --fleet: a session is listed when its name, or its name without a trailing -r<N>, is one of
-# worker_identity's names for a listed doc (each also with -RESUME). --self: the chief (repeatable, comma lists ok).
-# Fork PRs and Dependabot's are left out: the Dependabot sweep owns those.
-# Seams: ORPHAN_SCAN_GH (gh), ORPHAN_SCAN_THREAD_LIST (thread-list.sh), CLAUDE_SESSIONS_PROC (/proc).
-# Exit: 0 scan complete; 2 usage; 3 incomplete (the session census, thread list, PR list or a PR read failed;
-# `# orphan-scan: unavailable (...)` goes to stderr and every line that could be read still prints).
+# orphan-scan.sh - the live sessions, T3 threads and open pull requests a chief does not hold.
 # PLATFORM GUARD: bash 3.2+, needs jq; --fleet needs /proc (Linux), --t3 does not.
+# Exit: 0 complete, 2 usage, 3 incomplete (a source could not be read).
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+orphan-scan.sh - the live sessions, T3 threads and open pull requests a chief does not hold.
+
+usage: orphan-scan.sh --fleet <manifest> [--self <name>]... [--prefix <P>] [--repo <path>]
+       orphan-scan.sh --t3 --chief <thread id>... [--repo <path>]
+
+It only reads. It prints one line for each finding:
+  # orphan session <name> <reason>   a live session that no worker doc of the fleet covers
+  # orphan pr <n> <reason>           an open pull request of no listed worker, or of no open thread
+  # orphan finished <name> pr=<n> merged=<sha>
+                                     its pull request is merged and its doc is not WRAPPED
+  # orphan thread <id> <reason>      an open thread whose parents lead to no --chief
+  # unknown thread <id> <reason>     its parents cannot be followed
+Pull requests from forks and from Dependabot are left out.
+  --self    the chief's own session
+  --prefix  the session names to look at (default HIMMEL-)
+
+exit: 0 complete; 2 usage; 3 incomplete: a source could not be read (named on stderr), the rest is printed
+HELP
+        exit 0 ;;
+esac
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

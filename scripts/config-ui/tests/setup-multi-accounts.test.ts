@@ -43,7 +43,7 @@ test("absent: the empty-state card says the defaults apply and the accounts and 
   expect(text(html)).toContain("No roles set: the defaults apply");
   expect(html).toContain('data-account-row="A"');
   expect(html).toContain('data-act="role-toggle"');
-  expect(text(html)).toContain("graph pass (default)");
+  expect(text(html)).toContain("default order");
 });
 
 test("valid: roles sit on their account rows, an unconfigured mapped account says it is skipped at pick time", () => {

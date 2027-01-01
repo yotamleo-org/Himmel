@@ -2,9 +2,6 @@
 # test-tick-nolive.sh — tick.sh reads a worker that never went LIVE as
 # `<N>:NOLIVE` and a worker whose session transcript ends in a `continued-in`
 # record as `<N>:FORKED`; chief-wait.sh then wakes on the workers= change.
-# Hermetic: stubs for every external probe, scratch HOME / handover / projects.
-# Its own file because test-tick.sh is being edited by another open PR.
-#
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
 set -uo pipefail

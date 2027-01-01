@@ -1,7 +1,5 @@
 // scripts/lanes/effort-route.mjs
 // Turns an effort-assess record into an ADVISORY WORKER_SESSION_EFFORT recommendation.
-//
-//   node effort-route.mjs record.json
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { collect, decide, loadTable } from './route.mjs';
@@ -22,6 +20,15 @@ export function describe(r) {
 }
 
 if (process.argv[1] && basename(process.argv[1]) === 'effort-route.mjs') {
+  if (['-h', '--help'].includes(process.argv[2])) {
+    process.stdout.write(`effort-route.mjs - recommend a worker's effort from an effort record. Advice only.
+
+usage: node effort-route.mjs <record.json>
+
+exit: 0 the recommendation is printed as JSON; 2 the record cannot be read
+`);
+    process.exit(0);
+  }
   if (process.argv.includes('--config')) {
     process.stderr.write('effort-route: --config was removed; the rules are the routing table, scripts/lanes/routing-table.json\n');
     process.exit(2);

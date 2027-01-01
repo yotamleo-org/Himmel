@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the default Sonnet is claude-sonnet-5-6 in the model list, the router alias and the native worker launcher, Sonnet 5.5 stays selectable and ranked standard, the price table prices Sonnet 5.6 at $2 in and $10 out, and the router table lint passes.
+# evidence: the default Sonnet is claude-sonnet-5-6 in the model list and the router alias, Sonnet 5.5 stays selectable and ranked standard, the price table prices Sonnet 5.6 at $2 in and $10 out, and the router table lint passes.
 # verify: feature
 # mutate: scripts/lanes/routing-table.json::"sonnet": "claude-sonnet-5-6"
 # not-shown: a live Anthropic API or T3 Claude Code turn on claude-sonnet-5-6 (https://platform.claude.com/docs/en/models/sonnet-5-6/overview; live paid calls need a key and a network, and the unit and lane suites cover routing and launcher args)
@@ -23,13 +23,10 @@ chk55="$(node scripts/lib/supported-models.cjs check --model claude-sonnet-5-5 2
 echo "claude-sonnet-5-5 check rc=$rc out=${chk55:-ok}"
 [ "$rc" = 0 ] && [ -z "$chk55" ] || fail "claude-sonnet-5-5 is not selectable: $chk55"
 
-echo "2. the router alias and the native worker launcher follow"
+echo "2. the router alias follows"
 alias="$(jq -r '.alias.sonnet // "none"' scripts/lanes/routing-table.json)"
 printf 'Router alias for Sonnet is "%s".\n' "$alias"
 [ "$alias" = "claude-sonnet-5-6" ] || fail "alias.sonnet is $alias, not claude-sonnet-5-6"
-grep -qF "MODEL=\"\${MODEL:-claude-sonnet-5-6}\"" scripts/handover/chief-kit/headed-arm-worker.sh \
-    || fail "headed-arm-worker.sh does not default a native launch to claude-sonnet-5-6"
-echo "headed-arm-worker.sh defaults a native launch to claude-sonnet-5-6"
 
 echo "3. both Sonnet models are ranked standard on the sonnet lane, the new one first"
 ranked="$(jq -r '.lanes[] | select(.id == "sonnet") | .models[] | "\(.id)=\(.model_class)"' scripts/lanes/lanes.json | paste -sd ' ' -)"

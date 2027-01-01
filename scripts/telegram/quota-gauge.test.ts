@@ -1,8 +1,5 @@
 // scripts/telegram/quota-gauge.test.ts
-// WS9 quota-gauge ledger tests. Path resolver, append helper,
-// byte-identical bash<->TS serialization (T22), two interleaved appends
-// (T16), and the in-process same-lane concurrent-append race (T17/AC6).
-// Injected deps only, no real $HOME writes, no network.
+// WS9 quota-gauge ledger tests.
 import { expect, test, beforeEach, afterEach } from "bun:test";
 import { BASH_BIN } from "./run";
 import { tmpdir } from "node:os";
