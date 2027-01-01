@@ -6,7 +6,6 @@ import { join } from "node:path";
 
 import cgroup from "../himmelctl/lib/cgroup.js";
 import { t3Owners } from "../config-ui/agui/fleet";
-import { CHROME_UNIT } from "../config-ui/station-pressure";
 import { append } from "./cgroup-sampler";
 
 type Env = Record<string, string | undefined>;
@@ -206,12 +205,14 @@ function capSlice(o: Options, unit: string, dir: string, c: SliceCaps) {
   if (setProps(o, unit, props)) cache.set(unit, key);
 }
 
-function protectChrome(o: Options) {
+const DESKTOP_APP = /^app-(?!t3code).+\.(slice|scope|service)$/;
+
+function protectDesktop(o: Options) {
   if (!existsSync(join(stateDir(o.env), "cgroup-warden.desktop-on"))) return;
   const app = join(o.cgroupRoot ?? userRoot(o.env), "app.slice");
-  const low = cgroup.loadValues().class_values.desktop.chrome_MemoryLow;
+  const low = cgroup.loadValues().class_values.desktop.app_MemoryLow;
   for (const unit of list(app)) {
-    if (!unit.endsWith(".scope") || !CHROME_UNIT.test(unit)) continue;
+    if (!DESKTOP_APP.test(unit)) continue;
     const dir = join(app, unit);
     if (bytes(join(dir, "memory.low")) === low) continue;
     const props = [`MemoryLow=${low}`];
@@ -266,7 +267,7 @@ export async function tick(o: Options): Promise<void> {
   const last = (state.last ??= new Map());
   for (const [unit, info] of infos) if (info.threadId || info.shared) last.set(unit, info);
   recordOoms(o, state, infos, Date.now());
-  protectChrome(o);
+  protectDesktop(o);
   if (!usable) return;
 
   mkdirSync(wardenDir(o.env), { recursive: true, mode: 0o700 });
