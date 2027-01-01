@@ -598,5 +598,9 @@ eq "WT27c: fixture supplies both decimal spellings" "$(grep -cE '"v":[12]\.0,' "
 eq "WT27c: numeric fence and mint versions repeat" "$(wt mint "$D" Y-N1)" "$(physical 1)"
 eq "WT27c: numeric repeat writes nothing" "$(cksum "$REC")" "$before"
 
+bucket
+env LC_ALL=xx_NONE bash "$SUT" mint "$D" Y-N1 >/dev/null 2>"$WORK/err"
+eq "a mint never switches the language of bash itself" "$(grep -c 'worker-token.sh: .*setlocale' "$WORK/err")" 0
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

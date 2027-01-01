@@ -402,12 +402,12 @@ ts_await_due() {
     ttl=$TS_AWAIT_SECS
     if [ -n "$day" ]; then
         _ts_date_ok "$day" || return 1
-        due=$(TZ=UTC LC_ALL=C _ts_epoch_of_iso "${day}T23:59:59Z") || return 1
+        due=$(export LC_ALL=C; TZ=UTC _ts_epoch_of_iso "${day}T23:59:59Z") || return 1
     else
         due=$((se + ttl))
     fi
     [ "$due" -le $((se + max)) ] || due=$((se + max))
-    TZ=UTC LC_ALL=C date -u -d "@$due" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || TZ=UTC LC_ALL=C date -u -r "$due" +%Y-%m-%dT%H:%M:%SZ # swallow-ok: the BSD form follows
+    env TZ=UTC LC_ALL=C date -u -d "@$due" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || env TZ=UTC LC_ALL=C date -u -r "$due" +%Y-%m-%dT%H:%M:%SZ # swallow-ok: the BSD form follows
 }
 
 ts_worker_state() {

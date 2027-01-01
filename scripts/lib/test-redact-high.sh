@@ -68,5 +68,11 @@ else
     pass "redact_check still flags -p"
 fi
 
+err="$(env LC_ALL=xx_NONE bash -s -- "$LIB" 2>&1 >/dev/null <<'SH'
+. "$1" && printf text | redact_check
+SH
+)"
+if grep -q 'redact.sh: .*setlocale' <<< "$err"; then fail "redact_check never switches the language of bash itself" "$err"; else pass "redact_check never switches the language of bash itself"; fi
+
 echo "redact-high: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
