@@ -188,15 +188,29 @@ interaction_target_state other/repo 0 ""; check "IC5 row order: other repo beats
 git -C "$A" remote set-url origin file:///nowhere
 interaction_target_state other/repo 0 ""; check "IC5 row order: unreadable origin on another repo is still unknown" "$IC_TARGET" unknown
 git -C "$A" remote set-url origin https://github.com/acme/repo.git
-rm -f "$A/scripts/handover/chief-kit/go.sh"
+rm -f "$A/scripts/handover/chief-kit/go.sh"; : > "$A/scripts/handover/chief-kit/other.sh"
+interaction_target_state acme/repo 7 main; check "IC5 a harness anchor that lost one program is still one" "$IC_TARGET" yes
+rm -r "$A/scripts/handover/chief-kit"
 interaction_target_state acme/repo 7 main; check "IC5 non-harness anchor" "$IC_TARGET" no
 interaction_target_state acme/repo 0 ""; check "IC5 non-harness any pr" "$IC_TARGET" no
 interaction_target_state a/b/c 7 main; check "IC5 non-harness bad nwo" "$IC_TARGET" unknown
 : > "$STUB_CALLS"; cl
 check "IC5 non-harness call skips" "$IC_RESULT" skip
 check "IC5 non-harness no helper call" "$(nlines "$STUB_CALLS")" 0
-: > "$A/scripts/handover/chief-kit/go.sh"
+mkdir "$A/scripts/handover/chief-kit"
 interaction_target_state a/b/c 7 main; check "IC5 harness bad nwo" "$IC_TARGET" unknown
+own=$(_ic_url_nwo "$(git -C "$SRC" config --get remote.origin.url)") || own=acme/repo
+HIMMEL_INTERACTION_ANCHOR="$SRC" interaction_target_state "$own" 0 ""; check "IC5 this checkout is a harness anchor" "$IC_TARGET" unknown
+for f in handover/pr-merge.sh handover/chief-kit/ready-check.sh cr/dependabot-go.sh lib/interaction-call.sh; do
+  signs=$(grep -oE '[[] (! )?-[a-z] "[^"]*/scripts/handover/[^"]*" []]' "$SRC/scripts/$f" | sed 's|.*/scripts/|scripts/|; s|".*||' | sort -u)
+  check "IC5 $f knows the harness by the folder this checkout has" "$signs $([ -d "$SRC/${signs:-none}" ] && echo here)" "scripts/handover/chief-kit here"
+done
+for p in handover/merge-on-green.sh hooks/block-unresolved-cr-merge.sh; do
+  read -r -a signs < <(sed -n '/^holds_chief_kit() {$/,/^}$/s/^ *for f in \(.*\); do$/\1/p' "$SRC/scripts/$p")
+  here=0
+  for f in "${signs[@]}"; do [ ! -f "$SRC/scripts/handover/chief-kit/$f" ] || here=$((here + 1)); done
+  check "IC5 $p knows the harness by any of four programs this checkout has" "${#signs[@]} $here" "4 4"
+done
 
 echo "== IC6 gate library unavailable =="
 for ph in enforce shadow; do
