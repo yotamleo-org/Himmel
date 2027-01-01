@@ -42,6 +42,7 @@ In every project, the removed files now show up as uncommitted changes. Review t
 | What stays | How to remove it |
 |---|---|
 | himmel's configuration, the install records with their backups, and, if you set them up, the qmd search tool with its start-up service and the Telegram pairing | `node ~/himmel/scripts/himmelctl/bin.js uninstall --purge-state`. It asks again before it removes the search tool. Do this last: it also deletes the records that the uninstall works from. |
+| A small log of changes to himmel's configuration; it holds names, no values | Delete `~/.himmel/state` after the `--purge-state` run. |
 | With the search set up: its index and models, about 2 GB | Delete `~/.cache/qmd`, unless you use qmd without himmel. |
 | The himmel clone | Delete `~/himmel`, after you have checked it for uncommitted work and worktrees of your own. |
 | Your notes | himmel never deletes them. |
