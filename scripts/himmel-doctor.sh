@@ -4236,9 +4236,10 @@ check_c48_tmp_usage() {
 }
 
 check_c48_scratch_disk() {
-    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" mounts="${HIMMEL_DOCTOR_TMP_MOUNTS:-/proc/self/mounts}" dir out pct
-    [ -r "$mounts" ] || return 0
-    dir="$(awk -v name="/claude-$(id -u)" 'substr($2, length($2) - length(name) + 1) == name { print $2; exit }' "$mounts")"
+    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" mount_bin="${HIMMEL_DOCTOR_TMP_MOUNT:-mount}" mounts dir out pct
+    command -v "$mount_bin" >/dev/null 2>&1 || return 0
+    mounts="$("$mount_bin")" || return 0
+    dir="$(awk -v name="/claude-$(id -u)" '$2 == "on" && substr($3, length($3) - length(name) + 1) == name && !found { print $3; found = 1 }' <<< "$mounts")"
     [ -n "$dir" ] || return 0
     if ! out="$("$df_bin" -P "$dir")"; then
         emit WARN C48-tmp-usage "cannot read how full the disk under Claude's scratch folder $dir is" "run: df -h $dir"
