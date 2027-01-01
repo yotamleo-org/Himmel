@@ -43,7 +43,7 @@ tell_chief() {
     fi
     chief="$(bash "$_here/../eval/worker-digest/failure-route-notify.sh" live-chief 2>/dev/null)" || return 1
     [ -n "$chief" ] || return 1
-    bash "${FAILURE_ROUTE_INBOX_SEND:-$_here/../handover/chief-kit/inbox-send.sh}" "$chief" "$msg" >/dev/null
+    bash "${FAILURE_ROUTE_INBOX_SEND:-$_here/../handover/inbox-send.sh}" "$chief" "$msg" >/dev/null
 }
 
 if tell_chief; then

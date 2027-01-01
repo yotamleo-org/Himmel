@@ -69,7 +69,7 @@ out="$(probe bash "$SCRIPTS/lanes/bench/scorecard/ready-go-latency.sh" --doc "$t
 lacks "ready-go-latency: root resolved from .env" "$out" "cannot resolve the handover root"
 has "ready-go-latency: got past root resolution" "$out" "no YYYY-MM-DD"
 
-out="$(probe bash "$SCRIPTS/handover/chief-kit/inbox-send.sh" --pending)"
+out="$(probe bash "$SCRIPTS/handover/inbox-send.sh" --pending)"
 lacks "inbox-send: root resolved from .env" "$out" "cannot resolve handover root"
 
 out="$(probe bash "$SCRIPTS/telegram/auto-action.sh" arm-resume "$KP"-1 auto)"
