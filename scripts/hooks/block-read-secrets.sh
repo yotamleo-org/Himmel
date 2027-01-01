@@ -943,10 +943,13 @@ rs_cd_targets() {
             if [ "$take" = 1 ]; then
                 take=0
                 rs_cd_add "$w" "${ST_G[idx[i]]:-0}"
+            elif [ "$take" = 2 ]; then
+                take=0
             elif [ "$i" -lt "$core" ]; then
                 case "$w" in
                     --chdir=*) rs_cd_add "${w#*=}" "${ST_G[idx[i]]:-0}" ;;
                     --chdir) take=1 ;;
+                    --unset | --argv0 | --split-string | --user | --group | --host | --prompt | --role | --type | --other-user | --chroot | --close-from | --command-timeout) take=2 ;;
                     --*) ;;
                     -?*)
                         w=${w#-}
@@ -954,6 +957,7 @@ rs_cd_targets() {
                             case "$by:$w" in
                                 env:C | sudo:D) take=1 ;;
                                 env:C* | sudo:D*) rs_cd_add "${w:1}" "${ST_G[idx[i]]:-0}"; break ;;
+                                env:[uSa] | sudo:[ugphrtTURC]) take=2 ;;
                                 env:[uSa]* | sudo:[ugphrtTURC]*) break ;;
                             esac
                             w=${w:1}
@@ -1081,7 +1085,7 @@ rs_follow() {
     [ "${#RS_FOLDERS[@]}" -gt 0 ] || return 0
     child=$(jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}') || return 1
     for f in "${RS_FOLDERS[@]}"; do
-        if ! err=$(unset CDPATH; cd -- "$f" >/dev/null && RS_FOLLOWED="${GUARD_UNWRAP_DEPTH:-0}" RS_UNROLL_DEPTH=1 "${BASH:-bash}" "$hook" <<<"$child" 2>&1 >/dev/null); then
+        if ! err=$(unset CDPATH; cd -- "$f" >/dev/null && RS_UNROLL_DEPTH=1 "${BASH:-bash}" "$hook" --from-folder <<<"$child" 2>&1 >/dev/null); then
             printf '%s\n' "$err" >&2
             echo "    (denied as read from the folder the command changes into)" >&2
             return 1
@@ -2754,8 +2758,8 @@ case "$tool" in
 
         if [ "$tool" = Bash ] && [ "${GUARD_UNWRAP_DEPTH:-0}" = 0 ] && [ "${GUARD_EXPANSION_DEPTH:-0}" = 0 ] \
             && [ "${RS_UNROLL_DEPTH:-0}" = 0 ]; then
-            if [ -n "${RS_AST_TOP_CMD+x}${RS_FOLLOWED+x}" ]; then
-                echo "⛔ block-read-secrets: refusing a call whose environment already sets RS_AST_TOP_CMD or RS_FOLLOWED, which only this hook sets for its own child renders." >&2
+            if [ -n "${RS_AST_TOP_CMD+x}" ]; then
+                echo "⛔ block-read-secrets: refusing a call whose environment already sets RS_AST_TOP_CMD, which only this hook sets for its own child renders." >&2
                 exit 2
             fi
             export RS_AST_TOP_CMD="$cmd"
@@ -2801,7 +2805,7 @@ case "$tool" in
             fi
             GU_QUOTE_ARGS=1 guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
             rs_here=0
-            if [ "${RS_FOLLOWED:-}" = "${GUARD_UNWRAP_DEPTH:-0}" ]; then rs_here=1; fi
+            if [ "${1:-}" = --from-folder ]; then rs_here=1; fi
             if [ "$GU_CWD_UNKNOWN" = 1 ] && [ "$rs_here" = 0 ] && rs_shift_glob_secret "$cmd" && ! rs_ast_proves_safe "$cmd"; then
                 echo "⛔ block-read-secrets: refusing a secret-shaped glob read after a cwd change (cd/pushd/env -C):" >&2
                 echo "    $cmd" >&2

@@ -2867,7 +2867,6 @@ for n in docker/config.json config/gcloud/plain config/gh/plain himmel/secrets/p
 done
 mkdir -p "$nf_dir/home/.ssh/sub" && ln -s "$nf_dir/home/.ssh/sub" "$nf_dir/deep" && ln -s home/.ssh "$nf_dir/-dash" || exit 1
 ln -s "$nf_dir/home/.ssh" "$nf_dir/docs/way" && mkdir -p "$nf_dir/docs/sub" && echo made up > "$nf_dir/docs/sub/plain" || exit 1
-assert_rc "11262 refused: the mark of the second look comes from outside" 2 "$(run_case "$(j_bash 'ls')" RS_FOLLOWED=0)"
 go_rc() { (cd "$nf_dir" && HOME=$nf_dir/home && export HOME && run_case "$(j_bash "$1")"); }
 # shellcheck disable=SC2016 # $HOME is for the command under test
 for w in 'cd ~/.ssh && cat plain' 'cd ~/.ssh; cat plain' 'cd ~/.ssh && cat pla*' 'cd ~/.ssh && cat *' 'cd ~/.ssh && grep -r x .' 'cd ~/.ssh && cat < plain' \
@@ -2883,7 +2882,7 @@ for w in 'cd ~/.ssh && cat plain' 'cd ~/.ssh; cat plain' 'cd ~/.ssh && cat pla*'
 done
 for w in 'cd ~/.ssh && ls -l' 'cd ~/.ssh && cat plain.pub' 'cd ~/.ssh && cat known_hosts config' 'cd ~/.aws && cat page' 'cd ~/.himmel && cat page' 'cd docs && cat a.md' \
     'cd docs && cat *.md' 'cd docs && grep -rn x sub' 'cd docs/sub && cat plain' "bash -c 'cd docs && cat a.md'" 'cd ~/.ssh && cd - && cat docs/a.md' 'cd gone && cat plain' \
-    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md' 'env -uChome/.ssh cat plain' 'sudo -u D home/.ssh cat plain' \
+    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md' 'env -uChome/.ssh cat plain' 'sudo -u D home/.ssh cat plain' 'env -u -Chome/.ssh cat plain' 'env --unset -Chome/.ssh cat plain' \
     'cd . && cd . && cd . && cd . && cd . && cd . && cd . && cat docs/a.md'; do
     assert_rc "11262 allowed: $w" 0 "$(go_rc "$w")"
 done
