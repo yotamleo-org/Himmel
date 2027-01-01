@@ -15,6 +15,9 @@ its subagent children too.
   `HIMMEL_T3_CHIEF_TITLES` (newline-separated; default `Manage T3 Code Sync`).
   This binds the operator's own T3 UI as well. A released or settled thread is
   not lost: it is woken from outside (below).
+- **Before you ask the operator for an approval, record the question** with
+  `bun <himmel>/scripts/handover/chief-kit/ask-question.ts ask ... --yes-no`; then a plain yes, no or ok
+  is enough, and you record it with the same script's `answer`.
 - **A relay is launched on demand and runs no keepalive.** When you need one, or the
   last one has gone silent, run `bash scripts/t3/relay-launch.sh`: it refuses a second
   live relay and prints the launch block (provider `claudeAgent_t3-relay`, model, title,

@@ -7,7 +7,7 @@ REAL="$(cd "$HERE/../.." && pwd -P)"
 TREE="${1:-$REAL}"
 RECORD="$TREE/scripts/models/prompt-targets.json"
 SITES="$TREE/scripts/models/wording-sites.json"
-ALIASES="$TREE/scripts/lanes/routing-table.json"
+LIST="$TREE/scripts/models/supported-models.json"
 fail=0
 pass=0
 bad() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
@@ -26,7 +26,7 @@ report() {
 # shellcheck source=scripts/lib/current-models.sh
 . "$HERE/../lib/current-models.sh" || { bad "current-models.sh does not source"; finish; }
 
-for f in "$RECORD" "$SITES" "$ALIASES"; do
+for f in "$RECORD" "$SITES" "$LIST"; do
   jq -e -s 'length == 1 and (.[0] | type == "object")' "$f" > /dev/null 2>&1 || { bad "${f#"$TREE"/} is missing or malformed"; finish; }
 done
 
@@ -102,16 +102,16 @@ out="$(jq -r --slurpfile w "$SITES" --arg scanned "$scanned" "$JQ"'
 ' "$RECORD" 2>&1)"
 report "rule 4" "$out"
 
-out="$(jq -r '.alias | to_entries[] | "\(.key) \(.value)"' "$ALIASES" | while read -r fam id; do
+out="$(jq -r '.family_defaults | to_entries[] | select(.key | IN("haiku", "sonnet", "opus", "fable")) | "\(.key) \(.value)"' "$LIST" | while read -r fam id; do
   ver="$(printf '%s\n' "$id" | current_models_versions | awk -F '\t' -v fam="$fam" 'NR == 1 && $2 == fam { print $3 "." $4 }')"
-  if [ -z "$ver" ]; then printf 'the alias %s is %s, which names no %s version\n' "$fam" "$id" "$fam"; continue; fi
+  if [ -z "$ver" ]; then printf 'the default %s is %s, which names no %s version\n' "$fam" "$id" "$fam"; continue; fi
   jq -r --arg fam "$fam" --arg ver "$ver" --arg id "$id" "$JQ"'
     .surfaces[] | .file as $f | .targets[$fam] // empty | .tuned_for as $t
-    | if ($ver | v) < ($t | v) then "\($f): tuned_for \($fam) \($t), the alias table has \($id)" else empty end' "$RECORD"
+    | if ($ver | v) < ($t | v) then "\($f): tuned_for \($fam) \($t), the model list has \($id)" else empty end' "$RECORD"
 done 2>&1)"
 report "rule 5" "$out"
-out="$(jq -r --slurpfile t "$RECORD" '.alias as $a | [$t[0].surfaces[].targets | keys[]] | unique[]
-  | select(IN("haiku", "sonnet", "opus", "fable")) | select(($a[.] // "") == "") | "the alias table has no \(.) id"' "$ALIASES" 2>&1)"
+out="$(jq -r --slurpfile t "$RECORD" '.family_defaults as $a | [$t[0].surfaces[].targets | keys[]] | unique[]
+  | select(IN("haiku", "sonnet", "opus", "fable")) | select(($a[.] // "") == "") | "the model list has no \(.) id"' "$LIST" 2>&1)"
 report "rule 5" "$out"
 out="$(jq -r '.surfaces[] | (.targets | keys | join(",")) as $fams | (.copies // [])[] | "\($fams) \(.)"' "$RECORD" | while read -r fams file; do
   model="$(awk '/^model:/ { print $2; exit }' "$TREE/$file")"
@@ -157,7 +157,7 @@ while IFS= read -r f; do
 done <<< "$scanned$(jq -r '.surfaces[] | .file, (.copies // [])[], .sent_by[] | select(. != "agent-tool")' "$RECORD")
 scripts/models/prompt-targets.json
 scripts/models/wording-sites.json
-scripts/lanes/routing-table.json
+scripts/models/supported-models.json
 scripts/lib/prompt-target.sh"
 
 fresh() { rm -rf "${tmp:?}/root" && cp -R "$base" "$tmp/root"; }
@@ -175,7 +175,7 @@ accepts() {
 }
 REC=scripts/models/prompt-targets.json
 WS=scripts/models/wording-sites.json
-RT=scripts/lanes/routing-table.json
+LS=scripts/models/supported-models.json
 
 fresh
 accepts "an unedited fixture root passes"
@@ -198,7 +198,7 @@ accepts "every opus row checked 6 passes, tuned_for unchanged"
 fresh
 edit $WS '.sites += [{id: "x", file: "docs/handover/afk-mode.md", families: ["fable"], guide: "fable 5.3"}]'
 edit $REC '(.surfaces[].targets.fable | select(. != null) | .checked) = "5.3"'
-edit $RT '.alias.fable = "claude-fable-5-3"'
+edit $LS '.family_defaults.fable = "claude-fable-5-3"'
 rejects "a fable 5.3 site in afk-mode.md fails until its tuned_for says 5.3" "rule 4: docs/handover/afk-mode.md: tuned_for fable 5.2, the newest guide its sites cite is 5.3"
 edit $REC '(.surfaces[].targets.fable | select(. != null) | .tuned_for) = "5.3"'
 accepts "its tuned_for at 5.3 passes"
@@ -214,16 +214,16 @@ rejects "a guide-cited site in an untuned file fails" "rule 4: docs/handover/con
 fresh
 edit $WS '.sites += [{id: "x", file: ".claude/agents/edit-runner.md", families: ["haiku"], guide: "haiku 5.6"}]'
 edit $REC '(.surfaces[].targets.haiku | select(. != null) | .checked) = "5.6"'
-edit $RT '.alias.haiku = "claude-haiku-5-6"'
+edit $LS '.family_defaults.haiku = "claude-haiku-5-6"'
 rejects "a newer guide cited in a copies file fails until tuned_for says it" "rule 4: scripts/lanes/haiku-paragraphs.md: tuned_for haiku 5.5, the newest guide its sites cite is 5.6"
 
 fresh
-edit $RT 'del(.alias.opus)'
-rejects "an alias table with no id for a row's family fails" "rule 5: the alias table has no opus id"
+edit $LS 'del(.family_defaults.opus)'
+rejects "an model list with no id for a row's family fails" "rule 5: the model list has no opus id"
 
 fresh
-edit $RT '.alias.fable = "claude-fable-5-1"'
-rejects "an alias table that moves fable to 5.1 fails" "rule 5: docs/handover/afk-mode.md: tuned_for fable 5.2, the alias table has claude-fable-5-1"
+edit $LS '.family_defaults.fable = "claude-fable-5-1"'
+rejects "an model list that moves fable to 5.1 fails" "rule 5: docs/handover/afk-mode.md: tuned_for fable 5.2, the model list has claude-fable-5-1"
 
 fresh
 sed 's/^model: haiku$/model: sonnet/' "$base/.claude/agents/edit-runner.md" > "$tmp/root/.claude/agents/edit-runner.md"

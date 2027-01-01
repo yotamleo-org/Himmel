@@ -89,7 +89,7 @@ test('row order is P1, W4, W3, W1, W2 and requirements add up', () => {
 });
 
 test('a pending field returns the caller choice under today gates', () => {
-  const onSonnet = decide(FIXTURE, snap(), { kind: 'pendkind', caller_model: 'claude-sonnet-5-5', caller_effort: 'high' });
+  const onSonnet = decide(FIXTURE, snap(), { kind: 'pendkind', caller_model: 'claude-sonnet-5-6', caller_effort: 'high' });
   assert.deepEqual([onSonnet.alias, onSonnet.effort], ['sonnet', 'high']);
   const noCaller = decide(FIXTURE, snap(), { kind: 'pendkind' });
   assert.deepEqual([noCaller.alias, noCaller.effort], ['sonnet', 'medium'], 'no caller returns today');
@@ -157,7 +157,7 @@ test('lane-less mode names no lane and still names the class model', () => {
   const r = decide(FIXTURE, { trust: 'no', class: '', session_trust: 'no', lanes: null, openings: {} }, { kind: 'research' });
   assert.equal(r.lane, null);
   assert.equal(r.alias, 'sonnet');
-  assert.equal(r.model, 'claude-sonnet-5-5');
+  assert.equal(r.model, 'claude-sonnet-5-6');
 });
 
 test('the api transport names the api lane, then refuses; it never reaches a native lane', () => {
@@ -1288,6 +1288,7 @@ const rowsOf = (dir) => (existsSync(ledgerOf(dir)) ? readFileSync(ledgerOf(dir),
 
 function repoCopy(fenceBody) {
   const dir = makeTmpDir('route-copy-');
+  cpSync(join(REPO, 'scripts', 'models', 'supported-models.json'), join(dir, 'scripts', 'models', 'supported-models.json'));
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
@@ -2456,7 +2457,7 @@ test('the vault enrichment script has a pending row that keeps its Haiku model a
 test('the enrichment script default Claude model is the one the pending row keeps', () => {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'luna', 'enrich-chat-notes.py'), 'utf8');
   assert.match(src, /DEFAULT_PROVIDER = "claude"/);
-  assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
+  assert.match(src, /"model": "haiku"/, 'the script default is no longer the routed Haiku');
 });
 
 test('Sonnet 5.5 is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {

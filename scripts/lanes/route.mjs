@@ -19,7 +19,7 @@ import { loadTrust } from '../lib/trust-paths.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
-const { preferredGptModel } = createRequire(import.meta.url)('../lib/supported-models.cjs');
+const { listOrThrow, preferredGptModel, shortNames } = createRequire(import.meta.url)('../lib/supported-models.cjs');
 const { familyOf } = (() => {
   try { return createRequire(import.meta.url)('../lib/model-family.cjs'); } catch {
     const floor = [['anthropic', /claude|opus|sonnet|haiku|fable/], ['openai', /gpt|codex/], ['google', /gemini|gemma/]];
@@ -41,7 +41,7 @@ export const TABLE_PATH = join(HERE, 'routing-table.json');
 
 export function loadTable(path = TABLE_PATH) {
   const table = JSON.parse(readFileSync(path, 'utf8'));
-  return { ...table, ...modelData?.derivedRungs() };
+  return { ...table, ...modelData?.derivedRungs(), alias: shortNames() };
 }
 
 export const withSites = (table) => ({ ...table, rows: [...table.rows, ...(table.site_rows ?? [])] });
@@ -144,12 +144,26 @@ function orderJudges(registry, kind, rows) {
   return rows.sort((a, b) => priority(a) - priority(b));
 }
 
+let listed;
+function latestFirst(rows) {
+  listed ??= listOrThrow().modelsById;
+  const place = new Map();
+  for (const { model, idx } of rows) {
+    const line = listed.get(model.id)?.line;
+    if (line) place.set(line, Math.min(idx, place.get(line) ?? idx));
+  }
+  return rows.map((row) => {
+    const entry = listed.get(row.model.id);
+    return entry?.status === 'current' ? { ...row, idx: place.get(entry.line) - 0.5 } : row;
+  }).sort((a, b) => a.idx - b.idx).map((row, idx) => ({ ...row, idx }));
+}
+
 export function rankedModels(registry, entry, cls, chainName, { effort = null, kind = null } = {}) {
   if (subscriptionJudge(kind, entry)) return [];
   const lanes = modelLanes(registry, entry, kind);
-  const raw = lanes.flatMap((lane) => (lane.models ?? []).map(m => judgeModel(m, kind))
+  const raw = lanes.flatMap((lane) => latestFirst((lane.models ?? []).map(m => judgeModel(m, kind))
     .filter((m) => Boolean(effortsForClass(m, cls)) && onChain(m, chainName) && kindAllowedForModel(m, kind))
-    .map((model, idx) => ({ lane, model, idx })));
+    .map((model, idx) => ({ lane, model, idx }))));
   const preferred = preferredGptModel();
   return orderJudges(registry, kind, raw.sort((a, b) => {
     const specA = Array.isArray(a.model.allowed_kinds) && present(kind) && a.model.allowed_kinds.includes(kind) ? 0 : 1;
@@ -785,6 +799,13 @@ function resolveRouted(registry, lane, { selection, cls, chainName, effort, rule
   return { resolved, error: checkResolvedLane(selection, lane, resolved, ruleId, refuse, snapshot) };
 }
 
+function needsDefaultRow(table, registry, ask, pick) {
+  const tier = claudeLanes(registry).find((l) => (l.id === pick.laneId || NATIVE_ENTRIES.includes(pick.laneId)) && l.models?.some((m) => m.id === pick.model));
+  const latest = table.alias?.[tier?.id];
+  if (!latest || pick.model === ask.caller_model || tier.models.some((m) => m.id === latest)) return pick;
+  return { no_model: `${latest} is the default ${tier.id} but has no row on that lane in lanes.json` };
+}
+
 function decideOne(table, snapshot, ask, registry) {
   const tv = table.version;
   const refuse = (refusal, next, rule = null, extra = {}) => ({ refusal, next, rule: rule ?? refusal, table_version: tv, ...extra });
@@ -840,7 +861,7 @@ function decideOne(table, snapshot, ask, registry) {
   }
   const fell = openaiApiFallback(table, registry, ask, snapshot, lane, { cls, effort, chainName });
   if (fell?.why) return refuse('bank-spent', `${lane.bank_refuse} (openai-codex subscription bank); OpenAI API bank also unavailable: ${fell.why}`, base.id);
-  if (fell) lane = fell.lane;
+  lane = needsDefaultRow(table, registry, ask, fell ? fell.lane : lane);
   if (lane.bank_refuse || lane.no_model || lane.refuse) {
     return lane.bank_refuse ? refuse('bank-spent', lane.bank_refuse, base.id) : refuse(lane.no_model ? 'no-model-for-class' : 'no-lane', lane.no_model ?? lane.refuse, base.id);
   }
@@ -1814,6 +1835,10 @@ function lintModels(table, registry) {
   for (const [alias, id] of Object.entries(table.alias)) {
     if (!claude.has(alias)) gaps.push(`alias ${alias} names lane ${alias}, which is not a Claude tier lane in lanes.json`);
     else if (!claude.get(alias).models?.some((m) => m.id === id)) gaps.push(`alias ${alias} is ${id}, which lane ${alias} does not list`);
+  }
+  const { data, modelsById } = listOrThrow();
+  for (const [family, id] of Object.entries(data.family_defaults)) {
+    if (!table.alias[family] && !every.includes(id) && every.some((m) => modelsById.get(m)?.family === family)) gaps.push(`${id} is the default ${family} model, which no lane lists`);
   }
   for (const row of table.rows) {
     const named = JSON.stringify(row);
