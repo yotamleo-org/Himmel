@@ -313,8 +313,12 @@ check_both "35g a stream copy with a space before the number allows" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >& 2\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35h a stream copy in a subshell allows" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"(echo x >&2)\",\"cwd\":\"$FIX/primary\"}}"
-check_both "35i a moved and a closed stream allow" allow \
-    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 3>&1- 2>&-\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35i a closed stream allows" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 2>&-; echo y 2>& -\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35ae a number with a dash behind it is a file name in zsh and denies" block \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 2>&1-\",\"cwd\":\"$FIX/primary\"}}"
+check_both "35af a number with a dash behind it allows in the worktree" allow \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x 2>&1-\",\"cwd\":\"$FIX/wt\"}}"
 check_both "35j a copy of the stream a variable names allows" allow \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >&\$fd\",\"cwd\":\"$FIX/primary\"}}"
 check_both "35k a quoted stream number allows" allow \
