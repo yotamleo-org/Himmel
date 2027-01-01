@@ -114,7 +114,8 @@ jobs:
           EOF
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git switch -q -C "$BRANCH"
+          git fetch -q origin main
+          git switch -q -C "$BRANCH" FETCH_HEAD
           git commit -q -m "$title" -- scripts/hooks/lib/phase-pin.sh scripts/himmel/phase-program.commit
           git reset -q --hard "$(git commit-tree 'HEAD^{tree}' -p HEAD^ -p HEAD -m "$title")"
           git push -q --force-with-lease="$BRANCH:$TIP" origin "$BRANCH"
