@@ -217,7 +217,7 @@ limits_hold() {
 ! command -v timeout >/dev/null 2>&1 || limits_hold "with the timeout program"
 if command -v perl >/dev/null 2>&1; then
   mkdir "$TMP_ROOT/plain"
-  for tool in bash sh cat git jq node perl sleep touch env dirname sed grep tr head date od mkdir tee; do
+  for tool in bash sh cat git jq node perl sleep touch env dirname sed grep tr head date od mkdir tee rm; do
     ! command -v "$tool" >/dev/null 2>&1 || ln -s "$(command -v "$tool")" "$TMP_ROOT/plain/$tool"
   done
   full="$PATH"
