@@ -84,7 +84,7 @@ log_today() {
     mkdir -p "${HOME:-}/.himmel/log" && printf 'time=%s entry=%s event=%s status=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" >> "${HOME:-}/.himmel/log/today.log"
 }
 
-repair='Run it again. If it is refused again, the lines above say what failed; repair it in your own terminal. For the hook runner: git checkout -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh; if Node is missing, install it'
+repair='Run it again. If it is refused again, the lines above say what failed; repair it in your own terminal. For the hook runner: git checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh; if Node is missing, install it'
 
 # https://docs.anthropic.com/en/docs/claude-code/hooks: a call is blocked only on exit 2
 today_ends() {
@@ -96,7 +96,7 @@ today_ends() {
     if [ "$code" -gt 128 ]; then
         local signal
         signal=$(kill -l "$code" 2>/dev/null) || signal=unknown
-        printf 'himmel phase entry: today'\''s command was ended by signal %s (%s), the call is refused. Run it again; if it is refused again, restart the session\n' "$((code - 128))" "$signal" >&2
+        printf 'himmel phase entry: today'\''s command was ended by signal %s (%s), which is no answer, so the call is refused. %s\n' "$((code - 128))" "$signal" "$repair" >&2
         exit 2
     fi
     printf 'himmel phase entry: today'\''s command ended with code %s, which is no answer, so the call is refused. %s\n' "$code" "$repair" >&2
@@ -118,7 +118,7 @@ runner_whole() {
 
 today_runs() {
     local code
-    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
+    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; restore it in your own terminal: git checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
     pinned || { command -p sh -c "$today"; today_ends "$?"; }
     out=$(command -p sh -c "$today"; c=$?; printf x; exit "$c")
     code=$?
