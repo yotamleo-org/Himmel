@@ -22,7 +22,7 @@ _hist_num() { local v; v=$(_hist_conf "$1" "$2"); case "$v" in ''|*[!0-9]*) ;; *
 
 _hist_day() { case "$1" in ''|*[!0-9]*) printf 'none' ;; *) jq -rn --argjson t "$1" '$t | strftime("%Y-%m-%d")' ;; esac; }
 
-# The managed number, as "<days> <where>", when the managed source Claude Code uses has one. It uses one source: server, then MDM, then files, unless the first one with a policy key or managedSourcesBehavior sets that to "merge". The launchers' homes get no server settings: Claude Code does not use them with another ANTHROPIC_BASE_URL.
+# The managed number, as "<days> <where>", when the managed source Claude Code uses has one; "helper <where>" when a policyHelper program computes the policy. It uses one source: server, then MDM, then files, unless the first one with a policy key or managedSourcesBehavior sets that to "merge". The launchers' homes get no server settings: Claude Code does not use them with another ANTHROPIC_BASE_URL.
 _hist_managed() {
     local server="$1/remote-settings.json" dir="${HIMMEL_DOCTOR_MANAGED_DIR:-}" mdm="${HIMMEL_DOCTOR_MDM_PLIST:-/Library/Managed Preferences/com.anthropic.claudecode.plist}" f
     case "$1" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") server="" ;; esac
@@ -36,12 +36,12 @@ _hist_managed() {
             [ ! -f "$f" ] || jq -c . "$f"
         done | jq -cs --arg at "$dir/managed-settings.json or managed-settings.d" '{at: $at, doc: (reduce .[] as $d ({}; . * $d))}'
     } 2>/dev/null | jq -rs '
-        map(select(.doc | type == "object"))
+        map(select(.doc | type == "object") | .doc |= with_entries(select(.value != null)))
         | (map(select(.doc | del(.wslInheritsWindowsSettings) | length > 0)) | .[0].doc.managedSourcesBehavior == "merge") as $merge
         | map(select(.doc | del(.managedSourcesBehavior, .wslInheritsWindowsSettings) | length > 0))
-        | if $merge then map(select(.doc | has("cleanupPeriodDays"))) else . end
-        | .[0] // empty | select(.doc | has("cleanupPeriodDays"))
-        | (.doc.cleanupPeriodDays | if type == "number" and . >= 1 and . == floor then tostring else "refused" end) + " " + .at' 2>/dev/null
+        | if $merge then map(select(.doc | has("cleanupPeriodDays") or has("policyHelper"))) else . end
+        | .[0] // empty | select(.doc | has("cleanupPeriodDays") or has("policyHelper"))
+        | (if .doc | has("policyHelper") then "helper" else .doc.cleanupPeriodDays | if type == "number" and . >= 1 and . == floor then tostring else "refused" end end) + " " + .at' 2>/dev/null
 }
 
 # The project settings file with the key that counts where the doctor runs: the local one before the shared one.
@@ -62,7 +62,7 @@ _hist_low() {
 
 history_check_retention() {
     command -v jq >/dev/null 2>&1 || { emit INFO C154-history-retention "jq missing — the session history period is not read"; return; }
-    local main dir days low="" main_low=0 managed main_managed="" managed_low="" project project_days="" own=0 fix
+    local main dir days low="" main_low=0 managed main_managed="" managed_low="" project project_days="" own=0 helper="" fix=""
     main="$(claude_config_dir)"
     case "$main" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") main="$HOME/.claude" ;; esac
     set -- "$main"
@@ -74,6 +74,7 @@ history_check_retention() {
     for dir in "$@"; do
         managed="$(_hist_managed "$dir")"
         [ "$dir" != "$main" ] || main_managed="$managed"
+        case "$managed" in "helper "*) helper="${managed#* }"; continue ;; esac
         if [ -n "$managed" ]; then
             days="$(_hist_low "${managed%% *}")"
             if [ -n "$days" ]; then
@@ -93,15 +94,19 @@ history_check_retention() {
     done
     [ "$own" -eq 1 ] || project_days=""
     [ -z "$project_days" ] || low="$low${low:+, }$project ($project_days, it stands over your own number in this project)"
-    if [ -n "$managed_low" ]; then
-        emit WARN C154-history-retention "Claude Code deletes session history before 180 days: managed settings decide, $managed_low${low:+; also in: $low}" "ask whoever manages these settings to raise cleanupPeriodDays to 180; your own number does not count against it"
+    if [ "$main_low" -eq 1 ]; then
+        fix="set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again${project_days:+; also raise it in $project, or remove it there}"
+    elif [ -n "$project_days" ]; then
+        fix="raise cleanupPeriodDays to 180 in $project, or remove it there"
     elif [ -n "$low" ]; then
         fix="seed that home again, it takes the value over from $main: claude-deepseek --reseed or claude-openrouter --reseed"
-        [ -z "$project_days" ] || fix="raise cleanupPeriodDays to 180 in $project, or remove it there"
-        if [ "$main_low" -eq 1 ]; then
-            fix="set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again${project_days:+; also raise it in $project, or remove it there}"
-        fi
+    fi
+    if [ -n "$managed_low" ]; then
+        emit WARN C154-history-retention "Claude Code deletes session history before 180 days: managed settings decide, $managed_low${low:+; also in: $low}" "ask whoever manages these settings to raise cleanupPeriodDays to 180; your own number does not count against it${fix:+. For the rest: $fix}"
+    elif [ -n "$low" ]; then
         emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "$fix"
+    elif [ -n "$helper" ]; then
+        emit INFO C154-history-retention "a helper program computes the managed settings when Claude Code starts ($helper), so the session history period in force is not known here"
     elif [ -n "$main_managed" ]; then
         emit OK C154-history-retention "managed settings keep session history for ${main_managed%% *} days (${main_managed#* })"
     else

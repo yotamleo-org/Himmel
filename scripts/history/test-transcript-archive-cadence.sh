@@ -415,6 +415,11 @@ has "with merge the managed files count too" "$(period)" "for 200 days"
 printf '{"managedSourcesBehavior": "merge", "cleanupPeriodDays": 200}\n' > "$m/managed-settings.json"; rm -f "$m/managed-settings.d"/*.json
 printf '{"model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
 has "a lower source cannot switch merging on" "$(period)" "$CLAUDE_CONFIG_DIR (30 days)"
+printf '{"model": null}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a server policy with empty keys alone hides nothing" "$(period)" "for 200 days"
+printf '{"policyHelper": {"path": "/opt/policy"}}\n' > "$m/managed-settings.json"; retention 180
+has "a computed policy is said to be unknown" "$(period)" "INFO C154-history-retention: a helper program computes the managed settings"
+days_in "$m/managed-settings.json" 200; retention 30
 printf '{"managedSourcesBehavior": "first-wins"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
 has "a server policy of control keys alone hides nothing" "$(period)" "for 200 days"
 days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 15
@@ -429,6 +434,9 @@ days_in "$WORK/mdm.plist" 25
 has "an MDM number comes before the managed files" "$(PATH="$WORK/plutil-shim:$PATH" HIMMEL_DOCTOR_MDM_PLIST="$WORK/mdm.plist" period)" "$WORK/mdm.plist (25 days)"
 retention 180
 rm -rf "$HIMMEL_DOCTOR_MANAGED_DIR"
+days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 30; mkdir -p "$HOME/.claude-deepseek"; days_in "$HOME/.claude-deepseek/settings.json" 20
+has "a low managed number and a low launcher's home both get their repair" "$(period)" "does not count against it. For the rest: seed that home again"
+rm -rf "${HOME:?}/.claude-deepseek"
 days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 3650
 for extra in .claude-deepseek .claude-openrouter; do
     mkdir -p "$HOME/$extra"; days_in "$HOME/$extra/settings.json" 30; days_in "$HOME/$extra/remote-settings.json" 3650
