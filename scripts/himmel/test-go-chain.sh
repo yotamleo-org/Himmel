@@ -161,7 +161,7 @@ check_pin() {
 } > "$TMP/pin.expected"
 if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && [ "$(sed -n "s/^export PHASE_PIN_ENTRY='\([^ ]*\) .*/\1/p" "$TMP/pin.sh")" = shell-chain ]; then ok "by default the pin file holds the chain's line alone"; else bad "by default the pin file holds more than the chain's line"; fi
 if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 5 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
-eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
+eval "$(sed -n -e '/^this_system() {/,/^}/p' -e '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
 reads() {
   local got
   read -r got _ <<<"$(name=$1 pin_program "$TMP/pin.sh")"

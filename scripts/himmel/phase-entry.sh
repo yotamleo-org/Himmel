@@ -198,14 +198,19 @@ program_stat() {
 }
 
 this_system() {
-    local os='' machine=''
-    case "$OSTYPE" in linux*) os=linux ;; darwin*) os=darwin ;; esac
-    case "$HOSTTYPE" in x86_64|amd64) machine=amd64 ;; aarch64|arm64*) machine=arm64 ;; esac
-    printf '%s_%s' "$os" "$machine"
+    case "$(command -p uname -sm)" in
+        'Linux x86_64') echo linux_amd64 ;;
+        'Linux aarch64') echo linux_arm64 ;;
+        'Darwin arm64') echo darwin_arm64 ;;
+        'Darwin x86_64') echo darwin_amd64 ;;
+        *) return 1 ;;
+    esac
 }
 
 pin_program() {
-    LC_ALL=C awk -v name="$name" -v system_name="$(this_system)" '
+    local system_name
+    system_name=$(this_system) || system_name=''
+    LC_ALL=C awk -v name="$name" -v system_name="$system_name" '
         function no() { bad = 1; exit 1 }
         function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
         NR == 1 { if ($0 != "# shellcheck shell=bash") no(); next }
@@ -275,11 +280,11 @@ noted() {
     { IFS= read -r first; IFS= read -r -d '' kept; } 2>/dev/null < "$note"
     [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
     now=$(program_stat) || return 1
-    [ "${first#* }" = "$now" ]
+    [ "${first#* * }" = "$OSTYPE/$HOSTTYPE $now" ]
 }
 
 pinned_ok() {
-    local session dir pin blob now want got note index held kept=''
+    local session dir pin blob now want got note index said held kept=''
     ! noted || return 0
     [ "${BASH_VERSINFO[0]}" -lt 4 ] || [ -e "$tick" ] || mkfifo -m 600 "$tick" 2>/dev/null
     session=$(jq -r '.session_id // empty' < "$work/in")
@@ -291,23 +296,25 @@ pinned_ok() {
     held=$(record_sum "$dir/$session.json")
     [ -n "$held" ] || return 7
     [ "$held" = "$blob" ] || { renew_sum "$pin" "$session" && [ "$(record_sum "$dir/$session.json")" = "$blob" ]; } || return 7
+    IFS= read -r -d '' kept 2>/dev/null < "$work/pin"
+    case "$kept" in *$'\n') ;; *) return 7 ;; esac
     want=$(pin_program "$work/pin") || return 7
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
+    said="$blob $want $OSTYPE/$HOSTTYPE"
     held=''
     [ ! -e "$note" ] || IFS= read -r held 2>/dev/null < "$note"
     case "$held" in
-        "$blob "*) [ "$held" = "$blob $now" ] || return 10 ;;
+        "$said "*) [ "$held" = "$said $now" ] || return 10 ;;
         *)
             got=$(sha_of "$bin")
             [ "$got" = "$want" ] || return 10
             [ "$(program_stat)" = "$now" ] || return 10 ;;
     esac
-    IFS= read -r -d '' kept 2>/dev/null < "$work/pin"
-    printf '%s\n%s' "$blob $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
+    printf '%s\n%s' "$said $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
 placed_ok() {

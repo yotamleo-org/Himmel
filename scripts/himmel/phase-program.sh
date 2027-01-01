@@ -11,10 +11,36 @@ sha256_of() {
     else shasum -a 256 "$1" | awk '{ print $1 }'; fi
 }
 this_system() {
-    local os='' machine=''
-    case "$OSTYPE" in linux*) os=linux ;; darwin*) os=darwin ;; esac
-    case "$HOSTTYPE" in x86_64|amd64) machine=amd64 ;; aarch64|arm64*) machine=arm64 ;; esac
-    printf '%s_%s' "$os" "$machine"
+    case "$(command -p uname -sm)" in
+        'Linux x86_64') echo linux_amd64 ;;
+        'Linux aarch64') echo linux_arm64 ;;
+        'Darwin arm64') echo darwin_arm64 ;;
+        'Darwin x86_64') echo darwin_amd64 ;;
+        *) return 1 ;;
+    esac
+}
+
+# The digest of this computer in a pin file of the form phase-entry.sh takes; exit 1 for another form, 3 for no line of this system.
+pinned_program() {
+    local system_name
+    system_name=$(this_system) || system_name=''
+    [ -z "$(tail -c 1 "$1")" ] || return 1
+    LC_ALL=C awk -v system_name="$system_name" '
+        function no() { bad = 1; exit 1 }
+        function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
+        NR == 1 { if ($0 != "# shellcheck shell=bash") no(); next }
+        NR == 2 { program = substr($0, 26); if (index($0, "export PHASE_PIN_PROGRAM=") != 1 || !hex(program)) no(); next }
+        !wrapped && index($0, "export PHASE_PIN_PROGRAM_") == 1 {
+          if (split(substr($0, 26), pair, "=") != 2 || pair[1] !~ /^(darwin|linux)_(amd64|arm64)$/ || !hex(pair[2]) || pair[1] "" <= last "") no()
+          if (last == "") program = ""
+          last = pair[1]
+          if (pair[1] == system_name) program = pair[2]
+          next
+        }
+        !wrapped { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); wrapped = 1; next }
+        index($0, "export PHASE_PIN_ENTRY=") != 1 { no() }
+        END { if (bad || !wrapped) exit 1; if (program == "") exit 3; print program }
+    ' "$1"
 }
 
 [ -n "${HOME:-}" ] || die "no home directory"
@@ -30,10 +56,12 @@ case "${1:-}" in
         [ -f "$2" ] || die "no file at $2"
         pin=$(dirname "$0")/../hooks/lib/phase-pin.sh
         [ -f "$pin" ] || die "no pin file in this checkout; nothing changed"
-        line=PHASE_PIN_PROGRAM
-        ! grep -q '^export PHASE_PIN_PROGRAM_' "$pin" || line=PHASE_PIN_PROGRAM_$(this_system)
-        grep -q "^export $line=" "$pin" || die "the pin file of this checkout has no program line for this computer; nothing changed"
-        grep -qx "export $line=$3" "$pin" || die "the pin file of this checkout names another digest; nothing changed"
+        pinned=$(pinned_program "$pin")
+        case $? in
+            0) [ "$pinned" = "$3" ] || die "the pin file of this checkout names another digest; nothing changed" ;;
+            3) die "the pin file of this checkout has no program line for this computer; nothing changed" ;;
+            *) die "the pin file of this checkout has another form; nothing changed" ;;
+        esac
         [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
         [ ! -d "$dir/placed" ] || die "$dir/placed is a directory; remove it first"
         mkdir -p "$dir" || die "cannot create $dir"
