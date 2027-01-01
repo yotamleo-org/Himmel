@@ -2675,6 +2675,7 @@ elif writes and (all(.[]; (.prog == "echo" or .prog == "printf") or (.prog == nu
 elif any(.[]; (.prog == "bash" or .prog == "sh") and .argv[1].v == $rel) then
     (if any(.[]; .prog == "cd") then "legacy" else "data-rel" end)
 else "data" end'
+SHFMT_NOTED=0
 ast_data_only() {
     local lib pos verdict here j jj
     local rel=scripts/handover/chief-kit/append-results.sh anchor=${HIMMEL_REPO:-}
@@ -2698,6 +2699,11 @@ ast_data_only() {
     lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh
     # shellcheck source=../lib/bash-ast.sh
     { [ -r "$lib" ] && . "$lib"; } 2>/dev/null || return 1
+    if ! command -v shfmt >/dev/null 2>&1; then
+        [ "$SHFMT_NOTED" = 1 ] || echo "guard-pr-check-literal: shfmt not on PATH, so this command is judged by its text alone. $BASH_AST_SHFMT_INSTALL" >&2
+        SHFMT_NOTED=1
+        return 1
+    fi
     pos=$(bash_ast_positions "$cmd" 2>/dev/null) || return 1 # swallow-ok: any failure keeps the text scan
     verdict=$(printf '%s' "$pos" | jq -r --arg ar "$anchor/$rel" --arg rel "$rel" --argjson ment "$mentions" --arg rgc "${RIPGREP_CONFIG_PATH:-}" "$AST_JQ" 2>/dev/null) || return 1 # swallow-ok: a jq failure keeps the text scan
     case "$verdict" in

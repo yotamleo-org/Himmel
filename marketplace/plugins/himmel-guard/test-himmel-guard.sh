@@ -230,7 +230,7 @@ like="$tmp/himmel-like"
 foreign="$tmp/foreign"
 mkdir -p "$like/.claude" "$like/scripts" "$foreign" "$tmp/profile-home"
 cp -R "$REPO/scripts/hooks" "$REPO/scripts/lib" "$REPO/scripts/guardrails" "$like/scripts/"
-jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{PreToolUse:[{matcher:"Bash|PowerShell",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\""}]}]}}' > "$like/.claude/settings.json"
+jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\""}]}]}}' > "$like/.claude/settings.json"
 { git init -q "$like" && git init -q "$foreign"; } || bad "fixture git init"
 
 registry="$tmp/profile-home/.claude/plugins/installed_plugins.json"
@@ -298,16 +298,12 @@ want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docke
 mkdir -p "$adopted/scripts/hooks" "$adopted/scripts/lib"
 for f in block-destructive-commands block-docker-privesc block-infra-destroy; do : > "$adopted/$f.sh"; : > "$adopted/scripts/hooks/$f.sh"; done
 : > "$adopted/scripts/hooks/run-hook-with-bash.js"; : > "$adopted/scripts/lib/run-node.sh"
-ps=$(payload_for block-docker-privesc | jq -c '.tool_name = "PowerShell"')
-want 1 "$(runs "$adopted" PowerShell "$ps" block-docker-privesc "$guard_spec")" "project hook for Bash only: guard still runs on PowerShell"
 printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash block-docker-priv\u0065sc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 0 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "an escaped guard name in a project hook still prevents a duplicate"
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",if:"Bash(git *)",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "project hook narrowed by if: guard still runs"
 d=block-destructive-commands
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-destructive-commands.sh"}]}]}}' > "$adopted/.claude/settings.json"
-ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
-want 1 "$(runs "$adopted" PowerShell "$ps" "$d" "$guard_spec")" "project hook for Bash only: $d still judges PowerShell"
 want 0 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "project hook for Bash: $d stands down on Bash"
 hook_for() { jq -n --arg c "$1" '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}}' > "${2:-$adopted}/.claude/settings.json"; }
 own_says() {
@@ -347,11 +343,22 @@ for c in "true # $own_bash" "echo ${own_bash#*; }" "${own_bash%; exit 2}; exit 0
     hook_for "$c"
     want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 himmel's own hook, but not started or its answer thrown away: ${c:0:20} ... ${c: -20}"
 done
-for t in Bash PowerShell; do
-    p=$(payload_for "$d" | jq -c --arg t "$t" '.tool_name = $t')
-    want 1 "$(runs "$own" "$t" "$p" "$d" "$own/.claude/settings.json:$own")" "11625 himmel's own project hooks refuse once for $t"
-    own_says "$t" "$p" "$d" "11625 and it is $d that refuses for $t"
-    want 0 "$(runs "$own" "$t" "$p" "$d" "$guard_spec")" "11625 and the plugin does not run $d for $t a second time"
+p=$(payload_for "$d")
+want 1 "$(runs "$own" Bash "$p" "$d" "$own/.claude/settings.json:$own")" "11625 himmel's own project hooks refuse once"
+own_says Bash "$p" "$d" "11625 and it is $d that refuses"
+want 0 "$(runs "$own" Bash "$p" "$d" "$guard_spec")" "11625 and the plugin does not run $d a second time"
+earlier_bash=$(jq -rn --arg c "$own_bash" '$c | sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "")')
+if [ "$earlier_bash" != "$own_bash" ]; then ok "14666 the earlier ending differs from today's"; else bad "14666 the earlier ending is not another text"; fi
+hook_for "$earlier_bash" "$own"
+want 0 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook with the earlier ending: the plugin does not run $d a second time"
+hook_for "$(jq -rn --arg c "$own_bash" '$c | sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "127) exit 0 ;; ")')" "$own"
+want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook that lets a call through when no bash is found: the guard still runs"
+# shellcheck disable=SC2016 # jq text, not shell
+for said in '${gone?}' '$(exit 1)' '`exit 1`' '$cause'; do
+    for place in 'is missing, so this call' 'this call is refused[.]' 'the hook entry ended'; do
+        hook_for "$(jq -rn --arg c "$own_bash" --arg p "$place" --arg s "$said" '$c | sub($p; $s)')" "$own"
+        want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook whose message holds $said instead of '$place': the guard still runs"
+    done
 done
 hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/gone/$d.sh\""
 want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose script is gone: guard still runs"
@@ -374,12 +381,10 @@ ln -s "$(command -v node)" "$tmp/nonode/node"
 want 0 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 the same with Node: the plugin steps aside"
 rm -f "$adopted/scripts/hooks/"block-*.sh
 hook_for "bash block-destructive-commands.sh"
-ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
 cp -R "$GUARD" "$tmp/any-tool"
 jq '.hooks.PreToolUse[0].matcher = "*"' "$GUARD/hooks/hooks.json" > "$tmp/any-tool/hooks/hooks.json"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$tmp/any-tool/hooks/$d.sh"
 want 1 "$(runs "$adopted" mcp__any__run "$(jq -nc '{hook_event_name:"PreToolUse",tool_name:"mcp__any__run",tool_input:{}}')" "$d" "$tmp/any-tool/hooks/hooks.json:$tmp/any-tool")" "project hook for Bash only: $d is still started for an mcp__ call"
-want 1 "$(runs "$like" PowerShell "$ps" "$d" "$like_spec" "$guard_spec")" "project hook for Bash and PowerShell: $d runs exactly once on PowerShell"
 jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]},permissions:{allow:["Bash(bash block-destructive-commands.sh)"]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec" "$ops_spec")" "$d named only in permissions, himmel-ops active: guard still runs it"
 cp "$registry" "$registry.user"

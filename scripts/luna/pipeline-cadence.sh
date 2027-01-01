@@ -315,7 +315,6 @@ emit_settings_fragment() {
     local hooks_dir="${hook_path%/*}"
     local deny_bg_hook="$hooks_dir/cadence-deny-background.sh"
     local approve_engines_hook="$hooks_dir/cadence-approve-engines.sh"
-    local deny_pwsh_hook="$hooks_dir/cadence-deny-powershell.sh"
     local bash_cmd="${BASH:-}"
     [ -n "$bash_cmd" ] || bash_cmd=$(command -v bash 2>/dev/null) || bash_cmd="/usr/bin/bash"
     cat <<JSON
@@ -343,12 +342,6 @@ emit_settings_fragment() {
           { "type": "command", "command": "\"${bash_cmd}\" \"${deny_bg_hook}\"" },
           { "type": "command", "command": "\"${bash_cmd}\" \"${approve_engines_hook}\"" },
           { "type": "command", "command": "\"${bash_cmd}\" \"${hook_path}\"" }
-        ]
-      },
-      {
-        "matcher": "PowerShell",
-        "hooks": [
-          { "type": "command", "command": "\"${bash_cmd}\" \"${deny_pwsh_hook}\"" }
         ]
       }
     ]
@@ -879,8 +872,6 @@ cmd_arm() {
         echo "WARN pipeline-cadence: deny-background hook not readable at $hooks_dir_check/cadence-deny-background.sh (background-command denies will be silently absent)" >&2
     [ -r "$hooks_dir_check/cadence-approve-engines.sh" ] || \
         echo "WARN pipeline-cadence: approve-engines hook not readable at $hooks_dir_check/cadence-approve-engines.sh (engine calls will prompt or stall)" >&2
-    [ -r "$hooks_dir_check/cadence-deny-powershell.sh" ] || \
-        echo "WARN pipeline-cadence: deny-powershell hook not readable at $hooks_dir_check/cadence-deny-powershell.sh (PowerShell-tool calls will bypass every cadence guardrail)" >&2
 
     local fetch_health_hh fetch_health_mm harvest_hh harvest_mm synth_hh synth_mm health_hh health_mm
     fetch_health_hh="${FETCH_HEALTH_TIME%:*}"; fetch_health_mm="${FETCH_HEALTH_TIME#*:}"

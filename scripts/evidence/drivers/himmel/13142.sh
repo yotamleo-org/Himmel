@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the default Opus is claude-opus-5-6 in the model list and the router alias, Opus 5.5 stays selectable, the price table prices Opus 5.6 at $4 in and $20 out, and the router table lint passes.
+# evidence: the default Opus is claude-opus-5-6 in the model list and the router alias, Opus 5.5 stays selectable on OpenRouter, the price table prices Opus 5.6 at $4 in and $20 out, and the router table lint passes.
 # verify: feature
 # mutate: scripts/lanes/routing-table.json::"opus": "claude-opus-5-6"
 # not-shown: a live Anthropic API or T3 Claude Code turn on claude-opus-5-6 (https://platform.claude.com/docs/en/about-claude/models/overview; live paid calls need a key and a network, and the unit and lane suites cover routing and launcher args)
@@ -14,14 +14,14 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/lib/supported-models.cjs ] || fail "no model reader at this ref"
 [ -f scripts/lanes/routing-table.json ] || fail "no routing table at this ref"
 
-echo "1. the model list names claude-opus-5-6 the default Opus, and keeps Opus 5.5 selectable"
+echo "1. the model list names claude-opus-5-6 the default Opus, and keeps Opus 5.5 selectable on OpenRouter"
 default="$(node scripts/lib/supported-models.cjs nearest --model opus 2>&1)"; rc=$?
 echo "family_defaults.opus=$default (rc=$rc)"
 [ "$rc" = 0 ] && [ "$default" = "claude-opus-5-6" ] || fail "family default for opus is $default, not claude-opus-5-6"
 cur="$(node scripts/lib/supported-models.cjs list --current --family opus 2>&1)"; rc=$?
 echo "current.opus=$cur (rc=$rc)"
 [ "$rc" = 0 ] && [ "$cur" = "claude-opus-5-6" ] || fail "current opus is $cur, not claude-opus-5-6"
-chk55="$(node scripts/lib/supported-models.cjs check --model claude-opus-5-5 2>&1)"; rc=$?
+chk55="$(node scripts/lib/supported-models.cjs check --model claude-opus-5-5 --lane openrouter 2>&1)"; rc=$?
 echo "claude-opus-5-5 check rc=$rc out=${chk55:-ok}"
 [ "$rc" = 0 ] && [ -z "$chk55" ] || fail "claude-opus-5-5 is not selectable: $chk55"
 

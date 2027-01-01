@@ -170,8 +170,6 @@ func (c *check) judge(cmd string) Answer {
 		stop("impacted-suites literal")
 	case strings.HasPrefix(cmd, "bash scripts/quiet-run.sh shell-unit -- "):
 		stop("shell-unit runner literal")
-	case strings.HasPrefix(cmd, "/") && strings.Contains(cmd, "/bun /") && strings.Contains(cmd, "/scripts/peer-bridge/jobs.ts "):
-		stop("peer jobs literal")
 	}
 	scanned, ok := scan(cmd)
 	if !ok || strings.Contains(cmd, `$"`) || strings.Contains(cmd, `$'`) {

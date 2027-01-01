@@ -21,7 +21,7 @@ scripts/cr/clear-review-marker.sh	true-after-read	27
 scripts/cr/cr-pending-audit.sh	cmdsub-devnull	3
 scripts/cr/cr-pending-audit.sh	true-after-read	2
 scripts/cr/cr-reset.sh	cmdsub-devnull	3
-scripts/cr/critic-first-pass.sh	cmdsub-devnull	7
+scripts/cr/critic-first-pass.sh	cmdsub-devnull	6
 scripts/cr/critic-first-pass.sh	true-after-read	3
 scripts/cr/critic-panel.sh	cmdsub-devnull	21
 scripts/cr/critic-panel.sh	default-zero	2
@@ -34,7 +34,6 @@ scripts/cr/file-deferred-issues.sh	cmdsub-devnull	1
 scripts/cr/file-deferred-issues.sh	true-after-read	2
 scripts/cr/handover-bridge.sh	cmdsub-devnull	1
 scripts/cr/impacted-suites.sh	cmdsub-devnull	1
-scripts/cr/known-findings.sh	cmdsub-devnull	3
 scripts/cr/ledger-append.sh	cmdsub-devnull	5
 scripts/cr/ledger-append.sh	true-after-read	2
 scripts/cr/live-gate-e2e.sh	cmdsub-devnull	4
@@ -99,6 +98,7 @@ scripts/handover/hop.sh	cmdsub-devnull	2
 scripts/handover/inbox-send.sh	cmdsub-devnull	3
 scripts/handover/install-cr-gate.sh	cmdsub-devnull	10
 scripts/handover/install-cr-gate.sh	true-after-read	3
+scripts/handover/known-findings.sh	cmdsub-devnull	3
 scripts/handover/merge-fork-pr.sh	cmdsub-devnull	4
 scripts/handover/merge-on-green.sh	cmdsub-devnull	38
 scripts/handover/merge-on-green.sh	true-after-read	6
@@ -172,8 +172,6 @@ scripts/hooks/cadence-approve-engines.sh	cmdsub-devnull	11
 scripts/hooks/cadence-approve-engines.sh	true-after-read	4
 scripts/hooks/cadence-deny-background.sh	cmdsub-devnull	2
 scripts/hooks/cadence-deny-background.sh	true-after-read	2
-scripts/hooks/cadence-deny-powershell.sh	cmdsub-devnull	2
-scripts/hooks/cadence-deny-powershell.sh	true-after-read	2
 scripts/hooks/capture-baseline.sh	cmdsub-devnull	2
 scripts/hooks/check-commit-msg.sh	cmdsub-devnull	4
 scripts/hooks/check-commit-msg.sh	true-after-read	2
