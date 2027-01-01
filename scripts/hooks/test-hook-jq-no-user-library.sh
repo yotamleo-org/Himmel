@@ -1123,7 +1123,7 @@ trace_why() {
     [ "$REQUIRE_STRACE" = 1 ] || return 0
     if ! grep -q 'open' "$RO_TRACE" 2>/dev/null; then
         echo " run $1 left no strace record;"
-    elif grep -q -F "/homes/${2##*/}/.jq\"" "$RO_TRACE"; then
+    elif has_text "$(grep -v -F '"/dev/null/.jq"' "$RO_TRACE")" -E '"([^"]*/)?\.jq"'; then
         echo " run $1 opened the scratch home's .jq;"
     fi
 }
@@ -1141,7 +1141,7 @@ s_check() {
     calls1=$(spy_calls)
     cp "$RO_OUT" "$T/s1.out"
     [ "$RO_KILLED" = 1 ] && why="$why run 1 killed by the watchdog;"
-    why="$why$(trace_why 1 "$h1")"
+    why="$why$(trace_why 1)"
     local decided1=0
     decided && decided1=1
     run_once "$path" "$payload" "$h2" "$setup" "$args"
@@ -1149,7 +1149,7 @@ s_check() {
     homes2=$(spy_homes)
     calls2=$(spy_calls)
     [ "$RO_KILLED" = 1 ] && why="$why run 2 killed by the watchdog;"
-    why="$why$(trace_why 2 "$h2")"
+    why="$why$(trace_why 2)"
     RUN_ROOT=$save
     [ "$calls1" -ge 1 ] || why="$why run 1 logged no jq call;"
     [ "$calls2" -ge 1 ] || why="$why run 2 logged no jq call;"
@@ -1256,6 +1256,8 @@ m_rows() {
                 bad Sc "the stripped copy failed, but not with the scratch HOME in its spy log: $S_WHY"
             fi
             if [ "$REQUIRE_STRACE" = 1 ]; then
+                printf '%s\n' '1 openat(5, ".jq", O_RDONLY) = 6' > "$T/relative.trace"
+                if [ -z "$(RO_TRACE=$T/relative.trace trace_why 1)" ]; then bad Sc "a relative open of .jq is not seen"; fi
                 if has_text "$S_WHY" "opened the scratch home's .jq"; then
                     ok "Sc strace sees the copy with its load line removed open the scratch home's .jq"
                 else
@@ -1340,6 +1342,45 @@ tbl_row() {
     if [ $((n_static + n_spy)) -gt 30 ]; then TBL_WHY="$TBL_WHY static plus spy-only is $((n_static + n_spy)), the cap is 30;"; fi
     want TBL || return 0
     if [ -z "$TBL_WHY" ]; then ok "TBL every SITES row has a payload, a closed-set reason or pending, and a file"; else bad TBL "$TBL_WHY"; fi
+}
+
+plugin_row() {
+    local p=$1 payload=$2 args=$3 id="P:$1" tree=$T/plugins home log homes
+    want "$id" || return 0
+    if [ ! -f "$ROOT/$p" ]; then bad "$id" "the file is missing"; return 0; fi
+    rm -rf "$tree"
+    mkdir -p "$tree/marketplace/plugins"
+    cp -R "$ROOT/marketplace/plugins/himmel-guard" "$ROOT/marketplace/plugins/obsidian-triage" "$tree/marketplace/plugins/"
+    local -a words=()
+    if [ "$args" != - ]; then words=(--himmel-skip "$tree/$args") args="--himmel-skip $tree/$args"; fi
+    if ! s_check "$id" "$tree" "$p" "$payload" - "$args" dynamic; then bad "$id" "$S_WHY"; return 0; fi
+    new_home; home=$HOME_OUT
+    log=$T/plugin-spy.log
+    : > "$log"
+    (
+        cd "$tree/${p%/*}" || exit 1
+        env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$T/fx" LANG=C.UTF-8 SPYLOG="$log" "$BASH_BIN" "${p##*/}" ${words[@]+"${words[@]}"}
+    ) < "$T/payloads/$payload.json" >/dev/null 2>&1
+    homes=$(cut -f1 "$log" | sort -u | tr '\n' ' ')
+    if [ "$homes" != "/dev/null " ]; then bad "$id" "started by its bare name from its own folder, jq saw HOME=$homes"; return 0; fi
+    grep -v -F "$FRAGMENT" "$ROOT/$p" > "$tree/$p"
+    if s_check "$id" "$tree" "$p" "$payload" - "$args" dynamic; then
+        bad "$id" "the copy with its load line removed still passes"
+    elif ! has_text "$S_WHY" "saw HOME=$T/homes/"; then
+        bad "$id" "the stripped copy failed, but not with the scratch HOME in its spy log: $S_WHY"
+    elif [ "$REQUIRE_STRACE" = 1 ] && ! has_text "$S_WHY" "opened the scratch home's .jq"; then
+        bad "$id" "strace saw no open of the scratch home's .jq by the stripped copy: $S_WHY"
+    else
+        ok "$id every jq it starts runs with HOME=/dev/null, also when started by its bare name; the copy with its load line removed fails"
+    fi
+}
+
+p_rows() {
+    local g=marketplace/plugins/himmel-guard/hooks
+    printf '%s\n' '{"hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{}}' > "$T/payloads/post-write-no-path.json"
+    plugin_row "$g/block-destructive-commands.sh" pre-bash-rm -
+    plugin_row "$g/translate-tool-call.sh" pre-bash-rm "$g/block-destructive-commands.sh"
+    plugin_row marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh post-write-no-path -
 }
 
 load_line() {
@@ -1560,6 +1601,7 @@ w_rows
 g_row G1 scripts/hooks/block-git-stash.sh pre-bash-stash
 g_row G2 scripts/hooks/block-destructive-commands.sh pre-bash-rm
 m_rows
+p_rows
 r6_rows
 tbl_row
 l_rows

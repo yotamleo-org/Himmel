@@ -109,7 +109,7 @@ grants no permission to copy, and nothing was copied.
 
 | What | Source | Author | Licence | How used | Where |
 |---|---|---|---|---|---|
-| AI-first vault rule hook, ported with one added line (obsidian-second-brain validate-ai-first.sh, v0.18.1) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
+| AI-first vault rule hook, ported with two added lines (obsidian-second-brain validate-ai-first.sh, v0.18.1) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
 | Animation frequency rule | https://x.com/emilkowalski/status/2110429909160264027 | Emil Kowalski | Not established | inspired by | marketplace/plugins/shadcn-mcp/skills/motion-budget/SKILL.md |
 | Base and graft, minerva Stage 1 | https://github.com/cursor/plugins/tree/99743e9c151c8537cbbf1f98bb38f34ef3368453/pstack/skills/arena | Lauren Tan | MIT | inspired by | marketplace/plugins/himmel-ops/skills/minerva/SKILL.md |
 | Callout format and comment style for agent-authored PR comments (tstack leaving-pr-comments) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | docs/handover/worker-sections/shell-and-tests.md |

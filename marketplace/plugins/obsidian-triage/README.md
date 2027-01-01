@@ -618,8 +618,8 @@ not a vendored fork (no `UPSTREAM_PIN`, no `plugin-upstreams.json` entry).
 
 **Attribution.** `hooks/validate-ai-first.sh` is ported from
 [eugeniughelbur/obsidian-second-brain](https://github.com/eugeniughelbur/obsidian-second-brain)
-v0.18.1 (MIT, Eugeniu Ghelbur) and keeps its MIT licence header. One added line
-loads `hooks/lib/hook-jq.sh`, so `jq` ignores the user's `~/.jq`. The marketplace
+v0.18.1 (MIT, Eugeniu Ghelbur) and keeps its MIT licence header. Two added lines
+load `hooks/lib/hook-jq.sh`, so `jq` ignores the user's `~/.jq`. The marketplace
 no longer carries that plugin; this one hook is the only piece himmel still uses.
 
 ## Idempotency
