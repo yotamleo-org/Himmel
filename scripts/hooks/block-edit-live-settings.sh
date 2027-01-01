@@ -1780,7 +1780,7 @@ launch):
     # edit .claude/settings.json there
 
 $advice
-$([ "${SHFMT_NOTE:-0}" = 1 ] && echo "shfmt is not on PATH, so the heredoc could not be read as data; install shfmt (a station install goes to a test VM first).")
+$([ "${SHFMT_NOTE:-0}" = 1 ] && echo "shfmt is not on PATH, so the heredoc could not be read as data. $BASH_AST_SHFMT_INSTALL")
 
 Bypass (single-run, set in the LAUNCHING shell — a per-call prefix cannot
 reach the hook process):
@@ -4006,6 +4006,7 @@ _settings_leaf_candidates() {
     return 0
 }
 
+SHFMT_NOTE=0 OPEN_TARGET=0
 input=$(cat)
 tool_name=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
 
@@ -4020,7 +4021,6 @@ esac
 if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
     cmd_n=$cmd
-    SHFMT_NOTE=0 OPEN_TARGET=0
     hd_bsnl=$'\\\n'
     case "$cmd" in
         *"$hd_bsnl"*) ;;

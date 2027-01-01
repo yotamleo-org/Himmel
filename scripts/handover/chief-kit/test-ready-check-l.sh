@@ -68,7 +68,7 @@ lane_paper() {
     {
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         printf '# VERDICT lane-pr%s - %s\n\nwriter-session: s\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n' "$PR" "$1" "$2" "$3" "$PR"
-        printf 'model: claude-opus-5-5\neffort: high\nlane-rubric: R1-R4\n\nR1-R4 read\n'
+        printf 'model: claude-opus-5-6\neffort: high\nlane-rubric: R1-R4\n\nR1-R4 read\n'
     } > "$f"
     mac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" "$L_SCOPE" "lane-pr$PR" "$1" < "$f") || mac=x # read-sink-ok: $f is the fixture this function just wrote under the suite's temp dir
     printf 'mac: %s\n' "$mac" >> "$f"
@@ -95,7 +95,7 @@ both() {
 }
 kept() {
     contains "$1: point 25 passes" "$ev_line" "[PASS] 25. proof: ok https://example.invalid/c/1 (recorded at $2, only clean merges of main since)"
-    contains "$1: point 22 passes and names the paper head" "$lane_line" "lane verdict GO for $2 (only clean merges of main since), model claude-opus-5-5"
+    contains "$1: point 22 passes and names the paper head" "$lane_line" "lane verdict GO for $2 (only clean merges of main since), model claude-opus-5-6"
 }
 refused() {
     contains "$1: point 25 fails as for this head" "$ev_line" "[FAIL] 25. proof: none: write under"
