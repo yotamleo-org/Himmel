@@ -13,7 +13,7 @@ REPO="$(cd "$HERE/../.." && pwd)"
 WORK="$(himmel_tmp_mkdir offbox-test)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-FAILED=0 PASSED=0 SKIPPED=0
+FAILED=0 PASSED=0 SKIPPED=0 FAILED_ROWS=""
 CLIENT_BASH=bash
 ANCHOR="$WORK/anchor"
 CLIENT="$ANCHOR/scripts/cr/pr-check-offbox.sh"
@@ -26,6 +26,7 @@ check() {
     shift
     if "$@"; then PASSED=$((PASSED + 1)); echo "PASS $label"; else
         FAILED=$((FAILED + 1))
+        FAILED_ROWS+="FAIL $label"$'\n'
         echo "FAIL $label (rc=${rc:-}) $(tail -c 600 "$CASE/err" 2>/dev/null)"
         tail -n 15 "$OUT/canary.log" 2>/dev/null | sed 's/^/    /'
     fi
@@ -1423,7 +1424,7 @@ case_raw_kept() {
     check "raw-kept: nothing is kept behind a link" test -z "$(ls -A "$CASE/elsewhere")"
 }
 case_raw_kept_patched() {
-    local lost="$CASE/home/.himmel/state/offbox-lost" started='started bx_9 (slot s9)' none='no line of it says why' n taken
+    local lost="$CASE/home/.himmel/state/offbox-lost" started='started bx_9 (slot s9)' none='no line of it says why' n taken at
     stand_in_pools
     left_out_on
     jobs_are ok
@@ -1475,7 +1476,8 @@ case_raw_kept_patched() {
         ask boat
         taken=$lost/$(kept_raw)
         check "raw-kept: the name is taken by $n: it is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
-        check "raw-kept: the name is taken by $n: it stays" test "$(ls -A "$taken") $(cat "$taken" "$taken/stdout" 2>/dev/null)" = "$(case "$n" in echo*) echo "$taken mine" ;; ln*) echo " " ;; *) echo "stdout mine" ;; esac)"
+        case "$n" in echo*) at="$taken mine" ;; ln*) at=" " ;; *) at="stdout mine" ;; esac
+        check "raw-kept: the name is taken by $n: it stays" test "$(ls -A "$taken") $(cat "$taken" "$taken/stdout" 2>/dev/null)" = "$at"
     done
 }
 boat_prints() {
@@ -3360,5 +3362,6 @@ else
         run_cases $STATION_CASES
     fi
 fi
+printf '%s' "$FAILED_ROWS"
 echo "pr-check-offbox: $PASSED passed, $FAILED failed, $SKIPPED skipped"
 [ "$FAILED" = 0 ]
