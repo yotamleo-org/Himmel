@@ -2,7 +2,7 @@
 marketplace/plugins/handover/scripts/migrate-v1-to-v2.sh	mktemp	4
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	mktemp	2
 marketplace/plugins/himmel-bus/tests/test-cli.sh	copied-program	2	pre-existing lint finding on main baselined after main merge regeneration
-marketplace/plugins/himmel-bus/tests/test-cli.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+marketplace/plugins/himmel-bus/tests/test-cli.sh	gnu-flag	5	The Linux peer fixtures read process start ticks. The capability check at marketplace/plugins/himmel-bus/tests/test-cli.sh:60 selects the procfs cases, including :79, :159, :279 and :350.
 marketplace/plugins/himmel-guard/hooks/block-destructive-commands.sh	errexit	1
 marketplace/plugins/himmel-guard/hooks/fences/hooks/block-docker-privesc.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 marketplace/plugins/himmel-guard/test-himmel-guard.sh	mktemp	1
@@ -13,7 +13,7 @@ marketplace/plugins/himmel-ops/scripts/test-autonomy-mode.sh	errexit	1
 marketplace/plugins/himmel-ops/scripts/test-himmel-update-cmd-resolution.sh	mktemp	1
 marketplace/plugins/himmel-ops/scripts/test-minerva-scripts-resolution.sh	mktemp	1
 marketplace/plugins/himmel-ops/scripts/test-workers.sh	mktemp	3
-marketplace/plugins/lean-skills/skills/brainstorming/scripts/stop-server.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+marketplace/plugins/lean-skills/skills/brainstorming/scripts/stop-server.sh	gnu-flag	4	The shutdown helper reads NUL-separated Linux process arguments when readable at marketplace/plugins/lean-skills/skills/brainstorming/scripts/stop-server.sh:36 and :47. On other hosts it queries ps at :40 and matches the instance argument at :57.
 marketplace/plugins/lean-skills/skills/executing-plans/scripts/task-done	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/executing-plans/scripts/task-start	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/review-package	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
