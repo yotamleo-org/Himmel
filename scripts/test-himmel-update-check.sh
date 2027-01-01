@@ -274,6 +274,7 @@ else
     assert_fail "rewire idempotent second run: changed unexpectedly"
 fi
 
+export HIMMEL_USER_SCOPE_INSTALL=1
 echo "Test 6: update_codex → skips when codex absent/unprovisioned, re-syncs when provisioned"
 
 run_update_codex() {
@@ -366,6 +367,28 @@ codex_wait_case() {
     assert_eq "$name: the installer" "$want" "$got"
     [ -z "$text" ] || assert_contains "$name: says why" "$text" "$out"
 }
+
+echo "Test 6c: a project install leaves Codex's own settings alone, unless Himmel's plugins are there already"
+mkdir -p "$CW/root/scripts/lib"
+cp "$(dirname "$SCRIPT")/lib/user-scope-install.sh" "$CW/root/scripts/lib/"
+cp "$(dirname "$SCRIPT")/codex/himmel-plugin-set.conf" "$CW/root/scripts/codex/"
+CODEX_HOME_C="$TMP/codex-project"
+mkdir -p "$CODEX_HOME_C/plugins/cache/ext-desc"
+idle='{"working":0,"unnamed":0,"instances":{}}'
+unset HIMMEL_USER_SCOPE_INSTALL
+codex_wait_case "project install, a foreign plugin in Codex" "$idle" 0 waits "installed in projects only"
+export HIMMEL_USER_SCOPE_INSTALL=1
+codex_wait_case "user-wide install, a foreign plugin in Codex" "$idle" 0 runs ""
+unset HIMMEL_USER_SCOPE_INSTALL
+mkdir -p "$CODEX_HOME_C/plugins/cache/himmel/himmel-ops"
+codex_wait_case "project install, only an empty folder of Himmel's in Codex" "$idle" 0 waits "installed in projects only"
+printf '[plugins."himmel-ops@himmel"]\nenabled = true\n' > "$CODEX_HOME_C/config.toml"
+codex_wait_case "project install, Himmel's plugins in Codex's settings but their files lost" "$idle" 0 runs ""
+rm "$CODEX_HOME_C/config.toml"
+mkdir -p "$CODEX_HOME_C/plugins/cache/himmel/himmel-ops/1.0.0"
+codex_wait_case "project install, Himmel's plugins in Codex" "$idle" 0 runs ""
+rm "$CW/root/scripts/lib/user-scope-install.sh" "$CW/root/scripts/codex/himmel-plugin-set.conf"
+CODEX_HOME_C="$TMP/codex-present"
 
 codex_wait_case "no working session" '{"working":0,"unnamed":0,"instances":{}}' 0 runs "outside T3 is not seen"
 codex_wait_case "a working Claude session" '{"working":1,"unnamed":0,"instances":{"claudeAgent_one":1}}' 0 runs ""

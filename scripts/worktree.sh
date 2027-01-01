@@ -27,6 +27,9 @@ USAGE_TEXT='Usage: worktree.sh new <branch-name> [flags]   prune, then create th
        worktree.sh prune [flags]               prune merged worktrees only
        worktree.sh pr-cache                    print origin'"'"'s PR list as a --pr-cache file
        worktree.sh resume [--check] <branch>   fetch an existing branch, recreate its worktree
+       worktree.sh copies [--apply] [--min-days <n>] [--time-budget <secs>] [<scratch folder>...]
+                                               remove finished clones of this repository from
+                                               the scratch folder (default: himmel_tmp)
 
   branch-name          type/slug (feat/foo, chore/bar, ...). new and resume
                         need one; prune takes none.
@@ -87,6 +90,9 @@ Flags:
                         once the work is confirmed gone for good.
   --max <n>             (prune) Remove at most <n> worktrees this run; the rest
                         wait for the next run (removed trees leave the list).
+  --merged-idle-hours <n>
+                        (prune) Keep a merged tree until it had no git activity
+                        for <n> hours. Without it a merged tree goes at once.
   --lock-wait <secs>    (prune) Wait up to <secs> for another prune to finish
                         instead of skipping at once. Not with --only.
   --no-accounting      (prune) Only clean: the removals and the marker and
@@ -134,6 +140,15 @@ that exits with anything but 0 or 1 warns once, and the run goes on without one.
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
 every branch name first, prunes and fetches once, then creates them in parallel.
 
+copies only lists until --apply is given. A clone goes when nothing in it changed
+for <n> days (2), no program has a file of it open, no open T3 thread owns it, no open
+PR has its ticket number or commit, and no other clone in these folders borrows its history. Every
+commit the main repository lacks is first kept under refs/himmel-prune-backup/copies/,
+and every changed, new or ignored file (build output aside) under
+<scratch folder>/himmel-kept/, beside the list of what went (list.tsv). Files outside
+a clone are never touched. A scratch folder, or one above it, has
+tmp or scratch in its name.
+
 This command never forces past a refusal. If it refuses, leave the worktree in place
 and check the reason with its owner.'
 
@@ -146,8 +161,27 @@ print_help() {
     exit 0
 }
 
+prune_copies() {
+    local primary flags=() folders=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) print_help ;;
+            --apply) flags+=("$1"); shift ;;
+            --min-days|--time-budget)
+                case "${2:-}" in ''|*[!0-9]*) echo "ERR worktree: $1: needs a whole number" >&2; return 2 ;; esac
+                flags+=("$1" "$2"); shift 2 ;;
+            -*) echo "ERR worktree: copies does not know $1" >&2; return 2 ;;
+            *) folders+=("$1"); shift ;;
+        esac
+    done
+    if [ "${#folders[@]}" -eq 0 ]; then folders=("$(himmel_tmp_root)") || return 2; fi
+    primary=$(git rev-parse --path-format=absolute --git-common-dir) || return 2
+    python3 -I "$SCRIPT_DIR/lib/scratch-copies.py" --main "${primary%/.git}" ${flags[@]+"${flags[@]}"} "${folders[@]}"
+}
+
 SUBCMD=""
 case "${1:-}" in
+    copies) shift; prune_copies "$@"; exit ;;
     new|prune|pr-cache|resume) SUBCMD="$1"; shift ;;
 esac
 RESUME_CHECK=0
@@ -171,6 +205,7 @@ ACCOUNTING_ONLY=0
 INCLUDE_LANDED=0
 MAX_REMOVALS=""
 LOCK_WAIT=""
+MERGED_IDLE_HOURS=""
 VERBOSE=0
 HEALTH=0
 ORPHANS=0
@@ -212,6 +247,11 @@ while [ $# -gt 0 ]; do
             MAX_REMOVALS="$((10#$2))"
             [ "$MAX_REMOVALS" -ge 1 ] || { echo "ERR worktree: --max: needs a number of at least 1" >&2; exit 2; }
             shift 2 ;;
+        --merged-idle-hours)
+            case "${2:-}" in
+                ''|*[!0-9]*|??????*) echo "ERR worktree: --merged-idle-hours: needs whole hours (at most 5 digits)" >&2; exit 2 ;;
+            esac
+            MERGED_IDLE_HOURS="$((10#$2))"; shift 2 ;;
         --lock-wait)
             case "${2:-}" in
                 ''|*[!0-9]*|??????????*) echo "ERR worktree: --lock-wait: needs whole seconds (at most 9 digits)" >&2; exit 2 ;;
@@ -285,6 +325,10 @@ if { [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; } && { [ "$APPLY" -eq 1 ] || [
 fi
 if [ -n "$LOCK_WAIT" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; }; then
     echo "ERR worktree: --lock-wait belongs to a fleet prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ -n "$MERGED_IDLE_HOURS" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ] || [ "$ACCOUNTING_ONLY" -eq 1 ]; }; then
+    echo "ERR worktree: --merged-idle-hours belongs to a fleet prune (worktree.sh prune ...)" >&2
     exit 2
 fi
 if [ -n "$ONLY_TARGET" ] && [ -n "$MAX_REMOVALS" ]; then
@@ -2159,6 +2203,8 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
 
         [ "$mergeable" -eq 0 ] || ! tier_a_proven || REVIEW_PACKET_IGNORED=1
 
+        idle_secs=0
+        [ -z "$MERGED_IDLE_HOURS" ] || idle_secs=$(wt_idle_secs "$wt")
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
@@ -2198,6 +2244,12 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
         if [ "$tier_b" -eq 1 ] && { [ "$(wt_idle_secs "$wt")" -lt "$ORPHAN_SECS" ] || resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then
             keep_class "$wt" live
             echo "KEEP clean-garden: $br ($wt): landed, but it had git activity within WORKTREE_ORPHAN_HOURS or a RESUME brief or live worker doc names it" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+
+        if [ -n "$MERGED_IDLE_HOURS" ] && [ "$tier_b" -eq 0 ] && [ "$idle_secs" -lt $((MERGED_IDLE_HOURS * 3600)) ]; then
+            keep_class "$wt" live
+            echo "KEEP clean-garden: $br ($wt): merged, but it had git activity within $MERGED_IDLE_HOURS hours" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
