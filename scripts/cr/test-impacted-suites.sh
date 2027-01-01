@@ -4059,7 +4059,7 @@ hold() {
 }
 rm() {
     if [ "$*" = "-rf -- $fl_lock_dir/head-deadbeef.lock" ] && grep -qx 2147483646 "$3/pid"; then
-        case "$what" in reclaim) hold ;; killed) exit 0 ;; esac
+        case "$what" in reclaim) hold ;; killed) kill -KILL "$$"; exit 0 ;; esac
     fi
     command rm "$@"
 }
