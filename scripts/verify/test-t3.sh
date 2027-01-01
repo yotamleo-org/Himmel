@@ -164,7 +164,7 @@ if command -v jq >/dev/null 2>&1; then
     check "the uninstall verdict reports a deleted Claude config" adopter 'o="$(verdict unused)" && grep -qF ".claude.json" <<<"$o"'
     mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness" "$TMP/oldhead/scripts/install" "$TMP/nowriter/scripts/install"
     echo '{"items":[]}' >"$TMP/oldhead/scripts/install/manifest.json"
-    jq -c . "$REPO_ROOT/scripts/install/manifest.json" >"$TMP/nowriter/scripts/install/manifest.json"
+    jq -c . "$HERE/../install/manifest.json" >"$TMP/nowriter/scripts/install/manifest.json"
     echo '{"env":{"A":"1"}}' >"$TMP/sk/.t3-harness/seed-settings.json"
     echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare ignores empty claude-CLI containers" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
