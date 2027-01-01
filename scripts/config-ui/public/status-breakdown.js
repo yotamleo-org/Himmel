@@ -3,6 +3,7 @@ import {
   DROPPED, STOP, RUNNING, ago, btn, cap, chev, collectOpenPrs, dayOf, daysOld, dbWords, fmt, has, indexOf, isHoldTicket, isQueuedPr, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
   paint, pct, peek, pick, prBucket, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
+import { entry } from "./status-flow-list.js";
 import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
@@ -27,13 +28,13 @@ function kept(t, ui) {
 
 /** A ticket closed without being built is not work done: it shows only when its own step is asked for. */
 const WF_STEPS = {
-  "wf/upload": ["Pull request opened", "review"],
-  "wf/conflict": ["Conflict with main", "review"],
-  "wf/checks": ["PR checks", "checks"],
-  "wf/red-check": ["Red check", "checks"],
-  "wf/passed": ["Checks passed", "go"],
-  "wf/operator": ["Waiting for the operator", "go"],
-  "wf/queue": ["Merge queue", "go"],
+  "wf/upload": [entry("upload").t, "review"],
+  "wf/conflict": [entry("clash").t, "review"],
+  "wf/checks": [entry("checks").t, "checks"],
+  "wf/red-check": [entry("red").t, "checks"],
+  "wf/passed": ["Green, not handed in", "go"],
+  "wf/operator": [entry("approval").t, "go"],
+  "wf/queue": [entry("merge.hand").t, "go"],
   "wf/hold": ["Held pull request", "checks"],
 };
 const PR_BUCKETS = new Set(["upload", "conflict", "checks", "red-check", "passed", "operator", "queue"]);
@@ -462,7 +463,7 @@ function prRow(model, p, go) {
   const tags = [];
   if (p.draft) tags.push("Draft");
   if ((p.awaitingApproval || p.pullStep === "Waiting for you") && bucket !== "operator") tags.push("Waiting for your approval");
-  if (isQueuedPr(p) && bucket !== "queue") tags.push("In merge queue");
+  if (isQueuedPr(p) && bucket !== "queue") tags.push("Handed in");
   if (p.scope === "elsewhere") tags.push("Other version");
   else if (p.scope === "unlinked") tags.push("Unlinked");
   for (const tag of tags) name.append(make("small", "w21-wh", tag));

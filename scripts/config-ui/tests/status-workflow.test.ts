@@ -103,13 +103,13 @@ test("the one chart draws today's 10 main-line states and 6 side ways, and nothi
   const root = draw();
   const ids = svgNodes(root).map((e) => e.dataset.id);
   expect(ids).toEqual([
-    "backlog", "ready", "build", "review", "upload", "checks", "passed", "queue", "merged", "full-ci",
-    "hold", "finding", "conflict", "red-check", "operator", "red-main",
+    "backlog", "ready", "build", "upload", "checks", "review", "passed", "queue", "merged", "full-ci",
+    "hold", "operator", "red-check", "finding", "conflict", "red-main",
   ]);
   expect(root.all().filter((e) => e.tag === "svg")).toHaveLength(1);
-  expect(root.textContent).not.toMatch(/\bsignature|signed|go signed|waiting for go|checklist|review limit|limit reached|desk|verdict|paper|critic/i);
-  expect(nodeById(root, "passed")!.textContent).toContain("Checks passed");
-  expect(nodeById(root, "queue")!.textContent).toContain("Merge queue");
+  expect(root.textContent).not.toMatch(/\bsignature|signed|go signed|waiting for go|checklist|review limit|limit reached|desk|verdict|paper|critic|merge queue|auto-merge/i);
+  expect(nodeById(root, "passed")!.textContent).toContain("Green, not handed in");
+  expect(nodeById(root, "queue")!.textContent).toContain("Handed in");
 });
 
 test("there is no second row of tabs: the seven short steps stand on the chart, and a state says who does it and where it runs", () => {
@@ -117,14 +117,18 @@ test("there is no second row of tabs: the seven short steps stand on the chart, 
   expect(svgNodes(root)).toHaveLength(16);
   expect(root.all().filter((e) => e.tag === "button").map((e) => e.textContent.trim()).filter((t) => /^(Whole chain|Main line|By short step|How built)$/.test(t))).toEqual([]);
   const chart = root.all().find((e) => e.tag === "svg")!;
-  expect(chart.byClass("w21-st").map((e) => e.dataset.stage)).toEqual(["todo", "agent", "built", "review", "checks", "go", "done"]);
+  expect(chart.byClass("w21-st").map((e) => e.dataset.stage)).toEqual(["todo", "agent", "review", "checks", "built", "go", "done"]);
   expect(root.byClass("w21-st")).toHaveLength(7);
   const detail = root.byClass("w21-spop")[0].textContent;
   expect(detail).toContain("Who does it: Worker");
   expect(detail).toContain("Where it runs: Worktree, Test host");
+  expect(detail).toContain("Not there yet: The worker changes the code again.");
+  const back = draw({}, { wn: "conflict" }).byClass("w21-spop")[0].textContent;
+  expect(back).toContain("To “Build and prove”: back to the worker");
+  expect(back).toContain("A gap here is being repaired.");
 });
 
-test("all 16 states show real numeric live counts including Review finding, Full test run, Red main, Merge queue and Ready without design tickets", () => {
+test("all 16 states show real numeric live counts including a finding, the full test, a red main, what is handed in and Ready without design tickets", () => {
   const openPullRequests = [
     pr(1, { ci: "running", step: "checks/running", ticket: "PROJ-10", scope: "here" }),
     pr(2, { ci: "red", step: "checks/failing", ticket: "PROJ-11", scope: "here" }),
@@ -186,7 +190,7 @@ test("Ready to start excludes in-design tickets such as PROJ-2 and matches its B
   expect(rows).toEqual(["PROJ-3", "PROJ-4", "PROJ-6", "PROJ-7"]);
 });
 
-test("Waiting for the operator separates approval-blocked PRs from Red check and ignores unrelated Needs you asks", () => {
+test("Waits for you separates approval-blocked PRs from a red check and ignores unrelated Needs you asks", () => {
   const openPullRequests = [
     pr(20, { ci: "red", step: "checks/failing", ticket: "PROJ-11", scope: "here" }),
     pr(21, { ci: "red", step: "checks/failing", awaitingApproval: true, ticket: null, scope: "unlinked" }),
@@ -205,7 +209,7 @@ test("Waiting for the operator separates approval-blocked PRs from Red check and
   expect(pop.textContent).not.toContain("PR #20");
 });
 
-test("Merge queue counts queued PRs across check states independently of Checks passed without double-counting or losing any PR", () => {
+test("Handed in counts queued PRs across check states independently of what is only green without double-counting or losing any PR", () => {
   const openPullRequests = [
     pr(3, { ci: "green", step: "go/green", ticket: "PROJ-12", scope: "here" }),
     pr(8, { ci: "unknown", step: "go/queue" }),
@@ -370,7 +374,7 @@ test("clicking a state opens its tickets, pull requests or runs and navigates cl
   const root = draw({ openPullRequests }, { wn: "red-check" }, (p) => patches.push(p));
   const pop = root.byClass("w21-spop")[0];
   expect(pop).toBeDefined();
-  expect(pop.textContent).toContain("Red check");
+  expect(pop.textContent).toContain("A check is red");
   expect(pop.textContent).toContain("PR #2");
   expect(pop.textContent).toContain("PROJ-11");
   const openBtn = pop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!;
@@ -413,7 +417,7 @@ test("single-argument workflow(model) opens details in place", () => {
 });
 
 test("filters dim states that do not match who or where", () => {
-  const byWho = draw({}, { ww: "GitHub Actions" });
+  const byWho = draw({}, { ww: "GitHub" });
   expect(nodeById(byWho, "checks")!.classList.contains("w21-dim")).toBe(false);
   expect(nodeById(byWho, "full-ci")!.classList.contains("w21-dim")).toBe(false);
   expect(nodeById(byWho, "build")!.classList.contains("w21-dim")).toBe(true);
