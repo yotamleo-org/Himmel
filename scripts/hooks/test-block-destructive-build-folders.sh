@@ -46,6 +46,15 @@ g init -q --bare "$p/.turbo/store" || { echo "FAIL no bare repository"; exit 1; 
 g -C "$p" worktree add -q --detach "$p/.tox/a/b/c/d" || { echo "FAIL no linked worktree"; exit 1; }
 new_project "$p/packages/inner" || { echo "FAIL no inner repository"; exit 1; }
 mkdir "$p/packages/inner/node_modules"
+cut="$p"$'\n'
+mkdir -p "$cut/node_modules" && echo kept > "$cut/node_modules/patched.js"
+new_project "$cut" || { echo "FAIL no project whose name ends in a line break"; exit 1; }
+ln -s "$cut" "$tmp/cut"
+q="$tmp/.cache/project"
+mkdir -p "$q"
+new_project "$q" || { echo "FAIL no project below a cache folder"; exit 1; }
+mkdir "$q/drafts" "$q/node_modules"
+printf '%s\n' "mount --bind \"\$1\" \"\$2\" && exec bash \"\$3\"" > "$tmp/mounted"
 
 cases=0 failed=0
 payload() { jq -nc --arg c "$1" --arg d "$2" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c,description:"clean"}}'; }
@@ -82,6 +91,11 @@ for hook in "$@"; do
     may 'rm -rf packages/web/node_modules'
     may 'rm -rf node_modules coverage' "$p/packages/web"
     may 'rm -rf node_modules' "$p/packages/inner"
+    may "rm -rf $q/node_modules" "$q"
+    may 'rm -rf node_modules && NODE_ENV=production npm run build'
+    may 'rm -rf node_modules && timeout 300 npm ci'
+    may 'rm -rf node_modules dist && echo "done"'
+    may "rm -rf node_modules && bash -c 'npm ci'"
 
     for c in 'rm -rf ~' 'rm -rf /' 'rm -rf /*' 'rm -rf .' 'rm -rf ./' 'rm -rf ./*' 'rm -rf *' 'rm -rf ..' 'rm -rf .git' \
         'rm -rf ../other-project' 'rm -rf out/' 'rm -rf out/*' 'rm -rf notes' 'rm -rf packages/web/src' \
@@ -105,7 +119,8 @@ for hook in "$@"; do
         "rm -rf $tmp/other-project/dist" "rm -rf $tmp/loose/node_modules"; do
         no "$c"
     done
-    for c in 'rm -rf node_modules && rm -rf notes' 'rm -rf node_modules && rm -rf ~' 'rm -rf node_modules; rm -rf notes' \
+    for c in 'rm -rf node_modules && X=1 rm -rf notes' 'rm -rf node_modules && timeout 300 rm -rf notes' \
+        'rm -rf node_modules && "rm" -rf notes' 'rm -rf node_modules && X=1 rm -rf dist' 'rm -rf node_modules && rm -rf notes' 'rm -rf node_modules && rm -rf ~' 'rm -rf node_modules; rm -rf notes' \
         'rm -rf node_modules || rm -rf notes' 'rm -rf node_modules & rm -rf notes' 'rm -rf node_modules &&& rm -rf notes' \
         $'rm -rf node_modules\nrm -rf notes' $'rm -rf node_modules &&\nrm -rf notes' $'rm -rf node_modules \\\n notes' \
         'rm -rf node_modules && git clean -fdx' 'cd notes && rm -rf node_modules' 'cd .. && rm -rf dist' \
@@ -116,6 +131,11 @@ for hook in "$@"; do
     many='rm -rf'
     for c in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do many="$many dist/$c"; done
     no "$many"
+    no "rm -rf $q/drafts" "$q"
+    no 'rm -rf drafts' "$q"
+    no "rm -rf $q" "$q"
+    no 'rm -rf node_modules' "$cut"
+    no 'rm -rf node_modules' "$tmp/cut"
     no 'rm -rf node_modules' "$tmp/loose"
     no 'rm -rf node_modules' "$tmp/gone"
     no 'rm -rf node_modules' 'my project'
@@ -132,6 +152,16 @@ for hook in "$@"; do
     ask 2 "no home folder: $line" "$(payload "$line" "$p")" HOME=
     ask 2 "git is pointed elsewhere: $kept" "$(payload "$kept" "$p")" GIT_DIR="$p/packages/inner/.git" GIT_WORK_TREE="$p"
     ask 2 "another index: $kept" "$(payload "$kept" "$p")" GIT_INDEX_FILE="$tmp/none"
+    if unshare -rm true 2>/dev/null; then
+        for c in node_modules node_modules/a; do
+            got=0
+            payload "rm -rf $c" "$p" | unshare -rm bash "$tmp/mounted" "$tmp/other-project" "$p/node_modules/a" "$hook" >/dev/null 2>&1 || got=$?
+            cases=$((cases + 1))
+            [ "$got" = 2 ] || { failed=$((failed + 1)); echo "FAIL ${hook#"$repo"/}: want rc 2, got $got: refused: rm -rf $c with a mounted folder in it"; }
+        done
+    else
+        echo "SKIP a mounted folder: this system lets the test mount nothing"
+    fi
 done
 
 echo "test-block-destructive-build-folders: $((cases - failed)) passed, $failed failed"

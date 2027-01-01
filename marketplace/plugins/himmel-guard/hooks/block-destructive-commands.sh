@@ -66,8 +66,6 @@ if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' |
     exit 2
 fi
 guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
-guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
-
 _rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=false -C "$@" 2>/dev/null; }
 _rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
 _rb_outputs=' dist build target coverage htmlcov '
@@ -101,6 +99,10 @@ _rb_target() {
         found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
     fi
     [ -e "$at" ] || return 0
+    if [ -r /proc/self/mountinfo ]; then found=$(cat /proc/self/mountinfo) || return 1; else found=$(mount) || return 1; fi
+    for part in "$at" "${at// /\\040}"; do
+        case "$found" in *" $part "*|*" $part/"*) return 1 ;; esac
+    done
     found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
 }
 _rm_build_only() {
@@ -112,9 +114,11 @@ _rm_build_only() {
     read -ra words <<<"${BASH_REMATCH[1]}"
     case "${HOME:-}" in /*) ;; *) return 1 ;; esac
     if [ -z "$_rb_root" ]; then
-        _rb_cwd=$(jq -rs 'if length == 1 and (.[0].cwd | type) == "string" and ((.[0].tool_input | keys) - ["command", "description", "timeout", "run_in_background"]) == [] then .[0].cwd else "" end' <<<"$input" 2>/dev/null) || return 1
+        _rb_cwd=$(jq -rs 'if length == 1 and (.[0].cwd | type) == "string" and ((.[0].tool_input | keys) - ["command", "description", "timeout", "run_in_background"]) == [] then .[0].cwd + "." else "" end' <<<"$input" 2>/dev/null) || return 1
         case "$_rb_cwd" in *$'\n'*) return 1 ;; /*) ;; *) return 1 ;; esac
-        _rb_cwd=$(cd -P -- "$_rb_cwd" 2>/dev/null && pwd -P) || return 1
+        _rb_cwd=$(cd -P -- "${_rb_cwd%.}" 2>/dev/null && pwd -P && echo .) || return 1
+        _rb_cwd=${_rb_cwd%$'\n.'}
+        case "$_rb_cwd" in *$'\n'*) return 1 ;; esac
         home=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) || return 1
         _rb_root=$(_rb_git "$_rb_cwd" rev-parse --show-toplevel) || return 1
         case "$_rb_root" in /?*) ;; *) return 1 ;; esac
@@ -139,6 +143,8 @@ while _rm_build_only "$cmd"; do
     cmd=$REPLY
     [ -n "$cmd" ] || exit 0
 done
+
+guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 
 # shellcheck disable=SC2030,SC2031
 cmd_lc=$(export LC_ALL=C; printf '%s' "$cmd" | tr '[:upper:]\n\r' '[:lower:];;')

@@ -75,6 +75,84 @@ if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' |
     exit 2
 fi
 guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+_rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=false -C "$@" 2>/dev/null; }
+_rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
+_rb_outputs=' dist build target coverage htmlcov '
+_rb_target() {
+    local p=$1 rel rest part at kind='' up found typed parts
+    case "$p" in */\*) p=${p%/\*} ;; */) p=${p%/} ;; esac
+    p=${p#./}
+    case "/${p#/}/" in *//*|*/./*|*/../*|*\**) return 1 ;; esac
+    typed=$p
+    case "$p" in /*) ;; *) p=$_rb_cwd/$p ;; esac
+    rel=${p#"$_rb_root"/}
+    [ "$rel" != "$p" ] || return 1
+    case "$typed" in /*) typed=$rel ;; esac
+    IFS=/ read -ra parts <<<"$typed"
+    for part in "${parts[@]}"; do
+        case "$_rb_caches" in *" $part "*) kind=${kind:-cache} ;; esac
+        case "$_rb_outputs" in *" $part "*) kind=output ;; esac
+    done
+    [ -n "$kind" ] || return 1
+    at=$_rb_root up=$_rb_root rest=$rel/
+    while [ -n "$rest" ]; do
+        part=${rest%%/*} rest=${rest#*/}
+        case "$part" in .[gG][iI][tT]) return 1 ;; esac
+        [ ! -d "$at" ] || up=$at
+        at=$at/$part
+        [ ! -L "$at" ] || return 1
+    done
+    [ "$(_rb_git "$up" rev-parse --show-toplevel)" = "$_rb_root" ] || return 1
+    found=$(_rb_git "$_rb_root" ls-files -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
+    if [ "$kind" = output ]; then
+        found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
+    fi
+    [ -e "$at" ] || return 0
+    if [ -r /proc/self/mountinfo ]; then found=$(cat /proc/self/mountinfo) || return 1; else found=$(mount) || return 1; fi
+    for part in "$at" "${at// /\\040}"; do
+        case "$found" in *" $part "*|*" $part/"*) return 1 ;; esac
+    done
+    found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
+}
+_rm_build_only() {
+    local w n=0 end_opts=0 home words
+    local plain='[-_./0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ]'
+    local re="^rm(( +$plain+(/\*)?)+) *(&& *([^&].*))?\$"
+    [ "$tool" = Bash ] && [[ $1 =~ $re ]] || return 1
+    REPLY=${BASH_REMATCH[5]}
+    read -ra words <<<"${BASH_REMATCH[1]}"
+    case "${HOME:-}" in /*) ;; *) return 1 ;; esac
+    if [ -z "$_rb_root" ]; then
+        _rb_cwd=$(jq -rs 'if length == 1 and (.[0].cwd | type) == "string" and ((.[0].tool_input | keys) - ["command", "description", "timeout", "run_in_background"]) == [] then .[0].cwd + "." else "" end' <<<"$input" 2>/dev/null) || return 1
+        case "$_rb_cwd" in *$'\n'*) return 1 ;; /*) ;; *) return 1 ;; esac
+        _rb_cwd=$(cd -P -- "${_rb_cwd%.}" 2>/dev/null && pwd -P && echo .) || return 1
+        _rb_cwd=${_rb_cwd%$'\n.'}
+        case "$_rb_cwd" in *$'\n'*) return 1 ;; esac
+        home=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) || return 1
+        _rb_root=$(_rb_git "$_rb_cwd" rev-parse --show-toplevel) || return 1
+        case "$_rb_root" in /?*) ;; *) return 1 ;; esac
+        case "$_rb_cwd/" in "$_rb_root"/*) ;; *) return 1 ;; esac
+        case "$home/" in "$_rb_root"/*) return 1 ;; esac
+    fi
+    for w in "${words[@]}"; do
+        if [ "$end_opts" = 0 ]; then
+            case "$w" in
+                --) end_opts=1; continue ;;
+                --recursive|--force|--verbose) continue ;;
+                -*) [[ $w =~ ^-[rRfv]+$ ]] || return 1; continue ;;
+            esac
+        fi
+        n=$((n + 1))
+        [ "$n" -le 16 ] && _rb_target "$w" || return 1
+    done
+    [ "$n" -ge 1 ]
+}
+_rb_root='' _rb_cwd=''
+while _rm_build_only "$cmd"; do
+    cmd=$REPLY
+    [ -n "$cmd" ] || exit 0
+done
+
 guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 
 _rm_scratch_only() {
@@ -115,78 +193,6 @@ _rm_scratch_only() {
 if _rm_scratch_only "$cmd"; then
     exit 0
 fi
-
-_rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=false -C "$@" 2>/dev/null; }
-_rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
-_rb_outputs=' dist build target coverage htmlcov '
-_rb_target() {
-    local p=$1 rel rest part at kind='' up found typed parts
-    case "$p" in */\*) p=${p%/\*} ;; */) p=${p%/} ;; esac
-    p=${p#./}
-    case "/${p#/}/" in *//*|*/./*|*/../*|*\**) return 1 ;; esac
-    typed=$p
-    case "$p" in /*) ;; *) p=$_rb_cwd/$p ;; esac
-    rel=${p#"$_rb_root"/}
-    [ "$rel" != "$p" ] || return 1
-    case "$typed" in /*) typed=$rel ;; esac
-    IFS=/ read -ra parts <<<"$typed"
-    for part in "${parts[@]}"; do
-        case "$_rb_caches" in *" $part "*) kind=${kind:-cache} ;; esac
-        case "$_rb_outputs" in *" $part "*) kind=output ;; esac
-    done
-    [ -n "$kind" ] || return 1
-    at=$_rb_root up=$_rb_root rest=$rel/
-    while [ -n "$rest" ]; do
-        part=${rest%%/*} rest=${rest#*/}
-        case "$part" in .[gG][iI][tT]) return 1 ;; esac
-        [ ! -d "$at" ] || up=$at
-        at=$at/$part
-        [ ! -L "$at" ] || return 1
-    done
-    [ "$(_rb_git "$up" rev-parse --show-toplevel)" = "$_rb_root" ] || return 1
-    found=$(_rb_git "$_rb_root" ls-files -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
-    if [ "$kind" = output ]; then
-        found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
-    fi
-    [ -e "$at" ] || return 0
-    found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
-}
-_rm_build_only() {
-    local w n=0 end_opts=0 home words
-    local plain='[-_./0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ]'
-    local re="^rm(( +$plain+(/\*)?)+) *(&& *([^&].*))?\$"
-    [ "$tool" = Bash ] && [[ $1 =~ $re ]] || return 1
-    REPLY=${BASH_REMATCH[5]}
-    read -ra words <<<"${BASH_REMATCH[1]}"
-    case "${HOME:-}" in /*) ;; *) return 1 ;; esac
-    if [ -z "$_rb_root" ]; then
-        _rb_cwd=$(jq -rs 'if length == 1 and (.[0].cwd | type) == "string" and ((.[0].tool_input | keys) - ["command", "description", "timeout", "run_in_background"]) == [] then .[0].cwd else "" end' <<<"$input" 2>/dev/null) || return 1
-        case "$_rb_cwd" in *$'\n'*) return 1 ;; /*) ;; *) return 1 ;; esac
-        _rb_cwd=$(cd -P -- "$_rb_cwd" 2>/dev/null && pwd -P) || return 1
-        home=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) || return 1
-        _rb_root=$(_rb_git "$_rb_cwd" rev-parse --show-toplevel) || return 1
-        case "$_rb_root" in /?*) ;; *) return 1 ;; esac
-        case "$_rb_cwd/" in "$_rb_root"/*) ;; *) return 1 ;; esac
-        case "$home/" in "$_rb_root"/*) return 1 ;; esac
-    fi
-    for w in "${words[@]}"; do
-        if [ "$end_opts" = 0 ]; then
-            case "$w" in
-                --) end_opts=1; continue ;;
-                --recursive|--force|--verbose) continue ;;
-                -*) [[ $w =~ ^-[rRfv]+$ ]] || return 1; continue ;;
-            esac
-        fi
-        n=$((n + 1))
-        [ "$n" -le 16 ] && _rb_target "$w" || return 1
-    done
-    [ "$n" -ge 1 ]
-}
-_rb_root='' _rb_cwd=''
-while _rm_build_only "$cmd"; do
-    cmd=$REPLY
-    [ -n "$cmd" ] || exit 0
-done
 
 cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]\n\r' '[:lower:];;')
 _bsnl=$'\\\n'
