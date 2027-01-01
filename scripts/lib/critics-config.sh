@@ -86,10 +86,10 @@ critics_config_resolve() {
     else
         base="${CRITICS_BASE_JSON:-}"
         if [ -z "$base" ]; then
-            base="$crdir/critics.json"
-            [ -f "$base" ] || [ ! -f "$crdir/../handover/critics.json" ] || base="$crdir/../handover/critics.json"
+            base="$crdir/../handover/critics.json"
+            [ -f "$base" ] || base="$crdir/critics.json"
             common=$(git -C "$_ccfg_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
-            for rel in scripts/cr/critics.json scripts/handover/critics.json; do
+            for rel in scripts/handover/critics.json scripts/cr/critics.json; do
                 [ -n "$common" ] || break
                 base_text=$(git --git-dir="$common" show "refs/heads/main:$rel" 2>/dev/null) || continue
                 base="${common%/.git}/$rel@main"; from_main=1
