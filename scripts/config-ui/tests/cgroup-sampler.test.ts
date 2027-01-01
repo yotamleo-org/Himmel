@@ -164,12 +164,14 @@ function busy(load: number, waited = load > 32 ? 12.4 : 0) {
   cpu(W, 100);
   cpu(C, 100);
   tick(o);
+  let stood = 1_000_000;
   const pass = (minutes = 1, over: Partial<Parameters<typeof tick>[0]> = {}) => {
     t += minutes * 60_000;
+    stood += waited * 1e6;
+    f.files.set(`${ROOT}/session.slice/cpu.pressure`, psiCpu(stood));
     return tick({ ...o, procs: readProcs(p), ...over });
   };
   f.files.set("/proc/loadavg", `${load} 40.00 20.00 90/900 1\n`);
-  f.files.set(`${ROOT}/session.slice/cpu.pressure`, psiCpu(1_000_000 + waited * 1e6));
   cpu(W, 100 + 60 * 14.2);
   cpu(C, 100 + 60 * 1.5);
   return { h, f, told, sent, pass, cpu };
@@ -404,7 +406,7 @@ linux("14719: without a stand-in the sampler itself starts the sender with the o
 });
 
 linux("14719: when memory is short the chief is told which agent holds most", () => {
-  const b = busy(5);
+  const b = busy(5, 12.4);
   shortOfMemory(b);
   b.f.files.set("/proc/loadavg", "60.00 9.00 9.00 1/900 1\n");
   b.pass(2);

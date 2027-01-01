@@ -518,7 +518,7 @@ describe("cgroup warden", () => {
     b.o.systemctl = (args) => {
       const [unit, ...props] = args.slice(args.indexOf("--runtime") + 1);
       if (!dirs[unit]) return true;
-      desk.push(args);
+      if (props.some((p) => p.startsWith("MemoryLow="))) desk.push(args);
       for (const p of props) if (p.startsWith("MemoryLow=")) writeFileSync(join(dirs[unit], "memory.low"), `${p.split("=")[1]}\n`);
       return true;
     };
