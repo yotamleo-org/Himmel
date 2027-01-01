@@ -882,8 +882,7 @@ stand_in_pools() {
     publish "$CASE_NAME"
 }
 short_waits() {
-    swap "$CLIENT" 'until_secs=1200 ' 'until_secs=3 '
-    swap "$CLIENT" 'until_secs=2400' 'until_secs=6'
+    swap "$CLIENT" 'sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"' 'SECONDS=$until'
     publish "$CASE_NAME"
 }
 answer_here() {
@@ -1287,9 +1286,9 @@ case_change_over() {
     check "change-over: an answer from a machine that is not clean afterwards counts" ran_at google
 }
 case_late_loss() {
-    stand_in_pools '-gt 2400 ]' '-gt 1 ]'
+    stand_in_pools '[ "$rc" != 0 ] || break' '[ "$rc" != 0 ] || break; SECONDS=2401'
     jobs_are ok
-    echo "3 255 lost" >"$STUB/google.does"
+    echo "0 255 lost" >"$STUB/google.does"
     ask google
     check "late-loss: too little time for the second place" nothing 75 "no result from a test machine (google: the run ended with exit 255; too little time is left for boat)"
     check "late-loss: Boat is not asked" asked 1 0
