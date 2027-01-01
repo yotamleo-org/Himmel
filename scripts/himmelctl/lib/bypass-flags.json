@@ -42,14 +42,6 @@
       "remedy": "BWIMC_ENGINE=ast claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "CADENCE_POWERSHELL_OK",
-      "hooks": [
-        "scripts/hooks/cadence-deny-powershell.sh"
-      ],
-      "bypasses": "Skips the \"cadence deny powershell\" guard (scripts/hooks/cadence-deny-powershell.sh).",
-      "remedy": "CADENCE_POWERSHELL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "CHIEF_CTL_ROLE_OK",
       "hooks": [
         "scripts/hooks/guard-chief-ctl-role.sh"
