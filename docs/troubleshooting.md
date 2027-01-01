@@ -38,13 +38,20 @@ Your agent wanted to run a command that can lose work for good. That command did
 not run, and nothing is broken. Often the agent reads the message and takes
 another way by itself. You can also tell it which one:
 
-| What was refused | What could be lost | The way out |
-| --- | --- | --- |
-| `git reset --hard` | Every change you have not committed | `git stash -u` puts the changes aside, and `git stash pop` brings them back. To take back the last commit and keep its changes: `git reset HEAD~1`. |
-| `git checkout -- <file>`, `git restore <file>` | Your changes in that file | `git stash push <file>`: the file is as it was, and the changes can still be brought back. |
-| `git clean -fd` | New files that Git does not know yet | `git clean -n` only lists them. Then delete the ones you name, one by one: `rm <file>`. |
-| `git push --force` | Commits of others on the server | `git push --force-with-lease origin <branch>`, on a branch of your own. |
-| `rm -r <folder>` | The folder and all that is in it | For a folder in Git: `git rm -r <folder>`. It stays in the history, and Git stops when a file in it has changes that are not committed. |
+- **`git reset --hard`** could lose every change you have not committed.
+  `git stash -u` puts the changes aside, and `git stash pop` brings them back.
+  To take back the last commit and keep its changes: `git reset HEAD~1`.
+- **`git checkout -- <file>`, `git restore <file>`** could lose your changes in
+  that file. `git stash push <file>`: the file is as it was, and the changes
+  can still be brought back.
+- **`git clean -fd`** could lose new files that Git does not know yet.
+  `git clean -n` only lists them. Then delete the ones you name, one by one:
+  `rm <file>`.
+- **`git push --force`** could lose commits of others on the server.
+  `git push --force-with-lease origin <branch>`, on a branch of your own.
+- **`rm -r <folder>`** could lose the folder and all that is in it. For a
+  folder in Git: `git rm -r <folder>`. It stays in the history, and Git stops
+  when a file in it has changes that are not committed.
 
 Do you want exactly the refused command? Read it, then type it in your own
 terminal. The check looks at the commands of the agent, never at yours.
