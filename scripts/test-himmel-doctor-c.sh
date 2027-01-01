@@ -3341,7 +3341,7 @@ dl_fresh; printf '{}\n' > "$dl/.claude/settings.json"
 dl_works "an uncommitted edit"
 dl_fresh; git -C "$t/up" tag -d v1.0.0 >/dev/null; git -C "$dl" tag -d v1.0.0 >/dev/null; git -C "$dl" checkout -q --detach HEAD~1
 dl_works "a detached HEAD on no tag"
-dl_fresh; printf '#!/bin/sh\nexit 0\n' > "$dl/.git/hooks/reference-transaction"
+dl_fresh; mkdir -p "$dl/.git/hooks"; printf '#!/bin/sh\nexit 0\n' > "$dl/.git/hooks/reference-transaction"
 dl_works "a git hook already set up"
 dl_fresh; dl_record "$dl" --scope user
 dl_works "an install recorded with the checkout as its target"
