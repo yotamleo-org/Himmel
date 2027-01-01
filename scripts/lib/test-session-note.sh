@@ -126,7 +126,7 @@ gitleaks() { cat >/dev/null; return 0; }
 hides() {
     local got
     got="$(printf '%s' "$2" | without_secrets "$sb")"
-    if [ "$got" = "$3" ]; then pass "private key: $1"; else fail "private key: $1 (got: $got)"; fi
+    if [ "$got" = "$3" ]; then pass "private key: $1"; else fail "private key: $1 (got: ${got:0:400})"; fi
 }
 hides "cut off at the end" "before
 $open
@@ -204,6 +204,40 @@ between
 $gone"
 words="$(awk 'BEGIN{for(i=0;i<4000;i++) print "an ordinary line of a long note"}')"
 hides "a long note after a cut key stays" "$open
+$body
+$words" "$gone
+$words"
+hides "a line of small letters is hidden" "$open
+abcdefghijklmnopqrstuvwx
+after" "$gone
+after"
+hides "a path after the first line stays" "grep -c '$open' /home/me/Documents/vault/notes/file.md
+grep -rn \"$open\" scripts/hooks/testdata/fixture.jsonl" "grep -c '$gone' /home/me/Documents/vault/notes/file.md
+grep -rn \"$gone\" scripts/hooks/testdata/fixture.jsonl"
+hides "the end of a here document stays" "cat <<EOF
+$open
+EOF
+after" "cat <<EOF
+$gone
+EOF
+after"
+hides "a word before a quoted last line stays" "see step2 \`$close\` there" "see step2 \`$gone\` there"
+hides "cut off at the start, in one line with written line breaks" "echo \"$(line 1)\\n$(line 2)\\nSh0rt=\\n$close\" > f" "echo \"$gone\" > f"
+hides "cut off at the start, line breaks turned into spaces" "before
+$(line 1) $(line 2) Sh0rt= $close" "before
+$gone"
+many="$(awk -v l="$(line 1)" 'BEGIN{for(i=0;i<3000;i++) print l}')"
+hides "many encoded lines far from a mark stay" "$words
+$many
+the words PRIVATE $(printf 'KEY') alone" "$words
+$many
+the words PRIVATE $(printf 'KEY') alone"
+token="$(awk 'BEGIN{for(i=0;i<50000;i++) printf "aB3dEfGhIjKlMnOpQrStUvWxYz0123456789aB3dEfGhIjKlMnOpQrStUvWx"}')"
+hides "one very long encoded line stays" "$token
+the words PRIVATE $(printf 'KEY') alone" "$token
+the words PRIVATE $(printf 'KEY') alone"
+words="$(awk 'BEGIN{for(i=0;i<170000;i++) print "an ordinary line of a long note"}')"
+hides "a very long text after a cut key stays" "$open
 $body
 $words" "$gone
 $words"
