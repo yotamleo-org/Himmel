@@ -727,8 +727,8 @@ has 'P2b own dangling row refused' "$P_OUT" 'drop: merge of PR #7102 unconfirmed
 lacks 'P2b other-key warning never pairs with settled own PR' "$P_OUT" 'PR #7101'
 [ ! -s "$P_GH_LOG" ] && [ ! -s "$P_PATH_GH_LOG" ] && pass 'P2b both gh logs empty' || fail 'P2b reached GitHub'
 for status in 'To Do' 'In Progress'; do
-    p_reset; MK_BARE=1 p_mk HIMMEL-11001 "$status"
-    p_run --why-ticket HIMMEL-11001
+    p_reset; MK_BARE=1 p_mk "$KP-11001" "$status"
+    p_run --why-ticket "$KP-11001"
     if [ "$status" = 'To Do' ]; then p_verdict 'P6(a)' 1; has 'P6(a) proof gate' "$P_OUT" 'no-proof:'
     else p_verdict 'P6(b)' 0; lacks 'P6(b) no proof gate' "$P_OUT" 'no-proof:'; fi
 done
@@ -1763,7 +1763,7 @@ done
 ow_kindrows() { printf '%s\n' "$1" | grep -cE "^$2${TAB}.*${KP}-(90|91)([^0-9]|\$)" || true; }
 
 ow_mirror u3
-ow_mk HIMMEL-91 "To Do" High '[]' '["v1.0.1"]' '[]' "a second ticket" "Edit scripts/lib/c91.sh only."
+ow_mk "$KP-91" "To Do" High '[]' '["v1.0.1"]' '[]' "a second ticket" "Edit scripts/lib/c91.sh only."
 ow_u3m="$OW_M"
 ow_u3out="$(ow_run --top 20 --dispositions --workers-from "$OW/fleet-u1.json")"
 for ow_kind in 'LOCAL' 'LOCAL\?' 'CLOUD' 'SERIES'; do
@@ -1774,7 +1774,7 @@ has "9335 U3: the dropped line counts the owner group" "$ow_u3out" "owner 2"
 has "9335 U3: the disposition of HIMMEL-90 says owner unknown" "$ow_u3out" "# disposition HIMMEL-90 owner unknown"
 ow_u3c="$(ow_run --top 20 --dispositions --workers-from "$OW/fleet-u4c.json")"
 has "9335 U3.ctl: a clean fleet lists HIMMEL-90" "$ow_u3c" "LOCAL${TAB}HIMMEL-90${TAB}"
-has "9335 U3.ctl: a clean fleet lists HIMMEL-91" "$ow_u3c" "LOCAL${TAB}HIMMEL-91${TAB}"
+has "9335 U3.ctl: a clean fleet lists $KP-91" "$ow_u3c" "LOCAL${TAB}$KP-91${TAB}"
 
 OW_M="$ow_u1m"
 ow_u1d="$(ow_run --why --workers-from "$OW/fleet-u1.json")"
@@ -1808,8 +1808,8 @@ rm -f "$GH_FAIL"
 OW_M="$ow_u1m"
 has "9335 U3.h3c: with gh failing HIMMEL-90 keeps the open-PRs-unknown reason" "$ow_h3c" "# drop HIMMEL-90 open PRs unknown"
 lacks "9335 U3.h3c: with gh failing HIMMEL-90 is not dropped as owner unknown" "$ow_h3c" "# drop HIMMEL-90 owner unknown"
-has "9335 U3.h3c2: with gh failing HIMMEL-91 keeps the open-PRs-unknown reason" "$ow_h3c" "# drop HIMMEL-91 open PRs unknown"
-lacks "9335 U3.h3c2: with gh failing HIMMEL-91 is not dropped as owner unknown" "$ow_h3c" "# drop HIMMEL-91 owner unknown"
+has "9335 U3.h3c2: with gh failing $KP-91 keeps the open-PRs-unknown reason" "$ow_h3c" "# drop $KP-91 open PRs unknown"
+lacks "9335 U3.h3c2: with gh failing $KP-91 is not dropped as owner unknown" "$ow_h3c" "# drop $KP-91 owner unknown"
 mkdir -p "$OW/h3d/bucket"; printf '# chief\n\n## Live state\n\n- priority: \n' > "$OW/h3d/bucket/chief.md"
 ow_mk HIMMEL-93 "To Do" High '[]' '["v1.0.1"]' '[]' "To Do with an owed next step" "Edit scripts/lib/s93.sh only."
 ow_h3d_pv="$(bash "$HERE/owe.sh" add --chief fixture --kind proof --key "$KP-93" --text validate --metadata '{"actor":"chief","action":"validate-proof"}' --bucket "$OW/h3d/bucket")"
@@ -3274,7 +3274,7 @@ FP="$WORK/s-fp/HIMMEL"
 mk HIMMEL-9101 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "fp parked resume" "Edit scripts/lib/fp-1.sh only."
 mk HIMMEL-9102 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked in ci" "Edit scripts/lib/fp-2.sh only."
 mk HIMMEL-9103 "IN CI" Medium '[]' '["v1.0.1"]' '[]' "fp parked merged in ci" "Edit scripts/lib/fp-3.sh only."
-mk HIMMEL-9104 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked high" "Edit scripts/lib/fp-4.sh only."
+mk "$KP-9104" "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked high" "Edit scripts/lib/fp-4.sh only."
 mk HIMMEL-9105 "To Do" Medium '[]' '["v1.0.1"]' '[]' "fp parked no scope" "Do something nice."
 mk HIMMEL-9106 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked stackable" "$APP"
 mk HIMMEL-9107 "To Do" High '[]' '["v1.0.1"]' '[]' "fp parked series sub-task" "Edit docs/handover/fp-7.md."
