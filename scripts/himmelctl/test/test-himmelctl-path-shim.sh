@@ -69,6 +69,13 @@ SHIM_CALL_LOG="$(winpath "$work/shim-calls.log")" SHIM_LABEL=A2 \
   || fail "caseA2: himmel alias did not dispatch to this checkout's bin.js"
 echo "ok: caseA2 himmel alias launcher dispatches like himmelctl"
 
+[ -x "$binA/himmel-secrets" ] || fail "caseA3: executable himmel-secrets command missing"
+mkdir -p "$fixtureA/scripts/lib"
+printf '#!/usr/bin/env bash\nprintf "%%s|" "$@"\n' > "$fixtureA/scripts/lib/himmel-secrets"
+[ "$("$binA/himmel-secrets" status "two words")" = 'status|two words|' ] \
+  || fail "caseA3: himmel-secrets did not run this checkout's script"
+echo "ok: caseA3 the himmel-secrets command runs this checkout's script"
+
 cp "$binA/himmelctl" "$work/himmelctl.before"
 cp "$binA/himmelctl.js" "$work/himmelctl-js.before"
 run_update "$fixtureA" "$binA" "$(winpath "$binA"):$PATH" >/dev/null
@@ -390,11 +397,11 @@ if command -v jq >/dev/null 2>&1; then
   [ -f "$ledK" ] || fail "caseK: no ledger written at $ledK"
   [ "$(jq -rs '.[0].op' "$ledK")" = "install-begin" ] || fail "caseK: first row is not install-begin"
   [ "$(jq -rs '.[-1] | .op + " " + .status' "$ledK")" = "install-end ok" ] || fail "caseK: session did not end ok"
-  [ "$(jq -rs '[.[] | select(.kind=="shim" and .op=="create" and .class=="code")] | length' "$ledK")" = "3" ] \
-    || fail "caseK: expected three shim create rows (himmelctl.js + himmelctl + himmel alias)"
+  [ "$(jq -rs '[.[] | select(.kind=="shim" and .op=="create" and .class=="code")] | length' "$ledK")" = "4" ] \
+    || fail "caseK: expected four shim create rows (himmelctl.js + himmelctl + himmel alias + himmel-secrets)"
   HIMMEL_PROVENANCE_DIR="$(winpath "$provK")" run_update "$fixtureK" "$binK" "$(winpath "$binK"):$PATH" >/dev/null
-  [ "$(jq -rs '[.[] | select(.kind=="shim" and .op=="replace" and .class=="code")] | length' "$ledK")" = "3" ] \
-    || fail "caseK: the re-run should record three shim replace rows"
+  [ "$(jq -rs '[.[] | select(.kind=="shim" and .op=="replace" and .class=="code")] | length' "$ledK")" = "4" ] \
+    || fail "caseK: the re-run should record four shim replace rows"
   [ "$(jq -rs '[.[] | select(.op=="install-begin")] | length' "$ledK")" = "2" ] || fail "caseK: each run should be its own session"
   [ -n "$(find "$provK/provenance-backups" -type f -name '*himmelctl*' 2>/dev/null | head -1)" ] \
     || fail "caseK: a replaced launcher should have a backup in the ledger dir"

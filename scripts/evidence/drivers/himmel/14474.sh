@@ -110,7 +110,7 @@ gate; refused "no GO"
 echo "2. a signed judge GO at the tip"
 ev_dir="$(bash scripts/judge-dir.sh 14474)" || fail "judge dir"
 printf 'class: other\nclass-reason: fixture\n\nthe fix at %s is right\n' "$tip" > "$ev_dir/ev.md"
-CLAUDE_CODE_SESSION_ID="11111111-2222-3333" bash scripts/handover/chief-kit/write-verdict.sh jq14474 GO "$tip" --branch feat/x --base main --evidence-file "$ev_dir/ev.md" --model claude-opus-5-5 --effort high > "$w/verdict.out" 2>&1 || fail "writing the verdict"
+CLAUDE_CODE_SESSION_ID="11111111-2222-3333" bash scripts/handover/write-verdict.sh jq14474 GO "$tip" --branch feat/x --base main --evidence-file "$ev_dir/ev.md" --model claude-opus-5-5 --effort high > "$w/verdict.out" 2>&1 || fail "writing the verdict"
 bash scripts/cr/review-round.sh judge-go --branch feat/x --head "$tip" > "$w/judge-go.out" 2>&1 || fail "judge-go refused the signed GO"
 echo "   judge-go took the signed GO"
 

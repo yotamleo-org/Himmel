@@ -153,7 +153,7 @@ bypass_honoured() {
     pid="${CLAUDE_PID:-}"
     case "$pid" in
         ''|*[!0-9]*) ;;
-        *) sess=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | awk 'prev == "-n" { print; exit } { prev = $0 }') || sess="" ;;
+        *) [ ! -r "/proc/$pid/cmdline" ] || sess=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | awk 'prev == "-n" { print; exit } { prev = $0 }') || sess="" ;;
     esac
     case "${HIMMEL_MAINTAINER_ACTION:-}" in ''|[!a-z]*|*[!a-z0-9-]*) via=launching-shell ;; *) via="$HIMMEL_MAINTAINER_ACTION" ;; esac
     audit_line=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" --arg session "$sess" --arg sid "$sid" \

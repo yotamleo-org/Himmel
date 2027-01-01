@@ -3,7 +3,8 @@
 # PLATFORM GUARD: Linux-only (tests inbox-send.sh).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/inbox-send.sh"
+REPO="$(cd "$HERE/../../.." && pwd)"
+SCRIPT="$REPO/scripts/handover/inbox-send.sh"
 
 # shellcheck source=scripts/lib/sha256-bin.sh
 . "$HERE/../../lib/sha256-bin.sh"
@@ -348,6 +349,12 @@ if [ "$rc" -eq 0 ] && [ "$ml_ok" -eq 1 ] && [ "$ml_inbox_lines" = "1" ] && [ "$m
 else
     fail "a multi-line --file ruling lands whole (rc=$rc ok=$ml_ok inbox_lines=$ml_inbox_lines doc_bullets=$ml_doc_bullets out='$out')"
 fi
+
+mkdir -p "$WORK/fwd/chief-kit"
+cp "$HERE/inbox-send.sh" "$WORK/fwd/chief-kit/"
+printf '#!/usr/bin/env bash\nprintf "%%s|" "$@"\nexit 77\n' > "$WORK/fwd/inbox-send.sh"
+fwd_out="$(bash "$WORK/fwd/chief-kit/inbox-send.sh" chief "a b" --token t)"; fwd_rc=$?
+if [ "$fwd_rc:$fwd_out" = "77:chief|a b|--token|t|" ]; then pass "the old path hands every argument and the exit code on"; else fail "the old path hands on (got $fwd_rc:$fwd_out)"; fi
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

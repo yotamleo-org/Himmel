@@ -84,6 +84,7 @@ case "$BUN_STUB_MODE" in
   hangonce) if [ "$n" -eq 1 ]; then printf '(fail) %0290d\n' 1 2 3 4; exec sleep 300; fi ;;
   failthenlive) if [ "$n" -eq 1 ]; then exit 1; fi; live_write ;;
   hang) exec sleep 300 ;;
+  crashlate) for i in {1..16}; do echo row; sleep 0.3; done; if [ "$n" -eq 1 ]; then exit 137; fi; exec sleep 300 ;;
   failhang) printf '(fail) a row\n'; exec sleep 300 ;;
   failthenhang) if [ "$n" -eq 1 ]; then printf '(fail) a row\nRan 1 test across 1 file\n'; exit 1; fi; exec sleep 300 ;;
   crashthenhang) if [ "$n" -eq 1 ]; then exit 1; fi; exec sleep 300 ;;
@@ -175,6 +176,8 @@ nr_case failthenhang "$tmp/stub.test.ts"
 nr_row absent 'D4 failed first, then stopped: no file'
 nr_case crashthenhang "$tmp/stub.test.ts"
 nr_row absent 'D4 crashed first without a (fail) line, then stopped: no file'
+nr_case crashlate "$tmp/stub.test.ts" BUN_TEST_TOTAL_S=30
+nr_row absent 'D4 killed by something else past its limit, then stopped: no file'
 nr_case hangthenlive "$tmp/stub.test.ts"
 nr_row absent 'D4 stopped first, then a live-state write: no file'
 nr_case hang "$tmp/stub.test.ts" NO_RESULT_DIR=
@@ -223,4 +226,4 @@ else
   nr_failed=1
 fi
 [ "$nr_failed" -eq 0 ] || exit 1
-printf '25 passed, 0 failed\n'
+printf '26 passed, 0 failed\n'

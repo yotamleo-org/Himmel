@@ -63,19 +63,17 @@ HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$HIMMEL_ROOT/scripts/lib/cadence-format.sh"
 # shellcheck source=../cadence-cron.sh
 . "$HIMMEL_ROOT/scripts/cadence-cron.sh" || exit 2
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$HIMMEL_ROOT/scripts/lib/crontab-locked-rmw.sh" || exit 2
 CRONTAB_BIN="${LIBRARIAN_CRONTAB:-crontab}"
 RUNNER_DIR="${LIBRARIAN_RUNNER_DIR:-${HOME:-}/.claude/librarian-cadence}"
 
 cron_read() {
-    local err
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
-    if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    err="$CRON_TAB"; CRON_TAB=""
-    case "$err" in
-        *"no crontab"*) return 0 ;;
-        *) echo "ERR librarian-cadence: cannot read the crontab: $err" >&2; return 1 ;;
-    esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" && { CRON_TAB=""; return 0; }
+    echo "ERR librarian-cadence: cannot read the crontab: $CRON_TAB" >&2; CRON_TAB=""; return 1
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 

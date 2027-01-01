@@ -176,7 +176,10 @@ check "C3b no false no-known-package claim"     "$(has "$FALSE_CLAIM" "$out")" "
 
 if [ "$HOST_ISOLATED_BASH" = 1 ]; then
 fx="$td/c3c"; mk_fixture "$fx"; mk_apt_cache_localized "$fx" "2.45.0-1ubuntu0.3"; mk_apt_get "$fx" 0
-out=$( PATH="$fx/bin" LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8 LANGUAGE=de_DE.UTF-8 ensure_tools gh 2>&1 )
+out=$(
+    export LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8 LANGUAGE=de_DE.UTF-8
+    PATH="$fx/bin" ensure_tools gh 2>&1
+)
 check "C3c gh installed under a localized apt-cache" "$(installed_in "$fx" gh)" "yes"
 check "C3c exactly one apt-get install call"          "$(count_calls "$fx" '^apt-get install')" "1"
 check "C3c no false no-known-package claim"           "$(has "$FALSE_CLAIM" "$out")" "no"
