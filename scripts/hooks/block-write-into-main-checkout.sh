@@ -3832,7 +3832,7 @@ _bwimc_shell_owns_cflag() {
                 end=$((end - idx + ${#split[@]})); idx=0; prev=""
                 continue ;;
         esac
-        _tolower_ascii "${w##*/}"; name="${_TOLOWER_OUT%.exe}"
+        _tolower_ascii "${w##*/}"; name=$_TOLOWER_OUT
         case "$name" in
             bash | sh | zsh | dash | ksh)
                 case "$prev" in -u | -g | -I | -a | -C | -D | -U | --user | --group) prev=""; continue ;; esac
