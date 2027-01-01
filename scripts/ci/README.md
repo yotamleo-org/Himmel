@@ -44,7 +44,7 @@ a `package.json` changes; a new weakness in an unchanged package shows in the fu
 
 The picker starts changed tests, nearby tests named for a changed file, package and Go tests,
 and the checks listed in `pick-tests.tsv`. It reads `tree-invariant-suites.txt` too (its rows
-marked `added` count for new files, seen against `PICK_BASE`), without the slow suites that `main-tree-checks.yml` leaves out. It also starts tests that mention a changed or deleted
+marked `added` count for new, deleted and renamed files, seen against `PICK_BASE`), without the slow suites that `main-tree-checks.yml` leaves out. It also starts tests that mention a changed or deleted
 file by its path from the repository root. A file name alone counts only in the same folder
 or its `test/` or `tests/` folder. This local rule also applies to files at the root.
 

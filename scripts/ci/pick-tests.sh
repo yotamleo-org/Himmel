@@ -4,9 +4,9 @@ set -uo pipefail
 table="${PICK_TABLE:-${BASH_SOURCE[0]%.sh}.tsv}"
 [ -r "$table" ] || { echo "pick-tests: cannot read $table" >&2; exit 2; }
 here=$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 2
-added=""
+moved=""
 if [ -n "${PICK_BASE:-}" ]; then
-    added=$(git -c core.quotePath=false diff --name-only --diff-filter=A --no-renames "$PICK_BASE" "${PICK_TREE:-HEAD}") || exit 2
+    moved=$(git -c core.quotePath=false diff --name-only --diff-filter=AD --no-renames "$PICK_BASE" "${PICK_TREE:-HEAD}") || exit 2
 fi
 tree_suites=$(awk -F'\t' '
     FILENAME == ARGV[1] {
@@ -15,10 +15,10 @@ tree_suites=$(awk -F'\t' '
         else if (on) { gsub(/ /, ""); slow[$0] = 1; left++ }
         next
     }
-    FILENAME == ARGV[2] { if ($0 != "") added[$0]; next }
+    FILENAME == ARGV[2] { if ($0 != "") moved[$0]; next }
     /^[ \t]*(#|$)/ || $1 in slow { next }
     $3 == "added" {
-        for (path in added) if (path ~ $2) {
+        for (path in moved) if (path ~ $2) {
             exact = path; gsub(/[][\\.^$*+?(){}|]/, "\\\\&", exact)
             print "^" exact "$\t" $1 "\twide"
         }
@@ -26,7 +26,7 @@ tree_suites=$(awk -F'\t' '
     }
     { print $2 "\t" $1 "\twide"; rows++ }
     END { if (!left || !rows) exit 1 }
-' "$here/../../.github/workflows/main-tree-checks.yml" <(printf '%s\n' "$added") "$here/tree-invariant-suites.txt") ||
+' "$here/../../.github/workflows/main-tree-checks.yml" <(printf '%s\n' "$moved") "$here/tree-invariant-suites.txt") ||
     { echo "pick-tests: cannot read the quick suites of tree-invariant-suites.txt" >&2; exit 2; }
 if [ -n "${PICK_TREE:-}" ]; then
     tree=$(git -c core.quotePath=false ls-tree -r --full-tree --name-only "$PICK_TREE") || exit 2

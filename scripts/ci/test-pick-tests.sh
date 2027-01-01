@@ -241,10 +241,18 @@ in_copy() {
 objects=$(git -C "$repo" rev-parse --path-format=absolute --git-path objects)
 before=$(in_copy git write-tree) && blob=$(echo 'echo new' | in_copy git hash-object -w --stdin) &&
     in_copy git update-index --add --cacheinfo "100755,$blob,$new_hook" && after=$(in_copy git write-tree) || exit 2
-got=$(in_copy env PICK_BASE="$before" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
-for want in scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh; do
-    if grep -qxF "$want" <<< "$got"; then pass "a new hook starts $want"; else fail "a new hook does not start $want"; fi
-done
+in_copy git update-index --force-remove "$new_hook" && in_copy git update-index --add --cacheinfo "100755,$blob,scripts/lib/picker-moved-hook.sh" &&
+    renamed=$(in_copy git write-tree) || exit 2
+starts_hook_suites() {
+    local what=$1 base=$2 to=$3 want; shift 3
+    got=$(in_copy env PICK_BASE="$base" PICK_TREE="$to" bash "$pick" "$@" 2> /dev/null | cut -f1)
+    for want in scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh; do
+        if grep -qxF "$want" <<< "$got"; then pass "$what starts $want"; else fail "$what does not start $want"; fi
+    done
+}
+starts_hook_suites "a new hook" "$before" "$after" "$new_hook"
+starts_hook_suites "a deleted hook" "$after" "$before" "$new_hook"
+starts_hook_suites "a hook renamed out of the folder" "$after" "$renamed" "$new_hook" scripts/lib/picker-moved-hook.sh
 got=$(in_copy env PICK_BASE="$after" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
 if [ -n "$got" ] && ! grep -qxF scripts/hooks/bench-hook-stack.test.mjs <<< "$got"; then pass "a changed hook is not taken for a new one"; else fail "a changed hook is taken for a new one: $got"; fi
 if in_copy env PICK_BASE=no-such-base PICK_TREE="$after" bash "$pick" "$new_hook" > /dev/null 2>&1; then fail "an unknown base went green"; else pass "an unknown base stops the pick"; fi
