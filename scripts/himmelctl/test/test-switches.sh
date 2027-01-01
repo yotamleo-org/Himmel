@@ -252,13 +252,14 @@ check "and the shown command switches it off there" [ "$(by_station json_get gua
 printf '{}' > "$HOME/.himmel/config.json"
 mkdir -p "$W/nojq"
 for tool in bash node git grep env dirname cat; do ln -s "$(command -v "$tool")" "$W/nojq/$tool"; done
-check "without jq the list shows what the check itself reads" [ "$(PATH="$W/bin:$W/nojq" by_station json_get guard:worktree-ceiling state)" = off ]
+check "without jq the list shows what the check itself reads" [ "$(PATH="$W/bin:$W/nojq" ACCOUNT_HOME="$HOME" NODE_OPTIONS="--require=$W/account.cjs" by_station json_get guard:worktree-ceiling state)" = off ]
 mkdir -p "$W/nobash"
 for tool in node git env; do ln -s "$(command -v "$tool")" "$W/nobash/$tool"; done
 ALT="$(command -v bash)"
 printf '#!%s\nPATH=%q exec %q "$@"\n' "$ALT" "$PATH" "$ALT" > "$W/alt-bash"; chmod +x "$W/alt-bash"
 NODE="$(command -v node)"
-OUT="$(HIMMELCTL_BASH="$W/alt-bash" HIMMEL_CONFIG_DIR="$W/station" PATH="$W/nobash" "$NODE" "$BIN" switches --json 2>/dev/null \
+OUT="$(HIMMELCTL_BASH="$W/alt-bash" HIMMEL_CONFIG_DIR="$W/station" PATH="$W/nobash" \
+    ACCOUNT_HOME="$HOME" NODE_OPTIONS="--require=$W/account.cjs" "$NODE" "$BIN" switches --json 2>/dev/null \
     | "$NODE" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).find((r)=>r.id==="guard:worktree-ceiling").state)')"
 check "the bash named in HIMMELCTL_BASH reads the older setting" [ "$OUT" = on ]
 rm "$W/station/config.json"; mkfifo "$W/station/config.json"
