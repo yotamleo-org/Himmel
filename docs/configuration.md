@@ -748,7 +748,7 @@ sites are changed here.
 | DeepSeek launcher | `DEEPSEEK_API_KEY` |
 | OpenRouter launcher, `lanes/openrouter-cost.sh` | `OPENROUTER_API_KEY` |
 | CR policy readers | `CR_PROFILE`, `CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK`, `HIMMEL_DOC_FRESHNESS` as required by each reader; `pr-check-env.sh` permits only those plus `CR_CLAUDE_AGENTS` |
-| Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop, worker-timeline and worker-relaunch additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
+| Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
 | Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER` |

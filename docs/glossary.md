@@ -194,11 +194,9 @@ Session names carry the role, and tooling reads it back:
 | `-N<k>-` | a worker (session `<TICKET>-N<k>-<slug>`, doc `<TICKET>-N<k>-<slug>-<date>-RESUME.md`, label `N<k>`, a successor `N<k>b` is a distinct session; the legacy `…-leg[N]<k>-…` doc spelling is still read — `scripts/lib/worker-identity.sh`) |
 | `-judge-<qid>` | a judge session (`HIMMEL-<ticket>-judge-<qid>`) |
 
-The scorecard classifiers (`scripts/lanes/bench/scorecard/`) read a worker from
-`scripts/lib/worker-identity.sh` (so a worker whose slug says `console` is still a
-worker), key a chief and a relay on the `-console` (or `-chief`) and `-relay` substrings, and
-count an untitled session as `unattributed`; `verdict-template.md` keys on
-`-judge-<qid>`. Renaming a suffix silently misclassifies burn data.
+Tools read a worker from `scripts/lib/worker-identity.sh` (so a worker whose slug
+says `console` is still a worker); `verdict-template.md` keys on `-judge-<qid>`.
+Renaming a suffix silently breaks that reading.
 
 ## Lane
 

@@ -85,7 +85,6 @@ scripts/trust/	guards
 scripts/upstream/	install
 scripts/upstreams/	install
 scripts/usage/	lanes
-scripts/vault/	luna
 scripts/verify/	evidence
 scripts/vm/	vms
 scripts/web/	luna

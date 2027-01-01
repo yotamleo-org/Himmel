@@ -1026,6 +1026,10 @@ session for its context fill.
 - `1m` → append `[1m]` to the model id **where the id accepts it**.
 - `standard` → no suffix.
 
+Looking for a missing `[1m]` in the model id, instead of reading the launch's `--context`,
+is not equivalent because Fable-family launches can strip that suffix while
+still receiving `--autocompact auto`.
+
 **Method for everything below** (2026-09-07, zero API spend): throwaway sessions
 launched with a per-session `--settings` overlay whose `statusLine` command was
 `cat > <file>`, with no prompt ever sent. That captures Claude Code's own

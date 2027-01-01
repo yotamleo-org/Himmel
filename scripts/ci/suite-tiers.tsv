@@ -702,19 +702,6 @@ scripts/install/test-observability-grafana-manifest.sh	pr	static-gate
 scripts/install/test-observability-stack-manifest.sh	pr	static-gate
 scripts/install/test-operator-profile-staleness.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/install/test-scan-duplicates.sh	local	behaviour suite, new
-scripts/lanes/bench/scorecard/fixtures/dead-parts/basic-repo/test-caller.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/bench/scorecard/test-agg-burn.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/bench/scorecard/test-dead-parts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/bench/scorecard/test-extra-metrics.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/bench/scorecard/test-fleet-scorecard.sh	local	new since the audit, behaviour suite
-scripts/lanes/bench/scorecard/test-ledger-metrics.sh	pr	static-gate
-scripts/lanes/bench/scorecard/test-worker-over-by-day.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/bench/scorecard/test-worker-relaunch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/bench/scorecard/test-merged-count.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/bench/scorecard/test-scorecard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/bench/scorecard/test-tool-usage.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/srt-poc/test-push-wrapper.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/lanes/srt-poc/test-recorded-run.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-ceiling-conformance.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-keep-floor-xfail.sh	pr	guard
 scripts/lanes/test-keep-floor.sh	pr	guard

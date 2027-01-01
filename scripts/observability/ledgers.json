@@ -517,8 +517,6 @@
         "scripts/handover/worker-timeline.sh",
         "scripts/himmel-doctor.sh",
         "scripts/hooks/check-cr-before-push.sh",
-        "scripts/lanes/bench/scorecard/fleet-scorecard.sh",
-        "scripts/lanes/bench/scorecard/ledger-metrics.sh",
         "scripts/lib/cr-first-release.sh",
         "scripts/lib/model-family.cjs",
         "scripts/lib/outside-contributors.sh",
