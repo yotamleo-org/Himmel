@@ -562,7 +562,7 @@ scripts/lib/test-ensure-workspace-trust.sh	mktemp	1
 scripts/lib/test-env-append.sh	mktemp	1
 scripts/lib/test-fix-qmd-stub.sh	mktemp	1
 scripts/lib/test-fixture-trap-clean.sh	errexit	1
-scripts/lib/test-fixture-trap-clean.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-fixture-trap-clean.sh	gnu-flag	4	The fixture proof checks that the Linux holder has no child and stops after readiness is removed. Its procfs observations run only on Linux at scripts/lib/test-fixture-trap-clean.sh:73.
 scripts/lib/test-forge-contract.sh	mktemp	1
 scripts/lib/test-forge.sh	mktemp	1
 scripts/lib/test-go-gate.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -591,7 +591,7 @@ scripts/lib/test-setup-wire.sh	mktemp	1
 scripts/lib/test-shared-branch-lock.sh	mktemp	1
 scripts/lib/test-suite-bwrap.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-telemetry.sh	mktemp	1
-scripts/lib/test-ticket-status.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-ticket-status.sh	gnu-flag	5	The live-session fixtures read Linux process names to check ticket ownership. Procfs availability selects the corresponding cases at scripts/lib/test-ticket-status.sh:203 and :1126.
 scripts/lib/test-tracker-contract.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-unchecked-mktemp.sh	mktemp	126
 scripts/lib/test-unwire-pretooluse-hooks.sh	mktemp	1
