@@ -238,7 +238,7 @@ function desktopTop(p: Probes, dirs: string[], used: Record<string, number>, pre
   if (!prev || !(grew(dir) > 0)) return null;
   const worked = (x: { pid: string; ticks: number }) => x.ticks - (before.get(x.pid) ?? 0);
   const most = all.filter((x) => x.dir === dir).sort((a, b) => worked(b) - worked(a))[0];
-  return { name: /^[\w.-]+$/.test(most?.name ?? "") ? most.name : "a desktop program", threads: grew(dir) / 1000 / (now - Date.parse(prev.ts)) };
+  return { name: /^[\w. -]+$/.test(most?.name ?? "") ? most.name : "a desktop program", threads: grew(dir) / 1000 / (now - Date.parse(prev.ts)) };
 }
 
 export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row, procs: Procs = readProcs(p)): Row & { batch_capped: boolean; counts: Record<string, number> } {
@@ -426,7 +426,7 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
   if (wanted < threads / 4 && (load <= threads || load - wanted > threads)) return [];
   const waited = waits.length ? `The desktop waited ${Math.max(...waits).toFixed(1)} of the last ${Math.round(span)} seconds.` : "How long the desktop waited is not known.";
   const most = cur.desktop_top as { name: string; threads: number } | null | undefined;
-  const biggest = most && most.threads > used[0].threads ? ` The biggest program of all is ${most.name} with ${most.threads.toFixed(1)} threads, not an agent.` : "";
+  const biggest = most && most.threads > Math.max(...used.map((u) => u.threads)) ? ` The biggest program of all is ${most.name} with ${most.threads.toFixed(1)} threads, not an agent.` : "";
   const top = used.slice(0, 3).filter((u, i) => i === 0 || u.wants >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)} and ${u.active}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
   return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited}${biggest} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
 }
