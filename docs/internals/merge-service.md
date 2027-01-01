@@ -38,8 +38,7 @@ answer, with the reviewer, the model and what was said, a tab between them.
 
 `add` refuses when GitHub has another version, when the change clashes with main, when it makes the sums in
 `core/internal/guards/ported.sha256` worse than on main, or when it touches a path of `scripts/ci/ci-trust-paths.txt`
-and no guard reader is named. The builder waits for the end with `merge-green.sh wait <pr>`: it says "is on main", or
-"came back" with the reason. Otherwise it writes the note:
+and no guard reader is named. Otherwise it writes the note:
 
 ```text
 <full version>
@@ -47,6 +46,8 @@ reader <model>: none
 judge <model>: none
 guard reader <model>: none
 ```
+
+The builder waits for the end with `merge-green.sh wait <pr>`: it says "is on main", or "came back" with the reason.
 
 ## The folder `~/.himmel/state/merge-green/`
 
