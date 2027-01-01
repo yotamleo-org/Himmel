@@ -77,7 +77,7 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 machine_pid=""
+failed=0 tests_at=none tested=0 linted=0 machine_pid=""
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
 pass() { printf 'PASS %s\n' "$1"; }
 tmp=$(tmpdir) || die "no scratch directory"
@@ -170,6 +170,25 @@ choose_tests() {
     ' "$tmp/changed" "$tmp/durations" "$tmp/picked" "$tmp/tree"
 }
 left_to_github() { printf 'NOTE tests: %s; GitHub runs them on the pull request or at night\n' "$1"; }
+lint_open() { printf 'NOTE lint: NOT RUN, %s; GitHub runs it on the pull request and may refuse the change\n' "$1"; }
+no_answer() {
+    [ "$tests_at" != github ] || left_to_github "$1"
+    lint_open "$1"
+}
+judge_lint() {
+    local log=$tmp/out/logs/changed-lines.log
+    case "$1:$2" in
+        pass:*) linted=1; pass lint ;;
+        red:1)
+            if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$log"; then
+                linted=1
+                fail lint "GitHub will refuse these lines:"
+                awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$log" | head -n 200 | sed 's/^/    /'
+            else lint_open "it broke off there ($(grep -m 1 '^FAIL ' "$log" | cut -c1-200))"; fi ;;
+        red:2) lint_open "$(grep . "$log" | tail -n 1 | cut -c1-200)" ;;
+        *) lint_open "${3:-no result there}" ;;
+    esac
+}
 show_red() {
     local log=${1//\//_}.log
     if [ -f "$tmp/out/logs/$log" ]; then tail -n 40 "$tmp/out/logs/$log"
@@ -196,8 +215,8 @@ run_tests() {
     : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { fail tests "the tests of this change cannot be chosen"; return; }
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
-    if [ ! -s "$tmp/jobs" ]; then pass "tests (none for a rented machine)"; return; fi
-    tests_at=github
+    if [ -s "$tmp/jobs" ]; then tests_at=github; else pass "tests (none for a rented machine)"; fi
+    printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { fail lint "cannot ask for it"; return; }
     bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --jobs-file "$tmp/jobs" --jobs 8 --js-jobs 4 \
         --boat-secs 440 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
     machine_pid=$!
@@ -206,7 +225,7 @@ run_tests() {
         elif [ "$waited" -ge 60 ] && ! grep -qE '^boat-pool: (started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
         if [ -n "$why" ]; then
             end_machine
-            left_to_github "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
+            no_answer "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
             return
         fi
         sleep 1
@@ -216,11 +235,12 @@ run_tests() {
     machine_pid=""
     if [ "$rc" = 2 ]; then fail tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
     if [ "$rc" != 0 ]; then
-        left_to_github "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
+        no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
         return
     fi
-    tests_at=boat
+    [ "$tests_at" != github ] || tests_at=boat
     while IFS=$'\t' read -r name verdict code _ why; do
+        if [ "$name" = changed-lines ]; then judge_lint "$verdict" "$code" "$why"; continue; fi
         case "$verdict:$code" in
             pass:*) tested=$((tested + 1)) ;;
             red:125)
@@ -261,6 +281,10 @@ if [ "$failed" = 0 ]; then
     if [ "$tests_at" = github ] || [ -s "$tmp/open" ] || [ -s "$tmp/rest" ]; then
         word="UPLOAD ALLOWED, TESTS NOT RUN:"
         [ "$tested" = 0 ] || word="UPLOAD ALLOWED, SOME TESTS NOT RUN:"
+    fi
+    if [ "$linted" = 0 ]; then
+        [ "$word" != GREEN ] || word="UPLOAD ALLOWED:"
+        word="${word%:}, LINT NOT RUN:"
     fi
     echo "$word $branch at ${tip:0:12} in ${SECONDS}s"
 else

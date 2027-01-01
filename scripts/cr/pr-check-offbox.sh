@@ -343,6 +343,7 @@ judge_other() {
     elif [ "$1" = fast ] && ! grep -qE $'^status\t(complete|partial)$' "$to/fast/record"; then row "$2" red 125 - "exit 0, but its record is not complete or partial"
     elif [ "$1" = commands ] && grep -q '^FAIL ' "$log"; then row "$2" red 125 - "exit 0, but the log has a FAIL line"
     elif [ "$1" = commands ] && [ "$(grep -cE '^OK documented commands: [1-9][0-9]* rows' "$log")" != 1 ]; then row "$2" red 125 - "stopped early"
+    elif [ "$1" = lint ] && ! grep -q '^PASS ' "$log"; then row "$2" red 125 - "stopped early"
     else row "$2" pass 0 - ""
     fi
 }
@@ -390,7 +391,7 @@ judge_answer() {
         while IFS=$'\t' read -r kind name sign; do
             case "$kind" in
                 js) judge_js "$name" "$sign" ;;
-                fast | commands) judge_other "$kind" "$name" ;;
+                fast | commands | lint) judge_other "$kind" "$name" ;;
                 replay) judge_replay "$name" ;;
             esac
         done <"$sent/jobs"
@@ -431,7 +432,7 @@ if [ "$mode" = batch ]; then
     [ -s "$tmp/list" ] || refuse "no suite may leave the station for this head"
 else
     cut -f 2 "$jobs_file" >"$tmp/list" || refuse "cannot read the jobs"
-    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^((shell|js|fast|commands)\t[A-Za-z0-9._/@+-]+|replay\tmodel-replay)$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
+    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^((shell|js|fast|commands|lint)\t[A-Za-z0-9._/@+-]+|replay\tmodel-replay)$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
     ! grep -q $'^replay\t' "$jobs_file" || [ "$order" = boat ] || refuse "the replay job goes only to Boat, so nothing is sent"
 fi
 

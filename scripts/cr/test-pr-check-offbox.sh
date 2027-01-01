@@ -105,6 +105,9 @@ mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"
     js_file good-vitest.test.ts "      Tests  2 passed (2)"
     js_file early-vitest.test.ts "      Tests  1 passed (3)" "Error: process.exit unexpectedly called"
     printf 'complete 0\n' >"$WORK/tree/fast.txt" && printf 'ok   one command\nOK documented commands: 1 rows, every row passes the chain\n' >"$WORK/tree/commands.txt" || return 1
+    printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse -q --verify HEAD^2 >/dev/null && [ "$2" = HEAD^1 ] || exit 2' \
+        '! git diff "$2" HEAD | grep "^+.*made-up fault" || { echo "FAIL one (exit 1):"; exit 1; }' \
+        '[ ! -f says-nothing.txt ] || exit 0' 'echo "PASS one"' '! git cat-file -e HEAD^1:clash.txt 2>/dev/null || echo "on the newer main"' >"$WORK/tree/scripts/ci/lint-changed.sh" || return 1
     (
         cd "$WORK/tree" && mkdir templates marketplace packaging && touch templates/kept marketplace/kept packaging/kept && printf '*.log\n' >.gitignore && echo helper >helper.txt && echo kept >kept.log && ln -s helper.txt link.txt &&
             printf '#!/bin/sh\n' >run-me && chmod +x run-me && chmod +x "$T"/*.sh &&
@@ -786,6 +789,7 @@ jobs_are() {
         case "$j" in
             fast) printf 'fast\tfast-local\n' ;;
             commands) printf 'commands\tdocumented-commands\n' ;;
+            lint) printf 'lint\tchanged-lines\n' ;;
             replay) printf 'replay\tmodel-replay\n' ;;
             *.ts | *.mjs) printf 'js\t%s\n' "$T/$j" ;;
             *) printf 'shell\t%s\n' "$T/test-$j.sh" ;;
@@ -798,7 +802,7 @@ ask() {
     shift
     client run --mode all --order "$order" --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --jobs-file "$CASE/jobs" --jobs 2 --js-jobs 2 --out "$OUT" "$@"
 }
-job_name() { case "$1" in replay) echo model-replay ;; fast) echo fast-local ;; commands) echo documented-commands ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
+job_name() { case "$1" in replay) echo model-replay ;; fast) echo fast-local ;; commands) echo documented-commands ;; lint) echo changed-lines ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
 says() { [ "$(awk -F '\t' -v name="$(job_name "$1")" '$1 == name { print $2, $3, $5 }' "$OUT/verdicts")" = "$2 $3 ${4:-}" ]; }
 ran_at() { [ "$rc" = 0 ] && [ "$(cat "$OUT/place")" = "$1" ]; }
 nothing() { [ "$rc" = "$1" ] && [ "$(grep '^OFFBOX none: ' "$CASE/err")" = "OFFBOX none: $2" ] && [ -z "$(ls -A "$OUT")" ]; }
@@ -1785,6 +1789,35 @@ case_red_jobs() {
     check "red-jobs: a fast record that is not whole" says fast red 125 "exit 0, but its record is not complete or partial"
     check "red-jobs: documented commands with exit 1" says commands red 1
 }
+case_lint_job() {
+    real_places
+    jobs_are ok lint
+    write note.txt fine
+    ask google
+    check "lint-job: a clean change passes" says lint pass 0
+    check "lint-job: it is compared with its base" test "$(grep -c '^on the newer main$' "$OUT/logs/changed-lines.log")" = 0
+    check "lint-job: the test beside it passes" says ok pass 0
+    own_anchor
+    git -C "$ANCHOR" fetch -q "$WORK/public.git" main && git -C "$ANCHOR" reset -q --soft FETCH_HEAD && mkdir -p "$ANCHOR/scripts/ci" &&
+        cp "$WORK/tree/scripts/ci/lint-changed.sh" "$ANCHOR/scripts/ci/" && echo main >"$ANCHOR/clash.txt" || exit 1
+    publish "$CASE_NAME"
+    jobs_are lint
+    ask google
+    check "lint-job: a newer main passes" says lint pass 0
+    check "lint-job: it is compared with the newer main" grep -qx 'on the newer main' "$OUT/logs/changed-lines.log"
+    write says-nothing.txt ''
+    ask google
+    check "lint-job: exit 0 without a word is no pass" says lint red 125 "stopped early"
+    write fault.txt 'a made-up fault'
+    ask google
+    check "lint-job: a finding is red" says lint red 1
+    check "lint-job: the finding is here" grep -q '^+a made-up fault' "$OUT/logs/changed-lines.log"
+    write clash.txt other
+    ask google
+    check "lint-job: a clash with main is no finding" says lint red 2
+    check "lint-job: the clash is named" grep -q '^the change cannot be merged with main at ' "$OUT/logs/changed-lines.log"
+    check "lint-job: the machine is clean" clean_machine "$M1"
+}
 case_own_lines() {
     real_places
     jobs_are forged ok stays
@@ -2584,7 +2617,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

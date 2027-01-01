@@ -43,16 +43,17 @@ It names everything that is red in one go:
 3. the secret scan and the scan for private text, over the files, the messages, the title
    and the text.
 
-ShellCheck and the lints of the changed lines are not run here: GitHub's `lint` job runs
-them on every pull request.
-
-Only when these are green it runs the tests of the touched piece on a rented machine.
-`scripts/ci/pick-tests.sh` chooses them. Without a free machine within a minute, and for a
+Only when these are green it asks for a rented machine. There it runs the lints of the
+changed lines (`scripts/ci/lint-changed.sh`, ShellCheck among them) on a merge of the change
+with main, as GitHub's `lint` job does, and the tests of the touched piece. Neither runs on
+your computer. A red lint makes the check red and shows the finding.
+`scripts/ci/pick-tests.sh` chooses the tests. Without a free machine within a minute, and for a
 suite that takes longer than 90 seconds, it says so and leaves the tests to GitHub, where
-they run on the pull request.
+they run on the pull request. The lint is left to GitHub too when no machine gives an answer.
+Main is the commit of the himmel copy in use, or the base of the branch when that is newer.
 
-The last line says `GREEN` when every chosen test ran and passed, and `UPLOAD ALLOWED, TESTS
-NOT RUN` or `SOME TESTS NOT RUN` when GitHub has to run them.
+The last line says `GREEN` when the lint and every chosen test ran and passed, and `UPLOAD
+ALLOWED, TESTS NOT RUN`, `SOME TESTS NOT RUN` or `LINT NOT RUN` when GitHub has to run them.
 
 A green check writes a record for this exact commit. The push hook asks for it, and
 opening the pull request also needs the same title and text. After a new commit, run the
