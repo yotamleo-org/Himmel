@@ -2,6 +2,7 @@
 # scripts/where-are-we/statusline-rollup.sh — detached, lock-gated epic-rollup cache refresh for the status line.
 # CLI: statusline-rollup.sh --key KEY --out CACHE_FILE [--jira-cmd "CMD"]
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "statusline-rollup.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 # shellcheck source=../lib/prim.sh
 . "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/prim.sh" || exit 2
@@ -71,7 +72,7 @@ write_cache() {
 get_rc=0
 getjson="$(run_jira get "$key" --json)" || get_rc=$?
 if [ "$get_rc" -ne 0 ]; then exit 0; fi
-epic="$(printf '%s' "$getjson" | HOME=/dev/null jq -r '.fields.parent.key // empty' 2>/dev/null || true)"
+epic="$(printf '%s' "$getjson" | jq -r '.fields.parent.key // empty' 2>/dev/null || true)"
 
 if [ -z "$epic" ]; then
     write_cache "" 0 0
