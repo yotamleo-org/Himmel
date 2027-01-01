@@ -310,5 +310,11 @@ ttrun "$WORK/emptyroot"
 check "two-token control: an empty root exits 0" "0" "$rc"
 has "two-token control: with no read token the runs read logs tok=main" '^tok=main argv=run list ' "$ttlog"
 
+git init -q "$WORK/other"
+git -C "$WORK/other" remote add origin https://github.com/other/repo.git
+: > "$WORK/gh-slug.log"
+(unset HIMMEL_REPO; GIT_DIR="$WORK/other/.git" STUB_GH_LOG="$WORK/gh-slug.log" bash "$PS" >/dev/null 2>&1)
+hasnt "a GIT_DIR from the caller does not choose the repository that is read" 'other/repo' "$(cat "$WORK/gh-slug.log")"
+
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; }
 echo "$fails FAILED"; exit 1
