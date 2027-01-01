@@ -44,7 +44,7 @@ cp "$SRC/scripts/hooks/lib/anchor-bytes.sh" "$ORIGIN/scripts/hooks/lib/"
 # shellcheck disable=SC2016 # written verbatim into the fixture
 printf '%s\n' '#!/usr/bin/env bash' 'echo "copy=anchor argv=$* cwd=$PWD"' 'exit "${GATE_RC:-0}"' >"$ORIGIN/scripts/cr/orphan-check.sh"
 mkdir -p "$ORIGIN/scripts/guardrails"
-for f in scripts/cr/pr-check-context.sh scripts/cr/pr-check-env.sh scripts/handover/chief-kit/go.sh; do
+for f in scripts/cr/pr-check-context.sh scripts/cr/pr-check-env.sh scripts/cr/cr-scores.sh scripts/cr/known-findings.sh scripts/handover/chief-kit/go.sh; do
     cp "$ORIGIN/scripts/cr/orphan-check.sh" "$ORIGIN/$f"
 done
 GO_DEPS="scripts/lib/timeout-bin.sh scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh
@@ -139,6 +139,8 @@ MOVED="cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-f
     claude-floor.mjs"
 runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" pr-check-env
 check "8. a moved file that is not on main yet does not refuse" 0 "$rc"
+runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" known-findings
+check "8. known-findings runs while its program is only at the old place" 0 "$rc"
 mkdir -p "$ANCHOR/scripts/handover/perspectives"
 for f in $MOVED perspectives/not-moved.md; do echo ': moved' >"$ANCHOR/scripts/handover/$f"; done
 g -C "$ANCHOR" add -A
@@ -156,6 +158,20 @@ for name in pr-check-context pr-check-env; do
     runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
     check "8. $name is not held to a page that did not move" 0 "$rc"
     g -C "$ANCHOR" checkout -q -- scripts/handover/perspectives/not-moved.md
+done
+for name in cr-scores known-findings; do
+    runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
+    check "9. $name with a clean moved program runs" 0 "$rc"
+    echo ': tampered' >>"$ANCHOR/scripts/handover/$name.sh"
+    runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
+    check "9. $name with a dirty scripts/handover/$name.sh refuses" 2 "$rc"
+    g -C "$ANCHOR" replace refs/heads/main refs/heads/main~1
+    seen=$(g -C "$ANCHOR" ls-tree --name-only refs/heads/main -- "scripts/handover/$name.sh")
+    check "9. the replaced main commit hides scripts/handover/$name.sh from a plain git" "0:" "$?:$seen"
+    runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
+    check "9. $name with a dirty moved program and a replaced main commit refuses" 2 "$rc"
+    g -C "$ANCHOR" replace -d "$(g -C "$ANCHOR" rev-parse refs/heads/main)" >/dev/null
+    g -C "$ANCHOR" checkout -q -- "scripts/handover/$name.sh"
 done
 
 echo
