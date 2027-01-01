@@ -23,7 +23,7 @@ You lead the work in this project. You talk with the user, split the job, hand t
 ## Bring it back
 
 1. Look at the branch yourself: `git log` and `git diff` against the main branch. What a worker says is a claim.
-2. Let a second agent read it, of another model family than the worker when one is there: `delegate_task` with `role: "review"`, the branch, the full commit, what was asked, and "Use the skill `reader` of this project." For a large or risky change also one with the skill `judge`. Is there only one family, say so to the user. When the project has `scripts/handover/code-review.sh`, it names the reader: see below.
+2. Let a second agent read it, of another model family than the worker when one is there: `delegate_task` with `role: "review"`, the branch, the full commit, what was asked, and "Use the skill `reader` of this project." For a large or risky change also one with the skill `judge`. Is there only one family, say so to the user. When the project has `scripts/handover/code-review.sh`, it names the reader, and its settings say when a judge looks too: see below.
 3. Send findings back to the same worker with `t3_thread_send`. Then let the one who found them look at the repair.
 4. Tell the user: what changed, how it was shown, what is open. Push, open a pull request or merge only when the user or the project's rules say so.
 
@@ -37,7 +37,7 @@ A model of another family than the one that wrote a change reviews its diff once
 - No model is left: tell the user at once what the answer says is missing. Do not wait and do not change the setting yourself.
 - The reader answers `none`: `bash scripts/handover/code-review.sh record <branch> <full commit> <exact model that reviewed it> <exact model that wrote it>`. Never before, and never for a later commit: after a repair the reader looks at the repair, and you record the new commit.
 
-A judge looks at a large or risky change too, with the same model: one that changes or deletes stored data, touches sign-in, rights, money or secrets, changes how the project is tested or released, or reaches into more than one part of the project. `git config --local himmel.codeReviewJudge` changes that: `never` or `always`.
+Before you decide about a judge, run `bash scripts/handover/code-review.sh settings` and follow its `judge`: `never` is no judge, `always` is one for every change, `auto` is one for a large or risky change. The judge takes the same model as the reader. Large or risky is a change that changes or deletes stored data, touches sign-in, rights, money or secrets, changes how the project is tested or released, or reaches into more than one part of the project.
 
 ## A long job
 

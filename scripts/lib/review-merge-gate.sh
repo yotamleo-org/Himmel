@@ -647,7 +647,16 @@ _crg_own_project() {
 
 _crg_review_setting() {
     local prog="$_cmg_dir/../handover/code-review.sh" out rc=0
-    { _crg_own_project && [ -f "$prog" ]; } || { printf 'cross-family'; return 0; }
+    _crg_own_project || { printf 'cross-family'; return 0; }
+    if [ ! -f "$prog" ]; then
+        out=$(git config --local --get himmel.codeReview) || rc=$?
+        case "$rc:$out" in
+            0:cross-family-only) printf 'cross-family-only' ;;
+            0:*|1:*) printf 'cross-family' ;;
+            *) printf 'unreadable\tgit cannot read himmel.codeReview' ;;
+        esac
+        return 0
+    fi
     out=$(bash "$prog" setting 2>&1) || rc=$?
     if [ "$rc" -eq 0 ] && [ -n "$out" ]; then printf '%s' "${out##*$'\n'}"; return 0; fi
     out=${out//$'\n'/ }
@@ -667,7 +676,7 @@ _crg_cross_only() {
     writer=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@by" && $2 == "reader" { print $5; exit }')
     [ "$writer" != other ] || return 0
     policy=$(_crg_policy) || policy="0|"
-    [ "${policy%%|*}" = 0 ] || [ "$writer" = same ] || return 0
+    [ "${policy%%|*}" = 0 ] || [ "$writer" = same ] || [ "${3:-}" = only-check ] || return 0
     case "$writer" in
         same) why="only a model of the same family as the writer has read it" ;;
         unknown) why="the record does not say which models wrote and read it" ;;
@@ -963,7 +972,7 @@ cr_reviewer_gate() {
     local _CRG_REVIEW none_hold
     _CRG_REVIEW=$(_crg_review_setting)
     if [ "$(printf '%s' "$cfg" | jq -r '.review // empty' 2>/dev/null || true)" = no_code_review ]; then
-        none_hold=$(_crg_cross_only "$num" "$head")
+        none_hold=$(_crg_cross_only "$num" "$head" only-check)
         [ -z "$none_hold" ] || { printf '%s\n' "$none_hold"; return 1; }
         echo "NOTE: review is no_code_review here (critics.json \"review\", or CR_PROFILE=none) — no reviewer gates head $head of PR #$num; CI alone decides."
         return 0
@@ -1043,7 +1052,7 @@ cr_merge_gate() {
     name=$(printf '%s' "$url"  | sed -n 's|^https://[^/]*/[^/]*/\([^/]*\)/.*|\1|p')
     if [ -z "$owner" ] || [ -z "$name" ]; then _cmg_degrade "cannot parse owner/name from $url"; return 0; fi
     if [ "$none" -eq 1 ]; then
-        none_hold=$(_crg_cross_only "$num" "$head")
+        none_hold=$(_crg_cross_only "$num" "$head" only-check)
         [ -n "$none_hold" ] || return 0
         printf '%s\n' "$none_hold" | sed 's/^HOLD: /BLOCK: /'
         return 2

@@ -272,6 +272,13 @@ printf '{"review":"no_code_review"}\n' > "$overlay"
 older claude-only
 expect W8 2 claude-only
 says W8 'nobody has read it'
+mkdir -p "$work/claude-only-home/.himmel"
+printf '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}\n' > "$work/claude-only-home/.himmel/config.json"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+expect W8 2 claude-only
+says W8 'nobody has read it'
+unset HIMMEL_POLICY_FOLLOWS_HOME
+rm "$work/claude-only-home/.himmel/config.json"
 reviewed claude-only reader gpt-6.2-sol claude-opus-5-6
 expect W8 0 claude-only
 cp "$work/overlay-kept.json" "$overlay"
@@ -280,11 +287,13 @@ echo "ok: W8 cross-family-only also holds where the reviewer list asks for no re
 mv "$work/codex-station/scripts/handover/code-review.sh" "$work/code-review.kept"
 choose codex-station cross-family-only
 older codex-station
+expect W9 2 codex-station
+says W9 'nobody has read it'
+git -C "$work/codex-station" config --local --unset himmel.codeReview
 expect W9 0 codex-station
 says W9 "$NOTE $HEAD40"
 mv "$work/code-review.kept" "$work/codex-station/scripts/handover/code-review.sh"
-git -C "$work/codex-station" config --local --unset himmel.codeReview
-echo "ok: W9 a project without the program gets the note"
+echo "ok: W9 a project without the program gets the note, and still holds where the user asked for another family only"
 
 printf 'not a record\n' > "$work/codex-station/.git/cr-critic-scores.jsonl"
 expect U9 2 codex-station
