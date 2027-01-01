@@ -28,7 +28,11 @@ export HIMMELCTL_BIN_DIR="$work/isolated-bin"
 
 stub="$work/stub"; mkdir -p "$stub"
 link_hermetic_tool bash "$stub"; link_hermetic_tool jq "$stub"; link_hermetic_tool python3 "$stub"; link_hermetic_tool npm "$stub"
-tpath="$stub:$(scrub_path "$PATH" graphify)"
+tpath="$stub:$(scrub_path "$PATH" graphify claude codex)"
+cat > "$stub/claude" <<'CLAUDE'
+#!/bin/sh
+[ "$1" != --version ] || echo "99.0.0 (Claude Code)"
+CLAUDE
 cat > "$stub/curl" <<'CURL'
 #!/bin/sh
 echo asked >> "$ASKED"
@@ -36,7 +40,7 @@ while [ $# -gt 1 ]; do [ "$1" != -o ] || out=$2; shift; done
 [ -n "$SERVED" ] || { echo "curl: (6) no network" >&2; exit 6; }
 cat "$SERVED" > "$out"
 CURL
-chmod +x "$stub/curl"
+chmod +x "$stub/curl" "$stub/claude"
 export ASKED="$work/asked"
 
 fixture="$work/fixture"; mkdir -p "$fixture/scripts/himmel" "$fixture/scripts/hooks/lib" "$fixture/scripts/lib"
@@ -78,9 +82,20 @@ install h2 ""
 check "no network: the install ends well, without a word about it" "$rc $placed $named $asked" "0 nothing 0 1"
 install h3 "$work/program" --dry-run
 check "a preview asks for nothing and places nothing" "$rc $placed $asked $([ -e "$work/h3/.himmel/phase" ] && echo folder || echo none)" "0 nothing 0 none"
+pin="$fixture/scripts/hooks/lib/phase-pin.sh"
+system=$(uname -sm | tr '[:upper:] ' '[:lower:]_' | sed -e 's/x86_64$/amd64/' -e 's/aarch64$/arm64/')
+grep -v "PHASE_PIN_PROGRAM_$system=" "$pin" > "$work/pin"
+check "the pin file had a line for this computer" "$(($(wc -l < "$pin") - $(wc -l < "$work/pin")))" "1"
+cat "$work/pin" > "$pin"
+git -C "$fixture" -c user.name=t -c user.email=t@invalid commit -q -a -m second
+git -C "$fixture" update-ref refs/remotes/origin/main HEAD
+install h5 "$work/program"
+check "no program for this computer: the install ends well, without a word about it" "$rc $placed $named $asked" "0 nothing 0 0"
 mv "$fixture/.git" "$work/git-away"
+# shellcheck disable=SC2016
+echo 'echo started >> "$ASKED"' > "$fixture/scripts/himmel/phase-program.sh"
 install h4 "$work/program"
-check "an install without a git folder: nothing is asked for" "$rc $placed $asked" "0 nothing 0"
+check "an install without a git folder: the step is not even started" "$rc $placed $asked" "0 nothing 0"
 
 [ "$fails" -eq 0 ] || exit 1
 echo "ok: all"
