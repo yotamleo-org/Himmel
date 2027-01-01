@@ -2259,6 +2259,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             fi
         fi
 
+        [ "$tier_b" -eq 0 ] || t3_read_open_prs "$wt"
         if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ] \
             || [ "$(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$br" ]; then
             echo "WARN clean-garden: $br moved during prune — kept ($wt)" >&2
@@ -2277,7 +2278,6 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
-        [ "$tier_b" -eq 0 ] || t3_read_open_prs "$wt"
         FRESH_LOCK_DOCS_LOADED=0
         FRESH_LOCK_DOCS_FAILED=0
         if worktree_fresh_locked "$wt" || worktree_in_use "$wt" || t3_maybe_used "$wt"; then
