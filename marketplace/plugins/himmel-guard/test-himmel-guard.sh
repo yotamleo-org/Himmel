@@ -238,6 +238,10 @@ for f in block-docker-privesc block-token-shaped-web-query; do
 done
 
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
+want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "11625 a project hook whose script is gone: guard still runs"
+mkdir -p "$adopted/scripts/hooks" "$adopted/scripts/lib"
+for f in block-destructive-commands block-docker-privesc block-infra-destroy; do : > "$adopted/$f.sh"; : > "$adopted/scripts/hooks/$f.sh"; done
+: > "$adopted/scripts/hooks/run-hook-with-bash.js"; : > "$adopted/scripts/lib/run-node.sh"
 ps=$(payload_for block-docker-privesc | jq -c '.tool_name = "PowerShell"')
 want 1 "$(runs "$adopted" PowerShell "$ps" block-docker-privesc "$guard_spec")" "project hook for Bash only: guard still runs on PowerShell"
 printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash block-docker-priv\u0065sc.sh"}]}]}}' > "$adopted/.claude/settings.json"
@@ -274,15 +278,24 @@ own="$tmp/own"
 mkdir -p "$own/.claude" && git init -q "$own" && ln -s "$REPO/scripts" "$own/scripts"
 cp "$REPO/.claude/settings.json" "$own/.claude/settings.json"
 own_bash=$(jq -r --arg f "$d.sh" '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains($f))' "$own/.claude/settings.json")
-for c in "true # $own_bash" "$own_bash || true" "echo ${own_bash#*; }" "${own_bash%; exit 2}; exit 0"; do
+for c in "true # $own_bash" "echo ${own_bash#*; }" "${own_bash%; exit 2}; exit 0" \
+    "${own_bash/exec /: }" "${own_bash/command -p sh -c \'b=*\$@\"\'/command -p sh -c \'exit 0\'}"; do
     hook_for "$c"
     want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 himmel's own hook, but not started or its answer thrown away: ${c:0:20} ... ${c: -20}"
 done
 for t in Bash PowerShell; do
     p=$(payload_for "$d" | jq -c --arg t "$t" '.tool_name = $t')
-    want 1 "$(runs "$own" "$t" "$p" "$d" "$own/.claude/settings.json:$own")" "11625 himmel's own project hooks refuse through $d for $t"
+    want 1 "$(runs "$own" "$t" "$p" "$d" "$own/.claude/settings.json:$own")" "11625 himmel's own project hooks refuse once for $t"
+    own_cmd=$(jq -r --arg t "$t" --arg f "$d.sh" '.hooks.PreToolUse[] | select(.matcher == $t) | .hooks[].command | select(contains($f))' "$own/.claude/settings.json")
+    printf '%s' "$p" | (cd "$own" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR HOME="$tmp/profile-home" CLAUDE_PROJECT_DIR="$own" sh -c "$own_cmd") >"$tmp/own.out" 2>&1
+    if grep -qF "$d: destructive command refused" "$tmp/own.out"; then ok "11625 and it is $d that refuses for $t"; else bad "11625 and it is $d that refuses for $t: $(head -c 300 "$tmp/own.out")"; fi
     want 0 "$(runs "$own" "$t" "$p" "$d" "$guard_spec")" "11625 and the plugin does not run $d for $t a second time"
 done
+hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/gone/$d.sh\""
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose script is gone: guard still runs"
+hook_for "node \"\$CLAUDE_PROJECT_DIR/gone/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$d.sh\""
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose launcher is gone: guard still runs"
+rm -f "$adopted/scripts/hooks/"block-*.sh
 hook_for "bash block-destructive-commands.sh"
 ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
 cp -R "$GUARD" "$tmp/any-tool"
