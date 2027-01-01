@@ -9,7 +9,7 @@ const ENTRY = join(dirname(fileURLToPath(import.meta.url)), 'phase-entry.sh');
 let shares;
 
 function readShares() {
-  const line = readFileSync(ENTRY, 'utf8').match(/^SHARES='((?:\+?[\w-]+=\d+-\d+ ?)+)'$/m);
+  const line = readFileSync(ENTRY, 'utf8').match(/^SHARES='((?:\+?[\w-]+=[1-9]\d*-[1-9]\d* ?)+)'$/m);
   if (!line) throw new Error('phase-share: phase-entry.sh has no readable SHARES line');
   const parts = line[1].trim().split(' ').map((part) => part.split('='));
   const read = new Map(parts.map(([name, span]) => [name, span.split('-').map(Number)]));
