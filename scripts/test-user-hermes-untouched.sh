@@ -12,7 +12,7 @@ mkdir -p "$X" || exit 1
 new_fixture "$X" || fail "fixture setup failed"
 fixture_env
 : > "$X/rows"
-STRICT=0 MUST_PASS=0
+STRICT=0 MUST_PASS=0 INJECTED=0
 
 old="$HOME/.hermes"
 unit=.config/systemd/user/hermes-gateway.service
