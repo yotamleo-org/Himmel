@@ -160,14 +160,25 @@ function modeIsRead(guard) {
 
 function modeReader(root) {
   const read = new Map();
+  const ask = (...words) => {
+    const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'policy.mjs'), ...words],
+      { cwd: root, encoding: 'utf8', timeout: 30000 });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
   return (id) => {
     if (!read.has(id)) {
-      const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'policy.mjs'), 'explain', 'guard', id],
-        { cwd: root, encoding: 'utf8', timeout: 30000 });
-      read.set(id, r.status === 0 ? JSON.parse(r.stdout) : null);
+      const mode = JSON.parse(ask('explain', 'guard', id));
+      const raised = mode && mode.layer !== 'error' && mode.value !== 'off' ? ask('raised', id) : 'off';
+      read.set(id, mode && raised && { ...mode, raised: raised !== 'off' });
     }
     return read.get(id);
   };
+}
+
+function ownCommand(config) {
+  const account = path.dirname(path.dirname(config));
+  const real = (dir) => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
+  return home() && real(home()) !== real(account) ? `HOME=${quote(account)} himmelctl` : 'himmelctl';
 }
 
 function guardRow(guard, { root, config, modeOf, registry }) {
@@ -179,11 +190,11 @@ function guardRow(guard, { root, config, modeOf, registry }) {
   if (sharers.some((g) => !g.mode)) return listed(id, 'unreadable', where, 'himmelctl config list policy');
   if (sharers.some((g) => g.mode.layer === 'error')) return listed(id, 'on', where, 'the settings could not be read, so this check enforces; see what is wrong: himmelctl config list policy');
   const value = ['enforce', 'warn', 'off'].find((mode) => sharers.some((g) => g.mode.value === mode));
-  const raised = sharers.filter((g) => g.mode.layer === 'project.conf').map((g) => `policy.guards.${g.id}`);
+  const raised = sharers.filter((g) => g.mode.raised).map((g) => `policy.guards.${g.id}`);
   const change = value === 'off' ? [`${guard.id} enforce`] : sharers.filter((g) => g.mode.value !== 'off').map((g) => `${g.id} off`);
   const back = raised.length
     ? `${raised.join(', ')} raised in ${path.join(root, '.himmel', 'project.conf')}; change it there first`
-    : `from your own terminal: ${change.map((words) => `himmelctl config set policy.guards.${words}`).join(' && ')}`;
+    : `from your own terminal: ${change.map((words) => `${ownCommand(config)} config set policy.guards.${words}`).join(' && ')}`;
   const others = sharers.filter((g) => g.id !== guard.id).map((g) => g.id);
   const shared = others.length ? ` (one switch with ${others.join(', ')}; the strictest value applies to all)` : '';
   return listed(id, value === 'enforce' ? 'on' : value, where + shared, back);
@@ -209,7 +220,7 @@ function policyRows(root) {
     }
     const name = prefix.slice(1);
     rows.push(listed(`policy:${name}`, typeof value === 'string' ? value : JSON.stringify(value), config,
-      `from your own terminal: himmelctl config reset policy.${name}`));
+      `from your own terminal: ${ownCommand(config)} config reset policy.${name}`));
   };
   walk('', Object.fromEntries(Object.entries(policy).filter(([key]) => key !== 'guards')));
   return rows;

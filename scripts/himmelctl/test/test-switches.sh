@@ -57,12 +57,12 @@ json_get() {
 }
 is() { [ "$(json_get "$1" "$2")" = "$3" ]; }
 same() { cmp -s "$CT" "$W/orig"; }
+printf '#!/usr/bin/env bash\nexec node "%s" "$@"\n' "$BIN" > "$W/bin/himmelctl"
+chmod +x "$W/bin/himmelctl"
 run_shown() {
-    node -e '
-const fs = require("fs"), [file, back] = process.argv.slice(1), doc = JSON.parse(fs.readFileSync(file, "utf8"));
-doc.policy.guards = doc.policy.guards || {};
-for (const [, id, mode] of back.matchAll(/config set policy\.guards\.(\S+) (\S+)/g)) doc.policy.guards[id] = mode;
-fs.writeFileSync(file, JSON.stringify(doc));' "$1" "$2"
+    local words=${1#from your own terminal: }
+    [ "$words" != "$1" ] || { fail "no command is shown: $1"; return; }
+    python3 -I "$HERE/pty-run.py" 120 bash -c "$words" > "$W/shown" 2>&1 </dev/null || { fail "the shown command runs: $words"; cat "$W/shown"; }
 }
 
 reset_tab
@@ -190,7 +190,7 @@ for id in guard:block-bare-qmd-query policy:HIMMEL_FLEET_CAP merge-stop:pr-1 hol
     check "off refuses $id" [ "$RC" -eq 3 ]
 done
 check "no guard value changed" cmp -s "$HOME/.himmel/config.json" "$W/config.orig"
-run_shown "$HOME/.himmel/config.json" "$SHARED_BACK"
+run_shown "$SHARED_BACK"
 for id in $SHARERS; do check "the shown off command switches all of them off: $id" is "guard:$id" state off; done
 check "a switch that is off is offered enforce" has "$(json_get guard:agy-subagent-type back)" "policy.guards.agy-subagent-type enforce"
 RAISED="$W/raised"
@@ -204,10 +204,15 @@ printf 'policy.guards.rogue-schedule=enforce\n' > "$RAISED/.himmel/project.conf"
 BACK="$(in_raised guard:agy-native-orchestration back)"
 check "a sharer the project raises is named" has "$BACK" "policy.guards.rogue-schedule raised in $RAISED/.himmel/project.conf"
 check "no command is shown that would leave the switch on" lacks "$BACK" "config set"
+printf '{"policy":{"guards":{"rogue-schedule":"enforce"}}}' > "$HOME/.himmel/config.json"
+BACK="$(in_raised guard:rogue-schedule back)"
+check "the same value in both files names the project first" has "$BACK" "policy.guards.rogue-schedule raised in "
+check "and shows no command" lacks "$BACK" "config set"
+printf '{"policy":{"guards":{"agy-native-orchestration":"enforce"}}}' > "$HOME/.himmel/config.json"
 rm "$RAISED/.himmel/project.conf"
 BACK="$(in_raised guard:agy-native-orchestration back)"
 check "without the project's raise the off command is shown" has "$BACK" "config set policy.guards.agy-native-orchestration off"
-run_shown "$HOME/.himmel/config.json" "$BACK"
+run_shown "$BACK"
 for id in $SHARERS; do check "and it switches all of them off: $id" [ "$(in_raised "guard:$id" state)" = off ]; done
 
 ACCOUNT="$W/account"
@@ -222,20 +227,20 @@ printf '{"policy":{"guards":{"rogue-schedule":"enforce"},"HIMMEL_FLEET_CAP":"7"}
 by_account() (
     unset HIMMEL_POLICY_FOLLOWS_HOME
     export ACCOUNT_HOME="$ACCOUNT" NODE_OPTIONS="--require=$W/account.cjs"
-    json_get "$@"
+    "$@"
 )
-check "with two homes the row names the account's settings" has "$(by_account guard:rogue-schedule where)" "$ACCOUNT/.himmel/config.json"
-check "a policy value is the account's" [ "$(by_account policy:HIMMEL_FLEET_CAP state)" = 7 ]
-BACK="$(by_account guard:rogue-schedule back)"
-check "the command comes from the same settings as the mode" [ "$BACK" = "from your own terminal: himmelctl config set policy.guards.rogue-schedule off" ]
-run_shown "$ACCOUNT/.himmel/config.json" "$BACK"
-check "and it switches the check off" [ "$(by_account guard:rogue-schedule state)" = off ]
+check "with two homes the row names the account's settings" has "$(by_account json_get guard:rogue-schedule where)" "$ACCOUNT/.himmel/config.json"
+check "a policy value is the account's" [ "$(by_account json_get policy:HIMMEL_FLEET_CAP state)" = 7 ]
+BACK="$(by_account json_get guard:rogue-schedule back)"
+check "the command comes from the same settings as the mode" [ "$BACK" = "from your own terminal: HOME='$ACCOUNT' himmelctl config set policy.guards.rogue-schedule off" ]
+by_account run_shown "$BACK"
+check "and it switches the check off" [ "$(by_account json_get guard:rogue-schedule state)" = off ]
 
 printf '{"policy":{"guards":null,"workflowGuards":{"antigravity_orchestration":true}}}' > "$HOME/.himmel/config.json"
 sw
 check "empty guard settings do not stop the listing" [ "$RC" -eq 0 ]
 for id in $SHARERS; do check "the older setting shows as on: $id" is "guard:$id" state on; done
-run_shown "$HOME/.himmel/config.json" "$(json_get guard:agy-native-orchestration back)"
+run_shown "$(json_get guard:agy-native-orchestration back)"
 for id in $SHARERS; do check "and the shown command switches it off: $id" is "guard:$id" state off; done
 printf '{"policy":{"guards":{"worktree-ceiling":"off"},"workflowGuards":[]}}' > "$HOME/.himmel/config.json"
 check "settings that cannot be read leave the check on" is guard:worktree-ceiling state on
