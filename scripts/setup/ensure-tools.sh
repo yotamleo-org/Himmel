@@ -45,6 +45,14 @@ _ensure_pkgs_for() {
   for t in "$@"; do printf ' %s' "$(_ensure_pkg_for "$t" "$pm")"; done
 }
 
+ensure_name_wanted() {
+  local t missing=()
+  for t in "$@"; do _ensure_have "$t" || missing+=("$t"); done
+  [ "${#missing[@]}" -gt 0 ] || return 0
+  echo "  Not needed to go on, but some jobs want them: ${missing[*]}"
+  echo "    install: $(_ensure_install_cmd "${missing[@]}")"
+}
+
 _ensure_bespoke_for() {
   case "$1" in
     node) echo "install node via nvm/fnm or https://nodejs.org -- the distro package is deliberately not used" ;;

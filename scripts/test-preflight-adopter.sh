@@ -22,6 +22,7 @@ trap 'rm -rf "$work"' EXIT
 tree="$work/tree"; mkdir -p "$tree/scripts/lib"
 cp "$preflight" "$tree/scripts/"
 cp "$lib" "$tree/scripts/lib/"
+mkdir -p "$tree/scripts/setup"; cp "$repo_root/scripts/setup/ensure-tools.sh" "$tree/scripts/setup/"
 preflight="$tree/scripts/preflight-adopter.sh"
 jira_dist="$tree/scripts/jira/dist"
 jira_node_modules="$tree/scripts/jira/node_modules"
@@ -51,6 +52,20 @@ rm -rf "$jira_dist" "$jira_node_modules"
 grepq "$out" '0 warnings' || fail "clean env: missing '0 warnings' summary (got: $out)"
 if grepq "$out" 'WARN:'; then fail "clean env: unexpected WARN line (got: $out)"; fi
 echo "ok: standalone clean env reports 0 warnings, exit 0"
+
+c0bin="$work/c0bin"; mkdir -p "$c0bin" "$jira_dist" "$jira_node_modules"; : > "$jira_dist/index.js"
+for _tool in uv apt-get; do printf '#!/usr/bin/env bash\nexit 0\n' > "$c0bin/$_tool"; chmod +x "$c0bin/$_tool"; done
+printf '#!/usr/bin/env bash\necho Linux\n' > "$c0bin/uname"; chmod +x "$c0bin/uname"
+out=$(PATH="$c0bin:$work/bin" bash "$preflight" --strict 2>&1); rc=$?
+[ "$rc" -eq 0 ] || fail "wanted programs: --strict must still exit 0, got $rc (got: $out)"
+grepq "$out" -F 'some jobs want them: ffmpeg rg fd shellcheck timeout' || fail "wanted programs: not named (got: $out)"
+grepq "$out" -F 'sudo apt-get install -y ffmpeg ripgrep fd-find shellcheck coreutils' || fail "wanted programs: no install command (got: $out)"
+for _tool in ffmpeg rg fd shellcheck; do printf '#!/usr/bin/env bash\nexit 0\n' > "$c0bin/$_tool"; chmod +x "$c0bin/$_tool"; done
+printf '#!/usr/bin/env bash\necho "timeout (GNU coreutils) 9.4"\n' > "$c0bin/timeout"; chmod +x "$c0bin/timeout"
+out=$(PATH="$c0bin:$work/bin" bash "$preflight" 2>&1); rc=$?
+rm -rf "$jira_dist" "$jira_node_modules"
+if grepq "$out" 'some jobs want them'; then fail "wanted programs: named although present (got: $out)"; fi
+echo "ok: programs some jobs want are named with one install command, and do not count as a warning"
 
 c2bin="$work/c2bin"; mkdir -p "$c2bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c2bin/pipx"; chmod +x "$c2bin/pipx"

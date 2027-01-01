@@ -120,7 +120,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$DO_JSON" = 1 ]; then
-    command -v jq >/dev/null 2>&1 || { echo "himmel-doctor: --json needs jq on PATH" >&2; exit 2; }
+    command -v jq >/dev/null 2>&1 || { echo "himmel-doctor: --json needs jq on PATH; install it: $(. "$SELF_DIR/setup/ensure-tools.sh" && _ensure_install_cmd jq)" >&2; exit 2; }
     USE_COLOR=0
     exec 3>&1 1>&2
 fi
@@ -4817,12 +4817,19 @@ check_c154_programs() {
     else
         emit OK C154-programs "jq, rg, fd, ffmpeg and shellcheck are on PATH"
     fi
+    local secrets target how="in your own project folder: node $SELF_DIR/himmelctl/bin.js install (writes it to ~/.local/bin, which must be on PATH)"
     # shellcheck disable=SC2030,SC2031
-    if (PATH="${HIMMEL_DOCTOR_PROGRAM_PATH:-$PATH}"; command -v himmel-secrets >/dev/null 2>&1); then
-        emit OK C154-himmel-secrets "the himmel-secrets command is on PATH"
+    secrets="$(PATH="${HIMMEL_DOCTOR_PROGRAM_PATH:-$PATH}"; command -v himmel-secrets 2>/dev/null)"
+    target="$(sed -n "s/^exec bash '\([^']*\)' .*/\1/p" "$secrets" 2>/dev/null | head -n 1)"
+    if [ -z "$secrets" ]; then
+        emit WARN C154-himmel-secrets "the himmel-secrets command is not on PATH — commands in the docs that start with himmel-secrets fail" "$how"
+    elif ! grep -q 'himmel-secrets' "$secrets" 2>/dev/null; then
+        emit WARN C154-himmel-secrets "$secrets is another program with the name of Himmel's command — commands in the docs that start with himmel-secrets fail" \
+            "move or rename it, then $how"
+    elif [ -n "$target" ] && [ ! -f "$target" ]; then
+        emit WARN C154-himmel-secrets "the himmel-secrets command starts $target, which is gone" "$how"
     else
-        emit WARN C154-himmel-secrets "the himmel-secrets command is not on PATH — commands in the docs that start with himmel-secrets fail" \
-            "node scripts/himmelctl/bin.js install (writes it to ~/.local/bin, which must be on PATH)"
+        emit OK C154-himmel-secrets "the himmel-secrets command is on PATH"
     fi
 }
 
