@@ -35,6 +35,7 @@
 # Test seam (used only by test-inject-worktree-nudge.sh):
 #   CLAUDE_PROJECT_DIR   anchors the checkout to inspect (the launched repo)
 
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 trap 'exit 0' ERR
 

@@ -674,15 +674,6 @@ if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
     fi
 fi
 
-launcher_note() {
-    local cause
-    if [ -e "$bucket/bypass-queue/.hold" ]; then
-        cause=$(sed -n 's/^cause=//p' "$bucket/bypass-queue/.hold" 2>/dev/null | head -n 1)  # swallow-ok: an unreadable hold file still names the hold, without its cause
-        printf '; bypass launcher STALE hold (%s)' "$cause"
-    elif [ -e "$bucket/bypass-queue/stop" ]; then
-        printf '; bypass launcher stop file'
-    fi
-}
 held=""; held_ok=0
 if held=$(bash "$HERE/orphan-pr-check.sh" --held --doc "$doc" 2>/dev/null); then held_ok=1; else unread "holds"; fi  # swallow-ok: a failed hold read is named as unread
 
@@ -728,9 +719,9 @@ if [ "$prs_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
             else
                 case "$omark" in
                     WRAPPED|HALTED|MERGED)
-                        blocker="owner ended ($omark) with the PR open$(launcher_note)" ;;
+                        blocker="owner ended ($omark) with the PR open" ;;
                     PARKED-*)
-                        blocker="owner parked ($omark)$(launcher_note)" ;;
+                        blocker="owner parked ($omark)" ;;
                     *)
                         if printf '%s' "$lb" | grep -qi 'operator'; then blocker="an operator ask"
                         elif [ "$omark" = LIVE ]; then blocker="worker idle (last marker LIVE)"
@@ -791,8 +782,7 @@ if [ -s "$bucket/owed.jsonl" ]; then
         if proof_fired="$(python3 "$kit/proof_wake.py" fired --bucket "$bucket" --repo "$proj_repo" --now "$now" 2>/dev/null)"; then  # swallow-ok: an unread fire list adds no line, the owed-stale rows above still stand
             while IFS=$'\t' read -r pkey pids; do
                 [ -n "$pkey" ] || continue
-                add "$(printf 'DUTY proof-wake %s %s :: woken proof rows, launched by proof-launch.sh (chief-wait.sh starts it every 30 min); run by hand: bash %s/proof-launch.sh --bucket %s --doc %s --workers-from %s' \
-                    "$pkey" "$pids" "$(q "$kit")" "$(q "$bucket")" "$(q "${doc:-<chief doc>}")" "$(q "$from")")"
+                add "$(printf 'DUTY proof-wake %s %s :: woken proof rows :: next: start a read-only proof worker in T3 for them' "$pkey" "$pids")"
             done < <(printf '%s' "$proof_fired" | jq -r '.[] | [.key, ([.rows[] | select(.staged | not) | .id] | join(","))] | @tsv | select(split("\t")[1] != "")' 2>/dev/null)  # swallow-ok: an unparseable list adds no line
         fi
     else

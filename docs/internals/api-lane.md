@@ -19,11 +19,10 @@ feature's own switch.
 | `scripts/api-lane/bulk-call.sh` | API lane | always |
 | `jira release rm-run` (release manager) | none: the model judge is removed and the door places each request with no call | never: `rm-run` makes no model call |
 | `scripts/cr/critic-first-pass.sh` (claude critic) | no standing row: the panel has no claude row, and the `claude_floor` critic (codex out of quota, with a loud alert from the panel) runs on the subscription, not the API lane; a claude row an adopter adds in `critics.local.json` is the only critic route here | provider `claude-api` for that adopter row; with the lane off, the refusal sends no alert (the lane is off by design) and the critic is skipped; a critic never runs on the subscription, for any refusal or failure; a policy refusal (exit 2 with the launcher's `claude-api: policy refusal:` line) makes the critic print `claude critic BROKE` and exit 1, never a clean skip |
-| `scripts/graphify/graph-cadence.sh --semantic` | `claude-cli` when run bare; the scheduled `graph-publish-himmel` runner passes `claude-api` on auto | `GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api` |
 | `scripts/cleanup/steering-cull-cadence.sh` | `claude-cli` | `STEERING_CULL_BACKEND=claude-api`, or `arm --backend claude-api --api-account A\|B\|C\|D` |
 | A live proof of one release version | none: a proof call is billed spend and never runs unless a signed allowance covers it | `HIMMEL_API_PROOF=<version>:<TICKET-KEY>` on a `claude-api.sh` call; see [Live-proof allowance](#live-proof-allowance) |
 
-Both cadences default to the subscription (`claude-cli`) because every API
+The steering cull defaults to the subscription (`claude-cli`) because every API
 account (A, B, C and D) can run dry; the API lane is an explicit opt-in there.
 
 ## The failure path
@@ -256,8 +255,8 @@ letters, optionally ending in `sub`:
 - **It owns the call's account.** `HIMMEL_API_ACCOUNT` is ignored for the call. Without `sub` the subscription never
   runs, even with `HIMMEL_API_FALLBACK=on` (the alert says `fallback: off (HIMMEL_API_CHAIN allows no subscription
   step)`). With `sub` it runs when `HIMMEL_API_FALLBACK` is unset or any value but `off`.
-- **An explicit `HIMMEL_API_FALLBACK=off` wins over a chain.** A caller that pins it (the graph refresh and the
-  lane-quality run do) never gets the subscription from an ambient chain: for a kind that may name `sub`, it is
+- **An explicit `HIMMEL_API_FALLBACK=off` wins over a chain.** A caller that pins it (the
+  lane-quality run does) never gets the subscription from an ambient chain: for a kind that may name `sub`, it is
   dropped from the chain, and a chain of `sub` alone is refused. Judge, critic and eval chains without the
   station grant are refused before this check.
 - **Order is the list's order**, not the credit grant's expiry. A granted station chain ending in `sub` attempts
@@ -326,7 +325,7 @@ no `lane`): `shift-spend.mjs` does, so the native and `sub-fallback` rows are ne
 Account C is a third API org with a 200.00 USD cap. Account D is a fourth API org. A, B, C and D are treated
 identically: the same refusals (key from the caller `ANTHROPIC_API_KEY` or a mode-600 `key-<letter>.env` beside the
 ledger, `HIMMEL_API_KEY_ID` equal to the roster `key_id`, lane on, and with `enforce_budget` on, a ledger spend estimate under the account's cap) and
-`pickAccount` ranks all four by grant expiry. The batch client (`semantic-batch.mjs`) takes C and D the same way. The
+`pickAccount` ranks all four by grant expiry. The
 lane never reads the keyring or `.env`. Any other letter (E and on) is refused everywhere.
 
 The account list has one owner per language: `ACCOUNTS` in `scripts/lib/api-credit-state.mjs`, and
@@ -349,11 +348,9 @@ Wherever an output names an account's key, it shows only the key's last 4 charac
 key-id and key-rejected lines. An account with no readable key file shows `key: none`. Nothing prints more of a key.
 
 Auto routing is for the himmel repo only. `HIMMEL_API_ACCOUNT=auto` is accepted for any kind (the role map or the
-default order picks the accounts, see below) and a caller whose git common dir is the launcher's own checkout. For the
-graph pass, `semantic-update.sh` judges the corpus repo once, before any pick, in both the batch and the synchronous
-path (the shim runs the lane from a scratch directory, so it hands the judged repo over in
-`HIMMEL_API_AUTO_REPO_DIR`). A call from another repo (the luna graph map), exits 2 before
-any spawn or batch submit, with no subscription fallback. Naming the account (`HIMMEL_API_ACCOUNT=A`, `B`, `C` or
+default order picks the accounts, see below) and a caller whose git common dir is the launcher's own checkout. A caller
+that runs the lane from a scratch directory names its repo in `HIMMEL_API_AUTO_REPO_DIR`. A call from another repo
+exits 2 before any spawn, with no subscription fallback. Naming the account (`HIMMEL_API_ACCOUNT=A`, `B`, `C` or
 `D`) works for every kind and every repo, judge, critic, bulk and cull included.
 
 Config names: `ANTHROPIC_API_ORG_ID_C` and `ANTHROPIC_API_ORG_ID_D`, matching `ANTHROPIC_API_ORG_ID_A` and `_B`.
@@ -381,86 +378,49 @@ secret, only role names and account letters:
 - **Four states.** `absent` (no file): the default. `valid`: the map. `partial` (the file parses but an entry has an
   error): the live entries apply, each ignored role falls back to the default. `invalid` (not JSON, `version` is not 1
   or `roles` is not an object): the whole file is ignored and every auto call refuses (`walk <kind>` exit 3, `invalid-role-map:<reason>`); fix or
-  remove the file. A broken map never touches `config.json`; the graph walk's refusal is described below.
+  remove the file. A broken map never touches `config.json`; the `graphify` walk's refusal is described below.
 - **Dropped letters.** An unknown role (`unknown-role:<name>`) is ignored. An unknown letter in a list
   (`unknown-account:<role>:<letter>`) is dropped and the entry stays live with the rest: `judge: ["B", "E"]` routes
   to B. An empty or non-array list (`empty-role:<role>`) is ignored. A duplicate letter is deduped silently. A known
   letter with no roster row is valid in the map and skipped at pick time; `api-roles.mjs check` warns
   `no-configured-account:<role>` when none of a role's letters is configured.
-- **A pick stays inside the role.** The launcher asks `api-roles.mjs accounts <kind>` (the graph walk asks `walk
+- **A pick stays inside the role.** The launcher asks `api-roles.mjs accounts <kind>` (the kind `graphify` asks `walk
   graphify`, below) and passes the answer to `api-credit-state.mjs pick --usd N --only <letters>`. A role mapped to B
   is served by B or refused (`no account has room`), never by A. A named account never reads the map.
-- **The graph walk has one owner.** `node scripts/lib/api-roles.mjs walk graphify` prints the letters the station's
-  graph pass walks on auto, comma-joined: the map's live `graphify` letters, else every configured account, else every
-  account letter (A, B, C and D) when the roster cannot be read (the pick then refuses on the same roster). The batch walk and the shim count
-  in `semantic-update.sh`, the up-front check and shim count in `refresh-graph-map.sh` and the launcher's auto branch
-  for `HIMMEL_API_KIND=graphify` all read this answer; none of them reads the map's state itself. The
+- **The `graphify` walk has one owner.** `node scripts/lib/api-roles.mjs walk graphify` prints the letters a call of
+  that kind walks on auto, comma-joined: the map's live `graphify` letters, else every configured account, else every
+  account letter (A, B, C and D) when the roster cannot be read (the pick then refuses on the same roster). The launcher's auto branch
+  for `HIMMEL_API_KIND=graphify` reads this answer and never the map's state itself. The
   station's walk is whatever `roles.json` says; no code pins a letter.
-- **A map that would widen the graph walk refuses it.** Two kinds of damage would put back every configured account:
+- **A map that would widen that walk refuses it.** Two kinds of damage would put back every configured account:
   an `invalid` map, and a `graphify` entry with no letter from A, B, C and D (`empty-role:graphify`). For these `walk
-  graphify` prints `refuse <cause>` and exits 3, and each auto graph path stops before any account call:
-  `semantic-update.sh` prints `semantic-update: refusing the batch: graph role map broken (<cause>); fix or remove
-  roles.json` and exits 2 (on the synchronous path once, before extraction, so no chunk is sent and no file earns a
-  stuck record); `refresh-graph-map.sh` prints `refresh-graph-map: refusing the semantic pass: graph role map broken
-  (<cause>); fix or remove roles.json` once and exits 2; the launcher prints `claude-api: refused: graph role map
+  graphify` prints `refuse <cause>` and exits 3, and the launcher prints `claude-api: refused: graph role map
   broken (<cause>); fix or remove roles.json` and exits 2 before any spawn. That refusal is not a policy refusal: it
   writes no `policy-refusals.jsonl` row (C91 stays quiet), sends no alert and never runs the subscription fallback,
   whatever `HIMMEL_API_FALLBACK` says. Other
   damage walks as before (an entry that keeps one live letter walks it; an entry naming only unconfigured letters is
   refused by the pick).
-- **A rejected key is flagged on every path.** A rejected key is the batch client's HTTP 401 or 403 (exit 6), or the
-  launcher's `invalid api key` answer; the launcher's credit-too-low answer also exits 6 but is an empty account, not
-  a rejected key. On every path (auto, a named account, `--account-order`) a rejected key runs
+- **A rejected key is flagged on every path.** A rejected key is the launcher's `invalid api key` answer; the launcher's credit-too-low answer also exits 6 but is an empty account, not
+  a rejected key. On every path (auto, a named account) a rejected key runs
   `api-credit-state.mjs key-rejected`, which sets `key_rejected_at` on the account's ledger row, and `accounts` then
-  tags the account `key rejected` (ahead of `marked exhausted`; the API roles card shows the tag). The graph batch and
-  a launcher call of `HIMMEL_API_KIND=graphify` also raise the cadence alert `graph-key-<L>` (`account <L> API key
+  tags the account `key rejected` (ahead of `marked exhausted`; the API roles card shows the tag). A
+  launcher call of `HIMMEL_API_KIND=graphify` also raises the cadence alert `graph-key-<L>` (`account <L> API key
   rejected`, fix line `rotate ~/.himmel/state/api-credit/key-<L>.env, or remove <L> from the route or the graphify
-  role`); another kind sets the tag alone. The graph batch walk moves on to the next letter, never to the
-  subscription. A launcher call with the fallback on can still replay on the subscription after a rejected key, as
-  before; the rule that a rejected key never reaches the subscription (A11) holds in the graph pass over your own
-  repos (`graph-choices-pass.sh`). No reader opens a key file.
-- **The tag clears on the next accepted call.** An accepted batch submit or launcher call of any kind on L runs
+  role`); another kind sets the tag alone. A launcher call with the fallback on can still replay on the subscription after a rejected key. No reader opens a key file.
+- **The tag clears on the next accepted call.** An accepted launcher call of any kind on L runs
   `key-ok`, which removes the mark and prints `cleared` (or prints `none` and writes nothing when there was no mark);
   on `cleared` the caller runs `cadence-alert.sh clear graph-key-<L>`, so the alert's dedupe sentinel never outlives
-  the tag and the next real rejection alerts again. A save on the API roles card that takes L out of the graph walk
+  the tag and the next real rejection alerts again. A save on the API roles card that takes L out of the `graphify` role
   clears the alert too, but keeps the tag: the key is still wrong until a call on it is accepted.
-- **The graph batch walks the accounts.** On auto, a credit-exhausted answer or a rejected key (HTTP 401 or 403, the
-  batch client's exit 6) marks the account and the pick runs again over the accounts of the same list that were not
-  yet tried, so a pass reaches C when A is out of credit and B's key is dead. Each account is tried at most once per
-  pass, so a role mapped to one account is tried once and fails. When none is left the pass stops with
-  `every account tried is out of credit or rejected its key (A credit exhausted, B API key rejected, C ...); nothing
-  submitted`; each retry line and the final failure name the accounts tried. ONLY those two answers move on: a
-  network or server error, a rate limit or a refusal stops the pass at once (`only a credit-exhausted or rejected-key
-  answer tries the next account`), because the next account would fail the same way or bill for nothing. Walking the accounts never submits a second batch: one batch
-  per pass, as before. The synchronous path's breaker stops dispatch after one rejection per account in play.
-- **`--account-order` walks the letters it is given.** `semantic-update.sh --account-order C,A` (the claude-api
-  batch only: `GRAPHIFY_API_BATCH=0` or another backend is refused) walks those letters in that order, and reads
-  neither the role map nor a caller's account. It reads `api-credit-state.mjs accounts` once and skips, with a line, a
-  letter with no configured roster row (an unconfigured letter, or one the roster does not know, such as D); an
-  unreadable roster skips none. Each remaining letter goes through `pick --usd N --only <letter> --rows`, so the
-  stated order wins over grant-expiry rank. A letter with no room is skipped with a line; a row reading
-  `BANK-UNKNOWN` (a corrupt ledger, an unreadable roster), or an answer with no rows, stops the walk; a credit-exhausted or rejected-key answer
-  marks the letter and moves on, as above; anything else stops. `--rows` adds each candidate's own verdict to a
-  refusal, and only this walk passes it, so the refusal lines of the auto pass and the lane are unchanged. Under the
-  flag an estimate still over `--max-run-usd` after sizing refuses the submit (`over-cap`) instead of sending the
-  one-file floor. Without the flag the one-file floor still reaches the batch client, which refuses a batch whose
-  estimate is over the cap (`semantic-batch.mjs submit`, exit 7, mapped to `over-cap` too): the cap is a ceiling for a
-  batch, and `semantic-batch.mjs bound` gives the planner the same per-request figure the client sums. `--result-file F` writes one word on every exit, and a second line `rejected <letters>` when a key
-  was rejected; the script header lists the words. With neither flag the pass runs as before.
 - **An exhausted marker clears on its own.** `api-credit-state.mjs exhausted` writes `exhausted_at` for the account.
   Auto skips a marked account for `EXHAUSTED_TTL` (3600 seconds), or sooner when the operator snapshot holds a reading
   newer than the marker (refresh the snapshot after funding the account and the next pick uses it). An account marked
   while no other has room still serves, the one marked longest ago first, so a pick is never refused for the marker
-  alone. Covered by the rows T93 and T93b of `scripts/graphify/test-semantic-update.sh`, which run the real pick over a
-  marker older than an hour with a valid reading taken before the marker, and by `api-credit-state.test.mjs`.
+  alone. Covered by `api-credit-state.test.mjs`.
   After a rotated key the operator clears the mark at once instead of waiting out the TTL:
   `HIMMEL_API_ACCOUNT=<L> node scripts/lib/api-credit-state.mjs clear-exhausted` removes `exhausted_at` and prints
   `cleared` (or prints `none` and writes nothing when the account had no mark). A successful `claude-api.sh` call
   clears it the same way, and `status` prints `marked_exhausted` while a mark is in force.
-- **Nothing chosen on the API backend makes no API call.** With `GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api` and the lane
-  off (`HIMMEL_API_LANE` unset) the cadence refuses the whole fire (exit 1) before any call; a direct call of
-  `semantic-update.sh` refuses with exit 2 and says no API semantic call is made. Either way graphify makes no API semantic call. The
-  `claude-cli` backend does not read the lane: it draws the subscription.
 - **The judge opt-in (parked judge only).** With `judge` mapped, the release judge tries the mapped account through the launcher first
   (fallback off, no tools, an empty working directory, a two-dollar cap) and answers from the subscription on any
   failure. With `judge` unmapped it never touches the launcher. Only the himmel project's mirror reaches this route.
@@ -476,26 +436,6 @@ secret, only role names and account letters:
 Limit: auto routes only from the himmel repo even for a mapped role, upgrade path: plan P1 widens it per repo once the launcher reads the egress matrix (`scripts/guardrails/egress-matrix.json`).
 
 Limit: `block-himmel-config-writes.sh` refuses an agent's Write, Edit, `apply_patch` and Bash write routes to `roles.json` (and a Bash `api-roles.mjs write`), but it is a soft block, not a fence: Bash is a text match, so a renamed copy or an indirect spelling is not caught. Hand edits at the operator's own prompt are supported and validated on read; upgrade path: a sha256 attestation sidecar plus a doctor WARN.
-
-### Caching recommendation for the graph pass
-
-Measured from `launches.jsonl` (no new spend): across 470 untyped, 244 judge, 93 critic and 67 bulk launches the
-lane writes 20.8M, 7.7M, 2.5M and 1.5M cache-creation tokens against 0.7M, 2.0M, 2.8M and 4.4M cache-read tokens.
-Call kinds that do not reuse their prefix pay the cache write (1.25 x input at 5 minutes, 2 x at 1 hour) and
-read little; the kinds that share a long prefix (bulk, eval) read three to ten times what they write.
-
-The graph pass is the second kind: every chunk prompt opens with graphify's fixed extraction instructions.
-Recommended, cheapest first:
-
-1. Keep the Message Batches API (half price) with the shared prefix as one cached system block at the 1-hour tier,
-   as `semantic-batch.mjs` already does. Batch and prompt caching combine: the batch discount applies to the cache
-   write and read rates alike, and a batch runs longer than 5 minutes, so the 1-hour tier is the one that survives it.
-2. Rely on graphify's on-disk extraction cache so only changed files are re-extracted; that cuts the chunk count,
-   which is the largest lever.
-3. Use synchronous calls (`GRAPHIFY_API_BATCH=0`) only for a small changed set; there the 5-minute tier is enough
-   and the write premium is smaller, but the full price is twice the batch price.
-
-The measured per-run cost and cache read/write split for C is posted on the account C ticket after the one bounded run.
 
 ## Repeat alert and accepted residuals
 
@@ -839,6 +779,6 @@ other accounts are already booked.
 - A SIGKILL or an OOM kill of the launcher leaves the mode-600 stdin prompt file in `TMPDIR`, because the EXIT trap cannot run, upgrade path: sweep `claude-api-prompt.*` files older than the call timeout at launch.
 - Two failures of the same kind and class at the same moment can both send an alert (the stamp is checked, then written after the send, up to 30 seconds later), upgrade path: an atomic `mkdir` lock if duplicate alerts show up.
 - The fallback has no watchdog of its own; it is bounded by the caller's timeout (judge-call's `--timeout`) and its budget cap, upgrade path: reuse the launcher's watchdog for the fallback.
-- With `HIMMEL_API_FALLBACK=on`, a looping caller (bulk, graphify) continues item by item on the subscription after the API account is marked, one alert per hour, upgrade path: a per-run circuit breaker if the subscription draw becomes a problem. graphify's own breaker trips only when the fallback does not run (`HIMMEL_API_FALLBACK` not `on`, the default, or a skipped usage preflight, the lane's exit 6), and it books a replayed chunk's cost to neither its API spend nor its reserve file.
+- With `HIMMEL_API_FALLBACK=on`, a looping caller (bulk) continues item by item on the subscription after the API account is marked, one alert per hour, upgrade path: a per-run circuit breaker if the subscription draw becomes a problem.
 - Fallback rows carry no API cost, so the shift-spend report does not price them, upgrade path: price `sub_cost_usd` in the subscription spend view.
 - A call stopped by the API watchdog (`HIMMEL_API_CALL_TIMEOUT_S`) counts as a failed call, so its prompt reruns on the subscription, upgrade path: skip the fallback for a timeout if reruns of long calls cost too much.

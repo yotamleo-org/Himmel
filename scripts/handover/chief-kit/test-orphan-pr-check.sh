@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
 # test-orphan-pr-check.sh — Exercises orphan-pr-check.sh: every open PR must be owned by a
 # ticket whose worker record (<state dir>/workers/<KEY>.json) reads anything but wrapped or
-# none, or be named on the chief doc's `queue:` line; each orphan prints
-# `UNMAPPED <n> <branch>` and the exit is 1. The PR list comes from a fixture file
-# (ORPHAN_PR_CHECK_PRS, the shape of `gh pr list --json number,headRefName,isCrossRepository,author`);
-# the worker records from a scratch state dir (TICKET_STATUS_STATE_DIR). bash 3.2-safe.
-#
-# ORPHAN_PR_CHECK overrides the script under test (the RED control).
-#
-# Run: bash scripts/handover/chief-kit/test-orphan-pr-check.sh
+# none, or be named on the chief doc's `queue:` line.
 KP=HIMMEL
 KPL="$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')"
 export KPL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OPC="${ORPHAN_PR_CHECK:-$HERE/orphan-pr-check.sh}"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+OPC="${ORPHAN_PR_CHECK:-$REPO_ROOT/scripts/handover/orphan-pr-check.sh}"
 
 fails=0
 check() {
@@ -531,6 +525,38 @@ check "waiter: an unavailable read keeps the marker" "yes" "$([ -e "$INBOX.wait.
 rm -f "$STUB/orphan.unavailable"
 arm "$WORK/w5.out" 4
 check "waiter: a clean read clears the marker" "no" "$([ -e "$INBOX.wait.orphan" ] && echo yes || echo no)"
+
+mkdir -p "$WORK/pwdgh"
+cat > "$WORK/pwdgh/gh" <<'EOF'
+#!/usr/bin/env bash
+pwd > "$OPC_PWD_LOG"
+printf '[]\n'
+EOF
+chmod +x "$WORK/pwdgh/gh"
+pwd_rc=0
+env -u ORPHAN_PR_CHECK_PRS -u ORPHAN_PR_CHECK_PRS_ALL PATH="$WORK/pwdgh:$PATH" OPC_PWD_LOG="$WORK/pwdgh/cwd" HIMMEL_QUOTA_DIR="$WORK/q-ok" \
+    bash "$OPC" --doc "$DOC" >/dev/null 2>&1 || pwd_rc=$?
+check "moved scripts/handover/orphan-pr-check.sh default --repo resolves to repo root" "0:$REPO_ROOT" "$pwd_rc:$(cat "$WORK/pwdgh/cwd" 2>/dev/null)"
+
+write_doc "#102 HELD wake=pr:4951 resume=$RESUME_DOC"
+prs "$(pr 102 "feat/${KPL}-222-beta")"
+fwd_held="$(bash "$HERE/orphan-pr-check.sh" --held --doc "$DOC" 2>&1)"; fwd_hrc=$?
+new_held="$(bash "$OPC" --held --doc "$DOC" 2>&1)"
+check "old chief-kit/orphan-pr-check.sh forwarder matches new --held output" "0:$new_held" "$fwd_hrc:$fwd_held"
+fwd_chk="$(ORPHAN_PR_CHECK_PRS="$PRS" bash "$HERE/orphan-pr-check.sh" --doc "$DOC" 2>&1)"; fwd_crc=$?
+check "old chief-kit/orphan-pr-check.sh forwarder runs default check cleanly" "0:" "$fwd_crc:$fwd_chk"
+
+mkdir -p "$WORK/fwd/chief-kit"
+cp "$HERE/orphan-pr-check.sh" "$WORK/fwd/chief-kit/orphan-pr-check.sh"
+cat > "$WORK/fwd/orphan-pr-check.sh" <<'EOF'
+#!/usr/bin/env bash
+IFS='|'; printf 'forwarded:%s\n' "$*"
+exit 42
+EOF
+chmod +x "$WORK/fwd/orphan-pr-check.sh"
+fwd_rc=0
+fwd_out="$(bash "$WORK/fwd/chief-kit/orphan-pr-check.sh" --held --doc "/path with space/doc.md" 2>&1)" || fwd_rc=$?
+check "old chief-kit/orphan-pr-check.sh delegates to ../orphan-pr-check.sh with args and exit intact" "42:forwarded:--held|--doc|/path with space/doc.md" "$fwd_rc:$fwd_out"
 
 [ "$fails" -eq 0 ] || { echo "FAILED: $fails"; exit 1; }
 echo "ALL PASS"

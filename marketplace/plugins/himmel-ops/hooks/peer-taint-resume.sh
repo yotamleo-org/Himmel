@@ -4,7 +4,7 @@
 # tainted, so peer-taint-gate.sh restricts it from its first call.
 #
 # Delivered by the himmel-ops PLUGIN lane; scripts/hooks/peer-taint-resume.sh is a
-# byte-identical copy for the Codex lane. Self-contained: sources nothing.
+# byte-identical copy for the Codex lane.
 #
 # Only `source: resume` is checked. The decision is peer-taint-mark.sh's, over
 # the transcript at transcript_path instead of the tool output: no bridge dir,
@@ -22,6 +22,7 @@
 S="${HOME:-}/.himmel/peer-bridge"
 C="${HOME:-}/.config/himmel/peer-bridge"
 [ -d "$S" ] || exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "peer-taint-resume.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 input=$(cat) || { echo "peer-taint-resume: unreadable hook input" >&2; exit 2; }
 if ! fields=$(jq -r '[.session_id // "", .source // "", .transcript_path // ""] | map(if type == "string" then . else error("type") end) | @sh "sid=\(.[0]) src=\(.[1]) tp=\(.[2])"' <<<"$input" 2>/dev/null); then # swallow-ok: a failed read exits 2 below

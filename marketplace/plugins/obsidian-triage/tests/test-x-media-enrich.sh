@@ -22,7 +22,10 @@ cat > "$tmp/bin/uv" <<'STUB'
 case "$*" in
   *transcribe.py*)
     if [ -n "${X_TEST_NO_AUDIO:-}" ]; then exit 0; fi
-    if [ -n "${X_TEST_WHISPER_FAIL:-}" ]; then exit 1; fi
+    if [ -n "${X_TEST_WHISPER_FAIL:-}" ]; then
+      [ -n "${X_TEST_HOLD_SNAP:-}" ] && [ -n "${X_TEST_HOLD_PATH:-}" ] && cp "$X_TEST_HOLD_PATH" "$X_TEST_HOLD_SNAP" 2>/dev/null || true
+      exit 1
+    fi
     [ -n "${X_TRANSCRIBE_META_FILE:-}" ] && [ -n "${X_TEST_WHISPER_END:-}" ] && echo "$X_TEST_WHISPER_END" > "$X_TRANSCRIBE_META_FILE"
     exec echo "THIS IS THE FIXED TRANSCRIPT" ;;
   *)
@@ -39,7 +42,10 @@ setlocal enabledelayedexpansion
 echo %*| findstr /C:"transcribe.py" >nul
 if not errorlevel 1 (
   if defined X_TEST_NO_AUDIO ( exit /b 0 )
-  if defined X_TEST_WHISPER_FAIL ( exit /b 1 )
+  if defined X_TEST_WHISPER_FAIL (
+    if defined X_TEST_HOLD_SNAP if defined X_TEST_HOLD_PATH copy /y "%X_TEST_HOLD_PATH%" "%X_TEST_HOLD_SNAP%" >nul 2>&1
+    exit /b 1
+  )
   echo THIS IS THE FIXED TRANSCRIPT
   exit /b 0
 )
@@ -72,6 +78,7 @@ cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   *"0:a:0"*)
+    [ -n "${X_TEST_AUDIO_PROBE_LOG:-}" ] && echo "$*" >> "$X_TEST_AUDIO_PROBE_LOG"
     if [ -n "${X_TEST_NO_AUDIO:-}" ]; then
       echo "Stream map 0:a:0 matches no streams." >&2
       exit 1
@@ -87,6 +94,7 @@ cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
 @echo off
 echo %*| findstr /C:"0:a:0" >nul
 if not errorlevel 1 (
+  if defined X_TEST_AUDIO_PROBE_LOG echo %*>>"%X_TEST_AUDIO_PROBE_LOG%"
   REM exit /b 1 inside a parenthesized block returns 0 to the parent on some
   REM cmd.exe builds; `exit 1` (full cmd exit) propagates the non-zero code the
   REM tool's _has_audio_stream needs to take the soundless screenshot path.
@@ -403,16 +411,32 @@ assert "hold: the held clip gains no transcript" ok "$a"
 grep -q '^x_media_pending: true' "$VH2/Clippings/clip.md" && a=ok || a=no
 assert "hold: the held clip stays pending" ok "$a"
 rm -f "$hold"
-run_tool "$VH2" >"$tmp/hold3.out" 2>&1
+: > "$tmp/nohold-audio.log"
+X_TEST_AUDIO_PROBE_LOG="$tmp/nohold-audio.log" run_tool "$VH2" >"$tmp/hold3.out" 2>&1
 grep -q '^### Transcript$' "$VH2/Clippings/clip.md" && a=ok || a=no
 assert "hold: without the file the held clip is written" ok "$a"
+[ ! -s "$tmp/nohold-audio.log" ] && a=ok || a="$(cat "$tmp/nohold-audio.log")"
+assert "hold: without the file no audio-stream probe runs" ok "$a"
 : > "$hold"
 VH3="$tmp/vault-hold3"; make_x_vault "$VH3" 6603 "$VIDEO_MEDIA"
-X_TEST_WHISPER_FAIL=1 run_tool "$VH3" >"$tmp/hold4.out" 2>&1
-grep -q '^### Transcript$' "$VH3/Clippings/clip.md" && a=no || a=ok
-assert "hold: a failed transcription writes no transcript" ok "$a"
+printf '\n## Crawled content notes\n### Transcript\n### Transcript notes\nplaceholder\n' >> "$VH3/Clippings/clip.md"
+full3="$(python -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$VH3/Clippings/clip.md" | tr -d '\r')"
+rm -f "$tmp/hold4.snap"
+X_TEST_WHISPER_FAIL=1 X_TEST_HOLD_PATH="$hold" X_TEST_HOLD_SNAP="$tmp/hold4.snap" run_tool "$VH3" >"$tmp/hold4.out" 2>&1
+[ "$(tr -d '\r' < "$tmp/hold4.snap" 2>/dev/null)" = "$full3" ] && a=ok || a="$(cat "$tmp/hold4.snap" 2>/dev/null)"
+assert "hold: failed clip claimed the hold before transcription failed" ok "$a"
+grep -q '^## Crawled content$' "$VH3/Clippings/clip.md" && a=crawled || a=ok
+assert "hold: a failed transcription writes no crawled transcript section" ok "$a"
 [ -f "$hold" ] && [ ! -s "$hold" ] && a=ok || a=no
-assert "hold: a clip left without a transcript gives the claim back" ok "$a"
+assert "hold: a clip left without a crawled transcript gives the claim back" ok "$a"
+VH4="$tmp/vault-hold4"; mkdir -p "$VH4/Clippings"
+printf -- '---\ntitle: "fail"\nsource: "https://x.com/u/status/6604"\ntype: tweet\ndate_clipped: 2026-06-28\n---\n# fail\n%s\n' "$VIDEO_MEDIA" > "$VH4/Clippings/a-fail.md"
+printf -- '---\ntitle: "held"\nsource: "https://x.com/u/status/6605"\ntype: tweet\ndate_clipped: 2026-06-27\n---\n# held\n%s\n' "$VIDEO_MEDIA" > "$VH4/Clippings/b-held.md"
+X_TEST_WHISPER_FAIL=1 run_tool "$VH4" >"$tmp/hold5.out" 2>&1
+grep -qF "1 held (video with sound" "$tmp/hold5.out" && a=ok || a="$(cat "$tmp/hold5.out")"
+assert "hold: second clip is held while first fails in the same run" ok "$a"
+grep -q '^media_tries: 1$' "$VH4/Clippings/a-fail.md" && a=ok || a="$(grep '^media_' "$VH4/Clippings/a-fail.md")"
+assert "hold: a held clip counts as network-up so a failing first video counts a try" ok "$a"
 rm -f "$hold"
 
 echo "Test 7: download error taxonomy (removed / permanent)"
@@ -1780,8 +1804,8 @@ assert "backfill re-probes a text-only article once" 0 "$(wc -l <"$tmp/ba-fxt.co
 echo "Test: --backfill-articles re-probes inside X_MEDIA_BUDGET_S and resumes"
 cat > "$tmp/bin/fxt-text-slow" <<'STUB'
 #!/usr/bin/env bash
-echo "$1" >>"$X_TEST_FXT_URLS"
 sleep "${X_TEST_FXT_SLEEP:-0}"
+echo "$1" >>"$X_TEST_FXT_URLS"
 cat "$X_TEST_FXT_JSON"
 STUB
 chmod +x "$tmp/bin/fxt-text-slow"
@@ -1840,6 +1864,45 @@ CAP="$tmp/vault-cap"
 art_clip "$CAP/Clippings/many.md" 17 "media_probe_result: photo"
 run_tool "$CAP" >"$tmp/cap.out" 2>&1
 assert "article with 25 images embeds all 25" 25 "$(grep -c '^!\[\[Clippings/_media/' "$CAP/Clippings/many.md")"
+
+echo "Test: fxtwitter probe timeout and per-clip rate-limit wait stay inside X_MEDIA_BUDGET_S"
+cat > "$tmp/bin/fxt-hang" <<'STUB'
+#!/usr/bin/env bash
+exec python3 -c 'import signal; signal.pause()'
+STUB
+chmod +x "$tmp/bin/fxt-hang"
+VPT="$tmp/vault-probe-timeout"; mkdir -p "$VPT/Clippings"
+printf -- '---\ntitle: "hang"\nsource: "https://x.com/u/status/978"\ntype: tweet\n---\n# hang\ntext only\n' > "$VPT/Clippings/hang.md"
+t0=$SECONDS
+X_MEDIA_FXT_CMD="$tmp/bin/fxt-hang" X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_tool "$VPT" >"$tmp/pt.out" 2>"$tmp/pt.err"
+rc=$?
+took=$((SECONDS - t0))
+assert "probe cut by budget exits 0" 0 "$rc"
+[ "$took" -lt 5 ] && a=ok || a="took ${took}s"
+assert "probe timeout is cut at the remaining budget" ok "$a"
+grep -qF 'x-media-fetch: 1 not started (budget 2s spent' "$tmp/pt.out" && a=ok || a="$(cat "$tmp/pt.out")"
+assert "probe cut by budget counts the clip as not started" ok "$a"
+grep -q '^media_enrich' "$VPT/Clippings/hang.md" && a=enriched || a=not-enriched
+assert "probe cut by budget leaves clip unenriched" not-enriched "$a"
+
+VRL="$tmp/vault-rate-limit-budget"; mkdir -p "$VRL/Clippings"
+for n in 1 2; do
+  printf -- '---\ntitle: "rl%s"\nsource: "https://x.com/u/status/98%s"\ntype: tweet\n---\n# rl%s\n%s\n' \
+    "$n" "$n" "$n" "$VIDEO_MEDIA" > "$VRL/Clippings/rl$n.md"
+done
+t0=$SECONDS
+X_MEDIA_NO_SLEEP='' X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_tool "$VRL" >"$tmp/rl.out" 2>"$tmp/rl.err"
+rc=$?
+took=$((SECONDS - t0))
+assert "rate-limit wait cut by budget exits 0" 0 "$rc"
+[ "$took" -lt 5 ] && a=ok || a="took ${took}s"
+assert "per-clip rate-limit wait is cut at the remaining budget" ok "$a"
+grep -qF 'x-media-fetch: 0 selected, 0 enriched, 0 partial, 0 failed' "$tmp/rl.out" && a=ok || a="$(cat "$tmp/rl.out")"
+assert "per-clip wait that spends the budget starts no clip" ok "$a"
+grep -qF 'x-media-fetch: 2 not started (budget 2s spent' "$tmp/rl.out" && a=ok || a="$(cat "$tmp/rl.out")"
+assert "per-clip wait that spends the budget counts all clips as not started" ok "$a"
+grep -q '^media_enriched_at:' "$VRL/Clippings/rl1.md" && a=enriched || a=not-enriched
+assert "first clip stays unenriched after spent per-clip wait" not-enriched "$a"
 
 echo ""
 echo "x-media-enrich tests: $pass passed, $fail failed"

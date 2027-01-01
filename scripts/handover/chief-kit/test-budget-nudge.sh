@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # test-budget-nudge.sh — Exercises budget-nudge.sh: one token-free bus nudge to each live
 # worker of a fleet manifest, none to a WRAPPED or lockless row, fail-soft per worker.
-# The bus CLI and the process census are stubbed (BUDGET_NUDGE_BUS / BUDGET_NUDGE_CENSUS).
-# bash 3.2-safe.
-#
-# BUDGET_NUDGE overrides the script under test (the RED control).
-#
-# Run: bash scripts/handover/chief-kit/test-budget-nudge.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BN="${BUDGET_NUDGE:-$HERE/budget-nudge.sh}"

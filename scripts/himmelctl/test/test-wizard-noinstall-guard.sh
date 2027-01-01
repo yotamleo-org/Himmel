@@ -42,7 +42,6 @@ ensure-workspace-trust.sh
 release-check.sh
 vm-mode.sh
 register-state.sh
-bypass-service.sh
 station-env.sh
 wire-pretooluse-hooks.sh
 unwire-pretooluse-hooks.sh
@@ -50,6 +49,7 @@ unwire-statusline.sh
 seed-worktree-local.sh
 policy.mjs
 t3-update-compare.sh
+hook-log-rotate.mjs
 NAMES
 
 extract_script_targets() {

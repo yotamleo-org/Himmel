@@ -4,6 +4,8 @@ set -uo pipefail
 
 TASK_NAME="HIMMEL-JudgeAccuracy"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../cadence-cron.sh
+. "$SCRIPT_DIR/../../cadence-cron.sh" || exit 2
 ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 CRONTAB_BIN="${JUDGEACC_CRONTAB:-crontab}"
 RUNNER_DIR="${JUDGEACC_RUNNER_DIR:-${HOME:-}/.claude/judge-accuracy-cadence}"
@@ -131,8 +133,11 @@ cmd_arm() {
 }
 
 cmd_status() {
+    local entries entry
     cron_read || return 1
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     [ -f "$LOG" ] && echo "  last run   $(tail -n 1 "$LOG")"
     return 0

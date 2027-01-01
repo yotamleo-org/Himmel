@@ -97,7 +97,7 @@ test("a real new value still replaces the stored one", async () => {
 test("the settings GET endpoints never emit a secret held in the server environment", async () => {
   const v = canary();
   const b = boot({ JIRA_API_TOKEN: v, TELEGRAM_BOT_TOKEN: v });
-  for (const p of ["/api/setup", "/api/report-settings", "/api/vm", "/api/review-gate", "/api/fleet-cap", "/api/mode"]) {
+  for (const p of ["/api/setup", "/api/vm", "/api/review-gate", "/api/fleet-cap", "/api/mode"]) {
     const r = await b.get(p);
     expect([p, (await r.text()).includes(v)]).toEqual([p, false]);
   }

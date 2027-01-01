@@ -3,7 +3,6 @@ import { renderInventory, renderTriage, renderHeader, renderProbe, reviewGateDra
 import { renderHealth, verdict, parseView, projectVerdict, chiefLiveFor } from "/health.js";
 import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health.js";
 import { boardRefreshDue, driftSince, pinsFromSearch, placeRows, renderBoard, searchWithPins, togglePin } from "/roadmap.js";
-import { renderWorkflow, parseWorkflowRoute } from "/workflow.js";
 import { renderCost, sizeBars } from "/cost.js";
 import { renderSoaks } from "/soaks.js";
 import { renderJudges } from "/judges.js";
@@ -11,8 +10,6 @@ import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
-import { renderShift } from "/shift.js";
-import { renderReport, reportBar } from "/report.js";
 import { STALE_LINK, applyTheme, barControls, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
@@ -69,9 +66,6 @@ let projects = null;
 let otherFeed = null;
 let healthView = { mode: "project", project: null, tab: "broken", row: null, tile: null };
 let projectsGen = 0, otherGen = 0;
-let reportsLoadGen = 0, reportsSaving = false;
-let reportList = null, reportView = null, reportGen = 0;
-const reportUi = { day: null };
 let vmLoadGen = 0;
 let healthGen = 0;
 let reviewGateLoadGen = 0, reviewGateSaving = false;
@@ -105,30 +99,25 @@ const roadmapUi = { version: null, theme: null, ver: null, hideDone: false, writ
 let sources;
 const noTracker = () => `<div class="nodata">No tracker the UI can read is configured, so there is no board to show. The Board reads the local tracker store (TRACKER=local, once it holds an item), a Jira mirror, or GitHub issues when TRACKER=github and gh is signed in.</div>`;
 const trackerPage = (draw) => () => (sources && sources.length === 0 ? noTracker() : draw());
-let shift = null, shiftGen = 0, shiftAt = 0;
-const shiftUi = { id: null, all: false };
-let wfModel = null, wfStats = null, wfGen = 0, wfAt = 0, wfScrolled = null;
-const wfUi = { tab: "workflow", phase: null, step: null, walk: null, at: 0 };
 let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let soaksModel = null, soaksErr = false, soaksGen = 0;
-let judgesModel = null, judgesGen = 0;
-const judgesView = { err: false, numbers: false, open: new Set(), texts: new Map() };
+let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
+const JUDGES_REFRESH_MS = 10_000;
+const JUDGES_STEP = 10;
+const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
   { id: "board", label: "Board", needsFeed: false, render: trackerPage(() => renderBoard(roadmap, roadmapUi, boardExtras)), afterPaint: () => { whyFocus(null); loadDriftOrigins(); return placeRows(); }, onVisit: () => { if (!(sources && !sources.length)) { if (!roadmap) loadRoadmap(); if (!boardExtras) loadBoard(); if (roadmapUi.tab === "nv" && !roadmapUi.nv) loadNoVersion(); } } },
-  { id: "workflow", label: "Workflow", needsFeed: false, render: () => renderWorkflow(wfModel, wfUi, wfStats), onVisit: () => { if (!wfModel || wfModel.error || !wfStats || wfStats.error || Date.now() - wfAt > 60_000) loadWorkflow(); }, afterPaint: () => wfScroll() },
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
-  { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges() },
-  { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
-  { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
+  { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges(), afterPaint: () => judgesMount() },
 ];
 let unmountPage = null;
 let currentPage = PAGES[0];
@@ -138,17 +127,24 @@ const OLD_ROUTES = { setup: "secrets", configure: null };
 const TILE_IDS = ["secrets", "review", "tracker", "scope", "remote"];
 
 function route() {
-  if (/^#s-/.test(location.hash) || (!location.hash.startsWith("#/") && new URLSearchParams(location.search).has("phase"))) {
-    const u = parseWorkflowRoute(location.hash, location.search);
-    const q = u.step ? "step=" + encodeURIComponent(u.step) : u.phase ? "phase=" + u.phase : "";
-    history.replaceState(null, "", location.pathname + "#/workflow" + (q ? "?" + q : ""));
-  }
   let hash = location.hash;
   const alias = /^#\/(roadmap|kanban)(?:\/([^/?#]+))?/.exec(hash);
   if (alias) {
     let v = alias[1] === "kanban" ? "all" : null;
     if (alias[2]) { try { v = decodeURIComponent(alias[2]); } catch (_) { v = alias[2]; } }
     hash = "#/board" + (v ? "?v=" + encodeURIComponent(v) : "");
+    history.replaceState(null, "", location.pathname + location.search + hash);
+  }
+  if (/^#\/workflow(?![\w-])|^#s-/.test(hash) || (!hash.startsWith("#/") && new URLSearchParams(location.search).has("phase"))) {
+    hash = "#/status?view=workflow";
+    history.replaceState(null, "", location.pathname + location.search + hash);
+  }
+  if (/^#\/shift(?![\w-])/.test(hash)) {
+    hash = "#/status?view=live";
+    history.replaceState(null, "", location.pathname + location.search + hash);
+  }
+  if (/^#\/report(?![\w-])/.test(hash)) {
+    hash = "#/status?view=now";
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
   const m = /^#\/(\w+)(?:\/([^/?#]+))?(?:\?([^#]*))?/.exec(hash) || [];
@@ -176,12 +172,6 @@ function route() {
   if (currentPage.id === "board" && boardExtras && askedVersion() !== boardAsked) loadBoard();
   const wasWhy = roadmapUi.why;
   roadmapUi.why = bq.get("why");
-  shiftUi.id = null;
-  shiftUi.all = new URLSearchParams(m[3] || "").get("all") === "1";
-  const asked_day = new URLSearchParams(m[3] || "").get("day");
-  reportUi.day = currentPage.id === "report" && /^\d{4}-\d{2}-\d{2}$/.test(asked_day || "") ? asked_day : null;
-  if (currentPage.id === "shift" && m[2]) { try { shiftUi.id = decodeURIComponent(m[2]); } catch (_) { shiftUi.id = m[2]; } }
-  if (currentPage.id === "workflow") Object.assign(wfUi, parseWorkflowRoute(location.hash, ""));
   if (unmountPage) { unmountPage(); unmountPage = null; }
   renderPages();
   loadFleet();
@@ -224,13 +214,13 @@ async function loadLayers(landedPage) {
   const land = landingPage(currentPage.id, layers);
   if (currentPage.id === landedPage && land !== landedPage) { history.replaceState(null, "", location.pathname + location.search + "#/" + land); route(); return; }
   renderPages();
-  if (currentPage.id === "health" || currentPage.id === "shift") paint();
+  if (currentPage.id === "health") paint();
 }
 
 function pageBar() {
-  if (currentPage.id !== "health" && currentPage.id !== "report") return "";
-  const ctl = currentPage.id === "health" ? projectPicker() : currentPage.id === "report" ? reportBar(reportList, reportView, reportUi) : "";
-  const on = currentPage.id === "health" && (healthView.mode === "all" || (healthView.project && projects && healthView.project !== projects.current)) ? 1 : 0;
+  if (currentPage.id !== "health") return "";
+  const ctl = projectPicker();
+  const on = healthView.mode === "all" || (healthView.project && projects && healthView.project !== projects.current) ? 1 : 0;
   const fold = ctl ? `<button type="button" class="pb-fold" aria-expanded="${pagebarOpen}" aria-controls="pb-ctl">Filters (${on} on)</button>` : "";
   return `<div class="pagebar${pagebarOpen ? " open" : ""}" id="pagebar" data-page="${currentPage.id}"${ctl ? "" : " hidden"}>${fold}<div class="pb-ctl" id="pb-ctl">${ctl}</div></div>`;
 }
@@ -303,7 +293,6 @@ async function loadFleet() {
   } catch (_) { fleet = { data: null, error: "server unreachable" }; }
   renderPages();
   if (currentPage.id === "health" && (feed || otherFeed)) paint();
-  if (fleet.data && currentPage.id !== "shift" && Date.now() - shiftAt > 60_000) loadShift();
 }
 
 function paint() {
@@ -316,9 +305,11 @@ function paint() {
   const focusT = document.activeElement && document.activeElement.matches && document.activeElement.matches("button.tile") ? document.activeElement.dataset.tile : null;
   const focusP = document.activeElement && document.activeElement.matches && document.activeElement.matches("button.dr") ? document.activeElement.dataset.phase : null;
   const focusD = document.activeElement && document.activeElement.closest && document.activeElement.closest(".drawer") ? { act: document.activeElement.dataset.act, cmd: document.activeElement.dataset.cmd } : null;
+  const focusJ = currentPage.id === "judges" ? captureJudgesFocus() : null;
+  if (currentPage.id === "judges") judgesView.focused = focusJ?.id ?? null;
   const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
-  $("#main").innerHTML = currentPage.render(feed);
+  try { $("#main").innerHTML = currentPage.render(feed); } finally { if (currentPage.id === "judges") judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();
   for (const t of typing) { const i = document.querySelector(t.sel); if (i) { if (t.edited) i.value = t.value; if (t.had) { i.focus(); i.setSelectionRange(t.from, t.to); } } }
   $("#nav").innerHTML = "";
@@ -334,6 +325,7 @@ function paint() {
   if (focusT !== null) { for (const t of document.querySelectorAll("button.tile")) if (t.dataset.tile === focusT) { t.focus(); break; } }
   if (focusP !== null) { for (const b of document.querySelectorAll("button.dr")) if (b.dataset.phase === focusP) { b.focus(); break; } }
   if (focusD) { const c =[...document.querySelectorAll(".drawer [data-act]")].find((x) => x.dataset.act === focusD.act && x.dataset.cmd === focusD.cmd); if (c) c.focus(); }
+  if (focusJ) restoreJudgesFocus(focusJ);
   if (keep !== null) { const q = $("#q"); q.focus(); q.setSelectionRange(keep, keep); }
 }
 
@@ -348,9 +340,9 @@ function toast(t) {
 
 let readOnly = false;
 const WRITE_CONTROLS = [
-  '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
+  '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]', '[data-act="rebuild-stale"]',
-  '[data-vm]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
+  '[data-vm]', '[data-fc]', '[data-rg]', 'select.rm-theme',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
 ].join(",");
 function lockWrites() {
@@ -472,31 +464,6 @@ async function saveVm() {
   const { ok, j } = res;
   const edited = state.vm.draft && JSON.stringify(state.vm.draft) !== sent;
   state.vm = ok ? { data: j, error: null, draft: edited ? state.vm.draft : vmDraft(j), msg: { ok: true, text: "saved" } } : { ...state.vm, msg: { ok: false, text: j.error || "save failed" } };
-  paint();
-}
-
-const reportsDraft = (d) => ({ report_day: d.report_day, idle: String(d.shift_idle_min), cut1: d.shift_cuts[0], cut2: d.shift_cuts[1], minrun: String(d.shift_min_run_h) });
-async function loadReportSettings() {
-  const gen = ++reportsLoadGen;
-  state.reports = { data: null, error: null };
-  try {
-    const r = await fetch("/api/report-settings", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    const j = await r.json();
-    if (gen !== reportsLoadGen) return;
-    state.reports = r.ok ? { data: j, error: null, draft: reportsDraft(j) } : { data: null, error: j.error || `report settings failed (${r.status})` };
-  } catch (_) { if (gen !== reportsLoadGen) return; state.reports = { data: null, error: "report settings: server unreachable" }; }
-  if (currentPage.id === "config") paint();
-}
-async function saveReportSettings() {
-  const d = state.reports && state.reports.draft;
-  if (!d || reportsSaving) return;
-  reportsSaving = true;
-  const sent = JSON.stringify(d);
-  let res;
-  try { res = await post("/api/report-settings", { report_day: d.report_day, shift_idle_min: d.idle.trim(), shift_cuts: [d.cut1.trim(), d.cut2.trim()], shift_min_run_h: d.minrun.trim() }); } finally { reportsSaving = false; }
-  const { ok, j } = res;
-  const edited = state.reports.draft && JSON.stringify(state.reports.draft) !== sent;
-  state.reports = ok ? { data: j, error: null, draft: edited ? state.reports.draft : reportsDraft(j), msg: { ok: true, text: "saved; a new day start applies from the next report on" } } : { ...state.reports, msg: { ok: false, text: j.error || "save failed" } };
   paint();
 }
 
@@ -666,35 +633,7 @@ function toolHealthPage() {
     ...l.health.state,
     inventory: inv.data ? (inv.error ? { ...inv.data, stale: inv.error } : inv.data) : inv.error ? { state: "error", reason: inv.error } : null,
     reviewers: rv.data ? (rv.error ? { ...rv.data, stale: rv.error } : rv.data) : rv.error ? { state: "error", reason: rv.error } : undefined,
-    shift,
   }, token, thUi);
-}
-async function loadShift() {
-  const gen = ++shiftGen;
-  shiftAt = Date.now();
-  let data;
-  try {
-    const r = await fetch("/api/shift" + (shiftUi.id ? "?id=" + encodeURIComponent(shiftUi.id) : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    data = r.ok ? await r.json() : { reason: `shift failed (${r.status})` };
-  } catch (_) { data = { reason: "server unreachable" }; }
-  if (gen !== shiftGen) return;
-  shift = data;
-  renderPages();
-  if (currentPage.id === "shift") paint();
-}
-async function loadWorkflow() {
-  const gen = ++wfGen;
-  wfAt = Date.now();
-  const get = async (path, headers) => {
-    const r = await fetch(path, { headers, cache: "no-store" });
-    if (!r.ok) throw new Error(`the server answered ${r.status}`);
-    return r.json();
-  };
-  const [m, s] = await Promise.allSettled([wfModel && !wfModel.error ? wfModel : get("/dev-graph/graph.json", {}), get("/api/phase-stats", { "X-Himmel-Token": token })]);
-  if (gen !== wfGen) return;
-  wfModel = m.status === "fulfilled" ? m.value : { error: m.reason instanceof Error ? m.reason.message : "server unreachable" };
-  wfStats = s.status === "fulfilled" ? s.value : { error: s.reason instanceof Error ? s.reason.message : "server unreachable" };
-  if (currentPage.id === "workflow") paint();
 }
 async function loadAgentSetup() {
   const gen = ++agentSetupGen;
@@ -734,37 +673,134 @@ async function loadSoaks() {
   } catch (_) { if (gen !== soaksGen) return; soaksErr = true; }
   if (currentPage.id === "soaks") paint();
 }
+const escSel = (v) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"));
+const paperSig = (p) => JSON.stringify(p);
+let judgesPaperSeq = 0;
+const judgesPaperGen = new Map();
+const hasJudgePaper = (id) => (judgesModel?.papers ?? []).some((p) => p.id === id);
+function captureJudgesFocus() {
+  const a = document.activeElement;
+  if (!a || !a.matches) return null;
+  if (a.matches("details[data-paper] > summary")) {
+    const id = a.closest?.("details[data-paper]")?.dataset?.paper ?? a.parentNode?.dataset?.paper;
+    return id ? { kind: "summary", id } : null;
+  }
+  if (a.matches("a[data-jp-board], a[data-jp-jira]")) {
+    const id = a.closest?.("article[data-paper-id]")?.dataset?.paperId;
+    const attr = a.matches("a[data-jp-board]") ? "data-jp-board" : "data-jp-jira";
+    return id ? { kind: "link", id, attr } : null;
+  }
+  if (a.matches("button[data-jp-more]")) {
+    const col = a.dataset?.jpMore;
+    return col ? { kind: "more", col } : null;
+  }
+  return null;
+}
+function restoreJudgesFocus(f) {
+  const sel = f.kind === "summary"
+    ? `details[data-paper="${escSel(f.id)}"] > summary`
+    : f.kind === "link"
+      ? `article[data-paper-id="${escSel(f.id)}"] a[${f.attr}]`
+      : `button[data-jp-more="${escSel(f.col)}"]`;
+  document.querySelector(sel)?.focus?.({ preventScroll: true });
+}
+function syncJudgesStatus() {
+  if (currentPage.id !== "judges") return;
+  const status = document.querySelector("[data-jp-status]");
+  if (status) status.textContent = judgesView.err ? "Last good read · retrying" : "Auto-refreshes";
+  else paint();
+}
 async function loadJudges() {
   const gen = ++judgesGen;
+  judgesReading = true;
+  let needPaint = false, needStatus = false;
+  const refetch = [];
   try {
-    const r = await fetch("/api/judges", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    if (!r.ok) throw new Error(`the server answered ${r.status}`);
-    const m = await r.json();
+    const headers = { "X-Himmel-Token": token };
+    if (judgesModel && judgesEtag) headers["If-None-Match"] = judgesEtag;
+    const r = await fetch("/api/judges", { headers, cache: "no-store" });
     if (gen !== judgesGen) return;
-    judgesModel = m; judgesView.err = false;
-    judgesView.texts.clear();
-    for (const id of judgesView.open) void loadPaper(id);
-  } catch (_) { if (gen !== judgesGen) return; judgesView.err = true; }
-  if (currentPage.id === "judges") paint();
+    if (r.status === 304) {
+      if (judgesView.err) { judgesView.err = false; needStatus = true; }
+      const ids = new Set((judgesModel?.papers ?? []).map((p) => p.id));
+      for (const id of judgesView.open) if (ids.has(id) && !judgesView.texts.has(id)) refetch.push(id);
+    } else {
+      if (!r.ok) throw new Error(`the server answered ${r.status}`);
+      const m = await r.json();
+      if (gen !== judgesGen) return;
+      if (m.state === "error") {
+        judgesView.err = true;
+        if (judgesModel?.state === "ok") { needStatus = true; }
+        else { judgesEtag = ""; judgesModel = m; needPaint = true; }
+      } else {
+        const prevSig = new Map((judgesModel?.papers ?? []).map((p) => [p.id, paperSig(p)]));
+        judgesEtag = r.headers?.get?.("ETag") || "";
+        judgesModel = m; judgesView.err = false;
+        const nextSig = new Map((m.papers ?? []).map((p) => [p.id, paperSig(p)]));
+        for (const id of new Set([...judgesView.texts.keys(), ...judgesPaperGen.keys()])) {
+          if (!nextSig.has(id) || nextSig.get(id) !== prevSig.get(id)) {
+            judgesView.texts.delete(id);
+            judgesPaperGen.delete(id);
+          }
+        }
+        for (const id of [...judgesView.open]) {
+          if (!nextSig.has(id)) judgesView.open.delete(id);
+          else if (!judgesView.texts.has(id)) refetch.push(id);
+        }
+        needPaint = true;
+      }
+    }
+  } catch (_) {
+    if (gen !== judgesGen) return;
+    judgesView.err = true;
+    if (judgesModel?.state === "ok") needStatus = true;
+    else needPaint = true;
+  } finally {
+    if (gen === judgesGen) judgesReading = false;
+  }
+  if (needPaint && currentPage.id === "judges") paint();
+  else if (needStatus) syncJudgesStatus();
+  for (const id of refetch) void loadPaper(id);
+}
+function judgesMount() {
+  const tick = () => { if (document.visibilityState === "visible" && currentPage.id === "judges" && !judgesReading) void loadJudges(); };
+  document.addEventListener("visibilitychange", tick);
+  const timer = setInterval(tick, JUDGES_REFRESH_MS);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", tick);
+  };
 }
 async function loadPaper(id) {
+  const gen = ++judgesPaperSeq;
+  judgesPaperGen.set(id, gen);
   let text = null;
   try {
     const r = await fetch("/api/judges/paper?id=" + encodeURIComponent(id), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
     if (r.ok) text = (await r.json()).text;
   } catch (_) {}
+  if (judgesPaperGen.get(id) !== gen) return;
+  judgesPaperGen.delete(id);
+  if (!hasJudgePaper(id)) return;
   if (text !== null) judgesView.texts.set(id, text);
-  const pre = document.querySelector(`details[data-paper="${CSS.escape(id)}"] pre`);
+  const pre = document.querySelector(`details[data-paper="${escSel(id)}"][open] pre`);
   if (pre) pre.textContent = text ?? "The paper could not be read.";
 }
 document.addEventListener("click", (e) => {
-  const d = e.target.closest?.("details[data-paper] > summary, details[data-numbers] > summary")?.parentNode;
+  const more = e.target.closest?.("[data-jp-more]");
+  if (more) {
+    const col = more.dataset.jpMore;
+    if (col === "no" || col === "yes") {
+      judgesView.shown[col] = Math.max(judgesView.shown[col] || 5, Number(more.dataset.jpShown) || 0) + JUDGES_STEP;
+      paint();
+    }
+    return;
+  }
+  const d = e.target.closest?.("details[data-paper] > summary")?.parentNode;
   if (!d) return;
-  if ("numbers" in d.dataset) judgesView.numbers = !d.open;
-  else judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
+  judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
 });
 document.addEventListener("toggle", (e) => {
-  if (e.target.dataset && "numbers" in e.target.dataset) { judgesView.numbers = e.target.open; return; }
   const id = e.target.dataset && e.target.dataset.paper;
   if (!id) return;
   if (!e.target.open) { judgesView.open.delete(id); return; }
@@ -786,25 +822,6 @@ function costMount() {
   };
   main.addEventListener("click", onClick);
   return () => main.removeEventListener("click", onClick);
-}
-function wfScroll() {
-  const el = document.querySelector(".wf-step.wf-hl") || (wfUi.phase && document.getElementById("pp-" + wfUi.phase));
-  if (el && wfModel && !wfModel.error && wfScrolled !== location.hash) { wfScrolled = location.hash; el.scrollIntoView({ block: "center" }); }
-  if (!el) wfScrolled = null;
-}
-async function loadReport() {
-  const gen = ++reportGen;
-  const get = async (p) => { const r = await fetch(p, { headers: { "X-Himmel-Token": token }, cache: "no-store" }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
-  let list, view = null;
-  try {
-    list = await get("/api/reports");
-    const day = reportUi.day || list.newest || list.today;
-    if (day) view = await get("/api/report?day=" + encodeURIComponent(day));
-  } catch (e) { if (gen !== reportGen) return; reportList = { error: `the reports could not be read (${e.message})` }; reportView = null; if (currentPage.id === "report") paint(); return; }
-  if (gen !== reportGen) return;
-  reportList = list;
-  reportView = view;
-  if (currentPage.id === "report") paint();
 }
 async function loadRoadmap() {
   const gen = ++roadmapGen;
@@ -1007,7 +1024,6 @@ document.addEventListener("change", (e) => {
   }
   if (e.target.dataset.fc === "cap" && state.fleetCap && state.fleetCap.data) { state.fleetCap.draft = e.target.value; state.fleetCap.msg = null; return; }
   if (e.target.dataset.vm === "mode" && state.vm && state.vm.draft) { state.vm.draft.mode = e.target.value; state.vm.msg = null; return paint(); }
-  if (e.target.dataset.rs === "report_day" && state.reports && state.reports.draft) { state.reports.draft.report_day = e.target.value; state.reports.msg = null; return paint(); }
   if (e.target.dataset.rmHideDone !== undefined) { roadmapUi.hideDone = e.target.checked; return paint(); }
   if (e.target.dataset.rmHidePrev !== undefined) { roadmapUi.hidePrev = e.target.checked; return paint(); }
   if (e.target.dataset.rmHideFuture !== undefined) { roadmapUi.hideFuture = e.target.checked; return paint(); }
@@ -1120,10 +1136,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act && b.dataset.act.startsWith("th-")) return void toolHealthClick(b);
   if (b.dataset.act === "refresh-roadmap") { roadmapUi.nv = null; if (roadmapUi.tab === "nv") loadNoVersion(); return void (loadRoadmap(), loadBoard()); }
   if (b.dataset.act === "drift-refresh") return void refreshDriftRun();
-  if (b.dataset.act === "refresh-shift") return void loadShift();
   if (b.dataset.act === "vm-save") return void saveVm();
-  if (b.dataset.act === "reports-save") return void saveReportSettings();
-  if (b.dataset.act === "refresh-report") return void loadReport();
   if (b.dataset.act === "review-gate-save") return void saveReviewGate();
   if (b.dataset.act === "role-toggle") return void toggleApiRole(b.dataset.role, b.dataset.account);
   if (b.dataset.act === "roles-save") return void saveApiRoles();
@@ -1165,7 +1178,6 @@ document.addEventListener("click", (e) => {
     history.replaceState(null, "", location.pathname + location.search + healthHash(healthView));
     return paint();
   }
-  if (b.dataset.act === "report-refresh") return loadReport();
   if (b.dataset.act === "tile") {
     state.tile = state.tile === b.dataset.tile ? null : b.dataset.tile;
     if (state.tile === "remote") loadRemote();
@@ -1193,8 +1205,6 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("input", (e) => {
   const vf = e.target.dataset.vm;
-  const rf = e.target.dataset.rs;
-  if (rf && rf !== "report_day" && state.reports && state.reports.draft) { state.reports.draft[rf] = e.target.value; return; }
   if (vf && vf !== "mode" && state.vm && state.vm.draft) { state.vm.draft[vf] = e.target.value; return; }
   if (e.target.dataset.fc === "cap" && state.fleetCap && state.fleetCap.data) { state.fleetCap.draft = e.target.value; state.fleetCap.msg = null; return; }
   if (e.target.dataset.rg === "model" && state.reviewGate && state.reviewGate.draft) {

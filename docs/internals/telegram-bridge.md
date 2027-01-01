@@ -181,8 +181,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `denial-stuck` | escalate | `scripts/handover/chief-kit/chief-wait.sh` | A worker N4992b has been parked 61 min by a classifier denial (PAUSE-RISK) and the chief has not cleared it. Blocks: its ticket. Do: open the session in Remote Control, or run ack-denial.sh with the label |
 | `monitor-chat-down` | escalate | `scripts/telegram/poller.ts` | The monitoring group is getting no messages (unset); 3 are kept on the station. Blocks: routine monitoring only. Do: check the two monitoring lines in the bridge env file and that the monitoring bot is in its group, then restart the bridge |
 | `recover-failed` | escalate | `scripts/station-ops/recover.sh` | Reboot recovery failed: the bridge did not come back. Blocks: every Telegram message. Do: run systemctl --user restart telegram-bridge.service |
-| `bypass-ask` | escalate | `scripts/station-ops/bypass-launchd.sh` | A chief asked to launch a worker with a bypass: it wants settings access for one ticket. Blocks: that launch. Do: reply go 4821 to launch it, or no 4821 to refuse; the ask expires in 6 h |
-| `bypass-failed` | escalate | `scripts/station-ops/bypass-launchd.sh` | A bypass launch you approved failed (rc 1): the worker did not start. Blocks: that worker. Do: read the launch log in the bypass queue, then ask the chief to relaunch it |
 | `chief-reply` | escalate | `docs/handover/running-a-chief.md` | A chief's reply to the operator, sent through chief-route.ts; ticket keys and PR numbers carry their plain words; a key whose title cannot be read stays bare (see title-unresolved). |
 | `chief-ask` | escalate | `scripts/handover/chief-kit/ask-mirror.sh` | A `Needs you:` ask the Stop hook posts from a chief's reply, or an owed operator notice `owed-service.py` sends. It is an owed send, so its group row decides the chat: the needs-you chat (else `TELEGRAM_STATUS_CHAT_ID`), else the DM; a request already queued to the DM stays there on retry, and a group that has not taken it after three sends is replaced by one send to the DM with the prefix `(the <group> group did not take this)`. The receipt, the `DELIVERED` line and the ask record (`asks.ndjson`, with the group id) follow that chat, and an answer typed in the group or in the DM binds to the ask. |
 | `hold-ask-chief` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A worker wants scripts/cr/critic-panel.sh, held by another ticket. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket |
@@ -190,15 +188,12 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `denial-page` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A session was parked by classifier denials; chief-wait handles it, so nothing is sent to any chat. A page still parked after 30 minutes wakes the chief, and `denial-stuck` escalates to the operator 30 minutes after that wake, or at once if the waiter cannot record the wake. |
 | `title-unresolved` | monitor | `scripts/telegram/chief-route.ts` | A line sent through chief-route.ts named a ticket key whose title could not be read on the station. The line keeps the bare key. One report per line names such keys, ten at most, and counts the rest. A report that names a salus key goes to the operator chat instead. |
 | `worker-silent` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A worker went silent; the chief handles it, so nothing is sent to any chat. |
-| `denied-launch` | monitor | `scripts/handover/chief-kit/denied-launch-alert.sh` | A worker launch was denied by the classifier; details stay on the station log. |
 | `afk-grant-refused` | monitor | `scripts/hooks/approval-grant-request.sh` | A classifier-refused call got no AFK grant ask: no chief to route it, or the helper refused it (a never-remote rule can never be approved from the phone). The line names the command head and the category; the worker's current chief gets it in its bridge inbox too. |
 | `afk-grant-expired` | escalate | `scripts/lib/afk-sudo-request` | An AFK grant ask expired unanswered: a worker's blocked command did not run. Blocks: that worker. Do: answer its next ask in time, or tell its chief to take another route |
 | `afk-grant-approved` | silent | `scripts/lib/afk-sudo-request` | An AFK grant ask was approved on the phone: the line names what it was for (the command head and category), the session and its chief, and says that session's next identical call runs once. The chief gets the same line in its bridge inbox. |
 | `afk-grant-denied` | monitor | `scripts/lib/afk-sudo-request` | An AFK grant ask was denied on the phone, or approved and then refused by the helper: the line names what it was for, the session and its chief, and says nothing ran. The chief gets the same line in its bridge inbox. |
 | `silent-go-merge` | monitor | `scripts/handover/chief-kit/silent-go-merge.sh` | A GO'd PR whose worker went silent was merged by the chief's script. |
 | `claude-only-clear` | silent | `scripts/cr/clear-review-marker.sh` | The review marker was cleared on the Claude-only fallback after every other review lane was out. |
-| `bypass-result` | silent | `scripts/station-ops/bypass-launchd.sh` | A bypass worker launch you answered with go or no ran, or a grant or taint clear was recorded; the outcome is logged on the station. |
-| `bypass-refusal` | monitor | `scripts/station-ops/bypass-launchd.sh` | The bypass daemon refused a request, voided or did not use your go, or let a held go expire; nothing ran. |
 | `version-approval` | escalate | `scripts/handover/chief-kit/version-approval-alert.sh` | An out-of-version approval was signed for a ticket in the current version, for 14 days; 3 approvals are open. Blocks: nothing. Do: check you gave this approval, else revoke it |
 | `codex-reset-ready` | escalate | `scripts/telegram/codex-reset-alert.ts` | Codex weekly bank reached 100% (resets 2026-12-12T09:00:00.000Z) — ready for manual reset. Blocks: nothing. Do: trigger the Codex weekly reset |
 | `cache-health` | monitor | `scripts/eval/cache-health-cadence.sh` | The hourly prompt-cache health check crossed a threshold. |
@@ -226,7 +221,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:vault-stall` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall scheduled worker reported a failure. |
 | `cadence:vault-stall-repair` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall worker repaired a known-benign refusal under handovers/ (to the live chief first, here only when none is live). |
 | `cadence:vm-maintain-cadence` | monitor | `scripts/vm/vm-maintain-cadence.sh` | The vm-maintain-cadence scheduled worker reported a failure. |
-| `cadence:graph-channel-publish` | monitor | `scripts/graphify/publish-graph-channel.sh` | The graph-channel-publish scheduled worker reported a failure. |
 | `cadence:librarian` | monitor | `scripts/handover/librarian-cadence.sh` | The librarian scheduled worker reported a failure. |
 | `cadence:qmd-outage` | monitor | `scripts/himmel-doctor.sh` | The doctor found the qmd server refusing connections where qmd is set up. |
 | `cadence:qmd-reindex` | monitor | `scripts/luna/qmd-cadence.sh` | The qmd-reindex scheduled worker reported a failure. |
@@ -234,7 +228,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:state-feed` | monitor | `scripts/state/state-feed-cadence.sh` | The state-feed scheduled worker reported a failure. |
 | `cadence:state-chores` | monitor | `scripts/state/state-feed-cadence.sh` | The state-chores scheduled worker reported a failure. |
 | `cadence:himmel-update` | monitor | `scripts/himmel-update-cadence.sh` | The himmel-update scheduled worker reported a failure. |
-| `cadence:graph-config-unreadable` | monitor | `scripts/graphify/refresh-graph-map.sh` | The graph-config-unreadable scheduled worker reported a failure. |
 | `cadence:pipeline-harvest` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest scheduled worker reported a failure. |
 | `cadence:pipeline-harvest-enrich-queue` | monitor | `scripts/luna/enrich-queue-alert.sh` | The clip enrichment queue has not fallen for several nights. |
 | `cadence:pipeline-harvest-x-media` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest-x-media scheduled worker reported a failure. |
@@ -243,11 +236,11 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:pipeline-fetch-health` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-fetch-health scheduled worker reported a failure. |
 | `cadence:pipeline-synthesize-index-lock` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-synthesize-index-lock scheduled worker reported a failure. |
 | `cadence:upstream-watch` | monitor | `scripts/upstreams/upstream-watch-cadence.sh` | The upstream-watch scheduled worker reported a failure. |
+| `cadence:for-you` | escalate | `scripts/luna/cadence-alert.sh` | An alert that needs the operator or can lose data, where alerts are kept as rows: a stopped vault commit, a full disk or memory, a failed backup, a changed settings file. |
 | `cadence:security-audit` | escalate | `scripts/security/security-audit-cadence.sh` | security-audit: 2 new high or critical findings. Cause: new-high-critical findings in the dependency audit. Blocks: nothing yet. Do: read the audit log and decide which finding to fix |
 | `cadence:snyk-scan` | escalate | `scripts/security/snyk-scan-cadence.sh` | snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix |
 | `cadence:api-credit` | escalate | `scripts/handover/morning-report-cadence.sh` | api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page |
-| `cadence:graph-key-*` | escalate | `scripts/graphify/semantic-update.sh` | graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route |
-| `cadence:graph-semantic-*` | monitor | `scripts/graphify/graph-cadence.sh` | Any `cadence:graph-semantic-*` kind: a scheduled worker of that family reported a failure. |
+| `cadence:graph-key-*` | escalate | `scripts/api-lane/claude-api.sh` | graph-key-A: account A API key rejected. Cause: the provider answered invalid api key. Blocks: API calls of the graphify role for that account. Do: rotate that account's key file, or remove the account from the route |
 | `cadence:vm-maintain-login-*` | escalate | `scripts/vm/vm-maintain.sh` | Any `cadence:vm-maintain-login-*` kind: a test VM is signed out of an account, which only the operator can sign back in. |
 | `cadence:grafana-Flow_run_truncated` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run truncated. |
 | `cadence:grafana-Flow_run_error` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run error. |
@@ -273,8 +266,8 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
 | `critic-floor-only` | silent | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |
-| `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). |
-| `doctor-fail` | escalate | `scripts/doctor-cadence.sh` | A new himmel-doctor FAIL; a new WARN still goes as `cadence:himmel-doctor`. |
+| `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). Where the chief has an inbox (`~/.himmel/state/chief-inbox.tsv`) it is an alert row, and one line there at most once a day for the same cause, not a message. |
+| `doctor-fail` | escalate | `scripts/doctor-cadence.sh` | A new himmel-doctor FAIL where no alert rows can be kept; a new WARN then goes as `cadence:himmel-doctor`. Where rows are kept, see "Doctor lines". |
 | `auth-expired` | escalate | `docs/internals/telegram-bridge.md` | A login on the station expired. No sender passes this kind yet. |
 | `pair-request` | escalate | `docs/internals/telegram-bridge.md` | A Telegram user asked to pair with the bridge. No sender passes this kind yet. |
 | `route-ping` | monitor | `scripts/telegram/routes.ts` | The test line `routes.ts ping` sends to each configured group. |
@@ -282,7 +275,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `session-notification` | monitor | `scripts/telegram/session-status.ts` | A Claude session waits at its own prompt (the Notification hook). |
 | `api-lane-alert` | monitor | `scripts/api-lane/claude-api.sh` | An API lane call was refused or rejected and no chief inbox took it. |
 
-A message with no kind is an `unclassified` escalate and goes to the operator chat. That is deliberate in one place: `chief-wait.sh` sends a denial page with no kind when it could not write the page record, so a page that could not be remembered is never made quiet. `bypass-launchd.sh` names a kind on every line it sends: `bypass-ask` for the go-or-no ask, `bypass-failed` for a failed launch, `bypass-result` for a launch or answer record, and `bypass-refusal` for every refusal.
+A message with no kind is an `unclassified` escalate and goes to the operator chat. That is deliberate in one place: `chief-wait.sh` sends a denial page with no kind when it could not write the page record, so a page that could not be remembered is never made quiet.
 
 Every `monitor` row also carries an `on-alert` field that says what should happen when a line of that kind arrives. It is one of three entries: `{"do":"repair","verb":…}` runs a repair that already exists, and the verb comes from a two-entry allow-list (`doctor-fix`, `rerun:rollup`) with no free command; `{"do":"escalate","to":"chief"|"operator","reason":…}` hands the line to its owner with the reason no automatic repair is safe; `{"do":"info","why":…}` marks a success or report line that needs no action. A kind whose lines differ carries an ordered list instead: each entry has a `match` regex tried in order, and the last entry has no `match` and is the fallback, so no line of the kind is left unmapped. For `cadence:himmel-doctor` the list is applied to each finding id the line names; for every other kind it is applied to the line text. `test-message-classes.sh` fails a `monitor` row with no valid `on-alert`. Nothing reads the field yet: the alerts watcher that acts on it arrives in a later change.
 
@@ -294,8 +287,8 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 |---|---|---|
 | `dm` | the chat the line was addressed to | `chief-reply`, `config-audit` (the group ids live in files the settings watcher watches) |
 | `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired`, `cadence:api-credit` |
-| `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `bypass-failed`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
-| `go-grants` | the `go-grants` chat, else the DM | `bypass-ask` |
+| `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `cadence:for-you`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
+| `go-grants` | the `go-grants` chat, else the DM | none today |
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |
 | `spec-copy` | the `spec-copy` chat, else the DM | `spec-cc` |
 
@@ -326,7 +319,7 @@ A chat is a reply chat when its `telegram.chats` entry says `"state": "reply"` a
 - A reply to a line a chief sent goes to that chief's inbox word for word, with no model. Any other line goes to `default_chief`: a `chief:<project>` alias resolves within that lineage, a plain name must be a live inbox or a registered T3 chief ([guide](../telegram-bridge.md#a-chief-that-runs-in-a-t3-code-thread)). It never goes to "the newest chief".
 - An afk-sudo line, `/afk-lockdown`, `/op`, or a text that is only a code (or only a nonce and a code) is held whole and never reaches a chief. A six-digit word, or a nonce and a code, inside a longer message is replaced with `[number held]` and the rest is delivered, with a notice that names it by its last two digits. Inside a longer message, a run after the whole word `pid`, `PR` or `decision` plus at most one space, or directly after `#`, is a number and passes; a message of only a code stays held. The bridge cannot tell a live code from a number, so any other bare run is redacted (a run attached by a hyphen, as in a ticket key, is not a code).
 - `approve <PR> <sha>` answers an outside-approve request in a reply chat as in the DM.
-- `go-grants` forwards nothing: `bypass-launchd.sh` reads `go CODE` / `no CODE` from the inbound journal, from the DM or the go-grants chat, sender = operator, not forwarded, not sent as the chat.
+- `go-grants` forwards nothing.
 - An Approve / Deny tap on an afk-sudo card in a reply chat asks for the nonce (and, for Approve, the code) in the private chat, since the helper takes a code only from the DM or the sudo chat (a tap in the sudo chat itself, even when it is also a reply chat, asks there).
 
 A re-routed line keeps its chief in the send receipt, so a reply in its group finds the chief. The flush writes the sent ledger, `<bridge root>/sent-ledger.jsonl`: one record per delivered message with the message id, chat, kind, console, ticket, PR and the first 1 KB of text, pruned to 14 days and 5 000 records. The poller is the only process that writes it (one poller per bot token), so one in-process lock serializes its appends and its prune.
@@ -354,7 +347,7 @@ The afk-sudo facts card (nonce and command) and the result go through root's not
 
 ### Doctor lines
 
-`doctor-cadence.sh` sends new FAIL findings as kind `doctor-fail` (the errors group) and new WARN findings as `cadence:himmel-doctor` (alerts). Doctor check `C117-telegram-old-keys` warns while `TELEGRAM_GROUP_CHAT_ID`, `TELEGRAM_ALERTS_CHAT_ID` or `TELEGRAM_STATUS_CHAT_ID` is set.
+`doctor-cadence.sh` keeps every finding as an alert row. A WARN only stands on the Status page. A new FAIL is one line in the chief's inbox; a FAIL that only the operator can act on, or that can lose data, goes to Telegram as `cadence:for-you` (the errors group), and so does every new FAIL where no chief has an inbox. Where no rows can be kept, new FAIL findings go out as kind `doctor-fail` (the errors group) and new WARN findings as `cadence:himmel-doctor` (alerts). Doctor check `C117-telegram-old-keys` warns while `TELEGRAM_GROUP_CHAT_ID`, `TELEGRAM_ALERTS_CHAT_ID` or `TELEGRAM_STATUS_CHAT_ID` is set.
 
 `bun scripts/telegram/routes.ts show [--json]` shows each group's chat, state and source, the two-way chats and the default chief; `chief-route.ts kind-groups [--json]` prints the same rows. `routes.ts discover` runs getChat, with the bridge's own bot token, on the chat ids the poller logged as `gated out chat <id>` and on the session dirs, and prints the config section, the access.json lines, the monitoring env line and the root sudo step to paste; it writes nothing and starts no second poller. `routes.ts ping` sends one `route-ping` line to each configured group and one to the alerts chat. Routing in `chief-route.ts` takes effect at the next send; the poller's fallback and notices take effect after a bridge restart.
 

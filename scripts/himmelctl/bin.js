@@ -225,17 +225,6 @@ commands:
                           operator's command.
                           Exit: 0 done, 1 failed, 2 unknown id or bad usage,
                           3 refused
-  bypass on|off|restart|status [--bucket <dir>]
-                          the bypass launch service (scripts/station-ops/bypass-launchd.sh)
-                          as a service unit: 'on' installs, enables and starts it (a
-                          systemd user unit, or a macOS LaunchAgent) so it runs forever,
-                          restarts when it dies or hangs and comes back after a reboot;
-                          'off' writes the stop file and disables the unit; 'restart'
-                          restarts it now; 'status' is read only. on, off and restart
-                          refuse inside a Claude session. --bucket names the handover
-                          bucket (the directory holding bypass-queue/) for 'on'; it is
-                          remembered. himmel-update restarts an enabled, running unit
-                          whose script changed.
   trust on|off|status     wire, unwire, or report the trust shadow ledger's hook
                           entries in this project's .claude/settings.json
                           Idempotent, and 'off' removes only
@@ -388,7 +377,6 @@ const ALLOWED_OPTIONS = {
   ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
   scope: ['yes', 'dryRun'],
   bridge: ['dryRun'],
-  bypass: ['bucket'],
   gaps: ['fromProfile', 'preset', 'json'],
 };
 const DEPS_VERB_ALLOWED_OPTIONS = {
@@ -414,7 +402,6 @@ const OPTION_FLAGS = {
   agui: '--agui',
   service: '--service',
   project: '--project',
-  bucket: '--bucket',
   verbose: '--verbose',
   noColor: '--no-color',
   noSudo: '--no-sudo',
@@ -433,7 +420,6 @@ const OPTION_DEFAULTS = {
   agui: null,
   service: null,
   project: null,
-  bucket: null,
   verbose: false,
   noColor: false,
   noSudo: false,
@@ -460,8 +446,6 @@ function parseArgs(argv) {
     guard: false,
     projectsPath: null,
     trustVerb: null,
-    bypassVerb: null,
-    bucket: null,
     bridgeVerb: null,
     targetScope: null,
     depsVerb: null,
@@ -519,16 +503,6 @@ function parseArgs(argv) {
             return args;
           }
           args.scopeVerb = 'status';
-          break;
-        }
-        if (args.subcommand === 'bypass') {
-          if (args.bypassVerb !== null) {
-            console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and 'status'`);
-            console.error("Run 'himmelctl --help' for usage.");
-            process.exitCode = 2;
-            return args;
-          }
-          args.bypassVerb = 'status';
           break;
         }
         if (args.subcommand === 'trust') {
@@ -602,34 +576,6 @@ function parseArgs(argv) {
       case 'bridge':
         if (!setSubcommand('bridge')) return args;
         break;
-      case 'bypass':
-        if (!setSubcommand('bypass')) return args;
-        break;
-      case 'restart':
-        if (args.subcommand !== 'bypass') {
-          console.error(`himmelctl: unknown argument: ${a}`);
-          console.error("Run 'himmelctl --help' for usage.");
-          process.exitCode = 2;
-          return args;
-        }
-        if (args.bypassVerb !== null) {
-          console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and '${a}'`);
-          console.error("Run 'himmelctl --help' for usage.");
-          process.exitCode = 2;
-          return args;
-        }
-        args.bypassVerb = 'restart';
-        break;
-      case '--bucket': {
-        const raw = argv[++i];
-        if (raw === undefined || raw === '' || raw.startsWith('-')) {
-          console.error('himmelctl: --bucket requires a directory');
-          process.exitCode = 2;
-          return args;
-        }
-        args.bucket = raw;
-        break;
-      }
       case 'enable':
       case 'disable':
         if (args.subcommand !== 'bridge') {
@@ -648,16 +594,6 @@ function parseArgs(argv) {
         break;
       case 'on':
       case 'off':
-        if (args.subcommand === 'bypass') {
-          if (args.bypassVerb !== null) {
-            console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and '${a}'`);
-            console.error("Run 'himmelctl --help' for usage.");
-            process.exitCode = 2;
-            return args;
-          }
-          args.bypassVerb = a;
-          break;
-        }
         if (args.subcommand !== 'trust') {
           console.error(`himmelctl: unknown argument: ${a}`);
           console.error("Run 'himmelctl --help' for usage.");
@@ -3749,6 +3685,16 @@ async function cmdUpdateVersioned(args, layout) {
     err: (m) => console.error(m),
   });
   if (rc !== 0) return rc;
+  const hookRotator = path.join(layout.current, 'scripts', 'observability', 'hook-log-rotate.mjs');
+  if (fs.existsSync(hookRotator)) {
+    let projects = [];
+    try { projects = stateLib.listTargets().map((r) => r.path).filter(Boolean); } catch (_e) { }
+    const rot = spawnSync(process.execPath, [hookRotator, layout.current, ...projects], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] });
+    if (rot.error || rot.status !== 0) {
+      const msg = (rot.stderr || rot.error?.message || `exit ${rot.status}`).split('\n')[0];
+      console.error(`himmelctl: WARN: hook log rotation failed (non-fatal): ${msg}`);
+    }
+  }
   if (!applyHimmelctlPathShim(args)) {
     console.error('himmelctl: WARN: update succeeded, but the PATH launcher could not be written (see above); the update is complete — the launcher is best-effort');
   }
@@ -3852,7 +3798,7 @@ function latestSessionId(projects) {
   return best;
 }
 
-const GIVEN_ITEM_IDS = ['wiring-pretooluse', 'wiring-statusline', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'graphify-mcp', 'pre-commit-hooks'];
+const GIVEN_ITEM_IDS = ['wiring-pretooluse', 'wiring-statusline', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'pre-commit-hooks'];
 
 function recordGivenProject(dir) {
   let manifest;
@@ -4040,7 +3986,7 @@ function cmdProjects(args) {
   const manifest = loadManifest();
   const answers = fs.existsSync(cachePath()) ? loadProfile(cachePath()) : {};
   const rows = stateLib.listTargets().map((r) => {
-    const out = { ...r, rows: statusReportLib.projectRows({ manifest, projectPath: r.path, itemIds: r.items, answers }) };
+    const out = { ...r, rows: statusReportLib.projectRows({ manifest, projectPath: r.path, itemIds: r.items.filter((id) => !STATION_LEVEL_ITEMS.has(id)), answers }) };
     if (args.guard) out.guard = statusReportLib.launchGuardVerdict(r.path);
     return out;
   });
@@ -5037,33 +4983,6 @@ async function cmdTrust(args) {
   const r = spawnSync(process.execPath, [script, ...flags], { stdio: 'inherit' });
   if (r.error) {
     console.error(`himmelctl: could not run the trust wiring script: ${r.error.message}`);
-    return 1;
-  }
-  return typeof r.status === 'number' ? r.status : 1;
-}
-
-function cmdBypass(args) {
-  if (args.bypassVerb === null) {
-    console.error('himmelctl: bypass requires a verb: on|off|restart|status');
-    console.error("Run 'himmelctl --help' for usage.");
-    return 2;
-  }
-  if (args.bucket !== null && args.bypassVerb !== 'on') {
-    console.error(`himmelctl: --bucket is only valid with 'bypass on' (the bucket is remembered after that)`);
-    console.error("Run 'himmelctl --help' for usage.");
-    return 2;
-  }
-  const root = process.env.HIMMELCTL_REPO_ROOT || primaryCheckoutRoot(repoRoot());
-  const script = path.join(root, 'scripts', 'station-ops', 'bypass-service.sh');
-  if (!fs.existsSync(script)) {
-    console.error(`himmelctl: bypass service script not found at ${script}`);
-    return 1;
-  }
-  const argv = [script, args.bypassVerb];
-  if (args.bucket !== null) argv.push('--bucket', args.bucket);
-  const r = spawnSync(resolveBash(), argv, { stdio: 'inherit' });
-  if (r.error) {
-    console.error(`himmelctl: could not run the bypass service script: ${r.error.message}`);
     return 1;
   }
   return typeof r.status === 'number' ? r.status : 1;
@@ -6142,9 +6061,6 @@ async function main() {
   }
   if (args.subcommand === 'trust') {
     return await cmdTrust(args);
-  }
-  if (args.subcommand === 'bypass') {
-    return cmdBypass(args);
   }
   if (args.subcommand === 'bridge') {
     if (args.bridgeVerb !== 'enable' && args.bridgeVerb !== 'disable') {

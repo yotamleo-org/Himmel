@@ -919,10 +919,6 @@ echo "== C65: ruleset answer is not a number -> WARN unverified, never FAIL =="
 out="$(c65_run C65_PROT_ERR='gh: Branch not protected (HTTP 404)' C65_RULES=garbage)"
 if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'FAIL C65-branch'; then pass "C65 garbage ruleset -> WARN"; else fail "C65 garbage ruleset -> $(printf '%s' "$out" | grep C65-branch)"; fi
 
-echo "== C65: jq missing -> WARN naming the gates that then exit 0 =="
-out="$(c65_run C65_PROT=1 HIMMEL_DOCTOR_JQ="$c65_t/no-jq")"
-if grepq "$out" -F 'WARN C65-gate-deps' && grepq "$out" -F 'template-version'; then pass "C65 no jq -> WARN"; else fail "C65 no jq -> $(printf '%s' "$out" | grep C65-gate)"; fi
-
 echo "== C65: adopt on a host with no uv/pipx/pip -> native gates -> WARN naming the remedy, not FAIL =="
 c65_repo
 : > "$c65_t/r/.pre-commit-config.yaml"
@@ -1694,17 +1690,62 @@ echo "== C89: a quoted remote reranker value in the config counts as remote =="
 c89_reset; printf 'models:\n  rerank: "openai:cohere/rerank-4-fast"\n' > "$c89_t/cfg/index.yml"
 out="$(c89_run)"
 if grepq "$out" 'OK   C89-qmd-rerank' && grepq "$out" -F 'remote reranker' && ! grepq "$out" 'WARN C89'; then pass "C89 quoted remote reranker -> OK"; else fail "C89 quoted remote reranker -> $(printf '%s' "$out" | head -4)"; fi
+c89_link_tools() {
+    local dst="$1" sp="$2" cmd src dir
+    shift 2
+    for cmd in "$@"; do
+        src="$(PATH="$sp" command -v "$cmd" 2>/dev/null)" || continue
+        case "$src" in
+            /*) ;;
+            */*) dir="$(CDPATH="" cd -- "${src%/*}" >/dev/null 2>&1 && pwd -P)" || continue; src="$dir/${src##*/}" ;;
+            *) continue ;;
+        esac
+        ln -sf "$src" "$dst/$cmd" 2>/dev/null || { cp "$src" "$dst/$cmd" && chmod +x "$dst/$cmd"; }
+    done
+}
+c89_scrub_path() {
+    local src_path="$1" c89_d c89_ifs c89_f=0
+    rm -rf "${c89_t:?}/stubbin"
+    mkdir -p "$c89_t/bun/install/global/node_modules/@tobilu/qmd/dist/cli" "$c89_t/stubbin"
+    : > "$c89_t/bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
+    printf '#!/bin/sh\nexit 0\n' > "$c89_t/stubbin/bun"; chmod +x "$c89_t/stubbin/bun"
+    c89_link_tools "$c89_t/stubbin" "$src_path" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node claude codex
+    case "$-" in *f*) c89_f=1 ;; esac
+    set -f
+    c89_path="$c89_t/stubbin"; c89_ifs="$IFS"; IFS=:
+    for c89_d in $src_path; do [ -e "${c89_d:-.}/qmd" ] || [ -L "${c89_d:-.}/qmd" ] || c89_path="$c89_path:$c89_d"; done
+    IFS="$c89_ifs"
+    [ "$c89_f" -eq 1 ] || set +f
+}
 echo "== C89: an adopter's qmd is the bun-global script with no qmd on PATH -> still checked =="
-c89_reset; c89_gguf
-mkdir -p "$c89_t/bun/install/global/node_modules/@tobilu/qmd/dist/cli" "$c89_t/stubbin"
-: > "$c89_t/bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
-printf '#!/bin/sh\nexit 0\n' > "$c89_t/stubbin/bun"; chmod +x "$c89_t/stubbin/bun"
-c89_path="$c89_t/stubbin"; c89_ifs="$IFS"; IFS=:
-for c89_d in $PATH; do [ -e "$c89_d/qmd" ] || c89_path="$c89_path:$c89_d"; done
-IFS="$c89_ifs"
+c89_reset; c89_gguf; c89_scrub_path "$PATH"
 if PATH="$c89_path" command -v qmd >/dev/null 2>&1; then fail "C89 bun-global qmd: a qmd is still on the scrubbed PATH"; fi
 out="$(env -u QMD_RERANK -u QMD_RERANK_MODEL -u QMD_DAEMON_DISABLED -u HIMMEL_DOCTOR_QMD_BIN HOME="$c89_t/home" BUN_INSTALL="$c89_t/bun" PATH="$c89_path" QMD_CONFIG_DIR="$c89_t/cfg" HIMMEL_DOCTOR_QMD_MODELS_DIR="$c89_t/models" QMD_DAEMON_OFF_FLAG="$c89_t/no-such-flag" QMD_RERANK=off bash "$DOC" --only C89 --no-color 2>&1)"
 if grepq "$out" 'WARN C89-qmd-rerank' && ! grepq "$out" -F 'not installed'; then pass "C89 bun-global qmd -> checked, WARN"; else fail "C89 bun-global qmd -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C89: qmd sharing its PATH folder with bash and tr keeps bash and tr when qmd is scrubbed =="
+c89_reset; c89_gguf
+mkdir -p "$c89_t/coloc"
+for c89_stub in qmd claude codex; do printf '#!/bin/sh\nexit 0\n' > "$c89_t/coloc/$c89_stub"; chmod +x "$c89_t/coloc/$c89_stub"; done
+c89_link_tools "$c89_t/coloc" "$PATH" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node
+c89_scrub_path "$c89_t/coloc"
+if PATH="$c89_path" command -v qmd >/dev/null 2>&1; then fail "C89 colocated qmd: qmd leaked onto scrubbed PATH"; fi
+out="$(env -u QMD_RERANK -u QMD_RERANK_MODEL -u QMD_DAEMON_DISABLED -u HIMMEL_DOCTOR_QMD_BIN HOME="$c89_t/home" BUN_INSTALL="$c89_t/bun" PATH="$c89_path" QMD_CONFIG_DIR="$c89_t/cfg" HIMMEL_DOCTOR_QMD_MODELS_DIR="$c89_t/models" QMD_DAEMON_OFF_FLAG="$c89_t/no-such-flag" QMD_RERANK=OFF bash "$DOC" --only c89 --no-color 2>&1)"
+if grepq "$out" 'WARN C89-qmd-rerank' && ! grepq "$out" -F 'not installed'; then pass "C89 colocated qmd/bash/tr -> checked, WARN"; else fail "C89 colocated qmd/bash/tr -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C89: a relative PATH folder with qmd, bash and tr links absolute targets into stubbin =="
+c89_reset; c89_gguf
+mkdir -p "$c89_t/relsrc" "$c89_t/relcoloc"
+c89_link_tools "$c89_t/relsrc" "$PATH" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node
+for c89_stub in qmd claude codex; do printf '#!/bin/sh\nexit 0\n' > "$c89_t/relcoloc/$c89_stub"; chmod +x "$c89_t/relcoloc/$c89_stub"; done
+c89_pwd="$PWD"
+CDPATH="" cd -- "$c89_t" >/dev/null 2>&1 || { fail "C89 relcoloc: cd failed"; exit 1; }
+export CDPATH=".:$c89_t"
+c89_link_tools "$c89_t/relcoloc" "relsrc" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node
+c89_scrub_path "relcoloc"
+unset CDPATH
+CDPATH="" cd -- "$c89_pwd" >/dev/null 2>&1 || { fail "C89 relcoloc: cd back failed"; exit 1; }
+if PATH="$c89_path" command -v qmd >/dev/null 2>&1; then fail "C89 relative colocated qmd: qmd leaked onto scrubbed PATH"; fi
+out="$(env -u QMD_RERANK -u QMD_RERANK_MODEL -u QMD_DAEMON_DISABLED -u HIMMEL_DOCTOR_QMD_BIN HOME="$c89_t/home" BUN_INSTALL="$c89_t/bun" PATH="$c89_path" QMD_CONFIG_DIR="$c89_t/cfg" HIMMEL_DOCTOR_QMD_MODELS_DIR="$c89_t/models" QMD_DAEMON_OFF_FLAG="$c89_t/no-such-flag" QMD_RERANK=OFF bash "$DOC" --only c89 --no-color 2>&1)"
+if [ -x "$c89_t/relcoloc/bash" ] && [ -x "$c89_t/stubbin/bash" ] && [ -x "$c89_t/stubbin/tr" ] && grepq "$out" 'WARN C89-qmd-rerank' && ! grepq "$out" -F 'not installed'; then pass "C89 relative PATH entry -> checked, WARN"; else fail "C89 relative PATH entry -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C89: QMD_RERANK=0 and QMD_RERANK=FALSE also warn =="
 c89_reset; c89_gguf
 out="$(c89_run QMD_RERANK=0)"; out2="$(c89_run QMD_RERANK=FALSE)"
@@ -2298,7 +2339,7 @@ if grepq "$out" -F '/h/L1.md' && grepq "$out" 'WARN C100-fleet' && grepq "$out" 
 printf '%s' '{"managed":true,"unknown":[],"legacy_unknown":[],"launched":[{"attempt_id":"a4","name":"W4","doc":"/h/nul\u0000doc.md"}]}' > "$c100_t/answer.json"
 out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a4' && ! grepq "$out" 'OK   C100'; then pass "C100 NUL byte in a launched doc path -> WARN"; else fail "C100 NUL doc -> $(printf '%s' "$out" | head -4)"; fi
-if grepq "$out" -F 'fleet-manifest.sh attempt end' && grepq "$out" -F 'refuses while the worker lives' && grepq "$out" -F "$c100_t/root/u/r/chief.fleet.json --attempt-id a4 --reason"; then pass "C100 launched attempt with a damaged doc path -> hint prints the release command"; else fail "C100 release hint -> $(printf '%s' "$out" | head -6)"; fi
+if grepq "$out" -F 'handover/fleet-manifest.sh attempt end' && ! grepq "$out" -F 'chief-kit/fleet-manifest.sh' && grepq "$out" -F 'refuses while the worker lives' && grepq "$out" -F "$c100_t/root/u/r/chief.fleet.json --attempt-id a4 --reason"; then pass "C100 launched attempt with a damaged doc path -> hint prints the release command"; else fail "C100 release hint -> $(printf '%s' "$out" | head -6)"; fi
 c100_doc="$c100_t/real-doc.md"; printf '# real\n' > "$c100_doc"
 printf '{"managed":true,"unknown":[],"legacy_unknown":[],"launched":[{"attempt_id":"a5","name":"W5","doc":"%s"}]}' "$c100_doc" > "$c100_t/answer.json"
 out="$(c100_run)"
@@ -2754,7 +2795,7 @@ echo "== C119: a READY-TO-SIGN worker bullet whose key spec-check reads NO-SPEC 
 c119_ready FIXT-1001-N1-design-2026-11-28 FIXT-1001,FIXT-1002
 printf '# CH — CHIEF\n\n## Results\n\n- 09:00 LIVE — FIXT-1003 is READY-TO-SIGN keys=FIXT-1003\n' > "$c119_b/HIMMEL-nextleg-chief.md"
 out="$(C119_UNSIGNED='FIXT-1001 FIXT-1003 FIXT-1005' c119_run C119)"
-if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'FIXT-1001-N1-design-2026-11-28' && ! grepq "$out" -E 'FIXT-(1002|1003|1005)'; then pass "C119 WARN names the unsigned key and its document, not the signed key, a chief doc's prose or a bullet under another heading"; else fail "C119 unsigned READY -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'FIXT-1001-N1-design-2026-11-28' && grepq "$out" -F 'bash scripts/handover/sign-launch.sh list' && ! grepq "$out" -F 'chief-kit/sign-launch.sh' && ! grepq "$out" -E 'FIXT-(1002|1003|1005)'; then pass "C119 WARN names the unsigned key and its document, not the signed key, a chief doc's prose or a bullet under another heading"; else fail "C119 unsigned READY -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C119: spec-check prints detail after NO-SPEC -> still WARN =="
 out="$(C119_DETAIL=1 C119_UNSIGNED='FIXT-1001' c119_run C119)"
 if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && ! grepq "$out" -F 'OK   C119'; then pass "C119 NO-SPEC line with trailing detail is still reported"; else fail "C119 NO-SPEC detail -> $(printf '%s' "$out" | head -4)"; fi

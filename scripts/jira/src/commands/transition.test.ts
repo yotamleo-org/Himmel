@@ -10,7 +10,7 @@ vi.mock('../client.js', async () => {
 });
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 const ghPrs: Array<{ number: number; url: string; title: string }> = [];
-const proof = vi.hoisted(() => ({ view: {} as object, git: '' as string | null }));
+const proof = vi.hoisted(() => ({ view: {} as object, git: '' as string | null, python: null as string | null, pythonArgs: [] as string[][] }));
 vi.mock('node:child_process', async (orig) => {
   const actual = await orig<typeof import('node:child_process')>();
   const execFileSync = ((cmd: string, args?: readonly string[], opts?: object) => {
@@ -18,6 +18,10 @@ vi.mock('node:child_process', async (orig) => {
     if (cmd === 'git' && (args?.[0] === 'merge-base' || args?.[0] === 'cat-file')) {
       if (proof.git === null) throw new Error('not on main');
       return proof.git;
+    }
+    if (cmd === 'python3') {
+      proof.pythonArgs.push([...(args ?? [])]);
+      if (proof.python !== null) return proof.python;
     }
     return actual.execFileSync(cmd, args ?? [], opts ?? {});
   }) as typeof actual.execFileSync;
@@ -1619,5 +1623,27 @@ describe('I15: an unfulfilled close refuses while a deferral or proof still poin
     const r = await close('Done', '--rehome-to', 'ACME-70');
     expect(r.code).toBe(2);
     expect(r.posts).toBe(0);
+  });
+
+  it('--proof invokes scripts/handover/proof-validate.py directly instead of chief-kit/proof-validate.py', async () => {
+    const expected = fileURLToPath(new URL('../../../handover/proof-validate.py', import.meta.url));
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === 'GET' && path.includes('/issue/ACME-1?fields=description,status')) {
+        return { key: 'ACME-1', fields: { summary: 'Proof path check', description: { type: 'doc', version: 1, content: [] }, status: { name: 'To Do', statusCategory: { key: 'new' } } } };
+      }
+      return base(method, path, body);
+    });
+    proof.pythonArgs = [];
+    proof.python = JSON.stringify({ closed: true });
+    try {
+      await run('ACME-1', 'Done', '--no-version', '--proof', 'o1', '--proof-bucket', emptyLedgerRoot, '--proof-decision', join(emptyLedgerRoot, 'decision.json'));
+      expect(proof.pythonArgs).toHaveLength(1);
+      expect(proof.pythonArgs[0][0]).toBe(expected);
+      expect(proof.pythonArgs[0][0]).not.toContain('chief-kit');
+    } finally {
+      proof.python = null;
+      proof.pythonArgs = [];
+    }
   });
 });
