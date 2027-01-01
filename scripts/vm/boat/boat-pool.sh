@@ -968,7 +968,7 @@ sync_whole() {
 seed_checkout() {
     local url
     [ "$BASE" != none ] && url="$(public_url "$2")" && may_send || return 1
-    boat_cli exec "$1" --timeout 120 -- sh -c 'rm -rf "$1" && git init -q "$1" && cd "$1" &&
+    boat_cli exec "$1" --timeout 30 -- sh -c 'rm -rf "$1" && git init -q "$1" && cd "$1" &&
         GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --depth=1 "$2" "$3" && git checkout -q --detach FETCH_HEAD' sh "$DEST" "$url" "$BASE" \
         </dev/null >/dev/null 2>&1 && log "fetched the base commit on $1"
 }
@@ -1394,7 +1394,7 @@ public_url() {
         git@github.com:*) from="https://github.com/${from#git@github.com:}" ;;
         ssh://git@github.com/*) from="https://github.com/${from#ssh://git@github.com/}" ;;
     esac
-    [[ "$from" =~ ^https://github\.com/ ]] && printf '%s\n' "$from"
+    [[ "$from" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/?$ ]] && printf '%s\n' "$from"
 }
 
 public_refs() (

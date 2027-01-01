@@ -1471,7 +1471,8 @@ SH
     echo changed >"$WT/a.txt"
     rm "$WT/b.txt"
     run -- sh -c 'cat a.txt && test ! -e b.txt && test ! -e .npmrc'
-    check "a fresh sandbox: the run sees the worktree, without removed and secret files" printed changed
+    check "a fresh sandbox: the run sees the worktree" printed changed
+    check "a fresh sandbox: removed and secret files are not there" rc_is 0
     check "a fresh sandbox takes the base from the public repository" said "fetched the base commit"
     check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
     seeded="$(tree_of bx_fake1)"
@@ -1480,8 +1481,15 @@ SH
     : >"$F/pushed.log"
     run -- cat a.txt
     check "no public repository: the run passes on a full copy" printed changed
+    check "no public repository: no base commit is claimed" not_said "fetched the base commit"
     check "no public repository: the unchanged files are sent too" pushed .gitignore
     check "a seeded checkout equals a full copy" test "$seeded" = "$(tree_of bx_fake1)"
+    git -C "$WT" remote set-url origin "https://github.com/acme/widgets.git?token=made-up"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
+    : >"$F/calls.log"
+    run -- cat a.txt
+    check "an address with more than owner and name: the run passes" printed changed
+    check "an address with more than owner and name: it is not sent to the machine" bash -c '! grep -qF made-up "$0"' "$F/calls.log"
 
     two_trees "unlike-$1"
     run -- true
