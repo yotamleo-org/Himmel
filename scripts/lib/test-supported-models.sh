@@ -86,7 +86,7 @@ expect_rc "whitespace-only model exits 0" 0
 expect_silent "whitespace-only model silent"
 
 echo "== normalization, aliases, and provider slugs =="
-for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-5[1m]" "CLAUDE-SONNET-5-5" "CLAUDE-SONNET-5-6" "anthropic/claude-sonnet-5.6" "anthropic/claude-opus-5.5" "anthropic/claude-haiku-5.5"; do
+for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-6[1m]" "CLAUDE-SONNET-5-5" "CLAUDE-SONNET-5-6" "anthropic/claude-sonnet-5.6" "anthropic/claude-opus-5.6" "anthropic/claude-haiku-5.5"; do
   run_sh check --model "$m"
   expect_rc "normalized $m passes" 0
   expect_silent "normalized $m silent"
