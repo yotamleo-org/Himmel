@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
 
 	"himmel/core/internal/guards"
 	"himmel/core/internal/guards/hookjson"
@@ -84,14 +83,12 @@ func allows(in guards.Input) bool {
 		return c.path == "" || p.path(c.path)
 	case "Bash":
 		cmd := strings.TrimRight(c.command, "\n")
-		return !strings.ContainsFunc(cmd, specialBlank) && p.command(cmd, unwrap.Settings{QuoteArgs: true})
+		return p.command(cmd, unwrap.Settings{QuoteArgs: true})
 	case "PowerShell":
 		return c.command == ""
 	}
 	return true
 }
-
-func specialBlank(r rune) bool { return r > 0x7f && (r == '\u0085' || unicode.In(r, unicode.Z)) }
 
 func read(payload []byte) (call, bool) {
 	s := string(payload)
