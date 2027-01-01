@@ -115,7 +115,7 @@ test("--read-only: GET and HEAD still work and GET /api/mode says readOnly", asy
 });
 
 const GET_ROUTES = ["/api/feed", "/api/projects", "/api/bank", "/api/board", "/api/cost", "/api/fleet-cap", "/api/health", "/api/mode",
-  "/api/reviewers", "/api/review-gate", "/api/roadmap", "/api/rollup", "/api/setup", "/api/sources", "/api/layers",
+  "/api/checks", "/api/reviewers", "/api/review-gate", "/api/roadmap", "/api/rollup", "/api/setup", "/api/sources", "/api/layers",
   "/api/tool-health", "/api/tool-inventory", "/api/vm"];
 
 test("--read-only: a GET on every route writes nothing, file bytes and mtimes in the scratch tree are unchanged", async () => {
