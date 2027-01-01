@@ -60,7 +60,7 @@ named_machine() {
     [[ "$host" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || { echo "the machine name in $registry is not a plain ssh name" >&2; return 1; }
     copy_to ssh "$host" 2
 }
-if [ -n "$worktree" ] && rented=$(bash "$anchor/scripts/vm/boat/boat-pool.sh" lint-machine --billed --worktree "$worktree") && copy_to instabox "$rented" 8; then :
+if [ -n "$worktree" ] && rented=$(bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" lint-machine --billed --worktree "$worktree") && copy_to instabox "$rented" 8; then :
 else named_machine || exit "$?"; fi
 cat > "$folder/shellcheck" <<SHIM
 #!/usr/bin/env bash

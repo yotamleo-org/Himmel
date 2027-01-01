@@ -8,7 +8,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR XDG_CACHE_HOME
 t=$(cd "$(tmpdir)" && pwd -P) || exit 2
 trap 'rm -rf "$t"' EXIT
-export HOME="$t/home" FAR="$t/far" RENTED="$t/rented" HIMMEL_MACHINES_CONFIG="$t/machines.json"
+export HOME="$t/home" FAR="$t/far" RENTED="$t/rented" HIMMEL_REPO="$t/tool" HIMMEL_MACHINES_CONFIG="$t/machines.json"
 mkdir -p "$HOME" "$t/bin" "$t/work/lib" || exit 2
 mkdir -p "$t/tool/scripts/cr" "$t/tool/scripts/vm/boat" && cp -R "$root/scripts/lib" "$t/tool/scripts/" && cp "$root"/scripts/cr/{shellcheck-away,shellcheck-away-there,pinned-shellcheck}.sh "$t/tool/scripts/cr/" || exit 2
 cat > "$t/tool/scripts/vm/boat/boat-pool.sh" <<'FAKE'
