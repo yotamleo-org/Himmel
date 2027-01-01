@@ -266,19 +266,20 @@ rm -rf "$k10_tmp"
 shell_start() {
   CI_YML="$1" job_block "$2" | awk -v first="      - $3" '/^      - / { on = index($0, first) == 1 } on' |
     grep -vE '^ *#| --list ' | grep -E '^ *(HOME_CANARY_|SUITE_RUN_BUDGET)|bash scripts/ci/(home-canary|run-shell-tests)\.sh' |
-    sed -E 's/^ *(- run: )?//; s|(\.sh) --only-list "[$]RUNNER_TEMP/shell" --shard "[$]PART" \.$|\1|; s|(\.sh) --shard [$][{][{].* \.$|\1|' | sort
+    sed -E 's/^ *(- run: )?//; s|(\.sh) --only-list "[$]RUNNER_TEMP/shell" --shard "[$]PART" \.$|\1 <its tests>|; s|(\.sh) --shard [$][{][{].* \.$|\1 <its tests>|' | sort
 }
 main_start="$(shell_start "$CI_YML" shell-unit-shard "run: bash scripts/ci/home-canary.sh --shard ")"
 pr_start="$(shell_start "$WF_DIR/pr.yml" part "name: Run them")"
-if grep -qxF 'bash scripts/ci/home-canary.sh' <<< "$main_start" && [ "$main_start" = "$pr_start" ]; then
+if grep -qxF 'bash scripts/ci/home-canary.sh <its tests>' <<< "$main_start" && [ "$main_start" = "$pr_start" ]; then
   ok "K11 a pull request starts its shell tests in the made-up home, as the full run does"
 else
   bad "K11 the full run starts its shell tests with '$main_start', a pull request with '$pr_start'"
 fi
-k11_start='home-canary\.sh --only-list "[$]RUNNER_TEMP/shell"'
 # shellcheck disable=SC2016
-for other in 'run-shell-tests.sh --only-list "$RUNNER_TEMP/shell"' 'home-canary.sh --runner other.sh --only-list "$RUNNER_TEMP/shell"' 'home-canary.sh'; do
-  k11_other="$(sed "s|$k11_start|$other|" "$WF_DIR/pr.yml")"
+k11_args='--only-list "$RUNNER_TEMP/shell" --shard "$PART" .'
+# shellcheck disable=SC2016
+for other in "run-shell-tests.sh $k11_args" "home-canary.sh --runner other.sh $k11_args" 'home-canary.sh --shard "$PART" .' 'home-canary.sh'; do
+  k11_other="$(sed "s|home-canary\.sh --only-list .*|$other|" "$WF_DIR/pr.yml")"
   if [ "$k11_other" != "$(cat "$WF_DIR/pr.yml")" ] && [ "$(shell_start /dev/stdin part "name: Run them" <<< "$k11_other")" != "$main_start" ]; then
     ok "K11 control: a start with '$other' in pr.yml is seen"
   else
