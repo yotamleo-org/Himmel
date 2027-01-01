@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: A recording names the files a test read, and the replay chooses that test for a change to one of them and names the test that has no record.
-# not-shown: the nightly workflow and its sixteen shards; the pull request's own test-record run proves them
+# not-shown: the nightly workflow; the pull request's own test-record run shows two of its parts
 # not-shown: reads through git, folder listings, new and removed files and killed processes; test-record-reads.sh proves them
 # verify: feature
 # mutate: scripts/ci/replay-record.py::"# no usable record: %s
