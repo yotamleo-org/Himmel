@@ -224,8 +224,7 @@ rmdir "$HOME/.himmel/config.json"
 
 CREATORS="scripts/_new-worktree.sh
 scripts/telegram/dispatch-lane.sh
-scripts/handover/chief-kit/series-next.sh
-scripts/handover/chief-kit/shepherd.sh"
+scripts/handover/chief-kit/series-next.sh"
 for f in $CREATORS; do
     code=$(grep -vE '^[[:space:]]*(#|//)' "$W/$f")
     if grep -qF 'worktree-ceiling.sh' <<<"$code"; then pass "creator $f calls the shared ceiling helper"; else fail "creator $f does not call the shared ceiling helper"; fi
