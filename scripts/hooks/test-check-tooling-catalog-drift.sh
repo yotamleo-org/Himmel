@@ -104,6 +104,16 @@ git rm -q scripts/example/nested/last
 reject 'bash scripts/docs/gen-tooling-catalog.sh'
 git reset -q
 
+echo 'test ! -e scripts/handover/platform-dropped.re' > scripts/docs/gen-tooling-catalog.sh
+git add scripts/docs/gen-tooling-catalog.sh
+git -c user.email=test@example.com -c user.name=test commit -qm pattern
+mkdir -p scripts/handover
+echo word > scripts/handover/platform-dropped.re
+git add scripts/handover/platform-dropped.re
+reject 'bash scripts/docs/gen-tooling-catalog.sh'
+git reset -q
+rm scripts/handover/platform-dropped.re
+
 printf '\n' >> scripts/docs/render-readme-charts.py
 git add scripts/docs/render-readme-charts.py
 git config core.autocrlf true

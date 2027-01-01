@@ -18,7 +18,7 @@ mkdir -p "$w/home" "$r/scripts/lint" "$r/scripts/handover/chief-kit" "$cmds" || 
 for f in check-no-tmp-literal.sh no-tmp-literal-allow.tsv check-platform-dropped.sh platform-dropped-allow.json; do
     cp "$src/scripts/lint/$f" "$r/scripts/lint/" || fail "no copy of $f"
 done
-cp "$src/scripts/handover/chief-kit/platform-dropped.re" "$r/scripts/handover/chief-kit/" || fail "no detector copy"
+cp "$src/scripts/handover/platform-dropped.re" "$r/scripts/handover/" || fail "no detector copy"
 g() { env -i PATH="/usr/bin:/bin" HOME="$w/home" git -C "$r" "$@"; }
 { g init -q && g config user.name fixture && g config user.email fixture && g add scripts && g commit -qm base; } || fail "no base commit"
 save() { { g add scripts && g commit -qm "$1"; } || fail "no $1 commit"; }

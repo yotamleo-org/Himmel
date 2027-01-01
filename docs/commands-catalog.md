@@ -33,7 +33,7 @@ An adopted repo gets three kinds of command, and everything else in this
 catalog needs a checkout.
 
 1. **Copied in by the install:** `/cr-scores`, `/cr-tune`,
-   `/cr-learnings-refresh`, `/handover-resume`, `/morning-report`, `/afk-shift`
+   `/cr-learnings-refresh`, `/handover-resume`, `/afk-shift`
    and `/stop` (the `.claude/commands/` files listed in
    `PORTABLE_FILES` in [`scripts/adopt.sh`](../scripts/adopt.sh)).
 2. **Scripts with no slash command:** `scripts/worktree.sh`,
@@ -151,7 +151,6 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 | /handover-resume | Resume a tracked handover item from its brief. | Chain-resume a tracked handover item to continue work — surfaces its cold-start (brief/context, latest session, open bugs, CR findings); no arg picks from active items; append `overnight` for AFK mode. Thin wrapper on the `handover:handover` skill's `handover-resume` op (the token-lean equivalent of "load <ID>"). Bare himmel-local command (mirrors /handover-resume-armed); adopters with only the plugin have no such command: they run the `handover:handover` skill and ask for its `handover-resume` op, or say "load <ID>". Distinct from /handover-resume-armed (scheduled-launch session recovery). |
 | /handover-resume-armed | Resume from the last armed session's stop point. Use when an armed session stopped and must continue. | Fast-resume from the last scheduled-launch session — surface its transcript + stop-point (the answered AskUserQuestion = the agreed continuation) with no manual JSONL archaeology. |
 | /handover-setup (handover plugin) | First-time handover bootstrap — asks where handover state should live, persists it to .env as HANDOVER_DIR, then runs init (new) or register (existing). Use on a fresh machine/repo before /handover new-epic etc. Plugin-sourced (`marketplace/plugins/handover/commands/handover-setup.md`), not `.claude/commands/` — grouped here with its sibling handover commands for discoverability. |  |
-| /morning-report | Generate today's Morning Report. | Generate the dated 🌅 Morning Report from live git/gh/jira/worktree state at ~zero Claude tokens (no-token default; opt-in --llm enriches TL;DR + Suggested order + theme-clustered Backlog). |
 
 ## Session / context
 
