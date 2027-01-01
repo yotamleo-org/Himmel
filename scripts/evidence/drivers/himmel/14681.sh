@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the Claude Cloud environment kit, its setup page, its brief template and the /cloud-route command are gone, the router writes no cloud brief, and no live list (site menu and page list, upstream literal pins, suite tables, feature map, prompt targets, command catalogs) still names them or a missing file
+# evidence: the Claude Cloud environment kit, its setup page, its brief template and the /cloud-route command are gone, the router only sorts tickets and writes no cloud brief, and no live list (site menu and page list, upstream literal pins, suite tables, feature map, prompt targets, command catalogs) still names them or a missing file
 # verify: fix
-# mutate: scripts/upstreams/literal-pins.json::{"file": "scripts/observability/install-grafana.sh", "var": "PROM_VER", "eco": "gh", "key": "prometheus/prometheus"},
-# mutate-with:     {"file": "scripts/observability/install-grafana.sh", "var": "PROM_VER", "eco": "gh", "key": "prometheus/prometheus"}, {"file": "scripts/cloud/setup-env.sh", "var": "GL_VER", "eco": "gh", "key": "gitleaks/gitleaks"},
+# mutate: scripts/lanes/cloud-route.mjs::  if (!keys.length || !opt.classifyOnly) {
+# mutate-with:   if (!keys.length) {
 # not-shown: the built docs site itself; its menu and page list are read as files
 set -u
 
@@ -40,7 +40,12 @@ case $? in
     1) ;;
     *) fail "the router cannot be read" ;;
 esac
-echo "router: writes no cloud brief"
+said="$(CLOUD_ROUTE_JIRA_CMD=false CLOUD_ROUTE_GH_CMD=false node scripts/lanes/cloud-route.mjs --bucket no-such-folder --chief c ACME-1 2>&1)"
+case "$?:$said" in
+    2:usage:*) ;;
+    *) printf '%s\n' "$said"; fail "the router takes a call that is not --classify-only" ;;
+esac
+echo "router: writes no cloud brief, and only sorts tickets"
 
 for p in scripts/cloud docs/setup/cloud-environment.md docs/handover/cloud-brief-template.md marketplace/plugins/himmel-ops/commands/cloud-route.md; do
     [ ! -e "$p" ] || { echo "still present: $p"; fail "a cloud lane file is still there"; }
