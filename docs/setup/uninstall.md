@@ -41,12 +41,12 @@ In every project, the removed files now show up as uncommitted changes. Review t
 
 | What stays | How to remove it |
 |---|---|
-| himmel's configuration, the install records with their backups, the qmd search tool and its start-up service, and a Telegram pairing | `node ~/himmel/scripts/himmelctl/bin.js uninstall --purge-state`. It asks again before it removes the search tool. Do this last: it also deletes the records that the uninstall works from. |
-| The search index and the search models, about 2 GB | Delete `~/.cache/qmd`, unless you use qmd without himmel. |
+| himmel's configuration, the install records with their backups, and, if you set them up, the qmd search tool with its start-up service and the Telegram pairing | `node ~/himmel/scripts/himmelctl/bin.js uninstall --purge-state`. It asks again before it removes the search tool. Do this last: it also deletes the records that the uninstall works from. |
+| With the search set up: its index and models, about 2 GB | Delete `~/.cache/qmd`, unless you use qmd without himmel. |
 | The himmel clone | Delete `~/himmel`, after you have checked it for uncommitted work and worktrees of your own. |
 | Your notes | himmel never deletes them. |
 | `cleanupPeriodDays` in `~/.claude/settings.json`, the number of days Claude Code keeps sessions. himmel sets 180 if it is missing. | Change the value or delete the key. Without it, Claude Code deletes sessions after 30 days. |
-| Tools that himmel needs, such as Bun | Uninstall them yourself if nothing else uses them. |
+| Tools that himmel uses, such as gitleaks, and Bun for the search | Uninstall them yourself if nothing else uses them. |
 
 The full list of what the uninstall touches is in
 [the reference](updating.md#undo-the-install).
