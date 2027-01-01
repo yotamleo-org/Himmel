@@ -385,6 +385,21 @@ for row in PreToolUse:clate.sh PreToolUse:clatestderr.sh PermissionRequest:clate
   else bad "$ev, $member: a child that writes after the check has ended changes no answer (out=$cout)"; fi
 done
 mk_member auto-arm-on-cap.sh 'exit 1'
+mk_member clatehint.sh '(sleep 0.3; echo "helper finished") &' 'echo "{\"systemMessage\":\"a hint\"}"'
+mk_member clatecut.sh '(sleep 0.3; echo "{\"decision\":") &' 'exit 0'
+mk_member clatenested.sh '(sleep 0.3; echo "{\"more\":{\"decision\":") &' 'exit 0'
+mk_member clatecut2.sh '(sleep 0.3; echo "helper finished") &' 'printf "%s" "{\"decision\":"'
+mk_member clatedeny.sh '(sleep 0.3; echo "helper finished") &' 'echo "{\"decision\":\"\\u0062lock\",\"reason\":\"the real reason\"}"'
+for ev in PreToolUse PermissionRequest; do
+  CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain clatehint.sh+c2.sh
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "clatehint.sh c2.sh " ]; then ok "$ev: a complete answer stays complete when a child writes after it"
+  else bad "$ev: a complete answer stays complete when a child writes after it (rc=$crc, log='$clog', out=$cout)"; fi
+  for row in 'clatecut.sh|no verdict from clatecut.sh' 'clatecut2.sh|no verdict from clatecut2.sh' 'clatenested.sh|no verdict from clatenested.sh' 'clatedeny.sh|the real reason'; do
+    CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "${row%%|*}"
+    if text="$(refusal_text "$ev" "$cout")" && grepq "$text" -F -e "${row#*|}"; then ok "$ev, ${row%%|*}: refused, also with a child that writes late"
+    else bad "$ev, ${row%%|*}: refused, also with a child that writes late (rc=$crc, out=$cout)"; fi
+  done
+done
 
 mk_member cbothlong.sh 'echo "the reason on stdout"' 'head -c 20000 /dev/zero | tr "\000" x >&2' 'exit 2'
 mk_member cbothlong2.sh 'echo "the reason on stderr" >&2' 'head -c 20000 /dev/zero | tr "\000" x' 'exit 2'

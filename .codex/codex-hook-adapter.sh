@@ -343,7 +343,11 @@ ask_check() {
   split_end "$said"
   said="$body$late"
   verdict=pass
-  case "$ev" in PreToolUse|PermissionRequest) judge_answer "$said" ;; esac
+  case "$ev" in
+    PreToolUse|PermissionRequest)
+      judge_answer "$said"
+      if [ "$verdict" = unread ] && [ -n "$late" ] && [[ $body = *'{'* ]]; then judge_answer "$body"; fi ;;
+  esac
   printf '%s%s%s:%s:%s\036' "$said" "$end_mark" "$end" "$verdict" "${#said}"
 }
 restore_nocasematch=0
