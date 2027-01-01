@@ -453,8 +453,8 @@ go_nwo=$go_canon
 
 for_himmel() {
     local origin
-    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || return 0
-    [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
+    [ ! -d "$pr_repo_root/scripts/handover/chief-kit" ] || return 0
+    [ -d "$himmel_repo/scripts/handover/chief-kit" ] || return 1
     origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || origin=""
     origin=${origin%/}; origin=${origin%.git}
     case "$origin" in
@@ -595,7 +595,7 @@ if [ "$ic_loaded" -eq 1 ]; then
             _deny "$ic_msg (target=$IC_TARGET phase=$ic_phase)"
         fi
     fi
-elif [ -n "$ic_anchor" ] && [ -e "$ic_anchor/scripts/handover/chief-kit/go.sh" ]; then
+elif [ -n "$ic_anchor" ] && [ -d "$ic_anchor/scripts/handover/chief-kit" ]; then
     ic_url=$(git -C "$ic_anchor" config --local --get remote.origin.url 2>/dev/null || true)  # swallow-ok: an unreadable origin counts as the harness repo and denies
     ic_url=${ic_url%/}; ic_url=${ic_url%.git}
     case "$ic_url" in

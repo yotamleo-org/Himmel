@@ -858,8 +858,8 @@ done
 
 HIMMEL_REPO="$OTHER" t other-repository-no-go-allows 0 Bash "$PINNED"
 harness_checkout "$TMP/harness-bare" ""
-rm -f "$TMP/harness-bare/scripts/handover/chief-kit/go.sh"
-HIMMEL_REPO="$TMP/harness-bare" t anchor-without-go-script-allows 0 Bash "$PINNED"
+rm -r "$TMP/harness-bare/scripts/handover/chief-kit"
+HIMMEL_REPO="$TMP/harness-bare" t anchor-without-the-chief-kit-allows 0 Bash "$PINNED"
 HIMMEL_REPO="$OTHER" t other-repository-no-pin-still-refuses 2 Bash "$MERGE"
 err_lacks other-repository-no-pin-still-refuses "chief GO"
 
@@ -1674,9 +1674,9 @@ hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "library cannot be 
 git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-when-the-pr-repo-differs-from-the-anchor-origin 0 Bash "$HKPIN"
 git -C "$HK" remote set-url origin https://github.com/o/r.git
-mv "$HK/scripts/handover/chief-kit/go.sh" "$HK/scripts/handover/chief-kit/go.sh.off"
+mv "$HK/scripts/handover/chief-kit" "$HK/scripts/handover/kit.off"
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-on-a-non-harness-anchor 0 Bash "$HKPIN"
-mv "$HK/scripts/handover/chief-kit/go.sh.off" "$HK/scripts/handover/chief-kit/go.sh"
+mv "$HK/scripts/handover/kit.off" "$HK/scripts/handover/chief-kit"
 GH_STUB_MODE=clean t HK4-adopted-anchor-without-the-library-and-go-allows 0 Bash "$HKPIN"
 HOOK="$MAIN_HOOK"
 
