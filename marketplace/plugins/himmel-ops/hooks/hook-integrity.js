@@ -201,18 +201,20 @@ function takeRecordLock(recordPath, deadline) {
       }
       if (owner !== null) {
         try {
-          fs.writeFileSync(
-            owner,
-            `pid=${process.pid}\npid_namespace=${lockNamespace()}\nstart_time=${processStartToken(process.pid)}\n`,
-          );
+          try {
+            fs.writeFileSync(
+              owner,
+              `pid=${process.pid}\npid_namespace=${lockNamespace()}\nstart_time=${processStartToken(process.pid)}\n`,
+            );
+          } finally {
+            fs.closeSync(owner);
+          }
           return lockDir;
         } catch (_e) {
           try {
             fs.rmSync(lockDir, { recursive: true, force: true });
           } catch (_e2) { }
           return null;
-        } finally {
-          fs.closeSync(owner);
         }
       }
     }

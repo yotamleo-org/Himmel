@@ -1449,6 +1449,11 @@ fs.openSync = (file, ...rest) => {
   fs.writeFileSync(ownerFile, other);
   throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
 };
+const realClose = fs.closeSync;
+fs.closeSync = (fd) => {
+  realClose(fd);
+  if (mode === 'unclosed') throw Object.assign(new Error('EIO: i/o error, close'), { code: 'EIO' });
+};
 const got = mod.acquireRecordLock(recordPath);
 const owner = fs.existsSync(ownerFile) ? fs.readFileSync(ownerFile, 'utf8') : '';
 const holder = owner === other ? 'other' : owner.startsWith(`pid=${process.pid}\n`) ? 'me' : 'nobody';
@@ -1461,6 +1466,7 @@ done <<'ROWS30B'
 free|met=true got=true holder=me|a free lock is taken
 claimed|met=true got=false holder=other|a caller whose mkdir let two in keeps the lock it has signed
 full|met=true got=false holder=other|a failed open never removes the lock that the other caller signed just then
+unclosed|met=true got=false holder=nobody|a lock whose owner file fails to close is taken down again
 gone|met=true got=true holder=me|a lock folder that the other caller took away again is made anew
 ROWS30B
 
