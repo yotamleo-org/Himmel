@@ -48,7 +48,7 @@ const bare = (subject: string) => subject.replace(/\s*\(#\d+\)$/, "");
 type Commit = { hash: string; at: number; made: number; title: string };
 const COMMIT = "--format=%H%x09%ct%x09%at%x09%s";
 const commitsOf = (log: string): Commit[] => log.split("\n").filter(Boolean).map((l) => { const [hash, at, made, ...title] = l.split("\t"); return { hash, at: Number(at) * 1000, made: Number(made), title: title.join("\t") }; });
-/** One name for all commits of one change: a commit that was moved keeps its title and the time it was written; a pull request merged as one commit changes the same files to the same contents as its branch. Two changes that only share a title stay two. */
+/** One name for all commits of one change. Its title and the time of writing name a commit, also on another branch. A pull request on main has the name of its branch when both change the same files to the same contents. Two changes that only share a title stay two. */
 async function changeNames(repo: string, main: string, landed: Commit[], seen: Commit[]): Promise<(c: Commit) => string> {
   const onMain = new Set(landed.map((c) => c.hash)), same = new Map<string, string>();
   const files = (...range: string[]) => git(repo, ["diff", "--raw", "--no-abbrev", ...range]);
