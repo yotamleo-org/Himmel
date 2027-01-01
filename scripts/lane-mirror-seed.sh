@@ -5,11 +5,36 @@
 seed_stamp() { :; }
 seed_after_leaves() { :; }
 seed_after_mirror() { :; }
+. "$(dirname "${BASH_SOURCE[0]}")/lib/claude-config-dir.sh"
+
+# The lane mirrors ~/.claude. With CLAUDE_CONFIG_DIR the main home stands elsewhere; its session history period is the one the lane takes.
+lane_main_history() {
+  local main
+  main="$(claude_config_dir)"
+  case "$main" in "${HOME}/.claude"|"${CONFIG_DIR:-}"|"${HOME}/.claude-deepseek"|"${HOME}/.claude-openrouter") return 0 ;; esac
+  node -e '
+try {
+  const days=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).cleanupPeriodDays;
+  if(Number.isInteger(days) && days>0) process.stdout.write(String(days));
+} catch(e) {}
+' "$main/settings.json"
+}
+
+lane_set_history() {
+  [ -n "$1" ] || return 0
+  node -e '
+const fs=require("fs"), file=process.argv[1];
+let settings={};
+try { settings=JSON.parse(fs.readFileSync(file,"utf8")); } catch(e) { if(e.code!=="ENOENT") throw e; }
+settings.cleanupPeriodDays=Number(process.argv[2]);
+fs.writeFileSync(file,JSON.stringify(settings,null,2)+"\n",{mode:0o600});
+' "$CONFIG_DIR/settings.json" "$1"
+}
 
 lane_seed_fingerprint() {
   node -e '
 const fs=require("fs"), path=require("path"), crypto=require("crypto");
-const root=process.argv[1], only=process.argv[2], destination=process.argv[3], hash=crypto.createHash("sha256"), strict=crypto.createHash("sha256");
+const root=process.argv[1], only=process.argv[2], destination=process.argv[3], history=process.argv[4], hash=crypto.createHash("sha256"), strict=crypto.createHash("sha256");
 // Completion tolerates settings/marketplace writes; freshness still hashes all bytes.
 function record(rel,data) {
   hash.update(data);
@@ -64,9 +89,10 @@ function walk(rel,ancestors=new Set(),dst) {
 try {
   if(only) walk(only,new Set(),destination);
   else for(const rel of ["settings.json","CLAUDE.md","RTK.md","commands","skills","hooks","agents","plugins/installed_plugins.json","plugins/known_marketplaces.json","plugins/marketplaces","plugins/claude-hud/config.json","claude-hud.json"]) walk(rel);
+  if(!only && history) hash.update("cleanupPeriodDays "+history);
   process.stdout.write(hash.digest("hex")+":"+strict.digest("hex"));
 } catch(e) { console.error("lane mirror fingerprint/copy: "+e.message); process.exit(4); }
-' "${HOME}/.claude" "${1:-}" "${2:-}"
+' "${HOME}/.claude" "${1:-}" "${2:-}" "$(lane_main_history)"
 }
 
 lane_seed_make_writable() {
@@ -95,6 +121,7 @@ seed_config_dir() {
   else
     rm -f "${CONFIG_DIR:?}/settings.json" || seed_fail "remove stale settings.json"
   fi
+  lane_set_history "$(lane_main_history)" || seed_fail "write the session history period"
   for f in CLAUDE.md RTK.md; do
     if [ -f "$SRC/$f" ]; then
       cp "$SRC/$f" "$CONFIG_DIR/$f" || seed_fail "copy $f"

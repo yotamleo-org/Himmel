@@ -361,6 +361,7 @@ has "that WARN names the setting" "$out" "cleanupPeriodDays"
 rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
 echo "== the doctor warns when a Claude home keeps history for less than 180 days"
+export HIMMEL_DOCTOR_MANAGED_DIR="$WORK/managed"
 period() { bash "$REPO/scripts/himmel-doctor.sh" --only C154 --no-color --root "$REPO" 2>&1; }
 out="$(period)"
 has "no settings file means 30 days: WARN" "$out" "WARN C154-history-retention"
@@ -386,6 +387,21 @@ for extra in .claude-deepseek .claude-openrouter; do
     lacks "the main home is not blamed for $extra" "$out" "$CLAUDE_CONFIG_DIR (180 days)"
     rm -rf "${HOME:?}/$extra"
 done
+proj="$WORK/period-project"; mkdir -p "$proj/.claude" "$proj/sub" "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.d"; git -C "$proj" init -q
+in_proj() { (cd "$proj/sub" && period); }
+days_in() { printf '{"cleanupPeriodDays": %s}\n' "$2" > "$1"; }
+days_in "$proj/.claude/settings.json" 30
+out="$(in_proj)"
+has "a project's own 30 stands over the user's 180: WARN" "$out" "$proj/.claude/settings.json (30 days, it stands over your own settings)"
+has "its repair names that file" "$out" "remove it in $proj/.claude/settings.json"
+has "outside that project the check is OK" "$(period)" "OK   C154-history-retention"
+days_in "$proj/.claude/settings.local.json" 3650
+has "a project's local number stands over its shared one" "$(in_proj)" "OK   C154-history-retention"
+days_in "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.json" 20
+has "a managed number stands over the project's" "$(in_proj)" "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.json (20 days"
+days_in "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.d/10.json" 20; days_in "$HIMMEL_DOCTOR_MANAGED_DIR/managed-settings.d/20.json" 200
+has "the last managed drop-in counts" "$(in_proj)" "OK   C154-history-retention"
+rm -rf "$HIMMEL_DOCTOR_MANAGED_DIR"
 mkdir -p "$HOME/.claude" "$HOME/.claude-openrouter"
 printf '{"cleanupPeriodDays": 30}\n' > "$HOME/.claude/settings.json"
 printf '{"cleanupPeriodDays": 180}\n' > "$HOME/.claude-openrouter/settings.json"

@@ -17,8 +17,7 @@ never deletes, moves or changes a transcript, and it makes no network call.
   touch nothing else there for this. A dry run, and an update with `--check`, say
   what would be written. A file that is not valid JSON, or is a link, is left
   alone and named; an empty one counts as missing. If `CLAUDE_CONFIG_DIR` is set,
-  they use the settings in that folder; the DeepSeek and OpenRouter launchers go
-  on taking theirs from `~/.claude`.
+  they use the settings in that folder.
 - **Another number.** Write it into that file yourself, for example
   `"cleanupPeriodDays": 3650`. Himmel leaves every number you set alone, lower or
   higher. If you delete the line, the next update writes 180 again.
@@ -26,8 +25,8 @@ never deletes, moves or changes a transcript, and it makes no network call.
   or below 180, for your main Claude folder and for the extra ones the launchers
   make (`~/.claude-deepseek`, `~/.claude-openrouter`). The
   extra ones take the number of your main folder over each time they are seeded.
-  It reads user settings only: a different number in a project's own settings or in
-  managed settings is not seen.
+  It also warns when the project you run it in, or settings your organization
+  manages, carry a lower number, because those stand over yours.
 - **Uninstall** leaves the number in place and says so: without it, Claude Code
   would delete everything older than 30 days at the next session start.
 

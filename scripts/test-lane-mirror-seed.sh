@@ -363,6 +363,14 @@ seed_config_dir
    fs.rmSync(main,{force:true});cp.execFileSync('bash',['-c','. "$1" && settings_keep_history "$2"','sh',path.join(scripts,'lib/settings-write.sh'),main]);run(f);assert.strictEqual(days(),180);
    fs.writeFileSync(main,'{"cleanupPeriodDays":3650}');run(f);assert.strictEqual(days(),3650);
   });
+  test(lane+': with CLAUDE_CONFIG_DIR the session history period comes from that folder',()=>{
+   const f=setup(lane),moved=path.join(f.home,'other-claude','settings.json'),seeded=()=>JSON.parse(fs.readFileSync(path.join(f.dir,'settings.json'),'utf8'));
+   f.env.CLAUDE_CONFIG_DIR='~/other-claude';
+   fs.mkdirSync(path.dirname(moved));
+   fs.writeFileSync(path.join(f.home,'.claude','settings.json'),'{"cleanupPeriodDays":30,"theme":"dark"}');
+   fs.writeFileSync(moved,'{"cleanupPeriodDays":180}');run(f);assert.strictEqual(seeded().cleanupPeriodDays,180);assert.strictEqual(seeded().theme,'dark');
+   fs.writeFileSync(moved,'{"cleanupPeriodDays":3650}');run(f);assert.strictEqual(seeded().cleanupPeriodDays,3650);
+  });
   test(lane+': two delayed stale contenders preserve a fresh acquisition',()=>raceRun(setup(lane)));
   test(lane+': two contenders delayed after final stat cannot rename the fresh lock',()=>raceRun(setup(lane),'rename'));
   test(lane+': empty legacy retirement stays non-empty across delayed renames',()=>raceRun(setup(lane),'rename',true));

@@ -11,16 +11,39 @@ _hist_retention_days() {
     local f
     f="$1/settings.json"
     [ -e "$f" ] || { printf 30; return; }
-    jq -r '.cleanupPeriodDays | if . == null then 30 elif type == "number" and . >= 1 and . == floor then . else "refused" end' "$f" 2>/dev/null || printf refused
+    _hist_file_days "$f"
+}
+
+_hist_has_period() { [ -f "$1" ] && jq -e 'type == "object" and has("cleanupPeriodDays")' "$1" >/dev/null 2>&1; }
+
+_hist_file_days() {
+    jq -r '.cleanupPeriodDays | if . == null then 30 elif type == "number" and . >= 1 and . == floor then . else "refused" end' "$1" 2>/dev/null || printf refused
 }
 
 _hist_num() { local v; v=$(_hist_conf "$1" "$2"); case "$v" in ''|*[!0-9]*) ;; *) printf '%s' "$v" ;; esac; }
 
 _hist_day() { case "$1" in ''|*[!0-9]*) printf 'none' ;; *) jq -rn --argjson t "$1" '$t | strftime("%Y-%m-%d")' ;; esac; }
 
+# The first settings file that stands over the user settings here and has the key, in Claude Code's order: managed, project local, project.
+_hist_override_file() {
+    local managed="${HIMMEL_DOCTOR_MANAGED_DIR:-}" project f found=""
+    if [ -z "$managed" ]; then
+        if [ "$(uname -s)" = Darwin ]; then managed="/Library/Application Support/ClaudeCode"; else managed=/etc/claude-code; fi
+    fi
+    project="$(git rev-parse --show-toplevel 2>/dev/null)" || project="$PWD"
+    set -- "$1/remote-settings.json"
+    for f in "$managed/managed-settings.d"/*.json; do
+        if _hist_has_period "$f"; then found="$f"; fi
+    done
+    [ -z "$found" ] || set -- "$@" "$found"
+    for f in "$@" "$managed/managed-settings.json" "$project/.claude/settings.local.json" "$project/.claude/settings.json"; do
+        if _hist_has_period "$f"; then printf '%s' "$f"; return; fi
+    done
+}
+
 history_check_retention() {
     command -v jq >/dev/null 2>&1 || { emit INFO C154-history-retention "jq missing — the session history period is not read"; return; }
-    local main dir days low="" main_low=0
+    local main dir days low="" main_low=0 over=""
     main="$(claude_config_dir)"
     case "$main" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") main="$HOME/.claude" ;; esac
     set -- "$main"
@@ -36,10 +59,23 @@ history_check_retention() {
         [ "$dir" != "$main" ] || main_low=1
         low="$low${low:+, }$dir ($days)"
     done
+    over="$(_hist_override_file "$main")"
+    if [ -n "$over" ] && [ "$over" != "$main/settings.json" ]; then
+        days=$(_hist_file_days "$over")
+        case "$days" in
+            *[!0-9]*) days="no usable cleanupPeriodDays" ;;
+            *) if [ "$days" -ge 180 ]; then over=""; else days="$days days"; fi ;;
+        esac
+        [ -z "$over" ] || low="$low${low:+, }$over ($days, it stands over your own settings)"
+    else
+        over=""
+    fi
     if [ -z "$low" ]; then
         emit OK C154-history-retention "every Claude home keeps session history for 180 days or more"
     elif [ "$main_low" -eq 1 ]; then
         emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again"
+    elif [ -n "$over" ]; then
+        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "raise cleanupPeriodDays to 180 or remove it in $over, or ask whoever manages that file"
     else
         emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "seed that home again, it takes the value over from $main: claude-deepseek --reseed or claude-openrouter --reseed"
     fi
