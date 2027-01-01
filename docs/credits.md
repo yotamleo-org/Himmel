@@ -93,7 +93,7 @@ source of truth for the shipped revision; no pin is invented for dormant forks.
 | yotamleo-org/core | https://github.com/home-assistant/core | Home Assistant contributors | Apache-2.0 | branch dev; no pin site registered | upstream-contribution |
 | yotamleo-org/effective-html | https://github.com/plannotator/effective-html | plannotator | MIT | branch himmel-main; [pin site](../marketplace/.claude-plugin/marketplace.json) | runtime-dependency |
 | yotamleo-org/graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs | Apache-2.0 | branch himmel-main; no pin site registered | dormant |
-| yotamleo-org/hermes-agent | https://github.com/NousResearch/hermes-agent | NousResearch | MIT | branch main; [pin site](../scripts/upstreams.json) | dormant |
+| yotamleo-org/hermes-agent | https://github.com/NousResearch/hermes-agent | NousResearch | MIT | branch main; no pin site registered | dormant |
 | yotamleo-org/home-assistant.io | https://github.com/home-assistant/home-assistant.io | Home Assistant contributors | CC-BY-NC-SA-4.0 | branch current; no pin site registered | upstream-contribution |
 | yotamleo-org/obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | eugeniughelbur | MIT | branch main; no pin site registered | dormant |
 | yotamleo-org/obsidian-skills | https://github.com/obsidianmd/obsidian-skills | Steph Ango | MIT | branch himmel-main; no pin site registered | dormant |

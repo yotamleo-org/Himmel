@@ -112,11 +112,11 @@ without_our_hooks() {
       n = split(cmd, part, "\"")
       if (n < 5 || part[1] != "" || part[n] != "") return 0
       if (name == "pre_tool_call")
-        return n == 5 && part[2] ~ /(^|[\/\\])python[0-9.]*(\.exe)?$/ && part[3] == " " && part[4] != "" && part[4] == ENVIRON["GUARD"] && val["timeout"] == "10" \
+        return n == 5 && part[2] ~ /(^|[\/\\])python[0-9.]*$/ && part[3] == " " && part[4] != "" && part[4] == ENVIRON["GUARD"] && val["timeout"] == "10" \
           && (!("fail_closed" in val) || val["fail_closed"] == "true") \
           && (bare(val["matcher"]) == ".*" || bare(val["matcher"]) == "write_file|patch|read_file|search_files|terminal|delete_file|remove_file|move_file|rename_file|mcp__.*")
       if (name != "on_session_finalize" || ENVIRON["AGENT"] != 1 || val["timeout"] != "20" || ("matcher" in val) || ("fail_closed" in val)) return 0
-      if (part[2] !~ /(^|[\/\\])node(\.exe)?$/) return 0
+      if (part[2] !~ /(^|[\/\\])node$/) return 0
       hooks = part[4]
       if (!sub(/\/scripts\/hooks\/run-hook-with-bash\.js$/, "/scripts/hooks/", hooks)) return 0
       return cmd == "\"" part[2] "\" \"" part[4] "\" --chain --lifecycle \"" hooks "refresh-where-are-we-on-end.sh\" \"" hooks "telegram-session-end.sh\""

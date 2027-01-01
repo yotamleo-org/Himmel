@@ -83,8 +83,8 @@ cp -p "$HOME/.claude/settings.json" "$X/pre/home-settings.json"
 cp -p "$HOME/proj/.claude/settings.json" "$X/pre/proj-settings.json"
 without_ours="$(files)"
 configs ours
-cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$old/agent-hooks/parity_guard.py"
-cp "$R/scripts/testdata/himmel-agent.SOUL.md" "$old/profiles/himmel_agent/SOUL.md"
+cp "$R/scripts/testdata/fixtures/hermes-parity-guard.py.txt" "$old/agent-hooks/parity_guard.py"
+cp "$R/scripts/testdata/fixtures/himmel-agent.SOUL.md" "$old/profiles/himmel_agent/SOUL.md"
 before="$(files)"
 [ "$before" != "$without_ours" ] || fail "the fixture holds no part of an older himmel"
 grep -q "config.yaml" <<< "$before" || fail "the snapshot holds no Hermes file"
@@ -127,7 +127,7 @@ keeps() {
     local label="$1" text="$2" change="${3:-}" why="${4:-}" h="$X/case" g
     rm -rf -- "$h"; mkdir -p "$h/agent-hooks" "$h/profiles" "$X/elsewhere"
     g="$h/agent-hooks/parity_guard.py"
-    cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$g"
+    cp "$R/scripts/testdata/fixtures/hermes-parity-guard.py.txt" "$g"
     printf '%s\n' "${text//@G@/$g}" > "$h/config.yaml"
     cp "$h/config.yaml" "$X/case.was"
     [ -z "$change" ] || "$change" "$h"
@@ -178,14 +178,14 @@ ends() {
     unwire "$h" > /dev/null 2>&1
     if cmp -s "$cfg" "$X/case.was"; then row ok "$label: kept"; else row bad "$label: the user's entry went"; fi
 }
-refresh='"/a/scripts/hooks/refresh-where-are-we-on-end.sh"' telegram=' "/a/scripts/hooks/telegram-session-end.sh"'
+refresh='"/a/scripts/hooks/refresh-where-are-we-on-end.sh"' telegram=' "/a/scripts/hooks/telegram-session-end.sh"' elsewhere=' "/b/scripts/hooks/telegram-session-end.sh"'
 ends "an end hook with one of the scripts" himmel_agent "$refresh" ""
-ends "an end hook with scripts of two checkouts" himmel_agent "$refresh" "${telegram/\/a\//\/b\/}"
+ends "an end hook with scripts of two checkouts" himmel_agent "$refresh" "$elsewhere"
 ends "both end hooks in a profile of the user" research "$refresh" "$telegram"
 
 rm -rf -- "$X/case" "$X/real"
 mkdir -p "$X/real/agent-hooks"
-cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$X/real/agent-hooks/parity_guard.py"
+cp "$R/scripts/testdata/fixtures/hermes-parity-guard.py.txt" "$X/real/agent-hooks/parity_guard.py"
 printf '%s\n' "${our_block//@G@/$X/case/agent-hooks/parity_guard.py}" > "$X/real/config.yaml"
 cp "$X/real/config.yaml" "$X/case.was"
 ln -s "$X/real" "$X/case"
@@ -217,7 +217,7 @@ if command -v pgrep >/dev/null 2>&1; then
     kill "$!"; wait "$!" 2>/dev/null
     if ! pgrep -u "$(id -u)" -f 'hermes_cli|/hermes-agent/' >/dev/null; then
         mkdir -p "$X/hermes/agent-hooks"
-        cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$X/hermes/agent-hooks/parity_guard.py"
+        cp "$R/scripts/testdata/fixtures/hermes-parity-guard.py.txt" "$X/hermes/agent-hooks/parity_guard.py"
         unwire "$X/hermes/" > /dev/null 2>&1
         if [ -f "$X/hermes/agent-hooks/parity_guard.py" ]; then row bad "a stopped Hermes in a folder named hermes counts as running"
         else row ok "a stopped Hermes in a folder named hermes does not count as running"; fi

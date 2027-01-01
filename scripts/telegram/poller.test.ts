@@ -1307,7 +1307,7 @@ test("photo with caption /chiefs tells the operator why it cannot run instead of
   expect(lines.length).toBe(1);
   const replies: Array<[number, string, number | undefined]> = [];
   const runs: string[] = [];
-  await handleInbound(r, inboundToDelivered(lines[0]), async (s) => { runs.push(s); }, undefined, spawnHighTriage, (from, chat) => from === 1 && chat === 1, undefined, undefined, undefined, {
+  await handleInbound(r, inboundToDelivered(lines[0]), async (s) => { runs.push(s); }, undefined, (from, chat) => from === 1 && chat === 1, undefined, undefined, undefined, {
     authorize: (from, chat) => from === 1 && chat === 1,
     reply: async (chat, text, _name, replyTo) => { replies.push([chat, text, replyTo]); },
   });

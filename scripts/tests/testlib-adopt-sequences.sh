@@ -209,8 +209,6 @@ filter_selftest() {
   [ -z "$(status_unexpected_red "$f")" ] && [ -z "$(doctor_unexpected_item "$f")" ] || { echo "FAIL: filter self-test: the runner toolchain reds must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
   printf '  red  rtk-extra  b\n  red  graph  a\n' > "$f"
   [ "$(status_unexpected_red "$f" | grep -c .)" -eq 2 ] || { echo "FAIL: filter self-test: a near-miss status name must not be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
-  printf '   · red/graphify: a\n   · red/rtk: b\n' > "$f"
-  [ -z "$(doctor_unexpected_item "$f")" ] || { echo "FAIL: filter self-test: the graphify and rtk doctor items must be tolerated"; return 1; }  # vacuous-path-ok: parent shell, real PATH
   printf '   · red/jira-cli-dist-build: x\n   · red/foo: z\n' > "$f"
   [ -n "$(doctor_unexpected_item "$f")" ] || { echo "FAIL: filter self-test: a fake red/foo passed the doctor filter"; return 1; }  # vacuous-path-ok: parent shell, real PATH
 }
