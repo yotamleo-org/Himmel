@@ -151,7 +151,7 @@ export function payloadFor(event, matcher, cwd) {
   };
   const tool = toolNameFor(matcher);
   let toolInput;
-  if (tool === 'Bash' || tool === 'PowerShell') toolInput = { command: 'echo himmel-hook-bench' };
+  if (tool === 'Bash') toolInput = { command: 'echo himmel-hook-bench' };
   else if (tool === 'Agent') toolInput = { description: 'himmel hook bench', prompt: 'himmel hook bench', subagent_type: 'Explore' };
   else if (tool === 'Skill') toolInput = { skill: 'himmel-ops:stuck-playbook' };
   else if (tool === 'Grep' || tool === 'Glob') toolInput = { pattern: 'himmel-hook-bench', path: cwd };

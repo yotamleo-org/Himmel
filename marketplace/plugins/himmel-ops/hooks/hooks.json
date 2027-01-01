@@ -13,36 +13,6 @@
         ]
       },
       {
-        "matcher": "PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\"",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\"",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-graphify-egress.sh\"",
-            "timeout": 15
-          }
-        ]
-      },
-      {
         "matcher": ".*Bash.+|.+Bash.*|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*",
         "hooks": [
           {
