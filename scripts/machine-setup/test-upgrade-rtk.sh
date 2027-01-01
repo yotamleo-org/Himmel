@@ -203,12 +203,22 @@ assert_contains "the message names the lock path" "$LOCK" "$out"
 if [ "$before" = "$(cat "$RTK_FIXTURE")" ]; then pass "the second run left the live binary untouched"; else fail "the second run overwrote the live binary"; fi
 if [ -e "$INSTALL_DIR/rtk.pre-upgrade.bak" ]; then fail "the second run wrote a backup"; else pass "the second run left no backup file"; fi
 if [ -e "$FIX_DIR/invoked-ok" ]; then fail "the second run ran the install step"; else pass "the second run never invoked the install step"; fi
-env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_LATEST_TAG=v0.43.0 RTK_DOWNLOAD_CMD=false bash "$UPGRADE" > /dev/null 2>&1; rc=$?
-assert_rc "the installed version is read only by the run that holds the lock -> rc 3, not already current" 3 "$rc"
+printf '#!/bin/sh\n: > "%s/version-read"\nexec "%s" "$@"\n' "$RUNS" "$RTK_FIXTURE" > "$RUNS/rtk-spy"; chmod +x "$RUNS/rtk-spy"
+RTK_BIN="$RUNS/rtk-spy" upgrade_with false > /dev/null 2>&1; rc=$?
+if [ "$rc" = 3 ] && [ ! -e "$RUNS/version-read" ]; then pass "a run without the lock does not read the installed version"; else fail "a run without the lock read the installed version (rc=$rc)"; fi
 : > "$RUNS/go"; wait "$slow"
-upgrade_with 'sleep 20 > /dev/null 2>&1 & exit 1' > /dev/null 2>&1
+RTK_BIN="$RUNS/rtk-spy" upgrade_with false > /dev/null 2>&1
+if [ -e "$RUNS/version-read" ]; then pass "control: the run with the lock reads it"; else fail "control: the run with the lock did not read the installed version"; fi
+cat > "$RUNS/orphan.sh" <<EOF
+( i=0; while [ \$i -lt 300 ] && [ ! -e "$RUNS/orphan-go" ]; do sleep 0.1; i=\$((i + 1)); done ) > /dev/null 2>&1 &
+exit 1
+EOF
+upgrade_with "sh '$RUNS/orphan.sh'" > /dev/null 2>&1
 upgrade_with false > /dev/null 2>&1; rc=$?
-assert_rc "a program the install step left running does not keep the lock -> rc 4" 4 "$rc"
+assert_rc "an install that outlives its run keeps the next run away -> rc 3" 3 "$rc"
+: > "$RUNS/orphan-go"
+i=0; while [ "$i" -lt 50 ]; do upgrade_with false > /dev/null 2>&1; rc=$?; [ "$rc" = 3 ] || break; sleep 0.2; i=$((i + 1)); done
+assert_rc "and once it ends the lock is free -> rc 4" 4 "$rc"
 
 together=0 none=0
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do

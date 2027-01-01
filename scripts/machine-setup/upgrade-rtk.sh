@@ -261,7 +261,7 @@ announce_rollback() {
 if [ -n "${RTK_DOWNLOAD_CMD:-}" ]; then
   if ! env RTK_TARGET_VERSION="$TARGET_VERSION" RTK_TARGET_TAG="$TARGET_TAG" \
         RTK_BIN_PATH="$RTK_BIN_PATH" RTK_INSTALL_DIR="$INSTALL_DIR" \
-        sh -c "$RTK_DOWNLOAD_CMD" 9>&-; then
+        sh -c "$RTK_DOWNLOAD_CMD"; then
     echo "upgrade-rtk: install step (RTK_DOWNLOAD_CMD) failed -- restoring the pre-upgrade backup." >&2
     announce_rollback
     exit 4
@@ -284,7 +284,7 @@ elif [ "$BIN_OWNER" = "dpkg" ]; then
     echo "upgrade-rtk: rtk_amd64.deb does not match checksums.txt ($TARGET_TAG) -- expected ${EXPECTED_SUM:-<no entry>}, got ${ACTUAL_SUM:-<none>}. Refusing to install; $RTK_BIN_PATH was never touched." >&2
     exit 4
   fi
-  if ! sudo -n apt install -y "$DEB" 9>&-; then
+  if ! sudo -n apt install -y "$DEB"; then
     echo "upgrade-rtk: 'sudo apt install' of the new rtk failed (or sudo needs a password -- NOPASSWD is not configured for this user) -- restoring the pre-upgrade backup." >&2
     announce_rollback
     exit 4
