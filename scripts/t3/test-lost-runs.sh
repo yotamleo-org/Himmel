@@ -1449,7 +1449,7 @@ def _(w):
         off.unlink(missing_ok=True)
         said = w.look("--wake", "--off-file", str(off))
     check("a send that the file stopped is no failed one", ("cut-off:next-time", 0, 4), (said, w.rc, len(w.calls())))
-    off.unlink()
+    off.unlink(missing_ok=True)
     (box / "act").unlink()
     check("without the file it goes out", ("cut-off:woken", 5), (w.look("--wake", "--off-file", str(off)), len(w.calls())))
 
