@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a red main would go unnoticed, wake the chief twice for the same failures, or close without a lesson
+# Promise: a red main or a new issue would go unnoticed or wake the chief twice, or a red main would close without a lesson
 # shellcheck disable=SC2016
 set -uo pipefail
 unset WF EVENT
@@ -27,12 +27,14 @@ done
 printf '%s\n' "$url" >> "$GH_STAND/calls"
 f="$GH_STAND/$(printf '%s' "${url#repos/o/r/}" | tr '/?&=.' '_____')"
 [ -f "$f" ] || exit 1
-case "$url" in */logs) cat "$f" ;; *) jq -r "$q" "$f" ;; esac
+case "$url" in */logs) cat "$f" ;; *) jq -r "$q" "$f" ;; esac && [ ! -e "$f.cut" ]
 SH
 cat > "$W/bin/send" <<'SH'
 #!/usr/bin/env bash
-[ ! -e "$GH_STAND/send-fails" ] || exit 6
-printf '%s | %s\n' "$*" "$(cat)" >> "$GH_STAND/sends"
+msg="$(cat)"
+if [ -e "$GH_STAND/send-fails" ] && grep -Fq -- "$(cat "$GH_STAND/send-fails")" <<< "$msg"; then exit 6; fi
+jq '.waiting | length' "$CP_STATE_DIR/red-main.json" >> "$GH_STAND/left"
+printf '%s | %s\n' "$*" "$msg" >> "$GH_STAND/sends"
 SH
 chmod +x "$W/bin/gh"
 : > "$W/.env"
@@ -42,7 +44,11 @@ export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_SLUG=o
 SHA=1111111111111111111111111111111111111111
 GOOD=2222222222222222222222222222222222222222
 LIST="$W/cp/red-episodes.tsv"
-chief() { printf '{"v":1,"chiefs":{"c":{"nwo":"O/R","mode":"t3","state":"%s","primary":true,"threadId":"chief-1"}}}\n' "$1" > "$W/cp/chief-target.json"; }
+chief() { printf '{"v":1,"chiefs":{"c":{"nwo":"O/R","mode":"t3","state":"%s","primary":true,"threadId":"%s"}}}\n' "$1" "${2:-chief-1}" > "$W/cp/chief-target.json"; }
+ISSUES="$W/gh/issues_state_open_per_page_100"
+issue() { jq -cn --argjson n "$1" --arg t "$2" --arg at "${3:-2027-01-01T00:00:00Z}" '{number: $n, title: $t, updated_at: $at, user: {login: "ann"}, body: "the body"}'; }
+issues() { local IFS=,; printf '[%s]\n' "$*" > "$ISSUES"; }
+known() { state '.issues | join(",")'; }
 runs_file() { printf '%s' "$W/gh/actions_workflows_${1}_runs_branch_main_status_success_per_page_50"; }
 listed() {
     local wf="$1" id rows=""
@@ -62,9 +68,9 @@ run() {
     done
     printf '{"jobs":[%s]}\n' "$jobs" > "$W/gh/actions_runs_${id}_attempts_1_jobs_per_page_30"
 }
-red() { : > "$W/gh/calls"; rm -f "$W/gh/sends"; out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; sent=""; [ ! -f "$W/gh/sends" ] || sent="$(cat "$W/gh/sends")"; }
+red() { : > "$W/gh/calls"; rm -f "$W/gh/sends" "$W/gh/left"; out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; sent=""; [ ! -f "$W/gh/sends" ] || sent="$(cat "$W/gh/sends")"; }
 yes() { if eval "$2"; then ok "$1"; else bad "$1: $sent"; fi; }
-fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_yml; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; listed knockout-gate_yml; chief active; red look; }
+fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_yml; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; listed knockout-gate_yml; issues; chief active; red look; }
 state() { jq -r "$1" "$W/cp/red-main.json"; }
 sends() { grep -c '^--refuse-settled' <<< "$sent"; }
 says() { grep -Fq -- "$1" <<< "$sent"; }
@@ -85,13 +91,13 @@ listed ci_yml 1
 red look
 yes "the first look only remembers what is there" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".seen | length")" = 1 ]'
 red look
-yes "a pass with nothing new makes four reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 4 ]'
+yes "a pass with nothing new makes five reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 5 ]'
 run 2 lint
 listed ci_yml 1 2
 red look
 yes "a new red run is one message to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "chief-1 - | red main e1: main is red since run 2 at 111111111. Failing: lint."'
 red look
-yes "the next pass is four reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 4 ]'
+yes "the next pass is five reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 5 ]'
 run 3 lint
 listed ci_yml 1 2 3
 red look
@@ -116,7 +122,7 @@ yes "and not again" '[ "$(sends)" = 0 ]'
 printf '{"repository":{"full_name":"o/r"}}\n' > "$W/gh/actions_runs_7"
 printf '{"workflow_runs":[{"id":7,"run_attempt":1,"event":"push","conclusion":"success"},{"id":8,"run_attempt":1,"event":"pull_request","conclusion":"failure"}]}\n' > "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_50"
 red look
-yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 4 ]'
+yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 5 ]'
 run 9 late
 listed ci_yml 9
 mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30" "$W/jobs"
@@ -275,10 +281,80 @@ EVENT=schedule green_one knockout-gate_yml 57
 close e1 defect
 yes "a later green scheduled Knockout gate run allows closing the episode" '[ "$rc" = 0 ]'
 
+echo "# new issues"
+fresh
+rm -f "$W/cp/red-main.json"
+one="$(issue 1 old)"
+issues "$one"
+red look
+yes "the first look only remembers the open issues" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(known)" = 1 ]'
+issues "$(issue 2 "it stops")" "$one"
+red look
+yes "a new issue is one line to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && [ "${sent#*chief-1 - | }" = "new issue #2 by ann: it stops" ]'
+red look
+yes "and no second one" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(known)" = 1,2 ]'
+issues "$(issue 2 "it stops" 2027-01-02T00:00:00Z)" "$one"
+red look
+yes "a refreshed issue gives no line" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(known)" = 1,2 ]'
+issues "$one"
+red look
+yes "a closed issue leaves the memory without a line" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(known)" = 1 ]'
+two="$(issue 2 "it stops" 2027-01-03T00:00:00Z)"
+issues "$two" "$one"
+red look
+yes "opened again it is one more line under its own key" '[ "$(sends)" = 1 ] && says "--idempotency-key new-issue-2-2027-01-03T00:00:00Z chief-1 - | new issue #2"'
+issues "$(issue 4 four)" "$(issue 3 three | jq -c '. + {pull_request: {url: "u"}}')" "$two" "$one"
+red look
+yes "a pull request gives no line, the issue beside it does" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "new issue #4" && [ "$(known)" = 1,2,4 ]'
+title=$'a\nb\tc `x` $(id) @all'
+issues "$(issue 5 "$title")" "$one"
+red look
+yes "a title from a stranger arrives cleaned, on one line" '[ "$(sends)" = 1 ] && [ "${sent#*chief-1 - | }" = "new issue #5 by ann: a b c x (id) all" ]'
+chief retired
+issues "$(issue 6 six)" "$one"
+red look
+yes "without an active chief a new issue waits" '[ "$rc" = 1 ] && [ "$(sends)" = 0 ] && [ "$(state ".waiting | length")" = 1 ]'
+chief active chief-2
+red look
+yes "and goes to the chief of the next pass" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "chief-2 - | new issue #6"'
+red look
+yes "once" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".waiting | length")" = 0 ] && [ "$(known)" = 1,6 ]'
+issues "$(issue 9 nine)" "$(issue 8 eight)" "$(issue 7 seven)" "$one"
+echo "#9" > "$W/gh/send-fails"
+red look
+yes "a failed send keeps its own line only, and each sent line is saved at once" '[ "$rc" = 1 ] && [ "$(sends)" = 2 ] && [ "$(tr "\n" " " < "$W/gh/left")" = "3 2 " ] && [ "$(state ".waiting[].key")" = new-issue-9-2027-01-01T00:00:00Z ]'
+rm -f "$W/gh/send-fails"
+red look
+yes "and is sent at the next pass under the same key" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "--idempotency-key new-issue-9-2027-01-01T00:00:00Z chief-2 - | new issue #9"'
+cp "$ISSUES" "$W/issues"
+issues "$one"
+: > "$ISSUES.cut"
+run 70 lint
+listed ci_yml 70
+red look
+yes "a failed read of the issues keeps the memory and does not stop the look at the runs" '[ "$rc" = 1 ] && [ "$(sends)" = 1 ] && says "red main e1" && [ "$(known)" = 1,7,8,9 ]'
+rm -f "$ISSUES.cut"
+cp "$W/issues" "$ISSUES"
+red look
+yes "so the next good read gives no line" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(known)" = 1,7,8,9 ]'
+rm -f "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_50"
+issues "$(issue 10 ten)" "$one"
+red look
+yes "a failed read of the runs does not stop the look at the issues" '[ "$rc" = 1 ] && [ "$(sends)" = 1 ] && says "new issue #10"'
+issues "$(issue 11 eleven)" "$one"
+run 71 docs
+red event 71
+yes "an event reads no issues" '[ "$rc" = 0 ] && says "red main e1" && ! says "new issue" && ! grep -q /issues "$W/gh/calls"'
+fresh
+printf '{"v":1,"seq":4,"episodes":[],"seen":[],"repo":"o/r"}\n' > "$W/cp/red-main.json"
+issues "$one"
+red look
+yes "a file kept from before goes on and remembers the issues in silence" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state .v)" = 1 ] && [ "$(state .seq)" = 4 ] && [ "$(known)" = 1 ]'
+
 echo "# old chief-kit/red-main.sh forwards to scripts/handover/red-main.sh"
 fresh
 SCRIPT="$HERE/red-main.sh" red look
-yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 4 ]'
+yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 5 ]'
 mkdir -p "$W/fwd/chief-kit"
 cp "$HERE/red-main.sh" "$W/fwd/chief-kit/red-main.sh"
 printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/red-main.sh"

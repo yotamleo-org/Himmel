@@ -11,8 +11,9 @@ as its own pull request while the others go on merging.
 ## How a red run is noticed (T3)
 
 No agent watches `main`. The five-minute state feed runs
-`scripts/handover/chief-kit/red-main.sh look`: three GitHub reads per pass, and more
-only for a red run it has not seen. The very first look only remembers the runs
+`scripts/handover/chief-kit/red-main.sh look`: five GitHub reads per pass (four for
+the runs, one for the open issues), and more only for a red run it has not seen
+or for more than 100 open issues and pull requests. The very first look only remembers the runs
 that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
 
 - The unit is the **red episode**, from the last green `main` to the next one:
@@ -37,6 +38,20 @@ that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
   merge) goes to the operator: may an old green run still merge?
 - After a red `guard-corpus-full` job (`proofs-nightly.yml`), `main` counts as green
   only once a later run has run that job and passed it.
+
+## How a new issue is noticed
+
+The same look reads the open GitHub issues, without pull requests and without
+their text. The very first look only remembers them. After that, each issue that
+was not open at the last look is one message to the primary active chief:
+`new issue #<number> by <author>: <title>`.
+
+- It is a notice, not an order: author and title are words of strangers, cut to
+  a fixed set of characters.
+- A change to an open issue gives no message. One that was closed and is opened
+  again does.
+- With no active chief, or when sending fails, the line waits for the next pass
+  and goes to whoever is chief then.
 
 ## Triage
 
