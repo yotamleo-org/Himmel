@@ -222,9 +222,11 @@ linux("14523: a waiting desktop's line names the biggest program of all, also wh
   b.f.dirs.set(app, [...b.f.dirs.get(app)!, "app-app77.slice"]);
   b.f.dirs.set(game, ["app-app77-1.scope", "cpu.stat"]);
   b.f.files.set(`${game}/app-app77-1.scope/cgroup.procs`, "701\n702\n");
-  b.f.files.set("/proc/701/stat", "701 (launcher) S 1 0 0 0 0 0 0 0 0 0 5 0 0 0 0");
-  b.f.files.set("/proc/702/stat", "702 (Game.exe) S 701 0 0 0 0 0 0 0 0 0 9000 0 0 0 0");
-  const played = (threads: number) => b.f.files.set(`${game}/cpu.stat`, `usage_usec ${threads * 60e6}\n`);
+  b.f.files.set("/proc/701/stat", "701 (launcher) S 1 0 0 0 0 0 0 0 0 0 9000000 0 0 0 0");
+  const played = (threads: number) => {
+    b.f.files.set(`${game}/cpu.stat`, `usage_usec ${threads * 60e6}\n`);
+    b.f.files.set("/proc/702/stat", `702 (Game.exe) S 701 0 0 0 0 0 0 0 0 0 ${threads * 6000} 0 0 0 0`);
+  };
   played(0);
   b.pass();
   expect(b.told[0]).not.toContain("biggest");

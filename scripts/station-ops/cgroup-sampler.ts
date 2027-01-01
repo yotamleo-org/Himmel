@@ -222,16 +222,23 @@ const pidsBelow = (p: Probes, dir: string): string[] => [
   ...(p.listDir(dir) ?? []).filter((n) => /\.(slice|scope|service)$/.test(n)).flatMap((n) => pidsBelow(p, `${dir}/${n}`)),
 ];
 
+let desktopTicks = new Map<string, number>();
+
 function desktopTop(p: Probes, dirs: string[], used: Record<string, number>, prev: Row | undefined, now: number): { name: string; threads: number } | null {
   const was = (prev?.desktop_cpu_us ?? {}) as Record<string, number>;
   const grew = (dir: string) => (used[basename(dir)] ?? 0) - (was[basename(dir)] ?? Infinity);
   const dir = [...dirs].sort((a, b) => grew(b) - grew(a))[0];
-  if (!prev || !(grew(dir) > 0)) return null;
-  const seen = pidsBelow(p, dir).map((pid) => p.readText(`/proc/${pid}/stat`) ?? "").map((stat) => {
+  const before = desktopTicks;
+  const all = dirs.flatMap((d) => pidsBelow(p, d).map((pid) => {
+    const stat = p.readText(`/proc/${pid}/stat`) ?? "";
     const f = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
-    return { name: stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0) };
-  }).sort((a, b) => b.ticks - a.ticks);
-  return { name: /^[\w.-]+$/.test(seen[0]?.name ?? "") ? seen[0].name : "a desktop program", threads: grew(dir) / 1000 / (now - Date.parse(prev.ts)) };
+    return { dir: d, pid, name: stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0) };
+  }));
+  desktopTicks = new Map(all.map((x) => [x.pid, x.ticks]));
+  if (!prev || !(grew(dir) > 0)) return null;
+  const worked = (x: { pid: string; ticks: number }) => x.ticks - (before.get(x.pid) ?? 0);
+  const most = all.filter((x) => x.dir === dir).sort((a, b) => worked(b) - worked(a))[0];
+  return { name: /^[\w.-]+$/.test(most?.name ?? "") ? most.name : "a desktop program", threads: grew(dir) / 1000 / (now - Date.parse(prev.ts)) };
 }
 
 export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row, procs: Procs = readProcs(p)): Row & { batch_capped: boolean; counts: Record<string, number> } {
