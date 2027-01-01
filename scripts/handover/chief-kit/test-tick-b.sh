@@ -497,6 +497,7 @@ case "$1 ${2:-}" in
     "collection show") [ -f "$reg" ] && echo "Path: $(cat "$reg")"; exit 0 ;;
 esac
 if [ -n "${QMD_GO:-}" ] && [ "$1" = embed ]; then
+    : > "$QMD_CALLS.held"
     for ((i = 0; i < 600; i++)); do [ ! -e "$QMD_GO" ] || break; sleep 0.1; done
     : > "$QMD_CALLS.done"
 fi
@@ -558,6 +559,7 @@ STUB
     o4051="$(TICK_PLAN_INDEX_MIN_SECS=0 QMD_GO="$p4051/go" t4051)"
     contains 'a slow qmd still reads plan-index=REFRESHING' "$o4051" ' plan-index=REFRESHING'
     [ ! -e "$p4051_calls.done" ] && pass 'the tick does not wait on the refresh' || fail 'the tick came back only after qmd had ended'
+    for ((i = 0; i < 600; i++)); do [ ! -e "$p4051_calls.held" ] || break; sleep 0.1; done
     contains 'while the refresh holds the lock the tick reads REFRESHING' "$(t4051)" ' plan-index=REFRESHING'
     : > "$p4051/go"
     wait4051
