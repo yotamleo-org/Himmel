@@ -11,6 +11,7 @@ check=''
 [ "$check" != --himmel-skip ] || check=''
 check=${check##*/}
 check=${check%.sh}
+[[ ${BASH_VERSINFO[5]} != *darwin* || $check = block-token-shaped-web-query ]] || export LC_ALL=C
 
 refuse() {
     echo "himmel-guard: ${check:-a check (none was named)} could not answer ($1), so this call was not run. Try it once more. If it keeps happening, the user can turn the plugin off: type /plugin disable himmel-guard@himmel in Claude Code and then /reload-plugins, or run claude plugin disable himmel-guard@himmel in a terminal in the project's folder and start Claude Code again." >&2
