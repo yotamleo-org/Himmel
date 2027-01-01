@@ -1121,7 +1121,7 @@ spare >/dev/null; check "spare: --fable-spare exits 0" 0 "$?"
 comma="$(locale -a 2>/dev/null | grep -iE '^de_DE\.utf-?8$' | head -1)"
 if [ -n "$comma" ]; then
   check "spare: a comma-decimal locale gives the same line and no number error" "$YES 0" \
-    "$(LC_ALL='' LC_NUMERIC="$comma" in_use) $(grep -c 'invalid number' "$W/err.log")"
+    "$(export LC_ALL='' LC_NUMERIC="$comma"; in_use) $(grep -c 'invalid number' "$W/err.log")"
 else
   echo "SKIP - spare: no de_DE locale on this machine"
 fi

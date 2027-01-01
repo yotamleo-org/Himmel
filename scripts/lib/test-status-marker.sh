@@ -164,15 +164,15 @@ while IFS=$'\t' read -r line want || [ -n "$line" ]; do
 done < "$ROWS"
 
 for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
-  [ "$(LC_ALL=$loc locale charmap 2>/dev/null)" = UTF-8 ] && { utf8=$loc; break; }
+  { [ "$(LC_ALL=$loc; export LC_ALL; locale charmap)" = UTF-8 ]; } 2>/dev/null && { utf8=$loc; break; }
 done
 if [ -z "${utf8-}" ]; then
   echo "plan row L1: UNAVAILABLE, no UTF-8 locale installed"
 else
   for l in 'a:- 10:00 READY \0377' 'b:- 10:00 READY\0205- 10:05 BLOCKED'; do
     printf '## Results\n%b\n' "${l#*:}" > "$T/d/l1${l%%:*}.md"
-    check "plan row L1 newest ($utf8, ${l%%:*})" "READY" "$(LC_ALL=$utf8 answer status_marker_newest "$T/d/l1${l%%:*}.md")"
-    check "plan row L1 actionable ($utf8, ${l%%:*})" "READY#1" "$(LC_ALL=$utf8 answer status_marker_actionable "$T/d/l1${l%%:*}.md")"
+    check "plan row L1 newest ($utf8, ${l%%:*})" "READY" "$(LC_ALL=$utf8; export LC_ALL; answer status_marker_newest "$T/d/l1${l%%:*}.md")"
+    check "plan row L1 actionable ($utf8, ${l%%:*})" "READY#1" "$(LC_ALL=$utf8; export LC_ALL; answer status_marker_actionable "$T/d/l1${l%%:*}.md")"
   done
 fi
 
