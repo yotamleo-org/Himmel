@@ -457,10 +457,6 @@ for line in arms.split("\n"):
     if re.match(r"^        \S+\)$", line):
         for pat in line.strip()[:-1].split("|"):
             mapped.update(p.relative_to(root).as_posix() for p in root.glob(pat))
-apart = {p.relative_to(root).as_posix() for p in root.glob("scripts/telemetry/tests/*.test.mjs")}
-if not apart or not apart <= ran:
-    print("the job leaves out: %s" % sorted(apart - ran))
-ran -= apart
 if not globs or ran != mapped:
     print("job only: %s; runner_for only: %s" % (sorted(ran - mapped), sorted(mapped - ran)))
 PY
@@ -4658,6 +4654,42 @@ mt_change scripts/tools/other.sh
 out="$(mt_is "$mt_range")"
 if ! grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: unrelated file not selected"; else fail "mutate target: unrelated file: $out"; fi
 rm -rf "$MT"
+fi
+
+if _part a; then
+LL="$(fixture_mktemp_dir)" || exit 1
+(
+    fixture_enter_git_init_dir "$LL" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+    mkdir -p scripts
+    echo '# t' > scripts/many-target.sh
+    i=0
+    while [ "$i" -lt 50 ]; do
+        i=$((i + 1))
+        echo 'bash "$d/many-target.sh"' > "scripts/test-many-$i.sh"
+    done
+    git add -A && git commit -q -m base
+    echo '# x' >> scripts/many-target.sh
+    git commit -q -am change
+) || fail "long listing: fixture setup failed"
+ll_hint='bash scripts/cr/impacted-suites.sh --plan HEAD~1..HEAD'
+ll_run() { ( cd "$LL" && bash "$IS" "$@" 'HEAD~1..HEAD' 2>"$LL/.err" > "$LL/.out" ); ll_rc=$?; }
+ll_run
+if [ "$ll_rc" -eq 0 ] && [ "$(wc -l < "$LL/.out" | tr -d ' ')" = 50 ] && ! grep -q 'suites listed' "$LL/.err"; then pass "long listing: 50 suites print no hint"; else fail "long listing: 50 suites: rc=$ll_rc err=$(cat "$LL/.err")"; fi
+echo 'bash "$d/many-target.sh"' > "$LL/scripts/test-many-51.sh"
+git -C "$LL" add -A && git -C "$LL" commit -q -m more && echo '# y' >> "$LL/scripts/many-target.sh" && git -C "$LL" commit -q -am change2
+ll_run
+if [ "$ll_rc" -eq 0 ] && [ "$(wc -l < "$LL/.out" | tr -d ' ')" = 51 ] && grep -Fq "51 suites listed" "$LL/.err" && grep -Fq "$ll_hint" "$LL/.err" && ! grep -q 'suites listed' "$LL/.out"; then pass "long listing: 51 suites print the --plan hint on stderr only"; else fail "long listing: 51 suites: rc=$ll_rc err=$(cat "$LL/.err")"; fi
+git -C "$LL" branch 'x;id' HEAD~1
+( cd "$LL" && bash "$IS" 'x;id..HEAD' 2>"$LL/.err" > "$LL/.out" )
+if grep -Fq -- '--plan x\;id..HEAD' "$LL/.err"; then pass "long listing: the hint quotes the range for the shell"; else fail "long listing: unquoted range: err=$(cat "$LL/.err")"; fi
+ll_run --shell
+if [ "$ll_rc" -eq 0 ] && ! grep -q 'suites listed' "$LL/.err" "$LL/.out"; then pass "long listing: --shell prints no hint"; else fail "long listing: --shell: rc=$ll_rc err=$(cat "$LL/.err")"; fi
+HIMMEL_SUITES_LOCAL=1 ll_run --plan
+if [ "$ll_rc" -eq 0 ] && [ "$(grep -c '^LOCAL ' "$LL/.out")" = 51 ] && ! grep -q 'suites listed' "$LL/.err" "$LL/.out"; then pass "long listing: --plan prints no hint"; else fail "long listing: --plan: rc=$ll_rc err=$(cat "$LL/.err")"; fi
+rm -rf "$LL"
 fi
 
 if _part a; then

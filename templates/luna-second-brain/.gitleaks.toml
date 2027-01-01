@@ -3,6 +3,12 @@
 [extend]
 useDefault = true
 
+[[rules]]
+id = "himmel-github-app-token-long"
+description = "GitHub App installation token, long form"
+regex = '''ghs_[0-9A-Za-z_.-]{100,}'''
+keywords = ["ghs_"]
+
 [allowlist]
 description = "Vendored plugin bundles + known-benign local loopback proxy token"
 paths = [

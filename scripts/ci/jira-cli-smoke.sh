@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # jira-cli-smoke.sh — offline, secret-free smoke of the BUILT jira CLI.
-# Builds scripts/jira, checks `--help` and `--list-commands`, then runs one op
-# (`get`) against a local mock HTTP server that returns the same issue shape the
-# unit suite's request mock does. No network, no credentials: every JIRA_* value
-# is a dummy. Exits non-zero on any step failing.
-#
-# Test seams (scripts/ci/test-jira-cli-smoke.sh): JIRA_SMOKE_DIR is the package
-# dir (default scripts/jira), JIRA_SMOKE_BUILD the build command (default
-# `npm run build`).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

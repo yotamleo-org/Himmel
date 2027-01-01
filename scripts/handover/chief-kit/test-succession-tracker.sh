@@ -6,6 +6,8 @@
 set -u
 KP=HIMMEL
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 SUT="${SUCCESSION_TRACKER:-$HERE/succession-tracker.sh}"
 
 fails=0
@@ -432,7 +434,7 @@ QDIR="$HANDOVER_DIR/.locks/queue"; mkdir -p "$QDIR/9395-corrupt.lock"
 out="$(run)"; rc=$?
 has "an INDETERMINATE lock (owner.json missing, just created) keeps a no-row worker missing" "$out" "N9 missing"
 eq "and the set stays incomplete (rc 1)" "$rc" 1
-touch -d '1 hour ago' "$QDIR/9395-corrupt.lock"
+portable_touch_ago 60 "$QDIR/9395-corrupt.lock"
 out="$(run)"; rc=$?
 has "a CORRUPT lock (owner.json missing, old) keeps a no-row worker missing" "$out" "N9 missing"
 rmdir "$QDIR/9395-corrupt.lock"
@@ -459,7 +461,8 @@ out="$(run)"
 has "the same worker with a live lock under its token reads missing" "$out" "N9 missing"
 [ -z "$HELD_TOKEN" ] || bash "$QL" release "$WORK/9395-live.md" "$HELD_TOKEN" >/dev/null 2>&1
 
-out="$(HANDOVER_DIR=/proc/nope/x run)"; rc=$?
+: > "$WORK/no-handover" || exit 1
+out="$(HANDOVER_DIR="$WORK/no-handover/child" run)"; rc=$?
 has "a failed lock sweep keeps a no-row worker missing, not closed" "$out" "N9 missing"
 eq "and the set stays incomplete (rc 1)" "$rc" 1
 

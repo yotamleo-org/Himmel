@@ -2093,6 +2093,17 @@ else
 fi
 rm -rf "$c44d_t"
 
+echo "== C45-qmd-boot-unit: older units that never restart qmd -> WARN naming each and the upgrade command =="
+c44d_setup; c45b_stub
+printf 'Type=oneshot\nRemainAfterExit=yes\n' > "$c44d_t/qmd-daemon-gmail.service"
+out="$(QMD_UNIT_DIR="$c44d_t" C45B_ENABLED=1 c45b_run)"
+if grepq "$out" 'WARN C45-qmd-boot-unit' && grepq "$out" -F 'when it dies: qmd-daemon-gmail.service' && grepq "$out" -F -- '--upgrade-boot-units'; then
+    pass "C45-qmd-boot-unit older named unit -> WARN naming it and --upgrade-boot-units"
+else
+    fail "C45-qmd-boot-unit older form -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
 echo "== C45-qmd-boot-unit: qmd live and no boot unit -> WARN with the exact install command (RED) =="
 c44d_setup; c45b_stub
 out="$(c45b_run)"
@@ -2197,6 +2208,30 @@ if grepq "$out" 'WARN C41-mcp-argv-key' && grepq "$out" -F "'bare'" && ! grepq "
     pass "C41 key-shaped argument -> WARN, value withheld"
 else
     fail "C41 key-shaped argument -> $(printf '%s' "$out" | grep -A1 C41)"
+fi
+rm -rf "$c41_t"
+
+echo "== C41: a GitHub App installation token as a bare argument, long and old form -> WARN; the prefix in a name -> OK =="
+c41_long="ghs""_$(printf 'a_b.c-%.0s' $(seq 1 86))eeee"
+c41_old="_$(printf 'k7%.0s' $(seq 1 18))"
+for c41_tok in "$c41_long" "ghp$c41_old" "gho$c41_old" "ghu$c41_old" "ghs$c41_old" "ghr$c41_old"; do
+    c41_setup
+    printf '{"mcpServers":{"app":{"command":"npx","args":["some-mcp","%s"]}}}\n' "$c41_tok" > "$c41_t/home/.claude.json"
+    out="$(c41_run)"
+    if grepq "$out" 'WARN C41-mcp-argv-key' && grepq "$out" -F "'app'" && ! grepq "$out" -F "$c41_tok"; then
+        pass "C41 ${c41_tok:0:4} argument of ${#c41_tok} characters -> WARN, value withheld"
+    else
+        fail "C41 ${c41_tok:0:4} argument of ${#c41_tok} characters -> $(printf '%s' "$out" | grep -A1 C41)"
+    fi
+    rm -rf "$c41_t"
+done
+c41_setup
+printf '{"mcpServers":{"app":{"command":"npx","args":["some-mcp","ghs_installation_notes.for-every-worker"]}}}\n' > "$c41_t/home/.claude.json"
+out="$(c41_run)"
+if grepq "$out" 'OK   C41-mcp-argv-key' && ! grepq "$out" 'WARN C41-mcp-argv-key'; then
+    pass "C41 an ordinary name with the ghs_ prefix -> OK"
+else
+    fail "C41 ordinary ghs_ name -> $(printf '%s' "$out" | grep -A1 C41)"
 fi
 rm -rf "$c41_t"
 

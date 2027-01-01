@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-outside.sh <pr-number> - prints `outside-pr: yes|no`: the question /pr-check
-# step 0 asks once the PR is open. It reads only guarded files (scripts/lib), so a "no"
-# step-0 verdict still covers the bytes it runs. Exit 2 when the PR snapshot or
-# the repository cannot be read; the caller treats that as yes.
+# step 0 asks once the PR is open.
 set -uo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 lib="$here/../lib"

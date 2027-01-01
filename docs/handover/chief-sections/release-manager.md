@@ -134,8 +134,8 @@ release is declared (`jira release state <R>` prints a status other than
   `stale-label` holds a version and either the status Backlog or the legacy label. The field is absent at zero and never wakes you.
 - **A worker's FINDING that asks "file it where?"** is a request. So is a
   follow-up you file yourself: file it to backlog, then request its INTAKE.
-- **A launch on a ticket outside the current version is refused** (`brief-lint.sh`
-  `bucket_rule`, exit 3; `--no-prior-art-check` does not skip it). The refusal names
+- **The full brief check refuses a ticket outside the current version** (`brief-lint.sh`
+  `bucket_rule`, exit 3). The refusal names
   the key, its version, current and the open count, and asks why this ticket and not
   the bucket. Your routes: place it in the bucket with a request and `rm-run`
   (above); or, if the operator approved it as out of version, record that with
@@ -144,10 +144,9 @@ release is declared (`jira release state <R>` prints a status other than
   done, so run READY and the operator releases it in Jira. A Done ticket needs a new
   ticket with `--follow-up-of` or a reopen; a relaunch of a doc that has already
   reported (a `## Results` bullet) passes. A project with no versions file passes. Both
-  passes print a `bypass=` line on the launch. A failed Jira read refuses by name
+  passes print a `bypass=` line in that check. A failed Jira read refuses by name
   (rebuild the jira CLI, refresh the mirror, retry), because this gate fails shut.
-  No launcher switch passes it (`--skip-bucket` is the generator's flag, and the
-  launcher never passes it). Only the test seams remain (`BRIEF_LINT_JIRA_CLI`,
+  The brief generator and the T3 start checks pass `--skip-bucket` and do not ask it. Otherwise only the test seams remain (`BRIEF_LINT_JIRA_CLI`,
   `BRIEF_LINT_MIRROR` and `HOME`, which picks the default mirror; spec row 12 accepts
   them), and `BRIEF_LINT_VERDICT_TIMEOUT` can only shorten the wait. A judge, consult or
   relay launch is not asked.

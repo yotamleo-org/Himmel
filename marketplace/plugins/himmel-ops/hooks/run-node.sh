@@ -29,6 +29,7 @@
 # which left the script dir empty, made the `.` below fail, and exited 2 — a
 # PreToolUse DENY on EVERY tool call, on every Debian/Ubuntu box.
 set -u
+trap '' PIPE
 
 if [ "$#" -eq 0 ]; then
     # shellcheck disable=SC2016  # backticks in the message are literal, not expansion
@@ -36,7 +37,6 @@ if [ "$#" -eq 0 ]; then
     exit 2
 fi
 
-trap '' PIPE
 _pid=''
 _again=0
 trap '_again=1; [ -z "$_pid" ] || kill -TERM "$_pid" 2>/dev/null' TERM INT HUP QUIT ABRT ALRM USR1 USR2 XCPU VTALRM

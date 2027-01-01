@@ -5,6 +5,8 @@ set -uo pipefail
 KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -58,7 +60,7 @@ contains '(10944 T4) an operator-directed versionless key is held' "$out" ' held
 out="$(hh_one t5 "$KP-5")"
 contains '(10944 T5) a key whose mirror file is missing is held with prio=?' "$out" '# held-hi '"$KP"'-5 merged-no-remainder prio=? age=?d ver=-'
 hh_one t6 $KP-1 > /dev/null
-touch -d '2 hours ago' "$hh"/state-t6/tick-pool-*.rows
+portable_touch_ago 120 "$hh"/state-t6/tick-pool-*.rows
 out="$(TICK_POOL_MIN_SECS=999999 hh_tick t6 "$hh/t6.rows")"
 contains '(10944 T6) a stale snapshot prints held-hi=?' "$out" ' held-hi=?'
 not_contains '(10944 T6) and no section line' "$out" '# held-hi '

@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
 # scripts/cr/live-gate-e2e.sh — on-demand LIVE end-to-end of the review gate
 # against a REAL throwaway GitHub repo.
-# Usage: bash scripts/cr/live-gate-e2e.sh [--repo <owner/name>]
-#   default repo: yotamleo/himmel-gate-e2e (private; created when absent).
-# Env: HIMMEL_REPO (required, the primary checkout: ledger-append and
-#      merge-on-green run from its copy). E2E_WORKDIR overrides the clone dir
-#      (default <worktree>/.himmel-scratch/gate-e2e).
-# Never runs in CI (refuses when CI or GITHUB_ACTIONS is set) and never targets
-# himmel itself (refuses any repo named Himmel or the anchor's own origin).
-# Idempotent: reuses the repo and clone, closes leftover test/e2e-* PRs first.
-# The repo is NOT deleted at the end; delete it with
-#   gh repo delete <owner/name> --yes
-#
-# Known ceiling: on a free-plan private repo both required-check reads return
-# HTTP 403, so merge-on-green refuses at check-ci (exit 18) before its GO gate;
-# the GO worker is therefore not reachable here (follow-up tickets in the PR).
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+live-gate-e2e.sh: live run of ready-check and of a refused merge against a REAL throwaway GitHub repo.
+The refusal may come from the required-check read, before the GO gate; that passes too.
+Usage: live-gate-e2e.sh [--repo <owner/name>]   (default: the REPO value in this script; private, created when absent)
+It opens PRs there, closes leftover test/e2e-* PRs first and does not delete the repo.
+Refused in CI, and against a repo named Himmel or the anchor's own origin.
+Env: HIMMEL_REPO (required, the primary checkout), E2E_WORKDIR (clone dir). This help exits 2.
+EOF
+  exit 2 ;;
+esac
 _TK='HIMMEL-'
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
