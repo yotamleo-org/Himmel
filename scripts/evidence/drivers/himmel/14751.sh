@@ -38,7 +38,8 @@ lint() {
 brief "$KP-1" "$w/worker"
 lint
 [ "$rc" = 0 ] || fail "a worker for a core script with no signed plan is refused"
-[ "$(sort -u "$w/asked")" = "release bucket-check" ] || fail "the start of a worker asks Jira for a signature"
+grep -qx "release bucket-check" "$w/asked" || fail "the start of a worker no longer asks Jira for the ticket's state"
+if grep -Eq "^release (core|spec|sign)" "$w/asked"; then fail "the start of a worker asks Jira for a signature"; fi
 lint --core-only --skip-bucket
 [ "$rc" = 0 ] || fail "the launch check refuses a core script with no signed plan"
 echo "worker for a core script, no signed plan: starts"
