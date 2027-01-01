@@ -145,7 +145,7 @@ function proc(f: Fake, pid: number, ppid: number, argv: string, ticks: number, s
 }
 const psiCpu = (total: number) => `some avg10=0 avg60=0 avg300=0 total=${total}\nfull avg10=0 avg60=0 avg300=0 total=0\n`;
 
-function busy(load: number) {
+function busy(load: number, waited = load > 32 ? 12.4 : 0) {
   const h = home();
   const f = fake();
   station(f);
@@ -169,7 +169,7 @@ function busy(load: number) {
     return tick({ ...o, procs: readProcs(p), ...over });
   };
   f.files.set("/proc/loadavg", `${load} 40.00 20.00 90/900 1\n`);
-  f.files.set(`${ROOT}/session.slice/cpu.pressure`, psiCpu(13_400_000));
+  f.files.set(`${ROOT}/session.slice/cpu.pressure`, psiCpu(1_000_000 + waited * 1e6));
   cpu(W, 100 + 60 * 14.2);
   cpu(C, 100 + 60 * 1.5);
   return { h, f, told, sent, pass, cpu };
@@ -212,6 +212,21 @@ linux("14719: agents that bring the load over the thread count give a line, a bu
   game.cpu(C, 110);
   game.pass();
   expect(game.told).toEqual([]);
+});
+
+linux("14523: agents may use the whole computer while the desktop does not wait, and a waiting desktop is told at any load", () => {
+  const quiet = busy(123.4, 5.9);
+  quiet.pass();
+  expect(quiet.told).toEqual([]);
+  const slow = busy(20, 6);
+  slow.pass();
+  expect(slow.told.length).toBe(1);
+  expect(slow.told[0]).toContain("The desktop waited 6.0 of the last 60 seconds. Agents use 15.7 threads");
+  const own = busy(20, 30);
+  own.cpu(W, 110);
+  own.cpu(C, 110);
+  own.pass();
+  expect(own.told).toEqual([]);
 });
 
 linux("14719: the processor time of a scope that the last row did not measure is not taken for one minute of work", () => {

@@ -151,6 +151,20 @@ test('reset_of_a_closed_desktop_program_removes_its_memory_promise_so_it_does_no
   assert.deepEqual(b.calls(), ['--user daemon-reload']);
 });
 
+test('reset_of_the_idle_class_takes_back_only_the_weight_the_warden_set', () => {
+  const b = box();
+  const d = b.scope('app-t3code.slice', []);
+  const dropins = path.join(b.dir, 'run', 'systemd', 'user.control', 'app-t3code.slice.d');
+  fs.mkdirSync(dropins, { recursive: true });
+  for (const prop of ['MemoryLow', 'CPUWeight']) fs.writeFileSync(path.join(dropins, `50-${prop}.conf`), 'x');
+  b.touched([{ unit: 'app-t3code.slice', dir: d, class: 'idle', props: ['CPUWeight=idle'], oom_adj: false }]);
+  const r = b.run(['--class', 'idle'], { XDG_RUNTIME_DIR: path.join(b.dir, 'run') });
+  assert.equal(r.code, 0, r.all);
+  assert.deepEqual(fs.readdirSync(dropins), ['50-MemoryLow.conf']);
+  assert.equal(b.calls()[0], '--user daemon-reload');
+  assert.ok(!b.calls().some((c) => c.includes('set-property')), b.calls().join('\n'));
+});
+
 test('reset_class_takes_the_latest_class_of_a_unit', () => {
   const b = box();
   const d = b.scope('t3code-claude-b1.scope', []);

@@ -844,8 +844,9 @@ function reset(o) {
       if (t.cls === 'desktop' && fs.existsSync(path.join(runtimeDropins(t.unit, env), '50-MemoryLow.conf'))) stderr += revertRuntimeCaps(t.unit, env, sc, ['MemoryLow']);
       continue;
     }
-    const armed = t.capped && t.unit === `${BATCH_PREFIX}.slice`;
-    if (armed) {
+    if (t.cls === 'idle') {
+      stderr += revertRuntimeCaps(t.unit, env, sc, ['CPUWeight']);
+    } else if (t.capped && t.unit === `${BATCH_PREFIX}.slice`) {
       stderr += revertRuntimeCaps(t.unit, env, sc);
     } else {
       const set = sc(['set-property', '--runtime', t.unit, ...(t.capped ? SLICE_RESET_PROPS : t.cls === 'desktop' ? DESKTOP_RESET_PROPS : RESET_PROPS)]);

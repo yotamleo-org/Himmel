@@ -33,7 +33,7 @@ function box(opts: BoxOpts = {}) {
   const root = join(dir, "cg");
   const agents = join(root, "app.slice", "app-t3code.slice", "app-t3code-agents.slice");
   const homes = opts.homes ?? { aa: Object.keys(SCOPES) };
-  const where: Record<string, string> = {};
+  const where: Record<string, string> = { "app-t3code.slice": join(root, "app.slice", "app-t3code.slice") };
   for (const [h, units] of Object.entries(homes)) {
     const slice = join(agents, `app-t3code-agents-${h}.slice`);
     mkdirSync(slice, { recursive: true });
@@ -61,7 +61,7 @@ function box(opts: BoxOpts = {}) {
   const o: Options = {
     env: { HOME: dir },
     cgroupRoot: root,
-    host: { cpus: 32, mem: 46 * G },
+    host: { mem: 46 * G },
     fleet: async () => FLEET,
     systemctl: (args) => {
       calls.push(args);
@@ -70,9 +70,10 @@ function box(opts: BoxOpts = {}) {
         const [k, v] = p.split("=");
         if (k === "MemoryMax") writeFileSync(join(where[unit], "memory.max"), `${v === "infinity" ? "max" : v}\n`);
         if (k === "MemoryHigh" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "memory.high"), `${v}\n`);
-        if (k === "CPUWeight" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "cpu.weight"), `${v}\n`);
+        if (k === "CPUWeight" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "cpu.weight"), `${v === "idle" ? 0 : v}\n`);
+        if (v === "idle") writeFileSync(join(where[unit], "cpu.idle"), "1\n");
         if (k === "IOWeight") writeFileSync(join(where[unit], "io.weight"), `default ${v}\n`);
-        if (k === "CPUQuota") writeFileSync(join(where[unit], "cpu.max"), `${Number(v.slice(0, -1)) * 1000} 100000\n`);
+        if (k === "CPUQuota") writeFileSync(join(where[unit], "cpu.max"), `${v ? Number(v.slice(0, -1)) * 1000 : "max"} 100000\n`);
         if (k === "MemoryLow") writeFileSync(join(where[unit], "memory.low"), `${v}\n`);
       }
       return true;
@@ -156,8 +157,8 @@ describe("cgroup warden", () => {
   });
 
   const mib = (f: number) => `${Math.floor((46 * G * f) / M) * M}`;
-  const AGENT_SLICE = { CPUWeight: "15", CPUQuota: "2400%", IOWeight: "20", MemoryHigh: mib(0.55), MemoryMax: mib(0.7) };
-  const BATCH_SLICE = { CPUWeight: "10", CPUQuota: "1600%", IOWeight: "15", MemoryHigh: mib(0.26), MemoryMax: mib(0.35) };
+  const AGENT_SLICE = { CPUWeight: "15", CPUQuota: "", IOWeight: "20", MemoryHigh: mib(0.55), MemoryMax: mib(0.7) };
+  const BATCH_SLICE = { CPUWeight: "10", CPUQuota: "", IOWeight: "15", MemoryHigh: mib(0.26), MemoryMax: mib(0.35) };
 
   test("agent home slices and himmel-batch.slice get host-scaled parent caps, applied once, and no scope gets them", async () => {
     const b = box({ batch: true, homes: { aa: ["t3code-claude-c1.scope", "t3code-claude-b1.scope"], bb: ["t3code-claude-j1.scope"] } });
@@ -167,7 +168,7 @@ describe("cgroup warden", () => {
     for (const u of ["t3code-claude-c1.scope", "t3code-claude-b1.scope", "t3code-claude-j1.scope"]) expect(propsOf(b, u)).not.toHaveProperty("CPUQuota");
     const slices = b.rows("state/cgroup-warden/touched.jsonl").filter((r) => r.class === "slice");
     expect(slices.map((r) => r.unit).sort()).toEqual(["app-t3code-agents-aa.slice", "app-t3code-agents-bb.slice", "himmel-batch.slice"]);
-    expect(slices[0].props).toContain("CPUQuota=2400%");
+    expect(slices[0].props).toContain("CPUQuota=");
     expect(Object.keys(propsOf(b, "t3code-claude-c1.scope"))).toEqual(["MemoryLow"]);
     const n = b.calls.length;
     await tick(b.o);
@@ -177,13 +178,39 @@ describe("cgroup warden", () => {
   test("a slice whose live values drift is capped again, an observe-mode warden caps no slice", async () => {
     const b = box({ batch: true });
     await tick(b.o);
-    writeFileSync(join(b.at("himmel-batch.slice"), "cpu.max"), "max 100000\n");
+    writeFileSync(join(b.at("himmel-batch.slice"), "cpu.max"), "1600000 100000\n");
     b.calls.length = 0;
     await tick(b.o);
     expect(b.calls.map((c) => c[3])).toEqual(["himmel-batch.slice"]);
     const o = box({ batch: true, observe: true });
     await tick(o.o);
-    expect(o.calls.flat().some((a) => a.startsWith("CPUQuota="))).toBe(false);
+    expect(o.calls.flat().some((a) => a.startsWith("CPUQuota=") || a === "CPUWeight=idle")).toBe(false);
+  });
+
+  test("all agents give way to every other program, set once and again when it was changed", async () => {
+    const b = box();
+    await tick(b.o);
+    const idle = () => b.calls.filter((c) => c[3] === "app-t3code.slice").map((c) => c.slice(4));
+    expect(idle()).toEqual([["CPUWeight=idle"]]);
+    await tick(b.o);
+    expect(idle().length).toBe(1);
+    writeFileSync(join(b.at("app-t3code.slice"), "cpu.idle"), "0\n");
+    writeFileSync(join(b.at("app-t3code.slice"), "cpu.weight"), "10\n");
+    await tick(b.o);
+    expect(idle().length).toBe(2);
+    expect(b.rows("state/cgroup-warden/touched.jsonl").filter((r) => r.class === "idle").map((r) => r.unit)).toEqual(["app-t3code.slice", "app-t3code.slice"]);
+  });
+
+  test("where systemd knows no idle class the agents get the smallest weight, and their memory limits all the same", async () => {
+    const b = box();
+    const set = b.o.systemctl!;
+    b.o.systemctl = (args) => !args.includes("CPUWeight=idle") && set(args);
+    await tick(b.o);
+    expect(b.calls.filter((c) => c[3] === "app-t3code.slice").map((c) => c.slice(4))).toEqual([["CPUWeight=1"]]);
+    expect(propsOf(b, "app-t3code-agents-aa.slice")).toMatchObject(AGENT_SLICE);
+    const n = b.calls.length;
+    await tick(b.o);
+    expect(b.calls.length).toBe(n);
   });
 
   test("a host without the io controller does not get its slice re-capped every pass", async () => {
@@ -208,14 +235,10 @@ describe("cgroup warden", () => {
     expect(b.calls.map((c) => c[3])).toEqual(["himmel-batch.slice"]);
   });
 
-  test("parent caps scale to the host and keep at least two cores and real RAM headroom", () => {
-    expect(sliceCaps("agents", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 2400, CPUWeight: 15, IOWeight: 20 });
-    expect(sliceCaps("batch", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 1600, CPUWeight: 10, IOWeight: 15 });
-    expect(sliceCaps("agents", { cpus: 4, mem: 8 * G }).CPUQuota).toBe(200);
-    expect(sliceCaps("agents", { cpus: 2, mem: 4 * G }).CPUQuota).toBe(100);
-    expect(sliceCaps("agents", { cpus: 1, mem: 2 * G }).CPUQuota).toBe(100);
-    const big = sliceCaps("agents", { cpus: 64, mem: 128 * G });
-    expect(big.CPUQuota).toBe(4800);
+  test("parent caps scale to the host's memory and keep real RAM headroom", () => {
+    expect(sliceCaps("agents", { mem: 46 * G })).toMatchObject({ CPUWeight: 15, IOWeight: 20 });
+    expect(sliceCaps("batch", { mem: 46 * G })).toMatchObject({ CPUWeight: 10, IOWeight: 15 });
+    const big = sliceCaps("agents", { mem: 128 * G });
     expect(big.MemoryMax).toBeLessThan(128 * G * 0.71);
     expect(big.MemoryHigh).toBeLessThan(big.MemoryMax);
   });

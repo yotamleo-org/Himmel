@@ -40,6 +40,7 @@ const LOCK_WAIT_S = 30;
 const TS_KEY = Buffer.from('"ts":"');
 const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"'];
 const COPIES: Record<string, number> = { scan: 4, lint: 3 };
+const WAITS = 0.1; // the share of a minute a desktop program must wait for a processor before the chief hears of it
 const SEND_TRIES = 3;
 const SEND_AGAIN_MS = 20_000;
 const T3_WINDOW = "app-com.t3tools.T3Code.slice";
@@ -361,10 +362,13 @@ function busiest(before: Proc[], now: Proc[]): string {
 function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] {
   const load = cur.load1;
   const span = prev && prev.boot_id === cur.boot_id ? (Date.parse(cur.ts) - Date.parse(prev.ts)) / 1000 : 0;
-  if (!prev || span <= 0 || span * 1000 > RUN_GAP_MS || typeof load !== "number" || load <= threads) return [];
+  if (!prev || span <= 0 || span * 1000 > RUN_GAP_MS || typeof load !== "number") return [];
+  const was = (prev.desktop_cpu_wait_us ?? {}) as Record<string, number>;
+  const waits = Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).filter(([u]) => u in was).map(([u, t]) => Math.max(0, t - was[u]) / 1e6);
+  if (waits.length ? Math.max(...waits) < WAITS * span : load <= threads) return [];
   const used = Object.entries(cur.groups).flatMap(([unit, g]) => {
-    const was = prev.groups[unit];
-    const from = was?.cgroup_id === g.cgroup_id ? was?.cpu_usec : 0;
+    const old = prev.groups[unit];
+    const from = old?.cgroup_id === g.cgroup_id ? old?.cpu_usec : 0;
     if (!g.class || typeof g.cpu_usec !== "number" || typeof from !== "number") return [];
     const seen = [before, now].map((p) => (p[unit] ?? []).filter((x) => x.active).length);
     const active = Math.max(...seen);
@@ -373,9 +377,7 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
   }).sort((a, b) => b.wants - a.wants);
   const sum = (pick: (u: (typeof used)[number]) => number) => used.reduce((n, u) => n + pick(u), 0);
   const wanted = sum((u) => u.wants);
-  if (wanted < threads / 4 && load - wanted > threads) return [];
-  const was = (prev.desktop_cpu_wait_us ?? {}) as Record<string, number>;
-  const waits = Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).filter(([u]) => u in was).map(([u, t]) => Math.max(0, t - was[u]) / 1e6);
+  if (wanted < threads / 4 && (load <= threads || load - wanted > threads)) return [];
   const waited = waits.length ? `The desktop waited ${Math.max(...waits).toFixed(1)} of the last ${Math.round(span)} seconds.` : "How long the desktop waited is not known.";
   const top = used.slice(0, 3).filter((u, i) => i === 0 || u.wants >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)} and ${u.active}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
   return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
