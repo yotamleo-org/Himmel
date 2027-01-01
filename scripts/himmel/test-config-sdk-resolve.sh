@@ -116,3 +116,4 @@ check_variant bad-json '{"policy":' ''
 
 echo "test-config-sdk-resolve: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
+
