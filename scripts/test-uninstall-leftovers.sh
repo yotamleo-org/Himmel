@@ -5,6 +5,7 @@ set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
 failed=0
+MKFIFO="$(command -v mkfifo)" || { echo "FAIL: mkfifo required" >&2; exit 1; }
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; failed=$((failed + 1)); }
 gone() { if [ ! -e "$2" ]; then ok "$1"; else bad "$1: still there: $2"; fi; }
@@ -57,7 +58,7 @@ program_files() {
   local stem
   mkdir -p "$1/phase/.lock" "$1/.program.aB1234" "$1/log" || exit 1
   for stem in himmel placed live off .new.aB1234 .new.aB1234.placed .new.aB1234.live; do : > "$1/phase/$stem" || exit 1; done
-  mkfifo "$1/phase/.tick" || exit 1
+  "$MKFIFO" "$1/phase/.tick" || exit 1
   : > "$1/.program.aB1234/pin"
   : > "$1/.program.aB1234/himmel"
   for stem in answered fallback today; do : > "$1/log/$stem.log" || exit 1; done
@@ -140,15 +141,15 @@ linked_parent() {
   ln -s elsewhere "$X/home/proj/scripts"
   : > "$X/home/proj/elsewhere/run.12345678.gz"
   ln -s "$X/home/proj/elsewhere" "$HOME/.himmel/tmp-reap.log.d" || exit 1
-  program_files "$X/aside"
-  for folder in phase .program.aB1234 log; do ln -s "$X/aside/$folder" "$HOME/.himmel/$folder" || exit 1; done
+  program_files "$HOME/aside"
+  for folder in phase .program.aB1234 log; do ln -s "$HOME/aside/$folder" "$HOME/.himmel/$folder" || exit 1; done
 }
 new_case
 if install_and_uninstall linked_parent; then
   there "d: an empty folder reached through a link stays" "$X/home/proj/elsewhere/afk"
-  there "d: nothing behind a linked program folder is removed" "$X/aside/phase/himmel"
-  there "d: nothing behind a linked download folder is removed" "$X/aside/.program.aB1234/himmel"
-  there "d: nothing behind a linked log folder is removed" "$X/aside/log/answered.log"
+  there "d: nothing behind a linked program folder is removed" "$HOME/aside/phase/himmel"
+  there "d: nothing behind a linked download folder is removed" "$HOME/aside/.program.aB1234/himmel"
+  there "d: nothing behind a linked log folder is removed" "$HOME/aside/log/answered.log"
   there "d: uninstall leaves a linked archive folder alone" "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 fi
 
