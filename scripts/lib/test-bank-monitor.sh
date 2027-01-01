@@ -132,9 +132,9 @@ check 'five-hour rate restarts at its reset baseline' \
   'BANK 12:40 rate five_hour=+60.0/h seven_day=+30.0/h ttc=1.5h state=stale five_hour_ttc=1.5h seven_day_ttc=2.2h codex=5h10/wk20 seven_day_reset_in=? unspent_at_reset=? five_hour_reset_in=?' "$out"
 
 export USAGE_MONITOR_STATE_FILE="$W/seven-reset-state"
-sample 10 85
+sample 10 100
 run_at 1000 12:00 >/dev/null
-sample 15 90
+sample 15 100
 run_at 1900 12:15 >/dev/null
 sample 20 5
 out="$(run_at 2800 12:30)"
