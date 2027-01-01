@@ -3618,9 +3618,6 @@
           "step": "p.write"
         },
         {
-          "gate": "signed spec for a core ticket"
-        },
-        {
           "step": "s.cost"
         },
         {
@@ -3790,8 +3787,7 @@
         "Shared files: shown, never a reason to wait.",
         "A dependency chain: a ticket blocked by an open one waits.",
         "Hold labels: waiting for you, design put off, held.",
-        "Start checks: the fleet cap, usage, a refusal page waiting for you.",
-        "This version: a core ticket needs a signed spec before its brief."
+        "Start checks: the fleet cap, usage, a refusal page waiting for you."
       ],
       "back": [
         "Start refused: the chief waits for a free slot, or asks for your decision.",
