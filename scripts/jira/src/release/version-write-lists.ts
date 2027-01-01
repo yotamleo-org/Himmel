@@ -15,7 +15,6 @@ export const READ_ONLY = [
   'scripts/jira/src/mcp.ts',
   'scripts/config-ui/' + 'roadmap.ts',
   'scripts/evidence/drivers/' + 'himmel/13286.sh',
-  'scripts/evidence/drivers/' + 'himmel/13910.sh',
   'scripts/evidence/drivers/' + 'himmel/5214.sh',
   'scripts/handover/chief-kit/board.mjs',
   'scripts/handover/chief/' + 'chief.sh',

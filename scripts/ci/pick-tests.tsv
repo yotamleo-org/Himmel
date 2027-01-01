@@ -58,3 +58,5 @@
 ^scripts/(lib/js-tests-end\.sh|ci/node-suite-reporter\.mjs)$	package:marketplace/plugins/himmel-bus package:scripts/himmel-run
 ^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
 ^scripts/hooks/run-hook-with-bash\.js$	go:core
+^scripts/lint/staticcheck/	go:core go:controlplane
+^scripts/lint/gohygiene/	go:core
