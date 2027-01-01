@@ -139,7 +139,7 @@ cron_read() {
   err="$(scratch_file err)" || { echo "ERR tmp-reap-cadence: cannot make a scratch file to read the crontab" >&2; exit 3; }
   CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>"$err")" || rc=$?
   if [ "$rc" -ne 0 ]; then
-    if [ "$rc" -eq 1 ] && grep -qi 'no crontab' "$err"; then
+    if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err")"; then
       CRON_TAB=""
     else
       echo "ERR tmp-reap-cadence: crontab -l failed (rc=$rc); refusing to treat it as an empty crontab" >&2

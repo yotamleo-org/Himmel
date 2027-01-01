@@ -370,7 +370,7 @@ check "22. judge-call records the routed NO-GO" "$rc" 0
 jd="$(bash "$REPO/scripts/judge-dir.sh" 201 z)"
 printf 'Hand-written ruling.\n' > "$jd/ev.md"
 (
-    cd "$FX" && bash "$REPO/scripts/handover/chief-kit/write-verdict.sh" borrowed GO "$SHA" --pr 201 --branch feat/codex-work \
+    cd "$FX" && bash "$REPO/scripts/handover/write-verdict.sh" borrowed GO "$SHA" --pr 201 --branch feat/codex-work \
         --evidence-file "$jd/ev.md" --model gemini-4-carbon --effort high --provider gemini --route-id "$VETO_ROUTE" >/dev/null
 )
 out="$(trust borrowed "$SHA" 201)"; rc=$?

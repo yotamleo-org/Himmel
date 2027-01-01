@@ -94,8 +94,6 @@ scripts/handover/chief-kit/worker-jira-status.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/worker-pretrust.sh	cmdsub-devnull	6
 scripts/handover/chief-kit/worker-transcripts.sh	cmdsub-devnull	3
 scripts/handover/chief-kit/wrap-merged.sh	cmdsub-devnull	5
-scripts/handover/chief-kit/write-verdict.sh	cmdsub-devnull	5
-scripts/handover/chief-kit/write-verdict.sh	true-after-read	1
 scripts/handover/chief/chief.sh	cmdsub-devnull	11
 scripts/handover/close-wrapped-worker.sh	cmdsub-devnull	2
 scripts/handover/close-wrapped-worker.sh	true-after-read	1
@@ -123,6 +121,8 @@ scripts/handover/worker-resume-brief.sh	cmdsub-devnull	6
 scripts/handover/worker-resume-brief.sh	true-after-read	1
 scripts/handover/worker-timeline.sh	cmdsub-devnull	1
 scripts/handover/wrap-subtree-check.sh	cmdsub-devnull	1
+scripts/handover/write-verdict.sh	cmdsub-devnull	5
+scripts/handover/write-verdict.sh	true-after-read	1
 scripts/hooks/auto-approve-safe-bash.sh	cmdsub-devnull	6
 scripts/hooks/auto-approve-safe-bash.sh	true-after-read	1
 scripts/hooks/auto-arm-on-cap.sh	cmdsub-devnull	9
