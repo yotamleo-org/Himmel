@@ -770,7 +770,7 @@ go_written_at() {
 
 go_header_lines() {
     local h
-    h=$(awk 'd { next } { gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) d = 1; p = 3; next } p == 3 { if (!NF) { d = 1; next } print }' "$1" 2>/dev/null) || return 2
+    h=$(set -o pipefail; { LC_ALL=C tr -d '\000' < "$1" | awk 'd { next } { gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) d = 1; p = 3; next } p == 3 { if (!NF) { d = 1; next } print }'; } 2>/dev/null) || return 2
     [ -z "$h" ] || printf '%s\n' "$h"
 }
 
