@@ -19,7 +19,7 @@ export const PAGES = [
   { id: "toolhealth", label: "Tool health", group: "maintainer", area: "telemetry" },
   { id: "cost", label: "Cost", group: "maintainer", area: "telemetry" },
   { id: "health", label: "Health", group: "system", area: "telemetry" },
-  { id: "checks", label: "Checks", group: "project", area: "telemetry" },
+  { id: "checks", label: "Checks", group: "system", area: "telemetry" },
   { id: "judges", label: "Judges", group: "system", area: "telemetry" },
   { id: "agentsetup", label: "Agent setup", group: "system", area: "configuration" },
 ];
