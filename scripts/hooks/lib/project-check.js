@@ -53,6 +53,6 @@ const { text, cwd } = takeFolder(fs.readFileSync(0).toString('utf8'));
 const call = translateToolCall(text);
 if (call.refuse) refuse(call.refuse);
 const input = nameFile(call.text);
-const run = spawnSync('bash', [check], { input, cwd, stdio: ['pipe', 'inherit', 'inherit'] });
+const run = spawnSync('/usr/bin/env', ['bash', check], { input, cwd, stdio: ['pipe', 'inherit', 'inherit'] });
 if (run.status === null) refuse(`${path.basename(check)} could not run${cwd ? ` in ${cwd}` : ''}, so the call was refused`);
 process.exit(run.status);
