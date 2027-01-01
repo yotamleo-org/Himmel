@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 # Promise: a newer model that is put into the model list, its lane and the price table is what every short name, the router and the scripts take, with no other edit; the model it replaces can still be named.
 set -uo pipefail
 

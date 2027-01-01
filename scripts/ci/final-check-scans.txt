@@ -110,6 +110,7 @@ scripts/luna/test-clip-relevance-cadence.sh	long	7	over 5 seconds
 scripts/luna/test-clip-relevance-collect.sh	run	1
 scripts/models/test-check-wording-sites.sh	run	3
 scripts/models/test-fixed-model-names.sh	run	1
+scripts/models/test-new-default-model.sh	long	31	over 5 seconds
 scripts/models/test-prompt-targets.sh	long	9	over 5 seconds
 scripts/models/test-supported-models.sh	long	53	over 5 seconds
 scripts/models/test-wording-sites.sh	long	18	over 5 seconds

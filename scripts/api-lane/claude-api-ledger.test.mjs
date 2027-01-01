@@ -381,7 +381,7 @@ test('measure-credit reads the key from a file, refreshes the snapshot and print
   const seen = readFileSync(f.paths.env, 'utf8');
   assert.match(seen, /^key_present=1$/m);
   assert.match(seen, /^session_markers=0$/m);
-  assert.match(seen, /--model claude-haiku-5-5/);
+  assert.match(seen, /--model haiku /);
   assert.match(seen, /--max-budget-usd 0\.05/);
   assert.equal(JSON.parse(readFileSync(f.paths.snapshot, 'utf8')).accounts.A.remaining_usd, '1.750000');
 });

@@ -1289,6 +1289,7 @@ const rowsOf = (dir) => (existsSync(ledgerOf(dir)) ? readFileSync(ledgerOf(dir),
 
 function repoCopy(fenceBody) {
   const dir = makeTmpDir('route-copy-');
+  cpSync(join(REPO, 'scripts', 'models', 'supported-models.json'), join(dir, 'scripts', 'models', 'supported-models.json'));
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });

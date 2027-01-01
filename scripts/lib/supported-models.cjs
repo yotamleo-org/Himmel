@@ -213,8 +213,11 @@ function validateSchema(data) {
 }
 
 function claudeShortNames(data, modelsById) {
-  return Object.assign(Object.create(null), Object.fromEntries(Object.entries(data.family_defaults)
-    .filter(([, id]) => modelsById.get(id).line.startsWith('claude:'))));
+  const names = Object.create(null);
+  for (const [name, id] of Object.entries(data.family_defaults)) {
+    if (modelsById.get(id).line.startsWith('claude:')) names[name] = id;
+  }
+  return names;
 }
 
 function readPreferredGpt(env = process.env) {
