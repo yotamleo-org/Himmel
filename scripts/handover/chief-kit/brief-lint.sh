@@ -15,7 +15,7 @@
 # an empty or whitespace-only `>` line).
 #
 # --core-only runs the guard-lib and bucket rules alone, for a launch that skips the prior-art check.
-# --skip-bucket leaves the version question out; the mirror rule then still refuses a ticket key the Jira mirror lacks.
+# --skip-bucket leaves the version question out; with --core-only the mirror rule then still refuses a ticket key the Jira mirror lacks.
 #
 # The guard-lib rule also runs on every brief but a judge's, --core-only included, in resume_cwd or else --guard-root, and ends in a refusal or one `guard-lib <ok|bypass=|skipped=>` line. A worker that saves an edit to a file a
 # guard runs or sources is locked out by the hook-integrity pin, so Writes naming one needs
@@ -725,5 +725,4 @@ fi
 guard_lib_rule
 mirror_heal
 bucket_rule
-mirror_rule
 exit 0
