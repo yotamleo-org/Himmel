@@ -807,11 +807,11 @@ scripts/vm/ci-runner/egress-refresh.sh	errexit	1
 scripts/vm/ci-runner/guest-provision.sh	errexit	1
 scripts/vm/lib/lifecycle-guest.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/lib/seed-provenance.sh	errexit	1
-scripts/vm/lib/vm-clone.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/vm/microvm/image/guest-agent.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/vm/lib/vm-clone.sh	gnu-flag	2	The VM boot RAM check reads Linux memory data when readable at scripts/vm/lib/vm-clone.sh:249. If unavailable, boot proceeds without that RAM measurement at :257.
+scripts/vm/microvm/image/guest-agent.sh	gnu-flag	5	The Linux guest agent sets up descriptor links and reads kernel boot parameters. This guest only starts after its Linux init mounts procfs at scripts/vm/microvm/image/guest-init.sh:6 and moves it into the new root at :20.
 scripts/vm/provenance-roundtrip.sh	gnu-flag	1
-scripts/vm/test-after-report.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/vm/vm-lease.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/vm/test-after-report.sh	gnu-flag	1	The test of the Linux boot RAM check skips if procfs memory data is unreadable at scripts/vm/test-after-report.sh:912.
+scripts/vm/vm-lease.sh	gnu-flag	1	The VM lease check normally requires procfs and skips if it is absent at scripts/vm/vm-lease.sh:52. Darwin ticks can proceed with ss through the branch at :51.
 scripts/where-are-we/test-statusline-rollup.sh	mktemp	1
 scripts/where-are-we/test-statusline-segment.sh	mktemp	1
 scripts/where-are-we/test-statusline-wrapper.sh	mktemp	1
