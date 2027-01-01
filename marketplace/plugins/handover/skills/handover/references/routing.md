@@ -44,11 +44,9 @@ Apply to both the resolved cwd-root and each registry `path` **before comparing*
 
 | Step | Rule |
 |---|---|
-| Drive letter | Lowercase (`C:` → `c:`). Windows-only. |
-| Separator | All `\` → `/` |
 | `$HOME` | Expand `~` and `$HOME` to absolute |
-| Trailing slash | Strip (`c:/foo/` → `c:/foo`) |
-| Case-fold path body | Do not. Filesystem may be case-sensitive (WSL/Linux). Only normalise drive letter on Windows. |
+| Trailing slash | Strip (`/foo/` → `/foo`) |
+| Case-fold path body | Do not. Filesystem may be case-sensitive. |
 
 Compare normalised strings byte-for-byte.
 
@@ -110,7 +108,7 @@ When the resolved target repo differs from `parent(--git-common-dir)` of the cwd
 5. Atomic rename to `registry.json`.
 6. On any step's failure: delete tmp, leave original intact, surface error to user.
 
-Cross-volume rename is not atomic on Windows. Refuse to operate if `~/.claude/` and the tmp file end up on different volumes (should never happen with the same-dir convention above; only fails if `~` itself is unusual).
+Cross-volume rename is not atomic. Refuse to operate if `~/.claude/` and the tmp file end up on different volumes (should never happen with the same-dir convention above; only fails if `~` itself is unusual).
 
 ## Error surfaces
 

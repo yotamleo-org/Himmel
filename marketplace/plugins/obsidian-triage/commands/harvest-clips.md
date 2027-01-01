@@ -81,7 +81,7 @@ Detection variable list may grow; refine during calibration cycle 1. Smoke-test 
 
 **Read on demand:** At run start, after G-6 and before the per-clip loop (acquire the lock; release it at the end). Read `<plugin>/references/harvest-clips/g-2-lockfile.md` (`<plugin>` is this runbook's plugin root, `marketplace/plugins/obsidian-triage`) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
-### Resolve vault path (cross-platform: Linux / macOS / Windows-Git-Bash)
+### Resolve vault path
 
 Same logic as `/triage-clips`:
 1. If `$1` is a directory, use it.
@@ -158,7 +158,7 @@ For each unharvested clip (post-scan + post-state-file filter):
 
 Append one JSON line to `<vault>/.harvest-run-state-$YYYY-MM-DD.jsonl` with the final outcome. Lockfile-protect the append.
 
-**Portable lock fallback (CR M6).** `flock(1)` ships on Linux + macOS but NOT on Git Bash for Windows. Use atomic-mkdir as the portable lock primitive:
+**Portable lock fallback (CR M6).** macOS has no `flock(1)`. Use atomic-mkdir as the portable lock primitive:
 
 ```bash
 # Acquire — atomic across platforms (mkdir fails if dir exists).
@@ -171,7 +171,7 @@ rmdir "$state_lock"
 trap - EXIT INT TERM
 ```
 
-The same fallback applies to G-2's `<vault>/.harvest.lock` (line above): use `mkdir` to create the lock dir + a sidecar file inside it carrying PID + ISO timestamp + batch hash. Check liveness via `kill -0 <pid>` (msys supports it).
+The same fallback applies to G-2's `<vault>/.harvest.lock` (line above): use `mkdir` to create the lock dir + a sidecar file inside it carrying PID + ISO timestamp + batch hash. Check liveness via `kill -0 <pid>`.
 
 **Phase 7 — Fan-out scan (MVP: LOG ONLY, do NOT dispatch).**
 

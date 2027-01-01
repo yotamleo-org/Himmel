@@ -98,8 +98,7 @@ starts a fresh one, so the session that noticed is never held for the unwind. A 
 sessions recycle, and a stamp blocks another recycle for
 `QMD_RECYCLE_COOLDOWN_MIN` minutes (default `30`). The recycler logs to
 `~/.cache/qmd/recycle.log`. `himmel-doctor.sh` check `C45-qmd-daemon` reports the
-daemon's RSS and uptime and WARNs over the same ceiling. There is no PowerShell twin
-to carry it: Windows is not a supported platform.
+daemon's RSS and uptime and WARNs over the same ceiling.
 
 ## Remote embed models and the salus index
 

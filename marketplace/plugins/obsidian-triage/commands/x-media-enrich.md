@@ -58,7 +58,7 @@ x-media-enrich: DRY-RUN CONTRACT VIOLATION - write executed during --dry-run; re
 ```
 Exit non-zero.
 
-### Resolve vault path (cross-platform: Linux / macOS / Windows-Git-Bash)
+### Resolve vault path
 
 Same logic as `/harvest-clips`:
 1. If `$1` is a directory, use it.
@@ -101,7 +101,6 @@ evidence instead of stranding forever.
 PYTHONUTF8=1 uv run --python 3.12 python <plugin>/tools/x-media-fetch.py "<vault>" [--limit N] [--include-evidence] [--include-done] [--whisper-model M]
 ```
 
-(`uv run --python 3.12` because Windows bare `python3` is a flaky Store stub.)
 For each clip the tool emits a per-clip outcome line and a final
 `x-media-fetch: N selected, M enriched` summary. Videos (incl. mixed-tweet video
 items) go through whisper only and NEVER enter the vault - the video stays in the

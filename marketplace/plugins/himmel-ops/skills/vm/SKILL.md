@@ -11,7 +11,7 @@ Do not use this as an always-on rule.
 ## Safety rails — read first
 
 - **Concurrency rail:** the old "only one VM online at a
-  time" rule was Windows-era — it existed for shared loopback ports (2222/2223)
+  time" rule existed for shared loopback ports (2222/2223)
   and host RAM, carried no stated rationale, and blocked exactly the parallel
   linked-clone design the e2e runs need on purpose. It is now: **one VM per
   loopback port; clones get distinct loopback ports above the registered
@@ -96,7 +96,7 @@ usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore|revert NA
 | `audit-base NAME` | Restore snapshot `NAME`, run the snapshot secret scan on it, power off. Exits 1 (REFUSING) if the image holds a `.env`; use it before trusting or sharing an old base. Overwrites the VM's current state. If a matrix base is wanted later, rebuild it by staging the RC with `vm_stage_tree` (excludes the secret set) and snapshotting; `snapshot` runs the same scan. |
 | `baseline NAME` | Restore `NAME` if it exists, else provision from scratch and snapshot it — idempotent clean-state shortcut |
 | `clone [REF]` | Shallow-clone the private himmel repo onto the guest (`REF` defaults to `main`). A git checkout already at `~/himmel` (the one baked into `suite-ready-v4`) is fetched and detached at `REF` (a branch, tag or SHA) instead; a non-git or locally modified `~/himmel` is refused |
-| `provision` | Run the per-OS provisioner (`ubuntu-vm-setup.py` or `windows-vm-setup.py`) |
+| `provision` | Run the provisioner (`ubuntu-vm-setup.py`) |
 | `e2e` | Run the install/uninstall symmetry e2e against an Ubuntu VM (delegates to `scripts/test-install-symmetry-vm.sh`) |
 | `push FILE [DEST]` | Copy one host file to the guest via SFTP (`DEST` defaults to `~/handover-inbox/<name>`; `.env*`, `*.local.json` and any other secret-set file refused) |
 | `trigger HANDOVER [--cwd DIR] [--timeout N]` | Fire a claude session ON the guest from a host handover file: pushes the handover, then drives an immediate bounded session. `--cwd` defaults to the guest's private-checkout path under `~/Documents/github/` (the ubuntu_new layout, verified 2026-07-09). Single-writer: do not trigger a ticket another writer owns |
@@ -181,11 +181,6 @@ bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]
 ```
 
 Defaults: `user@localhost 2222 $HOME/.ssh/id_ed25519`.
-Windows VM example:
-
-```
-bash scripts/test-luna-upgrade-vm.sh <winuser>@localhost 2223 ~/.ssh/id_ed25519
-```
 
 Exit codes: `0` = all assertions passed; `1` = an assertion failed;
 `3` = VM unreachable (key auth) — not a code defect, re-run when the VM is up.

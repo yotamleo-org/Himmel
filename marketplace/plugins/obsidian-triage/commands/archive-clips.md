@@ -71,7 +71,7 @@ fi
 
 ### G-2 — Lockfile
 
-Acquire sentinel lock `<vault>/.archive.lock` (atomic-mkdir, portable across Git Bash — `flock` is not available there):
+Acquire sentinel lock `<vault>/.archive.lock` (atomic-mkdir, because macOS has no `flock`):
 ```bash
 lockdir="<vault>/.archive.lock"
 if ! mkdir "$lockdir" 2>/dev/null; then
