@@ -2904,7 +2904,7 @@ j_search() { jq -cn --arg p "$1" --arg g "$2" '{tool_name:"Grep",tool_input:({pa
 # shellcheck disable=SC2016 # $HOME is for the command under test
 for w in 'grep -r x ~/.codex' 'grep -rn x ~/.claude' 'grep -R x ~/.gemini/' 'grep -rn x $HOME/.grok' 'egrep -ri x "$HOME/.cursor"' 'grep --recursive x ~/.config/cursor' 'grep x -r ~/.codex' \
     'grep -d recurse x ~/.codex' 'grep -drecurse x ~/.codex' 'grep -d rec x ~/.codex' 'grep -R x ~/.t3/userdata/providers/l' 'grep --directories=recurse x ~/.codex' 'grep --directories recurse x ~/.codex' 'grep -rn x ~/.t3/userdata/providers/z' 'grep -rn --include=*.txt x ~/.t3/userdata/providers/z' 'grep -rn --include=*.md x ~/.t3/userdata/providers/m' 'grep -r -e x ~/.codex' 'grep -rex ~/.codex' 'grep -r -A 2 x docs ~/.codex' 'grep -r x docs/codex' 'grep -r x ~/.cod*' 'grep -rn x ~/.t3/userdata/providers/x' 'grep -rn x ~/.t3/userdata/providers' \
-    'rg x ~/.codex' 'ag x ~/.codex' 'rgrep x ~/.codex' 'rg -u x ~/.claude' 'rg -t json x ~/.codex' 'rg --files-with-matches x ~/.claude' 'git grep --no-index x ~/.codex' 'git grep --no-index x -- ~/.codex' \
+    'rg x ~/.codex' 'ag x ~/.codex' 'rgrep x ~/.codex' 'rg -u x ~/.claude' 'rg -t json x ~/.codex' 'rg --files-with-matches x ~/.claude' 'git grep --no-index x ~/.codex' 'git grep --no-index x -- ~/.codex' 'git grep --no-index --color x -- ~/.codex' 'rg --color never x ~/.codex' 'rg -g "*.toml" -g "*.md" x ~/.t3/userdata/providers/m' \
     'grep -r --include=*.json x ~/.codex' 'grep -r --include=* x ~/.codex' 'rg -g "!*.md" x ~/.codex' 'rg -g "*.md" -g "*.json" x ~/.codex' \
     'cd ~/.codex && grep -r x .' 'cd ~/.codex && grep -r x' 'cd ~/.claude && rg x' 'cd ~ && grep -r x .claude' 'cd ~/.claude && grep -r settings.json' "bash -c 'grep -r x ~/.codex'" 'ls && grep -r x ~/.codex | head' \
     'grep -r x moved' 'grep -r x docs/moved' 'cat moved/auth.json' 'cd moved && cat auth.json' 'cd moved && grep -r x .' 'cat docs/moved/auth.json' \
@@ -2913,7 +2913,7 @@ for w in 'grep -r x ~/.codex' 'grep -rn x ~/.claude' 'grep -R x ~/.gemini/' 'gre
 done
 # shellcheck disable=SC2016 # $CODEX_HOME is for the command under test
 for w in 'grep -r x docs' 'grep -rn x ~/.claude/projects' 'grep -n x ~/.claude/settings.json' 'grep -rn x ~/.grok/notes' 'rg x ~/.claude/projects' 'grep -rn --include=*.md x ~/.claude' "grep -rn --include='*.md' x ~/.codex" \
-    'rg -g "*.md" x ~/.claude' 'rg -g "**/*.md" x ~/.codex' 'grep -rn --include=*.md x ~/.t3/userdata/providers/x' 'cd ~/.claude && grep -rn x projects' 'cd ~/.claude && ls | rg x' 'cd ~/.claude && grep -n x settings.json' 'grep -rn x plain/.claude' 'grep -rn x moved/notes' 'cat moved/notes/a.md' \
+    'rg -g "*.md" x ~/.claude' 'rg -g "**/*.md" x ~/.codex' 'rg -g "*.toml" x ~/.t3/userdata/providers/m' 'grep -rn --include=*.md x ~/.t3/userdata/providers/x' 'cd ~/.claude && grep -rn x projects' 'cd ~/.claude && ls | rg x' 'cd ~/.claude && grep -n x settings.json' 'grep -rn x plain/.claude' 'grep -rn x moved/notes' 'cat moved/notes/a.md' \
     'grep -rn x ~/.t3/userdata/providers/y/notes' 'ls ~/.claude' 'git grep x' 'grep --directories=skip x ~/.codex' 'grep --directories skip x ~/.codex' 'grep -d skip x ~/.codex' 'rg --files ~/.codex' 'git grep -r x -- plain' 'git -C plain grep -r x -- ~/.codex' 'grep -rn x $CODEX_HOME/notes' 'cd ~/.claude && rg --files'; do
     assert_rc "11262 allowed: $w" 0 "$(in_rc . "$(j_bash "$w")")"
 done
@@ -2944,6 +2944,7 @@ done <<'E'
 0|.|~/.claude/projects|
 0|.|~/.claude|*.md
 2|.|~/.t3/userdata/providers/m|*.md
+0|.|~/.t3/userdata/providers/m|*.jsonl
 0|home/.claude||**.md
 0|.|plain/.claude|
 0|.|moved/notes|

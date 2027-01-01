@@ -358,7 +358,7 @@ login_token_path() {
 }
 
 login_folder() {
-    local dir=$1 lower g found
+    local dir=$1 kinds=${2:-} lower g found
     [ -d "$dir" ] || return 1
     case "$dir" in . | ./) dir=$PWD ;; /*) ;; *) dir=$PWD/${dir#./} ;; esac
     case "$dir" in /*[!/]/) dir=${dir%/} ;; esac
@@ -368,17 +368,18 @@ login_folder() {
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
         # shellcheck disable=SC2053 # a descriptor token path is a glob
         [[ $lower == ${g%/*} ]] || continue
-        if [ "${2:-0}" = 1 ] && ! misses_logins "x.${g##*.}"; then continue; fi
+        [ -z "$kinds" ] || [[ "$kinds " == *" ${g##*.} "* ]] || continue
         [ ! -e "$dir/${g##*/}" ] || return 0
         if ! found=$(find "$dir" -maxdepth 1 -name "${g##*/}" 2>/dev/null) || [ -n "$found" ]; then return 0; fi
     done
     [[ $lower/ == */userdata/providers/* ]] || return 1
-    if ! found=$(find "$dir" -maxdepth 3 ! -type d \( -name auth.json -o -name '*token*' -o -name '*oauth*' -o -name '*credentials*' \) 2>/dev/null); then return 0; fi
+    if ! found=$(find "$dir" -maxdepth 3 ! -type d \( -iname auth.json -o -iname '*token*' -o -iname '*oauth*' -o -iname '*credentials*' \) 2>/dev/null); then return 0; fi
     [ -n "$found" ] || return 1
-    [ "${2:-0}" = 1 ] || return 0
+    [ -n "$kinds" ] || return 0
+    _tolower_ascii "$found"
     while IFS= read -r g; do
-        if misses_logins "x.${g##*.}"; then return 0; fi
-    done <<<"$found"
+        if [[ "$kinds " == *" ${g##*.} "* ]]; then return 0; fi
+    done <<<"$_TOLOWER_OUT"
     return 1
 }
 
@@ -990,21 +991,21 @@ rs_search_word() {
 }
 
 rs_search_pass() {
-    local s=0 i n w prog rec take ends named some other
+    local s=0 i n w prog rec take ends named kinds other
     local -a idx at
     [[ $cmd == *grep* || $cmd == *rg* || $cmd == *ag* ]] || return 1
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then
         [[ $cmd =~ (^|[^A-Za-z0-9_-])(rg|ripgrep|ag|[a-z]*grep)[[:space:]] ]] || return 1
         set -f
         for w in ${cmd//[\'\"\;\|\&\(\)]/ }; do
-            if rs_search_word "$w" 0 0; then set +f; return 0; fi
+            if rs_search_word "$w" 0 ''; then set +f; return 0; fi
         done
         set +f
         return 1
     fi
     while [ "$s" -lt "$ST_NSEG" ]; do
         read -r -a idx <<<"${GU_SW[s]:-}"
-        n=${#idx[@]} i=${GU_CORE[s]:-0} rec=0 take='' ends=0 named=0 some=0 other=0 at=()
+        n=${#idx[@]} i=${GU_CORE[s]:-0} rec=0 take='' ends=0 named=0 kinds='' other=0 at=()
         s=$((s + 1))
         [ "$i" -lt "$n" ] || continue
         prog=${ST_W[idx[i]]##*/}
@@ -1021,7 +1022,7 @@ rs_search_pass() {
             w=${ST_W[idx[i]]}
             if [ -n "$take" ]; then
                 if [ "$take" = glob ]; then
-                    if misses_logins "$w"; then some=1; else other=1; fi
+                    if misses_logins "$w"; then kinds="$kinds ${w##*.}"; else other=1; fi
                 elif [[ $take:$w == mode:rec* ]]; then
                     rec=1
                 fi
@@ -1035,12 +1036,12 @@ rs_search_pass() {
                 --rec* | --deref* | --d*=rec*) if [ "$prog" = grep ]; then rec=1; fi ;;
                 --files) continue 2 ;;
                 --directories) take=mode ;;
-                --include=* | --glob=* | --iglob=*) if misses_logins "${w#*=}"; then some=1; else other=1; fi ;;
+                --include=* | --glob=* | --iglob=*) if misses_logins "${w#*=}"; then kinds="$kinds ${w##*.}"; else other=1; fi ;;
                 --include | --glob | --iglob) take=glob ;;
                 --regexp=* | --file=*) named=1 ;;
                 --regexp | --file) named=1 take=skip ;;
                 --context | --after-context | --before-context | --max-count | --exclude | --exclude-dir | --exclude-from | --type | --type-not | --max-depth | --threads | --sort | --sortr | --replace | --color | --colors | --encoding | --ignore-file | --pre | --max-columns | --max-filesize)
-                    if [ "$prog:$w" != grep:--color ]; then take=skip; fi ;;
+                    if [ "$w" != --color ] || [ "$prog" = rg ]; then take=skip; fi ;;
                 --*) ;;
                 -?*)
                     w=${w#-}
@@ -1056,7 +1057,7 @@ rs_search_pass() {
                         [ -n "$take" ] || continue
                         if [ -n "$w" ]; then
                             if [ "$take" = glob ]; then
-                                if misses_logins "$w"; then some=1; else other=1; fi
+                                if misses_logins "$w"; then kinds="$kinds ${w##*.}"; else other=1; fi
                             elif [[ $take:$w == mode:rec* ]]; then
                                 rec=1
                             fi
@@ -1067,14 +1068,14 @@ rs_search_pass() {
             esac
         done
         [ "$rec" = 1 ] || continue
-        [ "$other" = 0 ] || some=0
+        [ "$other" = 0 ] || kinds=''
         if [ "$named" = 0 ] && [ "${#at[@]}" -gt 0 ]; then at=("${at[@]:1}"); fi
         if [ "${#at[@]}" -eq 0 ]; then
             if [[ $prog == [ra]g ]] && [ "$s" -gt 1 ] && [ "${ST_SEP[s - 2]:-}" = '|' ]; then continue; fi
-            if rs_search_word . 0 "$some"; then return 0; fi
+            if rs_search_word . 0 "$kinds"; then return 0; fi
         fi
         for i in ${at[@]+"${at[@]}"}; do
-            if rs_search_word "${ST_W[idx[i]]}" "${ST_G[idx[i]]:-0}" "$some"; then return 0; fi
+            if rs_search_word "${ST_W[idx[i]]}" "${ST_G[idx[i]]:-0}" "$kinds"; then return 0; fi
         done
     done
     return 1
@@ -2893,8 +2894,8 @@ case "$tool" in
     Grep)
         gpath="$_rd_gpath"
         case "$gpath" in \~ | \~/*) _rd_folder=$HOME${gpath#\~} ;; *) _rd_folder=${gpath:-.} ;; esac
-        _rd_kind=0
-        if misses_logins "$_rd_glob"; then _rd_kind=1; fi
+        _rd_kind=''
+        if misses_logins "$_rd_glob"; then _rd_kind=" ${_rd_glob##*.}"; fi
         if [ "${READ_SECRETS_OK:-0}" != 1 ] && login_folder "$_rd_folder" "$_rd_kind"; then
             echo "⛔ block-read-secrets: refusing a search over a whole login folder: $_rd_folder" >&2
             echo "    It would read the login token in it. Search one of its subfolders or files, or set glob to one kind of file, such as *.md." >&2
