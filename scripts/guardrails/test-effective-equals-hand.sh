@@ -78,7 +78,7 @@ refused "a changed group matcher fails parity" "$ROOT" "$(mutated_registry '.gro
 
 mkdir -p "$TMP/hand/.claude" "$TMP/hand/.codex" "$TMP/hand/.agents" "$TMP/hand/scripts/lib" \
   "$TMP/hand/marketplace/plugins/himmel-ops/hooks" "$TMP/hand/marketplace/plugins/himmel-guard/hooks" || exit 1
-for f in .claude/settings.json .codex/hooks.json .agents/hooks.json scripts/lib/wire-pretooluse-hooks.sh \
+for f in .claude/settings.json .codex/hooks.json .codex/hook-chains.conf .agents/hooks.json scripts/lib/wire-pretooluse-hooks.sh \
   marketplace/plugins/himmel-ops/hooks/hooks.json marketplace/plugins/himmel-guard/hooks/hooks.json; do
   cp "$ROOT/$f" "$TMP/hand/$f" || exit 1
 done
@@ -121,7 +121,7 @@ malformed "a wrapped hook with a stray refusal is not read"
 change_wrapped '.command |= gsub(" PostToolUse detect-token-in-output "; " Stop detect-token-in-output ")' || exit 1
 malformed "a wrapped hook with another event word is not read"
 mv "$TMP/wrapped.json" "$claude" || exit 1
-jq '.hooks.PreToolUse[0].hooks[0].timeout = 999' "$ROOT/.codex/hooks.json" > "$TMP/hand/.codex/hooks.json" || exit 1
+sed 's/^before 60 Bash:/before 999 Bash:/' "$ROOT/.codex/hook-chains.conf" > "$TMP/hand/.codex/hook-chains.conf" || exit 1
 refused "a hand edit to a codex timeout fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
 
 if [ "$fails" -eq 0 ]; then
