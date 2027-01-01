@@ -17,7 +17,8 @@ cat > "$t/scan.py" << 'PY'
 import re
 import sys
 
-start = re.compile(r"""(?:\bpython[\d.]*["']?|\bpy_armor\w*|"?\$\{?(?!PRECOMMIT_PY_CMD\b)\w*(?:py|PY|python|PYTHON)\w*(?:\[@\])?\}?"?)((?: +-[A-Za-z]+)*?) +(?:-c\b|-(?= )|<<)""")
+start = re.compile(r"""(?:\bpython[\d.]*["']?|\bpy_armor\w*|"?\$\{?(?!PRECOMMIT_PY_CMD\b)\w*(?:py|PY|python|PYTHON)\w*(?:\[@\])?\}?"?)(?: +-[A-Za-z]+)*? +(?:-[A-Za-z]*c\b|-(?= )|<<)""")
+probe = re.compile(r"""\$\{?(?!PRECOMMIT_PY_CMD\b)\w+(?:\[@\])?\}?"?(?: +-[A-Za-z]+)*? +-[A-Za-z]*c +["'](?:import|from|print\()""")
 read = 0
 for name in sys.stdin.read().split("\0"):
     if not name or re.search(r"(^|/)(test[-_]|testlib)|/(tests|fixtures)/|^scripts/evidence/drivers/|^scripts/lib/adopt-test-fixture", name):
@@ -27,9 +28,8 @@ for name in sys.stdin.read().split("\0"):
         for number, line in enumerate(text, 1):
             if line.lstrip().startswith("#"):
                 continue
-            for found in start.finditer(line):
-                if not re.search(r"-[A-Za-z]*[IP]", found[1]):
-                    print(f"{name}:{number}: {line.strip()[:120]}")
+            if any(not re.search(r" -[A-Za-z]*[IP]", found[0]) for found in [*start.finditer(line), *probe.finditer(line)]):
+                print(f"{name}:{number}: {line.strip()[:120]}")
 print(f"read {read}", file=sys.stderr)
 PY
 scan() { ( cd "$1" && git ls-files -z -- '*.sh' | python3 -I "$t/scan.py" ) 2> "$t/read"; }
@@ -50,9 +50,14 @@ python3 tool.py -c x
 "$PYTHON" -I - "$1" <<PY
 py_armor_capture -c "import json"
 py_armor -I - "$1" <<PY
+python3 -Bc "import json"
+python3 -Ic "import json"
+$candidate -c "import sys"
+"$c" -I -c 'print(1)'
+bash -c "import" ; "$SHELL" -c "echo"
 SH
 git init -q "$t/small" && mv "$t/a.sh" "$t/small/" && git -C "$t/small" add a.sh
-is "the search names a bare start and no other line" "$(scan "$t/small" | cut -d: -f2 | tr '\n' ' ')" = '1 2 6 7 8 10 '
+is "the search names a bare start and no other line" "$(scan "$t/small" | cut -d: -f2 | tr '\n' ' ')" = '1 2 6 7 8 10 12 14 '
 
 mkdir -p "$t/start" "$t/vault/20-Areas" "$t/home"
 for module in argparse json pathlib re unicodedata; do

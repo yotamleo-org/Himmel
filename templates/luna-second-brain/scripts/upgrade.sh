@@ -131,7 +131,7 @@ fi
 _resolve_python() {
     for c in python3 python; do
         if command -v "$c" >/dev/null 2>&1 \
-           && [ "$("$c" -c 'print(1)' 2>/dev/null)" = "1" ]; then
+           && [ "$("$c" -I -c 'print(1)' 2>/dev/null)" = "1" ]; then
             printf '%s\n' "$c"; return 0
         fi
     done

@@ -55,7 +55,7 @@ check_enabled() {
 osb_python() {
   local candidate
   for candidate in python3 python "py -3"; do
-    if $candidate -c "import sys" >/dev/null 2>&1; then
+    if $candidate -I -c "import sys" >/dev/null 2>&1; then
       printf '%s' "$candidate"
       return 0
     fi
