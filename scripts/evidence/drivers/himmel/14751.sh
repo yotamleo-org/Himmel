@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # evidence: a change to a core script with no signed plan starts its worker, opens its pull request and passes the ready check, and nothing asks Jira for a signature; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/handover/chief-kit/ready-check.sh::    [ "${key_out%% *}" = PASS ] || mark_fail
-# mutate-with: :
+# mutate: scripts/handover/chief-kit/ready-check.sh::            key_out="FAIL no ticket key in the title (put the ticket key in the PR title as [KEY])"
+# mutate-with: key_out="PASS none"
 # not-shown: GitHub and Jira, which stubs answer, and the brief writer and the work list, which still ask until the next pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
 repo=$PWD
 KP=HIMMEL
 . scripts/lib/prim.sh || exit 2
@@ -105,7 +105,6 @@ git checkout -qb feat/acme-1-x
 echo change >> core/loop.sh
 git commit -qam change
 git push -q -u origin feat/acme-1-x
-printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git rev-parse HEAD)" > .git/cr-critic-scores.jsonl
 printf 'fix(x): [ACME-1] change the loop\n' > "$w/title"
 printf '## User summary\nWorkers see the loop change.\n\n## Ticket coverage\n- the ask: done\n' > "$w/body"
 export ARGV_LOG="$w/argv"
