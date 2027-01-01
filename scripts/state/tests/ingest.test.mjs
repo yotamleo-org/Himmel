@@ -454,10 +454,8 @@ test('IG5 workers: removal, reappearance, state mapping, bounds, transient names
   at(min(4));
   go(w);
   assert.equal(count(w.db, "SELECT count(*) c FROM events WHERE kind='ticket.record'"), 4);
-  const mapping = [['{"leg":"a"}', 'none'], ['{"state":null}', 'none'], ['{"state":false}', 'none']];
-  for (const [i, [body]] of mapping.entries()) {
-    putRecord(w, `ACME-${10 + i}`, body);
-  }
+  const stateless = ['{"leg":"a"}', '{"state":null}', '{"state":false}'];
+  for (const [i, body] of stateless.entries()) putRecord(w, `ACME-${10 + i}`, body);
   const odd = [['{"state":"wrapped "}', 'wrapped '], ['{"state":7}', '7'], ['{"state":true}', 'true'], ['{"state":{}}', '{}']];
   for (const [i, [body]] of odd.entries()) putRecord(w, `ACME-${20 + i}`, body);
   putRecord(w, 'ACME-30', JSON.stringify({ state: 'wrapped', pad: 'x'.repeat(70 * 1024) }));
